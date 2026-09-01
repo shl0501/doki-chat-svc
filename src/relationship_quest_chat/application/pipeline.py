@@ -12,6 +12,8 @@ provider adapter를 직접 만들지 않는다.
 
 from __future__ import annotations
 
+from uuid import UUID
+
 from relationship_quest_chat.application.chapter_generation import (
     ChapterModelPipeline,
     R5SplitGenerationContext,
@@ -113,19 +115,21 @@ class PipelineFactory:
         *,
         persona_revision: str,
         profile_revision: str,
-        chapter_id: str,
+        character_uid: UUID,
+        chapter_uid: UUID,
+        chapter_key: str,
         assets: ChapterPromptAssets,
         prior_archives: tuple[ChapterDialogueArchive, ...],
         contract: ChapterContract | None = None,
         chapter_definition: ChapterDefinition | None = None,
         prompt_bundle: SplitPromptBundle | None = None,
         prompt_frame: PromptFrame | None = None,
-        required_predecessors: tuple[str, ...] | None = None,
+        required_predecessors: tuple[UUID, ...] | None = None,
     ) -> ChapterModelPipeline:
         if prompt_bundle is None or contract is None or prompt_frame is None:
             raise ValueError(
                 "pipeline requires a chapter contract, prompt bundle and prompt frame "
-                f"for {chapter_id}"
+                f"for {chapter_uid}"
             )
         persona = self.persona_for(persona_revision)
         profile = self.profile_for(profile_revision)

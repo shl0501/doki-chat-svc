@@ -4,7 +4,7 @@
 의도적 편차는 `docs/superpowers/plans/2026-08-12-chat-db-persistence.md`의 "의도적 편차" 절이
 정본이며 아래 각 컬럼에 D0~D6으로 표기했다.
 
-- D0: 모든 id는 `uuid`가 아니라 `text`(앱이 `run_<hex12>` 형식으로 발급).
+- D0: opaque run/playthrough id는 `text`이고 캐릭터·챕터 정체성은 canonical `uuid`다.
 - D1: `relationship_events.kind`에 `'TURN'` envelope 추가(seq=0 턴 레벨 행).
 - D2: `topic_events.payload jsonb NOT NULL`.
 - D3: `settlements.payload jsonb NOT NULL`.
@@ -43,7 +43,7 @@ quest_playthroughs = sa.Table(
     metadata,
     sa.Column("id", sa.Text, primary_key=True),  # D0: text id
     sa.Column("user_id", sa.Text, nullable=False),
-    sa.Column("character_id", sa.Text, nullable=False),
+    sa.Column("character_uid", sa.Uuid(as_uuid=True), nullable=False),
     sa.Column("content_release_id", sa.Text, nullable=False),
     sa.Column("status", sa.Text, nullable=False, server_default=sa.text("'ACTIVE'")),
     _created_at(),
@@ -64,7 +64,7 @@ quest_playthroughs = sa.Table(
         name="ck_quest_playthroughs_completion",
     ),
     sa.UniqueConstraint("id", "content_release_id", name="uq_quest_playthroughs_id_release"),
-    # (user_id, character_id) 비유니크: 같은 캐릭터 재도전 계보 허용
+    # (user_id, character_uid) 비유니크: 같은 캐릭터 재도전 계보 허용
     sa.Index(
         "idx_quest_playthroughs_user_activity",
         "user_id",
@@ -73,13 +73,13 @@ quest_playthroughs = sa.Table(
     sa.Index(
         "idx_quest_playthroughs_user_character",
         "user_id",
-        "character_id",
+        "character_uid",
         "status",
     ),
     sa.Index(
         "uq_quest_playthroughs_active",
         "user_id",
-        "character_id",
+        "character_uid",
         unique=True,
         postgresql_where=sa.text("status = 'ACTIVE'"),
     ),
@@ -95,7 +95,7 @@ chapter_runs = sa.Table(
         nullable=False,
     ),
     sa.Column("content_release_id", sa.Text, nullable=False),
-    sa.Column("chapter_id", sa.Text, nullable=False),
+    sa.Column("chapter_uid", sa.Uuid(as_uuid=True), nullable=False),
     # 챕터 1 전용(소개팅/우연). 그 외 NULL
     sa.Column("meeting_context", sa.Text),
     # 음성 채널의 voice-service 보이스 세트("1-ai" 등). 정본은 플랫폼 api의

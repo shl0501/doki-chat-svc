@@ -281,7 +281,7 @@ def test_load_some_date_golden_pins_manifest_and_loads_twelve_scenarios() -> Non
     assert snapshot.manifest.scenario_schema_version == (
         SOME_DATE_GOLDEN_SCENARIO_SCHEMA_VERSION
     )
-    assert snapshot.manifest.chapter_id == _CONTRACT.chapter_id
+    assert snapshot.manifest.chapter_id == _CONTRACT.chapter_key
     assert snapshot.manifest.scene_key == _CONTRACT.scene_key
     assert snapshot.manifest.version == "0.2.0"
     assert snapshot.manifest.persona_revision == "han-seoyun-musical-r4"

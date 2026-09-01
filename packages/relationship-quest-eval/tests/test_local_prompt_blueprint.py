@@ -1,11 +1,8 @@
 from __future__ import annotations
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
-from relationship_quest_chat.domain.content.resolvers import (
-    resolve_quest_chapter,
-)
 
-from relationship_quest_eval.donor_quest import han_seoyun_quest
+from relationship_quest_eval.donor_quest import donor_chapter
 from relationship_quest_eval.local_prompt_blueprint import (
     ArmPromptKey,
     MessageListPlaceholder,
@@ -21,13 +18,12 @@ PROJECT_ROOT = repo_root()
 
 def test_candidate_blueprints_use_published_bundle_versions() -> None:
     source = FileContentSource(PROJECT_ROOT / "data")
-    quest = han_seoyun_quest(source)
     blueprints = build_missing_local_prompt_blueprints(PROJECT_ROOT)
     candidates = tuple(item for item in blueprints if item.key.arm == "candidate")
 
     assert len(candidates) == 9
     for blueprint in candidates:
-        content = resolve_quest_chapter(source, quest, blueprint.key.chapter_id)
+        content = donor_chapter(source, blueprint.key.chapter_id)
         expected = {
             SplitPromptKind.DIALOGUE: content.prompt_bundle.dialogue.prompt_version,
             SplitPromptKind.ASSESSOR: content.prompt_bundle.assessment.prompt_version,

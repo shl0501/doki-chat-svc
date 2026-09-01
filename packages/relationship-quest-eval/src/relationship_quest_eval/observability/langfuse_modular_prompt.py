@@ -76,7 +76,7 @@ LANGFUSE_MODULAR_PROMPT_TEMPLATE_VERSION = "modular-split-chat-template-v1"
 DEFAULT_MODULAR_PROMPT_LABEL = "persona-r5-evaluation-candidate"
 
 _CHAPTER_CONTRACTS = {
-    contract.chapter_id: contract
+    contract.chapter_key: contract
     for contract in (
         first_meeting_contract(),
         first_date_contract(assets=load_chapter_assets("FIRST_DATE_MUSICAL")),
@@ -231,7 +231,7 @@ class ModularPromptBinding(LangfuseSplitPromptBinding):
     ) -> None:
         if self.key.arm != "candidate":
             raise LangfuseSplitPromptError("modular prompt binding arm differs")
-        if prompt_input.chapter_id != self.key.chapter_id:
+        if prompt_input.chapter_key != self.key.chapter_id:
             raise LangfuseSplitPromptError("managed prompt chapter differs from invocation")
         if self.kind is not self.key.prompt_kind:
             raise LangfuseSplitPromptError("managed prompt kind differs from binding key")
@@ -254,11 +254,11 @@ class ModularPromptBinding(LangfuseSplitPromptBinding):
                 "managed persona, profile, schema, or transcript pin differs"
             )
         prior = prompt_input.prior_chapter_transcripts
-        expected_prior_ids = tuple(archive.chapter_id for archive in prior)
+        expected_prior_uids = tuple(str(archive.chapter_uid) for archive in prior)
         expected_prior_digests = tuple(archive.digest for archive in prior)
         expected_prior_message_count = sum(len(archive.messages) for archive in prior)
         if (
-            compiled_prompt.prior_chapter_ids != expected_prior_ids
+            compiled_prompt.prior_chapter_uids != expected_prior_uids
             or compiled_prompt.prior_archive_digests != expected_prior_digests
             or compiled_prompt.prior_transcript_message_count != expected_prior_message_count
             or compiled_prompt.current_history_message_count != len(prompt_input.history)

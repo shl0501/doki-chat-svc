@@ -32,6 +32,11 @@ from relationship_quest_chat.domain.prompting.split import (
 )
 from relationship_quest_chat.domain.relationship.models import Stage
 
+from relationship_quest_eval.chapter_identity import (
+    EvaluationChapterDialogueArchive,
+    evaluation_chapter_key,
+    evaluation_chapter_uid,
+)
 from relationship_quest_eval.legacy.split_compiler import (
     ASSESSOR_MODEL_CONFIG_VERSION,
     DIALOGUE_MODEL_CONFIG_VERSION,
@@ -146,7 +151,7 @@ def load_modular_golden_context(
     contract: ChapterContract,
     error_type: type[ValueError],
 ) -> LoadedModularGoldenContext:
-    chapter_id = contract.chapter_id
+    chapter_id = contract.chapter_key
     try:
         allowed_versions = _CANDIDATE_VERSIONS[chapter_id]
         profile_revision = _RELATIONSHIP_PROFILE_REVISIONS[chapter_id]
@@ -292,7 +297,7 @@ def load_modular_golden_context(
         )
         fixture_hash_input = (fixture_name, fixture_raw)
 
-    archive_ids = tuple(archive.chapter_id for archive in archives)
+    archive_ids = tuple(evaluation_chapter_key(archive.chapter_uid) for archive in archives)
     if archive_ids != required_ids:
         raise error_type(
             "prior transcript fixture archives are missing or reordered; "
@@ -349,7 +354,7 @@ def _archive(
         except ValueError as error:
             raise error_type(f"invalid archive message at {message_path}: {error}") from error
     try:
-        return ChapterDialogueArchive(
+        return EvaluationChapterDialogueArchive(
             schema_version=_text(
                 payload["schemaVersion"], f"{path}.schemaVersion", error_type
             ),
@@ -357,7 +362,9 @@ def _archive(
                 payload["questSessionId"], f"{path}.questSessionId", error_type
             ),
             run_id=_text(payload["runId"], f"{path}.runId", error_type),
-            chapter_id=_text(payload["chapterId"], f"{path}.chapterId", error_type),
+            chapter_uid=evaluation_chapter_uid(
+                _text(payload["chapterId"], f"{path}.chapterId", error_type)
+            ),
             resulting_stage=Stage(
                 _text(payload["resultingStage"], f"{path}.resultingStage", error_type)
             ),
@@ -378,10 +385,11 @@ def _validate_archive_progression(
     if any(archive.quest_session_id != session_id for archive in archives):
         raise error_type("prior transcript fixture archives must share questSessionId")
     for archive in archives:
-        expected_stage = _RESULTING_STAGES.get(archive.chapter_id)
+        chapter_key = evaluation_chapter_key(archive.chapter_uid)
+        expected_stage = _RESULTING_STAGES.get(chapter_key)
         if expected_stage is None or archive.resulting_stage is not expected_stage:
             raise error_type(
-                f"archive {archive.chapter_id} resultingStage differs from its chapter target"
+                f"archive {chapter_key} resultingStage differs from its chapter target"
             )
 
 

@@ -13,6 +13,7 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
 from relationship_quest_chat.adapters.content.file_source import (
     KIND_DIRECTORIES,
@@ -48,6 +49,7 @@ from relationship_quest_chat.domain.prompting.relationship_profiles import (
     parse_relationship_profile,
 )
 from relationship_quest_chat.domain.quest.models import (
+    QUEST_SCHEMA_VERSION_V4,
     QuestSpec,
     parse_quest,
 )
@@ -101,6 +103,10 @@ def load_data_tree(data_dir: Path) -> LoadedTree:
             if kind not in POINTER_KINDS or has_manifest:
                 continue
             key = definition.payload.get(KIND_POINTER_KEY_FIELDS[kind])
+            if kind == "quest" and definition.payload.get("schemaVersion") != (
+                "character-quest-v4"
+            ):
+                key = definition.payload.get("characterId")
             if not isinstance(key, str) or not key.strip():
                 raise ContentLoadError(
                     f"{kind} file is missing {KIND_POINTER_KEY_FIELDS[kind]}: {path.name}"
@@ -227,6 +233,7 @@ def validate_tree(tree: LoadedTree) -> None:
             prompt_frames=prompt_frames,
         )
     if tree.explicit_pointer_manifest:
+        _validate_active_pointer_keys(tree)
         _validate_active_quest_packs(
             tree,
             definitions,
@@ -249,27 +256,45 @@ def _validate_active_quest_packs(
     """
 
     active_quests = []
-    for kind, _key, revision in tree.pointers:
+    for kind, key, revision in tree.pointers:
         if kind != "quest":
             continue
         definition = definitions[("quest", revision)]
-        active_quests.append(parse_quest(revision, definition.payload, definition.content_hash))
+        active_quests.append(
+            (key, parse_quest(revision, definition.payload, definition.content_hash))
+        )
 
-    seen: dict[str, str] = {}
+    seen_characters: dict[UUID, str] = {}
+    seen_chapters: dict[UUID, str] = {}
     active_frame_revisions: set[str] = set()
-    for quest in active_quests:
+    for pointer_key, quest in active_quests:
+        if quest.schema_version != QUEST_SCHEMA_VERSION_V4:
+            raise ContentLoadError("active quest must use character-quest-v4")
+        if quest.character_uid is None:
+            raise ContentLoadError(f"active quest {quest.quest_revision} is missing characterUid")
+        if pointer_key != str(quest.character_uid):
+            raise ContentLoadError("quest pointer key and characterUid differ")
+        previous_character = seen_characters.get(quest.character_uid)
+        if previous_character is not None:
+            raise ContentLoadError(
+                f"duplicate characterUid {quest.character_uid} in {previous_character} and "
+                f"{quest.quest_revision}"
+            )
+        seen_characters[quest.character_uid] = quest.quest_revision
         if len(quest.chapters) != 3:
             raise ContentLoadError(
                 f"active quest {quest.quest_revision} must bind exactly 3 chapters"
             )
         for binding in quest.chapters:
-            previous = seen.get(binding.chapter_id)
+            if binding.chapter_uid is None:
+                raise ContentLoadError(f"active quest {quest.quest_revision} is missing chapterUid")
+            previous = seen_chapters.get(binding.chapter_uid)
             if previous is not None:
                 raise ContentLoadError(
-                    f"duplicate chapterId {binding.chapter_id} in {previous} and "
+                    f"duplicate chapterUid {binding.chapter_uid} in {previous} and "
                     f"{quest.quest_revision}"
                 )
-            seen[binding.chapter_id] = quest.quest_revision
+            seen_chapters[binding.chapter_uid] = quest.quest_revision
             if binding.chapter_revision is None:
                 continue
             chapter = chapter_definitions[binding.chapter_revision]
@@ -278,10 +303,24 @@ def _validate_active_quest_packs(
 
     if len(active_frame_revisions) > 1:
         raise ContentLoadError(
-            "active quest packs must use one prompt frame; found="
-            f"{sorted(active_frame_revisions)}"
+            f"active quest packs must use one prompt frame; found={sorted(active_frame_revisions)}"
         )
 
+
+def _validate_active_pointer_keys(tree: LoadedTree) -> None:
+    for kind, key, _revision in tree.pointers:
+        if kind not in {"quest", "chapter_asset"}:
+            continue
+        try:
+            parsed = UUID(key)
+        except ValueError as exc:
+            raise ContentLoadError(
+                f"active {kind} pointer key must be a canonical UUID: {key}"
+            ) from exc
+        if key != str(parsed):
+            raise ContentLoadError(
+                f"active {kind} pointer key must be a canonical UUID: {key}"
+            )
 
 
 def _chapter_assets(tree: LoadedTree) -> dict[str, ChapterPromptAssets]:
@@ -375,20 +414,15 @@ def _validate_quest(
                 f"quest {quest.quest_revision} pins an unknown chapterRevision: "
                 f"{binding.chapter_revision}"
             )
-        if chapter_definition.chapter_id != binding.chapter_id:
-            raise ContentLoadError(
-                f"quest {quest.quest_revision} chapterId differs from its definition: "
-                f"{binding.chapter_id} != {chapter_definition.chapter_id}"
-            )
         chapter_assets = assets.get(chapter_definition.scene.chapter_asset_revision)
         if chapter_assets is None:
             raise ContentLoadError(
                 f"chapter {binding.chapter_revision} pins an unknown "
                 f"chapterAssetRevision: {chapter_definition.scene.chapter_asset_revision}"
             )
-        if chapter_assets.chapter_id != binding.chapter_id:
+        if chapter_assets.chapter_key != chapter_definition.chapter_key:
             raise ContentLoadError(
-                f"chapter {binding.chapter_revision} asset targets a different chapterId"
+                f"chapter {binding.chapter_revision} asset targets a different chapter key"
             )
         bundle = prompt_bundles.get(chapter_definition.split_prompt_bundle_revision)
         if bundle is None:
@@ -435,9 +469,11 @@ def _validate_quest(
                 raise ContentLoadError(
                     f"activity revision/id differ: {revision} != {activity.activity_id}"
                 )
-        next_chapter_id = (
-            quest.chapters[index + 1].chapter_id if index + 1 < len(quest.chapters) else None
-        )
+        next_chapter_id = None
+        if index + 1 < len(quest.chapters):
+            next_revision = quest.chapters[index + 1].chapter_revision
+            if next_revision is not None:
+                next_chapter_id = chapter_definitions[next_revision].chapter_key
         contract = chapter_definition.to_contract(
             starting_relationship_canon=chapter_assets.relationship_canon,
             next_chapter_id=next_chapter_id,
@@ -446,18 +482,16 @@ def _validate_quest(
             profile.validate_for(persona=persona, contract=contract)
         except ValueError as exc:
             raise ContentLoadError(
-                f"quest {quest.quest_revision} chapter {binding.chapter_id}: {exc}"
+                f"quest {quest.quest_revision} chapter {binding.chapter_uid}: {exc}"
             ) from exc
         if previous is not None and previous.target_stage is not contract.entry_stage:
             raise ContentLoadError(
                 f"quest {quest.quest_revision} stage chain breaks before "
-                f"{binding.chapter_id}: {previous.target_stage} != {contract.entry_stage}"
+                f"{binding.chapter_uid}: {previous.target_stage} != {contract.entry_stage}"
             )
         previous = contract
     # Pure archive quests never produce a contract; serveable quests must.
-    if previous is None and any(
-        binding.chapter_revision is not None for binding in quest.chapters
-    ):
+    if previous is None and any(binding.chapter_revision is not None for binding in quest.chapters):
         raise ContentLoadError(
             f"quest {quest.quest_revision} has chapterRevision pins but no contract"
         )

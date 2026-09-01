@@ -49,7 +49,7 @@ class ChapterRelationshipProfileSpec:
     profile_id: str
     revision: str
     persona_id: str
-    chapter_id: str
+    chapter_key: str
     applies_to_stage: Stage
     entry_posture: tuple[str, ...]
     speech_level: SpeechLevel
@@ -67,7 +67,7 @@ class ChapterRelationshipProfileSpec:
             self.profile_id,
             self.revision,
             self.persona_id,
-            self.chapter_id,
+            self.chapter_key,
             self.disclosure_ceiling,
             self.affection_expression_ceiling,
             self.initiative_policy,
@@ -97,7 +97,7 @@ class ChapterRelationshipProfileSpec:
     ) -> None:
         if self.persona_id != persona.persona_id:
             raise ValueError("relationship profile personaId differs from persona")
-        if self.chapter_id != contract.chapter_id:
+        if self.chapter_key != contract.chapter_key:
             raise ValueError("relationship profile chapterId differs from contract")
         if self.applies_to_stage is not contract.entry_stage:
             raise ValueError("relationship profile stage differs from contract entry stage")
@@ -122,7 +122,7 @@ def parse_relationship_profile(
         profile_id=_text(payload["profileId"], "profileId"),
         revision=payload["revision"],
         persona_id=_text(payload["personaId"], "personaId"),
-        chapter_id=_text(payload["chapterId"], "chapterId"),
+        chapter_key=_text(payload["chapterId"], "chapterId"),
         applies_to_stage=Stage(_text(payload["appliesToStage"], "appliesToStage")),
         entry_posture=_text_tuple(payload["entryPosture"], "entryPosture"),
         speech_level=SpeechLevel(_text(payload["speechLevel"], "speechLevel")),

@@ -87,7 +87,7 @@ def test_repository_can_complete_an_early_pass() -> None:
         unlocked_objective_key=template.objective_key,
         completion_action=ChapterCompletionAction.ADVANCE_TO_NEXT_CHAPTER,
         target_stage=template.pass_target_stage,
-        next_chapter_id=template.next_chapter_id,
+            next_chapter_uid=template.next_chapter_uid,
         digest="decision-digest",
     )
 

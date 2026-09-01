@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, replace
 from typing import Any
+from uuid import UUID
 
 from relationship_quest_chat.domain.chapter.contract import (
     ChapterContract,
@@ -102,7 +103,7 @@ SESSION_OPENING_COMPILER_VERSION = "session-opening-v1"
 
 @dataclass(frozen=True, slots=True)
 class DialoguePromptInput:
-    chapter_id: str
+    chapter_key: str
     scene_key: str
     meeting_context: MeetingContext | None
     history: tuple[ChatMessage, ...]
@@ -116,7 +117,7 @@ class DialoguePromptInput:
 
     def __post_init__(self) -> None:
         _validate_common_input(
-            chapter_id=self.chapter_id,
+            chapter_key=self.chapter_key,
             scene_key=self.scene_key,
             history=self.history,
         )
@@ -128,7 +129,7 @@ class DialoguePromptInput:
 
 @dataclass(frozen=True, slots=True)
 class OpeningPromptInput:
-    chapter_id: str
+    chapter_key: str
     scene_key: str
     meeting_context: MeetingContext | None
     prior_chapter_transcripts: tuple[ChapterDialogueArchive, ...] = ()
@@ -136,7 +137,7 @@ class OpeningPromptInput:
 
     def __post_init__(self) -> None:
         _validate_common_input(
-            chapter_id=self.chapter_id,
+            chapter_key=self.chapter_key,
             scene_key=self.scene_key,
             history=(),
         )
@@ -146,7 +147,7 @@ class OpeningPromptInput:
 
 @dataclass(frozen=True, slots=True)
 class AssessmentPromptInput:
-    chapter_id: str
+    chapter_key: str
     scene_key: str
     meeting_context: MeetingContext | None
     history: tuple[ChatMessage, ...]
@@ -156,7 +157,7 @@ class AssessmentPromptInput:
 
     def __post_init__(self) -> None:
         _validate_common_input(
-            chapter_id=self.chapter_id,
+            chapter_key=self.chapter_key,
             scene_key=self.scene_key,
             history=self.history,
         )
@@ -167,7 +168,7 @@ class AssessmentPromptInput:
 
 @dataclass(frozen=True, slots=True)
 class FinalDialoguePromptInput:
-    chapter_id: str
+    chapter_key: str
     scene_key: str
     meeting_context: MeetingContext | None
     history: tuple[ChatMessage, ...]
@@ -182,7 +183,7 @@ class FinalDialoguePromptInput:
 
     def __post_init__(self) -> None:
         _validate_common_input(
-            chapter_id=self.chapter_id,
+            chapter_key=self.chapter_key,
             scene_key=self.scene_key,
             history=self.history,
         )
@@ -214,7 +215,7 @@ class SplitCompiledPrompt:
     relationship_profile_revision: str | None = None
     relationship_profile_digest: str | None = None
     transcript_policy_version: str | None = None
-    prior_chapter_ids: tuple[str, ...] = ()
+    prior_chapter_uids: tuple[str, ...] = ()
     prior_archive_digests: tuple[str, ...] = ()
     prior_transcript_message_count: int = 0
     current_history_message_count: int = 0
@@ -364,7 +365,7 @@ class SplitPromptCompiler:
         assets: ChapterPromptAssets | None = None,
         model_config_version: str | None = None,
         carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
-        required_predecessors: tuple[str, ...] | None = None,
+        required_predecessors: tuple[UUID, ...] | None = None,
     ) -> SplitCompiledPrompt:
         if not isinstance(persona, PersonaSpecV5):
             raise ValueError(
@@ -400,7 +401,7 @@ class SplitPromptCompiler:
         assets: ChapterPromptAssets | None = None,
         model_config_version: str | None = None,
         carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
-        required_predecessors: tuple[str, ...] | None = None,
+        required_predecessors: tuple[UUID, ...] | None = None,
     ) -> SplitCompiledPrompt:
         if not isinstance(persona, PersonaSpecV5):
             raise ValueError(
@@ -438,7 +439,7 @@ class SplitPromptCompiler:
         assets: ChapterPromptAssets | None = None,
         model_config_version: str | None = None,
         carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
-        required_predecessors: tuple[str, ...] | None = None,
+        required_predecessors: tuple[UUID, ...] | None = None,
     ) -> SplitCompiledPrompt:
         if not isinstance(persona, PersonaSpecV5):
             raise ValueError(
@@ -477,7 +478,7 @@ class SplitPromptCompiler:
         assets: ChapterPromptAssets | None = None,
         model_config_version: str | None = None,
         carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
-        required_predecessors: tuple[str, ...] | None = None,
+        required_predecessors: tuple[UUID, ...] | None = None,
     ) -> SplitCompiledPrompt:
         if not isinstance(persona, PersonaSpecV5):
             raise ValueError(
@@ -513,7 +514,7 @@ class SplitPromptCompiler:
         assets: ChapterPromptAssets,
         model_config_version: str,
         carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
-        required_predecessors: tuple[str, ...] | None = None,
+        required_predecessors: tuple[UUID, ...] | None = None,
     ) -> SplitCompiledPrompt:
         context = _resolve_modular_context(
             persona=persona,
@@ -603,7 +604,7 @@ class SplitPromptCompiler:
         assets: ChapterPromptAssets,
         model_config_version: str,
         carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
-        required_predecessors: tuple[str, ...] | None = None,
+        required_predecessors: tuple[UUID, ...] | None = None,
     ) -> SplitCompiledPrompt:
         context = _resolve_modular_context(
             persona=persona,
@@ -688,7 +689,7 @@ class SplitPromptCompiler:
         assets: ChapterPromptAssets,
         model_config_version: str,
         carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
-        required_predecessors: tuple[str, ...] | None = None,
+        required_predecessors: tuple[UUID, ...] | None = None,
     ) -> SplitCompiledPrompt:
         context = _resolve_modular_context(
             persona=persona,
@@ -770,7 +771,7 @@ class SplitPromptCompiler:
         assets: ChapterPromptAssets,
         model_config_version: str,
         carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
-        required_predecessors: tuple[str, ...] | None = None,
+        required_predecessors: tuple[UUID, ...] | None = None,
     ) -> SplitCompiledPrompt:
         context = _resolve_modular_context(
             persona=persona,
@@ -1187,9 +1188,9 @@ def _resolve_modular_context(
         DialoguePromptInput | OpeningPromptInput | AssessmentPromptInput | FinalDialoguePromptInput
     ),
     carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
-    required_predecessors: tuple[str, ...] | None = None,
+    required_predecessors: tuple[UUID, ...] | None = None,
 ) -> ResolvedCharacterContext:
-    if prompt_input.chapter_id != contract.chapter_id:
+    if prompt_input.chapter_key != contract.chapter_key:
         raise ValueError("prompt input chapter differs from the chapter contract")
     if prompt_input.scene_key != contract.scene_key:
         raise ValueError("prompt input scene differs from the chapter contract")
@@ -1215,8 +1216,8 @@ def _modular_metadata(
         "relationship_profile_revision": context.relationship_profile.revision,
         "relationship_profile_digest": context.relationship_profile.source_digest,
         "transcript_policy_version": context.carryover_policy,
-        "prior_chapter_ids": tuple(
-            archive.chapter_id for archive in context.prior_chapter_transcripts
+        "prior_chapter_uids": tuple(
+            str(archive.chapter_uid) for archive in context.prior_chapter_transcripts
         ),
         "prior_archive_digests": tuple(
             archive.digest for archive in context.prior_chapter_transcripts
@@ -1240,7 +1241,7 @@ def compiled_prompt(
     relationship_profile_revision: str | None = None,
     relationship_profile_digest: str | None = None,
     transcript_policy_version: str | None = None,
-    prior_chapter_ids: tuple[str, ...] = (),
+    prior_chapter_uids: tuple[str, ...] = (),
     prior_archive_digests: tuple[str, ...] = (),
     prior_transcript_message_count: int = 0,
     current_history_message_count: int = 0,
@@ -1259,7 +1260,7 @@ def compiled_prompt(
         relationship_profile_revision=relationship_profile_revision,
         relationship_profile_digest=relationship_profile_digest,
         transcript_policy_version=transcript_policy_version,
-        prior_chapter_ids=prior_chapter_ids,
+        prior_chapter_uids=prior_chapter_uids,
         prior_archive_digests=prior_archive_digests,
         prior_transcript_message_count=prior_transcript_message_count,
         current_history_message_count=current_history_message_count,
@@ -1269,10 +1270,10 @@ def compiled_prompt(
 
 
 def _validate_common_input(
-    *, chapter_id: str, scene_key: str, history: tuple[ChatMessage, ...]
+    *, chapter_key: str, scene_key: str, history: tuple[ChatMessage, ...]
 ) -> None:
-    if not chapter_id.strip() or not scene_key.strip():
-        raise ValueError("chapter_id and scene_key must not be empty")
+    if not chapter_key.strip() or not scene_key.strip():
+        raise ValueError("chapter_key and scene_key must not be empty")
     if any(message.role is ChatRole.SYSTEM for message in history):
         raise ValueError("chapter history cannot contain system messages")
 

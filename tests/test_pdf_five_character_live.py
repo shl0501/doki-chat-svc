@@ -9,7 +9,8 @@ from relationship_quest_chat.adapters.content.file_source import FileContentSour
 from relationship_quest_chat.domain.chapter.proposal_router import ProposalRoute
 from relationship_quest_chat.domain.chapter.router_registry import router_for
 from relationship_quest_chat.domain.content.resolvers import (
-    quest_for_character,
+    quest_for_character_uid,
+    resolve_chapter_definition,
     resolve_quest_chapter,
 )
 from scripts import pdf_five_character_live as live_script
@@ -24,8 +25,6 @@ from scripts.pdf_five_character_live import (
 )
 
 REPO = Path(__file__).resolve().parents[1]
-
-
 def test_paid_live_run_requires_explicit_confirmation() -> None:
     with pytest.raises(LiveConfirmationRequired, match="confirm-live-provider"):
         assert_live_confirmation(False)
@@ -144,12 +143,17 @@ def test_scenarios_cover_each_active_pdf_character_chapter_in_quest_order() -> N
 
     assert tuple(LIVE_SCENARIOS) == CANONICAL_CHARACTERS
     assert sum(len(scenario.chapters) for scenario in LIVE_SCENARIOS.values()) == 15
-    for character_id, scenario in LIVE_SCENARIOS.items():
-        quest = quest_for_character(source, character_id)
-        expected = tuple(binding.chapter_id for binding in quest.chapters)
+    for scenario in LIVE_SCENARIOS.values():
+        quest = quest_for_character_uid(source, scenario.character_uid)
+        expected = tuple(
+            resolve_chapter_definition(source, binding.chapter_revision or "").chapter_key
+            for binding in quest.chapters
+        )
         assert tuple(chapter.chapter_id for chapter in scenario.chapters) == expected
-        for chapter in scenario.chapters:
-            resolved = resolve_quest_chapter(source, quest, chapter.chapter_id)
+        for chapter, binding in zip(scenario.chapters, quest.chapters, strict=True):
+            assert binding.chapter_uid == chapter.chapter_uid
+            resolved = resolve_quest_chapter(source, quest, chapter.chapter_uid)
+            assert resolved.definition.chapter_key == chapter.chapter_id
             assert (
                 len(chapter.messages)
                 >= resolved.contract.gate_table.min_positive_meaningful

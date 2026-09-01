@@ -207,7 +207,7 @@ def build_repository_some_date_prompt_definitions(
             "templateVersion": LANGFUSE_SOME_DATE_PROMPT_TEMPLATE_VERSION,
             "templateDigest": blueprint.template_digest,
             "kind": kind.value,
-            "chapterId": contract.chapter_id,
+            "chapterId": contract.chapter_key,
             "promptVersion": blueprint.prompt_version,
             "personaRevision": persona.revision,
             "personaDigest": persona.source_digest,
@@ -240,7 +240,7 @@ def _common_values(
     prompt_input: DialoguePromptInput | AssessmentPromptInput | FinalDialoguePromptInput,
 ) -> dict[str, object]:
     return {
-        "chapter_id": prompt_input.chapter_id,
+        "chapter_id": prompt_input.chapter_key,
         "scene_key": prompt_input.scene_key,
         "history": [message.as_dict() for message in prompt_input.history],
     }

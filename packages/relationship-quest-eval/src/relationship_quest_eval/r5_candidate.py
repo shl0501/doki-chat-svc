@@ -71,7 +71,7 @@ _PROMPT_KINDS = (
     SplitPromptKind.FINAL_DIALOGUE,
 )
 _CONTRACTS = {
-    contract.chapter_id: contract
+    contract.chapter_key: contract
     for contract in (
         first_meeting_contract(),
         first_date_contract(assets=load_chapter_assets("FIRST_DATE_MUSICAL")),
@@ -450,7 +450,7 @@ def _validate_local_pins(
                 raise ExperimentArmManifestError(
                     f"candidate relationship profile drift for {pin.chapter_id}"
                 ) from error
-            if profile.chapter_id != pin.chapter_id or profile.source_digest != pin.digest:
+            if profile.chapter_key != pin.chapter_id or profile.source_digest != pin.digest:
                 _fail(f"candidate relationship profile digest drift for {pin.chapter_id}")
         if arm.transcript_policy_version != "successful-chapter-transcript-v1":
             _fail("candidate transcript policy differs")

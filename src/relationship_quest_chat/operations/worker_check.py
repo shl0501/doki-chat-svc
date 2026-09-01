@@ -50,7 +50,9 @@ def check_worker_dependencies(
     model_revisions: set[str] = set()
     for quest in quests:
         for binding in quest.chapters:
-            resolved = resolve_quest_chapter(content_source, quest, binding.chapter_id)
+            if binding.chapter_uid is None:
+                raise RuntimeError("published quest chapter is missing chapterUid")
+            resolved = resolve_quest_chapter(content_source, quest, binding.chapter_uid)
             model_revisions.update(
                 (
                     resolved.prompt_bundle.dialogue.model_config_revision,

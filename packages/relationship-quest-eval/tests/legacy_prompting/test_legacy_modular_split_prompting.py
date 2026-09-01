@@ -26,8 +26,17 @@ from relationship_quest_chat.domain.prompting.relationship_profiles import (
 )
 from relationship_quest_chat.domain.prompting.split import DialoguePromptInput
 from relationship_quest_chat.domain.relationship.models import Stage
-from tests.content_contracts import chapter_assets, chapter_content, chapter_contract
+from tests.content_contracts import (
+    ARCHIVED_HAN_QUEST_REVISION,
+    archived_chapter_content,
+    chapter_assets,
+    chapter_contract,
+)
 
+from relationship_quest_eval.chapter_identity import (
+    EvaluationChapterDialogueArchive,
+    evaluation_chapter_uid,
+)
 from relationship_quest_eval.legacy.split_compiler import (
     LegacySplitPromptCompiler,
     compiler_for_bundle_legacy,
@@ -38,7 +47,8 @@ PROJECT_ROOT = repo_root()
 
 
 def _legacy_compiler(character_id: str, chapter_id: str) -> LegacySplitPromptCompiler:
-    content = chapter_content(character_id, chapter_id)
+    assert character_id == "han-seoyun"
+    content = archived_chapter_content(ARCHIVED_HAN_QUEST_REVISION, chapter_id)
     return compiler_for_bundle_legacy(
         content.prompt_bundle, content.prompt_frame, chapter_definition=content.definition
     )
@@ -67,11 +77,11 @@ def _profile(revision: str) -> ChapterRelationshipProfileSpec:
 
 
 def _ch1_archive() -> ChapterDialogueArchive:
-    return ChapterDialogueArchive(
+    return EvaluationChapterDialogueArchive(
         schema_version=SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
         quest_session_id="quest-r5",
         run_id="run-ch1",
-        chapter_id="FIRST_MEETING_CAFE",
+        chapter_uid=evaluation_chapter_uid("FIRST_MEETING_CAFE"),
         resulting_stage=Stage.ACQUAINTANCE,
         messages=(
             ChatMessage(ChatRole.USER, "과거 사용자 ch1"),
@@ -89,7 +99,7 @@ def _dialogue_input(
     history: tuple[ChatMessage, ...] = (),
 ) -> DialoguePromptInput:
     return DialoguePromptInput(
-        chapter_id=chapter_id,
+        chapter_key=chapter_id,
         scene_key=scene_key,
         meeting_context=meeting_context,
         history=history,
@@ -99,9 +109,9 @@ def _dialogue_input(
 
 
 def test_r5_requires_profile_and_legacy_rejects_r5_context() -> None:
-    contract = chapter_contract("han-seoyun", "FIRST_MEETING_CAFE")
+    contract = chapter_contract(ARCHIVED_HAN_QUEST_REVISION, "FIRST_MEETING_CAFE")
     prompt_input = _dialogue_input(
-        chapter_id=contract.chapter_id,
+        chapter_id=contract.chapter_key,
         scene_key=contract.scene_key,
         meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
     )
@@ -110,28 +120,31 @@ def test_r5_requires_profile_and_legacy_rejects_r5_context() -> None:
         _legacy_compiler("han-seoyun", "FIRST_MEETING_CAFE").compile_dialogue(
             persona=_r5(),
             prompt_input=prompt_input,
-            contract=contract, assets=chapter_assets("han-seoyun", contract.chapter_id),
+            contract=contract,
+            assets=chapter_assets(ARCHIVED_HAN_QUEST_REVISION, contract.chapter_key),
         )
     with pytest.raises(ValueError, match="legacy persona"):
         _legacy_compiler("han-seoyun", "FIRST_MEETING_CAFE").compile_dialogue(
             persona=_r4(),
             relationship_profile=_profile("han-seoyun-first-meeting-r1"),
             prompt_input=prompt_input,
-            contract=contract, assets=chapter_assets("han-seoyun", contract.chapter_id),
+            contract=contract,
+            assets=chapter_assets(ARCHIVED_HAN_QUEST_REVISION, contract.chapter_key),
         )
 
 
 def test_legacy_persona_rejects_prior_transcript_instead_of_changing_r4_wire() -> None:
-    contract = chapter_contract("han-seoyun", "FIRST_MEETING_CAFE")
+    contract = chapter_contract(ARCHIVED_HAN_QUEST_REVISION, "FIRST_MEETING_CAFE")
 
     with pytest.raises(ValueError, match="legacy persona"):
         _legacy_compiler("han-seoyun", "FIRST_MEETING_CAFE").compile_dialogue(
             persona=_r4(),
             prompt_input=_dialogue_input(
-                chapter_id=contract.chapter_id,
+                chapter_id=contract.chapter_key,
                 scene_key=contract.scene_key,
                 meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
                 prior=(_ch1_archive(),),
             ),
-            contract=contract, assets=chapter_assets("han-seoyun", contract.chapter_id),
+            contract=contract,
+            assets=chapter_assets(ARCHIVED_HAN_QUEST_REVISION, contract.chapter_key),
         )

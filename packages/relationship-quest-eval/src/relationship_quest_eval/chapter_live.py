@@ -39,6 +39,7 @@ from relationship_quest_chat.domain.relationship.models import (
 )
 from relationship_quest_chat.ports.author import StructuredAuthorClient
 
+from relationship_quest_eval.chapter_identity import evaluation_chapter_key
 from relationship_quest_eval.chapter_models import (
     GoldenChapterDatasetSnapshot,
     GoldenChapterScenario,
@@ -362,7 +363,11 @@ class ChapterLiveEvaluationRunner:
             "targetStage": (
                 decision.target_stage.value if decision.target_stage is not None else None
             ),
-            "nextChapterId": decision.next_chapter_id,
+            "nextChapterId": (
+                evaluation_chapter_key(decision.next_chapter_uid)
+                if decision.next_chapter_uid is not None
+                else None
+            ),
             "finalState": _state_dict(final_state),
             "judge": _decision_dict(decision),
             "objectiveLedger": _objective_ledger_dict(objective_ledger),
@@ -696,7 +701,11 @@ def _decision_dict(decision: JudgeDecision) -> dict[str, Any]:
         "targetStage": (
             decision.target_stage.value if decision.target_stage is not None else None
         ),
-        "nextChapterId": decision.next_chapter_id,
+        "nextChapterId": (
+            evaluation_chapter_key(decision.next_chapter_uid)
+            if decision.next_chapter_uid is not None
+            else None
+        ),
         "digest": decision.digest,
         "metrics": {
             "scores": {axis.value: score for axis, score in decision.metrics.scores},

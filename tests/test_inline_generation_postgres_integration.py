@@ -19,7 +19,7 @@ from relationship_quest_chat.adapters.http.generation_sse import inline_generati
 from relationship_quest_chat.adapters.http.inline_capacity import InlineGenerationCapacity
 from relationship_quest_chat.adapters.http.service import RunStore
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
-from relationship_quest_chat.application.errors import AssessmentBacklog, CharacterNotFound
+from relationship_quest_chat.application.errors import AssessmentBacklog
 from relationship_quest_chat.application.inline_generation import InlineGenerationService
 from relationship_quest_chat.chat_generation_worker.dialogue import GeneratedTurnText
 from relationship_quest_chat.chat_generation_worker.loop import GenerationWorker
@@ -462,13 +462,8 @@ def test_pg_finalization_waits_for_committed_assessment_backlog(pg_clean) -> Non
     thread.start()
     started.wait(timeout=2)
     began = time.monotonic()
-    # The archived Han contract fixture is intentionally retired in the current
-    # pointer manifest, so settlement stops at content resolution after the barrier.
-    # Reaching CharacterNotFound proves the barrier drained first without changing
-    # unrelated retired-character fixtures.
     try:
-        with pytest.raises(CharacterNotFound):
-            store.send_message("run_finalize_pg", _PROPOSAL)
+        result = store.send_message("run_finalize_pg", _PROPOSAL)
         elapsed = time.monotonic() - began
     finally:
         thread.join(timeout=5)
@@ -476,3 +471,4 @@ def test_pg_finalization_waits_for_committed_assessment_backlog(pg_clean) -> Non
 
     assert elapsed >= 0.2
     assert repository.pending_assessment_count("run_finalize_pg") == 0
+    assert result["settlement"]["outcome"] == "PASS"

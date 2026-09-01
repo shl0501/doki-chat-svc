@@ -14,6 +14,11 @@ from tests.content_fixtures import (
     build_fixture_data_tree,
     write_json,
 )
+from tests.test_content_bump import (
+    ACTIVE_CHARACTER_UIDS,
+    LEGACY_ACTIVE_QUESTS,
+    materialize_legacy_slug_release,
+)
 
 REPO_ROOT = Path(__file__).parents[1]
 DATA = REPO_ROOT / "data"
@@ -37,22 +42,27 @@ def test_missing_database_url_exits_misconfigured(monkeypatch, capsys, tmp_path:
 def test_pack_validate_needs_no_database_and_prints_bounded_closure(monkeypatch, capsys) -> None:
     monkeypatch.delenv("RQC_DATABASE_URL", raising=False)
 
-    assert main([
-        "pack-validate",
-        "--data-dir", str(DATA),
-        "--quest", "lee-seoyeon-quest-v2",
-    ]) == 0
+    assert (
+        main(
+            [
+                "pack-validate",
+                "--data-dir",
+                str(DATA),
+                "--quest",
+                "lee-seoyeon-quest-v5",
+            ]
+        )
+        == 0
+    )
     payload = json.loads(capsys.readouterr().out)
     assert payload["schemaVersion"] == "character-pack-closure-v1"
-    assert payload["characterId"] == "lee-seoyeon"
+    assert payload["characterUid"] == "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe"
     assert payload["promptFrameRevision"] == "split-frame-r5-v9"
     assert "personaId" not in json.dumps(payload, ensure_ascii=False)
 
 
 def test_pack_validate_rejects_unknown_quest_without_traceback(capsys) -> None:
-    assert main([
-        "pack-validate", "--data-dir", str(DATA), "--quest", "missing-v1"
-    ]) == 1
+    assert main(["pack-validate", "--data-dir", str(DATA), "--quest", "missing-v1"]) == 1
     assert "Traceback" not in capsys.readouterr().err
 
 
@@ -94,11 +104,18 @@ def test_pack_validate_bounds_malformed_definition_value_errors(
         payload["dialogue"]["responseSchemaVersion"] = None
     write_json(path, payload)
 
-    assert main([
-        "pack-validate",
-        "--data-dir", str(root),
-        "--quest", "han-seoyun-quest-v7",
-    ]) == 1
+    assert (
+        main(
+            [
+                "pack-validate",
+                "--data-dir",
+                str(root),
+                "--quest",
+                "han-seoyun-quest-v7",
+            ]
+        )
+        == 1
+    )
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err == "pack validation failed: malformed content definition\n"
@@ -109,9 +126,9 @@ def test_pack_validate_bounds_malformed_definition_value_errors(
 @pytest.mark.parametrize(
     ("candidate_revision", "donor_revision"),
     [
-        ("lee-seoyeon-first-meeting-cafe-v2", "lee-seoyeon-first-date-exhibition-v2"),
-        ("lee-seoyeon-first-date-exhibition-v2", "lee-seoyeon-some-date-yajang-v2"),
-        ("lee-seoyeon-some-date-yajang-v2", "lee-seoyeon-first-meeting-cafe-v2"),
+        ("lee-seoyeon-first-meeting-cafe-v3", "lee-seoyeon-first-date-exhibition-v3"),
+        ("lee-seoyeon-first-date-exhibition-v3", "lee-seoyeon-some-date-yajang-v3"),
+        ("lee-seoyeon-some-date-yajang-v3", "lee-seoyeon-first-meeting-cafe-v3"),
     ],
 )
 def test_pack_validate_rejects_valid_terminal_blocks_in_the_wrong_fixed_slot(
@@ -131,11 +148,18 @@ def test_pack_validate_rejects_valid_terminal_blocks_in_the_wrong_fixed_slot(
     candidate["runtime"]["terminalAction"] = donor["runtime"]["terminalAction"]
     write_json(candidate_path, candidate)
 
-    assert main([
-        "pack-validate",
-        "--data-dir", str(root),
-        "--quest", "lee-seoyeon-quest-v2",
-    ]) == 1
+    assert (
+        main(
+            [
+                "pack-validate",
+                "--data-dir",
+                str(root),
+                "--quest",
+                "lee-seoyeon-quest-v5",
+            ]
+        )
+        == 1
+    )
     captured = capsys.readouterr()
     assert captured.out == ""
     assert "terminal action" in captured.err
@@ -155,12 +179,21 @@ def test_pack_validate_never_builds_a_provider_client(monkeypatch, capsys) -> No
     monkeypatch.setenv("GEMINI_API_KEY", "provider-access-sentinel")
     monkeypatch.setattr(role_clients, "build_author_client", fail_on_provider_access)
 
-    assert main([
-        "pack-validate",
-        "--data-dir", str(DATA),
-        "--quest", "lee-seoyeon-quest-v2",
-    ]) == 0
-    assert json.loads(capsys.readouterr().out)["characterId"] == "lee-seoyeon"
+    assert (
+        main(
+            [
+                "pack-validate",
+                "--data-dir",
+                str(DATA),
+                "--quest",
+                "lee-seoyeon-quest-v5",
+            ]
+        )
+        == 0
+    )
+    assert json.loads(capsys.readouterr().out)["characterUid"] == (
+        "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe"
+    )
 
 
 def test_bump_with_nothing_to_bump_does_not_need_a_database(
@@ -172,6 +205,31 @@ def test_bump_with_nothing_to_bump_does_not_need_a_database(
 
     assert main(["bump", "--data-dir", str(root)]) == 0
     assert "nothing to bump" in capsys.readouterr().out
+
+
+def test_uid_canonical_bump_cli_preserves_retired_slug_history(
+    monkeypatch, capsys, tmp_path: Path
+) -> None:
+    monkeypatch.delenv("RQC_DATABASE_URL", raising=False)
+    root = materialize_legacy_slug_release(tmp_path)
+
+    assert main(["bump", "--data-dir", str(root), "--uid-canonical", "--write"]) == 0
+    capsys.readouterr()
+    manifest = json.loads(
+        (root / "pointers" / "content-pointers-v1.json").read_text(encoding="utf-8")
+    )
+    active = {
+        item["key"]
+        for item in manifest["pointers"]
+        if item["kind"] == "quest" and item["state"] == "ACTIVE"
+    }
+    retired = {
+        item["key"]: item["revision"]
+        for item in manifest["pointers"]
+        if item["kind"] == "quest" and item["state"] == "RETIRED"
+    }
+    assert active == ACTIVE_CHARACTER_UIDS
+    assert all(retired[slug] is None for slug in LEGACY_ACTIVE_QUESTS)
 
 
 def test_bump_rejects_a_malformed_bundle_argument_without_a_traceback(

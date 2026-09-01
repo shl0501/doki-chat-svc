@@ -1,6 +1,6 @@
 # chat-svc 스키마 — 왜 이렇게 짰는가
 
-현재 head는 Alembic `0015_admin_control_plane`이다. 코드 정본은
+현재 head는 Alembic `0020_uid_runtime_identity`이다. 코드 정본은
 `src/relationship_quest_chat/adapters/storage/postgres/schema.py`(runtime)와
 `content_schema.py`(content)다. 이 문서는 DDL 복사가 아니라 **왜 두 스키마로 나눴는지, 저작 JSON을 관계형으로
 안 쪼갰는지, 테이블이 왜 있는지, 컬럼이 왜 그 모양인지**를 설명한다. 관계형
@@ -8,6 +8,19 @@
 
 DDL이 이 문서와 어긋나면 **코드 테이블 정의와 마이그레이션이 정본**이다.
 시각 해설: [`chat-svc-schema.html`](chat-svc-schema.html). 어긋나면 **이 md가 HTML보다 앞선다**.
+
+`0020_uid_runtime_identity`는 기존 runtime 계보를 의도적으로 비운 뒤 캐릭터·챕터 runtime
+정체성을 각각 non-null UUID `character_uid`와 `chapter_uid`로 전환한다. slug는 nullable 표시
+메타데이터일 뿐 runtime column, 조회 키 또는 index key가 아니다.
+
+현재 SQLAlchemy runtime metadata의 UID identity signature는 다음과 같다.
+
+```text
+quest_playthroughs.character_uid UUID NOT NULL
+chapter_runs.chapter_uid UUID NOT NULL
+idx_quest_playthroughs_user_character (user_id, character_uid, status) NON-UNIQUE
+uq_quest_playthroughs_active (user_id, character_uid) UNIQUE WHERE status = 'ACTIVE'
+```
 
 ## 1. 한 줄
 
@@ -193,10 +206,12 @@ lease·backoff는 프로세스 여러 개가 같이 본다. 파이썬 `time.time
 `func.make_interval(secs=...)`는 그 SQL이 되지 않는다 — `secs`를 Function 생성자가
 먹어서 TypeError가 난다. `_db_now_plus()`가 그 함정을 우회한다.
 
-### 4.4 id는 text
+### 4.4 opaque id는 text, 캐릭터·챕터 정체성은 UUID
 
-스펙 초안은 uuid였다. 구현은 `run_<hex>` / `gen_<hex>`를 앱이 발급한다(편차 D0).
-id 포맷을 바꾸면 DTO·프론트·전 테스트가 움직인다. uuid 전환은 별도 결정이다.
+스펙 초안의 run/playthrough id는 uuid였다. 구현은 `run_<hex>` / `gen_<hex>`를 앱이
+발급한다(편차 D0). 이 opaque id는 text로 유지하지만 캐릭터·챕터 정체성은
+`character_uid uuid` / `chapter_uid uuid`다. opaque id 포맷 전환과 canonical UID 정체성을
+혼동하지 않는다.
 
 ### 4.5 콘텐츠 본문은 TEXT, 장부 여분은 JSONB
 
@@ -254,9 +269,10 @@ registry다. CHECK 문자열을 코드에 박지 않는다. pointer가 없는 ki
 
 ### `content_pointers`
 
-지금 서빙하는 현재본. 키는 `(kind, key)` — 예: `quest` / `wang-dagyeong`.
-`ACTIVE`면 revision이 있고, `RETIRED`면 revision이 NULL이다. 캐릭터를 목록에서
-빼도 옛 정의 행은 남는다.
+지금 서빙하는 현재본. 키는 `(kind, key)`다. ACTIVE Quest의 `key`는 canonical
+`character_uid`이며, slug key는 RETIRED 이력으로만 남을 수 있다. `ACTIVE`면 revision이 있고,
+`RETIRED`면 revision이 NULL이다. 캐릭터를 목록에서 빼도 옛 정의 행은 남는다. slug 누락·중복·
+변경은 pointer 해석이나 정렬에 영향을 주지 않는다.
 
 pointer를 옮기는 것은 카탈로그와 **이후 새 run**만 바꾼다. 진행 중 run은 아래
 pin을 본다.
@@ -281,8 +297,12 @@ final 세 장이다. pin의 키는 kind가 아니라 **slot**이다. 슬롯 목�
 ### `quest_playthroughs`
 
 한 유저가 한 캐릭터 팩을 처음부터 끝까지 도는 **계보**다. 챕터 3장이 이 아래에
-붙는다. `(user_id, character_id)`는 유니크가 아니다 — 재도전 계보를 허용한다.
-대신 `status = ACTIVE`인 행은 유저×캐릭터당 하나(`uq_quest_playthroughs_active`).
+붙는다. `character_uid uuid NOT NULL`이 캐릭터 정체성이고 `(user_id, character_uid)`는
+유니크가 아니다 — 재도전 계보를 허용한다. 일반 조회 index
+`idx_quest_playthroughs_user_character`는 `(user_id, character_uid, status)`이고,
+`status = ACTIVE`인 행만 유저×캐릭터당 하나인 부분 유니크 index
+`uq_quest_playthroughs_active`는 `(user_id, character_uid)`를 사용한다. 구 text identity나
+character slug identity column/index는 없다.
 
 `content_release_id`가 계보에 붙는 이유: 챕터 2를 이을 때도 같은 release 사진
 안에서 다음 챕터 정의를 찾는다. run id만으로는 “어느 발행본의 다음 장인가”가
@@ -307,6 +327,7 @@ ACTIVE → RESOLVING → COMPLETED
 
 | 컬럼 | 왜 |
 |---|---|
+| `chapter_uid` | `uuid NOT NULL` canonical 챕터 정체성. 구 text/slug identity column 없음 |
 | `meeting_context` | 소개/우연. 의미는 챕터 1. 그 외 NULL |
 | `current_turn_no` | 사용자 턴 커서. 오프닝은 턴이 아니라서 0에서 시작 |
 | `opening_dialogue` | `turnNo: 0` 인사. 턴 테이블에 넣으면 used/limit/평가가 어긋난다. run pin |

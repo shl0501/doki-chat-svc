@@ -31,9 +31,6 @@ from relationship_quest_chat.domain.chapter.proposal_router import (
 )
 from relationship_quest_chat.domain.chapter.settlement import FinalSettlementDecision
 from relationship_quest_chat.domain.chapter.transcript import ChapterDialogueArchive
-from relationship_quest_chat.domain.content.resolvers import (
-    resolve_quest_chapter,
-)
 from relationship_quest_chat.domain.objective.models import (
     NEXT_DATE_CONFIRMED_MUSICAL,
     ObjectiveAct,
@@ -55,8 +52,9 @@ from relationship_quest_chat.domain.relationship.models import (
 )
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
 
+from relationship_quest_eval.chapter_identity import evaluation_chapter_key
 from relationship_quest_eval.chapter_models import GoldenResponseContract
-from relationship_quest_eval.donor_quest import han_seoyun_quest
+from relationship_quest_eval.donor_quest import donor_chapter
 from relationship_quest_eval.golden_conversation import response_contract_dict
 from relationship_quest_eval.historical_budgets import (
     historical_eval_contract,
@@ -389,7 +387,7 @@ class SplitChapterLiveEvaluationRunner:
                 if chapter.settlement is None or chapter.settlement.required_character_act is None:
                     raise ValueError("proposal settlement did not produce a character act")
                 final_input = FinalDialoguePromptInput(
-                    chapter_id=scenario.chapter_id,
+                    chapter_key=scenario.chapter_id,
                     scene_key=scenario.scene_key,
                     meeting_context=meeting_context,
                     history=history,
@@ -439,7 +437,7 @@ class SplitChapterLiveEvaluationRunner:
 
             history_before = history
             dialogue_input = DialoguePromptInput(
-                chapter_id=scenario.chapter_id,
+                chapter_key=scenario.chapter_id,
                 scene_key=scenario.scene_key,
                 meeting_context=meeting_context,
                 history=history_before,
@@ -488,7 +486,7 @@ class SplitChapterLiveEvaluationRunner:
                 manifest_hash=self._snapshot.manifest_hash,
                 turn_no=turn.turn_no,
                 prompt_input=AssessmentPromptInput(
-                    chapter_id=scenario.chapter_id,
+                    chapter_key=scenario.chapter_id,
                     scene_key=scenario.scene_key,
                     meeting_context=meeting_context,
                     history=history_before,
@@ -654,9 +652,7 @@ class SplitChapterLiveEvaluationRunner:
         self, runtime: ChapterRuntime, run_id: str, scenario: Any
     ) -> ChapterSnapshot:
         source = FileContentSource(self._project_root / "data")
-        content = resolve_quest_chapter(
-            source, han_seoyun_quest(source), "FIRST_MEETING_CAFE"
-        )
+        content = donor_chapter(source, "FIRST_MEETING_CAFE")
         return runtime.start(
             run_id,
             # Historical pinned dataset: replay at its authored budget.
@@ -1466,7 +1462,11 @@ def _settlement_dict(settlement: FinalSettlementDecision) -> dict[str, Any]:
         "targetStage": (
             settlement.target_stage.value if settlement.target_stage is not None else None
         ),
-        "nextChapterId": settlement.next_chapter_id,
+        "nextChapterId": (
+            evaluation_chapter_key(settlement.next_chapter_uid)
+            if settlement.next_chapter_uid is not None
+            else None
+        ),
         "ruleSetVersion": settlement.rule_set_version,
         "metricCatalogVersion": settlement.metric_catalog_version,
         "digest": settlement.digest,

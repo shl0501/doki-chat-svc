@@ -45,7 +45,11 @@ from relationship_quest_chat.domain.prompting.split import (
 )
 from relationship_quest_chat.domain.relationship.models import RelationshipState, Stage
 from relationship_quest_chat.domain.topic.models import TopicEventKind
-from tests.content_contracts import chapter_content, model_pipeline
+from tests.content_contracts import (
+    ARCHIVED_HAN_QUEST_REVISION,
+    archived_chapter_content,
+    model_pipeline,
+)
 
 from relationship_quest_eval.legacy.split_compiler import (
     SOME_DATE_ASSESSOR_PROMPT_VERSION,
@@ -62,7 +66,8 @@ _CONTRACT = some_date_contract(assets=_ASSETS)
 
 
 def _legacy_compiler(character_id: str, chapter_id: str) -> LegacySplitPromptCompiler:
-    content = chapter_content(character_id, chapter_id)
+    assert character_id == "han-seoyun"
+    content = archived_chapter_content(ARCHIVED_HAN_QUEST_REVISION, chapter_id)
     return compiler_for_bundle_legacy(
         content.prompt_bundle, content.prompt_frame, chapter_definition=content.definition
     )
@@ -261,7 +266,7 @@ def _run_chapter(
         generated = pipeline.generate_dialogue(
             persona=persona,
             prompt_input=DialoguePromptInput(
-                chapter_id=_CONTRACT.chapter_id,
+                chapter_key=_CONTRACT.chapter_key,
                 scene_key=_CONTRACT.scene_key,
                 meeting_context=None,
                 history=tuple(history),
@@ -277,7 +282,7 @@ def _run_chapter(
         assessed = pipeline.assess_turn(
             persona=persona,
             prompt_input=AssessmentPromptInput(
-                chapter_id=_CONTRACT.chapter_id,
+                chapter_key=_CONTRACT.chapter_key,
                 scene_key=_CONTRACT.scene_key,
                 meeting_context=None,
                 history=tuple(history),
@@ -305,7 +310,7 @@ def _run_chapter(
     final = pipeline.generate_final_dialogue(
         persona=persona,
         prompt_input=FinalDialoguePromptInput(
-            chapter_id=_CONTRACT.chapter_id,
+            chapter_key=_CONTRACT.chapter_key,
             scene_key=_CONTRACT.scene_key,
             meeting_context=None,
             history=tuple(history),
@@ -344,7 +349,7 @@ def test_pass_path_runs_writer_assessor_router_settlement_and_final_writer() -> 
     assert "THOUGHTFUL_SELF_DISCLOSURE" in settlement.metrics.distinct_positive_reasons
     assert settlement.metrics.prerequisite_disclosed is True
     assert settlement.target_stage is Stage.DATING
-    assert settlement.next_chapter_id is None
+    assert settlement.next_chapter_uid is None
 
     # The disclosure survived the whole wire round trip: assessor payload → validator →
     # topic engine → ledger, grounded in the character dialogue the writer produced.
@@ -401,7 +406,7 @@ def test_normal_dialogue_guard_rejects_a_character_initiated_future_date() -> No
         pipeline.generate_dialogue(
             persona=_persona(),
             prompt_input=DialoguePromptInput(
-                chapter_id=_CONTRACT.chapter_id,
+                chapter_key=_CONTRACT.chapter_key,
                 scene_key=_CONTRACT.scene_key,
                 meeting_context=None,
                 history=(),
@@ -434,7 +439,7 @@ def test_normal_dialogue_guard_allows_sharing_tonight_but_not_a_future_night() -
     ).generate_dialogue(
         persona=_persona(),
         prompt_input=DialoguePromptInput(
-            chapter_id=_CONTRACT.chapter_id,
+            chapter_key=_CONTRACT.chapter_key,
             scene_key=_CONTRACT.scene_key,
             meeting_context=None,
             history=(),

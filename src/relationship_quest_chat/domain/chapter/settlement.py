@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass
+from uuid import UUID
 
 from relationship_quest_chat.domain.chapter.contract import (
     ChapterContract,
@@ -55,10 +56,16 @@ class FinalSettlementDecision:
     metrics: FinalSettlementMetrics
     completion_action: ChapterCompletionAction
     target_stage: Stage | None
-    next_chapter_id: str | None
+    next_chapter_uid: UUID | None
     rule_set_version: str
     metric_catalog_version: str
     digest: str
+
+    def __post_init__(self) -> None:
+        if self.next_chapter_uid is not None and not isinstance(
+            self.next_chapter_uid, UUID
+        ):
+            raise TypeError("next_chapter_uid must be a UUID or None")
 
 
 class ChapterSettlementJudge:
@@ -82,6 +89,7 @@ class ChapterSettlementJudge:
         assessed_through_turn: int,
         settlement_cutoff_turn: int,
         proposal_present: bool = True,
+        next_chapter_uid: UUID | None = None,
     ) -> FinalSettlementDecision:
         if assessed_through_turn < settlement_cutoff_turn:
             raise SettlementNotReady(
@@ -168,13 +176,12 @@ class ChapterSettlementJudge:
         if outcome is ChapterOutcome.PASS:
             completion_action = ChapterCompletionAction.ADVANCE_TO_NEXT_CHAPTER
             target_stage = contract.target_stage
-            next_chapter_id = contract.next_chapter_id
         else:
             # Every failed attempt is retryable and advances nothing; the
             # character act and reason codes carry the narrative difference.
             completion_action = ChapterCompletionAction.RETRY_CHAPTER
             target_stage = None
-            next_chapter_id = None
+            next_chapter_uid = None
 
         digest = self._digest(
             outcome=outcome,
@@ -183,7 +190,7 @@ class ChapterSettlementJudge:
             metrics=metrics,
             completion_action=completion_action,
             target_stage=target_stage,
-            next_chapter_id=next_chapter_id,
+            next_chapter_uid=next_chapter_uid,
             rule_set_version=contract.settlement_rule_set_version,
             metric_catalog_version=contract.metric_catalog_version,
         )
@@ -194,7 +201,7 @@ class ChapterSettlementJudge:
             metrics=metrics,
             completion_action=completion_action,
             target_stage=target_stage,
-            next_chapter_id=next_chapter_id,
+            next_chapter_uid=next_chapter_uid,
             rule_set_version=contract.settlement_rule_set_version,
             metric_catalog_version=contract.metric_catalog_version,
             digest=digest,
@@ -226,7 +233,7 @@ class ChapterSettlementJudge:
         metrics: FinalSettlementMetrics,
         completion_action: ChapterCompletionAction,
         target_stage: Stage | None,
-        next_chapter_id: str | None,
+        next_chapter_uid: UUID | None,
         rule_set_version: str,
         metric_catalog_version: str,
     ) -> str:
@@ -252,7 +259,9 @@ class ChapterSettlementJudge:
                 "terminal_blockers": list(metrics.terminal_blockers),
                 "topic_ledger_digest": metrics.topic_ledger_digest,
             },
-            "next_chapter_id": next_chapter_id,
+            "next_chapter_uid": (
+                str(next_chapter_uid) if next_chapter_uid is not None else None
+            ),
             "outcome": outcome.value,
             "reason_codes": list(reason_codes),
             "rule_set_version": rule_set_version,
@@ -286,6 +295,7 @@ class FinalSettlementJudge:
         assessed_through_turn: int,
         settlement_cutoff_turn: int,
         proposal_present: bool = True,
+        next_chapter_uid: UUID | None = None,
     ) -> FinalSettlementDecision:
         del template  # the injected contract already carries chapter identity/targets
         return self._interpreter.decide(
@@ -296,4 +306,5 @@ class FinalSettlementJudge:
             assessed_through_turn=assessed_through_turn,
             settlement_cutoff_turn=settlement_cutoff_turn,
             proposal_present=proposal_present,
+            next_chapter_uid=next_chapter_uid,
         )

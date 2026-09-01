@@ -18,7 +18,11 @@ from relationship_quest_chat.domain.chapter_output_contracts import (
     CharacterDialogueValidator,
     SplitOutputValidationError,
 )
-from tests.content_contracts import chapter_content, model_pipeline
+from tests.content_contracts import (
+    ARCHIVED_HAN_QUEST_REVISION,
+    archived_chapter_content,
+    model_pipeline,
+)
 
 from relationship_quest_eval.chapter_models import GoldenResponseMode
 from relationship_quest_eval.cli import main
@@ -85,7 +89,9 @@ def test_plain_text_writer_case_forbids_json_label_and_aside() -> None:
 
 
 def test_active_han_first_meeting_uses_character_dialogue_text_v1() -> None:
-    bundle = chapter_content("han-seoyun", "FIRST_MEETING_CAFE").prompt_bundle
+    bundle = archived_chapter_content(
+        ARCHIVED_HAN_QUEST_REVISION, "FIRST_MEETING_CAFE"
+    ).prompt_bundle
     assert bundle.dialogue.response_schema_version == CHARACTER_DIALOGUE_TEXT_SCHEMA_VERSION
     # 아카이브된 han-seoyun-quest-v10이 pin한 번들 — donor 승격 이후에도 이 값으로 고정된다.
     assert bundle.revision == "first-meeting-generic-r5-v9"
@@ -119,7 +125,7 @@ def test_plain_text_writer_generated_output_uses_domain_format_guard(text: str, 
 
 def test_v57_runner_rejects_generated_json_envelope_without_repair(tmp_path: Path) -> None:
     snapshot = _load(V57_DIR)
-    content = chapter_content("han-seoyun", "FIRST_MEETING_CAFE")
+    content = archived_chapter_content(ARCHIVED_HAN_QUEST_REVISION, "FIRST_MEETING_CAFE")
     persona = LocalPersonaRegistry(PROJECT_ROOT / "data" / "personas").resolve(
         "han-seoyun-musical-r5"
     )

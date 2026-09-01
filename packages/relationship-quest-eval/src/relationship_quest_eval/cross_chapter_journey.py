@@ -38,7 +38,7 @@ _EXPECTED_CHAPTER_IDS = (
     "SOME_DATE_YAJANG",
 )
 _CONTRACTS = {
-    contract.chapter_id: contract
+    contract.chapter_key: contract
     for contract in (
         first_meeting_contract(),
         first_date_contract(assets=load_chapter_assets("FIRST_DATE_MUSICAL")),

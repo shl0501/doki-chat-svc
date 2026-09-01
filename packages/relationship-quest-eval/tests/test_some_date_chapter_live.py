@@ -5,7 +5,11 @@ from pathlib import Path
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
 from relationship_quest_chat.domain.chapter.contract import some_date_contract
-from tests.content_contracts import chapter_content, model_pipeline
+from tests.content_contracts import (
+    ARCHIVED_HAN_QUEST_REVISION,
+    archived_chapter_content,
+    model_pipeline,
+)
 
 from relationship_quest_eval.legacy.split_compiler import compiler_for_bundle_legacy
 from relationship_quest_eval.paths import repo_root
@@ -49,7 +53,7 @@ def test_some_date_runner_reuses_shared_loop_and_settles_missing_vulnerability_f
     contract = some_date_contract(assets=load_chapter_assets("SOME_DATE_YAJANG"))
     # `core-some-date-golden-v0.2.0` pins `personaRevision: han-seoyun-musical-r4`
     # (flat `PersonaSpec`) — serving `SplitPromptCompiler` is r5-only.
-    content = chapter_content("han-seoyun", contract.chapter_id)
+    content = archived_chapter_content(ARCHIVED_HAN_QUEST_REVISION, contract.chapter_key)
     legacy_compiler = compiler_for_bundle_legacy(
         content.prompt_bundle, content.prompt_frame, chapter_definition=content.definition
     )
@@ -74,7 +78,7 @@ def test_some_date_runner_reuses_shared_loop_and_settles_missing_vulnerability_f
                 ]
             ),
             contract=contract,
-            assets=load_chapter_assets(contract.chapter_id),
+            assets=load_chapter_assets(contract.chapter_key),
             prompt_compiler=legacy_compiler,
         ),
         output_directory=tmp_path / "run",

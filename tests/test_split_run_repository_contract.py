@@ -16,6 +16,8 @@ from __future__ import annotations
 
 from dataclasses import replace
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from uuid import UUID
 
 import pytest
 
@@ -38,17 +40,31 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     StaleAssessmentClaim,
     UnknownRun,
 )
-from tests.content_contracts import quest_spec_from, start_kwargs
+from tests.content_contracts import quest_spec_from
+from tests.support.content_artifacts import materialize_repository_contract_content
 from tests.support.proposals import impact
 from tests.test_split_serde import (
     _MUSICAL_LINE,
     SCENARIOS,
     _musical_disclosure,
     _start,
+    _start_kwargs,
 )
 
 ASSESSOR_VERSION = "first-meeting-turn-assessor-r5-v1"
 DATA = Path(__file__).resolve().parents[1] / "data"
+
+CHARACTER_UID = UUID("11111111-1111-4111-8111-111111111111")
+CHAPTER_UID = UUID("21111111-1111-4111-8111-111111111111")
+SECOND_CHAPTER_UID = UUID("21111111-1111-4111-8111-222222222222")
+OTHER_CHARACTER_UID = UUID("31111111-1111-4111-8111-111111111111")
+OTHER_CHAPTER_UID = UUID("41111111-1111-4111-8111-111111111111")
+
+_CHAPTER_UIDS = {
+    "FIRST_MEETING_CAFE": CHAPTER_UID,
+    "FIRST_DATE_MUSICAL": SECOND_CHAPTER_UID,
+    "WANG_FIRST_MEETING_NIGHT_STORE": OTHER_CHAPTER_UID,
+}
 
 _CONTENT_PINS = {
     "quest": "han-seoyun-quest-v6",
@@ -112,11 +128,11 @@ class _ReleaseBoundRepository:
         # 스냅샷·_CONTENT_PINS가 고정한 콘텐츠와 같은 것을 관통한다. 활성
         # 캐릭터로 run을 여는 다른 스위트(chat worker, poc 계열)는 그 캐릭터의
         # 활성 quest로 해석해야 챕터 바인딩이 어긋나지 않는다.
-        quest = quest_spec_from(self.content_source, new_run.character_id)
+        quest = quest_spec_from(self.content_source, new_run.character_uid)
         chapter = resolve_quest_chapter(
             self.content_source,
             quest,
-            new_run.chapter_id,
+            new_run.chapter_uid,
         )
         revisions = {
             "quest": quest.quest_revision,
@@ -151,12 +167,30 @@ def postgres_contract_repository(engine):
     )
     from relationship_quest_chat.content_cli.publish import publish
 
-    report = publish(data_dir=DATA, engine=engine)
+    with TemporaryDirectory(prefix="rqc-repository-contract-content-") as temporary:
+        fixture_data = materialize_repository_contract_content(Path(temporary))
+        report = publish(data_dir=fixture_data, engine=engine)
     source = PostgresContentSource(engine)
     return _ReleaseBoundRepository(
         PostgresChapterRunRepository(engine, content_source=source),
         report.release_id,
         source,
+    )
+
+
+@pytest.mark.pg
+def test_postgres_contract_repository_publishes_its_canonical_uid_bindings(pg_clean) -> None:
+    """The PG contract fixture must publish every UID that its runs can open."""
+
+    repository = postgres_contract_repository(pg_clean)
+
+    quest = quest_spec_from(repository.content_source, CHARACTER_UID)
+    chapter = quest.binding_for(CHAPTER_UID)
+
+    assert quest.character_uid == CHARACTER_UID
+    assert chapter.chapter_uid == CHAPTER_UID
+    assert chapter.chapter_revision == (
+        "fixture-repository-contract-first-meeting-cafe-han-musical-v5"
     )
 
 
@@ -172,12 +206,7 @@ def repository(request):
             InMemoryChapterRunRepository,
         )
 
-        source = FileContentSource(DATA)
-        return _ReleaseBoundRepository(
-            InMemoryChapterRunRepository(content_source=source),
-            "memory-contract-release",
-            source,
-        )
+        return InMemoryChapterRunRepository()
     if request.param == "postgres":
         # `pg_clean`은 매 테스트마다 전 테이블을 TRUNCATE한다 — 아래 테스트들은 전부
         # **빈 저장소**를 전제로 하므로 `pg_engine`이 아니라 이쪽을 써야 한다.
@@ -196,13 +225,13 @@ def _new_run(
     *,
     user_id: str = "user_alice",
     quest_session_id: str | None = None,
-    character_id: str = "han-seoyun",
-    chapter_id: str = "FIRST_MEETING_CAFE",
+    character_uid: UUID = CHARACTER_UID,
+    chapter_uid: UUID = CHAPTER_UID,
     new_quest_session: bool = True,
     meeting_context: str | None = "BLIND_DATE",
     carryover_from_run_id: str | None = None,
     content_revisions: dict[str, str] | None = None,
-    legacy: bool = False,
+    legacy: bool = True,
     voice_set: str | None = "1-ai",
 ) -> NewRun:
     normalized = not legacy and content_revisions is None
@@ -211,8 +240,8 @@ def _new_run(
         user_id=user_id,
         quest_session_id=quest_session_id or f"quest_{run_id}",
         new_quest_session=new_quest_session,
-        character_id=character_id,
-        chapter_id=chapter_id,
+        character_uid=character_uid,
+        chapter_uid=chapter_uid,
         meeting_context=meeting_context,
         carryover_from_run_id=carryover_from_run_id,
         voice_set=voice_set,
@@ -285,8 +314,9 @@ def _created(
     """빈 ACTIVE run 하나를 만들고 (runtime, snapshot, state_version)을 돌려준다."""
 
     runtime, snapshot = _start(run_id, chapter_id)
+    chapter_uid = kwargs.pop("chapter_uid", _CHAPTER_UIDS[chapter_id])
     repository.create_run(
-        _new_run(run_id, chapter_id=chapter_id, **kwargs), initial_snapshot=snapshot
+        _new_run(run_id, chapter_uid=chapter_uid, **kwargs), initial_snapshot=snapshot
     )
     persisted = repository.load_run(run_id)
     assert persisted.snapshot == snapshot
@@ -354,7 +384,7 @@ def test_create_then_load_round_trips_the_snapshot(repository, name: str) -> Non
     snapshot = SCENARIOS[name]()
     run_id = snapshot.run_id
     repository.create_run(
-        _new_run(run_id, chapter_id=snapshot.contract.chapter_id),
+        _new_run(run_id, chapter_uid=_CHAPTER_UIDS[snapshot.contract.chapter_key]),
         initial_snapshot=snapshot,
     )
 
@@ -364,11 +394,31 @@ def test_create_then_load_round_trips_the_snapshot(repository, name: str) -> Non
     assert persisted.snapshot.topic_ledger.digest == snapshot.topic_ledger.digest
     assert persisted.snapshot.objective_ledger.digest == snapshot.objective_ledger.digest
     assert persisted.run_id == run_id
-    assert persisted.chapter_id == snapshot.contract.chapter_id
-    assert persisted.assessor_version == persisted.generation_pins["assessor"][
-        "prompt_version"
-    ]
+    assert persisted.character_uid == CHARACTER_UID
+    assert persisted.chapter_uid == _CHAPTER_UIDS[snapshot.contract.chapter_key]
+    assert isinstance(persisted.character_uid, UUID)
+    assert isinstance(persisted.chapter_uid, UUID)
+    expected_assessor_version = ASSESSOR_VERSION
+    if isinstance(repository, _ReleaseBoundRepository):
+        expected_assessor_version = (
+            "first-date-turn-assessor-r5-v3"
+            if snapshot.contract.chapter_key == "FIRST_DATE_MUSICAL"
+            else "first-meeting-turn-assessor-r5-v3"
+        )
+    assert persisted.assessor_version == expected_assessor_version
     assert persisted.state_version == 0
+
+
+@pytest.mark.parametrize("field", ["character_uid", "chapter_uid"])
+def test_run_identity_rejects_slug_strings(repository, field: str) -> None:
+    runtime, snapshot = _start("run_slug_reject", "FIRST_MEETING_CAFE")
+    kwargs = {field: "han-seoyun" if field == "character_uid" else "FIRST_MEETING_CAFE"}
+
+    with pytest.raises(TypeError, match=field):
+        repository.create_run(
+            _new_run("run_slug_reject", **kwargs),  # type: ignore[arg-type]
+            initial_snapshot=snapshot,
+        )
 
 
 def test_opening_dialogue_survives_create_load_and_list(repository) -> None:
@@ -377,7 +427,7 @@ def test_opening_dialogue_survives_create_load_and_list(repository) -> None:
     snapshot = ChapterRuntime().start(
         "run_open",
         opening_dialogue="안녕하세요, 반가워요.",
-        **start_kwargs(),
+        **_start_kwargs(),
     )
     repository.create_run(_new_run("run_open"), initial_snapshot=snapshot)
 
@@ -385,7 +435,7 @@ def test_opening_dialogue_survives_create_load_and_list(repository) -> None:
     assert persisted.snapshot.opening_dialogue == "안녕하세요, 반가워요."
     assert persisted.snapshot.dialogue_turns == ()
 
-    listed = repository.list_runs(user_id="user_alice", character_id="han-seoyun")
+    listed = repository.list_runs(user_id="user_alice", character_uid=CHARACTER_UID)
     assert [run.snapshot.opening_dialogue for run in listed] == ["안녕하세요, 반가워요."]
 
     runtime = ChapterRuntime()
@@ -442,20 +492,20 @@ def test_load_run_hides_runs_owned_by_another_user(repository) -> None:
 
 
 def test_list_runs_returns_this_owner_and_character_only(repository) -> None:
-    _created(repository, "run_list00001", user_id="user_alice", character_id="han-seoyun")
+    _created(repository, "run_list00001", user_id="user_alice", character_uid=CHARACTER_UID)
     _created(
         repository,
         "run_list00002",
         user_id="user_alice",
-        character_id="wang-dagyeong",
-        chapter_id="WANG_FIRST_MEETING_NIGHT_STORE",
+        character_uid=OTHER_CHARACTER_UID,
+        chapter_uid=OTHER_CHAPTER_UID,
     )
-    _created(repository, "run_list00003", user_id="user_bob", character_id="han-seoyun")
+    _created(repository, "run_list00003", user_id="user_bob", character_uid=CHARACTER_UID)
 
-    runs = repository.list_runs(user_id="user_alice", character_id="han-seoyun")
+    runs = repository.list_runs(user_id="user_alice", character_uid=CHARACTER_UID)
     assert [run.run_id for run in runs] == ["run_list00001"]
     assert runs[0].snapshot.status is ChapterStatus.ACTIVE
-    assert repository.list_runs(user_id="user_nobody", character_id="han-seoyun") == ()
+    assert repository.list_runs(user_id="user_nobody", character_uid=CHARACTER_UID) == ()
 
 
 def test_list_runs_includes_finished_runs(repository) -> None:
@@ -470,7 +520,7 @@ def test_list_runs_includes_finished_runs(repository) -> None:
         new_quest_session=False,
     )
 
-    runs = repository.list_runs(user_id="user_alice", character_id="han-seoyun")
+    runs = repository.list_runs(user_id="user_alice", character_uid=CHARACTER_UID)
     assert {run.run_id for run in runs} == {snapshot.run_id, "run_list00004"}
     assert {run.snapshot.status for run in runs} == {
         ChapterStatus.COMPLETED,
@@ -525,7 +575,7 @@ def test_a_resolving_run_also_blocks_a_new_run_in_the_session(repository) -> Non
         repository.load_run("run_open00004")
     assert [
         run.run_id
-        for run in repository.list_runs(user_id="user_alice", character_id="han-seoyun")
+        for run in repository.list_runs(user_id="user_alice", character_uid=CHARACTER_UID)
     ] == [run_id]
 
 
@@ -542,7 +592,7 @@ def test_a_new_run_is_allowed_once_the_previous_one_completes(repository) -> Non
             "run_reuse00001",
             quest_session_id="quest_reuse01",
             new_quest_session=False,
-            chapter_id="FIRST_DATE_MUSICAL",
+            chapter_uid=SECOND_CHAPTER_UID,
             meeting_context=None,
             carryover_from_run_id=completed.run_id,
         ),
@@ -635,11 +685,48 @@ def test_only_one_active_playthrough_exists_per_user_and_character(repository) -
         _created(repository, "run_canonical02")
 
     active = repository.find_active_playthrough(
-        user_id="user_alice", character_id="han-seoyun"
+        user_id="user_alice", character_uid=CHARACTER_UID
     )
     assert active is not None
     assert active.playthrough_id == "quest_run_canonical01"
+    assert active.character_uid == CHARACTER_UID
+    assert active.latest_chapter_uid == CHAPTER_UID
     assert active.completed_at is None
+
+
+def test_in_memory_indexes_active_playthrough_by_owner_and_character_uid() -> None:
+    from relationship_quest_chat.adapters.storage.in_memory import (
+        InMemoryChapterRunRepository,
+    )
+
+    repository = InMemoryChapterRunRepository()
+    _created(repository, "run_indexed0001")
+
+    assert repository._active_playthrough_by_owner_character == {
+        ("user_alice", CHARACTER_UID): "quest_run_indexed0001"
+    }
+
+
+def test_active_playthroughs_are_separate_for_different_character_uids(repository) -> None:
+    _created(repository, "run_charuid001")
+    _created(
+        repository,
+        "run_charuid002",
+        character_uid=OTHER_CHARACTER_UID,
+        chapter_uid=OTHER_CHAPTER_UID,
+    )
+
+    first = repository.find_active_playthrough(
+        user_id="user_alice", character_uid=CHARACTER_UID
+    )
+    other = repository.find_active_playthrough(
+        user_id="user_alice", character_uid=OTHER_CHARACTER_UID
+    )
+
+    assert first is not None
+    assert first.playthrough_id == "quest_run_charuid001"
+    assert other is not None
+    assert other.playthrough_id == "quest_run_charuid002"
 
 
 def test_pass_completion_can_atomically_complete_the_playthrough(repository) -> None:
@@ -673,18 +760,27 @@ def test_pass_completion_can_atomically_complete_the_playthrough(repository) -> 
     )
 
     assert repository.find_active_playthrough(
-        user_id="user_alice", character_id="han-seoyun"
+        user_id="user_alice", character_uid=CHARACTER_UID
     ) is None
     completed = repository.find_latest_completed_playthrough(
-        user_id="user_alice", character_id="han-seoyun"
+        user_id="user_alice", character_uid=CHARACTER_UID
     )
     assert completed is not None
     assert completed.playthrough_id == f"quest_{run_id}"
+    assert completed.character_uid == CHARACTER_UID
+    assert completed.latest_chapter_uid == CHAPTER_UID
     assert completed.status == "COMPLETED"
     assert completed.completed_at is not None
     persisted = repository.load_run(run_id)
     assert persisted.started_at is not None
     assert persisted.completed_at is not None
+
+    _created(repository, "run_journeynew")
+    replacement = repository.find_active_playthrough(
+        user_id="user_alice", character_uid=CHARACTER_UID
+    )
+    assert replacement is not None
+    assert replacement.playthrough_id == "quest_run_journeynew"
 
 
 def test_settlement_only_completion_survives_a_repository_restart(repository) -> None:
@@ -749,7 +845,11 @@ def test_settlement_only_completion_survives_a_repository_restart(repository) ->
     assert persisted.snapshot.settlement.metrics.proposal_present is True
     assert len(persisted.snapshot.dialogue_turns) == turn_limit
 
-    archive = build_successful_chapter_archive(persisted.snapshot, f"quest_{run_id}")
+    archive = build_successful_chapter_archive(
+        persisted.snapshot,
+        f"quest_{run_id}",
+        chapter_uid=persisted.chapter_uid,
+    )
     assert len(archive.messages) == turn_limit * 2
 
 
@@ -767,7 +867,7 @@ def test_completed_run_can_be_retried_in_the_same_active_playthrough(repository)
     )
 
     active = repository.find_active_playthrough(
-        user_id="user_alice", character_id="han-seoyun"
+        user_id="user_alice", character_uid=CHARACTER_UID
     )
     assert active is not None
     assert active.playthrough_id == playthrough_id
@@ -1633,7 +1733,7 @@ def test_legacy_content_revisions_pin_round_trips_in_memory() -> None:
 
     assert dict(persisted.content_revisions) == pins
     assert dict(repository.list_runs(
-        user_id="user_alice", character_id="han-seoyun"
+        user_id="user_alice", character_uid=CHARACTER_UID
     )[0].content_revisions) == pins
 
 
@@ -1721,7 +1821,7 @@ def test_rehydration_resolves_assets_from_the_pinned_revision(content_repository
     repository.create_run(
         _new_run(
             "run_asset_pin",
-            chapter_id="FIRST_DATE_MUSICAL",
+            chapter_uid=SECOND_CHAPTER_UID,
             content_revisions={"chapter_asset": source.FIXTURE_REVISION},
             legacy=True,
         ),
@@ -1747,7 +1847,7 @@ def test_rehydration_falls_back_to_the_pointer_when_unpinned(content_repository)
     repository, _ = content_repository
     _, snapshot = _start("run_asset_unpinned", "FIRST_DATE_MUSICAL")
     repository.create_run(
-        _new_run("run_asset_unpinned", chapter_id="FIRST_DATE_MUSICAL", legacy=True),
+        _new_run("run_asset_unpinned", chapter_uid=SECOND_CHAPTER_UID, legacy=True),
         initial_snapshot=snapshot,
     )
 

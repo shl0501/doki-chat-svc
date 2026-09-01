@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from uuid import UUID
 
 from relationship_quest_chat.domain.activity.models import (
     ActivityDefinition,
@@ -38,6 +39,7 @@ from relationship_quest_chat.domain.prompting.relationship_profiles import (
     parse_relationship_profile,
 )
 from relationship_quest_chat.domain.quest.models import (
+    QUEST_SCHEMA_VERSION_V4,
     QuestChapterBinding,
     QuestSpec,
     parse_quest,
@@ -132,24 +134,19 @@ class ResolvedChapterContent:
 
 
 def resolve_quest_chapter(
-    source: ContentDefinitionSource, quest: QuestSpec, chapter_id: str
+    source: ContentDefinitionSource, quest: QuestSpec, chapter_uid: UUID
 ) -> ResolvedChapterContent:
-    """Resolve a quest-v2 binding without consulting any mutable pointer."""
+    """Resolve a v4 UID binding without consulting any mutable pointer."""
 
-    binding = quest.binding_for(chapter_id)
+    binding = quest.binding_for(chapter_uid)
     if binding.chapter_revision is None:
         raise ContentSourceError(f"quest {quest.quest_revision} does not pin a chapter definition")
     definition = resolve_chapter_definition(source, binding.chapter_revision)
-    if definition.chapter_id != binding.chapter_id:
-        raise ContentSourceError(
-            f"chapter definition {definition.chapter_revision} targets "
-            f"{definition.chapter_id}, expected {binding.chapter_id}"
-        )
     assets = resolve_chapter_assets(source, definition.scene.chapter_asset_revision)
-    if assets.chapter_id != binding.chapter_id:
+    if assets.chapter_key != definition.chapter_key:
         raise ContentSourceError(
             f"chapter asset {definition.scene.chapter_asset_revision} targets "
-            f"{assets.chapter_id}, expected {binding.chapter_id}"
+            f"{assets.chapter_key}, expected {definition.chapter_key}"
         )
     prompt_bundle = resolve_split_prompt_bundle(source, definition.split_prompt_bundle_revision)
     prompt_frame = resolve_prompt_frame(source, prompt_bundle.effective_frame_revision)
@@ -159,9 +156,12 @@ def resolve_quest_chapter(
     )
     next_chapter_id = None
     for index, candidate in enumerate(quest.chapters):
-        if candidate.chapter_id == chapter_id:
+        if candidate.chapter_uid == chapter_uid:
             if index + 1 < len(quest.chapters):
-                next_chapter_id = quest.chapters[index + 1].chapter_id
+                next_definition = resolve_chapter_definition(
+                    source, quest.chapters[index + 1].chapter_revision or ""
+                )
+                next_chapter_id = next_definition.chapter_key
             break
     contract = definition.to_contract(
         starting_relationship_canon=assets.relationship_canon,
@@ -183,37 +183,42 @@ def resolve_quest(source: ContentDefinitionSource, revision: str) -> QuestSpec:
     return parse_quest(revision, payload, digest)
 
 
-def quest_for_character(source: ContentDefinitionSource, character_id: str) -> QuestSpec:
-    return resolve_quest(source, source.pointer("quest", character_id))
-
-
-def chapter_assets_for_chapter(
-    source: ContentDefinitionSource, chapter_id: str
-) -> tuple[ChapterPromptAssets, str]:
-    """`(assets, revision)` — revision은 run의 `content_revisions`에 pin된다(§9.3)."""
-
-    revision = source.pointer("chapter_asset", chapter_id)
-    return resolve_chapter_assets(source, revision), revision
+def quest_for_character_uid(source: ContentDefinitionSource, character_uid: UUID) -> QuestSpec:
+    revision = source.pointer("quest", str(character_uid))
+    quest = resolve_quest(source, revision)
+    if quest.schema_version != QUEST_SCHEMA_VERSION_V4:
+        raise ContentSourceError("active quest must use character-quest-v4")
+    if quest.character_uid != character_uid:
+        raise ContentSourceError("quest pointer key and characterUid differ")
+    return quest
 
 
 def list_quests(source: ContentDefinitionSource) -> tuple[QuestSpec, ...]:
-    """카탈로그 정렬 순서 — `display.order` 오름차순, 없으면 `characterId` 사전순(§10.1)."""
+    """카탈로그 정렬 순서 — `display.order` 오름차순, 동률은 character UID 순."""
 
-    quests = [resolve_quest(source, revision) for _, revision in source.list_pointers("quest")]
+    quests = []
+    for pointer_key, revision in source.list_pointers("quest"):
+        quest = resolve_quest(source, revision)
+        if quest.schema_version != QUEST_SCHEMA_VERSION_V4:
+            raise ContentSourceError("active quest must use character-quest-v4")
+        if pointer_key != str(quest.character_uid):
+            raise ContentSourceError("quest pointer key and characterUid differ")
+        quests.append(quest)
     return tuple(sorted(quests, key=_catalog_sort_key))
 
 
 def _catalog_sort_key(quest: QuestSpec) -> tuple[int, int, str]:
-    if quest.display_order is None:
-        return (1, 0, quest.character_id)
-    return (0, quest.display_order, quest.character_id)
+    return (
+        quest.display_order is None,
+        quest.display_order if quest.display_order is not None else 0,
+        str(quest.character_uid),
+    )
 
 
 __all__ = [
     "ResolvedChapterContent",
-    "chapter_assets_for_chapter",
     "list_quests",
-    "quest_for_character",
+    "quest_for_character_uid",
     "resolve_chapter_assets",
     "resolve_chapter_definition",
     "resolve_activity",

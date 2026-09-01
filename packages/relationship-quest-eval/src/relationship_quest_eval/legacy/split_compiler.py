@@ -610,7 +610,7 @@ def _scene_contract(
         )
     lines = [
         "[SCENE_CANON]",
-        f"chapter_id={prompt_input.chapter_id}",
+        f"chapter_id={prompt_input.chapter_key}",
         f"scene_key={prompt_input.scene_key}",
         f"relationship_stage={contract.entry_stage.value}",
     ]

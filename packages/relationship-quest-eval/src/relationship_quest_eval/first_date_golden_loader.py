@@ -315,11 +315,11 @@ def _pin_manifest_against_contract_and_assets(
     contract: ChapterContract,
     assets: ChapterPromptAssets,
 ) -> None:
-    if manifest.chapter_id != contract.chapter_id:
+    if manifest.chapter_id != contract.chapter_key:
         _fail(
             "manifest chapterId "
             f"{manifest.chapter_id!r} differs from first_date_contract().chapter_id "
-            f"{contract.chapter_id!r}"
+            f"{contract.chapter_key!r}"
         )
     if manifest.scene_key != contract.scene_key:
         _fail(
@@ -340,7 +340,7 @@ def _pin_manifest_against_contract_and_assets(
     if actual_candidates != expected_candidates:
         _fail(
             "manifest activityCandidates differ from "
-            f"load_chapter_assets({contract.chapter_id!r}).activity_candidates; "
+            f"load_chapter_assets({contract.chapter_key!r}).activity_candidates; "
             f"missing={sorted(c.candidate_id for c in expected_candidates - actual_candidates)}, "
             f"unknown={sorted(c.candidate_id for c in actual_candidates - expected_candidates)}"
         )
@@ -542,7 +542,7 @@ def _validate_scenarios(
         candidate.candidate_id for candidate in manifest.activity_candidates
     }
     for scenario in scenarios:
-        if scenario.chapter_id != contract.chapter_id:
+        if scenario.chapter_id != contract.chapter_key:
             _fail(f"scenario {scenario.scenario_id} chapterId differs from the contract")
         if scenario.scene_key != contract.scene_key:
             _fail(f"scenario {scenario.scenario_id} sceneKey differs from the contract")

@@ -135,7 +135,7 @@ def test_load_first_date_golden_pins_manifest_and_loads_twelve_scenarios() -> No
     assert snapshot.manifest.scenario_schema_version == (
         FIRST_DATE_GOLDEN_SCENARIO_SCHEMA_VERSION
     )
-    assert snapshot.manifest.chapter_id == _CONTRACT.chapter_id
+    assert snapshot.manifest.chapter_id == _CONTRACT.chapter_key
     assert snapshot.manifest.scene_key == _CONTRACT.scene_key
     assert {c.candidate_id for c in snapshot.manifest.activity_candidates} == {
         c.candidate_id for c in _ASSETS.activity_candidates

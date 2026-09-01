@@ -561,31 +561,31 @@ class AssessmentWorker:
 
         pins = self._pins(persisted)
         quest = resolve_quest(self._content_source, pins["quest"])
-        chapter_content = resolve_quest_chapter(
-            self._content_source, quest, persisted.chapter_id
-        )
+        chapter_content = resolve_quest_chapter(self._content_source, quest, persisted.chapter_uid)
         key = (
             self._persona_revision(persisted),
             pins["relationship_profile"],
             pins["chapter_asset"],
-            persisted.chapter_id,
+            persisted.chapter_uid,
             pins.get("chapter_definition", "legacy"),
             pins.get("split_prompt_bundle", "legacy"),
-            tuple(f"{a.run_id}:{a.chapter_id}:{len(a.messages)}" for a in archives),
+            tuple(f"{a.run_id}:{a.chapter_uid}:{len(a.messages)}" for a in archives),
         )
         pipeline = self._pipelines.get(key)
         if pipeline is None:
             pipeline = self._pipeline_factory.make(
                 persona_revision=self._persona_revision(persisted),
                 profile_revision=pins["relationship_profile"],
-                chapter_id=persisted.chapter_id,
+                character_uid=persisted.character_uid,
+                chapter_uid=persisted.chapter_uid,
+                chapter_key=chapter_content.definition.chapter_key,
                 assets=chapter_content.assets,
                 prior_archives=archives,
                 contract=chapter_content.contract,
                 chapter_definition=chapter_content.definition,
                 prompt_bundle=chapter_content.prompt_bundle,
                 prompt_frame=chapter_content.prompt_frame,
-                required_predecessors=quest.predecessors(persisted.chapter_id),
+                required_predecessors=quest.predecessors(persisted.chapter_uid),
             )
             self._pipelines[key] = pipeline
         return pipeline
@@ -626,7 +626,11 @@ class AssessmentWorker:
                 raise ValueError(f"carryover lineage has a cycle at {ancestor_id}")
             seen.add(ancestor_id)
             ancestor = self._repository.load_run(ancestor_id, user_id=owner)
-            archive = pass_archive_of(ancestor.snapshot, ancestor.quest_session_id)
+            archive = pass_archive_of(
+                ancestor.snapshot,
+                ancestor.quest_session_id,
+                chapter_uid=ancestor.chapter_uid,
+            )
             if archive is None:
                 raise ValueError(f"carryover ancestor is not a PASS run: {ancestor_id}")
             chain.append(archive)

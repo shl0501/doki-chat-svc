@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from uuid import UUID
 
 from relationship_quest_chat.domain.chapter.errors import ChapterRuleViolation
 from relationship_quest_chat.domain.chapter.models import (
@@ -185,12 +186,12 @@ class ChapterJudge:
         if outcome is ChapterOutcome.PASS:
             completion_action = ChapterCompletionAction.ADVANCE_TO_NEXT_CHAPTER
             target_stage = template.pass_target_stage
-            next_chapter_id = template.next_chapter_id
+            next_chapter_uid = template.next_chapter_uid
         else:
             # Every failed attempt is retryable and advances nothing.
             completion_action = ChapterCompletionAction.RETRY_CHAPTER
             target_stage = None
-            next_chapter_id = None
+            next_chapter_uid = None
         digest = self._decision_digest(
             outcome=outcome,
             reason_codes=reason_codes,
@@ -199,7 +200,7 @@ class ChapterJudge:
             unlocked_objective_key=unlocked,
             completion_action=completion_action,
             target_stage=target_stage.value if target_stage is not None else None,
-            next_chapter_id=next_chapter_id,
+            next_chapter_uid=next_chapter_uid,
         )
         return JudgeDecision(
             outcome=outcome,
@@ -209,7 +210,7 @@ class ChapterJudge:
             unlocked_objective_key=unlocked,
             completion_action=completion_action,
             target_stage=target_stage,
-            next_chapter_id=next_chapter_id,
+            next_chapter_uid=next_chapter_uid,
             digest=digest,
         )
 
@@ -318,7 +319,7 @@ class ChapterJudge:
         unlocked_objective_key: str | None,
         completion_action: ChapterCompletionAction,
         target_stage: str | None,
-        next_chapter_id: str | None,
+        next_chapter_uid: UUID | None,
     ) -> str:
         payload = {
             "outcome": outcome.value,
@@ -338,7 +339,9 @@ class ChapterJudge:
             "unlocked_objective_key": unlocked_objective_key,
             "completion_action": completion_action.value,
             "target_stage": target_stage,
-            "next_chapter_id": next_chapter_id,
+            "next_chapter_uid": (
+                str(next_chapter_uid) if next_chapter_uid is not None else None
+            ),
         }
         encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(encoded.encode()).hexdigest()

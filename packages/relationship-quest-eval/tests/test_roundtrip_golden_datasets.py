@@ -189,7 +189,7 @@ def test_first_date_roundtrips_use_replay_compatible_selection_intents() -> None
             assert not selection_turns, scenario.scenario_id
 
     contract = first_date_contract(assets=load_chapter_assets("FIRST_DATE_MUSICAL"))
-    assert snapshot.manifest.chapter_id == contract.chapter_id
+    assert snapshot.manifest.chapter_id == contract.chapter_key
     assert snapshot.manifest.scene_key == contract.scene_key
     assert all(
         scenario.initial_state.stage is Stage.ACQUAINTANCE
@@ -247,7 +247,7 @@ def test_some_date_roundtrips_are_all_yajang_drinking_scenes() -> None:
         "원샷",
     }
 
-    assert snapshot.manifest.chapter_id == contract.chapter_id == "SOME_DATE_YAJANG"
+    assert snapshot.manifest.chapter_id == contract.chapter_key == "SOME_DATE_YAJANG"
     assert snapshot.manifest.scene_key == contract.scene_key == "YAJANG_SOME_DATE"
     for scenario in snapshot.scenarios:
         assert scenario.chapter_id == "SOME_DATE_YAJANG"

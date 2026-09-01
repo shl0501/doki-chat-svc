@@ -19,6 +19,7 @@ __all__ = [
     "CatalogUnresolvable",
     "ChapterNotActive",
     "ChapterNotAvailable",
+    "ChapterNotInCharacter",
     "CharacterNotFound",
     "GenerationFailure",
     "GenerationCapacityExceeded",
@@ -44,7 +45,7 @@ class ApplicationError(Exception):
 
 
 class CharacterNotFound(ApplicationError, KeyError):
-    """No published quest pointer for this characterId (existence hiding)."""
+    """No published quest pointer for this character UID (existence hiding)."""
 
 
 class RunNotFound(ApplicationError, KeyError):
@@ -65,6 +66,10 @@ class ChapterNotAvailable(ApplicationError, PermissionError):
 
 class BadRequest(ApplicationError, ValueError):
     """Caller-supplied create/session/carryover input is invalid."""
+
+
+class ChapterNotInCharacter(BadRequest):
+    """The canonical chapter UID is not bound by the selected character's Quest."""
 
 
 class BadCursor(ApplicationError, ValueError):

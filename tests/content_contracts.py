@@ -3,10 +3,11 @@
 Prefer this over first_meeting_contract() / first_date_contract() when a test
 needs the published chapter definition (turn_limit, gates) rather than the
 legacy in-code builder. Production paths resolve the same way through
-quest_for_character + resolve_quest_chapter.
+UID pointer lookup + resolve_quest_chapter.
 """
 
 from pathlib import Path
+from uuid import UUID
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.application.chapter_generation import ChapterModelPipeline
@@ -14,9 +15,14 @@ from relationship_quest_chat.domain.chapter.contract import ChapterContract
 from relationship_quest_chat.domain.chapter.template_assets import ChapterPromptAssets
 from relationship_quest_chat.domain.content.resolvers import (
     ResolvedChapterContent,
-    quest_for_character,
+    quest_for_character_uid,
+    resolve_activity,
+    resolve_chapter_assets,
+    resolve_chapter_definition,
+    resolve_prompt_frame,
     resolve_quest,
     resolve_quest_chapter,
+    resolve_split_prompt_bundle,
 )
 from relationship_quest_chat.domain.prompting.split import SplitPromptCompiler, compiler_for_bundle
 from relationship_quest_chat.domain.quest.models import QuestSpec
@@ -27,104 +33,145 @@ _SOURCE = FileContentSource(DATA)
 # PDF 정본 5인 승격 뒤 활성 pointer에서 내려간 donor 캐릭터. 열린 run이 exact pin으로
 # 참조하므로 이 revision들은 그대로 읽혀야 하고, 레거시 런타임 테스트는 활성 카탈로그가
 # 아니라 이 고정 revision을 검증 대상으로 삼는다(설계 §3.2·§8-5).
-ARCHIVED_QUEST_REVISIONS = {
-    "han-seoyun": "han-seoyun-quest-v10",
-    "wang-dagyeong": "wang-dagyeong-quest-v11",
-    "moon-haewon": "moon-haewon-quest-v3",
-}
+ARCHIVED_HAN_QUEST_REVISION = "han-seoyun-quest-v10"
+ARCHIVED_WANG_QUEST_REVISION = "wang-dagyeong-quest-v11"
+ARCHIVED_MOON_QUEST_REVISION = "moon-haewon-quest-v3"
+ARCHIVED_QUEST_REVISIONS = (
+    ARCHIVED_HAN_QUEST_REVISION,
+    ARCHIVED_WANG_QUEST_REVISION,
+    ARCHIVED_MOON_QUEST_REVISION,
+)
 
-# PDF 정본 5인 중 런타임 테스트의 대표 활성 캐릭터. 새 run을 여는 generic 테스트는
-# 내려간 donor pointer를 되살리는 대신 이 활성 캐릭터와 그 exact chapterId를 쓴다.
+# PDF 정본 5인 중 런타임 테스트의 대표 활성 캐릭터. UID가 테스트 정체성이고 기존 문자열은
+# 후속 lane이 분리할 캐릭터 slug와 authored chapter key다.
 ACTIVE_CHARACTER_ID = "lee-seoyeon"
 ACTIVE_CH1 = "LEE_SEOYEON_FIRST_MEETING_CAFE"
 ACTIVE_CH2 = "LEE_SEOYEON_FIRST_DATE_EXHIBITION"
 ACTIVE_CH3 = "LEE_SEOYEON_SOME_DATE_YAJANG"
 ACTIVE_CHAPTER_IDS = (ACTIVE_CH1, ACTIVE_CH2, ACTIVE_CH3)
+ACTIVE_CHARACTER_UID = UUID("c6fca6ba-406f-4ec2-a3dd-9677f7215dfe")
+ACTIVE_CH1_UID = UUID("74d2ca6b-83b0-4cc4-94c2-5d61e0962166")
+ACTIVE_CH2_UID = UUID("4b0be885-922a-406c-9f66-31a048155c93")
+ACTIVE_CH3_UID = UUID("d0a2c19d-3ea5-4d37-9f7a-0fcea8a37ac5")
+ACTIVE_CHAPTER_UIDS = (ACTIVE_CH1_UID, ACTIVE_CH2_UID, ACTIVE_CH3_UID)
 
 # 두 번째 활성 캐릭터 — "다른 캐릭터" 격리/필터를 보는 테스트용.
 OTHER_ACTIVE_CHARACTER_ID = "lee-haeun"
 OTHER_ACTIVE_CH1 = "LEE_HAEUN_REUNION_CAFE"
 OTHER_ACTIVE_CH2 = "LEE_HAEUN_DATE_BOOKSTORE"
+OTHER_ACTIVE_CHARACTER_UID = UUID("481c1c0e-d1c8-46c1-bd9c-823660c1e39a")
+OTHER_ACTIVE_CH1_UID = UUID("4a0d2292-c644-42ad-852f-97a892854fdd")
+OTHER_ACTIVE_CH2_UID = UUID("6eb9ae63-edb9-474f-98ce-53157c52098c")
 
-ACTIVE_CHARACTER_IDS = (
-    "lee-seoyeon",
-    "lee-haeun",
-    "han-somin",
-    "park-sera",
-    "seo-jian",
+ACTIVE_CHARACTER_UIDS = (
+    ACTIVE_CHARACTER_UID,
+    OTHER_ACTIVE_CHARACTER_UID,
+    UUID("b505a441-2f48-4616-9c87-d6a16589d7b5"),
+    UUID("79a8a81a-aa02-4a97-b4de-36e37bd923ae"),
+    UUID("d52fae6c-e439-4b47-beb7-8c00485be58f"),
 )
 
 
-def quest_spec(character_id: str) -> QuestSpec:
-    """활성 캐릭터는 pointer로, 내려간 donor 캐릭터는 아카이브 revision으로 해석한다."""
-
-    return quest_spec_from(_SOURCE, character_id)
+def quest_spec(character_uid: UUID) -> QuestSpec:
+    return quest_spec_from(_SOURCE, character_uid)
 
 
-def quest_spec_from(source, character_id: str) -> QuestSpec:
-    """quest_spec와 같은 규칙을 임의의 content source에 적용한다.
-
-    PostgreSQL content source로도 도는 계약 스위트가 파일 트리 전용 헬퍼에 묶이지
-    않게 하기 위한 형태다. 내려간 donor는 언제나 exact archived revision으로 간다.
-    """
-
-    archived = ARCHIVED_QUEST_REVISIONS.get(character_id)
-    if archived is not None:
-        return resolve_quest(source, archived)
-    return quest_for_character(source, character_id)
+def quest_spec_from(source, character_uid: UUID) -> QuestSpec:
+    return quest_for_character_uid(source, character_uid)
 
 
-def chapter_content(character_id: str, chapter_id: str) -> ResolvedChapterContent:
-    return resolve_quest_chapter(_SOURCE, quest_spec(character_id), chapter_id)
+def archived_quest_spec(quest_revision: str) -> QuestSpec:
+    """Load an archived donor from its immutable revision, never a pointer."""
+
+    return resolve_quest(_SOURCE, quest_revision)
 
 
-class ArchivedDonorContentSource:
-    """실 `data/`를 그대로 서빙하되 내려간 donor의 quest만 아카이브 revision으로 답한다.
-
-    승격 뒤에도 donor 팩의 **저작된 런타임 의미**(챕터 배열, meeting context, 카탈로그
-    표시 문자열)를 그대로 고정해야 하는 테스트가 있다. 그 테스트들은 새 run을 열어야
-    하므로 exact revision을 store에 직접 넣을 수 없다 — 대신 이 테스트 전용 overlay가
-    그 한 pointer만 아카이브 revision으로 돌려준다.
-
-    `data/`의 pointer manifest는 손대지 않는다. `list_pointers("quest")`도 공개 활성
-    카탈로그(5인) 그대로다 — 즉 이 overlay는 donor를 다시 활성화하지 않으며,
-    카탈로그 멤버십 테스트에 영향을 주지 않는다.
-    """
-
-    def __init__(self, character_id: str) -> None:
-        archived = ARCHIVED_QUEST_REVISIONS.get(character_id)
-        if archived is None:
-            raise AssertionError(f"not an archived donor: {character_id}")
-        self._character_id = character_id
-        self._revision = archived
-        self._inner = _SOURCE
-
-    def raw(self, kind: str, revision: str):
-        return self._inner.raw(kind, revision)
-
-    def pointer(self, kind: str, key: str) -> str:
-        if kind == "quest" and key == self._character_id:
-            return self._revision
-        return self._inner.pointer(kind, key)
-
-    def list_pointers(self, kind: str):
-        return self._inner.list_pointers(kind)
+def chapter_content(character_uid: UUID, chapter_uid: UUID) -> ResolvedChapterContent:
+    quest = quest_spec(character_uid)
+    return resolve_quest_chapter(_SOURCE, quest, chapter_uid)
 
 
-def chapter_contract(character_id: str, chapter_id: str) -> ChapterContract:
-    return chapter_content(character_id, chapter_id).contract
+def archived_chapter_content(quest_revision: str, chapter_key: str) -> ResolvedChapterContent:
+    """Resolve one archived donor binding from exact revisions and immutable chapter key."""
+
+    quest = archived_quest_spec(quest_revision)
+    selected_index = None
+    selected_binding = None
+    for binding in quest.chapters:
+        if binding.chapter_revision is None:
+            continue
+        definition = resolve_chapter_definition(_SOURCE, binding.chapter_revision)
+        if definition.chapter_key == chapter_key:
+            selected_index = quest.chapters.index(binding)
+            selected_binding = binding
+            break
+    if selected_binding is None or selected_index is None:
+        raise LookupError(f"chapter key is not in quest: {quest.quest_revision}/{chapter_key}")
+    if selected_binding.chapter_revision is None:
+        raise LookupError(f"chapter revision is missing: {quest.quest_revision}/{chapter_key}")
+
+    definition = resolve_chapter_definition(_SOURCE, selected_binding.chapter_revision)
+    assets = resolve_chapter_assets(_SOURCE, definition.scene.chapter_asset_revision)
+    prompt_bundle = resolve_split_prompt_bundle(_SOURCE, definition.split_prompt_bundle_revision)
+    prompt_frame = resolve_prompt_frame(_SOURCE, prompt_bundle.effective_frame_revision)
+    activity_revision = definition.scene.activity_revision or definition.terminal.activity_revision
+    activity = (
+        resolve_activity(_SOURCE, activity_revision) if activity_revision is not None else None
+    )
+    next_chapter_key = None
+    if selected_index + 1 < len(quest.chapters):
+        next_revision = quest.chapters[selected_index + 1].chapter_revision
+        if next_revision is not None:
+            next_chapter_key = resolve_chapter_definition(_SOURCE, next_revision).chapter_key
+    return ResolvedChapterContent(
+        binding=selected_binding,
+        definition=definition,
+        assets=assets,
+        activity=activity,
+        prompt_bundle=prompt_bundle,
+        prompt_frame=prompt_frame,
+        contract=definition.to_contract(
+            starting_relationship_canon=assets.relationship_canon,
+            next_chapter_id=next_chapter_key,
+        ),
+    )
 
 
-def chapter_assets(character_id: str, chapter_id: str) -> ChapterPromptAssets:
-    return chapter_content(character_id, chapter_id).assets
+def archived_predecessor_keys(quest_revision: str, chapter_key: str) -> tuple[str, ...]:
+    """Return authored predecessor keys from one exact archived quest revision."""
+
+    quest = archived_quest_spec(quest_revision)
+    keys: list[str] = []
+    for binding in quest.chapters:
+        if binding.chapter_revision is None:
+            continue
+        key = resolve_chapter_definition(_SOURCE, binding.chapter_revision).chapter_key
+        if key == chapter_key:
+            return tuple(keys)
+        keys.append(key)
+    raise LookupError(f"chapter key is not in quest: {quest_revision}/{chapter_key}")
+
+
+def chapter_contract(
+    quest_revision: str = ARCHIVED_HAN_QUEST_REVISION,
+    chapter_key: str = "FIRST_MEETING_CAFE",
+) -> ChapterContract:
+    return archived_chapter_content(quest_revision, chapter_key).contract
+
+
+def chapter_assets(
+    quest_revision: str = ARCHIVED_HAN_QUEST_REVISION,
+    chapter_key: str = "FIRST_MEETING_CAFE",
+) -> ChapterPromptAssets:
+    return archived_chapter_content(quest_revision, chapter_key).assets
 
 
 def split_compiler(
-    character_id: str = "han-seoyun",
-    chapter_id: str = "FIRST_MEETING_CAFE",
+    quest_revision: str = ARCHIVED_HAN_QUEST_REVISION,
+    chapter_key: str = "FIRST_MEETING_CAFE",
     **kwargs,
 ) -> SplitPromptCompiler:
-    content = chapter_content(character_id, chapter_id)
+    content = archived_chapter_content(quest_revision, chapter_key)
     return compiler_for_bundle(
         kwargs.pop("bundle", content.prompt_bundle),
         kwargs.pop("frame", content.prompt_frame),
@@ -134,45 +181,47 @@ def split_compiler(
 
 
 def start_kwargs(
-    character_id: str = "han-seoyun",
-    chapter_id: str = "FIRST_MEETING_CAFE",
+    quest_revision: str = ARCHIVED_HAN_QUEST_REVISION,
+    chapter_key: str = "FIRST_MEETING_CAFE",
     **kwargs,
 ) -> dict:
-    content = chapter_content(character_id, chapter_id)
+    content = archived_chapter_content(quest_revision, chapter_key)
     kwargs.setdefault("contract", content.contract)
     kwargs.setdefault("assets", content.assets)
     return kwargs
 
 
 def pipeline_kwargs(
-    character_id: str = "han-seoyun",
-    chapter_id: str = "FIRST_MEETING_CAFE",
+    quest_revision: str = ARCHIVED_HAN_QUEST_REVISION,
+    chapter_key: str = "FIRST_MEETING_CAFE",
     **kwargs,
 ) -> dict:
-    content = chapter_content(character_id, chapter_id)
+    content = archived_chapter_content(quest_revision, chapter_key)
     kwargs.setdefault("contract", content.contract)
     kwargs.setdefault("assets", content.assets)
     if "prompt_compiler" not in kwargs:
-        kwargs["prompt_compiler"] = split_compiler(character_id, chapter_id)
+        kwargs["prompt_compiler"] = split_compiler(quest_revision, chapter_key)
     return kwargs
 
 
 def model_pipeline(**kwargs) -> ChapterModelPipeline:
     contract = kwargs.get("contract")
-    chapter_id = contract.chapter_id if contract is not None else "FIRST_MEETING_CAFE"
-    character_id = (
-        "wang-dagyeong" if str(chapter_id).startswith("WANG_") else "han-seoyun"
+    chapter_key = contract.chapter_key if contract is not None else "FIRST_MEETING_CAFE"
+    quest_revision = (
+        ARCHIVED_WANG_QUEST_REVISION
+        if str(chapter_key).startswith("WANG_")
+        else ARCHIVED_HAN_QUEST_REVISION
     )
-    return ChapterModelPipeline(**pipeline_kwargs(character_id, chapter_id, **kwargs))
+    return ChapterModelPipeline(**pipeline_kwargs(quest_revision, chapter_key, **kwargs))
 
 
 def published_prompt_versions(
-    character_id: str = "han-seoyun",
-    chapter_id: str = "FIRST_MEETING_CAFE",
+    quest_revision: str = ARCHIVED_HAN_QUEST_REVISION,
+    chapter_key: str = "FIRST_MEETING_CAFE",
 ) -> dict[str, str]:
     """Prompt versions stamped by the published split_prompt_bundle."""
 
-    bundle = chapter_content(character_id, chapter_id).prompt_bundle
+    bundle = archived_chapter_content(quest_revision, chapter_key).prompt_bundle
     return {
         "DIALOGUE": bundle.dialogue.prompt_version,
         "ASSESSOR": bundle.assessment.prompt_version,
@@ -181,11 +230,11 @@ def published_prompt_versions(
 
 
 def published_model_config_versions(
-    chapter_id: str, *, character_id: str = "han-seoyun"
+    chapter_key: str, *, quest_revision: str = ARCHIVED_HAN_QUEST_REVISION
 ) -> dict[str, str]:
     """Model configs stamped by the published split_prompt_bundle."""
 
-    bundle = chapter_content(character_id, chapter_id).prompt_bundle
+    bundle = archived_chapter_content(quest_revision, chapter_key).prompt_bundle
     return {
         "DIALOGUE": bundle.dialogue.model_config_revision,
         "ASSESSOR": bundle.assessment.model_config_revision,

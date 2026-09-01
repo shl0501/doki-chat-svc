@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from uuid import UUID
 
 import pytest
 
@@ -33,14 +34,14 @@ from relationship_quest_chat.domain.topic.models import (
     TopicEventKind,
 )
 from tests.content_contracts import (
-    ACTIVE_CH1,
-    ACTIVE_CHARACTER_ID,
-    chapter_assets,
+    ACTIVE_CH1_UID,
+    ACTIVE_CHARACTER_UID,
+    archived_chapter_content,
     chapter_content,
     chapter_contract,
 )
 
-_HAN_CH1 = chapter_content("han-seoyun", "FIRST_MEETING_CAFE")
+_HAN_CH1 = archived_chapter_content("han-seoyun-quest-v10", "FIRST_MEETING_CAFE")
 
 
 def _start(runtime: ChapterRuntime, run_id: str, **kwargs):
@@ -117,7 +118,7 @@ def _ch2_snapshot():
     back to the legacy ch1 STRANGER state, even in a beat-focused unit fixture.
     """
     runtime = ChapterRuntime()
-    contract = chapter_contract("han-seoyun", "FIRST_DATE_MUSICAL")
+    contract = chapter_contract("han-seoyun-quest-v10", "FIRST_DATE_MUSICAL")
     assets = load_chapter_assets("FIRST_DATE_MUSICAL")
     snapshot = runtime.start(
         "split-ch2-beat",
@@ -244,7 +245,8 @@ def test_ready_grounded_user_proposal_passes_and_records_confirmation() -> None:
         user_message="아까 뮤지컬 좋아한다고 하셨는데 다음에 같이 보러 가실래요?",
         evidence="다음에 같이 보러 가실래요?",
     )
-    snapshot = runtime.settle(snapshot)
+    next_chapter_uid = UUID("21111111-1111-4111-8111-333333333333")
+    snapshot = runtime.settle(snapshot, next_chapter_uid=next_chapter_uid)
 
     assert snapshot.settlement is not None
     assert snapshot.settlement.outcome is ChapterOutcome.PASS
@@ -492,7 +494,7 @@ def test_ch2_ready_proposal_settles_pass_and_completes_via_contract_not_ch1_judg
     literals) — and `complete()` succeeds without needing a MUSICAL objective (since
     ch2's `objective_activity is None`), recording the contract's `completion_events`
     on the completed snapshot."""
-    contract = chapter_contract("han-seoyun", "FIRST_DATE_MUSICAL")
+    contract = chapter_contract("han-seoyun-quest-v10", "FIRST_DATE_MUSICAL")
     assets = load_chapter_assets("FIRST_DATE_MUSICAL")
     runtime = ChapterRuntime()
     snapshot = runtime.start(
@@ -533,14 +535,15 @@ def test_ch2_ready_proposal_settles_pass_and_completes_via_contract_not_ch1_judg
         ),
         evidence="서윤 씨한테 계속 마음이 가요",
     )
-    snapshot = runtime.settle(snapshot)
+    next_chapter_uid = UUID("21111111-1111-4111-8111-333333333333")
+    snapshot = runtime.settle(snapshot, next_chapter_uid=next_chapter_uid)
 
     assert snapshot.settlement is not None
     assert snapshot.settlement.outcome is ChapterOutcome.PASS
     assert snapshot.settlement.reason_codes == contract.gate_table.pass_codes
     assert snapshot.settlement.required_character_act is ObjectiveAct.ACCEPT
     assert snapshot.settlement.target_stage is Stage.FLIRTING
-    assert snapshot.settlement.next_chapter_id == "SOME_DATE_YAJANG"
+    assert snapshot.settlement.next_chapter_uid == next_chapter_uid
 
     snapshot = runtime.complete(
         snapshot,
@@ -559,7 +562,7 @@ def test_turn_limit_reads_contract_not_legacy_template() -> None:
     `CoreChapterTemplate`, so which one the runtime actually consults was invisible
     (SDD 07 §13 item 4). Pinning a contract whose `turn_limit` differs from the legacy
     template's default (10) makes the single source observable: the contract must win."""
-    contract = replace(chapter_contract("han-seoyun", "FIRST_MEETING_CAFE"), turn_limit=3)
+    contract = replace(chapter_contract("han-seoyun-quest-v10", "FIRST_MEETING_CAFE"), turn_limit=3)
     runtime = ChapterRuntime()
     snapshot = _start(runtime, "split-contract-turn-limit", contract=contract)
 
@@ -585,7 +588,7 @@ def test_final_proposal_turn_limit_reads_contract_not_legacy_template() -> None:
     """The same single-source rule on `begin_final_proposal`: with a 2-turn contract, a
     proposal arriving as turn 3 exceeds the chapter's budget even though the legacy
     template would still allow it."""
-    contract = replace(chapter_contract("han-seoyun", "FIRST_MEETING_CAFE"), turn_limit=2)
+    contract = replace(chapter_contract("han-seoyun-quest-v10", "FIRST_MEETING_CAFE"), turn_limit=2)
     runtime = ChapterRuntime()
     snapshot = _start(runtime, "split-contract-proposal-limit", contract=contract)
     snapshot = runtime.commit_dialogue(
@@ -626,7 +629,7 @@ def test_start_raises_when_explicit_initial_state_stage_mismatches_contract_entr
     produced."""
     runtime = ChapterRuntime()
     # entry_stage=Stage.ACQUAINTANCE
-    contract = chapter_contract("han-seoyun", "FIRST_DATE_MUSICAL")
+    contract = chapter_contract("han-seoyun-quest-v10", "FIRST_DATE_MUSICAL")
     assets = load_chapter_assets("FIRST_DATE_MUSICAL")
     mismatched_state = RelationshipState()  # defaults to Stage.STRANGER
 
@@ -643,7 +646,7 @@ def test_start_keeps_legacy_ch1_stranger_default_when_initial_state_is_omitted()
     snapshot = _start(
         ChapterRuntime(),
         "split-ch1-default",
-        contract=chapter_contract("han-seoyun", "FIRST_MEETING_CAFE"),
+        contract=chapter_contract("han-seoyun-quest-v10", "FIRST_MEETING_CAFE"),
     )
 
     assert snapshot.state == RelationshipState()
@@ -653,8 +656,8 @@ def test_start_keeps_legacy_ch1_stranger_default_when_initial_state_is_omitted()
 @pytest.mark.parametrize(
     "contract",
     [
-        chapter_contract("han-seoyun", "FIRST_DATE_MUSICAL"),
-        chapter_contract("han-seoyun", "SOME_DATE_YAJANG"),
+        chapter_contract("han-seoyun-quest-v10", "FIRST_DATE_MUSICAL"),
+        chapter_contract("han-seoyun-quest-v10", "SOME_DATE_YAJANG"),
     ],
 )
 def test_start_requires_explicit_initial_state_after_first_chapter(
@@ -662,9 +665,9 @@ def test_start_requires_explicit_initial_state_after_first_chapter(
 ) -> None:
     with pytest.raises(ChapterRuntimeViolation, match="initial_state"):
         ChapterRuntime().start(
-            f"split-missing-state-{contract.chapter_id}",
+            f"split-missing-state-{contract.chapter_key}",
             contract=contract,
-            assets=load_chapter_assets(contract.chapter_id),
+            assets=load_chapter_assets(contract.chapter_key),
         )
 
 
@@ -683,11 +686,11 @@ def _evidence_only_run(turns: int, *, propose_activity: bool):
     """
 
     runtime = ChapterRuntime()
-    contract = chapter_contract(ACTIVE_CHARACTER_ID, ACTIVE_CH1)
+    contract = chapter_content(ACTIVE_CHARACTER_UID, ACTIVE_CH1_UID).contract
     snapshot = runtime.start(
         f"evidence-only-{turns}-{propose_activity}",
         contract=contract,
-        assets=chapter_assets(ACTIVE_CHARACTER_ID, ACTIVE_CH1),
+        assets=chapter_content(ACTIVE_CHARACTER_UID, ACTIVE_CH1_UID).assets,
         initial_state=RelationshipState(stage=contract.entry_stage),
     )
     for turn_no in range(1, turns + 1):

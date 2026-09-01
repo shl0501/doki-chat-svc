@@ -39,7 +39,12 @@ from relationship_quest_chat.domain.prompting.split import (
     FinalDialoguePromptInput,
 )
 from relationship_quest_chat.domain.relationship.models import Stage
-from tests.content_contracts import chapter_assets, chapter_content, chapter_contract
+from tests.content_contracts import (
+    ARCHIVED_HAN_QUEST_REVISION,
+    archived_chapter_content,
+    chapter_assets,
+    chapter_contract,
+)
 
 from relationship_quest_eval.legacy.split_compiler import (
     ASSESSOR_MODEL_CONFIG_VERSION,
@@ -63,11 +68,11 @@ from relationship_quest_eval.paths import repo_root
 
 
 def _ch1():
-    return chapter_contract("han-seoyun", "FIRST_MEETING_CAFE")
+    return chapter_contract(ARCHIVED_HAN_QUEST_REVISION, "FIRST_MEETING_CAFE")
 
 
 def _ch1_assets():
-    return chapter_assets("han-seoyun", "FIRST_MEETING_CAFE")
+    return chapter_assets(ARCHIVED_HAN_QUEST_REVISION, "FIRST_MEETING_CAFE")
 
 
 PROJECT_ROOT = repo_root()
@@ -95,7 +100,8 @@ def _legacy_compiler(
     chapter_id: str = "FIRST_MEETING_CAFE",
     **kwargs,
 ) -> LegacySplitPromptCompiler:
-    content = chapter_content(character_id, chapter_id)
+    assert character_id == "han-seoyun"
+    content = archived_chapter_content(ARCHIVED_HAN_QUEST_REVISION, chapter_id)
     return compiler_for_bundle_legacy(
         kwargs.pop("bundle", content.prompt_bundle),
         kwargs.pop("frame", content.prompt_frame),
@@ -107,7 +113,8 @@ def _legacy_compiler(
 def _json_dialogue_bundle(
     character_id: str = "han-seoyun", chapter_id: str = "FIRST_MEETING_CAFE"
 ):
-    content = chapter_content(character_id, chapter_id)
+    assert character_id == "han-seoyun"
+    content = archived_chapter_content(ARCHIVED_HAN_QUEST_REVISION, chapter_id)
     return replace(
         content.prompt_bundle,
         dialogue=replace(
@@ -121,7 +128,7 @@ def test_dialogue_prompt_keeps_writer_role_but_excludes_game_state() -> None:
     compiled = _legacy_compiler(bundle=_json_dialogue_bundle()).compile_dialogue(
         persona=_persona(),
         prompt_input=DialoguePromptInput(
-            chapter_id="FIRST_MEETING_CAFE",
+            chapter_key="FIRST_MEETING_CAFE",
             scene_key="CAFE_FIRST_MEETING",
             meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
             history=_history(),
@@ -148,7 +155,7 @@ def test_assessor_prompt_has_history_and_current_pair_but_no_outcome_authority()
     compiled = _legacy_compiler().compile_assessment(
         persona=_persona(),
         prompt_input=AssessmentPromptInput(
-            chapter_id="FIRST_MEETING_CAFE",
+            chapter_key="FIRST_MEETING_CAFE",
             scene_key="CAFE_FIRST_MEETING",
             meeting_context=MeetingContext.CHANCE_ENCOUNTER,
             history=_history(),
@@ -172,7 +179,7 @@ def test_final_prompt_receives_fixed_act_without_relationship_scores() -> None:
     compiled = _legacy_compiler().compile_final_dialogue(
         persona=_persona(),
         prompt_input=FinalDialoguePromptInput(
-            chapter_id="FIRST_MEETING_CAFE",
+            chapter_key="FIRST_MEETING_CAFE",
             scene_key="CAFE_FIRST_MEETING",
             meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
             history=_history(),
@@ -204,7 +211,7 @@ def test_promoted_default_assessor_is_v2_for_both_chapters() -> None:
     ch1_compiled = _legacy_compiler().compile_assessment(
         persona=_persona(),
         prompt_input=AssessmentPromptInput(
-            chapter_id="FIRST_MEETING_CAFE",
+            chapter_key="FIRST_MEETING_CAFE",
             scene_key="CAFE_FIRST_MEETING",
             meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
             history=_history(),
@@ -236,7 +243,7 @@ def test_compiler_assessor_model_config_override_stamps_compiled_prompt() -> Non
     compiled = compiler.compile_assessment(
         persona=_persona(),
         prompt_input=AssessmentPromptInput(
-            chapter_id="FIRST_MEETING_CAFE",
+            chapter_key="FIRST_MEETING_CAFE",
             scene_key="CAFE_FIRST_MEETING",
             meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
             history=_history(),
@@ -253,7 +260,7 @@ def test_compiler_default_assessor_model_config_unchanged() -> None:
     compiled = _legacy_compiler().compile_assessment(
         persona=_persona(),
         prompt_input=AssessmentPromptInput(
-            chapter_id="FIRST_MEETING_CAFE",
+            chapter_key="FIRST_MEETING_CAFE",
             scene_key="CAFE_FIRST_MEETING",
             meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
             history=_history(),
@@ -269,7 +276,7 @@ def test_compiler_default_assessor_model_config_unchanged() -> None:
 
 def test_assessor_v2_places_reason_axis_matrix_next_to_current_turn() -> None:
     prompt_input = AssessmentPromptInput(
-        chapter_id="FIRST_MEETING_CAFE",
+        chapter_key="FIRST_MEETING_CAFE",
         scene_key="CAFE_FIRST_MEETING",
         meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
         history=_history(),
@@ -318,7 +325,7 @@ def test_compile_dialogue_reads_stage_and_scene_from_contract_and_assets_input()
     custom_contract = replace(first_meeting_contract(), entry_stage=Stage.ACQUAINTANCE)
     custom_assets = ChapterPromptAssets(
         chapter_asset_id="test-chapter-assets-v1",
-        chapter_id="FIRST_MEETING_CAFE",
+        chapter_key="FIRST_MEETING_CAFE",
         scene_facts=("테스트 전용 장면 제약 문장이다.",),
         relationship_canon=("지금은 이미 두 번째 만남이라는 사실이다.",),
         activity_candidates=(),
@@ -327,7 +334,7 @@ def test_compile_dialogue_reads_stage_and_scene_from_contract_and_assets_input()
     compiled = _legacy_compiler().compile_dialogue(
         persona=_persona(),
         prompt_input=DialoguePromptInput(
-            chapter_id="FIRST_MEETING_CAFE",
+            chapter_key="FIRST_MEETING_CAFE",
             scene_key="CAFE_FIRST_MEETING",
             meeting_context=None,
             history=_history(),
@@ -351,7 +358,7 @@ def test_scene_contract_rejects_meeting_context_when_relationship_canon_is_autho
     canon (e.g. ch2's "we already met at a cafe" vs. meeting_context's "we just met")."""
     custom_assets = ChapterPromptAssets(
         chapter_asset_id="test-chapter-assets-v1",
-        chapter_id="FIRST_MEETING_CAFE",
+        chapter_key="FIRST_MEETING_CAFE",
         scene_facts=("테스트 전용 장면 제약 문장이다.",),
         relationship_canon=("지금은 이미 두 번째 만남이라는 사실이다.",),
         activity_candidates=(),
@@ -361,7 +368,7 @@ def test_scene_contract_rejects_meeting_context_when_relationship_canon_is_autho
         _legacy_compiler().compile_dialogue(
             persona=_persona(),
             prompt_input=DialoguePromptInput(
-                chapter_id="FIRST_MEETING_CAFE",
+                chapter_key="FIRST_MEETING_CAFE",
                 scene_key="CAFE_FIRST_MEETING",
                 meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
                 history=_history(),
@@ -379,7 +386,7 @@ def test_first_date_normal_turn_uses_ch2_service_contract_and_stage() -> None:
     compiled = _legacy_compiler("han-seoyun", "FIRST_DATE_MUSICAL").compile_dialogue(
         persona=_persona(),
         prompt_input=DialoguePromptInput(
-            chapter_id=contract.chapter_id,
+            chapter_key=contract.chapter_key,
             scene_key=contract.scene_key,
             meeting_context=None,
             history=_history(),
@@ -409,7 +416,7 @@ def test_first_date_final_prompt_uses_ch2_version_and_response_focus() -> None:
     compiled = _legacy_compiler("han-seoyun", "FIRST_DATE_MUSICAL").compile_final_dialogue(
         persona=_persona(),
         prompt_input=FinalDialoguePromptInput(
-            chapter_id=contract.chapter_id,
+            chapter_key=contract.chapter_key,
             scene_key=contract.scene_key,
             meeting_context=None,
             history=_history(),
@@ -442,7 +449,7 @@ def test_scene_contract_renders_activity_candidates_for_ch2_but_not_ch1() -> Non
     compiled = _legacy_compiler("han-seoyun", "FIRST_DATE_MUSICAL").compile_dialogue(
         persona=_persona(),
         prompt_input=DialoguePromptInput(
-            chapter_id=contract.chapter_id,
+            chapter_key=contract.chapter_key,
             scene_key=contract.scene_key,
             meeting_context=None,
             history=_history(),
@@ -463,7 +470,7 @@ def test_scene_contract_renders_activity_candidates_for_ch2_but_not_ch1() -> Non
     ch1_compiled = _legacy_compiler().compile_dialogue(
         persona=_persona(),
         prompt_input=DialoguePromptInput(
-            chapter_id="FIRST_MEETING_CAFE",
+            chapter_key="FIRST_MEETING_CAFE",
             scene_key="CAFE_FIRST_MEETING",
             meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
             history=_history(),
@@ -487,7 +494,7 @@ def test_first_date_assessment_prompt_uses_ch2_topic_evidence_and_candidates() -
     compiled = _legacy_compiler("han-seoyun", "FIRST_DATE_MUSICAL").compile_assessment(
         persona=_persona(),
         prompt_input=AssessmentPromptInput(
-            chapter_id=contract.chapter_id,
+            chapter_key=contract.chapter_key,
             scene_key=contract.scene_key,
             meeting_context=None,
             history=_history(),
@@ -512,7 +519,7 @@ def test_first_date_assessment_prompt_uses_ch2_topic_evidence_and_candidates() -
 def _ch2_assessment_input() -> AssessmentPromptInput:
     contract = first_date_contract(assets=load_chapter_assets("FIRST_DATE_MUSICAL"))
     return AssessmentPromptInput(
-        chapter_id=contract.chapter_id,
+        chapter_key=contract.chapter_key,
         scene_key=contract.scene_key,
         meeting_context=None,
         history=_history(),
@@ -603,7 +610,7 @@ def test_first_date_assessor_v2_candidate_tightens_meaningfulness_rules() -> Non
 
 def test_first_date_assessor_v2_knob_does_not_change_ch1_wire() -> None:
     prompt_input = AssessmentPromptInput(
-        chapter_id="FIRST_MEETING_CAFE",
+        chapter_key="FIRST_MEETING_CAFE",
         scene_key="CAFE_FIRST_MEETING",
         meeting_context=MeetingContext.CHANCE_ENCOUNTER,
         history=_history(),
@@ -640,7 +647,7 @@ def test_first_date_assessment_schema_and_prompt_carry_candidate_id() -> None:
     ch1_compiled = _legacy_compiler().compile_assessment(
         persona=_persona(),
         prompt_input=AssessmentPromptInput(
-            chapter_id="FIRST_MEETING_CAFE",
+            chapter_key="FIRST_MEETING_CAFE",
             scene_key="CAFE_FIRST_MEETING",
             meeting_context=MeetingContext.CHANCE_ENCOUNTER,
             history=_history(),
@@ -667,7 +674,7 @@ def _some_date_assets() -> ChapterPromptAssets:
 def _some_date_assessment_input() -> AssessmentPromptInput:
     contract = some_date_contract(assets=load_chapter_assets("SOME_DATE_YAJANG"))
     return AssessmentPromptInput(
-        chapter_id=contract.chapter_id,
+        chapter_key=contract.chapter_key,
         scene_key=contract.scene_key,
         meeting_context=None,
         history=_history(),
@@ -682,7 +689,7 @@ def test_some_date_normal_turn_uses_ch3_service_contract_and_stage() -> None:
     compiled = _legacy_compiler("han-seoyun", "SOME_DATE_YAJANG").compile_dialogue(
         persona=_persona(),
         prompt_input=DialoguePromptInput(
-            chapter_id=contract.chapter_id,
+            chapter_key=contract.chapter_key,
             scene_key=contract.scene_key,
             meeting_context=None,
             history=_history(),
@@ -783,7 +790,7 @@ def test_some_date_final_prompt_uses_ch3_version_and_response_focus() -> None:
     compiled = _legacy_compiler("han-seoyun", "SOME_DATE_YAJANG").compile_final_dialogue(
         persona=_persona(),
         prompt_input=FinalDialoguePromptInput(
-            chapter_id=contract.chapter_id,
+            chapter_key=contract.chapter_key,
             scene_key=contract.scene_key,
             meeting_context=None,
             history=_history(),
@@ -811,7 +818,7 @@ def test_some_date_scene_contract_renders_yajang_canon() -> None:
     compiled = _legacy_compiler("han-seoyun", "SOME_DATE_YAJANG").compile_dialogue(
         persona=_persona(),
         prompt_input=DialoguePromptInput(
-            chapter_id=contract.chapter_id,
+            chapter_key=contract.chapter_key,
             scene_key=contract.scene_key,
             meeting_context=None,
             history=_history(),

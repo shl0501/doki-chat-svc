@@ -13,6 +13,7 @@ from relationship_quest_eval.causal_challenge_models import (
     CausalChallengeDatasetSnapshot,
     CausalChallengeScenario,
 )
+from relationship_quest_eval.chapter_identity import evaluation_chapter_key
 from relationship_quest_eval.chapter_models import GoldenAssumptionSource
 from relationship_quest_eval.response_contract_judge import (
     CanonicalScoringSource,
@@ -67,7 +68,10 @@ def build_causal_challenge_scoring_sources(
         for archive in archives:
             sources.append(
                 CanonicalScoringSource.from_text(
-                    source_id=f"prior-chapter:{archive.chapter_id}:{archive.digest}",
+                    source_id=(
+                        "prior-chapter:"
+                        f"{evaluation_chapter_key(archive.chapter_uid)}:{archive.digest}"
+                    ),
                     source_type=GoldenAssumptionSource.PRIOR_TRANSCRIPT,
                     text=_canonical_json(archive.as_dict()),
                 )

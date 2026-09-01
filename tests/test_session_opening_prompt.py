@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from dataclasses import replace
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 
@@ -42,7 +43,16 @@ from relationship_quest_chat.domain.prompting.split import (
     compiler_for_bundle,
 )
 from relationship_quest_chat.domain.relationship.models import Stage
-from tests.content_contracts import chapter_content, chapter_contract, split_compiler
+from tests.content_contracts import (
+    ACTIVE_CH1_UID,
+    ACTIVE_CH2_UID,
+    ACTIVE_CHARACTER_UID,
+    archived_chapter_content,
+    chapter_content,
+    chapter_contract,
+    quest_spec,
+    split_compiler,
+)
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DATA = PROJECT_ROOT / "data" / "prompt_frames"
@@ -63,13 +73,28 @@ def _profile(revision: str) -> ChapterRelationshipProfileSpec:
     ).resolve(revision)
 
 
+def _active_r5() -> PersonaSpecV5:
+    persona = LocalPersonaRegistry(PROJECT_ROOT / "data" / "personas").resolve(
+        quest_spec(ACTIVE_CHARACTER_UID).persona_revision
+    )
+    assert isinstance(persona, PersonaSpecV5)
+    return persona
+
+
+def _active_profile(content) -> ChapterRelationshipProfileSpec:
+    return _profile(content.binding.profile_revision)
+
+
 def _v9_frame():
     payload = json.loads((DATA / "split-frame-r5-v9.json").read_text(encoding="utf-8"))
     return parse_prompt_frame("split-frame-r5-v9", payload, "digest")
 
 
-def _v9_compiler(character_id: str = "han-seoyun", chapter_id: str = "FIRST_MEETING_CAFE"):
-    content = chapter_content(character_id, chapter_id)
+def _v9_compiler(
+    quest_revision: str = "han-seoyun-quest-v10",
+    chapter_key: str = "FIRST_MEETING_CAFE",
+):
+    content = archived_chapter_content(quest_revision, chapter_key)
     bundle = replace(content.prompt_bundle, frame_revision="split-frame-r5-v9")
     return compiler_for_bundle(
         bundle,
@@ -78,16 +103,21 @@ def _v9_compiler(character_id: str = "han-seoyun", chapter_id: str = "FIRST_MEET
     )
 
 
+def _active_v9_compiler(content):
+    bundle = replace(content.prompt_bundle, frame_revision="split-frame-r5-v9")
+    return compiler_for_bundle(bundle, _v9_frame(), chapter_definition=content.definition)
+
+
 def _opening_input(
     *,
-    chapter_id: str,
+    chapter_key: str,
     scene_key: str,
     meeting_context: MeetingContext | None,
     prior: tuple[ChapterDialogueArchive, ...] = (),
     user_display_name: str | None = "민준",
 ) -> OpeningPromptInput:
     return OpeningPromptInput(
-        chapter_id=chapter_id,
+        chapter_key=chapter_key,
         scene_key=scene_key,
         meeting_context=meeting_context,
         prior_chapter_transcripts=prior,
@@ -100,7 +130,7 @@ def _ch1_archive() -> ChapterDialogueArchive:
         schema_version=SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
         quest_session_id="quest-r5",
         run_id="run-ch1",
-        chapter_id="FIRST_MEETING_CAFE",
+        chapter_uid=ACTIVE_CH1_UID,
         resulting_stage=Stage.ACQUAINTANCE,
         messages=(
             ChatMessage(ChatRole.USER, "과거 사용자 ch1"),
@@ -113,7 +143,7 @@ def _r5_context(
     *,
     profile_revision: str,
     prior: tuple[ChapterDialogueArchive, ...] = (),
-    required_predecessors: tuple[str, ...] | None = None,
+    required_predecessors: tuple[UUID, ...] | None = None,
 ) -> R5SplitGenerationContext:
     return R5SplitGenerationContext(
         persona=_r5(),
@@ -122,27 +152,27 @@ def _r5_context(
         required_predecessors=(
             required_predecessors
             if required_predecessors is not None
-            else tuple(archive.chapter_id for archive in prior)
+            else tuple(archive.chapter_uid for archive in prior)
         ),
     )
 
 
 def test_opening_prompt_input_rejects_blank_chapter_scene_and_name() -> None:
-    with pytest.raises(ValueError, match="chapter_id and scene_key must not be empty"):
+    with pytest.raises(ValueError, match="chapter_key and scene_key must not be empty"):
         OpeningPromptInput(
-            chapter_id=" ",
+            chapter_key=" ",
             scene_key="CAFE_FIRST_MEETING",
             meeting_context=None,
         )
-    with pytest.raises(ValueError, match="chapter_id and scene_key must not be empty"):
+    with pytest.raises(ValueError, match="chapter_key and scene_key must not be empty"):
         OpeningPromptInput(
-            chapter_id="FIRST_MEETING_CAFE",
+            chapter_key="FIRST_MEETING_CAFE",
             scene_key="",
             meeting_context=None,
         )
     with pytest.raises(ValueError, match="user display name must not be blank"):
         OpeningPromptInput(
-            chapter_id="FIRST_MEETING_CAFE",
+            chapter_key="FIRST_MEETING_CAFE",
             scene_key="CAFE_FIRST_MEETING",
             meeting_context=None,
             user_display_name="   ",
@@ -150,20 +180,21 @@ def test_opening_prompt_input_rejects_blank_chapter_scene_and_name() -> None:
 
 
 def test_compile_opening_omits_inworld_current_user_and_user_trigger_blocks() -> None:
-    contract = chapter_contract("han-seoyun", "FIRST_DATE_MUSICAL")
+    content = chapter_content(ACTIVE_CHARACTER_UID, ACTIVE_CH2_UID)
+    contract = content.contract
     frame = _v9_frame()
-    compiled = _v9_compiler("han-seoyun", "FIRST_DATE_MUSICAL").compile_opening(
-        persona=_r5(),
-        relationship_profile=_profile("han-seoyun-first-date-r1"),
+    compiled = _active_v9_compiler(content).compile_opening(
+        persona=_active_r5(),
+        relationship_profile=_active_profile(content),
         prompt_input=_opening_input(
-            chapter_id=contract.chapter_id,
+            chapter_key=contract.chapter_key,
             scene_key=contract.scene_key,
             meeting_context=None,
             prior=(_ch1_archive(),),
         ),
         contract=contract,
-        assets=load_chapter_assets(contract.chapter_id),
-        required_predecessors=("FIRST_MEETING_CAFE",),
+        assets=content.assets,
+        required_predecessors=(ACTIVE_CH1_UID,),
     )
     wire = "\n".join(message.content for message in compiled.messages)
     assert frame.writer.loop_application_rules not in wire
@@ -174,7 +205,7 @@ def test_compile_opening_omits_inworld_current_user_and_user_trigger_blocks() ->
     assert compiled.messages[-1].content.startswith("[CURRENT_BEAT / WRITE_SESSION_OPENING]\n")
     rendered = render_field(
         frame.writer.opening_turn_block or "",
-        character_name=_r5().display_name,
+        character_name=_active_r5().display_name,
     )
     assert rendered in compiled.messages[-1].content
     assert compiled.messages[-1].content == ("[CURRENT_BEAT / WRITE_SESSION_OPENING]\n" + rendered)
@@ -186,51 +217,53 @@ def test_compile_opening_omits_inworld_current_user_and_user_trigger_blocks() ->
 
 
 def test_compile_opening_includes_archive_meeting_persona_and_profile() -> None:
-    ch1 = chapter_contract("han-seoyun", "FIRST_MEETING_CAFE")
-    compiled_ch1 = _v9_compiler().compile_opening(
-        persona=_r5(),
-        relationship_profile=_profile("han-seoyun-first-meeting-r1"),
+    ch1_content = chapter_content(ACTIVE_CHARACTER_UID, ACTIVE_CH1_UID)
+    ch1 = ch1_content.contract
+    compiled_ch1 = _active_v9_compiler(ch1_content).compile_opening(
+        persona=_active_r5(),
+        relationship_profile=_active_profile(ch1_content),
         prompt_input=_opening_input(
-            chapter_id=ch1.chapter_id,
+            chapter_key=ch1.chapter_key,
             scene_key=ch1.scene_key,
             meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
         ),
         contract=ch1,
-        assets=load_chapter_assets(ch1.chapter_id),
+        assets=ch1_content.assets,
         required_predecessors=(),
     )
     ch1_wire = "\n".join(message.content for message in compiled_ch1.messages)
-    assert _r5().display_name in ch1_wire
+    assert _active_r5().display_name in ch1_wire
     assert "[CURRENT_CHAPTER_RELATIONSHIP_PROFILE" in ch1_wire
     assert "meeting_context=ARRANGED_INTRODUCTION" in ch1_wire
 
-    ch2 = chapter_contract("han-seoyun", "FIRST_DATE_MUSICAL")
-    compiled_ch2 = _v9_compiler("han-seoyun", "FIRST_DATE_MUSICAL").compile_opening(
-        persona=_r5(),
-        relationship_profile=_profile("han-seoyun-first-date-r1"),
+    ch2_content = chapter_content(ACTIVE_CHARACTER_UID, ACTIVE_CH2_UID)
+    ch2 = ch2_content.contract
+    compiled_ch2 = _active_v9_compiler(ch2_content).compile_opening(
+        persona=_active_r5(),
+        relationship_profile=_active_profile(ch2_content),
         prompt_input=_opening_input(
-            chapter_id=ch2.chapter_id,
+            chapter_key=ch2.chapter_key,
             scene_key=ch2.scene_key,
             meeting_context=None,
             prior=(_ch1_archive(),),
         ),
         contract=ch2,
-        assets=load_chapter_assets(ch2.chapter_id),
-        required_predecessors=("FIRST_MEETING_CAFE",),
+        assets=ch2_content.assets,
+        required_predecessors=(ACTIVE_CH1_UID,),
     )
     ch2_wire = "\n".join(message.content for message in compiled_ch2.messages)
-    assert "PAST_CHAPTER_START: FIRST_MEETING_CAFE" in ch2_wire
+    assert f"PAST_CHAPTER_START: {ACTIVE_CH1_UID}" in ch2_wire
     assert "과거 사용자 ch1" in ch2_wire
     assert "[CURRENT_CHAPTER_RELATIONSHIP_PROFILE" in ch2_wire
 
 
 def test_compile_opening_prompt_version_names_compiler_and_v9_frame() -> None:
-    content = chapter_content("han-seoyun", "FIRST_MEETING_CAFE")
+    content = archived_chapter_content("han-seoyun-quest-v10", "FIRST_MEETING_CAFE")
     compiled = _v9_compiler().compile_opening(
         persona=_r5(),
         relationship_profile=_profile("han-seoyun-first-meeting-r1"),
         prompt_input=_opening_input(
-            chapter_id=content.contract.chapter_id,
+            chapter_key=content.contract.chapter_key,
             scene_key=content.contract.scene_key,
             meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
         ),
@@ -250,36 +283,36 @@ def test_compile_opening_prompt_version_names_compiler_and_v9_frame() -> None:
 
 
 def test_compile_opening_rejects_v8_frame() -> None:
-    contract = chapter_contract("han-seoyun", "FIRST_MEETING_CAFE")
+    contract = chapter_contract("han-seoyun-quest-v10", "FIRST_MEETING_CAFE")
     with pytest.raises(ValueError, match="opening prompt frame is unavailable"):
         split_compiler().compile_opening(
             persona=_r5(),
             relationship_profile=_profile("han-seoyun-first-meeting-r1"),
             prompt_input=_opening_input(
-                chapter_id=contract.chapter_id,
+                chapter_key=contract.chapter_key,
                 scene_key=contract.scene_key,
                 meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
             ),
             contract=contract,
-            assets=load_chapter_assets(contract.chapter_id),
+            assets=load_chapter_assets(contract.chapter_key),
             required_predecessors=(),
         )
 
 
 def test_compile_dialogue_frozen_prompt_hash_is_unchanged() -> None:
-    contract = chapter_contract("han-seoyun", "FIRST_MEETING_CAFE")
+    contract = chapter_contract("han-seoyun-quest-v10", "FIRST_MEETING_CAFE")
     compiled = split_compiler().compile_dialogue(
         persona=_r5(),
         relationship_profile=_profile("han-seoyun-first-meeting-r1"),
         prompt_input=DialoguePromptInput(
-            chapter_id=contract.chapter_id,
+            chapter_key=contract.chapter_key,
             scene_key=contract.scene_key,
             meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
             history=(),
             current_user_message="현재 사용자 발화",
         ),
         contract=contract,
-        assets=load_chapter_assets(contract.chapter_id),
+        assets=load_chapter_assets(contract.chapter_key),
         required_predecessors=(),
     )
     assert compiled.prompt_hash == FROZEN_CH1_DIALOGUE_HASH
@@ -292,7 +325,7 @@ class _BoomDialogueVerifier:
 
 
 def _opening_pipeline(*, dialogue_client, prompt_compiler=None, verifier=None):
-    content = chapter_content("han-seoyun", "FIRST_MEETING_CAFE")
+    content = archived_chapter_content("han-seoyun-quest-v10", "FIRST_MEETING_CAFE")
     return ChapterModelPipeline(
         dialogue_client=dialogue_client,
         assessor_client=StubStructuredAuthorClient([]),
@@ -317,7 +350,7 @@ def test_generate_opening_plain_text_uses_session_opening_operation_once() -> No
     result = pipeline.generate_opening(
         persona=_r5(),
         prompt_input=_opening_input(
-            chapter_id="FIRST_MEETING_CAFE",
+            chapter_key="FIRST_MEETING_CAFE",
             scene_key="CAFE_FIRST_MEETING",
             meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
         ),
@@ -337,7 +370,7 @@ def test_generate_opening_plain_text_does_not_repair() -> None:
         pipeline.generate_opening(
             persona=_r5(),
             prompt_input=_opening_input(
-                chapter_id="FIRST_MEETING_CAFE",
+                chapter_key="FIRST_MEETING_CAFE",
                 scene_key="CAFE_FIRST_MEETING",
                 meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
             ),
@@ -347,7 +380,7 @@ def test_generate_opening_plain_text_does_not_repair() -> None:
 
 
 def test_generate_opening_structured_repair_uses_opening_repair_operation() -> None:
-    content = chapter_content("han-seoyun", "FIRST_MEETING_CAFE")
+    content = archived_chapter_content("han-seoyun-quest-v10", "FIRST_MEETING_CAFE")
     json_bundle = replace(
         replace(content.prompt_bundle, frame_revision="split-frame-r5-v9"),
         dialogue=replace(
@@ -372,7 +405,7 @@ def test_generate_opening_structured_repair_uses_opening_repair_operation() -> N
     result = pipeline.generate_opening(
         persona=_r5(),
         prompt_input=_opening_input(
-            chapter_id="FIRST_MEETING_CAFE",
+            chapter_key="FIRST_MEETING_CAFE",
             scene_key="CAFE_FIRST_MEETING",
             meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
         ),
@@ -394,7 +427,7 @@ def test_generate_opening_does_not_call_dialogue_managed_prompt_verifier() -> No
     result = pipeline.generate_opening(
         persona=_r5(),
         prompt_input=_opening_input(
-            chapter_id="FIRST_MEETING_CAFE",
+            chapter_key="FIRST_MEETING_CAFE",
             scene_key="CAFE_FIRST_MEETING",
             meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
         ),

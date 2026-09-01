@@ -14,6 +14,11 @@ from relationship_quest_chat.domain.chapter.transcript import (
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.relationship.models import Stage
 
+from relationship_quest_eval.chapter_identity import (
+    EvaluationChapterDialogueArchive,
+    evaluation_chapter_key,
+    evaluation_chapter_uid,
+)
 from relationship_quest_eval.first_date_golden_loader import (
     FirstDateGoldenDatasetError,
     load_first_date_golden,
@@ -97,11 +102,11 @@ def _archive(
     *,
     run_id: str,
 ) -> ChapterDialogueArchive:
-    return ChapterDialogueArchive(
+    return EvaluationChapterDialogueArchive(
         schema_version=SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
         quest_session_id="quest-r5-loader",
         run_id=run_id,
-        chapter_id=chapter_id,
+        chapter_uid=evaluation_chapter_uid(chapter_id),
         resulting_stage=resulting_stage,
         messages=(
             ChatMessage(role=ChatRole.USER, content=f"{chapter_id} 사용자 원문"),
@@ -134,7 +139,9 @@ def _write_candidate(tmp_path: Path, chapter: str) -> Path:
                 PROFILE_DIR / f"{profile_revision}.json"
             ),
             "transcriptPolicyVersion": SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
-            "priorChapterIds": [archive.chapter_id for archive in archives],
+            "priorChapterIds": [
+                evaluation_chapter_key(archive.chapter_uid) for archive in archives
+            ],
             "priorArchiveDigests": [archive.digest for archive in archives],
             "priorTranscriptFixture": None if chapter == "ch1" else "prior.json",
             "promptVersions": config["prompts"],
@@ -184,7 +191,7 @@ def test_r5_candidate_manifest_loads_exact_modular_context(
         SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION
     )
     assert context.prior_chapter_ids == tuple(
-        archive.chapter_id for archive in _archives_for(chapter)
+        evaluation_chapter_key(archive.chapter_uid) for archive in _archives_for(chapter)
     )
     assert context.prior_archive_digests == tuple(
         archive.digest for archive in _archives_for(chapter)

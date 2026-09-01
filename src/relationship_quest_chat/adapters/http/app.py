@@ -27,7 +27,7 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 import sqlalchemy as sa
-from fastapi import FastAPI, Header, Query, Request
+from fastapi import FastAPI, Header, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -50,6 +50,7 @@ from relationship_quest_chat.adapters.http.http_errors import (
     http_exception,
     register_exception_handlers,
 )
+from relationship_quest_chat.adapters.http.identity import CanonicalUUID
 from relationship_quest_chat.adapters.http.inline_capacity import InlineGenerationCapacity
 from relationship_quest_chat.adapters.http.service import (
     ASSESSMENT_MODE_ENQUEUE,
@@ -331,25 +332,24 @@ _inline_generation = InlineGenerationService(
     calls=_inline_calls,
     lease_seconds=_inline_settings.worker_lease_seconds,
     provider_timeout_seconds=_inline_settings.provider_timeout_seconds,
-    generated_session_opening_enabled=(
-        _inline_settings.generated_session_opening_enabled
-    ),
+    generated_session_opening_enabled=(_inline_settings.generated_session_opening_enabled),
 )
 
 
 class CreateRunBody(BaseModel):
-    characterId: str = Field(min_length=1, max_length=128)
-    chapterId: str = Field(min_length=1, max_length=128)
-    meetingContext: str | None = Field(default=None, max_length=128)
-    carryoverFromRunId: str | None = Field(default=None, max_length=128)
-    voiceSet: str | None = Field(default=None, max_length=128)
-    # 캐릭터가 이 run 에서 부를 사용자 이름. 정본은 플랫폼 회원 프로필이고
-    # 여기서는 받은 값을 run 에 pin 만 한다. 없으면 기본 이름을 쓴다.
-    userDisplayName: str | None = Field(default=None, max_length=64)
-    #: 캐릭터가 통화를 열며 던지는 첫 마디. 안 주면 챕터 공통 문구를 쓴다.
-    #: 단계마다 다른 말로 열려면 플랫폼이 정해 보내야 한다 — 이 서비스는
-    #: 어느 캐릭터의 몇 단계인지에 따른 연출을 알지 못한다.
-    openingLine: str | None = Field(default=None, max_length=300)
+    character_uid: CanonicalUUID = Field(alias="characterUid")
+    chapter_uid: CanonicalUUID = Field(alias="chapterUid")
+    meeting_context: str | None = Field(default=None, alias="meetingContext", max_length=128)
+    carryover_from_run_id: str | None = Field(
+        default=None, alias="carryoverFromRunId", max_length=128
+    )
+    voice_set: str | None = Field(default=None, alias="voiceSet", max_length=128)
+    user_display_name: str | None = Field(
+        default=None, alias="userDisplayName", max_length=64
+    )
+    opening_line: str | None = Field(default=None, alias="openingLine", max_length=300)
+
+    model_config = ConfigDict(populate_by_name=True)
 
 
 _LEGACY_TTS_OPENAPI_DESCRIPTION = (
@@ -764,9 +764,9 @@ def list_characters() -> list[dict[str, Any]]:
     return _store.list_characters()
 
 
-@app.get("/v1/characters/{characterId}", tags=["Catalog"], summary="한 캐릭터의 발행 팩")
-def get_character(characterId: str) -> dict[str, Any]:
-    return _store.character_catalog(characterId)
+@app.get("/v1/characters/{characterUid}", tags=["Catalog"], summary="한 캐릭터의 발행 팩")
+def get_character(characterUid: CanonicalUUID) -> dict[str, Any]:
+    return _store.character_catalog(characterUid)
 
 
 @app.post(
@@ -777,14 +777,14 @@ def get_character(characterId: str) -> dict[str, Any]:
 )
 def create_run(body: CreateRunBody, x_user_id: str | None = Header(default=None)) -> dict[str, Any]:
     return _store.create(
-        character_id=body.characterId,
-        chapter_id=body.chapterId,
-        meeting_context=body.meetingContext,
-        carryover_from_run_id=body.carryoverFromRunId,
+        character_uid=body.character_uid,
+        chapter_uid=body.chapter_uid,
+        meeting_context=body.meeting_context,
+        carryover_from_run_id=body.carryover_from_run_id,
         user_id=_resolve_user(x_user_id),
-        voice_set=body.voiceSet,
-        user_display_name=body.userDisplayName,
-        opening_line=body.openingLine,
+        voice_set=body.voice_set,
+        user_display_name=body.user_display_name,
+        opening_line=body.opening_line,
     )
 
 
@@ -795,14 +795,11 @@ def create_run(body: CreateRunBody, x_user_id: str | None = Header(default=None)
     description="사용자가 이어서 진행할 수 있는 챕터 실행 후보를 조회한다.",
 )
 def carryover_options(
-    chapterId: str,
-    characterId: str = Query(min_length=1),
+    chapterUid: CanonicalUUID,
+    characterUid: CanonicalUUID,
     x_user_id: str | None = Header(default=None),
 ) -> dict[str, Any]:
-    character_id = characterId.strip()
-    if not character_id:
-        raise http_exception(422, "BAD_REQUEST", "characterId is required")
-    return _store.carryover_options(character_id, chapterId, user_id=_resolve_user(x_user_id))
+    return _store.carryover_options(characterUid, chapterUid, user_id=_resolve_user(x_user_id))
 
 
 @app.get(
@@ -824,20 +821,20 @@ def list_my_playthroughs(
 
 
 @app.get(
-    "/v1/me/characters/{character_id}/journey",
+    "/v1/me/characters/{characterUid}/journey",
     tags=["Journey"],
     summary="캐릭터 진행 상태 조회",
     description="현재 사용자의 캐릭터별 챕터 진행 상태를 조회한다.",
 )
 def get_character_journey(
-    character_id: str,
+    characterUid: CanonicalUUID,
     x_user_id: str | None = Header(default=None),
 ) -> dict[str, Any]:
-    return _store.character_journey(character_id, user_id=_resolve_user(x_user_id))
+    return _store.character_journey(characterUid, user_id=_resolve_user(x_user_id))
 
 
 @app.post(
-    "/v1/me/characters/{character_id}/chapters/{chapter_id}/session",
+    "/v1/me/characters/{characterUid}/chapters/{chapterUid}/session",
     tags=["Session"],
     summary="챕터 세션 생성 또는 재개",
     description=(
@@ -846,8 +843,8 @@ def get_character_journey(
     ),
 )
 def open_chapter_session(
-    character_id: str,
-    chapter_id: str,
+    characterUid: CanonicalUUID,
+    chapterUid: CanonicalUUID,
     body: OpenChapterSessionBody,
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     x_user_id: str | None = Header(default=None),
@@ -855,8 +852,8 @@ def open_chapter_session(
     if not idempotency_key or not idempotency_key.strip():
         raise http_exception(400, "IDEMPOTENCY_KEY_REQUIRED", "Idempotency-Key header is required")
     return _store.resume_or_create_session(
-        character_id,
-        chapter_id,
+        characterUid,
+        chapterUid,
         user_id=_resolve_user(x_user_id),
         meeting_context=body.meetingContext,
         carryover_from_run_id=body.carryoverFromRunId,

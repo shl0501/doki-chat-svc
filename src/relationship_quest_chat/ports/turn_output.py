@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Protocol
+from uuid import UUID
 
 from relationship_quest_chat.domain.turn_output import (
     GenerationJob,
@@ -33,12 +34,12 @@ class VoiceChannel:
     resolves it before the run is created; chat-svc carries the value verbatim and
     never picks a set or emotion itself. tts-svc accepts direct `set` only (its
     contract: "성우는 set 직접 지정으로만"), so a channel without `voice_set` cannot
-    speak — dispatch degrades to the caption fallback. `character_id` / `user_id`
+    speak — dispatch degrades to the caption fallback. `character_uid` / `user_id`
     remain for tracing.
     """
 
     client_id: str
-    character_id: str
+    character_uid: UUID
     user_id: str | None = None
     voice_set: str | None = None
 

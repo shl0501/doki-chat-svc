@@ -551,7 +551,7 @@ def _common_compile_values(
     prompt_input: DialoguePromptInput | AssessmentPromptInput | FinalDialoguePromptInput,
 ) -> dict[str, object]:
     return {
-        "chapter_id": prompt_input.chapter_id,
+        "chapter_id": prompt_input.chapter_key,
         "scene_key": prompt_input.scene_key,
         "meeting_context": prompt_input.meeting_context.value,
         "meeting_context_fact": meeting_context_fact(prompt_input.meeting_context),

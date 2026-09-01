@@ -13,34 +13,26 @@ Admin API를 통한 원장 등록과 활성화까지다. 페르소나 문장 자
 
 ## 서비스 경계
 
-두 서비스는 서로 다른 식별자를 소유하며, 그 경계를 넘는 값은 하나뿐이다.
+두 서비스는 로컬 숫자 키를 공유하지 않는다. 서비스 경계를 넘는 캐릭터·챕터
+정체성은 UUID뿐이다.
 
 | 소유자 | 식별자 | 성격 |
 |---|---|---|
 | api-server (`backend2.character`) | 숫자 캐릭터 ID | 환경마다 값이 달라지는 로컬 기본키다. 프로필, voice, 미디어, 팔로우, 대화 이력이 이 ID에 붙는다. |
-| 두 서비스가 공유 | `chat_character_id` (= chat-svc handle) | 환경을 넘어 안정적으로 유지되는 유일한 교차 서비스 키다. |
-| chat-svc | quest·persona·chapter revision | 위 handle을 키로 페르소나와 챕터를 저장하고 서빙한다. |
-| chat-svc(정본) → api-server `character_chapter`(사본) | 챕터 ID와 순서, 표시 문구·턴 수 | 발행 카탈로그가 정본이고, api-server는 활성화·재동기화 시점에 그 값을 복사해 앱에 서빙한다. |
+| 두 서비스가 공유 | `characterUid`, `chapterUid` | 환경과 표시 이름을 넘어 안정적인 UUID 정체성이다. |
+| chat-svc | quest·persona·chapter revision | UID pointer를 키로 페르소나와 챕터를 저장하고 서빙한다. |
+| chat-svc(정본) → api-server `character_chapter`(사본) | 챕터 UID와 순서, 표시 문구·턴 수 | 발행 카탈로그가 정본이고, api-server는 활성화·재동기화 시점에 그 값을 복사해 앱에 서빙한다. |
 
-숫자 ID는 chat-svc의 콘텐츠 JSON에도, 콘텐츠 데이터베이스 행에도 절대 들어가지 않는다. api-server가
-chat-svc에 위임할 때 전달하는 값은 `chat_character_id` 하나이며, chat-svc는 숫자 ID를 요구하지도,
-저장하지도 않는다.
+숫자 ID는 chat-svc의 콘텐츠 JSON이나 콘텐츠 데이터베이스 행에 들어가지 않는다.
+api-server는 검증된 UUID를 그대로 전달하며 chat-svc는 slug, 숫자 ID, 레거시 handle을
+정체성으로 해석하지 않는다. `characterSlug`와 `chapterSlug`는 nullable 표시 메타데이터다.
+생략·중복·변경은 정렬, 검색, 프롬프트, 게이트, 세션, 캐시에 영향을 주지 않는다.
+chat-svc HTTP path, query, body에는 canonical lowercase-hyphenated UUID 문자열만 전달한다.
+대문자·하이픈 없는 값·중괄호 표기·비문자열은 `422`이며 UUID 객체로 검증된 뒤에만 application으로 넘어간다.
+`X-User-Id`는 api-server가 앱 token/JWT를 검증한 뒤 전달하는 member ID이고 토큰 자체가 아니다.
 
-`chat_character_id`가 NULL일 때의 동작은 두 경로가 서로 다르므로 구분해서 이해해야 한다.
-
-- 기존 캐릭터 채팅 경로(`app/services/character_chat/service.py`)는 `is_delegated =
-  character.chat_character_id is not None`으로 위임 여부를 판정하고, NULL이면 위임하지 않은 채 로컬 LLM과
-  클립 재생 경로로 응답을 만든다.
-- 스트리밍 경로(`app/services/chat_stream/context.py`의 `resolve_stream_context`)는 폴백하지 않는다.
-  `chat_character_id`가 NULL이면 `ChatStreamNotAvailable`을 던져 `409 CHAT_STREAM_NOT_AVAILABLE`로
-  위임 시작 자체를 거부한다.
-
-즉 스트리밍 대화를 제공하려면 `chat_character_id`가 반드시 채워져 있어야 하며, 이 값이 비어 있는 캐릭터는
-스트리밍을 시작할 수 없다.
-
-따라서 두 서비스의 작업 순서는 다음과 같이 정해진다. chat-svc 콘텐츠를 먼저 발행해 handle을
-실재하게 만들고, 그다음에 api-server 원장이 그 handle을 가리키게 한다. 순서를 뒤집으면 원장이
-존재하지 않는 handle을 가리키는 구간이 생긴다.
+따라서 platform admin에서 UID를 먼저 발급하고, chat-svc 콘텐츠를 그 UID로 발행한 뒤,
+api-server 원장이 같은 UID를 가리키게 한다. UID-to-slug 매핑표나 fallback 경로는 두지 않는다.
 
 ## 안전한 투입 순서
 
@@ -55,9 +47,9 @@ chat-svc에 위임할 때 전달하는 값은 `chat_character_id` 하나이며, 
    전혀 쓰지 않는다.
 3. 평가 환경의 파일 overlay로 세 챕터 라이브 생성 게이트를 수행한다. 캐릭터별 Langfuse session에서
    1장→2장→3장을 carryover로 실행하고 실제 대사의 길이·말높임·설정 누출·금지된 선제 제안을 확인한다.
-4. chat-svc 콘텐츠를 `publish`하고 `verify`한다. 이 시점에 handle이 chat-svc 카탈로그에 실재하게 된다.
+4. chat-svc 콘텐츠를 `publish`하고 `verify`한다. 이 시점에 UID가 chat-svc 카탈로그에 실재하게 된다.
 5. 숫자 ID로 voice와 미디어를 붙인다. 이 작업은 api-server 안에서만 일어난다.
-6. `PATCH /api/v1/admin/characters/{id}`로 `chatCharacterId`를 설정하고 `isActive=true`를 함께 보낸다.
+6. `PATCH /api/v1/admin/characters/{id}`로 `characterUid`를 설정하고 `isActive=true`를 함께 보낸다.
    활성화는 chat-svc 카탈로그 조회가 200을 반환할 때만 성공하며, api-server는 그 응답의 챕터를
    `character_chapter`에 함께 저장한다. 앱은 `GET /api/v1/characters/{characterId}/chapters`로 읽는다.
 7. 공개 가시성을 확인한다. 공개 프로필 조회, chat-svc 카탈로그 조회, 실제 대화 세션 한 건을 모두 통과해야
@@ -68,28 +60,27 @@ api-server의 챕터 사본을 현재 발행본에 맞춘다. 이 호출은 `num
 늘지 않으며, 응답의 `created`·`updated`·`deleted`로 무엇이 바뀌었는지 확인한다. 온보딩 7단계 자체는
 늘지 않는다.
 
-활성화 요청이 실패하는 경우는 네 가지다. 슬러그가 없거나 chat-svc에 발행되지 않았으면 422를 반환하고,
+활성화 요청은 chat-svc에 UID가 발행되지 않았으면 422를 반환하고,
 카탈로그에 챕터가 0건이거나 챕터의 `entryStage`가 `number` 기대값(1=STRANGER, 2=ACQUAINTANCE,
 3=FLIRTING)과 어긋나도 422를 반환하며, 카탈로그 검증 자체가 불가능하면 503을 반환한다. 모든 경우에
 예외가 커밋 이전에 발생하므로 변경이 저장되지 않으며, 행은 기존 상태 그대로 남는다. 따라서 사용자에게
 절반만 완성된 캐릭터가 노출되지 않는다.
 
-이미 활성화된 행에서 `chatCharacterId`를 지우거나 다른 값으로 바꾸는 요청도 같은 검증을 거친다. 최종 상태가
-활성인데 슬러그가 비어 있으면 422로 거부되므로, 활성 상태와 슬러그 부재가 동시에 성립하는 조합은 만들어지지
-않는다.
+이미 활성화된 행에서 `characterUid`를 지우거나 다른 값으로 바꾸는 요청도 같은 검증을 거친다.
+slug는 nullable 메타데이터이므로 활성 여부를 결정하지 않는다.
 
 재시도할 때는 `POST`를 다시 보내지 않는다. `GET /api/v1/admin/characters`로 같은 handle을 가진 기존 행을
-찾은 뒤 그 행에 `PATCH`를 보낸다. `POST`를 반복하면 handle 유일 제약에 걸리거나 고아 행이 남는다.
+찾은 뒤 그 행에 `PATCH`를 보낸다. `POST`를 반복하면 UID 유일 제약에 걸리거나 고아 행이 남는다.
 
 ## Git-우선 발행 절차
 
 신규 캐릭터의 저작·발행 정본 경로는 chat admin API의 Draft 반입→검증→승인→발행 절차다.
 전체 순서의 정본은 backoffice의 `docs/runbooks/character-onboarding.md`다. 저작을 시작하기 전에
 platform admin에서 `characterUid` 1개와 챕터 슬롯의 `chapterUid` 3개를 발급받고, 그 값을
-`character-quest-v3` 퀘스트에 기입해야 한다.
+`character-quest-v4` 퀘스트의 `characterUid`와 `chapters[].chapterUid`에 기입해야 한다.
 
 git `data/` 커밋과 CLI 발행은 기존 다섯 캐릭터의 이력 보존용으로 동결한다. 활성 다섯
-캐릭터를 UID가 포함된 v3 퀘스트로 재발급한 작업이 이 경로의 마지막 발행이다. 아래 명령은
+캐릭터를 UID가 포함된 v4 퀘스트로 재발급한 작업이 이 경로의 마지막 발행이다. 아래 명령은
 동결된 Git-우선 경로의 이력과 검증 원칙을 설명하기 위해서만 남겨 두며, 신규 캐릭터나 기존
 캐릭터의 후속 콘텐츠를 발행하는 데 사용하지 않는다.
 
@@ -106,8 +97,8 @@ uv run relationship-quest-content publish --data-dir data
 uv run relationship-quest-content verify --data-dir data
 ```
 
-`pack-validate`는 데이터베이스에 쓰지 않는 첫 번째 결정적 게이트다. 후보 팩의 chapter ID를 현재 ACTIVE
-quest들과 비교해, 같은 캐릭터의 기존 revision은 교체 후보로 제외하면서 다른 캐릭터와의 ID 충돌만 잡아낸다.
+`pack-validate`는 데이터베이스에 쓰지 않는 첫 번째 결정적 게이트다. 후보 팩의
+character/chapter UID를 현재 ACTIVE quest들과 비교해 전역 UID 충돌과 참조 오류를 잡아낸다.
 
 `publish`는 새로운 불변 정의를 만들고 pointer 행을 갱신하며, 같은 입력으로 다시 실행하면 아무것도 만들지
 않고 기존 정의를 그대로 재사용한다. `verify`는 발행된 내용과 소스가 어긋나지 않았음을 `"driftCount": 0`으로

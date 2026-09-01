@@ -24,7 +24,7 @@ _SAFE_JSON_MAX_STRING_LENGTH = 2_000
 
 _CLOSURE_ARRAY_FIELDS = frozenset(
     {
-        "chapterIds",
+        "chapterUids",
         "relationshipProfileRevisions",
         "chapterDefinitionRevisions",
         "chapterAssetRevisions",
@@ -35,7 +35,7 @@ _CLOSURE_ARRAY_FIELDS = frozenset(
 )
 _CLOSURE_FIELDS = _CLOSURE_ARRAY_FIELDS | {
     "schemaVersion",
-    "characterId",
+    "characterUid",
     "questRevision",
     "personaRevision",
     "promptFrameRevision",
@@ -112,7 +112,7 @@ _IDENTIFIER_FIELDS = frozenset(
     {
         "actorId",
         "auditId",
-        "characterId",
+        "characterUid",
         "contract",
         "draftId",
         "environment",
@@ -338,7 +338,7 @@ def _validate_closure_report(values: Mapping[str, object]) -> None:
     if values["schemaVersion"] != "character-pack-closure-v1":
         raise ValueError("closure_report schemaVersion is invalid")
     for field in (
-        "characterId",
+        "characterUid",
         "questRevision",
         "personaRevision",
         "promptFrameRevision",

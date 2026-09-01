@@ -13,6 +13,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
 from relationship_quest_chat.operations.canary import CanaryError, run_provider_canary
 
@@ -197,15 +198,9 @@ def _validated_child_output(result: _ChildProcessResult) -> tuple[str, int] | No
             _bounded_number(payload.get(name), minimum=1, maximum=1, integer=True)
             for name in ("runs", "turns", "acceptedMessages", "outputReady")
         )
-        or not _bounded_number(
-            payload.get("requests"), minimum=1, maximum=32, integer=True
-        )
-        or not _bounded_number(
-            payload.get("providerCalls"), minimum=2, maximum=4, integer=True
-        )
-        or not _bounded_number(
-            payload.get("maxConcurrency"), minimum=1, maximum=1, integer=True
-        )
+        or not _bounded_number(payload.get("requests"), minimum=1, maximum=32, integer=True)
+        or not _bounded_number(payload.get("providerCalls"), minimum=2, maximum=4, integer=True)
+        or not _bounded_number(payload.get("maxConcurrency"), minimum=1, maximum=1, integer=True)
         or not all(
             _bounded_number(payload.get(name), minimum=0, maximum=HARD_WALL_SECONDS)
             for name in (
@@ -229,7 +224,8 @@ def _child_request() -> Mapping[str, Any] | None:
         return None
     if (
         not isinstance(request, dict)
-        or set(request) != {
+        or set(request)
+        != {
             "confirmLiveProvider",
             "character",
             "chapter",
@@ -254,8 +250,8 @@ def _run_child(environ: Mapping[str, str]) -> int:
         result = run_provider_canary(
             base_url=environ.get("RQC_CANARY_BASE_URL", ""),
             internal_token=environ.get("RQC_INTERNAL_AUTH_TOKEN", ""),
-            character_id=request["character"],
-            chapter_id=request["chapter"],
+            character_uid=UUID(request["character"]),
+            chapter_uid=UUID(request["chapter"]),
             message=request["message"],
             environ=environ,
         )
@@ -285,8 +281,16 @@ def main(
             "workers are scaled to zero"
         ),
     )
-    parser.add_argument("--character", default="wang-dagyeong")
-    parser.add_argument("--chapter", default="WANG_FIRST_MEETING_NIGHT_STORE")
+    parser.add_argument(
+        "--character",
+        type=UUID,
+        default=UUID("c6fca6ba-406f-4ec2-a3dd-9677f7215dfe"),
+    )
+    parser.add_argument(
+        "--chapter",
+        type=UUID,
+        default=UUID("74d2ca6b-83b0-4cc4-94c2-5d61e0962166"),
+    )
     parser.add_argument("--message", default="여기 자주 와?")
     args = parser.parse_args(argv)
     if environ.get("RQC_DEPLOY_ENV") != "canary" or not args.confirm_live_provider:
@@ -295,8 +299,8 @@ def main(
     request = json.dumps(
         {
             "confirmLiveProvider": True,
-            "character": args.character,
-            "chapter": args.chapter,
+            "character": str(args.character),
+            "chapter": str(args.chapter),
             "message": args.message,
         },
         separators=(",", ":"),

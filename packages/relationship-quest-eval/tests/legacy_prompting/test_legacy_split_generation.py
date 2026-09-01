@@ -19,7 +19,7 @@ from relationship_quest_chat.domain.prompting.split import (
     DialoguePromptInput,
     FinalDialoguePromptInput,
 )
-from tests.content_contracts import chapter_content
+from tests.content_contracts import ARCHIVED_HAN_QUEST_REVISION, archived_chapter_content
 
 from relationship_quest_eval.legacy.split_compiler import compiler_for_bundle_legacy
 from relationship_quest_eval.paths import repo_root
@@ -29,8 +29,8 @@ PROJECT_ROOT = repo_root()
 
 def _pipeline(**kwargs):
     contract = kwargs.get("contract")
-    chapter_id = contract.chapter_id if contract is not None else "FIRST_MEETING_CAFE"
-    content = chapter_content("han-seoyun", chapter_id)
+    chapter_id = contract.chapter_key if contract is not None else "FIRST_MEETING_CAFE"
+    content = archived_chapter_content(ARCHIVED_HAN_QUEST_REVISION, chapter_id)
     kwargs.setdefault("contract", content.contract)
     kwargs.setdefault("assets", content.assets)
     if "prompt_compiler" not in kwargs:
@@ -69,7 +69,7 @@ def test_dialogue_pipeline_repairs_proactive_offer_once() -> None:
     generated = pipeline.generate_dialogue(
         persona=_persona(),
         prompt_input=DialoguePromptInput(
-            chapter_id="FIRST_MEETING_CAFE",
+            chapter_key="FIRST_MEETING_CAFE",
             scene_key="CAFE_FIRST_MEETING",
             meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
             history=(),
@@ -117,7 +117,7 @@ def test_dialogue_pipeline_emits_complete_sentences_before_canonical_result() ->
     generated = pipeline.generate_dialogue(
         persona=_persona(),
         prompt_input=DialoguePromptInput(
-            chapter_id="FIRST_MEETING_CAFE",
+            chapter_key="FIRST_MEETING_CAFE",
             scene_key="CAFE_FIRST_MEETING",
             meeting_context=MeetingContext.CHANCE_ENCOUNTER,
             history=(),
@@ -148,7 +148,7 @@ def test_managed_prompt_is_verified_before_dialogue_provider_call() -> None:
         pipeline.generate_dialogue(
             persona=_persona(),
             prompt_input=DialoguePromptInput(
-                chapter_id="FIRST_MEETING_CAFE",
+                chapter_key="FIRST_MEETING_CAFE",
                 scene_key="CAFE_FIRST_MEETING",
                 meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
                 history=(),
@@ -199,7 +199,7 @@ def test_assessment_pipeline_uses_independent_contract() -> None:
     generated = pipeline.assess_turn(
         persona=_persona(),
         prompt_input=AssessmentPromptInput(
-            chapter_id="FIRST_MEETING_CAFE",
+            chapter_key="FIRST_MEETING_CAFE",
             scene_key="CAFE_FIRST_MEETING",
             meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
             history=(
@@ -236,7 +236,7 @@ def test_final_pipeline_pins_engine_act_in_schema_and_validation() -> None:
     generated = pipeline.generate_final_dialogue(
         persona=_persona(),
         prompt_input=FinalDialoguePromptInput(
-            chapter_id="FIRST_MEETING_CAFE",
+            chapter_key="FIRST_MEETING_CAFE",
             scene_key="CAFE_FIRST_MEETING",
             meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
             history=(),
@@ -298,7 +298,7 @@ def test_assessment_repair_request_includes_violation_details() -> None:
     generated = pipeline.assess_turn(
         persona=_persona(),
         prompt_input=AssessmentPromptInput(
-            chapter_id="FIRST_MEETING_CAFE",
+            chapter_key="FIRST_MEETING_CAFE",
             scene_key="CAFE_FIRST_MEETING",
             meeting_context=MeetingContext.CHANCE_ENCOUNTER,
             history=(),

@@ -44,7 +44,7 @@ def _fake_settlement(
             else ChapterCompletionAction.RETRY_CHAPTER
         ),
         target_stage=None,
-        next_chapter_id=None,
+        next_chapter_uid=None,
         rule_set_version="test-rule-set",
         metric_catalog_version="test-metric-catalog",
         digest="digest",

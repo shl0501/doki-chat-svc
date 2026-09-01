@@ -10,6 +10,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Protocol
+from uuid import UUID
 
 from relationship_quest_chat.domain.chapter.snapshot import ChapterSnapshot
 from relationship_quest_chat.domain.turn_output import (
@@ -87,6 +88,11 @@ class AssessmentBacklog(ChapterRepositoryError):
 MAX_PENDING_ASSESSMENTS = 3
 
 
+def _require_uuid(value: object, field_name: str) -> None:
+    if not isinstance(value, UUID):
+        raise TypeError(f"{field_name} must be a UUID")
+
+
 class IdempotencyKeyReused(ChapterRepositoryError):
     """A client message id was reused with different normalized text."""
 
@@ -105,8 +111,8 @@ class NewRun:
     user_id: str
     quest_session_id: str
     new_quest_session: bool  # True → quest_sessions row도 INSERT
-    character_id: str
-    chapter_id: str
+    character_uid: UUID
+    chapter_uid: UUID
     meeting_context: str | None
     carryover_from_run_id: str | None
     persona_revision: str
@@ -129,14 +135,18 @@ class NewRun:
     #: 여기서는 받은 값을 pin만 한다. None 이면 기본 이름을 쓴다.
     user_display_name: str | None = None
 
+    def __post_init__(self) -> None:
+        _require_uuid(self.character_uid, "character_uid")
+        _require_uuid(self.chapter_uid, "chapter_uid")
+
 
 @dataclass(frozen=True, slots=True)
 class PersistedRun:
     run_id: str
     user_id: str
     quest_session_id: str
-    character_id: str
-    chapter_id: str
+    character_uid: UUID
+    chapter_uid: UUID
     meeting_context: str | None
     carryover_from_run_id: str | None
     state_version: int  # chapter_runs 낙관 잠금 카운터
@@ -166,14 +176,14 @@ class AssessmentJob:
 @dataclass(frozen=True, slots=True)
 class PlaythroughSummary:
     playthrough_id: str
-    character_id: str
+    character_uid: UUID
     content_release_id: str | None
     status: str
     created_at: datetime
     last_activity_at: datetime
     run_count: int
     latest_run_id: str | None
-    latest_chapter_id: str | None
+    latest_chapter_uid: UUID | None
     completed_at: datetime | None = None
 
 
@@ -193,7 +203,7 @@ class ChapterRunRepository(Protocol):
     # --- 생성·조회 ---
     def create_run(self, new_run: NewRun, *, initial_snapshot: ChapterSnapshot) -> None: ...
     def load_run(self, run_id: str, *, user_id: str | None = None) -> PersistedRun: ...
-    def list_runs(self, *, user_id: str, character_id: str) -> tuple[PersistedRun, ...]: ...
+    def list_runs(self, *, user_id: str, character_uid: UUID) -> tuple[PersistedRun, ...]: ...
     def list_playthroughs(
         self,
         *,
@@ -205,10 +215,10 @@ class ChapterRunRepository(Protocol):
         self, *, playthrough_id: str, user_id: str
     ) -> tuple[PersistedRun, ...]: ...
     def find_active_playthrough(
-        self, *, user_id: str, character_id: str
+        self, *, user_id: str, character_uid: UUID
     ) -> PlaythroughSummary | None: ...
     def find_latest_completed_playthrough(
-        self, *, user_id: str, character_id: str
+        self, *, user_id: str, character_uid: UUID
     ) -> PlaythroughSummary | None: ...
     def find_client_message_turn(self, run_id: str, client_message_id: str) -> int | None: ...
 
