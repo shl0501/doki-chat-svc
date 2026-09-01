@@ -34,7 +34,7 @@ override가 아니다.
 | 운영 승인자 / 승인 시각 | |
 | chat-svc image / Git SHA | |
 | api-svc image / Git SHA | |
-| Quest v4 release ID | |
+| Aggregate release ID | |
 | 실제 smoke 회원 ID (`X-User-Id`) | |
 | 시작 시각 / 종료 시각 | |
 | 실행 담당자 / 검증 담당자 | |
@@ -253,20 +253,23 @@ test "$(RQC_DATABASE_URL="$RQC_DATABASE_URL" uv run alembic current | awk '{prin
 | runtime identity columns | `character_uid uuid`, `chapter_uid uuid`; 구 identity columns 없음 | | |
 | chat-svc image | 승인된 UID SHA | | |
 
-## 4. Quest v4와 UID pointer release 발행
+## 4. Aggregate release 발행
 
-검토된 다섯 Quest v4 및 UID-key ACTIVE pointer release를 chat content control plane의
-Draft → validate → submit → review → expected-head promotion 절차로 발행한다. 운영에서 동결된
-Git CLI publish로 우회하지 않는다. promotion 응답의 release ID와 expected head를 기록한다.
+검토된 Git authoring tree를 chat content control plane의 Draft → validate → submit → review →
+expected-head publication 절차로 컴파일한다. publisher는 canonical UID projection, 불변
+Character/Chapter/Generation Profile version, release membership과 singleton head를 한
+transaction으로 만든다. 운영에서 동결된 Git CLI publish로 우회하지 않는다. publication
+응답의 release ID와 expected head를 기록한다.
 
-발행 뒤 Step 0 verifier를 같은 release checkout과 같은 검토 seed로 다시 실행하고, chat-svc
-catalog에서 ACTIVE 다섯 캐릭터가 Quest 순서의 chapter UID 세 개를 반환하는지 확인한다. RETIRED
-slug pointer가 이력으로 남는 것은 허용하지만 ACTIVE slug pointer는 하나도 없어야 한다.
+발행 뒤 Step 0 verifier를 같은 release checkout과 같은 검토 seed로 다시 실행한다. chat-svc
+catalog에서 새 head의 다섯 release character membership과 각 character의 chapter UID 세 개가
+검토된 Quest 순서대로 반환되는지 확인한다. catalog/session lookup은 release membership을
+사용하며 Git authoring manifest를 runtime에 다시 읽지 않는다.
 
 | 검증 | 기대 결과 | 실제 결과 / 증거 | 승인 |
 |---|---|---|---|
 | content validation/promotion | 승인된 release ID, expected-head 일치 | | |
-| ACTIVE Quest | 5개, 전부 v4, pointer key UUID | | |
+| release membership | 5 characters / 15 chapters, 전부 canonical UID | | |
 | alignment 재검사 | 5 characters / 15 chapters / exit 0 | | |
 | slug 영향 | slug 누락·중복·변경과 무관, fallback 없음 | | |
 
@@ -575,8 +578,8 @@ cutover 전 chat runtime dump를 복원하지 않는다. 사용자가 만든 옛
 
 선택지는 둘뿐이다.
 
-1. **Forward fix(우선):** UID 계약을 유지한 채 수정한 code/image 또는 새 immutable Quest v4 +
-   UID pointer release를 발행하고 Steps 0, 4, 6, 7, 8을 반복한다.
+1. **Forward fix(우선):** UID 계약을 유지한 채 수정한 code/image 또는 새 immutable Aggregate
+   release를 발행하고 Steps 0, 4, 6, 7, 8을 반복한다.
 2. **전체 old release 재구성:** chat runtime이 빈 상태임을 다시 확인하고, 승인된 이전
    chat/api code·schema·content release를 하나의 일관된 묶음으로 재배포한다. chat-svc Aggregate baseline
    downgrade도 runtime을 다시 truncate한다. api-svc 040 downgrade와 이전 code/content
@@ -586,7 +589,8 @@ cutover 전 chat runtime dump를 복원하지 않는다. 사용자가 만든 옛
 어느 선택에서도 새 UID code에 slug 입력을 받는 shim, UID→slug 변환, slug pointer fallback,
 dual read/write 또는 임시 호환 endpoint를 추가하지 않는다. 이전 release로 돌아갈 때도 혼합
 모드를 만들지 않고 전체 이전 계약을 원자적으로 재구성한다. 발행된 immutable revision 본문을
-제자리 수정하지 않으며 pointer 이동은 새 review/promotion으로 수행한다.
+제자리 수정하지 않으며 콘텐츠 변경은 새 version과 release membership/head를 발행하는
+review/publication으로 수행한다.
 
 롤백 뒤에도 alignment 또는 해당 old release의 동등한 정합성 gate, chapter sync, 실제
 `X-User-Id` 종단 smoke와 TTS set pin 검증이 끝날 때까지 traffic을 열지 않는다.

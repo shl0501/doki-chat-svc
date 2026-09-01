@@ -95,6 +95,10 @@ SELECT 'open_run_snapshots=' || count(*)
 FROM runtime.run_content_snapshots s
 JOIN runtime.chapter_runs r ON r.id = s.run_id
 WHERE r.status IN ('ACTIVE','RESOLVING');
+SELECT 'open_runs_without_snapshot=' || count(*)
+FROM runtime.chapter_runs r
+LEFT JOIN runtime.run_content_snapshots s ON s.run_id = r.id
+WHERE r.status IN ('ACTIVE','RESOLVING') AND s.run_id IS NULL;
 SELECT 'turns=' || count(*) FROM runtime.dialogue_turns;
 SELECT 'jobs=' || count(*) FROM runtime.assessment_jobs;
 SELECT 'settlements=' || count(*) FROM runtime.settlements;
@@ -153,6 +157,14 @@ RQC_RESTORE_OPEN_RUN_SNAPSHOTS="$(
 )"
 if [[ ! "$RQC_RESTORE_OPEN_RUN_SNAPSHOTS" =~ ^[1-9][0-9]*$ ]]; then
   echo "restored DB has no snapshot for the smoke test's open run" >&2
+  exit 1
+fi
+
+RQC_RESTORE_OPEN_RUNS_WITHOUT_SNAPSHOT="$(
+  sed -n 's/^open_runs_without_snapshot=//p' <<<"$RQC_RESTORE_TARGET_SNAPSHOT"
+)"
+if [[ "$RQC_RESTORE_OPEN_RUNS_WITHOUT_SNAPSHOT" != "0" ]]; then
+  echo "restored DB has an open run without a content snapshot: $RQC_RESTORE_OPEN_RUNS_WITHOUT_SNAPSHOT" >&2
   exit 1
 fi
 

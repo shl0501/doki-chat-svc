@@ -210,7 +210,7 @@ migrate + publish**가 같은 일을 한다.
 
 - 내부 계약: 202 + `GET /events`, `clientMessageId` 필수, 공개 상태 3개
 - 대화하기: `GET /v1/characters/{characterUid}` → 챕터 3장
-- 팩: 친해지기 / 썸타기 / 고백하기. ACTIVE pointer와 runtime 정체성은 canonical character UID다.
+- 팩: 친해지기 / 썸타기 / 고백하기. release membership과 runtime 정체성은 canonical character UID와 chapter UID다.
   character/chapter slug 누락·중복·변경은 조회·정렬·prompt·gate에 영향을 주지 않는다
 - 세션 오프닝 `turnNo: 0` 고정 인사
 - 첫 만남 `meetingContext`: 소개/우연 전제는 각 ACTIVE 챕터 정의의 authored
@@ -359,10 +359,11 @@ uv run relationship-quest-presentation-worker
 워커 없이 API만이면 `RQC_ASSESSMENT_MODE=inline`이다. enqueue인데 DB가 없으면
 기동을 거부한다(인라인으로 조용히 강등하지 않음).
 
-URL이 있으면 콘텐츠는 DB pointer, run은 PostgreSQL이다. `publish`는 git `data/`
-전체를 투영한다. 왕다경만 따로 INSERT하지 않는다. 이미 발행된 revision 본문을
-고치면 전체 중단한다. 내용을 바꾸려면 새 revision을 만든다. 반영은 카탈로그와
-**이후 새 run**이다. 진행 중 run은 생성 때 pin을 유지한다.
+URL이 있으면 API와 worker는 PostgreSQL의 Aggregate release와 run snapshot만 읽는다.
+`publish`는 git `data/` 전체를 세 불변 version과 release membership으로 컴파일한다.
+왕다경만 따로 INSERT하지 않는다. 이미 발행된 version payload를 고치면 전체 중단한다.
+내용을 바꾸려면 새 revision을 저작해 새 release를 발행한다. 새 head는 카탈로그와
+**이후 새 run**에만 적용되고 진행 중 run은 `runtime.run_content_snapshots`를 유지한다.
 
 재기동 가능한 로컬 inline 구성은 비밀값이 없는 `compose.inline.env`에 고정되어 있다. 실제 provider
 키가 든 `.env`를 먼저 읽고 inline 프로필을 나중에 읽어 운영값을 확정한다.
@@ -447,7 +448,7 @@ Generation Profile에 고정되며 runtime hot override가 아니다.
 | split_prompt_bundle | `data/split_prompt_bundles/` | writer/assessor/final 문안 |
 | activity | `data/activities/` | 지금 `musical-v1`, `photo-v1` |
 | quest | `data/quests/` | 캐릭터 = 챕터 3장의 순서 |
-| pointer | `data/pointers/content-pointers-v1.json` | character UID → 현재 quest |
+| authoring selection manifest | `data/pointers/content-pointers-v1.json` | compiler가 포함할 ACTIVE quest를 UID로 선택 |
 
 복제 뼈대는 왕다경 팩(`wang-dagyeong-quest-v4`와 `data/chapter_definitions/wang-*.json`)과
 [`docs/character-authoring/r5-templates/`](docs/character-authoring/r5-templates/)다.
@@ -457,7 +458,8 @@ Generation Profile에 고정되며 runtime hot override가 아니다.
 
 ### 캐릭터 만들기
 
-코드에 캐릭터를 등록하지 않는다. JSON만 추가하고 pointer를 옮긴다.
+코드에 캐릭터를 등록하지 않는다. JSON과 authoring selection manifest를 갱신한 뒤 새
+Aggregate release를 발행한다.
 
 1. **persona** — r5 스키마. 템플릿
    `docs/character-authoring/r5-templates/personas/authoring-template-r1.json`을
@@ -476,9 +478,10 @@ Generation Profile에 고정되며 runtime hot override가 아니다.
    `schemaVersion: character-quest-v4`, `characterUid`, `personaRevision`,
    `chapters[]`의 `chapterUid` + `chapterRevision` + `profileRevision`을 쓴다.
    배열 순서가 선행 챕터다.
-5. **pointer** — `data/pointers/content-pointers-v1.json`에
+5. **authoring selection manifest** — `data/pointers/content-pointers-v1.json`에
    `{ "kind": "quest", "key": "<characterUid>", "state": "ACTIVE", "revision": "<questRevision>" }`.
-   `chapter_asset` pointer는 넣지 않는다. 자산 revision은 definition이 직접 pin한다.
+   이 파일은 compiler 입력을 고르는 Git 저작 manifest이며 runtime DB pointer가 아니다.
+   `chapter_asset` 항목은 넣지 않는다. 자산 revision은 definition이 직접 참조한다.
 6. **검증**
    ```bash
    uv run relationship-quest-content pack-validate \
@@ -491,8 +494,9 @@ Generation Profile에 고정되며 runtime hot override가 아니다.
    RQC_CONTENT_DATABASE_URL='<environment publisher DSN>' \
      uv run relationship-quest-content verify --data-dir data
    ```
-   새 quest pointer는 이후 새 세션에 적용된다. 이미 열린 run은 기존 release와
-   definition revision의 exact pin을 그대로 유지한다. 현재 publisher가 지원하는
+   publisher가 manifest를 컴파일해 새 release membership/head를 만든 뒤 이후 새 세션이
+   그 release를 선택한다. 이미 열린 run은 기존 release의 세 Aggregate version ID가 담긴
+   snapshot을 그대로 유지한다. 현재 publisher가 지원하는
    스키마·관계 단계·terminal action 범위 안의 팩은 이 순서로 승격하지만, 그 범위를
    확장하려면 먼저 코드를 배포해야 한다.
 
@@ -515,8 +519,9 @@ Generation Profile에 고정되며 runtime hot override가 아니다.
 4. **profile** — `data/relationship_profiles/<id>-<slot>-rN.json`. persona revision·
    `chapterId`·`appliesToStage`가 definition과 맞아야 `validate_for`를 통과한다.
 5. **quest를 새 revision으로** — `chapters[i].chapterRevision` /
-   `profileRevision`만 바꾼 파일을 하나 더 만들고, pointer의 quest revision을
-   그 이름으로 옮긴다. 진행 중 run은 옛 quest pin을 유지한다.
+   `profileRevision`만 바꾼 파일을 하나 더 만들고 authoring selection manifest가 그
+   revision을 선택하게 한다. publish는 새 Aggregate release를 만들며 진행 중 run은 기존
+   `run_content_snapshots`를 유지한다.
 
 한서윤 게이트 숫자(meaningful 4 등)를 바꾸려면
 `data/chapter_definitions/first-meeting-cafe-han-musical-v2.json`을 고치지 말고

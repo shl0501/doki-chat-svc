@@ -1540,9 +1540,11 @@ def test_restore_smoke_exercises_aggregate_catalog_and_snapshots(tmp_path: Path)
         "    if 'run_content_pins' in sql or 'content_release_definitions' in sql:\n"
         "        raise SystemExit(81)\n"
         "    if \"SELECT 'alembic='\" in sql:\n"
-        "        print('alembic=0001_initial_schema\\nrelease=release-fixture\\n'"
-        "              'playthroughs=1\\nruns=1\\nopen_run_snapshots=1\\n'"
-        "              'turns=0\\njobs=0\\nsettlements=0')\n"
+        "        output = ('alembic=0001_initial_schema\\nrelease=release-fixture\\n'"
+        "                  'playthroughs=1\\nruns=1\\nopen_run_snapshots=1\\n')\n"
+        "        if 'open_runs_without_snapshot=' in sql:\n"
+        "            output += 'open_runs_without_snapshot=0\\n'\n"
+        "        print(output + 'turns=0\\njobs=0\\nsettlements=0')\n"
         "    elif 'LEFT JOIN content.release_characters' in sql:\n"
         "        print('0')\n"
         "    elif 'json_build_array' in sql:\n"
@@ -1625,6 +1627,55 @@ def test_operational_docs_identify_current_migration_head() -> None:
     assert "`0001`…`0019`" not in readme
     assert "`0018_run_voice_set`" not in readme
     assert "`0001`…`0018`" not in readme
+
+
+def test_current_guides_do_not_describe_retired_generic_runtime_serving() -> None:
+    """Keep Git pointers as authoring input, never as the runtime serving model."""
+
+    guides = {
+        "README.md": (REPO / "README.md").read_text(encoding="utf-8"),
+        "CLAUDE.md": (REPO / "CLAUDE.md").read_text(encoding="utf-8"),
+        "uid cutover runbook": (
+            REPO / "docs/runbooks/character-chapter-uid-cutover.md"
+        ).read_text(encoding="utf-8"),
+    }
+    forbidden = {
+        "README.md": (
+            "콘텐츠는 DB pointer",
+            "JSON만 추가하고 pointer를 옮긴다",
+            "새 quest pointer는 이후 새 세션에 적용된다",
+            "definition revision의 exact pin",
+        ),
+        "CLAUDE.md": (
+            "adapters/content/pg_source.py",
+            "파일/pg 이중 adapter",
+            "평가·테스트는 파일, 서빙은 pg",
+            "현행 pointer 정본",
+        ),
+        "uid cutover runbook": (
+            "UID pointer release 발행",
+            "UID-key ACTIVE pointer release",
+            "pointer 이동은 새 review/promotion으로 수행한다",
+        ),
+    }
+    for name, text in guides.items():
+        for stale in forbidden[name]:
+            assert stale not in text, f"{name} still contains retired serving guidance: {stale}"
+        for current in (
+            "Character",
+            "Chapter",
+            "Generation Profile",
+            "release",
+            "run_content_snapshots",
+        ):
+            assert current in text, f"{name} omits current Aggregate flow: {current}"
+
+    # This manifest remains a compiler/alignment input in Git. It is not a DB pointer
+    # or a runtime selection/promotion mechanism.
+    assert "data/pointers/content-pointers-v1.json" in guides["README.md"]
+    assert "--pointer-manifest data/pointers/content-pointers-v1.json" in guides[
+        "uid cutover runbook"
+    ]
 
 
 def test_operational_docs_separate_local_canary_and_production_reset() -> None:
