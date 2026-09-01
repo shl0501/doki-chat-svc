@@ -2,7 +2,8 @@
 
 - 작성일은 2026년 9월 1일입니다.
 - 변경 분류는 콘텐츠 저장소, 발행 흐름, run 재현성과 서비스 계약을 함께 바꾸는 아키텍처 변경입니다.
-- 주 적용 저장소는 `relationship-quest-chat`이며, 계약 변경 적용 대상에는 `api-svc`와 iOS `frontend`가 포함됩니다.
+- 적용 저장소는 `relationship-quest-chat`입니다. `api-svc`와 iOS `frontend`의 공개 계약과 코드는
+  변경하지 않으며, 회귀 검증 대상으로만 둡니다.
 - 이 설계는 첫 운영 배포 전에 적용하며, 기존 개발·스테이징 DB와 chat-svc 실행 데이터는 보존하지 않습니다.
 - 이 문서는 대화에서 승인한 최종 설계이며, 구현은 별도의 구현 계획이 승인된 뒤 시작합니다.
 
@@ -22,6 +23,12 @@ chat-svc의 범용 문서 저장 구조인 `content_definitions(kind, revision, 
 Git JSON은 계속 저작 정본으로 사용합니다. publisher가 현재 Quest v4 중심의 문서 묶음을 검증한
 뒤 세 Aggregate로 컴파일하여 PostgreSQL에 발행합니다. 이미 시작된 run은 생성 시 고정한 세
 Aggregate 버전을 끝까지 사용합니다.
+
+캐릭터와 챕터 정체성의 원장은 api-svc입니다. api-svc는 사용자가 선택한 로컬 캐릭터와 챕터를
+원장의 `character_uid`와 `chapter_uid`로 변환하여 chat-svc에 전달합니다. chat-svc의 identity
+테이블은 원장을 복제하는 별도 권위가 아니라, 발행 콘텐츠를 원장 UID로 빠르게 찾기 위한 로컬
+projection입니다. chat-svc는 전달받은 UID 쌍에 해당하는 Aggregate를 찾아 챕터 기반 대화를
+실행합니다.
 
 ## 2. 배경과 문제
 
@@ -49,6 +56,8 @@ Aggregate 버전을 끝까지 사용합니다.
 5. 콘텐츠 내부 구조가 바뀔 때마다 지나치게 많은 테이블과 JOIN이 생기지 않도록 합니다.
 6. 구형 저장소 호환 코드를 만들지 않고 새 baseline에서 최종 구조만 생성합니다.
 7. 프롬프트와 대화 결과의 의미를 저장 구조 변경 전과 동일하게 유지합니다.
+8. api-svc가 선택한 원장 UID 쌍을 chat-svc가 인덱스로 해석하여 정확한 챕터 콘텐츠를 고정하도록
+   만듭니다.
 
 ## 4. 비목표
 
@@ -59,6 +68,8 @@ Aggregate 버전을 끝까지 사용합니다.
 - 메시지, opening, event replay, SSE와 finalize의 외부 의미를 바꾸지 않습니다.
 - 캐릭터·챕터 UID 정본, 사용자 소유권과 voice set의 의미를 바꾸지 않습니다.
 - 프롬프트, 모델 설정과 내부 version ID를 외부 API에 노출하지 않습니다.
+- api-svc의 원장 스키마, 공개 `/api/v1/characters`·`/api/v1/explore` 계약과 iOS DTO를 바꾸지
+  않습니다.
 
 ## 5. Aggregate 경계
 
@@ -111,8 +122,9 @@ Profile은 여러 챕터에서 같은 버전 행을 재사용합니다.
 `chapter_uid UUID`를 PK로 갖고 `character_uid`를 `content.characters`에 대한 FK로 갖습니다.
 한 `chapter_uid`를 다른 캐릭터로 재배정할 수 없습니다.
 
-두 테이블은 버전 내용이나 현재 release를 저장하지 않습니다. 정체성과 소유 관계만 영구적으로
-표현합니다.
+두 테이블은 버전 내용이나 현재 release를 저장하지 않습니다. api-svc 원장에서 발급되어 저작
+콘텐츠에 포함된 UID와 그 소유 관계만 projection합니다. 두 DB 사이에 FK나 runtime 동기 호출을
+추가하지 않으며, 기존 Admin 단건 catalog 동기화가 원장과 projection의 일치를 검증합니다.
 
 ### 6.2 불변 버전 테이블
 
@@ -331,8 +343,9 @@ Base64URL payload로 인코딩한 불투명 문자열입니다. 서버는 schema
 마지막 페이지의 `nextCursor`는 `null`입니다. release와 membership은 삭제하지 않으므로 이미
 발급한 cursor가 가리키는 release도 계속 조회할 수 있습니다.
 
-목록에서는 `chapters`를 제거합니다. 이 변경은 chat-svc 내부 계약과 api-svc가 iOS에 제공하는
-목록 계약에 함께 반영합니다. 배포 전 전환이므로 구형 배열 응답과 신형 객체 응답을 동시에
+목록에서는 `chapters`를 제거합니다. 이 변경은 chat-svc 내부 catalog 계약에만 적용합니다.
+api-svc의 공개 목록은 이미 로컬 원장 기반 요약 cursor 응답이며 chat-svc 목록을 proxy하지
+않으므로 변경하지 않습니다. chat-svc 내부에서는 구형 배열 응답과 신형 객체 응답을 동시에
 지원하지 않습니다.
 
 ### 9.2 캐릭터 상세
@@ -344,10 +357,14 @@ Base64URL payload로 인코딩한 불투명 문자열입니다. 서버는 schema
 ### 9.3 유지하는 계약
 
 - journey, session과 direct run 생성 요청은 계속 `characterUid`와 `chapterUid`를 사용합니다.
+- api-svc는 사용자가 고른 로컬 원장 행과 챕터 슬롯을 UID로 변환하여 chat-svc session API에
+  전달합니다.
 - 세션 생성 응답은 내부 release와 version ID를 노출하지 않습니다.
 - run ID 기반 메시지, opening, event replay, SSE와 finalize 계약은 변경하지 않습니다.
 - `X-User-Id`, 내부 서비스 token과 idempotency 계약은 변경하지 않습니다.
 - api-svc는 외부 인증, 로컬 원장 조회와 chat-svc 오류 변환을 계속 담당합니다.
+- api-svc의 공개 `/api/v1/characters` 응답인 `{characters, next_cursor}`와 iOS의 `ExploreAPI`,
+  `CharacterProfileAPI` DTO는 변경하지 않습니다.
 
 ## 10. 오류 처리
 
@@ -381,11 +398,10 @@ Git 이력에는 구형 migration이 남으므로 별도 archive 디렉터리를
 ### 11.2 전환 절차
 
 1. chat-svc의 새 baseline, publisher, 조회와 run snapshot 코드를 완성합니다.
-2. api-svc의 목록 DTO와 chat-svc adapter를 새 페이지 계약에 맞춥니다.
-3. iOS를 요약 목록 조회 후 상세 조회 방식으로 변경합니다.
-4. 개발·스테이징 chat-svc DB를 명시적으로 삭제하고 새 baseline으로 생성합니다.
-5. 현재 Git 콘텐츠를 새 publisher로 한 번 발행합니다.
-6. chat-svc, api-svc와 iOS를 같은 전환 단위로 배포하고 전체 smoke를 실행합니다.
+2. api-svc Admin 단건 catalog 동기화와 session UID 전달 계약이 그대로 통과하는지 검증합니다.
+3. 개발·스테이징 chat-svc DB를 명시적으로 삭제하고 새 baseline으로 생성합니다.
+4. 현재 Git 콘텐츠를 새 publisher로 한 번 발행합니다.
+5. chat-svc를 배포하고 api-svc를 통한 원장 선택, session 생성과 대화 전체 smoke를 실행합니다.
 
 실제 원격 DB 삭제, 서비스 중단과 배포는 구현 승인에 포함되지 않습니다. 대상 환경을 확인한
 뒤 실행 직전에 사용자에게 별도 승인을 받아야 합니다.
@@ -417,7 +433,10 @@ Git 이력에는 구형 migration이 남으므로 별도 archive 디렉터리를
   planner가 선택하는 구체적인 scan 이름을 취약한 단위 테스트로 고정하지 않습니다.
 - cursor가 모든 페이지에서 중복과 누락 없이 동작해야 합니다.
 - 페이지를 읽는 중 새 release를 발행해도 cursor가 시작 release를 유지해야 합니다.
-- 목록과 상세의 chat-svc, api-svc 및 iOS contract fixture가 서로 일치해야 합니다.
+- chat-svc의 내부 목록·상세 contract fixture가 새 응답과 일치해야 합니다.
+- api-svc의 공개 목록과 iOS DTO가 변경되지 않았음을 기존 api-svc·iOS 테스트로 확인해야 합니다.
+- api-svc Admin 단건 catalog 동기화가 chat-svc 상세 응답의 세 chapter UID를 계속 원장과 대조해야
+  합니다.
 - 발행 전 상태, 잘못된 cursor, 존재하지 않는 UID와 잘못된 소유 관계의 오류 계약을 검증해야 합니다.
 
 ### 12.4 Run 재현성과 prompt 동등성
@@ -446,7 +465,8 @@ message, terminal SSE event와 finalize까지 한 흐름으로 확인합니다. 
 5. worker는 pin된 version ID만 사용하고 새 발행이 기존 run을 바꾸지 않습니다.
 6. publisher의 원자성, 멱등성, 불변성, 동시성 직렬화와 rollback release가 유지됩니다.
 7. prompt golden, PostgreSQL 통합 테스트와 전체 서비스 smoke가 통과합니다.
-8. api-svc와 iOS가 새 목록 계약으로 동시에 전환되고 구형 응답 호환 코드가 남지 않습니다.
+8. api-svc가 전달한 원장 `character_uid`와 `chapter_uid`가 같은 release의 typed Aggregate로
+   해석되며, api-svc와 iOS의 공개 계약에는 변경이 없습니다.
 
 ## 14. 기존 설계와의 관계
 
