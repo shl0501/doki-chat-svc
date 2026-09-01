@@ -76,6 +76,7 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     validate_run_content_bundle,
 )
 from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
+from relationship_quest_chat.ports.presentation_repository import PresentationRunContext
 
 # 한 계보에 하나만 존재할 수 있는 상태(스키마의 `uq_chapter_runs_open` 부분 유니크 인덱스).
 OPEN_STATUSES = frozenset({ChapterStatus.ACTIVE.value, ChapterStatus.RESOLVING.value})
@@ -442,6 +443,27 @@ class InMemoryChapterRunRepository:
             if run is None or (user_id is not None and run.user_id != user_id):
                 raise UnknownRun(f"unknown run: {run_id}")
             return self._persisted(run_id, run)
+
+    def load_presentation_context(self, run_id: str) -> PresentationRunContext:
+        with self._lock:
+            run = self._runs.get(run_id)
+            if run is None:
+                raise UnknownRun(f"unknown run: {run_id}")
+            transcript: list[dict[str, str]] = []
+            opening = run.run_fields.get("opening_dialogue")
+            if opening:
+                transcript.append({"role": "character", "text": opening})
+            for turn in run.dialogue_turns:
+                transcript.append({"role": "user", "text": turn["user_message"]})
+                transcript.append(
+                    {"role": "character", "text": turn["character_dialogue"]}
+                )
+            return PresentationRunContext(
+                character_uid=run.character_uid,
+                user_id=run.user_id,
+                voice_set=run.voice_set,
+                transcript=tuple(transcript),
+            )
 
     def list_runs(self, *, user_id: str, character_uid: UUID) -> tuple[PersistedRun, ...]:
         _require_uuid(character_uid, "character_uid")

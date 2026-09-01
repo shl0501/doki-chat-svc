@@ -8,6 +8,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from uuid import UUID
 
+import pytest
+
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.outbound.tts import TtsHttpError
 from relationship_quest_chat.adapters.outbound.vod import VodHttpError
@@ -32,7 +34,7 @@ from relationship_quest_chat.presentation_worker.loop import (
     _presentation_retryable,
 )
 from tests.content_contracts import ACTIVE_CH1_UID, ACTIVE_CHARACTER_UID, chapter_content
-from tests.test_split_run_repository_contract import _created
+from tests.test_split_run_repository_contract import _commit, _created, postgres_contract_repository
 
 VOICE_CHARACTER_UID = UUID("11111111-1111-4111-8111-111111111111")
 
@@ -43,13 +45,16 @@ class _Repo:
         self.completed = []
         self.failed = []
 
-    def load_run(self, _run_id):
+    def load_presentation_context(self, _run_id):
         return SimpleNamespace(
             character_uid=VOICE_CHARACTER_UID,
             user_id="user",
             voice_set="1-ai",
-            snapshot=SimpleNamespace(dialogue_turns=(), opening_dialogue=None),
+            transcript=(),
         )
+
+    def load_run(self, _run_id):
+        raise AssertionError("presentation must not materialize RunContentBundle")
 
     def renew_presentation_lease(self, *_args, **_kwargs):
         self.renewals += 1
@@ -552,12 +557,22 @@ class _SnapshotRepo(_Repo):
         super().__init__()
         self._snapshot = snapshot
 
-    def load_run(self, _run_id):
+    def load_presentation_context(self, _run_id):
+        transcript = []
+        if self._snapshot.opening_dialogue:
+            transcript.append(
+                {"role": "character", "text": self._snapshot.opening_dialogue}
+            )
+        for turn in self._snapshot.dialogue_turns:
+            transcript.append({"role": "user", "text": turn.user_message})
+            transcript.append(
+                {"role": "character", "text": turn.character_dialogue}
+            )
         return SimpleNamespace(
             character_uid=VOICE_CHARACTER_UID,
             user_id="user",
             voice_set="1-ai",
-            snapshot=self._snapshot,
+            transcript=tuple(transcript),
         )
 
 
@@ -625,3 +640,41 @@ def test_turn_one_render_history_starts_with_opening_character_line() -> None:
     )
     history = _rendered_history(snapshot, turn_no=1, text="응, 바람 좋다.")
     assert history[0] == {"role": "character", "text": "여기 처음 와봐."}
+
+
+@pytest.mark.pg
+def test_postgres_presentation_projection_reads_only_voice_and_transcript(pg_clean) -> None:
+    from relationship_quest_chat.adapters.storage.postgres.repository import (
+        PostgresPresentationRepository,
+    )
+
+    run_id = "run_presentation_projection"
+    repository = postgres_contract_repository(pg_clean)
+    runtime, snapshot, version = _created(
+        repository,
+        run_id,
+        user_id="presentation-user",
+        voice_set="presentation-voice",
+    )
+    _commit(
+        repository,
+        runtime,
+        run_id,
+        snapshot,
+        version,
+        user_message="hello",
+        character_dialogue="welcome",
+        enqueue=False,
+    )
+
+    projection = PostgresPresentationRepository(pg_clean)
+    context = projection.load_presentation_context(run_id)
+
+    assert not hasattr(projection, "_content_repository")
+    assert context.character_uid == VOICE_CHARACTER_UID
+    assert context.user_id == "presentation-user"
+    assert context.voice_set == "presentation-voice"
+    assert context.transcript[-2:] == (
+        {"role": "user", "text": "hello"},
+        {"role": "character", "text": "welcome"},
+    )

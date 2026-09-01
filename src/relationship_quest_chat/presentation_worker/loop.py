@@ -6,10 +6,9 @@ import time
 from collections.abc import Callable
 from datetime import datetime
 
-from relationship_quest_chat.application.run_support import chapter_session_history
 from relationship_quest_chat.domain.turn_output import TtsDispatchMode, TurnOutput
 from relationship_quest_chat.operations.events import emit_operational_event
-from relationship_quest_chat.ports.chapter_run_repository import ChapterRunRepository
+from relationship_quest_chat.ports.presentation_repository import PresentationRepository
 from relationship_quest_chat.ports.turn_output import (
     MediaClient,
     TtsClient,
@@ -23,7 +22,7 @@ LOGGER = logging.getLogger(__name__)
 class PresentationWorker:
     def __init__(
         self,
-        repository: ChapterRunRepository,
+        repository: PresentationRepository,
         *,
         tts: TtsClient,
         media: MediaClient,
@@ -75,7 +74,9 @@ class PresentationWorker:
         heartbeat = asyncio.create_task(self._renew_lease(job))
         try:
             audio: list[str | None] = []
-            persisted = await asyncio.to_thread(self._repository.load_run, job.run_id)
+            context = await asyncio.to_thread(
+                self._repository.load_presentation_context, job.run_id
+            )
             channel = None
             if (
                 job.tts_client_id
@@ -84,9 +85,9 @@ class PresentationWorker:
             ):
                 channel = VoiceChannel(
                     job.tts_client_id,
-                    persisted.character_uid,
-                    persisted.user_id,
-                    voice_set=persisted.voice_set,
+                    context.character_uid,
+                    context.user_id,
+                    voice_set=context.voice_set,
                 )
             if channel is not None and self._tts_dispatch_mode is TtsDispatchMode.UTTERANCE:
                 whole = "\n".join(item.text for item in job.segments)
@@ -147,8 +148,8 @@ class PresentationWorker:
                         job.turn_no,
                         preset_ref,
                         character_text,
-                        history=chapter_session_history(
-                            persisted.snapshot, generated_text=character_text
+                        history=_history_before_current(
+                            context.transcript, generated_text=character_text
                         ),
                         idempotency_key=f"presentation:{job.job_id}:video",
                     )
@@ -240,3 +241,20 @@ def _presentation_retryable(error: BaseException) -> bool:
     if isinstance(status, int) and 400 <= status < 500 and status != 429:
         return False
     return not isinstance(error, (ValueError, TypeError))
+
+
+def _history_before_current(
+    transcript: tuple[dict[str, str], ...], *, generated_text: str
+) -> tuple[dict[str, str], ...]:
+    messages = list(transcript)
+    if (
+        messages
+        and messages[-1]["role"] == "character"
+        and _spoken(messages[-1]["text"]) == _spoken(generated_text)
+    ):
+        messages.pop()
+    return tuple(messages)
+
+
+def _spoken(text: str) -> str:
+    return " ".join(text.split())

@@ -12,7 +12,7 @@ from relationship_quest_chat.adapters.outbound.tts import tts_client_for
 from relationship_quest_chat.adapters.outbound.vod import vod_client_for
 from relationship_quest_chat.adapters.storage.postgres.engine import build_postgres_engine
 from relationship_quest_chat.adapters.storage.postgres.repository import (
-    PostgresChapterRunRepository,
+    PostgresPresentationRepository,
 )
 from relationship_quest_chat.config import RuntimeSettings
 from relationship_quest_chat.operations.worker_check import check_worker_dependencies
@@ -47,7 +47,7 @@ def _check(settings: RuntimeSettings) -> int:
 
 async def _run(args, settings) -> int:
     engine = build_postgres_engine(settings, role="runtime")
-    repo = PostgresChapterRunRepository(engine)
+    repo = PostgresPresentationRepository(engine)
     worker = PresentationWorker(
         repo,
         tts=tts_client_for(

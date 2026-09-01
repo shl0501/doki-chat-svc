@@ -80,6 +80,7 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     UnknownRun,
     validate_run_content_bundle,
 )
+from relationship_quest_chat.ports.presentation_repository import PresentationRunContext
 
 # 한 계보에 하나만 존재할 수 있는 상태 = `uq_chapter_runs_open`의 술어.
 OPEN_STATUSES = frozenset({ChapterStatus.ACTIVE.value, ChapterStatus.RESOLVING.value})
@@ -2983,6 +2984,54 @@ class PostgresChapterRunRepository:
             ) from error
 
 
+class PostgresPresentationRepository(PostgresChapterRunRepository):
+    """Presentation-only PostgreSQL adapter; never constructs or loads content."""
+
+    def __init__(self, engine: sa.Engine) -> None:
+        self._engine = engine
+
+    def load_presentation_context(self, run_id: str) -> PresentationRunContext:
+        with self._engine.begin() as conn:
+            header = conn.execute(
+                sa.select(
+                    schema.quest_playthroughs.c.user_id,
+                    schema.quest_playthroughs.c.character_uid,
+                    schema.chapter_runs.c.voice_set,
+                    schema.chapter_runs.c.opening_dialogue,
+                )
+                .select_from(
+                    schema.chapter_runs.join(
+                        schema.quest_playthroughs,
+                        schema.quest_playthroughs.c.id
+                        == schema.chapter_runs.c.playthrough_id,
+                    )
+                )
+                .where(schema.chapter_runs.c.id == run_id)
+            ).one_or_none()
+            if header is None:
+                raise UnknownRun(f"unknown run: {run_id}")
+            turns = conn.execute(
+                sa.select(
+                    schema.dialogue_turns.c.user_message,
+                    schema.dialogue_turns.c.character_dialogue,
+                )
+                .where(schema.dialogue_turns.c.run_id == run_id)
+                .order_by(schema.dialogue_turns.c.turn_no)
+            ).all()
+        transcript: list[dict[str, str]] = []
+        if header.opening_dialogue:
+            transcript.append({"role": "character", "text": header.opening_dialogue})
+        for turn in turns:
+            transcript.append({"role": "user", "text": turn.user_message})
+            transcript.append({"role": "character", "text": turn.character_dialogue})
+        return PresentationRunContext(
+            character_uid=header.character_uid,
+            user_id=header.user_id,
+            voice_set=header.voice_set,
+            transcript=tuple(transcript),
+        )
+
+
 class _Header:
     """Thin wrapper around one `_header_query()` row."""
 
@@ -3009,4 +3058,4 @@ _EMPTY_ROWS = RunRows(
 )
 
 
-__all__ = ["PostgresChapterRunRepository"]
+__all__ = ["PostgresChapterRunRepository", "PostgresPresentationRepository"]
