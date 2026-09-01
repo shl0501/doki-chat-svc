@@ -1618,6 +1618,14 @@ CURRENT_OPERATIONAL_DOCS = (
 # a reset must carry it verbatim.
 PRODUCTION_REFUSAL = "production에서 리셋은 자동으로 거부된다"
 
+# CLAUDE's dated 2026-08-19 test-count narrative is the only current-doc
+# occurrence allowed to name a pre-squash migration number as history.
+HISTORICAL_CLAUDE_MIGRATION_0012 = (
+    "프롬프트·코드 분리 사이클(2026-08-19) 직전 baseline은 서빙 1008 passed/161 skipped였고,\n"
+    "`prompt_frame` 파서·`bump` CLI·served-wire 스냅샷·번들 불변식·migration 0012 테스트가\n"
+    "서빙에 +42 passed/+2 skipped를 더했다(1050/163)."
+)
+
 
 def test_operational_docs_identify_current_migration_head() -> None:
     readme = CURRENT_OPERATIONAL_DOCS[0].read_text(encoding="utf-8")
@@ -1716,17 +1724,17 @@ def test_current_operational_docs_reject_retired_storage_operator_claims() -> No
     }
     assert offenders == {}
 
-    # CLAUDE's dated test-count narrative is the sole current-doc occurrence that
-    # intentionally names a pre-squash migration number as history.
     legacy_revision = re.compile(r"\b(?:000[2-9]|001[0-9]|0020)(?:_[a-z0-9_]+)?\b")
-    historical_allowlist = {"CLAUDE.md": {"0012"}}
     revision_offenders = {}
     for path in CURRENT_OPERATIONAL_DOCS:
         name = str(path.relative_to(REPO))
-        matches = set(legacy_revision.findall(path.read_text(encoding="utf-8")))
-        unexpected = matches - historical_allowlist.get(name, set())
-        if unexpected:
-            revision_offenders[name] = sorted(unexpected)
+        text = path.read_text(encoding="utf-8")
+        if name == "CLAUDE.md":
+            assert HISTORICAL_CLAUDE_MIGRATION_0012 in text
+            text = text.replace(HISTORICAL_CLAUDE_MIGRATION_0012, "", 1)
+        matches = set(legacy_revision.findall(text))
+        if matches:
+            revision_offenders[name] = sorted(matches)
     assert revision_offenders == {}
 
 
@@ -1794,6 +1802,23 @@ def test_ready_docs_check_release_membership_not_worker_credentials() -> None:
         ready_section = text.split("/ready", 1)[1].split("/metrics", 1)[0]
         assert "apiKeyEnv" not in ready_section
         assert "worker" in text and "credential" in text.lower()
+
+    alerts = (REPO / "docs/runbooks/chat-svc-alerts.md").read_text(encoding="utf-8")
+    ready_row = next(
+        line
+        for line in alerts.splitlines()
+        if line.startswith("| readiness가 2분 동안 실패 |")
+    )
+    for phrase in (
+        "0001_initial_schema",
+        "content_release_head",
+        "release_characters",
+        "release_chapters",
+        "worker dependency check",
+    ):
+        assert phrase in ready_row, f"alerts ready row omits {phrase}"
+    assert "provider credential 설정을 확인한다" not in ready_row
+    assert "migrate/content job" not in ready_row
 
 
 def test_operational_docs_separate_local_canary_and_production_reset() -> None:
