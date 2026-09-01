@@ -11,7 +11,9 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
-from relationship_quest_chat.adapters.content.file_source import FileContentSource
+from relationship_quest_chat.adapters.content.compiled_repository import (
+    CompiledContentRepository,
+)
 from relationship_quest_chat.adapters.storage.in_memory import (
     InMemoryChapterRunRepository,
 )
@@ -40,24 +42,23 @@ from relationship_quest_chat.application.safety import (
     DEFAULT_SAFETY_POLICY,
     SafetyPolicy,
 )
+from relationship_quest_chat.content_cli.compiler import AggregateCompiler
+from relationship_quest_chat.content_cli.loader import load_data_tree
+from relationship_quest_chat.domain.content.aggregates import GenerationModelConfigSelection
 from relationship_quest_chat.domain.turn_output import TtsDispatchMode, TurnOutputEvent
 from relationship_quest_chat.ports.chapter_run_repository import ChapterRunRepository
-from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
+from relationship_quest_chat.ports.content_repository import ContentRepository
 from relationship_quest_chat.ports.turn_output import TtsClient
 
 # adapters/http/service.py → repo root (one level deeper than the old poc_api/).
 _REPO_ROOT = Path(__file__).resolve().parents[4]
 
 
-def default_content_source() -> ContentDefinitionSource:
-    """평가·테스트·로컬 개발의 기본 콘텐츠 source — git `data/` 트리다(D6).
-
-    서빙은 이것을 쓰지 않는다. `app.py`가 `RQC_DATABASE_URL`이 있을 때
-    `PostgresContentSource`를 명시 주입하며, 그 경로에서 파일이 열리지 않음을
-    `tests/test_poc_quest_wiring.py::test_serving_reads_no_files`가 고정한다.
-    """
-
-    return FileContentSource(_REPO_ROOT / "data")
+def default_content_repository() -> ContentRepository:
+    compiled = AggregateCompiler(_REPO_ROOT / "data").compile(
+        load_data_tree(_REPO_ROOT / "data"), GenerationModelConfigSelection.defaults()
+    )
+    return CompiledContentRepository(compiled)
 
 
 class RunStore:
@@ -96,7 +97,7 @@ class RunStore:
         self,
         *,
         pipeline_factory: PipelineFactory | None = None,
-        content_source: ContentDefinitionSource | None = None,
+        content_repository: ContentRepository | None = None,
         repository: ChapterRunRepository | None = None,
         assessment_mode: str = ASSESSMENT_MODE_INLINE,
         final_barrier_timeout_seconds: float = DEFAULT_FINAL_BARRIER_TIMEOUT_SECONDS,
@@ -112,24 +113,14 @@ class RunStore:
                 "assessment path is removed; inject a real PipelineFactory "
                 "(or a test double shaped like one)"
             )
-        # D6: 기본값은 파일 adapter다. 서빙은 app.py가 pg source를 명시 주입하고,
-        # `test_serving_reads_no_files`가 그 경로에서 파일이 안 열리는지 고정한다.
-        repository_source = getattr(repository, "content_source", None)
-        resolved_source = (
-            content_source
-            if content_source is not None
-            else repository_source or default_content_source()
-        )
+        # Tests/local callers get a compiled aggregate repository. Production assembly
+        # must inject its database-backed ContentRepository explicitly.
+        resolved_content_repository = content_repository or default_content_repository()
         if repository is None:
-            # 폴백 저장소도 같은 콘텐츠 source로 재수화해야 pin이 무력화되지 않는다.
-            repository = InMemoryChapterRunRepository(content_source=resolved_source)
-        else:
-            bind_content_source = getattr(repository, "bind_content_source", None)
-            if callable(bind_content_source):
-                bind_content_source(resolved_source)
+            repository = InMemoryChapterRunRepository()
         self._app = assemble_application(
             pipeline_factory=pipeline_factory,
-            content_source=resolved_source,
+            content_repository=resolved_content_repository,
             repository=repository,
             assessment_mode=assessment_mode,
             final_barrier_timeout_seconds=final_barrier_timeout_seconds,
@@ -156,12 +147,8 @@ class RunStore:
         return self._ctx.pipeline_factory
 
     @property
-    def _content_source(self) -> ContentDefinitionSource:
-        return self._ctx.content_source
-
-    @_content_source.setter
-    def _content_source(self, value: ContentDefinitionSource) -> None:
-        self._ctx.content_source = value
+    def _content_repository(self) -> ContentRepository:
+        return self._ctx.content_repository
 
     @property
     def _runtime(self) -> ChapterRuntime:
@@ -357,9 +344,6 @@ class RunStore:
             allow_terminal_route=allow_terminal_route,
         )
 
-    def _quest(self, character_uid: UUID):
-        return self._handle.quest(character_uid)
-
     def _resolve_carryover(
         self,
         character_uid: UUID,
@@ -388,6 +372,6 @@ __all__ = [
     "_generation_pins",
     "_history_from_turns",
     "_model_config_pins",
-    "default_content_source",
+    "default_content_repository",
     "opening_line_for",
 ]

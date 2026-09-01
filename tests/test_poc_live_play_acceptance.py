@@ -67,7 +67,7 @@ class _FixedRoleClientFactory:
     def __init__(self, clients: RoleClients) -> None:
         self._clients = clients
 
-    def clients_for(self, bundle: object) -> RoleClients:
+    def clients_for(self, **_kwargs: object) -> RoleClients:
         return self._clients
 
 # ---------------------------------------------------------------------------
@@ -158,10 +158,7 @@ def _factory(
         final=StubStructuredAuthorClient(final_payloads),
     )
     return (
-        PipelineFactory(
-            _FixedRoleClientFactory(clients),
-            content_source=_ARCHIVED_HAN_SOURCE,
-        ),
+        PipelineFactory(_FixedRoleClientFactory(clients)),
         clients,
     )
 
@@ -173,9 +170,7 @@ def _acceptance_store(factory: PipelineFactory, **kwargs) -> RunStore:
     건드리지 않는다.
     """
 
-    return RunStore(
-        pipeline_factory=factory, content_source=_ARCHIVED_HAN_SOURCE, **kwargs
-    )
+    return RunStore(pipeline_factory=factory, **kwargs)
 
 
 def _message_texts(request) -> list[str]:

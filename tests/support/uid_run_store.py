@@ -90,9 +90,6 @@ class UidRunStore(RunStore):
             character_uid, chapter_uid, user_id=user_id
         )
 
-    def _quest(self, character_uid: UUID):
-        return self._handle.quest(character_uid)
-
     def _resolve_carryover(
         self,
         character_uid: UUID,

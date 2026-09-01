@@ -34,9 +34,11 @@ from tests.content_contracts import (
     ACTIVE_CH1_UID,
     ACTIVE_CH2_UID,
     ACTIVE_CH3_UID,
+    ACTIVE_CHARACTER_UID,
     ARCHIVED_HAN_QUEST_REVISION,
     archived_chapter_content,
     archived_quest_spec,
+    quest_spec,
 )
 from tests.test_poc_carryover_lineage import _pass_ch1_run, _store_for_ch1_pass
 
@@ -80,19 +82,20 @@ def test_progression_records_and_reads_the_persisted_chapter_uid() -> None:
     final = _pass_ch1_run(store)
     rec = store._runs[final["runId"]]
     progression = ChapterProgressionStore()
+    quest = quest_spec(ACTIVE_CHARACTER_UID)
 
     archive = progression.record(
         rec.snapshot,
         rec.quest_session_id,
         chapter_uid=rec.chapter_uid,
-        quest=rec.quest,
+        quest=quest,
     )
 
     assert archive.chapter_uid == ACTIVE_CH1_UID
     assert progression.archive_for_next_chapter(
         rec.quest_session_id,
         ACTIVE_CH2_UID,
-        quest=rec.quest,
+        quest=quest,
     ) == (archive,)
 
 

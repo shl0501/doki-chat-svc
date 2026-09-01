@@ -174,34 +174,16 @@ class ScriptedPipelineFactory:
     def make(
         self,
         *,
-        persona_revision: str,
-        profile_revision: str,
-        character_uid,
-        chapter_uid,
-        chapter_key: str,
-        assets,
+        content,
         prior_archives: tuple,
-        contract=None,
-        chapter_definition=None,
-        prompt_bundle=None,
-        prompt_frame=None,
-        required_predecessors=None,
     ):
         self.make_calls.append(
             {
-                "persona_revision": persona_revision,
-                "profile_revision": profile_revision,
-                "character_uid": character_uid,
-                "chapter_uid": chapter_uid,
-                "chapter_key": chapter_key,
-                "assets": assets,
+                "content": content,
                 "prior_archives": prior_archives,
-                "contract": contract,
-                "chapter_definition": chapter_definition,
-                "prompt_bundle": prompt_bundle,
-                "prompt_frame": prompt_frame,
             }
         )
+        chapter_key = content.chapter.definition.chapter_key
         if chapter_key in self._by_chapter:
             return self._by_chapter[chapter_key]
         if self._default_pipeline is None:

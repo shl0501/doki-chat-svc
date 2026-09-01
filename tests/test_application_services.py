@@ -2,20 +2,23 @@ from __future__ import annotations
 
 import json
 import logging
-from dataclasses import dataclass, field
+from copy import deepcopy
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from uuid import UUID
 
 import pytest
 
-from relationship_quest_chat.adapters.content.file_source import FileContentSource
+from relationship_quest_chat.adapters.content.compiled_repository import (
+    CompiledContentRepository,
+)
 from relationship_quest_chat.adapters.storage.in_memory import (
     InMemoryChapterRunRepository,
 )
 from relationship_quest_chat.application.assembly import assemble_application
 from relationship_quest_chat.application.errors import (
     ChapterNotActive,
-    ChapterNotInCharacter,
+    ChapterNotFound,
     CharacterNotFound,
     GenerationFailure,
     RuntimeUseCaseError,
@@ -28,7 +31,10 @@ from relationship_quest_chat.application.safety import (
     SafetyDecision,
     SafetyPolicy,
 )
+from relationship_quest_chat.content_cli.compiler import AggregateCompiler
+from relationship_quest_chat.content_cli.loader import load_data_tree
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
+from relationship_quest_chat.domain.content.aggregates import GenerationModelConfigSelection
 from relationship_quest_chat.domain.relationship.models import RelationshipAxis
 from relationship_quest_chat.domain.turn_output import TtsDispatchMode
 from relationship_quest_chat.ports.chapter_run_repository import ConcurrentRunUpdate
@@ -63,11 +69,15 @@ def application_services(
     tts=None,
     tts_dispatch_mode: TtsDispatchMode = TtsDispatchMode.SENTENCE,
 ):
-    source = FileContentSource(REPO / "data")
-    repository = InMemoryChapterRunRepository(content_source=source)
+    content_repository = CompiledContentRepository(
+        AggregateCompiler(REPO / "data").compile(
+            load_data_tree(REPO / "data"), GenerationModelConfigSelection.defaults()
+        )
+    )
+    repository = InMemoryChapterRunRepository()
     return assemble_application(
         pipeline_factory=ScriptedPipelineFactory(pipeline or ScriptedPipeline()),
-        content_source=source,
+        content_repository=content_repository,
         repository=repository,
         assessment_mode=assessment_mode,
         tts=tts,
@@ -198,14 +208,106 @@ def test_journey_unknown_character_is_character_not_found() -> None:
         raise AssertionError("expected CharacterNotFound")
 
 
-def test_journey_chapter_outside_character_has_a_distinct_typed_signal() -> None:
+def test_journey_chapter_outside_character_is_not_found() -> None:
     services = application_services()
 
-    with pytest.raises(ChapterNotInCharacter):
+    with pytest.raises(ChapterNotFound):
         services.journey.create(
             character_uid=ACTIVE_CHARACTER_UID,
             chapter_uid=OTHER_ACTIVE_CH1_UID,
         )
+
+
+def test_restart_and_head_change_keep_existing_run_on_its_persisted_bundle() -> None:
+    compiled = AggregateCompiler(REPO / "data").compile(
+        load_data_tree(REPO / "data"), GenerationModelConfigSelection.defaults()
+    )
+    target_index = next(
+        index
+        for index, chapter in enumerate(compiled.chapters)
+        if chapter.chapter_uid == ACTIVE_CH1_UID
+    )
+    changed_payload = deepcopy(compiled.chapters[target_index].payload)
+    changed_payload["splitPromptBundle"]["dialogue"]["promptVersion"] = (
+        "new-release-dialogue-prompt"
+    )
+    changed_chapter = replace(
+        compiled.chapters[target_index],
+        revision=f"{compiled.chapters[target_index].revision}-new",
+        payload=changed_payload,
+    )
+    changed = replace(
+        compiled,
+        characters=(compiled.characters[-1], *compiled.characters[:-1]),
+        chapters=(
+            *compiled.chapters[:target_index],
+            changed_chapter,
+            *compiled.chapters[target_index + 1 :],
+        ),
+        memberships=tuple(
+            replace(item, chapter_revision=changed_chapter.revision)
+            if getattr(item, "chapter_uid", None) == ACTIVE_CH1_UID
+            and hasattr(item, "chapter_revision")
+            else item
+            for item in compiled.memberships
+        ),
+    )
+    content_repository = CompiledContentRepository(
+        {"release-old": compiled, "release-new": changed},
+        head_release_id="release-old",
+    )
+    run_repository = InMemoryChapterRunRepository()
+    first = assemble_application(
+        pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()),
+        content_repository=content_repository,
+        repository=run_repository,
+    )
+    old_run_id = first.journey.create(
+        character_uid=ACTIVE_CHARACTER_UID,
+        chapter_uid=ACTIVE_CH1_UID,
+        user_id="old-owner",
+    )["runId"]
+    assert run_repository.load_run(old_run_id, user_id="old-owner").content.ref.release_id == (
+        "release-old"
+    )
+
+    content_repository._head_release_id = "release-new"
+    restarted_factory = ScriptedPipelineFactory(
+        ScriptedPipeline(
+            dialogue_script=[StubDialogue("기존 릴리스의 대사입니다.")],
+            assess_script=[StubAssessment(simple_assessment())],
+        )
+    )
+    restarted = assemble_application(
+        pipeline_factory=restarted_factory,
+        content_repository=content_repository,
+        repository=run_repository,
+    )
+    restarted.handle.require(old_run_id, user_id="old-owner")
+    restarted.turns.send_message(
+        old_run_id,
+        "기존 릴리스로 계속할게요.",
+        user_id="old-owner",
+    )
+    new_run_id = restarted.journey.create(
+        character_uid=ACTIVE_CHARACTER_UID,
+        chapter_uid=ACTIVE_CH1_UID,
+        user_id="new-owner",
+    )["runId"]
+
+    assert restarted_factory.make_calls[0]["content"].ref.release_id == "release-old"
+    assert restarted_factory.make_calls[1]["content"].ref.release_id == "release-new"
+    assert (
+        restarted_factory.make_calls[0]["content"].chapter.prompt_bundle.dialogue.prompt_version
+        == "lee-seoyeon-first-meeting-cafe-dialogue-writer-r1"
+    )
+    assert (
+        restarted_factory.make_calls[1]["content"].chapter.prompt_bundle.dialogue.prompt_version
+        == "new-release-dialogue-prompt"
+    )
+    assert run_repository.load_run(new_run_id, user_id="new-owner").content.ref.release_id == (
+        "release-new"
+    )
 
 
 def test_turn_replay_returns_stored_dialogue_without_new_turn() -> None:
@@ -626,8 +728,12 @@ class _RacingRepository:
 def _racing_services(*, at: str, turns: int = 0):
     """Two stores over one repository, the first of which interleaves the second."""
 
-    source = FileContentSource(REPO / "data")
-    shared = InMemoryChapterRunRepository(content_source=source)
+    content_repository = CompiledContentRepository(
+        AggregateCompiler(REPO / "data").compile(
+            load_data_tree(REPO / "data"), GenerationModelConfigSelection.defaults()
+        )
+    )
+    shared = InMemoryChapterRunRepository()
     racing = _RacingRepository(shared, at=at)
 
     def build(repository):
@@ -642,7 +748,7 @@ def _racing_services(*, at: str, turns: int = 0):
         )
         return assemble_application(
             pipeline_factory=ScriptedPipelineFactory(pipeline),
-            content_source=source,
+            content_repository=content_repository,
             repository=repository,
             assessment_mode="inline",
             safety_policy=DEFAULT_SAFETY_POLICY,

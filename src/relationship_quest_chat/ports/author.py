@@ -4,6 +4,7 @@ from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
 from typing import Any, Protocol, runtime_checkable
 
+from relationship_quest_chat.domain.content.aggregates import GenerationProfile
 from relationship_quest_chat.domain.prompting.bundles import SplitPromptBundle
 from relationship_quest_chat.domain.prompting.models import ChatMessage
 
@@ -160,4 +161,9 @@ class RoleClients:
 
 @runtime_checkable
 class RoleClientFactory(Protocol):
-    def clients_for(self, bundle: SplitPromptBundle | None) -> RoleClients: ...
+    def clients_for(
+        self,
+        *,
+        prompt_bundle: SplitPromptBundle,
+        generation_profile: GenerationProfile,
+    ) -> RoleClients: ...

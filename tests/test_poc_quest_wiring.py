@@ -22,7 +22,7 @@ from relationship_quest_chat.adapters.content.local_registries import (
     LocalRelationshipProfileRegistry,
 )
 from relationship_quest_chat.adapters.http.service import (
-    default_content_source,
+    default_content_repository,
 )
 from relationship_quest_chat.adapters.llm import role_clients as role_clients_mod
 from relationship_quest_chat.adapters.llm.role_clients import EnvRoleClientFactory
@@ -134,7 +134,7 @@ def _store(factory: ScriptedPipelineFactory, source: DictContentSource) -> RunSt
     return RunStore(pipeline_factory=factory, content_source=source)
 
 
-def test_default_content_source_reads_git_data_tree() -> None:
+def test_default_content_repository_compiles_git_data_tree() -> None:
     """The HTTP adapter sits one directory deeper than the old `poc_api` package.
 
     `Path(__file__).parents[3]` now resolves to `src/`, which has no `data/quests`.
@@ -142,8 +142,11 @@ def test_default_content_source_reads_git_data_tree() -> None:
     store that uses the default file source.
     """
 
-    keys = {key for key, _revision in default_content_source().list_pointers("quest")}
-    assert {str(uid) for uid in ACTIVE_CHARACTER_UIDS} <= keys
+    keys = {
+        item.character_uid
+        for item in default_content_repository().list_characters(limit=100).items
+    }
+    assert set(ACTIVE_CHARACTER_UIDS) <= keys
 
 
 def _raw_json(relative_path: str) -> dict[str, Any]:

@@ -195,7 +195,6 @@ def test_carryover_rejects_and_hides_a_different_characters_pass_run() -> None:
 
 def test_carryover_options_lists_eligible_and_reasons() -> None:
     store = _store_for_ch1_pass()
-    quest = quest_spec(ACTIVE_CHARACTER_UID)
     final = _pass_ch1_run(store)
     ch1_pass_run_id = final["runId"]
 
@@ -207,7 +206,6 @@ def test_carryover_options_lists_eligible_and_reasons() -> None:
         chapter_key=chapter_content(
             ACTIVE_CHARACTER_UID, ACTIVE_CH1_UID
         ).definition.chapter_key,
-        quest=quest,
         quest_session_id="quest_fabricated_in_progress",
         snapshot=None,
         pipeline=None,
@@ -227,7 +225,6 @@ def test_carryover_options_lists_eligible_and_reasons() -> None:
         chapter_key=chapter_content(
             ACTIVE_CHARACTER_UID, ACTIVE_CH2_UID
         ).definition.chapter_key,
-        quest=quest,
         quest_session_id="quest_fabricated",
         snapshot=None,  # unused by carryover resolution
         pipeline=None,  # unused by carryover resolution

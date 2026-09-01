@@ -21,7 +21,7 @@ from relationship_quest_chat.application.safety import (
 from relationship_quest_chat.application.turn_intake import TurnIntake
 from relationship_quest_chat.domain.turn_output import TtsDispatchMode
 from relationship_quest_chat.ports.chapter_run_repository import ChapterRunRepository
-from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
+from relationship_quest_chat.ports.content_repository import ContentRepository
 from relationship_quest_chat.ports.turn_output import TtsClient
 
 
@@ -39,7 +39,7 @@ class ApplicationServices:
 def assemble_application(
     *,
     pipeline_factory: PipelineFactory,
-    content_source: ContentDefinitionSource,
+    content_repository: ContentRepository,
     repository: ChapterRunRepository,
     assessment_mode: str = ASSESSMENT_MODE_INLINE,
     final_barrier_timeout_seconds: float = DEFAULT_FINAL_BARRIER_TIMEOUT_SECONDS,
@@ -54,7 +54,7 @@ def assemble_application(
     ctx = AppContext(
         repository=repository,
         pipeline_factory=pipeline_factory,
-        content_source=content_source,
+        content_repository=content_repository,
         runtime=ChapterRuntime(),
         runs={},
         pending_assessments={},
@@ -77,7 +77,7 @@ def assemble_application(
     return ApplicationServices(
         ctx=ctx,
         handle=handle,
-        catalog=CatalogService(handle),
+        catalog=CatalogService(content_repository),
         journey=JourneyService(handle, query),
         query=query,
         turns=turns,
