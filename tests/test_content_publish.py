@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import shutil
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 import sqlalchemy as sa
@@ -10,6 +11,7 @@ import sqlalchemy as sa
 from relationship_quest_chat.adapters.storage.postgres.content_schema import (
     chapter_versions,
     character_versions,
+    characters,
     content_releases,
     generation_profile_versions,
     release_chapters,
@@ -187,3 +189,38 @@ def test_verify_reports_missing_head(pg_content_clean) -> None:
     assert verify(data_dir=DATA, engine=pg_content_clean) == (
         DriftFinding("release", "head", "head_missing"),
     )
+
+
+def test_verify_reports_an_unexpected_release_character_membership(
+    pg_content_clean,
+) -> None:
+    report = publish(data_dir=DATA, engine=pg_content_clean)
+    unexpected_uid = UUID("90000000-0000-4000-8000-000000000001")
+    with pg_content_clean.begin() as conn:
+        conn.execute(sa.insert(characters).values(character_uid=unexpected_uid))
+        version_id = conn.execute(
+            sa.insert(character_versions)
+            .values(
+                character_uid=unexpected_uid,
+                revision="unexpected-character-r1",
+                slug="unexpected-character",
+                name="Unexpected",
+                tagline="Unexpected membership fixture",
+                display_order=999,
+                persona={},
+                payload_hash="a" * 64,
+            )
+            .returning(character_versions.c.id)
+        ).scalar_one()
+        conn.execute(
+            sa.insert(release_characters).values(
+                release_id=report.release_id,
+                character_uid=unexpected_uid,
+                character_version_id=version_id,
+                display_order=999,
+            )
+        )
+
+    findings = verify(data_dir=DATA, engine=pg_content_clean)
+
+    assert DriftFinding("character", str(unexpected_uid), "membership_mismatch") in findings

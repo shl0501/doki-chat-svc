@@ -326,3 +326,36 @@ def test_in_place_change_exits_one_with_a_message(pg_content_clean, capsys, tmp_
     error = capsys.readouterr().err
     assert "immutable character_versions changed" in error
     assert "changed in place" not in error
+
+
+def test_aggregate_compile_failure_is_bounded_and_hides_authored_body(
+    monkeypatch, capsys, tmp_path: Path
+) -> None:
+    data_dir = tmp_path / "data"
+    shutil.copytree(DATA, data_dir, ignore=shutil.ignore_patterns("evaluation", "evaluators"))
+    quest_path = data_dir / "quests" / "lee-seoyeon-quest-v5.json"
+    quest = json.loads(quest_path.read_text(encoding="utf-8"))
+    secret_body = "must-not-escape-aggregate-compile-secret"
+    quest["display"]["name"] = secret_body
+    del quest["display"]["order"]
+    write_json(quest_path, quest)
+
+    class CompileOnlyEngine:
+        def dispose(self) -> None:
+            pass
+
+    monkeypatch.setattr(
+        "relationship_quest_chat.content_cli.__main__.build_postgres_engine",
+        lambda *_args, **_kwargs: CompileOnlyEngine(),
+    )
+    monkeypatch.setenv(
+        "RQC_CONTENT_DATABASE_URL",
+        "postgresql+psycopg://unused:unused@127.0.0.1:1/unused",
+    )
+
+    assert main(["publish", "--data-dir", str(data_dir)]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "aggregate compile failed" in captured.err
+    assert secret_body not in captured.err
+    assert "Traceback" not in captured.err

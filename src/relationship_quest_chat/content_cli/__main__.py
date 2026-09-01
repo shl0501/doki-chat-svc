@@ -22,6 +22,7 @@ from pathlib import Path
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.storage.postgres.engine import build_postgres_engine
 from relationship_quest_chat.config import RuntimeSettings, SettingsError
+from relationship_quest_chat.content_cli.compiler import AggregateCompileError
 from relationship_quest_chat.content_cli.loader import (
     ContentLoadError,
     load_data_tree,
@@ -239,6 +240,9 @@ def main(argv: list[str] | None = None) -> int:
             )
         )
         return 1 if findings else 0
+    except AggregateCompileError:
+        print("aggregate compile failed: invalid authored aggregate", file=sys.stderr)
+        return 1
     except (ContentLoadError, ContentPublishError) as exc:
         print(str(exc), file=sys.stderr)
         return 1

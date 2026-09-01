@@ -380,6 +380,8 @@ def verify(
         for i in compiled.memberships
         if isinstance(i, CompiledReleaseChapter)
     }
+    expected_character_keys = set(character_memberships)
+    expected_chapter_keys = set(chapter_memberships)
     for item in compiled.characters:
         key = (item.character_uid, item.revision)
         actual_hash = character_hashes.get(key)
@@ -420,6 +422,16 @@ def verify(
             findings.append(
                 DriftFinding("generation_profile", item.revision, "membership_mismatch")
             )
+    for character_uid, _revision in sorted(
+        set(actual_characters) - expected_character_keys,
+        key=lambda key: (str(key[0]), key[1]),
+    ):
+        findings.append(DriftFinding("character", str(character_uid), "membership_mismatch"))
+    for chapter_uid, _revision in sorted(
+        set(actual_chapters) - expected_chapter_keys,
+        key=lambda key: (str(key[0]), key[1]),
+    ):
+        findings.append(DriftFinding("chapter", str(chapter_uid), "membership_mismatch"))
     return tuple(findings)
 
 
