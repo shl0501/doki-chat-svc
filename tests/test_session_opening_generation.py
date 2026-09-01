@@ -1,12 +1,10 @@
 from __future__ import annotations
 
 import asyncio
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.http.service import RunStore
 from relationship_quest_chat.adapters.storage.in_memory import InMemoryChapterRunRepository
 from relationship_quest_chat.application.chapter_generation import (
@@ -34,7 +32,6 @@ from tests.content_contracts import (
 _OPENING = "여기 처음 와봐."
 _USER = "안녕, 오늘 날씨 좋다."
 _CHARACTER = "응, 바람 좋다."
-_DATA = Path(__file__).resolve().parents[1] / "data"
 
 
 def _fresh() -> tuple[ChapterRuntime, object]:
@@ -191,7 +188,6 @@ class _TypedOpeningTextGenerator(PipelineTextGenerator):
 
 
 def _opening_text_generator(pipeline):
-    source = FileContentSource(_DATA)
     repository = InMemoryChapterRunRepository()
     factory = _OpeningPipelineFactory(pipeline)
     RunStore(
@@ -206,7 +202,6 @@ def _opening_text_generator(pipeline):
     generator = _TypedOpeningTextGenerator(
         repository,
         factory,
-        source,
     )
     job = GenerationJob(
         job_id="job_opening_pipeline",

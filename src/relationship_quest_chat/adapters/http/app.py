@@ -69,6 +69,7 @@ from relationship_quest_chat.adapters.storage.postgres.repository import (
 )
 from relationship_quest_chat.application.chapter_generation import ChapterModelPipeline
 from relationship_quest_chat.application.errors import (
+    InvalidPagination,
     SafetyEvaluationFailed,
     SafetyPolicyBlocked,
 )
@@ -141,51 +142,6 @@ app.add_middleware(
     allow_headers=["*"],
 )
 register_exception_handlers(app)
-
-
-def _mount_content_control(target: FastAPI) -> None:
-    """Mount the private content-control API only when its token is configured."""
-    settings = RuntimeSettings.from_env()
-    token = settings.content_control_token
-    if token is None:
-        return
-    if settings.content_database_url is None or settings.content_artifact_root is None:
-        raise RuntimeError(
-            "RQC_CONTENT_DATABASE_URL and RQC_CONTENT_ARTIFACT_ROOT are required "
-            "when RQC_CONTENT_CONTROL_TOKEN is set"
-        )
-    from relationship_quest_chat.adapters.content.admin_publication import (
-        PostgresContentPublicationGateway,
-    )
-    from relationship_quest_chat.adapters.content.artifact_store import (
-        FileContentArtifactStore,
-    )
-    from relationship_quest_chat.adapters.content.file_source import FileContentSource
-    from relationship_quest_chat.adapters.http.content_control_app import (
-        register_content_control,
-    )
-    from relationship_quest_chat.adapters.storage.postgres.engine import (
-        build_postgres_engine,
-    )
-    from relationship_quest_chat.application.content_control.service import (
-        ContentControlService,
-    )
-    from relationship_quest_chat.application.content_control.validation import (
-        ArtifactValidator,
-    )
-
-    engine = build_postgres_engine(settings, role="content")
-    service = ContentControlService(
-        ArtifactValidator(
-            FileContentArtifactStore(settings.content_artifact_root),
-            source_factory=FileContentSource,
-        ),
-        PostgresContentPublicationGateway(engine),
-    )
-    register_content_control(target, service, token)
-
-
-_mount_content_control(app)
 
 
 class _LazyPipelineFactory:
@@ -636,6 +592,12 @@ def _resolve_user(x_user_id: str | None) -> str:
     raise http_exception(500, "AUTH_MODE_INVALID", f"unsupported RQC_AUTH_MODE: {mode}")
 
 
+def _catalog_limit(limit: int) -> int:
+    if not 1 <= limit <= 100:
+        raise InvalidPagination("catalog limit must be between 1 and 100")
+    return limit
+
+
 @app.get(
     "/live",
     tags=["Health"],
@@ -748,7 +710,10 @@ def internal_operations() -> dict[str, object]:
     summary="캐릭터·챕터 카탈로그 조회",
     description="발행된 캐릭터와 챕터 카탈로그를 조회한다.",
 )
-def list_characters() -> list[dict[str, Any]]:
+def list_characters(
+    limit: int = 20,
+    cursor: str | None = None,
+) -> dict[str, Any]:
     """콘텐츠(quest) × 코드(챕터 모듈)로 조립한 캐릭터·챕터 카탈로그.
 
     `X-User-Id`를 읽지 않는다 — 카탈로그는 소유자별 상태가 아니라 발행된 콘텐츠다.
@@ -756,7 +721,7 @@ def list_characters() -> list[dict[str, Any]]:
     서버 재시작 없이 새 캐릭터가 나타난다(§7.3).
     """
 
-    return _store.list_characters()
+    return _store.list_characters(limit=_catalog_limit(limit), cursor=cursor)
 
 
 @app.get("/v1/characters/{characterUid}", tags=["Catalog"], summary="한 캐릭터의 발행 팩")

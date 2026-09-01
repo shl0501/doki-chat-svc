@@ -7,7 +7,6 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from pathlib import Path
 from typing import Any
 from uuid import UUID
 
@@ -42,21 +41,23 @@ from relationship_quest_chat.application.safety import (
     DEFAULT_SAFETY_POLICY,
     SafetyPolicy,
 )
-from relationship_quest_chat.content_cli.compiler import AggregateCompiler
-from relationship_quest_chat.content_cli.loader import load_data_tree
 from relationship_quest_chat.domain.content.aggregates import GenerationModelConfigSelection
 from relationship_quest_chat.domain.turn_output import TtsDispatchMode, TurnOutputEvent
 from relationship_quest_chat.ports.chapter_run_repository import ChapterRunRepository
 from relationship_quest_chat.ports.content_repository import ContentRepository
 from relationship_quest_chat.ports.turn_output import TtsClient
 
-# adapters/http/service.py → repo root (one level deeper than the old poc_api/).
-_REPO_ROOT = Path(__file__).resolve().parents[4]
-
 
 def default_content_repository() -> ContentRepository:
-    compiled = AggregateCompiler(_REPO_ROOT / "data").compile(
-        load_data_tree(_REPO_ROOT / "data"), GenerationModelConfigSelection.defaults()
+    """Build the explicitly non-production, database-less aggregate repository."""
+    from pathlib import Path
+
+    from relationship_quest_chat.content_cli.compiler import AggregateCompiler
+    from relationship_quest_chat.content_cli.loader import load_data_tree
+
+    repo_root = Path(__file__).resolve().parents[4]
+    compiled = AggregateCompiler(repo_root / "data").compile(
+        load_data_tree(repo_root / "data"), GenerationModelConfigSelection.defaults()
     )
     return CompiledContentRepository(compiled)
 
@@ -166,8 +167,10 @@ class RunStore:
     def _pipelines(self):
         return self._ctx.pipelines
 
-    def list_characters(self) -> list[dict[str, Any]]:
-        return self._catalog.list_characters()
+    def list_characters(
+        self, *, limit: int = 20, cursor: str | None = None
+    ) -> dict[str, Any]:
+        return self._catalog.list_characters(limit=limit, cursor=cursor)
 
     def character_catalog(self, character_uid: UUID) -> dict[str, Any]:
         return self._catalog.character_catalog(character_uid)

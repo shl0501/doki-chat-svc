@@ -14,6 +14,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from relationship_quest_chat.adapters.http.draft_stream import DraftStreamUnavailable
@@ -25,11 +27,15 @@ from relationship_quest_chat.application.errors import (
     CatalogUnresolvable,
     ChapterNotActive,
     ChapterNotAvailable,
+    ChapterNotFound,
     ChapterNotInCharacter,
     CharacterNotFound,
+    ContentNotPublished,
+    ContentReleaseInvalid,
     GenerationCapacityExceeded,
     GenerationFailure,
     IdempotencyKeyReused,
+    InvalidPagination,
     OpeningWindowClosed,
     PlaythroughNotFound,
     ProviderUnconfigured,
@@ -126,6 +132,10 @@ def _character_message(request: Request, exc: BaseException) -> str:
     return str(exc)
 
 
+def _key_error_message(_request: Request, exc: BaseException) -> str:
+    return str(exc.args[0]) if exc.args else str(exc)
+
+
 Envelope = Callable[[Request, BaseException], dict[str, Any]]
 
 
@@ -177,6 +187,13 @@ HTTP_EXCEPTION_TABLE: tuple[tuple[type[BaseException], HttpMapping], ...] = (
         HttpMapping(
             404,
             _static("CHARACTER_NOT_FOUND", retryable=False, message=_character_message),
+        ),
+    ),
+    (
+        ChapterNotFound,
+        HttpMapping(
+            404,
+            _static("CHAPTER_NOT_FOUND", retryable=False, message=_key_error_message),
         ),
     ),
     (
@@ -325,12 +342,24 @@ HTTP_EXCEPTION_TABLE: tuple[tuple[type[BaseException], HttpMapping], ...] = (
         HttpMapping(500, _static("CATALOG_UNRESOLVABLE", retryable=False)),
     ),
     (
+        ContentNotPublished,
+        HttpMapping(503, _static("CONTENT_NOT_PUBLISHED", retryable=True)),
+    ),
+    (
+        ContentReleaseInvalid,
+        HttpMapping(500, _static("CONTENT_RELEASE_INVALID", retryable=False)),
+    ),
+    (
         ContentSourceError,
         HttpMapping(500, _static("CATALOG_UNRESOLVABLE", retryable=False)),
     ),
     (
         BadCursor,
         HttpMapping(400, _static("BAD_CURSOR", retryable=False)),
+    ),
+    (
+        InvalidPagination,
+        HttpMapping(400, _static("INVALID_PAGINATION", retryable=False)),
     ),
     (
         LastEventIdInvalid,
@@ -388,3 +417,23 @@ def register_exception_handlers(app: FastAPI) -> None:
 
     for exc_type, mapping in HTTP_EXCEPTION_TABLE:
         app.add_exception_handler(exc_type, _handler_for(mapping))
+
+    @app.exception_handler(RequestValidationError)
+    async def handle_request_validation(
+        request: Request, exc: RequestValidationError
+    ) -> JSONResponse:
+        invalid_catalog_limit = request.url.path == "/v1/characters" and any(
+            tuple(error.get("loc", ())) == ("query", "limit") for error in exc.errors()
+        )
+        if invalid_catalog_limit:
+            return JSONResponse(
+                status_code=400,
+                content={
+                    "detail": error_detail(
+                        "INVALID_PAGINATION",
+                        "catalog limit must be an integer",
+                        retryable=False,
+                    )
+                },
+            )
+        return await request_validation_exception_handler(request, exc)

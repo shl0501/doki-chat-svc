@@ -9,6 +9,7 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from relationship_quest_chat.adapters.http import app as app_module
@@ -18,9 +19,13 @@ from relationship_quest_chat.adapters.http.service import DEFAULT_LOCAL_USER_ID
 from relationship_quest_chat.application.errors import (
     AssessmentBarrierTimeout,
     BadRequest,
+    ChapterNotFound,
     ChapterNotInCharacter,
     CharacterNotFound,
+    ContentNotPublished,
+    ContentReleaseInvalid,
     GenerationFailure,
+    InvalidPagination,
     OpeningWindowClosed,
     RunNotFound,
 )
@@ -60,7 +65,13 @@ class _RaisingStore:
     def character_catalog(self, character_id: str):
         raise self.exc
 
+    def list_characters(self, *, limit: int = 20, cursor: str | None = None):
+        raise self.exc
+
     def character_journey(self, character_id: str, *, user_id: str):
+        raise self.exc
+
+    def carryover_options(self, *args, **kwargs):
         raise self.exc
 
     def resume_or_create_session(self, *args, **kwargs):
@@ -232,30 +243,90 @@ def test_bad_request_is_not_runtime_error(monkeypatch) -> None:
     assert response.json()["detail"]["error"]["code"] == "BAD_REQUEST"
 
 
-def test_chapter_not_in_character_is_a_distinct_application_signal() -> None:
-    error = ChapterNotInCharacter("intentionally opaque detail")
+def test_missing_chapter_has_a_distinct_not_found_code(monkeypatch) -> None:
+    response = _client(
+        monkeypatch,
+        ChapterNotFound("4a0d2292-c644-42ad-852f-97a892854fdd"),
+    ).post(
+        "/v1/me/characters/c6fca6ba-406f-4ec2-a3dd-9677f7215dfe/"
+        "chapters/4a0d2292-c644-42ad-852f-97a892854fdd/session",
+        json={},
+        headers={"Idempotency-Key": "missing-chapter"},
+    )
 
-    assert type(error) is ChapterNotInCharacter
-    assert isinstance(error, BadRequest)
+    assert response.status_code == 404
+    assert response.json()["detail"]["error"] == {
+        "code": "CHAPTER_NOT_FOUND",
+        "message": "4a0d2292-c644-42ad-852f-97a892854fdd",
+        "retryable": False,
+    }
 
 
-def test_chapter_not_in_character_has_its_own_http_error_code(monkeypatch) -> None:
+def test_carryover_keeps_the_journey_specific_chapter_mismatch_code(monkeypatch) -> None:
     response = _client(
         monkeypatch,
         ChapterNotInCharacter("chapter is not bound by selected character"),
-    ).post(
-        "/v1/runs",
-        json={
+    ).get(
+        "/v1/carryover-options",
+        params={
             "characterUid": "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
             "chapterUid": "4a0d2292-c644-42ad-852f-97a892854fdd",
         },
     )
 
     assert response.status_code == 400
+    assert response.json()["detail"]["error"]["code"] == "CHAPTER_NOT_IN_CHARACTER"
+
+
+@pytest.mark.parametrize("limit", ["0", "101", "not-a-number"])
+def test_invalid_character_list_limit_is_invalid_pagination(monkeypatch, limit: str) -> None:
+    response = _client(monkeypatch, AssertionError("store must not be called")).get(
+        "/v1/characters", params={"limit": limit}
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"]["error"]["code"] == "INVALID_PAGINATION"
+
+
+def test_invalid_character_list_cursor_is_invalid_pagination(monkeypatch) -> None:
+    response = _client(monkeypatch, InvalidPagination("invalid catalog cursor")).get(
+        "/v1/characters", params={"cursor": "not-an-opaque-cursor"}
+    )
+
+    assert response.status_code == 400
     assert response.json()["detail"]["error"] == {
-        "code": "CHAPTER_NOT_IN_CHARACTER",
-        "message": "chapter is not bound by selected character",
+        "code": "INVALID_PAGINATION",
+        "message": "invalid catalog cursor",
         "retryable": False,
+    }
+
+
+@pytest.mark.parametrize(
+    ("error", "status_code", "code", "retryable"),
+    [
+        (ContentNotPublished("content has not been published"), 503, "CONTENT_NOT_PUBLISHED", True),
+        (
+            ContentReleaseInvalid("published aggregate is corrupt"),
+            500,
+            "CONTENT_RELEASE_INVALID",
+            False,
+        ),
+    ],
+)
+def test_catalog_release_failures_keep_distinct_http_meanings(
+    monkeypatch,
+    error: BaseException,
+    status_code: int,
+    code: str,
+    retryable: bool,
+) -> None:
+    response = _client(monkeypatch, error).get("/v1/characters")
+
+    assert response.status_code == status_code
+    assert response.json()["detail"]["error"] == {
+        "code": code,
+        "message": str(error),
+        "retryable": retryable,
     }
 
 
