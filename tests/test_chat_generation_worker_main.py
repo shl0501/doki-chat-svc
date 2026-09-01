@@ -63,13 +63,13 @@ def test_check_mode_validates_dependencies_and_has_no_runtime_side_effects(monke
     assert disposed == [True]
 
 
-def test_check_mode_uses_existing_logger_without_configuring_process_logging(
+def test_check_mode_configures_process_logging_for_ops_events(
     monkeypatch,
     caplog,
 ) -> None:
     settings = _settings()
     engine = SimpleNamespace(dispose=lambda: None)
-    basic_config_calls: list[dict[str, object]] = []
+    configured: list[bool] = []
 
     monkeypatch.setattr(worker_main.RuntimeSettings, "from_env", lambda: settings)
     monkeypatch.setattr(worker_main, "build_postgres_engine", lambda *_args, **_kwargs: engine)
@@ -79,16 +79,16 @@ def test_check_mode_uses_existing_logger_without_configuring_process_logging(
         lambda *_args, **_kwargs: None,
     )
     monkeypatch.setattr(
-        worker_main.logging,
-        "basicConfig",
-        lambda **kwargs: basic_config_calls.append(kwargs),
+        worker_main,
+        "configure_logging",
+        lambda: configured.append(True),
     )
 
     with caplog.at_level(logging.INFO, logger=worker_main.LOGGER.name):
         result = worker_main.main(["--check"])
 
     assert result == 0
-    assert basic_config_calls == []
+    assert configured == [True]
     assert [
         record.message
         for record in caplog.records
