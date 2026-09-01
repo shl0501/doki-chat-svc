@@ -619,6 +619,11 @@ def _scene_contract(
         lines.append(f"- {meeting_context_fact(meeting_context)}")
     lines.extend(f"- {fact}" for fact in assets.scene_facts)
     parts = ["\n".join(lines)]
+    if assets.scene_boundaries:
+        # Parity with domain.prompting.modular_frames: behavioural constraints render as
+        # their own block so they are not diluted among world-state facts.
+        boundary_lines = "\n".join(f"- {rule}" for rule in assets.scene_boundaries)
+        parts.append(f"[SCENE_BOUNDARIES]\n{boundary_lines}")
     if assets.relationship_canon:
         relationship_facts = "\n".join(f"- {fact}" for fact in assets.relationship_canon)
         parts.append(f"[CURRENT_RELATIONSHIP_FACTS]\n{relationship_facts}")

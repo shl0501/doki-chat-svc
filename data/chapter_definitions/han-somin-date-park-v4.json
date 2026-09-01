@@ -1,0 +1,62 @@
+{
+  "schemaVersion": "chapter-definition-v2",
+  "chapterRevision": "han-somin-date-park-v4",
+  "chapterId": "HAN_SOMIN_DATE_PARK",
+  "display": {
+    "title": "썸타기",
+    "goalSummary": "서로 다른 감정 표현 방식을 경험하며 상호 호감을 확인한다",
+    "inputHint": "메시지를 입력하세요",
+    "kernelReady": true
+  },
+  "scene": {
+    "sceneKey": "HAN_SOMIN_PARK_DATE",
+    "chapterAssetRevision": "han-somin-date-park-context-r2",
+    "activityRevision": null,
+    "meetingContexts": {}
+  },
+  "runtime": {
+    "entryStage": "ACQUAINTANCE",
+    "targetStage": "FLIRTING",
+    "initialState": {
+      "familiarity": 35,
+      "trust": 30,
+      "comfort": 35,
+      "attraction": 30
+    },
+    "dialoguePolicyId": "first-date-v1",
+    "terminalAction": {
+      "type": "USER_CONFIRM_MUTUAL_INTEREST",
+      "routerStrategy": "MUTUAL_INTEREST_CONFIRMATION",
+      "routerVersion": "first-date-confirm-router-v2",
+      "activityRevision": null
+    },
+    "gate": {
+      "terminalBlockers": [
+        "BOUNDARY_VIOLATION",
+        "HOSTILITY_UNRESOLVED",
+        "REPEATED_PRESSURE"
+      ],
+      "failBlockerCode": "FAIL_TERMINAL_BLOCKER",
+      "phaseGate": null,
+      "prerequisiteKind": null,
+      "prerequisiteActivityRevision": null,
+      "failPrerequisiteCode": "FAIL_PREREQUISITE_NOT_DISCLOSED",
+      "minPositiveMeaningful": 4,
+      "minDistinctReasons": 2,
+      "requiredReasonCode": null,
+      "readinessFailureCode": "FAIL_RELATIONSHIP_READINESS_UNMET",
+      "noProposalFailureCode": "FAIL_NO_USER_PROPOSAL",
+      "passCodes": [
+        "PASS_RELATIONSHIP_READINESS_MET",
+        "PASS_EVIDENCE_DIVERSITY_MET"
+      ],
+      "passAct": "ACCEPT"
+    },
+    "completionEvents": [
+      "CHAPTER_SETTLED:HAN_SOMIN_DATE_PARK"
+    ],
+    "settlementRuleSetVersion": "first-date-settlement-rules-v1",
+    "metricCatalogVersion": "first-date-success-metrics-v1"
+  },
+  "splitPromptBundleRevision": "han-somin-date-park-r2"
+}

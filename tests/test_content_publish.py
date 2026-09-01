@@ -85,7 +85,7 @@ def test_persona_revision_creates_only_a_new_character_version(
 ) -> None:
     tree = _copy_tree(tmp_path)
     first = publish(data_dir=tree, engine=pg_content_clean)
-    quest_path = tree / "quests" / "lee-seoyeon-quest-v5.json"
+    quest_path = tree / "quests" / "lee-seoyeon-quest-v6.json"
     quest = json.loads(quest_path.read_text())
     old_revision = quest["personaRevision"]
     new_revision = f"{old_revision}-task3"

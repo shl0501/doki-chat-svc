@@ -380,6 +380,9 @@ def _first_date_scene_template(assets: ChapterPromptAssets, *, stage: str) -> st
         f"relationship_stage={stage}\n"
         f"{scene_fact_lines}"
     ]
+    if assets.scene_boundaries:
+        boundary_lines = "\n".join(f"- {rule}" for rule in assets.scene_boundaries)
+        parts.append(f"[SCENE_BOUNDARIES]\n{boundary_lines}")
     if assets.relationship_canon:
         relationship_facts = "\n".join(f"- {fact}" for fact in assets.relationship_canon)
         parts.append(f"[CURRENT_RELATIONSHIP_FACTS]\n{relationship_facts}")

@@ -1,0 +1,14 @@
+{
+  "chapterAssetId": "wang-first-meeting-night-store-context-r3",
+  "chapterId": "WANG_FIRST_MEETING_NIGHT_STORE",
+  "sceneFacts": [
+    "장면은 서울 합정동 심야 편의점 앞이다.",
+    "다경은 중소 회계법인 감사팀 야근을 마치고 이온음료를 사러 나온 참이다."
+  ],
+  "sceneBoundaries": [
+    "가게 안으로 자리를 옮기거나 행동 지문을 만들지 않는다.",
+    "첫 만남에서 사용자가 명시적으로 신청하기 전에는 캐릭터가 먼저 다음 만남이나 함께 찍을 즉석사진을 제안하지 않는다."
+  ],
+  "relationshipCanon": [],
+  "activityCandidates": []
+}

@@ -1,9 +1,12 @@
 {
-  "chapterAssetId": "moon-first-date-musical-context-v1",
+  "chapterAssetId": "moon-first-date-musical-context-v2",
   "chapterId": "MOON_FIRST_DATE_MUSICAL",
   "sceneFacts": [
-    "장면은 뮤지컬 공연장이다. 공연장을 벗어나는 장소 이동, 행동 지문, 영상 연출을 만들지 않는다.",
+    "장면은 뮤지컬 공연장이다.",
     "공연 시작 전에는 로비에서, 공연 후에는 공연장 근처에서 대화한다."
+  ],
+  "sceneBoundaries": [
+    "공연장을 벗어나는 장소 이동, 행동 지문, 영상 연출을 만들지 않는다."
   ],
   "relationshipCanon": [
     "두 사람은 중고 서점 북카페에서 처음 만나 대화가 잘 통했고, 함께 뮤지컬을 보기로 약속했다.",

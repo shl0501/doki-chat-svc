@@ -374,7 +374,7 @@ def test_rejects_a_broken_stage_chain(tmp_path: Path) -> None:
 def test_rejects_an_active_quest_that_does_not_have_three_chapters(tmp_path: Path) -> None:
     data_dir = tmp_path / "data"
     shutil.copytree(REAL_DATA, data_dir)
-    quest_path = data_dir / "quests" / "lee-seoyeon-quest-v5.json"
+    quest_path = data_dir / "quests" / "lee-seoyeon-quest-v6.json"
     quest = json.loads(quest_path.read_text(encoding="utf-8"))
     quest["chapters"] = quest["chapters"][:2]
     write_json(quest_path, quest)
@@ -386,9 +386,9 @@ def test_rejects_active_quests_that_share_a_chapter_uid(tmp_path: Path) -> None:
     data_dir = tmp_path / "data"
     shutil.copytree(REAL_DATA, data_dir)
     first = json.loads(
-        (data_dir / "quests" / "lee-seoyeon-quest-v5.json").read_text(encoding="utf-8")
+        (data_dir / "quests" / "lee-seoyeon-quest-v6.json").read_text(encoding="utf-8")
     )
-    other_path = data_dir / "quests" / "lee-haeun-quest-v5.json"
+    other_path = data_dir / "quests" / "lee-haeun-quest-v6.json"
     other = json.loads(other_path.read_text(encoding="utf-8"))
     other["chapters"][0]["chapterUid"] = first["chapters"][0]["chapterUid"]
     write_json(other_path, other)

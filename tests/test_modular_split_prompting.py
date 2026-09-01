@@ -553,6 +553,11 @@ def test_r5_never_renders_legacy_relationship_canon_with_archive() -> None:
         assert legacy_fact not in wire
     for scene_fact in assets.scene_facts:
         assert scene_fact in wire
+    # 행동 제약은 사실 불릿에 섞이지 않고 전용 블록으로 뭉쳐 나가야 한다.
+    if assets.scene_boundaries:
+        assert "[SCENE_BOUNDARIES]" in wire
+        for boundary in assets.scene_boundaries:
+            assert boundary in wire
 
     with pytest.raises(ValueError, match="archive"):
         _compile_ch2_dialogue(prior=())

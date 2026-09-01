@@ -3,9 +3,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-_CHAPTER_ASSET_FIELDS = frozenset(
+_CHAPTER_ASSET_REQUIRED_FIELDS = frozenset(
     {"chapterAssetId", "chapterId", "sceneFacts", "relationshipCanon", "activityCandidates"}
 )
+#: 선택 필드 — 기존에 발행된 revision payload(파일·DB 컴파일본)가 이 필드 없이도 그대로
+#: 파싱되어야 하므로 필수 집합에 넣지 않는다. 행동 제약을 장면 상태 서술과 분리해
+#: 프롬프트에서 별도 블록으로 렌더하기 위한 자리다.
+_CHAPTER_ASSET_OPTIONAL_FIELDS = frozenset({"sceneBoundaries"})
 _ACTIVITY_CANDIDATE_FIELDS = frozenset({"candidateId", "title", "canon", "isDefault"})
 
 
@@ -30,6 +34,10 @@ class ChapterPromptAssets:
     scene_facts: tuple[str, ...]
     relationship_canon: tuple[str, ...]
     activity_candidates: tuple[ActivityCandidate, ...]
+    #: 장면 안에서 캐릭터가 지키는 행동 제약. `scene_facts`(세계 상태 서술)와 인식적
+    #: 역할이 달라 칸을 나눈다 — 렌더러가 이 튜플을 [SCENE_BOUNDARIES] 블록으로 뭉쳐
+    #: 내야 제약의 구속력이 사실 서술 사이에서 희석되지 않는다.
+    scene_boundaries: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.chapter_asset_id.strip() or not self.chapter_key.strip():
@@ -66,9 +74,10 @@ def parse_chapter_assets(
 
 def _parse_chapter_assets(payload: dict[str, Any]) -> ChapterPromptAssets:
     actual = frozenset(payload)
-    if actual != _CHAPTER_ASSET_FIELDS:
-        missing = sorted(_CHAPTER_ASSET_FIELDS - actual)
-        unknown = sorted(actual - _CHAPTER_ASSET_FIELDS)
+    allowed = _CHAPTER_ASSET_REQUIRED_FIELDS | _CHAPTER_ASSET_OPTIONAL_FIELDS
+    if not (_CHAPTER_ASSET_REQUIRED_FIELDS <= actual <= allowed):
+        missing = sorted(_CHAPTER_ASSET_REQUIRED_FIELDS - actual)
+        unknown = sorted(actual - allowed)
         raise ValueError(f"chapter asset fields differ; missing={missing}, unknown={unknown}")
     activity_candidates = tuple(
         _parse_activity_candidate(raw) for raw in payload["activityCandidates"]
@@ -77,6 +86,7 @@ def _parse_chapter_assets(payload: dict[str, Any]) -> ChapterPromptAssets:
         chapter_asset_id=payload["chapterAssetId"],
         chapter_key=payload["chapterId"],
         scene_facts=tuple(payload["sceneFacts"]),
+        scene_boundaries=tuple(payload.get("sceneBoundaries", ())),
         relationship_canon=tuple(payload["relationshipCanon"]),
         activity_candidates=activity_candidates,
     )

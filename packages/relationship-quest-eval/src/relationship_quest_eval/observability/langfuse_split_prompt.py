@@ -570,6 +570,12 @@ def _scene_contract_template(project_root: Path) -> str:
         "FIRST_MEETING_CAFE", directory=project_root / "data" / "chapters"
     )
     scene_fact_lines = "\n".join(f"- {fact}" for fact in assets.scene_facts)
+    boundary_block = (
+        "\n\n[SCENE_BOUNDARIES]\n"
+        + "\n".join(f"- {rule}" for rule in assets.scene_boundaries)
+        if assets.scene_boundaries
+        else ""
+    )
     return (
         "[SCENE_CANON]\n"
         "chapter_id={{chapter_id}}\n"
@@ -578,6 +584,7 @@ def _scene_contract_template(project_root: Path) -> str:
         "meeting_context={{meeting_context}}\n"
         "- {{meeting_context_fact}}\n"
         f"{scene_fact_lines}"
+        f"{boundary_block}"
     )
 
 

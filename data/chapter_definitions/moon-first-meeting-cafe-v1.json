@@ -10,7 +10,7 @@
   },
   "scene": {
     "sceneKey": "BOOK_CAFE_FIRST_MEETING",
-    "chapterAssetRevision": "moon-first-meeting-cafe-context-v1",
+    "chapterAssetRevision": "moon-first-meeting-cafe-context-v2",
     "activityRevision": "musical-v1",
     "meetingContexts": {
       "ARRANGED_INTRODUCTION": "두 사람은 소개를 통해 이 중고 서점 북카페에서 처음 만나기로 약속했다. 서로의 이름은 알고 있지만, 상대의 성격이나 사생활을 이미 안다고 가정하지 않는다.",

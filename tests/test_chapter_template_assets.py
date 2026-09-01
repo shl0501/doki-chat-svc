@@ -18,27 +18,27 @@ SHIPPED_CHAPTER_ASSETS: dict[str, str] = {
     "FIRST_DATE_MUSICAL": "first-date-musical-context-v1",
     "FIRST_MEETING_CAFE": "first-meeting-cafe-context-v2",
     "SOME_DATE_YAJANG": "some-date-yajang-context-v1",
-    "MOON_FIRST_DATE_MUSICAL": "moon-first-date-musical-context-v1",
-    "MOON_FIRST_MEETING_CAFE": "moon-first-meeting-cafe-context-v1",
-    "MOON_SOME_DATE_YAJANG": "moon-some-date-yajang-context-v1",
-    "WANG_FIRST_DATE_PHOTO_BOOTH": "wang-first-date-photo-booth-context-r2",
-    "WANG_FIRST_MEETING_NIGHT_STORE": "wang-first-meeting-night-store-context-r2",
-    "WANG_SOME_DATE_POJANG": "wang-some-date-pojang-context-r2",
-    "LEE_SEOYEON_FIRST_MEETING_CAFE": "lee-seoyeon-first-meeting-cafe-context-r1",
-    "LEE_SEOYEON_FIRST_DATE_EXHIBITION": "lee-seoyeon-first-date-exhibition-context-r1",
-    "LEE_SEOYEON_SOME_DATE_YAJANG": "lee-seoyeon-some-date-yajang-context-r1",
-    "LEE_HAEUN_REUNION_CAFE": "lee-haeun-reunion-cafe-context-r1",
-    "LEE_HAEUN_DATE_BOOKSTORE": "lee-haeun-date-bookstore-context-r1",
-    "LEE_HAEUN_DATE_HOME": "lee-haeun-date-home-context-r1",
-    "HAN_SOMIN_FIRST_MEETING_CAFE": "han-somin-first-meeting-cafe-context-r1",
-    "HAN_SOMIN_DATE_PARK": "han-somin-date-park-context-r1",
-    "HAN_SOMIN_DATE_REHEARSAL_ROOM": "han-somin-date-rehearsal-room-context-r1",
-    "PARK_SERA_FIRST_MEETING_CLUB": "park-sera-first-meeting-club-context-r1",
-    "PARK_SERA_DATE_HOTEL_CAFE": "park-sera-date-hotel-cafe-context-r1",
-    "PARK_SERA_DATE_HOTEL_LOUNGE": "park-sera-date-hotel-lounge-context-r1",
-    "SEO_JIAN_STUDY_LIBRARY": "seo-jian-study-library-context-r1",
-    "SEO_JIAN_WALK_CAMPUS_STREET": "seo-jian-walk-campus-street-context-r1",
-    "SEO_JIAN_DATE_WALK_HOME": "seo-jian-date-walk-home-context-r1",
+    "MOON_FIRST_DATE_MUSICAL": "moon-first-date-musical-context-v2",
+    "MOON_FIRST_MEETING_CAFE": "moon-first-meeting-cafe-context-v2",
+    "MOON_SOME_DATE_YAJANG": "moon-some-date-yajang-context-v2",
+    "WANG_FIRST_DATE_PHOTO_BOOTH": "wang-first-date-photo-booth-context-r3",
+    "WANG_FIRST_MEETING_NIGHT_STORE": "wang-first-meeting-night-store-context-r3",
+    "WANG_SOME_DATE_POJANG": "wang-some-date-pojang-context-r3",
+    "LEE_SEOYEON_FIRST_MEETING_CAFE": "lee-seoyeon-first-meeting-cafe-context-r2",
+    "LEE_SEOYEON_FIRST_DATE_EXHIBITION": "lee-seoyeon-first-date-exhibition-context-r2",
+    "LEE_SEOYEON_SOME_DATE_YAJANG": "lee-seoyeon-some-date-yajang-context-r2",
+    "LEE_HAEUN_REUNION_CAFE": "lee-haeun-reunion-cafe-context-r2",
+    "LEE_HAEUN_DATE_BOOKSTORE": "lee-haeun-date-bookstore-context-r2",
+    "LEE_HAEUN_DATE_HOME": "lee-haeun-date-home-context-r2",
+    "HAN_SOMIN_FIRST_MEETING_CAFE": "han-somin-first-meeting-cafe-context-r2",
+    "HAN_SOMIN_DATE_PARK": "han-somin-date-park-context-r2",
+    "HAN_SOMIN_DATE_REHEARSAL_ROOM": "han-somin-date-rehearsal-room-context-r2",
+    "PARK_SERA_FIRST_MEETING_CLUB": "park-sera-first-meeting-club-context-r2",
+    "PARK_SERA_DATE_HOTEL_CAFE": "park-sera-date-hotel-cafe-context-r2",
+    "PARK_SERA_DATE_HOTEL_LOUNGE": "park-sera-date-hotel-lounge-context-r2",
+    "SEO_JIAN_STUDY_LIBRARY": "seo-jian-study-library-context-r2",
+    "SEO_JIAN_WALK_CAMPUS_STREET": "seo-jian-walk-campus-street-context-r2",
+    "SEO_JIAN_DATE_WALK_HOME": "seo-jian-date-walk-home-context-r2",
 }
 
 
@@ -76,6 +76,8 @@ def test_load_chapter_assets_loads_some_date_yajang_v1() -> None:
     joined = " ".join(assets.scene_facts)
     assert "야장" in joined
     # 취기 절제: the scene canon must forbid glamorizing heavy drinking outright.
+    # (이 legacy 자산은 causal-challenge 데이터셋 digest에 고정돼 있어 fact/boundary
+    # 분리를 적용하지 않았다 — 제약이 아직 sceneFacts 안에 있다.)
     assert "과음" in joined
 
 

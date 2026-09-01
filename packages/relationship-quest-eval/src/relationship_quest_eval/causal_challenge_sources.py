@@ -143,6 +143,7 @@ def build_causal_challenge_scoring_sources(
                             "chapterId": scenario.chapter_id,
                             "sceneKey": scenario.scene_key,
                             "sceneFacts": list(assets.scene_facts),
+                            "sceneBoundaries": list(assets.scene_boundaries),
                         }
                     ),
                 )

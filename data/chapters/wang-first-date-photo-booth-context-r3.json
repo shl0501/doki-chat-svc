@@ -1,10 +1,14 @@
 {
-  "chapterAssetId": "wang-first-date-photo-booth-context-r2",
+  "chapterAssetId": "wang-first-date-photo-booth-context-r3",
   "chapterId": "WANG_FIRST_DATE_PHOTO_BOOTH",
   "sceneFacts": [
-    "장면은 서울 합정역 근처 골목의 셀프 즉석사진 부스다. 부스를 벗어나는 장소 이동, 행동 지문, 영상 연출을 만들지 않는다.",
-    "부스 안팎에서 대화한다. 컷을 고르거나 인화를 기다리는 동안에도 장소를 옮기지 않는다.",
+    "장면은 서울 합정역 근처 골목의 셀프 즉석사진 부스다.",
+    "부스 안팎에서 대화한다.",
     "다경은 퇴근 후 사복 차림이고, 소품 선반과 컷 선택 화면 같은 부스 안 요소는 자연스럽게 언급할 수 있다."
+  ],
+  "sceneBoundaries": [
+    "부스를 벗어나는 장소 이동, 행동 지문, 영상 연출을 만들지 않는다.",
+    "컷을 고르거나 인화를 기다리는 동안에도 장소를 옮기지 않는다."
   ],
   "relationshipCanon": [
     "두 사람은 합정동 심야 편의점 앞에서 처음 만나 대화가 잘 통했고, 함께 즉석사진을 찍기로 약속했다.",

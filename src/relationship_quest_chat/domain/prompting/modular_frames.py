@@ -166,6 +166,11 @@ def render_current_relationship_context(
         )
     scene_lines += tuple(f"- {fact}" for fact in context.assets.scene_facts)
     scene_parts = ["\n".join(scene_lines)]
+    if context.assets.scene_boundaries:
+        # 행동 제약은 세계 상태 서술과 인식적 역할이 다르다. 사실 불릿 사이에 흩어 두면
+        # 긴 턴에서 구속력이 희석되므로, 별도 헤더 아래 한 덩어리로 뭉쳐 낸다.
+        boundaries = "\n".join(f"- {rule}" for rule in context.assets.scene_boundaries)
+        scene_parts.append(f"[SCENE_BOUNDARIES]\n{boundaries}")
     if context.assets.activity_candidates:
         candidates = "\n".join(
             f"- {candidate.title}: {candidate.canon}"
