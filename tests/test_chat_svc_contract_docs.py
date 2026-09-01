@@ -1677,6 +1677,15 @@ def test_current_guides_do_not_describe_retired_generic_runtime_serving() -> Non
         "uid cutover runbook"
     ]
 
+    claude_serving = " ".join(guides["CLAUDE.md"].split())
+    for stale in (
+        "서빙은 chapter_asset pointer가 아니라 definition이 pin한 asset revision으로 본문을 읽는다",
+        "서빙은 `ContentDefinitionSource`만 쓴다",
+    ):
+        assert stale not in claude_serving, f"CLAUDE.md retains pre-Aggregate serving: {stale}"
+    assert "production API와 worker는 `ContentRepository`" in claude_serving
+    assert "immutable Chapter Aggregate version" in claude_serving
+
 
 def test_operational_docs_separate_local_canary_and_production_reset() -> None:
     combined = "\n".join(path.read_text(encoding="utf-8") for path in CURRENT_OPERATIONAL_DOCS)

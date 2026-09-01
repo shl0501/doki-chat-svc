@@ -303,13 +303,16 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
   - 터미널 액션 타입별 라우터 레지스트리, 챕터 2 `first-date-confirm-router-v1`
 - `src/relationship_quest_chat/domain/chapter/template_assets.py`,
   `data/chapters/first-meeting-cafe-v2.json`, `data/chapters/first-date-musical-v1.json`
-  - 챕터별 장면 사실·시작 관계 정본·작품 후보 **본문**. 서빙은 chapter_asset pointer가
-    아니라 definition이 pin한 asset revision으로 본문을 읽는다. domain 모듈은 순수
+  - 챕터별 장면 사실·시작 관계·작품 후보의 Git authoring 입력. publisher/compiler가
+    authored definition의 asset 참조를 해석해 본문을 immutable Chapter Aggregate version에
+    materialize하고 release membership/head에 포함한다. production API와 worker는 파일이나
+    asset revision을 다시 따라가지 않고 run의 `run_content_snapshots`가 고정한 Chapter version
+    payload를 `ContentRepository` typed bundle로 받는다. domain 모듈은 순수
     파서(`parse_chapter_assets`)와 dataclass만 갖고, 파일 로더 `load_chapter_assets`는
-    `adapters/content/chapter_files.py`에 있다(평가·테스트 전용). `first_date_contract()`/
-    `some_date_contract()`와 split compiler는 `assets`를 필수로 받는다
+    `adapters/content/chapter_files.py`에 있다(authoring/eval/test 전용)
 - `data/personas/han-seoyun-musical-r4.json`
-  - ByStage 단일 스키마(성격 불변 규범) — split runtime이 로드하는 유일한 persona
+  - ByStage 단일 스키마(성격 불변 규범) authoring 입력. publisher가 immutable Character
+    Aggregate version에 materialize하고 runtime은 그 typed version만 받는다
 - `packages/relationship-quest-eval/src/relationship_quest_eval/first_date_golden_loader.py`
   - 챕터 2 Golden manifest pin(`chapterId`/`sceneKey`/activity candidates), manifest hash,
     `FAIL_TERMINAL_BLOCKER` ⇔ requiredTerminalBlockers 상호 함의 검증
@@ -349,10 +352,11 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
     persona 컴파일 + `PersonaSpecV5`는 서빙 `SplitPromptCompiler`로 위임)
 - `src/relationship_quest_chat/adapters/content/local_registries.py`
   - `LocalPersonaRegistry`·`LocalRelationshipProfileRegistry`·`LocalModelConfigRegistry` —
-    git `data/`를 직접 여는 평가·테스트·레거시 전용 로더(Phase D에서 domain 밖으로).
-    domain은 `PersonaParser`/`parse_*` 파서만 갖고 파일을 열지 않는다. 서빙은
-    `ContentDefinitionSource`만 쓴다. `LocalPromptRegistry`(결합형 prompt bundle 로더)는
-    2026-08-19 legacy-prompting-extraction에서 eval
+    Git `data/`를 직접 여는 authoring/compiler/eval/test 전용 로더(Phase D에서 domain 밖으로).
+    `ContentDefinitionSource`와 local registry는 이 경계에서만 쓰고 production API와 worker는
+    `ContentRepository`를 통해 Character/Chapter/Generation Profile typed bundle만 서빙한다.
+    domain은 `PersonaParser`/`parse_*` 파서만 갖고 파일을 열지 않는다.
+    `LocalPromptRegistry`(결합형 prompt bundle 로더)는 2026-08-19 legacy-prompting-extraction에서 eval
     `legacy/local_prompt_registry.py`로 이동했다
 - `src/relationship_quest_chat/ports/managed_prompt.py`
   - 현행 세 역할 verifier 포트. 결합형
