@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import base64
 import json
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 from uuid import UUID
 
@@ -17,6 +17,7 @@ from relationship_quest_chat.adapters.content.aggregate_repository import (
 )
 from relationship_quest_chat.adapters.content.compiled_repository import (
     CompiledContentRepository,
+    _encode_cursor,
 )
 from relationship_quest_chat.application.errors import (
     ChapterNotFound,
@@ -29,9 +30,11 @@ from relationship_quest_chat.content_cli.compiler import AggregateCompiler
 from relationship_quest_chat.content_cli.loader import load_data_tree
 from relationship_quest_chat.content_cli.publish import publish
 from relationship_quest_chat.domain.content.aggregates import (
+    AggregateVersionRef,
     CompiledRelease,
     GenerationModelConfigSelection,
 )
+from relationship_quest_chat.ports.content_repository import ContentRepository
 
 DATA = Path(__file__).parents[1] / "data"
 FIRST_CHARACTER_UID = UUID("c6fca6ba-406f-4ec2-a3dd-9677f7215dfe")
@@ -43,6 +46,158 @@ def compiled() -> CompiledRelease:
     return AggregateCompiler(DATA).compile(
         load_data_tree(DATA), GenerationModelConfigSelection.defaults()
     )
+
+
+@dataclass(frozen=True, slots=True)
+class AdapterContract:
+    repository: ContentRepository
+    release_id: str
+    character_uid: UUID
+    chapter_uid: UUID
+    other_character_uid: UUID
+    other_chapter_uid: UUID
+
+
+@pytest.fixture(
+    params=[
+        pytest.param("compiled", id="compiled"),
+        pytest.param("postgres", marks=pytest.mark.pg, id="postgres"),
+    ]
+)
+def adapter_contract(request, compiled: CompiledRelease) -> AdapterContract:
+    if request.param == "compiled":
+        release_id = "release-contract"
+        repository: ContentRepository = CompiledContentRepository(
+            compiled, release_id=release_id
+        )
+    else:
+        engine = request.getfixturevalue("pg_content_clean")
+        release_id = publish(data_dir=DATA, engine=engine).release_id
+        repository = PostgresContentRepository(engine)
+    page = repository.list_characters(limit=100, cursor=None)
+    first, second = page.items[:2]
+    first_detail = repository.character_detail(first.character_uid, release_id=release_id)
+    second_detail = repository.character_detail(second.character_uid, release_id=release_id)
+    return AdapterContract(
+        repository=repository,
+        release_id=release_id,
+        character_uid=first.character_uid,
+        chapter_uid=first_detail.chapters[0].chapter_uid,
+        other_character_uid=second.character_uid,
+        other_chapter_uid=second_detail.chapters[0].chapter_uid,
+    )
+
+
+def test_repository_contract_orders_and_paginates_catalog(
+    adapter_contract: AdapterContract,
+) -> None:
+    repository = adapter_contract.repository
+    first = repository.list_characters(limit=2, cursor=None)
+    second = repository.list_characters(limit=2, cursor=first.next_cursor)
+    final = repository.list_characters(limit=2, cursor=second.next_cursor)
+
+    items = (*first.items, *second.items, *final.items)
+    assert [(item.display_order, str(item.character_uid)) for item in items] == sorted(
+        (item.display_order, str(item.character_uid)) for item in items
+    )
+    assert len(items) == 5
+    assert final.next_cursor is None
+
+
+def test_repository_contract_honors_explicit_release_for_detail_and_run(
+    adapter_contract: AdapterContract,
+) -> None:
+    detail = adapter_contract.repository.character_detail(
+        adapter_contract.character_uid, release_id=adapter_contract.release_id
+    )
+    runtime = adapter_contract.repository.run_content(
+        character_uid=adapter_contract.character_uid,
+        chapter_uid=adapter_contract.chapter_uid,
+        release_id=adapter_contract.release_id,
+    )
+
+    assert detail.character_uid == adapter_contract.character_uid
+    assert runtime.character.character_uid == adapter_contract.character_uid
+    assert runtime.chapter.chapter_uid == adapter_contract.chapter_uid
+    assert adapter_contract.repository.pinned_run_content(runtime.ref) == runtime
+
+
+def test_repository_contract_maps_missing_release_by_operation(
+    adapter_contract: AdapterContract,
+) -> None:
+    repository = adapter_contract.repository
+    missing_release = "release-contract-missing"
+    cursor = _encode_cursor(
+        release_id=missing_release,
+        display_order=1,
+        character_uid=adapter_contract.character_uid,
+    )
+    with pytest.raises(InvalidPagination):
+        repository.list_characters(limit=20, cursor=cursor)
+    with pytest.raises(CharacterNotFound):
+        repository.character_detail(
+            adapter_contract.character_uid, release_id=missing_release
+        )
+    with pytest.raises(CharacterNotFound):
+        repository.run_content(
+            character_uid=adapter_contract.character_uid,
+            chapter_uid=adapter_contract.chapter_uid,
+            release_id=missing_release,
+        )
+    valid = repository.run_content(
+        character_uid=adapter_contract.character_uid,
+        chapter_uid=adapter_contract.chapter_uid,
+        release_id=adapter_contract.release_id,
+    )
+    with pytest.raises(ContentReleaseInvalid):
+        repository.pinned_run_content(replace(valid.ref, release_id=missing_release))
+
+
+def test_repository_contract_distinguishes_character_and_chapter_membership(
+    adapter_contract: AdapterContract,
+) -> None:
+    repository = adapter_contract.repository
+    with pytest.raises(CharacterNotFound):
+        repository.run_content(
+            character_uid=UUID("eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"),
+            chapter_uid=adapter_contract.chapter_uid,
+            release_id=adapter_contract.release_id,
+        )
+    with pytest.raises(ChapterNotFound):
+        repository.run_content(
+            character_uid=adapter_contract.character_uid,
+            chapter_uid=adapter_contract.other_chapter_uid,
+            release_id=adapter_contract.release_id,
+        )
+
+
+def test_repository_contract_rejects_mixed_pinned_membership(
+    adapter_contract: AdapterContract,
+) -> None:
+    repository = adapter_contract.repository
+    first = repository.run_content(
+        character_uid=adapter_contract.character_uid,
+        chapter_uid=adapter_contract.chapter_uid,
+        release_id=adapter_contract.release_id,
+    )
+    second = repository.run_content(
+        character_uid=adapter_contract.other_character_uid,
+        chapter_uid=adapter_contract.other_chapter_uid,
+        release_id=adapter_contract.release_id,
+    )
+    mixed = AggregateVersionRef(
+        release_id=adapter_contract.release_id,
+        character_version_id=first.ref.character_version_id,
+        chapter_version_id=second.ref.chapter_version_id,
+        generation_profile_version_id=second.ref.generation_profile_version_id,
+    )
+
+    with pytest.raises(ContentReleaseInvalid):
+        repository.pinned_run_content(mixed)
+    with pytest.raises(ContentReleaseInvalid):
+        repository.pinned_run_content(
+            replace(first.ref, chapter_version_id=2**62)
+        )
 
 
 def test_compiled_catalog_pages_by_display_order_then_uid(compiled: CompiledRelease) -> None:
@@ -216,6 +371,81 @@ def test_fk_guaranteed_payload_parse_failure_is_content_release_invalid(
             character_uid=FIRST_CHARACTER_UID,
             chapter_uid=FIRST_CHAPTER_UID,
         )
+
+
+def test_compiled_pinned_content_rejects_mixed_membership_ref(
+    compiled: CompiledRelease,
+) -> None:
+    repository = CompiledContentRepository(compiled)
+    first = repository.run_content(
+        character_uid=compiled.characters[0].character_uid,
+        chapter_uid=next(
+            chapter.chapter_uid
+            for chapter in compiled.chapters
+            if chapter.character_uid == compiled.characters[0].character_uid
+        ),
+    )
+    second = repository.run_content(
+        character_uid=compiled.characters[1].character_uid,
+        chapter_uid=next(
+            chapter.chapter_uid
+            for chapter in compiled.chapters
+            if chapter.character_uid == compiled.characters[1].character_uid
+        ),
+    )
+    mixed = replace(
+        first.ref,
+        chapter_version_id=second.ref.chapter_version_id,
+        generation_profile_version_id=second.ref.generation_profile_version_id,
+    )
+
+    with pytest.raises(ContentReleaseInvalid):
+        repository.pinned_run_content(mixed)
+
+
+def test_compiled_missing_explicit_release_uses_operation_specific_errors(
+    compiled: CompiledRelease,
+) -> None:
+    repository = CompiledContentRepository(compiled, release_id="release-present")
+
+    with pytest.raises(CharacterNotFound):
+        repository.character_detail(FIRST_CHARACTER_UID, release_id="release-missing")
+    with pytest.raises(CharacterNotFound):
+        repository.run_content(
+            character_uid=FIRST_CHARACTER_UID,
+            chapter_uid=FIRST_CHAPTER_UID,
+            release_id="release-missing",
+        )
+    valid = repository.run_content(
+        character_uid=FIRST_CHARACTER_UID,
+        chapter_uid=FIRST_CHAPTER_UID,
+        release_id="release-present",
+    )
+    with pytest.raises(ContentReleaseInvalid):
+        repository.pinned_run_content(replace(valid.ref, release_id="release-missing"))
+
+
+def test_compiled_list_fails_closed_when_membership_display_order_differs(
+    compiled: CompiledRelease,
+) -> None:
+    membership = next(
+        item
+        for item in compiled.memberships
+        if getattr(item, "character_uid", None) == compiled.characters[0].character_uid
+        and hasattr(item, "character_revision")
+    )
+    corrupt = replace(
+        compiled,
+        memberships=tuple(
+            replace(item, display_order=item.display_order + 1)
+            if item is membership
+            else item
+            for item in compiled.memberships
+        ),
+    )
+
+    with pytest.raises(ContentReleaseInvalid):
+        CompiledContentRepository(corrupt).list_characters()
 
 
 @pytest.mark.pg

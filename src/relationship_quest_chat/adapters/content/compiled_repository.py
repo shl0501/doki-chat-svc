@@ -125,14 +125,16 @@ class CompiledContentRepository:
     def current_head(self) -> str | None:
         return self._head_release_id
 
-    def _release(self, release_id: str | None) -> tuple[str, CompiledRelease]:
+    def _release(
+        self, release_id: str | None, *, missing_error: Exception
+    ) -> tuple[str, CompiledRelease]:
         selected = release_id if release_id is not None else self.current_head()
         if selected is None:
             raise ContentNotPublished("content has not been published")
         try:
             return selected, self._releases[selected]
         except KeyError:
-            raise InvalidPagination("catalog cursor release does not exist") from None
+            raise missing_error from None
 
     def list_characters(
         self, *, limit: int = 20, cursor: str | None = None
@@ -143,12 +145,27 @@ class CompiledContentRepository:
         if cursor is not None:
             release_id, display_order, character_uid = _decode_cursor(cursor)
             after = (display_order, character_uid)
-        selected_id, release = self._release(release_id)
+        selected_id, release = self._release(
+            release_id,
+            missing_error=InvalidPagination("catalog cursor release does not exist"),
+        )
         membership_by_uid = {
             item.character_uid: item
             for item in release.memberships
             if isinstance(item, CompiledReleaseCharacter)
         }
+        for membership in membership_by_uid.values():
+            character = next(
+                (
+                    item
+                    for item in release.characters
+                    if item.character_uid == membership.character_uid
+                    and item.revision == membership.character_revision
+                ),
+                None,
+            )
+            if character is None or character.display_order != membership.display_order:
+                raise ContentReleaseInvalid("compiled character membership is invalid")
         candidates = sorted(
             (
                 character
@@ -185,7 +202,10 @@ class CompiledContentRepository:
     def character_detail(
         self, character_uid: UUID, *, release_id: str | None = None
     ) -> CharacterDetail:
-        _selected_id, release = self._release(release_id)
+        _selected_id, release = self._release(
+            release_id,
+            missing_error=CharacterNotFound(str(character_uid)),
+        )
         membership = next(
             (
                 item
@@ -235,7 +255,10 @@ class CompiledContentRepository:
         chapter_uid: UUID,
         release_id: str | None = None,
     ) -> RunContentBundle:
-        selected_id, release = self._release(release_id)
+        selected_id, release = self._release(
+            release_id,
+            missing_error=CharacterNotFound(str(character_uid)),
+        )
         character_membership = next(
             (
                 item
@@ -288,7 +311,10 @@ class CompiledContentRepository:
         return _materialize_compiled(release, ref)
 
     def pinned_run_content(self, ref: AggregateVersionRef) -> RunContentBundle:
-        _selected_id, release = self._release(ref.release_id)
+        _selected_id, release = self._release(
+            ref.release_id,
+            missing_error=ContentReleaseInvalid("pinned release does not exist"),
+        )
         if min(
             ref.character_version_id,
             ref.chapter_version_id,
@@ -296,11 +322,37 @@ class CompiledContentRepository:
         ) < 1:
             raise ContentReleaseInvalid("pinned aggregate version does not exist")
         try:
-            release.characters[ref.character_version_id - 1]
-            release.chapters[ref.chapter_version_id - 1]
-            release.generation_profiles[ref.generation_profile_version_id - 1]
+            character = release.characters[ref.character_version_id - 1]
+            chapter = release.chapters[ref.chapter_version_id - 1]
+            generation = release.generation_profiles[ref.generation_profile_version_id - 1]
         except (IndexError, TypeError):
             raise ContentReleaseInvalid("pinned aggregate version does not exist") from None
+        character_membership = next(
+            (
+                item
+                for item in release.memberships
+                if isinstance(item, CompiledReleaseCharacter)
+                and item.character_uid == character.character_uid
+                and item.character_revision == character.revision
+                and item.display_order == character.display_order
+            ),
+            None,
+        )
+        chapter_membership = next(
+            (
+                item
+                for item in release.memberships
+                if isinstance(item, CompiledReleaseChapter)
+                and item.character_uid == character.character_uid
+                and item.chapter_uid == chapter.chapter_uid
+                and item.chapter_revision == chapter.revision
+                and item.generation_profile_revision == generation.revision
+                and item.number == chapter.number
+            ),
+            None,
+        )
+        if character_membership is None or chapter_membership is None:
+            raise ContentReleaseInvalid("pinned aggregate membership is invalid")
         return _materialize_compiled(release, ref)
 
 
