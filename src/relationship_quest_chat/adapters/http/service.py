@@ -30,7 +30,6 @@ from relationship_quest_chat.application.run_support import (
     OPEN_STATUSES,
     PendingAssessment,
     RunRecord,
-    _generation_pins,
     _model_config_pins,
     opening_line_for,
 )
@@ -372,7 +371,6 @@ __all__ = [
     "PendingAssessment",
     "RunRecord",
     "RunStore",
-    "_generation_pins",
     "_history_from_turns",
     "_model_config_pins",
     "default_content_repository",

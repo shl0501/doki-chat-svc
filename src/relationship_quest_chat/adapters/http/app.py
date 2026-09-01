@@ -707,18 +707,17 @@ def internal_operations() -> dict[str, object]:
 @app.get(
     "/v1/characters",
     tags=["Catalog"],
-    summary="캐릭터·챕터 카탈로그 조회",
-    description="발행된 캐릭터와 챕터 카탈로그를 조회한다.",
+    summary="발행 캐릭터 요약 목록 조회",
+    description="현재 release의 캐릭터 요약을 cursor 기반으로 페이지 조회한다.",
 )
 def list_characters(
     limit: int = 20,
     cursor: str | None = None,
 ) -> dict[str, Any]:
-    """콘텐츠(quest) × 코드(챕터 모듈)로 조립한 캐릭터·챕터 카탈로그.
+    """현재 release에 포함된 캐릭터 요약의 cursor 페이지.
 
     `X-User-Id`를 읽지 않는다 — 카탈로그는 소유자별 상태가 아니라 발행된 콘텐츠다.
-    `_store.list_characters()`는 요청 시점에 pointer를 조회하므로 publish 직후
-    서버 재시작 없이 새 캐릭터가 나타난다(§7.3).
+    응답 항목은 챕터를 포함하지 않으며 다음 페이지는 cursor가 고정한 release를 유지한다.
     """
 
     return _store.list_characters(limit=_catalog_limit(limit), cursor=cursor)

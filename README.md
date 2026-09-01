@@ -78,9 +78,9 @@ api는 swagger 로 보면 됩니다. 그게 현행이에요.
 
 | 역할 | 커맨드 | 하는 일 |
 |---|---|---|
-| migrate | `alembic upgrade head` | DDL만. 지금 head는 `0020_uid_runtime_identity` |
+| migrate | `alembic upgrade head` | DDL만. 지금 head는 `0001_initial_schema` |
 | Admin grant | `relationship-quest-admin-grant` | migration owner가 Admin DML/default privilege를 멱등 부여 |
-| content | `relationship-quest-content publish && verify` | git `data/` → DB pointer |
+| content | `relationship-quest-content publish && verify` | git `data/` → 불변 Aggregate release |
 | private Admin API | `relationship-quest-admin-api` | Draft·review·promotion·RBAC·audit |
 | API | `relationship-quest-chat-api` | 카탈로그·세션·202 접수·SSE replay·동기 finalize |
 | assessment-worker | `relationship-quest-assessment-worker` | `assessment_jobs` outbox |
@@ -191,7 +191,7 @@ bounded internal operations snapshot, restore smoke, canary/load 도구와 alert
 | 단계 | 상태 |
 |---|---|
 | 이미지 한 digest, 여덟 역할 | compose에 고정. `data/` 포함 |
-| 빈 DB → `alembic upgrade head` | `0001`…`0019`. 손 DDL 없음 |
+| 빈 DB → `alembic upgrade head` | `0001_initial_schema`. 손 DDL 없음 |
 | 그다음 `publish && verify` | UID-key ACTIVE Quest 5개: 이서연 `lee-seoyeon-quest-v5` · 이하은 `lee-haeun-quest-v5` · 한소민 `han-somin-quest-v5` · 박세라 `park-sera-quest-v6` · 서지안 `seo-jian-quest-v6` |
 | migration 뒤 Admin grant | 별도 Admin role에 schema/table/sequence/default privilege 부여 |
 | API는 기동 때 migrate/publish 안 함 | replica 동시 DDL 방지 |
@@ -389,7 +389,7 @@ docker compose --env-file .env --env-file compose.inline.env \
 로컬 override에서만 쓴다. `down -v`가 로컬 Compose DB 볼륨을 지우므로 그 안의 run,
 정산, 발행 콘텐츠는 전부 사라진다. 확인 절차도 유예도 없다 — 로컬 전용이라 그렇다.
 **먼저 지금 체크아웃을 `RQC_CHAT_IMAGE` 태그로 빌드한다.** 안 그러면 새 빈 DB에 옛 이미지의
-`alembic upgrade head`가 붙어 head가 `0020_uid_runtime_identity`에 닿지 않는다.
+`alembic upgrade head`가 붙어 head가 `0001_initial_schema`에 닿지 않는다.
 
 ```bash
 docker build -f docker/chat-svc.Dockerfile -t relationship-quest-chat:local .
@@ -409,27 +409,34 @@ API/워커 정지를 요구하는 `scripts/chat_canary_reset.py`를 쓴다. prod
 ## 콘텐츠
 
 저작 정본은 git `data/`의 **이름 붙은 JSON revision**이다. 파이썬
-`first_meeting_contract()` / `module_registry`가 제품 정본이 아니다.
+`first_meeting_contract()` / `module_registry`가 제품 정본이 아니다. api-svc가 캐릭터와
+챕터 UID의 원장이며 chat-svc는 발행 콘텐츠를 그 UID로 찾기 위한 local projection만 가진다.
 
-배포에서 `RQC_DATABASE_URL`이 있으면 서버는 `data/`를 열지 않는다.
-`publish`가 같은 JSON을 PostgreSQL `content_definitions`에 넣고, quest
-**pointer**만 “지금 이 캐릭터의 플레이북”을 가리킨다. URL이 없으면 로컬/테스트가
-`data/`를 직접 읽는다. 파서가 같다.
+배포에서 `RQC_DATABASE_URL`이 있으면 API와 worker는 `data/`를 열지 않는다. publisher가
+저작 트리를 Character, Chapter, Generation Profile의 불변 Aggregate version으로 컴파일하고
+release membership과 head를 원자적으로 저장한다. 파일 source와 resolver는 authoring,
+compiler, golden/unit-test 경계에만 남는다.
 
 ```text
 git data/*.json
   → relationship-quest-content publish
-  → DB content_definitions (불변 본문)
-     DB content_pointers   (quest: characterUid → quest revision)
+  → content.{character,chapter,generation_profile}_versions
+  → content.release_characters / content.release_chapters
+  → content.content_release_head
 
 POST 세션
-  → pointer로 현재 quest revision을 고른 뒤
-  → 그 revision 클로저를 run pin에 고정
+  → 새 playthrough는 current release, 기존 ACTIVE playthrough는 고정 release 선택
+  → runtime.run_content_snapshots 한 행에 세 version ID 고정
 ```
 
-이미 열린 run은 pointer를 다시 보지 않는다. publish는 카탈로그와 **이후 새
-run**만 바꾼다. 발행된 revision 본문을 제자리 수정하면 publish가 전체 중단한다.
-고치려면 새 파일을 만든다.
+이미 열린 run과 worker는 current release head를 다시 보지 않는다. publish는 카탈로그와
+**이후 새 run**만 바꾼다. 같은 version key의 payload를 제자리 수정하면 publish가 전체
+transaction을 중단한다. 고치려면 새 revision을 발행한다.
+
+배포 순서는 **migrate → publish → serve**다. 첫 배포 전 직접 전환이므로 기존 DB는
+in-place upgrade 대상이 아니라 reset 대상이다. 실제 개발·스테이징 reset과 최초 publish는
+대상 환경을 확인하고 별도 승인 후 수행한다. 네 model-config override는 publish 시
+Generation Profile에 고정되며 runtime hot override가 아니다.
 
 | kind | 디렉터리 | 파일명 = revision |
 |---|---|---|

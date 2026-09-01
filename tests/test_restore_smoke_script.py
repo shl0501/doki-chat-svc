@@ -23,17 +23,18 @@ def test_restore_smoke_runs_content_verify_against_the_restored_database() -> No
     assert "@postgres:5432/rqc_restore" in SCRIPT
 
 
-def test_restore_smoke_counts_pins_for_open_runs() -> None:
-    assert "open_run_pins=" in SCRIPT
+def test_restore_smoke_counts_snapshots_for_open_runs() -> None:
+    assert "open_run_snapshots=" in SCRIPT
     assert "status IN ('ACTIVE','RESOLVING')" in SCRIPT
 
 
-def test_restore_smoke_rejects_unresolved_release_pins() -> None:
-    assert "content.content_release_definitions" in SCRIPT
+def test_restore_smoke_rejects_unresolved_release_snapshots() -> None:
+    assert "content.release_characters" in SCRIPT
+    assert "content.release_chapters" in SCRIPT
     assert "unresolved" in SCRIPT
 
 
-def test_restore_smoke_compares_an_ordered_sha256_pin_fingerprint() -> None:
+def test_restore_smoke_compares_an_ordered_sha256_snapshot_fingerprint() -> None:
     assert "hashlib.sha256" in SCRIPT
-    assert "ORDER BY p.run_id, p.slot, p.kind, p.revision" in SCRIPT
-    assert "pin_fingerprint=" in SCRIPT
+    assert "ORDER BY s.run_id" in SCRIPT
+    assert "snapshot_fingerprint=" in SCRIPT

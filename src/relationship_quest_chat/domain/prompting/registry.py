@@ -25,8 +25,8 @@ from relationship_quest_chat.domain.prompting.modular_models import (
 class ImmutableAssetChanged(RuntimeError):
     """Raised when a pinned version changes during the current process.
 
-    Raised by the file-backed loaders in `adapters/content/local_registries.py`; the DB
-    path relies on append-only `content_definitions` and publish's hash check instead.
+    Raised by authoring-only file loaders in ``adapters.content.local_registries``.
+    Production serving instead relies on immutable Aggregate versions published to DB.
     """
 
 

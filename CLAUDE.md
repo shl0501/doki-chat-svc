@@ -70,22 +70,18 @@
 
 ## 2. 현재 파이프라인
 
-런타임 앞에 콘텐츠 해석 단계가 하나 있다. **`RQC_DATABASE_URL`이 설정된 배포에서는**
-서빙 서버가 `data/`를 읽지 않는다 — persona·관계 프로필·quest·챕터 정의·split prompt
-bundle·챕터 자산 본문·모델 설정은 `content_definitions`(불변 revision 본문)와
-`content_pointers`(현재 서빙본)에서 온다. `RQC_DATABASE_URL`이 없으면 POC는 의도적으로
-파일 adapter(`FileContentSource`, git `data/` 트리를 직접 읽음)로 폴백한다 —
-`adapters/http/app.py`의 `default_content_source()` 분기가 그 지점이고, 무DB 로컬 개발과 기본
-테스트 스위트가 실제로 이 경로를 탄다.
+런타임 앞에 Aggregate 컴파일·발행 단계가 하나 있다. api-svc가 캐릭터·챕터 UID 원장이고,
+chat-svc는 Git `data/`를 Character, Chapter, Generation Profile version과 release membership으로
+컴파일한다. **`RQC_DATABASE_URL`이 설정된 production API·worker는 파일을 읽지 않는다.**
+`FileContentSource`, local registry와 resolver는 authoring/compiler/golden/unit-test 경계 전용이다.
 
 제품 서빙 정본(2026-08-15 구 경로 퇴역 후):
 
 ```text
-quest pointer(characterId) → quest-v2
-  → chapters[chapterId].chapterRevision → ChapterDefinition
-  → ChapterDefinition.to_contract() + split_prompt_bundle(v2) + prompt_frame + chapter_asset 본문
-  → run pin (chapter_runs.content_revisions)
-  → 이후 턴·워커 재수화·챕터 진행은 pin과 그 quest revision만
+api-svc ledger UID
+  → content release membership의 Character/Chapter/Generation Profile version
+  → runtime.run_content_snapshots 한 행
+  → 이후 턴·worker 재수화·챕터 진행은 세 version ID만
 ```
 
 서빙 프롬프트 wire의 정체성은 `split_prompt_bundle(v2)`와 `prompt_frame` 두 kind가 합쳐
@@ -103,21 +99,17 @@ publish`로 반영한다(pointer 없는 kind — persona와 같은 방식).
 
 ```text
 POST /v1/runs
-  → quest pointer(characterId) → quest-v2 (chapterRevision 필수)
-  → personaRevision / profileRevision / chapter_definition / split_prompt_bundle /
-    chapter_asset 본문 revision
-  → 해석된 revision 전부를 chapter_runs.content_revisions 에 pin
-  → 이후 이 run의 rehydration은 pointer가 아니라 pin을 읽는다
-  → pin 없음 · quest-v1 · chapter_asset pointer 폴백은 거절
+  → 새 playthrough는 current release, 기존 ACTIVE playthrough는 고정 release 선택
+  → UID membership에서 세 Aggregate version ID 확정
+  → run_content_snapshots에 같은 release membership으로 저장
+  → 이후 rehydration은 snapshot version PK만 읽는다
 
 GET /v1/characters
-  → list_quests(정렬: display.order → characterId) × ChapterDefinition(binding.chapterRevision)
-  → number는 quest chapters 배열의 1-기반 인덱스
-  → 챕터 메타(title/goal/turnLimit/entryStage/kernelReady)는 definition.display 소유
-  → chapterRevision 없는 바인딩(historical quest-v1)은 카탈로그에서 생략
+  → release_characters를 display_order → character_uid로 cursor pagination
+  → summary만 반환하고 chapter/persona payload는 읽지 않는다
 ```
 
-pin이 권위이므로 콘텐츠를 publish해 pointer를 옮겨도 **이미 ACTIVE/RESOLVING인 run은
+snapshot이 권위이므로 새 release를 publish해도 **이미 ACTIVE/RESOLVING인 run은
 도중에 다른 persona·프로필·자산으로 바뀌지 않는다.** 반영 범위는 카탈로그 응답과 이후
 새로 만들어지는 run이다.
 
@@ -426,9 +418,9 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
     override. 같은 quest는 여러 챕터가 바뀌어도 1회만 재발급한다. quest·pointer·
     chapter_definition을 손으로 만들지 않는 것이 이 CLI의 존재 이유다
 - `src/relationship_quest_chat/adapters/storage/postgres/content_schema.py`,
-  `migrations/versions/0002_content_definitions.py`
-  - 콘텐츠 테이블 2개(**chat metadata와 분리된 별도 MetaData** — 0001의 `create_all`이
-    건드리지 않는다)와 `chapter_runs.content_revisions` nullable 컬럼
+  `migrations/versions/0001_initial_schema.py`
+  - UID projection, 세 불변 Aggregate version, release membership/head와
+    `runtime.run_content_snapshots`를 만드는 단일 baseline
 - `src/relationship_quest_chat/adapters/http/service.py`의 `list_characters()`,
   `src/relationship_quest_chat/adapters/http/app.py`의 `GET /v1/characters`,
   `apps/poc-web/src/api/catalog.ts`
@@ -862,27 +854,18 @@ legacy-r4 해시·PromptIR golden·Langfuse mirror byte 테스트 전부 불변 
     observation 이름이 없으므로 base/`.repair` 구분에는 observation 조회가 별도로 필요하다.
 15. evaluator를 **같은 이름으로 다시 만들면 돌아가던 rule이 새 버전으로 자동 이동한다.** 옛
     버전에 rule을 pin할 수 없으므로 A/B는 이름을 나눠서(`-v1`/`-v2`) 한다.
-16. **콘텐츠 릴리스는 `alembic upgrade head` → `relationship-quest-content publish` → 코드
-    배포/재시작 순서다.** publish는 서버 재시작을 요구하지 않지만, 반영 범위는 카탈로그와
-    **이후 새로 만들어지는 run**이다. 진행 중 run은 `chapter_runs.content_revisions` pin을
-    계속 쓴다. 프롬프트·코드 분리 브랜치의 **첫** 배포는 예외다 — publish와 코드 배포 사이에
-    피할 수 없는 짧은 창이 생긴다: publish 직후·코드 배포 전에는 구 코드가 pointer-현행
-    quest(`split-prompt-bundle-v2`)를 파싱하지 못해 `GET /v1/characters`가 실패하고, 코드
-    배포 직후·publish 전에는 새 코드가 아직 발행되지 않은 `prompt_frame`을 참조해 모든 run
-    rehydration이 unknown revision으로 실패한다. **publish 이후의 코드 롤백은 안전하지
-    않다** — 구 코드로 되돌리려면 pointer를 이전 revision으로 되돌리는 재-publish가
-    선행돼야 한다. 상세는 `docs/content/prompt-authoring-guide.md` §2 step 5.
+16. **콘텐츠 릴리스는 migrate → publish → serve 순서다.** `alembic upgrade head`로
+    `0001_initial_schema`를 적용하고 Aggregate release를 publish/verify한 뒤 API와 worker를
+    시작한다. 기존 DB는 in-place upgrade가 아니라 reset 대상이며 실제 reset·최초 publish는
+    환경 확인과 별도 승인이 필요하다. 새 release는 카탈로그와 이후 새 run에만 적용되고 진행 중
+    run은 `runtime.run_content_snapshots`의 version ID를 계속 쓴다.
+    네 model-config override는 publish 시 Generation Profile에 materialize되며 runtime hot
+    override가 아니다. 변경은 재발행 뒤 새 run부터 적용된다.
 17. **이미 발행된 revision의 내용을 고치면 publish가 전체 중단한다.** 이것이 "versioned
     asset 제자리 수정 금지"의 기계적 강제다. 내용을 바꾸려면 새 revision을 만든다.
-18. **콘텐츠 테이블은 `pg_clean`이 비우지 않는다**(별도 MetaData) — 그런데 이걸 "pg 스위트를
-    돌려도 콘텐츠는 안전하다"로 읽으면 안 된다. `pg_content_clean`은 **테스트 본문 앞뒤로
-    둘 다** `content_pointers`/`content_definitions`를 truncate한다(`tests/conftest.py`의
-    `truncate_content_tables`, setup과 teardown 양쪽에서 호출). 그 fixture를 요청하는
-    테스트가 스위트에 하나라도 있으면 `-m pg` 전체 실행이 실제 발행된 콘텐츠 store를 함께
-    비운다(재현됨: pg 스위트 실행 후 `verify`가 `driftCount: 31`을 보고). "빈 목록" 계열
-    테스트와 픽스처 발행은 `pg_content_clean`을 명시적으로 요구하고, 픽스처 revision에는
-    `fixture-` 접두사를 붙인다. **pg 스위트를 돌린 뒤에는 반드시 재발행한다**:
-    `uv run relationship-quest-content publish --data-dir data`.
+18. **PostgreSQL 테스트는 disposable `rqc_test_*` DB에서만 실행한다.** `scripts/postgres_gate.py`가
+    local admin URL로 고유 DB를 만들고 URL 일치를 검증한 뒤 test 종료 시 drop한다. dev/stage나
+    실제 발행 DB를 PG test fixture에 연결하지 않는다.
 19. **`apps/poc-web`에는 테스트 러너가 없다.** `tsconfig.app.json`이 `*.test.ts`를 타입체크에서
     제외하고 있고 프론트 게이트는 `npm run build`(`tsc -b && vite build`) 하나다. vitest를
     들이면 그 `exclude`를 지운다.

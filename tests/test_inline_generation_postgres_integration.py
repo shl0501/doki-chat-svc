@@ -18,6 +18,9 @@ from relationship_quest_chat.adapters.http.bounded_calls import BoundedCallRunne
 from relationship_quest_chat.adapters.http.generation_sse import inline_generation_stream
 from relationship_quest_chat.adapters.http.inline_capacity import InlineGenerationCapacity
 from relationship_quest_chat.adapters.http.service import RunStore
+from relationship_quest_chat.adapters.storage.postgres.repository import (
+    PostgresPresentationRepository,
+)
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.application.errors import AssessmentBacklog
 from relationship_quest_chat.application.inline_generation import InlineGenerationService
@@ -110,8 +113,9 @@ class _PresentationMedia:
 async def _run_presentation(repository) -> tuple[_PresentationTts, _PresentationMedia]:
     tts = _PresentationTts()
     media = _PresentationMedia()
+    presentation_repository = PostgresPresentationRepository(repository._inner._engine)
     worker = PresentationWorker(
-        repository,
+        presentation_repository,
         tts=tts,
         media=media,
         lease_seconds=5,
@@ -363,7 +367,9 @@ def test_pg_attempt_two_commit_fences_stale_attempt_one_cleanup_and_replays_once
     assert tuple(counts) == (1, 1, 1)
 
     store = RunStore(
-        pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()), repository=repository
+        pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()),
+        content_repository=repository.content_repository,
+        repository=repository,
     )
     monkeypatch.setenv("RQC_ENV", "development")
     monkeypatch.setenv("RQC_AUTH_MODE", "local")

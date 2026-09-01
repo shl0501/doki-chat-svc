@@ -4,6 +4,12 @@
 유지보수 절차다. 기존 chat-svc 플레이스루, run, turn, 이벤트와 관계 상태는 이관하거나
 복원하지 않는다. 회원, 미디어와 api-svc의 다른 제품 데이터는 삭제하지 않는다.
 
+chat-svc 콘텐츠 저장은 api-svc 원장 UID → 불변 Aggregate version → release membership →
+`runtime.run_content_snapshots` 흐름을 사용한다. 새 baseline은 `0001_initial_schema` 하나이며
+배포 순서는 **migrate → publish → serve**다. 기존 chat-svc DB는 upgrade 대상이 아니라 reset
+대상이다. 네 model-config override는 publish 시 Generation Profile에 고정되며 runtime hot
+override가 아니다.
+
 실제 원격 서비스 중단, 데이터베이스 백업·migration, 콘텐츠 발행과 배포는 파괴적 운영
 작업이다. 실행 직전에 대상 환경, 명령, 백업 위치와 배포 revision을 제시하고 별도 승인을
 받는다. 아래 표의 결과와 증거가 채워지지 않으면 다음 단계로 진행하지 않는다.
@@ -210,14 +216,15 @@ chat dump는 감사·사고 분석용 백업 지점이며 UID 롤백 때 옛 run
 
 | 백업 | object/version | checksum | Alembic revision | restore 검증 |
 |---|---|---|---|---|
-| chat-svc DB | | | `0018_run_voice_set` 예상 | |
+| chat-svc DB | | | reset 전 legacy revision 기록 | |
 | api-svc DB | | | `039_voice_set` 예상 | |
 
-## 3. chat-svc 0019 migration과 UID 코드 배포
+## 3. chat-svc Aggregate baseline 적용과 UID 코드 배포
 
-chat-svc 배포 artifact의 Alembic head가 `0020_uid_runtime_identity`인지 먼저 확인한 뒤 migration을
-적용한다. 이 migration은 `runtime.quest_playthroughs`를 CASCADE truncate하여 runtime 전체를
-비우고 `character_uid uuid`, `chapter_uid uuid` 저장 키를 만든다.
+chat-svc 배포 artifact의 Alembic head가 `0001_initial_schema`인지 확인한다. 이 baseline은 legacy
+DB에서 이어지는 upgrade path가 없다. 승인된 환경별 reset이 완료되어 Alembic version과 app
+schema가 없는 빈 DB에서만 적용한다. 아래 preflight가 기존 schema를 발견하면 중단하며 reset을
+대신 실행하지 않는다.
 
 ```bash
 set +x
@@ -226,16 +233,14 @@ set -euo pipefail
 : "${RQC_DATABASE_URL:?inject the approved chat-svc database URL}"
 cd "$RQC_RELEASE_WORKTREE"
 RQC_DATABASE_URL="$RQC_DATABASE_URL" uv run alembic heads
-RQC_DATABASE_URL="$RQC_DATABASE_URL" uv run alembic upgrade 0020_uid_runtime_identity
+test "$(RQC_DATABASE_URL="$RQC_DATABASE_URL" uv run alembic heads | awk '{print $1}')" = \
+  "0001_initial_schema"
+test "$(psql "$RQC_DATABASE_URL" -Atc \
+  "SELECT count(*) FROM information_schema.tables WHERE table_schema IN ('content','runtime','admin')")" = "0"
+RQC_DATABASE_URL="$RQC_DATABASE_URL" uv run alembic upgrade 0001_initial_schema
 RQC_DATABASE_URL="$RQC_DATABASE_URL" uv run alembic current
-
-psql "$RQC_DATABASE_URL" -Atc \
-  "SELECT tablename FROM pg_tables WHERE schemaname = 'runtime' ORDER BY tablename" |
-while IFS= read -r table; do
-  count=$(psql "$RQC_DATABASE_URL" -Atc "SELECT count(*) FROM runtime.\"$table\"")
-  printf '%s %s\n' "$table" "$count"
-  test "$count" -eq 0 || exit 1
-done
+test "$(RQC_DATABASE_URL="$RQC_DATABASE_URL" uv run alembic current | awk '{print $1}')" = \
+  "0001_initial_schema"
 ```
 
 그 뒤 검토된 UID chat-svc image를 배포한다. migration 또는 빈 runtime 검증 실패 시 traffic을
@@ -243,7 +248,7 @@ done
 
 | 검증 | 기대 결과 | 실제 결과 / 증거 | 승인 |
 |---|---|---|---|
-| Alembic head/current | `0020_uid_runtime_identity` | | |
+| Alembic head/current | `0001_initial_schema` | | |
 | runtime 모든 table | 0 rows | | |
 | runtime identity columns | `character_uid uuid`, `chapter_uid uuid`; 구 identity columns 없음 | | |
 | chat-svc image | 승인된 UID SHA | | |
@@ -573,7 +578,7 @@ cutover 전 chat runtime dump를 복원하지 않는다. 사용자가 만든 옛
 1. **Forward fix(우선):** UID 계약을 유지한 채 수정한 code/image 또는 새 immutable Quest v4 +
    UID pointer release를 발행하고 Steps 0, 4, 6, 7, 8을 반복한다.
 2. **전체 old release 재구성:** chat runtime이 빈 상태임을 다시 확인하고, 승인된 이전
-   chat/api code·schema·content release를 하나의 일관된 묶음으로 재배포한다. chat-svc 0019
+   chat/api code·schema·content release를 하나의 일관된 묶음으로 재배포한다. chat-svc Aggregate baseline
    downgrade도 runtime을 다시 truncate한다. api-svc 040 downgrade와 이전 code/content
    재배포 순서는 별도 승인된 rollback 명령서로 수행하고 api-svc 회원·미디어 데이터를
    보존한다.

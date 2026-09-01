@@ -16,6 +16,14 @@ from relationship_quest_chat.adapters.http.service import (
 
 
 class UidRunStore(RunStore):
+    def __init__(self, **kwargs) -> None:
+        repository = kwargs.get("repository")
+        if kwargs.get("content_repository") is None and repository is not None:
+            content_repository = getattr(repository, "content_repository", None)
+            if content_repository is not None:
+                kwargs["content_repository"] = content_repository
+        super().__init__(**kwargs)
+
     def character_catalog(self, character_uid: UUID) -> dict[str, object]:
         return self._catalog.character_catalog(character_uid)
 

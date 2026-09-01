@@ -8,27 +8,23 @@ Task 5: 인라인 store와 assessment 워커가 파이프라인의 규칙표를 
 from __future__ import annotations
 
 from dataclasses import replace
-from pathlib import Path
 
 import pytest
 
-from relationship_quest_chat.adapters.content.file_source import FileContentSource
-from relationship_quest_chat.adapters.http.service import ASSESSMENT_MODE_ENQUEUE
+from relationship_quest_chat.adapters.http.service import (
+    ASSESSMENT_MODE_ENQUEUE,
+    default_content_repository,
+)
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
 from relationship_quest_chat.adapters.storage.in_memory import InMemoryChapterRunRepository
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.application.pipeline import PipelineFactory
 from relationship_quest_chat.assessment_worker.loop import AssessmentWorker, WorkerConfig
-from relationship_quest_chat.domain.content.resolvers import (
-    quest_for_character_uid,
-    resolve_quest_chapter,
-)
 from relationship_quest_chat.domain.relationship.errors import RelationshipRuleViolation
 from relationship_quest_chat.domain.relationship.models import RelationshipAxis
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
 from relationship_quest_chat.ports.author import RoleClients
 from tests.content_contracts import (
-    ACTIVE_CH1,
     ACTIVE_CH1_UID,
     ACTIVE_CHARACTER_UID,
     start_kwargs,
@@ -43,41 +39,31 @@ from tests.test_poc_live_generation import (
     simple_assessment,
 )
 
-DATA = Path(__file__).resolve().parents[1] / "data"
-
 
 class _StubRoleClients:
-    def clients_for(self, _bundle):
+    def clients_for(self, *, prompt_bundle, generation_profile):
+        del prompt_bundle, generation_profile
         client = StubStructuredAuthorClient([])
         return RoleClients(dialogue=client, assessor=client, final=client)
 
 
 def _make_pipeline(*, rule_set_version: str, vocabulary: str):
-    source = FileContentSource(DATA)
-    quest = quest_for_character_uid(source, ACTIVE_CHARACTER_UID)
-    binding = quest.binding_for(ACTIVE_CH1_UID)
-    content = resolve_quest_chapter(source, quest, ACTIVE_CH1_UID)
+    content = default_content_repository().run_content(
+        character_uid=ACTIVE_CHARACTER_UID,
+        chapter_uid=ACTIVE_CH1_UID,
+    )
     bundle = replace(
-        content.prompt_bundle,
+        content.chapter.prompt_bundle,
         assessment=replace(
-            content.prompt_bundle.assessment, relationship_rule_set_version=rule_set_version
+            content.chapter.prompt_bundle.assessment,
+            relationship_rule_set_version=rule_set_version,
         ),
         assessor_vocabulary=vocabulary,
     )
-    factory = PipelineFactory(_StubRoleClients(), content_source=source)
+    factory = PipelineFactory(_StubRoleClients())
     return factory.make(
-        persona_revision=quest.persona_revision,
-        profile_revision=binding.profile_revision,
-        character_uid=ACTIVE_CHARACTER_UID,
-        chapter_uid=ACTIVE_CH1_UID,
-        chapter_key=ACTIVE_CH1,
-        assets=content.assets,
+        content=replace(content, chapter=replace(content.chapter, prompt_bundle=bundle)),
         prior_archives=(),
-        contract=content.contract,
-        chapter_definition=content.definition,
-        prompt_bundle=bundle,
-        prompt_frame=content.prompt_frame,
-        required_predecessors=quest.predecessors(ACTIVE_CH1_UID),
     )
 
 
@@ -175,7 +161,6 @@ def test_worker_projects_a_v2_code_when_the_pipeline_pins_v2_rules() -> None:
     )
     store = RunStore(
         pipeline_factory=ScriptedPipelineFactory(pipeline),
-        content_source=None,
         repository=repository,
         assessment_mode=ASSESSMENT_MODE_ENQUEUE,
         final_barrier_timeout_seconds=5.0,
@@ -189,7 +174,6 @@ def test_worker_projects_a_v2_code_when_the_pipeline_pins_v2_rules() -> None:
     worker = AssessmentWorker(
         repository=repository,
         pipeline_factory=ScriptedPipelineFactory(pipeline),
-        content_source=FileContentSource(DATA),
         config=WorkerConfig(),
     )
     assert worker.run_once() == 1

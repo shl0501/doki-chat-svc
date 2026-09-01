@@ -327,34 +327,6 @@ def model_config_pins(
     }
 
 
-def generation_pins(
-    chapter_content: ChapterContent | None,
-) -> dict[str, dict[str, str | None]]:
-    if chapter_content is None:
-        return {}
-    bundle = chapter_content.prompt_bundle
-    return {
-        "dialogue": {
-            "prompt_version": bundle.dialogue.prompt_version,
-            "response_schema_version": bundle.dialogue.response_schema_version,
-            "validator_rule_set_version": None,
-            "model_config_slot": "dialogue_model_config",
-        },
-        "assessor": {
-            "prompt_version": bundle.assessment.prompt_version,
-            "response_schema_version": bundle.assessment.response_schema_version,
-            "validator_rule_set_version": bundle.assessment.relationship_rule_set_version,
-            "model_config_slot": "assessor_model_config",
-        },
-        "final": {
-            "prompt_version": bundle.final_dialogue.prompt_version,
-            "response_schema_version": bundle.final_dialogue.response_schema_version,
-            "validator_rule_set_version": None,
-            "model_config_slot": "final_model_config",
-        },
-    }
-
-
 def axes(state: RelationshipState) -> dict[str, int]:
     return {
         "familiarity": state.familiarity,
@@ -531,7 +503,6 @@ _stored_dialogue = stored_dialogue
 _archive_digest = archive_digest
 _prompt_version_pins = prompt_version_pins
 _model_config_pins = model_config_pins
-_generation_pins = generation_pins
 _axes = axes
 _generation_payload = generation_payload
 _session_run_id = session_run_id

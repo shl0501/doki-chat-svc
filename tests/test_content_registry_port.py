@@ -1,3 +1,5 @@
+"""Contract for the authoring/compiler file-content boundary."""
+
 from __future__ import annotations
 
 from typing import Any, get_type_hints

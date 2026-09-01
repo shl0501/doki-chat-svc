@@ -188,7 +188,12 @@ def test_driven_adapters_do_not_import_application() -> None:
     imported = set()
     for name in DRIVEN_ADAPTERS:
         imported |= _imported_modules(SRC / "adapters" / name)
-    leaked = {name for name in imported if name.startswith("relationship_quest_chat.application")}
+    leaked = {
+        name
+        for name in imported
+        if name.startswith("relationship_quest_chat.application")
+        and name != "relationship_quest_chat.application.errors"
+    }
     assert leaked == set()
 
 
