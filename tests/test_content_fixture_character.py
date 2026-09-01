@@ -26,5 +26,5 @@ def test_published_authored_character_is_materialized_without_a_code_registry(
     assert detail.character_slug == "lee-seoyeon"
     assert [chapter.number for chapter in detail.chapters] == [1, 2, 3]
     assert detail.chapters[0].source_chapter_revision == (
-        "lee-seoyeon-first-meeting-cafe-v3"
+        "lee-seoyeon-first-meeting-cafe-v4"
     )
