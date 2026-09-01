@@ -73,6 +73,7 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     StaleGenerationClaim,
     TurnSuperseded,
     UnknownRun,
+    validate_run_content_bundle,
 )
 from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
 
@@ -349,16 +350,11 @@ class InMemoryChapterRunRepository:
                 raise ChapterRepositoryError(f"run already exists: {new_run.run_id}")
             if initial_snapshot.run_id != new_run.run_id:
                 raise ChapterRepositoryError("initial snapshot belongs to another run")
-            if (
-                new_run.content.character.character_uid != new_run.character_uid
-                or new_run.content.chapter.chapter_uid != new_run.chapter_uid
-                or new_run.content.ref.character_version_id
-                != new_run.content.character.version_id
-                or new_run.content.ref.chapter_version_id != new_run.content.chapter.version_id
-                or new_run.content.ref.generation_profile_version_id
-                != new_run.content.generation.version_id
-            ):
-                raise ChapterRepositoryError("run content does not match the run identity")
+            validate_run_content_bundle(
+                character_uid=new_run.character_uid,
+                chapter_uid=new_run.chapter_uid,
+                content=new_run.content,
+            )
             assessor_version = new_run.content.chapter.prompt_bundle.assessment.prompt_version
             session = self._sessions.get(new_run.quest_session_id)
             owner_character = (new_run.user_id, new_run.character_uid)

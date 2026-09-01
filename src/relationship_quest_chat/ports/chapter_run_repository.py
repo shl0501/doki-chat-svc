@@ -106,6 +106,24 @@ class OpeningWindowClosed(ChapterRepositoryError):
     """The run is no longer eligible to generate or retry a turn-0 opening."""
 
 
+def validate_run_content_bundle(
+    *,
+    character_uid: UUID,
+    chapter_uid: UUID,
+    content: RunContentBundle,
+) -> None:
+    """Reject a bundle whose typed aggregates disagree with its immutable ref."""
+
+    if (
+        content.character.character_uid != character_uid
+        or content.chapter.chapter_uid != chapter_uid
+        or content.character.version_id != content.ref.character_version_id
+        or content.chapter.version_id != content.ref.chapter_version_id
+        or content.generation.version_id != content.ref.generation_profile_version_id
+    ):
+        raise ChapterRepositoryError("run content does not match the run identity")
+
+
 @dataclass(frozen=True, slots=True)
 class NewRun:
     run_id: str

@@ -78,6 +78,7 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     StaleGenerationClaim,
     TurnSuperseded,
     UnknownRun,
+    validate_run_content_bundle,
 )
 
 # 한 계보에 하나만 존재할 수 있는 상태 = `uq_chapter_runs_open`의 술어.
@@ -316,11 +317,11 @@ class PostgresChapterRunRepository:
     def create_run(self, new_run: NewRun, *, initial_snapshot: ChapterSnapshot) -> None:
         if initial_snapshot.run_id != new_run.run_id:
             raise ChapterRepositoryError("initial snapshot belongs to another run")
-        if (
-            new_run.content.character.character_uid != new_run.character_uid
-            or new_run.content.chapter.chapter_uid != new_run.chapter_uid
-        ):
-            raise ChapterRepositoryError("run content does not match the run identity")
+        validate_run_content_bundle(
+            character_uid=new_run.character_uid,
+            chapter_uid=new_run.chapter_uid,
+            content=new_run.content,
+        )
         assessor_version = new_run.content.chapter.prompt_bundle.assessment.prompt_version
         rows = snapshot_to_rows(initial_snapshot)
 

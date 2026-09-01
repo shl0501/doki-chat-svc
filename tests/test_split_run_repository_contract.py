@@ -352,6 +352,33 @@ def test_run_identity_rejects_slug_strings(repository, field: str) -> None:
         )
 
 
+@pytest.mark.parametrize("component", ["character", "chapter", "generation"])
+def test_create_rejects_bundle_component_version_drift(repository, component: str) -> None:
+    run_id = f"run_bad_{component}"
+    _, snapshot = _start(run_id, "FIRST_MEETING_CAFE")
+    new_run = _new_run(run_id)
+    target = repository
+    content = new_run.content
+    if isinstance(repository, _ReleaseBoundRepository):
+        target = repository._inner
+        content = target.content_repository.run_content(
+            character_uid=new_run.character_uid,
+            chapter_uid=new_run.chapter_uid,
+            release_id=repository._release_id,
+        )
+    corrupted_component = replace(
+        getattr(content, component),
+        version_id=getattr(content, component).version_id + 10_000,
+    )
+    corrupted = replace(content, **{component: corrupted_component})
+
+    with pytest.raises(ChapterRepositoryError, match="run content does not match"):
+        target.create_run(replace(new_run, content=corrupted), initial_snapshot=snapshot)
+
+    with pytest.raises(UnknownRun):
+        target.load_run(run_id)
+
+
 def test_opening_dialogue_survives_create_load_and_list(repository) -> None:
     """Header SELECT must include opening_dialogue or PG load/list AttributeError."""
 

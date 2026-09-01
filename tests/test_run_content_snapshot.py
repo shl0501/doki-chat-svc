@@ -113,18 +113,41 @@ def test_create_run_revalidates_exact_release_membership_and_rolls_back(
             release_id=other_release,
         )
         bad_ref = replace(original.ref, chapter_version_id=foreign.ref.chapter_version_id)
+        mixed = replace(
+            original,
+            ref=bad_ref,
+            chapter=replace(
+                original.chapter,
+                version_id=foreign.ref.chapter_version_id,
+            ),
+        )
     elif mismatch == "character_version":
         bad_ref = replace(original.ref, character_version_id=other.ref.character_version_id)
+        mixed = replace(
+            original,
+            ref=bad_ref,
+            character=replace(
+                original.character,
+                version_id=other.ref.character_version_id,
+            ),
+        )
     else:
+        bad_ref = replace(
+            original.ref,
+            chapter_version_id=other.ref.chapter_version_id,
+            generation_profile_version_id=other.ref.generation_profile_version_id,
+        )
+        mixed = replace(
+            original,
+            ref=bad_ref,
+            chapter=other.chapter,
+            generation=other.generation,
+        )
         new_run = replace(new_run, chapter_uid=OTHER_CHAPTER_UID)
-        bad_ref = original.ref
-    new_run = replace(new_run, content=replace(original, ref=bad_ref))
+    new_run = replace(new_run, content=mixed)
     _, snapshot = _start(new_run.run_id, "FIRST_MEETING_CAFE")
 
-    with pytest.raises(
-        ChapterRepositoryError,
-        match="exact release selection|run content does not match",
-    ):
+    with pytest.raises(ChapterRepositoryError, match="exact release selection"):
         repository.create_run(new_run, initial_snapshot=snapshot)
 
     assert _runtime_counts(pg_clean) == (0, 0, 0, 0)
