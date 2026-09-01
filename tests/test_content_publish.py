@@ -10,6 +10,7 @@ import sqlalchemy as sa
 
 from relationship_quest_chat.adapters.storage.postgres.content_schema import (
     chapter_versions,
+    chapters,
     character_versions,
     characters,
     content_releases,
@@ -224,3 +225,59 @@ def test_verify_reports_an_unexpected_release_character_membership(
     findings = verify(data_dir=DATA, engine=pg_content_clean)
 
     assert DriftFinding("character", str(unexpected_uid), "membership_mismatch") in findings
+
+
+def test_verify_reports_an_unexpected_release_chapter_membership(
+    pg_content_clean,
+) -> None:
+    report = publish(data_dir=DATA, engine=pg_content_clean)
+    unexpected_uid = UUID("90000000-0000-4000-8000-000000000101")
+    with pg_content_clean.begin() as conn:
+        character_uid = conn.execute(
+            sa.select(release_characters.c.character_uid)
+            .where(release_characters.c.release_id == report.release_id)
+            .limit(1)
+        ).scalar_one()
+        generation_profile_version_id = conn.execute(
+            sa.select(release_chapters.c.generation_profile_version_id)
+            .where(release_chapters.c.release_id == report.release_id)
+            .limit(1)
+        ).scalar_one()
+        conn.execute(
+            sa.insert(chapters).values(
+                chapter_uid=unexpected_uid,
+                character_uid=character_uid,
+            )
+        )
+        chapter_version_id = conn.execute(
+            sa.insert(chapter_versions)
+            .values(
+                chapter_uid=unexpected_uid,
+                revision="unexpected-chapter-r1",
+                source_chapter_revision="unexpected-source-chapter-r1",
+                slug="unexpected-chapter",
+                number=999,
+                title="Unexpected",
+                goal="Unexpected membership fixture",
+                turn_limit=1,
+                entry_stage="STRANGER",
+                kernel_ready=False,
+                payload={},
+                payload_hash="b" * 64,
+            )
+            .returning(chapter_versions.c.id)
+        ).scalar_one()
+        conn.execute(
+            sa.insert(release_chapters).values(
+                release_id=report.release_id,
+                character_uid=character_uid,
+                chapter_uid=unexpected_uid,
+                chapter_version_id=chapter_version_id,
+                generation_profile_version_id=generation_profile_version_id,
+                number=999,
+            )
+        )
+
+    findings = verify(data_dir=DATA, engine=pg_content_clean)
+
+    assert DriftFinding("chapter", str(unexpected_uid), "membership_mismatch") in findings
