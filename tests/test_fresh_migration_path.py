@@ -117,18 +117,19 @@ def test_fresh_head_installs_release_lookup_and_snapshot_membership_keys(
     }
     character_uniques = {
         constraint["name"]: tuple(constraint["column_names"])
-        for constraint in inspector.get_unique_constraints(
-            "release_characters", schema="content"
-        )
+        for constraint in inspector.get_unique_constraints("release_characters", schema="content")
     }
     chapter_uniques = {
         constraint["name"]: tuple(constraint["column_names"])
-        for constraint in inspector.get_unique_constraints(
-            "release_chapters", schema="content"
-        )
+        for constraint in inspector.get_unique_constraints("release_chapters", schema="content")
     }
     snapshot_foreign_keys = {
-        key["name"]: tuple(key["constrained_columns"])
+        key["name"]: {
+            "constrained_columns": tuple(key["constrained_columns"]),
+            "referred_schema": key["referred_schema"],
+            "referred_table": key["referred_table"],
+            "referred_columns": tuple(key["referred_columns"]),
+        }
         for key in inspector.get_foreign_keys("run_content_snapshots", schema="runtime")
     }
 
@@ -156,20 +157,230 @@ def test_fresh_head_installs_release_lookup_and_snapshot_membership_keys(
         "generation_profile_version_id",
     )
     assert snapshot_foreign_keys == {
-        "fk_run_content_snapshots_character_membership": (
-            "release_id",
-            "character_uid",
-            "character_version_id",
-        ),
-        "fk_run_content_snapshots_chapter_membership": (
-            "release_id",
-            "character_uid",
-            "chapter_uid",
-            "chapter_version_id",
-            "generation_profile_version_id",
-        ),
-        "fk_run_content_snapshots_run_release": ("run_id", "release_id"),
+        "fk_run_content_snapshots_character_membership": {
+            "constrained_columns": (
+                "release_id",
+                "character_uid",
+                "character_version_id",
+            ),
+            "referred_schema": "content",
+            "referred_table": "release_characters",
+            "referred_columns": (
+                "release_id",
+                "character_uid",
+                "character_version_id",
+            ),
+        },
+        "fk_run_content_snapshots_chapter_membership": {
+            "constrained_columns": (
+                "release_id",
+                "character_uid",
+                "chapter_uid",
+                "chapter_version_id",
+                "generation_profile_version_id",
+            ),
+            "referred_schema": "content",
+            "referred_table": "release_chapters",
+            "referred_columns": (
+                "release_id",
+                "character_uid",
+                "chapter_uid",
+                "chapter_version_id",
+                "generation_profile_version_id",
+            ),
+        },
+        "fk_run_content_snapshots_run_release": {
+            "constrained_columns": ("run_id", "release_id"),
+            "referred_schema": "runtime",
+            "referred_table": "chapter_runs",
+            "referred_columns": ("id", "content_release_id"),
+        },
     }
+
+
+def test_snapshot_membership_foreign_keys_reject_mixed_release_versions(
+    fresh_database,
+) -> None:
+    command.upgrade(Config(str(_REPO_ROOT / "alembic.ini")), "head")
+
+    character_uid = "11111111-1111-4111-8111-111111111111"
+    chapter_uid = "21111111-1111-4111-8111-111111111111"
+    with fresh_database.begin() as conn:
+        conn.execute(
+            sa.text("INSERT INTO content.characters (character_uid) VALUES (:character_uid)"),
+            {"character_uid": character_uid},
+        )
+        conn.execute(
+            sa.text(
+                "INSERT INTO content.chapters (chapter_uid, character_uid) "
+                "VALUES (:chapter_uid, :character_uid)"
+            ),
+            {"chapter_uid": chapter_uid, "character_uid": character_uid},
+        )
+        character_version_ids = (
+            conn.execute(
+                sa.text(
+                    "INSERT INTO content.character_versions "
+                    "(character_uid, revision, name, tagline, display_order, persona, "
+                    "payload_hash) VALUES "
+                    "(:character_uid, 'character-v1', 'Character', 'Tagline', 1, "
+                    "'{}'::jsonb, repeat('1', 64)), "
+                    "(:character_uid, 'character-v2', 'Character', 'Tagline', 2, "
+                    "'{}'::jsonb, repeat('2', 64)) RETURNING id"
+                ),
+                {"character_uid": character_uid},
+            )
+            .scalars()
+            .all()
+        )
+        chapter_version_ids = (
+            conn.execute(
+                sa.text(
+                    "INSERT INTO content.chapter_versions "
+                    "(chapter_uid, revision, source_chapter_revision, number, title, goal, "
+                    "turn_limit, entry_stage, kernel_ready, payload, payload_hash) VALUES "
+                    "(:chapter_uid, 'chapter-v1', 'source-v1', 1, 'Chapter', 'Goal', 5, "
+                    "'ENTRY', true, '{}'::jsonb, repeat('3', 64)), "
+                    "(:chapter_uid, 'chapter-v2', 'source-v2', 2, 'Chapter', 'Goal', 5, "
+                    "'ENTRY', true, '{}'::jsonb, repeat('4', 64)) RETURNING id"
+                ),
+                {"chapter_uid": chapter_uid},
+            )
+            .scalars()
+            .all()
+        )
+        profile_version_ids = (
+            conn.execute(
+                sa.text(
+                    "INSERT INTO content.generation_profile_versions "
+                    "(revision, payload, payload_hash) VALUES "
+                    "('profile-v1', '{}'::jsonb, repeat('5', 64)), "
+                    "('profile-v2', '{}'::jsonb, repeat('6', 64)) RETURNING id"
+                )
+            )
+            .scalars()
+            .all()
+        )
+        conn.execute(
+            sa.text(
+                "INSERT INTO content.content_releases (id, manifest_hash) VALUES "
+                "('release-one', repeat('7', 64)), ('release-two', repeat('8', 64))"
+            )
+        )
+        conn.execute(
+            sa.text(
+                "INSERT INTO content.release_characters "
+                "(release_id, character_uid, character_version_id, display_order) VALUES "
+                "('release-one', :character_uid, :character_v1, 1), "
+                "('release-two', :character_uid, :character_v2, 2)"
+            ),
+            {
+                "character_uid": character_uid,
+                "character_v1": character_version_ids[0],
+                "character_v2": character_version_ids[1],
+            },
+        )
+        conn.execute(
+            sa.text(
+                "INSERT INTO content.release_chapters "
+                "(release_id, character_uid, chapter_uid, chapter_version_id, "
+                "generation_profile_version_id, number) VALUES "
+                "('release-one', :character_uid, :chapter_uid, :chapter_v1, :profile_v1, 1), "
+                "('release-two', :character_uid, :chapter_uid, :chapter_v2, :profile_v2, 2)"
+            ),
+            {
+                "character_uid": character_uid,
+                "chapter_uid": chapter_uid,
+                "chapter_v1": chapter_version_ids[0],
+                "chapter_v2": chapter_version_ids[1],
+                "profile_v1": profile_version_ids[0],
+                "profile_v2": profile_version_ids[1],
+            },
+        )
+        conn.execute(
+            sa.text(
+                "INSERT INTO runtime.quest_playthroughs "
+                "(id, user_id, character_uid, content_release_id) VALUES "
+                "('playthrough', 'user', :character_uid, 'release-one')"
+            ),
+            {"character_uid": character_uid},
+        )
+        conn.execute(
+            sa.text(
+                "INSERT INTO runtime.chapter_runs "
+                "(id, playthrough_id, content_release_id, chapter_uid, status, "
+                "completed_at) VALUES "
+                "('run-valid', 'playthrough', 'release-one', :chapter_uid, "
+                "'COMPLETED', now()), "
+                "('run-mixed-character', 'playthrough', 'release-one', :chapter_uid, "
+                "'COMPLETED', now()), "
+                "('run-mixed-chapter', 'playthrough', 'release-one', :chapter_uid, "
+                "'ACTIVE', NULL)"
+            ),
+            {"chapter_uid": chapter_uid},
+        )
+        conn.execute(
+            sa.text(
+                "INSERT INTO runtime.run_content_snapshots "
+                "(run_id, release_id, character_uid, chapter_uid, character_version_id, "
+                "chapter_version_id, generation_profile_version_id) VALUES "
+                "('run-valid', 'release-one', :character_uid, :chapter_uid, "
+                ":character_v1, :chapter_v1, :profile_v1)"
+            ),
+            {
+                "character_uid": character_uid,
+                "chapter_uid": chapter_uid,
+                "character_v1": character_version_ids[0],
+                "chapter_v1": chapter_version_ids[0],
+                "profile_v1": profile_version_ids[0],
+            },
+        )
+
+        with pytest.raises(sa.exc.IntegrityError) as character_error:
+            with conn.begin_nested():
+                conn.execute(
+                    sa.text(
+                        "INSERT INTO runtime.run_content_snapshots "
+                        "(run_id, release_id, character_uid, chapter_uid, "
+                        "character_version_id, chapter_version_id, "
+                        "generation_profile_version_id) VALUES "
+                        "('run-mixed-character', 'release-one', :character_uid, "
+                        ":chapter_uid, :character_v2, :chapter_v1, :profile_v1)"
+                    ),
+                    {
+                        "character_uid": character_uid,
+                        "chapter_uid": chapter_uid,
+                        "character_v2": character_version_ids[1],
+                        "chapter_v1": chapter_version_ids[0],
+                        "profile_v1": profile_version_ids[0],
+                    },
+                )
+        assert character_error.value.orig.diag.constraint_name == (
+            "fk_run_content_snapshots_character_membership"
+        )
+
+        with pytest.raises(sa.exc.IntegrityError) as chapter_error:
+            with conn.begin_nested():
+                conn.execute(
+                    sa.text(
+                        "INSERT INTO runtime.run_content_snapshots "
+                        "(run_id, release_id, character_uid, chapter_uid, "
+                        "character_version_id, chapter_version_id, "
+                        "generation_profile_version_id) VALUES "
+                        "('run-mixed-chapter', 'release-one', :character_uid, "
+                        ":chapter_uid, :character_v1, :chapter_v2, :profile_v2)"
+                    ),
+                    {
+                        "character_uid": character_uid,
+                        "chapter_uid": chapter_uid,
+                        "character_v1": character_version_ids[0],
+                        "chapter_v2": chapter_version_ids[1],
+                        "profile_v2": profile_version_ids[1],
+                    },
+                )
+        assert chapter_error.value.orig.diag.constraint_name == (
+            "fk_run_content_snapshots_chapter_membership"
+        )
 
 
 def test_fresh_head_stamps_the_single_initial_revision(fresh_database) -> None:
