@@ -63,6 +63,13 @@ quest_playthroughs = sa.Table(
         "(status <> 'COMPLETED' AND completed_at IS NULL)",
         name="ck_quest_playthroughs_completion",
     ),
+    sa.ForeignKeyConstraint(
+        ["content_release_id"],
+        ["content.content_releases.id"],
+        name="fk_quest_playthroughs_content_release",
+        ondelete="RESTRICT",
+        use_alter=True,
+    ),
     sa.UniqueConstraint("id", "content_release_id", name="uq_quest_playthroughs_id_release"),
     # (user_id, character_uid) 비유니크: 같은 캐릭터 재도전 계보 허용
     sa.Index(
@@ -145,61 +152,52 @@ chapter_runs = sa.Table(
     ),
 )
 
-run_content_pins = sa.Table(
-    "run_content_pins",
+run_content_snapshots = sa.Table(
+    "run_content_snapshots",
     metadata,
-    sa.Column(
-        "run_id",
-        sa.Text,
-        primary_key=True,
-    ),
+    sa.Column("run_id", sa.Text, nullable=False),
     sa.Column("release_id", sa.Text, nullable=False),
-    sa.Column("slot", sa.Text, primary_key=True),
-    sa.Column("kind", sa.Text, nullable=False),
-    sa.Column("revision", sa.Text, nullable=False),
+    sa.Column("character_uid", sa.Uuid(as_uuid=True), nullable=False),
+    sa.Column("chapter_uid", sa.Uuid(as_uuid=True), nullable=False),
+    sa.Column("character_version_id", sa.BigInteger, nullable=False),
+    sa.Column("chapter_version_id", sa.BigInteger, nullable=False),
+    sa.Column("generation_profile_version_id", sa.BigInteger, nullable=False),
+    sa.PrimaryKeyConstraint("run_id", name="pk_runtime_run_content_snapshots"),
     sa.ForeignKeyConstraint(
         ["run_id", "release_id"],
         ["runtime.chapter_runs.id", "runtime.chapter_runs.content_release_id"],
-        name="fk_run_content_pins_run_release",
+        name="fk_run_content_snapshots_run_release",
         ondelete="CASCADE",
     ),
-    # Cross-schema release-definition and slot-kind FKs are installed by migration.
-    sa.Index("idx_run_content_pins_definition", "release_id", "kind", "revision"),
-)
-
-run_generation_pins = sa.Table(
-    "run_generation_pins",
-    metadata,
-    sa.Column(
-        "run_id",
-        sa.Text,
-        sa.ForeignKey("runtime.chapter_runs.id", ondelete="CASCADE"),
-        primary_key=True,
-    ),
-    sa.Column("role", sa.Text, primary_key=True),
-    sa.Column("prompt_version", sa.Text, nullable=False),
-    sa.Column("response_schema_version", sa.Text, nullable=False),
-    sa.Column("validator_rule_set_version", sa.Text),
-    sa.Column("model_config_slot", sa.Text, nullable=False),
     sa.ForeignKeyConstraint(
-        ["run_id", "model_config_slot"],
-        ["runtime.run_content_pins.run_id", "runtime.run_content_pins.slot"],
-        name="fk_run_generation_pins_model_slot",
-        ondelete="CASCADE",
+        ["release_id", "character_uid", "character_version_id"],
+        [
+            "content.release_characters.release_id",
+            "content.release_characters.character_uid",
+            "content.release_characters.character_version_id",
+        ],
+        name="fk_run_content_snapshots_character_membership",
+        ondelete="RESTRICT",
+        use_alter=True,
     ),
-    sa.CheckConstraint(
-        "role IN ('dialogue','assessor','final')", name="ck_run_generation_pins_role"
-    ),
-    sa.CheckConstraint(
-        "(role = 'dialogue' AND model_config_slot = 'dialogue_model_config') OR "
-        "(role = 'assessor' AND model_config_slot = 'assessor_model_config') OR "
-        "(role = 'final' AND model_config_slot = 'final_model_config')",
-        name="ck_run_generation_pins_model_slot",
-    ),
-    sa.CheckConstraint(
-        "(role = 'assessor' AND validator_rule_set_version IS NOT NULL) OR "
-        "(role <> 'assessor' AND validator_rule_set_version IS NULL)",
-        name="ck_run_generation_pins_rule_set",
+    sa.ForeignKeyConstraint(
+        [
+            "release_id",
+            "character_uid",
+            "chapter_uid",
+            "chapter_version_id",
+            "generation_profile_version_id",
+        ],
+        [
+            "content.release_chapters.release_id",
+            "content.release_chapters.character_uid",
+            "content.release_chapters.chapter_uid",
+            "content.release_chapters.chapter_version_id",
+            "content.release_chapters.generation_profile_version_id",
+        ],
+        name="fk_run_content_snapshots_chapter_membership",
+        ondelete="RESTRICT",
+        use_alter=True,
     ),
 )
 
