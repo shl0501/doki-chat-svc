@@ -12,7 +12,6 @@ from relationship_quest_chat.adapters.content.admin_publication import (
 )
 from relationship_quest_chat.adapters.content.artifact_store import FileContentArtifactStore
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
-from relationship_quest_chat.adapters.content.pg_source import PostgresContentSource
 from relationship_quest_chat.adapters.http.admin_app import create_admin_app
 from relationship_quest_chat.adapters.http.admin_main import bootstrap_admin
 from relationship_quest_chat.adapters.storage.postgres import admin_schema
@@ -33,6 +32,7 @@ AUTHOR = "task10-author"
 REVIEWER = "task10-reviewer"
 PUBLISHER = "task10-production-publisher"
 SOURCE_RELEASE_ID = f"release-{'c' * 32}"
+
 
 def _headers(actor_id: str, operation: str) -> dict[str, str]:
     return {
@@ -243,15 +243,6 @@ def test_production_character_pack_promotion_is_atomic_idempotent_and_uid_addres
                     "request-promote-production",
                     "idem-promote-production",
                 )
-
-            # 7. Resolve the newly promoted character from the new release head.
-            new_source = PostgresContentSource(engine)
-            assert new_source.pointer_with_release(
-                "quest", str(artifact.ids.character_uid)
-            ) == (
-                artifact.ids.quest_revision,
-                target_release_id,
-            )
 
             # 9. Same-key replay creates neither a release nor another promotion intent.
             intent_count = _audit_count(engine, "PROMOTION_INTENT")

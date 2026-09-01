@@ -10,8 +10,6 @@ import pytest
 
 from relationship_quest_chat.content_cli.__main__ import EXIT_MISCONFIGURED, main
 from tests.content_fixtures import (
-    FIXTURE_DEFINITION_COUNT,
-    build_fixture_data_tree,
     write_json,
 )
 from tests.test_content_bump import (
@@ -34,6 +32,7 @@ def test_console_script_is_registered() -> None:
 
 def test_missing_database_url_exits_misconfigured(monkeypatch, capsys, tmp_path: Path) -> None:
     monkeypatch.delenv("RQC_DATABASE_URL", raising=False)
+    monkeypatch.delenv("RQC_CONTENT_DATABASE_URL", raising=False)
 
     assert main(["publish", "--data-dir", str(tmp_path)]) == EXIT_MISCONFIGURED
     assert "RQC_DATABASE_URL" in capsys.readouterr().err
@@ -263,17 +262,23 @@ def test_bump_rejects_a_malformed_name_argument_without_a_traceback(
 @pytest.mark.pg
 def test_publish_then_verify_round_trip(pg_content_clean, capsys, tmp_path: Path) -> None:
     url = os.environ["RQC_DATABASE_URL"]
-    data_dir = build_fixture_data_tree(tmp_path)
+    data_dir = DATA
 
     assert main(["publish", "--database-url", url, "--data-dir", str(data_dir)]) == 0
     report = json.loads(capsys.readouterr().out)
     assert report["releaseId"].startswith("release-")
-    assert report | {"releaseId": None} == {
-        "releaseId": None,
-        "created": FIXTURE_DEFINITION_COUNT,
-        "unchanged": 0,
-        "pointersUpdated": 4,
+    assert set(report) == {
+        "releaseId",
+        "releaseCreated",
+        "versionsCreated",
+        "versionsReused",
+        "characters",
+        "chapters",
     }
+    assert report["releaseCreated"] is True
+    assert report["versionsCreated"] == 35
+    assert report["versionsReused"] == 0
+    assert (report["characters"], report["chapters"]) == (5, 15)
 
     assert main(["verify", "--database-url", url, "--data-dir", str(data_dir)]) == 0
     assert json.loads(capsys.readouterr().out) == {"driftCount": 0, "drift": []}
@@ -284,18 +289,18 @@ def test_verify_exits_one_when_nothing_is_published(
     pg_content_clean, capsys, tmp_path: Path
 ) -> None:
     url = os.environ["RQC_DATABASE_URL"]
-    data_dir = build_fixture_data_tree(tmp_path)
+    data_dir = DATA
 
     assert main(["verify", "--database-url", url, "--data-dir", str(data_dir)]) == 1
     payload = json.loads(capsys.readouterr().out)
-    assert payload["driftCount"] == FIXTURE_DEFINITION_COUNT
-    assert {item["reason"] for item in payload["drift"]} == {"missing_in_db"}
+    assert payload["driftCount"] == 1
+    assert payload["drift"] == [{"aggregate": "release", "owner": "head", "reason": "head_missing"}]
 
 
 @pytest.mark.pg
 def test_publish_reports_no_content_bodies(pg_content_clean, capsys, tmp_path: Path) -> None:
     url = os.environ["RQC_DATABASE_URL"]
-    data_dir = build_fixture_data_tree(tmp_path)
+    data_dir = DATA
 
     main(["publish", "--database-url", url, "--data-dir", str(data_dir)])
 
@@ -306,15 +311,18 @@ def test_publish_reports_no_content_bodies(pg_content_clean, capsys, tmp_path: P
 @pytest.mark.pg
 def test_in_place_change_exits_one_with_a_message(pg_content_clean, capsys, tmp_path: Path) -> None:
     url = os.environ["RQC_DATABASE_URL"]
-    data_dir = build_fixture_data_tree(tmp_path)
+    data_dir = tmp_path / "data"
+    shutil.copytree(DATA, data_dir, ignore=shutil.ignore_patterns("evaluation", "evaluators"))
     main(["publish", "--database-url", url, "--data-dir", str(data_dir)])
     capsys.readouterr()
-    path = data_dir / "relationship_profiles" / "han-seoyun-first-meeting-r1.json"
+    path = data_dir / "personas" / "lee-seoyeon-r6.json"
     payload = json.loads(path.read_text(encoding="utf-8"))
-    payload["disclosureCeiling"] = "changed in place"
+    payload["displayName"] = "changed in place"
     from tests.content_fixtures import write_json
 
     write_json(path, payload)
 
     assert main(["publish", "--database-url", url, "--data-dir", str(data_dir)]) == 1
-    assert "changed in place" in capsys.readouterr().err
+    error = capsys.readouterr().err
+    assert "immutable character_versions changed" in error
+    assert "changed in place" not in error
