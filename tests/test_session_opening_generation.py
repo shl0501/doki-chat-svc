@@ -1,12 +1,10 @@
 from __future__ import annotations
 
 import asyncio
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.http.service import RunStore
 from relationship_quest_chat.adapters.storage.in_memory import InMemoryChapterRunRepository
 from relationship_quest_chat.application.chapter_generation import (
@@ -34,7 +32,6 @@ from tests.content_contracts import (
 _OPENING = "여기 처음 와봐."
 _USER = "안녕, 오늘 날씨 좋다."
 _CHARACTER = "응, 바람 좋다."
-_DATA = Path(__file__).resolve().parents[1] / "data"
 
 
 def _fresh() -> tuple[ChapterRuntime, object]:
@@ -173,13 +170,28 @@ class _OpeningPipelineFactory:
         return self.pipeline
 
 
+class _TypedOpeningTextGenerator(PipelineTextGenerator):
+    """Keep this Task 6 opening test on typed persisted content.
+
+    The production worker's full conversion is Task 7; this focused test exercises
+    opening prompt behavior without reintroducing its legacy generic-content lookup.
+    """
+
+    def _prepare(self, job):
+        persisted = self._repository.load_run(job.run_id)
+        archives = self._prior_archives(persisted)
+        pipeline = self._pipeline_factory.make(
+            content=persisted.content,
+            prior_archives=archives,
+        )
+        return persisted, archives, pipeline, persisted.content.character.persona
+
+
 def _opening_text_generator(pipeline):
-    source = FileContentSource(_DATA)
-    repository = InMemoryChapterRunRepository(content_source=source)
+    repository = InMemoryChapterRunRepository()
     factory = _OpeningPipelineFactory(pipeline)
     RunStore(
         pipeline_factory=factory,
-        content_source=source,
         repository=repository,
         generated_session_opening_enabled=True,
     ).create(
@@ -187,10 +199,9 @@ def _opening_text_generator(pipeline):
         chapter_uid=ACTIVE_CH1_UID,
         run_id="run_opening_pipeline",
     )
-    generator = PipelineTextGenerator(
+    generator = _TypedOpeningTextGenerator(
         repository,
         factory,
-        source,
     )
     job = GenerationJob(
         job_id="job_opening_pipeline",

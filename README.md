@@ -14,8 +14,9 @@ Inline controls are `RQC_INLINE_GENERATION_MAX_IN_FLIGHT=8`,
 `RQC_INLINE_GENERATION_WAIT_TIMEOUT_SECONDS=0.25`, and
 `RQC_INLINE_DB_MAX_CONCURRENCY=8`. `RQC_WORKER_LEASE_SECONDS` must exceed
 `RQC_PROVIDER_TIMEOUT_SECONDS`. Presentation uses the existing bounded worker attempt/backoff
-settings plus `RQC_PRESENTATION_LIVE_CHANNEL_TTL_SECONDS=30`. Activate only after migration 0016,
-worker-mode claim fencing, presentation-worker readiness, and focused canary checks. Roll back by
+settings plus `RQC_PRESENTATION_LIVE_CHANNEL_TTL_SECONDS=30`. Activate only after the
+`0001_initial_schema` Aggregate baseline/head, worker-mode claim fencing, presentation-worker
+readiness, and focused canary checks. Roll back by
 setting `GENERATION_EXECUTION_MODE=worker`; already-started attempts retain their stored mode.
 Provider failures use stable codes: `PROVIDER_UNCONFIGURED` and
 `PROVIDER_REQUEST_REJECTED` are permanent; `PROVIDER_TIMEOUT`,
@@ -78,9 +79,9 @@ api는 swagger 로 보면 됩니다. 그게 현행이에요.
 
 | 역할 | 커맨드 | 하는 일 |
 |---|---|---|
-| migrate | `alembic upgrade head` | DDL만. 지금 head는 `0020_uid_runtime_identity` |
+| migrate | `alembic upgrade head` | DDL만. 지금 head는 `0001_initial_schema` |
 | Admin grant | `relationship-quest-admin-grant` | migration owner가 Admin DML/default privilege를 멱등 부여 |
-| content | `relationship-quest-content publish && verify` | git `data/` → DB pointer |
+| content | `relationship-quest-content publish && verify` | git `data/` → 불변 Aggregate release |
 | private Admin API | `relationship-quest-admin-api` | Draft·review·promotion·RBAC·audit |
 | API | `relationship-quest-chat-api` | 카탈로그·세션·202 접수·SSE replay·동기 finalize |
 | assessment-worker | `relationship-quest-assessment-worker` | `assessment_jobs` outbox |
@@ -191,15 +192,15 @@ bounded internal operations snapshot, restore smoke, canary/load 도구와 alert
 | 단계 | 상태 |
 |---|---|
 | 이미지 한 digest, 여덟 역할 | compose에 고정. `data/` 포함 |
-| 빈 DB → `alembic upgrade head` | `0001`…`0019`. 손 DDL 없음 |
+| 빈 DB → `alembic upgrade head` | `0001_initial_schema`. 손 DDL 없음 |
 | 그다음 `publish && verify` | UID-key ACTIVE Quest 5개: 이서연 `lee-seoyeon-quest-v5` · 이하은 `lee-haeun-quest-v5` · 한소민 `han-somin-quest-v5` · 박세라 `park-sera-quest-v6` · 서지안 `seo-jian-quest-v6` |
 | migration 뒤 Admin grant | 별도 Admin role에 schema/table/sequence/default privilege 부여 |
 | API는 기동 때 migrate/publish 안 함 | replica 동시 DDL 방지 |
-| `/live` vs `/ready` | ready는 DB·head·ACTIVE quest·클로저 키. 캐릭터 이름/slug 하드코딩 없음 |
+| `/live` vs `/ready` | ready는 DB·`0001_initial_schema`·비어 있지 않은 release character/chapter membership. model credential은 worker check 소유 |
 | 프로덕션 config 거부 | DB, trusted-header, internal token, enqueue, provider 키, `RQC_TEXT_ONLY_BETA=true` |
 | local safety | input enqueue 전과 generated output commit 전 deterministic policy. 추가 provider call 없음 |
 | 운영 관측 | redacted `rqc-ops-event-v1`, internal-auth `GET /internal/operations`, alert runbook |
-| 복구 계약 | local restore pin fingerprint + content verify; managed PITR은 별도 operator 증거 필수 |
+| 복구 계약 | local restore run snapshot fingerprint + open-run snapshot completeness + content verify; managed PITR은 별도 operator 증거 필수 |
 | 용량 | K=8, generation 2CPU/1G. 측정된 한도가 아님 |
 | 롤백 runbook | digest 고정, PITR, 정확한 rollout 중단 threshold |
 
@@ -210,13 +211,13 @@ migrate + publish**가 같은 일을 한다.
 
 - 내부 계약: 202 + `GET /events`, `clientMessageId` 필수, 공개 상태 3개
 - 대화하기: `GET /v1/characters/{characterUid}` → 챕터 3장
-- 팩: 친해지기 / 썸타기 / 고백하기. ACTIVE pointer와 runtime 정체성은 canonical character UID다.
+- 팩: 친해지기 / 썸타기 / 고백하기. release membership과 runtime 정체성은 canonical character UID와 chapter UID다.
   character/chapter slug 누락·중복·변경은 조회·정렬·prompt·gate에 영향을 주지 않는다
 - 세션 오프닝 `turnNo: 0` 고정 인사
 - 첫 만남 `meetingContext`: 소개/우연 전제는 각 ACTIVE 챕터 정의의 authored
   `meetingContexts`가 소유한다. 캐릭터 이름이나 slug에서 추론하지 않는다
 - 챕터 종료: `POST /finalize`만. 일반 채팅 문장으로는 안 닫힘
-- run pin: publish해도 진행 중 대화는 안 바뀜
+- run snapshot: publish/head 변경 뒤에도 진행 중 대화는 `runtime.run_content_snapshots`의 typed bundle을 계속 사용
 
 플랫폼이 헤더만 맞추면 카탈로그·세션·턴 접수는 시험할 수 있다.
 
@@ -359,10 +360,11 @@ uv run relationship-quest-presentation-worker
 워커 없이 API만이면 `RQC_ASSESSMENT_MODE=inline`이다. enqueue인데 DB가 없으면
 기동을 거부한다(인라인으로 조용히 강등하지 않음).
 
-URL이 있으면 콘텐츠는 DB pointer, run은 PostgreSQL이다. `publish`는 git `data/`
-전체를 투영한다. 왕다경만 따로 INSERT하지 않는다. 이미 발행된 revision 본문을
-고치면 전체 중단한다. 내용을 바꾸려면 새 revision을 만든다. 반영은 카탈로그와
-**이후 새 run**이다. 진행 중 run은 생성 때 pin을 유지한다.
+URL이 있으면 API와 worker는 PostgreSQL의 Aggregate release와 run snapshot만 읽는다.
+`publish`는 git `data/` 전체를 세 불변 version과 release membership으로 컴파일한다.
+왕다경만 따로 INSERT하지 않는다. 이미 발행된 version payload를 고치면 전체 중단한다.
+내용을 바꾸려면 새 revision을 저작해 새 release를 발행한다. 새 head는 카탈로그와
+**이후 새 run**에만 적용되고 진행 중 run은 `runtime.run_content_snapshots`를 유지한다.
 
 재기동 가능한 로컬 inline 구성은 비밀값이 없는 `compose.inline.env`에 고정되어 있다. 실제 provider
 키가 든 `.env`를 먼저 읽고 inline 프로필을 나중에 읽어 운영값을 확정한다.
@@ -389,7 +391,7 @@ docker compose --env-file .env --env-file compose.inline.env \
 로컬 override에서만 쓴다. `down -v`가 로컬 Compose DB 볼륨을 지우므로 그 안의 run,
 정산, 발행 콘텐츠는 전부 사라진다. 확인 절차도 유예도 없다 — 로컬 전용이라 그렇다.
 **먼저 지금 체크아웃을 `RQC_CHAT_IMAGE` 태그로 빌드한다.** 안 그러면 새 빈 DB에 옛 이미지의
-`alembic upgrade head`가 붙어 head가 `0020_uid_runtime_identity`에 닿지 않는다.
+`alembic upgrade head`가 붙어 head가 `0001_initial_schema`에 닿지 않는다.
 
 ```bash
 docker build -f docker/chat-svc.Dockerfile -t relationship-quest-chat:local .
@@ -409,27 +411,34 @@ API/워커 정지를 요구하는 `scripts/chat_canary_reset.py`를 쓴다. prod
 ## 콘텐츠
 
 저작 정본은 git `data/`의 **이름 붙은 JSON revision**이다. 파이썬
-`first_meeting_contract()` / `module_registry`가 제품 정본이 아니다.
+`first_meeting_contract()` / `module_registry`가 제품 정본이 아니다. api-svc가 캐릭터와
+챕터 UID의 원장이며 chat-svc는 발행 콘텐츠를 그 UID로 찾기 위한 local projection만 가진다.
 
-배포에서 `RQC_DATABASE_URL`이 있으면 서버는 `data/`를 열지 않는다.
-`publish`가 같은 JSON을 PostgreSQL `content_definitions`에 넣고, quest
-**pointer**만 “지금 이 캐릭터의 플레이북”을 가리킨다. URL이 없으면 로컬/테스트가
-`data/`를 직접 읽는다. 파서가 같다.
+배포에서 `RQC_DATABASE_URL`이 있으면 API와 worker는 `data/`를 열지 않는다. publisher가
+저작 트리를 Character, Chapter, Generation Profile의 불변 Aggregate version으로 컴파일하고
+release membership과 head를 원자적으로 저장한다. 파일 source와 resolver는 authoring,
+compiler, golden/unit-test 경계에만 남는다.
 
 ```text
 git data/*.json
   → relationship-quest-content publish
-  → DB content_definitions (불변 본문)
-     DB content_pointers   (quest: characterUid → quest revision)
+  → content.{character,chapter,generation_profile}_versions
+  → content.release_characters / content.release_chapters
+  → content.content_release_head
 
 POST 세션
-  → pointer로 현재 quest revision을 고른 뒤
-  → 그 revision 클로저를 run pin에 고정
+  → 새 playthrough는 current release, 기존 ACTIVE playthrough는 고정 release 선택
+  → runtime.run_content_snapshots 한 행에 세 version ID 고정
 ```
 
-이미 열린 run은 pointer를 다시 보지 않는다. publish는 카탈로그와 **이후 새
-run**만 바꾼다. 발행된 revision 본문을 제자리 수정하면 publish가 전체 중단한다.
-고치려면 새 파일을 만든다.
+이미 열린 run과 worker는 current release head를 다시 보지 않는다. publish는 카탈로그와
+**이후 새 run**만 바꾼다. 같은 version key의 payload를 제자리 수정하면 publish가 전체
+transaction을 중단한다. 고치려면 새 revision을 발행한다.
+
+배포 순서는 **migrate → publish → serve**다. 첫 배포 전 직접 전환이므로 기존 DB는
+in-place upgrade 대상이 아니라 reset 대상이다. 실제 개발·스테이징 reset과 최초 publish는
+대상 환경을 확인하고 별도 승인 후 수행한다. 네 model-config override는 publish 시
+Generation Profile에 고정되며 runtime hot override가 아니다.
 
 | kind | 디렉터리 | 파일명 = revision |
 |---|---|---|
@@ -440,7 +449,7 @@ run**만 바꾼다. 발행된 revision 본문을 제자리 수정하면 publish�
 | split_prompt_bundle | `data/split_prompt_bundles/` | writer/assessor/final 문안 |
 | activity | `data/activities/` | 지금 `musical-v1`, `photo-v1` |
 | quest | `data/quests/` | 캐릭터 = 챕터 3장의 순서 |
-| pointer | `data/pointers/content-pointers-v1.json` | character UID → 현재 quest |
+| authoring selection manifest | `data/pointers/content-pointers-v1.json` | compiler가 포함할 ACTIVE quest를 UID로 선택 |
 
 복제 뼈대는 왕다경 팩(`wang-dagyeong-quest-v4`와 `data/chapter_definitions/wang-*.json`)과
 [`docs/character-authoring/r5-templates/`](docs/character-authoring/r5-templates/)다.
@@ -450,7 +459,8 @@ run**만 바꾼다. 발행된 revision 본문을 제자리 수정하면 publish�
 
 ### 캐릭터 만들기
 
-코드에 캐릭터를 등록하지 않는다. JSON만 추가하고 pointer를 옮긴다.
+코드에 캐릭터를 등록하지 않는다. JSON과 authoring selection manifest를 갱신한 뒤 새
+Aggregate release를 발행한다.
 
 1. **persona** — r5 스키마. 템플릿
    `docs/character-authoring/r5-templates/personas/authoring-template-r1.json`을
@@ -469,9 +479,10 @@ run**만 바꾼다. 발행된 revision 본문을 제자리 수정하면 publish�
    `schemaVersion: character-quest-v4`, `characterUid`, `personaRevision`,
    `chapters[]`의 `chapterUid` + `chapterRevision` + `profileRevision`을 쓴다.
    배열 순서가 선행 챕터다.
-5. **pointer** — `data/pointers/content-pointers-v1.json`에
+5. **authoring selection manifest** — `data/pointers/content-pointers-v1.json`에
    `{ "kind": "quest", "key": "<characterUid>", "state": "ACTIVE", "revision": "<questRevision>" }`.
-   `chapter_asset` pointer는 넣지 않는다. 자산 revision은 definition이 직접 pin한다.
+   이 파일은 compiler 입력을 고르는 Git 저작 manifest이며 runtime DB pointer가 아니다.
+   `chapter_asset` 항목은 넣지 않는다. 자산 revision은 definition이 직접 참조한다.
 6. **검증**
    ```bash
    uv run relationship-quest-content pack-validate \
@@ -484,8 +495,9 @@ run**만 바꾼다. 발행된 revision 본문을 제자리 수정하면 publish�
    RQC_CONTENT_DATABASE_URL='<environment publisher DSN>' \
      uv run relationship-quest-content verify --data-dir data
    ```
-   새 quest pointer는 이후 새 세션에 적용된다. 이미 열린 run은 기존 release와
-   definition revision의 exact pin을 그대로 유지한다. 현재 publisher가 지원하는
+   publisher가 manifest를 컴파일해 새 release membership/head를 만든 뒤 이후 새 세션이
+   그 release를 선택한다. 이미 열린 run은 기존 release의 세 Aggregate version ID가 담긴
+   snapshot을 그대로 유지한다. 현재 publisher가 지원하는
    스키마·관계 단계·terminal action 범위 안의 팩은 이 순서로 승격하지만, 그 범위를
    확장하려면 먼저 코드를 배포해야 한다.
 
@@ -508,8 +520,9 @@ run**만 바꾼다. 발행된 revision 본문을 제자리 수정하면 publish�
 4. **profile** — `data/relationship_profiles/<id>-<slot>-rN.json`. persona revision·
    `chapterId`·`appliesToStage`가 definition과 맞아야 `validate_for`를 통과한다.
 5. **quest를 새 revision으로** — `chapters[i].chapterRevision` /
-   `profileRevision`만 바꾼 파일을 하나 더 만들고, pointer의 quest revision을
-   그 이름으로 옮긴다. 진행 중 run은 옛 quest pin을 유지한다.
+   `profileRevision`만 바꾼 파일을 하나 더 만들고 authoring selection manifest가 그
+   revision을 선택하게 한다. publish는 새 Aggregate release를 만들며 진행 중 run은 기존
+   `run_content_snapshots`를 유지한다.
 
 한서윤 게이트 숫자(meaningful 4 등)를 바꾸려면
 `data/chapter_definitions/first-meeting-cafe-han-musical-v2.json`을 고치지 말고

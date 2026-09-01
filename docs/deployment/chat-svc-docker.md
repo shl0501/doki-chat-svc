@@ -48,7 +48,8 @@ relationship-quest-content verify
 - `RQC_MIGRATION_DATABASE_URL`: DDL credential
 - `RQC_CONTENT_DATABASE_URL`: content publish credential
 - `RQC_INTERNAL_AUTH_TOKEN`: Platform API와 공유하는 service credential
-- 현재 release가 pin한 provider credential (`GEMINI_API_KEY` 등)
+- Generation Profile Aggregate가 참조하고 worker dependency check가 검증하는 provider credential
+  (`GEMINI_API_KEY` 등)
 - `RQC_ENV=production`, `RQC_AUTH_MODE=trusted-header`, `RQC_ASSESSMENT_MODE=enqueue`
 - `GENERATION_EXECUTION_MODE=worker|inline`과 inline admission 제한값. 미지정 시 worker가 기본이다
 - `RQC_TEXT_ONLY_BETA=true`: production limited beta 필수. base Compose는 fail-safe로 `true`를
@@ -177,7 +178,7 @@ chat-migrate(success)
 ```
 
 API/worker startup에서 migration이나 publish를 실행하면 안 된다. 여러 replica가 동시에 DDL 또는
-pointer 전환을 시도할 수 있기 때문이다.
+release publication을 시도할 수 있기 때문이다.
 
 Admin의 일반 production 순서는 **migration → grant → Admin**이다. `chat-admin-grant`는
 `relationship-quest-admin-grant`를 migration owner DSN으로 실행하고 decoded endpoint/database,
@@ -186,21 +187,13 @@ schema/table/sequence/default privilege 다섯 문장을 한 transaction으로 �
 non-zero 또는 owner 불일치이면 Admin
 API dependency가 닫힌다. 로그에는 bounded JSON audit만 남고 DSN/credential은 남지 않는다.
 
-**새 image를 올리기 전에 `alembic upgrade head`가 반드시 끝나 있어야 한다.** generation-worker의
-claim 질의가 `generation_jobs.tts_client_id`를 RETURNING 한다
-(`adapters/storage/postgres/repository.py`의 `_CLAIM_GENERATION_SQL`). 마이그레이션이 안 된 DB에
-새 worker를 붙이면 모든 claim이 실패한다.
+**새 image를 올리기 전에 `alembic upgrade head`가 반드시 끝나 있어야 한다.** 현재 direct
+cutover의 Alembic baseline/head는 `0001_initial_schema`다. 기존 번호별 migration에서 이 baseline으로
+이어 올리는 in-place upgrade는 지원하지 않으며, 기존 DB는 승인된 환경별 reset/PITR 절차를 따른다.
 
-**`0013_binary_chapter_outcome`에서는 반대 방향이 안전하지 않다.** `0011`의 additive 컬럼
-추가와 달리 `0013`은 `runtime.settlements`를 이름 바꾸고 좁힌다 — `hold_reason` →
-`failure_reason`, 체크 제약 `outcome IN ('PASS','FAIL')`. `0013` 이전 image는 아직
-`hold_reason`과 `HOLD` 결과를 쓰므로 `0013` 스키마에 붙이면 없는 컬럼을 읽고 제약이 거부하는
-값을 쓴다. 즉 **구 image + `0013` DB 조합은 호환되지 않는다.**
-
-따라서 이 릴리스의 rollback은 image만 되돌리는 것이 아니라 **옛 릴리스 전체**를 되돌리는
-것이다 — 그 시점 image digest와 같은 content tree(`data/`), 그리고 `0012` 시점 backup을
-함께 복원한다. migration downgrade는 rollback 수단이 아니다(`0013`의 downgrade도 빈
-`runtime.settlements`를 요구하며 운영 데이터를 되돌리지 못한다). 자세한 것은
+application rollback은 schema downgrade가 아니다. Aggregate schema와 호환되는 검증된 image
+digest로만 전환하고, 데이터 복구가 필요하면 같은 schema의 recovery point를 새 DB에 복원한다.
+자세한 것은
 [deploy/rollback runbook](../runbooks/chat-svc-deploy-rollback.md)과
 [backup/restore runbook](../runbooks/chat-db-backup-restore.md)이다.
 
@@ -217,8 +210,10 @@ curl --fail http://127.0.0.1:8010/live
 curl --fail http://127.0.0.1:8010/ready
 ```
 
-`/live`는 process만, `/ready`는 DB 연결·Alembic head·content head·provider configuration을
-확인하며 provider 호출은 하지 않는다. 두 probe는 internal network에서만 노출한다.
+`/live`는 process만 확인한다. `/ready`는 DB 연결, Alembic `0001_initial_schema` baseline/head,
+현재 release의 비어 있지 않은 `release_characters`·`release_chapters` membership을 확인하며
+provider를 호출하지 않는다. model credential/provider configuration은 각 worker의 non-mutating
+dependency check가 소유한다. 두 probe는 internal network에서만 노출한다.
 
 ```bash
 ./scripts/chat_compose_smoke.sh
@@ -242,8 +237,8 @@ Track B Admin은 이 limited beta의 runtime dependency가 아니다. Track B �
 지금 체크아웃을 `RQC_CHAT_IMAGE` 태그로 빌드한 뒤 Compose를 `down -v`로 내리고
 다시 올린다. `down -v`는 로컬 Compose 데이터베이스 볼륨을 지운다 — 그 안의 run,
 정산, 발행 콘텐츠는 복구되지 않는다. 로컬 override 전용이므로 확인 절차가 없다.
-빌드를 건너뛰면 새 빈 DB에 옛 이미지의 migrate 잡이 붙어 head가
-`0013_binary_chapter_outcome`에 닿지 않는다.
+빌드를 건너뛰면 새 빈 DB에 옛 이미지의 migrate 잡이 붙어 현재
+`0001_initial_schema` baseline/head와 맞지 않는다.
 
 ```bash
 export RQC_CHAT_IMAGE=relationship-quest-chat:local
@@ -293,9 +288,12 @@ uv run python scripts/chat_canary_reset.py --confirm-destructive-reset "$DATABAS
 
 `--confirm-destructive-reset` 값은 `RQC_DATABASE_URL`의 데이터베이스 이름과 정확히
 같아야 한다. 다르면 리셋하지 않는다. PostgreSQL 시스템 데이터베이스는 대상이 될 수
-없다. 리셋은 alembic head가 `0015_admin_control_plane`이고,
-`runtime.settlements`가 비었고, ACTIVE quest pointer가 있다는 불변식을 스스로
-검증한다. 끝난 뒤 API/워커를 다시 올리고 `/ready`를 확인한다.
+없다. 리셋은 Alembic head가 `0001_initial_schema`이고, publisher/compiler가 immutable
+`character_versions`·`chapter_versions`·`generation_profile_versions`를 만든 뒤 현재 release에
+비어 있지 않은 `release_characters`·`release_chapters` membership이 있으며
+`content_release_head`가 그 release를 가리키는지 검증한다. open run마다 완전한
+`run_content_snapshots`가 있어야 하고 `open_runs_without_snapshot=0`이어야 한다. 끝난 뒤
+API/워커를 다시 올리고 `/ready`를 확인한다.
 
 ### production (리셋 금지)
 

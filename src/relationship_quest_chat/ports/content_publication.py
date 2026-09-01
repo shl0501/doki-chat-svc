@@ -11,23 +11,19 @@ _RELEASE_ID = re.compile(r"release-[0-9a-f]{32}")
 _FINDING_KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 _VERIFICATION_KINDS = frozenset(
     {
-        "activity",
-        "chapter_asset",
-        "chapter_definition",
-        "model_config",
-        "persona",
-        "prompt_frame",
+        "release",
+        "character",
+        "chapter",
+        "generation_profile",
         "quest",
-        "relationship_profile",
-        "split_prompt_bundle",
     }
 )
 _VERIFICATION_REASONS = frozenset(
     {
         "hash_mismatch",
-        "missing_in_db",
-        "pointer_mismatch",
-        "undeclared_active_pointer",
+        "head_missing",
+        "version_missing",
+        "membership_mismatch",
     }
 )
 
@@ -45,17 +41,39 @@ class PublicationResult:
         _validate_release_id(self.release_id)
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(frozen=True, slots=True, init=False)
 class VerificationFinding:
-    kind: str
-    key: str
+    aggregate: str
+    owner: str
     reason: str
 
+    def __init__(
+        self,
+        aggregate: str | None = None,
+        owner: str | None = None,
+        reason: str = "",
+        *,
+        kind: str | None = None,
+        key: str | None = None,
+    ) -> None:
+        object.__setattr__(self, "aggregate", aggregate or kind or "")
+        object.__setattr__(self, "owner", owner or key or "")
+        object.__setattr__(self, "reason", reason)
+        self.__post_init__()
+
+    @property
+    def kind(self) -> str:
+        return self.aggregate
+
+    @property
+    def key(self) -> str:
+        return self.owner
+
     def __post_init__(self) -> None:
-        if self.kind not in _VERIFICATION_KINDS:
-            raise ValueError("verification finding kind is invalid")
-        if _FINDING_KEY.fullmatch(self.key) is None:
-            raise ValueError("verification finding key is invalid")
+        if self.aggregate not in _VERIFICATION_KINDS:
+            raise ValueError("verification finding aggregate is invalid")
+        if _FINDING_KEY.fullmatch(self.owner) is None:
+            raise ValueError("verification finding owner is invalid")
         if self.reason not in _VERIFICATION_REASONS:
             raise ValueError("verification finding reason is invalid")
 

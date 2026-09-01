@@ -12,7 +12,6 @@ from concurrent.futures import ThreadPoolExecutor
 import sqlalchemy as sa
 from alembic.util.exc import CommandError
 
-from relationship_quest_chat.adapters.content.pg_source import PostgresContentSource
 from relationship_quest_chat.adapters.draft_stream.postgres import PostgresDraftEventPublisher
 from relationship_quest_chat.adapters.llm.role_clients import EnvRoleClientFactory
 from relationship_quest_chat.adapters.outbound.tts import tts_client_for
@@ -74,8 +73,7 @@ def _check(settings: RuntimeSettings) -> int:
     engine: sa.Engine | None = None
     try:
         engine = build_postgres_engine(settings, role="runtime")
-        content_source = PostgresContentSource(engine)
-        _check_worker_dependencies(engine, content_source=content_source)
+        _check_worker_dependencies(engine)
         LOGGER.info("worker dependency check passed")
         return 0
     except (CommandError, RuntimeError, SettingsError, sa.exc.SQLAlchemyError) as exc:
@@ -88,18 +86,15 @@ def _check(settings: RuntimeSettings) -> int:
 
 async def _async_main(args: argparse.Namespace, settings: RuntimeSettings) -> int:
     engine = build_postgres_engine(settings, role="runtime")
-    content_source = PostgresContentSource(engine)
-    repository = PostgresChapterRunRepository(engine, content_source=content_source)
+    repository = PostgresChapterRunRepository(engine)
     draft_publisher = PostgresDraftEventPublisher(engine)
-    pipeline_factory = PipelineFactory(
-        EnvRoleClientFactory(content_source), content_source=content_source
-    )
+    pipeline_factory = PipelineFactory(EnvRoleClientFactory())
     poll_seconds = (
         args.poll_seconds if args.poll_seconds is not None else settings.worker_poll_seconds
     )
     worker = GenerationWorker(
         repository,
-        text=PipelineTextGenerator(repository, pipeline_factory, content_source),
+        text=PipelineTextGenerator(repository, pipeline_factory),
         tts=tts_client_for(
             base_url=settings.tts_base_url,
             api_token=settings.tts_internal_token or settings.internal_auth_token,

@@ -29,9 +29,6 @@ from datetime import UTC, datetime
 from threading import RLock
 from uuid import UUID, uuid4
 
-from relationship_quest_chat.adapters.storage.chapter_assets import (
-    resolve_run_chapter_runtime,
-)
 from relationship_quest_chat.adapters.storage.chapter_serde import (
     RunRows,
     snapshot_from_rows,
@@ -39,10 +36,7 @@ from relationship_quest_chat.adapters.storage.chapter_serde import (
 )
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
 from relationship_quest_chat.domain.chapter.snapshot import ChapterSnapshot
-from relationship_quest_chat.domain.content.run_pins import (
-    RunPinContractError,
-    validate_run_pin_contract,
-)
+from relationship_quest_chat.domain.content.aggregates import RunContentBundle
 from relationship_quest_chat.domain.turn_output import (
     GenerationAttemptDisposition,
     GenerationAttemptStart,
@@ -79,11 +73,10 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     StaleGenerationClaim,
     TurnSuperseded,
     UnknownRun,
+    validate_run_content_bundle,
 )
 from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
-
-# `PersistedRun.assessor_version`가 읽는 prompt_versions 역할 키.
-ASSESSOR_ROLE = "assessor"
+from relationship_quest_chat.ports.presentation_repository import PresentationRunContext
 
 # 한 계보에 하나만 존재할 수 있는 상태(스키마의 `uq_chapter_runs_open` 부분 유니크 인덱스).
 OPEN_STATUSES = frozenset({ChapterStatus.ACTIVE.value, ChapterStatus.RESOLVING.value})
@@ -149,13 +142,7 @@ class _StoredRun:
     voice_set: str | None
     user_display_name: str | None
     carryover_from_run_id: str | None
-    persona_revision: str
-    prompt_versions: dict[str, dict[str, str]]
-    model_configs: dict[str, str]
-    content_revisions: dict[str, str]
-    content_pin_version: int
-    content_release_id: str | None
-    generation_pins: dict[str, dict[str, object]]
+    content: RunContentBundle
     assessor_version: str
     state_version: int
     dialogue_turns: list[dict]
@@ -261,13 +248,6 @@ class _StoredPlaythrough:
     completed_at: datetime | None = None
 
 
-def _assessor_version(prompt_versions: Mapping[str, Mapping[str, str]]) -> str:
-    try:
-        return prompt_versions[ASSESSOR_ROLE]["version"]
-    except (KeyError, TypeError) as error:
-        raise ChapterRepositoryError("prompt_versions must pin the assessor role") from error
-
-
 def _plan_appends(stored: _StoredRun, before: RunRows, after: RunRows) -> dict[str, list[dict]]:
     """append 차분을 계산하고 전부 검증한다 — 여기서 예외가 나면 저장소는 그대로다."""
 
@@ -371,20 +351,12 @@ class InMemoryChapterRunRepository:
                 raise ChapterRepositoryError(f"run already exists: {new_run.run_id}")
             if initial_snapshot.run_id != new_run.run_id:
                 raise ChapterRepositoryError("initial snapshot belongs to another run")
-            assessor_version = (
-                str(new_run.generation_pins[ASSESSOR_ROLE]["prompt_version"])
-                if new_run.content_pin_version == 2
-                else _assessor_version(new_run.prompt_versions)
+            validate_run_content_bundle(
+                character_uid=new_run.character_uid,
+                chapter_uid=new_run.chapter_uid,
+                content=new_run.content,
             )
-            try:
-                validate_run_pin_contract(
-                    content_pin_version=new_run.content_pin_version,
-                    content_release_id=new_run.content_release_id,
-                    content_revisions=new_run.content_revisions,
-                    generation_pins=new_run.generation_pins,
-                )
-            except RunPinContractError as error:
-                raise ChapterRepositoryError(str(error)) from error
+            assessor_version = new_run.content.chapter.prompt_bundle.assessment.prompt_version
             session = self._sessions.get(new_run.quest_session_id)
             owner_character = (new_run.user_id, new_run.character_uid)
             if new_run.new_quest_session:
@@ -406,7 +378,7 @@ class InMemoryChapterRunRepository:
             ) != (
                 new_run.user_id,
                 new_run.character_uid,
-                new_run.content_release_id,
+                new_run.content.ref.release_id,
             ):
                 raise ChapterRepositoryError("quest session belongs to another lineage")
             elif session.status != "ACTIVE":
@@ -423,7 +395,7 @@ class InMemoryChapterRunRepository:
                 _StoredPlaythrough(
                     user_id=new_run.user_id,
                     character_uid=new_run.character_uid,
-                    content_release_id=new_run.content_release_id,
+                    content_release_id=new_run.content.ref.release_id,
                     created_at=now,
                     last_activity_at=now,
                 )
@@ -440,15 +412,7 @@ class InMemoryChapterRunRepository:
                 voice_set=new_run.voice_set,
                 user_display_name=new_run.user_display_name,
                 carryover_from_run_id=new_run.carryover_from_run_id,
-                persona_revision=new_run.persona_revision,
-                prompt_versions={
-                    role: dict(pins) for role, pins in new_run.prompt_versions.items()
-                },
-                model_configs=dict(new_run.model_configs),
-                content_revisions=dict(new_run.content_revisions),
-                content_pin_version=new_run.content_pin_version,
-                content_release_id=new_run.content_release_id,
-                generation_pins={role: dict(pin) for role, pin in new_run.generation_pins.items()},
+                content=new_run.content,
                 assessor_version=assessor_version,
                 state_version=0,
                 dialogue_turns=list(rows.dialogue_turns),
@@ -479,6 +443,27 @@ class InMemoryChapterRunRepository:
             if run is None or (user_id is not None and run.user_id != user_id):
                 raise UnknownRun(f"unknown run: {run_id}")
             return self._persisted(run_id, run)
+
+    def load_presentation_context(self, run_id: str) -> PresentationRunContext:
+        with self._lock:
+            run = self._runs.get(run_id)
+            if run is None:
+                raise UnknownRun(f"unknown run: {run_id}")
+            transcript: list[dict[str, str]] = []
+            opening = run.run_fields.get("opening_dialogue")
+            if opening:
+                transcript.append({"role": "character", "text": opening})
+            for turn in run.dialogue_turns:
+                transcript.append({"role": "user", "text": turn["user_message"]})
+                transcript.append(
+                    {"role": "character", "text": turn["character_dialogue"]}
+                )
+            return PresentationRunContext(
+                character_uid=run.character_uid,
+                user_id=run.user_id,
+                voice_set=run.voice_set,
+                transcript=tuple(transcript),
+            )
 
     def list_runs(self, *, user_id: str, character_uid: UUID) -> tuple[PersistedRun, ...]:
         _require_uuid(character_uid, "character_uid")
@@ -1933,15 +1918,6 @@ class InMemoryChapterRunRepository:
     # -- 내부 -------------------------------------------------------------
 
     def _persisted(self, run_id: str, run: _StoredRun) -> PersistedRun:
-        chapter_runtime = resolve_run_chapter_runtime(
-            self._content_source,
-            chapter_uid=run.chapter_uid,
-            chapter_key=run.chapter_key,
-            content_revisions=run.content_revisions,
-            content_pin_version=run.content_pin_version,
-            content_release_id=run.content_release_id,
-            generation_pins=run.generation_pins,
-        )
         return PersistedRun(
             run_id=run_id,
             user_id=run.user_id,
@@ -1954,20 +1930,17 @@ class InMemoryChapterRunRepository:
             carryover_from_run_id=run.carryover_from_run_id,
             state_version=run.state_version,
             assessor_version=run.assessor_version,
-            content_revisions=dict(run.content_revisions),
-            content_pin_version=run.content_pin_version,
-            content_release_id=run.content_release_id,
-            generation_pins={role: dict(pin) for role, pin in run.generation_pins.items()},
+            content=run.content,
             started_at=run.started_at,
             completed_at=run.completed_at,
             # 살아있는 스냅샷 캐시가 없다 — 매번 저장된 행에서 재수화한다.
             snapshot=snapshot_from_rows(
                 run_id=run_id,
-                chapter_key=run.chapter_key,
+                chapter_key=run.content.chapter.contract.chapter_key,
                 rows=run.rows(),
-                assets=chapter_runtime.assets,
-                contract=chapter_runtime.contract,
-                initial_state=chapter_runtime.initial_state,
+                assets=run.content.chapter.assets,
+                contract=run.content.chapter.contract,
+                initial_state=run.content.chapter.definition.initial_state,
             ),
         )
 

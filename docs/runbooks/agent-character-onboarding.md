@@ -4,7 +4,7 @@
 투입할 때 따르는 절차를 규정한다. 운영 데이터베이스가 이미 떠 있는 상태를 전제로 하며, 캐릭터를
 추가하기 위해 매번 새로운 데이터 마이그레이션을 작성하지 않는다.
 
-이 런북의 범위는 chat-svc(relationship-quest-chat)의 콘텐츠 저작과 발행, 그리고 api-server
+이 런북의 범위는 chat-svc(relationship-quest-chat)의 콘텐츠 저작과 발행, 그리고 api-svc
 Admin API를 통한 원장 등록과 활성화까지다. 페르소나 문장 자체를 어떻게 쓰는지는
 [R5 저작 템플릿 README](../character-authoring/r5-templates/README.md)와 저작 방법론 문서가 소유한다.
 
@@ -18,27 +18,27 @@ Admin API를 통한 원장 등록과 활성화까지다. 페르소나 문장 자
 
 | 소유자 | 식별자 | 성격 |
 |---|---|---|
-| api-server (`backend2.character`) | 숫자 캐릭터 ID | 환경마다 값이 달라지는 로컬 기본키다. 프로필, voice, 미디어, 팔로우, 대화 이력이 이 ID에 붙는다. |
+| api-svc (`backend2.character`) | 숫자 캐릭터 ID | 환경마다 값이 달라지는 로컬 기본키다. 프로필, voice, 미디어, 팔로우, 대화 이력이 이 ID에 붙는다. api-svc가 캐릭터·챕터 카탈로그의 **authoritative ledger**다. |
 | 두 서비스가 공유 | `characterUid`, `chapterUid` | 환경과 표시 이름을 넘어 안정적인 UUID 정체성이다. |
-| chat-svc | quest·persona·chapter revision | UID pointer를 키로 페르소나와 챕터를 저장하고 서빙한다. |
-| chat-svc(정본) → api-server `character_chapter`(사본) | 챕터 UID와 순서, 표시 문구·턴 수 | 발행 카탈로그가 정본이고, api-server는 활성화·재동기화 시점에 그 값을 복사해 앱에 서빙한다. |
+| chat-svc | UID-keyed release projection | api-svc 원장의 UID를 키로 컴파일한 immutable Character Aggregate, Chapter Aggregate, Generation Profile Aggregate와 release membership/head를 대화 런타임에 투영한다. |
+| api-svc(원장) → chat-svc(투영) | 챕터 UID와 순서 | api-svc가 canonical ledger를 소유하고, chat-svc는 그 UID를 변경하거나 별도 카탈로그 원장으로 재해석하지 않는다. |
 
 숫자 ID는 chat-svc의 콘텐츠 JSON이나 콘텐츠 데이터베이스 행에 들어가지 않는다.
-api-server는 검증된 UUID를 그대로 전달하며 chat-svc는 slug, 숫자 ID, 레거시 handle을
+api-svc는 검증된 UUID를 그대로 전달하며 chat-svc는 slug, 숫자 ID, 레거시 handle을
 정체성으로 해석하지 않는다. `characterSlug`와 `chapterSlug`는 nullable 표시 메타데이터다.
 생략·중복·변경은 정렬, 검색, 프롬프트, 게이트, 세션, 캐시에 영향을 주지 않는다.
 chat-svc HTTP path, query, body에는 canonical lowercase-hyphenated UUID 문자열만 전달한다.
 대문자·하이픈 없는 값·중괄호 표기·비문자열은 `422`이며 UUID 객체로 검증된 뒤에만 application으로 넘어간다.
-`X-User-Id`는 api-server가 앱 token/JWT를 검증한 뒤 전달하는 member ID이고 토큰 자체가 아니다.
+`X-User-Id`는 api-svc가 앱 token/JWT를 검증한 뒤 전달하는 member ID이고 토큰 자체가 아니다.
 
 따라서 platform admin에서 UID를 먼저 발급하고, chat-svc 콘텐츠를 그 UID로 발행한 뒤,
-api-server 원장이 같은 UID를 가리키게 한다. UID-to-slug 매핑표나 fallback 경로는 두지 않는다.
+api-svc 원장이 같은 UID를 가리키게 한다. UID-to-slug 매핑표나 fallback 경로는 두지 않는다.
 
 ## 안전한 투입 순서
 
 신규 캐릭터 한 명을 투입할 때는 다음 순서를 지킨다. 각 단계는 앞 단계가 통과해야 시작한다.
 
-1. api-server에 **비활성 초안 행**을 만든다. `POST /api/v1/admin/characters`의 `isActive` 기본값은
+1. api-svc에 **비활성 초안 행**을 만든다. `POST /api/v1/admin/characters`의 `isActive` 기본값은
    `false`이므로, 이 필드를 생략하면 비활성 행이 만들어지고 숫자 ID가 반환된다. 이 행은 공개 API에
    노출되지 않는다. 구현상 `POST`에 `isActive=true`를 실을 수도 있고 그 경우에도 `PATCH`와 동일한
    chat-svc 검증을 통과해야 하지만, 운영 절차로는 콘텐츠 발행 전에 활성 행을 만들지 않도록 생성 요청에
@@ -47,16 +47,16 @@ api-server 원장이 같은 UID를 가리키게 한다. UID-to-slug 매핑표나
    전혀 쓰지 않는다.
 3. 평가 환경의 파일 overlay로 세 챕터 라이브 생성 게이트를 수행한다. 캐릭터별 Langfuse session에서
    1장→2장→3장을 carryover로 실행하고 실제 대사의 길이·말높임·설정 누출·금지된 선제 제안을 확인한다.
-4. chat-svc 콘텐츠를 `publish`하고 `verify`한다. 이 시점에 UID가 chat-svc 카탈로그에 실재하게 된다.
-5. 숫자 ID로 voice와 미디어를 붙인다. 이 작업은 api-server 안에서만 일어난다.
+4. publisher/compiler가 저작 입력을 immutable Aggregate version으로 컴파일하고 release membership을 만든 뒤 `content_release_head`를 전진시킨다. `publish` 뒤 `verify`한다.
+5. 숫자 ID로 voice와 미디어를 붙인다. 이 작업은 api-svc 안에서만 일어난다.
 6. `PATCH /api/v1/admin/characters/{id}`로 `characterUid`를 설정하고 `isActive=true`를 함께 보낸다.
-   활성화는 chat-svc 카탈로그 조회가 200을 반환할 때만 성공하며, api-server는 그 응답의 챕터를
+   활성화는 chat-svc release projection 조회가 200을 반환할 때만 성공하며, api-svc는 그 응답의 챕터를
    `character_chapter`에 함께 저장한다. 앱은 `GET /api/v1/characters/{characterId}/chapters`로 읽는다.
 7. 공개 가시성을 확인한다. 공개 프로필 조회, chat-svc 카탈로그 조회, 실제 대화 세션 한 건을 모두 통과해야
    투입이 끝난 것으로 본다.
 
 콘텐츠를 재발행한 뒤에는 `POST /api/v1/admin/characters/{characterId}/chapters/sync`를 한 번 호출해
-api-server의 챕터 사본을 현재 발행본에 맞춘다. 이 호출은 `number` 기준 upsert라서 여러 번 보내도 행이
+api-svc의 챕터 원장을 현재 검증된 projection에 맞춘다. 이 호출은 `number` 기준 upsert라서 여러 번 보내도 행이
 늘지 않으며, 응답의 `created`·`updated`·`deleted`로 무엇이 바뀌었는지 확인한다. 온보딩 7단계 자체는
 늘지 않는다.
 
@@ -100,9 +100,11 @@ uv run relationship-quest-content verify --data-dir data
 `pack-validate`는 데이터베이스에 쓰지 않는 첫 번째 결정적 게이트다. 후보 팩의
 character/chapter UID를 현재 ACTIVE quest들과 비교해 전역 UID 충돌과 참조 오류를 잡아낸다.
 
-`publish`는 새로운 불변 정의를 만들고 pointer 행을 갱신하며, 같은 입력으로 다시 실행하면 아무것도 만들지
-않고 기존 정의를 그대로 재사용한다. `verify`는 발행된 내용과 소스가 어긋나지 않았음을 `"driftCount": 0`으로
-보고한다.
+`publish`는 저작 입력을 immutable Character/Chapter/Generation Profile Aggregate version으로
+컴파일하고 release membership을 기록한 뒤 `content_release_head`를 전진시킨다. 같은 입력으로 다시
+실행하면 동일한 version/release를 재사용한다. `verify`는 발행된 Aggregate와 소스가 어긋나지 않았음을
+`"driftCount": 0`으로 보고한다. 새 run은 현재 head를 `runtime.run_content_snapshots`에 캡처하고,
+기존 run은 저장된 snapshot으로 재개한다.
 
 Admin control plane의 Draft, 검증, 승인, 발행 절차가 신규 콘텐츠의 유일한 발행 경로다. 아티팩트
 반입 경로, `content` 스키마 데이터베이스 권한, release head 선행 조건 중 하나라도 준비되지 않은
@@ -181,20 +183,20 @@ uv run relationship-quest-content publish --data-dir data   # 멱등성 재실�
 uv run relationship-quest-content verify --data-dir data
 ```
 
-2026-08-28에 도커로 띄운 일회용 PostgreSQL 16에서 실측한 결과는 다음과 같다.
+현재 리허설은 squashed baseline만 대상으로 한다. 이전 번호별 migration/definition/pointer 건수는
+과거 구현의 측정값이라 현재 운영 판정에 사용하지 않는다.
 
 | 단계 | 결과 |
 |---|---|
-| `alembic upgrade head` | `0015_admin_control_plane`까지 정상 적용되었다. |
+| `alembic upgrade head` | `0001_initial_schema`가 현재 head로 정상 적용된다. |
 | `pack-validate` 다섯 건 | 모두 통과했다. |
-| 최초 `publish` | 정의 231건을 새로 만들고 pointer 11건을 갱신했다. |
+| 최초 `publish` | immutable Aggregate version과 release membership을 생성하고 head를 전진시킨다. |
 | 최초 `verify` | `"driftCount": 0`이었다. |
-| 재실행 `publish` | 새로 만든 정의가 0건이고 231건이 unchanged였으며, pointer 갱신도 0건이었다. release ID도 최초 실행과 동일했다. |
+| 재실행 `publish` | 같은 입력이면 Aggregate version과 release ID가 그대로인 멱등 결과를 낸다. |
 | 재실행 `verify` | 다시 `"driftCount": 0`이었다. |
 
-pointer 11건은 quest 8건(ACTIVE 5건과 RETIRED 3건)과 chapter asset 3건의 합계다. 재실행이 동일한 release ID를
-돌려주고 pointer를 하나도 바꾸지 않는다는 점이 멱등성의 근거이며, 발행을 중간에 실패해도 같은 명령을 다시
-실행하는 방식으로 안전하게 복구할 수 있다.
+재실행이 동일한 release ID를 돌려준다는 점이 멱등성의 근거이며, 발행을 중간에 실패해도 같은 명령을
+다시 실행하는 방식으로 안전하게 복구할 수 있다.
 
 ## 완료 판정 체크리스트
 
@@ -202,7 +204,7 @@ pointer 11건은 quest 8건(ACTIVE 5건과 RETIRED 3건)과 chapter asset 3건�
 - [ ] 생성 계약 카드의 정본·성격 불변값·말높임·응답 예산·initiative 상한이 확정됐다.
 - [ ] Langfuse에서 세 챕터 carryover와 실제 생성 대사를 검토했고 실패 유형을 분류했다.
 - [ ] `publish` 뒤 `verify`가 `"driftCount": 0`을 보고했다.
-- [ ] `publish`를 다시 실행해도 새 정의가 생기지 않는다는 사실을 확인했다.
-- [ ] api-server 행이 비활성 상태로 먼저 만들어졌고, 활성화는 chat-svc 검증 통과 뒤에 이루어졌다.
+- [ ] `publish`를 다시 실행해도 새 Aggregate version/release가 생기지 않는다는 사실을 확인했다.
+- [ ] api-svc 행이 비활성 상태로 먼저 만들어졌고, 활성화는 chat-svc 검증 통과 뒤에 이루어졌다.
 - [ ] 활성화 이후 공개 프로필 조회, chat-svc 카탈로그 조회, 대화 세션 한 건이 모두 정상이었다.
-- [ ] chat-svc 콘텐츠 어디에도 api-server 숫자 ID가 들어가지 않았다.
+- [ ] chat-svc 콘텐츠 어디에도 api-svc 숫자 ID가 들어가지 않았다.

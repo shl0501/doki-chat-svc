@@ -59,16 +59,15 @@ _ACTIVE_GENERATION_STATUSES = frozenset(
 
 
 def _next_chapter_uid(rec: RunRecord) -> UUID | None:
-    for index, binding in enumerate(rec.quest.chapters):
-        if binding.chapter_uid != rec.chapter_uid:
+    if rec.content is None:
+        raise RuntimeUseCaseError("run is missing typed content")
+    for index, item in enumerate(rec.content.journey_chapters):
+        if item.chapter_uid != rec.chapter_uid:
             continue
-        if index + 1 == len(rec.quest.chapters):
+        if index + 1 == len(rec.content.journey_chapters):
             return None
-        next_uid = rec.quest.chapters[index + 1].chapter_uid
-        if next_uid is None:
-            raise RuntimeUseCaseError("next Quest binding is missing chapter_uid")
-        return next_uid
-    raise RuntimeUseCaseError("run chapter_uid is not in its pinned Quest")
+        return rec.content.journey_chapters[index + 1].chapter_uid
+    raise RuntimeUseCaseError("run chapter_uid is not in its pinned release")
 
 
 class ChapterClose:
@@ -269,14 +268,15 @@ class ChapterClose:
         except ChapterRuntimeViolation as exc:
             raise RuntimeUseCaseError(str(exc)) from exc
 
-        quest = rec.quest
+        if rec.content is None:
+            raise RuntimeUseCaseError("run is missing typed content")
         completing_playthrough = (
             completed.settlement is not None
             and completed.settlement.outcome is ChapterOutcome.PASS
-            and quest.chapters[-1].chapter_uid == rec.chapter_uid
+            and rec.content.journey_chapters[-1].chapter_uid == rec.chapter_uid
             and all(
                 predecessor in {archive.chapter_uid for archive in rec.prior_archives}
-                for predecessor in quest.predecessors(rec.chapter_uid)
+                for predecessor in rec.content.chapter.required_predecessors
             )
         )
         rec.state_version = self._handle._repository.record_completion(
@@ -653,13 +653,14 @@ class ChapterClose:
             # dialogue line.
             snap = replace(snap, status=ChapterStatus.COMPLETED)
 
-        quest = rec.quest
+        if rec.content is None:
+            raise RuntimeUseCaseError("run is missing typed content")
         completing_playthrough = (
             snap.settlement.outcome is ChapterOutcome.PASS
-            and quest.chapters[-1].chapter_uid == rec.chapter_uid
+            and rec.content.journey_chapters[-1].chapter_uid == rec.chapter_uid
             and all(
                 predecessor in {archive.chapter_uid for archive in rec.prior_archives}
-                for predecessor in quest.predecessors(rec.chapter_uid)
+                for predecessor in rec.content.chapter.required_predecessors
             )
         )
         rec.state_version = self._handle._repository.record_completion(

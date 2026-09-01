@@ -2,12 +2,9 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 from fastapi.testclient import TestClient
 
-from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.http import app as app_module
 from relationship_quest_chat.application.errors import (
     BadRequest,
@@ -29,8 +26,6 @@ from tests.support.uid_run_store import UidRunStore
 from tests.test_poc_carryover_lineage import _pass_ch1_run, _store_for_ch1_pass
 from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
 
-DATA = Path(__file__).resolve().parents[1] / "data"
-
 
 @pytest.fixture(params=["memory", pytest.param("postgres", marks=pytest.mark.pg)])
 def repository(request):
@@ -50,14 +45,8 @@ def _store(
     repository=None,
     pipeline: ScriptedPipeline | None = None,
 ) -> UidRunStore:
-    source = (
-        getattr(repository, "content_source", None)
-        if repository is not None
-        else None
-    ) or FileContentSource(DATA)
     return UidRunStore(
         pipeline_factory=ScriptedPipelineFactory(pipeline or ScriptedPipeline()),
-        content_source=source,
         repository=repository,
     )
 

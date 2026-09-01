@@ -18,13 +18,12 @@ from relationship_quest_chat.domain.chapter.contract import ChapterContract
 from relationship_quest_chat.domain.chapter.models import ChapterStatus, MeetingContext
 from relationship_quest_chat.domain.chapter.settlement import FinalSettlementDecision
 from relationship_quest_chat.domain.chapter.transcript import ChapterDialogueArchive
-from relationship_quest_chat.domain.content.resolvers import ResolvedChapterContent
+from relationship_quest_chat.domain.content.aggregates import ChapterContent, RunContentBundle
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.prompting.bundles import SplitPromptBundle
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
 from relationship_quest_chat.domain.prompting.split import r5_prompt_version_for
-from relationship_quest_chat.domain.quest.models import QuestSpec
 from relationship_quest_chat.domain.relationship.models import RelationshipState
 from relationship_quest_chat.domain.turn_output import GenerationJob, public_generation_status
 
@@ -152,7 +151,6 @@ class RunRecord:
     character_uid: UUID
     chapter_uid: UUID
     chapter_key: str
-    quest: QuestSpec
     quest_session_id: str
     # Authoritative copy lives in the repository; this field is the value loaded for
     # the current request, advanced in step with each successful port write.
@@ -188,9 +186,9 @@ class RunRecord:
     # `chapter_runs.state_version` as of the last load/write — passed back as
     # `expected_state_version` on the next transition (optimistic lock).
     state_version: int = 0
-    # Present for quest-v2 runs. It carries only immutable resolved definitions and
-    # lets routing/final dialogue use the same pinned activity and prompt bundle.
-    chapter_content: ResolvedChapterContent | None = None
+    # Immutable content persisted with the run; no runtime source lookup is needed.
+    content: RunContentBundle | None = None
+    chapter_content: ChapterContent | None = None
     character_display_name: str | None = None
 
     def __post_init__(self) -> None:
@@ -317,7 +315,7 @@ def prompt_version_pins(
 
 
 def model_config_pins(
-    chapter_content: ResolvedChapterContent | None,
+    chapter_content: ChapterContent | None,
 ) -> dict[str, str]:
     if chapter_content is None:
         return dict(MODEL_CONFIGS)
@@ -326,34 +324,6 @@ def model_config_pins(
         "dialogue": bundle.dialogue.model_config_revision,
         "assessor": bundle.assessment.model_config_revision,
         "final": bundle.final_dialogue.model_config_revision,
-    }
-
-
-def generation_pins(
-    chapter_content: ResolvedChapterContent | None,
-) -> dict[str, dict[str, str | None]]:
-    if chapter_content is None:
-        return {}
-    bundle = chapter_content.prompt_bundle
-    return {
-        "dialogue": {
-            "prompt_version": bundle.dialogue.prompt_version,
-            "response_schema_version": bundle.dialogue.response_schema_version,
-            "validator_rule_set_version": None,
-            "model_config_slot": "dialogue_model_config",
-        },
-        "assessor": {
-            "prompt_version": bundle.assessment.prompt_version,
-            "response_schema_version": bundle.assessment.response_schema_version,
-            "validator_rule_set_version": bundle.assessment.relationship_rule_set_version,
-            "model_config_slot": "assessor_model_config",
-        },
-        "final": {
-            "prompt_version": bundle.final_dialogue.prompt_version,
-            "response_schema_version": bundle.final_dialogue.response_schema_version,
-            "validator_rule_set_version": None,
-            "model_config_slot": "final_model_config",
-        },
     }
 
 
@@ -513,7 +483,7 @@ _RESPONSE_CONTEXTS_BY_CHAPTER: dict[str, dict[ObjectiveAct, str]] = {
 def response_context(
     chapter_key: str,
     settlement: FinalSettlementDecision,
-    chapter_content: ResolvedChapterContent | None = None,
+    chapter_content: ChapterContent | None = None,
 ) -> str:
     """Chapter-aware response-context resolver — dispatches to the chapter's own
     verbatim-copied dict by authored `chapter_key`. A single ch1-only dict cannot serve every
@@ -533,7 +503,6 @@ _stored_dialogue = stored_dialogue
 _archive_digest = archive_digest
 _prompt_version_pins = prompt_version_pins
 _model_config_pins = model_config_pins
-_generation_pins = generation_pins
 _axes = axes
 _generation_payload = generation_payload
 _session_run_id = session_run_id

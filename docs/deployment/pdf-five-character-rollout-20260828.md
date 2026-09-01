@@ -3,7 +3,8 @@
 이 문서는 2026년 8월 28일에 완료한 PDF 정본 5인 캐릭터 콘텐츠와 원장 온보딩 구조의
 변경 사항을 기록한다. 반복적인 신규 캐릭터 투입 절차는
 [에이전트 주도 캐릭터 온보딩 런북](../runbooks/agent-character-onboarding.md)을 정본으로
-사용한다. 이 문서는 해당 절차를 처음 적용한 전환 범위와 검증 결과를 보존한다.
+사용한다. 이 문서는 해당 절차를 처음 적용한 **historical evidence**만 보존하며 현재 serving,
+migration 또는 operator 계약으로 사용하지 않는다.
 
 실제 provider로 15개 챕터를 검증한 결과와 출시 보류 사유는
 [PDF 정본 5인 캐릭터·챕터 라이브 검증](../evaluations/pdf-five-character-live-20260828.md)에
@@ -50,18 +51,19 @@ PDF 정본 5인의 챕터는 특정 활동 제안을 요구하지 않는 evidenc
 
 ### chat-svc
 
-`relationship-quest-chat`에는 다섯 캐릭터의 콘텐츠 팩과 활성 포인터를 추가했다. 기존
-런타임 테스트와 스냅샷은 새로운 활성 캐릭터 카탈로그를 기준으로 갱신했으며, 콘텐츠
+`relationship-quest-chat`에는 다섯 캐릭터의 저작 팩을 추가했다. publisher/compiler는 이를
+immutable Aggregate versions와 UID-keyed release membership으로 컴파일한다. 기존
+런타임 테스트와 스냅샷은 새로운 캐릭터 projection을 기준으로 갱신했으며, 콘텐츠
 제작자가 재사용할 수 있는 R5 템플릿 안내와 온보딩 런북을 추가했다.
 
 - 대상 브랜치는 `main`이다.
 - 전환 완료 커밋은 `c347d39`이다.
 - 원격 `origin/main`에 푸시했다.
 
-### api-server
+### api-svc
 
-`api-server`는 캐릭터 원장과 환경별 숫자 ID를 계속 소유한다. 신규 캐릭터는 기본적으로
-비활성 상태로 생성되며, chat-svc 카탈로그에서 안정 슬러그가 발행된 사실을 확인한
+`api-svc`는 캐릭터·챕터 authoritative ledger와 환경별 숫자 ID를 계속 소유한다. 신규 캐릭터는 기본적으로
+비활성 상태로 생성되며, chat-svc UID-keyed release projection에서 `characterUid`가 발행된 사실을 확인한
 경우에만 활성화된다. 비활성 캐릭터는 공개 목록, 검색, 프로필, 미디어, 팔로우, 신규
 대화와 통화 진입점에서 노출되지 않는다. Admin 조회와 자산 부착, 기존 사용자 이력은
 유지된다.
@@ -87,17 +89,16 @@ Admin API로 투입한다.
 
 ## 식별자와 서비스 경계
 
-api-server의 숫자 캐릭터 ID는 환경마다 달라지는 로컬 기본키다. 이 값은 chat-svc
-콘텐츠나 콘텐츠 데이터베이스에 저장하지 않는다. 두 서비스가 공유하는 값은
-`character.chat_character_id` 하나이며, 이 값은 chat-svc의 안정 슬러그와 같다.
+api-svc의 숫자 캐릭터 ID는 환경마다 달라지는 로컬 기본키다. 이 값은 chat-svc
+콘텐츠나 콘텐츠 데이터베이스에 저장하지 않는다. 두 서비스가 공유하는 canonical identity는
+`characterUid`와 `chapterUid` UUID다.
 
 교차 서비스 계약 테스트는 다음 사항을 확인한다.
 
-- 원장 마이그레이션과 콘텐츠에 정본 5인의 안정 슬러그가 모두 존재해야 한다.
-- `chat_character_id`와 캐릭터 handle이 같아야 한다.
+- api-svc 원장과 chat-svc release membership에 정본 5인의 UUID가 모두 존재해야 한다.
 - 여섯 번째 이후의 활성 캐릭터를 추가해도 기존 5인의 계약 검사는 유지되어야 한다.
 - 퀘스트에서 연결된 페르소나, 챕터, 관계 프로필, 프롬프트와 모델 JSON에 플랫폼 숫자
-  ID나 api-server 데이터베이스 참조가 없어야 한다.
+  ID나 api-svc 데이터베이스 참조가 없어야 한다.
 - companion 콘텐츠 저장소가 없거나 불완전하면 검사를 건너뛰지 않고 실패해야 한다.
 
 ## 반복 온보딩 순서
@@ -107,8 +108,8 @@ api-server의 숫자 캐릭터 ID는 환경마다 달라지는 로컬 기본키�
 1. Admin API로 비활성 원장 행을 만들고 환경별 숫자 ID를 확보한다.
 2. Git에서 페르소나와 챕터 콘텐츠를 저작하고 `pack-validate`를 통과시킨다.
 3. chat-svc 콘텐츠를 `publish`한 뒤 `verify`의 `driftCount`가 0인지 확인한다.
-4. 숫자 ID를 사용해 api-server에 voice와 미디어를 연결한다.
-5. 같은 Admin 행에 안정 슬러그와 `isActive: true`를 PATCH한다.
+4. 숫자 ID를 사용해 api-svc에 voice와 미디어를 연결한다.
+5. 같은 Admin 행에 canonical `characterUid`와 `isActive: true`를 PATCH한다.
 6. 공개 프로필, 카탈로그 조회와 실제 대화 세션을 스모크 테스트한다.
 
 실패 후에는 같은 handle로 POST를 반복하지 않는다. Admin 목록에서 기존 행의 숫자 ID를
@@ -125,7 +126,7 @@ api-server의 숫자 캐릭터 ID는 환경마다 달라지는 로컬 기본키�
 | api-server 전체 테스트 | `256 passed`였다. |
 | 다섯 콘텐츠 팩 | 모든 `pack-validate`가 통과했다. |
 | 콘텐츠 발행 검증 | `driftCount: 0`이었다. |
-| 재발행 | 새 정의와 pointer 갱신이 0건이었으며 release ID가 유지되었다. |
+| 재발행 | 새 Aggregate version/release가 생기지 않고 release ID가 유지되었다. |
 | 독립 전체 리뷰 | Critical 또는 Important 문제가 없다는 승인을 받았다. |
 
 chat-svc 전체 테스트는 로컬 `.env`의 공급자 키가 다른 테스트로 유입되지 않도록
@@ -141,6 +142,6 @@ PostgreSQL 리허설에서 생성된 값이므로 운영에서 재사용하면 �
 운영 투입 시에는 다음 사항을 다시 확인해야 한다.
 
 - 운영 chat-svc에 콘텐츠를 발행하고 `verify` 결과를 새로 기록해야 한다.
-- 운영 api-server의 Admin 목록에서 handle로 실제 숫자 ID를 찾아야 한다.
+- 운영 api-svc의 Admin 목록에서 handle로 실제 숫자 ID를 찾아야 한다.
 - `chat_svc_base_url`이 설정되어 있고 카탈로그 조회가 200을 반환해야 한다.
 - 활성화 뒤 공개 프로필과 첫 대화 세션을 운영 환경에서 다시 확인해야 한다.

@@ -201,8 +201,8 @@ def test_port_records_carry_only_bounded_results() -> None:
     release_a = f"release-{'a' * 32}"
     release_b = f"release-{'b' * 32}"
     assert PublicationResult(release_id=release_a).release_id == release_a
-    assert VerificationFinding(kind="quest", key="character-a", reason="missing_in_db") == (
-        VerificationFinding(kind="quest", key="character-a", reason="missing_in_db")
+    assert VerificationFinding(kind="quest", key="character-a", reason="version_missing") == (
+        VerificationFinding(kind="quest", key="character-a", reason="version_missing")
     )
     assert ReconciledRelease(release_id=release_b, is_current=True).is_current is True
 
@@ -258,9 +258,9 @@ def test_publication_records_reject_non_p0_release_ids(release_id: str) -> None:
 @pytest.mark.parametrize(
     ("kind", "key", "reason"),
     (
-        ("unknown_kind", "character-a", "missing_in_db"),
-        ("quest", "authorization:Bearer_secret", "missing_in_db"),
-        ("quest", "a" * 129, "missing_in_db"),
+        ("unknown_kind", "character-a", "version_missing"),
+        ("quest", "authorization:Bearer_secret", "version_missing"),
+        ("quest", "a" * 129, "version_missing"),
         ("quest", "character-a", "missing"),
     ),
 )
@@ -277,13 +277,13 @@ def test_verification_finding_rejects_values_outside_p0_vocabulary(
     "reason",
     (
         "hash_mismatch",
-        "missing_in_db",
-        "pointer_mismatch",
-        "undeclared_active_pointer",
+        "head_missing",
+        "version_missing",
+        "membership_mismatch",
     ),
 )
 def test_verification_finding_accepts_p0_reason_vocabulary(reason: str) -> None:
-    finding = VerificationFinding(kind="chapter_asset", key="CHAPTER_A", reason=reason)
+    finding = VerificationFinding(kind="chapter", key="CHAPTER_A", reason=reason)
 
     assert finding.reason == reason
 

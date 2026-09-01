@@ -22,12 +22,14 @@ from pathlib import Path
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.storage.postgres.engine import build_postgres_engine
 from relationship_quest_chat.config import RuntimeSettings, SettingsError
+from relationship_quest_chat.content_cli.compiler import AggregateCompileError
 from relationship_quest_chat.content_cli.loader import (
     ContentLoadError,
     load_data_tree,
     validate_tree,
 )
 from relationship_quest_chat.content_cli.publish import ContentPublishError, publish, verify
+from relationship_quest_chat.domain.content.aggregates import GenerationModelConfigSelection
 from relationship_quest_chat.domain.content.character_pack import (
     CharacterPackValidationError,
     active_shared_prompt_frame_revision,
@@ -36,6 +38,7 @@ from relationship_quest_chat.domain.content.character_pack import (
 from relationship_quest_chat.ports.content_registry import ContentSourceError
 
 EXIT_MISCONFIGURED = 2
+
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
@@ -151,14 +154,9 @@ def _bump(args: argparse.Namespace) -> int:
         if args.write:
             apply_bump(plan, data_dir)
             pointer_changes = (
-                len(plan.pointer_updates)
-                + len(plan.pointer_rekeys)
-                + len(plan.pointer_retirements)
+                len(plan.pointer_updates) + len(plan.pointer_rekeys) + len(plan.pointer_retirements)
             )
-            print(
-                f"wrote {len(plan.writes)} file(s), "
-                f"{pointer_changes} pointer change(s)"
-            )
+            print(f"wrote {len(plan.writes)} file(s), {pointer_changes} pointer change(s)")
         else:
             print("dry-run; pass --write to apply")
         return 0
@@ -205,34 +203,46 @@ def main(argv: list[str] | None = None) -> int:
         )
         return EXIT_MISCONFIGURED
     data_dir = Path(args.data_dir)
+    model_configs = GenerationModelConfigSelection(
+        dialogue_revision=settings.dialogue_model_config_version,
+        assessor_revision=settings.assessor_model_config_version,
+        final_revision=settings.final_dialogue_model_config_version,
+        user_final_revision=settings.user_final_model_config_version,
+    )
     try:
         if args.command == "publish":
-            report = publish(data_dir=data_dir, engine=engine)
+            report = publish(data_dir=data_dir, engine=engine, model_configs=model_configs)
             print(
                 json.dumps(
                     {
                         "releaseId": report.release_id,
-                        "created": report.created,
-                        "unchanged": report.unchanged,
-                        "pointersUpdated": report.pointers_updated,
+                        "releaseCreated": report.release_created,
+                        "versionsCreated": report.versions_created,
+                        "versionsReused": report.versions_reused,
+                        "characters": report.characters,
+                        "chapters": report.chapters,
                     },
                     ensure_ascii=False,
                 )
             )
             return 0
-        findings = verify(data_dir=data_dir, engine=engine)
+        findings = verify(data_dir=data_dir, engine=engine, model_configs=model_configs)
         print(
             json.dumps(
                 {
                     "driftCount": len(findings),
                     "drift": [
-                        {"kind": f.kind, "key": f.key, "reason": f.reason} for f in findings
+                        {"aggregate": f.aggregate, "owner": f.owner, "reason": f.reason}
+                        for f in findings
                     ],
                 },
                 ensure_ascii=False,
             )
         )
         return 1 if findings else 0
+    except AggregateCompileError:
+        print("aggregate compile failed: invalid authored aggregate", file=sys.stderr)
+        return 1
     except (ContentLoadError, ContentPublishError) as exc:
         print(str(exc), file=sys.stderr)
         return 1

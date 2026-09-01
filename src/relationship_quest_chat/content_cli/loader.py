@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -53,7 +54,12 @@ from relationship_quest_chat.domain.quest.models import (
     QuestSpec,
     parse_quest,
 )
-from relationship_quest_chat.ports.content_registry import CONTENT_KINDS, POINTER_KINDS
+from relationship_quest_chat.ports.content_registry import (
+    CONTENT_KINDS,
+    POINTER_KINDS,
+    UnknownContentPointer,
+    UnknownContentRevision,
+)
 
 _BOM = b"\xef\xbb\xbf"
 
@@ -78,6 +84,38 @@ class LoadedTree:
     pointers: tuple[tuple[str, str, str], ...]  # (kind, key, revision)
     retired_pointers: tuple[tuple[str, str], ...] = ()  # (kind, key)
     explicit_pointer_manifest: bool = False
+
+
+class LoadedTreeContentSource:
+    """Resolver source pinned to one already-loaded and validated authoring snapshot."""
+
+    def __init__(self, tree: LoadedTree) -> None:
+        self._definitions = {
+            (definition.kind, definition.revision): definition for definition in tree.definitions
+        }
+        self._pointers = tree.pointers
+
+    def raw(self, kind: str, revision: str) -> tuple[dict[str, Any], str]:
+        try:
+            definition = self._definitions[kind, revision]
+        except KeyError as exc:
+            raise UnknownContentRevision(f"no {kind} definition: {revision}") from exc
+        return deepcopy(definition.payload), definition.content_hash
+
+    def pointer(self, kind: str, key: str) -> str:
+        for pointer_kind, pointer_key, revision in self._pointers:
+            if pointer_kind == kind and pointer_key == key:
+                return revision
+        raise UnknownContentPointer(f"no {kind} pointer: {key}")
+
+    def list_pointers(self, kind: str) -> tuple[tuple[str, str], ...]:
+        return tuple(
+            sorted(
+                (key, revision)
+                for pointer_kind, key, revision in self._pointers
+                if pointer_kind == kind
+            )
+        )
 
 
 def load_data_tree(data_dir: Path) -> LoadedTree:
@@ -519,6 +557,7 @@ __all__ = [
     "ContentLoadError",
     "LoadedDefinition",
     "LoadedTree",
+    "LoadedTreeContentSource",
     "load_data_tree",
     "validate_tree",
 ]

@@ -21,7 +21,6 @@ from tests.content_contracts import (
     OTHER_ACTIVE_CH2_UID,
     OTHER_ACTIVE_CHARACTER_UID,
     chapter_content,
-    quest_spec,
 )
 from tests.support.archives import make_pass_archive
 from tests.support.uid_run_store import UidRunStore as RunStore
@@ -33,7 +32,6 @@ from tests.test_poc_live_generation import (
     musical_preference_disclosed,
     simple_assessment,
 )
-from tests.test_poc_quest_wiring import dict_source_from_data
 
 # 결정론적 스크립트로 ch1 PASS를 유도하는 시퀀스. 홀수 턴 RESPECTFUL_CURIOSITY/
 # FAMILIARITY, 짝수 턴 THOUGHTFUL_SELF_DISCLOSURE/TRUST를 배정하므로 4턴이면
@@ -179,7 +177,7 @@ def test_carryover_rejects_and_hides_a_different_characters_pass_run() -> None:
     han_final = _pass_ch1_run(store)
     han_run_id = han_final["runId"]
 
-    with pytest.raises(ValueError, match="different characterUid"):
+    with pytest.raises(ValueError, match="active playthrough not found"):
         store.create(
             character_uid=OTHER_ACTIVE_CHARACTER_UID,
             chapter_uid=OTHER_ACTIVE_CH2_UID,
@@ -195,7 +193,6 @@ def test_carryover_rejects_and_hides_a_different_characters_pass_run() -> None:
 
 def test_carryover_options_lists_eligible_and_reasons() -> None:
     store = _store_for_ch1_pass()
-    quest = quest_spec(ACTIVE_CHARACTER_UID)
     final = _pass_ch1_run(store)
     ch1_pass_run_id = final["runId"]
 
@@ -207,7 +204,6 @@ def test_carryover_options_lists_eligible_and_reasons() -> None:
         chapter_key=chapter_content(
             ACTIVE_CHARACTER_UID, ACTIVE_CH1_UID
         ).definition.chapter_key,
-        quest=quest,
         quest_session_id="quest_fabricated_in_progress",
         snapshot=None,
         pipeline=None,
@@ -227,7 +223,6 @@ def test_carryover_options_lists_eligible_and_reasons() -> None:
         chapter_key=chapter_content(
             ACTIVE_CHARACTER_UID, ACTIVE_CH2_UID
         ).definition.chapter_key,
-        quest=quest,
         quest_session_id="quest_fabricated",
         snapshot=None,  # unused by carryover resolution
         pipeline=None,  # unused by carryover resolution
@@ -258,31 +253,3 @@ def test_carryover_options_lists_eligible_and_reasons() -> None:
     # just carries no predecessor memory, so the chain is short of what ch3 needs.
     assert incomplete_chain_reason != not_pass_reason
     assert "predecessors" in incomplete_chain_reason
-
-
-def test_carryover_requirements_come_from_the_quest_sequence() -> None:
-    """ch2 carryover 요구는 quest 배열의 앞쪽 전부다 — 글로벌 테이블이 아니라."""
-
-    source = dict_source_from_data()
-    quest_revision = quest_spec(ACTIVE_CHARACTER_UID).quest_revision
-    quest, digest = source.raw("quest", quest_revision)
-    # ch1을 뺀 quest: ch2가 시퀀스의 첫 항목이 되므로 선행이 없어져야 한다.
-    trimmed = {
-        **quest,
-        "questRevision": "fixture-active-quest-ch2-first",
-        "chapters": quest["chapters"][1:],
-    }
-    source = source.with_definition(
-        "quest", "fixture-active-quest-ch2-first", trimmed, digest
-    ).with_pointer(
-        "quest", str(ACTIVE_CHARACTER_UID), "fixture-active-quest-ch2-first"
-    )
-    store = RunStore(
-        pipeline_factory=ScriptedPipelineFactory(_ch1_pass_pipeline()),
-        content_source=source,
-    )
-
-    with pytest.raises(ValueError, match="this chapter does not accept carryover"):
-        store._resolve_carryover(
-            ACTIVE_CHARACTER_UID, ACTIVE_CH2_UID, "run_whatever"
-        )

@@ -157,7 +157,7 @@ def pg_clean(pg_engine):
 
 
 def truncate_content_tables(engine) -> None:
-    """Mutable test content/release state only; registry rows remain seeded.
+    """Clear the immutable aggregate store between PostgreSQL tests.
 
     설계 §5.1의 "UPDATE·DELETE 없음"은 **애플리케이션과 publish 경로의 규약**이며 테스트
     하네스에는 적용되지 않는다(§11.3).
@@ -166,12 +166,9 @@ def truncate_content_tables(engine) -> None:
     import sqlalchemy as sa
 
     with engine.begin() as conn:
-        conn.execute(sa.text("DELETE FROM content.content_pointers"))
-        conn.execute(sa.text("DELETE FROM content.content_release_head"))
-        conn.execute(sa.text("DELETE FROM content.content_release_pointers"))
-        conn.execute(sa.text("DELETE FROM content.content_release_definitions"))
-        conn.execute(sa.text("DELETE FROM content.content_releases"))
-        conn.execute(sa.text("DELETE FROM content.content_definitions"))
+        conn.execute(sa.text("TRUNCATE content.content_releases CASCADE"))
+        conn.execute(sa.text("TRUNCATE content.chapters, content.characters CASCADE"))
+        conn.execute(sa.text("TRUNCATE content.generation_profile_versions CASCADE"))
 
 
 def truncate_admin_tables(engine) -> None:

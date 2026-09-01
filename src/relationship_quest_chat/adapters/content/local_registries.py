@@ -1,11 +1,9 @@
-"""File-backed `Local*` registries over the git `data/` tree (evaluation·tests·legacy).
+"""Authoring-only ``Local*`` registries over the Git ``data/`` tree.
 
 These are the versioned-asset loaders the evaluation runners, Langfuse mirrors and the
-legacy combined runtime use to read `data/personas`, `data/relationship_profiles` and
-`data/models` directly. Serving never uses them — it resolves the same kinds through
-`ContentDefinitionSource` (`adapters/content/file_source.py` or `pg_source.py`) and the
-storage-neutral parsers that stay in domain (`parse_persona`, `parse_relationship_profile`,
-`parse_model_config`).
+authoring/compiler tests use to read `data/personas`, `data/relationship_profiles` and
+`data/models` directly. Production serving never uses these registries; it consumes typed
+Aggregate versions from ``ContentRepository``.
 
 The combined-runtime prompt bundle loader (`LocalPromptRegistry`, `data/prompts/`) lives
 in `relationship_quest_eval.legacy.local_prompt_registry` instead — no serving path or
@@ -13,8 +11,8 @@ test ever resolves a `PromptBundle`.
 
 Each registry pins the sha256 of the first read per revision and raises
 `ImmutableAssetChanged` / `ImmutableModelConfigChanged` if the same revision is read with
-different bytes later in the process — the file-path counterpart of the DB path's
-append-only `content_definitions` + publish hash check.
+different bytes later in the process. The publisher separately enforces immutable
+Aggregate version hashes in PostgreSQL.
 
 Lives here, not in `domain/`, because `domain` keeps parsers only, no file IO.
 """
@@ -65,8 +63,7 @@ class LocalPersonaRegistry:
         return spec
 
     def _pin_digest(self, revision: str, digest: str) -> None:
-        """in-process 불변 가드는 IO 래퍼가 소유한다(설계 §8.1) — DB 경로에는 append-only
-        `content_definitions`와 publish의 hash 강제(§7.2-4a)가 같은 역할을 한다."""
+        """The authoring IO wrapper owns its in-process immutability guard."""
 
         previous_digest = self._digests.setdefault(revision, digest)
         if previous_digest != digest:

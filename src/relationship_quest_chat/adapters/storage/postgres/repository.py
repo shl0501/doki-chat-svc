@@ -32,9 +32,7 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 
-from relationship_quest_chat.adapters.storage.chapter_assets import (
-    resolve_run_chapter_runtime,
-)
+from relationship_quest_chat.adapters.content.aggregate_repository import PostgresContentRepository
 from relationship_quest_chat.adapters.storage.chapter_serde import (
     RunRows,
     snapshot_from_rows,
@@ -43,11 +41,7 @@ from relationship_quest_chat.adapters.storage.chapter_serde import (
 from relationship_quest_chat.adapters.storage.postgres import schema
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
 from relationship_quest_chat.domain.chapter.snapshot import ChapterSnapshot
-from relationship_quest_chat.domain.content.run_pins import (
-    PIN_SLOT_KINDS,
-    RunPinContractError,
-    validate_run_pin_contract,
-)
+from relationship_quest_chat.domain.content.aggregates import AggregateVersionRef
 from relationship_quest_chat.domain.turn_output import (
     GenerationAttemptDisposition,
     GenerationAttemptStart,
@@ -84,11 +78,9 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     StaleGenerationClaim,
     TurnSuperseded,
     UnknownRun,
+    validate_run_content_bundle,
 )
-from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
-
-# `PersistedRun.assessor_version`가 읽는 normalized generation role.
-ASSESSOR_ROLE = "assessor"
+from relationship_quest_chat.ports.presentation_repository import PresentationRunContext
 
 # 한 계보에 하나만 존재할 수 있는 상태 = `uq_chapter_runs_open`의 술어.
 OPEN_STATUSES = frozenset({ChapterStatus.ACTIVE.value, ChapterStatus.RESOLVING.value})
@@ -263,13 +255,6 @@ def _db_now_plus(seconds: float) -> sa.TextClause:
     )
 
 
-def _assessor_version(prompt_versions: Mapping) -> str:
-    try:
-        return prompt_versions[ASSESSOR_ROLE]["version"]
-    except (KeyError, TypeError) as error:
-        raise ChapterRepositoryError("prompt_versions must pin the assessor role") from error
-
-
 def _constraint_name(error: IntegrityError) -> str | None:
     """psycopg가 실어주는 위반 제약 이름(없으면 None)."""
 
@@ -311,51 +296,34 @@ class PostgresChapterRunRepository:
     def __init__(
         self,
         engine: sa.Engine,
-        *,
-        content_source: ContentDefinitionSource | None = None,
     ) -> None:
         self._engine = engine
-        self._content_source = content_source
-
-    def bind_content_source(self, source: ContentDefinitionSource) -> None:
-        """Supply the rehydration source when DI constructed the repository first."""
-
-        if self._content_source is None:
-            self._content_source = source
+        self._content_repository = PostgresContentRepository(engine)
 
     @property
-    def content_source(self) -> ContentDefinitionSource | None:
-        return self._content_source
+    def content_repository(self) -> PostgresContentRepository:
+        return self._content_repository
 
     @classmethod
-    def from_environment(
-        cls, *, content_source: ContentDefinitionSource | None = None
-    ) -> PostgresChapterRunRepository:
+    def from_environment(cls) -> PostgresChapterRunRepository:
         url = os.getenv("RQC_DATABASE_URL")
         if not url:
             raise ChapterRepositoryError(
                 "PostgreSQL persistence requires environment variable: RQC_DATABASE_URL"
             )
-        return cls(sa.create_engine(url, future=True), content_source=content_source)
+        return cls(sa.create_engine(url, future=True))
 
     # -- 생성·조회 ---------------------------------------------------------
 
     def create_run(self, new_run: NewRun, *, initial_snapshot: ChapterSnapshot) -> None:
         if initial_snapshot.run_id != new_run.run_id:
             raise ChapterRepositoryError("initial snapshot belongs to another run")
-        try:
-            assessor_version = str(new_run.generation_pins[ASSESSOR_ROLE]["prompt_version"])
-        except KeyError as error:
-            raise ChapterRepositoryError("generation_pins must pin the assessor role") from error
-        try:
-            validate_run_pin_contract(
-                content_pin_version=2,
-                content_release_id=new_run.content_release_id,
-                content_revisions=new_run.content_revisions,
-                generation_pins=new_run.generation_pins,
-            )
-        except RunPinContractError as error:
-            raise ChapterRepositoryError(str(error)) from error
+        validate_run_content_bundle(
+            character_uid=new_run.character_uid,
+            chapter_uid=new_run.chapter_uid,
+            content=new_run.content,
+        )
+        assessor_version = new_run.content.chapter.prompt_bundle.assessment.prompt_version
         rows = snapshot_to_rows(initial_snapshot)
 
         with self._engine.begin() as conn:
@@ -369,7 +337,7 @@ class PostgresChapterRunRepository:
                         meeting_context=new_run.meeting_context,
                         voice_set=new_run.voice_set,
                         user_display_name=new_run.user_display_name,
-                        content_release_id=new_run.content_release_id,
+                        content_release_id=new_run.content.ref.release_id,
                         carryover_from_run_id=new_run.carryover_from_run_id,
                         state_version=0,
                         **self._initial_run_values(rows.run_fields),
@@ -382,7 +350,7 @@ class PostgresChapterRunRepository:
                     ) from error
                 raise ChapterRepositoryError(f"run cannot be created: {new_run.run_id}") from error
 
-            self._insert_pins(conn, new_run)
+            self._insert_content_snapshot(conn, new_run)
 
             conn.execute(
                 sa.insert(schema.chapter_run_aggregate).values(
@@ -398,32 +366,45 @@ class PostgresChapterRunRepository:
             self._insert_singletons(conn, new_run.run_id, before=_EMPTY_ROWS, after=rows)
 
     @staticmethod
-    def _insert_pins(conn: sa.Connection, new_run: NewRun) -> None:
-        try:
-            conn.execute(
-                sa.insert(schema.run_content_pins),
-                [
-                    {
-                        "run_id": new_run.run_id,
-                        "release_id": new_run.content_release_id,
-                        "slot": slot,
-                        "kind": PIN_SLOT_KINDS[slot],
-                        "revision": revision,
-                    }
-                    for slot, revision in sorted(new_run.content_revisions.items())
-                ],
-            )
-            conn.execute(
-                sa.insert(schema.run_generation_pins),
-                [
-                    {"run_id": new_run.run_id, "role": role, **dict(pin)}
-                    for role, pin in sorted(new_run.generation_pins.items())
-                ],
-            )
-        except IntegrityError as error:
+    def _insert_content_snapshot(conn: sa.Connection, new_run: NewRun) -> None:
+        ref = new_run.content.ref
+        result = conn.execute(
+            sa.text(
+                """
+                INSERT INTO runtime.run_content_snapshots (
+                    run_id, release_id, character_uid, chapter_uid,
+                    character_version_id, chapter_version_id,
+                    generation_profile_version_id
+                )
+                SELECT :run_id, rc.release_id, rc.character_uid, rch.chapter_uid,
+                       rc.character_version_id, rch.chapter_version_id,
+                       rch.generation_profile_version_id
+                FROM content.release_characters rc
+                JOIN content.release_chapters rch
+                  ON rch.release_id = rc.release_id
+                 AND rch.character_uid = rc.character_uid
+                WHERE rc.release_id = :release_id
+                  AND rc.character_uid = :character_uid
+                  AND rch.chapter_uid = :chapter_uid
+                  AND rc.character_version_id = :character_version_id
+                  AND rch.chapter_version_id = :chapter_version_id
+                  AND rch.generation_profile_version_id = :generation_profile_version_id
+                """
+            ),
+            {
+                "run_id": new_run.run_id,
+                "release_id": ref.release_id,
+                "character_uid": new_run.character_uid,
+                "chapter_uid": new_run.chapter_uid,
+                "character_version_id": ref.character_version_id,
+                "chapter_version_id": ref.chapter_version_id,
+                "generation_profile_version_id": ref.generation_profile_version_id,
+            },
+        )
+        if result.rowcount != 1:
             raise ChapterRepositoryError(
-                f"content pins cannot be stored: {new_run.run_id}"
-            ) from error
+                f"run content is not an exact release selection: {new_run.run_id}"
+            )
 
     @staticmethod
     def _ensure_playthrough(conn: sa.Connection, new_run: NewRun) -> None:
@@ -434,7 +415,7 @@ class PostgresChapterRunRepository:
                         id=new_run.quest_session_id,
                         user_id=new_run.user_id,
                         character_uid=new_run.character_uid,
-                        content_release_id=new_run.content_release_id,
+                        content_release_id=new_run.content.ref.release_id,
                     )
                 )
             except IntegrityError as error:
@@ -461,7 +442,7 @@ class PostgresChapterRunRepository:
         if tuple(owner[:3]) != (
             new_run.user_id,
             new_run.character_uid,
-            new_run.content_release_id,
+            new_run.content.ref.release_id,
         ):
             raise ChapterRepositoryError(
                 "playthrough belongs to another owner, character, or release"
@@ -2667,7 +2648,7 @@ class PostgresChapterRunRepository:
     @staticmethod
     def _header_query() -> sa.Select:
         runs = schema.chapter_runs
-        assessor_pins = schema.run_generation_pins.alias("assessor_pins")
+        snapshots = schema.run_content_snapshots
         return sa.select(
             runs.c.id.label("run_id"),
             schema.quest_playthroughs.c.user_id,
@@ -2679,25 +2660,21 @@ class PostgresChapterRunRepository:
             runs.c.user_display_name,
             runs.c.carryover_from_run_id,
             runs.c.state_version,
-            runs.c.content_release_id,
+            snapshots.c.release_id,
+            snapshots.c.character_version_id,
+            snapshots.c.chapter_version_id,
+            snapshots.c.generation_profile_version_id,
             runs.c.status,
             runs.c.current_turn_no,
             runs.c.assessed_through_turn,
             runs.c.opening_dialogue,
             runs.c.started_at,
             runs.c.completed_at,
-            assessor_pins.c.prompt_version.label("assessor_version"),
         ).select_from(
             runs.join(
                 schema.quest_playthroughs,
                 schema.quest_playthroughs.c.id == runs.c.playthrough_id,
-            ).join(
-                assessor_pins,
-                sa.and_(
-                    assessor_pins.c.run_id == runs.c.id,
-                    assessor_pins.c.role == ASSESSOR_ROLE,
-                ),
-            )
+            ).join(snapshots, snapshots.c.run_id == runs.c.id)
         )
 
     def _header(self, conn: sa.Connection, run_id: str, *, user_id: str | None = None):
@@ -2707,47 +2684,26 @@ class PostgresChapterRunRepository:
         # 소유자 불일치는 존재 은닉이다 — 403이 아니라 404.
         if header is None or (user_id is not None and header.user_id != user_id):
             raise UnknownRun(f"unknown run: {run_id}")
-        return _Header(header)
+        wrapped = _Header(header)
+        wrapped.assessor_version = (
+            self._pinned_content(wrapped).chapter.prompt_bundle.assessment.prompt_version
+        )
+        return wrapped
+
+    def _pinned_content(self, header):
+        return self._content_repository.pinned_run_content(
+            AggregateVersionRef(
+                release_id=header.release_id,
+                character_version_id=header.character_version_id,
+                chapter_version_id=header.chapter_version_id,
+                generation_profile_version_id=header.generation_profile_version_id,
+            )
+        )
 
     def _persisted(self, conn: sa.Connection, header) -> PersistedRun:
         header = header if isinstance(header, _Header) else _Header(header)
-        content_revisions = {
-            row.slot: row.revision
-            for row in conn.execute(
-                sa.select(
-                    schema.run_content_pins.c.slot,
-                    schema.run_content_pins.c.revision,
-                ).where(schema.run_content_pins.c.run_id == header.run_id)
-            )
-        }
-        generation_pins: dict[str, dict[str, object]] = {
-            row.role: {
-                "prompt_version": row.prompt_version,
-                "response_schema_version": row.response_schema_version,
-                "validator_rule_set_version": row.validator_rule_set_version,
-                "model_config_slot": row.model_config_slot,
-            }
-            for row in conn.execute(
-                sa.select(schema.run_generation_pins).where(
-                    schema.run_generation_pins.c.run_id == header.run_id
-                )
-            )
-        }
-        self._verify_pins(
-            header,
-            content_revisions=content_revisions,
-            generation_pins=generation_pins,
-        )
-        assessor_version = str(generation_pins[ASSESSOR_ROLE]["prompt_version"])
-        chapter_runtime = resolve_run_chapter_runtime(
-            self._content_source,
-            chapter_uid=header.chapter_uid,
-            chapter_key=None,
-            content_revisions=content_revisions,
-            content_pin_version=2,
-            content_release_id=header.content_release_id,
-            generation_pins=generation_pins,
-        )
+        content = self._pinned_content(header)
+        assessor_version = content.chapter.prompt_bundle.assessment.prompt_version
         return PersistedRun(
             run_id=header.run_id,
             user_id=header.user_id,
@@ -2760,41 +2716,19 @@ class PostgresChapterRunRepository:
             carryover_from_run_id=header.carryover_from_run_id,
             state_version=header.state_version,
             assessor_version=assessor_version,
-            content_revisions=content_revisions,
-            content_pin_version=2,
-            content_release_id=header.content_release_id,
-            generation_pins=generation_pins,
+            content=content,
             started_at=header.started_at,
             completed_at=header.completed_at,
             # 살아있는 스냅샷 캐시가 없다 — 매번 저장된 행에서 재수화한다.
             snapshot=snapshot_from_rows(
                 run_id=header.run_id,
-                chapter_key=chapter_runtime.contract.chapter_key,
+                chapter_key=content.chapter.contract.chapter_key,
                 rows=self._rows(conn, header),
-                assets=chapter_runtime.assets,
-                contract=chapter_runtime.contract,
-                initial_state=chapter_runtime.initial_state,
+                assets=content.chapter.assets,
+                contract=content.chapter.contract,
+                initial_state=content.chapter.definition.initial_state,
             ),
         )
-
-    @staticmethod
-    def _verify_pins(
-        header,
-        *,
-        content_revisions: dict[str, str],
-        generation_pins: dict[str, dict[str, object]],
-    ) -> None:
-        try:
-            validate_run_pin_contract(
-                content_pin_version=2,
-                content_release_id=header.content_release_id,
-                content_revisions=content_revisions,
-                generation_pins=generation_pins,
-            )
-        except RunPinContractError as error:
-            raise ChapterRepositoryError(
-                f"invalid content pins for {header.run_id}: {error}"
-            ) from error
 
     def _rows(self, conn: sa.Connection, header) -> RunRows:
         run_id = header.run_id
@@ -3050,13 +2984,62 @@ class PostgresChapterRunRepository:
             ) from error
 
 
+class PostgresPresentationRepository(PostgresChapterRunRepository):
+    """Presentation-only PostgreSQL adapter; never constructs or loads content."""
+
+    def __init__(self, engine: sa.Engine) -> None:
+        self._engine = engine
+
+    def load_presentation_context(self, run_id: str) -> PresentationRunContext:
+        with self._engine.begin() as conn:
+            header = conn.execute(
+                sa.select(
+                    schema.quest_playthroughs.c.user_id,
+                    schema.quest_playthroughs.c.character_uid,
+                    schema.chapter_runs.c.voice_set,
+                    schema.chapter_runs.c.opening_dialogue,
+                )
+                .select_from(
+                    schema.chapter_runs.join(
+                        schema.quest_playthroughs,
+                        schema.quest_playthroughs.c.id
+                        == schema.chapter_runs.c.playthrough_id,
+                    )
+                )
+                .where(schema.chapter_runs.c.id == run_id)
+            ).one_or_none()
+            if header is None:
+                raise UnknownRun(f"unknown run: {run_id}")
+            turns = conn.execute(
+                sa.select(
+                    schema.dialogue_turns.c.user_message,
+                    schema.dialogue_turns.c.character_dialogue,
+                )
+                .where(schema.dialogue_turns.c.run_id == run_id)
+                .order_by(schema.dialogue_turns.c.turn_no)
+            ).all()
+        transcript: list[dict[str, str]] = []
+        if header.opening_dialogue:
+            transcript.append({"role": "character", "text": header.opening_dialogue})
+        for turn in turns:
+            transcript.append({"role": "user", "text": turn.user_message})
+            transcript.append({"role": "character", "text": turn.character_dialogue})
+        return PresentationRunContext(
+            character_uid=header.character_uid,
+            user_id=header.user_id,
+            voice_set=header.voice_set,
+            transcript=tuple(transcript),
+        )
+
+
 class _Header:
     """Thin wrapper around one `_header_query()` row."""
 
-    __slots__ = ("row",)
+    __slots__ = ("row", "assessor_version")
 
     def __init__(self, row) -> None:
         self.row = row
+        self.assessor_version = None
 
     def __getattr__(self, name: str):
         return getattr(self.row, name)
@@ -3075,4 +3058,4 @@ _EMPTY_ROWS = RunRows(
 )
 
 
-__all__ = ["PostgresChapterRunRepository"]
+__all__ = ["PostgresChapterRunRepository", "PostgresPresentationRepository"]

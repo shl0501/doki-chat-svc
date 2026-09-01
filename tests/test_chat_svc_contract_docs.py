@@ -252,9 +252,9 @@ def _execute_chat_migration_with_inherited_xtrace(
         "uv() {\n"
         "  printf 'uv %s\\n' \"$*\" >> \"$FAKE_CHAT_MIGRATION_LOG\"\n"
         "  case \"$*\" in\n"
-        "    'run alembic heads') printf '%s\\n' '0020_uid_runtime_identity (head)' ;;\n"
-        "    'run alembic current') printf '%s\\n' '0020_uid_runtime_identity (head)' ;;\n"
-        "    'run alembic upgrade 0020_uid_runtime_identity') : ;;\n"
+        "    'run alembic heads') printf '%s\\n' '0001_initial_schema (head)' ;;\n"
+        "    'run alembic current') printf '%s\\n' '0001_initial_schema (head)' ;;\n"
+        "    'run alembic upgrade 0001_initial_schema') : ;;\n"
         "    *) return 90 ;;\n"
         "  esac\n"
         "}\n"
@@ -276,7 +276,7 @@ def _execute_chat_migration_with_inherited_xtrace(
         }
     )
     script = (
-        _runbook_bash_block("## 3. chat-svc 0019 migration과 UID 코드 배포")
+        _runbook_bash_block("## 3. chat-svc Aggregate baseline 적용과 UID 코드 배포")
         + '\nprintf reached > "$RUNBOOK_SENTINEL"\n'
     )
     result = subprocess.run(
@@ -939,7 +939,7 @@ def test_inline_contract_docs_keep_worker_rollback_and_presentation_process_expl
     assert "| presentation-worker | `relationship-quest-presentation-worker` |" in readme
 
 
-def test_readme_deployment_inventory_is_eight_roles_at_migration_0019() -> None:
+def test_readme_deployment_inventory_is_eight_roles_at_aggregate_baseline() -> None:
     readme = (REPO / "README.md").read_text(encoding="utf-8")
 
     stale_role_claim = re.compile(
@@ -953,7 +953,7 @@ def test_readme_deployment_inventory_is_eight_roles_at_migration_0019() -> None:
         r"(?<![A-Za-z0-9_])head(?![A-Za-z0-9_])"
         r"[\s`*_:\u2010-\u2015-]*(?:is|at|equals?|=|는|은|가)?"
         r"[\s`*_:\u2010-\u2015-]*"
-        r"00(?:0[0-9]|1[0-8])(?:_[a-z0-9_]+)?`?"
+        r"(?:0018_run_voice_set|0020_uid_runtime_identity|0014_previous|0018)`?"
         r"|`?0001`?\s*(?:…|\.{2,3}|[\u2010-\u2015~/-]|to|through)"
         r"\s*`?00(?:0[0-9]|1[0-8])(?:_[a-z0-9_]+)?`?",
         flags=re.IGNORECASE,
@@ -983,9 +983,8 @@ def test_readme_deployment_inventory_is_eight_roles_at_migration_0019() -> None:
     current_contract_examples = (
         "eight roles",
         "17 roles",
-        "migration head 0020_uid_runtime_identity",
-        "head가 `0020_uid_runtime_identity`에 닿지 않는다",
-        "`0001`…`0019`",
+        "migration head 0001_initial_schema",
+        "head가 `0001_initial_schema`에 닿지 않는다",
     )
     assert all(stale_role_claim.search(example) for example in stale_role_examples)
     assert all(stale_migration_claim.search(example) for example in stale_migration_examples)
@@ -1001,11 +1000,11 @@ def test_readme_deployment_inventory_is_eight_roles_at_migration_0019() -> None:
         "| 역할 | 커맨드 | 하는 일 |\n"
         "|---|---|---|\n"
         "| migrate | `alembic upgrade head` | DDL만. 지금 head는 "
-        "`0020_uid_runtime_identity` |\n"
+        "`0001_initial_schema` |\n"
         "| Admin grant | `relationship-quest-admin-grant` | migration owner가 "
         "Admin DML/default privilege를 멱등 부여 |\n"
         "| content | `relationship-quest-content publish && verify` | "
-        "git `data/` → DB pointer |\n"
+        "git `data/` → 불변 Aggregate release |\n"
         "| private Admin API | `relationship-quest-admin-api` | "
         "Draft·review·promotion·RBAC·audit |\n"
         "| API | `relationship-quest-chat-api` | "
@@ -1018,11 +1017,11 @@ def test_readme_deployment_inventory_is_eight_roles_at_migration_0019() -> None:
         "확정 text 이후 TTS/video side-channel과 durable presentation event 처리 |"
     )
     exact_evidence = """| 이미지 한 digest, 여덟 역할 | compose에 고정. `data/` 포함 |
-| 빈 DB → `alembic upgrade head` | `0001`…`0019`. 손 DDL 없음 |"""
+| 빈 DB → `alembic upgrade head` | `0001_initial_schema`. 손 DDL 없음 |"""
     assert exact_inventory in readme
     assert exact_evidence in readme
     assert "digest와 여덟 역할의 digest 일치" in readme
-    assert "head가 `0020_uid_runtime_identity`에 닿지 않는다" in readme
+    assert "head가 `0001_initial_schema`에 닿지 않는다" in readme
     assert "chat-api chat-worker chat-generation-worker chat-presentation-worker" in readme
 
 
@@ -1090,10 +1089,9 @@ def test_contracts_prefer_single_character_catalog() -> None:
     assert "not the chapter-select" in md.lower()
     assert '"chapterUid"' in md
     assert '"chapterRevision"' in md
-    assert (
-        "DB, alembic head, ACTIVE quest pointer, reachable model apiKeyEnv. "
-        "Does not resolve every chapter pack. Does not read git data/."
-    ) in md
+    assert "Alembic `0001_initial_schema` baseline/head" in md
+    assert "`release_characters`·`release_chapters` membership" in md
+    assert "worker dependency" in md
 
 
 def test_internal_api_uid_name_examples_match_active_quest_metadata() -> None:
@@ -1307,8 +1305,8 @@ def test_chat_migration_disables_inherited_xtrace_before_secret_use_and_fails_cl
     assert not sentinel.exists()
     commands = command_log.read_text(encoding="utf-8")
     assert "uv run alembic heads" in commands
-    assert "uv run alembic upgrade 0020_uid_runtime_identity" in commands
-    assert "uv run alembic current" in commands
+    assert "uv run alembic upgrade 0001_initial_schema" not in commands
+    assert "uv run alembic current" not in commands
     assert "psql mocked" in commands
     assert "RQC_DATABASE_URL" not in combined_output
     assert "postgresql://" not in combined_output
@@ -1451,20 +1449,26 @@ def test_api_post_upgrade_schema_verification_fails_closed_on_each_mismatch(
         assert not sentinel.exists(), mismatch
 
 
-def test_schema_docs_track_uid_runtime_head_columns_and_indexes() -> None:
-    """Catch schema docs disagreeing with executable SQLAlchemy runtime metadata."""
+def test_schema_docs_track_aggregate_baseline_tables_and_indexes() -> None:
+    """Catch schema docs disagreeing with executable Aggregate metadata."""
 
     from alembic.config import Config
     from alembic.script import ScriptDirectory
     from sqlalchemy.dialects import postgresql
 
+    from relationship_quest_chat.adapters.storage.postgres.content_schema import (
+        content_release_head,
+        release_chapters,
+        release_characters,
+    )
     from relationship_quest_chat.adapters.storage.postgres.schema import (
         chapter_runs,
         quest_playthroughs,
+        run_content_snapshots,
     )
 
     head = ScriptDirectory.from_config(Config(str(REPO / "alembic.ini"))).get_current_head()
-    assert head == "0020_uid_runtime_identity"
+    assert head == "0001_initial_schema"
 
     markdown = _read("chat-svc-schema.md")
     html = _read("chat-svc-schema.html")
@@ -1474,6 +1478,9 @@ def test_schema_docs_track_uid_runtime_head_columns_and_indexes() -> None:
     identity_columns = (
         quest_playthroughs.c.character_uid,
         chapter_runs.c.chapter_uid,
+        run_content_snapshots.c.character_version_id,
+        run_content_snapshots.c.chapter_version_id,
+        run_content_snapshots.c.generation_profile_version_id,
     )
     column_signatures = []
     for column in identity_columns:
@@ -1482,22 +1489,99 @@ def test_schema_docs_track_uid_runtime_head_columns_and_indexes() -> None:
         column_signatures.append(f"{column.table.name}.{column.name} {sql_type} {nullability}")
 
     index_signatures = []
-    for index in sorted(quest_playthroughs.indexes, key=lambda item: item.name or ""):
-        if "character_uid" not in index.columns:
-            continue
-        columns = ", ".join(column.name for column in index.columns)
-        kind = "UNIQUE" if index.unique else "NON-UNIQUE"
-        signature = f"{index.name} ({columns}) {kind}"
-        where = index.dialect_options["postgresql"].get("where")
-        if where is not None:
-            signature += f" WHERE {where}"
-        index_signatures.append(signature)
+    for table in (quest_playthroughs, release_characters, release_chapters):
+        for index in sorted(table.indexes, key=lambda item: item.name or ""):
+            if index.name not in {
+                "idx_quest_playthroughs_user_character",
+                    "uq_quest_playthroughs_active",
+                "idx_release_characters_page",
+                "idx_release_chapters_character",
+            }:
+                continue
+            columns = ", ".join(column.name for column in index.columns)
+            kind = "UNIQUE" if index.unique else "NON-UNIQUE"
+            signature = f"{index.name} ({columns}) {kind}"
+            where = index.dialect_options["postgresql"].get("where")
+            if where is not None:
+                signature += f" WHERE {where}"
+            index_signatures.append(signature)
 
-    assert len(column_signatures) == 2
-    assert len(index_signatures) == 2
+    assert len(column_signatures) == 5
+    assert len(index_signatures) == 4
     for text in (markdown, html):
+        assert content_release_head.fullname in text
+        assert "migrate → publish → serve" in text
+        assert "Generation Profile" in text
+        assert "runtime hot override" in text
         for signature in (*column_signatures, *index_signatures):
             assert signature in text
+
+
+def test_restore_smoke_exercises_aggregate_catalog_and_snapshots(tmp_path: Path) -> None:
+    """Run the restore script against controlled process-boundary fakes."""
+
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    docker = fake_bin / "docker"
+    docker.write_text(
+        "#!/usr/bin/env python3\n"
+        "import sys\n"
+        "args = sys.argv[1:]\n"
+        "if args and args[0] == 'build': raise SystemExit(0)\n"
+        "if 'exec' not in args: raise SystemExit(0)\n"
+        "command = args[args.index('exec') + 1:]\n"
+        "while command and command[0].startswith('-'): command.pop(0)\n"
+        "if command and command[0] in {'postgres', 'chat-api'}: command.pop(0)\n"
+        "if command[:1] == ['pg_dump']:\n"
+        "    sys.stdout.buffer.write(b'aggregate-backup')\n"
+        "elif command[:1] == ['psql']:\n"
+        "    sql = sys.stdin.read()\n"
+        "    if 'run_content_pins' in sql or 'content_release_definitions' in sql:\n"
+        "        raise SystemExit(81)\n"
+        "    if \"SELECT 'alembic='\" in sql:\n"
+        "        output = ('alembic=0001_initial_schema\\nrelease=release-fixture\\n'"
+        "                  'playthroughs=1\\nruns=1\\nopen_run_snapshots=1\\n')\n"
+        "        if 'open_runs_without_snapshot=' in sql:\n"
+        "            output += 'open_runs_without_snapshot=0\\n'\n"
+        "        print(output + 'turns=0\\njobs=0\\nsettlements=0')\n"
+        "    elif 'LEFT JOIN content.release_characters' in sql:\n"
+        "        print('0')\n"
+        "    elif 'json_build_array' in sql:\n"
+        "        print('[\"run-fixture\",\"release-fixture\",1,2,3]')\n"
+        "elif command[-2:] == ['alembic', 'heads']:\n"
+        "    print('0001_initial_schema (head)')\n"
+        "raise SystemExit(0)\n",
+        encoding="utf-8",
+    )
+    curl = fake_bin / "curl"
+    curl.write_text(
+        "#!/usr/bin/env python3\n"
+        "import sys\n"
+        "url = next((arg for arg in reversed(sys.argv[1:]) if arg.startswith('http')), '')\n"
+        "if url.endswith('/v1/characters'):\n"
+        " print('{\"items\":[{\"characterUid\":'"
+        "       '\"11111111-1111-4111-8111-111111111111\"}],\"nextCursor\":null}')\n"
+        "elif '/v1/characters/' in url:\n"
+        " print('{\"chapters\":[{\"chapterUid\":\"22222222-2222-4222-8222-222222222222\"}]}')\n"
+        "else: print('{}')\n",
+        encoding="utf-8",
+    )
+    docker.chmod(0o755)
+    curl.chmod(0o755)
+    env = os.environ.copy()
+    env["PATH"] = f"{fake_bin}:{env['PATH']}"
+    result = subprocess.run(
+        ["bash", str(REPO / "scripts/chat_restore_smoke.sh")],
+        cwd=REPO,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "alembic=0001_initial_schema" in result.stdout
+    assert "open_run_snapshots=1" in result.stdout
+    assert "source_snapshot_fingerprint=" in result.stdout
 
 
 def test_contracts_describe_the_voice_channel_and_not_a_playable_audio_url() -> None:
@@ -1520,11 +1604,13 @@ def test_contracts_describe_the_voice_channel_and_not_a_playable_audio_url() -> 
 # README by the focused executable contract above.
 CURRENT_OPERATIONAL_DOCS = (
     REPO / "README.md",
-    REPO / "docs/deployment/chat-svc-schema.md",
-    REPO / "docs/deployment/chat-svc-schema.html",
-    REPO / "docs/deployment/chat-svc-docker.md",
-    REPO / "docs/runbooks/chat-svc-deploy-rollback.md",
-    REPO / "docs/runbooks/chat-db-backup-restore.md",
+    REPO / "CLAUDE.md",
+    *sorted(
+        path
+        for root in (REPO / "docs/deployment", REPO / "docs/runbooks")
+        for path in root.rglob("*")
+        if path.suffix in {".md", ".html"}
+    ),
 )
 
 # The refusal is a single operator-visible sentence, not three words that happen to
@@ -1532,13 +1618,207 @@ CURRENT_OPERATIONAL_DOCS = (
 # a reset must carry it verbatim.
 PRODUCTION_REFUSAL = "production에서 리셋은 자동으로 거부된다"
 
+# CLAUDE's dated 2026-08-19 test-count narrative is the only current-doc
+# occurrence allowed to name a pre-squash migration number as history.
+HISTORICAL_CLAUDE_MIGRATION_0012 = (
+    "프롬프트·코드 분리 사이클(2026-08-19) 직전 baseline은 서빙 1008 passed/161 skipped였고,\n"
+    "`prompt_frame` 파서·`bump` CLI·served-wire 스냅샷·번들 불변식·migration 0012 테스트가\n"
+    "서빙에 +42 passed/+2 skipped를 더했다(1050/163)."
+)
+
 
 def test_operational_docs_identify_current_migration_head() -> None:
     readme = CURRENT_OPERATIONAL_DOCS[0].read_text(encoding="utf-8")
-    assert "`0020_uid_runtime_identity`" in readme
-    assert "`0001`…`0019`" in readme
+    assert "`0001_initial_schema`" in readme
+    assert "migrate → publish → serve" in readme
+    assert "기존 DB" in readme and "reset" in readme
+    assert "`0020_uid_runtime_identity`" not in readme
+    assert "`0001`…`0019`" not in readme
     assert "`0018_run_voice_set`" not in readme
     assert "`0001`…`0018`" not in readme
+
+
+def test_current_guides_do_not_describe_retired_generic_runtime_serving() -> None:
+    """Keep Git pointers as authoring input, never as the runtime serving model."""
+
+    guides = {
+        "README.md": (REPO / "README.md").read_text(encoding="utf-8"),
+        "CLAUDE.md": (REPO / "CLAUDE.md").read_text(encoding="utf-8"),
+        "uid cutover runbook": (
+            REPO / "docs/runbooks/character-chapter-uid-cutover.md"
+        ).read_text(encoding="utf-8"),
+    }
+    forbidden = {
+        "README.md": (
+            "콘텐츠는 DB pointer",
+            "JSON만 추가하고 pointer를 옮긴다",
+            "새 quest pointer는 이후 새 세션에 적용된다",
+            "definition revision의 exact pin",
+        ),
+        "CLAUDE.md": (
+            "adapters/content/pg_source.py",
+            "파일/pg 이중 adapter",
+            "평가·테스트는 파일, 서빙은 pg",
+            "현행 pointer 정본",
+        ),
+        "uid cutover runbook": (
+            "UID pointer release 발행",
+            "UID-key ACTIVE pointer release",
+            "pointer 이동은 새 review/promotion으로 수행한다",
+        ),
+    }
+    for name, text in guides.items():
+        for stale in forbidden[name]:
+            assert stale not in text, f"{name} still contains retired serving guidance: {stale}"
+        for current in (
+            "Character",
+            "Chapter",
+            "Generation Profile",
+            "release",
+            "run_content_snapshots",
+        ):
+            assert current in text, f"{name} omits current Aggregate flow: {current}"
+
+    # This manifest remains a compiler/alignment input in Git. It is not a DB pointer
+    # or a runtime selection/promotion mechanism.
+    assert "data/pointers/content-pointers-v1.json" in guides["README.md"]
+    assert "--pointer-manifest data/pointers/content-pointers-v1.json" in guides[
+        "uid cutover runbook"
+    ]
+
+    claude_serving = " ".join(guides["CLAUDE.md"].split())
+    for stale in (
+        "서빙은 chapter_asset pointer가 아니라 definition이 pin한 asset revision으로 본문을 읽는다",
+        "서빙은 `ContentDefinitionSource`만 쓴다",
+    ):
+        assert stale not in claude_serving, f"CLAUDE.md retains pre-Aggregate serving: {stale}"
+    assert "production API와 worker는 `ContentRepository`" in claude_serving
+    assert "immutable Chapter Aggregate version" in claude_serving
+
+
+def test_current_operational_docs_reject_retired_storage_operator_claims() -> None:
+    """Scan semantic legacy claims while leaving explicit Git authoring input valid."""
+
+    retired_claims = (
+        "목표 head는 `0015_admin_control_plane`",
+        "head가 `0015_admin_control_plane`",
+        "`0013_binary_chapter_outcome`",
+        "`0012_prompt_frame_kind`",
+        "ACTIVE quest pointer가 있는지",
+        "ACTIVE pointer 상태가 초기화됐는지",
+        "새로운 불변 정의를 만들고 pointer 행을 갱신",
+        "발행된 definition, release snapshot, pointer projection, 기존 run pin",
+        "(run_id, slot, kind, revision)",
+        "run_content_pins",
+        "run_generation_pins",
+        "PostgresContentSource",
+        "pg_source.py",
+        "content_definitions",
+        "content_pointers",
+    )
+    offenders = {
+        str(path.relative_to(REPO)): [claim for claim in retired_claims if claim in text]
+        for path in CURRENT_OPERATIONAL_DOCS
+        if (text := path.read_text(encoding="utf-8"))
+        and any(claim in text for claim in retired_claims)
+    }
+    assert offenders == {}
+
+    legacy_revision = re.compile(r"\b(?:000[2-9]|001[0-9]|0020)(?:_[a-z0-9_]+)?\b")
+    revision_offenders = {}
+    for path in CURRENT_OPERATIONAL_DOCS:
+        name = str(path.relative_to(REPO))
+        text = path.read_text(encoding="utf-8")
+        if name == "CLAUDE.md":
+            assert HISTORICAL_CLAUDE_MIGRATION_0012 in text
+            text = text.replace(HISTORICAL_CLAUDE_MIGRATION_0012, "", 1)
+        matches = set(legacy_revision.findall(text))
+        if matches:
+            revision_offenders[name] = sorted(matches)
+    assert revision_offenders == {}
+
+
+def test_operator_docs_describe_the_aggregate_baseline_and_ownership() -> None:
+    required_by_doc = {
+        "docs/deployment/chat-svc-docker.md": (
+            "0001_initial_schema",
+            "release_characters",
+            "release_chapters",
+            "content_release_head",
+            "run_content_snapshots",
+        ),
+        "docs/runbooks/chat-svc-deploy-rollback.md": (
+            "0001_initial_schema",
+            "release_characters",
+            "release_chapters",
+            "content_release_head",
+            "run_content_snapshots",
+        ),
+        "docs/runbooks/chat-db-backup-restore.md": (
+            "character_versions",
+            "chapter_versions",
+            "generation_profile_versions",
+            "release_characters",
+            "release_chapters",
+            "content_release_head",
+            "run_content_snapshots",
+            "open_runs_without_snapshot",
+        ),
+        "docs/runbooks/agent-character-onboarding.md": (
+            "api-svc",
+            "authoritative ledger",
+            "UID-keyed release projection",
+            "Character Aggregate",
+            "Chapter Aggregate",
+            "Generation Profile Aggregate",
+            "content_release_head",
+        ),
+        "docs/deployment/chat-svc-admin-content-api.md": (
+            "character_versions",
+            "chapter_versions",
+            "generation_profile_versions",
+            "release_characters",
+            "release_chapters",
+            "content_release_head",
+            "run_content_snapshots",
+        ),
+        "docs/runbooks/local-admin-api.md": ("0001_initial_schema",),
+    }
+    for name, required in required_by_doc.items():
+        text = (REPO / name).read_text(encoding="utf-8")
+        for phrase in required:
+            assert phrase in text, f"{name} omits current invariant: {phrase}"
+
+
+def test_ready_docs_check_release_membership_not_worker_credentials() -> None:
+    for name in (
+        "docs/deployment/chat-svc-internal-api.md",
+        "docs/deployment/chat-svc-internal-api.html",
+    ):
+        text = (REPO / name).read_text(encoding="utf-8")
+        for phrase in ("0001_initial_schema", "release_characters", "release_chapters"):
+            assert phrase in text, f"{name} omits readiness invariant: {phrase}"
+        assert "ACTIVE quest pointer" not in text
+        ready_section = text.split("/ready", 1)[1].split("/metrics", 1)[0]
+        assert "apiKeyEnv" not in ready_section
+        assert "worker" in text and "credential" in text.lower()
+
+    alerts = (REPO / "docs/runbooks/chat-svc-alerts.md").read_text(encoding="utf-8")
+    ready_row = next(
+        line
+        for line in alerts.splitlines()
+        if line.startswith("| readiness가 2분 동안 실패 |")
+    )
+    for phrase in (
+        "0001_initial_schema",
+        "content_release_head",
+        "release_characters",
+        "release_chapters",
+        "worker dependency check",
+    ):
+        assert phrase in ready_row, f"alerts ready row omits {phrase}"
+    assert "provider credential 설정을 확인한다" not in ready_row
+    assert "migrate/content job" not in ready_row
 
 
 def test_operational_docs_separate_local_canary_and_production_reset() -> None:
@@ -1668,15 +1948,17 @@ def test_admin_docs_describe_fail_closed_grant_mount_token_and_capacity_contract
     assert "migration → grant → Admin" in combined
 
 
-def test_docker_docs_scope_rollback_compatibility_to_the_binary_outcome_release() -> None:
-    """0011's additive 'old image + new DB is safe' story is false at 0013."""
+def test_docker_docs_scope_direct_cutover_to_the_aggregate_baseline() -> None:
+    """The squashed baseline has no in-place legacy upgrade or schema downgrade story."""
 
     docker = (REPO / "docs/deployment/chat-svc-docker.md").read_text(encoding="utf-8")
     assert "nullable additive라 구 질의가 그대로 돈다" not in docker
     assert "image rollback은 되지만 schema rollback은 필요 없다" not in docker
-    assert "0013_binary_chapter_outcome" in docker
-    assert "0012" in docker
-    assert "downgrade" in docker
+    assert "0001_initial_schema" in docker
+    assert "0013_binary_chapter_outcome" not in docker
+    assert "0012_prompt_frame_kind" not in docker
+    assert "application rollback은 schema downgrade가 아니다" in docker
+    assert "in-place upgrade는 지원하지 않으며" in docker
 
 
 def test_canary_reset_docs_pin_the_host_checkout_to_the_deploy_image() -> None:

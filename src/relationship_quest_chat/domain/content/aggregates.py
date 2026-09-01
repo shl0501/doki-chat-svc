@@ -1,0 +1,280 @@
+from __future__ import annotations
+
+import hashlib
+import json
+from collections.abc import Collection, Mapping
+from dataclasses import dataclass
+from typing import Any
+from uuid import UUID
+
+from relationship_quest_chat.domain.activity.models import ActivityDefinition
+from relationship_quest_chat.domain.chapter.contract import ChapterContract
+from relationship_quest_chat.domain.chapter.definitions import ChapterDefinition
+from relationship_quest_chat.domain.chapter.template_assets import ChapterPromptAssets
+from relationship_quest_chat.domain.model_config import WriterModelConfig
+from relationship_quest_chat.domain.prompting.bundles import SplitPromptBundle
+from relationship_quest_chat.domain.prompting.frame import PromptFrame
+from relationship_quest_chat.domain.prompting.models import (
+    DEFAULT_ASSESSOR_MODEL_CONFIG_VERSION,
+    DEFAULT_DIALOGUE_MODEL_CONFIG_VERSION,
+    DEFAULT_FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
+    DEFAULT_USER_FINAL_MODEL_CONFIG_VERSION,
+)
+from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
+from relationship_quest_chat.domain.prompting.relationship_profiles import (
+    ChapterRelationshipProfileSpec,
+)
+
+
+def canonical_json(value: object) -> bytes:
+    return json.dumps(
+        value,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+
+
+def canonical_hash(value: object) -> str:
+    return hashlib.sha256(canonical_json(value)).hexdigest()
+
+
+def aggregate_revision(sources: Collection[tuple[str, str]]) -> str:
+    material = {"sources": sorted([list(item) for item in sources])}
+    return canonical_hash(material)
+
+
+@dataclass(frozen=True, slots=True)
+class GenerationModelConfigSelection:
+    dialogue_revision: str
+    assessor_revision: str
+    final_revision: str
+    user_final_revision: str
+
+    def __post_init__(self) -> None:
+        if any(
+            not value.strip()
+            for value in (
+                self.dialogue_revision,
+                self.assessor_revision,
+                self.final_revision,
+                self.user_final_revision,
+            )
+        ):
+            raise ValueError("generation model config revisions must be non-empty")
+
+    @classmethod
+    def defaults(cls) -> GenerationModelConfigSelection:
+        return cls(
+            dialogue_revision=DEFAULT_DIALOGUE_MODEL_CONFIG_VERSION,
+            assessor_revision=DEFAULT_ASSESSOR_MODEL_CONFIG_VERSION,
+            final_revision=DEFAULT_FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
+            user_final_revision=DEFAULT_USER_FINAL_MODEL_CONFIG_VERSION,
+        )
+
+    def by_role(self) -> tuple[tuple[str, str], ...]:
+        return (
+            ("dialogue", self.dialogue_revision),
+            ("assessor", self.assessor_revision),
+            ("final", self.final_revision),
+            ("user_final", self.user_final_revision),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class CompiledCharacterVersion:
+    character_uid: UUID
+    revision: str
+    character_slug: str | None
+    name: str
+    tagline: str
+    display_order: int
+    persona: dict[str, Any]
+    sources: tuple[tuple[str, str], ...]
+    payload_hash: str
+
+
+@dataclass(frozen=True, slots=True)
+class CompiledChapterVersion:
+    chapter_uid: UUID
+    character_uid: UUID
+    revision: str
+    source_chapter_revision: str
+    chapter_slug: str | None
+    number: int
+    title: str
+    goal: str
+    turn_limit: int
+    entry_stage: str
+    kernel_ready: bool
+    required_predecessors: tuple[UUID, ...]
+    payload: dict[str, Any]
+    sources: tuple[tuple[str, str], ...]
+    payload_hash: str
+
+
+@dataclass(frozen=True, slots=True)
+class CompiledGenerationProfileVersion:
+    revision: str
+    payload: dict[str, Any]
+    sources: tuple[tuple[str, str], ...]
+    payload_hash: str
+
+
+@dataclass(frozen=True, slots=True)
+class CompiledReleaseCharacter:
+    character_uid: UUID
+    character_revision: str
+    display_order: int
+
+    def material(self) -> list[object]:
+        return ["character", str(self.character_uid), self.character_revision, self.display_order]
+
+
+@dataclass(frozen=True, slots=True)
+class CompiledReleaseChapter:
+    character_uid: UUID
+    chapter_uid: UUID
+    chapter_revision: str
+    generation_profile_revision: str
+    number: int
+
+    def material(self) -> list[object]:
+        return [
+            "chapter",
+            str(self.character_uid),
+            str(self.chapter_uid),
+            self.chapter_revision,
+            self.generation_profile_revision,
+            self.number,
+        ]
+
+
+CompiledMembership = CompiledReleaseCharacter | CompiledReleaseChapter
+
+
+@dataclass(frozen=True, slots=True)
+class CompiledRelease:
+    characters: tuple[CompiledCharacterVersion, ...]
+    chapters: tuple[CompiledChapterVersion, ...]
+    generation_profiles: tuple[CompiledGenerationProfileVersion, ...]
+    memberships: tuple[CompiledMembership, ...]
+    manifest_hash: str
+
+    def character(self, character_uid: UUID) -> CompiledCharacterVersion:
+        for candidate in self.characters:
+            if candidate.character_uid == character_uid:
+                return candidate
+        raise KeyError(character_uid)
+
+    def chapter(self, chapter_uid: UUID) -> CompiledChapterVersion:
+        for candidate in self.chapters:
+            if candidate.chapter_uid == chapter_uid:
+                return candidate
+        raise KeyError(chapter_uid)
+
+    def manifest_material(self) -> dict[str, object]:
+        aggregates: list[list[object]] = []
+        aggregates.extend(
+            ["character", str(item.character_uid), item.revision, item.payload_hash]
+            for item in self.characters
+        )
+        aggregates.extend(
+            ["chapter", str(item.chapter_uid), item.revision, item.payload_hash]
+            for item in self.chapters
+        )
+        aggregates.extend(
+            ["generation_profile", item.revision, item.revision, item.payload_hash]
+            for item in self.generation_profiles
+        )
+        return {
+            "aggregates": sorted(aggregates),
+            "memberships": sorted(item.material() for item in self.memberships),
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class AggregateVersionRef:
+    release_id: str
+    character_version_id: int
+    chapter_version_id: int
+    generation_profile_version_id: int
+
+
+@dataclass(frozen=True, slots=True)
+class CharacterContent:
+    version_id: int
+    character_uid: UUID
+    revision: str
+    character_slug: str | None
+    name: str
+    tagline: str
+    display_order: int
+    persona: PersonaSpecV5
+
+
+@dataclass(frozen=True, slots=True)
+class ChapterContent:
+    version_id: int
+    chapter_uid: UUID
+    revision: str
+    source_chapter_revision: str
+    chapter_slug: str | None
+    number: int
+    definition: ChapterDefinition
+    assets: ChapterPromptAssets
+    activity: ActivityDefinition | None
+    relationship_profile: ChapterRelationshipProfileSpec
+    prompt_bundle: SplitPromptBundle
+    contract: ChapterContract
+    required_predecessors: tuple[UUID, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class GenerationProfile:
+    version_id: int
+    revision: str
+    prompt_frame: PromptFrame
+    model_configs: Mapping[str, WriterModelConfig]
+
+
+@dataclass(frozen=True, slots=True)
+class ChapterCatalogItem:
+    chapter_uid: UUID
+    chapter_slug: str | None
+    source_chapter_revision: str
+    number: int
+    title: str
+    goal: str
+    turn_limit: int
+    entry_stage: str
+    kernel_ready: bool
+
+
+@dataclass(frozen=True, slots=True)
+class RunContentBundle:
+    ref: AggregateVersionRef
+    character: CharacterContent
+    chapter: ChapterContent
+    generation: GenerationProfile
+    journey_chapters: tuple[ChapterCatalogItem, ...]
+
+
+__all__ = [
+    "AggregateVersionRef",
+    "ChapterCatalogItem",
+    "ChapterContent",
+    "CharacterContent",
+    "CompiledChapterVersion",
+    "CompiledCharacterVersion",
+    "CompiledGenerationProfileVersion",
+    "CompiledRelease",
+    "CompiledReleaseChapter",
+    "CompiledReleaseCharacter",
+    "GenerationModelConfigSelection",
+    "GenerationProfile",
+    "RunContentBundle",
+    "aggregate_revision",
+    "canonical_hash",
+    "canonical_json",
+]

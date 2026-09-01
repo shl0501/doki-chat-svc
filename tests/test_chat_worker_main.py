@@ -44,18 +44,14 @@ def test_worker_config_maps_all_environment_knobs() -> None:
 def test_check_mode_does_not_construct_repository_or_claim_jobs(monkeypatch) -> None:
     settings = _settings()
     engine = SimpleNamespace(dispose=lambda: None)
-    source = object()
     checked: list[object] = []
 
     monkeypatch.setattr(worker_main.RuntimeSettings, "from_env", lambda: settings)
     monkeypatch.setattr(worker_main, "build_postgres_engine", lambda *_args, **_kwargs: engine)
-    monkeypatch.setattr(worker_main, "PostgresContentSource", lambda _engine: source)
     monkeypatch.setattr(
         worker_main,
         "_check_worker_dependencies",
-        lambda checked_engine, *, content_source: checked.extend(
-            [checked_engine, content_source]
-        ),
+        lambda checked_engine: checked.append(checked_engine),
     )
     monkeypatch.setattr(
         worker_main,
@@ -66,7 +62,7 @@ def test_check_mode_does_not_construct_repository_or_claim_jobs(monkeypatch) -> 
     )
 
     assert worker_main.main(["--check"]) == 0
-    assert checked == [engine, source]
+    assert checked == [engine]
 
 
 def test_check_mode_returns_misconfigured_for_dependency_failure(monkeypatch, capsys) -> None:
@@ -75,7 +71,6 @@ def test_check_mode_returns_misconfigured_for_dependency_failure(monkeypatch, ca
 
     monkeypatch.setattr(worker_main.RuntimeSettings, "from_env", lambda: settings)
     monkeypatch.setattr(worker_main, "build_postgres_engine", lambda *_args, **_kwargs: engine)
-    monkeypatch.setattr(worker_main, "PostgresContentSource", lambda _engine: object())
     monkeypatch.setattr(
         worker_main,
         "_check_worker_dependencies",
@@ -95,7 +90,6 @@ def test_check_mode_normalizes_alembic_command_error_and_disposes(monkeypatch, c
 
     monkeypatch.setattr(worker_main.RuntimeSettings, "from_env", lambda: settings)
     monkeypatch.setattr(worker_main, "build_postgres_engine", lambda *_args, **_kwargs: engine)
-    monkeypatch.setattr(worker_main, "PostgresContentSource", lambda _engine: object())
     monkeypatch.setattr(
         worker_main,
         "_check_worker_dependencies",

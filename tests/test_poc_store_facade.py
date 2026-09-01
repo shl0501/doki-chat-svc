@@ -10,8 +10,10 @@ from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFac
 
 def test_store_list_characters_still_returns_published_packs() -> None:
     store = RunStore(pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()))
-    uids = {row["characterUid"] for row in store.list_characters()}
+    page = store.list_characters(limit=100)
+    uids = {row["characterUid"] for row in page["items"]}
     assert uids == {str(uid) for uid in ACTIVE_CHARACTER_UIDS}
+    assert page["nextCursor"] is None
 
 
 def test_session_run_id_uses_canonical_uid_material() -> None:

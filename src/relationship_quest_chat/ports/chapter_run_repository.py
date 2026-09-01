@@ -7,12 +7,13 @@ Adapters own the mapping; domain objects never learn about rows.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Protocol
+from typing import Protocol
 from uuid import UUID
 
 from relationship_quest_chat.domain.chapter.snapshot import ChapterSnapshot
+from relationship_quest_chat.domain.content.aggregates import RunContentBundle
 from relationship_quest_chat.domain.turn_output import (
     GenerationAttemptStart,
     GenerationExecutionMode,
@@ -105,6 +106,24 @@ class OpeningWindowClosed(ChapterRepositoryError):
     """The run is no longer eligible to generate or retry a turn-0 opening."""
 
 
+def validate_run_content_bundle(
+    *,
+    character_uid: UUID,
+    chapter_uid: UUID,
+    content: RunContentBundle,
+) -> None:
+    """Reject a bundle whose typed aggregates disagree with its immutable ref."""
+
+    if (
+        content.character.character_uid != character_uid
+        or content.chapter.chapter_uid != chapter_uid
+        or content.character.version_id != content.ref.character_version_id
+        or content.chapter.version_id != content.ref.chapter_version_id
+        or content.generation.version_id != content.ref.generation_profile_version_id
+    ):
+        raise ChapterRepositoryError("run content does not match the run identity")
+
+
 @dataclass(frozen=True, slots=True)
 class NewRun:
     run_id: str
@@ -115,18 +134,7 @@ class NewRun:
     chapter_uid: UUID
     meeting_context: str | None
     carryover_from_run_id: str | None
-    persona_revision: str
-    prompt_versions: Mapping[str, Mapping[str, str]]  # role → {"version": ..., "hash": ...}
-    model_configs: Mapping[str, str]  # role → model config id
-    # §9.3: 이 run이 해석해 고정한 콘텐츠 revision. 키는 "quest" |
-    # "relationship_profile" | "chapter_asset"이며 persona는 위 `persona_revision`
-    # 컬럼이 계속 소유한다. 비어 있으면 재수화가 현행 pointer로 폴백한다(0002 이전 행 호환).
-    content_revisions: Mapping[str, str] = field(default_factory=dict)
-    # Normalized pin contract. v1 is the legacy JSONB-only representation; v2 is
-    # fail-closed and dual-written into run_content_pins/run_generation_pins by PG.
-    content_pin_version: int = 1
-    content_release_id: str | None = None
-    generation_pins: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
+    content: RunContentBundle
     # 이 run의 음성 채널이 쓸 voice-service 보이스 세트("1-ai" 등). 매핑(캐릭터→성우)의
     # 정본은 플랫폼 api이고 chat-svc는 받은 값을 발송에 그대로 나른다. None이면 이 run의
     # 발화는 자막 폴백이다(구 run·매핑 미지정 캐릭터 호환).
@@ -150,13 +158,10 @@ class PersistedRun:
     meeting_context: str | None
     carryover_from_run_id: str | None
     state_version: int  # chapter_runs 낙관 잠금 카운터
-    # 이 run의 assessment pin (prompt_versions["assessor"]["version"])
+    # Pinned chapter prompt bundle's assessment version.
     assessor_version: str
     snapshot: ChapterSnapshot
-    content_revisions: Mapping[str, str] = field(default_factory=dict)
-    content_pin_version: int = 1
-    content_release_id: str | None = None
-    generation_pins: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
+    content: RunContentBundle
     started_at: datetime | None = None
     completed_at: datetime | None = None
     # NewRun.voice_set 그대로 — 워커가 load_run 한 번으로 음성 채널을 채울 때 쓴다.

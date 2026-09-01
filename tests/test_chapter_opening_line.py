@@ -1,9 +1,10 @@
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
-from relationship_quest_chat.adapters.storage import chapter_assets as chapter_assets_module
-from relationship_quest_chat.application import journey as journey_module
+from relationship_quest_chat.adapters.content.file_source import FileContentSource
+from relationship_quest_chat.adapters.http.service import default_content_repository
 from relationship_quest_chat.application.errors import SessionCreateFailed
 from relationship_quest_chat.application.run_support import (
     CHAPTER_OPENING_LINE,
@@ -28,34 +29,38 @@ def _store() -> RunStore:
     return store
 
 
-def _generated_store() -> RunStore:
+def _generated_store(*, content_repository=None) -> RunStore:
     return RunStore(
         pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()),
         generated_session_opening_enabled=True,
+        content_repository=content_repository,
     )
 
 
-def _resolve_with_frame(frame_revision: str):
-    """활성 콘텐츠를 지정 프레임으로 치환해 resolve하는 monkeypatch 헬퍼.
-
-    저장 경로(journey)와 재수화 경로(chapter_assets)가 같은 프레임을 보도록 양쪽에 건다.
-    """
-    original = journey_module.resolve_quest_chapter
-
-    def resolve(source, quest, chapter_uid):
-        content = original(source, quest, chapter_uid)
+class _FrameRepository:
+    def __init__(self, frame_revision: str) -> None:
+        self._base = default_content_repository()
+        source = FileContentSource(Path(__file__).resolve().parents[1] / "data")
         payload, digest = source.raw("prompt_frame", frame_revision)
-        frame = parse_prompt_frame(frame_revision, payload, digest)
+        self._frame_revision = frame_revision
+        self._frame = parse_prompt_frame(frame_revision, payload, digest)
+
+    def __getattr__(self, name):
+        return getattr(self._base, name)
+
+    def run_content(self, **kwargs):
+        content = self._base.run_content(**kwargs)
         return replace(
             content,
-            prompt_bundle=replace(
-                content.prompt_bundle,
-                frame_revision=frame_revision,
+            chapter=replace(
+                content.chapter,
+                prompt_bundle=replace(
+                    content.chapter.prompt_bundle,
+                    frame_revision=self._frame_revision,
+                ),
             ),
-            prompt_frame=frame,
+            generation=replace(content.generation, prompt_frame=self._frame),
         )
-
-    return resolve
 
 
 def test_new_session_starts_with_pinned_character_opening() -> None:
@@ -76,16 +81,11 @@ def test_new_session_starts_with_pinned_character_opening() -> None:
     assert rec.snapshot.dialogue_turns == ()
 
 
-def test_generated_opening_mode_rejects_v8_before_run_insert(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_generated_opening_mode_rejects_v8_before_run_insert() -> None:
     # 활성 콘텐츠는 이제 v9(오프닝 블록 보유)라 활성 데이터로는 이 실패를 재현할 수 없다.
     # 오프닝 블록이 없는 v8 프레임을 주입해, 플래그가 켜졌지만 오프닝을 만들 수 없는
     # 콘텐츠에서는 run insert 전에 안전하게 실패한다는 계약을 그대로 고정한다.
-    store = _generated_store()
-    resolve_v8 = _resolve_with_frame("split-frame-r5-v8")
-    monkeypatch.setattr(journey_module, "resolve_quest_chapter", resolve_v8)
-    monkeypatch.setattr(chapter_assets_module, "resolve_quest_chapter", resolve_v8)
+    store = _generated_store(content_repository=_FrameRepository("split-frame-r5-v8"))
 
     with pytest.raises(
         SessionCreateFailed,

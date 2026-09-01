@@ -70,22 +70,18 @@
 
 ## 2. 현재 파이프라인
 
-런타임 앞에 콘텐츠 해석 단계가 하나 있다. **`RQC_DATABASE_URL`이 설정된 배포에서는**
-서빙 서버가 `data/`를 읽지 않는다 — persona·관계 프로필·quest·챕터 정의·split prompt
-bundle·챕터 자산 본문·모델 설정은 `content_definitions`(불변 revision 본문)와
-`content_pointers`(현재 서빙본)에서 온다. `RQC_DATABASE_URL`이 없으면 POC는 의도적으로
-파일 adapter(`FileContentSource`, git `data/` 트리를 직접 읽음)로 폴백한다 —
-`adapters/http/app.py`의 `default_content_source()` 분기가 그 지점이고, 무DB 로컬 개발과 기본
-테스트 스위트가 실제로 이 경로를 탄다.
+런타임 앞에 Aggregate 컴파일·발행 단계가 하나 있다. api-svc가 캐릭터·챕터 UID 원장이고,
+chat-svc는 Git `data/`를 Character, Chapter, Generation Profile version과 release membership으로
+컴파일한다. **`RQC_DATABASE_URL`이 설정된 production API·worker는 파일을 읽지 않는다.**
+`FileContentSource`, local registry와 resolver는 authoring/compiler/golden/unit-test 경계 전용이다.
 
 제품 서빙 정본(2026-08-15 구 경로 퇴역 후):
 
 ```text
-quest pointer(characterId) → quest-v2
-  → chapters[chapterId].chapterRevision → ChapterDefinition
-  → ChapterDefinition.to_contract() + split_prompt_bundle(v2) + prompt_frame + chapter_asset 본문
-  → run pin (chapter_runs.content_revisions)
-  → 이후 턴·워커 재수화·챕터 진행은 pin과 그 quest revision만
+api-svc ledger UID
+  → content release membership의 Character/Chapter/Generation Profile version
+  → runtime.run_content_snapshots 한 행
+  → 이후 턴·worker 재수화·챕터 진행은 세 version ID만
 ```
 
 서빙 프롬프트 wire의 정체성은 `split_prompt_bundle(v2)`와 `prompt_frame` 두 kind가 합쳐
@@ -94,7 +90,7 @@ contract, final 응답 문맥, beat 지시)만 갖고, frame은 6챕터가 공�
 프레임·구어체 규범·loop rules·boundary·priority·output contract·repair·최종 행동
 대필/ghostwriter)을 갖는다. bundle의 `frameRevision` 필드가 참조를 고정한다. `prompt_frame`은
 `data/prompt_frames/`에 저작하고 다른 콘텐츠 kind와 똑같이 `relationship-quest-content
-publish`로 반영한다(pointer 없는 kind — persona와 같은 방식).
+publish`로 반영한다(ACTIVE quest selection entry가 필요 없는 kind — persona와 같은 방식).
 
 **새 챕터는 파이썬에 등록하지 않는다.** `data/chapter_definitions/` + quest-v2 binding +
 `data/split_prompt_bundles/`(+ 필요 시 `data/chapters/` 자산 본문)를 저작하고
@@ -103,21 +99,17 @@ publish`로 반영한다(pointer 없는 kind — persona와 같은 방식).
 
 ```text
 POST /v1/runs
-  → quest pointer(characterId) → quest-v2 (chapterRevision 필수)
-  → personaRevision / profileRevision / chapter_definition / split_prompt_bundle /
-    chapter_asset 본문 revision
-  → 해석된 revision 전부를 chapter_runs.content_revisions 에 pin
-  → 이후 이 run의 rehydration은 pointer가 아니라 pin을 읽는다
-  → pin 없음 · quest-v1 · chapter_asset pointer 폴백은 거절
+  → 새 playthrough는 current release, 기존 ACTIVE playthrough는 고정 release 선택
+  → UID membership에서 세 Aggregate version ID 확정
+  → run_content_snapshots에 같은 release membership으로 저장
+  → 이후 rehydration은 snapshot version PK만 읽는다
 
 GET /v1/characters
-  → list_quests(정렬: display.order → characterId) × ChapterDefinition(binding.chapterRevision)
-  → number는 quest chapters 배열의 1-기반 인덱스
-  → 챕터 메타(title/goal/turnLimit/entryStage/kernelReady)는 definition.display 소유
-  → chapterRevision 없는 바인딩(historical quest-v1)은 카탈로그에서 생략
+  → release_characters를 display_order → character_uid로 cursor pagination
+  → summary만 반환하고 chapter/persona payload는 읽지 않는다
 ```
 
-pin이 권위이므로 콘텐츠를 publish해 pointer를 옮겨도 **이미 ACTIVE/RESOLVING인 run은
+snapshot이 권위이므로 새 release를 publish해도 **이미 ACTIVE/RESOLVING인 run은
 도중에 다른 persona·프로필·자산으로 바뀌지 않는다.** 반영 범위는 카탈로그 응답과 이후
 새로 만들어지는 run이다.
 
@@ -279,7 +271,7 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
   - `PromptFrame`(frozen dataclass) 모델과 `parse_prompt_frame`. 파일 IO 없음(hex 규칙,
     파서만). 6챕터가 공유하는 고정 산문(작가 프레임·loop rules·output contract·repair·
     ghostwriter·assessor 공유 reason 설명)의 서빙 정본이며, `{name}` 플레이스홀더는 필드별
-    허용 집합을 파서가 강제한다. pointer-현행은 `split-frame-r5-v2`(옵셔널
+    허용 집합을 파서가 강제한다. 현재 컴파일 입력은 `split-frame-r5-v2`(옵셔널
     `assessment.reasonSemantics` 추가, v1은 byte-불변으로 남는다).
     v1 번들(구 run·eval)의 암묵 frame은 `bundles.py`의
     `LEGACY_IMPLICIT_FRAME_REVISION = "split-frame-r5-v1"`(같은 revision id)
@@ -300,8 +292,8 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
   (현행 6개, 전부 `split-prompt-bundle-v2` + `frameRevision: split-frame-r5-v2`:
   `first-meeting-generic-r5-v6`, `first-date-musical-r5-v5`, `some-date-yajang-r5-v5`,
   `wang-first-meeting-night-store-r4`, `wang-first-date-photo-booth-r4`,
-  `wang-some-date-pojang-r4` — quest pointer가 pin. revision 이름은 bump마다 움직이므로
-  정본은 pointer 체인이다)
+  `wang-some-date-pojang-r4` — authored quest binding이 참조. runtime 정본은 publisher가
+  만든 Chapter version과 release membership이다)
   - 챕터 게이트·장면·표시 메타·bundle binding의 서빙 정본.
     **새 챕터는 파이썬 registry에 등록하지 않는다** — definition revision + quest-v2
     `chapterRevision` + split prompt bundle(+ 필요 시 chapter asset 본문)을 저작하고
@@ -311,13 +303,16 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
   - 터미널 액션 타입별 라우터 레지스트리, 챕터 2 `first-date-confirm-router-v1`
 - `src/relationship_quest_chat/domain/chapter/template_assets.py`,
   `data/chapters/first-meeting-cafe-v2.json`, `data/chapters/first-date-musical-v1.json`
-  - 챕터별 장면 사실·시작 관계 정본·작품 후보 **본문**. 서빙은 chapter_asset pointer가
-    아니라 definition이 pin한 asset revision으로 본문을 읽는다. domain 모듈은 순수
+  - 챕터별 장면 사실·시작 관계·작품 후보의 Git authoring 입력. publisher/compiler가
+    authored definition의 asset 참조를 해석해 본문을 immutable Chapter Aggregate version에
+    materialize하고 release membership/head에 포함한다. production API와 worker는 파일이나
+    asset revision을 다시 따라가지 않고 run의 `run_content_snapshots`가 고정한 Chapter version
+    payload를 `ContentRepository` typed bundle로 받는다. domain 모듈은 순수
     파서(`parse_chapter_assets`)와 dataclass만 갖고, 파일 로더 `load_chapter_assets`는
-    `adapters/content/chapter_files.py`에 있다(평가·테스트 전용). `first_date_contract()`/
-    `some_date_contract()`와 split compiler는 `assets`를 필수로 받는다
+    `adapters/content/chapter_files.py`에 있다(authoring/eval/test 전용)
 - `data/personas/han-seoyun-musical-r4.json`
-  - ByStage 단일 스키마(성격 불변 규범) — split runtime이 로드하는 유일한 persona
+  - ByStage 단일 스키마(성격 불변 규범) authoring 입력. publisher가 immutable Character
+    Aggregate version에 materialize하고 runtime은 그 typed version만 받는다
 - `packages/relationship-quest-eval/src/relationship_quest_eval/first_date_golden_loader.py`
   - 챕터 2 Golden manifest pin(`chapterId`/`sceneKey`/activity candidates), manifest hash,
     `FAIL_TERMINAL_BLOCKER` ⇔ requiredTerminalBlockers 상호 함의 검증
@@ -357,10 +352,11 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
     persona 컴파일 + `PersonaSpecV5`는 서빙 `SplitPromptCompiler`로 위임)
 - `src/relationship_quest_chat/adapters/content/local_registries.py`
   - `LocalPersonaRegistry`·`LocalRelationshipProfileRegistry`·`LocalModelConfigRegistry` —
-    git `data/`를 직접 여는 평가·테스트·레거시 전용 로더(Phase D에서 domain 밖으로).
-    domain은 `PersonaParser`/`parse_*` 파서만 갖고 파일을 열지 않는다. 서빙은
-    `ContentDefinitionSource`만 쓴다. `LocalPromptRegistry`(결합형 prompt bundle 로더)는
-    2026-08-19 legacy-prompting-extraction에서 eval
+    Git `data/`를 직접 여는 authoring/compiler/eval/test 전용 로더(Phase D에서 domain 밖으로).
+    `ContentDefinitionSource`와 local registry는 이 경계에서만 쓰고 production API와 worker는
+    `ContentRepository`를 통해 Character/Chapter/Generation Profile typed bundle만 서빙한다.
+    domain은 `PersonaParser`/`parse_*` 파서만 갖고 파일을 열지 않는다.
+    `LocalPromptRegistry`(결합형 prompt bundle 로더)는 2026-08-19 legacy-prompting-extraction에서 eval
     `legacy/local_prompt_registry.py`로 이동했다
 - `src/relationship_quest_chat/ports/managed_prompt.py`
   - 현행 세 역할 verifier 포트. 결합형
@@ -398,15 +394,16 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
   - **제품 서빙이 읽지 않는다**(2026-08-15 퇴역). 한서윤 3 ID 파이썬 맵은 평가·역사
     import용으로 디스크에만 남는다. 새 챕터를 여기에 추가하지 않는다
 - `src/relationship_quest_chat/ports/content_registry.py`,
-  `src/relationship_quest_chat/adapters/content/file_source.py`,
-  `src/relationship_quest_chat/adapters/content/pg_source.py`
-  - 콘텐츠 정의 포트와 파일/pg 이중 adapter. **평가·테스트는 파일, 서빙은 pg**이며
-    두 구현이 같은 revision에 같은 스펙을 돌려주는지를 계약 테스트가 고정한다
+  `src/relationship_quest_chat/adapters/content/file_source.py`
+  - Git 저작 트리를 resolver/compiler/golden/unit-test에서 읽는 authoring-only 포트와 파일
+    adapter. API와 worker는 이 포트를 import하지 않고 `ContentRepository`의 typed
+    Character/Chapter/Generation Profile bundle만 읽는다
 - `src/relationship_quest_chat/domain/quest/models.py`, `data/quests/`
-  - 현행 pointer 정본은 quest-v2(`han-seoyun-quest-v4`, `wang-dagyeong-quest-v5` 등) —
-    캐릭터 챕터 시퀀스 + 챕터별 `chapterRevision`/`profileRevision` + personaRevision +
-    display. 선행 DAG와 카탈로그 `number`가 여기서 파생된다. quest-v1 JSON은 역사 자료이며
-    create/카탈로그 서빙 경로에서 거절·생략된다
+  - compiler가 읽는 quest-v4 저작 입력(`han-seoyun-quest-v4`,
+    `wang-dagyeong-quest-v5` 등). 캐릭터 챕터 시퀀스 + 챕터별
+    `chapterRevision`/`profileRevision` + personaRevision + display를 제공한다. publisher가
+    이를 불변 Aggregate version과 release membership으로 materialize하며 runtime은 quest
+    파일이나 Git selection manifest를 읽지 않는다. quest-v1 JSON은 역사 자료다
 - `src/relationship_quest_chat/content_cli/` (`relationship-quest-content`)
   - `publish`(git `data/` → DB, 멱등, 교차 참조 검증, 이미 발행된 revision의 내용이
     바뀌면 전체 중단)와 `verify`(드리프트 검사, 무기록)
@@ -418,17 +415,18 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
     forward-only content rollback 정본은
     `docs/deployment/chat-svc-admin-content-api.md`다
 - `src/relationship_quest_chat/content_cli/bump.py` (`relationship-quest-content bump`)
-  - split_prompt_bundle → chapter_definition → quest → pointer 재발급 체인 자동화(2026-08-19).
+  - authoring-only split_prompt_bundle → chapter_definition → quest → Git selection manifest
+    재발급 체인 자동화(2026-08-19).
     `--bundle CHAPTER_ID=REVISION`(저작자가 이미 만든 번들 revision을 챕터에 연결)과
-    `--frame REVISION`(그 frame을 아직 참조하지 않는 pointer-현행 번들마다 새 v2 revision을
+    `--frame REVISION`(그 frame을 아직 참조하지 않는 manifest-selected 번들마다 새 v2 revision을
     자동 생성) 두 leaf. 기본 dry-run, `--write`로 기록. 다음 revision 이름은 마지막
     `-([a-z]*)(\d+)$` 숫자 +1이며 이미 존재하면 중단(동시 작업 조기 감지), `--name`으로
-    override. 같은 quest는 여러 챕터가 바뀌어도 1회만 재발급한다. quest·pointer·
+    override. 같은 quest는 여러 챕터가 바뀌어도 1회만 재발급한다. quest·selection manifest·
     chapter_definition을 손으로 만들지 않는 것이 이 CLI의 존재 이유다
 - `src/relationship_quest_chat/adapters/storage/postgres/content_schema.py`,
-  `migrations/versions/0002_content_definitions.py`
-  - 콘텐츠 테이블 2개(**chat metadata와 분리된 별도 MetaData** — 0001의 `create_all`이
-    건드리지 않는다)와 `chapter_runs.content_revisions` nullable 컬럼
+  `migrations/versions/0001_initial_schema.py`
+  - UID projection, 세 불변 Aggregate version, release membership/head와
+    `runtime.run_content_snapshots`를 만드는 단일 baseline
 - `src/relationship_quest_chat/adapters/http/service.py`의 `list_characters()`,
   `src/relationship_quest_chat/adapters/http/app.py`의 `GET /v1/characters`,
   `apps/poc-web/src/api/catalog.ts`
@@ -436,18 +434,18 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
     카탈로그는 삭제됐고, 캐릭터·챕터 목록·문구·`kernelReady`는 전부 서버에서 온다
 - `tests/support/served_wire.py`, `scripts/freeze_served_wire.py`,
   `tests/fixtures/prompt_hashes/served-wire.json`, `tests/test_served_wire_snapshot.py`
-  - 서빙 wire byte-동일 안전망(2026-08-19). pointer-현행 6챕터마다 고정 입력으로 컴파일한
+  - 서빙 wire byte-동일 안전망(2026-08-19). authoring manifest가 선택한 6챕터를 고정 입력으로 컴파일한
     `{dialogue, assessment, final, repair, userFinalMessage}` 5개 `prompt_hash`를 fixture에
     고정한다. `freeze_served_wire.py`가 fixture를 재생성하고, 테스트는 현재 컴파일과 fixture를
     비교해 불일치 시 재생성 명령을 안내한다. **wire를 바꾸는 모든 PR은 이 스크립트 재실행
     diff를 포함해야 한다** — frame/번들 문구 변경이든 컴파일러 리팩터든 예외 없음
 - `tests/test_served_bundle_invariants.py`
-  - 발행 번들 불변식을 **pointer-현행 챕터 순회**로 검증한다(2026-08-19, 옛
+  - 발행 번들 불변식을 **authoring manifest-selected 챕터 순회**로 검증한다(2026-08-19, 옛
     `tests/test_published_assessor_vocabulary.py`의 byte-일치 검사를 대체 — 그 검사가
     강제하던 "번들 `assessment.contract`와 파이썬 렌더가 byte-동일"은 이제 반대 방향이
     아니라 번들 자체가 SSOT이므로 삭제됐다). 어휘 `v3`·규칙표 `relationship-rules-v2`·
     promptVersion 접미 `-turn-assessor-r5-v\d+`·13개 reason code 전체 포함을 하드코딩된
-    번들 목록이 아니라 실제 pointer 체인을 읽어 검사한다. reason code 포함 검사는 번들
+    번들 목록이 아니라 실제 Git authoring selection을 읽어 검사한다. reason code 포함 검사는 번들
     본문이 아니라 **컴파일된 assessor USER 턴**(`[REASON_AXIS_MATRIX]`가 실리는 near-output
     메시지)에서 한다 — 공유 설명이 frame으로 옮겨간 뒤 계약 본문에는 코드 목록이 없다
 
@@ -862,27 +860,18 @@ legacy-r4 해시·PromptIR golden·Langfuse mirror byte 테스트 전부 불변 
     observation 이름이 없으므로 base/`.repair` 구분에는 observation 조회가 별도로 필요하다.
 15. evaluator를 **같은 이름으로 다시 만들면 돌아가던 rule이 새 버전으로 자동 이동한다.** 옛
     버전에 rule을 pin할 수 없으므로 A/B는 이름을 나눠서(`-v1`/`-v2`) 한다.
-16. **콘텐츠 릴리스는 `alembic upgrade head` → `relationship-quest-content publish` → 코드
-    배포/재시작 순서다.** publish는 서버 재시작을 요구하지 않지만, 반영 범위는 카탈로그와
-    **이후 새로 만들어지는 run**이다. 진행 중 run은 `chapter_runs.content_revisions` pin을
-    계속 쓴다. 프롬프트·코드 분리 브랜치의 **첫** 배포는 예외다 — publish와 코드 배포 사이에
-    피할 수 없는 짧은 창이 생긴다: publish 직후·코드 배포 전에는 구 코드가 pointer-현행
-    quest(`split-prompt-bundle-v2`)를 파싱하지 못해 `GET /v1/characters`가 실패하고, 코드
-    배포 직후·publish 전에는 새 코드가 아직 발행되지 않은 `prompt_frame`을 참조해 모든 run
-    rehydration이 unknown revision으로 실패한다. **publish 이후의 코드 롤백은 안전하지
-    않다** — 구 코드로 되돌리려면 pointer를 이전 revision으로 되돌리는 재-publish가
-    선행돼야 한다. 상세는 `docs/content/prompt-authoring-guide.md` §2 step 5.
+16. **콘텐츠 릴리스는 migrate → publish → serve 순서다.** `alembic upgrade head`로
+    `0001_initial_schema`를 적용하고 Aggregate release를 publish/verify한 뒤 API와 worker를
+    시작한다. 기존 DB는 in-place upgrade가 아니라 reset 대상이며 실제 reset·최초 publish는
+    환경 확인과 별도 승인이 필요하다. 새 release는 카탈로그와 이후 새 run에만 적용되고 진행 중
+    run은 `runtime.run_content_snapshots`의 version ID를 계속 쓴다.
+    네 model-config override는 publish 시 Generation Profile에 materialize되며 runtime hot
+    override가 아니다. 변경은 재발행 뒤 새 run부터 적용된다.
 17. **이미 발행된 revision의 내용을 고치면 publish가 전체 중단한다.** 이것이 "versioned
     asset 제자리 수정 금지"의 기계적 강제다. 내용을 바꾸려면 새 revision을 만든다.
-18. **콘텐츠 테이블은 `pg_clean`이 비우지 않는다**(별도 MetaData) — 그런데 이걸 "pg 스위트를
-    돌려도 콘텐츠는 안전하다"로 읽으면 안 된다. `pg_content_clean`은 **테스트 본문 앞뒤로
-    둘 다** `content_pointers`/`content_definitions`를 truncate한다(`tests/conftest.py`의
-    `truncate_content_tables`, setup과 teardown 양쪽에서 호출). 그 fixture를 요청하는
-    테스트가 스위트에 하나라도 있으면 `-m pg` 전체 실행이 실제 발행된 콘텐츠 store를 함께
-    비운다(재현됨: pg 스위트 실행 후 `verify`가 `driftCount: 31`을 보고). "빈 목록" 계열
-    테스트와 픽스처 발행은 `pg_content_clean`을 명시적으로 요구하고, 픽스처 revision에는
-    `fixture-` 접두사를 붙인다. **pg 스위트를 돌린 뒤에는 반드시 재발행한다**:
-    `uv run relationship-quest-content publish --data-dir data`.
+18. **PostgreSQL 테스트는 disposable `rqc_test_*` DB에서만 실행한다.** `scripts/postgres_gate.py`가
+    local admin URL로 고유 DB를 만들고 URL 일치를 검증한 뒤 test 종료 시 drop한다. dev/stage나
+    실제 발행 DB를 PG test fixture에 연결하지 않는다.
 19. **`apps/poc-web`에는 테스트 러너가 없다.** `tsconfig.app.json`이 `*.test.ts`를 타입체크에서
     제외하고 있고 프론트 게이트는 `npm run build`(`tsc -b && vite build`) 하나다. vitest를
     들이면 그 `exclude`를 지운다.
@@ -891,7 +880,7 @@ legacy-r4 해시·PromptIR golden·Langfuse mirror byte 테스트 전부 불변 
     (`RULE_SET_VERSION_BY_ASSESSOR_VOCABULARY`). 규칙표를 고르는 유일한 입력은 pin
     문자열이며, 진행 중 run의 장부는 규칙 버전 혼합을 거절하므로 프로세스 전역 기본값을
     바꾸는 방식으로 어휘를 올리지 않는다. 평가 CLI(`_split_compiler_for`)는
-    pointer-현행 번들을 라벨만 바꿔 쓰므로 콘텐츠 승격 뒤 기본 `--assessor-vocabulary`로
+    authoring manifest-selected 번들을 라벨만 바꿔 쓰므로 콘텐츠 승격 뒤 기본 `--assessor-vocabulary`로
     live를 돌리면 본문(13코드)과 스키마·validator(8코드)가 어긋난다. re-pin
     사이클(작업일지 §5) 전에는 `v3` + v3 mirror 라벨로만 돌린다. **번들
     `assessment.contract`는 reason code를 나열하지 않으며 `validate_tree`도 그 포함을
@@ -929,11 +918,11 @@ legacy-r4 해시·PromptIR golden·Langfuse mirror byte 테스트 전부 불변 
     `tests/test_published_assessor_vocabulary.py`가 강제하던 "번들 본문과 파이썬 렌더가
     byte-동일"이라는 반대 방향 제약은 삭제됐다(§5 참고).
 24. **wire를 바꾸는 PR은 `uv run python scripts/freeze_served_wire.py` 재생성 diff를
-    포함해야 한다.** `tests/test_served_wire_snapshot.py`가 pointer-현행 6챕터의 컴파일
+    포함해야 한다.** `tests/test_served_wire_snapshot.py`가 authoring manifest-selected 6챕터의 컴파일
     해시를 `tests/fixtures/prompt_hashes/served-wire.json`과 비교한다 — frame/번들
     문구든 컴파일러 리팩터든, wire가 실제로 바뀌면 이 스냅샷이 실패로 알려준다. fixture
     diff 없이 이 테스트가 통과했다면 wire가 안 바뀐 것이지 검증을 건너뛴 게 아니다.
-25. **프롬프트 재발급은 `relationship-quest-content bump`로만 한다.** quest·pointer·
+25. **프롬프트 재발급은 `relationship-quest-content bump`로만 한다.** quest·selection manifest·
     chapter_definition을 손으로(직접 JSON 편집으로) 만들지 않는다 — 다음 revision 이름
     계산, "같은 quest는 1회만" 규칙, 동시 작업 충돌 감지(이미 존재하는 이름이면 중단)를
     사람이 손으로 재현하면 어긋나기 쉽다. 새 번들 revision 파일 저작까지는 협업자 몫이고,

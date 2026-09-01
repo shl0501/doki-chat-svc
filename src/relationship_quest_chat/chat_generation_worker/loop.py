@@ -10,6 +10,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
+from relationship_quest_chat.application.errors import ContentReleaseInvalid
 from relationship_quest_chat.application.generation_failure import (
     GenerationFailureAction,
     GenerationStage,
@@ -512,6 +513,8 @@ class GenerationWorker:
                 self._emit_provider_completed(generated, provider_started)
             except StaleGenerationClaim:
                 raise
+            except ContentReleaseInvalid:
+                raise
             except Exception as exc:
                 failure = classify_generation_failure(exc, stage=GenerationStage.OPENING)
                 self._emit_provider_failed(exc, failure.failure_kind, attempt_started)
@@ -898,6 +901,8 @@ class GenerationWorker:
                             on_sentence=on_sentence,
                             on_text_delta=on_text_delta,
                         )
+                except ContentReleaseInvalid:
+                    raise
                 except Exception as exc:
                     fields: dict[str, object] = {
                         "role": "generation",
@@ -961,6 +966,9 @@ class GenerationWorker:
                     spoken = " ".join(segment.text for segment in segments)
                     attempt = replace(attempt, dialogue=spoken)
                 return attempt
+            except ContentReleaseInvalid:
+                await self._abandon_attempt(pending_accepts, segments, tts_tasks)
+                raise
             except ChapterRepositoryError:
                 await self._abandon_attempt(pending_accepts, segments, tts_tasks)
                 raise

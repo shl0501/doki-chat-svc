@@ -1,57 +1,61 @@
-"""`data/` → `content_definitions` 발행과 드리프트 검사 (설계 §7).
-
-publish는 **단일 트랜잭션**이다. 이미 발행된 `(kind, revision)`의 내용이 달라졌으면 그 자리에서
-전체를 롤백한다(§7.2-4a) — 이것이 "versioned 자산 제자리 수정 금지"를 기계적으로 강제하는
-지점이고, 파일 로더의 in-process `ImmutableAssetChanged`가 프로세스 수명 동안만 하던 일을
-영구화한 것이다.
-
-보고에는 **본문을 절대 싣지 않는다**(§14-12). 건수와 식별자만 돌려준다.
-"""
+"""Publish compiled aggregate versions and immutable release snapshots."""
 
 from __future__ import annotations
 
-import hashlib
-import json
 import os
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from relationship_quest_chat.adapters.storage.postgres.content_schema import (
-    content_definitions,
-    content_pointers,
-    content_release_definitions,
+    chapter_versions,
+    chapters,
+    character_versions,
+    characters,
     content_release_head,
-    content_release_pointers,
     content_releases,
+    generation_profile_versions,
+    release_chapters,
+    release_characters,
 )
-from relationship_quest_chat.content_cli.loader import load_data_tree, validate_tree
+from relationship_quest_chat.content_cli.compiler import AggregateCompiler
+from relationship_quest_chat.content_cli.loader import load_data_tree
+from relationship_quest_chat.domain.content.aggregates import (
+    CompiledRelease,
+    CompiledReleaseChapter,
+    CompiledReleaseCharacter,
+    GenerationModelConfigSelection,
+)
 
 
 @dataclass(frozen=True, slots=True)
 class PublishReport:
-    created: int
-    unchanged: int
-    pointers_updated: int
-    release_id: str | None = None
+    release_id: str
+    release_created: bool
+    versions_created: int
+    versions_reused: int
+    characters: int
+    chapters: int
 
 
 @dataclass(frozen=True, slots=True)
 class DriftFinding:
-    kind: str
-    key: str  # revision 또는 pointer key
-    reason: str  # "hash_mismatch" | "missing_in_db" | "pointer_mismatch"
+    aggregate: str
+    owner: str
+    reason: Literal["head_missing", "version_missing", "hash_mismatch", "membership_mismatch"]
 
 
 class ContentPublishError(RuntimeError):
-    """발행 경로의 실패."""
+    """A compiled release could not be published."""
 
 
 class ImmutableContentChanged(ContentPublishError):
-    """이미 발행된 revision의 내용이 달라졌다 — 전체를 롤백한다."""
+    """A version key was reused with different immutable content."""
 
 
 class ContentReleaseHeadConflict(ContentPublishError):
@@ -64,22 +68,51 @@ class ContentReleaseHeadConflict(ContentPublishError):
         )
 
 
+def _compile(
+    data_dir: Path, model_configs: GenerationModelConfigSelection | None
+) -> CompiledRelease:
+    return AggregateCompiler(data_dir).compile(
+        load_data_tree(data_dir), model_configs or GenerationModelConfigSelection.defaults()
+    )
+
+
+def _reuse_or_insert_version(
+    conn: sa.Connection,
+    *,
+    table: sa.Table,
+    key: Mapping[str, object],
+    values: Mapping[str, object],
+    payload_hash: str,
+) -> tuple[int, bool]:
+    """Return (version_id, created); reject a same key with a different hash."""
+    predicate = sa.and_(*(table.c[name] == value for name, value in key.items()))
+    existing = conn.execute(
+        sa.select(table.c.id, table.c.payload_hash).where(predicate)
+    ).one_or_none()
+    if existing is not None:
+        if existing.payload_hash != payload_hash:
+            identity = ", ".join(f"{name}={value}" for name, value in key.items())
+            raise ImmutableContentChanged(f"immutable {table.name} changed: {identity}")
+        return int(existing.id), False
+    version_id = conn.execute(
+        sa.insert(table).values(**key, **values, payload_hash=payload_hash).returning(table.c.id)
+    ).scalar_one()
+    return int(version_id), True
+
+
 def publish(
     *,
     data_dir: Path,
     engine: sa.Engine,
     expected_release_id: str | None = None,
+    model_configs: GenerationModelConfigSelection | None = None,
 ) -> PublishReport:
-    tree = load_data_tree(data_dir)
-    validate_tree(tree)
+    compiled = _compile(data_dir, model_configs)
     created = 0
-    unchanged = 0
-    pointers_updated = 0
-    manifest_hash = _manifest_hash(tree)
-    release_id: str | None = None
+    character_ids: dict[tuple[object, str], int] = {}
+    chapter_ids: dict[tuple[object, str], int] = {}
+    generation_ids: dict[str, int] = {}
     with engine.begin() as conn:
-        # A row lock cannot serialize the very first publish because no head row exists
-        # yet. One transaction-scoped advisory lock covers both empty and populated DBs.
         conn.execute(
             sa.text("SELECT pg_advisory_xact_lock(hashtext('relationship-quest-content-publish'))")
         )
@@ -87,307 +120,318 @@ def publish(
             sa.select(content_release_head.c.release_id, content_releases.c.manifest_hash)
             .select_from(
                 content_release_head.join(
-                    content_releases,
-                    content_releases.c.id == content_release_head.c.release_id,
+                    content_releases, content_releases.c.id == content_release_head.c.release_id
                 )
             )
             .where(content_release_head.c.singleton == 1)
             .with_for_update()
         ).one_or_none()
         current_release_id = head.release_id if head is not None else None
-        if expected_release_id is not None and current_release_id != expected_release_id:
+        if expected_release_id is not None and expected_release_id != current_release_id:
             raise ContentReleaseHeadConflict(
-                expected_release_id=expected_release_id,
-                current_release_id=current_release_id,
+                expected_release_id=expected_release_id, current_release_id=current_release_id
             )
-        for definition in tree.definitions:
-            existing = conn.execute(
-                sa.select(
-                    content_definitions.c.content_hash,
-                    content_definitions.c.content,
-                ).where(
-                    content_definitions.c.kind == definition.kind,
-                    content_definitions.c.revision == definition.revision,
-                )
-            ).one_or_none()
-            if existing is not None:
-                stored_hash, stored_content = existing
-                if (
-                    stored_hash != definition.content_hash
-                    or hashlib.sha256(stored_content.encode("utf-8")).hexdigest()
-                    != definition.content_hash
-                ):
-                    raise ImmutableContentChanged(
-                        f"published {definition.kind} revision changed in place: "
-                        f"{definition.revision} ({definition.path.name})"
-                    )
-                unchanged += 1
-                continue
+        if compiled.characters:
             conn.execute(
-                sa.insert(content_definitions).values(
-                    kind=definition.kind,
-                    revision=definition.revision,
-                    content=definition.content_text,
-                    content_hash=definition.content_hash,
-                )
+                pg_insert(characters)
+                .values([{"character_uid": i.character_uid} for i in compiled.characters])
+                .on_conflict_do_nothing(index_elements=["character_uid"])
             )
-            stored = conn.execute(
-                sa.select(content_definitions.c.content).where(
-                    content_definitions.c.kind == definition.kind,
-                    content_definitions.c.revision == definition.revision,
+        if compiled.chapters:
+            conn.execute(
+                pg_insert(chapters)
+                .values(
+                    [
+                        {"chapter_uid": i.chapter_uid, "character_uid": i.character_uid}
+                        for i in compiled.chapters
+                    ]
                 )
-            ).scalar_one()
-            # §5.2의 바이트 왕복 재확인 — TEXT 왕복이 원본 바이트를 보존하지 못하면 여기서 죽는다.
-            if hashlib.sha256(stored.encode("utf-8")).hexdigest() != definition.content_hash:
-                raise ContentPublishError(
-                    f"stored bytes differ from the source file: "
-                    f"{definition.kind}/{definition.revision}"
+                .on_conflict_do_nothing(index_elements=["chapter_uid"])
+            )
+            persisted_owners = {
+                row.chapter_uid: row.character_uid
+                for row in conn.execute(
+                    sa.select(chapters.c.chapter_uid, chapters.c.character_uid).where(
+                        chapters.c.chapter_uid.in_([item.chapter_uid for item in compiled.chapters])
+                    )
                 )
-            created += 1
-        if (
-            head is not None
-            and head.manifest_hash == manifest_hash
-            and _current_pointers_match(conn, tree)
-        ):
+            }
+            for item in compiled.chapters:
+                if persisted_owners[item.chapter_uid] != item.character_uid:
+                    raise ImmutableContentChanged(
+                        f"immutable chapter owner changed: chapter_uid={item.chapter_uid}"
+                    )
+        for item in compiled.characters:
+            version_id, fresh = _reuse_or_insert_version(
+                conn,
+                table=character_versions,
+                key={"character_uid": item.character_uid, "revision": item.revision},
+                values={
+                    "slug": item.character_slug,
+                    "name": item.name,
+                    "tagline": item.tagline,
+                    "display_order": item.display_order,
+                    "persona": item.persona,
+                },
+                payload_hash=item.payload_hash,
+            )
+            character_ids[item.character_uid, item.revision] = version_id
+            created += fresh
+        for item in compiled.chapters:
+            version_id, fresh = _reuse_or_insert_version(
+                conn,
+                table=chapter_versions,
+                key={"chapter_uid": item.chapter_uid, "revision": item.revision},
+                values={
+                    "source_chapter_revision": item.source_chapter_revision,
+                    "slug": item.chapter_slug,
+                    "number": item.number,
+                    "title": item.title,
+                    "goal": item.goal,
+                    "turn_limit": item.turn_limit,
+                    "entry_stage": item.entry_stage,
+                    "kernel_ready": item.kernel_ready,
+                    "payload": item.payload,
+                },
+                payload_hash=item.payload_hash,
+            )
+            chapter_ids[item.chapter_uid, item.revision] = version_id
+            created += fresh
+        for item in compiled.generation_profiles:
+            version_id, fresh = _reuse_or_insert_version(
+                conn,
+                table=generation_profile_versions,
+                key={"revision": item.revision},
+                values={"payload": item.payload},
+                payload_hash=item.payload_hash,
+            )
+            generation_ids[item.revision] = version_id
+            created += fresh
+        total = (
+            len(compiled.characters) + len(compiled.chapters) + len(compiled.generation_profiles)
+        )
+        if head is not None and head.manifest_hash == compiled.manifest_hash:
             return PublishReport(
-                created=created,
-                unchanged=unchanged,
-                pointers_updated=0,
-                release_id=head.release_id,
+                head.release_id,
+                False,
+                created,
+                total - created,
+                len(compiled.characters),
+                len(compiled.chapters),
             )
         release_id = f"release-{uuid.uuid4().hex}"
         conn.execute(
             sa.insert(content_releases).values(
                 id=release_id,
-                previous_release_id=(head.release_id if head is not None else None),
+                previous_release_id=current_release_id,
                 source_commit=os.environ.get("RQC_CONTENT_SOURCE_COMMIT"),
-                manifest_hash=manifest_hash,
+                manifest_hash=compiled.manifest_hash,
                 published_by=os.environ.get("RQC_CONTENT_PUBLISHED_BY"),
             )
         )
-        if tree.definitions:
-            conn.execute(
-                sa.insert(content_release_definitions),
-                [
+        character_rows, chapter_rows = [], []
+        for membership in compiled.memberships:
+            if isinstance(membership, CompiledReleaseCharacter):
+                character_rows.append(
                     {
                         "release_id": release_id,
-                        "kind": definition.kind,
-                        "revision": definition.revision,
+                        "character_uid": membership.character_uid,
+                        "character_version_id": character_ids[
+                            membership.character_uid, membership.character_revision
+                        ],
+                        "display_order": membership.display_order,
                     }
-                    for definition in tree.definitions
-                ],
-            )
-        release_pointer_rows = [
-            {
-                "release_id": release_id,
-                "kind": kind,
-                "key": key,
-                "state": "ACTIVE",
-                "revision": revision,
-            }
-            for kind, key, revision in tree.pointers
-        ] + [
-            {
-                "release_id": release_id,
-                "kind": kind,
-                "key": key,
-                "state": "RETIRED",
-                "revision": None,
-            }
-            for kind, key in tree.retired_pointers
-        ]
-        if release_pointer_rows:
-            conn.execute(sa.insert(content_release_pointers), release_pointer_rows)
-
-        declared = {(kind, key) for kind, key, _ in tree.pointers} | set(tree.retired_pointers)
-        if tree.explicit_pointer_manifest:
-            undeclared = (
-                set(
-                    conn.execute(
-                        sa.select(content_pointers.c.kind, content_pointers.c["key"]).where(
-                            content_pointers.c.state == "ACTIVE"
-                        )
-                    )
                 )
-                - declared
-            )
-            if undeclared:
-                names = ", ".join(f"{kind}/{key}" for kind, key in sorted(undeclared))
-                raise ContentPublishError(
-                    f"active DB pointers are absent from the manifest; retire explicitly: {names}"
+            elif isinstance(membership, CompiledReleaseChapter):
+                chapter_rows.append(
+                    {
+                        "release_id": release_id,
+                        "character_uid": membership.character_uid,
+                        "chapter_uid": membership.chapter_uid,
+                        "chapter_version_id": chapter_ids[
+                            membership.chapter_uid, membership.chapter_revision
+                        ],
+                        "generation_profile_version_id": generation_ids[
+                            membership.generation_profile_revision
+                        ],
+                        "number": membership.number,
+                    }
                 )
-        for kind, key, revision in tree.pointers:
-            current = conn.execute(
-                sa.select(content_pointers.c.state, content_pointers.c.revision).where(
-                    content_pointers.c.kind == kind,
-                    content_pointers.c["key"] == key,
-                )
-            ).one_or_none()
-            conn.execute(
-                pg_insert(content_pointers)
-                .values(
-                    kind=kind,
-                    key=key,
-                    state="ACTIVE",
-                    revision=revision,
-                    updated_by_release_id=release_id,
-                )
-                .on_conflict_do_update(
-                    index_elements=["kind", "key"],
-                    set_={
-                        "state": "ACTIVE",
-                        "revision": revision,
-                        "updated_by_release_id": release_id,
-                        "updated_at": sa.text("now()"),
-                    },
-                )
-            )
-            if current is None or tuple(current) != ("ACTIVE", revision):
-                pointers_updated += 1
-        for kind, key in tree.retired_pointers:
-            current = conn.execute(
-                sa.select(content_pointers.c.state).where(
-                    content_pointers.c.kind == kind,
-                    content_pointers.c["key"] == key,
-                )
-            ).scalar_one_or_none()
-            conn.execute(
-                pg_insert(content_pointers)
-                .values(
-                    kind=kind,
-                    key=key,
-                    state="RETIRED",
-                    revision=None,
-                    updated_by_release_id=release_id,
-                )
-                .on_conflict_do_update(
-                    index_elements=["kind", "key"],
-                    set_={
-                        "state": "RETIRED",
-                        "revision": None,
-                        "updated_by_release_id": release_id,
-                        "updated_at": sa.text("now()"),
-                    },
-                )
-            )
-            if current != "RETIRED":
-                pointers_updated += 1
+        conn.execute(sa.insert(release_characters), character_rows)
+        conn.execute(sa.insert(release_chapters), chapter_rows)
         conn.execute(
             pg_insert(content_release_head)
             .values(singleton=1, release_id=release_id)
             .on_conflict_do_update(index_elements=["singleton"], set_={"release_id": release_id})
         )
     return PublishReport(
-        created=created,
-        unchanged=unchanged,
-        pointers_updated=pointers_updated,
-        release_id=release_id,
+        release_id, True, created, total - created, len(compiled.characters), len(compiled.chapters)
     )
 
 
-def _manifest_hash(tree) -> str:
-    payload = {
-        "definitions": sorted(
-            (definition.kind, definition.revision, definition.content_hash)
-            for definition in tree.definitions
-        ),
-        "pointers": sorted(
-            [(kind, key, "ACTIVE", revision) for kind, key, revision in tree.pointers]
-            + [(kind, key, "RETIRED", None) for kind, key in tree.retired_pointers]
-        ),
-    }
-    encoded = json.dumps(
-        payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")
-    ).encode()
-    return hashlib.sha256(encoded).hexdigest()
-
-
-def _current_pointers_match(conn: sa.Connection, tree) -> bool:
-    expected = {(kind, key): ("ACTIVE", revision) for kind, key, revision in tree.pointers} | {
-        (kind, key): ("RETIRED", None) for kind, key in tree.retired_pointers
-    }
-    actual = {
-        (row.kind, row.key): (row.state, row.revision)
-        for row in conn.execute(
-            sa.select(
-                content_pointers.c.kind,
-                content_pointers.c["key"],
-                content_pointers.c.state,
-                content_pointers.c.revision,
-            )
-        )
-    }
-    if tree.explicit_pointer_manifest:
-        return actual == expected
-    return all(actual.get(identity) == target for identity, target in expected.items())
-
-
-def verify(*, data_dir: Path, engine: sa.Engine) -> tuple[DriftFinding, ...]:
-    """드리프트는 셋뿐이다 (§7.1). **DB에만 있고 파일에 없는 revision은 드리프트가 아니다** —
-    append-only 이력과 테스트 픽스처 발행이 정상적으로 만드는 상태다.
-
-    pointer가 가리키는 revision 자체가 아직 `missing_in_db`이면 pointer는 검사하지 않는다 —
-    그 target이 없다는 사실은 이미 `missing_in_db`로 보고되고, 거기 더해 `pointer_mismatch`를
-    얹으면 발행 전 트리 하나가 같은 원인으로 이중 보고된다(발행 전 실 데이터가 정확히 이
-    상태다 — publish 안내 메시지는 `missing_in_db`만 약속한다).
-    """
-
-    tree = load_data_tree(data_dir)
+def verify(
+    *,
+    data_dir: Path,
+    engine: sa.Engine,
+    model_configs: GenerationModelConfigSelection | None = None,
+) -> tuple[DriftFinding, ...]:
+    compiled = _compile(data_dir, model_configs)
     findings: list[DriftFinding] = []
-    present: set[tuple[str, str]] = set()
     with engine.connect() as conn:
-        for definition in tree.definitions:
-            existing = conn.execute(
+        head = conn.execute(sa.select(content_release_head.c.release_id)).scalar_one_or_none()
+        if head is None:
+            return (DriftFinding("release", "head", "head_missing"),)
+        character_hashes = {
+            (r.character_uid, r.revision): r.payload_hash
+            for r in conn.execute(
                 sa.select(
-                    content_definitions.c.content_hash,
-                    content_definitions.c.content,
-                ).where(
-                    content_definitions.c.kind == definition.kind,
-                    content_definitions.c.revision == definition.revision,
-                )
-            ).one_or_none()
-            if existing is None:
-                findings.append(DriftFinding(definition.kind, definition.revision, "missing_in_db"))
-                continue
-            present.add((definition.kind, definition.revision))
-            stored_hash, stored_content = existing
-            if (
-                stored_hash != definition.content_hash
-                or hashlib.sha256(stored_content.encode("utf-8")).hexdigest()
-                != definition.content_hash
-            ):
-                findings.append(DriftFinding(definition.kind, definition.revision, "hash_mismatch"))
-        for kind, key, revision in tree.pointers:
-            if (kind, revision) not in present:
-                continue
-            current = conn.execute(
-                sa.select(content_pointers.c.revision).where(
-                    content_pointers.c.kind == kind,
-                    content_pointers.c["key"] == key,
-                )
-            ).scalar_one_or_none()
-            if current != revision:
-                findings.append(DriftFinding(kind, key, "pointer_mismatch"))
-        for kind, key in tree.retired_pointers:
-            current = conn.execute(
-                sa.select(content_pointers.c.state, content_pointers.c.revision).where(
-                    content_pointers.c.kind == kind,
-                    content_pointers.c["key"] == key,
-                )
-            ).one_or_none()
-            if current is None or tuple(current) != ("RETIRED", None):
-                findings.append(DriftFinding(kind, key, "pointer_mismatch"))
-        if tree.explicit_pointer_manifest:
-            declared = {(kind, key) for kind, key, _ in tree.pointers} | set(tree.retired_pointers)
-            active = set(
-                conn.execute(
-                    sa.select(content_pointers.c.kind, content_pointers.c["key"]).where(
-                        content_pointers.c.state == "ACTIVE"
-                    )
+                    character_versions.c.character_uid,
+                    character_versions.c.revision,
+                    character_versions.c.payload_hash,
                 )
             )
-            for kind, key in sorted(active - declared):
-                findings.append(DriftFinding(kind, key, "undeclared_active_pointer"))
+        }
+        actual_characters = {
+            (r.character_uid, r.revision): r.display_order
+            for r in conn.execute(
+                sa.select(
+                    character_versions.c.character_uid,
+                    character_versions.c.revision,
+                    release_characters.c.display_order,
+                ).join(
+                    release_characters,
+                    sa.and_(
+                        release_characters.c.character_version_id == character_versions.c.id,
+                        release_characters.c.release_id == head,
+                    ),
+                )
+            )
+        }
+        chapter_hashes = {
+            (r.chapter_uid, r.revision): r.payload_hash
+            for r in conn.execute(
+                sa.select(
+                    chapter_versions.c.chapter_uid,
+                    chapter_versions.c.revision,
+                    chapter_versions.c.payload_hash,
+                )
+            )
+        }
+        actual_chapters = {
+            (r.chapter_uid, r.revision): (
+                r.character_uid,
+                r.number,
+                r.generation_revision,
+            )
+            for r in conn.execute(
+                sa.select(
+                    chapter_versions.c.chapter_uid,
+                    chapter_versions.c.revision,
+                    release_chapters.c.character_uid,
+                    release_chapters.c.number,
+                    generation_profile_versions.c.revision.label("generation_revision"),
+                )
+                .join(
+                    release_chapters,
+                    sa.and_(
+                        release_chapters.c.chapter_version_id == chapter_versions.c.id,
+                        release_chapters.c.release_id == head,
+                    ),
+                )
+                .join(
+                    generation_profile_versions,
+                    generation_profile_versions.c.id
+                    == release_chapters.c.generation_profile_version_id,
+                )
+            )
+        }
+        generation_hashes = {
+            row.revision: row.payload_hash
+            for row in conn.execute(
+                sa.select(
+                    generation_profile_versions.c.revision,
+                    generation_profile_versions.c.payload_hash,
+                )
+            )
+        }
+        release_generations = {
+            row.revision: row.payload_hash
+            for row in conn.execute(
+                sa.select(
+                    generation_profile_versions.c.revision,
+                    generation_profile_versions.c.payload_hash,
+                )
+                .join(
+                    release_chapters,
+                    release_chapters.c.generation_profile_version_id
+                    == generation_profile_versions.c.id,
+                )
+                .where(release_chapters.c.release_id == head)
+                .distinct()
+            )
+        }
+    character_memberships = {
+        (i.character_uid, i.character_revision): i
+        for i in compiled.memberships
+        if isinstance(i, CompiledReleaseCharacter)
+    }
+    chapter_memberships = {
+        (i.chapter_uid, i.chapter_revision): i
+        for i in compiled.memberships
+        if isinstance(i, CompiledReleaseChapter)
+    }
+    expected_character_keys = set(character_memberships)
+    expected_chapter_keys = set(chapter_memberships)
+    for item in compiled.characters:
+        key = (item.character_uid, item.revision)
+        actual_hash = character_hashes.get(key)
+        actual_membership = actual_characters.get(key)
+        owner = str(item.character_uid)
+        if actual_hash is None:
+            findings.append(DriftFinding("character", owner, "version_missing"))
+        elif actual_hash != item.payload_hash:
+            findings.append(DriftFinding("character", owner, "hash_mismatch"))
+        elif (
+            actual_membership
+            != character_memberships[item.character_uid, item.revision].display_order
+        ):
+            findings.append(DriftFinding("character", owner, "membership_mismatch"))
+    for item in compiled.chapters:
+        key = (item.chapter_uid, item.revision)
+        actual_hash = chapter_hashes.get(key)
+        actual_membership = actual_chapters.get(key)
+        owner = str(item.chapter_uid)
+        membership = chapter_memberships[item.chapter_uid, item.revision]
+        if actual_hash is None:
+            findings.append(DriftFinding("chapter", owner, "version_missing"))
+        elif actual_hash != item.payload_hash:
+            findings.append(DriftFinding("chapter", owner, "hash_mismatch"))
+        elif actual_membership != (
+            membership.character_uid,
+            membership.number,
+            membership.generation_profile_revision,
+        ):
+            findings.append(DriftFinding("chapter", owner, "membership_mismatch"))
+    for item in compiled.generation_profiles:
+        actual_hash = generation_hashes.get(item.revision)
+        if actual_hash is None:
+            findings.append(DriftFinding("generation_profile", item.revision, "version_missing"))
+        elif actual_hash != item.payload_hash:
+            findings.append(DriftFinding("generation_profile", item.revision, "hash_mismatch"))
+        elif item.revision not in release_generations:
+            findings.append(
+                DriftFinding("generation_profile", item.revision, "membership_mismatch")
+            )
+    for character_uid, _revision in sorted(
+        set(actual_characters) - expected_character_keys,
+        key=lambda key: (str(key[0]), key[1]),
+    ):
+        findings.append(DriftFinding("character", str(character_uid), "membership_mismatch"))
+    for chapter_uid, _revision in sorted(
+        set(actual_chapters) - expected_chapter_keys,
+        key=lambda key: (str(key[0]), key[1]),
+    ):
+        findings.append(DriftFinding("chapter", str(chapter_uid), "membership_mismatch"))
     return tuple(findings)
 
 
@@ -397,6 +441,7 @@ __all__ = [
     "DriftFinding",
     "ImmutableContentChanged",
     "PublishReport",
+    "_reuse_or_insert_version",
     "publish",
     "verify",
 ]

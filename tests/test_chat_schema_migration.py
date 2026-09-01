@@ -10,6 +10,7 @@ pytestmark = pytest.mark.pg
 EXPECTED_TABLES = {
     "quest_playthroughs",
     "chapter_runs",
+    "run_content_snapshots",
     "dialogue_turns",
     "turn_assessments",
     "relationship_events",
@@ -24,7 +25,9 @@ EXPECTED_TABLES = {
 
 def test_migration_creates_all_tables(pg_engine):
     inspector = sa.inspect(pg_engine)
-    assert EXPECTED_TABLES <= set(inspector.get_table_names(schema="runtime"))
+    tables = set(inspector.get_table_names(schema="runtime"))
+    assert EXPECTED_TABLES <= tables
+    assert {"run_content_pins", "run_generation_pins"}.isdisjoint(tables)
 
 
 def test_settlements_schema_is_binary(pg_engine) -> None:
@@ -50,27 +53,24 @@ def test_settlements_schema_is_binary(pg_engine) -> None:
 
 def test_open_run_partial_unique_index_exists(pg_engine):
     inspector = sa.inspect(pg_engine)
-    names = {
-        ix["name"] for ix in inspector.get_indexes("chapter_runs", schema="runtime")
-    }
+    names = {ix["name"] for ix in inspector.get_indexes("chapter_runs", schema="runtime")}
     assert "uq_chapter_runs_open" in names
 
 
 def test_canonical_active_playthrough_index_exists(pg_engine) -> None:
     indexes = {
         index["name"]: index
-        for index in sa.inspect(pg_engine).get_indexes(
-            "quest_playthroughs", schema="runtime"
-        )
+        for index in sa.inspect(pg_engine).get_indexes("quest_playthroughs", schema="runtime")
     }
     assert indexes["uq_quest_playthroughs_active"]["unique"] is True
     assert indexes["uq_quest_playthroughs_active"]["column_names"] == [
         "user_id",
         "character_uid",
     ]
-    assert "status = 'ACTIVE'" in indexes["uq_quest_playthroughs_active"][
-        "dialect_options"
-    ]["postgresql_where"]
+    assert (
+        "status = 'ACTIVE'"
+        in indexes["uq_quest_playthroughs_active"]["dialect_options"]["postgresql_where"]
+    )
 
     lookup = indexes["idx_quest_playthroughs_user_character"]
     assert lookup["column_names"] == ["user_id", "character_uid", "status"]
@@ -83,8 +83,7 @@ def test_runtime_identity_columns_are_native_non_null_uuids(pg_engine) -> None:
         for column in inspector.get_columns("quest_playthroughs", schema="runtime")
     }
     run_columns = {
-        column["name"]: column
-        for column in inspector.get_columns("chapter_runs", schema="runtime")
+        column["name"]: column for column in inspector.get_columns("chapter_runs", schema="runtime")
     }
 
     assert "character_id" not in playthrough_columns

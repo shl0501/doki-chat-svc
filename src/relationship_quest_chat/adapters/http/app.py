@@ -32,7 +32,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from relationship_quest_chat.adapters.content.pg_source import PostgresContentSource
+from relationship_quest_chat.adapters.content.aggregate_repository import (
+    PostgresContentRepository,
+)
 from relationship_quest_chat.adapters.draft_stream.postgres import PostgresDraftEventListener
 from relationship_quest_chat.adapters.http.bounded_calls import BoundedCallRunner
 from relationship_quest_chat.adapters.http.draft_stream import (
@@ -57,7 +59,7 @@ from relationship_quest_chat.adapters.http.service import (
     ASSESSMENT_MODE_INLINE,
     DEFAULT_LOCAL_USER_ID,
     RunStore,
-    default_content_source,
+    default_content_repository,
 )
 from relationship_quest_chat.adapters.llm.role_clients import EnvRoleClientFactory
 from relationship_quest_chat.adapters.outbound.tts import tts_client_for
@@ -67,6 +69,7 @@ from relationship_quest_chat.adapters.storage.postgres.repository import (
 )
 from relationship_quest_chat.application.chapter_generation import ChapterModelPipeline
 from relationship_quest_chat.application.errors import (
+    InvalidPagination,
     SafetyEvaluationFailed,
     SafetyPolicyBlocked,
 )
@@ -82,7 +85,7 @@ from relationship_quest_chat.operations.snapshot import (
     QueueSnapshot,
     read_operational_snapshot,
 )
-from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
+from relationship_quest_chat.ports.content_repository import ContentRepository
 
 LOGGER = logging.getLogger("relationship_quest_chat.adapters.http.app")
 
@@ -141,51 +144,6 @@ app.add_middleware(
 register_exception_handlers(app)
 
 
-def _mount_content_control(target: FastAPI) -> None:
-    """Mount the private content-control API only when its token is configured."""
-    settings = RuntimeSettings.from_env()
-    token = settings.content_control_token
-    if token is None:
-        return
-    if settings.content_database_url is None or settings.content_artifact_root is None:
-        raise RuntimeError(
-            "RQC_CONTENT_DATABASE_URL and RQC_CONTENT_ARTIFACT_ROOT are required "
-            "when RQC_CONTENT_CONTROL_TOKEN is set"
-        )
-    from relationship_quest_chat.adapters.content.admin_publication import (
-        PostgresContentPublicationGateway,
-    )
-    from relationship_quest_chat.adapters.content.artifact_store import (
-        FileContentArtifactStore,
-    )
-    from relationship_quest_chat.adapters.content.file_source import FileContentSource
-    from relationship_quest_chat.adapters.http.content_control_app import (
-        register_content_control,
-    )
-    from relationship_quest_chat.adapters.storage.postgres.engine import (
-        build_postgres_engine,
-    )
-    from relationship_quest_chat.application.content_control.service import (
-        ContentControlService,
-    )
-    from relationship_quest_chat.application.content_control.validation import (
-        ArtifactValidator,
-    )
-
-    engine = build_postgres_engine(settings, role="content")
-    service = ContentControlService(
-        ArtifactValidator(
-            FileContentArtifactStore(settings.content_artifact_root),
-            source_factory=FileContentSource,
-        ),
-        PostgresContentPublicationGateway(engine),
-    )
-    register_content_control(target, service, token)
-
-
-_mount_content_control(app)
-
-
 class _LazyPipelineFactory:
     """`PipelineFactory`-shaped proxy that defers the real factory's
     construction — and therefore its provider-key `.env` access via
@@ -193,37 +151,31 @@ class _LazyPipelineFactory:
 
     `import relationship_quest_chat.adapters.http.app` must not touch the environment
     (global import-purity constraint); a plain `RunStore(pipeline_factory=
-    PipelineFactory(EnvRoleClientFactory(content_source), content_source=content_source))`
+    PipelineFactory(EnvRoleClientFactory()))`
     at module scope would build the real factory eagerly at import time, which is
     what this class avoids. This module (`app.py`) is the app assembly;
     `_LazyPipelineFactory` is its permanent lazy-construction seam, not a
     placeholder for a later task.
     """
 
-    def __init__(self, content_source: ContentDefinitionSource) -> None:
-        self._content_source = content_source
+    def __init__(self) -> None:
         self._factory: PipelineFactory | None = None
 
     def _ensure(self) -> PipelineFactory:
         if self._factory is None:
             self._factory = PipelineFactory(
                 EnvRoleClientFactory(
-                    self._content_source,
                     require_async_dialogue=(
                         RuntimeSettings.from_env().generation_execution_mode
                         is GenerationExecutionMode.INLINE
                     ),
-                ),
-                content_source=self._content_source,
+                )
             )
         return self._factory
 
     @property
     def user_display_name(self):
         return self._ensure().user_display_name
-
-    def persona_for(self, persona_revision: str):
-        return self._ensure().persona_for(persona_revision)
 
     def make(self, **kwargs) -> ChapterModelPipeline:
         return self._ensure().make(**kwargs)
@@ -268,14 +220,14 @@ def _build_default_store() -> RunStore:
     if database_url:
         # 엔진 생성은 커넥션을 열지 않는다 — import는 여전히 네트워크를 건드리지 않는다.
         engine = build_postgres_engine(settings, role="runtime")
-        content_source: ContentDefinitionSource = PostgresContentSource(engine)
-        repository = PostgresChapterRunRepository(engine, content_source=content_source)
+        content_repository: ContentRepository = PostgresContentRepository(engine)
+        repository = PostgresChapterRunRepository(engine)
     else:
-        content_source = default_content_source()
-        repository = None  # RunStore가 같은 source로 in-memory 저장소를 만든다
+        content_repository = default_content_repository()
+        repository = None
     return RunStore(
-        pipeline_factory=_LazyPipelineFactory(content_source),
-        content_source=content_source,
+        pipeline_factory=_LazyPipelineFactory(),
+        content_repository=content_repository,
         repository=repository,
         assessment_mode=assessment_mode,
         include_debug=settings.environment != "production",
@@ -322,7 +274,6 @@ _inline_calls = BoundedCallRunner(_inline_settings.inline_db_max_concurrency)
 _inline_text = PipelineTextGenerator(
     _store._repository,
     _store._pipeline_factory,
-    _store._content_source,
     call_runner=_inline_calls,
 )
 _inline_generation = InlineGenerationService(
@@ -641,6 +592,12 @@ def _resolve_user(x_user_id: str | None) -> str:
     raise http_exception(500, "AUTH_MODE_INVALID", f"unsupported RQC_AUTH_MODE: {mode}")
 
 
+def _catalog_limit(limit: int) -> int:
+    if not 1 <= limit <= 100:
+        raise InvalidPagination("catalog limit must be between 1 and 100")
+    return limit
+
+
 @app.get(
     "/live",
     tags=["Health"],
@@ -750,18 +707,20 @@ def internal_operations() -> dict[str, object]:
 @app.get(
     "/v1/characters",
     tags=["Catalog"],
-    summary="캐릭터·챕터 카탈로그 조회",
-    description="발행된 캐릭터와 챕터 카탈로그를 조회한다.",
+    summary="발행 캐릭터 요약 목록 조회",
+    description="현재 release의 캐릭터 요약을 cursor 기반으로 페이지 조회한다.",
 )
-def list_characters() -> list[dict[str, Any]]:
-    """콘텐츠(quest) × 코드(챕터 모듈)로 조립한 캐릭터·챕터 카탈로그.
+def list_characters(
+    limit: int = 20,
+    cursor: str | None = None,
+) -> dict[str, Any]:
+    """현재 release에 포함된 캐릭터 요약의 cursor 페이지.
 
     `X-User-Id`를 읽지 않는다 — 카탈로그는 소유자별 상태가 아니라 발행된 콘텐츠다.
-    `_store.list_characters()`는 요청 시점에 pointer를 조회하므로 publish 직후
-    서버 재시작 없이 새 캐릭터가 나타난다(§7.3).
+    응답 항목은 챕터를 포함하지 않으며 다음 페이지는 cursor가 고정한 release를 유지한다.
     """
 
-    return _store.list_characters()
+    return _store.list_characters(limit=_catalog_limit(limit), cursor=cursor)
 
 
 @app.get("/v1/characters/{characterUid}", tags=["Catalog"], summary="한 캐릭터의 발행 팩")

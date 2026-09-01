@@ -182,13 +182,19 @@ def test_real_reset_bootstraps_a_nested_canary_database_for_separated_roles(
             revision = connection.execute(
                 sa.text("SELECT version_num FROM alembic_version")
             ).scalar_one()
-            settlements = connection.execute(
-                sa.text("SELECT count(*) FROM runtime.settlements")
+            snapshots = connection.execute(
+                sa.text("SELECT count(*) FROM runtime.run_content_snapshots")
             ).scalar_one()
-            active_quests = connection.execute(
+            character_memberships = connection.execute(
                 sa.text(
-                    "SELECT count(*) FROM content.content_pointers "
-                    "WHERE kind = 'quest' AND state = 'ACTIVE'"
+                    "SELECT count(*) FROM content.release_characters rc "
+                    "JOIN content.content_release_head h ON h.release_id = rc.release_id"
+                )
+            ).scalar_one()
+            chapter_memberships = connection.execute(
+                sa.text(
+                    "SELECT count(*) FROM content.release_chapters rc "
+                    "JOIN content.content_release_head h ON h.release_id = rc.release_id"
                 )
             ).scalar_one()
             connection.execute(sa.text("SELECT count(*) FROM runtime.dialogue_turns")).scalar_one()
@@ -196,8 +202,9 @@ def test_real_reset_bootstraps_a_nested_canary_database_for_separated_roles(
         engine.dispose()
 
     assert revision == EXPECTED_MIGRATION_REVISION
-    assert int(settlements) == 0
-    assert int(active_quests) > 0
+    assert int(snapshots) == 0
+    assert int(character_memberships) > 0
+    assert int(chapter_memberships) > 0
 
     # Admin startup bootstraps mutable metadata through its dedicated credential.
     admin_engine = sa.create_engine(admin_url)
@@ -241,7 +248,7 @@ def test_runtime_role_cannot_write_published_content(
     engine = sa.create_engine(runtime_url)
     try:
         with engine.connect() as connection, pytest.raises(Exception) as excinfo:
-            connection.execute(sa.text("DELETE FROM content.content_pointers"))
+            connection.execute(sa.text("DELETE FROM content.character_versions"))
     finally:
         engine.dispose()
     assert "permission denied" in str(excinfo.value).lower()

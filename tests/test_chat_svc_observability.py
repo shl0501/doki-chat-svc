@@ -582,12 +582,12 @@ def test_presentation_retry_and_permanent_fallback_emit_no_payload_text(
         def __init__(self):
             self.failed = []
 
-        def load_run(self, _run_id):
+        def load_presentation_context(self, _run_id):
             return SimpleNamespace(
                 character_uid=ACTIVE_CHARACTER_UID,
                 user_id="user",
                 voice_set="1-ai",
-                snapshot=SimpleNamespace(dialogue_turns=()),
+                transcript=(),
             )
 
         def renew_presentation_lease(self, *_args, **_kwargs):
