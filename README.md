@@ -14,8 +14,9 @@ Inline controls are `RQC_INLINE_GENERATION_MAX_IN_FLIGHT=8`,
 `RQC_INLINE_GENERATION_WAIT_TIMEOUT_SECONDS=0.25`, and
 `RQC_INLINE_DB_MAX_CONCURRENCY=8`. `RQC_WORKER_LEASE_SECONDS` must exceed
 `RQC_PROVIDER_TIMEOUT_SECONDS`. Presentation uses the existing bounded worker attempt/backoff
-settings plus `RQC_PRESENTATION_LIVE_CHANNEL_TTL_SECONDS=30`. Activate only after migration 0016,
-worker-mode claim fencing, presentation-worker readiness, and focused canary checks. Roll back by
+settings plus `RQC_PRESENTATION_LIVE_CHANNEL_TTL_SECONDS=30`. Activate only after the
+`0001_initial_schema` Aggregate baseline/head, worker-mode claim fencing, presentation-worker
+readiness, and focused canary checks. Roll back by
 setting `GENERATION_EXECUTION_MODE=worker`; already-started attempts retain their stored mode.
 Provider failures use stable codes: `PROVIDER_UNCONFIGURED` and
 `PROVIDER_REQUEST_REJECTED` are permanent; `PROVIDER_TIMEOUT`,
@@ -195,11 +196,11 @@ bounded internal operations snapshot, restore smoke, canary/load 도구와 alert
 | 그다음 `publish && verify` | UID-key ACTIVE Quest 5개: 이서연 `lee-seoyeon-quest-v5` · 이하은 `lee-haeun-quest-v5` · 한소민 `han-somin-quest-v5` · 박세라 `park-sera-quest-v6` · 서지안 `seo-jian-quest-v6` |
 | migration 뒤 Admin grant | 별도 Admin role에 schema/table/sequence/default privilege 부여 |
 | API는 기동 때 migrate/publish 안 함 | replica 동시 DDL 방지 |
-| `/live` vs `/ready` | ready는 DB·head·ACTIVE quest·클로저 키. 캐릭터 이름/slug 하드코딩 없음 |
+| `/live` vs `/ready` | ready는 DB·`0001_initial_schema`·비어 있지 않은 release character/chapter membership. model credential은 worker check 소유 |
 | 프로덕션 config 거부 | DB, trusted-header, internal token, enqueue, provider 키, `RQC_TEXT_ONLY_BETA=true` |
 | local safety | input enqueue 전과 generated output commit 전 deterministic policy. 추가 provider call 없음 |
 | 운영 관측 | redacted `rqc-ops-event-v1`, internal-auth `GET /internal/operations`, alert runbook |
-| 복구 계약 | local restore pin fingerprint + content verify; managed PITR은 별도 operator 증거 필수 |
+| 복구 계약 | local restore run snapshot fingerprint + open-run snapshot completeness + content verify; managed PITR은 별도 operator 증거 필수 |
 | 용량 | K=8, generation 2CPU/1G. 측정된 한도가 아님 |
 | 롤백 runbook | digest 고정, PITR, 정확한 rollout 중단 threshold |
 
@@ -216,7 +217,7 @@ migrate + publish**가 같은 일을 한다.
 - 첫 만남 `meetingContext`: 소개/우연 전제는 각 ACTIVE 챕터 정의의 authored
   `meetingContexts`가 소유한다. 캐릭터 이름이나 slug에서 추론하지 않는다
 - 챕터 종료: `POST /finalize`만. 일반 채팅 문장으로는 안 닫힘
-- run pin: publish해도 진행 중 대화는 안 바뀜
+- run snapshot: publish/head 변경 뒤에도 진행 중 대화는 `runtime.run_content_snapshots`의 typed bundle을 계속 사용
 
 플랫폼이 헤더만 맞추면 카탈로그·세션·턴 접수는 시험할 수 있다.
 

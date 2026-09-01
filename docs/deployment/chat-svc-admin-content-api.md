@@ -129,7 +129,7 @@ replica 수에 선형으로 늘어나며 container 사이에 tmpfs나 semaphore�
 
 ## 최초 owner bootstrap
 
-Migration `0015_admin_control_plane` 적용 뒤 principal table이 완전히 비어 있을 때만
+Alembic `0001_initial_schema` baseline/head 적용 뒤 principal table이 완전히 비어 있을 때만
 `RQC_ADMIN_BOOTSTRAP_OWNER_ID`가 한 ACTIVE principal, 한 `OWNER` binding, 한 audit event를
 같은 transaction에서 만든다.
 
@@ -337,17 +337,24 @@ bounded ID만 복사하고 request headers나 secret-bearing command output을 �
 
 ## Published content 불변성과 rollback
 
-발행된 definition, release snapshot, pointer projection, 기존 run pin에는 Admin update/delete
-route가 없다. 이미 발행된 revision bytes와 artifact key를 제자리에서 바꾸지 않는다. content를
-수정하려면 새 revision과 새 immutable artifact, 새 Draft version, 새 validation/review/promotion을
-만든다. 기존 run은 기존 release/revision pin을 계속 쓴다.
+publisher/compiler는 승인된 저작 artifact를 immutable `character_versions`, `chapter_versions`,
+`generation_profile_versions`로 컴파일한다. release는 `release_characters`와 `release_chapters`
+membership으로 exact Aggregate version을 묶고, 성공한 publication만 `content_release_head`를
+전진시킨다. Admin API에는 발행된 Aggregate version이나 release를 제자리에서 update/delete하는
+route가 없다. content를 수정하려면 새 immutable artifact, 새 Draft version, 새
+validation/review/promotion을 만든다.
 
-content rollback도 head row를 되감거나 release/definition을 수정·삭제하는 작업이 아니다.
+run 생성 시 현재 release 선택은 `runtime.run_content_snapshots`에 완전한 typed bundle로
+캡처된다. 기존 run은 head가 바뀌어도 그 typed snapshot을 계속 쓰며 legacy generic registry
+lookup으로 재해석하지 않는다.
+
+content rollback도 head row나 과거 release/Aggregate version을 수정·삭제하는 작업이 아니다.
 이전에 승인된 immutable artifact를 다시 선택하고 현재 target head를 새 `expectedReleaseId`로
-사용해 **새 forward promotion**을 만든다. production이면 그 이전 artifact도 먼저 승인된
+사용해 **새 forward promotion**을 만든다. production이면 그 artifact도 먼저 승인된
 non-production 환경에서 확인하고 source environment/release lineage를 제공하며, active reviewer가
-pin한 approval fingerprint와 새 production publisher의 두 사람 authorization을 다시 검사한다.
-결과는 이전 revision을 가리키는 새 release이고 과거 release history와 run pin은 그대로 남는다.
+고정한 approval fingerprint와 새 production publisher의 두 사람 authorization을 다시 검사한다.
+결과는 승인된 Aggregate version을 membership으로 묶는 새 release이고 과거 release history와
+run snapshot은 그대로 남는다.
 
 애플리케이션 image/schema rollback과 DB PITR은 별도 절차다. 각각
 [deploy/rollback runbook](../runbooks/chat-svc-deploy-rollback.md)과

@@ -26,8 +26,9 @@ DSN, backup URI, token 또는 고객 데이터를 붙이지 않는다.
 - recovered migration head: `<required; alembic revision>`
 - recovered content release ID: `<required; content.content_release_head.release_id>`
 - `relationship-quest-content verify` 결과: `<required; command result and driftCount>`
-- run-pin fingerprint 결과: `<required; source hash, recovered hash, and match/mismatch>`
-- unresolved release pin 수: `<required; must be 0>`
+- run snapshot fingerprint 결과: `<required; source hash, recovered hash, and match/mismatch>`
+- `open_runs_without_snapshot`: `<required; must be 0>`
+- unresolved Aggregate snapshot membership 수: `<required; must be 0>`
 - 검증 image digest / git SHA: `<required; immutable image identity>`
 - 판정: `<PASS or FAIL>`
 

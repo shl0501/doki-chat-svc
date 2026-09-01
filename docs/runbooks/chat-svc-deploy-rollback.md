@@ -2,8 +2,8 @@
 
 Priority: **P0 release blocker**. 이 절차와 DB 복구 절차를 검증하지 않은 image는 운영에 배포하지 않는다.
 
-일곱 프로세스 역할(public API, private Admin API, assessment worker, generation worker,
-migrate, Admin grant, content)은 항상 같은 image digest를 쓴다.
+여덟 프로세스 역할(public API, private Admin API, assessment worker, generation worker,
+presentation worker, migrate, Admin grant, content)은 항상 같은 image digest를 쓴다.
 
 ## 배포 전
 
@@ -24,7 +24,7 @@ migrate, Admin grant, content)은 항상 같은 image digest를 쓴다.
    RQC_PG_TEST_ADMIN_URL='postgresql+psycopg://<user>:<password>@<disposable-host>:<port>/postgres' \
      scripts/gate_postgres.sh
    ```
-2. `scripts/chat_restore_smoke.sh`의 source/restore pin fingerprint 일치와 content `verify` PASS를
+2. `scripts/chat_restore_smoke.sh`의 source/restore run snapshot fingerprint 일치와 content `verify` PASS를
    배포 기록에 남긴다. 이것은 local custom-format restore 증거일 뿐 managed PITR 증거를
    대신하지 않는다.
 3. git SHA image를 push하고 immutable digest를 배포 기록에 남긴다. public API / private
@@ -69,7 +69,7 @@ migrate, Admin grant, content)은 항상 같은 image digest를 쓴다.
    DB pool 예산, generation `K`(`RQC_GENERATION_MAX_IN_FLIGHT`), `draftStreaming.listenerReady`,
    `draftStreaming.notificationQueueUsage`를 기록한다. 권장: generation replica=2, K=8 → 동시
    생성 ≈ 16. K를 올리려면 풀(≥ K+2)과 generation 상자(기본 2 CPU / 1G / pids 256)를 같이 올린다.
-   이 릴리스의 목표 head는 `0015_admin_control_plane`이다.
+   이 릴리스의 목표 baseline/head는 `0001_initial_schema`다.
 
 ## Platform gateway와 content 운영 계약
 
@@ -88,11 +88,11 @@ relationship-quest-content verify
 Track B 상태나 UI를 이유로 publish/verify를 복제하거나 Track A safety/runtime semantics를 바꾸지
 않는다.
 
-## 일회성 `0013` canary 리셋
+## Aggregate baseline canary 리셋
 
-`0013_binary_chapter_outcome`은 빈 `runtime.settlements`를 요구한다. 옛 3값 정산 행이
-남아 있는 canary DB는 migrate가 부분 적용 대신 즉시 실패한다. 그 canary에 한해 배포
-**앞에** 한 번 리셋한다. 이미 빈 DB면 이 절은 건너뛴다.
+현재 direct cutover는 squashed `0001_initial_schema` baseline만 지원한다. legacy migration DB를
+번호별로 이어 올리지 않는다. 승인된 canary에 한해 배포 **앞에** 한 번 리셋하고, 이미 현재
+baseline과 Aggregate invariants를 만족하는 DB면 이 절은 건너뛴다.
 
 1. Platform→chat traffic을 멈추고 **assessment-worker와 generation-worker를 모두 정지**한다.
    대상 DB에 client session이 남아 있으면 리셋이 거부된다.
@@ -102,7 +102,7 @@ Track B 상태나 UI를 이유로 publish/verify를 복제하거나 Track A safe
    canary DB에 배포 image와 **다른** 스키마 head나 다른 콘텐츠가 들어간다. 배포 기록의 image
    digest에 대응하는 git SHA를 확인하고 그 SHA를 체크아웃한다. 같은 SHA의 `data/` content
    tree를 그대로 쓰고(로컬 수정 없음, `git status` 클린), 목표 head가
-   `0015_admin_control_plane`인지 확인한다. 불일치하면 리셋하지 않는다.
+   `0001_initial_schema`인지 확인한다. 불일치하면 리셋하지 않는다.
 3. 일곱 변수를 준다 — `RQC_DEPLOY_ENV=canary`(정확히 이 값),
    `RQC_CANARY_ADMIN_DATABASE_URL`(같은 서버의 별도 유지보수 DB),
    `RQC_DATABASE_URL`(runtime 역할), `RQC_MIGRATION_DATABASE_URL`(migration 역할),
@@ -123,9 +123,12 @@ Track B 상태나 UI를 이유로 publish/verify를 복제하거나 Track A safe
 
    drop → create → `alembic upgrade head` → **권한 부트스트랩** →
    `relationship-quest-content publish` → `relationship-quest-content verify` 순으로
-   돌고, alembic head가 `0015_admin_control_plane`인지, `runtime.settlements`가
-   비었는지, ACTIVE quest pointer가 있는지 검증한다. 어느 단계든 실패하면 traffic을
-   멈춘 채로 둔다.
+   돌고, Alembic head가 `0001_initial_schema`인지 검증한다. publisher/compiler가 immutable
+   `character_versions`·`chapter_versions`·`generation_profile_versions`를 만들고, 현재 release의
+   `release_characters`·`release_chapters` membership이 비어 있지 않으며
+   `content_release_head`가 그 release를 가리켜야 한다. 모든 open run은 완전한
+   `runtime.run_content_snapshots`를 가져 `open_runs_without_snapshot=0`이어야 한다. 어느
+   단계든 실패하면 traffic을 멈춘 채로 둔다.
 
    migrate는 owner 역할로 도므로 새 schema·table·sequence가 모두 owner 소유가 된다.
    권한 부트스트랩 단계는 owner로 접속해 한 transaction에서 `GRANT`를 실행한다 — content 역할에는
@@ -207,19 +210,22 @@ route/hostname으로 reachable하지 않게 한다. 기존 POST /messages와 GET
 
 ### Gemini native dialogue streaming canary
 
-Gemini native dialogue는 코드와 콘텐츠 pointer를 분리해 단계적으로 전환한다. 아래 순서를
-지키며, canary publish는 격리된 canary content database만 대상으로 하고 production pointer를
-바꾸지 않는다. canary 결과와 production promotion 기록에는 생성된 대화 본문을 남기지 않고
+Gemini native dialogue는 코드와 Aggregate release를 분리해 단계적으로 전환한다. Git의
+`data/pointers/content-pointers-v1.json`은 publisher/compiler의 **authoring input**일 뿐 production
+runtime pointer가 아니다. 아래 순서를 지키며 canary publication은 격리된 canary content
+database만 대상으로 하고 production `content_release_head`를 바꾸지 않는다. canary 결과와
+production promotion 기록에는 생성된 대화 본문을 남기지 않고
 `rqc-stream-canary-result-v1`의 bounded metrics만 보관한다. 실제 provider 30회 실행은 명시적인
 paid-environment 승인이 없으면 실행하지 않는다.
 
-1. Deploy code to canary and production while production content pointers remain active.
+1. Deploy code to canary and production while the production Aggregate release head remains unchanged.
 
    ```bash
    uv run pytest -q
    ```
 
-2. Publish the native pointer manifest only to the isolated canary content database.
+2. Compile the reviewed native authoring manifest into immutable Aggregate versions and publish a new
+   release only to the isolated canary content database.
 
    ```bash
    RQC_CONTENT_DATABASE_URL="$RQC_CANARY_CONTENT_DATABASE_URL" \
@@ -240,7 +246,8 @@ paid-environment 승인이 없으면 실행하지 않는다.
    실제 유료 provider 호출을 허용하는 명시 승인으로 취급하며, canary 환경이 아니면 CLI가
    즉시 거부한다.
 
-4. After the gate passes, promote the same reviewed manifest in production.
+4. After the gate passes, compile and publish the same reviewed authoring input in production. The
+   resulting release membership must verify before `content_release_head` advances.
 
    ```bash
    uv run relationship-quest-content publish --data-dir data
@@ -250,10 +257,10 @@ paid-environment 승인이 없으면 실행하지 않는다.
 #### Gemini native dialogue rollback
 
 Names alone are not a rollback artifact: the checked-in `data/pointers/content-pointers-v1.json`
-now points at the native revisions. Before promoting the native manifest, create and retain an
-immutable prior-content artifact from the last pre-native pointer commit. The repository commit
-below is the reviewed pre-native manifest and contains the referenced quest definitions; the
-artifact is deliberately outside the checkout's `data/` directory.
+is an authoring manifest that now selects native revisions for compilation. Before publishing it,
+create and retain an immutable prior authoring artifact from the last pre-native commit. The
+repository commit below is the reviewed pre-native authoring input; the artifact is deliberately
+outside the checkout's `data/` directory.
 
 ```bash
 set -eu
@@ -297,12 +304,13 @@ RQC_CONTENT_DATABASE_URL="$RQC_ROLLBACK_CONTENT_DATABASE_URL" \
 uv run relationship-quest-content verify --data-dir "$RQC_PRIOR_CONTENT_DATA_DIR"
 ```
 
-The verified manifest makes new sessions resolve `han-seoyun-quest-v9`,
-`wang-dagyeong-quest-v10`, and `moon-haewon-quest-v2`; it does not alter already-pinned runs.
-Keep the native adapter code in the deployed image for those pinned runs. Do not run
+The publisher/compiler turns the verified prior authoring artifact into immutable Aggregate versions,
+creates a new release membership, and advances the release head. New sessions snapshot that release;
+already-open runs keep their existing `runtime.run_content_snapshots`. Keep the native adapter code in
+the deployed image for those run snapshots. Do not run
 `relationship-quest-content publish --data-dir data` during rollback: that command republishes the
-current native pointers. This rollback is pointer publication, not a database migration downgrade
-or draft replay.
+current native authoring input. This rollback is a new forward Aggregate publication, not a database
+migration downgrade or draft replay.
 
 ### Draft streaming rollback 순서
 
@@ -388,7 +396,7 @@ api-server를 먼저 되돌리고 그 다음 chat-svc다. 이 순서 자체는 D
   아니다. bounded repair attempt는 별도 operation으로 세지 않는다.
 - terminal-failed job이 새로 1건 발생: warning
 - 15분 동안 output safety block 3건 또는 output의 2% 초과: human review와 rollout 확대 중단
-- migration/Admin grant/content job non-zero 또는 기존 run/content pin resolve 실패: 즉시 rollout 중단
+- migration/Admin grant/content job non-zero 또는 기존 run snapshot Aggregate resolve 실패: 즉시 rollout 중단
 
 실패 job을 무한 재시작하지 않는다. 원인과 DB 상태를 확인한 뒤 동일 digest/job을 명시적으로 다시
 실행한다. publish는 멱등이지만 immutable revision 충돌은 데이터 손상 신호이므로 우회하지 않는다.
@@ -421,8 +429,8 @@ traffic이 멈춘 상태에서 다음 순서를 지킨다.
    digest의 assessment-worker를 시작해 health와 replica 수를 확인한 뒤, 목표 digest의
    generation-worker를 시작해 `relationship-quest-generation-worker --check`, heartbeat, replica
    수를 확인한다. worker transition은 반드시 drain/zero와 generation fence 뒤에 일어난다.
-4. public API / private Admin API / assessment-worker / generation-worker / migrate / Admin grant /
-   content job 일곱 역할이 같은 검증된 safety-capable digest이고,
+4. public API / private Admin API / assessment-worker / generation-worker / presentation-worker /
+   migrate / Admin grant / content job 여덟 역할이 같은 검증된 safety-capable digest이고,
    구 digest worker가 0이며, operations snapshot에 새 failed job이 없음을 확인한 뒤에만 traffic을
    재개한다.
 
@@ -432,23 +440,19 @@ window가 끝난 별도 release에서만 한다.
 
 ### Content rollback은 forward promotion
 
-published content를 되돌릴 때 content head, definition, release snapshot, pointer를 수정·삭제하거나
-옛 artifact bytes를 제자리에서 바꾸지 않는다. 이전에 승인된 immutable artifact를 선택하고 현재
+published content를 되돌릴 때 `content_release_head`, Aggregate version, release membership,
+run snapshot을 수정·삭제하거나 옛 artifact bytes를 제자리에서 바꾸지 않는다. 이전에 승인된
+immutable artifact를 선택하고 현재
 target head를 새 `expectedReleaseId`로 읽어 **새 promotion**을 만든다. production이면 먼저 승인된
 non-production source release lineage를 확인하고, 서로 다른 ACTIVE reviewer와
 `PRODUCTION_PUBLISHER`가 다시 authorization을 만족해야 한다. 결과는 이전 revision을 가리키는
-새 forward release다. stale-head conflict나 ambiguous `PENDING` 재시도 절차는
+immutable Character/Chapter/Generation Profile version을 membership으로 묶은 새 forward release다.
+기존 run은 `runtime.run_content_snapshots`를 계속 쓴다. stale-head conflict나 ambiguous `PENDING` 재시도 절차는
 [private Admin content API guide](../deployment/chat-svc-admin-content-api.md)를 따른다.
 
-`0013` 이전(`0012`) backup은 **그 시점 image와 content tree로만** 복원한다. 옛 3값
-`settlements` 스키마이므로 `0013` 애플리케이션에 붙이지 않는다. 즉 이 릴리스에서
-`0012` backup은 구 릴리스 전체로 돌아가는 선택지이지 현재 앱의 복구 경로가 아니다.
-
-반대 방향도 안전하지 않다. `0013`은 additive가 아니라 `runtime.settlements`를 이름 바꾸고
-좁히는 리비전이므로 `0013` 이전 image를 `0013` DB에 붙일 수 없다(없는 `hold_reason`을 읽고
-`HOLD`가 체크 제약에 걸린다). `0013`에서 되돌린다면 image만이 아니라 **옛 릴리스 전체**를
-되돌린다 — 그 시점 image digest, 같은 `data/` content tree, 그리고 `0012` backup을 함께
-복원한다. migration downgrade는 이 경로에서도 rollback 수단이 아니다.
+현재 schema 복구는 `0001_initial_schema`와 호환되는 recovery point만 대상으로 한다. legacy
+번호별 migration backup을 current image에 붙이거나 revision row를 바꾸지 않는다. migration
+downgrade는 이 경로에서도 rollback 수단이 아니다.
 
 DB 쓰기 자체가 잘못된 경우 traffic/worker를 멈추고 DBA와 복구 시점을 정한 뒤
 [chat DB backup/restore](chat-db-backup-restore.md)를 따른다. PITR은 chat DB만 복구하므로 Platform DB와

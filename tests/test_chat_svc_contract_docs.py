@@ -1089,10 +1089,9 @@ def test_contracts_prefer_single_character_catalog() -> None:
     assert "not the chapter-select" in md.lower()
     assert '"chapterUid"' in md
     assert '"chapterRevision"' in md
-    assert (
-        "DB, alembic head, ACTIVE quest pointer, reachable model apiKeyEnv. "
-        "Does not resolve every chapter pack. Does not read git data/."
-    ) in md
+    assert "Alembic `0001_initial_schema` baseline/head" in md
+    assert "`release_characters`·`release_chapters` membership" in md
+    assert "worker dependency" in md
 
 
 def test_internal_api_uid_name_examples_match_active_quest_metadata() -> None:
@@ -1605,11 +1604,13 @@ def test_contracts_describe_the_voice_channel_and_not_a_playable_audio_url() -> 
 # README by the focused executable contract above.
 CURRENT_OPERATIONAL_DOCS = (
     REPO / "README.md",
-    REPO / "docs/deployment/chat-svc-schema.md",
-    REPO / "docs/deployment/chat-svc-schema.html",
-    REPO / "docs/deployment/chat-svc-docker.md",
-    REPO / "docs/runbooks/chat-svc-deploy-rollback.md",
-    REPO / "docs/runbooks/chat-db-backup-restore.md",
+    REPO / "CLAUDE.md",
+    *sorted(
+        path
+        for root in (REPO / "docs/deployment", REPO / "docs/runbooks")
+        for path in root.rglob("*")
+        if path.suffix in {".md", ".html"}
+    ),
 )
 
 # The refusal is a single operator-visible sentence, not three words that happen to
@@ -1685,6 +1686,114 @@ def test_current_guides_do_not_describe_retired_generic_runtime_serving() -> Non
         assert stale not in claude_serving, f"CLAUDE.md retains pre-Aggregate serving: {stale}"
     assert "production API와 worker는 `ContentRepository`" in claude_serving
     assert "immutable Chapter Aggregate version" in claude_serving
+
+
+def test_current_operational_docs_reject_retired_storage_operator_claims() -> None:
+    """Scan semantic legacy claims while leaving explicit Git authoring input valid."""
+
+    retired_claims = (
+        "목표 head는 `0015_admin_control_plane`",
+        "head가 `0015_admin_control_plane`",
+        "`0013_binary_chapter_outcome`",
+        "`0012_prompt_frame_kind`",
+        "ACTIVE quest pointer가 있는지",
+        "ACTIVE pointer 상태가 초기화됐는지",
+        "새로운 불변 정의를 만들고 pointer 행을 갱신",
+        "발행된 definition, release snapshot, pointer projection, 기존 run pin",
+        "(run_id, slot, kind, revision)",
+        "run_content_pins",
+        "run_generation_pins",
+        "PostgresContentSource",
+        "pg_source.py",
+        "content_definitions",
+        "content_pointers",
+    )
+    offenders = {
+        str(path.relative_to(REPO)): [claim for claim in retired_claims if claim in text]
+        for path in CURRENT_OPERATIONAL_DOCS
+        if (text := path.read_text(encoding="utf-8"))
+        and any(claim in text for claim in retired_claims)
+    }
+    assert offenders == {}
+
+    # CLAUDE's dated test-count narrative is the sole current-doc occurrence that
+    # intentionally names a pre-squash migration number as history.
+    legacy_revision = re.compile(r"\b(?:000[2-9]|001[0-9]|0020)(?:_[a-z0-9_]+)?\b")
+    historical_allowlist = {"CLAUDE.md": {"0012"}}
+    revision_offenders = {}
+    for path in CURRENT_OPERATIONAL_DOCS:
+        name = str(path.relative_to(REPO))
+        matches = set(legacy_revision.findall(path.read_text(encoding="utf-8")))
+        unexpected = matches - historical_allowlist.get(name, set())
+        if unexpected:
+            revision_offenders[name] = sorted(unexpected)
+    assert revision_offenders == {}
+
+
+def test_operator_docs_describe_the_aggregate_baseline_and_ownership() -> None:
+    required_by_doc = {
+        "docs/deployment/chat-svc-docker.md": (
+            "0001_initial_schema",
+            "release_characters",
+            "release_chapters",
+            "content_release_head",
+            "run_content_snapshots",
+        ),
+        "docs/runbooks/chat-svc-deploy-rollback.md": (
+            "0001_initial_schema",
+            "release_characters",
+            "release_chapters",
+            "content_release_head",
+            "run_content_snapshots",
+        ),
+        "docs/runbooks/chat-db-backup-restore.md": (
+            "character_versions",
+            "chapter_versions",
+            "generation_profile_versions",
+            "release_characters",
+            "release_chapters",
+            "content_release_head",
+            "run_content_snapshots",
+            "open_runs_without_snapshot",
+        ),
+        "docs/runbooks/agent-character-onboarding.md": (
+            "api-svc",
+            "authoritative ledger",
+            "UID-keyed release projection",
+            "Character Aggregate",
+            "Chapter Aggregate",
+            "Generation Profile Aggregate",
+            "content_release_head",
+        ),
+        "docs/deployment/chat-svc-admin-content-api.md": (
+            "character_versions",
+            "chapter_versions",
+            "generation_profile_versions",
+            "release_characters",
+            "release_chapters",
+            "content_release_head",
+            "run_content_snapshots",
+        ),
+        "docs/runbooks/local-admin-api.md": ("0001_initial_schema",),
+    }
+    for name, required in required_by_doc.items():
+        text = (REPO / name).read_text(encoding="utf-8")
+        for phrase in required:
+            assert phrase in text, f"{name} omits current invariant: {phrase}"
+
+
+def test_ready_docs_check_release_membership_not_worker_credentials() -> None:
+    for name in (
+        "docs/deployment/chat-svc-internal-api.md",
+        "docs/deployment/chat-svc-internal-api.html",
+    ):
+        text = (REPO / name).read_text(encoding="utf-8")
+        for phrase in ("0001_initial_schema", "release_characters", "release_chapters"):
+            assert phrase in text, f"{name} omits readiness invariant: {phrase}"
+        assert "ACTIVE quest pointer" not in text
+        ready_section = text.split("/ready", 1)[1].split("/metrics", 1)[0]
+        assert "apiKeyEnv" not in ready_section
+        assert "worker" in text and "credential" in text.lower()
 
 
 def test_operational_docs_separate_local_canary_and_production_reset() -> None:
@@ -1814,15 +1923,17 @@ def test_admin_docs_describe_fail_closed_grant_mount_token_and_capacity_contract
     assert "migration → grant → Admin" in combined
 
 
-def test_docker_docs_scope_rollback_compatibility_to_the_binary_outcome_release() -> None:
-    """0011's additive 'old image + new DB is safe' story is false at 0013."""
+def test_docker_docs_scope_direct_cutover_to_the_aggregate_baseline() -> None:
+    """The squashed baseline has no in-place legacy upgrade or schema downgrade story."""
 
     docker = (REPO / "docs/deployment/chat-svc-docker.md").read_text(encoding="utf-8")
     assert "nullable additive라 구 질의가 그대로 돈다" not in docker
     assert "image rollback은 되지만 schema rollback은 필요 없다" not in docker
-    assert "0013_binary_chapter_outcome" in docker
-    assert "0012" in docker
-    assert "downgrade" in docker
+    assert "0001_initial_schema" in docker
+    assert "0013_binary_chapter_outcome" not in docker
+    assert "0012_prompt_frame_kind" not in docker
+    assert "application rollback은 schema downgrade가 아니다" in docker
+    assert "in-place upgrade는 지원하지 않으며" in docker
 
 
 def test_canary_reset_docs_pin_the_host_checkout_to_the_deploy_image() -> None:

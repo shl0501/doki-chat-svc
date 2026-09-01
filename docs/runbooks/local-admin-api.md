@@ -22,15 +22,11 @@ docker inspect relationship-quest-chat-chat-api-1 --format '{{index .Config.Labe
 docker inspect relationship-quest-chat-postgres-1 --format '{{index .Config.Labels "com.docker.compose.project.config_files"}}'
 ```
 
-2026-08-26 실측:
-
-- postgres / workers 는 `compose.yaml` + `compose.local.yaml` 병합으로 기동됐다(당시 working_dir는 worktree).
-- chat-api 는 이후 `relationship-quest-chat:local` 로 재기동돼 compose 라벨이 비어 있다.
-- 네트워크는 `relationship-quest-chat-local`, postgres alias 는 `postgres`.
+기존 컨테이너가 이 runbook보다 앞선 image나 schema에서 만들어졌다면 아래 절차를 이어서 적용하지
+않는다. 현재 checkout의 local reset 절차로 새 `0001_initial_schema` DB와 같은 digest의 전체 역할을
+먼저 만든다. Alembic revision row를 수동 변경하거나 서로 다른 시대의 worker를 그대로 붙이지 않는다.
 
 따라서 admin 서비스는 self-contained 복사가 아니라 **compose.yaml 정의 + compose.local.yaml 오버레이**로 붙인다. image는 `relationship-quest-chat:local` 을 쓴다.
-
-워커 이미지는 구버전(Aug 21, `3a941ee9936a`)이다. `0015` 는 admin 스키마만 추가하므로 런타임 경로를 바꾸지 않는다. 워커 이상 동작이 보이면 이 시점을 의심한다.
 
 ## Step 1. 로컬 4-role
 
@@ -48,36 +44,20 @@ docker exec relationship-quest-chat-postgres-1 psql -U rqc -d rqc -c "SELECT rol
 
 라이브 chat-api / worker DSN은 계속 `rqc` 다. 새 role로 바꾸지 않는다.
 
-## Step 2. `0015_admin_control_plane` 마이그레이션
+## Step 2. 현재 Aggregate baseline 확인
 
-라이브 DB alembic revision이 main 그래프에 없으면 `uv run alembic upgrade head` 가 바로 실패한다. 2026-08-26 실측은 `0014_relationship_signal_events`(`codex/relationship-evidence-v3` 쪽 0014)였고, main 의 0014는 `0014_assessment_lease_fencing`(`runtime.assessment_jobs.claim_version`)이다. 두 0014는 서로 다른 additive 변경이다.
+현재 direct cutover는 새 DB에 적용되는 squashed `0001_initial_schema`만 지원한다. legacy DB를
+번호별 migration으로 이어 올리거나 Alembic version row를 수동 갱신하지 않는다. 현재 head가
+아니면 이 runbook을 중단하고 [Docker deployment의 로컬 리셋](../deployment/chat-svc-docker.md#로컬-리셋-강제-확인-없음)을
+사용한 뒤 돌아온다.
 
 ```bash
 cd /Users/johnhuh619/projects/relationship-quest-chat
 docker exec relationship-quest-chat-postgres-1 psql -U rqc -d rqc -c "SELECT version_num FROM alembic_version"
 ```
 
-main 그래프에 없는 revision이면, 스키마를 main 0014와 맞춘 뒤 version row만 옮기고 head로 올린다.
-
-```bash
-# main 0014 컬럼이 없을 때만. additive, default 0.
-docker exec relationship-quest-chat-postgres-1 psql -U rqc -d rqc -c \
-  "ALTER TABLE runtime.assessment_jobs ADD COLUMN IF NOT EXISTS claim_version integer NOT NULL DEFAULT 0"
-
-docker exec relationship-quest-chat-postgres-1 psql -U rqc -d rqc -c \
-  "UPDATE alembic_version SET version_num = '0014_assessment_lease_fencing'"
-
-RQC_ENV=development \
-RQC_DATABASE_URL=postgresql+psycopg://rqc:rqc-local-only@localhost:54329/rqc \
-RQC_MIGRATION_DATABASE_URL=postgresql+psycopg://rqc:rqc-local-only@localhost:54329/rqc \
-  uv run alembic upgrade head
-
-docker exec relationship-quest-chat-postgres-1 psql -U rqc -d rqc -c "SELECT version_num FROM alembic_version"
-```
-
-기대: `0015_admin_control_plane`. `admin` 스키마와 principals / role_bindings / content_drafts 등이 생긴다.
-
-relationship-evidence 쪽 SIGNAL/`strains` 변경은 그대로 둔다. stamp는 alembic 그래프를 main에 맞추기 위한 것이지 그 테이블을 되돌리지 않는다.
+기대값은 정확히 `0001_initial_schema`다. 이 baseline에는 Aggregate content/runtime와 `admin`
+schema, principals, role_bindings, content_drafts가 함께 들어 있다.
 
 ## Step 3. compose overlay
 
@@ -125,7 +105,9 @@ docker logs relationship-quest-chat-chat-admin-api-1 --tail 20
 - grant: `{"event":"admin_privileges_granted",...}` 후 exit 0
 - admin-api: `Uvicorn running on http://0.0.0.0:8081`
 
-`--no-deps` 를 쓰는 이유: grant 는 compose.yaml 에서 `chat-migrate` 완료에 의존한다. 라이브 `chat-migrate` 가 구이미지면 `0015` 를 몰라 exit 255가 나고, compose 가 그 컨테이너를 다시 시작한다. 마이그레이션은 Step 2에서 이미 적용했으므로 grant/api 만 올린다.
+`--no-deps` 를 쓰는 이유: grant는 compose.yaml에서 `chat-migrate` 완료에 의존하지만 Step 2에서
+현재 baseline을 이미 확인했기 때문에 grant/api만 붙이기 위해서다. migrate image가 현재 digest가
+아니면 중단하고 전체 local reset을 수행한다.
 
 구 `chat-migrate` 를 현재 이미지로 맞춰 두고 싶으면 라이브 서비스를 건드리지 않게 이렇게 한 번만 재생성한다.
 

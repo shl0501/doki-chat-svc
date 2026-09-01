@@ -11,7 +11,7 @@ token, provider key, DSN을 incident channel에 복사하지 않는다.
 | provider timeout/429 | role/model별 latency·status·quota | concurrency 축소, exponential backoff, circuit/open traffic 제한. 새 idempotency key 발급 금지 |
 | final barrier timeout | pending job/oldest age, worker health | proposal 재전송 대신 같은 `clientActionId` 재시도, worker 원인 복구 |
 | stuck RUNNING job | `lease_expires_at`, worker heartbeat/log | lease 만료 뒤 정상 claim 회수. DB status 강제 변경은 승인된 절차로만 |
-| FAILED assessment | attempts/error code/content pins | 재현 가능한 config 복구 후 선택 재queue. settlement 행 수동 생성 금지 |
+| FAILED assessment | attempts/error code/run Aggregate snapshot | 재현 가능한 config 복구 후 선택 재queue. settlement 행 수동 생성 금지 |
 | identity rejection | Platform header rewrite, token version, clock/rollout | browser header를 신뢰하지 않음. Platform/chat secret을 원자적으로 rotate |
 | SSE disconnect | proxy buffering/compression/timeouts, request ID | committed run GET 후 reconcile, 같은 `clientMessageId`로 retry |
 
@@ -26,4 +26,3 @@ token, provider key, DSN을 incident channel에 복사하지 않는다.
 
 DB 손상이 의심되면 즉시 [backup/restore runbook](chat-db-backup-restore.md)으로 전환한다. 배포 직후
 장애면 [deploy/rollback runbook](chat-svc-deploy-rollback.md)의 중단 기준과 rollback 순서를 따른다.
-

@@ -59,7 +59,7 @@ pin된 Generation Profile을 계속 쓴다. runtime 환경은 profile이 지목�
 - `content.content_releases`: 불변 release 이력과 manifest hash
 - `content.release_characters`: release별 character version과 목록 정렬 projection
 - `content.release_chapters`: release별 owner/chapter/generation profile membership
-- `content.content_release_head`: singleton current release pointer
+- `content.content_release_head`: singleton current release reference
 
 목록과 membership query가 사용하는 index signature는 다음과 같다.
 
@@ -108,8 +108,8 @@ uq_quest_playthroughs_active (user_id, character_uid) UNIQUE WHERE status = 'ACT
 
 ## 4. 제거된 runtime 구조
 
-새 baseline은 범용 content registry/pointer/release-document table이나 역할별 run pin table을
-만들지 않는다. dual read/write, JSON pin fallback, 과거 run 변환과 archive migration도 없다.
+새 baseline은 범용 content registry/pointer/release-document table이나 역할별 lookup table을
+만들지 않는다. dual read/write, JSON fallback, 과거 run 변환과 archive migration도 없다.
 Git 이력과 역사 설계 문서는 당시 결정을 보존하지만 현재 운영 판단에는 이 문서를 사용한다.
 
 ## 5. 백업·복원과 전환
