@@ -5,8 +5,11 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
-from relationship_quest_chat.adapters.content.file_source import FileContentSource
-from relationship_quest_chat.content_cli.loader import LoadedTree, validate_tree
+from relationship_quest_chat.content_cli.loader import (
+    LoadedTree,
+    LoadedTreeContentSource,
+    validate_tree,
+)
 from relationship_quest_chat.domain.content.aggregates import (
     CompiledChapterVersion,
     CompiledCharacterVersion,
@@ -25,6 +28,7 @@ from relationship_quest_chat.domain.content.resolvers import (
     resolve_persona_v5,
     resolve_quest_chapter,
 )
+from relationship_quest_chat.domain.quest.models import parse_quest
 
 
 class AggregateCompileError(ValueError):
@@ -56,7 +60,8 @@ class AggregateCompiler:
         model_configs: GenerationModelConfigSelection,
     ) -> CompiledRelease:
         definitions = {(item.kind, item.revision): item.payload for item in tree.definitions}
-        source = FileContentSource(self._data_dir)
+        _validate_all_chapter_owners(tree)
+        source = LoadedTreeContentSource(tree)
         quests = list_quests(source)
         if any(quest.display_order is None for quest in quests):
             missing = next(quest for quest in quests if quest.display_order is None)
@@ -129,14 +134,6 @@ class AggregateCompiler:
                 )
             )
 
-            generation = _generation_profile(
-                definitions=definitions,
-                frame_revision=first_content.prompt_frame.revision,
-                selected_payloads=selected_payloads,
-                model_configs=model_configs,
-            )
-            generation_by_revision.setdefault(generation.revision, generation)
-
             for number, binding in enumerate(quest.chapters, start=1):
                 if binding.chapter_uid is None or binding.chapter_revision is None:
                     raise AggregateCompileError(
@@ -156,6 +153,14 @@ class AggregateCompiler:
                         f"active quest owner={quest.character_uid} revision={quest.quest_revision} "
                         f"uses multiple prompt frames at chapter={binding.chapter_uid}"
                     )
+                generation = _generation_profile(
+                    definitions=definitions,
+                    frame_revision=content.prompt_frame.revision,
+                    bundle_revision=content.prompt_bundle.revision,
+                    selected_payloads=selected_payloads,
+                    model_configs=model_configs,
+                )
+                generation_by_revision.setdefault(generation.revision, generation)
                 chapter = _chapter_candidate(
                     definitions=definitions,
                     quest_revision=quest.quest_revision,
@@ -207,15 +212,24 @@ def _generation_profile(
     *,
     definitions: dict[tuple[str, str], dict[str, Any]],
     frame_revision: str,
+    bundle_revision: str,
     selected_payloads: dict[str, dict[str, Any]],
     model_configs: GenerationModelConfigSelection,
 ) -> CompiledGenerationProfileVersion:
     sources = _sources(
         ("prompt_frame", frame_revision),
+        ("split_prompt_bundle", bundle_revision),
         *(("model_config", revision) for _role, revision in model_configs.by_role()),
     )
+    bundle = definitions["split_prompt_bundle", bundle_revision]
     payload = {
         "promptFrame": definitions["prompt_frame", frame_revision],
+        "promptRoles": {
+            "dialogue": bundle["dialogue"],
+            "assessment": bundle["assessment"],
+            "finalDialogue": bundle["finalDialogue"],
+            "compilerOptions": bundle["compilerOptions"],
+        },
         "modelConfigs": selected_payloads,
     }
     return CompiledGenerationProfileVersion(
@@ -312,6 +326,37 @@ def _chapter_candidate(
 
 def _sources(*items: tuple[str, str]) -> tuple[tuple[str, str], ...]:
     return tuple(sorted(items))
+
+
+def _validate_all_chapter_owners(tree: LoadedTree) -> None:
+    owners: dict[UUID, tuple[UUID, str, Path]] = {}
+    for definition in tree.definitions:
+        if definition.kind != "quest":
+            continue
+        quest = parse_quest(
+            definition.revision,
+            definition.payload,
+            definition.content_hash,
+        )
+        if quest.character_uid is None:
+            continue
+        for binding in quest.chapters:
+            if binding.chapter_uid is None:
+                continue
+            previous = owners.get(binding.chapter_uid)
+            if previous is not None and previous[0] != quest.character_uid:
+                previous_owner, previous_revision, previous_path = previous
+                raise AggregateCompileError(
+                    f"chapter owner changed: chapter={binding.chapter_uid} "
+                    f"owner={quest.character_uid} revision={quest.quest_revision} "
+                    f"source={definition.path}; previous_owner={previous_owner} "
+                    f"previous_revision={previous_revision} source={previous_path}"
+                )
+            owners[binding.chapter_uid] = (
+                quest.character_uid,
+                quest.quest_revision,
+                definition.path,
+            )
 
 
 __all__ = ["AggregateCompileError", "AggregateCompiler"]
