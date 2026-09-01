@@ -41,6 +41,7 @@ from relationship_quest_chat.ports.chapter_run_repository import ConcurrentRunUp
 from relationship_quest_chat.ports.turn_output import AudioResult, TtsUtterance
 from tests.content_contracts import (
     ACTIVE_CH1_UID,
+    ACTIVE_CH2_UID,
     ACTIVE_CHARACTER_UID,
     ACTIVE_CHARACTER_UIDS,
     OTHER_ACTIVE_CH1_UID,
@@ -308,6 +309,127 @@ def test_restart_and_head_change_keep_existing_run_on_its_persisted_bundle() -> 
     assert run_repository.load_run(new_run_id, user_id="new-owner").content.ref.release_id == (
         "release-new"
     )
+
+
+def test_carryover_after_head_change_keeps_active_playthrough_release() -> None:
+    compiled = AggregateCompiler(REPO / "data").compile(
+        load_data_tree(REPO / "data"), GenerationModelConfigSelection.defaults()
+    )
+    chapter_two_index = next(
+        index
+        for index, chapter in enumerate(compiled.chapters)
+        if chapter.chapter_uid == ACTIVE_CH2_UID
+    )
+    changed_payload = deepcopy(compiled.chapters[chapter_two_index].payload)
+    changed_payload["splitPromptBundle"]["dialogue"]["promptVersion"] = (
+        "release-b-chapter-two-dialogue-prompt"
+    )
+    changed_chapter = replace(
+        compiled.chapters[chapter_two_index],
+        revision=f"{compiled.chapters[chapter_two_index].revision}-release-b",
+        payload=changed_payload,
+    )
+    release_b = replace(
+        compiled,
+        chapters=(
+            *compiled.chapters[:chapter_two_index],
+            changed_chapter,
+            *compiled.chapters[chapter_two_index + 1 :],
+        ),
+        memberships=tuple(
+            replace(item, chapter_revision=changed_chapter.revision)
+            if getattr(item, "chapter_uid", None) == ACTIVE_CH2_UID
+            and hasattr(item, "chapter_revision")
+            else item
+            for item in compiled.memberships
+        ),
+    )
+    content_repository = CompiledContentRepository(
+        {"release-a": compiled, "release-b": release_b},
+        head_release_id="release-a",
+    )
+    repository = InMemoryChapterRunRepository()
+    pipeline = ScriptedPipeline(
+        dialogue_script=list(_CH1_PASS_DIALOGUE_SCRIPT),
+        assess_script=list(_CH1_PASS_ASSESS_SCRIPT),
+        final_script=[StubDialogue("좋아요. 작품이랑 일정은 맞춰 봐요.")],
+    )
+    factory = ScriptedPipelineFactory(pipeline)
+    services = assemble_application(
+        pipeline_factory=factory,
+        content_repository=content_repository,
+        repository=repository,
+    )
+    first = services.journey.create(
+        character_uid=ACTIVE_CHARACTER_UID,
+        chapter_uid=ACTIVE_CH1_UID,
+    )
+    for message in _CH1_PASS_MESSAGES:
+        services.turns.send_message(first["runId"], message)
+    completed = services.turns.send_message(first["runId"], _CH1_PASS_PROPOSAL)
+    assert completed["settlement"]["outcome"] == "PASS"
+
+    content_repository._head_release_id = "release-b"
+    second = services.journey.create(
+        character_uid=ACTIVE_CHARACTER_UID,
+        chapter_uid=ACTIVE_CH2_UID,
+        carryover_from_run_id=first["runId"],
+    )
+
+    assert second["debug"]["questSessionId"] == first["debug"]["questSessionId"]
+    assert factory.make_calls[-1]["content"].ref.release_id == "release-a"
+    assert (
+        factory.make_calls[-1]["content"].chapter.prompt_bundle.dialogue.prompt_version
+        == "lee-seoyeon-first-date-exhibition-dialogue-writer-r1"
+    )
+
+
+def test_carryover_rejects_predecessor_from_a_different_release_before_pipeline() -> None:
+    compiled = AggregateCompiler(REPO / "data").compile(
+        load_data_tree(REPO / "data"), GenerationModelConfigSelection.defaults()
+    )
+    content_repository = CompiledContentRepository(
+        {"release-a": compiled, "release-b": compiled},
+        head_release_id="release-a",
+    )
+    repository = InMemoryChapterRunRepository()
+    pipeline = ScriptedPipeline(
+        dialogue_script=list(_CH1_PASS_DIALOGUE_SCRIPT),
+        assess_script=list(_CH1_PASS_ASSESS_SCRIPT),
+        final_script=[StubDialogue("좋아요. 작품이랑 일정은 맞춰 봐요.")],
+    )
+    factory = ScriptedPipelineFactory(pipeline)
+    services = assemble_application(
+        pipeline_factory=factory,
+        content_repository=content_repository,
+        repository=repository,
+    )
+    first = services.journey.create(
+        character_uid=ACTIVE_CHARACTER_UID,
+        chapter_uid=ACTIVE_CH1_UID,
+    )
+    for message in _CH1_PASS_MESSAGES:
+        services.turns.send_message(first["runId"], message)
+    services.turns.send_message(first["runId"], _CH1_PASS_PROPOSAL)
+    repository._runs[first["runId"]].content = content_repository.run_content(
+        character_uid=ACTIVE_CHARACTER_UID,
+        chapter_uid=ACTIVE_CH1_UID,
+        release_id="release-b",
+    )
+    services.ctx.runs.clear()
+    pipeline_calls_before_carryover = len(factory.make_calls)
+
+    with pytest.raises(
+        RuntimeUseCaseError,
+        match="carryover run content release differs from active playthrough",
+    ):
+        services.journey.create(
+            character_uid=ACTIVE_CHARACTER_UID,
+            chapter_uid=ACTIVE_CH2_UID,
+            carryover_from_run_id=first["runId"],
+        )
+
+    assert len(factory.make_calls) == pipeline_calls_before_carryover
 
 
 def test_turn_replay_returns_stored_dialogue_without_new_turn() -> None:

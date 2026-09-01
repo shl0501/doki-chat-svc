@@ -14,6 +14,7 @@ from relationship_quest_chat.application.errors import (
     BadRequest,
     ChapterNotAvailable,
     PlaythroughNotFound,
+    RuntimeUseCaseError,
     SessionCreateFailed,
 )
 from relationship_quest_chat.application.run_handle import RunHandle
@@ -74,7 +75,14 @@ class JourneyService:
             predecessor = self._handle.record(carryover_from_run_id, user_id=user_id)
             if predecessor is None or predecessor.content is None:
                 raise BadRequest("carryover run not found")
-            selected_release_id = predecessor.content.ref.release_id
+            if active is None:
+                raise BadRequest("active playthrough not found")
+            if predecessor.quest_session_id != active.playthrough_id:
+                raise BadRequest("carryover run belongs to another playthrough")
+            if predecessor.content.ref.release_id != active.content_release_id:
+                raise RuntimeUseCaseError(
+                    "carryover run content release differs from active playthrough"
+                )
         content = self._handle.current_content(
             character_uid,
             chapter_uid,
