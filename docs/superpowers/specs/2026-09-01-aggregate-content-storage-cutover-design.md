@@ -111,6 +111,13 @@ assessor, final 역할별 prompt frame, prompt version, response schema version,
 version과 model configuration을 저장합니다. 내용과 source revision 집합이 같은 Generation
 Profile은 여러 챕터에서 같은 버전 행을 재사용합니다.
 
+기존 terminal user-final writer가 사용하는 model configuration도 공개 prompt role을 하나 더
+만들지 않고 보조 configuration으로 같은 payload에 materialize합니다. 현행
+`RQC_*_MODEL_CONFIG_VERSION` 기본값과 override는 publisher가 발행 시점에 해석하여 Generation
+Profile에 고정합니다. API와 worker는 process 시작 시 그 revision을 다시 선택하지 않으며, 환경은
+pin된 configuration이 지목한 credential 값만 제공합니다. 따라서 model override 변경은 새 release를
+발행한 뒤 새 run부터 적용되고 기존 run의 재현성에는 영향을 주지 않습니다.
+
 새 모델 역할이나 공유 생성 계약이 독립적인 발행·수명 주기를 갖게 될 때만 이 Aggregate의
 경계를 다시 나눕니다. 현재의 세 역할을 각각 별도 테이블로 만들지 않습니다.
 
@@ -259,7 +266,8 @@ Aggregate revision의 source 집합은 다음과 같이 고정합니다.
 - Chapter revision은 Quest binding의 관계 프로필과 참조한 chapter definition, asset, activity 및
   chapter-specific prompt bundle revision 집합으로 계산합니다.
 - Generation Profile revision은 참조한 prompt frame, 세 역할의 prompt·response 계약,
-  assessor rule-set과 model configuration revision 집합으로 계산합니다.
+  assessor rule-set, 세 역할의 model configuration과 보조 user-final model configuration revision
+  집합으로 계산합니다.
 
 raw file byte hash는 DB 버전 불변성의 기준에서 제거합니다. 다만 prompt compiler가 최종적으로
 생성하는 model wire text는 golden test로 고정하여 문장과 순서의 의미가 달라지지 않도록 합니다.
@@ -299,9 +307,12 @@ persona JSONB, chapter version과 generation profile은 읽지 않습니다. 페
 
 ### 8.3 세션 생성
 
-세션 생성은 일관된 transaction snapshot 안에서 다음 작업을 수행합니다.
+새 playthrough의 세션 생성은 현재 head를 선택하고, 기존 ACTIVE playthrough의 다음 챕터·retry·carryover는
+그 playthrough가 이미 고정한 release를 선택합니다. 따라서 한 playthrough의 챕터 순서와 콘텐츠가
+중간 publish로 섞이지 않습니다. 선택한 release에 대해 일관된 transaction snapshot 안에서 다음
+작업을 수행합니다.
 
-1. 현재 release에서 요청한 character UID와 chapter UID의 membership을 확인합니다.
+1. 선택한 release에서 요청한 character UID와 chapter UID의 membership을 확인합니다.
 2. 해당 release chapter mapping에서 character, chapter와 generation profile version ID를
    확정합니다.
 3. playthrough와 chapter run을 생성합니다.
