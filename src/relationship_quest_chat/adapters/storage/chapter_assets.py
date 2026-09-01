@@ -1,27 +1,27 @@
 """저장소 adapter가 재수화 때 챕터 자산을 해석하는 규칙(§9.3).
 
 pin이 권위다: run 행의 `content_revisions["chapter_asset"]`이 있으면 그 revision을
-해석하고, 없을 때만(0002 이전 행) 현행 pointer로 폴백한다. 콘텐츠 source가 아예
+해석한다. 0002 이전 행에는 pointer 폴백을 하지 않는다. 콘텐츠 source가 아예
 주입되지 않은 구성(평가·테스트, v1 pin)에서는 `resolve_run_chapter_runtime`이
 `adapters/content/chapter_files.load_chapter_assets`로 git `data/chapters`를 읽는다 —
 serde는 파일을 열지 않고 항상 해석된 `assets`를 받는다.
 
 `content_definitions` 행은 불변이라 `(kind, revision)` 단위로 프로세스 캐시된다(§8.3).
 그래서 `load_run`/`list_runs`/`send_message`마다 호출돼도 pin이 있는 경로는 추가
-질의를 만들지 않는다 — pointer 폴백만 매번 조회한다.
+질의를 만들지 않는다.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from uuid import UUID
 
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.domain.chapter.contract import ChapterContract
 from relationship_quest_chat.domain.chapter.module_registry import chapter_module
 from relationship_quest_chat.domain.chapter.template_assets import ChapterPromptAssets
 from relationship_quest_chat.domain.content.resolvers import (
-    chapter_assets_for_chapter,
     resolve_chapter_assets,
     resolve_model_config,
     resolve_quest,
@@ -44,7 +44,7 @@ class RunChapterRuntime:
 def resolve_run_chapter_assets(
     source: ContentDefinitionSource | None,
     *,
-    chapter_id: str,
+    chapter_key: str,
     content_revisions: Mapping[str, str],
 ) -> ChapterPromptAssets | None:
     if source is None:
@@ -52,14 +52,14 @@ def resolve_run_chapter_assets(
     revision = content_revisions.get(CHAPTER_ASSET_PIN_KEY)
     if revision:
         return resolve_chapter_assets(source, revision)
-    assets, _ = chapter_assets_for_chapter(source, chapter_id)
-    return assets
+    return None
 
 
 def resolve_run_chapter_runtime(
     source: ContentDefinitionSource | None,
     *,
-    chapter_id: str,
+    chapter_uid: UUID,
+    chapter_key: str | None,
     content_revisions: Mapping[str, str],
     content_pin_version: int = 1,
     content_release_id: str | None = None,
@@ -67,6 +67,10 @@ def resolve_run_chapter_runtime(
 ) -> RunChapterRuntime:
     """Resolve a run's pinned v2 contract, with a v1 code-registry fallback."""
 
+    if not isinstance(chapter_uid, UUID):
+        raise TypeError("chapter_uid must be UUID")
+    if chapter_key is not None and (not isinstance(chapter_key, str) or not chapter_key.strip()):
+        raise TypeError("chapter_key must be a non-empty string when provided")
     generation_pins = generation_pins or {}
     validate_run_pin_contract(
         content_pin_version=content_pin_version,
@@ -81,9 +85,11 @@ def resolve_run_chapter_runtime(
     chapter_revision = content_revisions.get("chapter_definition")
     if source is not None and quest_revision and chapter_revision:
         quest = resolve_quest(source, quest_revision)
-        resolved = resolve_quest_chapter(source, quest, chapter_id)
-        if resolved.definition.chapter_revision != chapter_revision:
+        resolved = resolve_quest_chapter(source, quest, chapter_uid)
+        if resolved.binding.chapter_revision != chapter_revision:
             raise ValueError("run chapter_definition pin differs from its quest binding")
+        if chapter_key is not None and resolved.definition.chapter_key != chapter_key:
+            raise ValueError("run authored chapter key differs from pinned definition")
         expected = {
             "quest": quest.quest_revision,
             "persona": quest.persona_revision,
@@ -108,12 +114,14 @@ def resolve_run_chapter_runtime(
         )
     if content_pin_version == 2:
         raise ValueError("v2 run does not pin a resolvable quest and chapter definition")
+    if chapter_key is None:
+        raise ValueError("v1 run content requires an authored chapter key")
     assets = resolve_run_chapter_assets(
-        source, chapter_id=chapter_id, content_revisions=content_revisions
+        source, chapter_key=chapter_key, content_revisions=content_revisions
     )
     if assets is None:
-        assets = load_chapter_assets(chapter_id)
-    module = chapter_module(chapter_id)
+        assets = load_chapter_assets(chapter_key)
+    module = chapter_module(chapter_key)
     return RunChapterRuntime(
         contract=module.contract_factory(assets=assets),
         initial_state=module.initial_state,

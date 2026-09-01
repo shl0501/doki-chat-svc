@@ -160,7 +160,7 @@ def test_r5_assessor_v3_vocabulary_first_meeting_gets_r5_v2_version_string() -> 
 
     from relationship_quest_eval.legacy.split_compiler import _r5_assessor_contract
 
-    assets = load_chapter_assets(first_meeting_contract().chapter_id)
+    assets = load_chapter_assets(first_meeting_contract().chapter_key)
     text, schema = _r5_assessor_contract("first-meeting-v1", assets, vocabulary="v3")
     assert text.startswith("[TURN_ASSESSOR: first-meeting-turn-assessor-r5-v2]")
     assert "이유와 최대 크기" in text

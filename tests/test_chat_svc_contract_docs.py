@@ -2,7 +2,10 @@
 
 import ast
 import json
+import os
 import re
+import subprocess
+import sys
 from html import unescape
 from html.parser import HTMLParser
 from pathlib import Path
@@ -38,6 +41,273 @@ def test_current_contracts_do_not_describe_hold_outcomes() -> None:
 
 def _read(name: str) -> str:
     return (ROOT / name).read_text(encoding="utf-8")
+
+
+def _fenced_blocks(text: str, language: str) -> list[str]:
+    return re.findall(
+        rf"^```{re.escape(language)}\n(.*?)^```$",
+        text,
+        flags=re.DOTALL | re.MULTILINE,
+    )
+
+
+def _runbook_bash_block(heading: str) -> str:
+    runbook = (REPO / "docs/runbooks/character-chapter-uid-cutover.md").read_text(
+        encoding="utf-8"
+    )
+    section = _heading_section(runbook, heading, 2)
+    blocks = _fenced_blocks(section, "bash")
+    assert len(blocks) == 1
+    return blocks[0]
+
+
+_FAKE_RUNBOOK_COMMANDS = r"""
+psql() {
+  printf 'psql %s\n' "$*" >> "$FAKE_RUNBOOK_LOG"
+  case "$*" in
+    *information_schema.columns*)
+      case "$*" in
+        *pg_indexes*indexdef*ILIKE*pg_get_constraintdef*ILIKE*) ;;
+        *) printf >&2 'schema probe does not inspect index/constraint definitions\n'; return 91 ;;
+      esac
+      case "$*" in
+        *constraint_row.contype*)
+          printf >&2 'schema probe filters out some chapter_slug constraints\n'
+          return 92
+          ;;
+      esac
+      printf '%s\n' "$FAKE_SCHEMA_RESULT"
+      ;;
+    *) printf '%s\n' "$FAKE_PSQL_TARGET" ;;
+  esac
+}
+uv() {
+  printf 'uv %s\n' "$*" >> "$FAKE_RUNBOOK_LOG"
+  case "$*" in
+    "run python -") printf '%s\n' "$FAKE_SQLALCHEMY_TARGET" ;;
+    "run alembic heads") printf '%s\n' '040_character_uid_runtime (head)' ;;
+    "run alembic current")
+      if test "${FAKE_UPGRADED:-false}" = "true"; then
+        printf '%s\n' '040_character_uid_runtime (head)'
+      else
+        printf '%s\n' '039_voice_set'
+      fi
+      ;;
+    "run alembic upgrade 040_character_uid_runtime")
+      export FAKE_UPGRADED=true
+      ;;
+    *) printf >&2 'unexpected fake uv call: %s\n' "$*"; return 90 ;;
+  esac
+}
+pg_dump() { :; }
+sha256sum() { printf 'fake-checksum  %s\n' "$@"; }
+"""
+
+_MATCHING_API_TARGET = "dokilabs\tpostgres\t127.0.0.1\t5432"
+_EXPECTED_API_SCHEMA = (
+    "0\tcharacter.character_uid:uuid:NO,"
+    "character_chapter.chapter_slug:text:YES,"
+    "character_chapter.chapter_uid:uuid:NO\t0\t0"
+)
+
+
+def _execute_runbook_bash(
+    tmp_path: Path,
+    heading: str,
+    *,
+    psql_target: str = _MATCHING_API_TARGET,
+    sqlalchemy_target: str = _MATCHING_API_TARGET,
+    schema_result: str = _EXPECTED_API_SCHEMA,
+) -> tuple[subprocess.CompletedProcess[str], Path, str]:
+    backend = tmp_path / "backend"
+    backup = tmp_path / "backup"
+    backend.mkdir(exist_ok=True)
+    bash_env = tmp_path / "fake-runbook-commands.sh"
+    bash_env.write_text(_FAKE_RUNBOOK_COMMANDS, encoding="utf-8")
+    runbook_log = tmp_path / "fake-runbook.log"
+    runbook_log.unlink(missing_ok=True)
+    sentinel = tmp_path / "reached-end"
+    sentinel.unlink(missing_ok=True)
+    api_password = "api-secret-never-print"
+    env = os.environ.copy()
+    env.update(
+        {
+            "BASH_ENV": str(bash_env),
+            "FAKE_RUNBOOK_LOG": str(runbook_log),
+            "RUNBOOK_SENTINEL": str(sentinel),
+            "BACKEND_UID_WORKTREE": str(backend),
+            "APPROVED_BACKUP_DIR": str(backup),
+            "RQC_DATABASE_URL": "postgresql://chat:chat-secret@chat-db/chat",
+            "POSTGRES_HOST": "api-db.internal",
+            "POSTGRES_PORT": "5432",
+            "POSTGRES_USER": "postgres",
+            "POSTGRES_PASSWORD": api_password,
+            "POSTGRES_DB": "dokilabs",
+            "FAKE_PSQL_TARGET": psql_target,
+            "FAKE_SQLALCHEMY_TARGET": sqlalchemy_target,
+            "FAKE_SCHEMA_RESULT": schema_result,
+        }
+    )
+    block = _runbook_bash_block(heading)
+    script = f'{block}\nprintf reached > "$RUNBOOK_SENTINEL"\n'
+    result = subprocess.run(
+        ["bash", "-c", script],
+        cwd=REPO,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return result, sentinel, api_password
+
+
+def _init_git_repo(path: Path, branch: str) -> str:
+    path.mkdir()
+    subprocess.run(["git", "init", "-q", "-b", branch], cwd=path, check=True)
+    (path / "tracked.txt").write_text("approved\n", encoding="utf-8")
+    subprocess.run(["git", "add", "tracked.txt"], cwd=path, check=True)
+    subprocess.run(
+        [
+            "git",
+            "-c",
+            "user.name=Runbook Test",
+            "-c",
+            "user.email=runbook@example.invalid",
+            "commit",
+            "-q",
+            "-m",
+            "approved",
+        ],
+        cwd=path,
+        check=True,
+    )
+    return subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=path,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+
+
+def _execute_release_gate(
+    tmp_path: Path,
+    *,
+    approved_rqc_sha: str | None = None,
+    approved_backend_sha: str | None = None,
+    dirty_rqc: bool = False,
+    dirty_backend: bool = False,
+) -> tuple[subprocess.CompletedProcess[str], Path, Path, Path]:
+    release = tmp_path / "release"
+    backend = tmp_path / "backend"
+    release_sha = _init_git_repo(release, "final/coordinator-chat")
+    backend_sha = _init_git_repo(backend, "final/coordinator-api")
+    if dirty_rqc:
+        (release / "unapproved.txt").write_text("dirty\n", encoding="utf-8")
+    if dirty_backend:
+        (backend / "unapproved.txt").write_text("dirty\n", encoding="utf-8")
+    bash_env = tmp_path / "fake-release-gate-commands.sh"
+    bash_env.write_text(
+        "uv() {\n"
+        "  printf 'aligned characters: 5\\naligned chapters: 15\\n'\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    sentinel = tmp_path / "release-gate-end"
+    env = os.environ.copy()
+    env.update(
+        {
+            "BASH_ENV": str(bash_env),
+            "RQC_RELEASE_WORKTREE": str(release),
+            "BACKEND_UID_WORKTREE": str(backend),
+            "APPROVED_RQC_SHA": approved_rqc_sha or release_sha,
+            "APPROVED_BACKEND_SHA": approved_backend_sha or backend_sha,
+            "RUNBOOK_SENTINEL": str(sentinel),
+        }
+    )
+    script = (
+        _runbook_bash_block("## 0. release 작업공간 사전 gate")
+        + '\nprintf reached > "$RUNBOOK_SENTINEL"\n'
+    )
+    result = subprocess.run(
+        ["bash", "-c", script],
+        cwd=REPO,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return result, sentinel, release, backend
+
+
+def _execute_chat_migration_with_inherited_xtrace(
+    tmp_path: Path,
+    database_url: str,
+) -> tuple[subprocess.CompletedProcess[str], Path, Path]:
+    release = tmp_path / "release"
+    release.mkdir()
+    command_log = tmp_path / "fake-chat-migration.log"
+    bash_env = tmp_path / "fake-chat-migration-commands.sh"
+    bash_env.write_text(
+        "uv() {\n"
+        "  printf 'uv %s\\n' \"$*\" >> \"$FAKE_CHAT_MIGRATION_LOG\"\n"
+        "  case \"$*\" in\n"
+        "    'run alembic heads') printf '%s\\n' '0020_uid_runtime_identity (head)' ;;\n"
+        "    'run alembic current') printf '%s\\n' '0020_uid_runtime_identity (head)' ;;\n"
+        "    'run alembic upgrade 0020_uid_runtime_identity') : ;;\n"
+        "    *) return 90 ;;\n"
+        "  esac\n"
+        "}\n"
+        "psql() {\n"
+        "  printf 'psql mocked\\n' >> \"$FAKE_CHAT_MIGRATION_LOG\"\n"
+        "  return 73\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    sentinel = tmp_path / "chat-migration-end"
+    env = os.environ.copy()
+    env.update(
+        {
+            "BASH_ENV": str(bash_env),
+            "FAKE_CHAT_MIGRATION_LOG": str(command_log),
+            "RQC_RELEASE_WORKTREE": str(release),
+            "RQC_DATABASE_URL": database_url,
+            "RUNBOOK_SENTINEL": str(sentinel),
+        }
+    )
+    script = (
+        _runbook_bash_block("## 3. chat-svc 0019 migration과 UID 코드 배포")
+        + '\nprintf reached > "$RUNBOOK_SENTINEL"\n'
+    )
+    result = subprocess.run(
+        ["bash", "-x", "-c", script],
+        cwd=REPO,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return result, sentinel, command_log
+
+
+def _active_quest_metadata() -> dict[str, dict[str, str]]:
+    manifest = json.loads(
+        (REPO / "data/pointers/content-pointers-v1.json").read_text(encoding="utf-8")
+    )
+    active_quests: dict[str, dict[str, str]] = {}
+    for pointer in manifest["pointers"]:
+        if pointer["kind"] != "quest" or pointer["state"] != "ACTIVE":
+            continue
+        revision = pointer["revision"]
+        quest = json.loads(
+            (REPO / "data/quests" / f"{revision}.json").read_text(encoding="utf-8")
+        )
+        assert quest["characterUid"] == pointer["key"]
+        active_quests[pointer["key"]] = {
+            "name": quest["display"]["name"],
+            "revision": revision,
+        }
+    return active_quests
 
 
 class _PreTextParser(HTMLParser):
@@ -344,11 +614,11 @@ def test_stream_docs_parse_exact_request_and_event_payload_fields() -> None:
         assert set(events[event_name]["data"]) == expected_fields[event_name]
 
     qa_failed_heading = (
-        "## Q10. " + chr(96) + "failed" + chr(96)
-        + "가 오면 이미 표시한 draft를 어떻게 처리하는가?"
+        "## Q10. " + chr(96) + "failed" + chr(96) + "가 오면 이미 표시한 draft를 어떻게 처리하는가?"
     )
-    assert set(_event_map(_heading_section(qa, qa_failed_heading, 2))["failed"]["data"]) == (
-        expected_fields["failed"]
+    assert (
+        set(_event_map(_heading_section(qa, qa_failed_heading, 2))["failed"]["data"])
+        == (expected_fields["failed"])
     )
 
 
@@ -388,9 +658,7 @@ def test_durable_cursor_and_draft_frames_have_distinct_wire_semantics() -> None:
         assert ids == expected_ids
         assert ids == sorted(ids)
         terminal_names = [
-            str(frame["event"])
-            for frame in frames
-            if frame["event"] in {"output_ready", "failed"}
+            str(frame["event"]) for frame in frames if frame["event"] in {"output_ready", "failed"}
         ]
         assert terminal_names == [event_name]
         for frame in frames:
@@ -414,8 +682,7 @@ def test_failed_frame_is_an_exact_durable_wire_payload_in_all_client_docs() -> N
     internal = _read("chat-svc-internal-api.md")
     html = _read("chat-svc-internal-api.html")
     qa_failed_heading = (
-        "## Q10. " + chr(96) + "failed" + chr(96)
-        + "가 오면 이미 표시한 draft를 어떻게 처리하는가?"
+        "## Q10. " + chr(96) + "failed" + chr(96) + "가 오면 이미 표시한 draft를 어떻게 처리하는가?"
     )
     sources = (
         _heading_section(qa, qa_failed_heading, 2),
@@ -457,14 +724,14 @@ def test_fetch_wrapper_and_reducer_examples_guard_protocol_and_state_boundaries(
     assert "401" in qa and "422" in qa
     assert "auth/validation/state 오류를 legacy POST로 재전송하지 않는다" in _compact(qa)
 
-    assert "replace(/\\r\\n?/g, \"\\n\")" in parser
+    assert 'replace(/\\r\\n?/g, "\\n")' in parser
     assert "onIncompleteFrame(buffer)" in parser
     assert "consumeSseFrame(buffer)" not in parser
     assert "response.body.getReader()" not in parser
     assert "event.seq !== 0" in reducer
     assert "event.seq !== state.nextSeq" in reducer
     assert "state.text + event.text" in reducer
-    assert "segments.map(segment => segment.text).join(\" \")" in qa
+    assert 'segments.map(segment => segment.text).join(" ")' in qa
     assert (
         "draft-aware client는 `draft_delta`로 이미 표시한 text에 durable `sentence` text를 다시 "
         "append하지 않는다."
@@ -572,9 +839,7 @@ def test_markdown_and_html_event_examples_keep_field_parity() -> None:
         html_events = _event_map(_html_pre_text(html))
         assert set(markdown_events) == set(html_events)
         for event_name in markdown_events:
-            assert set(markdown_events[event_name]["data"]) == set(
-                html_events[event_name]["data"]
-            )
+            assert set(markdown_events[event_name]["data"]) == set(html_events[event_name]["data"])
 
 
 def test_draft_streaming_docs_keep_notify_out_of_the_client_contract() -> None:
@@ -665,21 +930,16 @@ def test_inline_contract_docs_keep_worker_rollback_and_presentation_process_expl
     platform = _read("platform-api-chat-contract.md")
     readme = (REPO / "README.md").read_text(encoding="utf-8")
 
-    worker_default = (
-        "`GENERATION_EXECUTION_MODE=worker` is the default; inline is off by default."
-    )
+    worker_default = "`GENERATION_EXECUTION_MODE=worker` is the default; inline is off by default."
     assert worker_default in platform
     assert "Worker rollback sequence (legacy GET presentation timing):" in platform
     assert "sentence* → audio* → video? → output_ready | failed" in platform
     assert "This worker-only sequence is not the inline POST ordering contract." in platform
     assert "chat-presentation-worker" in platform
-    assert (
-        "| presentation-worker | `relationship-quest-presentation-worker` |"
-        in readme
-    )
+    assert "| presentation-worker | `relationship-quest-presentation-worker` |" in readme
 
 
-def test_readme_deployment_inventory_is_eight_roles_at_migration_0017() -> None:
+def test_readme_deployment_inventory_is_eight_roles_at_migration_0019() -> None:
     readme = (REPO / "README.md").read_text(encoding="utf-8")
 
     stale_role_claim = re.compile(
@@ -693,9 +953,9 @@ def test_readme_deployment_inventory_is_eight_roles_at_migration_0017() -> None:
         r"(?<![A-Za-z0-9_])head(?![A-Za-z0-9_])"
         r"[\s`*_:\u2010-\u2015-]*(?:is|at|equals?|=|는|은|가)?"
         r"[\s`*_:\u2010-\u2015-]*"
-        r"00(?:0[0-9]|1[0-5])(?:_[a-z0-9_]+)?`?"
+        r"00(?:0[0-9]|1[0-8])(?:_[a-z0-9_]+)?`?"
         r"|`?0001`?\s*(?:…|\.{2,3}|[\u2010-\u2015~/-]|to|through)"
-        r"\s*`?00(?:0[0-9]|1[0-5])(?:_[a-z0-9_]+)?`?",
+        r"\s*`?00(?:0[0-9]|1[0-8])(?:_[a-z0-9_]+)?`?",
         flags=re.IGNORECASE,
     )
     stale_role_examples = (
@@ -709,32 +969,29 @@ def test_readme_deployment_inventory_is_eight_roles_at_migration_0017() -> None:
         "Seven-deployment-roles",
     )
     stale_migration_examples = (
-        "migration head 0015_admin_control_plane",
-        "Migration-Head: `0015_admin_control_plane`",
+        "migration head 0018_run_voice_set",
+        "Migration-Head: `0018_run_voice_set`",
         "alembic head = 0014_previous",
-        "head가 `0015_admin_control_plane`",
-        "schema head is 0015",
-        "`0001`…`0015`",
-        "0001-0015",
-        "0001 – 0015",
-        "0001 through 0015",
-        "migration range: 0001..0015",
+        "head가 `0018_run_voice_set`",
+        "schema head is 0018",
+        "`0001`…`0018`",
+        "0001-0018",
+        "0001 – 0018",
+        "0001 through 0018",
+        "migration range: 0001..0018",
     )
     current_contract_examples = (
         "eight roles",
         "17 roles",
-        "migration head 0017_opening_gen_singleton",
-        "head가 `0017_opening_gen_singleton`에 닿지 않는다",
-        "`0001`…`0017`",
+        "migration head 0020_uid_runtime_identity",
+        "head가 `0020_uid_runtime_identity`에 닿지 않는다",
+        "`0001`…`0019`",
     )
     assert all(stale_role_claim.search(example) for example in stale_role_examples)
-    assert all(
-        stale_migration_claim.search(example) for example in stale_migration_examples
-    )
+    assert all(stale_migration_claim.search(example) for example in stale_migration_examples)
     assert all(stale_role_claim.search(example) is None for example in current_contract_examples)
     assert all(
-        stale_migration_claim.search(example) is None
-        for example in current_contract_examples
+        stale_migration_claim.search(example) is None for example in current_contract_examples
     )
     assert stale_role_claim.search(readme) is None
     assert stale_migration_claim.search(readme) is None
@@ -744,7 +1001,7 @@ def test_readme_deployment_inventory_is_eight_roles_at_migration_0017() -> None:
         "| 역할 | 커맨드 | 하는 일 |\n"
         "|---|---|---|\n"
         "| migrate | `alembic upgrade head` | DDL만. 지금 head는 "
-        "`0017_opening_gen_singleton` |\n"
+        "`0020_uid_runtime_identity` |\n"
         "| Admin grant | `relationship-quest-admin-grant` | migration owner가 "
         "Admin DML/default privilege를 멱등 부여 |\n"
         "| content | `relationship-quest-content publish && verify` | "
@@ -761,15 +1018,12 @@ def test_readme_deployment_inventory_is_eight_roles_at_migration_0017() -> None:
         "확정 text 이후 TTS/video side-channel과 durable presentation event 처리 |"
     )
     exact_evidence = """| 이미지 한 digest, 여덟 역할 | compose에 고정. `data/` 포함 |
-| 빈 DB → `alembic upgrade head` | `0001`…`0017`. 손 DDL 없음 |"""
+| 빈 DB → `alembic upgrade head` | `0001`…`0019`. 손 DDL 없음 |"""
     assert exact_inventory in readme
     assert exact_evidence in readme
     assert "digest와 여덟 역할의 digest 일치" in readme
-    assert "head가 `0017_opening_gen_singleton`에 닿지 않는다" in readme
-    assert (
-        "chat-api chat-worker chat-generation-worker chat-presentation-worker"
-        in readme
-    )
+    assert "head가 `0020_uid_runtime_identity`에 닿지 않는다" in readme
+    assert "chat-api chat-worker chat-generation-worker chat-presentation-worker" in readme
 
 
 def test_internal_api_drops_legacy_turn_result_story() -> None:
@@ -819,22 +1073,431 @@ def test_contracts_prefer_single_character_catalog() -> None:
     html = _read("chat-svc-internal-api.html")
     for text in (md, html, platform):
         assert (
-            "GET  /v1/characters/{characterId}" in text
-            or "GET /v1/characters/{characterId}" in text
+            "GET  /v1/characters/{characterUid}" in text
+            or "GET /v1/characters/{characterUid}" in text
         )
-    assert "챕터 선택" in platform and "/v1/characters/{characterId}" in platform
+        assert "canonical lowercase-hyphenated UUID" in text
+        assert "CHAPTER_NOT_IN_CHARACTER" in text
+        assert "BAD_REQUEST" not in text
+    assert "All IDs are 1–128 characters" not in md
+    assert "챕터 선택" in platform and "/v1/characters/{characterUid}" in platform
     assert (
-        "챕터 선택(카드 3장)은 GET /v1/characters/{characterId}의 "
+        "챕터 선택(카드 3장)은 GET /v1/characters/{characterUid}의 "
         "chapters[].goal을 표시한다. GET /v1/characters 전체 목록은 "
         "챕터 선택 계약이 아니다."
     ) in platform
     assert "비권장" in platform
     assert "not the chapter-select" in md.lower()
-    assert "WANG_FIRST_MEETING_NIGHT_STORE" in md
+    assert '"chapterUid"' in md
+    assert '"chapterRevision"' in md
     assert (
         "DB, alembic head, ACTIVE quest pointer, reachable model apiKeyEnv. "
         "Does not resolve every chapter pack. Does not read git data/."
     ) in md
+
+
+def test_internal_api_uid_name_examples_match_active_quest_metadata() -> None:
+    """Catch an active character UID being labeled with another character's name."""
+
+    active_quests = _active_quest_metadata()
+    examples: list[tuple[str, str]] = []
+    for raw_block in re.findall(
+        r"```json\n(.*?)\n```", _read("chat-svc-internal-api.md"), re.DOTALL
+    ):
+        payload = json.loads(raw_block)
+        items = payload if isinstance(payload, list) else [payload]
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            character_uid = item.get("characterUid")
+            name = item.get("name")
+            if character_uid in active_quests and isinstance(name, str):
+                examples.append((character_uid, name))
+
+    assert examples
+    for character_uid, name in examples:
+        assert name == active_quests[character_uid]["name"]
+
+
+def test_internal_api_run_examples_use_uid_successor_identity() -> None:
+    """Keep active run/finalize examples on the canonical chapter UID field."""
+
+    internal_api = _read("chat-svc-internal-api.md")
+    for heading in ("### Run DTO", "### Turn result DTO"):
+        section = _heading_section(internal_api, heading, 3)
+        examples: list[dict[str, object]] = []
+        for raw_block in _fenced_blocks(section, "json"):
+            payload = json.loads(raw_block)
+            if isinstance(payload, dict) and {
+                "runId",
+                "chapter",
+                "settlement",
+            } <= payload.keys():
+                examples.append(payload)
+
+        assert examples, heading
+        for payload in examples:
+            assert "unlockedChapterUid" in payload
+            assert "unlockedChapterId" not in payload
+
+
+def test_readme_canary_uses_the_active_uid_quest_pack() -> None:
+    """Catch rollout smoke instructions that route by a retired slug or stale pack label."""
+
+    readme = (REPO / "README.md").read_text(encoding="utf-8")
+    canary = re.search(r"canary 한 줄:(.*?)(?:\n\n|\Z)", readme, re.DOTALL)
+    assert canary is not None
+    canary_text = canary.group(1)
+    active = _active_quest_metadata()["c6fca6ba-406f-4ec2-a3dd-9677f7215dfe"]
+
+    assert active["name"] in canary_text
+    assert active["revision"] in canary_text
+    assert "/v1/characters/c6fca6ba-406f-4ec2-a3dd-9677f7215dfe" in canary_text
+    assert "/v1/characters/wang-dagyeong" not in canary_text
+
+
+def test_readme_current_rollout_lists_active_uid_quest_packs() -> None:
+    """Catch the current product surface retaining retired character-pack metadata."""
+
+    readme = (REPO / "README.md").read_text(encoding="utf-8")
+    current_rollout = readme.split("### 파이프라인이 하는 일 (됨)", maxsplit=1)[1].split(
+        "### 운영 오픈을 막는 것", maxsplit=1
+    )[0]
+
+    for metadata in _active_quest_metadata().values():
+        assert metadata["name"] in current_rollout
+        assert metadata["revision"] in current_rollout
+    assert "canonical character UID" in current_rollout
+    assert "slug 누락·중복·변경" in current_rollout
+    assert "왕다경 `WANG_*`" not in current_rollout
+
+
+def test_readme_release_blockers_distinguish_archived_evidence_from_active_packs() -> None:
+    """Catch archived three-pack evidence being described as the current chain."""
+
+    readme = (REPO / "README.md").read_text(encoding="utf-8")
+    blockers = readme.split("### 운영 오픈을 막는 것", maxsplit=1)[1].split(
+        "### 판정", maxsplit=1
+    )[0]
+    for metadata in _active_quest_metadata().values():
+        assert metadata["name"] in blockers
+        assert metadata["revision"] in blockers
+    assert "2026-08-25" in blockers
+    assert "과거 증거" in blockers
+    assert "현행 체인" not in blockers
+
+
+def test_uid_cutover_mandatory_bash_blocks_are_syntactically_valid() -> None:
+    """Catch executable runbook blocks containing shell-invalid placeholders."""
+
+    runbook = (REPO / "docs/runbooks/character-chapter-uid-cutover.md").read_text(
+        encoding="utf-8"
+    )
+    blocks = _fenced_blocks(runbook, "bash")
+    assert blocks
+    failures = []
+    for index, block in enumerate(blocks, start=1):
+        result = subprocess.run(
+            ["bash", "-n"],
+            input=block,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if result.returncode != 0:
+            failures.append((index, result.stderr))
+    assert failures == []
+
+
+def test_uid_cutover_release_gate_accepts_any_branch_at_exact_approved_clean_commits(
+    tmp_path: Path,
+) -> None:
+    """Catch branch-name coupling replacing immutable approved commit checks."""
+
+    matching, sentinel, _, _ = _execute_release_gate(tmp_path)
+    assert matching.returncode == 0, matching.stderr
+    assert sentinel.exists()
+    assert "aligned characters: 5" in matching.stdout
+    assert "aligned chapters: 15" in matching.stdout
+
+
+def test_uid_cutover_release_gate_fails_closed_on_sha_or_cleanliness_mismatch(
+    tmp_path: Path,
+) -> None:
+    """Catch either worktree advancing or carrying changes after approval."""
+
+    cases = (
+        {"approved_rqc_sha": "0" * 40},
+        {"approved_backend_sha": "0" * 40},
+        {"dirty_rqc": True},
+        {"dirty_backend": True},
+    )
+    for index, case in enumerate(cases):
+        case_path = tmp_path / str(index)
+        case_path.mkdir()
+        result, sentinel, _, _ = _execute_release_gate(case_path, **case)
+        assert result.returncode != 0, case
+        assert not sentinel.exists(), case
+
+
+def test_uid_cutover_smoke_uses_a_supported_meeting_context() -> None:
+    """Catch a syntactically valid but unsupported session enum in the operator smoke."""
+
+    from relationship_quest_chat.domain.chapter.models import MeetingContext
+
+    smoke = _runbook_bash_block("## 7. 실제 X-User-Id 종단 smoke")
+    match = re.search(r"-d '(\{\"meetingContext\".*?\})'", smoke)
+    assert match is not None
+    payload = json.loads(match.group(1))
+    assert payload["meetingContext"] in {context.value for context in MeetingContext}
+
+
+def test_api_database_preflight_compares_two_actual_connections_and_approved_identity(
+    tmp_path: Path,
+) -> None:
+    """Catch either connection path reaching a different server, database, or role."""
+
+    heading = "## 2. 두 데이터베이스 백업 지점 기록"
+    matching, sentinel, password = _execute_runbook_bash(tmp_path, heading)
+    assert matching.returncode == 0, matching.stderr
+    assert sentinel.exists()
+    assert password not in matching.stdout + matching.stderr
+    command_log = (tmp_path / "fake-runbook.log").read_text(encoding="utf-8")
+    assert "uv run python -" in command_log
+    assert "psql " in command_log
+    for database_expression in (
+        "current_database()",
+        "current_user",
+        "inet_server_addr()",
+        "inet_server_port()",
+    ):
+        assert database_expression in command_log
+
+    sqlalchemy_mismatch, sentinel, _ = _execute_runbook_bash(
+        tmp_path,
+        heading,
+        sqlalchemy_target="dokilabs\tpostgres\t127.0.0.2\t5432",
+    )
+    assert sqlalchemy_mismatch.returncode != 0
+    assert not sentinel.exists()
+
+    unapproved_identity, sentinel, _ = _execute_runbook_bash(
+        tmp_path,
+        heading,
+        psql_target="other_db\tother_user\t127.0.0.1\t5432",
+        sqlalchemy_target="other_db\tother_user\t127.0.0.1\t5432",
+    )
+    assert unapproved_identity.returncode != 0
+    assert not sentinel.exists()
+
+
+def test_chat_migration_disables_inherited_xtrace_before_secret_use_and_fails_closed(
+    tmp_path: Path,
+) -> None:
+    """Catch either database credential leaking from inherited tracing."""
+
+    marker_password = "CHAT_MIGRATION_XTRACE_MARKER_PASSWORD"
+    marker_url = f"postgresql://chat:{marker_password}@chat-db/chat"
+    result, sentinel, command_log = _execute_chat_migration_with_inherited_xtrace(
+        tmp_path,
+        marker_url,
+    )
+    combined_output = result.stdout + result.stderr
+    assert result.returncode != 0
+    assert not sentinel.exists()
+    commands = command_log.read_text(encoding="utf-8")
+    assert "uv run alembic heads" in commands
+    assert "uv run alembic upgrade 0020_uid_runtime_identity" in commands
+    assert "uv run alembic current" in commands
+    assert "psql mocked" in commands
+    assert "RQC_DATABASE_URL" not in combined_output
+    assert "postgresql://" not in combined_output
+    assert marker_url not in combined_output
+    assert marker_password not in combined_output
+
+
+def test_api_database_preflight_python_uses_settings_url_and_executes_target(
+    tmp_path: Path,
+) -> None:
+    """Exercise the documented SQLAlchemy probe from a backend-worktree-shaped cwd."""
+
+    block = _runbook_bash_block("## 2. 두 데이터베이스 백업 지점 기록")
+    matches = re.findall(r"<<'PY'\n(.*?)\nPY", block, flags=re.DOTALL)
+    assert len(matches) == 1
+    probe = matches[0]
+
+    backend = tmp_path / "backend"
+    app = backend / "app"
+    app.mkdir(parents=True)
+    (app / "__init__.py").write_text("", encoding="utf-8")
+    (app / "config.py").write_text(
+        "class Settings:\n"
+        "    database_url_sync = 'postgresql+fake://from-settings'\n",
+        encoding="utf-8",
+    )
+    (backend / "sqlalchemy.py").write_text(
+        """import os
+
+
+class Result:
+    def scalar_one(self):
+        return os.environ["FAKE_SQLALCHEMY_TARGET"]
+
+
+class Connection:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return None
+
+    def execute(self, statement):
+        assert statement == os.environ["API_TARGET_SQL"]
+        return Result()
+
+
+class Engine:
+    def connect(self):
+        return Connection()
+
+    def dispose(self):
+        return None
+
+
+def create_engine(url):
+    assert url == "postgresql+fake://from-settings"
+    return Engine()
+
+
+def text(value):
+    return value
+""",
+        encoding="utf-8",
+    )
+    env = os.environ.copy()
+    env.update(
+        {
+            "API_TARGET_SQL": "SELECT stable-target-tuple",
+            "FAKE_SQLALCHEMY_TARGET": _MATCHING_API_TARGET,
+            "PYTHONPATH": str(backend),
+        }
+    )
+    result = subprocess.run(
+        [sys.executable, "-"],
+        input=probe,
+        cwd=backend,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == _MATCHING_API_TARGET
+
+
+def test_api_post_upgrade_schema_verification_fails_closed_on_each_mismatch(
+    tmp_path: Path,
+) -> None:
+    """Catch post-upgrade inspection that prints a mismatch but still reaches deploy."""
+
+    heading = "## 5. api-svc 040 migration과 UID 코드 배포"
+    matching, sentinel, _ = _execute_runbook_bash(tmp_path, heading)
+    assert matching.returncode == 0, matching.stderr
+    assert sentinel.exists()
+
+    mismatches = {
+        "legacy column": (
+            "1\tcharacter.character_uid:uuid:NO,character_chapter.chapter_slug:text:YES,"
+            "character_chapter.chapter_uid:uuid:NO\t0\t0"
+        ),
+        "wrong UID type": (
+            "0\tcharacter.character_uid:text:NO,character_chapter.chapter_slug:text:YES,"
+            "character_chapter.chapter_uid:uuid:NO\t0\t0"
+        ),
+        "missing chapter_slug": (
+            "0\tcharacter.character_uid:uuid:NO,"
+            "character_chapter.chapter_uid:uuid:NO\t0\t0"
+        ),
+        "wrong chapter_slug type": (
+            "0\tcharacter.character_uid:uuid:NO,"
+            "character_chapter.chapter_slug:varchar:YES,"
+            "character_chapter.chapter_uid:uuid:NO\t0\t0"
+        ),
+        "wrong chapter_slug nullability": (
+            "0\tcharacter.character_uid:uuid:NO,character_chapter.chapter_slug:text:NO,"
+            "character_chapter.chapter_uid:uuid:NO\t0\t0"
+        ),
+        # The query counts pg_indexes.indexdef matches, so this covers both a direct
+        # chapter_slug index and an expression such as lower(chapter_slug).
+        "direct or expression chapter_slug index": (
+            "0\tcharacter.character_uid:uuid:NO,"
+            "character_chapter.chapter_slug:text:YES,"
+            "character_chapter.chapter_uid:uuid:NO\t1\t0"
+        ),
+        # pg_get_constraintdef is intentionally unfiltered by contype.
+        "any chapter_slug constraint": (
+            "0\tcharacter.character_uid:uuid:NO,"
+            "character_chapter.chapter_slug:text:YES,"
+            "character_chapter.chapter_uid:uuid:NO\t0\t1"
+        ),
+    }
+    for mismatch, schema_result in mismatches.items():
+        result, sentinel, _ = _execute_runbook_bash(
+            tmp_path,
+            heading,
+            schema_result=schema_result,
+        )
+        assert result.returncode != 0, mismatch
+        assert not sentinel.exists(), mismatch
+
+
+def test_schema_docs_track_uid_runtime_head_columns_and_indexes() -> None:
+    """Catch schema docs disagreeing with executable SQLAlchemy runtime metadata."""
+
+    from alembic.config import Config
+    from alembic.script import ScriptDirectory
+    from sqlalchemy.dialects import postgresql
+
+    from relationship_quest_chat.adapters.storage.postgres.schema import (
+        chapter_runs,
+        quest_playthroughs,
+    )
+
+    head = ScriptDirectory.from_config(Config(str(REPO / "alembic.ini"))).get_current_head()
+    assert head == "0020_uid_runtime_identity"
+
+    markdown = _read("chat-svc-schema.md")
+    html = _read("chat-svc-schema.html")
+    for text in (markdown, html):
+        assert head in text
+
+    identity_columns = (
+        quest_playthroughs.c.character_uid,
+        chapter_runs.c.chapter_uid,
+    )
+    column_signatures = []
+    for column in identity_columns:
+        sql_type = column.type.compile(dialect=postgresql.dialect()).upper()
+        nullability = "NULL" if column.nullable else "NOT NULL"
+        column_signatures.append(f"{column.table.name}.{column.name} {sql_type} {nullability}")
+
+    index_signatures = []
+    for index in sorted(quest_playthroughs.indexes, key=lambda item: item.name or ""):
+        if "character_uid" not in index.columns:
+            continue
+        columns = ", ".join(column.name for column in index.columns)
+        kind = "UNIQUE" if index.unique else "NON-UNIQUE"
+        signature = f"{index.name} ({columns}) {kind}"
+        where = index.dialect_options["postgresql"].get("where")
+        if where is not None:
+            signature += f" WHERE {where}"
+        index_signatures.append(signature)
+
+    assert len(column_signatures) == 2
+    assert len(index_signatures) == 2
+    for text in (markdown, html):
+        for signature in (*column_signatures, *index_signatures):
+            assert signature in text
 
 
 def test_contracts_describe_the_voice_channel_and_not_a_playable_audio_url() -> None:
@@ -872,11 +1535,10 @@ PRODUCTION_REFUSAL = "production에서 리셋은 자동으로 거부된다"
 
 def test_operational_docs_identify_current_migration_head() -> None:
     readme = CURRENT_OPERATIONAL_DOCS[0].read_text(encoding="utf-8")
-    assert "`0017_opening_gen_singleton`" in readme
-    assert "`0001`…`0017`" in readme
-    assert "`0016_inline_generation`" not in readme
-    assert "0015_admin_control_plane" not in readme
-    assert "`0001`…`0015`" not in readme
+    assert "`0020_uid_runtime_identity`" in readme
+    assert "`0001`…`0019`" in readme
+    assert "`0018_run_voice_set`" not in readme
+    assert "`0001`…`0018`" not in readme
 
 
 def test_operational_docs_separate_local_canary_and_production_reset() -> None:

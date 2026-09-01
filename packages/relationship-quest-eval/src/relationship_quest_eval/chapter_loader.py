@@ -468,7 +468,7 @@ class GoldenChapterDatasetLoader:
         expected_rule_scores = dict(rules.minimum_scores)
         for scenario in scenarios:
             if (
-                scenario.chapter_id != template.chapter_id
+                scenario.chapter_id != template.chapter_key
                 or scenario.scene_key != template.scene_id
                 or scenario.initial_state.stage is not template.entry_stage
             ):

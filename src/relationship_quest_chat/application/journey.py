@@ -6,6 +6,7 @@ import json
 import uuid
 from datetime import datetime
 from typing import Any
+from uuid import UUID
 
 from relationship_quest_chat.application.assessment_input import pass_archive_of
 from relationship_quest_chat.application.errors import (
@@ -13,6 +14,7 @@ from relationship_quest_chat.application.errors import (
     BadRequest,
     ChapterNotAvailable,
     PlaythroughNotFound,
+    RuntimeUseCaseError,
     SessionCreateFailed,
 )
 from relationship_quest_chat.application.run_handle import RunHandle
@@ -52,8 +54,8 @@ class JourneyService:
     def create(
         self,
         *,
-        character_id: str,
-        chapter_id: str,
+        character_uid: UUID,
+        chapter_uid: UUID,
         meeting_context: str | None = None,
         carryover_from_run_id: str | None = None,
         playthrough_id: str | None = None,
@@ -65,19 +67,13 @@ class JourneyService:
         user_display_name: str | None = None,
         opening_line: str | None = None,
     ) -> dict[str, Any]:
-        quest, content_release_id = self._handle.quest_with_release(character_id)
-        binding = self._handle.binding(quest, chapter_id)
-        chapter_content = (
-            resolve_quest_chapter(self._handle._content_source, quest, chapter_id)
-            if binding.chapter_revision is not None
-            else None
+        quest, content_release_id = self._handle.quest_with_release(character_uid)
+        binding = self._handle.binding(quest, chapter_uid)
+        chapter_content = resolve_quest_chapter(
+            self._handle._content_source, quest, chapter_uid
         )
-        if chapter_content is None:
-            if self._handle._generated_session_opening_enabled:
-                raise SessionCreateFailed("generated opening prompt is unavailable")
-            raise BadRequest(
-                f"quest chapter is not bound to a chapter definition: {chapter_id}"
-            )
+        if chapter_content.binding != binding:
+            raise RuntimeUseCaseError("resolved chapter differs from its Quest binding")
         if (
             self._handle._generated_session_opening_enabled
             and chapter_content.prompt_frame.writer.opening_turn_block is None
@@ -98,7 +94,7 @@ class JourneyService:
         }
         revisions.update(chapter_content.content_revisions)
         model_configs = _model_config_pins(chapter_content)
-        uses_v2_pins = chapter_content is not None and content_release_id is not None
+        uses_v2_pins = content_release_id is not None
         if uses_v2_pins:
             revisions.update(
                 {
@@ -112,7 +108,7 @@ class JourneyService:
             # Carryover is owner-scoped too: another user's PASS run is not found
             # (existence hiding), so it cannot be used to open a chapter here.
             quest_session_id, prior_archives = self._resolve_carryover(
-                character_id, chapter_id, carryover_from_run_id, user_id=user_id
+                character_uid, chapter_uid, carryover_from_run_id, user_id=user_id
             )
             if playthrough_id is not None and quest_session_id != playthrough_id:
                 raise BadRequest("carryover run belongs to another playthrough")
@@ -122,7 +118,7 @@ class JourneyService:
             # failed run is a successful memory/carryover source. Previous PASS
             # chapters are reconstructed independently below.
             active = self._handle._repository.find_active_playthrough(
-                user_id=user_id, character_id=character_id
+                user_id=user_id, character_uid=character_uid
             )
             if active is None or active.playthrough_id != playthrough_id:
                 raise BadRequest("active playthrough not found")
@@ -131,7 +127,7 @@ class JourneyService:
                 playthrough_id=playthrough_id,
                 user_id=user_id,
                 quest=quest,
-                chapter_id=chapter_id,
+                chapter_uid=chapter_uid,
             )
             creates_playthrough = False
         else:
@@ -140,7 +136,7 @@ class JourneyService:
             # this path capable of creating a second ACTIVE lineage would defeat the
             # storage invariant and make card projection ambiguous.
             active = self._handle._repository.find_active_playthrough(
-                user_id=user_id, character_id=character_id
+                user_id=user_id, character_uid=character_uid
             )
             if active is not None:
                 playthrough_id = active.playthrough_id
@@ -149,14 +145,14 @@ class JourneyService:
                     playthrough_id=active.playthrough_id,
                     user_id=user_id,
                     quest=quest,
-                    chapter_id=chapter_id,
+                    chapter_uid=chapter_uid,
                 )
                 creates_playthrough = False
             else:
                 # A later chapter cannot begin a fresh journey. Its predecessor PASS
                 # must belong to the canonical playthrough it joins.
-                if quest.predecessors(chapter_id) and not self._has_eligible_carryover(
-                    character_id, chapter_id, user_id=user_id
+                if quest.predecessors(chapter_uid) and not self._has_eligible_carryover(
+                    character_uid, chapter_uid, user_id=user_id
                 ):
                     raise BadRequest(CHAPTER_LOCKED)
                 quest_session_id = f"quest_{uuid.uuid4().hex[:12]}"
@@ -164,20 +160,17 @@ class JourneyService:
                 creates_playthrough = True
 
         resolved_meeting_context = _resolve_meeting_context(
-            chapter_id,
+            chapter_content.definition.chapter_key,
             meeting_context,
-            authored_contexts=(
-                chapter_content.definition.scene.meeting_contexts
-                if chapter_content is not None
-                else None
-            ),
+            authored_contexts=chapter_content.definition.scene.meeting_contexts,
         )
-        if chapter_content is not None and resolved_meeting_context is not None:
+        if resolved_meeting_context is not None:
             chapter_content.definition.scene.meeting_context_fact(resolved_meeting_context.value)
         persona = self._handle._pipeline_factory.persona_for(quest.persona_revision)
         pipeline = self._handle.pipeline_for(
-            character_id=character_id,
-            chapter_id=chapter_id,
+            character_uid=character_uid,
+            chapter_uid=chapter_uid,
+            chapter_key=chapter_content.definition.chapter_key,
             persona_revision=quest.persona_revision,
             profile_revision=binding.profile_revision,
             assets=assets,
@@ -194,7 +187,7 @@ class JourneyService:
         opening = (
             None
             if self._handle._generated_session_opening_enabled
-            else (opening_line or opening_line_for(chapter_id))
+            else (opening_line or opening_line_for(chapter_content.definition.chapter_key))
         )
         snapshot = self._handle._runtime.start(
             run_id,
@@ -209,8 +202,8 @@ class JourneyService:
             quest_session_id=quest_session_id,
             # A carryover run joins its predecessor's lineage; a fresh run opens one.
             new_quest_session=creates_playthrough,
-            character_id=character_id,
-            chapter_id=chapter_id,
+            character_uid=character_uid,
+            chapter_uid=chapter_uid,
             meeting_context=(
                 resolved_meeting_context.value if resolved_meeting_context is not None else None
             ),
@@ -237,8 +230,10 @@ class JourneyService:
         rec = RunRecord(
             run_id=run_id,
             user_id=user_id,
-            character_id=character_id,
-            chapter_id=chapter_id,
+            character_uid=character_uid,
+            chapter_uid=chapter_uid,
+            chapter_key=chapter_content.definition.chapter_key,
+            quest=quest,
             quest_session_id=quest_session_id,
             snapshot=snapshot,
             pipeline=pipeline,
@@ -251,13 +246,15 @@ class JourneyService:
             carryover_from_run_id=carryover_from_run_id,
             chapter_content=chapter_content,
             character_display_name=quest.display_name,
+            character_slug=quest.character_slug,
+            chapter_slug=binding.chapter_slug,
         )
         self._handle._runs[run_id] = rec
         return self._query._dto(rec, character_dialogue=None, route=None, reaction=None)
 
     def character_journey(
         self,
-        character_id: str,
+        character_uid: UUID,
         *,
         user_id: str = DEFAULT_LOCAL_USER_ID,
     ) -> dict[str, Any]:
@@ -269,12 +266,12 @@ class JourneyService:
         boolean copied into another table.
         """
 
-        quest = self._handle.quest(character_id)
+        quest = self._handle.quest(character_uid)
         active = self._handle._repository.find_active_playthrough(
-            user_id=user_id, character_id=character_id
+            user_id=user_id, character_uid=character_uid
         )
         completed = self._handle._repository.find_latest_completed_playthrough(
-            user_id=user_id, character_id=character_id
+            user_id=user_id, character_uid=character_uid
         )
         selected = active or completed
         runs = (
@@ -285,15 +282,15 @@ class JourneyService:
             else ()
         )
 
-        passed: set[str] = {
-            run.chapter_id
+        passed: set[UUID] = {
+            run.chapter_uid
             for run in runs
             if run.snapshot.settlement is not None
             and run.snapshot.settlement.outcome is ChapterOutcome.PASS
         }
         chapters: list[dict[str, Any]] = []
         for binding in quest.chapters:
-            chapter_runs = [run for run in runs if run.chapter_id == binding.chapter_id]
+            chapter_runs = [run for run in runs if run.chapter_uid == binding.chapter_uid]
             latest = chapter_runs[-1] if chapter_runs else None
             open_run = next(
                 (run for run in reversed(chapter_runs) if run.snapshot.status in OPEN_STATUSES),
@@ -304,7 +301,7 @@ class JourneyService:
                 if latest is not None and latest.snapshot.settlement is not None
                 else None
             )
-            if binding.chapter_id in passed:
+            if binding.chapter_uid in passed:
                 status = "PASSED"
             elif open_run is not None:
                 status = "IN_PROGRESS"
@@ -312,7 +309,7 @@ class JourneyService:
                 status = "FAILED"
             elif all(
                 predecessor in passed
-                for predecessor in quest.predecessors(binding.chapter_id)
+                for predecessor in quest.predecessors(binding.chapter_uid)
             ):
                 status = "AVAILABLE"
             else:
@@ -327,7 +324,8 @@ class JourneyService:
                     last_activity_at = selected.last_activity_at
             chapters.append(
                 {
-                    "chapterId": binding.chapter_id,
+                    "chapterUid": str(binding.chapter_uid),
+                    "chapterSlug": binding.chapter_slug,
                     "status": status,
                     "activeRunId": open_run.run_id if open_run is not None else None,
                     "latestOutcome": latest_outcome,
@@ -344,7 +342,8 @@ class JourneyService:
         else:
             journey_status = "NOT_STARTED"
         return {
-            "characterId": character_id,
+            "characterUid": str(quest.character_uid),
+            "characterSlug": quest.character_slug,
             "playthroughId": selected.playthrough_id if selected is not None else None,
             "journeyStatus": journey_status,
             "chapters": chapters,
@@ -362,8 +361,8 @@ class JourneyService:
 
     def resume_or_create_session(
         self,
-        character_id: str,
-        chapter_id: str,
+        character_uid: UUID,
+        chapter_uid: UUID,
         *,
         user_id: str = DEFAULT_LOCAL_USER_ID,
         meeting_context: str | None = None,
@@ -383,12 +382,12 @@ class JourneyService:
 
         if not idempotency_key.strip():
             raise BadRequest("Idempotency-Key must not be empty")
-        quest = self._handle.quest(character_id)
-        self._handle.binding(quest, chapter_id)
+        quest = self._handle.quest(character_uid)
+        self._handle.binding(quest, chapter_uid)
         requested_run_id = _session_run_id(
             user_id=user_id,
-            character_id=character_id,
-            chapter_id=chapter_id,
+            character_uid=character_uid,
+            chapter_uid=chapter_uid,
             idempotency_key=idempotency_key.strip(),
         )
         try:
@@ -396,11 +395,18 @@ class JourneyService:
         except UnknownRun:
             pass
         else:
-            if persisted.character_id != character_id or persisted.chapter_id != chapter_id:
+            if (
+                persisted.character_uid != character_uid
+                or persisted.chapter_uid != chapter_uid
+            ):
                 raise BadRequest("Idempotency-Key was used for another chapter session")
             return self._query.get(requested_run_id, user_id=user_id)
-        journey = self.character_journey(character_id, user_id=user_id)
-        card = next(item for item in journey["chapters"] if item["chapterId"] == chapter_id)
+        journey = self.character_journey(character_uid, user_id=user_id)
+        card = next(
+            item
+            for item in journey["chapters"]
+            if item["chapterUid"] == str(chapter_uid)
+        )
         if card["activeRunId"] is not None:
             return self._query.get(card["activeRunId"], user_id=user_id)
         if card["status"] == "LOCKED":
@@ -436,12 +442,12 @@ class JourneyService:
                 playthrough_id=playthrough_id,
                 user_id=user_id,
                 quest=quest,
-                chapter_id=chapter_id,
+                chapter_uid=chapter_uid,
             )
         try:
             return self.create(
-                character_id=character_id,
-                chapter_id=chapter_id,
+                character_uid=character_uid,
+                chapter_uid=chapter_uid,
                 meeting_context=meeting_context,
                 carryover_from_run_id=predecessor_id,
                 playthrough_id=playthrough_id,
@@ -454,9 +460,11 @@ class JourneyService:
         except (OpenRunExists, ChapterRepositoryError, ValueError) as exc:
             # Only turn a storage race into success when the exact requested chapter
             # now has an open run. All genuine validation errors retain their meaning.
-            refreshed = self.character_journey(character_id, user_id=user_id)
+            refreshed = self.character_journey(character_uid, user_id=user_id)
             refreshed_card = next(
-                item for item in refreshed["chapters"] if item["chapterId"] == chapter_id
+                item
+                for item in refreshed["chapters"]
+                if item["chapterUid"] == str(chapter_uid)
             )
             if refreshed_card["activeRunId"] is not None:
                 return self._query.get(refreshed_card["activeRunId"], user_id=user_id)
@@ -470,18 +478,18 @@ class JourneyService:
         playthrough_id: str,
         user_id: str,
         quest: QuestSpec,
-        chapter_id: str,
+        chapter_uid: UUID,
     ) -> tuple[ChapterDialogueArchive, ...]:
         runs = self._handle._repository.list_playthrough_runs(
             playthrough_id=playthrough_id, user_id=user_id
         )
         archives: list[ChapterDialogueArchive] = []
-        for predecessor in quest.predecessors(chapter_id):
+        for predecessor in quest.predecessors(chapter_uid):
             selected = next(
                 (
                     run
                     for run in reversed(runs)
-                    if run.chapter_id == predecessor
+                    if run.chapter_uid == predecessor
                     and run.snapshot.settlement is not None
                     and run.snapshot.settlement.outcome is ChapterOutcome.PASS
                 ),
@@ -489,7 +497,11 @@ class JourneyService:
             )
             if selected is None:
                 raise ChapterNotAvailable(CHAPTER_LOCKED)
-            archive = pass_archive_of(selected.snapshot, playthrough_id)
+            archive = pass_archive_of(
+                selected.snapshot,
+                playthrough_id,
+                chapter_uid=selected.chapter_uid,
+            )
             if archive is None:
                 raise SessionCreateFailed("PASS run could not be archived")
             archives.append(archive)
@@ -501,9 +513,9 @@ class JourneyService:
         playthrough_id: str,
         user_id: str,
         quest: QuestSpec,
-        chapter_id: str,
+        chapter_uid: UUID,
     ) -> str | None:
-        predecessors = quest.predecessors(chapter_id)
+        predecessors = quest.predecessors(chapter_uid)
         if not predecessors:
             return None
         runs = self._handle._repository.list_playthrough_runs(
@@ -514,7 +526,7 @@ class JourneyService:
             (
                 run.run_id
                 for run in reversed(runs)
-                if run.chapter_id == required
+                if run.chapter_uid == required
                 and run.snapshot.settlement is not None
                 and run.snapshot.settlement.outcome is ChapterOutcome.PASS
             ),
@@ -523,8 +535,8 @@ class JourneyService:
 
     def _resolve_carryover(
         self,
-        character_id: str,
-        chapter_id: str,
+        character_uid: UUID,
+        chapter_uid: UUID,
         from_run_id: str,
         *,
         user_id: str = DEFAULT_LOCAL_USER_ID,
@@ -532,20 +544,20 @@ class JourneyService:
         # §9.4: 선행 목록의 출처는 이 캐릭터의 quest 배열이다. 글로벌
         # `_REQUIRED_PREDECESSOR_CHAPTER_IDS`는 평가·레거시 호출자 전용으로 남기고
         # 서빙에서는 읽지 않는다 — 캐릭터마다 시퀀스가 달라질 수 있기 때문이다.
-        quest = self._handle.quest(character_id)
-        required = self._handle.binding(quest, chapter_id) and quest.predecessors(chapter_id)
+        quest = self._handle.quest(character_uid)
+        required = self._handle.binding(quest, chapter_uid) and quest.predecessors(chapter_uid)
         if not required:
             raise BadRequest("this chapter does not accept carryover")
         rec = self._handle.record(from_run_id, user_id=user_id)
         if rec is None:
             raise BadRequest("carryover run not found")
-        if rec.character_id != character_id:
-            raise BadRequest("carryover run belongs to a different characterId")
+        if rec.character_uid != character_uid:
+            raise BadRequest("carryover run belongs to a different characterUid")
         chain = lineage_chain(rec)
-        if tuple(a.chapter_id for a in chain) != required:
+        if tuple(a.chapter_uid for a in chain) != required:
             raise BadRequest(
                 "carryover chain does not satisfy required predecessors: "
-                f"expected={required}, actual={tuple(a.chapter_id for a in chain)}"
+                f"expected={required}, actual={tuple(a.chapter_uid for a in chain)}"
             )
         # Checked last, so a run that fails an earlier rule still reports that rule as
         # its reason. A PASS predecessor whose lineage is already being played (the
@@ -557,12 +569,12 @@ class JourneyService:
 
     def _has_eligible_carryover(
         self,
-        character_id: str,
-        chapter_id: str,
+        character_uid: UUID,
+        chapter_uid: UUID,
         *,
         user_id: str,
     ) -> bool:
-        """Whether this owner could attach a legal predecessor chain to `chapter_id`.
+        """Whether this owner could attach a legal predecessor chain to `chapter_uid`.
 
         Same eligibility as `carryover_options`'s `options` list — a later chapter
         is unlocked iff at least one of the owner's runs would be accepted as
@@ -570,9 +582,9 @@ class JourneyService:
         holds that chain).
         """
 
-        for run_id in self._handle.records_for(character_id, user_id=user_id):
+        for run_id in self._handle.records_for(character_uid, user_id=user_id):
             try:
-                self._resolve_carryover(character_id, chapter_id, run_id, user_id=user_id)
+                self._resolve_carryover(character_uid, chapter_uid, run_id, user_id=user_id)
             except ValueError:
                 continue
             return True
@@ -587,19 +599,19 @@ class JourneyService:
         return any(
             run.quest_session_id == rec.quest_session_id and run.snapshot.status in OPEN_STATUSES
             for run in self._handle._repository.list_runs(
-                user_id=rec.user_id, character_id=rec.character_id
+                user_id=rec.user_id, character_uid=rec.character_uid
             )
         )
 
     def carryover_options(
         self,
-        character_id: str,
-        chapter_id: str,
+        character_uid: UUID,
+        chapter_uid: UUID,
         *,
         user_id: str = DEFAULT_LOCAL_USER_ID,
     ) -> dict[str, Any]:
         """List which of ``user_id``'s runs' quest sessions could carry over into
-        ``chapter_id``.
+        ``chapter_uid``.
 
         Reuses `_resolve_carryover`'s validation per run rather than duplicating the
         eligibility checks — a run lands in `options` iff that call succeeds. The
@@ -608,15 +620,15 @@ class JourneyService:
         this user's runs) rather than by filtering afterwards: another user's run must
         not surface in `ineligible` either, since that leaks its existence and runId.
         """
-        quest = self._handle.quest(character_id)  # 알 수 없는 characterId는 CharacterNotFound
-        self._handle.binding(quest, chapter_id)  # quest 밖 chapterId는 BadRequest
+        quest = self._handle.quest(character_uid)
+        self._handle.binding(quest, chapter_uid)
         options: list[dict[str, Any]] = []
         ineligible: list[dict[str, Any]] = []
-        for run_id, rec in self._handle.records_for(character_id, user_id=user_id).items():
-            if rec.character_id != character_id:
+        for run_id, rec in self._handle.records_for(character_uid, user_id=user_id).items():
+            if rec.character_uid != character_uid:
                 continue
             try:
-                self._resolve_carryover(character_id, chapter_id, run_id, user_id=user_id)
+                self._resolve_carryover(character_uid, chapter_uid, run_id, user_id=user_id)
             except ValueError as exc:
                 ineligible.append({"runId": run_id, "reason": str(exc)})
                 continue
@@ -625,7 +637,8 @@ class JourneyService:
                 {
                     "runId": run_id,
                     "questSessionId": rec.quest_session_id,
-                    "chapterId": rec.chapter_id,
+                    "chapterUid": str(rec.chapter_uid),
+                    "chapterSlug": rec.chapter_slug,
                     "resultingStage": rec.pass_archive.resulting_stage.value,
                     # user/character 메시지 쌍의 개수(archive.messages 전체 절반).
                     # 저장된 두 완료 모양을 모두 센다. 레거시 제안 경로로 끝난 run은
@@ -636,7 +649,11 @@ class JourneyService:
                     "eligible": True,
                 }
             )
-        return {"chapterId": chapter_id, "options": options, "ineligible": ineligible}
+        return {
+            "chapterUid": str(chapter_uid),
+            "options": options,
+            "ineligible": ineligible,
+        }
 
     def playthrough_history(
         self,
@@ -668,14 +685,18 @@ class JourneyService:
             "items": [
                 {
                     "playthroughId": row.playthrough_id,
-                    "characterId": row.character_id,
+                    "characterUid": str(row.character_uid),
                     "contentReleaseId": row.content_release_id,
                     "status": row.status,
                     "createdAt": row.created_at.isoformat(),
                     "lastActivityAt": row.last_activity_at.isoformat(),
                     "runCount": row.run_count,
                     "latestRunId": row.latest_run_id,
-                    "latestChapterId": row.latest_chapter_id,
+                    "latestChapterUid": (
+                        str(row.latest_chapter_uid)
+                        if row.latest_chapter_uid is not None
+                        else None
+                    ),
                 }
                 for row in page
             ],
@@ -702,7 +723,7 @@ class JourneyService:
             "runs": [
                 {
                     "runId": run.run_id,
-                    "chapterId": run.chapter_id,
+                    "chapterUid": str(run.chapter_uid),
                     "status": run.snapshot.status.value,
                     "turnCount": len(run.snapshot.dialogue_turns),
                     "carryoverFromRunId": run.carryover_from_run_id,

@@ -7,14 +7,15 @@ import sqlalchemy as sa
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.content.pg_source import PostgresContentSource
-from relationship_quest_chat.adapters.http.service import RunStore
 from relationship_quest_chat.adapters.storage.postgres.repository import (
     PostgresChapterRunRepository,
 )
 from relationship_quest_chat.adapters.storage.postgres.schema import metadata
 from relationship_quest_chat.content_cli.publish import publish
-from relationship_quest_chat.domain.content.resolvers import quest_for_character
+from relationship_quest_chat.domain.content.resolvers import quest_for_character_uid
 from tests.conftest import truncate_content_tables
+from tests.content_contracts import ACTIVE_CH1_UID, ACTIVE_CHARACTER_UID
+from tests.support.uid_run_store import UidRunStore as RunStore
 from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
 
 pytestmark = pytest.mark.pg
@@ -38,14 +39,15 @@ def test_pg_run_dual_writes_and_reads_the_v2_pin_contract(pg_engine) -> None:
         )
 
         created = store.create(
-            character_id="lee-seoyeon", chapter_id="LEE_SEOYEON_FIRST_MEETING_CAFE"
+            character_uid=ACTIVE_CHARACTER_UID,
+            chapter_uid=ACTIVE_CH1_UID,
         )
         persisted = repository.load_run(created["runId"])
 
         # pointer-현행 quest revision에서 파생한다 — 다음 콘텐츠 재발급이 이 리터럴을
         # 다시 건드리지 않아도 되게 한다.
-        expected_quest_revision = quest_for_character(
-            FileContentSource(DATA), "lee-seoyeon"
+        expected_quest_revision = quest_for_character_uid(
+            FileContentSource(DATA), ACTIVE_CHARACTER_UID
         ).quest_revision
         assert persisted.content_pin_version == 2
         assert persisted.content_release_id == report.release_id

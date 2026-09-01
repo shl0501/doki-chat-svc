@@ -12,7 +12,7 @@
 **재수화 요령**: `snapshot_from_rows`는 호출자가 넘긴 `contract`와 `initial_state`로
 `initial_snapshot(...)`으로 빈 스냅샷을 만든 뒤 `dataclasses.replace`로
 덮는다. 그래서 `template`/`contract`/`assets`는 저장하지 않고 생성 경로와 같은 값으로
-재파생된다. 재수화 필수 입력은 `run_id`, `chapter_id`, `contract`, `initial_state`,
+재파생된다. 재수화 필수 입력은 `run_id`, `chapter_key`, `contract`, `initial_state`,
 `assets`다. `meeting_context`는 프롬프트 입력이지 런타임 상태가 아니다. 서빙 경로는
 run에 pin된 content revision으로 해석한 계약·자산·시작 상태를 넘긴다.
 
@@ -35,6 +35,7 @@ run에 pin된 content revision으로 해석한 계약·자산·시작 상태를 
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from uuid import UUID
 
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
 from relationship_quest_chat.domain.chapter.contract import ChapterContract
@@ -405,7 +406,7 @@ def _settlement_row(snapshot: ChapterSnapshot) -> dict | None:
         "rules_version": decision.rule_set_version,
         "metrics_version": decision.metric_catalog_version,
         # D3: 평탄 컬럼에 없는 metrics 블록·reason_codes·completion_action·target_stage·
-        # next_chapter_id까지 전체 직렬형.
+        # next_chapter_uid까지 전체 직렬형.
         "payload": _settlement_payload(decision),
     }
 
@@ -433,7 +434,11 @@ def _settlement_payload(decision: FinalSettlementDecision) -> dict:
         },
         "completionAction": decision.completion_action.value,
         "targetStage": decision.target_stage.value if decision.target_stage else None,
-        "nextChapterId": decision.next_chapter_id,
+        "nextChapterUid": (
+            str(decision.next_chapter_uid)
+            if decision.next_chapter_uid is not None
+            else None
+        ),
         "ruleSetVersion": decision.rule_set_version,
         "metricCatalogVersion": decision.metric_catalog_version,
         "digest": decision.digest,
@@ -477,7 +482,7 @@ def turn_assessment_to_payload(assessment: TurnAssessment) -> dict:
 def snapshot_from_rows(
     *,
     run_id: str,
-    chapter_id: str,
+    chapter_key: str,
     rows: RunRows,
     assets: ChapterPromptAssets | None = None,
     contract: ChapterContract | None = None,
@@ -494,8 +499,8 @@ def snapshot_from_rows(
         raise ChapterSerdeError("snapshot_from_rows requires contract and initial_state")
     if assets is None:
         raise ChapterSerdeError("snapshot_from_rows requires assets")
-    if contract.chapter_id != chapter_id:
-        raise ChapterSerdeError("snapshot_from_rows contract does not match chapter_id")
+    if contract.chapter_key != chapter_key:
+        raise ChapterSerdeError("snapshot_from_rows contract does not match chapter_key")
     base = initial_snapshot(
         run_id,
         contract=contract,
@@ -744,7 +749,11 @@ def _settlement_from_row(row: dict | None) -> FinalSettlementDecision | None:
         ),
         completion_action=ChapterCompletionAction(payload["completionAction"]),
         target_stage=Stage(target_stage) if target_stage is not None else None,
-        next_chapter_id=payload["nextChapterId"],
+        next_chapter_uid=(
+            UUID(payload["nextChapterUid"])
+            if payload["nextChapterUid"] is not None
+            else None
+        ),
         rule_set_version=payload["ruleSetVersion"],
         metric_catalog_version=payload["metricCatalogVersion"],
         digest=payload["digest"],

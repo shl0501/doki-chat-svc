@@ -5,6 +5,9 @@ import shutil
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from uuid import UUID
+
+from relationship_quest_chat.domain.quest.models import QUEST_SCHEMA_VERSION_V4
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / "data"
@@ -21,12 +24,15 @@ class TemplateCharacterIds:
     profile_revisions: tuple[str, str, str]
     chapter_definition_revisions: tuple[str, str, str]
     chapter_asset_revisions: tuple[str, str, str]
+    character_uid: UUID
+    chapter_uids: tuple[UUID, UUID, UUID]
 
 
 def materialize_character_pack_template(
     target: Path,
     *,
     ids: TemplateCharacterIds,
+    include_slugs: bool = True,
 ) -> Path:
     data_root = target / "data"
     shutil.copytree(
@@ -98,11 +104,18 @@ def materialize_character_pack_template(
         )
 
     quest = _read_template("quests/authoring-template-r1.json")
+    quest["schemaVersion"] = QUEST_SCHEMA_VERSION_V4
     quest["questRevision"] = ids.quest_revision
-    quest["characterId"] = ids.character_id
+    quest.pop("characterId")
+    quest["characterUid"] = str(ids.character_uid)
+    if include_slugs:
+        quest["characterSlug"] = ids.character_id
     quest["personaRevision"] = ids.persona_revision
     for index, binding in enumerate(quest["chapters"]):
-        binding["chapterId"] = ids.chapter_ids[index]
+        binding.pop("chapterId")
+        binding["chapterUid"] = str(ids.chapter_uids[index])
+        if include_slugs:
+            binding["chapterSlug"] = ids.chapter_ids[index]
         binding["chapterRevision"] = ids.chapter_definition_revisions[index]
         binding["profileRevision"] = ids.profile_revisions[index]
     rendered.append((data_root / "quests" / f"{ids.quest_revision}.json", quest))
@@ -117,7 +130,7 @@ def materialize_character_pack_template(
     manifest["pointers"].append(
         {
             "kind": "quest",
-            "key": ids.character_id,
+            "key": str(ids.character_uid),
             "state": "ACTIVE",
             "revision": ids.quest_revision,
         }

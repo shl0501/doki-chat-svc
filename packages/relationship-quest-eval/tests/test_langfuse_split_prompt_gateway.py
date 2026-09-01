@@ -5,7 +5,11 @@ from relationship_quest_chat.domain.chapter.contract import first_meeting_contra
 from relationship_quest_chat.domain.chapter.models import MeetingContext
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.split import AssessmentPromptInput
-from tests.content_contracts import chapter_assets, chapter_content
+from tests.content_contracts import (
+    ARCHIVED_HAN_QUEST_REVISION,
+    archived_chapter_content,
+    chapter_assets,
+)
 
 from relationship_quest_eval.legacy.split_compiler import (
     ASSESSOR_PROMPT_VERSION_V3,
@@ -35,7 +39,8 @@ def _legacy_compiler(
     chapter_id: str = "FIRST_MEETING_CAFE",
     **kwargs,
 ):
-    content = chapter_content(character_id, chapter_id)
+    assert character_id == "han-seoyun"
+    content = archived_chapter_content(ARCHIVED_HAN_QUEST_REVISION, chapter_id)
     return compiler_for_bundle_legacy(
         content.prompt_bundle, content.prompt_frame, chapter_definition=content.definition, **kwargs
     )
@@ -143,7 +148,7 @@ def test_split_assessor_v3_candidate_binding_round_trips() -> None:
         assessor_prompt_version=ASSESSOR_PROMPT_VERSION_V3,
     )
     prompt_input = AssessmentPromptInput(
-        chapter_id="FIRST_MEETING_CAFE",
+        chapter_key="FIRST_MEETING_CAFE",
         scene_key="CAFE_FIRST_MEETING",
         meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
         history=_history(),
@@ -156,7 +161,7 @@ def test_split_assessor_v3_candidate_binding_round_trips() -> None:
         persona=_persona(),
         prompt_input=prompt_input,
         contract=first_meeting_contract(),
-        assets=chapter_assets("han-seoyun", "FIRST_MEETING_CAFE"),
+            assets=chapter_assets(ARCHIVED_HAN_QUEST_REVISION, "FIRST_MEETING_CAFE"),
     )
 
     # Discriminating for the rules= threading trap: the near-output matrix (last

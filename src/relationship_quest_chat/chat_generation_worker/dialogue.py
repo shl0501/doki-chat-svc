@@ -94,7 +94,7 @@ class PipelineTextGenerator:
         async for event in pipeline.stream_dialogue(
             persona=persona,
             prompt_input=DialoguePromptInput(
-                chapter_id=snapshot.contract.chapter_id,
+                chapter_key=snapshot.contract.chapter_key,
                 scene_key=snapshot.contract.scene_key,
                 meeting_context=_meeting_context(persisted.meeting_context),
                 history=history_with_opening(snapshot),
@@ -119,9 +119,7 @@ class PipelineTextGenerator:
             provider_telemetry=_provider_telemetry(completed.completion),
         )
 
-    async def stream_opening(
-        self, job: GenerationJob
-    ) -> AsyncIterator[str | GeneratedTurnText]:
+    async def stream_opening(self, job: GenerationJob) -> AsyncIterator[str | GeneratedTurnText]:
         """Stream a validated turn-zero opening without fabricating a user message."""
 
         persisted, archives, pipeline, persona = await self._prepare_async(job)
@@ -194,7 +192,7 @@ class PipelineTextGenerator:
         generated = pipeline.generate_dialogue(
             persona=persona,
             prompt_input=DialoguePromptInput(
-                chapter_id=snapshot.contract.chapter_id,
+                chapter_key=snapshot.contract.chapter_key,
                 scene_key=snapshot.contract.scene_key,
                 meeting_context=_meeting_context(persisted.meeting_context),
                 history=history_with_opening(snapshot),
@@ -267,7 +265,7 @@ class PipelineTextGenerator:
     ) -> OpeningPromptInput:
         snapshot = persisted.snapshot
         return OpeningPromptInput(
-            chapter_id=snapshot.contract.chapter_id,
+            chapter_key=snapshot.contract.chapter_key,
             scene_key=snapshot.contract.scene_key,
             meeting_context=_meeting_context(persisted.meeting_context),
             prior_chapter_transcripts=archives,
@@ -277,18 +275,20 @@ class PipelineTextGenerator:
     def _pipeline_for(self, persisted: PersistedRun, archives: tuple[ChapterDialogueArchive, ...]):
         pins = self._pins(persisted)
         quest = resolve_quest(self._content_source, pins["quest"])
-        chapter_content = resolve_quest_chapter(self._content_source, quest, persisted.chapter_id)
+        chapter_content = resolve_quest_chapter(self._content_source, quest, persisted.chapter_uid)
         return self._pipeline_factory.make(
             persona_revision=self._persona_revision(persisted),
             profile_revision=pins["relationship_profile"],
-            chapter_id=persisted.chapter_id,
+            character_uid=persisted.character_uid,
+            chapter_uid=persisted.chapter_uid,
+            chapter_key=chapter_content.definition.chapter_key,
             assets=chapter_content.assets,
             prior_archives=archives,
             contract=chapter_content.contract,
             chapter_definition=chapter_content.definition,
             prompt_bundle=chapter_content.prompt_bundle,
             prompt_frame=chapter_content.prompt_frame,
-            required_predecessors=quest.predecessors(persisted.chapter_id),
+            required_predecessors=quest.predecessors(persisted.chapter_uid),
         )
 
     def _pins(self, persisted: PersistedRun) -> dict[str, str]:
@@ -316,7 +316,11 @@ class PipelineTextGenerator:
                 raise ValueError(f"carryover lineage has a cycle at {ancestor_id}")
             seen.add(ancestor_id)
             ancestor = self._repository.load_run(ancestor_id, user_id=owner)
-            archive = pass_archive_of(ancestor.snapshot, ancestor.quest_session_id)
+            archive = pass_archive_of(
+                ancestor.snapshot,
+                ancestor.quest_session_id,
+                chapter_uid=ancestor.chapter_uid,
+            )
             if archive is None:
                 raise ValueError(f"carryover ancestor is not a PASS run: {ancestor_id}")
             chain.append(archive)

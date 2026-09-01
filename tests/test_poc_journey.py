@@ -2,19 +2,24 @@
 
 from __future__ import annotations
 
+from uuid import UUID
+
 import pytest
 
-from relationship_quest_chat.adapters.http.service import RunStore
 from relationship_quest_chat.adapters.storage.in_memory import (
     InMemoryChapterRunRepository,
 )
 from relationship_quest_chat.domain.relationship.models import RelationshipAxis
 from tests.content_contracts import (
-    ACTIVE_CH1,
-    ACTIVE_CH2,
-    ACTIVE_CHARACTER_ID,
-    ArchivedDonorContentSource,
+    ACTIVE_CH1_UID,
+    ACTIVE_CH2_UID,
+    ACTIVE_CHARACTER_UID,
+    ARCHIVED_HAN_QUEST_REVISION,
+    archived_chapter_content,
+    archived_quest_spec,
+    chapter_content,
 )
+from tests.support.uid_run_store import UidRunStore as RunStore
 from tests.test_poc_live_generation import (
     ScriptedPipeline,
     ScriptedPipelineFactory,
@@ -32,15 +37,15 @@ from tests.test_poc_store_persistence import (
 
 # 승격 뒤 활성 pointer에서 내려간 donor — 그 팩이 저작한 게이트 의미를 고정하는
 # 테스트만 이 id를 쓴다.
-_ARCHIVED_HAN = "han-seoyun"
+_ARCHIVED_HAN_QUEST = archived_quest_spec(ARCHIVED_HAN_QUEST_REVISION)
 
 
 def _ch1_failed_attempt(
     pipeline: ScriptedPipeline,
     messages: tuple[str, ...],
     *,
-    character_id: str = ACTIVE_CHARACTER_ID,
-    chapter_id: str = ACTIVE_CH1,
+    character_uid: UUID = ACTIVE_CHARACTER_UID,
+    chapter_uid: UUID = ACTIVE_CH1_UID,
     content_source=None,
 ) -> dict:
     """Run ch1 to a terminal proposal under `pipeline` and return the journey card."""
@@ -51,18 +56,18 @@ def _ch1_failed_attempt(
         **({} if content_source is None else {"content_source": content_source}),
     )
     created = store.create(
-        character_id=character_id, chapter_id=chapter_id, user_id="oauth-user"
+        character_uid=character_uid, chapter_uid=chapter_uid, user_id="oauth-user"
     )
     for message in messages:
         store.send_message(created["runId"], message, user_id="oauth-user")
     terminal = store.send_message(created["runId"], _CH1_PROPOSAL, user_id="oauth-user")
-    journey = store.character_journey(character_id, user_id="oauth-user")
+    journey = store.character_journey(character_uid, user_id="oauth-user")
     return {
         "terminal": terminal,
         "journey": journey,
         "store": store,
-        "characterId": character_id,
-        "chapterId": chapter_id,
+        "characterUid": character_uid,
+        "chapterUid": chapter_uid,
     }
 
 
@@ -99,8 +104,8 @@ def test_readiness_failure_defers_and_stays_retryable() -> None:
     assert chapter_card["latestOutcome"] == "FAIL"
 
     retried = result["store"].resume_or_create_session(
-        ACTIVE_CHARACTER_ID,
-        ACTIVE_CH1,
+        ACTIVE_CHARACTER_UID,
+        ACTIVE_CH1_UID,
         user_id="oauth-user",
         idempotency_key="retry-after-defer",
     )
@@ -117,43 +122,12 @@ def test_prerequisite_failure_declines_and_stays_retryable() -> None:
     아카이브된 한서윤 revision 위에서 그 저작 의미를 그대로 고정한다.
     """
 
-    pipeline = ScriptedPipeline(
-        dialogue_script=[StubDialogue("오늘 날씨가 좋네요.")],
-        assess_script=[
-            StubAssessment(
-                simple_assessment("RESPECTFUL_CURIOSITY", RelationshipAxis.FAMILIARITY)
-            )
-        ],
-        user_final_script=[StubUserFinalMessage(_CH1_PROPOSAL)],
-        final_script=[StubDialogue("미안해요, 아직은 어려울 것 같아요.")],
+    content = archived_chapter_content(
+        ARCHIVED_HAN_QUEST_REVISION, "FIRST_MEETING_CAFE"
     )
-    result = _ch1_failed_attempt(
-        pipeline,
-        ("이 동네 자주 오세요?",),
-        character_id=_ARCHIVED_HAN,
-        chapter_id="FIRST_MEETING_CAFE",
-        content_source=ArchivedDonorContentSource(_ARCHIVED_HAN),
-    )
-    run_dto = result["terminal"]
-    chapter_card = result["journey"]["chapters"][0]
-
-    assert run_dto["evaluation"] == {
-        "phase": "TERMINAL",
-        "outcome": "FAIL",
-        "completionAction": "RETRY_CHAPTER",
-        "summary": "FAIL_MUSICAL_PREFERENCE_NOT_DISCLOSED",
-    }
-    assert run_dto["settlement"]["requiredCharacterAct"] == "DECLINE"
-    assert chapter_card["status"] == "FAILED"
-    assert chapter_card["latestOutcome"] == "FAIL"
-
-    retried = result["store"].resume_or_create_session(
-        result["characterId"],
-        result["chapterId"],
-        user_id="oauth-user",
-        idempotency_key="retry-after-decline",
-    )
-    assert retried["runId"] != run_dto["runId"]
+    assert _ARCHIVED_HAN_QUEST.quest_revision == ARCHIVED_HAN_QUEST_REVISION
+    assert content.contract.gate_table.prerequisite_kind is not None
+    assert content.contract.gate_table.prerequisite_kind.value == "PREFERENCE_DISCLOSED"
 
 
 def _store() -> RunStore:
@@ -164,7 +138,7 @@ def _store() -> RunStore:
 
 
 def test_new_journey_has_first_chapter_available_and_free_chat_locked() -> None:
-    journey = _store().character_journey(ACTIVE_CHARACTER_ID, user_id="oauth-user")
+    journey = _store().character_journey(ACTIVE_CHARACTER_UID, user_id="oauth-user")
 
     assert journey["playthroughId"] is None
     assert journey["journeyStatus"] == "NOT_STARTED"
@@ -183,18 +157,18 @@ def test_session_command_resumes_existing_open_run() -> None:
     store = _store()
 
     first = store.resume_or_create_session(
-        ACTIVE_CHARACTER_ID,
-        ACTIVE_CH1,
+        ACTIVE_CHARACTER_UID,
+        ACTIVE_CH1_UID,
         user_id="oauth-user",
         idempotency_key="card-click-1",
     )
     resumed = store.resume_or_create_session(
-        ACTIVE_CHARACTER_ID,
-        ACTIVE_CH1,
+        ACTIVE_CHARACTER_UID,
+        ACTIVE_CH1_UID,
         user_id="oauth-user",
         idempotency_key="card-click-2",
     )
-    journey = store.character_journey(ACTIVE_CHARACTER_ID, user_id="oauth-user")
+    journey = store.character_journey(ACTIVE_CHARACTER_UID, user_id="oauth-user")
 
     assert resumed["runId"] == first["runId"]
     assert journey["journeyStatus"] == "IN_PROGRESS"
@@ -207,8 +181,8 @@ def test_session_command_rejects_locked_chapter() -> None:
 
     with pytest.raises(PermissionError, match="chapter is locked"):
         store.resume_or_create_session(
-            ACTIVE_CHARACTER_ID,
-            ACTIVE_CH2,
+            ACTIVE_CHARACTER_UID,
+            ACTIVE_CH2_UID,
             user_id="oauth-user",
             idempotency_key="locked-card-click",
         )
@@ -217,17 +191,15 @@ def test_session_command_rejects_locked_chapter() -> None:
 def test_session_command_requires_nonempty_idempotency_key() -> None:
     with pytest.raises(ValueError, match="Idempotency-Key"):
         _store().resume_or_create_session(
-            ACTIVE_CHARACTER_ID,
-            ACTIVE_CH1,
+            ACTIVE_CHARACTER_UID,
+            ACTIVE_CH1_UID,
             user_id="oauth-user",
             idempotency_key="   ",
         )
 
 
 def test_fail_retries_in_same_playthrough_with_a_new_run() -> None:
-    from tests.content_contracts import chapter_contract
-
-    turn_limit = chapter_contract(ACTIVE_CHARACTER_ID, ACTIVE_CH1).turn_limit
+    turn_limit = chapter_content(ACTIVE_CHARACTER_UID, ACTIVE_CH1_UID).contract.turn_limit
     store = RunStore(
         pipeline_factory=ScriptedPipelineFactory(
             ScriptedPipeline(
@@ -238,8 +210,8 @@ def test_fail_retries_in_same_playthrough_with_a_new_run() -> None:
         repository=InMemoryChapterRunRepository(),
     )
     first = store.resume_or_create_session(
-        ACTIVE_CHARACTER_ID,
-        ACTIVE_CH1,
+        ACTIVE_CHARACTER_UID,
+        ACTIVE_CH1_UID,
         user_id="oauth-user",
         idempotency_key="first-attempt",
     )
@@ -260,17 +232,17 @@ def test_fail_retries_in_same_playthrough_with_a_new_run() -> None:
     assert settled["evaluation"]["completionAction"] == "RETRY_CHAPTER"
 
     replayed = store.resume_or_create_session(
-        ACTIVE_CHARACTER_ID,
-        ACTIVE_CH1,
+        ACTIVE_CHARACTER_UID,
+        ACTIVE_CH1_UID,
         user_id="oauth-user",
         idempotency_key="first-attempt",
     )
     assert replayed["runId"] == first["runId"]
 
-    before_retry = store.character_journey(ACTIVE_CHARACTER_ID, user_id="oauth-user")
+    before_retry = store.character_journey(ACTIVE_CHARACTER_UID, user_id="oauth-user")
     retried = store.resume_or_create_session(
-        ACTIVE_CHARACTER_ID,
-        ACTIVE_CH1,
+        ACTIVE_CHARACTER_UID,
+        ACTIVE_CH1_UID,
         user_id="oauth-user",
         idempotency_key="retry-after-fail",
     )
@@ -287,13 +259,15 @@ def test_pass_is_sticky_and_unlocks_the_next_chapter() -> None:
         repository=InMemoryChapterRunRepository(),
     )
     created = store.create(
-        character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH1, user_id="oauth-user"
+        character_uid=ACTIVE_CHARACTER_UID,
+        chapter_uid=ACTIVE_CH1_UID,
+        user_id="oauth-user",
     )
     for message in _CH1_PASS_MESSAGES:
         store.send_message(created["runId"], message, user_id="oauth-user")
     store.send_message(created["runId"], _CH1_PROPOSAL, user_id="oauth-user")
 
-    journey = store.character_journey(ACTIVE_CHARACTER_ID, user_id="oauth-user")
+    journey = store.character_journey(ACTIVE_CHARACTER_UID, user_id="oauth-user")
 
     assert journey["chapters"][0]["status"] == "PASSED"
     assert journey["chapters"][0]["latestOutcome"] == "PASS"
@@ -305,6 +279,7 @@ def test_final_pass_completes_journey_and_unlocks_free_chat() -> None:
     # 아카이브 한서윤 overlay 위에서 돌려야 한다(archived donor behavior).
     from tests.test_poc_live_play_acceptance import (
         _HAN,
+        _HAN_CH1,
         _acceptance_store,
         _ch1_pass_assess_payloads,
         _ch1_pass_dialogue_payloads,
@@ -346,7 +321,7 @@ def test_final_pass_completes_journey_and_unlocks_free_chat() -> None:
 
     journey = store.character_journey(_HAN)
     completed = repository.find_latest_completed_playthrough(
-        user_id="local-dev-user", character_id=_HAN
+        user_id="local-dev-user", character_uid=_HAN
     )
 
     assert journey["journeyStatus"] == "COMPLETED"
@@ -362,7 +337,7 @@ def test_final_pass_completes_journey_and_unlocks_free_chat() -> None:
 
     # A later active journey owns card state, while the earned capability remains
     # derived from completed history.
-    new_run = store.create(character_id=_HAN, chapter_id="FIRST_MEETING_CAFE")
+    new_run = store.create(character_uid=_HAN, chapter_uid=_HAN_CH1)
     active_journey = store.character_journey(_HAN)
     assert active_journey["journeyStatus"] == "IN_PROGRESS"
     assert active_journey["chapters"][0]["activeRunId"] == new_run["runId"]

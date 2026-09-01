@@ -58,7 +58,7 @@ def _run_arm(*, tmp_path: Path, arm: str, bundle: str, payloads: list[dict[str, 
     )
 
 
-def test_ab_comparison_advances_candidate_that_removes_repair_without_regression(
+def test_ab_comparison_advances_candidate_that_removes_rule_leakage_repair_without_regression(
     tmp_path: Path,
 ) -> None:
     baseline = _run_arm(
@@ -107,7 +107,7 @@ def test_ab_comparison_advances_candidate_that_removes_repair_without_regression
     candidate.run_config["observability"] = {"datasetItemCount": 1}
     full_dev_comparison = build_ab_comparison(
         experiment_id="ab-test-full-dev",
-        hypothesis="존댓말 계약을 명시하면 repair가 줄어든다.",
+        hypothesis="내부 상태 노출 금지를 명시하면 repair가 줄어든다.",
         baseline=baseline,
         candidate=candidate,
     )

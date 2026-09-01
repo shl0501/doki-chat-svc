@@ -156,7 +156,7 @@ def build_causal_challenge_arm_runtime_context(
         persona=persona,
         relationship_profile=profile,
         prior_chapter_transcripts=prior,
-        required_predecessors=tuple(archive.chapter_id for archive in prior),
+        required_predecessors=tuple(archive.chapter_uid for archive in prior),
     )
     return EvaluationArmRuntimeContext(
         arm="candidate",
@@ -294,8 +294,8 @@ class _CausalChallengeRunnerMixin:
                 "FIRST_MEETING_CAFE": ("split-dialogue-async-assessment-final-settlement-v1"),
                 "FIRST_DATE_MUSICAL": "chapter-contract-first-date-v1",
                 "SOME_DATE_YAJANG": "chapter-contract-some-date-v1",
-            }[contract.chapter_id],
-            "chapterId": contract.chapter_id,
+            }[contract.chapter_key],
+            "chapterId": contract.chapter_key,
             "terminalAction": contract.terminal_action.value,
             "assessmentExecution": "ASYNC_ONE_TURN_LAG_WITH_FINAL_BARRIER",
             "evaluationEnvelope": "CAUSAL_CHALLENGE",

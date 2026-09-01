@@ -25,7 +25,11 @@ from relationship_quest_chat.ports.author import (
     StructuredAuthorCompletion,
     StructuredAuthorRequest,
 )
-from tests.content_contracts import model_pipeline, split_compiler
+from tests.content_contracts import (
+    ARCHIVED_HAN_QUEST_REVISION,
+    model_pipeline,
+    split_compiler,
+)
 
 from relationship_quest_eval import causal_challenge_execution as execution_module
 from relationship_quest_eval.causal_challenge_execution import (
@@ -888,7 +892,7 @@ def test_generator_pipeline_preflight_rejects_wrong_pipeline_before_provider_cal
         # `docs/evaluations/assessor-vocab-13-promotion-20260816.md` §5 (re-pin 사이클);
         # this fixture pins to the manifest so the preflight guard itself stays covered.
         prompt_compiler=split_compiler(
-            "han-seoyun",
+            ARCHIVED_HAN_QUEST_REVISION,
             scenario.chapter_id,
             assessor_vocabulary=challenge_snapshot.manifest.assessor_vocabulary,
         ),
@@ -942,7 +946,7 @@ def test_generator_pipeline_preflight_accepts_the_exact_pinned_pipeline(
         # `docs/evaluations/assessor-vocab-13-promotion-20260816.md` §5 (re-pin 사이클);
         # this fixture pins to the manifest so the preflight guard itself stays covered.
         prompt_compiler=split_compiler(
-            "han-seoyun",
+            ARCHIVED_HAN_QUEST_REVISION,
             scenario.chapter_id,
             assessor_vocabulary=challenge_snapshot.manifest.assessor_vocabulary,
         ),

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from uuid import UUID
 
 from relationship_quest_chat.domain.chapter.contract import ChapterContract
 from relationship_quest_chat.domain.chapter.models import MeetingContext
@@ -41,15 +42,15 @@ def resolve_character_context(
     assets: ChapterPromptAssets,
     prior_chapter_transcripts: tuple[ChapterDialogueArchive, ...],
     carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
-    required_predecessors: tuple[str, ...] | None = None,
+    required_predecessors: tuple[UUID, ...] | None = None,
 ) -> ResolvedCharacterContext:
     relationship_profile.validate_for(persona=persona, contract=contract)
-    if assets.chapter_id != contract.chapter_id:
+    if assets.chapter_key != contract.chapter_key:
         raise ValueError("chapter assets differ from the chapter contract")
     if carryover_policy not in CARRYOVER_POLICIES:
         raise ValueError(f"unsupported carryover policy: {carryover_policy}")
 
-    actual_chapters = tuple(archive.chapter_id for archive in prior_chapter_transcripts)
+    actual_chapters = tuple(archive.chapter_uid for archive in prior_chapter_transcripts)
     if carryover_policy == NO_CARRYOVER_EVALUATION_POLICY:
         # Pinned off, not merely optional: receiving memory here would silently
         # reintroduce the variable this arm exists to hold at zero.
@@ -144,7 +145,7 @@ def render_current_relationship_context(
     meeting_fact = None
     if meeting_context is not None:
         meeting_fact = meeting_context_fact_override
-        if meeting_fact is None and context.contract.chapter_id == "FIRST_MEETING_CAFE":
+        if meeting_fact is None and context.contract.chapter_key == "FIRST_MEETING_CAFE":
             meeting_fact = meeting_context_fact(meeting_context)
         if meeting_fact is None:
             raise ValueError("meeting_context is only valid when the chapter authored a fact")
@@ -155,7 +156,7 @@ def render_current_relationship_context(
     )
     scene_lines = (
         "[CURRENT_SCENE]",
-        f"chapter_id={context.contract.chapter_id}",
+        f"chapter_id={context.contract.chapter_key}",
         f"scene_key={context.contract.scene_key}",
     )
     if meeting_context is not None:
@@ -208,14 +209,14 @@ def render_prior_chapter_messages(
         messages.append(
             ChatMessage(
                 ChatRole.SYSTEM,
-                f"PAST_CHAPTER_START: {archive.chapter_id}",
+                f"PAST_CHAPTER_START: {archive.chapter_uid}",
             )
         )
         messages.extend(archive.messages)
         messages.append(
             ChatMessage(
                 ChatRole.SYSTEM,
-                f"PAST_CHAPTER_END: {archive.chapter_id}",
+                f"PAST_CHAPTER_END: {archive.chapter_uid}",
             )
         )
     return tuple(messages)

@@ -80,7 +80,9 @@ class RunQuery:
                 ),
                 "reasonCodes": list(s.reason_codes),
                 "targetStage": s.target_stage.value if s.target_stage else None,
-                "nextChapterId": s.next_chapter_id,
+                "nextChapterUid": (
+                    str(s.next_chapter_uid) if s.next_chapter_uid is not None else None
+                ),
                 "metrics": {
                     "positiveMeaningfulTurns": s.metrics.positive_meaningful_turns,
                     "distinctPositiveReasons": list(s.metrics.distinct_positive_reasons),
@@ -96,7 +98,7 @@ class RunQuery:
                 "summary": "; ".join(s.reason_codes),
             }
             if s.outcome.value == "PASS":
-                unlocked = s.next_chapter_id
+                unlocked = s.next_chapter_uid
         else:
             evaluation = {
                 "phase": "IN_PROGRESS",
@@ -133,8 +135,10 @@ class RunQuery:
 
         body: dict[str, Any] = {
             "runId": rec.run_id,
-            "characterId": rec.character_id,
-            "chapterId": rec.chapter_id,
+            "characterUid": str(rec.character_uid),
+            "characterSlug": rec.character_slug,
+            "chapterUid": str(rec.chapter_uid),
+            "chapterSlug": rec.chapter_slug,
             "chapter": {
                 "status": snap.status.value,
                 "title": display.title,
@@ -152,7 +156,7 @@ class RunQuery:
             "messages": messages,
             "evaluation": evaluation,
             "settlement": settlement,
-            "unlockedChapterId": unlocked,
+            "unlockedChapterUid": str(unlocked) if unlocked is not None else None,
         }
         if character_dialogue is not None:
             body["characterDialogue"] = character_dialogue
@@ -164,14 +168,16 @@ class RunQuery:
         if rec.carryover_from_run_id is not None:
             carryover_debug = {
                 "fromRunId": rec.carryover_from_run_id,
-                "priorChapterIds": [archive.chapter_id for archive in rec.prior_archives],
+                "priorChapterUids": [
+                    str(archive.chapter_uid) for archive in rec.prior_archives
+                ],
             }
         if self._handle._include_debug:
             body["debug"] = {
                 "route": route,
                 "assessedThroughTurn": snap.assessed_through_turn,
                 "pendingAssessmentTurns": list(snap.pending_assessment_turns),
-                "contractChapterId": snap.contract.chapter_id,
+                "contractChapterKey": snap.contract.chapter_key,
                 "questSessionId": rec.quest_session_id,
                 "carryover": carryover_debug,
             }

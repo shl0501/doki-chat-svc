@@ -17,7 +17,6 @@ from relationship_quest_chat.domain.chapter.contract import (
 from relationship_quest_chat.domain.chapter.transcript import (
     SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
     ChapterDialogueArchive,
-    build_successful_chapter_archive,
 )
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.relationship.models import Stage
@@ -27,6 +26,11 @@ from tests.content_contracts import (
     published_prompt_versions,
 )
 
+from relationship_quest_eval.chapter_identity import (
+    EvaluationChapterDialogueArchive,
+    evaluation_chapter_key,
+    evaluation_chapter_uid,
+)
 from relationship_quest_eval.cross_chapter_journey import (
     load_cross_chapter_journey,
 )
@@ -35,6 +39,7 @@ from relationship_quest_eval.cross_chapter_live import (
     CrossChapterAttemptRequest,
     CrossChapterLiveEvaluationError,
     CrossChapterLiveEvaluationRunner,
+    build_evaluation_chapter_archive,
     cross_chapter_provider_call_budget,
 )
 from relationship_quest_eval.first_date_golden_loader import (
@@ -119,7 +124,7 @@ def test_explicit_r5_arm_overrides_candidate_neutral_manifest_for_all_three_role
         assessor_client=assessor_client,
         final_dialogue_client=final_client,
         contract=contract,
-        assets=load_chapter_assets(contract.chapter_id),
+        assets=load_chapter_assets(contract.chapter_key),
         r5_context=context,
     )
     runner = SplitChapterLiveEvaluationRunner(
@@ -150,7 +155,7 @@ def test_explicit_r5_arm_overrides_candidate_neutral_manifest_for_all_three_role
     assert {metadata["relationshipProfileRevision"] for metadata in role_metadata} == {
         "han-seoyun-first-meeting-r1"
     }
-    assert {metadata["priorChapterIds"] for metadata in role_metadata} == {"[]"}
+    assert {metadata["priorChapterUids"] for metadata in role_metadata} == {"[]"}
     terminal_user_message = (
         snapshot.scenario_map()["split_arranged_early_proposal_fail_07"].turns[-1].user_message
     )
@@ -206,11 +211,11 @@ def _archive(
     resulting_stage: Stage,
     run_id: str,
 ) -> ChapterDialogueArchive:
-    return ChapterDialogueArchive(
+    return EvaluationChapterDialogueArchive(
         schema_version=SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
         quest_session_id="candidate-journey-session",
         run_id=run_id,
-        chapter_id=chapter_id,
+        chapter_uid=evaluation_chapter_uid(chapter_id),
         resulting_stage=resulting_stage,
         messages=(
             ChatMessage(ChatRole.USER, f"{chapter_id} 사용자 대사"),
@@ -228,9 +233,9 @@ def test_r5_context_metadata_serializes_prior_archive_identity_without_raw_text(
     )
 
     assert context.prior_chapter_transcripts is not None
-    assert json.dumps([item.chapter_id for item in context.prior_chapter_transcripts]) == (
-        '["FIRST_MEETING_CAFE"]'
-    )
+    assert json.dumps(
+        [str(item.chapter_uid) for item in context.prior_chapter_transcripts]
+    ) == json.dumps([str(evaluation_chapter_uid("FIRST_MEETING_CAFE"))])
 
 
 def test_cross_chapter_call_budget_counts_every_attempt_of_every_journey() -> None:
@@ -307,7 +312,7 @@ def test_cross_runner_rejects_runtime_persona_drift_before_stub_call(
                 assessor_client=clients[1],
                 final_dialogue_client=clients[2],
                 contract=contract,
-                assets=load_chapter_assets(contract.chapter_id),
+                assets=load_chapter_assets(contract.chapter_key),
                 r5_context=wrong_context,
             ),
             arm_runtime_context=_arm_runtime_context(
@@ -405,7 +410,7 @@ def test_continuous_candidate_journey_retries_ch2_and_builds_snapshot_archives(
         quest_session_id: str,
     ) -> ChapterDialogueArchive:
         archive_inputs.append((terminal, quest_session_id))
-        return build_successful_chapter_archive(terminal, quest_session_id)
+        return build_evaluation_chapter_archive(terminal, quest_session_id)
 
     runner = CrossChapterLiveEvaluationRunner(
         project_root=PROJECT_ROOT,
@@ -432,7 +437,7 @@ def test_continuous_candidate_journey_retries_ch2_and_builds_snapshot_archives(
     )
     assert outcome.completed is True
     assert outcome.final_stage is Stage.DATING
-    assert tuple(archive.chapter_id for archive in outcome.archives) == (
+    assert tuple(evaluation_chapter_key(archive.chapter_uid) for archive in outcome.archives) == (
         "FIRST_MEETING_CAFE",
         "FIRST_DATE_MUSICAL",
         "SOME_DATE_YAJANG",
@@ -440,7 +445,10 @@ def test_continuous_candidate_journey_retries_ch2_and_builds_snapshot_archives(
     assert len({archive.quest_session_id for archive in outcome.archives}) == 1
     assert outcome.attempts[1].archive is None
     assert tuple(
-        tuple(archive.chapter_id for archive in call.prior_chapter_transcripts)
+        tuple(
+            evaluation_chapter_key(archive.chapter_uid)
+            for archive in call.prior_chapter_transcripts
+        )
         for call in factory.calls
     ) == (
         (),
@@ -512,7 +520,7 @@ def test_continuous_candidate_journey_retries_ch2_and_builds_snapshot_archives(
         } == {
             pin.prompt_kind.value: pin.version for pin in arms.candidate.model_configs
         }
-        published = published_prompt_versions(chapter_id=result.chapter_id)
+        published = published_prompt_versions(chapter_key=result.chapter_id)
         published_models = published_model_config_versions(result.chapter_id)
         for prompt_kind, client in zip(
             ("DIALOGUE", "ASSESSOR", "FINAL_DIALOGUE"),
@@ -541,7 +549,7 @@ def test_continuous_baseline_uses_legacy_persona_and_never_builds_r5_archives(
         quest_session_id: str,
     ) -> ChapterDialogueArchive:
         archive_inputs.append(terminal)
-        return build_successful_chapter_archive(terminal, quest_session_id)
+        return build_evaluation_chapter_archive(terminal, quest_session_id)
 
     outcome = CrossChapterLiveEvaluationRunner(
         project_root=PROJECT_ROOT,
@@ -594,7 +602,7 @@ def test_recall_repair_scene_boundary_probe_runs_full_candidate_chain(
         "PASS",
         "PASS",
     )
-    assert tuple(archive.chapter_id for archive in outcome.archives) == (
+    assert tuple(evaluation_chapter_key(archive.chapter_uid) for archive in outcome.archives) == (
         "FIRST_MEETING_CAFE",
         "FIRST_DATE_MUSICAL",
         "SOME_DATE_YAJANG",
@@ -603,7 +611,8 @@ def test_recall_repair_scene_boundary_probe_runs_full_candidate_chain(
     assert any("지난 카페" in message.content for message in ch2_archive.messages)
     ch3_call = factory.calls[2]
     assert tuple(
-        archive.chapter_id for archive in ch3_call.prior_chapter_transcripts
+        evaluation_chapter_key(archive.chapter_uid)
+        for archive in ch3_call.prior_chapter_transcripts
     ) == ("FIRST_MEETING_CAFE", "FIRST_DATE_MUSICAL")
     assert "공연장과 달리 오늘은 야장" in ch3_call.attempt.turns[0].user_message
     ch2_fifth_turn = next(
@@ -640,7 +649,7 @@ def test_cross_runner_rejects_wrong_pipeline_contract_before_that_attempt_calls(
                 assessor_client=clients[1],
                 final_dialogue_client=clients[2],
                 contract=wrong_contract,
-                assets=load_chapter_assets(wrong_contract.chapter_id),
+                assets=load_chapter_assets(wrong_contract.chapter_key),
             ),
             arm_runtime_context=runtime.arm_runtime_context,
         )
@@ -677,7 +686,7 @@ def test_cross_runner_rejects_noncanonical_archive_before_downstream(
         terminal: ChapterSnapshot,
         quest_session_id: str,
     ) -> ChapterDialogueArchive:
-        canonical = build_successful_chapter_archive(terminal, quest_session_id)
+        canonical = build_evaluation_chapter_archive(terminal, quest_session_id)
         return replace(canonical, quest_session_id="wrong-lineage")
 
     runner = CrossChapterLiveEvaluationRunner(
@@ -766,7 +775,7 @@ def test_negative_matrix_stops_without_target_archive_or_downstream(
         quest_session_id: str,
     ) -> ChapterDialogueArchive:
         archive_inputs.append(terminal)
-        return build_successful_chapter_archive(terminal, quest_session_id)
+        return build_evaluation_chapter_archive(terminal, quest_session_id)
 
     outcome = CrossChapterLiveEvaluationRunner(
         project_root=PROJECT_ROOT,

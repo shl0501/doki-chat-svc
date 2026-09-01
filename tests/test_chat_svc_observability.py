@@ -28,7 +28,7 @@ from relationship_quest_chat.domain.turn_output import (
 from relationship_quest_chat.operations.events import emit_operational_event
 from relationship_quest_chat.ports.chapter_run_repository import MAX_PENDING_ASSESSMENTS
 from relationship_quest_chat.presentation_worker.loop import PresentationWorker
-from tests.content_contracts import ACTIVE_CH1, ACTIVE_CHARACTER_ID
+from tests.content_contracts import ACTIVE_CH1_UID, ACTIVE_CHARACTER_UID
 from tests.test_application_services import application_services
 
 
@@ -64,8 +64,8 @@ def _job(*, attempts: int = 1) -> GenerationJob:
 def _worker_run():
     services = application_services()
     run_id = services.journey.create(
-        character_id=ACTIVE_CHARACTER_ID,
-        chapter_id=ACTIVE_CH1,
+        character_uid=ACTIVE_CHARACTER_UID,
+        chapter_uid=ACTIVE_CH1_UID,
     )["runId"]
     return services, run_id
 
@@ -584,7 +584,7 @@ def test_presentation_retry_and_permanent_fallback_emit_no_payload_text(
 
         def load_run(self, _run_id):
             return SimpleNamespace(
-                character_id="character",
+                character_uid=ACTIVE_CHARACTER_UID,
                 user_id="user",
                 voice_set="1-ai",
                 snapshot=SimpleNamespace(dialogue_turns=()),

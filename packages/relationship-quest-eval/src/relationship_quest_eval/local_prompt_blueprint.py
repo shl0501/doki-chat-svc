@@ -6,6 +6,7 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
+from uuid import UUID
 
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
@@ -25,10 +26,6 @@ from relationship_quest_chat.domain.chapter.transcript import (
     SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
     ChapterDialogueArchive,
 )
-from relationship_quest_chat.domain.content.resolvers import (
-    resolve_quest,
-    resolve_quest_chapter,
-)
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.modular_frames import (
@@ -44,7 +41,15 @@ from relationship_quest_chat.domain.prompting.split import (
 )
 from relationship_quest_chat.domain.relationship.models import Stage
 
-from relationship_quest_eval.donor_quest import han_seoyun_quest
+from relationship_quest_eval.chapter_identity import (
+    EvaluationChapterDialogueArchive,
+    evaluation_chapter_uid,
+)
+from relationship_quest_eval.donor_quest import (
+    ARCHIVED_HAN_SEOYUN_QUEST_REVISION,
+    donor_chapter,
+    donor_predecessor_uids,
+)
 from relationship_quest_eval.legacy.split_compiler import (
     SOME_DATE_ASSESSOR_PROMPT_VERSION,
     LegacySplitPromptCompiler,
@@ -242,14 +247,14 @@ def build_missing_local_prompt_blueprints(
         project_root / "data" / "relationship_profiles"
     )
     source = FileContentSource(project_root / "data")
-    quest = (
-        resolve_quest(source, quest_revision)
-        if quest_revision is not None
-        else han_seoyun_quest(source)
-    )
+    selected_quest_revision = quest_revision or ARCHIVED_HAN_SEOYUN_QUEST_REVISION
 
     def _compiler_for(chapter_id: str) -> LegacySplitPromptCompiler:
-        content = resolve_quest_chapter(source, quest, chapter_id)
+        content = donor_chapter(
+            source,
+            chapter_id,
+            quest_revision=selected_quest_revision,
+        )
         bundle = content.prompt_bundle
         if (
             writer_register != bundle.writer_register
@@ -281,7 +286,11 @@ def build_missing_local_prompt_blueprints(
             persona=baseline_persona,
             relationship_profile=None,
             prior_archives=(),
-            required_predecessors=quest.predecessors("SOME_DATE_YAJANG"),
+            required_predecessors=donor_predecessor_uids(
+                source,
+                "SOME_DATE_YAJANG",
+                quest_revision=selected_quest_revision,
+            ),
         )
     )
 
@@ -296,7 +305,11 @@ def build_missing_local_prompt_blueprints(
                 persona=candidate_persona,
                 relationship_profile=profiles.resolve(_PROFILE_REVISIONS[chapter_id]),
                 prior_archives=_synthetic_prior_archives(chapter_id),
-                required_predecessors=quest.predecessors(chapter_id),
+                required_predecessors=donor_predecessor_uids(
+                    source,
+                    chapter_id,
+                    quest_revision=selected_quest_revision,
+                ),
             )
         )
     return tuple(blueprints)
@@ -311,7 +324,7 @@ def _build_chapter_blueprints(
     persona: object,
     relationship_profile: object | None,
     prior_archives: tuple[ChapterDialogueArchive, ...],
-    required_predecessors: tuple[str, ...],
+    required_predecessors: tuple[UUID, ...],
 ) -> tuple[LocalChatPromptBlueprint, ...]:
     assets = load_chapter_assets(
         chapter_id,
@@ -324,7 +337,7 @@ def _build_chapter_blueprints(
         else None
     )
     common = {
-        "chapter_id": chapter_id,
+        "chapter_key": chapter_id,
         "scene_key": contract.scene_key,
         "meeting_context": meeting_context,
         "history": _CURRENT_HISTORY,
@@ -443,7 +456,7 @@ def _blueprint_from_compiled(
     if isinstance(prompt_input, DialoguePromptInput):
         _replace_scalar(parts, _CURRENT_USER_MESSAGE, "current_user_message", expected=1)
         values["current_user_message"] = _CURRENT_USER_MESSAGE
-        if is_candidate and contract.chapter_id == "FIRST_DATE_MUSICAL":
+        if is_candidate and contract.chapter_key == "FIRST_DATE_MUSICAL":
             turn_block = _lift_first_date_turn_block(parts)
             values["dialogue_turn_block"] = turn_block
     elif isinstance(prompt_input, AssessmentPromptInput):
@@ -476,7 +489,7 @@ def _blueprint_from_compiled(
             }
         )
 
-    if is_candidate and contract.chapter_id == "FIRST_MEETING_CAFE":
+    if is_candidate and contract.chapter_key == "FIRST_MEETING_CAFE":
         meeting_context = MeetingContext.ARRANGED_INTRODUCTION
         _replace_scalar(
             parts,
@@ -493,11 +506,11 @@ def _blueprint_from_compiled(
             }
         )
     elif not is_candidate:
-        _replace_scalar(parts, contract.chapter_id, "chapter_id", expected=1)
+        _replace_scalar(parts, contract.chapter_key, "chapter_id", expected=1)
         _replace_scalar(parts, contract.scene_key, "scene_key", expected=1)
         values.update(
             {
-                "chapter_id": contract.chapter_id,
+                "chapter_id": contract.chapter_key,
                 "scene_key": contract.scene_key,
             }
         )
@@ -584,22 +597,22 @@ def _lift_first_date_turn_block(parts: list[PromptPart]) -> str:
 def _synthetic_prior_archives(
     chapter_id: str,
 ) -> tuple[ChapterDialogueArchive, ...]:
-    ch1 = ChapterDialogueArchive(
+    ch1 = EvaluationChapterDialogueArchive(
         schema_version=SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
         quest_session_id="blueprint-quest-session",
         run_id="blueprint-ch1-run",
-        chapter_id="FIRST_MEETING_CAFE",
+        chapter_uid=evaluation_chapter_uid("FIRST_MEETING_CAFE"),
         resulting_stage=Stage.ACQUAINTANCE,
         messages=(
             ChatMessage(ChatRole.USER, "__BLUEPRINT_CH1_PRIOR_USER__"),
             ChatMessage(ChatRole.ASSISTANT, "__BLUEPRINT_CH1_PRIOR_ASSISTANT__"),
         ),
     )
-    ch2 = ChapterDialogueArchive(
+    ch2 = EvaluationChapterDialogueArchive(
         schema_version=SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
         quest_session_id="blueprint-quest-session",
         run_id="blueprint-ch2-run",
-        chapter_id="FIRST_DATE_MUSICAL",
+        chapter_uid=evaluation_chapter_uid("FIRST_DATE_MUSICAL"),
         resulting_stage=Stage.FLIRTING,
         messages=(
             ChatMessage(ChatRole.USER, "__BLUEPRINT_CH2_PRIOR_USER__"),

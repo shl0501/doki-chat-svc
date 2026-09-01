@@ -3,7 +3,7 @@ from __future__ import annotations
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 
 from relationship_quest_eval import cli as evaluation_cli
-from relationship_quest_eval.donor_quest import han_seoyun_quest
+from relationship_quest_eval.donor_quest import donor_chapter, han_seoyun_quest
 from relationship_quest_eval.paths import repo_root
 
 REPO = repo_root()
@@ -33,18 +33,17 @@ def test_evaluation_arm_pins_match_the_quest_it_measures():
 
     source = _file_source()
     quest = han_seoyun_quest(source)
-    for binding in quest.chapters:
+    for chapter_key in evaluation_cli._CHAPTER_MODEL_CONFIG_VERSIONS:
+        binding = donor_chapter(source, chapter_key).binding
         arm = evaluation_cli._r5_chapter_arm_context(
             project_root=REPO,
-            chapter_id=binding.chapter_id,
-            model_config_versions=evaluation_cli._CHAPTER_MODEL_CONFIG_VERSIONS[
-                binding.chapter_id
-            ],
+            chapter_id=chapter_key,
+            model_config_versions=evaluation_cli._CHAPTER_MODEL_CONFIG_VERSIONS[chapter_key],
         )
         assert arm.persona.revision == quest.persona_revision, (
             f"evaluation/cli.py's _r5_chapter_arm_context pins persona revision "
-            f"{arm.persona.revision!r} for {binding.chapter_id}, but "
-            f"data/quests/han-seoyun-quest-v6.json declares personaRevision "
+            f"{arm.persona.revision!r} for {chapter_key}, but "
+            f"the archived Han quest declares personaRevision "
             f"{quest.persona_revision!r} — fix the persona literal in "
             "evaluation/cli.py's _r5_chapter_arm_context to match the quest (the quest "
             "is the serving source of truth; do not edit it to match evaluation)."
@@ -52,9 +51,9 @@ def test_evaluation_arm_pins_match_the_quest_it_measures():
         assert arm.r5_generation_context is not None
         resolved_profile_revision = arm.r5_generation_context.relationship_profile.revision
         assert resolved_profile_revision == binding.profile_revision, (
-            f"evaluation/cli.py's _R5_CHAPTER_PROFILE_REVISIONS[{binding.chapter_id!r}] "
+            f"evaluation/cli.py's _R5_CHAPTER_PROFILE_REVISIONS[{chapter_key!r}] "
             f"pins {resolved_profile_revision!r}, but "
-            f"data/quests/han-seoyun-quest-v6.json declares profileRevision "
+            f"the archived Han quest declares profileRevision "
             f"{binding.profile_revision!r} for that chapter — fix "
             "evaluation/cli.py's _R5_CHAPTER_PROFILE_REVISIONS to match the quest (the "
             "quest is the serving source of truth; do not edit it to match evaluation)."

@@ -42,7 +42,7 @@ def test_serving_turn_limit_is_fixed_at_ten() -> None:
 
 
 def test_first_meeting_contract_mirrors_legacy_judge_constants() -> None:
-    contract = chapter_contract("han-seoyun", "FIRST_MEETING_CAFE")
+    contract = chapter_contract("han-seoyun-quest-v10", "FIRST_MEETING_CAFE")
     judge = FinalSettlementJudge(contract)
     assert contract.gate_table.terminal_blockers == judge.terminal_blockers
     assert (
@@ -66,7 +66,7 @@ def test_first_date_contract_requires_assets() -> None:
 def test_first_date_contract_matches_prd_v0_18_ch2_contract() -> None:
     contract = first_date_contract(assets=load_chapter_assets("FIRST_DATE_MUSICAL"))
 
-    assert contract.chapter_id == "FIRST_DATE_MUSICAL"
+    assert contract.chapter_key == "FIRST_DATE_MUSICAL"
     assert contract.scene_key == "MUSICAL_VENUE_FIRST_DATE"
     assert contract.entry_stage is Stage.ACQUAINTANCE
     assert contract.turn_limit == 10
@@ -115,7 +115,7 @@ def test_some_date_contract_matches_the_yajang_design() -> None:
     gate alone decides."""
     contract = some_date_contract(assets=load_chapter_assets("SOME_DATE_YAJANG"))
 
-    assert contract.chapter_id == "SOME_DATE_YAJANG"
+    assert contract.chapter_key == "SOME_DATE_YAJANG"
     assert contract.scene_key == "YAJANG_SOME_DATE"
     assert contract.entry_stage is Stage.FLIRTING
     assert contract.turn_limit == 10
@@ -209,7 +209,7 @@ def test_chapter_settlement_judge_fails_when_required_reason_code_missing() -> N
         pass_act=ObjectiveAct.ACCEPT,
     )
     contract = ChapterContract(
-        chapter_id="SYNTHETIC_CHAPTER",
+        chapter_key="SYNTHETIC_CHAPTER",
         scene_key="SYNTHETIC_SCENE",
         entry_stage=Stage.STRANGER,
         turn_limit=15,
@@ -377,7 +377,7 @@ def _injected_assets() -> ChapterPromptAssets:
 
     return ChapterPromptAssets(
         chapter_asset_id="injected-context-v1",
-        chapter_id="INJECTED_CHAPTER",
+        chapter_key="INJECTED_CHAPTER",
         scene_facts=("주입된 장면 사실",),
         relationship_canon=("주입된 관계 정본",),
         activity_candidates=(),

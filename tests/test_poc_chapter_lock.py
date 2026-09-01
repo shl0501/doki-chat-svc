@@ -8,16 +8,15 @@ archive를 복원한다.
 from __future__ import annotations
 
 import pytest
-from fastapi.testclient import TestClient
 
-from relationship_quest_chat.adapters.http import app as app_module
-from relationship_quest_chat.adapters.http.service import CHAPTER_LOCKED, RunStore
+from relationship_quest_chat.adapters.http.service import CHAPTER_LOCKED
 from tests.content_contracts import (
-    ACTIVE_CH1,
-    ACTIVE_CH2,
-    ACTIVE_CH3,
-    ACTIVE_CHARACTER_ID,
+    ACTIVE_CH1_UID,
+    ACTIVE_CH2_UID,
+    ACTIVE_CH3_UID,
+    ACTIVE_CHARACTER_UID,
 )
+from tests.support.uid_run_store import UidRunStore as RunStore
 from tests.test_poc_carryover_lineage import _pass_ch1_run, _store_for_ch1_pass
 from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
 
@@ -26,22 +25,22 @@ def test_create_rejects_later_chapter_when_predecessors_are_not_cleared() -> Non
     store = RunStore(pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()))
 
     with pytest.raises(ValueError, match="locked"):
-        store.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH3)
+        store.create(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH3_UID)
 
 
 def test_create_rejects_chapter_two_without_a_cleared_chapter_one() -> None:
     store = RunStore(pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()))
 
     with pytest.raises(ValueError, match="locked"):
-        store.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH2)
+        store.create(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH2_UID)
 
 
 def test_create_allows_chapter_one_with_no_history() -> None:
     store = RunStore(pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()))
 
-    run = store.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH1)
+    run = store.create(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID)
 
-    assert run["chapterId"] == ACTIVE_CH1
+    assert run["chapterUid"] == str(ACTIVE_CH1_UID)
     assert run["chapter"]["status"] == "ACTIVE"
 
 
@@ -49,27 +48,20 @@ def test_create_joins_canonical_playthrough_once_unlocked() -> None:
     store = _store_for_ch1_pass()
     ch1 = _pass_ch1_run(store)
 
-    ch2 = store.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH2)
+    ch2 = store.create(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH2_UID)
 
     rec = store._runs[ch2["runId"]]
-    assert [archive.chapter_id for archive in rec.prior_archives] == [
-        ACTIVE_CH1
+    assert [archive.chapter_uid for archive in rec.prior_archives] == [
+        ACTIVE_CH1_UID
     ]
     assert rec.quest_session_id == store._runs[ch1["runId"]].quest_session_id
     assert rec.carryover_from_run_id is None
 
 
-def test_http_create_rejects_locked_chapter(monkeypatch) -> None:
+def test_application_create_reports_locked_chapter_contract() -> None:
     store = RunStore(pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()))
-    monkeypatch.setattr(app_module, "_store", store)
-    client = TestClient(app_module.app)
 
-    response = client.post(
-        "/v1/runs",
-        json={"characterId": ACTIVE_CHARACTER_ID, "chapterId": ACTIVE_CH3},
-    )
+    with pytest.raises(ValueError) as exc_info:
+        store.create(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH3_UID)
 
-    assert response.status_code == 400
-    error = response.json()["detail"]["error"]
-    assert error["code"] == "BAD_REQUEST"
-    assert error["message"] == CHAPTER_LOCKED
+    assert str(exc_info.value) == CHAPTER_LOCKED

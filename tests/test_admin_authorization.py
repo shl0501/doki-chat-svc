@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import fields
 from datetime import UTC, datetime
 from pathlib import Path
+from uuid import UUID
 
 import pytest
 
@@ -429,10 +430,10 @@ def test_admin_error_rejects_unsafe_detail_and_uses_sanitized_message() -> None:
 def _p0_character_pack_closure() -> CharacterPackClosure:
     return CharacterPackClosure(
         schema_version="character-pack-closure-v1",
-        character_id="character-a",
+        character_uid=UUID("10000000-0000-4000-8000-000000000001"),
         quest_revision="character-a-quest-r1",
         persona_revision="character-a-persona-r1",
-        chapter_ids=("CHAPTER_A",),
+        chapter_uids=(UUID("20000000-0000-4000-8000-000000000001"),),
         relationship_profile_revisions=("character-a-profile-r1",),
         chapter_definition_revisions=("character-a-chapter-r1",),
         chapter_asset_revisions=("character-a-asset-r1",),

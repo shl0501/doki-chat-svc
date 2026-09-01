@@ -27,9 +27,6 @@ from relationship_quest_chat.domain.chapter.settlement import (
     FINAL_SETTLEMENT_RULE_SET_VERSION,
     FinalSettlementJudge,
 )
-from relationship_quest_chat.domain.content.resolvers import (
-    resolve_quest_chapter,
-)
 from relationship_quest_chat.domain.objective.models import (
     OBJECTIVE_EVENT_RULE_SET_VERSION,
     ObjectiveAct,
@@ -38,7 +35,7 @@ from relationship_quest_chat.domain.relationship.models import RelationshipState
 from relationship_quest_chat.domain.topic.models import TOPIC_EVENT_RULE_SET_VERSION
 
 from relationship_quest_eval.chapter_models import GoldenChapterTurn
-from relationship_quest_eval.donor_quest import han_seoyun_quest
+from relationship_quest_eval.donor_quest import donor_chapter
 from relationship_quest_eval.golden_conversation import (
     GoldenConversationContractError,
     parse_response_contract,
@@ -85,11 +82,7 @@ def _han_first_meeting_contract() -> ChapterContract:
     """ChapterContract for Han ch1 from published definitions (not the Python builder)."""
 
     source = FileContentSource(_DATA_DIR)
-    return resolve_quest_chapter(
-        source,
-        han_seoyun_quest(source),
-        _HAN_FIRST_MEETING_CHAPTER_ID,
-    ).contract
+    return donor_chapter(source, _HAN_FIRST_MEETING_CHAPTER_ID).contract
 
 
 _MANIFEST_FIELDS = frozenset(
@@ -473,7 +466,7 @@ class SplitGoldenDatasetLoader:
         allowed_blockers = judge.terminal_blockers
         for scenario in scenarios:
             if (
-                scenario.chapter_id != template.chapter_id
+                scenario.chapter_id != template.chapter_key
                 or scenario.scene_key != template.scene_id
                 or scenario.initial_state.stage is not template.entry_stage
             ):

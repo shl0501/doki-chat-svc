@@ -22,7 +22,10 @@ from relationship_quest_chat.domain.prompting.split import (
     DialoguePromptInput,
     FinalDialoguePromptInput,
 )
-from tests.content_contracts import chapter_content
+from tests.content_contracts import (
+    ARCHIVED_HAN_QUEST_REVISION,
+    archived_chapter_content,
+)
 
 from relationship_quest_eval.legacy.split_compiler import (
     FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2,
@@ -56,14 +59,15 @@ def _legacy_compiler(
     chapter_id: str = "FIRST_DATE_MUSICAL",
     **kwargs,
 ):
-    content = chapter_content(character_id, chapter_id)
+    assert character_id == "han-seoyun"
+    content = archived_chapter_content(ARCHIVED_HAN_QUEST_REVISION, chapter_id)
     return compiler_for_bundle_legacy(
         content.prompt_bundle, content.prompt_frame, chapter_definition=content.definition, **kwargs
     )
 
 
 def _legacy_json_dialogue_compiler():
-    content = chapter_content("han-seoyun", "FIRST_DATE_MUSICAL")
+    content = archived_chapter_content(ARCHIVED_HAN_QUEST_REVISION, "FIRST_DATE_MUSICAL")
     source = FileContentSource(PROJECT_ROOT / "data")
     json_bundle = replace(
         content.prompt_bundle,
@@ -124,7 +128,7 @@ def test_first_date_definitions_use_first_date_names_and_acquaintance_stage() ->
 def test_first_date_dialogue_binding_round_trips_as_normal_dialogue() -> None:
     bindings = _synced_bindings()
     prompt_input = DialoguePromptInput(
-        chapter_id=_CONTRACT.chapter_id,
+        chapter_key=_CONTRACT.chapter_key,
         scene_key=_CONTRACT.scene_key,
         meeting_context=None,
         history=_history(),
@@ -146,7 +150,7 @@ def test_first_date_dialogue_binding_round_trips_as_normal_dialogue() -> None:
 def test_first_date_assessment_binding_round_trips() -> None:
     bindings = _synced_bindings()
     prompt_input = AssessmentPromptInput(
-        chapter_id=_CONTRACT.chapter_id,
+        chapter_key=_CONTRACT.chapter_key,
         scene_key=_CONTRACT.scene_key,
         meeting_context=None,
         history=_history(),
@@ -180,7 +184,7 @@ def test_first_date_assessor_v2_candidate_binding_round_trips() -> None:
         assessor_prompt_version=FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2,
     )
     prompt_input = AssessmentPromptInput(
-        chapter_id=_CONTRACT.chapter_id,
+        chapter_key=_CONTRACT.chapter_key,
         scene_key=_CONTRACT.scene_key,
         meeting_context=None,
         history=_history(),
@@ -235,7 +239,7 @@ def test_first_date_assessor_v3_candidate_binding_round_trips() -> None:
         assessor_prompt_version=FIRST_DATE_ASSESSOR_PROMPT_VERSION_V3,
     )
     prompt_input = AssessmentPromptInput(
-        chapter_id=_CONTRACT.chapter_id,
+        chapter_key=_CONTRACT.chapter_key,
         scene_key=_CONTRACT.scene_key,
         meeting_context=None,
         history=_history(),
@@ -264,7 +268,7 @@ def test_first_date_assessor_v3_candidate_binding_round_trips() -> None:
 def test_first_date_final_binding_round_trips() -> None:
     bindings = _synced_bindings()
     prompt_input = FinalDialoguePromptInput(
-        chapter_id=_CONTRACT.chapter_id,
+        chapter_key=_CONTRACT.chapter_key,
         scene_key=_CONTRACT.scene_key,
         meeting_context=None,
         history=_history(),

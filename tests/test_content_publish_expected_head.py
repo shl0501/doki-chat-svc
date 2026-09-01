@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from threading import Barrier
+from uuid import UUID
 
 import pytest
 import sqlalchemy as sa
@@ -53,6 +54,12 @@ THIRD_CHARACTER_IDS = TemplateCharacterIds(
         "fixture-z-first-date-asset-r1",
         "fixture-z-some-date-asset-r1",
     ),
+    character_uid=UUID("40000000-0000-4000-8000-000000000001"),
+    chapter_uids=(
+        UUID("40000000-0000-4000-8000-000000000101"),
+        UUID("40000000-0000-4000-8000-000000000102"),
+        UUID("40000000-0000-4000-8000-000000000103"),
+    ),
 )
 
 FOURTH_CHARACTER_IDS = TemplateCharacterIds(
@@ -78,6 +85,12 @@ FOURTH_CHARACTER_IDS = TemplateCharacterIds(
         "fixture-y-first-meeting-asset-r1",
         "fixture-y-first-date-asset-r1",
         "fixture-y-some-date-asset-r1",
+    ),
+    character_uid=UUID("50000000-0000-4000-8000-000000000001"),
+    chapter_uids=(
+        UUID("50000000-0000-4000-8000-000000000101"),
+        UUID("50000000-0000-4000-8000-000000000102"),
+        UUID("50000000-0000-4000-8000-000000000103"),
     ),
 )
 

@@ -90,7 +90,7 @@ class SomeDateChapterLiveEvaluationRunner(SplitChapterLiveEvaluationRunner):
         super().__init__(**kwargs)
         if assets is None:
             assets = load_chapter_assets(
-                contract.chapter_id if contract is not None else "SOME_DATE_YAJANG"
+                contract.chapter_key if contract is not None else "SOME_DATE_YAJANG"
             )
         self._assets = assets
         # Historical pinned dataset replay: budget comes from the dataset's era.
@@ -145,7 +145,7 @@ class SomeDateChapterLiveEvaluationRunner(SplitChapterLiveEvaluationRunner):
     def _runtime_config(self) -> dict[str, Any]:
         return {
             "contractVersion": "chapter-contract-some-date-v1",
-            "chapterId": self._contract.chapter_id,
+            "chapterId": self._contract.chapter_key,
             "terminalAction": self._contract.terminal_action.value,
             "assessmentExecution": "ASYNC_ONE_TURN_LAG_WITH_FINAL_BARRIER",
         }

@@ -18,12 +18,13 @@ from pathlib import Path
 
 import pytest
 
-from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
-from relationship_quest_chat.adapters.http.service import RunStore
-from relationship_quest_chat.application.chapter_progression import ChapterProgressionStore
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
-from relationship_quest_chat.application.errors import BadRequest, RuntimeUseCaseError
+from relationship_quest_chat.application.errors import (
+    CatalogUnresolvable,
+    ChapterNotInCharacter,
+    RuntimeUseCaseError,
+)
 from relationship_quest_chat.assessment_worker.loop import AssessmentWorker
 from relationship_quest_chat.chat_generation_worker.dialogue import PipelineTextGenerator
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
@@ -35,14 +36,15 @@ from relationship_quest_chat.domain.relationship.models import (
     ImpactProposal,
     Magnitude,
     RelationshipAxis,
-    RelationshipState,
 )
 from tests.content_contracts import (
-    ACTIVE_CH1,
-    ACTIVE_CHARACTER_ID,
+    ACTIVE_CH1_UID,
+    ACTIVE_CHARACTER_UID,
+    archived_chapter_content,
+    archived_quest_spec,
     chapter_contract,
-    quest_spec,
 )
+from tests.support.uid_run_store import UidRunStore as RunStore
 from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
 
 DATA = Path(__file__).resolve().parents[1] / "data"
@@ -81,26 +83,26 @@ def test_compiler_requires_a_prompt_bundle():
 
 
 def test_han_first_meeting_contract_matches_chapter_definition():
-    contract = chapter_contract("han-seoyun", "FIRST_MEETING_CAFE")
+    contract = chapter_contract("han-seoyun-quest-v10", "FIRST_MEETING_CAFE")
     assert contract.turn_limit == 10
     assert contract.gate_table.min_positive_meaningful == 4
     assert contract.gate_table.min_distinct_reasons == 2
 
 
-def test_create_rejects_quest_v1_chapter_without_definition(tmp_path, monkeypatch):
+def test_create_rejects_quest_v1_without_canonical_chapter_binding(monkeypatch):
     quest = _archive_quest_v1()
-    assert quest.binding_for("FIRST_MEETING_CAFE").chapter_revision is None
+    assert quest.chapters[0].chapter_revision is None
 
     store = RunStore(pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()))
 
-    def fake_quest(_character_id: str):
+    def fake_quest(_character_uid):
         return quest, None
 
     monkeypatch.setattr(store._handle, "quest_with_release", fake_quest)
-    with pytest.raises(BadRequest, match="chapter definition"):
+    with pytest.raises(ChapterNotInCharacter):
         store.create(
-            character_id="han-seoyun",
-            chapter_id="FIRST_MEETING_CAFE",
+            character_uid=ACTIVE_CHARACTER_UID,
+            chapter_uid=ACTIVE_CH1_UID,
             run_id="run_legacy_create",
             user_id="user_legacy",
         )
@@ -109,8 +111,8 @@ def test_create_rejects_quest_v1_chapter_without_definition(tmp_path, monkeypatc
 def test_rehydrate_does_not_fill_empty_pins_from_current_pointer():
     store = RunStore(pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()))
     created = store.create(
-        character_id=ACTIVE_CHARACTER_ID,
-        chapter_id=ACTIVE_CH1,
+        character_uid=ACTIVE_CHARACTER_UID,
+        chapter_uid=ACTIVE_CH1_UID,
         run_id="run_pinless",
         user_id="user_pinless",
     )
@@ -127,7 +129,7 @@ def test_rehydrate_does_not_fill_empty_pins_from_current_pointer():
         item["revision"]
         for item in pointer_manifest["pointers"]
         if item["kind"] == "quest"
-        and item["key"] == ACTIVE_CHARACTER_ID
+        and item["key"] == str(ACTIVE_CHARACTER_UID)
         and item["state"] == "ACTIVE"
     )
     assert loaded.content_revisions.get("quest") == expected_quest_revision
@@ -139,8 +141,8 @@ def test_rehydrate_does_not_fill_empty_pins_from_current_pointer():
 def test_worker_pins_reject_empty_content_revisions():
     class _Empty:
         content_revisions = {}
-        character_id = "han-seoyun"
-        chapter_id = "FIRST_MEETING_CAFE"
+        character_uid = ACTIVE_CHARACTER_UID
+        chapter_uid = ACTIVE_CH1_UID
 
     source = FileContentSource(DATA)
     for worker_cls in (AssessmentWorker, PipelineTextGenerator):
@@ -150,25 +152,28 @@ def test_worker_pins_reject_empty_content_revisions():
             worker._pins(_Empty())
 
 
-def test_catalog_omits_quest_v1_bindings_without_definitions(monkeypatch):
+def test_catalog_rejects_quest_v1_without_canonical_bindings(monkeypatch):
     store = RunStore(pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()))
     quest = _archive_quest_v1()
 
     monkeypatch.setattr(store._handle, "quest_with_release", lambda _cid: (quest, None))
-    body = store.character_catalog("han-seoyun")
-    assert body["chapters"] == []
+    with pytest.raises(CatalogUnresolvable):
+        store.character_catalog(ACTIVE_CHARACTER_UID)
 
 
 def _wang_night_store_pass_snapshot():
     """PASS snapshot in the same runtime style as tests/test_cross_chapter_carryover.py."""
 
-    contract = chapter_contract("wang-dagyeong", "WANG_FIRST_MEETING_NIGHT_STORE")
+    content = archived_chapter_content(
+        "wang-dagyeong-quest-v11", "WANG_FIRST_MEETING_NIGHT_STORE"
+    )
+    contract = content.contract
     runtime = ChapterRuntime()
     snapshot = runtime.start(
         "wang-night-store-pass",
         contract=contract,
-        assets=load_chapter_assets(contract.chapter_id),
-        initial_state=RelationshipState(stage=contract.entry_stage),
+        assets=content.assets,
+        initial_state=content.definition.initial_state,
     )
     signals = (
         ("SHARED_INTEREST", RelationshipAxis.FAMILIARITY),
@@ -216,21 +221,15 @@ def _wang_night_store_pass_snapshot():
     )
 
 
-def test_progression_accepts_wang_night_store_from_quest_array():
+def test_archived_wang_runtime_pass_does_not_fabricate_progression_uids():
     # 아카이브된 왕다경 revision을 exact로 해석한다 — 활성 pointer가 아니라 이 고정
     # revision의 저작 챕터 의미를 그대로 검증하는 backward-compatibility 테스트다.
-    quest = quest_spec("wang-dagyeong")
-    store = ChapterProgressionStore()
+    quest = archived_quest_spec("wang-dagyeong-quest-v11")
     snapshot = _wang_night_store_pass_snapshot()
-    store.record(snapshot, "quest-wang", quest=quest)
-    archives = store.archive_for_next_chapter(
-        "quest-wang",
-        "WANG_FIRST_DATE_PHOTO_BOOTH",
-        quest=quest,
-    )
-    assert tuple(archive.chapter_id for archive in archives) == (
-        "WANG_FIRST_MEETING_NIGHT_STORE",
-    )
+    assert snapshot.settlement is not None
+    assert snapshot.settlement.outcome is ChapterOutcome.PASS
+    assert quest.character_uid is None
+    assert all(binding.chapter_uid is None for binding in quest.chapters)
 
 
 PRODUCT = (

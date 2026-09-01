@@ -7,7 +7,11 @@ from relationship_quest_chat.adapters.content.chapter_files import load_chapter_
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
 from relationship_quest_chat.application.chapter_generation import ChapterModelPipeline
 from relationship_quest_chat.domain.chapter.contract import first_date_contract
-from tests.content_contracts import chapter_content, model_pipeline
+from tests.content_contracts import (
+    ARCHIVED_HAN_QUEST_REVISION,
+    archived_chapter_content,
+    model_pipeline,
+)
 
 from relationship_quest_eval.first_date_chapter_live import (
     FIRST_DATE_PROMPT_VERSIONS,
@@ -69,13 +73,13 @@ def _pipeline(
     # The Golden dataset (`core-first-date-golden-v0.2.0`) pins
     # `personaRevision: han-seoyun-musical-r4` (flat `PersonaSpec`), so the runner needs
     # the eval `LegacySplitPromptCompiler` — serving `SplitPromptCompiler` is r5-only.
-    content = chapter_content("han-seoyun", contract.chapter_id)
+    content = archived_chapter_content(ARCHIVED_HAN_QUEST_REVISION, contract.chapter_key)
     return model_pipeline(
         dialogue_client=StubStructuredAuthorClient(dialogues),
         assessor_client=StubStructuredAuthorClient(assessments),
         final_dialogue_client=StubStructuredAuthorClient(finals),
         contract=contract,
-        assets=load_chapter_assets(contract.chapter_id),
+        assets=load_chapter_assets(contract.chapter_key),
         prompt_compiler=compiler_for_bundle_legacy(
             content.prompt_bundle, content.prompt_frame, chapter_definition=content.definition
         ),

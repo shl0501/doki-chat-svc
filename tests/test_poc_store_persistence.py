@@ -13,29 +13,40 @@ stub은 `tests/test_poc_live_generation.py`의 `ScriptedPipeline`/`ScriptedPipel
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
+import sqlalchemy as sa
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.http.service import (
     ASSESSMENT_MODE_ENQUEUE,
-    RunStore,
 )
+from relationship_quest_chat.application import run_handle as run_handle_module
 from relationship_quest_chat.application.errors import (
     AssessmentBarrierTimeout,
     ChapterNotActive,
+    RuntimeUseCaseError,
 )
 from relationship_quest_chat.assessment_worker.loop import AssessmentWorker, WorkerConfig
+from relationship_quest_chat.domain.content.resolvers import resolve_quest
+from relationship_quest_chat.domain.quest.models import QUEST_SCHEMA_VERSION_V3
 from relationship_quest_chat.domain.relationship.models import RelationshipAxis
 from relationship_quest_chat.ports.chapter_run_repository import ChapterRepositoryError
 from tests.chapter_unlock import seed_chapter_unlock
 from tests.content_contracts import (
     ACTIVE_CH1,
+    ACTIVE_CH1_UID,
     ACTIVE_CH2,
+    ACTIVE_CH2_UID,
     ACTIVE_CH3,
-    ACTIVE_CHARACTER_ID,
+    ACTIVE_CH3_UID,
+    ACTIVE_CHARACTER_UID,
     DATA,
+    OTHER_ACTIVE_CHARACTER_UID,
     chapter_content,
 )
+from tests.support.uid_run_store import UidRunStore as RunStore
 from tests.test_poc_live_generation import (
     ScriptedPipeline,
     ScriptedPipelineFactory,
@@ -73,6 +84,15 @@ def repository(request):
 
         return postgres_contract_repository(engine)
     raise AssertionError(request.param)
+
+
+def _store_for_repository(repository, pipeline: ScriptedPipeline | None = None) -> RunStore:
+    source = getattr(repository, "content_source", None) or FileContentSource(DATA)
+    return RunStore(
+        pipeline_factory=ScriptedPipelineFactory(pipeline or ScriptedPipeline()),
+        content_source=source,
+        repository=repository,
+    )
 
 
 def _ch1_pass_pipeline() -> ScriptedPipeline:
@@ -130,7 +150,9 @@ def test_run_survives_store_restart(repository) -> None:
         )
     )
     store1 = RunStore(pipeline_factory=factory, repository=repository)
-    created = store1.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH1)
+    created = store1.create(
+        character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID
+    )
     run_id = created["runId"]
     store1.send_message(run_id, "안녕하세요, 처음 뵙겠습니다.")
 
@@ -152,14 +174,140 @@ def test_run_survives_store_restart(repository) -> None:
     assert store2.get(run_id)["debug"]["assessedThroughTurn"] == 2
 
 
+def test_rehydrate_rejects_persisted_character_mixed_with_another_pinned_quest(
+    repository,
+) -> None:
+    """A row cannot borrow Lee Seoyeon's exact pins under another character UID."""
+
+    store1 = _store_for_repository(repository)
+    run_id = store1.create(
+        character_uid=ACTIVE_CHARACTER_UID,
+        chapter_uid=ACTIVE_CH1_UID,
+    )["runId"]
+
+    if hasattr(repository, "_runs"):
+        repository._runs[run_id].character_uid = OTHER_ACTIVE_CHARACTER_UID
+    else:
+        with repository._engine.begin() as connection:
+            connection.execute(
+                sa.text(
+                    "UPDATE runtime.quest_playthroughs "
+                    "SET character_uid = :character_uid "
+                    "WHERE id = ("
+                    "SELECT playthrough_id FROM runtime.chapter_runs WHERE id = :run_id"
+                    ")"
+                ),
+                {
+                    "character_uid": OTHER_ACTIVE_CHARACTER_UID,
+                    "run_id": run_id,
+                },
+            )
+
+    restarted = _store_for_repository(repository)
+    with pytest.raises(RuntimeUseCaseError):
+        restarted.get(run_id)
+
+
+def test_rehydrate_rejects_a_non_v4_pinned_quest(repository, monkeypatch) -> None:
+    store = _store_for_repository(repository)
+    run_id = store.create(
+        character_uid=ACTIVE_CHARACTER_UID,
+        chapter_uid=ACTIVE_CH1_UID,
+    )["runId"]
+    persisted = repository.load_run(run_id)
+    quest = resolve_quest(
+        store._handle._content_source,
+        persisted.content_revisions["quest"],
+    )
+    object.__setattr__(quest, "schema_version", QUEST_SCHEMA_VERSION_V3)
+    monkeypatch.setattr(run_handle_module, "resolve_quest", lambda _source, _revision: quest)
+
+    with pytest.raises(RuntimeUseCaseError):
+        _store_for_repository(repository)._handle.rehydrate(persisted)
+
+
+def test_rehydrate_rejects_duplicate_pinned_quest_binding(repository, monkeypatch) -> None:
+    store = _store_for_repository(repository)
+    run_id = store.create(
+        character_uid=ACTIVE_CHARACTER_UID,
+        chapter_uid=ACTIVE_CH1_UID,
+    )["runId"]
+    persisted = repository.load_run(run_id)
+    quest = resolve_quest(
+        store._handle._content_source,
+        persisted.content_revisions["quest"],
+    )
+    binding = quest.binding_for(ACTIVE_CH1_UID)
+    object.__setattr__(quest, "chapters", (*quest.chapters, binding))
+    monkeypatch.setattr(run_handle_module, "resolve_quest", lambda _source, _revision: quest)
+
+    with pytest.raises(RuntimeUseCaseError):
+        _store_for_repository(repository)._handle.rehydrate(persisted)
+
+
+def test_rehydrate_rejects_persisted_authored_chapter_key_mismatch(repository) -> None:
+    store = _store_for_repository(repository)
+    run_id = store.create(
+        character_uid=ACTIVE_CHARACTER_UID,
+        chapter_uid=ACTIVE_CH1_UID,
+    )["runId"]
+    persisted = repository.load_run(run_id)
+    tampered = replace(
+        persisted,
+        snapshot=replace(
+            persisted.snapshot,
+            contract=replace(
+                persisted.snapshot.contract,
+                chapter_key="NOT_THE_PINNED_CHAPTER",
+            ),
+        ),
+    )
+
+    with pytest.raises(RuntimeUseCaseError):
+        _store_for_repository(repository)._handle.rehydrate(tampered)
+
+
+@pytest.mark.parametrize(
+    "missing_slot",
+    (
+        "quest",
+        "persona",
+        "relationship_profile",
+        "chapter_definition",
+        "chapter_asset",
+        "split_prompt_bundle",
+        "prompt_frame",
+    ),
+)
+def test_rehydrate_rejects_every_missing_exact_content_pin(
+    repository,
+    missing_slot: str,
+) -> None:
+    store = _store_for_repository(repository)
+    run_id = store.create(
+        character_uid=ACTIVE_CHARACTER_UID,
+        chapter_uid=ACTIVE_CH1_UID,
+    )["runId"]
+    persisted = repository.load_run(run_id)
+    pins = dict(persisted.content_revisions)
+    if missing_slot not in pins:
+        pytest.skip(f"active chapter does not require {missing_slot}")
+    del pins[missing_slot]
+
+    with pytest.raises(RuntimeUseCaseError):
+        _store_for_repository(repository)._handle.rehydrate(
+            replace(persisted, content_revisions=pins)
+        )
+
+
 def test_full_pass_run_identical_with_and_without_restart(repository) -> None:
     """매 턴 store를 갈아끼워도 최종 settlement/digest가 단일 store 실행과 동일하다."""
 
     factory_a = ScriptedPipelineFactory(_ch1_pass_pipeline())
     store_a = RunStore(pipeline_factory=factory_a, repository=repository)
     run_a = store_a.create(
-        character_id=ACTIVE_CHARACTER_ID,
-        chapter_id=ACTIVE_CH1,
+        character_uid=ACTIVE_CHARACTER_UID,
+        chapter_uid=ACTIVE_CH1_UID,
         meeting_context="ARRANGED_INTRODUCTION",
     )["runId"]
     for message in _CH1_PASS_MESSAGES:
@@ -168,8 +316,8 @@ def test_full_pass_run_identical_with_and_without_restart(repository) -> None:
 
     factory_b = ScriptedPipelineFactory(_ch1_pass_pipeline())
     run_b = RunStore(pipeline_factory=factory_b, repository=repository).create(
-        character_id=ACTIVE_CHARACTER_ID,
-        chapter_id=ACTIVE_CH1,
+        character_uid=ACTIVE_CHARACTER_UID,
+        chapter_uid=ACTIVE_CH1_UID,
         meeting_context="ARRANGED_INTRODUCTION",
     )["runId"]
     for message in (*_CH1_PASS_MESSAGES, _CH1_PROPOSAL):
@@ -189,7 +337,7 @@ def test_full_pass_run_identical_with_and_without_restart(repository) -> None:
     # 재기동한 run의 digest는 저장된 값 그대로 다시 읽힌다.
     reread = RunStore(pipeline_factory=factory_b, repository=repository).get(run_b)
     assert reread["settlement"] == dto_b["settlement"]
-    assert dto_b["unlockedChapterId"] == dto_a["unlockedChapterId"]
+    assert dto_b["unlockedChapterUid"] == dto_a["unlockedChapterUid"]
     assert dto_b["messages"] == dto_a["messages"]
     assert dto_b["debug"]["assessedThroughTurn"] == dto_a["debug"]["assessedThroughTurn"]
     assert dto_b["chapter"]["status"] == dto_a["chapter"]["status"] == "COMPLETED"
@@ -197,10 +345,14 @@ def test_full_pass_run_identical_with_and_without_restart(repository) -> None:
 
 
 @pytest.mark.parametrize(
-    "chapter_id",
-    [ACTIVE_CH1, ACTIVE_CH2, ACTIVE_CH3],
+    ("chapter_key", "chapter_uid"),
+    [
+        (ACTIVE_CH1, ACTIVE_CH1_UID),
+        (ACTIVE_CH2, ACTIVE_CH2_UID),
+        (ACTIVE_CH3, ACTIVE_CH3_UID),
+    ],
 )
-def test_created_run_pins_the_poc_wire(repository, chapter_id) -> None:
+def test_created_run_pins_the_poc_wire(repository, chapter_key, chapter_uid) -> None:
     """생성된 run 행이 이 POC wire의 persona/prompt/model 버전을 실제로 pin한다.
 
     `PersistedRun.assessor_version`은 태스크 7 워커가 turn_assessments를 쓸 때 쓰는
@@ -210,20 +362,23 @@ def test_created_run_pins_the_poc_wire(repository, chapter_id) -> None:
     한 wire이므로 콘텐츠 재발급이 이 리터럴을 다시 건드리지 않아도 된다.
     """
 
-    expected_assessor = chapter_content(
-        ACTIVE_CHARACTER_ID, chapter_id
-    ).prompt_bundle.assessment.prompt_version
+    expected_content = chapter_content(ACTIVE_CHARACTER_UID, chapter_uid)
+    assert expected_content.definition.chapter_key == chapter_key
+    expected_assessor = expected_content.prompt_bundle.assessment.prompt_version
     store = RunStore(
         pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()),
         repository=repository,
     )
-    seed_chapter_unlock(store, ACTIVE_CHARACTER_ID, chapter_id)
-    run_id = store.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=chapter_id)["runId"]
+    seed_chapter_unlock(store, ACTIVE_CHARACTER_UID, chapter_uid)
+    run_id = store.create(
+        character_uid=ACTIVE_CHARACTER_UID, chapter_uid=chapter_uid
+    )["runId"]
 
     persisted = repository.load_run(run_id)
     assert persisted.assessor_version == expected_assessor
     assert persisted.user_id == "local-dev-user"
-    assert persisted.chapter_id == chapter_id
+    assert persisted.character_uid == ACTIVE_CHARACTER_UID
+    assert persisted.chapter_uid == chapter_uid
     assert persisted.carryover_from_run_id is None
 
 
@@ -258,7 +413,7 @@ def test_carryover_after_restart(repository) -> None:
     )
     store1 = RunStore(pipeline_factory=factory, repository=repository)
     ch1_run_id = store1.create(
-        character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH1
+        character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID
     )["runId"]
     for message in _CH1_PASS_MESSAGES:
         store1.send_message(ch1_run_id, message)
@@ -266,7 +421,7 @@ def test_carryover_after_restart(repository) -> None:
 
     store2 = RunStore(pipeline_factory=factory, repository=repository)  # ← 재기동
 
-    options = store2.carryover_options(ACTIVE_CHARACTER_ID, ACTIVE_CH2)
+    options = store2.carryover_options(ACTIVE_CHARACTER_UID, ACTIVE_CH2_UID)
     eligible = {option["runId"]: option for option in options["options"]}
     assert ch1_run_id in eligible
     assert eligible[ch1_run_id]["resultingStage"] == "ACQUAINTANCE"
@@ -274,13 +429,13 @@ def test_carryover_after_restart(repository) -> None:
     assert eligible[ch1_run_id]["turnCount"] == 5
 
     ch2 = store2.create(
-        character_id=ACTIVE_CHARACTER_ID,
-        chapter_id=ACTIVE_CH2,
+        character_uid=ACTIVE_CHARACTER_UID,
+        chapter_uid=ACTIVE_CH2_UID,
         carryover_from_run_id=ch1_run_id,
     )
     assert ch2["debug"]["carryover"] == {
         "fromRunId": ch1_run_id,
-        "priorChapterIds": [ACTIVE_CH1],
+        "priorChapterUids": [str(ACTIVE_CH1_UID)],
     }
     assert ch2["debug"]["questSessionId"] == store2.get(ch1_run_id)["debug"]["questSessionId"]
 
@@ -289,7 +444,7 @@ def test_carryover_after_restart(repository) -> None:
     # 재구성된 archive가 Python 레벨에서 실려 있기만 한 게 아니라 ch2 프롬프트 입력까지
     # 도달해야 한다 — 재수화가 계보를 복원했다는 유일한 실증.
     prior = ch2_pipeline.dialogue_prompt_inputs[0].prior_chapter_transcripts
-    assert [archive.chapter_id for archive in prior] == [ACTIVE_CH1]
+    assert [archive.chapter_uid for archive in prior] == [ACTIVE_CH1_UID]
     assert prior[0].messages[-1].content == _CH1_FINAL_LINE
     assert prior[0].messages[-2].content == _CH1_PROPOSAL
 
@@ -311,29 +466,29 @@ def test_second_carryover_into_an_open_lineage_is_a_domain_error(repository) -> 
     )
     store = RunStore(pipeline_factory=factory, repository=repository)
     ch1_run_id = store.create(
-        character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH1
+        character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID
     )["runId"]
     for message in _CH1_PASS_MESSAGES:
         store.send_message(ch1_run_id, message)
     assert store.send_message(ch1_run_id, _CH1_PROPOSAL)["settlement"]["outcome"] == "PASS"
 
     store.create(
-        character_id=ACTIVE_CHARACTER_ID,
-        chapter_id=ACTIVE_CH2,
+        character_uid=ACTIVE_CHARACTER_UID,
+        chapter_uid=ACTIVE_CH2_UID,
         carryover_from_run_id=ch1_run_id,
     )
 
     # ValueError는 app.py에서 400 BAD_REQUEST다(503이 아니라).
     with pytest.raises(ValueError, match="already has an open run"):
         store.create(
-            character_id=ACTIVE_CHARACTER_ID,
-            chapter_id=ACTIVE_CH2,
+            character_uid=ACTIVE_CHARACTER_UID,
+            chapter_uid=ACTIVE_CH2_UID,
             carryover_from_run_id=ch1_run_id,
         )
 
     # 같은 판정이 목록에도 나타나야 한다 — 화면이 담을 수 없는 선택지를 계속 보여주면
     # 사용자는 실패할 것이 확정된 버튼을 누르게 된다.
-    options = store.carryover_options(ACTIVE_CHARACTER_ID, ACTIVE_CH2)
+    options = store.carryover_options(ACTIVE_CHARACTER_UID, ACTIVE_CH2_UID)
     assert all(option["runId"] != ch1_run_id for option in options["options"])
     reason = next(
         entry["reason"] for entry in options["ineligible"] if entry["runId"] == ch1_run_id
@@ -378,7 +533,7 @@ def test_proposal_without_a_settlement_write_recovers_on_the_next_message(
         repository=flaky,
     )
     run_id = store.create(
-        character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH1
+        character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID
     )["runId"]
     for message in _CH1_PASS_MESSAGES:
         store.send_message(run_id, message)
@@ -418,9 +573,7 @@ def test_finalize_recovers_exhausted_run_after_settlement_write_failure(
     안 된다), 다시 부른 finalize가 같은 커밋 상태에서 정산을 마쳐야 한다.
     """
 
-    from tests.content_contracts import chapter_contract
-
-    turn_limit = chapter_contract(ACTIVE_CHARACTER_ID, ACTIVE_CH1).turn_limit
+    turn_limit = chapter_content(ACTIVE_CHARACTER_UID, ACTIVE_CH1_UID).contract.turn_limit
     pipeline = ScriptedPipeline(
         dialogue_script=[StubDialogue(f"대사 {n}.") for n in range(1, turn_limit + 1)],
         assess_script=[
@@ -435,7 +588,7 @@ def test_finalize_recovers_exhausted_run_after_settlement_write_failure(
         pipeline_factory=ScriptedPipelineFactory(pipeline), repository=flaky
     )
     run_id = store.create(
-        character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH1
+        character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID
     )["runId"]
     for turn_no in range(1, turn_limit + 1):
         store.send_message(run_id, f"메시지 {turn_no}.")
@@ -484,9 +637,7 @@ def test_finalize_recovers_exhausted_run_after_a_barrier_timeout(
     확인하는 것이라, 11번째 임의 메시지로 정산을 유도하던 예전 갈래를 대체한다.
     """
 
-    from tests.content_contracts import chapter_contract
-
-    turn_limit = chapter_contract(ACTIVE_CHARACTER_ID, ACTIVE_CH1).turn_limit
+    turn_limit = chapter_content(ACTIVE_CHARACTER_UID, ACTIVE_CH1_UID).contract.turn_limit
     pipeline = ScriptedPipeline(
         dialogue_script=[StubDialogue(f"대사 {n}.") for n in range(1, turn_limit + 1)],
         assess_script=[
@@ -505,7 +656,7 @@ def test_finalize_recovers_exhausted_run_after_a_barrier_timeout(
         final_barrier_timeout_seconds=0.5,
     )
     run_id = store.create(
-        character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH1
+        character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID
     )["runId"]
     for turn_no in range(1, turn_limit + 1):
         store.send_message(run_id, f"메시지 {turn_no}.")

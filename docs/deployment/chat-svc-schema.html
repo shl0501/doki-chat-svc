@@ -436,7 +436,7 @@
   <div class="shell">
     <aside>
       <p class="doc-id">CHAT-SVC · SCHEMA RATIONALE</p>
-      <p class="aside-src">정본은 <a href="chat-svc-schema.md">md</a>예요. Alembic head는 <code>0015_admin_control_plane</code>.</p>
+      <p class="aside-src">정본은 <a href="chat-svc-schema.md">md</a>예요. Alembic head는 <code>0020_uid_runtime_identity</code>.</p>
       <nav>
         <div class="group">Thesis</div>
         <a href="#thesis">한 줄</a>
@@ -467,7 +467,7 @@
         DDL이랑 싸우면 <code>schema.py</code> / <code>content_schema.py</code>가 이깁니다.
       </p>
       <div class="meta">
-        <span class="chip">head 0015_admin_control_plane</span>
+        <span class="chip">head 0020_uid_runtime_identity</span>
         <span class="chip">schema content + runtime</span>
         <span class="chip">md 정본</span>
       </div>
@@ -497,6 +497,17 @@
         클러스터는 하나인데 스키마는 둘이에요. 가운데 PIN이 둘을 잇습니다.
         이미 열린 대화는 pointer를 안 봐요. 시작할 때 집어 둔 문서를 봐요.
       </p>
+      <div class="callout seal">
+        <strong>0019 runtime 정체성</strong>
+        <code>0020_uid_runtime_identity</code>는 기존 runtime 계보를 비운 뒤 캐릭터와 챕터를
+        <code>character_uid uuid NOT NULL</code> / <code>chapter_uid uuid NOT NULL</code>로 저장해요.
+        slug는 nullable 표시 메타데이터일 뿐 runtime column, 조회 키, index key가 아닙니다.
+      </div>
+      <p>현재 SQLAlchemy runtime metadata의 UID identity signature는 다음과 같습니다.</p>
+      <pre>quest_playthroughs.character_uid UUID NOT NULL
+chapter_runs.chapter_uid UUID NOT NULL
+idx_quest_playthroughs_user_character (user_id, character_uid, status) NON-UNIQUE
+uq_quest_playthroughs_active (user_id, character_uid) UNIQUE WHERE status = 'ACTIVE'</pre>
 
       <h2 id="json">왜 JSON이에요?</h2>
       <p>
@@ -630,8 +641,8 @@ profiles(caps, enabled_loops)</pre>
           <p><code>now() + make_interval(secs =&gt; :n)</code>. SQLAlchemy <code>func.make_interval(secs=…)</code>는 TypeError 납니다. 그래서 <code>_db_now_plus()</code>.</p>
         </article>
         <article>
-          <h3>id는 text</h3>
-          <p><code>run_</code> / <code>gen_</code>를 앱이 찍어요(D0). uuid로 바꾸면 DTO·프론트가 다 움직여서 아직 안 합니다.</p>
+          <h3>opaque id는 text · 정체성은 UUID</h3>
+          <p><code>run_</code> / <code>gen_</code>는 text(D0). 캐릭터·챕터 정체성은 <code>character_uid</code> / <code>chapter_uid</code> UUID라 서로 다른 결정이에요.</p>
         </article>
         <article>
           <h3>본문 TEXT · 여분 JSONB</h3>
@@ -664,15 +675,15 @@ profiles(caps, enabled_loops)</pre>
       <div class="tbl-grid">
         <div class="tbl doc"><p class="sch">content</p><h3>content_kinds / pointer_kinds</h3><p>이런 문서가 있다 / 현재본 pointer를 가질 수 있다. CHECK 문자열을 코드에 안 박아요.</p></div>
         <div class="tbl doc"><p class="sch">content</p><h3>content_definitions</h3><p>봉인한 본문. hash는 sha256 hex. 발행본 고치면 publish가 통째로 멈춤. <code>schema_version</code> 컬럼 없음 — parser가 정본.</p></div>
-        <div class="tbl doc"><p class="sch">content</p><h3>content_pointers</h3><p>지금 서빙. <code>(kind, key)</code>. ACTIVE면 revision 필수, RETIRED면 NULL. 노는 run은 안 봐요.</p></div>
+        <div class="tbl doc"><p class="sch">content</p><h3>content_pointers</h3><p>지금 서빙. <code>(kind, key)</code>. ACTIVE Quest key는 canonical <code>character_uid</code>. slug key는 RETIRED 이력일 뿐이고 누락·중복·변경은 해석이나 정렬에 영향이 없어요.</p></div>
         <div class="tbl doc"><p class="sch">content</p><h3>releases + head + snapshot</h3><p>publish 한 번 = release 하나. 그 순간 사진. head는 singleton=1. 체인은 previous_release_id.</p></div>
         <div class="tbl doc"><p class="sch">content</p><h3>content_pin_slots</h3><p>같은 kind가 한 run에서 여러 역할. pin 키는 kind가 아니라 slot. 모델 config가 세 장이라서요.</p></div>
       </div>
 
       <h2 id="runtime">runtime.*</h2>
       <div class="tbl-grid">
-        <div class="tbl run"><p class="sch">runtime</p><h3>quest_playthroughs</h3><p>유저×캐릭터 계보. 재도전은 여러 줄. ACTIVE는 하나. <code>content_release_id</code>가 다음 장 사진을 고정해요.</p></div>
-        <div class="tbl run"><p class="sch">runtime</p><h3>chapter_runs</h3><p>한 챕터 실행. 오프닝은 턴이 아니라 run pin. 열린 run은 계보당 하나. 턴 CAS는 <code>state_version</code>.</p></div>
+        <div class="tbl run"><p class="sch">runtime</p><h3>quest_playthroughs</h3><p><code>character_uid uuid NOT NULL</code>이 정체성. 재도전은 여러 줄. <code>idx_quest_playthroughs_user_character</code>는 user·UID·status 조회, <code>uq_quest_playthroughs_active</code>는 user·UID의 ACTIVE 하나만 보장해요. character slug identity column/index는 없어요.</p></div>
+        <div class="tbl run"><p class="sch">runtime</p><h3>chapter_runs</h3><p><code>chapter_uid uuid NOT NULL</code>이 정체성이고 chapter slug identity column은 없어요. 오프닝은 턴이 아니라 run pin. 열린 run은 계보당 하나. 턴 CAS는 <code>state_version</code>.</p></div>
         <div class="tbl run"><p class="sch">runtime</p><h3>run_*_pins</h3><p>태어날 때 문서·프롬프트·모델을 고정. bundle 기본값을 추측하지 않아요. assessor만 rule-set 컬럼.</p></div>
         <div class="tbl run"><p class="sch">runtime</p><h3>dialogue_turns</h3><p>정본 대사. NORMAL|FINAL. <code>client_message_id</code>로 재시도. beat는 턴 속성이지 별도 테이블이 아님.</p></div>
         <div class="tbl run"><p class="sch">runtime</p><h3>turn_assessments</h3><p>평가 원본. PK에 assessor_version. 늦게 와도 일단 저장. 반영은 연속 projector만.</p></div>

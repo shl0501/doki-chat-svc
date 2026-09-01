@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from uuid import UUID
 
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
 from relationship_quest_chat.domain.chapter.contract import ChapterContract
@@ -209,6 +210,7 @@ class ChapterRuntime:
         snapshot: ChapterSnapshot,
         *,
         terminal_action_present: bool | None = None,
+        next_chapter_uid: UUID | None = None,
     ) -> ChapterSnapshot:
         """`terminal_action_present` names the terminal action in the general case.
 
@@ -245,6 +247,7 @@ class ChapterRuntime:
             assessed_through_turn=snapshot.assessed_through_turn,
             settlement_cutoff_turn=snapshot.settlement_cutoff_turn,
             proposal_present=terminal_action_present,
+            next_chapter_uid=next_chapter_uid,
         )
         return replace(
             snapshot,

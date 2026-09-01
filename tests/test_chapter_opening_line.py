@@ -2,13 +2,16 @@ from dataclasses import replace
 
 import pytest
 
-from relationship_quest_chat.adapters.http.service import RunStore, opening_line_for
 from relationship_quest_chat.adapters.storage import chapter_assets as chapter_assets_module
 from relationship_quest_chat.application import journey as journey_module
 from relationship_quest_chat.application.errors import SessionCreateFailed
-from relationship_quest_chat.application.run_support import CHAPTER_OPENING_LINE
+from relationship_quest_chat.application.run_support import (
+    CHAPTER_OPENING_LINE,
+    opening_line_for,
+)
 from relationship_quest_chat.domain.prompting.frame import parse_prompt_frame
-from tests.content_contracts import ACTIVE_CH1, ACTIVE_CHARACTER_ID
+from tests.content_contracts import ACTIVE_CH1, ACTIVE_CH1_UID, ACTIVE_CHARACTER_UID
+from tests.support.uid_run_store import UidRunStore as RunStore
 from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
 
 OPENING = {"turnNo": 0, "role": "character", "text": CHAPTER_OPENING_LINE}
@@ -39,8 +42,8 @@ def _resolve_with_frame(frame_revision: str):
     """
     original = journey_module.resolve_quest_chapter
 
-    def resolve(source, quest, chapter_id):
-        content = original(source, quest, chapter_id)
+    def resolve(source, quest, chapter_uid):
+        content = original(source, quest, chapter_uid)
         payload, digest = source.raw("prompt_frame", frame_revision)
         frame = parse_prompt_frame(frame_revision, payload, digest)
         return replace(
@@ -58,8 +61,8 @@ def _resolve_with_frame(frame_revision: str):
 def test_new_session_starts_with_pinned_character_opening() -> None:
     store = _store()
     created = store.create(
-        character_id=ACTIVE_CHARACTER_ID,
-        chapter_id=ACTIVE_CH1,
+        character_uid=ACTIVE_CHARACTER_UID,
+        chapter_uid=ACTIVE_CH1_UID,
         run_id="run_open",
         user_id="user_1",
     )
@@ -89,14 +92,14 @@ def test_generated_opening_mode_rejects_v8_before_run_insert(
         match="^generated opening prompt is unavailable$",
     ):
         store.create(
-            character_id=ACTIVE_CHARACTER_ID,
-            chapter_id=ACTIVE_CH1,
+            character_uid=ACTIVE_CHARACTER_UID,
+            chapter_uid=ACTIVE_CH1_UID,
             run_id="run_v8_rejected",
             user_id="user_1",
         )
 
     assert store._repository.list_runs(
-        user_id="user_1", character_id=ACTIVE_CHARACTER_ID
+        user_id="user_1", character_uid=ACTIVE_CHARACTER_UID
     ) == ()
 
 
@@ -105,8 +108,8 @@ def test_generated_opening_mode_with_v9_creates_empty_turn_zero_session() -> Non
     store = _generated_store()
 
     created = store.create(
-        character_id=ACTIVE_CHARACTER_ID,
-        chapter_id=ACTIVE_CH1,
+        character_uid=ACTIVE_CHARACTER_UID,
+        chapter_uid=ACTIVE_CH1_UID,
         run_id="run_v9_generated",
         user_id="user_1",
     )
@@ -121,8 +124,8 @@ def test_generated_opening_mode_with_v9_creates_empty_turn_zero_session() -> Non
 def test_resumed_session_does_not_duplicate_the_opening() -> None:
     store = _store()
     store.create(
-        character_id=ACTIVE_CHARACTER_ID,
-        chapter_id=ACTIVE_CH1,
+        character_uid=ACTIVE_CHARACTER_UID,
+        chapter_uid=ACTIVE_CH1_UID,
         run_id="run_open",
         user_id="user_1",
     )
@@ -135,8 +138,8 @@ def test_committed_turn_follows_the_opening() -> None:
     """Catch an opening that is dropped when dialogue_turns become non-empty."""
     store = _store()
     store.create(
-        character_id=ACTIVE_CHARACTER_ID,
-        chapter_id=ACTIVE_CH1,
+        character_uid=ACTIVE_CHARACTER_UID,
+        chapter_uid=ACTIVE_CH1_UID,
         run_id="run_open",
         user_id="user_1",
     )

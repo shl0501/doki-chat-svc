@@ -11,7 +11,6 @@ from relationship_quest_chat.application.chapter_runtime import (
 )
 from relationship_quest_chat.domain.chapter.contract import some_date_contract
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome
-from relationship_quest_chat.domain.content.resolvers import resolve_quest, resolve_quest_chapter
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.split import (
@@ -20,6 +19,7 @@ from relationship_quest_chat.domain.prompting.split import (
     FinalDialoguePromptInput,
 )
 
+from relationship_quest_eval.donor_quest import donor_chapter
 from relationship_quest_eval.legacy.split_compiler import (
     SOME_DATE_ASSESSOR_PROMPT_VERSION_V2,
     compiler_for_bundle_legacy,
@@ -39,7 +39,7 @@ from relationship_quest_eval.testing.langfuse_fakes import FakeLangfusePromptCli
 PROJECT_ROOT = repo_root()
 BASELINE_LABEL = "persona-r5-evaluation-baseline"
 CONTRACT = some_date_contract(assets=load_chapter_assets("SOME_DATE_YAJANG"))
-ASSETS = load_chapter_assets(CONTRACT.chapter_id)
+ASSETS = load_chapter_assets(CONTRACT.chapter_key)
 
 
 def _persona():
@@ -52,11 +52,8 @@ def _legacy_compiler(
     **kwargs,
 ):
     source = FileContentSource(PROJECT_ROOT / "data")
-    content = resolve_quest_chapter(
-        source,
-        resolve_quest(source, "han-seoyun-quest-v6"),
-        chapter_id,
-    )
+    assert character_id == "han-seoyun"
+    content = donor_chapter(source, chapter_id, quest_revision="han-seoyun-quest-v6")
     return compiler_for_bundle_legacy(
         content.prompt_bundle, content.prompt_frame, chapter_definition=content.definition, **kwargs
     )
@@ -100,7 +97,7 @@ def test_some_date_fake_sync_is_idempotent_and_all_roles_match_local_wire() -> N
     bindings = gateway.resolve_all(project_root=PROJECT_ROOT, label=BASELINE_LABEL)
     compiler = _legacy_compiler("han-seoyun", "SOME_DATE_YAJANG")
     common = {
-        "chapter_id": CONTRACT.chapter_id,
+        "chapter_key": CONTRACT.chapter_key,
         "scene_key": CONTRACT.scene_key,
         "meeting_context": None,
         "history": _history(),
@@ -192,7 +189,7 @@ def test_some_date_assessor_v2_candidate_binding_round_trips() -> None:
         assessor_prompt_version=SOME_DATE_ASSESSOR_PROMPT_VERSION_V2,
     )
     prompt_input = AssessmentPromptInput(
-        chapter_id=CONTRACT.chapter_id,
+        chapter_key=CONTRACT.chapter_key,
         scene_key=CONTRACT.scene_key,
         meeting_context=None,
         history=_history(),
@@ -240,7 +237,7 @@ def test_some_date_binding_rejects_compiled_hash_or_schema_drift() -> None:
         label=BASELINE_LABEL,
     )[SplitPromptKind.DIALOGUE]
     prompt_input = DialoguePromptInput(
-        chapter_id=CONTRACT.chapter_id,
+        chapter_key=CONTRACT.chapter_key,
         scene_key=CONTRACT.scene_key,
         meeting_context=None,
         history=_history(),

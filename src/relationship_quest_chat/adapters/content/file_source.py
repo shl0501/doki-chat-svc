@@ -49,7 +49,7 @@ KIND_REVISION_FIELDS: dict[str, str] = {
 }
 
 KIND_POINTER_KEY_FIELDS: dict[str, str] = {
-    "quest": "characterId",
+    "quest": "characterUid",
     "chapter_asset": "chapterId",
 }
 
@@ -103,6 +103,8 @@ class FileContentSource:
         for path in sorted(self._directory(kind).glob("*.json")):
             payload, _ = _load_json(path)
             key = payload.get(key_field)
+            if kind == "quest" and payload.get("schemaVersion") != "character-quest-v4":
+                key = payload.get("characterId")
             revision = payload.get(revision_field)
             if not isinstance(key, str) or not isinstance(revision, str):
                 raise ContentSourceError(

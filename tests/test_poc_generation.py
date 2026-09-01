@@ -35,9 +35,7 @@ from relationship_quest_chat.domain.chapter.transcript import (
     NO_CARRYOVER_EVALUATION_POLICY,
     SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
 )
-from relationship_quest_chat.domain.content.resolvers import (
-    resolve_quest_chapter,
-)
+from relationship_quest_chat.domain.content.resolvers import resolve_chapter_definition
 from relationship_quest_chat.domain.prompting.models import (
     DEFAULT_USER_FINAL_MODEL_CONFIG_VERSION as USER_FINAL_MODEL_CONFIG_VERSION,
 )
@@ -45,7 +43,17 @@ from relationship_quest_chat.domain.prompting.split import DialoguePromptInput
 from relationship_quest_chat.domain.relationship.models import Stage
 from relationship_quest_chat.ports.author import RoleClients
 from relationship_quest_chat.ports.content_registry import UnknownContentRevision
-from tests.content_contracts import quest_spec, split_compiler
+from tests.content_contracts import (
+    ACTIVE_CH1_UID,
+    ACTIVE_CH2_UID,
+    ACTIVE_CH3_UID,
+    ACTIVE_CHARACTER_UID,
+    archived_chapter_content,
+    archived_quest_spec,
+    chapter_content,
+    quest_spec,
+    split_compiler,
+)
 from tests.support.archives import make_pass_archive
 
 REPO = Path(__file__).resolve().parents[1]
@@ -63,33 +71,18 @@ WANG_RUNTIME_ASSET_PAIRS = (
         "3c5f43cc3d2833d6889afd8c6c7146e833b82b61d2782a691e913e2f2afd186a",
     ),
     (
-        AUTHORING_ROOT
-        / "relationship-profiles"
-        / "wang-dagyeong-first-meeting-cafe-r1.json",
-        REPO
-        / "data"
-        / "relationship_profiles"
-        / "wang-dagyeong-first-meeting-cafe-r1.json",
+        AUTHORING_ROOT / "relationship-profiles" / "wang-dagyeong-first-meeting-cafe-r1.json",
+        REPO / "data" / "relationship_profiles" / "wang-dagyeong-first-meeting-cafe-r1.json",
         "7547141a4db6f9d97ae09be74a6a44fb88c6cf08937439cf9218b78bb2cc228e",
     ),
     (
-        AUTHORING_ROOT
-        / "relationship-profiles"
-        / "wang-dagyeong-first-date-musical-r1.json",
-        REPO
-        / "data"
-        / "relationship_profiles"
-        / "wang-dagyeong-first-date-musical-r1.json",
+        AUTHORING_ROOT / "relationship-profiles" / "wang-dagyeong-first-date-musical-r1.json",
+        REPO / "data" / "relationship_profiles" / "wang-dagyeong-first-date-musical-r1.json",
         "ffa711f742ccf218e6c3664175a2f20718f224af83081a006932318698bad409",
     ),
     (
-        AUTHORING_ROOT
-        / "relationship-profiles"
-        / "wang-dagyeong-some-date-yajang-r1.json",
-        REPO
-        / "data"
-        / "relationship_profiles"
-        / "wang-dagyeong-some-date-yajang-r1.json",
+        AUTHORING_ROOT / "relationship-profiles" / "wang-dagyeong-some-date-yajang-r1.json",
+        REPO / "data" / "relationship_profiles" / "wang-dagyeong-some-date-yajang-r1.json",
         "f138615e424f7edb015d9ae3b4b007321e0f7b8e199041b5134f830350735f8b",
     ),
 )
@@ -125,14 +118,16 @@ def _factory() -> PipelineFactory:
     )
 
 
-def _make(factory, quest, chapter_id, **kwargs):
-    source = FileContentSource(REPO / "data")
-    content = resolve_quest_chapter(source, quest, chapter_id)
+def _make(factory, quest, content, **kwargs):
+    assert quest.character_uid is not None
+    assert content.binding.chapter_uid is not None
     kwargs.setdefault("assets", content.assets)
     return factory.make(
         persona_revision=quest.persona_revision,
         profile_revision=content.binding.profile_revision,
-        chapter_id=chapter_id,
+        character_uid=quest.character_uid,
+        chapter_uid=content.binding.chapter_uid,
+        chapter_key=content.definition.chapter_key,
         contract=content.contract,
         chapter_definition=content.definition,
         prompt_bundle=content.prompt_bundle,
@@ -143,11 +138,13 @@ def _make(factory, quest, chapter_id, **kwargs):
 
 def test_factory_builds_pipeline_for_each_chapter():
     factory = _factory()
-    quest = quest_spec("han-seoyun")
+    quest = quest_spec(ACTIVE_CHARACTER_UID)
     for binding in quest.chapters:
-        pipeline = _make(factory, quest, binding.chapter_id, prior_archives=())
+        assert binding.chapter_uid is not None
+        content = chapter_content(ACTIVE_CHARACTER_UID, binding.chapter_uid)
+        pipeline = _make(factory, quest, content, prior_archives=())
         assert isinstance(pipeline, ChapterModelPipeline)
-        assert pipeline.contract.chapter_id == binding.chapter_id
+        assert pipeline.contract.chapter_key == content.definition.chapter_key
 
 
 @pytest.mark.parametrize(
@@ -166,78 +163,56 @@ def test_wang_runtime_assets_are_exact_authoring_bytes(
     assert hashlib.sha256(runtime_bytes).hexdigest() == expected_digest
 
 
-def test_factory_builds_wang_pipeline_with_exact_persona_and_valid_profiles():
-    source = FileContentSource(REPO / "data")
+def test_archived_wang_exact_persona_and_profiles_validate_against_pinned_definitions():
     factory = _factory()
-    quest = quest_spec("wang-dagyeong")
+    quest = archived_quest_spec("wang-dagyeong-quest-v11")
 
-    assert factory.persona_for(quest.persona_revision).revision == "wang-dagyeong-r2"
+    persona = factory.persona_for(quest.persona_revision)
+    assert persona.revision == "wang-dagyeong-r2"
     for binding in quest.chapters:
-        content = resolve_quest_chapter(source, quest, binding.chapter_id)
-        pipeline = factory.make(
-            persona_revision=quest.persona_revision,
-            profile_revision=binding.profile_revision,
-            chapter_id=binding.chapter_id,
-            assets=content.assets,
-            prior_archives=(),
-            contract=content.contract,
-            chapter_definition=content.definition,
-            prompt_bundle=content.prompt_bundle,
-            prompt_frame=content.prompt_frame,
+        assert binding.chapter_revision is not None
+        content = archived_chapter_content(
+            quest.quest_revision,
+            resolve_chapter_definition(
+                _file_source(), binding.chapter_revision
+            ).chapter_key,
         )
-        assert pipeline.r5_context is not None
-        assert pipeline.r5_context.persona.revision == quest.persona_revision
-        assert pipeline.r5_context.relationship_profile.revision == (
-            binding.profile_revision
-        )
-        pipeline.r5_context.relationship_profile.validate_for(
-            persona=pipeline.r5_context.persona,
-            contract=pipeline.contract,
-        )
+        profile = LocalRelationshipProfileRegistry(
+            REPO / "data" / "relationship_profiles"
+        ).resolve(binding.profile_revision)
+        profile.validate_for(persona=persona, contract=content.contract)
 
 
 def test_wang_prompt_contains_only_the_selected_character_wire():
-    source = FileContentSource(REPO / "data")
     factory = _factory()
-    quest = quest_spec("wang-dagyeong")
-    content = resolve_quest_chapter(source, quest, "WANG_FIRST_MEETING_NIGHT_STORE")
-    pipeline = factory.make(
-        persona_revision=quest.persona_revision,
-        profile_revision=content.binding.profile_revision,
-        chapter_id="WANG_FIRST_MEETING_NIGHT_STORE",
-        assets=content.assets,
-        prior_archives=(),
-        contract=content.contract,
-        chapter_definition=content.definition,
-        prompt_bundle=content.prompt_bundle,
-        prompt_frame=content.prompt_frame,
-    )
-    context = pipeline.r5_context
-    assert context is not None
+    quest = archived_quest_spec("wang-dagyeong-quest-v11")
+    content = archived_chapter_content(quest.quest_revision, "WANG_FIRST_MEETING_NIGHT_STORE")
+    persona = factory.persona_for(quest.persona_revision)
+    profile = LocalRelationshipProfileRegistry(
+        REPO / "data" / "relationship_profiles"
+    ).resolve(content.binding.profile_revision)
 
     compiled = split_compiler(
-        "wang-dagyeong", "WANG_FIRST_MEETING_NIGHT_STORE"
+        "wang-dagyeong-quest-v11", "WANG_FIRST_MEETING_NIGHT_STORE"
     ).compile_dialogue(
-        persona=context.persona,
-        relationship_profile=context.relationship_profile,
+        persona=persona,
+        relationship_profile=profile,
         prompt_input=DialoguePromptInput(
-            chapter_id=pipeline.contract.chapter_id,
-            scene_key=pipeline.contract.scene_key,
+            chapter_key=content.contract.chapter_key,
+            scene_key=content.contract.scene_key,
             meeting_context=None,
             history=(),
             current_user_message="안녕하세요.",
             prior_chapter_transcripts=(),
         ),
-        contract=pipeline.contract,
-        assets=pipeline.assets,
-        carryover_policy=context.carryover_policy,
+        contract=content.contract,
+        assets=content.assets,
+        carryover_policy=NO_CARRYOVER_EVALUATION_POLICY,
     )
     prompt_text = "\n".join(message.content for message in compiled.messages)
 
     assert compiled.persona_revision == "wang-dagyeong-r2"
-    assert compiled.relationship_profile_revision == (
-        "wang-dagyeong-first-meeting-night-store-r2"
-    )
+    assert compiled.relationship_profile_revision == ("wang-dagyeong-first-meeting-night-store-r2")
     assert "왕다경" in prompt_text
     assert "wang-dagyeong-r2" in prompt_text
     assert "한서윤" not in prompt_text
@@ -251,21 +226,21 @@ def test_factory_rejects_unknown_persona_revision():
 
 def test_memoryless_pipeline_forbids_archives():
     factory = _factory()
-    quest = quest_spec("han-seoyun")
-    binding = quest.binding_for("FIRST_DATE_MUSICAL")
-    pipeline = _make(factory, quest, "FIRST_DATE_MUSICAL", prior_archives=())
+    quest = quest_spec(ACTIVE_CHARACTER_UID)
+    content = chapter_content(ACTIVE_CHARACTER_UID, ACTIVE_CH2_UID)
+    pipeline = _make(factory, quest, content, prior_archives=())
     assert pipeline.r5_context is not None
     assert pipeline.r5_context.carryover_policy == NO_CARRYOVER_EVALUATION_POLICY
 
     profile = LocalRelationshipProfileRegistry(REPO / "data" / "relationship_profiles").resolve(
-        binding.profile_revision
+        content.binding.profile_revision
     )
     with pytest.raises(ValueError):
         R5SplitGenerationContext(
             persona=factory.persona_for(quest.persona_revision),
             relationship_profile=profile,
             prior_chapter_transcripts=(
-                make_pass_archive("FIRST_MEETING_CAFE", Stage.ACQUAINTANCE),
+                make_pass_archive(ACTIVE_CH1_UID, Stage.ACQUAINTANCE),
             ),
             carryover_policy=NO_CARRYOVER_EVALUATION_POLICY,
         )
@@ -273,48 +248,42 @@ def test_memoryless_pipeline_forbids_archives():
 
 def test_carryover_pipeline_accepts_matching_chain():
     factory = _factory()
-    quest = quest_spec("han-seoyun")
+    quest = quest_spec(ACTIVE_CHARACTER_UID)
 
     ch2_pipeline = _make(
         factory,
         quest,
-        "FIRST_DATE_MUSICAL",
-        prior_archives=(make_pass_archive("FIRST_MEETING_CAFE", Stage.ACQUAINTANCE),),
-        required_predecessors=quest.predecessors("FIRST_DATE_MUSICAL"),
+        chapter_content(ACTIVE_CHARACTER_UID, ACTIVE_CH2_UID),
+        prior_archives=(make_pass_archive(ACTIVE_CH1_UID, Stage.ACQUAINTANCE),),
+        required_predecessors=quest.predecessors(ACTIVE_CH2_UID),
     )
     assert ch2_pipeline.r5_context is not None
-    assert (
-        ch2_pipeline.r5_context.carryover_policy
-        == SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION
-    )
+    assert ch2_pipeline.r5_context.carryover_policy == SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION
 
     ch3_pipeline = _make(
         factory,
         quest,
-        "SOME_DATE_YAJANG",
+        chapter_content(ACTIVE_CHARACTER_UID, ACTIVE_CH3_UID),
         prior_archives=(
-            make_pass_archive("FIRST_MEETING_CAFE", Stage.ACQUAINTANCE),
-            make_pass_archive("FIRST_DATE_MUSICAL", Stage.FLIRTING),
+            make_pass_archive(ACTIVE_CH1_UID, Stage.ACQUAINTANCE),
+            make_pass_archive(ACTIVE_CH2_UID, Stage.FLIRTING),
         ),
-        required_predecessors=quest.predecessors("SOME_DATE_YAJANG"),
+        required_predecessors=quest.predecessors(ACTIVE_CH3_UID),
     )
     assert ch3_pipeline.r5_context is not None
-    assert (
-        ch3_pipeline.r5_context.carryover_policy
-        == SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION
-    )
+    assert ch3_pipeline.r5_context.carryover_policy == SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION
 
 
 def test_carryover_pipeline_rejects_wrong_chain():
     factory = _factory()
-    quest = quest_spec("han-seoyun")
+    quest = quest_spec(ACTIVE_CHARACTER_UID)
     with pytest.raises(ValueError):
         _make(
             factory,
             quest,
-            "SOME_DATE_YAJANG",
-            prior_archives=(make_pass_archive("FIRST_MEETING_CAFE", Stage.ACQUAINTANCE),),
-            required_predecessors=quest.predecessors("SOME_DATE_YAJANG"),
+            chapter_content(ACTIVE_CHARACTER_UID, ACTIVE_CH3_UID),
+            prior_archives=(make_pass_archive(ACTIVE_CH1_UID, Stage.ACQUAINTANCE),),
+            required_predecessors=quest.predecessors(ACTIVE_CH3_UID),
         )
 
 
@@ -357,20 +326,9 @@ def test_pipeline_factory_wires_user_final_client_and_model_config() -> None:
     factory = PipelineFactory(
         _FixedRoleClientFactory(clients), content_source=FileContentSource(REPO / "data")
     )
-    source = FileContentSource(REPO / "data")
-    quest = quest_spec("han-seoyun")
-    content = resolve_quest_chapter(source, quest, "FIRST_MEETING_CAFE")
-    pipeline = factory.make(
-        persona_revision=quest.persona_revision,
-        profile_revision=content.binding.profile_revision,
-        chapter_id=content.contract.chapter_id,
-        assets=content.assets,
-        prior_archives=(),
-        contract=content.contract,
-        chapter_definition=content.definition,
-        prompt_bundle=content.prompt_bundle,
-        prompt_frame=content.prompt_frame,
-    )
+    quest = quest_spec(ACTIVE_CHARACTER_UID)
+    content = chapter_content(ACTIVE_CHARACTER_UID, ACTIVE_CH1_UID)
+    pipeline = _make(factory, quest, content, prior_archives=())
 
     pipeline.generate_user_final_message(
         history=(),

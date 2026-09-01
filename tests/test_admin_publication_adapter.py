@@ -4,6 +4,7 @@ import json
 from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
+from uuid import UUID
 
 import pytest
 import sqlalchemy as sa
@@ -55,6 +56,12 @@ THIRD_CHARACTER = TemplateCharacterIds(
         "fixture-task6-third-first-date-asset-r1",
         "fixture-task6-third-some-date-asset-r1",
     ),
+    character_uid=UUID("70000000-0000-4000-8000-000000000001"),
+    chapter_uids=(
+        UUID("70000000-0000-4000-8000-000000000101"),
+        UUID("70000000-0000-4000-8000-000000000102"),
+        UUID("70000000-0000-4000-8000-000000000103"),
+    ),
 )
 
 FOURTH_CHARACTER = TemplateCharacterIds(
@@ -81,16 +88,22 @@ FOURTH_CHARACTER = TemplateCharacterIds(
         "fixture-task6-fourth-first-date-asset-r1",
         "fixture-task6-fourth-some-date-asset-r1",
     ),
+    character_uid=UUID("80000000-0000-4000-8000-000000000001"),
+    chapter_uids=(
+        UUID("80000000-0000-4000-8000-000000000101"),
+        UUID("80000000-0000-4000-8000-000000000102"),
+        UUID("80000000-0000-4000-8000-000000000103"),
+    ),
 )
 
 
-def retire_quest_pointer(data_dir: Path, character_id: str) -> None:
+def retire_quest_pointer(data_dir: Path, pointer_key: str) -> None:
     manifest_path = data_dir / "pointers" / "content-pointers-v1.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     manifest["pointers"].append(
         {
             "kind": "quest",
-            "key": character_id,
+            "key": pointer_key,
             "state": "RETIRED",
             "revision": None,
         }
@@ -289,7 +302,7 @@ def test_reconcile_successor_identifies_an_exact_but_superseded_release(
         expected_release_id=first.release_id,
     )
     later_tree = materialize_character_pack_template(tmp_path / "fourth", ids=FOURTH_CHARACTER)
-    retire_quest_pointer(later_tree, THIRD_CHARACTER.character_id)
+    retire_quest_pointer(later_tree, str(THIRD_CHARACTER.character_uid))
     publish(
         data_dir=later_tree,
         engine=pg_content_clean,

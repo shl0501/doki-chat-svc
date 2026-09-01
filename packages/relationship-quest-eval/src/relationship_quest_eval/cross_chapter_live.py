@@ -23,12 +23,13 @@ from relationship_quest_chat.domain.chapter.transcript import (
     ChapterDialogueArchive,
     build_successful_chapter_archive,
 )
-from relationship_quest_chat.domain.content.resolvers import (
-    resolve_quest_chapter,
-)
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.relationship.models import Stage
 
+from relationship_quest_eval.chapter_identity import (
+    EvaluationChapterDialogueArchive,
+    evaluation_chapter_uid,
+)
 from relationship_quest_eval.cross_chapter_journey import (
     CrossChapterJourney,
     CrossChapterJourneySnapshot,
@@ -37,7 +38,7 @@ from relationship_quest_eval.cross_chapter_journey import (
     JourneyExpectation,
     JourneySourceDataset,
 )
-from relationship_quest_eval.donor_quest import han_seoyun_quest
+from relationship_quest_eval.donor_quest import donor_chapter
 from relationship_quest_eval.first_date_chapter_live import (
     FirstDateChapterLiveEvaluationRunner,
 )
@@ -74,9 +75,7 @@ class CrossChapterLiveEvaluationError(ValueError):
 
 def _published_prompt_versions(project_root: Path, chapter_id: str) -> dict[str, str]:
     source = FileContentSource(project_root / "data")
-    bundle = resolve_quest_chapter(
-        source, han_seoyun_quest(source), chapter_id
-    ).prompt_bundle
+    bundle = donor_chapter(source, chapter_id).prompt_bundle
     return {
         "DIALOGUE": bundle.dialogue.prompt_version,
         "ASSESSOR": bundle.assessment.prompt_version,
@@ -86,9 +85,7 @@ def _published_prompt_versions(project_root: Path, chapter_id: str) -> dict[str,
 
 def _published_model_config_versions(project_root: Path, chapter_id: str) -> dict[str, str]:
     source = FileContentSource(project_root / "data")
-    bundle = resolve_quest_chapter(
-        source, han_seoyun_quest(source), chapter_id
-    ).prompt_bundle
+    bundle = donor_chapter(source, chapter_id).prompt_bundle
     return {
         "DIALOGUE": bundle.dialogue.model_config_revision,
         "ASSESSOR": bundle.assessment.model_config_revision,
@@ -190,6 +187,25 @@ AttemptRuntimeFactory = Callable[[CrossChapterAttemptRequest], AttemptRuntime]
 ArchiveBuilder = Callable[[ChapterSnapshot, str], ChapterDialogueArchive]
 
 
+def build_evaluation_chapter_archive(
+    terminal: ChapterSnapshot,
+    quest_session_id: str,
+) -> ChapterDialogueArchive:
+    archive = build_successful_chapter_archive(
+        terminal,
+        quest_session_id,
+        chapter_uid=evaluation_chapter_uid(terminal.contract.chapter_key),
+    )
+    return EvaluationChapterDialogueArchive(
+        schema_version=archive.schema_version,
+        quest_session_id=archive.quest_session_id,
+        run_id=archive.run_id,
+        chapter_uid=archive.chapter_uid,
+        resulting_stage=archive.resulting_stage,
+        messages=archive.messages,
+    )
+
+
 class CrossChapterLiveEvaluationRunner:
     """Orchestrate repository journeys through the shared per-chapter live runner.
 
@@ -207,7 +223,7 @@ class CrossChapterLiveEvaluationRunner:
         experiment_arm: ExperimentArm,
         attempt_runtime_factory: AttemptRuntimeFactory,
         output_directory: Path,
-        archive_builder: ArchiveBuilder = build_successful_chapter_archive,
+        archive_builder: ArchiveBuilder = build_evaluation_chapter_archive,
         source_snapshots: Mapping[str, Any] | None = None,
     ) -> None:
         if experiment_arm.arm not in {"baseline", "candidate"}:
@@ -354,11 +370,10 @@ class CrossChapterLiveEvaluationRunner:
                             f"PASS attempt has no target stage: {attempt.attempt_id}"
                         )
                     if self._transcript_policy_version == "successful-chapter-transcript-v1":
-                        canonical_archive = build_successful_chapter_archive(
-                            terminal,
-                            quest_session_id,
+                        canonical_archive = build_evaluation_chapter_archive(
+                            terminal, quest_session_id
                         )
-                        if self._archive_builder is not build_successful_chapter_archive:
+                        if self._archive_builder is not build_evaluation_chapter_archive:
                             observed_archive = self._archive_builder(terminal, quest_session_id)
                             if observed_archive != canonical_archive:
                                 raise CrossChapterLiveEvaluationError(
@@ -500,7 +515,7 @@ class CrossChapterLiveEvaluationRunner:
                 raise CrossChapterLiveEvaluationError(
                     "candidate attempt must reuse the exact prior archive tuple"
                 )
-            if generation_context.relationship_profile.chapter_id != request.chapter.chapter_id:
+            if generation_context.relationship_profile.chapter_key != request.chapter.chapter_id:
                 raise CrossChapterLiveEvaluationError(
                     "candidate relationship profile differs from attempt chapter"
                 )
@@ -527,7 +542,7 @@ class CrossChapterLiveEvaluationRunner:
         outcome: SplitChapterLiveEvaluationOutcome,
         request: CrossChapterAttemptRequest,
     ) -> None:
-        if outcome.terminal_snapshot.contract.chapter_id != request.chapter.chapter_id:
+        if outcome.terminal_snapshot.contract.chapter_key != request.chapter.chapter_id:
             raise CrossChapterLiveEvaluationError(
                 "live outcome chapter differs from journey chapter"
             )

@@ -15,7 +15,6 @@ from dataclasses import dataclass
 
 import pytest
 
-from relationship_quest_chat.adapters.http.service import RunStore
 from relationship_quest_chat.adapters.storage.in_memory import (
     InMemoryChapterRunRepository,
 )
@@ -46,12 +45,16 @@ from relationship_quest_chat.ports.chapter_run_repository import ChapterReposito
 from tests.chapter_unlock import seed_chapter_unlock
 from tests.content_contracts import (
     ACTIVE_CH1,
+    ACTIVE_CH1_UID,
     ACTIVE_CH2,
+    ACTIVE_CH2_UID,
     ACTIVE_CH3,
-    ACTIVE_CHARACTER_ID,
-    chapter_contract,
+    ACTIVE_CH3_UID,
+    ACTIVE_CHARACTER_UID,
+    chapter_content,
     quest_spec,
 )
+from tests.support.uid_run_store import UidRunStore as RunStore
 
 
 @dataclass(frozen=True, slots=True)
@@ -173,7 +176,9 @@ class ScriptedPipelineFactory:
         *,
         persona_revision: str,
         profile_revision: str,
-        chapter_id: str,
+        character_uid,
+        chapter_uid,
+        chapter_key: str,
         assets,
         prior_archives: tuple,
         contract=None,
@@ -186,7 +191,9 @@ class ScriptedPipelineFactory:
             {
                 "persona_revision": persona_revision,
                 "profile_revision": profile_revision,
-                "chapter_id": chapter_id,
+                "character_uid": character_uid,
+                "chapter_uid": chapter_uid,
+                "chapter_key": chapter_key,
                 "assets": assets,
                 "prior_archives": prior_archives,
                 "contract": contract,
@@ -195,10 +202,10 @@ class ScriptedPipelineFactory:
                 "prompt_frame": prompt_frame,
             }
         )
-        if chapter_id in self._by_chapter:
-            return self._by_chapter[chapter_id]
+        if chapter_key in self._by_chapter:
+            return self._by_chapter[chapter_key]
         if self._default_pipeline is None:
-            raise AssertionError(f"no scripted pipeline registered for {chapter_id}")
+            raise AssertionError(f"no scripted pipeline registered for {chapter_key}")
         return self._default_pipeline
 
 
@@ -306,7 +313,7 @@ def test_normal_turn_commits_generated_dialogue() -> None:
         assess_script=[StubAssessment(simple_assessment())],
     )
     store = RunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
-    run = store.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH1)
+    run = store.create(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID)
 
     dto = store.send_message(run["runId"], "오늘 날씨가 참 좋네요.")
 
@@ -333,7 +340,7 @@ def test_dialogue_failure_leaves_state_unchanged() -> None:
         assess_script=[StubAssessment(simple_assessment())],
     )
     store = RunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
-    run = store.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH1)
+    run = store.create(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID)
     run_id = run["runId"]
 
     with pytest.raises(GenerationFailure) as excinfo:
@@ -362,7 +369,7 @@ def test_dialogue_transport_error_leaves_state_unchanged_and_recovers_on_retry()
         assess_script=[StubAssessment(simple_assessment())],
     )
     store = RunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
-    run = store.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH1)
+    run = store.create(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID)
     run_id = run["runId"]
 
     with pytest.raises(GenerationFailure) as excinfo:
@@ -395,7 +402,7 @@ def test_assessment_failure_then_retry_on_next_send() -> None:
         ],
     )
     store = RunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
-    run = store.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH1)
+    run = store.create(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID)
     run_id = run["runId"]
 
     with pytest.raises(GenerationFailure) as excinfo:
@@ -440,7 +447,7 @@ def test_assessment_transport_error_then_retry_on_next_send() -> None:
         ],
     )
     store = RunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
-    run = store.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH1)
+    run = store.create(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID)
     run_id = run["runId"]
 
     with pytest.raises(GenerationFailure) as excinfo:
@@ -512,7 +519,7 @@ def test_assessment_persistence_failure_does_not_claim_the_turn_is_unchanged() -
     store = RunStore(
         pipeline_factory=ScriptedPipelineFactory(pipeline), repository=repository
     )
-    run = store.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH1)
+    run = store.create(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID)
     run_id = run["runId"]
 
     with pytest.raises(GenerationFailure) as excinfo:
@@ -543,7 +550,7 @@ def test_assessment_failure_on_last_turn_is_retried_without_settling() -> None:
     the retry itself settles nothing. The caller's own new message is then rejected
     (input closed at exhaustion), and the run stays RESOLVING until finalize."""
 
-    turn_limit = chapter_contract(ACTIVE_CHARACTER_ID, ACTIVE_CH1).turn_limit
+    turn_limit = chapter_content(ACTIVE_CHARACTER_UID, ACTIVE_CH1_UID).contract.turn_limit
     dialogue_script: list[object] = [StubDialogue(f"대사 {n}.") for n in range(1, turn_limit + 1)]
     assess_script: list[object] = [
         StubAssessment(simple_assessment("RESPECTFUL_CURIOSITY", RelationshipAxis.FAMILIARITY))
@@ -555,7 +562,7 @@ def test_assessment_failure_on_last_turn_is_retried_without_settling() -> None:
     )
     pipeline = ScriptedPipeline(dialogue_script=dialogue_script, assess_script=assess_script)
     store = RunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
-    run = store.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH1)
+    run = store.create(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID)
     run_id = run["runId"]
 
     for n in range(1, turn_limit):
@@ -592,7 +599,7 @@ def test_assessment_transport_error_on_last_turn_is_retried_without_settling() -
     assessment up — that projection is what `/finalize` judges — while settling
     nothing itself. The run stays RESOLVING and unsettled until finalize."""
 
-    turn_limit = chapter_contract(ACTIVE_CHARACTER_ID, ACTIVE_CH1).turn_limit
+    turn_limit = chapter_content(ACTIVE_CHARACTER_UID, ACTIVE_CH1_UID).contract.turn_limit
 
     dialogue_script: list[object] = [StubDialogue(f"대사 {n}.") for n in range(1, turn_limit + 1)]
     assess_script: list[object] = [
@@ -605,7 +612,7 @@ def test_assessment_transport_error_on_last_turn_is_retried_without_settling() -
     )
     pipeline = ScriptedPipeline(dialogue_script=dialogue_script, assess_script=assess_script)
     store = RunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
-    run = store.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH1)
+    run = store.create(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID)
     run_id = run["runId"]
 
     for n in range(1, turn_limit):
@@ -657,7 +664,7 @@ def test_prior_archives_flow_into_prompt_input() -> None:
     )
     store = RunStore(pipeline_factory=factory)
 
-    ch1 = store.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH1)
+    ch1 = store.create(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID)
     for message in _CH1_PASS_MESSAGES:
         store.send_message(ch1["runId"], message)
     assert store.send_message(ch1["runId"], _CH1_PASS_PROPOSAL)["settlement"]["outcome"] == (
@@ -665,8 +672,8 @@ def test_prior_archives_flow_into_prompt_input() -> None:
     )
 
     ch2 = store.create(
-        character_id=ACTIVE_CHARACTER_ID,
-        chapter_id=ACTIVE_CH2,
+        character_uid=ACTIVE_CHARACTER_UID,
+        chapter_uid=ACTIVE_CH2_UID,
         carryover_from_run_id=ch1["runId"],
     )
     ch2_rec = store._runs[ch2["runId"]]
@@ -689,7 +696,7 @@ def test_meeting_context_unspecified_defaults_to_chance_encounter() -> None:
         assess_script=[StubAssessment(simple_assessment())],
     )
     store = RunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
-    run = store.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH1)
+    run = store.create(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID)
 
     store.send_message(run["runId"], "안녕하세요.")
 
@@ -707,8 +714,8 @@ def test_meeting_context_explicit_value_maps_one_to_one() -> None:
     )
     store = RunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
     run = store.create(
-        character_id=ACTIVE_CHARACTER_ID,
-        chapter_id=ACTIVE_CH1,
+        character_uid=ACTIVE_CHARACTER_UID,
+        chapter_uid=ACTIVE_CH1_UID,
         meeting_context="ARRANGED_INTRODUCTION",
     )
 
@@ -727,8 +734,8 @@ def test_meeting_context_invalid_string_raises_at_create() -> None:
 
     with pytest.raises(ValueError):
         store.create(
-            character_id=ACTIVE_CHARACTER_ID,
-            chapter_id=ACTIVE_CH1,
+            character_uid=ACTIVE_CHARACTER_UID,
+            chapter_uid=ACTIVE_CH1_UID,
             meeting_context="NOT_A_REAL_CONTEXT",
         )
 
@@ -752,14 +759,16 @@ def test_meeting_context_is_none_for_ch2_and_ch3() -> None:
     )
     store = RunStore(pipeline_factory=factory)
 
-    seed_chapter_unlock(store, ACTIVE_CHARACTER_ID, ACTIVE_CH2)
-    ch2 = store.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH2)
+    seed_chapter_unlock(store, ACTIVE_CHARACTER_UID, ACTIVE_CH2_UID)
+    ch2 = store.create(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH2_UID)
     # A user/character now has one canonical ACTIVE playthrough. Keep this focused
     # prompt-wiring test independent by opening ch3 as another owner rather than
     # creating a second concurrent lineage for the same owner.
-    seed_chapter_unlock(store, ACTIVE_CHARACTER_ID, ACTIVE_CH3, user_id="ch3-user")
+    seed_chapter_unlock(store, ACTIVE_CHARACTER_UID, ACTIVE_CH3_UID, user_id="ch3-user")
     ch3 = store.create(
-        character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH3, user_id="ch3-user"
+        character_uid=ACTIVE_CHARACTER_UID,
+        chapter_uid=ACTIVE_CH3_UID,
+        user_id="ch3-user",
     )
 
     store.send_message(ch2["runId"], "오늘 즐거웠어요.")
@@ -793,8 +802,8 @@ def test_ch2_fifth_turn_uses_the_same_dialogue_path_after_an_option_selection() 
     store = RunStore(
         pipeline_factory=ScriptedPipelineFactory(by_chapter={ACTIVE_CH2: pipeline})
     )
-    seed_chapter_unlock(store, ACTIVE_CHARACTER_ID, ACTIVE_CH2)
-    run = store.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH2)
+    seed_chapter_unlock(store, ACTIVE_CHARACTER_UID, ACTIVE_CH2_UID)
+    run = store.create(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH2_UID)
     run_id = run["runId"]
 
     store.send_message(run_id, "메시지 1입니다.")
@@ -841,7 +850,7 @@ def test_product_message_path_keeps_terminal_sounding_text_as_streamed_chat() ->
         assess_script=[StubAssessment(simple_assessment())],
     )
     store = RunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
-    run = store.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH1)
+    run = store.create(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID)
     sentences: list[str] = []
 
     dto = store.send_message(
@@ -869,7 +878,7 @@ def test_one_click_finalize_settles_from_the_ordinary_transcript_alone() -> None
         assess_script=list(_CH1_PASS_ASSESS_SCRIPT),
     )
     store = RunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
-    run = store.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH1)
+    run = store.create(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID)
     for message in _CH1_PASS_MESSAGES:
         store.send_message(run["runId"], message)
 
@@ -901,7 +910,7 @@ def test_final_pass_uses_engine_pinned_act() -> None:
         final_script=[StubDialogue("좋아요. 작품이랑 일정은 맞춰 봐요.")],
     )
     store = RunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
-    run = store.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH1)
+    run = store.create(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID)
     run_id = run["runId"]
     for message in _CH1_PASS_MESSAGES:
         store.send_message(run_id, message)
@@ -910,7 +919,7 @@ def test_final_pass_uses_engine_pinned_act() -> None:
 
     assert dto["settlement"]["outcome"] == "PASS"
     assert dto["settlement"]["requiredCharacterAct"] == "ACCEPT_WITH_CONDITION"
-    assert dto["unlockedChapterId"] == ACTIVE_CH2
+    assert dto["unlockedChapterUid"] == str(ACTIVE_CH2_UID)
     assert dto["characterDialogue"] == "좋아요. 작품이랑 일정은 맞춰 봐요."
 
     assert len(pipeline.final_prompt_inputs) == 1
@@ -934,7 +943,7 @@ def test_final_dialogue_failure_is_retryable() -> None:
         ],
     )
     store = RunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
-    run = store.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH1)
+    run = store.create(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID)
     run_id = run["runId"]
     for message in _CH1_PASS_MESSAGES:
         store.send_message(run_id, message)
@@ -980,7 +989,7 @@ def test_final_dialogue_transport_error_is_retryable() -> None:
         ],
     )
     store = RunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
-    run = store.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH1)
+    run = store.create(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID)
     run_id = run["runId"]
     for message in _CH1_PASS_MESSAGES:
         store.send_message(run_id, message)
@@ -1049,8 +1058,8 @@ def test_ch2_real_pass_final_completes_with_engine_pinned_act() -> None:
     store = RunStore(
         pipeline_factory=ScriptedPipelineFactory(by_chapter={ACTIVE_CH2: pipeline})
     )
-    seed_chapter_unlock(store, ACTIVE_CHARACTER_ID, ACTIVE_CH2)
-    run = store.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH2)
+    seed_chapter_unlock(store, ACTIVE_CHARACTER_UID, ACTIVE_CH2_UID)
+    run = store.create(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH2_UID)
     run_id = run["runId"]
 
     # 5 normal turns, then the confirmation
@@ -1067,7 +1076,7 @@ def test_ch2_real_pass_final_completes_with_engine_pinned_act() -> None:
 
     # 확인 라우터는 저작된 표시 이름을 그대로 읽는다 — 발화도 활성 캐릭터 이름에서
     # 파생해야 "다른 캐릭터 이름이라 NORMAL_CHAT으로 샜다"가 아니라 라우팅 자체를 본다.
-    given_name = quest_spec(ACTIVE_CHARACTER_ID).display_name[1:]
+    given_name = quest_spec(ACTIVE_CHARACTER_UID).display_name[1:]
     dto = store.send_message(run_id, f"{given_name} 씨가 좋아요. 앞으로 더 자주 봐요.")
 
     assert dto["settlement"]["outcome"] == "PASS"
@@ -1093,7 +1102,7 @@ def test_dialogue_prompt_input_carries_pipeline_factory_user_display_name() -> N
     store = RunStore(
         pipeline_factory=ScriptedPipelineFactory(pipeline, user_display_name="차성우")
     )
-    run = store.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH1)
+    run = store.create(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID)
 
     store.send_message(run["runId"], "안녕하세요.")
 
@@ -1109,7 +1118,7 @@ def test_dialogue_prompt_input_user_display_name_is_none_when_factory_has_none()
         assess_script=[StubAssessment(simple_assessment())],
     )
     store = RunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
-    run = store.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH1)
+    run = store.create(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID)
 
     store.send_message(run["runId"], "안녕하세요.")
 
@@ -1125,7 +1134,7 @@ def test_final_prompt_input_carries_pipeline_factory_user_display_name() -> None
     store = RunStore(
         pipeline_factory=ScriptedPipelineFactory(pipeline, user_display_name="차성우")
     )
-    run = store.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH1)
+    run = store.create(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID)
     run_id = run["runId"]
     for message in _CH1_PASS_MESSAGES:
         store.send_message(run_id, message)

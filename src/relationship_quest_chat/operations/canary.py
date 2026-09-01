@@ -15,6 +15,7 @@ from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
+from uuid import UUID
 
 from relationship_quest_chat.application.safety import (
     DEFAULT_SAFETY_POLICY,
@@ -36,6 +37,8 @@ from relationship_quest_chat.ports.author import (
 GENERATION_DRAIN_SECONDS = 120.0
 ASSESSMENT_DRAIN_SECONDS = 300.0
 POLL_SECONDS = 1.0
+LOAD_CANARY_CHARACTER_UID = UUID("c6fca6ba-406f-4ec2-a3dd-9677f7215dfe")
+LOAD_CANARY_CHAPTER_UID = UUID("74d2ca6b-83b0-4cc4-94c2-5d61e0962166")
 MAX_JSON_BYTES = 256 * 1024
 MAX_SSE_LINE_BYTES = 64 * 1024
 
@@ -186,9 +189,7 @@ class _BudgetedRoleClient:
                 raise CanaryError("WALL_TIME_BUDGET_EXCEEDED")
         self._counter.claim()
 
-    def complete_structured(
-        self, request: StructuredAuthorRequest
-    ) -> StructuredAuthorCompletion:
+    def complete_structured(self, request: StructuredAuthorRequest) -> StructuredAuthorCompletion:
         self._claim()
         return self._delegate.complete_structured(request)
 
@@ -596,10 +597,10 @@ def _wait_for_queue(
         sleep(min(POLL_SECONDS, max(0.0, deadline - clock())))
 
 
-def _chapter_exists(catalog: Mapping[str, Any], chapter_id: str) -> bool:
+def _chapter_exists(catalog: Mapping[str, Any], chapter_uid: UUID) -> bool:
     chapters = catalog.get("chapters")
     return isinstance(chapters, list) and any(
-        isinstance(item, dict) and item.get("chapterId") == chapter_id for item in chapters
+        isinstance(item, dict) and item.get("chapterUid") == str(chapter_uid) for item in chapters
     )
 
 
@@ -616,8 +617,8 @@ def run_provider_canary(
     *,
     base_url: str,
     internal_token: str,
-    character_id: str,
-    chapter_id: str,
+    character_uid: UUID,
+    chapter_uid: UUID,
     message: str,
     environ: Mapping[str, str],
     budget: CanaryBudget = PROVIDER_BUDGET,
@@ -632,24 +633,21 @@ def run_provider_canary(
     started = clock()
     client = _BoundedHttpClient(base_url, internal_token, budget, clock=clock)
     baseline = _operations(client)
-    if any(
-        queue.pending or queue.failed
-        for queue in (baseline.generation, baseline.assessment)
-    ):
+    if any(queue.pending or queue.failed for queue in (baseline.generation, baseline.assessment)):
         raise CanaryError("CANARY_NOT_QUIESCENT")
     user_id = "provider-canary-user-1"
     catalog = client.json(
         "GET",
-        f"/v1/characters/{quote(character_id, safe='')}",
+        f"/v1/characters/{quote(str(character_uid), safe='')}",
         user_id=user_id,
     )
-    if not _chapter_exists(catalog, chapter_id):
+    if not _chapter_exists(catalog, chapter_uid):
         raise CanaryError("CHAPTER_NOT_AVAILABLE")
     opened = client.json(
         "POST",
         (
-            f"/v1/me/characters/{quote(character_id, safe='')}/chapters/"
-            f"{quote(chapter_id, safe='')}/session"
+            f"/v1/me/characters/{quote(str(character_uid), safe='')}/chapters/"
+            f"{quote(str(chapter_uid), safe='')}/session"
         ),
         body={},
         user_id=user_id,
@@ -679,7 +677,7 @@ def run_provider_canary(
             deadline=client.deadline,
             clock=clock,
             user_id=user_id,
-            character_id=character_id,
+            character_uid=character_uid,
         )
     _ensure_before_deadline(deadline=client.deadline, clock=clock)
     if drain_result.output_blocked:
@@ -749,7 +747,10 @@ def _load_scenario(
     message_id = f"load-canary-{nonce}-message-{index:02d}"
     opened = client.json(
         "POST",
-        "/v1/me/characters/wang-dagyeong/chapters/WANG_FIRST_MEETING_NIGHT_STORE/session",
+        (
+            f"/v1/me/characters/{LOAD_CANARY_CHARACTER_UID}/chapters/"
+            f"{LOAD_CANARY_CHAPTER_UID}/session"
+        ),
         body={},
         user_id=user_id,
         headers={"Idempotency-Key": session_key},
@@ -803,11 +804,7 @@ def run_load_smoke(
 ) -> CanaryResult:
     """Run the fixed deterministic 20-run, concurrency-four HTTP smoke."""
 
-    if (
-        budget.concurrency != 4
-        or budget.max_provider_calls != 0
-        or budget.max_seconds > 300
-    ):
+    if budget.concurrency != 4 or budget.max_provider_calls != 0 or budget.max_seconds > 300:
         raise CanaryError("LOAD_BUDGET_INVALID")
     started = clock()
     nonce = secrets.token_hex(8)
@@ -898,7 +895,7 @@ def _drain_provider_workers(
     deadline: float,
     clock: Callable[[], float],
     user_id: str,
-    character_id: str,
+    character_uid: UUID,
 ) -> _WorkerDrainResult:
     """Construct both real workers in-process with retries disabled and one-slot batches."""
 
@@ -933,9 +930,7 @@ def _drain_provider_workers(
             clock=clock,
         )
         pipeline = PipelineFactory(role_clients, content_source=source)
-        before_runs = repository.list_runs(
-            user_id=user_id, character_id=character_id
-        )
+        before_runs = repository.list_runs(user_id=user_id, character_uid=character_uid)
         if len(before_runs) != 1 or not before_runs[0].content_revisions:
             raise CanaryError("DURABLE_RUN_INVALID")
         initial_pins = dict(before_runs[0].content_revisions)
@@ -952,9 +947,7 @@ def _drain_provider_workers(
             poll_seconds=settings.worker_poll_seconds,
             text_only_beta=True,
             safety_policy=recording_safety,
-            generated_session_opening_enabled=(
-                settings.generated_session_opening_enabled
-            ),
+            generated_session_opening_enabled=(settings.generated_session_opening_enabled),
         )
         _ensure_before_deadline(deadline=deadline, clock=clock)
         if generation.run_once() != 1:
@@ -982,9 +975,7 @@ def _drain_provider_workers(
         if role_clients.deadline_exceeded:
             raise CanaryError("WALL_TIME_BUDGET_EXCEEDED")
         _ensure_before_deadline(deadline=deadline, clock=clock)
-        runs = repository.list_runs(
-            user_id=user_id, character_id=character_id
-        )
+        runs = repository.list_runs(user_id=user_id, character_uid=character_uid)
         if len(runs) != 1:
             raise CanaryError("DURABLE_RUN_INVALID")
         persisted = runs[0]

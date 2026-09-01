@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 from dataclasses import dataclass, field
 from typing import Any
+from uuid import UUID
 
 from relationship_quest_chat.application.chapter_generation import ChapterModelPipeline
 from relationship_quest_chat.application.chapter_runtime import ChapterSnapshot
@@ -23,6 +24,7 @@ from relationship_quest_chat.domain.prompting.bundles import SplitPromptBundle
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
 from relationship_quest_chat.domain.prompting.split import r5_prompt_version_for
+from relationship_quest_chat.domain.quest.models import QuestSpec
 from relationship_quest_chat.domain.relationship.models import RelationshipState
 from relationship_quest_chat.domain.turn_output import GenerationJob, public_generation_status
 
@@ -140,15 +142,17 @@ class PendingAssessment:
 class RunRecord:
     """A process-local handle over one persisted run.
 
-    Everything here is either rebuilt from `character_id`/`chapter_id` (pipeline,
+    Everything here is either rebuilt from canonical UIDs plus `chapter_key` (pipeline,
     persona), reconstructed from the repository (snapshot, lineage archives), or
     deliberately not persisted (`prev_axes`). Losing the whole dict costs nothing but
     a rebuild — `_record` re-creates any entry from `repository.load_run`.
     """
 
     run_id: str
-    character_id: str
-    chapter_id: str
+    character_uid: UUID
+    chapter_uid: UUID
+    chapter_key: str
+    quest: QuestSpec
     quest_session_id: str
     # Authoritative copy lives in the repository; this field is the value loaded for
     # the current request, advanced in step with each successful port write.
@@ -159,6 +163,8 @@ class RunRecord:
     pipeline: ChapterModelPipeline | None
     persona: PersonaSpecV5
     meeting_context: MeetingContext | None
+    character_slug: str | None = None
+    chapter_slug: str | None = None
     # The run's owner, as persisted in `chapter_runs.user_id`. Held here so the
     # process-local cache can be filtered by owner too — `_record`'s fallback and
     # `_records_for` both read `_runs` directly, and without this a second user could be
@@ -186,6 +192,14 @@ class RunRecord:
     # lets routing/final dialogue use the same pinned activity and prompt bundle.
     chapter_content: ResolvedChapterContent | None = None
     character_display_name: str | None = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.character_uid, UUID):
+            raise TypeError("character_uid must be a UUID")
+        if not isinstance(self.chapter_uid, UUID):
+            raise TypeError("chapter_uid must be a UUID")
+        if not self.chapter_key.strip():
+            raise ValueError("chapter_key must not be empty")
 
     @property
     def pending_final(self) -> bool:
@@ -215,7 +229,7 @@ class RunRecord:
         )
 
 
-def opening_line_for(chapter_id: str) -> str:
+def opening_line_for(chapter_key: str) -> str:
     """Session-start greeting for a chapter.
 
     Every living chapter uses the shared greeting. Chapter-specific copy belongs
@@ -223,7 +237,7 @@ def opening_line_for(chapter_id: str) -> str:
     Python module registry.
     """
 
-    del chapter_id
+    del chapter_key
     return CHAPTER_OPENING_LINE
 
 
@@ -262,7 +276,7 @@ def archive_digest(archive: ChapterDialogueArchive) -> str:
     the chapter id and message count make a stale key impossible to hide.
     """
 
-    return f"{archive.run_id}:{archive.chapter_id}:{len(archive.messages)}"
+    return f"{archive.run_id}:{archive.chapter_uid}:{len(archive.messages)}"
 
 
 def prompt_version_pins(
@@ -362,16 +376,22 @@ def generation_payload(job: GenerationJob) -> dict[str, str]:
 
 
 def session_run_id(
-    *, user_id: str, character_id: str, chapter_id: str, idempotency_key: str
+    *, user_id: str, character_uid: UUID, chapter_uid: UUID, idempotency_key: str
 ) -> str:
     """Stable opaque aggregate id for a durable session-open command replay."""
 
-    material = "\x1f".join((user_id, character_id, chapter_id, idempotency_key))
+    if not isinstance(character_uid, UUID):
+        raise TypeError("character_uid must be a UUID")
+    if not isinstance(chapter_uid, UUID):
+        raise TypeError("chapter_uid must be a UUID")
+    material = "\x1f".join(
+        (user_id, str(character_uid), str(chapter_uid), idempotency_key)
+    )
     return f"run_{hashlib.sha256(material.encode('utf-8')).hexdigest()[:24]}"
 
 
 def resolve_meeting_context(
-    chapter_id: str,
+    chapter_key: str,
     raw: str | None,
     *,
     authored_contexts: tuple[tuple[str, str], ...] | None = None,
@@ -392,7 +412,7 @@ def resolve_meeting_context(
         if raw not in dict(authored_contexts):
             raise BadRequest(f"unknown meetingContext: {raw}")
         return MeetingContext(raw)
-    if chapter_id != "FIRST_MEETING_CAFE":
+    if chapter_key != "FIRST_MEETING_CAFE":
         return None
     if raw is None:
         return MeetingContext.CHANCE_ENCOUNTER
@@ -491,12 +511,12 @@ _RESPONSE_CONTEXTS_BY_CHAPTER: dict[str, dict[ObjectiveAct, str]] = {
 
 
 def response_context(
-    chapter_id: str,
+    chapter_key: str,
     settlement: FinalSettlementDecision,
     chapter_content: ResolvedChapterContent | None = None,
 ) -> str:
     """Chapter-aware response-context resolver — dispatches to the chapter's own
-    verbatim-copied dict by `chapter_id`. A single ch1-only dict cannot serve every
+    verbatim-copied dict by authored `chapter_key`. A single ch1-only dict cannot serve every
     chapter: ch2/ch3's `pass_act` is `ACCEPT`, which does not exist in ch1's
     ACCEPT_WITH_CONDITION/DEFER/DECLINE dict and would `KeyError`."""
     if chapter_content is not None:
@@ -504,7 +524,7 @@ def response_context(
         return chapter_content.prompt_bundle.final_dialogue.response_context_for(
             settlement.required_character_act.value
         )
-    return _RESPONSE_CONTEXTS_BY_CHAPTER[chapter_id][settlement.required_character_act]
+    return _RESPONSE_CONTEXTS_BY_CHAPTER[chapter_key][settlement.required_character_act]
 
 
 # Underscore aliases so moved method bodies keep the original local names.

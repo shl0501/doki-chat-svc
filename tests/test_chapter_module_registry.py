@@ -55,10 +55,10 @@ def test_every_module_builds_its_own_contract() -> None:
     for chapter_id in chapter_module_ids():
         module = chapter_module(chapter_id)
         assert isinstance(module, ChapterModule)
-        assert module.chapter_id == chapter_id
+        assert module.chapter_key == chapter_id
         assert module.contract_factory(
             assets=load_chapter_assets(chapter_id)
-        ).chapter_id == chapter_id
+        ).chapter_key == chapter_id
 
 
 def test_turn_limit_and_entry_stage_literals_match_the_contract() -> None:
@@ -145,7 +145,7 @@ def test_contract_factory_accepts_the_assets_keyword_for_every_module() -> None:
 
     injected = ChapterPromptAssets(
         chapter_asset_id="injected-context-v1",
-        chapter_id="INJECTED_CHAPTER",
+        chapter_key="INJECTED_CHAPTER",
         scene_facts=("주입된 장면 사실",),
         relationship_canon=("주입된 관계 정본",),
         activity_candidates=(),
@@ -153,7 +153,7 @@ def test_contract_factory_accepts_the_assets_keyword_for_every_module() -> None:
 
     for chapter_id in chapter_module_ids():
         contract = chapter_module(chapter_id).contract_factory(assets=injected)
-        assert contract.chapter_id == chapter_id
+        assert contract.chapter_key == chapter_id
 
 
 def test_unknown_chapter_id_raises_unknown_chapter_module() -> None:

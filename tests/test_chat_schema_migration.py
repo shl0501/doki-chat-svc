@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from uuid import UUID
+
 import pytest
 import sqlalchemy as sa
 
@@ -62,9 +64,38 @@ def test_canonical_active_playthrough_index_exists(pg_engine) -> None:
         )
     }
     assert indexes["uq_quest_playthroughs_active"]["unique"] is True
+    assert indexes["uq_quest_playthroughs_active"]["column_names"] == [
+        "user_id",
+        "character_uid",
+    ]
     assert "status = 'ACTIVE'" in indexes["uq_quest_playthroughs_active"][
         "dialect_options"
     ]["postgresql_where"]
+
+    lookup = indexes["idx_quest_playthroughs_user_character"]
+    assert lookup["column_names"] == ["user_id", "character_uid", "status"]
+
+
+def test_runtime_identity_columns_are_native_non_null_uuids(pg_engine) -> None:
+    inspector = sa.inspect(pg_engine)
+    playthrough_columns = {
+        column["name"]: column
+        for column in inspector.get_columns("quest_playthroughs", schema="runtime")
+    }
+    run_columns = {
+        column["name"]: column
+        for column in inspector.get_columns("chapter_runs", schema="runtime")
+    }
+
+    assert "character_id" not in playthrough_columns
+    assert playthrough_columns["character_uid"]["nullable"] is False
+    assert str(playthrough_columns["character_uid"]["type"]) == "UUID"
+    assert playthrough_columns["character_uid"]["type"].as_uuid is True
+
+    assert "chapter_id" not in run_columns
+    assert run_columns["chapter_uid"]["nullable"] is False
+    assert str(run_columns["chapter_uid"]["type"]) == "UUID"
+    assert run_columns["chapter_uid"]["type"].as_uuid is True
 
 
 def test_playthrough_completion_timestamp_check_exists(pg_engine) -> None:
@@ -125,19 +156,25 @@ def test_postgres_accepts_abandoned_and_rejects_aborted(pg_clean) -> None:
         conn.execute(
             sa.text(
                 "INSERT INTO runtime.quest_playthroughs "
-                "(id, user_id, character_id, content_release_id) "
-                "VALUES ('playthrough-status', 'user', 'character', :release_id)"
+                "(id, user_id, character_uid, content_release_id) "
+                "VALUES ('playthrough-status', 'user', :character_uid, :release_id)"
             ),
-            {"release_id": release_id},
+            {
+                "character_uid": UUID("11111111-1111-4111-8111-111111111111"),
+                "release_id": release_id,
+            },
         )
         conn.execute(
             sa.text(
                 "INSERT INTO runtime.chapter_runs "
-                "(id, playthrough_id, content_release_id, chapter_id) "
-                "VALUES ('run_abandoned_status', 'playthrough-status', "
-                ":release_id, 'FIRST_MEETING_CAFE')"
+                "(id, playthrough_id, content_release_id, chapter_uid) "
+                "VALUES ('run_abandoned_status', 'playthrough-status', :release_id, "
+                ":chapter_uid)"
             ),
-            {"release_id": release_id},
+            {
+                "chapter_uid": UUID("21111111-1111-4111-8111-111111111111"),
+                "release_id": release_id,
+            },
         )
         conn.execute(
             sa.text("UPDATE runtime.chapter_runs SET status = 'ABANDONED' WHERE id = :id"),

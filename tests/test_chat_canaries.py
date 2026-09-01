@@ -13,6 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
+from uuid import UUID
 
 import pytest
 
@@ -34,9 +35,15 @@ from relationship_quest_chat.ports.author import (
     TextAuthorCompletion,
 )
 from scripts import chat_load_smoke, chat_provider_canary
+from tests.content_contracts import (
+    ACTIVE_CH1_UID,
+    ACTIVE_CHARACTER_UID,
+    chapter_content,
+    quest_spec,
+)
 
-CHARACTER = "wang-dagyeong"
-CHAPTER = "WANG_FIRST_MEETING_NIGHT_STORE"
+CHARACTER = ACTIVE_CHARACTER_UID
+CHAPTER = ACTIVE_CH1_UID
 MESSAGE = "여기 자주 와?"
 INTERNAL_TOKEN = "internal-test-token"
 
@@ -53,8 +60,8 @@ class _RequestRecord:
 class _StubState:
     failure: str | None = None
     operations_pending: str | None = None
-    character: str = CHARACTER
-    chapter: str = CHAPTER
+    character: str = str(CHARACTER)
+    chapter: str = str(CHAPTER)
     omit_debug: bool = False
     duplicate_resends: bool = False
     requests: list[_RequestRecord] = field(default_factory=list)
@@ -120,13 +127,13 @@ class _StubHandler(BaseHTTPRequestHandler):
                 self._json(
                     200,
                     {
-                        "characterId": state.character,
-                        "chapters": [{"chapterId": state.chapter, "number": 1}],
+                        "characterUid": state.character,
+                        "chapters": [{"chapterUid": state.chapter, "number": 1}],
                     },
                 )
                 return
-            if request.path.startswith(
-                f"/v1/me/characters/{state.character}/chapters/{state.chapter}/"
+            if request.path == (
+                f"/v1/me/characters/{state.character}/chapters/{state.chapter}/session"
             ):
                 if state.failure == "session-5xx" and not state.failed_once:
                     state.failed_once = True
@@ -152,9 +159,7 @@ class _StubHandler(BaseHTTPRequestHandler):
             if request.path.endswith("/events"):
                 with state.lock:
                     advance = (
-                        state.terminal_clock_advance
-                        if not state.terminal_clock_advanced
-                        else None
+                        state.terminal_clock_advance if not state.terminal_clock_advanced else None
                     )
                     state.terminal_clock_advanced = True
                 if advance is not None:
@@ -169,10 +174,7 @@ class _StubHandler(BaseHTTPRequestHandler):
             if request.path.startswith("/v1/runs/"):
                 run_id = request.path.split("/")[3]
                 used = (
-                    2
-                    if state.duplicate_resends
-                    and state.message_posts.get(run_id, 0) > 1
-                    else 1
+                    2 if state.duplicate_resends and state.message_posts.get(run_id, 0) > 1 else 1
                 )
                 payload: dict[str, object] = {
                     "runId": run_id,
@@ -242,8 +244,8 @@ def _server(
     *,
     failure: str | None = None,
     operations_pending: str | None = None,
-    character: str = CHARACTER,
-    chapter: str = CHAPTER,
+    character: UUID = CHARACTER,
+    chapter: UUID = CHAPTER,
     omit_debug: bool = False,
     duplicate_resends: bool = False,
     terminal_clock_advance: Callable[[float], None] | None = None,
@@ -252,8 +254,8 @@ def _server(
     state = _StubState(
         failure=failure,
         operations_pending=operations_pending,
-        character=character,
-        chapter=chapter,
+        character=str(character),
+        chapter=str(chapter),
         omit_debug=omit_debug,
         duplicate_resends=duplicate_resends,
         terminal_clock_advance=terminal_clock_advance,
@@ -301,10 +303,13 @@ def test_provider_canary_refuses_without_both_opt_ins_before_http() -> None:
         assert chat_provider_canary.main([], environ=_provider_env(base_url)) == (
             chat_provider_canary.EXIT_REFUSED
         )
-        assert chat_provider_canary.main(
-            ["--confirm-live-provider"],
-            environ={**_provider_env(base_url), "RQC_DEPLOY_ENV": "production"},
-        ) == chat_provider_canary.EXIT_REFUSED
+        assert (
+            chat_provider_canary.main(
+                ["--confirm-live-provider"],
+                environ={**_provider_env(base_url), "RQC_DEPLOY_ENV": "production"},
+            )
+            == chat_provider_canary.EXIT_REFUSED
+        )
 
     assert state.requests == []
 
@@ -397,13 +402,11 @@ def test_provider_canary_runs_one_turn_without_tts_and_uses_bounded_snapshot() -
         result = run_provider_canary(
             base_url=base_url,
             internal_token=INTERNAL_TOKEN,
-            character_id=CHARACTER,
-            chapter_id=CHAPTER,
+            character_uid=CHARACTER,
+            chapter_uid=CHAPTER,
             message=MESSAGE,
             environ=_provider_env(base_url),
-            worker_drain=lambda _environ, max_calls, **_kwargs: _drain_result(
-                min(2, max_calls)
-            ),
+            worker_drain=lambda _environ, max_calls, **_kwargs: _drain_result(min(2, max_calls)),
         )
 
     assert result.runs == 1
@@ -420,9 +423,49 @@ def test_provider_canary_runs_one_turn_without_tts_and_uses_bounded_snapshot() -
     }
     operations = [item for item in state.requests if item.path == "/internal/operations"]
     assert len(operations) >= 2
-    assert all(
-        item.headers["x-rqc-internal-token"] == INTERNAL_TOKEN for item in operations
-    )
+    assert all(item.headers["x-rqc-internal-token"] == INTERNAL_TOKEN for item in operations)
+
+
+@pytest.mark.parametrize(
+    "session_path",
+    [
+        "/v1/me/characters//chapters//session",
+        f"/v1/me/characters/{CHAPTER}/chapters/{CHARACTER}/session",
+        (
+            "/v1/me/characters/31111111-1111-4111-8111-111111111111/chapters/"
+            "41111111-1111-4111-8111-111111111111/session"
+        ),
+    ],
+    ids=["omitted-uids", "swapped-uids", "wrong-uids"],
+)
+def test_provider_canary_fixture_rejects_inexact_selected_session_path(
+    monkeypatch: pytest.MonkeyPatch,
+    session_path: str,
+) -> None:
+    original_json = canary_module._BoundedHttpClient.json
+
+    def mutate_session_path(self, method, path, **kwargs):
+        if method == "POST" and path.endswith("/session"):
+            path = session_path
+        return original_json(self, method, path, **kwargs)
+
+    monkeypatch.setattr(canary_module._BoundedHttpClient, "json", mutate_session_path)
+
+    with (
+        _server() as (base_url, _state),
+        pytest.raises(CanaryError, match="HTTP_ERROR"),
+    ):
+        run_provider_canary(
+            base_url=base_url,
+            internal_token=INTERNAL_TOKEN,
+            character_uid=CHARACTER,
+            chapter_uid=CHAPTER,
+            message=MESSAGE,
+            environ=_provider_env(base_url),
+            worker_drain=lambda _environ, max_calls, **_kwargs: _drain_result(
+                min(2, max_calls)
+            ),
+        )
 
 
 def test_provider_canary_offline_path_constructs_both_real_workers(monkeypatch) -> None:
@@ -433,9 +476,11 @@ def test_provider_canary_offline_path_constructs_both_real_workers(monkeypatch) 
     from relationship_quest_chat.adapters.storage.in_memory import InMemoryChapterRunRepository
     from relationship_quest_chat.adapters.storage.postgres import engine as engine_module
     from relationship_quest_chat.adapters.storage.postgres import repository as repository_module
+    from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
     from relationship_quest_chat.assessment_worker.loop import AssessmentWorker
     from relationship_quest_chat.chat_generation_worker.loop import GenerationWorker
-    from tests.test_split_run_repository_contract import _created
+    from relationship_quest_chat.domain.relationship.models import RelationshipState
+    from tests.test_split_run_repository_contract import _new_run
 
     constructed: list[type[object]] = []
     generation_options: list[dict[str, object]] = []
@@ -456,11 +501,29 @@ def test_provider_canary_offline_path_constructs_both_real_workers(monkeypatch) 
 
     source = FileContentSource(Path(__file__).resolve().parents[1] / "data")
     repository = InMemoryChapterRunRepository(content_source=source)
-    _created(
-        repository,
+    quest = quest_spec(CHARACTER)
+    chapter = chapter_content(CHARACTER, CHAPTER)
+    snapshot = ChapterRuntime().start(
         "run_1",
-        user_id="user_run_1",
-        meeting_context="ARRANGED_INTRODUCTION",
+        contract=chapter.contract,
+        initial_state=RelationshipState(stage=chapter.contract.entry_stage),
+        assets=chapter.assets,
+    )
+    repository.create_run(
+        _new_run(
+            "run_1",
+            user_id="user_run_1",
+            character_uid=CHARACTER,
+            chapter_uid=CHAPTER,
+            meeting_context="ARRANGED_INTRODUCTION",
+            content_revisions={
+                "quest": quest.quest_revision,
+                "persona": quest.persona_revision,
+                "relationship_profile": chapter.binding.profile_revision,
+                **chapter.content_revisions,
+            },
+        ),
+        initial_snapshot=snapshot,
     )
     repository.enqueue_generation("run_1", "message-run-1", "안녕", tts_client_id=None)
     disposed: list[bool] = []
@@ -504,7 +567,7 @@ def test_provider_canary_offline_path_constructs_both_real_workers(monkeypatch) 
         deadline=10.0,
         clock=lambda: 0.0,
         user_id="user_run_1",
-        character_id="han-seoyun",
+        character_uid=CHARACTER,
     )
 
     assert constructed == [GenerationWorker, AssessmentWorker]
@@ -517,14 +580,15 @@ def test_provider_canary_offline_path_constructs_both_real_workers(monkeypatch) 
 
 def test_provider_canary_enforces_request_ceiling_before_next_request() -> None:
     budget = CanaryBudget(max_requests=1, max_provider_calls=4, max_seconds=180, concurrency=1)
-    with _server() as (base_url, state), pytest.raises(
-        CanaryError, match="REQUEST_BUDGET_EXCEEDED"
+    with (
+        _server() as (base_url, state),
+        pytest.raises(CanaryError, match="REQUEST_BUDGET_EXCEEDED"),
     ):
         run_provider_canary(
             base_url=base_url,
             internal_token=INTERNAL_TOKEN,
-            character_id=CHARACTER,
-            chapter_id=CHAPTER,
+            character_uid=CHARACTER,
+            chapter_uid=CHAPTER,
             message=MESSAGE,
             environ=_provider_env(base_url),
             budget=budget,
@@ -606,14 +670,15 @@ def test_provider_worker_drain_receives_and_cannot_outlive_absolute_deadline() -
         clock.now = 181.0
         return _drain_result()
 
-    with _server() as (base_url, _state), pytest.raises(
-        CanaryError, match="WALL_TIME_BUDGET_EXCEEDED"
+    with (
+        _server() as (base_url, _state),
+        pytest.raises(CanaryError, match="WALL_TIME_BUDGET_EXCEEDED"),
     ):
         run_provider_canary(
             base_url=base_url,
             internal_token=INTERNAL_TOKEN,
-            character_id=CHARACTER,
-            chapter_id=CHAPTER,
+            character_uid=CHARACTER,
+            chapter_uid=CHAPTER,
             message=MESSAGE,
             environ=_provider_env(base_url),
             worker_drain=drain,
@@ -628,14 +693,15 @@ def test_provider_worker_drain_receives_and_cannot_outlive_absolute_deadline() -
 def test_provider_canary_enforces_180_second_wall_deadline() -> None:
     clock = _ManualClock()
     budget = CanaryBudget(max_requests=512, max_provider_calls=4, max_seconds=180, concurrency=1)
-    with _server(operations_pending="assessment") as (base_url, _state), pytest.raises(
-        CanaryError, match="WALL_TIME_BUDGET_EXCEEDED"
+    with (
+        _server(operations_pending="assessment") as (base_url, _state),
+        pytest.raises(CanaryError, match="WALL_TIME_BUDGET_EXCEEDED"),
     ):
         run_provider_canary(
             base_url=base_url,
             internal_token=INTERNAL_TOKEN,
-            character_id=CHARACTER,
-            chapter_id=CHAPTER,
+            character_uid=CHARACTER,
+            chapter_uid=CHAPTER,
             message=MESSAGE,
             environ=_provider_env(base_url),
             budget=budget,
@@ -670,8 +736,8 @@ def test_provider_worker_logs_are_suppressed_and_logger_state_is_restored(
         run_provider_canary(
             base_url=base_url,
             internal_token=INTERNAL_TOKEN,
-            character_id=CHARACTER,
-            chapter_id=CHAPTER,
+            character_uid=CHARACTER,
+            chapter_uid=CHAPTER,
             message=MESSAGE,
             environ=_provider_env(base_url),
             worker_drain=leaking_drain,
@@ -694,8 +760,8 @@ def test_provider_worker_logs_are_suppressed_and_logger_state_is_restored(
 
 
 def test_provider_threads_selected_character_into_worker_durability_checks() -> None:
-    selected_character = "review-character"
-    selected_chapter = "REVIEW_FIRST_CHAPTER"
+    selected_character = UUID("31111111-1111-4111-8111-111111111111")
+    selected_chapter = UUID("41111111-1111-4111-8111-111111111111")
     seen: dict[str, object] = {}
 
     def drain(_environ, _max_calls, **kwargs):
@@ -706,31 +772,30 @@ def test_provider_threads_selected_character_into_worker_durability_checks() -> 
         run_provider_canary(
             base_url=base_url,
             internal_token=INTERNAL_TOKEN,
-            character_id=selected_character,
-            chapter_id=selected_chapter,
+            character_uid=selected_character,
+            chapter_uid=selected_chapter,
             message=MESSAGE,
             environ=_provider_env(base_url),
             worker_drain=drain,
         )
 
-    assert seen["character_id"] == selected_character
+    assert seen["character_uid"] == selected_character
     assert seen["user_id"] == "provider-canary-user-1"
 
 
 def test_provider_fails_when_original_generated_output_was_safety_blocked() -> None:
-    with _server() as (base_url, _state), pytest.raises(
-        CanaryError, match="SAFETY_OUTCOME_INVALID"
+    with (
+        _server() as (base_url, _state),
+        pytest.raises(CanaryError, match="SAFETY_OUTCOME_INVALID"),
     ):
         run_provider_canary(
             base_url=base_url,
             internal_token=INTERNAL_TOKEN,
-            character_id=CHARACTER,
-            chapter_id=CHAPTER,
+            character_uid=CHARACTER,
+            chapter_uid=CHAPTER,
             message=MESSAGE,
             environ=_provider_env(base_url),
-            worker_drain=lambda _environ, _max_calls, **_kwargs: _drain_result(
-                output_blocked=True
-            ),
+            worker_drain=lambda _environ, _max_calls, **_kwargs: _drain_result(output_blocked=True),
         )
 
 
@@ -798,9 +863,9 @@ def test_provider_parent_passes_request_over_stdin_and_validates_success(
         [
             "--confirm-live-provider",
             "--character",
-            "selected-character",
+            str(CHARACTER),
             "--chapter",
-            "SELECTED_CHAPTER",
+            str(CHAPTER),
             "--message",
             MESSAGE,
         ],
@@ -812,13 +877,13 @@ def test_provider_parent_passes_request_over_stdin_and_validates_success(
     assert command == (sys.executable, str(Path(chat_provider_canary.__file__).resolve()))
     assert all(
         value not in " ".join(command)
-        for value in (MESSAGE, INTERNAL_TOKEN, "postgresql", "selected-character")
+        for value in (MESSAGE, INTERNAL_TOKEN, "postgresql", str(CHARACTER))
     )
     request = json.loads(seen["request"])
     assert request == {
         "confirmLiveProvider": True,
-        "character": "selected-character",
-        "chapter": "SELECTED_CHAPTER",
+        "character": str(CHARACTER),
+        "chapter": str(CHAPTER),
         "message": MESSAGE,
     }
     assert status == 0
@@ -886,9 +951,7 @@ def test_provider_parent_discards_unvalidated_child_output(monkeypatch, capsys) 
     assert "raw-provider-body" not in output.err
 
 
-def test_provider_parent_rejects_unrecognized_bounded_error_code(
-    monkeypatch, capsys
-) -> None:
+def test_provider_parent_rejects_unrecognized_bounded_error_code(monkeypatch, capsys) -> None:
     monkeypatch.setattr(
         chat_provider_canary,
         "_supervise_child",
@@ -1033,13 +1096,11 @@ def test_provider_parent_terminates_kills_and_reaps_hung_child_without_leaks(
         os.waitpid(pid, os.WNOHANG)
 
 
-def test_provider_child_marker_executes_once_without_recursive_spawn(
-    monkeypatch, capsys
-) -> None:
+def test_provider_child_marker_executes_once_without_recursive_spawn(monkeypatch, capsys) -> None:
     request = {
         "confirmLiveProvider": True,
-        "character": CHARACTER,
-        "chapter": CHAPTER,
+        "character": str(CHARACTER),
+        "chapter": str(CHAPTER),
         "message": MESSAGE,
     }
     monkeypatch.setattr(sys, "stdin", StringIO(json.dumps(request)))
@@ -1090,9 +1151,7 @@ def test_load_smoke_is_fixed_at_twenty_turns_and_concurrency_four() -> None:
     assert len(set(message_ids)) == 20
     assert all("ttsClientId" not in item.body for item in messages)
     last_snapshot = max(
-        index
-        for index, item in enumerate(state.requests)
-        if item.path == "/internal/operations"
+        index for index, item in enumerate(state.requests) if item.path == "/internal/operations"
     )
     durable_run_reads = [
         index
@@ -1106,15 +1165,17 @@ def test_load_smoke_is_fixed_at_twenty_turns_and_concurrency_four() -> None:
 
 
 def test_load_smoke_fails_closed_when_post_drain_assessment_proof_is_missing() -> None:
-    with _server(omit_debug=True) as (base_url, _state), pytest.raises(
-        CanaryError, match="ASSESSMENT_PROJECTION_INVALID"
+    with (
+        _server(omit_debug=True) as (base_url, _state),
+        pytest.raises(CanaryError, match="ASSESSMENT_PROJECTION_INVALID"),
     ):
         run_load_smoke(base_url=base_url, internal_token=INTERNAL_TOKEN)
 
 
 def test_load_smoke_rechecks_one_durable_turn_after_idempotent_resends() -> None:
-    with _server(duplicate_resends=True) as (base_url, _state), pytest.raises(
-        CanaryError, match="DURABLE_TURN_INVALID"
+    with (
+        _server(duplicate_resends=True) as (base_url, _state),
+        pytest.raises(CanaryError, match="DURABLE_TURN_INVALID"),
     ):
         run_load_smoke(base_url=base_url, internal_token=INTERNAL_TOKEN)
 
@@ -1156,8 +1217,9 @@ def test_load_smoke_stops_after_the_first_failed_batch(failure: str) -> None:
 
 def test_load_smoke_enforces_120_second_generation_drain_budget() -> None:
     clock = _ManualClock()
-    with _server(operations_pending="generation") as (base_url, _state), pytest.raises(
-        CanaryError, match="GENERATION_DRAIN_TIMEOUT"
+    with (
+        _server(operations_pending="generation") as (base_url, _state),
+        pytest.raises(CanaryError, match="GENERATION_DRAIN_TIMEOUT"),
     ):
         run_load_smoke(
             base_url=base_url,
@@ -1171,11 +1233,12 @@ def test_load_smoke_enforces_120_second_generation_drain_budget() -> None:
 
 def test_load_smoke_generation_deadline_includes_terminal_sse_consumption() -> None:
     clock = _ManualClock()
-    with _server(
-        terminal_clock_advance=clock.sleep,
-        terminal_advance_seconds=121,
-    ) as (base_url, _state), pytest.raises(
-        CanaryError, match="GENERATION_DRAIN_TIMEOUT"
+    with (
+        _server(
+            terminal_clock_advance=clock.sleep,
+            terminal_advance_seconds=121,
+        ) as (base_url, _state),
+        pytest.raises(CanaryError, match="GENERATION_DRAIN_TIMEOUT"),
     ):
         run_load_smoke(
             base_url=base_url,
@@ -1378,8 +1441,9 @@ def test_http_error_failure_state_precedes_best_effort_close(
 
 def test_load_smoke_enforces_300_second_assessment_drain_budget() -> None:
     clock = _ManualClock()
-    with _server(operations_pending="assessment") as (base_url, _state), pytest.raises(
-        CanaryError, match="ASSESSMENT_DRAIN_TIMEOUT"
+    with (
+        _server(operations_pending="assessment") as (base_url, _state),
+        pytest.raises(CanaryError, match="ASSESSMENT_DRAIN_TIMEOUT"),
     ):
         run_load_smoke(
             base_url=base_url,

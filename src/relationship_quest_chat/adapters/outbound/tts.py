@@ -78,9 +78,14 @@ class HttpTtsClient:
             {
                 "text": spoken,
                 "set": channel.voice_set,
-                # 추적용 — tts-svc는 모르는 필드를 조용히 버린다(계약 확정 2026-08-18).
-                "character_id": channel.character_id,
-                "user_id": channel.user_id,
+                "trace": {
+                    "client_id": channel.client_id,
+                    "character_uid": str(channel.character_uid),
+                    "user_id": channel.user_id,
+                    "run_id": utterance.run_id,
+                    "turn_ref": utterance.turn_ref,
+                    "seq": utterance.seq,
+                },
                 "idempotency_key": utterance.idempotency_key,
             },
             ensure_ascii=False,

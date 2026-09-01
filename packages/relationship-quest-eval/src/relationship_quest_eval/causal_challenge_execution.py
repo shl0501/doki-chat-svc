@@ -26,9 +26,6 @@ from relationship_quest_chat.domain.chapter_output_contracts import (
     SplitOutputValidationError,
     TurnAssessmentValidator,
 )
-from relationship_quest_chat.domain.content.resolvers import (
-    resolve_quest_chapter,
-)
 from relationship_quest_chat.domain.model_config import WriterModelConfig
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.prompting.frame import PromptFrame
@@ -67,7 +64,7 @@ from relationship_quest_eval.completion_model_identity_policy import (
     CompletionModelIdentityPolicyError,
     load_completion_model_identity_policy,
 )
-from relationship_quest_eval.donor_quest import han_seoyun_quest
+from relationship_quest_eval.donor_quest import donor_chapter
 from relationship_quest_eval.golden_conversation import response_contract_dict
 from relationship_quest_eval.response_contract_judge import (
     ResponseContractJudgeError,
@@ -717,9 +714,7 @@ def _canonical_generator_prompt_hashes(
     )
     contract = _CONTRACT_FACTORIES[scenario.chapter_id](assets=assets)
     source = FileContentSource(project_root / "data")
-    content = resolve_quest_chapter(
-        source, han_seoyun_quest(source), scenario.chapter_id
-    )
+    content = donor_chapter(source, scenario.chapter_id)
     bundle = content.prompt_bundle
     vocabulary = snapshot.manifest.assessor_vocabulary
     if vocabulary != bundle.assessor_vocabulary:
@@ -752,7 +747,7 @@ def _canonical_generator_prompt_hashes(
                 persona=generation_context.persona,
                 relationship_profile=generation_context.relationship_profile,
                 prompt_input=FinalDialoguePromptInput(
-                    chapter_id=scenario.chapter_id,
+                    chapter_key=scenario.chapter_id,
                     scene_key=scenario.scene_key,
                     meeting_context=scenario.meeting_context,
                     history=history,
@@ -782,7 +777,7 @@ def _canonical_generator_prompt_hashes(
             persona=generation_context.persona,
             relationship_profile=generation_context.relationship_profile,
             prompt_input=DialoguePromptInput(
-                chapter_id=scenario.chapter_id,
+                chapter_key=scenario.chapter_id,
                 scene_key=scenario.scene_key,
                 meeting_context=scenario.meeting_context,
                 history=history,
@@ -803,7 +798,7 @@ def _canonical_generator_prompt_hashes(
             persona=generation_context.persona,
             relationship_profile=generation_context.relationship_profile,
             prompt_input=AssessmentPromptInput(
-                chapter_id=scenario.chapter_id,
+                chapter_key=scenario.chapter_id,
                 scene_key=scenario.scene_key,
                 meeting_context=scenario.meeting_context,
                 history=history,

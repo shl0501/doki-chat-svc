@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from uuid import UUID
+
 from relationship_quest_chat.application.chapter_runtime import ChapterSnapshot
 from relationship_quest_chat.application.run_support import history_from_turns
 from relationship_quest_chat.domain.chapter.models import (
@@ -36,7 +38,7 @@ def build_assessment_prompt_input(
     if turn is None:
         raise ValueError(f"run {snapshot.run_id} has no committed dialogue turn {turn_no}")
     return AssessmentPromptInput(
-        chapter_id=snapshot.contract.chapter_id,
+        chapter_key=snapshot.contract.chapter_key,
         scene_key=snapshot.contract.scene_key,
         meeting_context=meeting_context,
         history=history_from_turns(
@@ -49,7 +51,10 @@ def build_assessment_prompt_input(
 
 
 def pass_archive_of(
-    snapshot: ChapterSnapshot, quest_session_id: str
+    snapshot: ChapterSnapshot,
+    quest_session_id: str,
+    *,
+    chapter_uid: UUID,
 ) -> ChapterDialogueArchive | None:
     """This run's own PASS archive, or None if it did not complete with PASS.
 
@@ -73,4 +78,6 @@ def pass_archive_of(
         return None
     if snapshot.settlement is None or snapshot.settlement.outcome is not ChapterOutcome.PASS:
         return None
-    return build_successful_chapter_archive(snapshot, quest_session_id)
+    return build_successful_chapter_archive(
+        snapshot, quest_session_id, chapter_uid=chapter_uid
+    )

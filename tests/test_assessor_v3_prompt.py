@@ -20,7 +20,7 @@ from relationship_quest_chat.domain.prompting.split import (
     reason_axis_matrix,
 )
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
-from tests.content_contracts import chapter_content, quest_spec, split_compiler
+from tests.content_contracts import archived_chapter_content, archived_quest_spec, split_compiler
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
@@ -32,8 +32,8 @@ _V1_MATRIX_FIRST_LINE = (
 )
 
 
-_REASON_AXIS_MATRIX_INTRO = chapter_content(
-    "han-seoyun", "FIRST_MEETING_CAFE"
+_REASON_AXIS_MATRIX_INTRO = archived_chapter_content(
+    "han-seoyun-quest-v10", "FIRST_MEETING_CAFE"
 ).prompt_frame.assessment.reason_axis_matrix_intro
 
 
@@ -108,7 +108,7 @@ def test_compile_assessment_r5_vocabulary_v3_wires_matrix_schema_and_version_tog
     assets = load_chapter_assets("FIRST_DATE_MUSICAL")
     contract = first_date_contract(assets=assets)
     prompt_input = AssessmentPromptInput(
-        chapter_id=contract.chapter_id,
+        chapter_key=contract.chapter_key,
         scene_key=contract.scene_key,
         meeting_context=None,
         history=(),
@@ -125,9 +125,9 @@ def test_compile_assessment_r5_vocabulary_v3_wires_matrix_schema_and_version_tog
         "carryover_policy": NO_CARRYOVER_EVALUATION_POLICY,
     }
 
-    default_compiled = split_compiler("han-seoyun", "FIRST_DATE_MUSICAL").compile_assessment(
-        **common
-    )
+    default_compiled = split_compiler(
+        "han-seoyun-quest-v10", "FIRST_DATE_MUSICAL"
+    ).compile_assessment(**common)
     source = FileContentSource(PROJECT_ROOT / "data")
     old_bundle = resolve_split_prompt_bundle(source, "first-date-musical-r5-v2")
     # A bundle compiles only under the frame it pins. This historical revision pins the
@@ -135,7 +135,7 @@ def test_compile_assessment_r5_vocabulary_v3_wires_matrix_schema_and_version_tog
     # frame rather than whichever frame the pointer has since moved to.
     old_frame = resolve_prompt_frame(source, old_bundle.effective_frame_revision)
     old_compiled = split_compiler(
-        "han-seoyun",
+        "han-seoyun-quest-v10",
         "FIRST_DATE_MUSICAL",
         bundle=old_bundle,
         frame=old_frame,
@@ -150,8 +150,8 @@ def test_compile_assessment_r5_vocabulary_v3_wires_matrix_schema_and_version_tog
     # v3-vocabulary body/schema/matrix. The compiled name comes from the bundle
     # (한 이름 = 한 wire), so derive it from the pointer instead of pinning a code
     # constant that content reissues move past.
-    served_assessor_version = chapter_content(
-        "han-seoyun", "FIRST_DATE_MUSICAL"
+    served_assessor_version = archived_chapter_content(
+        "han-seoyun-quest-v10", "FIRST_DATE_MUSICAL"
     ).prompt_bundle.assessment.prompt_version
     assert default_compiled.prompt_version == served_assessor_version
     assert served_assessor_version != R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION
@@ -177,8 +177,8 @@ def test_compile_assessment_r5_vocabulary_v3_wires_matrix_schema_and_version_tog
 
 
 def _assessment_system_blobs(
-    character_id: str,
-    chapter_id: str,
+    quest_revision: str,
+    chapter_key: str,
     frame: PromptFrame | None = None,
 ) -> list[str]:
     """Compile one pointer-current assessor prompt, optionally overriding the frame.
@@ -188,19 +188,19 @@ def _assessment_system_blobs(
     `frame.assessment` alone.
     """
     source = FileContentSource(PROJECT_ROOT / "data")
-    quest = quest_spec(character_id)
-    content = chapter_content(character_id, chapter_id)
+    quest = archived_quest_spec(quest_revision)
+    content = archived_chapter_content(quest_revision, chapter_key)
     # Only first-meeting scenes declare meeting contexts; later chapters reject one.
     meeting_context = (
         MeetingContext.ARRANGED_INTRODUCTION if content.definition.scene.meeting_contexts else None
     )
     compiled = split_compiler(
-        character_id, chapter_id, frame=content.prompt_frame if frame is None else frame
+        quest_revision, chapter_key, frame=content.prompt_frame if frame is None else frame
     ).compile_assessment(
         persona=resolve_persona_v5(source, quest.persona_revision),
         relationship_profile=resolve_relationship_profile(source, content.binding.profile_revision),
         prompt_input=AssessmentPromptInput(
-            chapter_id=chapter_id,
+            chapter_key=chapter_key,
             scene_key=content.contract.scene_key,
             meeting_context=meeting_context,
             history=(),
@@ -215,13 +215,13 @@ def _assessment_system_blobs(
 
 
 def _first_meeting_assessment_system_blobs(frame: PromptFrame) -> list[str]:
-    return _assessment_system_blobs("han-seoyun", "FIRST_MEETING_CAFE", frame)
+    return _assessment_system_blobs("han-seoyun-quest-v10", "FIRST_MEETING_CAFE", frame)
 
 
-def _assessor_contract_blob(character_id: str, chapter_id: str) -> str:
+def _assessor_contract_blob(quest_revision: str, chapter_key: str) -> str:
     blobs = [
         blob
-        for blob in _assessment_system_blobs(character_id, chapter_id)
+        for blob in _assessment_system_blobs(quest_revision, chapter_key)
         if "[RELATIONSHIP_EVIDENCE]" in blob
     ]
     assert len(blobs) == 1
@@ -235,7 +235,7 @@ def test_assessment_system_message_inserts_frame_reason_semantics() -> None:
     authored assessor contract. This pins the frame slot as the seam a later content
     task can author into without editing `split.py` again.
     """
-    content = chapter_content("han-seoyun", "FIRST_MEETING_CAFE")
+    content = archived_chapter_content("han-seoyun-quest-v10", "FIRST_MEETING_CAFE")
     marker = "- UNITTEST_REASON_SEMANTICS_ONLY"
     frame = replace(
         content.prompt_frame,
@@ -257,7 +257,7 @@ def test_empty_reason_semantics_keeps_the_current_assessor_system_blob() -> None
     pointer, so this pins the compiler's empty branch instead of today's content state
     (a later content task authors semantics onto the served frame).
     """
-    content = chapter_content("han-seoyun", "FIRST_MEETING_CAFE")
+    content = archived_chapter_content("han-seoyun-quest-v10", "FIRST_MEETING_CAFE")
     frame = replace(
         content.prompt_frame,
         assessment=replace(content.prompt_frame.assessment, reason_semantics=""),
@@ -280,7 +280,7 @@ def test_served_assessor_contract_does_not_repeat_the_reason_table() -> None:
     that re-authored either would duplicate the frame's bullets in the served wire, so
     this asserts on pointer-current content rather than a synthesized frame.
     """
-    content = chapter_content("han-seoyun", "FIRST_MEETING_CAFE")
+    content = archived_chapter_content("han-seoyun-quest-v10", "FIRST_MEETING_CAFE")
     contract = content.prompt_bundle.assessment.contract
     semantics = content.prompt_frame.assessment.reason_semantics
 
@@ -297,7 +297,7 @@ def test_served_assessor_wire_carries_each_shared_reason_bullet_exactly_once() -
     model actually receives, which is where a chapter-local re-author or a second frame
     insertion would surface. The matrix keeps all 13 rules-v2 codes.
     """
-    content = chapter_content("han-seoyun", "FIRST_MEETING_CAFE")
+    content = archived_chapter_content("han-seoyun-quest-v10", "FIRST_MEETING_CAFE")
     joined = "\n".join(_first_meeting_assessment_system_blobs(content.prompt_frame))
     bullets = [
         line
@@ -320,18 +320,18 @@ def test_served_assessor_wire_carries_each_shared_reason_bullet_exactly_once() -
 
 
 @pytest.mark.parametrize(
-    ("character_id", "chapter_id"),
+    ("quest_revision", "chapter_key"),
     [
-        ("han-seoyun", "FIRST_MEETING_CAFE"),
-        ("han-seoyun", "FIRST_DATE_MUSICAL"),
-        ("han-seoyun", "SOME_DATE_YAJANG"),
-        ("wang-dagyeong", "WANG_FIRST_MEETING_NIGHT_STORE"),
-        ("wang-dagyeong", "WANG_FIRST_DATE_PHOTO_BOOTH"),
-        ("wang-dagyeong", "WANG_SOME_DATE_POJANG"),
+        ("han-seoyun-quest-v10", "FIRST_MEETING_CAFE"),
+        ("han-seoyun-quest-v10", "FIRST_DATE_MUSICAL"),
+        ("han-seoyun-quest-v10", "SOME_DATE_YAJANG"),
+        ("wang-dagyeong-quest-v11", "WANG_FIRST_MEETING_NIGHT_STORE"),
+        ("wang-dagyeong-quest-v11", "WANG_FIRST_DATE_PHOTO_BOOTH"),
+        ("wang-dagyeong-quest-v11", "WANG_SOME_DATE_POJANG"),
     ],
 )
 def test_served_assessor_wire_places_shared_reason_prose_under_its_own_header(
-    character_id: str, chapter_id: str
+    quest_revision: str, chapter_key: str
 ) -> None:
     """Membership is not enough: the shared bullets must land in the right section.
 
@@ -341,7 +341,7 @@ def test_served_assessor_wire_places_shared_reason_prose_under_its_own_header(
     moved to the frame — serves an empty `[RELATIONSHIP_EVIDENCE]` header. The move is
     supposed to leave product behaviour unchanged, so pin the position, not membership.
     """
-    blob = _assessor_contract_blob(character_id, chapter_id)
+    blob = _assessor_contract_blob(quest_revision, chapter_key)
     relationship_at = blob.index("[RELATIONSHIP_EVIDENCE]\n")
     topic_at = blob.index("[TOPIC_EVIDENCE]\n")
 
@@ -356,7 +356,7 @@ def test_assessor_contract_without_the_relationship_header_fails_loudly() -> Non
     Appending would file relationship-evidence rules under whichever section happens to
     come last, which is exactly the placement bug this seam exists to prevent.
     """
-    content = chapter_content("han-seoyun", "FIRST_MEETING_CAFE")
+    content = archived_chapter_content("han-seoyun-quest-v10", "FIRST_MEETING_CAFE")
 
     with pytest.raises(ValueError, match="RELATIONSHIP_EVIDENCE"):
         _assessment_system_contract(content.prompt_frame, "[TURN_ASSESSOR: x]\nno sections")

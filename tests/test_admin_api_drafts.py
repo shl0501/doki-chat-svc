@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
+from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
@@ -54,10 +55,10 @@ AUTH_HEADERS = {
 def _closure_report() -> SafeJsonObject:
     closure = CharacterPackClosure(
         schema_version="character-pack-closure-v1",
-        character_id="character-a",
+        character_uid=UUID("10000000-0000-4000-8000-000000000001"),
         quest_revision="character-a-quest-r1",
         persona_revision="character-a-persona-r1",
-        chapter_ids=("CHAPTER_A",),
+        chapter_uids=(UUID("20000000-0000-4000-8000-000000000001"),),
         relationship_profile_revisions=("character-a-profile-r1",),
         chapter_definition_revisions=("character-a-chapter-r1",),
         chapter_asset_revisions=("character-a-asset-r1",),
@@ -356,10 +357,10 @@ def test_patch_validate_and_submit_map_exact_commands() -> None:
     assert validate_response.status_code == 200
     assert validate_response.json()["closureReport"] == {
         "schemaVersion": "character-pack-closure-v1",
-        "characterId": "character-a",
+        "characterUid": "10000000-0000-4000-8000-000000000001",
         "questRevision": "character-a-quest-r1",
         "personaRevision": "character-a-persona-r1",
-        "chapterIds": ["CHAPTER_A"],
+        "chapterUids": ["20000000-0000-4000-8000-000000000001"],
         "relationshipProfileRevisions": ["character-a-profile-r1"],
         "chapterDefinitionRevisions": ["character-a-chapter-r1"],
         "chapterAssetRevisions": ["character-a-asset-r1"],

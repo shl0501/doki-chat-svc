@@ -1,12 +1,42 @@
+from uuid import UUID
+
+import pytest
+
 from relationship_quest_chat.adapters.http.service import RunStore
-from tests.content_contracts import ACTIVE_CHARACTER_IDS
+from relationship_quest_chat.application.run_support import session_run_id
+from tests.content_contracts import ACTIVE_CHARACTER_UIDS
 from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
 
 
 def test_store_list_characters_still_returns_published_packs() -> None:
     store = RunStore(pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()))
-    ids = {row["characterId"] for row in store.list_characters()}
-    assert ids == set(ACTIVE_CHARACTER_IDS)
+    uids = {row["characterUid"] for row in store.list_characters()}
+    assert uids == {str(uid) for uid in ACTIVE_CHARACTER_UIDS}
+
+
+def test_session_run_id_uses_canonical_uid_material() -> None:
+    assert session_run_id(
+        user_id="user-1",
+        character_uid=UUID("11111111-1111-4111-8111-111111111111"),
+        chapter_uid=UUID("21111111-1111-4111-8111-111111111111"),
+        idempotency_key="open-1",
+    ) == "run_571a41cc662a147d16c80e15"
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [("character_uid", "han-seoyun"), ("chapter_uid", "FIRST_MEETING_CAFE")],
+)
+def test_session_run_id_rejects_slug_identity(field: str, value: str) -> None:
+    kwargs = {
+        "user_id": "user-1",
+        "character_uid": UUID("11111111-1111-4111-8111-111111111111"),
+        "chapter_uid": UUID("21111111-1111-4111-8111-111111111111"),
+        "idempotency_key": "open-1",
+        field: value,
+    }
+    with pytest.raises(TypeError, match=field):
+        session_run_id(**kwargs)  # type: ignore[arg-type]
 
 
 def test_poc_aliases_are_gone() -> None:

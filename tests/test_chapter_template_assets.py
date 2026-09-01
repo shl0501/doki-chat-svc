@@ -51,7 +51,7 @@ def test_load_chapter_assets_loads_first_date_musical_v1() -> None:
     assets = load_chapter_assets("FIRST_DATE_MUSICAL")
 
     assert assets.chapter_asset_id == "first-date-musical-context-v1"
-    assert assets.chapter_id == "FIRST_DATE_MUSICAL"
+    assert assets.chapter_key == "FIRST_DATE_MUSICAL"
     assert len(assets.activity_candidates) == 2
     default_candidates = [
         candidate for candidate in assets.activity_candidates if candidate.is_default
@@ -70,7 +70,7 @@ def test_load_chapter_assets_loads_some_date_yajang_v1() -> None:
     assets = load_chapter_assets("SOME_DATE_YAJANG")
 
     assert assets.chapter_asset_id == "some-date-yajang-context-v1"
-    assert assets.chapter_id == "SOME_DATE_YAJANG"
+    assert assets.chapter_key == "SOME_DATE_YAJANG"
     assert assets.activity_candidates == ()
     assert assets.relationship_canon != ()
     joined = " ".join(assets.scene_facts)

@@ -11,18 +11,20 @@ from __future__ import annotations
 
 import pytest
 
-from relationship_quest_chat.adapters.http.service import RunRecord, RunStore
+from relationship_quest_chat.adapters.http.service import RunRecord
 from relationship_quest_chat.domain.relationship.models import RelationshipAxis, Stage
 from tests.content_contracts import (
-    ACTIVE_CH1,
-    ACTIVE_CH2,
-    ACTIVE_CH3,
-    ACTIVE_CHARACTER_ID,
-    OTHER_ACTIVE_CH2,
-    OTHER_ACTIVE_CHARACTER_ID,
+    ACTIVE_CH1_UID,
+    ACTIVE_CH2_UID,
+    ACTIVE_CH3_UID,
+    ACTIVE_CHARACTER_UID,
+    OTHER_ACTIVE_CH2_UID,
+    OTHER_ACTIVE_CHARACTER_UID,
+    chapter_content,
     quest_spec,
 )
 from tests.support.archives import make_pass_archive
+from tests.support.uid_run_store import UidRunStore as RunStore
 from tests.test_poc_live_generation import (
     ScriptedPipeline,
     ScriptedPipelineFactory,
@@ -81,8 +83,8 @@ def _store_for_ch1_pass() -> RunStore:
 
 def _pass_ch1_run(store: RunStore) -> dict:
     run = store.create(
-        character_id=ACTIVE_CHARACTER_ID,
-        chapter_id=ACTIVE_CH1,
+        character_uid=ACTIVE_CHARACTER_UID,
+        chapter_uid=ACTIVE_CH1_UID,
         meeting_context="ARRANGED_INTRODUCTION",
     )
     for message in _CH1_PASS_MESSAGES:
@@ -96,9 +98,9 @@ def _pass_ch1_run(store: RunStore) -> dict:
 def test_second_open_run_for_same_user_character_is_rejected() -> None:
     store = _store_for_ch1_pass()
 
-    run_a = store.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH1)
+    run_a = store.create(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID)
     with pytest.raises(ValueError, match="open run"):
-        store.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH1)
+        store.create(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID)
     assert run_a["debug"]["questSessionId"]
 
 
@@ -109,7 +111,7 @@ def test_ch1_pass_records_archive() -> None:
 
     rec = store._runs[final["runId"]]
     assert rec.pass_archive is not None
-    assert rec.pass_archive.chapter_id == ACTIVE_CH1
+    assert rec.pass_archive.chapter_uid == ACTIVE_CH1_UID
     assert rec.pass_archive.resulting_stage == Stage.ACQUAINTANCE
     assert rec.pass_archive.messages[-2].content == "다음에 같이 뮤지컬 보러 가실래요?"
     assert rec.pass_archive.messages[-1].content == final["characterDialogue"]
@@ -122,8 +124,8 @@ def test_ch2_create_with_carryover_inherits_lineage() -> None:
     ch1_archive = store._runs[ch1_run_id].pass_archive
 
     ch2 = store.create(
-        character_id=ACTIVE_CHARACTER_ID,
-        chapter_id=ACTIVE_CH2,
+        character_uid=ACTIVE_CHARACTER_UID,
+        chapter_uid=ACTIVE_CH2_UID,
         carryover_from_run_id=ch1_run_id,
     )
 
@@ -132,18 +134,18 @@ def test_ch2_create_with_carryover_inherits_lineage() -> None:
     assert ch2_rec.prior_archives == (ch1_archive,)
     assert ch2["debug"]["carryover"] == {
         "fromRunId": ch1_run_id,
-        "priorChapterIds": [ACTIVE_CH1],
+        "priorChapterUids": [str(ACTIVE_CH1_UID)],
     }
 
 
 def test_carryover_rejects_non_pass_run() -> None:
     store = _store_for_ch1_pass()
-    ch1 = store.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH1)
+    ch1 = store.create(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID)
 
     with pytest.raises(ValueError):
         store.create(
-            character_id=ACTIVE_CHARACTER_ID,
-            chapter_id=ACTIVE_CH2,
+            character_uid=ACTIVE_CHARACTER_UID,
+            chapter_uid=ACTIVE_CH2_UID,
             carryover_from_run_id=ch1["runId"],
         )
 
@@ -154,8 +156,8 @@ def test_carryover_rejects_wrong_predecessor() -> None:
 
     with pytest.raises(ValueError):
         store.create(
-            character_id=ACTIVE_CHARACTER_ID,
-            chapter_id=ACTIVE_CH3,
+            character_uid=ACTIVE_CHARACTER_UID,
+            chapter_uid=ACTIVE_CH3_UID,
             carryover_from_run_id=final["runId"],
         )
 
@@ -166,8 +168,8 @@ def test_carryover_rejects_for_ch1() -> None:
 
     with pytest.raises(ValueError):
         store.create(
-            character_id=ACTIVE_CHARACTER_ID,
-            chapter_id=ACTIVE_CH1,
+            character_uid=ACTIVE_CHARACTER_UID,
+            chapter_uid=ACTIVE_CH1_UID,
             carryover_from_run_id=final["runId"],
         )
 
@@ -177,28 +179,35 @@ def test_carryover_rejects_and_hides_a_different_characters_pass_run() -> None:
     han_final = _pass_ch1_run(store)
     han_run_id = han_final["runId"]
 
-    with pytest.raises(ValueError, match="different characterId"):
+    with pytest.raises(ValueError, match="different characterUid"):
         store.create(
-            character_id=OTHER_ACTIVE_CHARACTER_ID,
-            chapter_id=OTHER_ACTIVE_CH2,
+            character_uid=OTHER_ACTIVE_CHARACTER_UID,
+            chapter_uid=OTHER_ACTIVE_CH2_UID,
             carryover_from_run_id=han_run_id,
         )
 
-    other_options = store.carryover_options(OTHER_ACTIVE_CHARACTER_ID, OTHER_ACTIVE_CH2)
+    other_options = store.carryover_options(
+        OTHER_ACTIVE_CHARACTER_UID, OTHER_ACTIVE_CH2_UID
+    )
     assert all(option["runId"] != han_run_id for option in other_options["options"])
     assert all(entry["runId"] != han_run_id for entry in other_options["ineligible"])
 
 
 def test_carryover_options_lists_eligible_and_reasons() -> None:
     store = _store_for_ch1_pass()
+    quest = quest_spec(ACTIVE_CHARACTER_UID)
     final = _pass_ch1_run(store)
     ch1_pass_run_id = final["runId"]
 
     in_progress_run_id = "run_fabricated_in_progress"
     store._runs[in_progress_run_id] = RunRecord(
         run_id=in_progress_run_id,
-        character_id=ACTIVE_CHARACTER_ID,
-        chapter_id=ACTIVE_CH1,
+        character_uid=ACTIVE_CHARACTER_UID,
+        chapter_uid=ACTIVE_CH1_UID,
+        chapter_key=chapter_content(
+            ACTIVE_CHARACTER_UID, ACTIVE_CH1_UID
+        ).definition.chapter_key,
+        quest=quest,
         quest_session_id="quest_fabricated_in_progress",
         snapshot=None,
         pipeline=None,
@@ -209,12 +218,16 @@ def test_carryover_options_lists_eligible_and_reasons() -> None:
     # ch2 PASS with no carried-over memory — injected directly per the task brief
     # (internal dict access is explicitly allowed for this case).
     fabricated_archive = make_pass_archive(
-        ACTIVE_CH2, Stage.FLIRTING, quest_session_id="quest_fabricated"
+        ACTIVE_CH2_UID, Stage.FLIRTING, quest_session_id="quest_fabricated"
     )
     fabricated = RunRecord(
         run_id="run_fabricated_ch2_no_memory",
-        character_id=ACTIVE_CHARACTER_ID,
-        chapter_id=ACTIVE_CH2,
+        character_uid=ACTIVE_CHARACTER_UID,
+        chapter_uid=ACTIVE_CH2_UID,
+        chapter_key=chapter_content(
+            ACTIVE_CHARACTER_UID, ACTIVE_CH2_UID
+        ).definition.chapter_key,
+        quest=quest,
         quest_session_id="quest_fabricated",
         snapshot=None,  # unused by carryover resolution
         pipeline=None,  # unused by carryover resolution
@@ -224,8 +237,8 @@ def test_carryover_options_lists_eligible_and_reasons() -> None:
     )
     store._runs[fabricated.run_id] = fabricated
 
-    ch2_options = store.carryover_options(ACTIVE_CHARACTER_ID, ACTIVE_CH2)
-    assert ch2_options["chapterId"] == ACTIVE_CH2
+    ch2_options = store.carryover_options(ACTIVE_CHARACTER_UID, ACTIVE_CH2_UID)
+    assert ch2_options["chapterUid"] == str(ACTIVE_CH2_UID)
     eligible_ids = {o["runId"] for o in ch2_options["options"]}
     ineligible_ids = {i["runId"] for i in ch2_options["ineligible"]}
     assert ch1_pass_run_id in eligible_ids
@@ -235,7 +248,7 @@ def test_carryover_options_lists_eligible_and_reasons() -> None:
     )
     assert not_pass_reason
 
-    ch3_options = store.carryover_options(ACTIVE_CHARACTER_ID, ACTIVE_CH3)
+    ch3_options = store.carryover_options(ACTIVE_CHARACTER_UID, ACTIVE_CH3_UID)
     ch3_ineligible_ids = {i["runId"] for i in ch3_options["ineligible"]}
     assert fabricated.run_id in ch3_ineligible_ids
     incomplete_chain_reason = next(
@@ -251,7 +264,7 @@ def test_carryover_requirements_come_from_the_quest_sequence() -> None:
     """ch2 carryover 요구는 quest 배열의 앞쪽 전부다 — 글로벌 테이블이 아니라."""
 
     source = dict_source_from_data()
-    quest_revision = quest_spec(ACTIVE_CHARACTER_ID).quest_revision
+    quest_revision = quest_spec(ACTIVE_CHARACTER_UID).quest_revision
     quest, digest = source.raw("quest", quest_revision)
     # ch1을 뺀 quest: ch2가 시퀀스의 첫 항목이 되므로 선행이 없어져야 한다.
     trimmed = {
@@ -261,11 +274,15 @@ def test_carryover_requirements_come_from_the_quest_sequence() -> None:
     }
     source = source.with_definition(
         "quest", "fixture-active-quest-ch2-first", trimmed, digest
-    ).with_pointer("quest", ACTIVE_CHARACTER_ID, "fixture-active-quest-ch2-first")
+    ).with_pointer(
+        "quest", str(ACTIVE_CHARACTER_UID), "fixture-active-quest-ch2-first"
+    )
     store = RunStore(
         pipeline_factory=ScriptedPipelineFactory(_ch1_pass_pipeline()),
         content_source=source,
     )
 
     with pytest.raises(ValueError, match="this chapter does not accept carryover"):
-        store._resolve_carryover(ACTIVE_CHARACTER_ID, ACTIVE_CH2, "run_whatever")
+        store._resolve_carryover(
+            ACTIVE_CHARACTER_UID, ACTIVE_CH2_UID, "run_whatever"
+        )

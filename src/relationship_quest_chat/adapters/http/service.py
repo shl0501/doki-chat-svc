@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.storage.in_memory import (
@@ -181,14 +182,14 @@ class RunStore:
     def list_characters(self) -> list[dict[str, Any]]:
         return self._catalog.list_characters()
 
-    def character_catalog(self, character_id: str) -> dict[str, Any]:
-        return self._catalog.character_catalog(character_id)
+    def character_catalog(self, character_uid: UUID) -> dict[str, Any]:
+        return self._catalog.character_catalog(character_uid)
 
     def create(
         self,
         *,
-        character_id: str,
-        chapter_id: str,
+        character_uid: UUID,
+        chapter_uid: UUID,
         meeting_context: str | None = None,
         carryover_from_run_id: str | None = None,
         playthrough_id: str | None = None,
@@ -199,8 +200,8 @@ class RunStore:
         opening_line: str | None = None,
     ) -> dict[str, Any]:
         return self._journey.create(
-            character_id=character_id,
-            chapter_id=chapter_id,
+            character_uid=character_uid,
+            chapter_uid=chapter_uid,
             meeting_context=meeting_context,
             carryover_from_run_id=carryover_from_run_id,
             playthrough_id=playthrough_id,
@@ -213,16 +214,16 @@ class RunStore:
 
     def character_journey(
         self,
-        character_id: str,
+        character_uid: UUID,
         *,
         user_id: str = DEFAULT_LOCAL_USER_ID,
     ) -> dict[str, Any]:
-        return self._journey.character_journey(character_id, user_id=user_id)
+        return self._journey.character_journey(character_uid, user_id=user_id)
 
     def resume_or_create_session(
         self,
-        character_id: str,
-        chapter_id: str,
+        character_uid: UUID,
+        chapter_uid: UUID,
         *,
         user_id: str = DEFAULT_LOCAL_USER_ID,
         meeting_context: str | None = None,
@@ -233,8 +234,8 @@ class RunStore:
         opening_line: str | None = None,
     ) -> dict[str, Any]:
         return self._journey.resume_or_create_session(
-            character_id,
-            chapter_id,
+            character_uid,
+            chapter_uid,
             user_id=user_id,
             meeting_context=meeting_context,
             carryover_from_run_id=carryover_from_run_id,
@@ -246,14 +247,12 @@ class RunStore:
 
     def carryover_options(
         self,
-        character_id: str,
-        chapter_id: str,
+        character_uid: UUID,
+        chapter_uid: UUID,
         *,
         user_id: str = DEFAULT_LOCAL_USER_ID,
     ) -> dict[str, Any]:
-        return self._journey.carryover_options(
-            character_id, chapter_id, user_id=user_id
-        )
+        return self._journey.carryover_options(character_uid, chapter_uid, user_id=user_id)
 
     def playthrough_history(
         self,
@@ -262,9 +261,7 @@ class RunStore:
         limit: int = 20,
         cursor: str | None = None,
     ) -> dict[str, Any]:
-        return self._journey.playthrough_history(
-            user_id=user_id, limit=limit, cursor=cursor
-        )
+        return self._journey.playthrough_history(user_id=user_id, limit=limit, cursor=cursor)
 
     def playthrough_runs(
         self,
@@ -316,9 +313,7 @@ class RunStore:
         user_id: str = DEFAULT_LOCAL_USER_ID,
         after_event_id: int = 0,
     ) -> tuple[TurnOutputEvent, ...]:
-        return self._query.generation_events(
-            run_id, user_id=user_id, after_event_id=after_event_id
-        )
+        return self._query.generation_events(run_id, user_id=user_id, after_event_id=after_event_id)
 
     def latest_generation_job(
         self,
@@ -362,19 +357,19 @@ class RunStore:
             allow_terminal_route=allow_terminal_route,
         )
 
-    def _quest(self, character_id: str):
-        return self._handle.quest(character_id)
+    def _quest(self, character_uid: UUID):
+        return self._handle.quest(character_uid)
 
     def _resolve_carryover(
         self,
-        character_id: str,
-        chapter_id: str,
+        character_uid: UUID,
+        chapter_uid: UUID,
         from_run_id: str,
         *,
         user_id: str = DEFAULT_LOCAL_USER_ID,
     ):
         return self._journey._resolve_carryover(
-            character_id, chapter_id, from_run_id, user_id=user_id
+            character_uid, chapter_uid, from_run_id, user_id=user_id
         )
 
 

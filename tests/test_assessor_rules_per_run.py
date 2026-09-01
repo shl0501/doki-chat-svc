@@ -13,21 +13,27 @@ from pathlib import Path
 import pytest
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
-from relationship_quest_chat.adapters.http.service import ASSESSMENT_MODE_ENQUEUE, RunStore
+from relationship_quest_chat.adapters.http.service import ASSESSMENT_MODE_ENQUEUE
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
 from relationship_quest_chat.adapters.storage.in_memory import InMemoryChapterRunRepository
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.application.pipeline import PipelineFactory
 from relationship_quest_chat.assessment_worker.loop import AssessmentWorker, WorkerConfig
 from relationship_quest_chat.domain.content.resolvers import (
-    quest_for_character,
+    quest_for_character_uid,
     resolve_quest_chapter,
 )
 from relationship_quest_chat.domain.relationship.errors import RelationshipRuleViolation
 from relationship_quest_chat.domain.relationship.models import RelationshipAxis
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
 from relationship_quest_chat.ports.author import RoleClients
-from tests.content_contracts import ACTIVE_CH1, ACTIVE_CHARACTER_ID, start_kwargs
+from tests.content_contracts import (
+    ACTIVE_CH1,
+    ACTIVE_CH1_UID,
+    ACTIVE_CHARACTER_UID,
+    start_kwargs,
+)
+from tests.support.uid_run_store import UidRunStore as RunStore
 from tests.test_chat_worker import FakeClock, TurnKeyedPipeline
 from tests.test_poc_live_generation import (
     ScriptedPipeline,
@@ -48,9 +54,9 @@ class _StubRoleClients:
 
 def _make_pipeline(*, rule_set_version: str, vocabulary: str):
     source = FileContentSource(DATA)
-    quest = quest_for_character(source, ACTIVE_CHARACTER_ID)
-    binding = quest.binding_for(ACTIVE_CH1)
-    content = resolve_quest_chapter(source, quest, ACTIVE_CH1)
+    quest = quest_for_character_uid(source, ACTIVE_CHARACTER_UID)
+    binding = quest.binding_for(ACTIVE_CH1_UID)
+    content = resolve_quest_chapter(source, quest, ACTIVE_CH1_UID)
     bundle = replace(
         content.prompt_bundle,
         assessment=replace(
@@ -62,14 +68,16 @@ def _make_pipeline(*, rule_set_version: str, vocabulary: str):
     return factory.make(
         persona_revision=quest.persona_revision,
         profile_revision=binding.profile_revision,
-        chapter_id=ACTIVE_CH1,
+        character_uid=ACTIVE_CHARACTER_UID,
+        chapter_uid=ACTIVE_CH1_UID,
+        chapter_key=ACTIVE_CH1,
         assets=content.assets,
         prior_archives=(),
         contract=content.contract,
         chapter_definition=content.definition,
         prompt_bundle=bundle,
         prompt_frame=content.prompt_frame,
-        required_predecessors=quest.predecessors(ACTIVE_CH1),
+        required_predecessors=quest.predecessors(ACTIVE_CH1_UID),
     )
 
 
@@ -150,7 +158,7 @@ def test_inline_store_projects_a_v2_code_when_the_pipeline_pins_v2_rules() -> No
         relationship_rules=RelationshipRuleSet.v2(),
     )
     store = RunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
-    run = store.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH1)
+    run = store.create(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID)
 
     dto = store.send_message(run["runId"], _USER)
 
@@ -172,7 +180,10 @@ def test_worker_projects_a_v2_code_when_the_pipeline_pins_v2_rules() -> None:
         assessment_mode=ASSESSMENT_MODE_ENQUEUE,
         final_barrier_timeout_seconds=5.0,
     )
-    run_id = store.create(character_id=ACTIVE_CHARACTER_ID, chapter_id=ACTIVE_CH1)["runId"]
+    run_id = store.create(
+        character_uid=ACTIVE_CHARACTER_UID,
+        chapter_uid=ACTIVE_CH1_UID,
+    )["runId"]
     before = store.send_message(run_id, _USER)["relationship"]["axes"]["attraction"]
 
     worker = AssessmentWorker(

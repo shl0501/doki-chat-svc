@@ -28,6 +28,8 @@ from typing import Final
 from relationship_quest_chat.domain.chapter.contract import ChapterContract
 from relationship_quest_chat.domain.chapter.models import CoreChapterTemplate, JudgeRuleSet
 
+from relationship_quest_eval.chapter_identity import evaluation_chapter_uid
+
 #: Budget every currently pinned golden/evaluation dataset was authored under.
 HISTORICAL_EVAL_TURN_LIMIT: Final[int] = 15
 
@@ -79,10 +81,11 @@ def historical_eval_template(
 ) -> CoreChapterTemplate:
     """`CoreChapterTemplate` at the historical eval budget (evaluation-only)."""
 
-    return replace(
-        template or CoreChapterTemplate.bootstrap(),
-        turn_limit=HISTORICAL_EVAL_TURN_LIMIT,
+    base = template or replace(
+        CoreChapterTemplate.bootstrap(),
+        next_chapter_uid=evaluation_chapter_uid("FIRST_DATE_MUSICAL"),
     )
+    return replace(base, turn_limit=HISTORICAL_EVAL_TURN_LIMIT)
 
 
 __all__ = [

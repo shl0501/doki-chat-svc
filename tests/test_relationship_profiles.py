@@ -137,7 +137,7 @@ def test_loads_profile_with_revision_digest_and_cross_asset_pins(
     assert profile.schema_version == "chapter-relationship-profile-v1"
     assert profile.revision == revision
     assert profile.persona_id == "han-seoyun-musical"
-    assert profile.chapter_id == contract.chapter_id
+    assert profile.chapter_key == contract.chapter_key
     assert profile.applies_to_stage is stage
     assert profile.speech_level is SpeechLevel.POLITE_KOREAN
     assert profile.source_digest == digest
@@ -256,7 +256,7 @@ def test_rejects_profile_fields_that_copy_persona_history_or_beat(
     ("profile_change", "contract_factory", "message"),
     (
         ({"persona_id": "different-persona"}, first_meeting_contract, "personaId"),
-        ({"chapter_id": "FIRST_DATE_MUSICAL"}, first_meeting_contract, "chapterId"),
+        ({"chapter_key": "FIRST_DATE_MUSICAL"}, first_meeting_contract, "chapterId"),
         ({"applies_to_stage": Stage.FLIRTING}, first_meeting_contract, "stage"),
     ),
 )

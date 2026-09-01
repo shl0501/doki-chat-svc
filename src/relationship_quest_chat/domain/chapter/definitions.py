@@ -140,7 +140,7 @@ class GateDefinition:
 class ChapterDefinition:
     schema_version: str
     chapter_revision: str
-    chapter_id: str
+    chapter_key: str
     display: ChapterDisplay
     scene: ChapterScene
     entry_stage: Stage
@@ -173,7 +173,7 @@ class ChapterDefinition:
             else None
         )
         return ChapterContract(
-            chapter_id=self.chapter_id,
+            chapter_key=self.chapter_key,
             scene_key=self.scene.scene_key,
             entry_stage=self.entry_stage,
             turn_limit=self.turn_limit,
@@ -256,14 +256,14 @@ def parse_chapter_definition(key: str, payload: dict[str, Any], digest: str) -> 
         comfort=_non_negative_int(state["comfort"], "initialState.comfort"),
         attraction=_non_negative_int(state["attraction"], "initialState.attraction"),
     )
-    chapter_id = _text(payload["chapterId"], "chapterId")
+    chapter_key = _text(payload["chapterId"], "chapterId")
     # 턴 예산은 코드가 소유하는 `CHAPTER_TURN_LIMIT`이다. 새 문서는
     # `runtime.turnLimit`을 선언하지 않으며, 이미 발행된 옛 문서가 남긴 값은
     # 읽지 않고 무시한다 — 발행본이 서빙 예산을 바꾸지 못한다.
     return ChapterDefinition(
         schema_version=CHAPTER_DEFINITION_SCHEMA_VERSION,
         chapter_revision=revision,
-        chapter_id=chapter_id,
+        chapter_key=chapter_key,
         display=ChapterDisplay(
             title=_text(display["title"], "display.title"),
             goal_summary=_text(display["goalSummary"], "display.goalSummary"),

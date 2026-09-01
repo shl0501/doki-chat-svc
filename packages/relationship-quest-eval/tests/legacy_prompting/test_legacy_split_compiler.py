@@ -32,7 +32,6 @@ from relationship_quest_chat.domain.chapter.models import ChapterOutcome, Meetin
 from relationship_quest_chat.domain.content.resolvers import (
     resolve_persona_v5,
     resolve_quest,
-    resolve_quest_chapter,
     resolve_relationship_profile,
 )
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
@@ -45,10 +44,17 @@ from relationship_quest_chat.domain.prompting.split import (
     compiler_for_bundle,
 )
 from relationship_quest_chat.ports.prompt_compiler import SplitPromptCompilerPort
-from tests.content_contracts import chapter_content
+from tests.content_contracts import (
+    ARCHIVED_HAN_QUEST_REVISION,
+    archived_chapter_content,
+)
 
 from relationship_quest_eval.cli import _split_compiler_for
-from relationship_quest_eval.donor_quest import han_seoyun_quest
+from relationship_quest_eval.donor_quest import (
+    donor_chapter,
+    donor_predecessor_uids,
+    han_seoyun_quest,
+)
 from relationship_quest_eval.legacy import split_compiler as split_compiler_module
 from relationship_quest_eval.legacy.split_compiler import (
     LegacySplitPromptCompiler,
@@ -64,12 +70,8 @@ def _persona():
 
 
 def _legacy_compiler(character_id: str, chapter_id: str) -> LegacySplitPromptCompiler:
-    source = FileContentSource(PROJECT_ROOT / "data")
-    content = resolve_quest_chapter(
-        source,
-        resolve_quest(source, "han-seoyun-quest-v6"),
-        chapter_id,
-    )
+    assert character_id == "han-seoyun"
+    content = archived_chapter_content("han-seoyun-quest-v6", chapter_id)
     return compiler_for_bundle_legacy(
         content.prompt_bundle,
         content.prompt_frame,
@@ -78,11 +80,11 @@ def _legacy_compiler(character_id: str, chapter_id: str) -> LegacySplitPromptCom
 
 
 def test_real_cli_baseline_compiler_uses_matching_structured_bundle_and_frame() -> None:
-    content = chapter_content("han-seoyun", "FIRST_MEETING_CAFE")
+    content = archived_chapter_content(ARCHIVED_HAN_QUEST_REVISION, "FIRST_MEETING_CAFE")
     compiled = _split_compiler_for(PROJECT_ROOT, "FIRST_MEETING_CAFE").compile_dialogue(
         persona=_persona(),
         prompt_input=DialoguePromptInput(
-            chapter_id=content.contract.chapter_id,
+            chapter_key=content.contract.chapter_key,
             scene_key=content.contract.scene_key,
             meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
             history=(),
@@ -132,13 +134,13 @@ def test_legacy_r4_empty_history_prompt_hashes_match_frozen_fixture() -> None:
     )
 
     for contract, meeting_context, proposal, required_act in chapters:
-        assets = load_chapter_assets(contract.chapter_id)
-        compiler = _legacy_compiler("han-seoyun", contract.chapter_id)
+        assets = load_chapter_assets(contract.chapter_key)
+        compiler = _legacy_compiler("han-seoyun", contract.chapter_key)
         prompts = {
             "dialogue": compiler.compile_dialogue(
                 persona=_persona(),
                 prompt_input=DialoguePromptInput(
-                    chapter_id=contract.chapter_id,
+                    chapter_key=contract.chapter_key,
                     scene_key=contract.scene_key,
                     meeting_context=meeting_context,
                     history=(),
@@ -150,7 +152,7 @@ def test_legacy_r4_empty_history_prompt_hashes_match_frozen_fixture() -> None:
             "assessment": compiler.compile_assessment(
                 persona=_persona(),
                 prompt_input=AssessmentPromptInput(
-                    chapter_id=contract.chapter_id,
+                    chapter_key=contract.chapter_key,
                     scene_key=contract.scene_key,
                     meeting_context=meeting_context,
                     history=(),
@@ -163,7 +165,7 @@ def test_legacy_r4_empty_history_prompt_hashes_match_frozen_fixture() -> None:
             "final": compiler.compile_final_dialogue(
                 persona=_persona(),
                 prompt_input=FinalDialoguePromptInput(
-                    chapter_id=contract.chapter_id,
+                    chapter_key=contract.chapter_key,
                     scene_key=contract.scene_key,
                     meeting_context=meeting_context,
                     history=(),
@@ -176,7 +178,7 @@ def test_legacy_r4_empty_history_prompt_hashes_match_frozen_fixture() -> None:
                 assets=assets,
             ),
         }
-        expected = fixture["promptHashes"][contract.chapter_id]
+        expected = fixture["promptHashes"][contract.chapter_key]
         assert {name: prompt.prompt_hash for name, prompt in prompts.items()} == expected
 
 
@@ -189,7 +191,7 @@ def _r5_delegation_prompt_input(method_name: str, *, chapter_id: str, scene_key:
 
     if method_name == "compile_dialogue":
         return DialoguePromptInput(
-            chapter_id=chapter_id,
+            chapter_key=chapter_id,
             scene_key=scene_key,
             meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
             history=(),
@@ -197,7 +199,7 @@ def _r5_delegation_prompt_input(method_name: str, *, chapter_id: str, scene_key:
         )
     if method_name == "compile_assessment":
         return AssessmentPromptInput(
-            chapter_id=chapter_id,
+            chapter_key=chapter_id,
             scene_key=scene_key,
             meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
             history=(),
@@ -205,7 +207,7 @@ def _r5_delegation_prompt_input(method_name: str, *, chapter_id: str, scene_key:
             character_dialogue="저도 반가워요.",
         )
     return FinalDialoguePromptInput(
-        chapter_id=chapter_id,
+        chapter_key=chapter_id,
         scene_key=scene_key,
         meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
         history=(),
@@ -224,12 +226,12 @@ def test_legacy_compiler_delegates_r5_persona_byte_identically_to_serving_compil
 ) -> None:
     source = FileContentSource(PROJECT_ROOT / "data")
     quest = han_seoyun_quest(source)
-    content = resolve_quest_chapter(source, quest, "FIRST_MEETING_CAFE")
+    content = donor_chapter(source, "FIRST_MEETING_CAFE")
     persona = resolve_persona_v5(source, quest.persona_revision)
     profile = resolve_relationship_profile(source, content.binding.profile_revision)
     contract = content.contract
     prompt_input = _r5_delegation_prompt_input(
-        method_name, chapter_id=contract.chapter_id, scene_key=contract.scene_key
+        method_name, chapter_id=contract.chapter_key, scene_key=contract.scene_key
     )
     r5_compiler = compiler_for_bundle(
         content.prompt_bundle, content.prompt_frame, chapter_definition=content.definition
@@ -238,7 +240,7 @@ def test_legacy_compiler_delegates_r5_persona_byte_identically_to_serving_compil
         content.prompt_bundle, content.prompt_frame, chapter_definition=content.definition
     )
 
-    required_predecessors = quest.predecessors("FIRST_MEETING_CAFE")
+    required_predecessors = donor_predecessor_uids(source, "FIRST_MEETING_CAFE")
     call_kwargs = {
         "persona": persona,
         "relationship_profile": profile,
@@ -254,7 +256,7 @@ def test_legacy_compiler_delegates_r5_persona_byte_identically_to_serving_compil
 
 
 def _v9_opening_bundle_and_frame():
-    content = chapter_content("han-seoyun", "FIRST_MEETING_CAFE")
+    content = archived_chapter_content(ARCHIVED_HAN_QUEST_REVISION, "FIRST_MEETING_CAFE")
     payload = json.loads(
         (PROJECT_ROOT / "data" / "prompt_frames" / "split-frame-r5-v9.json").read_text(
             encoding="utf-8"
@@ -272,7 +274,7 @@ def test_legacy_compiler_delegates_r5_opening_byte_identically_to_serving_compil
     persona = resolve_persona_v5(source, quest.persona_revision)
     profile = resolve_relationship_profile(source, content.binding.profile_revision)
     prompt_input = OpeningPromptInput(
-        chapter_id=content.contract.chapter_id,
+        chapter_key=content.contract.chapter_key,
         scene_key=content.contract.scene_key,
         meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
         prior_chapter_transcripts=(),
@@ -304,7 +306,7 @@ def test_legacy_compiler_rejects_flat_persona_opening() -> None:
         compiler.compile_opening(
             persona=_persona(),
             prompt_input=OpeningPromptInput(
-                chapter_id=content.contract.chapter_id,
+                chapter_key=content.contract.chapter_key,
                 scene_key=content.contract.scene_key,
                 meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
             ),
@@ -379,7 +381,7 @@ def test_legacy_split_prompt_compiler_satisfies_the_prompt_compiler_port() -> No
     ),
 )
 def test_legacy_compiler_rejects_unsupported_knob_versions(knob: str) -> None:
-    content = chapter_content("han-seoyun", "FIRST_MEETING_CAFE")
+    content = archived_chapter_content(ARCHIVED_HAN_QUEST_REVISION, "FIRST_MEETING_CAFE")
     with pytest.raises(ValueError):
         LegacySplitPromptCompiler(
             bundle=content.prompt_bundle,
@@ -393,7 +395,7 @@ def test_legacy_compiler_rejects_unsupported_knob_versions(knob: str) -> None:
 
 
 def test_legacy_compiler_drives_generation_pipeline_for_flat_persona() -> None:
-    content = chapter_content("han-seoyun", "FIRST_MEETING_CAFE")
+    content = archived_chapter_content(ARCHIVED_HAN_QUEST_REVISION, "FIRST_MEETING_CAFE")
     compiler = compiler_for_bundle_legacy(
         content.prompt_bundle, content.prompt_frame, chapter_definition=content.definition
     )
@@ -413,7 +415,7 @@ def test_legacy_compiler_drives_generation_pipeline_for_flat_persona() -> None:
     generated = pipeline.generate_dialogue(
         persona=_persona(),
         prompt_input=DialoguePromptInput(
-            chapter_id="FIRST_MEETING_CAFE",
+            chapter_key="FIRST_MEETING_CAFE",
             scene_key="CAFE_FIRST_MEETING",
             meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
             history=(),

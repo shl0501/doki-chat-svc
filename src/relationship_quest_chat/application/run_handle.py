@@ -1,14 +1,15 @@
 from __future__ import annotations
 
-import inspect
 from dataclasses import dataclass, field
 from typing import Any
+from uuid import UUID
 
 from relationship_quest_chat.application.assessment_input import pass_archive_of
 from relationship_quest_chat.application.chapter_generation import ChapterModelPipeline
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.application.errors import (
     BadRequest,
+    ChapterNotInCharacter,
     CharacterNotFound,
     RunNotFound,
     RuntimeUseCaseError,
@@ -20,7 +21,9 @@ from relationship_quest_chat.application.run_support import (
     RunRecord,
     archive_digest,
     axes,
+    generation_pins,
     lineage_chain,
+    model_config_pins,
 )
 from relationship_quest_chat.domain.chapter.models import MeetingContext
 from relationship_quest_chat.domain.chapter.template_assets import ChapterPromptAssets
@@ -30,7 +33,12 @@ from relationship_quest_chat.domain.content.resolvers import (
     resolve_quest,
     resolve_quest_chapter,
 )
+from relationship_quest_chat.domain.content.run_pins import (
+    RunPinContractError,
+    validate_run_pin_contract,
+)
 from relationship_quest_chat.domain.quest.models import (
+    QUEST_SCHEMA_VERSION_V4,
     QuestChapterBinding,
     QuestSpec,
     QuestSpecError,
@@ -59,6 +67,70 @@ class AppContext:
     include_debug: bool
     generated_session_opening_enabled: bool
     pipelines: dict[tuple[Any, ...], ChapterModelPipeline] = field(default_factory=dict)
+
+
+def _validate_persisted_content_identity(
+    persisted: PersistedRun,
+    quest: QuestSpec,
+    chapter_content: ResolvedChapterContent,
+) -> None:
+    """Validate one persisted run against only its immutable pinned content closure."""
+
+    try:
+        validate_run_pin_contract(
+            content_pin_version=persisted.content_pin_version,
+            content_release_id=persisted.content_release_id,
+            content_revisions=persisted.content_revisions,
+            generation_pins=persisted.generation_pins,
+        )
+    except RunPinContractError as exc:
+        raise RuntimeUseCaseError("run has an invalid content pin contract") from exc
+
+    if quest.schema_version != QUEST_SCHEMA_VERSION_V4:
+        raise RuntimeUseCaseError("run quest pin must resolve to schema v4")
+    if quest.character_uid != persisted.character_uid:
+        raise RuntimeUseCaseError("run character UID differs from its pinned quest")
+
+    bindings = tuple(
+        binding
+        for binding in quest.chapters
+        if binding.chapter_uid == persisted.chapter_uid
+    )
+    if len(bindings) != 1:
+        raise RuntimeUseCaseError("run chapter UID must resolve one pinned quest binding")
+    binding = bindings[0]
+    if binding.chapter_revision is None:
+        raise RuntimeUseCaseError("run quest binding does not pin a chapter definition")
+    if chapter_content.binding != binding:
+        raise RuntimeUseCaseError("resolved chapter differs from its pinned quest binding")
+    if chapter_content.definition.chapter_revision != binding.chapter_revision:
+        raise RuntimeUseCaseError("resolved chapter definition differs from its quest binding")
+
+    chapter_key = chapter_content.definition.chapter_key
+    if chapter_content.contract.chapter_key != chapter_key:
+        raise RuntimeUseCaseError("resolved chapter contract differs from its authored key")
+    if persisted.snapshot.contract.chapter_key != chapter_key:
+        raise RuntimeUseCaseError("persisted chapter key differs from its pinned definition")
+
+    expected_revisions = {
+        "quest": quest.quest_revision,
+        "persona": quest.persona_revision,
+        "relationship_profile": binding.profile_revision,
+        **chapter_content.content_revisions,
+    }
+    if persisted.content_pin_version == 2:
+        expected_revisions.update(
+            {
+                f"{role}_model_config": revision
+                for role, revision in model_config_pins(chapter_content).items()
+            }
+        )
+    if dict(persisted.content_revisions) != expected_revisions:
+        raise RuntimeUseCaseError("run content pins differ from its exact content closure")
+    if persisted.content_pin_version == 2 and {
+        role: dict(pin) for role, pin in persisted.generation_pins.items()
+    } != generation_pins(chapter_content):
+        raise RuntimeUseCaseError("run generation pins differ from its exact prompt bundle")
 
 
 class RunHandle:
@@ -148,17 +220,32 @@ class RunHandle:
         rec.snapshot = persisted.snapshot
         rec.state_version = persisted.state_version
         if rec.pass_archive is None:
-            rec.pass_archive = pass_archive_of(persisted.snapshot, rec.quest_session_id)
+            rec.pass_archive = pass_archive_of(
+                persisted.snapshot, rec.quest_session_id, chapter_uid=rec.chapter_uid
+            )
         return rec
 
     def rehydrate(self, persisted: PersistedRun) -> RunRecord:
         """Rebuild a run's handle from its persisted row + snapshot.
 
         Nothing here is read from a cache of the previous process: the pipeline and
-        persona come from `character_id`, the chapter facts from `chapter_id`, and the
+        persona come from `character_uid`, the chapter facts from `chapter_uid`, and the
         lineage from walking `carryover_from_run_id` and re-projecting each ancestor's
         PASS archive out of its own transcript.
         """
+
+        pins = dict(persisted.content_revisions)
+        # The exact pin is authoritative. Never fill a missing revision from a pointer.
+        if not pins.get("quest") or not pins.get("chapter_definition"):
+            raise RuntimeUseCaseError("run is missing required content pins")
+        try:
+            quest = resolve_quest(self._content_source, pins["quest"])
+            chapter_content = resolve_quest_chapter(
+                self._content_source, quest, persisted.chapter_uid
+            )
+        except (ContentSourceError, ValueError) as exc:
+            raise RuntimeUseCaseError("run pinned content cannot be resolved") from exc
+        _validate_persisted_content_identity(persisted, quest, chapter_content)
 
         prior_archives: tuple[ChapterDialogueArchive, ...] = ()
         if persisted.carryover_from_run_id is not None:
@@ -168,44 +255,24 @@ class RunHandle:
             if predecessor is None:
                 raise RuntimeUseCaseError("carryover run not found")
             prior_archives = lineage_chain(predecessor)
-        character_id = persisted.character_id
-        pins = dict(persisted.content_revisions)
-        # pin이 권위다. quest + chapter_definition이 없으면 현행 pointer로 채우지 않는다.
-        if not pins.get("quest") or not pins.get("chapter_definition"):
-            raise RuntimeUseCaseError("run is missing required content pins")
-        quest = resolve_quest(self._content_source, pins["quest"])
-        chapter_content = resolve_quest_chapter(
-            self._content_source, quest, persisted.chapter_id
-        )
-        if chapter_content.definition.chapter_revision != pins["chapter_definition"]:
-            raise RuntimeUseCaseError(
-                "run chapter_definition pin differs from its quest binding"
-            )
-        persona_revision = pins.get("persona") or quest.persona_revision
-        if persona_revision != quest.persona_revision:
-            raise RuntimeUseCaseError("run persona pin differs from its quest definition")
-        profile_revision = (
-            pins.get("relationship_profile")
-            or quest.binding_for(persisted.chapter_id).profile_revision
-        )
-        for kind, revision in chapter_content.content_revisions.items():
-            pinned = pins.get(kind)
-            if pinned is not None and pinned != revision:
-                raise RuntimeUseCaseError(
-                    f"run {kind} pin differs from its chapter definition"
-                )
+        character_uid = persisted.character_uid
+        persona_revision = pins["persona"]
+        profile_revision = pins["relationship_profile"]
         assets = chapter_content.assets
         asset_revision = chapter_content.definition.scene.chapter_asset_revision
         return RunRecord(
             run_id=persisted.run_id,
             user_id=persisted.user_id,
-            character_id=character_id,
-            chapter_id=persisted.chapter_id,
+            character_uid=character_uid,
+            chapter_uid=persisted.chapter_uid,
+            chapter_key=chapter_content.definition.chapter_key,
+            quest=quest,
             quest_session_id=persisted.quest_session_id,
             snapshot=persisted.snapshot,
             pipeline=self.pipeline_for(
-                character_id=character_id,
-                chapter_id=persisted.chapter_id,
+                character_uid=character_uid,
+                chapter_uid=persisted.chapter_uid,
+                chapter_key=chapter_content.definition.chapter_key,
                 persona_revision=persona_revision,
                 profile_revision=profile_revision,
                 assets=assets,
@@ -228,15 +295,21 @@ class RunHandle:
             user_display_name=persisted.user_display_name,
             prev_axes=axes(persisted.snapshot.state),
             prior_archives=prior_archives,
-            pass_archive=pass_archive_of(persisted.snapshot, persisted.quest_session_id),
+            pass_archive=pass_archive_of(
+                persisted.snapshot,
+                persisted.quest_session_id,
+                chapter_uid=persisted.chapter_uid,
+            ),
             carryover_from_run_id=persisted.carryover_from_run_id,
             state_version=persisted.state_version,
             chapter_content=chapter_content,
             character_display_name=quest.display_name,
+            character_slug=quest.character_slug,
+            chapter_slug=chapter_content.binding.chapter_slug,
         )
 
     def records_for(
-        self, character_id: str, *, user_id: str = DEFAULT_LOCAL_USER_ID
+        self, character_uid: UUID, *, user_id: str = DEFAULT_LOCAL_USER_ID
     ) -> dict[str, RunRecord]:
         """Every known run of one character **owned by `user_id`**, repository first.
 
@@ -248,59 +321,67 @@ class RunHandle:
         users', and handing those back would undo the filter `list_runs` just applied.
         """
 
-        for persisted in self._repository.list_runs(user_id=user_id, character_id=character_id):
+        for persisted in self._repository.list_runs(
+            user_id=user_id, character_uid=character_uid
+        ):
             self.sync(persisted)
         return {run_id: rec for run_id, rec in self._runs.items() if rec.user_id == user_id}
 
-    def quest(self, character_id: str) -> QuestSpec:
+    def quest(self, character_uid: UUID) -> QuestSpec:
         """이 캐릭터의 현재 quest. 없으면 404다(존재하지 않는 캐릭터)."""
 
-        return self.quest_with_release(character_id)[0]
+        return self.quest_with_release(character_uid)[0]
 
-    def quest_with_release(self, character_id: str) -> tuple[QuestSpec, str | None]:
+    def quest_with_release(self, character_uid: UUID) -> tuple[QuestSpec, str | None]:
         """Resolve one mutable pointer once and retain its release provenance."""
 
         try:
             pointer_with_release = getattr(self._content_source, "pointer_with_release", None)
             if callable(pointer_with_release):
-                revision, release_id = pointer_with_release("quest", character_id)
+                revision, release_id = pointer_with_release("quest", str(character_uid))
             else:
-                revision = self._content_source.pointer("quest", character_id)
+                revision = self._content_source.pointer("quest", str(character_uid))
                 # File-backed and legacy sources have no release table, so they stay
                 # on the v1 JSONB contract instead of inventing unverifiable provenance.
                 release_id = None
-            return resolve_quest(self._content_source, revision), release_id
+            quest = resolve_quest(self._content_source, revision)
+            if quest.schema_version != QUEST_SCHEMA_VERSION_V4:
+                raise CharacterNotFound(f"active quest must use v4: {character_uid}")
+            if quest.character_uid != character_uid:
+                raise CharacterNotFound(f"quest pointer identity mismatch: {character_uid}")
+            return quest, release_id
         except ContentSourceError as exc:
             raise CharacterNotFound(
-                f"unknown characterId: {character_id} "
+                f"unknown characterUid: {character_uid} "
                 "(has content been published? run relationship-quest-content publish)"
             ) from exc
 
-    def binding(self, quest: QuestSpec, chapter_id: str) -> QuestChapterBinding:
+    def binding(self, quest: QuestSpec, chapter_uid: UUID) -> QuestChapterBinding:
         try:
-            binding = quest.binding_for(chapter_id)
+            binding = quest.binding_for(chapter_uid)
         except QuestSpecError as exc:
-            raise BadRequest(
-                f"chapter is not in this character's quest: {chapter_id}"
+            raise ChapterNotInCharacter(
+                f"chapter is not in this character's quest: {chapter_uid}"
             ) from exc
         if binding.chapter_revision is None:
             raise BadRequest(
-                f"quest chapter is not bound to a chapter definition: {chapter_id}"
+                f"quest chapter is not bound to a chapter definition: {chapter_uid}"
             )
         return binding
 
     def pipeline_for(
         self,
         *,
-        character_id: str,
-        chapter_id: str,
+        character_uid: UUID,
+        chapter_uid: UUID,
+        chapter_key: str,
         persona_revision: str,
         profile_revision: str,
         assets: ChapterPromptAssets,
         asset_revision: str,
         prior_archives: tuple[ChapterDialogueArchive, ...],
-        chapter_content: ResolvedChapterContent | None = None,
-        quest: QuestSpec | None = None,
+        chapter_content: ResolvedChapterContent,
+        quest: QuestSpec,
     ) -> ChapterModelPipeline:
         """A `ChapterModelPipeline` per (character, chapter, carried-over lineage).
 
@@ -310,17 +391,13 @@ class RunHandle:
         """
 
         key = (
-            character_id,
-            chapter_id,
+            character_uid,
+            chapter_uid,
             persona_revision,
             profile_revision,
             asset_revision,
-            (
-                chapter_content.definition.chapter_revision
-                if chapter_content is not None
-                else "legacy"
-            ),
-            (chapter_content.prompt_bundle.revision if chapter_content is not None else "legacy"),
+            chapter_content.definition.chapter_revision,
+            chapter_content.prompt_bundle.revision,
             tuple(archive_digest(a) for a in prior_archives),
         )
         pipeline = self._pipelines.get(key)
@@ -328,36 +405,19 @@ class RunHandle:
             make_kwargs: dict[str, Any] = {
                 "persona_revision": persona_revision,
                 "profile_revision": profile_revision,
-                "chapter_id": chapter_id,
+                "character_uid": character_uid,
+                "chapter_uid": chapter_uid,
+                "chapter_key": chapter_key,
                 "assets": assets,
                 "prior_archives": prior_archives,
             }
-            make_signature = inspect.signature(self._pipeline_factory.make)
-            supports_v2 = "contract" in make_signature.parameters or any(
-                parameter.kind is inspect.Parameter.VAR_KEYWORD
-                for parameter in make_signature.parameters.values()
+            make_kwargs.update(
+                contract=chapter_content.contract,
+                chapter_definition=chapter_content.definition,
+                prompt_bundle=chapter_content.prompt_bundle,
+                prompt_frame=chapter_content.prompt_frame,
+                required_predecessors=quest.predecessors(chapter_uid),
             )
-            if supports_v2:
-                make_kwargs.update(
-                    contract=(chapter_content.contract if chapter_content is not None else None),
-                    chapter_definition=(
-                        chapter_content.definition if chapter_content is not None else None
-                    ),
-                    prompt_bundle=(
-                        chapter_content.prompt_bundle if chapter_content is not None else None
-                    ),
-                    prompt_frame=(
-                        chapter_content.prompt_frame if chapter_content is not None else None
-                    ),
-                )
-            if quest is not None and (
-                "required_predecessors" in make_signature.parameters
-                or any(
-                    parameter.kind is inspect.Parameter.VAR_KEYWORD
-                    for parameter in make_signature.parameters.values()
-                )
-            ):
-                make_kwargs["required_predecessors"] = quest.predecessors(chapter_id)
             pipeline = self._pipeline_factory.make(
                 **make_kwargs,
             )

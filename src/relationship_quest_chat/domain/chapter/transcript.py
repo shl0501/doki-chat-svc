@@ -5,6 +5,7 @@ import json
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Protocol
+from uuid import UUID
 
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, ChapterStatus
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
@@ -28,7 +29,7 @@ class _ArchiveSettlement(Protocol):
 
 
 class _ArchiveContract(Protocol):
-    chapter_id: str
+    chapter_key: str
     target_stage: Stage | None
 
 
@@ -82,7 +83,7 @@ class ChapterDialogueArchive:
     schema_version: str
     quest_session_id: str
     run_id: str
-    chapter_id: str
+    chapter_uid: UUID
     resulting_stage: Stage
     messages: tuple[ChatMessage, ...]
 
@@ -91,9 +92,11 @@ class ChapterDialogueArchive:
             raise ChapterTranscriptViolation("unsupported chapter transcript schema")
         if any(
             not value.strip()
-            for value in (self.quest_session_id, self.run_id, self.chapter_id)
+            for value in (self.quest_session_id, self.run_id)
         ):
             raise ChapterTranscriptViolation("archive identity fields must not be empty")
+        if not isinstance(self.chapter_uid, UUID):
+            raise TypeError("chapter_uid must be a UUID")
         if not isinstance(self.resulting_stage, Stage):
             raise ChapterTranscriptViolation("archive resulting stage must be a Stage")
         if len(self.messages) < 2 or len(self.messages) % 2:
@@ -118,7 +121,7 @@ class ChapterDialogueArchive:
             "schemaVersion": self.schema_version,
             "questSessionId": self.quest_session_id,
             "runId": self.run_id,
-            "chapterId": self.chapter_id,
+            "chapterUid": str(self.chapter_uid),
             "resultingStage": self.resulting_stage.value,
             "messages": [message.as_dict() for message in self.messages],
         }
@@ -156,6 +159,8 @@ def required_predecessor_chapter_ids(chapter_id: str) -> tuple[str, ...]:
 def build_successful_chapter_archive(
     snapshot: ChapterArchiveSource,
     quest_session_id: str,
+    *,
+    chapter_uid: UUID,
 ) -> ChapterDialogueArchive:
     """Build canonical raw dialogue from a completed PASS snapshot.
 
@@ -223,7 +228,7 @@ def build_successful_chapter_archive(
         schema_version=SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
         quest_session_id=quest_session_id,
         run_id=snapshot.run_id,
-        chapter_id=snapshot.contract.chapter_id,
+        chapter_uid=chapter_uid,
         resulting_stage=target_stage,
         messages=tuple(messages),
     )

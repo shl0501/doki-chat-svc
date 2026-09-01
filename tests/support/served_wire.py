@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from uuid import UUID
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
@@ -23,7 +24,7 @@ from relationship_quest_chat.domain.chapter.models import ChapterOutcome, Meetin
 from relationship_quest_chat.domain.chapter.transcript import ChapterDialogueArchive
 from relationship_quest_chat.domain.content.resolvers import (
     list_quests,
-    quest_for_character,
+    quest_for_character_uid,
     resolve_chapter_definition,
     resolve_persona_v5,
     resolve_prompt_frame,
@@ -66,13 +67,14 @@ _LEGACY_JSON_PROBE_BY_ENTRY_STAGE = {
 }
 
 
-def served_chapters() -> tuple[tuple[str, str], ...]:
-    pairs: list[tuple[str, str]] = []
+def served_chapters() -> tuple[tuple[UUID, UUID], ...]:
+    pairs: list[tuple[UUID, UUID]] = []
     for quest in list_quests(_SOURCE):
+        assert quest.character_uid is not None
         for binding in quest.chapters:
-            if binding.chapter_revision is not None:
-                pairs.append((quest.character_id, binding.chapter_id))
-    return tuple(sorted(pairs))
+            if binding.chapter_revision is not None and binding.chapter_uid is not None:
+                pairs.append((quest.character_uid, binding.chapter_uid))
+    return tuple(sorted(pairs, key=lambda pair: (str(pair[0]), str(pair[1]))))
 
 
 def _build_compiler(content):
@@ -82,7 +84,7 @@ def _build_compiler(content):
 
 
 def _prior_chapter_transcripts(
-    quest: QuestSpec, required_predecessors: tuple[str, ...]
+    quest: QuestSpec, required_predecessors: tuple[UUID, ...]
 ) -> tuple[ChapterDialogueArchive, ...]:
     """실제 다음 챕터가 받는 carryover와 같은 모양 — 각 선행 챕터를 그 챕터의
     `target_stage`로 PASS 완주한 것으로 합성한다(§CLAUDE.md 1.13 carryover 서빙 경로).
@@ -91,18 +93,18 @@ def _prior_chapter_transcripts(
     """
 
     archives: list[ChapterDialogueArchive] = []
-    for predecessor_chapter_id in required_predecessors:
-        predecessor_content = resolve_quest_chapter(_SOURCE, quest, predecessor_chapter_id)
+    for predecessor_chapter_uid in required_predecessors:
+        predecessor_content = resolve_quest_chapter(_SOURCE, quest, predecessor_chapter_uid)
         target_stage = predecessor_content.contract.target_stage
         if target_stage is None:
-            raise ValueError(f"predecessor chapter has no target stage: {predecessor_chapter_id}")
-        archives.append(make_pass_archive(predecessor_chapter_id, target_stage))
+            raise ValueError(f"predecessor chapter has no target stage: {predecessor_chapter_uid}")
+        archives.append(make_pass_archive(predecessor_chapter_uid, target_stage))
     return tuple(archives)
 
 
-def served_wire_hashes(character_id: str, chapter_id: str) -> dict[str, str | int]:
-    quest = quest_for_character(_SOURCE, character_id)
-    content = resolve_quest_chapter(_SOURCE, quest, chapter_id)
+def served_wire_hashes(character_uid: UUID, chapter_uid: UUID) -> dict[str, str | int]:
+    quest = quest_for_character_uid(_SOURCE, character_uid)
+    content = resolve_quest_chapter(_SOURCE, quest, chapter_uid)
     persona = resolve_persona_v5(_SOURCE, quest.persona_revision)
     profile = resolve_relationship_profile(_SOURCE, content.binding.profile_revision)
     contract = content.contract
@@ -113,10 +115,11 @@ def served_wire_hashes(character_id: str, chapter_id: str) -> dict[str, str | in
     )
     compiler = _build_compiler(content)
     common = dict(
-        chapter_id=contract.chapter_id, scene_key=contract.scene_key, meeting_context=meeting
+        chapter_key=contract.chapter_key, scene_key=contract.scene_key, meeting_context=meeting
     )
-    required_predecessors = quest.predecessors(chapter_id)
-    prior_chapter_transcripts = _prior_chapter_transcripts(quest, required_predecessors)
+    predecessor_uids = quest.predecessors(chapter_uid)
+    prior_chapter_transcripts = _prior_chapter_transcripts(quest, predecessor_uids)
+    required_predecessors = predecessor_uids
 
     dialogue = compiler.compile_dialogue(
         persona=persona,
@@ -250,7 +253,7 @@ def served_wire_hashes(character_id: str, chapter_id: str) -> dict[str, str | in
     legacy_generated = legacy_pipeline.generate_dialogue(
         persona=persona,
         prompt_input=DialoguePromptInput(
-            chapter_id=contract.chapter_id,
+            chapter_key=contract.chapter_key,
             scene_key=contract.scene_key,
             meeting_context=None,
             history=(),
@@ -286,8 +289,8 @@ def served_wire_hashes(character_id: str, chapter_id: str) -> dict[str, str | in
 
 def snapshot() -> dict[str, dict[str, str | int]]:
     return {
-        f"{character_id}/{chapter_id}": served_wire_hashes(character_id, chapter_id)
-        for character_id, chapter_id in served_chapters()
+        f"{character_uid}/{chapter_uid}": served_wire_hashes(character_uid, chapter_uid)
+        for character_uid, chapter_uid in served_chapters()
     }
 
 

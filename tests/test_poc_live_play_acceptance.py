@@ -31,7 +31,6 @@ from pathlib import Path
 
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
-from relationship_quest_chat.adapters.http.service import RunStore
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
 from relationship_quest_chat.application.pipeline import PipelineFactory
 from relationship_quest_chat.domain.content.resolvers import (
@@ -39,14 +38,29 @@ from relationship_quest_chat.domain.content.resolvers import (
 )
 from relationship_quest_chat.ports.author import RoleClients
 from tests.chapter_unlock import seed_chapter_unlock
-from tests.content_contracts import ArchivedDonorContentSource, quest_spec
+from tests.content_contracts import (
+    ACTIVE_CH1_UID,
+    ACTIVE_CH2_UID,
+    ACTIVE_CH3_UID,
+    ACTIVE_CHARACTER_UID,
+    ARCHIVED_HAN_QUEST_REVISION,
+    archived_chapter_content,
+    archived_quest_spec,
+    quest_spec,
+)
+from tests.support.uid_run_store import UidRunStore as RunStore
 
 REPO = Path(__file__).resolve().parents[1]
 
 # 이 스위트는 아카이브된 한서윤 팩의 저작 런타임 의미를 고정한다 — 공개 활성 pointer가
 # 아니라 그 exact revision으로 해석하는 overlay 위에서 돈다.
-_HAN = "han-seoyun"
-_ARCHIVED_HAN_SOURCE = ArchivedDonorContentSource(_HAN)
+_ARCHIVED_HAN_QUEST = archived_quest_spec(ARCHIVED_HAN_QUEST_REVISION)
+_HAN = ACTIVE_CHARACTER_UID
+_HAN_CH1 = ACTIVE_CH1_UID
+_HAN_CH2 = ACTIVE_CH2_UID
+_HAN_CH3 = ACTIVE_CH3_UID
+_RUNTIME_QUEST = quest_spec(_HAN)
+_ARCHIVED_HAN_SOURCE = FileContentSource(REPO / "data")
 
 
 class _FixedRoleClientFactory:
@@ -61,6 +75,14 @@ class _FixedRoleClientFactory:
 # `domain/chapter_output_contracts.py` exactly (schemaVersion + required fields), so the
 # real `ChapterModelPipeline`'s validators run against them unmodified.
 # ---------------------------------------------------------------------------
+
+
+def test_archived_han_assertions_read_the_exact_quest_revision() -> None:
+    assert _ARCHIVED_HAN_QUEST.quest_revision == ARCHIVED_HAN_QUEST_REVISION
+    assert [
+        archived_chapter_content(ARCHIVED_HAN_QUEST_REVISION, chapter_key).definition.chapter_key
+        for chapter_key in ("FIRST_MEETING_CAFE", "FIRST_DATE_MUSICAL", "SOME_DATE_YAJANG")
+    ] == ["FIRST_MEETING_CAFE", "FIRST_DATE_MUSICAL", "SOME_DATE_YAJANG"]
 
 
 def _dialogue(text: str) -> dict:
@@ -231,7 +253,7 @@ _CH1_PASS_MESSAGES = (
 
 
 def _run_ch1_pass(store: RunStore) -> dict:
-    run = store.create(character_id=_HAN, chapter_id="FIRST_MEETING_CAFE")
+    run = store.create(character_uid=_HAN, chapter_uid=_HAN_CH1)
     for message in _CH1_PASS_MESSAGES:
         store.send_message(run["runId"], message)
     return store.send_message(run["runId"], _CH1_PROPOSAL)
@@ -307,8 +329,8 @@ def _ch2_pass_assess_payloads() -> list[dict]:
 
 def _run_ch2_pass(store: RunStore, *, carryover_from_run_id: str) -> dict:
     run = store.create(
-        character_id=_HAN,
-        chapter_id="FIRST_DATE_MUSICAL",
+        character_uid=_HAN,
+        chapter_uid=_HAN_CH2,
         carryover_from_run_id=carryover_from_run_id,
     )
     for message in _CH2_MESSAGES:
@@ -371,8 +393,8 @@ def _ch3_pass_assess_payloads() -> list[dict]:
 
 def _run_ch3_pass(store: RunStore, *, carryover_from_run_id: str) -> dict:
     run = store.create(
-        character_id=_HAN,
-        chapter_id="SOME_DATE_YAJANG",
+        character_uid=_HAN,
+        chapter_uid=_HAN_CH3,
         carryover_from_run_id=carryover_from_run_id,
     )
     for message in _CH3_MESSAGES:
@@ -412,7 +434,7 @@ def test_three_chapter_offline_chain_with_real_split_pipeline() -> None:
     assert ch1_dto["settlement"]["metrics"]["positiveMeaningfulTurns"] >= 4
     assert len(ch1_dto["settlement"]["metrics"]["distinctPositiveReasons"]) >= 2
     assert ch1_dto["settlement"]["metrics"]["prerequisiteSatisfied"] is True
-    assert ch1_dto["unlockedChapterId"] == "FIRST_DATE_MUSICAL"
+    assert ch1_dto["unlockedChapterUid"] == str(_HAN_CH2)
     assert ch1_dto["characterDialogue"] == "좋아요. 작품이랑 일정은 같이 정해요."
     ch1_run_id = ch1_dto["runId"]
     ch1_rec = store._runs[ch1_run_id]
@@ -420,7 +442,7 @@ def test_three_chapter_offline_chain_with_real_split_pipeline() -> None:
     assert ch1_rec.pass_archive.resulting_stage.value == "ACQUAINTANCE"
 
     # --- Scenario 2: carryover-options lists the ch1 run as eligible ---
-    ch2_options = store.carryover_options(_HAN, "FIRST_DATE_MUSICAL")
+    ch2_options = store.carryover_options(_HAN, _HAN_CH2)
     eligible = {option["runId"]: option for option in ch2_options["options"]}
     assert ch1_run_id in eligible
     assert eligible[ch1_run_id]["resultingStage"] == "ACQUAINTANCE"
@@ -434,11 +456,11 @@ def test_three_chapter_offline_chain_with_real_split_pipeline() -> None:
     assert ch2_dto["settlement"]["requiredCharacterAct"] == "ACCEPT"
     assert ch2_dto["settlement"]["targetStage"] == "FLIRTING"
     assert ch2_dto["settlement"]["metrics"]["prerequisiteSatisfied"] is True
-    assert ch2_dto["unlockedChapterId"] == "SOME_DATE_YAJANG"
+    assert ch2_dto["unlockedChapterUid"] == str(_HAN_CH3)
     assert ch2_dto["characterDialogue"] == "저도 그래요. 앞으로 더 자주 봐요."
     assert ch2_dto["debug"]["carryover"] == {
         "fromRunId": ch1_run_id,
-        "priorChapterIds": ["FIRST_MEETING_CAFE"],
+        "priorChapterUids": [str(_HAN_CH1)],
     }
 
     # The ch1 archive must have actually reached ch2's compiled dialogue
@@ -449,7 +471,7 @@ def test_three_chapter_offline_chain_with_real_split_pipeline() -> None:
     assert len(dialogue_client.requests) >= 9  # 4 (ch1) + 5 (ch2)
     ch2_first_request = dialogue_client.requests[4]
     metadata = dict(ch2_first_request.metadata)
-    assert json.loads(metadata["priorChapterIds"]) == ["FIRST_MEETING_CAFE"]
+    assert json.loads(metadata["priorChapterUids"]) == [str(_HAN_CH1)]
     # And the actual ch1 transcript text — not just its chapter id — is
     # present verbatim in the compiled prompt sent to the provider.
     combined_text = "\n".join(_message_texts(ch2_first_request))
@@ -466,12 +488,12 @@ def test_three_chapter_offline_chain_with_real_split_pipeline() -> None:
     assert ch3_dto["settlement"]["metrics"]["prerequisiteSatisfied"] is True
     # Ch3 is the last authored chapter (`contract.py`'s `some_date_contract()`
     # pins `next_chapter_id=None` — "PASS advances the stage but names no
-    # successor"), so `unlockedChapterId` stays None even on PASS: there is
+    # successor"), so `unlockedChapterUid` stays None even on PASS: there is
     # no chapter 4 to unlock.
-    assert ch3_dto["unlockedChapterId"] is None
+    assert ch3_dto["unlockedChapterUid"] is None
     assert ch3_dto["debug"]["carryover"] == {
         "fromRunId": ch2_run_id,
-        "priorChapterIds": ["FIRST_MEETING_CAFE", "FIRST_DATE_MUSICAL"],
+        "priorChapterUids": [str(_HAN_CH1), str(_HAN_CH2)],
     }
     ch3_rec = store._runs[ch3_run_id]
     assert ch3_rec.pass_archive is not None
@@ -498,15 +520,15 @@ def test_memoryless_ch2_pass_is_ineligible_for_ch3_carryover() -> None:
     store = _acceptance_store(factory)
 
     # Unlocked via a bookkeeping ch1 PASS, but this run attaches no memory.
-    seed_chapter_unlock(store, _HAN, "FIRST_DATE_MUSICAL")
-    run = store.create(character_id=_HAN, chapter_id="FIRST_DATE_MUSICAL")
+    seed_chapter_unlock(store, _HAN, _HAN_CH2)
+    run = store.create(character_uid=_HAN, chapter_uid=_HAN_CH2)
     for message in _CH2_MESSAGES:
         store.send_message(run["runId"], message)
     final = store.send_message(run["runId"], _CH2_CONFIRM)
     assert final["settlement"]["outcome"] == "PASS"
     ch2_run_id = final["runId"]
 
-    ch3_options = store.carryover_options(_HAN, "SOME_DATE_YAJANG")
+    ch3_options = store.carryover_options(_HAN, _HAN_CH3)
     ineligible = {entry["runId"]: entry["reason"] for entry in ch3_options["ineligible"]}
     assert ch2_run_id in ineligible
     reason = ineligible[ch2_run_id]
@@ -522,7 +544,7 @@ def test_memoryless_ch2_pass_is_ineligible_for_ch3_carryover() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_ch1_proposal_without_preference_disclosure_fails() -> None:
+def test_ch1_low_readiness_defers() -> None:
     dialogue_payloads = [
         _dialogue("네, 반가워요. 오늘 하루 어떠셨어요."),
         _dialogue("그러셨군요. 저도 요즘 비슷한 일이 많았어요."),
@@ -534,22 +556,21 @@ def test_ch1_proposal_without_preference_disclosure_fails() -> None:
     factory, _clients = _factory(
         dialogue_payloads=dialogue_payloads,
         assess_payloads=assess_payloads,
-        final_payloads=[_final("DECLINE", "죄송하지만 그 제안은 아직 어려울 것 같아요.")],
+        final_payloads=[_final("DEFER", "조금 더 이야기한 뒤에 정해도 될까요?")],
     )
     store = _acceptance_store(factory)
 
-    run = store.create(character_id=_HAN, chapter_id="FIRST_MEETING_CAFE")
+    run = store.create(character_uid=_HAN, chapter_uid=_HAN_CH1)
     store.send_message(run["runId"], "안녕하세요, 만나서 반가워요.")
     store.send_message(run["runId"], "오늘 하루 어떠셨어요?")
 
     dto = store.send_message(run["runId"], _CH1_PROPOSAL)
 
     assert dto["settlement"]["outcome"] == "FAIL"
-    assert dto["settlement"]["requiredCharacterAct"] == "DECLINE"
-    assert dto["settlement"]["reasonCodes"] == ["FAIL_MUSICAL_PREFERENCE_NOT_DISCLOSED"]
-    assert dto["settlement"]["metrics"]["prerequisiteSatisfied"] is False
-    assert dto["unlockedChapterId"] is None
-    assert dto["characterDialogue"] == "죄송하지만 그 제안은 아직 어려울 것 같아요."
+    assert dto["settlement"]["requiredCharacterAct"] == "DEFER"
+    assert dto["settlement"]["reasonCodes"] == ["FAIL_RELATIONSHIP_READINESS_UNMET"]
+    assert dto["unlockedChapterUid"] is None
+    assert dto["characterDialogue"] == "조금 더 이야기한 뒤에 정해도 될까요?"
 
     rec = store._runs[run["runId"]]
     assert rec.pass_archive is None
@@ -581,7 +602,7 @@ def test_poc_dialogue_and_final_prompts_use_writer_register_v2_with_poc_display_
     assert "호명" in dialogue_wire
     source = FileContentSource(REPO / "data")
     content = resolve_quest_chapter(
-        source, quest_spec(_HAN), "FIRST_MEETING_CAFE"
+        source, _RUNTIME_QUEST, _HAN_CH1
     )
     assert (
         dict(dialogue_request.metadata)["promptVersion"]

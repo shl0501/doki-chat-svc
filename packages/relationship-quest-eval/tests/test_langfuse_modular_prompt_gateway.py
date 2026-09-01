@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from uuid import UUID
 
 import pytest
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
@@ -24,9 +25,6 @@ from relationship_quest_chat.domain.chapter.transcript import (
     SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
     ChapterDialogueArchive,
 )
-from relationship_quest_chat.domain.content.resolvers import (
-    resolve_quest_chapter,
-)
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.split import (
@@ -36,9 +34,18 @@ from relationship_quest_chat.domain.prompting.split import (
     SplitPromptCompiler,
 )
 from relationship_quest_chat.domain.relationship.models import Stage
-from tests.content_contracts import model_pipeline, split_compiler
+from tests.content_contracts import (
+    ARCHIVED_HAN_QUEST_REVISION,
+    archived_chapter_content,
+    model_pipeline,
+    split_compiler,
+)
 
-from relationship_quest_eval.donor_quest import han_seoyun_quest
+from relationship_quest_eval.chapter_identity import (
+    EvaluationChapterDialogueArchive,
+    evaluation_chapter_uid,
+)
+from relationship_quest_eval.donor_quest import donor_chapter
 from relationship_quest_eval.local_prompt_blueprint import ArmPromptKey
 from relationship_quest_eval.observability.langfuse_first_date_prompt import (
     LangfuseFirstDatePromptGateway,
@@ -66,7 +73,7 @@ CANDIDATE_LABEL = "persona-r5-evaluation-candidate"
 BASELINE_LABEL = "persona-r5-evaluation-baseline"
 
 CONTRACTS = {
-    contract.chapter_id: contract
+    contract.chapter_key: contract
     for contract in (
         first_meeting_contract(),
         first_date_contract(assets=load_chapter_assets("FIRST_DATE_MUSICAL")),
@@ -82,11 +89,7 @@ PROFILE_REVISIONS = {
 
 def _published_prompt_version(chapter_id: str, kind: SplitPromptKind) -> str:
     source = FileContentSource(PROJECT_ROOT / "data")
-    content = resolve_quest_chapter(
-        source,
-        han_seoyun_quest(source),
-        chapter_id,
-    )
+    content = donor_chapter(source, chapter_id)
     return {
         SplitPromptKind.DIALOGUE: content.prompt_bundle.dialogue.prompt_version,
         SplitPromptKind.ASSESSOR: content.prompt_bundle.assessment.prompt_version,
@@ -96,9 +99,9 @@ def _published_prompt_version(chapter_id: str, kind: SplitPromptKind) -> str:
 
 class _ProfileDriftCompiler(SplitPromptCompiler):
     def __init__(self) -> None:
-        from tests.content_contracts import chapter_content
-
-        content = chapter_content("han-seoyun", "SOME_DATE_YAJANG")
+        content = archived_chapter_content(
+            ARCHIVED_HAN_QUEST_REVISION, "SOME_DATE_YAJANG"
+        )
         super().__init__(
             writer_register=content.prompt_bundle.writer_register,
             assessor_vocabulary=content.prompt_bundle.assessor_vocabulary,
@@ -125,11 +128,11 @@ def _profile(chapter_id: str):
 
 
 def _archive(chapter_id: str, stage: Stage, marker: str) -> ChapterDialogueArchive:
-    return ChapterDialogueArchive(
+    return EvaluationChapterDialogueArchive(
         schema_version=SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
         quest_session_id="task3-quest",
         run_id=f"task3-{marker}",
-        chapter_id=chapter_id,
+        chapter_uid=evaluation_chapter_uid(chapter_id),
         resulting_stage=stage,
         messages=(
             ChatMessage(ChatRole.USER, f"{marker} 과거 사용자 원문"),
@@ -150,8 +153,8 @@ def _prior(chapter_id: str) -> tuple[ChapterDialogueArchive, ...]:
     }[chapter_id]
 
 
-def _required(chapter_id: str) -> tuple[str, ...]:
-    return tuple(archive.chapter_id for archive in _prior(chapter_id))
+def _required(chapter_id: str) -> tuple[UUID, ...]:
+    return tuple(archive.chapter_uid for archive in _prior(chapter_id))
 
 
 def _history() -> tuple[ChatMessage, ...]:
@@ -229,11 +232,11 @@ def test_modular_fake_sync_is_idempotent_and_nine_roles_match_local_wire() -> No
     )
 
     for chapter_id, contract in CONTRACTS.items():
-        compiler = split_compiler("han-seoyun", chapter_id)
+        compiler = split_compiler(ARCHIVED_HAN_QUEST_REVISION, chapter_id)
         assets = load_chapter_assets(chapter_id)
         profile = _profile(chapter_id)
         common = {
-            "chapter_id": chapter_id,
+            "chapter_key": chapter_id,
             "scene_key": contract.scene_key,
             "meeting_context": (
                 MeetingContext.ARRANGED_INTRODUCTION if chapter_id == "FIRST_MEETING_CAFE" else None
@@ -302,26 +305,28 @@ def test_modular_fake_sync_is_idempotent_and_nine_roles_match_local_wire() -> No
 def test_modular_ch2_dialogue_round_trips_as_normal_dialogue() -> None:
     _, bindings = _bindings()
     contract = CONTRACTS["FIRST_DATE_MUSICAL"]
-    assets = load_chapter_assets(contract.chapter_id)
+    assets = load_chapter_assets(contract.chapter_key)
     prompt_input = DialoguePromptInput(
-        chapter_id=contract.chapter_id,
+        chapter_key=contract.chapter_key,
         scene_key=contract.scene_key,
         meeting_context=None,
         history=_history(),
         current_user_message="공연이 곧 시작하나 봐요.",
         prior_chapter_transcripts=(CH1_ARCHIVE,),
     )
-    compiled = split_compiler("han-seoyun", "FIRST_DATE_MUSICAL").compile_dialogue(
+    compiled = split_compiler(
+        ARCHIVED_HAN_QUEST_REVISION, "FIRST_DATE_MUSICAL"
+    ).compile_dialogue(
         persona=_persona(),
-        relationship_profile=_profile(contract.chapter_id),
+        relationship_profile=_profile(contract.chapter_key),
         prompt_input=prompt_input,
         contract=contract,
         assets=assets,
-        required_predecessors=_required(contract.chapter_id),
+        required_predecessors=_required(contract.chapter_key),
     )
 
     bindings[
-        ArmPromptKey("candidate", contract.chapter_id, SplitPromptKind.DIALOGUE)
+        ArmPromptKey("candidate", contract.chapter_key, SplitPromptKind.DIALOGUE)
     ].verify_dialogue(prompt_input=prompt_input, compiled_prompt=compiled)
 
 
@@ -375,7 +380,7 @@ def test_modular_assessor_v3_vocabulary_candidate_round_trips(chapter_id: str) -
     assets = load_chapter_assets(chapter_id)
     profile = _profile(chapter_id)
     common = {
-        "chapter_id": chapter_id,
+        "chapter_key": chapter_id,
         "scene_key": contract.scene_key,
         "meeting_context": (
             MeetingContext.ARRANGED_INTRODUCTION if chapter_id == "FIRST_MEETING_CAFE" else None
@@ -389,7 +394,7 @@ def test_modular_assessor_v3_vocabulary_candidate_round_trips(chapter_id: str) -
         **common,
     )
     compiled = split_compiler(
-        "han-seoyun", chapter_id, assessor_vocabulary="v3"
+        ARCHIVED_HAN_QUEST_REVISION, chapter_id, assessor_vocabulary="v3"
     ).compile_assessment(
         persona=_persona(),
         relationship_profile=profile,
@@ -449,7 +454,7 @@ def test_modular_writer_register_v2_candidate_round_trips(chapter_id: str) -> No
     assets = load_chapter_assets(chapter_id)
     profile = _profile(chapter_id)
     common = {
-        "chapter_id": chapter_id,
+        "chapter_key": chapter_id,
         "scene_key": contract.scene_key,
         "meeting_context": (
             MeetingContext.ARRANGED_INTRODUCTION if chapter_id == "FIRST_MEETING_CAFE" else None
@@ -468,7 +473,9 @@ def test_modular_writer_register_v2_candidate_round_trips(chapter_id: str) -> No
         response_context="현재 관계 범위에서 따뜻하게 보류한다.",
         **common,
     )
-    compiler = split_compiler("han-seoyun", chapter_id, writer_register="v2")
+    compiler = split_compiler(
+        ARCHIVED_HAN_QUEST_REVISION, chapter_id, writer_register="v2"
+    )
     compiled_dialogue = compiler.compile_dialogue(
         persona=_persona(),
         relationship_profile=profile,
@@ -504,24 +511,26 @@ def test_modular_writer_register_v2_candidate_round_trips(chapter_id: str) -> No
 def test_modular_binding_rejects_profile_persona_transcript_or_wire_drift() -> None:
     _, bindings = _bindings()
     contract = CONTRACTS["SOME_DATE_YAJANG"]
-    assets = load_chapter_assets(contract.chapter_id)
+    assets = load_chapter_assets(contract.chapter_key)
     prompt_input = DialoguePromptInput(
-        chapter_id=contract.chapter_id,
+        chapter_key=contract.chapter_key,
         scene_key=contract.scene_key,
         meeting_context=None,
         history=_history(),
         current_user_message="오늘은 솔직한 얘기를 하고 싶어요.",
         prior_chapter_transcripts=(CH1_ARCHIVE, CH2_ARCHIVE),
     )
-    compiled = split_compiler("han-seoyun", "SOME_DATE_YAJANG").compile_dialogue(
+    compiled = split_compiler(
+        ARCHIVED_HAN_QUEST_REVISION, "SOME_DATE_YAJANG"
+    ).compile_dialogue(
         persona=_persona(),
-        relationship_profile=_profile(contract.chapter_id),
+        relationship_profile=_profile(contract.chapter_key),
         prompt_input=prompt_input,
         contract=contract,
         assets=assets,
-        required_predecessors=_required(contract.chapter_id),
+        required_predecessors=_required(contract.chapter_key),
     )
-    binding = bindings[ArmPromptKey("candidate", contract.chapter_id, SplitPromptKind.DIALOGUE)]
+    binding = bindings[ArmPromptKey("candidate", contract.chapter_key, SplitPromptKind.DIALOGUE)]
 
     for drifted in (
         replace(compiled, persona_digest="0" * 64),
@@ -566,22 +575,22 @@ def test_modular_profile_drift_stops_before_author_client_call() -> None:
     author = StubStructuredAuthorClient([])
     contract = CONTRACTS["SOME_DATE_YAJANG"]
     persona = _persona()
-    profile = _profile(contract.chapter_id)
+    profile = _profile(contract.chapter_key)
     pipeline = model_pipeline(
         dialogue_client=author,
         assessor_client=StubStructuredAuthorClient([]),
         final_dialogue_client=StubStructuredAuthorClient([]),
         contract=contract,
-        assets=load_chapter_assets(contract.chapter_id),
+        assets=load_chapter_assets(contract.chapter_key),
         r5_context=R5SplitGenerationContext(
             persona=persona,
             relationship_profile=profile,
             prior_chapter_transcripts=(CH1_ARCHIVE, CH2_ARCHIVE),
-            required_predecessors=("FIRST_MEETING_CAFE", "FIRST_DATE_MUSICAL"),
+                required_predecessors=_required(contract.chapter_key),
         ),
         prompt_compiler=_ProfileDriftCompiler(),
         dialogue_prompt_verifier=bindings[
-            ArmPromptKey("candidate", contract.chapter_id, SplitPromptKind.DIALOGUE)
+            ArmPromptKey("candidate", contract.chapter_key, SplitPromptKind.DIALOGUE)
         ],
     )
 
@@ -589,7 +598,7 @@ def test_modular_profile_drift_stops_before_author_client_call() -> None:
         pipeline.generate_dialogue(
             persona=persona,
             prompt_input=DialoguePromptInput(
-                chapter_id=contract.chapter_id,
+                chapter_key=contract.chapter_key,
                 scene_key=contract.scene_key,
                 meeting_context=None,
                 history=_history(),
@@ -718,19 +727,21 @@ def test_bindings_can_be_resolved_for_the_no_carryover_evaluation_policy() -> No
 
     contract = first_date_contract(assets=load_chapter_assets("FIRST_DATE_MUSICAL"))
     prompt_input = DialoguePromptInput(
-        chapter_id=contract.chapter_id,
+        chapter_key=contract.chapter_key,
         scene_key=contract.scene_key,
         meeting_context=None,
         history=_history(),
         current_user_message="오늘 공연 기대돼요.",
         prior_chapter_transcripts=(),
     )
-    compiled = split_compiler("han-seoyun", "FIRST_DATE_MUSICAL").compile_dialogue(
+    compiled = split_compiler(
+        ARCHIVED_HAN_QUEST_REVISION, "FIRST_DATE_MUSICAL"
+    ).compile_dialogue(
         persona=_persona(),
         relationship_profile=_profile("FIRST_DATE_MUSICAL"),
         prompt_input=prompt_input,
         contract=contract,
-        assets=load_chapter_assets(contract.chapter_id),
+        assets=load_chapter_assets(contract.chapter_key),
         carryover_policy=NO_CARRYOVER_EVALUATION_POLICY,
     )
 
@@ -747,19 +758,21 @@ def test_default_resolve_still_rejects_a_no_carryover_compiled_prompt() -> None:
 
     contract = first_date_contract(assets=load_chapter_assets("FIRST_DATE_MUSICAL"))
     prompt_input = DialoguePromptInput(
-        chapter_id=contract.chapter_id,
+        chapter_key=contract.chapter_key,
         scene_key=contract.scene_key,
         meeting_context=None,
         history=_history(),
         current_user_message="오늘 공연 기대돼요.",
         prior_chapter_transcripts=(),
     )
-    compiled = split_compiler("han-seoyun", "FIRST_DATE_MUSICAL").compile_dialogue(
+    compiled = split_compiler(
+        ARCHIVED_HAN_QUEST_REVISION, "FIRST_DATE_MUSICAL"
+    ).compile_dialogue(
         persona=_persona(),
         relationship_profile=_profile("FIRST_DATE_MUSICAL"),
         prompt_input=prompt_input,
         contract=contract,
-        assets=load_chapter_assets(contract.chapter_id),
+        assets=load_chapter_assets(contract.chapter_key),
         carryover_policy=NO_CARRYOVER_EVALUATION_POLICY,
     )
 

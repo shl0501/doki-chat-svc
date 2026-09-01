@@ -4,6 +4,7 @@ import hashlib
 import json
 from dataclasses import asdict, dataclass
 from typing import Any
+from uuid import UUID
 
 from relationship_quest_chat.domain.chapter.contract import (
     ChapterContract,
@@ -18,8 +19,7 @@ from relationship_quest_chat.domain.content.resolvers import (
     resolve_relationship_profile,
 )
 from relationship_quest_chat.domain.quest.models import (
-    QUEST_SCHEMA_VERSION_V2,
-    QUEST_SCHEMA_VERSION_V3,
+    QUEST_SCHEMA_VERSION_V4,
     QuestSpec,
 )
 from relationship_quest_chat.domain.relationship.models import Stage
@@ -41,10 +41,10 @@ class DefinitionPin:
 @dataclass(frozen=True, slots=True)
 class CharacterPackClosure:
     schema_version: str
-    character_id: str
+    character_uid: UUID
     quest_revision: str
     persona_revision: str
-    chapter_ids: tuple[str, ...]
+    chapter_uids: tuple[UUID, ...]
     relationship_profile_revisions: tuple[str, ...]
     chapter_definition_revisions: tuple[str, ...]
     chapter_asset_revisions: tuple[str, ...]
@@ -60,10 +60,10 @@ class CharacterPackClosure:
         values.update(
             {
                 "schemaVersion": values.pop("schema_version"),
-                "characterId": values.pop("character_id"),
+                "characterUid": str(values.pop("character_uid")),
                 "questRevision": values.pop("quest_revision"),
                 "personaRevision": values.pop("persona_revision"),
-                "chapterIds": values.pop("chapter_ids"),
+                "chapterUids": [str(value) for value in values.pop("chapter_uids")],
                 "relationshipProfileRevisions": values.pop("relationship_profile_revisions"),
                 "chapterDefinitionRevisions": values.pop("chapter_definition_revisions"),
                 "chapterAssetRevisions": values.pop("chapter_asset_revisions"),
@@ -93,18 +93,16 @@ def resolve_character_pack(
 ) -> CharacterPackClosure:
     try:
         quest = resolve_quest(source, quest_revision)
-        if quest.schema_version not in {QUEST_SCHEMA_VERSION_V2, QUEST_SCHEMA_VERSION_V3}:
+        if quest.schema_version != QUEST_SCHEMA_VERSION_V4:
             _invalid(quest_revision, "schemaVersion")
         if len(quest.chapters) != 3:
             _invalid(quest_revision, "three chapters")
-        _validate_active_chapter_ids(source, quest)
+        _validate_active_uids(source, quest)
 
         try:
             persona = resolve_persona_v5(source, quest.persona_revision)
         except (ContentSourceError, ValueError) as exc:
-            raise CharacterPackValidationError(
-                f"{quest.persona_revision}: persona"
-            ) from exc
+            raise CharacterPackValidationError(f"{quest.persona_revision}: persona") from exc
         profiles: list[str] = []
         chapter_definitions: list[str] = []
         chapter_assets: list[str] = []
@@ -115,7 +113,9 @@ def resolve_character_pack(
             if binding.chapter_revision is None:
                 _invalid(quest_revision, f"chapters[{index}].chapterRevision")
             try:
-                content = resolve_quest_chapter(source, quest, binding.chapter_id)
+                if binding.chapter_uid is None:
+                    _invalid(quest_revision, f"chapters[{index}].chapterUid")
+                content = resolve_quest_chapter(source, quest, binding.chapter_uid)
             except (ContentSourceError, ValueError) as exc:
                 raise CharacterPackValidationError(
                     f"{binding.chapter_revision}: chapter definition"
@@ -133,12 +133,12 @@ def resolve_character_pack(
                 content.contract.terminal_action,
             ) != (expected_stage, expected_action):
                 _invalid(
-                    binding.chapter_id,
+                    str(binding.chapter_uid),
                     f"fixed slot stage/terminal action "
                     f"{expected_stage.value}/{expected_action.value}",
                 )
             if content.prompt_frame.revision != approved_prompt_frame_revision:
-                _invalid(binding.chapter_id, "prompt frame")
+                _invalid(str(binding.chapter_uid), "prompt frame")
 
             profiles.append(profile.revision)
             chapter_definitions.append(content.definition.chapter_revision)
@@ -163,22 +163,25 @@ def resolve_character_pack(
         revisions: list[tuple[str, str]] = [
             ("quest", quest.quest_revision),
             ("persona", persona.revision),
-            *(('relationship_profile', revision) for revision in profiles),
-            *(('chapter_definition', revision) for revision in chapter_definitions),
-            *(('chapter_asset', revision) for revision in chapter_assets),
-            *(('split_prompt_bundle', revision) for revision in bundles),
-            *(('prompt_frame', approved_prompt_frame_revision),),
-            *(('model_config', revision) for revision in model_configs),
-            *(('activity', revision) for revision in activities),
+            *(("relationship_profile", revision) for revision in profiles),
+            *(("chapter_definition", revision) for revision in chapter_definitions),
+            *(("chapter_asset", revision) for revision in chapter_assets),
+            *(("split_prompt_bundle", revision) for revision in bundles),
+            *(("prompt_frame", approved_prompt_frame_revision),),
+            *(("model_config", revision) for revision in model_configs),
+            *(("activity", revision) for revision in activities),
         ]
         pins = _definition_pins(source, revisions)
         digest = _closure_digest(pins)
         return CharacterPackClosure(
             schema_version="character-pack-closure-v1",
-            character_id=quest.character_id,
+            character_uid=_required_uid(quest.character_uid, quest.quest_revision),
             quest_revision=quest.quest_revision,
             persona_revision=persona.revision,
-            chapter_ids=tuple(binding.chapter_id for binding in quest.chapters),
+            chapter_uids=tuple(
+                _required_uid(binding.chapter_uid, quest.quest_revision)
+                for binding in quest.chapters
+            ),
             relationship_profile_revisions=tuple(profiles),
             chapter_definition_revisions=tuple(chapter_definitions),
             chapter_asset_revisions=tuple(chapter_assets),
@@ -201,7 +204,9 @@ def active_shared_prompt_frame_revision(source: ContentDefinitionSource) -> str:
         for _, quest_revision in source.list_pointers("quest"):
             quest = resolve_quest(source, quest_revision)
             for binding in quest.chapters:
-                content = resolve_quest_chapter(source, quest, binding.chapter_id)
+                if binding.chapter_uid is None:
+                    _invalid(quest.quest_revision, "chapterUid")
+                content = resolve_quest_chapter(source, quest, binding.chapter_uid)
                 revisions.add(content.prompt_frame.revision)
     except (ContentSourceError, ValueError) as exc:
         raise CharacterPackValidationError("active quest: content definition") from exc
@@ -217,28 +222,46 @@ def _validate_profile(profile: Any, persona: Any, contract: ChapterContract, rev
         raise CharacterPackValidationError(f"{revision}: profile validation") from exc
 
 
-def _validate_active_chapter_ids(
-    source: ContentDefinitionSource, candidate: QuestSpec
-) -> None:
-    candidate_ids = {binding.chapter_id for binding in candidate.chapters}
-    for active_character_id, active_revision in source.list_pointers("quest"):
-        if (
-            active_revision == candidate.quest_revision
-            or active_character_id == candidate.character_id
+def _validate_active_uids(source: ContentDefinitionSource, candidate: QuestSpec) -> None:
+    candidate_character_uid = _required_uid(candidate.character_uid, candidate.quest_revision)
+    candidate_uids = {
+        _required_uid(binding.chapter_uid, candidate.quest_revision)
+        for binding in candidate.chapters
+    }
+    for active_character_uid, active_revision in source.list_pointers("quest"):
+        if active_revision == candidate.quest_revision or active_character_uid == str(
+            candidate_character_uid
         ):
             continue
         try:
             active = resolve_quest(source, active_revision)
         except (ContentSourceError, ValueError) as exc:
             raise CharacterPackValidationError(f"{active_revision}: active quest") from exc
+        if active.schema_version != QUEST_SCHEMA_VERSION_V4:
+            _invalid(active_revision, "active quest schemaVersion")
+        if active.character_uid == candidate_character_uid:
+            _invalid(
+                str(candidate_character_uid), f"active quest characterUid in {active_revision}"
+            )
         duplicates = sorted(
-            candidate_ids.intersection(binding.chapter_id for binding in active.chapters)
+            candidate_uids.intersection(
+                binding.chapter_uid
+                for binding in active.chapters
+                if binding.chapter_uid is not None
+            ),
+            key=str,
         )
         if duplicates:
             _invalid(
-                duplicates[0],
-                f"active quest chapterId in {active.quest_revision}",
+                str(duplicates[0]),
+                f"active quest chapterUid in {active.quest_revision}",
             )
+
+
+def _required_uid(value: UUID | None, revision: str) -> UUID:
+    if value is None:
+        _invalid(revision, "UID")
+    return value
 
 
 def _definition_pins(

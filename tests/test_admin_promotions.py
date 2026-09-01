@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from threading import BoundedSemaphore, Event, Lock, Thread
 from types import SimpleNamespace
+from uuid import UUID
 
 import pytest
 
@@ -234,10 +235,10 @@ def lightweight_artifact_validation(monkeypatch: pytest.MonkeyPatch) -> None:
     loaded_tree = SimpleNamespace(definitions=(), pointers=(), retired_pointers=())
     closure = CharacterPackClosure(
         schema_version="character-pack-closure-v1",
-        character_id="fixture-character",
+        character_uid=UUID("10000000-0000-4000-8000-000000000001"),
         quest_revision="fixture-approved-quest-r1",
         persona_revision="fixture-persona-r1",
-        chapter_ids=(),
+        chapter_uids=(),
         relationship_profile_revisions=(),
         chapter_definition_revisions=(),
         chapter_asset_revisions=(),

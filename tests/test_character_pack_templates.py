@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from uuid import UUID
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.content_cli.loader import load_data_tree, validate_tree
@@ -115,6 +116,12 @@ def test_materialized_pack_is_marker_free_and_resolves_shared_frame(tmp_path: Pa
             "template-test-asset-two-r1",
             "template-test-asset-three-r1",
         ),
+        character_uid=UUID("60000000-0000-4000-8000-000000000001"),
+        chapter_uids=(
+            UUID("60000000-0000-4000-8000-000000000101"),
+            UUID("60000000-0000-4000-8000-000000000102"),
+            UUID("60000000-0000-4000-8000-000000000103"),
+        ),
     )
 
     data_root = materialize_character_pack_template(tmp_path, ids=ids)
@@ -134,6 +141,6 @@ def test_materialized_pack_is_marker_free_and_resolves_shared_frame(tmp_path: Pa
 
     closure = resolve_character_pack(source, ids.quest_revision, frame_revision)
 
-    assert closure.character_id == ids.character_id
-    assert closure.chapter_ids == ids.chapter_ids
+    assert closure.character_uid == ids.character_uid
+    assert closure.chapter_uids == ids.chapter_uids
     assert closure.prompt_frame_revision == "split-frame-r5-v9"

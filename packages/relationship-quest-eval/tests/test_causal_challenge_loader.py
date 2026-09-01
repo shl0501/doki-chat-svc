@@ -31,6 +31,7 @@ from relationship_quest_eval.causal_challenge_loader import (
     CausalChallengeDatasetError,
     CausalChallengeDatasetLoader,
 )
+from relationship_quest_eval.chapter_identity import evaluation_chapter_key
 from relationship_quest_eval.first_date_golden_loader import (
     load_first_date_golden,
 )
@@ -1171,7 +1172,9 @@ def test_context_fixture_file_loads_archives_and_is_in_snapshot_hash(
     )
 
     fixture = first.context_fixture_map()["prior_context_01"]
-    assert tuple(archive.chapter_id for archive in fixture.archives) == ("FIRST_MEETING_CAFE",)
+    assert tuple(
+        evaluation_chapter_key(archive.chapter_uid) for archive in fixture.archives
+    ) == ("FIRST_MEETING_CAFE",)
     assert first.context_archives_for("challenge_01a") == fixture.archives
     assert (
         first.context_archives_for("challenge_01a")[0].messages[0].content
@@ -1423,7 +1426,7 @@ def test_repository_context_mapping_uses_suite_fixture_or_canonical_r5_archive()
             assert archives == fixtures[fixture_id].archives
         else:
             assert (
-                tuple(archive.chapter_id for archive in archives)
+                tuple(evaluation_chapter_key(archive.chapter_uid) for archive in archives)
                 == (expected_canonical_chapters[scenario.chapter_id])
             )
     assert tuple(pin.chapter_id for pin in snapshot.canonical_runtime_pins) == tuple(

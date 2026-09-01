@@ -9,6 +9,8 @@
 
 from __future__ import annotations
 
+from uuid import UUID
+
 import pytest
 import sqlalchemy as sa
 
@@ -20,6 +22,8 @@ FIXTURE_REVISION = "fixture-pg-clean-quest-v1"
 FIXTURE_KEY = "fixture-pg-clean-character"
 FIXTURE_SESSION_ID = "fixture-pg-clean-session"
 FIXTURE_RUN_ID = "fixture-pg-clean-run"
+FIXTURE_CHARACTER_UID = UUID("11111111-1111-4111-8111-111111111111")
+FIXTURE_CHAPTER_UID = UUID("21111111-1111-4111-8111-111111111111")
 
 
 def _seed(engine) -> None:
@@ -159,20 +163,25 @@ def _seeded_chapter_run(pg_clean):
         conn.execute(
             sa.text(
                 "INSERT INTO runtime.quest_playthroughs "
-                "(id, user_id, character_id, content_release_id) "
-                "VALUES (:id, 'fixture-user', 'fixture-character', :release_id)"
+                "(id, user_id, character_uid, content_release_id) "
+                "VALUES (:id, 'fixture-user', :character_uid, :release_id)"
             ),
-            {"id": FIXTURE_SESSION_ID, "release_id": release_id},
+            {
+                "id": FIXTURE_SESSION_ID,
+                "character_uid": FIXTURE_CHARACTER_UID,
+                "release_id": release_id,
+            },
         )
         conn.execute(
             sa.text(
                 "INSERT INTO runtime.chapter_runs "
-                "(id, playthrough_id, content_release_id, chapter_id) "
-                "VALUES (:id, :playthrough_id, :release_id, 'FIRST_MEETING_CAFE')"
+                "(id, playthrough_id, content_release_id, chapter_uid) "
+                "VALUES (:id, :playthrough_id, :release_id, :chapter_uid)"
             ),
             {
                 "id": FIXTURE_RUN_ID,
                 "playthrough_id": FIXTURE_SESSION_ID,
+                "chapter_uid": FIXTURE_CHAPTER_UID,
                 "release_id": release_id,
             },
         )
