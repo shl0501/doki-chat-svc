@@ -131,6 +131,24 @@ def test_http_tts_posts_the_utterance_to_the_channel_route_and_treats_2xx_as_acc
     }
 
 
+def test_http_tts_carries_the_idempotency_key_as_the_request_id() -> None:
+    """Cross-service log correlation. The dispatch happens in a worker with no
+    originating HTTP request, so the run/turn axis (`rqc:{run}:{turn}:{seq}:{sha12}`,
+    which passes the operational-token rule) is the correlation key: voice-svc logs
+    the value as its requestId and a Logs Insights substring search on
+    `rqc:<run_id>:` joins both services."""
+    seen: dict[str, object] = {}
+
+    def opener(request, timeout):
+        seen["request_id"] = request.get_header("X-request-id")
+        return _Response({})
+
+    utterance = _utterance()
+    HttpTtsClient(base_url="http://tts-svc:8787", opener=opener).speak(utterance)
+
+    assert seen["request_id"] == utterance.idempotency_key
+
+
 def test_http_tts_sends_no_authorization_header_without_a_token() -> None:
     seen: dict[str, object] = {}
 

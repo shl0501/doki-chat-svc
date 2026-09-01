@@ -16,6 +16,7 @@ from relationship_quest_chat.adapters.storage.postgres.repository import (
     PostgresChapterRunRepository,
 )
 from relationship_quest_chat.config import RuntimeSettings
+from relationship_quest_chat.operations.logging_setup import configure_logging
 from relationship_quest_chat.operations.worker_check import check_worker_dependencies
 from relationship_quest_chat.presentation_worker.loop import PresentationWorker
 
@@ -25,6 +26,9 @@ def main(argv=None) -> int:
     parser.add_argument("--once", action="store_true")
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args(argv)
+    # 핸들러가 없으면 INFO ops 이벤트가 lastResort(WARNING 미만 버림)에 걸려
+    # 통째로 유실된다.
+    configure_logging()
     settings = RuntimeSettings.from_env()
     settings.validate_presentation()
     if args.check:

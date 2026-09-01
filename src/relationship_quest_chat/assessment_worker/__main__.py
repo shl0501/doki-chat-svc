@@ -33,6 +33,7 @@ from relationship_quest_chat.adapters.storage.postgres.repository import (
 from relationship_quest_chat.application.pipeline import PipelineFactory
 from relationship_quest_chat.assessment_worker.loop import AssessmentWorker, WorkerConfig
 from relationship_quest_chat.config import RuntimeSettings, SettingsError
+from relationship_quest_chat.operations.logging_setup import configure_logging
 from relationship_quest_chat.operations.worker_check import (
     check_worker_dependencies as _check_worker_dependencies,
 )
@@ -63,10 +64,8 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(argv)
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s %(levelname)s %(name)s %(message)s",
-    )
+    # ops 이벤트 JSON 라인은 무접두 통과, 일반 로그는 기존과 같은 접두 포맷.
+    configure_logging()
     engine: sa.Engine | None = None
     try:
         settings = RuntimeSettings.from_env()

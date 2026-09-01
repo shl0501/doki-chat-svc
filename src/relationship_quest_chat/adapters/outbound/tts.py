@@ -92,6 +92,11 @@ class HttpTtsClient:
         )
         request.add_header("Content-Type", "application/json")
         request.add_header("Accept", "application/json")
+        # 서비스 간 로그 상관관계. 발송은 워커에서 일어나 원 HTTP 요청 id 가 없으므로
+        # run/턴 축의 idempotency_key(`rqc:{run_id}:{turn_ref}:{seq}:{sha12}` — 토큰
+        # 규칙 통과)를 그대로 쓴다. voice-svc 로그의 requestId 로 이 발화가 어느 run
+        # 의 어느 턴에서 왔는지 역추적된다.
+        request.add_header("X-Request-Id", utterance.idempotency_key)
         if self._api_token:
             request.add_header("Authorization", f"Bearer {self._api_token}")
         try:
