@@ -155,8 +155,21 @@ def test_safety_policy_blocked_rejects_unbounded_public_reason_codes(reason_code
 
 
 def test_catalog_lists_published_packs_without_poc_run_store() -> None:
-    services = application_services()
-    ids = [row["characterUid"] for row in services.catalog.list_characters()]
+    from relationship_quest_chat.adapters.content.compiled_repository import (
+        CompiledContentRepository,
+    )
+    from relationship_quest_chat.application.catalog import CatalogService
+    from relationship_quest_chat.content_cli.compiler import AggregateCompiler
+    from relationship_quest_chat.content_cli.loader import load_data_tree
+    from relationship_quest_chat.domain.content.aggregates import (
+        GenerationModelConfigSelection,
+    )
+
+    compiled = AggregateCompiler(REPO / "data").compile(
+        load_data_tree(REPO / "data"), GenerationModelConfigSelection.defaults()
+    )
+    catalog = CatalogService(CompiledContentRepository(compiled))
+    ids = [row["characterUid"] for row in catalog.list_characters()["items"]]
     assert ids == [str(character_uid) for character_uid in ACTIVE_CHARACTER_UIDS]
 
 

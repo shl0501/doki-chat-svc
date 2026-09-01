@@ -1,0 +1,449 @@
+from __future__ import annotations
+
+import base64
+import binascii
+import json
+from collections.abc import Mapping
+from uuid import UUID
+
+from relationship_quest_chat.application.errors import (
+    ChapterNotFound,
+    CharacterNotFound,
+    ContentNotPublished,
+    ContentReleaseInvalid,
+    InvalidPagination,
+)
+from relationship_quest_chat.domain.activity.models import parse_activity_definition
+from relationship_quest_chat.domain.chapter.definitions import parse_chapter_definition
+from relationship_quest_chat.domain.chapter.template_assets import parse_chapter_assets
+from relationship_quest_chat.domain.content.aggregates import (
+    AggregateVersionRef,
+    ChapterCatalogItem,
+    ChapterContent,
+    CharacterContent,
+    CompiledRelease,
+    CompiledReleaseChapter,
+    CompiledReleaseCharacter,
+    GenerationProfile,
+    RunContentBundle,
+    canonical_hash,
+)
+from relationship_quest_chat.domain.model_config import parse_model_config
+from relationship_quest_chat.domain.prompting.bundles import parse_split_prompt_bundle
+from relationship_quest_chat.domain.prompting.frame import parse_prompt_frame
+from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
+from relationship_quest_chat.domain.prompting.registry import parse_persona
+from relationship_quest_chat.domain.prompting.relationship_profiles import (
+    parse_relationship_profile,
+)
+from relationship_quest_chat.ports.content_repository import (
+    CatalogPage,
+    CharacterDetail,
+    CharacterSummary,
+)
+
+_CURSOR_VERSION = 1
+
+
+def _default_release_id(compiled: CompiledRelease) -> str:
+    return f"release-{compiled.manifest_hash[:32]}"
+
+
+def _encode_cursor(
+    *, release_id: str, display_order: int, character_uid: UUID
+) -> str:
+    payload = {
+        "v": _CURSOR_VERSION,
+        "releaseId": release_id,
+        "displayOrder": display_order,
+        "characterUid": str(character_uid),
+    }
+    raw = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()
+    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+
+def _decode_cursor(cursor: str) -> tuple[str, int, UUID]:
+    try:
+        if not cursor or "=" in cursor:
+            raise ValueError
+        raw = base64.b64decode(
+            cursor + "=" * (-len(cursor) % 4), altchars=b"-_", validate=True
+        )
+        payload = json.loads(raw)
+        if not isinstance(payload, dict) or set(payload) != {
+            "v",
+            "releaseId",
+            "displayOrder",
+            "characterUid",
+        }:
+            raise ValueError
+        if payload["v"] != _CURSOR_VERSION or not isinstance(payload["releaseId"], str):
+            raise ValueError
+        if isinstance(payload["displayOrder"], bool) or not isinstance(
+            payload["displayOrder"], int
+        ):
+            raise ValueError
+        character_uid = UUID(payload["characterUid"])
+        if str(character_uid) != payload["characterUid"]:
+            raise ValueError
+        if _encode_cursor(
+            release_id=payload["releaseId"],
+            display_order=payload["displayOrder"],
+            character_uid=character_uid,
+        ) != cursor:
+            raise ValueError
+        return payload["releaseId"], payload["displayOrder"], character_uid
+    except (binascii.Error, json.JSONDecodeError, TypeError, ValueError, UnicodeDecodeError):
+        raise InvalidPagination("invalid catalog cursor") from None
+
+
+def _validate_limit(limit: int) -> None:
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
+        raise InvalidPagination("catalog limit must be between 1 and 100")
+
+
+class CompiledContentRepository:
+    """In-memory aggregate adapter for unit and golden tests only."""
+
+    def __init__(
+        self,
+        releases: CompiledRelease | Mapping[str, CompiledRelease],
+        *,
+        release_id: str | None = None,
+        head_release_id: str | None = None,
+    ) -> None:
+        if isinstance(releases, CompiledRelease):
+            resolved_id = release_id or _default_release_id(releases)
+            self._releases = {resolved_id: releases}
+            self._head_release_id = head_release_id or resolved_id
+        else:
+            self._releases = dict(releases)
+            self._head_release_id = head_release_id
+        if self._head_release_id is not None and self._head_release_id not in self._releases:
+            raise ValueError("head release is absent from compiled releases")
+
+    def current_head(self) -> str | None:
+        return self._head_release_id
+
+    def _release(self, release_id: str | None) -> tuple[str, CompiledRelease]:
+        selected = release_id if release_id is not None else self.current_head()
+        if selected is None:
+            raise ContentNotPublished("content has not been published")
+        try:
+            return selected, self._releases[selected]
+        except KeyError:
+            raise InvalidPagination("catalog cursor release does not exist") from None
+
+    def list_characters(
+        self, *, limit: int = 20, cursor: str | None = None
+    ) -> CatalogPage:
+        _validate_limit(limit)
+        after: tuple[int, UUID] | None = None
+        release_id: str | None = None
+        if cursor is not None:
+            release_id, display_order, character_uid = _decode_cursor(cursor)
+            after = (display_order, character_uid)
+        selected_id, release = self._release(release_id)
+        membership_by_uid = {
+            item.character_uid: item
+            for item in release.memberships
+            if isinstance(item, CompiledReleaseCharacter)
+        }
+        candidates = sorted(
+            (
+                character
+                for character in release.characters
+                if character.character_uid in membership_by_uid
+                and (
+                    after is None
+                    or (character.display_order, character.character_uid) > after
+                )
+            ),
+            key=lambda item: (item.display_order, item.character_uid),
+        )
+        selected = candidates[: limit + 1]
+        items = tuple(
+            CharacterSummary(
+                character_uid=item.character_uid,
+                character_slug=item.character_slug,
+                name=item.name,
+                tagline=item.tagline,
+                display_order=item.display_order,
+            )
+            for item in selected[:limit]
+        )
+        next_cursor = None
+        if len(selected) > limit:
+            last = items[-1]
+            next_cursor = _encode_cursor(
+                release_id=selected_id,
+                display_order=last.display_order,
+                character_uid=last.character_uid,
+            )
+        return CatalogPage(items=items, next_cursor=next_cursor)
+
+    def character_detail(
+        self, character_uid: UUID, *, release_id: str | None = None
+    ) -> CharacterDetail:
+        _selected_id, release = self._release(release_id)
+        membership = next(
+            (
+                item
+                for item in release.memberships
+                if isinstance(item, CompiledReleaseCharacter)
+                and item.character_uid == character_uid
+            ),
+            None,
+        )
+        if membership is None:
+            raise CharacterNotFound(str(character_uid))
+        character = release.character(character_uid)
+        chapters = tuple(
+            ChapterCatalogItem(
+                chapter_uid=item.chapter_uid,
+                chapter_slug=item.chapter_slug,
+                source_chapter_revision=item.source_chapter_revision,
+                number=item.number,
+                title=item.title,
+                goal=item.goal,
+                turn_limit=item.turn_limit,
+                entry_stage=item.entry_stage,
+                kernel_ready=item.kernel_ready,
+            )
+            for item in sorted(
+                (
+                    candidate
+                    for candidate in release.chapters
+                    if candidate.character_uid == character_uid
+                ),
+                key=lambda item: (item.number, item.chapter_uid),
+            )
+        )
+        return CharacterDetail(
+            character_uid=character.character_uid,
+            character_slug=character.character_slug,
+            name=character.name,
+            tagline=character.tagline,
+            display_order=membership.display_order,
+            chapters=chapters,
+        )
+
+    def run_content(
+        self,
+        *,
+        character_uid: UUID,
+        chapter_uid: UUID,
+        release_id: str | None = None,
+    ) -> RunContentBundle:
+        selected_id, release = self._release(release_id)
+        character_membership = next(
+            (
+                item
+                for item in release.memberships
+                if isinstance(item, CompiledReleaseCharacter)
+                and item.character_uid == character_uid
+            ),
+            None,
+        )
+        if character_membership is None:
+            raise CharacterNotFound(str(character_uid))
+        chapter_membership = next(
+            (
+                item
+                for item in release.memberships
+                if isinstance(item, CompiledReleaseChapter)
+                and item.character_uid == character_uid
+                and item.chapter_uid == chapter_uid
+            ),
+            None,
+        )
+        if chapter_membership is None:
+            raise ChapterNotFound(str(chapter_uid))
+        try:
+            character_index = next(
+                index
+                for index, item in enumerate(release.characters, start=1)
+                if item.character_uid == character_uid
+                and item.revision == character_membership.character_revision
+            )
+            chapter_index = next(
+                index
+                for index, item in enumerate(release.chapters, start=1)
+                if item.chapter_uid == chapter_uid
+                and item.revision == chapter_membership.chapter_revision
+            )
+            generation_index = next(
+                index
+                for index, item in enumerate(release.generation_profiles, start=1)
+                if item.revision == chapter_membership.generation_profile_revision
+            )
+        except StopIteration:
+            raise ContentReleaseInvalid("compiled aggregate membership is invalid") from None
+        ref = AggregateVersionRef(
+            release_id=selected_id,
+            character_version_id=character_index,
+            chapter_version_id=chapter_index,
+            generation_profile_version_id=generation_index,
+        )
+        return _materialize_compiled(release, ref)
+
+    def pinned_run_content(self, ref: AggregateVersionRef) -> RunContentBundle:
+        _selected_id, release = self._release(ref.release_id)
+        if min(
+            ref.character_version_id,
+            ref.chapter_version_id,
+            ref.generation_profile_version_id,
+        ) < 1:
+            raise ContentReleaseInvalid("pinned aggregate version does not exist")
+        try:
+            release.characters[ref.character_version_id - 1]
+            release.chapters[ref.chapter_version_id - 1]
+            release.generation_profiles[ref.generation_profile_version_id - 1]
+        except (IndexError, TypeError):
+            raise ContentReleaseInvalid("pinned aggregate version does not exist") from None
+        return _materialize_compiled(release, ref)
+
+
+def _materialize_compiled(
+    release: CompiledRelease, ref: AggregateVersionRef
+) -> RunContentBundle:
+    try:
+        character = release.characters[ref.character_version_id - 1]
+        chapter = release.chapters[ref.chapter_version_id - 1]
+        generation = release.generation_profiles[ref.generation_profile_version_id - 1]
+        persona_revision = character.persona["revision"]
+        persona = parse_persona(
+            persona_revision, character.persona, canonical_hash(character.persona)
+        )
+        if not isinstance(persona, PersonaSpecV5):
+            raise ValueError("published persona is not v5")
+
+        chapter_payload = chapter.payload
+        definition_payload = chapter_payload["chapterDefinition"]
+        definition = parse_chapter_definition(
+            definition_payload["chapterRevision"],
+            definition_payload,
+            canonical_hash(definition_payload),
+        )
+        asset_payload = chapter_payload["chapterAsset"]
+        assets = parse_chapter_assets(
+            definition.scene.chapter_asset_revision,
+            asset_payload,
+            canonical_hash(asset_payload),
+        )
+        profile_payload = chapter_payload["relationshipProfile"]
+        parse_relationship_profile(
+            profile_payload["revision"], profile_payload, canonical_hash(profile_payload)
+        )
+        bundle_payload = chapter_payload["splitPromptBundle"]
+        prompt_bundle = parse_split_prompt_bundle(
+            bundle_payload["splitPromptBundleRevision"],
+            bundle_payload,
+            canonical_hash(bundle_payload),
+        )
+        activity_revision = (
+            definition.scene.activity_revision or definition.terminal.activity_revision
+        )
+        activity = None
+        if activity_revision is not None:
+            activity_payload = chapter_payload["activities"][activity_revision]
+            activity = parse_activity_definition(
+                activity_revision, activity_payload, canonical_hash(activity_payload)
+            )
+
+        journey_chapters = _journey_chapters(release, character.character_uid)
+        next_chapter_id = None
+        for index, item in enumerate(journey_chapters):
+            if item.chapter_uid == chapter.chapter_uid and index + 1 < len(journey_chapters):
+                next_candidate = next(
+                    candidate
+                    for candidate in release.chapters
+                    if candidate.chapter_uid == journey_chapters[index + 1].chapter_uid
+                )
+                next_chapter_id = next_candidate.payload["chapterDefinition"]["chapterId"]
+                break
+        contract = definition.to_contract(
+            starting_relationship_canon=assets.relationship_canon,
+            next_chapter_id=next_chapter_id,
+        )
+
+        frame_payload = generation.payload["promptFrame"]
+        prompt_frame = parse_prompt_frame(
+            frame_payload["promptFrameRevision"],
+            frame_payload,
+            canonical_hash(frame_payload),
+        )
+        model_configs = {
+            role: parse_model_config(payload["configVersion"], payload, canonical_hash(payload))
+            for role, payload in generation.payload["modelConfigs"].items()
+        }
+        return RunContentBundle(
+            ref=ref,
+            character=CharacterContent(
+                version_id=ref.character_version_id,
+                character_uid=character.character_uid,
+                revision=character.revision,
+                character_slug=character.character_slug,
+                name=character.name,
+                tagline=character.tagline,
+                display_order=character.display_order,
+                persona=persona,
+            ),
+            chapter=ChapterContent(
+                version_id=ref.chapter_version_id,
+                chapter_uid=chapter.chapter_uid,
+                revision=chapter.revision,
+                source_chapter_revision=chapter.source_chapter_revision,
+                chapter_slug=chapter.chapter_slug,
+                number=chapter.number,
+                definition=definition,
+                assets=assets,
+                activity=activity,
+                relationship_profile=parse_relationship_profile(
+                    profile_payload["revision"],
+                    profile_payload,
+                    canonical_hash(profile_payload),
+                ),
+                prompt_bundle=prompt_bundle,
+                contract=contract,
+                required_predecessors=tuple(
+                    UUID(value) for value in chapter_payload["requiredPredecessorUids"]
+                ),
+            ),
+            generation=GenerationProfile(
+                version_id=ref.generation_profile_version_id,
+                revision=generation.revision,
+                prompt_frame=prompt_frame,
+                model_configs=model_configs,
+            ),
+            journey_chapters=journey_chapters,
+        )
+    except ContentReleaseInvalid:
+        raise
+    except (AttributeError, KeyError, RuntimeError, TypeError, ValueError) as exc:
+        raise ContentReleaseInvalid("published aggregate payload is invalid") from exc
+
+
+def _journey_chapters(
+    release: CompiledRelease, character_uid: UUID
+) -> tuple[ChapterCatalogItem, ...]:
+    return tuple(
+        ChapterCatalogItem(
+            chapter_uid=item.chapter_uid,
+            chapter_slug=item.chapter_slug,
+            source_chapter_revision=item.source_chapter_revision,
+            number=item.number,
+            title=item.title,
+            goal=item.goal,
+            turn_limit=item.turn_limit,
+            entry_stage=item.entry_stage,
+            kernel_ready=item.kernel_ready,
+        )
+        for item in sorted(
+            (item for item in release.chapters if item.character_uid == character_uid),
+            key=lambda item: (item.number, item.chapter_uid),
+        )
+    )
+
+
+__all__ = ["CompiledContentRepository"]

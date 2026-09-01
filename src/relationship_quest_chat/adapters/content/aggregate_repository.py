@@ -1,0 +1,472 @@
+from __future__ import annotations
+
+from dataclasses import replace
+from uuid import UUID
+
+import sqlalchemy as sa
+
+from relationship_quest_chat.adapters.content.compiled_repository import (
+    _decode_cursor,
+    _encode_cursor,
+    _materialize_compiled,
+    _validate_limit,
+)
+from relationship_quest_chat.adapters.storage.postgres.content_schema import (
+    chapter_versions,
+    character_versions,
+    content_release_head,
+    content_releases,
+    generation_profile_versions,
+    release_chapters,
+    release_characters,
+)
+from relationship_quest_chat.application.errors import (
+    ChapterNotFound,
+    CharacterNotFound,
+    ContentNotPublished,
+    ContentReleaseInvalid,
+    InvalidPagination,
+)
+from relationship_quest_chat.domain.content.aggregates import (
+    AggregateVersionRef,
+    ChapterCatalogItem,
+    CompiledChapterVersion,
+    CompiledCharacterVersion,
+    CompiledGenerationProfileVersion,
+    CompiledRelease,
+    CompiledReleaseChapter,
+    CompiledReleaseCharacter,
+    RunContentBundle,
+)
+from relationship_quest_chat.ports.content_repository import (
+    CatalogPage,
+    CharacterDetail,
+    CharacterSummary,
+)
+
+_release_id = sa.bindparam("release_id", value="release-plan")
+_after_order = sa.bindparam("after_order", value=None, type_=sa.Integer)
+_after_uid = sa.bindparam(
+    "after_uid", value=UUID("00000000-0000-0000-0000-000000000000"), type_=sa.Uuid()
+)
+_page_limit = sa.bindparam("page_limit", value=21, type_=sa.Integer)
+
+LIST_CHARACTERS_QUERY = (
+    sa.select(
+        release_characters.c.character_uid,
+        character_versions.c.slug,
+        character_versions.c.name,
+        character_versions.c.tagline,
+        release_characters.c.display_order,
+    )
+    .select_from(
+        release_characters.join(
+            character_versions,
+            sa.and_(
+                character_versions.c.id == release_characters.c.character_version_id,
+                character_versions.c.character_uid == release_characters.c.character_uid,
+            ),
+        )
+    )
+    .where(
+        release_characters.c.release_id == _release_id,
+        sa.or_(
+            _after_order.is_(None),
+            sa.tuple_(
+                release_characters.c.display_order,
+                release_characters.c.character_uid,
+            )
+            > sa.tuple_(_after_order, _after_uid),
+        ),
+    )
+    .order_by(release_characters.c.display_order, release_characters.c.character_uid)
+    .limit(_page_limit)
+)
+
+CHARACTER_DETAIL_QUERY = (
+    sa.select(
+        release_characters.c.character_uid,
+        character_versions.c.slug.label("character_slug"),
+        character_versions.c.name,
+        character_versions.c.tagline,
+        release_characters.c.display_order,
+        release_chapters.c.chapter_uid,
+        chapter_versions.c.slug.label("chapter_slug"),
+        chapter_versions.c.source_chapter_revision,
+        release_chapters.c.number,
+        chapter_versions.c.title,
+        chapter_versions.c.goal,
+        chapter_versions.c.turn_limit,
+        chapter_versions.c.entry_stage,
+        chapter_versions.c.kernel_ready,
+    )
+    .select_from(
+        release_characters.join(
+            character_versions,
+            character_versions.c.id == release_characters.c.character_version_id,
+        )
+        .outerjoin(
+            release_chapters,
+            sa.and_(
+                release_chapters.c.release_id == release_characters.c.release_id,
+                release_chapters.c.character_uid == release_characters.c.character_uid,
+            ),
+        )
+        .outerjoin(
+            chapter_versions,
+            chapter_versions.c.id == release_chapters.c.chapter_version_id,
+        )
+    )
+    .where(
+        release_characters.c.release_id == sa.bindparam("detail_release_id"),
+        release_characters.c.character_uid == sa.bindparam("detail_character_uid"),
+    )
+    .order_by(release_chapters.c.number, release_chapters.c.chapter_uid)
+)
+
+_character_version_id = (
+    sa.select(release_characters.c.character_version_id)
+    .where(
+        release_characters.c.release_id == sa.bindparam("release_id"),
+        release_characters.c.character_uid == sa.bindparam("character_uid"),
+    )
+    .scalar_subquery()
+)
+
+RUN_MEMBERSHIP_QUERY = sa.select(
+    _character_version_id.label("character_version_id"),
+    release_chapters.c.chapter_version_id,
+    release_chapters.c.generation_profile_version_id,
+).where(
+    release_chapters.c.release_id == sa.bindparam("release_id"),
+    release_chapters.c.character_uid == sa.bindparam("character_uid"),
+    release_chapters.c.chapter_uid == sa.bindparam("chapter_uid"),
+)
+
+
+class PostgresContentRepository:
+    def __init__(self, engine: sa.Engine) -> None:
+        self._engine = engine
+
+    def current_head(self) -> str | None:
+        with self._engine.connect() as connection:
+            connection.exec_driver_sql("SET TRANSACTION READ ONLY")
+            return connection.execute(
+                sa.select(content_release_head.c.release_id)
+            ).scalar_one_or_none()
+
+    @staticmethod
+    def _release_id(connection: sa.Connection, supplied: str | None) -> str:
+        if supplied is not None:
+            return supplied
+        release_id = connection.execute(
+            sa.select(content_release_head.c.release_id)
+        ).scalar_one_or_none()
+        if release_id is None:
+            raise ContentNotPublished("content has not been published")
+        return release_id
+
+    def list_characters(
+        self, *, limit: int = 20, cursor: str | None = None
+    ) -> CatalogPage:
+        _validate_limit(limit)
+        cursor_release: str | None = None
+        after_order: int | None = None
+        after_uid = UUID("00000000-0000-0000-0000-000000000000")
+        if cursor is not None:
+            cursor_release, after_order, after_uid = _decode_cursor(cursor)
+        with self._engine.connect() as connection:
+            connection.exec_driver_sql("SET TRANSACTION READ ONLY")
+            release_id = self._release_id(connection, cursor_release)
+            if cursor_release is not None and not connection.execute(
+                sa.select(
+                    sa.exists(
+                        sa.select(content_releases.c.id).where(
+                            content_releases.c.id == release_id
+                        )
+                    )
+                )
+            ).scalar_one():
+                raise InvalidPagination("catalog cursor release does not exist")
+            rows = tuple(
+                connection.execute(
+                    LIST_CHARACTERS_QUERY,
+                    {
+                        "release_id": release_id,
+                        "after_order": after_order,
+                        "after_uid": after_uid,
+                        "page_limit": limit + 1,
+                    },
+                ).mappings()
+            )
+        items = tuple(
+            CharacterSummary(
+                character_uid=row["character_uid"],
+                character_slug=row["slug"],
+                name=row["name"],
+                tagline=row["tagline"],
+                display_order=row["display_order"],
+            )
+            for row in rows[:limit]
+        )
+        next_cursor = None
+        if len(rows) > limit:
+            last = items[-1]
+            next_cursor = _encode_cursor(
+                release_id=release_id,
+                display_order=last.display_order,
+                character_uid=last.character_uid,
+            )
+        return CatalogPage(items=items, next_cursor=next_cursor)
+
+    def character_detail(
+        self, character_uid: UUID, *, release_id: str | None = None
+    ) -> CharacterDetail:
+        with self._engine.connect() as connection:
+            connection.exec_driver_sql("SET TRANSACTION READ ONLY")
+            selected_release = self._release_id(connection, release_id)
+            rows = tuple(
+                connection.execute(
+                    CHARACTER_DETAIL_QUERY,
+                    {
+                        "detail_release_id": selected_release,
+                        "detail_character_uid": character_uid,
+                    },
+                ).mappings()
+            )
+        if not rows:
+            raise CharacterNotFound(str(character_uid))
+        first = rows[0]
+        chapters = tuple(
+            ChapterCatalogItem(
+                chapter_uid=row["chapter_uid"],
+                chapter_slug=row["chapter_slug"],
+                source_chapter_revision=row["source_chapter_revision"],
+                number=row["number"],
+                title=row["title"],
+                goal=row["goal"],
+                turn_limit=row["turn_limit"],
+                entry_stage=row["entry_stage"],
+                kernel_ready=row["kernel_ready"],
+            )
+            for row in rows
+            if row["chapter_uid"] is not None
+        )
+        return CharacterDetail(
+            character_uid=first["character_uid"],
+            character_slug=first["character_slug"],
+            name=first["name"],
+            tagline=first["tagline"],
+            display_order=first["display_order"],
+            chapters=chapters,
+        )
+
+    def run_content(
+        self,
+        *,
+        character_uid: UUID,
+        chapter_uid: UUID,
+        release_id: str | None = None,
+    ) -> RunContentBundle:
+        with self._engine.connect() as connection:
+            connection.exec_driver_sql("SET TRANSACTION READ ONLY")
+            selected_release = self._release_id(connection, release_id)
+            membership = connection.execute(
+                RUN_MEMBERSHIP_QUERY,
+                {
+                    "release_id": selected_release,
+                    "character_uid": character_uid,
+                    "chapter_uid": chapter_uid,
+                },
+            ).mappings().one_or_none()
+            if membership is None:
+                character_exists = connection.execute(
+                    sa.select(
+                        sa.exists(
+                            sa.select(release_characters.c.character_uid).where(
+                                release_characters.c.release_id == selected_release,
+                                release_characters.c.character_uid == character_uid,
+                            )
+                        )
+                    )
+                ).scalar_one()
+                if not character_exists:
+                    raise CharacterNotFound(str(character_uid))
+                raise ChapterNotFound(str(chapter_uid))
+            ref = AggregateVersionRef(
+                release_id=selected_release,
+                character_version_id=membership["character_version_id"],
+                chapter_version_id=membership["chapter_version_id"],
+                generation_profile_version_id=membership["generation_profile_version_id"],
+            )
+            return self._load_ref(connection, ref)
+
+    def pinned_run_content(self, ref: AggregateVersionRef) -> RunContentBundle:
+        with self._engine.connect() as connection:
+            connection.exec_driver_sql("SET TRANSACTION READ ONLY")
+            valid = connection.execute(
+                sa.select(
+                    sa.exists(
+                        sa.select(release_chapters.c.chapter_uid)
+                        .join(
+                            release_characters,
+                            sa.and_(
+                                release_characters.c.release_id
+                                == release_chapters.c.release_id,
+                                release_characters.c.character_uid
+                                == release_chapters.c.character_uid,
+                            ),
+                        )
+                        .where(
+                            release_chapters.c.release_id == ref.release_id,
+                            release_characters.c.character_version_id
+                            == ref.character_version_id,
+                            release_chapters.c.chapter_version_id == ref.chapter_version_id,
+                            release_chapters.c.generation_profile_version_id
+                            == ref.generation_profile_version_id,
+                        )
+                    )
+                )
+            ).scalar_one()
+            if not valid:
+                raise ContentReleaseInvalid("pinned aggregate membership is invalid")
+            return self._load_ref(connection, ref)
+
+    def _load_ref(
+        self, connection: sa.Connection, ref: AggregateVersionRef
+    ) -> RunContentBundle:
+        character_row = connection.execute(
+            sa.select(character_versions).where(
+                character_versions.c.id == ref.character_version_id
+            )
+        ).mappings().one()
+        chapter_rows = tuple(
+            connection.execute(
+                sa.select(
+                    chapter_versions,
+                    release_chapters.c.chapter_version_id,
+                    release_chapters.c.generation_profile_version_id,
+                    release_chapters.c.number.label("membership_number"),
+                )
+                .join(
+                    release_chapters,
+                    release_chapters.c.chapter_version_id == chapter_versions.c.id,
+                )
+                .where(
+                    release_chapters.c.release_id == ref.release_id,
+                    release_chapters.c.character_uid == character_row["character_uid"],
+                )
+                .order_by(release_chapters.c.number, release_chapters.c.chapter_uid)
+            ).mappings()
+        )
+        generation_row = connection.execute(
+            sa.select(generation_profile_versions).where(
+                generation_profile_versions.c.id == ref.generation_profile_version_id
+            )
+        ).mappings().one()
+        try:
+            compiled_character = CompiledCharacterVersion(
+                character_uid=character_row["character_uid"],
+                revision=character_row["revision"],
+                character_slug=character_row["slug"],
+                name=character_row["name"],
+                tagline=character_row["tagline"],
+                display_order=character_row["display_order"],
+                persona=character_row["persona"],
+                sources=(),
+                payload_hash=character_row["payload_hash"],
+            )
+            compiled_chapters = tuple(
+                CompiledChapterVersion(
+                    chapter_uid=row["chapter_uid"],
+                    character_uid=character_row["character_uid"],
+                    revision=row["revision"],
+                    source_chapter_revision=row["source_chapter_revision"],
+                    chapter_slug=row["slug"],
+                    number=row["membership_number"],
+                    title=row["title"],
+                    goal=row["goal"],
+                    turn_limit=row["turn_limit"],
+                    entry_stage=row["entry_stage"],
+                    kernel_ready=row["kernel_ready"],
+                    required_predecessors=tuple(
+                        UUID(value) for value in row["payload"]["requiredPredecessorUids"]
+                    ),
+                    payload=row["payload"],
+                    sources=(),
+                    payload_hash=row["payload_hash"],
+                )
+                for row in chapter_rows
+            )
+            target_index = next(
+                index
+                for index, row in enumerate(chapter_rows, start=1)
+                if row["chapter_version_id"] == ref.chapter_version_id
+            )
+            generation = CompiledGenerationProfileVersion(
+                revision=generation_row["revision"],
+                payload=generation_row["payload"],
+                sources=(),
+                payload_hash=generation_row["payload_hash"],
+            )
+            fake = CompiledRelease(
+                characters=(compiled_character,),
+                chapters=compiled_chapters,
+                generation_profiles=(generation,),
+                memberships=(
+                    CompiledReleaseCharacter(
+                        character_uid=compiled_character.character_uid,
+                        character_revision=compiled_character.revision,
+                        display_order=compiled_character.display_order,
+                    ),
+                    *(
+                        CompiledReleaseChapter(
+                            character_uid=compiled_character.character_uid,
+                            chapter_uid=row["chapter_uid"],
+                            chapter_revision=row["revision"],
+                            generation_profile_revision=generation.revision,
+                            number=row["membership_number"],
+                        )
+                        for row in chapter_rows
+                    ),
+                ),
+                manifest_hash="",
+            )
+            materialized = _materialize_compiled(
+                fake,
+                AggregateVersionRef(
+                    release_id=ref.release_id,
+                    character_version_id=1,
+                    chapter_version_id=target_index,
+                    generation_profile_version_id=1,
+                ),
+            )
+            return replace(
+                materialized,
+                ref=ref,
+                character=replace(
+                    materialized.character, version_id=ref.character_version_id
+                ),
+                chapter=replace(materialized.chapter, version_id=ref.chapter_version_id),
+                generation=replace(
+                    materialized.generation,
+                    version_id=ref.generation_profile_version_id,
+                ),
+            )
+        except (
+            AttributeError,
+            KeyError,
+            RuntimeError,
+            StopIteration,
+            TypeError,
+            ValueError,
+        ) as exc:
+            raise ContentReleaseInvalid("published aggregate payload is invalid") from exc
+
+
+__all__ = [
+    "CHARACTER_DETAIL_QUERY",
+    "LIST_CHARACTERS_QUERY",
+    "PostgresContentRepository",
+    "RUN_MEMBERSHIP_QUERY",
+]

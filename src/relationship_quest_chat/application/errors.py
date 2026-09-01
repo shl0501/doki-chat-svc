@@ -21,10 +21,14 @@ __all__ = [
     "ChapterNotAvailable",
     "ChapterNotInCharacter",
     "CharacterNotFound",
+    "ChapterNotFound",
+    "ContentNotPublished",
+    "ContentReleaseInvalid",
     "GenerationFailure",
     "GenerationCapacityExceeded",
     "IdempotencyKeyReused",
     "OpeningWindowClosed",
+    "InvalidPagination",
     "PlaythroughNotFound",
     "ProviderUnconfigured",
     "RunNotFound",
@@ -46,6 +50,22 @@ class ApplicationError(Exception):
 
 class CharacterNotFound(ApplicationError, KeyError):
     """No published quest pointer for this character UID (existence hiding)."""
+
+
+class ChapterNotFound(ApplicationError, KeyError):
+    """The requested chapter UID is not a member of the selected release and character."""
+
+
+class InvalidPagination(ApplicationError, ValueError):
+    """The catalog limit or opaque cursor is invalid."""
+
+
+class ContentNotPublished(ApplicationError):
+    """No immutable content release has been published yet."""
+
+
+class ContentReleaseInvalid(ApplicationError):
+    """A published aggregate cannot be parsed into its typed runtime model."""
 
 
 class RunNotFound(ApplicationError, KeyError):
