@@ -103,6 +103,13 @@ class PresentationStatus(StrEnum):
     FAILED = "FAILED"
 
 
+class TerminalDeliveryStatus(StrEnum):
+    PENDING = "PENDING"
+    RUNNING = "RUNNING"
+    DONE = "DONE"
+    FAILED = "FAILED"
+
+
 class GenerationAttemptDisposition(StrEnum):
     STARTED = "STARTED"
     READY_REPLAY = "READY_REPLAY"
@@ -210,6 +217,31 @@ class PresentationJob:
     tts_client_id: str | None
     preset_id: str | None
     status: PresentationStatus
+    attempts: int
+    claim_version: int
+    created_at: datetime | float | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class TerminalDeliveryJob:
+    """One terminal generation event (output_ready/failed) owed to the platform api.
+
+    Outbox row keyed by the terminal `generation_events.event_id`. The worker pushes
+    it to api-svc so the SSE relay never has to persist history itself; identity
+    for the platform side is `(user_id, client_message_id)`.
+    """
+
+    event_id: int
+    job_id: str
+    run_id: str
+    turn_no: int
+    user_id: str
+    client_message_id: str
+    event_type: str
+    generation_attempt: int
+    execution_mode: GenerationExecutionMode
+    payload: Mapping[str, object]
+    status: TerminalDeliveryStatus
     attempts: int
     claim_version: int
     created_at: datetime | float | None = None

@@ -981,7 +981,7 @@ def test_readme_deployment_inventory_is_eight_roles_at_aggregate_baseline() -> N
         "migration range: 0001..0018",
     )
     current_contract_examples = (
-        "eight roles",
+        "nine roles",
         "17 roles",
         "migration head 0001_initial_schema",
         "head가 `0001_initial_schema`에 닿지 않는다",
@@ -996,7 +996,7 @@ def test_readme_deployment_inventory_is_eight_roles_at_aggregate_baseline() -> N
     assert stale_migration_claim.search(readme) is None
 
     exact_inventory = (
-        "이미지 하나, 역할 여덟. 운영에서는 같은 digest를 쓴다.\n\n"
+        "이미지 하나, 역할 아홉. 운영에서는 같은 digest를 쓴다.\n\n"
         "| 역할 | 커맨드 | 하는 일 |\n"
         "|---|---|---|\n"
         "| migrate | `alembic upgrade head` | DDL만. 지금 head는 "
@@ -1014,15 +1014,20 @@ def test_readme_deployment_inventory_is_eight_roles_at_aggregate_baseline() -> N
         "| generation-worker | `relationship-quest-generation-worker` | 대사 생성 → "
         "output safety → durable text events. limited beta에서는 TTS/media 제외 |\n"
         "| presentation-worker | `relationship-quest-presentation-worker` | "
-        "확정 text 이후 TTS/video side-channel과 durable presentation event 처리 |"
+        "확정 text 이후 TTS/video side-channel과 durable presentation event 처리 |\n"
+        "| terminal-delivery-worker | `relationship-quest-terminal-delivery-worker` | "
+        "`terminal_delivery_jobs` outbox → Platform API 내부 endpoint로 terminal event push |"
     )
-    exact_evidence = """| 이미지 한 digest, 여덟 역할 | compose에 고정. `data/` 포함 |
+    exact_evidence = """| 이미지 한 digest, 아홉 역할 | compose에 고정. `data/` 포함 |
 | 빈 DB → `alembic upgrade head` | `0001_initial_schema`. 손 DDL 없음 |"""
     assert exact_inventory in readme
     assert exact_evidence in readme
-    assert "digest와 여덟 역할의 digest 일치" in readme
+    assert "digest와 아홉 역할의 digest 일치" in readme
     assert "head가 `0001_initial_schema`에 닿지 않는다" in readme
-    assert "chat-api chat-worker chat-generation-worker chat-presentation-worker" in readme
+    assert (
+        "chat-api chat-worker chat-generation-worker chat-presentation-worker "
+        "chat-terminal-delivery-worker"
+    ) in readme
 
 
 def test_internal_api_drops_legacy_turn_result_story() -> None:
@@ -1847,9 +1852,9 @@ def test_deploy_docs_require_postgres_gate_and_content_verify() -> None:
     assert "relationship-quest-content verify" in deploy
 
 
-def test_readme_requires_one_digest_across_all_eight_deployment_roles() -> None:
+def test_readme_requires_one_digest_across_all_nine_deployment_roles() -> None:
     readme = (REPO / "README.md").read_text(encoding="utf-8")
-    assert "digest와 여덟 역할의 digest 일치" in readme
+    assert "digest와 아홉 역할의 digest 일치" in readme
     assert "일곱 역할의" not in readme
     assert "다섯 역할의" not in readme
 

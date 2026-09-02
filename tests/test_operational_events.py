@@ -251,6 +251,10 @@ def test_draft_operational_event_rejects_generated_text() -> None:
         ("presentation.lease_recovered", {"recovered": 1}),
         ("presentation.retry", {"attempt": 2, "latencyMs": 7}),
         ("presentation.failed", {"failureKind": "permanent", "attempt": 3}),
+        ("terminal_delivery.lease_recovered", {"recovered": 1}),
+        ("terminal_delivery.retry", {"attempt": 2, "latencyMs": 7}),
+        ("terminal_delivery.delivered", {"attempt": 1, "latencyMs": 5}),
+        ("terminal_delivery.failed", {"failureKind": "unknown", "attempt": 3}),
     ],
 )
 def test_chat_svc_observability_events_accept_only_bounded_dimensions(

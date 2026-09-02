@@ -12,6 +12,11 @@ from relationship_quest_chat.domain.chapter.transcript import (
     SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
     ChapterDialogueArchive,
 )
+from relationship_quest_chat.domain.prompting.frame import (
+    DEFAULT_CHARACTER_CONTEXT_FRAME,
+    CharacterContextFrame,
+    render_field,
+)
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.modular_models import (
     BehaviorLoop,
@@ -60,9 +65,7 @@ def resolve_character_context(
             )
     else:
         if required_predecessors is None:
-            raise ValueError(
-                "carryover compile requires required_predecessors from the quest"
-            )
+            raise ValueError("carryover compile requires required_predecessors from the quest")
         if actual_chapters != required_predecessors:
             raise ValueError(
                 "prior archive chapter order differs from required predecessors: "
@@ -94,42 +97,58 @@ def resolve_character_context(
     )
 
 
-def render_fixed_persona_v5(persona: PersonaSpecV5) -> str:
+def render_fixed_persona_v5(
+    persona: PersonaSpecV5,
+    *,
+    templates: CharacterContextFrame = DEFAULT_CHARACTER_CONTEXT_FRAME,
+) -> str:
+    """The fixed persona SYSTEM message.
+
+    Section order and bullet shape are code; every label/prose comes from
+    `templates` (`frame.context.character_context`). Callers that do not have a frame
+    at hand (eval blueprint tooling) get the built-in default, which is the pre-frame
+    wording byte-for-byte.
+    """
+    canon = persona.canon
+    psyche = persona.core_psyche
+    life = persona.life_material
+    sections: tuple[tuple[str, str], ...] = (
+        ("canonFacts", _bullets(canon.facts)),
+        ("canonTimeline", _bullets(canon.timeline)),
+        ("canonCompetencies", _bullets(canon.competencies)),
+        ("canonLimitations", _bullets(canon.limitations)),
+        ("corePsycheNeeds", _referenced_bullets(psyche.needs)),
+        ("corePsycheFears", _referenced_bullets(psyche.fears)),
+        ("corePsycheSelfStories", _bullets(psyche.self_stories)),
+        ("corePsycheValues", _bullets(psyche.values)),
+        ("corePsycheBlindSpots", _bullets(psyche.blind_spots)),
+        ("corePsycheNonNegotiables", _bullets(psyche.non_negotiables)),
+        ("baseExpressionVoice", _bullets(persona.expression.voice)),
+        (
+            "baseExpressionPatterns",
+            "\n".join(
+                f"- {pattern.id}: {pattern.description}" for pattern in persona.expression.patterns
+            ),
+        ),
+        ("lifeRoutines", _bullets(life.routines)),
+        ("lifeResponsibilities", _bullets(life.responsibilities)),
+        ("lifeSocialTies", _bullets(life.social_ties)),
+        ("lifeInterests", _bullets(life.interests)),
+        ("lifeConversationMaterial", _bullets(life.conversation_material)),
+    )
+    header = render_field(
+        templates.persona_header,
+        display_name=persona.display_name,
+        revision=persona.revision,
+        persona_id=persona.persona_id,
+        age=str(persona.identity.age),
+        occupation=persona.identity.occupation,
+        home_base=persona.identity.home_base,
+    )
     return "\n\n".join(
         (
-            (
-                f"[FIXED_PERSONA_R5: {persona.display_name} / {persona.revision}]\n"
-                f"persona_id={persona.persona_id}\n"
-                f"age={persona.identity.age}\n"
-                f"occupation={persona.identity.occupation}\n"
-                f"home_base={persona.identity.home_base}"
-            ),
-            _section("CANON_FACTS", persona.canon.facts),
-            _section("CANON_TIMELINE", persona.canon.timeline),
-            _section("CANON_COMPETENCIES", persona.canon.competencies),
-            _section("CANON_LIMITATIONS", persona.canon.limitations),
-            _referenced_section("CORE_PSYCHE_NEEDS", persona.core_psyche.needs),
-            _referenced_section("CORE_PSYCHE_FEARS", persona.core_psyche.fears),
-            _section("CORE_PSYCHE_SELF_STORIES", persona.core_psyche.self_stories),
-            _section("CORE_PSYCHE_VALUES", persona.core_psyche.values),
-            _section("CORE_PSYCHE_BLIND_SPOTS", persona.core_psyche.blind_spots),
-            _section(
-                "CORE_PSYCHE_NON_NEGOTIABLES",
-                persona.core_psyche.non_negotiables,
-            ),
-            _section("BASE_EXPRESSION_VOICE", persona.expression.voice),
-            _pattern_section(persona),
-            _section("LIFE_ROUTINES", persona.life_material.routines),
-            _section(
-                "LIFE_RESPONSIBILITIES",
-                persona.life_material.responsibilities,
-            ),
-            _section("LIFE_SOCIAL_TIES", persona.life_material.social_ties),
-            _section("LIFE_INTERESTS", persona.life_material.interests),
-            _section(
-                "LIFE_CONVERSATION_MATERIAL",
-                persona.life_material.conversation_material,
-            ),
+            header,
+            *(render_field(templates.persona_section(key), items=items) for key, items in sections),
         )
     )
 
@@ -140,66 +159,72 @@ def render_current_relationship_context(
     past_to_current_rules: str,
     meeting_context: MeetingContext | None,
     meeting_context_fact_override: str | None = None,
+    templates: CharacterContextFrame = DEFAULT_CHARACTER_CONTEXT_FRAME,
 ) -> str:
     profile = context.relationship_profile
-    meeting_fact = None
+    meeting_line: str | None = None
     if meeting_context is not None:
         meeting_fact = meeting_context_fact_override
         if meeting_fact is None and context.contract.chapter_key == "FIRST_MEETING_CAFE":
             meeting_fact = meeting_context_fact(meeting_context)
         if meeting_fact is None:
             raise ValueError("meeting_context is only valid when the chapter authored a fact")
+        meeting_line = render_field(
+            templates.meeting_context,
+            meeting_context=meeting_context.value,
+            meeting_fact=meeting_fact,
+        )
 
     modifier_map = {modifier.loop_ref: modifier.adjustments for modifier in profile.loop_modifiers}
     loop_blocks = "\n\n".join(
-        _render_behavior_loop(loop, modifier_map.get(loop.id, ())) for loop in context.enabled_loops
+        _render_behavior_loop(loop, modifier_map.get(loop.id, ()), templates)
+        for loop in context.enabled_loops
     )
     scene_lines = (
-        "[CURRENT_SCENE]",
-        f"chapter_id={context.contract.chapter_key}",
-        f"scene_key={context.contract.scene_key}",
+        render_field(
+            templates.current_scene,
+            chapter_id=context.contract.chapter_key,
+            scene_key=context.contract.scene_key,
+        ),
     )
-    if meeting_context is not None:
-        scene_lines += (
-            f"meeting_context={meeting_context.value}",
-            f"- {meeting_fact}",
-        )
+    if meeting_line is not None:
+        scene_lines += (meeting_line,)
     scene_lines += tuple(f"- {fact}" for fact in context.assets.scene_facts)
     scene_parts = ["\n".join(scene_lines)]
     if context.assets.scene_boundaries:
         # 행동 제약은 세계 상태 서술과 인식적 역할이 다르다. 사실 불릿 사이에 흩어 두면
         # 긴 턴에서 구속력이 희석되므로, 별도 헤더 아래 한 덩어리로 뭉쳐 낸다.
-        boundaries = "\n".join(f"- {rule}" for rule in context.assets.scene_boundaries)
-        scene_parts.append(f"[SCENE_BOUNDARIES]\n{boundaries}")
+        scene_parts.append(
+            render_field(
+                templates.scene_boundaries, rules=_bullets(context.assets.scene_boundaries)
+            )
+        )
     if context.assets.activity_candidates:
         candidates = "\n".join(
-            f"- {candidate.title}: {candidate.canon}"
+            render_field(templates.activity_candidate, title=candidate.title, canon=candidate.canon)
             for candidate in context.assets.activity_candidates
         )
-        scene_parts.append(f"[ACTIVITY_CANDIDATES]\n{candidates}")
+        scene_parts.append(render_field(templates.activity_candidates, candidates=candidates))
 
     return "\n\n".join(
         (
-            (
-                "[CURRENT_CHAPTER_RELATIONSHIP_PROFILE: "
-                f"{profile.revision}]\n"
-                f"profile_id={profile.profile_id}\n"
-                f"applies_to_stage={profile.applies_to_stage.value}\n"
-                f"speech_level={profile.speech_level.value}\n"
-                "[ENTRY_POSTURE]\n"
-                f"{_bullets(profile.entry_posture)}\n"
-                f"disclosure_ceiling={profile.disclosure_ceiling}\n"
-                "affection_expression_ceiling="
-                f"{profile.affection_expression_ceiling}\n"
-                f"initiative_policy={profile.initiative_policy}\n"
-                "[EXPRESSION_DELTA]\n"
-                f"{_bullets(profile.expression_delta)}"
+            render_field(
+                templates.relationship_profile,
+                revision=profile.revision,
+                profile_id=profile.profile_id,
+                applies_to_stage=profile.applies_to_stage.value,
+                speech_level=profile.speech_level.value,
+                entry_posture=_bullets(profile.entry_posture),
+                disclosure_ceiling=profile.disclosure_ceiling,
+                affection_expression_ceiling=profile.affection_expression_ceiling,
+                initiative_policy=profile.initiative_policy,
+                expression_delta=_bullets(profile.expression_delta),
             ),
-            (
-                "[CHAPTER_START_RELATIONSHIP]\n"
-                f"relationship_stage={context.contract.entry_stage.value}"
+            render_field(
+                templates.chapter_start_relationship,
+                relationship_stage=context.contract.entry_stage.value,
             ),
-            f"[ENABLED_BEHAVIOR_LOOPS]\n{loop_blocks}",
+            render_field(templates.enabled_behavior_loops, loops=loop_blocks),
             *scene_parts,
             past_to_current_rules,
         )
@@ -230,40 +255,36 @@ def render_prior_chapter_messages(
 def _render_behavior_loop(
     loop: BehaviorLoop,
     adjustments: tuple[str, ...],
+    templates: CharacterContextFrame,
 ) -> str:
     lines = [
-        f"[BEHAVIOR_LOOP: {loop.id}]",
-        f"trigger={loop.trigger}",
-        f"activated_need_refs={','.join(loop.activated_need_refs)}",
-        f"activated_fear_refs={','.join(loop.activated_fear_refs)}",
-        f"appraisal={loop.appraisal}",
-        f"approach_impulse={loop.approach_impulse}",
-        f"defense_impulse={loop.defense_impulse}",
-        f"default_choice={loop.default_choice}",
-        f"expression_refs={','.join(loop.expression_refs)}",
-        f"short_term_gain={loop.short_term_gain}",
-        f"long_term_cost={loop.long_term_cost}",
-        f"flip_conditions={loop.flip_conditions}",
-        f"repair={loop.repair}",
-        f"forbidden_shortcut={loop.forbidden_shortcut}",
+        render_field(
+            templates.behavior_loop,
+            id=loop.id,
+            trigger=loop.trigger,
+            activated_need_refs=",".join(loop.activated_need_refs),
+            activated_fear_refs=",".join(loop.activated_fear_refs),
+            appraisal=loop.appraisal,
+            approach_impulse=loop.approach_impulse,
+            defense_impulse=loop.defense_impulse,
+            default_choice=loop.default_choice,
+            expression_refs=",".join(loop.expression_refs),
+            short_term_gain=loop.short_term_gain,
+            long_term_cost=loop.long_term_cost,
+            flip_conditions=loop.flip_conditions,
+            repair=loop.repair,
+            forbidden_shortcut=loop.forbidden_shortcut,
+        )
     ]
     if adjustments:
-        lines.extend(("profile_adjustments:", _bullets(adjustments)))
+        lines.append(
+            render_field(templates.behavior_loop_adjustments, adjustments=_bullets(adjustments))
+        )
     return "\n".join(lines)
 
 
-def _section(label: str, values: tuple[str, ...]) -> str:
-    return f"[{label}]\n{_bullets(values)}"
-
-
-def _referenced_section(label: str, values) -> str:
-    return f"[{label}]\n" + "\n".join(f"- {item.id}: {item.text}" for item in values)
-
-
-def _pattern_section(persona: PersonaSpecV5) -> str:
-    return "[BASE_EXPRESSION_PATTERNS]\n" + "\n".join(
-        f"- {pattern.id}: {pattern.description}" for pattern in persona.expression.patterns
-    )
+def _referenced_bullets(values) -> str:
+    return "\n".join(f"- {item.id}: {item.text}" for item in values)
 
 
 def _bullets(values: tuple[str, ...]) -> str:

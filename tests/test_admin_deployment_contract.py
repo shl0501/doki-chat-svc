@@ -321,6 +321,7 @@ def test_admin_api_starts_after_migration_without_public_or_provider_dependencie
         "chat-worker",
         "chat-generation-worker",
         "chat-presentation-worker",
+        "chat-terminal-delivery-worker",
     }
     assert admin["depends_on"] == {
         "chat-admin-grant": {"condition": "service_completed_successfully"}

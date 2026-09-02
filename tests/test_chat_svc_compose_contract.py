@@ -15,6 +15,7 @@ RUNTIME_SERVICES = (
     "chat-worker",
     "chat-generation-worker",
     "chat-presentation-worker",
+    "chat-terminal-delivery-worker",
 )
 
 

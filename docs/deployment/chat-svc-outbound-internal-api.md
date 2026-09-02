@@ -38,6 +38,7 @@ chat-generation-worker  →  POST {RQC_VOD_BASE_URL}/v1/render
 |---|---|---|---|---|---|---|
 | tts-svc | deliver_utterance | POST | `/api/v1/tts/delivery/clients/{client_id}/utterances` | `{ "text", "voice_id", "trace", "idempotency_key" }` | `202` / any 2xx (body ignored) | yes |
 | vod-svc | render | POST | `/v1/render` | `{ "history", "text" }` | `{ "videoUrl" }` | yes |
+| api-svc | apply_terminal | POST | `/internal/chat-stream/turns/terminal` | `{ "userId", "clientMessageId", "generationJobId", "runId", "turnNo", "generationAttempt", "executionMode", "eventId", "eventType", "data" }` | `{ "outcome" }` (2xx = applied/replayed, 409 = rejected) | yes |
 
 ## `POST /api/v1/tts/delivery/clients/{client_id}/utterances`
 
@@ -170,6 +171,44 @@ lightweight analysis and clip/video choice.
 `videoUrl` becomes SSE `video.videoRef`. If the call fails, `videoRef` is
 `null` and `presetRef` is the static fallback.
 
+## `POST /internal/chat-stream/turns/terminal`
+
+Called by **`chat-terminal-delivery-worker`** only. Every terminal generation event
+(`output_ready` / `failed`) that the generation worker writes to
+`generation_events` is also enqueued in the same transaction into
+`terminal_delivery_jobs`. The worker claims those rows with a lease, POSTs them
+to Platform API, and marks them `DONE` on any 2xx. Platform API therefore learns
+the terminal outcome from a durable outbox, not from whether an SSE relay
+happened to be attached at the moment the turn finished.
+
+Header: `X-RQC-Internal-Token: <RQC_API_SVC_INTERNAL_TOKEN>`.
+
+```json
+{
+  "userId": "42",
+  "clientMessageId": "c0ffee",
+  "generationJobId": 1234,
+  "runId": 77,
+  "turnNo": 3,
+  "generationAttempt": 1,
+  "executionMode": "worker",
+  "eventId": 9001,
+  "eventType": "output_ready",
+  "data": { "...": "the durable SSE event payload, unchanged" }
+}
+```
+
+Delivery is at-least-once, so the endpoint must be idempotent on
+`(userId, clientMessageId, eventId)`. Retry policy on the worker side:
+
+| Response | Worker behaviour |
+|---|---|
+| any 2xx | job `DONE` (`terminal_delivery.delivered`) |
+| `429`, any 5xx, connection error | retry with exponential backoff until `RQC_WORKER_MAX_ATTEMPTS`, then `FAILED` |
+| `409` and every other 4xx | `FAILED` immediately (`TERMINAL_DELIVERY_PERMANENT`) — the platform has a newer attempt or the turn is unknown |
+
+Expired leases are reclaimed by any worker replica (`terminal_delivery.lease_recovered`).
+
 ## Environment
 
 | Name | Required | Meaning |
@@ -181,8 +220,11 @@ lightweight analysis and clip/video choice.
 | `RQC_VOD_BASE_URL` | no | vod-svc origin |
 | `RQC_VOD_INTERNAL_TOKEN` | no | Falls back to `RQC_INTERNAL_AUTH_TOKEN` |
 | `RQC_VOD_TIMEOUT_SECONDS` | no | Per-turn timeout. Default `30` |
+| `RQC_API_SVC_BASE_URL` | production: yes | Platform API origin, e.g. `http://api:8000`. terminal-delivery-worker only |
+| `RQC_API_SVC_INTERNAL_TOKEN` | no | Sent as `X-RQC-Internal-Token`. Falls back to `RQC_INTERNAL_AUTH_TOKEN` |
+| `RQC_API_SVC_TIMEOUT_SECONDS` | no | Per-request timeout. Default `10` |
 
 The `RQC_TTS_*` values must be set on **both** `chat-api` and
 `chat-generation-worker` — `compose.yaml` keeps them in the shared
 `x-runtime-environment` anchor for that reason. `RQC_VOD_*` is
-generation-worker only.
+generation-worker only. `RQC_API_SVC_*` is terminal-delivery-worker only.
