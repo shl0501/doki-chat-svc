@@ -86,8 +86,8 @@ def _active_profile(content) -> ChapterRelationshipProfileSpec:
 
 
 def _v9_frame():
-    payload = json.loads((DATA / "split-frame-r5-v9.json").read_text(encoding="utf-8"))
-    return parse_prompt_frame("split-frame-r5-v9", payload, "digest")
+    payload = json.loads((DATA / "split-frame-r5-v10.json").read_text(encoding="utf-8"))
+    return parse_prompt_frame("split-frame-r5-v10", payload, "digest")
 
 
 def _v9_compiler(
@@ -95,7 +95,7 @@ def _v9_compiler(
     chapter_key: str = "FIRST_MEETING_CAFE",
 ):
     content = archived_chapter_content(quest_revision, chapter_key)
-    bundle = replace(content.prompt_bundle, frame_revision="split-frame-r5-v9")
+    bundle = replace(content.prompt_bundle, frame_revision="split-frame-r5-v10")
     return compiler_for_bundle(
         bundle,
         _v9_frame(),
@@ -104,7 +104,7 @@ def _v9_compiler(
 
 
 def _active_v9_compiler(content):
-    bundle = replace(content.prompt_bundle, frame_revision="split-frame-r5-v9")
+    bundle = replace(content.prompt_bundle, frame_revision="split-frame-r5-v10")
     return compiler_for_bundle(bundle, _v9_frame(), chapter_definition=content.definition)
 
 
@@ -273,9 +273,9 @@ def test_compile_opening_prompt_version_names_compiler_and_v9_frame() -> None:
     )
     assert compiled.prompt_version == (
         f"{content.prompt_bundle.dialogue.prompt_version}"
-        f"+{SESSION_OPENING_COMPILER_VERSION}+split-frame-r5-v9"
+        f"+{SESSION_OPENING_COMPILER_VERSION}+split-frame-r5-v10"
     )
-    assert compiled.prompt_frame_revision == "split-frame-r5-v9"
+    assert compiled.prompt_frame_revision == "split-frame-r5-v10"
     assert compiled.response_schema_version == (
         content.prompt_bundle.dialogue.response_schema_version
     )
@@ -360,7 +360,7 @@ def test_generate_opening_plain_text_uses_session_opening_operation_once() -> No
     assert result.attempt_count == 1
     assert len(client.requests) == 1
     assert client.requests[0].operation_name == "generate-session-opening"
-    assert "+session-opening-v1+split-frame-r5-v9" in result.compiled_prompt.prompt_version
+    assert "+session-opening-v1+split-frame-r5-v10" in result.compiled_prompt.prompt_version
 
 
 def test_generate_opening_plain_text_does_not_repair() -> None:
@@ -382,7 +382,7 @@ def test_generate_opening_plain_text_does_not_repair() -> None:
 def test_generate_opening_structured_repair_uses_opening_repair_operation() -> None:
     content = archived_chapter_content("han-seoyun-quest-v10", "FIRST_MEETING_CAFE")
     json_bundle = replace(
-        replace(content.prompt_bundle, frame_revision="split-frame-r5-v9"),
+        replace(content.prompt_bundle, frame_revision="split-frame-r5-v10"),
         dialogue=replace(
             content.prompt_bundle.dialogue,
             response_schema_version=CHARACTER_DIALOGUE_SCHEMA_VERSION,

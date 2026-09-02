@@ -112,7 +112,8 @@
 
 ### 3.3 코드에 남는 것 (구조)
 
-- 섹션 라벨이 **가변·파생 내용을 감싸는** 경우: `[FIXED_PERSONA_R5: …]`와 persona 섹션 라벨 18개, `[PAST_CHAPTER_START/END: id]`, `[CURRENT_CHAPTER_RELATIONSHIP_PROFILE]`류 컨텍스트 라벨, `[CURRENT_BEAT / WRITE_CURRENT_TURN]`, `[SHOW_BEGINS_TURN: variant]`, `[CURRENT_COMMITTED_TURN]`, `[FINAL_SETTLEMENT_CONTRACT]` 헤더와 `outcome=`/`requiredCharacterAct=`/`responseContext=` 행.
+- 섹션 라벨이 **가변·파생 내용을 감싸는** 경우: `[PAST_CHAPTER_START/END: id]`, `[CURRENT_BEAT / WRITE_CURRENT_TURN]`, `[SHOW_BEGINS_TURN: variant]`, `[CURRENT_COMMITTED_TURN]`, `[FINAL_SETTLEMENT_CONTRACT]` 헤더와 `outcome=`/`requiredCharacterAct=`/`responseContext=` 행.
+  - 2026-09-02 갱신: `[FIXED_PERSONA_R5: …]`와 persona 섹션 라벨 18개, `[CURRENT_CHAPTER_RELATIONSHIP_PROFILE]`류 컨텍스트 라벨(현재 장면·만남 맥락·장면 경계·activity 후보 포함)은 frame의 옵셔널 `context.characterContext` 블록으로 옮겼다(`split-frame-r5-v10`부터 저작). 블록이 없는 구 frame(v1–v9)은 `DEFAULT_CHARACTER_CONTEXT_FRAME`(코드 기본값, 이전 하드코딩 문구와 byte 동일)으로 렌더한다. 플레이스홀더 허용 집합은 다른 frame 필드와 같은 파서 규약(§3.4)을 따른다.
 - `[REASON_AXIS_MATRIX]`의 **행**(`RelationshipRuleSet`에서 파생 — validator와 같은 표를 보여주는 것이 목적이므로 코드가 맞다).
 - 메시지 순서·역할(system/user/assistant) 배치, 응답 JSON 스키마(`chapter_output_contracts.py`), 플레이스홀더 치환.
 - 라벨이 고정 산문과 한 덩어리인 경우(`[SPOKEN_REGISTER_NORM]\n…` 등)는 산문과 함께 frame에 둔다 — 원문 그대로 옮겨 byte-동일을 지키기 위해서다.

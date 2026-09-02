@@ -237,6 +237,23 @@ def test_authored_v9_frame_is_v8_plus_opening_turn_block() -> None:
     assert frame.writer.opening_turn_block == _OPENING_TURN_BLOCK
 
 
+def test_authored_v10_frame_is_v9_plus_character_context_block() -> None:
+    v9 = json.loads((DATA / "split-frame-r5-v9.json").read_text(encoding="utf-8"))
+    v10 = json.loads((DATA / "split-frame-r5-v10.json").read_text(encoding="utf-8"))
+    assert v10["schemaVersion"] == "prompt-frame-v2"
+    assert v10["promptFrameRevision"] == "split-frame-r5-v10"
+    # v10 only moves the persona/context wording out of code into the frame JSON;
+    # the authored block must equal the Python default so the served wire is unchanged.
+    assert v10["context"]["characterContext"] == _character_context_payload()
+    v10_context = {k: v for k, v in v10["context"].items() if k != "characterContext"}
+    assert "characterContext" not in v9["context"]
+    assert v10_context == v9["context"]
+    for key in ("writer", "assessment", "finalDialogue", "repair", "userFinalMessage"):
+        assert v10[key] == v9[key]
+    frame = parse_prompt_frame("split-frame-r5-v10", v10, "digest")
+    assert frame.context.character_context == DEFAULT_CHARACTER_CONTEXT_FRAME
+
+
 def _character_context_payload() -> dict:
     default = DEFAULT_CHARACTER_CONTEXT_FRAME
     return {

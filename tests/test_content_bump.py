@@ -39,21 +39,22 @@ ACTIVE_CHARACTER_UIDS = {
     "d52fae6c-e439-4b47-beb7-8c00485be58f",
 }
 LEGACY_ACTIVE_QUESTS = {
-    "lee-seoyeon": ("lee-seoyeon-quest-v4", "lee-seoyeon-quest-v6"),
-    "lee-haeun": ("lee-haeun-quest-v4", "lee-haeun-quest-v6"),
-    "han-somin": ("han-somin-quest-v4", "han-somin-quest-v6"),
-    "park-sera": ("park-sera-quest-v5", "park-sera-quest-v7"),
-    "seo-jian": ("seo-jian-quest-v5", "seo-jian-quest-v7"),
+    "lee-seoyeon": ("lee-seoyeon-quest-v4", "lee-seoyeon-quest-v7"),
+    "lee-haeun": ("lee-haeun-quest-v4", "lee-haeun-quest-v7"),
+    "han-somin": ("han-somin-quest-v4", "han-somin-quest-v7"),
+    "park-sera": ("park-sera-quest-v5", "park-sera-quest-v8"),
+    "seo-jian": ("seo-jian-quest-v5", "seo-jian-quest-v8"),
 }
 # 레거시 릴리스 재현 시 함께 제거해야 하는, 레거시 이후에 발급된 중간 revision들.
-# (asset fact/boundary 재발급으로 v5→v6 등 한 세대가 더 쌓였다 — 남겨 두면
-# uid-canonical bump가 계산한 next_revision과 파일 이름이 충돌한다.)
+# (asset fact/boundary 재발급으로 v5→v6, characterContext frame v10 재발급으로
+# v6→v7 등 세대가 더 쌓였다 — 남겨 두면 uid-canonical bump가 계산한 next_revision과
+# 파일 이름이 충돌한다.)
 LEGACY_SUPERSEDED_QUESTS = {
-    "lee-seoyeon": ("lee-seoyeon-quest-v5",),
-    "lee-haeun": ("lee-haeun-quest-v5",),
-    "han-somin": ("han-somin-quest-v5",),
-    "park-sera": ("park-sera-quest-v6",),
-    "seo-jian": ("seo-jian-quest-v6",),
+    "lee-seoyeon": ("lee-seoyeon-quest-v5", "lee-seoyeon-quest-v6"),
+    "lee-haeun": ("lee-haeun-quest-v5", "lee-haeun-quest-v6"),
+    "han-somin": ("han-somin-quest-v5", "han-somin-quest-v6"),
+    "park-sera": ("park-sera-quest-v6", "park-sera-quest-v7"),
+    "seo-jian": ("seo-jian-quest-v6", "seo-jian-quest-v7"),
 }
 
 # 어떤 활성 번들도 아직 pin하지 않은, 저작만 해두는 새 번들 revision 이름.
