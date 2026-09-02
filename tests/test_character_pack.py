@@ -14,8 +14,8 @@ from relationship_quest_chat.domain.content.character_pack import (
 )
 
 DATA = Path(__file__).parents[1] / "data"
-QUEST_REVISION = "lee-seoyeon-quest-v6"
-FRAME_REVISION = "split-frame-r5-v9"
+QUEST_REVISION = "lee-seoyeon-quest-v7"
+FRAME_REVISION = "split-frame-r5-v10"
 CHARACTER_UID = UUID("c6fca6ba-406f-4ec2-a3dd-9677f7215dfe")
 CHAPTER_UIDS = (
     UUID("74d2ca6b-83b0-4cc4-94c2-5d61e0962166"),
@@ -88,7 +88,7 @@ def test_pack_rejects_duplicate_character_uid_across_active_quests(
 ) -> None:
     overlay = OverlaySource(source)
     duplicate_revision = "fixture-duplicate-character-quest-v1"
-    duplicate, _ = source.raw("quest", "lee-haeun-quest-v6")
+    duplicate, _ = source.raw("quest", "lee-haeun-quest-v7")
     duplicate = deepcopy(duplicate)
     duplicate["questRevision"] = duplicate_revision
     duplicate["characterUid"] = str(CHARACTER_UID)
@@ -108,7 +108,7 @@ def test_pack_rejects_duplicate_character_uid_across_active_quests(
 def test_pack_rejects_duplicate_chapter_uid_across_active_quests(source: FileContentSource) -> None:
     overlay = OverlaySource(source)
     duplicate_revision = "fixture-duplicate-chapter-quest-v1"
-    duplicate, _ = source.raw("quest", "lee-haeun-quest-v6")
+    duplicate, _ = source.raw("quest", "lee-haeun-quest-v7")
     duplicate = deepcopy(duplicate)
     duplicate["questRevision"] = duplicate_revision
     duplicate["characterUid"] = "30000000-0000-4000-8000-000000000001"
@@ -145,7 +145,7 @@ def test_missing_and_duplicate_slugs_do_not_change_pack_closure(source: FileCont
 
 def test_pack_rejects_authoring_placeholder_markers(source: FileContentSource) -> None:
     overlay = OverlaySource(source)
-    revision = "lee-seoyeon-first-date-exhibition-v4"
+    revision = "lee-seoyeon-first-date-exhibition-v5"
     payload, _ = source.raw("chapter_definition", revision)
     payload = deepcopy(payload)
     payload["display"]["title"] = "[교체 필수]"

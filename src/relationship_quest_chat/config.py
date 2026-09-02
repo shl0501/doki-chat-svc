@@ -169,6 +169,9 @@ class RuntimeSettings:
     vod_base_url: str | None
     vod_internal_token: str | None
     vod_timeout_seconds: float
+    api_svc_base_url: str | None
+    api_svc_internal_token: str | None
+    api_svc_timeout_seconds: float
     cors_origins: tuple[str, ...]
 
     @classmethod
@@ -256,6 +259,9 @@ class RuntimeSettings:
             vod_base_url=_optional(env, "RQC_VOD_BASE_URL"),
             vod_internal_token=_optional(env, "RQC_VOD_INTERNAL_TOKEN"),
             vod_timeout_seconds=_positive_float(env, "RQC_VOD_TIMEOUT_SECONDS", 30.0),
+            api_svc_base_url=_optional(env, "RQC_API_SVC_BASE_URL"),
+            api_svc_internal_token=_optional(env, "RQC_API_SVC_INTERNAL_TOKEN"),
+            api_svc_timeout_seconds=_positive_float(env, "RQC_API_SVC_TIMEOUT_SECONDS", 10.0),
             cors_origins=tuple(part.strip() for part in raw_cors.split(",") if part.strip())
             if raw_cors
             else (),
@@ -264,9 +270,7 @@ class RuntimeSettings:
             settings.content_control_token is not None
             and settings.content_control_token == settings.internal_auth_token
         ):
-            raise SettingsError(
-                "RQC_CONTENT_CONTROL_TOKEN and RQC_INTERNAL_AUTH_TOKEN must differ"
-            )
+            raise SettingsError("RQC_CONTENT_CONTROL_TOKEN and RQC_INTERNAL_AUTH_TOKEN must differ")
         if settings.inline_db_max_concurrency > settings.db_pool_size + settings.db_max_overflow:
             raise SettingsError(
                 "RQC_INLINE_DB_MAX_CONCURRENCY must be <= RQC_DB_POOL_SIZE + RQC_DB_MAX_OVERFLOW"
@@ -358,6 +362,29 @@ class RuntimeSettings:
             raise SettingsError(
                 "RQC_DB_POOL_SIZE + RQC_DB_MAX_OVERFLOW must be >= "
                 "RQC_GENERATION_MAX_IN_FLIGHT + 2 for presentation-worker"
+            )
+
+    def validate_terminal_delivery(self) -> None:
+        """terminal-delivery 워커의 부팅 검증.
+
+        이 워커는 DB outbox를 읽어 api-svc 내부 endpoint로 밀어 넣기만 한다. LLM·TTS·
+        VOD 자격이 필요 없으므로 production에서도 DB와 api-svc 주소/토큰만 요구한다.
+        """
+
+        if self.database_url is None:
+            raise SettingsError("RQC_DATABASE_URL is required for terminal-delivery-worker")
+        if self.environment == "production":
+            self._require("RQC_API_SVC_BASE_URL", self.api_svc_base_url)
+            if not (self.api_svc_internal_token or self.internal_auth_token):
+                raise SettingsError(
+                    "RQC_API_SVC_INTERNAL_TOKEN or RQC_INTERNAL_AUTH_TOKEN is required "
+                    "when RQC_ENV=production"
+                )
+        minimum = self.generation_max_in_flight + 2
+        if self.db_pool_size + self.db_max_overflow < minimum:
+            raise SettingsError(
+                "RQC_DB_POOL_SIZE + RQC_DB_MAX_OVERFLOW must be >= "
+                "RQC_GENERATION_MAX_IN_FLIGHT + 2 for terminal-delivery-worker"
             )
 
     def validate_admin(self) -> None:

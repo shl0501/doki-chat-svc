@@ -2,8 +2,8 @@
 
 Priority: **P0 release blocker**. 이 절차와 DB 복구 절차를 검증하지 않은 image는 운영에 배포하지 않는다.
 
-여덟 프로세스 역할(public API, private Admin API, assessment worker, generation worker,
-presentation worker, migrate, Admin grant, content)은 항상 같은 image digest를 쓴다.
+아홉 프로세스 역할(public API, private Admin API, assessment worker, generation worker,
+presentation worker, terminal-delivery worker, migrate, Admin grant, content)은 항상 같은 image digest를 쓴다.
 
 ## 배포 전
 
@@ -429,8 +429,8 @@ traffic이 멈춘 상태에서 다음 순서를 지킨다.
    digest의 assessment-worker를 시작해 health와 replica 수를 확인한 뒤, 목표 digest의
    generation-worker를 시작해 `relationship-quest-generation-worker --check`, heartbeat, replica
    수를 확인한다. worker transition은 반드시 drain/zero와 generation fence 뒤에 일어난다.
-4. public API / private Admin API / assessment-worker / generation-worker / presentation-worker /
-   migrate / Admin grant / content job 여덟 역할이 같은 검증된 safety-capable digest이고,
+4. public API / private Admin API / assessment-worker / generation-worker / presentation-worker / terminal-delivery-worker /
+   migrate / Admin grant / content job 아홉 역할이 같은 검증된 safety-capable digest이고,
    구 digest worker가 0이며, operations snapshot에 새 failed job이 없음을 확인한 뒤에만 traffic을
    재개한다.
 

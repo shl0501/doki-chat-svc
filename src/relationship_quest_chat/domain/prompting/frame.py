@@ -44,6 +44,44 @@ _WRITER_FIELDS = frozenset(
 _WRITER_FIELDS_V2 = _WRITER_FIELDS | {"openingTurnBlock"}
 _ACCEPTANCE_FIELDS = frozenset({"author", "service", "output"})
 _CONTEXT_FIELDS = frozenset({"pastToCurrentRules"})
+_CONTEXT_OPTIONAL = frozenset({"characterContext"})
+_CHARACTER_CONTEXT_FIELDS = frozenset(
+    {
+        "personaHeader",
+        "personaSections",
+        "relationshipProfile",
+        "chapterStartRelationship",
+        "enabledBehaviorLoops",
+        "behaviorLoop",
+        "behaviorLoopAdjustments",
+        "currentScene",
+        "meetingContext",
+        "sceneBoundaries",
+        "activityCandidates",
+        "activityCandidate",
+    }
+)
+# persona 섹션의 순서는 코드(modular_frames.render_fixed_persona_v5)가 정하고, 각 섹션의
+# 라벨·문구는 frame이 준다. 키 집합은 정확히 일치해야 한다(섹션 누락·추가는 코드 변경).
+PERSONA_SECTION_KEYS = (
+    "canonFacts",
+    "canonTimeline",
+    "canonCompetencies",
+    "canonLimitations",
+    "corePsycheNeeds",
+    "corePsycheFears",
+    "corePsycheSelfStories",
+    "corePsycheValues",
+    "corePsycheBlindSpots",
+    "corePsycheNonNegotiables",
+    "baseExpressionVoice",
+    "baseExpressionPatterns",
+    "lifeRoutines",
+    "lifeResponsibilities",
+    "lifeSocialTies",
+    "lifeInterests",
+    "lifeConversationMaterial",
+)
 _ASSESSMENT_FIELDS = frozenset({"archiveBoundary", "reasonAxisMatrixIntro", "currentTurnTail"})
 _ASSESSMENT_OPTIONAL = frozenset({"reasonSemantics"})
 _FINAL_FIELDS = frozenset(
@@ -52,6 +90,41 @@ _FINAL_FIELDS = frozenset(
 _REPAIR_FIELDS = frozenset({"oneShotOutputRepair"})
 _USER_FINAL_FIELDS = frozenset(
     {"system", "userTemplate", "repair", "actionInstructions", "defaultActivityDisplayName"}
+)
+
+_PERSONA_HEADER_PLACEHOLDERS = frozenset(
+    {"display_name", "revision", "persona_id", "age", "occupation", "home_base"}
+)
+_RELATIONSHIP_PROFILE_PLACEHOLDERS = frozenset(
+    {
+        "revision",
+        "profile_id",
+        "applies_to_stage",
+        "speech_level",
+        "entry_posture",
+        "disclosure_ceiling",
+        "affection_expression_ceiling",
+        "initiative_policy",
+        "expression_delta",
+    }
+)
+_BEHAVIOR_LOOP_PLACEHOLDERS = frozenset(
+    {
+        "id",
+        "trigger",
+        "activated_need_refs",
+        "activated_fear_refs",
+        "appraisal",
+        "approach_impulse",
+        "defense_impulse",
+        "default_choice",
+        "expression_refs",
+        "short_term_gain",
+        "long_term_cost",
+        "flip_conditions",
+        "repair",
+        "forbidden_shortcut",
+    }
 )
 
 # 필드 경로 → (필수 플레이스홀더, 허용 플레이스홀더). 표에 없는 필드는 중괄호 금지.
@@ -95,6 +168,57 @@ PLACEHOLDERS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
         frozenset({"character_display_name"}),
         frozenset({"character_display_name"}),
     ),
+    "context.characterContext.personaHeader": (
+        frozenset({"display_name"}),
+        _PERSONA_HEADER_PLACEHOLDERS,
+    ),
+    **{
+        f"context.characterContext.personaSections.{key}": (
+            frozenset({"items"}),
+            frozenset({"items"}),
+        )
+        for key in PERSONA_SECTION_KEYS
+    },
+    "context.characterContext.relationshipProfile": (
+        frozenset({"profile_id"}),
+        _RELATIONSHIP_PROFILE_PLACEHOLDERS,
+    ),
+    "context.characterContext.chapterStartRelationship": (
+        frozenset({"relationship_stage"}),
+        frozenset({"relationship_stage"}),
+    ),
+    "context.characterContext.enabledBehaviorLoops": (
+        frozenset({"loops"}),
+        frozenset({"loops"}),
+    ),
+    "context.characterContext.behaviorLoop": (
+        frozenset({"id"}),
+        _BEHAVIOR_LOOP_PLACEHOLDERS,
+    ),
+    "context.characterContext.behaviorLoopAdjustments": (
+        frozenset({"adjustments"}),
+        frozenset({"adjustments"}),
+    ),
+    "context.characterContext.currentScene": (
+        frozenset({"chapter_id", "scene_key"}),
+        frozenset({"chapter_id", "scene_key"}),
+    ),
+    "context.characterContext.meetingContext": (
+        frozenset({"meeting_context", "meeting_fact"}),
+        frozenset({"meeting_context", "meeting_fact"}),
+    ),
+    "context.characterContext.sceneBoundaries": (
+        frozenset({"rules"}),
+        frozenset({"rules"}),
+    ),
+    "context.characterContext.activityCandidates": (
+        frozenset({"candidates"}),
+        frozenset({"candidates"}),
+    ),
+    "context.characterContext.activityCandidate": (
+        frozenset({"title", "canon"}),
+        frozenset({"title", "canon"}),
+    ),
 }
 
 _PLACEHOLDER = re.compile(r"\{([a-z_]+)\}")
@@ -119,8 +243,109 @@ class WriterFrame:
 
 
 @dataclass(frozen=True, slots=True)
+class CharacterContextFrame:
+    """Templates for the persona / relationship-context SYSTEM messages.
+
+    Section order, bullet formatting, and which persona fields exist stay in code
+    (modular_frames); the labels and surrounding prose live here so a frame revision
+    can reword them without a Python change.
+    """
+
+    persona_header: str
+    persona_sections: tuple[tuple[str, str], ...]
+    relationship_profile: str
+    chapter_start_relationship: str
+    enabled_behavior_loops: str
+    behavior_loop: str
+    behavior_loop_adjustments: str
+    current_scene: str
+    meeting_context: str
+    scene_boundaries: str
+    activity_candidates: str
+    activity_candidate: str
+
+    def persona_section(self, key: str) -> str:
+        try:
+            return dict(self.persona_sections)[key]
+        except KeyError as exc:
+            raise PromptFrameError(f"no persona section template: {key}") from exc
+
+
+# 2026-09-02 이전에 modular_frames.py에 하드코딩돼 있던 문구. context.characterContext가
+# 없는 frame(v1~v9)은 이 기본값으로 렌더되어 이전 출력과 byte-동일하다.
+DEFAULT_CHARACTER_CONTEXT_FRAME = CharacterContextFrame(
+    persona_header=(
+        "[FIXED_PERSONA_R5: {display_name} / {revision}]\n"
+        "persona_id={persona_id}\n"
+        "age={age}\n"
+        "occupation={occupation}\n"
+        "home_base={home_base}"
+    ),
+    persona_sections=(
+        ("canonFacts", "[CANON_FACTS]\n{items}"),
+        ("canonTimeline", "[CANON_TIMELINE]\n{items}"),
+        ("canonCompetencies", "[CANON_COMPETENCIES]\n{items}"),
+        ("canonLimitations", "[CANON_LIMITATIONS]\n{items}"),
+        ("corePsycheNeeds", "[CORE_PSYCHE_NEEDS]\n{items}"),
+        ("corePsycheFears", "[CORE_PSYCHE_FEARS]\n{items}"),
+        ("corePsycheSelfStories", "[CORE_PSYCHE_SELF_STORIES]\n{items}"),
+        ("corePsycheValues", "[CORE_PSYCHE_VALUES]\n{items}"),
+        ("corePsycheBlindSpots", "[CORE_PSYCHE_BLIND_SPOTS]\n{items}"),
+        ("corePsycheNonNegotiables", "[CORE_PSYCHE_NON_NEGOTIABLES]\n{items}"),
+        ("baseExpressionVoice", "[BASE_EXPRESSION_VOICE]\n{items}"),
+        ("baseExpressionPatterns", "[BASE_EXPRESSION_PATTERNS]\n{items}"),
+        ("lifeRoutines", "[LIFE_ROUTINES]\n{items}"),
+        ("lifeResponsibilities", "[LIFE_RESPONSIBILITIES]\n{items}"),
+        ("lifeSocialTies", "[LIFE_SOCIAL_TIES]\n{items}"),
+        ("lifeInterests", "[LIFE_INTERESTS]\n{items}"),
+        ("lifeConversationMaterial", "[LIFE_CONVERSATION_MATERIAL]\n{items}"),
+    ),
+    relationship_profile=(
+        "[CURRENT_CHAPTER_RELATIONSHIP_PROFILE: {revision}]\n"
+        "profile_id={profile_id}\n"
+        "applies_to_stage={applies_to_stage}\n"
+        "speech_level={speech_level}\n"
+        "[ENTRY_POSTURE]\n"
+        "{entry_posture}\n"
+        "disclosure_ceiling={disclosure_ceiling}\n"
+        "affection_expression_ceiling={affection_expression_ceiling}\n"
+        "initiative_policy={initiative_policy}\n"
+        "[EXPRESSION_DELTA]\n"
+        "{expression_delta}"
+    ),
+    chapter_start_relationship=(
+        "[CHAPTER_START_RELATIONSHIP]\nrelationship_stage={relationship_stage}"
+    ),
+    enabled_behavior_loops="[ENABLED_BEHAVIOR_LOOPS]\n{loops}",
+    behavior_loop=(
+        "[BEHAVIOR_LOOP: {id}]\n"
+        "trigger={trigger}\n"
+        "activated_need_refs={activated_need_refs}\n"
+        "activated_fear_refs={activated_fear_refs}\n"
+        "appraisal={appraisal}\n"
+        "approach_impulse={approach_impulse}\n"
+        "defense_impulse={defense_impulse}\n"
+        "default_choice={default_choice}\n"
+        "expression_refs={expression_refs}\n"
+        "short_term_gain={short_term_gain}\n"
+        "long_term_cost={long_term_cost}\n"
+        "flip_conditions={flip_conditions}\n"
+        "repair={repair}\n"
+        "forbidden_shortcut={forbidden_shortcut}"
+    ),
+    behavior_loop_adjustments="profile_adjustments:\n{adjustments}",
+    current_scene="[CURRENT_SCENE]\nchapter_id={chapter_id}\nscene_key={scene_key}",
+    meeting_context="meeting_context={meeting_context}\n- {meeting_fact}",
+    scene_boundaries="[SCENE_BOUNDARIES]\n{rules}",
+    activity_candidates="[ACTIVITY_CANDIDATES]\n{candidates}",
+    activity_candidate="- {title}: {canon}",
+)
+
+
+@dataclass(frozen=True, slots=True)
 class ContextFrame:
     past_to_current_rules: str
+    character_context: CharacterContextFrame = DEFAULT_CHARACTER_CONTEXT_FRAME
 
 
 @dataclass(frozen=True, slots=True)
@@ -188,7 +413,7 @@ def parse_prompt_frame(key: str, payload: dict[str, Any], digest: str) -> Prompt
     acceptance = _object(writer["acceptance"], "writer.acceptance")
     _exact(acceptance, _ACCEPTANCE_FIELDS, "writer.acceptance")
     context = _object(payload["context"], "context")
-    _exact(context, _CONTEXT_FIELDS, "context")
+    _exact_with_optional(context, _CONTEXT_FIELDS, _CONTEXT_OPTIONAL, "context")
     assessment = _object(payload["assessment"], "assessment")
     _exact_with_optional(assessment, _ASSESSMENT_FIELDS, _ASSESSMENT_OPTIONAL, "assessment")
     final = _object(payload["finalDialogue"], "finalDialogue")
@@ -240,7 +465,14 @@ def parse_prompt_frame(key: str, payload: dict[str, Any], digest: str) -> Prompt
             ),
         ),
         context=ContextFrame(
-            past_to_current_rules=field(context, "pastToCurrentRules", "context.pastToCurrentRules")
+            past_to_current_rules=field(
+                context, "pastToCurrentRules", "context.pastToCurrentRules"
+            ),
+            character_context=(
+                _parse_character_context(context["characterContext"])
+                if "characterContext" in context
+                else DEFAULT_CHARACTER_CONTEXT_FRAME
+            ),
         ),
         assessment=AssessmentFrame(
             archive_boundary=field(assessment, "archiveBoundary", "assessment.archiveBoundary"),
@@ -282,6 +514,39 @@ def parse_prompt_frame(key: str, payload: dict[str, Any], digest: str) -> Prompt
                 "userFinalMessage.defaultActivityDisplayName",
             ),
         ),
+    )
+
+
+def _parse_character_context(value: object) -> CharacterContextFrame:
+    path = "context.characterContext"
+    payload = _object(value, path)
+    _exact(payload, _CHARACTER_CONTEXT_FIELDS, path)
+    sections = _object(payload["personaSections"], f"{path}.personaSections")
+    if set(sections) != set(PERSONA_SECTION_KEYS):
+        raise PromptFrameError(
+            f"{path}.personaSections must cover exactly {sorted(PERSONA_SECTION_KEYS)}; "
+            f"got {sorted(sections)}"
+        )
+
+    def field(name: str) -> str:
+        return _validated_text(payload[name], f"{path}.{name}")
+
+    return CharacterContextFrame(
+        persona_header=field("personaHeader"),
+        persona_sections=tuple(
+            (key, _validated_text(sections[key], f"{path}.personaSections.{key}"))
+            for key in PERSONA_SECTION_KEYS
+        ),
+        relationship_profile=field("relationshipProfile"),
+        chapter_start_relationship=field("chapterStartRelationship"),
+        enabled_behavior_loops=field("enabledBehaviorLoops"),
+        behavior_loop=field("behaviorLoop"),
+        behavior_loop_adjustments=field("behaviorLoopAdjustments"),
+        current_scene=field("currentScene"),
+        meeting_context=field("meetingContext"),
+        scene_boundaries=field("sceneBoundaries"),
+        activity_candidates=field("activityCandidates"),
+        activity_candidate=field("activityCandidate"),
     )
 
 
@@ -347,12 +612,15 @@ def _exact_with_optional(
 
 
 __all__ = [
+    "DEFAULT_CHARACTER_CONTEXT_FRAME",
+    "PERSONA_SECTION_KEYS",
     "PLACEHOLDERS",
     "PROMPT_FRAME_SCHEMA_VERSION",
     "PROMPT_FRAME_SCHEMA_VERSION_V2",
     "PROMPT_FRAME_SCHEMA_VERSIONS",
     "TERMINAL_ACTIONS",
     "AssessmentFrame",
+    "CharacterContextFrame",
     "ContextFrame",
     "FinalFrame",
     "PromptFrame",

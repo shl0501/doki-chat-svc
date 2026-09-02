@@ -6,6 +6,8 @@ from pathlib import Path
 import pytest
 
 from relationship_quest_chat.domain.prompting.frame import (
+    DEFAULT_CHARACTER_CONTEXT_FRAME,
+    PERSONA_SECTION_KEYS,
     PromptFrameError,
     parse_prompt_frame,
     render_field,
@@ -24,6 +26,10 @@ def test_parses_the_authored_v1_frame() -> None:
     assert frame.revision == REVISION
     assert frame.source_digest == "digest"
     assert frame.assessment.reason_semantics == ""
+    # Frames authored before context.characterContext existed render the persona /
+    # relationship-context labels from the built-in default, byte-identical to the
+    # wording that used to be hardcoded in modular_frames.py.
+    assert frame.context.character_context is DEFAULT_CHARACTER_CONTEXT_FRAME
     assert frame.writer.author_frame.count("{character_name}") >= 3
     assert frame.user_final_message.action_instruction_for("USER_CONFESS").startswith(
         "{character_display_name}"
@@ -229,3 +235,87 @@ def test_authored_v9_frame_is_v8_plus_opening_turn_block() -> None:
     frame = parse_prompt_frame("split-frame-r5-v9", v9, "digest")
     assert frame.schema_version == "prompt-frame-v2"
     assert frame.writer.opening_turn_block == _OPENING_TURN_BLOCK
+
+
+def test_authored_v10_frame_is_v9_plus_character_context_block() -> None:
+    v9 = json.loads((DATA / "split-frame-r5-v9.json").read_text(encoding="utf-8"))
+    v10 = json.loads((DATA / "split-frame-r5-v10.json").read_text(encoding="utf-8"))
+    assert v10["schemaVersion"] == "prompt-frame-v2"
+    assert v10["promptFrameRevision"] == "split-frame-r5-v10"
+    # v10 only moves the persona/context wording out of code into the frame JSON;
+    # the authored block must equal the Python default so the served wire is unchanged.
+    assert v10["context"]["characterContext"] == _character_context_payload()
+    v10_context = {k: v for k, v in v10["context"].items() if k != "characterContext"}
+    assert "characterContext" not in v9["context"]
+    assert v10_context == v9["context"]
+    for key in ("writer", "assessment", "finalDialogue", "repair", "userFinalMessage"):
+        assert v10[key] == v9[key]
+    frame = parse_prompt_frame("split-frame-r5-v10", v10, "digest")
+    assert frame.context.character_context == DEFAULT_CHARACTER_CONTEXT_FRAME
+
+
+def _character_context_payload() -> dict:
+    default = DEFAULT_CHARACTER_CONTEXT_FRAME
+    return {
+        "personaHeader": default.persona_header,
+        "personaSections": dict(default.persona_sections),
+        "relationshipProfile": default.relationship_profile,
+        "chapterStartRelationship": default.chapter_start_relationship,
+        "enabledBehaviorLoops": default.enabled_behavior_loops,
+        "behaviorLoop": default.behavior_loop,
+        "behaviorLoopAdjustments": default.behavior_loop_adjustments,
+        "currentScene": default.current_scene,
+        "meetingContext": default.meeting_context,
+        "sceneBoundaries": default.scene_boundaries,
+        "activityCandidates": default.activity_candidates,
+        "activityCandidate": default.activity_candidate,
+    }
+
+
+def test_parses_an_authored_character_context_block() -> None:
+    payload = _payload()
+    authored = _character_context_payload()
+    authored["personaHeader"] = "[PERSONA: {display_name}]"
+    authored["personaSections"]["canonFacts"] = "[FACTS]\n{items}"
+    payload["context"]["characterContext"] = authored
+    frame = parse_prompt_frame(REVISION, payload, "digest")
+
+    templates = frame.context.character_context
+    assert templates is not DEFAULT_CHARACTER_CONTEXT_FRAME
+    assert templates.persona_header == "[PERSONA: {display_name}]"
+    assert templates.persona_section("canonFacts") == "[FACTS]\n{items}"
+    assert tuple(key for key, _ in templates.persona_sections) == PERSONA_SECTION_KEYS
+
+
+def test_default_character_context_round_trips_through_the_parser() -> None:
+    payload = _payload()
+    payload["context"]["characterContext"] = _character_context_payload()
+    frame = parse_prompt_frame(REVISION, payload, "digest")
+    assert frame.context.character_context == DEFAULT_CHARACTER_CONTEXT_FRAME
+
+
+def test_character_context_persona_sections_must_be_exact() -> None:
+    payload = _payload()
+    authored = _character_context_payload()
+    del authored["personaSections"]["lifeInterests"]
+    payload["context"]["characterContext"] = authored
+    with pytest.raises(PromptFrameError, match="personaSections.*lifeInterests"):
+        parse_prompt_frame(REVISION, payload, "digest")
+
+
+def test_character_context_rejects_a_dropped_required_placeholder() -> None:
+    payload = _payload()
+    authored = _character_context_payload()
+    authored["currentScene"] = "[CURRENT_SCENE]\nchapter_id={chapter_id}"
+    payload["context"]["characterContext"] = authored
+    with pytest.raises(PromptFrameError, match="currentScene.*scene_key"):
+        parse_prompt_frame(REVISION, payload, "digest")
+
+
+def test_character_context_rejects_an_unknown_placeholder() -> None:
+    payload = _payload()
+    authored = _character_context_payload()
+    authored["behaviorLoop"] = "[BEHAVIOR_LOOP: {id}] {mood}"
+    payload["context"]["characterContext"] = authored
+    with pytest.raises(PromptFrameError, match="behaviorLoop.*mood"):
+        parse_prompt_frame(REVISION, payload, "digest")

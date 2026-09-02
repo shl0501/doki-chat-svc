@@ -65,7 +65,7 @@ evidence를 비동기로 쌓는다. 챕터를 닫는 호출은 `/finalize`다. �
 |---|---|---|
 | Platform / 앱 | [`docs/deployment/chat-svc-internal-api.md`](docs/deployment/chat-svc-internal-api.md), 요약 [`platform-api-chat-contract.md`](docs/deployment/platform-api-chat-contract.md) | 호출 순서, 헤더, 202 + SSE |
 | TTS / media | 아래 **TTS·media 시임** + 워커 포트 `ports/turn_output.py` | 이벤트와 갈아끼울 함수 시그니처 |
-| 배포 / SRE | [`docs/deployment/chat-svc-docker.md`](docs/deployment/chat-svc-docker.md), [`docs/runbooks/`](docs/runbooks/), 스키마 이유 [`chat-svc-schema.md`](docs/deployment/chat-svc-schema.md) | 여덟 역할, migrate → grant/Admin + publish → API/워커, 아래 **배포 판정** |
+| 배포 / SRE | [`docs/deployment/chat-svc-docker.md`](docs/deployment/chat-svc-docker.md), [`docs/runbooks/`](docs/runbooks/), 스키마 이유 [`chat-svc-schema.md`](docs/deployment/chat-svc-schema.md) | 아홉 역할, migrate → grant/Admin + publish → API/워커, 아래 **배포 판정** |
 | 콘텐츠 | 아래 **콘텐츠** | `data/` 저작, `publish`/`verify` |
 | 이 저장소 작업 | [`CLAUDE.md`](CLAUDE.md), [`docs/product/relationship-quest-character-chat-prd.md`](docs/product/relationship-quest-character-chat-prd.md) | 제품 규칙, 평가, 알려진 함정 |
 
@@ -75,7 +75,7 @@ api는 swagger 로 보면 됩니다. 그게 현행이에요.
 
 ## 프로세스
 
-이미지 하나, 역할 여덟. 운영에서는 같은 digest를 쓴다.
+이미지 하나, 역할 아홉. 운영에서는 같은 digest를 쓴다.
 
 | 역할 | 커맨드 | 하는 일 |
 |---|---|---|
@@ -87,6 +87,7 @@ api는 swagger 로 보면 됩니다. 그게 현행이에요.
 | assessment-worker | `relationship-quest-assessment-worker` | `assessment_jobs` outbox |
 | generation-worker | `relationship-quest-generation-worker` | 대사 생성 → output safety → durable text events. limited beta에서는 TTS/media 제외 |
 | presentation-worker | `relationship-quest-presentation-worker` | 확정 text 이후 TTS/video side-channel과 durable presentation event 처리 |
+| terminal-delivery-worker | `relationship-quest-terminal-delivery-worker` | `terminal_delivery_jobs` outbox → Platform API 내부 endpoint로 terminal event push |
 
 운영 compose는 외부 PostgreSQL과 `platform-chat` 네트워크를 전제로 하고 API host
 port를 열지 않는다. 로컬 DB/포트는 `compose.local.yaml`에만 있다.
@@ -191,9 +192,9 @@ bounded internal operations snapshot, restore smoke, canary/load 도구와 alert
 
 | 단계 | 상태 |
 |---|---|
-| 이미지 한 digest, 여덟 역할 | compose에 고정. `data/` 포함 |
+| 이미지 한 digest, 아홉 역할 | compose에 고정. `data/` 포함 |
 | 빈 DB → `alembic upgrade head` | `0001_initial_schema`. 손 DDL 없음 |
-| 그다음 `publish && verify` | UID-key ACTIVE Quest 5개: 이서연 `lee-seoyeon-quest-v6` · 이하은 `lee-haeun-quest-v6` · 한소민 `han-somin-quest-v6` · 박세라 `park-sera-quest-v7` · 서지안 `seo-jian-quest-v7` |
+| 그다음 `publish && verify` | UID-key ACTIVE Quest 5개: 이서연 `lee-seoyeon-quest-v7` · 이하은 `lee-haeun-quest-v7` · 한소민 `han-somin-quest-v7` · 박세라 `park-sera-quest-v8` · 서지안 `seo-jian-quest-v8` |
 | migration 뒤 Admin grant | 별도 Admin role에 schema/table/sequence/default privilege 부여 |
 | API는 기동 때 migrate/publish 안 함 | replica 동시 DDL 방지 |
 | `/live` vs `/ready` | ready는 DB·`0001_initial_schema`·비어 있지 않은 release character/chapter membership. model credential은 worker check 소유 |
@@ -227,7 +228,7 @@ migrate + publish**가 같은 일을 한다.
    invite된 18세 이상 사용자 인증·rate limit·trusted header stripping gateway 설정,
    dedicated canary의 bounded live-provider 결과가 아직 repository evidence로 존재하지 않는다.
    없는 증거를 PASS로 간주하지 않는다.
-2. **immutable image/load evidence 없음** — clean commit에서 빌드한 digest와 여덟 역할의 digest 일치,
+2. **immutable image/load evidence 없음** — clean commit에서 빌드한 digest와 아홉 역할의 digest 일치,
    disposable deployed environment의 deterministic 20-run load timing을 배포
    기록에 남겨야 한다.
 3. **TTS/media는 beta 제외** — `RQC_TEXT_ONLY_BETA=true`가 production 필수이고
@@ -237,9 +238,9 @@ migrate + publish**가 같은 일을 한다.
    r2(quest-v9)·한서윤 r6(quest-v8)의 반복 라이브 게이트
    (`outputs/bundle-live-cycle-20260825.md`), 문해원의 friendly 3회 반복
    (2 PASS / 1 결정론 FAIL — 게이트 정상)은 보존된 과거 증거다. 현재 ACTIVE UID 팩
-   이서연 `lee-seoyeon-quest-v6`, 이하은 `lee-haeun-quest-v6`,
-   한소민 `han-somin-quest-v6`, 박세라 `park-sera-quest-v7`,
-   서지안 `seo-jian-quest-v7` 다섯 체인의 Golden 저작·사람 리뷰가 잔여 작업이다.
+   이서연 `lee-seoyeon-quest-v7`, 이하은 `lee-haeun-quest-v7`,
+   한소민 `han-somin-quest-v7`, 박세라 `park-sera-quest-v8`,
+   서지안 `seo-jian-quest-v8` 다섯 체인의 Golden 저작·사람 리뷰가 잔여 작업이다.
 5. **챕터 종료는 `/finalize`만** — `POST /messages`에 신청·고백·애프터 같은
    종료 대사를 쳐도 writer는 받아 주고 정산은 안 탄다. `/finalize` 이전에는
    자유 텍스트 라우터가 명시 한국어 패턴만 정산으로 넘겼다(생략·대명사
@@ -263,7 +264,7 @@ migrate + publish**가 같은 일을 한다.
 | 타 팀이 TTS/media를 붙이나 | 이 beta에서는 아니오. 별도 설계·검증·승인이 필요 |
 
 canary 한 줄: 같은 digest로 migrate → grant + publish → `/ready` → 이서연 팩
-(`lee-seoyeon-quest-v6`) `GET /v1/characters/c6fca6ba-406f-4ec2-a3dd-9677f7215dfe`
+(`lee-seoyeon-quest-v7`) `GET /v1/characters/c6fca6ba-406f-4ec2-a3dd-9677f7215dfe`
 → 세션 1턴 → 끝낼 때는 `/finalize`.
 실 TTS/media는 기대하지 말 것.
 
@@ -355,6 +356,7 @@ uv run relationship-quest-chat-api
 uv run relationship-quest-assessment-worker
 uv run relationship-quest-generation-worker
 uv run relationship-quest-presentation-worker
+uv run relationship-quest-terminal-delivery-worker
 ```
 
 워커 없이 API만이면 `RQC_ASSESSMENT_MODE=inline`이다. enqueue인데 DB가 없으면
@@ -373,10 +375,10 @@ URL이 있으면 API와 worker는 PostgreSQL의 Aggregate release와 run snapsho
 docker build -f docker/chat-svc.Dockerfile -t relationship-quest-chat:local .
 docker compose --env-file .env --env-file compose.inline.env \
   -f compose.yaml -f compose.local.yaml up -d \
-  chat-api chat-worker chat-generation-worker chat-presentation-worker
+  chat-api chat-worker chat-generation-worker chat-presentation-worker chat-terminal-delivery-worker
 docker compose --env-file .env --env-file compose.inline.env \
   -f compose.yaml -f compose.local.yaml restart \
-  chat-api chat-worker chat-generation-worker chat-presentation-worker
+  chat-api chat-worker chat-generation-worker chat-presentation-worker chat-terminal-delivery-worker
 ```
 
 상시 서비스와 로컬 PostgreSQL은 모두 `restart: unless-stopped`를 사용하므로 Docker daemon이
@@ -399,7 +401,7 @@ docker compose --env-file .env --env-file compose.inline.env \
   -f compose.yaml -f compose.local.yaml down -v
 docker compose --env-file .env --env-file compose.inline.env \
   -f compose.yaml -f compose.local.yaml up -d \
-  chat-api chat-worker chat-generation-worker chat-presentation-worker
+  chat-api chat-worker chat-generation-worker chat-presentation-worker chat-terminal-delivery-worker
 curl --fail --silent http://127.0.0.1:8010/ready
 ```
 

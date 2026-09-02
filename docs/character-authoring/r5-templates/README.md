@@ -81,11 +81,11 @@ pin이 어긋나면 스키마 검증은 통과하지만 런타임 첫 메시지�
 | quest | `questRevision`, `characterId`, display, `personaRevision`, 순서가 있는 세 chapter/profile binding | 같은 팩의 persona·profile·definition revision |
 
 split prompt bundle, prompt frame, model config는 캐릭터 팩이 복사하거나 소유하지 않는 **공유
-참조**다. 현행 세 definition이 고른 bundle은 모두 `split-frame-r5-v8`과 다음 role model pin을
+참조**다. 현행 세 definition이 고른 bundle은 모두 `split-frame-r5-v10`과 다음 role model pin을
 해소한다.
 
 ```text
-dialogue-gemini-3-6-flash-minimal-v1
+dialogue-gemini-3-6-flash-native-minimal-v1
 assessor-gemini-3-6-flash-low-v1
 final-dialogue-gemini-3-6-flash-minimal-v1
 ```

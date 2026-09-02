@@ -94,7 +94,7 @@ playthrough와 이미 생성된 run은 저장된 release/snapshot만 재수화�
 quest_playthroughs, chapter_runs, dialogue_turns, turn_assessments,
 relationship_events, topic_events, objective_events, chapter_run_aggregate,
 final_proposals, settlements, assessment_jobs, generation_jobs,
-presentation_jobs, turn_outputs, generation_events
+presentation_jobs, turn_outputs, generation_events, terminal_delivery_jobs
 ```
 
 UID와 playthrough index signature는 다음과 같다.

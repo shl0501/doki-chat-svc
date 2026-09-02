@@ -56,7 +56,34 @@ VOD_RENDER = OutboundInternalApi(
     wired=True,
 )
 
+# api-svc (platform api) — `app/api/routes/internal_chat_stream.py`
+# `POST /internal/chat-stream/turns/terminal`: chat-terminal-delivery-worker pushes one
+# durable terminal generation event (output_ready / failed) so the platform ledger is
+# written from the outbox, never from the SSE relay. 2xx = applied or replayed;
+# 409 = the platform rejected the frame permanently (stale attempt / other job).
+API_SVC_APPLY_TERMINAL = OutboundInternalApi(
+    service="api-svc",
+    operation="apply_terminal",
+    method="POST",
+    path="/internal/chat-stream/turns/terminal",
+    request_fields=(
+        "userId",
+        "clientMessageId",
+        "generationJobId",
+        "runId",
+        "turnNo",
+        "generationAttempt",
+        "executionMode",
+        "eventId",
+        "eventType",
+        "data",
+    ),
+    response_fields=(),
+    wired=True,
+)
+
 OUTBOUND_INTERNAL_APIS: tuple[OutboundInternalApi, ...] = (
     TTS_DELIVER_UTTERANCE,
     VOD_RENDER,
+    API_SVC_APPLY_TERMINAL,
 )

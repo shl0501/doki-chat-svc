@@ -15,7 +15,7 @@ PG skip 0, restore snapshot fingerprint MATCH와 `open_runs_without_snapshot=0`�
 | 3 | Gateway 정책 | invite된 18세 이상 사용자 인증, rate limit, trusted header(`X-User-Id`/`X-RQC-Internal-Token`) stripping 설정 증적 | 배포 기록 + 정책 config proof |
 | 4 | `/internal/operations` 노출 정책 | private network 한정 + internal auth 확인 증적 | 배포 기록 |
 | 5 | Provider tracing 정책 | 프로덕션 응답 원문 미보존 설정 증적 | provider/operator 정책 문서 |
-| 6 | Immutable release image | clean commit에서 빌드한 단일 digest, 여덟 역할(compose) digest 일치 | 배포 기록 (digest + git SHA) |
+| 6 | Immutable release image | clean commit에서 빌드한 단일 digest, 아홉 역할(compose) digest 일치 | 배포 기록 (digest + git SHA) |
 | 7 | 실 provider canary | 명시 승인 후, 두 deployed worker가 0인 상태에서 bounded 실행. 호출 수·drain 타이밍 기록 | 배포 기록. 절차는 [`chat-svc-deploy-rollback.md`](../runbooks/chat-svc-deploy-rollback.md) |
 | 8 | Deployed load smoke | disposable deployed 환경의 deterministic 20-run 타이밍 | 배포 기록 |
 | 9 | Alert 배선 | Slack/PagerDuty/Prometheus 등 수집·paging 연결. threshold는 [`chat-svc-alerts.md`](../runbooks/chat-svc-alerts.md) | deployment platform 기록 |

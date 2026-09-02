@@ -38,6 +38,7 @@ from relationship_quest_chat.domain.chapter.models import ChapterStatus
 from relationship_quest_chat.domain.chapter.snapshot import ChapterSnapshot
 from relationship_quest_chat.domain.content.aggregates import RunContentBundle
 from relationship_quest_chat.domain.turn_output import (
+    TERMINAL_GENERATION_EVENTS,
     GenerationAttemptDisposition,
     GenerationAttemptStart,
     GenerationEventType,
@@ -48,6 +49,8 @@ from relationship_quest_chat.domain.turn_output import (
     OpeningSource,
     PresentationJob,
     PresentationStatus,
+    TerminalDeliveryJob,
+    TerminalDeliveryStatus,
     TextSegment,
     TurnOutput,
     TurnOutputEvent,
@@ -238,6 +241,27 @@ class _PresentationJob:
 
 
 @dataclass(slots=True)
+class _TerminalDeliveryJob:
+    event_id: int
+    job_id: str
+    run_id: str
+    turn_no: int
+    user_id: str
+    client_message_id: str
+    event_type: str
+    generation_attempt: int
+    execution_mode: GenerationExecutionMode
+    payload: Mapping[str, object]
+    status: TerminalDeliveryStatus = TerminalDeliveryStatus.PENDING
+    attempts: int = 0
+    claim_version: int = 0
+    next_retry_at: float | None = None
+    lease_expires_at: float | None = None
+    last_error_code: str | None = None
+    created_at: float = 0.0
+
+
+@dataclass(slots=True)
 class _StoredPlaythrough:
     user_id: str
     character_uid: UUID
@@ -336,6 +360,7 @@ class InMemoryChapterRunRepository:
         self._generation_event_id = 0
         self._generation_seq = 0
         self._presentation_jobs: dict[str, _PresentationJob] = {}
+        self._terminal_delivery_jobs: dict[int, _TerminalDeliveryJob] = {}
 
     def bind_content_source(self, source: ContentDefinitionSource) -> None:
         """Supply the rehydration source when the repository was built independently."""
@@ -1734,6 +1759,147 @@ class InMemoryChapterRunRepository:
             raise StaleGenerationClaim(f"stale presentation claim: {job_id}")
         return job
 
+    # -- terminal delivery (outbox to api-svc) --------------------------------
+
+    def claim_terminal_delivery_jobs(
+        self, *, batch: int, lease_seconds: float
+    ) -> tuple[TerminalDeliveryJob, ...]:
+        if batch <= 0:
+            return ()
+        with self._lock:
+            now = self._clock()
+            ready = sorted(
+                (
+                    job
+                    for job in self._terminal_delivery_jobs.values()
+                    if job.status in {TerminalDeliveryStatus.PENDING, TerminalDeliveryStatus.FAILED}
+                    and (
+                        job.status is TerminalDeliveryStatus.PENDING
+                        or job.next_retry_at is not None
+                    )
+                    and (job.next_retry_at is None or job.next_retry_at <= now)
+                ),
+                key=lambda item: item.event_id,
+            )[:batch]
+            for job in ready:
+                job.status = TerminalDeliveryStatus.RUNNING
+                job.attempts += 1
+                job.claim_version += 1
+                job.lease_expires_at = now + lease_seconds
+            return tuple(self._terminal_delivery_job(job) for job in ready)
+
+    def renew_terminal_delivery_lease(
+        self, event_id: int, *, claim_version: int, lease_seconds: float
+    ) -> TerminalDeliveryJob:
+        with self._lock:
+            job = self._require_terminal_delivery_claim(event_id, claim_version)
+            job.lease_expires_at = self._clock() + lease_seconds
+            return self._terminal_delivery_job(job)
+
+    def complete_terminal_delivery(self, event_id: int, *, claim_version: int) -> None:
+        with self._lock:
+            try:
+                job = self._terminal_delivery_jobs[event_id]
+            except KeyError as error:
+                raise ChapterRepositoryError(
+                    f"unknown terminal delivery job: {event_id}"
+                ) from error
+            if job.status is TerminalDeliveryStatus.DONE:
+                return
+            self._require_terminal_delivery_claim(event_id, claim_version)
+            job.status = TerminalDeliveryStatus.DONE
+            job.lease_expires_at = None
+            job.next_retry_at = None
+            job.last_error_code = None
+
+    def fail_terminal_delivery_job(
+        self,
+        event_id: int,
+        *,
+        claim_version: int,
+        error_code: str,
+        retry_delay_seconds: float | None,
+    ) -> None:
+        with self._lock:
+            job = self._require_terminal_delivery_claim(event_id, claim_version)
+            job.status = TerminalDeliveryStatus.FAILED
+            job.lease_expires_at = None
+            job.last_error_code = error_code
+            job.next_retry_at = (
+                None if retry_delay_seconds is None else self._clock() + retry_delay_seconds
+            )
+
+    def recover_expired_terminal_delivery_leases(self) -> int:
+        with self._lock:
+            now = self._clock()
+            recovered = 0
+            for job in self._terminal_delivery_jobs.values():
+                if (
+                    job.status is TerminalDeliveryStatus.RUNNING
+                    and job.lease_expires_at is not None
+                    and job.lease_expires_at <= now
+                ):
+                    job.status = TerminalDeliveryStatus.PENDING
+                    job.lease_expires_at = None
+                    recovered += 1
+            return recovered
+
+    def _require_terminal_delivery_claim(
+        self, event_id: int, claim_version: int
+    ) -> _TerminalDeliveryJob:
+        try:
+            job = self._terminal_delivery_jobs[event_id]
+        except KeyError as error:
+            raise ChapterRepositoryError(f"unknown terminal delivery job: {event_id}") from error
+        if (
+            job.status is not TerminalDeliveryStatus.RUNNING
+            or job.claim_version != claim_version
+            or job.lease_expires_at is None
+            or job.lease_expires_at <= self._clock()
+        ):
+            raise StaleGenerationClaim(f"stale terminal delivery claim: {event_id}")
+        return job
+
+    @staticmethod
+    def _terminal_delivery_job(job: _TerminalDeliveryJob) -> TerminalDeliveryJob:
+        return TerminalDeliveryJob(
+            event_id=job.event_id,
+            job_id=job.job_id,
+            run_id=job.run_id,
+            turn_no=job.turn_no,
+            user_id=job.user_id,
+            client_message_id=job.client_message_id,
+            event_type=job.event_type,
+            generation_attempt=job.generation_attempt,
+            execution_mode=job.execution_mode,
+            payload=job.payload,
+            status=job.status,
+            attempts=job.attempts,
+            claim_version=job.claim_version,
+            created_at=job.created_at,
+        )
+
+    def _enqueue_terminal_delivery(self, job: _GenerationJob, event: TurnOutputEvent) -> None:
+        attempt = event.payload.get("attempt")
+        if not isinstance(attempt, int) or isinstance(attempt, bool):
+            attempt = job.attempts
+        self._terminal_delivery_jobs.setdefault(
+            event.event_id,
+            _TerminalDeliveryJob(
+                event_id=event.event_id,
+                job_id=job.job_id,
+                run_id=job.run_id,
+                turn_no=job.turn_no,
+                user_id=self._runs[job.run_id].user_id,
+                client_message_id=job.client_message_id,
+                event_type=event.event_type,
+                generation_attempt=attempt,
+                execution_mode=job.execution_mode,
+                payload=event.payload,
+                created_at=self._clock(),
+            ),
+        )
+
     @staticmethod
     def _presentation_job(job: _PresentationJob) -> PresentationJob:
         return PresentationJob(
@@ -1781,6 +1947,8 @@ class InMemoryChapterRunRepository:
             payload=payload,
         )
         self._generation_events.append(event)
+        if event_type in TERMINAL_GENERATION_EVENTS:
+            self._enqueue_terminal_delivery(job, event)
         return event
 
     def _require_generation_job(self, job_id: str) -> _GenerationJob:

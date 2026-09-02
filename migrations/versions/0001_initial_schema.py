@@ -825,6 +825,58 @@ def upgrade() -> None:
         postgresql_where=sa.text("status <> 'DONE'"),
     )
     op.create_table(
+        "terminal_delivery_jobs",
+        sa.Column("event_id", sa.BigInteger(), nullable=False),
+        sa.Column("job_id", sa.Text(), nullable=False),
+        sa.Column("run_id", sa.Text(), nullable=False),
+        sa.Column("turn_no", sa.Integer(), nullable=False),
+        sa.Column("user_id", sa.Text(), nullable=False),
+        sa.Column("client_message_id", sa.Text(), nullable=False),
+        sa.Column("event_type", sa.Text(), nullable=False),
+        sa.Column("generation_attempt", sa.Integer(), nullable=False),
+        sa.Column("execution_mode", sa.Text(), nullable=False),
+        sa.Column("payload", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
+        sa.Column("status", sa.Text(), server_default=sa.text("'PENDING'"), nullable=False),
+        sa.Column("attempts", sa.Integer(), server_default=sa.text("0"), nullable=False),
+        sa.Column("claim_version", sa.Integer(), server_default=sa.text("0"), nullable=False),
+        sa.Column("next_retry_at", sa.TIMESTAMP(timezone=True), nullable=True),
+        sa.Column("lease_expires_at", sa.TIMESTAMP(timezone=True), nullable=True),
+        sa.Column("last_error_code", sa.Text(), nullable=True),
+        sa.Column(
+            "created_at",
+            sa.TIMESTAMP(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.Column(
+            "updated_at",
+            sa.TIMESTAMP(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.CheckConstraint(
+            "status IN ('PENDING','RUNNING','DONE','FAILED')",
+            name="ck_terminal_delivery_jobs_status",
+        ),
+        sa.CheckConstraint(
+            "event_type IN ('output_ready','failed')",
+            name="ck_terminal_delivery_jobs_event_type",
+        ),
+        sa.ForeignKeyConstraint(["event_id"], ["runtime.generation_events.event_id"]),
+        sa.ForeignKeyConstraint(["job_id"], ["runtime.generation_jobs.job_id"]),
+        sa.ForeignKeyConstraint(["run_id"], ["runtime.chapter_runs.id"]),
+        sa.PrimaryKeyConstraint("event_id"),
+        schema="runtime",
+    )
+    op.create_index(
+        "idx_terminal_delivery_jobs_sweep",
+        "terminal_delivery_jobs",
+        ["status", "next_retry_at", "created_at"],
+        unique=False,
+        schema="runtime",
+        postgresql_where=sa.text("status <> 'DONE'"),
+    )
+    op.create_table(
         "turn_outputs",
         sa.Column("turn_output_id", sa.Text(), nullable=False),
         sa.Column("job_id", sa.Text(), nullable=False),
@@ -1295,6 +1347,7 @@ def downgrade() -> None:
     op.drop_table("audit_events", schema="admin")
     op.drop_table("principals", schema="admin")
     op.drop_table("turn_outputs", schema="runtime")
+    op.drop_table("terminal_delivery_jobs", schema="runtime")
     op.drop_table("presentation_jobs", schema="runtime")
     op.drop_table("generation_events", schema="runtime")
     op.drop_table("turn_assessments", schema="runtime")

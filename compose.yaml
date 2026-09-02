@@ -303,6 +303,30 @@ services:
       start_period: 10s
     networks: [platform-chat]
 
+  chat-terminal-delivery-worker:
+    <<: [*chat-image, *chat-hardening, *generation-box]
+    command: ["relationship-quest-terminal-delivery-worker"]
+    environment:
+      <<: *runtime-environment
+      RQC_GENERATION_MAX_IN_FLIGHT: ${RQC_GENERATION_MAX_IN_FLIGHT:-8}
+      RQC_DB_POOL_SIZE: ${RQC_GENERATION_DB_POOL_SIZE:-10}
+      RQC_DB_MAX_OVERFLOW: ${RQC_GENERATION_DB_MAX_OVERFLOW:-6}
+      RQC_API_SVC_BASE_URL: ${RQC_API_SVC_BASE_URL:-}
+      RQC_API_SVC_INTERNAL_TOKEN: ${RQC_API_SVC_INTERNAL_TOKEN:-}
+      RQC_API_SVC_TIMEOUT_SECONDS: ${RQC_API_SVC_TIMEOUT_SECONDS:-10}
+    restart: unless-stopped
+    stop_grace_period: 90s
+    depends_on:
+      chat-content-publish:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "relationship-quest-terminal-delivery-worker", "--check"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    networks: [platform-chat]
+
 networks:
   platform-chat:
     name: ${RQC_PLATFORM_CHAT_NETWORK:-platform-chat}

@@ -531,3 +531,52 @@ generation_events = sa.Table(
     _created_at(),
     sa.Index("idx_generation_events_replay", "run_id", "event_id"),
 )
+
+# Terminal-delivery outbox: one row per terminal generation event (output_ready /
+# failed) that the platform api must apply to its own ledger. Written in the same
+# transaction as the event, drained by chat-terminal-delivery-worker. The api-svc
+# relay is therefore a pure pass-through and needs no recovery of its own.
+terminal_delivery_jobs = sa.Table(
+    "terminal_delivery_jobs",
+    metadata,
+    sa.Column(
+        "event_id",
+        sa.BigInteger,
+        sa.ForeignKey("runtime.generation_events.event_id"),
+        primary_key=True,
+    ),
+    sa.Column("job_id", sa.Text, sa.ForeignKey("runtime.generation_jobs.job_id"), nullable=False),
+    sa.Column("run_id", sa.Text, sa.ForeignKey("runtime.chapter_runs.id"), nullable=False),
+    sa.Column("turn_no", sa.Integer, nullable=False),
+    sa.Column("user_id", sa.Text, nullable=False),
+    sa.Column("client_message_id", sa.Text, nullable=False),
+    sa.Column("event_type", sa.Text, nullable=False),
+    sa.Column("generation_attempt", sa.Integer, nullable=False),
+    sa.Column("execution_mode", sa.Text, nullable=False),
+    sa.Column("payload", JSONB, nullable=False),
+    sa.Column("status", sa.Text, nullable=False, server_default=sa.text("'PENDING'")),
+    sa.Column("attempts", sa.Integer, nullable=False, server_default=sa.text("0")),
+    sa.Column("claim_version", sa.Integer, nullable=False, server_default=sa.text("0")),
+    sa.Column("next_retry_at", sa.TIMESTAMP(timezone=True)),
+    sa.Column("lease_expires_at", sa.TIMESTAMP(timezone=True)),
+    sa.Column("last_error_code", sa.Text),
+    _created_at(),
+    sa.Column(
+        "updated_at", sa.TIMESTAMP(timezone=True), nullable=False, server_default=sa.text("now()")
+    ),
+    sa.CheckConstraint(
+        "status IN ('PENDING','RUNNING','DONE','FAILED')",
+        name="ck_terminal_delivery_jobs_status",
+    ),
+    sa.CheckConstraint(
+        "event_type IN ('output_ready','failed')",
+        name="ck_terminal_delivery_jobs_event_type",
+    ),
+    sa.Index(
+        "idx_terminal_delivery_jobs_sweep",
+        "status",
+        "next_retry_at",
+        "created_at",
+        postgresql_where=sa.text("status <> 'DONE'"),
+    ),
+)
