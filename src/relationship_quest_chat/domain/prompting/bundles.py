@@ -29,6 +29,7 @@ _ROOT_FIELDS_V2 = _ROOT_FIELDS | frozenset({"frameRevision"})
 _ROLE_FIELDS = frozenset(
     {"promptVersion", "responseSchemaVersion", "modelConfigRevision", "contract"}
 )
+_DIALOGUE_OPTIONAL = frozenset({"turnBlock", "openingBlock"})
 _ASSESSMENT_FIELDS = _ROLE_FIELDS | frozenset({"relationshipRuleSetVersion"})
 _FINAL_FIELDS = _ROLE_FIELDS | frozenset({"responseFocus", "responseContexts"})
 _COMPILER_FIELDS = frozenset({"writerRegister", "assessorVocabulary"})
@@ -59,6 +60,13 @@ class AssessmentPromptDefinition(PromptRoleDefinition):
 
 
 @dataclass(frozen=True, slots=True)
+class DialoguePromptDefinition(PromptRoleDefinition):
+    #: FREE_CHAT 챕터가 frame의 normal/opening 턴 블록 대신 쓰는 챕터 소유 블록.
+    turn_block: str | None = None
+    opening_block: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class FinalPromptDefinition(PromptRoleDefinition):
     response_focus: str | None
     response_contexts: tuple[tuple[str, str], ...]
@@ -74,9 +82,9 @@ class FinalPromptDefinition(PromptRoleDefinition):
 class SplitPromptBundle:
     schema_version: str
     revision: str
-    dialogue: PromptRoleDefinition
-    assessment: AssessmentPromptDefinition
-    final_dialogue: FinalPromptDefinition
+    dialogue: DialoguePromptDefinition
+    assessment: AssessmentPromptDefinition | None
+    final_dialogue: FinalPromptDefinition | None
     writer_register: str
     assessor_vocabulary: str
     source_digest: str
@@ -102,41 +110,70 @@ def parse_split_prompt_bundle(key: str, payload: dict[str, Any], digest: str) ->
     if revision != key:
         raise SplitPromptBundleError("file name and splitPromptBundleRevision differ")
     dialogue = _object(payload["dialogue"], "dialogue")
-    assessment = _object(payload["assessment"], "assessment")
-    final = _object(payload["finalDialogue"], "finalDialogue")
+    dialogue_expected = _ROLE_FIELDS | {k for k in _DIALOGUE_OPTIONAL if k in dialogue}
+    _exact(dialogue, dialogue_expected, "dialogue")
+    for name in _DIALOGUE_OPTIONAL:
+        if name in dialogue and "{character_name}" not in _text(dialogue[name], f"dialogue.{name}"):
+            raise SplitPromptBundleError(f"dialogue.{name} must contain {{character_name}}")
+
+    assessment_raw = payload["assessment"]
+    final_raw = payload["finalDialogue"]
+    if (assessment_raw is None) != (final_raw is None):
+        raise SplitPromptBundleError(
+            "assessment and finalDialogue must both be null or both present"
+        )
+    if assessment_raw is None and not is_v2:
+        raise SplitPromptBundleError("null roles require split-prompt-bundle-v2")
+
     compiler = _object(payload["compilerOptions"], "compilerOptions")
-    _exact(dialogue, _ROLE_FIELDS, "dialogue")
-    _exact(assessment, _ASSESSMENT_FIELDS, "assessment")
-    _exact(final, _FINAL_FIELDS, "finalDialogue")
     _exact(compiler, _COMPILER_FIELDS, "compilerOptions")
-    response_contexts = _text_map(final["responseContexts"], "finalDialogue.responseContexts")
     assessor_vocabulary = _choice(
         compiler["assessorVocabulary"], "compilerOptions.assessorVocabulary", {"v2", "v3"}
     )
-    rule_set_version = _text(
-        assessment["relationshipRuleSetVersion"], "assessment.relationshipRuleSetVersion"
-    )
-    expected_rule_set = RULE_SET_VERSION_BY_ASSESSOR_VOCABULARY[assessor_vocabulary]
-    if rule_set_version != expected_rule_set:
-        raise SplitPromptBundleError(
-            f"assessment.relationshipRuleSetVersion {rule_set_version!r} does not pair with "
-            f"compilerOptions.assessorVocabulary {assessor_vocabulary!r} "
-            f"(expected {expected_rule_set!r})"
+
+    assessment: AssessmentPromptDefinition | None = None
+    final_dialogue: FinalPromptDefinition | None = None
+    if assessment_raw is not None:
+        assessment_obj = _object(assessment_raw, "assessment")
+        final_obj = _object(final_raw, "finalDialogue")
+        _exact(assessment_obj, _ASSESSMENT_FIELDS, "assessment")
+        _exact(final_obj, _FINAL_FIELDS, "finalDialogue")
+        response_contexts = _text_map(
+            final_obj["responseContexts"], "finalDialogue.responseContexts"
         )
+        rule_set_version = _text(
+            assessment_obj["relationshipRuleSetVersion"], "assessment.relationshipRuleSetVersion"
+        )
+        expected_rule_set = RULE_SET_VERSION_BY_ASSESSOR_VOCABULARY[assessor_vocabulary]
+        if rule_set_version != expected_rule_set:
+            raise SplitPromptBundleError(
+                f"assessment.relationshipRuleSetVersion {rule_set_version!r} does not pair with "
+                f"compilerOptions.assessorVocabulary {assessor_vocabulary!r} "
+                f"(expected {expected_rule_set!r})"
+            )
+        assessment = AssessmentPromptDefinition(
+            **_role_kwargs(assessment_obj, "assessment"),
+            relationship_rule_set_version=rule_set_version,
+        )
+        final_dialogue = FinalPromptDefinition(
+            **_role_kwargs(final_obj, "finalDialogue"),
+            response_focus=_optional_text(
+                final_obj["responseFocus"], "finalDialogue.responseFocus"
+            ),
+            response_contexts=response_contexts,
+        )
+
     frame_revision = _text(payload["frameRevision"], "frameRevision") if is_v2 else None
     return SplitPromptBundle(
         schema_version=schema_version,
         revision=revision,
-        dialogue=_role(dialogue, "dialogue"),
-        assessment=AssessmentPromptDefinition(
-            **_role_kwargs(assessment, "assessment"),
-            relationship_rule_set_version=rule_set_version,
+        dialogue=DialoguePromptDefinition(
+            **_role_kwargs(dialogue, "dialogue"),
+            turn_block=_optional_text(dialogue.get("turnBlock"), "dialogue.turnBlock"),
+            opening_block=_optional_text(dialogue.get("openingBlock"), "dialogue.openingBlock"),
         ),
-        final_dialogue=FinalPromptDefinition(
-            **_role_kwargs(final, "finalDialogue"),
-            response_focus=_optional_text(final["responseFocus"], "finalDialogue.responseFocus"),
-            response_contexts=response_contexts,
-        ),
+        assessment=assessment,
+        final_dialogue=final_dialogue,
         writer_register=_choice(
             compiler["writerRegister"], "compilerOptions.writerRegister", {"v1", "v2"}
         ),
@@ -144,10 +181,6 @@ def parse_split_prompt_bundle(key: str, payload: dict[str, Any], digest: str) ->
         source_digest=_text(digest, "digest"),
         frame_revision=frame_revision,
     )
-
-
-def _role(payload: dict[str, Any], path: str) -> PromptRoleDefinition:
-    return PromptRoleDefinition(**_role_kwargs(payload, path))
 
 
 def _role_kwargs(payload: dict[str, Any], path: str) -> dict[str, str]:
@@ -210,6 +243,7 @@ __all__ = [
     "SPLIT_PROMPT_BUNDLE_SCHEMA_VERSION",
     "SPLIT_PROMPT_BUNDLE_SCHEMA_VERSION_V2",
     "AssessmentPromptDefinition",
+    "DialoguePromptDefinition",
     "FinalPromptDefinition",
     "PromptRoleDefinition",
     "SplitPromptBundle",
