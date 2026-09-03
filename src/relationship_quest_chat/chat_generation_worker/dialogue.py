@@ -11,7 +11,7 @@ from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
 from typing import Protocol
 
-from relationship_quest_chat.application.assessment_input import pass_archive_of
+from relationship_quest_chat.application.assessment_input import lineage_archive_of
 from relationship_quest_chat.application.chapter_generation import (
     ChapterModelPipeline,
     DialogueCompleted,
@@ -319,13 +319,15 @@ class PipelineTextGenerator:
                 raise ValueError(f"carryover lineage has a cycle at {ancestor_id}")
             seen.add(ancestor_id)
             ancestor = self._repository.load_run(ancestor_id, user_id=owner)
-            archive = pass_archive_of(
+            archive = lineage_archive_of(
                 ancestor.snapshot,
                 ancestor.quest_session_id,
                 chapter_uid=ancestor.chapter_uid,
             )
             if archive is None:
-                raise ValueError(f"carryover ancestor is not a PASS run: {ancestor_id}")
+                raise ValueError(
+                    f"carryover ancestor has no lineage archive: {ancestor_id}"
+                )
             chain.append(archive)
             ancestor_id = ancestor.carryover_from_run_id
         return tuple(reversed(chain))

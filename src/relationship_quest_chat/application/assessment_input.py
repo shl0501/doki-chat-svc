@@ -11,6 +11,7 @@ from relationship_quest_chat.domain.chapter.models import (
 )
 from relationship_quest_chat.domain.chapter.transcript import (
     ChapterDialogueArchive,
+    build_free_chat_archive,
     build_successful_chapter_archive,
 )
 from relationship_quest_chat.domain.prompting.split import AssessmentPromptInput
@@ -81,3 +82,28 @@ def pass_archive_of(
     return build_successful_chapter_archive(
         snapshot, quest_session_id, chapter_uid=chapter_uid
     )
+
+
+def lineage_archive_of(
+    snapshot: ChapterSnapshot,
+    quest_session_id: str,
+    *,
+    chapter_uid: UUID,
+) -> ChapterDialogueArchive | None:
+    """The archive this run contributes to the carryover lineage, or None.
+
+    One dispatch, on an **absent value**: a run whose contract owns a gate table
+    contributes only if it passed that gate (`pass_archive_of`), while a gate-less
+    run — a call — has nothing to settle and contributes the dialogue it actually
+    played once it is COMPLETED. A call that was ended before a single turn was
+    exchanged contributes nothing, which is not corruption but an empty call.
+
+    Callers walking the `carryover_from_run_id` chain use this rather than
+    `pass_archive_of`, so a call sits in the lineage like any other chapter.
+    """
+
+    if snapshot.contract.gate_table is not None:
+        return pass_archive_of(snapshot, quest_session_id, chapter_uid=chapter_uid)
+    if snapshot.status is not ChapterStatus.COMPLETED or not snapshot.dialogue_turns:
+        return None
+    return build_free_chat_archive(snapshot, quest_session_id, chapter_uid=chapter_uid)

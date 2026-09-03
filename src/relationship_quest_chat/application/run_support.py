@@ -163,11 +163,14 @@ class RunRecord:
     # 캐릭터가 부를 사용자 이름 (chapter_runs.user_display_name 사본).
     user_display_name: str | None = None
     prev_axes: dict[str, int] = field(default_factory=dict)
-    # Lineage (계보): the PASS archives of chapters this run's quest session already
-    # completed, and — once this run itself completes with PASS — its own archive.
-    # Neither is stored: both are pure projections of the runs' own transcripts
-    # (`build_successful_chapter_archive`), rebuilt when a record is rehydrated.
+    # Lineage (계보): the archives of chapters this run's quest session already
+    # completed, and — once this run itself completes — the archive this run
+    # contributes to lineage. Neither is stored: both are pure projections of the
+    # runs' own transcripts (`lineage_archive_of`), rebuilt on rehydration.
     prior_archives: tuple[ChapterDialogueArchive, ...] = ()
+    # 이 run이 계보에 기여하는 archive(이름은 역사적이다). 게이트가 있는 챕터는 PASS
+    # 정산 전사이고, 게이트가 없는 통화는 실제로 주고받은 일반 턴 전사다. 어느 쪽도
+    # 아니면(미완·PASS 아님·턴 없는 통화) None이다.
     pass_archive: ChapterDialogueArchive | None = None
     carryover_from_run_id: str | None = None
     # `chapter_runs.state_version` as of the last load/write — passed back as
@@ -227,10 +230,14 @@ def opening_line_for(chapter_key: str) -> str:
 
 
 def lineage_chain(rec: RunRecord) -> tuple[ChapterDialogueArchive, ...]:
-    """This run's predecessors plus its own PASS archive."""
+    """This run's predecessors plus its own lineage archive.
+
+    계보에 기여하는 run은 두 모양이다 — PASS로 완료된 게이트 챕터와, 실제로 대화가
+    오간 뒤 끊긴 통화. 둘 다 `pass_archive`에 투영돼 있다(`lineage_archive_of`).
+    """
 
     if rec.pass_archive is None:
-        raise ValueError("carryover run is not a PASS run")
+        raise ValueError("carryover run has no lineage archive")
     return (*rec.prior_archives, rec.pass_archive)
 
 

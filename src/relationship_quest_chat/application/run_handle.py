@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID
 
-from relationship_quest_chat.application.assessment_input import pass_archive_of
+from relationship_quest_chat.application.assessment_input import lineage_archive_of
 from relationship_quest_chat.application.chapter_generation import ChapterModelPipeline
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.application.errors import RunNotFound, RuntimeUseCaseError
@@ -118,7 +118,7 @@ class RunHandle:
         rec.snapshot = persisted.snapshot
         rec.state_version = persisted.state_version
         if rec.pass_archive is None:
-            rec.pass_archive = pass_archive_of(
+            rec.pass_archive = lineage_archive_of(
                 persisted.snapshot, rec.quest_session_id, chapter_uid=rec.chapter_uid
             )
         return rec
@@ -159,7 +159,7 @@ class RunHandle:
             user_display_name=persisted.user_display_name,
             prev_axes=axes(persisted.snapshot.state),
             prior_archives=prior_archives,
-            pass_archive=pass_archive_of(
+            pass_archive=lineage_archive_of(
                 persisted.snapshot,
                 persisted.quest_session_id,
                 chapter_uid=persisted.chapter_uid,
