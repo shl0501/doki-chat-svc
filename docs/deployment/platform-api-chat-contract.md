@@ -114,6 +114,10 @@ disconnect recovery / 구버전 client:
 POST /v1/runs/{runId}/messages    → 202
 GET  /v1/runs/{runId}/events      + Last-Event-ID
 POST /v1/runs/{runId}/finalize    → synchronous Turn result
+
+자유 통화(FREE_CHAT, `turnLimit: null`):
+session(background) → opening → messages… → end
+POST /v1/runs/{runId}/end         → synchronous Run DTO
 ```
 
 Every `characterUid` and `chapterUid` supplied in a path, query, or request body must be a
@@ -172,7 +176,9 @@ inline·worker 모두 오프닝에 provider를 부르지 않고, ON 시절 만�
 commit되면 오프닝 창은 닫혀 늦은 요청은 `409 OPENING_WINDOW_CLOSED`다. iOS 클라이언트 준비 전에는
 운영 flag를 켜지 않는다.
 
-session body는 `{meetingContext?, carryoverFromRunId?, voiceSet?}`다. `meetingContext`는
+session body는 `{meetingContext?, carryoverFromRunId?, voiceSet?, background?}`다.
+`background`는 자유 통화 전용이다 — 카탈로그 `chapters[].backgrounds` 중 하나를 이 통화에
+pin하고, 생략하면 챕터 기본 배경이다. 게이트 있는 챕터에 실어 보내면 400이다. `meetingContext`는
 `CHANCE_ENCOUNTER | ARRANGED_INTRODUCTION`이며 챕터 1만 의미가 있다. `BLIND_DATE`는 400이다.
 `voiceSet`은 이 run의 음성 채널이 쓸 voice-service의 영구 Voice UUID다 — 필드 이름은
 레거시이고 값은 세트 이름("1-ai" 등)이 아니다. 캐릭터→Voice 매핑의 정본은 Platform(캐릭터의
@@ -185,7 +191,16 @@ session 충돌은 `409 CHAPTER_NOT_AVAILABLE`, idempotency key 누락은 400이�
 
 journey의 카드 상태는 `LOCKED | AVAILABLE | IN_PROGRESS | PASSED | FAILED`다. HOLD와 FAIL은
 `latestOutcome`으로 구분한다. 모든 chapter PASS 후
-`capabilities.freeChat.unlocked=true`가 되지만 이 release에는 자유 채팅 endpoint가 없다.
+`capabilities.freeChat.unlocked=true`가 되고, 그때부터 `turnLimit: null`인 자유 통화 챕터를
+같은 session endpoint로 연다.
+
+자유 통화는 재개하지 않는다 — **접속마다 새 run**이고, 끊기를 못 받은 ACTIVE 통화는 다음
+접속이 자동으로 닫는다(자동 닫기는 `/end`와 같은 전이라 그 전사도 계보에 남는다). 새
+플레이스루 시작(챕터 1 재시작)도 열린 통화를 먼저 끊는다 — 열린 run 가드는 playthrough
+단위라 아무도 닫지 않으면 그 통화가 영원히 ACTIVE로 남기 때문이다. 통화의 종료 명령은
+`POST /v1/runs/{runId}/end`(정산 없음, 멱등)이고 `/finalize`는 400이다. 반대로 게이트 있는
+run에 `/end`를 부르면 400이다 — 두 명령을 가르는 것은 `mode` 라벨이 아니라 계약의 게이트
+표 부재다.
 
 `POST /messages`의 `clientMessageId`는 필수다. 202 `status`는 해당 job의 공개 상태다:
 `GENERATING | READY | FAILED`. 첫 접수는 `GENERATING`, 같은 키 재요청은 그 job의 현재 공개 상태다.
