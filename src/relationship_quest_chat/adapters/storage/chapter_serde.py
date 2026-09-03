@@ -182,6 +182,7 @@ def _assert_representable(snapshot: ChapterSnapshot) -> None:
         committed_turns=len(snapshot.dialogue_turns),
         final_proposal=snapshot.final_proposal,
         settlement=snapshot.settlement,
+        gated=contract.gate_table is not None,
     ):
         raise ChapterSerdeError("settlement cutoff turn is not derivable")
     if snapshot.completion_events != _completion_events(
@@ -551,6 +552,7 @@ def snapshot_from_rows(
             committed_turns=len(dialogue_turns),
             final_proposal=final_proposal,
             settlement=settlement,
+            gated=base.contract.gate_table is not None,
         ),
         settlement=settlement,
         final_character_dialogue=final_character_dialogue,
@@ -829,14 +831,26 @@ def _settlement_cutoff_turn(
     committed_turns: int,
     final_proposal: FinalProposal | None,
     settlement: FinalSettlementDecision | None,
+    gated: bool,
 ) -> int | None:
+    """정산 cutoff는 저장하지 않고 파생한다 — 파생 규칙이 곧 표현 가능한 모양의 정의다.
+
+    `gated`는 `contract.gate_table is not None`이다. 게이트가 없는 챕터(통화)는 정산도
+    턴 예산도 없어 cutoff라는 개념 자체가 없다 — `end_without_settlement`가 만든 COMPLETED
+    스냅샷의 cutoff는 언제나 `None`이며, 게이트 있는 run의 "예산 소진" 파생을 그 모양에
+    적용하면 존재하지 않는 정산 지점을 만들어 낸다. 분기 기준은 여기서도 부재값이지
+    `mode`가 아니다.
+    """
+
     if settlement is not None:
         return settlement.metrics.settlement_cutoff_turn
     if final_proposal is not None:
         return final_proposal.turn_no - 1
     if status is ChapterStatus.ACTIVE:
         return None
-    # 제안 없이 ACTIVE를 벗어난 유일한 경로는 턴 예산 소진이다.
+    if not gated:
+        return None
+    # 게이트가 있는 챕터에서 제안 없이 ACTIVE를 벗어난 유일한 경로는 턴 예산 소진이다.
     return committed_turns
 
 
