@@ -836,6 +836,10 @@ def _settlement_cutoff_turn(
         return final_proposal.turn_no - 1
     if status is ChapterStatus.ACTIVE:
         return None
+    if status is ChapterStatus.ABANDONED:
+        # 사용자가 중간에 나간 판이다. 정산하지 않고 닫으므로 자를 지점도 없다 —
+        # 아래 '턴 예산 소진' 가정은 정산으로 끝난 판에만 해당한다.
+        return None
     # 제안 없이 ACTIVE를 벗어난 유일한 경로는 턴 예산 소진이다.
     return committed_turns
 

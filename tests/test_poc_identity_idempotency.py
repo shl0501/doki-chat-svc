@@ -72,6 +72,54 @@ def test_same_uid_request_and_idempotency_key_reuses_the_run() -> None:
     assert replay["chapterUid"] == str(ACTIVE_CH1_UID)
 
 
+def test_abandoned_run_is_not_resumed_and_a_new_one_opens() -> None:
+    """나갔다 다시 들어오면 새 통화가 열린다.
+
+    앱은 나가기 전에 "이번 도전은 여기서 끝나고, 이어서 하려면 처음부터 다시
+    도전해야 한다"고 알린다. 그 약속이 지켜지는지를 고정한다 — 예전에는 나가는
+    동작이 화면만 닫아서, 다시 들어오면 열린 run 을 그대로 이어받았다.
+    """
+    store = _store()
+
+    first = store.resume_or_create_session(
+        ACTIVE_CHARACTER_UID,
+        ACTIVE_CH1_UID,
+        user_id="owner-a",
+        idempotency_key="first-visit",
+    )
+    closed = store.abandon(first["runId"], user_id="owner-a")
+    assert closed["chapter"]["status"] == "ABANDONED"
+
+    # 같은 사람이 같은 챕터로 다시 들어온다. 새 키를 들고 오는 것이 새 도전이다.
+    again = store.resume_or_create_session(
+        ACTIVE_CHARACTER_UID,
+        ACTIVE_CH1_UID,
+        user_id="owner-a",
+        idempotency_key="second-visit",
+    )
+    assert again["runId"] != first["runId"]
+    assert again["chapter"]["status"] == "ACTIVE"
+
+
+def test_abandon_is_idempotent_and_owner_scoped() -> None:
+    store = _store()
+    run = store.resume_or_create_session(
+        ACTIVE_CHARACTER_UID,
+        ACTIVE_CH1_UID,
+        user_id="owner-a",
+        idempotency_key="leave-twice",
+    )
+
+    # 두 번 눌러도, 앱이 재시도해도 같은 결과여야 한다.
+    once = store.abandon(run["runId"], user_id="owner-a")
+    twice = store.abandon(run["runId"], user_id="owner-a")
+    assert once["chapter"]["status"] == twice["chapter"]["status"] == "ABANDONED"
+
+    # 남의 통화는 존재조차 알려 주지 않는다.
+    with pytest.raises(RunNotFound):
+        store.abandon(run["runId"], user_id="owner-b")
+
+
 def test_different_uid_material_does_not_collide() -> None:
     store = _store()
 

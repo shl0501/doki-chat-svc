@@ -403,6 +403,16 @@ class ChapterRunRepository(Protocol):
         before: ChapterSnapshot,
         after: ChapterSnapshot,
     ) -> int: ...
+    # 사용자가 통화를 중간에 떠났다. 정산하지 않고 닫는다 — 대화가 모자란 판을
+    # 강제로 판정하면 언제나 FAIL 이 되어, 앱이 약속한 "없던 일"과 어긋난다.
+    def abandon_run(
+        self,
+        run_id: str,
+        *,
+        expected_state_version: int,
+        before: ChapterSnapshot,
+        after: ChapterSnapshot,
+    ) -> int: ...
     def record_settlement(
         self,
         run_id: str,

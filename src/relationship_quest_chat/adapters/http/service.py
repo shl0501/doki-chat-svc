@@ -312,6 +312,11 @@ class RunStore:
     ):
         return self._query.latest_generation_job(run_id, user_id=user_id)
 
+    def abandon(
+        self, run_id: str, *, user_id: str = DEFAULT_LOCAL_USER_ID
+    ) -> dict[str, Any]:
+        return self._close.abandon(run_id, user_id=user_id)
+
     def finalize(
         self,
         run_id: str,

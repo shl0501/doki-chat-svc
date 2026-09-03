@@ -90,6 +90,40 @@ class ChapterClose:
     def set_recovery(self, recovery: TurnRecovery) -> None:
         self._recovery = recovery
 
+    def abandon(
+        self,
+        run_id: str,
+        *,
+        user_id: str = DEFAULT_LOCAL_USER_ID,
+    ) -> dict[str, Any]:
+        """사용자가 통화를 중간에 떠났다. 정산하지 않고 닫는다.
+
+        앱은 나가기 전에 "이번 도전은 여기서 끝나고, 이어서 하려면 처음부터 다시
+        도전해야 한다"고 알린다. 그런데 나가는 동작이 화면만 닫고 서버에는 아무것도
+        보내지 않아, 다시 들어오면 열린 run 을 그대로 이어받았다 — 사흘 뒤에 들어와도
+        6턴째 한가운데로 떨어진다. 이 명령이 그 약속을 지키는 자리다.
+
+        정산으로 닫지 않는 이유: 판정은 나눈 이야기를 보고 매기므로, 두 마디 하고
+        나간 판을 정산하면 언제나 FAIL 이 된다. 그건 "없던 일"이 아니라 "졌다"다.
+        `ABANDONED` 는 그래서 있는 상태이며, 여기가 그리로 가는 유일한 길이다.
+
+        이미 끝난 run 은 그대로 둔다 — 결과를 보고 나가는 것도 나가는 것이라,
+        되돌려주지 않고 조용히 지금 상태를 돌려준다(멱등).
+        """
+        rec = self._handle.require(run_id, user_id=user_id)
+        if rec.snapshot.status in (ChapterStatus.COMPLETED, ChapterStatus.ABANDONED):
+            return self._query.get(run_id, user_id=user_id)
+
+        before = rec.snapshot
+        after = replace(before, status=ChapterStatus.ABANDONED)
+        self._handle._repository.abandon_run(
+            run_id,
+            expected_state_version=rec.state_version,
+            before=before,
+            after=after,
+        )
+        return self._query.get(run_id, user_id=user_id)
+
     def finalize(
         self,
         run_id: str,

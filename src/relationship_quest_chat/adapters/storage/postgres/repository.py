@@ -818,6 +818,18 @@ class PostgresChapterRunRepository:
 
         return self._transition(run_id, expected_state_version, before, after)
 
+    def abandon_run(
+        self,
+        run_id: str,
+        *,
+        expected_state_version: int,
+        before: ChapterSnapshot,
+        after: ChapterSnapshot,
+    ) -> int:
+        """`ACTIVE|RESOLVING → ABANDONED`. 정산도 종단 대사도 남기지 않는다."""
+
+        return self._transition(run_id, expected_state_version, before, after)
+
     def record_settlement(
         self,
         run_id: str,
