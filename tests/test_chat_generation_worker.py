@@ -759,7 +759,9 @@ def _repository_with_jobs(
     return repository
 
 
-def _repository_with_opening() -> InMemoryChapterRunRepository:
+def _repository_with_opening(
+    *, tts_client_id: str | None = None
+) -> InMemoryChapterRunRepository:
     source = FileContentSource(_DATA)
     repository = InMemoryChapterRunRepository(
         content_source=source,
@@ -774,7 +776,7 @@ def _repository_with_opening() -> InMemoryChapterRunRepository:
     repository.enqueue_opening_attempt(
         "run_opening_worker",
         "opening-request",
-        tts_client_id=None,
+        tts_client_id=tts_client_id,
     )
     return repository
 
@@ -932,6 +934,42 @@ def test_generation_worker_repaired_opening_resets_draft_then_commits_canonical(
         and event.reason_code is DraftResetReason.OUTPUT_REJECTED
         for event in publisher.events
     )
+
+
+def test_worker_opening_commit_dispatches_voice_once() -> None:
+    repository = _repository_with_opening(tts_client_id="client-1")
+    text = OpeningText(repository, ("오늘 여기서 만나서 반가워.",))
+    tts = FakeTts("audio")
+    worker = GenerationWorker(
+        repository,
+        text=text,
+        tts=tts,
+        text_only_beta=False,
+        max_attempts=3,
+        backoff_base_seconds=0,
+        generated_session_opening_enabled=True,
+    )
+
+    assert worker.run_once() == 1
+    assert [utterance.turn_ref for utterance in tts.utterances] == ["0"]
+    assert tts.utterances[0].channel.client_id == "client-1"
+
+    job = repository.opening_generation_job("run_opening_worker")
+    assert job is not None
+    assert job.status is GenerationStatus.READY
+
+    async def replay() -> None:
+        tts_tasks: dict[int, asyncio.Task[str | None]] = {}
+        repo_lock = threading.Lock()
+        channel = await worker._voice_channel(job, repo_lock)
+        await worker._generate_and_commit(
+            job, [], tts_tasks, repo_lock, channel=channel
+        )
+        await worker._await_sentence_speech(tts_tasks)
+
+    asyncio.run(replay())
+    assert [utterance.turn_ref for utterance in tts.utterances] == ["0"]
+    assert text.calls == 1
 
 
 class _FixedRoleClientFactory:

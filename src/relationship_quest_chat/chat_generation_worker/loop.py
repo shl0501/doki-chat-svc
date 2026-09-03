@@ -26,6 +26,7 @@ from relationship_quest_chat.application.safety import (
     SafetyAction,
     SafetyPolicy,
 )
+from relationship_quest_chat.application.voice_dispatch import speak_committed_segments
 from relationship_quest_chat.chat_generation_worker.dialogue import GeneratedTurnText
 from relationship_quest_chat.chat_generation_worker.draft_stream import DraftDeltaEmitter
 from relationship_quest_chat.domain.draft_stream import DraftResetReason
@@ -354,7 +355,9 @@ class GenerationWorker:
         channel: VoiceChannel | None,
     ) -> GenerationJob | None:
         if job.turn_no == 0:
-            return await self._generate_and_commit_opening(job, repo_lock)
+            return await self._generate_and_commit_opening(
+                job, tts_tasks, repo_lock, channel=channel
+            )
         if job.committed_turn_no is None:
             produced = await self._generate_text(
                 job, segments, tts_tasks, repo_lock, channel=channel
@@ -409,8 +412,13 @@ class GenerationWorker:
     async def _generate_and_commit_opening(
         self,
         job: GenerationJob,
+        tts_tasks: dict[int, asyncio.Task[str | None]],
         repo_lock: threading.Lock,
+        *,
+        channel: VoiceChannel | None,
     ) -> GenerationJob | None:
+        if job.status is GenerationStatus.READY:
+            return job
         started = time.monotonic()
         try:
             if not self._generated_session_opening_enabled:
@@ -421,8 +429,12 @@ class GenerationWorker:
                     source=OpeningSource.PINNED,
                     generated=None,
                     started=started,
+                    tts_tasks=tts_tasks,
+                    channel=channel,
                 )
-            return await self._generate_opening_attempts(job, repo_lock, started=started)
+            return await self._generate_opening_attempts(
+                job, repo_lock, started=started, tts_tasks=tts_tasks, channel=channel
+            )
         except StaleGenerationClaim:
             raise
         except Exception as exc:
@@ -443,6 +455,8 @@ class GenerationWorker:
         repo_lock: threading.Lock,
         *,
         started: float,
+        tts_tasks: dict[int, asyncio.Task[str | None]],
+        channel: VoiceChannel | None,
     ) -> GenerationJob | None:
         for retry in range(self._max_attempts):
             draft: list[str] = []
@@ -501,6 +515,8 @@ class GenerationWorker:
                         source=OpeningSource.FALLBACK,
                         generated=None,
                         started=started,
+                        tts_tasks=tts_tasks,
+                        channel=channel,
                     )
                 if failure.action is GenerationFailureAction.FATAL:
                     if emitter is not None:
@@ -576,6 +592,8 @@ class GenerationWorker:
                 source=source,
                 generated=generated,
                 started=started,
+                tts_tasks=tts_tasks,
+                channel=channel,
             )
         raise AssertionError("unreachable")
 
@@ -588,6 +606,8 @@ class GenerationWorker:
         source: OpeningSource,
         generated: _GeneratedAttempt | None,
         started: float,
+        tts_tasks: dict[int, asyncio.Task[str | None]],
+        channel: VoiceChannel | None,
     ) -> GenerationJob:
         if generated is None:
             persisted = await self._repo(repo_lock, self._repository.load_run, job.run_id)
@@ -604,6 +624,7 @@ class GenerationWorker:
         if not segments:
             raise RuntimeError("opening commit requires dialogue segments")
         after = self._runtime.pin_opening(snapshot, dialogue)
+        fresh = job.status is not GenerationStatus.READY
         committed = await self._repo(
             repo_lock,
             self._repository.commit_opening_text,
@@ -622,6 +643,8 @@ class GenerationWorker:
             executionMode="worker",
             latencyMs=max(0, round((time.monotonic() - started) * 1000)),
         )
+        if fresh:
+            self._dispatch_opening_voice(committed.job, tts_tasks, channel=channel)
         return committed.job
 
     async def _fail_opening(
@@ -1040,6 +1063,42 @@ class GenerationWorker:
 
         if tts_tasks:
             await asyncio.gather(*set(tts_tasks.values()), return_exceptions=True)
+
+    def _dispatch_opening_voice(
+        self,
+        job: GenerationJob,
+        tts_tasks: dict[int, asyncio.Task[str | None]],
+        *,
+        channel: VoiceChannel | None,
+    ) -> None:
+        """커밋 직후 오프닝 segments를 음성 채널로 보낸다. 실패는 로그만 남긴다."""
+
+        segments = job.committed_segments
+        if self._tts is None or channel is None or not segments:
+            return
+        tts_tasks[0] = asyncio.create_task(
+            self._speak_committed_opening(job, segments, channel)
+        )
+
+    async def _speak_committed_opening(
+        self,
+        job: GenerationJob,
+        segments: tuple[TextSegment, ...],
+        channel: VoiceChannel | None,
+    ) -> str | None:
+        try:
+            await asyncio.to_thread(
+                speak_committed_segments,
+                self._tts,
+                channel=channel,
+                run_id=job.run_id,
+                turn_ref=str(job.turn_no),
+                segments=segments,
+                mode=self._tts_dispatch_mode,
+            )
+        except Exception:
+            LOGGER.exception("opening TTS dispatch failed for %s", job.run_id)
+        return None
 
     async def _accept_sentence(
         self,
