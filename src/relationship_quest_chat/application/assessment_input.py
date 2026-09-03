@@ -15,6 +15,10 @@ from relationship_quest_chat.domain.chapter.transcript import (
     build_successful_chapter_archive,
 )
 from relationship_quest_chat.domain.prompting.split import AssessmentPromptInput
+from relationship_quest_chat.ports.chapter_run_repository import (
+    ChapterRunRepository,
+    PersistedRun,
+)
 
 
 def build_assessment_prompt_input(
@@ -107,3 +111,40 @@ def lineage_archive_of(
     if snapshot.status is not ChapterStatus.COMPLETED or not snapshot.dialogue_turns:
         return None
     return build_free_chat_archive(snapshot, quest_session_id, chapter_uid=chapter_uid)
+
+
+def lineage_archives_for(
+    repository: ChapterRunRepository,
+    persisted: PersistedRun,
+) -> tuple[ChapterDialogueArchive, ...]:
+    """The archives `persisted` inherited from its ancestors, oldest first.
+
+    Walks `carryover_from_run_id` through the repository and projects each ancestor
+    with `lineage_archive_of`, so a call sits in the chain exactly like a gated
+    chapter. Both workers share this one walk: they have no process-local record
+    cache (that is `RunStore`'s job), and two hand-copied walks drift — one learned
+    about calls and the other kept dying on them.
+
+    An ancestor that contributes nothing is a lineage that cannot be honoured, not a
+    silently shorter chain: the run was told to carry that predecessor over.
+    """
+
+    chain: list[ChapterDialogueArchive] = []
+    seen: set[str] = set()
+    ancestor_id = persisted.carryover_from_run_id
+    owner = persisted.user_id
+    while ancestor_id is not None:
+        if ancestor_id in seen:
+            raise ValueError(f"carryover lineage has a cycle at {ancestor_id}")
+        seen.add(ancestor_id)
+        ancestor = repository.load_run(ancestor_id, user_id=owner)
+        archive = lineage_archive_of(
+            ancestor.snapshot,
+            ancestor.quest_session_id,
+            chapter_uid=ancestor.chapter_uid,
+        )
+        if archive is None:
+            raise ValueError(f"carryover ancestor has no lineage archive: {ancestor_id}")
+        chain.append(archive)
+        ancestor_id = ancestor.carryover_from_run_id
+    return tuple(reversed(chain))

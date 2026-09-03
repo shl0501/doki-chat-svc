@@ -46,7 +46,7 @@ from typing import TYPE_CHECKING
 
 from relationship_quest_chat.application.assessment_input import (
     build_assessment_prompt_input,
-    pass_archive_of,
+    lineage_archives_for,
 )
 from relationship_quest_chat.application.chapter_generation import (
     ChapterModelPipeline,
@@ -596,33 +596,15 @@ class AssessmentWorker:
         return pipeline
 
     def _prior_archives(self, persisted: PersistedRun) -> tuple[ChapterDialogueArchive, ...]:
-        """이 run이 물려받은 선행 챕터 PASS 전사들(오래된 것부터).
+        """이 run이 물려받은 선행 챕터 전사들(오래된 것부터).
 
-        `RunStore._rehydrate`의 계보 복원과 같은 일을 하지만, 프로세스-로컬 캐시가
-        없는 워커 버전이다 — store 쪽은 캐시와 계보 전용 레코드까지 함께 봐야 해서 그대로
-        재사용할 수 없다. 공유하는 것은 실제 계산인 `pass_archive_of`(전사에서 아카이브를
-        투영하는 함수)다.
+        걷는 일 자체는 `lineage_archives_for`가 한다 — 생성 워커와 글자 그대로 같은
+        사슬이라 사본을 두면 갈라진다(실제로 갈라졌다: 한쪽만 통화를 알았다).
+        `RunStore._rehydrate`의 계보 복원은 프로세스-로컬 캐시와 계보 전용 레코드까지
+        함께 봐야 해서 여전히 별도다.
         """
 
-        chain: list[ChapterDialogueArchive] = []
-        seen: set[str] = set()
-        ancestor_id = persisted.carryover_from_run_id
-        owner = persisted.user_id
-        while ancestor_id is not None:
-            if ancestor_id in seen:
-                raise ValueError(f"carryover lineage has a cycle at {ancestor_id}")
-            seen.add(ancestor_id)
-            ancestor = self._repository.load_run(ancestor_id, user_id=owner)
-            archive = pass_archive_of(
-                ancestor.snapshot,
-                ancestor.quest_session_id,
-                chapter_uid=ancestor.chapter_uid,
-            )
-            if archive is None:
-                raise ValueError(f"carryover ancestor is not a PASS run: {ancestor_id}")
-            chain.append(archive)
-            ancestor_id = ancestor.carryover_from_run_id
-        return tuple(reversed(chain))
+        return lineage_archives_for(self._repository, persisted)
 
     # -- 관측 -------------------------------------------------------------
 

@@ -11,7 +11,7 @@ from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
 from typing import Protocol
 
-from relationship_quest_chat.application.assessment_input import lineage_archive_of
+from relationship_quest_chat.application.assessment_input import lineage_archives_for
 from relationship_quest_chat.application.chapter_generation import (
     ChapterModelPipeline,
     DialogueCompleted,
@@ -310,27 +310,7 @@ class PipelineTextGenerator:
         return pipeline
 
     def _prior_archives(self, persisted: PersistedRun) -> tuple[ChapterDialogueArchive, ...]:
-        chain: list[ChapterDialogueArchive] = []
-        seen: set[str] = set()
-        ancestor_id = persisted.carryover_from_run_id
-        owner = persisted.user_id
-        while ancestor_id is not None:
-            if ancestor_id in seen:
-                raise ValueError(f"carryover lineage has a cycle at {ancestor_id}")
-            seen.add(ancestor_id)
-            ancestor = self._repository.load_run(ancestor_id, user_id=owner)
-            archive = lineage_archive_of(
-                ancestor.snapshot,
-                ancestor.quest_session_id,
-                chapter_uid=ancestor.chapter_uid,
-            )
-            if archive is None:
-                raise ValueError(
-                    f"carryover ancestor has no lineage archive: {ancestor_id}"
-                )
-            chain.append(archive)
-            ancestor_id = ancestor.carryover_from_run_id
-        return tuple(reversed(chain))
+        return lineage_archives_for(self._repository, persisted)
 
 
 def _provider_telemetry(completion: object) -> ProviderTextTelemetry | None:
