@@ -356,7 +356,7 @@ def test_pinned_opening_replays_ready_after_a_regular_turn(repository) -> None:
 
 
 def test_already_pinned_run_synthesizes_ready_without_provider_work(repository) -> None:
-    """Catch a pinned run that starts a GENERATING job or a second presentation row."""
+    """Catch a pinned run that starts a GENERATING job."""
     snapshot = ChapterRuntime().start(
         "run_open_pinned",
         opening_dialogue=_OPENING,
@@ -375,17 +375,15 @@ def test_already_pinned_run_synthesizes_ready_without_provider_work(repository) 
     assert started.terminal.payload["source"] == "pinned"
     assert started.terminal.payload["turnNo"] == 0
     assert [item["text"] for item in started.terminal.payload["segments"]] == [_OPENING]
-    claimed = repository.claim_presentation_jobs(batch=8, lease_seconds=30)
-    assert len(claimed) == 1
-    assert claimed[0].turn_no == 0
-    assert claimed[0].tts_client_id == "tts-pinned"
     again = _start_opening(repository, "run_open_pinned", "open-2", tts_client_id="tts-other")
     assert again.job.job_id == started.job.job_id
     assert again.disposition is GenerationAttemptDisposition.READY_REPLAY
-    assert repository.claim_presentation_jobs(batch=8, lease_seconds=30) == ()
+    events = repository.generation_events_after("run_open_pinned", after_event_id=0)
+    assert [e.event_type for e in events if e.event_type in {"audio", "video"}] == []
+    assert not hasattr(repository, "claim_presentation_jobs")
 
 
-def test_commit_opening_text_updates_only_opening_and_presentation(repository) -> None:
+def test_commit_opening_text_updates_only_opening(repository) -> None:
     runtime, snapshot, version = _created(repository, "run_open_commit")
     started = _start_opening(repository, "run_open_commit")
     before = repository.load_run("run_open_commit")
@@ -408,10 +406,10 @@ def test_commit_opening_text_updates_only_opening_and_presentation(repository) -
     assert committed.output_ready.payload["source"] == "generated"
     assert committed.output_ready.payload["turnNo"] == 0
     assert [event.event_type for event in committed.sentence_events] == ["sentence"]
-    claimed = repository.claim_presentation_jobs(batch=8, lease_seconds=30)
-    assert len(claimed) == 1
-    assert claimed[0].turn_no == 0
     assert after.opening_dialogue == _OPENING
+    events = repository.generation_events_after("run_open_commit", after_event_id=0)
+    assert [e.event_type for e in events if e.event_type in {"audio", "video"}] == []
+    assert not hasattr(repository, "claim_presentation_jobs")
 
 
 @pytest.mark.parametrize(

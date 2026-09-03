@@ -25,7 +25,6 @@ class OperationalSnapshot:
     content_release_id: str
     generation: QueueSnapshot
     assessment: QueueSnapshot
-    presentation: QueueSnapshot = QueueSnapshot(0, 0, None)
     generation_worker: int = 0
     generation_inline: int = 0
     generation_retryable_failed: int = 0
@@ -72,7 +71,6 @@ def read_operational_snapshot(engine: sa.Engine) -> OperationalSnapshot:
                 content_release_id=str(content_release_id),
                 generation=_read_queue(connection, schema.generation_jobs),
                 assessment=_read_queue(connection, schema.assessment_jobs),
-                presentation=_read_queue(connection, schema.presentation_jobs),
                 assessment_backlog_depth=_read_assessment_backlog(connection),
                 **_read_generation_modes(connection),
                 postgres_notification_queue_usage=notification_usage,

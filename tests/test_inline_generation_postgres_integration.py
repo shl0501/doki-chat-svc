@@ -18,9 +18,6 @@ from relationship_quest_chat.adapters.http.bounded_calls import BoundedCallRunne
 from relationship_quest_chat.adapters.http.generation_sse import inline_generation_stream
 from relationship_quest_chat.adapters.http.inline_capacity import InlineGenerationCapacity
 from relationship_quest_chat.adapters.http.service import RunStore
-from relationship_quest_chat.adapters.storage.postgres.repository import (
-    PostgresPresentationRepository,
-)
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.application.errors import AssessmentBacklog
 from relationship_quest_chat.application.inline_generation import InlineGenerationService
@@ -35,8 +32,7 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     MAX_PENDING_ASSESSMENTS,
     StaleGenerationClaim,
 )
-from relationship_quest_chat.ports.turn_output import AudioResult, VideoResult
-from relationship_quest_chat.presentation_worker.loop import PresentationWorker
+from relationship_quest_chat.ports.turn_output import AudioResult
 from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
 from tests.test_split_run_repository_contract import (
     _commit,
@@ -85,45 +81,6 @@ class _WorkerText:
 class _NoopGenerationTts:
     def speak(self, _utterance):
         return AudioResult(None)
-
-
-class _NoopGenerationMedia:
-    def render_turn(self, *_args, **_kwargs):
-        return VideoResult(None)
-
-
-class _PresentationTts:
-    def __init__(self) -> None:
-        self.keys: list[str] = []
-
-    def speak(self, utterance):
-        self.keys.append(utterance.idempotency_key)
-        return AudioResult(f"audio/{utterance.seq}")
-
-
-class _PresentationMedia:
-    def __init__(self) -> None:
-        self.keys: list[str] = []
-
-    def render_turn(self, *_args, idempotency_key=None, **_kwargs):
-        self.keys.append(idempotency_key)
-        return VideoResult("video/turn")
-
-
-async def _run_presentation(repository) -> tuple[_PresentationTts, _PresentationMedia]:
-    tts = _PresentationTts()
-    media = _PresentationMedia()
-    presentation_repository = PostgresPresentationRepository(repository._inner._engine)
-    worker = PresentationWorker(
-        presentation_repository,
-        tts=tts,
-        media=media,
-        lease_seconds=5,
-        backoff_base_seconds=0,
-    )
-    assert await asyncio.wait_for(worker.run_once(), timeout=3) == 1
-    assert await asyncio.wait_for(worker.run_once(), timeout=3) == 0
-    return tts, media
 
 
 def test_pg_inline_sequence_releases_db_while_provider_blocks_and_never_persists_draft(
@@ -209,11 +166,9 @@ def test_pg_inline_sequence_releases_db_while_provider_blocks_and_never_persists
         assert all("provisional draft" not in repr(event.payload) for event in durable)
         assert notifications == []
         assert repository.pending_assessment_count("run_inline_pg") == 1
-        tts, media = await _run_presentation(repository)
         replay = repository.generation_events_after("run_inline_pg", after_event_id=0)
-        assert [event.event_type for event in replay][-2:] == ["audio", "video"]
-        assert len(tts.keys) == 1
-        assert len(media.keys) == 1
+        assert [e.event_type for e in replay if e.event_type in {"audio", "video"}] == []
+        assert not hasattr(repository, "claim_presentation_jobs")
 
     asyncio.run(asyncio.wait_for(scenario(), timeout=5))
 
@@ -237,7 +192,6 @@ def test_pg_worker_sequence_publishes_draft_then_presents_committed_output(pg_cl
                         repository,
                         text=_WorkerText(),
                         tts=_NoopGenerationTts(),
-                        media=_NoopGenerationMedia(),
                         draft_publisher=PostgresDraftEventPublisher(pg_clean),
                         text_only_beta=True,
                         max_attempts=1,
@@ -258,9 +212,8 @@ def test_pg_worker_sequence_publishes_draft_then_presents_committed_output(pg_cl
             "output_ready",
         ]
         assert all("worker provisional draft" not in repr(event.payload) for event in durable)
-        tts, media = await _run_presentation(repository)
-        assert len(tts.keys) == 1
-        assert len(media.keys) == 1
+        assert [e.event_type for e in durable if e.event_type in {"audio", "video"}] == []
+        assert not hasattr(repository, "claim_presentation_jobs")
 
     asyncio.run(asyncio.wait_for(scenario(), timeout=10))
 
@@ -364,7 +317,7 @@ def test_pg_attempt_two_commit_fences_stale_attempt_one_cleanup_and_replays_once
             ),
             {"run_id": run_id},
         ).one()
-    assert tuple(counts) == (1, 1, 1)
+    assert tuple(counts) == (1, 1, 0)
 
     store = RunStore(
         pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()),
@@ -388,15 +341,10 @@ def test_pg_attempt_two_commit_fences_stale_attempt_one_cleanup_and_replays_once
             assert '"attempt":2' in body
             assert '"attempt":1' not in body
 
-    tts, media = asyncio.run(asyncio.wait_for(_run_presentation(repository), timeout=5))
     projected = repository.generation_events_after(run_id, after_event_id=0)
     assert [event.event_type for event in projected].count("output_ready") == 1
-    assert [event.event_type for event in projected].count("audio") == 1
-    assert [event.event_type for event in projected].count("video") == 1
-    assert len(tts.keys) == 1
-    assert len(set(tts.keys)) == 1
-    assert len(media.keys) == 1
-    assert len(set(media.keys)) == 1
+    assert [e.event_type for e in projected if e.event_type in {"audio", "video"}] == []
+    assert not hasattr(repository, "claim_presentation_jobs")
 
 
 def test_pg_assessment_backlog_rejects_before_inline_capacity(pg_clean) -> None:

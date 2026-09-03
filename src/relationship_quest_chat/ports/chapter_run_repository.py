@@ -20,10 +20,8 @@ from relationship_quest_chat.domain.turn_output import (
     GenerationJob,
     GenerationTextCommit,
     OpeningSource,
-    PresentationJob,
     TerminalDeliveryJob,
     TextSegment,
-    TurnOutput,
     TurnOutputEvent,
 )
 
@@ -307,9 +305,6 @@ class ChapterRunRepository(Protocol):
     def renew_generation_lease(
         self, job_id: str, *, claim_attempt: int, lease_seconds: float
     ) -> GenerationJob: ...
-    def complete_generation(
-        self, job_id: str, output: TurnOutput, *, correlation_id: str, claim_attempt: int
-    ) -> TurnOutputEvent: ...
     def project_generation_text(
         self,
         job_id: str,
@@ -341,24 +336,6 @@ class ChapterRunRepository(Protocol):
     def generation_events_after(
         self, run_id: str, *, after_event_id: int
     ) -> tuple[TurnOutputEvent, ...]: ...
-    def claim_presentation_jobs(
-        self, *, batch: int, lease_seconds: float
-    ) -> tuple[PresentationJob, ...]: ...
-    def renew_presentation_lease(
-        self, job_id: str, *, claim_version: int, lease_seconds: float
-    ) -> PresentationJob: ...
-    def complete_presentation(
-        self, job_id: str, output: TurnOutput, *, claim_version: int
-    ) -> tuple[TurnOutputEvent, ...]: ...
-    def fail_presentation_job(
-        self,
-        job_id: str,
-        *,
-        claim_version: int,
-        error_code: str,
-        retry_delay_seconds: float | None,
-    ) -> None: ...
-    def recover_expired_presentation_leases(self) -> int: ...
     def claim_terminal_delivery_jobs(
         self, *, batch: int, lease_seconds: float
     ) -> tuple[TerminalDeliveryJob, ...]: ...

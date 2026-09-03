@@ -291,11 +291,6 @@ def test_internal_operations_uses_only_internal_token_authentication(monkeypatch
             "oldestPendingSeconds": None,
         },
         "assessmentBacklogDepth": 0,
-        "presentation": {
-            "pending": 0,
-            "failed": 0,
-            "oldestPendingSeconds": None,
-        },
         "generationModes": {"worker": 0, "inline": 0, "retryableFailed": 0},
         "inlineAdmission": {"active": 0, "waiting": 0, "rejections": 0},
         "draftStreaming": {

@@ -31,7 +31,6 @@ from relationship_quest_chat.domain.turn_output import (
     GenerationStatus,
     OpeningSource,
     TextSegment,
-    TurnOutput,
     TurnOutputEvent,
     character_text_segments,
 )
@@ -118,18 +117,25 @@ class FakeDraftHub:
 def _complete_job(store: RunStore, job_id: str, *, text: str) -> None:
     claim = store._repository.claim_generation_jobs(batch=1, lease_seconds=30)[0]
     assert claim.job_id == job_id
-    store._repository.complete_generation(
+    _commit_claimed_job(store, job_id, claim, text=text)
+
+
+def _commit_claimed_job(
+    store: RunStore, job_id: str, claim, *, text: str, run_id: str = "run_1"
+) -> None:
+    before = store._repository.load_run(run_id)
+    after = ChapterRuntime().commit_dialogue(
+        before.snapshot,
+        user_message=claim.user_text,
+        character_dialogue=text,
+    )
+    store._repository.commit_generation_text(
         job_id,
-        TurnOutput.ready(
-            run_id="run_1",
-            turn_no=1,
-            segments=(TextSegment("segment-0", text),),
-            audio_refs=(None,),
-            preset_ref="preset/cafe",
-            video_ref=None,
-        ),
-        correlation_id="m_1",
+        before=before.snapshot,
+        after=after,
+        expected_state_version=before.state_version,
         claim_attempt=claim.attempts,
+        segments=(TextSegment("s1", text),),
     )
 
 
@@ -338,19 +344,7 @@ def test_message_retry_returns_ready_after_the_same_job_completes(
     )
     job_id = first.json()["generationJobId"]
     claim = store._repository.claim_generation_jobs(batch=1, lease_seconds=30)[0]
-    store._repository.complete_generation(
-        job_id,
-        TurnOutput.ready(
-            run_id="run_1",
-            turn_no=1,
-            segments=(TextSegment("s1", "반가워요."),),
-            audio_refs=(None,),
-            preset_ref="preset/cafe",
-            video_ref=None,
-        ),
-        correlation_id="m_1",
-        claim_attempt=claim.attempts,
-    )
+    _commit_claimed_job(store, job_id, claim, text="반가워요.")
 
     retry = client.post(
         "/v1/runs/run_1/messages",
@@ -902,6 +896,7 @@ def test_explicit_draft_reset_suppresses_late_old_delta_then_accepts_new_draft(
         "draft_reset",
         "draft_delta",
         "draft_delta",
+        "sentence",
         "output_ready",
     ]
     assert frames[2]["data"]["reasonCode"] == "GENERATION_RETRY"
@@ -958,6 +953,7 @@ def test_draft_seq_gap_emits_one_stream_reset_and_stops_live_delivery(
         "accepted",
         "draft_delta",
         "draft_reset",
+        "sentence",
         "output_ready",
     ]
     assert frames[2]["data"]["reasonCode"] == "STREAM_GAP"
@@ -1153,19 +1149,7 @@ def test_event_stream_maps_accepted_pending_to_generating(
     """Catch accepted events that leak the worker PENDING token."""
     job = store._repository.enqueue_generation("run_1", "m_1", "안녕")
     claim = store._repository.claim_generation_jobs(batch=1, lease_seconds=30)[0]
-    store._repository.complete_generation(
-        job.job_id,
-        TurnOutput.ready(
-            run_id="run_1",
-            turn_no=1,
-            segments=(TextSegment("segment_1", "반가워요."),),
-            audio_refs=(None,),
-            preset_ref="preset/cafe",
-            video_ref=None,
-        ),
-        correlation_id="m_1",
-        claim_attempt=claim.attempts,
-    )
+    _commit_claimed_job(store, job.job_id, claim, text="반가워요.")
 
     response = client.get("/v1/runs/run_1/events", headers=headers)
     accepted = next(
@@ -1183,25 +1167,16 @@ def test_get_event_stream_keeps_numeric_durable_ids_and_terminal_close(
 ) -> None:
     job = store._repository.enqueue_generation("run_1", "m_1", "안녕")
     claim = store._repository.claim_generation_jobs(batch=1, lease_seconds=30)[0]
-    store._repository.complete_generation(
-        job.job_id,
-        TurnOutput.ready(
-            run_id="run_1",
-            turn_no=1,
-            segments=(TextSegment("s1", "반가워요."),),
-            audio_refs=(None,),
-            preset_ref="preset/cafe",
-            video_ref=None,
-        ),
-        correlation_id="m_1",
-        claim_attempt=claim.attempts,
-    )
+    _commit_claimed_job(store, job.job_id, claim, text="반가워요.")
 
     body = client.get("/v1/runs/run_1/events", headers=headers).text
 
     assert "id: 1\nevent: accepted" in body
-    assert "id: 2\nevent: output_ready" in body
-    assert body.count('"attempt":1') == 2
+    assert "event: sentence" in body
+    assert "event: output_ready" in body
+    assert "event: audio" not in body
+    assert "event: video" not in body
+    assert body.index("event: sentence") < body.index("event: output_ready")
     assert '"executionMode":"worker"' in body
 
 
@@ -1211,19 +1186,7 @@ def test_event_stream_replays_after_last_event_id(
     """Catch reconnects that replay already acknowledged durable events."""
     job = store._repository.enqueue_generation("run_1", "m_1", "안녕")
     claim = store._repository.claim_generation_jobs(batch=1, lease_seconds=30)[0]
-    store._repository.complete_generation(
-        job.job_id,
-        TurnOutput.ready(
-            run_id="run_1",
-            turn_no=1,
-            segments=(TextSegment("s1", "반가워요."),),
-            audio_refs=(None,),
-            preset_ref="preset/cafe",
-            video_ref=None,
-        ),
-        correlation_id="m_1",
-        claim_attempt=claim.attempts,
-    )
+    _commit_claimed_job(store, job.job_id, claim, text="반가워요.")
 
     response = client.get(
         "/v1/runs/run_1/events",
@@ -1233,7 +1196,10 @@ def test_event_stream_replays_after_last_event_id(
     assert response.status_code == 200
     assert "id: 1" not in response.text
     assert "event: accepted" not in response.text
-    assert "id: 2\nevent: output_ready" in response.text
+    assert "event: sentence" in response.text
+    assert "event: output_ready" in response.text
+    assert "event: audio" not in response.text
+    assert "event: video" not in response.text
     assert '"attempt":1' in response.text
     assert f'"generationJobId":"{job.job_id}"' in response.text
 
@@ -1263,19 +1229,7 @@ def test_event_stream_waits_for_output_ready_persisted_after_subscription(
     thread.start()
     assert subscribed.wait(timeout=1)
     claim = store._repository.claim_generation_jobs(batch=1, lease_seconds=30)[0]
-    store._repository.complete_generation(
-        job.job_id,
-        TurnOutput.ready(
-            run_id="run_1",
-            turn_no=1,
-            segments=(TextSegment("segment_1", "반가워요."),),
-            audio_refs=(None,),
-            preset_ref="preset/cafe",
-            video_ref=None,
-        ),
-        correlation_id="m_1",
-        claim_attempt=claim.attempts,
-    )
+    _commit_claimed_job(store, job.job_id, claim, text="반가워요.")
     thread.join(timeout=2)
 
     assert not thread.is_alive()
@@ -1287,48 +1241,20 @@ def test_event_stream_waits_for_output_ready_persisted_after_subscription(
 def test_event_stream_replays_sentence_audio_and_video_before_ready(
     client: TestClient, headers: dict[str, str], store: RunStore
 ) -> None:
-    """Catch a stream that hides incremental presentation behind the terminal ready event."""
+    """Catch a stream that hides incremental sentences behind the terminal ready event."""
     job = store._repository.enqueue_generation("run_1", "m_1", "안녕")
     claim = store._repository.claim_generation_jobs(batch=1, lease_seconds=30)[0]
-    store._repository.append_generation_event(
-        job.job_id,
-        "sentence",
-        {"seq": 0, "segmentId": "s1", "text": "반가워요."},
-        claim_attempt=claim.attempts,
-    )
-    store._repository.append_generation_event(
-        job.job_id,
-        "audio",
-        {"seq": 0, "segmentId": "s1", "audioRef": "audio/s1"},
-        claim_attempt=claim.attempts,
-    )
-    store._repository.append_generation_event(
-        job.job_id,
-        "video",
-        {"videoRef": "video/1", "presetRef": None},
-        claim_attempt=claim.attempts,
-    )
-    store._repository.complete_generation(
-        job.job_id,
-        TurnOutput.ready(
-            run_id="run_1",
-            turn_no=1,
-            segments=(TextSegment("s1", "반가워요."),),
-            audio_refs=("audio/s1",),
-            preset_ref=None,
-            video_ref="video/1",
-        ),
-        correlation_id="m_1",
-        claim_attempt=claim.attempts,
-    )
+    _commit_claimed_job(store, job.job_id, claim, text="반가워요.")
 
     response = client.get("/v1/runs/run_1/events", headers=headers)
 
     assert response.status_code == 200
     body = response.text
-    assert body.index("event: sentence") < body.index("event: audio")
-    assert "event: video" in body
-    assert body.index("event: video") < body.index("event: output_ready")
+    assert "event: sentence" in body
+    assert "event: audio" not in body
+    assert "event: video" not in body
+    assert body.index("event: sentence") < body.index("event: output_ready")
+    assert not hasattr(store._repository, "claim_presentation_jobs")
 
 
 def test_finalize_is_rejected_until_turn_output_is_ready(
@@ -1415,10 +1341,10 @@ def test_inline_http_rejects_different_text_reuse_in_every_existing_state(
     assert response.json()["detail"]["error"]["code"] == "IDEMPOTENCY_KEY_REUSED"
 
 
-def test_finalize_is_rejected_while_text_is_committed_but_presentation_is_pending(
+def test_finalize_is_rejected_while_text_is_committed(
     client: TestClient, headers: dict[str, str], store: RunStore
 ) -> None:
-    """Catch finalization crossing the TEXT_COMMITTED presentation boundary."""
+    """Catch finalization crossing the TEXT_COMMITTED boundary."""
     job = store._repository.enqueue_generation("run_1", "m_1", "안녕")
     claim = store._repository.claim_generation_jobs(batch=1, lease_seconds=30)[0]
     before = store._repository.load_run("run_1")
@@ -1446,7 +1372,7 @@ def test_finalize_is_rejected_while_text_is_committed_but_presentation_is_pendin
     assert response.json()["detail"]["error"]["code"] == "GENERATION_IN_PROGRESS"
 
 
-def test_message_is_rejected_while_text_is_committed_but_presentation_is_pending(
+def test_message_is_rejected_while_text_is_committed(
     client: TestClient, headers: dict[str, str], store: RunStore
 ) -> None:
     """Catch a second message slipping past an in-memory TEXT_COMMITTED job."""
@@ -1721,8 +1647,7 @@ def test_opening_stream_same_and_different_keys_replay_one_pinned_singleton(
         frames[0][-1]["data"]["generationJobId"]
     }
     assert all(items[-1]["data"]["source"] == "pinned" for items in frames)
-    presentation = store._repository.claim_presentation_jobs(batch=10, lease_seconds=30)
-    assert len(presentation) == 1
+    assert not hasattr(store._repository, "claim_presentation_jobs")
 
 
 def test_opening_stream_active_job_blocks_ordinary_message(

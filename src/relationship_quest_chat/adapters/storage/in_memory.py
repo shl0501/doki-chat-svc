@@ -47,12 +47,9 @@ from relationship_quest_chat.domain.turn_output import (
     GenerationStatus,
     GenerationTextCommit,
     OpeningSource,
-    PresentationJob,
-    PresentationStatus,
     TerminalDeliveryJob,
     TerminalDeliveryStatus,
     TextSegment,
-    TurnOutput,
     TurnOutputEvent,
     character_text_segments,
     generation_user_text_equal,
@@ -79,7 +76,6 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     validate_run_content_bundle,
 )
 from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
-from relationship_quest_chat.ports.presentation_repository import PresentationRunContext
 
 # 한 계보에 하나만 존재할 수 있는 상태(스키마의 `uq_chapter_runs_open` 부분 유니크 인덱스).
 OPEN_STATUSES = frozenset({ChapterStatus.ACTIVE.value, ChapterStatus.RESOLVING.value})
@@ -223,24 +219,6 @@ class _GenerationJob:
 
 
 @dataclass(slots=True)
-class _PresentationJob:
-    job_id: str
-    run_id: str
-    turn_no: int
-    generation_attempt: int
-    segments: tuple[TextSegment, ...]
-    tts_client_id: str | None
-    preset_id: str | None
-    status: PresentationStatus = PresentationStatus.PENDING
-    attempts: int = 0
-    claim_version: int = 0
-    next_retry_at: float | None = None
-    lease_expires_at: float | None = None
-    last_error_code: str | None = None
-    created_at: float = 0.0
-
-
-@dataclass(slots=True)
 class _TerminalDeliveryJob:
     event_id: int
     job_id: str
@@ -355,11 +333,9 @@ class InMemoryChapterRunRepository:
         self._generation_jobs: dict[str, _GenerationJob] = {}
         self._generation_by_client_message: dict[tuple[str, str], str] = {}
         self._generation_events: list[TurnOutputEvent] = []
-        self._generation_outputs: dict[str, TurnOutput] = {}
         self._generation_terminal_events: dict[str, TurnOutputEvent] = {}
         self._generation_event_id = 0
         self._generation_seq = 0
-        self._presentation_jobs: dict[str, _PresentationJob] = {}
         self._terminal_delivery_jobs: dict[int, _TerminalDeliveryJob] = {}
 
     def bind_content_source(self, source: ContentDefinitionSource) -> None:
@@ -468,27 +444,6 @@ class InMemoryChapterRunRepository:
             if run is None or (user_id is not None and run.user_id != user_id):
                 raise UnknownRun(f"unknown run: {run_id}")
             return self._persisted(run_id, run)
-
-    def load_presentation_context(self, run_id: str) -> PresentationRunContext:
-        with self._lock:
-            run = self._runs.get(run_id)
-            if run is None:
-                raise UnknownRun(f"unknown run: {run_id}")
-            transcript: list[dict[str, str]] = []
-            opening = run.run_fields.get("opening_dialogue")
-            if opening:
-                transcript.append({"role": "character", "text": opening})
-            for turn in run.dialogue_turns:
-                transcript.append({"role": "user", "text": turn["user_message"]})
-                transcript.append(
-                    {"role": "character", "text": turn["character_dialogue"]}
-                )
-            return PresentationRunContext(
-                character_uid=run.character_uid,
-                user_id=run.user_id,
-                voice_set=run.voice_set,
-                transcript=tuple(transcript),
-            )
 
     def list_runs(self, *, user_id: str, character_uid: UUID) -> tuple[PersistedRun, ...]:
         _require_uuid(character_uid, "character_uid")
@@ -1075,16 +1030,6 @@ class InMemoryChapterRunRepository:
             job.lease_expires_at = None
             job.last_error_code = None
             job.last_error_retryable = None
-            self._presentation_jobs[job_id] = _PresentationJob(
-                job_id=job_id,
-                run_id=job.run_id,
-                turn_no=0,
-                generation_attempt=claim_attempt,
-                segments=segments,
-                tts_client_id=job.tts_client_id,
-                preset_id=job.preset_id,
-                created_at=self._clock(),
-            )
             sentence_events = tuple(
                 self._append_generation_event(
                     job,
@@ -1293,16 +1238,6 @@ class InMemoryChapterRunRepository:
             },
         )
         self._generation_terminal_events[job.job_id] = terminal
-        self._presentation_jobs[job.job_id] = _PresentationJob(
-            job_id=job.job_id,
-            run_id=job.run_id,
-            turn_no=0,
-            generation_attempt=1,
-            segments=segments,
-            tts_client_id=tts_client_id,
-            preset_id=job.preset_id,
-            created_at=self._clock(),
-        )
         return GenerationAttemptStart(
             self._generation_job(job),
             GenerationAttemptDisposition.READY_REPLAY,
@@ -1392,40 +1327,6 @@ class InMemoryChapterRunRepository:
             job.committed_segments = segments
             return self._generation_job(job)
 
-    def complete_generation(
-        self, job_id: str, output: TurnOutput, *, correlation_id: str, claim_attempt: int
-    ) -> TurnOutputEvent:
-        with self._lock:
-            job = self._require_generation_job(job_id)
-            if job.status is GenerationStatus.READY:
-                return self._generation_terminal_events[job_id]
-            self._require_active_generation_claim(job, claim_attempt)
-            if output.run_id != job.run_id or output.turn_no != job.turn_no:
-                raise ChapterRepositoryError("turn output does not belong to generation job")
-            if job_id in self._generation_outputs:
-                raise ChapterRepositoryError(f"turn output already exists for job: {job_id}")
-            self._generation_outputs[job_id] = output
-            job.status = GenerationStatus.READY
-            job.lease_expires_at = None
-            event = self._append_generation_event(
-                job,
-                "output_ready",
-                {
-                    "attempt": claim_attempt,
-                    "turnOutputId": job.job_id,
-                    "segments": [
-                        {"segmentId": segment.segment_id, "text": segment.text}
-                        for segment in output.segments
-                    ],
-                    "audioRefs": list(output.audio_refs),
-                    "presetRef": output.preset_ref,
-                    "videoRef": output.video_ref,
-                    "correlationId": correlation_id,
-                },
-            )
-            self._generation_terminal_events[job_id] = event
-            return event
-
     def commit_generation_text(
         self,
         job_id: str,
@@ -1469,16 +1370,6 @@ class InMemoryChapterRunRepository:
             job.lease_expires_at = None
             job.last_error_code = None
             job.last_error_retryable = None
-            self._presentation_jobs[job_id] = _PresentationJob(
-                job_id=job_id,
-                run_id=job.run_id,
-                turn_no=job.turn_no,
-                generation_attempt=claim_attempt,
-                segments=segments,
-                tts_client_id=job.tts_client_id,
-                preset_id=job.preset_id,
-                created_at=self._clock(),
-            )
             sentence_events = tuple(
                 self._append_generation_event(
                     job,
@@ -1634,131 +1525,6 @@ class InMemoryChapterRunRepository:
                 )
             )
 
-    def claim_presentation_jobs(
-        self, *, batch: int, lease_seconds: float
-    ) -> tuple[PresentationJob, ...]:
-        if batch <= 0:
-            return ()
-        with self._lock:
-            now = self._clock()
-            ready = sorted(
-                (
-                    job
-                    for job in self._presentation_jobs.values()
-                    if job.status in {PresentationStatus.PENDING, PresentationStatus.FAILED}
-                    and (job.status is PresentationStatus.PENDING or job.next_retry_at is not None)
-                    and (job.next_retry_at is None or job.next_retry_at <= now)
-                ),
-                key=lambda item: (item.turn_no, item.job_id),
-            )[:batch]
-            for job in ready:
-                job.status = PresentationStatus.RUNNING
-                job.attempts += 1
-                job.claim_version += 1
-                job.lease_expires_at = now + lease_seconds
-            return tuple(self._presentation_job(job) for job in ready)
-
-    def renew_presentation_lease(
-        self, job_id: str, *, claim_version: int, lease_seconds: float
-    ) -> PresentationJob:
-        with self._lock:
-            job = self._require_presentation_claim(job_id, claim_version)
-            job.lease_expires_at = self._clock() + lease_seconds
-            return self._presentation_job(job)
-
-    def complete_presentation(
-        self, job_id: str, output: TurnOutput, *, claim_version: int
-    ) -> tuple[TurnOutputEvent, ...]:
-        with self._lock:
-            job = self._presentation_jobs[job_id]
-            if job.status is PresentationStatus.DONE:
-                return tuple(
-                    event
-                    for event in self._generation_events
-                    if event.job_id == job_id
-                    and event.event_type
-                    in {GenerationEventType.AUDIO.value, GenerationEventType.VIDEO.value}
-                    and event.payload.get("attempt") == job.generation_attempt
-                )
-            self._require_presentation_claim(job_id, claim_version)
-            if output.run_id != job.run_id or output.turn_no != job.turn_no:
-                raise ChapterRepositoryError("presentation output belongs to another turn")
-            self._generation_outputs.setdefault(job_id, output)
-            generation = self._require_generation_job(job_id)
-            events = tuple(
-                self._append_generation_event(
-                    generation,
-                    GenerationEventType.AUDIO.value,
-                    {
-                        "attempt": job.generation_attempt,
-                        "seq": seq,
-                        "segmentId": segment.segment_id,
-                        "audioRef": output.audio_refs[seq],
-                    },
-                )
-                for seq, segment in enumerate(output.segments)
-            ) + (
-                self._append_generation_event(
-                    generation,
-                    GenerationEventType.VIDEO.value,
-                    {
-                        "attempt": job.generation_attempt,
-                        "videoRef": output.video_ref,
-                        "presetRef": output.preset_ref,
-                    },
-                ),
-            )
-            job.status = PresentationStatus.DONE
-            job.lease_expires_at = None
-            job.next_retry_at = None
-            return events
-
-    def fail_presentation_job(
-        self,
-        job_id: str,
-        *,
-        claim_version: int,
-        error_code: str,
-        retry_delay_seconds: float | None,
-    ) -> None:
-        with self._lock:
-            job = self._require_presentation_claim(job_id, claim_version)
-            job.status = PresentationStatus.FAILED
-            job.lease_expires_at = None
-            job.last_error_code = error_code
-            job.next_retry_at = (
-                None if retry_delay_seconds is None else self._clock() + retry_delay_seconds
-            )
-
-    def recover_expired_presentation_leases(self) -> int:
-        with self._lock:
-            now = self._clock()
-            recovered = 0
-            for job in self._presentation_jobs.values():
-                if (
-                    job.status is PresentationStatus.RUNNING
-                    and job.lease_expires_at is not None
-                    and job.lease_expires_at <= now
-                ):
-                    job.status = PresentationStatus.PENDING
-                    job.lease_expires_at = None
-                    recovered += 1
-            return recovered
-
-    def _require_presentation_claim(self, job_id: str, claim_version: int) -> _PresentationJob:
-        try:
-            job = self._presentation_jobs[job_id]
-        except KeyError as error:
-            raise ChapterRepositoryError(f"unknown presentation job: {job_id}") from error
-        if (
-            job.status is not PresentationStatus.RUNNING
-            or job.claim_version != claim_version
-            or job.lease_expires_at is None
-            or job.lease_expires_at <= self._clock()
-        ):
-            raise StaleGenerationClaim(f"stale presentation claim: {job_id}")
-        return job
-
     # -- terminal delivery (outbox to api-svc) --------------------------------
 
     def claim_terminal_delivery_jobs(
@@ -1898,22 +1664,6 @@ class InMemoryChapterRunRepository:
                 payload=event.payload,
                 created_at=self._clock(),
             ),
-        )
-
-    @staticmethod
-    def _presentation_job(job: _PresentationJob) -> PresentationJob:
-        return PresentationJob(
-            job_id=job.job_id,
-            run_id=job.run_id,
-            turn_no=job.turn_no,
-            generation_attempt=job.generation_attempt,
-            segments=job.segments,
-            tts_client_id=job.tts_client_id,
-            preset_id=job.preset_id,
-            status=job.status,
-            attempts=job.attempts,
-            claim_version=job.claim_version,
-            created_at=job.created_at,
         )
 
     def _generation_job(self, job: _GenerationJob) -> GenerationJob:

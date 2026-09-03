@@ -14,16 +14,39 @@ from relationship_quest_chat.application.safety import SAFE_BOUNDARY_RESPONSE
 from relationship_quest_chat.domain.turn_output import (
     GenerationExecutionMode,
     TextSegment,
-    TurnOutput,
 )
 from relationship_quest_chat.ports.chapter_run_repository import (
     ChapterRepositoryError,
     GenerationInProgress,
-    StaleGenerationClaim,
 )
 from tests.test_split_run_repository_contract import _created
 
 pytest_plugins = ("tests.test_split_run_repository_contract",)
+
+
+def _commit_ready(repository, run_id: str, job_id: str, claimed, *, text: str) -> None:
+    before = repository.load_run(run_id)
+    after = ChapterRuntime().commit_dialogue(
+        before.snapshot, user_message=claimed.user_text, character_dialogue=text
+    )
+    repository.commit_generation_text(
+        job_id,
+        before=before.snapshot,
+        after=after,
+        expected_state_version=before.state_version,
+        claim_attempt=claimed.attempts,
+        segments=(TextSegment("s1", text),),
+    )
+
+
+def _assert_text_only_commit(repository, run_id: str) -> None:
+    events = repository.generation_events_after(run_id, after_event_id=0)
+    assert [e.event_type for e in events if e.event_type in {"audio", "video"}] == []
+    assert not hasattr(repository, "claim_presentation_jobs")
+    types = [e.event_type for e in events]
+    assert types[0] == "accepted"
+    assert "sentence" in types
+    assert types[-1] == "output_ready"
 
 
 def test_postgres_renew_generation_lease_does_not_pass_secs_to_sqlalchemy_func() -> None:
@@ -171,69 +194,16 @@ def test_safe_projection_commits_one_boundary_turn_and_one_assessment_job(reposi
     assert repository.pending_assessment_stats()[0] == 1
 
 
-def test_presentation_reclaim_fences_stale_claim_and_projects_idempotently(repository) -> None:
-    _created(repository, "run_presentation")
-    started = repository.start_generation_attempt(
-        "run_presentation",
-        "m-presentation",
-        "hello",
-        execution_mode=GenerationExecutionMode.INLINE,
-        tts_client_id="client-voice",
-        lease_seconds=30,
-    )
-    before = repository.load_run("run_presentation")
-    after = ChapterRuntime().commit_dialogue(
-        before.snapshot,
-        user_message="hello",
-        character_dialogue="first. second.",
-    )
-    repository.commit_generation_text(
-        started.job.job_id,
-        before=before.snapshot,
-        after=after,
-        expected_state_version=before.state_version,
-        claim_attempt=started.job.attempts,
-        segments=(TextSegment("s1", "first."), TextSegment("s2", "second.")),
-    )
-
-    stale = repository.claim_presentation_jobs(batch=1, lease_seconds=0)[0]
-    assert repository.recover_expired_presentation_leases() == 1
-    current = repository.claim_presentation_jobs(batch=1, lease_seconds=30)[0]
-    assert current.claim_version == stale.claim_version + 1
-    output = TurnOutput.ready(
-        run_id="run_presentation",
-        turn_no=1,
-        segments=current.segments,
-        audio_refs=("audio-1", "audio-2"),
-        preset_ref=None,
-        video_ref="video-1",
-    )
-
-    with pytest.raises(StaleGenerationClaim):
-        repository.complete_presentation(
-            current.job_id,
-            output,
-            claim_version=stale.claim_version,
-        )
-    first = repository.complete_presentation(
-        current.job_id,
-        output,
-        claim_version=current.claim_version,
-    )
-    replay = repository.complete_presentation(
-        current.job_id,
-        output,
-        claim_version=stale.claim_version,
-    )
-
-    assert replay == first
-    visible = repository.generation_events_after("run_presentation", after_event_id=0)
-    assert [event.event_type for event in visible].count("audio") == 2
-    assert [event.event_type for event in visible].count("video") == 1
+def test_commit_generation_text_has_no_presentation_outbox(repository) -> None:
+    _created(repository, "run_1")
+    job = repository.enqueue_generation("run_1", "m_1", "hello")
+    claimed = repository.claim_generation_jobs(batch=1, lease_seconds=30)[0]
+    _commit_ready(repository, "run_1", job.job_id, claimed, text="first. second.")
+    _assert_text_only_commit(repository, "run_1")
 
 
 def test_append_generation_event_records_an_incremental_sentence(repository) -> None:
-    """Catch presentation pieces that never become durable SSE events."""
+    """Catch sentence pieces that never become durable SSE events."""
     _created(repository, "run_1")
     job = repository.enqueue_generation("run_1", "m_1", "hello")
     claimed = repository.claim_generation_jobs(batch=1, lease_seconds=30)[0]
@@ -288,27 +258,14 @@ def test_generation_events_replay_strictly_after_cursor_in_order(repository) -> 
     _created(repository, "run_1")
     job = repository.enqueue_generation("run_1", "m_1", "hello")
     claimed = repository.claim_generation_jobs(batch=1, lease_seconds=30)[0]
-    repository.complete_generation(
-        job.job_id,
-        TurnOutput.ready(
-            run_id="run_1",
-            turn_no=1,
-            segments=(TextSegment("s1", "hello"),),
-            audio_refs=(None,),
-            preset_ref="preset/cafe",
-            video_ref=None,
-        ),
-        correlation_id="request_1",
-        claim_attempt=claimed.attempts,
-    )
+    _commit_ready(repository, "run_1", job.job_id, claimed, text="hello")
 
     events = repository.generation_events_after("run_1", after_event_id=0)
 
-    assert [event.event_type for event in events] == ["accepted", "output_ready"]
+    _assert_text_only_commit(repository, "run_1")
     assert [event.event_id for event in events] == sorted(event.event_id for event in events)
-    assert repository.generation_events_after("run_1", after_event_id=events[0].event_id) == (
-        events[1],
-    )
+    replayed = repository.generation_events_after("run_1", after_event_id=events[0].event_id)
+    assert replayed == events[1:]
 
 
 def test_stale_generation_claim_cannot_complete_after_lease_recovery(repository) -> None:
@@ -323,28 +280,10 @@ def test_stale_generation_claim_cannot_complete_after_lease_recovery(repository)
     )
     live_claim = repository.claim_generation_jobs(batch=1, lease_seconds=30)[0]
     assert (stale_claim.attempts, live_claim.attempts) == (1, 2)
-
-    output = TurnOutput.ready(
-        run_id="run_1",
-        turn_no=1,
-        segments=(TextSegment("s1", "hello"),),
-        audio_refs=(None,),
-        preset_ref="preset/cafe",
-        video_ref=None,
-    )
     with pytest.raises(ChapterRepositoryError, match="stale generation claim"):
-        repository.complete_generation(
-            job.job_id,
-            output,
-            correlation_id="stale",
-            claim_attempt=stale_claim.attempts,
-        )
-    repository.complete_generation(
-        job.job_id,
-        output,
-        correlation_id="live",
-        claim_attempt=live_claim.attempts,
-    )
+        _commit_ready(repository, "run_1", job.job_id, stale_claim, text="hello")
+    _commit_ready(repository, "run_1", job.job_id, live_claim, text="hello")
+    _assert_text_only_commit(repository, "run_1")
 
 
 def test_completion_is_idempotent_and_does_not_append_a_second_ready_event(repository) -> None:
@@ -352,28 +291,21 @@ def test_completion_is_idempotent_and_does_not_append_a_second_ready_event(repos
     _created(repository, "run_1")
     job = repository.enqueue_generation("run_1", "m_1", "hello")
     claimed = repository.claim_generation_jobs(batch=1, lease_seconds=30)[0]
-    output = TurnOutput.ready(
-        run_id="run_1",
-        turn_no=1,
-        segments=(TextSegment("s1", "hello"),),
-        audio_refs=(None,),
-        preset_ref="preset/cafe",
-        video_ref=None,
+    before = repository.load_run("run_1")
+    after = ChapterRuntime().commit_dialogue(
+        before.snapshot, user_message=claimed.user_text, character_dialogue="hello"
     )
-
-    first = repository.complete_generation(
-        job.job_id, output, correlation_id="request_1", claim_attempt=claimed.attempts
-    )
-    second = repository.complete_generation(
-        job.job_id, output, correlation_id="request_1", claim_attempt=claimed.attempts
-    )
-
+    kwargs = {
+        "before": before.snapshot,
+        "after": after,
+        "expected_state_version": before.state_version,
+        "claim_attempt": claimed.attempts,
+        "segments": (TextSegment("s1", "hello"),),
+    }
+    first = repository.commit_generation_text(job.job_id, **kwargs)
+    second = repository.commit_generation_text(job.job_id, **kwargs)
     assert second == first
-    events = repository.generation_events_after("run_1", after_event_id=0)
-    assert [event.event_type for event in events] == [
-        "accepted",
-        "output_ready",
-    ]
+    _assert_text_only_commit(repository, "run_1")
 
 
 def test_failure_after_ready_is_rejected_without_another_terminal_event(repository) -> None:
@@ -381,19 +313,7 @@ def test_failure_after_ready_is_rejected_without_another_terminal_event(reposito
     _created(repository, "run_1")
     job = repository.enqueue_generation("run_1", "m_1", "hello")
     claimed = repository.claim_generation_jobs(batch=1, lease_seconds=30)[0]
-    repository.complete_generation(
-        job.job_id,
-        TurnOutput.ready(
-            run_id="run_1",
-            turn_no=1,
-            segments=(TextSegment("s1", "hello"),),
-            audio_refs=(None,),
-            preset_ref="preset/cafe",
-            video_ref=None,
-        ),
-        correlation_id="request_1",
-        claim_attempt=claimed.attempts,
-    )
+    _commit_ready(repository, "run_1", job.job_id, claimed, text="hello")
 
     winner = repository.fail_generation(
         job.job_id,
@@ -403,8 +323,4 @@ def test_failure_after_ready_is_rejected_without_another_terminal_event(reposito
         claim_attempt=claimed.attempts,
     )
     assert winner.event_type == "output_ready"
-    events = repository.generation_events_after("run_1", after_event_id=0)
-    assert [event.event_type for event in events] == [
-        "accepted",
-        "output_ready",
-    ]
+    _assert_text_only_commit(repository, "run_1")

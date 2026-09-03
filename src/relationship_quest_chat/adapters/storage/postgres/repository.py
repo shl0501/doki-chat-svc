@@ -52,12 +52,9 @@ from relationship_quest_chat.domain.turn_output import (
     GenerationStatus,
     GenerationTextCommit,
     OpeningSource,
-    PresentationJob,
-    PresentationStatus,
     TerminalDeliveryJob,
     TerminalDeliveryStatus,
     TextSegment,
-    TurnOutput,
     TurnOutputEvent,
     character_text_segments,
     generation_user_text_equal,
@@ -83,7 +80,6 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     UnknownRun,
     validate_run_content_bundle,
 )
-from relationship_quest_chat.ports.presentation_repository import PresentationRunContext
 
 # 한 계보에 하나만 존재할 수 있는 상태 = `uq_chapter_runs_open`의 술어.
 OPEN_STATUSES = frozenset({ChapterStatus.ACTIVE.value, ChapterStatus.RESOLVING.value})
@@ -1311,18 +1307,6 @@ class PostgresChapterRunRepository:
                 .mappings()
                 .one()
             )
-            conn.execute(
-                pg_insert(schema.presentation_jobs)
-                .values(
-                    job_id=job_id,
-                    run_id=row["run_id"],
-                    turn_no=0,
-                    generation_attempt=claim_attempt,
-                    tts_client_id=row["tts_client_id"],
-                    preset_id=row["preset_id"],
-                )
-                .on_conflict_do_nothing(index_elements=[schema.presentation_jobs.c.job_id])
-            )
             sentences = tuple(
                 self._insert_generation_event(
                     conn,
@@ -1579,18 +1563,6 @@ class PostgresChapterRunRepository:
                 "source": OpeningSource.PINNED.value,
             },
         )
-        conn.execute(
-            pg_insert(schema.presentation_jobs)
-            .values(
-                job_id=job_id,
-                run_id=run_id,
-                turn_no=0,
-                generation_attempt=1,
-                tts_client_id=tts_client_id,
-                preset_id=row["preset_id"],
-            )
-            .on_conflict_do_nothing(index_elements=[schema.presentation_jobs.c.job_id])
-        )
         return GenerationAttemptStart(
             self._generation_job_from_row(row),
             GenerationAttemptDisposition.READY_REPLAY,
@@ -1724,63 +1696,6 @@ class PostgresChapterRunRepository:
             )
             return self._generation_job_from_row(updated)
 
-    def complete_generation(
-        self, job_id: str, output: TurnOutput, *, correlation_id: str, claim_attempt: int
-    ) -> TurnOutputEvent:
-        with self._engine.begin() as conn:
-            row = self._locked_generation_job(conn, job_id)
-            if row["status"] == GenerationStatus.READY.value:
-                return self._terminal_generation_event(conn, job_id, "output_ready")
-            self._require_active_generation_claim(conn, row, claim_attempt)
-            if output.run_id != row["run_id"] or output.turn_no != row["turn_no"]:
-                raise ChapterRepositoryError("turn output does not belong to generation job")
-            try:
-                conn.execute(
-                    sa.insert(schema.turn_outputs).values(
-                        turn_output_id=job_id,
-                        job_id=job_id,
-                        run_id=output.run_id,
-                        turn_no=output.turn_no,
-                        segments=[
-                            {"segmentId": segment.segment_id, "text": segment.text}
-                            for segment in output.segments
-                        ],
-                        audio_refs=list(output.audio_refs),
-                        preset_ref=output.preset_ref,
-                        video_ref=output.video_ref,
-                    )
-                )
-            except IntegrityError as error:
-                raise ChapterRepositoryError(
-                    f"turn output already exists for job: {job_id}"
-                ) from error
-            conn.execute(
-                sa.update(schema.generation_jobs)
-                .where(schema.generation_jobs.c.job_id == job_id)
-                .values(
-                    status=GenerationStatus.READY.value,
-                    lease_expires_at=None,
-                    updated_at=sa.func.now(),
-                )
-            )
-            return self._insert_generation_event(
-                conn,
-                row,
-                "output_ready",
-                {
-                    "attempt": claim_attempt,
-                    "turnOutputId": job_id,
-                    "segments": [
-                        {"segmentId": segment.segment_id, "text": segment.text}
-                        for segment in output.segments
-                    ],
-                    "audioRefs": list(output.audio_refs),
-                    "presetRef": output.preset_ref,
-                    "videoRef": output.video_ref,
-                    "correlationId": correlation_id,
-                },
-            )
-
     def commit_generation_text(
         self,
         job_id: str,
@@ -1838,18 +1753,6 @@ class PostgresChapterRunRepository:
                 )
                 .mappings()
                 .one()
-            )
-            conn.execute(
-                pg_insert(schema.presentation_jobs)
-                .values(
-                    job_id=job_id,
-                    run_id=row["run_id"],
-                    turn_no=turn_no,
-                    generation_attempt=claim_attempt,
-                    tts_client_id=row["tts_client_id"],
-                    preset_id=row["preset_id"],
-                )
-                .on_conflict_do_nothing(index_elements=[schema.presentation_jobs.c.job_id])
             )
             sentences = tuple(
                 self._insert_generation_event(
@@ -2074,181 +1977,6 @@ class PostgresChapterRunRepository:
             )
         return tuple(self._turn_output_event(row) for row in rows)
 
-    def claim_presentation_jobs(
-        self, *, batch: int, lease_seconds: float
-    ) -> tuple[PresentationJob, ...]:
-        if batch <= 0:
-            return ()
-        jobs = schema.presentation_jobs
-        with self._engine.begin() as conn:
-            selected = (
-                sa.select(jobs.c.job_id)
-                .where(
-                    jobs.c.status.in_(
-                        [PresentationStatus.PENDING.value, PresentationStatus.FAILED.value]
-                    ),
-                    sa.or_(
-                        jobs.c.status == PresentationStatus.PENDING.value,
-                        jobs.c.next_retry_at.is_not(None),
-                    ),
-                    sa.or_(jobs.c.next_retry_at.is_(None), jobs.c.next_retry_at <= sa.func.now()),
-                )
-                .order_by(jobs.c.created_at, jobs.c.job_id)
-                .limit(batch)
-                .with_for_update(skip_locked=True)
-            )
-            rows = (
-                conn.execute(
-                    sa.update(jobs)
-                    .where(jobs.c.job_id.in_(selected))
-                    .values(
-                        status=PresentationStatus.RUNNING.value,
-                        attempts=jobs.c.attempts + 1,
-                        claim_version=jobs.c.claim_version + 1,
-                        lease_expires_at=_db_now_plus(lease_seconds),
-                        updated_at=sa.func.now(),
-                    )
-                    .returning(jobs)
-                )
-                .mappings()
-                .all()
-            )
-            return tuple(self._presentation_job_from_row(conn, row) for row in rows)
-
-    def renew_presentation_lease(
-        self, job_id: str, *, claim_version: int, lease_seconds: float
-    ) -> PresentationJob:
-        with self._engine.begin() as conn:
-            self._locked_presentation_claim(conn, job_id, claim_version)
-            updated = (
-                conn.execute(
-                    sa.update(schema.presentation_jobs)
-                    .where(schema.presentation_jobs.c.job_id == job_id)
-                    .values(lease_expires_at=_db_now_plus(lease_seconds), updated_at=sa.func.now())
-                    .returning(schema.presentation_jobs)
-                )
-                .mappings()
-                .one()
-            )
-            return self._presentation_job_from_row(conn, updated)
-
-    def complete_presentation(
-        self, job_id: str, output: TurnOutput, *, claim_version: int
-    ) -> tuple[TurnOutputEvent, ...]:
-        with self._engine.begin() as conn:
-            job = (
-                conn.execute(
-                    sa.select(schema.presentation_jobs)
-                    .where(schema.presentation_jobs.c.job_id == job_id)
-                    .with_for_update()
-                )
-                .mappings()
-                .one_or_none()
-            )
-            if job is None:
-                raise ChapterRepositoryError(f"unknown presentation job: {job_id}")
-            if job["status"] == PresentationStatus.DONE.value:
-                return self._generation_events_for_attempt(
-                    conn,
-                    job_id,
-                    int(job["generation_attempt"]),
-                    (GenerationEventType.AUDIO.value, GenerationEventType.VIDEO.value),
-                )
-            self._require_live_presentation_claim(conn, job, claim_version)
-            if output.run_id != job["run_id"] or output.turn_no != int(job["turn_no"]):
-                raise ChapterRepositoryError("presentation output belongs to another turn")
-            conn.execute(
-                pg_insert(schema.turn_outputs)
-                .values(
-                    turn_output_id=job_id,
-                    job_id=job_id,
-                    run_id=output.run_id,
-                    turn_no=output.turn_no,
-                    segments=[{"segmentId": x.segment_id, "text": x.text} for x in output.segments],
-                    audio_refs=list(output.audio_refs),
-                    preset_ref=output.preset_ref,
-                    video_ref=output.video_ref,
-                )
-                .on_conflict_do_nothing(index_elements=[schema.turn_outputs.c.turn_output_id])
-            )
-            generation = self._locked_generation_job(conn, job_id)
-            attempt = int(job["generation_attempt"])
-            events: list[TurnOutputEvent] = []
-            for seq, audio_ref in enumerate(output.audio_refs):
-                segment = output.segments[seq]
-                events.append(
-                    self._insert_generation_event(
-                        conn,
-                        generation,
-                        "audio",
-                        {
-                            "attempt": attempt,
-                            "seq": seq,
-                            "segmentId": segment.segment_id,
-                            "audioRef": audio_ref,
-                        },
-                    )
-                )
-            if output.video_ref is not None or output.preset_ref is not None:
-                events.append(
-                    self._insert_generation_event(
-                        conn,
-                        generation,
-                        "video",
-                        {
-                            "attempt": attempt,
-                            "videoRef": output.video_ref,
-                            "presetRef": output.preset_ref,
-                        },
-                    )
-                )
-            conn.execute(
-                sa.update(schema.presentation_jobs)
-                .where(schema.presentation_jobs.c.job_id == job_id)
-                .values(
-                    status=PresentationStatus.DONE.value,
-                    lease_expires_at=None,
-                    next_retry_at=None,
-                    updated_at=sa.func.now(),
-                )
-            )
-            return tuple(events)
-
-    def fail_presentation_job(
-        self, job_id: str, *, claim_version: int, error_code: str, retry_delay_seconds: float | None
-    ) -> None:
-        with self._engine.begin() as conn:
-            self._locked_presentation_claim(conn, job_id, claim_version)
-            conn.execute(
-                sa.update(schema.presentation_jobs)
-                .where(schema.presentation_jobs.c.job_id == job_id)
-                .values(
-                    status=PresentationStatus.FAILED.value,
-                    lease_expires_at=None,
-                    last_error_code=error_code,
-                    next_retry_at=(
-                        None if retry_delay_seconds is None else _db_now_plus(retry_delay_seconds)
-                    ),
-                    updated_at=sa.func.now(),
-                )
-            )
-
-    def recover_expired_presentation_leases(self) -> int:
-        with self._engine.begin() as conn:
-            result = conn.execute(
-                sa.update(schema.presentation_jobs)
-                .where(
-                    schema.presentation_jobs.c.status == PresentationStatus.RUNNING.value,
-                    schema.presentation_jobs.c.lease_expires_at <= sa.func.now(),
-                )
-                .values(
-                    status=PresentationStatus.PENDING.value,
-                    lease_expires_at=None,
-                    updated_at=sa.func.now(),
-                )
-            )
-            return result.rowcount
-
     @staticmethod
     def _turn_output_event(row: Mapping) -> TurnOutputEvent:
         return TurnOutputEvent(
@@ -2319,66 +2047,6 @@ class PostgresChapterRunRepository:
         if row is None:
             raise ChapterRepositoryError(f"unknown generation job: {job_id}")
         return row
-
-    @staticmethod
-    def _require_live_presentation_claim(
-        conn: sa.Connection, row: Mapping, claim_version: int
-    ) -> None:
-        if (
-            row["status"] != PresentationStatus.RUNNING.value
-            or int(row["claim_version"]) != claim_version
-        ):
-            raise StaleGenerationClaim(f"stale presentation claim: {row['job_id']}")
-        live = conn.execute(
-            sa.select(schema.presentation_jobs.c.job_id).where(
-                schema.presentation_jobs.c.job_id == row["job_id"],
-                schema.presentation_jobs.c.lease_expires_at > sa.func.now(),
-            )
-        ).scalar_one_or_none()
-        if live is None:
-            raise StaleGenerationClaim(f"stale presentation claim: {row['job_id']}")
-
-    @classmethod
-    def _locked_presentation_claim(
-        cls, conn: sa.Connection, job_id: str, claim_version: int
-    ) -> Mapping:
-        row = (
-            conn.execute(
-                sa.select(schema.presentation_jobs)
-                .where(schema.presentation_jobs.c.job_id == job_id)
-                .with_for_update()
-            )
-            .mappings()
-            .one_or_none()
-        )
-        if row is None:
-            raise ChapterRepositoryError(f"unknown presentation job: {job_id}")
-        cls._require_live_presentation_claim(conn, row, claim_version)
-        return row
-
-    @staticmethod
-    def _presentation_job_from_row(conn: sa.Connection, row: Mapping) -> PresentationJob:
-        segments = (
-            conn.execute(
-                sa.select(schema.generation_jobs.c.committed_segments).where(
-                    schema.generation_jobs.c.job_id == row["job_id"]
-                )
-            ).scalar_one()
-            or []
-        )
-        return PresentationJob(
-            job_id=row["job_id"],
-            run_id=row["run_id"],
-            turn_no=int(row["turn_no"]),
-            generation_attempt=int(row["generation_attempt"]),
-            segments=tuple(TextSegment(x["segmentId"], x["text"]) for x in segments),
-            tts_client_id=row["tts_client_id"],
-            preset_id=row["preset_id"],
-            status=PresentationStatus(row["status"]),
-            attempts=int(row["attempts"]),
-            claim_version=int(row["claim_version"]),
-            created_at=row["created_at"],
-        )
 
     @staticmethod
     def _require_active_generation_claim(
@@ -3212,54 +2880,6 @@ class PostgresChapterRunRepository:
             ) from error
 
 
-class PostgresPresentationRepository(PostgresChapterRunRepository):
-    """Presentation-only PostgreSQL adapter; never constructs or loads content."""
-
-    def __init__(self, engine: sa.Engine) -> None:
-        self._engine = engine
-
-    def load_presentation_context(self, run_id: str) -> PresentationRunContext:
-        with self._engine.begin() as conn:
-            header = conn.execute(
-                sa.select(
-                    schema.quest_playthroughs.c.user_id,
-                    schema.quest_playthroughs.c.character_uid,
-                    schema.chapter_runs.c.voice_set,
-                    schema.chapter_runs.c.opening_dialogue,
-                )
-                .select_from(
-                    schema.chapter_runs.join(
-                        schema.quest_playthroughs,
-                        schema.quest_playthroughs.c.id
-                        == schema.chapter_runs.c.playthrough_id,
-                    )
-                )
-                .where(schema.chapter_runs.c.id == run_id)
-            ).one_or_none()
-            if header is None:
-                raise UnknownRun(f"unknown run: {run_id}")
-            turns = conn.execute(
-                sa.select(
-                    schema.dialogue_turns.c.user_message,
-                    schema.dialogue_turns.c.character_dialogue,
-                )
-                .where(schema.dialogue_turns.c.run_id == run_id)
-                .order_by(schema.dialogue_turns.c.turn_no)
-            ).all()
-        transcript: list[dict[str, str]] = []
-        if header.opening_dialogue:
-            transcript.append({"role": "character", "text": header.opening_dialogue})
-        for turn in turns:
-            transcript.append({"role": "user", "text": turn.user_message})
-            transcript.append({"role": "character", "text": turn.character_dialogue})
-        return PresentationRunContext(
-            character_uid=header.character_uid,
-            user_id=header.user_id,
-            voice_set=header.voice_set,
-            transcript=tuple(transcript),
-        )
-
-
 class _Header:
     """Thin wrapper around one `_header_query()` row."""
 
@@ -3295,6 +2915,5 @@ class PostgresTerminalDeliveryRepository(PostgresChapterRunRepository):
 
 __all__ = [
     "PostgresChapterRunRepository",
-    "PostgresPresentationRepository",
     "PostgresTerminalDeliveryRepository",
 ]

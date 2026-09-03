@@ -688,7 +688,6 @@ def internal_operations() -> dict[str, object]:
         "generation": _serialize_queue_snapshot(snapshot.generation),
         "assessment": _serialize_queue_snapshot(snapshot.assessment),
         "assessmentBacklogDepth": snapshot.assessment_backlog_depth,
-        "presentation": _serialize_queue_snapshot(snapshot.presentation),
         "generationModes": {
             "worker": snapshot.generation_worker,
             "inline": snapshot.generation_inline,
@@ -950,7 +949,7 @@ def send_message(
     summary="일반 대화 발화 접수 및 실시간 출력 스트리밍",
     description=(
         "fetch-compatible POST로 대화 발화를 접수하고 accepted, draft_delta, "
-        "draft_reset, sentence, audio, video, output_ready 또는 failed SSE를 전달한다. "
+        "draft_reset, sentence, output_ready 또는 failed SSE를 전달한다. "
         "연결이 끊기면 GET /events와 숫자형 Last-Event-ID로 durable 결과를 복구한다."
     ),
 )

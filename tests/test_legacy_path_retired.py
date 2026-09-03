@@ -15,7 +15,6 @@ PRODUCTION_ROOTS = (
     "assessment_worker.loop",
     "chat_generation_worker.__main__",
     "chat_generation_worker.dialogue",
-    "presentation_worker.__main__",
 )
 RETIRED_MODULES = (
     "adapters.content.pg_source",

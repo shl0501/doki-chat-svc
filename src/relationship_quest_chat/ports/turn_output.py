@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol
 from uuid import UUID
@@ -17,11 +17,6 @@ from relationship_quest_chat.domain.turn_output import (
 @dataclass(frozen=True, slots=True)
 class AudioResult:
     audio_ref: str
-
-
-@dataclass(frozen=True, slots=True)
-class VideoResult:
-    video_ref: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -104,16 +99,3 @@ class TextGenerator(Protocol):
 
 class TtsClient(Protocol):
     def speak(self, utterance: TtsUtterance) -> AudioResult: ...
-
-
-class MediaClient(Protocol):
-    def render_turn(
-        self,
-        run_id: str,
-        turn_no: int,
-        preset_id: str,
-        character_text: str,
-        *,
-        history: tuple[Mapping[str, str], ...] = (),
-        idempotency_key: str | None = None,
-    ) -> VideoResult: ...

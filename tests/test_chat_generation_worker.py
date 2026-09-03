@@ -1303,7 +1303,7 @@ def test_worker_emits_one_bounded_publish_failure_per_job(
     assert "draft publisher unavailable" not in caplog.text
 
 
-def test_generation_worker_commits_text_without_presentation_side_effects() -> None:
+def test_generation_worker_commits_text_without_media_side_effects() -> None:
     repository = _repository_with_job()
     first_tts = threading.Event()
 
@@ -1386,10 +1386,10 @@ def test_generation_worker_does_not_start_media() -> None:
     assert [job.turn_no for job in jobs] == [1]
 
 
-def test_worker_persists_ready_text_and_presentation_outbox(
+def test_worker_persists_ready_text_atomically(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """Fresh worker jobs stop at atomic text READY and enqueue presentation."""
+    """Fresh worker jobs stop at atomic text READY with no media outbox."""
     caplog.set_level("INFO")
     repository = _repository_with_job()
 
@@ -1402,12 +1402,13 @@ def test_worker_persists_ready_text_and_presentation_outbox(
     assert claimed == 1
     assert ready.event_type == "output_ready"
     assert ready.payload["segments"]
-    assert len(repository.claim_presentation_jobs(batch=1, lease_seconds=30)) == 1
     types = [event.event_type for event in events]
     assert types[0] == "accepted"
     assert types[1:3] == ["sentence", "sentence"]
     assert types[-1] == "output_ready"
     assert "audio" not in types and "video" not in types
+    assert [e.event_type for e in events if e.event_type in {"audio", "video"}] == []
+    assert not hasattr(repository, "claim_presentation_jobs")
     operational = _operational_payloads(caplog)
     assert [
         payload["event"]
@@ -1426,8 +1427,8 @@ def test_worker_persists_ready_text_and_presentation_outbox(
     assert "둘째 문장" not in serialized
 
 
-def test_worker_speaks_streamed_sentences_without_finishing_presentation() -> None:
-    """worker는 스트리밍 문장을 발화하되 turn_outputs/audio/video를 만들지 않는다."""
+def test_worker_speaks_streamed_sentences_without_durable_media_events() -> None:
+    """worker는 스트리밍 문장을 발화하되 audio/video event를 만들지 않는다."""
     repository = _repository_with_job()
     tts = FakeTts("audio")
 
@@ -1818,7 +1819,7 @@ def test_worker_logs_a_stale_terminal_write_without_crashing_run_once(
 
 
 def test_worker_projects_canonical_turn_and_enqueues_its_assessment_before_ready_output() -> None:
-    """Catch presentation readiness that bypasses the canonical transcript and assessor outbox."""
+    """Catch readiness that bypasses the canonical transcript and assessor outbox."""
     repository = _repository_with_job()
 
     GenerationWorker(
@@ -2032,7 +2033,7 @@ def test_projection_uses_the_worker_loaded_state_version_for_its_cas() -> None:
 
 
 def test_stale_worker_cannot_resume_a_committed_job_after_reclaim() -> None:
-    """Catch stale claims returning committed text and repeating presentation work."""
+    """Catch stale claims returning committed text and repeating committed work."""
     clock = FakeClock()
     repository = _repository_with_job(clock=clock)
     stale = repository.claim_generation_jobs(batch=1, lease_seconds=30)[0]

@@ -18,7 +18,6 @@ from relationship_quest_chat.application.generation_failure import (
 )
 from relationship_quest_chat.application.run_support import (
     CHAPTER_OPENING_LINE,
-    chapter_session_history,  # noqa: F401 - re-exported for tests.test_outbound_internal_vod
 )
 from relationship_quest_chat.application.safety import (
     DEFAULT_SAFETY_POLICY,

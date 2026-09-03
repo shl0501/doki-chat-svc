@@ -8,7 +8,6 @@ from types import SimpleNamespace
 import pytest
 
 from relationship_quest_chat.adapters.http.inline_capacity import InlineGenerationCapacity
-from relationship_quest_chat.adapters.outbound.tts import TtsHttpError
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.application.errors import GenerationCapacityExceeded
 from relationship_quest_chat.application.inline_generation import (
@@ -20,14 +19,11 @@ from relationship_quest_chat.domain.turn_output import (
     GenerationExecutionMode,
     GenerationJob,
     GenerationStatus,
-    PresentationJob,
-    PresentationStatus,
     TextSegment,
     TurnOutputEvent,
 )
 from relationship_quest_chat.operations.events import emit_operational_event
 from relationship_quest_chat.ports.chapter_run_repository import MAX_PENDING_ASSESSMENTS
-from relationship_quest_chat.presentation_worker.loop import PresentationWorker
 from tests.content_contracts import ACTIVE_CH1_UID, ACTIVE_CHARACTER_UID
 from tests.test_application_services import application_services
 
@@ -548,98 +544,6 @@ def test_inline_success_emits_provider_commit_and_mode_lifecycle(
         x["event"] == "generation.completed" and x["executionMode"] == "inline" for x in payloads
     )
     for private in ("private user message", "private draft", "private committed dialogue"):
-        assert private not in caplog.text
-
-
-def test_presentation_recovery_retry_and_permanent_failure_are_distinct(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    class Repo:
-        def __init__(self):
-            self.recovered = 2
-
-        def recover_expired_presentation_leases(self):
-            return self.recovered
-
-        def claim_presentation_jobs(self, **_kwargs):
-            return ()
-
-    async def scenario() -> None:
-        await PresentationWorker(Repo(), tts=object(), media=object()).run_once()
-
-    with caplog.at_level(logging.INFO):
-        asyncio.run(asyncio.wait_for(scenario(), timeout=5))
-    assert any(
-        x["event"] == "presentation.lease_recovered" and x["recovered"] == 2
-        for x in _payloads(caplog)
-    )
-
-
-def test_presentation_retry_and_permanent_fallback_emit_no_payload_text(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    class Repo:
-        def __init__(self):
-            self.failed = []
-
-        def load_presentation_context(self, _run_id):
-            return SimpleNamespace(
-                character_uid=ACTIVE_CHARACTER_UID,
-                user_id="user",
-                voice_set="1-ai",
-                transcript=(),
-            )
-
-        def renew_presentation_lease(self, *_args, **_kwargs):
-            return None
-
-        def complete_presentation(self, *_args, **_kwargs):
-            return ()
-
-        def fail_presentation_job(self, *_args, **kwargs):
-            self.failed.append(kwargs)
-
-    class TransientTts:
-        def speak(self, _utterance):
-            raise TtsHttpError("private provider body", status_code=429, retryable=True)
-
-    class PermanentTts:
-        def speak(self, _utterance):
-            raise TtsHttpError("private permanent body", status_code=400, retryable=False)
-
-    class Media:
-        def render_turn(self, *_args, **_kwargs):
-            return SimpleNamespace(video_ref="video")
-
-    job = PresentationJob(
-        "job",
-        "run",
-        1,
-        1,
-        (TextSegment("segment", "private committed dialogue"),),
-        "channel",
-        None,
-        PresentationStatus.RUNNING,
-        1,
-        1,
-    )
-
-    async def scenario() -> None:
-        await PresentationWorker(Repo(), tts=TransientTts(), media=Media())._process(job)
-        await PresentationWorker(Repo(), tts=PermanentTts(), media=Media())._process(job)
-
-    with caplog.at_level(logging.INFO):
-        asyncio.run(asyncio.wait_for(scenario(), timeout=5))
-    payloads = _payloads(caplog)
-    assert any(x["event"] == "presentation.retry" for x in payloads)
-    assert any(
-        x["event"] == "presentation.failed" and x["failureKind"] == "permanent" for x in payloads
-    )
-    for private in (
-        "private provider body",
-        "private permanent body",
-        "private committed dialogue",
-    ):
         assert private not in caplog.text
 
 

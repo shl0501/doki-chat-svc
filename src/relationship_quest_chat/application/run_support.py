@@ -103,9 +103,8 @@ def chapter_session_history(
 ) -> tuple[dict[str, str], ...]:
     """This chapter run's dialogue so far, excluding the new character line.
 
-    vod-svc gets that line separately as `text` (full turn, not sentence-split).
-    Turn 0 presentation therefore omits the opening itself; later turns start with
-    the opening character line.
+    Turn 0 therefore omits the opening itself; later turns start with the opening
+    character line.
     """
 
     messages: list[dict[str, str]] = []

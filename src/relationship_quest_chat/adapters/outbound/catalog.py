@@ -46,16 +46,6 @@ TTS_DELIVER_UTTERANCE = OutboundInternalApi(
     wired=True,
 )
 
-VOD_RENDER = OutboundInternalApi(
-    service="vod-svc",
-    operation="render",
-    method="POST",
-    path="/v1/render",
-    request_fields=("history", "text"),
-    response_fields=("videoUrl",),
-    wired=True,
-)
-
 # api-svc (platform api) — `app/api/routes/internal_chat_stream.py`
 # `POST /internal/chat-stream/turns/terminal`: chat-terminal-delivery-worker pushes one
 # durable terminal generation event (output_ready / failed) so the platform ledger is
@@ -84,6 +74,5 @@ API_SVC_APPLY_TERMINAL = OutboundInternalApi(
 
 OUTBOUND_INTERNAL_APIS: tuple[OutboundInternalApi, ...] = (
     TTS_DELIVER_UTTERANCE,
-    VOD_RENDER,
     API_SVC_APPLY_TERMINAL,
 )
