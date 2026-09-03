@@ -94,6 +94,7 @@ class UidRunStore(RunStore):
         voice_set: str | None = None,
         user_display_name: str | None = None,
         opening_line: str | None = None,
+        background: str | None = None,
     ) -> dict[str, object]:
         return self._journey.create(
             character_uid=character_uid,
@@ -106,6 +107,7 @@ class UidRunStore(RunStore):
             voice_set=voice_set,
             user_display_name=user_display_name,
             opening_line=opening_line,
+            background=background,
         )
 
     def character_journey(
@@ -128,6 +130,7 @@ class UidRunStore(RunStore):
         voice_set: str | None = None,
         user_display_name: str | None = None,
         opening_line: str | None = None,
+        background: str | None = None,
     ) -> dict[str, object]:
         return self._journey.resume_or_create_session(
             character_uid,
@@ -139,6 +142,7 @@ class UidRunStore(RunStore):
             voice_set=voice_set,
             user_display_name=user_display_name,
             opening_line=opening_line,
+            background=background,
         )
 
     def carryover_options(

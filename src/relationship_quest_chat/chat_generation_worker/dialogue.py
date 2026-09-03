@@ -299,12 +299,14 @@ class PipelineTextGenerator:
             ref.chapter_version_id,
             ref.generation_profile_version_id,
             tuple(archive.digest for archive in archives),
+            persisted.background,
         )
         pipeline = self._pipelines.get(key)
         if pipeline is None:
             pipeline = self._pipeline_factory.make(
                 content=content,
                 prior_archives=archives,
+                background=persisted.background,
             )
             self._pipelines[key] = pipeline
         return pipeline

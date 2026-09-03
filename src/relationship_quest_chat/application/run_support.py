@@ -241,6 +241,38 @@ def lineage_chain(rec: RunRecord) -> tuple[ChapterDialogueArchive, ...]:
     return (*rec.prior_archives, rec.pass_archive)
 
 
+def close_without_settlement(handle: Any, rec: RunRecord) -> RunRecord:
+    """정산 없이 run을 닫고 계보 archive까지 확정한다 — 통화 끊기 한 곳.
+
+    두 호출자가 같은 전이를 쓴다: 사용자가 명시적으로 끊는 `ChapterEnd.end`와, 다음
+    접속이 남아 있던 ACTIVE 통화를 먼저 정리하는 journey의 자동 닫기. 손으로 두 벌을
+    적으면 한쪽만 archive를 갱신하는 식으로 갈라진다.
+
+    이미 COMPLETED면 저장소를 다시 쓰지 않는다(멱등). 닫힌 run의 `pass_archive`는
+    이 시점에 다시 투영한다 — 통화는 정산이 아니라 **실제로 오간 일반 턴**이 계보에
+    들어가고, 한 턴도 없이 끊긴 통화는 아무것도 남기지 않는다.
+    """
+
+    from relationship_quest_chat.application.assessment_input import lineage_archive_of
+
+    before = rec.snapshot
+    ended = handle._runtime.end_without_settlement(before)
+    if ended is not before:
+        rec.state_version = handle._repository.record_completion(
+            rec.run_id,
+            expected_state_version=rec.state_version,
+            before=before,
+            after=ended,
+            client_message_id=None,
+            complete_playthrough=False,
+        )
+        rec.snapshot = ended
+    rec.pass_archive = lineage_archive_of(
+        rec.snapshot, rec.quest_session_id, chapter_uid=rec.chapter_uid
+    )
+    return rec
+
+
 def stored_dialogue(snapshot: ChapterSnapshot, turn_no: int) -> str | None:
     """The character line committed for `turn_no`, normal turn or terminal turn.
 

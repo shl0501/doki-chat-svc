@@ -95,6 +95,7 @@ class _StubStore:
         voice_set: str | None = None,
         user_display_name: str | None = None,
         opening_line: str | None = None,
+        background: str | None = None,
     ) -> dict[str, Any]:
         self.create_calls.append(
             {
@@ -103,6 +104,7 @@ class _StubStore:
                 "meeting_context": meeting_context,
                 "carryover_from_run_id": carryover_from_run_id,
                 "voice_set": voice_set,
+                "background": background,
             }
         )
         self.user_ids.append(user_id)
@@ -186,6 +188,7 @@ class _StubStore:
         voice_set: str | None = None,
         user_display_name: str | None = None,
         opening_line: str | None = None,
+        background: str | None = None,
     ) -> dict[str, Any]:
         self.session_calls.append(
             {
@@ -198,6 +201,7 @@ class _StubStore:
                 "voice_set": voice_set,
                 "user_display_name": user_display_name,
                 "opening_line": opening_line,
+                "background": background,
             }
         )
         return {"runId": "run_journey"}
@@ -541,6 +545,7 @@ def test_open_chapter_session_requires_and_passes_idempotency_key(monkeypatch) -
             "voice_set": None,
             "user_display_name": None,
             "opening_line": None,
+            "background": None,
         }
     ]
 
@@ -565,6 +570,7 @@ def test_create_run_passes_carryover_from_run_id_through(monkeypatch) -> None:
             "meeting_context": None,
             "carryover_from_run_id": "run_ch1_pass",
             "voice_set": None,
+            "background": None,
         }
     ]
 

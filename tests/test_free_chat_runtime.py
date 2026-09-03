@@ -111,5 +111,40 @@ def test_pipeline_factory_builds_a_free_chat_pipeline_without_assessor(monkeypat
 
 
 def test_free_chat_turn_routes_nothing_and_enqueues_no_assessment() -> None:
-    """Task 9의 통화 playthrough 헬퍼가 생긴 뒤 활성화한다."""
-    pytest.skip("enabled in Task 9")
+    """통화 턴은 종단 라우팅도 assessment 적재도 하지 않는다.
+
+    고백 문장을 그대로 보내도 게이트 없는 챕터에는 판정할 terminal action이 없으므로
+    일반 턴으로 커밋되고(`NORMAL_CHAT`), 정산도 outbox 잡도 생기지 않는다.
+    """
+
+    from tests.support.free_chat_journey import (
+        completed_park_sera_playthrough,
+        free_chat_store,
+    )
+    from tests.test_poc_live_generation import ScriptedPipeline, StubDialogue
+
+    user_id = "oauth-user"
+    store = free_chat_store()
+    completed_park_sera_playthrough(store, user_id)
+    store._pipeline_factory.pipeline = ScriptedPipeline(
+        dialogue_script=[StubDialogue("응, 나도 그래.")]
+    )
+    run = store.resume_or_create_session(
+        PARK_SERA_CHARACTER_UID,
+        PARK_SERA_VIDEO_CALL_UID,
+        user_id=user_id,
+        idempotency_key="call-1",
+        background="CLUB",
+    )
+
+    dto = store.send_message(
+        run["runId"], "사귀자, 우리 진짜 사귀는 거지?", user_id=user_id
+    )
+
+    assert dto["debug"]["route"] == "NORMAL_CHAT"
+    assert dto["settlement"] is None
+    assert dto["chapter"]["status"] == "ACTIVE"
+    # outbox에 잡이 하나도 안 실린다 — 통화에는 평가할 계약 자체가 없다.
+    # (스냅샷의 `pendingAssessmentTurns`는 "아직 project되지 않은 턴"이라 통화에서는
+    #  영원히 남지만, 게이트가 없어 그 커서를 기다리는 barrier도 없다.)
+    assert store._repository.pending_assessment_count(run["runId"]) == 0

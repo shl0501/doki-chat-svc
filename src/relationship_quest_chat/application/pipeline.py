@@ -47,6 +47,9 @@ class PipelineFactory:
         *,
         content: RunContentBundle,
         prior_archives: tuple[ChapterDialogueArchive, ...],
+        # 이 run이 pin한 배경. 배경마다 장면 자산이 다르므로 프롬프트 자산을 여기서
+        # 고른다 — 배경을 쓰지 않는 챕터는 정의가 pin한 기본 자산 그대로다.
+        background: str | None = None,
     ) -> ChapterModelPipeline:
         chapter = content.chapter
         generation = content.generation
@@ -90,7 +93,7 @@ class PipelineFactory:
             user_final_client=clients.user_final,
             user_final_model_config_version=clients.user_final_model_config_version,
             contract=chapter.contract,
-            assets=chapter.assets,
+            assets=chapter.assets_for(background),
             prompt_compiler=compiler,
             assessment_validator=assessment_validator,
             r5_context=R5SplitGenerationContext(

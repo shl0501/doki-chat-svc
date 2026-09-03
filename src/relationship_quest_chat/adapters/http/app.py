@@ -294,6 +294,8 @@ class CreateRunBody(BaseModel):
         default=None, alias="userDisplayName", max_length=64
     )
     opening_line: str | None = Field(default=None, alias="openingLine", max_length=300)
+    #: 통화가 pin하는 배경 키. 게이트 없는 챕터에서만 받는다.
+    background: str | None = Field(default=None, max_length=64)
 
     model_config = ConfigDict(populate_by_name=True)
 
@@ -448,6 +450,8 @@ class OpenChapterSessionBody(BaseModel):
     #: 단계마다 다른 말로 열려면 플랫폼이 정해 보내야 한다 — 이 서비스는
     #: 어느 캐릭터의 몇 단계인지에 따른 연출을 알지 못한다.
     openingLine: str | None = Field(default=None, max_length=300)
+    #: 통화가 pin하는 배경 키. 게이트 없는 챕터에서만 받는다.
+    background: str | None = Field(default=None, max_length=64)
 
 
 def _error(
@@ -739,6 +743,7 @@ def create_run(body: CreateRunBody, x_user_id: str | None = Header(default=None)
         voice_set=body.voice_set,
         user_display_name=body.user_display_name,
         opening_line=body.opening_line,
+        background=body.background,
     )
 
 
@@ -815,6 +820,7 @@ def open_chapter_session(
         voice_set=body.voiceSet,
         user_display_name=body.userDisplayName,
         opening_line=body.openingLine,
+        background=body.background,
     )
 
 
