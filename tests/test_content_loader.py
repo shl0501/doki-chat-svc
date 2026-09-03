@@ -621,6 +621,21 @@ def test_rejects_a_chapter_mode_bundle_that_overrides_the_turn_block(tmp_path: P
         validate_tree(load_data_tree(data_dir))
 
 
+def test_rejects_a_chapter_mode_bundle_that_overrides_the_opening_block(tmp_path: Path) -> None:
+    """openingBlock도 turnBlock과 같은 규칙이다 — 컴파일러가 mode가 아니라 유무로
+    분기하므로 CHAPTER 번들에 실리면 frame의 세션 오프닝 블록이 조용히 대체된다."""
+
+    data_dir = _real_tree_copy(tmp_path)
+    free_chat = _load_json(data_dir / "split_prompt_bundles" / f"{_VIDEO_CALL_BUNDLE}.json")
+    path = data_dir / "split_prompt_bundles" / "park-sera-date-hotel-lounge-r9.json"
+    payload = _load_json(path)
+    payload["dialogue"]["openingBlock"] = free_chat["dialogue"]["openingBlock"]
+    write_json(path, payload)
+
+    with pytest.raises(ContentLoadError, match="turn block overrides are FREE_CHAT only"):
+        validate_tree(load_data_tree(data_dir))
+
+
 def test_rejects_an_active_quest_whose_trailing_chapter_still_has_a_gate(
     tmp_path: Path,
 ) -> None:

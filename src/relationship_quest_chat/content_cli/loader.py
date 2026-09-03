@@ -520,10 +520,11 @@ def _validate_quest(
             raise ContentLoadError(
                 f"FREE_CHAT bundle {bundle.revision} needs dialogue.turnBlock and openingBlock"
             )
-        if (
-            chapter_definition.mode is ChapterMode.CHAPTER
-            and bundle.dialogue.turn_block is not None
+        if chapter_definition.mode is ChapterMode.CHAPTER and (
+            bundle.dialogue.turn_block is not None or bundle.dialogue.opening_block is not None
         ):
+            # 컴파일러는 두 필드를 mode가 아니라 유무로 분기한다(`split_writer`) —
+            # CHAPTER 번들에 하나라도 실리면 frame 블록이 조용히 대체되므로 여기서 막는다.
             raise ContentLoadError(
                 f"bundle {bundle.revision} turn block overrides are FREE_CHAT only"
             )
