@@ -101,23 +101,31 @@ def _content_repository(repository):
     return getattr(repository, "content_repository", None) or _compiled_repository()
 
 
-def chapter_content(repository, chapter_uid: UUID) -> RunContentBundle:
+def chapter_content(
+    repository, chapter_uid: UUID, *, release_id: str | None = None
+) -> RunContentBundle:
     return _content_repository(repository).run_content(
         character_uid=PARK_SERA_CHARACTER_UID,
         chapter_uid=chapter_uid,
+        release_id=release_id,
     )
 
 
-def gated_content(repository, chapter_uid: UUID = PARK_SERA_CH1_UID) -> RunContentBundle:
+def gated_content(
+    repository,
+    chapter_uid: UUID = PARK_SERA_CH1_UID,
+    *,
+    release_id: str | None = None,
+) -> RunContentBundle:
     """gate_table이 있는(= 기존 규칙이 그대로 걸리는) 박세라 챕터 콘텐츠."""
 
-    return chapter_content(repository, chapter_uid)
+    return chapter_content(repository, chapter_uid, release_id=release_id)
 
 
-def free_chat_content(repository) -> RunContentBundle:
+def free_chat_content(repository, *, release_id: str | None = None) -> RunContentBundle:
     """gate_table이 없는 통화 챕터 콘텐츠 — 저장소 분기의 판별자다."""
 
-    return chapter_content(repository, PARK_SERA_VIDEO_CALL_UID)
+    return chapter_content(repository, PARK_SERA_VIDEO_CALL_UID, release_id=release_id)
 
 
 def _start(run_id: str, content: RunContentBundle):
@@ -169,19 +177,26 @@ def completed_playthrough(
     *,
     user_id: str = "u1",
     release_id: str | None = None,
+    content: RunContentBundle | None = None,
     playthrough_id: str = "pt_completed",
     run_id: str = "run_ch1_pass",
 ) -> str:
     """PASS로 완주한 COMPLETED playthrough 하나를 만들고 그 id를 돌려준다.
 
-    `release_id`를 주면 playthrough가 그 릴리스에 고정된다 — 통화 run이 **다른** 릴리스로도
-    붙을 수 있는지 보는 테스트가 쓴다. `AggregateVersionRef`의 release_id만 바꾸므로
-    typed aggregate(=`validate_run_content_bundle`이 보는 것)는 그대로다.
+    콘텐츠를 고르는 방법은 두 가지다.
+
+    - `content=`: 이 번들로 ch1 run을 연다. **실제로 발행된 다른 릴리스**를 쓰는 PG
+      테스트가 이 경로를 쓴다(`_insert_content_snapshot`의 exact-selection이 통과해야 하므로
+      ref를 손으로 조작할 수 없다).
+    - `release_id=`: `AggregateVersionRef.release_id`만 갈아끼운다. typed aggregate는
+      그대로이므로 `validate_run_content_bundle`은 통과하고 playthrough만 그 릴리스에
+      고정된다 — 릴리스를 두 개 발행할 필요가 없는 in-memory 테스트용이다.
     """
 
-    content = gated_content(repository, PARK_SERA_CH1_UID)
-    if release_id is not None:
-        content = replace(content, ref=replace(content.ref, release_id=release_id))
+    if content is None:
+        content = gated_content(repository, PARK_SERA_CH1_UID)
+        if release_id is not None:
+            content = replace(content, ref=replace(content.ref, release_id=release_id))
 
     snapshot = new_run(
         repository,
