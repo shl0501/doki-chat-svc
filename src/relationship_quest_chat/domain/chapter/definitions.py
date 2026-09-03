@@ -17,6 +17,7 @@ from typing import Any
 
 from relationship_quest_chat.domain.chapter.contract import (
     ChapterContract,
+    ChapterMode,  # re-export
     GateTable,
     PhaseGate,
     TerminalActionType,
@@ -47,6 +48,8 @@ _DISPLAY_FIELDS = frozenset({"title", "goalSummary", "inputHint", "kernelReady"}
 _SCENE_FIELDS = frozenset(
     {"sceneKey", "chapterAssetRevision", "activityRevision", "meetingContexts"}
 )
+#: FREE_CHAT only. CHAPTER definitions must not declare it.
+_SCENE_OPTIONAL = frozenset({"backgrounds"})
 _RUNTIME_FIELDS = frozenset(
     {
         "entryStage",
@@ -60,6 +63,8 @@ _RUNTIME_FIELDS = frozenset(
         "metricCatalogVersion",
     }
 )
+#: Optional across both modes. Absent means `ChapterMode.CHAPTER`.
+_RUNTIME_OPTIONAL = frozenset({"mode"})
 _STATE_FIELDS = frozenset({"familiarity", "trust", "comfort", "attraction"})
 _TERMINAL_FIELDS = frozenset({"type", "routerStrategy", "routerVersion", "activityRevision"})
 _GATE_FIELDS = frozenset(
@@ -103,12 +108,20 @@ class ChapterScene:
     chapter_asset_revision: str
     activity_revision: str | None
     meeting_contexts: tuple[tuple[str, str], ...]
+    #: FREE_CHAT only. Background key → chapter asset revision. `()` in CHAPTER mode.
+    backgrounds: tuple[tuple[str, str], ...] = ()
 
     def meeting_context_fact(self, context: str) -> str:
         try:
             return dict(self.meeting_contexts)[context]
         except KeyError as exc:
             raise ChapterDefinitionError(f"unsupported meeting context: {context}") from exc
+
+    def background_asset_revision(self, key: str) -> str:
+        try:
+            return dict(self.backgrounds)[key]
+        except KeyError as exc:
+            raise ChapterDefinitionError(f"unsupported background: {key}") from exc
 
 
 @dataclass(frozen=True, slots=True)
@@ -145,16 +158,17 @@ class ChapterDefinition:
     scene: ChapterScene
     entry_stage: Stage
     target_stage: Stage | None
-    turn_limit: int
+    turn_limit: int | None
     initial_state: RelationshipState
     dialogue_policy_id: str
-    terminal: TerminalDefinition
-    gate: GateDefinition
+    terminal: TerminalDefinition | None
+    gate: GateDefinition | None
     completion_events: tuple[str, ...]
-    settlement_rule_set_version: str
-    metric_catalog_version: str
+    settlement_rule_set_version: str | None
+    metric_catalog_version: str | None
     split_prompt_bundle_revision: str
     source_digest: str
+    mode: ChapterMode = ChapterMode.CHAPTER
 
     def to_contract(
         self,
@@ -164,23 +178,17 @@ class ChapterDefinition:
     ) -> ChapterContract:
         topic_activity = (
             _topic_activity(self.gate.prerequisite_activity_revision)
-            if self.gate.prerequisite_activity_revision is not None
+            if self.gate is not None and self.gate.prerequisite_activity_revision is not None
             else None
         )
         objective_activity = (
             _objective_activity(self.terminal.activity_revision)
-            if self.terminal.activity_revision is not None
+            if self.terminal is not None and self.terminal.activity_revision is not None
             else None
         )
-        return ChapterContract(
-            chapter_key=self.chapter_key,
-            scene_key=self.scene.scene_key,
-            entry_stage=self.entry_stage,
-            turn_limit=self.turn_limit,
-            starting_relationship_canon=starting_relationship_canon,
-            dialogue_policy_id=self.dialogue_policy_id,
-            terminal_action=self.terminal.action_type,
-            gate_table=GateTable(
+        gate_table = None
+        if self.gate is not None:
+            gate_table = GateTable(
                 terminal_blockers=self.gate.terminal_blockers,
                 fail_blocker_code=self.gate.fail_blocker_code,
                 phase_gate=self.gate.phase_gate,
@@ -194,13 +202,23 @@ class ChapterDefinition:
                 no_proposal_failure_code=self.gate.no_proposal_failure_code,
                 pass_codes=self.gate.pass_codes,
                 pass_act=self.gate.pass_act,
-            ),
+            )
+        return ChapterContract(
+            chapter_key=self.chapter_key,
+            scene_key=self.scene.scene_key,
+            entry_stage=self.entry_stage,
+            turn_limit=self.turn_limit,
+            starting_relationship_canon=starting_relationship_canon,
+            dialogue_policy_id=self.dialogue_policy_id,
+            terminal_action=self.terminal.action_type if self.terminal is not None else None,
+            gate_table=gate_table,
             target_stage=self.target_stage,
             next_chapter_id=next_chapter_id,
             completion_events=self.completion_events,
             settlement_rule_set_version=self.settlement_rule_set_version,
             metric_catalog_version=self.metric_catalog_version,
             objective_activity=objective_activity,
+            mode=self.mode,
         )
 
 
@@ -217,7 +235,7 @@ def parse_chapter_definition(key: str, payload: dict[str, Any], digest: str) -> 
     scene = _object(payload["scene"], "scene")
     runtime = _object(payload["runtime"], "runtime")
     _exact(display, _DISPLAY_FIELDS, "display")
-    _exact(scene, _SCENE_FIELDS, "scene")
+    _exact(scene, _SCENE_FIELDS | {name for name in _SCENE_OPTIONAL if name in scene}, "scene")
     # Migration compatibility only: fixed beats and the retired turn budget are
     # accepted from already-published content documents but are intentionally
     # never parsed into the domain. No authored document declares either field
@@ -226,72 +244,91 @@ def parse_chapter_definition(key: str, payload: dict[str, Any], digest: str) -> 
     legacy_runtime_fields = {
         name for name in ("beats", "turnLimit") if name in runtime
     }
-    _exact(runtime, _RUNTIME_FIELDS | legacy_runtime_fields, "runtime")
-    state = _object(runtime["initialState"], "runtime.initialState")
-    terminal = _object(runtime["terminalAction"], "runtime.terminalAction")
-    gate = _object(runtime["gate"], "runtime.gate")
-    _exact(state, _STATE_FIELDS, "runtime.initialState")
-    _exact(terminal, _TERMINAL_FIELDS, "runtime.terminalAction")
-    _exact(gate, _GATE_FIELDS, "runtime.gate")
+    _exact(
+        runtime,
+        _RUNTIME_FIELDS
+        | legacy_runtime_fields
+        | {name for name in _RUNTIME_OPTIONAL if name in runtime},
+        "runtime",
+    )
 
+    mode = (
+        _enum(ChapterMode, runtime["mode"], "runtime.mode")
+        if "mode" in runtime
+        else ChapterMode.CHAPTER
+    )
+    backgrounds = (
+        _text_map(scene["backgrounds"], "scene.backgrounds") if "backgrounds" in scene else ()
+    )
     entry_stage = _enum(Stage, runtime["entryStage"], "runtime.entryStage")
     target_stage = _optional_enum(Stage, runtime["targetStage"], "runtime.targetStage")
-    strategy = _text(terminal["routerStrategy"], "runtime.terminalAction.routerStrategy")
-    if strategy not in _ROUTER_STRATEGIES:
-        raise ChapterDefinitionError(f"unsupported routerStrategy: {strategy}")
-    prerequisite_kind = _optional_enum(
-        TopicEventKind, gate["prerequisiteKind"], "runtime.gate.prerequisiteKind"
-    )
-    prerequisite_activity_revision = _optional_text(
-        gate["prerequisiteActivityRevision"],
-        "runtime.gate.prerequisiteActivityRevision",
-    )
-    if prerequisite_kind is None and prerequisite_activity_revision is not None:
-        raise ChapterDefinitionError("prerequisiteActivityRevision requires prerequisiteKind")
+    chapter_asset_revision = _text(scene["chapterAssetRevision"], "scene.chapterAssetRevision")
 
-    initial_state = RelationshipState(
-        stage=entry_stage,
-        familiarity=_non_negative_int(state["familiarity"], "initialState.familiarity"),
-        trust=_non_negative_int(state["trust"], "initialState.trust"),
-        comfort=_non_negative_int(state["comfort"], "initialState.comfort"),
-        attraction=_non_negative_int(state["attraction"], "initialState.attraction"),
-    )
-    chapter_key = _text(payload["chapterId"], "chapterId")
-    # 턴 예산은 코드가 소유하는 `CHAPTER_TURN_LIMIT`이다. 새 문서는
-    # `runtime.turnLimit`을 선언하지 않으며, 이미 발행된 옛 문서가 남긴 값은
-    # 읽지 않고 무시한다 — 발행본이 서빙 예산을 바꾸지 못한다.
-    return ChapterDefinition(
-        schema_version=CHAPTER_DEFINITION_SCHEMA_VERSION,
-        chapter_revision=revision,
-        chapter_key=chapter_key,
-        display=ChapterDisplay(
-            title=_text(display["title"], "display.title"),
-            goal_summary=_text(display["goalSummary"], "display.goalSummary"),
-            input_hint=_text(display["inputHint"], "display.inputHint"),
-            kernel_ready=_boolean(display["kernelReady"], "display.kernelReady"),
-        ),
-        scene=ChapterScene(
-            scene_key=_text(scene["sceneKey"], "scene.sceneKey"),
-            chapter_asset_revision=_text(
-                scene["chapterAssetRevision"], "scene.chapterAssetRevision"
-            ),
-            activity_revision=_optional_text(scene["activityRevision"], "scene.activityRevision"),
-            meeting_contexts=_text_map(scene["meetingContexts"], "scene.meetingContexts"),
-        ),
-        entry_stage=entry_stage,
-        target_stage=target_stage,
-        turn_limit=CHAPTER_TURN_LIMIT,
-        initial_state=initial_state,
-        dialogue_policy_id=_text(runtime["dialoguePolicyId"], "runtime.dialoguePolicyId"),
-        terminal=TerminalDefinition(
+    if mode is ChapterMode.FREE_CHAT:
+        for name in (
+            "initialState",
+            "terminalAction",
+            "gate",
+            "settlementRuleSetVersion",
+            "metricCatalogVersion",
+        ):
+            if runtime[name] is not None:
+                raise ChapterDefinitionError(f"FREE_CHAT requires runtime.{name} to be null")
+        if runtime["completionEvents"] != []:
+            raise ChapterDefinitionError("FREE_CHAT requires runtime.completionEvents to be empty")
+        if not backgrounds:
+            raise ChapterDefinitionError("FREE_CHAT requires scene.backgrounds")
+        if chapter_asset_revision not in dict(backgrounds).values():
+            raise ChapterDefinitionError(
+                "scene.chapterAssetRevision must be one of scene.backgrounds"
+            )
+        terminal_def: TerminalDefinition | None = None
+        gate_def: GateDefinition | None = None
+        initial_state = RelationshipState(stage=entry_stage)
+        turn_limit: int | None = None
+        settlement_rule_set_version: str | None = None
+        metric_catalog_version: str | None = None
+        completion_events: tuple[str, ...] = ()
+    else:
+        if backgrounds:
+            raise ChapterDefinitionError("scene.backgrounds is FREE_CHAT only")
+        state = _object(runtime["initialState"], "runtime.initialState")
+        terminal = _object(runtime["terminalAction"], "runtime.terminalAction")
+        gate = _object(runtime["gate"], "runtime.gate")
+        _exact(state, _STATE_FIELDS, "runtime.initialState")
+        _exact(terminal, _TERMINAL_FIELDS, "runtime.terminalAction")
+        _exact(gate, _GATE_FIELDS, "runtime.gate")
+
+        strategy = _text(terminal["routerStrategy"], "runtime.terminalAction.routerStrategy")
+        if strategy not in _ROUTER_STRATEGIES:
+            raise ChapterDefinitionError(f"unsupported routerStrategy: {strategy}")
+        prerequisite_kind = _optional_enum(
+            TopicEventKind, gate["prerequisiteKind"], "runtime.gate.prerequisiteKind"
+        )
+        prerequisite_activity_revision = _optional_text(
+            gate["prerequisiteActivityRevision"],
+            "runtime.gate.prerequisiteActivityRevision",
+        )
+        if prerequisite_kind is None and prerequisite_activity_revision is not None:
+            raise ChapterDefinitionError("prerequisiteActivityRevision requires prerequisiteKind")
+
+        initial_state = RelationshipState(
+            stage=entry_stage,
+            familiarity=_non_negative_int(state["familiarity"], "initialState.familiarity"),
+            trust=_non_negative_int(state["trust"], "initialState.trust"),
+            comfort=_non_negative_int(state["comfort"], "initialState.comfort"),
+            attraction=_non_negative_int(state["attraction"], "initialState.attraction"),
+        )
+        turn_limit = CHAPTER_TURN_LIMIT
+        terminal_def = TerminalDefinition(
             action_type=_enum(TerminalActionType, terminal["type"], "runtime.terminalAction.type"),
             router_strategy=strategy,
             router_version=_text(terminal["routerVersion"], "runtime.terminalAction.routerVersion"),
             activity_revision=_optional_text(
                 terminal["activityRevision"], "runtime.terminalAction.activityRevision"
             ),
-        ),
-        gate=GateDefinition(
+        )
+        gate_def = GateDefinition(
             terminal_blockers=frozenset(
                 _text_tuple(gate["terminalBlockers"], "runtime.gate.terminalBlockers")
             ),
@@ -321,18 +358,51 @@ def parse_chapter_definition(key: str, payload: dict[str, Any], digest: str) -> 
             ),
             pass_codes=_reason_code_tuple(gate["passCodes"], "runtime.gate.passCodes"),
             pass_act=_enum(ObjectiveAct, gate["passAct"], "runtime.gate.passAct"),
-        ),
-        completion_events=_text_tuple(runtime["completionEvents"], "runtime.completionEvents"),
-        settlement_rule_set_version=_text(
+        )
+        settlement_rule_set_version = _text(
             runtime["settlementRuleSetVersion"], "runtime.settlementRuleSetVersion"
-        ),
-        metric_catalog_version=_text(
+        )
+        metric_catalog_version = _text(
             runtime["metricCatalogVersion"], "runtime.metricCatalogVersion"
+        )
+        completion_events = _text_tuple(runtime["completionEvents"], "runtime.completionEvents")
+
+    chapter_key = _text(payload["chapterId"], "chapterId")
+    # 턴 예산은 코드가 소유하는 `CHAPTER_TURN_LIMIT`이다. 새 문서는
+    # `runtime.turnLimit`을 선언하지 않으며, 이미 발행된 옛 문서가 남긴 값은
+    # 읽지 않고 무시한다 — 발행본이 서빙 예산을 바꾸지 못한다.
+    return ChapterDefinition(
+        schema_version=CHAPTER_DEFINITION_SCHEMA_VERSION,
+        chapter_revision=revision,
+        chapter_key=chapter_key,
+        display=ChapterDisplay(
+            title=_text(display["title"], "display.title"),
+            goal_summary=_text(display["goalSummary"], "display.goalSummary"),
+            input_hint=_text(display["inputHint"], "display.inputHint"),
+            kernel_ready=_boolean(display["kernelReady"], "display.kernelReady"),
         ),
+        scene=ChapterScene(
+            scene_key=_text(scene["sceneKey"], "scene.sceneKey"),
+            chapter_asset_revision=chapter_asset_revision,
+            activity_revision=_optional_text(scene["activityRevision"], "scene.activityRevision"),
+            meeting_contexts=_text_map(scene["meetingContexts"], "scene.meetingContexts"),
+            backgrounds=backgrounds,
+        ),
+        entry_stage=entry_stage,
+        target_stage=target_stage,
+        turn_limit=turn_limit,
+        initial_state=initial_state,
+        dialogue_policy_id=_text(runtime["dialoguePolicyId"], "runtime.dialoguePolicyId"),
+        terminal=terminal_def,
+        gate=gate_def,
+        completion_events=completion_events,
+        settlement_rule_set_version=settlement_rule_set_version,
+        metric_catalog_version=metric_catalog_version,
         split_prompt_bundle_revision=_text(
             payload["splitPromptBundleRevision"], "splitPromptBundleRevision"
         ),
         source_digest=_text(digest, "digest"),
+        mode=mode,
     )
 
 
@@ -489,6 +559,7 @@ __all__ = [
     "ChapterDefinition",
     "ChapterDefinitionError",
     "ChapterDisplay",
+    "ChapterMode",
     "ChapterScene",
     "GateDefinition",
     "TerminalDefinition",

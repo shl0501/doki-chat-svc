@@ -16,6 +16,13 @@ class TerminalActionType(StrEnum):
     USER_CONFESS = "USER_CONFESS"
 
 
+class ChapterMode(StrEnum):
+    """어떤 값 조합의 부재가 허용되는지 정하는 저작 모드. 런타임은 읽지 않는다."""
+
+    CHAPTER = "CHAPTER"
+    FREE_CHAT = "FREE_CHAT"
+
+
 @dataclass(frozen=True, slots=True)
 class PhaseGate:
     max_proposal_turn: int
@@ -48,16 +55,16 @@ class ChapterContract:
     chapter_key: str
     scene_key: str
     entry_stage: Stage
-    turn_limit: int
+    turn_limit: int | None
     starting_relationship_canon: tuple[str, ...]
     dialogue_policy_id: str
-    terminal_action: TerminalActionType
-    gate_table: GateTable
+    terminal_action: TerminalActionType | None
+    gate_table: GateTable | None
     target_stage: Stage | None
     next_chapter_id: str | None
     completion_events: tuple[str, ...]
-    settlement_rule_set_version: str
-    metric_catalog_version: str
+    settlement_rule_set_version: str | None
+    metric_catalog_version: str | None
     # Which `ObjectiveActivity` (if any) this chapter's terminal action negotiates via
     # `ObjectiveEventLedger` (e.g. ch1's musical-outing proposal/accept pacing). `None`
     # means the chapter's terminal action (e.g. ch2's mutual-interest confirmation) has
@@ -66,6 +73,12 @@ class ChapterContract:
     # addition does not require updating pre-existing direct `ChapterContract(...)`
     # constructions.
     objective_activity: ObjectiveActivity | None = None
+    # Authoring mode that determined which fields above are allowed to be `None`.
+    # Runtime code never branches on this — it branches on the absent values
+    # themselves (`turn_limit is None`, `terminal_action is None`, `gate_table is
+    # None`). Defaulted to `CHAPTER` so pre-existing direct `ChapterContract(...)`
+    # constructions keep working.
+    mode: ChapterMode = ChapterMode.CHAPTER
 
 
 def first_meeting_contract(*, assets: ChapterPromptAssets | None = None) -> ChapterContract:
