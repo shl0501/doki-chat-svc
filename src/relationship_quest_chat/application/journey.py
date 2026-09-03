@@ -169,6 +169,7 @@ class JourneyService:
                     character_uid, chapter_uid, user_id=user_id, content=content
                 ):
                     raise BadRequest(CHAPTER_LOCKED)
+                self._hang_up_open_calls(character_uid, user_id=user_id)
                 quest_session_id = f"quest_{uuid.uuid4().hex[:12]}"
                 prior_archives = ()
                 creates_playthrough = True
@@ -247,6 +248,32 @@ class JourneyService:
         )
         self._handle._runs[run_id] = rec
         return self._query._dto(rec, character_dialogue=None, route=None, reaction=None)
+
+    def _hang_up_open_calls(self, character_uid: UUID, *, user_id: str) -> None:
+        """새 플레이스루를 시작하기 직전에 남아 있는 통화를 끊는다.
+
+        통화의 열린 run 가드는 playthrough 단위라, 완주한 playthrough에 열린 통화가
+        있어도 새 플레이스루(챕터 1 재시작)는 그대로 열린다 — 아무도 닫지 않으면 그
+        통화는 영원히 ACTIVE로 남아 사용자의 여정에 유령으로 걸린다. 접속이 늘 새
+        통화라는 규칙(`_create_free_chat`)과 같은 처방을 여기서도 쓴다.
+
+        게이트가 있는 run은 건드리지 않는다 — 정산 없이 닫을 수 없기 때문이다. 그런
+        run이 열려 있으면 애초에 새 플레이스루를 만드는 갈래에 오지 않는다.
+        """
+
+        completed = self._handle._repository.find_latest_completed_playthrough(
+            user_id=user_id, character_uid=character_uid
+        )
+        if completed is None:
+            return
+        for run in self._handle._repository.list_playthrough_runs(
+            playthrough_id=completed.playthrough_id, user_id=user_id
+        ):
+            if run.snapshot.status not in OPEN_STATUSES:
+                continue
+            if run.snapshot.contract.gate_table is not None:
+                continue
+            close_without_settlement(self._handle, self._handle.sync(run))
 
     def _is_free_chat(self, character_uid: UUID, chapter_uid: UUID) -> bool:
         """이 챕터가 게이트 없는 자유 대화인지 — 카탈로그의 턴 예산 부재로 판정한다."""

@@ -11,6 +11,7 @@ from relationship_quest_chat.application.errors import (
 )
 from relationship_quest_chat.ports.chapter_run_repository import OpenRunExists
 from tests.free_chat_contracts import (
+    PARK_SERA_CH1_UID,
     PARK_SERA_CH3_UID,
     PARK_SERA_CHARACTER_UID,
     PARK_SERA_VIDEO_CALL_UID,
@@ -202,3 +203,35 @@ def test_third_chapter_pass_still_completes_the_playthrough_and_names_no_next_ch
         if item["chapterUid"] == str(PARK_SERA_VIDEO_CALL_UID)
     )
     assert call["status"] == "AVAILABLE" and call["activeRunId"] is None
+
+
+def test_starting_a_replay_hangs_up_the_open_call() -> None:
+    """새 플레이스루를 시작하면 열려 있던 통화가 먼저 끊긴다.
+
+    통화의 열린 run 가드는 playthrough 단위라, 완주한 playthrough의 통화는 ch1
+    재시작을 막지 않는다 — 아무도 닫지 않으면 그 통화는 영원히 ACTIVE로 남는다.
+    """
+
+    store = free_chat_store()
+    completed = completed_park_sera_playthrough(store, U)
+    store._pipeline_factory.pipeline = ScriptedPipeline(
+        dialogue_script=[StubDialogue(f"세라 {index}") for index in range(10)]
+    )
+    call = _call(store, "call1", turns=1)
+
+    replay = store.create(
+        character_uid=PARK_SERA_CHARACTER_UID,
+        chapter_uid=PARK_SERA_CH1_UID,
+        user_id=U,
+    )
+    assert replay["runId"] != call["runId"]
+    assert store.get(call["runId"], user_id=U)["chapter"]["status"] == "COMPLETED"
+
+    # 끊긴 통화의 전사는 그대로 계보에 들어간다 — 다음 통화가 이어받는다.
+    next_call = _call(store, "call2", turns=1)
+    chain = store._pipeline_factory.pipeline.dialogue_prompt_inputs[
+        -1
+    ].prior_chapter_transcripts
+    assert chain[-1].run_id == call["runId"]
+    assert next_call["runId"] not in {call["runId"], replay["runId"]}
+    assert completed
