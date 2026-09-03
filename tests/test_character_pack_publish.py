@@ -60,7 +60,8 @@ def test_character_pack_publish_adds_uid_owned_aggregate_membership(
     )
 
     assert second.release_created is True
-    assert (second.characters, second.chapters) == (6, 18)
+    # 박세라 FREE_CHAT 영상통화 챕터가 4번째로 붙어 기존 챕터가 15→16이다.
+    assert (second.characters, second.chapters) == (6, 19)
     assert verify(data_dir=expanded, engine=pg_content_clean) == ()
     with pg_content_clean.connect() as conn:
         assert (

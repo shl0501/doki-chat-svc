@@ -276,9 +276,10 @@ def test_publish_then_verify_round_trip(pg_content_clean, capsys, tmp_path: Path
         "chapters",
     }
     assert report["releaseCreated"] is True
-    assert report["versionsCreated"] == 35
+    # 박세라 FREE_CHAT 영상통화 챕터가 4번째로 붙어 version 35→37이다.
+    assert report["versionsCreated"] == 37
     assert report["versionsReused"] == 0
-    assert (report["characters"], report["chapters"]) == (5, 15)
+    assert (report["characters"], report["chapters"]) == (5, 16)
 
     assert main(["verify", "--database-url", url, "--data-dir", str(data_dir)]) == 0
     assert json.loads(capsys.readouterr().out) == {"driftCount": 0, "drift": []}

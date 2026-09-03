@@ -64,9 +64,10 @@ def test_first_publish_materializes_complete_aggregate_release(pg_content_clean)
     report = publish(data_dir=DATA, engine=pg_content_clean)
 
     assert report.release_created is True
-    assert (report.versions_created, report.versions_reused) == (35, 0)
-    assert (report.characters, report.chapters) == (5, 15)
-    assert _counts(pg_content_clean) == (5, 15, 15, 1, 5, 15)
+    # 박세라 FREE_CHAT 영상통화 챕터가 4번째로 붙어 챕터 15→16, version 35→37이다.
+    assert (report.versions_created, report.versions_reused) == (37, 0)
+    assert (report.characters, report.chapters) == (5, 16)
+    assert _counts(pg_content_clean) == (5, 16, 16, 1, 5, 16)
 
 
 def test_same_manifest_at_head_is_idempotent(pg_content_clean) -> None:
@@ -76,8 +77,9 @@ def test_same_manifest_at_head_is_idempotent(pg_content_clean) -> None:
 
     assert repeat.release_id == first.release_id
     assert repeat.release_created is False
-    assert (repeat.versions_created, repeat.versions_reused) == (0, 35)
-    assert _counts(pg_content_clean) == (5, 15, 15, 1, 5, 15)
+    # 박세라 FREE_CHAT 영상통화 챕터가 4번째로 붙어 챕터 15→16, version 35→37이다.
+    assert (repeat.versions_created, repeat.versions_reused) == (0, 37)
+    assert _counts(pg_content_clean) == (5, 16, 16, 1, 5, 16)
 
 
 def test_persona_revision_creates_only_a_new_character_version(
@@ -85,7 +87,8 @@ def test_persona_revision_creates_only_a_new_character_version(
 ) -> None:
     tree = _copy_tree(tmp_path)
     first = publish(data_dir=tree, engine=pg_content_clean)
-    quest_path = tree / "quests" / "lee-seoyeon-quest-v7.json"
+    # pointer manifest가 ACTIVE로 고른 quest여야 편집이 발행에 반영된다.
+    quest_path = tree / "quests" / "lee-seoyeon-quest-v10.json"
     quest = json.loads(quest_path.read_text())
     old_revision = quest["personaRevision"]
     new_revision = f"{old_revision}-task3"
@@ -99,8 +102,9 @@ def test_persona_revision_creates_only_a_new_character_version(
 
     second = publish(data_dir=tree, engine=pg_content_clean, expected_release_id=first.release_id)
 
-    assert (second.versions_created, second.versions_reused) == (1, 34)
-    assert _counts(pg_content_clean)[:4] == (6, 15, 15, 2)
+    # 박세라 FREE_CHAT 영상통화 챕터가 4번째로 붙어 챕터 15→16, 재사용 34→36이다.
+    assert (second.versions_created, second.versions_reused) == (1, 36)
+    assert _counts(pg_content_clean)[:4] == (6, 16, 16, 2)
 
 
 def test_model_config_selection_creates_generation_profiles_only(pg_content_clean) -> None:
@@ -113,8 +117,9 @@ def test_model_config_selection_creates_generation_profiles_only(pg_content_clea
         model_configs=_alternate_selection(),
     )
 
-    assert (second.versions_created, second.versions_reused) == (15, 20)
-    assert _counts(pg_content_clean)[:4] == (5, 15, 30, 2)
+    # 박세라 FREE_CHAT 영상통화 챕터가 4번째로 붙어 챕터당 프로필이 15→16개다.
+    assert (second.versions_created, second.versions_reused) == (16, 21)
+    assert _counts(pg_content_clean)[:4] == (5, 16, 32, 2)
 
 
 def test_historic_manifest_creates_successor_reusing_every_version(
@@ -136,7 +141,8 @@ def test_historic_manifest_creates_successor_reusing_every_version(
 
     assert rolled_back.release_id not in {first.release_id, second.release_id}
     assert rolled_back.release_created is True
-    assert (rolled_back.versions_created, rolled_back.versions_reused) == (0, 35)
+    # 박세라 FREE_CHAT 영상통화 챕터가 4번째로 붙어 version 35→37이다.
+    assert (rolled_back.versions_created, rolled_back.versions_reused) == (0, 37)
     assert _counts(pg_content_clean)[3] == 3
 
 
