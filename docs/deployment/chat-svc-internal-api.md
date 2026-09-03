@@ -178,7 +178,7 @@ actually has one, which today means a run completed through the older proposal p
 |---|---|---|---|
 | `GET` | `/live` | `200 {"status":"ok"}` | Process is running; no DB/provider access. |
 | `GET` | `/health` | `200` | Deprecated compatibility alias of `/live`. |
-| `GET` | `/ready` | `200 {"status":"ok"}` | DB 연결, Alembic `0001_initial_schema` baseline/head, 그리고 현재 release의 비어 있지 않은 `release_characters`·`release_chapters` membership. Git `data/`를 읽거나 provider를 호출하지 않는다. |
+| `GET` | `/ready` | `200 {"status":"ok"}` | DB 연결, Alembic `0001_initial_schema` baseline/head `0002_free_chat`, 그리고 현재 release의 비어 있지 않은 `release_characters`·`release_chapters` membership. Git `data/`를 읽거나 provider를 호출하지 않는다. |
 
 `/ready` returns `503 NOT_READY` with `retryable: true` when any readiness dependency is unavailable.
 Model credential과 provider 연결 설정은 assessment/generation/presentation **worker dependency

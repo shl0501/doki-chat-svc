@@ -56,7 +56,7 @@ cd /Users/johnhuh619/projects/relationship-quest-chat
 docker exec relationship-quest-chat-postgres-1 psql -U rqc -d rqc -c "SELECT version_num FROM alembic_version"
 ```
 
-기대값은 정확히 `0001_initial_schema`다. 이 baseline에는 Aggregate content/runtime와 `admin`
+기대값은 정확히 head `0002_free_chat`다(baseline `0001_initial_schema`). 이 baseline에는 Aggregate content/runtime와 `admin`
 schema, principals, role_bindings, content_drafts가 함께 들어 있다.
 
 ## Step 3. compose overlay

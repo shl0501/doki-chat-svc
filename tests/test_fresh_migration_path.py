@@ -383,14 +383,14 @@ def test_snapshot_membership_foreign_keys_reject_mixed_release_versions(
         )
 
 
-def test_fresh_head_stamps_the_single_initial_revision(fresh_database) -> None:
+def test_fresh_head_stamps_the_current_head_revision(fresh_database) -> None:
     config = Config(str(_REPO_ROOT / "alembic.ini"))
     command.upgrade(config, "head")
 
-    assert ScriptDirectory.from_config(config).get_current_head() == "0001_initial_schema"
+    assert ScriptDirectory.from_config(config).get_current_head() == "0002_free_chat"
     with fresh_database.connect() as conn:
         stamped = conn.execute(sa.text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert stamped == "0001_initial_schema"
+    assert stamped == "0002_free_chat"
 
 
 def test_downgrade_base_removes_all_owned_schemas(fresh_database) -> None:

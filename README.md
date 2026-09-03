@@ -15,7 +15,7 @@ Inline controls are `RQC_INLINE_GENERATION_MAX_IN_FLIGHT=8`,
 `RQC_INLINE_DB_MAX_CONCURRENCY=8`. `RQC_WORKER_LEASE_SECONDS` must exceed
 `RQC_PROVIDER_TIMEOUT_SECONDS`. Presentation uses the existing bounded worker attempt/backoff
 settings plus `RQC_PRESENTATION_LIVE_CHANNEL_TTL_SECONDS=30`. Activate only after the
-`0001_initial_schema` Aggregate baseline/head, worker-mode claim fencing, presentation-worker
+`0001_initial_schema` Aggregate baseline(head `0002_free_chat`), worker-mode claim fencing, presentation-worker
 readiness, and focused canary checks. Roll back by
 setting `GENERATION_EXECUTION_MODE=worker`; already-started attempts retain their stored mode.
 Provider failures use stable codes: `PROVIDER_UNCONFIGURED` and
@@ -79,7 +79,7 @@ api는 swagger 로 보면 됩니다. 그게 현행이에요.
 
 | 역할 | 커맨드 | 하는 일 |
 |---|---|---|
-| migrate | `alembic upgrade head` | DDL만. 지금 head는 `0001_initial_schema` |
+| migrate | `alembic upgrade head` | DDL만. baseline은 `0001_initial_schema`, 지금 head는 `0002_free_chat` |
 | Admin grant | `relationship-quest-admin-grant` | migration owner가 Admin DML/default privilege를 멱등 부여 |
 | content | `relationship-quest-content publish && verify` | git `data/` → 불변 Aggregate release |
 | private Admin API | `relationship-quest-admin-api` | Draft·review·promotion·RBAC·audit |
@@ -193,11 +193,11 @@ bounded internal operations snapshot, restore smoke, canary/load 도구와 alert
 | 단계 | 상태 |
 |---|---|
 | 이미지 한 digest, 아홉 역할 | compose에 고정. `data/` 포함 |
-| 빈 DB → `alembic upgrade head` | `0001_initial_schema`. 손 DDL 없음 |
+| 빈 DB → `alembic upgrade head` | `0001_initial_schema` baseline → head `0002_free_chat`. 손 DDL 없음 |
 | 그다음 `publish && verify` | UID-key ACTIVE Quest 5개: 이서연 `lee-seoyeon-quest-v10` · 이하은 `lee-haeun-quest-v11` · 한소민 `han-somin-quest-v11` · 박세라 `park-sera-quest-v15` · 서지안 `seo-jian-quest-v11` |
 | migration 뒤 Admin grant | 별도 Admin role에 schema/table/sequence/default privilege 부여 |
 | API는 기동 때 migrate/publish 안 함 | replica 동시 DDL 방지 |
-| `/live` vs `/ready` | ready는 DB·`0001_initial_schema`·비어 있지 않은 release character/chapter membership. model credential은 worker check 소유 |
+| `/live` vs `/ready` | ready는 DB·`0001_initial_schema` baseline/head `0002_free_chat`·비어 있지 않은 release character/chapter membership. model credential은 worker check 소유 |
 | 프로덕션 config 거부 | DB, trusted-header, internal token, enqueue, provider 키, `RQC_TEXT_ONLY_BETA=true` |
 | local safety | input enqueue 전과 generated output commit 전 deterministic policy. 추가 provider call 없음 |
 | 운영 관측 | redacted `rqc-ops-event-v1`, internal-auth `GET /internal/operations`, alert runbook |
@@ -392,7 +392,7 @@ docker compose --env-file .env --env-file compose.inline.env \
 로컬 override에서만 쓴다. `down -v`가 로컬 Compose DB 볼륨을 지우므로 그 안의 run,
 정산, 발행 콘텐츠는 전부 사라진다. 확인 절차도 유예도 없다 — 로컬 전용이라 그렇다.
 **먼저 지금 체크아웃을 `RQC_CHAT_IMAGE` 태그로 빌드한다.** 안 그러면 새 빈 DB에 옛 이미지의
-`alembic upgrade head`가 붙어 head가 `0001_initial_schema`에 닿지 않는다.
+`alembic upgrade head`가 붙어 head가 `0002_free_chat`(baseline `0001_initial_schema`)에 닿지 않는다.
 
 ```bash
 docker build -f docker/chat-svc.Dockerfile -t relationship-quest-chat:local .

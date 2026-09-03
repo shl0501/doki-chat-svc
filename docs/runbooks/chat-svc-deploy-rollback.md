@@ -69,7 +69,7 @@ presentation worker, terminal-delivery worker, migrate, Admin grant, content)은
    DB pool 예산, generation `K`(`RQC_GENERATION_MAX_IN_FLIGHT`), `draftStreaming.listenerReady`,
    `draftStreaming.notificationQueueUsage`를 기록한다. 권장: generation replica=2, K=8 → 동시
    생성 ≈ 16. K를 올리려면 풀(≥ K+2)과 generation 상자(기본 2 CPU / 1G / pids 256)를 같이 올린다.
-   이 릴리스의 목표 baseline/head는 `0001_initial_schema`다.
+   이 릴리스의 baseline은 `0001_initial_schema`, 목표 head는 `0002_free_chat`다.
 
 ## Platform gateway와 content 운영 계약
 
@@ -102,7 +102,7 @@ baseline과 Aggregate invariants를 만족하는 DB면 이 절은 건너뛴다.
    canary DB에 배포 image와 **다른** 스키마 head나 다른 콘텐츠가 들어간다. 배포 기록의 image
    digest에 대응하는 git SHA를 확인하고 그 SHA를 체크아웃한다. 같은 SHA의 `data/` content
    tree를 그대로 쓰고(로컬 수정 없음, `git status` 클린), 목표 head가
-   `0001_initial_schema`인지 확인한다. 불일치하면 리셋하지 않는다.
+   `0002_free_chat`(baseline `0001_initial_schema`)인지 확인한다. 불일치하면 리셋하지 않는다.
 3. 일곱 변수를 준다 — `RQC_DEPLOY_ENV=canary`(정확히 이 값),
    `RQC_CANARY_ADMIN_DATABASE_URL`(같은 서버의 별도 유지보수 DB),
    `RQC_DATABASE_URL`(runtime 역할), `RQC_MIGRATION_DATABASE_URL`(migration 역할),
@@ -123,7 +123,7 @@ baseline과 Aggregate invariants를 만족하는 DB면 이 절은 건너뛴다.
 
    drop → create → `alembic upgrade head` → **권한 부트스트랩** →
    `relationship-quest-content publish` → `relationship-quest-content verify` 순으로
-   돌고, Alembic head가 `0001_initial_schema`인지 검증한다. publisher/compiler가 immutable
+   돌고, Alembic head가 `0002_free_chat`(baseline `0001_initial_schema`)인지 검증한다. publisher/compiler가 immutable
    `character_versions`·`chapter_versions`·`generation_profile_versions`를 만들고, 현재 release의
    `release_characters`·`release_chapters` membership이 비어 있지 않으며
    `content_release_head`가 그 release를 가리켜야 한다. 모든 open run은 완전한

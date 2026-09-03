@@ -252,9 +252,9 @@ def _execute_chat_migration_with_inherited_xtrace(
         "uv() {\n"
         "  printf 'uv %s\\n' \"$*\" >> \"$FAKE_CHAT_MIGRATION_LOG\"\n"
         "  case \"$*\" in\n"
-        "    'run alembic heads') printf '%s\\n' '0001_initial_schema (head)' ;;\n"
-        "    'run alembic current') printf '%s\\n' '0001_initial_schema (head)' ;;\n"
-        "    'run alembic upgrade 0001_initial_schema') : ;;\n"
+        "    'run alembic heads') printf '%s\\n' '0002_free_chat (head)' ;;\n"
+        "    'run alembic current') printf '%s\\n' '0002_free_chat (head)' ;;\n"
+        "    'run alembic upgrade 0002_free_chat') : ;;\n"
         "    *) return 90 ;;\n"
         "  esac\n"
         "}\n"
@@ -999,8 +999,8 @@ def test_readme_deployment_inventory_is_eight_roles_at_aggregate_baseline() -> N
         "이미지 하나, 역할 아홉. 운영에서는 같은 digest를 쓴다.\n\n"
         "| 역할 | 커맨드 | 하는 일 |\n"
         "|---|---|---|\n"
-        "| migrate | `alembic upgrade head` | DDL만. 지금 head는 "
-        "`0001_initial_schema` |\n"
+        "| migrate | `alembic upgrade head` | DDL만. baseline은 "
+        "`0001_initial_schema`, 지금 head는 `0002_free_chat` |\n"
         "| Admin grant | `relationship-quest-admin-grant` | migration owner가 "
         "Admin DML/default privilege를 멱등 부여 |\n"
         "| content | `relationship-quest-content publish && verify` | "
@@ -1018,12 +1018,15 @@ def test_readme_deployment_inventory_is_eight_roles_at_aggregate_baseline() -> N
         "| terminal-delivery-worker | `relationship-quest-terminal-delivery-worker` | "
         "`terminal_delivery_jobs` outbox → Platform API 내부 endpoint로 terminal event push |"
     )
-    exact_evidence = """| 이미지 한 digest, 아홉 역할 | compose에 고정. `data/` 포함 |
-| 빈 DB → `alembic upgrade head` | `0001_initial_schema`. 손 DDL 없음 |"""
+    exact_evidence = (
+        "| 이미지 한 digest, 아홉 역할 | compose에 고정. `data/` 포함 |\n"
+        "| 빈 DB → `alembic upgrade head` | `0001_initial_schema` baseline → "
+        "head `0002_free_chat`. 손 DDL 없음 |"
+    )
     assert exact_inventory in readme
     assert exact_evidence in readme
     assert "digest와 아홉 역할의 digest 일치" in readme
-    assert "head가 `0001_initial_schema`에 닿지 않는다" in readme
+    assert "head가 `0002_free_chat`(baseline `0001_initial_schema`)에 닿지 않는다" in readme
     assert (
         "chat-api chat-worker chat-generation-worker chat-presentation-worker "
         "chat-terminal-delivery-worker"
@@ -1094,7 +1097,7 @@ def test_contracts_prefer_single_character_catalog() -> None:
     assert "not the chapter-select" in md.lower()
     assert '"chapterUid"' in md
     assert '"chapterRevision"' in md
-    assert "Alembic `0001_initial_schema` baseline/head" in md
+    assert "Alembic `0001_initial_schema` baseline/head `0002_free_chat`" in md
     assert "`release_characters`·`release_chapters` membership" in md
     assert "worker dependency" in md
 
@@ -1310,7 +1313,7 @@ def test_chat_migration_disables_inherited_xtrace_before_secret_use_and_fails_cl
     assert not sentinel.exists()
     commands = command_log.read_text(encoding="utf-8")
     assert "uv run alembic heads" in commands
-    assert "uv run alembic upgrade 0001_initial_schema" not in commands
+    assert "uv run alembic upgrade 0002_free_chat" not in commands
     assert "uv run alembic current" not in commands
     assert "psql mocked" in commands
     assert "RQC_DATABASE_URL" not in combined_output
@@ -1473,7 +1476,7 @@ def test_schema_docs_track_aggregate_baseline_tables_and_indexes() -> None:
     )
 
     head = ScriptDirectory.from_config(Config(str(REPO / "alembic.ini"))).get_current_head()
-    assert head == "0001_initial_schema"
+    assert head == "0002_free_chat"
 
     markdown = _read("chat-svc-schema.md")
     html = _read("chat-svc-schema.html")
@@ -1544,7 +1547,7 @@ def test_restore_smoke_exercises_aggregate_catalog_and_snapshots(tmp_path: Path)
         "    if 'run_content_pins' in sql or 'content_release_definitions' in sql:\n"
         "        raise SystemExit(81)\n"
         "    if \"SELECT 'alembic='\" in sql:\n"
-        "        output = ('alembic=0001_initial_schema\\nrelease=release-fixture\\n'"
+        "        output = ('alembic=0002_free_chat\\nrelease=release-fixture\\n'"
         "                  'playthroughs=1\\nruns=1\\nopen_run_snapshots=1\\n')\n"
         "        if 'open_runs_without_snapshot=' in sql:\n"
         "            output += 'open_runs_without_snapshot=0\\n'\n"
@@ -1554,7 +1557,7 @@ def test_restore_smoke_exercises_aggregate_catalog_and_snapshots(tmp_path: Path)
         "    elif 'json_build_array' in sql:\n"
         "        print('[\"run-fixture\",\"release-fixture\",1,2,3]')\n"
         "elif command[-2:] == ['alembic', 'heads']:\n"
-        "    print('0001_initial_schema (head)')\n"
+        "    print('0002_free_chat (head)')\n"
         "raise SystemExit(0)\n",
         encoding="utf-8",
     )
@@ -1584,7 +1587,7 @@ def test_restore_smoke_exercises_aggregate_catalog_and_snapshots(tmp_path: Path)
         check=False,
     )
     assert result.returncode == 0, result.stderr
-    assert "alembic=0001_initial_schema" in result.stdout
+    assert "alembic=0002_free_chat" in result.stdout
     assert "open_run_snapshots=1" in result.stdout
     assert "source_snapshot_fingerprint=" in result.stdout
 
@@ -1607,6 +1610,8 @@ def test_contracts_describe_the_voice_channel_and_not_a_playable_audio_url() -> 
 # The operational story and three distinct reset postures span README, schema
 # docs, and runbooks. The deployment inventory and current head are pinned in
 # README by the focused executable contract above.
+CURRENT_MIGRATION_HEAD = "0002_free_chat"
+
 CURRENT_OPERATIONAL_DOCS = (
     REPO / "README.md",
     REPO / "CLAUDE.md",
@@ -1734,6 +1739,8 @@ def test_current_operational_docs_reject_retired_storage_operator_claims() -> No
     for path in CURRENT_OPERATIONAL_DOCS:
         name = str(path.relative_to(REPO))
         text = path.read_text(encoding="utf-8")
+        # 현재 head는 legacy 번호대와 겹치지만 정상 참조다.
+        text = text.replace(CURRENT_MIGRATION_HEAD, "")
         if name == "CLAUDE.md":
             assert HISTORICAL_CLAUDE_MIGRATION_0012 in text
             text = text.replace(HISTORICAL_CLAUDE_MIGRATION_0012, "", 1)

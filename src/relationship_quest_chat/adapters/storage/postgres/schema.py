@@ -105,6 +105,8 @@ chapter_runs = sa.Table(
     sa.Column("chapter_uid", sa.Uuid(as_uuid=True), nullable=False),
     # 챕터 1 전용(소개팅/우연). 그 외 NULL
     sa.Column("meeting_context", sa.Text),
+    # FREE_CHAT 배경 키. 그 외 NULL
+    sa.Column("background", sa.Text),
     # 음성 채널의 voice-service 보이스 세트("1-ai" 등). 정본은 플랫폼 api의
     # 캐릭터→성우 매핑이고 run 생성 때 받아 pin한다. NULL이면 자막 폴백(구 행 호환)
     sa.Column("voice_set", sa.Text),

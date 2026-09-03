@@ -62,7 +62,7 @@ def test_restore_smoke_rejects_an_open_run_without_a_snapshot(tmp_path: Path) ->
         "elif command[:1] == ['psql']:\n"
         "    sql = sys.stdin.read()\n"
         "    if \"SELECT 'alembic='\" in sql:\n"
-        "        output = ('alembic=0001_initial_schema\\nrelease=release-fixture\\n'\n"
+        "        output = ('alembic=0002_free_chat\\nrelease=release-fixture\\n'\n"
         "                  'playthroughs=1\\nruns=2\\nopen_run_snapshots=1\\n')\n"
         "        if 'open_runs_without_snapshot=' in sql:\n"
         "            output += 'open_runs_without_snapshot=1\\n'\n"
@@ -72,7 +72,7 @@ def test_restore_smoke_rejects_an_open_run_without_a_snapshot(tmp_path: Path) ->
         "    elif 'json_build_array' in sql:\n"
         "        print('[\"run-fixture\",\"release-fixture\",1,2,3]')\n"
         "elif command[-2:] == ['alembic', 'heads']:\n"
-        "    print('0001_initial_schema (head)')\n"
+        "    print('0002_free_chat (head)')\n"
         "raise SystemExit(0)\n",
         encoding="utf-8",
     )

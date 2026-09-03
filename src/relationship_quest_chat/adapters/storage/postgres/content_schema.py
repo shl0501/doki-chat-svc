@@ -95,7 +95,8 @@ chapter_versions = sa.Table(
     sa.Column("number", sa.Integer, nullable=False),
     sa.Column("title", sa.Text, nullable=False),
     sa.Column("goal", sa.Text, nullable=False),
-    sa.Column("turn_limit", sa.Integer, nullable=False),
+    # FREE_CHAT 챕터는 턴 예산이 없다 → NULL
+    sa.Column("turn_limit", sa.Integer, nullable=True),
     sa.Column("entry_stage", sa.Text, nullable=False),
     sa.Column("kernel_ready", sa.Boolean, nullable=False),
     sa.Column("payload", JSONB, nullable=False),
