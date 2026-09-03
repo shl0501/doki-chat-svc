@@ -134,13 +134,15 @@ chapter_runs = sa.Table(
         "status IN ('ACTIVE','RESOLVING','COMPLETED','ABANDONED')",
         name="ck_chapter_runs_status",
     ),
+    # playthrough 소속만 DB가 강제한다. run과 playthrough의 release가 **같아야 한다**는
+    # 것은 더 이상 스키마 불변식이 아니다 — gate 없는 통화 run은 옛 release로 완주한
+    # playthrough 위에서 현재 release로 열린다. 게이트 챕터의 release 일치는
+    # `_ensure_playthrough`(와 in-memory adapter의 같은 분기)가 지키는 애플리케이션
+    # 규칙이다.
     sa.ForeignKeyConstraint(
-        ["playthrough_id", "content_release_id"],
-        [
-            "runtime.quest_playthroughs.id",
-            "runtime.quest_playthroughs.content_release_id",
-        ],
-        name="fk_chapter_runs_playthrough_release",
+        ["playthrough_id"],
+        ["runtime.quest_playthroughs.id"],
+        name="fk_chapter_runs_playthrough",
         ondelete="RESTRICT",
     ),
     sa.UniqueConstraint("id", "content_release_id", name="uq_chapter_runs_id_release"),

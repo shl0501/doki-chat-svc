@@ -419,6 +419,8 @@ class PostgresChapterRunRepository:
 
     @staticmethod
     def _ensure_playthrough(conn: sa.Connection, new_run: NewRun, *, gated: bool) -> None:
+        """in-memory adapter의 `create_run` elif 사슬과 같은 규칙 — 함께 바꾼다."""
+
         if new_run.new_quest_session:
             try:
                 conn.execute(

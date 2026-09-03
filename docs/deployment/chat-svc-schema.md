@@ -88,6 +88,14 @@ membership에서 선택됐음을 강제한다. 새 playthrough는 current head�
 playthrough와 이미 생성된 run은 저장된 release/snapshot만 재수화한다. worker는 current head를
 다시 읽지 않는다.
 
+`chapter_runs`는 `fk_chapter_runs_playthrough`(단일 `playthrough_id` → `quest_playthroughs.id`,
+`ON DELETE RESTRICT`)로 소속만 강제한다. run과 playthrough의 `content_release_id`가 같아야
+한다는 것은 **스키마 불변식이 아니라 애플리케이션 규칙**이다 — gate 없는 FREE_CHAT run은
+옛 release로 완주한 playthrough 위에서 현재 release로 열려야 하고, 게이트 챕터의 release
+일치는 저장소 adapter(`_ensure_playthrough`)가 지킨다. baseline `0001_initial_schema`는 이 자리에
+복합 FK `fk_chapter_runs_playthrough_release`를 만들고, head `0002_free_chat`이 그것을 위 단일 FK로
+바꾼다.
+
 나머지 runtime 장부는 다음 테이블을 유지한다.
 
 ```text

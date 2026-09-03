@@ -415,6 +415,9 @@ class InMemoryChapterRunRepository:
                 new_run.content.ref.release_id,
             ):
                 raise ChapterRepositoryError("quest session belongs to another lineage")
+            # 아래 두 갈래의 PostgreSQL 쌍둥이는
+            # `adapters/storage/postgres/repository.py`의 `_ensure_playthrough(..., gated=)`다.
+            # 한쪽만 고치면 계약이 갈라지므로 반드시 함께 바꾼다.
             elif not gated and (session.user_id, session.character_uid) != owner_character:
                 raise ChapterRepositoryError(
                     "quest session belongs to another owner or character"
