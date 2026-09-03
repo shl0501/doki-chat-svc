@@ -159,15 +159,12 @@ class RuntimeSettings:
     inline_generation_max_waiters: int
     inline_generation_wait_timeout_seconds: float
     inline_db_max_concurrency: int
-    presentation_live_channel_ttl_seconds: float
+    voice_live_channel_ttl_seconds: float
     text_only_beta: bool
     tts_base_url: str | None
     tts_internal_token: str | None
     tts_timeout_seconds: float
     tts_dispatch_mode: TtsDispatchMode
-    vod_base_url: str | None
-    vod_internal_token: str | None
-    vod_timeout_seconds: float
     api_svc_base_url: str | None
     api_svc_internal_token: str | None
     api_svc_timeout_seconds: float
@@ -246,17 +243,14 @@ class RuntimeSettings:
                 env, "RQC_INLINE_GENERATION_WAIT_TIMEOUT_SECONDS", 0.25
             ),
             inline_db_max_concurrency=_positive_int(env, "RQC_INLINE_DB_MAX_CONCURRENCY", 8),
-            presentation_live_channel_ttl_seconds=_positive_float(
-                env, "RQC_PRESENTATION_LIVE_CHANNEL_TTL_SECONDS", 30.0
+            voice_live_channel_ttl_seconds=_positive_float(
+                env, "RQC_VOICE_LIVE_CHANNEL_TTL_SECONDS", 30.0
             ),
             text_only_beta=_boolean(env, "RQC_TEXT_ONLY_BETA", False),
             tts_base_url=_optional(env, "RQC_TTS_BASE_URL"),
             tts_internal_token=_optional(env, "RQC_TTS_INTERNAL_TOKEN"),
             tts_timeout_seconds=_positive_float(env, "RQC_TTS_TIMEOUT_SECONDS", 10.0),
             tts_dispatch_mode=_tts_dispatch_mode(env),
-            vod_base_url=_optional(env, "RQC_VOD_BASE_URL"),
-            vod_internal_token=_optional(env, "RQC_VOD_INTERNAL_TOKEN"),
-            vod_timeout_seconds=_positive_float(env, "RQC_VOD_TIMEOUT_SECONDS", 30.0),
             api_svc_base_url=_optional(env, "RQC_API_SVC_BASE_URL"),
             api_svc_internal_token=_optional(env, "RQC_API_SVC_INTERNAL_TOKEN"),
             api_svc_timeout_seconds=_positive_float(env, "RQC_API_SVC_TIMEOUT_SECONDS", 10.0),
@@ -330,29 +324,6 @@ class RuntimeSettings:
             raise SettingsError(
                 "RQC_DB_POOL_SIZE + RQC_DB_MAX_OVERFLOW must be >= "
                 "RQC_GENERATION_MAX_IN_FLIGHT + 2 for chat-generation-worker"
-            )
-
-    def validate_presentation(self) -> None:
-        """presentation 워커의 부팅 검증 — provider 자격 없이 통과해야 한다.
-
-        이 워커는 LLM을 호출하지 않고 HTTP 인증도 받지 않으므로, production에서도
-        provider 키·RQC_AUTH_MODE를 요구하지 않는다. 인프라가
-        provider 키를 assessment에만 주입하는 역할 분리를 코드 계약이 지지해야
-        credential이 필요 없는 프로세스에 키를 뿌리는 일이 없다.
-        """
-
-        if self.environment == "production":
-            self._require("RQC_DATABASE_URL", self.database_url)
-            self._require("RQC_INTERNAL_AUTH_TOKEN", self.internal_auth_token)
-            if not self.text_only_beta:
-                raise SettingsError("RQC_TEXT_ONLY_BETA must be true when RQC_ENV=production")
-        if self.database_url is None:
-            raise SettingsError("RQC_DATABASE_URL is required for presentation-worker")
-        minimum = self.generation_max_in_flight + 2
-        if self.db_pool_size + self.db_max_overflow < minimum:
-            raise SettingsError(
-                "RQC_DB_POOL_SIZE + RQC_DB_MAX_OVERFLOW must be >= "
-                "RQC_GENERATION_MAX_IN_FLIGHT + 2 for presentation-worker"
             )
 
     def validate_terminal_delivery(self) -> None:

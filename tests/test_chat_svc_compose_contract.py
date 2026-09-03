@@ -14,7 +14,6 @@ RUNTIME_SERVICES = (
     "chat-api",
     "chat-worker",
     "chat-generation-worker",
-    "chat-presentation-worker",
     "chat-terminal-delivery-worker",
 )
 
@@ -140,7 +139,7 @@ def test_local_inline_runtime_renders_as_restartable_compose_services(tmp_path: 
         RQC_INLINE_GENERATION_MAX_WAITERS="13",
         RQC_INLINE_GENERATION_WAIT_TIMEOUT_SECONDS="0.4",
         RQC_INLINE_DB_MAX_CONCURRENCY="6",
-        RQC_PRESENTATION_LIVE_CHANNEL_TTL_SECONDS="45",
+        RQC_VOICE_LIVE_CHANNEL_TTL_SECONDS="45",
     )
     services = compose["services"]
     expected_inline_environment = {
@@ -149,7 +148,7 @@ def test_local_inline_runtime_renders_as_restartable_compose_services(tmp_path: 
         "RQC_INLINE_GENERATION_MAX_WAITERS": "13",
         "RQC_INLINE_GENERATION_WAIT_TIMEOUT_SECONDS": "0.4",
         "RQC_INLINE_DB_MAX_CONCURRENCY": "6",
-        "RQC_PRESENTATION_LIVE_CHANNEL_TTL_SECONDS": "45",
+        "RQC_VOICE_LIVE_CHANNEL_TTL_SECONDS": "45",
     }
 
     assert services["postgres"]["restart"] == "unless-stopped"

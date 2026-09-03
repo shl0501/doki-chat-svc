@@ -150,7 +150,6 @@ def test_admin_config_is_independent_of_runtime_provider_and_media_settings(
     settings.validate_admin()
     assert settings.provider_api_key is None
     assert settings.tts_base_url is None
-    assert settings.vod_base_url is None
 
 
 @pytest.mark.parametrize("deploy_environment", ["production", "canary", "staging"])
@@ -471,36 +470,9 @@ def test_validate_generation_does_not_apply_the_assessment_pool_rule(
     RuntimeSettings.from_env().validate_generation()
 
 
-def test_validate_presentation_passes_without_provider_credentials(
-    monkeypatch: pytest.MonkeyPatch, production_env: None
-) -> None:
-    """인프라는 provider 키를 assessment에만 주입한다 — presentation은 없이 부팅한다."""
-
-    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    monkeypatch.delenv("RQC_AUTH_MODE", raising=False)
-    monkeypatch.setenv("RQC_GENERATION_MAX_IN_FLIGHT", "2")
-    monkeypatch.setenv("RQC_DB_POOL_SIZE", "5")
-    monkeypatch.setenv("RQC_DB_MAX_OVERFLOW", "3")
-
-    RuntimeSettings.from_env().validate_presentation()
-
-
-def test_validate_presentation_still_requires_db_and_internal_token(
-    monkeypatch: pytest.MonkeyPatch, production_env: None
-) -> None:
-    monkeypatch.delenv("RQC_INTERNAL_AUTH_TOKEN", raising=False)
-
-    with pytest.raises(SettingsError, match="RQC_INTERNAL_AUTH_TOKEN"):
-        RuntimeSettings.from_env().validate_presentation()
-
-
-def test_validate_presentation_rejects_a_pool_smaller_than_its_batch_plus_two(
-    monkeypatch: pytest.MonkeyPatch, production_env: None
-) -> None:
-    monkeypatch.setenv("RQC_GENERATION_MAX_IN_FLIGHT", "32")
-    monkeypatch.setenv("RQC_DB_POOL_SIZE", "5")
-    monkeypatch.setenv("RQC_DB_MAX_OVERFLOW", "5")
-
-    with pytest.raises(SettingsError, match="RQC_GENERATION_MAX_IN_FLIGHT"):
-        RuntimeSettings.from_env().validate_presentation()
+def test_voice_live_channel_ttl_reads_new_env_name(monkeypatch) -> None:
+    monkeypatch.setenv("RQC_VOICE_LIVE_CHANNEL_TTL_SECONDS", "12.5")
+    settings = RuntimeSettings.from_env()
+    assert settings.voice_live_channel_ttl_seconds == 12.5
+    assert not hasattr(settings, "presentation_live_channel_ttl_seconds")
+    assert not hasattr(settings, "vod_base_url")

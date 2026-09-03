@@ -924,7 +924,7 @@ def _drain_provider_workers(
     settings.validate_generation()
     if not settings.text_only_beta:
         raise CanaryError("CANARY_WORKER_CONFIGURATION_INVALID")
-    if settings.tts_base_url or settings.vod_base_url:
+    if settings.tts_base_url:
         raise CanaryError("CANARY_MEDIA_MUST_BE_DISABLED")
     engine = build_postgres_engine(settings, role="runtime")
     try:

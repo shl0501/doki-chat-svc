@@ -286,7 +286,7 @@ _inline_generation = InlineGenerationService(
     ),
     tts_dispatch_mode=_inline_settings.tts_dispatch_mode,
     text_only_beta=_inline_settings.text_only_beta,
-    voice_live_channel_ttl_seconds=_inline_settings.presentation_live_channel_ttl_seconds,
+    voice_live_channel_ttl_seconds=_inline_settings.voice_live_channel_ttl_seconds,
 )
 
 

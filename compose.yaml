@@ -15,7 +15,7 @@ x-runtime-environment: &runtime-environment
   RQC_INLINE_GENERATION_MAX_WAITERS: ${RQC_INLINE_GENERATION_MAX_WAITERS:-16}
   RQC_INLINE_GENERATION_WAIT_TIMEOUT_SECONDS: ${RQC_INLINE_GENERATION_WAIT_TIMEOUT_SECONDS:-0.25}
   RQC_INLINE_DB_MAX_CONCURRENCY: ${RQC_INLINE_DB_MAX_CONCURRENCY:-8}
-  RQC_PRESENTATION_LIVE_CHANNEL_TTL_SECONDS: ${RQC_PRESENTATION_LIVE_CHANNEL_TTL_SECONDS:-30}
+  RQC_VOICE_LIVE_CHANNEL_TTL_SECONDS: ${RQC_VOICE_LIVE_CHANNEL_TTL_SECONDS:-30}
   RQC_API_HOST: 0.0.0.0
   RQC_API_PORT: 8010
   RQC_PROVIDER_MAX_CONCURRENCY: ${RQC_PROVIDER_MAX_CONCURRENCY:-4}
@@ -36,8 +36,8 @@ x-runtime-environment: &runtime-environment
   RQC_ASSESSOR_MODEL_CONFIG_VERSION: ${RQC_ASSESSOR_MODEL_CONFIG_VERSION:-}
   RQC_FINAL_DIALOGUE_MODEL_CONFIG_VERSION: ${RQC_FINAL_DIALOGUE_MODEL_CONFIG_VERSION:-}
   RQC_USER_FINAL_MODEL_CONFIG_VERSION: ${RQC_USER_FINAL_MODEL_CONFIG_VERSION:-}
-  # tts-svc is called from two processes: chat-generation-worker (streamed sentences)
-  # and chat-api (the finalize path's best-effort dispatch). Unset base URL = stub.
+  # tts-svc is called from chat-api (inline/finalize) and chat-generation-worker
+  # (sentence streaming). Unset base URL = stub.
   RQC_TTS_BASE_URL: ${RQC_TTS_BASE_URL:-}
   RQC_TTS_INTERNAL_TOKEN: ${RQC_TTS_INTERNAL_TOKEN:-}
   RQC_TTS_TIMEOUT_SECONDS: ${RQC_TTS_TIMEOUT_SECONDS:-10}
@@ -262,9 +262,6 @@ services:
       RQC_GENERATION_MAX_IN_FLIGHT: ${RQC_GENERATION_MAX_IN_FLIGHT:-8}
       RQC_DB_POOL_SIZE: ${RQC_GENERATION_DB_POOL_SIZE:-10}
       RQC_DB_MAX_OVERFLOW: ${RQC_GENERATION_DB_MAX_OVERFLOW:-6}
-      RQC_VOD_BASE_URL: ${RQC_VOD_BASE_URL:-}
-      RQC_VOD_INTERNAL_TOKEN: ${RQC_VOD_INTERNAL_TOKEN:-}
-      RQC_VOD_TIMEOUT_SECONDS: ${RQC_VOD_TIMEOUT_SECONDS:-30}
     restart: unless-stopped
     stop_grace_period: 90s
     depends_on:
@@ -272,30 +269,6 @@ services:
         condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "relationship-quest-generation-worker", "--check"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 10s
-    networks: [platform-chat]
-
-  chat-presentation-worker:
-    <<: [*chat-image, *chat-hardening, *generation-box]
-    command: ["relationship-quest-presentation-worker"]
-    environment:
-      <<: *runtime-environment
-      RQC_GENERATION_MAX_IN_FLIGHT: ${RQC_GENERATION_MAX_IN_FLIGHT:-8}
-      RQC_DB_POOL_SIZE: ${RQC_GENERATION_DB_POOL_SIZE:-10}
-      RQC_DB_MAX_OVERFLOW: ${RQC_GENERATION_DB_MAX_OVERFLOW:-6}
-      RQC_VOD_BASE_URL: ${RQC_VOD_BASE_URL:-}
-      RQC_VOD_INTERNAL_TOKEN: ${RQC_VOD_INTERNAL_TOKEN:-}
-      RQC_VOD_TIMEOUT_SECONDS: ${RQC_VOD_TIMEOUT_SECONDS:-30}
-    restart: unless-stopped
-    stop_grace_period: 90s
-    depends_on:
-      chat-content-publish:
-        condition: service_completed_successfully
-    healthcheck:
-      test: ["CMD", "relationship-quest-presentation-worker", "--check"]
       interval: 30s
       timeout: 10s
       retries: 3

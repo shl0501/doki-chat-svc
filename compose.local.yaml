@@ -61,14 +61,6 @@ services:
       RQC_TEXT_ONLY_BETA: ${RQC_TEXT_ONLY_BETA:-false}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-local-not-used-by-smoke}
 
-  chat-presentation-worker:
-    environment:
-      RQC_ENV: development
-      RQC_DATABASE_URL: postgresql+psycopg://rqc:rqc-local-only@postgres:5432/rqc
-      RQC_AUTH_MODE: trusted-header
-      RQC_INTERNAL_AUTH_TOKEN: ${RQC_INTERNAL_AUTH_TOKEN:-local-chat-token}
-      RQC_TEXT_ONLY_BETA: ${RQC_TEXT_ONLY_BETA:-false}
-
   chat-terminal-delivery-worker:
     environment:
       RQC_ENV: development
