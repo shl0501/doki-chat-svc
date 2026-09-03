@@ -93,6 +93,7 @@ class PipelineFactory:
                 prior_chapter_transcripts=prior_archives,
                 carryover_policy=carryover_policy,
                 required_predecessors=chapter.required_predecessors,
+                chapter_uid=chapter.chapter_uid,
             ),
         )
 

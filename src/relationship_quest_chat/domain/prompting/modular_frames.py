@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from uuid import UUID
 
-from relationship_quest_chat.domain.chapter.contract import ChapterContract
+from relationship_quest_chat.domain.chapter.contract import ChapterContract, ChapterMode
 from relationship_quest_chat.domain.chapter.models import MeetingContext
 from relationship_quest_chat.domain.chapter.template_assets import ChapterPromptAssets
 from relationship_quest_chat.domain.chapter.transcript import (
@@ -48,12 +48,19 @@ def resolve_character_context(
     prior_chapter_transcripts: tuple[ChapterDialogueArchive, ...],
     carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
     required_predecessors: tuple[UUID, ...] | None = None,
+    # FREE_CHAT 챕터에서만 필수다. archive는 chapter_uid로 식별되지만 contract는
+    # chapter_key만 알기 때문에, 같은 챕터를 반복 통화한 archive를 구별하려면 호출자가
+    # 이 챕터의 UID를 함께 넘겨야 한다.
+    chapter_uid: UUID | None = None,
 ) -> ResolvedCharacterContext:
     relationship_profile.validate_for(persona=persona, contract=contract)
     if assets.chapter_key != contract.chapter_key:
         raise ValueError("chapter assets differ from the chapter contract")
     if carryover_policy not in CARRYOVER_POLICIES:
         raise ValueError(f"unsupported carryover policy: {carryover_policy}")
+    free_chat = contract.mode is ChapterMode.FREE_CHAT
+    if free_chat and chapter_uid is None:
+        raise ValueError("free chat compile requires the chapter uid")
 
     actual_chapters = tuple(archive.chapter_uid for archive in prior_chapter_transcripts)
     if carryover_policy == NO_CARRYOVER_EVALUATION_POLICY:
@@ -66,12 +73,25 @@ def resolve_character_context(
     else:
         if required_predecessors is None:
             raise ValueError("carryover compile requires required_predecessors from the quest")
-        if actual_chapters != required_predecessors:
+        if free_chat:
+            # 자유 통화는 같은 챕터를 몇 번이고 다시 연다. 선행 챕터 계보는 접두사로
+            # 그대로 강제하고, 그 뒤 꼬리는 이 챕터의 통화 archive만 허용한다.
+            prefix = actual_chapters[: len(required_predecessors)]
+            if prefix != required_predecessors:
+                raise ValueError(
+                    "prior archive chapter order differs from required predecessors: "
+                    f"expected={required_predecessors}, actual={prefix}"
+                )
+            if any(uid != chapter_uid for uid in actual_chapters[len(required_predecessors) :]):
+                raise ValueError("free chat archives after the predecessors must be this chapter")
+        elif actual_chapters != required_predecessors:
             raise ValueError(
                 "prior archive chapter order differs from required predecessors: "
                 f"expected={required_predecessors}, actual={actual_chapters}"
             )
-    if len(actual_chapters) != len(set(actual_chapters)):
+    # 중복 금지는 CHAPTER 모드의 규칙이다 — FREE_CHAT의 반복 통화 archive는 위에서
+    # 꼬리 규칙으로 이미 검증했다.
+    if not free_chat and len(actual_chapters) != len(set(actual_chapters)):
         raise ValueError("prior archive chapters must not contain duplicates")
     quest_session_ids = {archive.quest_session_id for archive in prior_chapter_transcripts}
     if len(quest_session_ids) > 1:

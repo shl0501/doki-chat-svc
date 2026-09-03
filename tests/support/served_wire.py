@@ -102,7 +102,53 @@ def _prior_chapter_transcripts(
     return tuple(archives)
 
 
-def served_wire_hashes(character_uid: UUID, chapter_uid: UUID) -> dict[str, str | int]:
+def _active_text_requests(
+    *,
+    content,
+    persona,
+    profile,
+    contract,
+    common: dict,
+    prior_chapter_transcripts: tuple[ChapterDialogueArchive, ...],
+    required_predecessors: tuple[UUID, ...],
+    chapter_uid: UUID,
+) -> tuple[object, ...]:
+    """활성 text writer가 실제로 보내는 요청 — repair 없이 한 번이어야 한다."""
+
+    dialogue_client = StubStructuredAuthorClient([{"dialogue": "응, 나도 보고 싶었어."}])
+    pipeline = ChapterModelPipeline(
+        dialogue_client=dialogue_client,
+        assessor_client=StubStructuredAuthorClient([]),
+        final_dialogue_client=StubStructuredAuthorClient([]),
+        contract=contract,
+        assets=content.assets,
+        r5_context=R5SplitGenerationContext(
+            persona=persona,
+            relationship_profile=profile,
+            prior_chapter_transcripts=prior_chapter_transcripts,
+            required_predecessors=required_predecessors,
+            chapter_uid=chapter_uid,
+        ),
+        prompt_compiler=_build_compiler(content),
+    )
+    generated = pipeline.generate_dialogue(
+        persona=persona,
+        prompt_input=DialoguePromptInput(
+            **common,
+            history=(),
+            current_user_message=_USER_MESSAGE,
+            user_display_name=DEFAULT_USER_PROFILE_DISPLAY_NAME,
+            prior_chapter_transcripts=prior_chapter_transcripts,
+        ),
+    )
+    requests = tuple(dialogue_client.requests)
+    assert generated.repaired is False
+    assert len(requests) == 1
+    assert isinstance(requests[0], TextAuthorRequest)
+    return requests
+
+
+def served_wire_hashes(character_uid: UUID, chapter_uid: UUID) -> dict[str, str | int | None]:
     quest = quest_for_character_uid(_SOURCE, character_uid)
     content = resolve_quest_chapter(_SOURCE, quest, chapter_uid)
     persona = resolve_persona_v5(_SOURCE, quest.persona_revision)
@@ -134,7 +180,31 @@ def served_wire_hashes(character_uid: UUID, chapter_uid: UUID) -> dict[str, str 
         contract=contract,
         assets=content.assets,
         required_predecessors=required_predecessors,
+        chapter_uid=chapter_uid,
     )
+    if content.prompt_bundle.assessment is None:
+        # FREE_CHAT 챕터에는 assessor·final writer·ghostwriter 역할이 없고, legacy JSON
+        # repair probe는 entry stage별 CHAPTER 계약이라 대응물이 없다. wire의 정체성은
+        # dialogue 하나뿐이므로 나머지 필드는 `None`으로 고정한다.
+        free_chat_text_requests = _active_text_requests(
+            content=content,
+            persona=persona,
+            profile=profile,
+            contract=contract,
+            common=common,
+            prior_chapter_transcripts=prior_chapter_transcripts,
+            required_predecessors=required_predecessors,
+            chapter_uid=chapter_uid,
+        )
+        return {
+            "activeTextDialogueRequestCount": len(free_chat_text_requests),
+            "activeTextRepairRequestCount": len(free_chat_text_requests) - 1,
+            "dialogue": dialogue.prompt_hash,
+            "assessment": None,
+            "final": None,
+            "legacyJsonRepair": None,
+            "userFinalMessage": None,
+        }
     assessment = compiler.compile_assessment(
         persona=persona,
         relationship_profile=profile,
@@ -201,6 +271,7 @@ def served_wire_hashes(character_uid: UUID, chapter_uid: UUID) -> dict[str, str 
             relationship_profile=profile,
             prior_chapter_transcripts=prior_chapter_transcripts,
             required_predecessors=required_predecessors,
+            chapter_uid=chapter_uid,
         ),
         prompt_compiler=compiler,
     )
@@ -287,7 +358,7 @@ def served_wire_hashes(character_uid: UUID, chapter_uid: UUID) -> dict[str, str 
     }
 
 
-def snapshot() -> dict[str, dict[str, str | int]]:
+def snapshot() -> dict[str, dict[str, str | int | None]]:
     return {
         f"{character_uid}/{chapter_uid}": served_wire_hashes(character_uid, chapter_uid)
         for character_uid, chapter_uid in served_chapters()

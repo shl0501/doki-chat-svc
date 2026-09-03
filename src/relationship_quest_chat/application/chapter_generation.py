@@ -78,6 +78,8 @@ class R5SplitGenerationContext:
     prior_chapter_transcripts: tuple[ChapterDialogueArchive, ...]
     carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION
     required_predecessors: tuple[UUID, ...] | None = None
+    #: FREE_CHAT 챕터의 계보 검증에만 쓰인다 — `resolve_character_context` 참조.
+    chapter_uid: UUID | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.persona, PersonaSpecV5):
@@ -260,6 +262,7 @@ class ChapterModelPipeline:
                 prior_chapter_transcripts=r5_context.prior_chapter_transcripts,
                 carryover_policy=r5_context.carryover_policy,
                 required_predecessors=r5_context.required_predecessors,
+                chapter_uid=r5_context.chapter_uid,
             )
         if prompt_compiler is None:
             raise ValueError("pipeline requires a prompt compiler")
@@ -281,6 +284,11 @@ class ChapterModelPipeline:
         if self._r5_context is None:
             return None
         return self._r5_context.required_predecessors
+
+    def _chapter_uid(self) -> UUID | None:
+        if self._r5_context is None:
+            return None
+        return self._r5_context.chapter_uid
 
     @property
     def r5_context(self) -> R5SplitGenerationContext | None:
@@ -510,6 +518,7 @@ class ChapterModelPipeline:
             assets=self._assets,
             carryover_policy=self._carryover_policy(),
             required_predecessors=self._required_predecessors(),
+            chapter_uid=self._chapter_uid(),
         )
         if self._dialogue_prompt_verifier is not None:
             self._dialogue_prompt_verifier.verify_dialogue(
@@ -695,6 +704,7 @@ class ChapterModelPipeline:
             assets=self._assets,
             carryover_policy=self._carryover_policy(),
             required_predecessors=self._required_predecessors(),
+            chapter_uid=self._chapter_uid(),
         )
         return prompt_input, compiled
 

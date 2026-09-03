@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from relationship_quest_chat.domain.chapter.models import MeetingContext
+from relationship_quest_chat.domain.prompting.bundles import SplitPromptBundle
 from relationship_quest_chat.domain.prompting.frame import PromptFrame, render_field
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.modular_frames import (
@@ -74,22 +75,29 @@ def dialogue_output_contract(frame: PromptFrame, *, schema_version: str) -> str:
     return render_field(frame.writer.dialogue_output_contract, schema_version=schema_version)
 
 
+# 번들이 실은 턴 블록이 frame 블록을 대체한다. 로더 규칙상 `turnBlock`/`openingBlock`은
+# FREE_CHAT 번들에만 존재하므로 여기서 `contract.mode`를 다시 읽지 않는다 — 값의 유무가
+# 곧 분기다.
 def dialogue_turn_block(
     *,
     frame: PromptFrame,
+    bundle: SplitPromptBundle,
     persona: PersonaSpecV5,
 ) -> str:
-    return render_field(frame.writer.normal_turn_block, character_name=persona.display_name)
+    block = bundle.dialogue.turn_block or frame.writer.normal_turn_block
+    return render_field(block, character_name=persona.display_name)
 
 
 def opening_turn_block(
     *,
     frame: PromptFrame,
+    bundle: SplitPromptBundle,
     persona: PersonaSpecV5,
 ) -> str:
-    if frame.writer.opening_turn_block is None:
+    block = bundle.dialogue.opening_block or frame.writer.opening_turn_block
+    if block is None:
         raise ValueError("opening prompt frame is unavailable")
-    return render_field(frame.writer.opening_turn_block, character_name=persona.display_name)
+    return render_field(block, character_name=persona.display_name)
 
 
 # Resolves the chapter-definition meeting-context fact for the relationship-context

@@ -25,6 +25,7 @@ from __future__ import annotations
 import json
 from dataclasses import replace
 from typing import Any
+from uuid import UUID
 
 from relationship_quest_chat.domain.chapter.contract import (
     ChapterContract,
@@ -741,6 +742,7 @@ class LegacySplitPromptCompiler:
         model_config_version: str | None = None,
         carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
         required_predecessors: tuple[str, ...] | None = None,
+        chapter_uid: UUID | None = None,
     ) -> SplitCompiledPrompt:
         if isinstance(persona, PersonaSpecV5):
             return self._r5.compile_dialogue(
@@ -752,6 +754,7 @@ class LegacySplitPromptCompiler:
                 model_config_version=model_config_version,
                 carryover_policy=carryover_policy,
                 required_predecessors=required_predecessors,
+                chapter_uid=chapter_uid,
             )
         if assets is None:
             raise ValueError("chapter assets are required")
@@ -826,6 +829,7 @@ class LegacySplitPromptCompiler:
         model_config_version: str | None = None,
         carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
         required_predecessors: tuple[str, ...] | None = None,
+        chapter_uid: UUID | None = None,
     ) -> SplitCompiledPrompt:
         if isinstance(persona, PersonaSpecV5):
             return self._r5.compile_opening(
@@ -837,6 +841,7 @@ class LegacySplitPromptCompiler:
                 model_config_version=model_config_version,
                 carryover_policy=carryover_policy,
                 required_predecessors=required_predecessors,
+                chapter_uid=chapter_uid,
             )
         raise ValueError("opening prompt compilation is r5-only")
 

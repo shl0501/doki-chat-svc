@@ -220,6 +220,7 @@ def resolve_modular_context(
     prompt_input: SplitPromptInput,
     carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
     required_predecessors: tuple[UUID, ...] | None = None,
+    chapter_uid: UUID | None = None,
 ) -> ResolvedCharacterContext:
     """Cross-check the input against the chapter contract, then resolve character context."""
     if prompt_input.chapter_key != contract.chapter_key:
@@ -234,6 +235,7 @@ def resolve_modular_context(
         prior_chapter_transcripts=prompt_input.prior_chapter_transcripts,
         carryover_policy=carryover_policy,
         required_predecessors=required_predecessors,
+        chapter_uid=chapter_uid,
     )
 
 
