@@ -45,6 +45,12 @@ CARRYOVER_LINEAGE_OPEN = "carryover lineage already has an open run"
 # 시작」도 이 문을 통과해야 한다 — 잠금은 기억 부착이 아니라 선행 클리어다.
 CHAPTER_LOCKED = "chapter is locked: required predecessors have not been cleared"
 
+# 통화가 `create_run`에서 열린 run에 졌을 때의 메시지. 게이트 챕터의
+# `CARRYOVER_LINEAGE_OPEN`과 나눈다 — 통화의 계보는 호출자가 고르는 것이 아니라
+# 서버가 계산하므로, "carryover 계보가 점유됐다"는 진단은 사용자가 할 수 있는 일을
+# 잘못 가리킨다. 통화에서 이 경합의 올바른 처방은 그냥 재시도다.
+FREE_CHAT_ALREADY_OPEN = "a free chat run is already open; retry"
+
 # The owner a request is attributed to when it carries no identity. Local mode has no
 # gateway to fill `X-User-Id` (spec §2 assumes one), so app.py resolves a missing header
 # to this fixed local user and every store entry point defaults its `user_id` to it —
@@ -253,6 +259,8 @@ def close_without_settlement(handle: Any, rec: RunRecord) -> RunRecord:
     들어가고, 한 턴도 없이 끊긴 통화는 아무것도 남기지 않는다.
     """
 
+    # 함수 안에서 import한다: `assessment_input`이 모듈 최상단에서 `run_support`의
+    # `history_from_turns`를 가져오므로, 여기서 최상단 import를 쓰면 순환이 된다.
     from relationship_quest_chat.application.assessment_input import lineage_archive_of
 
     before = rec.snapshot

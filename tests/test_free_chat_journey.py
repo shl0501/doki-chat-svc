@@ -9,6 +9,7 @@ from relationship_quest_chat.application.errors import (
     ChapterNotActive,
     ChapterNotAvailable,
 )
+from relationship_quest_chat.ports.chapter_run_repository import OpenRunExists
 from tests.free_chat_contracts import (
     PARK_SERA_CH3_UID,
     PARK_SERA_CHARACTER_UID,
@@ -97,6 +98,8 @@ def test_end_closes_the_call_and_the_next_session_is_a_new_run_with_the_previous
 
 
 def test_reconnect_without_end_auto_closes_the_previous_call() -> None:
+    """끊기를 못 받은 통화는 다음 접속이 닫고, 그 전사는 곧바로 계보에 들어간다."""
+
     store = free_chat_store()
     completed_park_sera_playthrough(store, U)
     store._pipeline_factory.pipeline = ScriptedPipeline(
@@ -109,21 +112,56 @@ def test_reconnect_without_end_auto_closes_the_previous_call() -> None:
     with pytest.raises(ChapterNotActive):
         store.send_message(first["runId"], "더", user_id=U)
 
+    # 세 번째 접속이 (역시 끊기를 못 받은) 두 번째 통화를 닫고, 자동으로 닫힌 첫
+    # 통화의 전사를 그대로 이어받는다 — 자동 닫기가 계보까지 확정한다는 뜻이다.
+    third = _call(store, "call3", turns=1)
+    assert third["runId"] not in {first["runId"], second["runId"]}
+    chain = store._pipeline_factory.pipeline.dialogue_prompt_inputs[
+        -1
+    ].prior_chapter_transcripts
+    assert [archive.chapter_uid for archive in chain][-1] == PARK_SERA_VIDEO_CALL_UID
+    assert len(chain) == 4
+    assert chain[-1].run_id == first["runId"]
 
-@pytest.mark.skip(reason="Task 10")
+
 def test_empty_call_is_closed_but_not_remembered() -> None:
+    """한 마디도 못 하고 끊긴 통화는 닫히되 계보에는 남지 않는다."""
+
     store = free_chat_store()
     completed_park_sera_playthrough(store, U)
     store._pipeline_factory.pipeline = ScriptedPipeline(
         dialogue_script=[StubDialogue("세라")]
     )
     first = _call(store, "call1", turns=0)
-    store.end(first["runId"], user_id=U, client_action_id="h")
-    _call(store, "call2", turns=1)
+    second = _call(store, "call2", turns=1)
+    assert second["runId"] != first["runId"]
+    assert store.get(first["runId"], user_id=U)["chapter"]["status"] == "COMPLETED"
     chain = store._pipeline_factory.pipeline.dialogue_prompt_inputs[
         -1
     ].prior_chapter_transcripts
     assert len(chain) == 3
+
+
+def test_a_concurrent_open_call_is_reported_as_a_free_chat_race(monkeypatch) -> None:
+    """통화가 `create_run` 경합에서 지면 carryover 계보가 아니라 통화 표현으로 답한다.
+
+    통화의 계보는 호출자가 고르지 않으므로 `CARRYOVER_LINEAGE_OPEN`은 사용자가 할 수
+    있는 일을 잘못 가리킨다 — 여기서 옳은 처방은 재시도다.
+    """
+
+    store = free_chat_store()
+    completed_park_sera_playthrough(store, U)
+    store._pipeline_factory.pipeline = ScriptedPipeline(
+        dialogue_script=[StubDialogue("세라")]
+    )
+
+    def _lost_the_race(new_run, *, initial_snapshot):
+        raise OpenRunExists("quest session still has an open run: run_other")
+
+    monkeypatch.setattr(store._repository, "create_run", _lost_the_race)
+
+    with pytest.raises(BadRequest, match="a free chat run is already open"):
+        _call(store, "call1")
 
 
 def test_same_idempotency_key_replays_the_same_call() -> None:

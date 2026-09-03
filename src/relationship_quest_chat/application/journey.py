@@ -27,6 +27,7 @@ from relationship_quest_chat.application.run_support import (
     CARRYOVER_LINEAGE_OPEN,
     CHAPTER_LOCKED,
     DEFAULT_LOCAL_USER_ID,
+    FREE_CHAT_ALREADY_OPEN,
     OPEN_STATUSES,
     RunRecord,
     _axes,
@@ -342,6 +343,11 @@ class JourneyService:
             if archive is not None:
                 prior.append(archive)
         prior_archives = tuple(prior)
+        if not prior_archives:
+            # `_passed_predecessor_archives`가 빈 튜플을 돌려줄 수 있는 유일한 경우는
+            # 이 챕터에 선행이 하나도 없을 때다. 그러면 이어붙일 계보가 없으니 통화를
+            # 열 자격도 없다 — `[-1]`로 IndexError를 내지 않고 잠금으로 답한다.
+            raise ChapterNotAvailable(CHAPTER_LOCKED)
         predecessor_run_id = prior_archives[-1].run_id
 
         pipeline = self._handle.pipeline_for(
@@ -377,7 +383,8 @@ class JourneyService:
         try:
             self._handle._repository.create_run(new_run, initial_snapshot=snapshot)
         except OpenRunExists as exc:
-            raise BadRequest(CARRYOVER_LINEAGE_OPEN) from exc
+            # 위에서 열린 통화를 이미 닫았으므로 여기까지 오는 것은 경합뿐이다.
+            raise BadRequest(FREE_CHAT_ALREADY_OPEN) from exc
         rec = RunRecord(
             run_id=run_id,
             user_id=user_id,
@@ -441,6 +448,10 @@ class JourneyService:
         last_activity_at = None
         if latest is not None:
             last_activity_at = latest.completed_at or latest.started_at
+            # 게이트 카드와 같은 규칙: 열려 있는 최신 run은 `started_at` 뒤로도 메시지를
+            # 받으므로 playthrough 시계를 쓴다.
+            if completed is not None and latest.run_id == completed.latest_run_id:
+                last_activity_at = completed.last_activity_at
         return {
             "chapterUid": str(item.chapter_uid),
             "chapterSlug": item.chapter_slug,
