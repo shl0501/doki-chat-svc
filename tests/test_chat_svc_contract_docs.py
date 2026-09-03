@@ -1870,6 +1870,29 @@ def test_readme_requires_one_digest_across_all_eight_deployment_roles() -> None:
     assert "다섯 역할의" not in readme
 
 
+def test_operator_docs_pin_presentation_worker_retirement_order() -> None:
+    drain_sql = (
+        "SELECT count(*) FROM runtime.presentation_jobs"
+        " WHERE status IN ('PENDING','RUNNING')"
+    )
+    runbook = (REPO / "docs/runbooks/chat-svc-deploy-rollback.md").read_text(
+        encoding="utf-8"
+    )
+    docker = (REPO / "docs/deployment/chat-svc-docker.md").read_text(encoding="utf-8")
+
+    for text in (runbook, docker):
+        assert drain_sql in text
+        assert "chat-presentation-worker" in text
+        assert "다음 릴리스" in text and "drop한다" in text
+        assert text.index(drain_sql) < text.index("drop한다")
+
+    order_section = runbook.index("## presentation worker 제거 배포 순서")
+    transition_window = runbook.index("transition window")
+    assert order_section < transition_window
+    assert "소진 게이트" in runbook
+    assert docker.index("docker compose up -d chat-api") < docker.index(drain_sql)
+
+
 def test_deploy_docs_refuse_production_beta_without_fresh_successful_pitr_evidence() -> None:
     deploy = (REPO / "docs/runbooks/chat-svc-deploy-rollback.md").read_text(encoding="utf-8")
     assert "production beta" in deploy

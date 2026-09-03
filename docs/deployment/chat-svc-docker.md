@@ -168,6 +168,19 @@ docker compose up -d chat-admin-api
 docker compose up -d chat-api chat-worker chat-generation-worker chat-terminal-delivery-worker
 ```
 
+이 변경이 포함된 첫 배포에서는 구 `chat-presentation-worker` 컨테이너를 위 명령과 함께 곧바로
+내리지 않는다. 먼저 chat-api와 chat-generation-worker를 새 image로 rollout한 뒤 다음 소진
+게이트가 0을 반환할 때까지 기다린다 — 남은 PENDING/RUNNING presentation 작업을 소비하는
+프로세스는 구 컨테이너뿐이기 때문이다.
+
+```sql
+SELECT count(*) FROM runtime.presentation_jobs WHERE status IN ('PENDING','RUNNING');
+```
+
+0이 확인되면 `chat-presentation-worker` 컨테이너를 중지·제거한다. `presentation_jobs`와
+`turn_outputs`는 이번 릴리스에서 유지하며 다음 릴리스에서 별도 migration으로 drop한다.
+이후 배포는 위의 compose 서비스 목록을 그대로 쓴다.
+
 의존 순서는 Compose condition으로 고정된다.
 
 ```text

@@ -401,6 +401,19 @@ api-server를 먼저 되돌리고 그 다음 chat-svc다. 이 순서 자체는 D
 실패 job을 무한 재시작하지 않는다. 원인과 DB 상태를 확인한 뒤 동일 digest/job을 명시적으로 다시
 실행한다. publish는 멱등이지만 immutable revision 충돌은 데이터 손상 신호이므로 우회하지 않는다.
 
+## presentation worker 제거 배포 순서 (이 릴리스 한정)
+
+이 릴리스는 presentation worker 프로세스를 제거한다. 이 변경이 포함된 첫 배포에서는 다음
+순서를 지킨다 — 소진 확인 전에 컨테이너를 내리면 구 image가 남긴 presentation 작업을 소비하는
+프로세스가 사라진다.
+
+1. chat-api와 chat-generation-worker를 새 이미지로 배포한다.
+2. outbox가 비었음을 확인한다 — 다음 질의가 0을 반환할 때까지 기다린다:
+   `SELECT count(*) FROM runtime.presentation_jobs WHERE status IN ('PENDING','RUNNING')`
+3. 0이 확인되면 `chat-presentation-worker` 컨테이너를 내린다.
+4. `presentation_jobs`와 `turn_outputs` 테이블은 이번 릴리스에서 유지하고, 다음 릴리스에서
+   별도 migration 계획으로 drop한다.
+
 ## 애플리케이션 rollback
 
 rollback을 시작하기 전에 Platform→chat traffic을 완전히 멈추고, 절차가 끝날 때까지 새 message와
@@ -420,6 +433,8 @@ rollback 성공으로 처리하지 않는다. 현재 safety-capable digest로 ro
 `deploy/roles.yaml`의 presentation-worker 역할 선언으로 되돌린다). 구 image의 commit은 여전히
 `presentation_jobs` outbox 항목을 기록하므로, 컨테이너를 복원하지 않으면 그 항목을 소비하는
 프로세스가 없어 구 세계의 audio/video 전달은 컨테이너가 돌아올 때까지 깨진 채로 남는다.
+컨테이너를 내리는 순서 자체는 이 절차 바로 앞의 **presentation worker 제거 배포 순서**를
+따른다 — 소진 게이트가 0이 되기 전에 내리지 않는다.
 
 traffic이 멈춘 상태에서 다음 순서를 지킨다.
 
