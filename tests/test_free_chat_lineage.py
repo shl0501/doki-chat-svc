@@ -11,6 +11,8 @@ COMPLETED로 영속되지 않으면 계보에 올라갈 수도, 같은 playthrou
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from relationship_quest_chat.adapters.storage.chapter_serde import (
@@ -18,7 +20,10 @@ from relationship_quest_chat.adapters.storage.chapter_serde import (
     snapshot_to_rows,
 )
 from relationship_quest_chat.adapters.storage.in_memory import InMemoryChapterRunRepository
-from relationship_quest_chat.application.assessment_input import lineage_archive_of
+from relationship_quest_chat.application.assessment_input import (
+    lineage_archive_of,
+    lineage_archives_for,
+)
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
 from relationship_quest_chat.domain.chapter.transcript import (
@@ -26,7 +31,7 @@ from relationship_quest_chat.domain.chapter.transcript import (
     build_free_chat_archive,
 )
 from relationship_quest_chat.domain.relationship.models import Stage
-from tests.free_chat_contracts import PARK_SERA_CHARACTER_UID, PARK_SERA_VIDEO_CALL_UID
+from tests.free_chat_contracts import PARK_SERA_CH1_UID, PARK_SERA_VIDEO_CALL_UID
 from tests.support.free_chat_storage import (
     completed_playthrough,
     free_chat_content,
@@ -56,6 +61,25 @@ def test_free_chat_archive_rejects_open_or_empty_calls() -> None:
         build_free_chat_archive(active, "q", chapter_uid=PARK_SERA_VIDEO_CALL_UID)
     with pytest.raises(ChapterTranscriptViolation, match="ordinary dialogue"):
         build_free_chat_archive(_ended_call(0), "q", chapter_uid=PARK_SERA_VIDEO_CALL_UID)
+
+
+def test_free_chat_archive_rejects_a_gated_chapter() -> None:
+    """게이트가 있으면 계보 기여분은 PASS 정산 전사다 — 이 투영이 대신 만들지 않는다."""
+
+    runtime, snap = _start(PARK_SERA_CH1_UID)
+    snap = runtime.commit_dialogue(snap, user_message="u1", character_dialogue="c1")
+    completed = replace(snap, status=ChapterStatus.COMPLETED)
+    with pytest.raises(ChapterTranscriptViolation, match="PASS settlement"):
+        build_free_chat_archive(completed, "q", chapter_uid=PARK_SERA_CH1_UID)
+
+
+def test_free_chat_archive_rejects_non_contiguous_turns() -> None:
+    """턴 하나가 사라진 전사는 "짧은 통화"가 아니라 저장 손상이다."""
+
+    ended = _ended_call(2)
+    corrupted = replace(ended, dialogue_turns=ended.dialogue_turns[1:])
+    with pytest.raises(ChapterTranscriptViolation, match="not contiguous"):
+        build_free_chat_archive(corrupted, "q", chapter_uid=PARK_SERA_VIDEO_CALL_UID)
 
 
 def test_lineage_archive_of_dispatches_on_gate_absence() -> None:
@@ -95,7 +119,15 @@ def test_ended_call_snapshot_round_trips_through_the_serde() -> None:
 # ---------------------------------------------------------------------------
 
 
-def _play_and_end_call(repository, run_id: str, playthrough_id: str, content, *, user_id="u1"):
+def _play_and_end_call(
+    repository,
+    run_id: str,
+    playthrough_id: str,
+    content,
+    *,
+    user_id="u1",
+    carryover_from_run_id: str | None = None,
+):
     """통화 run 하나를 열어 2턴 주고받고 끊는다. assessor가 없어 job은 만들지 않는다."""
 
     snapshot = new_run(
@@ -104,6 +136,7 @@ def _play_and_end_call(repository, run_id: str, playthrough_id: str, content, *,
         playthrough_id,
         content,
         background="CLUB",
+        carryover_from_run_id=carryover_from_run_id,
         user_id=user_id,
     )
     runtime = ChapterRuntime()
@@ -165,6 +198,42 @@ def test_ended_call_persists_as_completed_and_frees_the_playthrough() -> None:
     _assert_call_lineage(repo, playthrough_id, content)
 
 
+def test_the_shared_lineage_walk_carries_a_call_ancestor() -> None:
+    """두 워커가 공유하는 사슬 걷기 — 통화 조상은 PASS 챕터와 나란히 계보에 선다.
+
+    `pass_archive_of`를 쓰던 시절 이 사슬은 통화 조상에서 죽었다("is not a PASS run").
+    """
+
+    repo = InMemoryChapterRunRepository()
+    playthrough_id = completed_playthrough(repo, user_id="u1")
+    content = free_chat_content(repo)
+    _play_and_end_call(
+        repo,
+        "run_call_end",
+        playthrough_id,
+        content,
+        carryover_from_run_id="run_ch1_pass",
+    )
+    new_run(
+        repo,
+        "run_call_second",
+        playthrough_id,
+        content,
+        background="CLUB",
+        carryover_from_run_id="run_call_end",
+        user_id="u1",
+    )
+
+    archives = lineage_archives_for(repo, repo.load_run("run_call_second", user_id="u1"))
+
+    assert [archive.run_id for archive in archives] == ["run_ch1_pass", "run_call_end"]
+    assert [archive.resulting_stage for archive in archives] == [
+        Stage.ACQUAINTANCE,
+        Stage.DATING,
+    ]
+    assert len(archives[1].messages) == 4
+
+
 @pytest.mark.pg
 def test_postgres_ended_call_persists_as_completed(pg_clean, pg_content_clean) -> None:
     from relationship_quest_chat.adapters.storage.postgres.repository import (
@@ -182,4 +251,3 @@ def test_postgres_ended_call_persists_as_completed(pg_clean, pg_content_clean) -
     # 재기동 — 새 adapter는 프로세스 캐시를 물려받지 않는다.
     reopened = PostgresChapterRunRepository(pg_clean)
     _assert_call_lineage(reopened, playthrough_id, content)
-    assert PARK_SERA_CHARACTER_UID is not None
