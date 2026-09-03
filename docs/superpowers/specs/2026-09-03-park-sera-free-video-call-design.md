@@ -1,9 +1,9 @@
 # 박세라 연인 단계 자율 영상통화(FREE_CHAT) 설계
 
 - 작성일: 2026-09-03
-- 상태: 설계 초안 (사용자 리뷰 대기)
+- 상태: 설계 승인 (2026-09-03, 구현 전)
 - 대상: `data/`(박세라 콘텐츠), `src/relationship_quest_chat/`(chapter mode 런타임),
-  `docs/deployment/chat-svc-internal-api.md`(세션 body·finalize 응답 추가분)
+  `docs/deployment/chat-svc-internal-api.md`(세션 body `background`, `POST /v1/runs/{id}/end`)
 - PRD 근거: `docs/product/relationship-quest-character-chat-prd.md` §6 "완료된 run은 추가
   메시지를 거부한다. 자유 대화는 모든 메인 챕터 완료와 `DATING`을 모두 충족한 뒤 별도
   모드에서만 허용한다", §12 확정 v0.8 "세부 계약은 별도 SDD에서 정한다". 이 문서가 그 SDD다.
@@ -19,8 +19,8 @@
 ## 2. 확정 결정
 
 1. **구조는 quest의 4번째 챕터 + `runtime.mode=FREE_CHAT`.** 세션 생성·오프닝·메시지
-   SSE·presentation 경로를 그대로 쓰고, 코드에서는 턴 예산·terminal router·assessment
-   enqueue·정산만 mode로 건너뛴다. 별도 엔드포인트 계열은 만들지 않는다.
+   SSE·presentation 경로를 그대로 쓴다. 턴 예산·terminal router·assessment enqueue·정산은
+   §2.7의 원칙대로 값의 부재로 꺼진다. 새 엔드포인트는 끊기용 `end` 하나뿐이다.
 2. **프롬프트는 재활용 + 연인 단계 저작.** `split-frame-r5-v12`의 작가 프레임·구어체
    규범·loop ladder·output contract·persona 렌더는 그대로 쓴다. 연인이라 달라지는 것
    (관계 profile, dialogue contract, 턴 블록의 "다음 약속을 먼저 제안하지 않는다")만
@@ -31,13 +31,21 @@
    바꾸려면 통화를 끝내고 새 통화를 연다.
 4. **히스토리는 전부, 원문 그대로 누적.** 현행 carryover 정책(`successful-chapter-
    transcript-v1`, 요약·길이 제한 없음)을 따른다. 프롬프트 길이 상한은 §9 후속 과제.
-5. **통화 종료는 기존 `/finalize`를 재사용**한다. FREE_CHAT run은 settlement·final
-   dialogue 없이 `ACTIVE → COMPLETED`로 닫히고 `outcome=CALL_ENDED`를 돌려준다.
-   api-server의 호출 순서(session → opening → messages → finalize)가 그대로다.
-6. **동시 통화 금지, 재진입 허용.** 한 playthrough에 ACTIVE 통화 run은 하나다. 세션
-   커맨드는 ACTIVE 통화가 있으면 재개하고, 없으면 새 통화를 만든다. 챕터당 archive 1개
-   제약(`ChapterProgression`)은 FREE_CHAT에 적용하지 않는다.
-7. **영상 배경 연출은 플랫폼 소관.** presentation worker는 플랫폼이 준 preset id로
+5. **통화는 `/finalize`를 쓰지 않는다.** 관계를 평가할 게 없으므로 정산 경로에 들어가지
+   않는다. 끊기는 전용 `POST /v1/runs/{id}/end`이며 `ACTIVE → COMPLETED`만 한다.
+   settlement도, 마지막 대사도 없다.
+6. **접속할 때마다 새 세션, 이어지는 건 전사뿐.** 세션 커맨드는 통화 run을 재개하지
+   않는다. 남아 있는 ACTIVE 통화(`end`를 못 받은 경우)는 먼저 자동으로 닫아 archive로
+   투영한 뒤 새 run을 연다. 사용자에게는 같은 방으로 보이지만 서버에는 통화마다 run이
+   하나씩 생긴다. 챕터당 archive 1개 제약(`ChapterProgression`)은 통화에 닿지 않는다.
+7. **런타임은 "통화"를 모른다 — 차이는 값의 부재로 표현한다.** `turn_limit=None`이면
+   예산 검사가 없고, `terminal_action=None`이면 router가 없고, bundle `assessment=None`
+   이면 assessor·enqueue가 없다. `mode`를 읽는 곳은 파서 검증, 컴파일러의 bundle 검증,
+   프롬프트 턴 블록 선택 세 곳뿐이다. 기존 챕터의 코드 경로와 테스트는 바뀌지 않는다.
+8. **완료 판정은 provider dry-run.** 단위·통합 테스트는 배선을 확인할 뿐이다. call
+   budget을 확인한 뒤 배경 세 개 × 짧은 통화 하나씩 실제 provider로 돌려 세라가
+   연인처럼 들리는지 사람이 읽고 닫는다.
+9. **영상 배경 연출은 플랫폼 소관.** presentation worker는 플랫폼이 준 preset id로
    영상을 만든다. chat-svc는 선택된 배경의 장소 텍스트를 프롬프트에 넣을 뿐이다.
 
 ## 3. 콘텐츠 (data/)
@@ -75,7 +83,7 @@
   "runtime": {
     "mode": "FREE_CHAT",
     "entryStage": "DATING", "targetStage": "DATING",
-    "initialState": { "familiarity": 70, "trust": 65, "comfort": 70, "attraction": 65 },
+    "initialState": null,
     "dialoguePolicyId": "free-chat-v1",
     "terminalAction": null, "gate": null,
     "completionEvents": [], "settlementRuleSetVersion": null, "metricCatalogVersion": null
@@ -86,11 +94,10 @@
 
 - `scene.chapterAssetRevision`은 **기본 배경**이다. 세션 body에 `background`가 없으면
   이 자산을 쓴다. `backgrounds`의 값 중 하나여야 한다(파서 검증).
-- `initialState`는 스키마가 요구하므로 채우되 FREE_CHAT에서는 읽지 않는다(assessment가
-  없으니 갱신도 없다). 값은 ch3 targetStage 도달 상태를 가정한 자리표시다.
 - `mode`는 선택 필드다. 생략 시 `CHAPTER`이고 기존 정의 파일은 한 글자도 안 바뀐다.
-- `mode=FREE_CHAT`이면 `terminalAction`·`gate`·`settlementRuleSetVersion`·
+- `mode=FREE_CHAT`이면 `initialState`·`terminalAction`·`gate`·`settlementRuleSetVersion`·
   `metricCatalogVersion`은 `null`이어야 하고, `completionEvents`는 빈 배열이어야 한다.
+  assessment가 없으니 관계 상태값은 갱신될 일이 없고, 가짜 숫자를 두지 않는다.
   `mode=CHAPTER`이면 지금처럼 전부 필수다. 파서가 양쪽을 강제한다.
 
 ### 3.2 배경 자산 (예: 호텔 라운지)
@@ -209,11 +216,12 @@ class ChapterMode(StrEnum):
     FREE_CHAT = "FREE_CHAT"
 ```
 
-- `ChapterDefinition.mode: ChapterMode`(기본 CHAPTER), `ChapterDefinition.turn_limit: int | None`
-  (FREE_CHAT이면 None), `terminal: TerminalDefinition | None`, `gate: GateDefinition | None`.
-- `ChapterContract.mode`, `ChapterContract.turn_limit: int | None`,
-  `ChapterContract.terminal_action: ... | None`. contract는 run snapshot에 직렬화되므로
-  `mode` 필드가 없는 기존 snapshot은 CHAPTER로 읽는다(하위 호환).
+- `ChapterDefinition.mode: ChapterMode`(기본 CHAPTER), `turn_limit: int | None`,
+  `initial_state: ... | None`, `terminal: TerminalDefinition | None`, `gate: GateDefinition | None`.
+- `ChapterContract.mode`, `turn_limit: int | None`, `terminal_action: ... | None`.
+  contract는 run snapshot에 직렬화되므로 `mode` 필드가 없는 기존 snapshot은 CHAPTER로
+  읽는다(하위 호환).
+- 원칙(§2.7): 런타임 코드는 `mode`를 읽지 않는다. `None`이면 그 일을 안 한다.
 - `ChapterScene.backgrounds: tuple[tuple[str, str], ...]`(키 → chapter asset revision).
   CHAPTER 모드는 빈 맵이어야 한다. FREE_CHAT은 비어 있지 않아야 하고
   `chapterAssetRevision`이 값 중 하나여야 한다.
@@ -221,7 +229,7 @@ class ChapterMode(StrEnum):
 ### 4.2 파서 (`domain/chapter/definitions.py`)
 
 - `_RUNTIME_FIELDS`에 `mode`(선택), `_SCENE_FIELDS`에 `backgrounds`(선택) 추가.
-- `mode=FREE_CHAT` 분기: `terminalAction`·`gate`·`settlementRuleSetVersion`·
+- `mode=FREE_CHAT` 분기: `initialState`·`terminalAction`·`gate`·`settlementRuleSetVersion`·
   `metricCatalogVersion`이 `null`, `completionEvents=[]`, `turn_limit=None`.
 - `mode=CHAPTER` 분기: 현행 그대로. `backgrounds`가 있으면 오류.
 
@@ -249,8 +257,11 @@ class ChapterMode(StrEnum):
   모든 dialogue turn을 user/character 쌍으로 담고 `resulting_stage=DATING`.
   `ABANDONED`·`ACTIVE` 통화는 넣지 않는다.
 - `carryover_from_run_id`는 FREE_CHAT에서 받지 않는다(체인은 서비스가 계산). 오면 400.
-- `_lineage_has_open_run` 가드 유지 → ACTIVE 통화가 있으면 세션 커맨드가 그 run을 재개.
-- `ChapterProgression.record`는 FREE_CHAT COMPLETED에서 호출하지 않는다.
+- 세션 커맨드는 통화 run을 재개하지 않는다. 같은 lineage에 ACTIVE 통화가 남아 있으면
+  (`end`를 못 받은 경우) 먼저 `COMPLETED`로 닫아 archive 체인에 넣고 새 run을 연다.
+  `POST /v1/runs` 직접 생성도 같은 규칙을 따른다. 닫힌 run은 이후 메시지를 거부한다
+  (기존 `CHAPTER_NOT_ACTIVE`).
+- `ChapterProgression.record`는 정산 경로에서만 호출되므로 통화에는 도달하지 않는다.
 
 ### 5.2 프롬프트 컴파일 (`domain/prompting/modular_frames.py`)
 
@@ -269,31 +280,36 @@ class ChapterMode(StrEnum):
 ### 5.3 턴 처리
 
 - `ChapterRuntime.commit_dialogue`: `contract.turn_limit is None`이면 제한 검사와
-  `RESOLVING` 전이를 건너뛴다.
+  `RESOLVING` 전이가 없다.
 - `application/turn_intake.py send_message`와 generation worker의 같은 경로:
-  `contract.mode is FREE_CHAT`이면 `_route`를 호출하지 않고(`allow_terminal_route`
-  강제 False), `commit_turn(..., enqueue_assessment=False)`. assessment job이 생기지
+  `_route`는 `contract.terminal_action is None`이면 `None`을 돌려주고, `send_message`의
+  기존 `route_decision is None` 경로가 그대로 일반 턴을 처리한다.
+  `enqueue_assessment`는 `pipeline.assessor is not None`으로 계산한다(bundle의
+  `assessment`가 `None`이면 pipeline에 assessor가 없다). assessment job이 생기지
   않으므로 assessment worker·barrier·`assessmentBacklogDepth`는 변경 없음.
+  새 `if mode` 분기는 없다.
 - 오프닝 생성(`accept_opening`, worker `stream_opening`)은 그대로. 프롬프트 블록만
   §5.2로 바뀐다.
 - presentation outbox(TTS·영상)는 그대로 매 턴 기록된다.
 
-### 5.4 통화 종료 (`application/chapter_close.py finalize`)
+### 5.4 통화 종료 (`POST /v1/runs/{id}/end`)
 
-- `contract.mode is FREE_CHAT`: assessment barrier 없음, settlement 없음, final dialogue
-  없음. `ACTIVE → COMPLETED` 즉시 전이(`ChapterRuntime.end_free_chat`), 응답은
-  `{"outcome": "CALL_ENDED", "turnCount": n, "nextChapter": null}` 형태로 기존 finalize
-  DTO의 스키마를 확장한다(`outcome` enum에 `CALL_ENDED` 추가, 정산 필드는 `null`).
-- 이미 COMPLETED면 멱등하게 같은 응답.
-- terminal-delivery outbox(api-svc로 terminal event push)는 CALL_ENDED도 같은 경로로
-  보낸다. 이벤트 종류는 `FREE_CHAT_ENDED`.
+- 새 use case `EndRun`: `ACTIVE → COMPLETED` 즉시 전이(`ChapterRuntime.end_without_
+  settlement`). settlement·final dialogue·assessment barrier 없음. 응답은
+  `{"status": "COMPLETED", "turnCount": n}`. 이미 COMPLETED면 멱등하게 같은 응답.
+- `turn_limit`이 있는(=정산이 있는) 챕터에서 부르면 400 `RUN_REQUIRES_FINALIZE`.
+  판단 기준은 mode가 아니라 `contract.terminal_action is None`이다.
+- `/finalize`는 통화 run에서 부르면 400 `RUN_HAS_NO_SETTLEMENT`. 기존 정산 경로에 mode
+  분기를 넣지 않는다.
+- terminal-delivery outbox(api-svc로 terminal event push)는 종류 `FREE_CHAT_ENDED`로
+  같은 경로를 탄다. 세션 커맨드의 자동 닫기(§5.1)도 같은 이벤트를 남긴다.
 
 ### 5.5 해금·카탈로그
 
 - 4번째 챕터는 required predecessors(ch1·ch2·ch3) PASS run이 있으면 기존
   `_has_eligible_carryover`로 해금된다. 추가 로직 없음.
-- 챕터 카드: `mode`, `turnLimit=null`, `backgrounds=[...]`, `activeRunId`(ACTIVE 통화가
-  있으면). 완료된 통화 수는 노출하지 않는다(필요해지면 후속).
+- 챕터 카드: `mode`, `turnLimit=null`, `backgrounds=[...]`. 통화는 재개가 없으므로
+  `activeRunId`는 항상 `null`. 완료된 통화 수는 노출하지 않는다(필요해지면 후속).
 
 ## 6. 내부 API 계약 변경 (요약, 정본은 `chat-svc-internal-api.md`에 반영)
 
@@ -302,15 +318,15 @@ class ChapterMode(StrEnum):
 | `POST /v1/me/characters/{c}/chapters/{ch}/session`, `POST /v1/runs` | body `background?: string`. FREE_CHAT 외 챕터에 오면 400. FREE_CHAT에 `carryoverFromRunId`가 오면 400 |
 | `GET /v1/characters/{c}` | 챕터 카드에 `mode`, `backgrounds`, `turnLimit: null` |
 | `POST /v1/runs/{id}/messages`, `…:stream` | 동작 동일. 턴 상한 없음. 응답의 assessment 관련 필드는 `null` |
-| `POST /v1/runs/{id}/finalize` | FREE_CHAT이면 `outcome=CALL_ENDED`, 정산 필드 `null`, 멱등 |
+| `POST /v1/runs/{id}/end` | **신설.** 정산 없이 `COMPLETED`. 멱등. 정산 챕터에서 부르면 400 |
+| `POST /v1/runs/{id}/finalize` | 통화 run에서 부르면 400 `RUN_HAS_NO_SETTLEMENT` |
 | terminal event | 종류 `FREE_CHAT_ENDED` 추가 |
 
 ## 7. 오류 처리
 
 - FREE_CHAT 챕터를 ch3 PASS 없이 열면 기존 `CHAPTER_LOCKED`.
 - 알 수 없는 `background` → 400 `UNKNOWN_BACKGROUND`. CHAPTER 챕터에 `background` → 400.
-- ACTIVE 통화가 있는데 새 통화를 `POST /v1/runs`로 강제 생성 → 기존 `CARRYOVER_LINEAGE_OPEN`
-  과 같은 400 계열(`FREE_CHAT_ALREADY_ACTIVE`).
+- ACTIVE 통화가 남은 채 새 세션/`POST /v1/runs` → 오류가 아니라 자동 닫기 후 새 run(§5.1).
 - 이전 통화 archive 투영 실패(전사가 비어 있는 COMPLETED 통화 등) → 그 run은 체인에서
   제외하고 로그. 통화가 열리는 것을 막지 않는다.
 - provider 실패는 기존 코드(`PROVIDER_*`)와 같다.
@@ -327,14 +343,15 @@ class ChapterMode(StrEnum):
   체인에 중복 있으면 기존대로 거부.
 - 프롬프트 렌더: FREE_CHAT이면 `[FREE_CHAT_TURN]`·`background=` 줄 포함, `[NORMAL_DIALOGUE_TURN]`
   미포함. 배경별 SCENE_FACTS가 바뀜.
-- `finalize`: FREE_CHAT → COMPLETED, `CALL_ENDED`, 멱등.
+- `end`: 통화 → COMPLETED, 멱등. 정산 챕터에서 `end` → 400. 통화에서 `finalize` → 400.
 - 콘텐츠: served bundle invariants, publish, compiler가 `backgroundAssets`를 payload에 실음,
   quest v15 4번째 binding.
 
 통합(`tests/test_poc_journey.py` 스타일, fake provider):
-- ch1→ch2→ch3 PASS → 통화1(배경 CLUB, 18턴) → finalize → 통화2(배경 HOTEL_LOUNGE):
+- ch1→ch2→ch3 PASS → 통화1(배경 CLUB, 18턴) → `end` → 통화2(배경 HOTEL_LOUNGE):
   통화2 프롬프트에 ch1·ch2·ch3·통화1 전사가 순서대로 있고 SCENE_FACTS는 라운지.
-- 통화1 ACTIVE 상태에서 세션 커맨드 → 같은 run 재개. `POST /v1/runs` 강제 생성 → 400.
+- 통화1이 `end` 없이 ACTIVE인 채 세션 커맨드 → 통화1 자동 COMPLETED, 새 run 생성, 새 run
+  프롬프트에 통화1 전사 포함. 닫힌 통화1에 메시지 → `CHAPTER_NOT_ACTIVE`.
 - ch3 PASS 없이 통화 세션 → `CHAPTER_LOCKED`.
 - PostgreSQL 게이트 테스트(`RQC_DATABASE_URL` 있을 때): `turn_limit` null 저장·재수화,
   `runs.background` 저장·재수화.
@@ -343,7 +360,7 @@ class ChapterMode(StrEnum):
 
 - UI, 실시간 음성·영상 입력 인식, proactive 메시지, PRD §7.4 memory 객체.
 - 다른 캐릭터의 통화 콘텐츠(구조는 재사용 가능, 콘텐츠는 캐릭터별 저작).
-- **프롬프트 길이 상한.** 통화 전사가 누적되면 프롬프트가 계속 자란다. 이번엔 현행 정책
-  (원문 전체)을 따르고, 상한(최근 N통화 원문 + 그 이전 요약 등)은 별도 설계로 미룬다.
 - 통화 중 배경 전환.
-- 통화 run의 자동 종료(무응답 타임아웃). 지금은 `/finalize`가 유일한 종료다.
+- 통화 run의 시간 기반 자동 종료(무응답 타임아웃). 지금은 `end`와 다음 접속의 자동
+  닫기 두 가지다.
+- 히스토리 compaction 정책. 이번엔 원문 전체 누적이고, 상한·요약은 후속 설계다.
