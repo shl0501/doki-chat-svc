@@ -69,7 +69,6 @@ def test_first_call_carries_all_three_chapters_and_pins_the_background() -> None
     assert make_call["background"] == "CLUB"
 
 
-@pytest.mark.skip(reason="Task 10")
 def test_end_closes_the_call_and_the_next_session_is_a_new_run_with_the_previous_call() -> None:
     store = free_chat_store()
     completed_park_sera_playthrough(store, U)

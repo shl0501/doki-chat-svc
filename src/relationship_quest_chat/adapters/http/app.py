@@ -349,6 +349,17 @@ class OpenOpeningBody(BaseModel):
         return value
 
 
+class EndRunBody(BaseModel):
+    clientActionId: str = Field(min_length=1, max_length=128)
+
+    @field_validator("clientActionId", mode="before")
+    @classmethod
+    def strip_text(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip()
+        return value
+
+
 class FinalizeRunBody(BaseModel):
     clientActionId: str = Field(min_length=1, max_length=128)
     ttsClientId: str | None = Field(
@@ -1069,6 +1080,27 @@ def finalize_run(
         user_id=_resolve_user(x_user_id),
         client_action_id=body.clientActionId,
         tts_client_id=body.ttsClientId,
+    )
+
+
+@app.post(
+    "/v1/runs/{run_id}/end",
+    tags=["Dialogue"],
+    summary="자유 통화 종료",
+    description=(
+        "정산 없이 run을 COMPLETED로 닫는다. FREE_CHAT 챕터 전용이며 멱등이다. "
+        "정산이 있는 챕터는 /finalize를 쓴다."
+    ),
+)
+def end_run(
+    run_id: str,
+    body: EndRunBody,
+    x_user_id: str | None = Header(default=None),
+) -> dict[str, Any]:
+    return _store.end(
+        run_id,
+        user_id=_resolve_user(x_user_id),
+        client_action_id=body.clientActionId,
     )
 
 

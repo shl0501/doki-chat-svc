@@ -52,6 +52,7 @@ _ALLOWED_FIELDS = frozenset(
         "statusClass",
         "ttftMs",
         "transportLatencyMs",
+        "turnCount",
         "waiters",
     }
 )
@@ -63,6 +64,7 @@ _ALLOWED_EVENTS = frozenset(
         "assessment.failed",
         "assessment.lease_recovered",
         "assessment.retry",
+        "chapter.ended",
         "chapter.finalized",
         "generation.claimed",
         "generation.accepted",
@@ -144,6 +146,7 @@ _INTEGER_LIMITS = {
     "recovered": 1_000_000,
     "rejections": 1_000_000,
     "ttftMs": 86_400_000,
+    "turnCount": 1_000,
     "transportLatencyMs": 86_400_000,
     "waiters": 10_000,
 }

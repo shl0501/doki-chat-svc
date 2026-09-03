@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 from relationship_quest_chat.application.catalog import CatalogService
 from relationship_quest_chat.application.chapter_close import ChapterClose
+from relationship_quest_chat.application.chapter_end import ChapterEnd
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.application.journey import JourneyService
 from relationship_quest_chat.application.pipeline import PipelineFactory
@@ -32,6 +33,7 @@ class ApplicationServices:
     query: RunQuery
     turns: TurnIntake
     close: ChapterClose
+    end: ChapterEnd
 
 
 def assemble_application(
@@ -66,6 +68,7 @@ def assemble_application(
         safety_policy=safety_policy,
     )
     turns = TurnIntake(handle, query, settlement=close, safety_policy=safety_policy)
+    end = ChapterEnd(handle, query)
     return ApplicationServices(
         ctx=ctx,
         handle=handle,
@@ -74,4 +77,5 @@ def assemble_application(
         query=query,
         turns=turns,
         close=close,
+        end=end,
     )

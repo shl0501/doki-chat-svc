@@ -124,6 +124,7 @@ class RunStore:
         self._handle = self._app.handle
         self._query = self._app.query
         self._close = self._app.close
+        self._end = self._app.end
         self._turns = self._app.turns
         self._catalog = self._app.catalog
         self._journey = self._app.journey
@@ -315,6 +316,19 @@ class RunStore:
             user_id=user_id,
             client_action_id=client_action_id,
             tts_client_id=tts_client_id,
+        )
+
+    def end(
+        self,
+        run_id: str,
+        *,
+        user_id: str = DEFAULT_LOCAL_USER_ID,
+        client_action_id: str,
+    ) -> dict[str, Any]:
+        return self._end.end(
+            run_id,
+            user_id=user_id,
+            client_action_id=client_action_id,
         )
 
     def send_message(
