@@ -910,7 +910,6 @@ def _drain_provider_workers(
 
     from relationship_quest_chat.adapters.llm.role_clients import EnvRoleClientFactory
     from relationship_quest_chat.adapters.outbound.tts import LocalTtsClient
-    from relationship_quest_chat.adapters.outbound.vod import LocalVodClient
     from relationship_quest_chat.adapters.storage.postgres.engine import build_postgres_engine
     from relationship_quest_chat.adapters.storage.postgres.repository import (
         PostgresChapterRunRepository,
@@ -946,7 +945,6 @@ def _drain_provider_workers(
             repository,
             text=PipelineTextGenerator(repository, pipeline),
             tts=LocalTtsClient(),
-            media=LocalVodClient(),
             max_in_flight=1,
             lease_seconds=settings.worker_lease_seconds,
             max_attempts=1,

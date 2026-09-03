@@ -73,7 +73,6 @@ from relationship_quest_chat.ports.chapter_run_repository import (
 from relationship_quest_chat.ports.turn_output import (
     AudioResult,
     TtsUtterance,
-    VideoResult,
 )
 from tests.content_contracts import ACTIVE_CH1_UID, ACTIVE_CHARACTER_UID
 from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory, StubDialogue
@@ -196,7 +195,6 @@ def test_generation_content_corruption_is_terminal_without_provider_retry(
         repository,
         text=text,
         tts=FakeTts("audio"),
-        media=FakeMedia("video/1"),
         text_only_beta=True,
         max_attempts=3,
         backoff_base_seconds=0,
@@ -457,39 +455,6 @@ class FakeTts:
         self.calls.append((utterance.segment_id, utterance.text))
         self.utterances.append(utterance)
         return AudioResult(f"{self.prefix}/{utterance.segment_id}")
-
-
-@dataclass
-class FakeMedia:
-    video_ref: str
-    calls: list[tuple[str, int, str, str]] = field(default_factory=list)
-    histories: list[tuple[object, ...]] = field(default_factory=list)
-
-    def render_turn(
-        self,
-        run_id: str,
-        turn_no: int,
-        preset_id: str,
-        character_text: str,
-        *,
-        history: tuple[object, ...] = (),
-    ) -> VideoResult:
-        self.calls.append((run_id, turn_no, preset_id, character_text))
-        self.histories.append(history)
-        return VideoResult(self.video_ref)
-
-
-class FailingMedia:
-    def render_turn(
-        self,
-        run_id: str,
-        turn_no: int,
-        preset_id: str,
-        character_text: str,
-        *,
-        history: tuple[object, ...] = (),
-    ) -> VideoResult:
-        raise RuntimeError("media unavailable")
 
 
 class FailingTts:
@@ -827,7 +792,6 @@ def _run_opening_worker(
         repository,
         text=text,
         tts=FakeTts("audio"),
-        media=FakeMedia("video/1"),
         text_only_beta=True,
         max_attempts=max_attempts,
         backoff_base_seconds=0,
@@ -1025,7 +989,6 @@ def _run_worker_round_trip(
         repository,
         text=text,
         tts=FakeTts("audio"),
-        media=FakeMedia("video/1"),
         text_only_beta=True,
     ).run_once()
 
@@ -1090,7 +1053,6 @@ def test_generation_worker_text_path_rejects_json_envelope_without_repair() -> N
         repository,
         text=text,
         tts=tts,
-        media=FakeMedia("video/1"),
         text_only_beta=False,
         max_attempts=2,
         backoff_base_seconds=0,
@@ -1115,7 +1077,6 @@ def test_worker_publishes_deltas_without_persisting_draft_rows() -> None:
         repository,
         text=DeltaText((("안녕", "하세요."),)),
         tts=FakeTts("audio"),
-        media=FakeMedia("video/1"),
         draft_publisher=publisher,
     ).run_once()
 
@@ -1142,7 +1103,6 @@ def test_worker_emits_one_bounded_first_published_event(
         repository,
         text=DeltaText((("안녕", "하세요."),)),
         tts=FakeTts("audio"),
-        media=FakeMedia("video/1"),
         draft_publisher=publisher,
     ).run_once()
 
@@ -1182,7 +1142,6 @@ def test_worker_clamps_first_published_latency_to_the_event_bound(
         repository,
         text=DeltaText((("정상",),)),
         tts=FakeTts("audio"),
-        media=FakeMedia("video/1"),
         draft_publisher=publisher,
     ).run_once()
 
@@ -1216,7 +1175,6 @@ def test_worker_ignores_first_published_observability_failure(
         repository,
         text=text,
         tts=FakeTts("audio"),
-        media=FakeMedia("video/1"),
         draft_publisher=publisher,
     ).run_once()
 
@@ -1240,7 +1198,6 @@ def test_worker_emits_first_published_once_across_provider_retries(
         repository,
         text=DeltaText((RuntimeError("provider private detail"), ("정상",))),
         tts=FakeTts("audio"),
-        media=FakeMedia("video/1"),
         max_attempts=2,
         draft_publisher=publisher,
     ).run_once()
@@ -1263,7 +1220,6 @@ def test_worker_retry_resets_the_old_draft_and_starts_seq_zero_on_a_new_id() -> 
         repository,
         text=text,
         tts=FakeTts("audio"),
-        media=FakeMedia("video/1"),
         max_attempts=2,
         draft_publisher=publisher,
     ).run_once()
@@ -1284,7 +1240,6 @@ def test_output_safety_rejection_resets_the_visible_provider_draft() -> None:
         repository,
         text=DeltaText((("금지된 출력",),)),
         tts=FakeTts("audio"),
-        media=FakeMedia("video/1"),
         safety_policy=policy,
         draft_publisher=publisher,
     ).run_once()
@@ -1306,7 +1261,6 @@ def test_draft_publish_failure_does_not_fail_the_generation_job() -> None:
         repository,
         text=DeltaText((("정상 응답.",),)),
         tts=FakeTts("audio"),
-        media=FakeMedia("video/1"),
         draft_publisher=publisher,
     ).run_once()
 
@@ -1327,7 +1281,6 @@ def test_worker_emits_one_bounded_publish_failure_per_job(
         repository,
         text=DeltaText((RuntimeError("publisher private detail"), ("정상",))),
         tts=FakeTts("audio"),
-        media=FakeMedia("video/1"),
         max_attempts=2,
         draft_publisher=FailingDraftPublisher(),
     ).run_once()
@@ -1374,7 +1327,6 @@ def test_generation_worker_commits_text_without_presentation_side_effects() -> N
         repository,
         text=StreamingText(),
         tts=FirstSentenceTts(),
-        media=FakeMedia("video/1"),
     ).run_once()
 
     types = [
@@ -1383,7 +1335,7 @@ def test_generation_worker_commits_text_without_presentation_side_effects() -> N
     assert types[0] == "accepted"
     assert types[1] == "sentence"
     assert types == ["accepted", "sentence", "sentence", "output_ready"]
-    assert not first_tts.is_set()
+    assert first_tts.is_set()
     assert [job.turn_no for job in repository.claim_assessment_jobs(batch=2, lease_seconds=30)] == [
         1
     ]
@@ -1400,7 +1352,6 @@ def test_worker_forever_emits_lifecycle_and_idle_heartbeat_without_claiming(
         repository,
         text=FakeText(("must not run",)),
         tts=FakeTts("audio"),
-        media=FakeMedia("video/1"),
     )
     stop = asyncio.Event()
     stop.set()
@@ -1424,36 +1375,13 @@ def test_worker_forever_emits_lifecycle_and_idle_heartbeat_without_claiming(
 
 def test_generation_worker_does_not_start_media() -> None:
     repository = _repository_with_job()
-    release = threading.Event()
-    media_text: list[str] = []
-
-    class SlowTts:
-        def speak(self, utterance: TtsUtterance) -> AudioResult:
-            assert release.wait(timeout=2)
-            return AudioResult(f"audio/{utterance.segment_id}")
-
-    class ImmediateMedia:
-        def render_turn(
-            self,
-            run_id: str,
-            turn_no: int,
-            preset_id: str,
-            character_text: str,
-            *,
-            history=(),
-        ) -> VideoResult:
-            media_text.append(character_text)
-            release.set()
-            return VideoResult("video/1")
 
     GenerationWorker(
         repository,
         text=FakeText(("첫 문장.", "둘째 문장.")),
-        tts=SlowTts(),
-        media=ImmediateMedia(),
+        tts=FakeTts("audio"),
     ).run_once()
 
-    assert media_text == []
     jobs = repository.claim_assessment_jobs(batch=2, lease_seconds=30)
     assert [job.turn_no for job in jobs] == [1]
 
@@ -1464,11 +1392,9 @@ def test_worker_persists_ready_text_and_presentation_outbox(
     """Fresh worker jobs stop at atomic text READY and enqueue presentation."""
     caplog.set_level("INFO")
     repository = _repository_with_job()
-    tts = FakeTts("audio")
-    media = FakeMedia("video/1")
 
     claimed = GenerationWorker(
-        repository, text=FakeText(("첫 문장.", "둘째 문장.")), tts=tts, media=media
+        repository, text=FakeText(("첫 문장.", "둘째 문장.")), tts=FakeTts("audio")
     ).run_once()
 
     events = repository.generation_events_after("run_1", after_event_id=0)
@@ -1476,8 +1402,6 @@ def test_worker_persists_ready_text_and_presentation_outbox(
     assert claimed == 1
     assert ready.event_type == "output_ready"
     assert ready.payload["segments"]
-    assert tts.calls == []
-    assert media.calls == []
     assert len(repository.claim_presentation_jobs(batch=1, lease_seconds=30)) == 1
     types = [event.event_type for event in events]
     assert types[0] == "accepted"
@@ -1502,6 +1426,31 @@ def test_worker_persists_ready_text_and_presentation_outbox(
     assert "둘째 문장" not in serialized
 
 
+def test_worker_speaks_streamed_sentences_without_finishing_presentation() -> None:
+    """worker는 스트리밍 문장을 발화하되 turn_outputs/audio/video를 만들지 않는다."""
+    repository = _repository_with_job()
+    tts = FakeTts("audio")
+
+    GenerationWorker(
+        repository, text=FakeText(("첫 문장.", "둘째 문장.")), tts=tts
+    ).run_once()
+
+    assert [segment_id for segment_id, _ in tts.calls] == ["segment-0", "segment-1"]
+    events = repository.generation_events_after("run_1", after_event_id=0)
+    event_types = [event.event_type for event in events]
+    assert "audio" not in event_types
+    assert "video" not in event_types
+    assert event_types[-1] == "output_ready"
+
+
+def test_generation_worker_no_longer_accepts_media() -> None:
+    import inspect
+
+    from relationship_quest_chat.chat_generation_worker.loop import GenerationWorker
+
+    assert "media" not in inspect.signature(GenerationWorker.__init__).parameters
+
+
 def test_worker_propagates_native_stream_telemetry_to_provider_completed(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -1519,7 +1468,6 @@ def test_worker_propagates_native_stream_telemetry_to_provider_completed(
         repository,
         text=NativeTelemetryText(repository, telemetry),
         tts=FakeTts("audio"),
-        media=FakeMedia("video/1"),
         text_only_beta=True,
     ).run_once()
 
@@ -1563,7 +1511,6 @@ def test_worker_native_stream_telemetry_failure_includes_bounded_context_only(
         repository,
         text=NativeFailureText(),
         tts=FakeTts("audio"),
-        media=FakeMedia("video/1"),
         max_attempts=1,
     ).run_once()
 
@@ -1598,7 +1545,6 @@ def test_worker_marks_job_failed_after_capped_text_retries(
         repository,
         text=FailingText(),
         tts=FakeTts("audio"),
-        media=FakeMedia("video/1"),
         max_attempts=2,
     ).run_once()
 
@@ -1638,7 +1584,6 @@ def test_generation_failure_log_omits_chained_provider_details_and_identifiers(
             repository,
             text=ChainedSecretText(),
             tts=FakeTts("audio"),
-            media=FakeMedia("video/1"),
             max_attempts=1,
         ).run_once()
 
@@ -1710,7 +1655,6 @@ def test_every_generation_failure_log_branch_redacts_chained_secrets_and_identif
             repository,
             text=text,
             tts=FakeTts("audio"),
-            media=FakeMedia("video/1"),
             max_attempts=1,
             safety_policy=policy,
         ).run_once()
@@ -1757,7 +1701,6 @@ def test_text_retry_commits_only_the_successful_attempt() -> None:
         repository,
         text=StreamThenFailThenReplace(),
         tts=FakeTts("audio"),
-        media=FakeMedia("video/1"),
         max_attempts=2,
     ).run_once()
 
@@ -1782,13 +1725,12 @@ def test_worker_renews_the_claim_before_each_provider_retry() -> None:
         repository,
         text=text,
         tts=FakeTts("audio"),
-        media=FakeMedia("video/1"),
         max_attempts=2,
         lease_seconds=30,
     ).run_once()
 
     assert text.calls == 2
-    # Text attempts, TTS, and media each renew the same fenced claim.
+    # Text attempts and TTS each renew the same fenced claim.
     assert len(repository.renewals) >= 2
     assert {attempt for _, attempt, _ in repository.renewals} == {1}
 
@@ -1808,7 +1750,6 @@ def _heartbeat_worker(repository, *, lease_seconds: float) -> GenerationWorker:
         repository,
         text=FakeText(("x",)),
         tts=FakeTts("audio"),
-        media=FakeMedia("video/1"),
         lease_seconds=lease_seconds,
     )
 
@@ -1869,7 +1810,6 @@ def test_worker_logs_a_stale_terminal_write_without_crashing_run_once(
         repository,
         text=FakeText(("첫 문장.",)),
         tts=FakeTts("audio"),
-        media=FakeMedia("video/1"),
     ).run_once()
 
     assert processed == 1
@@ -1882,7 +1822,7 @@ def test_worker_projects_canonical_turn_and_enqueues_its_assessment_before_ready
     repository = _repository_with_job()
 
     GenerationWorker(
-        repository, text=FakeText(("정식 대사.",)), tts=FakeTts("audio"), media=FakeMedia("video/1")
+        repository, text=FakeText(("정식 대사.",)), tts=FakeTts("audio")
     ).run_once()
 
     persisted = repository.load_run("run_1")
@@ -1915,7 +1855,6 @@ def test_worker_blocks_complete_output_before_projection_and_redacts_every_event
         repository,
         text=generator,
         tts=tts,
-        media=FakeMedia("video/1"),
         text_only_beta=True,
         safety_policy=policy,
     ).run_once()
@@ -1969,7 +1908,6 @@ def test_worker_allow_preserves_authoritative_dialogue_and_exact_segments() -> N
         repository,
         text=generator,
         tts=FakeTts("audio"),
-        media=FakeMedia("video/1"),
         safety_policy=policy,
     ).run_once()
 
@@ -2001,7 +1939,6 @@ def test_worker_fails_closed_without_logging_evaluator_exception_text(
         repository,
         text=generator,
         tts=FakeTts("audio"),
-        media=FakeMedia("video/1"),
         safety_policy=policy,
     ).run_once()
 
@@ -2040,7 +1977,6 @@ def test_worker_observe_preserves_output_without_regeneration(
         repository,
         text=generator,
         tts=FakeTts("audio"),
-        media=FakeMedia("video/1"),
         safety_policy=policy,
     ).run_once()
 
@@ -2150,7 +2086,7 @@ def test_reclaimed_text_committed_job_does_not_regenerate_or_reenqueue() -> None
     text = CountingText(("다시 생성되면 안 됨",))
 
     GenerationWorker(
-        repository, text=text, tts=FakeTts("audio"), media=FakeMedia("video/1")
+        repository, text=text, tts=FakeTts("audio")
     ).run_once()
 
     assert text.calls == 0
@@ -2190,7 +2126,6 @@ def test_two_jobs_start_generate_before_either_finishes() -> None:
         repository,
         text=GatedText(),
         tts=FakeTts("audio"),
-        media=FakeMedia("video/1"),
         max_in_flight=2,
     ).run_once()
     watcher.join(timeout=5)
@@ -2238,7 +2173,6 @@ def test_third_job_waits_until_an_in_flight_slot_is_free() -> None:
         repository,
         text=GatedText(),
         tts=FakeTts("audio"),
-        media=FakeMedia("video/1"),
         max_in_flight=2,
     ).run_once()
     watcher.join(timeout=5)
@@ -2267,7 +2201,6 @@ def test_one_failed_job_does_not_block_a_sibling_output_ready() -> None:
         repository,
         text=MixedText(),
         tts=FakeTts("audio"),
-        media=FakeMedia("video/1"),
         max_in_flight=2,
     ).run_once()
 
@@ -2365,7 +2298,6 @@ def test_worker_commits_validated_dialogue_not_a_streamed_repair_prefix() -> Non
         repository,
         text=RepairThenReplace(),
         tts=FakeTts("audio"),
-        media=FakeMedia("video/1"),
     ).run_once()
 
     persisted = repository.load_run("run_1")

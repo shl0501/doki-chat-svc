@@ -15,7 +15,6 @@ from alembic.util.exc import CommandError
 from relationship_quest_chat.adapters.draft_stream.postgres import PostgresDraftEventPublisher
 from relationship_quest_chat.adapters.llm.role_clients import EnvRoleClientFactory
 from relationship_quest_chat.adapters.outbound.tts import tts_client_for
-from relationship_quest_chat.adapters.outbound.vod import vod_client_for
 from relationship_quest_chat.adapters.storage.postgres.engine import build_postgres_engine
 from relationship_quest_chat.adapters.storage.postgres.repository import (
     PostgresChapterRunRepository,
@@ -104,11 +103,6 @@ async def _async_main(args: argparse.Namespace, settings: RuntimeSettings) -> in
         text_only_beta=settings.text_only_beta,
         safety_policy=DEFAULT_SAFETY_POLICY,
         draft_publisher=draft_publisher,
-        media=vod_client_for(
-            base_url=settings.vod_base_url,
-            internal_token=settings.vod_internal_token or settings.internal_auth_token,
-            timeout_seconds=settings.vod_timeout_seconds,
-        ),
         max_in_flight=settings.generation_max_in_flight,
         lease_seconds=settings.worker_lease_seconds,
         max_attempts=settings.worker_max_attempts,

@@ -6,7 +6,7 @@ import asyncio
 import logging
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
@@ -18,7 +18,7 @@ from relationship_quest_chat.application.generation_failure import (
 )
 from relationship_quest_chat.application.run_support import (
     CHAPTER_OPENING_LINE,
-    chapter_session_history,
+    chapter_session_history,  # noqa: F401 - re-exported for tests.test_outbound_internal_vod
 )
 from relationship_quest_chat.application.safety import (
     DEFAULT_SAFETY_POLICY,
@@ -37,7 +37,6 @@ from relationship_quest_chat.domain.turn_output import (
     OpeningSource,
     TextSegment,
     TtsDispatchMode,
-    TurnOutput,
     character_text_segments,
     segment_dialogue,
 )
@@ -54,7 +53,6 @@ from relationship_quest_chat.ports.chapter_run_repository import (
 )
 from relationship_quest_chat.ports.draft_events import DraftEventPublisher
 from relationship_quest_chat.ports.turn_output import (
-    MediaClient,
     TextGenerator,
     TtsClient,
     TtsUtterance,
@@ -63,7 +61,6 @@ from relationship_quest_chat.ports.turn_output import (
 
 LOGGER = logging.getLogger("relationship_quest_chat.chat_generation_worker")
 
-DEFAULT_PRESET_ID = "preset/cafe"
 # Local correlation id for the one whole-line dispatch of utterance mode. Like every
 # segment_id it never reaches tts-svc; run/turn/seq=0 travel inside the idempotency key.
 UTTERANCE_SEGMENT_ID = "utterance"
@@ -100,7 +97,6 @@ class GenerationWorker:
         *,
         text: TextGenerator,
         tts: TtsClient,
-        media: MediaClient,
         max_in_flight: int = 32,
         lease_seconds: float = 120.0,
         max_attempts: int = 3,
@@ -125,7 +121,6 @@ class GenerationWorker:
         self._safety_policy = safety_policy
         self._draft_publisher = draft_publisher
         self._generated_session_opening_enabled = generated_session_opening_enabled
-        self._media = media
         self._max_in_flight = max_in_flight
         self._lease_seconds = lease_seconds
         self._max_attempts = max_attempts
@@ -215,14 +210,13 @@ class GenerationWorker:
 
     async def _process(self, job: GenerationJob) -> None:
         started = time.monotonic()
-        legacy_presentation = job.committed_turn_no is not None
         segments: list[TextSegment] = []
         tts_tasks: dict[int, asyncio.Task[str | None]] = {}
         repo_lock = threading.Lock()
         heartbeat = asyncio.create_task(self._lease_heartbeat(job, repo_lock))
         try:
             try:
-                channel = await self._voice_channel(job, repo_lock) if legacy_presentation else None
+                channel = await self._voice_channel(job, repo_lock)
                 committed_job = await self._generate_and_commit(
                     job, segments, tts_tasks, repo_lock, channel=channel
                 )
@@ -271,32 +265,15 @@ class GenerationWorker:
                     )
                 return
 
-            if not legacy_presentation:
-                emit_operational_event(
-                    LOGGER,
-                    "generation.completed",
-                    role="generation",
-                    executionMode="worker",
-                    attempt=job.attempts,
-                    latencyMs=max(0, round((time.monotonic() - started) * 1000)),
-                )
-                return
-            try:
-                await self._finish_presentation(job, segments, tts_tasks, repo_lock)
-            except ChapterRepositoryError:
-                LOGGER.warning(
-                    "generation completion persistence ignored: "
-                    "role=generation failure_kind=stale_claim"
-                )
-            else:
-                emit_operational_event(
-                    LOGGER,
-                    "generation.completed",
-                    role="generation",
-                    executionMode="worker",
-                    attempt=job.attempts,
-                    latencyMs=max(0, round((time.monotonic() - started) * 1000)),
-                )
+            await self._await_sentence_speech(tts_tasks)
+            emit_operational_event(
+                LOGGER,
+                "generation.completed",
+                role="generation",
+                executionMode="worker",
+                attempt=job.attempts,
+                latencyMs=max(0, round((time.monotonic() - started) * 1000)),
+            )
         finally:
             heartbeat.cancel()
             await asyncio.gather(heartbeat, return_exceptions=True)
@@ -416,9 +393,6 @@ class GenerationWorker:
                 segments=tuple(segments),
             )
             job = committed.job
-            await self._abandon_attempt([], segments, tts_tasks)
-            segments.extend(job.committed_segments)
-            return job
         else:
             for segment in self._normalize_segments(job.committed_segments):
                 await self._accept_sentence(
@@ -1014,11 +988,31 @@ class GenerationWorker:
         for seq, segment in enumerate(segments):
             await self._repo(
                 repo_lock,
-                self._emit_once,
+                self._append_sentence_event,
                 job,
-                GenerationEventType.SENTENCE,
-                {"seq": seq, "segmentId": segment.segment_id, "text": segment.text},
+                seq,
+                segment,
             )
+
+    def _append_sentence_event(
+        self,
+        job: GenerationJob,
+        seq: int,
+        segment: TextSegment,
+    ) -> None:
+        already = {
+            (event.payload.get("seq"), event.payload.get("segmentId"))
+            for event in self._repository.generation_events_after(job.run_id, after_event_id=0)
+            if event.job_id == job.job_id and event.event_type == GenerationEventType.SENTENCE.value
+        }
+        if (seq, segment.segment_id) in already:
+            return
+        self._repository.append_generation_event(
+            job.job_id,
+            GenerationEventType.SENTENCE.value,
+            {"seq": seq, "segmentId": segment.segment_id, "text": segment.text},
+            claim_attempt=job.attempts,
+        )
 
     async def _abandon_attempt(
         self,
@@ -1040,69 +1034,13 @@ class GenerationWorker:
         tts_tasks.clear()
         segments.clear()
 
-    async def _finish_presentation(
-        self,
-        job: GenerationJob,
-        segments: list[TextSegment],
-        tts_tasks: dict[int, asyncio.Task[str | None]],
-        repo_lock: threading.Lock,
+    async def _await_sentence_speech(
+        self, tts_tasks: dict[int, asyncio.Task[str | None]]
     ) -> None:
-        character_text = " ".join(segment.text for segment in segments)
-        preset_ref = job.preset_id or DEFAULT_PRESET_ID
-        audio_refs: list[str | None] = [None] * len(segments)
-        video_holder: list[str | None] = [None]
+        """스트리밍 중 예약된 문장 발화가 끝나기를 기다린다. 실패는 이미 로그됐다."""
 
-        async def take_tts(seq: int, task: asyncio.Task[str | None]) -> None:
-            audio_refs[seq] = await task
-            await self._repo(
-                repo_lock,
-                self._emit_once,
-                job,
-                GenerationEventType.AUDIO,
-                {
-                    "seq": seq,
-                    "segmentId": segments[seq].segment_id,
-                    "audioRef": audio_refs[seq],
-                },
-            )
-
-        async def take_media() -> None:
-            video_holder[0] = await asyncio.to_thread(
-                self._render_or_fallback, job, preset_ref, character_text, repo_lock
-            )
-            video_ref = video_holder[0]
-            await self._repo(
-                repo_lock,
-                self._emit_once,
-                job,
-                GenerationEventType.VIDEO,
-                {
-                    "videoRef": video_ref,
-                    "presetRef": None if video_ref is not None else preset_ref,
-                },
-            )
-
-        await asyncio.gather(
-            *(take_tts(seq, task) for seq, task in tts_tasks.items()),
-            take_media(),
-        )
-        video_ref = video_holder[0]
-        output = TurnOutput.ready(
-            run_id=job.run_id,
-            turn_no=job.turn_no,
-            segments=tuple(segments),
-            audio_refs=tuple(audio_refs),
-            preset_ref=None if video_ref is not None else preset_ref,
-            video_ref=video_ref,
-        )
-        await self._repo(
-            repo_lock,
-            self._repository.complete_generation,
-            job.job_id,
-            output,
-            correlation_id=job.client_message_id,
-            claim_attempt=job.attempts,
-        )
+        if tts_tasks:
+            await asyncio.gather(*set(tts_tasks.values()), return_exceptions=True)
 
     async def _accept_sentence(
         self,
@@ -1142,12 +1080,11 @@ class GenerationWorker:
     ) -> None:
         """Utterance mode: one tts-svc request for the whole committed line.
 
-        The single dispatch Task is registered under every sentence's seq, so
-        `_finish_presentation` still emits one `audio` event per sentence — all
-        carrying the same acceptance (or all `null` on failure) — and
-        `output_ready.audioRefs` keeps its per-sentence shape. The idempotency key
-        is `(run, turn, seq=0, whole text)`, which differs from sentence mode's seq 0
-        key by content and is stable across a worker reclaim of the same commit.
+        The single dispatch Task is registered under every sentence's seq so a
+        reclaim of the same commit still serializes behind one in-flight speak.
+        The idempotency key is `(run, turn, seq=0, whole text)`, which differs
+        from sentence mode's seq 0 key by content and is stable across a worker
+        reclaim of the same commit.
         """
         if not segments:
             return
@@ -1221,15 +1158,15 @@ class GenerationWorker:
         """Dispatch one sentence to the voice channel. **One attempt, no retry.**
 
         A voice cue loses its value with delay — by the time a second attempt landed
-        the app would already be showing the caption, so `audioRef: null` is a
+        the app would already be showing the caption, so a failed dispatch is a
         first-class outcome, not a degraded one. Retrying is also not free here: the
         per-job chain is serial (`_speak_in_order`), so a hung tts-svc would cost
         `sentences × attempts × RQC_TTS_TIMEOUT_SECONDS` for the turn and stall every
-        later sentence behind it. `_retry` still guards the text and media calls,
-        where a second attempt does buy something.
+        later sentence behind it. Text generation still retries, where a second
+        attempt does buy something.
 
-        The lease is renewed once, as `_retry` did, so a slow dispatch cannot let the
-        claim expire underneath the job.
+        The lease is renewed once so a slow dispatch cannot let the claim expire
+        underneath the job.
         """
         utterance = TtsUtterance.build(
             channel=channel,
@@ -1264,72 +1201,3 @@ class GenerationWorker:
             TextSegment(f"{segments[0].segment_id}-{index}", part)
             for index, part in enumerate(parts)
         )
-
-    def _emit_once(
-        self,
-        job: GenerationJob,
-        event_type: GenerationEventType,
-        payload: Mapping[str, object],
-    ) -> None:
-        already = {
-            (event.event_type, event.payload.get("seq"), event.payload.get("segmentId"))
-            for event in self._repository.generation_events_after(job.run_id, after_event_id=0)
-            if event.job_id == job.job_id and event.event_type == event_type.value
-        }
-        marker = (event_type.value, payload.get("seq"), payload.get("segmentId"))
-        if marker in already:
-            return
-        self._repository.append_generation_event(
-            job.job_id,
-            event_type.value,
-            payload,
-            claim_attempt=job.attempts,
-        )
-
-    def _render_or_fallback(
-        self,
-        job: GenerationJob,
-        preset_id: str,
-        character_text: str,
-        repo_lock: threading.Lock,
-    ) -> str | None:
-        try:
-
-            def _call() -> str:
-                persisted = self._repository.load_run(job.run_id)
-                history = chapter_session_history(persisted.snapshot, generated_text=character_text)
-                return self._media.render_turn(
-                    job.run_id,
-                    job.turn_no,
-                    preset_id,
-                    character_text,
-                    history=history,
-                ).video_ref
-
-            return self._retry(job, _call, repo_lock)
-        except Exception as exc:
-            LOGGER.error(
-                "generation auxiliary operation failed: role=media failure_kind=%s",
-                provider_failure_kind(exc),
-            )
-            return None
-
-    def _retry(
-        self, job: GenerationJob, operation: Callable[[], object], repo_lock: threading.Lock
-    ):
-        for attempt in range(self._max_attempts):
-            try:
-                with repo_lock:
-                    self._repository.renew_generation_lease(
-                        job.job_id,
-                        claim_attempt=job.attempts,
-                        lease_seconds=self._lease_seconds,
-                    )
-                return operation()
-            except Exception:
-                if attempt + 1 == self._max_attempts:
-                    raise
-                delay = self._backoff_base_seconds * (2**attempt)
-                if delay > 0:
-                    self._sleep(delay)
-        raise AssertionError("unreachable")

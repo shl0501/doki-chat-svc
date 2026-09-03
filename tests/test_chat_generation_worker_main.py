@@ -53,7 +53,6 @@ def test_check_mode_validates_dependencies_and_has_no_runtime_side_effects(monke
         "PipelineTextGenerator",
         "GenerationWorker",
         "tts_client_for",
-        "vod_client_for",
     ):
         _forbid(monkeypatch, name)
 
