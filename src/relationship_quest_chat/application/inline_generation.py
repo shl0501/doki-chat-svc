@@ -24,6 +24,7 @@ from relationship_quest_chat.application.safety import (
     SafetyAction,
     SafetyPolicy,
 )
+from relationship_quest_chat.application.voice_dispatch import speak_committed_segments
 from relationship_quest_chat.chat_generation_worker.dialogue import (
     GeneratedTurnText,
     PipelineTextGenerator,
@@ -33,6 +34,8 @@ from relationship_quest_chat.domain.turn_output import (
     GenerationExecutionMode,
     GenerationJob,
     OpeningSource,
+    TextSegment,
+    TtsDispatchMode,
     TurnOutputEvent,
     character_text_segments,
     generation_user_text_equal,
@@ -53,6 +56,7 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     OpeningWindowClosed,
     StaleGenerationClaim,
 )
+from relationship_quest_chat.ports.turn_output import TtsClient, VoiceChannel
 
 T = TypeVar("T")
 LOGGER = logging.getLogger(__name__)
@@ -91,6 +95,10 @@ class InlineGenerationService:
         heartbeat_seconds: float = 10.0,
         safety_policy: SafetyPolicy = DEFAULT_SAFETY_POLICY,
         generated_session_opening_enabled: bool = False,
+        tts: TtsClient | None = None,
+        tts_dispatch_mode: TtsDispatchMode = TtsDispatchMode.SENTENCE,
+        text_only_beta: bool = False,
+        voice_live_channel_ttl_seconds: float = 30.0,
     ) -> None:
         self._repository = repository
         self._text = text
@@ -102,6 +110,11 @@ class InlineGenerationService:
         self._runtime = ChapterRuntime()
         self._safety = safety_policy
         self._generated_session_opening_enabled = generated_session_opening_enabled
+        self._tts = tts
+        self._tts_dispatch_mode = TtsDispatchMode(tts_dispatch_mode)
+        self._text_only_beta = text_only_beta
+        self._voice_live_channel_ttl = voice_live_channel_ttl_seconds
+        self._speech_tasks: set[asyncio.Task[None]] = set()
 
     async def open(
         self,
@@ -306,6 +319,52 @@ class InlineGenerationService:
             state_version=persisted.state_version,
         )
 
+    def dispatch_voice(
+        self,
+        job: GenerationJob,
+        segments: tuple[TextSegment, ...],
+        *,
+        opened_at: float,
+    ) -> None:
+        """커밋 직후 한 번, 확정 segments를 음성 채널로 보내는 task를 예약한다.
+
+        output_ready yield보다 먼저 예약해야 클라이언트가 끊겨도 발화가 살아남는다.
+        예약만 하고 기다리지 않으므로 텍스트 이벤트 전달을 지연시키지 않는다.
+        """
+
+        if self._tts is None or self._text_only_beta:
+            return
+        if job.tts_client_id is None or not segments:
+            return
+        if time.monotonic() - opened_at > self._voice_live_channel_ttl:
+            return
+        task = asyncio.create_task(self._speak_committed(job, segments))
+        self._speech_tasks.add(task)
+        task.add_done_callback(self._speech_tasks.discard)
+
+    async def _speak_committed(
+        self, job: GenerationJob, segments: tuple[TextSegment, ...]
+    ) -> None:
+        try:
+            persisted = await self._calls.run(self._repository.load_run, job.run_id)
+            channel = VoiceChannel(
+                client_id=job.tts_client_id,
+                character_uid=persisted.character_uid,
+                user_id=persisted.user_id,
+                voice_set=persisted.voice_set,
+            )
+            await asyncio.to_thread(
+                speak_committed_segments,
+                self._tts,
+                channel=channel,
+                run_id=job.run_id,
+                turn_ref=str(job.turn_no),
+                segments=segments,
+                mode=self._tts_dispatch_mode,
+            )
+        except Exception:
+            LOGGER.exception("inline voice dispatch failed for %s", job.run_id)
+
 
 class InlineGenerationSession:
     def __init__(
@@ -325,6 +384,7 @@ class InlineGenerationSession:
         self._terminal = terminal
         self.disposition = disposition
         self._committed = terminal is not None and terminal.event_type == "output_ready"
+        self._opened_at = time.monotonic()
 
     async def events(self) -> AsyncIterator[InlineEvent]:
         if self._accepted is not None:
@@ -468,6 +528,16 @@ class InlineGenerationSession:
                         latencyMs=max(0, round((time.monotonic() - commit_started) * 1000)),
                     )
                     self._committed = True
+                    try:
+                        self._service.dispatch_voice(
+                            self.job,
+                            committed.job.committed_segments,
+                            opened_at=self._opened_at,
+                        )
+                    except Exception:
+                        LOGGER.exception(
+                            "inline voice dispatch reservation failed for %s", self.job.run_id
+                        )
                     emit_operational_event(
                         LOGGER,
                         "generation.completed",
@@ -643,6 +713,16 @@ class InlineGenerationSession:
                     committed = await self._commit_opening(item, source)
                     terminal_recorded = True
                     self._committed = True
+                    try:
+                        self._service.dispatch_voice(
+                            self.job,
+                            committed.job.committed_segments,
+                            opened_at=self._opened_at,
+                        )
+                    except Exception:
+                        LOGGER.exception(
+                            "inline voice dispatch reservation failed for %s", self.job.run_id
+                        )
                     emit_operational_event(
                         LOGGER,
                         "session_opening.completed",
@@ -701,6 +781,16 @@ class InlineGenerationSession:
                 else:
                     terminal_recorded = True
                     self._committed = True
+                    try:
+                        self._service.dispatch_voice(
+                            self.job,
+                            committed.job.committed_segments,
+                            opened_at=self._opened_at,
+                        )
+                    except Exception:
+                        LOGGER.exception(
+                            "inline voice dispatch reservation failed for %s", self.job.run_id
+                        )
                     emit_operational_event(
                         LOGGER,
                         "session_opening.completed",

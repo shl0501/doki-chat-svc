@@ -279,6 +279,14 @@ _inline_generation = InlineGenerationService(
     lease_seconds=_inline_settings.worker_lease_seconds,
     provider_timeout_seconds=_inline_settings.provider_timeout_seconds,
     generated_session_opening_enabled=(_inline_settings.generated_session_opening_enabled),
+    tts=tts_client_for(
+        base_url=_inline_settings.tts_base_url,
+        api_token=_inline_settings.tts_internal_token or _inline_settings.internal_auth_token,
+        timeout_seconds=_inline_settings.tts_timeout_seconds,
+    ),
+    tts_dispatch_mode=_inline_settings.tts_dispatch_mode,
+    text_only_beta=_inline_settings.text_only_beta,
+    voice_live_channel_ttl_seconds=_inline_settings.presentation_live_channel_ttl_seconds,
 )
 
 
