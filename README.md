@@ -326,7 +326,9 @@ scripts/gate_all.sh   # 서빙 게이트 + 평가 레인
 배포 게이트만 보려면 `scripts/gate_serving.sh`(= `uv run pytest -q`는 서빙 `tests/`만 돈다).
 
 `RQC_DATABASE_URL`이 없으면 API는 `data/`를 직접 읽고 run은 메모리다. publish는
-필요 없다. 재시작하면 run이 사라진다. 실제 대사는 provider 키
+필요 없다. 재시작하면 run이 사라진다. (AWS 배포는 통째 DSN 대신 프로비저닝(provisioning 레포 provision-db → SSM)이 주는
+`CHAT_DB_HOST/PORT/NAME`과 `CHAT_DB_<ROLE>_USER/PASSWORD`로 앱이 DSN을 조립한다 —
+`docs/deployment/chat-svc-docker.md` 참조. 로컬은 아래처럼 통째 DSN이면 된다.) 실제 대사는 provider 키
 (`GEMINI_API_KEY` 등)가 필요하다. 기본 스위트는 도커 없이 통과한다. DB 게이트는
 marker `pg`이고 URL이 없으면 skip한다.
 

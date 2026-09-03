@@ -12,6 +12,12 @@ from dataclasses import dataclass
 from typing import Any
 
 from relationship_quest_chat.admin.canary_reset import admin_privilege_statements
+from relationship_quest_chat.admin.database_env import (
+    DatabaseEnvError,
+    DatabaseRole,
+    override_variable,
+    resolve_database_url,
+)
 from relationship_quest_chat.admin.postgres_database import (
     PostgresAdminError,
     PostgresEndpoint,
@@ -26,6 +32,15 @@ _OWNER_IDENTITY_QUERY = (
 _GRANT_FAILED = "Admin privilege grant failed; Admin API must remain stopped"
 
 AdminConnector = Callable[[PostgresEndpoint], AbstractContextManager[Any]]
+
+
+def _endpoint(environ: Mapping[str, str], role: DatabaseRole) -> PostgresEndpoint:
+    """Parse the role DSN from either the whole-URL or the CHAT_DB_* pieces form."""
+
+    url = resolve_database_url(environ, role)
+    if url is None:
+        raise KeyError(override_variable(role))
+    return PostgresEndpoint.parse(url)
 
 
 class AdminGrantError(RuntimeError):
@@ -47,21 +62,21 @@ class AdminGrantSettings:
     @classmethod
     def from_env(cls, environ: Mapping[str, str]) -> AdminGrantSettings:
         try:
-            runtime = PostgresEndpoint.parse(environ["RQC_DATABASE_URL"].strip())
-            migration = PostgresEndpoint.parse(environ["RQC_MIGRATION_DATABASE_URL"].strip())
-            content = PostgresEndpoint.parse(environ["RQC_CONTENT_DATABASE_URL"].strip())
-            admin = PostgresEndpoint.parse(environ["RQC_ADMIN_DATABASE_URL"].strip())
+            runtime = _endpoint(environ, "runtime")
+            migration = _endpoint(environ, "migration")
+            content = _endpoint(environ, "content")
+            admin = _endpoint(environ, "admin")
             for endpoint in (runtime, content, admin):
                 require_same_server(migration, endpoint)
-        except (KeyError, AttributeError, PostgresAdminError):
+        except (KeyError, AttributeError, DatabaseEnvError, PostgresAdminError):
             raise AdminGrantError("Admin grant database configuration is invalid") from None
         if len({runtime.database, migration.database, content.database, admin.database}) != 1:
             raise AdminGrantError("Admin grant DSNs must name the same database")
         role_entries = (
-            ("RQC_DATABASE_URL", runtime.url.username),
-            ("RQC_MIGRATION_DATABASE_URL", migration.url.username),
-            ("RQC_CONTENT_DATABASE_URL", content.url.username),
-            ("RQC_ADMIN_DATABASE_URL", admin.url.username),
+            (override_variable("runtime"), runtime.url.username),
+            (override_variable("migration"), migration.url.username),
+            (override_variable("content"), content.url.username),
+            (override_variable("admin"), admin.url.username),
         )
         for variable, role in role_entries:
             if not role or not role.strip():

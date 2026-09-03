@@ -17,6 +17,12 @@ import sqlalchemy as sa
 from psycopg import sql
 
 from relationship_quest_chat.adapters.storage.postgres.admin_schema import ADMIN_SCHEMA
+from relationship_quest_chat.admin.database_env import (
+    DatabaseEnvError,
+    DatabaseRole,
+    override_variable,
+    resolve_database_url,
+)
 from relationship_quest_chat.admin.postgres_database import (
     PostgresAdminError,
     PostgresEndpoint,
@@ -52,6 +58,15 @@ class CanaryResetError(RuntimeError):
     """The canary reset is unsafe or failed verification."""
 
 
+def _role_endpoint(environ: Mapping[str, str], role: DatabaseRole) -> PostgresEndpoint:
+    """Parse a role DSN given as a whole RQC_*_DATABASE_URL or as CHAT_DB_* pieces."""
+
+    url = resolve_database_url(environ, role)
+    if url is None:
+        raise KeyError(override_variable(role))
+    return PostgresEndpoint.parse(url)
+
+
 @dataclass(frozen=True, slots=True)
 class CanaryResetSettings:
     """Validated canary endpoints; construction proves the reset is safe to attempt."""
@@ -69,12 +84,12 @@ class CanaryResetSettings:
             raise CanaryResetError("reset requires exact RQC_DEPLOY_ENV=canary")
         try:
             admin = PostgresEndpoint.parse(environ["RQC_CANARY_ADMIN_DATABASE_URL"])
-            target = PostgresEndpoint.parse(environ["RQC_DATABASE_URL"])
-            migration = PostgresEndpoint.parse(environ["RQC_MIGRATION_DATABASE_URL"])
-            content = PostgresEndpoint.parse(environ["RQC_CONTENT_DATABASE_URL"])
-            control_plane = PostgresEndpoint.parse(environ["RQC_ADMIN_DATABASE_URL"])
+            target = _role_endpoint(environ, "runtime")
+            migration = _role_endpoint(environ, "migration")
+            content = _role_endpoint(environ, "content")
+            control_plane = _role_endpoint(environ, "admin")
             owner = environ["RQC_CANARY_DATABASE_OWNER"].strip()
-        except (KeyError, PostgresAdminError) as exc:
+        except (KeyError, DatabaseEnvError, PostgresAdminError) as exc:
             raise CanaryResetError("canary reset database configuration is invalid") from exc
         if not owner:
             raise CanaryResetError("RQC_CANARY_DATABASE_OWNER is required")
@@ -94,10 +109,10 @@ class CanaryResetSettings:
         # Grants are composed from these usernames, so each must be present before any
         # connection or mutation. The messages name the variable, never its value.
         for variable, endpoint in (
-            ("RQC_DATABASE_URL", target),
-            ("RQC_MIGRATION_DATABASE_URL", migration),
-            ("RQC_CONTENT_DATABASE_URL", content),
-            ("RQC_ADMIN_DATABASE_URL", control_plane),
+            (override_variable("runtime"), target),
+            (override_variable("migration"), migration),
+            (override_variable("content"), content),
+            (override_variable("admin"), control_plane),
         ):
             username = endpoint.url.username
             if not username or not username.strip():

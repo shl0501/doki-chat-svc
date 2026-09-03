@@ -585,3 +585,31 @@ def test_cli_requires_the_confirmation_flag() -> None:
     cli = _load_cli()
     with pytest.raises(SystemExit):
         cli.main([])
+
+
+def test_settings_assemble_role_endpoints_from_chat_db_pieces() -> None:
+    env = {
+        "RQC_DEPLOY_ENV": "canary",
+        "RQC_CANARY_ADMIN_DATABASE_URL": "postgresql://admin:secret@db:5432/postgres",
+        "RQC_CANARY_DATABASE_OWNER": "migrator",
+        "CHAT_DB_HOST": "db",
+        "CHAT_DB_PORT": "5432",
+        "CHAT_DB_NAME": "chat_canary",
+        "CHAT_DB_RUNTIME_USER": "runtime",
+        "CHAT_DB_RUNTIME_PASSWORD": "secret",
+        "CHAT_DB_MIGRATION_USER": "migrator",
+        "CHAT_DB_MIGRATION_PASSWORD": "secret",
+        "CHAT_DB_CONTENT_USER": "publisher",
+        "CHAT_DB_CONTENT_PASSWORD": "secret",
+        "CHAT_DB_ADMIN_USER": "control",
+        "CHAT_DB_ADMIN_PASSWORD": "secret",
+    }
+
+    settings = CanaryResetSettings.from_env(env, confirm_database="chat_canary")
+
+    assert settings.target.database == "chat_canary"
+    assert settings.target.url.username == "runtime"
+    assert settings.migration.url.username == "migrator"
+    assert settings.content.url.username == "publisher"
+    assert settings.control_plane.url.username == "control"
+    assert settings.owner == "migrator"

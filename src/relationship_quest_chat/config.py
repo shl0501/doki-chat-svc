@@ -13,6 +13,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+from relationship_quest_chat.admin.database_env import (
+    DatabaseEnvError,
+    DatabaseRole,
+    env_var_hint,
+    resolve_database_url,
+)
 from relationship_quest_chat.admin.postgres_database import (
     PostgresAdminError,
     PostgresEndpoint,
@@ -26,7 +32,8 @@ from relationship_quest_chat.domain.prompting.models import (
 from relationship_quest_chat.domain.turn_output import GenerationExecutionMode, TtsDispatchMode
 
 Environment = Literal["development", "test", "production"]
-DatabaseRole = Literal["runtime", "migration", "content", "admin"]
+# DatabaseRole is re-exported from admin.database_env so the DSN resolver stays
+# import-free of this module.
 
 
 class SettingsError(RuntimeError):
@@ -181,12 +188,21 @@ class RuntimeSettings:
         if raw_environment not in {"development", "test", "production"}:
             raise SettingsError("RQC_ENV must be development, test, or production")
         raw_cors = _optional(env, "RQC_CORS_ORIGINS")
+        try:
+            # Whole RQC_*_DATABASE_URL wins; otherwise CHAT_DB_HOST/PORT/NAME +
+            # CHAT_DB_<ROLE>_USER/PASSWORD are assembled; incomplete pieces mean "unset".
+            database_url = resolve_database_url(env, "runtime")
+            migration_database_url = resolve_database_url(env, "migration")
+            content_database_url = resolve_database_url(env, "content")
+            admin_database_url = resolve_database_url(env, "admin")
+        except DatabaseEnvError as error:
+            raise SettingsError(str(error)) from None
         settings = cls(
             environment=raw_environment,
-            database_url=_optional(env, "RQC_DATABASE_URL"),
-            migration_database_url=_optional(env, "RQC_MIGRATION_DATABASE_URL"),
-            content_database_url=_optional(env, "RQC_CONTENT_DATABASE_URL"),
-            admin_database_url=_optional(env, "RQC_ADMIN_DATABASE_URL"),
+            database_url=database_url,
+            migration_database_url=migration_database_url,
+            content_database_url=content_database_url,
+            admin_database_url=admin_database_url,
             admin_auth_token=_optional(env, "RQC_ADMIN_AUTH_TOKEN"),
             content_artifact_root=Path(root)
             if (root := _optional(env, "RQC_CONTENT_ARTIFACT_ROOT")) is not None
@@ -303,7 +319,9 @@ class RuntimeSettings:
         if self.environment == "production" and self.cors_origins:
             raise SettingsError("RQC_CORS_ORIGINS must be unset in production")
         if self.assessment_mode == "enqueue" and self.database_url is None:
-            raise SettingsError("RQC_DATABASE_URL is required when RQC_ASSESSMENT_MODE=enqueue")
+            raise SettingsError(
+                f"{env_var_hint('runtime')} is required when RQC_ASSESSMENT_MODE=enqueue"
+            )
         if (
             self.generation_execution_mode is GenerationExecutionMode.INLINE
             and self.worker_lease_seconds <= self.provider_timeout_seconds
@@ -315,7 +333,7 @@ class RuntimeSettings:
     def _validate_worker_base(self, role: str) -> None:
         self._validate_production_runtime()
         if self.database_url is None:
-            raise SettingsError(f"RQC_DATABASE_URL is required for {role}")
+            raise SettingsError(f"{env_var_hint('runtime')} is required for {role}")
         if self.assessment_mode not in {None, "enqueue"}:
             raise SettingsError(f"RQC_ASSESSMENT_MODE must be enqueue for {role}")
         if self.worker_lease_seconds <= self.provider_timeout_seconds:
@@ -351,12 +369,12 @@ class RuntimeSettings:
         """
 
         if self.environment == "production":
-            self._require("RQC_DATABASE_URL", self.database_url)
+            self._require(env_var_hint("runtime"), self.database_url)
             self._require("RQC_INTERNAL_AUTH_TOKEN", self.internal_auth_token)
             if not self.text_only_beta:
                 raise SettingsError("RQC_TEXT_ONLY_BETA must be true when RQC_ENV=production")
         if self.database_url is None:
-            raise SettingsError("RQC_DATABASE_URL is required for presentation-worker")
+            raise SettingsError(f"{env_var_hint('runtime')} is required for presentation-worker")
         minimum = self.generation_max_in_flight + 2
         if self.db_pool_size + self.db_max_overflow < minimum:
             raise SettingsError(
@@ -372,7 +390,9 @@ class RuntimeSettings:
         """
 
         if self.database_url is None:
-            raise SettingsError("RQC_DATABASE_URL is required for terminal-delivery-worker")
+            raise SettingsError(
+                f"{env_var_hint('runtime')} is required for terminal-delivery-worker"
+            )
         if self.environment == "production":
             self._require("RQC_API_SVC_BASE_URL", self.api_svc_base_url)
             if not (self.api_svc_internal_token or self.internal_auth_token):
@@ -389,8 +409,8 @@ class RuntimeSettings:
 
     def validate_admin(self) -> None:
         required = (
-            ("RQC_ADMIN_DATABASE_URL", self.admin_database_url),
-            ("RQC_CONTENT_DATABASE_URL", self.content_database_url),
+            (env_var_hint("admin"), self.admin_database_url),
+            (env_var_hint("content"), self.content_database_url),
             ("RQC_ADMIN_AUTH_TOKEN", self.admin_auth_token),
             ("RQC_INTERNAL_AUTH_TOKEN", self.internal_auth_token),
             ("RQC_CONTENT_ARTIFACT_ROOT", self.content_artifact_root),
@@ -443,8 +463,7 @@ class RuntimeSettings:
             raise SettingsError("job role must be migration or content")
         url = self.database_url_for(role)
         if url is None:
-            name = f"RQC_{role.upper()}_DATABASE_URL"
-            raise SettingsError(f"{name} is required for {role} job")
+            raise SettingsError(f"{env_var_hint(role)} is required for {role} job")
 
     def database_url_for(self, role: DatabaseRole) -> str | None:
         if role == "runtime":

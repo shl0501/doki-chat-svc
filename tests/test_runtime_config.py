@@ -522,3 +522,56 @@ def test_validate_presentation_rejects_a_pool_smaller_than_its_batch_plus_two(
 
     with pytest.raises(SettingsError, match="RQC_GENERATION_MAX_IN_FLIGHT"):
         RuntimeSettings.from_env().validate_presentation()
+
+
+_CHAT_DB_SHARED = {"CHAT_DB_HOST": "db", "CHAT_DB_PORT": "5432", "CHAT_DB_NAME": "chat"}
+_CHAT_DB_ROLES = {
+    "CHAT_DB_RUNTIME_USER": "chat_runtime",
+    "CHAT_DB_RUNTIME_PASSWORD": "runtime-secret",
+    "CHAT_DB_MIGRATION_USER": "chat_migrator",
+    "CHAT_DB_MIGRATION_PASSWORD": "migration-secret",
+    "CHAT_DB_CONTENT_USER": "chat_content",
+    "CHAT_DB_CONTENT_PASSWORD": "content-secret",
+    "CHAT_DB_ADMIN_USER": "chat_admin",
+    "CHAT_DB_ADMIN_PASSWORD": "admin-secret",
+}
+
+
+def test_runtime_settings_assemble_every_role_from_chat_db_pieces() -> None:
+    settings = RuntimeSettings.from_env({**_CHAT_DB_SHARED, **_CHAT_DB_ROLES})
+
+    for role, user, secret in (
+        ("runtime", "chat_runtime", "runtime-secret"),
+        ("migration", "chat_migrator", "migration-secret"),
+        ("content", "chat_content", "content-secret"),
+        ("admin", "chat_admin", "admin-secret"),
+    ):
+        url = settings.database_url_for(role)
+        assert url == f"postgresql+psycopg://{user}:{secret}@db:5432/chat"
+
+
+def test_runtime_settings_whole_url_override_is_independent_per_role() -> None:
+    override = "postgresql+psycopg://legacy:legacy-secret@elsewhere:5432/chat"
+    settings = RuntimeSettings.from_env(
+        {**_CHAT_DB_SHARED, **_CHAT_DB_ROLES, "RQC_MIGRATION_DATABASE_URL": override}
+    )
+
+    assert settings.migration_database_url == override
+    assert settings.database_url == "postgresql+psycopg://chat_runtime:runtime-secret@db:5432/chat"
+
+
+def test_runtime_settings_reject_malformed_chat_db_port_without_leaking_values() -> None:
+    with pytest.raises(SettingsError, match="CHAT_DB_PORT") as excinfo:
+        RuntimeSettings.from_env({**_CHAT_DB_SHARED, **_CHAT_DB_ROLES, "CHAT_DB_PORT": "abc"})
+    assert "secret" not in str(excinfo.value)
+
+
+@pytest.mark.parametrize("role", ["migration", "content"])
+def test_job_error_names_both_env_var_forms(production_env: None, role: str) -> None:
+    with pytest.raises(SettingsError) as excinfo:
+        RuntimeSettings.from_env().validate_job(role)
+
+    message = str(excinfo.value)
+    assert f"RQC_{role.upper()}_DATABASE_URL" in message
+    assert f"CHAT_DB_{role.upper()}_USER" in message
+    assert "CHAT_DB_HOST" in message
