@@ -226,8 +226,8 @@ class ChapterModelPipeline:
         self,
         *,
         dialogue_client: AuthorClient,
-        assessor_client: StructuredAuthorClient,
-        final_dialogue_client: StructuredAuthorClient,
+        assessor_client: StructuredAuthorClient | None,
+        final_dialogue_client: StructuredAuthorClient | None,
         user_final_client: StructuredAuthorClient | None = None,
         user_final_model_config_version: str | None = None,
         contract: ChapterContract,
@@ -790,6 +790,8 @@ class ChapterModelPipeline:
         persona: PersonaSpec | PersonaSpecV5,
         prompt_input: AssessmentPromptInput,
     ) -> GeneratedAssessment:
+        if self._assessor_client is None:
+            raise ValueError("this chapter has no assessor")
         (
             resolved_persona,
             relationship_profile,
@@ -845,6 +847,8 @@ class ChapterModelPipeline:
         persona: PersonaSpec | PersonaSpecV5,
         prompt_input: FinalDialoguePromptInput,
     ) -> GeneratedFinalDialogue:
+        if self._final_dialogue_client is None:
+            raise ValueError("this chapter has no final writer")
         (
             resolved_persona,
             relationship_profile,

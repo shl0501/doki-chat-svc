@@ -59,7 +59,7 @@ class RunQuery:
         snap = rec.snapshot
         used = len(snap.dialogue_turns)
         maximum = snap.contract.turn_limit
-        remaining = max(0, maximum - used)
+        remaining = None if maximum is None else max(0, maximum - used)
         axes = _axes(snap.state)
         baseline = prev_axes if prev_axes is not None else rec.prev_axes
         deltas = {k: axes[k] - baseline.get(k, axes[k]) for k in axes}

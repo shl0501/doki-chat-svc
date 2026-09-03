@@ -326,7 +326,11 @@ class PostgresChapterRunRepository:
             chapter_uid=new_run.chapter_uid,
             content=new_run.content,
         )
-        assessor_version = new_run.content.chapter.prompt_bundle.assessment.prompt_version
+        bundle_assessment = new_run.content.chapter.prompt_bundle.assessment
+        # assessment 계약이 없는 챕터(자유 통화)는 pin할 assessor가 없다.
+        assessor_version = (
+            bundle_assessment.prompt_version if bundle_assessment is not None else None
+        )
         rows = snapshot_to_rows(initial_snapshot)
 
         with self._engine.begin() as conn:
@@ -700,7 +704,11 @@ class PostgresChapterRunRepository:
             # aggregate는 쓰지 않는다 — 이 스냅샷이 최신 projection을 못 봤을 수 있고
             # state_version CAS는 그것을 막아주지 않는다(포트 docstring의 쓰기 분할).
             self._insert_singletons(conn, run_id, before=before_rows, after=after_rows)
-            if enqueue_assessment and turn_no is not None:
+            if (
+                enqueue_assessment
+                and turn_no is not None
+                and header.assessor_version is not None
+            ):
                 self._enqueue(conn, run_id, turn_no)
             return version
 
@@ -1703,7 +1711,8 @@ class PostgresChapterRunRepository:
                 assessor_version=header.assessor_version,
                 client_message_id=row["client_message_id"],
             )
-            self._enqueue(conn, row["run_id"], turn_no)
+            if header.assessor_version is not None:
+                self._enqueue(conn, row["run_id"], turn_no)
             updated = (
                 conn.execute(
                     sa.update(schema.generation_jobs)
@@ -1817,7 +1826,8 @@ class PostgresChapterRunRepository:
                 assessor_version=header.assessor_version,
                 client_message_id=row["client_message_id"],
             )
-            self._enqueue(conn, row["run_id"], turn_no)
+            if header.assessor_version is not None:
+                self._enqueue(conn, row["run_id"], turn_no)
             committed = [
                 {"segmentId": segment.segment_id, "text": segment.text} for segment in segments
             ]
@@ -2913,8 +2923,9 @@ class PostgresChapterRunRepository:
         if header is None or (user_id is not None and header.user_id != user_id):
             raise UnknownRun(f"unknown run: {run_id}")
         wrapped = _Header(header)
+        pinned_assessment = self._pinned_content(wrapped).chapter.prompt_bundle.assessment
         wrapped.assessor_version = (
-            self._pinned_content(wrapped).chapter.prompt_bundle.assessment.prompt_version
+            pinned_assessment.prompt_version if pinned_assessment is not None else None
         )
         return wrapped
 
@@ -2931,7 +2942,10 @@ class PostgresChapterRunRepository:
     def _persisted(self, conn: sa.Connection, header) -> PersistedRun:
         header = header if isinstance(header, _Header) else _Header(header)
         content = self._pinned_content(header)
-        assessor_version = content.chapter.prompt_bundle.assessment.prompt_version
+        persisted_assessment = content.chapter.prompt_bundle.assessment
+        assessor_version = (
+            persisted_assessment.prompt_version if persisted_assessment is not None else None
+        )
         return PersistedRun(
             run_id=header.run_id,
             user_id=header.user_id,
@@ -3163,7 +3177,7 @@ class PostgresChapterRunRepository:
         run_id: str,
         plan: Mapping[str, list[dict]],
         *,
-        assessor_version: str,
+        assessor_version: str | None,
         client_message_id: str | None = None,
     ) -> None:
         for name, table, _key_of in _APPEND_TABLES:

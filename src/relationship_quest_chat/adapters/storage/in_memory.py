@@ -146,7 +146,7 @@ class _StoredRun:
     user_display_name: str | None
     carryover_from_run_id: str | None
     content: RunContentBundle
-    assessor_version: str
+    assessor_version: str | None
     state_version: int
     dialogue_turns: list[dict]
     turn_assessments: list[dict]
@@ -381,7 +381,11 @@ class InMemoryChapterRunRepository:
                 chapter_uid=new_run.chapter_uid,
                 content=new_run.content,
             )
-            assessor_version = new_run.content.chapter.prompt_bundle.assessment.prompt_version
+            bundle_assessment = new_run.content.chapter.prompt_bundle.assessment
+            # assessment 계약이 없는 챕터(자유 통화)는 pin할 assessor가 없다.
+            assessor_version = (
+                bundle_assessment.prompt_version if bundle_assessment is not None else None
+            )
             session = self._sessions.get(new_run.quest_session_id)
             owner_character = (new_run.user_id, new_run.character_uid)
             if new_run.new_quest_session:
@@ -665,7 +669,11 @@ class InMemoryChapterRunRepository:
             _write_transition_fields(run, after_rows)
             if client_message_id is not None and turn_no is not None:
                 run.client_message_turns[client_message_id] = turn_no
-            if enqueue_assessment and turn_no is not None:
+            if (
+                enqueue_assessment
+                and turn_no is not None
+                and run.assessor_version is not None
+            ):
                 self._enqueue(run_id, turn_no)
             run.state_version = expected_state_version + 1
             self._touch_playthrough(run)
@@ -1384,7 +1392,8 @@ class InMemoryChapterRunRepository:
             _apply(run, plan, after_rows)
             _write_transition_fields(run, after_rows)
             run.client_message_turns[job.client_message_id] = job.turn_no
-            self._enqueue(job.run_id, job.turn_no)
+            if run.assessor_version is not None:
+                self._enqueue(job.run_id, job.turn_no)
             run.state_version = expected_state_version + 1
             self._touch_playthrough(run)
             job.status = GenerationStatus.TEXT_COMMITTED
@@ -1460,7 +1469,8 @@ class InMemoryChapterRunRepository:
             _apply(run, plan, after_rows)
             _write_transition_fields(run, after_rows)
             run.client_message_turns[job.client_message_id] = job.turn_no
-            self._enqueue(job.run_id, job.turn_no)
+            if run.assessor_version is not None:
+                self._enqueue(job.run_id, job.turn_no)
             run.state_version += 1
             self._touch_playthrough(run)
             job.status = GenerationStatus.READY

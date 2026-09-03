@@ -93,7 +93,8 @@ class ChapterRuntime:
                 f"dialogue cannot be committed while chapter is {snapshot.status.value}"
             )
         turn_no = len(snapshot.dialogue_turns) + 1
-        if turn_no > snapshot.contract.turn_limit:
+        limit = snapshot.contract.turn_limit
+        if limit is not None and turn_no > limit:
             raise ChapterRuntimeViolation("dialogue exceeds the chapter turn limit")
         turn = DialogueTurn(
             turn_no=turn_no,
@@ -101,7 +102,7 @@ class ChapterRuntime:
             character_dialogue=character_dialogue.strip(),
         )
         turns = (*snapshot.dialogue_turns, turn)
-        if turn_no == snapshot.contract.turn_limit:
+        if limit is not None and turn_no == limit:
             return replace(
                 snapshot,
                 status=ChapterStatus.RESOLVING,
@@ -109,6 +110,24 @@ class ChapterRuntime:
                 settlement_cutoff_turn=turn_no,
             )
         return replace(snapshot, dialogue_turns=turns)
+
+    def end_without_settlement(self, snapshot: ChapterSnapshot) -> ChapterSnapshot:
+        """정산할 것이 없는(게이트 없는) 챕터를 닫는다 — 통화 끊기.
+
+        정산도 최종 대사도 objective 기록도 없이, run은 실제로 주고받은 일반 턴만
+        그대로 유지한다. COMPLETED에서는 멱등이다.
+        """
+        if snapshot.contract.gate_table is not None:
+            raise ChapterRuntimeViolation(
+                "this chapter requires a settlement to complete"
+            )
+        if snapshot.status is ChapterStatus.COMPLETED:
+            return snapshot
+        if snapshot.status is not ChapterStatus.ACTIVE:
+            raise ChapterRuntimeViolation(
+                f"cannot end a chapter that is {snapshot.status.value}"
+            )
+        return replace(snapshot, status=ChapterStatus.COMPLETED)
 
     def submit_assessment(
         self,

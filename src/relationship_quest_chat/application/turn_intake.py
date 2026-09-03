@@ -312,7 +312,12 @@ class TurnIntake:
             # The assessment job is written in this same transaction (spec §6): the job
             # is born with the dialogue, so "committed but never assessed" is not a
             # reachable state.
-            enqueue_assessment=True,
+            # assessment 계약이 없는 챕터(자유 통화)는 잡을 만들지 않는다.
+            enqueue_assessment=(
+                True
+                if rec.chapter_content is None
+                else rec.chapter_content.prompt_bundle.assessment is not None
+            ),
         )
         rec.snapshot = snap
         return self._enqueued_turn_dto(rec, dialogue=dialogue, prev=prev)
@@ -380,6 +385,9 @@ class TurnIntake:
 
     def _route(self, rec: RunRecord, message: str):
         snap = rec.snapshot
+        # 종료 행동이 없는 챕터(자유 통화)는 라우팅할 터미널이 없다.
+        if snap.contract.terminal_action is None:
+            return None
         if rec.chapter_content is not None:
             display_name = rec.character_display_name or getattr(rec.persona, "display_name", None)
             router = router_for(

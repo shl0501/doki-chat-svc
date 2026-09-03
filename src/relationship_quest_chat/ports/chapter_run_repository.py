@@ -159,8 +159,9 @@ class PersistedRun:
     meeting_context: str | None
     carryover_from_run_id: str | None
     state_version: int  # chapter_runs 낙관 잠금 카운터
-    # Pinned chapter prompt bundle's assessment version.
-    assessor_version: str
+    # Pinned chapter prompt bundle's assessment version — ``None`` for a chapter
+    # whose bundle has no assessment contract (a free chat never enqueues a job).
+    assessor_version: str | None
     snapshot: ChapterSnapshot
     content: RunContentBundle
     started_at: datetime | None = None

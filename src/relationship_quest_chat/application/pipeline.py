@@ -57,20 +57,26 @@ class PipelineFactory:
             prompt_bundle=chapter.prompt_bundle,
             generation_profile=generation,
         )
+        assessor_config = generation.model_configs.get("assessor")
         compiler = SplitPromptCompiler(
             writer_register=chapter.prompt_bundle.writer_register,
             assessor_vocabulary=chapter.prompt_bundle.assessor_vocabulary,
-            assessor_model_config_version=generation.model_configs[
-                "assessor"
-            ].config_version,
+            assessor_model_config_version=(
+                assessor_config.config_version if assessor_config is not None else None
+            ),
             bundle=chapter.prompt_bundle,
             frame=generation.prompt_frame,
             chapter_definition=chapter.definition,
         )
-        assessment_validator = TurnAssessmentValidator(
-            RelationshipRuleSet.for_version(
-                chapter.prompt_bundle.assessment.relationship_rule_set_version
+        # assessment 계약이 없는 챕터(자유 통화)는 검증할 assessment 자체가 없다.
+        assessment_validator = (
+            TurnAssessmentValidator(
+                RelationshipRuleSet.for_version(
+                    chapter.prompt_bundle.assessment.relationship_rule_set_version
+                )
             )
+            if chapter.prompt_bundle.assessment is not None
+            else None
         )
         carryover_policy = (
             NO_CARRYOVER_EVALUATION_POLICY
