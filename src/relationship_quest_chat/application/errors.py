@@ -135,17 +135,12 @@ class SafetyEvaluationFailed(ApplicationError):
 class GenerationFailure(RuntimeError):
     """A split-pipeline call exhausted its one-shot repair and stayed invalid.
 
-    `stage` names which role failed (`"DIALOGUE"` | `"ASSESSMENT"` |
-    `"ASSESSMENT_PERSISTENCE"` | `"FINAL_DIALOGUE"`) and `turn_unchanged` tells the
-    caller whether anything was committed to the run's transcript before the failure —
-    `True` for a dialogue-stage failure (nothing committed), `False` for an
-    assessment-stage failure (the dialogue turn is already committed; the store now
-    holds a `PendingAssessment` for the run, retried on the next `send_message`).
-
-    `ASSESSMENT_PERSISTENCE` is the storage half of the same window: the provider
-    answered but the write failed. It is a `ChapterRepositoryError` underneath and would
-    otherwise surface as a 400 that claims `turnUnchanged: true` — false, since the turn
-    is durable. It carries the same recovery as `ASSESSMENT` (pending marker + retry).
+    `stage` names which role failed (`"DIALOGUE"` | `"FINAL_DIALOGUE"`) and `turn_unchanged`
+    tells the caller whether anything was committed to the run's transcript before the failure —
+    `True` for a dialogue-stage failure (nothing committed), `False` for a final
+    dialogue failure (the proposal and settlement are already durable; the next
+    `send_message` retries only the generation). Ordinary-turn assessments never fail
+    in this call: they run in the assessment worker.
     """
 
     def __init__(self, *, stage: str, turn_unchanged: bool) -> None:

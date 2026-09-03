@@ -136,7 +136,6 @@ def test_non_admin_development_validation_still_allows_no_internal_token() -> No
         {
             "RQC_ENV": "development",
             "RQC_AUTH_MODE": "local",
-            "RQC_ASSESSMENT_MODE": "inline",
         }
     )
 
@@ -150,7 +149,6 @@ def test_admin_config_is_independent_of_runtime_provider_and_media_settings(
 
     settings.validate_admin()
     assert settings.provider_api_key is None
-    assert settings.assessment_mode is None
     assert settings.tts_base_url is None
     assert settings.vod_base_url is None
 
@@ -251,21 +249,9 @@ def test_admin_engine_uses_its_dedicated_dsn_and_connection_policy(
 def test_generation_worker_requires_enqueue_database_runtime(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("RQC_ASSESSMENT_MODE", "enqueue")
     monkeypatch.setenv("RQC_DATABASE_URL", "postgresql+psycopg://rqc:rqc@localhost/rqc")
 
     assert RuntimeSettings.from_env().database_url is not None
-
-
-def test_enqueue_mode_rejects_a_missing_runtime_database(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Catch an enqueue configuration silently selecting the in-memory outbox."""
-    monkeypatch.setenv("RQC_ASSESSMENT_MODE", "enqueue")
-    monkeypatch.delenv("RQC_DATABASE_URL", raising=False)
-
-    with pytest.raises(SettingsError, match="RQC_DATABASE_URL"):
-        RuntimeSettings.from_env().validate_api()
 
 
 @pytest.fixture
@@ -276,7 +262,6 @@ def production_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("RQC_INTERNAL_AUTH_TOKEN", "internal-secret")
     monkeypatch.setenv("GEMINI_API_KEY", "provider-secret")
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
-    monkeypatch.setenv("RQC_ASSESSMENT_MODE", "enqueue")
     monkeypatch.setenv("RQC_TEXT_ONLY_BETA", "true")
 
 
@@ -287,7 +272,6 @@ def production_env(monkeypatch: pytest.MonkeyPatch) -> None:
         "RQC_AUTH_MODE",
         "RQC_INTERNAL_AUTH_TOKEN",
         "GEMINI_API_KEY",
-        "RQC_ASSESSMENT_MODE",
         "RQC_TEXT_ONLY_BETA",
     ],
 )
@@ -379,7 +363,6 @@ def test_generated_session_opening_flag_rejects_invalid_values(
 def test_development_allows_explicit_local_in_memory(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("RQC_ENV", "development")
     monkeypatch.setenv("RQC_AUTH_MODE", "local")
-    monkeypatch.setenv("RQC_ASSESSMENT_MODE", "inline")
     monkeypatch.delenv("RQC_DATABASE_URL", raising=False)
 
     settings = RuntimeSettings.from_env()
@@ -496,7 +479,6 @@ def test_validate_presentation_passes_without_provider_credentials(
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.delenv("RQC_AUTH_MODE", raising=False)
-    monkeypatch.delenv("RQC_ASSESSMENT_MODE", raising=False)
     monkeypatch.setenv("RQC_GENERATION_MAX_IN_FLIGHT", "2")
     monkeypatch.setenv("RQC_DB_POOL_SIZE", "5")
     monkeypatch.setenv("RQC_DB_MAX_OVERFLOW", "3")

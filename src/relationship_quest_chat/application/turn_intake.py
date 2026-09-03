@@ -4,7 +4,6 @@ import logging
 from collections.abc import Callable
 from typing import Any
 
-from relationship_quest_chat.application.assessment_input import build_assessment_prompt_input
 from relationship_quest_chat.application.chapter_generation import SplitOutputInvalidAfterRepair
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntimeViolation
 from relationship_quest_chat.application.collaborators import ChapterSettlement
@@ -18,13 +17,9 @@ from relationship_quest_chat.application.errors import (
 from relationship_quest_chat.application.run_handle import RunHandle
 from relationship_quest_chat.application.run_query import RunQuery
 from relationship_quest_chat.application.run_support import (
-    ASSESSMENT_MODE_ENQUEUE,
-    ASSESSMENT_MODE_INLINE,
     DEFAULT_LOCAL_USER_ID,
-    PendingAssessment,
     RunRecord,
     _axes,
-    _reaction,
     _stored_dialogue,
     history_with_opening,
 )
@@ -44,7 +39,6 @@ from relationship_quest_chat.domain.turn_output import (
 from relationship_quest_chat.operations.events import emit_operational_event
 from relationship_quest_chat.ports.author import AuthorClientError
 from relationship_quest_chat.ports.chapter_run_repository import (
-    ChapterRepositoryError,
     GenerationInProgress,
 )
 
@@ -215,26 +209,16 @@ class TurnIntake:
         if client_message_id is not None:
             # 스펙 §4.1: 같은 run에서 같은 clientMessageId 재요청은 새 턴을 만들지 않고
             # 저장된 결과를 재반환한다. This check is **first** — ahead of the
-            # pending-assessment retry and both derived-recovery branches below —
-            # because a duplicate request must consume nothing at all, and each of
-            # those branches spends a provider call (and can raise a 502 the client
-            # would then see for a turn that already succeeded). A resend is the
+            # derived-recovery branches below — because a duplicate request must
+            # consume nothing at all, and each of those branches spends a provider
+            # call (and can raise a 502 the client would then see for a turn that
+            # already succeeded). A resend is the
             # client telling us it never saw the answer, not new work; whatever the
             # run still owes itself is driven by the *next* distinct message, which
             # re-enters those branches unchanged.
             replay = self.replay(rec, client_message_id)
             if replay is not None:
                 return replay
-        if (
-            self._handle._assessment_mode == ASSESSMENT_MODE_INLINE
-            and run_id in self._handle._pending_assessments
-        ):
-            # A prior send left a committed-but-unassessed turn. Retry it first — if
-            # it fails again, the same failure is re-raised and this call's own
-            # `user_message` is never consumed (send it again once the retry works).
-            # Enqueue mode never populates this dict (the jobs table owns retries), and
-            # the mode check states that rather than leaving it to be inferred.
-            self.retry_pending_assessment(rec)
         if rec.pending_final:
             # A prior send already committed the final proposal and settled it, but
             # the final dialogue generation itself failed. Re-sending ANY message
@@ -285,7 +269,6 @@ class TurnIntake:
 
         # NORMAL — real split pipeline dialogue + assessment, real runtime commit/project
         assert rec.pipeline is not None
-        turn_no = len(snap.dialogue_turns) + 1
         persisted_before = snap
 
         history = history_with_opening(snap)
@@ -326,80 +309,18 @@ class TurnIntake:
             # Stored with the turn (partial-unique per run), so the replay lookup at the
             # top of this method can find it — including after a restart.
             client_message_id=client_message_id,
-            # Inline mode assesses in this same call, so no outbox row is queued;
-            # enqueue mode writes the job in this same transaction instead (spec §6:
-            # the job is born with the dialogue, so "committed but never assessed" is
-            # not a reachable state).
-            enqueue_assessment=self._handle._assessment_mode == ASSESSMENT_MODE_ENQUEUE,
+            # The assessment job is written in this same transaction (spec §6): the job
+            # is born with the dialogue, so "committed but never assessed" is not a
+            # reachable state.
+            enqueue_assessment=True,
         )
         rec.snapshot = snap
-        if self._handle._assessment_mode == ASSESSMENT_MODE_ENQUEUE:
-            return self._enqueued_turn_dto(rec, dialogue=dialogue, prev=prev)
-        assessed_before = snap
-
-        assessment_input = build_assessment_prompt_input(
-            snap,
-            turn_no=turn_no,
-            meeting_context=rec.meeting_context,
-            prior_archives=rec.prior_archives,
-        )
-        try:
-            generated_assessment = rec.pipeline.assess_turn(
-                persona=rec.persona,
-                prompt_input=assessment_input,
-            )
-        except (SplitOutputInvalidAfterRepair, AuthorClientError) as exc:
-            self._handle._pending_assessments[rec.run_id] = PendingAssessment(
-                turn_no=turn_no, user_message=message, character_dialogue=dialogue
-            )
-            raise GenerationFailure(stage="ASSESSMENT", turn_unchanged=False) from exc
-        assessment = generated_assessment.assessment
-
-        try:
-            snap = self._handle._runtime.submit_assessment(
-                snap,
-                turn_no=turn_no,
-                assessment=assessment,
-                relationship_rules=rec.pipeline.relationship_rules,
-            )
-        except ChapterRuntimeViolation as exc:
-            raise RuntimeUseCaseError(str(exc)) from exc
-        try:
-            self._handle._repository.record_assessment(
-                rec.run_id, turn_no=turn_no, before=assessed_before, after=snap
-            )
-        except ChapterRepositoryError as exc:
-            # The dialogue turn is already durable (`commit_turn` above), so this is not
-            # a `turnUnchanged: true` failure — and without a marker the assessment would
-            # be lost outright. Same recovery as the provider-failure branch: the next
-            # `send_message` re-runs it. `record_assessment` is idempotent on an equal
-            # payload, so the retry is safe even if this write half-landed.
-            self._handle._pending_assessments[rec.run_id] = PendingAssessment(
-                turn_no=turn_no, user_message=message, character_dialogue=dialogue
-            )
-            raise GenerationFailure(
-                stage="ASSESSMENT_PERSISTENCE", turn_unchanged=False
-            ) from exc
-        rec.snapshot = snap
-
-        # The exhausted turn budget gets no special case: `commit_dialogue` already
-        # closed input (ACTIVE → RESOLVING) on the tenth turn, and the settlement
-        # decision belongs to `/finalize`. This turn returns its own committed
-        # dialogue and assessment exactly like any other.
-        dto = self._query._dto(
-            rec,
-            character_dialogue=dialogue,
-            route="NORMAL_CHAT",
-            reaction=_reaction(prev, snap.state, assessment),
-            prev_axes=prev,
-        )
-        rec.prev_axes = _axes(snap.state)
-        return dto
+        return self._enqueued_turn_dto(rec, dialogue=dialogue, prev=prev)
 
     def _enqueued_turn_dto(
         self, rec: RunRecord, *, dialogue: str, prev: dict[str, int]
     ) -> dict[str, Any]:
-        """The answer to an enqueue-mode normal turn: dialogue now, assessment later.
+        """The answer to a normal turn: dialogue now, assessment later.
 
         `reaction=None` is the whole point — this call assessed nothing, and inventing a
         reaction from the last projected turn would report another turn's movement as
@@ -409,7 +330,7 @@ class TurnIntake:
         this call.
 
         The exhausting tenth turn is not special here either: it waits for no barrier
-        and settles nothing — no ordinary turn in this mode does. Blocking on the outbox
+        and settles nothing — no ordinary turn does. Blocking on the outbox
         would delay the one reply the user is waiting for in order to decide something
         this call does not own; `/finalize` runs the barrier and the settlement when
         api-server asks for them.
@@ -456,48 +377,6 @@ class TurnIntake:
             reaction=None,
             prev_axes=_axes(rec.snapshot.state),
         )
-
-    def retry_pending_assessment(self, rec: RunRecord) -> None:
-        pending = self._handle._pending_assessments[rec.run_id]
-        assert rec.pipeline is not None
-        snap = rec.snapshot
-        assessed_before = snap
-        assessment_input = build_assessment_prompt_input(
-            snap,
-            turn_no=pending.turn_no,
-            meeting_context=rec.meeting_context,
-            prior_archives=rec.prior_archives,
-        )
-        try:
-            generated_assessment = rec.pipeline.assess_turn(
-                persona=rec.persona,
-                prompt_input=assessment_input,
-            )
-        except SplitOutputInvalidAfterRepair as exc:
-            raise GenerationFailure(stage="ASSESSMENT", turn_unchanged=False) from exc
-        try:
-            snap = self._handle._runtime.submit_assessment(
-                snap,
-                turn_no=pending.turn_no,
-                assessment=generated_assessment.assessment,
-                relationship_rules=rec.pipeline.relationship_rules,
-            )
-        except ChapterRuntimeViolation as exc:
-            raise RuntimeUseCaseError(str(exc)) from exc
-        self._handle._repository.record_assessment(
-            rec.run_id, turn_no=pending.turn_no, before=assessed_before, after=snap
-        )
-        rec.snapshot = snap
-        # Cleared the moment the assessment is durable: the retry itself is done, and
-        # re-running it would spend another provider call on an assessment already
-        # stored (and would raise `ConflictingAssessment` if the assessor answered
-        # differently).
-        del self._handle._pending_assessments[rec.run_id]
-        # A retried last-turn assessment settles nothing. Projecting into RESOLVING is
-        # allowed — that is what catches `assessedThroughTurn` up to the exhausted turn
-        # budget — but the decision it enables belongs to `/finalize`, which runs its
-        # own barrier over exactly this state.
-        rec.prev_axes = _axes(snap.state)
 
     def _route(self, rec: RunRecord, message: str):
         snap = rec.snapshot

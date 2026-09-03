@@ -15,9 +15,6 @@ from dataclasses import dataclass
 
 import pytest
 
-from relationship_quest_chat.adapters.storage.in_memory import (
-    InMemoryChapterRunRepository,
-)
 from relationship_quest_chat.application.chapter_generation import (
     SplitOutputInvalidAfterRepair,
 )
@@ -41,7 +38,6 @@ from relationship_quest_chat.domain.topic.models import (
     TopicEventKind,
 )
 from relationship_quest_chat.ports.author import AuthorClientError
-from relationship_quest_chat.ports.chapter_run_repository import ChapterRepositoryError
 from tests.chapter_unlock import seed_chapter_unlock
 from tests.content_contracts import (
     ACTIVE_CH1,
@@ -51,9 +47,9 @@ from tests.content_contracts import (
     ACTIVE_CH3,
     ACTIVE_CH3_UID,
     ACTIVE_CHARACTER_UID,
-    chapter_content,
     quest_spec,
 )
+from tests.support.assessment_drain import drain_store_assessments
 from tests.support.uid_run_store import UidRunStore as RunStore
 
 
@@ -252,17 +248,18 @@ def dialogue_stage_failure() -> SplitOutputInvalidAfterRepair:
     )
 
 
-def assessment_stage_failure() -> SplitOutputInvalidAfterRepair:
+def final_dialogue_stage_failure() -> SplitOutputInvalidAfterRepair:
     return SplitOutputInvalidAfterRepair(
-        operation_name="assess-character-turn",
+        operation_name="generate-final-dialogue",
         first_codes=("SOME_CODE",),
         second_codes=("SOME_CODE",),
     )
 
 
-def final_dialogue_stage_failure() -> SplitOutputInvalidAfterRepair:
+def assessment_stage_failure() -> SplitOutputInvalidAfterRepair:
+    """워커의 assessment 재시도 테스트가 쓰는 스크립트된 평가 단계 실패."""
     return SplitOutputInvalidAfterRepair(
-        operation_name="generate-final-dialogue",
+        operation_name="assess-character-turn",
         first_codes=("SOME_CODE",),
         second_codes=("SOME_CODE",),
     )
@@ -281,15 +278,17 @@ def dialogue_transport_failure() -> AuthorClientError:
     return AuthorClientError("gemini request timed out")
 
 
-def assessment_transport_failure() -> AuthorClientError:
-    return AuthorClientError("gemini request timed out")
-
-
 def final_dialogue_transport_failure() -> AuthorClientError:
     return AuthorClientError("gemini request timed out")
 
 
 def test_normal_turn_commits_generated_dialogue() -> None:
+    """일반 턴은 대사만 커밋하고 assessment는 outbox 잡으로 남긴다.
+
+    응답에는 `reaction`이 없고 `pendingAssessmentTurns`에 그 턴이 남는다. 워커가 잡을
+    비운 뒤에야 `assessedThroughTurn`이 오르고 관계 축이 움직인다.
+    """
+
     pipeline = ScriptedPipeline(
         dialogue_script=[StubDialogue("저도 그 생각 자주 해요.")],
         assess_script=[StubAssessment(simple_assessment())],
@@ -305,11 +304,18 @@ def test_normal_turn_commits_generated_dialogue() -> None:
         "role": "character",
         "text": "저도 그 생각 자주 해요.",
     }
-    assert dto["debug"]["assessedThroughTurn"] == 1
-    assert dto["debug"]["pendingAssessmentTurns"] == []
-    assert dto["relationship"]["deltas"]["familiarity"] > 0
+    assert "reaction" not in dto
+    assert dto["debug"]["assessedThroughTurn"] == 0
+    assert dto["debug"]["pendingAssessmentTurns"] == [1]
+    assert pipeline.assess_prompt_inputs == []
 
-    # both roles received exactly the prompt_input the store built
+    assert drain_store_assessments(store) == 1
+    after = store.get(run["runId"])
+    assert after["debug"]["assessedThroughTurn"] == 1
+    assert after["debug"]["pendingAssessmentTurns"] == []
+    assert after["relationship"]["axes"]["familiarity"] > dto["relationship"]["axes"]["familiarity"]
+
+    # both roles received exactly the prompt_input the store/worker built
     assert len(pipeline.dialogue_prompt_inputs) == 1
     assert pipeline.dialogue_prompt_inputs[0].current_user_message == "오늘 날씨가 참 좋네요."
     assert len(pipeline.assess_prompt_inputs) == 1
@@ -371,256 +377,6 @@ def test_dialogue_transport_error_leaves_state_unchanged_and_recovers_on_retry()
     assert dto["turn"]["used"] == 1
 
 
-def test_assessment_failure_then_retry_on_next_send() -> None:
-    pipeline = ScriptedPipeline(
-        dialogue_script=[
-            StubDialogue("첫 번째 대사입니다."),
-            StubDialogue("두 번째 대사입니다."),
-        ],
-        assess_script=[
-            assessment_stage_failure(),
-            StubAssessment(simple_assessment("RESPECTFUL_CURIOSITY", RelationshipAxis.FAMILIARITY)),
-            StubAssessment(simple_assessment("THOUGHTFUL_SELF_DISCLOSURE", RelationshipAxis.TRUST)),
-        ],
-    )
-    store = RunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
-    run = store.create(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID)
-    run_id = run["runId"]
-
-    with pytest.raises(GenerationFailure) as excinfo:
-        store.send_message(run_id, "첫 메시지입니다.")
-    assert excinfo.value.stage == "ASSESSMENT"
-    assert excinfo.value.turn_unchanged is False
-
-    # dialogue turn 1 is already committed even though assessment failed
-    mid = store.get(run_id)
-    assert mid["turn"]["used"] == 1
-    assert mid["debug"]["assessedThroughTurn"] == 0
-    assert mid["debug"]["pendingAssessmentTurns"] == [1]
-
-    dto = store.send_message(run_id, "두 번째 메시지입니다.")
-
-    assert dto["turn"]["used"] == 2
-    assert dto["debug"]["assessedThroughTurn"] == 2
-    assert dto["debug"]["pendingAssessmentTurns"] == []
-    assert dto["messages"][0] == {
-        "turnNo": 0,
-        "role": "character",
-        "text": CHAPTER_OPENING_LINE,
-    }
-    assert dto["messages"][2] == {"turnNo": 1, "role": "character", "text": "첫 번째 대사입니다."}
-    assert dto["messages"][4] == {"turnNo": 2, "role": "character", "text": "두 번째 대사입니다."}
-
-
-def test_assessment_transport_error_then_retry_on_next_send() -> None:
-    """C1: a provider transport error at the assessment call site must record a
-    `PendingAssessment` (the dialogue turn is already committed and must not be
-    rolled back) and recover fully once retried — `assessedThroughTurn` catches
-    up exactly like the repair-exhaustion case."""
-    pipeline = ScriptedPipeline(
-        dialogue_script=[
-            StubDialogue("첫 번째 대사입니다."),
-            StubDialogue("두 번째 대사입니다."),
-        ],
-        assess_script=[
-            assessment_transport_failure(),
-            StubAssessment(simple_assessment("RESPECTFUL_CURIOSITY", RelationshipAxis.FAMILIARITY)),
-            StubAssessment(simple_assessment("THOUGHTFUL_SELF_DISCLOSURE", RelationshipAxis.TRUST)),
-        ],
-    )
-    store = RunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
-    run = store.create(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID)
-    run_id = run["runId"]
-
-    with pytest.raises(GenerationFailure) as excinfo:
-        store.send_message(run_id, "첫 메시지입니다.")
-    assert excinfo.value.stage == "ASSESSMENT"
-    assert excinfo.value.turn_unchanged is False
-    assert isinstance(excinfo.value.__cause__, AuthorClientError)
-
-    # dialogue turn 1 is already committed even though assessment failed
-    mid = store.get(run_id)
-    assert mid["turn"]["used"] == 1
-    assert mid["debug"]["assessedThroughTurn"] == 0
-    assert mid["debug"]["pendingAssessmentTurns"] == [1]
-
-    dto = store.send_message(run_id, "두 번째 메시지입니다.")
-
-    assert dto["turn"]["used"] == 2
-    assert dto["debug"]["assessedThroughTurn"] == 2
-    assert dto["debug"]["pendingAssessmentTurns"] == []
-    assert dto["messages"][0] == {
-        "turnNo": 0,
-        "role": "character",
-        "text": CHAPTER_OPENING_LINE,
-    }
-    assert dto["messages"][2] == {"turnNo": 1, "role": "character", "text": "첫 번째 대사입니다."}
-    assert dto["messages"][4] == {"turnNo": 2, "role": "character", "text": "두 번째 대사입니다."}
-
-
-class _FlakyRecordRepository:
-    """포트 위임 래퍼 — `record_assessment`를 처음 한 번만 저장 실패시킨다."""
-
-    def __init__(self, inner) -> None:
-        self._inner = inner
-        self.failures = 0
-
-    def __getattr__(self, name):
-        return getattr(self._inner, name)
-
-    def record_assessment(self, run_id, *, turn_no, before, after):
-        if self.failures == 0:
-            self.failures += 1
-            raise ChapterRepositoryError("simulated storage failure")
-        return self._inner.record_assessment(
-            run_id, turn_no=turn_no, before=before, after=after
-        )
-
-
-def test_assessment_persistence_failure_does_not_claim_the_turn_is_unchanged() -> None:
-    """인라인 모드에서 커밋 **뒤** 저장이 실패해도 턴은 이미 durable하다.
-
-    수정 전에는 `ChapterRepositoryError`가 앱의 `(ValueError, RuntimeError)` 핸들러로 떨어져
-    `turnUnchanged: true`인 400이 됐고(턴은 커밋돼 있으므로 거짓), pending 마커도 남지 않아
-    그 턴의 assessment는 그대로 유실됐다. 지금은 provider 실패와 같은 복구다 —
-    `GenerationFailure(turn_unchanged=False)`(앱에서 502)와 다음 send에서의 재시도.
-    """
-
-    pipeline = ScriptedPipeline(
-        dialogue_script=[
-            StubDialogue("첫 번째 대사입니다."),
-            StubDialogue("두 번째 대사입니다."),
-        ],
-        assess_script=[
-            StubAssessment(simple_assessment("RESPECTFUL_CURIOSITY", RelationshipAxis.FAMILIARITY)),
-            StubAssessment(simple_assessment("RESPECTFUL_CURIOSITY", RelationshipAxis.FAMILIARITY)),
-            StubAssessment(simple_assessment("THOUGHTFUL_SELF_DISCLOSURE", RelationshipAxis.TRUST)),
-        ],
-    )
-    repository = _FlakyRecordRepository(InMemoryChapterRunRepository())
-    store = RunStore(
-        pipeline_factory=ScriptedPipelineFactory(pipeline), repository=repository
-    )
-    run = store.create(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID)
-    run_id = run["runId"]
-
-    with pytest.raises(GenerationFailure) as excinfo:
-        store.send_message(run_id, "첫 메시지입니다.")
-    assert excinfo.value.stage == "ASSESSMENT_PERSISTENCE"
-    # 앱의 502 매핑이 이 값을 그대로 싣는다 — 400 핸들러의 하드코딩된 true가 아니다.
-    assert excinfo.value.turn_unchanged is False
-    assert isinstance(excinfo.value.__cause__, ChapterRepositoryError)
-    assert repository.failures == 1
-
-    # 대사 턴은 커밋된 채 남아 있고, 그 턴은 재시도 대상으로 표시돼 있다.
-    mid = store.get(run_id)
-    assert mid["turn"]["used"] == 1
-    assert mid["debug"]["assessedThroughTurn"] == 0
-    assert mid["debug"]["pendingAssessmentTurns"] == [1]
-
-    dto = store.send_message(run_id, "두 번째 메시지입니다.")
-
-    assert dto["turn"]["used"] == 2
-    assert dto["debug"]["assessedThroughTurn"] == 2
-    assert dto["debug"]["pendingAssessmentTurns"] == []
-
-
-def test_assessment_failure_on_last_turn_is_retried_without_settling() -> None:
-    """Regression: turn-limit exhaustion sets the chapter RESOLVING at commit time
-    (before assessment runs). If assessment for that exact last turn fails, a later
-    message must still retry it — the assessment is what `/finalize` will judge — but
-    the retry itself settles nothing. The caller's own new message is then rejected
-    (input closed at exhaustion), and the run stays RESOLVING until finalize."""
-
-    turn_limit = chapter_content(ACTIVE_CHARACTER_UID, ACTIVE_CH1_UID).contract.turn_limit
-    dialogue_script: list[object] = [StubDialogue(f"대사 {n}.") for n in range(1, turn_limit + 1)]
-    assess_script: list[object] = [
-        StubAssessment(simple_assessment("RESPECTFUL_CURIOSITY", RelationshipAxis.FAMILIARITY))
-        for _ in range(turn_limit - 1)
-    ]
-    assess_script.append(assessment_stage_failure())
-    assess_script.append(
-        StubAssessment(simple_assessment("THOUGHTFUL_SELF_DISCLOSURE", RelationshipAxis.TRUST))
-    )
-    pipeline = ScriptedPipeline(dialogue_script=dialogue_script, assess_script=assess_script)
-    store = RunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
-    run = store.create(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID)
-    run_id = run["runId"]
-
-    for n in range(1, turn_limit):
-        store.send_message(run_id, f"메시지 {n}.")
-
-    with pytest.raises(GenerationFailure) as excinfo:
-        store.send_message(run_id, f"메시지 {turn_limit}.")
-    assert excinfo.value.stage == "ASSESSMENT"
-
-    mid = store.get(run_id)
-    assert mid["chapter"]["status"] == "RESOLVING"
-    assert mid["settlement"] is None
-
-    with pytest.raises(PermissionError):
-        # The retry (for turn `turn_limit`'s assessment) runs as part of this call;
-        # this call's own new message is then rejected since the chapter is no longer
-        # ACTIVE. Nothing here settles.
-        store.send_message(run_id, "아무 메시지.")
-
-    retried = store.get(run_id)
-    assert retried["chapter"]["status"] == "RESOLVING"
-    assert retried["settlement"] is None
-    # The pushed-back assessment is durable — finalize decides from it later.
-    assert retried["debug"]["assessedThroughTurn"] == turn_limit
-
-
-def test_assessment_transport_error_on_last_turn_is_retried_without_settling() -> None:
-    """C1: same last-turn regression as
-    `test_assessment_failure_on_last_turn_is_retried_without_settling`, but the failure on
-    the exhausted turn is a provider transport error, not a repair-exhaustion
-    validation failure. Turn-limit exhaustion sets the chapter RESOLVING at
-    commit time (before assessment runs); if the assessment for that exact last
-    turn fails with `AuthorClientError`, a later retry must still catch the
-    assessment up — that projection is what `/finalize` judges — while settling
-    nothing itself. The run stays RESOLVING and unsettled until finalize."""
-
-    turn_limit = chapter_content(ACTIVE_CHARACTER_UID, ACTIVE_CH1_UID).contract.turn_limit
-
-    dialogue_script: list[object] = [StubDialogue(f"대사 {n}.") for n in range(1, turn_limit + 1)]
-    assess_script: list[object] = [
-        StubAssessment(simple_assessment("RESPECTFUL_CURIOSITY", RelationshipAxis.FAMILIARITY))
-        for _ in range(turn_limit - 1)
-    ]
-    assess_script.append(assessment_transport_failure())
-    assess_script.append(
-        StubAssessment(simple_assessment("THOUGHTFUL_SELF_DISCLOSURE", RelationshipAxis.TRUST))
-    )
-    pipeline = ScriptedPipeline(dialogue_script=dialogue_script, assess_script=assess_script)
-    store = RunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
-    run = store.create(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID)
-    run_id = run["runId"]
-
-    for n in range(1, turn_limit):
-        store.send_message(run_id, f"메시지 {n}.")
-
-    with pytest.raises(GenerationFailure) as excinfo:
-        store.send_message(run_id, f"메시지 {turn_limit}.")
-    assert excinfo.value.stage == "ASSESSMENT"
-    assert isinstance(excinfo.value.__cause__, AuthorClientError)
-
-    mid = store.get(run_id)
-    assert mid["chapter"]["status"] == "RESOLVING"
-    assert mid["settlement"] is None
-
-    with pytest.raises(PermissionError):
-        # The retry (for turn `turn_limit`'s assessment) runs as part of this
-        # call; this call's own new message is then rejected since the chapter is
-        # no longer ACTIVE. Nothing here settles.
-        store.send_message(run_id, "아무 메시지.")
-
-    retried = store.get(run_id)
-    assert retried["chapter"]["status"] == "RESOLVING"
-    assert retried["settlement"] is None
-    assert retried["debug"]["assessedThroughTurn"] == turn_limit
-
-
 def test_prior_archives_flow_into_prompt_input() -> None:
     # Setup requirement (since the store persists runs): carryover needs a **settled
     # PASS predecessor**, so ch1 is played to a real PASS here instead of having its
@@ -649,6 +405,7 @@ def test_prior_archives_flow_into_prompt_input() -> None:
     ch1 = store.create(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID)
     for message in _CH1_PASS_MESSAGES:
         store.send_message(ch1["runId"], message)
+    drain_store_assessments(store)
     assert store.send_message(ch1["runId"], _CH1_PASS_PROPOSAL)["settlement"]["outcome"] == (
         "PASS"
     )
@@ -863,6 +620,7 @@ def test_one_click_finalize_settles_from_the_ordinary_transcript_alone() -> None
     run = store.create(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID)
     for message in _CH1_PASS_MESSAGES:
         store.send_message(run["runId"], message)
+    drain_store_assessments(store)
 
     dto = store.finalize(run["runId"], client_action_id="final-action-1")
 
@@ -896,6 +654,7 @@ def test_final_pass_uses_engine_pinned_act() -> None:
     run_id = run["runId"]
     for message in _CH1_PASS_MESSAGES:
         store.send_message(run_id, message)
+    drain_store_assessments(store)
 
     dto = store.send_message(run_id, _CH1_PASS_PROPOSAL)
 
@@ -929,6 +688,7 @@ def test_final_dialogue_failure_is_retryable() -> None:
     run_id = run["runId"]
     for message in _CH1_PASS_MESSAGES:
         store.send_message(run_id, message)
+    drain_store_assessments(store)
 
     with pytest.raises(GenerationFailure) as excinfo:
         store.send_message(run_id, _CH1_PASS_PROPOSAL)
@@ -975,6 +735,7 @@ def test_final_dialogue_transport_error_is_retryable() -> None:
     run_id = run["runId"]
     for message in _CH1_PASS_MESSAGES:
         store.send_message(run_id, message)
+    drain_store_assessments(store)
 
     with pytest.raises(GenerationFailure) as excinfo:
         store.send_message(run_id, _CH1_PASS_PROPOSAL)
@@ -1055,6 +816,7 @@ def test_ch2_real_pass_final_completes_with_engine_pinned_act() -> None:
         "곧 시작하나 봐요.",
     ):
         store.send_message(run_id, message)
+    drain_store_assessments(store)
 
     # 확인 라우터는 저작된 표시 이름을 그대로 읽는다 — 발화도 활성 캐릭터 이름에서
     # 파생해야 "다른 캐릭터 이름이라 NORMAL_CHAT으로 샜다"가 아니라 라우팅 자체를 본다.
@@ -1120,6 +882,7 @@ def test_final_prompt_input_carries_pipeline_factory_user_display_name() -> None
     run_id = run["runId"]
     for message in _CH1_PASS_MESSAGES:
         store.send_message(run_id, message)
+    drain_store_assessments(store)
 
     store.send_message(run_id, _CH1_PASS_PROPOSAL)
 

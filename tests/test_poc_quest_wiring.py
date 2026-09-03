@@ -36,7 +36,6 @@ def test_production_store_uses_one_engine_and_cannot_touch_authoring_files(
     monkeypatch.setenv("RQC_DATABASE_URL", "postgresql+psycopg://rqc:secret@db/chat")
     monkeypatch.setenv("RQC_AUTH_MODE", "trusted-header")
     monkeypatch.setenv("RQC_INTERNAL_AUTH_TOKEN", "internal-token")
-    monkeypatch.setenv("RQC_ASSESSMENT_MODE", "enqueue")
     monkeypatch.setenv("RQC_TEXT_ONLY_BETA", "true")
     monkeypatch.setenv("GEMINI_API_KEY", "not-a-real-key")
     monkeypatch.delenv("RQC_CORS_ORIGINS", raising=False)
@@ -96,7 +95,6 @@ def test_fresh_production_app_imports_no_authoring_or_legacy_serving_modules() -
         "RQC_DATABASE_URL": "postgresql+psycopg://rqc:secret@db/chat",
         "RQC_AUTH_MODE": "trusted-header",
         "RQC_INTERNAL_AUTH_TOKEN": "internal-token",
-        "RQC_ASSESSMENT_MODE": "enqueue",
         "RQC_TEXT_ONLY_BETA": "true",
         "GEMINI_API_KEY": "not-a-real-key",
         "RQC_CONTENT_CONTROL_TOKEN": "separate-content-token",

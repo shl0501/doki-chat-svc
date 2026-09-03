@@ -114,7 +114,6 @@ def test_admin_api_receives_private_control_plane_configuration_without_provider
     assert {
         "RQC_DATABASE_URL",
         "RQC_AUTH_MODE",
-        "RQC_ASSESSMENT_MODE",
         "GEMINI_API_KEY",
         "OPENAI_API_KEY",
         "LANGFUSE_PUBLIC_KEY",

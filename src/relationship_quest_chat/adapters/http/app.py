@@ -55,8 +55,6 @@ from relationship_quest_chat.adapters.http.http_errors import (
 from relationship_quest_chat.adapters.http.identity import CanonicalUUID
 from relationship_quest_chat.adapters.http.inline_capacity import InlineGenerationCapacity
 from relationship_quest_chat.adapters.http.service import (
-    ASSESSMENT_MODE_ENQUEUE,
-    ASSESSMENT_MODE_INLINE,
     DEFAULT_LOCAL_USER_ID,
     RunStore,
     default_content_repository,
@@ -195,16 +193,14 @@ def _build_default_store() -> RunStore:
     settings = RuntimeSettings.from_env()
     settings.validate_api()
     database_url = settings.database_url
-    assessment_mode = settings.assessment_mode or ASSESSMENT_MODE_INLINE
-    if assessment_mode == ASSESSMENT_MODE_ENQUEUE and not database_url:
-        # Refuse to start rather than silently downgrade to inline. The outbox worker
-        # is a separate process reading `assessment_jobs` from PostgreSQL; with the
-        # in-memory repository nothing would ever drain the jobs this API enqueues, and
-        # every run would stall at its settlement barrier with no visible cause.
-        raise RuntimeError(
-            "RQC_ASSESSMENT_MODE=enqueue requires RQC_DATABASE_URL — the assessment "
-            "outbox is a database table drained by the assessment-worker process. Set "
-            "RQC_DATABASE_URL, or run the API in inline mode."
+    if not database_url:
+        # In-memory repository: only for local experiments and tests. The assessment
+        # outbox is drained by the assessment-worker process reading PostgreSQL, so
+        # without a database nothing settles a run's final turn. Production refuses
+        # this in `validate_api()`; elsewhere we warn loudly instead of hiding it.
+        LOGGER.warning(
+            "RQC_DATABASE_URL is unset: using the in-memory repository. Assessment "
+            "jobs are never drained without the assessment-worker and a database."
         )
     if settings.tts_base_url is None and settings.environment == "production":
         # A legacy terminal line — one written when an explicit user proposal routes
@@ -229,7 +225,6 @@ def _build_default_store() -> RunStore:
         pipeline_factory=_LazyPipelineFactory(),
         content_repository=content_repository,
         repository=repository,
-        assessment_mode=assessment_mode,
         include_debug=settings.environment != "production",
         tts=tts_client_for(
             base_url=settings.tts_base_url,

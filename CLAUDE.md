@@ -729,9 +729,10 @@ lock을, 턴 전이는 `chapter_runs.state_version` CAS를 쓴다(쓰기 분할 
   의도적 편차 D0~D7 표 포함). 작업일지는
   `docs/evaluations/chat-db-persistence-implementation-20260812.md`.
 - 스펙 §11 1단계(영속화)·2단계(clientMessageId 멱등·X-User-Id 소유)·3단계(outbox + 워커)
-  구현 완료. 3단계의 "인라인 assessment 호출 제거"는 **부분 이행**이다 —
-  `RQC_ASSESSMENT_MODE=enqueue`가 스펙 경로이고, POC UI가 턴 응답의 reaction에 의존하므로
-  인라인이 기본값으로 남아 있다. 완전 제거는 조합 모듈 단계(§11-5)다.
+  구현 완료. 인라인 assessment 경로와 `RQC_ASSESSMENT_MODE`는 제거됐다 — 평가는 항상
+  outbox 잡으로 커밋되고 `assessment_worker`가 비운다. 턴 응답에 `reaction`은 없다.
+  테스트는 `tests/support/assessment_drain.py`로 같은 프로세스에서 워커를 돌린다
+  (`UidRunStore`는 다음 입력 전에 자동 드레인).
 - 실행: `docker compose up -d postgres` → `RQC_DATABASE_URL=...` +
   `uv run alembic upgrade head` → API는 그대로, 워커는
   `uv run relationship-quest-assessment-worker`. DB 게이트 테스트는 marker `pg`이고

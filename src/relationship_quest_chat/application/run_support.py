@@ -27,8 +27,8 @@ from relationship_quest_chat.domain.prompting.split import r5_prompt_version_for
 from relationship_quest_chat.domain.relationship.models import RelationshipState
 from relationship_quest_chat.domain.turn_output import GenerationJob, public_generation_status
 
-# Final-proposal assessment barrier (spec §6). Only enqueue mode ever waits: inline
-# mode has already projected every turn by the time a proposal is routed.
+# Final-proposal assessment barrier (spec §6): how long settlement waits for the
+# assessment worker to project every ordinary turn up to the cutoff.
 DEFAULT_FINAL_BARRIER_TIMEOUT_SECONDS: float = 10.0
 FINAL_BARRIER_POLL_SECONDS: float = 0.25
 
@@ -51,9 +51,6 @@ CHAPTER_LOCKED = "chapter is locked: required predecessors have not been cleared
 # which is also what keeps every pre-identity call site (tests, scripts) working
 # unchanged. Runs created before this task were stored under exactly this id.
 DEFAULT_LOCAL_USER_ID = "local-dev-user"
-
-ASSESSMENT_MODE_INLINE = "inline"
-ASSESSMENT_MODE_ENQUEUE = "enqueue"
 
 # The serving r5 wire: `PipelineFactory` compiles every prompt with
 # `SplitPromptCompiler(writer_register="v2")` and the default assessor vocabulary.
@@ -125,16 +122,6 @@ def chapter_session_history(
     ):
         messages.pop()
     return tuple(messages)
-
-
-@dataclass(frozen=True, slots=True)
-class PendingAssessment:
-    """A committed dialogue turn whose assessment call failed and still needs a
-    retry — consumed and cleared on the run's next `send_message`."""
-
-    turn_no: int
-    user_message: str
-    character_dialogue: str
 
 
 @dataclass

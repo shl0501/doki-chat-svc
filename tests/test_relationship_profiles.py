@@ -34,19 +34,19 @@ PROFILE_CASES = (
         "han-seoyun-first-meeting-r1",
         first_meeting_contract,
         Stage.STRANGER,
-        "536a0ee44d5209aa8de9e8aa5bf6c85dac4dca5b8225047d09a84ac83762dbd6",
+        "74a5923922f872893b380507a7d0d37c00341a9c47de6b4ab6c8e30ed13eeb52",
     ),
     (
         "han-seoyun-first-date-r1",
         first_date_contract,
         Stage.ACQUAINTANCE,
-        "edfce158fff60172ae2f6ed16b80a06cd119d4e835da13ba6429bc292fc0042b",
+        "8a71d292067d50c8555d42d0e90dac7790a71bfa12d1f3584c9a4f2eb52a6687",
     ),
     (
         "han-seoyun-some-date-r1",
         some_date_contract,
         Stage.FLIRTING,
-        "4b1c1b1a6c5fcc0c8954b22ae57529aa232d6cc835967282649abb5038ea3ea8",
+        "a812893e76dfb3d399d95032c0331b2b3f3993aa6bb7b20557b9600726cf4f04",
     ),
 )
 
@@ -134,13 +134,34 @@ def test_loads_profile_with_revision_digest_and_cross_asset_pins(
 
     profile.validate_for(persona=_persona(), contract=contract)
 
-    assert profile.schema_version == "chapter-relationship-profile-v1"
+    assert profile.schema_version == "chapter-relationship-profile-v2"
     assert profile.revision == revision
     assert profile.persona_id == "han-seoyun-musical"
     assert profile.chapter_key == contract.chapter_key
     assert profile.applies_to_stage is stage
     assert profile.speech_level is SpeechLevel.POLITE_KOREAN
+    assert profile.addressee_stance == "상대에게 존댓말을 유지한다."
     assert profile.source_digest == digest
+
+
+def test_rejects_v1_schema_version(tmp_path: Path) -> None:
+    payload = _payload()
+    payload["schemaVersion"] = "chapter-relationship-profile-v1"
+
+    with pytest.raises(ValueError, match="unsupported relationship profile schema"):
+        _resolve_payload(tmp_path, payload)
+
+
+def test_rejects_missing_or_empty_addressee_stance(tmp_path: Path) -> None:
+    missing = _payload()
+    del missing["addresseeStance"]
+    with pytest.raises(ValueError, match="fields differ"):
+        _resolve_payload(tmp_path, missing)
+
+    empty = _payload()
+    empty["addresseeStance"] = "  "
+    with pytest.raises(ValueError, match="addresseeStance"):
+        _resolve_payload(tmp_path, empty)
 
 
 def test_enabled_loop_refs_are_ordered_unique_and_fixed_without_beat_fields() -> None:

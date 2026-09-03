@@ -319,3 +319,77 @@ def test_character_context_rejects_an_unknown_placeholder() -> None:
     payload["context"]["characterContext"] = authored
     with pytest.raises(PromptFrameError, match="behaviorLoop.*mood"):
         parse_prompt_frame(REVISION, payload, "digest")
+
+
+def test_authored_v11_frame_owns_speech_level_blocks() -> None:
+    revision = "split-frame-r5-v11"
+    payload = json.loads((DATA / f"{revision}.json").read_text(encoding="utf-8"))
+    frame = parse_prompt_frame(revision, payload, "digest")
+
+    templates = frame.context.character_context
+    assert templates.speech_level_blocks is not None
+    assert set(templates.speech_level_blocks) == {
+        "POLITE_KOREAN",
+        "FLEXIBLE",
+        "CASUAL_KOREAN",
+    }
+    assert "{character_name}" in templates.speech_level_block("POLITE_KOREAN")
+    assert "{addressee_stance}" in templates.speech_level_block("FLEXIBLE")
+    assert "{speech_level_block}" in templates.relationship_profile
+    assert "{speech_level}" not in templates.relationship_profile
+    with pytest.raises(PromptFrameError, match="no speech level block"):
+        templates.speech_level_block("MISMATCHED")
+
+
+def test_default_frame_has_no_speech_level_blocks() -> None:
+    assert DEFAULT_CHARACTER_CONTEXT_FRAME.speech_level_blocks is None
+    with pytest.raises(PromptFrameError, match="no speechLevelBlocks"):
+        DEFAULT_CHARACTER_CONTEXT_FRAME.speech_level_block("POLITE_KOREAN")
+
+
+def test_speech_level_blocks_keys_must_be_exact() -> None:
+    payload = json.loads((DATA / "split-frame-r5-v11.json").read_text(encoding="utf-8"))
+    blocks = payload["context"]["characterContext"]["speechLevelBlocks"]
+    del blocks["FLEXIBLE"]
+    blocks["MISMATCHED"] = blocks["POLITE_KOREAN"]
+    with pytest.raises(PromptFrameError, match="speechLevelBlocks.*MISMATCHED"):
+        parse_prompt_frame("split-frame-r5-v11", payload, "digest")
+
+
+def test_speech_level_blocks_values_must_use_only_block_placeholders() -> None:
+    payload = json.loads((DATA / "split-frame-r5-v11.json").read_text(encoding="utf-8"))
+    blocks = payload["context"]["characterContext"]["speechLevelBlocks"]
+    blocks["POLITE_KOREAN"] = "반말 금지 {mood}"
+    with pytest.raises(PromptFrameError, match="speechLevelBlocks.POLITE_KOREAN"):
+        parse_prompt_frame("split-frame-r5-v11", payload, "digest")
+
+
+def test_frames_with_blocks_require_the_speech_level_block_placeholder() -> None:
+    payload = json.loads((DATA / "split-frame-r5-v11.json").read_text(encoding="utf-8"))
+    profile = payload["context"]["characterContext"]["relationshipProfile"]
+    payload["context"]["characterContext"]["relationshipProfile"] = profile.replace(
+        "{speech_level_block}", "{speech_level}"
+    )
+    with pytest.raises(PromptFrameError, match="speech_level_block"):
+        parse_prompt_frame("split-frame-r5-v11", payload, "digest")
+
+
+def test_frames_without_blocks_require_the_plain_speech_level_placeholder() -> None:
+    payload = json.loads((DATA / "split-frame-r5-v11.json").read_text(encoding="utf-8"))
+    character_context = payload["context"]["characterContext"]
+    del character_context["speechLevelBlocks"]
+    with pytest.raises(PromptFrameError, match="speech_level"):
+        parse_prompt_frame("split-frame-r5-v11", payload, "digest")
+
+
+def test_v12_headers_omit_content_revision_placeholders() -> None:
+    revision = "split-frame-r5-v12"
+    payload = json.loads((DATA / f"{revision}.json").read_text(encoding="utf-8"))
+    frame = parse_prompt_frame(revision, payload, "digest")
+    header = frame.context.character_context.persona_header
+    profile = frame.context.character_context.relationship_profile
+    assert "{revision}" not in header
+    assert "{display_name}" in header
+    assert header.startswith("[FIXED_PERSONA_R5: {display_name}]")
+    assert profile.splitlines()[0] == "[CURRENT_CHAPTER_RELATIONSHIP_PROFILE]"
+    assert "{revision}" not in profile.split("[ENTRY_POSTURE]", 1)[0]

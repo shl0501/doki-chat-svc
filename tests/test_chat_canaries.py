@@ -278,7 +278,6 @@ def _provider_env(base_url: str) -> dict[str, str]:
         "RQC_CANARY_BASE_URL": base_url,
         "RQC_INTERNAL_AUTH_TOKEN": INTERNAL_TOKEN,
         "RQC_DATABASE_URL": "postgresql+psycopg://not-opened-by-test/private",
-        "RQC_ASSESSMENT_MODE": "enqueue",
         "RQC_TEXT_ONLY_BETA": "true",
     }
 
@@ -553,7 +552,6 @@ def test_provider_canary_offline_path_constructs_both_real_workers(monkeypatch) 
         {
             "RQC_ENV": "development",
             "RQC_DATABASE_URL": "postgresql+psycopg://offline/not-opened",
-            "RQC_ASSESSMENT_MODE": "enqueue",
             "RQC_TEXT_ONLY_BETA": "true",
             "RQC_GENERATED_SESSION_OPENING_ENABLED": "true",
             "GEMINI_API_KEY": "offline-test-key",

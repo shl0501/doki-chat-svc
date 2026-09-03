@@ -64,5 +64,5 @@
     "settlementRuleSetVersion": "some-date-settlement-rules-v1",
     "metricCatalogVersion": "some-date-success-metrics-v1"
   },
-  "splitPromptBundleRevision": "some-date-yajang-r5-v10"
+  "splitPromptBundleRevision": "some-date-yajang-r5-v12"
 }

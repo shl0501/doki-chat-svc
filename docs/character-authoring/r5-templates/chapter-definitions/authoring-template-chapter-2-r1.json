@@ -73,5 +73,5 @@
     "settlementRuleSetVersion": "first-date-settlement-rules-v1",
     "metricCatalogVersion": "first-date-success-metrics-v1"
   },
-  "splitPromptBundleRevision": "first-date-musical-r5-v10"
+  "splitPromptBundleRevision": "first-date-musical-r5-v12"
 }

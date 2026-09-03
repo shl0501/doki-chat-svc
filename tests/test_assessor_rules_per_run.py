@@ -12,7 +12,6 @@ from dataclasses import replace
 import pytest
 
 from relationship_quest_chat.adapters.http.service import (
-    ASSESSMENT_MODE_ENQUEUE,
     default_content_repository,
 )
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
@@ -146,10 +145,12 @@ def test_inline_store_projects_a_v2_code_when_the_pipeline_pins_v2_rules() -> No
     store = RunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
     run = store.create(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID)
 
-    dto = store.send_message(run["runId"], _USER)
+    before = store.send_message(run["runId"], _USER)["relationship"]["axes"]["attraction"]
+    store.drain_assessments()
+    dto = store.get(run["runId"])
 
     assert dto["debug"]["assessedThroughTurn"] == 1
-    assert dto["relationship"]["deltas"]["attraction"] > 0
+    assert dto["relationship"]["axes"]["attraction"] > before
 
 
 def test_worker_projects_a_v2_code_when_the_pipeline_pins_v2_rules() -> None:
@@ -162,7 +163,6 @@ def test_worker_projects_a_v2_code_when_the_pipeline_pins_v2_rules() -> None:
     store = RunStore(
         pipeline_factory=ScriptedPipelineFactory(pipeline),
         repository=repository,
-        assessment_mode=ASSESSMENT_MODE_ENQUEUE,
         final_barrier_timeout_seconds=5.0,
     )
     run_id = store.create(

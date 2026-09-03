@@ -336,15 +336,61 @@ def _store(
     *,
     langfuse_tracing: bool = False,
 ) -> RunStore:
+    from relationship_quest_chat.adapters.content.compiled_repository import (
+        CompiledContentRepository,
+    )
+    from relationship_quest_chat.content_cli.compiler import AggregateCompiler
+    from relationship_quest_chat.content_cli.loader import load_data_tree
+    from relationship_quest_chat.domain.content.aggregates import (
+        GenerationModelConfigSelection,
+    )
+
+    del source
+    selection = GenerationModelConfigSelection(
+        dialogue_revision="dialogue-gemini-3-6-flash-native-minimal-v1",
+        assessor_revision="assessor-gemini-3-6-flash-low-v1",
+        final_revision="final-dialogue-gemini-3-6-flash-minimal-v1",
+        user_final_revision="dialogue-gemini-3-6-flash-minimal-v1",
+    )
+    compiled = AggregateCompiler(REPO / "data").compile(
+        load_data_tree(REPO / "data"), selection
+    )
     factory = PipelineFactory(
-        EnvRoleClientFactory(source, langfuse_tracing=langfuse_tracing),
-        content_source=source,
+        EnvRoleClientFactory(langfuse_tracing=langfuse_tracing),
         user_profile_display_name="라이브테스터",
     )
-    return RunStore(pipeline_factory=factory, content_source=source)
+    return RunStore(
+        pipeline_factory=factory, content_repository=CompiledContentRepository(compiled)
+    )
 
 
 def _scenario_digest(character_ids: tuple[str, ...]) -> str:
+    return _scenario_digest_impl(character_ids)
+
+
+def _drain_assessments(store: RunStore) -> int:
+    """운영의 assessment_worker 대신 같은 프로세스에서 outbox 평가 잡을 비운다."""
+
+    from relationship_quest_chat.assessment_worker.loop import (
+        AssessmentWorker,
+        WorkerConfig,
+    )
+
+    worker = AssessmentWorker(
+        repository=store._repository,
+        pipeline_factory=store._pipeline_factory,
+        config=WorkerConfig(),
+    )
+    total = 0
+    for _ in range(64):
+        processed = worker.run_once()
+        if processed == 0:
+            return total
+        total += processed
+    raise RuntimeError("assessment outbox did not drain")
+
+
+def _scenario_digest_impl(character_ids: tuple[str, ...]) -> str:
     payload = [
         {
             "characterId": character_id,
@@ -524,13 +570,14 @@ def run_live_suite(
                             "scenario chapter key differs from resolved definition"
                         )
                     run = store.create(
-                        character_id=character_id,
-                        chapter_id=chapter.chapter_id,
+                        character_uid=LIVE_SCENARIOS[character_id].character_uid,
+                        chapter_uid=chapter.chapter_uid,
                         carryover_from_run_id=progress["previousRunId"],
                     )
                     run_id = run["runId"]
                     for turn_no, message in enumerate(chapter.messages, start=1):
                         latest = store.send_message(run_id, message)
+                        _drain_assessments(store)
                         _write_json(
                             output_dir
                             / "checkpoints"
@@ -541,6 +588,20 @@ def run_live_suite(
                         run_id,
                         client_action_id=f"pdf-live-{character_id}-{chapter_index + 1}",
                     )
+                    stored_run = getattr(store._repository, "_runs", {}).get(run_id)
+                    if stored_run is not None:
+                        _write_json(
+                            output_dir
+                            / "assessments"
+                            / f"{character_id}-{chapter_index + 1}.json",
+                            [
+                                {
+                                    "turnNo": row.get("turn_no"),
+                                    "payload": row.get("payload") or row.get("assessment") or row,
+                                }
+                                for row in getattr(stored_run, "turn_assessments", [])
+                            ],
+                        )
                     assessment = assess_live_result(
                         character_id=character_id,
                         chapter_id=chapter.chapter_id,

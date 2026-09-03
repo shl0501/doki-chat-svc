@@ -33,7 +33,6 @@ def test_turn_and_close_do_not_call_private_cross_methods() -> None:
         ("_close", "_handle_final"),
         ("_close", "_retry_final"),
         ("_turns", "_replay"),
-        ("_turns", "_retry_pending_assessment"),
     }
     assert not (turn_calls & forbidden)
     assert not (close_calls & forbidden)
@@ -130,12 +129,8 @@ def test_finalize_reaches_no_provider_call() -> None:
     따라간다). 그 방향의 오류는 안전하다: 실제로 없는 호출을 있다고 잘못 보고할 뿐,
     있는 호출을 놓치지 않는다.
 
-    유일하게 도달 가능한 provider 호출은 `assess_turn`이고, 그것은 의도된 것이다:
-    인라인 모드에서 커밋됐지만 투영되지 않은 **일반 턴** assessment를 배리어 전에
-    한 번 되살리는 경로다(`retry_pending_assessment`). 종단 생성이 아니라 이미 사용자가
-    말한 턴을 반영하는 일이며, 그것 없이는 배리어가 마지막 턴을 못 본 채 판단한다.
-    그래서 이 테스트는 "provider가 전무하다"가 아니라 "종단 생성·안전·음성이 전무하다"를
-    고정한다 — 계약이 실제로 말하는 바가 그것이다.
+    일반 턴 assessment는 전부 outbox 워커가 처리하므로 finalize 경로에서 provider를
+    부를 이유가 없다. 이 테스트는 "종단 생성·안전·음성이 전무하다"를 고정한다.
     """
 
     reachable = _reachable_from("finalize", [APP])

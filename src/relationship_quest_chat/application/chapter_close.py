@@ -9,7 +9,6 @@ from uuid import UUID
 from relationship_quest_chat.application.assessment_input import pass_archive_of
 from relationship_quest_chat.application.chapter_generation import SplitOutputInvalidAfterRepair
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntimeViolation
-from relationship_quest_chat.application.collaborators import TurnRecovery
 from relationship_quest_chat.application.errors import (
     AssessmentBarrierTimeout,
     ChapterNotActive,
@@ -19,8 +18,6 @@ from relationship_quest_chat.application.errors import (
 from relationship_quest_chat.application.run_handle import RunHandle
 from relationship_quest_chat.application.run_query import RunQuery
 from relationship_quest_chat.application.run_support import (
-    ASSESSMENT_MODE_ENQUEUE,
-    ASSESSMENT_MODE_INLINE,
     DEFAULT_LOCAL_USER_ID,
     FINAL_BARRIER_POLL_SECONDS,
     RunRecord,
@@ -85,10 +82,6 @@ class ChapterClose:
         self._tts = tts
         self._tts_dispatch_mode = TtsDispatchMode(tts_dispatch_mode)
         self._safety_policy = safety_policy
-        self._recovery: TurnRecovery
-
-    def set_recovery(self, recovery: TurnRecovery) -> None:
-        self._recovery = recovery
 
     def finalize(
         self,
@@ -161,16 +154,6 @@ class ChapterClose:
             # here converts a legacy run into a settlement-only one.
             raise ChapterNotActive("CHAPTER_NOT_ACTIVE")
         prev = _axes(rec.snapshot.state)
-        if (
-            self._handle._assessment_mode == ASSESSMENT_MODE_INLINE
-            and run_id in self._handle._pending_assessments
-        ):
-            # Inline mode's only remaining recovery window. Input is already closed on
-            # an exhausted run, so `send_message` answers CHAPTER_NOT_ACTIVE and cannot
-            # drain this; without the retry the barrier below would judge a run whose
-            # last turn was never projected. This is an ordinary-turn assessment, not
-            # terminal generation.
-            self._recovery.retry_pending_assessment(rec)
 
         before = rec.snapshot
         try:
@@ -387,68 +370,10 @@ class ChapterClose:
         client_message_id: str | None = None,
         tts_client_id: str | None = None,
     ) -> dict[str, Any]:
-        if self._handle._assessment_mode == ASSESSMENT_MODE_ENQUEUE:
-            return self._handle_final_enqueued(
-                rec,
-                message,
-                evidence,
-                prev,
-                client_message_id=client_message_id,
-                tts_client_id=tts_client_id,
-            )
-        before = rec.snapshot
-        try:
-            proposed = self._handle._runtime.begin_final_proposal(
-                before, user_message=message, evidence=evidence
-            )
-            # The pending-assessment retry at the top of `send_message` already ran
-            # unconditionally before routing, so every turn up to this proposal is
-            # already projected — `settle` needs nothing further drained here.
-            snap = self._handle._runtime.settle(
-                proposed,
-                next_chapter_uid=_next_chapter_uid(rec),
-            )
-        except ChapterRuntimeViolation as exc:
-            # Both runtime steps run before either is written, so a violation in
-            # `settle` leaves the run exactly as it was — no half-committed proposal.
-            raise RuntimeUseCaseError(str(exc)) from exc
-        # Persist the RESOLVING+settled state now: if final dialogue generation
-        # below fails, the retry must resume from here (proposal already
-        # committed) rather than re-running `begin_final_proposal`.
-        rec.state_version = self._handle._repository.begin_final(
-            rec.run_id,
-            expected_state_version=rec.state_version,
-            before=before,
-            after=proposed,
-        )
-        rec.state_version = self._handle._repository.record_settlement(
-            rec.run_id,
-            expected_state_version=rec.state_version,
-            before=proposed,
-            after=snap,
-        )
-        rec.snapshot = snap
-        return self._complete_final(
-            rec, prev, client_message_id=client_message_id, tts_client_id=tts_client_id
-        )
+        """The proposal turn: persist RESOLVING, wait, then settle.
 
-    def _handle_final_enqueued(
-        self,
-        rec: RunRecord,
-        message: str,
-        evidence: str,
-        prev: dict[str, int],
-        *,
-        client_message_id: str | None = None,
-        tts_client_id: str | None = None,
-    ) -> dict[str, Any]:
-        """The proposal turn in enqueue mode: persist RESOLVING, wait, then settle.
-
-        The write order is deliberately the reverse of inline mode's. Inline mode runs
-        `begin_final_proposal` **and** `settle` before writing either, so a settlement
-        violation leaves the run untouched. Here `settle` cannot run yet — the
-        assessments it judges are still in the outbox — and the wait must happen with
-        the proposal already durable, for three reasons:
+        `settle` cannot run yet — the assessments it judges are still in the outbox —
+        and the wait must happen with the proposal already durable, for three reasons:
 
         * the claim query prioritises jobs of RESOLVING runs (spec §6), which is only
           true once the RESOLVING row is written;
@@ -503,10 +428,9 @@ class ChapterClose:
     ) -> None:
         """Block until this run's assessments reach `cutoff`, or raise.
 
-        Inline mode returns immediately: `send_message` assesses each turn before it
-        returns, so `assessed_through_turn` is never behind. Enqueue mode polls the
-        repository (the worker is another process — there is nothing in-process to
-        await) and, on timeout, refuses to decide rather than deciding on an estimate.
+        Polls the repository (the worker is another process — there is nothing
+        in-process to await) and, on timeout, refuses to decide rather than deciding on
+        an estimate.
 
         Every iteration re-reads the run **before** deciding, so an already-drained run
         costs one load and no sleep, and the caller's `rec` is left holding the exact
@@ -516,8 +440,6 @@ class ChapterClose:
         caller (which knows whether anything has been committed yet), not to the wait.
         """
 
-        if self._handle._assessment_mode != ASSESSMENT_MODE_ENQUEUE:
-            return
         started = time.monotonic()
         deadline = started + self._handle._final_barrier_timeout_seconds
         while True:
@@ -540,14 +462,12 @@ class ChapterClose:
 
         The barrier belongs here rather than at each caller because every path that
         settles goes through this one method: the proposal turn itself
-        (`_handle_final_enqueued`), the settlement-only `finalize` command, and the one
-        derived recovery branch (`retry_final` with a missing settlement). In enqueue
-        mode each of them must wait for the same cutoff, and a resumed run has no other
+        (`handle_final`), the settlement-only `finalize` command, and the one
+        derived recovery branch (`retry_final` with a missing settlement). Each of
+        them must wait for the same cutoff, and a resumed run has no other
         way to learn it is still waiting — `RESOLVING + settlement is None` is both the
         stranded-write state those branches recover and the ordinary state of a run
-        parked at the barrier. In inline mode `await_assessment_barrier` returns without
-        doing anything, so this method behaves exactly as it did before enqueue mode
-        existed.
+        parked at the barrier.
 
         There is deliberately no "settle an exhausted, proposal-less run right here"
         entry point any more. That helper is what a turn path would reach for to decide

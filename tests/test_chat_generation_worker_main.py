@@ -15,7 +15,6 @@ def _settings() -> RuntimeSettings:
         {
             "RQC_ENV": "development",
             "RQC_DATABASE_URL": "postgresql+psycopg://rqc:rqc@localhost/rqc",
-            "RQC_ASSESSMENT_MODE": "enqueue",
             "RQC_GENERATION_MAX_IN_FLIGHT": "1",
             "RQC_DB_POOL_SIZE": "3",
             "GEMINI_API_KEY": "test-key",

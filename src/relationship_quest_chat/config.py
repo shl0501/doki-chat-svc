@@ -132,7 +132,6 @@ class RuntimeSettings:
     internal_auth_token: str | None
     content_control_token: str | None
     provider_api_key: str | None
-    assessment_mode: str | None
     api_host: str
     api_port: int
     provider_max_concurrency: int
@@ -201,7 +200,6 @@ class RuntimeSettings:
             # Content currently selects Gemini by default but OpenAI remains a supported
             # explicit model config.  Either credential proves a live provider is wired.
             provider_api_key=_optional(env, "GEMINI_API_KEY") or _optional(env, "OPENAI_API_KEY"),
-            assessment_mode=_optional(env, "RQC_ASSESSMENT_MODE"),
             api_host=_string(env, "RQC_API_HOST", "0.0.0.0") or "0.0.0.0",
             api_port=_positive_int(env, "RQC_API_PORT", 8010),
             provider_max_concurrency=_positive_int(env, "RQC_PROVIDER_MAX_CONCURRENCY", 4),
@@ -290,20 +288,15 @@ class RuntimeSettings:
         self._require("RQC_AUTH_MODE", self.auth_mode, "trusted-header")
         self._require("RQC_INTERNAL_AUTH_TOKEN", self.internal_auth_token)
         self._require("GEMINI_API_KEY or OPENAI_API_KEY", self.provider_api_key)
-        self._require("RQC_ASSESSMENT_MODE", self.assessment_mode, "enqueue")
         if not self.text_only_beta:
             raise SettingsError("RQC_TEXT_ONLY_BETA must be true when RQC_ENV=production")
 
     def validate_api(self) -> None:
         self._validate_production_runtime()
-        if self.assessment_mode not in {None, "inline", "enqueue"}:
-            raise SettingsError("RQC_ASSESSMENT_MODE must be inline or enqueue")
         if self.auth_mode not in {None, "local", "trusted-header"}:
             raise SettingsError("RQC_AUTH_MODE must be local or trusted-header")
         if self.environment == "production" and self.cors_origins:
             raise SettingsError("RQC_CORS_ORIGINS must be unset in production")
-        if self.assessment_mode == "enqueue" and self.database_url is None:
-            raise SettingsError("RQC_DATABASE_URL is required when RQC_ASSESSMENT_MODE=enqueue")
         if (
             self.generation_execution_mode is GenerationExecutionMode.INLINE
             and self.worker_lease_seconds <= self.provider_timeout_seconds
@@ -316,8 +309,6 @@ class RuntimeSettings:
         self._validate_production_runtime()
         if self.database_url is None:
             raise SettingsError(f"RQC_DATABASE_URL is required for {role}")
-        if self.assessment_mode not in {None, "enqueue"}:
-            raise SettingsError(f"RQC_ASSESSMENT_MODE must be enqueue for {role}")
         if self.worker_lease_seconds <= self.provider_timeout_seconds:
             raise SettingsError(
                 "RQC_WORKER_LEASE_SECONDS must be greater than RQC_PROVIDER_TIMEOUT_SECONDS"
@@ -345,7 +336,7 @@ class RuntimeSettings:
         """presentation 워커의 부팅 검증 — provider 자격 없이 통과해야 한다.
 
         이 워커는 LLM을 호출하지 않고 HTTP 인증도 받지 않으므로, production에서도
-        provider 키·RQC_AUTH_MODE·RQC_ASSESSMENT_MODE를 요구하지 않는다. 인프라가
+        provider 키·RQC_AUTH_MODE를 요구하지 않는다. 인프라가
         provider 키를 assessment에만 주입하는 역할 분리를 코드 계약이 지지해야
         credential이 필요 없는 프로세스에 키를 뿌리는 일이 없다.
         """

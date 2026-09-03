@@ -23,6 +23,7 @@ from tests.content_contracts import (
     chapter_content,
 )
 from tests.support.archives import make_pass_archive
+from tests.support.assessment_drain import drain_store_assessments
 from tests.support.uid_run_store import UidRunStore as RunStore
 from tests.test_poc_live_generation import (
     ScriptedPipeline,
@@ -87,6 +88,7 @@ def _pass_ch1_run(store: RunStore) -> dict:
     )
     for message in _CH1_PASS_MESSAGES:
         store.send_message(run["runId"], message)
+    drain_store_assessments(store)
     final = store.send_message(run["runId"], "다음에 같이 뮤지컬 보러 가실래요?")
     assert final["settlement"] is not None
     assert final["settlement"]["outcome"] == "PASS", final["settlement"]

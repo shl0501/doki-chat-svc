@@ -38,7 +38,6 @@ services:
       RQC_DATABASE_URL: postgresql+psycopg://rqc:rqc-local-only@postgres:5432/rqc
       RQC_AUTH_MODE: trusted-header
       RQC_INTERNAL_AUTH_TOKEN: ${RQC_INTERNAL_AUTH_TOKEN:-local-chat-token}
-      RQC_ASSESSMENT_MODE: enqueue
       RQC_TEXT_ONLY_BETA: ${RQC_TEXT_ONLY_BETA:-false}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-local-not-used-by-smoke}
     ports:
@@ -50,7 +49,6 @@ services:
       RQC_DATABASE_URL: postgresql+psycopg://rqc:rqc-local-only@postgres:5432/rqc
       RQC_AUTH_MODE: trusted-header
       RQC_INTERNAL_AUTH_TOKEN: ${RQC_INTERNAL_AUTH_TOKEN:-local-chat-token}
-      RQC_ASSESSMENT_MODE: enqueue
       RQC_TEXT_ONLY_BETA: ${RQC_TEXT_ONLY_BETA:-false}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-local-not-used-by-smoke}
 
@@ -60,7 +58,6 @@ services:
       RQC_DATABASE_URL: postgresql+psycopg://rqc:rqc-local-only@postgres:5432/rqc
       RQC_AUTH_MODE: trusted-header
       RQC_INTERNAL_AUTH_TOKEN: ${RQC_INTERNAL_AUTH_TOKEN:-local-chat-token}
-      RQC_ASSESSMENT_MODE: enqueue
       RQC_TEXT_ONLY_BETA: ${RQC_TEXT_ONLY_BETA:-false}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-local-not-used-by-smoke}
 
@@ -70,7 +67,6 @@ services:
       RQC_DATABASE_URL: postgresql+psycopg://rqc:rqc-local-only@postgres:5432/rqc
       RQC_AUTH_MODE: trusted-header
       RQC_INTERNAL_AUTH_TOKEN: ${RQC_INTERNAL_AUTH_TOKEN:-local-chat-token}
-      RQC_ASSESSMENT_MODE: enqueue
       RQC_TEXT_ONLY_BETA: ${RQC_TEXT_ONLY_BETA:-false}
 
   chat-terminal-delivery-worker:
@@ -79,7 +75,6 @@ services:
       RQC_DATABASE_URL: postgresql+psycopg://rqc:rqc-local-only@postgres:5432/rqc
       RQC_AUTH_MODE: trusted-header
       RQC_INTERNAL_AUTH_TOKEN: ${RQC_INTERNAL_AUTH_TOKEN:-local-chat-token}
-      RQC_ASSESSMENT_MODE: enqueue
       RQC_TEXT_ONLY_BETA: ${RQC_TEXT_ONLY_BETA:-false}
       RQC_API_SVC_BASE_URL: ${RQC_API_SVC_BASE_URL:-http://api:8000}
       RQC_API_SVC_INTERNAL_TOKEN: ${RQC_API_SVC_INTERNAL_TOKEN:-local-chat-token}

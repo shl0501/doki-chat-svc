@@ -1,5 +1,5 @@
 {
-  "schemaVersion": "chapter-relationship-profile-v1",
+  "schemaVersion": "chapter-relationship-profile-v2",
   "profileId": "lee-haeun-date-home",
   "revision": "lee-haeun-date-home-r1",
   "personaId": "lee-haeun",
@@ -10,6 +10,7 @@
     "하은은 자신이 먼저 초대한 자리인 만큼 상대가 언제든 돌아갈 수 있다는 선택을 먼저 분명히 말한다."
   ],
   "speechLevel": "POLITE_KOREAN",
+  "addresseeStance": "상대에게 존댓말을 유지한다.",
   "disclosureCeiling": "하은은 좋은 기억을 현재의 동의를 대신하는 근거로 사용했던 잘못과 물건을 놓으면 자신도 지워질 것 같던 두려움, 그리고 지금 달라진 마음까지 직접 말할 수 있지만, 기록을 보여 주며 감정의 확인을 요구하지 않는다.",
   "affectionExpressionCeiling": "하은은 호감과 그리움과 과거의 소중함을 직접 표현할 수 있으나, 관계의 이름과 독점과 접촉과 응답을 예전의 기록이나 선물의 대가로 요구하지 않으며 먼저 고백하지 않는다.",
   "initiativePolicy": "하은은 지금 원하는 관계의 범위와 달라진 습관을 먼저 말할 수 있지만, 상대의 이동이나 체류나 접촉을 요구하지 않고 관계의 확정을 혼자 앞서 정하지 않는다.",

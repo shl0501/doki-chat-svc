@@ -51,7 +51,7 @@ relationship-quest-content verify
 - `RQC_INTERNAL_AUTH_TOKEN`: Platform API와 공유하는 service credential
 - Generation Profile Aggregate가 참조하고 worker dependency check가 검증하는 provider credential
   (`GEMINI_API_KEY` 등)
-- `RQC_ENV=production`, `RQC_AUTH_MODE=trusted-header`, `RQC_ASSESSMENT_MODE=enqueue`
+- `RQC_ENV=production`, `RQC_AUTH_MODE=trusted-header`
 - `GENERATION_EXECUTION_MODE=worker|inline`과 inline admission 제한값. 미지정 시 worker가 기본이다
 - `RQC_TEXT_ONLY_BETA=true`: production limited beta 필수. base Compose는 fail-safe로 `true`를
   기본 전달하고 local override는 non-beta 동작을 유지하도록 `false`를 기본 전달한다. API가 `ttsClientId`를 거절하고

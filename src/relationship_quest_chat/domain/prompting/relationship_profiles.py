@@ -8,7 +8,7 @@ from relationship_quest_chat.domain.prompting.models import SpeechLevel
 from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
 from relationship_quest_chat.domain.relationship.models import Stage
 
-RELATIONSHIP_PROFILE_SCHEMA_VERSION = "chapter-relationship-profile-v1"
+RELATIONSHIP_PROFILE_SCHEMA_VERSION = "chapter-relationship-profile-v2"
 
 _ROOT_FIELDS = frozenset(
     {
@@ -19,6 +19,7 @@ _ROOT_FIELDS = frozenset(
         "chapterId",
         "appliesToStage",
         "entryPosture",
+        "addresseeStance",
         "speechLevel",
         "disclosureCeiling",
         "affectionExpressionCeiling",
@@ -52,6 +53,7 @@ class ChapterRelationshipProfileSpec:
     chapter_key: str
     applies_to_stage: Stage
     entry_posture: tuple[str, ...]
+    addressee_stance: str
     speech_level: SpeechLevel
     disclosure_ceiling: str
     affection_expression_ceiling: str
@@ -125,6 +127,7 @@ def parse_relationship_profile(
         chapter_key=_text(payload["chapterId"], "chapterId"),
         applies_to_stage=Stage(_text(payload["appliesToStage"], "appliesToStage")),
         entry_posture=_text_tuple(payload["entryPosture"], "entryPosture"),
+        addressee_stance=_text(payload["addresseeStance"], "addresseeStance"),
         speech_level=SpeechLevel(_text(payload["speechLevel"], "speechLevel")),
         disclosure_ceiling=_text(payload["disclosureCeiling"], "disclosureCeiling"),
         affection_expression_ceiling=_text(

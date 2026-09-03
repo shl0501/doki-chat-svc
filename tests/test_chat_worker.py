@@ -28,7 +28,6 @@ from fastapi.testclient import TestClient
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.http import app as app_module
 from relationship_quest_chat.adapters.http.service import (
-    ASSESSMENT_MODE_ENQUEUE,
     DEFAULT_LOCAL_USER_ID,
     RunStore,
     default_content_repository,
@@ -172,7 +171,6 @@ def _store(
     return RunStore(
         pipeline_factory=ScriptedPipelineFactory(pipeline),
         repository=repository,
-        assessment_mode=ASSESSMENT_MODE_ENQUEUE,
         final_barrier_timeout_seconds=final_barrier_timeout_seconds,
     )
 
@@ -1076,7 +1074,6 @@ def test_worker_rebuilds_carryover_lineage_for_the_assessor() -> None:
     store = RunStore(
         pipeline_factory=ScriptedPipelineFactory(by_chapter=by_chapter),
         repository=repository,
-        assessment_mode=ASSESSMENT_MODE_ENQUEUE,
         final_barrier_timeout_seconds=5.0,
     )
     worker = AssessmentWorker(
@@ -1103,16 +1100,6 @@ def test_worker_rebuilds_carryover_lineage_for_the_assessor() -> None:
     assert store.get(ch2["runId"])["debug"]["assessedThroughTurn"] == 1
 
 
-def test_enqueue_mode_requires_database_url(monkeypatch) -> None:
-    """인라인으로 조용히 강등하지 않는다 — 잘못된 배선은 기동 시 죽는다."""
-
-    monkeypatch.setenv("RQC_ASSESSMENT_MODE", "enqueue")
-    monkeypatch.delenv("RQC_DATABASE_URL", raising=False)
-
-    with pytest.raises(RuntimeError, match="RQC_DATABASE_URL"):
-        app_module._build_default_store()
-
-
 _TTS_UNSET_WARNING = "RQC_TTS_BASE_URL is unset"
 
 
@@ -1123,7 +1110,6 @@ def _production_env(monkeypatch) -> None:
     monkeypatch.setenv("RQC_DATABASE_URL", "postgresql+psycopg://rqc:secret@db/chat")
     monkeypatch.setenv("RQC_AUTH_MODE", "trusted-header")
     monkeypatch.setenv("RQC_INTERNAL_AUTH_TOKEN", "internal-token")
-    monkeypatch.setenv("RQC_ASSESSMENT_MODE", "enqueue")
     monkeypatch.setenv("RQC_TEXT_ONLY_BETA", "true")
     monkeypatch.setenv("GEMINI_API_KEY", "not-a-real-key")
     monkeypatch.delenv("RQC_CORS_ORIGINS", raising=False)
@@ -1154,7 +1140,6 @@ def test_default_store_hands_the_tts_dispatch_mode_to_the_run_store(monkeypatch)
 
     monkeypatch.setenv("RQC_ENV", "development")
     monkeypatch.delenv("RQC_DATABASE_URL", raising=False)
-    monkeypatch.delenv("RQC_ASSESSMENT_MODE", raising=False)
     monkeypatch.setenv("RQC_TTS_DISPATCH_MODE", "utterance")
     monkeypatch.setenv("RQC_GENERATED_SESSION_OPENING_ENABLED", "true")
     captured: dict[str, object] = {}
@@ -1176,7 +1161,6 @@ def test_development_without_tts_base_url_stays_quiet(monkeypatch, caplog) -> No
 
     monkeypatch.setenv("RQC_ENV", "development")
     monkeypatch.delenv("RQC_DATABASE_URL", raising=False)
-    monkeypatch.delenv("RQC_ASSESSMENT_MODE", raising=False)
     monkeypatch.delenv("RQC_TTS_BASE_URL", raising=False)
 
     with caplog.at_level(logging.WARNING, logger="relationship_quest_chat.adapters.http.app"):

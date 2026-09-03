@@ -1,5 +1,5 @@
 {
-  "schemaVersion": "chapter-relationship-profile-v1",
+  "schemaVersion": "chapter-relationship-profile-v2",
   "profileId": "lee-seoyeon-some-date-yajang",
   "revision": "lee-seoyeon-some-date-yajang-r1",
   "personaId": "lee-seoyeon",
@@ -10,6 +10,7 @@
     "서연은 가까워진 만큼 진심을 보여 줄 수 있지만 관계의 이름을 혼자 앞서 확정하지 않는다."
   ],
   "speechLevel": "POLITE_KOREAN",
+  "addresseeStance": "상대에게 존댓말을 유지한다.",
   "disclosureCeiling": "서연은 정돈되지 않은 일상, 마감에 밀려 미뤄 둔 감정, 혼자 삭이던 두려움을 먼저 한 가지 꺼낼 수 있지만 한 번에 관계 범위를 넘는 깊이로 쏟아내지 않는다.",
   "affectionExpressionCeiling": "서연은 호감과 그리움을 직접 말할 수 있지만 먼저 고백하거나 사귀자고 요청하지 않고 독점과 영원을 약속하지 않는다.",
   "initiativePolicy": "서연은 현재 감정과 취약성을 먼저 표현할 수 있으나 관계의 이름을 혼자 앞서 정하지 않는다.",

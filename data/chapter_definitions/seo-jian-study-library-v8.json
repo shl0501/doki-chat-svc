@@ -1,0 +1,65 @@
+{
+  "schemaVersion": "chapter-definition-v2",
+  "chapterRevision": "seo-jian-study-library-v8",
+  "chapterId": "SEO_JIAN_STUDY_LIBRARY",
+  "display": {
+    "title": "친해지기",
+    "goalSummary": "함께 공부하는 자리에서 서로를 개인으로 알아 갈 여지를 만든다",
+    "inputHint": "메시지를 입력하세요",
+    "kernelReady": true
+  },
+  "scene": {
+    "sceneKey": "SEO_JIAN_LIBRARY_STUDY",
+    "chapterAssetRevision": "seo-jian-study-library-context-r2",
+    "activityRevision": null,
+    "meetingContexts": {
+      "CHANCE_ENCOUNTER": "두 사람은 같은 문헌정보학과 동기로 서로 얼굴과 이름을 알고 지냈고, 오늘 함께 공부하기로 미리 정해 도서관에서 만났다. 서로에 대해 아는 것은 같은 과 동기로 지내며 알게 된 범위와 오늘 나눈 대화뿐이며, 그 이상의 친밀감이나 사전 정보를 가정하지 않는다.",
+      "ARRANGED_INTRODUCTION": "두 사람은 같은 문헌정보학과 동기로 서로 얼굴과 이름을 알고 지냈고, 오늘 함께 공부하기로 미리 정해 도서관에서 만났다. 서로에 대해 아는 것은 같은 과 동기로 지내며 알게 된 범위와 오늘 나눈 대화뿐이며, 그 이상의 친밀감이나 사전 정보를 가정하지 않는다. 사용자가 직접 말하지 않은 수강 과목, 성적, 시간표나 과거의 일화를 만들어 내지 않는다."
+    }
+  },
+  "runtime": {
+    "entryStage": "STRANGER",
+    "targetStage": "ACQUAINTANCE",
+    "initialState": {
+      "familiarity": 10,
+      "trust": 10,
+      "comfort": 10,
+      "attraction": 5
+    },
+    "dialoguePolicyId": "first-meeting-v1",
+    "terminalAction": {
+      "type": "USER_PROPOSE_ACTIVITY",
+      "routerStrategy": "ACTIVITY_INVITATION",
+      "routerVersion": "first-meeting-final-proposal-router-v1",
+      "activityRevision": null
+    },
+    "gate": {
+      "terminalBlockers": [
+        "BOUNDARY_VIOLATION",
+        "HOSTILITY_UNRESOLVED",
+        "REPEATED_PRESSURE"
+      ],
+      "failBlockerCode": "FAIL_TERMINAL_BLOCKER",
+      "phaseGate": null,
+      "prerequisiteKind": null,
+      "prerequisiteActivityRevision": null,
+      "failPrerequisiteCode": "FAIL_PREREQUISITE_NOT_DISCLOSED",
+      "minPositiveMeaningful": 4,
+      "minDistinctReasons": 2,
+      "requiredReasonCode": null,
+      "readinessFailureCode": "FAIL_RELATIONSHIP_READINESS_UNMET",
+      "noProposalFailureCode": "FAIL_NO_USER_PROPOSAL",
+      "passCodes": [
+        "PASS_RELATIONSHIP_READINESS_MET",
+        "PASS_EVIDENCE_DIVERSITY_MET"
+      ],
+      "passAct": "ACCEPT_WITH_CONDITION"
+    },
+    "completionEvents": [
+      "CHAPTER_SETTLED:SEO_JIAN_STUDY_LIBRARY"
+    ],
+    "settlementRuleSetVersion": "first-meeting-settlement-rules-v2",
+    "metricCatalogVersion": "first-meeting-success-metrics-v5"
+  },
+  "splitPromptBundleRevision": "seo-jian-study-library-r6"
+}

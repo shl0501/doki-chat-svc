@@ -9,7 +9,6 @@ import pytest
 
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.application.errors import OpeningWindowClosed
-from relationship_quest_chat.application.run_support import ASSESSMENT_MODE_ENQUEUE
 from relationship_quest_chat.application.turn_intake import TurnIntake
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
 from relationship_quest_chat.domain.turn_output import (
@@ -489,8 +488,6 @@ def test_turn_intake_blocks_sync_generation_while_opening_is_active() -> None:
     handle = SimpleNamespace(
         require=lambda _run_id, user_id=None: rec,
         _repository=repository,
-        _assessment_mode=ASSESSMENT_MODE_ENQUEUE,
-        _pending_assessments={},
     )
     intake = TurnIntake(
         handle,  # type: ignore[arg-type]

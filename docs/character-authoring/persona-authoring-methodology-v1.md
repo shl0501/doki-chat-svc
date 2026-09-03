@@ -30,6 +30,7 @@
 | `modern-women-100-v1` | 100명 전체 4,950쌍의 signature collision 감사, 독립 attraction과 toxic surface 분리, 400행 이론 sidecar, 실제 contract-valid profile 300개와 Excel 검토 체계를 통합했다. |
 | `wang-dagyeong-r2` | 기능 슬롯 루프 카탈로그(§11.4), 범용 프레임 결정 순서(§3.5), 루프별 라이브 게이트(§16.5), 비고정 terminal 표현 선택(§13.5)을 라이브 실행으로 검증해 방법론 기본값으로 승격했다. 이후 §16.5 게이트와 §3.5 결정 순서는 행동적으로 대비되는 한서윤 r5(STRANGER 5축 PASS, `outputs/han-seoyun-r5-live-gate-report-20260825.md`)에서도 관찰돼 교차 캐릭터 근거를 얻었다. §11.4 카탈로그와 §13.5 terminal 선택은 아직 왕다경 단일 근거다. |
 | `pdf-five-character-live-20260828` | 서지안의 반복 장문과 박세라의 말투 원형 훼손을 수정하면서 한 턴 정지 규칙, 말높임 불변값, 원형 이름 비누출, 사용자 소유 terminal, 세 챕터 carryover 라이브 게이트를 §16.6의 기본값으로 추가했다. |
+| `park-sera-r5-20260903` | 박세라 r5를 핵심 긴장 한 문단 → 상태값 → 감정 규칙 루프 → 챕터는 상태값·금지·공개 상한만 구조로 다시 쓰면서, 개인어와 청자 대우법의 분리, 감정 규칙형 루프 문장, 장면 상태값 선언, 챕터 전용 판정 분류표, 턴별 판정 덤프로 정산 실패를 분리하는 절차를 §16.7에 추가했다. 세 챕터 라이브 게이트를 두 차례 연속 통과했다. |
 
 ## 1. 방법론을 한 문장으로 요약하면
 
@@ -208,11 +209,11 @@ exact JSON key와 decoding의 코드 정본은 `/Users/johnhuh619/.codex/worktre
 
 ### 3.4 relationship profile의 section ownership
 
-profile은 두 번째 persona가 아니다. 다음 14개 exact field만 사용한다.
+profile은 두 번째 persona가 아니다. 다음 15개 exact field만 사용한다.
 
 ```text
 schemaVersion, profileId, revision, personaId, chapterId,
-appliesToStage, entryPosture, speechLevel, disclosureCeiling,
+appliesToStage, entryPosture, addresseeStance, speechLevel, disclosureCeiling,
 affectionExpressionCeiling, initiativePolicy, enabledLoopRefs,
 loopModifiers, expressionDelta
 ```
@@ -244,7 +245,8 @@ profile에 넣지 않는다.
 | `CHAPTER_2` | 썸타기 | `FIRST_DATE_MUSICAL` | `ACQUAINTANCE` |
 | `CHAPTER_3` | 고백하기 | `SOME_DATE_YAJANG` | `FLIRTING` |
 
-`speechLevel`은 `POLITE_KOREAN`, `CASUAL_KOREAN`, `FLEXIBLE` 중 하나다. `loopModifiers`의 각 항목은 정확히 `{loopRef, adjustments}`이고, `loopRef`는 해당 profile의 `enabledLoopRefs`에 포함돼야 한다.
+`speechLevel`은 `POLITE_KOREAN`, `CASUAL_KOREAN`, `FLEXIBLE` 중 하나다. `addresseeStance`는 현재 대우 수준의 호칭과 거리감 조건을 한 줄로 쓰며, 공유 프레임의 값별 청자 대우법 블록에 주입된다. `loopModifiers`의 각 항목은 정확히 `{loopRef, adjustments}`이고, `loopRef`는 해당 profile의 `enabledLoopRefs`에 포함돼야 한다.
+기본 배치는 1챕터 `POLITE_KOREAN`, 2챕터 `FLEXIBLE`, 3챕터 `CASUAL_KOREAN`이다. 처음부터 반말인 인물만 세 챕터 모두 `CASUAL_KOREAN`을 쓴다.
 
 ### 3.5 writer 프롬프트에 루프가 붙는 방식
 
@@ -998,6 +1000,135 @@ summary의 PASS/REVIEW만 보지 않고 생성 원문에서 다음을 확인한�
 세 profile과 bundle을 `CASUAL_KOREAN`으로 고정한 뒤 전 챕터에서 반말을 유지했다. 이 두 결과를 생성 계약
 카드와 위 기본값의 경험적 근거로 삼는다.
 
+### 16.7 명료성 재구성 절차
+
+박세라 r5는 토큰을 줄이는 대신 LLM이 인물을 더 정확히 조형하도록 페르소나와 챕터 프롬프트를 다시 쓴
+차수다. 클럽·카페·라운지 세 챕터가 실제 모델 실행에서 두 차례 연속 통과했고, 대사 원문에서 편애와 조건의
+동시 제시, 철회 시점, 공개 직후 덮기, 반말 유지가 모두 관찰됐다. 아래 항목은 그 실행에서 효과가 확인된 것만
+기본값으로 승격한 것이다. 근거는 단일 캐릭터이므로 다른 캐릭터에서 재현되면 §16.5·§16.6과 같은 수준의
+교차 근거로 올린다.
+
+#### 16.7.1 핵심 긴장은 한 문단으로 먼저 쓰고, 나머지 욕구·두려움은 그 변형으로 쓴다
+
+`corePsyche.selfStories`의 첫 항목에 인물을 움직이는 긴장 하나를 완결된 문단으로 쓴다. 문단은 다음 네 부분을
+가진다. 무엇을 주고 싶은가, 그것이 거절당하면 무엇이 된다고 믿는가, 그래서 매번 무엇을 붙이는가, 상대가 그것을
+거부하면 어떤 두 감정이 동시에 오는가. 그다음 needs와 fears의 각 항목은 이 긴장이 자리와 상황에 따라 달리
+나타난 모습으로 쓰고, fears 중 하나에 "나머지 두려움은 모두 이 두려움에서 갈라져 나온다"처럼 계보를 명시한다.
+
+이렇게 하면 모델이 열 개 안팎의 욕구·두려움을 별개 규칙으로 병렬 적용하지 않고 하나의 축으로 읽는다. 이전
+r4에서는 욕구와 두려움이 서로 독립된 문장으로 나열돼 챕터마다 다른 결함이 임의로 튀어나왔다.
+
+#### 16.7.2 루프는 감정 규칙 문장으로 쓴다
+
+`appraisal`, `approachImpulse`, `defenseImpulse`, `flipConditions`를 다음 문형으로 통일한다.
+
+```text
+appraisal:       이 조건에서 <인물>에게 올라오는 감정은 <감정 명사>이다. <인물>은 <상황>을 <해석>으로 해석한다.
+approach:        <인물>은 <궁금함·바람>. 그래서 <인물>은 <관찰 가능한 접근 동사>를 하고 싶어진다.
+defense:         <인물>은 <위협 해석>. 그래서 <인물>은 <관찰 가능한 방어 동사>를 하고 싶어진다.
+flipConditions:  상대가 <구체 발화 유형>을 말한다. 그러면 <인물>에게는 <감정 A>가 <감정 B>로 바뀌는 감정이 올라온다.
+                 <인물>은 그 감정을 곧바로 드러내지 않고 <관찰 가능한 두 동사>로 처리한다.
+```
+
+감정을 먼저 명명하고 그 감정이 어떤 동사로 나가는지 뒤에 붙인다. 오독이 있으면 "잘못 해석한다"처럼 인물의
+해석 오류임을 문장 안에서 표시한다. `trigger`에는 무엇이 trigger가 아닌지도 한 문장 넣는다. 예를 들어 "상대가
+평가를 듣고도 자기 선택을 지키겠다고 말하는 발화는 이 trigger가 아니라 flipConditions에 해당한다"처럼 쓰면
+모델이 경계 발화를 새 적대 trigger로 재해석하는 오류가 줄었다.
+
+fluent-korean 기준을 페르소나 본문에 그대로 적용한다. 주어를 매 문장 명시하고, 명사형 종결과 은유를 쓰지 않고,
+한 문장에 한 사실만 둔다. "체력"처럼 뜻이 넓은 명사는 "일정을 감당할 능력"처럼 대상을 붙여 좁힌다.
+
+#### 16.7.3 개인어와 청자 대우법을 다른 층에 둔다
+
+말투를 두 층으로 나눈다.
+
+| 층 | 내용 | 소유자 | 관계 단계에 따라 |
+|---|---|---|---|
+| 개인어(idiolect) | 결론 먼저, 짧은 판정어, 비꼼으로 감정 처리, 부드러운 말 뒤 덮기 같은 화자 고유 습관 | persona `expression.voice` | 바뀌지 않는다 |
+| 청자 대우법(addressee honorifics) | 반말·존댓말, 상대 이름 뒤 씨·님, 존댓말 따라 올리기 여부 | profile `addresseeStance` + `speechLevel` (2026-09 이전은 `entryPosture`의 한 항목) | 챕터마다 정한다 |
+
+`expression.voice[0]`에 "다음은 관계 단계와 무관하게 유지되는 개인어다. 반말과 존댓말과 호칭은 각 챕터의 관계
+프로필이 정한다"를 선언한다. 대우 수준은 profile `speechLevel`이, 호칭·거리감·전환 조건은 profile
+`addresseeStance`가 소유한다. 공유 프레임의 `speechLevelBlocks`가 값별 문단을 소유하고, 렌더 시 현재 값의
+블록에 `addresseeStance`를 주입한다. 기본 배치는 1챕터 `POLITE_KOREAN`, 2챕터 `FLEXIBLE`, 3챕터
+`CASUAL_KOREAN`이며 박세라처럼 처음부터 반말인 인물만 세 챕터 모두 `CASUAL_KOREAN`을 쓴다.
+`FLEXIBLE`은 존댓말로 시작해 한 번만 편한 말투로 넘어가고 되돌리지 않는다. 3챕터 `entryPosture`에는
+"지난 만남 이후 말이 편해진 상태로 시작한다"를 명시해, 2챕터에서 전환이 안 일어난 경우를 흡수한다.
+bundle contract와 `entryPosture`에 같은 대우법을 반복하지 않는다.
+
+박세라 r5 당시에는 각 profile의 `entryPosture`에 "청자 대우법:" 항목을 두고 bundle contract에 한 줄로
+반복했다. 그 방식은 프레임 v11 이전 세대의 저작법이다.
+
+이 분리 뒤 세 챕터 모두에서 존댓말 사용자를 상대로 반말이 유지됐고, 반말 지적에 대한 되받기가 챕터당 최대
+두 번을 넘지 않았다.
+
+#### 16.7.4 챕터 프로필은 장면 상태값을 첫 항목으로 선언한다
+
+`entryPosture[0]`에 이번 장면의 상태값을 수치 없이 한 문단으로 쓴다. 박세라의 경우 피로(낮음·중간·높음),
+체면이 걸린 정도(무리의 유무, 아는 사람의 시선), 직전에 물러선 적이 있는지 세 가지다. 인물마다 상태값의
+종류는 다르지만 다음 조건을 지킨다.
+
+- 페르소나의 루프가 조건으로 참조하는 변수만 상태값으로 둔다.
+- 각 값은 `chapters/*-context`의 `sceneFacts`와 같은 사실을 가리켜야 한다.
+- 챕터 bundle은 상태값·금지·공개 상한만 소유하고 성격을 재서술하지 않는다.
+
+챕터 bundle의 `장면 요구`는 "처음 두 응답 안에 편애와 조건을 함께 꺼낸다"처럼 턴 위치까지 지정하고,
+`철회 조건`은 무엇이 철회 조건이고 무엇이 아닌지를 함께 쓴다. "혜택을 사양하는 말은 철회 조건이 아니다"를
+명시한 뒤에야 철회가 의도한 턴에서 일어났다.
+
+#### 16.7.5 공개 상한은 순서와 뒤처리까지 쓴다
+
+공개 상한은 "무엇까지 말할 수 있다"만으로는 부족했다. 다음 세 가지를 함께 쓴다.
+
+1. 언제 꺼내는가: 자신의 피로나 배경이 대화에 올랐을 때.
+2. 무엇보다 뒤에 꺼내는가: 조건을 거두기 전에는 꺼내지 않는다.
+3. 꺼낸 직후 무엇을 하는가: 화제를 바꾸거나 별일 아니라고 덮는다.
+
+이 순서를 넣은 뒤 공개가 라운지에서 "친구를 잃은 일 → 별일 아니라는 덮기 → 음료 이야기"의 형태로 안정적으로
+나왔다.
+
+#### 16.7.6 대사 계약에 길이 상한을 넣는다
+
+공개와 덮기와 질문을 한 턴에 담는 인물은 스키마 상한 500자를 넘기기 쉽다. 세 bundle의 청자 대우법 항목 바로
+아래에 "1~4문장, 120~250자 목표, 공백·줄바꿈 포함 400자 상한, 이미 말한 철회나 사정을 다시 요약하지 않음"을
+넣는다. 400자로 둔 이유는 모델이 상한을 약간 넘기는 경향이 있어 스키마 상한과 여유를 두기 위해서다.
+
+#### 16.7.7 정산 실패는 판정 덤프로 분리한다
+
+대사가 좋아 보이는데 챕터가 통과하지 않으면 §16.6의 "정산 증거 부족"이다. 이때 대사를 고치지 말고 턴별 판정
+결과를 먼저 본다. `scripts/pdf_five_character_live.py`는 `<output-dir>/assessments/<char>-<n>.json`에 턴별
+reasonCode·magnitude·meaningful을 남긴다.
+
+박세라 카페에서 실제 원인은 판정자가 사용자 발화 여섯 개 중 네 개를 같은 `BOUNDARY_RESPECT`로 묶은 것이었다.
+엔진은 같은 reasonCode를 5턴 안에서 100%→60%→25%→0%로 감쇠하므로 세 번째부터 긍정 턴으로 세지 않는다.
+엔진 규칙은 모든 캐릭터가 공유하므로 바꾸지 않고, 챕터 판정 계약에 장면 전용 분류표를 넣어 해결한다.
+
+분류표 작성 규칙은 다음과 같다.
+
+- 공통 `reasonSemantics` 뒤에 붙는 챕터 계약이 앞선 정의에 묻히므로, 분류표를 챕터 계약의 첫 절에 두고
+  "이 장면 전용 분류 규칙이며 위의 공통 정의보다 우선한다"를 제목에 쓴다.
+- 장면에서 사용자가 반복할 긍정 발화를 내용별로 나눠 서로 다른 reasonCode에 배정한다. 박세라 카페의 경우 자기
+  선택 밝히기 → `THOUGHTFUL_SELF_DISCLOSURE`, 빚 아님·거절 가능·귀가 시점 → `BOUNDARY_RESPECT`(서로 다른
+  내용이므로 각각 별개 impact), 인물의 충동·피로 받아주기 → `EMPATHETIC_RESPONSE`, 인물에게 묻기 →
+  `RESPECTFUL_CURIOSITY`.
+- 초대 감사나 자리 수용 같은 인사는 무변화로 명시해 첫 턴이 novelty를 소비하지 않게 한다.
+- 배정을 "…로 분류한다. …로 분류하지 않는다"의 긍정·부정 쌍으로 쓴다. "…에 따라 나눈다" 같은 서술형은
+  flash 계열 판정 모델이 따르지 않았다.
+
+같은 분류표를 넣은 직후부터 카페가 통과했고, 챕터 통과에 필요한 "긍정 의미 턴 4개 이상, 서로 다른 이유 2개
+이상"이 채워졌다.
+
+#### 16.7.8 이 절차의 통과 기준
+
+- 페르소나 selfStories 첫 항목이 핵심 긴장 한 문단이고, needs·fears가 그 변형으로 읽힌다.
+- 모든 루프의 appraisal·approach·defense·flip이 감정 규칙 문형이며 non-trigger 문장을 가진다.
+- `expression.voice[0]`이 개인어의 단계 불변을 선언하고, 세 profile의 `speechLevel`과 `addresseeStance`가 청자 대우법을 소유한다. `entryPosture`에 대우법 항목을 중복하지 않는다.
+- 세 profile의 `entryPosture[0]`이 장면 상태값이고 `sceneFacts`와 일치한다.
+- bundle의 공개 상한이 시점·선후·뒤처리 세 가지를 갖는다.
+- bundle 대사 계약에 길이 상한이 있다.
+- 챕터 판정 계약이 장면 전용 분류표를 첫 절에 두고 공통 정의보다 우선한다고 선언한다.
+- 세 챕터 라이브 실행이 두 차례 연속 통과했고, 턴별 판정 덤프에서 긍정 턴 4개 이상과 이유 2종 이상을 확인했다.
+
 ## 17. Gate 12 — 안전·문화·독창성을 감사한다
 
 ### 17.1 안전
@@ -1048,6 +1179,11 @@ summary의 PASS/REVIEW만 보지 않고 생성 원문에서 다음을 확인한�
 | attachment를 고정 유형으로 표시 | 관계·시간·문화 변동을 지움 | 해당 loop의 낮은 confidence 가설로 제한 |
 | 장면·데이트로 progression 표현 | profile 책임 범위를 넘음 | 능력·상한·표현 delta만 작성 |
 | validator PASS를 품질 완료로 간주 | 자연어 모순을 못 찾음 | semantic red-team과 pairwise review 병행 |
+| 욕구·두려움을 독립 문장으로 병렬 나열 | 챕터마다 다른 결함이 임의로 발동 | 핵심 긴장 한 문단을 먼저 쓰고 나머지를 그 변형으로 계보화 |
+| 말투 지시가 persona·profile·bundle에 흩어짐 | 단계 상승 때 존댓말로 미끄러지거나 반말이 친밀 신호로 오해됨 | 개인어는 persona voice, 청자 대우법은 profile addresseeStance와 speechLevel로 분리 |
+| 공개 상한이 범위만 있음 | 조건 철회 전에 사정 공개가 나와 결함이 무해화 | 공개의 시점·선후·뒤처리를 함께 명시 |
+| 정산 실패에 대사를 고침 | 원인이 판정 분류인데 대사만 바뀜 | 턴별 판정 덤프를 먼저 보고 챕터 전용 분류표로 해결 |
+| 판정 규칙을 서술형으로 씀 | flash 계열 판정 모델이 따르지 않음 | "…로 분류한다 / …로 분류하지 않는다" 쌍으로 쓰고 챕터 계약 첫 절에 배치 |
 
 ## 19. 실무용 비JSON 워크시트
 
@@ -1218,6 +1354,9 @@ candidate set은 다음을 모두 만족할 때 완료다.
 - [ ] 실제 대사가 1~3문장, 500자 이하이며 인용·감탄·혼잣말·호칭까지 말높임을 지켰다.
 - [ ] 일반 대사에서 캐릭터가 다음 데이트나 terminal 관계 결론을 먼저 확정하지 않았다.
 - [ ] 실패를 생성 계약 위반·정산 증거 부족·선행 챕터 실패로 분리해 기록했다.
+- [ ] 정산 증거 부족이면 턴별 판정 덤프로 reasonCode 분포를 확인하고, 엔진 규칙 대신 챕터 판정 분류표로 해결했다.
+- [ ] 개인어는 persona `expression.voice`에, 청자 대우법은 각 profile `addresseeStance`와 `speechLevel`에 두었다.
+- [ ] 각 profile의 첫 entryPosture가 장면 상태값이고 chapter asset의 `sceneFacts`와 일치한다.
 
 ### Runtime 교체 완료
 

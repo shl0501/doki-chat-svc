@@ -46,6 +46,7 @@ from tests.content_contracts import (
     ACTIVE_CHARACTER_UIDS,
     OTHER_ACTIVE_CH1_UID,
 )
+from tests.support.assessment_drain import drain_service_assessments
 from tests.test_poc_live_generation import (
     _CH1_PASS_ASSESS_SCRIPT,
     _CH1_PASS_DIALOGUE_SCRIPT,
@@ -65,7 +66,6 @@ REPO = Path(__file__).resolve().parents[1]
 def application_services(
     pipeline: ScriptedPipeline | None = None,
     *,
-    assessment_mode: str = "inline",
     safety_policy: SafetyPolicy = DEFAULT_SAFETY_POLICY,
     tts=None,
     tts_dispatch_mode: TtsDispatchMode = TtsDispatchMode.SENTENCE,
@@ -80,7 +80,6 @@ def application_services(
         pipeline_factory=ScriptedPipelineFactory(pipeline or ScriptedPipeline()),
         content_repository=content_repository,
         repository=repository,
-        assessment_mode=assessment_mode,
         tts=tts,
         tts_dispatch_mode=tts_dispatch_mode,
         safety_policy=safety_policy,
@@ -300,7 +299,7 @@ def test_restart_and_head_change_keep_existing_run_on_its_persisted_bundle() -> 
     assert restarted_factory.make_calls[1]["content"].ref.release_id == "release-new"
     assert (
         restarted_factory.make_calls[0]["content"].chapter.prompt_bundle.dialogue.prompt_version
-        == "lee-seoyeon-first-meeting-cafe-dialogue-writer-r1"
+        == "lee-seoyeon-first-meeting-cafe-dialogue-writer-r3"
     )
     assert (
         restarted_factory.make_calls[1]["content"].chapter.prompt_bundle.dialogue.prompt_version
@@ -366,6 +365,7 @@ def test_carryover_after_head_change_keeps_active_playthrough_release() -> None:
     )
     for message in _CH1_PASS_MESSAGES:
         services.turns.send_message(first["runId"], message)
+    drain_service_assessments(services)
     completed = services.turns.send_message(first["runId"], _CH1_PASS_PROPOSAL)
     assert completed["settlement"]["outcome"] == "PASS"
 
@@ -380,7 +380,7 @@ def test_carryover_after_head_change_keeps_active_playthrough_release() -> None:
     assert factory.make_calls[-1]["content"].ref.release_id == "release-a"
     assert (
         factory.make_calls[-1]["content"].chapter.prompt_bundle.dialogue.prompt_version
-        == "lee-seoyeon-first-date-exhibition-dialogue-writer-r1"
+        == "lee-seoyeon-first-date-exhibition-dialogue-writer-r3"
     )
 
 
@@ -410,6 +410,7 @@ def test_carryover_rejects_predecessor_from_a_different_release_before_pipeline(
     )
     for message in _CH1_PASS_MESSAGES:
         services.turns.send_message(first["runId"], message)
+    drain_service_assessments(services)
     services.turns.send_message(first["runId"], _CH1_PASS_PROPOSAL)
     repository._runs[first["runId"]].content = content_repository.run_content(
         character_uid=ACTIVE_CHARACTER_UID,
@@ -493,7 +494,10 @@ def test_inline_turn_budget_waits_for_finalize() -> None:
     assert dto["chapter"]["status"] == "RESOLVING"
     assert dto["turn"] == {"used": 10, "remaining": 0, "maximum": 10}
     assert dto["settlement"] is None
-    assert dto["debug"]["assessedThroughTurn"] == 10
+    # 열 번째 턴의 assessment도 outbox에 그대로 남아 워커가 처리한다.
+    assert dto["debug"]["pendingAssessmentTurns"][-1] == 10
+    drain_service_assessments(services)
+    assert services.ctx.repository.load_run(run_id).snapshot.assessed_through_turn == 10
     assert services.ctx.repository.load_run(run_id).snapshot.settlement is None
 
 
@@ -655,6 +659,7 @@ def test_finalize_replay_of_a_legacy_terminal_completion_returns_its_stored_dial
     )["runId"]
     for message in _CH1_PASS_MESSAGES:
         services.turns.send_message(run_id, message)
+    drain_service_assessments(services)
     # 레거시 경로 그대로: 명시적 제안이 종단 턴을 만들고 최종 대사를 남긴다.
     completed = services.turns.send_message(run_id, _CH1_PASS_PROPOSAL)
     assert completed["characterDialogue"] == final_line
@@ -685,6 +690,7 @@ def _legacy_pending_final_run(services) -> str:
     )["runId"]
     for message in _CH1_PASS_MESSAGES:
         services.turns.send_message(run_id, message)
+    drain_service_assessments(services)
     with pytest.raises(GenerationFailure):
         services.turns.send_message(run_id, _CH1_PASS_PROPOSAL)
     stranded = services.ctx.repository.load_run(run_id).snapshot
@@ -793,6 +799,7 @@ def test_finalize_reports_a_half_applied_terminal_pair_as_a_runtime_error() -> N
         chapter_uid=ACTIVE_CH1_UID,
     )["runId"]
     services.turns.send_message(run_id, "안녕하세요, 만나서 반가워요.")
+    drain_service_assessments(services)
     with pytest.raises(GenerationFailure):
         services.turns.send_message(run_id, _CH1_PASS_PROPOSAL)
     stranded = services.ctx.repository.load_run(run_id).snapshot
@@ -872,7 +879,6 @@ def _racing_services(*, at: str, turns: int = 0):
             pipeline_factory=ScriptedPipelineFactory(pipeline),
             content_repository=content_repository,
             repository=repository,
-            assessment_mode="inline",
             safety_policy=DEFAULT_SAFETY_POLICY,
         )
 
@@ -1000,10 +1006,12 @@ def test_begin_finalization_cas_rejects_a_turn_committed_after_the_job_guard() -
         chapter_uid=ACTIVE_CH1_UID,
     )["runId"]
     winner.turns.send_message(run_id, "첫 번째 메시지")
+    drain_service_assessments(winner)
 
     def commit_one_more_turn() -> None:
         # job 가드를 통과한 뒤, cutoff를 얼리기 직전에 도착한 일반 턴.
         winner.turns.send_message(run_id, "가드 통과 직후 커밋된 턴")
+        drain_service_assessments(winner)
 
     racing.arm(commit_one_more_turn)
 

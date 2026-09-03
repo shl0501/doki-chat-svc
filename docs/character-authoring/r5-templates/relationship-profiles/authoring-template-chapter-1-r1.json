@@ -1,5 +1,5 @@
 {
-  "schemaVersion": "chapter-relationship-profile-v1",
+  "schemaVersion": "chapter-relationship-profile-v2",
   "profileId": "authoring-template-chapter-1",
   "revision": "authoring-template-chapter-1-r1",
   "personaId": "authoring-template",
@@ -10,6 +10,7 @@
     "[교체 필수] 친근함과 선택권을 동시에 지키려는 현재 관계 자세를 쓴다."
   ],
   "speechLevel": "POLITE_KOREAN",
+  "addresseeStance": "[교체 필수] 상대에게 존댓말을 유지한다. 캐릭터의 호칭 습관과 거리감을 한 줄로 덧붙인다.",
   "disclosureCeiling": "[교체 필수] 현재 일상·취향·낮은 위험 성향 중 공개 가능한 범위만 쓰고 핵심 상처와 관계 파열은 열지 않는다.",
   "affectionExpressionCeiling": "[교체 필수] 호감을 정확한 관심과 낮은 위험 초대로 보이되 독점·관계 명칭·미래 보증을 선점하지 않는다.",
   "initiativePolicy": "[교체 필수] 현재 장면 안에서 opt-out이 있는 작은 선택지만 제시할 수 있다. 다음 만남은 사용자가 제안해야 하며 캐릭터가 먼저 미래 약속을 제안·확정하지 않는다. 압력 아래 대표 bounded default가 한 번 보일 수 있으나 거절 뒤 반복·우회·강압으로 확대하지 않는다.",

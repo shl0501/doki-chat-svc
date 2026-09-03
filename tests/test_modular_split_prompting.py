@@ -304,7 +304,11 @@ def test_r5_renders_only_enabled_loops_and_one_current_speech_level() -> None:
         if message.content.startswith("[CURRENT_CHAPTER_RELATIONSHIP_PROFILE")
     )
     assert "applies_to_stage=ACQUAINTANCE" in current_context
-    assert "speech_level=POLITE_KOREAN" in current_context
+    # v11 프레임은 값별 블록 중 현재 speechLevel 하나만 렌더한다.
+    assert "존댓말로 시작한다" in current_context
+    assert "말 놓겠다는 뜻을 한 마디로 알리고" in current_context
+    assert "편한 말투(반말)를 쓴다" not in current_context
+    assert "상대에게 존댓말을 쓴다" not in current_context
     assert "STRANGER" not in current_context
     assert "FLIRTING" not in current_context
 
@@ -373,6 +377,42 @@ def test_r5_ch1_has_no_past_block_and_ch2_preserves_raw_roles_after_persona() ->
         index
         for index, content in enumerate(contents)
         if content.startswith("[CURRENT_CHAPTER_RELATIONSHIP_PROFILE")
+    )
+
+
+def test_assembled_prompt_omits_persona_and_profile_revisions() -> None:
+    compiled = _compiler(_CH1_CONTENT).compile_dialogue(
+        persona=_r5(),
+        relationship_profile=_profile(_CH1_CONTENT),
+        prompt_input=_dialogue_input(
+            chapter_key=_CH1_CONTENT.contract.chapter_key,
+            scene_key=_CH1_CONTENT.contract.scene_key,
+            meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
+        ),
+        contract=_CH1_CONTENT.contract,
+        assets=_CH1_CONTENT.assets,
+        required_predecessors=(),
+    )
+    persona = _r5()
+    profile = _profile(_CH1_CONTENT)
+    persona_block = next(
+        message.content
+        for message in compiled.messages
+        if message.content.startswith("[FIXED_PERSONA_R5:")
+    )
+    profile_block = next(
+        message.content
+        for message in compiled.messages
+        if message.content.startswith("[CURRENT_CHAPTER_RELATIONSHIP_PROFILE")
+    )
+    assert persona_block.startswith("[FIXED_PERSONA_R5:")
+    assert persona.display_name in persona_block
+    assert persona.revision not in persona_block
+    assert profile.revision not in profile_block.split("[ENTRY_POSTURE]", 1)[0]
+    assert "[CURRENT_CHAPTER_RELATIONSHIP_PROFILE]" in profile_block
+    assert (
+        f"[CURRENT_CHAPTER_RELATIONSHIP_PROFILE: {profile.revision}]"
+        not in profile_block
     )
 
 
@@ -623,7 +663,7 @@ def test_r5_context_contracts_keep_past_context_only_and_final_act_authoritative
     )
     assert "evidence는 현재 committed pair" in assessment_wire
     assert "requiredCharacterAct가 행동 루프보다 우선한다" in final_wire
-    assert "CURRENT_CHAPTER_RELATIONSHIP_PROFILE의 speech_level" in final_wire
+    assert "청자 대우법은 관계 프로파일의 지시를 따른다" in final_wire
     assert "자연스러운 존댓말로 표현한다" not in final_wire
 
 

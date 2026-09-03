@@ -137,7 +137,7 @@ PDF_CHARACTERS: tuple[PdfCharacter, ...] = (
         character_uid=UUID("79a8a81a-aa02-4a97-b4de-36e37bd923ae"),
         character_id="park-sera",
         display_name="박세라",
-        persona_revision="park-sera-r3",
+        persona_revision="park-sera-r5",
         age=26,
         occupation="호텔 계열사를 보유한 재벌가의 후계 교육을 받는 구성원",
         chapter_ids=(
@@ -315,7 +315,7 @@ def test_active_seo_jian_dialogue_prompt_has_a_bounded_single_beat_turn() -> Non
     """
 
     quest = _quest(PDF_CHARACTERS[4])
-    assert quest.quest_revision == "seo-jian-quest-v8"
+    assert quest.quest_revision == "seo-jian-quest-v11"
     assert quest.persona_revision == "seo-jian-r3"
 
     persona = resolve_persona_v5(SOURCE, quest.persona_revision)
@@ -346,7 +346,7 @@ def test_active_seo_jian_dialogue_prompt_has_a_bounded_single_beat_turn() -> Non
         )
         wire = "\n".join(message.content for message in compiled.messages)
 
-        assert content.prompt_bundle.dialogue.prompt_version.endswith("-r2")
+        assert content.prompt_bundle.dialogue.prompt_version.endswith("-r4")
         assert "1~3문장" in wire
         assert "180~300자" in wire
         assert "500자" in wire
@@ -363,8 +363,8 @@ def test_active_park_sera_keeps_casual_korean_through_all_relationship_stages() 
     """
 
     quest = _quest(PDF_CHARACTERS[3])
-    assert quest.quest_revision == "park-sera-quest-v8"
-    assert quest.persona_revision == "park-sera-r3"
+    assert quest.quest_revision == "park-sera-quest-v14"
+    assert quest.persona_revision == "park-sera-r5"
 
     persona = resolve_persona_v5(SOURCE, quest.persona_revision)
     for binding in quest.chapters:
@@ -395,11 +395,31 @@ def test_active_park_sera_keeps_casual_korean_through_all_relationship_stages() 
         )
         wire = "\n".join(message.content for message in compiled.messages)
 
-        assert binding.profile_revision.endswith("-r2")
-        assert content.prompt_bundle.dialogue.prompt_version.endswith("-r2")
+        assert binding.profile_revision.endswith("-r5")
+        assert content.prompt_bundle.dialogue.prompt_version.endswith("-r8")
         assert profile.speech_level.value == "CASUAL_KOREAN"
-        assert "speech_level=CASUAL_KOREAN" in wire
-        assert "첫 만남부터 관계가 깊어진 뒤까지 반말을 유지한다" in wire
+        # v11 프레임: speechLevel 값 이름 대신 현재 값의 청자 대우법 블록이 렌더된다.
+        assert "편한 말투(반말)를 쓴다" in wire
+        assert "이 자리를 주도한다는 표시" in wire
+        assert "끝까지 존댓말을 유지한다" not in wire
+        # r5 구조: 개인어(페르소나)와 청자 대우법(챕터 프로필)이 분리되어 모두 wire에 실린다.
+        assert "관계 단계와 무관하게 유지되는 세라의 개인어다" in wire
+        assert "청자 대우법:" not in wire
+
+
+def test_active_speech_levels_follow_chapter_defaults() -> None:
+    expected = ("POLITE_KOREAN", "FLEXIBLE", "CASUAL_KOREAN")
+    sera = ("CASUAL_KOREAN", "CASUAL_KOREAN", "CASUAL_KOREAN")
+    for character in PDF_CHARACTERS:
+        quest = _quest(character)
+        levels = tuple(
+            resolve_relationship_profile(SOURCE, binding.profile_revision).speech_level.value
+            for binding in quest.chapters
+        )
+        if character.character_id == "park-sera":
+            assert levels == sera
+        else:
+            assert levels == expected
 
 
 # ---------------------------------------------------------------------------

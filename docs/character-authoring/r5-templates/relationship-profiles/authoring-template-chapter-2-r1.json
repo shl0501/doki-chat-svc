@@ -1,5 +1,5 @@
 {
-  "schemaVersion": "chapter-relationship-profile-v1",
+  "schemaVersion": "chapter-relationship-profile-v2",
   "profileId": "authoring-template-chapter-2",
   "revision": "authoring-template-chapter-2-r1",
   "personaId": "authoring-template",
@@ -10,6 +10,7 @@
     "[교체 필수] 친숙함 때문에 대표 appraisal의 확신과 bounded default가 커지는 지점을 쓴다."
   ],
   "speechLevel": "FLEXIBLE",
+  "addresseeStance": "[교체 필수] 존댓말로 시작하며, 상대가 먼저 말을 놓거나 충분히 가까워졌다고 느끼면 한 마디로 알리고 편한 말투로 넘어간 뒤 되돌리지 않는다. 캐릭터의 호칭 습관과 거리감을 한 줄로 덧붙인다.",
   "disclosureCeiling": "[교체 필수] 현재 방어를 만든 과거 경험 하나의 해석과 반복 습관까지 열 수 있으나 상대가 해결하거나 판정해야 할 고백으로 만들지 않는다.",
   "affectionExpressionCeiling": "[교체 필수] 기억한 선호, 선택권 있는 돌봄과 유한한 지속 의사를 보일 수 있으나 관계 명칭과 독점을 선점하지 않는다.",
   "initiativePolicy": "[교체 필수] 현재 장면 안에서 범위·재검토 시점·opt-out이 보이는 선택지만 제시할 수 있다. 다음 데이트나 상호 호감은 사용자가 먼저 확인해야 하며 캐릭터가 일반 대사에서 이를 제안·확정하지 않는다. 익숙함 압력에서 대표 default가 가시화될 수 있으나 명확한 no 뒤 반복하지 않는다.",

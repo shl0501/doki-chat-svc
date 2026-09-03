@@ -14,7 +14,6 @@ from uuid import UUID
 import pytest
 
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
-from relationship_quest_chat.adapters.http.service import RunStore
 from relationship_quest_chat.domain.chapter.contract import (
     first_date_contract,
     some_date_contract,
@@ -31,6 +30,7 @@ from tests.content_contracts import (
     chapter_contract,
     quest_spec,
 )
+from tests.support.uid_run_store import UidRunStore as RunStore
 from tests.test_poc_live_generation import (
     ScriptedPipeline,
     ScriptedPipelineFactory,
@@ -141,6 +141,7 @@ def test_two_character_runs_keep_their_selected_personas_isolated() -> None:
 
     store.send_message(first["runId"], "첫 번째 캐릭터에게 보내는 말")
     store.send_message(second["runId"], "두 번째 캐릭터에게 보내는 말")
+    store.drain_assessments()
 
     assert [persona.revision for persona in pipeline.dialogue_personas] == [
         quest_spec(ACTIVE_CHARACTER_UID).persona_revision,

@@ -1,0 +1,32 @@
+{
+  "schemaVersion": "character-quest-v4",
+  "questRevision": "han-somin-quest-v10",
+  "characterUid": "b505a441-2f48-4616-9c87-d6a16589d7b5",
+  "display": {
+    "name": "한소민",
+    "tagline": "표현이 크고 밝은 인디 밴드 키보디스트",
+    "order": 3
+  },
+  "personaRevision": "han-somin-r2",
+  "chapters": [
+    {
+      "chapterUid": "495aea8d-fd46-474b-a1b3-62d718020e03",
+      "chapterRevision": "han-somin-first-meeting-cafe-v7",
+      "profileRevision": "han-somin-first-meeting-cafe-r2",
+      "chapterSlug": "han-somin-first-meeting-cafe"
+    },
+    {
+      "chapterUid": "e9558ae6-4120-4e5c-a683-9d578d428cf6",
+      "chapterRevision": "han-somin-date-park-v6",
+      "profileRevision": "han-somin-date-park-r2",
+      "chapterSlug": "han-somin-date-park"
+    },
+    {
+      "chapterUid": "75a6e87b-601b-4a5b-90bc-4dd8e71dd9d1",
+      "chapterRevision": "han-somin-date-rehearsal-room-v6",
+      "profileRevision": "han-somin-date-rehearsal-room-r2",
+      "chapterSlug": "han-somin-date-rehearsal-room"
+    }
+  ],
+  "characterSlug": "han-somin"
+}

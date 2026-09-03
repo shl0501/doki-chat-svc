@@ -194,7 +194,7 @@ bounded internal operations snapshot, restore smoke, canary/load 도구와 alert
 |---|---|
 | 이미지 한 digest, 아홉 역할 | compose에 고정. `data/` 포함 |
 | 빈 DB → `alembic upgrade head` | `0001_initial_schema`. 손 DDL 없음 |
-| 그다음 `publish && verify` | UID-key ACTIVE Quest 5개: 이서연 `lee-seoyeon-quest-v7` · 이하은 `lee-haeun-quest-v7` · 한소민 `han-somin-quest-v7` · 박세라 `park-sera-quest-v8` · 서지안 `seo-jian-quest-v8` |
+| 그다음 `publish && verify` | UID-key ACTIVE Quest 5개: 이서연 `lee-seoyeon-quest-v10` · 이하은 `lee-haeun-quest-v11` · 한소민 `han-somin-quest-v11` · 박세라 `park-sera-quest-v14` · 서지안 `seo-jian-quest-v11` |
 | migration 뒤 Admin grant | 별도 Admin role에 schema/table/sequence/default privilege 부여 |
 | API는 기동 때 migrate/publish 안 함 | replica 동시 DDL 방지 |
 | `/live` vs `/ready` | ready는 DB·`0001_initial_schema`·비어 있지 않은 release character/chapter membership. model credential은 worker check 소유 |
@@ -238,9 +238,9 @@ migrate + publish**가 같은 일을 한다.
    r2(quest-v9)·한서윤 r6(quest-v8)의 반복 라이브 게이트
    (`outputs/bundle-live-cycle-20260825.md`), 문해원의 friendly 3회 반복
    (2 PASS / 1 결정론 FAIL — 게이트 정상)은 보존된 과거 증거다. 현재 ACTIVE UID 팩
-   이서연 `lee-seoyeon-quest-v7`, 이하은 `lee-haeun-quest-v7`,
-   한소민 `han-somin-quest-v7`, 박세라 `park-sera-quest-v8`,
-   서지안 `seo-jian-quest-v8` 다섯 체인의 Golden 저작·사람 리뷰가 잔여 작업이다.
+   이서연 `lee-seoyeon-quest-v10`, 이하은 `lee-haeun-quest-v11`,
+   한소민 `han-somin-quest-v11`, 박세라 `park-sera-quest-v14`,
+   서지안 `seo-jian-quest-v11` 다섯 체인의 Golden 저작·사람 리뷰가 잔여 작업이다.
 5. **챕터 종료는 `/finalize`만** — `POST /messages`에 신청·고백·애프터 같은
    종료 대사를 쳐도 writer는 받아 주고 정산은 안 탄다. `/finalize` 이전에는
    자유 텍스트 라우터가 명시 한국어 패턴만 정산으로 넘겼다(생략·대명사
@@ -264,7 +264,7 @@ migrate + publish**가 같은 일을 한다.
 | 타 팀이 TTS/media를 붙이나 | 이 beta에서는 아니오. 별도 설계·검증·승인이 필요 |
 
 canary 한 줄: 같은 digest로 migrate → grant + publish → `/ready` → 이서연 팩
-(`lee-seoyeon-quest-v7`) `GET /v1/characters/c6fca6ba-406f-4ec2-a3dd-9677f7215dfe`
+(`lee-seoyeon-quest-v10`) `GET /v1/characters/c6fca6ba-406f-4ec2-a3dd-9677f7215dfe`
 → 세션 1턴 → 끝낼 때는 `/finalize`.
 실 TTS/media는 기대하지 말 것.
 
@@ -347,10 +347,9 @@ uv run relationship-quest-content publish --data-dir data
 uv run relationship-quest-content verify
 ```
 
-운영과 같이 enqueue면 워커 세 개가 필요하다.
+평가는 항상 outbox 워커가 처리한다(인라인 평가 모드는 없다). API 옆에 워커들을 띄운다.
 
 ```bash
-export RQC_ASSESSMENT_MODE=enqueue
 export RQC_AUTH_MODE=local
 uv run relationship-quest-chat-api
 uv run relationship-quest-assessment-worker
@@ -359,8 +358,8 @@ uv run relationship-quest-presentation-worker
 uv run relationship-quest-terminal-delivery-worker
 ```
 
-워커 없이 API만이면 `RQC_ASSESSMENT_MODE=inline`이다. enqueue인데 DB가 없으면
-기동을 거부한다(인라인으로 조용히 강등하지 않음).
+`RQC_DATABASE_URL`이 없으면 API는 프로세스 내 in-memory 저장소로 뜬다(경고 로그) —
+워커가 붙을 수 없으므로 정산은 배리어 타임아웃으로 끝난다. 실제 플레이는 DB + 워커가 필요하다.
 
 URL이 있으면 API와 worker는 PostgreSQL의 Aggregate release와 run snapshot만 읽는다.
 `publish`는 git `data/` 전체를 세 불변 version과 release membership으로 컴파일한다.

@@ -1,5 +1,5 @@
 {
-  "schemaVersion": "chapter-relationship-profile-v1",
+  "schemaVersion": "chapter-relationship-profile-v2",
   "profileId": "han-seoyun-some-date",
   "revision": "han-seoyun-some-date-r2",
   "personaId": "han-seoyun-musical",
@@ -10,6 +10,7 @@
     "가까워진 만큼 진심을 보여 줄 수 있지만 관계의 이름을 혼자 앞서 확정하지 않는다."
   ],
   "speechLevel": "POLITE_KOREAN",
+  "addresseeStance": "상대에게 존댓말을 유지한다.",
   "disclosureCeiling": "약점, 두려움, 혼자 정리하던 감정을 먼저 한 가지 꺼낼 수 있지만 한 번에 관계 범위를 넘는 깊이로 쏟아내지 않는다.",
   "affectionExpressionCeiling": "호감과 그리움은 직접 말할 수 있지만 먼저 고백하거나 사귀자는 요청, 독점과 영원 약속을 하지 않는다.",
   "initiativePolicy": "현재 감정과 취약성은 먼저 표현할 수 있으나 관계의 이름을 혼자 앞서 정하지 않는다.",

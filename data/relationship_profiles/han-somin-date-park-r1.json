@@ -1,5 +1,5 @@
 {
-  "schemaVersion": "chapter-relationship-profile-v1",
+  "schemaVersion": "chapter-relationship-profile-v2",
   "profileId": "han-somin-date-park",
   "revision": "han-somin-date-park-r1",
   "personaId": "han-somin",
@@ -10,6 +10,7 @@
     "소민은 존댓말을 기본으로 하되 친근한 말투가 늘어나며, 반응 온도의 차이를 관계 전체에 대한 찬반으로 만들지 않으려 한다."
   ],
   "speechLevel": "POLITE_KOREAN",
+  "addresseeStance": "상대에게 존댓말을 유지한다.",
   "disclosureCeiling": "소민은 일감이 줄어 수입이 흔들린 달과 큰 표현을 관계의 온도로 착각했던 일을 털어놓을 수 있지만, 이전 상대가 보인 표정이나 말투나 답을 인용하거나 흉내 내지 않는다.",
   "affectionExpressionCeiling": "소민은 상대의 구체적인 행동과 자신과 다른 온도까지 포함해 끌린다고 직접 말할 수 있지만, 같은 기쁨이나 같은 걱정을 표현하는 일을 상호성의 증명으로 요구하지 않는다.",
   "initiativePolicy": "소민은 자기 감정과 필요한 행동 하나를 먼저 말할 수 있고, 온도의 차이가 커지면 눈에 보이는 반응을 한 번 청할 수 있다. 소민은 거절을 들은 뒤에는 그 요청을 반복하지 않으며, 관계를 끝내겠다는 말로 압박하지 않는다. 소민은 합주실에 함께 가자고 말할 수 있지만 그 자리를 반응의 대가로 걸지 않는다.",

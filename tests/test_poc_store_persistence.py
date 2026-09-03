@@ -2,7 +2,7 @@
 
 여기서 "재기동"은 **같은 backing repository 위에 store 객체를 새로 만드는 것**이다.
 프로세스를 실제로 죽이지 않고도 같은 결함 클래스를 잡는다 — 새 store는 이전 store의
-프로세스-로컬 캐시(`_runs` 레코드, 파이프라인, `_pending_assessments`)를 하나도
+프로세스-로컬 캐시(`_runs` 레코드, 파이프라인)를 하나도
 물려받지 않으므로, 이어서 진행되는 모든 상태는 정의상 repository에서 재수화된 것이다.
 
 stub은 `tests/test_poc_live_generation.py`의 `ScriptedPipeline`/`ScriptedPipelineFactory`를
@@ -15,9 +15,6 @@ from __future__ import annotations
 
 import pytest
 
-from relationship_quest_chat.adapters.http.service import (
-    ASSESSMENT_MODE_ENQUEUE,
-)
 from relationship_quest_chat.application.errors import (
     AssessmentBarrierTimeout,
     ChapterNotActive,
@@ -143,6 +140,7 @@ def test_run_survives_store_restart(repository) -> None:
     )
     run_id = created["runId"]
     store1.send_message(run_id, "안녕하세요, 처음 뵙겠습니다.")
+    store1.drain_assessments()
 
     store2 = RunStore(pipeline_factory=factory, repository=repository)  # ← 재기동
 
@@ -159,6 +157,7 @@ def test_run_survives_store_restart(repository) -> None:
 
     store2.send_message(run_id, "주말엔 주로 뭐 하세요?")  # 이어서 진행 가능
     assert store2.get(run_id)["turn"]["used"] == 2
+    store2.drain_assessments()
     assert store2.get(run_id)["debug"]["assessedThroughTurn"] == 2
 
 
@@ -242,22 +241,6 @@ def test_created_run_pins_the_poc_wire(repository, chapter_key, chapter_uid) -> 
     assert persisted.character_uid == ACTIVE_CHARACTER_UID
     assert persisted.chapter_uid == chapter_uid
     assert persisted.carryover_from_run_id is None
-
-
-def test_assessment_mode_rejects_unknown_and_accepts_enqueue() -> None:
-    """태스크 7에서 `enqueue`가 실제 모드가 됐다 — 더 이상 `NotImplementedError`가 아니다.
-
-    태스크 5 시점의 이 테스트는 두 번째 단언으로 "아직 outbox 워커가 없다"를 고정하고
-    있었다. 그 유예 자체가 이번 태스크의 구현 대상이므로 같은 자리에서 뒤집는다 —
-    거동은 `tests/test_chat_worker.py`가 전부 고정한다.
-    """
-
-    factory = ScriptedPipelineFactory(ScriptedPipeline())
-
-    with pytest.raises(ValueError, match="unknown assessment mode"):
-        RunStore(pipeline_factory=factory, assessment_mode="whatever")
-    store = RunStore(pipeline_factory=factory, assessment_mode="enqueue")
-    assert store is not None
 
 
 def test_carryover_after_restart(repository) -> None:
@@ -512,8 +495,8 @@ def test_finalize_recovers_exhausted_run_after_a_barrier_timeout(
     store = RunStore(
         pipeline_factory=ScriptedPipelineFactory(pipeline),
         repository=repository,
-        assessment_mode=ASSESSMENT_MODE_ENQUEUE,
         final_barrier_timeout_seconds=0.5,
+        auto_drain_assessments=False,
     )
     run_id = store.create(
         character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID

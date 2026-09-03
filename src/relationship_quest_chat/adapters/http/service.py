@@ -20,15 +20,12 @@ from relationship_quest_chat.application.assembly import assemble_application
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.application.pipeline import PipelineFactory
 from relationship_quest_chat.application.run_support import (
-    ASSESSMENT_MODE_ENQUEUE,
-    ASSESSMENT_MODE_INLINE,
     CARRYOVER_LINEAGE_OPEN,
     CHAPTER_LOCKED,
     DEFAULT_FINAL_BARRIER_TIMEOUT_SECONDS,
     DEFAULT_LOCAL_USER_ID,
     FINAL_BARRIER_POLL_SECONDS,
     OPEN_STATUSES,
-    PendingAssessment,
     RunRecord,
     _model_config_pins,
     opening_line_for,
@@ -78,19 +75,14 @@ class RunStore:
     `repository=None` builds an `InMemoryChapterRunRepository`, so a store constructed
     the old way behaves exactly as before (state lives only in this process).
 
-    **Assessment mode** (`assessment_mode`, spec §6):
-
-    * `"inline"` (default) — the assessor runs inside `send_message`, before it
-      returns. The turn's `reaction` and the relationship axes it reports are this
-      turn's.
-    * `"enqueue"` — `commit_turn` writes a PENDING outbox job in the same transaction
-      as the dialogue and `send_message` returns immediately. The DTO then carries **no
-      `reaction`** (nothing was assessed in this call) and its `relationship` block is
-      as of the last projected turn, which may lag the turn just committed
-      (`debug.pendingAssessmentTurns` names the gap). A separate `assessment_worker` process
-      drains the jobs; settlement waits for it at the assessment barrier
-      (`ChapterClose.await_assessment_barrier`), whether it was reached by `/finalize`
-      or by the legacy dialogue proposal.
+    **Assessment** (spec §6): `commit_turn` writes a PENDING outbox job in the same
+    transaction as the dialogue and `send_message` returns immediately. The DTO carries
+    **no `reaction`** (nothing was assessed in this call) and its `relationship` block
+    is as of the last projected turn, which may lag the turn just committed
+    (`debug.pendingAssessmentTurns` names the gap). A separate `assessment_worker`
+    process drains the jobs; settlement waits for it at the assessment barrier
+    (`ChapterClose.await_assessment_barrier`), whether it was reached by `/finalize`
+    or by the legacy dialogue proposal.
     """
 
     def __init__(
@@ -99,7 +91,6 @@ class RunStore:
         pipeline_factory: PipelineFactory | None = None,
         content_repository: ContentRepository | None = None,
         repository: ChapterRunRepository | None = None,
-        assessment_mode: str = ASSESSMENT_MODE_INLINE,
         final_barrier_timeout_seconds: float = DEFAULT_FINAL_BARRIER_TIMEOUT_SECONDS,
         include_debug: bool = True,
         tts: TtsClient | None = None,
@@ -122,7 +113,6 @@ class RunStore:
             pipeline_factory=pipeline_factory,
             content_repository=resolved_content_repository,
             repository=repository,
-            assessment_mode=assessment_mode,
             final_barrier_timeout_seconds=final_barrier_timeout_seconds,
             include_debug=include_debug,
             tts=tts,
@@ -157,10 +147,6 @@ class RunStore:
     @property
     def _runs(self):
         return self._ctx.runs
-
-    @property
-    def _pending_assessments(self):
-        return self._ctx.pending_assessments
 
     @property
     def _pipelines(self):
@@ -360,15 +346,12 @@ class RunStore:
 
 
 __all__ = [
-    "ASSESSMENT_MODE_ENQUEUE",
-    "ASSESSMENT_MODE_INLINE",
     "CARRYOVER_LINEAGE_OPEN",
     "CHAPTER_LOCKED",
     "DEFAULT_FINAL_BARRIER_TIMEOUT_SECONDS",
     "DEFAULT_LOCAL_USER_ID",
     "FINAL_BARRIER_POLL_SECONDS",
     "OPEN_STATUSES",
-    "PendingAssessment",
     "RunRecord",
     "RunStore",
     "_history_from_turns",

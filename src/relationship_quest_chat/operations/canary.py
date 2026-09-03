@@ -923,7 +923,7 @@ def _drain_provider_workers(
 
     settings = RuntimeSettings.from_env(environ)
     settings.validate_generation()
-    if settings.assessment_mode != "enqueue" or not settings.text_only_beta:
+    if not settings.text_only_beta:
         raise CanaryError("CANARY_WORKER_CONFIGURATION_INVALID")
     if settings.tts_base_url or settings.vod_base_url:
         raise CanaryError("CANARY_MEDIA_MUST_BE_DISABLED")

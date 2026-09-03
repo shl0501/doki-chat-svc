@@ -14,7 +14,6 @@ def _settings(**overrides: str) -> RuntimeSettings:
     env = {
         "RQC_ENV": "development",
         "RQC_DATABASE_URL": "postgresql+psycopg://rqc:rqc@localhost/rqc",
-        "RQC_ASSESSMENT_MODE": "enqueue",
         "GEMINI_API_KEY": "test-key",
         **overrides,
     }

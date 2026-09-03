@@ -206,19 +206,31 @@ def render_current_relationship_context(
         )
         scene_parts.append(render_field(templates.activity_candidates, candidates=candidates))
 
+    profile_values: dict[str, str] = dict(
+        revision=profile.revision,
+        profile_id=profile.profile_id,
+        applies_to_stage=profile.applies_to_stage.value,
+        entry_posture=_bullets(profile.entry_posture),
+        disclosure_ceiling=profile.disclosure_ceiling,
+        affection_expression_ceiling=profile.affection_expression_ceiling,
+        initiative_policy=profile.initiative_policy,
+        expression_delta=_bullets(profile.expression_delta),
+    )
+    if templates.speech_level_blocks is not None:
+        # 프레임이 값별 블록을 소유하고, 프로파일이 값과 조건(addresseeStance)을 소유한다.
+        profile_values["speech_level_block"] = render_field(
+            templates.speech_level_block(profile.speech_level.value),
+            character_name=context.persona.display_name,
+            addressee_stance=profile.addressee_stance,
+        )
+    else:
+        profile_values["speech_level"] = profile.speech_level.value
+
     return "\n\n".join(
         (
             render_field(
                 templates.relationship_profile,
-                revision=profile.revision,
-                profile_id=profile.profile_id,
-                applies_to_stage=profile.applies_to_stage.value,
-                speech_level=profile.speech_level.value,
-                entry_posture=_bullets(profile.entry_posture),
-                disclosure_ceiling=profile.disclosure_ceiling,
-                affection_expression_ceiling=profile.affection_expression_ceiling,
-                initiative_policy=profile.initiative_policy,
-                expression_delta=_bullets(profile.expression_delta),
+                **profile_values,
             ),
             render_field(
                 templates.chapter_start_relationship,

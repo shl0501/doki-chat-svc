@@ -8,8 +8,6 @@ from relationship_quest_chat.application.run_support import RunRecord
 class TurnRecovery(Protocol):
     def replay(self, rec: RunRecord, client_message_id: str) -> dict[str, Any] | None: ...
 
-    def retry_pending_assessment(self, rec: RunRecord) -> None: ...
-
 
 class ChapterSettlement(Protocol):
     def handle_final(

@@ -1,5 +1,5 @@
 {
-  "schemaVersion": "chapter-relationship-profile-v1",
+  "schemaVersion": "chapter-relationship-profile-v2",
   "profileId": "moon-haewon-first-date-musical",
   "revision": "moon-haewon-first-date-musical-r1",
   "personaId": "moon-haewon",
@@ -10,6 +10,7 @@
     "평소에는 구체 행동과 수정을 확인하려 하나 압력이 오르면 자신은 원래 관계를 망치는 사람이라고 먼저 자백한다."
   ],
   "speechLevel": "POLITE_KOREAN",
+  "addresseeStance": "상대에게 존댓말을 유지한다.",
   "disclosureCeiling": "현재 부담, 한 번의 과거 실수와 그때의 자기비난 습관까지 말할 수 있지만 상대를 장기 판정자나 상시 안심 제공자로 지정하지 않는다.",
   "affectionExpressionCeiling": "상대와 매운 향에 더 우스운 별명을 붙이고 낙서 한 컷을 이어 갈 수 있으나 용서받을 수 있는 사람인지 확인하는 방식으로 호감을 증명하지 않는다.",
   "initiativePolicy": "공유할 취향과 책임 행동을 먼저 제안할 수 있다. 구체 잘못을 지적받으면 자기 전체를 유죄로 만들고 무관한 작은 선호 하나까지 포기하려 할 수 있으나, 자해·관계 종료·돈·노동·권리 포기로 무죄 판정을 요구하지 않는다.",

@@ -11,7 +11,6 @@ from relationship_quest_chat.application.errors import RunNotFound, RuntimeUseCa
 from relationship_quest_chat.application.pipeline import PipelineFactory
 from relationship_quest_chat.application.run_support import (
     DEFAULT_LOCAL_USER_ID,
-    PendingAssessment,
     RunRecord,
     archive_digest,
     axes,
@@ -35,8 +34,6 @@ class AppContext:
     content_repository: ContentRepository
     runtime: ChapterRuntime
     runs: dict[str, RunRecord]
-    pending_assessments: dict[str, PendingAssessment]
-    assessment_mode: str
     final_barrier_timeout_seconds: float
     include_debug: bool
     generated_session_opening_enabled: bool
@@ -68,14 +65,6 @@ class RunHandle:
     @property
     def _runs(self) -> dict[str, RunRecord]:
         return self._ctx.runs
-
-    @property
-    def _pending_assessments(self) -> dict[str, PendingAssessment]:
-        return self._ctx.pending_assessments
-
-    @property
-    def _assessment_mode(self) -> str:
-        return self._ctx.assessment_mode
 
     @property
     def _final_barrier_timeout_seconds(self) -> float:

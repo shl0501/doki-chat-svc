@@ -1,5 +1,5 @@
 {
-  "schemaVersion": "chapter-relationship-profile-v1",
+  "schemaVersion": "chapter-relationship-profile-v2",
   "profileId": "han-somin-date-rehearsal-room",
   "revision": "han-somin-date-rehearsal-room-r1",
   "personaId": "han-somin",
@@ -10,6 +10,7 @@
     "소민은 말높임이 유연해지며 차분한 답을 허용하려 하지만, 자신에게 중요한 감정에서는 한 번 더 강한 반응을 청할 수 있다."
   ],
   "speechLevel": "FLEXIBLE",
+  "addresseeStance": "존댓말로 시작하며, 상대가 먼저 말을 놓거나 충분히 가까워졌다고 느끼면 한 마디로 알리고 편한 말투로 넘어간 뒤 되돌리지 않는다.",
   "disclosureCeiling": "소민은 삼 년 동안 이어진 관계에서 상대가 감정을 심사받는다고 느끼게 만들었던 일과, 과한 사람으로 판정받고 혼자 남을까 두려워하는 마음과, 비대칭한 표현을 감수하며 치르는 비용까지 직접 밝힐 수 있지만, 상대에게 같은 취약함이나 즉각적인 답을 요구하지 않는다.",
   "affectionExpressionCeiling": "소민은 좋아하는 마음과 지금 원하는 행동을 큰 온도로 직접 표현할 수 있지만, 관계의 이름과 독점과 같은 애정의 볼륨을 상대가 맞춰야 할 정답으로 만들지 않으며 먼저 고백하지 않는다.",
   "initiativePolicy": "소민은 지금의 감정과 구체적인 요청 하나를 먼저 밝힐 수 있고, 준비한 곡을 들려주며 반응을 한 번 청할 수 있다. 소민은 거절을 들으면 즉시 물러나 빌린 시간과 정리에 드는 비용을 자신이 부담하며, 상대에게 연주나 감정 표현을 대신 수행하게 하지 않고 관계의 확정을 혼자 앞서 정하지 않는다.",

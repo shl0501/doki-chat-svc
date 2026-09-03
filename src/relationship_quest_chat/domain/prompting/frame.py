@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from collections.abc import Mapping
 from typing import Any
 
 PROMPT_FRAME_SCHEMA_VERSION = "prompt-frame-v1"
@@ -61,6 +62,9 @@ _CHARACTER_CONTEXT_FIELDS = frozenset(
         "activityCandidate",
     }
 )
+_CHARACTER_CONTEXT_OPTIONAL = frozenset({"speechLevelBlocks"})
+# 청자 대우법 블록은 profile의 speechLevel 값별로 정확히 하나씩 존재해야 한다.
+SPEECH_LEVEL_BLOCK_KEYS = ("POLITE_KOREAN", "FLEXIBLE", "CASUAL_KOREAN")
 # persona 섹션의 순서는 코드(modular_frames.render_fixed_persona_v5)가 정하고, 각 섹션의
 # 라벨·문구는 frame이 준다. 키 집합은 정확히 일치해야 한다(섹션 누락·추가는 코드 변경).
 PERSONA_SECTION_KEYS = (
@@ -106,6 +110,7 @@ _RELATIONSHIP_PROFILE_PLACEHOLDERS = frozenset(
         "affection_expression_ceiling",
         "initiative_policy",
         "expression_delta",
+        "speech_level_block",
     }
 )
 _BEHAVIOR_LOOP_PLACEHOLDERS = frozenset(
@@ -178,6 +183,13 @@ PLACEHOLDERS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
             frozenset({"items"}),
         )
         for key in PERSONA_SECTION_KEYS
+    },
+    **{
+        f"context.characterContext.speechLevelBlocks.{key}": (
+            frozenset({"character_name", "addressee_stance"}),
+            frozenset({"character_name", "addressee_stance"}),
+        )
+        for key in SPEECH_LEVEL_BLOCK_KEYS
     },
     "context.characterContext.relationshipProfile": (
         frozenset({"profile_id"}),
@@ -263,12 +275,21 @@ class CharacterContextFrame:
     scene_boundaries: str
     activity_candidates: str
     activity_candidate: str
+    speech_level_blocks: Mapping[str, str] | None = None
 
     def persona_section(self, key: str) -> str:
         try:
             return dict(self.persona_sections)[key]
         except KeyError as exc:
             raise PromptFrameError(f"no persona section template: {key}") from exc
+
+    def speech_level_block(self, value: str) -> str:
+        if self.speech_level_blocks is None:
+            raise PromptFrameError("frame has no speechLevelBlocks")
+        try:
+            return self.speech_level_blocks[value]
+        except KeyError as exc:
+            raise PromptFrameError(f"no speech level block for: {value}") from exc
 
 
 # 2026-09-02 이전에 modular_frames.py에 하드코딩돼 있던 문구. context.characterContext가
@@ -520,7 +541,7 @@ def parse_prompt_frame(key: str, payload: dict[str, Any], digest: str) -> Prompt
 def _parse_character_context(value: object) -> CharacterContextFrame:
     path = "context.characterContext"
     payload = _object(value, path)
-    _exact(payload, _CHARACTER_CONTEXT_FIELDS, path)
+    _exact_with_optional(payload, _CHARACTER_CONTEXT_FIELDS, _CHARACTER_CONTEXT_OPTIONAL, path)
     sections = _object(payload["personaSections"], f"{path}.personaSections")
     if set(sections) != set(PERSONA_SECTION_KEYS):
         raise PromptFrameError(
@@ -531,13 +552,40 @@ def _parse_character_context(value: object) -> CharacterContextFrame:
     def field(name: str) -> str:
         return _validated_text(payload[name], f"{path}.{name}")
 
+    speech_level_blocks: dict[str, str] | None = None
+    if "speechLevelBlocks" in payload:
+        blocks_path = f"{path}.speechLevelBlocks"
+        blocks = _object(payload["speechLevelBlocks"], blocks_path)
+        if set(blocks) != set(SPEECH_LEVEL_BLOCK_KEYS):
+            raise PromptFrameError(
+                f"{blocks_path} must cover exactly {sorted(SPEECH_LEVEL_BLOCK_KEYS)}; "
+                f"got {sorted(blocks)}"
+            )
+        speech_level_blocks = {
+            key: _validated_text(blocks[key], f"{blocks_path}.{key}")
+            for key in SPEECH_LEVEL_BLOCK_KEYS
+        }
+
+    relationship_profile = field("relationshipProfile")
+    profile_names = set(_PLACEHOLDER.findall(relationship_profile))
+    if speech_level_blocks is not None:
+        required_profile_token, forbidden_profile_token = "speech_level_block", "speech_level"
+    else:
+        required_profile_token, forbidden_profile_token = "speech_level", "speech_level_block"
+    if required_profile_token not in profile_names or forbidden_profile_token in profile_names:
+        raise PromptFrameError(
+            f"{path}.relationshipProfile must use {{{required_profile_token}}} "
+            f"(not {{{forbidden_profile_token}}}) when speechLevelBlocks is "
+            f"{'present' if speech_level_blocks is not None else 'absent'}"
+        )
+
     return CharacterContextFrame(
         persona_header=field("personaHeader"),
         persona_sections=tuple(
             (key, _validated_text(sections[key], f"{path}.personaSections.{key}"))
             for key in PERSONA_SECTION_KEYS
         ),
-        relationship_profile=field("relationshipProfile"),
+        relationship_profile=relationship_profile,
         chapter_start_relationship=field("chapterStartRelationship"),
         enabled_behavior_loops=field("enabledBehaviorLoops"),
         behavior_loop=field("behaviorLoop"),
@@ -547,6 +595,7 @@ def _parse_character_context(value: object) -> CharacterContextFrame:
         scene_boundaries=field("sceneBoundaries"),
         activity_candidates=field("activityCandidates"),
         activity_candidate=field("activityCandidate"),
+        speech_level_blocks=speech_level_blocks,
     )
 
 
@@ -626,6 +675,7 @@ __all__ = [
     "PromptFrame",
     "PromptFrameError",
     "RepairFrame",
+    "SPEECH_LEVEL_BLOCK_KEYS",
     "UserFinalMessageFrame",
     "WriterFrame",
     "parse_prompt_frame",

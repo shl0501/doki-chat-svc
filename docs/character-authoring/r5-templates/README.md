@@ -75,14 +75,15 @@ pin이 어긋나면 스키마 검증은 통과하지만 런타임 첫 메시지�
 | 파일 종류 | 이 팩이 소유하는 필드 | 다른 정본을 참조하는 필드 |
 |---|---|---|
 | persona | `personaId`, `revision`, 이름·identity·canon·psyche·loop·expression·life material | 없음 |
-| relationship profile | `profileId`, `revision`, `personaId`, `chapterId`, 단계별 posture·상한·loop 선택·modifier·expression delta | persona의 loop ID |
+| relationship profile | `profileId`, `revision`, `personaId`, `chapterId`, 단계별 posture·청자 대우법(`addresseeStance`)·상한·loop 선택·modifier·expression delta | persona의 loop ID |
 | chapter asset | `chapterAssetId`, `chapterId`, `sceneFacts`, `relationshipCanon`, `activityCandidates` | 없음 |
 | chapter definition | `chapterRevision`, `chapterId`, display, scene/asset pin, runtime stage·state·beat·terminal·gate·completion | 공유 activity와 `splitPromptBundleRevision` |
 | quest | `questRevision`, `characterId`, display, `personaRevision`, 순서가 있는 세 chapter/profile binding | 같은 팩의 persona·profile·definition revision |
 
 split prompt bundle, prompt frame, model config는 캐릭터 팩이 복사하거나 소유하지 않는 **공유
-참조**다. 현행 세 definition이 고른 bundle은 모두 `split-frame-r5-v10`과 다음 role model pin을
-해소한다.
+참조**다. 현행 세 definition이 고른 bundle은 `first-meeting-generic-r5-v13`,
+`first-date-musical-r5-v12`, `some-date-yajang-r5-v12`이며 모두 `split-frame-r5-v12`와 다음
+role model pin을 해소한다.
 
 ```text
 dialogue-gemini-3-6-flash-native-minimal-v1
@@ -134,7 +135,11 @@ profile, bundle에는 결과 규칙만 자연어로 옮긴다.
 
 - `speechLevel`은 문장 끝뿐 아니라 감탄, 인용, 혼잣말, 자기진술과 호칭까지 적용한다.
 - 관계 단계 상승만으로 말높임을 바꾸지 않는다. `FLEXIBLE`은 실제 전환 조건이 있을 때만 사용한다.
+- 기본 배치는 1챕터 `POLITE_KOREAN`, 2챕터 `FLEXIBLE`, 3챕터 `CASUAL_KOREAN`이다. `FLEXIBLE`은 존댓말로 시작해 한 번만 편한 말투로 넘어가고 되돌리지 않는다. 3챕터는 이미 말이 편해진 상태로 시작한다.
 - 말높임이 성격 원형의 불변값이면 세 profile과 모든 후속 bundle에서 같은 값으로 고정한다.
+- 청자 대우법의 값(`speechLevel`)과 조건(`addresseeStance`)은 profile이 소유한다. 공유 프레임은
+  `speechLevelBlocks`로 값별 문단을 소유하고, 렌더 시 현재 값의 블록에 profile의
+  `addresseeStance`를 주입한다. bundle contract에 같은 대우법을 반복하지 않는다.
 - 사용자의 호칭을 교정할 때 문제가 된 존칭을 그대로 인용하지 않는다. 반말 캐릭터라면
   `박세라 씨 말고 세라`보다 `세라라고 불러`처럼 쓴다.
 

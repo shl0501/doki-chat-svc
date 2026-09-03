@@ -104,8 +104,11 @@ def _v9_compiler(
 
 
 def _active_v9_compiler(content):
-    bundle = replace(content.prompt_bundle, frame_revision="split-frame-r5-v10")
-    return compiler_for_bundle(bundle, _v9_frame(), chapter_definition=content.definition)
+    return compiler_for_bundle(
+        content.prompt_bundle,
+        content.prompt_frame,
+        chapter_definition=content.definition,
+    )
 
 
 def _opening_input(
@@ -182,7 +185,7 @@ def test_opening_prompt_input_rejects_blank_chapter_scene_and_name() -> None:
 def test_compile_opening_omits_inworld_current_user_and_user_trigger_blocks() -> None:
     content = chapter_content(ACTIVE_CHARACTER_UID, ACTIVE_CH2_UID)
     contract = content.contract
-    frame = _v9_frame()
+    frame = content.prompt_frame
     compiled = _active_v9_compiler(content).compile_opening(
         persona=_active_r5(),
         relationship_profile=_active_profile(content),
@@ -209,6 +212,7 @@ def test_compile_opening_omits_inworld_current_user_and_user_trigger_blocks() ->
     )
     assert rendered in compiled.messages[-1].content
     assert compiled.messages[-1].content == ("[CURRENT_BEAT / WRITE_SESSION_OPENING]\n" + rendered)
+    assert "청자 대우법은 관계 프로파일의 지시를 따르고" in compiled.messages[-1].content
     user_contents = [
         message.content for message in compiled.messages if message.role is ChatRole.USER
     ]

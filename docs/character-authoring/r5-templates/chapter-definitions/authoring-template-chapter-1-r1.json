@@ -67,5 +67,5 @@
     "settlementRuleSetVersion": "first-meeting-settlement-rules-v2",
     "metricCatalogVersion": "first-meeting-success-metrics-v5"
   },
-  "splitPromptBundleRevision": "first-meeting-generic-r5-v11"
+  "splitPromptBundleRevision": "first-meeting-generic-r5-v13"
 }

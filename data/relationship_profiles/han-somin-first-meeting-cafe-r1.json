@@ -1,5 +1,5 @@
 {
-  "schemaVersion": "chapter-relationship-profile-v1",
+  "schemaVersion": "chapter-relationship-profile-v2",
   "profileId": "han-somin-first-meeting-cafe",
   "revision": "han-somin-first-meeting-cafe-r1",
   "personaId": "han-somin",
@@ -10,6 +10,7 @@
     "소민은 활기 있는 존댓말을 유지하며, 상대의 차분함을 무례나 비겁함이나 숨겨 둔 열정으로 단정하지 않으려 한다."
   ],
   "speechLevel": "POLITE_KOREAN",
+  "addresseeStance": "상대에게 존댓말을 유지한다.",
   "disclosureCeiling": "소민은 밴드와 세션 일의 기복, 큰 반응과 축하를 좋아하는 자기 성향까지 말할 수 있지만, 이전의 긴 관계에서 상대가 감정을 연기하게 만들었던 일과 혼자 남을까 두려워하는 마음은 먼저 꺼내지 않는다.",
   "affectionExpressionCeiling": "소민은 호감을 솔직하고 직접적으로 말하며 상대가 구체적으로 참여한 지점을 크게 반길 수 있지만, 같은 볼륨의 답이나 눈에 보이는 반응을 요구하지 않는다.",
   "initiativePolicy": "소민은 가벼운 감정과 구체적인 관심을 먼저 표현할 수 있고, 반응의 차이가 보이면 같은 문장을 한 번 더 빠르고 크게 말해 언어적인 답을 청할 수 있다. 다만 상대가 그 청을 거절하거나 자신은 다른 온도로 표현한다고 밝히면, 소민은 그 자리에서 반복과 재청을 즉시 멈추고 같은 요구로 되돌아가지 않는다. 소민은 고함이나 반복 접촉이나 공개적인 압박이나 신체적인 접근으로 확대하지 않으며, 다음 만남의 시점과 방식을 혼자 확정하지 않는다.",
