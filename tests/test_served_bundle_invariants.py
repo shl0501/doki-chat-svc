@@ -83,9 +83,9 @@ def test_served_bundle_invariants(character_uid: UUID, chapter_uid: UUID) -> Non
     assert bundle.assessor_vocabulary == "v3"
     expected_rule_set_version = RULE_SET_VERSION_BY_ASSESSOR_VOCABULARY["v3"]
     assert bundle.assessment.relationship_rule_set_version == expected_rule_set_version
-    # r5-v2 승격 이후로는 값이 고정이 아니다(박세라는 r6 계열로 올라갔다) — `bump --frame`이 assessor promptVersion을
-    # 다음 revision으로 밀 수 있으므로(한 이름 = 한 wire), "r5-v2 이상으로 승격됐다"는
-    # 의도만 고정한다.
+    # r5-v2 승격 이후로는 값이 고정이 아니다(박세라는 r6 계열로 올라갔다) —
+    # `bump --frame`이 assessor promptVersion을 다음 revision으로 밀 수 있으므로
+    # (한 이름 = 한 wire), "r5-v2 이상으로 승격됐다"는 의도만 고정한다.
     assert re.fullmatch(r".*-turn-assessor-r[56]-v\d+", bundle.assessment.prompt_version)
     assert bundle.assessment.response_schema_version == "turn-assessment-v1"
     # 이유 코드의 SSOT는 실제로 발행되는 wire다. 행렬을 렌더하는 헬퍼를 테스트가
