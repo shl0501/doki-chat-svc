@@ -90,7 +90,8 @@ Track B 상태나 UI를 이유로 publish/verify를 복제하거나 Track A safe
 
 ## Aggregate baseline canary 리셋
 
-현재 direct cutover는 squashed `0001_initial_schema` baseline만 지원한다. legacy migration DB를
+현재 direct cutover는 squashed baseline `0001_initial_schema`와 그 위 head `0002_free_chat`만
+지원한다. legacy migration DB를
 번호별로 이어 올리지 않는다. 승인된 canary에 한해 배포 **앞에** 한 번 리셋하고, 이미 현재
 baseline과 Aggregate invariants를 만족하는 DB면 이 절은 건너뛴다.
 
@@ -450,7 +451,8 @@ immutable Character/Chapter/Generation Profile version을 membership으로 묶�
 기존 run은 `runtime.run_content_snapshots`를 계속 쓴다. stale-head conflict나 ambiguous `PENDING` 재시도 절차는
 [private Admin content API guide](../deployment/chat-svc-admin-content-api.md)를 따른다.
 
-현재 schema 복구는 `0001_initial_schema`와 호환되는 recovery point만 대상으로 한다. legacy
+현재 schema 복구는 baseline `0001_initial_schema`/head `0002_free_chat`와 호환되는 recovery
+point만 대상으로 한다. legacy
 번호별 migration backup을 current image에 붙이거나 revision row를 바꾸지 않는다. migration
 downgrade는 이 경로에서도 rollback 수단이 아니다.
 
