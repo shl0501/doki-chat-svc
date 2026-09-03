@@ -41,7 +41,7 @@ POST /v1/me/characters/{characterUid}/chapters/{chapterUid}/session
 GET  /v1/runs/{runId}
 POST /v1/runs/{runId}/opening:stream → 200 SSE (turnNo 0)
 POST /v1/runs/{runId}/messages:stream → 200 SSE
-  accepted → draft_delta* → sentence/audio/video → output_ready|failed
+  accepted → draft_delta* → draft_reset? → sentence* → output_ready|failed
 POST /v1/runs/{runId}/messages    → 202
 GET  /v1/runs/{runId}/events      + Last-Event-ID
 POST /v1/runs/{runId}/finalize    → synchronous Turn result
@@ -181,7 +181,7 @@ actually has one, which today means a run completed through the older proposal p
 | `GET` | `/ready` | `200 {"status":"ok"}` | DB 연결, Alembic `0001_initial_schema` baseline/head, 그리고 현재 release의 비어 있지 않은 `release_characters`·`release_chapters` membership. Git `data/`를 읽거나 provider를 호출하지 않는다. |
 
 `/ready` returns `503 NOT_READY` with `retryable: true` when any readiness dependency is unavailable.
-Model credential과 provider 연결 설정은 assessment/generation/presentation **worker dependency
+Model credential과 provider 연결 설정은 assessment/generation **worker dependency
 checks**가 소유한다. 그것들은 API `/ready` 조건이 아니다.
 
 ## 4. Catalog and journey endpoints
@@ -393,8 +393,8 @@ data: {"generationJobId":"gen_open_01","runId":"run_01","turnNo":0,"attempt":1,"
 `source` is exactly `generated | fallback | pinned`. Generated text that passes output safety uses
 `generated`; deterministic safety/provider fallback uses `fallback`; an existing line or the OFF
 kill switch uses `pinned`. Old fixed-opening runs replay without a provider call. A pinned run's
-first opening request may enqueue presentation when it supplies `ttsClientId`; later retries or a
-different key replay the one turn-zero singleton and do not create a second TTS presentation.
+first opening request may dispatch voice after a new commit when it supplies `ttsClientId`; later
+retries or a different key replay the one turn-zero singleton and do not speak again.
 
 Turn 0 never consumes the ordinary turn budget and never creates an assessment job. If no opening
 request has started, an ordinary message is allowed during this rollout. Once its first ordinary
@@ -425,11 +425,14 @@ reuse it for every retry of the same turn. Missing, null, or blank values are HT
 LLM, TTS, or media output and never returns dialogue.
 
 `ttsClientId` is optional: the app's voice-channel id on the streaming gateway, 1–128 characters after trim.
-chat-svc does not interpret it; the generation worker forwards it to tts-svc (voice-service) as the
-`{client_id}` path segment of its utterance-delivery route and speaks each committed sentence on that
-channel in order. A blank string is `422` (same rule as `clientMessageId`); omit the
-field or send `null` for a caption-only turn (every `audioRef` is then `null`). A retry of the same
-`clientMessageId` keeps the first accepted `ttsClientId` and ignores a different value.
+chat-svc does not interpret it; after text commit it forwards the id to tts-svc (voice-service) as the
+`{client_id}` path segment of its utterance-delivery route and speaks the committed dialogue on that
+channel. Audio arrives through the streaming gateway; it is not a URL and not fetchable via SSE.
+The internal acceptance marker is `tts:<idempotencyKey>` and is not an SSE event.
+`RQC_TTS_DISPATCH_MODE=sentence` (default) speaks one request per committed sentence;
+`utterance` joins the whole committed dialogue into a single request after commit. A blank string is
+`422` (same rule as `clientMessageId`); omit the field or send `null` for a caption-only turn.
+A retry of the same `clientMessageId` keeps the first accepted `ttsClientId` and ignores a different value.
 
 ```json
 { "runId": "run_01", "generationJobId": "gen_01", "status": "GENERATING" }
@@ -535,7 +538,7 @@ draft를 무조건 교체한다. draft-aware client는 같은 text를 `sentence`
 
 client disconnect는 generation cancellation이 아니다. POST stream이 끊기면 draft는 replay하지 않고
 `GET /v1/runs/{runId}/events`에 마지막 숫자형 durable `id`를 `Last-Event-ID`로 보내 durable
-`sentence`, `audio`, `video`, `output_ready`, `failed`를 복구한다. durable `id`를 아직 받지 못했으면
+`sentence`, `output_ready`, `failed`를 복구한다. durable `id`를 아직 받지 못했으면
 header를 생략한다. 이미 terminal event를 받았다면 resubscribe하지 않고 Run DTO와 같은 `clientMessageId`로
 reconcile한다.
 
@@ -559,7 +562,8 @@ actually stored.
 
 Long Platform timeouts apply to `POST /finalize`, `POST /messages:stream`, and `GET /events`, not to the
 compatibility `POST /messages` (that call returns 202 quickly). The two budgets are different in kind.
-`POST /messages:stream` and `GET /events` must cover provider work plus TTS/VOD presentation completion.
+`POST /messages:stream` covers provider work through text terminal. `GET /events` recovers durable
+text events; voice is dispatched after commit on the streaming-gateway channel and is not an SSE event.
 `POST /finalize` must cover **only** the assessment barrier — the wait for outstanding assessment jobs to
 reach the settlement cutoff, which chat-svc itself bounds and answers with `503 FINAL_BARRIER_TIMEOUT`. It
 calls no provider, dispatches no voice, and renders no media, so no provider, TTS, VOD, or finalization
@@ -600,33 +604,20 @@ data: {"generationJobId":"gen_01","runId":"run_01","turnNo":1,"turnOutputId":"ge
   `GENERATING` snapshot at accept time.
 - `sentence`: one committed dialogue sentence (`seq`, `segmentId`, `text`). Emitted only after
   the successful generate attempt is persisted (`TEXT_COMMITTED`) so captions match the
-  transcript. Failed generate retries leave no `sentence` events. TTS may start earlier as
-  each sentence is accepted in memory.
-- `audio`: TTS dispatch result for one sentence (`seq`, `segmentId`, `audioRef`). `audioRef` is the opaque
-  marker `tts:<idempotencyKey>` when the sentence was accepted for the app's voice channel — it is not a URL
-  and not fetchable; the audio itself arrives through the streaming gateway. `audioRef` is `null` for a
-  caption-only fallback (no `ttsClientId`, tts-svc failure, or not dispatched). It means accepted, not played.
-  With `RQC_TTS_DISPATCH_MODE=utterance` chat-svc sends the whole line in one request after commit; there
-  are still N `audio` events (one per sentence) but they all carry that one request's `audioRef` — or all
-  `null` if it failed. Clients keep distinguishing only `null` from non-null.
-- `video`: media result for the turn (`videoRef`, `presetRef`). Starts from the committed full
-  text and does not wait for every audio segment. A null `videoRef` uses `presetRef`.
-- `output_ready`: ordered `segments` and exactly one aligned `audioRefs` item per segment. A `null` audio reference
-  means the adapter renders that segment's text fallback. `videoRef` is present after media rendering; when media
-  rendering is unavailable, `videoRef` is `null` and `presetRef` supplies the static-preset fallback.
+  transcript. Failed generate retries leave no `sentence` events. Voice is dispatched after commit
+  on the streaming-gateway channel and is not an SSE event.
+- `output_ready`: ordered committed `segments`. POST and GET close after this text terminal;
+  they do not wait for voice.
 - `failed`: stable worker failure code, retryability, and a user-safe message.
 
-`videoRef` is an opaque asset reference; this contract does not fix a URL scheme or CDN. `audioRef` is opaque
-too, but in voice-channel mode it identifies an accepted utterance (`tts:<idempotencyKey>`) rather than an asset —
-clients only distinguish `null` (caption-only) from non-null (audio is coming through the channel).
 Keepalive comments are `: keepalive` (no hyphen), at most every 10 seconds.
 
-The stream stays open through incremental `sentence` / `audio` / `video` events and closes only
+The stream stays open through incremental `sentence` events and closes only
 after the latest generation job's `output_ready` or `failed`. If `Last-Event-ID` is after that latest
 terminal, the stream stays on keepalive and does not close. After you already have `output_ready` or
 `failed`, do not resubscribe; reconcile with `GET /v1/runs/{runId}` and the same `clientMessageId`.
-Do not emit SSE `error` events. Assessment is enqueued when text commits and runs on `chat-worker` in
-parallel with TTS/media.
+Do not emit SSE `error` events. Assessment is enqueued when text commits and runs on `chat-worker`
+in parallel with post-commit voice dispatch.
 
 Every event `id` is the durable event ID; reconnect with it and reconcile from `GET /v1/runs/{runId}`. Draft
 frames have no `id`; their order and gaps are determined by `draftId + seq`.
@@ -654,7 +645,8 @@ key before reconciliation.
 4. For the new stream, forward `POST /v1/runs/{runId}/messages:stream` with its JSON body and return
    `text/event-stream` bytes immediately. Disable buffering, compression/transformation, and body aggregation;
    preserve `Cache-Control: no-cache, no-transform` and `X-Accel-Buffering: no`. The upstream timeout for
-   `POST /messages:stream` and `GET /events` must cover provider timeout plus TTS/VOD presentation. The
+   `POST /messages:stream` must cover provider generation through text terminal. `GET /events` recovers
+   durable text events only. The
    upstream timeout for `POST /finalize` must cover the assessment barrier only; that route calls no provider
    and dispatches no voice, so it needs no provider, TTS/VOD, or finalization buffer. The compatibility
    `POST /messages` remains a short 202.

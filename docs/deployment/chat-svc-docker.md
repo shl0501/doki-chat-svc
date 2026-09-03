@@ -1,8 +1,8 @@
 # chat-svc Docker deployment
 
 chat-svc는 Platform API 뒤에서만 호출되는 내부 서비스다. 하나의 immutable image를 빌드해
-public API, private Admin API, assessment worker, generation worker, presentation worker,
-terminal-delivery worker, migration job, Admin grant job, content publish job 아홉 역할로 실행한다. 운영 DB는 Platform DB와 분리된 외부 PostgreSQL이어야 하며
+public API, private Admin API, assessment worker, generation worker,
+terminal-delivery worker, migration job, Admin grant job, content publish job 여덟 역할로 실행한다. 운영 DB는 Platform DB와 분리된 외부 PostgreSQL이어야 하며
 `compose.yaml`은 PostgreSQL을 생성하지 않는다.
 
 ## 이미지 계약
@@ -18,7 +18,7 @@ docker build \
 
 Python과 uv base image는 patch와 digest로 고정된다. 런타임은 UID/GID `10001`, read-only root,
 `/tmp` tmpfs를 전제로 하며 source, Alembic migration, `alembic.ini`, publish용 `data/`만 포함한다.
-public API / private Admin API / assessment-worker / generation-worker / presentation-worker / terminal-delivery-worker / migrate / Admin grant / content 아홉
+public API / private Admin API / assessment-worker / generation-worker / terminal-delivery-worker / migrate / Admin grant / content 여덟
 역할은 반드시 같은 image digest를 사용한다. 배포와 rollback에는 `latest`가 아니라 registry
 digest를 기록한다.
 
@@ -30,7 +30,6 @@ relationship-quest-admin-api
 relationship-quest-admin-grant
 relationship-quest-assessment-worker [--once|--check]
 relationship-quest-generation-worker [--once|--check]
-relationship-quest-presentation-worker [--once|--check]
 relationship-quest-terminal-delivery-worker [--once|--check]
 alembic upgrade head
 relationship-quest-content publish
@@ -91,7 +90,7 @@ Compose에는 기존 non-beta 통합을 위한 `RQC_TTS_DISPATCH_MODE`(`sentence
 ### Draft streaming의 PostgreSQL NOTIFY 계약
 
 신규 `POST /v1/runs/{runId}/messages:stream`의 draft data plane은 현재 PostgreSQL
-`LISTEN/NOTIFY`를 사용한다. 확정 상태와 최종 결과의 `accepted`, `sentence`, `audio`, `video`,
+`LISTEN/NOTIFY`를 사용한다. 확정 상태와 최종 결과의 `accepted`, `sentence`,
 `output_ready`, `failed`는 기존 durable generation event 저장소를 계속 사용하고,
 `draft_delta`와 `draft_reset`은 DB row로 INSERT하지 않는다.
 
@@ -112,10 +111,10 @@ Compose에는 기존 non-beta 통합을 위한 `RQC_TTS_DISPATCH_MODE`(`sentence
   `GET /events`는 유지한다.
 
 Proxy는 POST stream의 response buffering, compression/transformation, body aggregation을 끄고
-각 SSE frame을 즉시 flush해야 한다. upstream read/idle timeout은 provider timeout뿐 아니라
-TTS/VOD presentation과 `output_ready` 또는 `failed` 전달까지 포함하는 기존 장기 GET SSE 정책을
-사용한다. `: keepalive`는 최대 10초 간격으로 전송되므로 proxy idle timeout은 이 keepalive와 전체
-generation 시간을 허용해야 한다.
+각 SSE frame을 즉시 flush해야 한다. upstream read/idle timeout은 provider generation부터
+`output_ready` 또는 `failed` text terminal 전달까지 포함한다. GET `/events`는 durable text
+event 복구 route다. `: keepalive`는 최대 10초 간격으로 전송되므로 proxy idle timeout은 이
+keepalive와 전체 generation 시간을 허용해야 한다.
 
 ## 내부 콘텐츠 제어 API
 
@@ -166,7 +165,7 @@ config에서 누락을 거부하므로 빈 값으로 서비스가 시작되지�
 docker network inspect platform-chat >/dev/null
 docker compose config --quiet
 docker compose up -d chat-admin-api
-docker compose up -d chat-api chat-worker chat-generation-worker chat-presentation-worker chat-terminal-delivery-worker
+docker compose up -d chat-api chat-worker chat-generation-worker chat-terminal-delivery-worker
 ```
 
 의존 순서는 Compose condition으로 고정된다.
@@ -175,7 +174,7 @@ docker compose up -d chat-api chat-worker chat-generation-worker chat-presentati
 chat-migrate(success)
   +-> chat-admin-grant(success) -> read-only artifact mount -> chat-admin-api
   +-> chat-content-publish(publish && verify success)
-      -> chat-api / chat-worker / chat-generation-worker / chat-presentation-worker / chat-terminal-delivery-worker
+      -> chat-api / chat-worker / chat-generation-worker / chat-terminal-delivery-worker
 ```
 
 API/worker startup에서 migration이나 publish를 실행하면 안 된다. 여러 replica가 동시에 DDL 또는

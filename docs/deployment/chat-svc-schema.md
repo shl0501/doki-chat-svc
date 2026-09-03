@@ -97,6 +97,9 @@ final_proposals, settlements, assessment_jobs, generation_jobs,
 presentation_jobs, turn_outputs, generation_events, terminal_delivery_jobs
 ```
 
+`presentation_jobs`와 `turn_outputs`는 이번 릴리스 코드가 더 이상 읽고 쓰지 않는다. 테이블은
+스키마에 남겨 한 릴리스를 유지한 뒤, 다음 릴리스에서 별도 migration으로 drop한다.
+
 UID와 playthrough index signature는 다음과 같다.
 
 ```text

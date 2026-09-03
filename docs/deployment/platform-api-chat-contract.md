@@ -10,16 +10,16 @@ be persisted, logged as text, assessed, spoken, or rendered.
 Admission errors happen before SSE 200 and preserve `Retry-After: 1` for
 `GENERATION_CAPACITY_EXCEEDED`, `GENERATION_IN_PROGRESS`, and `ASSESSMENT_BACKLOG`.
 `IDEMPOTENCY_KEY_REUSED` and `TURN_SUPERSEDED` are non-retryable. `output_ready` closes POST after
-the atomic text commit; presentation audio/video may appear later through GET, and `turn_outputs`
-may be absent at text terminal. Worker mode remains the default rollback switch; inline production
-activation and load-capacity claims are outside this phase.
+the atomic text commit. 확정 텍스트는 커밋 직후 voice-service로 발화되고, 음성은 streaming-gateway
+회선으로 앱에 직접 전달된다. SSE carries text events only. Worker mode remains the default rollback
+switch; inline production activation and load-capacity claims are outside this phase.
 
 `GENERATION_EXECUTION_MODE=worker` is the default; inline is off by default.
 
 inline POST sequence:
 accepted → draft_delta* → draft_reset? → sentence* → output_ready | failed
 POST closes immediately after output_ready or failed.
-audio/video are later presentation events available through GET; they never precede output_ready.
+voice is dispatched to the gateway right after commit; SSE carries text events only
 
 Before commit, disconnect cancels and closes the provider stream and records CLIENT_DISCONNECTED with retryable=true; no dialogue, assessment job, or presentation job is committed.
 After the atomic READY/output_ready commit, committed success wins the cleanup race and is replayed; cleanup must not overwrite it with CLIENT_DISCONNECTED.
@@ -35,7 +35,6 @@ draft_reset   {generationJobId,turnNo,attempt,discardedDraftId,reasonCode}
 sentence      {generationJobId,runId,turnNo,attempt,segment}
 output_ready  {generationJobId,runId,turnNo,attempt,segments}
 failed        {generationJobId,runId,turnNo,attempt,errorCode,retryable}
-audio/video   {generationJobId,runId,turnNo,attempt,presentation payload}
 ```
 
 Provider timeout, transport, 429, and 5xx failures are retryable. Permanent request/configuration,
@@ -44,9 +43,8 @@ refusal, invalid-output, and policy failures are not. POST closes at current-att
 or used to close a retry.
 The stable public provider codes are retryable `PROVIDER_TIMEOUT`, `PROVIDER_RATE_LIMITED`, and
 `PROVIDER_UNAVAILABLE`, plus permanent `PROVIDER_UNCONFIGURED`,
-`PROVIDER_REQUEST_REJECTED`, and `DIALOGUE_RESPONSE_INVALID`. Presentation retries transient
-transport/429/5xx failures with bounded backoff. Other 4xx/configuration failures do not retry;
-voice falls back to null audio and media falls back to the committed static preset.
+`PROVIDER_REQUEST_REJECTED`, and `DIALOGUE_RESPONSE_INVALID`. Voice dispatch is best-effort after
+commit: failures are logged and never change the text terminal.
 
 ```text
 PROVIDER_UNCONFIGURED retryable=false
@@ -66,16 +64,15 @@ RQC_INLINE_GENERATION_MAX_IN_FLIGHT=8
 RQC_INLINE_GENERATION_MAX_WAITERS=16
 RQC_INLINE_GENERATION_WAIT_TIMEOUT_SECONDS=0.25
 RQC_INLINE_DB_MAX_CONCURRENCY=8
-RQC_PRESENTATION_LIVE_CHANNEL_TTL_SECONDS=30
+RQC_VOICE_LIVE_CHANNEL_TTL_SECONDS=30
 ```
 
-The generation/provider lease must be longer than the provider deadline. Presentation retries use
-the bounded worker attempt/backoff settings, renew their lease during downstream calls, and use
-stable TTS/video idempotency keys. Operations expose mode counts, retryable generation failures,
-assessment/presentation queue depth and age, and process-local inline active/waiter/rejection
-counters without message or generated text. Rollback changes only new attempts to `worker`; keep the
-generation worker, draft listener/publisher, durable GET replay, and
-`chat-presentation-worker` running.
+The generation/provider lease must be longer than the provider deadline. Voice live-channel
+dispatch uses `RQC_VOICE_LIVE_CHANNEL_TTL_SECONDS` (default 30) so a closed call is not retried
+for long. Operations expose mode counts, retryable generation failures, assessment queue depth
+and age, and process-local inline active/waiter/rejection counters without message or generated
+text. Rollback changes only new attempts to `worker`; keep the generation worker, draft
+listener/publisher, and durable GET replay running.
 The explicit `assessmentBacklogDepth` count includes every assessment job whose status is not
 `DONE`, including leased `RUNNING` jobs.
 
@@ -195,8 +192,9 @@ finalize의 `clientActionId` 역시 logical retry 동안 같은 값을 써야 �
 
 `POST /messages`와 `POST /finalize`의 `ttsClientId`(optional)는 앱이 스트리밍 게이트웨이에 연 음성 채널
 id다. Platform은 검증 없이 pass-through 한다(그대로 전달). chat-svc가 tts-svc에 넘겨 캐릭터 대사가 그
-채널로 문장 단위로 발송되고, SSE `audio.audioRef`는 URL이 아니라 `tts:<idempotencyKey>` 수락 표시다.
-이 값은 **capability**다 — 채널 id를 아는 쪽이 그 채널로 소리를 낼 수 있고, Platform도 chat-svc도
+채널로 커밋 직후 발송된다. 음성은 streaming-gateway 회선으로 앱에 직접 도착하며 SSE `audio`/`video`
+event는 없다. 발화 수락 표시 `tts:<idempotencyKey>`는 URL이 아니다. 이 값은 **capability**다 — 채널
+id를 아는 쪽이 그 채널로 소리를 낼 수 있고, Platform도 chat-svc도
 사용자↔채널 소유 관계를 모른다. 따라서 로그·에러 응답·클라이언트 공유 화면에 남기지 말고 다른
 사용자에게 노출하지 않는다. 소유자 확인(발급한 채널이 인증된 사용자의 것인지)은 tts-svc/GW의 몫이다.
 
@@ -245,13 +243,10 @@ comment를 즉시 flush하며 `Cache-Control: no-cache, no-transform`과 `X-Acce
 기존 `POST /v1/runs/{runId}/messages`는 JSON `202` compatibility route로 유지한다. 기존 client는
 그 POST에 SSE `Accept` header를 붙이지 않고, 다음 GET SSE에 연결한다.
 
-Inline POST ordering is the inline POST sequence above. It never waits for presentation.
-`GET /v1/runs/{runId}/events` remains the durable recovery and later-presentation replay route.
+Inline POST ordering is the inline POST sequence above. Voice is dispatched after commit;
+SSE carries text events only.
+`GET /v1/runs/{runId}/events` remains the durable text-event recovery route.
 Both streaming routes relay `: keepalive` comments without treating them as business events.
-
-Worker rollback sequence (legacy GET presentation timing):
-sentence* → audio* → video? → output_ready | failed
-This worker-only sequence is not the inline POST ordering contract.
 
 스트림 시작 후 error 이벤트는 보내지 않는다. 이미 `output_ready`/`failed`를 본 뒤에는 재구독하지
 않는다. 그 이후 cursor면 durable GET stream은 keepalive로 남을 수 있다.

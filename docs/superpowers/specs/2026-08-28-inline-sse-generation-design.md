@@ -212,6 +212,8 @@ chat-svc process-local admission만으로는 fleet 전체 provider quota를 정�
 
 ### 6.4 Background workers
 
+> 2026-09-03: presentation 단계는 제거되었다. 커밋 직후 in-process 발화로 대체. docs/superpowers/plans/2026-09-03-remove-presentation-worker.md 참조.
+
 - generation worker는 execution_mode=worker인 job만 claim한다.
 - assessment worker는 기존 durable assessment_jobs를 처리한다.
 - presentation worker는 확정 text 이후 TTS와 video 작업을 처리한다.
@@ -526,6 +528,8 @@ client_message_id를 유지하고 Retry-After 뒤 SSE POST를 다시 시도한�
 bounded concurrent로 처리하되 같은 run에는 하나의 assessment만 실행하도록 바꾼다.
 
 ## 12. Text와 presentation 분리
+
+> 2026-09-03: presentation 단계는 제거되었다. 커밋 직후 in-process 발화로 대체. docs/superpowers/plans/2026-09-03-remove-presentation-worker.md 참조.
 
 최종 text transaction은 다음 durable 작업을 함께 만든다.
 

@@ -2,8 +2,8 @@
 
 Priority: **P0 release blocker**. 이 절차와 DB 복구 절차를 검증하지 않은 image는 운영에 배포하지 않는다.
 
-아홉 프로세스 역할(public API, private Admin API, assessment worker, generation worker,
-presentation worker, terminal-delivery worker, migrate, Admin grant, content)은 항상 같은 image digest를 쓴다.
+여덟 프로세스 역할(public API, private Admin API, assessment worker, generation worker,
+terminal-delivery worker, migrate, Admin grant, content)은 항상 같은 image digest를 쓴다.
 
 ## 배포 전
 
@@ -205,8 +205,8 @@ route/hostname으로 reachable하지 않게 한다. 기존 POST /messages와 GET
    되는지 확인한다. `draft_delta`와 `draft_reset`에는 SSE `id`가 없고 durable event에는 숫자형 id가
    있어야 한다.
 5. pass condition을 충족하고 새 API와 worker가 안정된 뒤에만 Platform external traffic을 확대한다. proxy buffering, compression/
-   transformation, body aggregation이 꺼져 있고 POST stream idle timeout이 provider 및 TTS/VOD
-   presentation 완료를 허용하는지 확인한다.
+   transformation, body aggregation이 꺼져 있고 POST stream idle timeout이 provider generation과
+   text terminal(`output_ready`/`failed`) 전달을 허용하는지 확인한다.
 
 ### Gemini native dialogue streaming canary
 
@@ -415,6 +415,12 @@ safety-capable digest여야 한다. 그런 이전 digest가 없으면
 rollback 성공으로 처리하지 않는다. 현재 safety-capable digest로 roll-forward하거나 traffic을
 멈춘 채 incident 대응을 계속한다.
 
+이 릴리스가 배포되어 presentation-worker 컨테이너가 내려간 뒤의 transition window에서는,
+구 image로 rollback할 때 presentation-worker 컨테이너를 다시 올린다(구 image가 가진
+`deploy/roles.yaml`의 presentation-worker 역할 선언으로 되돌린다). 구 image의 commit은 여전히
+`presentation_jobs` outbox 항목을 기록하므로, 컨테이너를 복원하지 않으면 그 항목을 소비하는
+프로세스가 없어 구 세계의 audio/video 전달은 컨테이너가 돌아올 때까지 깨진 채로 남는다.
+
 traffic이 멈춘 상태에서 다음 순서를 지킨다.
 
 1. 현재 digest의 assessment-worker와 generation-worker 모두에 새 claim 중지를 요청하고 in-flight
@@ -429,8 +435,8 @@ traffic이 멈춘 상태에서 다음 순서를 지킨다.
    digest의 assessment-worker를 시작해 health와 replica 수를 확인한 뒤, 목표 digest의
    generation-worker를 시작해 `relationship-quest-generation-worker --check`, heartbeat, replica
    수를 확인한다. worker transition은 반드시 drain/zero와 generation fence 뒤에 일어난다.
-4. public API / private Admin API / assessment-worker / generation-worker / presentation-worker / terminal-delivery-worker /
-   migrate / Admin grant / content job 아홉 역할이 같은 검증된 safety-capable digest이고,
+4. public API / private Admin API / assessment-worker / generation-worker / terminal-delivery-worker /
+   migrate / Admin grant / content job 여덟 역할이 같은 검증된 safety-capable digest이고,
    구 digest worker가 0이며, operations snapshot에 새 failed job이 없음을 확인한 뒤에만 traffic을
    재개한다.
 

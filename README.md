@@ -5,24 +5,24 @@
 `GENERATION_EXECUTION_MODE=worker` remains the default; production inline activation is off.
 `inline` couples new normal-dialogue attempts to the POST SSE request with process-local defaults of
 8 active generations, 16 waiters, and a 250 ms wait. `output_ready` means validated text plus the
-assessment and presentation outboxes committed atomically; audio, video, and `turn_outputs` may
-arrive later through the presentation worker. Keep the generation worker and PostgreSQL draft path
+assessment outbox committed atomically. 확정 텍스트는 커밋 직후 voice-service로 발화되고, 음성은
+streaming-gateway 회선으로 앱에 직접 전달된다. Keep the generation worker and PostgreSQL draft path
 for rollback. This phase makes no load-capacity claim.
 
 Inline controls are `RQC_INLINE_GENERATION_MAX_IN_FLIGHT=8`,
 `RQC_INLINE_GENERATION_MAX_WAITERS=16`,
 `RQC_INLINE_GENERATION_WAIT_TIMEOUT_SECONDS=0.25`, and
 `RQC_INLINE_DB_MAX_CONCURRENCY=8`. `RQC_WORKER_LEASE_SECONDS` must exceed
-`RQC_PROVIDER_TIMEOUT_SECONDS`. Presentation uses the existing bounded worker attempt/backoff
-settings plus `RQC_PRESENTATION_LIVE_CHANNEL_TTL_SECONDS=30`. Activate only after the
-`0001_initial_schema` Aggregate baseline/head, worker-mode claim fencing, presentation-worker
-readiness, and focused canary checks. Roll back by
+`RQC_PROVIDER_TIMEOUT_SECONDS`. Voice live-channel dispatch uses
+`RQC_VOICE_LIVE_CHANNEL_TTL_SECONDS=30`. Activate only after the
+`0001_initial_schema` Aggregate baseline/head, worker-mode claim fencing,
+and focused canary checks. Roll back by
 setting `GENERATION_EXECUTION_MODE=worker`; already-started attempts retain their stored mode.
 Provider failures use stable codes: `PROVIDER_UNCONFIGURED` and
 `PROVIDER_REQUEST_REJECTED` are permanent; `PROVIDER_TIMEOUT`,
-`PROVIDER_RATE_LIMITED`, and `PROVIDER_UNAVAILABLE` are retryable. Presentation retries only
-transient transport/429/5xx failures; other 4xx/configuration failures use null-audio/static-preset
-fallbacks. Operations expose `assessmentBacklogDepth` as every assessment job not in `DONE`,
+`PROVIDER_RATE_LIMITED`, and `PROVIDER_UNAVAILABLE` are retryable. Voice dispatch is
+best-effort after commit and never changes the text terminal. Operations expose
+`assessmentBacklogDepth` as every assessment job not in `DONE`,
 including `RUNNING`.
 
 ```dotenv
@@ -65,7 +65,7 @@ evidence를 비동기로 쌓는다. 챕터를 닫는 호출은 `/finalize`다. �
 |---|---|---|
 | Platform / 앱 | [`docs/deployment/chat-svc-internal-api.md`](docs/deployment/chat-svc-internal-api.md), 요약 [`platform-api-chat-contract.md`](docs/deployment/platform-api-chat-contract.md) | 호출 순서, 헤더, 202 + SSE |
 | TTS / media | 아래 **TTS·media 시임** + 워커 포트 `ports/turn_output.py` | 이벤트와 갈아끼울 함수 시그니처 |
-| 배포 / SRE | [`docs/deployment/chat-svc-docker.md`](docs/deployment/chat-svc-docker.md), [`docs/runbooks/`](docs/runbooks/), 스키마 이유 [`chat-svc-schema.md`](docs/deployment/chat-svc-schema.md) | 아홉 역할, migrate → grant/Admin + publish → API/워커, 아래 **배포 판정** |
+| 배포 / SRE | [`docs/deployment/chat-svc-docker.md`](docs/deployment/chat-svc-docker.md), [`docs/runbooks/`](docs/runbooks/), 스키마 이유 [`chat-svc-schema.md`](docs/deployment/chat-svc-schema.md) | 여덟 역할, migrate → grant/Admin + publish → API/워커, 아래 **배포 판정** |
 | 콘텐츠 | 아래 **콘텐츠** | `data/` 저작, `publish`/`verify` |
 | 이 저장소 작업 | [`CLAUDE.md`](CLAUDE.md), [`docs/product/relationship-quest-character-chat-prd.md`](docs/product/relationship-quest-character-chat-prd.md) | 제품 규칙, 평가, 알려진 함정 |
 
@@ -75,7 +75,7 @@ api는 swagger 로 보면 됩니다. 그게 현행이에요.
 
 ## 프로세스
 
-이미지 하나, 역할 아홉. 운영에서는 같은 digest를 쓴다.
+이미지 하나, 역할 여덟. 운영에서는 같은 digest를 쓴다.
 
 | 역할 | 커맨드 | 하는 일 |
 |---|---|---|
@@ -86,7 +86,6 @@ api는 swagger 로 보면 됩니다. 그게 현행이에요.
 | API | `relationship-quest-chat-api` | 카탈로그·세션·202 접수·SSE replay·동기 finalize |
 | assessment-worker | `relationship-quest-assessment-worker` | `assessment_jobs` outbox |
 | generation-worker | `relationship-quest-generation-worker` | 대사 생성 → output safety → durable text events. limited beta에서는 TTS/media 제외 |
-| presentation-worker | `relationship-quest-presentation-worker` | 확정 text 이후 TTS/video side-channel과 durable presentation event 처리 |
 | terminal-delivery-worker | `relationship-quest-terminal-delivery-worker` | `terminal_delivery_jobs` outbox → Platform API 내부 endpoint로 terminal event push |
 
 운영 compose는 외부 PostgreSQL과 `platform-chat` 네트워크를 전제로 하고 API host
@@ -132,10 +131,8 @@ POST /v1/runs/{runId}/finalize    → 동기 Turn result
 - `clientMessageId`는 필수(없으면 422). 202 `status`는 `GENERATING | READY | FAILED`.
   같은 키 재요청은 같은 job의 **현재** 공개 상태다.
 - inline POST SSE: `accepted` → `draft_delta*` → `draft_reset?` → `sentence*` →
-  `output_ready` | `failed`. terminal 직후 닫고 audio/video presentation을 기다리지 않는다.
-- worker rollback의 legacy GET sequence만 `sentence* → audio* → video? → output_ready | failed`를
-  유지할 수 있다. 이 순서는 inline POST ordering이 아니다.
-  프록시는 버퍼링·압축을 끄고 `: keepalive`를 즉시 flush한다.
+  `output_ready` | `failed`. terminal 직후 닫힌다. 음성은 커밋 직후 gateway 회선으로 전달되며
+  SSE는 텍스트 event만 나른다. 프록시는 버퍼링·압축을 끄고 `: keepalive`를 즉시 flush한다.
 - `output_ready`/`failed`를 이미 봤으면 재구독하지 말고 `GET /run`으로 맞춘다.
 - `/finalize`만 동기다. 긴 타임아웃은 finalize와 `GET /events`에만 둔다.
 - **일반 채팅으로 챕터는 안 끝난다.** `POST /messages`에 신청·고백·애프터를 쳐도
@@ -192,7 +189,7 @@ bounded internal operations snapshot, restore smoke, canary/load 도구와 alert
 
 | 단계 | 상태 |
 |---|---|
-| 이미지 한 digest, 아홉 역할 | compose에 고정. `data/` 포함 |
+| 이미지 한 digest, 여덟 역할 | compose에 고정. `data/` 포함 |
 | 빈 DB → `alembic upgrade head` | `0001_initial_schema`. 손 DDL 없음 |
 | 그다음 `publish && verify` | UID-key ACTIVE Quest 5개: 이서연 `lee-seoyeon-quest-v10` · 이하은 `lee-haeun-quest-v11` · 한소민 `han-somin-quest-v11` · 박세라 `park-sera-quest-v14` · 서지안 `seo-jian-quest-v11` |
 | migration 뒤 Admin grant | 별도 Admin role에 schema/table/sequence/default privilege 부여 |
@@ -228,7 +225,7 @@ migrate + publish**가 같은 일을 한다.
    invite된 18세 이상 사용자 인증·rate limit·trusted header stripping gateway 설정,
    dedicated canary의 bounded live-provider 결과가 아직 repository evidence로 존재하지 않는다.
    없는 증거를 PASS로 간주하지 않는다.
-2. **immutable image/load evidence 없음** — clean commit에서 빌드한 digest와 아홉 역할의 digest 일치,
+2. **immutable image/load evidence 없음** — clean commit에서 빌드한 digest와 여덟 역할의 digest 일치,
    disposable deployed environment의 deterministic 20-run load timing을 배포
    기록에 남겨야 한다.
 3. **TTS/media는 beta 제외** — `RQC_TEXT_ONLY_BETA=true`가 production 필수이고
@@ -271,26 +268,22 @@ canary 한 줄: 같은 digest로 migrate → grant + publish → `/ready` → �
 ## TTS·media 시임
 
 > Limited-beta boundary: production은 `RQC_TEXT_ONLY_BETA=true`이고 `ttsClientId`를 거절한다.
-> 아래 포트/이벤트는 기존 통합 surface의 설명이지, 이 beta의 지원·검증·완료 범위가 아니다.
-> `RQC_TTS_BASE_URL`과 `RQC_VOD_BASE_URL`을 설정해 beta fence를 우회하지 않는다.
+> 아래 포트는 기존 통합 surface의 설명이지, 이 beta의 지원·검증·완료 범위가 아니다.
+> `RQC_TTS_BASE_URL`을 설정해 beta fence를 우회하지 않는다.
 
-앱 계약은 SSE의 `audioRef` / `videoRef`다. **스킴은 아직 고정하지 않았다**
-(opaque). 지금은 워커 스텁이 `local-audio://…`, `local-video://…`를 넣는다.
-플랫폼은 이 문자열을 재생 URL로 앱에 흘리지 않는다. 붙이기 전에 ref 형식만
-한 줄로 합의하면 된다.
+확정 텍스트는 커밋 직후 voice-service로 발화되고, 음성은 streaming-gateway 회선으로 앱에
+직접 전달된다. SSE는 `audio`/`video` event를 내보내지 않는다. 발화 수락 표시
+`tts:<idempotencyKey>`는 URL이 아니며 fetchable하지 않고, SSE payload도 아니다.
 
-generation-worker가 호출하는 포트(`src/relationship_quest_chat/ports/turn_output.py`):
+호출 포트(`src/relationship_quest_chat/ports/turn_output.py`):
 
 ```text
 TtsClient.speak(TtsUtterance{channel: VoiceChannel(client_id, character_uid, user_id), run_id, turn_ref, seq, text, idempotency_key}) -> audio_ref
-MediaClient.render_turn(run_id, turn_no, preset_id, character_text) -> video_ref
 ```
 
-- TTS는 **문장 단위**. media는 **턴 전체 확정 대사**. media는 모든 오디오를 기다리지 않는다.
-- 워커는 동기 클라이언트를 `to_thread`로 돌린다. 실패 시 TTS는 `audioRef: null`(텍스트
-  fallback), media는 `videoRef: null` + `presetRef`. **TTS 발송은 문장당 1회 시도이며
-  재시도하지 않는다** — 늦은 음성 큐는 값이 없고, 발송이 직렬이라 재시도가 hang을
-  문장 수만큼 곱한다. 텍스트·media 호출은 재시도한다.
+- TTS는 `RQC_TTS_DISPATCH_MODE`에 따라 문장 단위(`sentence`) 또는 커밋 후 대사 전체(`utterance`)다.
+- 발화는 커밋 트랜잭션이 끝난 뒤 fire-and-forget이며 텍스트 terminal을 바꾸지 않는다.
+  **TTS 발송은 문장당 1회 시도이며 재시도하지 않는다.**
 - outbound 계약은 `adapters/outbound/catalog.py`와
   `docs/deployment/chat-svc-outbound-internal-api.md`다.
   `RQC_TTS_BASE_URL`이 있으면 voice-svc(8787)의
@@ -298,14 +291,10 @@ MediaClient.render_turn(run_id, turn_no, preset_id, character_text) -> video_ref
   `set` + `trace.character_uid`/`trace.user_id` + `idempotency_key`를
   Bearer 인증으로 보내고 202를 수락으로 본다. `RQC_TTS_DISPATCH_MODE`가 발송 단위를
   정한다 — `sentence`(기본, 스트림 중 문장마다) / `utterance`(commit 후 대사 전체를 요청
-  1회). chat-svc는 게이트웨이를 직접 부르지 않는다.
-  `RQC_VOD_BASE_URL`이 있으면 세션 `history` + 이번 턴 전문 `text`를
-  `POST /v1/render`. URL이 없으면 각각 local stub.
+  1회). chat-svc는 게이트웨이를 직접 부르지 않는다. URL이 없으면 local stub.
 - HTTP 공개 API·정산·assessor는 바꾸지 않는다.
-- 챕터 오프닝(`turnNo: 0`)은 이 TTS 파이프를 타지 않는다. `/finalize`도 타지
-  않는다 — 정산만 하는 명령이라 발송할 종단 대사 자체가 없고, `ttsClientId`는
-  wire 호환으로 받기만 하고 무시한다. `application/voice_dispatch.py`의 API 프로세스
-  발송은 종단 대사를 남기는 레거시 제안 경로에만 남아 있다.
+- `/finalize`는 정산만 하므로 발송할 종단 대사가 없고 `ttsClientId`는 wire 호환으로
+  받기만 하고 무시한다. 새로 커밋된 대사만 `application/voice_dispatch.py`가 발화한다.
 
 ## 클론 후 셋업
 
@@ -354,7 +343,6 @@ export RQC_AUTH_MODE=local
 uv run relationship-quest-chat-api
 uv run relationship-quest-assessment-worker
 uv run relationship-quest-generation-worker
-uv run relationship-quest-presentation-worker
 uv run relationship-quest-terminal-delivery-worker
 ```
 
@@ -374,10 +362,10 @@ URL이 있으면 API와 worker는 PostgreSQL의 Aggregate release와 run snapsho
 docker build -f docker/chat-svc.Dockerfile -t relationship-quest-chat:local .
 docker compose --env-file .env --env-file compose.inline.env \
   -f compose.yaml -f compose.local.yaml up -d \
-  chat-api chat-worker chat-generation-worker chat-presentation-worker chat-terminal-delivery-worker
+  chat-api chat-worker chat-generation-worker chat-terminal-delivery-worker
 docker compose --env-file .env --env-file compose.inline.env \
   -f compose.yaml -f compose.local.yaml restart \
-  chat-api chat-worker chat-generation-worker chat-presentation-worker chat-terminal-delivery-worker
+  chat-api chat-worker chat-generation-worker chat-terminal-delivery-worker
 ```
 
 상시 서비스와 로컬 PostgreSQL은 모두 `restart: unless-stopped`를 사용하므로 Docker daemon이
@@ -400,7 +388,7 @@ docker compose --env-file .env --env-file compose.inline.env \
   -f compose.yaml -f compose.local.yaml down -v
 docker compose --env-file .env --env-file compose.inline.env \
   -f compose.yaml -f compose.local.yaml up -d \
-  chat-api chat-worker chat-generation-worker chat-presentation-worker chat-terminal-delivery-worker
+  chat-api chat-worker chat-generation-worker chat-terminal-delivery-worker
 curl --fail --silent http://127.0.0.1:8010/ready
 ```
 
