@@ -276,11 +276,13 @@ def prompt_version_pins(
     """
 
     if bundle is not None:
-        return {
-            "dialogue": {"version": bundle.dialogue.prompt_version},
-            "assessor": {"version": bundle.assessment.prompt_version},
-            "final": {"version": bundle.final_dialogue.prompt_version},
-        }
+        # 계약이 없는 역할(자유 통화의 assessor·final)은 pin할 wire가 없으므로 뺀다.
+        pins = {"dialogue": {"version": bundle.dialogue.prompt_version}}
+        if bundle.assessment is not None:
+            pins["assessor"] = {"version": bundle.assessment.prompt_version}
+        if bundle.final_dialogue is not None:
+            pins["final"] = {"version": bundle.final_dialogue.prompt_version}
+        return pins
     policy_id = contract.dialogue_policy_id
     return {
         "dialogue": {
@@ -307,11 +309,12 @@ def model_config_pins(
     if chapter_content is None:
         return dict(MODEL_CONFIGS)
     bundle = chapter_content.prompt_bundle
-    return {
-        "dialogue": bundle.dialogue.model_config_revision,
-        "assessor": bundle.assessment.model_config_revision,
-        "final": bundle.final_dialogue.model_config_revision,
-    }
+    pins = {"dialogue": bundle.dialogue.model_config_revision}
+    if bundle.assessment is not None:
+        pins["assessor"] = bundle.assessment.model_config_revision
+    if bundle.final_dialogue is not None:
+        pins["final"] = bundle.final_dialogue.model_config_revision
+    return pins
 
 
 def axes(state: RelationshipState) -> dict[str, int]:

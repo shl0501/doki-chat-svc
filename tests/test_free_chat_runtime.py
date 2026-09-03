@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
@@ -20,6 +22,16 @@ from tests.free_chat_contracts import (
     PARK_SERA_CHARACTER_UID,
     PARK_SERA_VIDEO_CALL_UID,
 )
+
+
+class _AnyClient:
+    """조립만 검증한다 — 어떤 역할로 쓰이든 provider는 호출되지 않는다."""
+
+    def complete_structured(self, request):
+        raise AssertionError("provider must not be called during pipeline assembly")
+
+    def complete_text_stream(self, request, on_text_delta=None):
+        raise AssertionError("provider must not be called during pipeline assembly")
 
 
 def _start(chapter_uid):
@@ -69,6 +81,33 @@ def test_end_without_settlement_refuses_gated_chapters() -> None:
     runtime, snap = _start(PARK_SERA_CH3_UID)
     with pytest.raises(ChapterRuntimeViolation, match="requires a settlement"):
         runtime.end_without_settlement(snap)
+
+
+def test_pipeline_factory_builds_a_free_chat_pipeline_without_assessor(monkeypatch) -> None:
+    """Task 9의 통화 턴이 지나갈 조립 경로 — assessor·final 없이도 끝까지 만들어져야 한다."""
+
+    from relationship_quest_chat.adapters.llm import role_clients as role_clients_mod
+    from relationship_quest_chat.adapters.llm.role_clients import EnvRoleClientFactory
+    from relationship_quest_chat.application.pipeline import PipelineFactory
+    from tests.test_role_client_factory import _matching_generation, free_chat_content
+
+    content = free_chat_content()
+    generation = _matching_generation(content)
+    content = replace(content, generation=generation)
+    monkeypatch.setattr(role_clients_mod, "load_dotenv", lambda *args, **kwargs: None)
+    for config in generation.model_configs.values():
+        monkeypatch.setenv(config.api_key_env, f"key-for-{config.config_version}")
+    monkeypatch.setattr(
+        role_clients_mod, "build_author_client", lambda **_kwargs: _AnyClient()
+    )
+
+    pipeline = PipelineFactory(EnvRoleClientFactory()).make(
+        content=content, prior_archives=()
+    )
+
+    assert pipeline is not None
+    with pytest.raises(ValueError, match="no assessor"):
+        _ = pipeline.assessment_rule_set_version
 
 
 def test_free_chat_turn_routes_nothing_and_enqueues_no_assessment() -> None:

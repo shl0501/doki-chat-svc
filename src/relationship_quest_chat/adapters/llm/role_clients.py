@@ -113,9 +113,10 @@ class EnvRoleClientFactory:
                 )
         elif not isinstance(dialogue, StructuredAuthorClient):
             raise ValueError("structured dialogue requires StructuredAuthorClient")
-        if not isinstance(assessor, StructuredAuthorClient):
+        # 계약이 없어 조립하지 않은 역할(자유 통화)은 검사 대상이 아니다.
+        if assessor is not None and not isinstance(assessor, StructuredAuthorClient):
             raise ValueError("assessment requires StructuredAuthorClient")
-        if not isinstance(final, StructuredAuthorClient):
+        if final is not None and not isinstance(final, StructuredAuthorClient):
             raise ValueError("final dialogue requires StructuredAuthorClient")
         if not isinstance(user_final, StructuredAuthorClient):
             raise ValueError("user final message requires StructuredAuthorClient")

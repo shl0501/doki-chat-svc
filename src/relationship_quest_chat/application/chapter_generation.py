@@ -269,7 +269,13 @@ class ChapterModelPipeline:
         self._prompt_compiler = prompt_compiler
         self._user_final_model_config_version = user_final_model_config_version
         self._dialogue_validator = dialogue_validator or CharacterDialogueValidator()
-        self._assessment_validator = assessment_validator or TurnAssessmentValidator()
+        # assessment 계약이 없는 챕터(자유 통화)는 validator도 없다 — 기본 v1로 조용히
+        # 대체하면 의미 없는 규칙표 버전이 흘러나가므로 None을 그대로 들고 있는다.
+        self._assessment_validator = (
+            TurnAssessmentValidator()
+            if assessment_validator is None and assessor_client is not None
+            else assessment_validator
+        )
         self._final_dialogue_validator = final_dialogue_validator or FinalChapterDialogueValidator()
         self._dialogue_prompt_verifier = dialogue_prompt_verifier
         self._assessment_prompt_verifier = assessment_prompt_verifier
@@ -320,9 +326,14 @@ class ChapterModelPipeline:
     def assessor_vocabulary(self) -> str:
         return self._prompt_compiler.assessor_vocabulary
 
+    def _require_assessment_validator(self) -> TurnAssessmentValidator:
+        if self._assessment_validator is None:
+            raise ValueError("this chapter has no assessor")
+        return self._assessment_validator
+
     @property
     def assessment_rule_set_version(self) -> str:
-        return self._assessment_validator.relationship_rule_set_version
+        return self._require_assessment_validator().relationship_rule_set_version
 
     @property
     def relationship_rules(self) -> RelationshipRuleSet:
@@ -330,7 +341,7 @@ class ChapterModelPipeline:
         runtime is handed the same object, projected with. Single source: the pinned
         bundle's `relationshipRuleSetVersion` (see `PipelineFactory.make`)."""
 
-        return self._assessment_validator.relationship_rules
+        return self._require_assessment_validator().relationship_rules
 
     def generate_dialogue(
         self,
@@ -823,7 +834,7 @@ class ChapterModelPipeline:
             client=self._assessor_client,
             compiled=compiled,
             operation_name="assess-character-turn",
-            validator=lambda payload: self._assessment_validator.validate(
+            validator=lambda payload: self._require_assessment_validator().validate(
                 payload,
                 user_message=prompt_input.current_user_message,
                 character_dialogue=prompt_input.character_dialogue,
