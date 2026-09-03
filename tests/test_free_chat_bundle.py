@@ -24,7 +24,9 @@ def free_chat_bundle_payload() -> dict:
             "modelConfigRevision": "dialogue-gemini-3-6-flash-native-minimal-v1",
             "contract": "[DIALOGUE_SERVICE_CONTRACT]\n- 통화다.",
             "turnBlock": "[FREE_CHAT_TURN]\n{character_name}이 실제로 할 대사 한 턴만 쓴다.",
-            "openingBlock": "[FREE_CHAT_OPENING_TURN]\n{character_name}이 먼저 건네는 대사 한 턴만 쓴다.",
+            "openingBlock": (
+                "[FREE_CHAT_OPENING_TURN]\n{character_name}이 먼저 건네는 대사 한 턴만 쓴다."
+            ),
         },
         "assessment": None,
         "finalDialogue": None,
