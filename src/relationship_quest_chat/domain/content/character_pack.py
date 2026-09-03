@@ -172,8 +172,12 @@ def resolve_character_pack(
                 )
                 if revision is not None
             )
+            # 기본 배경은 `chapterAssetRevision`으로 이미 들어갔다 — closure는 참조 집합이라
+            # 같은 revision을 두 번 싣지 않는다.
             chapter_assets.extend(
-                revision for _key, revision in content.definition.scene.backgrounds
+                revision
+                for _key, revision in content.definition.scene.backgrounds
+                if revision not in chapter_assets
             )
         revisions: list[tuple[str, str]] = [
             ("quest", quest.quest_revision),

@@ -333,7 +333,10 @@ def _chapter_candidate(
 
 
 def _sources(*items: tuple[str, str]) -> tuple[tuple[str, str], ...]:
-    return tuple(sorted(items))
+    # 같은 (kind, revision)을 두 자리가 가리킬 수 있다 — FREE_CHAT 챕터의 기본 배경은
+    # `scene.chapterAssetRevision`이자 `scene.backgrounds`의 값이다. aggregate revision은
+    # 참조 집합이지 목록이 아니므로 중복을 제거한다.
+    return tuple(sorted(set(items)))
 
 
 def _validate_all_chapter_owners(tree: LoadedTree) -> None:
