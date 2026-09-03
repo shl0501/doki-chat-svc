@@ -144,6 +144,7 @@ class _StoredRun:
     meeting_context: str | None
     voice_set: str | None
     user_display_name: str | None
+    background: str | None
     carryover_from_run_id: str | None
     content: RunContentBundle
     assessor_version: str | None
@@ -386,6 +387,10 @@ class InMemoryChapterRunRepository:
             assessor_version = (
                 bundle_assessment.prompt_version if bundle_assessment is not None else None
             )
+            # 저장소가 보는 판별자는 **부재값** 하나다: gate table이 없으면 게이트도
+            # 정산도 없는 run(자유 통화)이므로 이미 완주한 playthrough에 붙을 수 있고
+            # playthrough가 고정한 release와 달라도 된다. `mode`는 읽지 않는다.
+            gated = initial_snapshot.contract.gate_table is not None
             session = self._sessions.get(new_run.quest_session_id)
             owner_character = (new_run.user_id, new_run.character_uid)
             if new_run.new_quest_session:
@@ -400,7 +405,7 @@ class InMemoryChapterRunRepository:
                     )
             elif session is None:
                 raise ChapterRepositoryError(f"unknown quest session: {new_run.quest_session_id}")
-            elif (
+            elif gated and (
                 session.user_id,
                 session.character_uid,
                 session.content_release_id,
@@ -410,9 +415,17 @@ class InMemoryChapterRunRepository:
                 new_run.content.ref.release_id,
             ):
                 raise ChapterRepositoryError("quest session belongs to another lineage")
-            elif session.status != "ACTIVE":
+            elif not gated and (session.user_id, session.character_uid) != owner_character:
+                raise ChapterRepositoryError(
+                    "quest session belongs to another owner or character"
+                )
+            elif gated and session.status != "ACTIVE":
                 raise ChapterRepositoryError(
                     f"quest session is not active: {new_run.quest_session_id}"
+                )
+            elif not gated and session.status not in {"ACTIVE", "COMPLETED"}:
+                raise ChapterRepositoryError(
+                    f"quest session cannot host a free chat: {session.status}"
                 )
             for open_id, run in self._runs.items():
                 if run.quest_session_id == new_run.quest_session_id and run.status in OPEN_STATUSES:
@@ -440,6 +453,7 @@ class InMemoryChapterRunRepository:
                 meeting_context=new_run.meeting_context,
                 voice_set=new_run.voice_set,
                 user_display_name=new_run.user_display_name,
+                background=new_run.background,
                 carryover_from_run_id=new_run.carryover_from_run_id,
                 content=new_run.content,
                 assessor_version=assessor_version,
@@ -613,10 +627,17 @@ class InMemoryChapterRunRepository:
             playthrough = self._sessions.get(playthrough_id)
             if playthrough is None or playthrough.user_id != user_id:
                 raise UnknownRun(f"unknown playthrough: {playthrough_id}")
+            # 포트 계약: `(started_at, run_id)` 오름차순. dict 삽입 순서에 기대지 않는다.
             return tuple(
                 self._persisted(run_id, run)
-                for run_id, run in self._runs.items()
-                if run.quest_session_id == playthrough_id
+                for run_id, run in sorted(
+                    (
+                        (run_id, run)
+                        for run_id, run in self._runs.items()
+                        if run.quest_session_id == playthrough_id
+                    ),
+                    key=lambda item: (item[1].started_at, item[0]),
+                )
             )
 
     def find_client_message_turn(self, run_id: str, client_message_id: str) -> int | None:
@@ -2105,6 +2126,7 @@ class InMemoryChapterRunRepository:
             meeting_context=run.meeting_context,
             voice_set=run.voice_set,
             user_display_name=run.user_display_name,
+            background=run.background,
             carryover_from_run_id=run.carryover_from_run_id,
             state_version=run.state_version,
             assessor_version=run.assessor_version,

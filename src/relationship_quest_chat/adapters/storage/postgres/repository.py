@@ -332,9 +332,12 @@ class PostgresChapterRunRepository:
             bundle_assessment.prompt_version if bundle_assessment is not None else None
         )
         rows = snapshot_to_rows(initial_snapshot)
+        # 저장소가 보는 판별자는 **부재값** 하나다: gate table이 없으면 게이트도 정산도
+        # 없는 run(자유 통화)이므로 이미 완주한 playthrough에도 붙는다. `mode`는 읽지 않는다.
+        gated = initial_snapshot.contract.gate_table is not None
 
         with self._engine.begin() as conn:
-            self._ensure_playthrough(conn, new_run)
+            self._ensure_playthrough(conn, new_run, gated=gated)
             try:
                 conn.execute(
                     sa.insert(schema.chapter_runs).values(
@@ -344,6 +347,7 @@ class PostgresChapterRunRepository:
                         meeting_context=new_run.meeting_context,
                         voice_set=new_run.voice_set,
                         user_display_name=new_run.user_display_name,
+                        background=new_run.background,
                         content_release_id=new_run.content.ref.release_id,
                         carryover_from_run_id=new_run.carryover_from_run_id,
                         state_version=0,
@@ -414,7 +418,7 @@ class PostgresChapterRunRepository:
             )
 
     @staticmethod
-    def _ensure_playthrough(conn: sa.Connection, new_run: NewRun) -> None:
+    def _ensure_playthrough(conn: sa.Connection, new_run: NewRun, *, gated: bool) -> None:
         if new_run.new_quest_session:
             try:
                 conn.execute(
@@ -446,16 +450,26 @@ class PostgresChapterRunRepository:
         ).one_or_none()
         if owner is None:
             raise ChapterRepositoryError(f"unknown playthrough: {new_run.quest_session_id}")
-        if tuple(owner[:3]) != (
-            new_run.user_id,
-            new_run.character_uid,
-            new_run.content.ref.release_id,
-        ):
-            raise ChapterRepositoryError(
-                "playthrough belongs to another owner, character, or release"
-            )
-        if owner.status != "ACTIVE":
-            raise ChapterRepositoryError(f"playthrough is not active: {new_run.quest_session_id}")
+        if gated:
+            if tuple(owner[:3]) != (
+                new_run.user_id,
+                new_run.character_uid,
+                new_run.content.ref.release_id,
+            ):
+                raise ChapterRepositoryError(
+                    "playthrough belongs to another owner, character, or release"
+                )
+            if owner.status != "ACTIVE":
+                raise ChapterRepositoryError(
+                    f"playthrough is not active: {new_run.quest_session_id}"
+                )
+            return
+        # gate 없는 run은 소유자(user, character)만 맞으면 된다 — 옛 release로 완주한
+        # 사용자도 새 release의 통화 챕터를 열 수 있어야 하므로 release는 비교하지 않는다.
+        if tuple(owner[:2]) != (new_run.user_id, new_run.character_uid):
+            raise ChapterRepositoryError("playthrough belongs to another owner or character")
+        if owner.status not in {"ACTIVE", "COMPLETED"}:
+            raise ChapterRepositoryError(f"playthrough cannot host a free chat: {owner.status}")
 
     def load_run(self, run_id: str, *, user_id: str | None = None) -> PersistedRun:
         with self._engine.begin() as conn:
@@ -2896,6 +2910,7 @@ class PostgresChapterRunRepository:
             runs.c.meeting_context,
             runs.c.voice_set,
             runs.c.user_display_name,
+            runs.c.background,
             runs.c.carryover_from_run_id,
             runs.c.state_version,
             snapshots.c.release_id,
@@ -2955,6 +2970,7 @@ class PostgresChapterRunRepository:
             meeting_context=header.meeting_context,
             voice_set=header.voice_set,
             user_display_name=header.user_display_name,
+            background=header.background,
             carryover_from_run_id=header.carryover_from_run_id,
             state_version=header.state_version,
             assessor_version=assessor_version,
