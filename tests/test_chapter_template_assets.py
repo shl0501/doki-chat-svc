@@ -132,6 +132,30 @@ def test_load_chapter_assets_matches_by_chapter_id_field_not_filename(tmp_path: 
     assert resolved.activity_candidates[0].candidate_id == "synthetic-candidate"
 
 
+def test_load_chapter_assets_refuses_an_ambiguous_chapter_id(tmp_path: Path) -> None:
+    """한 chapterId를 여러 파일이 가지면(= FREE_CHAT 배경) 조용히 하나를 고르지 않는다."""
+
+    for name, asset_id in (("a.json", "call-club-r1"), ("b.json", "call-lounge-r1")):
+        (tmp_path / name).write_text(
+            json.dumps(
+                {
+                    "chapterAssetId": asset_id,
+                    "chapterId": "SYNTHETIC_VIDEO_CALL",
+                    "sceneFacts": ["synthetic scene fact"],
+                    "relationshipCanon": [],
+                    "activityCandidates": [],
+                }
+            ),
+            encoding="utf-8",
+        )
+
+    with pytest.raises(ValueError, match="multiple chapter asset files found") as error:
+        load_chapter_assets("SYNTHETIC_VIDEO_CALL", directory=tmp_path)
+
+    assert "a.json" in str(error.value)
+    assert "b.json" in str(error.value)
+
+
 def test_parse_chapter_assets_matches_the_file_loader_for_every_shipped_asset() -> None:
     """파일 IO를 벗긴 순수 파서가 로더와 같은 스펙을 만든다 — Phase 2의 pg adapter가
     같은 함수를 재사용해도 `data/`와 byte 동일한 결과를 내는 근거다(설계 §8.1)."""
@@ -157,6 +181,10 @@ def test_parse_chapter_assets_matches_the_file_loader_for_every_shipped_asset() 
         seen[chapter_id] = payload["chapterAssetId"]
     assert seen == SHIPPED_CHAPTER_ASSETS
     assert backgrounds == SHIPPED_FREE_CHAT_BACKGROUND_ASSETS
+    # 배경 자산은 chapterId로 고를 수 없다 — 로더가 조용히 하나를 집는 대신 멈춘다.
+    for chapter_id in SHIPPED_FREE_CHAT_BACKGROUND_ASSETS:
+        with pytest.raises(ValueError, match="multiple chapter asset files found"):
+            load_chapter_assets(chapter_id)
 
 
 def test_parse_chapter_assets_rejects_a_key_that_is_not_the_chapter_asset_id() -> None:
