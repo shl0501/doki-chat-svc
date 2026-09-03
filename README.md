@@ -194,7 +194,7 @@ bounded internal operations snapshot, restore smoke, canary/load 도구와 alert
 |---|---|
 | 이미지 한 digest, 아홉 역할 | compose에 고정. `data/` 포함 |
 | 빈 DB → `alembic upgrade head` | `0001_initial_schema`. 손 DDL 없음 |
-| 그다음 `publish && verify` | UID-key ACTIVE Quest 5개: 이서연 `lee-seoyeon-quest-v10` · 이하은 `lee-haeun-quest-v11` · 한소민 `han-somin-quest-v11` · 박세라 `park-sera-quest-v14` · 서지안 `seo-jian-quest-v11` |
+| 그다음 `publish && verify` | UID-key ACTIVE Quest 5개: 이서연 `lee-seoyeon-quest-v10` · 이하은 `lee-haeun-quest-v11` · 한소민 `han-somin-quest-v11` · 박세라 `park-sera-quest-v15` · 서지안 `seo-jian-quest-v11` |
 | migration 뒤 Admin grant | 별도 Admin role에 schema/table/sequence/default privilege 부여 |
 | API는 기동 때 migrate/publish 안 함 | replica 동시 DDL 방지 |
 | `/live` vs `/ready` | ready는 DB·`0001_initial_schema`·비어 있지 않은 release character/chapter membership. model credential은 worker check 소유 |
@@ -239,7 +239,7 @@ migrate + publish**가 같은 일을 한다.
    (`outputs/bundle-live-cycle-20260825.md`), 문해원의 friendly 3회 반복
    (2 PASS / 1 결정론 FAIL — 게이트 정상)은 보존된 과거 증거다. 현재 ACTIVE UID 팩
    이서연 `lee-seoyeon-quest-v10`, 이하은 `lee-haeun-quest-v11`,
-   한소민 `han-somin-quest-v11`, 박세라 `park-sera-quest-v14`,
+   한소민 `han-somin-quest-v11`, 박세라 `park-sera-quest-v15`,
    서지안 `seo-jian-quest-v11` 다섯 체인의 Golden 저작·사람 리뷰가 잔여 작업이다.
 5. **챕터 종료는 `/finalize`만** — `POST /messages`에 신청·고백·애프터 같은
    종료 대사를 쳐도 writer는 받아 주고 정산은 안 탄다. `/finalize` 이전에는

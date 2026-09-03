@@ -19,6 +19,7 @@ from relationship_quest_chat.adapters.content.local_registries import (
 )
 from relationship_quest_chat.domain.chapter.definitions import (
     ChapterDefinitionError,
+    ChapterMode,
     parse_chapter_definition,
 )
 from relationship_quest_chat.domain.model_config import parse_model_config
@@ -204,6 +205,7 @@ def test_active_chapter_definitions_omit_retired_runtime_fields() -> None:
     assert active_quests
 
     checked = 0
+    free_chat = 0
     for quest_revision in active_quests:
         quest = json.loads(
             (DATA / "quests" / f"{quest_revision}.json").read_text(encoding="utf-8")
@@ -221,10 +223,16 @@ def test_active_chapter_definitions_omit_retired_runtime_fields() -> None:
 
             parsed = parse_chapter_definition(revision, payload, "digest")
 
-            assert parsed.turn_limit == 10
-            checked += 1
+            # 턴 예산의 정본은 코드다. FREE_CHAT 챕터만 예산 자체가 없다(값의 부재).
+            if parsed.mode is ChapterMode.FREE_CHAT:
+                assert parsed.turn_limit is None
+                free_chat += 1
+            else:
+                assert parsed.turn_limit == 10
+                checked += 1
 
     assert checked == 15
+    assert free_chat == 1
 
 
 def test_chapter_definition_legacy_turn_limit_is_ignored() -> None:

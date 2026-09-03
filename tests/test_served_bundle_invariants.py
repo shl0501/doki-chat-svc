@@ -11,6 +11,7 @@ from uuid import UUID
 import pytest
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
+from relationship_quest_chat.domain.chapter.definitions import ChapterMode
 from relationship_quest_chat.domain.chapter.models import MeetingContext
 from relationship_quest_chat.domain.chapter.transcript import NO_CARRYOVER_EVALUATION_POLICY
 from relationship_quest_chat.domain.content.resolvers import (
@@ -81,6 +82,13 @@ def test_served_bundle_invariants(character_uid: UUID, chapter_uid: UUID) -> Non
     assert bundle.schema_version == SPLIT_PROMPT_BUNDLE_SCHEMA_VERSION_V2
     assert bundle.frame_revision == content.prompt_frame.revision
     assert bundle.assessor_vocabulary == "v3"
+    if content.definition.mode is ChapterMode.FREE_CHAT:
+        # 평가가 없는 챕터의 불변식은 "assessor 역할이 아예 없다"와 통화 전용 턴 블록이다.
+        assert bundle.assessment is None
+        assert bundle.final_dialogue is None
+        assert bundle.dialogue.turn_block is not None
+        assert bundle.dialogue.opening_block is not None
+        return
     expected_rule_set_version = RULE_SET_VERSION_BY_ASSESSOR_VOCABULARY["v3"]
     assert bundle.assessment.relationship_rule_set_version == expected_rule_set_version
     # r5-v2 승격 이후로는 값이 고정이 아니다(박세라는 r6 계열로 올라갔다) — `bump --frame`이 assessor promptVersion을

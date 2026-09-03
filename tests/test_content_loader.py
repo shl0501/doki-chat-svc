@@ -378,7 +378,7 @@ def test_rejects_an_active_quest_that_does_not_have_three_chapters(tmp_path: Pat
     quest = json.loads(quest_path.read_text(encoding="utf-8"))
     quest["chapters"] = quest["chapters"][:2]
     write_json(quest_path, quest)
-    with pytest.raises(ContentLoadError, match="exactly 3 chapters"):
+    with pytest.raises(ContentLoadError, match="exactly 3 gated chapters"):
         validate_tree(load_data_tree(data_dir))
 
 

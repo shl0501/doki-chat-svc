@@ -27,6 +27,7 @@ from relationship_quest_chat.domain.activity.models import (
 )
 from relationship_quest_chat.domain.chapter.definitions import (
     ChapterDefinition,
+    ChapterMode,
     parse_chapter_definition,
 )
 from relationship_quest_chat.domain.chapter.template_assets import (
@@ -319,9 +320,23 @@ def _validate_active_quest_packs(
                 f"{quest.quest_revision}"
             )
         seen_characters[quest.character_uid] = quest.quest_revision
-        if len(quest.chapters) != 3:
+        # 활성 quest는 gate를 가진 메인 챕터 3개로 시작한다. 그 뒤에는 gate가 없는
+        # FREE_CHAT 챕터(자유 통화)가 붙을 수 있다(설계 §2.10-8).
+        gated = [
+            binding
+            for binding in quest.chapters
+            if binding.chapter_revision is not None
+            and chapter_definitions[binding.chapter_revision].gate is not None
+        ]
+        trailing = quest.chapters[len(gated) :]
+        if len(gated) != 3 or any(
+            binding.chapter_revision is None
+            or chapter_definitions[binding.chapter_revision].gate is not None
+            for binding in trailing
+        ):
             raise ContentLoadError(
-                f"active quest {quest.quest_revision} must bind exactly 3 chapters"
+                f"active quest {quest.quest_revision} must bind exactly 3 gated chapters, "
+                "optionally followed by FREE_CHAT chapters"
             )
         for binding in quest.chapters:
             if binding.chapter_uid is None:
@@ -462,6 +477,18 @@ def _validate_quest(
             raise ContentLoadError(
                 f"chapter {binding.chapter_revision} asset targets a different chapter key"
             )
+        for key, background_revision in chapter_definition.scene.backgrounds:
+            background = assets.get(background_revision)
+            if background is None:
+                raise ContentLoadError(
+                    f"chapter {binding.chapter_revision} background {key} pins an unknown "
+                    f"chapterAssetRevision: {background_revision}"
+                )
+            if background.chapter_key != chapter_definition.chapter_key:
+                raise ContentLoadError(
+                    f"chapter {binding.chapter_revision} background {key} targets a "
+                    "different chapter key"
+                )
         bundle = prompt_bundles.get(chapter_definition.split_prompt_bundle_revision)
         if bundle is None:
             raise ContentLoadError(
@@ -470,6 +497,8 @@ def _validate_quest(
                 f"{chapter_definition.split_prompt_bundle_revision}"
             )
         for role in (bundle.dialogue, bundle.assessment, bundle.final_dialogue):
+            if role is None:
+                continue
             if ("model_config", role.model_config_revision) not in definitions:
                 raise ContentLoadError(
                     f"prompt bundle {bundle.revision} pins an unknown "
@@ -480,17 +509,37 @@ def _validate_quest(
                 f"prompt bundle {bundle.revision} pins an unknown frameRevision: "
                 f"{bundle.frame_revision}"
             )
+        if (chapter_definition.mode is ChapterMode.FREE_CHAT) != (bundle.assessment is None):
+            raise ContentLoadError(
+                f"chapter {binding.chapter_revision} mode and bundle {bundle.revision} "
+                "roles disagree"
+            )
+        if chapter_definition.mode is ChapterMode.FREE_CHAT and (
+            bundle.dialogue.turn_block is None or bundle.dialogue.opening_block is None
+        ):
+            raise ContentLoadError(
+                f"FREE_CHAT bundle {bundle.revision} needs dialogue.turnBlock and openingBlock"
+            )
+        if (
+            chapter_definition.mode is ChapterMode.CHAPTER
+            and bundle.dialogue.turn_block is not None
+        ):
+            raise ContentLoadError(
+                f"bundle {bundle.revision} turn block overrides are FREE_CHAT only"
+            )
         if bundle.frame_revision is None and LEGACY_IMPLICIT_FRAME_REVISION not in prompt_frames:
             raise ContentLoadError(
                 f"v1 prompt bundle {bundle.revision} needs the implicit frame "
                 f"{LEGACY_IMPLICIT_FRAME_REVISION} in the tree"
             )
+        terminal = chapter_definition.terminal
+        gate = chapter_definition.gate
         activity_revisions = {
             revision
             for revision in (
                 chapter_definition.scene.activity_revision,
-                chapter_definition.terminal.activity_revision,
-                chapter_definition.gate.prerequisite_activity_revision,
+                terminal.activity_revision if terminal is not None else None,
+                gate.prerequisite_activity_revision if gate is not None else None,
             )
             if revision is not None
         }
@@ -507,11 +556,14 @@ def _validate_quest(
                 raise ContentLoadError(
                     f"activity revision/id differ: {revision} != {activity.activity_id}"
                 )
+        # 뒤따르는 FREE_CHAT 챕터는 다음 챕터가 아니다 — 정산이 있는 챕터만 이어받는다.
         next_chapter_id = None
         if index + 1 < len(quest.chapters):
             next_revision = quest.chapters[index + 1].chapter_revision
             if next_revision is not None:
-                next_chapter_id = chapter_definitions[next_revision].chapter_key
+                next_definition = chapter_definitions[next_revision]
+                if next_definition.turn_limit is not None:
+                    next_chapter_id = next_definition.chapter_key
         contract = chapter_definition.to_contract(
             starting_relationship_canon=chapter_assets.relationship_canon,
             next_chapter_id=next_chapter_id,

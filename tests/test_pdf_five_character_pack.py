@@ -21,6 +21,7 @@ import pytest
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.content_cli.loader import load_data_tree, validate_tree
+from relationship_quest_chat.domain.chapter.definitions import ChapterMode
 from relationship_quest_chat.domain.chapter.models import (
     ChapterCompletionAction,
     ChapterOutcome,
@@ -220,7 +221,9 @@ def test_pdf_character_pack_has_three_evidence_only_chapters(character: PdfChara
 
     quest = _quest(character)
     assert quest.persona_revision == character.persona_revision
-    assert tuple(binding.chapter_uid for binding in quest.chapters) == character.chapter_uids
+    # 증거 기반 메인 챕터는 언제나 앞의 3개다. 그 뒤에 붙을 수 있는 FREE_CHAT 통화
+    # 챕터는 게이트가 없어 이 팩의 정산 규칙 대상이 아니다.
+    assert tuple(binding.chapter_uid for binding in quest.chapters[:3]) == character.chapter_uids
 
     for index, (chapter_id, chapter_uid) in enumerate(
         zip(character.chapter_ids, character.chapter_uids, strict=True)
@@ -299,7 +302,11 @@ def test_pdf_five_character_tree_passes_every_cross_reference_rule() -> None:
         quest = _quest(character)
         assert quest.character_uid == character.character_uid
         assert quest.display_name == character.display_name
-        assert len(quest.chapters) == 3
+        assert tuple(b.chapter_uid for b in quest.chapters[:3]) == character.chapter_uids
+        for binding in quest.chapters[3:]:
+            assert binding.chapter_uid is not None
+            trailing = resolve_quest_chapter(SOURCE, quest, binding.chapter_uid)
+            assert trailing.definition.mode is ChapterMode.FREE_CHAT
         for binding in quest.chapters:
             assert binding.chapter_uid not in seen_chapter_uids, binding.chapter_uid
             assert binding.chapter_uid is not None
@@ -363,11 +370,12 @@ def test_active_park_sera_keeps_casual_korean_through_all_relationship_stages() 
     """
 
     quest = _quest(PDF_CHARACTERS[3])
-    assert quest.quest_revision == "park-sera-quest-v14"
+    assert quest.quest_revision == "park-sera-quest-v15"
     assert quest.persona_revision == "park-sera-r5"
 
     persona = resolve_persona_v5(SOURCE, quest.persona_revision)
-    for binding in quest.chapters:
+    # 메인 세 챕터의 wire만 본다 — 통화 챕터의 대우법은 아래 speech level 테스트가 본다.
+    for binding in quest.chapters[:3]:
         profile = resolve_relationship_profile(SOURCE, binding.profile_revision)
         content = resolve_quest_chapter(SOURCE, quest, binding.chapter_uid)
         compiler = SplitPromptCompiler(
@@ -409,7 +417,8 @@ def test_active_park_sera_keeps_casual_korean_through_all_relationship_stages() 
 
 def test_active_speech_levels_follow_chapter_defaults() -> None:
     expected = ("POLITE_KOREAN", "FLEXIBLE", "CASUAL_KOREAN")
-    sera = ("CASUAL_KOREAN", "CASUAL_KOREAN", "CASUAL_KOREAN")
+    # 네 번째는 연인 단계 통화 프로파일이다 — 반말은 여기서도 유지된다.
+    sera = ("CASUAL_KOREAN", "CASUAL_KOREAN", "CASUAL_KOREAN", "CASUAL_KOREAN")
     for character in PDF_CHARACTERS:
         quest = _quest(character)
         levels = tuple(

@@ -95,8 +95,11 @@ def resolve_character_pack(
         quest = resolve_quest(source, quest_revision)
         if quest.schema_version != QUEST_SCHEMA_VERSION_V4:
             _invalid(quest_revision, "schemaVersion")
-        if len(quest.chapters) != 3:
-            _invalid(quest_revision, "three chapters")
+        gated_count = sum(1 for binding in quest.chapters if _is_gated(source, quest, binding))
+        if gated_count != 3 or any(
+            _is_gated(source, quest, binding) for binding in quest.chapters[gated_count:]
+        ):
+            _invalid(quest_revision, "three gated chapters")
         _validate_active_uids(source, quest)
 
         try:
@@ -127,16 +130,19 @@ def resolve_character_pack(
                     f"{binding.profile_revision}: relationship profile"
                 ) from exc
             _validate_profile(profile, persona, content.contract, binding.profile_revision)
-            expected_stage, expected_action = _FIXED_SLOTS[index]
-            if (
-                content.contract.entry_stage,
-                content.contract.terminal_action,
-            ) != (expected_stage, expected_action):
-                _invalid(
-                    str(binding.chapter_uid),
-                    f"fixed slot stage/terminal action "
-                    f"{expected_stage.value}/{expected_action.value}",
-                )
+            # 고정 슬롯은 gate를 가진 메인 챕터 3개에만 적용된다. 뒤따르는 FREE_CHAT
+            # 챕터는 terminal action이 없어 슬롯 표에 자리가 없다(설계 §2.10-8).
+            if index < len(_FIXED_SLOTS):
+                expected_stage, expected_action = _FIXED_SLOTS[index]
+                if (
+                    content.contract.entry_stage,
+                    content.contract.terminal_action,
+                ) != (expected_stage, expected_action):
+                    _invalid(
+                        str(binding.chapter_uid),
+                        f"fixed slot stage/terminal action "
+                        f"{expected_stage.value}/{expected_action.value}",
+                    )
             if content.prompt_frame.revision != approved_prompt_frame_revision:
                 _invalid(str(binding.chapter_uid), "prompt frame")
 
@@ -145,20 +151,29 @@ def resolve_character_pack(
             chapter_assets.append(content.definition.scene.chapter_asset_revision)
             bundles.append(content.prompt_bundle.revision)
             model_configs.extend(
-                (
-                    content.prompt_bundle.dialogue.model_config_revision,
-                    content.prompt_bundle.assessment.model_config_revision,
-                    content.prompt_bundle.final_dialogue.model_config_revision,
+                role.model_config_revision
+                for role in (
+                    content.prompt_bundle.dialogue,
+                    content.prompt_bundle.assessment,
+                    content.prompt_bundle.final_dialogue,
                 )
+                if role is not None
             )
+            chapter_terminal = content.definition.terminal
+            chapter_gate = content.definition.gate
             activities.extend(
                 revision
                 for revision in (
                     content.definition.scene.activity_revision,
-                    content.definition.terminal.activity_revision,
-                    content.definition.gate.prerequisite_activity_revision,
+                    chapter_terminal.activity_revision if chapter_terminal is not None else None,
+                    chapter_gate.prerequisite_activity_revision
+                    if chapter_gate is not None
+                    else None,
                 )
                 if revision is not None
+            )
+            chapter_assets.extend(
+                revision for _key, revision in content.definition.scene.backgrounds
             )
         revisions: list[tuple[str, str]] = [
             ("quest", quest.quest_revision),
@@ -213,6 +228,14 @@ def active_shared_prompt_frame_revision(source: ContentDefinitionSource) -> str:
     if len(revisions) != 1:
         raise CharacterPackValidationError("active quests: prompt frame revisions")
     return next(iter(revisions))
+
+
+def _is_gated(source: ContentDefinitionSource, quest: QuestSpec, binding: Any) -> bool:
+    """gate를 가진 메인 챕터인가 — FREE_CHAT 통화 챕터는 gate가 없다."""
+
+    if binding.chapter_uid is None or binding.chapter_revision is None:
+        return False
+    return resolve_quest_chapter(source, quest, binding.chapter_uid).definition.gate is not None
 
 
 def _validate_profile(profile: Any, persona: Any, contract: ChapterContract, revision: str) -> None:

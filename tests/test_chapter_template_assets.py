@@ -41,6 +41,17 @@ SHIPPED_CHAPTER_ASSETS: dict[str, str] = {
     "SEO_JIAN_DATE_WALK_HOME": "seo-jian-date-walk-home-context-r2",
 }
 
+# FREE_CHAT 챕터는 배경마다 자산이 하나씩이라 한 chapterId를 여러 파일이 나눠 갖는다 —
+# chapterId 유일성(그리고 그 규칙에 기대는 `load_chapter_assets`)의 유일한 예외다.
+# 이 챕터의 자산은 chapterId가 아니라 definition의 `scene.backgrounds`가 고른다.
+SHIPPED_FREE_CHAT_BACKGROUND_ASSETS: dict[str, tuple[str, ...]] = {
+    "PARK_SERA_VIDEO_CALL": (
+        "park-sera-video-call-club-context-r1",
+        "park-sera-video-call-hotel-cafe-context-r1",
+        "park-sera-video-call-hotel-lounge-context-r1",
+    ),
+}
+
 
 def test_load_chapter_assets_raises_for_unknown_chapter_id(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="no chapter asset file found"):
@@ -126,17 +137,26 @@ def test_parse_chapter_assets_matches_the_file_loader_for_every_shipped_asset() 
     같은 함수를 재사용해도 `data/`와 byte 동일한 결과를 내는 근거다(설계 §8.1)."""
 
     paths = sorted((REPO / "data" / "chapters").glob("*.json"))
-    assert len(paths) == len(SHIPPED_CHAPTER_ASSETS) == 24
+    background_count = sum(len(item) for item in SHIPPED_FREE_CHAT_BACKGROUND_ASSETS.values())
+    assert len(paths) == len(SHIPPED_CHAPTER_ASSETS) + background_count == 27
     seen: dict[str, str] = {}
+    backgrounds: dict[str, tuple[str, ...]] = {}
     for path in paths:
         payload = json.loads(path.read_text(encoding="utf-8"))
         parsed = parse_chapter_assets(payload["chapterAssetId"], payload, _UNUSED_DIGEST)
-        assert parsed == load_chapter_assets(payload["chapterId"])
-        # chapterId는 자산 파일 사이에서 유일하다 — 로더가 chapterId로 매칭하므로
-        # 중복이 생기면 조용히 다른 자산이 선택될 수 있다.
-        assert payload["chapterId"] not in seen, payload["chapterId"]
-        seen[payload["chapterId"]] = payload["chapterAssetId"]
+        chapter_id = payload["chapterId"]
+        if chapter_id in SHIPPED_FREE_CHAT_BACKGROUND_ASSETS:
+            backgrounds[chapter_id] = backgrounds.get(chapter_id, ()) + (
+                payload["chapterAssetId"],
+            )
+            continue
+        assert parsed == load_chapter_assets(chapter_id)
+        # chapterId는 배경이 없는 자산 파일 사이에서 유일하다 — 로더가 chapterId로
+        # 매칭하므로 중복이 생기면 조용히 다른 자산이 선택될 수 있다.
+        assert chapter_id not in seen, chapter_id
+        seen[chapter_id] = payload["chapterAssetId"]
     assert seen == SHIPPED_CHAPTER_ASSETS
+    assert backgrounds == SHIPPED_FREE_CHAT_BACKGROUND_ASSETS
 
 
 def test_parse_chapter_assets_rejects_a_key_that_is_not_the_chapter_asset_id() -> None:
