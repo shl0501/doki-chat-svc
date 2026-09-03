@@ -1,7 +1,7 @@
 # 박세라 연인 단계 자율 영상통화(FREE_CHAT) 설계
 
 - 작성일: 2026-09-03
-- 상태: 설계 승인 (2026-09-03, 구현 전)
+- 상태: 설계 승인 (2026-09-03), 2026-09-04 구현 조사로 §2.10 편차 확정 (구현 전)
 - 대상: `data/`(박세라 콘텐츠), `src/relationship_quest_chat/`(chapter mode 런타임),
   `docs/deployment/chat-svc-internal-api.md`(세션 body `background`, `POST /v1/runs/{id}/end`)
 - PRD 근거: `docs/product/relationship-quest-character-chat-prd.md` §6 "완료된 run은 추가
@@ -47,6 +47,35 @@
    연인처럼 들리는지 사람이 읽고 닫는다.
 9. **영상 배경 연출은 플랫폼 소관.** presentation worker는 플랫폼이 준 preset id로
    영상을 만든다. chat-svc는 선택된 배경의 장소 텍스트를 프롬프트에 넣을 뿐이다.
+
+### 2.10 구현 조사(2026-09-04)로 확정한 편차
+
+plan `docs/superpowers/plans/2026-09-04-park-sera-free-video-call.md` §0과 같다. 아래가
+§3~§6의 해당 문장보다 우선한다.
+
+1. **frame v13은 만들지 않는다.** 로더가 "활성 quest 전부가 frame 하나"를 강제하므로 v13은
+   5캐릭터 15번들 재발급을 부른다. 통화용 턴 블록은 번들 `dialogue.turnBlock` /
+   `dialogue.openingBlock`(선택 필드)이 소유한다. `[CURRENT_SCENE]`의 `background=` 줄도
+   넣지 않는다 — 배경은 선택된 자산의 `sceneFacts` 첫 줄이 말한다. §3.5는 폐기.
+2. **통화 run은 COMPLETED playthrough에 붙는다.** ch3 PASS는 지금처럼 playthrough를
+   COMPLETED로 닫고(`journey.capabilities.freeChat.unlocked`가 그 사실을 이미 노출한다),
+   통화는 그 playthrough의 run으로 생긴다. `completing_playthrough`·`next_chapter_id`는
+   `turn_limit is None`인 챕터를 건너뛰어 ch3 정산 응답이 바뀌지 않는다. 저장소는
+   `gate_table is None`인 run을 COMPLETED playthrough에, 그리고 playthrough와 다른
+   release로도 받는다(옛 release로 완주한 사용자도 통화 가능).
+3. **계보는 `carryover_from_run_id` 체인이다.** 워커·재수화가 이미 그 체인으로 archive를
+   모으므로, 통화 run의 `carryover_from_run_id`는 직전 통화(없으면 ch3 PASS run)이고
+   `lineage_archive_of()`가 PASS run과 통화 run을 구분 없이 투영한다.
+4. **배경 자산은 `ChapterContent.background_assets`로 실리고 `chapter_runs.background`에
+   pin된다.** 파이프라인 캐시 키와 워커 `_pipeline_for`에 background가 들어간다.
+5. **assessor 부재는 `assessor_version=None`이다.** 번들 `assessment: null` →
+   `PersistedRun.assessor_version=None` → 저장소 `_enqueue` 생략.
+6. **terminal delivery 이벤트(`FREE_CHAT_ENDED`)는 만들지 않는다.** 끊기는 api-server가
+   직접 부르므로 알릴 상대가 없다. §5.4·§6의 해당 줄은 폐기.
+7. `initialState: null`은 도메인에서 `RelationshipState(stage=entry_stage)`로 채운다.
+   snapshot이 state 객체를 요구하기 때문이며, assessment가 없어 값은 바뀌지 않는다.
+8. 로더의 "활성 quest는 챕터 3개" 규칙은 "gate 있는 챕터 3개 + 뒤따르는 FREE_CHAT 챕터"로
+   완화한다. quest v15는 재발급이 아니라 새 챕터 저작이라 손으로 쓴다.
 
 ## 3. 콘텐츠 (data/)
 
