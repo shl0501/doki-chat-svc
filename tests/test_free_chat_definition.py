@@ -143,6 +143,13 @@ def test_chapter_mode_rejects_backgrounds_and_null_gate() -> None:
         parse_chapter_definition("park-sera-date-hotel-lounge-v11", payload, "digest")
 
 
+def test_chapter_mode_rejects_empty_backgrounds_dict() -> None:
+    payload = _ch3_payload()
+    payload["scene"]["backgrounds"] = {}
+    with pytest.raises(ChapterDefinitionError, match="scene.backgrounds is FREE_CHAT only"):
+        parse_chapter_definition("park-sera-date-hotel-lounge-v11", payload, "digest")
+
+
 def test_unknown_background_key_is_an_error() -> None:
     definition = parse_chapter_definition("test-video-call-v1", free_chat_payload(), "digest")
     with pytest.raises(ChapterDefinitionError, match="unsupported background: BEACH"):

@@ -290,7 +290,7 @@ def parse_chapter_definition(key: str, payload: dict[str, Any], digest: str) -> 
         metric_catalog_version: str | None = None
         completion_events: tuple[str, ...] = ()
     else:
-        if backgrounds:
+        if "backgrounds" in scene:
             raise ChapterDefinitionError("scene.backgrounds is FREE_CHAT only")
         state = _object(runtime["initialState"], "runtime.initialState")
         terminal = _object(runtime["terminalAction"], "runtime.terminalAction")
