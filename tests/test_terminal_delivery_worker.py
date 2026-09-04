@@ -461,6 +461,7 @@ def test_http_client_posts_the_catalog_route_with_internal_token() -> None:
 
 def test_api_svc_terminal_catalog_declares_success_and_identity_conflict_contracts() -> None:
     assert "occurredAt" in API_SVC_APPLY_TERMINAL.request_fields
+    assert API_SVC_APPLY_TERMINAL.optional_request_fields == ("occurredAt",)
     assert API_SVC_APPLY_TERMINAL.response_fields == ("outcome",)
     assert API_SVC_APPLY_TERMINAL.response_outcomes == ("new", "replay", "obsolete")
     assert API_SVC_APPLY_TERMINAL.error_responses == (

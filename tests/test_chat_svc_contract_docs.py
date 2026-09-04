@@ -43,6 +43,15 @@ def _read(name: str) -> str:
     return (ROOT / name).read_text(encoding="utf-8")
 
 
+def _current_migration_head() -> str:
+    from alembic.config import Config
+    from alembic.script import ScriptDirectory
+
+    head = ScriptDirectory.from_config(Config(str(REPO / "alembic.ini"))).get_current_head()
+    assert head is not None
+    return head
+
+
 def _fenced_blocks(text: str, language: str) -> list[str]:
     return re.findall(
         rf"^```{re.escape(language)}\n(.*?)^```$",
@@ -1110,7 +1119,9 @@ def test_contracts_prefer_single_character_catalog() -> None:
     assert "not the chapter-select" in md.lower()
     assert '"chapterUid"' in md
     assert '"chapterRevision"' in md
-    assert "Alembic `0001_initial_schema` baseline/head `0002_free_chat`" in md
+    assert (
+        f"Alembic `0001_initial_schema` baseline/head `{_current_migration_head()}`" in md
+    )
     assert "`release_characters`·`release_chapters` membership" in md
     assert "worker dependency" in md
 
@@ -1473,8 +1484,6 @@ def test_api_post_upgrade_schema_verification_fails_closed_on_each_mismatch(
 def test_schema_docs_track_aggregate_baseline_tables_and_indexes() -> None:
     """Catch schema docs disagreeing with executable Aggregate metadata."""
 
-    from alembic.config import Config
-    from alembic.script import ScriptDirectory
     from sqlalchemy.dialects import postgresql
 
     from relationship_quest_chat.adapters.storage.postgres.content_schema import (
@@ -1488,11 +1497,11 @@ def test_schema_docs_track_aggregate_baseline_tables_and_indexes() -> None:
         run_content_snapshots,
     )
 
-    head = ScriptDirectory.from_config(Config(str(REPO / "alembic.ini"))).get_current_head()
-    assert head == "0003_ordered_terminal_delivery"
+    head = _current_migration_head()
 
     markdown = _read("chat-svc-schema.md")
     html = _read("chat-svc-schema.html")
+    assert head in markdown
     for text in (markdown, html):
         assert "0001_initial_schema" in text
         assert "0002_free_chat" in text
@@ -1621,11 +1630,38 @@ def test_contracts_describe_the_voice_channel_and_not_a_playable_audio_url() -> 
     assert "pass-through" in platform or "그대로 전달" in platform
 
 
+def test_outbound_terminal_delivery_doc_matches_the_durable_retry_contract() -> None:
+    from relationship_quest_chat.adapters.outbound.catalog import API_SVC_APPLY_TERMINAL
+
+    outbound = _read("chat-svc-outbound-internal-api.md")
+
+    assert "`relationship-quest-turn-result-delivery-worker`" in outbound
+    assert "chat-terminal-delivery-worker" not in outbound
+    for field in API_SVC_APPLY_TERMINAL.request_fields:
+        assert f'"{field}"' in outbound
+    assert "optional `occurredAt`" in outbound
+    for outcome in API_SVC_APPLY_TERMINAL.response_outcomes:
+        assert f'"{outcome}"' in outbound
+    assert "no attempt limit" in outbound
+    assert "final delay is capped at 60 seconds" in outbound
+    assert "5-minute grace" in outbound
+    assert "`UNKNOWN_TURN`" in outbound
+    assert "`GENERATION_IDENTITY_CONFLICT`" in outbound
+    assert "permanent conflict" in outbound
+    assert "RQC_WORKER_MAX_ATTEMPTS" not in outbound
+    assert "then `FAILED`" not in outbound
+    assert "`409` and every other 4xx" not in outbound
+
+
 # The operational story and three distinct reset postures span README, schema
 # docs, and runbooks. The deployment inventory and current head are pinned in
 # README by the focused executable contract above.
-CURRENT_MIGRATION_HEAD = "0003_ordered_terminal_delivery"
-CURRENT_MIGRATION_REVISIONS = ("0002_free_chat", CURRENT_MIGRATION_HEAD)
+CURRENT_MIGRATION_HEAD = _current_migration_head()
+CURRENT_HEAD_DOCS = (
+    REPO / "README.md",
+    ROOT / "chat-svc-schema.md",
+    ROOT / "chat-svc-internal-api.md",
+)
 
 CURRENT_OPERATIONAL_DOCS = (
     REPO / "README.md",
@@ -1654,6 +1690,8 @@ HISTORICAL_CLAUDE_MIGRATION_0012 = (
 
 def test_operational_docs_identify_current_migration_head() -> None:
     readme = CURRENT_OPERATIONAL_DOCS[0].read_text(encoding="utf-8")
+    for path in CURRENT_HEAD_DOCS:
+        assert CURRENT_MIGRATION_HEAD in path.read_text(encoding="utf-8"), path
     assert "`0001_initial_schema`" in readme
     assert "migrate → publish → serve" in readme
     assert "기존 DB" in readme and "reset" in readme
@@ -1661,6 +1699,29 @@ def test_operational_docs_identify_current_migration_head() -> None:
     assert "`0001`…`0019`" not in readme
     assert "`0018_run_voice_set`" not in readme
     assert "`0001`…`0018`" not in readme
+
+
+def test_current_head_docs_allow_only_semantically_historical_migration_references() -> None:
+    migration_revision = re.compile(r"\b(?:000[2-9]|001[0-9]|0020)(?:_[a-z0-9_]+)?\b")
+    offenders: dict[str, list[str]] = {}
+
+    for path in CURRENT_HEAD_DOCS:
+        text = path.read_text(encoding="utf-8")
+        for match in migration_revision.finditer(text):
+            revision = match.group()
+            if revision == CURRENT_MIGRATION_HEAD:
+                continue
+            context = text[max(0, match.start() - 180) : match.end() + 120]
+            is_historical_free_chat_change = (
+                path.name == "chat-svc-schema.md"
+                and revision == "0002_free_chat"
+                and "복합 FK" in context
+                and "단일 FK" in context
+            )
+            if not is_historical_free_chat_change:
+                offenders.setdefault(str(path.relative_to(REPO)), []).append(revision)
+
+    assert offenders == {}
 
 
 def test_current_guides_do_not_describe_retired_generic_runtime_serving() -> None:
@@ -1748,22 +1809,9 @@ def test_current_operational_docs_reject_retired_storage_operator_claims() -> No
         and any(claim in text for claim in retired_claims)
     }
     assert offenders == {}
-
-    legacy_revision = re.compile(r"\b(?:000[2-9]|001[0-9]|0020)(?:_[a-z0-9_]+)?\b")
-    revision_offenders = {}
-    for path in CURRENT_OPERATIONAL_DOCS:
-        name = str(path.relative_to(REPO))
-        text = path.read_text(encoding="utf-8")
-        # 현재 head는 legacy 번호대와 겹치지만 정상 참조다.
-        for revision in CURRENT_MIGRATION_REVISIONS:
-            text = text.replace(revision, "")
-        if name == "CLAUDE.md":
-            assert HISTORICAL_CLAUDE_MIGRATION_0012 in text
-            text = text.replace(HISTORICAL_CLAUDE_MIGRATION_0012, "", 1)
-        matches = set(legacy_revision.findall(text))
-        if matches:
-            revision_offenders[name] = sorted(matches)
-    assert revision_offenders == {}
+    assert HISTORICAL_CLAUDE_MIGRATION_0012 in (REPO / "CLAUDE.md").read_text(
+        encoding="utf-8"
+    )
 
 
 def test_operator_docs_describe_the_aggregate_baseline_and_ownership() -> None:

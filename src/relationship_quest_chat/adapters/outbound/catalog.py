@@ -24,6 +24,7 @@ class OutboundInternalApi:
     method: str
     path: str
     request_fields: tuple[str, ...]
+    optional_request_fields: tuple[str, ...]
     response_fields: tuple[str, ...]
     response_outcomes: tuple[str, ...]
     error_responses: tuple[tuple[int, str, str], ...]
@@ -44,6 +45,7 @@ TTS_DELIVER_UTTERANCE = OutboundInternalApi(
     # 내부 run 컬럼은 아직 `voice_set`이지만 새 voice-svc wire에서는 `voice_id`로 보낸다.
     # trace는 라우팅이 아닌 관측 전용이다.
     request_fields=("text", "voice_id", "trace", "idempotency_key"),
+    optional_request_fields=(),
     response_fields=(),  # any 2xx is acceptance; the body is not part of the contract
     response_outcomes=(),
     error_responses=(),
@@ -74,6 +76,7 @@ API_SVC_APPLY_TERMINAL = OutboundInternalApi(
         "occurredAt",
         "data",
     ),
+    optional_request_fields=("occurredAt",),
     response_fields=("outcome",),
     response_outcomes=("new", "replay", "obsolete"),
     error_responses=((409, "detail.code", "GENERATION_IDENTITY_CONFLICT"),),

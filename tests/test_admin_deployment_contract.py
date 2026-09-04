@@ -343,6 +343,17 @@ def test_admin_api_starts_after_migration_without_public_or_provider_dependencie
     }
 
 
+def test_compose_smoke_invokes_the_turn_result_delivery_service() -> None:
+    text = (REPO / "scripts" / "chat_compose_smoke.sh").read_text(encoding="utf-8")
+    normalized = " ".join(text.split())
+
+    assert (
+        '"${RQC_SMOKE_COMPOSE[@]}" up -d chat-api chat-worker chat-generation-worker '
+        "chat-turn-result-delivery-worker"
+    ) in normalized
+    assert "chat-terminal-delivery-worker" not in text
+
+
 @pytest.mark.parametrize("script", COMPOSE_SCRIPTS)
 def test_compose_smoke_scripts_supply_required_admin_render_inputs(script: Path) -> None:
     text = script.read_text(encoding="utf-8")
