@@ -47,11 +47,16 @@ def test_restore_smoke_rejects_an_open_run_without_a_snapshot(tmp_path: Path) ->
 
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
+    docker_log = tmp_path / "docker.log"
     docker = fake_bin / "docker"
     docker.write_text(
         "#!/usr/bin/env python3\n"
         "import sys\n"
+        "import os\n"
         "args = sys.argv[1:]\n"
+        "with open(os.environ['RQC_FAKE_DOCKER_LOG'], 'a', encoding='utf-8') as log:\n"
+        "    mode = os.environ.get('GENERATION_EXECUTION_MODE', '')\n"
+        "    log.write(f\"mode={mode} {' '.join(args)}\\n\")\n"
         "if args and args[0] == 'build': raise SystemExit(0)\n"
         "if 'exec' not in args: raise SystemExit(0)\n"
         "command = args[args.index('exec') + 1:]\n"
@@ -93,6 +98,7 @@ def test_restore_smoke_rejects_an_open_run_without_a_snapshot(tmp_path: Path) ->
     curl.chmod(0o755)
     env = os.environ.copy()
     env["PATH"] = f"{fake_bin}:{env['PATH']}"
+    env["RQC_FAKE_DOCKER_LOG"] = str(docker_log)
 
     result = subprocess.run(
         ["bash", str(Path(__file__).resolve().parents[1] / "scripts/chat_restore_smoke.sh")],
@@ -105,3 +111,9 @@ def test_restore_smoke_rejects_an_open_run_without_a_snapshot(tmp_path: Path) ->
 
     assert result.returncode != 0
     assert "open run without a content snapshot" in result.stderr
+    launch = next(
+        line for line in docker_log.read_text(encoding="utf-8").splitlines() if " up -d " in line
+    )
+    assert launch.startswith("mode=inline ")
+    assert "--env-file compose.inline.env" in launch
+    assert "chat-generation-worker" not in launch

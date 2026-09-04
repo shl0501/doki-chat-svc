@@ -243,7 +243,8 @@ digest로만 전환하고, 데이터 복구가 필요하면 같은 schema의 rec
 export RQC_CHAT_IMAGE=relationship-quest-chat:local
 export RQC_PLATFORM_CHAT_NETWORK=relationship-quest-chat-local
 docker build -f docker/chat-svc.Dockerfile -t "${RQC_CHAT_IMAGE:-relationship-quest-chat:local}" .
-docker compose -f compose.yaml -f compose.local.yaml up -d \
+docker compose --env-file .env --env-file compose.inline.env \
+  -f compose.yaml -f compose.local.yaml up -d \
   chat-api chat-worker chat-turn-result-delivery-worker
 curl --fail http://127.0.0.1:8010/live
 curl --fail http://127.0.0.1:8010/ready
@@ -262,9 +263,10 @@ dependency check가 소유한다. 두 probe는 internal network에서만 노출�
 ./scripts/chat_restore_smoke.sh
 ```
 
-두 smoke는 가짜 provider key만 사용하며 메시지 생성/finalize를 호출하지 않는다. 실제 provider
-canary는 두 deployed worker를 0으로 만든 dedicated canary에서 명시 승인할 때만 실행한다. 정상
-serving gate와 `scripts/gate_all.sh`는 live provider를 호출하지 않는다.
+Compose smoke는 `compose.inline.env`를 사용하고 `POST /messages:stream`의 inline 생성부터 durable
+text terminal까지 검증하므로 유효한 provider credential이 필요하다. Restore smoke는 provider를
+호출하지 않는다. Production provider canary는 두 deployed worker를 0으로 만든 dedicated canary에서
+명시 승인할 때만 실행한다. `scripts/gate_all.sh`는 live provider를 호출하지 않는다.
 
 Track B Admin은 이 limited beta의 runtime dependency가 아니다. Track B 승인 전 content 운영은
 같은 image의 `relationship-quest-content publish`와 `relationship-quest-content verify` CLI를
@@ -285,8 +287,10 @@ Track B Admin은 이 limited beta의 runtime dependency가 아니다. Track B �
 ```bash
 export RQC_CHAT_IMAGE=relationship-quest-chat:local
 docker build -f docker/chat-svc.Dockerfile -t "${RQC_CHAT_IMAGE:-relationship-quest-chat:local}" .
-docker compose -f compose.yaml -f compose.local.yaml down -v
-docker compose -f compose.yaml -f compose.local.yaml up -d \
+docker compose --env-file .env --env-file compose.inline.env \
+  -f compose.yaml -f compose.local.yaml down -v
+docker compose --env-file .env --env-file compose.inline.env \
+  -f compose.yaml -f compose.local.yaml up -d \
   chat-api chat-worker chat-turn-result-delivery-worker
 curl --fail --silent http://127.0.0.1:8010/ready
 ```

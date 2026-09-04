@@ -30,7 +30,17 @@ PG skip 0, restore snapshot fingerprint MATCH와 `open_runs_without_snapshot=0`�
 4. 배포 리허설: migrate → grant + publish → `/ready` → #8 load smoke → #7 canary
 
 canary 한 줄(README 배포 판정 절과 동일): 같은 digest로 migrate → grant + publish →
-`/ready` → `GET /v1/characters/wang-dagyeong` → 세션 1턴 → `/finalize`.
+`/ready` 뒤 list response에서 canonical UUID를 얻어 세션 1턴 → `/finalize`한다. Slug를 UUID path에
+넣지 않는다.
+
+```bash
+CHARACTER_UID="$(curl --fail --silent "$CHAT_BASE_URL/v1/characters?limit=20" \
+  | jq -er '.items[] | select(.characterSlug == "wang-dagyeong") | .characterUid' \
+  | head -n 1)"
+test -n "$CHARACTER_UID"
+curl --fail --silent "$CHAT_BASE_URL/v1/characters/$CHARACTER_UID"
+```
+
 `RQC_TEXT_ONLY_BETA=true` 필수, 실 TTS/media는 기대하지 말 것.
 
 ## 완료 후

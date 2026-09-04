@@ -560,12 +560,8 @@ def test_stream_docs_parse_exact_request_and_event_payload_fields() -> None:
             "generationJobId",
             "runId",
             "turnNo",
-            "turnOutputId",
+            "attempt",
             "segments",
-            "audioRefs",
-            "presetRef",
-            "videoRef",
-            "correlationId",
         },
         "failed": {
             "generationJobId",
@@ -1150,6 +1146,10 @@ def test_release_evidence_handoff_uses_current_head_and_production_roles() -> No
     assert "baseline/head `0002_free_chat`" not in handoff
     assert "일곱 운영 역할/잡" in handoff
     assert "아홉 역할(compose)" not in handoff
+    assert "/v1/characters/wang-dagyeong" not in handoff
+    assert ".items[]" in handoff
+    assert 'select(.characterSlug == "wang-dagyeong")' in handoff
+    assert ".characterUid" in handoff
 
 
 def test_contracts_document_the_generated_session_opening_rollout() -> None:
@@ -1760,6 +1760,53 @@ def test_active_deployment_docs_use_the_turn_result_delivery_role_name() -> None
     assert "API / assessment / generation /" not in runbook
 
 
+def test_current_compose_commands_load_the_inline_profile_without_generation_worker() -> None:
+    docker = _read("chat-svc-docker.md")
+    local = _heading_section(docker, "## 로컬 실행", 2)
+    reset = _heading_section(docker, "### 로컬 리셋 (강제, 확인 없음)", 3)
+
+    for section in (local, reset):
+        commands = "\n".join(_code_blocks(section))
+        assert "--env-file compose.inline.env" in commands
+        assert "chat-generation-worker" not in commands
+        assert "chat-api chat-worker chat-turn-result-delivery-worker" in commands
+
+
+def test_current_internal_sse_contract_is_text_terminal_only() -> None:
+    md = _heading_section(_read("chat-svc-internal-api.md"), "## 6. Dialogue and settlement", 2)
+    html = _html_subsection(_read("chat-svc-internal-api.html"), '<h2 id="sse">')
+
+    for contract in (md, html):
+        assert "output_ready" in contract and "failed" in contract
+        assert "TEXT_COMMITTED" not in contract
+        assert "audioRefs" not in contract
+        assert "videoRef" not in contract
+        assert "presetRef" not in contract
+        assert "event: audio" not in contract
+        assert "event: video" not in contract
+        assert "voice" in contract.lower() or "음성" in contract
+        assert "do not wait for voice" in contract or "voice를 기다리지" in contract
+
+
+def test_predeploy_checklist_records_inline_and_delivery_capacity() -> None:
+    runbook = (REPO / "docs/runbooks/chat-svc-deploy-rollback.md").read_text(
+        encoding="utf-8"
+    )
+    predeploy = _heading_section(runbook, "## 배포 전", 2)
+
+    for field in (
+        "RQC_INLINE_GENERATION_MAX_IN_FLIGHT",
+        "RQC_INLINE_GENERATION_MAX_WAITERS",
+        "RQC_INLINE_DB_MAX_CONCURRENCY",
+        "RQC_TERMINAL_DELIVERY_MAX_IN_FLIGHT",
+        "terminal_delivery_jobs",
+    ):
+        assert field in predeploy
+    assert "RQC_GENERATION_MAX_IN_FLIGHT" not in predeploy
+    assert "generation replica=2" not in predeploy
+    assert "generation 상자" not in predeploy
+
+
 def test_docker_production_sections_use_inline_generation_topology() -> None:
     docker = _read("chat-svc-docker.md")
     production = _heading_section(docker, "### production (리셋 금지)", 3)
@@ -2091,7 +2138,8 @@ def test_ready_docs_check_release_membership_not_worker_credentials() -> None:
 
 def test_operational_docs_separate_local_canary_and_production_reset() -> None:
     combined = "\n".join(path.read_text(encoding="utf-8") for path in CURRENT_OPERATIONAL_DOCS)
-    assert "docker compose -f compose.yaml -f compose.local.yaml down -v" in combined
+    assert "--env-file .env --env-file compose.inline.env" in combined
+    assert "-f compose.yaml -f compose.local.yaml down -v" in combined
     assert "scripts/chat_canary_reset.py" in combined
     assert "--confirm-destructive-reset" in combined
     assert "RQC_DEPLOY_ENV=canary" in combined

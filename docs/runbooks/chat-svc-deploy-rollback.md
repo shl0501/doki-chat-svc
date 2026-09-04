@@ -67,10 +67,12 @@ turn-result-delivery worker, migrate, Admin grant, content)은 항상 같은 ima
    `RQC_ADMIN_AUTH_TOKEN`을 받고 public API와 worker에는 주지 않는다. Admin token과
    `RQC_INTERNAL_AUTH_TOKEN`은 둘 다 비공백이어야 하고 서로 달라야 한다.
 10. 현재/목표 Alembic revision, content release head, API / assessment /
-   turn-result-delivery replica,
-   DB pool 예산, generation `K`(`RQC_GENERATION_MAX_IN_FLIGHT`), `draftStreaming.listenerReady`,
-   `draftStreaming.notificationQueueUsage`를 기록한다. 권장: generation replica=2, K=8 → 동시
-   생성 ≈ 16. K를 올리려면 풀(≥ K+2)과 generation 상자(기본 2 CPU / 1G / pids 256)를 같이 올린다.
+   turn-result-delivery replica와 DB pool 예산을 기록한다. Inline API는
+   `RQC_INLINE_GENERATION_MAX_IN_FLIGHT`, `RQC_INLINE_GENERATION_MAX_WAITERS`,
+   `RQC_INLINE_DB_MAX_CONCURRENCY`, `draftStreaming.listenerReady`,
+   `draftStreaming.notificationQueueUsage`를 기록한다. Result delivery는
+   `RQC_TERMINAL_DELIVERY_MAX_IN_FLIGHT`와 `runtime.terminal_delivery_jobs`의
+   PENDING/RUNNING/DEAD 건수 및 oldest pending age를 기록한다.
    이 릴리스의 baseline은 `0001_initial_schema`, 목표 head는 `0003_ordered_terminal_delivery`다.
 
 ## Platform gateway와 content 운영 계약

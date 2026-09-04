@@ -533,7 +533,7 @@ data: {"generationJobId":"gen_01","runId":"run_01","turnNo":1,"discardedDraftId"
 ```text
 id: 42
 event: output_ready
-data: {"generationJobId":"gen_01","runId":"run_01","turnNo":1,"turnOutputId":"gen_01","segments":[{"segmentId":"s1","text":"반가워요."}],"audioRefs":[null],"presetRef":"preset/cafe","videoRef":null,"correlationId":"message-retry-key-01"}
+data: {"generationJobId":"gen_01","runId":"run_01","turnNo":1,"attempt":1,"segments":[{"segmentId":"s1","text":"반가워요."}]}
 ```
 
 #### Failed terminal branch: `failed`
@@ -669,18 +669,20 @@ proxy must disable response buffering, compression/transformation, and body aggr
 ```text
 id: 42
 event: output_ready
-data: {"generationJobId":"gen_01","runId":"run_01","turnNo":1,"turnOutputId":"gen_01","segments":[{"segmentId":"s1","text":"반가워요."}],"audioRefs":[null],"presetRef":"preset/cafe","videoRef":null,"correlationId":"message-retry-key-01"}
+data: {"generationJobId":"gen_01","runId":"run_01","turnNo":1,"attempt":1,"segments":[{"segmentId":"s1","text":"반가워요."}]}
 ```
 
 - `accepted`: generation job acceptance (`generationJobId`, `status`). `status` is the public
   `GENERATING` snapshot at accept time.
-- `sentence`: one committed dialogue sentence (`seq`, `segmentId`, `text`). Emitted only after
-  the successful generate attempt is persisted (`TEXT_COMMITTED`) so captions match the
-  transcript. Failed generate retries leave no `sentence` events. Voice is dispatched after commit
-  on the streaming-gateway channel and is not an SSE event.
+- `sentence`: one committed dialogue sentence (`seq`, `segmentId`, `text`). Emitted only after the
+  successful dialogue commit, so captions match the transcript. Failed generation attempts leave no
+  `sentence` events.
 - `output_ready`: ordered committed `segments`. POST and GET close after this text terminal;
   they do not wait for voice.
-- `failed`: stable worker failure code, retryability, and a user-safe message.
+- `failed`: stable generation failure code, retryability, and a user-safe message.
+
+Voice is a separate post-commit direct dispatch to the streaming-gateway channel. It is not a durable SSE
+event, and text streams do not wait for voice delivery or playback.
 
 Keepalive comments are `: keepalive` (no hyphen), at most every 10 seconds.
 

@@ -347,10 +347,11 @@ def test_full_compose_compatibility_topology_keeps_the_legacy_generation_service
 
 
 def test_default_compose_smoke_runs_inline_without_generation_worker(tmp_path: Path) -> None:
-    """Catch the production-equivalent smoke starting the rollback-only worker."""
+    """Catch the current smoke bypassing the attached inline POST stream."""
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
     docker_log = tmp_path / "docker.log"
+    curl_log = tmp_path / "curl.log"
     fake_docker = fake_bin / "docker"
     fake_docker.write_text(
         "#!/usr/bin/env bash\n"
@@ -368,18 +369,44 @@ def test_default_compose_smoke_runs_inline_without_generation_worker(tmp_path: P
 
     fake_curl = fake_bin / "curl"
     fake_curl.write_text(
-        "#!/usr/bin/env bash\n"
-        "case \"$*\" in\n"
-        "  *'/v1/characters') printf '%s\\n' "
-        "'[{\"characterId\":\"character-1\",\"chapters\":[{\"chapterId\":\"chapter-1\"}]}]' ;;\n"
-        "  *'/session') printf '%s\\n' '{\"runId\":\"run-1\"}' ;;\n"
-        "  *'/messages') printf '%s\\n' "
-        "'{\"status\":\"GENERATING\",\"generationJobId\":\"gen_1\"}' ;;\n"
-        "  *'/events') printf '%s\\n' 'id: 1' 'event: output_ready' 'data: {}' ;;\n"
-        "  *'/v1/runs/run-1') printf '%s\\n' "
-        "'{\"runId\":\"run-1\",\"messages\":[]}' ;;\n"
-        "  *) printf '%s\\n' '{}' ;;\n"
-        "esac\n",
+        "#!/usr/bin/env python3\n"
+        "import json, os, sys\n"
+        "args = sys.argv[1:]\n"
+        "with open(os.environ['RQC_FAKE_CURL_LOG'], 'a', encoding='utf-8') as log:\n"
+        "    log.write(json.dumps(args) + '\\n')\n"
+        "url = next((arg for arg in reversed(args) if arg.startswith('http')), '')\n"
+        "if url.endswith('/v1/characters'):\n"
+        "    print('[{\"characterId\":\"character-1\",'\n"
+        "          '\"chapters\":[{\"chapterId\":\"chapter-1\"}]}]')\n"
+        "elif url.endswith('/v1/characters?limit=20'):\n"
+        "    print('{\"items\":[{\"characterUid\":'\n"
+        "          '\"11111111-1111-4111-8111-111111111111\"}],\"nextCursor\":null}')\n"
+        "elif '/v1/characters/' in url:\n"
+        "    print('{\"chapters\":[{\"chapterUid\":\"22222222-2222-4222-8222-222222222222\"}]}')\n"
+        "elif url.endswith('/session'):\n"
+        "    print('{\"runId\":\"run-1\"}')\n"
+        "elif url.endswith('/messages:stream'):\n"
+        "    if os.environ.get('RQC_FAKE_INVALID_TERMINAL') == '1':\n"
+        "        print('event: output_ready\\ndata: {}\\n')\n"
+        "    else:\n"
+        "        print('id: 1\\nevent: accepted\\n'\n"
+        "              'data: {\"generationJobId\":\"gen_1\",\"runId\":\"run-1\",'\n"
+        "              '\"turnNo\":1,\"attempt\":1,\"executionMode\":\"inline\",'\n"
+        "              '\"status\":\"GENERATING\"}\\n')\n"
+        "        print('id: 2\\nevent: output_ready\\n'\n"
+        "              'data: {\"generationJobId\":\"gen_1\",\"runId\":\"run-1\",'\n"
+        "              '\"turnNo\":1,\"attempt\":1,\"segments\":'\n"
+        "              '[{\"segmentId\":\"s1\",\"text\":\"hello\"}]}\\n')\n"
+        "elif url.endswith('/messages'):\n"
+        "    print('{\"status\":\"GENERATING\",\"generationJobId\":\"gen_1\"}')\n"
+        "elif url.endswith('/events'):\n"
+        "    print('id: 2\\nevent: output_ready\\n'\n"
+        "          'data: {\"generationJobId\":\"gen_1\",\"runId\":\"run-1\",'\n"
+        "          '\"turnNo\":1,\"attempt\":1,\"segments\":[]}\\n')\n"
+        "elif url.endswith('/v1/runs/run-1'):\n"
+        "    print('{\"runId\":\"run-1\",\"messages\":[]}')\n"
+        "else:\n"
+        "    print('{}')\n",
         encoding="utf-8",
     )
     fake_curl.chmod(0o755)
@@ -389,6 +416,7 @@ def test_default_compose_smoke_runs_inline_without_generation_worker(tmp_path: P
         {
             "PATH": f"{fake_bin}:{environment['PATH']}",
             "RQC_FAKE_DOCKER_LOG": str(docker_log),
+            "RQC_FAKE_CURL_LOG": str(curl_log),
         }
     )
     result = subprocess.run(
@@ -407,6 +435,24 @@ def test_default_compose_smoke_runs_inline_without_generation_worker(tmp_path: P
     assert "chat-api chat-worker chat-turn-result-delivery-worker" in launch
     assert "chat-generation-worker" not in launch
     assert "chat-terminal-delivery-worker" not in launch
+    calls = [json.loads(line) for line in curl_log.read_text(encoding="utf-8").splitlines()]
+    stream_calls = [call for call in calls if call[-1].endswith("/messages:stream")]
+    assert len(stream_calls) == 1
+    stream_call = stream_calls[0]
+    assert stream_call[stream_call.index("--request") + 1] == "POST"
+    assert "Accept: text/event-stream" in stream_call
+    assert not any(call[-1].endswith("/messages") for call in calls)
+
+    invalid_environment = environment | {"RQC_FAKE_INVALID_TERMINAL": "1"}
+    invalid = subprocess.run(
+        ["bash", str(REPO / "scripts/chat_compose_smoke.sh")],
+        cwd=REPO,
+        env=invalid_environment,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert invalid.returncode != 0
 
 
 @pytest.mark.parametrize("script", COMPOSE_SCRIPTS)
