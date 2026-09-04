@@ -34,6 +34,8 @@ class OutboundInternalApi:
 # voice-svc (8787) — `server/docs/contract/product-api-v1.md`
 # `POST /tts/delivery/clients/:client_id/utterances`: pushes one sentence into the
 # gateway line attached for that client id. 202 = accepted; audio never comes back here.
+# The body may carry `utterance_id` — voice-svc's issued delivery id, the key that
+# resolves its delivery ledger (`GET /tts/deliveries/:id`).
 TTS_DELIVER_UTTERANCE = OutboundInternalApi(
     service="tts-svc",
     operation="deliver_utterance",
@@ -42,7 +44,9 @@ TTS_DELIVER_UTTERANCE = OutboundInternalApi(
     # 내부 run 컬럼은 아직 `voice_set`이지만 새 voice-svc wire에서는 `voice_id`로 보낸다.
     # trace는 라우팅이 아닌 관측 전용이다.
     request_fields=("text", "voice_id", "trace", "idempotency_key"),
-    response_fields=(),  # any 2xx is acceptance; the body is not part of the contract
+    # Read when the 2xx body is JSON and carries it; an absent or unparseable body is
+    # still acceptance and the marker falls back to `tts:<idempotency_key>`.
+    response_fields=("utterance_id",),
     wired=True,
 )
 
