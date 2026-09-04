@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from uuid import UUID
+
 from relationship_quest_chat.adapters.storage.in_memory import (
     InMemoryChapterRunRepository,
 )
@@ -10,12 +12,57 @@ from tests.free_chat_contracts import (
 from tests.support.uid_run_store import UidRunStore as RunStore
 from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
 
+EXPECTED_FREE_CHAT = {
+    "lee-seoyeon": (
+        UUID("c6fca6ba-406f-4ec2-a3dd-9677f7215dfe"),
+        "0a7c5ad6-a7a4-42aa-b1a7-f582ee0d6afa",
+    ),
+    "park-sera": (
+        UUID("79a8a81a-aa02-4a97-b4de-36e37bd923ae"),
+        "a7c0f1e2-5d3b-4c9e-9f21-7b6e2d4c8a10",
+    ),
+    "lee-haeun": (
+        UUID("481c1c0e-d1c8-46c1-bd9c-823660c1e39a"),
+        "ca9ccf9d-bdf1-428c-b010-9bf2728c06ba",
+    ),
+    "han-somin": (
+        UUID("b505a441-2f48-4616-9c87-d6a16589d7b5"),
+        "754c4f04-d557-4b10-a025-9550766b57e7",
+    ),
+    "seo-jian": (
+        UUID("d52fae6c-e439-4b47-beb7-8c00485be58f"),
+        "9780c8c6-9beb-4ed8-af13-1bc067105012",
+    ),
+}
 
-def test_catalog_exposes_free_chat_mode_and_backgrounds() -> None:
-    store = RunStore(
+
+def _store() -> RunStore:
+    return RunStore(
         pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()),
         repository=InMemoryChapterRunRepository(),
     )
+
+
+def test_all_active_catalogs_expose_three_chapters_and_ledger_owned_free_chat() -> None:
+    store = _store()
+
+    for character_slug, (character_uid, free_chat_uid) in EXPECTED_FREE_CHAT.items():
+        catalog = store.character_catalog(character_uid)
+        chapters = catalog["chapters"]
+        assert [chapter["number"] for chapter in chapters] == [1, 2, 3, 4], character_slug
+        assert [chapter["mode"] for chapter in chapters] == [
+            "CHAPTER",
+            "CHAPTER",
+            "CHAPTER",
+            "FREE_CHAT",
+        ], character_slug
+        assert chapters[3]["chapterUid"] == free_chat_uid, character_slug
+        assert chapters[3]["entryStage"] == "DATING", character_slug
+        assert chapters[3]["turnLimit"] is None, character_slug
+
+
+def test_catalog_exposes_free_chat_mode_and_backgrounds() -> None:
+    store = _store()
     catalog = store.character_catalog(PARK_SERA_CHARACTER_UID)
     card = next(
         c for c in catalog["chapters"] if c["chapterUid"] == str(PARK_SERA_VIDEO_CALL_UID)
@@ -31,10 +78,7 @@ def test_catalog_exposes_free_chat_mode_and_backgrounds() -> None:
 
 
 def test_pinned_content_carries_background_assets() -> None:
-    store = RunStore(
-        pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()),
-        repository=InMemoryChapterRunRepository(),
-    )
+    store = _store()
     content = store._handle.current_content(
         PARK_SERA_CHARACTER_UID, PARK_SERA_VIDEO_CALL_UID
     )

@@ -31,38 +31,45 @@ chat-svc HTTP path, query, body에는 canonical lowercase-hyphenated UUID 문자
 대문자·하이픈 없는 값·중괄호 표기·비문자열은 `422`이며 UUID 객체로 검증된 뒤에만 application으로 넘어간다.
 `X-User-Id`는 api-svc가 앱 token/JWT를 검증한 뒤 전달하는 member ID이고 토큰 자체가 아니다.
 
-따라서 platform admin에서 UID를 먼저 발급하고, chat-svc 콘텐츠를 그 UID로 발행한 뒤,
-api-svc 원장이 같은 UID를 가리키게 한다. UID-to-slug 매핑표나 fallback 경로는 두지 않는다.
+따라서 platform admin에서 `characterUid` 1개와 1~3번 `CHAPTER`, 4번
+`FREE_CHAT`의 `chapterUid` 4개를 먼저 발급하고, chat-svc의 모든 binding을 그 UID로
+발행한 뒤 catalog를 원장에 동기화한다. UID-to-slug 매핑표나 fallback 경로는 두지 않는다.
 
 ## 안전한 투입 순서
 
 신규 캐릭터 한 명을 투입할 때는 다음 순서를 지킨다. 각 단계는 앞 단계가 통과해야 시작한다.
 
 1. api-svc에 **비활성 초안 행**을 만든다. `POST /api/v1/admin/characters`의 `isActive` 기본값은
-   `false`이므로, 이 필드를 생략하면 비활성 행이 만들어지고 숫자 ID가 반환된다. 이 행은 공개 API에
+   `false`이므로, 이 필드를 생략하면 비활성 행이 만들어지고 숫자 ID, `characterUid`,
+   그리고 1~4번 `chapterSlots`가 반환된다. 1~3번은 `CHAPTER`, 4번은 `FREE_CHAT`이다. 이 행은 공개 API에
    노출되지 않는다. 구현상 `POST`에 `isActive=true`를 실을 수도 있고 그 경우에도 `PATCH`와 동일한
    chat-svc 검증을 통과해야 하지만, 운영 절차로는 콘텐츠 발행 전에 활성 행을 만들지 않도록 생성 요청에
    `isActive=true`를 넣지 않는다.
-2. Git 저장소에서 최소 메인 팩 11개 파일을 저작하고 `pack-validate`로 검증한다. 분할 프롬프트
-   번들과 FREE_CHAT을 포함하면 파일 수는 늘어난다. 이 단계는 데이터베이스에 전혀 쓰지 않는다.
+2. 발급된 UID 다섯 개를 `character-quest-v4`의 `characterUid`와 순서대로 네 개의
+   `chapters[].chapterUid` binding에 복사한다. Git 저장소에서 최소 메인 팩 11개 파일을
+   저작하고 `pack-validate`로 검증한다. 분할 프롬프트 번들과 FREE_CHAT을 포함하면 파일 수는
+   늘어난다. 이 단계는 데이터베이스에 전혀 쓰지 않는다.
 3. 평가 환경의 파일 overlay로 세 챕터 라이브 생성 게이트를 수행한다. 캐릭터별 Langfuse session에서
    1장→2장→3장을 carryover로 실행하고 실제 대사의 길이·말높임·설정 누출·금지된 선제 제안을 확인한다.
 4. publisher/compiler가 저작 입력을 immutable Aggregate version으로 컴파일하고 release membership을 만든 뒤 `content_release_head`를 전진시킨다. `publish` 뒤 `verify`한다.
 5. 숫자 ID로 voice와 미디어를 붙인다. 이 작업은 api-svc 안에서만 일어난다.
-6. `PATCH /api/v1/admin/characters/{id}`로 `characterUid`를 설정하고 `isActive=true`를 함께 보낸다.
-   활성화는 chat-svc release projection 조회가 200을 반환할 때만 성공하며, api-svc는 그 응답의 챕터를
-   `character_chapter`에 함께 저장한다. 앱은 `GET /api/v1/characters/{characterId}/chapters`로 읽는다.
+6. `POST /api/v1/admin/characters/{id}/chapters/sync`로 catalog의 1~4번 binding을 원장과
+   동기화한 뒤 `PATCH /api/v1/admin/characters/{id}`로 `isActive=true`를 보낸다. 활성화는
+   chat-svc release projection과 네 개 원장 행이 모두 일치할 때만 성공한다. 앱은
+   `GET /api/v1/characters/{characterId}/chapters`로 `FREE_CHAT`을 포함한 전체 원장을 읽는다.
 7. 공개 가시성을 확인한다. 공개 프로필 조회, chat-svc 카탈로그 조회, 실제 대화 세션 한 건을 모두 통과해야
    투입이 끝난 것으로 본다.
 
 콘텐츠를 재발행한 뒤에는 `POST /api/v1/admin/characters/{characterId}/chapters/sync`를 한 번 호출해
-api-svc의 챕터 원장을 현재 검증된 projection에 맞춘다. 이 호출은 `number` 기준 upsert라서 여러 번 보내도 행이
-늘지 않으며, 응답의 `created`·`updated`·`deleted`로 무엇이 바뀌었는지 확인한다. 온보딩 7단계 자체는
+api-svc의 챕터 원장을 현재 검증된 projection에 맞춘다. 이 호출은 이미 발급된 UID와 순서를
+검증한 뒤 content 사본 필드를 한 트랜잭션에 저장하며, 응답의 `synced`로 전체 행 수를
+확인한다. 원장에 없는 UID를 생성하거나 행을 삭제하지 않는다. 온보딩 7단계 자체는
 늘지 않는다.
 
 활성화 요청은 chat-svc에 UID가 발행되지 않았으면 422를 반환하고,
-카탈로그에 챕터가 0건이거나 챕터의 `entryStage`가 `number` 기대값(1=STRANGER, 2=ACQUAINTANCE,
-3=FLIRTING)과 어긋나도 422를 반환하며, 카탈로그 검증 자체가 불가능하면 503을 반환한다. 모든 경우에
+편성에 1~3번 `CHAPTER`나 4번 이상의 `DATING/FREE_CHAT`이 없거나, `entryStage`가
+`number` 기대값(1=STRANGER, 2=ACQUAINTANCE, 3=FLIRTING, 4+=DATING)과 일치하지 않아도 422를 반환한다.
+카탈로그 검증 자체가 불가능하면 503을 반환한다. 모든 경우에
 예외가 커밋 이전에 발생하므로 변경이 저장되지 않으며, 행은 기존 상태 그대로 남는다. 따라서 사용자에게
 절반만 완성된 캐릭터가 노출되지 않는다.
 
@@ -76,10 +83,10 @@ slug는 nullable 메타데이터이므로 활성 여부를 결정하지 않는�
 
 신규 캐릭터의 저작·발행 정본 경로는 chat admin API의 Draft 반입→검증→승인→발행 절차다.
 전체 순서의 정본은 backoffice의 `docs/runbooks/character-onboarding.md`다. 저작을 시작하기 전에
-platform admin에서 `characterUid` 1개와 진행 챕터 슬롯의 `chapterUid` 3개를 발급받고, 그 값을
-`character-quest-v4` 퀘스트의 `characterUid`와 앞의 세 `chapters[].chapterUid`에 기입해야 한다.
-네 번째 이후 항목은 chat-svc가 소유하는 선택적 `DATING/FREE_CHAT`이다. api-svc는 trailing
-FREE_CHAT의 UUID·순서·stage·turn limit을 검증하지만 `character_chapter` 세 슬롯에는 저장하지 않는다.
+platform admin에서 `characterUid` 1개와 `chapterUid` 4개를 발급받고, 그 값을
+`character-quest-v4` 퀘스트의 `characterUid`와 네 `chapters[].chapterUid`에 순서대로 기입해야 한다.
+앞의 세 항목은 `CHAPTER`, 네 번째는 `DATING/FREE_CHAT`이며 모두 api-svc
+`character_chapter` 원장에 1급 행으로 저장된다. 추가 FREE_CHAT은 5번부터 연속된 번호로 발급한다.
 
 git `data/` 커밋과 CLI 발행은 기존 다섯 캐릭터의 이력 보존용으로 동결한다. 활성 다섯
 캐릭터를 UID가 포함된 v4 퀘스트로 재발급한 작업이 이 경로의 마지막 발행이다. 아래 명령은
