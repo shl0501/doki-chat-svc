@@ -16,7 +16,6 @@ from relationship_quest_chat.adapters.storage.postgres.content_schema import (
     release_chapters,
     release_characters,
 )
-from relationship_quest_chat.config import RuntimeSettings
 from relationship_quest_chat.content_cli.compiler import AggregateCompiler
 from relationship_quest_chat.content_cli.loader import LoadedTree
 from relationship_quest_chat.content_cli.publish import (
@@ -41,15 +40,6 @@ from relationship_quest_chat.ports.content_publication import (
 )
 
 
-def _selection(settings: RuntimeSettings) -> GenerationModelConfigSelection:
-    return GenerationModelConfigSelection(
-        dialogue_revision=settings.dialogue_model_config_version,
-        assessor_revision=settings.assessor_model_config_version,
-        final_revision=settings.final_dialogue_model_config_version,
-        user_final_revision=settings.user_final_model_config_version,
-    )
-
-
 class PostgresContentPublicationGateway:
     def __init__(self, engine: sa.Engine, *, allow_placeholder_uids: bool = False) -> None:
         self._engine = engine
@@ -59,7 +49,7 @@ class PostgresContentPublicationGateway:
         self._allow_placeholder_uids = allow_placeholder_uids
 
     def _model_configs(self) -> GenerationModelConfigSelection:
-        return _selection(RuntimeSettings.from_env())
+        return GenerationModelConfigSelection.application_policy()
 
     def current_head(self) -> str | None:
         with self._engine.connect() as connection:

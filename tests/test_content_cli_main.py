@@ -8,7 +8,9 @@ from pathlib import Path
 
 import pytest
 
+from relationship_quest_chat.content_cli import __main__ as content_main
 from relationship_quest_chat.content_cli.__main__ import EXIT_MISCONFIGURED, main
+from relationship_quest_chat.content_cli.publish import PublishReport
 from tests.content_fixtures import (
     write_json,
 )
@@ -36,6 +38,38 @@ def test_missing_database_url_exits_misconfigured(monkeypatch, capsys, tmp_path:
 
     assert main(["publish", "--data-dir", str(tmp_path)]) == EXIT_MISCONFIGURED
     assert "RQC_DATABASE_URL" in capsys.readouterr().err
+
+
+def test_publish_uses_the_application_generation_policy_not_environment_overrides(
+    monkeypatch, capsys, tmp_path: Path
+) -> None:
+    captured: dict[str, object] = {}
+
+    class Engine:
+        def dispose(self) -> None:
+            pass
+
+    def record(**kwargs: object) -> PublishReport:
+        captured.update(kwargs)
+        return PublishReport("release-" + "a" * 32, True, 1, 0, 1, 1)
+
+    monkeypatch.setenv("RQC_CONTENT_DATABASE_URL", "postgresql+psycopg://content:secret@db/content")
+    monkeypatch.setenv("RQC_DIALOGUE_MODEL_CONFIG_VERSION", "dialogue-r1")
+    monkeypatch.setenv("RQC_ASSESSOR_MODEL_CONFIG_VERSION", "assessor-r1")
+    monkeypatch.setenv("RQC_FINAL_DIALOGUE_MODEL_CONFIG_VERSION", "final-r1")
+    monkeypatch.setenv("RQC_USER_FINAL_MODEL_CONFIG_VERSION", "user-final-r1")
+    monkeypatch.setattr(content_main, "build_postgres_engine", lambda *_args, **_kwargs: Engine())
+    monkeypatch.setattr(content_main, "publish", record)
+
+    assert main(["publish", "--data-dir", str(tmp_path), "--allow-placeholder-uids"]) == 0
+    assert capsys.readouterr().err == ""
+    selection = captured["model_configs"]
+    assert selection.by_role() == (
+        ("dialogue", "dialogue-gemini-3-6-flash-native-minimal-v1"),
+        ("assessor", "assessor-gemini-3-6-flash-low-v1"),
+        ("final", "final-dialogue-gemini-3-6-flash-minimal-v1"),
+        ("user_final", "dialogue-gemini-3-6-flash-minimal-v1"),
+    )
 
 
 def test_pack_validate_needs_no_database_and_prints_bounded_closure(monkeypatch, capsys) -> None:

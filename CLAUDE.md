@@ -905,8 +905,9 @@ legacy-r4 해시·PromptIR golden·Langfuse mirror byte 테스트 전부 불변 
     시작한다. 기존 DB는 in-place upgrade가 아니라 reset 대상이며 실제 reset·최초 publish는
     환경 확인과 별도 승인이 필요하다. 새 release는 카탈로그와 이후 새 run에만 적용되고 진행 중
     run은 `runtime.run_content_snapshots`의 version ID를 계속 쓴다.
-    네 model-config override는 publish 시 Generation Profile에 materialize되며 runtime hot
-    override가 아니다. 변경은 재발행 뒤 새 run부터 적용된다.
+    역할별 model-config revision은 애플리케이션의 generation policy가 소유하고 publish 시
+    Generation Profile에 materialize된다. 환경변수 hot override는 없으며, 변경은 새
+    애플리케이션 릴리스로 재발행한 이후의 새 run부터 적용된다.
 17. **이미 발행된 revision의 내용을 고치면 publish가 전체 중단한다.** 이것이 "versioned
     asset 제자리 수정 금지"의 기계적 강제다. 내용을 바꾸려면 새 revision을 만든다.
 18. **PostgreSQL 테스트는 disposable `rqc_test_*` DB에서만 실행한다.** `scripts/postgres_gate.py`가

@@ -86,7 +86,8 @@ def _compile(
     data_dir: Path, model_configs: GenerationModelConfigSelection | None
 ) -> CompiledRelease:
     return AggregateCompiler(data_dir).compile(
-        load_data_tree(data_dir), model_configs or GenerationModelConfigSelection.defaults()
+        load_data_tree(data_dir),
+        model_configs or GenerationModelConfigSelection.application_policy(),
     )
 
 

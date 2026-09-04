@@ -36,7 +36,9 @@ def test_publish_translates_expected_head_conflict(monkeypatch) -> None:
     assert raised.value.current_release_id == "release-" + "2" * 32
 
 
-def test_publish_materializes_all_runtime_model_config_overrides(monkeypatch) -> None:
+def test_publish_uses_the_application_generation_policy_not_environment_overrides(
+    monkeypatch,
+) -> None:
     captured = {}
 
     def record(**kwargs: object) -> PublishReport:
@@ -55,10 +57,10 @@ def test_publish_materializes_all_runtime_model_config_overrides(monkeypatch) ->
 
     selection = captured["model_configs"]
     assert selection.by_role() == (
-        ("dialogue", "dialogue-r1"),
-        ("assessor", "assessor-r1"),
-        ("final", "final-r1"),
-        ("user_final", "user-final-r1"),
+        ("dialogue", "dialogue-gemini-3-6-flash-native-minimal-v1"),
+        ("assessor", "assessor-gemini-3-6-flash-low-v1"),
+        ("final", "final-dialogue-gemini-3-6-flash-minimal-v1"),
+        ("user_final", "dialogue-gemini-3-6-flash-minimal-v1"),
     )
 
 

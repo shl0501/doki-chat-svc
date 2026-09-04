@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import StrEnum
 
-# 역할별 모델 pin 의 기본값 (§9.6). 어느 모델로 호출할지는 운영 결정이지 캐릭터 콘텐츠가
+# 역할별 모델 pin 애플리케이션 정책 (§9.6). 어느 모델로 호출할지는 운영 결정이지 캐릭터 콘텐츠가
 # 아니다 — 캐릭터마다 다른 모델을 쓸 이유가 없고, 모델 하나를 바꾸려고 캐릭터 번들 전부를
 # 재발급해야 한다면 그 자체가 소유가 잘못됐다는 신호다. 콘텐츠는 프롬프트 본문과 모델
 # 설정의 **내용**(baseUrl·apiKeyEnv·토큰 상한)만 갖고, 어느 revision 을 쓸지는 코드가 고른다.
@@ -17,10 +17,11 @@ from enum import StrEnum
 # `minimal` 은 그것을 만족하지 못하고 `PROVIDER_UNCONFIGURED` 로 떨어진다. 발행된 활성
 # 챕터 15개가 모두 이 값을 쓰고 있었고, 코드는 그 운영값을 그대로 승계한다.
 #
-# 실제 사용하는 pin 은 `RuntimeSettings` 가 환경변수 override 를 얹어 정한다. 여기 값은
-# override 가 없을 때의 기본값이다.
+# 이 네 값이 애플리케이션 릴리스의 generation policy다. content publish가 이 정책을
+# generation profile에 기록하고, 각 run은 발행된 profile을 불변으로 pin한다. 자격증명과
+# 인프라 설정만 환경변수로 받고 모델 선택은 프로세스 환경에서 덮어쓰지 않는다.
 DEFAULT_DIALOGUE_MODEL_CONFIG_VERSION = "dialogue-gemini-3-6-flash-native-minimal-v1"
-DEFAULT_ASSESSOR_MODEL_CONFIG_VERSION = "assessor-gemini-3-6-flash-minimal-v1"
+DEFAULT_ASSESSOR_MODEL_CONFIG_VERSION = "assessor-gemini-3-6-flash-low-v1"
 DEFAULT_FINAL_DIALOGUE_MODEL_CONFIG_VERSION = "final-dialogue-gemini-3-6-flash-minimal-v1"
 
 # 최종 행동 대필(user final message)은 별도 pin 이다. 이 역할은 structured 응답을 요구하는데

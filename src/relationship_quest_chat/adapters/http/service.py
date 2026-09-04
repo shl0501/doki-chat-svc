@@ -53,7 +53,7 @@ def default_content_repository() -> ContentRepository:
 
     repo_root = Path(__file__).resolve().parents[4]
     compiled = AggregateCompiler(repo_root / "data").compile(
-        load_data_tree(repo_root / "data"), GenerationModelConfigSelection.defaults()
+        load_data_tree(repo_root / "data"), GenerationModelConfigSelection.application_policy()
     )
     return CompiledContentRepository(compiled)
 

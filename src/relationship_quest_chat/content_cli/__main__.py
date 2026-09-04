@@ -212,12 +212,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         return EXIT_MISCONFIGURED
     data_dir = Path(args.data_dir)
-    model_configs = GenerationModelConfigSelection(
-        dialogue_revision=settings.dialogue_model_config_version,
-        assessor_revision=settings.assessor_model_config_version,
-        final_revision=settings.final_dialogue_model_config_version,
-        user_final_revision=settings.user_final_model_config_version,
-    )
+    model_configs = GenerationModelConfigSelection.application_policy()
     try:
         if args.command == "publish":
             report = publish(

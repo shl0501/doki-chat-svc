@@ -447,8 +447,9 @@ transaction을 중단한다. 고치려면 새 revision을 발행한다.
 
 배포 순서는 **migrate → publish → serve**다. 첫 배포 전 직접 전환이므로 기존 DB는
 in-place upgrade 대상이 아니라 reset 대상이다. 실제 개발·스테이징 reset과 최초 publish는
-대상 환경을 확인하고 별도 승인 후 수행한다. 네 model-config override는 publish 시
-Generation Profile에 고정되며 runtime hot override가 아니다.
+대상 환경을 확인하고 별도 승인 후 수행한다. 역할별 model-config revision은 애플리케이션의
+generation policy가 소유한다. publish는 그 정책을 Generation Profile에 고정하며, 변경은
+새 애플리케이션 릴리스로 발행한 이후의 새 run부터 적용된다.
 
 | kind | 디렉터리 | 파일명 = revision |
 |---|---|---|

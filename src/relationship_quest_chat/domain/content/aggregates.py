@@ -64,13 +64,19 @@ class GenerationModelConfigSelection:
             raise ValueError("generation model config revisions must be non-empty")
 
     @classmethod
-    def defaults(cls) -> GenerationModelConfigSelection:
+    def application_policy(cls) -> GenerationModelConfigSelection:
         return cls(
             dialogue_revision=DEFAULT_DIALOGUE_MODEL_CONFIG_VERSION,
             assessor_revision=DEFAULT_ASSESSOR_MODEL_CONFIG_VERSION,
             final_revision=DEFAULT_FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
             user_final_revision=DEFAULT_USER_FINAL_MODEL_CONFIG_VERSION,
         )
+
+    @classmethod
+    def defaults(cls) -> GenerationModelConfigSelection:
+        """Compatibility name for callers that materialize the application policy."""
+
+        return cls.application_policy()
 
     def by_role(self) -> tuple[tuple[str, str], ...]:
         return (
