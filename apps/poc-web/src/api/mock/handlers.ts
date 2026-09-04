@@ -351,7 +351,7 @@ export async function fetchCarryoverOptions(
     ineligible: [
       {
         runId: `${runPrefix}_hold`,
-        reason: "carryover run is not a PASS run",
+        reason: "carryover run has no lineage archive",
       },
     ],
   };

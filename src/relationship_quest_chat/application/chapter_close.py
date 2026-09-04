@@ -11,6 +11,7 @@ from relationship_quest_chat.application.chapter_generation import SplitOutputIn
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntimeViolation
 from relationship_quest_chat.application.errors import (
     AssessmentBarrierTimeout,
+    BadRequest,
     ChapterNotActive,
     GenerationFailure,
     RuntimeUseCaseError,
@@ -56,15 +57,33 @@ _ACTIVE_GENERATION_STATUSES = frozenset(
 
 
 def _next_chapter_uid(rec: RunRecord) -> UUID | None:
+    """정산이 안내할 다음 챕터 — 게이트 없는 챕터(통화)는 건너뛴다.
+
+    통화는 완주 **뒤에** 열리는 능력이지 다음 관문이 아니다. 판별자는 카탈로그의
+    턴 예산 부재값이고 `mode`가 아니다.
+    """
+
     if rec.content is None:
         raise RuntimeUseCaseError("run is missing typed content")
     for index, item in enumerate(rec.content.journey_chapters):
         if item.chapter_uid != rec.chapter_uid:
             continue
-        if index + 1 == len(rec.content.journey_chapters):
-            return None
-        return rec.content.journey_chapters[index + 1].chapter_uid
+        for later in rec.content.journey_chapters[index + 1 :]:
+            if later.turn_limit is not None:
+                return later.chapter_uid
+        return None
     raise RuntimeUseCaseError("run chapter_uid is not in its pinned release")
+
+
+def _last_gated_chapter_uid(rec: RunRecord) -> UUID | None:
+    """완주 판정의 마지막 관문 — 게이트 없는 통화는 여정의 끝이 아니다."""
+
+    if rec.content is None:
+        raise RuntimeUseCaseError("run is missing typed content")
+    gated = [
+        item for item in rec.content.journey_chapters if item.turn_limit is not None
+    ]
+    return gated[-1].chapter_uid if gated else None
 
 
 class ChapterClose:
@@ -125,6 +144,10 @@ class ChapterClose:
         if not action_id:
             raise RuntimeUseCaseError("clientActionId must not be empty")
         rec = self._handle.require(run_id, user_id=user_id)
+        if rec.snapshot.contract.gate_table is None:
+            # 정산할 게이트가 없는 run(통화)에는 이 명령이 결정할 것이 없다. 조용히
+            # 닫아 주면 `/end`와 두 개의 종료 경로가 생기므로 여기서 되돌린다.
+            raise BadRequest("this run has no settlement; use /end")
         job = self._handle._repository.generation_job_for_run(run_id)
         if job is not None and job.status in _ACTIVE_GENERATION_STATUSES:
             # Ahead of every transition below: an in-flight ordinary turn may still
@@ -256,7 +279,7 @@ class ChapterClose:
         completing_playthrough = (
             completed.settlement is not None
             and completed.settlement.outcome is ChapterOutcome.PASS
-            and rec.content.journey_chapters[-1].chapter_uid == rec.chapter_uid
+            and _last_gated_chapter_uid(rec) == rec.chapter_uid
             and all(
                 predecessor in {archive.chapter_uid for archive in rec.prior_archives}
                 for predecessor in rec.content.chapter.required_predecessors
@@ -577,7 +600,7 @@ class ChapterClose:
             raise RuntimeUseCaseError("run is missing typed content")
         completing_playthrough = (
             snap.settlement.outcome is ChapterOutcome.PASS
-            and rec.content.journey_chapters[-1].chapter_uid == rec.chapter_uid
+            and _last_gated_chapter_uid(rec) == rec.chapter_uid
             and all(
                 predecessor in {archive.chapter_uid for archive in rec.prior_archives}
                 for predecessor in rec.content.chapter.required_predecessors

@@ -4,11 +4,12 @@ from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID
 
-from relationship_quest_chat.application.assessment_input import pass_archive_of
+from relationship_quest_chat.application.assessment_input import lineage_archive_of
 from relationship_quest_chat.application.chapter_generation import ChapterModelPipeline
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.application.errors import RunNotFound, RuntimeUseCaseError
 from relationship_quest_chat.application.pipeline import PipelineFactory
+from relationship_quest_chat.application.pipeline_cache import LruCache
 from relationship_quest_chat.application.run_support import (
     DEFAULT_LOCAL_USER_ID,
     RunRecord,
@@ -37,7 +38,9 @@ class AppContext:
     final_barrier_timeout_seconds: float
     include_debug: bool
     generated_session_opening_enabled: bool
-    pipelines: dict[tuple[Any, ...], ChapterModelPipeline] = field(default_factory=dict)
+    pipelines: LruCache[tuple[Any, ...], ChapterModelPipeline] = field(
+        default_factory=LruCache
+    )
 
 
 class RunHandle:
@@ -79,7 +82,7 @@ class RunHandle:
         return self._ctx.generated_session_opening_enabled
 
     @property
-    def _pipelines(self) -> dict[tuple[Any, ...], ChapterModelPipeline]:
+    def _pipelines(self) -> LruCache[tuple[Any, ...], ChapterModelPipeline]:
         return self._ctx.pipelines
 
     def current_content(
@@ -118,7 +121,7 @@ class RunHandle:
         rec.snapshot = persisted.snapshot
         rec.state_version = persisted.state_version
         if rec.pass_archive is None:
-            rec.pass_archive = pass_archive_of(
+            rec.pass_archive = lineage_archive_of(
                 persisted.snapshot, rec.quest_session_id, chapter_uid=rec.chapter_uid
             )
         return rec
@@ -148,7 +151,11 @@ class RunHandle:
             chapter_key=chapter.definition.chapter_key,
             quest_session_id=persisted.quest_session_id,
             snapshot=persisted.snapshot,
-            pipeline=self.pipeline_for(content=content, prior_archives=prior_archives),
+            pipeline=self.pipeline_for(
+                content=content,
+                prior_archives=prior_archives,
+                background=persisted.background,
+            ),
             persona=content.character.persona,
             meeting_context=(
                 MeetingContext(persisted.meeting_context)
@@ -159,7 +166,7 @@ class RunHandle:
             user_display_name=persisted.user_display_name,
             prev_axes=axes(persisted.snapshot.state),
             prior_archives=prior_archives,
-            pass_archive=pass_archive_of(
+            pass_archive=lineage_archive_of(
                 persisted.snapshot,
                 persisted.quest_session_id,
                 chapter_uid=persisted.chapter_uid,
@@ -187,18 +194,22 @@ class RunHandle:
         *,
         content: RunContentBundle,
         prior_archives: tuple[ChapterDialogueArchive, ...],
+        background: str | None = None,
     ) -> ChapterModelPipeline:
         key = (
             content.ref.character_version_id,
             content.ref.chapter_version_id,
             content.ref.generation_profile_version_id,
             tuple(archive_digest(item) for item in prior_archives),
+            # 배경이 자산을 고르므로 같은 챕터라도 배경이 다르면 다른 파이프라인이다.
+            background,
         )
         pipeline = self._pipelines.get(key)
         if pipeline is None:
             pipeline = self._pipeline_factory.make(
                 content=content,
                 prior_archives=prior_archives,
+                background=background,
             )
             self._pipelines[key] = pipeline
         return pipeline

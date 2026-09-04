@@ -36,7 +36,7 @@ SAFE_TOKEN = re.compile(r"[a-z0-9]+")
 
 GATE_COMMANDS: tuple[tuple[str, ...], ...] = (
     ("alembic", "upgrade", "head"),
-    ("relationship-quest-content", "publish"),
+    ("relationship-quest-content", "publish", "--allow-placeholder-uids"),
     ("relationship-quest-content", "verify"),
 )
 

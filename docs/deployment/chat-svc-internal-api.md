@@ -45,6 +45,7 @@ POST /v1/runs/{runId}/messages:stream → 200 SSE
 POST /v1/runs/{runId}/messages    → 202
 GET  /v1/runs/{runId}/events      + Last-Event-ID
 POST /v1/runs/{runId}/finalize    → synchronous Turn result
+POST /v1/runs/{runId}/end         → synchronous Run DTO (free chat only)
 ```
 
 Chapter select (the three chapter cards) displays `GET /v1/characters/{characterUid}` `chapters[].goal`.
@@ -178,7 +179,7 @@ actually has one, which today means a run completed through the older proposal p
 |---|---|---|---|
 | `GET` | `/live` | `200 {"status":"ok"}` | Process is running; no DB/provider access. |
 | `GET` | `/health` | `200` | Deprecated compatibility alias of `/live`. |
-| `GET` | `/ready` | `200 {"status":"ok"}` | DB 연결, Alembic `0001_initial_schema` baseline/head, 그리고 현재 release의 비어 있지 않은 `release_characters`·`release_chapters` membership. Git `data/`를 읽거나 provider를 호출하지 않는다. |
+| `GET` | `/ready` | `200 {"status":"ok"}` | DB 연결, Alembic `0001_initial_schema` baseline/head `0002_free_chat`, 그리고 현재 release의 비어 있지 않은 `release_characters`·`release_chapters` membership. Git `data/`를 읽거나 provider를 호출하지 않는다. |
 
 `/ready` returns `503 NOT_READY` with `retryable: true` when any readiness dependency is unavailable.
 Model credential과 provider 연결 설정은 assessment/generation **worker dependency
@@ -207,17 +208,44 @@ request.
       "title": "친해지기",
       "goal": "...",
       "turnLimit": 10,
-      "entryStage": "STRANGER"
+      "entryStage": "STRANGER",
+      "mode": "CHAPTER",
+      "backgrounds": []
+    },
+    {
+      "chapterUid": "00000000-0000-4000-8000-000000000004",
+      "chapterSlug": "lee-seoyeon-video-call",
+      "chapterRevision": "lee-seoyeon-video-call-v1",
+      "number": 4,
+      "title": "영상통화",
+      "goal": "...",
+      "turnLimit": null,
+      "entryStage": "DATING",
+      "mode": "FREE_CHAT",
+      "backgrounds": ["CLUB", "HOTEL_LOUNGE"]
     }
   ]
 }
 ```
+
+`mode` is `CHAPTER | FREE_CHAT` display metadata and `backgrounds` lists the scene backgrounds a
+free chat may pin (empty for a gated chapter). Neither field selects behavior: the one field that
+decides whether a chapter settles is `turnLimit`. A gated chapter carries a turn budget and ends
+through `/finalize`; a free chat has `"turnLimit": null` — no budget, no gate table, nothing to
+settle — and ends through `/end`. A client that branches on `mode` instead of the absent
+`turnLimit` will be wrong the moment a chapter is authored with a different label.
 
 Chapter select uses this pack's `chapters[].goal`. It is the same copy as the run DTO's
 `chapter.goalSummary`, under a different field name. Journey does not own the goal text.
 The catalog does not include the opening. `chapterUid` is a server-owned UUID, not a
 fixed three-value union. `characterSlug` and `chapterSlug` are nullable display
 metadata; omission, duplication, and change have no behavioral effect.
+
+[확인] 박세라 영상통화 챕터의 `chapterUid`(`a7c0f1e2-…`)는 api-svc 원장이 아직 발급하지 않은
+**placeholder**다. 진짜 UID가 나오면 `data/quests/park-sera-quest-v15.json`과
+`src/relationship_quest_chat/content_cli/placeholders.py`에서 함께 교체한다. 그때까지
+`relationship-quest-content publish`는 이 UID가 든 release를 **기본 거절**하며, 발행하려면
+`--allow-placeholder-uids`를 명시해야 한다.
 
 Failures: `404 CHARACTER_NOT_FOUND`, `500 CATALOG_UNRESOLVABLE` when this pack cannot be resolved.
 
@@ -320,11 +348,16 @@ Required header: `Idempotency-Key`.
 ```json
 {
   "meetingContext": "CHANCE_ENCOUNTER",
-  "carryoverFromRunId": "run_previous"
+  "carryoverFromRunId": "run_previous",
+  "background": "CLUB"
 }
 ```
 
-Both body fields are optional and capped at 128 characters. `meetingContext` is
+All body fields are optional. `meetingContext` and `carryoverFromRunId` are capped at 128
+characters, `background` at 64, and `openingLine` at 300. `background` is free-chat only — it
+pins one of the catalog's `chapters[].backgrounds` values for this call, and omitting it uses the
+chapter's default background. Supplying it for a gated chapter, or naming a background this
+chapter did not author, is refused with `400`. `meetingContext` is
 `CHANCE_ENCOUNTER | ARRANGED_INTRODUCTION` and is meaningful only for chapter 1 (`FIRST_MEETING_CAFE`).
 `BLIND_DATE` is rejected with `400`. Other chapters ignore the field. The response is the Run DTO.
 With flag OFF it includes the fixed pinned `turnNo: 0` opening; with flag ON and v9 content it has
@@ -586,6 +619,42 @@ RUN_CONCURRENTLY_MODIFIED` is still returned when the competing write was someth
 
 Failures: `404 RUN_NOT_FOUND`, `409 GENERATION_IN_PROGRESS | CHAPTER_NOT_ACTIVE | RUN_CONCURRENTLY_MODIFIED`,
 `502 GENERATION_FAILED`, `503 FINAL_BARRIER_TIMEOUT`, `400 RUNTIME_ERROR`.
+
+### `POST /v1/runs/{runId}/end`
+
+Hangs up a free chat. The run is closed as `COMPLETED` with no settlement: nothing is generated, no
+provider is called, and the run keeps exactly the ordinary turns it played. This route exists only
+for a chapter with `"turnLimit": null`; a gated run must end through `/finalize`.
+
+```json
+{ "clientActionId": "hangup-key-01" }
+```
+
+`clientActionId` is required and 1–128 characters. Like `/finalize`, idempotency is a property of
+state rather than of a stored action key: once the run is `COMPLETED`, any `clientActionId` replays
+the same Run DTO. The response `settlement` is `null` — a call has no gate to decide — and the
+closed transcript becomes this playthrough's next carryover, so the following call remembers it.
+
+Calling `/end` on a gated run is refused with `400` (`this run requires /finalize`), and calling
+`/finalize` on a free chat run is refused with `400` (`this run has no settlement; use /end`). The
+two commands are separated by the contract's absent gate table, not by a `mode` label.
+
+Failures: `404 RUN_NOT_FOUND`, `409 GENERATION_IN_PROGRESS`, `400 RUNTIME_ERROR`.
+
+### Free chat session lifecycle
+
+A free chat is not resumed. Every session command opens a **new run**, and any `ACTIVE` call left
+behind — the client crashed, the network dropped, `/end` never arrived — is closed automatically
+before the new one opens. That auto-close is the same transition `/end` performs, so the abandoned
+call still contributes its transcript to the lineage the next call carries.
+
+Starting a new playthrough hangs up an open call too. Replaying chapter 1 (a session command with
+no active playthrough) closes any `ACTIVE` free chat run of that character first; otherwise the
+call would stay `ACTIVE` forever, because the open-run guard is scoped per playthrough and the new
+playthrough is a different one. A run closed this way keeps its transcript exactly as a `/end` would.
+
+A call that played no turn is closed all the same but remembered by nothing: an empty transcript
+contributes no archive to the lineage.
 
 ### `GET /v1/runs/{runId}/events`
 

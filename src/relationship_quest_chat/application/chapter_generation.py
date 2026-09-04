@@ -78,6 +78,8 @@ class R5SplitGenerationContext:
     prior_chapter_transcripts: tuple[ChapterDialogueArchive, ...]
     carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION
     required_predecessors: tuple[UUID, ...] | None = None
+    #: FREE_CHAT 챕터의 계보 검증에만 쓰인다 — `resolve_character_context` 참조.
+    chapter_uid: UUID | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.persona, PersonaSpecV5):
@@ -224,8 +226,8 @@ class ChapterModelPipeline:
         self,
         *,
         dialogue_client: AuthorClient,
-        assessor_client: StructuredAuthorClient,
-        final_dialogue_client: StructuredAuthorClient,
+        assessor_client: StructuredAuthorClient | None,
+        final_dialogue_client: StructuredAuthorClient | None,
         user_final_client: StructuredAuthorClient | None = None,
         user_final_model_config_version: str | None = None,
         contract: ChapterContract,
@@ -260,13 +262,20 @@ class ChapterModelPipeline:
                 prior_chapter_transcripts=r5_context.prior_chapter_transcripts,
                 carryover_policy=r5_context.carryover_policy,
                 required_predecessors=r5_context.required_predecessors,
+                chapter_uid=r5_context.chapter_uid,
             )
         if prompt_compiler is None:
             raise ValueError("pipeline requires a prompt compiler")
         self._prompt_compiler = prompt_compiler
         self._user_final_model_config_version = user_final_model_config_version
         self._dialogue_validator = dialogue_validator or CharacterDialogueValidator()
-        self._assessment_validator = assessment_validator or TurnAssessmentValidator()
+        # assessment 계약이 없는 챕터(자유 통화)는 validator도 없다 — 기본 v1로 조용히
+        # 대체하면 의미 없는 규칙표 버전이 흘러나가므로 None을 그대로 들고 있는다.
+        self._assessment_validator = (
+            TurnAssessmentValidator()
+            if assessment_validator is None and assessor_client is not None
+            else assessment_validator
+        )
         self._final_dialogue_validator = final_dialogue_validator or FinalChapterDialogueValidator()
         self._dialogue_prompt_verifier = dialogue_prompt_verifier
         self._assessment_prompt_verifier = assessment_prompt_verifier
@@ -281,6 +290,11 @@ class ChapterModelPipeline:
         if self._r5_context is None:
             return None
         return self._r5_context.required_predecessors
+
+    def _chapter_uid(self) -> UUID | None:
+        if self._r5_context is None:
+            return None
+        return self._r5_context.chapter_uid
 
     @property
     def r5_context(self) -> R5SplitGenerationContext | None:
@@ -312,9 +326,14 @@ class ChapterModelPipeline:
     def assessor_vocabulary(self) -> str:
         return self._prompt_compiler.assessor_vocabulary
 
+    def _require_assessment_validator(self) -> TurnAssessmentValidator:
+        if self._assessment_validator is None:
+            raise ValueError("this chapter has no assessor")
+        return self._assessment_validator
+
     @property
     def assessment_rule_set_version(self) -> str:
-        return self._assessment_validator.relationship_rule_set_version
+        return self._require_assessment_validator().relationship_rule_set_version
 
     @property
     def relationship_rules(self) -> RelationshipRuleSet:
@@ -322,7 +341,7 @@ class ChapterModelPipeline:
         runtime is handed the same object, projected with. Single source: the pinned
         bundle's `relationshipRuleSetVersion` (see `PipelineFactory.make`)."""
 
-        return self._assessment_validator.relationship_rules
+        return self._require_assessment_validator().relationship_rules
 
     def generate_dialogue(
         self,
@@ -510,6 +529,7 @@ class ChapterModelPipeline:
             assets=self._assets,
             carryover_policy=self._carryover_policy(),
             required_predecessors=self._required_predecessors(),
+            chapter_uid=self._chapter_uid(),
         )
         if self._dialogue_prompt_verifier is not None:
             self._dialogue_prompt_verifier.verify_dialogue(
@@ -695,6 +715,7 @@ class ChapterModelPipeline:
             assets=self._assets,
             carryover_policy=self._carryover_policy(),
             required_predecessors=self._required_predecessors(),
+            chapter_uid=self._chapter_uid(),
         )
         return prompt_input, compiled
 
@@ -780,6 +801,8 @@ class ChapterModelPipeline:
         persona: PersonaSpec | PersonaSpecV5,
         prompt_input: AssessmentPromptInput,
     ) -> GeneratedAssessment:
+        if self._assessor_client is None:
+            raise ValueError("this chapter has no assessor")
         (
             resolved_persona,
             relationship_profile,
@@ -811,7 +834,7 @@ class ChapterModelPipeline:
             client=self._assessor_client,
             compiled=compiled,
             operation_name="assess-character-turn",
-            validator=lambda payload: self._assessment_validator.validate(
+            validator=lambda payload: self._require_assessment_validator().validate(
                 payload,
                 user_message=prompt_input.current_user_message,
                 character_dialogue=prompt_input.character_dialogue,
@@ -835,6 +858,8 @@ class ChapterModelPipeline:
         persona: PersonaSpec | PersonaSpecV5,
         prompt_input: FinalDialoguePromptInput,
     ) -> GeneratedFinalDialogue:
+        if self._final_dialogue_client is None:
+            raise ValueError("this chapter has no final writer")
         (
             resolved_persona,
             relationship_profile,

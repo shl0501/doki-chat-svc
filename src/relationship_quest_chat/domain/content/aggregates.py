@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Collection, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID
 
@@ -104,7 +104,7 @@ class CompiledChapterVersion:
     number: int
     title: str
     goal: str
-    turn_limit: int
+    turn_limit: int | None
     entry_stage: str
     kernel_ready: bool
     required_predecessors: tuple[UUID, ...]
@@ -228,6 +228,18 @@ class ChapterContent:
     prompt_bundle: SplitPromptBundle
     contract: ChapterContract
     required_predecessors: tuple[UUID, ...]
+    #: FREE_CHAT only. 배경 키 → 그 배경의 장소 자산. CHAPTER 모드는 빈 맵이다.
+    background_assets: Mapping[str, ChapterPromptAssets] = field(default_factory=dict)
+
+    def assets_for(self, background: str | None) -> ChapterPromptAssets:
+        """선택된 배경의 자산 — 배경이 없으면 정의가 pin한 기본 자산이다."""
+
+        if background is None:
+            return self.assets
+        try:
+            return self.background_assets[background]
+        except KeyError as exc:
+            raise ValueError(f"unsupported background: {background}") from exc
 
 
 @dataclass(frozen=True, slots=True)
@@ -246,9 +258,11 @@ class ChapterCatalogItem:
     number: int
     title: str
     goal: str
-    turn_limit: int
+    turn_limit: int | None
     entry_stage: str
     kernel_ready: bool
+    mode: str = "CHAPTER"
+    backgrounds: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

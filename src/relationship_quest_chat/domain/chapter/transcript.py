@@ -30,7 +30,9 @@ class _ArchiveSettlement(Protocol):
 
 class _ArchiveContract(Protocol):
     chapter_key: str
+    entry_stage: Stage
     target_stage: Stage | None
+    gate_table: object | None
 
 
 class ChapterArchiveSource(Protocol):
@@ -234,11 +236,63 @@ def build_successful_chapter_archive(
     )
 
 
+def build_free_chat_archive(
+    snapshot: ChapterArchiveSource,
+    quest_session_id: str,
+    *,
+    chapter_uid: UUID,
+) -> ChapterDialogueArchive:
+    """A gate-less (free chat) run's transcript as lineage memory: ordinary turns only.
+
+    A call has no gate table, so it has no settlement, no terminal proposal and no
+    final line — nothing that could carry a *target* stage. What it contributes to
+    the lineage is the dialogue that actually happened, at the stage the run was
+    already in (`contract.entry_stage`): the call does not advance the relationship,
+    it is remembered inside it.
+
+    The projection branches on the absent gate table, never on a chapter mode: a run
+    that owns a gate archives through its PASS settlement
+    (`build_successful_chapter_archive`) and is rejected here.
+
+    `ChapterTranscriptViolation` marks corruption rather than an expected shape —
+    an open call, a call with no turns at all, or non-contiguous turn numbers.
+    """
+
+    if snapshot.status is not ChapterStatus.COMPLETED:
+        raise ChapterTranscriptViolation("archive requires a COMPLETED chapter")
+    if snapshot.contract.gate_table is not None:
+        raise ChapterTranscriptViolation("gated chapters archive through their PASS settlement")
+    if not snapshot.dialogue_turns:
+        raise ChapterTranscriptViolation("archive requires ordinary dialogue")
+    expected_turn_numbers = tuple(range(1, len(snapshot.dialogue_turns) + 1))
+    actual_turn_numbers = tuple(turn.turn_no for turn in snapshot.dialogue_turns)
+    if actual_turn_numbers != expected_turn_numbers:
+        raise ChapterTranscriptViolation("committed dialogue turns are not contiguous")
+
+    messages: list[ChatMessage] = []
+    for turn in snapshot.dialogue_turns:
+        messages.extend(
+            (
+                ChatMessage(role=ChatRole.USER, content=turn.user_message),
+                ChatMessage(role=ChatRole.ASSISTANT, content=turn.character_dialogue),
+            )
+        )
+    return ChapterDialogueArchive(
+        schema_version=SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
+        quest_session_id=quest_session_id,
+        run_id=snapshot.run_id,
+        chapter_uid=chapter_uid,
+        resulting_stage=snapshot.contract.entry_stage,
+        messages=tuple(messages),
+    )
+
+
 __all__ = [
     "SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION",
     "ChapterArchiveSource",
     "ChapterDialogueArchive",
     "ChapterTranscriptViolation",
+    "build_free_chat_archive",
     "build_successful_chapter_archive",
     "CARRYOVER_POLICIES",
     "NO_CARRYOVER_EVALUATION_POLICY",

@@ -53,6 +53,15 @@ def _parser() -> argparse.ArgumentParser:
         sub = subparsers.add_parser(name, help=help_text)
         sub.add_argument("--database-url", default=None, help="defaults to RQC_DATABASE_URL")
         sub.add_argument("--data-dir", default="data", help="content tree root (default: data)")
+        if name == "publish":
+            sub.add_argument(
+                "--allow-placeholder-uids",
+                action="store_true",
+                help=(
+                    "publish even though the release binds a chapterUid the api-svc ledger "
+                    "has not issued yet (see content_cli/placeholders.py)"
+                ),
+            )
     bump = subparsers.add_parser(
         "bump",
         help="reissue the split_prompt_bundle -> chapter_definition -> quest -> pointer chain",
@@ -211,7 +220,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     try:
         if args.command == "publish":
-            report = publish(data_dir=data_dir, engine=engine, model_configs=model_configs)
+            report = publish(
+                data_dir=data_dir,
+                engine=engine,
+                model_configs=model_configs,
+                allow_placeholder_uids=args.allow_placeholder_uids,
+            )
             print(
                 json.dumps(
                     {

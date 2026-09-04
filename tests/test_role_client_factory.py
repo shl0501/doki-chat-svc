@@ -13,6 +13,7 @@ from relationship_quest_chat.domain.content.aggregates import GenerationModelCon
 from relationship_quest_chat.domain.content.resolvers import resolve_model_config
 from relationship_quest_chat.ports.author import RoleClientFactory, RoleClients
 from tests.content_contracts import ACTIVE_CH1_UID, ACTIVE_CHARACTER_UID
+from tests.free_chat_contracts import PARK_SERA_CHARACTER_UID, PARK_SERA_VIDEO_CALL_UID
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -40,28 +41,46 @@ def _file_source() -> FileContentSource:
     return FileContentSource(REPO / "data")
 
 
-def _typed_content():
+def _run_content(*, character_uid, chapter_uid):
     compiled = AggregateCompiler(REPO / "data").compile(
         load_data_tree(REPO / "data"), GenerationModelConfigSelection.defaults()
     )
     return CompiledContentRepository(compiled).run_content(
-        character_uid=ACTIVE_CHARACTER_UID,
-        chapter_uid=ACTIVE_CH1_UID,
+        character_uid=character_uid,
+        chapter_uid=chapter_uid,
+    )
+
+
+def _typed_content():
+    return _run_content(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID)
+
+
+def free_chat_content():
+    """The published park-sera video call — a bundle with no assessment/final contract."""
+
+    return _run_content(
+        character_uid=PARK_SERA_CHARACTER_UID,
+        chapter_uid=PARK_SERA_VIDEO_CALL_UID,
     )
 
 
 def _matching_generation(content):
     source = _file_source()
     bundle = content.chapter.prompt_bundle
-    return replace(
-        content.generation,
-        model_configs={
-            "dialogue": resolve_model_config(source, bundle.dialogue.model_config_revision),
-            "assessor": resolve_model_config(source, bundle.assessment.model_config_revision),
-            "final": resolve_model_config(source, bundle.final_dialogue.model_config_revision),
-            "user_final": content.generation.model_configs["user_final"],
-        },
-    )
+    configs = {
+        "dialogue": resolve_model_config(source, bundle.dialogue.model_config_revision),
+        "user_final": content.generation.model_configs["user_final"],
+    }
+    # 계약이 없는 역할은 프로필에도 대조할 pin이 없다(자유 통화).
+    if bundle.assessment is not None:
+        configs["assessor"] = resolve_model_config(
+            source, bundle.assessment.model_config_revision
+        )
+    if bundle.final_dialogue is not None:
+        configs["final"] = resolve_model_config(
+            source, bundle.final_dialogue.model_config_revision
+        )
+    return replace(content.generation, model_configs=configs)
 
 
 def _typed_args(*, dialogue_schema: str | None = None):
@@ -268,3 +287,36 @@ def test_json_bundle_rejects_dialogue_client_without_structured_completion(monke
         EnvRoleClientFactory().clients_for(
             prompt_bundle=bundle, generation_profile=generation
         )
+
+
+def test_clients_for_builds_only_dialogue_when_the_bundle_has_no_assessor(monkeypatch) -> None:
+    """자유 통화 번들은 assessment·final 계약이 없다 — 그 역할의 클라이언트를 요구하면
+    통화 run은 파이프라인 조립 전에 죽는다."""
+
+    content = free_chat_content()
+    bundle = content.chapter.prompt_bundle
+    assert bundle.assessment is None and bundle.final_dialogue is None
+    generation = _matching_generation(content)
+    monkeypatch.setattr(role_clients_mod, "load_dotenv", lambda *args, **kwargs: None)
+    for config in generation.model_configs.values():
+        monkeypatch.setenv(config.api_key_env, f"key-for-{config.config_version}")
+    seen: list[str] = []
+
+    def _fake_build(*, config, **_kwargs):
+        seen.append(config.config_version)
+        return _capable_client(config.config_version)
+
+    monkeypatch.setattr(role_clients_mod, "build_author_client", _fake_build)
+
+    clients = EnvRoleClientFactory().clients_for(
+        prompt_bundle=bundle,
+        generation_profile=generation,
+    )
+
+    assert clients.assessor is None
+    assert clients.final is None
+    assert clients.dialogue is not None
+    assert seen == [
+        generation.model_configs["dialogue"].config_version,
+        generation.model_configs["user_final"].config_version,
+    ]

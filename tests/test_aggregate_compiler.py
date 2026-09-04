@@ -59,9 +59,10 @@ def test_compiles_the_active_v4_tree_into_aggregate_candidates() -> None:
     chapter = compiled.chapter(ACTIVE_CH1_UID)
 
     assert len(compiled.characters) == 5
-    assert len(compiled.chapters) == 15
-    assert len(compiled.generation_profiles) == 15
-    assert len(compiled.memberships) == 20
+    # 박세라 FREE_CHAT 통화가 16번째 챕터다(gate 있는 15개 + 통화 1개).
+    assert len(compiled.chapters) == 16
+    assert len(compiled.generation_profiles) == 16
+    assert len(compiled.memberships) == 21
     assert character.character_uid == ACTIVE_CHARACTER_UID
     assert chapter.character_uid == ACTIVE_CHARACTER_UID
     assert chapter.number == 1

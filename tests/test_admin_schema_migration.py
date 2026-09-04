@@ -229,6 +229,8 @@ def test_single_baseline_downgrade_and_reupgrade_restores_admin_schema(
 ) -> None:
     config = Config(str(_REPO_ROOT / "alembic.ini"))
     try:
+        # head(`0002_free_chat`)는 downgrade가 없으므로 baseline으로 되감은 뒤 내려간다.
+        command.stamp(config, "0001_initial_schema")
         command.downgrade(config, "base")
         inspector = sa.inspect(pg_engine)
         assert inspector.has_schema("admin") is False

@@ -140,7 +140,7 @@ RQC_RESTORE_TARGET_ALEMBIC_HEAD="$(
 )"
 if [[ -z "$RQC_RESTORE_EXPECTED_ALEMBIC_HEAD" \
   || "$RQC_RESTORE_EXPECTED_ALEMBIC_HEAD" == *$'\n'* \
-  || "$RQC_RESTORE_EXPECTED_ALEMBIC_HEAD" != "0001_initial_schema" \
+  || "$RQC_RESTORE_EXPECTED_ALEMBIC_HEAD" != "0002_free_chat" \
   || "$RQC_RESTORE_TARGET_ALEMBIC_HEAD" != "$RQC_RESTORE_EXPECTED_ALEMBIC_HEAD" ]]; then
   echo "restored DB is not at the image Alembic head" >&2
   exit 1

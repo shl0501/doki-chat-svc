@@ -141,6 +141,9 @@ class NewRun:
     #: 캐릭터가 이 run에서 부를 사용자 이름. 정본은 플랫폼 회원 프로필이고
     #: 여기서는 받은 값을 pin만 한다. None 이면 기본 이름을 쓴다.
     user_display_name: str | None = None
+    #: FREE_CHAT 챕터(자유 통화)가 시작할 때 고른 배경 키. 그 외 챕터는 언제나 None이다 —
+    #: 배경은 챕터 계약이 아니라 이 run의 선택이므로 여기서 한 번 pin하고 바뀌지 않는다.
+    background: str | None = None
 
     def __post_init__(self) -> None:
         _require_uuid(self.character_uid, "character_uid")
@@ -157,8 +160,9 @@ class PersistedRun:
     meeting_context: str | None
     carryover_from_run_id: str | None
     state_version: int  # chapter_runs 낙관 잠금 카운터
-    # Pinned chapter prompt bundle's assessment version.
-    assessor_version: str
+    # Pinned chapter prompt bundle's assessment version — ``None`` for a chapter
+    # whose bundle has no assessment contract (a free chat never enqueues a job).
+    assessor_version: str | None
     snapshot: ChapterSnapshot
     content: RunContentBundle
     started_at: datetime | None = None
@@ -167,6 +171,8 @@ class PersistedRun:
     voice_set: str | None = None
     # NewRun.user_display_name 그대로 — 워커가 프롬프트를 조립할 때 쓴다.
     user_display_name: str | None = None
+    # NewRun.background 그대로 — FREE_CHAT run의 배경 키, 그 외 챕터는 None이다.
+    background: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -217,7 +223,13 @@ class ChapterRunRepository(Protocol):
     ) -> tuple[PlaythroughSummary, ...]: ...
     def list_playthrough_runs(
         self, *, playthrough_id: str, user_id: str
-    ) -> tuple[PersistedRun, ...]: ...
+    ) -> tuple[PersistedRun, ...]:
+        """한 playthrough의 run 전부를 `(started_at, run_id)` 오름차순으로 돌려준다.
+
+        호출자는 이 순서를 챕터 진행 순서로 읽는다(가장 최근 run은 마지막 원소다).
+        정렬은 adapter의 계약이며 저장 순서나 dict 삽입 순서에 기대지 않는다.
+        """
+        ...
     def find_active_playthrough(
         self, *, user_id: str, character_uid: UUID
     ) -> PlaythroughSummary | None: ...

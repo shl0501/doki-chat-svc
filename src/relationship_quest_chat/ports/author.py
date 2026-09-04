@@ -150,11 +150,14 @@ class RoleClients:
     ``user_final`` is optional for compatibility with callers that construct this
     value directly. Environment-backed assembly supplies it explicitly because the
     user-final writer remains on the structured compatibility model.
+
+    ``assessor`` and ``final`` are ``None`` for a chapter whose prompt bundle has no
+    assessment / final-dialogue contract — such a run never reaches those roles.
     """
 
     dialogue: AuthorClient
-    assessor: StructuredAuthorClient
-    final: StructuredAuthorClient
+    assessor: StructuredAuthorClient | None
+    final: StructuredAuthorClient | None
     user_final: StructuredAuthorClient | None = None
     user_final_model_config_version: str | None = None
 

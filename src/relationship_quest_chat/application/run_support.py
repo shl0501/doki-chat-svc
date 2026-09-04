@@ -45,6 +45,12 @@ CARRYOVER_LINEAGE_OPEN = "carryover lineage already has an open run"
 # 시작」도 이 문을 통과해야 한다 — 잠금은 기억 부착이 아니라 선행 클리어다.
 CHAPTER_LOCKED = "chapter is locked: required predecessors have not been cleared"
 
+# 통화가 `create_run`에서 열린 run에 졌을 때의 메시지. 게이트 챕터의
+# `CARRYOVER_LINEAGE_OPEN`과 나눈다 — 통화의 계보는 호출자가 고르는 것이 아니라
+# 서버가 계산하므로, "carryover 계보가 점유됐다"는 진단은 사용자가 할 수 있는 일을
+# 잘못 가리킨다. 통화에서 이 경합의 올바른 처방은 그냥 재시도다.
+FREE_CHAT_ALREADY_OPEN = "a free chat run is already open; retry"
+
 # The owner a request is attributed to when it carries no identity. Local mode has no
 # gateway to fill `X-User-Id` (spec §2 assumes one), so app.py resolves a missing header
 # to this fixed local user and every store entry point defaults its `user_id` to it —
@@ -162,11 +168,14 @@ class RunRecord:
     # 캐릭터가 부를 사용자 이름 (chapter_runs.user_display_name 사본).
     user_display_name: str | None = None
     prev_axes: dict[str, int] = field(default_factory=dict)
-    # Lineage (계보): the PASS archives of chapters this run's quest session already
-    # completed, and — once this run itself completes with PASS — its own archive.
-    # Neither is stored: both are pure projections of the runs' own transcripts
-    # (`build_successful_chapter_archive`), rebuilt when a record is rehydrated.
+    # Lineage (계보): the archives of chapters this run's quest session already
+    # completed, and — once this run itself completes — the archive this run
+    # contributes to lineage. Neither is stored: both are pure projections of the
+    # runs' own transcripts (`lineage_archive_of`), rebuilt on rehydration.
     prior_archives: tuple[ChapterDialogueArchive, ...] = ()
+    # 이 run이 계보에 기여하는 archive(이름은 역사적이다). 게이트가 있는 챕터는 PASS
+    # 정산 전사이고, 게이트가 없는 통화는 실제로 주고받은 일반 턴 전사다. 어느 쪽도
+    # 아니면(미완·PASS 아님·턴 없는 통화) None이다.
     pass_archive: ChapterDialogueArchive | None = None
     carryover_from_run_id: str | None = None
     # `chapter_runs.state_version` as of the last load/write — passed back as
@@ -226,11 +235,49 @@ def opening_line_for(chapter_key: str) -> str:
 
 
 def lineage_chain(rec: RunRecord) -> tuple[ChapterDialogueArchive, ...]:
-    """This run's predecessors plus its own PASS archive."""
+    """This run's predecessors plus its own lineage archive.
+
+    계보에 기여하는 run은 두 모양이다 — PASS로 완료된 게이트 챕터와, 실제로 대화가
+    오간 뒤 끊긴 통화. 둘 다 `pass_archive`에 투영돼 있다(`lineage_archive_of`).
+    """
 
     if rec.pass_archive is None:
-        raise ValueError("carryover run is not a PASS run")
+        raise ValueError("carryover run has no lineage archive")
     return (*rec.prior_archives, rec.pass_archive)
+
+
+def close_without_settlement(handle: Any, rec: RunRecord) -> RunRecord:
+    """정산 없이 run을 닫고 계보 archive까지 확정한다 — 통화 끊기 한 곳.
+
+    두 호출자가 같은 전이를 쓴다: 사용자가 명시적으로 끊는 `ChapterEnd.end`와, 다음
+    접속이 남아 있던 ACTIVE 통화를 먼저 정리하는 journey의 자동 닫기. 손으로 두 벌을
+    적으면 한쪽만 archive를 갱신하는 식으로 갈라진다.
+
+    이미 COMPLETED면 저장소를 다시 쓰지 않는다(멱등). 닫힌 run의 `pass_archive`는
+    이 시점에 다시 투영한다 — 통화는 정산이 아니라 **실제로 오간 일반 턴**이 계보에
+    들어가고, 한 턴도 없이 끊긴 통화는 아무것도 남기지 않는다.
+    """
+
+    # 함수 안에서 import한다: `assessment_input`이 모듈 최상단에서 `run_support`의
+    # `history_from_turns`를 가져오므로, 여기서 최상단 import를 쓰면 순환이 된다.
+    from relationship_quest_chat.application.assessment_input import lineage_archive_of
+
+    before = rec.snapshot
+    ended = handle._runtime.end_without_settlement(before)
+    if ended is not before:
+        rec.state_version = handle._repository.record_completion(
+            rec.run_id,
+            expected_state_version=rec.state_version,
+            before=before,
+            after=ended,
+            client_message_id=None,
+            complete_playthrough=False,
+        )
+        rec.snapshot = ended
+    rec.pass_archive = lineage_archive_of(
+        rec.snapshot, rec.quest_session_id, chapter_uid=rec.chapter_uid
+    )
+    return rec
 
 
 def stored_dialogue(snapshot: ChapterSnapshot, turn_no: int) -> str | None:
@@ -275,11 +322,13 @@ def prompt_version_pins(
     """
 
     if bundle is not None:
-        return {
-            "dialogue": {"version": bundle.dialogue.prompt_version},
-            "assessor": {"version": bundle.assessment.prompt_version},
-            "final": {"version": bundle.final_dialogue.prompt_version},
-        }
+        # 계약이 없는 역할(자유 통화의 assessor·final)은 pin할 wire가 없으므로 뺀다.
+        pins = {"dialogue": {"version": bundle.dialogue.prompt_version}}
+        if bundle.assessment is not None:
+            pins["assessor"] = {"version": bundle.assessment.prompt_version}
+        if bundle.final_dialogue is not None:
+            pins["final"] = {"version": bundle.final_dialogue.prompt_version}
+        return pins
     policy_id = contract.dialogue_policy_id
     return {
         "dialogue": {
@@ -306,11 +355,12 @@ def model_config_pins(
     if chapter_content is None:
         return dict(MODEL_CONFIGS)
     bundle = chapter_content.prompt_bundle
-    return {
-        "dialogue": bundle.dialogue.model_config_revision,
-        "assessor": bundle.assessment.model_config_revision,
-        "final": bundle.final_dialogue.model_config_revision,
-    }
+    pins = {"dialogue": bundle.dialogue.model_config_revision}
+    if bundle.assessment is not None:
+        pins["assessor"] = bundle.assessment.model_config_revision
+    if bundle.final_dialogue is not None:
+        pins["final"] = bundle.final_dialogue.model_config_revision
+    return pins
 
 
 def axes(state: RelationshipState) -> dict[str, int]:

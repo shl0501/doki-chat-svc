@@ -79,7 +79,7 @@ def test_pack_rejects_wrong_chapter_count(source: FileContentSource) -> None:
     payload["chapters"] = payload["chapters"][:2]
     overlay.override("quest", QUEST_REVISION, payload)
 
-    with pytest.raises(CharacterPackValidationError, match="three chapters"):
+    with pytest.raises(CharacterPackValidationError, match="three gated chapters"):
         resolve_character_pack(overlay, QUEST_REVISION, FRAME_REVISION)
 
 

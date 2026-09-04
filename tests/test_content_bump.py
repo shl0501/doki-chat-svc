@@ -42,7 +42,7 @@ LEGACY_ACTIVE_QUESTS = {
     "lee-seoyeon": ("lee-seoyeon-quest-v4", "lee-seoyeon-quest-v10"),
     "lee-haeun": ("lee-haeun-quest-v4", "lee-haeun-quest-v11"),
     "han-somin": ("han-somin-quest-v4", "han-somin-quest-v11"),
-    "park-sera": ("park-sera-quest-v5", "park-sera-quest-v14"),
+    "park-sera": ("park-sera-quest-v5", "park-sera-quest-v15"),
     "seo-jian": ("seo-jian-quest-v5", "seo-jian-quest-v11"),
 }
 # 레거시 릴리스 재현 시 함께 제거해야 하는, 레거시 이후에 발급된 중간 revision들.
@@ -65,7 +65,7 @@ LEGACY_SUPERSEDED_QUESTS = {
     "park-sera": (
         "park-sera-quest-v6", "park-sera-quest-v7", "park-sera-quest-v8",
         "park-sera-quest-v9", "park-sera-quest-v10", "park-sera-quest-v11",
-        "park-sera-quest-v12", "park-sera-quest-v13",
+        "park-sera-quest-v12", "park-sera-quest-v13", "park-sera-quest-v14",
     ),
     "seo-jian": (
         "seo-jian-quest-v6", "seo-jian-quest-v7", "seo-jian-quest-v8",
@@ -299,8 +299,9 @@ def test_frame_bump_reissues_every_served_bundle_and_its_chain_once_per_quest(
 
     plan = plan_bump(root, frame=target_frame)
     kinds = [w.kind for w in plan.writes]
-    assert kinds.count("split_prompt_bundle") == 15
-    assert kinds.count("chapter_definition") == 15
+    # 15개 gated 챕터 + 박세라 FREE_CHAT 통화 챕터 하나.
+    assert kinds.count("split_prompt_bundle") == 16
+    assert kinds.count("chapter_definition") == 16
     assert kinds.count("quest") == 5
     assert {u[1] for u in plan.pointer_updates} == set(ACTIVE_CHARACTER_UIDS)
 

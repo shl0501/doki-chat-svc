@@ -378,7 +378,7 @@ def test_rejects_an_active_quest_that_does_not_have_three_chapters(tmp_path: Pat
     quest = json.loads(quest_path.read_text(encoding="utf-8"))
     quest["chapters"] = quest["chapters"][:2]
     write_json(quest_path, quest)
-    with pytest.raises(ContentLoadError, match="exactly 3 chapters"):
+    with pytest.raises(ContentLoadError, match="exactly 3 gated chapters"):
         validate_tree(load_data_tree(data_dir))
 
 
@@ -520,3 +520,156 @@ def test_allows_a_bundle_contract_that_omits_a_reason_code_name(tmp_path: Path) 
     # 이유 코드 목록은 컴파일 시점 REASON_AXIS_MATRIX가 SSOT다 — 계약 본문에 코드
     # 이름이 없어도 tree는 valid하다.
     validate_tree(load_data_tree(root))
+
+
+# ---------------------------------------------------------------------------
+# FREE_CHAT(박세라 영상통화) 교차 참조 — 완화된 quest 형태와 배경 자산의 음성 경로.
+# ---------------------------------------------------------------------------
+
+_VIDEO_CALL_DEFINITION = "park-sera-video-call-v1"
+_VIDEO_CALL_BUNDLE = "park-sera-video-call-r1"
+_VIDEO_CALL_LOUNGE_ASSET = "park-sera-video-call-hotel-lounge-context-r1"
+
+
+def _real_tree_copy(tmp_path: Path) -> Path:
+    data_dir = tmp_path / "data"
+    shutil.copytree(REAL_DATA, data_dir)
+    return data_dir
+
+
+def _load_json(path: Path) -> dict:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def test_rejects_a_background_that_pins_an_unknown_chapter_asset(tmp_path: Path) -> None:
+    data_dir = _real_tree_copy(tmp_path)
+    path = data_dir / "chapter_definitions" / f"{_VIDEO_CALL_DEFINITION}.json"
+    payload = _load_json(path)
+    payload["scene"]["backgrounds"]["CLUB"] = "park-sera-video-call-club-context-r99"
+    write_json(path, payload)
+
+    with pytest.raises(ContentLoadError, match="background CLUB pins an unknown"):
+        validate_tree(load_data_tree(data_dir))
+
+
+def test_rejects_a_background_asset_that_targets_another_chapter(tmp_path: Path) -> None:
+    data_dir = _real_tree_copy(tmp_path)
+    path = data_dir / "chapters" / "park-sera-video-call-club-context-r1.json"
+    payload = _load_json(path)
+    payload["chapterId"] = "PARK_SERA_FIRST_MEETING_CLUB"
+    write_json(path, payload)
+
+    with pytest.raises(ContentLoadError, match="background CLUB targets a different chapter key"):
+        validate_tree(load_data_tree(data_dir))
+
+
+def test_rejects_a_free_chat_chapter_bound_to_a_bundle_that_keeps_an_assessor(
+    tmp_path: Path,
+) -> None:
+    data_dir = _real_tree_copy(tmp_path)
+    path = data_dir / "split_prompt_bundles" / f"{_VIDEO_CALL_BUNDLE}.json"
+    payload = _load_json(path)
+    donor = _load_json(
+        data_dir / "split_prompt_bundles" / "park-sera-date-hotel-lounge-r9.json"
+    )
+    # 번들 파서는 assessment/finalDialogue를 함께 null이거나 함께 실체로만 받는다 —
+    # 두 역할을 모두 되돌려야 "정의는 FREE_CHAT인데 번들은 평가를 갖는다"에 도달한다.
+    payload["assessment"] = donor["assessment"]
+    payload["finalDialogue"] = donor["finalDialogue"]
+    write_json(path, payload)
+
+    with pytest.raises(ContentLoadError, match="mode and bundle .* roles disagree"):
+        validate_tree(load_data_tree(data_dir))
+
+
+def test_rejects_a_chapter_mode_chapter_bound_to_a_bundle_without_an_assessor(
+    tmp_path: Path,
+) -> None:
+    data_dir = _real_tree_copy(tmp_path)
+    path = data_dir / "split_prompt_bundles" / "park-sera-date-hotel-lounge-r9.json"
+    payload = _load_json(path)
+    payload["assessment"] = None
+    payload["finalDialogue"] = None
+    write_json(path, payload)
+
+    with pytest.raises(ContentLoadError, match="mode and bundle .* roles disagree"):
+        validate_tree(load_data_tree(data_dir))
+
+
+def test_rejects_a_free_chat_bundle_without_an_opening_block(tmp_path: Path) -> None:
+    data_dir = _real_tree_copy(tmp_path)
+    path = data_dir / "split_prompt_bundles" / f"{_VIDEO_CALL_BUNDLE}.json"
+    payload = _load_json(path)
+    payload["dialogue"].pop("openingBlock")
+    write_json(path, payload)
+
+    with pytest.raises(ContentLoadError, match="needs dialogue.turnBlock and openingBlock"):
+        validate_tree(load_data_tree(data_dir))
+
+
+def test_rejects_a_chapter_mode_bundle_that_overrides_the_turn_block(tmp_path: Path) -> None:
+    data_dir = _real_tree_copy(tmp_path)
+    free_chat = _load_json(
+        data_dir / "split_prompt_bundles" / f"{_VIDEO_CALL_BUNDLE}.json"
+    )
+    path = data_dir / "split_prompt_bundles" / "park-sera-date-hotel-lounge-r9.json"
+    payload = _load_json(path)
+    payload["dialogue"]["turnBlock"] = free_chat["dialogue"]["turnBlock"]
+    write_json(path, payload)
+
+    with pytest.raises(ContentLoadError, match="turn block overrides are FREE_CHAT only"):
+        validate_tree(load_data_tree(data_dir))
+
+
+def test_rejects_a_chapter_mode_bundle_that_overrides_the_opening_block(tmp_path: Path) -> None:
+    """openingBlock도 turnBlock과 같은 규칙이다 — 컴파일러가 mode가 아니라 유무로
+    분기하므로 CHAPTER 번들에 실리면 frame의 세션 오프닝 블록이 조용히 대체된다."""
+
+    data_dir = _real_tree_copy(tmp_path)
+    free_chat = _load_json(data_dir / "split_prompt_bundles" / f"{_VIDEO_CALL_BUNDLE}.json")
+    path = data_dir / "split_prompt_bundles" / "park-sera-date-hotel-lounge-r9.json"
+    payload = _load_json(path)
+    payload["dialogue"]["openingBlock"] = free_chat["dialogue"]["openingBlock"]
+    write_json(path, payload)
+
+    with pytest.raises(ContentLoadError, match="turn block overrides are FREE_CHAT only"):
+        validate_tree(load_data_tree(data_dir))
+
+
+def test_rejects_an_active_quest_whose_trailing_chapter_still_has_a_gate(
+    tmp_path: Path,
+) -> None:
+    """완화는 "gate 없는 챕터가 뒤에 붙는다"뿐이다 — 4번째가 게이트 챕터면 거부한다.
+
+    4번째 자리를 게이트 챕터로 만들되 stage chain·profile·번들 교차 참조는 모두
+    맞춰 둔다. 그래야 형태 규칙이 아닌 다른 검사가 먼저 걸려 통과 사유가 흐려지지 않는다.
+    """
+
+    data_dir = _real_tree_copy(tmp_path)
+    gated = _load_json(
+        data_dir / "chapter_definitions" / "park-sera-date-hotel-lounge-v11.json"
+    )
+    gated["chapterRevision"] = _VIDEO_CALL_DEFINITION
+    gated["chapterId"] = "PARK_SERA_VIDEO_CALL"
+    gated["scene"]["sceneKey"] = "PARK_SERA_VIDEO_CALL"
+    gated["scene"]["chapterAssetRevision"] = _VIDEO_CALL_LOUNGE_ASSET
+    gated["runtime"]["entryStage"] = "DATING"
+    gated["runtime"]["targetStage"] = "DATING"
+    gated["runtime"]["completionEvents"] = ["CHAPTER_SETTLED:PARK_SERA_VIDEO_CALL"]
+    gated["splitPromptBundleRevision"] = "park-sera-date-hotel-lounge-r9"
+    write_json(data_dir / "chapter_definitions" / f"{_VIDEO_CALL_DEFINITION}.json", gated)
+
+    with pytest.raises(ContentLoadError, match="exactly 3 gated chapters"):
+        validate_tree(load_data_tree(data_dir))
+
+
+def test_accepts_the_real_tree_with_the_trailing_free_chat_chapter() -> None:
+    """양성 방향 — 통화 챕터가 붙은 현행 트리는 그대로 통과한다."""
+
+    tree = load_data_tree(REAL_DATA)
+    validate_tree(tree)
+    quest = quest_for_character_uid(FileContentSource(REAL_DATA), ACTIVE_CHARACTER_UIDS[3])
+    assert quest.chapters[-1].chapter_revision == _VIDEO_CALL_DEFINITION
+    assert _VIDEO_CALL_LOUNGE_ASSET in {
+        definition.revision for definition in tree.definitions if definition.kind == "chapter_asset"
+    }

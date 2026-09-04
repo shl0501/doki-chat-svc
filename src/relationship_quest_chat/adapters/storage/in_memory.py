@@ -140,9 +140,10 @@ class _StoredRun:
     meeting_context: str | None
     voice_set: str | None
     user_display_name: str | None
+    background: str | None
     carryover_from_run_id: str | None
     content: RunContentBundle
-    assessor_version: str
+    assessor_version: str | None
     state_version: int
     dialogue_turns: list[dict]
     turn_assessments: list[dict]
@@ -357,7 +358,15 @@ class InMemoryChapterRunRepository:
                 chapter_uid=new_run.chapter_uid,
                 content=new_run.content,
             )
-            assessor_version = new_run.content.chapter.prompt_bundle.assessment.prompt_version
+            bundle_assessment = new_run.content.chapter.prompt_bundle.assessment
+            # assessment 계약이 없는 챕터(자유 통화)는 pin할 assessor가 없다.
+            assessor_version = (
+                bundle_assessment.prompt_version if bundle_assessment is not None else None
+            )
+            # 저장소가 보는 판별자는 **부재값** 하나다: gate table이 없으면 게이트도
+            # 정산도 없는 run(자유 통화)이므로 이미 완주한 playthrough에 붙을 수 있고
+            # playthrough가 고정한 release와 달라도 된다. `mode`는 읽지 않는다.
+            gated = initial_snapshot.contract.gate_table is not None
             session = self._sessions.get(new_run.quest_session_id)
             owner_character = (new_run.user_id, new_run.character_uid)
             if new_run.new_quest_session:
@@ -372,7 +381,7 @@ class InMemoryChapterRunRepository:
                     )
             elif session is None:
                 raise ChapterRepositoryError(f"unknown quest session: {new_run.quest_session_id}")
-            elif (
+            elif gated and (
                 session.user_id,
                 session.character_uid,
                 session.content_release_id,
@@ -382,9 +391,20 @@ class InMemoryChapterRunRepository:
                 new_run.content.ref.release_id,
             ):
                 raise ChapterRepositoryError("quest session belongs to another lineage")
-            elif session.status != "ACTIVE":
+            # 아래 두 갈래의 PostgreSQL 쌍둥이는
+            # `adapters/storage/postgres/repository.py`의 `_ensure_playthrough(..., gated=)`다.
+            # 한쪽만 고치면 계약이 갈라지므로 반드시 함께 바꾼다.
+            elif not gated and (session.user_id, session.character_uid) != owner_character:
+                raise ChapterRepositoryError(
+                    "quest session belongs to another owner or character"
+                )
+            elif gated and session.status != "ACTIVE":
                 raise ChapterRepositoryError(
                     f"quest session is not active: {new_run.quest_session_id}"
+                )
+            elif not gated and session.status not in {"ACTIVE", "COMPLETED"}:
+                raise ChapterRepositoryError(
+                    f"quest session cannot host a free chat: {session.status}"
                 )
             for open_id, run in self._runs.items():
                 if run.quest_session_id == new_run.quest_session_id and run.status in OPEN_STATUSES:
@@ -412,6 +432,7 @@ class InMemoryChapterRunRepository:
                 meeting_context=new_run.meeting_context,
                 voice_set=new_run.voice_set,
                 user_display_name=new_run.user_display_name,
+                background=new_run.background,
                 carryover_from_run_id=new_run.carryover_from_run_id,
                 content=new_run.content,
                 assessor_version=assessor_version,
@@ -564,10 +585,17 @@ class InMemoryChapterRunRepository:
             playthrough = self._sessions.get(playthrough_id)
             if playthrough is None or playthrough.user_id != user_id:
                 raise UnknownRun(f"unknown playthrough: {playthrough_id}")
+            # 포트 계약: `(started_at, run_id)` 오름차순. dict 삽입 순서에 기대지 않는다.
             return tuple(
                 self._persisted(run_id, run)
-                for run_id, run in self._runs.items()
-                if run.quest_session_id == playthrough_id
+                for run_id, run in sorted(
+                    (
+                        (run_id, run)
+                        for run_id, run in self._runs.items()
+                        if run.quest_session_id == playthrough_id
+                    ),
+                    key=lambda item: (item[1].started_at, item[0]),
+                )
             )
 
     def find_client_message_turn(self, run_id: str, client_message_id: str) -> int | None:
@@ -620,7 +648,11 @@ class InMemoryChapterRunRepository:
             _write_transition_fields(run, after_rows)
             if client_message_id is not None and turn_no is not None:
                 run.client_message_turns[client_message_id] = turn_no
-            if enqueue_assessment and turn_no is not None:
+            if (
+                enqueue_assessment
+                and turn_no is not None
+                and run.assessor_version is not None
+            ):
                 self._enqueue(run_id, turn_no)
             run.state_version = expected_state_version + 1
             self._touch_playthrough(run)
@@ -1319,7 +1351,8 @@ class InMemoryChapterRunRepository:
             _apply(run, plan, after_rows)
             _write_transition_fields(run, after_rows)
             run.client_message_turns[job.client_message_id] = job.turn_no
-            self._enqueue(job.run_id, job.turn_no)
+            if run.assessor_version is not None:
+                self._enqueue(job.run_id, job.turn_no)
             run.state_version = expected_state_version + 1
             self._touch_playthrough(run)
             job.status = GenerationStatus.TEXT_COMMITTED
@@ -1361,7 +1394,8 @@ class InMemoryChapterRunRepository:
             _apply(run, plan, after_rows)
             _write_transition_fields(run, after_rows)
             run.client_message_turns[job.client_message_id] = job.turn_no
-            self._enqueue(job.run_id, job.turn_no)
+            if run.assessor_version is not None:
+                self._enqueue(job.run_id, job.turn_no)
             run.state_version += 1
             self._touch_playthrough(run)
             job.status = GenerationStatus.READY
@@ -1845,6 +1879,7 @@ class InMemoryChapterRunRepository:
             meeting_context=run.meeting_context,
             voice_set=run.voice_set,
             user_display_name=run.user_display_name,
+            background=run.background,
             carryover_from_run_id=run.carryover_from_run_id,
             state_version=run.state_version,
             assessor_version=run.assessor_version,

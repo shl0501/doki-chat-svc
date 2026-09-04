@@ -253,14 +253,16 @@ def _chapter_candidate(
 ) -> CompiledChapterVersion:
     definition = content.definition
     profile_revision = content.binding.profile_revision
+    terminal = definition.terminal
+    gate = definition.gate
     activity_revisions = tuple(
         sorted(
             {
                 revision
                 for revision in (
                     definition.scene.activity_revision,
-                    definition.terminal.activity_revision,
-                    definition.gate.prerequisite_activity_revision,
+                    terminal.activity_revision if terminal is not None else None,
+                    gate.prerequisite_activity_revision if gate is not None else None,
                 )
                 if revision is not None
             }
@@ -281,6 +283,7 @@ def _chapter_candidate(
         ("chapter_asset", definition.scene.chapter_asset_revision),
         ("split_prompt_bundle", content.prompt_bundle.revision),
         *(("activity", revision) for revision in activity_revisions),
+        *(("chapter_asset", revision) for _key, revision in definition.scene.backgrounds),
     )
     payload = {
         "relationshipProfile": definitions["relationship_profile", profile_revision],
@@ -291,6 +294,11 @@ def _chapter_candidate(
         },
         "splitPromptBundle": definitions["split_prompt_bundle", content.prompt_bundle.revision],
         "requiredPredecessorUids": [str(value) for value in required_predecessors],
+        # run은 release 뒤 파일을 읽지 않으므로 배경 자산 본문도 챕터 payload가 나른다.
+        "backgroundAssets": {
+            key: definitions["chapter_asset", revision]
+            for key, revision in definition.scene.backgrounds
+        },
     }
     projection = {
         "chapterUid": str(chapter_uid),
@@ -325,7 +333,10 @@ def _chapter_candidate(
 
 
 def _sources(*items: tuple[str, str]) -> tuple[tuple[str, str], ...]:
-    return tuple(sorted(items))
+    # 같은 (kind, revision)을 두 자리가 가리킬 수 있다 — FREE_CHAT 챕터의 기본 배경은
+    # `scene.chapterAssetRevision`이자 `scene.backgrounds`의 값이다. aggregate revision은
+    # 참조 집합이지 목록이 아니므로 중복을 제거한다.
+    return tuple(sorted(set(items)))
 
 
 def _validate_all_chapter_owners(tree: LoadedTree) -> None:

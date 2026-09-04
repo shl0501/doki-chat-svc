@@ -50,6 +50,7 @@ def compile_dialogue_prompt(
     meeting_context_fact: MeetingContextFactResolver,
     carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
     required_predecessors: tuple[UUID, ...] | None = None,
+    chapter_uid: UUID | None = None,
 ) -> SplitCompiledPrompt:
     context = resolve_modular_context(
         persona=persona,
@@ -59,6 +60,7 @@ def compile_dialogue_prompt(
         prompt_input=prompt_input,
         carryover_policy=carryover_policy,
         required_predecessors=required_predecessors,
+        chapter_uid=chapter_uid,
     )
     writer = frame.writer
     messages = (
@@ -96,7 +98,7 @@ def compile_dialogue_prompt(
         ChatMessage(
             ChatRole.SYSTEM,
             "[CURRENT_BEAT / WRITE_CURRENT_TURN]\n"
-            + dialogue_turn_block(frame=frame, persona=persona),
+            + dialogue_turn_block(frame=frame, bundle=bundle, persona=persona),
         ),
         ChatMessage(ChatRole.USER, prompt_input.current_user_message.strip()),
     )

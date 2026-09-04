@@ -59,11 +59,12 @@ class EnvRoleClientFactory:
     ) -> RoleClients:
         """Build clients from the pinned profile and read only its named credentials."""
 
-        expected = {
-            "dialogue": prompt_bundle.dialogue.model_config_revision,
-            "assessor": prompt_bundle.assessment.model_config_revision,
-            "final": prompt_bundle.final_dialogue.model_config_revision,
-        }
+        expected = {"dialogue": prompt_bundle.dialogue.model_config_revision}
+        # 계약이 없는 역할은 프로필 대조도 클라이언트 조립도 하지 않는다(자유 통화).
+        if prompt_bundle.assessment is not None:
+            expected["assessor"] = prompt_bundle.assessment.model_config_revision
+        if prompt_bundle.final_dialogue is not None:
+            expected["final"] = prompt_bundle.final_dialogue.model_config_revision
         for role, revision in expected.items():
             config = generation_profile.model_configs.get(role)
             if config is None or config.config_version != revision:
@@ -78,13 +79,21 @@ class EnvRoleClientFactory:
             generation_profile.model_configs["dialogue"],
             langfuse_tracing=self._langfuse_tracing,
         )
-        assessor = _role_client(
-            generation_profile.model_configs["assessor"],
-            langfuse_tracing=self._langfuse_tracing,
+        assessor = (
+            _role_client(
+                generation_profile.model_configs["assessor"],
+                langfuse_tracing=self._langfuse_tracing,
+            )
+            if prompt_bundle.assessment is not None
+            else None
         )
-        final = _role_client(
-            generation_profile.model_configs["final"],
-            langfuse_tracing=self._langfuse_tracing,
+        final = (
+            _role_client(
+                generation_profile.model_configs["final"],
+                langfuse_tracing=self._langfuse_tracing,
+            )
+            if prompt_bundle.final_dialogue is not None
+            else None
         )
         user_final = _role_client(
             user_final_config,
@@ -104,9 +113,10 @@ class EnvRoleClientFactory:
                 )
         elif not isinstance(dialogue, StructuredAuthorClient):
             raise ValueError("structured dialogue requires StructuredAuthorClient")
-        if not isinstance(assessor, StructuredAuthorClient):
+        # 계약이 없어 조립하지 않은 역할(자유 통화)은 검사 대상이 아니다.
+        if assessor is not None and not isinstance(assessor, StructuredAuthorClient):
             raise ValueError("assessment requires StructuredAuthorClient")
-        if not isinstance(final, StructuredAuthorClient):
+        if final is not None and not isinstance(final, StructuredAuthorClient):
             raise ValueError("final dialogue requires StructuredAuthorClient")
         if not isinstance(user_final, StructuredAuthorClient):
             raise ValueError("user final message requires StructuredAuthorClient")

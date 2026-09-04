@@ -18,7 +18,7 @@ LEE_SEOYEON_UID = UUID("c6fca6ba-406f-4ec2-a3dd-9677f7215dfe")
 def test_published_authored_character_is_materialized_without_a_code_registry(
     pg_content_clean,
 ) -> None:
-    publish(data_dir=DATA, engine=pg_content_clean)
+    publish(data_dir=DATA, engine=pg_content_clean, allow_placeholder_uids=True)
 
     detail = PostgresContentRepository(pg_content_clean).character_detail(LEE_SEOYEON_UID)
 
@@ -26,5 +26,5 @@ def test_published_authored_character_is_materialized_without_a_code_registry(
     assert detail.character_slug == "lee-seoyeon"
     assert [chapter.number for chapter in detail.chapters] == [1, 2, 3]
     assert detail.chapters[0].source_chapter_revision == (
-        "lee-seoyeon-first-meeting-cafe-v5"
+        "lee-seoyeon-first-meeting-cafe-v7"
     )

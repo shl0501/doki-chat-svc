@@ -302,6 +302,8 @@ class CreateRunBody(BaseModel):
         default=None, alias="userDisplayName", max_length=64
     )
     opening_line: str | None = Field(default=None, alias="openingLine", max_length=300)
+    #: 통화가 pin하는 배경 키. 게이트 없는 챕터에서만 받는다.
+    background: str | None = Field(default=None, max_length=64)
 
     model_config = ConfigDict(populate_by_name=True)
 
@@ -348,6 +350,17 @@ class OpenOpeningBody(BaseModel):
     )
 
     @field_validator("clientMessageId", "ttsClientId", mode="before")
+    @classmethod
+    def strip_text(cls, value: object) -> object:
+        if isinstance(value, str):
+            return value.strip()
+        return value
+
+
+class EndRunBody(BaseModel):
+    clientActionId: str = Field(min_length=1, max_length=128)
+
+    @field_validator("clientActionId", mode="before")
     @classmethod
     def strip_text(cls, value: object) -> object:
         if isinstance(value, str):
@@ -456,6 +469,8 @@ class OpenChapterSessionBody(BaseModel):
     #: 단계마다 다른 말로 열려면 플랫폼이 정해 보내야 한다 — 이 서비스는
     #: 어느 캐릭터의 몇 단계인지에 따른 연출을 알지 못한다.
     openingLine: str | None = Field(default=None, max_length=300)
+    #: 통화가 pin하는 배경 키. 게이트 없는 챕터에서만 받는다.
+    background: str | None = Field(default=None, max_length=64)
 
 
 def _error(
@@ -746,6 +761,7 @@ def create_run(body: CreateRunBody, x_user_id: str | None = Header(default=None)
         voice_set=body.voice_set,
         user_display_name=body.user_display_name,
         opening_line=body.opening_line,
+        background=body.background,
     )
 
 
@@ -822,6 +838,7 @@ def open_chapter_session(
         voice_set=body.voiceSet,
         user_display_name=body.userDisplayName,
         opening_line=body.openingLine,
+        background=body.background,
     )
 
 
@@ -1070,6 +1087,27 @@ def finalize_run(
         user_id=_resolve_user(x_user_id),
         client_action_id=body.clientActionId,
         tts_client_id=body.ttsClientId,
+    )
+
+
+@app.post(
+    "/v1/runs/{run_id}/end",
+    tags=["Dialogue"],
+    summary="자유 통화 종료",
+    description=(
+        "정산 없이 run을 COMPLETED로 닫는다. FREE_CHAT 챕터 전용이며 멱등이다. "
+        "정산이 있는 챕터는 /finalize를 쓴다."
+    ),
+)
+def end_run(
+    run_id: str,
+    body: EndRunBody,
+    x_user_id: str | None = Header(default=None),
+) -> dict[str, Any]:
+    return _store.end(
+        run_id,
+        user_id=_resolve_user(x_user_id),
+        client_action_id=body.clientActionId,
     )
 
 

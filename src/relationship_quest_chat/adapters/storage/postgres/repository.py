@@ -322,11 +322,18 @@ class PostgresChapterRunRepository:
             chapter_uid=new_run.chapter_uid,
             content=new_run.content,
         )
-        assessor_version = new_run.content.chapter.prompt_bundle.assessment.prompt_version
+        bundle_assessment = new_run.content.chapter.prompt_bundle.assessment
+        # assessment 계약이 없는 챕터(자유 통화)는 pin할 assessor가 없다.
+        assessor_version = (
+            bundle_assessment.prompt_version if bundle_assessment is not None else None
+        )
         rows = snapshot_to_rows(initial_snapshot)
+        # 저장소가 보는 판별자는 **부재값** 하나다: gate table이 없으면 게이트도 정산도
+        # 없는 run(자유 통화)이므로 이미 완주한 playthrough에도 붙는다. `mode`는 읽지 않는다.
+        gated = initial_snapshot.contract.gate_table is not None
 
         with self._engine.begin() as conn:
-            self._ensure_playthrough(conn, new_run)
+            self._ensure_playthrough(conn, new_run, gated=gated)
             try:
                 conn.execute(
                     sa.insert(schema.chapter_runs).values(
@@ -336,6 +343,7 @@ class PostgresChapterRunRepository:
                         meeting_context=new_run.meeting_context,
                         voice_set=new_run.voice_set,
                         user_display_name=new_run.user_display_name,
+                        background=new_run.background,
                         content_release_id=new_run.content.ref.release_id,
                         carryover_from_run_id=new_run.carryover_from_run_id,
                         state_version=0,
@@ -406,7 +414,9 @@ class PostgresChapterRunRepository:
             )
 
     @staticmethod
-    def _ensure_playthrough(conn: sa.Connection, new_run: NewRun) -> None:
+    def _ensure_playthrough(conn: sa.Connection, new_run: NewRun, *, gated: bool) -> None:
+        """in-memory adapter의 `create_run` elif 사슬과 같은 규칙 — 함께 바꾼다."""
+
         if new_run.new_quest_session:
             try:
                 conn.execute(
@@ -438,16 +448,26 @@ class PostgresChapterRunRepository:
         ).one_or_none()
         if owner is None:
             raise ChapterRepositoryError(f"unknown playthrough: {new_run.quest_session_id}")
-        if tuple(owner[:3]) != (
-            new_run.user_id,
-            new_run.character_uid,
-            new_run.content.ref.release_id,
-        ):
-            raise ChapterRepositoryError(
-                "playthrough belongs to another owner, character, or release"
-            )
-        if owner.status != "ACTIVE":
-            raise ChapterRepositoryError(f"playthrough is not active: {new_run.quest_session_id}")
+        if gated:
+            if tuple(owner[:3]) != (
+                new_run.user_id,
+                new_run.character_uid,
+                new_run.content.ref.release_id,
+            ):
+                raise ChapterRepositoryError(
+                    "playthrough belongs to another owner, character, or release"
+                )
+            if owner.status != "ACTIVE":
+                raise ChapterRepositoryError(
+                    f"playthrough is not active: {new_run.quest_session_id}"
+                )
+            return
+        # gate 없는 run은 소유자(user, character)만 맞으면 된다 — 옛 release로 완주한
+        # 사용자도 새 release의 통화 챕터를 열 수 있어야 하므로 release는 비교하지 않는다.
+        if tuple(owner[:2]) != (new_run.user_id, new_run.character_uid):
+            raise ChapterRepositoryError("playthrough belongs to another owner or character")
+        if owner.status not in {"ACTIVE", "COMPLETED"}:
+            raise ChapterRepositoryError(f"playthrough cannot host a free chat: {owner.status}")
 
     def load_run(self, run_id: str, *, user_id: str | None = None) -> PersistedRun:
         with self._engine.begin() as conn:
@@ -696,7 +716,11 @@ class PostgresChapterRunRepository:
             # aggregate는 쓰지 않는다 — 이 스냅샷이 최신 projection을 못 봤을 수 있고
             # state_version CAS는 그것을 막아주지 않는다(포트 docstring의 쓰기 분할).
             self._insert_singletons(conn, run_id, before=before_rows, after=after_rows)
-            if enqueue_assessment and turn_no is not None:
+            if (
+                enqueue_assessment
+                and turn_no is not None
+                and header.assessor_version is not None
+            ):
                 self._enqueue(conn, run_id, turn_no)
             return version
 
@@ -1675,7 +1699,8 @@ class PostgresChapterRunRepository:
                 assessor_version=header.assessor_version,
                 client_message_id=row["client_message_id"],
             )
-            self._enqueue(conn, row["run_id"], turn_no)
+            if header.assessor_version is not None:
+                self._enqueue(conn, row["run_id"], turn_no)
             updated = (
                 conn.execute(
                     sa.update(schema.generation_jobs)
@@ -1732,7 +1757,8 @@ class PostgresChapterRunRepository:
                 assessor_version=header.assessor_version,
                 client_message_id=row["client_message_id"],
             )
-            self._enqueue(conn, row["run_id"], turn_no)
+            if header.assessor_version is not None:
+                self._enqueue(conn, row["run_id"], turn_no)
             committed = [
                 {"segmentId": segment.segment_id, "text": segment.text} for segment in segments
             ]
@@ -2554,6 +2580,7 @@ class PostgresChapterRunRepository:
             runs.c.meeting_context,
             runs.c.voice_set,
             runs.c.user_display_name,
+            runs.c.background,
             runs.c.carryover_from_run_id,
             runs.c.state_version,
             snapshots.c.release_id,
@@ -2581,8 +2608,9 @@ class PostgresChapterRunRepository:
         if header is None or (user_id is not None and header.user_id != user_id):
             raise UnknownRun(f"unknown run: {run_id}")
         wrapped = _Header(header)
+        pinned_assessment = self._pinned_content(wrapped).chapter.prompt_bundle.assessment
         wrapped.assessor_version = (
-            self._pinned_content(wrapped).chapter.prompt_bundle.assessment.prompt_version
+            pinned_assessment.prompt_version if pinned_assessment is not None else None
         )
         return wrapped
 
@@ -2599,7 +2627,10 @@ class PostgresChapterRunRepository:
     def _persisted(self, conn: sa.Connection, header) -> PersistedRun:
         header = header if isinstance(header, _Header) else _Header(header)
         content = self._pinned_content(header)
-        assessor_version = content.chapter.prompt_bundle.assessment.prompt_version
+        persisted_assessment = content.chapter.prompt_bundle.assessment
+        assessor_version = (
+            persisted_assessment.prompt_version if persisted_assessment is not None else None
+        )
         return PersistedRun(
             run_id=header.run_id,
             user_id=header.user_id,
@@ -2609,6 +2640,7 @@ class PostgresChapterRunRepository:
             meeting_context=header.meeting_context,
             voice_set=header.voice_set,
             user_display_name=header.user_display_name,
+            background=header.background,
             carryover_from_run_id=header.carryover_from_run_id,
             state_version=header.state_version,
             assessor_version=assessor_version,
@@ -2831,7 +2863,7 @@ class PostgresChapterRunRepository:
         run_id: str,
         plan: Mapping[str, list[dict]],
         *,
-        assessor_version: str,
+        assessor_version: str | None,
         client_message_id: str | None = None,
     ) -> None:
         for name, table, _key_of in _APPEND_TABLES:

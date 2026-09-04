@@ -4,6 +4,7 @@ import base64
 import binascii
 import json
 from collections.abc import Mapping
+from typing import Any
 from uuid import UUID
 
 from relationship_quest_chat.application.errors import (
@@ -229,6 +230,8 @@ class CompiledContentRepository:
                 turn_limit=item.turn_limit,
                 entry_stage=item.entry_stage,
                 kernel_ready=item.kernel_ready,
+                mode=_chapter_mode(item.payload),
+                backgrounds=_chapter_backgrounds(item.payload),
             )
             for item in sorted(
                 (
@@ -394,8 +397,16 @@ def _materialize_compiled(
             bundle_payload,
             canonical_hash(bundle_payload),
         )
-        activity_revision = (
-            definition.scene.activity_revision or definition.terminal.activity_revision
+        background_assets = {
+            key: parse_chapter_assets(
+                revision,
+                chapter_payload["backgroundAssets"][key],
+                canonical_hash(chapter_payload["backgroundAssets"][key]),
+            )
+            for key, revision in definition.scene.backgrounds
+        }
+        activity_revision = definition.scene.activity_revision or (
+            definition.terminal.activity_revision if definition.terminal is not None else None
         )
         activity = None
         if activity_revision is not None:
@@ -407,14 +418,25 @@ def _materialize_compiled(
         journey_chapters = _journey_chapters(release, character.character_uid)
         next_chapter_id = None
         for index, item in enumerate(journey_chapters):
-            if item.chapter_uid == chapter.chapter_uid and index + 1 < len(journey_chapters):
+            if item.chapter_uid != chapter.chapter_uid:
+                continue
+            # 턴 예산이 없는 챕터(FREE_CHAT)는 진행 대상이 아니므로 후보에서 뺀다.
+            successor = next(
+                (
+                    candidate
+                    for candidate in journey_chapters[index + 1 :]
+                    if candidate.turn_limit is not None
+                ),
+                None,
+            )
+            if successor is not None:
                 next_candidate = next(
                     candidate
                     for candidate in release.chapters
-                    if candidate.chapter_uid == journey_chapters[index + 1].chapter_uid
+                    if candidate.chapter_uid == successor.chapter_uid
                 )
                 next_chapter_id = next_candidate.payload["chapterDefinition"]["chapterId"]
-                break
+            break
         contract = definition.to_contract(
             starting_relationship_canon=assets.relationship_canon,
             next_chapter_id=next_chapter_id,
@@ -462,6 +484,7 @@ def _materialize_compiled(
                 required_predecessors=tuple(
                     UUID(value) for value in chapter_payload["requiredPredecessorUids"]
                 ),
+                background_assets=background_assets,
             ),
             generation=GenerationProfile(
                 version_id=ref.generation_profile_version_id,
@@ -491,12 +514,22 @@ def _journey_chapters(
             turn_limit=item.turn_limit,
             entry_stage=item.entry_stage,
             kernel_ready=item.kernel_ready,
+            mode=_chapter_mode(item.payload),
+            backgrounds=_chapter_backgrounds(item.payload),
         )
         for item in sorted(
             (item for item in release.chapters if item.character_uid == character_uid),
             key=lambda item: (item.number, item.chapter_uid),
         )
     )
+
+
+def _chapter_mode(payload: Mapping[str, Any]) -> str:
+    return payload["chapterDefinition"]["runtime"].get("mode", "CHAPTER")
+
+
+def _chapter_backgrounds(payload: Mapping[str, Any]) -> tuple[str, ...]:
+    return tuple(sorted(payload["chapterDefinition"]["scene"].get("backgrounds", {})))
 
 
 __all__ = ["CompiledContentRepository"]

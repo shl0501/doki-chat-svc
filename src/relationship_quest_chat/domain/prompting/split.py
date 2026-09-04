@@ -162,10 +162,13 @@ class SplitPromptCompiler:
         resolved_assessor_vocabulary = (
             assessor_vocabulary if assessor_vocabulary is not None else bundle.assessor_vocabulary
         )
+        # FREE_CHAT 번들은 assessment/finalDialogue 계약이 없다(`bundle.assessment is None`).
+        # dialogue·opening 컴파일은 그 계약을 읽지 않으므로 생성자는 pin을 강제하지 않고,
+        # 실제로 필요한 `compile_assessment`가 그때 거절한다.
         resolved_assessor_model_config_version = (
             assessor_model_config_version
             if assessor_model_config_version is not None
-            else bundle.assessment.model_config_revision
+            else (None if bundle.assessment is None else bundle.assessment.model_config_revision)
         )
         if resolved_assessor_vocabulary not in {"v2", "v3"}:
             raise ValueError(f"unsupported assessor vocabulary: {resolved_assessor_vocabulary}")
@@ -238,6 +241,7 @@ class SplitPromptCompiler:
         model_config_version: str | None = None,
         carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
         required_predecessors: tuple[UUID, ...] | None = None,
+        chapter_uid: UUID | None = None,
     ) -> SplitCompiledPrompt:
         if not isinstance(persona, PersonaSpecV5):
             raise ValueError(
@@ -265,6 +269,7 @@ class SplitPromptCompiler:
             model_config_version=resolved_model_config_version,
             carryover_policy=carryover_policy,
             required_predecessors=required_predecessors,
+            chapter_uid=chapter_uid,
         )
 
     def compile_opening(
@@ -278,6 +283,7 @@ class SplitPromptCompiler:
         model_config_version: str | None = None,
         carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
         required_predecessors: tuple[UUID, ...] | None = None,
+        chapter_uid: UUID | None = None,
     ) -> SplitCompiledPrompt:
         if not isinstance(persona, PersonaSpecV5):
             raise ValueError(
@@ -289,7 +295,10 @@ class SplitPromptCompiler:
             raise ValueError("r5 persona requires a relationship profile")
         if assets is None:
             raise ValueError("chapter assets are required")
-        if self._frame.writer.opening_turn_block is None:
+        if (
+            self._frame.writer.opening_turn_block is None
+            and self._bundle.dialogue.opening_block is None
+        ):
             raise ValueError("opening prompt frame is unavailable")
         resolved_model_config_version = (
             model_config_version or self._bundle.dialogue.model_config_revision
@@ -307,6 +316,7 @@ class SplitPromptCompiler:
             model_config_version=resolved_model_config_version,
             carryover_policy=carryover_policy,
             required_predecessors=required_predecessors,
+            chapter_uid=chapter_uid,
         )
 
     def compile_assessment(
@@ -321,6 +331,8 @@ class SplitPromptCompiler:
         carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
         required_predecessors: tuple[UUID, ...] | None = None,
     ) -> SplitCompiledPrompt:
+        if self._bundle.assessment is None:
+            raise ValueError("this chapter has no assessor")
         if not isinstance(persona, PersonaSpecV5):
             raise ValueError(
                 "SplitPromptCompiler is r5-only; use "
@@ -364,6 +376,8 @@ class SplitPromptCompiler:
         carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
         required_predecessors: tuple[UUID, ...] | None = None,
     ) -> SplitCompiledPrompt:
+        if self._bundle.final_dialogue is None:
+            raise ValueError("this chapter has no final writer")
         if not isinstance(persona, PersonaSpecV5):
             raise ValueError(
                 "SplitPromptCompiler is r5-only; use "

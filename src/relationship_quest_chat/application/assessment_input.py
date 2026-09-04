@@ -11,9 +11,14 @@ from relationship_quest_chat.domain.chapter.models import (
 )
 from relationship_quest_chat.domain.chapter.transcript import (
     ChapterDialogueArchive,
+    build_free_chat_archive,
     build_successful_chapter_archive,
 )
 from relationship_quest_chat.domain.prompting.split import AssessmentPromptInput
+from relationship_quest_chat.ports.chapter_run_repository import (
+    ChapterRunRepository,
+    PersistedRun,
+)
 
 
 def build_assessment_prompt_input(
@@ -81,3 +86,65 @@ def pass_archive_of(
     return build_successful_chapter_archive(
         snapshot, quest_session_id, chapter_uid=chapter_uid
     )
+
+
+def lineage_archive_of(
+    snapshot: ChapterSnapshot,
+    quest_session_id: str,
+    *,
+    chapter_uid: UUID,
+) -> ChapterDialogueArchive | None:
+    """The archive this run contributes to the carryover lineage, or None.
+
+    One dispatch, on an **absent value**: a run whose contract owns a gate table
+    contributes only if it passed that gate (`pass_archive_of`), while a gate-less
+    run — a call — has nothing to settle and contributes the dialogue it actually
+    played once it is COMPLETED. A call that was ended before a single turn was
+    exchanged contributes nothing, which is not corruption but an empty call.
+
+    Callers walking the `carryover_from_run_id` chain use this rather than
+    `pass_archive_of`, so a call sits in the lineage like any other chapter.
+    """
+
+    if snapshot.contract.gate_table is not None:
+        return pass_archive_of(snapshot, quest_session_id, chapter_uid=chapter_uid)
+    if snapshot.status is not ChapterStatus.COMPLETED or not snapshot.dialogue_turns:
+        return None
+    return build_free_chat_archive(snapshot, quest_session_id, chapter_uid=chapter_uid)
+
+
+def lineage_archives_for(
+    repository: ChapterRunRepository,
+    persisted: PersistedRun,
+) -> tuple[ChapterDialogueArchive, ...]:
+    """The archives `persisted` inherited from its ancestors, oldest first.
+
+    Walks `carryover_from_run_id` through the repository and projects each ancestor
+    with `lineage_archive_of`, so a call sits in the chain exactly like a gated
+    chapter. Both workers share this one walk: they have no process-local record
+    cache (that is `RunStore`'s job), and two hand-copied walks drift — one learned
+    about calls and the other kept dying on them.
+
+    An ancestor that contributes nothing is a lineage that cannot be honoured, not a
+    silently shorter chain: the run was told to carry that predecessor over.
+    """
+
+    chain: list[ChapterDialogueArchive] = []
+    seen: set[str] = set()
+    ancestor_id = persisted.carryover_from_run_id
+    owner = persisted.user_id
+    while ancestor_id is not None:
+        if ancestor_id in seen:
+            raise ValueError(f"carryover lineage has a cycle at {ancestor_id}")
+        seen.add(ancestor_id)
+        ancestor = repository.load_run(ancestor_id, user_id=owner)
+        archive = lineage_archive_of(
+            ancestor.snapshot,
+            ancestor.quest_session_id,
+            chapter_uid=ancestor.chapter_uid,
+        )
+        if archive is None:
+            raise ValueError(f"carryover ancestor has no lineage archive: {ancestor_id}")
+        chain.append(archive)
+        ancestor_id = ancestor.carryover_from_run_id
+    return tuple(reversed(chain))

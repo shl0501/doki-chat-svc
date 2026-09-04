@@ -20,9 +20,11 @@ from relationship_quest_chat.application.chapter_generation import (
     R5SplitGenerationContext,
 )
 from relationship_quest_chat.application.pipeline import DEFAULT_USER_PROFILE_DISPLAY_NAME
+from relationship_quest_chat.domain.chapter.contract import ChapterContract
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, MeetingContext
 from relationship_quest_chat.domain.chapter.transcript import ChapterDialogueArchive
 from relationship_quest_chat.domain.content.resolvers import (
+    ResolvedChapterContent,
     list_quests,
     quest_for_character_uid,
     resolve_chapter_definition,
@@ -34,10 +36,15 @@ from relationship_quest_chat.domain.content.resolvers import (
 )
 from relationship_quest_chat.domain.prompting.hashing import hash_messages
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
+from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
+from relationship_quest_chat.domain.prompting.relationship_profiles import (
+    ChapterRelationshipProfileSpec,
+)
 from relationship_quest_chat.domain.prompting.split import (
     AssessmentPromptInput,
     DialoguePromptInput,
     FinalDialoguePromptInput,
+    SplitPromptCompiler,
     compiler_for_bundle,
 )
 from relationship_quest_chat.domain.quest.models import QuestSpec
@@ -77,7 +84,7 @@ def served_chapters() -> tuple[tuple[UUID, UUID], ...]:
     return tuple(sorted(pairs, key=lambda pair: (str(pair[0]), str(pair[1]))))
 
 
-def _build_compiler(content):
+def _build_compiler(content: ResolvedChapterContent) -> SplitPromptCompiler:
     return compiler_for_bundle(
         content.prompt_bundle, content.prompt_frame, chapter_definition=content.definition
     )
@@ -102,7 +109,69 @@ def _prior_chapter_transcripts(
     return tuple(archives)
 
 
-def served_wire_hashes(character_uid: UUID, chapter_uid: UUID) -> dict[str, str | int]:
+def _dialogue_reply(profile: ChapterRelationshipProfileSpec) -> str:
+    """활성 text writer의 stub 응답 — 프로필 speechLevel 검증을 통과해야 한다."""
+
+    if profile.speech_level.value == "CASUAL_KOREAN":
+        return "어, 나도 반가워."
+    return "반가워요, 잘 부탁드려요."
+
+
+def _assert_single_active_text_request(
+    *,
+    compiler: SplitPromptCompiler,
+    content: ResolvedChapterContent,
+    persona: PersonaSpecV5,
+    profile: ChapterRelationshipProfileSpec,
+    contract: ChapterContract,
+    common: dict[str, object],
+    dialogue_reply: str,
+    prior_chapter_transcripts: tuple[ChapterDialogueArchive, ...],
+    required_predecessors: tuple[UUID, ...],
+    chapter_uid: UUID,
+    user_final_client: StubStructuredAuthorClient | None = None,
+) -> tuple[ChapterModelPipeline, int]:
+    """활성 text writer가 실제로 보내는 요청 수를 고정한다 — repair 없이 정확히 1회.
+
+    조립한 pipeline을 함께 돌려주는 이유는 CHAPTER 경로가 같은 pipeline으로
+    ghostwriter(`generate_user_final_message`)까지 이어 타기 때문이다.
+    """
+
+    dialogue_client = StubStructuredAuthorClient([{"dialogue": dialogue_reply}])
+    pipeline = ChapterModelPipeline(
+        dialogue_client=dialogue_client,
+        assessor_client=StubStructuredAuthorClient([]),
+        final_dialogue_client=StubStructuredAuthorClient([]),
+        user_final_client=user_final_client,
+        contract=contract,
+        assets=content.assets,
+        r5_context=R5SplitGenerationContext(
+            persona=persona,
+            relationship_profile=profile,
+            prior_chapter_transcripts=prior_chapter_transcripts,
+            required_predecessors=required_predecessors,
+            chapter_uid=chapter_uid,
+        ),
+        prompt_compiler=compiler,
+    )
+    generated = pipeline.generate_dialogue(
+        persona=persona,
+        prompt_input=DialoguePromptInput(
+            **common,
+            history=(),
+            current_user_message=_USER_MESSAGE,
+            user_display_name=DEFAULT_USER_PROFILE_DISPLAY_NAME,
+            prior_chapter_transcripts=prior_chapter_transcripts,
+        ),
+    )
+    requests = tuple(dialogue_client.requests)
+    assert generated.repaired is False
+    assert len(requests) == 1
+    assert isinstance(requests[0], TextAuthorRequest)
+    return pipeline, len(requests)
+
+
+def served_wire_hashes(character_uid: UUID, chapter_uid: UUID) -> dict[str, str | int | None]:
     quest = quest_for_character_uid(_SOURCE, character_uid)
     content = resolve_quest_chapter(_SOURCE, quest, chapter_uid)
     persona = resolve_persona_v5(_SOURCE, quest.persona_revision)
@@ -134,7 +203,33 @@ def served_wire_hashes(character_uid: UUID, chapter_uid: UUID) -> dict[str, str 
         contract=contract,
         assets=content.assets,
         required_predecessors=required_predecessors,
+        chapter_uid=chapter_uid,
     )
+    if content.prompt_bundle.assessment is None:
+        # FREE_CHAT 챕터에는 assessor·final writer·ghostwriter 역할이 없고, legacy JSON
+        # repair probe는 entry stage별 CHAPTER 계약이라 대응물이 없다. wire의 정체성은
+        # dialogue 하나뿐이므로 나머지 필드는 `None`으로 고정한다.
+        _, free_chat_request_count = _assert_single_active_text_request(
+            compiler=compiler,
+            content=content,
+            persona=persona,
+            profile=profile,
+            contract=contract,
+            common=common,
+            dialogue_reply=_dialogue_reply(profile),
+            prior_chapter_transcripts=prior_chapter_transcripts,
+            required_predecessors=required_predecessors,
+            chapter_uid=chapter_uid,
+        )
+        return {
+            "activeTextDialogueRequestCount": free_chat_request_count,
+            "activeTextRepairRequestCount": free_chat_request_count - 1,
+            "dialogue": dialogue.prompt_hash,
+            "assessment": None,
+            "final": None,
+            "legacyJsonRepair": None,
+            "userFinalMessage": None,
+        }
     assessment = compiler.compile_assessment(
         persona=persona,
         relationship_profile=profile,
@@ -175,49 +270,24 @@ def served_wire_hashes(character_uid: UUID, chapter_uid: UUID) -> dict[str, str 
     # 활성 text writer, legacy JSON repair, ghostwriter가 실제로 보내는 요청을 각각
     # stub에서 캡처한다. 활성 text 경로는 한 번만 요청하고 repair를 보내면 안 된다.
     # legacy repair 성공 응답은 프로필 speechLevel 검증을 통과해야 하므로 레벨에 맞춘다.
-    repair_reply = (
-        "어, 나도 반가워."
-        if profile.speech_level.value == "CASUAL_KOREAN"
-        else "반가워요, 잘 부탁드려요."
-    )
+    repair_reply = _dialogue_reply(profile)
     assert dialogue.response_schema is None
-    dialogue_client = StubStructuredAuthorClient(
-        [
-            {"dialogue": repair_reply},
-        ]
-    )
     user_final_client = StubStructuredAuthorClient(
         [{"schemaVersion": "user-final-message-v1", "message": "다음에 같이 봐요."}]
     )
-    pipeline = ChapterModelPipeline(
-        dialogue_client=dialogue_client,
-        assessor_client=StubStructuredAuthorClient([]),
-        final_dialogue_client=StubStructuredAuthorClient([]),
-        user_final_client=user_final_client,
-        contract=contract,
-        assets=content.assets,
-        r5_context=R5SplitGenerationContext(
-            persona=persona,
-            relationship_profile=profile,
-            prior_chapter_transcripts=prior_chapter_transcripts,
-            required_predecessors=required_predecessors,
-        ),
-        prompt_compiler=compiler,
-    )
-    generated = pipeline.generate_dialogue(
+    pipeline, active_text_request_count = _assert_single_active_text_request(
+        compiler=compiler,
+        content=content,
         persona=persona,
-        prompt_input=DialoguePromptInput(
-            **common,
-            history=(),
-            current_user_message=_USER_MESSAGE,
-            user_display_name=DEFAULT_USER_PROFILE_DISPLAY_NAME,
-            prior_chapter_transcripts=prior_chapter_transcripts,
-        ),
+        profile=profile,
+        contract=contract,
+        common=common,
+        dialogue_reply=repair_reply,
+        prior_chapter_transcripts=prior_chapter_transcripts,
+        required_predecessors=required_predecessors,
+        chapter_uid=chapter_uid,
+        user_final_client=user_final_client,
     )
-    active_text_requests = tuple(dialogue_client.requests)
-    assert generated.repaired is False
-    assert len(active_text_requests) == 1
-    assert isinstance(active_text_requests[0], TextAuthorRequest)
 
     legacy_bundle_revision, legacy_definition_revision = _LEGACY_JSON_PROBE_BY_ENTRY_STAGE[
         contract.entry_stage
@@ -277,8 +347,8 @@ def served_wire_hashes(character_uid: UUID, chapter_uid: UUID) -> dict[str, str 
     ghost_messages = user_final_client.requests[-1].messages
 
     return {
-        "activeTextDialogueRequestCount": len(active_text_requests),
-        "activeTextRepairRequestCount": len(active_text_requests) - 1,
+        "activeTextDialogueRequestCount": active_text_request_count,
+        "activeTextRepairRequestCount": active_text_request_count - 1,
         "dialogue": dialogue.prompt_hash,
         "assessment": assessment.prompt_hash,
         "final": final.prompt_hash,
@@ -287,7 +357,7 @@ def served_wire_hashes(character_uid: UUID, chapter_uid: UUID) -> dict[str, str 
     }
 
 
-def snapshot() -> dict[str, dict[str, str | int]]:
+def snapshot() -> dict[str, dict[str, str | int | None]]:
     return {
         f"{character_uid}/{chapter_uid}": served_wire_hashes(character_uid, chapter_uid)
         for character_uid, chapter_uid in served_chapters()

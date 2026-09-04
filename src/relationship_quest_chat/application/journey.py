@@ -8,11 +8,15 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from relationship_quest_chat.application.assessment_input import pass_archive_of
+from relationship_quest_chat.application.assessment_input import (
+    lineage_archive_of,
+    pass_archive_of,
+)
 from relationship_quest_chat.application.errors import (
     BadCursor,
     BadRequest,
     ChapterNotAvailable,
+    ContentNotPublished,
     PlaythroughNotFound,
     RuntimeUseCaseError,
     SessionCreateFailed,
@@ -23,11 +27,13 @@ from relationship_quest_chat.application.run_support import (
     CARRYOVER_LINEAGE_OPEN,
     CHAPTER_LOCKED,
     DEFAULT_LOCAL_USER_ID,
+    FREE_CHAT_ALREADY_OPEN,
     OPEN_STATUSES,
     RunRecord,
     _axes,
     _resolve_meeting_context,
     _session_run_id,
+    close_without_settlement,
     lineage_chain,
     opening_line_for,
 )
@@ -62,7 +68,28 @@ class JourneyService:
         voice_set: str | None = None,
         user_display_name: str | None = None,
         opening_line: str | None = None,
+        # 통화가 pin하는 배경. 게이트 없는 챕터에서만 받는다.
+        background: str | None = None,
     ) -> dict[str, Any]:
+        # 게이트 없는 챕터(통화)는 playthrough·carryover 규칙 자체가 다르므로 기존
+        # 본문에 들어가기 전에 갈라진다 — 판별자는 카탈로그의 **부재값**(턴 예산이
+        # 없다)이고 `mode`가 아니다.
+        if self._is_free_chat(character_uid, chapter_uid):
+            return self._create_free_chat(
+                character_uid=character_uid,
+                chapter_uid=chapter_uid,
+                meeting_context=meeting_context,
+                carryover_from_run_id=carryover_from_run_id,
+                playthrough_id=playthrough_id,
+                run_id=run_id,
+                user_id=user_id,
+                voice_set=voice_set,
+                user_display_name=user_display_name,
+                opening_line=opening_line,
+                background=background,
+            )
+        if background is not None:
+            raise BadRequest("background is FREE_CHAT only")
         active = self._handle._repository.find_active_playthrough(
             user_id=user_id, character_uid=character_uid
         )
@@ -89,9 +116,12 @@ class JourneyService:
             release_id=selected_release_id,
         )
         chapter_content = content.chapter
-        if (
-            self._handle._generated_session_opening_enabled
-            and content.generation.prompt_frame.writer.opening_turn_block is None
+        # 오프닝 블록의 정본은 두 곳이다 — 챕터 번들이 자기 것을 가지면 그것이 이기고,
+        # 없을 때만 공유 frame이 답한다(`split_writer.opening_turn_block`). 사전 검사가
+        # frame만 보면 번들 오프닝만 가진 챕터를 컴파일도 해 보지 않고 거절하게 된다.
+        if self._handle._generated_session_opening_enabled and (
+            content.generation.prompt_frame.writer.opening_turn_block is None
+            and content.chapter.prompt_bundle.dialogue.opening_block is None
         ):
             raise SessionCreateFailed("generated opening prompt is unavailable")
         assets = chapter_content.assets
@@ -142,6 +172,7 @@ class JourneyService:
                     character_uid, chapter_uid, user_id=user_id, content=content
                 ):
                     raise BadRequest(CHAPTER_LOCKED)
+                self._hang_up_open_calls(character_uid, user_id=user_id)
                 quest_session_id = f"quest_{uuid.uuid4().hex[:12]}"
                 prior_archives = ()
                 creates_playthrough = True
@@ -221,6 +252,250 @@ class JourneyService:
         self._handle._runs[run_id] = rec
         return self._query._dto(rec, character_dialogue=None, route=None, reaction=None)
 
+    def _hang_up_open_calls(self, character_uid: UUID, *, user_id: str) -> None:
+        """새 플레이스루를 시작하기 직전에 남아 있는 통화를 끊는다.
+
+        통화의 열린 run 가드는 playthrough 단위라, 완주한 playthrough에 열린 통화가
+        있어도 새 플레이스루(챕터 1 재시작)는 그대로 열린다 — 아무도 닫지 않으면 그
+        통화는 영원히 ACTIVE로 남아 사용자의 여정에 유령으로 걸린다. 접속이 늘 새
+        통화라는 규칙(`_create_free_chat`)과 같은 처방을 여기서도 쓴다.
+
+        게이트가 있는 run은 건드리지 않는다 — 정산 없이 닫을 수 없기 때문이다. 그런
+        run이 열려 있으면 애초에 새 플레이스루를 만드는 갈래에 오지 않는다.
+        """
+
+        completed = self._handle._repository.find_latest_completed_playthrough(
+            user_id=user_id, character_uid=character_uid
+        )
+        if completed is None:
+            return
+        for run in self._handle._repository.list_playthrough_runs(
+            playthrough_id=completed.playthrough_id, user_id=user_id
+        ):
+            if run.snapshot.status not in OPEN_STATUSES:
+                continue
+            if run.snapshot.contract.gate_table is not None:
+                continue
+            close_without_settlement(self._handle, self._handle.sync(run))
+
+    def _is_free_chat(self, character_uid: UUID, chapter_uid: UUID) -> bool:
+        """이 챕터가 게이트 없는 자유 대화인지 — 카탈로그의 턴 예산 부재로 판정한다."""
+
+        try:
+            detail = self._handle._content_repository.character_detail(character_uid)
+        except (ValueError, LookupError, ContentNotPublished):
+            # 알 수 없는 캐릭터·미발행 릴리스는 여기서 판정하지 않는다 — 기존 경로가
+            # 자기 에러로 보고하게 두고, 이 함수는 "게이트 없는 챕터인가"만 답한다.
+            return False
+        item = next(
+            (
+                chapter
+                for chapter in detail.chapters
+                if chapter.chapter_uid == chapter_uid
+            ),
+            None,
+        )
+        return item is not None and item.turn_limit is None
+
+    def _create_free_chat(
+        self,
+        *,
+        character_uid: UUID,
+        chapter_uid: UUID,
+        meeting_context: str | None,
+        carryover_from_run_id: str | None,
+        playthrough_id: str | None,
+        run_id: str | None,
+        user_id: str,
+        voice_set: str | None,
+        user_display_name: str | None,
+        opening_line: str | None,
+        background: str | None,
+    ) -> dict[str, Any]:
+        """통화 한 통을 연다 — 언제나 **완주한** playthrough의 새 run이다.
+
+        재개는 없다(제품 규칙 §2.6): 접속은 늘 새 통화이므로 끊기를 못 받은 ACTIVE
+        통화가 남아 있으면 먼저 계보에 넣고 닫는다. 계보는 호출자가 고르지 못한다 —
+        선행 세 챕터의 PASS 전사 뒤에 이 playthrough의 지난 통화들이 순서대로 붙고,
+        `carryover_from_run_id`는 그 사슬의 마지막 run이다.
+        """
+
+        if carryover_from_run_id is not None:
+            raise BadRequest(
+                "free chat computes its own lineage; carryoverFromRunId is not accepted"
+            )
+        if meeting_context is not None:
+            raise BadRequest("meetingContext is not accepted for free chat")
+        completed = self._handle._repository.find_latest_completed_playthrough(
+            user_id=user_id, character_uid=character_uid
+        )
+        if completed is None:
+            raise ChapterNotAvailable(CHAPTER_LOCKED)
+        if playthrough_id is not None and playthrough_id != completed.playthrough_id:
+            raise BadRequest("active playthrough not found")
+        quest_session_id = completed.playthrough_id
+        content = self._handle.current_content(character_uid, chapter_uid)
+        chapter_content = content.chapter
+        # 오프닝 블록의 정본은 두 곳이다 — 챕터 번들이 자기 것을 가지면 그것이 이기고,
+        # 없을 때만 공유 frame이 답한다(`split_writer.opening_turn_block`). 사전 검사가
+        # frame만 보면 번들 오프닝만 가진 챕터를 컴파일도 해 보지 않고 거절하게 된다.
+        if self._handle._generated_session_opening_enabled and (
+            content.generation.prompt_frame.writer.opening_turn_block is None
+            and content.chapter.prompt_bundle.dialogue.opening_block is None
+        ):
+            raise SessionCreateFailed("generated opening prompt is unavailable")
+        try:
+            assets = chapter_content.assets_for(background)
+        except ValueError as exc:
+            raise BadRequest(str(exc)) from exc
+
+        for run in self._handle._repository.list_playthrough_runs(
+            playthrough_id=quest_session_id, user_id=user_id
+        ):
+            if run.snapshot.status not in OPEN_STATUSES:
+                continue
+            if run.snapshot.contract.gate_table is not None:
+                # 완주한 playthrough에 열린 게이트 챕터가 남아 있을 수는 없지만,
+                # 과거 데이터가 어긋났다면 조용히 정산 없이 닫아서는 안 된다.
+                raise ChapterNotAvailable("another chapter session is already in progress")
+            close_without_settlement(self._handle, self._handle.sync(run))
+
+        prior: list[ChapterDialogueArchive] = list(
+            self._passed_predecessor_archives(
+                playthrough_id=quest_session_id, user_id=user_id, content=content
+            )
+        )
+        for run in self._handle._repository.list_playthrough_runs(
+            playthrough_id=quest_session_id, user_id=user_id
+        ):
+            if run.chapter_uid != chapter_uid:
+                continue
+            archive = lineage_archive_of(
+                run.snapshot, quest_session_id, chapter_uid=chapter_uid
+            )
+            if archive is not None:
+                prior.append(archive)
+        prior_archives = tuple(prior)
+        if not prior_archives:
+            # `_passed_predecessor_archives`가 빈 튜플을 돌려줄 수 있는 유일한 경우는
+            # 이 챕터에 선행이 하나도 없을 때다. 그러면 이어붙일 계보가 없으니 통화를
+            # 열 자격도 없다 — `[-1]`로 IndexError를 내지 않고 잠금으로 답한다.
+            raise ChapterNotAvailable(CHAPTER_LOCKED)
+        predecessor_run_id = prior_archives[-1].run_id
+
+        pipeline = self._handle.pipeline_for(
+            content=content, prior_archives=prior_archives, background=background
+        )
+        run_id = run_id or f"run_{uuid.uuid4().hex[:12]}"
+        opening = (
+            None
+            if self._handle._generated_session_opening_enabled
+            else (opening_line or opening_line_for(chapter_content.definition.chapter_key))
+        )
+        snapshot = self._handle._runtime.start(
+            run_id,
+            contract=chapter_content.contract,
+            initial_state=chapter_content.definition.initial_state,
+            assets=assets,
+            opening_dialogue=opening,
+        )
+        new_run = NewRun(
+            run_id=run_id,
+            user_id=user_id,
+            quest_session_id=quest_session_id,
+            new_quest_session=False,
+            character_uid=character_uid,
+            chapter_uid=chapter_uid,
+            meeting_context=None,
+            carryover_from_run_id=predecessor_run_id,
+            content=content,
+            voice_set=voice_set,
+            user_display_name=user_display_name,
+            background=background,
+        )
+        try:
+            self._handle._repository.create_run(new_run, initial_snapshot=snapshot)
+        except OpenRunExists as exc:
+            # 위에서 열린 통화를 이미 닫았으므로 여기까지 오는 것은 경합뿐이다.
+            raise BadRequest(FREE_CHAT_ALREADY_OPEN) from exc
+        rec = RunRecord(
+            run_id=run_id,
+            user_id=user_id,
+            character_uid=character_uid,
+            chapter_uid=chapter_uid,
+            chapter_key=chapter_content.definition.chapter_key,
+            quest_session_id=quest_session_id,
+            snapshot=snapshot,
+            pipeline=pipeline,
+            persona=content.character.persona,
+            meeting_context=None,
+            voice_set=voice_set,
+            user_display_name=user_display_name,
+            prev_axes=_axes(snapshot.state),
+            prior_archives=prior_archives,
+            carryover_from_run_id=predecessor_run_id,
+            content=content,
+            chapter_content=chapter_content,
+            character_display_name=content.character.name,
+            character_slug=content.character.character_slug,
+            chapter_slug=chapter_content.chapter_slug,
+        )
+        self._handle._runs[run_id] = rec
+        return self._query._dto(rec, character_dialogue=None, route=None, reaction=None)
+
+    def _free_chat_card(
+        self,
+        item: Any,
+        *,
+        completed: Any,
+        user_id: str,
+    ) -> dict[str, Any]:
+        """통화 카드는 언제나 **완주한** playthrough에서 읽는다.
+
+        완주 뒤 새 playthrough를 다시 시작한 사용자는 `selected`가 ACTIVE 쪽이지만,
+        통화가 사는 곳은 여전히 완주한 계보다. `activeRunId`는 항상 None이다 —
+        통화는 재개하지 않고, 다음 접속은 늘 새 run이기 때문이다.
+        """
+
+        latest = None
+        open_run = None
+        if completed is not None:
+            runs = [
+                run
+                for run in self._handle._repository.list_playthrough_runs(
+                    playthrough_id=completed.playthrough_id, user_id=user_id
+                )
+                if run.chapter_uid == item.chapter_uid
+            ]
+            latest = runs[-1] if runs else None
+            open_run = next(
+                (run for run in reversed(runs) if run.snapshot.status in OPEN_STATUSES),
+                None,
+            )
+        if completed is None:
+            status = "LOCKED"
+        elif open_run is not None:
+            status = "IN_PROGRESS"
+        else:
+            status = "AVAILABLE"
+        last_activity_at = None
+        if latest is not None:
+            last_activity_at = latest.completed_at or latest.started_at
+            # 게이트 카드와 같은 규칙: 열려 있는 최신 run은 `started_at` 뒤로도 메시지를
+            # 받으므로 playthrough 시계를 쓴다.
+            if completed is not None and latest.run_id == completed.latest_run_id:
+                last_activity_at = completed.last_activity_at
+        return {
+            "chapterUid": str(item.chapter_uid),
+            "chapterSlug": item.chapter_slug,
+            "status": status,
+            "activeRunId": None,
+            "latestOutcome": None,
+            "lastActivityAt": (
+                last_activity_at.isoformat() if last_activity_at is not None else None
+            ),
+        }
+
     def character_journey(
         self,
         character_uid: UUID,
@@ -276,6 +551,11 @@ class JourneyService:
                 for chapter in content.journey_chapters
                 if chapter.chapter_uid == content.chapter.chapter_uid
             )
+            if content.chapter.contract.gate_table is None:
+                chapters.append(
+                    self._free_chat_card(item, completed=completed, user_id=user_id)
+                )
+                continue
             chapter_runs = [run for run in runs if run.chapter_uid == item.chapter_uid]
             latest = chapter_runs[-1] if chapter_runs else None
             open_run = next(
@@ -357,6 +637,7 @@ class JourneyService:
         voice_set: str | None = None,
         user_display_name: str | None = None,
         opening_line: str | None = None,
+        background: str | None = None,
     ) -> dict[str, Any]:
         """Resume the canonical open run, or create exactly one available run.
 
@@ -368,6 +649,9 @@ class JourneyService:
 
         if not idempotency_key.strip():
             raise BadRequest("Idempotency-Key must not be empty")
+        free_chat = self._is_free_chat(character_uid, chapter_uid)
+        if background is not None and not free_chat:
+            raise BadRequest("background is FREE_CHAT only")
         requested_run_id = _session_run_id(
             user_id=user_id,
             character_uid=character_uid,
@@ -385,6 +669,22 @@ class JourneyService:
             ):
                 raise BadRequest("Idempotency-Key was used for another chapter session")
             return self._query.get(requested_run_id, user_id=user_id)
+        if free_chat:
+            # 통화는 카드의 `activeRunId`로 재개하지 않는다 — 접속은 늘 새 run이고,
+            # 남아 있던 통화를 닫는 일까지 `_create_free_chat`이 한 곳에서 한다.
+            return self.create(
+                character_uid=character_uid,
+                chapter_uid=chapter_uid,
+                meeting_context=meeting_context,
+                carryover_from_run_id=carryover_from_run_id,
+                playthrough_id=None,
+                run_id=requested_run_id,
+                user_id=user_id,
+                voice_set=voice_set,
+                user_display_name=user_display_name,
+                opening_line=opening_line,
+                background=background,
+            )
         journey = self.character_journey(character_uid, user_id=user_id)
         card = next(
             item

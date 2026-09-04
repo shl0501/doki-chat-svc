@@ -99,6 +99,12 @@ CHARACTER_DETAIL_QUERY = (
         chapter_versions.c.turn_limit,
         chapter_versions.c.entry_stage,
         chapter_versions.c.kernel_ready,
+        # payload 전체가 아니라 카탈로그 카드가 쓰는 두 스칼라만 뽑는다.
+        chapter_versions.c.payload["chapterDefinition"]["runtime"]["mode"]
+        .astext.label("mode"),
+        chapter_versions.c.payload["chapterDefinition"]["scene"]["backgrounds"].label(
+            "backgrounds"
+        ),
     )
     .select_from(
         release_characters.join(
@@ -248,6 +254,8 @@ class PostgresContentRepository:
                 turn_limit=row["turn_limit"],
                 entry_stage=row["entry_stage"],
                 kernel_ready=row["kernel_ready"],
+                mode=row["mode"] or "CHAPTER",
+                backgrounds=tuple(sorted(row["backgrounds"] or {})),
             )
             for row in rows
             if row["chapter_uid"] is not None

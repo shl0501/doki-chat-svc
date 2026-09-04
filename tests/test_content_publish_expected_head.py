@@ -68,17 +68,23 @@ def _alternate_selection() -> GenerationModelConfigSelection:
 
 
 def test_stale_expected_head_changes_nothing(pg_content_clean) -> None:
-    first = publish(data_dir=DATA, engine=pg_content_clean)
+    first = publish(data_dir=DATA, engine=pg_content_clean, allow_placeholder_uids=True)
     second = publish(
         data_dir=DATA,
         engine=pg_content_clean,
         expected_release_id=first.release_id,
         model_configs=_alternate_selection(),
+        allow_placeholder_uids=True,
     )
     before = content_state(pg_content_clean)
 
     with pytest.raises(ContentReleaseHeadConflict) as raised:
-        publish(data_dir=DATA, engine=pg_content_clean, expected_release_id=first.release_id)
+        publish(
+            data_dir=DATA,
+            engine=pg_content_clean,
+            expected_release_id=first.release_id,
+            allow_placeholder_uids=True,
+        )
 
     assert raised.value.current_release_id == second.release_id
     assert content_state(pg_content_clean) == before
@@ -89,7 +95,7 @@ def test_first_publish_concurrency_creates_one_release(pg_content_clean) -> None
 
     def run() -> PublishReport:
         barrier.wait()
-        return publish(data_dir=DATA, engine=pg_content_clean)
+        return publish(data_dir=DATA, engine=pg_content_clean, allow_placeholder_uids=True)
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         reports = list(pool.map(lambda _: run(), range(2)))
@@ -102,7 +108,7 @@ def test_first_publish_concurrency_creates_one_release(pg_content_clean) -> None
 def test_subsequent_concurrency_allows_one_matching_expected_head_publish(
     pg_content_clean,
 ) -> None:
-    first = publish(data_dir=DATA, engine=pg_content_clean)
+    first = publish(data_dir=DATA, engine=pg_content_clean, allow_placeholder_uids=True)
     barrier = Barrier(2)
 
     def run() -> PublishReport | ContentReleaseHeadConflict:
@@ -113,6 +119,7 @@ def test_subsequent_concurrency_allows_one_matching_expected_head_publish(
                 engine=pg_content_clean,
                 expected_release_id=first.release_id,
                 model_configs=_alternate_selection(),
+                allow_placeholder_uids=True,
             )
         except ContentReleaseHeadConflict as exc:
             return exc

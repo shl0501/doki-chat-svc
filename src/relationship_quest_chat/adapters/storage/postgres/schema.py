@@ -105,6 +105,8 @@ chapter_runs = sa.Table(
     sa.Column("chapter_uid", sa.Uuid(as_uuid=True), nullable=False),
     # 챕터 1 전용(소개팅/우연). 그 외 NULL
     sa.Column("meeting_context", sa.Text),
+    # FREE_CHAT 배경 키. 그 외 NULL
+    sa.Column("background", sa.Text),
     # 음성 채널의 voice-service 보이스 세트("1-ai" 등). 정본은 플랫폼 api의
     # 캐릭터→성우 매핑이고 run 생성 때 받아 pin한다. NULL이면 자막 폴백(구 행 호환)
     sa.Column("voice_set", sa.Text),
@@ -132,13 +134,15 @@ chapter_runs = sa.Table(
         "status IN ('ACTIVE','RESOLVING','COMPLETED','ABANDONED')",
         name="ck_chapter_runs_status",
     ),
+    # playthrough 소속만 DB가 강제한다. run과 playthrough의 release가 **같아야 한다**는
+    # 것은 더 이상 스키마 불변식이 아니다 — gate 없는 통화 run은 옛 release로 완주한
+    # playthrough 위에서 현재 release로 열린다. 게이트 챕터의 release 일치는
+    # `_ensure_playthrough`(와 in-memory adapter의 같은 분기)가 지키는 애플리케이션
+    # 규칙이다.
     sa.ForeignKeyConstraint(
-        ["playthrough_id", "content_release_id"],
-        [
-            "runtime.quest_playthroughs.id",
-            "runtime.quest_playthroughs.content_release_id",
-        ],
-        name="fk_chapter_runs_playthrough_release",
+        ["playthrough_id"],
+        ["runtime.quest_playthroughs.id"],
+        name="fk_chapter_runs_playthrough",
         ondelete="RESTRICT",
     ),
     sa.UniqueConstraint("id", "content_release_id", name="uq_chapter_runs_id_release"),

@@ -30,7 +30,7 @@ _EXPECTED_WIRE_FIELDS = {
 }
 
 
-def _fixture() -> dict[str, dict[str, str | int]]:
+def _fixture() -> dict[str, dict[str, str | int | None]]:
     return json.loads(FIXTURE_PATH.read_text(encoding="utf-8"))
 
 
@@ -41,12 +41,16 @@ def test_fixture_covers_exactly_the_served_chapters() -> None:
 
 def test_fixture_distinguishes_active_text_no_repair_from_legacy_json_repair() -> None:
     for wire in _fixture().values():
+        # 키 집합은 모든 챕터가 같다. 값은 FREE_CHAT 챕터에서 `None`일 수 있다 —
+        # assessor·final writer·ghostwriter 역할과 stage별 legacy repair probe가
+        # 아예 없는 챕터라 대응되는 wire가 존재하지 않는다.
         assert set(wire) == _EXPECTED_WIRE_FIELDS
         assert wire["activeTextDialogueRequestCount"] == 1
         assert wire["activeTextRepairRequestCount"] == 0
-        legacy_json_repair = wire["legacyJsonRepair"]
-        assert isinstance(legacy_json_repair, str)
-        assert len(legacy_json_repair) == 64
+        assert isinstance(wire["dialogue"], str)
+        for field in ("assessment", "final", "legacyJsonRepair", "userFinalMessage"):
+            value = wire[field]
+            assert value is None or (isinstance(value, str) and len(value) == 64)
 
 
 @pytest.mark.parametrize(

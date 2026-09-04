@@ -7,7 +7,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from uuid import UUID
 
 from relationship_quest_chat.domain.activity.models import (
@@ -110,6 +111,8 @@ class ResolvedChapterContent:
     prompt_bundle: SplitPromptBundle
     prompt_frame: PromptFrame
     contract: ChapterContract
+    #: FREE_CHAT only. 배경 키 → 그 배경의 장소 자산. CHAPTER 모드는 빈 맵이다.
+    background_assets: Mapping[str, ChapterPromptAssets] = field(default_factory=dict)
 
     @property
     def content_revisions(self) -> dict[str, str]:
@@ -120,12 +123,14 @@ class ResolvedChapterContent:
         }
         if self.prompt_bundle.frame_revision is not None:
             revisions["prompt_frame"] = self.prompt_frame.revision
+        terminal = self.definition.terminal
+        gate = self.definition.gate
         for slot, revision in (
             ("scene_activity", self.definition.scene.activity_revision),
-            ("terminal_activity", self.definition.terminal.activity_revision),
+            ("terminal_activity", terminal.activity_revision if terminal is not None else None),
             (
                 "prerequisite_activity",
-                self.definition.gate.prerequisite_activity_revision,
+                gate.prerequisite_activity_revision if gate is not None else None,
             ),
         ):
             if revision is not None:
@@ -148,21 +153,40 @@ def resolve_quest_chapter(
             f"chapter asset {definition.scene.chapter_asset_revision} targets "
             f"{assets.chapter_key}, expected {definition.chapter_key}"
         )
+    background_assets = {
+        key: resolve_chapter_assets(source, revision)
+        for key, revision in definition.scene.backgrounds
+    }
+    for key, background in background_assets.items():
+        if background.chapter_key != definition.chapter_key:
+            raise ContentSourceError(
+                f"chapter background {key} targets {background.chapter_key}, "
+                f"expected {definition.chapter_key}"
+            )
     prompt_bundle = resolve_split_prompt_bundle(source, definition.split_prompt_bundle_revision)
     prompt_frame = resolve_prompt_frame(source, prompt_bundle.effective_frame_revision)
-    activity_revision = definition.scene.activity_revision or definition.terminal.activity_revision
+    activity_revision = definition.scene.activity_revision or (
+        definition.terminal.activity_revision if definition.terminal is not None else None
+    )
     activity = (
         resolve_activity(source, activity_revision) if activity_revision is not None else None
     )
+    # 다음 챕터는 정산이 있는(= turn_limit을 가진) 챕터뿐이다 — 뒤따르는 FREE_CHAT
+    # 챕터는 ch3 정산 응답의 next_chapter_id를 바꾸지 않는다(설계 §2.10-2).
     next_chapter_id = None
     for index, candidate in enumerate(quest.chapters):
-        if candidate.chapter_uid == chapter_uid:
-            if index + 1 < len(quest.chapters):
-                next_definition = resolve_chapter_definition(
-                    source, quest.chapters[index + 1].chapter_revision or ""
-                )
+        if candidate.chapter_uid != chapter_uid:
+            continue
+        # 바로 다음 하나만 보지 않고 게이트 없는 챕터를 **건너뛰며** 앞으로 스캔한다 —
+        # `compiled_repository._materialize_compiled`와 `chapter_close._next_chapter_uid`가
+        # 쓰는 것과 같은 규칙이다. 통화가 중간에 끼면 "다음 관문 없음"으로 답하던 것이
+        # 세 곳의 답을 갈라놓았다.
+        for later in quest.chapters[index + 1 :]:
+            next_definition = resolve_chapter_definition(source, later.chapter_revision or "")
+            if next_definition.turn_limit is not None:
                 next_chapter_id = next_definition.chapter_key
-            break
+                break
+        break
     contract = definition.to_contract(
         starting_relationship_canon=assets.relationship_canon,
         next_chapter_id=next_chapter_id,
@@ -175,6 +199,7 @@ def resolve_quest_chapter(
         prompt_bundle=prompt_bundle,
         prompt_frame=prompt_frame,
         contract=contract,
+        background_assets=background_assets,
     )
 
 

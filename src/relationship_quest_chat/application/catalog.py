@@ -47,6 +47,8 @@ class CatalogService:
                     "turnLimit": chapter.turn_limit,
                     "entryStage": chapter.entry_stage,
                     "kernelReady": chapter.kernel_ready,
+                    "mode": chapter.mode,
+                    "backgrounds": list(chapter.backgrounds),
                 }
                 for chapter in detail.chapters
             ],

@@ -23,6 +23,7 @@ precisely so it can hold either compiler behind this one port.
 from __future__ import annotations
 
 from typing import Protocol
+from uuid import UUID
 
 from relationship_quest_chat.domain.chapter.contract import ChapterContract, TerminalActionType
 from relationship_quest_chat.domain.chapter.template_assets import ChapterPromptAssets
@@ -72,6 +73,8 @@ class SplitPromptCompilerPort(Protocol):
         model_config_version: str | None = None,
         carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
         required_predecessors: tuple[str, ...] | None = None,
+        # FREE_CHAT 챕터의 archive 계보 검증에만 쓰인다(writer 경로 전용).
+        chapter_uid: UUID | None = None,
     ) -> SplitCompiledPrompt: ...
 
     def compile_opening(
@@ -86,6 +89,8 @@ class SplitPromptCompilerPort(Protocol):
         model_config_version: str | None = None,
         carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
         required_predecessors: tuple[str, ...] | None = None,
+        # FREE_CHAT 챕터의 archive 계보 검증에만 쓰인다(writer 경로 전용).
+        chapter_uid: UUID | None = None,
     ) -> SplitCompiledPrompt: ...
 
     def compile_assessment(

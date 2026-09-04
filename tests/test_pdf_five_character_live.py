@@ -145,12 +145,19 @@ def test_scenarios_cover_each_active_pdf_character_chapter_in_quest_order() -> N
     assert sum(len(scenario.chapters) for scenario in LIVE_SCENARIOS.values()) == 15
     for scenario in LIVE_SCENARIOS.values():
         quest = quest_for_character_uid(source, scenario.character_uid)
+        # live 시나리오는 정산이 있는 챕터만 다룬다 — FREE_CHAT 통화 챕터는 게이트도
+        # terminal action도 없어 완주 판정 대상이 아니다.
+        gated = tuple(
+            binding
+            for binding in quest.chapters
+            if resolve_chapter_definition(source, binding.chapter_revision or "").gate is not None
+        )
         expected = tuple(
             resolve_chapter_definition(source, binding.chapter_revision or "").chapter_key
-            for binding in quest.chapters
+            for binding in gated
         )
         assert tuple(chapter.chapter_id for chapter in scenario.chapters) == expected
-        for chapter, binding in zip(scenario.chapters, quest.chapters, strict=True):
+        for chapter, binding in zip(scenario.chapters, gated, strict=True):
             assert binding.chapter_uid == chapter.chapter_uid
             resolved = resolve_quest_chapter(source, quest, chapter.chapter_uid)
             assert resolved.definition.chapter_key == chapter.chapter_id

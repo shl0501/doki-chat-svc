@@ -107,10 +107,14 @@ def test_pipeline_text_generator_builds_from_the_persisted_bundle_only() -> None
     factory = Factory()
     generator = PipelineTextGenerator(object(), factory)
 
-    selected = generator._pipeline_for(SimpleNamespace(content=content), ())
+    selected = generator._pipeline_for(
+        SimpleNamespace(content=content, background=None), ()
+    )
 
     assert selected is pipeline
-    assert factory.calls == [{"content": content, "prior_archives": ()}]
+    assert factory.calls == [
+        {"content": content, "prior_archives": (), "background": None}
+    ]
 
 
 def test_assessment_worker_builds_from_the_persisted_bundle_only() -> None:
@@ -160,7 +164,7 @@ def test_worker_pipeline_cache_uses_version_ids_and_archive_digest_only() -> Non
     )
     factory = Factory()
     generator = PipelineTextGenerator(object(), factory)
-    persisted = SimpleNamespace(content=SimpleNamespace(ref=ref))
+    persisted = SimpleNamespace(content=SimpleNamespace(ref=ref), background=None)
 
     first = generator._pipeline_for(persisted, ())
     after_head_publish = generator._pipeline_for(persisted, ())

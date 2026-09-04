@@ -75,7 +75,7 @@ def cc(pg_content_clean, tmp_path: Path):
             FileContentArtifactStore(archive_path.parent),
             source_factory=FileContentSource,
         ),
-        PostgresContentPublicationGateway(pg_content_clean),
+        PostgresContentPublicationGateway(pg_content_clean, allow_placeholder_uids=True),
     )
     app = FastAPI()
     register_content_control(app, service, TOKEN)
@@ -93,7 +93,7 @@ def _headers() -> dict[str, str]:
 
 def test_head_publish_and_reconcile_round_trip(cc) -> None:
     client, body, engine = cc
-    genesis = publish(data_dir=DATA, engine=engine)
+    genesis = publish(data_dir=DATA, engine=engine, allow_placeholder_uids=True)
 
     head = client.get("/internal/content/v1/head", headers=_headers())
     assert head.json() == {"releaseId": genesis.release_id}
@@ -124,7 +124,7 @@ def test_head_publish_and_reconcile_round_trip(cc) -> None:
 
 def test_stale_expected_head_conflicts_and_changes_nothing(cc) -> None:
     client, body, engine = cc
-    genesis = publish(data_dir=DATA, engine=engine)
+    genesis = publish(data_dir=DATA, engine=engine, allow_placeholder_uids=True)
     first = client.post(
         "/internal/content/v1/publish",
         headers=_headers(),
@@ -146,7 +146,7 @@ def test_stale_expected_head_conflicts_and_changes_nothing(cc) -> None:
 
 def test_reconcile_head_unchanged_when_no_publication_committed(cc) -> None:
     client, body, engine = cc
-    genesis = publish(data_dir=DATA, engine=engine)
+    genesis = publish(data_dir=DATA, engine=engine, allow_placeholder_uids=True)
 
     reconciled = client.post(
         "/internal/content/v1/reconcile",

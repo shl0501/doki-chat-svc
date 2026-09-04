@@ -164,6 +164,16 @@ class ScriptedPipelineFactory:
         self._by_chapter = by_chapter or {}
         self.make_calls: list[dict] = []
 
+    @property
+    def pipeline(self) -> ScriptedPipeline | None:
+        """챕터별 스크립트를 쓰지 않는 테스트가 갈아끼우는 기본 파이프라인."""
+
+        return self._default_pipeline
+
+    @pipeline.setter
+    def pipeline(self, value: ScriptedPipeline | None) -> None:
+        self._default_pipeline = value
+
     def persona_for(self, persona_revision: str):
         return self._personas_by_revision.get(persona_revision, self.persona)
 
@@ -172,11 +182,13 @@ class ScriptedPipelineFactory:
         *,
         content,
         prior_archives: tuple,
+        background: str | None = None,
     ):
         self.make_calls.append(
             {
                 "content": content,
                 "prior_archives": prior_archives,
+                "background": background,
             }
         )
         chapter_key = content.chapter.definition.chapter_key

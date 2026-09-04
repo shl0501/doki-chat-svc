@@ -11,7 +11,7 @@ from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
 from typing import Protocol
 
-from relationship_quest_chat.application.assessment_input import pass_archive_of
+from relationship_quest_chat.application.assessment_input import lineage_archives_for
 from relationship_quest_chat.application.chapter_generation import (
     ChapterModelPipeline,
     DialogueCompleted,
@@ -20,6 +20,7 @@ from relationship_quest_chat.application.chapter_generation import (
 from relationship_quest_chat.application.chapter_runtime import ChapterSnapshot
 from relationship_quest_chat.application.errors import ContentReleaseInvalid
 from relationship_quest_chat.application.pipeline import PipelineFactory
+from relationship_quest_chat.application.pipeline_cache import LruCache
 from relationship_quest_chat.application.run_support import history_with_opening
 from relationship_quest_chat.domain.chapter.models import MeetingContext
 from relationship_quest_chat.domain.chapter.transcript import ChapterDialogueArchive
@@ -88,7 +89,7 @@ class PipelineTextGenerator:
         self._repository = repository
         self._pipeline_factory = pipeline_factory
         self._call_runner = call_runner
-        self._pipelines: dict[tuple[object, ...], ChapterModelPipeline] = {}
+        self._pipelines: LruCache[tuple[object, ...], ChapterModelPipeline] = LruCache()
 
     async def stream(self, job: GenerationJob) -> AsyncIterator[str | GeneratedTurnText]:
         persisted, archives, pipeline, persona = await self._prepare_async(job)
@@ -299,36 +300,20 @@ class PipelineTextGenerator:
             ref.chapter_version_id,
             ref.generation_profile_version_id,
             tuple(archive.digest for archive in archives),
+            persisted.background,
         )
         pipeline = self._pipelines.get(key)
         if pipeline is None:
             pipeline = self._pipeline_factory.make(
                 content=content,
                 prior_archives=archives,
+                background=persisted.background,
             )
             self._pipelines[key] = pipeline
         return pipeline
 
     def _prior_archives(self, persisted: PersistedRun) -> tuple[ChapterDialogueArchive, ...]:
-        chain: list[ChapterDialogueArchive] = []
-        seen: set[str] = set()
-        ancestor_id = persisted.carryover_from_run_id
-        owner = persisted.user_id
-        while ancestor_id is not None:
-            if ancestor_id in seen:
-                raise ValueError(f"carryover lineage has a cycle at {ancestor_id}")
-            seen.add(ancestor_id)
-            ancestor = self._repository.load_run(ancestor_id, user_id=owner)
-            archive = pass_archive_of(
-                ancestor.snapshot,
-                ancestor.quest_session_id,
-                chapter_uid=ancestor.chapter_uid,
-            )
-            if archive is None:
-                raise ValueError(f"carryover ancestor is not a PASS run: {ancestor_id}")
-            chain.append(archive)
-            ancestor_id = ancestor.carryover_from_run_id
-        return tuple(reversed(chain))
+        return lineage_archives_for(self._repository, persisted)
 
 
 def _provider_telemetry(completion: object) -> ProviderTextTelemetry | None:
