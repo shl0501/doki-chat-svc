@@ -26,6 +26,8 @@ Client
 
 terminal outbox
   -> turn-result-delivery-worker
+     -> 서로 다른 사용자는 병렬 처리
+     -> 같은 사용자는 event 생성 순서대로 직렬 처리
      -> api-svc ChatStreamTurn + ChattingHistory projection
         -> 마지막 턴이면 api-svc가 finalize 예약
 
@@ -55,6 +57,10 @@ assessment_jobs
 - 운영 배포의 정본인 `deploy/roles.yaml`에는 필요한 terminal delivery 역할이 없다.
 - terminal delivery가 generation-worker의 동시성, 재시도와 자원 설정을 재사용한다.
 - terminal delivery의 일시적 실패도 제한된 횟수 뒤 영구 중단될 수 있다.
+- terminal delivery가 여러 row를 동시에 전송하지만 같은 사용자의 event 순서를 보존하지
+  않는다.
+- `ChattingHistory`가 원본 사건 시각이 아니라 projection 삽입 시각으로 정렬되므로,
+  outbox 지연이나 재시도에 따라 대화와 통화 기록의 순서가 바뀔 수 있다.
 
 이 상태에서는 실제 운영 경로를 이해하려면 사용하지 않는 rollback 경로까지 함께 추론해야
 한다. 또한 배포 파일 하나를 보면 필요한 역할을 정확히 알 수 없으며, api-svc 장애가 길어질
@@ -143,6 +149,8 @@ chat-svc API는 다음 책임을 갖는다.
 - 인증이나 payload 계약 오류처럼 영구 실패인 경우 dead-letter 상태로 옮기고 경보한다.
 - api-svc가 명시적으로 stale attempt라고 판정한 결과는 전달 완료로 종료한다.
 - lease가 만료된 claim을 회수한다.
+- 사용자별 outbox lane에서 가장 오래된 미완료 event 하나만 claim한다.
+- 서로 다른 사용자의 lane은 설정된 동시성까지 병렬로 처리한다.
 
 LLM, TTS, chapter 상태 변경과 finalize 실행은 담당하지 않는다.
 
@@ -193,7 +201,7 @@ token이 된다. 동일한 `(run_id, client_message_id)`와 동일한 사용자 
 9. 최종 결과를 검증한 뒤 dialogue, assessment outbox, durable sentence,
    `output_ready`와 terminal delivery outbox를 한 트랜잭션으로 기록한다.
 10. chat-svc는 `output_ready`를 SSE로 전달하고 요청을 종료한다.
-11. 결과 전달 워커가 api-svc projection을 갱신한다.
+11. 결과 전달 워커가 사용자별 순서를 지키며 api-svc projection을 갱신한다.
 12. api-svc는 새 마지막 턴이면 finalize를 예약한다.
 
 ## 7. 장애와 재시도
@@ -222,6 +230,10 @@ dialogue와 `output_ready`가 이미 `READY`로 커밋되어 있다. 동일 ID �
 outbox row는 아직 `RUNNING`일 수 있다. lease가 만료되면 다른 worker가 다시 전달한다.
 api-svc는 `(turn, generation_job_id, generation_attempt, event_id)`를 검증하고 이미 완료된
 결과를 replay로 응답하므로 `ChattingHistory`가 중복 생성되지 않는다.
+
+같은 사용자의 다음 outbox row는 앞 row가 `DONE` 또는 `DEAD`가 되기 전에는 claim되지
+않는다. 따라서 앞 row의 lease가 회수되어 replay가 끝나기 전에 뒤 turn이 projection되는
+일이 없다.
 
 ### 7.4 api-svc가 장시간 사용할 수 없다
 
@@ -276,6 +288,52 @@ waiter를 사용한다. provider 호출 중 DB connection은 점유하지 않는
 - replica별 사용량 편차 때문에 사용 가능한 quota가 있는데도 요청을 거절한다.
 - provider가 계정 단위의 엄격한 동시 실행 제한을 제공한다.
 
+### 8.4 결과 전달 워커의 keyed concurrency
+
+결과 전달 워커는 global FIFO를 그대로 병렬 실행하지 않는다. `user_id`를 partition key로
+사용하여 다음 규칙을 적용한다.
+
+```text
+user A: event 10 -> event 13 -> event 21   # 직렬 처리
+user B: event 11 -> event 18               # 직렬 처리
+user C: event 12                           # 직렬 처리
+
+A, B, C lane은 서로 병렬 처리
+```
+
+`user_id`를 선택하는 이유는 다음과 같다.
+
+- `ChattingRoom`은 사용자에게 귀속되므로 서로 다른 사용자의 history는 순서를 공유하지
+  않는다.
+- chat-svc가 api-svc의 `chatting_room_id`를 알아야 하는 서비스 간 결합을 만들지 않는다.
+- 한 사용자가 여러 캐릭터와 동시에 대화하는 경우에는 필요 이상으로 직렬화되지만, 사람
+  한 명이 만드는 terminal event 처리량은 작으므로 실질적인 병목이 되지 않는다.
+
+claim transaction은 사용자별로 상태가 `DONE`이나 `DEAD`가 아닌 가장 오래된 row를 먼저
+구한다. 그 head row가 실행 가능 시각에 도달한 `PENDING`일 때만 `RUNNING`으로 바꾼다.
+head row가 살아 있는 `RUNNING`이거나 retry backoff 중이면 같은 사용자의 뒤 row는 claim하지
+않는다.
+
+PostgreSQL에는 `status = 'RUNNING'`인 row를 `user_id`당 하나만 허용하는 partial unique
+index를 둔다. 후보 선택은 row lock과 `SKIP LOCKED`를 사용하고, partial unique index가
+여러 worker replica 사이의 최종 방어선이 된다. claim version과 lease는 오래된 worker의
+완료 쓰기를 차단한다.
+
+한 batch는 서로 다른 사용자 lane의 head를 최대 `max_in_flight`개까지 가져온다. 후보는
+`created_at, event_id` 순서로 선택하여 오래된 lane을 우선하되, 한 사용자가 batch 전체를
+차지하지 못하게 한다.
+
+처리량은 다음 값으로 제한된다.
+
+```text
+전체 전달 동시성
+  = worker replica 수 * replica당 max_in_flight
+  <= api-svc 내부 endpoint와 DB가 감당할 수 있는 동시성
+```
+
+worker는 사용자별 상태를 프로세스 메모리에 보관하지 않는다. PostgreSQL outbox의 상태,
+순서와 partial unique index만 공유하므로 replica를 수평 확장해도 동일한 규칙을 적용한다.
+
 ## 9. api-svc 원장과 projection
 
 `ChatStreamTurn`은 삭제하지 않는다. 다음 항목을 계속 소유한다.
@@ -301,6 +359,33 @@ relay는 복구 주체가 아니며 terminal outbox가 projection 복구를 담�
 조회마다 여러 서비스의 데이터를 병합하고 페이지네이션해야 하므로 현재 범위보다 훨씬 큰
 복잡성이 생긴다.
 
+### 9.1 projection 순서는 삽입 시각과 분리한다
+
+비동기 projection에서 DB insert 시각은 사용자에게 사건이 발생한 시각이 아니다. outbox가
+지연된 상태에서 통화 시작이나 사진 event가 먼저 저장되면, 늦게 도착한 이전 채팅이 최신
+항목처럼 보일 수 있다. worker의 사용자별 직렬화는 chat terminal끼리의 순서를 보장하지만,
+api-svc가 직접 쓰는 다른 timeline event와의 순서까지 보장하지는 못한다.
+
+`ChattingHistory`에 nullable `occurred_at`을 추가하여 다음 값을 저장한다.
+
+- 사용자 메시지는 `ChatStreamTurn.created_at`을 사용한다.
+- 캐릭터 응답 segment는 chat-svc terminal generation event의 `created_at`을 사용한다.
+- 사진, 통화 시작과 종료는 각 사건이 api-svc에 접수된 시각을 사용한다.
+- 기존 row는 migration에서 `occurred_at = created_at`으로 backfill한다.
+
+`created_at`은 projection row가 실제로 저장된 감사 시각으로 유지한다. 사용자용 timeline은
+`occurred_at, id` 순서로 조회한다. 같은 terminal의 여러 segment는 동일한 `occurred_at`을
+가질 수 있으며, 한 트랜잭션에서 segment row를 원래 순서대로 insert하여 `id`가 안정적인
+tie-breaker가 되게 한다.
+
+페이지네이션 cursor도 단일 `id` 비교를 사용하지 않고 `(occurred_at, id)` 복합 cursor를
+사용한다. 늦게 projection된 과거 event는 높은 `id`를 가지므로, 단일 ID cursor를 유지하면
+페이지 경계에서 누락되거나 중복될 수 있다.
+
+`ChattingRoom.last_chatting_id`는 마지막으로 commit된 row를 무조건 가리키지 않는다. 현재
+pointer가 가리키는 row보다 `(occurred_at, id)`가 큰 row일 때만 갱신한다. outbox 재시도나
+지연된 과거 event가 room preview를 과거 내용으로 되돌리지 못하게 한다.
+
 ## 10. 이벤트와 outbox
 
 durable generation event는 다음 목적으로 유지한다.
@@ -315,6 +400,11 @@ terminal delivery outbox는 generation event의 일부 정보를 복제한 immut
 snapshot을 저장한다. 이 중복은 전송 시점에 여러 도메인 테이블을 다시 조인하거나 이후
 스키마 변경으로 과거 메시지 의미가 바뀌는 일을 막는다. 저장 용량이나 계약 변경 문제가
 관측되기 전에는 정규화하지 않는다.
+
+outbox는 terminal generation event와 같은 트랜잭션에서 생성되므로 기존 `created_at`을
+terminal의 `occurred_at`으로 사용한다. delivery payload가 이 값을 api-svc 내부 endpoint까지
+그대로 전달하며, worker가 전송을 시작하거나 api-svc가 projection한 시각으로 다시 계산하지
+않는다. 같은 의미의 outbox column을 추가하지 않는다.
 
 outbox의 최소 상태는 다음과 같다.
 
@@ -382,6 +472,7 @@ turn-result-delivery-worker
 - active-run unique constraint와 lease heartbeat를 유지한다.
 - durable generation events와 SSE replay를 유지한다.
 - terminal delivery outbox, claim version과 lease를 유지한다.
+- terminal delivery의 사용자별 partition ordering을 유지한다.
 - api-svc `ChatStreamTurn`과 `ChattingHistory` projection을 유지한다.
 - assessment-worker의 독립 실행과 run별 직렬성을 유지한다.
 - api-svc의 명시적 finalize orchestration을 유지한다.
@@ -391,6 +482,9 @@ turn-result-delivery-worker
 - 모든 새 generation admission이 해당 run의 만료 lease를 복구하게 한다.
 - terminal delivery의 retryable 오류를 횟수 제한 없이 재시도하게 한다.
 - 영구 delivery 오류에 dead letter, 경보와 운영 replay를 제공한다.
+- 사용자별 oldest unfinished row만 claim하도록 delivery query와 DB 제약을 보강한다.
+- `ChattingHistory.occurred_at`과 복합 pagination cursor를 추가한다.
+- 지연된 projection이 `last_chatting_id`를 과거 row로 되돌리지 못하게 한다.
 - terminal delivery 역할을 운영 배포와 readiness 검증에 추가한다.
 - worker별 queue depth, oldest age, retry와 dead-letter 지표를 추가한다.
 - stream endpoint의 client 버전별 fallback 비율을 계측한다.
@@ -406,9 +500,13 @@ artifact를 다시 배포하는 rollback 기간이 끝난 뒤 별도 migration�
 
 1. 현재 terminal outbox backlog와 `FAILED` row를 조사한다.
 2. retryable/permanent 실패 의미를 분리하고 replay 절차를 만든다.
-3. turn-result-delivery-worker를 `deploy/roles.yaml`에 추가한다.
-4. api-svc 멱등 적용과 finalize 예약을 검증한다.
-5. queue oldest age가 정상 범위에 들어온 것을 확인한다.
+3. delivery payload에 기존 outbox `created_at`을 `occurredAt`으로 전달한다.
+4. 사용자별 head claim과 `RUNNING` partial unique index를 추가한다.
+5. api-svc에 `ChattingHistory.occurred_at`, 복합 cursor와 조건부
+   `last_chatting_id` 갱신을 먼저 배포한다.
+6. turn-result-delivery-worker를 `deploy/roles.yaml`에 추가한다.
+7. api-svc 멱등 적용, timeline 순서와 finalize 예약을 검증한다.
+8. queue oldest age가 정상 범위에 들어온 것을 확인한다.
 
 이 단계는 generation 단순화보다 먼저 배포한다. 현재 생성 결과의 platform 반영이 유실될
 수 있는 운영 결함을 먼저 닫아야 한다.
@@ -460,6 +558,8 @@ fallback 계측과 최소 지원 버전 조건을 충족한 뒤 별도 배포로
 - api-svc commit 직후 delivery worker를 종료해도 history가 중복되지 않는다.
 - api-svc를 retry 제한보다 오래 중단해도 복구 후 outbox가 모두 비워진다.
 - 잘못된 4xx payload는 dead letter와 경보로 남고 정상 row 처리를 막지 않는다.
+- 같은 사용자의 첫 event가 retry 중이면 뒤 event가 먼저 projection되지 않는다.
+- 첫 event가 `DEAD`로 종료되면 같은 사용자의 다음 event 처리가 계속된다.
 
 ### 15.3 동시성과 부하
 
@@ -467,8 +567,20 @@ fallback 계측과 최소 지원 버전 조건을 충족한 뒤 별도 배포로
 - waiter 상한을 넘은 요청은 `Retry-After`가 있는 빠른 실패를 받는다.
 - provider 대기 중 DB pool 점유가 증가하지 않는다.
 - delivery backlog와 assessment backlog가 interactive provider slot을 소비하지 않는다.
+- 서로 다른 사용자의 delivery는 `max_in_flight`까지 병렬 처리된다.
+- 같은 사용자의 두 row는 여러 worker replica에서도 동시에 `RUNNING`이 되지 않는다.
+- delivery worker 하나가 종료되면 lease 회수 뒤 같은 사용자 lane이 순서대로 재개된다.
 
-### 15.4 배포 계약
+### 15.4 projection 순서와 페이지네이션
+
+- turn 2의 HTTP 응답을 인위적으로 먼저 완료해도 같은 사용자의 turn 1이 먼저 projection된다.
+- 오래 지연된 채팅 terminal 뒤에 통화 event가 이미 저장되어 있어도 사용자 timeline은
+  `occurred_at` 순서로 조회된다.
+- 늦게 삽입된 과거 event가 `last_chatting_id`를 되돌리지 않는다.
+- 동일 `occurred_at`의 여러 segment가 `id` 순서로 안정적으로 조회된다.
+- 복합 cursor 전후 페이지에서 row가 누락되거나 중복되지 않는다.
+
+### 15.5 배포 계약
 
 - production 역할에 API, assessment-worker와 turn-result-delivery-worker가 모두 있다.
 - generation-worker executable 또는 역할이 다시 추가되면 계약 검사가 실패한다.
@@ -481,6 +593,7 @@ fallback 계측과 최소 지원 버전 조건을 충족한 뒤 별도 배포로
 - 인라인 generation active, waiter, rejection과 provider latency를 기록한다.
 - 만료 generation lease 복구 건수를 기록한다.
 - terminal outbox의 pending 개수와 oldest age를 기록한다.
+- 처리 가능한 사용자 lane 수, active lane과 가장 오래 막힌 lane age를 기록한다.
 - delivery 성공, retry, dead-letter와 api-svc 응답 코드를 기록한다.
 - assessment pending 개수와 oldest age를 별도로 기록한다.
 - api-svc projection 지연을 generation terminal 시각부터 history commit 시각까지 측정한다.
@@ -510,7 +623,10 @@ fallback 계측과 최소 지원 버전 조건을 충족한 뒤 별도 배포로
 3. 만료된 generation attempt가 새 요청을 영구적으로 막지 않는다.
 4. 모든 terminal event가 outbox를 통해 api-svc에 결국 반영된다.
 5. api-svc 장기 장애 뒤에도 retryable terminal result가 유실되지 않는다.
-6. api-svc history 반영이 중복되지 않는다.
-7. assessment 지연 또는 실패가 인라인 응답 완료를 막지 않는다.
-8. api-svc가 finalize orchestration의 소유자로 남는다.
-9. 운영 배포 선언만 읽어도 필요한 장기 실행 역할을 확인할 수 있다.
+6. 서로 다른 사용자의 projection은 병렬 처리되고 같은 사용자의 projection은 순서대로
+   처리된다.
+7. api-svc history 반영이 중복되지 않고 원본 사건 시각 순서로 조회된다.
+8. 지연된 projection이 room preview와 pagination 순서를 훼손하지 않는다.
+9. assessment 지연 또는 실패가 인라인 응답 완료를 막지 않는다.
+10. api-svc가 finalize orchestration의 소유자로 남는다.
+11. 운영 배포 선언만 읽어도 필요한 장기 실행 역할을 확인할 수 있다.
