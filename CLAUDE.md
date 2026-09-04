@@ -984,8 +984,8 @@ legacy-r4 해시·PromptIR golden·Langfuse mirror byte 테스트 전부 불변 
     `data/quests/park-sera-quest-v15.json`이 pin한 `a7c0f1e2-5d3b-4c9e-9f21-7b6e2d4c8a10`은
     로컬에서 만든 값이고, 진짜 UID는 api-svc 원장이 발급해야 한다(사용자 작업). 그때까지
     `relationship-quest-content publish`는 이 UID가 든 release를 **기본 거절**한다 —
-    발행하려면 `--allow-placeholder-uids`를 명시해야 하고, `scripts/postgres_gate.py`의
-    publish 단계는 이미 그 플래그를 쓴다. 정본 목록은
+    발행하려면 `--allow-placeholder-uids`를 명시해야 하고, `scripts/postgres_gate.py`와
+    카나리 리셋(`admin/canary_reset.PUBLISH_COMMAND`)의 publish 단계는 이미 그 플래그를 쓴다. 정본 목록은
     `src/relationship_quest_chat/content_cli/placeholders.py`의 `PLACEHOLDER_CHAPTER_UIDS`이며,
     UID를 교체할 때 quest 파일과 이 집합을 함께 비운다(그러면 가드는 자동으로 사라진다).
 
