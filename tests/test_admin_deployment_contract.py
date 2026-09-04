@@ -40,6 +40,8 @@ def test_turn_result_delivery_worker_is_a_required_rolling_role() -> None:
         "required": True,
     }
     assert roles["assessment-worker"]["replace"] == "drain"
+    assert "generation-worker" not in roles
+    assert roles["api"]["environment"] == {"GENERATION_EXECUTION_MODE": "inline"}
 
 
 def test_admin_api_uses_the_hardened_image_and_private_port_only() -> None:
@@ -324,7 +326,8 @@ def test_rendered_admin_startup_is_gated_on_the_grant_service(tmp_path: Path) ->
     }
 
 
-def test_admin_api_starts_after_migration_without_public_or_provider_dependencies() -> None:
+def test_full_compose_compatibility_topology_keeps_the_legacy_generation_service() -> None:
+    """Compose retains generation-worker for rollback; deploy/roles does not deploy it."""
     services = _services()
     admin = services["chat-admin-api"]
 
@@ -343,7 +346,8 @@ def test_admin_api_starts_after_migration_without_public_or_provider_dependencie
     }
 
 
-def test_compose_smoke_invokes_the_turn_result_delivery_service() -> None:
+def test_compose_smoke_exercises_legacy_generation_rollback_compatibility() -> None:
+    """The local smoke covers full Compose compatibility, not production role selection."""
     text = (REPO / "scripts" / "chat_compose_smoke.sh").read_text(encoding="utf-8")
     normalized = " ".join(text.split())
 

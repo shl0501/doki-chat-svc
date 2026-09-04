@@ -261,9 +261,9 @@ def _execute_chat_migration_with_inherited_xtrace(
         "uv() {\n"
         "  printf 'uv %s\\n' \"$*\" >> \"$FAKE_CHAT_MIGRATION_LOG\"\n"
         "  case \"$*\" in\n"
-        "    'run alembic heads') printf '%s\\n' '0002_free_chat (head)' ;;\n"
-        "    'run alembic current') printf '%s\\n' '0002_free_chat (head)' ;;\n"
-        "    'run alembic upgrade 0002_free_chat') : ;;\n"
+        "    'run alembic heads') printf '%s\\n' '0003_ordered_terminal_delivery (head)' ;;\n"
+        "    'run alembic current') printf '%s\\n' '0003_ordered_terminal_delivery (head)' ;;\n"
+        "    'run alembic upgrade head') : ;;\n"
         "    *) return 90 ;;\n"
         "  esac\n"
         "}\n"
@@ -782,7 +782,8 @@ def test_notify_capacity_redis_and_rollout_gates_are_pinned() -> None:
     deploy = _compact(
         _heading_section(
             (REPO / "docs/runbooks/chat-svc-deploy-rollback.md").read_text(encoding="utf-8"),
-            "## Draft streaming rollout and rollback",
+            "## Legacy generation-worker rollback compatibility: "
+            "Draft streaming rollout and rollback",
             2,
         )
     )
@@ -885,10 +886,13 @@ sentence      {generationJobId,runId,turnNo,attempt,segment}
 output_ready  {generationJobId,runId,turnNo,attempt,segments}
 failed        {generationJobId,runId,turnNo,attempt,errorCode,retryable}
 """
-    exact_env = """GENERATION_EXECUTION_MODE=worker
+    compatibility_env = """GENERATION_EXECUTION_MODE=worker
 RQC_INLINE_GENERATION_MAX_IN_FLIGHT=8
 RQC_INLINE_GENERATION_MAX_WAITERS=16
 RQC_INLINE_GENERATION_WAIT_TIMEOUT_SECONDS=0.25"""
+    production_env = compatibility_env.replace(
+        "GENERATION_EXECUTION_MODE=worker", "GENERATION_EXECUTION_MODE=inline"
+    )
     exact_failures = """PROVIDER_UNCONFIGURED retryable=false
 PROVIDER_REQUEST_REJECTED retryable=false
 PROVIDER_TIMEOUT retryable=true
@@ -896,8 +900,9 @@ PROVIDER_RATE_LIMITED retryable=true
 PROVIDER_UNAVAILABLE retryable=true
 CLIENT_DISCONNECTED retryable=true
 INLINE_LEASE_EXPIRED retryable=true"""
+    assert compatibility_env in platform
+    assert production_env in readme
     for text in (platform, readme):
-        assert exact_env in text
         assert exact_failures in text
     assert exact_contract in platform
     stale_media_row = (
@@ -955,13 +960,13 @@ def test_inline_contract_docs_keep_worker_default_and_omit_presentation_process(
     assert "RQC_PRESENTATION_LIVE_CHANNEL_TTL_SECONDS" not in readme
 
 
-def test_readme_deployment_inventory_is_eight_roles_at_aggregate_baseline() -> None:
+def test_readme_distinguishes_seven_production_roles_from_compose_compatibility() -> None:
     readme = (REPO / "README.md").read_text(encoding="utf-8")
 
     stale_role_claim = re.compile(
-        r"(?<![\w])(?:7|9|seven|nine)[\s\u2010-\u2015-]+"
+        r"(?<![\w])(?:8|9|eight|nine)[\s\u2010-\u2015-]+"
         r"(?:deployment[\s\u2010-\u2015-]+)?roles?(?![\w])"
-        r"|(?:일곱|아홉|7|9)\s*역할",
+        r"|(?:여덟|아홉|8|9)\s*역할",
         flags=re.IGNORECASE,
     )
     stale_migration_claim = re.compile(
@@ -975,17 +980,18 @@ def test_readme_deployment_inventory_is_eight_roles_at_aggregate_baseline() -> N
         flags=re.IGNORECASE,
     )
     stale_role_examples = (
-        "7 roles",
-        "7\troles",
-        "7-roles",
-        "seven roles",
-        "SEVEN ROLES",
-        "seven-role",
-        "seven   deployment roles",
-        "Seven-deployment-roles",
+        "8 roles",
+        "8\troles",
+        "8-roles",
+        "eight roles",
+        "EIGHT ROLES",
+        "eight-role",
+        "eight   deployment roles",
+        "Eight-deployment-roles",
         "9 roles",
         "nine roles",
         "NINE ROLES",
+        "여덟 역할",
         "아홉 역할",
     )
     stale_migration_examples = (
@@ -1001,8 +1007,8 @@ def test_readme_deployment_inventory_is_eight_roles_at_aggregate_baseline() -> N
         "migration range: 0001..0018",
     )
     current_contract_examples = (
-        "eight roles",
-        "여덟 역할",
+        "seven roles",
+        "일곱 역할",
         "17 roles",
         "migration head 0001_initial_schema",
         "head가 `0001_initial_schema`에 닿지 않는다",
@@ -1017,7 +1023,7 @@ def test_readme_deployment_inventory_is_eight_roles_at_aggregate_baseline() -> N
     assert stale_migration_claim.search(readme) is None
 
     exact_inventory = (
-        "이미지 하나, 역할 여덟. 운영에서는 같은 digest를 쓴다.\n\n"
+        "이미지 하나, 운영 역할과 잡 일곱. 같은 digest를 쓴다.\n\n"
         "| 역할 | 커맨드 | 하는 일 |\n"
         "|---|---|---|\n"
         "| migrate | `alembic upgrade head` | DDL만. baseline은 "
@@ -1029,22 +1035,22 @@ def test_readme_deployment_inventory_is_eight_roles_at_aggregate_baseline() -> N
         "| private Admin API | `relationship-quest-admin-api` | "
         "Draft·review·promotion·RBAC·audit |\n"
         "| API | `relationship-quest-chat-api` | "
-        "카탈로그·세션·202 접수·SSE replay·동기 finalize |\n"
+        "카탈로그·세션·202 접수·inline generation·SSE replay·동기 finalize |\n"
         "| assessment-worker | `relationship-quest-assessment-worker` | "
         "`assessment_jobs` outbox |\n"
-        "| generation-worker | `relationship-quest-generation-worker` | 대사 생성 → "
-        "output safety → durable text events. limited beta에서는 TTS/media 제외 |\n"
         "| turn-result-delivery-worker | `relationship-quest-turn-result-delivery-worker` | "
         "`terminal_delivery_jobs` outbox → Platform API 내부 endpoint로 terminal event push |"
     )
     exact_evidence = (
-        "| 이미지 한 digest, 여덟 역할 | compose에 고정. `data/` 포함 |\n"
+        "| 이미지 한 digest, 일곱 운영 역할/잡 | `deploy/roles.yaml`에 고정. `data/` 포함 |\n"
         "| 빈 DB → `alembic upgrade head` | `0001_initial_schema` baseline → "
         "head `0003_ordered_terminal_delivery`. 손 DDL 없음 |"
     )
     assert exact_inventory in readme
     assert exact_evidence in readme
-    assert "digest와 여덟 역할의 digest 일치" in readme
+    assert "digest와 일곱 역할의 digest 일치" in readme
+    assert "generation-worker는 rollback compatibility 전용" in readme
+    assert "production `deploy/roles.yaml` 역할이 아니다" in readme
     assert (
         "head가 `0003_ordered_terminal_delivery`(baseline `0001_initial_schema`)에 닿지 않는다"
         in readme
@@ -1069,6 +1075,7 @@ def test_internal_api_drops_legacy_turn_result_story() -> None:
         assert "CHANCE_ENCOUNTER" in text
         assert "ARRANGED_INTRODUCTION" in text
         assert "BLIND_DATE" in text
+    assert "presentation worker dependency checks" not in html
     assert "chapters[].goal" in md
     assert "chapters[].<code>goal</code>" in html
     assert "never returns dialogue" in md
@@ -1648,6 +1655,8 @@ def test_outbound_terminal_delivery_doc_matches_the_durable_retry_contract() -> 
     assert "`UNKNOWN_TURN`" in outbound
     assert "`GENERATION_IDENTITY_CONFLICT`" in outbound
     assert "permanent conflict" in outbound
+    assert "inline chat-api writes" in outbound
+    assert '"executionMode": "inline"' in outbound
     assert "RQC_WORKER_MAX_ATTEMPTS" not in outbound
     assert "then `FAILED`" not in outbound
     assert "`409` and every other 4xx" not in outbound
@@ -1681,6 +1690,63 @@ def test_active_deployment_docs_use_the_turn_result_delivery_role_name() -> None
     assert "API / assessment / generation /" not in runbook
 
 
+def test_docker_production_sections_use_inline_generation_topology() -> None:
+    docker = _read("chat-svc-docker.md")
+    production = _heading_section(docker, "### production (리셋 금지)", 3)
+    capacity = _heading_section(docker, "## 용량 계산", 2)
+
+    assert "chat-generation-worker" not in production
+    assert "chat-turn-result-delivery-worker" in production
+    assert "inline generation" in capacity
+    assert "+ generation replica" not in capacity
+    assert "rollback compatibility" in capacity
+
+
+def test_current_rollout_uses_inline_api_and_deployed_workers_only() -> None:
+    runbook = (REPO / "docs/runbooks/chat-svc-deploy-rollback.md").read_text(
+        encoding="utf-8"
+    )
+    rollout = _heading_section(runbook, "## 순서 (일반 추가 배포)", 2)
+
+    assert "GENERATION_EXECUTION_MODE=inline" in rollout
+    assert "assessment-worker" in rollout
+    assert "turn-result-delivery-worker" in rollout
+    assert "generation-worker" not in rollout
+
+
+def test_generation_worker_runbook_mentions_are_labeled_legacy_rollback() -> None:
+    runbook = (REPO / "docs/runbooks/chat-svc-deploy-rollback.md").read_text(
+        encoding="utf-8"
+    )
+    current_h2 = ""
+    current_h3 = ""
+    offenders: list[str] = []
+
+    for line in runbook.splitlines():
+        if line.startswith("## "):
+            current_h2 = line
+            current_h3 = ""
+        elif line.startswith("### "):
+            current_h3 = line
+        if "generation-worker" not in line and "generation worker" not in line:
+            continue
+        active_heading = f"{current_h2} {current_h3}"
+        if "Legacy generation-worker rollback compatibility" not in active_heading:
+            offenders.append(line)
+
+    assert offenders == []
+
+
+def test_active_alerts_match_the_inline_production_topology() -> None:
+    alerts = (REPO / "docs/runbooks/chat-svc-alerts.md").read_text(encoding="utf-8")
+
+    assert "production generation은 chat-api가 inline으로 수행" in alerts
+    assert "generation worker, DB pool" not in alerts
+    assert "role=generation|assessment" not in alerts
+    assert "role=assessment" in alerts
+    assert "turn-result-delivery-worker" in alerts
+
+
 # The operational story and three distinct reset postures span README, schema
 # docs, and runbooks. The deployment inventory and current head are pinned in
 # README by the focused executable contract above.
@@ -1689,11 +1755,17 @@ CURRENT_HEAD_DOCS = (
     REPO / "README.md",
     REPO / "CLAUDE.md",
     ROOT / "chat-svc-docker.md",
+    ROOT / "chat-svc-admin-content-api.md",
     ROOT / "chat-svc-schema.md",
     ROOT / "chat-svc-schema.html",
     ROOT / "chat-svc-internal-api.md",
     ROOT / "chat-svc-internal-api.html",
+    REPO / "docs/runbooks/agent-character-onboarding.md",
+    REPO / "docs/runbooks/character-chapter-uid-cutover.md",
+    REPO / "docs/runbooks/chat-db-backup-restore.md",
+    REPO / "docs/runbooks/chat-svc-alerts.md",
     REPO / "docs/runbooks/chat-svc-deploy-rollback.md",
+    REPO / "docs/runbooks/local-admin-api.md",
 )
 
 CURRENT_OPERATIONAL_DOCS = (
@@ -1972,10 +2044,10 @@ def test_deploy_docs_require_postgres_gate_and_content_verify() -> None:
     assert "relationship-quest-content verify" in deploy
 
 
-def test_readme_requires_one_digest_across_all_eight_deployment_roles() -> None:
+def test_readme_requires_one_digest_across_all_seven_production_roles() -> None:
     readme = (REPO / "README.md").read_text(encoding="utf-8")
-    assert "digest와 여덟 역할의 digest 일치" in readme
-    assert "일곱 역할의" not in readme
+    assert "digest와 일곱 역할의 digest 일치" in readme
+    assert "여덟 역할의" not in readme
     assert "아홉 역할의" not in readme
     assert "다섯 역할의" not in readme
 
@@ -1996,7 +2068,10 @@ def test_operator_docs_pin_presentation_worker_retirement_order() -> None:
         assert "다음 릴리스" in text and "drop한다" in text
         assert text.index(drain_sql) < text.index("drop한다")
 
-    order_section = runbook.index("## presentation worker 제거 배포 순서")
+    order_section = runbook.index(
+        "## Legacy generation-worker rollback compatibility: "
+        "presentation worker 제거 배포 순서"
+    )
     transition_window = runbook.index("transition window")
     assert order_section < transition_window
     assert "소진 게이트" in runbook

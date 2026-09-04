@@ -1,4 +1,4 @@
-"""Contracts for the production and local Compose runtime environments."""
+"""Contracts for base and local Compose, including rollback compatibility."""
 
 import json
 import os
@@ -10,7 +10,7 @@ import pytest
 import yaml
 
 REPO = Path(__file__).resolve().parents[1]
-RUNTIME_SERVICES = (
+COMPOSE_COMPATIBILITY_SERVICES = (
     "chat-api",
     "chat-worker",
     "chat-generation-worker",
@@ -77,23 +77,23 @@ def _scalar_strings(value: object):
         yield value
 
 
-def test_production_runtime_services_inherit_fail_safe_text_only_beta_default() -> None:
+def test_base_compose_compatibility_services_inherit_fail_safe_text_only_default() -> None:
     compose = _compose("compose.yaml")
 
-    for service_name in RUNTIME_SERVICES:
+    for service_name in COMPOSE_COMPATIBILITY_SERVICES:
         environment = compose["services"][service_name]["environment"]
         assert environment.get("RQC_TEXT_ONLY_BETA") == "${RQC_TEXT_ONLY_BETA:-true}"
 
 
-def test_local_runtime_services_keep_non_beta_text_only_default() -> None:
+def test_local_compose_compatibility_services_keep_non_beta_text_only_default() -> None:
     local = _compose("compose.local.yaml")
 
-    for service_name in RUNTIME_SERVICES:
+    for service_name in COMPOSE_COMPATIBILITY_SERVICES:
         environment = local["services"][service_name]["environment"]
         assert environment.get("RQC_TEXT_ONLY_BETA") == "${RQC_TEXT_ONLY_BETA:-false}"
 
 
-def test_generation_healthcheck_runs_the_non_mutating_worker_dependency_check() -> None:
+def test_rollback_compatibility_generation_healthcheck_is_non_mutating() -> None:
     compose = _compose("compose.yaml")
 
     healthcheck = compose["services"]["chat-generation-worker"]["healthcheck"]
@@ -171,7 +171,7 @@ def test_local_inline_runtime_renders_as_restartable_compose_services(tmp_path: 
     }
 
     assert services["postgres"]["restart"] == "unless-stopped"
-    for service_name in RUNTIME_SERVICES:
+    for service_name in COMPOSE_COMPATIBILITY_SERVICES:
         service = services[service_name]
         assert service["restart"] == "unless-stopped"
         assert {

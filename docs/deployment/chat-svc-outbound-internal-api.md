@@ -1,16 +1,18 @@
 # chat-svc Outbound Internal API
 
-**Audience:** tts-svc / video-svc implementers, chat-svc generation-worker, API, and
-turn-result-delivery-worker operators
+**Audience:** tts-svc / video-svc implementers, chat-svc API, generation-worker
+rollback operators, and turn-result-delivery-worker operators
 **Code catalog:** `src/relationship_quest_chat/adapters/outbound/catalog.py`
 
 Inbound Platform→chat routes stay in `chat-svc-internal-api.md`. This file is the
 matching table for **chat-svc calling other services**. The app never sees these
-paths. Two chat-svc processes open these requests and wait for the response:
-chat-generation-worker for ordinary turns, and chat-api for a **legacy terminal
-chapter line** — the one written when an explicit user proposal routes terminal on
-`POST /messages` (best-effort, in the synchronous request —
-`application/voice_dispatch.py`). tts-svc must not webhook chat-svc.
+paths. In production, chat-api handles ordinary generation inline and opens the
+TTS request. The retained chat-generation-worker can open TTS and VOD requests
+only when operators deliberately roll back to the legacy worker topology. chat-api
+also opens TTS for a **legacy terminal chapter line** — the one written when an
+explicit user proposal routes terminal on `POST /messages` (best-effort, in the
+synchronous request — `application/voice_dispatch.py`). tts-svc must not webhook
+chat-svc.
 
 **`POST /finalize` opens none of these connections.** It is settlement only: it
 calls no writer, commits no character line, and therefore has nothing to speak and
@@ -20,9 +22,9 @@ No outbound request in this document originates from that route.
 ## Trust boundary
 
 ```text
-chat-generation-worker  →  POST {RQC_TTS_BASE_URL}/api/v1/tts/delivery/clients/{client_id}/utterances
+chat-api (inline ordinary turn)  →  POST {RQC_TTS_BASE_URL}/api/v1/tts/delivery/clients/{client_id}/utterances
 chat-api (legacy terminal line on POST /messages)  →  POST {RQC_TTS_BASE_URL}/api/v1/tts/delivery/clients/{client_id}/utterances
-chat-generation-worker  →  POST {RQC_VOD_BASE_URL}/v1/render
+chat-generation-worker (rollback compatibility only)  →  POST to the same TTS route and {RQC_VOD_BASE_URL}/v1/render
 relationship-quest-turn-result-delivery-worker  →  POST {RQC_API_SVC_BASE_URL}/internal/chat-stream/turns/terminal
 ```
 
@@ -177,12 +179,15 @@ lightweight analysis and clip/video choice.
 
 Called by **`relationship-quest-turn-result-delivery-worker`** only (Compose service
 `chat-turn-result-delivery-worker`). Every terminal generation event
-(`output_ready` / `failed`) that the generation worker writes to
-`generation_events` is also enqueued in the same transaction into
+(`output_ready` / `failed`) that inline chat-api writes to `generation_events` in
+production is also enqueued in the same transaction into
 `terminal_delivery_jobs`. The worker claims those rows with a lease, POSTs them
 to Platform API, and marks them `DONE` on any 2xx. Platform API therefore learns
 the terminal outcome from a durable outbox, not from whether an SSE relay
 happened to be attached at the moment the turn finished.
+
+If operators activate the retained generation-worker as rollback compatibility,
+its terminal writes use the same transaction and durable outbox contract.
 
 Header: `X-RQC-Internal-Token: <RQC_API_SVC_INTERNAL_TOKEN>`.
 
@@ -194,7 +199,7 @@ Header: `X-RQC-Internal-Token: <RQC_API_SVC_INTERNAL_TOKEN>`.
   "runId": 77,
   "turnNo": 3,
   "generationAttempt": 1,
-  "executionMode": "worker",
+  "executionMode": "inline",
   "eventId": 9001,
   "eventType": "output_ready",
   "occurredAt": "2026-09-04T12:00:00+00:00",
@@ -241,7 +246,7 @@ Expired leases are reclaimed by any worker replica (`terminal_delivery.lease_rec
 | `RQC_TERMINAL_DELIVERY_MAX_IN_FLIGHT` | no | Concurrent user lanes per process. Default `4` |
 | `RQC_TERMINAL_DELIVERY_MAX_BACKOFF_SECONDS` | no | Final retry delay cap after jitter. Default `60` |
 
-The `RQC_TTS_*` values must be set on **both** `chat-api` and
-`chat-generation-worker` — `compose.yaml` keeps them in the shared
-`x-runtime-environment` anchor for that reason. `RQC_VOD_*` is
-generation-worker only. `RQC_API_SVC_*` is turn-result-delivery-worker only.
+Production sets `RQC_TTS_*` on `chat-api`, which owns inline generation.
+`RQC_VOD_*` is used only by the retained `chat-generation-worker` when operators
+activate the rollback-compatibility topology. `compose.yaml` keeps both groups
+available to that service. `RQC_API_SVC_*` is turn-result-delivery-worker only.

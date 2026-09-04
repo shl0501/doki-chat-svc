@@ -60,7 +60,7 @@ turn-result-delivery worker, migrate, Admin grant, content)은 항상 같은 ima
 
    ```bash
    relationship-quest-assessment-worker --check
-   relationship-quest-generation-worker --check
+   relationship-quest-turn-result-delivery-worker --check
    ```
 9. runtime, migration, content, Admin credential이 서로 분리됐는지 확인한다. Admin
    프로세스만 `RQC_ADMIN_DATABASE_URL`, `RQC_CONTENT_DATABASE_URL`,
@@ -97,7 +97,8 @@ Track B 상태나 UI를 이유로 publish/verify를 복제하거나 Track A safe
 번호별로 이어 올리지 않는다. 승인된 canary에 한해 배포 **앞에** 한 번 리셋하고, 이미 현재
 baseline과 Aggregate invariants를 만족하는 DB면 이 절은 건너뛴다.
 
-1. Platform→chat traffic을 멈추고 **assessment-worker와 generation-worker를 모두 정지**한다.
+1. Platform→chat traffic을 멈추고 **inline generation을 수행하는 API, assessment-worker,
+   turn-result-delivery-worker를 모두 정지**한다.
    대상 DB에 client session이 남아 있으면 리셋이 거부된다.
 2. 리셋을 실행할 **호스트 체크아웃이 배포 image와 정확히 같은 revision**인지 확인한다.
    이 스크립트는 컨테이너가 아니라 호스트 트리에서 `alembic upgrade head`와
@@ -142,12 +143,13 @@ baseline과 Aggregate invariants를 만족하는 DB면 이 절은 건너뛴다.
    없으면 publish, runtime 불변식, 최초 Admin metadata/bootstrap이 파괴적 DROP
    **이후에** 권한 부족으로 실패한다. runtime·migration·content 세 역할이 같은 role인
    구성은 지원하지만 Admin application 역할은 반드시 별도다.
-5. API와 두 워커를 다시 올리고 `/ready`를 확인한 뒤 아래 일반 배포 절차로 간다.
+5. inline API와 assessment/result-delivery 두 워커를 다시 올리고 `/ready`를 확인한 뒤 아래
+   일반 배포 절차로 간다.
 
 **production에서 리셋은 자동으로 거부된다**(`RQC_DEPLOY_ENV`가 정확히 `canary`가
 아니면 실패). 가드를 우회하지 않는다. production은 아래 추가 배포만 한다.
 
-## generated-output safety 첫 rollout fence
+## Legacy generation-worker rollback compatibility: generated-output safety 첫 rollout fence
 
 generated-output safety가 처음 포함된 image를 배포할 때만 일반 배포 절차 1~4를 마친 뒤 5번을
 아래 순서로 대체하고, 성공하면 6번부터 계속한다. 구 generation-worker가 이미 저장한
@@ -177,7 +179,7 @@ worker를 겹쳐 실행하거나 traffic을 연 채 전환하지 않는다.
 이 절차는 일회성 rollout fence다. marker column, migration, committed output rewrite, 별도
 persistence 경로를 추가하는 대신 전환 순간에 구 worker의 durable 비종결 행이 없음을 증명한다.
 
-## Draft streaming rollout and rollback
+## Legacy generation-worker rollback compatibility: Draft streaming rollout and rollback
 
 이 절은 PostgreSQL `LISTEN/NOTIFY` draft data plane을 추가하는 호환 rollout 순서다. 기존
 `POST /messages`와 `GET /events`의 durable 경로를 먼저 안정화하고, draft가 없어도 durable final은
@@ -366,22 +368,22 @@ api-server를 먼저 되돌리고 그 다음 chat-svc다. 이 순서 자체는 D
    순서만 사용하며 terminal replay는 둘 다 획득하지 않는다. replica/container마다 별도 slot과
    768 MiB tmpfs가 필요하다.
 5. 같은 digest의 content job에서 `publish && verify`를 실행한다.
-6. `/ready` 성공을 조건으로 chat-api를 점진 rollout한다.
+6. `GENERATION_EXECUTION_MODE=inline`인 `/ready` 성공을 조건으로 chat-api를 점진 rollout한다.
 7. API가 안정된 뒤 **기존 assessment-worker**(`chat-worker`) 전부에 SIGTERM을 보내 새 claim을
    멈추고, 현재 batch의 in-flight 작업을 끝낼 drain 시간(`stop_grace_period` 90s)을 준다.
    모든 기존 worker가 drain을 마치고 종료했으며 남은 기존 replica/process가 0인지 확인한 뒤에만
    새 digest의 assessment-worker를 시작한다. 이 전환은 겹치는 rolling update로 하지 않는다.
    **구/신 assessment-worker 혼합 버전은 fencing되지 않으며**, 하나라도 기존 worker가 남아 있으면
    새 assessment-worker를 시작하지 않는다.
-8. 이어서 **generation-worker**(`chat-generation-worker`)를 rollout한다. 역시 SIGTERM drain
-   시간 90s를 받아 in-flight job을 정리한다. 용량은 `replica × K`다.
+8. 이어서 claim fencing이 있는 **turn-result-delivery-worker**를 rolling rollout하고
+   `relationship-quest-turn-result-delivery-worker --check`, heartbeat, replica 수를 확인한다.
 9. catalog, journey, session idempotency, 기존 open run restore를 smoke한다. provider 실호출 smoke는
    별도 승인된 canary에서만 한다.
    챕터당 일반 턴 예산이 10이고, 예산을 다 쓴 run이 스스로 정산하지 않고 `RESOLVING`으로
    남아 `/finalize`를 기다리는지도 함께 확인한다. `/finalize`는 정산만 반환한다 — 종단
    대사가 없으므로 그 호출에서 provider call과 TTS 발송은 0이어야 한다.
-10. 5xx, readiness, DB pool, pending/failed assessment·generation, provider 429를 관찰하고 배포를
-    종료한다.
+10. 5xx, readiness, DB pool, pending/failed assessment·terminal delivery, inline generation,
+    provider 429를 관찰하고 배포를 종료한다.
 
 ## 정확한 rollout 중단 기준
 
@@ -404,7 +406,7 @@ api-server를 먼저 되돌리고 그 다음 chat-svc다. 이 순서 자체는 D
 실패 job을 무한 재시작하지 않는다. 원인과 DB 상태를 확인한 뒤 동일 digest/job을 명시적으로 다시
 실행한다. publish는 멱등이지만 immutable revision 충돌은 데이터 손상 신호이므로 우회하지 않는다.
 
-## presentation worker 제거 배포 순서 (이 릴리스 한정)
+## Legacy generation-worker rollback compatibility: presentation worker 제거 배포 순서
 
 이 릴리스는 presentation worker 프로세스를 제거한다. 이 변경이 포함된 첫 배포에서는 다음
 순서를 지킨다 — 소진 확인 전에 컨테이너를 내리면 구 image가 남긴 presentation 작업을 소비하는
@@ -418,6 +420,8 @@ api-server를 먼저 되돌리고 그 다음 chat-svc다. 이 순서 자체는 D
    별도 migration 계획으로 drop한다.
 
 ## 애플리케이션 rollback
+
+### Legacy generation-worker rollback compatibility
 
 rollback을 시작하기 전에 Platform→chat traffic을 완전히 멈추고, 절차가 끝날 때까지 새 message와
 finalize 요청이 들어오지 않음을 확인한다. **generated-output safety 첫 릴리스부터는 pre-safety

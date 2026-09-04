@@ -2,7 +2,8 @@
 
 ## Inline dialogue generation rollout
 
-`GENERATION_EXECUTION_MODE=worker` remains the default; production inline activation is off.
+`GENERATION_EXECUTION_MODE=worker` remains the code and Compose compatibility default, while
+production `deploy/roles.yaml` pins `GENERATION_EXECUTION_MODE=inline` and deploys no generation-worker.
 `inline` couples new normal-dialogue attempts to the POST SSE request with process-local defaults of
 8 active generations, 16 waiters, and a 250 ms wait. `output_ready` means validated text plus the
 assessment outbox committed atomically. 확정 텍스트는 커밋 직후 voice-service로 발화되고, 음성은
@@ -26,7 +27,7 @@ best-effort after commit and never changes the text terminal. Operations expose
 including `RUNNING`.
 
 ```dotenv
-GENERATION_EXECUTION_MODE=worker
+GENERATION_EXECUTION_MODE=inline
 RQC_INLINE_GENERATION_MAX_IN_FLIGHT=8
 RQC_INLINE_GENERATION_MAX_WAITERS=16
 RQC_INLINE_GENERATION_WAIT_TIMEOUT_SECONDS=0.25
@@ -68,7 +69,7 @@ evidence를 비동기로 쌓는다. 챕터를 닫는 호출은 `/finalize`다. �
 |---|---|---|
 | Platform / 앱 | [`docs/deployment/chat-svc-internal-api.md`](docs/deployment/chat-svc-internal-api.md), 요약 [`platform-api-chat-contract.md`](docs/deployment/platform-api-chat-contract.md) | 호출 순서, 헤더, 202 + SSE |
 | TTS / media | 아래 **TTS·media 시임** + 워커 포트 `ports/turn_output.py` | 이벤트와 갈아끼울 함수 시그니처 |
-| 배포 / SRE | [`docs/deployment/chat-svc-docker.md`](docs/deployment/chat-svc-docker.md), [`docs/runbooks/`](docs/runbooks/), 스키마 이유 [`chat-svc-schema.md`](docs/deployment/chat-svc-schema.md) | 여덟 역할, migrate → grant/Admin + publish → API/워커, 아래 **배포 판정** |
+| 배포 / SRE | [`docs/deployment/chat-svc-docker.md`](docs/deployment/chat-svc-docker.md), [`docs/runbooks/`](docs/runbooks/), 스키마 이유 [`chat-svc-schema.md`](docs/deployment/chat-svc-schema.md) | 일곱 운영 역할/잡, migrate → grant/Admin + publish → API/워커, 아래 **배포 판정** |
 | 콘텐츠 | 아래 **콘텐츠** | `data/` 저작, `publish`/`verify` |
 | 이 저장소 작업 | [`CLAUDE.md`](CLAUDE.md), [`docs/product/relationship-quest-character-chat-prd.md`](docs/product/relationship-quest-character-chat-prd.md) | 제품 규칙, 평가, 알려진 함정 |
 
@@ -78,7 +79,7 @@ api는 swagger 로 보면 됩니다. 그게 현행이에요.
 
 ## 프로세스
 
-이미지 하나, 역할 여덟. 운영에서는 같은 digest를 쓴다.
+이미지 하나, 운영 역할과 잡 일곱. 같은 digest를 쓴다.
 
 | 역할 | 커맨드 | 하는 일 |
 |---|---|---|
@@ -86,17 +87,18 @@ api는 swagger 로 보면 됩니다. 그게 현행이에요.
 | Admin grant | `relationship-quest-admin-grant` | migration owner가 Admin DML/default privilege를 멱등 부여 |
 | content | `relationship-quest-content publish && verify` | git `data/` → 불변 Aggregate release |
 | private Admin API | `relationship-quest-admin-api` | Draft·review·promotion·RBAC·audit |
-| API | `relationship-quest-chat-api` | 카탈로그·세션·202 접수·SSE replay·동기 finalize |
+| API | `relationship-quest-chat-api` | 카탈로그·세션·202 접수·inline generation·SSE replay·동기 finalize |
 | assessment-worker | `relationship-quest-assessment-worker` | `assessment_jobs` outbox |
-| generation-worker | `relationship-quest-generation-worker` | 대사 생성 → output safety → durable text events. limited beta에서는 TTS/media 제외 |
 | turn-result-delivery-worker | `relationship-quest-turn-result-delivery-worker` | `terminal_delivery_jobs` outbox → Platform API 내부 endpoint로 terminal event push |
 
-운영 compose는 외부 PostgreSQL과 `platform-chat` 네트워크를 전제로 하고 API host
+`relationship-quest-generation-worker` executable과 `chat-generation-worker` Compose service는
+남아 있지만 generation-worker는 rollback compatibility 전용이며
+production `deploy/roles.yaml` 역할이 아니다. 운영 배포는 외부 PostgreSQL과 `platform-chat` 네트워크를 전제로 하고 API host
 port를 열지 않는다. 로컬 DB/포트는 `compose.local.yaml`에만 있다.
 
-동시 생성은 `replica × K`다. 기본 K=8, 권장 generation replica=2면 큐 없이 받을
-턴은 약 16. K를 올리려면 DB 풀(`≥ K+2`)과 generation 상자(기본 2 CPU / 1G)를
-같이 올린다.
+production 동시 생성은 API replica마다 `RQC_INLINE_GENERATION_MAX_IN_FLIGHT`로 제한한다.
+rollback compatibility generation-worker를 사용할 때만 용량을 `replica × K`로 계산하고,
+K를 올리면 DB 풀(`≥ K+2`)과 worker 상자를 같이 올린다.
 
 assessment-worker는 `RQC_ASSESSMENT_BATCH_SIZE`만큼 잡을 claim한 뒤 run별로 묶는다.
 같은 run의 잡은 turn 순서대로 처리하고, 서로 다른 run은 프로세스당
@@ -197,7 +199,7 @@ bounded internal operations snapshot, restore smoke, canary/load 도구와 alert
 
 | 단계 | 상태 |
 |---|---|
-| 이미지 한 digest, 여덟 역할 | compose에 고정. `data/` 포함 |
+| 이미지 한 digest, 일곱 운영 역할/잡 | `deploy/roles.yaml`에 고정. `data/` 포함 |
 | 빈 DB → `alembic upgrade head` | `0001_initial_schema` baseline → head `0003_ordered_terminal_delivery`. 손 DDL 없음 |
 | 그다음 `publish && verify` | UID-key ACTIVE Quest 5개: 이서연 `lee-seoyeon-quest-v10` · 이하은 `lee-haeun-quest-v11` · 한소민 `han-somin-quest-v11` · 박세라 `park-sera-quest-v15` · 서지안 `seo-jian-quest-v11` |
 | migration 뒤 Admin grant | 별도 Admin role에 schema/table/sequence/default privilege 부여 |
@@ -207,7 +209,7 @@ bounded internal operations snapshot, restore smoke, canary/load 도구와 alert
 | local safety | input enqueue 전과 generated output commit 전 deterministic policy. 추가 provider call 없음 |
 | 운영 관측 | redacted `rqc-ops-event-v1`, internal-auth `GET /internal/operations`, alert runbook |
 | 복구 계약 | local restore run snapshot fingerprint + open-run snapshot completeness + content verify; managed PITR은 별도 operator 증거 필수 |
-| 용량 | K=8, generation 2CPU/1G. 측정된 한도가 아님 |
+| 용량 | production API inline K=8. 측정된 한도가 아님 |
 | 롤백 runbook | digest 고정, PITR, 정확한 rollout 중단 threshold |
 
 한 사람 로컬 DB에 찍은 publish는 운영 DB로 가지 않는다. 운영은 **그 환경의
@@ -233,7 +235,7 @@ migrate + publish**가 같은 일을 한다.
    invite된 18세 이상 사용자 인증·rate limit·trusted header stripping gateway 설정,
    dedicated canary의 bounded live-provider 결과가 아직 repository evidence로 존재하지 않는다.
    없는 증거를 PASS로 간주하지 않는다.
-2. **immutable image/load evidence 없음** — clean commit에서 빌드한 digest와 여덟 역할의 digest 일치,
+2. **immutable image/load evidence 없음** — clean commit에서 빌드한 digest와 일곱 역할의 digest 일치,
    disposable deployed environment의 deterministic 20-run load timing을 배포
    기록에 남겨야 한다.
 3. **TTS/media는 beta 제외** — `RQC_TEXT_ONLY_BETA=true`가 production 필수이고
@@ -346,7 +348,8 @@ uv run relationship-quest-content publish --data-dir data
 uv run relationship-quest-content verify
 ```
 
-평가는 항상 outbox 워커가 처리한다(인라인 평가 모드는 없다). API 옆에 워커들을 띄운다.
+평가는 항상 outbox 워커가 처리한다(인라인 평가 모드는 없다). 아래 수동 실행의
+generation-worker는 rollback compatibility 경로를 확인할 때만 띄운다.
 
 ```bash
 export RQC_AUTH_MODE=local
@@ -366,7 +369,9 @@ URL이 있으면 API와 worker는 PostgreSQL의 Aggregate release와 run snapsho
 **이후 새 run**에만 적용되고 진행 중 run은 `runtime.run_content_snapshots`를 유지한다.
 
 재기동 가능한 로컬 inline 구성은 비밀값이 없는 `compose.inline.env`에 고정되어 있다. 실제 provider
-키가 든 `.env`를 먼저 읽고 inline 프로필을 나중에 읽어 운영값을 확정한다.
+키가 든 `.env`를 먼저 읽고 inline 프로필을 나중에 읽어 값을 확정한다. 아래
+`chat-generation-worker`는 production role이 아니라 rollback compatibility service라 inline에서
+idle 상태로 함께 유지한다.
 
 ```bash
 docker build -f docker/chat-svc.Dockerfile -t relationship-quest-chat:local .
@@ -382,7 +387,7 @@ docker compose --env-file .env --env-file compose.inline.env \
 재기동되어도 같은 컨테이너 설정으로 복구된다. `down`은 컨테이너만 내리고, `down -v`만 DB
 볼륨을 삭제한다.
 
-운영 compose는 `migrate` → `Admin grant`/`publish && verify` → API/워커 순이다. 이미지에 `data/`가
+운영 `deploy/roles.yaml` 순서는 `migrate` → `Admin grant`/`publish && verify` → API/워커다. 이미지에 `data/`가
 들어 있으면 잡이 투영하므로 왕다경만 추가로 넣을 일은 없다.
 
 ### 로컬 DB 리셋 (파괴적)
@@ -391,6 +396,8 @@ docker compose --env-file .env --env-file compose.inline.env \
 정산, 발행 콘텐츠는 전부 사라진다. 확인 절차도 유예도 없다 — 로컬 전용이라 그렇다.
 **먼저 지금 체크아웃을 `RQC_CHAT_IMAGE` 태그로 빌드한다.** 안 그러면 새 빈 DB에 옛 이미지의
 `alembic upgrade head`가 붙어 head가 `0003_ordered_terminal_delivery`(baseline `0001_initial_schema`)에 닿지 않는다.
+
+rollback compatibility Compose service까지 함께 복원하는 로컬 명령이다.
 
 ```bash
 docker build -f docker/chat-svc.Dockerfile -t relationship-quest-chat:local .

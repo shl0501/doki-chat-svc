@@ -70,8 +70,10 @@ DB·롤·비밀번호를 만들면서 `.env` 키와 같은 SSM 경로(`env/chat-
 - `RQC_TEXT_ONLY_BETA=true`: production limited beta 필수. base Compose는 fail-safe로 `true`를
   기본 전달하고 local override는 non-beta 동작을 유지하도록 `false`를 기본 전달한다. API가 `ttsClientId`를 거절하고
   generation-worker의 외부 TTS dispatch를 막는다. 외부 media는 아래처럼 별도로 제외한다
-- generation-worker: `RQC_GENERATION_MAX_IN_FLIGHT`(K, 기본 8). 프로세스당 동시 generation job
-- generation-worker DB 풀: `RQC_DB_POOL_SIZE + RQC_DB_MAX_OVERFLOW ≥ K + 2`
+- rollback compatibility generation-worker: `RQC_GENERATION_MAX_IN_FLIGHT`(K, 기본 8).
+  프로세스당 동시 generation job
+- rollback compatibility generation-worker DB 풀:
+  `RQC_DB_POOL_SIZE + RQC_DB_MAX_OVERFLOW ≥ K + 2`
   (`validate_generation()`이 미달이면 기동 거절). compose 기본은 pool 10 / overflow 6
 - generation 컨테이너는 기본 K=8 기준 2 CPU / 1G / pids 256. K를 올리면 상자와 풀을 같이 올린다
 - assessment-worker는 `RQC_ASSESSMENT_BATCH_SIZE`만큼 claim하고 run별로 묶은 뒤,
@@ -79,6 +81,9 @@ DB·롤·비밀번호를 만들면서 `.env` 키와 같은 SSM 경로(`env/chat-
   같은 run 안에서는 turn 번호 순으로 처리한다
 - assessment-worker DB 풀: `RQC_DB_POOL_SIZE + RQC_DB_MAX_OVERFLOW ≥ K + 2`
   (`validate_worker()`가 미달이면 기동을 거절한다)
+- turn-result-delivery-worker DB 풀:
+  `RQC_DB_POOL_SIZE + RQC_DB_MAX_OVERFLOW ≥ RQC_TERMINAL_DELIVERY_MAX_IN_FLIGHT + 2`
+  (기본 K=4). API timeout보다 lease가 길어야 하며 최대 retry backoff 기본/상한은 60초다
 
 private Admin control plane은 runtime 환경 anchor를 공유하지 않는다. 별도
 `RQC_ADMIN_DATABASE_URL`, `RQC_CONTENT_DATABASE_URL`, `RQC_ADMIN_AUTH_TOKEN`, 필수 비공백이며
@@ -113,8 +118,9 @@ Compose에는 기존 non-beta 통합을 위한 `RQC_TTS_DISPATCH_MODE`(`sentence
   정확히 하나 추가한다. 모든 API replica는 같은 channel을 listen하지만 각 replica의 local SSE
   subscriber에게만 전달한다. 한 replica의 queue를 다른 replica가 공유하거나 draft를 다른 instance로
   재방송하지 않는다.
-- generation worker는 held listener connection을 만들지 않는다. 기존 engine pool의 짧은 transaction에서
-  `pg_notify()`를 실행하고 즉시 commit한다. worker와 API는 Compose에서 같은 `RQC_DATABASE_URL`을 전달받는다.
+- production의 inline chat-api는 기존 engine pool의 짧은 transaction에서 `pg_notify()`를 실행하고
+  즉시 commit한다. rollback compatibility generation-worker도 held listener connection을 만들지
+  않고 같은 방식과 `RQC_DATABASE_URL`을 사용한다.
 - 직렬화된 UTF-8 NOTIFY payload는 7,000 bytes 이하로 제한한다. emitter가 제한을 넘는 text를
   Unicode 경계를 보존해 나누고 연속 `seq`를 부여한다. API local subscriber queue는 최대 128개
   event를 보관하며 overflow는 `draft_reset(reasonCode=STREAM_GAP)`으로 전환한다.
@@ -164,13 +170,16 @@ curl --fail --silent \
 gateway의 adults-only/invite/rate-limit/header-stripping 설정과 operations-route network policy는
 repository test가 증명할 수 없는 production release evidence다. 없으면 배포하지 않는다.
 
-두 worker의 non-mutating dependency check는 DB, migration head, content와 provider credential
-configuration을 검사하지만 provider 호출이나 job claim을 하지 않는다.
+배포된 두 worker의 non-mutating dependency check는 DB, migration head, content와 provider
+credential/configuration을 검사하지만 provider 호출이나 job claim을 하지 않는다.
 
 ```bash
 relationship-quest-assessment-worker --check
-relationship-quest-generation-worker --check
+relationship-quest-turn-result-delivery-worker --check
 ```
+
+`relationship-quest-generation-worker --check`는 legacy worker topology로 rollback할 때만 추가로
+실행한다.
 
 Admin grant의 runtime/migration/content/Admin DSN, Admin API의 runtime token과 artifact host
 path는 Compose render 단계에서 비공백을 강제한다. 나머지 production process/job 값은 typed
@@ -184,7 +193,8 @@ docker compose up -d chat-api chat-worker chat-turn-result-delivery-worker
 ```
 
 이 변경이 포함된 첫 배포에서는 구 `chat-presentation-worker` 컨테이너를 위 명령과 함께 곧바로
-내리지 않는다. 먼저 chat-api와 chat-generation-worker를 새 image로 rollout한 뒤 다음 소진
+내리지 않는다. 먼저 inline generation을 수행하는 chat-api와 chat-worker,
+chat-turn-result-delivery-worker를 새 image로 rollout한 뒤 다음 소진
 게이트가 0을 반환할 때까지 기다린다 — 남은 PENDING/RUNNING presentation 작업을 소비하는
 프로세스는 구 컨테이너뿐이기 때문이다.
 
@@ -233,10 +243,14 @@ digest로만 전환하고, 데이터 복구가 필요하면 같은 schema의 rec
 export RQC_CHAT_IMAGE=relationship-quest-chat:local
 export RQC_PLATFORM_CHAT_NETWORK=relationship-quest-chat-local
 docker build -f docker/chat-svc.Dockerfile -t "${RQC_CHAT_IMAGE:-relationship-quest-chat:local}" .
-docker compose -f compose.yaml -f compose.local.yaml up -d chat-api chat-worker chat-generation-worker
+docker compose -f compose.yaml -f compose.local.yaml up -d \
+  chat-api chat-worker chat-turn-result-delivery-worker
 curl --fail http://127.0.0.1:8010/live
 curl --fail http://127.0.0.1:8010/ready
 ```
+
+로컬 Compose에서 legacy worker rollback compatibility를 확인할 때만 별도로
+`chat-generation-worker`를 올린다.
 
 `/live`는 process만 확인한다. `/ready`는 DB 연결, Alembic `0001_initial_schema` baseline/head `0003_ordered_terminal_delivery`,
 현재 release의 비어 있지 않은 `release_characters`·`release_chapters` membership을 확인하며
@@ -272,7 +286,8 @@ Track B Admin은 이 limited beta의 runtime dependency가 아니다. Track B �
 export RQC_CHAT_IMAGE=relationship-quest-chat:local
 docker build -f docker/chat-svc.Dockerfile -t "${RQC_CHAT_IMAGE:-relationship-quest-chat:local}" .
 docker compose -f compose.yaml -f compose.local.yaml down -v
-docker compose -f compose.yaml -f compose.local.yaml up -d chat-api chat-worker chat-generation-worker
+docker compose -f compose.yaml -f compose.local.yaml up -d \
+  chat-api chat-worker chat-turn-result-delivery-worker
 curl --fail --silent http://127.0.0.1:8010/ready
 ```
 
@@ -333,7 +348,7 @@ API/워커를 다시 올리고 `/ready`를 확인한다.
 chat-migrate (alembic upgrade head)
   +-> chat-admin-grant -> chat-admin-api
   +-> chat-content-publish (publish && verify)
-      -> chat-api / chat-worker / chat-generation-worker (/ready)
+      -> chat-api (inline generation) / chat-worker / chat-turn-result-delivery-worker (/ready)
 ```
 
 production 데이터를 되돌려야 하면 리셋이 아니라
@@ -347,17 +362,22 @@ production 데이터를 되돌려야 하면 리셋이 아니라
 API replica × (API pool + overflow)
 + API replica × 1 LISTEN connection
 + assessment replica × (assessment pool + overflow)
-+ generation replica × (generation pool + overflow)
++ turn-result-delivery replica × (delivery pool + overflow)
 + Admin replica × ((Admin general pool + overflow) + 1 publication + 1 content promotion)
 + one-shot job 여유
 ≤ Postgres max_connections − 운영 여유
 ```
 
-generation-worker 한 프로세스의 풀 하한은 `RQC_DB_POOL_SIZE + RQC_DB_MAX_OVERFLOW ≥ K + 2`다
-(K = `RQC_GENERATION_MAX_IN_FLIGHT`). 권장 배포는 **replica=2, K=8** → 동시 생성 상한
-`replica × K = 16`이다. 큐 없이 서버 줄에 안 세우고 받을 동접 턴 수는 이 값 이하다.
-더 받으려면 replica를 먼저 늘린다. K는 프로세스 상자(기본 2 CPU / 1G)에 맞춘 값이며,
-측정 없이 32·200으로 올리지 않는다.
+production inline generation 동시성은 API replica마다
+`RQC_INLINE_GENERATION_MAX_IN_FLIGHT`로 제한하며 위 API pool 예산에 포함한다.
+turn-result-delivery-worker는 K=`RQC_TERMINAL_DELIVERY_MAX_IN_FLIGHT`(기본 4)에 대해
+`RQC_DB_POOL_SIZE + RQC_DB_MAX_OVERFLOW ≥ K + 2`를 만족해야 한다.
+
+rollback compatibility generation-worker를 실제로 활성화할 때만 별도로
+`generation replica × (generation pool + overflow)`를 더한다. 이때 한 프로세스의 풀 하한은
+`RQC_DB_POOL_SIZE + RQC_DB_MAX_OVERFLOW ≥ K + 2`이고 K는
+`RQC_GENERATION_MAX_IN_FLIGHT`다. 권장 호환 구성은 replica=2, K=8이며 측정 없이 K를
+32·200으로 올리지 않는다.
 
 Admin의 `+1 publication`은 일반 pool과 분리된 `QueuePool(pool_size=1, max_overflow=0,
 timeout=30s)`이다. waiter가 별도 session을 만들지 않아 **프로세스당 promotion session은 최대
@@ -375,8 +395,9 @@ provider 동시 호출 상한은 대략
 ```text
 API replica × RQC_PROVIDER_MAX_CONCURRENCY
 + assessment replica × RQC_ASSESSMENT_MAX_IN_FLIGHT
-+ generation replica × RQC_GENERATION_MAX_IN_FLIGHT
 ```
 
 이며 provider quota보다 낮게 둔다. `RQC_ASSESSMENT_BATCH_SIZE`는 한 sweep의 claim 크기일 뿐
-동시 호출 상한이 아니다. worker lease는 provider timeout보다 길어야 한다.
+동시 호출 상한이 아니다. rollback compatibility generation-worker를 활성화하면
+`generation replica × RQC_GENERATION_MAX_IN_FLIGHT`도 이 합에 추가한다. worker lease는
+provider timeout보다 길어야 한다.
