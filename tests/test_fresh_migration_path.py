@@ -387,10 +387,40 @@ def test_fresh_head_stamps_the_current_head_revision(fresh_database) -> None:
     config = Config(str(_REPO_ROOT / "alembic.ini"))
     command.upgrade(config, "head")
 
-    assert ScriptDirectory.from_config(config).get_current_head() == "0002_free_chat"
+    assert (
+        ScriptDirectory.from_config(config).get_current_head()
+        == "0003_ordered_terminal_delivery"
+    )
     with fresh_database.connect() as conn:
         stamped = conn.execute(sa.text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert stamped == "0002_free_chat"
+    assert stamped == "0003_ordered_terminal_delivery"
+
+
+def test_fresh_head_installs_ordered_terminal_delivery_constraints(fresh_database) -> None:
+    command.upgrade(Config(str(_REPO_ROOT / "alembic.ini")), "head")
+
+    inspector = sa.inspect(fresh_database)
+    indexes = {
+        index["name"]: index
+        for index in inspector.get_indexes("terminal_delivery_jobs", schema="runtime")
+    }
+    constraints = {
+        constraint["name"]: constraint["sqltext"]
+        for constraint in inspector.get_check_constraints(
+            "terminal_delivery_jobs", schema="runtime"
+        )
+    }
+
+    assert indexes["uq_terminal_delivery_running_user"]["unique"] is True
+    assert indexes["uq_terminal_delivery_running_user"]["column_names"] == ["user_id"]
+    assert "status = 'RUNNING'" in str(
+        indexes["uq_terminal_delivery_running_user"]["dialect_options"]["postgresql_where"]
+    )
+    status_constraint = constraints["ck_terminal_delivery_jobs_status"]
+    assert all(
+        status in status_constraint
+        for status in ("PENDING", "RUNNING", "DONE", "FAILED", "DEAD")
+    )
 
 
 def test_downgrade_base_removes_all_owned_schemas(fresh_database) -> None:
@@ -410,7 +440,7 @@ def test_downgrade_base_removes_all_owned_schemas(fresh_database) -> None:
     assert inspector.has_schema("content") is False
 
 
-def test_head_has_no_schema_downgrade(fresh_database) -> None:
+def test_head_has_no_schema_downgrade_past_free_chat(fresh_database) -> None:
     """`0002_free_chat`의 downgrade는 실행되지 않고 정책을 말하며 멈춘다.
 
     되돌리기는 복합 FK 재생성(통화 run이 하나라도 있으면 실패)과 발행된 불변 콘텐츠
@@ -425,4 +455,6 @@ def test_head_has_no_schema_downgrade(fresh_database) -> None:
 
     with fresh_database.connect() as conn:
         stamped = conn.execute(sa.text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert stamped == "0002_free_chat"
+    # Alembic runs the downgrade chain in one transaction, so 0002's refusal rolls
+    # back 0003's otherwise reversible downgrade too.
+    assert stamped == "0003_ordered_terminal_delivery"

@@ -321,7 +321,7 @@ def test_committed_turn_enqueues_one_terminal_delivery_job() -> None:
     assert repository.claim_terminal_delivery_jobs(batch=10, lease_seconds=30) == ()
 
     # Retry path: failed with a delay becomes claimable only after the delay.
-    repository.fail_terminal_delivery_job(
+    repository.retry_terminal_delivery_job(
         job.event_id,
         claim_version=job.claim_version,
         error_code="TERMINAL_DELIVERY_RETRYABLE",
@@ -412,7 +412,7 @@ def test_postgres_outbox_round_trip(pg_clean) -> None:
     )
     assert renewed.claim_version == job.claim_version
 
-    outbox.fail_terminal_delivery_job(
+    outbox.retry_terminal_delivery_job(
         job.event_id,
         claim_version=job.claim_version,
         error_code="TERMINAL_DELIVERY_RETRYABLE",

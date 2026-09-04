@@ -569,7 +569,7 @@ terminal_delivery_jobs = sa.Table(
         "updated_at", sa.TIMESTAMP(timezone=True), nullable=False, server_default=sa.text("now()")
     ),
     sa.CheckConstraint(
-        "status IN ('PENDING','RUNNING','DONE','FAILED')",
+        "status IN ('PENDING','RUNNING','DONE','FAILED','DEAD')",
         name="ck_terminal_delivery_jobs_status",
     ),
     sa.CheckConstraint(
@@ -581,6 +581,12 @@ terminal_delivery_jobs = sa.Table(
         "status",
         "next_retry_at",
         "created_at",
-        postgresql_where=sa.text("status <> 'DONE'"),
+        postgresql_where=sa.text("status IN ('PENDING','RUNNING','FAILED')"),
+    ),
+    sa.Index(
+        "uq_terminal_delivery_running_user",
+        "user_id",
+        unique=True,
+        postgresql_where=sa.text("status = 'RUNNING'"),
     ),
 )
