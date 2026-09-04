@@ -10,7 +10,10 @@ import pytest
 
 from relationship_quest_chat.content_cli import __main__ as content_main
 from relationship_quest_chat.content_cli.__main__ import EXIT_MISCONFIGURED, main
+from relationship_quest_chat.content_cli.compiler import AggregateCompiler
+from relationship_quest_chat.content_cli.loader import load_data_tree
 from relationship_quest_chat.content_cli.publish import PublishReport
+from relationship_quest_chat.domain.content.aggregates import GenerationModelConfigSelection
 from tests.content_fixtures import (
     write_json,
 )
@@ -312,10 +315,19 @@ def test_publish_then_verify_round_trip(pg_content_clean, capsys, tmp_path: Path
         "chapters",
     }
     assert report["releaseCreated"] is True
-    # 박세라 FREE_CHAT 영상통화 챕터가 4번째로 붙어 version 35→37이다.
-    assert report["versionsCreated"] == 37
+    compiled = AggregateCompiler(DATA).compile(
+        load_data_tree(DATA), GenerationModelConfigSelection.application_policy()
+    )
+    assert report["versionsCreated"] == (
+        len(compiled.characters)
+        + len(compiled.chapters)
+        + len(compiled.generation_profiles)
+    )
     assert report["versionsReused"] == 0
-    assert (report["characters"], report["chapters"]) == (5, 16)
+    assert (report["characters"], report["chapters"]) == (
+        len(compiled.characters),
+        len(compiled.chapters),
+    )
 
     assert main(["verify", "--database-url", url, "--data-dir", str(data_dir)]) == 0
     assert json.loads(capsys.readouterr().out) == {"driftCount": 0, "drift": []}

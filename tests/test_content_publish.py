@@ -18,16 +18,22 @@ from relationship_quest_chat.adapters.storage.postgres.content_schema import (
     release_chapters,
     release_characters,
 )
+from relationship_quest_chat.content_cli.compiler import AggregateCompiler
+from relationship_quest_chat.content_cli.loader import load_data_tree
 from relationship_quest_chat.content_cli.publish import (
     DriftFinding,
     ImmutableContentChanged,
     publish,
     verify,
 )
-from relationship_quest_chat.domain.content.aggregates import GenerationModelConfigSelection
+from relationship_quest_chat.domain.content.aggregates import (
+    CompiledRelease,
+    GenerationModelConfigSelection,
+)
 
 pytestmark = pytest.mark.pg
 DATA = Path(__file__).parents[1] / "data"
+LEE_SEOYEON_UID = "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe"
 
 
 def _copy_tree(tmp_path: Path) -> Path:
@@ -60,26 +66,70 @@ def _alternate_selection() -> GenerationModelConfigSelection:
     )
 
 
+def _compiled(data_dir: Path = DATA, *, alternate: bool = False) -> CompiledRelease:
+    selection = (
+        _alternate_selection()
+        if alternate
+        else GenerationModelConfigSelection.application_policy()
+    )
+    return AggregateCompiler(data_dir).compile(load_data_tree(data_dir), selection)
+
+
+def _active_quest_path(data_dir: Path, character_uid: str) -> Path:
+    tree = load_data_tree(data_dir)
+    revision = next(
+        revision
+        for kind, key, revision in tree.pointers
+        if kind == "quest" and key == character_uid
+    )
+    return data_dir / "quests" / f"{revision}.json"
+
+
 def test_first_publish_materializes_complete_aggregate_release(pg_content_clean) -> None:
+    compiled = _compiled()
     report = publish(data_dir=DATA, engine=pg_content_clean)
 
     assert report.release_created is True
-    # 박세라 FREE_CHAT 영상통화 챕터가 4번째로 붙어 챕터 15→16, version 35→37이다.
-    assert (report.versions_created, report.versions_reused) == (37, 0)
-    assert (report.characters, report.chapters) == (5, 16)
-    assert _counts(pg_content_clean) == (5, 16, 16, 1, 5, 16)
+    expected_versions = (
+        len(compiled.characters)
+        + len(compiled.chapters)
+        + len(compiled.generation_profiles)
+    )
+    assert (report.versions_created, report.versions_reused) == (expected_versions, 0)
+    assert (report.characters, report.chapters) == (
+        len(compiled.characters),
+        len(compiled.chapters),
+    )
+    assert _counts(pg_content_clean) == (
+        len(compiled.characters),
+        len(compiled.chapters),
+        len(compiled.generation_profiles),
+        1,
+        len(compiled.characters),
+        len(compiled.chapters),
+    )
 
 
 def test_same_manifest_at_head_is_idempotent(pg_content_clean) -> None:
+    compiled = _compiled()
     first = publish(data_dir=DATA, engine=pg_content_clean)
 
     repeat = publish(data_dir=DATA, engine=pg_content_clean)
 
     assert repeat.release_id == first.release_id
     assert repeat.release_created is False
-    # 박세라 FREE_CHAT 영상통화 챕터가 4번째로 붙어 챕터 15→16, version 35→37이다.
-    assert (repeat.versions_created, repeat.versions_reused) == (0, 37)
-    assert _counts(pg_content_clean) == (5, 16, 16, 1, 5, 16)
+    assert (repeat.versions_created, repeat.versions_reused) == (
+        0,
+        first.versions_created,
+    )
+    assert _counts(pg_content_clean) == (
+        len(compiled.characters),
+        len(compiled.chapters),
+        len(compiled.generation_profiles),
+        1,
+        len(compiled.characters),
+        len(compiled.chapters),
+    )
 
 
 def test_persona_revision_creates_only_a_new_character_version(
@@ -88,7 +138,7 @@ def test_persona_revision_creates_only_a_new_character_version(
     tree = _copy_tree(tmp_path)
     first = publish(data_dir=tree, engine=pg_content_clean)
     # pointer manifest가 ACTIVE로 고른 quest여야 편집이 발행에 반영된다.
-    quest_path = tree / "quests" / "lee-seoyeon-quest-v10.json"
+    quest_path = _active_quest_path(tree, LEE_SEOYEON_UID)
     quest = json.loads(quest_path.read_text())
     old_revision = quest["personaRevision"]
     new_revision = f"{old_revision}-task3"
@@ -106,12 +156,21 @@ def test_persona_revision_creates_only_a_new_character_version(
         expected_release_id=first.release_id,
     )
 
-    # 박세라 FREE_CHAT 영상통화 챕터가 4번째로 붙어 챕터 15→16, 재사용 34→36이다.
-    assert (second.versions_created, second.versions_reused) == (1, 36)
-    assert _counts(pg_content_clean)[:4] == (6, 16, 16, 2)
+    assert (second.versions_created, second.versions_reused) == (
+        1,
+        first.versions_created - 1,
+    )
+    assert _counts(pg_content_clean)[:4] == (
+        first.characters + 1,
+        first.chapters,
+        first.versions_created - first.characters - first.chapters,
+        2,
+    )
 
 
 def test_model_config_selection_creates_generation_profiles_only(pg_content_clean) -> None:
+    compiled = _compiled()
+    alternate = _compiled(alternate=True)
     first = publish(data_dir=DATA, engine=pg_content_clean)
 
     second = publish(
@@ -121,9 +180,16 @@ def test_model_config_selection_creates_generation_profiles_only(pg_content_clea
         model_configs=_alternate_selection(),
     )
 
-    # 박세라 FREE_CHAT 영상통화 챕터가 4번째로 붙어 챕터당 프로필이 15→16개다.
-    assert (second.versions_created, second.versions_reused) == (16, 21)
-    assert _counts(pg_content_clean)[:4] == (5, 16, 32, 2)
+    assert (second.versions_created, second.versions_reused) == (
+        len(alternate.generation_profiles),
+        len(compiled.characters) + len(compiled.chapters),
+    )
+    assert _counts(pg_content_clean)[:4] == (
+        len(compiled.characters),
+        len(compiled.chapters),
+        len(compiled.generation_profiles) + len(alternate.generation_profiles),
+        2,
+    )
 
 
 def test_historic_manifest_creates_successor_reusing_every_version(
@@ -145,8 +211,10 @@ def test_historic_manifest_creates_successor_reusing_every_version(
 
     assert rolled_back.release_id not in {first.release_id, second.release_id}
     assert rolled_back.release_created is True
-    # 박세라 FREE_CHAT 영상통화 챕터가 4번째로 붙어 version 35→37이다.
-    assert (rolled_back.versions_created, rolled_back.versions_reused) == (0, 37)
+    assert (rolled_back.versions_created, rolled_back.versions_reused) == (
+        0,
+        first.versions_created,
+    )
     assert _counts(pg_content_clean)[3] == 3
 
 
@@ -155,7 +223,8 @@ def test_same_version_key_with_different_hash_rolls_back_every_write(
 ) -> None:
     tree = _copy_tree(tmp_path)
     first = publish(data_dir=tree, engine=pg_content_clean)
-    persona_path = tree / "personas" / "lee-seoyeon-r6.json"
+    quest = json.loads(_active_quest_path(tree, LEE_SEOYEON_UID).read_text())
+    persona_path = tree / "personas" / f"{quest['personaRevision']}.json"
     persona = json.loads(persona_path.read_text())
     persona["displayName"] = "same-key-different-payload"
     persona_path.write_text(json.dumps(persona, ensure_ascii=False, indent=2) + "\n")

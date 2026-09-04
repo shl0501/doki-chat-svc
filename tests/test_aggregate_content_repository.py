@@ -481,6 +481,7 @@ def test_compiled_list_fails_closed_when_membership_display_order_differs(
 @pytest.mark.pg
 def test_postgres_repository_reads_published_catalog_and_runtime_content(
     pg_content_clean,
+    compiled: CompiledRelease,
 ) -> None:
     publish(data_dir=DATA, engine=pg_content_clean)
     repository = PostgresContentRepository(pg_content_clean)
@@ -494,7 +495,12 @@ def test_postgres_repository_reads_published_catalog_and_runtime_content(
     assert len(page.items) == 2
     assert page.next_cursor is not None
     assert detail.character_uid == FIRST_CHARACTER_UID
-    assert [chapter.number for chapter in detail.chapters] == [1, 2, 3]
+    expected_numbers = [
+        chapter.number
+        for chapter in compiled.chapters
+        if chapter.character_uid == FIRST_CHARACTER_UID
+    ]
+    assert [chapter.number for chapter in detail.chapters] == expected_numbers
     assert runtime.chapter.chapter_uid == FIRST_CHAPTER_UID
     assert repository.pinned_run_content(runtime.ref) == runtime
 

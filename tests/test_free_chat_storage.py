@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from relationship_quest_chat.adapters.storage.in_memory import InMemoryChapterRunRepository
+from relationship_quest_chat.content_cli.loader import load_data_tree
 from relationship_quest_chat.ports.chapter_run_repository import (
     ChapterRepositoryError,
     OpenRunExists,
@@ -25,6 +26,8 @@ from tests.support.free_chat_storage import (
     gated_content,
     new_run,
 )
+
+LEE_SEOYEON_UID = "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe"
 
 
 def test_free_chat_run_joins_a_completed_playthrough_with_its_background() -> None:
@@ -193,7 +196,13 @@ def _publish_two_releases(engine, tmp_path: Path) -> tuple[str, str]:
     shutil.copytree(DATA, tree, ignore=shutil.ignore_patterns("evaluation", "evaluators"))
     first = publish(data_dir=tree, engine=engine)
 
-    quest_path = tree / "quests" / "lee-seoyeon-quest-v10.json"
+    active_tree = load_data_tree(tree)
+    quest_revision = next(
+        revision
+        for kind, key, revision in active_tree.pointers
+        if kind == "quest" and key == LEE_SEOYEON_UID
+    )
+    quest_path = tree / "quests" / f"{quest_revision}.json"
     quest = json.loads(quest_path.read_text())
     old_revision = quest["personaRevision"]
     new_revision = f"{old_revision}-freechat-task7"
