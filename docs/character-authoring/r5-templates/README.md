@@ -38,10 +38,12 @@ pointer manifest에 quest entry를 추가하고 publish·verify해야 한다.
 
 ## trailing FREE_CHAT
 
-현행 `character-quest-v4`는 앞의 세 `CHAPTER` 뒤에 0개 이상의 `FREE_CHAT`을 허용한다.
+현행 `character-quest-v4`의 활성 캐릭터는 앞의 세 `CHAPTER` 뒤에 1개 이상의
+`FREE_CHAT`을 가져야 한다. 추가 FREE_CHAT은 5번부터 중간 누락 없이 연속할 수 있다.
 FREE_CHAT 하나에는 definition 1개, DATING profile 1개, dialogue-only bundle 1개와 배경 수만큼의
 place-only asset이 필요하다. `entryStage`와 `targetStage`는 `DATING`, `turnLimit`과 gate·assessment·
-final dialogue는 `null`이다. api-svc는 이 항목을 검증하지만 플랫폼의 세 진행 슬롯에는 저장하지 않는다.
+final dialogue는 `null`이다. api-svc는 각 FREE_CHAT을 진행 챕터와 같은 1급
+`character_chapter` 원장 행으로 저장하고 UUID·순서·stage·turn limit을 검증한다.
 
 캐릭터 한 명을 실제로 서비스에 투입하는 전체 절차는
 [에이전트 주도 캐릭터 온보딩 런북](../../runbooks/agent-character-onboarding.md)이 소유한다. 이 README는

@@ -158,10 +158,11 @@ runtime.terminalAction.routerVersion = "first-meeting-final-proposal-router-v1"
 ## 현행 팩 형태와 저작 소유권
 
 현행 퀘스트는 `character-quest-v4`다. 앞의 세 항목은 `CHAPTER`이며
-`STRANGER → ACQUAINTANCE → FLIRTING` 진입 단계를 갖는다. 이후에는 0개 이상의
-`FREE_CHAT`을 붙일 수 있고, 각 항목은 `DATING` 진입 단계, `turnLimit: null`, gate·정산 writer가
-없는 dialogue-only 계약이어야 한다. 플랫폼 동기화 응답의 `synced: 3`은 진행 슬롯 수이며,
-FREE_CHAT이 누락됐다는 뜻이 아니다.
+`STRANGER → ACQUAINTANCE → FLIRTING` 진입 단계를 갖는다. 활성 캐릭터는 이후에 1개 이상의
+`FREE_CHAT`을 가져야 하며, 각 항목은 `DATING` 진입 단계, `turnLimit: null`, gate·정산 writer가
+없는 dialogue-only 계약이어야 한다. 추가 FREE_CHAT은 5번부터 중간 누락 없이 연속해야
+하며, 모든 FREE_CHAT은 platform 원장의 1급 행이다. 동기화 응답의 `synced`는 진행
+챕터와 FREE_CHAT을 합한 전체 원장 행 수이므로, 현재 카탈로그의 성공 값은 `synced: 4`다.
 
 프롬프트 소유권은 다음처럼 한 곳에만 둔다.
 

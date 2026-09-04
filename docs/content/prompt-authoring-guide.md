@@ -44,7 +44,10 @@ assessor 프롬프트의 세 조각은 이렇게 나뉜다:
 1. 기존 파일을 **복사**해 새 revision 파일을 만든다(`-v4` → `-v5`). 기존 파일은 절대 고치지
    않는다 — 이미 발행된 revision의 내용을 고치면 `publish`가 전체 중단한다.
 2. 새 저작은 backoffice의 Draft 생성→validate→submit→approve→promotion 경로로 반입한다.
-   `character-quest-v4`에서 앞의 세 항목은 진행 `CHAPTER`, 그 뒤 항목은 선택적 `FREE_CHAT`이다.
+   `character-quest-v4` 초안·스키마는 미완성 상태를 표현하기 위해 trailing `FREE_CHAT`이 없는
+   편성을 일시적으로 표현할 수 있다. 다만 활성화할 때는 앞의 세 항목이 진행 `CHAPTER`이어야
+   하고, 그 뒤에 1개 이상의 `FREE_CHAT`이 4번부터 중간 누락 없이 연속해야 한다.
+   모든 FREE_CHAT은 api-svc의 1급 `character_chapter` 원장 행으로 저장된다.
 3. 로컬 검토에서는 `pack-validate`와 `scripts/gate_serving.sh`를 돌린다. 스냅샷 테스트(`tests/test_served_wire_snapshot.py`)가
    실패하면 wire가 실제로 바뀌었다는 뜻이다(의도한 변경이면 정상) — `uv run python
    scripts/freeze_served_wire.py`로 `tests/fixtures/prompt_hashes/served-wire.json`을
