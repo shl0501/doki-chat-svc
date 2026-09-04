@@ -1066,6 +1066,27 @@ async def generation_events(
 
 
 @app.post(
+    "/v1/runs/{run_id}/abandon",
+    tags=["Dialogue"],
+    summary="챕터 도전 중도 이탈 — 정산 없이 닫는다",
+    description=(
+        "사용자가 게이트가 있는 챕터 도전을 중간에 떠났을 때 그 run 을 ABANDONED 로 "
+        "닫는다. 정산하지 "
+        "않으므로 결과도 종단 대사도 생기지 않는다. 닫지 않으면 다음 진입이 열린 run 을 "
+        "그대로 이어받아, 앱이 안내한 '이번 도전은 여기서 끝난다'와 어긋난다. "
+        "관계 완주 뒤 FREE_CHAT은 이 경로가 아니라 /end로 COMPLETED 처리한다. "
+        "이미 끝난(COMPLETED/ABANDONED) run 은 그대로 두고 현재 상태를 돌려준다 — "
+        "여러 번 불러도 안전하다."
+    ),
+)
+def abandon_run(
+    run_id: str,
+    x_user_id: str | None = Header(default=None),
+) -> dict[str, Any]:
+    return _store.abandon(run_id, user_id=_resolve_user(x_user_id))
+
+
+@app.post(
     "/v1/runs/{run_id}/finalize",
     tags=["Dialogue"],
     summary="챕터 종료 및 결과 정산",

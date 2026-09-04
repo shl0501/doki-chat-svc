@@ -358,3 +358,49 @@ def test_console_script_targets_admin_grant_main() -> None:
     assert project["project"]["scripts"]["relationship-quest-admin-grant"] == (
         "relationship_quest_chat.admin.admin_grant:main"
     )
+
+
+def test_settings_assemble_roles_from_chat_db_pieces_when_no_whole_dsns_are_set() -> None:
+    env = {
+        "CHAT_DB_HOST": "db",
+        "CHAT_DB_PORT": "5432",
+        "CHAT_DB_NAME": "chat",
+        "CHAT_DB_RUNTIME_USER": "runtime-role",
+        "CHAT_DB_RUNTIME_PASSWORD": "runtime-secret",
+        "CHAT_DB_MIGRATION_USER": "migration-owner",
+        "CHAT_DB_MIGRATION_PASSWORD": "migration-secret",
+        "CHAT_DB_CONTENT_USER": "content-role",
+        "CHAT_DB_CONTENT_PASSWORD": "content-secret",
+        "CHAT_DB_ADMIN_USER": "admin-role",
+        "CHAT_DB_ADMIN_PASSWORD": "admin-secret",
+    }
+
+    settings = AdminGrantSettings.from_env(env)
+
+    assert settings.database == "chat"
+    assert settings.runtime_role == "runtime-role"
+    assert settings.owner_role == "migration-owner"
+    assert settings.content_role == "content-role"
+    assert settings.admin_role == "admin-role"
+    assert settings.admin.host == "db"
+    assert settings.admin.port == 5432
+
+
+def test_settings_reject_incomplete_chat_db_pieces_without_leaking_values() -> None:
+    env = {
+        "CHAT_DB_HOST": "db",
+        "CHAT_DB_PORT": "5432",
+        "CHAT_DB_NAME": "chat",
+        "CHAT_DB_RUNTIME_USER": "runtime-role",
+        # runtime password missing; every other role is complete
+        "CHAT_DB_MIGRATION_USER": "migration-owner",
+        "CHAT_DB_MIGRATION_PASSWORD": "migration-secret",
+        "CHAT_DB_CONTENT_USER": "content-role",
+        "CHAT_DB_CONTENT_PASSWORD": "content-secret",
+        "CHAT_DB_ADMIN_USER": "admin-role",
+        "CHAT_DB_ADMIN_PASSWORD": "admin-secret",
+    }
+
+    with pytest.raises(AdminGrantError) as excinfo:
+        AdminGrantSettings.from_env(env)
+    assert "secret" not in str(excinfo.value)

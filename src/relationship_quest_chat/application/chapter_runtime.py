@@ -129,6 +129,28 @@ class ChapterRuntime:
             )
         return replace(snapshot, status=ChapterStatus.COMPLETED)
 
+    def abandon_without_settlement(self, snapshot: ChapterSnapshot) -> ChapterSnapshot:
+        """정산 전인 챕터 도전을 포기하고 재도전 가능한 상태로 닫는다.
+
+        턴 예산을 모두 써 `RESOLVING`에 들어갔더라도 아직 proposal/settlement가
+        시작되지 않았다면 포기할 수 있다. 이때 정산용 cutoff는 함께 폐기한다.
+        """
+        if snapshot.contract.gate_table is None:
+            raise ChapterRuntimeViolation("free chat uses /end")
+        if snapshot.status is ChapterStatus.ABANDONED:
+            return snapshot
+        if snapshot.final_proposal is not None or snapshot.settlement is not None:
+            raise ChapterRuntimeViolation("terminal resolution has started")
+        if snapshot.status not in {ChapterStatus.ACTIVE, ChapterStatus.RESOLVING}:
+            raise ChapterRuntimeViolation(
+                f"cannot abandon a chapter that is {snapshot.status.value}"
+            )
+        return replace(
+            snapshot,
+            status=ChapterStatus.ABANDONED,
+            settlement_cutoff_turn=None,
+        )
+
     def submit_assessment(
         self,
         snapshot: ChapterSnapshot,

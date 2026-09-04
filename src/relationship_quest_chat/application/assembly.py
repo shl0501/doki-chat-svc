@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from relationship_quest_chat.application.catalog import CatalogService
+from relationship_quest_chat.application.chapter_abandon import ChapterAbandon
 from relationship_quest_chat.application.chapter_close import ChapterClose
 from relationship_quest_chat.application.chapter_end import ChapterEnd
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
@@ -32,6 +33,7 @@ class ApplicationServices:
     journey: JourneyService
     query: RunQuery
     turns: TurnIntake
+    abandon: ChapterAbandon
     close: ChapterClose
     end: ChapterEnd
 
@@ -68,6 +70,7 @@ def assemble_application(
         safety_policy=safety_policy,
     )
     turns = TurnIntake(handle, query, settlement=close, safety_policy=safety_policy)
+    abandon = ChapterAbandon(handle, query)
     end = ChapterEnd(handle, query)
     return ApplicationServices(
         ctx=ctx,
@@ -76,6 +79,7 @@ def assemble_application(
         journey=JourneyService(handle, query),
         query=query,
         turns=turns,
+        abandon=abandon,
         close=close,
         end=end,
     )

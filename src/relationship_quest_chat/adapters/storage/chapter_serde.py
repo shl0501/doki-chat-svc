@@ -835,22 +835,20 @@ def _settlement_cutoff_turn(
 ) -> int | None:
     """정산 cutoff는 저장하지 않고 파생한다 — 파생 규칙이 곧 표현 가능한 모양의 정의다.
 
-    `gated`는 `contract.gate_table is not None`이다. 게이트가 없는 챕터(통화)는 정산도
-    턴 예산도 없어 cutoff라는 개념 자체가 없다 — `end_without_settlement`가 만든 COMPLETED
-    스냅샷의 cutoff는 언제나 `None`이며, 게이트 있는 run의 "예산 소진" 파생을 그 모양에
-    적용하면 존재하지 않는 정산 지점을 만들어 낸다. 분기 기준은 여기서도 부재값이지
-    `mode`가 아니다.
+    `gated`는 `contract.gate_table is not None`이다. cutoff는 정산할 수 있는 게이트형
+    run이 실제 종단 절차에 들어간 경우에만 존재한다. 따라서 FREE_CHAT의 COMPLETED와
+    챕터 중도 이탈의 ABANDONED는 모두 `None`이다. 게이트형 RESOLVING은 proposal 또는
+    커밋된 턴 수에서 cutoff를 파생한다. 정산 없는 게이트형 COMPLETED는 비정상 저장
+    상태지만, 여기서는 같은 파생값으로 복원해 application이 명시적인 RuntimeUseCaseError로
+    보고하게 한다.
     """
 
+    if not gated or status in {ChapterStatus.ACTIVE, ChapterStatus.ABANDONED}:
+        return None
     if settlement is not None:
         return settlement.metrics.settlement_cutoff_turn
     if final_proposal is not None:
         return final_proposal.turn_no - 1
-    if status is ChapterStatus.ACTIVE:
-        return None
-    if not gated:
-        return None
-    # 게이트가 있는 챕터에서 제안 없이 ACTIVE를 벗어난 유일한 경로는 턴 예산 소진이다.
     return committed_turns
 
 

@@ -398,3 +398,28 @@ def test_pg_engine_still_skips_when_the_runtime_database_url_is_unset(
     fixture = pg_fixtures.pg_engine.__wrapped__()
     with pytest.raises(pytest.skip.Exception, match="not set"):
         next(fixture)
+
+
+def test_guard_ignores_chat_db_pieces_and_still_requires_every_whole_dsn() -> None:
+    """The destructive-test gate reads whole RQC_*_DATABASE_URL values only."""
+
+    environment = _gate_environment("rqc_test_abc123")
+    environment.pop("RQC_MIGRATION_DATABASE_URL")
+    environment.update(
+        {
+            "CHAT_DB_HOST": "db",
+            "CHAT_DB_PORT": "5432",
+            "CHAT_DB_NAME": "rqc_test_abc123",
+            "CHAT_DB_MIGRATION_USER": "role",
+            "CHAT_DB_MIGRATION_PASSWORD": "secret",
+        }
+    )
+
+    with pytest.raises(
+        pg_fixtures.PostgresTestConfigurationError,
+        match="RQC_MIGRATION_DATABASE_URL",
+    ):
+        pg_fixtures.verify_disposable_postgres_database(
+            _FakeEngine("rqc_test_abc123"),
+            environment,
+        )

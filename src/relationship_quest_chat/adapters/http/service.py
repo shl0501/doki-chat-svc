@@ -69,6 +69,7 @@ class RunStore:
     | assessment projection (`submit_assessment`) | `record_assessment` |
     | proposal (`begin_final_proposal`) | `begin_final` |
     | 종단 커맨드 입력 마감 (`begin_finalization`) | `begin_final` |
+    | 챕터 중도 이탈 (`abandon_without_settlement`) | `abandon_run` |
     | 정산 (`settle`) — 레거시 proposal 경로·`/finalize` 커맨드 경로 모두 | `record_settlement` |
     | 완료 (`complete` / `complete_without_dialogue`) | `record_completion` |
 
@@ -123,6 +124,7 @@ class RunStore:
         self._ctx = self._app.ctx
         self._handle = self._app.handle
         self._query = self._app.query
+        self._abandon = self._app.abandon
         self._close = self._app.close
         self._end = self._app.end
         self._turns = self._app.turns
@@ -302,6 +304,11 @@ class RunStore:
         user_id: str = DEFAULT_LOCAL_USER_ID,
     ):
         return self._query.latest_generation_job(run_id, user_id=user_id)
+
+    def abandon(
+        self, run_id: str, *, user_id: str = DEFAULT_LOCAL_USER_ID
+    ) -> dict[str, Any]:
+        return self._abandon.abandon(run_id, user_id=user_id)
 
     def finalize(
         self,

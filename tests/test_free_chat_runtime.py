@@ -83,6 +83,41 @@ def test_end_without_settlement_refuses_gated_chapters() -> None:
         runtime.end_without_settlement(snap)
 
 
+def test_abandon_without_settlement_discards_an_exhausted_chapter_cutoff() -> None:
+    runtime, snap = _start(PARK_SERA_CH3_UID)
+    for turn in range(1, 11):
+        snap = runtime.commit_dialogue(
+            snap, user_message=f"u{turn}", character_dialogue=f"c{turn}"
+        )
+    assert snap.status is ChapterStatus.RESOLVING
+    assert snap.settlement_cutoff_turn == 10
+
+    abandoned = runtime.abandon_without_settlement(snap)
+
+    assert abandoned.status is ChapterStatus.ABANDONED
+    assert abandoned.settlement_cutoff_turn is None
+    assert abandoned.settlement is None
+
+
+def test_abandon_without_settlement_refuses_free_chat() -> None:
+    runtime, snap = _start(PARK_SERA_VIDEO_CALL_UID)
+
+    with pytest.raises(ChapterRuntimeViolation, match="free chat uses /end"):
+        runtime.abandon_without_settlement(snap)
+
+
+def test_abandon_without_settlement_refuses_a_started_terminal_proposal() -> None:
+    runtime, snap = _start(PARK_SERA_CH3_UID)
+    resolving = runtime.begin_final_proposal(
+        snap,
+        user_message="우리 사귈래?",
+        evidence="사귈래",
+    )
+
+    with pytest.raises(ChapterRuntimeViolation, match="terminal resolution has started"):
+        runtime.abandon_without_settlement(resolving)
+
+
 def test_pipeline_factory_builds_a_free_chat_pipeline_without_assessor(monkeypatch) -> None:
     """Task 9의 통화 턴이 지나갈 조립 경로 — assessor·final 없이도 끝까지 만들어져야 한다."""
 

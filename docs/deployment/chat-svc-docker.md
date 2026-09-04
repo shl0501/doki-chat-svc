@@ -47,6 +47,17 @@ relationship-quest-content verify
 - `RQC_DATABASE_URL`: runtime DML credential
 - `RQC_MIGRATION_DATABASE_URL`: DDL credential
 - `RQC_CONTENT_DATABASE_URL`: content publish credential
+
+각 역할의 DSN은 두 가지 방식으로 줄 수 있다. `RQC_<ROLE>_DATABASE_URL` 전체 문자열을 주면 그 값이
+항상 우선한다(Compose·로컬·테스트·canary reset·`scripts/postgres_gate.py`는 이 형식만 쓴다). 주지
+않으면 `CHAT_DB_HOST`/`CHAT_DB_PORT`/`CHAT_DB_NAME`과 역할별 `CHAT_DB_<ROLE>_USER`/`CHAT_DB_<ROLE>_PASSWORD`
+(역할: RUNTIME/MIGRATION/CONTENT/ADMIN)로 chat-svc가 직접 `postgresql+psycopg://` DSN을 조립한다 — AWS
+배포가 쓰는 형식이다. 그 다섯 조각은 provisioning 레포의 `provision-db`가 자기 스펙(`services/chat-svc.yaml`)대로 논리
+DB·롤·비밀번호를 만들면서 `.env` 키와 같은 SSM 경로(`env/chat-svc/`)에 두고, CD가 secrets로 주입한다. 다섯 조각 중
+일부만 있으면 그 역할은 설정되지 않은 것으로 취급되며(전체 DSN을 아예 안 준 것과 동일), 조립 단계는
+에러를 내지 않고 각 프로세스의 시작 검증이 두 형식을 함께 이름 지어 누락을 알린다. RDS 엔드포인트
+교체와 비밀번호 회전은 `provision-db` 재실행 + 재배포로 끝난다. 비밀번호는
+원문 그대로 넣는다(percent-encoding하면 이중 인코딩된다).
 - `RQC_INTERNAL_AUTH_TOKEN`: Platform API와 공유하는 service credential
 - Generation Profile Aggregate가 참조하고 worker dependency check가 검증하는 provider credential
   (`GEMINI_API_KEY` 등)
