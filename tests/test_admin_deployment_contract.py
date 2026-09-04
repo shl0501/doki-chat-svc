@@ -14,6 +14,7 @@ from relationship_quest_chat.adapters.content import artifact_store
 REPO = Path(__file__).resolve().parents[1]
 COMPOSE = REPO / "compose.yaml"
 README = REPO / "README.md"
+ROLES = REPO / "deploy" / "roles.yaml"
 COMPOSE_SCRIPTS = (
     REPO / "scripts/chat_compose_smoke.sh",
     REPO / "scripts/chat_restore_smoke.sh",
@@ -23,6 +24,22 @@ COMPOSE_SCRIPTS = (
 def _services() -> dict[str, dict[str, object]]:
     document = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))
     return document["services"]
+
+
+def test_turn_result_delivery_worker_is_a_required_rolling_role() -> None:
+    document = yaml.safe_load(ROLES.read_text(encoding="utf-8"))
+    roles = {role["name"]: role for role in document["roles"]}
+
+    assert roles["turn-result-delivery-worker"] == {
+        "name": "turn-result-delivery-worker",
+        "command": ["relationship-quest-turn-result-delivery-worker"],
+        "check": ["relationship-quest-turn-result-delivery-worker", "--check"],
+        "stop_timeout": 90,
+        "env_profile": "chat-svc",
+        "replace": "rolling",
+        "required": True,
+    }
+    assert roles["assessment-worker"]["replace"] == "drain"
 
 
 def test_admin_api_uses_the_hardened_image_and_private_port_only() -> None:
@@ -319,7 +336,7 @@ def test_admin_api_starts_after_migration_without_public_or_provider_dependencie
         "chat-admin-api",
         "chat-worker",
         "chat-generation-worker",
-        "chat-terminal-delivery-worker",
+        "chat-turn-result-delivery-worker",
     }
     assert admin["depends_on"] == {
         "chat-admin-grant": {"condition": "service_completed_successfully"}

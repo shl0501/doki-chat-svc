@@ -49,3 +49,10 @@ roles:
     stop_timeout: 90 # compose stop_grace_period와 동일 — 집은 배치를 끝까지 처리하고 내려간다
     env_profile: chat-svc
     replace: drain # 구·신 워커가 같은 큐를 동시에 처리하면 울타리가 없다 — 앱에 fencing이 생기면 rolling으로
+  - name: turn-result-delivery-worker
+    command: ["relationship-quest-turn-result-delivery-worker"]
+    check: ["relationship-quest-turn-result-delivery-worker", "--check"]
+    stop_timeout: 90
+    env_profile: chat-svc
+    replace: rolling
+    required: true

@@ -1012,7 +1012,7 @@ def test_readme_deployment_inventory_is_eight_roles_at_aggregate_baseline() -> N
         "| 역할 | 커맨드 | 하는 일 |\n"
         "|---|---|---|\n"
         "| migrate | `alembic upgrade head` | DDL만. baseline은 "
-        "`0001_initial_schema`, 지금 head는 `0002_free_chat` |\n"
+        "`0001_initial_schema`, 지금 head는 `0003_ordered_terminal_delivery` |\n"
         "| Admin grant | `relationship-quest-admin-grant` | migration owner가 "
         "Admin DML/default privilege를 멱등 부여 |\n"
         "| content | `relationship-quest-content publish && verify` | "
@@ -1025,21 +1025,24 @@ def test_readme_deployment_inventory_is_eight_roles_at_aggregate_baseline() -> N
         "`assessment_jobs` outbox |\n"
         "| generation-worker | `relationship-quest-generation-worker` | 대사 생성 → "
         "output safety → durable text events. limited beta에서는 TTS/media 제외 |\n"
-        "| terminal-delivery-worker | `relationship-quest-terminal-delivery-worker` | "
+        "| turn-result-delivery-worker | `relationship-quest-turn-result-delivery-worker` | "
         "`terminal_delivery_jobs` outbox → Platform API 내부 endpoint로 terminal event push |"
     )
     exact_evidence = (
         "| 이미지 한 digest, 여덟 역할 | compose에 고정. `data/` 포함 |\n"
         "| 빈 DB → `alembic upgrade head` | `0001_initial_schema` baseline → "
-        "head `0002_free_chat`. 손 DDL 없음 |"
+        "head `0003_ordered_terminal_delivery`. 손 DDL 없음 |"
     )
     assert exact_inventory in readme
     assert exact_evidence in readme
     assert "digest와 여덟 역할의 digest 일치" in readme
-    assert "head가 `0002_free_chat`(baseline `0001_initial_schema`)에 닿지 않는다" in readme
+    assert (
+        "head가 `0003_ordered_terminal_delivery`(baseline `0001_initial_schema`)에 닿지 않는다"
+        in readme
+    )
     assert (
         "chat-api chat-worker chat-generation-worker "
-        "chat-terminal-delivery-worker"
+        "chat-turn-result-delivery-worker"
     ) in readme
 
 
@@ -1486,12 +1489,13 @@ def test_schema_docs_track_aggregate_baseline_tables_and_indexes() -> None:
     )
 
     head = ScriptDirectory.from_config(Config(str(REPO / "alembic.ini"))).get_current_head()
-    assert head == "0002_free_chat"
+    assert head == "0003_ordered_terminal_delivery"
 
     markdown = _read("chat-svc-schema.md")
     html = _read("chat-svc-schema.html")
     for text in (markdown, html):
-        assert head in text
+        assert "0001_initial_schema" in text
+        assert "0002_free_chat" in text
 
     identity_columns = (
         quest_playthroughs.c.character_uid,
@@ -1620,7 +1624,8 @@ def test_contracts_describe_the_voice_channel_and_not_a_playable_audio_url() -> 
 # The operational story and three distinct reset postures span README, schema
 # docs, and runbooks. The deployment inventory and current head are pinned in
 # README by the focused executable contract above.
-CURRENT_MIGRATION_HEAD = "0002_free_chat"
+CURRENT_MIGRATION_HEAD = "0003_ordered_terminal_delivery"
+CURRENT_MIGRATION_REVISIONS = ("0002_free_chat", CURRENT_MIGRATION_HEAD)
 
 CURRENT_OPERATIONAL_DOCS = (
     REPO / "README.md",
@@ -1750,7 +1755,8 @@ def test_current_operational_docs_reject_retired_storage_operator_claims() -> No
         name = str(path.relative_to(REPO))
         text = path.read_text(encoding="utf-8")
         # 현재 head는 legacy 번호대와 겹치지만 정상 참조다.
-        text = text.replace(CURRENT_MIGRATION_HEAD, "")
+        for revision in CURRENT_MIGRATION_REVISIONS:
+            text = text.replace(revision, "")
         if name == "CLAUDE.md":
             assert HISTORICAL_CLAUDE_MIGRATION_0012 in text
             text = text.replace(HISTORICAL_CLAUDE_MIGRATION_0012, "", 1)

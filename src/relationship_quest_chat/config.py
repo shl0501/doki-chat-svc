@@ -175,6 +175,8 @@ class RuntimeSettings:
     api_svc_base_url: str | None
     api_svc_internal_token: str | None
     api_svc_timeout_seconds: float
+    terminal_delivery_max_in_flight: int
+    terminal_delivery_max_backoff_seconds: float
     cors_origins: tuple[str, ...]
 
     @classmethod
@@ -270,6 +272,12 @@ class RuntimeSettings:
             api_svc_base_url=_optional(env, "RQC_API_SVC_BASE_URL"),
             api_svc_internal_token=_optional(env, "RQC_API_SVC_INTERNAL_TOKEN"),
             api_svc_timeout_seconds=_positive_float(env, "RQC_API_SVC_TIMEOUT_SECONDS", 10.0),
+            terminal_delivery_max_in_flight=_positive_int(
+                env, "RQC_TERMINAL_DELIVERY_MAX_IN_FLIGHT", 4
+            ),
+            terminal_delivery_max_backoff_seconds=_positive_float(
+                env, "RQC_TERMINAL_DELIVERY_MAX_BACKOFF_SECONDS", 60.0
+            ),
             cors_origins=tuple(part.strip() for part in raw_cors.split(",") if part.strip())
             if raw_cors
             else (),
@@ -360,12 +368,11 @@ class RuntimeSettings:
                     "RQC_API_SVC_INTERNAL_TOKEN or RQC_INTERNAL_AUTH_TOKEN is required "
                     "when RQC_ENV=production"
                 )
-        minimum = self.generation_max_in_flight + 2
+        if self.worker_lease_seconds <= self.api_svc_timeout_seconds:
+            raise SettingsError("terminal delivery lease must exceed API timeout")
+        minimum = self.terminal_delivery_max_in_flight + 2
         if self.db_pool_size + self.db_max_overflow < minimum:
-            raise SettingsError(
-                "RQC_DB_POOL_SIZE + RQC_DB_MAX_OVERFLOW must be >= "
-                "RQC_GENERATION_MAX_IN_FLIGHT + 2 for terminal-delivery-worker"
-            )
+            raise SettingsError("terminal delivery requires K + 2 DB connections")
 
     def validate_admin(self) -> None:
         required = (

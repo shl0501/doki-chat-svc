@@ -7,6 +7,7 @@ import logging
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.error import HTTPError, URLError
 
 import pytest
@@ -31,6 +32,7 @@ from relationship_quest_chat.domain.turn_output import (
     TerminalDeliveryStatus,
     TextSegment,
 )
+from relationship_quest_chat.terminal_delivery_worker import __main__ as delivery_main
 from relationship_quest_chat.terminal_delivery_worker.loop import (
     TerminalDeliveryWorker,
     _terminal_delivery_retryable,
@@ -447,7 +449,7 @@ def test_http_client_posts_the_catalog_route_with_internal_token() -> None:
     assert seen["headers"]["x-rqc-internal-token"] == "tok"
     assert seen["timeout"] == 4.5
     assert seen["body"] == terminal_delivery_body(job)
-    assert set(seen["body"]) == {*API_SVC_APPLY_TERMINAL.request_fields, "occurredAt"}
+    assert set(seen["body"]) == set(API_SVC_APPLY_TERMINAL.request_fields)
     assert seen["body"]["userId"] == "42"
     assert seen["body"]["clientMessageId"] == "msg"
     assert seen["body"]["eventId"] == 11
@@ -455,6 +457,15 @@ def test_http_client_posts_the_catalog_route_with_internal_token() -> None:
     assert seen["body"]["executionMode"] == "worker"
     assert seen["body"]["occurredAt"].endswith("+00:00")
     assert seen["body"]["data"] == {"attempt": 1, "turnNo": 2}
+
+
+def test_api_svc_terminal_catalog_declares_success_and_identity_conflict_contracts() -> None:
+    assert "occurredAt" in API_SVC_APPLY_TERMINAL.request_fields
+    assert API_SVC_APPLY_TERMINAL.response_fields == ("outcome",)
+    assert API_SVC_APPLY_TERMINAL.response_outcomes == ("new", "replay", "obsolete")
+    assert API_SVC_APPLY_TERMINAL.error_responses == (
+        (409, "detail.code", "GENERATION_IDENTITY_CONFLICT"),
+    )
 
 
 @pytest.mark.parametrize(
@@ -487,7 +498,12 @@ def test_http_client_rejects_unknown_success_outcome() -> None:
     ("status", "body", "expected_code", "retryable"),
     [
         (404, b"", "UNKNOWN_TURN", False),
-        (409, b'{"detail":{"code":"IDENTITY_CONFLICT"}}', "IDENTITY_CONFLICT", False),
+        (
+            409,
+            b'{"detail":{"code":"GENERATION_IDENTITY_CONFLICT"}}',
+            "GENERATION_IDENTITY_CONFLICT",
+            False,
+        ),
         (401, b"", "AUTHENTICATION_ERROR", False),
         (403, b"", "AUTHENTICATION_ERROR", False),
         (400, b"", "CONTRACT_VIOLATION", False),
@@ -756,3 +772,78 @@ def test_api_svc_settings_are_parsed() -> None:
     assert settings.api_svc_base_url == "http://api:8000"
     assert settings.api_svc_internal_token == "tok"
     assert settings.api_svc_timeout_seconds == 3.5
+
+
+def test_terminal_delivery_has_independent_concurrency_settings() -> None:
+    settings = RuntimeSettings.from_env(
+        {
+            "RQC_TERMINAL_DELIVERY_MAX_IN_FLIGHT": "4",
+            "RQC_TERMINAL_DELIVERY_MAX_BACKOFF_SECONDS": "60",
+        }
+    )
+
+    assert settings.terminal_delivery_max_in_flight == 4
+    assert settings.terminal_delivery_max_backoff_seconds == 60.0
+
+
+def test_terminal_delivery_requires_k_plus_two_database_connections() -> None:
+    settings = RuntimeSettings.from_env(
+        {
+            "RQC_DATABASE_URL": "postgresql+psycopg://rqc:x@db/rqc",
+            "RQC_DB_POOL_SIZE": "4",
+            "RQC_DB_MAX_OVERFLOW": "1",
+            "RQC_INLINE_DB_MAX_CONCURRENCY": "1",
+            "RQC_TERMINAL_DELIVERY_MAX_IN_FLIGHT": "4",
+        }
+    )
+
+    with pytest.raises(SettingsError, match=r"terminal delivery requires K \+ 2 DB connections"):
+        settings.validate_terminal_delivery()
+
+
+def test_terminal_delivery_lease_exceeds_api_timeout() -> None:
+    settings = RuntimeSettings.from_env(
+        {
+            "RQC_DATABASE_URL": "postgresql+psycopg://rqc:x@db/rqc",
+            "RQC_WORKER_LEASE_SECONDS": "5",
+            "RQC_API_SVC_TIMEOUT_SECONDS": "10",
+        }
+    )
+
+    with pytest.raises(SettingsError, match="terminal delivery lease must exceed API timeout"):
+        settings.validate_terminal_delivery()
+
+
+def test_entrypoint_wires_dedicated_delivery_concurrency_and_backoff(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict[str, object] = {}
+
+    class _Worker:
+        def __init__(self, _repo, **kwargs) -> None:
+            captured.update(kwargs)
+
+        async def run_once(self) -> int:
+            return 0
+
+    monkeypatch.setattr(delivery_main, "build_postgres_engine", lambda *_args, **_kwargs: object())
+    monkeypatch.setattr(
+        delivery_main, "PostgresTerminalDeliveryRepository", lambda _engine: object()
+    )
+    monkeypatch.setattr(delivery_main, "HttpTerminalDeliveryClient", lambda **_kwargs: object())
+    monkeypatch.setattr(delivery_main, "TerminalDeliveryWorker", _Worker)
+    settings = RuntimeSettings.from_env(
+        {
+            "RQC_DATABASE_URL": "postgresql+psycopg://rqc:x@db/rqc",
+            "RQC_API_SVC_BASE_URL": "http://api:8000",
+            "RQC_GENERATION_MAX_IN_FLIGHT": "9",
+            "RQC_WORKER_MAX_ATTEMPTS": "17",
+            "RQC_TERMINAL_DELIVERY_MAX_IN_FLIGHT": "4",
+            "RQC_TERMINAL_DELIVERY_MAX_BACKOFF_SECONDS": "60",
+        }
+    )
+
+    assert asyncio.run(delivery_main._run(SimpleNamespace(once=True), settings)) == 0
+    assert captured["max_in_flight"] == 4
+    assert captured["max_backoff_seconds"] == 60.0
+    assert "max_attempts" not in captured
