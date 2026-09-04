@@ -14,7 +14,8 @@ SCRIPT = ROOT / "scripts" / "verify_platform_uid_alignment.py"
 CHARACTER_UIDS = tuple(str(UUID(int=index)) for index in range(1, 6))
 CHAPTER_UIDS = {
     character_uid: tuple(
-        str(UUID(int=100 + character_index * 10 + chapter_number)) for chapter_number in range(1, 4)
+        str(UUID(int=100 + character_index * 10 + chapter_number))
+        for chapter_number in range(1, 5)
     )
     for character_index, character_uid in enumerate(CHARACTER_UIDS, start=1)
 }
@@ -158,19 +159,19 @@ def _set_first_character_chapter_uids(
         chapter["chapterUid"] = chapter_uid
     _write_json(quest_path, quest)
     for row, chapter_uid in zip(
-        seed["tables"]["character_chapter"]["rows"][:3], ledger_uids, strict=True
+        seed["tables"]["character_chapter"]["rows"][:4], ledger_uids, strict=True
     ):
         row[1] = chapter_uid
 
 
-def test_five_aligned_quests_succeed_with_fifteen_chapters(tmp_path: Path) -> None:
+def test_five_aligned_quests_succeed_with_twenty_chapters(tmp_path: Path) -> None:
     pointer_manifest, quest_dir, platform_seed, _ = _fixture(tmp_path)
 
     result = _run(pointer_manifest, quest_dir, platform_seed)
 
     assert result.returncode == 0, result.stderr
     assert "aligned characters: 5" in result.stdout
-    assert "aligned chapters: 15" in result.stdout
+    assert "aligned chapters: 20" in result.stdout
     for character_uid, chapter_uids in CHAPTER_UIDS.items():
         assert f"character {character_uid}" in result.stdout
         assert all(chapter_uid in result.stdout for chapter_uid in chapter_uids)
@@ -206,7 +207,7 @@ def test_missing_platform_chapter_uid_is_distinguished(tmp_path: Path) -> None:
 def test_extra_platform_chapter_uid_is_distinguished(tmp_path: Path) -> None:
     pointer_manifest, quest_dir, platform_seed, seed = _fixture(tmp_path)
     extra_uid = str(UUID(int=999))
-    seed["tables"]["character_chapter"]["rows"].append([99, extra_uid, 1, 4, "alias"])
+    seed["tables"]["character_chapter"]["rows"].append([99, extra_uid, 1, 5, "alias"])
     _rewrite_seed(platform_seed, seed)
 
     result = _run(pointer_manifest, quest_dir, platform_seed)
@@ -218,10 +219,10 @@ def test_extra_platform_chapter_uid_is_distinguished(tmp_path: Path) -> None:
 
 def test_reordered_platform_chapter_uids_are_distinguished(tmp_path: Path) -> None:
     pointer_manifest, quest_dir, platform_seed, seed = _fixture(tmp_path)
-    first_character_rows = seed["tables"]["character_chapter"]["rows"][:3]
-    first_character_rows[0][1], first_character_rows[1][1] = (
-        first_character_rows[1][1],
-        first_character_rows[0][1],
+    first_character_rows = seed["tables"]["character_chapter"]["rows"][:4]
+    first_character_rows[2][1], first_character_rows[3][1] = (
+        first_character_rows[3][1],
+        first_character_rows[2][1],
     )
     _rewrite_seed(platform_seed, seed)
 
@@ -235,15 +236,15 @@ def test_reordered_platform_chapter_uids_are_distinguished(tmp_path: Path) -> No
 @pytest.mark.parametrize(
     ("quest_uids", "ledger_uids", "missing_count", "extra_count"),
     [
-        ((0, 0, 1), (0, 1, 1), 1, 1),
-        ((0, 0, 0), (0, 1, 1), 2, 2),
+        ((0, 0, 1, 3), (0, 1, 1, 3), 1, 1),
+        ((0, 0, 0, 3), (0, 1, 1, 3), 2, 2),
     ],
     ids=["one-occurrence-delta", "two-occurrence-delta"],
 )
 def test_chapter_uid_multiplicity_mismatch_is_missing_and_extra_not_reordered(
     tmp_path: Path,
-    quest_uids: tuple[int, int, int],
-    ledger_uids: tuple[int, int, int],
+    quest_uids: tuple[int, ...],
+    ledger_uids: tuple[int, ...],
     missing_count: int,
     extra_count: int,
 ) -> None:
@@ -382,15 +383,12 @@ def test_non_v4_active_quest_is_distinguished(tmp_path: Path) -> None:
     assert "character-quest-v3" in result.stderr
 
 
-def test_active_quest_must_have_exactly_three_chapters(tmp_path: Path) -> None:
+def test_active_quest_with_only_three_chapters_is_rejected(tmp_path: Path) -> None:
     pointer_manifest, quest_dir, platform_seed, seed = _fixture(tmp_path)
     quest_path = quest_dir / "character-1-quest-v4.json"
     quest = json.loads(quest_path.read_text(encoding="utf-8"))
     removed_uid = quest["chapters"].pop()["chapterUid"]
     _write_json(quest_path, quest)
-    seed["tables"]["character_chapter"]["rows"] = [
-        row for row in seed["tables"]["character_chapter"]["rows"] if row[1] != removed_uid
-    ]
     _rewrite_seed(platform_seed, seed)
 
     result = _run(pointer_manifest, quest_dir, platform_seed)
@@ -398,6 +396,7 @@ def test_active_quest_must_have_exactly_three_chapters(tmp_path: Path) -> None:
     assert result.returncode != 0
     assert "ACTIVE_QUEST_CHAPTER_COUNT" in result.stderr
     assert CHARACTER_UIDS[0] in result.stderr
+    assert removed_uid in result.stderr
 
 
 def test_extra_ledger_only_character_is_allowed_but_not_chat_ready(tmp_path: Path) -> None:
@@ -417,7 +416,7 @@ def test_extra_ledger_only_character_is_allowed_but_not_chat_ready(tmp_path: Pat
 def test_slug_metadata_does_not_affect_alignment(tmp_path: Path, slug: str | None) -> None:
     pointer_manifest, quest_dir, platform_seed, seed = _fixture(tmp_path)
     seed["tables"]["character"]["rows"][0][1] = slug
-    for row in seed["tables"]["character_chapter"]["rows"][:3]:
+    for row in seed["tables"]["character_chapter"]["rows"][:4]:
         row[4] = slug
     quest_path = quest_dir / "character-1-quest-v4.json"
     quest = json.loads(quest_path.read_text(encoding="utf-8"))

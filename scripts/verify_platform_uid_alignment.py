@@ -10,7 +10,7 @@ from typing import Any
 from uuid import UUID
 
 EXPECTED_ACTIVE_QUESTS = 5
-EXPECTED_CHAPTERS_PER_QUEST = 3
+EXPECTED_CHAPTERS_PER_QUEST = 4
 QUEST_SCHEMA_VERSION = "character-quest-v4"
 
 
