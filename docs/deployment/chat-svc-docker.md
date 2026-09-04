@@ -84,6 +84,10 @@ DB·롤·비밀번호를 만들면서 `.env` 키와 같은 SSM 경로(`env/chat-
 - turn-result-delivery-worker DB 풀:
   `RQC_DB_POOL_SIZE + RQC_DB_MAX_OVERFLOW ≥ RQC_TERMINAL_DELIVERY_MAX_IN_FLIGHT + 2`
   (기본 K=4). API timeout보다 lease가 길어야 하며 최대 retry backoff 기본/상한은 60초다
+- turn-result-delivery-worker는 outbox를 api-svc로 밀 뿐 provider를 호출하지 않는다. DB와
+  api-svc 주소·토큰만 요구하며, `--check`도 provider credential을 요구하지 않는다
+  (`check_worker_dependencies(..., require_provider_credentials=False)`) — 자격을 요구하는 쪽은
+  그 자격을 쓰는 워커뿐이다
 
 private Admin control plane은 runtime 환경 anchor를 공유하지 않는다. 별도
 `RQC_ADMIN_DATABASE_URL`, `RQC_CONTENT_DATABASE_URL`, `RQC_ADMIN_AUTH_TOKEN`, 필수 비공백이며

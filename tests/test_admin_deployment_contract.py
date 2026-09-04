@@ -26,7 +26,12 @@ def _services() -> dict[str, dict[str, object]]:
     return document["services"]
 
 
-def test_workers_are_profileless_drain_roles_while_api_keeps_its_profile() -> None:
+def test_every_long_running_role_owns_a_drain_strategy_and_its_own_env_profile() -> None:
+    """역할마다 자기 SSM profile 을 갖는다 — 그 네임스페이스가 곧 실행 역할의 IAM 경계다.
+
+    워커에 API profile 을 주면 admin·migration DB 비밀번호와 남의 provider 키까지 열린다.
+    """
+
     document = yaml.safe_load(ROLES.read_text(encoding="utf-8"))
     roles = {role["name"]: role for role in document["roles"]}
 
@@ -35,6 +40,8 @@ def test_workers_are_profileless_drain_roles_while_api_keeps_its_profile() -> No
         "command": ["relationship-quest-turn-result-delivery-worker"],
         "check": ["relationship-quest-turn-result-delivery-worker", "--check"],
         "stop_timeout": 90,
+        "env_profile": "chat-svc-turn-result-delivery",
+        "environment": {"RQC_API_SVC_BASE_URL": "${infra.endpoints.api}"},
         "replace": "drain",
         "required": True,
     }
@@ -43,12 +50,45 @@ def test_workers_are_profileless_drain_roles_while_api_keeps_its_profile() -> No
         "command": ["relationship-quest-assessment-worker"],
         "check": ["relationship-quest-assessment-worker", "--check"],
         "stop_timeout": 90,
+        "env_profile": "chat-svc-assessment",
+        "environment": {"RQC_WORKER_LEASE_SECONDS": "300"},
         "replace": "drain",
     }
     assert roles["api"]["env_profile"] == "chat-svc"
     assert roles["admin-api"]["env_profile"] == "chat-svc-admin"
     assert "generation-worker" not in roles
-    assert roles["api"]["environment"] == {"GENERATION_EXECUTION_MODE": "inline"}
+    assert roles["api"]["environment"] == {
+        "GENERATION_EXECUTION_MODE": "inline",
+        "RQC_TTS_BASE_URL": "${infra.endpoints.voice}",
+    }
+    # profile 이 네 역할 모두 서로 다르다 — 하나라도 겹치면 그 경계가 무의미해진다
+    profiles = [role["env_profile"] for role in document["roles"]]
+    assert len(set(profiles)) == len(profiles)
+
+
+def test_role_environment_never_shadows_a_key_its_profile_already_owns() -> None:
+    """CD 렌더러의 충돌 가드를 앱 쪽에서 미리 잡는다 — 거기서 걸리면 배포가 통째로 죽는다.
+
+    profile 이 소유하는 키(.env 레포 + provision-db)를 역할 environment 에 다시 적으면
+    같은 이름이 secrets 와 environment 양쪽에 실려 렌더링이 중단된다.
+    """
+
+    document = yaml.safe_load(ROLES.read_text(encoding="utf-8"))
+    profile_owned = {
+        "RQC_ENV",
+        "RQC_AUTH_MODE",
+        "RQC_TEXT_ONLY_BETA",
+        "RQC_INTERNAL_AUTH_TOKEN",
+        "RQC_API_SVC_INTERNAL_TOKEN",
+        "RQC_TTS_INTERNAL_TOKEN",
+        "RQC_TTS_DISPATCH_MODE",
+        "GEMINI_API_KEY",
+        "OPENAI_API_KEY",
+    }
+    for role in document["roles"]:
+        declared = set(role.get("environment", {}))
+        assert not declared & profile_owned, role["name"]
+        assert not any(key.startswith("CHAT_DB_") for key in declared), role["name"]
 
 
 def test_admin_api_uses_the_hardened_image_and_private_port_only() -> None:

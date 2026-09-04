@@ -179,7 +179,7 @@ turn-result-delivery worker, migrate, Admin grant, content)은 항상 같은 ima
    두 `run_task_and_wait`가 각각 task 종료와 container exit code 0을 확인해야 다음 gate로
    진행한다. 두 번째 RunTask는 실제 DB가 `0003_ordered_terminal_delivery` head인지 검증한다.
 5. 같은 digest를 `chat_image_digest`로 전달해 infra를 apply한다. 이 단계에서 private
-   `api.<internal-zone>:8000`, internal token wiring과
+   `api.<internal-zone>:8000` 주소표(SSM `infra/endpoints`)와
    `chat-turn-result-delivery` ECS service가 desired 0으로 함께 생겨야 한다. 7단계 검증 전에는
    worker task를 기동하지 않는다.
 6. Terraform output을 deployments inventory에 sync한다. required
@@ -191,16 +191,18 @@ turn-result-delivery worker, migrate, Admin grant, content)은 항상 같은 ima
    보호하지만, 초기 도입/cutover에서 구 claim SQL과의 rolling 공존을 허용하는 근거가 아니다.
    production에서 별도 generation role을 기동하지 않는다.
 
-   두 worker는 CD `.env` profile을 사용하지 않는다. 배포 직전 다음 hard gate로
-   `replace: drain`과 `env_profile` 부재를 함께 검증한다.
+   두 worker는 **각자의** `.env` profile을 쓴다 — 그 SSM 네임스페이스가 곧 그 worker 실행
+   역할의 IAM 경계다. API profile(`chat-svc`)을 공유하면 admin·migration DB 비밀번호와 남의
+   provider 키까지 열린다. 배포 직전 다음 hard gate로 `replace: drain`과 자기 profile을 함께
+   검증한다.
 
    ```bash
    set -euo pipefail
    for worker_role in assessment-worker turn-result-delivery-worker; do
-     WORKER_ROLE="$worker_role" yq -e \
-       '.deploy.roles | any_c(.name == strenv(WORKER_ROLE) and .replace == "drain" and .env_profile == null)' \
+     WORKER_ROLE="$worker_role" WORKER_PROFILE="chat-svc-${worker_role%-worker}" yq -e \
+       '.deploy.roles | any_c(.name == strenv(WORKER_ROLE) and .replace == "drain" and .env_profile == strenv(WORKER_PROFILE))' \
        "deployments/$ENVIRONMENT/chat-svc.yaml" >/dev/null \
-       || die "worker가 profileless drain 계약과 다르다: $worker_role"
+       || die "worker가 자기 profile의 drain 계약과 다르다: $worker_role"
    done
    ```
 8. 아래 queue 상태, oldest unresolved age, obsolete 수, delivery latency와 lease recovery를
