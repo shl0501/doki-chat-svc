@@ -40,7 +40,7 @@ relationship-quest-turn-result-delivery-worker  →  POST {RQC_API_SVC_BASE_URL}
 
 | Service | Operation | Method | Path | Request | Response | Wired |
 |---|---|---|---|---|---|---|
-| tts-svc | deliver_utterance | POST | `/api/v1/tts/delivery/clients/{client_id}/utterances` | `{ "text", "voice_id", "trace", "idempotency_key" }` | `202` / any 2xx (body ignored) | yes |
+| tts-svc | deliver_utterance | POST | `/api/v1/tts/delivery/clients/{client_id}/utterances` | `{ "text", "voice_id", "trace", "idempotency_key" }` | `202` / any 2xx; body `{ "utterance_id" }` read when present (advisory) | yes |
 | vod-svc | render | POST | `/v1/render` | `{ "history", "text" }` | `{ "videoUrl" }` | yes |
 | api-svc | apply_terminal | POST | `/internal/chat-stream/turns/terminal` | `{ "userId", "clientMessageId", "generationJobId", "runId", "turnNo", "generationAttempt", "executionMode", "eventId", "eventType", optional "occurredAt", "data" }` | `{ "outcome": "new" \| "replay" \| "obsolete" }`; structured `409` with `detail.code` = `GENERATION_IDENTITY_CONFLICT` | yes |
 
@@ -108,10 +108,29 @@ Content-Type: application/json
   the request; sending `profile_id` is a `400`. A run with no pinned set never
   calls out — the adapter fails the
   attempt locally, i.e. caption fallback until the platform maps the character.
-- Response: **`202` = accepted** (chat-svc treats any 2xx the same). The body
-  (`utterance_id`, `session_id`, `asset_id`, …) is drained and ignored. No audio URL
-  comes back; audio reaches the app through the gateway, and the file voice-service
-  keeps (S3) is its own concern.
+- Response: **`202` = accepted** (chat-svc treats any 2xx the same). If the body
+  is JSON (`Content-Type: application/json`, at most 64 KiB) and carries a non-empty
+  string `"utterance_id"` — voice-service's issued delivery id, e.g. `u_…` or
+  `script_…` — `audioRef` is `tts:<utterance_id>`. Otherwise (missing, unparseable,
+  truncated or oversized body, older voice-service, a read error after the status
+  line) it is `tts:<idempotency_key>`, which voice-service resolves through its
+  lookup by idempotency key. **The body never turns an accepted request into a
+  failure.** Other fields (`session_id`, `cue_id`, `asset_id`, `lines`, …) are
+  ignored. No audio URL comes back; audio reaches the app through the gateway, and
+  the file voice-service keeps (S3) is its own concern — it is reachable later via
+  voice-service's `GET /api/v1/tts/deliveries/:utterance_id` or
+  `GET /api/v1/tts/deliveries?idempotency_key=…`.
+- `audioRef` vocabulary, for whoever reads `audio.audioRef` / `output_ready.audioRefs`:
+
+  | value | meaning | how to resolve |
+  |---|---|---|
+  | `null` | caption-only fallback (no call, or one failed attempt) | nothing to play |
+  | `tts:rqc:…` | idempotency-key form (`rqc:{runId}:{turnNo}:{seq}:{hash}`) | voice-service `GET /tts/deliveries?idempotency_key=<value without tts:>` |
+  | `tts:<anything else>` | voice-service issued `utterance_id` | voice-service `GET /tts/deliveries/<value without tts:>` |
+
+  Reader rule: strip `tts:`; if what remains starts with `rqc:` it is a key,
+  otherwise it is an issued id. Rows written before this change all hold the
+  key form.
 - `idempotency_key` = `rqc:{runId}:{turnNo|final}:{seq}:{sha256(text)[:12]}`.
   This path is at-least-once (worker crash → reclaim → same sentence resent), so
   the receiving side must dedupe on this key — voice-service echoes it verbatim on
@@ -126,8 +145,8 @@ Content-Type: application/json
   `409` (that line's utterance queue is full, cap 8), `503` (no Fish key). All of
   them, plus timeout and connection failure, are **one failed attempt**: the turn
   still commits and that sentence's SSE `audio.audioRef` is `null` (caption-only
-  fallback). On acceptance `audioRef` is the opaque `tts:<idempotency_key>` marker
-  — not a URL.
+  fallback). On acceptance `audioRef` is the opaque accepted-utterance marker
+  (`tts:<utterance_id>`, or `tts:<idempotency_key>` as fallback) — not a URL.
 - **Neither caller retries a dispatch: one attempt per sentence.** A voice cue is
   worthless once the caption is already on screen, and the worker's chain is serial,
   so retrying would multiply one hung request by the sentence count and hold back
@@ -139,8 +158,8 @@ Content-Type: application/json
   `audioRef` for that turn is `null`.
 - In `utterance` mode the SSE contract keeps its per-sentence shape: every
   sentence's `audio` event and every `output_ready.audioRefs` item carries the
-  **same** `tts:<idempotency_key>` of the one accepted request, or all are `null`
-  when it failed.
+  **same** marker of the one accepted request (`tts:<utterance_id>` or the
+  `tts:<idempotency_key>` fallback), or all are `null` when it failed.
 
 **`client_id` is a bearer-like capability.** chat-svc forwards it verbatim from the
 app's `ttsClientId` and holds no user→channel mapping, so it cannot check that the

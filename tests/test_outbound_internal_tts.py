@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+from email.message import Message
+from http.client import IncompleteRead
 from urllib.error import HTTPError
 from uuid import UUID
 
@@ -21,11 +23,27 @@ from relationship_quest_chat.ports.turn_output import TtsUtterance, VoiceChannel
 
 
 class _Response:
-    def __init__(self, payload: object) -> None:
-        self._raw = json.dumps(payload).encode()
+    """Stand-in for `http.client.HTTPResponse`: `headers` message + `read(amt)`."""
 
-    def read(self) -> bytes:
-        return self._raw
+    def __init__(
+        self,
+        payload: object = None,
+        *,
+        raw: bytes | None = None,
+        content_type: str = "application/json",
+        read_error: Exception | None = None,
+    ) -> None:
+        self._raw = raw if raw is not None else json.dumps(payload).encode()
+        self._read_error = read_error
+        self.headers = Message()
+        self.headers["Content-Type"] = content_type
+        self.read_amounts: list[int | None] = []
+
+    def read(self, amt: int | None = None) -> bytes:
+        self.read_amounts.append(amt)
+        if self._read_error is not None:
+            raise self._read_error
+        return self._raw if amt is None else self._raw[:amt]
 
     def __enter__(self) -> _Response:
         return self
@@ -74,7 +92,8 @@ def test_outbound_catalog_names_the_voice_service_utterance_delivery_route() -> 
         "trace",
         "idempotency_key",
     )
-    assert TTS_DELIVER_UTTERANCE.response_fields == ()
+    # The 2xx body may carry voice-service's issued id; it is advisory, never a gate.
+    assert TTS_DELIVER_UTTERANCE.response_fields == ("utterance_id",)
     assert TTS_DELIVER_UTTERANCE in OUTBOUND_INTERNAL_APIS
     for absent in ("emotion", "profile_id", "clientId", "runId", "turnNo", "seq"):
         assert absent not in TTS_DELIVER_UTTERANCE.request_fields
@@ -102,7 +121,7 @@ def test_http_tts_posts_the_utterance_to_the_channel_route_and_treats_2xx_as_acc
         seen["authorization"] = request.get_header("Authorization")
         seen["legacy_header"] = request.get_header("X-rqc-internal-token")
         seen["content_type"] = request.get_header("Content-type")
-        return _Response({"utterance_id": "u_1", "client_id": "cl_ab12cd"})  # 202 body ignored
+        return _Response({"utterance_id": "u_1", "client_id": "cl_ab12cd"})
 
     client = HttpTtsClient(
         base_url="http://tts-svc:8787/",
@@ -113,7 +132,8 @@ def test_http_tts_posts_the_utterance_to_the_channel_route_and_treats_2xx_as_acc
     utterance = _utterance()
     result = client.speak(utterance)
 
-    assert result.audio_ref == f"tts:{utterance.idempotency_key}"
+    # voice-service's issued id wins over the key form when the 202 body carries it.
+    assert result.audio_ref == "tts:u_1"
     assert seen == {
         "url": "http://tts-svc:8787/api/v1/tts/delivery/clients/cl_ab12cd/utterances",
         "method": "POST",
@@ -135,6 +155,74 @@ def test_http_tts_posts_the_utterance_to_the_channel_route_and_treats_2xx_as_acc
         "legacy_header": None,
         "content_type": "application/json",
     }
+
+
+def _client(opener) -> HttpTtsClient:
+    return HttpTtsClient(base_url="http://tts-svc:8787", api_token="svc-secret", opener=opener)
+
+
+@pytest.mark.parametrize("issued", ["script_6f1c0a2e-1b1a-4d2e-9f00-0123456789ab", "u_ab12cd34_7"])
+def test_http_tts_prefers_the_voice_service_issued_id_as_the_audio_ref(issued: str) -> None:
+    client = _client(lambda request, timeout: _Response({"utterance_id": issued, "cue_id": "c1"}))
+    result = client.speak(_utterance())
+    assert result.audio_ref == f"tts:{issued}"
+    assert not result.audio_ref.startswith("tts:rqc:")
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {},
+        None,
+        [],
+        "u_1",
+        {"utterance_id": ""},
+        {"utterance_id": "   "},
+        {"utterance_id": 7},
+        {"utterance_id": None},
+        {"utterance_id": "u 1"},
+        {"utterance_id": "x" * 129},
+        {"script_id": "script_1"},
+    ],
+)
+def test_http_tts_falls_back_to_the_idempotency_key_when_the_body_has_no_usable_id(
+    payload: object,
+) -> None:
+    client = _client(lambda request, timeout: _Response(payload))
+    utterance = _utterance()
+    assert client.speak(utterance).audio_ref == f"tts:{utterance.idempotency_key}"
+
+
+@pytest.mark.parametrize(
+    ("raw", "content_type"),
+    [
+        (b"accepted", "application/json"),
+        (b'{"utterance_id": "u_', "application/json"),
+        (b"\xff\xfe", "application/json"),
+        (b'{"utterance_id": "u_1"}', "text/plain"),
+        (b"", "application/json"),
+    ],
+)
+def test_http_tts_falls_back_when_the_body_is_not_json(raw: bytes, content_type: str) -> None:
+    client = _client(lambda request, timeout: _Response(raw=raw, content_type=content_type))
+    utterance = _utterance()
+    assert client.speak(utterance).audio_ref == f"tts:{utterance.idempotency_key}"
+
+
+def test_http_tts_falls_back_when_the_body_is_oversized_and_caps_the_read() -> None:
+    padded = json.dumps({"utterance_id": "u_1", "pad": "x" * 70_000}).encode()
+    response = _Response(raw=padded)
+    client = _client(lambda request, timeout: response)
+    utterance = _utterance()
+    assert client.speak(utterance).audio_ref == f"tts:{utterance.idempotency_key}"
+    # The body is read with a numeric cap, never slurped whole.
+    assert response.read_amounts and all(isinstance(amt, int) for amt in response.read_amounts)
+
+
+def test_http_tts_still_accepts_when_reading_the_body_fails() -> None:
+    client = _client(lambda request, timeout: _Response(read_error=IncompleteRead(b"")))
+    utterance = _utterance()
+    assert client.speak(utterance).audio_ref == f"tts:{utterance.idempotency_key}"
 
 
 def test_http_tts_carries_the_idempotency_key_as_the_request_id() -> None:
@@ -336,6 +424,10 @@ def test_outbound_doc_matches_the_code_catalog() -> None:
     assert TTS_DELIVER_UTTERANCE.path in text
     for field in TTS_DELIVER_UTTERANCE.request_fields:
         assert f'"{field}"' in text
+    for field in TTS_DELIVER_UTTERANCE.response_fields:
+        assert f'"{field}"' in text
+    # Both audioRef forms and the reader rule that tells them apart are documented.
+    assert "tts:<utterance_id>" in text and "tts:<idempotency_key>" in text
     assert "/v1/synthesize" not in text
     assert "Authorization: Bearer" in text
     assert "audioUrl" not in text

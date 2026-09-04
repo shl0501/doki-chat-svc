@@ -1,11 +1,16 @@
 """TTS adapters: local stub or outbound HTTP using the internal catalog.
 
-tts-svc (voice-service, `server/docs/contract/v1.md`) does not return audio. It
-accepts text for the app's voice channel — the gateway line attached under
-`client_id` — and streams it there; chat-svc only learns "accepted" (202 / any
-2xx). The returned `audio_ref` is the opaque `tts:<idempotencyKey>` marker the
-SSE `audio` event carries. Whether one request carries a sentence or the whole
-line is the caller's `TtsDispatchMode`; this adapter is the same either way.
+tts-svc (voice-service, `server/docs/contract/product-api-v1.md`) does not return
+audio. It accepts text for the app's voice channel — the gateway line attached
+under `client_id` — and streams it there; chat-svc only learns "accepted" (202 /
+any 2xx). The returned `audio_ref` is the opaque `tts:<...>` marker the SSE
+`audio` event carries: `tts:<utterance_id>` when the 2xx body carries
+voice-service's issued id (the key that resolves its delivery ledger directly),
+otherwise `tts:<idempotencyKey>` (voice-service also indexes that key, so a lost
+or older-shaped body still leaves a resolvable marker). The body is advisory —
+it never turns an accepted request into a failure. Whether one request carries a
+sentence or the whole line is the caller's `TtsDispatchMode`; this adapter is
+the same either way.
 """
 
 from __future__ import annotations
@@ -29,8 +34,45 @@ class TtsHttpError(RuntimeError):
         self.retryable = retryable
 
 
-def _accepted(utterance: TtsUtterance) -> AudioResult:
-    return AudioResult(f"tts:{utterance.idempotency_key}")
+# The 202 body is small (ids, classifier summary, a few lines); anything past this is
+# not the contract we read. Reading it capped also bounds a misbehaving upstream.
+_MAX_ACCEPT_BODY_BYTES = 64 * 1024
+_MAX_UTTERANCE_ID_CHARS = 128
+
+
+def _accepted(utterance: TtsUtterance, issued_id: str | None = None) -> AudioResult:
+    return AudioResult(f"tts:{issued_id or utterance.idempotency_key}")
+
+
+def _issued_utterance_id(response) -> str | None:
+    """voice-service's `utterance_id` from a 2xx body, or None. Never raises.
+
+    Acceptance was decided by the status line; the body only upgrades the marker.
+    So every way the body can be wrong (not JSON, truncated, oversized, read error,
+    missing or malformed id) collapses to None and the key form is used instead.
+    """
+    try:
+        headers = getattr(response, "headers", None)
+        content_type = headers.get_content_type() if headers is not None else ""
+        if content_type != "application/json" and not content_type.endswith("+json"):
+            return None
+        raw = response.read(_MAX_ACCEPT_BODY_BYTES + 1)
+        if not raw or len(raw) > _MAX_ACCEPT_BODY_BYTES:
+            return None
+        try:
+            parsed = json.loads(raw)
+        except ValueError:
+            return None
+        if not isinstance(parsed, dict):
+            return None
+        value = parsed.get("utterance_id")
+        if not isinstance(value, str) or not value or len(value) > _MAX_UTTERANCE_ID_CHARS:
+            return None
+        if any(char.isspace() for char in value):
+            return None
+        return value
+    except Exception:  # noqa: BLE001 — advisory read; acceptance already stands
+        return None
 
 
 class LocalTtsClient:
@@ -107,7 +149,8 @@ class HttpTtsClient:
             request.add_header("Authorization", f"Bearer {self._api_token}")
         try:
             with self._opener(request, timeout=self._timeout_seconds) as response:
-                response.read()  # drain; any 2xx is acceptance, body is not a contract
+                # any 2xx is acceptance; the body may carry voice-service's issued id
+                issued = _issued_utterance_id(response)
         except HTTPError as exc:
             # 400 bad input · 404 no gateway attached for client_id · 409 line queue full.
             # All one failed attempt for the caller (caption fallback); the code is kept
@@ -119,7 +162,7 @@ class HttpTtsClient:
             ) from exc
         except URLError as exc:
             raise TtsHttpError("tts-svc speak is unreachable", retryable=True) from exc
-        return _accepted(utterance)
+        return _accepted(utterance, issued)
 
 
 def tts_client_for(
