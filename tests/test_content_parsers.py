@@ -232,7 +232,7 @@ def test_active_chapter_definitions_omit_retired_runtime_fields() -> None:
                 checked += 1
 
     assert checked == 15
-    assert free_chat == 1
+    assert free_chat == 5
 
 
 def test_chapter_definition_legacy_turn_limit_is_ignored() -> None:

@@ -75,6 +75,8 @@ class PdfCharacter:
     occupation: str
     chapter_ids: tuple[str, str, str]
     chapter_uids: tuple[UUID, UUID, UUID]
+    quest_revision: str
+    free_chat_uid: UUID | None = None
     entry_stages: tuple[Stage, Stage, Stage] = ENTRY_STAGES
     target_stages: tuple[Stage, Stage, Stage] = TARGET_STAGES
 
@@ -84,7 +86,7 @@ PDF_CHARACTERS: tuple[PdfCharacter, ...] = (
         character_uid=UUID("c6fca6ba-406f-4ec2-a3dd-9677f7215dfe"),
         character_id="lee-seoyeon",
         display_name="이서연",
-        persona_revision="lee-seoyeon-r6",
+        persona_revision="lee-seoyeon-r7",
         age=27,
         occupation="서울의 작은 출판 브랜드에서 일하는 편집 디자이너",
         chapter_ids=(
@@ -97,12 +99,14 @@ PDF_CHARACTERS: tuple[PdfCharacter, ...] = (
             UUID("4b0be885-922a-406c-9f66-31a048155c93"),
             UUID("d0a2c19d-3ea5-4d37-9f7a-0fcea8a37ac5"),
         ),
+        quest_revision="lee-seoyeon-quest-v11",
+        free_chat_uid=UUID("0a7c5ad6-a7a4-42aa-b1a7-f582ee0d6afa"),
     ),
     PdfCharacter(
         character_uid=UUID("481c1c0e-d1c8-46c1-bd9c-823660c1e39a"),
         character_id="lee-haeun",
         display_name="이하은",
-        persona_revision="lee-haeun-r2",
+        persona_revision="lee-haeun-r3",
         age=26,
         occupation="독립서점 매입·진열 담당자",
         chapter_ids=(
@@ -115,12 +119,14 @@ PDF_CHARACTERS: tuple[PdfCharacter, ...] = (
             UUID("6eb9ae63-edb9-474f-98ce-53157c52098c"),
             UUID("d6d0bf24-001e-4b74-9990-a1307f684c57"),
         ),
+        quest_revision="lee-haeun-quest-v12",
+        free_chat_uid=UUID("ca9ccf9d-bdf1-428c-b010-9bf2728c06ba"),
     ),
     PdfCharacter(
         character_uid=UUID("b505a441-2f48-4616-9c87-d6a16589d7b5"),
         character_id="han-somin",
         display_name="한소민",
-        persona_revision="han-somin-r2",
+        persona_revision="han-somin-r3",
         age=27,
         occupation="인디 밴드 키보디스트 겸 프리랜서 세션 연주자",
         chapter_ids=(
@@ -133,6 +139,8 @@ PDF_CHARACTERS: tuple[PdfCharacter, ...] = (
             UUID("e9558ae6-4120-4e5c-a683-9d578d428cf6"),
             UUID("75a6e87b-601b-4a5b-90bc-4dd8e71dd9d1"),
         ),
+        quest_revision="han-somin-quest-v12",
+        free_chat_uid=UUID("754c4f04-d557-4b10-a025-9550766b57e7"),
     ),
     PdfCharacter(
         character_uid=UUID("79a8a81a-aa02-4a97-b4de-36e37bd923ae"),
@@ -151,12 +159,14 @@ PDF_CHARACTERS: tuple[PdfCharacter, ...] = (
             UUID("e91b589c-5f3a-47eb-a5f7-1cb27fc5ffe1"),
             UUID("63d777c8-a83c-430f-b58b-8dd2911e3c4a"),
         ),
+        quest_revision="park-sera-quest-v15",
+        free_chat_uid=UUID("a7c0f1e2-5d3b-4c9e-9f21-7b6e2d4c8a10"),
     ),
     PdfCharacter(
         character_uid=UUID("d52fae6c-e439-4b47-beb7-8c00485be58f"),
         character_id="seo-jian",
         display_name="서지안",
-        persona_revision="seo-jian-r3",
+        persona_revision="seo-jian-r4",
         age=23,
         occupation="문헌정보학과 4학년",
         chapter_ids=(
@@ -169,6 +179,8 @@ PDF_CHARACTERS: tuple[PdfCharacter, ...] = (
             UUID("a680cd90-ccf9-4e4e-9001-be0b2a9c95b3"),
             UUID("290a798c-aa11-4d8b-815f-a69594e25f01"),
         ),
+        quest_revision="seo-jian-quest-v12",
+        free_chat_uid=UUID("9780c8c6-9beb-4ed8-af13-1bc067105012"),
     ),
 )
 
@@ -220,6 +232,7 @@ def test_pdf_character_pack_has_three_evidence_only_chapters(character: PdfChara
     """
 
     quest = _quest(character)
+    assert quest.quest_revision == character.quest_revision
     assert quest.persona_revision == character.persona_revision
     # 증거 기반 메인 챕터는 언제나 앞의 3개다. 그 뒤에 붙을 수 있는 FREE_CHAT 통화
     # 챕터는 게이트가 없어 이 팩의 정산 규칙 대상이 아니다.
@@ -271,7 +284,7 @@ def test_pdf_pack_text_carries_no_donor_only_copy(character: PdfCharacter) -> No
     # quest 자체도 검사 대상이다 — `display.tagline`이 donor 소재를 그대로 물려받기
     # 가장 쉬운 자리이고(예: "뮤지컬을 좋아하는 북 디자이너"), 카탈로그에 그대로 노출된다.
     documents.append((quest.quest_revision, _raw_text("quest", quest.quest_revision)))
-    for binding in quest.chapters:
+    for binding in quest.chapters[:3]:
         assert binding.chapter_revision is not None, binding.chapter_uid
         documents.append(
             (binding.chapter_revision, _raw_text("chapter_definition", binding.chapter_revision))
@@ -313,6 +326,56 @@ def test_pdf_five_character_tree_passes_every_cross_reference_rule() -> None:
             seen_chapter_uids.add(binding.chapter_uid)
 
 
+@pytest.mark.parametrize("character", PDF_CHARACTERS, ids=_ids)
+def test_every_active_character_has_one_dating_free_chat(character: PdfCharacter) -> None:
+    quest = _quest(character)
+    assert len(quest.chapters) == 4
+    assert quest.chapters[-1].chapter_uid == character.free_chat_uid
+
+    content = resolve_quest_chapter(SOURCE, quest, character.free_chat_uid)
+    assert content.definition.mode is ChapterMode.FREE_CHAT
+    assert content.contract.entry_stage is Stage.DATING
+    assert content.contract.turn_limit is None
+    assert len(content.background_assets) == 3
+    assert content.prompt_bundle.assessment is None
+    assert content.prompt_bundle.final_dialogue is None
+    for assets in content.background_assets.values():
+        assert assets.relationship_canon == ()
+        assert "통화" in assets.scene_facts[0]
+
+
+@pytest.mark.parametrize(
+    "character",
+    tuple(character for character in PDF_CHARACTERS if character.character_id != "park-sera"),
+    ids=_ids,
+)
+def test_active_main_chapters_follow_the_r5_authoring_contract(character: PdfCharacter) -> None:
+    quest = _quest(character)
+    persona = resolve_persona_v5(SOURCE, quest.persona_revision)
+    assert "핵심 긴장" in persona.core_psyche.self_stories[0]
+    assert "관계 단계와 무관하게 유지" in persona.expression.voice[0]
+
+    for loop in persona.relationship_behavior.loops:
+        assert "감정" in loop.appraisal
+        assert "flipConditions" in loop.trigger
+        assert "감정" in loop.flip_conditions
+
+    for binding in quest.chapters[:3]:
+        content = resolve_quest_chapter(SOURCE, quest, binding.chapter_uid)
+        profile = resolve_relationship_profile(SOURCE, binding.profile_revision)
+        assert "현재" in profile.entry_posture[0]
+        assert "순서" in profile.disclosure_ceiling
+        assert "직후" in profile.disclosure_ceiling
+        assert "120~250자" in content.prompt_bundle.dialogue.contract
+        assert "400자" in content.prompt_bundle.dialogue.contract
+        assert "주된 반응 하나" in content.prompt_bundle.dialogue.contract
+        assert content.prompt_bundle.assessment is not None
+        assessor = content.prompt_bundle.assessment.contract
+        assert "[REASON_CODE_SPLIT]" in assessor
+        assert "공통 정의보다 우선" in assessor
+        assert "긍정" in assessor and "부정" in assessor
+
+
 def test_active_seo_jian_dialogue_prompt_has_a_bounded_single_beat_turn() -> None:
     """서지안의 결함 표현이 한 턴의 장문 독백으로 번지지 않아야 한다.
 
@@ -322,11 +385,11 @@ def test_active_seo_jian_dialogue_prompt_has_a_bounded_single_beat_turn() -> Non
     """
 
     quest = _quest(PDF_CHARACTERS[4])
-    assert quest.quest_revision == "seo-jian-quest-v11"
-    assert quest.persona_revision == "seo-jian-r3"
+    assert quest.quest_revision == "seo-jian-quest-v12"
+    assert quest.persona_revision == "seo-jian-r4"
 
     persona = resolve_persona_v5(SOURCE, quest.persona_revision)
-    for binding in quest.chapters:
+    for binding in quest.chapters[:3]:
         content = resolve_quest_chapter(SOURCE, quest, binding.chapter_uid)
         compiler = SplitPromptCompiler(
             writer_register=content.prompt_bundle.writer_register,
@@ -353,10 +416,10 @@ def test_active_seo_jian_dialogue_prompt_has_a_bounded_single_beat_turn() -> Non
         )
         wire = "\n".join(message.content for message in compiled.messages)
 
-        assert content.prompt_bundle.dialogue.prompt_version.endswith("-r4")
-        assert "1~3문장" in wire
-        assert "180~300자" in wire
-        assert "500자" in wire
+        assert content.prompt_bundle.dialogue.prompt_version.endswith("-r5")
+        assert "1~4문장" in wire
+        assert "120~250자" in wire
+        assert "400자" in wire
         assert "주된 반응 하나와 구체적인 사실·경험·선택 하나" in wire
         assert "직전 턴에서 이미 말한 실수·불안·수습 설명을 다시 요약하지 않는다" in wire
         assert "여러 문장으로 번지는 변화를 보인다" not in wire
@@ -428,7 +491,7 @@ def test_active_speech_levels_follow_chapter_defaults() -> None:
         if character.character_id == "park-sera":
             assert levels == sera
         else:
-            assert levels == expected
+            assert levels == (*expected, "CASUAL_KOREAN")
 
 
 # ---------------------------------------------------------------------------

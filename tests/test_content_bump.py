@@ -39,11 +39,11 @@ ACTIVE_CHARACTER_UIDS = {
     "d52fae6c-e439-4b47-beb7-8c00485be58f",
 }
 LEGACY_ACTIVE_QUESTS = {
-    "lee-seoyeon": ("lee-seoyeon-quest-v4", "lee-seoyeon-quest-v10"),
-    "lee-haeun": ("lee-haeun-quest-v4", "lee-haeun-quest-v11"),
-    "han-somin": ("han-somin-quest-v4", "han-somin-quest-v11"),
+    "lee-seoyeon": ("lee-seoyeon-quest-v4", "lee-seoyeon-quest-v11"),
+    "lee-haeun": ("lee-haeun-quest-v4", "lee-haeun-quest-v12"),
+    "han-somin": ("han-somin-quest-v4", "han-somin-quest-v12"),
     "park-sera": ("park-sera-quest-v5", "park-sera-quest-v15"),
-    "seo-jian": ("seo-jian-quest-v5", "seo-jian-quest-v11"),
+    "seo-jian": ("seo-jian-quest-v5", "seo-jian-quest-v12"),
 }
 # 레거시 릴리스 재현 시 함께 제거해야 하는, 레거시 이후에 발급된 중간 revision들.
 # (asset fact/boundary 재발급으로 v5→v6, characterContext frame v10 재발급으로
@@ -299,9 +299,9 @@ def test_frame_bump_reissues_every_served_bundle_and_its_chain_once_per_quest(
 
     plan = plan_bump(root, frame=target_frame)
     kinds = [w.kind for w in plan.writes]
-    # 15개 gated 챕터 + 박세라 FREE_CHAT 통화 챕터 하나.
-    assert kinds.count("split_prompt_bundle") == 16
-    assert kinds.count("chapter_definition") == 16
+    # 15개 gated 챕터 + 다섯 캐릭터의 FREE_CHAT 통화 챕터.
+    assert kinds.count("split_prompt_bundle") == 20
+    assert kinds.count("chapter_definition") == 20
     assert kinds.count("quest") == 5
     assert {u[1] for u in plan.pointer_updates} == set(ACTIVE_CHARACTER_UIDS)
 

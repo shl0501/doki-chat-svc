@@ -45,10 +45,30 @@ SHIPPED_CHAPTER_ASSETS: dict[str, str] = {
 # chapterId 유일성(그리고 그 규칙에 기대는 `load_chapter_assets`)의 유일한 예외다.
 # 이 챕터의 자산은 chapterId가 아니라 definition의 `scene.backgrounds`가 고른다.
 SHIPPED_FREE_CHAT_BACKGROUND_ASSETS: dict[str, tuple[str, ...]] = {
+    "LEE_SEOYEON_VIDEO_CALL": (
+        "lee-seoyeon-video-call-cafe-context-r1",
+        "lee-seoyeon-video-call-exhibition-context-r1",
+        "lee-seoyeon-video-call-yajang-context-r1",
+    ),
+    "LEE_HAEUN_VIDEO_CALL": (
+        "lee-haeun-video-call-bookstore-context-r1",
+        "lee-haeun-video-call-cafe-context-r1",
+        "lee-haeun-video-call-home-context-r1",
+    ),
+    "HAN_SOMIN_VIDEO_CALL": (
+        "han-somin-video-call-cafe-context-r1",
+        "han-somin-video-call-park-context-r1",
+        "han-somin-video-call-rehearsal-room-context-r1",
+    ),
     "PARK_SERA_VIDEO_CALL": (
         "park-sera-video-call-club-context-r1",
         "park-sera-video-call-hotel-cafe-context-r1",
         "park-sera-video-call-hotel-lounge-context-r1",
+    ),
+    "SEO_JIAN_VIDEO_CALL": (
+        "seo-jian-video-call-campus-street-context-r1",
+        "seo-jian-video-call-library-context-r1",
+        "seo-jian-video-call-walk-home-context-r1",
     ),
 }
 
@@ -162,7 +182,7 @@ def test_parse_chapter_assets_matches_the_file_loader_for_every_shipped_asset() 
 
     paths = sorted((REPO / "data" / "chapters").glob("*.json"))
     background_count = sum(len(item) for item in SHIPPED_FREE_CHAT_BACKGROUND_ASSETS.values())
-    assert len(paths) == len(SHIPPED_CHAPTER_ASSETS) + background_count == 27
+    assert len(paths) == len(SHIPPED_CHAPTER_ASSETS) + background_count == 39
     seen: dict[str, str] = {}
     backgrounds: dict[str, tuple[str, ...]] = {}
     for path in paths:

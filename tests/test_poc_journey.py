@@ -146,6 +146,7 @@ def test_new_journey_has_first_chapter_available_and_free_chat_locked() -> None:
         "AVAILABLE",
         "LOCKED",
         "LOCKED",
+        "LOCKED",
     ]
     assert journey["capabilities"]["freeChat"] == {
         "unlocked": False,
@@ -329,6 +330,7 @@ def test_final_pass_completes_journey_and_unlocks_free_chat() -> None:
         "PASSED",
         "PASSED",
         "PASSED",
+        "AVAILABLE",
     ]
     assert journey["capabilities"]["freeChat"]["unlocked"] is True
     assert journey["capabilities"]["freeChat"]["unlockedAt"] is not None

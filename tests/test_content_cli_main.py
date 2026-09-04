@@ -82,7 +82,7 @@ def test_pack_validate_needs_no_database_and_prints_bounded_closure(monkeypatch,
                 "--data-dir",
                 str(DATA),
                 "--quest",
-                "lee-seoyeon-quest-v10",
+                "lee-seoyeon-quest-v11",
             ]
         )
         == 0
@@ -159,9 +159,9 @@ def test_pack_validate_bounds_malformed_definition_value_errors(
 @pytest.mark.parametrize(
     ("candidate_revision", "donor_revision"),
     [
-        ("lee-seoyeon-first-meeting-cafe-v7", "lee-seoyeon-first-date-exhibition-v7"),
-        ("lee-seoyeon-first-date-exhibition-v7", "lee-seoyeon-some-date-yajang-v7"),
-        ("lee-seoyeon-some-date-yajang-v7", "lee-seoyeon-first-meeting-cafe-v7"),
+        ("lee-seoyeon-first-meeting-cafe-v8", "lee-seoyeon-first-date-exhibition-v8"),
+        ("lee-seoyeon-first-date-exhibition-v8", "lee-seoyeon-some-date-yajang-v8"),
+        ("lee-seoyeon-some-date-yajang-v8", "lee-seoyeon-first-meeting-cafe-v8"),
     ],
 )
 def test_pack_validate_rejects_valid_terminal_blocks_in_the_wrong_fixed_slot(
@@ -188,7 +188,7 @@ def test_pack_validate_rejects_valid_terminal_blocks_in_the_wrong_fixed_slot(
                 "--data-dir",
                 str(root),
                 "--quest",
-                "lee-seoyeon-quest-v10",
+                "lee-seoyeon-quest-v11",
             ]
         )
         == 1
@@ -219,7 +219,7 @@ def test_pack_validate_never_builds_a_provider_client(monkeypatch, capsys) -> No
                 "--data-dir",
                 str(DATA),
                 "--quest",
-                "lee-seoyeon-quest-v10",
+                "lee-seoyeon-quest-v11",
             ]
         )
         == 0
@@ -356,7 +356,7 @@ def test_in_place_change_exits_one_with_a_message(pg_content_clean, capsys, tmp_
         ["publish", "--database-url", url, "--data-dir", str(data_dir), "--allow-placeholder-uids"]
     )
     capsys.readouterr()
-    path = data_dir / "personas" / "lee-seoyeon-r6.json"
+    path = data_dir / "personas" / "lee-seoyeon-r7.json"
     payload = json.loads(path.read_text(encoding="utf-8"))
     payload["displayName"] = "changed in place"
     from tests.content_fixtures import write_json
@@ -401,7 +401,7 @@ def test_aggregate_compile_failure_is_bounded_and_hides_authored_body(
 ) -> None:
     data_dir = tmp_path / "data"
     shutil.copytree(DATA, data_dir, ignore=shutil.ignore_patterns("evaluation", "evaluators"))
-    quest_path = data_dir / "quests" / "lee-seoyeon-quest-v10.json"
+    quest_path = data_dir / "quests" / "lee-seoyeon-quest-v11.json"
     quest = json.loads(quest_path.read_text(encoding="utf-8"))
     secret_body = "must-not-escape-aggregate-compile-secret"
     quest["display"]["name"] = secret_body

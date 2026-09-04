@@ -1,0 +1,62 @@
+{
+  "schemaVersion": "chapter-definition-v2",
+  "chapterRevision": "lee-seoyeon-some-date-yajang-v8",
+  "chapterId": "LEE_SEOYEON_SOME_DATE_YAJANG",
+  "display": {
+    "title": "고백하기",
+    "goalSummary": "정돈되지 않은 일상을 나누고 서연의 속도를 존중하며 관계를 확정한다",
+    "inputHint": "메시지를 입력하세요",
+    "kernelReady": true
+  },
+  "scene": {
+    "sceneKey": "LEE_SEOYEON_YAJANG_SOME_DATE",
+    "chapterAssetRevision": "lee-seoyeon-some-date-yajang-context-r2",
+    "activityRevision": null,
+    "meetingContexts": {}
+  },
+  "runtime": {
+    "entryStage": "FLIRTING",
+    "targetStage": "DATING",
+    "initialState": {
+      "familiarity": 55,
+      "trust": 50,
+      "comfort": 55,
+      "attraction": 50
+    },
+    "dialoguePolicyId": "some-date-v1",
+    "terminalAction": {
+      "type": "USER_CONFESS",
+      "routerStrategy": "CONFESSION",
+      "routerVersion": "some-date-confess-router-v1",
+      "activityRevision": null
+    },
+    "gate": {
+      "terminalBlockers": [
+        "BOUNDARY_VIOLATION",
+        "HOSTILITY_UNRESOLVED",
+        "REPEATED_PRESSURE"
+      ],
+      "failBlockerCode": "FAIL_TERMINAL_BLOCKER",
+      "phaseGate": null,
+      "prerequisiteKind": null,
+      "prerequisiteActivityRevision": null,
+      "failPrerequisiteCode": "FAIL_PREREQUISITE_NOT_DISCLOSED",
+      "minPositiveMeaningful": 4,
+      "minDistinctReasons": 2,
+      "requiredReasonCode": null,
+      "readinessFailureCode": "FAIL_RELATIONSHIP_READINESS_UNMET",
+      "noProposalFailureCode": "FAIL_NO_USER_PROPOSAL",
+      "passCodes": [
+        "PASS_RELATIONSHIP_READINESS_MET",
+        "PASS_EVIDENCE_DIVERSITY_MET"
+      ],
+      "passAct": "ACCEPT"
+    },
+    "completionEvents": [
+      "CHAPTER_SETTLED:LEE_SEOYEON_SOME_DATE_YAJANG"
+    ],
+    "settlementRuleSetVersion": "some-date-settlement-rules-v1",
+    "metricCatalogVersion": "some-date-success-metrics-v1"
+  },
+  "splitPromptBundleRevision": "lee-seoyeon-some-date-yajang-r6"
+}

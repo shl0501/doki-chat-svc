@@ -304,7 +304,7 @@ def test_character_detail_contains_only_projection_and_sorted_chapter_metadata(
     detail = CompiledContentRepository(compiled).character_detail(FIRST_CHARACTER_UID)
 
     assert detail.character_uid == FIRST_CHARACTER_UID
-    assert [chapter.number for chapter in detail.chapters] == [1, 2, 3]
+    assert [chapter.number for chapter in detail.chapters] == [1, 2, 3, 4]
     assert not hasattr(detail, "persona")
     assert all(not hasattr(chapter, "payload") for chapter in detail.chapters)
 
@@ -321,7 +321,7 @@ def test_run_content_materializes_typed_aggregates_and_can_rehydrate_its_pin(
 
     assert content.character.character_uid == FIRST_CHARACTER_UID
     assert content.chapter.chapter_uid == FIRST_CHAPTER_UID
-    assert content.chapter.definition.chapter_revision == "lee-seoyeon-first-meeting-cafe-v7"
+    assert content.chapter.definition.chapter_revision == "lee-seoyeon-first-meeting-cafe-v8"
     assert content.generation.prompt_frame.revision
     assert set(content.generation.model_configs) == {
         "dialogue",

@@ -1,0 +1,16 @@
+{
+  "chapterAssetId": "han-somin-video-call-cafe-context-r1",
+  "chapterId": "HAN_SOMIN_VIDEO_CALL",
+  "sceneFacts": [
+    "소민은 음악이 작게 흐르는 카페 자리에서 영상통화를 받고 있다.",
+    "두 사람은 이미 연인이며 한소민과 상대는 서로 다른 장소에서 통화한다.",
+    "화면에 보이는 배경은 카페이지만 이 통화에는 정해진 목표나 결말이 없다."
+  ],
+  "sceneBoundaries": [
+    "배경 장소를 벗어나는 장소 이동이나 행동 지문을 만들지 않는다.",
+    "상대가 있는 장소와 행동을 임의로 정하지 않는다.",
+    "신체 접촉이나 성적인 맥락을 만들지 않는다."
+  ],
+  "relationshipCanon": [],
+  "activityCandidates": []
+}

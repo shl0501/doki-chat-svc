@@ -70,9 +70,9 @@ def test_catalog_service_converts_detail_without_runtime_payloads() -> None:
 
     assert detail["characterUid"] == str(CHARACTER_UID)
     assert detail["displayOrder"] == 1
-    assert [chapter["number"] for chapter in detail["chapters"]] == [1, 2, 3]
+    assert [chapter["number"] for chapter in detail["chapters"]] == [1, 2, 3, 4]
     assert detail["chapters"][0]["chapterRevision"] == (
-        "lee-seoyeon-first-meeting-cafe-v7"
+        "lee-seoyeon-first-meeting-cafe-v8"
     )
     assert "persona" not in detail
     assert all("payload" not in chapter for chapter in detail["chapters"])
