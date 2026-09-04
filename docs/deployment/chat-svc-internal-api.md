@@ -213,7 +213,7 @@ request.
       "backgrounds": []
     },
     {
-      "chapterUid": "a7c0f1e2-5d3b-4c9e-9f21-7b6e2d4c8a10",
+      "chapterUid": "00000000-0000-4000-8000-000000000004",
       "chapterSlug": "lee-seoyeon-video-call",
       "chapterRevision": "lee-seoyeon-video-call-v1",
       "number": 4,
@@ -353,7 +353,8 @@ Required header: `Idempotency-Key`.
 }
 ```
 
-All body fields are optional and capped at 128 characters. `background` is free-chat only — it
+All body fields are optional. `meetingContext` and `carryoverFromRunId` are capped at 128
+characters, `background` at 64, and `openingLine` at 300. `background` is free-chat only — it
 pins one of the catalog's `chapters[].backgrounds` values for this call, and omitting it uses the
 chapter's default background. Supplying it for a gated chapter, or naming a background this
 chapter did not author, is refused with `400`. `meetingContext` is
