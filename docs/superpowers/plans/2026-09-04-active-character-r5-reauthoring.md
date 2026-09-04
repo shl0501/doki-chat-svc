@@ -1,10 +1,17 @@
 # Active Character R5 Reauthoring Implementation Plan
 
+> **SUPERSEDED FOR UID LEDGER AND SYNC OPERATIONS.** This document records the completed
+> content-reauthoring work, but its original three-slot api-svc sync flow must not be executed.
+> The canonical operational contract is
+> `/Users/johnhuh619/projects/backoffice/docs/superpowers/specs/2026-09-04-free-chat-ledger-cutover-design.md`.
+> Backoffice owns UID issuance and sync; every active character has three `CHAPTER` rows followed
+> by 1..N consecutive `FREE_CHAT` rows, all persisted in the platform ledger.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Reauthor the four non-Sera active characters to the Park Sera r5 contract, add one DATING/FREE_CHAT video-call chapter to each, and align onboarding and platform sync contracts with trailing FREE_CHAT chapters.
 
-**Architecture:** Preserve immutable content revisions, publish only new ACTIVE quest heads, and keep the first three gated relationship chapters as the platform ledger slots. Validate any trailing FREE_CHAT entries in api-svc without persisting them as platform slots. Character-specific persona, profile, scene, and bundle prose remains in content assets while the shared frame and settlement engine remain unchanged.
+**Architecture:** Preserve immutable content revisions and publish only new ACTIVE quest heads. The platform ledger stores the first three gated relationship chapters and every trailing FREE_CHAT entry. Backoffice validates and synchronizes the complete catalog without issuing UIDs in chat-svc. Character-specific persona, profile, scene, and bundle prose remains in content assets while the shared frame and settlement engine remain unchanged.
 
 **Tech Stack:** Python 3.13, pytest, Pydantic/dataclass content parsers, JSON content assets, Markdown runbooks, uv, Git.
 
@@ -14,7 +21,7 @@
 
 - Use `character-quest-v4`, `chapter-relationship-profile-v2`, and `split-frame-r5-v12` only.
 - Keep exactly three gated CHAPTER entries first: STRANGER, ACQUAINTANCE, and FLIRTING.
-- Allow zero or more trailing FREE_CHAT entries with DATING stage, null turn limit, null gate, and dialogue-only bundles.
+- An incomplete draft may temporarily have no trailing FREE_CHAT. Activation requires 1..N consecutive FREE_CHAT entries with DATING stage, null turn limit, null gate, and dialogue-only bundles.
 - Create new persona, profile, bundle, definition, quest, and FREE_CHAT asset revisions; never modify an already-published revision in place.
 - Point ACTIVE entries only to the new quest revisions; do not add a legacy fallback.
 - Preserve all user-owned uncommitted files and stage only task-specific paths.
@@ -23,91 +30,24 @@
 
 ---
 
-### Task 1: Teach api-svc chapter sync about trailing FREE_CHAT
+### Task 1: Superseded platform-ledger work (do not execute from this plan)
 
-**Files:**
-- Create: `/Users/johnhuh619/projects/api-svc/tests/services/character/test_chapter_sync.py`
-- Modify: `/Users/johnhuh619/projects/api-svc/app/services/character/chapter_sync.py`
+The FREE_CHAT ledger cutover cancelled this task's original api-svc three-slot implementation.
+Use the canonical backoffice cutover design linked at the top of this document and its associated
+service plans instead. The replacement contract is:
 
-**Interfaces:**
-- Consumes: chat-svc catalog items containing `number`, `chapterUid`, `mode`, `entryStage`, and nullable `turnLimit`.
-- Produces: `ParsedCatalog.main_chapters` for the three platform slots and validated `ParsedCatalog.free_chat_chapters` for trailing chat-only content.
+- Backoffice issues every character and chapter UID; chat-svc never issues UIDs.
+- An active catalog contains three numbered `CHAPTER` entries followed by 1..N consecutive
+  `FREE_CHAT` entries.
+- Every catalog entry must already exist as a first-class platform-ledger row before sync.
+- Backoffice compares and persists the complete ordered catalog in one transaction without
+  creating, deleting, or renumbering ledger rows.
+- `synced` is the total ledger-row count, including every `FREE_CHAT` row (4 for the current
+  four-entry catalogs).
+- Product api-svc owns only the shared schema and read-side readiness behavior required by the
+  cutover; it does not implement the admin synchronization procedure.
 
-- [ ] **Step 1: Write failing parser tests.**
-
-```python
-def test_parse_chapters_accepts_three_main_and_trailing_free_chat():
-    parsed = parse_chapters(catalog(main_count=3, free_chat_count=1))
-    assert [chapter.number for chapter in parsed.main_chapters] == [1, 2, 3]
-    assert [chapter.number for chapter in parsed.free_chat_chapters] == [4]
-
-@pytest.mark.parametrize("field,value", [
-    ("mode", "CHAPTER"),
-    ("entryStage", "FLIRTING"),
-    ("turnLimit", 12),
-])
-def test_parse_chapters_rejects_invalid_trailing_free_chat(field, value):
-    payload = catalog(main_count=3, free_chat_count=1)
-    payload["chapters"][3][field] = value
-    with pytest.raises(ChapterSyncError):
-        parse_chapters(payload)
-
-def test_parse_chapters_rejects_duplicate_uid_across_main_and_free_chat():
-    payload = catalog(main_count=3, free_chat_count=1)
-    payload["chapters"][3]["chapterUid"] = payload["chapters"][0]["chapterUid"]
-    with pytest.raises(ChapterSyncError) as error:
-        parse_chapters(payload)
-    assert error.value.code == "uid_mismatch"
-```
-
-- [ ] **Step 2: Run the parser tests and verify RED.**
-
-Run: `cd /Users/johnhuh619/projects/api-svc && uv run pytest -q tests/services/character/test_chapter_sync.py`
-
-Expected: tests fail because `ParsedCatalog` has only `chapters` and `parse_chapters` requires exactly three items.
-
-- [ ] **Step 3: Split main and FREE_CHAT parsing.**
-
-Implement immutable dataclasses with this shape:
-
-```python
-@dataclass(frozen=True)
-class ParsedFreeChatChapter:
-    number: int
-    chapter_uid: UUID
-
-@dataclass(frozen=True)
-class ParsedCatalog:
-    character_uid: UUID
-    main_chapters: list[ParsedChapter]
-    free_chat_chapters: list[ParsedFreeChatChapter]
-```
-
-Require the first three entries to have `mode == "CHAPTER"`, existing stage order, and positive integer `turnLimit`. Require every trailing entry to have sequential number 4 or greater, `mode == "FREE_CHAT"`, `entryStage == "DATING"`, and `turnLimit is None`. Apply only `main_chapters` in `apply_chapters`.
-
-- [ ] **Step 4: Add an async persistence test.**
-
-```python
-async def test_apply_chapters_persists_only_three_platform_slots(db_session, character):
-    parsed = parse_chapters(catalog(main_count=3, free_chat_count=2))
-    result = await apply_chapters(db_session, character.id, character.character_uid, parsed)
-    assert result.synced == 3
-    assert [row.number for row in result.chapters] == [1, 2, 3]
-```
-
-- [ ] **Step 5: Run focused and repository tests.**
-
-Run: `cd /Users/johnhuh619/projects/api-svc && uv run pytest -q tests/services/character/test_chapter_sync.py tests/test_character_chapter_model.py`
-
-Expected: all focused tests pass.
-
-- [ ] **Step 6: Commit api-svc behavior.**
-
-```bash
-cd /Users/johnhuh619/projects/api-svc
-git add app/services/character/chapter_sync.py tests/services/character/test_chapter_sync.py
-git commit -m "feat(character): validate trailing free chat chapters"
-```
+No files, commands, tests, or commits from the deleted three-slot task remain actionable here.
 
 ### Task 2: Add latest-authoring contract tests before content changes
 
@@ -339,11 +279,11 @@ Stage only the new data files, four pointer line changes, harness, and related t
 - Modify: `/Users/johnhuh619/projects/relationship-quest-chat/docs/content/prompt-authoring-guide.md`
 
 **Interfaces:**
-- Consumes: implemented loader and api-svc sync behavior.
-- Produces: one consistent operator contract for v4, three platform slots, and trailing FREE_CHAT content.
+- Consumes: implemented loader and the replacement backoffice full-ledger sync contract.
+- Produces: one consistent operator contract for v4 and a platform ledger containing three `CHAPTER` rows plus 1..N trailing `FREE_CHAT` rows.
 
 - [ ] **Step 1: Replace backoffice v3 examples with v4 and document trailing FREE_CHAT.**
-- [ ] **Step 2: State that `synced: 3` counts platform progression slots while trailing FREE_CHAT is validated but not persisted in `character_chapter`.**
+- [ ] **Step 2: State that `synced` counts every ledger row, including FREE_CHAT (`synced: 4` for each current catalog).**
 - [ ] **Step 3: Change the chat-svc runbook's “11 files” wording to “11-file minimum main pack” and add the FREE_CHAT asset formula.**
 - [ ] **Step 4: Reconcile prompt ownership so persona, profile, asset, bundle, and frame have one owner each.**
 - [ ] **Step 5: Add the §16.7 checklist and provider validation matrix to the R5 template guide.**

@@ -4,7 +4,7 @@
 
 이 디렉터리의 JSON은 현재 R5 정본의 exact-field 구조와 일치한다.
 
-- persona·profile·chapter asset·chapter definition·quest의 11개 런타임 파일은 메인 3챕터 팩의 최소 구성이다. split prompt bundle과 선택적 FREE_CHAT 자산은 별도로 더한다.
+- persona·profile·chapter asset·chapter definition·quest의 11개 런타임 파일은 메인 3챕터 초안의 최소 구성이다. 활성 캐릭터 팩으로 완성하려면 split prompt bundle과 1개 이상의 FREE_CHAT 자산을 반드시 더해야 한다. FREE_CHAT이 없는 미완성 초안은 활성화할 수 없다.
 - 저작 전에는 비런타임 [생성 계약 카드](generation-contract-card-template.md)를 함께 작성해 말투·길이·주도권 불변값을 고정한다.
 - 완성본은 production `load_data_tree`와 `validate_tree`로 exact-field·교차 참조를 검증한다.
 - 세 profile은 runtime `ChapterContract`의 `chapterId`와 `entry_stage`에 맞아 `validate_for(...)`를 통과해야 한다.
@@ -423,7 +423,8 @@ Admin control plane의 draft·review·promotion 절차는 마지막 두 명령�
 - [ ] 새 quest entry가 기존 pointer manifest에 추가됐다.
 - [ ] 승인 뒤 `publish`, `verify`가 순서대로 통과했다.
 - [ ] evidence-only 챕터라면 활동·선행조건 네 값이 `null`이고 라우터 pin이 활동 없는 버전이다.
-- [ ] api-server 원장 행을 비활성으로 먼저 만들고, chat-svc 발행·검증 뒤에 활성화했다.
+- [ ] backoffice에서 전체 CHAPTER·FREE_CHAT UID 원장 행을 비활성으로 먼저 발급하고,
+      chat-svc 발행·검증 뒤 backoffice sync와 activation gate를 통과했다.
 - [ ] human semantic red-team과 출력 안전 평가를 통과했다.
 - [ ] 생성 계약 카드에서 정본·성격 불변값·세 장 말높임·응답 예산·initiative 상한을 확정했다.
 - [ ] 런타임 자산에 성격 원형의 이름이나 이전 직업·설정이 남지 않았다.

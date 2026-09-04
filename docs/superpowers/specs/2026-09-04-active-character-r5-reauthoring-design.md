@@ -1,8 +1,15 @@
 # 활성 캐릭터 박세라 r5 재저작과 FREE_CHAT 온보딩 정비 설계
 
-- 상태: 사용자 설계 승인(2026-09-04), 구현 전 명세
+- 상태: 저작 이력 문서. FREE_CHAT 원장 계약은 후속 설계가 대체함.
 - 대상 저장소: `relationship-quest-chat`, `api-svc`, `backoffice`
 - 기준 문서: `docs/character-authoring/persona-authoring-methodology-v1.md` §16.7
+
+> **중요: 이 문서의 원래 3슬롯 동기화 절차는 폐기됐다.** FREE_CHAT 원장화와
+> 활성화에 관한 정본은
+> `/Users/johnhuh619/projects/backoffice/docs/superpowers/specs/2026-09-04-free-chat-ledger-cutover-design.md`이다.
+> 활성 캐릭터는 1~3번 `CHAPTER`와 4번부터 연속된 1개 이상의 `FREE_CHAT`을
+> 가져야 하며, 모든 FREE_CHAT은 platform 원장의 1급 행이다. 이 문서에 남은 재저작
+> 배경은 이 후속 계약을 기준으로 해석한다.
 
 ## 1. 목표
 
@@ -16,7 +23,7 @@
 settlement와 terminal outcome을 만들지 않는다.
 
 온보딩 문서는 `character-quest-v4`와 "gate가 있는 메인 챕터 3개 + 뒤따르는 FREE_CHAT
-0개 이상"을 정본 구조로 설명하도록 고친다. DB는 재구축 가능한 상태를 전제로 하며, ACTIVE
+1개 이상"을 활성 팩의 정본 구조로 설명하도록 고친다. DB는 재구축 가능한 상태를 전제로 하며, ACTIVE
 pointer와 새 release는 최신 revision만 제공한다.
 
 ## 2. 비목표
@@ -26,7 +33,7 @@ pointer와 새 release는 최신 revision만 제공한다.
 - 공용 prompt frame, 모델 설정, relationship reason code와 정산 엔진을 캐릭터별 문제 때문에
   변경하지 않는다.
 - FREE_CHAT 장기 히스토리 압축, 선제 메시지, UI, 실시간 음성·영상 입력은 다루지 않는다.
-- api-svc의 세 개 진행 슬롯을 네 개 이상의 가변 슬롯 원장으로 마이그레이션하지 않는다.
+- FREE_CHAT 원장 행을 관계 진행 정산 슬롯으로 취급하지 않는다.
 
 ## 3. 하드 컷오프와 revision 정책
 
@@ -39,30 +46,22 @@ Git 이력으로만 남는다.
 
 ## 4. 서비스와 UID 소유권
 
-platform 원장은 관계 진행에 쓰이는 고정 메인 슬롯 세 개와 그 `chapterUid`를 계속 소유한다.
-api-svc의 chapter sync와 공개 chapter 목록은 이 세 슬롯만 대조한다.
+api-svc 원장은 캐릭터의 모든 실행 가능한 챕터 `chapterUid`를 소유한다. 활성
+캐릭터는 관계 진행에 쓰이는 1~3번 `CHAPTER`와 4번부터 중간 누락 없이 연속된
+1개 이상의 `FREE_CHAT` 원장 행을 가져야 한다. backoffice가 UID 발급, chat-svc catalog
+동기화와 활성화 gate를 소유하며, product api-svc는 동기화 코드를 소유하지 않는다.
 
-FREE_CHAT은 관계 완주 뒤 chat-svc가 제공하는 반복 가능한 부가 챕터다. FREE_CHAT
-`chapterUid`는 chat-svc 콘텐츠 release 안에서 전역 유일해야 하지만 platform의 1~3번 진행
-슬롯에 복사하지 않는다. 따라서 chat-svc 카탈로그가 네 번째 이후 FREE_CHAT을 포함하더라도
-platform sync 계약은 `mode=CHAPTER`인 첫 세 항목만 원장과 대조한다는 예외를 문서에 명시한다.
-
-현재 코드에는 해결해야 할 계약 충돌이 있다. chat-svc 카탈로그는 박세라의 네 번째 FREE_CHAT을
-포함하지만, api-svc `app/services/character/chapter_sync.py`는 payload 길이가 정확히 3이 아니면
-`uid_mismatch`로 실패한다. 이 상태에서는 박세라 또는 이번에 추가하는 캐릭터의 chapter sync를
-다시 실행할 수 없다.
-
-api-svc sync parser를 다음과 같이 고친다.
+backoffice sync parser는 다음 계약을 검증한다.
 
 - 카탈로그의 첫 세 항목은 `mode=CHAPTER`, number 1~3과 기존 stage 순서를 유지해야 한다.
 - 네 번째 이후 항목은 `mode=FREE_CHAT`, `entryStage=DATING`, `turnLimit=null`이어야 한다.
 - 전체 카탈로그에서 `chapterUid`가 중복되면 실패한다.
-- platform DB에는 첫 세 메인 챕터만 복사하고 응답의 `synced`는 계속 3으로 유지한다.
-- trailing FREE_CHAT의 형식과 UID는 활성화 전에 검증하지만 platform `character_chapter` 행을
-  만들지 않는다.
+- 원장의 `(number, chapterUid, mode, entryStage)`와 catalog를 전체 항목에서 대조한다.
+- 검증이 모두 끝난 뒤 전체 원장 행의 content 사본을 한 트랜잭션에 저장하고,
+  응답의 `synced`는 FREE_CHAT을 포함한 전체 행 수를 반환한다.
 
-이 변경은 가변 슬롯 migration이 아니므로 DB 스키마를 바꾸지 않는다. api-svc의
-`docs/character-onboarding.md`와 관련 테스트도 같은 변경에 포함한다.
+이 계약은 `character_chapter`의 `mode`, `entry_stage`와 nullable `turn_limit`을 사용한다.
+스키마·마이그레이션·시드 변경은 후속 FREE_CHAT 원장화 설계가 소유한다.
 
 ## 5. 온보딩 문서 정비
 
@@ -71,10 +70,10 @@ api-svc sync parser를 다음과 같이 고친다.
 `backoffice/docs/runbooks/character-onboarding.md`를 다음 계약으로 바꾼다.
 
 - 퀘스트 스키마는 `character-quest-v4`다.
-- platform에서 발급받는 UID는 캐릭터 하나와 메인 챕터 세 개다.
-- 팩은 persona, 메인 챕터 세 개, 선택적 FREE_CHAT 챕터와 각 참조 closure를 포함한다.
+- platform에서 발급받는 기본 UID는 캐릭터 하나와 `CHAPTER` 세 개, `FREE_CHAT` 하나다.
+- 활성 팩은 persona, 메인 챕터 세 개, 1개 이상의 FREE_CHAT 챕터와 각 참조 closure를 포함한다.
 - Draft 검증은 메인 3챕터의 고정 stage/terminal 계약과 trailing FREE_CHAT 계약을 각각 확인한다.
-- platform sync의 `synced: 3`은 FREE_CHAT 누락이 아니라 진행 슬롯 세 개만 동기화했다는 뜻이다.
+- platform sync의 `synced`는 FREE_CHAT을 포함한 전체 원장 행 수이며, 현재 팩의 성공 값은 4다.
 - FREE_CHAT은 `DATING`, `turnLimit=null`, `gate=null`, `assessment=null`, `finalDialogue=null`이며
   메인 3챕터 PASS 뒤에만 열린다.
 - 운영 활성화와 DB 재구축 절차에서 이전 revision fallback을 만들지 않는다.
@@ -193,7 +192,7 @@ disclosure와 initiative만 관찰 가능한 행동으로 늘린다. 사용자�
   검사한다.
 - ACTIVE 다섯 팩의 `pack-validate`, prompt compilation, served wire snapshot과 전체 serving
   gate를 통과한다.
-- api-svc는 메인 3개 카탈로그와 `3 + trailing FREE_CHAT` 카탈로그를 모두 받아들이고,
+- backoffice는 `3 CHAPTER + 1..N FREE_CHAT` 카탈로그만 활성 편성으로 받아들이고,
   잘못된 mode, stage, nullable turn limit와 중복 UID를 거부하는 테스트를 통과한다.
 - api-svc의 `python scripts/llmwiki validate`와 `python scripts/sync-agent-skills --check`를
   통과한다.
@@ -217,8 +216,7 @@ FREE_CHAT은 배경 세 개마다 오프닝과 일반 턴을 실행한다. 반�
 - 네 신규 persona와 메인 12챕터가 §16.7 정적 저작 계약을 통과한다.
 - FREE_CHAT 네 개가 DATING, 세 배경, 무정산 반복 통화 계약을 통과한다.
 - 정적 테스트와 pack validation이 모두 통과한다.
-- api-svc sync가 trailing FREE_CHAT을 검증하면서도 platform 원장에는 메인 슬롯 세 개만
-  동기화한다.
+- backoffice sync가 FREE_CHAT을 포함한 전체 catalog를 platform 원장과 대조하고 동기화한다.
 - 실제 provider에서 메인 3챕터가 캐릭터별 두 차례 연속 통과하고 FREE_CHAT 배경별 검토가
   완료된다.
 - 사용자 소유의 기존 미커밋 변경은 수정하거나 커밋하지 않는다.
