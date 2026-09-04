@@ -62,14 +62,15 @@ cursor로 사용하지 않는다.
 
 ### Disconnect와 fallback 처리 순서
 
-POST SSE가 terminal event 전에 끊기면 generation은 서버에서 계속된다. client는 현재 draft를 버리고
-다음 순서로 복구한다.
+POST SSE가 terminal event 전에 끊기면 inline API는 commit 전 provider stream을 취소하고 현재
+attempt를 retryable `CLIENT_DISCONNECTED`로 기록한다. client는 현재 draft를 버리고 다음 순서로
+복구한다.
 
-1. 마지막 숫자형 durable SSE `id`가 있으면 `Last-Event-ID`에 넣어 `GET /v1/runs/{runId}/events`를 연다.
-2. durable ID가 아직 없으면 `GET /v1/runs/{runId}`로 generation 상태를 먼저 확인한다. job이
-   확인되면 `Last-Event-ID`를 생략하고 GET stream을 열되, 해당 `generationJobId`의 이벤트만 reducer에
-   전달한다.
-3. acceptance 자체가 불명확해 재접수가 필요할 때도 기존 `clientMessageId`를 재사용한다.
+1. 같은 logical turn의 `clientMessageId`를 바꾸지 않고 POST stream을 재시도한다.
+2. READY/`output_ready`가 disconnect와 경쟁해 먼저 commit됐다면 같은 ID 재시도가 그 성공을 replay한다.
+3. 마지막 숫자형 durable SSE `id` 뒤의 committed terminal을 확인해야 하면
+   `Last-Event-ID`를 넣어 `GET /v1/runs/{runId}/events`를 연다. worker가 새 terminal을 만들 때까지
+   무기한 기다리는 경로가 아니다.
 4. `output_ready` 또는 `failed`를 받으면 복구 stream을 종료한다.
 
 `POST /messages:stream`이 job 생성 전에 `503 DRAFT_STREAM_UNAVAILABLE`을 반환한 경우에만 같은
@@ -84,7 +85,7 @@ request와 `clientMessageId`로 기존 `POST /messages → 202`를 호출한 뒤
 - `sentence`와 `draft_delta`를 같은 대화 bubble에 중복 표시하지 않아야 한다.
 - `output_ready`가 draft와 달라도 final text로 완전히 교체해야 한다.
 - `failed` 뒤에는 draft text가 transcript나 local cache에 남지 않아야 한다.
-- disconnect 뒤에는 마지막 숫자형 `Last-Event-ID`로 durable final을 복구해야 한다.
+- commit 전 disconnect 뒤에는 같은 `clientMessageId`로 POST를 재시도해야 한다.
 - `audioRef=null`과 `videoRef=null`일 때 caption 및 preset fallback이 동작해야 한다.
 - Platform proxy는 SSE buffering, compression/transformation, body aggregation을 적용하지 않아야 한다.
 
@@ -110,11 +111,12 @@ Content-Type: application/json
 ```text
 accepted(id 있음)
 → draft_delta*(SSE id 없음)
-→ sentence/audio/video(id 있음)
+→ draft_reset?(SSE id 없음)
+→ sentence*(id 있음)
 → output_ready(id 있음) 또는 failed(id 있음)
 ```
 
-`accepted`, `sentence`, `audio`, `video`, `output_ready`, `failed`는 durable generation event다.
+`accepted`, `sentence`, `output_ready`, `failed`는 durable generation event다.
 이 이벤트에는 숫자형 SSE `id`가 있고 generation event 저장소에 기록된다. `draft_delta`와
 `draft_reset`은 검증 전 초안의 ephemeral event이므로 SSE `id`가 없고, DB에 기록되지 않는다.
 
@@ -131,7 +133,7 @@ accepted(id 있음)
 
 ```text
 POST /v1/runs/{runId}/messages:stream → 200 SSE
-  accepted → draft_delta* → sentence/audio/video → output_ready|failed
+  accepted → draft_delta* → draft_reset? → sentence* → output_ready|failed
 ```
 
 구버전 client와 streaming route를 사용할 수 없는 경우에는 다음 기존 순서를 계속 사용한다.
@@ -468,9 +470,11 @@ data: {"generationJobId":"gen_01","runId":"run_01","turnNo":1,"errorCode":"TEXT_
 
 ## Q11. 연결이 끊기면 POST를 재시도하는가, GET으로 복구하는가?
 
-연결이 끊겨도 generation job은 취소되지 않는다. 서버는 client disconnect를 cancellation API로
-해석하지 않으며, generation worker와 durable final 처리는 계속된다. 따라서 첫 조치는 POST를 반복하는
-것이 아니라 `GET /v1/runs/{runId}/events`로 durable 결과를 복구하는 것이다.
+commit 전 연결이 끊기면 inline API가 provider stream을 취소하고 그 attempt를
+`CLIENT_DISCONNECTED`, `retryable=true`로 terminal 처리한다. client의 첫 조치는 새 ID로 turn을
+만들거나 generation-worker terminal을 기다리는 것이 아니라 같은 `clientMessageId`로 POST stream을
+재시도하는 것이다. READY/`output_ready`가 이미 원자 commit된 race에서는 성공이 이 cleanup보다
+우선하며 같은 ID 재시도가 committed terminal을 replay한다.
 
 마지막으로 받은 durable event의 숫자형 ID가 `lastDurableId`라면 다음처럼 보낸다.
 
@@ -480,10 +484,11 @@ Accept: text/event-stream
 Last-Event-ID: 41
 ```
 
-아직 durable `id`를 하나도 받지 못했다면 `Last-Event-ID`를 생략한다. GET recovery는 끊긴 동안의
-`draft_delta`나 `draft_reset`을 replay하지 않는다. 대신 이후의 durable `sentence`, `audio`, `video`,
-`output_ready`, `failed`를 `Last-Event-ID` 다음부터 받는다. 일부 draft를 이어 붙이지 않고
-`output_ready`에서 확정본으로 교체한다.
+GET recovery는 이미 commit된 durable event를 확인하는 보조 경로다. 끊긴 동안의 `draft_delta`나
+`draft_reset`을 replay하지 않으며 `Last-Event-ID` 다음의 durable event만 돌려준다. pre-commit
+disconnect attempt가 retryable failure로 끝났다면 GET을 무기한 열어 두지 않고 같은
+`clientMessageId`로 POST retry한다. 일부 draft를 이어 붙이지 않고 `output_ready`에서 확정본으로
+교체한다.
 
 acceptance 자체의 응답이 유실되어 재접수가 정말 필요한 경우에는 같은 `clientMessageId`로만
 reconcile/retry한다. 의미가 불명확한 상태에서 새 ID를 만들지 않는다. 구버전 경로는 언제나
@@ -507,11 +512,10 @@ Platform proxy는 upstream POST request body를 chat-svc에 전달하고, respon
 transformation, body aggregation을 끈 뒤 각 SSE frame을 받은 즉시 client로 flush한다. 응답은
 `Cache-Control: no-cache, no-transform`과 `X-Accel-Buffering: no`를 유지한다.
 
-POST stream의 upstream read/idle timeout은 provider timeout만으로 정하지 않는다. `sentence`, `audio`,
-`video`, `output_ready`가 TTS/VOD presentation을 마칠 때까지 살아 있어야 하므로 기존 장기 `GET
-/events` streaming 정책과 같은 timeout 계열을 사용한다. keepalive comment는 `: keepalive`이고 최대
-10초 간격으로 전송된다. proxy가 keepalive를 제거하거나 timeout을 더 짧게 설정하면 정상 generation을
-disconnect로 오인할 수 있다.
+POST stream의 upstream read/idle timeout은 inline provider generation부터 text terminal
+`output_ready` 또는 `failed`까지 포함한다. assessment, TTS, video와 다른 presentation 완료는
+포함하지 않는다. keepalive comment는 `: keepalive`이고 최대 10초 간격으로 전송된다. proxy가
+keepalive를 제거하거나 timeout을 더 짧게 설정하면 정상 generation을 disconnect로 오인할 수 있다.
 
 ## Q14. PostgreSQL NOTIFY와 Redis는 client가 알아야 하는가?
 
@@ -523,22 +527,18 @@ numeric durable `id`, `Last-Event-ID`뿐이다.
 
 ```text
 provider text delta
-  → generation worker
-  → DraftEventPublisher
-  → PostgreSQL NOTIFY
-  → API 인스턴스의 LISTEN 연결 1개
-  → 인메모리 subscriber hub
-  → POST SSE의 draft_delta
+  → inline chat-api
+  → attached POST SSE의 process-local draft_delta
 
-accepted/sentence/audio/video/output_ready/failed
+accepted/sentence/output_ready/failed
   → durable generation event INSERT
   → POST SSE 또는 기존 GET SSE
 ```
 
-모든 API replica는 같은 PostgreSQL notification channel을 listen하지만, 각 replica는 자기 인스턴스의
-local SSE subscriber에게만 전달한다. 한 client의 POST stream이 어느 replica에 붙었는지는 worker가
-알 필요가 없고, 다른 replica의 local queue를 직접 공유하지 않는다. replica가 listener를 잃거나
-queue가 가득 차면 draft는 gap으로 폐기하고 durable final을 기다린다.
+current inline mode는 POST를 받은 API replica가 provider와 process-local stream을 함께 소유하므로
+replica 사이에서 draft를 전달하지 않는다. PostgreSQL notification channel과 subscriber hub는
+명시적으로 worker mode로 rollback할 때만 사용하는 compatibility transport다. 어느 mode든 draft
+gap은 폐기하고 durable final 또는 같은 `clientMessageId` retry로 수렴한다.
 
 ## Q15. `delta마다 INSERT`하지 않는 이유와 replay tradeoff는 무엇인가?
 
@@ -567,11 +567,12 @@ PostgreSQL row로 저장하지 않고 `NOTIFY`의 ephemeral data plane으로 보
   SQLAlchemy application pool과 별개로 유지한다.
 - API의 local subscriber queue는 connection당 최대 128개 event를 보관한다. queue overflow는 오래된
   delta를 임의로 이어 붙이지 않고 `draft_reset(reasonCode=STREAM_GAP)`으로 전환한다.
-- generation worker는 held LISTEN connection을 만들지 않는다. 기존 engine pool의 짧은 transaction에서
-  `pg_notify()`를 실행하고 즉시 commit한다.
-- DB connection budget에는 `API replicas × 1` LISTEN connection을 기존 API/worker pool 총합에
-  추가한다. Compose의 API와 generation worker는 같은 `RQC_DATABASE_URL`을 사용하며 Redis service나
-  Redis migration은 필요하지 않다.
+- inline chat-api directly produces draft events for its attached POST stream. The PostgreSQL publisher
+  remains a transport boundary for the explicit worker-mode rollback compatibility path; that worker holds
+  no LISTEN connection and publishes from a short transaction.
+- worker-mode rollback compatibility를 활성화할 때만 DB connection budget에
+  `API replicas × 1` LISTEN connection을 기존 API/worker pool 총합에 추가한다. current inline
+  API는 process-local stream을 사용하며 Redis service나 Redis migration이 필요하지 않다.
 
 ### Redis adapter로의 미래 이관
 
@@ -591,7 +592,8 @@ PostgreSQL publisher/subscriber는 transport 경계 뒤에 있으므로, endpoin
 
 - `draft_delta`를 canonical transcript에 저장하거나 `sentence`와 합쳐서 두 번 표시하지 않는다.
 - `draft_reset` 뒤에 gap을 무시하고 text를 계속 append하지 않는다.
-- disconnect를 generation cancellation으로 해석하거나 cancellation API가 있다고 가정하지 않는다.
+- commit 전 inline disconnect 뒤에 새 `clientMessageId`를 만들거나 worker terminal을 무기한
+  기다리지 않는다. 같은 ID로 POST retry한다.
 - `audioRef`나 `videoRef`를 URL로 조합해 임의로 fetch하지 않는다.
 - proxy에서 SSE response를 모아서 한 번에 보내거나 compression으로 frame flush를 지연하지 않는다.
 - 내부 PostgreSQL/Redis credential, DSN, raw user text를 client response나 운영 로그에 넣지 않는다.

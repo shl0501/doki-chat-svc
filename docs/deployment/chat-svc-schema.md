@@ -17,8 +17,12 @@ api-svc ledger
   → chat-svc immutable Aggregate versions
   → content release membership
   → runtime.run_content_snapshots
-  → API / generation worker / assessment worker
+  → API (inline generation) / assessment worker / turn-result-delivery worker
 ```
+
+현재 production role에는 generation-worker가 없다. generation job/event 저장 구조와 worker
+코드·Compose service는 명시적 rollback compatibility를 위해 남아 있을 뿐 현재 배포 topology가
+아니다.
 
 배포 순서는 **migrate → publish → serve**다.
 

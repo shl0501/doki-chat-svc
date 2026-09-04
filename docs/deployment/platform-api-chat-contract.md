@@ -11,10 +11,12 @@ Admission errors happen before SSE 200 and preserve `Retry-After: 1` for
 `GENERATION_CAPACITY_EXCEEDED`, `GENERATION_IN_PROGRESS`, and `ASSESSMENT_BACKLOG`.
 `IDEMPOTENCY_KEY_REUSED` and `TURN_SUPERSEDED` are non-retryable. `output_ready` closes POST after
 the atomic text commit. 확정 텍스트는 커밋 직후 voice-service로 발화되고, 음성은 streaming-gateway
-회선으로 앱에 직접 전달된다. SSE carries text events only. Worker mode remains the default rollback
-switch; inline production activation and load-capacity claims are outside this phase.
+회선으로 앱에 직접 전달된다. SSE carries text events only. Production uses
+`GENERATION_EXECUTION_MODE=inline`; worker mode is retained only as an explicit rollback compatibility
+switch.
 
-`GENERATION_EXECUTION_MODE=worker` is the default; inline is off by default.
+Current production-equivalent procedures start chat-api in inline mode and do not start
+chat-generation-worker.
 
 inline POST sequence:
 accepted → draft_delta* → draft_reset? → sentence* → output_ready | failed
@@ -59,7 +61,7 @@ INLINE_LEASE_EXPIRED retryable=true
 Deployment environment:
 
 ```dotenv
-GENERATION_EXECUTION_MODE=worker
+GENERATION_EXECUTION_MODE=inline
 RQC_INLINE_GENERATION_MAX_IN_FLIGHT=8
 RQC_INLINE_GENERATION_MAX_WAITERS=16
 RQC_INLINE_GENERATION_WAIT_TIMEOUT_SECONDS=0.25
@@ -71,8 +73,9 @@ The generation/provider lease must be longer than the provider deadline. Voice l
 dispatch uses `RQC_VOICE_LIVE_CHANNEL_TTL_SECONDS` (default 30) so a closed call is not retried
 for long. Operations expose mode counts, retryable generation failures, assessment queue depth
 and age, and process-local inline active/waiter/rejection counters without message or generated
-text. Rollback changes only new attempts to `worker`; keep the generation worker, draft
-listener/publisher, and durable GET replay running.
+text. An explicit rollback may change only new attempts to `worker`; the retained generation-worker
+executable and Compose service exist for that rollback compatibility path but are not part of current
+production-equivalent startup. Durable GET replay remains available in either mode.
 The explicit `assessmentBacklogDepth` count includes every assessment job whose status is not
 `DONE`, including leased `RUNNING` jobs.
 

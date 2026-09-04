@@ -22,6 +22,7 @@ export RQC_MIGRATION_DATABASE_URL="${RQC_MIGRATION_DATABASE_URL:-postgresql+psyc
 export RQC_CONTENT_DATABASE_URL="${RQC_CONTENT_DATABASE_URL:-postgresql+psycopg://rqc-content:rqc-content-local-only@postgres:5432/rqc}"
 export RQC_ADMIN_DATABASE_URL="${RQC_ADMIN_DATABASE_URL:-postgresql+psycopg://rqc-admin:rqc-local-admin-only@postgres:5432/rqc}"
 export RQC_ENV=development
+export GENERATION_EXECUTION_MODE=inline
 
 RQC_SMOKE_FILES=(-f compose.yaml -f compose.local.yaml)
 RQC_SMOKE_COMPOSE=(docker compose --project-name "$RQC_SMOKE_PROJECT" "${RQC_SMOKE_FILES[@]}")
@@ -40,7 +41,7 @@ docker build \
   -t "$RQC_CHAT_IMAGE" \
   .
 
-"${RQC_SMOKE_COMPOSE[@]}" up -d chat-api chat-worker chat-generation-worker chat-turn-result-delivery-worker
+"${RQC_SMOKE_COMPOSE[@]}" up -d chat-api chat-worker chat-turn-result-delivery-worker
 
 RQC_SMOKE_BASE_URL="http://127.0.0.1:${RQC_LOCAL_API_PORT}"
 for _ in $(seq 1 60); do

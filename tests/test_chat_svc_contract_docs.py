@@ -886,13 +886,10 @@ sentence      {generationJobId,runId,turnNo,attempt,segment}
 output_ready  {generationJobId,runId,turnNo,attempt,segments}
 failed        {generationJobId,runId,turnNo,attempt,errorCode,retryable}
 """
-    compatibility_env = """GENERATION_EXECUTION_MODE=worker
+    production_env = """GENERATION_EXECUTION_MODE=inline
 RQC_INLINE_GENERATION_MAX_IN_FLIGHT=8
 RQC_INLINE_GENERATION_MAX_WAITERS=16
 RQC_INLINE_GENERATION_WAIT_TIMEOUT_SECONDS=0.25"""
-    production_env = compatibility_env.replace(
-        "GENERATION_EXECUTION_MODE=worker", "GENERATION_EXECUTION_MODE=inline"
-    )
     exact_failures = """PROVIDER_UNCONFIGURED retryable=false
 PROVIDER_REQUEST_REJECTED retryable=false
 PROVIDER_TIMEOUT retryable=true
@@ -900,8 +897,8 @@ PROVIDER_RATE_LIMITED retryable=true
 PROVIDER_UNAVAILABLE retryable=true
 CLIENT_DISCONNECTED retryable=true
 INLINE_LEASE_EXPIRED retryable=true"""
-    assert compatibility_env in platform
     assert production_env in readme
+    assert production_env in platform
     for text in (platform, readme):
         assert exact_failures in text
     assert exact_contract in platform
@@ -944,12 +941,14 @@ voice is dispatched to the gateway right after commit; SSE carries text events o
         assert contract in platform
 
 
-def test_inline_contract_docs_keep_worker_default_and_omit_presentation_process() -> None:
+def test_inline_contract_docs_keep_worker_compatibility_and_omit_presentation_process() -> None:
     platform = _read("platform-api-chat-contract.md")
     readme = (REPO / "README.md").read_text(encoding="utf-8")
+    platform_compact = _compact(platform)
 
-    worker_default = "`GENERATION_EXECUTION_MODE=worker` is the default; inline is off by default."
-    assert worker_default in platform
+    assert "Production uses `GENERATION_EXECUTION_MODE=inline`" in platform_compact
+    assert "inline is off by default" not in platform
+    assert "rollback compatibility" in platform
     assert "Worker rollback sequence (legacy GET presentation timing):" not in platform
     assert "sentence* → audio* → video? → output_ready | failed" not in platform
     assert "chat-presentation-worker" not in platform
@@ -1055,10 +1054,17 @@ def test_readme_distinguishes_seven_production_roles_from_compose_compatibility(
         "head가 `0003_ordered_terminal_delivery`(baseline `0001_initial_schema`)에 닿지 않는다"
         in readme
     )
-    assert (
-        "chat-api chat-worker chat-generation-worker "
-        "chat-turn-result-delivery-worker"
-    ) in readme
+    normal_local = readme.split("재기동 가능한 로컬 inline 구성", maxsplit=1)[1].split(
+        "### 로컬 DB 리셋", maxsplit=1
+    )[0]
+    reset = readme.split("### 로컬 DB 리셋", maxsplit=1)[1].split(
+        "## 콘텐츠", maxsplit=1
+    )[0]
+    for section in (normal_local, reset):
+        assert "GENERATION_EXECUTION_MODE=inline" in section
+        for block in _fenced_blocks(section, "bash"):
+            assert "chat-generation-worker" not in block
+    assert "rollback compatibility" in readme
 
 
 def test_internal_api_drops_legacy_turn_result_story() -> None:
@@ -1080,6 +1086,70 @@ def test_internal_api_drops_legacy_turn_result_story() -> None:
     assert "chapters[].<code>goal</code>" in html
     assert "never returns dialogue" in md
     assert "/messages` never returns dialogue" in html or "never returns dialogue" in html
+
+
+def test_platform_and_client_docs_use_inline_disconnect_retry_contract() -> None:
+    platform = _read("platform-api-chat-contract.md")
+    qa = _read("chat-svc-draft-streaming-client-qa.md")
+    platform_compact = _compact(platform)
+    disconnect = _heading_section(
+        qa,
+        "## Q11. 연결이 끊기면 POST를 재시도하는가, GET으로 복구하는가?",
+        2,
+    )
+    architecture = _heading_section(
+        qa,
+        "## Q14. PostgreSQL NOTIFY와 Redis는 client가 알아야 하는가?",
+        2,
+    )
+
+    assert "Production uses `GENERATION_EXECUTION_MODE=inline`" in platform_compact
+    assert "GENERATION_EXECUTION_MODE=worker\nRQC_INLINE" not in platform
+    assert "CLIENT_DISCONNECTED" in disconnect
+    assert "retryable" in disconnect
+    assert "같은 `clientMessageId`" in disconnect
+    assert "generation job은 취소되지 않는다" not in disconnect
+    assert "generation worker와 durable final 처리는 계속된다" not in disconnect
+    assert "inline chat-api" in architecture
+    assert "→ generation worker" not in architecture
+    assert "accepted → draft_delta* → sentence/audio/video" not in qa
+    assert "disconnect를 generation cancellation으로 해석" not in qa
+
+
+def test_internal_and_schema_docs_use_inline_current_topology() -> None:
+    internal = _read("chat-svc-internal-api.md")
+    html = _read("chat-svc-internal-api.html")
+    schema = _read("chat-svc-schema.md")
+    internal_compact = _compact(internal)
+    capacity = _heading_section(internal, "### `POST /v1/runs/{runId}/messages`", 3)
+
+    assert "inline API" in capacity
+    assert "RQC_INLINE_GENERATION_MAX_IN_FLIGHT" in capacity
+    assert "Generation-worker runs up to" not in capacity
+    assert "inline chat-api directly produces" in internal_compact
+    assert "client disconnect는 generation cancellation이 아니다" not in internal
+    assert (
+        "inline API startup validation and assessment-worker dependency check"
+        in internal_compact
+    )
+    assert "inline API startup validation and assessment-worker dependency check" in html
+    assert "assessment/generation worker dependency checks" not in html
+    assert "production inline chat-api" in html
+    assert "accepted → draft_delta* → sentence/audio/video" not in html
+    assert "Disconnect는 generation cancellation이 아니다" not in html
+    assert "provider와 TTS/VOD presentation 완료를 포함" not in html
+    assert "API (inline generation) / assessment worker / turn-result-delivery worker" in schema
+    assert "→ API / generation worker / assessment worker" not in schema
+    assert "rollback compatibility" in schema
+
+
+def test_release_evidence_handoff_uses_current_head_and_production_roles() -> None:
+    handoff = _read("release-evidence-handoff-20260825.md")
+
+    assert "0003_ordered_terminal_delivery" in handoff
+    assert "baseline/head `0002_free_chat`" not in handoff
+    assert "일곱 운영 역할/잡" in handoff
+    assert "아홉 역할(compose)" not in handoff
 
 
 def test_contracts_document_the_generated_session_opening_rollout() -> None:
@@ -1760,6 +1830,7 @@ CURRENT_HEAD_DOCS = (
     ROOT / "chat-svc-schema.html",
     ROOT / "chat-svc-internal-api.md",
     ROOT / "chat-svc-internal-api.html",
+    ROOT / "release-evidence-handoff-20260825.md",
     REPO / "docs/runbooks/agent-character-onboarding.md",
     REPO / "docs/runbooks/character-chapter-uid-cutover.md",
     REPO / "docs/runbooks/chat-db-backup-restore.md",

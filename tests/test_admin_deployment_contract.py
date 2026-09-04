@@ -346,16 +346,67 @@ def test_full_compose_compatibility_topology_keeps_the_legacy_generation_service
     }
 
 
-def test_compose_smoke_exercises_legacy_generation_rollback_compatibility() -> None:
-    """The local smoke covers full Compose compatibility, not production role selection."""
-    text = (REPO / "scripts" / "chat_compose_smoke.sh").read_text(encoding="utf-8")
-    normalized = " ".join(text.split())
+def test_default_compose_smoke_runs_inline_without_generation_worker(tmp_path: Path) -> None:
+    """Catch the production-equivalent smoke starting the rollback-only worker."""
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    docker_log = tmp_path / "docker.log"
+    fake_docker = fake_bin / "docker"
+    fake_docker.write_text(
+        "#!/usr/bin/env bash\n"
+        "printf 'mode=%s docker %s\\n' \"${GENERATION_EXECUTION_MODE-}\" \"$*\" "
+        '>> "$RQC_FAKE_DOCKER_LOG"\n'
+        "case \" $* \" in\n"
+        "  *' exec -T postgres psql '*) printf '%s\\n' "
+        "'0003_ordered_terminal_delivery' ;;\n"
+        "  *' run --rm '*' alembic heads '*) printf '%s\\n' "
+        "'0003_ordered_terminal_delivery (head)' ;;\n"
+        "esac\n",
+        encoding="utf-8",
+    )
+    fake_docker.chmod(0o755)
 
-    assert (
-        '"${RQC_SMOKE_COMPOSE[@]}" up -d chat-api chat-worker chat-generation-worker '
-        "chat-turn-result-delivery-worker"
-    ) in normalized
-    assert "chat-terminal-delivery-worker" not in text
+    fake_curl = fake_bin / "curl"
+    fake_curl.write_text(
+        "#!/usr/bin/env bash\n"
+        "case \"$*\" in\n"
+        "  *'/v1/characters') printf '%s\\n' "
+        "'[{\"characterId\":\"character-1\",\"chapters\":[{\"chapterId\":\"chapter-1\"}]}]' ;;\n"
+        "  *'/session') printf '%s\\n' '{\"runId\":\"run-1\"}' ;;\n"
+        "  *'/messages') printf '%s\\n' "
+        "'{\"status\":\"GENERATING\",\"generationJobId\":\"gen_1\"}' ;;\n"
+        "  *'/events') printf '%s\\n' 'id: 1' 'event: output_ready' 'data: {}' ;;\n"
+        "  *'/v1/runs/run-1') printf '%s\\n' "
+        "'{\"runId\":\"run-1\",\"messages\":[]}' ;;\n"
+        "  *) printf '%s\\n' '{}' ;;\n"
+        "esac\n",
+        encoding="utf-8",
+    )
+    fake_curl.chmod(0o755)
+
+    environment = os.environ.copy()
+    environment.update(
+        {
+            "PATH": f"{fake_bin}:{environment['PATH']}",
+            "RQC_FAKE_DOCKER_LOG": str(docker_log),
+        }
+    )
+    result = subprocess.run(
+        ["bash", str(REPO / "scripts/chat_compose_smoke.sh")],
+        cwd=REPO,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+    commands = docker_log.read_text(encoding="utf-8")
+    launch = next(line for line in commands.splitlines() if " up -d " in line)
+    assert launch.startswith("mode=inline ")
+    assert "chat-api chat-worker chat-turn-result-delivery-worker" in launch
+    assert "chat-generation-worker" not in launch
+    assert "chat-terminal-delivery-worker" not in launch
 
 
 @pytest.mark.parametrize("script", COMPOSE_SCRIPTS)

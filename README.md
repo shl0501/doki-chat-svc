@@ -348,16 +348,19 @@ uv run relationship-quest-content publish --data-dir data
 uv run relationship-quest-content verify
 ```
 
-평가는 항상 outbox 워커가 처리한다(인라인 평가 모드는 없다). 아래 수동 실행의
-generation-worker는 rollback compatibility 경로를 확인할 때만 띄운다.
+평가는 항상 outbox 워커가 처리한다(인라인 평가 모드는 없다). 일반 로컬 실행도 production과
+같이 inline generation을 명시하며 generation-worker를 띄우지 않는다.
 
 ```bash
 export RQC_AUTH_MODE=local
+export GENERATION_EXECUTION_MODE=inline
 uv run relationship-quest-chat-api
 uv run relationship-quest-assessment-worker
-uv run relationship-quest-generation-worker
 uv run relationship-quest-turn-result-delivery-worker
 ```
+
+`relationship-quest-generation-worker` executable과 Compose service는 rollback compatibility를
+위해 남아 있지만, legacy worker topology를 명시적으로 검증할 때만 별도로 실행한다.
 
 `RQC_DATABASE_URL`이 없으면 API는 프로세스 내 in-memory 저장소로 뜬다(경고 로그) —
 워커가 붙을 수 없으므로 정산은 배리어 타임아웃으로 끝난다. 실제 플레이는 DB + 워커가 필요하다.
@@ -368,19 +371,19 @@ URL이 있으면 API와 worker는 PostgreSQL의 Aggregate release와 run snapsho
 내용을 바꾸려면 새 revision을 저작해 새 release를 발행한다. 새 head는 카탈로그와
 **이후 새 run**에만 적용되고 진행 중 run은 `runtime.run_content_snapshots`를 유지한다.
 
-재기동 가능한 로컬 inline 구성은 비밀값이 없는 `compose.inline.env`에 고정되어 있다. 실제 provider
-키가 든 `.env`를 먼저 읽고 inline 프로필을 나중에 읽어 값을 확정한다. 아래
-`chat-generation-worker`는 production role이 아니라 rollback compatibility service라 inline에서
-idle 상태로 함께 유지한다.
+재기동 가능한 로컬 inline 구성은 비밀값이 없는 `compose.inline.env`에
+`GENERATION_EXECUTION_MODE=inline`로 고정되어 있다. 실제 provider 키가 든 `.env`를 먼저 읽고
+inline 프로필을 나중에 읽어 값을 확정한다. 현재 inline 기동에서는 rollback compatibility
+service인 `chat-generation-worker`를 시작하지 않는다.
 
 ```bash
 docker build -f docker/chat-svc.Dockerfile -t relationship-quest-chat:local .
 docker compose --env-file .env --env-file compose.inline.env \
   -f compose.yaml -f compose.local.yaml up -d \
-  chat-api chat-worker chat-generation-worker chat-turn-result-delivery-worker
+  chat-api chat-worker chat-turn-result-delivery-worker
 docker compose --env-file .env --env-file compose.inline.env \
   -f compose.yaml -f compose.local.yaml restart \
-  chat-api chat-worker chat-generation-worker chat-turn-result-delivery-worker
+  chat-api chat-worker chat-turn-result-delivery-worker
 ```
 
 상시 서비스와 로컬 PostgreSQL은 모두 `restart: unless-stopped`를 사용하므로 Docker daemon이
@@ -397,7 +400,8 @@ docker compose --env-file .env --env-file compose.inline.env \
 **먼저 지금 체크아웃을 `RQC_CHAT_IMAGE` 태그로 빌드한다.** 안 그러면 새 빈 DB에 옛 이미지의
 `alembic upgrade head`가 붙어 head가 `0003_ordered_terminal_delivery`(baseline `0001_initial_schema`)에 닿지 않는다.
 
-rollback compatibility Compose service까지 함께 복원하는 로컬 명령이다.
+이 리셋 뒤 정상 기동도 `GENERATION_EXECUTION_MODE=inline`이며 rollback compatibility service는
+시작하지 않는다.
 
 ```bash
 docker build -f docker/chat-svc.Dockerfile -t relationship-quest-chat:local .
@@ -405,7 +409,7 @@ docker compose --env-file .env --env-file compose.inline.env \
   -f compose.yaml -f compose.local.yaml down -v
 docker compose --env-file .env --env-file compose.inline.env \
   -f compose.yaml -f compose.local.yaml up -d \
-  chat-api chat-worker chat-generation-worker chat-turn-result-delivery-worker
+  chat-api chat-worker chat-turn-result-delivery-worker
 curl --fail --silent http://127.0.0.1:8010/ready
 ```
 
