@@ -9,6 +9,7 @@ from relationship_quest_chat.application.chapter_generation import ChapterModelP
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.application.errors import RunNotFound, RuntimeUseCaseError
 from relationship_quest_chat.application.pipeline import PipelineFactory
+from relationship_quest_chat.application.pipeline_cache import LruCache
 from relationship_quest_chat.application.run_support import (
     DEFAULT_LOCAL_USER_ID,
     RunRecord,
@@ -37,7 +38,9 @@ class AppContext:
     final_barrier_timeout_seconds: float
     include_debug: bool
     generated_session_opening_enabled: bool
-    pipelines: dict[tuple[Any, ...], ChapterModelPipeline] = field(default_factory=dict)
+    pipelines: LruCache[tuple[Any, ...], ChapterModelPipeline] = field(
+        default_factory=LruCache
+    )
 
 
 class RunHandle:
@@ -79,7 +82,7 @@ class RunHandle:
         return self._ctx.generated_session_opening_enabled
 
     @property
-    def _pipelines(self) -> dict[tuple[Any, ...], ChapterModelPipeline]:
+    def _pipelines(self) -> LruCache[tuple[Any, ...], ChapterModelPipeline]:
         return self._ctx.pipelines
 
     def current_content(

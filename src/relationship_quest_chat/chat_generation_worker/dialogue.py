@@ -20,6 +20,7 @@ from relationship_quest_chat.application.chapter_generation import (
 from relationship_quest_chat.application.chapter_runtime import ChapterSnapshot
 from relationship_quest_chat.application.errors import ContentReleaseInvalid
 from relationship_quest_chat.application.pipeline import PipelineFactory
+from relationship_quest_chat.application.pipeline_cache import LruCache
 from relationship_quest_chat.application.run_support import history_with_opening
 from relationship_quest_chat.domain.chapter.models import MeetingContext
 from relationship_quest_chat.domain.chapter.transcript import ChapterDialogueArchive
@@ -88,7 +89,7 @@ class PipelineTextGenerator:
         self._repository = repository
         self._pipeline_factory = pipeline_factory
         self._call_runner = call_runner
-        self._pipelines: dict[tuple[object, ...], ChapterModelPipeline] = {}
+        self._pipelines: LruCache[tuple[object, ...], ChapterModelPipeline] = LruCache()
 
     async def stream(self, job: GenerationJob) -> AsyncIterator[str | GeneratedTurnText]:
         persisted, archives, pipeline, persona = await self._prepare_async(job)
