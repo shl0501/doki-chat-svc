@@ -293,14 +293,21 @@ def test_queue_snapshot_is_emitted_at_most_once_per_30_seconds(
     clock = _Clock()
     repo = _Repo()
     worker = TerminalDeliveryWorker(repo, client=_Client(), monotonic_clock=clock)
+
+    def queue_event_count() -> int:
+        return sum(
+            json.loads(record.message).get("event") == "turn_result_delivery.queue"
+            for record in caplog.records
+        )
+
     async def exercise() -> None:
         await worker.run_once()
         await worker.run_once()
-        while repo.snapshot_calls < 1:
+        while queue_event_count() < 1:
             await asyncio.sleep(0)
         clock.now += 30
         await worker.run_once()
-        while repo.snapshot_calls < 2:
+        while queue_event_count() < 2:
             await asyncio.sleep(0)
 
     with caplog.at_level(logging.INFO):
@@ -392,6 +399,52 @@ def test_blocked_queue_snapshot_cannot_delay_claimed_delivery_or_consume_lease()
         assert repo.completed == [(11, 3)]
         release_snapshot.set()
         await asyncio.sleep(0)
+
+    asyncio.run(exercise())
+
+
+def test_timed_out_snapshot_stays_single_flight_while_delivery_continues() -> None:
+    snapshot_started = threading.Event()
+    release_snapshot = threading.Event()
+
+    class _BlockedSnapshotRepo(_Repo):
+        def terminal_delivery_queue_snapshot(self):
+            self.snapshot_calls += 1
+            snapshot_started.set()
+            assert release_snapshot.wait(timeout=2)
+            return TerminalDeliveryQueueSnapshot(
+                pending_count=0,
+                ready_lane_count=0,
+                active_lane_count=0,
+                oldest_unresolved_age_seconds=None,
+                oldest_blocked_lane_age_seconds=None,
+            )
+
+    async def exercise() -> None:
+        clock = _Clock()
+        repo = _BlockedSnapshotRepo((_job(),))
+        worker = TerminalDeliveryWorker(
+            repo,
+            client=_Client(),
+            lease_seconds=0.09,
+            monotonic_clock=clock,
+        )
+        try:
+            assert await worker.run_once() == 1
+            assert await asyncio.to_thread(snapshot_started.wait, 1)
+            await asyncio.sleep(0.05)  # The telemetry await times out; its thread does not.
+
+            for _ in range(3):
+                clock.now += 30
+                repo.jobs.append(_job())
+                assert await asyncio.wait_for(worker.run_once(), timeout=0.1) == 1
+                await asyncio.sleep(0.05)
+
+            assert repo.snapshot_calls == 1
+            assert len(repo.completed) == 4
+        finally:
+            release_snapshot.set()
+            await asyncio.sleep(0.05)
 
     asyncio.run(exercise())
 

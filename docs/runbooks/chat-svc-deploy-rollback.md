@@ -97,8 +97,8 @@ turn-result-delivery worker, migrate, Admin grant, content)은 항상 같은 ima
 
    신규 infra가 아직 없으므로 deployments repo의 기존 chat API ECS family와 network를 빌려
    아래처럼 실행한다. `CHAT_IMAGE`는 3단계에서 기록한 repository@sha256 digest여야 하며 tag는
-   금지한다. `ENVIRONMENT`, API role mapping, family/container 이름은 deployments inventory에서
-   읽고 직접 복제해 적지 않는다.
+   금지한다. `ENVIRONMENT`와 API role mapping은 deployments inventory에서 읽고, container
+   이름은 현재 API task definition에서 읽는다. 값을 직접 복제해 적지 않는다.
 
    ```bash
    cd /path/to/deployments
@@ -106,18 +106,33 @@ turn-result-delivery worker, migrate, Admin grant, content)은 항상 같은 ima
    export CHAT_IMAGE='ACCOUNT.dkr.ecr.REGION.amazonaws.com/chat-svc@sha256:...'
    source scripts/lib.sh
 
+   AWS_DEFAULT_REGION=$(require "$(env_get "$ENVIRONMENT" .region)" region)
+   export AWS_DEFAULT_REGION
    cluster=$(require "$(env_get "$ENVIRONMENT" .cluster)" cluster)
    api_service=$(require \
      "$(env_get "$ENVIRONMENT" '.services."chat-svc".roles."api".ecs_service')" \
      'chat-svc/api ecs_service')
+   service_exists "$cluster" "$api_service" \
+     || die "기존 chat API ECS service가 ACTIVE가 아니다: $api_service"
+   api_taskdef=$(aws ecs describe-services \
+     --cluster "$cluster" --services "$api_service" \
+     --query 'services[0].taskDefinition' --output text)
+   api_taskdef=$(require "$api_taskdef" 'chat API task definition')
+   container_name=$(aws ecs describe-task-definition \
+     --task-definition "$api_taskdef" \
+     --query 'taskDefinition.containerDefinitions[0].name' --output text)
+   container_name=$(require "$container_name" 'chat API container name')
    sync_env_to_ssm "$ENVIRONMENT" chat-svc
-   migrate_taskdef=$(register_task_definition "$api_service" "$CHAT_IMAGE" chat-svc)
+   migrate_taskdef=$(register_task_definition "$api_taskdef" "$CHAT_IMAGE" chat-svc)
    netcfg=$(network_config_of "$cluster" "$api_service")
-   run_task_and_wait "$cluster" "$migrate_taskdef" "$api_service" "$netcfg" \
+   run_task_and_wait "$cluster" "$migrate_taskdef" "$container_name" "$netcfg" \
      alembic upgrade head
+   run_task_and_wait "$cluster" "$migrate_taskdef" "$container_name" "$netcfg" \
+     sh -ec 'alembic current | grep -Eq "^0003_ordered_terminal_delivery([[:space:]]|$)"'
    ```
 
-   `run_task_and_wait`가 task 종료와 container exit code 0을 확인해야 다음 gate로 진행한다.
+   두 `run_task_and_wait`가 각각 task 종료와 container exit code 0을 확인해야 다음 gate로
+   진행한다. 두 번째 RunTask는 실제 DB가 `0003_ordered_terminal_delivery` head인지 검증한다.
 5. 같은 digest를 `chat_image_digest`로 전달해 infra를 apply한다. 이 단계에서 private
    `api.<internal-zone>:8000`, internal token wiring과
    `chat-turn-result-delivery` ECS service가 함께 생겨야 한다.

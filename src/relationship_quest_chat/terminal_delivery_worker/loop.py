@@ -7,7 +7,10 @@ import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
-from relationship_quest_chat.domain.turn_output import TerminalDeliveryJob
+from relationship_quest_chat.domain.turn_output import (
+    TerminalDeliveryJob,
+    TerminalDeliveryQueueSnapshot,
+)
 from relationship_quest_chat.operations.events import emit_operational_event
 from relationship_quest_chat.ports.terminal_delivery_repository import (
     TerminalDeliveryClient,
@@ -55,6 +58,7 @@ class TerminalDeliveryWorker:
         self._last_queue_snapshot_at: float | None = None
         self._queue_snapshot_timeout = max(0.01, min(1.0, lease_seconds / 3))
         self._queue_snapshot_tasks: set[asyncio.Task[None]] = set()
+        self._queue_snapshot_query: asyncio.Task[TerminalDeliveryQueueSnapshot] | None = None
 
     async def run_once(self) -> int:
         recovered = await asyncio.to_thread(
@@ -167,11 +171,26 @@ class TerminalDeliveryWorker:
             await asyncio.gather(heartbeat, return_exceptions=True)
 
     def _start_queue_snapshot_if_due(self) -> None:
+        if self._queue_snapshot_query is not None:
+            return
         if not self._queue_snapshot_due():
             return
-        task = asyncio.create_task(self._emit_queue_snapshot())
+        query = asyncio.create_task(
+            asyncio.to_thread(self._repository.terminal_delivery_queue_snapshot)
+        )
+        self._queue_snapshot_query = query
+        query.add_done_callback(self._finish_queue_snapshot_query)
+        task = asyncio.create_task(self._emit_queue_snapshot(query))
         self._queue_snapshot_tasks.add(task)
         task.add_done_callback(self._queue_snapshot_tasks.discard)
+
+    def _finish_queue_snapshot_query(
+        self, task: asyncio.Task[TerminalDeliveryQueueSnapshot]
+    ) -> None:
+        if self._queue_snapshot_query is task:
+            self._queue_snapshot_query = None
+        if not task.cancelled():
+            task.exception()  # Retrieve a late failure after the bounded emitter stopped waiting.
 
     def _queue_snapshot_due(self) -> bool:
         current = self._monotonic()
@@ -183,12 +202,16 @@ class TerminalDeliveryWorker:
         self._last_queue_snapshot_at = current
         return True
 
-    async def _emit_queue_snapshot(self) -> None:
+    async def _emit_queue_snapshot(
+        self, query: asyncio.Task[TerminalDeliveryQueueSnapshot]
+    ) -> None:
         try:
-            snapshot = await asyncio.wait_for(
-                asyncio.to_thread(self._repository.terminal_delivery_queue_snapshot),
-                timeout=self._queue_snapshot_timeout,
+            done, _ = await asyncio.wait(
+                (query,), timeout=self._queue_snapshot_timeout
             )
+            if not done:
+                return
+            snapshot = query.result()
             fields: dict[str, object] = {
                 "pending": min(snapshot.pending_count, 1_000_000),
                 "readyLanes": min(snapshot.ready_lane_count, 10_000),
