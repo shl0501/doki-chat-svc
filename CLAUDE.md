@@ -977,6 +977,9 @@ legacy-r4 해시·PromptIR golden·Langfuse mirror byte 테스트 전부 불변 
     가정을 이 챕터에서는 쓸 수 없다. 통화 전사는 요약·길이 제한 없이 원문을 그대로
     누적하므로(carryover와 같은 정책) 통화가 길어질수록 프롬프트가 계속 자라난다 —
     compaction은 아직 없고 후속 과제다.
+    **[추적] 통화 길이·프롬프트 증가 상한 없음** — 사용자가 무제한 턴을 명시적으로
+    요구했으므로 서버 턴 상한을 두지 않는다. compaction·상한은 사용자 결정 대기이며,
+    그때까지 provider 비용과 지연이 통화 길이와 이전 통화 수에 비례해 커진다.
 27. **[확인] 영상통화 챕터의 `chapterUid`는 원장이 발급하지 않은 placeholder다.**
     `data/quests/park-sera-quest-v15.json`이 pin한 `a7c0f1e2-5d3b-4c9e-9f21-7b6e2d4c8a10`은
     로컬에서 만든 값이고, 진짜 UID는 api-svc 원장이 발급해야 한다(사용자 작업). 그때까지
