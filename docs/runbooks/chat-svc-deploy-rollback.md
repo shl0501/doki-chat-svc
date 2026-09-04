@@ -101,6 +101,8 @@ turn-result-delivery worker, migrate, Admin grant, content)은 항상 같은 ima
    이름은 현재 API task definition에서 읽는다. 값을 직접 복제해 적지 않는다.
 
    ```bash
+   set -euo pipefail
+
    cd /path/to/deployments
    export ENVIRONMENT=prod SERVICE=chat-svc
    export CHAT_IMAGE='ACCOUNT.dkr.ecr.REGION.amazonaws.com/chat-svc@sha256:...'
@@ -122,13 +124,36 @@ turn-result-delivery worker, migrate, Admin grant, content)은 항상 같은 ima
      --task-definition "$api_taskdef" \
      --query 'taskDefinition.containerDefinitions[0].name' --output text)
    container_name=$(require "$container_name" 'chat API container name')
+
+   legacy_tasks=()
+   while IFS= read -r task_arn; do
+     [ -n "$task_arn" ] && [ "$task_arn" != None ] || continue
+     task_json=$(aws ecs describe-tasks \
+       --cluster "$cluster" --tasks "$task_arn" --output json)
+     taskdef=$(jq -r '.tasks[0].taskDefinitionArn // empty' <<<"$task_json")
+     override_command=$(jq -r \
+       '[.tasks[0].overrides.containerOverrides[]?.command[]?] | join(" ")' \
+       <<<"$task_json")
+     declared_command=$(aws ecs describe-task-definition \
+       --task-definition "$taskdef" \
+       --query 'taskDefinition.containerDefinitions[0].command' --output text)
+     case "$override_command $declared_command" in
+       *relationship-quest-terminal-delivery-worker* | \
+       *relationship-quest-turn-result-delivery-worker*) legacy_tasks+=("$task_arn") ;;
+     esac
+   done < <(aws ecs list-tasks \
+     --cluster "$cluster" --desired-status RUNNING \
+     --query 'taskArns[]' --output text | tr '\t' '\n')
+   [ "${#legacy_tasks[@]}" -eq 0 ] \
+     || die "migration 전에 실행 중인 terminal-delivery task를 모두 중지해야 한다: ${legacy_tasks[*]}"
+
    sync_env_to_ssm "$ENVIRONMENT" chat-svc
    migrate_taskdef=$(register_task_definition "$api_taskdef" "$CHAT_IMAGE" chat-svc)
    netcfg=$(network_config_of "$cluster" "$api_service")
    run_task_and_wait "$cluster" "$migrate_taskdef" "$container_name" "$netcfg" \
      alembic upgrade head
    run_task_and_wait "$cluster" "$migrate_taskdef" "$container_name" "$netcfg" \
-     sh -ec 'alembic current | grep -Eq "^0003_ordered_terminal_delivery([[:space:]]|$)"'
+     python -c 'import subprocess; expected="0003_ordered_terminal_delivery"; revisions=lambda command: [line.split()[0] for line in subprocess.check_output(["alembic", command], text=True).splitlines() if line.strip()]; current=revisions("current"); heads=revisions("heads"); assert current == [expected], current; assert heads == [expected], heads'
    ```
 
    두 `run_task_and_wait`가 각각 task 종료와 container exit code 0을 확인해야 다음 gate로
@@ -507,8 +532,10 @@ api-server를 먼저 되돌리고 그 다음 chat-svc다. 이 순서 자체는 D
    새 digest의 assessment-worker를 시작한다. 이 전환은 겹치는 rolling update로 하지 않는다.
    **구/신 assessment-worker 혼합 버전은 fencing되지 않으며**, 하나라도 기존 worker가 남아 있으면
    새 assessment-worker를 시작하지 않는다.
-8. 이어서 claim fencing이 있는 **turn-result-delivery-worker**를 rolling rollout하고
+8. 이어서 **turn-result-delivery-worker**의 기존 task를 모두 drain한 뒤 새 revision을 기동하고
    `relationship-quest-turn-result-delivery-worker --check`, heartbeat, replica 수를 확인한다.
+   claim fencing은 장애 복구를 보호하지만, 호환성이 확인되지 않은 서로 다른 claim SQL을
+   rolling으로 함께 실행하는 근거로 사용하지 않는다.
 9. catalog, journey, session idempotency, 기존 open run restore를 smoke한다. provider 실호출 smoke는
    별도 승인된 canary에서만 한다.
    챕터당 일반 턴 예산이 10이고, 예산을 다 쓴 run이 스스로 정산하지 않고 `RESOLVING`으로
