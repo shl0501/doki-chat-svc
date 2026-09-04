@@ -177,12 +177,15 @@ def resolve_quest_chapter(
     for index, candidate in enumerate(quest.chapters):
         if candidate.chapter_uid != chapter_uid:
             continue
-        if index + 1 < len(quest.chapters):
-            next_definition = resolve_chapter_definition(
-                source, quest.chapters[index + 1].chapter_revision or ""
-            )
+        # 바로 다음 하나만 보지 않고 게이트 없는 챕터를 **건너뛰며** 앞으로 스캔한다 —
+        # `compiled_repository._materialize_compiled`와 `chapter_close._next_chapter_uid`가
+        # 쓰는 것과 같은 규칙이다. 통화가 중간에 끼면 "다음 관문 없음"으로 답하던 것이
+        # 세 곳의 답을 갈라놓았다.
+        for later in quest.chapters[index + 1 :]:
+            next_definition = resolve_chapter_definition(source, later.chapter_revision or "")
             if next_definition.turn_limit is not None:
                 next_chapter_id = next_definition.chapter_key
+                break
         break
     contract = definition.to_contract(
         starting_relationship_canon=assets.relationship_canon,
