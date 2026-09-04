@@ -82,10 +82,37 @@ class HttpTerminalDeliveryClient:
                     retryable=False,
                 )
         except HTTPError as exc:
+            try:
+                error_code = _http_error_code(exc)
+            except TimeoutError as body_error:
+                raise ApiSvcHttpError(
+                    "api-svc conflict response timed out",
+                    status_code=exc.code,
+                    code="TIMEOUT",
+                    retryable=True,
+                ) from body_error
+            except URLError as body_error:
+                raise ApiSvcHttpError(
+                    "api-svc conflict response is unreachable",
+                    status_code=exc.code,
+                    code=(
+                        "TIMEOUT"
+                        if isinstance(body_error.reason, TimeoutError)
+                        else "NETWORK_ERROR"
+                    ),
+                    retryable=True,
+                ) from body_error
+            except OSError as body_error:
+                raise ApiSvcHttpError(
+                    "api-svc conflict response is unreachable",
+                    status_code=exc.code,
+                    code="NETWORK_ERROR",
+                    retryable=True,
+                ) from body_error
             raise ApiSvcHttpError(
                 f"api-svc terminal apply failed with HTTP {exc.code}",
                 status_code=exc.code,
-                code=_http_error_code(exc),
+                code=error_code,
                 retryable=exc.code == 429 or exc.code >= 500,
             ) from exc
         except URLError as exc:

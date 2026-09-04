@@ -182,7 +182,7 @@ def test_retryable_error_schedules_capped_jittered_backoff(
             {
                 "claim_version": 3,
                 "error_code": "UPSTREAM_UNAVAILABLE",
-                "retry_delay_seconds": 72.0,
+                "retry_delay_seconds": 60.0,
             },
         )
     ]
@@ -308,10 +308,102 @@ def test_queue_snapshot_is_emitted_at_most_once_per_30_seconds(
     ]
 
 
+def test_queue_snapshot_query_failure_does_not_delay_claims_and_advances_cadence() -> None:
+    calls: list[str] = []
+
+    class _FailingSnapshotRepo(_Repo):
+        def claim_terminal_delivery_jobs(self, *, batch, lease_seconds):
+            calls.append("claim")
+            return super().claim_terminal_delivery_jobs(
+                batch=batch,
+                lease_seconds=lease_seconds,
+            )
+
+        def terminal_delivery_queue_snapshot(self):
+            calls.append("snapshot")
+            self.snapshot_calls += 1
+            raise RuntimeError("telemetry storage unavailable")
+
+    repo = _FailingSnapshotRepo((_job(),))
+    worker = TerminalDeliveryWorker(repo, client=_Client())
+
+    assert asyncio.run(worker.run_once()) == 1
+    assert asyncio.run(worker.run_once()) == 0
+    assert calls[:2] == ["claim", "snapshot"]
+    assert repo.snapshot_calls == 1
+    assert repo.completed == [(11, 3)]
+
+
+def test_queue_snapshot_emission_failure_does_not_delay_claims(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo = _Repo((_job(),))
+    worker = TerminalDeliveryWorker(repo, client=_Client())
+
+    def fail_queue_event(_logger, event, **_fields):
+        if event == "turn_result_delivery.queue":
+            raise ValueError("telemetry rejected")
+
+    monkeypatch.setattr(
+        "relationship_quest_chat.terminal_delivery_worker.loop.emit_operational_event",
+        fail_queue_event,
+    )
+
+    assert asyncio.run(worker.run_once()) == 1
+    assert asyncio.run(worker.run_once()) == 0
+    assert repo.snapshot_calls == 1
+    assert repo.completed == [(11, 3)]
+
+
+def test_delivery_telemetry_failure_cannot_turn_done_into_dead_letter(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo = _Repo()
+    worker = TerminalDeliveryWorker(repo, client=_Client())
+
+    def fail_delivery_event(_logger, event, **_fields):
+        if event == "turn_result_delivery.delivered":
+            raise ValueError("telemetry rejected")
+
+    monkeypatch.setattr(
+        "relationship_quest_chat.terminal_delivery_worker.loop.emit_operational_event",
+        fail_delivery_event,
+    )
+
+    asyncio.run(worker._process(_job()))
+    assert repo.completed == [(11, 3)]
+    assert repo.retried == []
+    assert repo.dead_lettered == []
+
+
+def test_delivery_event_clamps_attempt_and_latency(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    clock = _Clock()
+
+    class _SlowClient(_Client):
+        def deliver(self, job):
+            clock.now += 100_000
+            return super().deliver(job)
+
+    worker = TerminalDeliveryWorker(
+        _Repo(),
+        client=_SlowClient(),
+        monotonic_clock=clock,
+    )
+    with caplog.at_level(logging.INFO):
+        asyncio.run(worker._process(_job(attempts=1_000_001)))
+
+    event = json.loads(caplog.records[-1].message)
+    assert event["attempt"] == 1_000_000
+    assert event["latencyMs"] == 86_400_000
+
+
 def test_heartbeat_renews_the_lease_while_delivering() -> None:
     class _SlowClient:
         def deliver(self, _job):
             time.sleep(0.12)
+            return "applied"
 
     repo = _Repo()
     worker = TerminalDeliveryWorker(repo, client=_SlowClient(), lease_seconds=0.09)
@@ -429,6 +521,32 @@ def test_http_client_treats_transport_errors_as_retryable() -> None:
     assert info.value.retryable is True
     assert info.value.status_code is None
     assert info.value.code == "NETWORK_ERROR"
+
+
+@pytest.mark.parametrize(
+    ("body_error", "expected_code"),
+    [
+        (TimeoutError("body read timed out"), "TIMEOUT"),
+        (URLError("connection reset"), "NETWORK_ERROR"),
+        (ConnectionResetError("connection reset"), "NETWORK_ERROR"),
+    ],
+)
+def test_http_client_normalizes_transport_failure_while_reading_409_body(
+    body_error: Exception,
+    expected_code: str,
+) -> None:
+    class _FailingBody:
+        def read(self):
+            raise body_error
+
+    def opener(request, *, timeout):
+        raise HTTPError(request.full_url, 409, "conflict", {}, _FailingBody())
+
+    client = HttpTerminalDeliveryClient(base_url="http://api", opener=opener)
+    with pytest.raises(ApiSvcHttpError) as info:
+        client.deliver(_job())
+    assert info.value.code == expected_code
+    assert info.value.retryable is True
 
 
 # -- outbox enqueue ------------------------------------------------------------------

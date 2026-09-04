@@ -59,17 +59,17 @@ class TerminalDeliveryWorker:
             self._repository.recover_expired_terminal_delivery_leases
         )
         if recovered:
-            emit_operational_event(
+            _emit_operational_event_best_effort(
                 LOGGER,
                 "turn_result_delivery.lease_recovered",
                 recovered=min(recovered, 1_000_000),
             )
-        await self._emit_queue_snapshot_if_due()
         jobs = await asyncio.to_thread(
             self._repository.claim_terminal_delivery_jobs,
             batch=self._batch,
             lease_seconds=self._lease,
         )
+        await self._emit_queue_snapshot_if_due()
         await asyncio.gather(*(self._process(job) for job in jobs))
         return len(jobs)
 
@@ -86,27 +86,21 @@ class TerminalDeliveryWorker:
         heartbeat = asyncio.create_task(self._renew_lease(job))
         try:
             outcome = await asyncio.to_thread(self._client.deliver, job)
+            resolution = _outcome_value(outcome)
             await asyncio.to_thread(
                 self._repository.complete_terminal_delivery,
                 job.event_id,
                 claim_version=job.claim_version,
             )
-            emit_operational_event(
-                LOGGER,
-                "turn_result_delivery.delivered",
-                attempt=job.attempts,
-                latencyMs=self._latency_ms(started),
-                statusClass="2xx",
-                resolution=_outcome_value(outcome),
-            )
         except Exception as exc:
             error_code = getattr(exc, "code", "UNEXPECTED_ERROR")
             status_class = _status_class(exc)
             delay = min(
-                self._base_backoff_seconds * (2 ** min(job.attempts, 16)),
+                self._base_backoff_seconds
+                * (2 ** min(job.attempts, 16))
+                * self._jitter(0.8, 1.2),
                 self._max_backoff_seconds,
             )
-            delay *= self._jitter(0.8, 1.2)
 
             async def retry() -> None:
                 await asyncio.to_thread(
@@ -116,10 +110,10 @@ class TerminalDeliveryWorker:
                     error_code=error_code,
                     retry_delay_seconds=delay,
                 )
-                emit_operational_event(
+                _emit_operational_event_best_effort(
                     LOGGER,
                     "turn_result_delivery.retry",
-                    attempt=job.attempts,
+                    attempt=_event_attempt(job.attempts),
                     latencyMs=self._latency_ms(started),
                     statusClass=status_class,
                     resolution="retry",
@@ -132,10 +126,10 @@ class TerminalDeliveryWorker:
                     claim_version=job.claim_version,
                     error_code=error_code,
                 )
-                emit_operational_event(
+                _emit_operational_event_best_effort(
                     LOGGER,
                     "turn_result_delivery.dead_letter",
-                    attempt=job.attempts,
+                    attempt=_event_attempt(job.attempts),
                     latencyMs=self._latency_ms(started),
                     statusClass=status_class,
                     resolution="dead_letter",
@@ -152,6 +146,15 @@ class TerminalDeliveryWorker:
                 await retry()
             else:
                 await dead_letter()
+        else:
+            _emit_operational_event_best_effort(
+                LOGGER,
+                "turn_result_delivery.delivered",
+                attempt=_event_attempt(job.attempts),
+                latencyMs=self._latency_ms(started),
+                statusClass="2xx",
+                resolution=resolution,
+            )
         finally:
             heartbeat.cancel()
             await asyncio.gather(heartbeat, return_exceptions=True)
@@ -163,25 +166,30 @@ class TerminalDeliveryWorker:
             and current - self._last_queue_snapshot_at < 30
         ):
             return
-        snapshot = await asyncio.to_thread(self._repository.terminal_delivery_queue_snapshot)
-        fields: dict[str, object] = {
-            "pending": min(snapshot.pending_count, 1_000_000),
-            "readyLanes": min(snapshot.ready_lane_count, 10_000),
-            "activeLanes": min(snapshot.active_lane_count, 10_000),
-        }
-        if snapshot.oldest_unresolved_age_seconds is not None:
-            fields["oldestPendingSeconds"] = min(
-                snapshot.oldest_unresolved_age_seconds, 31_536_000
-            )
-        if snapshot.oldest_blocked_lane_age_seconds is not None:
-            fields["oldestBlockedLaneSeconds"] = min(
-                snapshot.oldest_blocked_lane_age_seconds, 31_536_000
-            )
-        emit_operational_event(LOGGER, "turn_result_delivery.queue", **fields)
         self._last_queue_snapshot_at = current
+        try:
+            snapshot = await asyncio.to_thread(
+                self._repository.terminal_delivery_queue_snapshot
+            )
+            fields: dict[str, object] = {
+                "pending": min(snapshot.pending_count, 1_000_000),
+                "readyLanes": min(snapshot.ready_lane_count, 10_000),
+                "activeLanes": min(snapshot.active_lane_count, 10_000),
+            }
+            if snapshot.oldest_unresolved_age_seconds is not None:
+                fields["oldestPendingSeconds"] = min(
+                    snapshot.oldest_unresolved_age_seconds, 31_536_000
+                )
+            if snapshot.oldest_blocked_lane_age_seconds is not None:
+                fields["oldestBlockedLaneSeconds"] = min(
+                    snapshot.oldest_blocked_lane_age_seconds, 31_536_000
+                )
+            emit_operational_event(LOGGER, "turn_result_delivery.queue", **fields)
+        except Exception:
+            pass
 
     def _latency_ms(self, started: float) -> int:
-        return max(0, round((self._monotonic() - started) * 1000))
+        return min(max(0, round((self._monotonic() - started) * 1000)), 86_400_000)
 
     async def _renew_lease(self, job: TerminalDeliveryJob) -> None:
         interval = max(0.01, self._lease / 3)
@@ -200,6 +208,21 @@ def _outcome_value(outcome: TerminalDeliveryOutcome | str) -> str:
     if value not in {"applied", "obsolete"}:
         raise ValueError("invalid terminal delivery outcome")
     return value
+
+
+def _event_attempt(attempts: int) -> int:
+    return min(max(attempts, 0), 1_000_000)
+
+
+def _emit_operational_event_best_effort(
+    logger: logging.Logger,
+    event: str,
+    **fields: object,
+) -> None:
+    try:
+        emit_operational_event(logger, event, **fields)
+    except Exception:
+        pass
 
 
 def _terminal_job_created_at(job: TerminalDeliveryJob, *, fallback: datetime) -> datetime:
