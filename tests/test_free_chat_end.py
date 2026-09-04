@@ -6,8 +6,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 from relationship_quest_chat.adapters.http import app as app_module
+from relationship_quest_chat.application.chapter_close import _ACTIVE_GENERATION_STATUSES
 from relationship_quest_chat.application.errors import BadRequest
+from relationship_quest_chat.domain.chapter.models import ChapterStatus
 from relationship_quest_chat.operations.events import MAX_EVENT_TURN_COUNT
+from relationship_quest_chat.ports.chapter_run_repository import GenerationInProgress
 from tests.free_chat_contracts import (
     PARK_SERA_CH1_UID,
     PARK_SERA_CHARACTER_UID,
@@ -146,3 +149,29 @@ def test_end_survives_a_call_longer_than_the_event_turn_count_limit() -> None:
     ended = store.end(run["runId"], user_id=U, client_action_id="long-end")
 
     assert ended["chapter"]["status"] == "COMPLETED"
+
+
+def test_end_is_refused_while_a_generation_job_is_active() -> None:
+    """생성 중인 턴이 있는 통화는 끊지 못한다 — 그 턴이 계보에서 사라지기 때문이다.
+
+    `/end`는 커밋되지 않은 일반 턴을 기다리지 않고 run을 닫으므로, 활성 job이 있으면
+    `GenerationInProgress`(HTTP 409 `GENERATION_IN_PROGRESS`)로 거절해야 한다.
+    """
+
+    store = free_chat_store()
+    completed_park_sera_playthrough(store, U)
+    run = store.resume_or_create_session(
+        PARK_SERA_CHARACTER_UID,
+        PARK_SERA_VIDEO_CALL_UID,
+        user_id=U,
+        idempotency_key="busy-call",
+    )
+    run_id = run["runId"]
+    store._handle._repository.enqueue_generation_attempt(run_id, "m1", "여보세요")
+    job = store._handle._repository.generation_job_for_run(run_id)
+    assert job is not None and job.status in _ACTIVE_GENERATION_STATUSES
+
+    with pytest.raises(GenerationInProgress, match=run_id):
+        store.end(run_id, user_id=U, client_action_id="busy-end")
+
+    assert store._handle.require(run_id, user_id=U).snapshot.status is not ChapterStatus.COMPLETED
