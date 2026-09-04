@@ -72,7 +72,8 @@ turn-result-delivery worker, migrate, Admin grant, content)은 항상 같은 ima
    `RQC_INLINE_DB_MAX_CONCURRENCY`, `draftStreaming.listenerReady`,
    `draftStreaming.notificationQueueUsage`를 기록한다. Result delivery는
    `RQC_TERMINAL_DELIVERY_MAX_IN_FLIGHT`와 `runtime.terminal_delivery_jobs`의
-   PENDING/RUNNING/DEAD 건수 및 oldest pending age를 기록한다.
+   상태별 전체 건수, 배포 전 `DEAD` 기준선 및 PENDING/RUNNING/FAILED의 oldest unresolved
+   age를 각각 기록한다.
    이 릴리스의 baseline은 `0001_initial_schema`, 목표 head는 `0003_ordered_terminal_delivery`다.
 
 ## Ordered turn-result delivery rollout
@@ -189,6 +190,19 @@ turn-result-delivery worker, migrate, Admin grant, content)은 항상 같은 ima
    revision을 deployments inventory의 steady-state desired count로 기동한다. result-delivery의 claim fencing은 동일 코드 revision의 장애 복구를
    보호하지만, 초기 도입/cutover에서 구 claim SQL과의 rolling 공존을 허용하는 근거가 아니다.
    production에서 별도 generation role을 기동하지 않는다.
+
+   두 worker는 CD `.env` profile을 사용하지 않는다. 배포 직전 다음 hard gate로
+   `replace: drain`과 `env_profile` 부재를 함께 검증한다.
+
+   ```bash
+   set -euo pipefail
+   for worker_role in assessment-worker turn-result-delivery-worker; do
+     WORKER_ROLE="$worker_role" yq -e \
+       '.deploy.roles | any_c(.name == strenv(WORKER_ROLE) and .replace == "drain" and .env_profile == null)' \
+       "deployments/$ENVIRONMENT/chat-svc.yaml" >/dev/null \
+       || die "worker가 profileless drain 계약과 다르다: $worker_role"
+   done
+   ```
 8. 아래 queue 상태, oldest unresolved age, obsolete 수, delivery latency와 lease recovery를
    확인한다. `DEAD` 증가나 5분을 넘은 unresolved row가 있으면 traffic 확대를 중단한다.
 9. 안정화 뒤 stale presentation ECS service가 남아 있지 않은지 확인한다.
