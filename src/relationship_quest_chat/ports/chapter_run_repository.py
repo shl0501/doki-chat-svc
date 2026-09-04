@@ -362,6 +362,7 @@ class ChapterRunRepository(Protocol):
         claim_version: int,
         error_code: str,
         retry_delay_seconds: float | None,
+        last_http_status: int | None = None,
     ) -> None: ...
     def recover_expired_terminal_delivery_leases(self) -> int: ...
 

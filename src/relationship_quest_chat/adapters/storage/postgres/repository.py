@@ -2299,6 +2299,8 @@ class PostgresChapterRunRepository:
                     status=TerminalDeliveryStatus.DONE.value,
                     lease_expires_at=None,
                     next_retry_at=None,
+                    last_error_code=None,
+                    last_http_status=None,
                     updated_at=sa.func.now(),
                 )
             )
@@ -2310,6 +2312,7 @@ class PostgresChapterRunRepository:
         claim_version: int,
         error_code: str,
         retry_delay_seconds: float | None,
+        last_http_status: int | None = None,
     ) -> None:
         jobs = schema.terminal_delivery_jobs
         with self._engine.begin() as conn:
@@ -2321,6 +2324,7 @@ class PostgresChapterRunRepository:
                     status=TerminalDeliveryStatus.FAILED.value,
                     lease_expires_at=None,
                     last_error_code=error_code,
+                    last_http_status=last_http_status,
                     next_retry_at=(
                         None if retry_delay_seconds is None else _db_now_plus(retry_delay_seconds)
                     ),
@@ -2335,6 +2339,7 @@ class PostgresChapterRunRepository:
         claim_version: int,
         error_code: str,
         retry_delay_seconds: float,
+        last_http_status: int | None = None,
     ) -> None:
         jobs = schema.terminal_delivery_jobs
         with self._engine.begin() as conn:
@@ -2346,6 +2351,7 @@ class PostgresChapterRunRepository:
                     status=TerminalDeliveryStatus.PENDING.value,
                     lease_expires_at=None,
                     last_error_code=error_code,
+                    last_http_status=last_http_status,
                     next_retry_at=_db_now_plus(retry_delay_seconds),
                     updated_at=sa.func.now(),
                 )
@@ -2357,6 +2363,7 @@ class PostgresChapterRunRepository:
         *,
         claim_version: int,
         error_code: str,
+        last_http_status: int | None = None,
     ) -> None:
         jobs = schema.terminal_delivery_jobs
         with self._engine.begin() as conn:
@@ -2368,6 +2375,7 @@ class PostgresChapterRunRepository:
                     status=TerminalDeliveryStatus.DEAD.value,
                     lease_expires_at=None,
                     last_error_code=error_code,
+                    last_http_status=last_http_status,
                     next_retry_at=None,
                     updated_at=sa.func.now(),
                 )
@@ -2520,6 +2528,7 @@ class PostgresChapterRunRepository:
             attempts=int(row["attempts"]),
             claim_version=int(row["claim_version"]),
             created_at=row["created_at"],
+            last_http_status=row["last_http_status"],
         )
 
     # -- assessment jobs (outbox) -----------------------------------------

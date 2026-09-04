@@ -564,6 +564,7 @@ terminal_delivery_jobs = sa.Table(
     sa.Column("next_retry_at", sa.TIMESTAMP(timezone=True)),
     sa.Column("lease_expires_at", sa.TIMESTAMP(timezone=True)),
     sa.Column("last_error_code", sa.Text),
+    sa.Column("last_http_status", sa.Integer),
     _created_at(),
     sa.Column(
         "updated_at", sa.TIMESTAMP(timezone=True), nullable=False, server_default=sa.text("now()")
@@ -575,6 +576,10 @@ terminal_delivery_jobs = sa.Table(
     sa.CheckConstraint(
         "event_type IN ('output_ready','failed')",
         name="ck_terminal_delivery_jobs_event_type",
+    ),
+    sa.CheckConstraint(
+        "last_http_status IS NULL OR last_http_status BETWEEN 100 AND 599",
+        name="ck_terminal_delivery_jobs_last_http_status",
     ),
     sa.Index(
         "idx_terminal_delivery_jobs_sweep",
@@ -588,5 +593,12 @@ terminal_delivery_jobs = sa.Table(
         "user_id",
         unique=True,
         postgresql_where=sa.text("status = 'RUNNING'"),
+    ),
+    sa.Index(
+        "idx_terminal_delivery_unresolved_lane",
+        "user_id",
+        "created_at",
+        "event_id",
+        postgresql_where=sa.text("status IN ('PENDING','RUNNING','FAILED')"),
     ),
 )

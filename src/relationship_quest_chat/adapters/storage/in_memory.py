@@ -238,6 +238,7 @@ class _TerminalDeliveryJob:
     next_retry_at: float | None = None
     lease_expires_at: float | None = None
     last_error_code: str | None = None
+    last_http_status: int | None = None
     created_at: float = 0.0
 
 
@@ -1636,6 +1637,7 @@ class InMemoryChapterRunRepository:
             job.lease_expires_at = None
             job.next_retry_at = None
             job.last_error_code = None
+            job.last_http_status = None
 
     def fail_terminal_delivery_job(
         self,
@@ -1644,12 +1646,14 @@ class InMemoryChapterRunRepository:
         claim_version: int,
         error_code: str,
         retry_delay_seconds: float | None,
+        last_http_status: int | None = None,
     ) -> None:
         with self._lock:
             job = self._require_terminal_delivery_claim(event_id, claim_version)
             job.status = TerminalDeliveryStatus.FAILED
             job.lease_expires_at = None
             job.last_error_code = error_code
+            job.last_http_status = last_http_status
             job.next_retry_at = (
                 None if retry_delay_seconds is None else self._clock() + retry_delay_seconds
             )
@@ -1661,12 +1665,14 @@ class InMemoryChapterRunRepository:
         claim_version: int,
         error_code: str,
         retry_delay_seconds: float,
+        last_http_status: int | None = None,
     ) -> None:
         with self._lock:
             job = self._require_terminal_delivery_claim(event_id, claim_version)
             job.status = TerminalDeliveryStatus.PENDING
             job.lease_expires_at = None
             job.last_error_code = error_code
+            job.last_http_status = last_http_status
             job.next_retry_at = self._clock() + retry_delay_seconds
 
     def dead_letter_terminal_delivery_job(
@@ -1675,12 +1681,14 @@ class InMemoryChapterRunRepository:
         *,
         claim_version: int,
         error_code: str,
+        last_http_status: int | None = None,
     ) -> None:
         with self._lock:
             job = self._require_terminal_delivery_claim(event_id, claim_version)
             job.status = TerminalDeliveryStatus.DEAD
             job.lease_expires_at = None
             job.last_error_code = error_code
+            job.last_http_status = last_http_status
             job.next_retry_at = None
 
     def terminal_delivery_queue_snapshot(self) -> TerminalDeliveryQueueSnapshot:
@@ -1780,6 +1788,7 @@ class InMemoryChapterRunRepository:
             attempts=job.attempts,
             claim_version=job.claim_version,
             created_at=job.created_at,
+            last_http_status=job.last_http_status,
         )
 
     def _enqueue_terminal_delivery(self, job: _GenerationJob, event: TurnOutputEvent) -> None:

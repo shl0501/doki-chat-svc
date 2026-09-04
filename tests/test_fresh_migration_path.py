@@ -413,10 +413,21 @@ def test_fresh_head_installs_ordered_terminal_delivery_constraints(fresh_databas
 
     assert indexes["uq_terminal_delivery_running_user"]["unique"] is True
     assert indexes["uq_terminal_delivery_running_user"]["column_names"] == ["user_id"]
+    assert indexes["idx_terminal_delivery_unresolved_lane"]["column_names"] == [
+        "user_id",
+        "created_at",
+        "event_id",
+    ]
     assert "status = 'RUNNING'" in str(
         indexes["uq_terminal_delivery_running_user"]["dialect_options"]["postgresql_where"]
     )
     status_constraint = constraints["ck_terminal_delivery_jobs_status"]
+    columns = {
+        column["name"]: column
+        for column in inspector.get_columns("terminal_delivery_jobs", schema="runtime")
+    }
+    assert columns["last_http_status"]["nullable"] is True
+    assert "ck_terminal_delivery_jobs_last_http_status" in constraints
     assert all(
         status in status_constraint
         for status in ("PENDING", "RUNNING", "DONE", "FAILED", "DEAD")
@@ -501,6 +512,11 @@ def test_ordered_terminal_delivery_migration_normalizes_legacy_rows_and_downgrad
         )
     }
     assert upgraded_indexes["uq_terminal_delivery_running_user"]["unique"] is True
+    assert upgraded_indexes["idx_terminal_delivery_unresolved_lane"]["column_names"] == [
+        "user_id",
+        "created_at",
+        "event_id",
+    ]
     assert "status = 'RUNNING'" in str(
         upgraded_indexes["uq_terminal_delivery_running_user"]["dialect_options"][
             "postgresql_where"
@@ -515,6 +531,7 @@ def test_ordered_terminal_delivery_migration_normalizes_legacy_rows_and_downgrad
     assert "DONE" not in upgraded_sweep_predicate
     assert "DEAD" not in upgraded_sweep_predicate
     assert "DEAD" in upgraded_constraints["ck_terminal_delivery_jobs_status"]
+    assert "ck_terminal_delivery_jobs_last_http_status" in upgraded_constraints
 
     command.downgrade(config, "0002_free_chat")
 
@@ -532,6 +549,13 @@ def test_ordered_terminal_delivery_migration_normalizes_legacy_rows_and_downgrad
         )
     }
     assert "uq_terminal_delivery_running_user" not in downgraded_indexes
+    assert "idx_terminal_delivery_unresolved_lane" not in downgraded_indexes
+    assert "last_http_status" not in {
+        column["name"]
+        for column in downgraded_inspector.get_columns(
+            "terminal_delivery_jobs", schema="runtime"
+        )
+    }
     assert "status <> 'DONE'" in str(
         downgraded_indexes["idx_terminal_delivery_jobs_sweep"]["dialect_options"][
             "postgresql_where"

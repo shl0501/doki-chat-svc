@@ -34,6 +34,7 @@ class TerminalDeliveryRepository(Protocol):
         claim_version: int,
         error_code: str,
         retry_delay_seconds: float,
+        last_http_status: int | None = None,
     ) -> None: ...
 
     def dead_letter_terminal_delivery_job(
@@ -42,6 +43,7 @@ class TerminalDeliveryRepository(Protocol):
         *,
         claim_version: int,
         error_code: str,
+        last_http_status: int | None = None,
     ) -> None: ...
 
     def recover_expired_terminal_delivery_leases(self) -> int: ...

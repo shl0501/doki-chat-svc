@@ -222,6 +222,7 @@ class TerminalDeliveryJob:
     attempts: int
     claim_version: int
     created_at: datetime | float | None = None
+    last_http_status: int | None = None
 
 
 @dataclass(frozen=True, slots=True)

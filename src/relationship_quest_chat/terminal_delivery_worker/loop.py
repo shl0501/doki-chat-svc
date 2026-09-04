@@ -53,6 +53,8 @@ class TerminalDeliveryWorker:
         self._now = now
         self._monotonic = monotonic_clock
         self._last_queue_snapshot_at: float | None = None
+        self._queue_snapshot_timeout = max(0.01, min(1.0, lease_seconds / 3))
+        self._queue_snapshot_tasks: set[asyncio.Task[None]] = set()
 
     async def run_once(self) -> int:
         recovered = await asyncio.to_thread(
@@ -69,8 +71,10 @@ class TerminalDeliveryWorker:
             batch=self._batch,
             lease_seconds=self._lease,
         )
-        await self._emit_queue_snapshot_if_due()
-        await asyncio.gather(*(self._process(job) for job in jobs))
+        processing = tuple(asyncio.create_task(self._process(job)) for job in jobs)
+        self._start_queue_snapshot_if_due()
+        if processing:
+            await asyncio.gather(*processing)
         return len(jobs)
 
     async def run_forever(self, stop: asyncio.Event) -> None:
@@ -95,9 +99,10 @@ class TerminalDeliveryWorker:
         except Exception as exc:
             error_code = getattr(exc, "code", "UNEXPECTED_ERROR")
             status_class = _status_class(exc)
+            last_http_status = _http_status(exc)
             delay = min(
                 self._base_backoff_seconds
-                * (2 ** min(job.attempts, 16))
+                * (2 ** min(max(0, job.attempts - 1), 16))
                 * self._jitter(0.8, 1.2),
                 self._max_backoff_seconds,
             )
@@ -109,6 +114,7 @@ class TerminalDeliveryWorker:
                     claim_version=job.claim_version,
                     error_code=error_code,
                     retry_delay_seconds=delay,
+                    last_http_status=last_http_status,
                 )
                 _emit_operational_event_best_effort(
                     LOGGER,
@@ -125,6 +131,7 @@ class TerminalDeliveryWorker:
                     job.event_id,
                     claim_version=job.claim_version,
                     error_code=error_code,
+                    last_http_status=last_http_status,
                 )
                 _emit_operational_event_best_effort(
                     LOGGER,
@@ -159,17 +166,28 @@ class TerminalDeliveryWorker:
             heartbeat.cancel()
             await asyncio.gather(heartbeat, return_exceptions=True)
 
-    async def _emit_queue_snapshot_if_due(self) -> None:
+    def _start_queue_snapshot_if_due(self) -> None:
+        if not self._queue_snapshot_due():
+            return
+        task = asyncio.create_task(self._emit_queue_snapshot())
+        self._queue_snapshot_tasks.add(task)
+        task.add_done_callback(self._queue_snapshot_tasks.discard)
+
+    def _queue_snapshot_due(self) -> bool:
         current = self._monotonic()
         if (
             self._last_queue_snapshot_at is not None
             and current - self._last_queue_snapshot_at < 30
         ):
-            return
+            return False
         self._last_queue_snapshot_at = current
+        return True
+
+    async def _emit_queue_snapshot(self) -> None:
         try:
-            snapshot = await asyncio.to_thread(
-                self._repository.terminal_delivery_queue_snapshot
+            snapshot = await asyncio.wait_for(
+                asyncio.to_thread(self._repository.terminal_delivery_queue_snapshot),
+                timeout=self._queue_snapshot_timeout,
             )
             fields: dict[str, object] = {
                 "pending": min(snapshot.pending_count, 1_000_000),
@@ -235,10 +253,17 @@ def _terminal_job_created_at(job: TerminalDeliveryJob, *, fallback: datetime) ->
 
 
 def _status_class(error: BaseException) -> str:
-    status = getattr(error, "status_code", None)
-    if isinstance(status, int) and 100 <= status <= 599:
+    status = _http_status(error)
+    if status is not None:
         return f"{status // 100}xx"
     return "5xx"
+
+
+def _http_status(error: BaseException) -> int | None:
+    status = getattr(error, "status_code", None)
+    if isinstance(status, int) and not isinstance(status, bool) and 100 <= status <= 599:
+        return status
+    return None
 
 
 def _terminal_delivery_retryable(error: BaseException) -> bool:

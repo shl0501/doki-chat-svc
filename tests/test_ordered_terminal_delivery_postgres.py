@@ -111,8 +111,10 @@ def test_next_user_event_waits_for_retrying_head(pg_clean) -> None:
         claimed[0].event_id,
         claim_version=claimed[0].claim_version,
         error_code="RETRYABLE",
+        last_http_status=503,
         retry_delay_seconds=60,
     )
+    assert _row(pg_clean, u1_events[0])["last_http_status"] == 503
 
     assert {
         job.event_id
@@ -131,7 +133,9 @@ def test_dead_head_unblocks_next_event(pg_clean) -> None:
         claimed[0].event_id,
         claim_version=claimed[0].claim_version,
         error_code="PERMANENT",
+        last_http_status=422,
     )
+    assert _row(pg_clean, u1_events[0])["last_http_status"] == 422
 
     next_claims = outbox.claim_terminal_delivery_jobs(batch=10, lease_seconds=30)
     assert u1_events[1] in {job.event_id for job in next_claims}

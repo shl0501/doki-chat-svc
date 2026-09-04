@@ -26,7 +26,7 @@ def _services() -> dict[str, dict[str, object]]:
     return document["services"]
 
 
-def test_turn_result_delivery_worker_is_a_required_rolling_role() -> None:
+def test_turn_result_delivery_worker_is_a_required_drain_role() -> None:
     document = yaml.safe_load(ROLES.read_text(encoding="utf-8"))
     roles = {role["name"]: role for role in document["roles"]}
 
@@ -36,7 +36,7 @@ def test_turn_result_delivery_worker_is_a_required_rolling_role() -> None:
         "check": ["relationship-quest-turn-result-delivery-worker", "--check"],
         "stop_timeout": 90,
         "env_profile": "chat-svc",
-        "replace": "rolling",
+        "replace": "drain",
         "required": True,
     }
     assert roles["assessment-worker"]["replace"] == "drain"

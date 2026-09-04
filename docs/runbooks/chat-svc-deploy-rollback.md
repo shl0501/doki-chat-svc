@@ -88,16 +88,47 @@ turn-result-delivery worker, migrate, Admin grant, content)은 항상 같은 ima
 2. `POST /internal/chat-stream/turns/terminal`의 `new`/`replay`/`obsolete` 및 구조화된
    `GENERATION_IDENTITY_CONFLICT` 계약을 포함한 api-svc application을 배포한다.
 3. 검증된 chat-svc git SHA로 image를 한 번 build/push하고 immutable digest를 기록한다.
-4. 그 digest의 one-shot migrate job으로 chat-svc head
+4. 먼저 production manifest에 선언된 result-delivery worker는 아직 없었음을 확인하고, 과거에
+   수동 기동한 legacy terminal-delivery ECS service/task/process가 하나라도 있으면 desired를
+   0으로 내린 뒤 모든 task가 STOPPED가 될 때까지 기다린다. 구 claim SQL은 같은 user의 여러
+   row를 한 batch에서 `RUNNING`으로 바꿀 수 있어 0003의 `RUNNING(user_id)` unique index와
+   호환되지 않는다. 이 drain 확인 뒤 그 digest의 one-shot migrate job으로 chat-svc head
    `0003_ordered_terminal_delivery`를 적용한다. application replica보다 migration이 먼저다.
+
+   신규 infra가 아직 없으므로 deployments repo의 기존 chat API ECS family와 network를 빌려
+   아래처럼 실행한다. `CHAT_IMAGE`는 3단계에서 기록한 repository@sha256 digest여야 하며 tag는
+   금지한다. `ENVIRONMENT`, API role mapping, family/container 이름은 deployments inventory에서
+   읽고 직접 복제해 적지 않는다.
+
+   ```bash
+   cd /path/to/deployments
+   export ENVIRONMENT=prod SERVICE=chat-svc
+   export CHAT_IMAGE='ACCOUNT.dkr.ecr.REGION.amazonaws.com/chat-svc@sha256:...'
+   source scripts/lib.sh
+
+   cluster=$(require "$(env_get "$ENVIRONMENT" .cluster)" cluster)
+   api_service=$(require \
+     "$(env_get "$ENVIRONMENT" '.services."chat-svc".roles."api".ecs_service')" \
+     'chat-svc/api ecs_service')
+   sync_env_to_ssm "$ENVIRONMENT" chat-svc
+   migrate_taskdef=$(register_task_definition "$api_service" "$CHAT_IMAGE" chat-svc)
+   netcfg=$(network_config_of "$cluster" "$api_service")
+   run_task_and_wait "$cluster" "$migrate_taskdef" "$api_service" "$netcfg" \
+     alembic upgrade head
+   ```
+
+   `run_task_and_wait`가 task 종료와 container exit code 0을 확인해야 다음 gate로 진행한다.
 5. 같은 digest를 `chat_image_digest`로 전달해 infra를 apply한다. 이 단계에서 private
    `api.<internal-zone>:8000`, internal token wiring과
    `chat-turn-result-delivery` ECS service가 함께 생겨야 한다.
 6. Terraform output을 deployments inventory에 sync한다. required
    `turn-result-delivery-worker` mapping이 비어 있으면 배포를 중단한다.
-7. chat-svc API(inline generation), assessment-worker와 turn-result-delivery-worker를 같은
-   digest로 배포한다. assessment-worker는 drain 교체하고 result-delivery worker는 claim
-   fencing을 전제로 rolling 교체한다. production에서 별도 generation role을 기동하지 않는다.
+7. CI가 deployments manifest를 3단계의 digest와 현재 `deploy/roles.yaml`로 교체했는지 먼저
+   검증한다. 그 manifest로 chat-svc API(inline generation), assessment-worker와
+   turn-result-delivery-worker를 같은 digest로 배포한다. 두 worker는 모두 drain 후 새
+   revision을 기동한다. result-delivery의 claim fencing은 동일 코드 revision의 장애 복구를
+   보호하지만, 초기 도입/cutover에서 구 claim SQL과의 rolling 공존을 허용하는 근거가 아니다.
+   production에서 별도 generation role을 기동하지 않는다.
 8. 아래 queue 상태, oldest unresolved age, obsolete 수, delivery latency와 lease recovery를
    확인한다. `DEAD` 증가나 5분을 넘은 unresolved row가 있으면 traffic 확대를 중단한다.
 9. 안정화 뒤 stale presentation ECS service가 남아 있지 않은지 확인한다.
@@ -111,14 +142,23 @@ WHERE status = 'RUNNING'
 GROUP BY user_id
 HAVING count(*) > 1;
 
-SELECT status, count(*), min(created_at)
+SELECT status, count(*)
 FROM runtime.terminal_delivery_jobs
 GROUP BY status
 ORDER BY status;
+
+SELECT EXTRACT(EPOCH FROM (clock_timestamp() - MIN(created_at)))
+       AS oldest_unresolved_age_seconds
+FROM runtime.terminal_delivery_jobs
+WHERE status IN ('PENDING', 'RUNNING', 'FAILED');
 ```
 
-첫 query는 항상 0행이어야 한다. 두 번째 결과는 queue snapshot metric의 상태별 수와 oldest
-age와 일치해야 한다.
+첫 query는 항상 0행이어야 한다. 두 번째 query의 전체 상태 수는 DB audit 자료이며 queue
+snapshot metric이 상태별 집계를 제공한다고 간주하지 않는다. 배포 직전 `DEAD` 수를 baseline으로
+기록하고 배포 뒤 수 및 `turn_result_delivery.dead_letter` event와 비교해 증가가 없어야 한다.
+세 번째 query의 unresolved 범위만 queue의 oldest unresolved age와 비교한다. queue metric의
+pending/ready lane/active lane은 각각의 의미가 상태 전체 집계와 다르므로 서로 같은 값이라고
+판정하지 않는다.
 
 ### Ordered delivery rollback
 

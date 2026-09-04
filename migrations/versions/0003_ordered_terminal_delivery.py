@@ -17,6 +17,17 @@ depends_on = None
 
 
 def upgrade() -> None:
+    op.add_column(
+        "terminal_delivery_jobs",
+        sa.Column("last_http_status", sa.Integer(), nullable=True),
+        schema="runtime",
+    )
+    op.create_check_constraint(
+        "ck_terminal_delivery_jobs_last_http_status",
+        "terminal_delivery_jobs",
+        "last_http_status IS NULL OR last_http_status BETWEEN 100 AND 599",
+        schema="runtime",
+    )
     op.drop_constraint(
         "ck_terminal_delivery_jobs_status",
         "terminal_delivery_jobs",
@@ -64,9 +75,21 @@ def upgrade() -> None:
         schema="runtime",
         postgresql_where=sa.text("status = 'RUNNING'"),
     )
+    op.create_index(
+        "idx_terminal_delivery_unresolved_lane",
+        "terminal_delivery_jobs",
+        ["user_id", "created_at", "event_id"],
+        schema="runtime",
+        postgresql_where=sa.text("status IN ('PENDING','RUNNING','FAILED')"),
+    )
 
 
 def downgrade() -> None:
+    op.drop_index(
+        "idx_terminal_delivery_unresolved_lane",
+        table_name="terminal_delivery_jobs",
+        schema="runtime",
+    )
     op.drop_index(
         "uq_terminal_delivery_running_user",
         table_name="terminal_delivery_jobs",
@@ -101,3 +124,10 @@ def downgrade() -> None:
         schema="runtime",
         postgresql_where=sa.text("status <> 'DONE'"),
     )
+    op.drop_constraint(
+        "ck_terminal_delivery_jobs_last_http_status",
+        "terminal_delivery_jobs",
+        schema="runtime",
+        type_="check",
+    )
+    op.drop_column("terminal_delivery_jobs", "last_http_status", schema="runtime")

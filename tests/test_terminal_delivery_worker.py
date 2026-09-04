@@ -4,6 +4,7 @@ import asyncio
 import io
 import json
 import logging
+import threading
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -181,11 +182,12 @@ def test_retryable_error_schedules_capped_jittered_backoff(
     assert repo.retried == [
         (
             11,
-            {
-                "claim_version": 3,
-                "error_code": "UPSTREAM_UNAVAILABLE",
-                "retry_delay_seconds": 60.0,
-            },
+                {
+                    "claim_version": 3,
+                    "error_code": "UPSTREAM_UNAVAILABLE",
+                    "retry_delay_seconds": 60.0,
+                    "last_http_status": 503,
+                },
         )
     ]
     assert repo.dead_lettered == []
@@ -222,6 +224,20 @@ def test_delivery_error_policy(
     assert bool(repo.dead_lettered) is (expected == "dead_letter")
     recorded = (repo.retried or repo.dead_lettered)[0]
     assert recorded[1]["error_code"] == code
+    assert recorded[1]["last_http_status"] == status_code
+
+
+def test_transport_failure_persists_no_http_status() -> None:
+    repo = _Repo()
+    worker = TerminalDeliveryWorker(
+        repo,
+        client=_Client(ApiSvcHttpError("offline", code="NETWORK_ERROR", retryable=True)),
+        jitter=lambda _low, _high: 1.0,
+    )
+
+    asyncio.run(worker._process(_job()))
+
+    assert repo.retried[0][1]["last_http_status"] is None
 
 
 @pytest.mark.parametrize(
@@ -277,11 +293,18 @@ def test_queue_snapshot_is_emitted_at_most_once_per_30_seconds(
     clock = _Clock()
     repo = _Repo()
     worker = TerminalDeliveryWorker(repo, client=_Client(), monotonic_clock=clock)
-    with caplog.at_level(logging.INFO):
-        asyncio.run(worker.run_once())
-        asyncio.run(worker.run_once())
+    async def exercise() -> None:
+        await worker.run_once()
+        await worker.run_once()
+        while repo.snapshot_calls < 1:
+            await asyncio.sleep(0)
         clock.now += 30
-        asyncio.run(worker.run_once())
+        await worker.run_once()
+        while repo.snapshot_calls < 2:
+            await asyncio.sleep(0)
+
+    with caplog.at_level(logging.INFO):
+        asyncio.run(exercise())
     queue_events = [
         json.loads(record.message)
         for record in caplog.records
@@ -329,11 +352,67 @@ def test_queue_snapshot_query_failure_does_not_delay_claims_and_advances_cadence
     repo = _FailingSnapshotRepo((_job(),))
     worker = TerminalDeliveryWorker(repo, client=_Client())
 
-    assert asyncio.run(worker.run_once()) == 1
-    assert asyncio.run(worker.run_once()) == 0
+    async def exercise() -> tuple[int, int]:
+        first = await worker.run_once()
+        while repo.snapshot_calls < 1:
+            await asyncio.sleep(0)
+        return first, await worker.run_once()
+
+    assert asyncio.run(exercise()) == (1, 0)
     assert calls[:2] == ["claim", "snapshot"]
     assert repo.snapshot_calls == 1
     assert repo.completed == [(11, 3)]
+
+
+def test_blocked_queue_snapshot_cannot_delay_claimed_delivery_or_consume_lease() -> None:
+    snapshot_started = threading.Event()
+    release_snapshot = threading.Event()
+
+    class _BlockedSnapshotRepo(_Repo):
+        def terminal_delivery_queue_snapshot(self):
+            snapshot_started.set()
+            assert release_snapshot.wait(timeout=2)
+            return super().terminal_delivery_queue_snapshot()
+
+    async def exercise() -> None:
+        delivered = asyncio.Event()
+        loop = asyncio.get_running_loop()
+
+        class _ObservedClient(_Client):
+            def deliver(self, job):
+                loop.call_soon_threadsafe(delivered.set)
+                return super().deliver(job)
+
+        repo = _BlockedSnapshotRepo((_job(),))
+        worker = TerminalDeliveryWorker(repo, client=_ObservedClient(), lease_seconds=0.09)
+        run = asyncio.create_task(worker.run_once())
+        assert await asyncio.to_thread(snapshot_started.wait, 1)
+        await asyncio.wait_for(delivered.wait(), timeout=0.05)
+        assert await asyncio.wait_for(run, timeout=0.05) == 1
+        assert repo.completed == [(11, 3)]
+        release_snapshot.set()
+        await asyncio.sleep(0)
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize(("attempts", "expected"), [(1, 2.0), (2, 4.0)])
+def test_retry_backoff_starts_at_base(attempts: int, expected: float) -> None:
+    repo = _Repo()
+    worker = TerminalDeliveryWorker(
+        repo,
+        client=_Client(
+            ApiSvcHttpError(
+                "busy", status_code=503, code="UPSTREAM_ERROR", retryable=True
+            )
+        ),
+        backoff_base_seconds=2.0,
+        jitter=lambda _low, _high: 1.0,
+    )
+
+    asyncio.run(worker._process(_job(attempts=attempts)))
+
+    assert repo.retried[0][1]["retry_delay_seconds"] == expected
 
 
 def test_queue_snapshot_emission_failure_does_not_delay_claims(
@@ -351,8 +430,13 @@ def test_queue_snapshot_emission_failure_does_not_delay_claims(
         fail_queue_event,
     )
 
-    assert asyncio.run(worker.run_once()) == 1
-    assert asyncio.run(worker.run_once()) == 0
+    async def exercise() -> tuple[int, int]:
+        first = await worker.run_once()
+        while repo.snapshot_calls < 1:
+            await asyncio.sleep(0)
+        return first, await worker.run_once()
+
+    assert asyncio.run(exercise()) == (1, 0)
     assert repo.snapshot_calls == 1
     assert repo.completed == [(11, 3)]
 
@@ -631,6 +715,7 @@ def test_committed_turn_enqueues_one_terminal_delivery_job() -> None:
         job.event_id,
         claim_version=job.claim_version,
         error_code="TERMINAL_DELIVERY_RETRYABLE",
+        last_http_status=503,
         retry_delay_seconds=5,
     )
     assert repository.claim_terminal_delivery_jobs(batch=10, lease_seconds=30) == ()
@@ -638,6 +723,7 @@ def test_committed_turn_enqueues_one_terminal_delivery_job() -> None:
     (again,) = repository.claim_terminal_delivery_jobs(batch=10, lease_seconds=30)
     assert again.attempts == 2
     assert again.claim_version == job.claim_version + 1
+    assert again.last_http_status == 503
 
     # Expired lease is recovered, then completion is idempotent.
     clock.now += 31
@@ -722,11 +808,13 @@ def test_postgres_outbox_round_trip(pg_clean) -> None:
         job.event_id,
         claim_version=job.claim_version,
         error_code="TERMINAL_DELIVERY_RETRYABLE",
+        last_http_status=503,
         retry_delay_seconds=0,
     )
     (again,) = outbox.claim_terminal_delivery_jobs(batch=10, lease_seconds=30)
     assert again.attempts == 2
     assert again.claim_version == job.claim_version + 1
+    assert again.last_http_status == 503
 
     outbox.complete_terminal_delivery(again.event_id, claim_version=again.claim_version)
     outbox.complete_terminal_delivery(again.event_id, claim_version=0)

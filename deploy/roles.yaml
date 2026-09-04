@@ -54,5 +54,5 @@ roles:
     check: ["relationship-quest-turn-result-delivery-worker", "--check"]
     stop_timeout: 90
     env_profile: chat-svc
-    replace: rolling
+    replace: drain # 초기 도입·cutover는 구 claim SQL과 공존시키지 않는다
     required: true
