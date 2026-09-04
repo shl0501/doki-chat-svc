@@ -132,6 +132,11 @@ _ENUM_FIELDS = {
     "source": frozenset({"fallback", "generated", "pinned"}),
     "statusClass": frozenset({"1xx", "2xx", "3xx", "4xx", "5xx"}),
 }
+# 통화(FREE_CHAT)는 턴 예산이 없어 `chapter.ended`의 turnCount가 얼마든 커질 수 있다.
+# 이벤트 필드는 상한을 유지하고(무한히 큰 정수를 로그에 싣지 않는다) 발신자가 이 값으로
+# 자른다 — `application/chapter_end.py`가 이 상수를 import하는 이유다.
+MAX_EVENT_TURN_COUNT = 1_000
+
 _INTEGER_LIMITS = {
     "active": 10_000,
     "attempt": 1_000_000,
@@ -146,7 +151,7 @@ _INTEGER_LIMITS = {
     "recovered": 1_000_000,
     "rejections": 1_000_000,
     "ttftMs": 86_400_000,
-    "turnCount": 1_000,
+    "turnCount": MAX_EVENT_TURN_COUNT,
     "transportLatencyMs": 86_400_000,
     "waiters": 10_000,
 }
@@ -267,4 +272,9 @@ def provider_failure_kind(exc: BaseException) -> str:
     return "unknown"
 
 
-__all__ = ["emit_operational_event", "is_operational_token", "provider_failure_kind"]
+__all__ = [
+    "MAX_EVENT_TURN_COUNT",
+    "emit_operational_event",
+    "is_operational_token",
+    "provider_failure_kind",
+]

@@ -14,7 +14,10 @@ from relationship_quest_chat.application.run_support import (
     close_without_settlement,
 )
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
-from relationship_quest_chat.operations.events import emit_operational_event
+from relationship_quest_chat.operations.events import (
+    MAX_EVENT_TURN_COUNT,
+    emit_operational_event,
+)
 from relationship_quest_chat.ports.chapter_run_repository import GenerationInProgress
 
 LOGGER = logging.getLogger("relationship_quest_chat.application.chapter_end")
@@ -65,6 +68,9 @@ class ChapterEnd:
             LOGGER,
             "chapter.ended",
             runId=run_id,
-            turnCount=len(rec.snapshot.dialogue_turns),
+            # 통화에는 턴 상한이 없으므로 실제 턴 수가 운영 이벤트의 정수 상한을 넘을 수
+            # 있다. 관측 필드 하나 때문에 통화 끊기가 500이 되면 안 되므로 여기서 자른다 —
+            # 상한에 붙은 값은 "1000턴 이상"으로 읽는다.
+            turnCount=min(len(rec.snapshot.dialogue_turns), MAX_EVENT_TURN_COUNT),
         )
         return self._query._dto(rec, character_dialogue=None, route="END", reaction=None)

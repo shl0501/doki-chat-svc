@@ -99,7 +99,9 @@ def test_production_character_pack_promotion_is_atomic_idempotent_and_uid_addres
         application = assemble_admin_application(
             repository=repository,
             artifact_store=FileContentArtifactStore(artifact.archive_path.parent),
-            publication_gateway=PostgresContentPublicationGateway(engine, allow_placeholder_uids=True),
+            publication_gateway=PostgresContentPublicationGateway(
+                engine, allow_placeholder_uids=True
+            ),
             source_factory=FileContentSource,
             environment="production",
         )

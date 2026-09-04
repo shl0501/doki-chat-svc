@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from relationship_quest_chat.adapters.http import app as app_module
 from relationship_quest_chat.application.errors import BadRequest
+from relationship_quest_chat.operations.events import MAX_EVENT_TURN_COUNT
 from tests.free_chat_contracts import (
     PARK_SERA_CH1_UID,
     PARK_SERA_CHARACTER_UID,
@@ -115,3 +116,33 @@ def test_http_end_refuses_a_gated_run_with_400(
     )
     assert response.status_code == 400
     assert response.json()["detail"]["error"]["code"] == "BAD_REQUEST"
+
+
+def test_end_survives_a_call_longer_than_the_event_turn_count_limit() -> None:
+    """1001턴짜리 통화도 끊긴다 — 운영 이벤트의 정수 상한이 `/end`를 500으로 만들지 않는다.
+
+    `chapter.ended`의 `turnCount`는 1000이 상한이라, 자르지 않으면 긴 통화의 끊기가
+    이벤트 검증에서 `ValueError`로 죽는다. 통화에는 턴 예산이 없으므로 그 상한을 넘는
+    통화는 예외 상황이 아니라 정상이다.
+    """
+
+    turns = MAX_EVENT_TURN_COUNT + 1
+    store = free_chat_store()
+    completed_park_sera_playthrough(store, U)
+    store._pipeline_factory.pipeline = ScriptedPipeline(
+        dialogue_script=[StubDialogue(f"세라 {index}") for index in range(turns)]
+    )
+    run = store.resume_or_create_session(
+        PARK_SERA_CHARACTER_UID,
+        PARK_SERA_VIDEO_CALL_UID,
+        user_id=U,
+        idempotency_key="long-call",
+    )
+    for index in range(turns):
+        store.send_message(run["runId"], f"안녕 {index}", user_id=U)
+    rec = store._handle.require(run["runId"], user_id=U)
+    assert len(rec.snapshot.dialogue_turns) == turns
+
+    ended = store.end(run["runId"], user_id=U, client_action_id="long-end")
+
+    assert ended["chapter"]["status"] == "COMPLETED"
