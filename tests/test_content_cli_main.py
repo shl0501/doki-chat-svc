@@ -61,7 +61,7 @@ def test_publish_uses_the_application_generation_policy_not_environment_override
     monkeypatch.setattr(content_main, "build_postgres_engine", lambda *_args, **_kwargs: Engine())
     monkeypatch.setattr(content_main, "publish", record)
 
-    assert main(["publish", "--data-dir", str(tmp_path), "--allow-placeholder-uids"]) == 0
+    assert main(["publish", "--data-dir", str(tmp_path)]) == 0
     assert capsys.readouterr().err == ""
     selection = captured["model_configs"]
     assert selection.by_role() == (

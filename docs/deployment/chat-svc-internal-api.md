@@ -241,11 +241,11 @@ The catalog does not include the opening. `chapterUid` is a server-owned UUID, n
 fixed three-value union. `characterSlug` and `chapterSlug` are nullable display
 metadata; omission, duplication, and change have no behavioral effect.
 
-[확인] 박세라 영상통화 챕터의 `chapterUid`(`a7c0f1e2-…`)는 api-svc 원장이 아직 발급하지 않은
-**placeholder**다. 진짜 UID가 나오면 `data/quests/park-sera-quest-v15.json`과
-`src/relationship_quest_chat/content_cli/placeholders.py`에서 함께 교체한다. 그때까지
-`relationship-quest-content publish`는 이 UID가 든 release를 **기본 거절**하며, 발행하려면
-`--allow-placeholder-uids`를 명시해야 한다.
+[확인] 박세라 영상통화 챕터의 `chapterUid`
+(`a7c0f1e2-5d3b-4c9e-9f21-7b6e2d4c8a10`)는 api-svc 원장이 소유하는 canonical UID다.
+chat-svc는 이 UID를 임의로 발급하지 않고 active quest의 4번 `FREE_CHAT` binding으로
+소비한다. 배포 전에 active quest의 `(number, chapterUid)` 네 쌍을 platform seed와
+정렬한 뒤 `relationship-quest-content publish`를 일반 절차로 실행한다.
 
 Failures: `404 CHARACTER_NOT_FOUND`, `500 CATALOG_UNRESOLVABLE` when this pack cannot be resolved.
 

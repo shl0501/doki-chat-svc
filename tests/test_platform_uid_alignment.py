@@ -234,6 +234,28 @@ def test_reordered_platform_chapter_uids_are_distinguished(tmp_path: Path) -> No
 
 
 @pytest.mark.parametrize(
+    ("fourth_number", "actual_numbers"),
+    [(5, "[1, 2, 3, 5]"), (3, "[1, 2, 3, 3]")],
+    ids=["gap", "duplicate"],
+)
+def test_active_ledger_requires_exact_chapter_numbers_one_through_four(
+    tmp_path: Path,
+    fourth_number: int,
+    actual_numbers: str,
+) -> None:
+    pointer_manifest, quest_dir, platform_seed, seed = _fixture(tmp_path)
+    seed["tables"]["character_chapter"]["rows"][3][3] = fourth_number
+    _rewrite_seed(platform_seed, seed)
+
+    result = _run(pointer_manifest, quest_dir, platform_seed)
+
+    assert result.returncode != 0
+    assert "INVALID_LEDGER_CHAPTER_NUMBERS" in result.stderr
+    assert CHARACTER_UIDS[0] in result.stderr
+    assert actual_numbers in result.stderr
+
+
+@pytest.mark.parametrize(
     ("quest_uids", "ledger_uids", "missing_count", "extra_count"),
     [
         ((0, 0, 1, 3), (0, 1, 1, 3), 1, 1),

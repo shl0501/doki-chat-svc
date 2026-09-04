@@ -11,6 +11,7 @@ from uuid import UUID
 
 EXPECTED_ACTIVE_QUESTS = 5
 EXPECTED_CHAPTERS_PER_QUEST = 4
+EXPECTED_ACTIVE_LEDGER_NUMBERS = tuple(range(1, EXPECTED_CHAPTERS_PER_QUEST + 1))
 QUEST_SCHEMA_VERSION = "character-quest-v4"
 
 
@@ -115,7 +116,7 @@ def _active_quests(
 
 def _platform_ledger(
     seed: dict[str, Any],
-) -> tuple[set[UUID], dict[UUID, tuple[UUID, ...]]]:
+) -> tuple[set[UUID], dict[UUID, tuple[tuple[int, UUID], ...]]]:
     characters = _table_rows(seed, "character")
     chapters = _table_rows(seed, "character_chapter")
     character_uid_by_id = {
@@ -131,16 +132,16 @@ def _platform_ledger(
             )
         )
 
-    chapters_by_character_uid = {
+    chapter_entries_by_character_uid = {
         character_uid: tuple(
-            chapter_uid
-            for _, chapter_uid in sorted(
-                ordered_chapters_by_character_id.get(character_id, []), key=lambda item: item[0]
+            sorted(
+                ordered_chapters_by_character_id.get(character_id, []),
+                key=lambda item: item[0],
             )
         )
         for character_id, character_uid in character_uid_by_id.items()
     }
-    return set(character_uid_by_id.values()), chapters_by_character_uid
+    return set(character_uid_by_id.values()), chapter_entries_by_character_uid
 
 
 def _format_uid_counts(counts: Counter[UUID]) -> str:
@@ -160,7 +161,14 @@ def verify(pointer_manifest: Path, quest_dir: Path, platform_seed: Path) -> int:
             errors.append(f"MISSING_CHARACTER_UID: {character_uid}")
             continue
 
-        ledger_chapters = platform_chapters.get(character_uid, ())
+        ledger_entries = platform_chapters.get(character_uid, ())
+        ledger_numbers = tuple(number for number, _ in ledger_entries)
+        if ledger_numbers != EXPECTED_ACTIVE_LEDGER_NUMBERS:
+            errors.append(
+                f"INVALID_LEDGER_CHAPTER_NUMBERS: character {character_uid}: "
+                f"expected {list(EXPECTED_ACTIVE_LEDGER_NUMBERS)}, got {list(ledger_numbers)}"
+            )
+        ledger_chapters = tuple(chapter_uid for _, chapter_uid in ledger_entries)
         if quest_chapters == ledger_chapters:
             continue
 
