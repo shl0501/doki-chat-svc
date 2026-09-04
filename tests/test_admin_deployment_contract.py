@@ -26,7 +26,7 @@ def _services() -> dict[str, dict[str, object]]:
     return document["services"]
 
 
-def test_turn_result_delivery_worker_is_a_required_drain_role() -> None:
+def test_workers_are_profileless_drain_roles_while_api_keeps_its_profile() -> None:
     document = yaml.safe_load(ROLES.read_text(encoding="utf-8"))
     roles = {role["name"]: role for role in document["roles"]}
 
@@ -35,11 +35,18 @@ def test_turn_result_delivery_worker_is_a_required_drain_role() -> None:
         "command": ["relationship-quest-turn-result-delivery-worker"],
         "check": ["relationship-quest-turn-result-delivery-worker", "--check"],
         "stop_timeout": 90,
-        "env_profile": "chat-svc",
         "replace": "drain",
         "required": True,
     }
-    assert roles["assessment-worker"]["replace"] == "drain"
+    assert roles["assessment-worker"] == {
+        "name": "assessment-worker",
+        "command": ["relationship-quest-assessment-worker"],
+        "check": ["relationship-quest-assessment-worker", "--check"],
+        "stop_timeout": 90,
+        "replace": "drain",
+    }
+    assert roles["api"]["env_profile"] == "chat-svc"
+    assert roles["admin-api"]["env_profile"] == "chat-svc-admin"
     assert "generation-worker" not in roles
     assert roles["api"]["environment"] == {"GENERATION_EXECUTION_MODE": "inline"}
 
