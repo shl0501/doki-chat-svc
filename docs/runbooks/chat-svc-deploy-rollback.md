@@ -105,7 +105,7 @@ turn-result-delivery worker, migrate, Admin grant, content)은 항상 같은 ima
 
    cd /path/to/deployments
    export ENVIRONMENT=prod SERVICE=chat-svc
-   export CHAT_IMAGE='ACCOUNT.dkr.ecr.REGION.amazonaws.com/chat-svc@sha256:...'
+   export EXPECTED_CHAT_IMAGE_REF='ACCOUNT.dkr.ecr.REGION.amazonaws.com/chat-svc@sha256:...'
    source scripts/lib.sh
 
    AWS_DEFAULT_REGION=$(require "$(env_get "$ENVIRONMENT" .region)" region)
@@ -116,6 +116,19 @@ turn-result-delivery worker, migrate, Admin grant, content)은 항상 같은 ima
      'chat-svc/api ecs_service')
    service_exists "$cluster" "$api_service" \
      || die "기존 chat API ECS service가 ACTIVE가 아니다: $api_service"
+   image_repository=$(require \
+     "$(manifest_get "$ENVIRONMENT" "$SERVICE" .image.repository)" \
+     'chat-svc image.repository')
+   image_digest=$(require \
+     "$(manifest_get "$ENVIRONMENT" "$SERVICE" .image.digest)" \
+     'chat-svc image.digest')
+   case "$image_digest" in
+     sha256:*) ;;
+     *) die "immutable sha256 digest가 아니다: $image_digest" ;;
+   esac
+   CHAT_IMAGE="${image_repository}@${image_digest}"
+   [ "$CHAT_IMAGE" = "$EXPECTED_CHAT_IMAGE_REF" ] \
+     || die "manifest image가 3단계에서 승인한 digest와 다르다: $CHAT_IMAGE"
    api_taskdef=$(aws ecs describe-services \
      --cluster "$cluster" --services "$api_service" \
      --query 'services[0].taskDefinition' --output text)
@@ -151,6 +164,11 @@ turn-result-delivery worker, migrate, Admin grant, content)은 항상 같은 ima
    sync_env_to_ssm "$ENVIRONMENT" chat-svc
    migrate_taskdef=$(register_task_definition "$api_taskdef" "$CHAT_IMAGE" chat-svc)
    netcfg=$(network_config_of "$cluster" "$api_service")
+   registered_image=$(aws ecs describe-task-definition \
+     --task-definition "$migrate_taskdef" \
+     --query 'taskDefinition.containerDefinitions[0].image' --output text)
+   [ "$registered_image" = "$EXPECTED_CHAT_IMAGE_REF" ] \
+     || die "migration task image가 승인된 digest와 다르다: $registered_image"
    run_task_and_wait "$cluster" "$migrate_taskdef" "$container_name" "$netcfg" \
      alembic upgrade head
    run_task_and_wait "$cluster" "$migrate_taskdef" "$container_name" "$netcfg" \
@@ -161,13 +179,14 @@ turn-result-delivery worker, migrate, Admin grant, content)은 항상 같은 ima
    진행한다. 두 번째 RunTask는 실제 DB가 `0003_ordered_terminal_delivery` head인지 검증한다.
 5. 같은 digest를 `chat_image_digest`로 전달해 infra를 apply한다. 이 단계에서 private
    `api.<internal-zone>:8000`, internal token wiring과
-   `chat-turn-result-delivery` ECS service가 함께 생겨야 한다.
+   `chat-turn-result-delivery` ECS service가 desired 0으로 함께 생겨야 한다. 7단계 검증 전에는
+   worker task를 기동하지 않는다.
 6. Terraform output을 deployments inventory에 sync한다. required
    `turn-result-delivery-worker` mapping이 비어 있으면 배포를 중단한다.
 7. CI가 deployments manifest를 3단계의 digest와 현재 `deploy/roles.yaml`로 교체했는지 먼저
    검증한다. 그 manifest로 chat-svc API(inline generation), assessment-worker와
    turn-result-delivery-worker를 같은 digest로 배포한다. 두 worker는 모두 drain 후 새
-   revision을 기동한다. result-delivery의 claim fencing은 동일 코드 revision의 장애 복구를
+   revision을 deployments inventory의 steady-state desired count로 기동한다. result-delivery의 claim fencing은 동일 코드 revision의 장애 복구를
    보호하지만, 초기 도입/cutover에서 구 claim SQL과의 rolling 공존을 허용하는 근거가 아니다.
    production에서 별도 generation role을 기동하지 않는다.
 8. 아래 queue 상태, oldest unresolved age, obsolete 수, delivery latency와 lease recovery를

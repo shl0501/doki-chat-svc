@@ -46,7 +46,7 @@ roles:
     command: ["relationship-quest-assessment-worker"]
     check: ["relationship-quest-assessment-worker", "--check"]
     stop_timeout: 90 # compose stop_grace_period와 동일 — 집은 배치를 끝까지 처리하고 내려간다
-    replace: drain # 구·신 워커가 같은 큐를 동시에 처리하면 울타리가 없다 — 앱에 fencing이 생기면 rolling으로
+    replace: drain # 서로 다른 revision의 claim SQL 호환성을 배포 도구가 증명하지 못하므로 겹치지 않는다
   - name: turn-result-delivery-worker
     command: ["relationship-quest-turn-result-delivery-worker"]
     check: ["relationship-quest-turn-result-delivery-worker", "--check"]
