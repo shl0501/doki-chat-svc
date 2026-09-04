@@ -7,7 +7,7 @@
 핵심 계약 두 가지:
 
 1. **창작 마커는 그대로 남는다.** [교체 필수]/replace_ 마커는 저작이 끝날 때까지
-   유지되고, pack-validate와 publish의 placeholder 거부가 미저작 팩의 서빙을
+   유지되고, pack-validate의 placeholder 거부가 미저작 팩의 서빙을
    기계적으로 차단한다. 스캐폴드는 ID·revision·참조만 채운다.
 2. **포인터는 건드리지 않는다.** 저작 완료 → pack-validate 통과 후에 사람이
    명시적으로 ACTIVE 포인터를 추가한다. 스캐폴드가 곧 서빙이 되면 안 된다.

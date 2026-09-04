@@ -86,7 +86,7 @@ def test_production_character_pack_promotion_is_atomic_idempotent_and_uid_addres
     engine = pg_clean
 
     # 1. Publish the baseline and pin the release-head state used by promotion.
-    baseline = publish(data_dir=DATA, engine=engine, allow_placeholder_uids=True)
+    baseline = publish(data_dir=DATA, engine=engine)
     baseline_state = content_state(engine)
 
     # 2. Build one immutable complete Character Pack archive with the full manifest.
@@ -100,7 +100,7 @@ def test_production_character_pack_promotion_is_atomic_idempotent_and_uid_addres
             repository=repository,
             artifact_store=FileContentArtifactStore(artifact.archive_path.parent),
             publication_gateway=PostgresContentPublicationGateway(
-                engine, allow_placeholder_uids=True
+                engine
             ),
             source_factory=FileContentSource,
             environment="production",

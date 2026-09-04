@@ -242,7 +242,7 @@ def test_postgres_ended_call_persists_as_completed(pg_clean, pg_content_clean) -
     from relationship_quest_chat.content_cli.publish import publish
     from tests.support.free_chat_storage import DATA
 
-    publish(data_dir=DATA, engine=pg_content_clean, allow_placeholder_uids=True)
+    publish(data_dir=DATA, engine=pg_content_clean)
     repo = PostgresChapterRunRepository(pg_clean)
     playthrough_id = completed_playthrough(repo, user_id="u1")
     content = free_chat_content(repo)

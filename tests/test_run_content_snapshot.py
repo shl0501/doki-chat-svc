@@ -37,7 +37,6 @@ def published_contract(pg_clean):
         release_id = publish(
             data_dir=data_dir,
             engine=pg_clean,
-            allow_placeholder_uids=True,
         ).release_id
     content_repository = PostgresContentRepository(pg_clean)
     return (
@@ -110,7 +109,6 @@ def test_create_run_revalidates_exact_release_membership_and_rolls_back(
         other_release = publish(
             data_dir=DATA,
             engine=pg_clean,
-            allow_placeholder_uids=True,
         ).release_id
         foreign = content_repository.run_content(
             character_uid=content_repository.list_characters(limit=1).items[0].character_uid,
@@ -165,7 +163,7 @@ def test_run_remains_pinned_when_release_head_changes(published_contract, pg_cle
     repository, content_repository, release_id = published_contract
     new_run = _run_with_content(content_repository, release_id, run_id="run_head_race")
     _, snapshot = _start(new_run.run_id, "FIRST_MEETING_CAFE")
-    publish(data_dir=DATA, engine=pg_clean, allow_placeholder_uids=True)
+    publish(data_dir=DATA, engine=pg_clean)
 
     repository.create_run(new_run, initial_snapshot=snapshot)
 

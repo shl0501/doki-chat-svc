@@ -175,7 +175,7 @@ def _publish_real_tree(engine) -> str:
     from relationship_quest_chat.content_cli.publish import publish
     from tests.support.free_chat_storage import DATA
 
-    return publish(data_dir=DATA, engine=engine, allow_placeholder_uids=True).release_id
+    return publish(data_dir=DATA, engine=engine).release_id
 
 
 def _publish_two_releases(engine, tmp_path: Path) -> tuple[str, str]:
@@ -191,7 +191,7 @@ def _publish_two_releases(engine, tmp_path: Path) -> tuple[str, str]:
 
     tree = tmp_path / "data"
     shutil.copytree(DATA, tree, ignore=shutil.ignore_patterns("evaluation", "evaluators"))
-    first = publish(data_dir=tree, engine=engine, allow_placeholder_uids=True)
+    first = publish(data_dir=tree, engine=engine)
 
     quest_path = tree / "quests" / "lee-seoyeon-quest-v10.json"
     quest = json.loads(quest_path.read_text())
@@ -209,7 +209,6 @@ def _publish_two_releases(engine, tmp_path: Path) -> tuple[str, str]:
         data_dir=tree,
         engine=engine,
         expected_release_id=first.release_id,
-        allow_placeholder_uids=True,
     )
     assert second.release_id != first.release_id
     return first.release_id, second.release_id

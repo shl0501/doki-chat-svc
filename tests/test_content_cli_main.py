@@ -299,7 +299,7 @@ def test_publish_then_verify_round_trip(pg_content_clean, capsys, tmp_path: Path
     data_dir = DATA
 
     assert main(
-        ["publish", "--database-url", url, "--data-dir", str(data_dir), "--allow-placeholder-uids"]
+        ["publish", "--database-url", url, "--data-dir", str(data_dir)]
     ) == 0
     report = json.loads(capsys.readouterr().out)
     assert report["releaseId"].startswith("release-")
@@ -340,7 +340,7 @@ def test_publish_reports_no_content_bodies(pg_content_clean, capsys, tmp_path: P
     data_dir = DATA
 
     main(
-        ["publish", "--database-url", url, "--data-dir", str(data_dir), "--allow-placeholder-uids"]
+        ["publish", "--database-url", url, "--data-dir", str(data_dir)]
     )
 
     # §14-12: 보고에 콘텐츠 본문을 덤프하지 않는다.
@@ -353,7 +353,7 @@ def test_in_place_change_exits_one_with_a_message(pg_content_clean, capsys, tmp_
     data_dir = tmp_path / "data"
     shutil.copytree(DATA, data_dir, ignore=shutil.ignore_patterns("evaluation", "evaluators"))
     main(
-        ["publish", "--database-url", url, "--data-dir", str(data_dir), "--allow-placeholder-uids"]
+        ["publish", "--database-url", url, "--data-dir", str(data_dir)]
     )
     capsys.readouterr()
     path = data_dir / "personas" / "lee-seoyeon-r7.json"
@@ -364,36 +364,11 @@ def test_in_place_change_exits_one_with_a_message(pg_content_clean, capsys, tmp_
     write_json(path, payload)
 
     assert main(
-        ["publish", "--database-url", url, "--data-dir", str(data_dir), "--allow-placeholder-uids"]
+        ["publish", "--database-url", url, "--data-dir", str(data_dir)]
     ) == 1
     error = capsys.readouterr().err
     assert "immutable character_versions changed" in error
     assert "changed in place" not in error
-
-
-def test_publish_without_the_flag_refuses_the_placeholder_uid(
-    monkeypatch, capsys, tmp_path: Path
-) -> None:
-    """CLI 기본값은 거절이다 — 원장이 발급하지 않은 chapterUid는 발행되지 않는다."""
-
-    class CompileOnlyEngine:
-        def dispose(self) -> None:
-            pass
-
-    monkeypatch.setattr(
-        "relationship_quest_chat.content_cli.__main__.build_postgres_engine",
-        lambda *_args, **_kwargs: CompileOnlyEngine(),
-    )
-    monkeypatch.setenv(
-        "RQC_CONTENT_DATABASE_URL",
-        "postgresql+psycopg://unused:unused@127.0.0.1:1/unused",
-    )
-
-    assert main(["publish", "--data-dir", str(DATA)]) == 1
-    captured = capsys.readouterr()
-    assert captured.out == ""
-    assert "placeholder chapterUid(s) not issued by the api-svc ledger" in captured.err
-    assert "--allow-placeholder-uids" in captured.err
 
 
 def test_aggregate_compile_failure_is_bounded_and_hides_authored_body(

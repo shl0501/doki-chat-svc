@@ -29,7 +29,7 @@ def _counts(engine) -> tuple[int, int, int]:
 
 @pytest.fixture()
 def _dirtied_content_store(pg_engine):
-    publish(data_dir=DATA, engine=pg_engine, allow_placeholder_uids=True)
+    publish(data_dir=DATA, engine=pg_engine)
 
 
 def test_fixture_starts_from_an_empty_aggregate_store(pg_content_clean) -> None:
@@ -45,7 +45,7 @@ def test_pg_content_clean_removes_aggregate_rows_seeded_before_setup(
 def test_pg_content_clean_also_truncates_after_the_test_body(pg_engine) -> None:
     generator = pg_content_clean.__wrapped__(pg_engine)
     next(generator)
-    publish(data_dir=DATA, engine=pg_engine, allow_placeholder_uids=True)
+    publish(data_dir=DATA, engine=pg_engine)
     assert all(value > 0 for value in _counts(pg_engine))
 
     with pytest.raises(StopIteration):
@@ -57,7 +57,7 @@ def test_pg_content_clean_also_truncates_after_the_test_body(pg_engine) -> None:
 def test_release_memberships_prevent_deleting_a_published_character_version(
     pg_content_clean,
 ) -> None:
-    publish(data_dir=DATA, engine=pg_content_clean, allow_placeholder_uids=True)
+    publish(data_dir=DATA, engine=pg_content_clean)
 
     with pytest.raises(sa.exc.IntegrityError):
         with pg_content_clean.begin() as connection:
@@ -67,7 +67,7 @@ def test_release_memberships_prevent_deleting_a_published_character_version(
 
 
 def test_truncate_helper_empties_the_aggregate_store(pg_content_clean) -> None:
-    publish(data_dir=DATA, engine=pg_content_clean, allow_placeholder_uids=True)
+    publish(data_dir=DATA, engine=pg_content_clean)
 
     truncate_content_tables(pg_content_clean)
 

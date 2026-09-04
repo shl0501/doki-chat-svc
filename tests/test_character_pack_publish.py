@@ -52,14 +52,13 @@ THIRD_CHARACTER_IDS = TemplateCharacterIds(
 def test_character_pack_publish_adds_uid_owned_aggregate_membership(
     pg_content_clean, tmp_path: Path
 ) -> None:
-    first = publish(data_dir=DATA, engine=pg_content_clean, allow_placeholder_uids=True)
+    first = publish(data_dir=DATA, engine=pg_content_clean)
     expanded = materialize_character_pack_template(tmp_path, ids=THIRD_CHARACTER_IDS)
 
     second = publish(
         data_dir=expanded,
         engine=pg_content_clean,
         expected_release_id=first.release_id,
-        allow_placeholder_uids=True,
     )
 
     assert second.release_created is True
@@ -90,9 +89,9 @@ def test_character_pack_publish_adds_uid_owned_aggregate_membership(
 
 def test_character_pack_republish_is_idempotent(pg_content_clean, tmp_path: Path) -> None:
     expanded = materialize_character_pack_template(tmp_path, ids=THIRD_CHARACTER_IDS)
-    first = publish(data_dir=expanded, engine=pg_content_clean, allow_placeholder_uids=True)
+    first = publish(data_dir=expanded, engine=pg_content_clean)
 
-    repeat = publish(data_dir=expanded, engine=pg_content_clean, allow_placeholder_uids=True)
+    repeat = publish(data_dir=expanded, engine=pg_content_clean)
 
     assert repeat.release_id == first.release_id
     assert repeat.release_created is False

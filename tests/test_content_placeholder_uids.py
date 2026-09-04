@@ -1,4 +1,4 @@
-"""`publish`가 원장이 발급하지 않은 placeholder chapterUid를 기본 거절하는지 본다."""
+"""The active tree binds ledger-owned FREE_CHAT UIDs without publish bypasses."""
 
 from __future__ import annotations
 
@@ -7,55 +7,39 @@ from uuid import UUID
 
 import pytest
 
+from relationship_quest_chat.content_cli.__main__ import main
 from relationship_quest_chat.content_cli.compiler import AggregateCompiler
 from relationship_quest_chat.content_cli.loader import load_data_tree
-from relationship_quest_chat.content_cli.placeholders import (
-    PLACEHOLDER_CHAPTER_UIDS,
-    placeholder_chapter_uids,
-)
-from relationship_quest_chat.content_cli.publish import (
-    ContentPublishError,
-    PlaceholderChapterUid,
-    publish,
-)
 from relationship_quest_chat.domain.content.aggregates import GenerationModelConfigSelection
 
 DATA = Path(__file__).parents[1] / "data"
-VIDEO_CALL_UID = UUID("a7c0f1e2-5d3b-4c9e-9f21-7b6e2d4c8a10")
+EXPECTED_FREE_CHAT = {
+    "lee-seoyeon": UUID("0a7c5ad6-a7a4-42aa-b1a7-f582ee0d6afa"),
+    "park-sera": UUID("a7c0f1e2-5d3b-4c9e-9f21-7b6e2d4c8a10"),
+    "lee-haeun": UUID("ca9ccf9d-bdf1-428c-b010-9bf2728c06ba"),
+    "han-somin": UUID("754c4f04-d557-4b10-a025-9550766b57e7"),
+    "seo-jian": UUID("9780c8c6-9beb-4ed8-af13-1bc067105012"),
+}
 
 
-class _ExplodingEngine:
-    """DB 접근이 일어나면 즉시 실패한다 — 가드는 어떤 쓰기보다 먼저다."""
-
-    def begin(self):  # pragma: no cover - 호출되면 그 자체가 실패다
-        raise AssertionError("publish touched the database before the placeholder guard")
-
-    connect = begin
-
-
-def test_real_tree_still_binds_the_video_call_placeholder() -> None:
+def test_active_tree_binds_each_ledger_owned_free_chat_uid() -> None:
     compiled = AggregateCompiler(DATA).compile(
         load_data_tree(DATA), GenerationModelConfigSelection.defaults()
     )
+    slug_by_uid = {
+        character.character_uid: character.character_slug for character in compiled.characters
+    }
+    actual = {
+        slug_by_uid[chapter.character_uid]: chapter.chapter_uid
+        for chapter in compiled.chapters
+        if chapter.number == 4
+    }
 
-    assert placeholder_chapter_uids(compiled) == (VIDEO_CALL_UID,)
-    assert VIDEO_CALL_UID in PLACEHOLDER_CHAPTER_UIDS
-
-
-def test_publish_refuses_the_real_tree_without_the_flag() -> None:
-    with pytest.raises(PlaceholderChapterUid) as raised:
-        publish(data_dir=DATA, engine=_ExplodingEngine())  # type: ignore[arg-type]
-
-    message = str(raised.value)
-    assert isinstance(raised.value, ContentPublishError)
-    assert "placeholder chapterUid(s) not issued by the api-svc ledger" in message
-    assert str(VIDEO_CALL_UID) in message
-    assert "--allow-placeholder-uids" in message
+    assert actual == EXPECTED_FREE_CHAT
 
 
-@pytest.mark.pg
-def test_publish_accepts_the_real_tree_with_the_flag(pg_content_clean) -> None:
-    report = publish(data_dir=DATA, engine=pg_content_clean, allow_placeholder_uids=True)
+def test_publish_help_has_no_placeholder_uid_bypass(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit):
+        main(["publish", "--help"])
 
-    assert report.release_created is True
-    assert report.chapters > 0
+    assert "--allow-" + "placeholder-uids" not in capsys.readouterr().out

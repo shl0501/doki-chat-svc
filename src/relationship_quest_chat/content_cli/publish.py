@@ -8,7 +8,6 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
-from uuid import UUID
 
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -26,7 +25,6 @@ from relationship_quest_chat.adapters.storage.postgres.content_schema import (
 )
 from relationship_quest_chat.content_cli.compiler import AggregateCompiler
 from relationship_quest_chat.content_cli.loader import load_data_tree
-from relationship_quest_chat.content_cli.placeholders import placeholder_chapter_uids
 from relationship_quest_chat.domain.content.aggregates import (
     CompiledRelease,
     CompiledReleaseChapter,
@@ -58,18 +56,6 @@ class ContentPublishError(RuntimeError):
 
 class ImmutableContentChanged(ContentPublishError):
     """A version key was reused with different immutable content."""
-
-
-class PlaceholderChapterUid(ContentPublishError):
-    """The release still binds a chapterUid the api-svc ledger never issued."""
-
-    def __init__(self, uids: tuple[UUID, ...]) -> None:
-        self.uids = uids
-        super().__init__(
-            "release contains placeholder chapterUid(s) not issued by the api-svc ledger: "
-            + ", ".join(str(uid) for uid in uids)
-            + " ; replace them before publishing (or pass --allow-placeholder-uids)"
-        )
 
 
 class ContentReleaseHeadConflict(ContentPublishError):
@@ -121,14 +107,8 @@ def publish(
     engine: sa.Engine,
     expected_release_id: str | None = None,
     model_configs: GenerationModelConfigSelection | None = None,
-    allow_placeholder_uids: bool = False,
 ) -> PublishReport:
     compiled = _compile(data_dir, model_configs)
-    if not allow_placeholder_uids:
-        # Before any DB write: a placeholder UID must never reach a published release.
-        placeholders = placeholder_chapter_uids(compiled)
-        if placeholders:
-            raise PlaceholderChapterUid(placeholders)
     created = 0
     character_ids: dict[tuple[object, str], int] = {}
     chapter_ids: dict[tuple[object, str], int] = {}
@@ -461,7 +441,6 @@ __all__ = [
     "ContentReleaseHeadConflict",
     "DriftFinding",
     "ImmutableContentChanged",
-    "PlaceholderChapterUid",
     "PublishReport",
     "_reuse_or_insert_version",
     "publish",

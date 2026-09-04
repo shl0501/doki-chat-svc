@@ -27,7 +27,7 @@ def test_ready_fails_when_release_head_is_missing(pg_content_clean) -> None:
 def test_ready_accepts_non_empty_aggregate_release_without_credentials(
     pg_content_clean,
 ) -> None:
-    publish(data_dir=DATA, engine=pg_content_clean, allow_placeholder_uids=True)
+    publish(data_dir=DATA, engine=pg_content_clean)
 
     assert_ready(pg_content_clean, getenv=lambda _name: None)
 
@@ -55,7 +55,7 @@ def test_ready_rejects_a_head_without_character_or_chapter_membership(
 
 @pytest.mark.pg
 def test_ready_does_not_load_generation_profile_payloads(pg_content_clean) -> None:
-    publish(data_dir=DATA, engine=pg_content_clean, allow_placeholder_uids=True)
+    publish(data_dir=DATA, engine=pg_content_clean)
     with pg_content_clean.begin() as connection:
         connection.execute(generation_profile_versions.update().values(payload={}))
 
@@ -66,7 +66,7 @@ def test_ready_does_not_load_generation_profile_payloads(pg_content_clean) -> No
 def test_worker_check_uses_api_key_env_from_every_head_generation_profile(
     pg_content_clean,
 ) -> None:
-    publish(data_dir=DATA, engine=pg_content_clean, allow_placeholder_uids=True)
+    publish(data_dir=DATA, engine=pg_content_clean)
 
     with pytest.raises(RuntimeError, match="credential"):
         check_worker_dependencies(pg_content_clean, getenv=lambda _name: None)

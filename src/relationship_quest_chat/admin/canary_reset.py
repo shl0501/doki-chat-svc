@@ -50,12 +50,9 @@ CommandRunner = Callable[[Sequence[str], Mapping[str, str]], None]
 AdminConnector = Callable[[PostgresEndpoint], AbstractContextManager[Any]]
 
 MIGRATE_COMMAND: tuple[str, ...] = ("alembic", "upgrade", "head")
-# 카나리 리셋은 일회용 환경을 현재 git 트리로 다시 세우는 부트스트랩이므로 placeholder
-# chapterUid 가드를 명시적으로 넘긴다 — 원장이 진짜 UID를 발급하면 이 플래그를 뺀다.
 PUBLISH_COMMAND: tuple[str, ...] = (
     "relationship-quest-content",
     "publish",
-    "--allow-placeholder-uids",
 )
 VERIFY_COMMAND: tuple[str, ...] = ("relationship-quest-content", "verify")
 

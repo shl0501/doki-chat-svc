@@ -297,7 +297,7 @@ class _FakeDependencies:
     def run_command(self, command: Sequence[str], env: Mapping[str, str]) -> None:
         stage = {
             ("alembic", "upgrade", "head"): "migrate",
-            ("relationship-quest-content", "publish", "--allow-placeholder-uids"): "publish",
+            ("relationship-quest-content", "publish"): "publish",
             ("relationship-quest-content", "verify"): "verify",
         }[tuple(command)]
         self.commands.append((tuple(command), dict(env)))

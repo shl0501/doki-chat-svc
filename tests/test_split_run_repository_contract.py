@@ -104,7 +104,7 @@ def postgres_contract_repository(engine):
 
     with TemporaryDirectory(prefix="rqc-repository-contract-content-") as temporary:
         fixture_data = materialize_repository_contract_content(Path(temporary))
-        report = publish(data_dir=fixture_data, engine=engine, allow_placeholder_uids=True)
+        report = publish(data_dir=fixture_data, engine=engine)
     return _ReleaseBoundRepository(
         PostgresChapterRunRepository(engine),
         report.release_id,
