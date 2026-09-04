@@ -72,7 +72,7 @@ def adapter_contract(request, compiled: CompiledRelease) -> AdapterContract:
         )
     else:
         engine = request.getfixturevalue("pg_content_clean")
-        release_id = publish(data_dir=DATA, engine=engine).release_id
+        release_id = publish(data_dir=DATA, engine=engine, allow_placeholder_uids=True).release_id
         repository = PostgresContentRepository(engine)
     page = repository.list_characters(limit=100, cursor=None)
     first, second = page.items[:2]
@@ -482,7 +482,7 @@ def test_compiled_list_fails_closed_when_membership_display_order_differs(
 def test_postgres_repository_reads_published_catalog_and_runtime_content(
     pg_content_clean,
 ) -> None:
-    publish(data_dir=DATA, engine=pg_content_clean)
+    publish(data_dir=DATA, engine=pg_content_clean, allow_placeholder_uids=True)
     repository = PostgresContentRepository(pg_content_clean)
 
     page = repository.list_characters(limit=2, cursor=None)
@@ -510,7 +510,7 @@ def _plan_indexes(node: dict) -> set[str]:
 def test_postgres_catalog_queries_project_no_payloads_and_can_use_membership_indexes(
     pg_content_clean,
 ) -> None:
-    report = publish(data_dir=DATA, engine=pg_content_clean)
+    report = publish(data_dir=DATA, engine=pg_content_clean, allow_placeholder_uids=True)
     selected = {column.name for column in LIST_CHARACTERS_QUERY.selected_columns}
     detail_selected = {column.name for column in CHARACTER_DETAIL_QUERY.selected_columns}
     assert "persona" not in selected | detail_selected

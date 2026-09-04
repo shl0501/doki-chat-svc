@@ -34,7 +34,11 @@ pytestmark = pytest.mark.pg
 def published_contract(pg_clean):
     with TemporaryDirectory(prefix="rqc-run-snapshot-") as temporary:
         data_dir = materialize_repository_contract_content(Path(temporary))
-        release_id = publish(data_dir=data_dir, engine=pg_clean).release_id
+        release_id = publish(
+            data_dir=data_dir,
+            engine=pg_clean,
+            allow_placeholder_uids=True,
+        ).release_id
     content_repository = PostgresContentRepository(pg_clean)
     return (
         PostgresChapterRunRepository(pg_clean),
@@ -103,7 +107,11 @@ def test_create_run_revalidates_exact_release_membership_and_rolls_back(
         release_id=release_id,
     )
     if mismatch == "release":
-        other_release = publish(data_dir=DATA, engine=pg_clean).release_id
+        other_release = publish(
+            data_dir=DATA,
+            engine=pg_clean,
+            allow_placeholder_uids=True,
+        ).release_id
         foreign = content_repository.run_content(
             character_uid=content_repository.list_characters(limit=1).items[0].character_uid,
             chapter_uid=content_repository.character_detail(
@@ -157,7 +165,7 @@ def test_run_remains_pinned_when_release_head_changes(published_contract, pg_cle
     repository, content_repository, release_id = published_contract
     new_run = _run_with_content(content_repository, release_id, run_id="run_head_race")
     _, snapshot = _start(new_run.run_id, "FIRST_MEETING_CAFE")
-    publish(data_dir=DATA, engine=pg_clean)
+    publish(data_dir=DATA, engine=pg_clean, allow_placeholder_uids=True)
 
     repository.create_run(new_run, initial_snapshot=snapshot)
 

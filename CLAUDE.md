@@ -977,6 +977,14 @@ legacy-r4 해시·PromptIR golden·Langfuse mirror byte 테스트 전부 불변 
     가정을 이 챕터에서는 쓸 수 없다. 통화 전사는 요약·길이 제한 없이 원문을 그대로
     누적하므로(carryover와 같은 정책) 통화가 길어질수록 프롬프트가 계속 자라난다 —
     compaction은 아직 없고 후속 과제다.
+27. **[확인] 영상통화 챕터의 `chapterUid`는 원장이 발급하지 않은 placeholder다.**
+    `data/quests/park-sera-quest-v15.json`이 pin한 `a7c0f1e2-5d3b-4c9e-9f21-7b6e2d4c8a10`은
+    로컬에서 만든 값이고, 진짜 UID는 api-svc 원장이 발급해야 한다(사용자 작업). 그때까지
+    `relationship-quest-content publish`는 이 UID가 든 release를 **기본 거절**한다 —
+    발행하려면 `--allow-placeholder-uids`를 명시해야 하고, `scripts/postgres_gate.py`의
+    publish 단계는 이미 그 플래그를 쓴다. 정본 목록은
+    `src/relationship_quest_chat/content_cli/placeholders.py`의 `PLACEHOLDER_CHAPTER_UIDS`이며,
+    UID를 교체할 때 quest 파일과 이 집합을 함께 비운다(그러면 가드는 자동으로 사라진다).
 
 ## 10. 작업 규칙
 

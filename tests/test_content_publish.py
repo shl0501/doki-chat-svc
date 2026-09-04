@@ -61,7 +61,7 @@ def _alternate_selection() -> GenerationModelConfigSelection:
 
 
 def test_first_publish_materializes_complete_aggregate_release(pg_content_clean) -> None:
-    report = publish(data_dir=DATA, engine=pg_content_clean)
+    report = publish(data_dir=DATA, engine=pg_content_clean, allow_placeholder_uids=True)
 
     assert report.release_created is True
     # 박세라 FREE_CHAT 영상통화 챕터가 4번째로 붙어 챕터 15→16, version 35→37이다.
@@ -71,9 +71,9 @@ def test_first_publish_materializes_complete_aggregate_release(pg_content_clean)
 
 
 def test_same_manifest_at_head_is_idempotent(pg_content_clean) -> None:
-    first = publish(data_dir=DATA, engine=pg_content_clean)
+    first = publish(data_dir=DATA, engine=pg_content_clean, allow_placeholder_uids=True)
 
-    repeat = publish(data_dir=DATA, engine=pg_content_clean)
+    repeat = publish(data_dir=DATA, engine=pg_content_clean, allow_placeholder_uids=True)
 
     assert repeat.release_id == first.release_id
     assert repeat.release_created is False
@@ -86,7 +86,7 @@ def test_persona_revision_creates_only_a_new_character_version(
     pg_content_clean, tmp_path: Path
 ) -> None:
     tree = _copy_tree(tmp_path)
-    first = publish(data_dir=tree, engine=pg_content_clean)
+    first = publish(data_dir=tree, engine=pg_content_clean, allow_placeholder_uids=True)
     # pointer manifest가 ACTIVE로 고른 quest여야 편집이 발행에 반영된다.
     quest_path = tree / "quests" / "lee-seoyeon-quest-v10.json"
     quest = json.loads(quest_path.read_text())
@@ -100,7 +100,12 @@ def test_persona_revision_creates_only_a_new_character_version(
     quest["personaRevision"] = new_revision
     quest_path.write_text(json.dumps(quest, ensure_ascii=False, indent=2) + "\n")
 
-    second = publish(data_dir=tree, engine=pg_content_clean, expected_release_id=first.release_id)
+    second = publish(
+        data_dir=tree,
+        engine=pg_content_clean,
+        expected_release_id=first.release_id,
+        allow_placeholder_uids=True,
+    )
 
     # 박세라 FREE_CHAT 영상통화 챕터가 4번째로 붙어 챕터 15→16, 재사용 34→36이다.
     assert (second.versions_created, second.versions_reused) == (1, 36)
@@ -108,13 +113,14 @@ def test_persona_revision_creates_only_a_new_character_version(
 
 
 def test_model_config_selection_creates_generation_profiles_only(pg_content_clean) -> None:
-    first = publish(data_dir=DATA, engine=pg_content_clean)
+    first = publish(data_dir=DATA, engine=pg_content_clean, allow_placeholder_uids=True)
 
     second = publish(
         data_dir=DATA,
         engine=pg_content_clean,
         expected_release_id=first.release_id,
         model_configs=_alternate_selection(),
+        allow_placeholder_uids=True,
     )
 
     # 박세라 FREE_CHAT 영상통화 챕터가 4번째로 붙어 챕터당 프로필이 15→16개다.
@@ -125,18 +131,20 @@ def test_model_config_selection_creates_generation_profiles_only(pg_content_clea
 def test_historic_manifest_creates_successor_reusing_every_version(
     pg_content_clean,
 ) -> None:
-    first = publish(data_dir=DATA, engine=pg_content_clean)
+    first = publish(data_dir=DATA, engine=pg_content_clean, allow_placeholder_uids=True)
     second = publish(
         data_dir=DATA,
         engine=pg_content_clean,
         expected_release_id=first.release_id,
         model_configs=_alternate_selection(),
+        allow_placeholder_uids=True,
     )
 
     rolled_back = publish(
         data_dir=DATA,
         engine=pg_content_clean,
         expected_release_id=second.release_id,
+        allow_placeholder_uids=True,
     )
 
     assert rolled_back.release_id not in {first.release_id, second.release_id}
@@ -150,7 +158,7 @@ def test_same_version_key_with_different_hash_rolls_back_every_write(
     pg_content_clean, tmp_path: Path
 ) -> None:
     tree = _copy_tree(tmp_path)
-    first = publish(data_dir=tree, engine=pg_content_clean)
+    first = publish(data_dir=tree, engine=pg_content_clean, allow_placeholder_uids=True)
     persona_path = tree / "personas" / "lee-seoyeon-r6.json"
     persona = json.loads(persona_path.read_text())
     persona["displayName"] = "same-key-different-payload"
@@ -158,13 +166,18 @@ def test_same_version_key_with_different_hash_rolls_back_every_write(
     before = _counts(pg_content_clean)
 
     with pytest.raises(ImmutableContentChanged):
-        publish(data_dir=tree, engine=pg_content_clean, expected_release_id=first.release_id)
+        publish(
+            data_dir=tree,
+            engine=pg_content_clean,
+            expected_release_id=first.release_id,
+            allow_placeholder_uids=True,
+        )
 
     assert _counts(pg_content_clean) == before
 
 
 def test_verify_compares_head_hashes_and_membership_without_payloads(pg_content_clean) -> None:
-    report = publish(data_dir=DATA, engine=pg_content_clean)
+    report = publish(data_dir=DATA, engine=pg_content_clean, allow_placeholder_uids=True)
     assert verify(data_dir=DATA, engine=pg_content_clean) == ()
     with pg_content_clean.begin() as conn:
         character_id = conn.execute(sa.select(character_versions.c.id).limit(1)).scalar_one()
@@ -201,7 +214,7 @@ def test_verify_reports_missing_head(pg_content_clean) -> None:
 def test_verify_reports_an_unexpected_release_character_membership(
     pg_content_clean,
 ) -> None:
-    report = publish(data_dir=DATA, engine=pg_content_clean)
+    report = publish(data_dir=DATA, engine=pg_content_clean, allow_placeholder_uids=True)
     unexpected_uid = UUID("90000000-0000-4000-8000-000000000001")
     with pg_content_clean.begin() as conn:
         conn.execute(sa.insert(characters).values(character_uid=unexpected_uid))
@@ -236,7 +249,7 @@ def test_verify_reports_an_unexpected_release_character_membership(
 def test_verify_reports_an_unexpected_release_chapter_membership(
     pg_content_clean,
 ) -> None:
-    report = publish(data_dir=DATA, engine=pg_content_clean)
+    report = publish(data_dir=DATA, engine=pg_content_clean, allow_placeholder_uids=True)
     unexpected_uid = UUID("90000000-0000-4000-8000-000000000101")
     with pg_content_clean.begin() as conn:
         character_uid = conn.execute(

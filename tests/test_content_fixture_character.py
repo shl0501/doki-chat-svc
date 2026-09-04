@@ -18,7 +18,7 @@ LEE_SEOYEON_UID = UUID("c6fca6ba-406f-4ec2-a3dd-9677f7215dfe")
 def test_published_authored_character_is_materialized_without_a_code_registry(
     pg_content_clean,
 ) -> None:
-    publish(data_dir=DATA, engine=pg_content_clean)
+    publish(data_dir=DATA, engine=pg_content_clean, allow_placeholder_uids=True)
 
     detail = PostgresContentRepository(pg_content_clean).character_detail(LEE_SEOYEON_UID)
 

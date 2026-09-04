@@ -64,7 +64,7 @@ def test_publish_materializes_all_runtime_model_config_overrides(monkeypatch) ->
 
 @pytest.mark.pg
 def test_reconcile_successor_matches_exact_aggregate_snapshot(pg_content_clean) -> None:
-    first = publish(data_dir=DATA, engine=pg_content_clean)
+    first = publish(data_dir=DATA, engine=pg_content_clean, allow_placeholder_uids=True)
     from tests.test_content_publish import _alternate_selection
 
     second = publish(
@@ -72,9 +72,10 @@ def test_reconcile_successor_matches_exact_aggregate_snapshot(pg_content_clean) 
         engine=pg_content_clean,
         expected_release_id=first.release_id,
         model_configs=_alternate_selection(),
+        allow_placeholder_uids=True,
     )
     monkeypatch_selection = _alternate_selection()
-    gateway = PostgresContentPublicationGateway(pg_content_clean)
+    gateway = PostgresContentPublicationGateway(pg_content_clean, allow_placeholder_uids=True)
     gateway._model_configs = lambda: monkeypatch_selection  # type: ignore[method-assign]
 
     result = gateway.reconcile_successor(
@@ -88,7 +89,7 @@ def test_reconcile_successor_matches_exact_aggregate_snapshot(pg_content_clean) 
 
 @pytest.mark.pg
 def test_reconcile_rejects_tampered_version_hash(pg_content_clean) -> None:
-    first = publish(data_dir=DATA, engine=pg_content_clean)
+    first = publish(data_dir=DATA, engine=pg_content_clean, allow_placeholder_uids=True)
     import sqlalchemy as sa
 
     from relationship_quest_chat.adapters.storage.postgres.content_schema import (
@@ -101,6 +102,7 @@ def test_reconcile_rejects_tampered_version_hash(pg_content_clean) -> None:
         engine=pg_content_clean,
         expected_release_id=first.release_id,
         model_configs=_alternate_selection(),
+        allow_placeholder_uids=True,
     )
     with pg_content_clean.begin() as conn:
         conn.execute(
@@ -114,7 +116,7 @@ def test_reconcile_rejects_tampered_version_hash(pg_content_clean) -> None:
             )
             .values(payload_hash="f" * 64)
         )
-    gateway = PostgresContentPublicationGateway(pg_content_clean)
+    gateway = PostgresContentPublicationGateway(pg_content_clean, allow_placeholder_uids=True)
     gateway._model_configs = _alternate_selection  # type: ignore[method-assign]
 
     assert (

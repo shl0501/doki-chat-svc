@@ -51,8 +51,12 @@ def _selection(settings: RuntimeSettings) -> GenerationModelConfigSelection:
 
 
 class PostgresContentPublicationGateway:
-    def __init__(self, engine: sa.Engine) -> None:
+    def __init__(self, engine: sa.Engine, *, allow_placeholder_uids: bool = False) -> None:
         self._engine = engine
+        # 원장이 아직 발급하지 않은 chapterUid는 admin 승격 경로에서도 기본 거절한다 —
+        # 예외는 이 어댑터를 명시적으로 그렇게 조립할 때뿐이다
+        # (CLI의 --allow-placeholder-uids와 같은 뜻).
+        self._allow_placeholder_uids = allow_placeholder_uids
 
     def _model_configs(self) -> GenerationModelConfigSelection:
         return _selection(RuntimeSettings.from_env())
@@ -71,6 +75,7 @@ class PostgresContentPublicationGateway:
                 engine=self._engine,
                 expected_release_id=expected_release_id,
                 model_configs=self._model_configs(),
+                allow_placeholder_uids=self._allow_placeholder_uids,
             )
         except ContentReleaseHeadConflict as exc:
             raise PublicationHeadConflict(
