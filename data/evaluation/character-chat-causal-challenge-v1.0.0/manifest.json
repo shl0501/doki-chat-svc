@@ -12,17 +12,17 @@
     {
       "chapterId": "FIRST_MEETING_CAFE",
       "datasetDirectory": "core-split-chapter-golden-v5.6.0",
-      "manifestHash": "e74f66e1d100085c494add507f936bc9a56d5cafcca70b6a8c2ec9038ba30721"
+      "manifestHash": "12cae2cf7a0d8342a935052bb84bd231f36678c155bf026e093744093b2b364b"
     },
     {
       "chapterId": "FIRST_DATE_MUSICAL",
       "datasetDirectory": "core-first-date-golden-v0.5.0",
-      "manifestHash": "1f0a80a8734176cc54d8d4abb1de10b991cbcd16cae81432bd9bc1ac9af74b8d"
+      "manifestHash": "abb7f024a0757779a1af2d12d76a2d2a04d1a730eaa63df89d40cbbbf251fa9b"
     },
     {
       "chapterId": "SOME_DATE_YAJANG",
       "datasetDirectory": "core-some-date-golden-v0.5.0",
-      "manifestHash": "6971243e2f6e5c0dfd32fd54b6700ab1fbd82bac637895f26f71d4799a28ab5a"
+      "manifestHash": "37e8452a26a860fce62190a48c891066d6ec3fe866403aa6fbf90ee6c9d9dbe1"
     }
   ],
   "assetSources": [
@@ -54,22 +54,22 @@
     {
       "assetType": "RELATIONSHIP_PROFILE",
       "revision": "han-seoyun-first-date-r1",
-      "digest": "edfce158fff60172ae2f6ed16b80a06cd119d4e835da13ba6429bc292fc0042b"
+      "digest": "8a71d292067d50c8555d42d0e90dac7790a71bfa12d1f3584c9a4f2eb52a6687"
     },
     {
       "assetType": "RELATIONSHIP_PROFILE",
       "revision": "han-seoyun-first-meeting-r1",
-      "digest": "536a0ee44d5209aa8de9e8aa5bf6c85dac4dca5b8225047d09a84ac83762dbd6"
+      "digest": "74a5923922f872893b380507a7d0d37c00341a9c47de6b4ab6c8e30ed13eeb52"
     },
     {
       "assetType": "RELATIONSHIP_PROFILE",
       "revision": "han-seoyun-some-date-r1",
-      "digest": "4b1c1b1a6c5fcc0c8954b22ae57529aa232d6cc835967282649abb5038ea3ea8"
+      "digest": "a812893e76dfb3d399d95032c0331b2b3f3993aa6bb7b20557b9600726cf4f04"
     },
     {
       "assetType": "RELATIONSHIP_PROFILE",
       "revision": "wang-dagyeong-first-meeting-cafe-r1",
-      "digest": "7547141a4db6f9d97ae09be74a6a44fb88c6cf08937439cf9218b78bb2cc228e"
+      "digest": "05fc96a73640ee9e70ab5afd5fbb14fca507bea7cf11907e2623d366b0ef427e"
     }
   ],
   "contextFixtureFile": "context_fixtures.json",

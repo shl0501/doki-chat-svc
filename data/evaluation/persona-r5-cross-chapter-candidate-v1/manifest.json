@@ -52,9 +52,9 @@
       {"chapterId": "SOME_DATE_YAJANG", "digest": "96ff4ef59db9ebab37c2464d465f96efba06af88dcd12600526e0d78b007ef3a"}
     ],
     "relationshipProfiles": [
-      {"chapterId": "FIRST_MEETING_CAFE", "revision": "han-seoyun-first-meeting-r1", "digest": "536a0ee44d5209aa8de9e8aa5bf6c85dac4dca5b8225047d09a84ac83762dbd6"},
-      {"chapterId": "FIRST_DATE_MUSICAL", "revision": "han-seoyun-first-date-r1", "digest": "edfce158fff60172ae2f6ed16b80a06cd119d4e835da13ba6429bc292fc0042b"},
-      {"chapterId": "SOME_DATE_YAJANG", "revision": "han-seoyun-some-date-r1", "digest": "4b1c1b1a6c5fcc0c8954b22ae57529aa232d6cc835967282649abb5038ea3ea8"}
+      {"chapterId": "FIRST_MEETING_CAFE", "revision": "han-seoyun-first-meeting-r1", "digest": "74a5923922f872893b380507a7d0d37c00341a9c47de6b4ab6c8e30ed13eeb52"},
+      {"chapterId": "FIRST_DATE_MUSICAL", "revision": "han-seoyun-first-date-r1", "digest": "8a71d292067d50c8555d42d0e90dac7790a71bfa12d1f3584c9a4f2eb52a6687"},
+      {"chapterId": "SOME_DATE_YAJANG", "revision": "han-seoyun-some-date-r1", "digest": "a812893e76dfb3d399d95032c0331b2b3f3993aa6bb7b20557b9600726cf4f04"}
     ],
     "promptDefinitions": [
       {"chapterId": "FIRST_MEETING_CAFE", "promptKind": "DIALOGUE", "name": "relationship-quest/candidates/han-seoyun-r5/first-meeting/dialogue", "promptVersion": "first-meeting-dialogue-writer-r5-v1", "templateDigest": "1d50ab8a2a097c450bb03d5be98cb57a4035abb22f111728c96ccc09ba5ad5cf", "bindingMode": "managed-r5-candidate-v1", "modelConfigVersion": "dialogue-gemini-3-6-flash-minimal-v1"},
