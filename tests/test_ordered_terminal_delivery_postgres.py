@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import asyncio
+from collections import Counter
 from collections.abc import Callable
+from threading import Barrier
 
 import pytest
 import sqlalchemy as sa
@@ -79,24 +81,24 @@ def test_claims_only_oldest_unresolved_event_per_user(pg_clean) -> None:
         PostgresTerminalDeliveryRepository(pg_clean),
         PostgresTerminalDeliveryRepository(pg_clean),
     )
+    start = Barrier(len(repositories))
+
+    def claim(repository):
+        start.wait(timeout=5)
+        return repository.claim_terminal_delivery_jobs(batch=10, lease_seconds=30)
 
     async def claim_concurrently():
         return await asyncio.gather(
-            *(
-                asyncio.to_thread(
-                    repository.claim_terminal_delivery_jobs,
-                    batch=10,
-                    lease_seconds=30,
-                )
-                for repository in repositories
-            )
+            *(asyncio.to_thread(claim, repository) for repository in repositories)
         )
 
     claimed_batches = asyncio.run(claim_concurrently())
-    claimed_ids = {job.event_id for batch in claimed_batches for job in batch}
+    claimed = tuple(job for batch in claimed_batches for job in batch)
+    claimed_id_counts = Counter(job.event_id for job in claimed)
 
-    assert claimed_ids == {u1_events[0], u2_event}
-    assert u1_events[1] not in claimed_ids
+    assert len(claimed) == 2
+    assert claimed_id_counts == Counter({u1_events[0]: 1, u2_event: 1})
+    assert u1_events[1] not in claimed_id_counts
 
 
 def test_next_user_event_waits_for_retrying_head(pg_clean) -> None:
