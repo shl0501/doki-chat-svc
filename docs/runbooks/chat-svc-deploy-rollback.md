@@ -126,7 +126,10 @@ turn-result-delivery worker, migrate, Admin grant, content)은 항상 같은 ima
    container_name=$(require "$container_name" 'chat API container name')
 
    legacy_tasks=()
-   while IFS= read -r task_arn; do
+   running_task_arns=$(aws ecs list-tasks \
+     --cluster "$cluster" --desired-status RUNNING \
+     --query 'taskArns[]' --output text)
+   for task_arn in $running_task_arns; do
      [ -n "$task_arn" ] && [ "$task_arn" != None ] || continue
      task_json=$(aws ecs describe-tasks \
        --cluster "$cluster" --tasks "$task_arn" --output json)
@@ -141,9 +144,7 @@ turn-result-delivery worker, migrate, Admin grant, content)은 항상 같은 ima
        *relationship-quest-terminal-delivery-worker* | \
        *relationship-quest-turn-result-delivery-worker*) legacy_tasks+=("$task_arn") ;;
      esac
-   done < <(aws ecs list-tasks \
-     --cluster "$cluster" --desired-status RUNNING \
-     --query 'taskArns[]' --output text | tr '\t' '\n')
+   done
    [ "${#legacy_tasks[@]}" -eq 0 ] \
      || die "migration 전에 실행 중인 terminal-delivery task를 모두 중지해야 한다: ${legacy_tasks[*]}"
 
@@ -153,7 +154,7 @@ turn-result-delivery worker, migrate, Admin grant, content)은 항상 같은 ima
    run_task_and_wait "$cluster" "$migrate_taskdef" "$container_name" "$netcfg" \
      alembic upgrade head
    run_task_and_wait "$cluster" "$migrate_taskdef" "$container_name" "$netcfg" \
-     python -c 'import subprocess; expected="0003_ordered_terminal_delivery"; revisions=lambda command: [line.split()[0] for line in subprocess.check_output(["alembic", command], text=True).splitlines() if line.strip()]; current=revisions("current"); heads=revisions("heads"); assert current == [expected], current; assert heads == [expected], heads'
+     python -c 'import subprocess, sys; expected="0003_ordered_terminal_delivery"; revisions=lambda command: [line.split()[0] for line in subprocess.check_output(["alembic", command], text=True).splitlines() if line.strip()]; current=revisions("current"); heads=revisions("heads"); ok=current == [expected] and heads == [expected]; print({"current": current, "heads": heads}); sys.exit(0 if ok else 1)'
    ```
 
    두 `run_task_and_wait`가 각각 task 종료와 container exit code 0을 확인해야 다음 gate로
