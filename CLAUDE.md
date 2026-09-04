@@ -67,6 +67,12 @@
     (`SOME_DATE_EVENING_WALK`, v0.1.0)는 역사 자료다. persona는 r4(ByStage 단일 스키마)가
     split runtime의 유일한 현행이며, r3 이하 flat 스키마는 보존된 레거시 결합형 파이프라인
     전용으로만 로드된다.
+17. 박세라는 4번째 챕터로 **영상통화** `PARK_SERA_VIDEO_CALL`을 갖는다 — `mode=FREE_CHAT`,
+    턴 예산·게이트·정산·assessment가 전부 값 부재(`turnLimit`/`gate`/`assessment`
+    `null`)로 동작하고 런타임에 mode 분기를 넣지 않는다. 통화는 그 캐릭터의 **가장 최근
+    COMPLETED playthrough**에서만 열리고 늘 새 run이며(재개 없음), `/end`로 사용자가 직접
+    끊거나 다음 접속이 못 받은 통화를 자동으로 닫는다. 배경은 CLUB/HOTEL_CAFE/
+    HOTEL_LOUNGE 3종 중 하나를 pin한다.
 
 ## 2. 현재 파이프라인
 
@@ -310,6 +316,13 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
     payload를 `ContentRepository` typed bundle로 받는다. domain 모듈은 순수
     파서(`parse_chapter_assets`)와 dataclass만 갖고, 파일 로더 `load_chapter_assets`는
     `adapters/content/chapter_files.py`에 있다(authoring/eval/test 전용)
+- `src/relationship_quest_chat/domain/content/aggregates.py`의 `ChapterContent.background_assets`/
+  `assets_for(background)`
+  - 배경마다 다른 장면 자산(박세라 통화의 CLUB/HOTEL_CAFE/HOTEL_LOUNGE)을 `chapterId` 하나
+    아래 갖는 챕터를 위한 매핑. `assets_for(None)`은 정의가 pin한 기본 자산, 값이 있으면
+    그 배경 전용 자산을 반환하고 미등록 배경은 `ValueError`. authoring `load_chapter_assets`는
+    같은 `chapterId`를 공유하는 배경별 자산 파일들 사이에서 ambiguity를 raise한다 — 어떤
+    자산이 어느 배경인지는 챕터 정의의 `scene.backgrounds` 매핑이 유일한 정본이다
 - `data/personas/han-seoyun-musical-r4.json`
   - ByStage 단일 스키마(성격 불변 규범) authoring 입력. publisher가 immutable Character
     Aggregate version에 materialize하고 runtime은 그 typed version만 받는다
@@ -329,6 +342,19 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
 - `src/relationship_quest_chat/ports/chapter_run_repository.py`
   - `ChapterRunRepository` 포트와 DTO·에러. **쓰기 분할** 규약(전이 메서드는 state_version CAS
     아래 status·current_turn_no만, `record_assessment`는 aggregate CAS 아래 커서만)이 여기 있다
+- `src/relationship_quest_chat/application/chapter_end.py`
+  - `/end` 커맨드(`ChapterEnd`) — 게이트 없는 run(통화)을 정산 없이 닫는다. 판별자는
+    `mode`가 아니라 게이트 표의 부재값이다
+- `src/relationship_quest_chat/application/run_support.py`의 `close_without_settlement`
+  - 정산 없이 run을 닫고 계보 archive까지 확정하는 유일한 지점. `ChapterEnd.end`와 journey의
+    "다음 접속이 못 받은 통화를 자동으로 닫는다" 두 호출자가 공유한다(중복 구현 방지)
+- `src/relationship_quest_chat/application/assessment_input.py`의 `lineage_archive_of`/
+  `lineage_archives_for`
+  - `lineage_archive_of`는 한 run이 계보에 기여하는 archive를 부재값으로 분기한다 — 게이트가
+    있으면 PASS 정산 전사(`pass_archive_of`), 게이트가 없는 통화는 실제로 오간 일반 턴
+    전사(빈 통화는 기여 없음). `lineage_archives_for`는 `carryover_from_run_id`를 걸어
+    조상마다 이를 적용해 계보 사슬 전체(과거 3챕터 PASS + 지난 통화들)를 만든다 — 생성
+    워커와 재기동 rehydration이 이 한 walk를 공유한다
 - `src/relationship_quest_chat/adapters/storage/chapter_serde.py`
   - `ChapterSnapshot` ↔ DB 행 lossless 직렬화. 장부 digest까지 byte-동일해야 통과
 - `src/relationship_quest_chat/adapters/storage/in_memory.py`
@@ -424,9 +450,16 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
     override. 같은 quest는 여러 챕터가 바뀌어도 1회만 재발급한다. quest·selection manifest·
     chapter_definition을 손으로 만들지 않는 것이 이 CLI의 존재 이유다
 - `src/relationship_quest_chat/adapters/storage/postgres/content_schema.py`,
-  `migrations/versions/0001_initial_schema.py`, `migrations/versions/0002_free_chat.py`
+  `migrations/versions/0001_initial_schema.py`
   - UID projection, 세 불변 Aggregate version, release membership/head와
     `runtime.run_content_snapshots`를 만드는 단일 baseline
+- `migrations/versions/0002_free_chat.py`
+  - 통화(FREE_CHAT) 지원 head 마이그레이션. `content.chapter_versions.turn_limit`을
+    nullable로 풀고 `runtime.chapter_runs.background`(배경 pin) 컬럼을 추가하며, playthrough
+    FK를 `fk_chapter_runs_playthrough`(playthrough_id만 참조하는 평범한 FK)로 바꿔 게이트
+    없는 통화 run이 옛 release로 완주한 playthrough 위에서 현재 release로 열리는 것을
+    허용한다(release 일치는 게이트 챕터에서만 애플리케이션 규칙으로 남는다, §9-16 순서:
+    migrate → publish → serve)
 - `src/relationship_quest_chat/adapters/http/service.py`의 `list_characters()`,
   `src/relationship_quest_chat/adapters/http/app.py`의 `GET /v1/characters`,
   `apps/poc-web/src/api/catalog.ts`
@@ -478,6 +511,12 @@ r3/r4 flat persona 컴파일 분기·legacy 텍스트·상수를 eval
 metadata·`validate_tree` 음성 테스트·`reasonAxisMatrixIntro` 개행 검증에 회귀 테스트 10개를
 더 얹어 서빙이 1060 passed/163 skipped로 마감했다(평가 레인은 두 파동 모두 불변). `uv run
 pytest -q`만 치면 서빙 레인만 돈다.
+
+`feature/park-sera-free-video-call` 브랜치(박세라 4번째 챕터 `PARK_SERA_VIDEO_CALL`,
+Task 1~11)를 마감한 시점의 `uv run pytest -q`는 **2722 passed, 285 skipped**다. 평가
+레인(`scripts/gate_evaluation.sh`)은 이 브랜치가 만들지 않은 기존 red 상태다 — base
+커밋 `fc8b766`(이 브랜치 분기점)에서도 그대로 재현되는 사전 존재 digest drift이며 이
+브랜치의 회귀가 아니다.
 
 replay·wire 테스트는 챕터 2 Golden 현행 `core-first-date-golden-v0.2.0`을 로드하며,
 OPTION_SELECTED wire 왕복(validator→engine→ledger), ch2 runner stub 완주, first-date
@@ -928,6 +967,16 @@ legacy-r4 해시·PromptIR golden·Langfuse mirror byte 테스트 전부 불변 
     계산, "같은 quest는 1회만" 규칙, 동시 작업 충돌 감지(이미 존재하는 이름이면 중단)를
     사람이 손으로 재현하면 어긋나기 쉽다. 새 번들 revision 파일 저작까지는 협업자 몫이고,
     그 위 체인 재발급은 `bump`가 한다(가이드: `docs/content/prompt-authoring-guide.md`).
+26. **FREE_CHAT은 gate/turn_limit/assessment의 부재로 표현한다 — 런타임에 `mode` 분기를
+    넣지 않는다.** 판별자는 항상 계약의 값 부재(`gate is None`, `turn_limit is None`,
+    번들 `assessment is None`)이고, `ChapterMode.FREE_CHAT`은 카탈로그 표시·의도 문서화용일
+    뿐 서빙 분기 조건이 아니다. 새 배경 자산은 같은 `chapterId`를 공유하므로
+    `load_chapter_assets`는 두 개 이상의 파일이 매치되면 ambiguity로 `ValueError`를
+    raise한다 — 배경마다 다른 자산 revision을 authoring하려면 챕터 정의의
+    `scene.backgrounds` 매핑만 늘리고, 파일명이 `chapterId`로 유일하게 조회되던 기존
+    가정을 이 챕터에서는 쓸 수 없다. 통화 전사는 요약·길이 제한 없이 원문을 그대로
+    누적하므로(carryover와 같은 정책) 통화가 길어질수록 프롬프트가 계속 자라난다 —
+    compaction은 아직 없고 후속 과제다.
 
 ## 10. 작업 규칙
 

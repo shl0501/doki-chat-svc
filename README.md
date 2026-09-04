@@ -57,7 +57,10 @@ evidence를 비동기로 쌓는다. 챕터를 닫는 호출은 `/finalize`다. �
 `FIRST_DATE_MUSICAL` / `SOME_DATE_YAJANG`. 왕다경은
 `WANG_FIRST_MEETING_NIGHT_STORE` / `WANG_FIRST_DATE_PHOTO_BOOTH` /
 `WANG_SOME_DATE_POJANG`. 서빙 경로는 split runtime이다. Golden v1~v4와
-결합형 writer는 회귀 자료일 뿐, 지금 제품 동작이 아니다.
+결합형 writer는 회귀 자료일 뿐, 지금 제품 동작이 아니다. 박세라는 예외로 4번째
+챕터 `PARK_SERA_VIDEO_CALL`(연인 단계 자유 통화, 턴 예산·게이트 없음)을 갖는다 —
+완주한 playthrough에서만 열리고 배경 3종(CLUB/HOTEL_CAFE/HOTEL_LOUNGE) 중 하나를
+고른다.
 
 ## 타 팀이 먼저 볼 문서
 
