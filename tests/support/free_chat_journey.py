@@ -54,10 +54,17 @@ def _pass_pipeline(turns: int = PASS_TURNS) -> ScriptedPipeline:
     )
 
 
-def free_chat_store(pipeline: ScriptedPipeline | None = None) -> RunStore:
+def free_chat_store(
+    pipeline: ScriptedPipeline | None = None,
+    *,
+    content_repository: Any | None = None,
+    generated_session_opening_enabled: bool = False,
+) -> RunStore:
     return RunStore(
         pipeline_factory=ScriptedPipelineFactory(pipeline or ScriptedPipeline()),
         repository=InMemoryChapterRunRepository(),
+        content_repository=content_repository,
+        generated_session_opening_enabled=generated_session_opening_enabled,
     )
 
 

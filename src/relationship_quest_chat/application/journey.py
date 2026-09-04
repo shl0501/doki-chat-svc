@@ -116,9 +116,12 @@ class JourneyService:
             release_id=selected_release_id,
         )
         chapter_content = content.chapter
-        if (
-            self._handle._generated_session_opening_enabled
-            and content.generation.prompt_frame.writer.opening_turn_block is None
+        # 오프닝 블록의 정본은 두 곳이다 — 챕터 번들이 자기 것을 가지면 그것이 이기고,
+        # 없을 때만 공유 frame이 답한다(`split_writer.opening_turn_block`). 사전 검사가
+        # frame만 보면 번들 오프닝만 가진 챕터를 컴파일도 해 보지 않고 거절하게 된다.
+        if self._handle._generated_session_opening_enabled and (
+            content.generation.prompt_frame.writer.opening_turn_block is None
+            and content.chapter.prompt_bundle.dialogue.opening_block is None
         ):
             raise SessionCreateFailed("generated opening prompt is unavailable")
         assets = chapter_content.assets
@@ -333,9 +336,12 @@ class JourneyService:
         quest_session_id = completed.playthrough_id
         content = self._handle.current_content(character_uid, chapter_uid)
         chapter_content = content.chapter
-        if (
-            self._handle._generated_session_opening_enabled
-            and content.generation.prompt_frame.writer.opening_turn_block is None
+        # 오프닝 블록의 정본은 두 곳이다 — 챕터 번들이 자기 것을 가지면 그것이 이기고,
+        # 없을 때만 공유 frame이 답한다(`split_writer.opening_turn_block`). 사전 검사가
+        # frame만 보면 번들 오프닝만 가진 챕터를 컴파일도 해 보지 않고 거절하게 된다.
+        if self._handle._generated_session_opening_enabled and (
+            content.generation.prompt_frame.writer.opening_turn_block is None
+            and content.chapter.prompt_bundle.dialogue.opening_block is None
         ):
             raise SessionCreateFailed("generated opening prompt is unavailable")
         try:

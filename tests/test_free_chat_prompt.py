@@ -6,9 +6,14 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+from pathlib import Path
+
 import pytest
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
+from relationship_quest_chat.adapters.http.service import default_content_repository
+from relationship_quest_chat.application.errors import SessionCreateFailed
 from relationship_quest_chat.application.pipeline import DEFAULT_USER_PROFILE_DISPLAY_NAME
 from relationship_quest_chat.domain.content.resolvers import (
     quest_for_character_uid,
@@ -16,6 +21,7 @@ from relationship_quest_chat.domain.content.resolvers import (
     resolve_quest_chapter,
     resolve_relationship_profile,
 )
+from relationship_quest_chat.domain.prompting.frame import parse_prompt_frame
 from relationship_quest_chat.domain.prompting.modular_frames import resolve_character_context
 from relationship_quest_chat.domain.prompting.split import (
     DialoguePromptInput,
@@ -32,6 +38,10 @@ from tests.free_chat_contracts import (
     PARK_SERA_VIDEO_CALL_UID,
 )
 from tests.support.archives import make_pass_archive
+from tests.support.free_chat_journey import (
+    completed_park_sera_playthrough,
+    free_chat_store,
+)
 
 
 def _resolved(background: str | None = None):
@@ -187,3 +197,84 @@ def test_free_chat_bundle_has_no_assessor_or_final_writer() -> None:
             contract=content.contract,
             prompt_input=None,  # type: ignore[arg-type]
         )
+
+
+class _BundleOpeningRepository:
+    """공유 frame에는 오프닝 블록이 없고 챕터 번들에만 있는 콘텐츠를 만든다.
+
+    `split_writer.opening_turn_block`은 번들의 것을 먼저 보고 없을 때만 frame을 본다.
+    통화 세션 생성의 사전 검사가 frame만 보면 이런 콘텐츠를 컴파일도 해 보지 않고
+    거절한다 — 실제로는 생성 가능한 오프닝이다.
+    """
+
+    def __init__(self, *, drop_bundle_opening: bool = False) -> None:
+        self._base = default_content_repository()
+        source = FileContentSource(Path(__file__).resolve().parents[1] / "data")
+        payload, digest = source.raw("prompt_frame", "split-frame-r5-v8")
+        self._frame = parse_prompt_frame("split-frame-r5-v8", payload, digest)
+        self._drop_bundle_opening = drop_bundle_opening
+
+    def __getattr__(self, name):
+        return getattr(self._base, name)
+
+    def run_content(self, **kwargs):
+        content = self._base.run_content(**kwargs)
+        if kwargs.get("chapter_uid") != PARK_SERA_VIDEO_CALL_UID:
+            # 선행 3챕터는 건드리지 않는다 — 통화를 열려면 먼저 완주해야 하고, 그
+            # 준비 과정까지 오프닝 없는 콘텐츠로 만들면 무엇이 검증됐는지 흐려진다.
+            return content
+        bundle = content.chapter.prompt_bundle
+        opening = None if self._drop_bundle_opening else "오프닝: {character_name}이 먼저 말한다."
+        return replace(
+            content,
+            chapter=replace(
+                content.chapter,
+                prompt_bundle=replace(
+                    bundle,
+                    frame_revision="split-frame-r5-v8",
+                    dialogue=replace(bundle.dialogue, opening_block=opening),
+                ),
+            ),
+            generation=replace(content.generation, prompt_frame=self._frame),
+        )
+
+
+def test_free_chat_opening_precheck_accepts_a_bundle_only_opening() -> None:
+    assert _frame_has_no_opening_block()
+    store = free_chat_store(
+        content_repository=_BundleOpeningRepository(),
+        generated_session_opening_enabled=True,
+    )
+    completed_park_sera_playthrough(store, "oauth-user")
+
+    run = store.resume_or_create_session(
+        PARK_SERA_CHARACTER_UID,
+        PARK_SERA_VIDEO_CALL_UID,
+        user_id="oauth-user",
+        idempotency_key="bundle-opening",
+    )
+
+    assert run["runId"]
+
+
+def test_free_chat_opening_precheck_still_refuses_when_neither_has_an_opening() -> None:
+    store = free_chat_store(
+        content_repository=_BundleOpeningRepository(drop_bundle_opening=True),
+        generated_session_opening_enabled=True,
+    )
+    completed_park_sera_playthrough(store, "oauth-user")
+
+    with pytest.raises(SessionCreateFailed, match="^generated opening prompt is unavailable$"):
+        store.resume_or_create_session(
+            PARK_SERA_CHARACTER_UID,
+            PARK_SERA_VIDEO_CALL_UID,
+            user_id="oauth-user",
+            idempotency_key="no-opening",
+        )
+
+
+def _frame_has_no_opening_block() -> bool:
+    source = FileContentSource(Path(__file__).resolve().parents[1] / "data")
+    payload, digest = source.raw("prompt_frame", "split-frame-r5-v8")
+    frame = parse_prompt_frame("split-frame-r5-v8", payload, digest)
+    return frame.writer.opening_turn_block is None
