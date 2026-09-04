@@ -394,11 +394,35 @@ def test_fresh_head_stamps_the_current_head_revision(fresh_database) -> None:
 
 
 def test_downgrade_base_removes_all_owned_schemas(fresh_database) -> None:
+    """baseline까지만 올린 DB는 여전히 base로 내려간다 — 소유 스키마 3개가 사라진다.
+
+    head(`0002_free_chat`)에서 내려가는 경로는 아래 테스트가 따로 고정한다: 그
+    마이그레이션은 downgrade를 갖지 않는다.
+    """
+
     config = Config(str(_REPO_ROOT / "alembic.ini"))
-    command.upgrade(config, "head")
+    command.upgrade(config, "0001_initial_schema")
     command.downgrade(config, "base")
 
     inspector = sa.inspect(fresh_database)
     assert inspector.has_schema("admin") is False
     assert inspector.has_schema("runtime") is False
     assert inspector.has_schema("content") is False
+
+
+def test_head_has_no_schema_downgrade(fresh_database) -> None:
+    """`0002_free_chat`의 downgrade는 실행되지 않고 정책을 말하며 멈춘다.
+
+    되돌리기는 복합 FK 재생성(통화 run이 하나라도 있으면 실패)과 발행된 불변 콘텐츠
+    삭제를 뜻한다. 자동 경로를 남겨 두면 언젠가 누군가 그것을 실행한다.
+    """
+
+    config = Config(str(_REPO_ROOT / "alembic.ini"))
+    command.upgrade(config, "head")
+
+    with pytest.raises(NotImplementedError, match="application rollback is not a schema"):
+        command.downgrade(config, "0001_initial_schema")
+
+    with fresh_database.connect() as conn:
+        stamped = conn.execute(sa.text("SELECT version_num FROM alembic_version")).scalar_one()
+    assert stamped == "0002_free_chat"

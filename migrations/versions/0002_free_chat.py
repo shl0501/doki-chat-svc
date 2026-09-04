@@ -52,28 +52,16 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_constraint(
-        "fk_chapter_runs_playthrough",
-        "chapter_runs",
-        schema="runtime",
-        type_="foreignkey",
-    )
-    op.create_foreign_key(
-        "fk_chapter_runs_playthrough_release",
-        "chapter_runs",
-        "quest_playthroughs",
-        ["playthrough_id", "content_release_id"],
-        ["id", "content_release_id"],
-        source_schema="runtime",
-        referent_schema="runtime",
-        ondelete="RESTRICT",
-    )
-    op.drop_column("chapter_runs", "background", schema="runtime")
-    op.execute("DELETE FROM content.chapter_versions WHERE turn_limit IS NULL")
-    op.alter_column(
-        "chapter_versions",
-        "turn_limit",
-        existing_type=sa.Integer(),
-        nullable=False,
-        schema="content",
+    """이 마이그레이션에는 schema downgrade가 없다.
+
+    되돌리려면 복합 FK를 되살리고 `turn_limit IS NULL`인 챕터 버전을 지워야 한다. 앞은
+    통화 run이 하나라도 있으면 실패하고(그 run의 release는 playthrough와 다르다), 뒤는
+    발행된 불변 콘텐츠를 파괴한다 — 즉 "되돌리기"가 데이터 손실이거나 실패다.
+    운영 정책도 같다: application rollback은 schema downgrade가 아니다
+    (`docs/deployment/chat-svc-docker.md`).
+    """
+
+    raise NotImplementedError(
+        "0002_free_chat has no schema downgrade: application rollback is not a schema "
+        "downgrade (see docs/deployment/chat-svc-docker.md)"
     )
