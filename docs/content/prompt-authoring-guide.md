@@ -11,7 +11,7 @@
 
 | 바꾸고 싶은 것 | 파일 | kind |
 |---|---|---|
-| 작가 프레임("played by you")·구어체 규범·loop rules·boundary·priority·output contract·repair·최종 행동 대필(ghostwriter)·**공유 reason code 설명**(`assessment.reasonSemantics`) | `data/prompt_frames/split-frame-*.json` | `prompt_frame` (6챕터 공용, pointer 없음) |
+| 작가 프레임("played by you")·구어체 규범·loop rules·boundary·priority·output contract·repair·최종 행동 대필(ghostwriter)·**공유 reason code 설명**(`assessment.reasonSemantics`) | `data/prompt_frames/split-frame-*.json` | `prompt_frame` (활성 챕터 공용, pointer 없음) |
 | 챕터별 dialogue/assessment/final 계약, final 응답 문맥, beat 지시 | `data/split_prompt_bundles/*.json` | `split_prompt_bundle` (v2, `frameRevision`으로 frame 참조) |
 | 캐릭터 정본 | `data/personas/*-r5.json` | `persona` |
 | 챕터별 관계 프로필(말투·개방 상한) | `data/relationship_profiles/*.json` | `relationship_profile` |
@@ -25,7 +25,7 @@
 - 응답 JSON 스키마(`domain/chapter_output_contracts.py`).
 - 아래 §4의 가드·라우터 어휘(대사를 막거나 최종 제안을 라우팅하는 정규식).
 
-`prompt_frame`은 6개 챕터가 공유하는 단일 파일이다 — frame의 한 문장을 고치면 그 문장을 쓰는
+`prompt_frame`은 활성 챕터가 공유하는 단일 파일이다 — frame의 한 문장을 고치면 그 문장을 쓰는
 모든 챕터가 함께 바뀐다(§2의 `bump --frame`이 영향받는 번들을 전부 재발급한다). 번들은
 챕터별 계약(what)만 갖고, 문체·구조(how)는 frame이 갖는다.
 
@@ -33,7 +33,7 @@ assessor 프롬프트의 세 조각은 이렇게 나뉜다:
 
 - **공유 reason code 설명**(FLIRTATIOUS_TENSION의 성립 조건, SINCERE_COMPLIMENT와
   GENERIC_COMPLIMENT의 구분, 겹침 축 선택 규칙 등)은 `prompt_frame`의
-  `assessment.reasonSemantics`에 있다. 6챕터 공용이므로 한 곳만 고친다.
+  `assessment.reasonSemantics`에 있다. 활성 챕터 공용이므로 한 곳만 고친다.
 - **축·최대 크기 표**는 저작 대상이 아니다 — 코드가 `[REASON_AXIS_MATRIX]`로 렌더한다.
 - **장면 로컬 규칙**(그 챕터에서만 무변화인 운영 질문, 그 챕터의 topic 사건 등)만 번들
   `assessment.contract`에 남는다. 공유 문장을 번들에 다시 적으면 서빙 wire에 같은 불릿이
@@ -43,33 +43,20 @@ assessor 프롬프트의 세 조각은 이렇게 나뉜다:
 
 1. 기존 파일을 **복사**해 새 revision 파일을 만든다(`-v4` → `-v5`). 기존 파일은 절대 고치지
    않는다 — 이미 발행된 revision의 내용을 고치면 `publish`가 전체 중단한다.
-2. `uv run relationship-quest-content bump --data-dir data --bundle FIRST_MEETING_CAFE=first-meeting-generic-r5-v5`
-   (frame을 바꿨으면 `--frame split-frame-r5-v2`)로 dry-run 계획을 확인한 뒤 `--write`를 붙여
-   실행한다. `bump`는 챕터 위의 `chapter_definition`·`quest`·pointer까지 자동으로 다음
-   revision으로 재발급한다 — quest·pointer·chapter_definition을 손으로 만들지 않는다.
-3. `scripts/gate_serving.sh`를 돌린다. 스냅샷 테스트(`tests/test_served_wire_snapshot.py`)가
+2. 새 저작은 backoffice의 Draft 생성→validate→submit→approve→promotion 경로로 반입한다.
+   `character-quest-v4`에서 앞의 세 항목은 진행 `CHAPTER`, 그 뒤 항목은 선택적 `FREE_CHAT`이다.
+3. 로컬 검토에서는 `pack-validate`와 `scripts/gate_serving.sh`를 돌린다. 스냅샷 테스트(`tests/test_served_wire_snapshot.py`)가
    실패하면 wire가 실제로 바뀌었다는 뜻이다(의도한 변경이면 정상) — `uv run python
    scripts/freeze_served_wire.py`로 `tests/fixtures/prompt_hashes/served-wire.json`을
    재생성하고 게이트를 다시 돌린다.
-4. PR을 올린다: 새 revision 파일 + `bump` 산출물(챕터 정의·quest·pointer 갱신) + 스냅샷
-   fixture diff. **1 PR = 1 bump**.
-5. 머지 후 담당자가 배포한다. 순서는 `alembic upgrade head` → `uv run
-   relationship-quest-content publish --data-dir data` → 코드 배포/재시작이다. 통상 릴리스는
-   반영 범위가 카탈로그 응답과 이후 새로 만들어지는 run뿐이라 이 순서가 문제되지 않는다 —
-   이미 ACTIVE/RESOLVING인 run은 자신이 pin한 이전 revision을 계속 쓴다.
-
-   **이 브랜치(프롬프트·코드 분리)의 첫 배포는 예외다.** publish와 코드 배포 사이에 피할 수
-   없는 짧은 창이 생긴다 — publish 직후·코드 배포 전에는 구 코드가 pointer-현행 quest(번들이
-   `split-prompt-bundle-v2`)를 파싱하지 못해 `GET /v1/characters`가 실패하고, 코드 배포
-   직후·publish 전에는 새 코드가 아직 발행되지 않은 `prompt_frame`을 참조해 모든 run
-   rehydration이 "unknown revision"으로 실패한다. 이 첫 릴리스는 `alembic upgrade head` →
-   `publish` → 코드 배포/재시작을 최대한 붙여 실행하되, 창을 완전히 없앨 수는 없다는 점을
-   배포 담당자가 알고 있어야 한다. **publish 이후의 코드 롤백은 안전하지 않다** — 구 코드로
-   되돌리려면 먼저 pointer를 이전 revision으로 되돌리는 재-publish가 선행돼야 한다.
+4. PR에는 새 immutable revision과 의도한 active pointer·served-wire fixture 변경만 넣는다.
+5. 이번 구조 전환은 hard cutoff다. 콘텐츠 DB를 새 스키마와 현재 ACTIVE release로 다시 만들며,
+   v1 fallback이나 구 run 재개 호환을 chat-svc에 추가하지 않는다. 과거 재현·감사는 admin이
+   보관한 승인 아티팩트와 release 기록에서 담당한다.
 
 ## 3. PR 규칙
 
-- quest·pointer·chapter_definition은 손으로 만들지 않는다 — `bump`가 만든다.
+- 이미 발행된 revision은 고치지 않는다. 변경은 새 persona/profile/bundle/definition/quest revision으로 만든다.
 - 번들의 `promptVersion` 문자열은 본문이 바뀌면 함께 올린다(한 이름 = 한 wire). 누가 올리는지는
   경로마다 다르다 — `bump --frame`은 frame 변경이 세 역할(dialogue/assessment/finalDialogue)
   wire를 모두 바꾸므로 CLI가 세 `promptVersion`을 자동으로 다음 revision으로 민다
@@ -100,3 +87,14 @@ assessor 프롬프트의 세 조각은 이렇게 나뉜다:
 "프롬프트로 대사 스타일을 바꾸면 이 표를 먼저 본다" — 새 어투가 위 정규식이 기대하는 토큰과
 어긋나면 writer는 스키마상 유효한 JSON을 내도 guard가 repair를 걸거나 reject한다. 이 표의
 정규식 자체를 넓히거나 좁히는 것은 코드 변경이며, 회귀 fixture(Golden)를 동반해야 한다.
+
+## 5. 박세라 r5 방식의 완료 기준
+
+1. persona 첫 self-story가 주고 싶은 것, 거절 해석, 반복 방어, 전환 감정을 하나의 핵심 긴장으로 잇는다.
+2. 모든 loop가 trigger가 아닌 명시적 경계를 적고 appraisal·approach·defense·flip을 감정 규칙으로 쓴다.
+3. persona는 개인어만 소유하고 profile이 청자 대우법을 소유한다.
+4. profile의 첫 entry posture는 chapter asset의 현재 장면 사실에서 나온 상태값이다.
+5. disclosure ceiling은 공개 시점·순서·공개 직후의 aftercare를 함께 규정한다.
+6. 메인 dialogue는 1~4문장, 120~250자 목표, 400자 절대 상한과 한 번에 하나의 주 반응을 요구한다.
+7. assessor bundle은 `[REASON_CODE_SPLIT]`에 장면별 긍정/부정 쌍을 적고 공통 정의보다 우선한다고 선언한다.
+8. 정적 검증 뒤 실제 provider에서 캐릭터별 메인 여정을 두 번 연속 통과한다. FREE_CHAT이 있으면 모든 배경을 검증한다.

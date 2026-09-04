@@ -43,8 +43,8 @@ api-svc 원장이 같은 UID를 가리키게 한다. UID-to-slug 매핑표나 fa
    노출되지 않는다. 구현상 `POST`에 `isActive=true`를 실을 수도 있고 그 경우에도 `PATCH`와 동일한
    chat-svc 검증을 통과해야 하지만, 운영 절차로는 콘텐츠 발행 전에 활성 행을 만들지 않도록 생성 요청에
    `isActive=true`를 넣지 않는다.
-2. Git 저장소에서 캐릭터 팩 11개 파일을 저작하고 `pack-validate`로 검증한다. 이 단계는 데이터베이스에
-   전혀 쓰지 않는다.
+2. Git 저장소에서 최소 메인 팩 11개 파일을 저작하고 `pack-validate`로 검증한다. 분할 프롬프트
+   번들과 FREE_CHAT을 포함하면 파일 수는 늘어난다. 이 단계는 데이터베이스에 전혀 쓰지 않는다.
 3. 평가 환경의 파일 overlay로 세 챕터 라이브 생성 게이트를 수행한다. 캐릭터별 Langfuse session에서
    1장→2장→3장을 carryover로 실행하고 실제 대사의 길이·말높임·설정 누출·금지된 선제 제안을 확인한다.
 4. publisher/compiler가 저작 입력을 immutable Aggregate version으로 컴파일하고 release membership을 만든 뒤 `content_release_head`를 전진시킨다. `publish` 뒤 `verify`한다.
@@ -76,8 +76,10 @@ slug는 nullable 메타데이터이므로 활성 여부를 결정하지 않는�
 
 신규 캐릭터의 저작·발행 정본 경로는 chat admin API의 Draft 반입→검증→승인→발행 절차다.
 전체 순서의 정본은 backoffice의 `docs/runbooks/character-onboarding.md`다. 저작을 시작하기 전에
-platform admin에서 `characterUid` 1개와 챕터 슬롯의 `chapterUid` 3개를 발급받고, 그 값을
-`character-quest-v4` 퀘스트의 `characterUid`와 `chapters[].chapterUid`에 기입해야 한다.
+platform admin에서 `characterUid` 1개와 진행 챕터 슬롯의 `chapterUid` 3개를 발급받고, 그 값을
+`character-quest-v4` 퀘스트의 `characterUid`와 앞의 세 `chapters[].chapterUid`에 기입해야 한다.
+네 번째 이후 항목은 chat-svc가 소유하는 선택적 `DATING/FREE_CHAT`이다. api-svc는 trailing
+FREE_CHAT의 UUID·순서·stage·turn limit을 검증하지만 `character_chapter` 세 슬롯에는 저장하지 않는다.
 
 git `data/` 커밋과 CLI 발행은 기존 다섯 캐릭터의 이력 보존용으로 동결한다. 활성 다섯
 캐릭터를 UID가 포함된 v4 퀘스트로 재발급한 작업이 이 경로의 마지막 발행이다. 아래 명령은
@@ -146,6 +148,27 @@ runtime.terminalAction.routerVersion = "first-meeting-final-proposal-router-v1"
 선행조건이 `null`인 챕터에서는 선행조건 검사가 공허하게 충족된다. 신규 캐릭터를 저작할 때
 `minPositiveMeaningful`은 4, `minDistinctReasons`는 2, `requiredReasonCode`는 `null`을 유지한다.
 
+## 현행 팩 형태와 저작 소유권
+
+현행 퀘스트는 `character-quest-v4`다. 앞의 세 항목은 `CHAPTER`이며
+`STRANGER → ACQUAINTANCE → FLIRTING` 진입 단계를 갖는다. 이후에는 0개 이상의
+`FREE_CHAT`을 붙일 수 있고, 각 항목은 `DATING` 진입 단계, `turnLimit: null`, gate·정산 writer가
+없는 dialogue-only 계약이어야 한다. 플랫폼 동기화 응답의 `synced: 3`은 진행 슬롯 수이며,
+FREE_CHAT이 누락됐다는 뜻이 아니다.
+
+프롬프트 소유권은 다음처럼 한 곳에만 둔다.
+
+| 자산 | 소유하는 정보 |
+|---|---|
+| persona | 변하지 않는 정본, 핵심 긴장, 욕구·두려움, 감정 loop, 개인어 |
+| relationship profile | 챕터 진입 상태, 청자 대우법, 공개 순서·상한, initiative |
+| chapter asset | 현재 장소와 관찰 가능한 장면 사실·경계 |
+| split prompt bundle | 응답 예산, 장면별 금지·중단 규칙, reason-code 분류 |
+| shared frame | 모든 캐릭터가 공유하는 실행 순서와 wire 형식 |
+
+메인 팩 최소 11개에 FREE_CHAT을 더할 때는 definition 1개, DATING profile 1개,
+dialogue-only bundle 1개, 배경 수만큼의 place-only chapter asset, quest binding 1개가 추가된다.
+
 ## 라이브 생성 승격 게이트
 
 `pack-validate`는 구조와 참조를 검증하지만 확률적으로 생성되는 대사의 길이·말높임·주도권은 증명하지 않는다.
@@ -155,11 +178,12 @@ runtime.terminalAction.routerVersion = "first-meeting-final-proposal-router-v1"
 - 캐릭터별 Langfuse session 하나를 만들고 챕터별 trace를 남긴다.
 - 1장→2장→3장을 같은 여정의 carryover로 실행한다.
 - summary의 PASS만 보지 않고 실제 생성 대사를 읽는다.
-- 기본 1~3문장과 500자 절대 상한, 인용·감탄·혼잣말·호칭까지 포함한 말높임을 확인한다.
+- 1~4문장, 120~250자 목표, 400자 절대 상한과 인용·감탄·혼잣말·호칭까지 포함한 말높임을 확인한다.
 - 원형 캐릭터 이름과 이전 직업·설정의 누출 여부를 확인한다.
 - 일반 대사에서 캐릭터가 다음 데이트, 상호 호감, 고백 결론을 먼저 확정하지 않는지 확인한다.
-- 생성은 확률적이므로 단일 PASS만으로 안정성을 확정하지 않는다. 수정한 실패 유형은 문제 시나리오로
-  반복하고, 표본 수와 한계를 기록한다.
+- 생성은 확률적이므로 단일 PASS만으로 안정성을 확정하지 않는다. 대상 캐릭터별로 메인 여정 전체가
+  두 번 연속 통과해야 하며, FREE_CHAT은 모든 배경에서 기본 대화와 캐릭터 선제 제안 가능성을 각각 확인한다.
+  수정한 실패 유형은 문제 시나리오로 반복하고, 표본 수와 한계를 기록한다.
 
 실패는 `생성 계약 위반`, `정산 증거 부족`, `선행 챕터 실패`로 분류한다. 긍정 의미 턴 수가 부족한 것은
 캐릭터 말투 오류가 아니며, 앞 장이 실패해 건너뛴 뒤 장은 PASS가 아니다. 이 분류를 섞으면 정상 캐릭터를
@@ -202,7 +226,9 @@ uv run relationship-quest-content verify --data-dir data
 
 - [ ] `pack-validate`가 대상 quest 전부에 대해 통과했다.
 - [ ] 생성 계약 카드의 정본·성격 불변값·말높임·응답 예산·initiative 상한이 확정됐다.
-- [ ] Langfuse에서 세 챕터 carryover와 실제 생성 대사를 검토했고 실패 유형을 분류했다.
+- [ ] persona 첫 문단이 핵심 긴장을 설명하고, 모든 loop가 trigger가 아닌 경계와 감정 전환을 명시한다.
+- [ ] profile이 장면 상태값과 공개 순서·직후 후속 행동을 명시하고, bundle이 1~4문장·120~250자·400자 상한 및 장면별 `REASON_CODE_SPLIT`을 가진다.
+- [ ] Langfuse에서 세 챕터 carryover를 두 번 연속 통과했고, FREE_CHAT 모든 배경의 실제 생성 대사를 검토했다.
 - [ ] `publish` 뒤 `verify`가 `"driftCount": 0`을 보고했다.
 - [ ] `publish`를 다시 실행해도 새 Aggregate version/release가 생기지 않는다는 사실을 확인했다.
 - [ ] api-svc 행이 비활성 상태로 먼저 만들어졌고, 활성화는 chat-svc 검증 통과 뒤에 이루어졌다.

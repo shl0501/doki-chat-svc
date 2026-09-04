@@ -4,7 +4,7 @@
 
 이 디렉터리의 JSON은 현재 R5 정본의 exact-field 구조와 일치한다.
 
-- persona·profile·chapter asset·chapter definition·quest의 11개 런타임 파일이 한 캐릭터 팩이다.
+- persona·profile·chapter asset·chapter definition·quest의 11개 런타임 파일은 메인 3챕터 팩의 최소 구성이다. split prompt bundle과 선택적 FREE_CHAT 자산은 별도로 더한다.
 - 저작 전에는 비런타임 [생성 계약 카드](generation-contract-card-template.md)를 함께 작성해 말투·길이·주도권 불변값을 고정한다.
 - 완성본은 production `load_data_tree`와 `validate_tree`로 exact-field·교차 참조를 검증한다.
 - 세 profile은 runtime `ChapterContract`의 `chapterId`와 `entry_stage`에 맞아 `validate_for(...)`를 통과해야 한다.
@@ -18,10 +18,30 @@
 |---|---|---|
 | authoring worksheet | 인과를 설계하는 비JSON 카드 | 방법론 가이드 §19가 소유 |
 | schema-loadable | exact fields·types·ID/ref가 runtime parser에 맞음 | marker를 치환한 11개 파일로 검증 |
-| runtime-contract-valid | quest에서 시작한 3챕터 closure가 전부 해소됨 | `pack-validate`로 검증 |
+| runtime-contract-valid | quest에서 시작한 3개 진행 챕터와 trailing FREE_CHAT closure가 전부 해소됨 | `pack-validate`로 검증 |
 
 앱이 이 revision을 실제 선택하는 **runtime-wired** 상태는 별개다. 검증·승인 뒤 production
 pointer manifest에 quest entry를 추가하고 publish·verify해야 한다.
+
+## 박세라 r5 저작 체크리스트
+
+- `corePsyche.selfStories[0]`은 캐릭터가 무엇을 주고 싶은지, 거절을 무엇으로 해석하는지,
+  반복하는 방어, 전환 뒤 동시에 생기는 감정을 하나의 핵심 긴장으로 설명한다.
+- 모든 loop는 명시적 trigger와 trigger가 아닌 발화를 구분하고, appraisal·approach·defense 및
+  `flipConditions`의 감정 변화를 관찰 가능한 선택에 연결한다.
+- `expression.voice[0]`은 개인어만 persona가 소유하고 반말·존댓말·호칭은 profile이 소유한다고 선언한다.
+- 각 profile의 `entryPosture[0]`은 현재 장면 사실에서 나온 상태값으로 시작한다.
+- `disclosureCeiling`은 무엇을 언제 어떤 순서로 공개하는지와 공개 직후 요구하지 않을 행동을 함께 적는다.
+- 메인 dialogue bundle은 1~4문장, 120~250자 목표, 400자 절대 상한, 주 반응 하나와 구체적 사실·경험·선택 하나를 요구한다.
+- assessor의 `[REASON_CODE_SPLIT]`은 공통 정의보다 우선하며 장면별 긍정/부정 경계를 쌍으로 적는다.
+- 정적 검증 뒤 실제 provider에서 메인 여정 전체를 캐릭터별 두 번 연속 통과시킨다. FREE_CHAT은 모든 배경에서 기본 대화와 no-proposal 대화를 확인한다.
+
+## trailing FREE_CHAT
+
+현행 `character-quest-v4`는 앞의 세 `CHAPTER` 뒤에 0개 이상의 `FREE_CHAT`을 허용한다.
+FREE_CHAT 하나에는 definition 1개, DATING profile 1개, dialogue-only bundle 1개와 배경 수만큼의
+place-only asset이 필요하다. `entryStage`와 `targetStage`는 `DATING`, `turnLimit`과 gate·assessment·
+final dialogue는 `null`이다. api-svc는 이 항목을 검증하지만 플랫폼의 세 진행 슬롯에는 저장하지 않는다.
 
 캐릭터 한 명을 실제로 서비스에 투입하는 전체 절차는
 [에이전트 주도 캐릭터 온보딩 런북](../../runbooks/agent-character-onboarding.md)이 소유한다. 이 README는
