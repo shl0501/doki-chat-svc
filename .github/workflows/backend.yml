@@ -44,7 +44,7 @@ jobs:
       # --frozen: 락파일이 낡았으면 조용히 갱신하지 말고 실패시킨다.
       - run: uv sync --frozen
 
-      # gate_all: lint + serving/evaluation 두 pytest 트리(한 세션에 섞지 않는다).
+      # gate_all: lint + serving pytest만 실행한다. 캐릭터 콘텐츠 평가는 배포 게이트에서 분리한다.
       # gate_postgres: 위 PostgreSQL에 일회용 DB를 만들어 migration·publish·pg 계약을 검증한다.
       - run: scripts/gate_all.sh
       - run: scripts/gate_postgres.sh

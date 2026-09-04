@@ -1,10 +1,12 @@
 import shlex
+import subprocess
 from pathlib import Path
 from typing import Any
 
 import yaml
 
 WORKFLOW = Path(__file__).parents[1] / ".github/workflows/backend.yml"
+GATE_ALL = Path(__file__).parents[1] / "scripts/gate_all.sh"
 
 
 def _workflow() -> dict[str, Any]:
@@ -37,6 +39,37 @@ def test_backend_workflow_runs_every_gate_in_one_test_job() -> None:
     assert "scripts/gate_postgres.sh" in text
     assert "postgres:17.6-alpine@sha256:" in text
     assert "RQC_PG_TEST_ADMIN_URL" in text
+
+
+def test_gate_all_only_runs_the_serving_deploy_gate(tmp_path: Path) -> None:
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    (scripts / "gate_all.sh").write_text(
+        GATE_ALL.read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    (scripts / "gate_serving.sh").write_text(
+        "#!/usr/bin/env bash\ntouch serving-ran\n",
+        encoding="utf-8",
+    )
+    (scripts / "gate_evaluation.sh").write_text(
+        "#!/usr/bin/env bash\ntouch evaluation-ran\nexit 97\n",
+        encoding="utf-8",
+    )
+    (scripts / "gate_serving.sh").chmod(0o755)
+    (scripts / "gate_evaluation.sh").chmod(0o755)
+
+    result = subprocess.run(
+        ["bash", scripts / "gate_all.sh"],
+        cwd=tmp_path,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "serving-ran").exists()
+    assert not (tmp_path / "evaluation-ran").exists()
 
 
 def test_backend_workflow_is_backend_only_and_pins_actions() -> None:
