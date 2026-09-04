@@ -1501,10 +1501,10 @@ def test_schema_docs_track_aggregate_baseline_tables_and_indexes() -> None:
 
     markdown = _read("chat-svc-schema.md")
     html = _read("chat-svc-schema.html")
-    assert head in markdown
     for text in (markdown, html):
+        assert head in text
         assert "0001_initial_schema" in text
-        assert "0002_free_chat" in text
+    assert "0002_free_chat" in markdown
 
     identity_columns = (
         quest_playthroughs.c.character_uid,
@@ -1570,7 +1570,7 @@ def test_restore_smoke_exercises_aggregate_catalog_and_snapshots(tmp_path: Path)
         "    if 'run_content_pins' in sql or 'content_release_definitions' in sql:\n"
         "        raise SystemExit(81)\n"
         "    if \"SELECT 'alembic='\" in sql:\n"
-        "        output = ('alembic=0002_free_chat\\nrelease=release-fixture\\n'"
+        "        output = ('alembic=0003_ordered_terminal_delivery\\nrelease=release-fixture\\n'"
         "                  'playthroughs=1\\nruns=1\\nopen_run_snapshots=1\\n')\n"
         "        if 'open_runs_without_snapshot=' in sql:\n"
         "            output += 'open_runs_without_snapshot=0\\n'\n"
@@ -1580,7 +1580,7 @@ def test_restore_smoke_exercises_aggregate_catalog_and_snapshots(tmp_path: Path)
         "    elif 'json_build_array' in sql:\n"
         "        print('[\"run-fixture\",\"release-fixture\",1,2,3]')\n"
         "elif command[-2:] == ['alembic', 'heads']:\n"
-        "    print('0002_free_chat (head)')\n"
+        "    print('0003_ordered_terminal_delivery (head)')\n"
         "raise SystemExit(0)\n",
         encoding="utf-8",
     )
@@ -1610,7 +1610,7 @@ def test_restore_smoke_exercises_aggregate_catalog_and_snapshots(tmp_path: Path)
         check=False,
     )
     assert result.returncode == 0, result.stderr
-    assert "alembic=0002_free_chat" in result.stdout
+    assert "alembic=0003_ordered_terminal_delivery" in result.stdout
     assert "open_run_snapshots=1" in result.stdout
     assert "source_snapshot_fingerprint=" in result.stdout
 
@@ -1653,14 +1653,47 @@ def test_outbound_terminal_delivery_doc_matches_the_durable_retry_contract() -> 
     assert "`409` and every other 4xx" not in outbound
 
 
+def test_active_deployment_docs_use_the_turn_result_delivery_role_name() -> None:
+    docker = _read("chat-svc-docker.md")
+    runbook = (REPO / "docs/runbooks/chat-svc-deploy-rollback.md").read_text(
+        encoding="utf-8"
+    )
+
+    assert "relationship-quest-turn-result-delivery-worker [--once|--check]" in docker
+    assert "chat-turn-result-delivery-worker" in docker
+    assert "relationship-quest-terminal-delivery-worker" not in docker
+    assert "chat-terminal-delivery-worker" not in docker
+    assert "GENERATION_EXECUTION_MODE=inline" in docker
+    assert "여덟 역할" not in docker
+    assert (
+        "docker compose up -d chat-api chat-worker chat-turn-result-delivery-worker"
+        in docker
+    )
+    assert (
+        "docker compose up -d chat-api chat-worker chat-generation-worker "
+        "chat-turn-result-delivery-worker"
+    ) not in docker
+    assert "turn-result-delivery worker" in runbook
+    assert "terminal-delivery worker" not in runbook
+    assert "일곱 프로세스 역할" in runbook
+    assert "여덟 프로세스 역할" not in runbook
+    assert "generation-worker / turn-result-delivery-worker" not in runbook
+    assert "API / assessment / generation /" not in runbook
+
+
 # The operational story and three distinct reset postures span README, schema
 # docs, and runbooks. The deployment inventory and current head are pinned in
 # README by the focused executable contract above.
 CURRENT_MIGRATION_HEAD = _current_migration_head()
 CURRENT_HEAD_DOCS = (
     REPO / "README.md",
+    REPO / "CLAUDE.md",
+    ROOT / "chat-svc-docker.md",
     ROOT / "chat-svc-schema.md",
+    ROOT / "chat-svc-schema.html",
     ROOT / "chat-svc-internal-api.md",
+    ROOT / "chat-svc-internal-api.html",
+    REPO / "docs/runbooks/chat-svc-deploy-rollback.md",
 )
 
 CURRENT_OPERATIONAL_DOCS = (
@@ -1718,7 +1751,23 @@ def test_current_head_docs_allow_only_semantically_historical_migration_referenc
                 and "복합 FK" in context
                 and "단일 FK" in context
             )
-            if not is_historical_free_chat_change:
+            is_historical_claude_free_chat_migration = (
+                path.name == "CLAUDE.md"
+                and revision == "0002_free_chat"
+                and "migrations/versions/0002_free_chat.py" in context
+                and "통화(FREE_CHAT) 지원 head 마이그레이션" in context
+            )
+            is_historical_claude_prompt_frame_test = (
+                path.name == "CLAUDE.md"
+                and revision == "0012"
+                and "prompt_frame" in context
+                and "migration 0012 테스트" in context
+            )
+            if not (
+                is_historical_free_chat_change
+                or is_historical_claude_free_chat_migration
+                or is_historical_claude_prompt_frame_test
+            ):
                 offenders.setdefault(str(path.relative_to(REPO)), []).append(revision)
 
     assert offenders == {}

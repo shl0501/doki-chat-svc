@@ -1,8 +1,8 @@
 # chat-svc Docker deployment
 
 chat-svc는 Platform API 뒤에서만 호출되는 내부 서비스다. 하나의 immutable image를 빌드해
-public API, private Admin API, assessment worker, generation worker,
-terminal-delivery worker, migration job, Admin grant job, content publish job 여덟 역할로 실행한다. 운영 DB는 Platform DB와 분리된 외부 PostgreSQL이어야 하며
+public API(`GENERATION_EXECUTION_MODE=inline`), private Admin API, assessment worker,
+turn-result-delivery worker, migration job, Admin grant job, content publish job 일곱 역할로 실행한다. 운영 DB는 Platform DB와 분리된 외부 PostgreSQL이어야 하며
 `compose.yaml`은 PostgreSQL을 생성하지 않는다.
 
 ## 이미지 계약
@@ -18,7 +18,7 @@ docker build \
 
 Python과 uv base image는 patch와 digest로 고정된다. 런타임은 UID/GID `10001`, read-only root,
 `/tmp` tmpfs를 전제로 하며 source, Alembic migration, `alembic.ini`, publish용 `data/`만 포함한다.
-public API / private Admin API / assessment-worker / generation-worker / terminal-delivery-worker / migrate / Admin grant / content 여덟
+public API / private Admin API / assessment-worker / turn-result-delivery-worker / migrate / Admin grant / content 일곱
 역할은 반드시 같은 image digest를 사용한다. 배포와 rollback에는 `latest`가 아니라 registry
 digest를 기록한다.
 
@@ -30,11 +30,15 @@ relationship-quest-admin-api
 relationship-quest-admin-grant
 relationship-quest-assessment-worker [--once|--check]
 relationship-quest-generation-worker [--once|--check]
-relationship-quest-terminal-delivery-worker [--once|--check]
+relationship-quest-turn-result-delivery-worker [--once|--check]
 alembic upgrade head
 relationship-quest-content publish
 relationship-quest-content verify
 ```
+
+현재 `deploy/roles.yaml` 토폴로지는 API가 `GENERATION_EXECUTION_MODE=inline`으로 생성하며
+generation-worker를 별도 배포하지 않는다. generation-worker command는 로컬 Compose와 대체
+토폴로지 호환을 위해 image에 남아 있다.
 
 ## 운영 Compose
 
@@ -176,7 +180,7 @@ config에서 누락을 거부하므로 빈 값으로 서비스가 시작되지�
 docker network inspect platform-chat >/dev/null
 docker compose config --quiet
 docker compose up -d chat-admin-api
-docker compose up -d chat-api chat-worker chat-generation-worker chat-terminal-delivery-worker
+docker compose up -d chat-api chat-worker chat-turn-result-delivery-worker
 ```
 
 이 변경이 포함된 첫 배포에서는 구 `chat-presentation-worker` 컨테이너를 위 명령과 함께 곧바로
@@ -198,7 +202,7 @@ SELECT count(*) FROM runtime.presentation_jobs WHERE status IN ('PENDING','RUNNI
 chat-migrate(success)
   +-> chat-admin-grant(success) -> read-only artifact mount -> chat-admin-api
   +-> chat-content-publish(publish && verify success)
-      -> chat-api / chat-worker / chat-generation-worker / chat-terminal-delivery-worker
+      -> chat-api / chat-worker / chat-turn-result-delivery-worker
 ```
 
 API/worker startup에서 migration이나 publish를 실행하면 안 된다. 여러 replica가 동시에 DDL 또는
@@ -212,7 +216,7 @@ non-zero 또는 owner 불일치이면 Admin
 API dependency가 닫힌다. 로그에는 bounded JSON audit만 남고 DSN/credential은 남지 않는다.
 
 **새 image를 올리기 전에 `alembic upgrade head`가 반드시 끝나 있어야 한다.** 현재 direct
-cutover의 Alembic baseline은 `0001_initial_schema`, head는 `0002_free_chat`다. 기존 번호별 migration에서 이 baseline으로
+cutover의 Alembic baseline은 `0001_initial_schema`, head는 `0003_ordered_terminal_delivery`다. 기존 번호별 migration에서 이 baseline으로
 이어 올리는 in-place upgrade는 지원하지 않으며, 기존 DB는 승인된 환경별 reset/PITR 절차를 따른다.
 
 application rollback은 schema downgrade가 아니다. Aggregate schema와 호환되는 검증된 image
@@ -234,7 +238,7 @@ curl --fail http://127.0.0.1:8010/live
 curl --fail http://127.0.0.1:8010/ready
 ```
 
-`/live`는 process만 확인한다. `/ready`는 DB 연결, Alembic `0001_initial_schema` baseline/head `0002_free_chat`,
+`/live`는 process만 확인한다. `/ready`는 DB 연결, Alembic `0001_initial_schema` baseline/head `0003_ordered_terminal_delivery`,
 현재 release의 비어 있지 않은 `release_characters`·`release_chapters` membership을 확인하며
 provider를 호출하지 않는다. model credential/provider configuration은 각 worker의 non-mutating
 dependency check가 소유한다. 두 probe는 internal network에서만 노출한다.
@@ -262,7 +266,7 @@ Track B Admin은 이 limited beta의 runtime dependency가 아니다. Track B �
 다시 올린다. `down -v`는 로컬 Compose 데이터베이스 볼륨을 지운다 — 그 안의 run,
 정산, 발행 콘텐츠는 복구되지 않는다. 로컬 override 전용이므로 확인 절차가 없다.
 빌드를 건너뛰면 새 빈 DB에 옛 이미지의 migrate 잡이 붙어 현재
-`0001_initial_schema` baseline/head `0002_free_chat`와 맞지 않는다.
+`0001_initial_schema` baseline/head `0003_ordered_terminal_delivery`와 맞지 않는다.
 
 ```bash
 export RQC_CHAT_IMAGE=relationship-quest-chat:local
@@ -312,7 +316,7 @@ uv run python scripts/chat_canary_reset.py --confirm-destructive-reset "$DATABAS
 
 `--confirm-destructive-reset` 값은 `RQC_DATABASE_URL`의 데이터베이스 이름과 정확히
 같아야 한다. 다르면 리셋하지 않는다. PostgreSQL 시스템 데이터베이스는 대상이 될 수
-없다. 리셋은 Alembic head가 `0002_free_chat`(baseline `0001_initial_schema`)이고, publisher/compiler가 immutable
+없다. 리셋은 Alembic head가 `0003_ordered_terminal_delivery`(baseline `0001_initial_schema`)이고, publisher/compiler가 immutable
 `character_versions`·`chapter_versions`·`generation_profile_versions`를 만든 뒤 현재 release에
 비어 있지 않은 `release_characters`·`release_chapters` membership이 있으며
 `content_release_head`가 그 release를 가리키는지 검증한다. open run마다 완전한

@@ -2,8 +2,8 @@
 
 Priority: **P0 release blocker**. 이 절차와 DB 복구 절차를 검증하지 않은 image는 운영에 배포하지 않는다.
 
-여덟 프로세스 역할(public API, private Admin API, assessment worker, generation worker,
-terminal-delivery worker, migrate, Admin grant, content)은 항상 같은 image digest를 쓴다.
+일곱 프로세스 역할(public API의 inline generation, private Admin API, assessment worker,
+turn-result-delivery worker, migrate, Admin grant, content)은 항상 같은 image digest를 쓴다.
 
 ## 배포 전
 
@@ -28,7 +28,8 @@ terminal-delivery worker, migrate, Admin grant, content)은 항상 같은 image 
    배포 기록에 남긴다. 이것은 local custom-format restore 증거일 뿐 managed PITR 증거를
    대신하지 않는다.
 3. git SHA image를 push하고 immutable digest를 배포 기록에 남긴다. public API / private
-   Admin API / assessment-worker / generation-worker / migrate / Admin grant / content job 모두 같은 digest다.
+   Admin API / assessment-worker / turn-result-delivery-worker / migrate /
+   Admin grant / content job 모두 같은 digest다.
 4. production beta 승인 전, 배포일 기준 **30일 이내**에 실제 managed PostgreSQL 분기 복구가
    성공한 `PASS` 증거를 [PITR 증거 템플릿](chat-svc-pitr-evidence.md)으로 확인하고 배포 기록에
    링크한다. migration 직전에는 provider recovery point 또는 custom-format backup을 만든다.
@@ -65,11 +66,12 @@ terminal-delivery worker, migrate, Admin grant, content)은 항상 같은 image 
    프로세스만 `RQC_ADMIN_DATABASE_URL`, `RQC_CONTENT_DATABASE_URL`,
    `RQC_ADMIN_AUTH_TOKEN`을 받고 public API와 worker에는 주지 않는다. Admin token과
    `RQC_INTERNAL_AUTH_TOKEN`은 둘 다 비공백이어야 하고 서로 달라야 한다.
-10. 현재/목표 Alembic revision, content release head, API / assessment / generation replica,
+10. 현재/목표 Alembic revision, content release head, API / assessment /
+   turn-result-delivery replica,
    DB pool 예산, generation `K`(`RQC_GENERATION_MAX_IN_FLIGHT`), `draftStreaming.listenerReady`,
    `draftStreaming.notificationQueueUsage`를 기록한다. 권장: generation replica=2, K=8 → 동시
    생성 ≈ 16. K를 올리려면 풀(≥ K+2)과 generation 상자(기본 2 CPU / 1G / pids 256)를 같이 올린다.
-   이 릴리스의 baseline은 `0001_initial_schema`, 목표 head는 `0002_free_chat`다.
+   이 릴리스의 baseline은 `0001_initial_schema`, 목표 head는 `0003_ordered_terminal_delivery`다.
 
 ## Platform gateway와 content 운영 계약
 
@@ -90,7 +92,7 @@ Track B 상태나 UI를 이유로 publish/verify를 복제하거나 Track A safe
 
 ## Aggregate baseline canary 리셋
 
-현재 direct cutover는 squashed baseline `0001_initial_schema`와 그 위 head `0002_free_chat`만
+현재 direct cutover는 squashed baseline `0001_initial_schema`와 그 위 head `0003_ordered_terminal_delivery`만
 지원한다. legacy migration DB를
 번호별로 이어 올리지 않는다. 승인된 canary에 한해 배포 **앞에** 한 번 리셋하고, 이미 현재
 baseline과 Aggregate invariants를 만족하는 DB면 이 절은 건너뛴다.
@@ -103,7 +105,7 @@ baseline과 Aggregate invariants를 만족하는 DB면 이 절은 건너뛴다.
    canary DB에 배포 image와 **다른** 스키마 head나 다른 콘텐츠가 들어간다. 배포 기록의 image
    digest에 대응하는 git SHA를 확인하고 그 SHA를 체크아웃한다. 같은 SHA의 `data/` content
    tree를 그대로 쓰고(로컬 수정 없음, `git status` 클린), 목표 head가
-   `0002_free_chat`(baseline `0001_initial_schema`)인지 확인한다. 불일치하면 리셋하지 않는다.
+   `0003_ordered_terminal_delivery`(baseline `0001_initial_schema`)인지 확인한다. 불일치하면 리셋하지 않는다.
 3. 일곱 변수를 준다 — `RQC_DEPLOY_ENV=canary`(정확히 이 값),
    `RQC_CANARY_ADMIN_DATABASE_URL`(같은 서버의 별도 유지보수 DB),
    `RQC_DATABASE_URL`(runtime 역할), `RQC_MIGRATION_DATABASE_URL`(migration 역할),
@@ -124,7 +126,7 @@ baseline과 Aggregate invariants를 만족하는 DB면 이 절은 건너뛴다.
 
    drop → create → `alembic upgrade head` → **권한 부트스트랩** →
    `relationship-quest-content publish` → `relationship-quest-content verify` 순으로
-   돌고, Alembic head가 `0002_free_chat`(baseline `0001_initial_schema`)인지 검증한다. publisher/compiler가 immutable
+   돌고, Alembic head가 `0003_ordered_terminal_delivery`(baseline `0001_initial_schema`)인지 검증한다. publisher/compiler가 immutable
    `character_versions`·`chapter_versions`·`generation_profile_versions`를 만들고, 현재 release의
    `release_characters`·`release_chapters` membership이 비어 있지 않으며
    `content_release_head`가 그 release를 가리켜야 한다. 모든 open run은 완전한
@@ -451,8 +453,8 @@ traffic이 멈춘 상태에서 다음 순서를 지킨다.
    digest의 assessment-worker를 시작해 health와 replica 수를 확인한 뒤, 목표 digest의
    generation-worker를 시작해 `relationship-quest-generation-worker --check`, heartbeat, replica
    수를 확인한다. worker transition은 반드시 drain/zero와 generation fence 뒤에 일어난다.
-4. public API / private Admin API / assessment-worker / generation-worker / terminal-delivery-worker /
-   migrate / Admin grant / content job 여덟 역할이 같은 검증된 safety-capable digest이고,
+4. public API / private Admin API / assessment-worker / turn-result-delivery-worker /
+   migrate / Admin grant / content job 일곱 역할이 같은 검증된 safety-capable digest이고,
    구 digest worker가 0이며, operations snapshot에 새 failed job이 없음을 확인한 뒤에만 traffic을
    재개한다.
 
@@ -472,7 +474,7 @@ immutable Character/Chapter/Generation Profile version을 membership으로 묶�
 기존 run은 `runtime.run_content_snapshots`를 계속 쓴다. stale-head conflict나 ambiguous `PENDING` 재시도 절차는
 [private Admin content API guide](../deployment/chat-svc-admin-content-api.md)를 따른다.
 
-현재 schema 복구는 baseline `0001_initial_schema`/head `0002_free_chat`와 호환되는 recovery
+현재 schema 복구는 baseline `0001_initial_schema`/head `0003_ordered_terminal_delivery`와 호환되는 recovery
 point만 대상으로 한다. legacy
 번호별 migration backup을 current image에 붙이거나 revision row를 바꾸지 않는다. migration
 downgrade는 이 경로에서도 rollback 수단이 아니다.
