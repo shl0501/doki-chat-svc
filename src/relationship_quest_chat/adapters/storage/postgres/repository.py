@@ -53,6 +53,7 @@ from relationship_quest_chat.domain.turn_output import (
     GenerationTextCommit,
     OpeningSource,
     TerminalDeliveryJob,
+    TerminalDeliveryQueueSnapshot,
     TerminalDeliveryStatus,
     TextSegment,
     TurnOutputEvent,
@@ -2211,6 +2212,20 @@ class PostgresChapterRunRepository:
         if batch <= 0:
             return ()
         jobs = schema.terminal_delivery_jobs
+        older = jobs.alias("older_terminal_delivery_job")
+        unresolved = (
+            TerminalDeliveryStatus.PENDING.value,
+            TerminalDeliveryStatus.RUNNING.value,
+            TerminalDeliveryStatus.FAILED.value,
+        )
+        head_predicate = ~sa.exists(
+            sa.select(1).where(
+                older.c.user_id == jobs.c.user_id,
+                older.c.status.in_(unresolved),
+                sa.tuple_(older.c.created_at, older.c.event_id)
+                < sa.tuple_(jobs.c.created_at, jobs.c.event_id),
+            )
+        )
         with self._engine.begin() as conn:
             selected = (
                 sa.select(jobs.c.event_id)
@@ -2221,11 +2236,8 @@ class PostgresChapterRunRepository:
                             TerminalDeliveryStatus.FAILED.value,
                         ]
                     ),
-                    sa.or_(
-                        jobs.c.status == TerminalDeliveryStatus.PENDING.value,
-                        jobs.c.next_retry_at.is_not(None),
-                    ),
                     sa.or_(jobs.c.next_retry_at.is_(None), jobs.c.next_retry_at <= sa.func.now()),
+                    head_predicate,
                 )
                 .order_by(jobs.c.created_at, jobs.c.event_id)
                 .limit(batch)
@@ -2287,6 +2299,8 @@ class PostgresChapterRunRepository:
                     status=TerminalDeliveryStatus.DONE.value,
                     lease_expires_at=None,
                     next_retry_at=None,
+                    last_error_code=None,
+                    last_http_status=None,
                     updated_at=sa.func.now(),
                 )
             )
@@ -2298,6 +2312,7 @@ class PostgresChapterRunRepository:
         claim_version: int,
         error_code: str,
         retry_delay_seconds: float | None,
+        last_http_status: int | None = None,
     ) -> None:
         jobs = schema.terminal_delivery_jobs
         with self._engine.begin() as conn:
@@ -2309,12 +2324,141 @@ class PostgresChapterRunRepository:
                     status=TerminalDeliveryStatus.FAILED.value,
                     lease_expires_at=None,
                     last_error_code=error_code,
+                    last_http_status=last_http_status,
                     next_retry_at=(
                         None if retry_delay_seconds is None else _db_now_plus(retry_delay_seconds)
                     ),
                     updated_at=sa.func.now(),
                 )
             )
+
+    def retry_terminal_delivery_job(
+        self,
+        event_id: int,
+        *,
+        claim_version: int,
+        error_code: str,
+        retry_delay_seconds: float,
+        last_http_status: int | None = None,
+    ) -> None:
+        jobs = schema.terminal_delivery_jobs
+        with self._engine.begin() as conn:
+            self._locked_terminal_delivery_claim(conn, event_id, claim_version)
+            conn.execute(
+                sa.update(jobs)
+                .where(jobs.c.event_id == event_id)
+                .values(
+                    status=TerminalDeliveryStatus.PENDING.value,
+                    lease_expires_at=None,
+                    last_error_code=error_code,
+                    last_http_status=last_http_status,
+                    next_retry_at=_db_now_plus(retry_delay_seconds),
+                    updated_at=sa.func.now(),
+                )
+            )
+
+    def dead_letter_terminal_delivery_job(
+        self,
+        event_id: int,
+        *,
+        claim_version: int,
+        error_code: str,
+        last_http_status: int | None = None,
+    ) -> None:
+        jobs = schema.terminal_delivery_jobs
+        with self._engine.begin() as conn:
+            self._locked_terminal_delivery_claim(conn, event_id, claim_version)
+            conn.execute(
+                sa.update(jobs)
+                .where(jobs.c.event_id == event_id)
+                .values(
+                    status=TerminalDeliveryStatus.DEAD.value,
+                    lease_expires_at=None,
+                    last_error_code=error_code,
+                    last_http_status=last_http_status,
+                    next_retry_at=None,
+                    updated_at=sa.func.now(),
+                )
+            )
+
+    def terminal_delivery_queue_snapshot(self) -> TerminalDeliveryQueueSnapshot:
+        jobs = schema.terminal_delivery_jobs
+        unresolved = (
+            TerminalDeliveryStatus.PENDING.value,
+            TerminalDeliveryStatus.RUNNING.value,
+            TerminalDeliveryStatus.FAILED.value,
+        )
+        ranked = (
+            sa.select(
+                jobs.c.status,
+                jobs.c.created_at,
+                jobs.c.next_retry_at,
+                sa.func.row_number()
+                .over(
+                    partition_by=jobs.c.user_id,
+                    order_by=(jobs.c.created_at, jobs.c.event_id),
+                )
+                .label("lane_position"),
+            )
+            .where(jobs.c.status.in_(unresolved))
+            .cte("terminal_delivery_unresolved")
+        )
+        heads = (
+            sa.select(ranked.c.status, ranked.c.created_at, ranked.c.next_retry_at)
+            .where(ranked.c.lane_position == 1)
+            .cte("terminal_delivery_lane_heads")
+        )
+        ready = sa.and_(
+            heads.c.status.in_(
+                (
+                    TerminalDeliveryStatus.PENDING.value,
+                    TerminalDeliveryStatus.FAILED.value,
+                )
+            ),
+            sa.or_(heads.c.next_retry_at.is_(None), heads.c.next_retry_at <= sa.func.now()),
+        )
+        blocked = sa.or_(
+            heads.c.status == TerminalDeliveryStatus.RUNNING.value,
+            heads.c.next_retry_at > sa.func.now(),
+        )
+        oldest_blocked = sa.func.min(sa.case((blocked, heads.c.created_at), else_=None))
+        statement = sa.select(
+            sa.select(sa.func.count())
+            .select_from(jobs)
+            .where(jobs.c.status == TerminalDeliveryStatus.PENDING.value)
+            .scalar_subquery()
+            .label("pending_count"),
+            sa.func.count(sa.case((ready, 1), else_=None)).label("ready_lane_count"),
+            sa.func.count(
+                sa.case(
+                    (heads.c.status == TerminalDeliveryStatus.RUNNING.value, 1),
+                    else_=None,
+                )
+            ).label("active_lane_count"),
+            sa.extract("epoch", sa.func.now() - sa.func.min(heads.c.created_at)).label(
+                "oldest_unresolved_age_seconds"
+            ),
+            sa.extract("epoch", sa.func.now() - oldest_blocked).label(
+                "oldest_blocked_lane_age_seconds"
+            ),
+        ).select_from(heads)
+        with self._engine.connect() as conn:
+            row = conn.execute(statement).mappings().one()
+        return TerminalDeliveryQueueSnapshot(
+            pending_count=int(row["pending_count"]),
+            ready_lane_count=int(row["ready_lane_count"]),
+            active_lane_count=int(row["active_lane_count"]),
+            oldest_unresolved_age_seconds=(
+                None
+                if row["oldest_unresolved_age_seconds"] is None
+                else float(row["oldest_unresolved_age_seconds"])
+            ),
+            oldest_blocked_lane_age_seconds=(
+                None
+                if row["oldest_blocked_lane_age_seconds"] is None
+                else float(row["oldest_blocked_lane_age_seconds"])
+            ),
+        )
 
     def recover_expired_terminal_delivery_leases(self) -> int:
         jobs = schema.terminal_delivery_jobs
@@ -2384,6 +2528,7 @@ class PostgresChapterRunRepository:
             attempts=int(row["attempts"]),
             claim_version=int(row["claim_version"]),
             created_at=row["created_at"],
+            last_http_status=row["last_http_status"],
         )
 
     # -- assessment jobs (outbox) -----------------------------------------

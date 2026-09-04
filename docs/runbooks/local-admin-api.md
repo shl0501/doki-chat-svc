@@ -23,7 +23,7 @@ docker inspect relationship-quest-chat-postgres-1 --format '{{index .Config.Labe
 ```
 
 기존 컨테이너가 이 runbook보다 앞선 image나 schema에서 만들어졌다면 아래 절차를 이어서 적용하지
-않는다. 현재 checkout의 local reset 절차로 새 head `0002_free_chat`(baseline `0001_initial_schema`)
+않는다. 현재 checkout의 local reset 절차로 새 head `0003_ordered_terminal_delivery`(baseline `0001_initial_schema`)
 DB와 같은 digest의 전체 역할을
 먼저 만든다. Alembic revision row를 수동 변경하거나 서로 다른 시대의 worker를 그대로 붙이지 않는다.
 
@@ -48,7 +48,7 @@ docker exec relationship-quest-chat-postgres-1 psql -U rqc -d rqc -c "SELECT rol
 ## Step 2. 현재 Aggregate baseline 확인
 
 현재 direct cutover는 새 DB에 적용되는 squashed baseline `0001_initial_schema`와 그 위 head
-`0002_free_chat`만 지원한다. legacy DB를
+`0003_ordered_terminal_delivery`만 지원한다. legacy DB를
 번호별 migration으로 이어 올리거나 Alembic version row를 수동 갱신하지 않는다. 현재 head가
 아니면 이 runbook을 중단하고 [Docker deployment의 로컬 리셋](../deployment/chat-svc-docker.md#로컬-리셋-강제-확인-없음)을
 사용한 뒤 돌아온다.
@@ -58,7 +58,7 @@ cd /Users/johnhuh619/projects/relationship-quest-chat
 docker exec relationship-quest-chat-postgres-1 psql -U rqc -d rqc -c "SELECT version_num FROM alembic_version"
 ```
 
-기대값은 정확히 head `0002_free_chat`다(baseline `0001_initial_schema`). 이 baseline에는
+기대값은 정확히 head `0003_ordered_terminal_delivery`다(baseline `0001_initial_schema`). 이 baseline에는
 Aggregate content/runtime와 `admin` schema, principals, role_bindings, content_drafts가 함께
 들어 있다.
 

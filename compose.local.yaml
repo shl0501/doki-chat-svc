@@ -61,7 +61,7 @@ services:
       RQC_TEXT_ONLY_BETA: ${RQC_TEXT_ONLY_BETA:-false}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-local-not-used-by-smoke}
 
-  chat-terminal-delivery-worker:
+  chat-turn-result-delivery-worker:
     environment:
       RQC_ENV: development
       RQC_DATABASE_URL: postgresql+psycopg://rqc:rqc-local-only@postgres:5432/rqc

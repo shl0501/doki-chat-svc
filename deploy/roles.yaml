@@ -40,12 +40,16 @@ roles:
     environment:
       GENERATION_EXECUTION_MODE: "inline"
     replace: rolling
-  # 워커 profile은 API와 같은 chat-svc다 — 지금까지 실제로 돌던 배선이 그렇다
-  # (역할별 파일 chat-svc-assessment 등은 .env 레포에 아직 없다). 역할별 분리를
-  # 원하면 .env 레포에 파일을 만들고 여기 env_profile만 바꾸면 된다.
+  # 워커는 CD .env profile을 소비하지 않는다. 필요한 최소 environment와 managed
+  # secrets는 역할별 Terraform export가 제공하며, execution role도 그 경계만 허용한다.
   - name: assessment-worker
     command: ["relationship-quest-assessment-worker"]
     check: ["relationship-quest-assessment-worker", "--check"]
     stop_timeout: 90 # compose stop_grace_period와 동일 — 집은 배치를 끝까지 처리하고 내려간다
-    env_profile: chat-svc
-    replace: drain # 구·신 워커가 같은 큐를 동시에 처리하면 울타리가 없다 — 앱에 fencing이 생기면 rolling으로
+    replace: drain # 서로 다른 revision의 claim SQL 호환성을 배포 도구가 증명하지 못하므로 겹치지 않는다
+  - name: turn-result-delivery-worker
+    command: ["relationship-quest-turn-result-delivery-worker"]
+    check: ["relationship-quest-turn-result-delivery-worker", "--check"]
+    stop_timeout: 90
+    replace: drain # 초기 도입·cutover는 구 claim SQL과 공존시키지 않는다
+    required: true

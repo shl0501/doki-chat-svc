@@ -179,11 +179,11 @@ actually has one, which today means a run completed through the older proposal p
 |---|---|---|---|
 | `GET` | `/live` | `200 {"status":"ok"}` | Process is running; no DB/provider access. |
 | `GET` | `/health` | `200` | Deprecated compatibility alias of `/live`. |
-| `GET` | `/ready` | `200 {"status":"ok"}` | DB 연결, Alembic `0001_initial_schema` baseline/head `0002_free_chat`, 그리고 현재 release의 비어 있지 않은 `release_characters`·`release_chapters` membership. Git `data/`를 읽거나 provider를 호출하지 않는다. |
+| `GET` | `/ready` | `200 {"status":"ok"}` | DB 연결, Alembic `0001_initial_schema` baseline/head `0003_ordered_terminal_delivery`, 그리고 현재 release의 비어 있지 않은 `release_characters`·`release_chapters` membership. Git `data/`를 읽거나 provider를 호출하지 않는다. |
 
 `/ready` returns `503 NOT_READY` with `retryable: true` when any readiness dependency is unavailable.
-Model credential과 provider 연결 설정은 assessment/generation **worker dependency
-checks**가 소유한다. 그것들은 API `/ready` 조건이 아니다.
+Model credential과 provider 연결 설정은 production inline API startup validation and
+assessment-worker dependency check가 소유한다. 이것들은 API `/ready` probe 자체의 조건이 아니다.
 
 ## 4. Catalog and journey endpoints
 
@@ -475,8 +475,11 @@ A retry of the same `clientMessageId` keeps the first accepted `ttsClientId` and
 An idempotent replay of the same `clientMessageId` returns that job's current public status (`READY` or
 `FAILED` after the job finishes). The same `clientMessageId` returns the same job. A different message, or
 `/finalize`, while a job is active returns `409 GENERATION_IN_PROGRESS`; wait for or replay the job's events
-before sending another turn. Generation-worker runs up to `RQC_GENERATION_MAX_IN_FLIGHT` (K, default 8) jobs
-per process concurrently. Platform does not change its proxy or client contract for this capacity.
+before sending another turn. The inline API admits at most
+`RQC_INLINE_GENERATION_MAX_IN_FLIGHT` (K, default 8) generations per process; its bounded waiters and
+wait timeout are controlled separately. Platform does not change its proxy or client contract for this
+capacity. The generation-worker concurrency setting applies only to the explicit rollback compatibility
+topology.
 
 Failures: `404 RUN_NOT_FOUND`, `409 CHAPTER_NOT_ACTIVE | GENERATION_IN_PROGRESS`,
 `503 FINAL_BARRIER_TIMEOUT`, `400 RUNTIME_ERROR`.
@@ -502,10 +505,10 @@ Content-Type: application/json
 }
 ```
 
-The success status is `200`, and the media type is `text/event-stream`. The server registers the local
-subscriber before accepting the job so a fast generation worker cannot make the first draft disappear. The
-stream sends the stored `accepted` event first, then only live draft events for the returned `generationJobId`,
-then durable generation events for that job.
+The success status is `200`, and the media type is `text/event-stream`. Production inline chat-api directly
+produces the provider draft into the attached POST stream, sends the stored `accepted` event first, then live
+draft events for that `generationJobId`, then durable generation events for that job. The PostgreSQL
+subscriber path remains only for explicit worker-mode rollback compatibility.
 
 한 stream에는 terminal event가 정확히 하나만 있다. 아래 wire 예시는 공통 live prefix 뒤의 서로 배타적인
 alternative terminal branch를 각각 보여 준 것이며, 하나의 stream에서 두 terminal event를 연달아 보내는
@@ -530,7 +533,7 @@ data: {"generationJobId":"gen_01","runId":"run_01","turnNo":1,"discardedDraftId"
 ```text
 id: 42
 event: output_ready
-data: {"generationJobId":"gen_01","runId":"run_01","turnNo":1,"turnOutputId":"gen_01","segments":[{"segmentId":"s1","text":"반가워요."}],"audioRefs":[null],"presetRef":"preset/cafe","videoRef":null,"correlationId":"message-retry-key-01"}
+data: {"generationJobId":"gen_01","runId":"run_01","turnNo":1,"attempt":1,"segments":[{"segmentId":"s1","text":"반가워요."}]}
 ```
 
 #### Failed terminal branch: `failed`
@@ -569,11 +572,11 @@ draft를 무조건 교체한다. draft-aware client는 같은 text를 `sentence`
 }
 ```
 
-client disconnect는 generation cancellation이 아니다. POST stream이 끊기면 draft는 replay하지 않고
-`GET /v1/runs/{runId}/events`에 마지막 숫자형 durable `id`를 `Last-Event-ID`로 보내 durable
-`sentence`, `output_ready`, `failed`를 복구한다. durable `id`를 아직 받지 못했으면
-header를 생략한다. 이미 terminal event를 받았다면 resubscribe하지 않고 Run DTO와 같은 `clientMessageId`로
-reconcile한다.
+commit 전 client disconnect가 발생하면 inline API는 provider stream을 취소하고 attempt를
+retryable `CLIENT_DISCONNECTED`로 기록한다. client는 draft를 버리고 같은 `clientMessageId`로 POST를
+재시도한다. READY/`output_ready` commit이 cleanup보다 먼저 끝난 race에서는 성공이 유지되고 같은 ID
+retry가 replay한다. `GET /v1/runs/{runId}/events`와 `Last-Event-ID`는 이미 commit된 durable event를
+확인하는 recovery 경로이며 worker terminal을 무기한 기다리는 경로가 아니다.
 
 ### `POST /v1/runs/{runId}/finalize`
 
@@ -666,18 +669,20 @@ proxy must disable response buffering, compression/transformation, and body aggr
 ```text
 id: 42
 event: output_ready
-data: {"generationJobId":"gen_01","runId":"run_01","turnNo":1,"turnOutputId":"gen_01","segments":[{"segmentId":"s1","text":"반가워요."}],"audioRefs":[null],"presetRef":"preset/cafe","videoRef":null,"correlationId":"message-retry-key-01"}
+data: {"generationJobId":"gen_01","runId":"run_01","turnNo":1,"attempt":1,"segments":[{"segmentId":"s1","text":"반가워요."}]}
 ```
 
 - `accepted`: generation job acceptance (`generationJobId`, `status`). `status` is the public
   `GENERATING` snapshot at accept time.
-- `sentence`: one committed dialogue sentence (`seq`, `segmentId`, `text`). Emitted only after
-  the successful generate attempt is persisted (`TEXT_COMMITTED`) so captions match the
-  transcript. Failed generate retries leave no `sentence` events. Voice is dispatched after commit
-  on the streaming-gateway channel and is not an SSE event.
+- `sentence`: one committed dialogue sentence (`seq`, `segmentId`, `text`). Emitted only after the
+  successful dialogue commit, so captions match the transcript. Failed generation attempts leave no
+  `sentence` events.
 - `output_ready`: ordered committed `segments`. POST and GET close after this text terminal;
   they do not wait for voice.
-- `failed`: stable worker failure code, retryability, and a user-safe message.
+- `failed`: stable generation failure code, retryability, and a user-safe message.
+
+Voice is a separate post-commit direct dispatch to the streaming-gateway channel. It is not a durable SSE
+event, and text streams do not wait for voice delivery or playback.
 
 Keepalive comments are `: keepalive` (no hyphen), at most every 10 seconds.
 

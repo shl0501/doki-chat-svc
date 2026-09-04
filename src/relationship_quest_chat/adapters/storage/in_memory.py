@@ -48,6 +48,7 @@ from relationship_quest_chat.domain.turn_output import (
     GenerationTextCommit,
     OpeningSource,
     TerminalDeliveryJob,
+    TerminalDeliveryQueueSnapshot,
     TerminalDeliveryStatus,
     TextSegment,
     TurnOutputEvent,
@@ -237,6 +238,7 @@ class _TerminalDeliveryJob:
     next_retry_at: float | None = None
     lease_expires_at: float | None = None
     last_error_code: str | None = None
+    last_http_status: int | None = None
     created_at: float = 0.0
 
 
@@ -1580,18 +1582,30 @@ class InMemoryChapterRunRepository:
             return ()
         with self._lock:
             now = self._clock()
+            unresolved = {
+                TerminalDeliveryStatus.PENDING,
+                TerminalDeliveryStatus.RUNNING,
+                TerminalDeliveryStatus.FAILED,
+            }
+            heads: dict[str, _TerminalDeliveryJob] = {}
+            for job in self._terminal_delivery_jobs.values():
+                if job.status not in unresolved:
+                    continue
+                current = heads.get(job.user_id)
+                if current is None or (job.created_at, job.event_id) < (
+                    current.created_at,
+                    current.event_id,
+                ):
+                    heads[job.user_id] = job
             ready = sorted(
                 (
                     job
-                    for job in self._terminal_delivery_jobs.values()
-                    if job.status in {TerminalDeliveryStatus.PENDING, TerminalDeliveryStatus.FAILED}
-                    and (
-                        job.status is TerminalDeliveryStatus.PENDING
-                        or job.next_retry_at is not None
-                    )
+                    for job in heads.values()
+                    if job.status
+                    in {TerminalDeliveryStatus.PENDING, TerminalDeliveryStatus.FAILED}
                     and (job.next_retry_at is None or job.next_retry_at <= now)
                 ),
-                key=lambda item: item.event_id,
+                key=lambda item: (item.created_at, item.event_id),
             )[:batch]
             for job in ready:
                 job.status = TerminalDeliveryStatus.RUNNING
@@ -1623,6 +1637,7 @@ class InMemoryChapterRunRepository:
             job.lease_expires_at = None
             job.next_retry_at = None
             job.last_error_code = None
+            job.last_http_status = None
 
     def fail_terminal_delivery_job(
         self,
@@ -1631,14 +1646,98 @@ class InMemoryChapterRunRepository:
         claim_version: int,
         error_code: str,
         retry_delay_seconds: float | None,
+        last_http_status: int | None = None,
     ) -> None:
         with self._lock:
             job = self._require_terminal_delivery_claim(event_id, claim_version)
             job.status = TerminalDeliveryStatus.FAILED
             job.lease_expires_at = None
             job.last_error_code = error_code
+            job.last_http_status = last_http_status
             job.next_retry_at = (
                 None if retry_delay_seconds is None else self._clock() + retry_delay_seconds
+            )
+
+    def retry_terminal_delivery_job(
+        self,
+        event_id: int,
+        *,
+        claim_version: int,
+        error_code: str,
+        retry_delay_seconds: float,
+        last_http_status: int | None = None,
+    ) -> None:
+        with self._lock:
+            job = self._require_terminal_delivery_claim(event_id, claim_version)
+            job.status = TerminalDeliveryStatus.PENDING
+            job.lease_expires_at = None
+            job.last_error_code = error_code
+            job.last_http_status = last_http_status
+            job.next_retry_at = self._clock() + retry_delay_seconds
+
+    def dead_letter_terminal_delivery_job(
+        self,
+        event_id: int,
+        *,
+        claim_version: int,
+        error_code: str,
+        last_http_status: int | None = None,
+    ) -> None:
+        with self._lock:
+            job = self._require_terminal_delivery_claim(event_id, claim_version)
+            job.status = TerminalDeliveryStatus.DEAD
+            job.lease_expires_at = None
+            job.last_error_code = error_code
+            job.last_http_status = last_http_status
+            job.next_retry_at = None
+
+    def terminal_delivery_queue_snapshot(self) -> TerminalDeliveryQueueSnapshot:
+        with self._lock:
+            now = self._clock()
+            unresolved = {
+                TerminalDeliveryStatus.PENDING,
+                TerminalDeliveryStatus.RUNNING,
+                TerminalDeliveryStatus.FAILED,
+            }
+            heads: dict[str, _TerminalDeliveryJob] = {}
+            for job in self._terminal_delivery_jobs.values():
+                if job.status not in unresolved:
+                    continue
+                current = heads.get(job.user_id)
+                if current is None or (job.created_at, job.event_id) < (
+                    current.created_at,
+                    current.event_id,
+                ):
+                    heads[job.user_id] = job
+            head_rows = tuple(heads.values())
+            oldest_unresolved = min((job.created_at for job in head_rows), default=None)
+            blocked = tuple(
+                job
+                for job in head_rows
+                if job.status is TerminalDeliveryStatus.RUNNING
+                or (job.next_retry_at is not None and job.next_retry_at > now)
+            )
+            oldest_blocked = min((job.created_at for job in blocked), default=None)
+            return TerminalDeliveryQueueSnapshot(
+                pending_count=sum(
+                    job.status is TerminalDeliveryStatus.PENDING
+                    for job in self._terminal_delivery_jobs.values()
+                ),
+                ready_lane_count=sum(
+                    job.status
+                    in {TerminalDeliveryStatus.PENDING, TerminalDeliveryStatus.FAILED}
+                    and (job.next_retry_at is None or job.next_retry_at <= now)
+                    for job in head_rows
+                ),
+                active_lane_count=sum(
+                    job.status is TerminalDeliveryStatus.RUNNING for job in head_rows
+                ),
+                oldest_unresolved_age_seconds=(
+                    None if oldest_unresolved is None else max(0.0, now - oldest_unresolved)
+                ),
+                oldest_blocked_lane_age_seconds=(
+                    None if oldest_blocked is None else max(0.0, now - oldest_blocked)
+                ),
             )
 
     def recover_expired_terminal_delivery_leases(self) -> int:
@@ -1689,6 +1788,7 @@ class InMemoryChapterRunRepository:
             attempts=job.attempts,
             claim_version=job.claim_version,
             created_at=job.created_at,
+            last_http_status=job.last_http_status,
         )
 
     def _enqueue_terminal_delivery(self, job: _GenerationJob, event: TurnOutputEvent) -> None:

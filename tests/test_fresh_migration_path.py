@@ -387,10 +387,195 @@ def test_fresh_head_stamps_the_current_head_revision(fresh_database) -> None:
     config = Config(str(_REPO_ROOT / "alembic.ini"))
     command.upgrade(config, "head")
 
-    assert ScriptDirectory.from_config(config).get_current_head() == "0002_free_chat"
+    assert (
+        ScriptDirectory.from_config(config).get_current_head()
+        == "0003_ordered_terminal_delivery"
+    )
     with fresh_database.connect() as conn:
         stamped = conn.execute(sa.text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert stamped == "0002_free_chat"
+    assert stamped == "0003_ordered_terminal_delivery"
+
+
+def test_fresh_head_installs_ordered_terminal_delivery_constraints(fresh_database) -> None:
+    command.upgrade(Config(str(_REPO_ROOT / "alembic.ini")), "head")
+
+    inspector = sa.inspect(fresh_database)
+    indexes = {
+        index["name"]: index
+        for index in inspector.get_indexes("terminal_delivery_jobs", schema="runtime")
+    }
+    constraints = {
+        constraint["name"]: constraint["sqltext"]
+        for constraint in inspector.get_check_constraints(
+            "terminal_delivery_jobs", schema="runtime"
+        )
+    }
+
+    assert indexes["uq_terminal_delivery_running_user"]["unique"] is True
+    assert indexes["uq_terminal_delivery_running_user"]["column_names"] == ["user_id"]
+    assert indexes["idx_terminal_delivery_unresolved_lane"]["column_names"] == [
+        "user_id",
+        "created_at",
+        "event_id",
+    ]
+    assert "status = 'RUNNING'" in str(
+        indexes["uq_terminal_delivery_running_user"]["dialect_options"]["postgresql_where"]
+    )
+    status_constraint = constraints["ck_terminal_delivery_jobs_status"]
+    columns = {
+        column["name"]: column
+        for column in inspector.get_columns("terminal_delivery_jobs", schema="runtime")
+    }
+    assert columns["last_http_status"]["nullable"] is True
+    assert "ck_terminal_delivery_jobs_last_http_status" in constraints
+    assert all(
+        status in status_constraint
+        for status in ("PENDING", "RUNNING", "DONE", "FAILED", "DEAD")
+    )
+
+
+def test_ordered_terminal_delivery_migration_normalizes_legacy_rows_and_downgrades(
+    fresh_database,
+) -> None:
+    from relationship_quest_chat.adapters.storage.postgres import schema
+    from tests.test_ordered_terminal_delivery_postgres import _enqueue_output
+    from tests.test_split_run_repository_contract import (
+        _created,
+        postgres_contract_repository,
+    )
+
+    config = Config(str(_REPO_ROOT / "alembic.ini"))
+    command.upgrade(config, "0002_free_chat")
+    repository = postgres_contract_repository(fresh_database)
+    event_ids: dict[str, int] = {}
+    for legacy_status in ("retryable", "permanent", "running"):
+        run_id = f"migration-{legacy_status}"
+        _created(repository, run_id, user_id=f"user-{legacy_status}")
+        event_ids[legacy_status] = _enqueue_output(repository, run_id, legacy_status)
+
+    jobs = schema.terminal_delivery_jobs
+    with fresh_database.begin() as conn:
+        conn.execute(
+            sa.update(jobs)
+            .where(jobs.c.event_id == event_ids["retryable"])
+            .values(
+                status="FAILED",
+                next_retry_at=sa.func.now() + sa.text("interval '60 seconds'"),
+            )
+        )
+        conn.execute(
+            sa.update(jobs)
+            .where(jobs.c.event_id == event_ids["permanent"])
+            .values(status="FAILED", next_retry_at=None)
+        )
+        conn.execute(
+            sa.update(jobs)
+            .where(jobs.c.event_id == event_ids["running"])
+            .values(
+                status="RUNNING",
+                lease_expires_at=sa.func.now() + sa.text("interval '60 seconds'"),
+            )
+        )
+
+    command.upgrade(config, "0003_ordered_terminal_delivery")
+
+    with fresh_database.connect() as conn:
+        upgraded = {
+            row.event_id: row
+            for row in conn.execute(
+                sa.select(
+                    jobs.c.event_id,
+                    jobs.c.status,
+                    jobs.c.next_retry_at,
+                    jobs.c.lease_expires_at,
+                ).where(jobs.c.event_id.in_(event_ids.values()))
+            )
+        }
+    assert upgraded[event_ids["retryable"]].status == "PENDING"
+    assert upgraded[event_ids["retryable"]].next_retry_at is not None
+    assert upgraded[event_ids["permanent"]].status == "DEAD"
+    assert upgraded[event_ids["permanent"]].next_retry_at is None
+    assert upgraded[event_ids["running"]].status == "PENDING"
+    assert upgraded[event_ids["running"]].lease_expires_at is None
+
+    upgraded_inspector = sa.inspect(fresh_database)
+    upgraded_indexes = {
+        index["name"]: index
+        for index in upgraded_inspector.get_indexes(
+            "terminal_delivery_jobs", schema="runtime"
+        )
+    }
+    upgraded_constraints = {
+        constraint["name"]: constraint["sqltext"]
+        for constraint in upgraded_inspector.get_check_constraints(
+            "terminal_delivery_jobs", schema="runtime"
+        )
+    }
+    assert upgraded_indexes["uq_terminal_delivery_running_user"]["unique"] is True
+    assert upgraded_indexes["idx_terminal_delivery_unresolved_lane"]["column_names"] == [
+        "user_id",
+        "created_at",
+        "event_id",
+    ]
+    assert "status = 'RUNNING'" in str(
+        upgraded_indexes["uq_terminal_delivery_running_user"]["dialect_options"][
+            "postgresql_where"
+        ]
+    )
+    upgraded_sweep_predicate = str(
+        upgraded_indexes["idx_terminal_delivery_jobs_sweep"]["dialect_options"][
+            "postgresql_where"
+        ]
+    )
+    assert all(status in upgraded_sweep_predicate for status in ("PENDING", "RUNNING", "FAILED"))
+    assert "DONE" not in upgraded_sweep_predicate
+    assert "DEAD" not in upgraded_sweep_predicate
+    assert "DEAD" in upgraded_constraints["ck_terminal_delivery_jobs_status"]
+    assert "ck_terminal_delivery_jobs_last_http_status" in upgraded_constraints
+
+    command.downgrade(config, "0002_free_chat")
+
+    downgraded_inspector = sa.inspect(fresh_database)
+    downgraded_indexes = {
+        index["name"]: index
+        for index in downgraded_inspector.get_indexes(
+            "terminal_delivery_jobs", schema="runtime"
+        )
+    }
+    downgraded_constraints = {
+        constraint["name"]: constraint["sqltext"]
+        for constraint in downgraded_inspector.get_check_constraints(
+            "terminal_delivery_jobs", schema="runtime"
+        )
+    }
+    assert "uq_terminal_delivery_running_user" not in downgraded_indexes
+    assert "idx_terminal_delivery_unresolved_lane" not in downgraded_indexes
+    assert "last_http_status" not in {
+        column["name"]
+        for column in downgraded_inspector.get_columns(
+            "terminal_delivery_jobs", schema="runtime"
+        )
+    }
+    assert "status <> 'DONE'" in str(
+        downgraded_indexes["idx_terminal_delivery_jobs_sweep"]["dialect_options"][
+            "postgresql_where"
+        ]
+    )
+    status_constraint = downgraded_constraints["ck_terminal_delivery_jobs_status"]
+    assert all(status in status_constraint for status in ("PENDING", "RUNNING", "DONE", "FAILED"))
+    assert "DEAD" not in status_constraint
+    with fresh_database.connect() as conn:
+        downgraded_status = conn.execute(
+            sa.select(jobs.c.status).where(jobs.c.event_id == event_ids["permanent"])
+        ).scalar_one()
+    assert downgraded_status == "FAILED"
+    with pytest.raises(sa.exc.IntegrityError):
+        with fresh_database.begin() as conn:
+            conn.execute(
+                sa.update(jobs)
+                .where(jobs.c.event_id == event_ids["permanent"])
+                .values(status="DEAD")
+            )
 
 
 def test_downgrade_base_removes_all_owned_schemas(fresh_database) -> None:
@@ -410,7 +595,7 @@ def test_downgrade_base_removes_all_owned_schemas(fresh_database) -> None:
     assert inspector.has_schema("content") is False
 
 
-def test_head_has_no_schema_downgrade(fresh_database) -> None:
+def test_head_has_no_schema_downgrade_past_free_chat(fresh_database) -> None:
     """`0002_free_chat`의 downgrade는 실행되지 않고 정책을 말하며 멈춘다.
 
     되돌리기는 복합 FK 재생성(통화 run이 하나라도 있으면 실패)과 발행된 불변 콘텐츠
@@ -425,4 +610,6 @@ def test_head_has_no_schema_downgrade(fresh_database) -> None:
 
     with fresh_database.connect() as conn:
         stamped = conn.execute(sa.text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert stamped == "0002_free_chat"
+    # Alembic runs the downgrade chain in one transaction, so 0002's refusal rolls
+    # back 0003's otherwise reversible downgrade too.
+    assert stamped == "0003_ordered_terminal_delivery"

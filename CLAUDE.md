@@ -901,7 +901,7 @@ legacy-r4 해시·PromptIR golden·Langfuse mirror byte 테스트 전부 불변 
 15. evaluator를 **같은 이름으로 다시 만들면 돌아가던 rule이 새 버전으로 자동 이동한다.** 옛
     버전에 rule을 pin할 수 없으므로 A/B는 이름을 나눠서(`-v1`/`-v2`) 한다.
 16. **콘텐츠 릴리스는 migrate → publish → serve 순서다.** `alembic upgrade head`로
-    `0001_initial_schema` baseline과 그 위 head `0002_free_chat`를 적용하고 Aggregate release를 publish/verify한 뒤 API와 worker를
+    `0001_initial_schema` baseline과 그 위 head `0003_ordered_terminal_delivery`를 적용하고 Aggregate release를 publish/verify한 뒤 API와 worker를
     시작한다. 기존 DB는 in-place upgrade가 아니라 reset 대상이며 실제 reset·최초 publish는
     환경 확인과 별도 승인이 필요하다. 새 release는 카탈로그와 이후 새 run에만 적용되고 진행 중
     run은 `runtime.run_content_snapshots`의 version ID를 계속 쓴다.

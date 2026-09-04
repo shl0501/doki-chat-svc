@@ -60,9 +60,9 @@ async def _run(args, settings: RuntimeSettings) -> int:
             timeout_seconds=settings.api_svc_timeout_seconds,
         ),
         lease_seconds=settings.worker_lease_seconds,
-        max_in_flight=settings.generation_max_in_flight,
-        max_attempts=settings.worker_max_attempts,
+        max_in_flight=settings.terminal_delivery_max_in_flight,
         backoff_base_seconds=settings.worker_backoff_base_seconds,
+        max_backoff_seconds=settings.terminal_delivery_max_backoff_seconds,
     )
     if args.once:
         await worker.run_once()

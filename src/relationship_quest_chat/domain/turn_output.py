@@ -100,7 +100,8 @@ class TerminalDeliveryStatus(StrEnum):
     PENDING = "PENDING"
     RUNNING = "RUNNING"
     DONE = "DONE"
-    FAILED = "FAILED"
+    FAILED = "FAILED"  # rolling compatibility read only
+    DEAD = "DEAD"
 
 
 class GenerationAttemptDisposition(StrEnum):
@@ -221,6 +222,16 @@ class TerminalDeliveryJob:
     attempts: int
     claim_version: int
     created_at: datetime | float | None = None
+    last_http_status: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class TerminalDeliveryQueueSnapshot:
+    pending_count: int
+    ready_lane_count: int
+    active_lane_count: int
+    oldest_unresolved_age_seconds: float | None
+    oldest_blocked_lane_age_seconds: float | None
 
 
 @dataclass(frozen=True, slots=True)

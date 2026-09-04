@@ -248,10 +248,34 @@ def test_draft_operational_event_rejects_generated_text() -> None:
         ("generation.commit", {"executionMode": "inline", "latencyMs": 8}),
         ("generation.commit_race", {"executionMode": "inline", "resolution": "output_ready"}),
         ("assessment.backlog_rejected", {"depth": 2}),
-        ("terminal_delivery.lease_recovered", {"recovered": 1}),
-        ("terminal_delivery.retry", {"attempt": 2, "latencyMs": 7}),
-        ("terminal_delivery.delivered", {"attempt": 1, "latencyMs": 5}),
-        ("terminal_delivery.failed", {"failureKind": "unknown", "attempt": 3}),
+        ("turn_result_delivery.lease_recovered", {"recovered": 1}),
+        (
+            "turn_result_delivery.queue",
+            {
+                "pending": 4,
+                "readyLanes": 2,
+                "activeLanes": 1,
+                "oldestPendingSeconds": 12.5,
+                "oldestBlockedLaneSeconds": 7.25,
+            },
+        ),
+        (
+            "turn_result_delivery.retry",
+            {"attempt": 2, "latencyMs": 7, "statusClass": "5xx", "resolution": "retry"},
+        ),
+        (
+            "turn_result_delivery.delivered",
+            {"attempt": 1, "latencyMs": 5, "statusClass": "2xx", "resolution": "applied"},
+        ),
+        (
+            "turn_result_delivery.dead_letter",
+            {
+                "attempt": 3,
+                "latencyMs": 9,
+                "statusClass": "4xx",
+                "resolution": "dead_letter",
+            },
+        ),
     ],
 )
 def test_chat_svc_observability_events_accept_only_bounded_dimensions(
@@ -280,6 +304,26 @@ def test_chat_svc_observability_rejects_text_and_secret_fields(field: str) -> No
             "generation.accepted",
             executionMode="inline",
             **{field: "private payload"},
+        )
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("readyLanes", -1),
+        ("readyLanes", 10_001),
+        ("activeLanes", -1),
+        ("activeLanes", 10_001),
+        ("oldestBlockedLaneSeconds", -0.1),
+        ("oldestBlockedLaneSeconds", float("inf")),
+    ],
+)
+def test_turn_result_queue_rejects_unbounded_dimensions(field: str, value: object) -> None:
+    with pytest.raises(ValueError, match="operational event"):
+        emit_operational_event(
+            logging.getLogger("tests.chat-svc-observability"),
+            "turn_result_delivery.queue",
+            **{field: value},
         )
 
 

@@ -28,8 +28,13 @@ export RQC_MIGRATION_DATABASE_URL="${RQC_MIGRATION_DATABASE_URL:-postgresql+psyc
 export RQC_CONTENT_DATABASE_URL="${RQC_CONTENT_DATABASE_URL:-postgresql+psycopg://rqc-content:rqc-content-local-only@postgres:5432/rqc}"
 export RQC_ADMIN_DATABASE_URL="${RQC_ADMIN_DATABASE_URL:-postgresql+psycopg://rqc-admin:rqc-local-admin-only@postgres:5432/rqc}"
 export RQC_ENV=development
+export GENERATION_EXECUTION_MODE=inline
 
-RQC_RESTORE_COMPOSE=(docker compose --project-name "$RQC_RESTORE_PROJECT" -f compose.yaml -f compose.local.yaml)
+RQC_RESTORE_COMPOSE=(
+  docker compose --project-name "$RQC_RESTORE_PROJECT"
+  --env-file compose.inline.env
+  -f compose.yaml -f compose.local.yaml
+)
 cleanup() {
   "${RQC_RESTORE_COMPOSE[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
   if [[ -d "$RQC_RESTORE_TEMP" && "$RQC_RESTORE_TEMP" == "${TMPDIR:-/tmp}"/rqc-chat-restore.* ]]; then
@@ -140,7 +145,7 @@ RQC_RESTORE_TARGET_ALEMBIC_HEAD="$(
 )"
 if [[ -z "$RQC_RESTORE_EXPECTED_ALEMBIC_HEAD" \
   || "$RQC_RESTORE_EXPECTED_ALEMBIC_HEAD" == *$'\n'* \
-  || "$RQC_RESTORE_EXPECTED_ALEMBIC_HEAD" != "0002_free_chat" \
+  || "$RQC_RESTORE_EXPECTED_ALEMBIC_HEAD" != "0003_ordered_terminal_delivery" \
   || "$RQC_RESTORE_TARGET_ALEMBIC_HEAD" != "$RQC_RESTORE_EXPECTED_ALEMBIC_HEAD" ]]; then
   echo "restored DB is not at the image Alembic head" >&2
   exit 1

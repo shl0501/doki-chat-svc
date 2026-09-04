@@ -22,16 +22,21 @@ export RQC_MIGRATION_DATABASE_URL="${RQC_MIGRATION_DATABASE_URL:-postgresql+psyc
 export RQC_CONTENT_DATABASE_URL="${RQC_CONTENT_DATABASE_URL:-postgresql+psycopg://rqc-content:rqc-content-local-only@postgres:5432/rqc}"
 export RQC_ADMIN_DATABASE_URL="${RQC_ADMIN_DATABASE_URL:-postgresql+psycopg://rqc-admin:rqc-local-admin-only@postgres:5432/rqc}"
 export RQC_ENV=development
+export GENERATION_EXECUTION_MODE=inline
 
 RQC_SMOKE_FILES=(-f compose.yaml -f compose.local.yaml)
-RQC_SMOKE_COMPOSE=(docker compose --project-name "$RQC_SMOKE_PROJECT" "${RQC_SMOKE_FILES[@]}")
+RQC_SMOKE_COMPOSE=(
+  docker compose --project-name "$RQC_SMOKE_PROJECT"
+  --env-file compose.inline.env
+  "${RQC_SMOKE_FILES[@]}"
+)
 
 cleanup() {
   "${RQC_SMOKE_COMPOSE[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
 }
 trap cleanup EXIT INT TERM
 
-docker compose -f compose.yaml config --quiet
+docker compose --env-file compose.inline.env -f compose.yaml config --quiet
 "${RQC_SMOKE_COMPOSE[@]}" config --quiet
 
 docker build \
@@ -40,7 +45,7 @@ docker build \
   -t "$RQC_CHAT_IMAGE" \
   .
 
-"${RQC_SMOKE_COMPOSE[@]}" up -d chat-api chat-worker chat-generation-worker chat-terminal-delivery-worker
+"${RQC_SMOKE_COMPOSE[@]}" up -d chat-api chat-worker chat-turn-result-delivery-worker
 
 RQC_SMOKE_BASE_URL="http://127.0.0.1:${RQC_LOCAL_API_PORT}"
 for _ in $(seq 1 60); do
@@ -57,10 +62,19 @@ RQC_SMOKE_HEADERS=(
   -H "X-RQC-Internal-Token: ${RQC_INTERNAL_AUTH_TOKEN}"
   -H "X-Request-Id: compose-smoke-request"
 )
-RQC_SMOKE_CATALOG="$(curl --fail --silent "${RQC_SMOKE_HEADERS[@]}" "$RQC_SMOKE_BASE_URL/v1/characters")"
-read -r RQC_SMOKE_CHARACTER RQC_SMOKE_CHAPTER < <(
-  python3 -c 'import json,sys; c=json.load(sys.stdin)[0]; print(c["characterId"], c["chapters"][0]["chapterId"])' <<<"$RQC_SMOKE_CATALOG"
-)
+RQC_SMOKE_CATALOG="$(curl --fail --silent "${RQC_SMOKE_HEADERS[@]}" "$RQC_SMOKE_BASE_URL/v1/characters?limit=20")"
+RQC_SMOKE_CHARACTER="$(
+  python3 -c 'import json,sys; print(json.load(sys.stdin)["items"][0]["characterUid"])' \
+    <<<"$RQC_SMOKE_CATALOG"
+)"
+RQC_SMOKE_CHARACTER_DETAIL="$(
+  curl --fail --silent "${RQC_SMOKE_HEADERS[@]}" \
+    "$RQC_SMOKE_BASE_URL/v1/characters/$RQC_SMOKE_CHARACTER"
+)"
+RQC_SMOKE_CHAPTER="$(
+  python3 -c 'import json,sys; print(json.load(sys.stdin)["chapters"][0]["chapterUid"])' \
+    <<<"$RQC_SMOKE_CHARACTER_DETAIL"
+)"
 
 RQC_SMOKE_SESSION_URL="$RQC_SMOKE_BASE_URL/v1/me/characters/$RQC_SMOKE_CHARACTER/chapters/$RQC_SMOKE_CHAPTER/session"
 RQC_SMOKE_SESSION_ONE="$(curl --fail --silent \
@@ -71,13 +85,50 @@ RQC_SMOKE_SESSION_ONE="$(curl --fail --silent \
   "$RQC_SMOKE_SESSION_URL")"
 RQC_SMOKE_RUN_ID="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["runId"])' <<<"$RQC_SMOKE_SESSION_ONE")"
 
-RQC_SMOKE_MESSAGE="$(curl --fail --silent \
+RQC_SMOKE_MESSAGE_STREAM="$(curl --fail --silent --show-error \
+  --request POST \
   "${RQC_SMOKE_HEADERS[@]}" \
+  -H 'Accept: text/event-stream' \
   -H 'Content-Type: application/json' \
   --data '{"userMessage":"compose smoke message","clientMessageId":"compose-smoke-message-1"}' \
-  "$RQC_SMOKE_BASE_URL/v1/runs/$RQC_SMOKE_RUN_ID/messages")"
-python3 -c 'import json,sys; payload=json.load(sys.stdin); assert payload["status"] == "GENERATING"; assert payload["generationJobId"].startswith("gen_")' \
-  <<<"$RQC_SMOKE_MESSAGE"
+  "$RQC_SMOKE_BASE_URL/v1/runs/$RQC_SMOKE_RUN_ID/messages:stream")"
+RQC_SMOKE_STREAM_PAYLOAD="$RQC_SMOKE_MESSAGE_STREAM" \
+RQC_SMOKE_EXPECTED_RUN_ID="$RQC_SMOKE_RUN_ID" \
+python3 - <<'PY'
+import json
+import os
+
+raw = os.environ["RQC_SMOKE_STREAM_PAYLOAD"].replace("\r\n", "\n")
+frames = []
+for block in raw.strip().split("\n\n"):
+    fields = {}
+    data = []
+    for line in block.splitlines():
+        if line.startswith(":") or not line:
+            continue
+        name, separator, value = line.partition(":")
+        assert separator, f"malformed SSE line: {line!r}"
+        value = value.lstrip()
+        if name == "data":
+            data.append(value)
+        else:
+            assert name not in fields, f"duplicate SSE field: {name}"
+            fields[name] = value
+    if "event" in fields:
+        assert data, "SSE event is missing data"
+        frames.append((fields, json.loads("\n".join(data))))
+
+terminals = [(fields, data) for fields, data in frames if fields["event"] in {"output_ready", "failed"}]
+assert len(terminals) == 1, "stream must contain exactly one terminal event"
+fields, terminal = terminals[0]
+assert fields["event"] == "output_ready", f"inline smoke failed: {terminal}"
+assert fields.get("id", "").isdigit(), "terminal event must have a durable numeric SSE id"
+assert terminal["generationJobId"].startswith("gen_")
+assert terminal["runId"] == os.environ["RQC_SMOKE_EXPECTED_RUN_ID"]
+assert terminal["turnNo"] == 1
+assert terminal["attempt"] >= 1
+assert terminal["segments"]
+PY
 
 RQC_SMOKE_EVENTS_URL="$RQC_SMOKE_BASE_URL/v1/runs/$RQC_SMOKE_RUN_ID/events"
 RQC_SMOKE_EVENTS=""

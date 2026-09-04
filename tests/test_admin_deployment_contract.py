@@ -14,6 +14,7 @@ from relationship_quest_chat.adapters.content import artifact_store
 REPO = Path(__file__).resolve().parents[1]
 COMPOSE = REPO / "compose.yaml"
 README = REPO / "README.md"
+ROLES = REPO / "deploy" / "roles.yaml"
 COMPOSE_SCRIPTS = (
     REPO / "scripts/chat_compose_smoke.sh",
     REPO / "scripts/chat_restore_smoke.sh",
@@ -23,6 +24,31 @@ COMPOSE_SCRIPTS = (
 def _services() -> dict[str, dict[str, object]]:
     document = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))
     return document["services"]
+
+
+def test_workers_are_profileless_drain_roles_while_api_keeps_its_profile() -> None:
+    document = yaml.safe_load(ROLES.read_text(encoding="utf-8"))
+    roles = {role["name"]: role for role in document["roles"]}
+
+    assert roles["turn-result-delivery-worker"] == {
+        "name": "turn-result-delivery-worker",
+        "command": ["relationship-quest-turn-result-delivery-worker"],
+        "check": ["relationship-quest-turn-result-delivery-worker", "--check"],
+        "stop_timeout": 90,
+        "replace": "drain",
+        "required": True,
+    }
+    assert roles["assessment-worker"] == {
+        "name": "assessment-worker",
+        "command": ["relationship-quest-assessment-worker"],
+        "check": ["relationship-quest-assessment-worker", "--check"],
+        "stop_timeout": 90,
+        "replace": "drain",
+    }
+    assert roles["api"]["env_profile"] == "chat-svc"
+    assert roles["admin-api"]["env_profile"] == "chat-svc-admin"
+    assert "generation-worker" not in roles
+    assert roles["api"]["environment"] == {"GENERATION_EXECUTION_MODE": "inline"}
 
 
 def test_admin_api_uses_the_hardened_image_and_private_port_only() -> None:
@@ -307,7 +333,8 @@ def test_rendered_admin_startup_is_gated_on_the_grant_service(tmp_path: Path) ->
     }
 
 
-def test_admin_api_starts_after_migration_without_public_or_provider_dependencies() -> None:
+def test_full_compose_compatibility_topology_keeps_the_legacy_generation_service() -> None:
+    """Compose retains generation-worker for rollback; deploy/roles does not deploy it."""
     services = _services()
     admin = services["chat-admin-api"]
 
@@ -319,11 +346,120 @@ def test_admin_api_starts_after_migration_without_public_or_provider_dependencie
         "chat-admin-api",
         "chat-worker",
         "chat-generation-worker",
-        "chat-terminal-delivery-worker",
+        "chat-turn-result-delivery-worker",
     }
     assert admin["depends_on"] == {
         "chat-admin-grant": {"condition": "service_completed_successfully"}
     }
+
+
+def test_default_compose_smoke_runs_inline_without_generation_worker(tmp_path: Path) -> None:
+    """Catch the current smoke bypassing the attached inline POST stream."""
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    docker_log = tmp_path / "docker.log"
+    curl_log = tmp_path / "curl.log"
+    fake_docker = fake_bin / "docker"
+    fake_docker.write_text(
+        "#!/usr/bin/env bash\n"
+        "printf 'mode=%s docker %s\\n' \"${GENERATION_EXECUTION_MODE-}\" \"$*\" "
+        '>> "$RQC_FAKE_DOCKER_LOG"\n'
+        "case \" $* \" in\n"
+        "  *' exec -T postgres psql '*) printf '%s\\n' "
+        "'0003_ordered_terminal_delivery' ;;\n"
+        "  *' run --rm '*' alembic heads '*) printf '%s\\n' "
+        "'0003_ordered_terminal_delivery (head)' ;;\n"
+        "esac\n",
+        encoding="utf-8",
+    )
+    fake_docker.chmod(0o755)
+
+    fake_curl = fake_bin / "curl"
+    fake_curl.write_text(
+        "#!/usr/bin/env python3\n"
+        "import json, os, sys\n"
+        "args = sys.argv[1:]\n"
+        "with open(os.environ['RQC_FAKE_CURL_LOG'], 'a', encoding='utf-8') as log:\n"
+        "    log.write(json.dumps(args) + '\\n')\n"
+        "url = next((arg for arg in reversed(args) if arg.startswith('http')), '')\n"
+        "if url.endswith('/v1/characters'):\n"
+        "    print('[{\"characterId\":\"character-1\",'\n"
+        "          '\"chapters\":[{\"chapterId\":\"chapter-1\"}]}]')\n"
+        "elif url.endswith('/v1/characters?limit=20'):\n"
+        "    print('{\"items\":[{\"characterUid\":'\n"
+        "          '\"11111111-1111-4111-8111-111111111111\"}],\"nextCursor\":null}')\n"
+        "elif '/v1/characters/' in url:\n"
+        "    print('{\"chapters\":[{\"chapterUid\":\"22222222-2222-4222-8222-222222222222\"}]}')\n"
+        "elif url.endswith('/session'):\n"
+        "    print('{\"runId\":\"run-1\"}')\n"
+        "elif url.endswith('/messages:stream'):\n"
+        "    if os.environ.get('RQC_FAKE_INVALID_TERMINAL') == '1':\n"
+        "        print('event: output_ready\\ndata: {}\\n')\n"
+        "    else:\n"
+        "        print('id: 1\\nevent: accepted\\n'\n"
+        "              'data: {\"generationJobId\":\"gen_1\",\"runId\":\"run-1\",'\n"
+        "              '\"turnNo\":1,\"attempt\":1,\"executionMode\":\"inline\",'\n"
+        "              '\"status\":\"GENERATING\"}\\n')\n"
+        "        print('id: 2\\nevent: output_ready\\n'\n"
+        "              'data: {\"generationJobId\":\"gen_1\",\"runId\":\"run-1\",'\n"
+        "              '\"turnNo\":1,\"attempt\":1,\"segments\":'\n"
+        "              '[{\"segmentId\":\"s1\",\"text\":\"hello\"}]}\\n')\n"
+        "elif url.endswith('/messages'):\n"
+        "    print('{\"status\":\"GENERATING\",\"generationJobId\":\"gen_1\"}')\n"
+        "elif url.endswith('/events'):\n"
+        "    print('id: 2\\nevent: output_ready\\n'\n"
+        "          'data: {\"generationJobId\":\"gen_1\",\"runId\":\"run-1\",'\n"
+        "          '\"turnNo\":1,\"attempt\":1,\"segments\":[]}\\n')\n"
+        "elif url.endswith('/v1/runs/run-1'):\n"
+        "    print('{\"runId\":\"run-1\",\"messages\":[]}')\n"
+        "else:\n"
+        "    print('{}')\n",
+        encoding="utf-8",
+    )
+    fake_curl.chmod(0o755)
+
+    environment = os.environ.copy()
+    environment.update(
+        {
+            "PATH": f"{fake_bin}:{environment['PATH']}",
+            "RQC_FAKE_DOCKER_LOG": str(docker_log),
+            "RQC_FAKE_CURL_LOG": str(curl_log),
+        }
+    )
+    result = subprocess.run(
+        ["bash", str(REPO / "scripts/chat_compose_smoke.sh")],
+        cwd=REPO,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+    commands = docker_log.read_text(encoding="utf-8")
+    launch = next(line for line in commands.splitlines() if " up -d " in line)
+    assert launch.startswith("mode=inline ")
+    assert "chat-api chat-worker chat-turn-result-delivery-worker" in launch
+    assert "chat-generation-worker" not in launch
+    assert "chat-terminal-delivery-worker" not in launch
+    calls = [json.loads(line) for line in curl_log.read_text(encoding="utf-8").splitlines()]
+    stream_calls = [call for call in calls if call[-1].endswith("/messages:stream")]
+    assert len(stream_calls) == 1
+    stream_call = stream_calls[0]
+    assert stream_call[stream_call.index("--request") + 1] == "POST"
+    assert "Accept: text/event-stream" in stream_call
+    assert not any(call[-1].endswith("/messages") for call in calls)
+
+    invalid_environment = environment | {"RQC_FAKE_INVALID_TERMINAL": "1"}
+    invalid = subprocess.run(
+        ["bash", str(REPO / "scripts/chat_compose_smoke.sh")],
+        cwd=REPO,
+        env=invalid_environment,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert invalid.returncode != 0
 
 
 @pytest.mark.parametrize("script", COMPOSE_SCRIPTS)
