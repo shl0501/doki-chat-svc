@@ -75,6 +75,81 @@ turn-result-delivery worker, migrate, Admin grant, content)은 항상 같은 ima
    PENDING/RUNNING/DEAD 건수 및 oldest pending age를 기록한다.
    이 릴리스의 baseline은 `0001_initial_schema`, 목표 head는 `0003_ordered_terminal_delivery`다.
 
+## Ordered turn-result delivery rollout
+
+이 절은 `0003_ordered_terminal_delivery`와 api-svc의 사건 시각 projection을 함께
+배포하는 순서를 고정한다. chat-svc의 실시간 응답은 API의 inline SSE가 계속 담당하고,
+`turn-result-delivery-worker`는 커밋된 terminal outbox만 api-svc에 반영한다. 순서를
+바꾸거나 두 서비스의 migration과 application을 한 번에 올리지 않는다.
+
+1. api-svc에서 `052_chatting_history_occurred_at` migration을 먼저 적용하고 Alembic head가
+   하나인지 확인한다. 이 단계의 nullable `occurred_at`과 legacy fallback은 구 application과
+   호환된다.
+2. `POST /internal/chat-stream/turns/terminal`의 `new`/`replay`/`obsolete` 및 구조화된
+   `GENERATION_IDENTITY_CONFLICT` 계약을 포함한 api-svc application을 배포한다.
+3. 검증된 chat-svc git SHA로 image를 한 번 build/push하고 immutable digest를 기록한다.
+4. 그 digest의 one-shot migrate job으로 chat-svc head
+   `0003_ordered_terminal_delivery`를 적용한다. application replica보다 migration이 먼저다.
+5. 같은 digest를 `chat_image_digest`로 전달해 infra를 apply한다. 이 단계에서 private
+   `api.<internal-zone>:8000`, internal token wiring과
+   `chat-turn-result-delivery` ECS service가 함께 생겨야 한다.
+6. Terraform output을 deployments inventory에 sync한다. required
+   `turn-result-delivery-worker` mapping이 비어 있으면 배포를 중단한다.
+7. chat-svc API(inline generation), assessment-worker와 turn-result-delivery-worker를 같은
+   digest로 배포한다. assessment-worker는 drain 교체하고 result-delivery worker는 claim
+   fencing을 전제로 rolling 교체한다. production에서 별도 generation role을 기동하지 않는다.
+8. 아래 queue 상태, oldest unresolved age, obsolete 수, delivery latency와 lease recovery를
+   확인한다. `DEAD` 증가나 5분을 넘은 unresolved row가 있으면 traffic 확대를 중단한다.
+9. 안정화 뒤 stale presentation ECS service가 남아 있지 않은지 확인한다.
+
+배포 직후 read-only DB 확인은 다음 두 query를 사용한다.
+
+```sql
+SELECT user_id, count(*)
+FROM runtime.terminal_delivery_jobs
+WHERE status = 'RUNNING'
+GROUP BY user_id
+HAVING count(*) > 1;
+
+SELECT status, count(*), min(created_at)
+FROM runtime.terminal_delivery_jobs
+GROUP BY status
+ORDER BY status;
+```
+
+첫 query는 항상 0행이어야 한다. 두 번째 결과는 queue snapshot metric의 상태별 수와 oldest
+age와 일치해야 한다.
+
+### Ordered delivery rollback
+
+DB migration을 먼저 내리지 않는다. api-svc의 `occurredAt`은 optional이고
+`ChattingHistory.occurred_at`은 nullable이며, chat-svc constraint는 rolling 호환을 위해
+구형 `FAILED`를 읽을 수 있다. application rollback이 필요하면 다음 순서를 지킨다.
+
+1. 새 result-delivery worker의 새 claim을 막고 `RUNNING`을 drain한다. 신·구 worker를 같은
+   lane에 동시에 투입하지 않는다.
+2. outbox가 안전한 경계에 도달한 뒤 검증된 이전 application digest로 되돌린다. api-svc와
+   chat-svc 어느 쪽도 rollback을 이유로 schema downgrade하지 않는다.
+3. rollback 대상이 과거의 별도 generation role을 요구하는 digest일 때만 아래의 명시적
+   legacy rollback 절과 generation fence를 적용한다. 현재 production topology에는 그
+   별도 role이 없다.
+4. 복귀 뒤 동일한 invariant query와 history 중복 여부를 다시 확인한다. 원인을 해결한
+   `DEAD` row만 운영 절차로 `PENDING`에 되돌려 replay한다.
+
+운영 경보 기준은 다음과 같다.
+
+- `DEAD` 증가: 즉시 경보하고 오류 코드/마지막 HTTP status를 조사한다.
+- oldest unresolved age가 5분 초과: api-svc 가용성, token, DNS와 lane head를 조사한다.
+- 같은 user의 `RUNNING` row가 2개 이상: DB invariant 위반으로 즉시 traffic을 제한한다.
+- lease recovery가 지속 증가: worker stop timeout, API latency와 DB contention을 조사한다.
+- obsolete 급증: 정상 retry race인지 generation attempt identity 이상인지 구분한다.
+
+staging에서는 같은 사용자가 빠르게 두 턴을 보내는 동안 다른 사용자도 한 턴을 보내고,
+api-svc task를 일시 중지했다가 복구한다. 다른 사용자 lane이 독립 진행되고, 같은 사용자의
+history가 사건 순서를 유지하며, 각 logical turn의 history가 한 번만 생성되고,
+`last_chatting_id`가 논리적으로 최신 row를 가리키며, 최종 outbox가 `DONE`이고 `DEAD`가
+증가하지 않는 것을 배포 증거에 기록한다.
+
 ## Platform gateway와 content 운영 계약
 
 chat-svc는 login session, 생년월일, invite 상태, rate-limit 상태를 저장하지 않는다. production
