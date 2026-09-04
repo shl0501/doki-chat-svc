@@ -19,6 +19,7 @@ _ALLOWED_FIELDS = frozenset(
     {
         "action",
         "active",
+        "activeLanes",
         "attempt",
         "chunkCount",
         "count",
@@ -34,12 +35,14 @@ _ALLOWED_FIELDS = frozenset(
         "latencyMs",
         "method",
         "oldestPendingSeconds",
+        "oldestBlockedLaneSeconds",
         "outcome",
         "pending",
         "policyRevision",
         "provider",
         "reasonCode",
         "reasonCodes",
+        "readyLanes",
         "recovered",
         "rejections",
         "requestId",
@@ -92,10 +95,11 @@ _ALLOWED_EVENTS = frozenset(
         "session_opening.completed",
         "session_opening.failed",
         "session_opening.window_closed",
-        "terminal_delivery.delivered",
-        "terminal_delivery.failed",
-        "terminal_delivery.lease_recovered",
-        "terminal_delivery.retry",
+        "turn_result_delivery.dead_letter",
+        "turn_result_delivery.delivered",
+        "turn_result_delivery.lease_recovered",
+        "turn_result_delivery.queue",
+        "turn_result_delivery.retry",
         "worker.backlog",
         "worker.heartbeat",
         "worker.started",
@@ -124,7 +128,18 @@ _ENUM_FIELDS = {
         }
     ),
     "outcome": frozenset({"FAIL", "PASS"}),
-    "resolution": frozenset({"failed", "output_ready", "ready", "retryable_failed"}),
+    "resolution": frozenset(
+        {
+            "applied",
+            "dead_letter",
+            "failed",
+            "obsolete",
+            "output_ready",
+            "ready",
+            "retry",
+            "retryable_failed",
+        }
+    ),
     "role": frozenset({"api", "assessment", "generation"}),
     "source": frozenset({"fallback", "generated", "pinned"}),
     "statusClass": frozenset({"1xx", "2xx", "3xx", "4xx", "5xx"}),
@@ -136,6 +151,7 @@ MAX_EVENT_TURN_COUNT = 1_000
 
 _INTEGER_LIMITS = {
     "active": 10_000,
+    "activeLanes": 10_000,
     "attempt": 1_000_000,
     "chunkCount": 1_000_000,
     "count": 1_000_000,
@@ -147,6 +163,7 @@ _INTEGER_LIMITS = {
     "pending": 1_000_000,
     "recovered": 1_000_000,
     "rejections": 1_000_000,
+    "readyLanes": 10_000,
     "ttftMs": 86_400_000,
     "turnCount": MAX_EVENT_TURN_COUNT,
     "transportLatencyMs": 86_400_000,
@@ -186,7 +203,7 @@ def _validate_field(name: str, value: object) -> None:
         if not isinstance(value, bool):
             raise ValueError("invalid operational event value for retryable")
         return
-    if name == "oldestPendingSeconds":
+    if name in {"oldestPendingSeconds", "oldestBlockedLaneSeconds"}:
         if (
             not isinstance(value, (int, float))
             or isinstance(value, bool)

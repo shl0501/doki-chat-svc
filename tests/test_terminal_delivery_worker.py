@@ -5,6 +5,7 @@ import io
 import json
 import logging
 import time
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 
@@ -26,6 +27,7 @@ from relationship_quest_chat.config import RuntimeSettings, SettingsError
 from relationship_quest_chat.domain.turn_output import (
     GenerationExecutionMode,
     TerminalDeliveryJob,
+    TerminalDeliveryQueueSnapshot,
     TerminalDeliveryStatus,
     TextSegment,
 )
@@ -41,8 +43,10 @@ class _Repo:
         self.jobs = list(jobs)
         self.renewals = 0
         self.completed: list[tuple[int, int]] = []
-        self.failed: list[tuple[int, dict[str, object]]] = []
+        self.retried: list[tuple[int, dict[str, object]]] = []
+        self.dead_lettered: list[tuple[int, dict[str, object]]] = []
         self.recovered_calls = 0
+        self.snapshot_calls = 0
 
     def recover_expired_terminal_delivery_leases(self) -> int:
         self.recovered_calls += 1
@@ -58,22 +62,46 @@ class _Repo:
     def complete_terminal_delivery(self, event_id, *, claim_version):
         self.completed.append((event_id, claim_version))
 
-    def fail_terminal_delivery_job(self, event_id, **kwargs):
-        self.failed.append((event_id, kwargs))
+    def retry_terminal_delivery_job(self, event_id, **kwargs):
+        self.retried.append((event_id, kwargs))
+
+    def dead_letter_terminal_delivery_job(self, event_id, **kwargs):
+        self.dead_lettered.append((event_id, kwargs))
+
+    def terminal_delivery_queue_snapshot(self):
+        self.snapshot_calls += 1
+        return TerminalDeliveryQueueSnapshot(
+            pending_count=4,
+            ready_lane_count=2,
+            active_lane_count=1,
+            oldest_unresolved_age_seconds=12.5,
+            oldest_blocked_lane_age_seconds=7.25,
+        )
 
 
 class _Client:
-    def __init__(self, error: Exception | None = None) -> None:
+    def __init__(
+        self,
+        error: Exception | None = None,
+        outcome: str = "applied",
+    ) -> None:
         self.error = error
+        self.outcome = outcome
         self.delivered: list[TerminalDeliveryJob] = []
 
-    def deliver(self, job: TerminalDeliveryJob) -> None:
+    def deliver(self, job: TerminalDeliveryJob) -> str:
         if self.error is not None:
             raise self.error
         self.delivered.append(job)
+        return self.outcome
 
 
-def _job(*, attempts: int = 1, event_type: str = "output_ready") -> TerminalDeliveryJob:
+def _job(
+    *,
+    attempts: int = 1,
+    event_type: str = "output_ready",
+    created_at: datetime | float | None = None,
+) -> TerminalDeliveryJob:
     return TerminalDeliveryJob(
         event_id=11,
         job_id="job",
@@ -88,7 +116,7 @@ def _job(*, attempts: int = 1, event_type: str = "output_ready") -> TerminalDeli
         status=TerminalDeliveryStatus.RUNNING,
         attempts=attempts,
         claim_version=3,
-        created_at=time.time(),
+        created_at=time.time() if created_at is None else created_at,
     )
 
 
@@ -113,69 +141,171 @@ def test_success_completes_the_claim_and_emits_delivered(
     assert repo.recovered_calls == 1
     assert [job.event_id for job in client.delivered] == [11]
     assert repo.completed == [(11, 3)]
-    assert repo.failed == []
-    assert "terminal_delivery.delivered" in _events(caplog)
+    assert repo.retried == []
+    assert repo.dead_lettered == []
+    assert "turn_result_delivery.delivered" in _events(caplog)
 
 
-def test_retryable_error_schedules_backoff_by_attempt(caplog: pytest.LogCaptureFixture) -> None:
+def test_obsolete_outcome_completes_the_claim(caplog: pytest.LogCaptureFixture) -> None:
     repo = _Repo()
-    client = _Client(ApiSvcHttpError("busy", status_code=503, retryable=True))
-    worker = TerminalDeliveryWorker(repo, client=client, max_attempts=5, backoff_base_seconds=2.0)
+    client = _Client(outcome="obsolete")
+    worker = TerminalDeliveryWorker(repo, client=client)
     with caplog.at_level(logging.INFO):
-        asyncio.run(worker._process(_job(attempts=3)))
+        asyncio.run(worker._process(_job()))
+    assert repo.completed == [(11, 3)]
+    event = json.loads(caplog.records[-1].message)
+    assert event["event"] == "turn_result_delivery.delivered"
+    assert event["resolution"] == "obsolete"
+    assert event["statusClass"] == "2xx"
+
+
+def test_retryable_error_schedules_capped_jittered_backoff(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    repo = _Repo()
+    client = _Client(
+        ApiSvcHttpError("busy", status_code=503, code="UPSTREAM_UNAVAILABLE", retryable=True)
+    )
+    worker = TerminalDeliveryWorker(
+        repo,
+        client=client,
+        backoff_base_seconds=2.0,
+        max_backoff_seconds=60,
+        jitter=lambda _low, _high: 1.2,
+    )
+    with caplog.at_level(logging.INFO):
+        asyncio.run(worker._process(_job(attempts=10_000)))
     assert repo.completed == []
-    assert repo.failed == [
+    assert repo.retried == [
         (
             11,
             {
                 "claim_version": 3,
-                "error_code": "TERMINAL_DELIVERY_RETRYABLE",
-                "retry_delay_seconds": 8.0,
+                "error_code": "UPSTREAM_UNAVAILABLE",
+                "retry_delay_seconds": 72.0,
             },
         )
     ]
-    assert "terminal_delivery.retry" in _events(caplog)
+    assert repo.dead_lettered == []
+    assert "turn_result_delivery.retry" in _events(caplog)
 
 
-def test_exhausted_retryable_error_fails_without_delay(caplog: pytest.LogCaptureFixture) -> None:
+@pytest.mark.parametrize(
+    ("status_code", "code", "retryable", "expected"),
+    [
+        (401, "AUTHENTICATION_ERROR", False, "dead_letter"),
+        (403, "AUTHENTICATION_ERROR", False, "dead_letter"),
+        (409, "IDENTITY_CONFLICT", False, "dead_letter"),
+        (400, "CONTRACT_VIOLATION", False, "dead_letter"),
+        (422, "CONTRACT_VIOLATION", False, "dead_letter"),
+        (429, "RATE_LIMITED", True, "retry"),
+        (500, "UPSTREAM_ERROR", True, "retry"),
+        (503, "UPSTREAM_ERROR", True, "retry"),
+        (None, "TIMEOUT", True, "retry"),
+    ],
+)
+def test_delivery_error_policy(
+    status_code: int | None,
+    code: str,
+    retryable: bool,
+    expected: str,
+) -> None:
     repo = _Repo()
-    client = _Client(ApiSvcHttpError("down", retryable=True))
-    worker = TerminalDeliveryWorker(repo, client=client, max_attempts=3)
-    with caplog.at_level(logging.INFO):
-        asyncio.run(worker._process(_job(attempts=3)))
-    assert repo.failed[0][1]["retry_delay_seconds"] is None
-    assert repo.failed[0][1]["error_code"] == "TERMINAL_DELIVERY_RETRYABLE"
-    assert "terminal_delivery.failed" in _events(caplog)
+    client = _Client(
+        ApiSvcHttpError("classified", status_code=status_code, code=code, retryable=retryable)
+    )
+    worker = TerminalDeliveryWorker(repo, client=client, jitter=lambda _low, _high: 1.0)
+    asyncio.run(worker._process(_job()))
+    assert bool(repo.retried) is (expected == "retry")
+    assert bool(repo.dead_lettered) is (expected == "dead_letter")
+    recorded = (repo.retried or repo.dead_lettered)[0]
+    assert recorded[1]["error_code"] == code
 
 
-def test_conflict_is_permanent_regardless_of_attempts(caplog: pytest.LogCaptureFixture) -> None:
+@pytest.mark.parametrize(
+    ("age", "expected"),
+    [(timedelta(minutes=1), "retry"), (timedelta(minutes=6), "dead_letter")],
+)
+def test_unknown_turn_uses_five_minute_creation_grace(
+    age: timedelta,
+    expected: str,
+) -> None:
+    now = datetime(2026, 9, 4, 12, tzinfo=UTC)
     repo = _Repo()
-    client = _Client(ApiSvcHttpError("stale", status_code=409))
-    worker = TerminalDeliveryWorker(repo, client=client, max_attempts=8)
-    with caplog.at_level(logging.INFO):
-        asyncio.run(worker._process(_job(attempts=1)))
-    assert repo.failed == [
-        (
-            11,
-            {
-                "claim_version": 3,
-                "error_code": "TERMINAL_DELIVERY_PERMANENT",
-                "retry_delay_seconds": None,
-            },
+    client = _Client(
+        ApiSvcHttpError(
+            "not visible yet", status_code=404, code="UNKNOWN_TURN", retryable=False
         )
-    ]
-    assert "terminal_delivery.failed" in _events(caplog)
+    )
+    worker = TerminalDeliveryWorker(
+        repo,
+        client=client,
+        now=lambda: now,
+        jitter=lambda _low, _high: 1.0,
+    )
+    asyncio.run(worker._process(_job(created_at=now - age)))
+    assert bool(repo.retried) is (expected == "retry")
+    assert bool(repo.dead_lettered) is (expected == "dead_letter")
 
 
 def test_error_classification() -> None:
-    assert _terminal_delivery_retryable(ApiSvcHttpError("r", status_code=429, retryable=True))
-    assert _terminal_delivery_retryable(ApiSvcHttpError("r", status_code=502, retryable=True))
-    assert _terminal_delivery_retryable(ApiSvcHttpError("r", retryable=True))
+    assert _terminal_delivery_retryable(
+        ApiSvcHttpError("r", status_code=429, code="RATE_LIMITED", retryable=True)
+    )
+    assert _terminal_delivery_retryable(
+        ApiSvcHttpError("r", status_code=502, code="UPSTREAM_ERROR", retryable=True)
+    )
+    assert _terminal_delivery_retryable(ApiSvcHttpError("r", code="NETWORK", retryable=True))
     assert _terminal_delivery_retryable(RuntimeError("unexpected"))
-    assert not _terminal_delivery_retryable(ApiSvcHttpError("p", status_code=401))
-    assert not _terminal_delivery_retryable(ApiSvcHttpError("p", status_code=404))
-    assert not _terminal_delivery_retryable(ApiSvcHttpError("p", status_code=409))
+    assert not _terminal_delivery_retryable(
+        ApiSvcHttpError("p", status_code=401, code="AUTHENTICATION_ERROR")
+    )
+    assert not _terminal_delivery_retryable(
+        ApiSvcHttpError("p", status_code=404, code="UNKNOWN_TURN")
+    )
+    assert not _terminal_delivery_retryable(
+        ApiSvcHttpError("p", status_code=409, code="IDENTITY_CONFLICT")
+    )
     assert not _terminal_delivery_retryable(ValueError("bad payload"))
+
+
+def test_queue_snapshot_is_emitted_at_most_once_per_30_seconds(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    clock = _Clock()
+    repo = _Repo()
+    worker = TerminalDeliveryWorker(repo, client=_Client(), monotonic_clock=clock)
+    with caplog.at_level(logging.INFO):
+        asyncio.run(worker.run_once())
+        asyncio.run(worker.run_once())
+        clock.now += 30
+        asyncio.run(worker.run_once())
+    queue_events = [
+        json.loads(record.message)
+        for record in caplog.records
+        if json.loads(record.message)["event"] == "turn_result_delivery.queue"
+    ]
+    assert repo.snapshot_calls == 2
+    assert queue_events == [
+        {
+            "schemaVersion": "rqc-ops-event-v1",
+            "event": "turn_result_delivery.queue",
+            "pending": 4,
+            "readyLanes": 2,
+            "activeLanes": 1,
+            "oldestPendingSeconds": 12.5,
+            "oldestBlockedLaneSeconds": 7.25,
+        },
+        {
+            "schemaVersion": "rqc-ops-event-v1",
+            "event": "turn_result_delivery.queue",
+            "pending": 4,
+            "readyLanes": 2,
+            "activeLanes": 1,
+            "oldestPendingSeconds": 12.5,
+            "oldestBlockedLaneSeconds": 7.25,
+        },
+    ]
 
 
 def test_heartbeat_renews_the_lease_while_delivering() -> None:
@@ -211,13 +341,13 @@ def test_http_client_posts_the_catalog_route_with_internal_token() -> None:
         seen["headers"] = {k.lower(): v for k, v in request.header_items()}
         seen["body"] = json.loads(request.data)
         seen["timeout"] = timeout
-        return _Response(b'{"outcome":"applied"}')
+        return _Response(b'{"outcome":"new"}')
 
     client = HttpTerminalDeliveryClient(
         base_url="http://api:8000/", internal_token="tok", timeout_seconds=4.5, opener=opener
     )
     job = _job()
-    client.deliver(job)
+    assert client.deliver(job).value == "applied"
 
     assert API_SVC_APPLY_TERMINAL in OUTBOUND_INTERNAL_APIS
     assert seen["url"] == "http://api:8000/internal/chat-stream/turns/terminal"
@@ -225,27 +355,67 @@ def test_http_client_posts_the_catalog_route_with_internal_token() -> None:
     assert seen["headers"]["x-rqc-internal-token"] == "tok"
     assert seen["timeout"] == 4.5
     assert seen["body"] == terminal_delivery_body(job)
-    assert set(seen["body"]) == set(API_SVC_APPLY_TERMINAL.request_fields)
+    assert set(seen["body"]) == {*API_SVC_APPLY_TERMINAL.request_fields, "occurredAt"}
     assert seen["body"]["userId"] == "42"
     assert seen["body"]["clientMessageId"] == "msg"
     assert seen["body"]["eventId"] == 11
     assert seen["body"]["eventType"] == "output_ready"
     assert seen["body"]["executionMode"] == "worker"
+    assert seen["body"]["occurredAt"].endswith("+00:00")
     assert seen["body"]["data"] == {"attempt": 1, "turnNo": 2}
 
 
 @pytest.mark.parametrize(
-    ("code", "retryable"),
-    [(429, True), (500, True), (503, True), (400, False), (401, False), (409, False)],
+    ("payload", "expected"),
+    [
+        (b'{"outcome":"new"}', "applied"),
+        (b'{"outcome":"replay"}', "applied"),
+        (b'{"outcome":"obsolete"}', "obsolete"),
+    ],
 )
-def test_http_client_maps_status_codes(code: int, retryable: bool) -> None:
+def test_http_client_classifies_success_outcomes(payload: bytes, expected: str) -> None:
+    client = HttpTerminalDeliveryClient(
+        base_url="http://api", opener=lambda *_args, **_kwargs: _Response(payload)
+    )
+    assert client.deliver(_job()).value == expected
+
+
+def test_http_client_rejects_unknown_success_outcome() -> None:
+    client = HttpTerminalDeliveryClient(
+        base_url="http://api",
+        opener=lambda *_args, **_kwargs: _Response(b'{"outcome":"applied"}'),
+    )
+    with pytest.raises(ApiSvcHttpError) as info:
+        client.deliver(_job())
+    assert info.value.code == "CONTRACT_VIOLATION"
+    assert info.value.retryable is False
+
+
+@pytest.mark.parametrize(
+    ("status", "body", "expected_code", "retryable"),
+    [
+        (404, b"", "UNKNOWN_TURN", False),
+        (409, b'{"detail":{"code":"IDENTITY_CONFLICT"}}', "IDENTITY_CONFLICT", False),
+        (401, b"", "AUTHENTICATION_ERROR", False),
+        (403, b"", "AUTHENTICATION_ERROR", False),
+        (400, b"", "CONTRACT_VIOLATION", False),
+        (422, b"", "CONTRACT_VIOLATION", False),
+        (429, b"", "RATE_LIMITED", True),
+        (500, b"", "UPSTREAM_ERROR", True),
+        (503, b"", "UPSTREAM_ERROR", True),
+    ],
+)
+def test_http_client_maps_status_codes(
+    status: int, body: bytes, expected_code: str, retryable: bool
+) -> None:
     def opener(request, *, timeout):
-        raise HTTPError(request.full_url, code, "x", {}, io.BytesIO(b""))
+        raise HTTPError(request.full_url, status, "x", {}, io.BytesIO(body))
 
     client = HttpTerminalDeliveryClient(base_url="http://api", opener=opener)
     with pytest.raises(ApiSvcHttpError) as info:
         client.deliver(_job())
-    assert info.value.status_code == code
+    assert info.value.status_code == status
+    assert info.value.code == expected_code
     assert info.value.retryable is retryable
 
 
@@ -258,6 +428,7 @@ def test_http_client_treats_transport_errors_as_retryable() -> None:
         client.deliver(_job())
     assert info.value.retryable is True
     assert info.value.status_code is None
+    assert info.value.code == "NETWORK_ERROR"
 
 
 # -- outbox enqueue ------------------------------------------------------------------
