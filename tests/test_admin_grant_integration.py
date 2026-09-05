@@ -137,6 +137,64 @@ def test_real_admin_grant_is_repeatable_and_covers_existing_and_future_objects(
             }
         )
 
+        # Ownership is an ACL bypass: owners can always alter or grant access to
+        # their objects. Reject every contaminated application owner before the
+        # first privilege mutation, leaving this sentinel legacy ACL untouched.
+        _grant_probe(
+            pg_admin_clean,
+            privilege="DELETE",
+            object_name="runtime.chapter_runs",
+            role=content_role,
+        )
+        with pg_admin_clean.begin() as connection:
+            connection.execute(
+                sa.text("CREATE TABLE content.ownership_preflight_probe (id INTEGER)")
+            )
+            connection.execute(sa.text("CREATE SEQUENCE content.ownership_sequence_probe"))
+        ownership_cases = (
+            (
+                sql.SQL("ALTER SCHEMA content OWNER TO {}").format(sql.Identifier(runtime_role)),
+                sql.SQL("ALTER SCHEMA content OWNER TO {}").format(sql.Identifier(owner_role)),
+            ),
+            (
+                sql.SQL("ALTER TABLE content.ownership_preflight_probe OWNER TO {}").format(
+                    sql.Identifier(runtime_role)
+                ),
+                sql.SQL("ALTER TABLE content.ownership_preflight_probe OWNER TO {}").format(
+                    sql.Identifier(owner_role)
+                ),
+            ),
+            (
+                sql.SQL("ALTER SEQUENCE content.ownership_sequence_probe OWNER TO {}").format(
+                    sql.Identifier(runtime_role)
+                ),
+                sql.SQL("ALTER SEQUENCE content.ownership_sequence_probe OWNER TO {}").format(
+                    sql.Identifier(owner_role)
+                ),
+            ),
+        )
+        for contaminate, repair in ownership_cases:
+            _execute_identifier_statement(pg_admin_clean, contaminate)
+            try:
+                with pytest.raises(AdminGrantError):
+                    grant_admin_privileges(settings)
+                with pg_admin_clean.connect() as connection:
+                    assert (
+                        connection.execute(
+                            sa.text(
+                                "SELECT has_table_privilege("
+                                ":role, 'runtime.chapter_runs', 'DELETE')"
+                            ),
+                            {"role": content_role},
+                        ).scalar_one()
+                        is True
+                    )
+            finally:
+                _execute_identifier_statement(pg_admin_clean, repair)
+        with pg_admin_clean.begin() as connection:
+            connection.execute(sa.text("DROP TABLE content.ownership_preflight_probe"))
+            connection.execute(sa.text("DROP SEQUENCE content.ownership_sequence_probe"))
+
         # Direct and transitive memberships can bypass every object-level revoke.
         # The migration owner validates and fails before changing ACLs; the cluster
         # administrator must remove the unsafe membership before retrying.
@@ -459,6 +517,8 @@ def test_real_admin_grant_is_repeatable_and_covers_existing_and_future_objects(
         with pg_admin_clean.begin() as connection:
             for schema in ("admin", "content", "runtime"):
                 connection.execute(sa.text(f"DROP TABLE IF EXISTS {schema}.privilege_future_probe"))
+            connection.execute(sa.text("DROP TABLE IF EXISTS content.ownership_preflight_probe"))
+            connection.execute(sa.text("DROP SEQUENCE IF EXISTS content.ownership_sequence_probe"))
             connection.execute(sa.text("DROP TABLE IF EXISTS public.privilege_future_probe"))
         for role in reversed(tuple(role_urls)):
             for statement in (

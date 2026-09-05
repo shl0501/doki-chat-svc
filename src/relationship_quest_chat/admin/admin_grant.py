@@ -54,6 +54,93 @@ FROM pg_roles AS application_role
 WHERE application_role.rolname = ANY(%s)
 ORDER BY application_role.rolname
 """
+_APPLICATION_SCHEMAS = ("admin", "content", "runtime", "public")
+_APPLICATION_OWNERSHIP_QUERY = """
+WITH expected_owner AS (
+    SELECT oid
+    FROM pg_roles
+    WHERE rolname = %s
+),
+current_database_record AS (
+    SELECT oid, datdba
+    FROM pg_database
+    WHERE datname = current_database()
+),
+application_roles AS (
+    SELECT oid
+    FROM pg_roles
+    WHERE rolname = ANY(%s)
+),
+requested_schemas(nspname) AS (
+    SELECT unnest(%s::text[])
+),
+application_schemas AS (
+    SELECT namespace.oid, namespace.nspname, namespace.nspowner
+    FROM pg_namespace AS namespace
+    JOIN requested_schemas USING (nspname)
+)
+SELECT COALESCE(
+    (
+        SELECT database_record.datdba = owner_role.oid
+        FROM current_database_record AS database_record
+        CROSS JOIN expected_owner AS owner_role
+    )
+    AND (
+        SELECT count(*) FROM application_schemas
+    ) = (
+        SELECT count(*) FROM requested_schemas
+    )
+    AND NOT EXISTS (
+        SELECT 1
+        FROM application_schemas AS namespace
+        CROSS JOIN expected_owner AS owner_role
+        WHERE namespace.nspowner <> owner_role.oid
+          AND NOT (
+              namespace.nspname = 'public'
+              AND pg_get_userbyid(namespace.nspowner) = 'pg_database_owner'
+          )
+    )
+    AND NOT EXISTS (
+        SELECT 1
+        FROM pg_class AS relation
+        JOIN application_schemas AS namespace ON namespace.oid = relation.relnamespace
+        CROSS JOIN expected_owner AS owner_role
+        WHERE relation.relowner <> owner_role.oid
+    )
+    AND NOT EXISTS (
+        SELECT 1
+        FROM pg_proc AS routine
+        JOIN application_schemas AS namespace ON namespace.oid = routine.pronamespace
+        CROSS JOIN expected_owner AS owner_role
+        WHERE routine.proowner <> owner_role.oid
+    )
+    AND NOT EXISTS (
+        SELECT 1
+        FROM pg_type AS type_record
+        JOIN application_schemas AS namespace ON namespace.oid = type_record.typnamespace
+        CROSS JOIN expected_owner AS owner_role
+        WHERE type_record.typowner <> owner_role.oid
+    )
+    AND NOT EXISTS (
+        SELECT 1
+        FROM pg_shdepend AS dependency
+        JOIN application_roles AS application_role
+          ON application_role.oid = dependency.refobjid
+        CROSS JOIN current_database_record AS database_record
+        WHERE dependency.refclassid = 'pg_authid'::regclass
+          AND dependency.deptype = 'o'
+          AND (
+              dependency.dbid = database_record.oid
+              OR (
+                  dependency.dbid = 0
+                  AND dependency.classid = 'pg_database'::regclass
+                  AND dependency.objid = database_record.oid
+              )
+          )
+    ),
+    FALSE
+) AS ownership_safe
+"""
 _GRANT_FAILED = "Admin privilege grant failed; Admin API must remain stopped"
 
 AdminConnector = Callable[[PostgresEndpoint], AbstractContextManager[Any]]
@@ -174,6 +261,16 @@ def grant_admin_privileges(
                 if {row[0] for row in role_safety} != application_roles or any(
                     any(row[1:]) for row in role_safety
                 ):
+                    raise AdminGrantError(_GRANT_FAILED)
+                cursor.execute(
+                    _APPLICATION_OWNERSHIP_QUERY,
+                    (
+                        settings.owner_role,
+                        list(application_roles),
+                        list(_APPLICATION_SCHEMAS),
+                    ),
+                )
+                if cursor.fetchone() != (True,):
                     raise AdminGrantError(_GRANT_FAILED)
                 for statement in statements:
                     cursor.execute(statement)

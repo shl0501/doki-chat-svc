@@ -169,7 +169,9 @@ class _FakeCursor:
                 "grant failed for postgresql://migration-owner:migration-secret@db/chat"
             )
 
-    def fetchone(self) -> tuple[str, str] | None:
+    def fetchone(self) -> tuple[str, str] | tuple[bool] | None:
+        if "pg_shdepend" in self._connection.last_statement:
+            return (self._connection.ownership_safe,)
         return self._connection.identity
 
     def fetchall(self) -> list[tuple[str, bool, bool, bool, bool, bool, bool]]:
@@ -183,6 +185,7 @@ class _FakeConnection:
         identity: tuple[str, str] | None = ("migration-owner", "migration-owner"),
         fail_on: str | None = None,
         role_safety: list[tuple[str, bool, bool, bool, bool, bool, bool]] | None = None,
+        ownership_safe: bool = True,
     ) -> None:
         self.identity = identity
         self.fail_on = fail_on
@@ -191,6 +194,7 @@ class _FakeConnection:
             ("content-role", False, False, False, False, False, False),
             ("admin-role", False, False, False, False, False, False),
         ]
+        self.ownership_safe = ownership_safe
         self.last_statement = ""
         self.events: list[tuple[str, str]] = []
 
@@ -249,7 +253,7 @@ def test_grant_is_transactional_audited_and_idempotent() -> None:
     assert kinds.count("begin") == 2
     assert kinds.count("commit") == 2
     assert kinds.count("rollback") == 0
-    assert kinds.count("execute") == 2 * (first.statement_count + 2)
+    assert kinds.count("execute") == 2 * (first.statement_count + 3)
     rendered = "\n".join(value for kind, value in connection.events if kind == "execute")
     assert 'GRANT SELECT ON ALL TABLES IN SCHEMA "content" TO "runtime-role"' in rendered
     assert (
@@ -278,6 +282,21 @@ def test_grant_rejects_dangerous_role_attributes_and_memberships_before_acl_chan
     connection = _FakeConnection(
         role_safety=role_safety,
     )
+
+    with pytest.raises(AdminGrantError) as raised:
+        grant_admin_privileges(
+            AdminGrantSettings.from_env(BASE_ENV),
+            connect_target=_connector(connection, []),
+        )
+
+    rendered = "\n".join(value for kind, value in connection.events if kind == "execute")
+    assert str(raised.value) == "Admin privilege grant failed; Admin API must remain stopped"
+    assert "REVOKE " not in rendered
+    assert "GRANT " not in rendered
+
+
+def test_grant_rejects_application_ownership_before_acl_changes() -> None:
+    connection = _FakeConnection(ownership_safe=False)
 
     with pytest.raises(AdminGrantError) as raised:
         grant_admin_privileges(

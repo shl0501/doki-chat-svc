@@ -18,8 +18,13 @@ ALTER ROLE rqc_runtime NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPAS
 ALTER ROLE rqc_content NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
 ALTER ROLE rqc_admin NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
 
+-- This script runs only as the local cluster superuser. Repair ownership first so
+-- no application login can self-grant privileges around the policy below.
+ALTER DATABASE rqc OWNER TO rqc;
+REASSIGN OWNED BY rqc_runtime, rqc_content, rqc_admin TO rqc;
+
 -- Local initialization runs as the cluster owner, so it can safely remove every
--- direct membership. Removing the direct edges also removes transitive access.
+-- direct membership and any grants delegated through an ADMIN OPTION edge.
 DO $$
 DECLARE
   membership record;
@@ -32,7 +37,7 @@ BEGIN
     WHERE member_role.rolname IN ('rqc_runtime', 'rqc_content', 'rqc_admin')
   LOOP
     EXECUTE format(
-      'REVOKE %I FROM %I',
+      'REVOKE %I FROM %I CASCADE',
       membership.granted_role,
       membership.member_role
     );

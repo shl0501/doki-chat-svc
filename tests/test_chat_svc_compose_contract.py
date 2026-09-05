@@ -221,7 +221,9 @@ def test_local_role_script_never_restores_broad_public_schema_grants() -> None:
         "REVOKE ALL PRIVILEGES ON DATABASE rqc FROM rqc_runtime, rqc_content, rqc_admin" in script
     )
     assert "FROM pg_auth_members" in script
-    assert "REVOKE %I FROM %I" in script
+    assert "REVOKE %I FROM %I CASCADE" in script
+    assert "ALTER DATABASE rqc OWNER TO rqc" in script
+    assert "REASSIGN OWNED BY rqc_runtime, rqc_content, rqc_admin TO rqc" in script
 
 
 def test_local_inline_runtime_renders_as_restartable_compose_services(tmp_path: Path) -> None:
