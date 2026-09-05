@@ -1,0 +1,120 @@
+"""Actor-facing v3 prompt assembly shared by dialogue, opening, and final turns."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+
+from relationship_quest_chat.domain.chapter.models import MeetingContext
+from relationship_quest_chat.domain.prompting.frame import PromptFrame, render_field
+from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
+from relationship_quest_chat.domain.prompting.modular_frames import (
+    ResolvedCharacterContext,
+    render_current_relationship_context,
+    render_fixed_persona_v5,
+)
+from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
+from relationship_quest_chat.domain.prompting.split_writer import MeetingContextFactResolver
+
+ARCHIVED_DIALOGUE_START = "[ARCHIVED_DIALOGUE_START: {chapter_uid}]"
+ARCHIVED_DIALOGUE_END = "[ARCHIVED_DIALOGUE_END]"
+CURRENT_DIALOGUE_HISTORY_START = "[CURRENT_DIALOGUE_HISTORY_START]"
+CURRENT_DIALOGUE_HISTORY_END = "[CURRENT_DIALOGUE_HISTORY_END]"
+
+
+def actor_system_message(
+    *,
+    frame: PromptFrame,
+    persona: PersonaSpecV5,
+    context: ResolvedCharacterContext,
+    meeting_context: MeetingContext | None,
+    meeting_context_fact: MeetingContextFactResolver,
+    user_display_name: str | None,
+    role_blocks: Iterable[str],
+) -> ChatMessage:
+    """Render one authoritative actor contract before all dialogue evidence."""
+
+    blocks = [
+        render_field(frame.writer.author_frame, character_name=persona.display_name),
+        frame.writer.spoken_register_norm,
+    ]
+    if user_display_name:
+        blocks.append(
+            render_field(
+                frame.writer.partner_name_block,
+                user_display_name=user_display_name,
+            )
+        )
+    blocks.extend(
+        (
+            render_fixed_persona_v5(
+                persona,
+                templates=frame.context.character_context,
+            ),
+            render_current_relationship_context(
+                context,
+                past_to_current_rules=frame.context.past_to_current_rules,
+                meeting_context=meeting_context,
+                meeting_context_fact_override=meeting_context_fact(meeting_context),
+                templates=frame.context.character_context,
+            ),
+            *(block for block in role_blocks if block.strip()),
+        )
+    )
+    return ChatMessage(ChatRole.SYSTEM, "\n\n".join(blocks))
+
+
+def actor_dialogue_evidence_messages(
+    *,
+    context: ResolvedCharacterContext,
+    history: tuple[ChatMessage, ...],
+) -> tuple[ChatMessage, ...]:
+    """Keep past and current conversations distinct after provider normalization.
+
+    Gemini hoists every SYSTEM message into one instruction, so positional boundary
+    markers cannot be SYSTEM messages. V3 attaches each marker to the first and last
+    real message in its dialogue segment. It therefore adds no synthetic assistant turn
+    and preserves the canonical user/assistant roles.
+    """
+
+    messages: list[ChatMessage] = []
+    for archive in context.prior_chapter_transcripts:
+        messages.extend(
+            _bounded_messages(
+                archive.messages,
+                start=ARCHIVED_DIALOGUE_START.format(chapter_uid=archive.chapter_uid),
+                end=ARCHIVED_DIALOGUE_END,
+            )
+        )
+    messages.extend(
+        _bounded_messages(
+            history,
+            start=CURRENT_DIALOGUE_HISTORY_START,
+            end=CURRENT_DIALOGUE_HISTORY_END,
+        )
+    )
+    return tuple(messages)
+
+
+def _bounded_messages(
+    messages: tuple[ChatMessage, ...],
+    *,
+    start: str,
+    end: str,
+) -> tuple[ChatMessage, ...]:
+    if not messages:
+        return ()
+    if len(messages) == 1:
+        message = messages[0]
+        return (ChatMessage(message.role, f"{start}\n{message.content}\n{end}"),)
+    bounded = list(messages)
+    first = bounded[0]
+    last = bounded[-1]
+    bounded[0] = ChatMessage(first.role, f"{start}\n{first.content}")
+    bounded[-1] = ChatMessage(last.role, f"{last.content}\n{end}")
+    return tuple(bounded)
+
+
+__all__ = [
+    "actor_dialogue_evidence_messages",
+    "actor_system_message",
+]

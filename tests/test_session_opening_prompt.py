@@ -205,14 +205,15 @@ def test_compile_opening_omits_inworld_current_user_and_user_trigger_blocks() ->
     assert "[BEHAVIOR_LOOP_APPLICATION]" not in wire
     assert "[NORMAL_DIALOGUE_TURN]" not in wire
     assert compiled.messages[-1].role is ChatRole.USER
-    assert compiled.messages[-1].content.startswith("[CURRENT_BEAT / WRITE_SESSION_OPENING]\n")
+    assert compiled.messages[-1].content == "[WRITE_SESSION_OPENING]"
     rendered = render_field(
         frame.writer.opening_turn_block or "",
         character_name=_active_r5().display_name,
     )
-    assert rendered in compiled.messages[-1].content
-    assert compiled.messages[-1].content == ("[CURRENT_BEAT / WRITE_SESSION_OPENING]\n" + rendered)
-    assert "청자 대우법은 관계 프로파일의 지시를 따르고" in compiled.messages[-1].content
+    assert rendered in next(
+        message.content for message in compiled.messages if message.role is ChatRole.SYSTEM
+    )
+    assert _active_profile(content).addressee_stance in wire
     user_contents = [
         message.content for message in compiled.messages if message.role is ChatRole.USER
     ]
@@ -237,7 +238,7 @@ def test_compile_opening_includes_archive_meeting_persona_and_profile() -> None:
     )
     ch1_wire = "\n".join(message.content for message in compiled_ch1.messages)
     assert _active_r5().display_name in ch1_wire
-    assert "[CURRENT_CHAPTER_RELATIONSHIP_PROFILE" in ch1_wire
+    assert "[CURRENT_RELATIONSHIP:" in ch1_wire
     assert "meeting_context=ARRANGED_INTRODUCTION" in ch1_wire
 
     ch2_content = chapter_content(ACTIVE_CHARACTER_UID, ACTIVE_CH2_UID)
@@ -256,9 +257,9 @@ def test_compile_opening_includes_archive_meeting_persona_and_profile() -> None:
         required_predecessors=(ACTIVE_CH1_UID,),
     )
     ch2_wire = "\n".join(message.content for message in compiled_ch2.messages)
-    assert f"PAST_CHAPTER_START: {ACTIVE_CH1_UID}" in ch2_wire
+    assert f"[ARCHIVED_DIALOGUE_START: {ACTIVE_CH1_UID}]" in ch2_wire
     assert "과거 사용자 ch1" in ch2_wire
-    assert "[CURRENT_CHAPTER_RELATIONSHIP_PROFILE" in ch2_wire
+    assert "[CURRENT_RELATIONSHIP:" in ch2_wire
 
 
 def test_compile_opening_prompt_version_names_compiler_and_v9_frame() -> None:
