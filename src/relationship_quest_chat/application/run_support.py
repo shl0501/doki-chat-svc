@@ -143,7 +143,6 @@ class RunRecord:
     character_uid: UUID
     chapter_uid: UUID
     chapter_key: str
-    quest_session_id: str
     # Authoritative copy lives in the repository; this field is the value loaded for
     # the current request, advanced in step with each successful port write.
     snapshot: ChapterSnapshot
@@ -259,7 +258,6 @@ def close_without_settlement(handle: Any, rec: RunRecord) -> RunRecord:
             before=before,
             after=ended,
             client_message_id=None,
-            complete_playthrough=False,
         )
         rec.snapshot = ended
     rec.pass_archive = lineage_archive_of(rec.snapshot, chapter_uid=rec.chapter_uid)

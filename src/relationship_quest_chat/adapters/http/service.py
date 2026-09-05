@@ -167,7 +167,6 @@ class RunStore:
         chapter_uid: UUID,
         meeting_context: str | None = None,
         carryover_from_run_id: str | None = None,
-        playthrough_id: str | None = None,
         run_id: str | None = None,
         user_id: str = DEFAULT_LOCAL_USER_ID,
         voice_set: str | None = None,
@@ -180,7 +179,6 @@ class RunStore:
             chapter_uid=chapter_uid,
             meeting_context=meeting_context,
             carryover_from_run_id=carryover_from_run_id,
-            playthrough_id=playthrough_id,
             run_id=run_id,
             user_id=user_id,
             voice_set=voice_set,
@@ -232,23 +230,6 @@ class RunStore:
         user_id: str = DEFAULT_LOCAL_USER_ID,
     ) -> dict[str, Any]:
         return self._journey.carryover_options(character_uid, chapter_uid, user_id=user_id)
-
-    def playthrough_history(
-        self,
-        *,
-        user_id: str,
-        limit: int = 20,
-        cursor: str | None = None,
-    ) -> dict[str, Any]:
-        return self._journey.playthrough_history(user_id=user_id, limit=limit, cursor=cursor)
-
-    def playthrough_runs(
-        self,
-        playthrough_id: str,
-        *,
-        user_id: str,
-    ) -> dict[str, Any]:
-        return self._journey.playthrough_runs(playthrough_id, user_id=user_id)
 
     def get(self, run_id: str, *, user_id: str = DEFAULT_LOCAL_USER_ID) -> dict[str, Any]:
         return self._query.get(run_id, user_id=user_id)

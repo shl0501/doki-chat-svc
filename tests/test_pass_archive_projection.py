@@ -17,7 +17,7 @@ from relationship_quest_chat.application.assessment_input import pass_archive_of
 from relationship_quest_chat.domain.chapter.contract import first_meeting_contract
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
 from relationship_quest_chat.domain.chapter.transcript import ChapterTranscriptViolation
-from tests.test_chapter_transcript import _completed_pass_snapshot
+from tests.support.pass_snapshot import completed_pass_snapshot
 
 CHAPTER_UID = UUID("10000000-0000-4000-8000-000000000001")
 
@@ -25,7 +25,7 @@ CHAPTER_UID = UUID("10000000-0000-4000-8000-000000000001")
 def _legacy_completed_pass():
     """COMPLETED PASS with the legacy terminal proposal/final-dialogue pair."""
 
-    return _completed_pass_snapshot(first_meeting_contract(), run_id="run-archive")
+    return completed_pass_snapshot(first_meeting_contract(), run_id="run-archive")
 
 
 def _settlement_only_completed_pass():

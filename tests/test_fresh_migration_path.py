@@ -390,11 +390,11 @@ def test_fresh_head_stamps_the_current_head_revision(fresh_database) -> None:
 
     assert (
         ScriptDirectory.from_config(config).get_current_head()
-        == "0004_run_owner_columns"
+        == "0005_release_playthrough_writes"
     )
     with fresh_database.connect() as conn:
         stamped = conn.execute(sa.text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert stamped == "0004_run_owner_columns"
+    assert stamped == "0005_release_playthrough_writes"
 
 
 def test_fresh_head_installs_ordered_terminal_delivery_constraints(fresh_database) -> None:
@@ -449,7 +449,7 @@ def test_ordered_terminal_delivery_migration_normalizes_legacy_rows_and_downgrad
     # 리포지토리는 언제나 **head 스키마**를 기술한다. 0004 가 run 에 소유자 컬럼을
     # 더한 뒤로는 0002 에서 쓸 수 없으므로, head 에서 행을 만들고 0002 로 내려가
     # legacy 상태를 심은 다음 다시 올린다. 검증 대상(0003 의 정규화 백필)은 그대로다.
-    command.upgrade(config, "0004_run_owner_columns")
+    command.upgrade(config, "0005_release_playthrough_writes")
     repository = postgres_contract_repository(fresh_database)
     event_ids: dict[str, int] = {}
     for legacy_status in ("retryable", "permanent", "running"):
@@ -483,7 +483,7 @@ def test_ordered_terminal_delivery_migration_normalizes_legacy_rows_and_downgrad
             )
         )
 
-    command.upgrade(config, "0004_run_owner_columns")
+    command.upgrade(config, "0005_release_playthrough_writes")
 
     with fresh_database.connect() as conn:
         upgraded = {
@@ -618,4 +618,4 @@ def test_head_has_no_schema_downgrade_past_free_chat(fresh_database) -> None:
         stamped = conn.execute(sa.text("SELECT version_num FROM alembic_version")).scalar_one()
     # Alembic runs the downgrade chain in one transaction, so 0002's refusal rolls
     # back 0003's otherwise reversible downgrade too.
-    assert stamped == "0004_run_owner_columns"
+    assert stamped == "0005_release_playthrough_writes"

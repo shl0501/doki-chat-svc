@@ -148,7 +148,6 @@ def test_run_survives_store_restart(repository) -> None:
     assert dto["turn"]["used"] == 1
     assert dto["messages"] == store1.get(run_id)["messages"]
     assert dto["debug"]["assessedThroughTurn"] == 1
-    assert dto["debug"]["questSessionId"] == created["debug"]["questSessionId"]
     assert dto["relationship"]["axes"] == store1.get(run_id)["relationship"]["axes"]
     # 재수화 직후 `get`의 deltas는 0이다 — `prev_axes`는 영속 대상이 아니라 요청
     # 스코프 기준선이고, 재수화 시 로드한 스냅샷의 axes로 초기화된다(살아있던 store의
@@ -282,7 +281,7 @@ def test_carryover_after_restart(repository) -> None:
         "fromRunId": ch1_run_id,
         "priorChapterUids": [str(ACTIVE_CH1_UID)],
     }
-    assert ch2["debug"]["questSessionId"] == store2.get(ch1_run_id)["debug"]["questSessionId"]
+    assert ch2["debug"]["carryover"]["fromRunId"] == ch1_run_id
 
     store2.send_message(ch2["runId"], "오늘 즐거웠어요.")
 

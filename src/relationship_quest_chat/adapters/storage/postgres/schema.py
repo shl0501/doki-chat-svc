@@ -96,13 +96,11 @@ chapter_runs = sa.Table(
     "chapter_runs",
     metadata,
     sa.Column("id", sa.Text, primary_key=True),  # D0
-    sa.Column(
-        "playthrough_id",
-        sa.Text,
-        nullable=False,
-    ),
+    # 회차(playthrough)는 은퇴 중이다(ADR-0017). 0005 로 쓰기 의무가 풀렸고 이 컬럼을
+    # 읽는 코드는 없다 — 컬럼과 표 자체는 다음 마이그레이션이 지운다.
+    sa.Column("playthrough_id", sa.Text),
     # 소유자는 run 이 직접 들고 있다(0004). 예전에는 playthrough 조인으로만 알았고, 그래서
-    # in-memory 어댑터와 구조가 갈라져 있었다. playthrough 은퇴의 선행 작업이다.
+    # in-memory 어댑터와 구조가 갈라져 있었다.
     sa.Column("user_id", sa.Text, nullable=False),
     sa.Column("character_uid", sa.Uuid(as_uuid=True), nullable=False),
     sa.Column("content_release_id", sa.Text, nullable=False),
@@ -138,19 +136,7 @@ chapter_runs = sa.Table(
         "status IN ('ACTIVE','RESOLVING','COMPLETED','ABANDONED')",
         name="ck_chapter_runs_status",
     ),
-    # playthrough 소속만 DB가 강제한다. run과 playthrough의 release가 **같아야 한다**는
-    # 것은 더 이상 스키마 불변식이 아니다 — gate 없는 통화 run은 옛 release로 완주한
-    # playthrough 위에서 현재 release로 열린다. 게이트 챕터의 release 일치는
-    # `_ensure_playthrough`(와 in-memory adapter의 같은 분기)가 지키는 애플리케이션
-    # 규칙이다.
-    sa.ForeignKeyConstraint(
-        ["playthrough_id"],
-        ["runtime.quest_playthroughs.id"],
-        name="fk_chapter_runs_playthrough",
-        ondelete="RESTRICT",
-    ),
     sa.UniqueConstraint("id", "content_release_id", name="uq_chapter_runs_id_release"),
-    sa.Index("idx_chapter_runs_playthrough", "playthrough_id", sa.text("started_at DESC")),
     sa.Index(
         "idx_chapter_runs_owner", "user_id", "character_uid", sa.text("started_at DESC")
     ),

@@ -44,7 +44,7 @@
     다음 챕터 run이 `carryover_from_run_id` 계보로 이어받으면 dialogue·assessor·final 세
     프롬프트 모두에 `PAST_CHAPTER_START/END` 블록으로 원문이 통째로 들어간다(요약·길이 제한
     없음). 세션 커맨드(`POST /v1/me/characters/{c}/chapters/{ch}/session`)는
-    `carryoverFromRunId` 없이도 진행 중 playthrough의 직전 PASS run을 자동 predecessor로
+    `carryoverFromRunId` 없이도 이 소유자의 선행 PASS run 들을 자동 predecessor로
     저장하므로 워커·재기동에서도 유지된다. 유일한 예외는 레거시 `POST /v1/runs`를
     `carryoverFromRunId` 없이 부르는 경우 — 생성 시점엔 archive를 채우지만
     `carryover_from_run_id=NULL`로 저장돼 생성 워커·assessment 워커·재기동 rehydration에서
@@ -70,7 +70,7 @@
 17. 박세라는 4번째 챕터로 **영상통화** `PARK_SERA_VIDEO_CALL`을 갖는다 — `mode=FREE_CHAT`,
     턴 예산·게이트·정산·assessment가 전부 값 부재(`turnLimit`/`gate`/`assessment`
     `null`)로 동작하고 런타임에 mode 분기를 넣지 않는다. 통화는 그 캐릭터의 **가장 최근
-    COMPLETED playthrough**에서만 열리고 늘 새 run이며(재개 없음), `/end`로 사용자가 직접
+    run**의 계보에 이어 붙어 열리고 늘 새 run이며(재개 없음), `/end`로 사용자가 직접
     끊거나 다음 접속이 못 받은 통화를 자동으로 닫는다. 배경은 CLUB/HOTEL_CAFE/
     HOTEL_LOUNGE 3종 중 하나를 pin한다.
 
@@ -105,7 +105,7 @@ publish`로 반영한다(ACTIVE quest selection entry가 필요 없는 kind — 
 
 ```text
 POST /v1/runs
-  → 새 playthrough는 current release, 기존 ACTIVE playthrough는 고정 release 선택
+  → 릴리스는 조상에서 물려받고, 조상이 없으면 current head
   → UID membership에서 세 Aggregate version ID 확정
   → run_content_snapshots에 같은 release membership으로 저장
   → 이후 rehydration은 snapshot version PK만 읽는다
@@ -460,6 +460,11 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
     없는 통화 run이 옛 release로 완주한 playthrough 위에서 현재 release로 열리는 것을
     허용한다(release 일치는 게이트 챕터에서만 애플리케이션 규칙으로 남는다, §9-16 순서:
     migrate → publish → serve)
+- `migrations/versions/0005_release_playthrough_writes.py`
+  - 회차 은퇴의 expand 단계. 위 FK 와 회차 축 인덱스를 지우고 컬럼을 nullable 로 푼다.
+    회차는 제품 상태라 api-svc 가 갖고(ADR-0017) 엔진에는 run 과 `carryover_from_run_id`
+    사슬만 남는다. 컬럼과 표 삭제는 코드가 그것을 쓰지 않는 릴리스가 한 번 돈 뒤 다음
+    마이그레이션이 한다
 - `src/relationship_quest_chat/adapters/http/service.py`의 `list_characters()`,
   `src/relationship_quest_chat/adapters/http/app.py`의 `GET /v1/characters`,
   `apps/poc-web/src/api/catalog.ts`
@@ -901,7 +906,7 @@ legacy-r4 해시·PromptIR golden·Langfuse mirror byte 테스트 전부 불변 
 15. evaluator를 **같은 이름으로 다시 만들면 돌아가던 rule이 새 버전으로 자동 이동한다.** 옛
     버전에 rule을 pin할 수 없으므로 A/B는 이름을 나눠서(`-v1`/`-v2`) 한다.
 16. **콘텐츠 릴리스는 migrate → publish → serve 순서다.** `alembic upgrade head`로
-    `0001_initial_schema` baseline과 그 위 head `0004_run_owner_columns`를 적용하고 Aggregate release를 publish/verify한 뒤 API와 worker를
+    `0001_initial_schema` baseline과 그 위 head `0005_release_playthrough_writes`를 적용하고 Aggregate release를 publish/verify한 뒤 API와 worker를
     시작한다. 기존 DB는 in-place upgrade가 아니라 reset 대상이며 실제 reset·최초 publish는
     환경 확인과 별도 승인이 필요하다. 새 release는 카탈로그와 이후 새 run에만 적용되고 진행 중
     run은 `runtime.run_content_snapshots`의 version ID를 계속 쓴다.

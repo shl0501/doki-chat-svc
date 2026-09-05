@@ -27,7 +27,7 @@ pg_restore --dbname "$RQC_RESTORE_DATABASE_URL" --exit-on-error --no-owner --no-
 
 ## 현재 baseline과 backup 호환성
 
-현재 image는 squashed Alembic baseline `0001_initial_schema`와 그 위 head `0004_run_owner_columns`만 지원한다. 번호별 legacy
+현재 image는 squashed Alembic baseline `0001_initial_schema`와 그 위 head `0005_release_playthrough_writes`만 지원한다. 번호별 legacy
 migration을 현재 DB에 이어 적용하거나, 과거 backup의 Alembic revision row만 바꾸는 호환 경로는
 없다. 현재 복구 경로는 같은 Aggregate schema를 사용한 recovery point/PITR과 동일 image digest다.
 그보다 오래된 backup이 필요하면 current image에 연결하지 말고 별도의 historical system으로
@@ -54,7 +54,7 @@ migration을 현재 DB에 이어 적용하거나, 과거 backup의 Alembic revis
 content pin을 해석할 수 없을 수 있으므로 image digest와 DB recovery point를 한 배포 기록에 보관한다.
 
 자동 로컬 실증은 다음 명령이다. 새 `rqc_restore` DB를 만들고 image의 Alembic
-`0004_run_owner_columns` head(baseline `0001_initial_schema`), immutable Aggregate version과 release membership/head, runtime 핵심
+`0005_release_playthrough_writes` head(baseline `0001_initial_schema`), immutable Aggregate version과 release membership/head, runtime 핵심
 table count를 확인한다. 복원 DB를 대상으로 content `verify`를 실행하고, 모든 open run이 완전한
 `runtime.run_content_snapshots`를 갖는지 검사한다. source/restore snapshot의 canonical SHA-256
 fingerprint를 비교하고 `open_runs_without_snapshot=0`일 때만 성공한다. 마지막에는 전용 Compose

@@ -71,9 +71,6 @@ class _RaisingStore:
     def character_journey(self, character_id: str, *, user_id: str):
         raise self.exc
 
-    def carryover_options(self, *args, **kwargs):
-        raise self.exc
-
     def resume_or_create_session(self, *args, **kwargs):
         raise self.exc
 
@@ -262,16 +259,15 @@ def test_missing_chapter_has_a_distinct_not_found_code(monkeypatch) -> None:
     }
 
 
-def test_carryover_keeps_the_journey_specific_chapter_mismatch_code(monkeypatch) -> None:
+def test_session_keeps_the_journey_specific_chapter_mismatch_code(monkeypatch) -> None:
     response = _client(
         monkeypatch,
         ChapterNotInCharacter("chapter is not bound by selected character"),
-    ).get(
-        "/v1/carryover-options",
-        params={
-            "characterUid": "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
-            "chapterUid": "4a0d2292-c644-42ad-852f-97a892854fdd",
-        },
+    ).post(
+        "/v1/me/characters/c6fca6ba-406f-4ec2-a3dd-9677f7215dfe"
+        "/chapters/4a0d2292-c644-42ad-852f-97a892854fdd/session",
+        headers={"Idempotency-Key": "key-1"},
+        json={},
     )
 
     assert response.status_code == 400

@@ -44,9 +44,11 @@ def test_create_allows_chapter_one_with_no_history() -> None:
     assert run["chapter"]["status"] == "ACTIVE"
 
 
-def test_create_joins_canonical_playthrough_once_unlocked() -> None:
+def test_create_without_carryover_reassembles_the_owners_passed_predecessors() -> None:
+    """조상을 지정하지 않은 재시도도 기억을 이어받는다 — 회차가 사라진 뒤의 유일한 규칙이다."""
+
     store = _store_for_ch1_pass()
-    ch1 = _pass_ch1_run(store)
+    _pass_ch1_run(store)
 
     ch2 = store.create(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH2_UID)
 
@@ -54,7 +56,6 @@ def test_create_joins_canonical_playthrough_once_unlocked() -> None:
     assert [archive.chapter_uid for archive in rec.prior_archives] == [
         ACTIVE_CH1_UID
     ]
-    assert rec.quest_session_id == store._runs[ch1["runId"]].quest_session_id
     assert rec.carryover_from_run_id is None
 
 

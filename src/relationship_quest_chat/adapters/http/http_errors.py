@@ -22,7 +22,6 @@ from relationship_quest_chat.adapters.http.draft_stream import DraftStreamUnavai
 from relationship_quest_chat.application.errors import (
     AssessmentBacklog,
     AssessmentBarrierTimeout,
-    BadCursor,
     BadRequest,
     CatalogUnresolvable,
     ChapterNotActive,
@@ -37,7 +36,6 @@ from relationship_quest_chat.application.errors import (
     IdempotencyKeyReused,
     InvalidPagination,
     OpeningWindowClosed,
-    PlaythroughNotFound,
     ProviderUnconfigured,
     RunNotFound,
     RuntimeUseCaseError,
@@ -209,17 +207,6 @@ HTTP_EXCEPTION_TABLE: tuple[tuple[type[BaseException], HttpMapping], ...] = (
         ),
     ),
     (
-        PlaythroughNotFound,
-        HttpMapping(
-            404,
-            _static(
-                "PLAYTHROUGH_NOT_FOUND",
-                retryable=False,
-                message="playthrough not found",
-            ),
-        ),
-    ),
-    (
         ChapterNotActive,
         HttpMapping(
             409,
@@ -352,10 +339,6 @@ HTTP_EXCEPTION_TABLE: tuple[tuple[type[BaseException], HttpMapping], ...] = (
     (
         ContentSourceError,
         HttpMapping(500, _static("CATALOG_UNRESOLVABLE", retryable=False)),
-    ),
-    (
-        BadCursor,
-        HttpMapping(400, _static("BAD_CURSOR", retryable=False)),
     ),
     (
         InvalidPagination,

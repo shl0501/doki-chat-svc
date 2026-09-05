@@ -376,7 +376,7 @@ def test_carryover_after_head_change_keeps_active_playthrough_release() -> None:
         carryover_from_run_id=first["runId"],
     )
 
-    assert second["debug"]["questSessionId"] == first["debug"]["questSessionId"]
+    assert second["debug"]["carryover"]["fromRunId"] == first["runId"]
     assert factory.make_calls[-1]["content"].ref.release_id == "release-a"
     assert (
         factory.make_calls[-1]["content"].chapter.prompt_bundle.dialogue.prompt_version
@@ -384,7 +384,14 @@ def test_carryover_after_head_change_keeps_active_playthrough_release() -> None:
     )
 
 
-def test_carryover_rejects_predecessor_from_a_different_release_before_pipeline() -> None:
+def test_carryover_inherits_the_predecessors_release() -> None:
+    """조상의 릴리스가 곧 이 run 의 릴리스다.
+
+    예전에는 회차(playthrough)가 릴리스를 pin 했고, 조상이 그와 다르면 거절했다. 회차가
+    사라지면서 pin 할 곳이 조상뿐이 되었으므로 "다르다"는 상태가 성립하지 않는다 —
+    거절 대신 물려받는다.
+    """
+
     compiled = AggregateCompiler(REPO / "data").compile(
         load_data_tree(REPO / "data"), GenerationModelConfigSelection.defaults()
     )
@@ -418,19 +425,17 @@ def test_carryover_rejects_predecessor_from_a_different_release_before_pipeline(
         release_id="release-b",
     )
     services.ctx.runs.clear()
-    pipeline_calls_before_carryover = len(factory.make_calls)
 
-    with pytest.raises(
-        RuntimeUseCaseError,
-        match="carryover run content release differs from active playthrough",
-    ):
-        services.journey.create(
-            character_uid=ACTIVE_CHARACTER_UID,
-            chapter_uid=ACTIVE_CH2_UID,
-            carryover_from_run_id=first["runId"],
-        )
+    second = services.journey.create(
+        character_uid=ACTIVE_CHARACTER_UID,
+        chapter_uid=ACTIVE_CH2_UID,
+        carryover_from_run_id=first["runId"],
+    )
 
-    assert len(factory.make_calls) == pipeline_calls_before_carryover
+    assert factory.make_calls[-1]["content"].ref.release_id == "release-b"
+    assert (
+        services.ctx.runs[second["runId"]].content.ref.release_id == "release-b"
+    )
 
 
 def test_turn_replay_returns_stored_dialogue_without_new_turn() -> None:

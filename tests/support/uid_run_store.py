@@ -101,7 +101,6 @@ class UidRunStore(RunStore):
             chapter_uid=chapter_uid,
             meeting_context=meeting_context,
             carryover_from_run_id=carryover_from_run_id,
-            playthrough_id=playthrough_id,
             run_id=run_id,
             user_id=user_id,
             voice_set=voice_set,

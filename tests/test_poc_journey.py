@@ -256,7 +256,6 @@ def test_fail_retries_in_same_playthrough_with_a_new_run() -> None:
     assert before_retry["chapters"][0]["status"] == "FAILED"
     assert before_retry["chapters"][0]["latestOutcome"] == "FAIL"
     assert retried["runId"] != first["runId"]
-    assert retried["debug"]["questSessionId"] == first["debug"]["questSessionId"]
 
 
 def test_pass_is_sticky_and_unlocks_the_next_chapter() -> None:

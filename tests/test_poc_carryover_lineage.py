@@ -101,7 +101,7 @@ def test_second_open_run_for_same_user_character_is_rejected() -> None:
     run_a = store.create(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID)
     with pytest.raises(ValueError, match="open run"):
         store.create(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID)
-    assert run_a["debug"]["questSessionId"]
+    assert run_a["runId"]
 
 
 def test_ch1_pass_records_archive() -> None:
@@ -130,7 +130,7 @@ def test_ch2_create_with_carryover_inherits_lineage() -> None:
     )
 
     ch2_rec = store._runs[ch2["runId"]]
-    assert ch2_rec.quest_session_id == store._runs[ch1_run_id].quest_session_id
+    assert ch2_rec.carryover_from_run_id == ch1_run_id
     assert ch2_rec.prior_archives == (ch1_archive,)
     assert ch2["debug"]["carryover"] == {
         "fromRunId": ch1_run_id,
@@ -179,7 +179,7 @@ def test_carryover_rejects_and_hides_a_different_characters_pass_run() -> None:
     han_final = _pass_ch1_run(store)
     han_run_id = han_final["runId"]
 
-    with pytest.raises(ValueError, match="active playthrough not found"):
+    with pytest.raises(ValueError, match="different characterUid"):
         store.create(
             character_uid=OTHER_ACTIVE_CHARACTER_UID,
             chapter_uid=OTHER_ACTIVE_CH2_UID,
@@ -206,7 +206,6 @@ def test_carryover_options_lists_eligible_and_reasons() -> None:
         chapter_key=chapter_content(
             ACTIVE_CHARACTER_UID, ACTIVE_CH1_UID
         ).definition.chapter_key,
-        quest_session_id="quest_fabricated_in_progress",
         snapshot=None,
         pipeline=None,
         persona=store._pipeline_factory.persona,
@@ -223,7 +222,6 @@ def test_carryover_options_lists_eligible_and_reasons() -> None:
         chapter_key=chapter_content(
             ACTIVE_CHARACTER_UID, ACTIVE_CH2_UID
         ).definition.chapter_key,
-        quest_session_id="quest_fabricated",
         snapshot=None,  # unused by carryover resolution
         pipeline=None,  # unused by carryover resolution
         persona=store._pipeline_factory.persona,

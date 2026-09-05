@@ -143,7 +143,6 @@ class RunHandle:
             character_uid=persisted.character_uid,
             chapter_uid=persisted.chapter_uid,
             chapter_key=chapter.definition.chapter_key,
-            quest_session_id=persisted.quest_session_id,
             snapshot=persisted.snapshot,
             pipeline=self.pipeline_for(
                 content=content,

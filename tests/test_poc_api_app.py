@@ -582,38 +582,6 @@ def test_create_run_without_carryover_field_defaults_to_none(monkeypatch) -> Non
     assert store.create_calls[0]["carryover_from_run_id"] is None
 
 
-def test_carryover_options_returns_store_payload(monkeypatch) -> None:
-    client, store = _client_with_stub_store(monkeypatch)
-
-    response = client.get(
-        "/v1/carryover-options",
-        params={"characterUid": str(CHARACTER_UID), "chapterUid": str(CHAPTER_UID)},
-    )
-
-    assert response.status_code == 200
-    assert response.json() == {
-        "chapterUid": str(CHAPTER_UID),
-        "options": [],
-        "ineligible": [],
-    }
-    assert store.carryover_calls == [(CHARACTER_UID, CHAPTER_UID)]
-
-
-def test_carryover_options_passes_explicit_character_uid(monkeypatch) -> None:
-    client, store = _client_with_stub_store(monkeypatch)
-
-    response = client.get(
-        "/v1/carryover-options",
-        params={
-            "characterUid": str(OTHER_CHARACTER_UID),
-            "chapterUid": str(OTHER_CHAPTER_UID),
-        },
-    )
-
-    assert response.status_code == 200
-    assert store.carryover_calls == [(OTHER_CHARACTER_UID, OTHER_CHAPTER_UID)]
-
-
 def test_create_run_missing_provider_key_maps_to_503(monkeypatch) -> None:
     """`_LazyPipelineFactory._ensure()` -> `EnvRoleClientFactory.clients_for()`
     raises `ProviderUnconfigured` naming the missing `apiKeyEnv` variable when it
@@ -640,28 +608,12 @@ def test_create_run_missing_provider_key_maps_to_503(monkeypatch) -> None:
     }
 
 
-def test_carryover_options_unknown_chapter_is_400(monkeypatch) -> None:
-    client, _store = _client_with_stub_store(monkeypatch)
-
-    response = client.get(
-        "/v1/carryover-options",
-        params={"characterUid": str(CHARACTER_UID), "chapterUid": str(BAD_CHAPTER_UID)},
-    )
-
-    assert response.status_code == 400
-    assert response.json()["detail"]["error"]["code"] == "CHAPTER_NOT_IN_CHARACTER"
-
-
 def test_uid_routes_validate_and_deliver_uuid_objects(monkeypatch) -> None:
     client, store = _client_with_stub_store(monkeypatch)
 
     catalog = client.get(f"/v1/characters/{CHARACTER_UID}")
     slug_catalog = client.get("/v1/characters/han-seoyun")
     slug_journey = client.get("/v1/me/characters/han-seoyun/journey")
-    slug_query = client.get(
-        "/v1/carryover-options",
-        params={"characterUid": "han-seoyun", "chapterUid": str(CHAPTER_UID)},
-    )
     slug_body = client.post(
         "/v1/runs",
         json={"characterUid": "han-seoyun", "chapterUid": str(CHAPTER_UID)},
@@ -672,7 +624,6 @@ def test_uid_routes_validate_and_deliver_uuid_objects(monkeypatch) -> None:
     assert {
         slug_catalog.status_code,
         slug_journey.status_code,
-        slug_query.status_code,
         slug_body.status_code,
     } == {422}
 
@@ -714,29 +665,6 @@ def test_chapter_uid_session_path_rejects_noncanonical_uuid_text(
 
     assert response.status_code == 422
     assert store.session_calls == []
-
-
-@pytest.mark.parametrize(
-    ("field", "malformed"),
-    (
-        *(('characterUid', value) for value in NON_CANONICAL_CHARACTER_TEXTS),
-        *(("chapterUid", value) for value in NON_CANONICAL_CHAPTER_TEXTS),
-    ),
-)
-def test_carryover_query_rejects_noncanonical_uuid_text(
-    monkeypatch, field: str, malformed: str
-) -> None:
-    client, store = _client_with_stub_store(monkeypatch)
-    params = {
-        "characterUid": CANONICAL_CHARACTER_TEXT,
-        "chapterUid": CANONICAL_CHAPTER_TEXT,
-    }
-    params[field] = malformed
-
-    response = client.get("/v1/carryover-options", params=params)
-
-    assert response.status_code == 422
-    assert store.carryover_calls == []
 
 
 @pytest.mark.parametrize(

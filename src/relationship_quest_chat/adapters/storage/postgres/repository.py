@@ -62,7 +62,6 @@ from relationship_quest_chat.domain.turn_output import (
 )
 from relationship_quest_chat.ports.chapter_run_repository import (
     MAX_PENDING_ASSESSMENTS,
-    ActivePlaythroughExists,
     AssessmentBacklog,
     AssessmentJob,
     ChapterRepositoryError,
@@ -74,7 +73,6 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     OpeningWindowClosed,
     OpenRunExists,
     PersistedRun,
-    PlaythroughSummary,
     StaleAssessmentClaim,
     StaleGenerationClaim,
     TurnSuperseded,
@@ -101,7 +99,6 @@ JOB_FAILED = "FAILED"
 
 # 부분 유니크 인덱스 이름 — 이 위반만 `OpenRunExists`고 나머지는 일반 실패다.
 OPEN_RUN_CONSTRAINT = "uq_chapter_runs_open"
-ACTIVE_PLAYTHROUGH_CONSTRAINT = "uq_quest_playthroughs_active"
 _CLAIM_GENERATION_SQL = sa.text(
     """
     UPDATE runtime.generation_jobs
@@ -329,17 +326,12 @@ class PostgresChapterRunRepository:
             bundle_assessment.prompt_version if bundle_assessment is not None else None
         )
         rows = snapshot_to_rows(initial_snapshot)
-        # 저장소가 보는 판별자는 **부재값** 하나다: gate table이 없으면 게이트도 정산도
-        # 없는 run(자유 통화)이므로 이미 완주한 playthrough에도 붙는다. `mode`는 읽지 않는다.
-        gated = initial_snapshot.contract.gate_table is not None
 
         with self._engine.begin() as conn:
-            self._ensure_playthrough(conn, new_run, gated=gated)
             try:
                 conn.execute(
                     sa.insert(schema.chapter_runs).values(
                         id=new_run.run_id,
-                        playthrough_id=new_run.quest_session_id,
                         user_id=new_run.user_id,
                         character_uid=new_run.character_uid,
                         chapter_uid=new_run.chapter_uid,
@@ -418,76 +410,6 @@ class PostgresChapterRunRepository:
                 f"run content is not an exact release selection: {new_run.run_id}"
             )
 
-    @staticmethod
-    def _ensure_playthrough(conn: sa.Connection, new_run: NewRun, *, gated: bool) -> None:
-        """in-memory adapter의 `create_run` elif 사슬과 같은 규칙 — 함께 바꾼다."""
-
-        if new_run.new_quest_session:
-            try:
-                conn.execute(
-                    sa.insert(schema.quest_playthroughs).values(
-                        id=new_run.quest_session_id,
-                        user_id=new_run.user_id,
-                        character_uid=new_run.character_uid,
-                        content_release_id=new_run.content.ref.release_id,
-                    )
-                )
-            except IntegrityError as error:
-                if _constraint_name(error) == ACTIVE_PLAYTHROUGH_CONSTRAINT:
-                    raise ActivePlaythroughExists(
-                        "user already has an active playthrough for character: "
-                        f"{new_run.character_uid}"
-                    ) from error
-                raise ChapterRepositoryError(
-                    f"playthrough already exists: {new_run.quest_session_id}"
-                ) from error
-            return
-
-        owner = conn.execute(
-            sa.select(
-                schema.quest_playthroughs.c.user_id,
-                schema.quest_playthroughs.c.character_uid,
-                schema.quest_playthroughs.c.content_release_id,
-                schema.quest_playthroughs.c.status,
-            ).where(schema.quest_playthroughs.c.id == new_run.quest_session_id)
-        ).one_or_none()
-        if owner is None:
-            raise ChapterRepositoryError(f"unknown playthrough: {new_run.quest_session_id}")
-        if gated:
-            if tuple(owner[:3]) != (
-                new_run.user_id,
-                new_run.character_uid,
-                new_run.content.ref.release_id,
-            ):
-                raise ChapterRepositoryError(
-                    "playthrough belongs to another owner, character, or release"
-                )
-            if owner.status != "ACTIVE":
-                raise ChapterRepositoryError(
-                    f"playthrough is not active: {new_run.quest_session_id}"
-                )
-            return
-        # gate 없는 run은 소유자(user, character)만 맞으면 된다 — 옛 release로 완주한
-        # 사용자도 새 release의 통화 챕터를 열 수 있어야 하므로 release는 비교하지 않는다.
-        if tuple(owner[:2]) != (new_run.user_id, new_run.character_uid):
-            raise ChapterRepositoryError("playthrough belongs to another owner or character")
-        if owner.status not in {"ACTIVE", "COMPLETED"}:
-            raise ChapterRepositoryError(f"playthrough cannot host a free chat: {owner.status}")
-
-    def load_run(self, run_id: str, *, user_id: str | None = None) -> PersistedRun:
-        with self._engine.begin() as conn:
-            # Assessment projection updates the aggregate and public cursor in one
-            # transaction. Taking a shared aggregate-row lock prevents a multi-query
-            # rehydrate from observing the new cursor with the old aggregate (or the
-            # reverse) while that transaction commits.
-            conn.execute(
-                sa.select(schema.chapter_run_aggregate.c.run_id)
-                .where(schema.chapter_run_aggregate.c.run_id == run_id)
-                .with_for_update(read=True)
-            ).one_or_none()
-            header = self._header(conn, run_id, user_id=user_id)
-            return self._persisted(conn, header)
-
     def list_runs(self, *, user_id: str, character_uid: UUID) -> tuple[PersistedRun, ...]:
         _require_uuid(character_uid, "character_uid")
         with self._engine.begin() as conn:
@@ -497,182 +419,6 @@ class PostgresChapterRunRepository:
                 .where(schema.chapter_runs.c.character_uid == character_uid)
                 .order_by(schema.chapter_runs.c.started_at, schema.chapter_runs.c.id)
             ).all()
-            return tuple(self._persisted(conn, header) for header in headers)
-
-    def list_playthroughs(
-        self,
-        *,
-        user_id: str,
-        limit: int,
-        before=None,
-    ) -> tuple[PlaythroughSummary, ...]:
-        if not 1 <= limit <= 101:
-            raise ValueError("limit must be between 1 and 101")
-        playthroughs = schema.quest_playthroughs
-        runs = schema.chapter_runs
-        latest_run = (
-            sa.select(runs.c.id)
-            .where(runs.c.playthrough_id == playthroughs.c.id)
-            .order_by(runs.c.started_at.desc(), runs.c.id.desc())
-            .limit(1)
-            .scalar_subquery()
-        )
-        latest_chapter = (
-            sa.select(runs.c.chapter_uid)
-            .where(runs.c.playthrough_id == playthroughs.c.id)
-            .order_by(runs.c.started_at.desc(), runs.c.id.desc())
-            .limit(1)
-            .scalar_subquery()
-        )
-        run_count = (
-            sa.select(sa.func.count())
-            .select_from(runs)
-            .where(runs.c.playthrough_id == playthroughs.c.id)
-            .scalar_subquery()
-        )
-        query = (
-            sa.select(
-                playthroughs.c.id,
-                playthroughs.c.character_uid,
-                playthroughs.c.content_release_id,
-                playthroughs.c.status,
-                playthroughs.c.created_at,
-                playthroughs.c.last_activity_at,
-                playthroughs.c.completed_at,
-                run_count.label("run_count"),
-                latest_run.label("latest_run_id"),
-                latest_chapter.label("latest_chapter_uid"),
-            )
-            .where(playthroughs.c.user_id == user_id)
-            .order_by(playthroughs.c.last_activity_at.desc(), playthroughs.c.id.desc())
-            .limit(limit)
-        )
-        if before is not None:
-            query = query.where(
-                sa.tuple_(playthroughs.c.last_activity_at, playthroughs.c.id)
-                < sa.tuple_(before[0], before[1])
-            )
-        with self._engine.begin() as conn:
-            rows = conn.execute(query).all()
-        return tuple(
-            PlaythroughSummary(
-                playthrough_id=row.id,
-                character_uid=row.character_uid,
-                content_release_id=row.content_release_id,
-                status=row.status,
-                created_at=row.created_at,
-                last_activity_at=row.last_activity_at,
-                run_count=int(row.run_count),
-                latest_run_id=row.latest_run_id,
-                latest_chapter_uid=row.latest_chapter_uid,
-                completed_at=row.completed_at,
-            )
-            for row in rows
-        )
-
-    def find_active_playthrough(
-        self, *, user_id: str, character_uid: UUID
-    ) -> PlaythroughSummary | None:
-        return self._find_playthrough(
-            user_id=user_id,
-            character_uid=character_uid,
-            status="ACTIVE",
-        )
-
-    def find_latest_completed_playthrough(
-        self, *, user_id: str, character_uid: UUID
-    ) -> PlaythroughSummary | None:
-        return self._find_playthrough(
-            user_id=user_id,
-            character_uid=character_uid,
-            status="COMPLETED",
-        )
-
-    def _find_playthrough(
-        self, *, user_id: str, character_uid: UUID, status: str
-    ) -> PlaythroughSummary | None:
-        _require_uuid(character_uid, "character_uid")
-        playthroughs = schema.quest_playthroughs
-        runs = schema.chapter_runs
-        latest_run = (
-            sa.select(runs.c.id)
-            .where(runs.c.playthrough_id == playthroughs.c.id)
-            .order_by(runs.c.started_at.desc(), runs.c.id.desc())
-            .limit(1)
-            .scalar_subquery()
-        )
-        latest_chapter = (
-            sa.select(runs.c.chapter_uid)
-            .where(runs.c.playthrough_id == playthroughs.c.id)
-            .order_by(runs.c.started_at.desc(), runs.c.id.desc())
-            .limit(1)
-            .scalar_subquery()
-        )
-        run_count = (
-            sa.select(sa.func.count())
-            .select_from(runs)
-            .where(runs.c.playthrough_id == playthroughs.c.id)
-            .scalar_subquery()
-        )
-        query = (
-            sa.select(
-                playthroughs.c.id,
-                playthroughs.c.character_uid,
-                playthroughs.c.content_release_id,
-                playthroughs.c.status,
-                playthroughs.c.created_at,
-                playthroughs.c.last_activity_at,
-                playthroughs.c.completed_at,
-                run_count.label("run_count"),
-                latest_run.label("latest_run_id"),
-                latest_chapter.label("latest_chapter_uid"),
-            )
-            .where(
-                playthroughs.c.user_id == user_id,
-                playthroughs.c.character_uid == character_uid,
-                playthroughs.c.status == status,
-            )
-            .order_by(playthroughs.c.last_activity_at.desc(), playthroughs.c.id.desc())
-            .limit(1)
-        )
-        with self._engine.begin() as conn:
-            row = conn.execute(query).one_or_none()
-        if row is None:
-            return None
-        return PlaythroughSummary(
-            playthrough_id=row.id,
-            character_uid=row.character_uid,
-            content_release_id=row.content_release_id,
-            status=row.status,
-            created_at=row.created_at,
-            last_activity_at=row.last_activity_at,
-            run_count=int(row.run_count),
-            latest_run_id=row.latest_run_id,
-            latest_chapter_uid=row.latest_chapter_uid,
-            completed_at=row.completed_at,
-        )
-
-    def list_playthrough_runs(
-        self, *, playthrough_id: str, user_id: str
-    ) -> tuple[PersistedRun, ...]:
-        with self._engine.begin() as conn:
-            headers = conn.execute(
-                # 소유자는 run 이 직접 들고 있다(0004). playthrough 로 거르면 header 쿼리에
-                # 없는 표를 참조해 **교차 조인**이 된다 — SAWarning 이 그걸 알려 줬다.
-                self._header_query()
-                .where(schema.chapter_runs.c.user_id == user_id)
-                .where(schema.chapter_runs.c.playthrough_id == playthrough_id)
-                .order_by(schema.chapter_runs.c.started_at, schema.chapter_runs.c.id)
-            ).all()
-            if not headers:
-                exists = conn.execute(
-                    sa.select(schema.quest_playthroughs.c.id).where(
-                        schema.quest_playthroughs.c.id == playthrough_id,
-                        schema.quest_playthroughs.c.user_id == user_id,
-                    )
-                ).scalar_one_or_none()
-                if exists is None:
-                    raise UnknownRun(f"unknown playthrough: {playthrough_id}")
             return tuple(self._persisted(conn, header) for header in headers)
 
     def find_client_message_turn(self, run_id: str, client_message_id: str) -> int | None:
@@ -831,7 +577,6 @@ class PostgresChapterRunRepository:
             .where(schema.chapter_runs.c.id == run_id)
             .values(**{_CURSOR_RUN_FIELD: after_rows.run_fields[_CURSOR_RUN_FIELD]})
         )
-        self._touch_playthrough(conn, run_id)
 
     def begin_final(
         self,
@@ -881,24 +626,18 @@ class PostgresChapterRunRepository:
         before: ChapterSnapshot,
         after: ChapterSnapshot,
         client_message_id: str | None = None,
-        complete_playthrough: bool = False,
     ) -> int:
         """최종 대사 행 + objective 이벤트 + `COMPLETED`.
 
         FINAL 행은 이 차분에서 처음 생기므로 종단 턴의 멱등 키도 여기서 저장한다.
         """
 
-        if complete_playthrough and (
-            after.settlement is None or after.settlement.outcome.value != "PASS"
-        ):
-            raise ChapterRepositoryError("only a PASS completion may complete a playthrough")
         return self._transition(
             run_id,
             expected_state_version,
             before,
             after,
             client_message_id,
-            complete_playthrough=complete_playthrough,
         )
 
     # -- asynchronous turn output generation -----------------------------
@@ -1629,7 +1368,6 @@ class PostgresChapterRunRepository:
         )
         if updated.rowcount == 0:
             raise ConcurrentRunUpdate(f"state_version is not {expected_state_version}")
-        self._touch_playthrough(conn, run_id)
         return expected_state_version + 1
 
     def generation_job_for_run(self, run_id: str) -> GenerationJob | None:
@@ -2732,7 +2470,6 @@ class PostgresChapterRunRepository:
         return sa.select(
             runs.c.id.label("run_id"),
             runs.c.user_id,
-            runs.c.playthrough_id.label("quest_session_id"),
             runs.c.character_uid,
             runs.c.chapter_uid,
             runs.c.meeting_context,
@@ -2787,7 +2524,6 @@ class PostgresChapterRunRepository:
         return PersistedRun(
             run_id=header.run_id,
             user_id=header.user_id,
-            quest_session_id=header.quest_session_id,
             character_uid=header.character_uid,
             chapter_uid=header.chapter_uid,
             meeting_context=header.meeting_context,
@@ -2935,21 +2671,7 @@ class PostgresChapterRunRepository:
         )
         if updated.rowcount == 0:
             raise ConcurrentRunUpdate(f"state_version is not {expected_state_version}")
-        self._touch_playthrough(conn, run_id)
         return expected_state_version + 1
-
-    @staticmethod
-    def _touch_playthrough(conn: sa.Connection, run_id: str) -> None:
-        conn.execute(
-            sa.update(schema.quest_playthroughs)
-            .where(
-                schema.quest_playthroughs.c.id
-                == sa.select(schema.chapter_runs.c.playthrough_id)
-                .where(schema.chapter_runs.c.id == run_id)
-                .scalar_subquery()
-            )
-            .values(last_activity_at=sa.func.now())
-        )
 
     def _transition(
         self,
@@ -2958,8 +2680,6 @@ class PostgresChapterRunRepository:
         before: ChapterSnapshot,
         after: ChapterSnapshot,
         client_message_id: str | None = None,
-        *,
-        complete_playthrough: bool = False,
     ) -> int:
         before_rows = snapshot_to_rows(before)
         after_rows = snapshot_to_rows(after)
@@ -2984,31 +2704,7 @@ class PostgresChapterRunRepository:
             )
             # aggregate·커서는 `record_assessment`의 몫이다(포트 docstring의 쓰기 분할).
             self._insert_singletons(conn, run_id, before=before_rows, after=after_rows)
-            if complete_playthrough:
-                self._complete_playthrough(conn, run_id)
             return version
-
-    @staticmethod
-    def _complete_playthrough(conn: sa.Connection, run_id: str) -> None:
-        playthrough_id = (
-            sa.select(schema.chapter_runs.c.playthrough_id)
-            .where(schema.chapter_runs.c.id == run_id)
-            .scalar_subquery()
-        )
-        completed = conn.execute(
-            sa.update(schema.quest_playthroughs)
-            .where(
-                schema.quest_playthroughs.c.id == playthrough_id,
-                schema.quest_playthroughs.c.status == "ACTIVE",
-            )
-            .values(
-                status="COMPLETED",
-                completed_at=sa.func.now(),
-                last_activity_at=sa.func.now(),
-            )
-        )
-        if completed.rowcount != 1:
-            raise ChapterRepositoryError("playthrough is not active at completion")
 
     @staticmethod
     def _append(

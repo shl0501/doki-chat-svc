@@ -100,4 +100,4 @@ def completed_park_sera_playthrough(store: RunStore, user_id: str = "oauth-user"
     runs = store._app.handle._repository.list_runs(
         user_id=user_id, character_uid=PARK_SERA_CHARACTER_UID
     )
-    return runs[-1].quest_session_id
+    return runs[-1].run_id

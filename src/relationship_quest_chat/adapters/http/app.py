@@ -767,38 +767,6 @@ def create_run(body: CreateRunBody, x_user_id: str | None = Header(default=None)
 
 
 @app.get(
-    "/v1/carryover-options",
-    tags=["Journey"],
-    summary="이어하기 후보 조회",
-    description="사용자가 이어서 진행할 수 있는 챕터 실행 후보를 조회한다.",
-)
-def carryover_options(
-    chapterUid: CanonicalUUID,
-    characterUid: CanonicalUUID,
-    x_user_id: str | None = Header(default=None),
-) -> dict[str, Any]:
-    return _store.carryover_options(characterUid, chapterUid, user_id=_resolve_user(x_user_id))
-
-
-@app.get(
-    "/v1/me/playthroughs",
-    tags=["Journey"],
-    summary="플레이스루 기록 조회",
-    description="현재 사용자의 플레이스루 기록을 조회한다.",
-)
-def list_my_playthroughs(
-    limit: int = 20,
-    cursor: str | None = None,
-    x_user_id: str | None = Header(default=None),
-) -> dict[str, Any]:
-    return _store.playthrough_history(
-        user_id=_resolve_user(x_user_id),
-        limit=limit,
-        cursor=cursor,
-    )
-
-
-@app.get(
     "/v1/me/characters/{characterUid}/journey",
     tags=["Journey"],
     summary="캐릭터 진행 상태 조회",
@@ -840,22 +808,6 @@ def open_chapter_session(
         user_display_name=body.userDisplayName,
         opening_line=body.openingLine,
         background=body.background,
-    )
-
-
-@app.get(
-    "/v1/me/playthroughs/{playthrough_id}/runs",
-    tags=["Journey"],
-    summary="플레이스루 실행 기록 조회",
-    description="현재 사용자의 플레이스루에 속한 실행 기록을 조회한다.",
-)
-def list_my_playthrough_runs(
-    playthrough_id: str,
-    x_user_id: str | None = Header(default=None),
-) -> dict[str, Any]:
-    return _store.playthrough_runs(
-        playthrough_id,
-        user_id=_resolve_user(x_user_id),
     )
 
 

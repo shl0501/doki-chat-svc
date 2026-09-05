@@ -34,7 +34,7 @@ from relationship_quest_chat.admin.postgres_database import (
 )
 
 SYSTEM_DATABASES = frozenset({"postgres", "template0", "template1"})
-EXPECTED_MIGRATION_REVISION = "0004_run_owner_columns"
+EXPECTED_MIGRATION_REVISION = "0005_release_playthrough_writes"
 
 RUNTIME_SCHEMA = "runtime"
 CONTENT_SCHEMA = "content"

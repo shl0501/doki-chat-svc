@@ -178,7 +178,6 @@ class RunQuery:
                 "assessedThroughTurn": snap.assessed_through_turn,
                 "pendingAssessmentTurns": list(snap.pending_assessment_turns),
                 "contractChapterKey": snap.contract.chapter_key,
-                "questSessionId": rec.quest_session_id,
                 "carryover": carryover_debug,
             }
         return body

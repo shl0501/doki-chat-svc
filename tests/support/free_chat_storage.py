@@ -142,13 +142,11 @@ def _start(run_id: str, content: RunContentBundle):
 def new_run(
     repository,
     run_id: str,
-    playthrough_id: str,
     content: RunContentBundle,
     *,
     background: str | None = None,
     carryover_from_run_id: str | None = None,
     user_id: str = "u1",
-    new_quest_session: bool = False,
     meeting_context: str | None = None,
 ):
     """`content`가 고정한 챕터로 run 하나를 연다. 만들어진 초기 스냅샷을 돌려준다."""
@@ -158,8 +156,6 @@ def new_run(
         NewRun(
             run_id=run_id,
             user_id=user_id,
-            quest_session_id=playthrough_id,
-            new_quest_session=new_quest_session,
             character_uid=PARK_SERA_CHARACTER_UID,
             chapter_uid=content.chapter.chapter_uid,
             meeting_context=meeting_context,
@@ -172,25 +168,24 @@ def new_run(
     return snapshot
 
 
-def completed_playthrough(
+def passed_gate_run(
     repository,
     *,
     user_id: str = "u1",
     release_id: str | None = None,
     content: RunContentBundle | None = None,
-    playthrough_id: str = "pt_completed",
     run_id: str = "run_ch1_pass",
 ) -> str:
-    """PASS로 완주한 COMPLETED playthrough 하나를 만들고 그 id를 돌려준다.
+    """PASS로 완주한 게이트 run 하나를 만들고 그 run id를 돌려준다.
 
-    콘텐츠를 고르는 방법은 두 가지다.
+    통화가 이어 붙을 사슬의 앞칸이다. 콘텐츠를 고르는 방법은 두 가지다.
 
     - `content=`: 이 번들로 ch1 run을 연다. **실제로 발행된 다른 릴리스**를 쓰는 PG
       테스트가 이 경로를 쓴다(`_insert_content_snapshot`의 exact-selection이 통과해야 하므로
       ref를 손으로 조작할 수 없다).
     - `release_id=`: `AggregateVersionRef.release_id`만 갈아끼운다. typed aggregate는
-      그대로이므로 `validate_run_content_bundle`은 통과하고 playthrough만 그 릴리스에
-      고정된다 — 릴리스를 두 개 발행할 필요가 없는 in-memory 테스트용이다.
+      그대로이므로 `validate_run_content_bundle`은 통과한다 — 릴리스를 두 개 발행할 필요가
+      없는 in-memory 테스트용이다.
     """
 
     if content is None:
@@ -201,10 +196,8 @@ def completed_playthrough(
     snapshot = new_run(
         repository,
         run_id,
-        playthrough_id,
         content,
         user_id=user_id,
-        new_quest_session=True,
         meeting_context="CHANCE_ENCOUNTER",
     )
     runtime = ChapterRuntime()
@@ -250,6 +243,5 @@ def completed_playthrough(
         expected_state_version=version,
         before=before,
         after=snapshot,
-        complete_playthrough=True,
     )
-    return playthrough_id
+    return run_id

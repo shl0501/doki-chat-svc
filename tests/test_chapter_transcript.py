@@ -5,14 +5,10 @@ from uuid import UUID
 
 import pytest
 
-from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.application.chapter_runtime import (
-    ChapterRuntime,
     ChapterSnapshot,
 )
-from relationship_quest_chat.domain.assessment.models import TurnAssessment
 from relationship_quest_chat.domain.chapter.contract import (
-    ChapterContract,
     first_meeting_contract,
 )
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, ChapterStatus
@@ -25,19 +21,10 @@ from relationship_quest_chat.domain.chapter.transcript import (
 )
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.relationship.models import (
-    Direction,
-    ImpactProposal,
-    Magnitude,
     RelationshipAxis,
-    RelationshipState,
     Stage,
 )
-from relationship_quest_chat.domain.topic.models import (
-    TopicActivity,
-    TopicActor,
-    TopicEventCandidate,
-    TopicEventKind,
-)
+from tests.support.pass_snapshot import completed_pass_snapshot
 
 _POSITIVE_IMPACTS = (
     ("RESPECTFUL_CURIOSITY", RelationshipAxis.FAMILIARITY),
@@ -61,92 +48,8 @@ def _archive(snapshot: ChapterSnapshot) -> ChapterDialogueArchive:
     )
 
 
-def _completed_pass_snapshot(
-    contract: ChapterContract,
-    *,
-    run_id: str,
-) -> ChapterSnapshot:
-    runtime = ChapterRuntime()
-    initial_state = RelationshipState(stage=contract.entry_stage)
-    snapshot = runtime.start(
-        run_id,
-        contract=contract,
-        assets=load_chapter_assets(contract.chapter_key),
-        initial_state=initial_state,
-    )
-    turn_count = max(
-        contract.gate_table.min_positive_meaningful,
-        (
-            contract.gate_table.phase_gate.max_proposal_turn
-            if contract.gate_table.phase_gate is not None
-            else 0
-        ),
-    )
-    topic_kind = contract.gate_table.prerequisite_kind
-    for turn_no in range(1, turn_count + 1):
-        character_dialogue = (
-            "저는 뮤지컬을 좋아해요."
-            if topic_kind is TopicEventKind.PREFERENCE_DISCLOSED
-            else "당신과 있으면 마음이 편해요."
-            if topic_kind is TopicEventKind.AFFECTION_DISCLOSED
-            else "요즘 무너지는 날이 많아요."
-            if topic_kind is TopicEventKind.VULNERABILITY_DISCLOSED
-            else f"캐릭터 응답 {turn_no}"
-        )
-        if turn_no != 1:
-            character_dialogue = f"캐릭터 응답 {turn_no}"
-        snapshot = runtime.commit_dialogue(
-            snapshot,
-            user_message=f"사용자 발화 {turn_no}",
-            character_dialogue=character_dialogue,
-        )
-        reason_code, axis = _POSITIVE_IMPACTS[turn_no - 1]
-        topic_candidates = (
-            (
-                TopicEventCandidate(
-                    activity=TopicActivity.MUSICAL,
-                    kind=topic_kind,
-                    actor=TopicActor.CHARACTER,
-                    evidence=character_dialogue,
-                ),
-            )
-            if turn_no == 1
-            else ()
-        )
-        snapshot = runtime.submit_assessment(
-            snapshot,
-            turn_no=turn_no,
-            assessment=TurnAssessment(
-                impacts=(
-                    ImpactProposal(
-                        axis=axis,
-                        direction=Direction.UP,
-                        magnitude=Magnitude.SMALL,
-                        reason_code=reason_code,
-                        evidence=f"내부 assessment evidence {turn_no}",
-                    ),
-                ),
-                topic_event_candidates=topic_candidates,
-            ),
-        )
-
-    terminal_user_message = f"{contract.chapter_key} 마지막 사용자 제안"
-    snapshot = runtime.begin_final_proposal(
-        snapshot,
-        user_message=terminal_user_message,
-        evidence=terminal_user_message,
-    )
-    snapshot = runtime.settle(snapshot)
-    assert snapshot.settlement is not None
-    assert snapshot.settlement.outcome is ChapterOutcome.PASS
-    return runtime.complete(
-        snapshot,
-        final_character_dialogue=f"{contract.chapter_key} 마지막 캐릭터 응답",
-    )
-
-
 def test_successful_archive_preserves_committed_turns_and_terminal_pair_exactly() -> None:
-    snapshot = _completed_pass_snapshot(first_meeting_contract(), run_id="run-ch1")
+    snapshot = completed_pass_snapshot(first_meeting_contract(), run_id="run-ch1")
 
     archive = _archive(snapshot)
 
@@ -184,7 +87,7 @@ def test_successful_archive_preserves_committed_turns_and_terminal_pair_exactly(
 
 
 def test_successful_archive_contains_no_assessment_or_runtime_internals() -> None:
-    snapshot = _completed_pass_snapshot(first_meeting_contract(), run_id="run-clean")
+    snapshot = completed_pass_snapshot(first_meeting_contract(), run_id="run-clean")
 
     archive = _archive(snapshot)
 
@@ -216,7 +119,7 @@ def test_successful_archive_contains_no_assessment_or_runtime_internals() -> Non
 
 @pytest.mark.parametrize("status", [ChapterStatus.ACTIVE, ChapterStatus.ABANDONED])
 def test_archive_builder_rejects_non_completed_snapshot(status: ChapterStatus) -> None:
-    snapshot = _completed_pass_snapshot(first_meeting_contract(), run_id=f"run-{status}")
+    snapshot = completed_pass_snapshot(first_meeting_contract(), run_id=f"run-{status}")
 
     with pytest.raises(ChapterTranscriptViolation, match="COMPLETED"):
         _archive(replace(snapshot, status=status))
@@ -226,7 +129,7 @@ def test_archive_builder_rejects_a_failed_settlement() -> None:
     """FAIL is the only non-PASS outcome, and it never produces an archive."""
 
     outcome = ChapterOutcome.FAIL
-    snapshot = _completed_pass_snapshot(first_meeting_contract(), run_id=f"run-{outcome}")
+    snapshot = completed_pass_snapshot(first_meeting_contract(), run_id=f"run-{outcome}")
     assert snapshot.settlement is not None
     snapshot = replace(
         snapshot,
@@ -239,7 +142,7 @@ def test_archive_builder_rejects_a_failed_settlement() -> None:
 
 @pytest.mark.parametrize("missing", ["proposal", "dialogue"])
 def test_archive_builder_rejects_incomplete_terminal_pair(missing: str) -> None:
-    snapshot = _completed_pass_snapshot(first_meeting_contract(), run_id=f"run-{missing}")
+    snapshot = completed_pass_snapshot(first_meeting_contract(), run_id=f"run-{missing}")
     snapshot = replace(
         snapshot,
         final_proposal=None if missing == "proposal" else snapshot.final_proposal,
@@ -253,7 +156,7 @@ def test_archive_builder_rejects_incomplete_terminal_pair(missing: str) -> None:
 
 
 def test_archive_builder_rejects_settlement_target_stage_mismatch() -> None:
-    snapshot = _completed_pass_snapshot(first_meeting_contract(), run_id="run-stage")
+    snapshot = completed_pass_snapshot(first_meeting_contract(), run_id="run-stage")
     assert snapshot.settlement is not None
     snapshot = replace(
         snapshot,
@@ -271,7 +174,7 @@ def test_pass_archive_accepts_settlement_only_completion() -> None:
     손상이 아니라 정상 종결이므로, 아카이브는 실제로 오간 턴만 그대로 보존한다.
     """
 
-    snapshot = _completed_pass_snapshot(
+    snapshot = completed_pass_snapshot(
         first_meeting_contract(),
         run_id="run-settlement-only",
     )
@@ -293,7 +196,7 @@ def test_pass_archive_accepts_settlement_only_completion() -> None:
 def test_archive_builder_rejects_a_settlement_only_snapshot_without_dialogue() -> None:
     """종단 쌍도 평범한 턴도 없으면 남길 대화가 하나도 없다 — 손상이다."""
 
-    snapshot = _completed_pass_snapshot(first_meeting_contract(), run_id="run-empty")
+    snapshot = completed_pass_snapshot(first_meeting_contract(), run_id="run-empty")
     snapshot = replace(
         snapshot,
         dialogue_turns=(),
@@ -308,7 +211,7 @@ def test_archive_builder_rejects_a_settlement_only_snapshot_without_dialogue() -
 def test_settlement_only_archive_still_rejects_non_contiguous_turns() -> None:
     """종단 쌍이 없어도 턴 번호 불연속은 여전히 손상이다."""
 
-    snapshot = _completed_pass_snapshot(first_meeting_contract(), run_id="run-gap")
+    snapshot = completed_pass_snapshot(first_meeting_contract(), run_id="run-gap")
     snapshot = replace(
         snapshot,
         dialogue_turns=snapshot.dialogue_turns[1:],
@@ -323,7 +226,7 @@ def test_settlement_only_archive_still_rejects_non_contiguous_turns() -> None:
 def test_settlement_only_archive_still_rejects_target_stage_mismatch() -> None:
     """계약과 어긋난 정산 target stage는 종단 쌍 유무와 무관하게 손상이다."""
 
-    snapshot = _completed_pass_snapshot(first_meeting_contract(), run_id="run-so-stage")
+    snapshot = completed_pass_snapshot(first_meeting_contract(), run_id="run-so-stage")
     assert snapshot.settlement is not None
     snapshot = replace(
         snapshot,
