@@ -33,7 +33,7 @@ curl -fsS -X POST "$AUTHORING_ORIGIN/admin/v1/authoring/projects" \
 curl -fsS -X PUT "$AUTHORING_ORIGIN/admin/v1/authoring/projects/$PROJECT_ID/bundle" \
   -H "Authorization: Bearer $AUTHORING_TOKEN" \
   -H "X-Admin-Actor-Id: $AUTHOR_ACTOR" -H 'Content-Type: application/json' \
-  --data '{"expectedWorkspaceVersion":1,"documents":[{"documentType":"PERSONA","documentKey":"persona-example-v1","body":{"schemaVersion":"persona-v5","revision":"persona-example-v1"}}]}'
+  --data '{"expectedWorkspaceVersion":1,"documents":[{"documentType":"PERSONA","documentKey":"character","body":{"schemaVersion":"persona-v5","revision":"persona-example-v1"}}]}'
 
 curl -fsS -X POST "$AUTHORING_ORIGIN/admin/v1/authoring/projects/$PROJECT_ID/revisions" \
   -H "Authorization: Bearer $AUTHORING_TOKEN" \

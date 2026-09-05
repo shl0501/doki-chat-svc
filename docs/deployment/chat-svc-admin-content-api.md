@@ -26,14 +26,16 @@ ASGI entrypoint는 factory인 `app.main:create_app`이며 Uvicorn은 `--factory`
 
 ## 인증 경계
 
-모든 `/admin/v1/*` 호출은 다음을 사용한다.
+`/admin/v1/*` 보호 route는 다음 두 header를 사용한다.
 
 ```http
 Authorization: Bearer <trusted internal bearer>
 X-Admin-Actor-Id: <asserted actor>
-Idempotency-Key: <mutation-specific key>
-X-Request-Id: <optional correlation>
 ```
+
+Draft 생성/validate/evidence 생성·삭제/submit/approve/reject, promotion 생성과 platform-sync,
+principal role/status mutation은 추가로 필수 `Idempotency-Key`와 선택적 `X-Request-Id`를 사용한다.
+authoring project/document/bundle/revision route 및 promotion reconcile에는 이 mutation header가 없다.
 
 bearer는 actor와 암호학적으로 bind되지 않는다. private network의 trusted operator/service
 caller만 직접 호출한다. 서버는 매 요청 ACTIVE principal과 role을 DB에서 읽는다. OAuth/login 및
@@ -46,7 +48,10 @@ revoke/deactivate는 거부된다.
 
 ## Route와 immutable storage
 
-- `/admin/v1/authoring/projects` 및 document/bundle: `expectedWorkspaceVersion` CAS.
+- project 생성과 revision 생성에는 `Idempotency-Key`가 없다. 둘 다 CAS도 없다. 응답을 잃은 revision
+  POST는 idempotent retry가 아니므로 조회/diff로 결과를 먼저 확인한다.
+- document PUT/DELETE와 bundle PUT에는 `Idempotency-Key`가 없고 body의
+  `expectedWorkspaceVersion` CAS를 사용한다.
 - `/admin/v1/authoring/projects/{id}/revisions`: complete immutable snapshot/digest/scope.
 - `POST /admin/v1/drafts`: stored `authoringRevisionId` 전용 bridge. actual revision author만 호출하고
   URI/hash/Quest identity를 서버가 파생한다. arbitrary artifact input은 없다.
@@ -56,6 +61,7 @@ revoke/deactivate는 거부된다.
   `character_versions`, `chapter_versions`, `generation_profile_versions`, `release_characters`,
   `release_chapters`를 만들고 `content_release_head`를 CAS 전진.
 - `/admin/v1/promotions/{id}/reconcile|platform-sync`: publication recovery와 platform sync를 분리.
+  reconcile에는 `Idempotency-Key`가 없다. platform-sync에는 필수다.
 
 기존 run은 `run_content_snapshots`를 유지하고 새 run만 새 head를 pin한다. 기존 release/version을
 수정하지 않는다.

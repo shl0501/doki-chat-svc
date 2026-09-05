@@ -2366,6 +2366,39 @@ def test_authoring_onboarding_bundle_curl_contains_valid_json() -> None:
     payload = json.loads(match.group(1))
     assert isinstance(payload["documents"], list)
     assert payload["documents"]
+    persona = next(
+        document for document in payload["documents"] if document["documentType"] == "PERSONA"
+    )
+    assert persona["documentKey"] == "character"
+
+
+def test_chat_mirror_describes_operation_specific_idempotency_and_cas() -> None:
+    mirror = (REPO / "docs/deployment/chat-svc-admin-content-api.md").read_text(
+        encoding="utf-8"
+    )
+    assert "모든 `/admin/v1/*` 호출" not in mirror
+    for phrase in (
+        "project 생성과 revision 생성에는 `Idempotency-Key`가 없다",
+        "document PUT/DELETE와 bundle PUT",
+        "`expectedWorkspaceVersion` CAS",
+        "Draft 생성/validate/evidence 생성·삭제/submit/approve/reject",
+        "promotion 생성과 platform-sync",
+        "principal role/status mutation",
+        "reconcile에는 `Idempotency-Key`가 없다",
+    ):
+        assert phrase in mirror
+    assert "projects` 및 document/bundle: `expectedWorkspaceVersion` CAS" not in mirror
+
+
+def test_local_backoffice_docs_cover_first_owner_startup_order() -> None:
+    local = (REPO / "docs/runbooks/local-admin-api.md").read_text(encoding="utf-8")
+    for phrase in (
+        "RQC_ADMIN_BOOTSTRAP_OWNER_ID",
+        "principal table이 비어 있을 때만",
+        "OWNER role을 자동 복구하지 않는다",
+        "unset RQC_ADMIN_BOOTSTRAP_OWNER_ID",
+    ):
+        assert phrase in local
 
 
 def test_docker_docs_scope_direct_cutover_to_the_aggregate_baseline() -> None:

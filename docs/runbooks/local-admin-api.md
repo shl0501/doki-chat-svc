@@ -35,6 +35,13 @@ authoring, validation, evidence, review, promotion과 platform sync는 backoffic
 
 backoffice `chat-svc`에서:
 
+최초 실행은 다음 순서를 지킨다. 먼저 migration owner로 migration과 role grant를 적용하고
+`0004_authoring_workspace` fence를 확인한다. 이어 migration owner의 read-only query로
+`admin.principals`가 비었는지 확인한다. `principal table이 비어 있을 때만` 아래 bootstrap export를
+사용하고 factory를 시작한다. ACTIVE OWNER/binding/audit를 확인한 뒤
+`unset RQC_ADMIN_BOOTSTRAP_OWNER_ID`하고 재시작한다. OWNER는 AUTHOR 등을 포함하지 않으므로 각
+role을 별도 grant한다.
+
 ```bash
 export ADMIN_DATABASE_URL='postgresql+asyncpg://rqc_admin:<password>@127.0.0.1:<port>/<disposable_db>'
 export CONTENT_DATABASE_URL='postgresql+asyncpg://rqc_content:<password>@127.0.0.1:<port>/<disposable_db>'
@@ -42,8 +49,15 @@ export CONTENT_ENVIRONMENT=staging
 export API_SVC_BASE_URL='http://127.0.0.1:8000'
 export API_SVC_ADMIN_TOKEN='local-platform-admin-service-token'
 export JWT_SECRET='local-backoffice-bearer-at-least-32-characters'
+# 아래 한 줄은 admin.principals count가 0으로 확인된 최초 기동에만 설정한다.
+export RQC_ADMIN_BOOTSTRAP_OWNER_ID='local-bootstrap-owner'
 uv run uvicorn app.main:create_app --factory --host 127.0.0.1 --port 8081
 ```
+
+bootstrap setting 없이 빈 table을 시작하면 fail closed한다. 반대로 과거 principal이 하나라도 있으면
+다른 bootstrap ID가 새 OWNER를 만들거나 사라진 ACTIVE OWNER role을 자동 복구하지 않는다.
+ACTIVE OWNER가 없는 historical-principal 상태는 시작 설정으로 덮지 말고 승인된 DB/PITR 또는
+governance recovery로 복구한다.
 
 요청은 `POST /admin/v1/authoring/projects`로 시작한다. immutable revision을 만든 다음
 `POST /admin/v1/drafts`에 `{"authoringRevisionId":"..."}`만 보내 review 대상 Draft를 만든다.
