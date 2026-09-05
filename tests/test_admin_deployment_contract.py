@@ -431,7 +431,15 @@ def test_default_compose_smoke_runs_inline_without_generation_worker(tmp_path: P
         "elif '/v1/characters/' in url:\n"
         "    print('{\"chapters\":[{\"chapterUid\":\"22222222-2222-4222-8222-222222222222\"}]}')\n"
         "elif url.endswith('/session'):\n"
-        "    print('{\"runId\":\"run-1\"}')\n"
+        "    print('{\"runId\":\"run-1\",\"messages\":[{\"turnNo\":0,\"role\":\"character\",'\n"
+        "          '\"text\":\"hello there\"}]}')\n"
+        "elif url.endswith('/opening:stream'):\n"
+        "    # 저작 첫 마디 — accepted 없이 준비된 output_ready 한 프레임.\n"
+        "    print('id: 1\\nevent: output_ready\\n'\n"
+        "          'data: {\"generationJobId\":\"gen_0\",\"runId\":\"run-1\",'\n"
+        "          '\"turnNo\":0,\"attempt\":1,\"executionMode\":\"inline\",'\n"
+        "          '\"segments\":[{\"segmentId\":\"character-0\",\"text\":\"hello there\"}],'\n"
+        "          '\"source\":\"pinned\",\"audioRef\":\"characters/1/openings/stage-1.mp3\"}\\n')\n"
         "elif url.endswith('/messages:stream'):\n"
         "    if os.environ.get('RQC_FAKE_INVALID_TERMINAL') == '1':\n"
         "        print('event: output_ready\\ndata: {}\\n')\n"
@@ -488,6 +496,11 @@ def test_default_compose_smoke_runs_inline_without_generation_worker(tmp_path: P
     stream_call = stream_calls[0]
     assert stream_call[stream_call.index("--request") + 1] == "POST"
     assert "Accept: text/event-stream" in stream_call
+    # turn 0 도 같은 attached POST stream 으로 확인한다 — 세션 POST 직후, 일반 턴보다 먼저.
+    opening_calls = [call for call in calls if call[-1].endswith("/opening:stream")]
+    assert len(opening_calls) == 1
+    assert "Accept: text/event-stream" in opening_calls[0]
+    assert calls.index(opening_calls[0]) < calls.index(stream_call)
     assert not any(call[-1].endswith("/messages") for call in calls)
 
     invalid_environment = environment | {"RQC_FAKE_INVALID_TERMINAL": "1"}
