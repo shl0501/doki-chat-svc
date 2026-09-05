@@ -60,11 +60,29 @@ def _v13_frame():
     return parse_prompt_frame(revision, payload, "frame-digest")
 
 
+def _v12_frame():
+    revision = "split-frame-r5-v12"
+    payload = json.loads(
+        (PROJECT_ROOT / "data" / "prompt_frames" / f"{revision}.json").read_text(encoding="utf-8")
+    )
+    return parse_prompt_frame(revision, payload, "frame-digest")
+
+
 def _v3_compiler(content=_CH2_CONTENT):
     frame = _v13_frame()
     bundle = replace(
         content.prompt_bundle,
         writer_register="v3",
+        frame_revision=frame.revision,
+    )
+    return compiler_for_bundle(bundle, frame, chapter_definition=content.definition)
+
+
+def _v2_compiler(content=_CH2_CONTENT):
+    frame = _v12_frame()
+    bundle = replace(
+        content.prompt_bundle,
+        writer_register="v2",
         frame_revision=frame.revision,
     )
     return compiler_for_bundle(bundle, frame, chapter_definition=content.definition)
@@ -222,6 +240,65 @@ def test_v3_marks_current_history_state_and_reasserts_the_literal_profile_regist
     assert profile.addressee_stance in present_contract[present_contract.index(active_register) :]
 
 
+def test_v3_normal_turn_prioritizes_user_boundary_directness_and_history_owned_recall() -> None:
+    profile = _profile()
+    compiled = _v3_compiler().compile_dialogue(
+        persona=_persona(),
+        relationship_profile=profile,
+        prompt_input=DialoguePromptInput(
+            chapter_key=_CH2_CONTENT.contract.chapter_key,
+            scene_key=_CH2_CONTENT.contract.scene_key,
+            meeting_context=None,
+            history=(
+                ChatMessage(ChatRole.ASSISTANT, "실제 캐릭터 발화"),
+                ChatMessage(ChatRole.USER, "실제 사용자 발화"),
+            ),
+            current_user_message="현재 사용자 입력",
+            prior_chapter_transcripts=(_prior_archive(),),
+        ),
+        contract=_CH2_CONTENT.contract,
+        assets=_CH2_CONTENT.assets,
+        required_predecessors=(ACTIVE_CH1_UID,),
+    )
+
+    contract = _system_contract(compiled)
+    priority_start = contract.index("[CURRENT_RESPONSE_PRIORITY]")
+    active_register = contract.index(f"[ACTIVE_SPEECH_LEVEL: {profile.speech_level.value}]")
+
+    assert contract.index("[CURRENT_TURN]") < priority_start < active_register
+    priority = contract[priority_start:active_register]
+    assert all(term in priority for term in ("설득", "이유", "조건", "자기 진단", "결함 고백"))
+    assert "여러 반응 고리" in priority
+    assert all(term in priority for term in ("CURRENT_DIALOGUE_HISTORY", "user", "assistant"))
+    assert "persona" in priority
+
+
+def test_v13_normal_priorities_do_not_change_v2_dialogue_wire() -> None:
+    compiled = _v2_compiler().compile_dialogue(
+        persona=_persona(),
+        relationship_profile=_profile(),
+        prompt_input=DialoguePromptInput(
+            chapter_key=_CH2_CONTENT.contract.chapter_key,
+            scene_key=_CH2_CONTENT.contract.scene_key,
+            meeting_context=None,
+            history=(ChatMessage(ChatRole.USER, "기록된 사용자 발화"),),
+            current_user_message="현재 사용자 발화",
+            prior_chapter_transcripts=(_prior_archive(),),
+        ),
+        contract=_CH2_CONTENT.contract,
+        assets=_CH2_CONTENT.assets,
+        required_predecessors=(ACTIVE_CH1_UID,),
+    )
+
+    assert compiled.prompt_frame_revision == "split-frame-r5-v12"
+    assert "[CURRENT_RESPONSE_PRIORITY]" not in "\n".join(
+        message.content for message in compiled.messages
+    )
+    assert compiled.prompt_hash == (
+        "2b4b298526f9ee86439d14fb7e9b94ff925551f234d021ec826b198751ff1201"
+    )
+
+
 def test_v3_history_boundaries_survive_gemini_system_hoisting() -> None:
     history = (
         ChatMessage(ChatRole.USER, "현재 기록 사용자"),
@@ -346,6 +423,7 @@ def test_v3_final_keeps_the_engine_act_inside_the_same_actor_contract() -> None:
     system_contract = system_messages[0].content
     assert "requiredCharacterAct=ACCEPT" in system_contract
     assert "requiredCharacterAct는 반드시 ACCEPT" in system_contract
+    assert "[CURRENT_RESPONSE_PRIORITY]" not in system_contract
     active_register = f"[ACTIVE_SPEECH_LEVEL: {_profile().speech_level.value}]"
     assert system_contract.index(active_register) > system_contract.index("[WRITE_FINAL_TURN]")
     assert tuple(

@@ -108,3 +108,37 @@ Result: `45 passed in 0.25s`.
 Result: `156 passed in 0.62s`.
 
 Owned-file Ruff checks passed, and `git diff --check` exited 0. No provider call was made in this follow-up. The follow-up started from integration HEAD `83479c9b8e3e16cd111acc761109662b6c085da6`; the shared worktree advanced to content commit `db8c8ff0cf9575249e0249c1d008679ab658117c` while verification was running. These changes remain uncommitted pending the controller's commit window.
+
+
+## Final bounded normal-turn priority follow-up
+
+The compact and hybrid actor-view ablations were rejected after development comparison, so neither was promoted into serving code. The full v3 actor projection remains intact. This final source change starts from `e4ff0751b2bc60a4277b40ea87a9eaed6be84bbd` and changes only the unpublished v13 normal-turn instruction:
+
+- An explicit choice to leave, decline further explanation, or refuse physical contact is treated as a current-turn boundary. Characterful disappointment remains available, but persuasion, reason solicitation, and conditional acceptance do not.
+- An ordinary neutral or positive input receives a short direct response first. Reaction loops remain conditional on what the current input actually triggers, rather than becoming unsolicited self-diagnosis, defect confession, or a recital of several loops.
+- A request to recall what was just said is grounded in the actual `user` and `assistant` messages and topics in `CURRENT_DIALOGUE_HISTORY`. Persona, life material, and scene material cannot be rewritten as an already-shared topic or user action.
+
+The priority block is part of `normalTurnBlock`, immediately before the active speech-level reminder assembled by the v3 actor path. It is absent from the opening and final-turn blocks, so the engine-pinned final-act instruction retains its existing precedence and schema contract. No fixed dialogue example, synthetic history, keyword router, additional model call, compiler topology change, or content change was added. The v1/v2 path still uses its previous frames; a fixed v2 dialogue prompt hash covers this separation.
+
+TDD red evidence:
+
+- The new v3 contract test failed because `[CURRENT_RESPONSE_PRIORITY]` was absent from the normal actor contract.
+- The v2 regression first exposed and then recorded the existing baseline hash `2b4b298526f9ee86439d14fb7e9b94ff925551f234d021ec826b198751ff1201` before the v13 frame edit.
+
+Fresh verification after the frame edit:
+
+```text
+.venv/bin/pytest -q tests/test_actor_dialogue_prompting.py tests/test_prompt_frame.py
+```
+
+Result: `47 passed in 0.31s`.
+
+The official served-wire freezer changed exactly 15 active `dialogue` hashes. Assessment, final-dialogue, legacy repair, user-final-message, and inactive/free-chat entries remained unchanged. A second freezer run was byte-stable at fixture SHA-256 `a981cf609c1f52603bfadc24311284e3733f39e1a40ea21c082760f299c90918`.
+
+```text
+.venv/bin/pytest -q tests/test_actor_dialogue_prompting.py tests/test_prompt_frame.py tests/test_served_wire_snapshot.py
+```
+
+Result: `74 passed in 0.39s`.
+
+This is a focused prompt-contract fix based on development failures. The tests establish placement, path isolation, and wire reproducibility; they do not establish universal provider-response quality. No provider call was made in this follow-up.
