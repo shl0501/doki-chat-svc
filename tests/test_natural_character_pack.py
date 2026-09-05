@@ -230,7 +230,10 @@ def test_video_call_assets_allow_non_graphic_romance_without_broad_sexual_saniti
             text = _text(asset)
             assert "비노골적인 애정 표현과 장난은 가능" in text
             assert "성적인 맥락을 만들지 않는다" not in text
-            assert "상대가 어디에 있는지는 상대가 말한 것만 안다" in text or "상대가 있는 장소와 행동을 임의로 정하지 않는다" in text
+            assert (
+                "상대가 어디에 있는지는 상대가 말한 것만 안다" in text
+                or "상대가 있는 장소와 행동을 임의로 정하지 않는다" in text
+            )
 
 
 def test_video_call_profiles_are_lovers_free_chat_not_pre_confession_formulas() -> None:

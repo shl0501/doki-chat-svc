@@ -99,4 +99,8 @@ The baseline-development samples in `outputs/natural-dialogue-20260905/baseline-
 
 ## Scope notes
 
-No live provider calls, DB writes, agent spawning, or commits were performed for this task.
+No live provider calls, DB writes, or agent spawning were performed for this task. No commit was made until the explicit Task 2 commit window.
+
+## Gate r2 follow-up
+
+Full gate r2 reported a Ruff E501 line-length failure in `tests/test_natural_character_pack.py` at the video-call asset location assertion. The assertion was wrapped without changing semantics. This follow-up is based on `1b746dc` and is intentionally limited to the test line wrap plus this report note.
