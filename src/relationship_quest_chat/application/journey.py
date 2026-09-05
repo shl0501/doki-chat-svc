@@ -35,7 +35,6 @@ from relationship_quest_chat.application.run_support import (
     _session_run_id,
     close_without_settlement,
     lineage_chain,
-    opening_line_for,
 )
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome
 from relationship_quest_chat.domain.chapter.transcript import ChapterDialogueArchive
@@ -46,6 +45,30 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     OpenRunExists,
     UnknownRun,
 )
+
+
+def _authored_opening_text(content: RunContentBundle) -> str | None:
+    """첫 마디의 정본은 챕터 콘텐츠다. 저작된 것이 없으면 turn 0은 생성한다(None)."""
+
+    opening = content.chapter.definition.opening
+    return opening.text if opening is not None else None
+
+
+def _require_opening_source(content: RunContentBundle) -> None:
+    """run을 넣기 전에 turn 0을 낼 수 있는지 확인한다.
+
+    저작된 첫 마디가 있으면 그것으로 충분하다. 없으면 생성해야 하는데, 오프닝 블록의
+    정본은 두 곳이다 — 챕터 번들이 자기 것을 가지면 그것이 이기고, 없을 때만 공유
+    frame이 답한다(`split_writer.opening_turn_block`). 둘 다 없으면 이 챕터는 열 수 없다.
+    """
+
+    if content.chapter.definition.opening is not None:
+        return
+    if (
+        content.generation.prompt_frame.writer.opening_turn_block is None
+        and content.chapter.prompt_bundle.dialogue.opening_block is None
+    ):
+        raise SessionCreateFailed("generated opening prompt is unavailable")
 
 
 class JourneyService:
@@ -67,6 +90,8 @@ class JourneyService:
         # api라 여기서는 해석 없이 pin만 한다. None이면 음성 없는 run이다.
         voice_set: str | None = None,
         user_display_name: str | None = None,
+        # 폐기 예정. 첫 마디의 정본은 챕터 콘텐츠(`chapterDefinition.opening`)로 옮겼고
+        # 플랫폼이 보내는 값은 더 이상 읽지 않는다 — 플랫폼이 전송을 끊을 때까지만 받는다.
         opening_line: str | None = None,
         # 통화가 pin하는 배경. 게이트 없는 챕터에서만 받는다.
         background: str | None = None,
@@ -85,7 +110,6 @@ class JourneyService:
                 user_id=user_id,
                 voice_set=voice_set,
                 user_display_name=user_display_name,
-                opening_line=opening_line,
                 background=background,
             )
         if background is not None:
@@ -116,14 +140,7 @@ class JourneyService:
             release_id=selected_release_id,
         )
         chapter_content = content.chapter
-        # 오프닝 블록의 정본은 두 곳이다 — 챕터 번들이 자기 것을 가지면 그것이 이기고,
-        # 없을 때만 공유 frame이 답한다(`split_writer.opening_turn_block`). 사전 검사가
-        # frame만 보면 번들 오프닝만 가진 챕터를 컴파일도 해 보지 않고 거절하게 된다.
-        if self._handle._generated_session_opening_enabled and (
-            content.generation.prompt_frame.writer.opening_turn_block is None
-            and content.chapter.prompt_bundle.dialogue.opening_block is None
-        ):
-            raise SessionCreateFailed("generated opening prompt is unavailable")
+        _require_opening_source(content)
         assets = chapter_content.assets
         contract = chapter_content.contract
         initial_state = chapter_content.definition.initial_state
@@ -190,20 +207,12 @@ class JourneyService:
         )
 
         run_id = run_id or f"run_{uuid.uuid4().hex[:12]}"
-        # 플랫폼이 단계마다 다른 첫 마디를 정해 보낼 수 있다. 안 주면 예전처럼
-        # 챕터 공통 문구다 — 이 서비스는 어느 캐릭터의 몇 단계인지에 따른 연출을
-        # 알지 못하므로, 그 판단은 보내는 쪽이 한다.
-        opening = (
-            None
-            if self._handle._generated_session_opening_enabled
-            else (opening_line or opening_line_for(chapter_content.definition.chapter_key))
-        )
         snapshot = self._handle._runtime.start(
             run_id,
             contract=contract,
             initial_state=initial_state,
             assets=assets,
-            opening_dialogue=opening,
+            opening_dialogue=_authored_opening_text(content),
         )
         new_run = NewRun(
             run_id=run_id,
@@ -309,7 +318,6 @@ class JourneyService:
         user_id: str,
         voice_set: str | None,
         user_display_name: str | None,
-        opening_line: str | None,
         background: str | None,
     ) -> dict[str, Any]:
         """통화 한 통을 연다 — 언제나 **완주한** playthrough의 새 run이다.
@@ -336,14 +344,7 @@ class JourneyService:
         quest_session_id = completed.playthrough_id
         content = self._handle.current_content(character_uid, chapter_uid)
         chapter_content = content.chapter
-        # 오프닝 블록의 정본은 두 곳이다 — 챕터 번들이 자기 것을 가지면 그것이 이기고,
-        # 없을 때만 공유 frame이 답한다(`split_writer.opening_turn_block`). 사전 검사가
-        # frame만 보면 번들 오프닝만 가진 챕터를 컴파일도 해 보지 않고 거절하게 된다.
-        if self._handle._generated_session_opening_enabled and (
-            content.generation.prompt_frame.writer.opening_turn_block is None
-            and content.chapter.prompt_bundle.dialogue.opening_block is None
-        ):
-            raise SessionCreateFailed("generated opening prompt is unavailable")
+        _require_opening_source(content)
         try:
             assets = chapter_content.assets_for(background)
         except ValueError as exc:
@@ -387,17 +388,12 @@ class JourneyService:
             content=content, prior_archives=prior_archives, background=background
         )
         run_id = run_id or f"run_{uuid.uuid4().hex[:12]}"
-        opening = (
-            None
-            if self._handle._generated_session_opening_enabled
-            else (opening_line or opening_line_for(chapter_content.definition.chapter_key))
-        )
         snapshot = self._handle._runtime.start(
             run_id,
             contract=chapter_content.contract,
             initial_state=chapter_content.definition.initial_state,
             assets=assets,
-            opening_dialogue=opening,
+            opening_dialogue=_authored_opening_text(content),
         )
         new_run = NewRun(
             run_id=run_id,
@@ -682,7 +678,6 @@ class JourneyService:
                 user_id=user_id,
                 voice_set=voice_set,
                 user_display_name=user_display_name,
-                opening_line=opening_line,
                 background=background,
             )
         journey = self.character_journey(character_uid, user_id=user_id)
@@ -751,7 +746,6 @@ class JourneyService:
                 user_id=user_id,
                 voice_set=voice_set,
                 user_display_name=user_display_name,
-                opening_line=opening_line,
             )
         except (OpenRunExists, ChapterRepositoryError, ValueError) as exc:
             # Only turn a storage race into success when the exact requested chapter

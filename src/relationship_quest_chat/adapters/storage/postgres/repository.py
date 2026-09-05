@@ -1567,28 +1567,9 @@ class PostgresChapterRunRepository:
             return self._replay_opening_row(
                 conn, existing, execution_mode, tts_client_id, 0, retry=False
             )
-        self._insert_generation_event(
-            conn,
-            row,
-            "accepted",
-            {
-                "status": "GENERATING",
-                "attempt": 1,
-                "executionMode": execution_mode.value,
-            },
-        )
-        for seq, segment in enumerate(segments):
-            self._insert_generation_event(
-                conn,
-                row,
-                GenerationEventType.SENTENCE.value,
-                {
-                    "attempt": 1,
-                    "seq": seq,
-                    "segmentId": segment.segment_id,
-                    "text": segment.text,
-                },
-            )
+        # 저작된 첫 마디는 생성 시도가 없다 — GENERATING 을 거친 적 없는 턴에 `accepted`
+        # 를 지어내지 않는다. 준비된 턴은 `output_ready` 한 프레임이고, 그 프레임이
+        # 실행 모드와 음성 키까지 든다(플랫폼 중계가 identity 를 여기서 세운다).
         terminal = self._insert_generation_event(
             conn,
             row,
@@ -1596,8 +1577,10 @@ class PostgresChapterRunRepository:
             {
                 "attempt": 1,
                 "turnNo": 0,
+                "executionMode": execution_mode.value,
                 "segments": committed,
                 "source": OpeningSource.PINNED.value,
+                "audioRef": self._authored_opening_audio_ref(conn, run_id),
             },
         )
         return GenerationAttemptStart(
@@ -1605,6 +1588,20 @@ class PostgresChapterRunRepository:
             GenerationAttemptDisposition.READY_REPLAY,
             terminal=terminal,
         )
+
+    def _authored_opening_audio_ref(self, conn: sa.Connection, run_id: str) -> str | None:
+        """run 이 pin 한 챕터 콘텐츠의 첫 마디 음성 키. 릴리스 전에 열린 run 은 None 이다.
+
+        문장은 `chapter_runs.opening_dialogue` 가 정본이고(create 때 콘텐츠에서 pin),
+        음성 키는 같은 콘텐츠 스냅샷에서 읽는다 — 컬럼을 더하지 않는다.
+        """
+        header = conn.execute(
+            self._header_query().where(schema.chapter_runs.c.id == run_id)
+        ).one_or_none()
+        if header is None:
+            return None
+        opening = self._pinned_content(header).chapter.definition.opening
+        return opening.audio_ref if opening is not None else None
 
     def _cas_opening(
         self,

@@ -165,7 +165,11 @@ def _parse_sse_frames(body: str) -> list[dict[str, object]]:
 
 
 def _create_empty_opening_run(store: RunStore, run_id: str = "run_opening") -> None:
-    store._ctx.generated_session_opening_enabled = True
+    """저작 첫 마디를 지운 콘텐츠로 run 을 열어 turn 0 생성 경로를 강제한다."""
+    from tests.support.authored_opening import WithoutAuthoredOpening
+
+    if not isinstance(store._ctx.content_repository, WithoutAuthoredOpening):
+        store._ctx.content_repository = WithoutAuthoredOpening(store._ctx.content_repository)
     store.create(
         character_uid=ACTIVE_CHARACTER_UID,
         chapter_uid=ACTIVE_CH1_UID,
@@ -1478,7 +1482,6 @@ def test_opening_stream_inline_emits_turn_zero_generated_source(
         calls=_InlineCalls(),
         lease_seconds=30,
         provider_timeout_seconds=5,
-        generated_session_opening_enabled=True,
     )
     monkeypatch.setattr(app_module, "_inline_generation", service)
     monkeypatch.setattr(
@@ -1646,7 +1649,20 @@ def test_opening_stream_same_and_different_keys_replay_one_pinned_singleton(
     assert {items[-1]["data"]["generationJobId"] for items in frames} == {
         frames[0][-1]["data"]["generationJobId"]
     }
-    assert all(items[-1]["data"]["source"] == "pinned" for items in frames)
+    # 저작 첫 마디는 준비된 턴이다 — 매 요청이 `accepted` 없이 `output_ready` 하나로 끝난다.
+    assert all([frame["event"] for frame in items] == ["output_ready"] for items in frames)
+    authored = store._ctx.content_repository.run_content(
+        character_uid=OTHER_ACTIVE_CHARACTER_UID, chapter_uid=OTHER_ACTIVE_CH1_UID
+    ).chapter.definition.opening
+    for items in frames:
+        data = items[-1]["data"]
+        assert data["source"] == "pinned"
+        assert data["turnNo"] == 0
+        assert data["executionMode"] == "worker"
+        assert data["audioRef"] == authored.audio_ref
+        assert [segment["text"] for segment in data["segments"]] == [
+            segment.text for segment in character_text_segments(authored.text)
+        ]
     assert not hasattr(store._repository, "claim_presentation_jobs")
 
 

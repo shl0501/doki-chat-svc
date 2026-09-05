@@ -333,32 +333,6 @@ def test_text_only_beta_rejects_invalid_values(monkeypatch: pytest.MonkeyPatch) 
         RuntimeSettings.from_env()
 
 
-@pytest.mark.parametrize(
-    ("value", "expected"),
-    [(None, False), ("false", False), ("TRUE", True)],
-)
-def test_generated_session_opening_flag_is_explicit_and_defaults_off(
-    monkeypatch: pytest.MonkeyPatch,
-    value: str | None,
-    expected: bool,
-) -> None:
-    if value is None:
-        monkeypatch.delenv("RQC_GENERATED_SESSION_OPENING_ENABLED", raising=False)
-    else:
-        monkeypatch.setenv("RQC_GENERATED_SESSION_OPENING_ENABLED", value)
-
-    assert RuntimeSettings.from_env().generated_session_opening_enabled is expected
-
-
-def test_generated_session_opening_flag_rejects_invalid_values(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("RQC_GENERATED_SESSION_OPENING_ENABLED", "yes")
-
-    with pytest.raises(SettingsError, match="RQC_GENERATED_SESSION_OPENING_ENABLED"):
-        RuntimeSettings.from_env()
-
-
 def test_development_allows_explicit_local_in_memory(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("RQC_ENV", "development")
     monkeypatch.setenv("RQC_AUTH_MODE", "local")

@@ -1152,22 +1152,23 @@ def test_release_evidence_handoff_uses_current_head_and_production_roles() -> No
     assert ".characterUid" in handoff
 
 
-def test_contracts_document_the_generated_session_opening_rollout() -> None:
-    """Keep activation, wire, replay, and turn-zero semantics aligned."""
+def test_contracts_document_the_content_owned_session_opening() -> None:
+    """Keep the turn-zero contract aligned: content decides, ready turns have no accepted."""
     md = _read("chat-svc-internal-api.md")
     html = _read("chat-svc-internal-api.html")
     platform = _read("platform-api-chat-contract.md")
     for text in (md, html, platform):
-        assert "RQC_GENERATED_SESSION_OPENING_ENABLED" in text
+        # 첫 마디는 챕터 콘텐츠다 — 런타임 flag 는 폐기됐고 문서에도 되살아나면 안 된다.
+        assert "RQC_GENERATED_SESSION_OPENING_ENABLED" not in text
+        assert "opening" in text and "audioRef" in text
         assert "/v1/runs/{runId}/opening:stream" in text
         assert "generated" in text and "fallback" in text and "pinned" in text
         assert "OPENING_WINDOW_CLOSED" in text
         assert "turnNo: 0" in text
         assert "assessment" in text
-        assert "iOS" in text
-        assert "안녕하세요, 반가워요." in text
-        assert "source=pinned" in text
-        assert "flag OFF" in text and "flag ON" in text
+        assert "안녕하세요, 반가워요." in text  # 생성 오프닝의 결정적 폴백 문구
+        assert "source=pinned" in text and "source=fallback" in text
+        assert "accepted" in text
     assert '"messages": []' in md
     assert '"messages": []' in platform
     assert '"messages": []' in html

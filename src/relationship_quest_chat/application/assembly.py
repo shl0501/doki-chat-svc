@@ -48,7 +48,6 @@ def assemble_application(
     tts: TtsClient | None = None,
     tts_dispatch_mode: TtsDispatchMode = TtsDispatchMode.SENTENCE,
     safety_policy: SafetyPolicy = DEFAULT_SAFETY_POLICY,
-    generated_session_opening_enabled: bool = False,
 ) -> ApplicationServices:
     ctx = AppContext(
         repository=repository,
@@ -58,7 +57,6 @@ def assemble_application(
         runs={},
         final_barrier_timeout_seconds=final_barrier_timeout_seconds,
         include_debug=include_debug,
-        generated_session_opening_enabled=generated_session_opening_enabled,
     )
     handle = RunHandle(ctx)
     query = RunQuery(handle)

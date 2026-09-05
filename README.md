@@ -135,7 +135,8 @@ POST /v1/runs/{runId}/finalize    → 동기 Turn result
 - 챕터 선택(카드 3장): `GET /v1/characters/{characterUid}`의 `chapters[].goal`.
   전체 `GET /v1/characters`는 남아 있으나 챕터 선택 계약이 아니다.
 - 세션 안 목표: `chapter.goalSummary` (같은 문구, 다른 이름). journey는 잠금·진행만.
-- 새 run `messages[0]`: `{ "turnNo": 0, "role": "character", "text": "안녕하세요, 반가워요." }`.
+- 새 run `messages[0]`: 챕터 정의의 저작 `opening.text`가 있으면
+  `{ "turnNo": 0, "role": "character", "text": "<저작 문장>" }`, 없으면 `[]`(오프닝은 생성).
   `turn.used`는 0. 카탈로그에는 오프닝이 없다.
 - `POST /messages`는 **항상 JSON 202**다. 그 POST에 `Accept: text/event-stream`을 붙이지 않는다.
 - `clientMessageId`는 필수(없으면 422). 202 `status`는 `GENERATING | READY | FAILED`.

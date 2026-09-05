@@ -108,7 +108,6 @@ def _opening_service(
     repository: InMemoryChapterRunRepository,
     text: object,
     *,
-    enabled: bool = True,
     safety_policy: object = DEFAULT_SAFETY_POLICY,
 ) -> InlineGenerationService:
     return InlineGenerationService(
@@ -118,7 +117,6 @@ def _opening_service(
         calls=_Calls(),
         lease_seconds=10,
         provider_timeout_seconds=5,
-        generated_session_opening_enabled=enabled,
         safety_policy=safety_policy,
     )
 
@@ -488,22 +486,60 @@ def test_inline_opening_retryable_provider_failure_remains_unpinned() -> None:
     asyncio.run(asyncio.wait_for(scenario(), timeout=5))
 
 
-def test_inline_opening_disabled_uses_pinned_source_without_provider_or_safety() -> None:
+def test_inline_authored_opening_is_a_ready_turn_without_provider_or_accepted() -> None:
+    """저작 첫 마디는 생성 시도가 없다 — provider 도 safety 도 `accepted` 도 없이
+    `output_ready` 한 프레임이고, 그 프레임이 실행 모드와 음성 키를 든다."""
+
     class ForbiddenText:
         def stream_opening(self, _job):
-            raise AssertionError("disabled opening called the provider")
+            raise AssertionError("authored opening called the provider")
 
     async def scenario() -> None:
-        repository = _opening_repository()
-        service = _opening_service(repository, ForbiddenText(), enabled=False)
+        repository = InMemoryChapterRunRepository(content_source=FileContentSource(_DATA))
+        # run 생성이 콘텐츠의 첫 마디를 pin 한다(journey 와 같은 경로).
+        from tests.content_contracts import ACTIVE_CH1_UID, ACTIVE_CHARACTER_UID
+        from tests.support.uid_run_store import UidRunStore
+        from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
 
-        session = await service.open_opening("run-opening-inline", "opening-request")
+        store = UidRunStore(
+            pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()),
+            repository=repository,
+        )
+        store.create(
+            character_uid=ACTIVE_CHARACTER_UID,
+            chapter_uid=ACTIVE_CH1_UID,
+            run_id="run-opening-authored",
+            user_id="user_1",
+        )
+        authored = store._ctx.content_repository.run_content(
+            character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID
+        ).chapter.definition.opening
+        assert authored is not None and authored.audio_ref is not None
+        service = _opening_service(repository, ForbiddenText())
+
+        session = await service.open_opening("run-opening-authored", "opening-request")
         events = [event async for event in session.events()]
 
-        assert events[-1].durable.payload["source"] == "pinned"
-        assert repository.load_run("run-opening-inline").snapshot.opening_dialogue == (
-            CHAPTER_OPENING_LINE
+        assert [event.event for event in events] == ["output_ready"]
+        payload = events[0].durable.payload
+        assert payload["source"] == "pinned"
+        assert payload["turnNo"] == 0
+        assert payload["attempt"] == 1
+        assert payload["executionMode"] == "inline"
+        assert payload["audioRef"] == authored.audio_ref
+        assert [segment["text"] for segment in payload["segments"]] == [
+            segment.text for segment in character_text_segments(authored.text)
+        ]
+        assert repository.load_run("run-opening-authored").snapshot.opening_dialogue == (
+            authored.text
         )
+        # durable 로그에도 가짜 accepted 는 없다.
+        stored = repository.generation_events_after("run-opening-authored", after_event_id=0)
+        assert [event.event_type for event in stored] == ["output_ready"]
+
+        # 두 번째 요청은 같은 준비된 턴을 그대로 다시 낸다.
+        again = await service.open_opening("run-opening-authored", "opening-request-2")
+        assert [event.event for event in [e async for e in again.events()]] == ["output_ready"]
 
     asyncio.run(asyncio.wait_for(scenario(), timeout=5))
 

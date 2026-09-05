@@ -74,8 +74,8 @@ MODEL_CONFIGS: dict[str, str] = {
     "final": FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
 }
 
-# Session-start greeting. This is application display text, not a content
-# revision — publish would reject an in-place edit of an issued asset.
+# 생성 오프닝이 provider·safety 실패로 넘어졌을 때 쓰는 결정적 폴백 문구(`source=fallback`).
+# 저작된 첫 마디의 정본은 챕터 콘텐츠(`chapterDefinition.opening`)이지 이 상수가 아니다.
 CHAPTER_OPENING_LINE = "안녕하세요, 반가워요."
 
 
@@ -220,18 +220,6 @@ class RunRecord:
             and snapshot.final_proposal is not None
             and snapshot.final_character_dialogue is None
         )
-
-
-def opening_line_for(chapter_key: str) -> str:
-    """Session-start greeting for a chapter.
-
-    Every living chapter uses the shared greeting. Chapter-specific copy belongs
-    on the chapter definition when one is authored; create must not look up a
-    Python module registry.
-    """
-
-    del chapter_key
-    return CHAPTER_OPENING_LINE
 
 
 def lineage_chain(rec: RunRecord) -> tuple[ChapterDialogueArchive, ...]:

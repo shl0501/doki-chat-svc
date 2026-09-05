@@ -107,7 +107,6 @@ class GenerationWorker:
         text_only_beta: bool = False,
         safety_policy: SafetyPolicy = DEFAULT_SAFETY_POLICY,
         draft_publisher: DraftEventPublisher | None = None,
-        generated_session_opening_enabled: bool = False,
     ) -> None:
         if max_in_flight < 1:
             raise ValueError("max_in_flight must be positive")
@@ -120,7 +119,6 @@ class GenerationWorker:
         self._text_only_beta = text_only_beta
         self._safety_policy = safety_policy
         self._draft_publisher = draft_publisher
-        self._generated_session_opening_enabled = generated_session_opening_enabled
         self._max_in_flight = max_in_flight
         self._lease_seconds = lease_seconds
         self._max_attempts = max_attempts
@@ -421,17 +419,8 @@ class GenerationWorker:
             return job
         started = time.monotonic()
         try:
-            if not self._generated_session_opening_enabled:
-                return await self._commit_opening_dialogue(
-                    job,
-                    repo_lock,
-                    dialogue=CHAPTER_OPENING_LINE,
-                    source=OpeningSource.PINNED,
-                    generated=None,
-                    started=started,
-                    tts_tasks=tts_tasks,
-                    channel=channel,
-                )
+            # 저작된 첫 마디가 있는 run은 `start_opening_attempt`가 준비된 턴으로 바로
+            # 합성하므로 워커까지 오지 않는다. 여기 온 turn 0은 생성해야 하는 것이다.
             return await self._generate_opening_attempts(
                 job, repo_lock, started=started, tts_tasks=tts_tasks, channel=channel
             )

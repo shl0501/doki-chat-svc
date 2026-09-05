@@ -164,17 +164,20 @@ api-server의 UID 검증 코드가 배포된 뒤에는 UID가 없는 카탈로�
 다룬다. 세션 안 목표는 `chapter.goalSummary`다. 두 필드는 같은 문구, 다른 이름이다. 목표 전용
 엔드포인트는 없다.
 
-`RQC_GENERATED_SESSION_OPENING_ENABLED`는 기본 OFF rollout flag다. **flag OFF**면 새 run의
-`messages`는 고정 `{ "turnNo": 0, "role": "character", "text": "안녕하세요, 반가워요." }`로
-시작한다. **flag ON** + v9 content면 create는 `"messages": []`를 주고, 클라이언트가
-`POST /v1/runs/{runId}/opening:stream`을 호출해 생성된 오프닝을 받는다. ON은 authored opening
-block이 없는 프레임이면 run insert 전에 세션 생성을 거부한다. `turnNo: 0`은 turn 예산과
-assessment 밖이라 create 직후 `turn.used`는 0이다. 오프닝이 pin되면 재개·replay는 같은 line을
-돌려준다. 카탈로그 `GET /v1/characters`에는 오프닝이 없다. OFF는 executor kill switch이기도 하다 —
-inline·worker 모두 오프닝에 provider를 부르지 않고, ON 시절 만들어진 empty run도 고정 line
-(`source=pinned`)으로 수렴한다. 오프닝이 아직 없을 때 일반 message는 허용되지만, 첫 일반 turn이
-commit되면 오프닝 창은 닫혀 늦은 요청은 `409 OPENING_WINDOW_CLOSED`다. iOS 클라이언트 준비 전에는
-운영 flag를 켜지 않는다.
+첫 마디(`turnNo: 0`)의 정본은 **챕터 콘텐츠**다. 핀된 챕터 정의에 저작된 `opening`
+(`{ "text", "audioRef" }`)이 있으면 create가 그것을 pin하고 `messages`는
+`{ "turnNo": 0, "role": "character", "text": "<저작 문장>" }`으로 시작한다. 이때
+`POST /v1/runs/{runId}/opening:stream`은 이미 준비된 턴을 **`output_ready` 한 프레임**으로
+돌려준다(`source=pinned`, `accepted` 없음, `executionMode`·`audioRef` 포함). 저작된 오프닝이
+없으면 create는 `"messages": []`를 주고 같은 엔드포인트가 오프닝 프롬프트 블록으로 turn 0을
+생성한다(`accepted → … → output_ready`, `source=generated`); 번들에도 프레임에도 오프닝 블록이
+없으면 run insert 전에 세션 생성을 거부한다. 런타임 flag는 없다 — 챕터마다 콘텐츠가 정하고,
+콘텐츠 릴리스는 그 뒤에 만들어진 run에만 적용된다. `turnNo: 0`은 turn 예산과 assessment 밖이라
+create 직후 `turn.used`는 0이다. 오프닝이 pin되면 재개·replay는 같은 line을 돌려준다. 카탈로그
+`GET /v1/characters`에는 오프닝이 없다. 오프닝이 아직 없을 때 일반 message는 허용되지만, 첫 일반
+turn이 commit되면 오프닝 창은 닫혀 늦은 요청은 `409 OPENING_WINDOW_CLOSED`다. 생성 오프닝이
+safety·provider 실패로 넘어졌을 때의 결정적 폴백 문구는 `안녕하세요, 반가워요.`
+(`source=fallback`)다.
 
 session body는 `{meetingContext?, carryoverFromRunId?, voiceSet?, background?}`다.
 `background`는 자유 통화 전용이다 — 카탈로그 `chapters[].backgrounds` 중 하나를 이 통화에
@@ -285,10 +288,9 @@ chat-svc envelope의 `error.code`, `error.retryable`, HTTP status, `X-Request-Id
 - [chat-svc Internal API](chat-svc-internal-api.md)
 - [Docker deployment contract](chat-svc-docker.md)
 - [Incident runbook](../runbooks/chat-svc-incidents.md)
-commit되면 오프닝 창은 닫혀 늦은 요청은 `409 OPENING_WINDOW_CLOSED`다. iOS 클라이언트 준비 전에는
-운영 flag를 켜지 않는다.
-
 `opening:stream`의 success terminal frame은 turn 0 canonical line의 출처를 `source`로 밝힌다:
 정확히 `generated | fallback | pinned`. output safety를 통과한 생성 텍스트는 `generated`,
-deterministic fallback은 `fallback`, 기존 line이나 OFF kill switch는 `pinned`다. Platform은 이
-세 값을 그대로 전달한다.
+deterministic fallback은 `fallback`, 챕터의 저작 오프닝은 `pinned`다. Platform은 이 세 값을
+그대로 전달한다. `pinned` 스트림은 `accepted` 없이 `output_ready` 하나이고, 그 프레임의
+`audioRef`(미디어 객체 키 또는 null)를 Platform이 CDN 주소 `audioUrl`로 풀어 앱에 덧붙인다 —
+저작 오프닝의 소리는 그 파일이고 voice 채널로는 나가지 않는다.

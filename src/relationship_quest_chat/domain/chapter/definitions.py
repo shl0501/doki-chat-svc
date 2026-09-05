@@ -44,6 +44,9 @@ _ROOT_FIELDS = frozenset(
         "splitPromptBundleRevision",
     }
 )
+#: 저작된 첫 마디(turn 0). 없으면 오프닝은 프롬프트 블록으로 생성한다.
+_ROOT_OPTIONAL = frozenset({"opening"})
+_OPENING_FIELDS = frozenset({"text", "audioRef"})
 _DISPLAY_FIELDS = frozenset({"title", "goalSummary", "inputHint", "kernelReady"})
 _SCENE_FIELDS = frozenset(
     {"sceneKey", "chapterAssetRevision", "activityRevision", "meetingContexts"}
@@ -125,6 +128,19 @@ class ChapterScene:
 
 
 @dataclass(frozen=True, slots=True)
+class AuthoredOpening:
+    """캐릭터가 세션을 여는 저작된 첫 마디와, 사람이 연출해 미리 만든 그 음성.
+
+    문장과 음성은 한 단위다 — 같은 정의 리비전으로 함께 버전되므로 문장만 바뀌고
+    소리가 낡는 일이 없다. `audio_ref`는 공유 미디어 버킷의 객체 키(상대 경로)이고,
+    URL로 푸는 것은 플랫폼(api-svc) 몫이다. 음성 없이 문장만 저작할 수도 있다.
+    """
+
+    text: str
+    audio_ref: str | None
+
+
+@dataclass(frozen=True, slots=True)
 class TerminalDefinition:
     action_type: TerminalActionType
     router_strategy: str
@@ -169,6 +185,8 @@ class ChapterDefinition:
     split_prompt_bundle_revision: str
     source_digest: str
     mode: ChapterMode = ChapterMode.CHAPTER
+    #: 저작된 첫 마디. None이면 turn 0은 오프닝 프롬프트 블록으로 생성한다.
+    opening: AuthoredOpening | None = None
 
     def to_contract(
         self,
@@ -223,7 +241,11 @@ class ChapterDefinition:
 
 
 def parse_chapter_definition(key: str, payload: dict[str, Any], digest: str) -> ChapterDefinition:
-    _exact(payload, _ROOT_FIELDS, "chapter_definition")
+    _exact(
+        payload,
+        _ROOT_FIELDS | {name for name in _ROOT_OPTIONAL if name in payload},
+        "chapter_definition",
+    )
     if payload["schemaVersion"] != CHAPTER_DEFINITION_SCHEMA_VERSION:
         raise ChapterDefinitionError(
             f"unsupported chapter definition schema: {payload['schemaVersion']}"
@@ -368,6 +390,7 @@ def parse_chapter_definition(key: str, payload: dict[str, Any], digest: str) -> 
         completion_events = _text_tuple(runtime["completionEvents"], "runtime.completionEvents")
 
     chapter_key = _text(payload["chapterId"], "chapterId")
+    opening = _authored_opening(payload["opening"]) if "opening" in payload else None
     # 턴 예산은 코드가 소유하는 `CHAPTER_TURN_LIMIT`이다. 새 문서는
     # `runtime.turnLimit`을 선언하지 않으며, 이미 발행된 옛 문서가 남긴 값은
     # 읽지 않고 무시한다 — 발행본이 서빙 예산을 바꾸지 못한다.
@@ -403,7 +426,29 @@ def parse_chapter_definition(key: str, payload: dict[str, Any], digest: str) -> 
         ),
         source_digest=_text(digest, "digest"),
         mode=mode,
+        opening=opening,
     )
+
+
+def _authored_opening(value: object) -> AuthoredOpening:
+    payload = _object(value, "opening")
+    _exact(payload, _OPENING_FIELDS, "opening")
+    text = _text(payload["text"], "opening.text")
+    audio_ref = _optional_text(payload["audioRef"], "opening.audioRef")
+    if audio_ref is not None:
+        _media_key(audio_ref, "opening.audioRef")
+    return AuthoredOpening(text=text, audio_ref=audio_ref)
+
+
+def _media_key(value: str, path: str) -> None:
+    """공유 미디어 버킷의 객체 키. 상대 경로여야 하고 URL·경로 탈출은 저작 오류다.
+
+    URL로 조립하는 쪽(플랫폼)은 키 모양을 다시 검사하지 않는다 — 정본 검증은 여기 한 곳이다.
+    """
+    if value != value.strip() or "://" in value or value.startswith("/") or "\\" in value:
+        raise ChapterDefinitionError(f"{path} must be a relative media object key")
+    if any(part in ("", ".", "..") for part in value.split("/")):
+        raise ChapterDefinitionError(f"{path} contains an invalid path segment")
 
 
 def _phase_gate(value: object) -> PhaseGate | None:
@@ -556,6 +601,7 @@ def _exact(payload: dict[str, Any], expected: frozenset[str], path: str) -> None
 
 __all__ = [
     "CHAPTER_DEFINITION_SCHEMA_VERSION",
+    "AuthoredOpening",
     "ChapterDefinition",
     "ChapterDefinitionError",
     "ChapterDisplay",

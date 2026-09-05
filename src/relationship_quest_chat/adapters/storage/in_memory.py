@@ -1251,36 +1251,20 @@ class InMemoryChapterRunRepository:
         )
         self._generation_jobs[job.job_id] = job
         self._generation_by_client_message[(run_id, client_message_id)] = job.job_id
-        self._append_generation_event(
-            job,
-            "accepted",
-            {
-                "status": "GENERATING",
-                "attempt": 1,
-                "executionMode": execution_mode.value,
-            },
-        )
-        for seq, segment in enumerate(segments):
-            self._append_generation_event(
-                job,
-                GenerationEventType.SENTENCE.value,
-                {
-                    "attempt": 1,
-                    "seq": seq,
-                    "segmentId": segment.segment_id,
-                    "text": segment.text,
-                },
-            )
+        # 저작된 첫 마디는 생성 시도가 없다 — `accepted` 없이 `output_ready` 하나다.
+        authored = self._require_run(run_id).content.chapter.definition.opening
         terminal = self._append_generation_event(
             job,
             GenerationEventType.OUTPUT_READY.value,
             {
                 "attempt": 1,
                 "turnNo": 0,
+                "executionMode": execution_mode.value,
                 "segments": [
                     {"segmentId": item.segment_id, "text": item.text} for item in segments
                 ],
                 "source": OpeningSource.PINNED.value,
+                "audioRef": authored.audio_ref if authored is not None else None,
             },
         )
         self._generation_terminal_events[job.job_id] = terminal

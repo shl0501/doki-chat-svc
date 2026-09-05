@@ -298,7 +298,6 @@ def test_generation_worker_executable_builds_runtime_engine(monkeypatch) -> None
 
     class Settings:
         generation_max_in_flight = 32
-        generated_session_opening_enabled = True
         worker_poll_seconds = 0.5
         worker_lease_seconds = 120.0
         worker_max_attempts = 3
@@ -364,7 +363,6 @@ def test_generation_worker_executable_builds_runtime_engine(monkeypatch) -> None
     assert roles == [(settings, "runtime")]
     assert repository_calls == [engine]
     assert captured["max_in_flight"] == 32
-    assert captured["generated_session_opening_enabled"] is True
     # RQC_TTS_DISPATCH_MODE reaches the worker; a default here would silently pin
     # sentence mode regardless of the deployment's choice.
     assert captured["tts_dispatch_mode"] is TtsDispatchMode.UTTERANCE
@@ -731,12 +729,20 @@ def _create_canonical_run(
     run_id: str,
     *,
     user_id: str,
-    generated_session_opening_enabled: bool = False,
+    authored_opening: bool = False,
 ) -> None:
+    from relationship_quest_chat.adapters.http.service import default_content_repository
+    from tests.support.authored_opening import WithoutAuthoredOpening
+
+    # 워커 테스트는 turn 0 **생성** 경로를 본다 — 활성 콘텐츠의 저작 첫 마디를 지워
+    # run 이 빈 오프닝으로 열리게 한다. 저작본이 필요한 테스트만 켠다.
+    content_repository = default_content_repository()
+    if not authored_opening:
+        content_repository = WithoutAuthoredOpening(content_repository)
     RunStore(
         pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()),
         repository=repository,
-        generated_session_opening_enabled=generated_session_opening_enabled,
+        content_repository=content_repository,
     ).create(
         character_uid=ACTIVE_CHARACTER_UID,
         chapter_uid=ACTIVE_CH1_UID,
@@ -764,7 +770,7 @@ def _repository_with_jobs(
 
 
 def _repository_with_opening(
-    *, tts_client_id: str | None = None
+    *, tts_client_id: str | None = None, authored_opening: bool = False
 ) -> InMemoryChapterRunRepository:
     source = FileContentSource(_DATA)
     repository = InMemoryChapterRunRepository(
@@ -775,7 +781,7 @@ def _repository_with_opening(
         source,
         "run_opening_worker",
         user_id="user_opening_worker",
-        generated_session_opening_enabled=True,
+        authored_opening=authored_opening,
     )
     repository.enqueue_opening_attempt(
         "run_opening_worker",
@@ -789,7 +795,6 @@ def _run_opening_worker(
     repository: InMemoryChapterRunRepository,
     text: object,
     *,
-    enabled: bool = True,
     max_attempts: int = 3,
     draft_publisher: RecordingDraftPublisher | None = None,
     safety_policy: object = DEFAULT_SAFETY_POLICY,
@@ -802,7 +807,6 @@ def _run_opening_worker(
         max_attempts=max_attempts,
         backoff_base_seconds=0,
         draft_publisher=draft_publisher,
-        generated_session_opening_enabled=enabled,
         safety_policy=safety_policy,
     ).run_once()
     assert processed == 1
@@ -875,15 +879,33 @@ def test_generation_worker_fails_opening_invariant_without_fallback() -> None:
     assert text.calls == 1
 
 
-def test_generation_worker_disabled_opening_never_calls_provider() -> None:
-    repository = _repository_with_opening()
+def test_generation_worker_authored_opening_is_ready_before_the_worker_runs() -> None:
+    """저작 첫 마디는 접수 시점에 이미 준비된 턴이다 — 워커가 집을 잡이 없고 provider 도 없다."""
+    repository = _repository_with_opening(authored_opening=True)
 
-    _run_opening_worker(repository, object(), enabled=False)
+    class ForbiddenText:
+        def stream_opening(self, _job):
+            raise AssertionError("authored opening reached the provider")
 
+    processed = GenerationWorker(
+        repository,
+        text=ForbiddenText(),
+        tts=FakeTts("audio"),
+        text_only_beta=True,
+        max_attempts=3,
+        backoff_base_seconds=0,
+    ).run_once()
+
+    assert processed == 0
     persisted = repository.load_run("run_opening_worker")
-    assert persisted.snapshot.opening_dialogue == CHAPTER_OPENING_LINE
-    ready = repository.generation_events_after("run_opening_worker", after_event_id=0)[-1]
-    assert ready.payload["source"] == "pinned"
+    authored = persisted.content.chapter.definition.opening
+    assert authored is not None
+    assert persisted.snapshot.opening_dialogue == authored.text
+    events = repository.generation_events_after("run_opening_worker", after_event_id=0)
+    assert [event.event_type for event in events] == ["output_ready"]
+    assert events[-1].payload["source"] == "pinned"
+    assert events[-1].payload["executionMode"] == "worker"
+    assert events[-1].payload["audioRef"] == authored.audio_ref
 
 
 @pytest.mark.parametrize("safety_failure", ["block", "exception"])
@@ -951,7 +973,6 @@ def test_worker_opening_commit_dispatches_voice_once() -> None:
         text_only_beta=False,
         max_attempts=3,
         backoff_base_seconds=0,
-        generated_session_opening_enabled=True,
     )
 
     assert worker.run_once() == 1

@@ -209,12 +209,24 @@ def plan_bump(
     *,
     bundles: dict[str, str] | None = None,
     frame: str | None = None,
+    openings: dict[str, dict[str, Any]] | None = None,
     names: dict[tuple[str, str], str] | None = None,
     keep_prompt_versions: bool = False,
     uid_canonical: bool = False,
 ) -> BumpPlan:
+    """`openings`: chapterId → 저작된 첫 마디 `{"text": ..., "audioRef": ...}`.
+
+    `--bundle`처럼 chapter_definition 위의 체인(정의 → quest → manifest)을 재발급하는 leaf다.
+    정의 파일은 손으로 만들지 않는다(CLAUDE.md §9-25) — 첫 마디도 이 경로로만 들어간다.
+    """
     bundles = dict(bundles or {})
+    openings = dict(openings or {})
     names = dict(names or {})
+    for chapter_id, opening in openings.items():
+        if not isinstance(opening, dict) or set(opening) != {"text", "audioRef"}:
+            raise ContentBumpError(
+                f"opening for {chapter_id} must be an object with exactly text and audioRef"
+            )
 
     # Fail fast on an unknown authored bundle/frame before touching anything else.
     for revision in bundles.values():
@@ -284,6 +296,9 @@ def plan_bump(
             target_bundle = bundles.get(chapter_id)
             if target_bundle is not None:
                 matched_chapter_ids.add(chapter_id)
+            opening = openings.get(chapter_id)
+            if opening is not None:
+                matched_chapter_ids.add(chapter_id)
 
             if frame is not None and bundle_payload.get("frameRevision") != frame:
                 if target_bundle is not None:
@@ -319,14 +334,24 @@ def plan_bump(
                     )
                 )
 
-            if target_bundle is None or target_bundle == current_bundle:
+            bundle_changes = target_bundle is not None and target_bundle != current_bundle
+            if not bundle_changes and opening is None:
                 continue
 
             new_chapter = copy.deepcopy(chapter_payload)
             new_chapter_revision = name_for("chapter_definition", chapter_revision)
             planned_revisions["chapter_definition"].add(new_chapter_revision)
             new_chapter["chapterRevision"] = new_chapter_revision
-            new_chapter["splitPromptBundleRevision"] = target_bundle
+            reasons: list[str] = []
+            if bundle_changes:
+                new_chapter["splitPromptBundleRevision"] = target_bundle
+                reasons.append(f"bundle {target_bundle}")
+            if opening is not None:
+                new_chapter["opening"] = {
+                    "text": opening["text"],
+                    "audioRef": opening["audioRef"],
+                }
+                reasons.append("authored opening")
             writes.append(
                 PlannedWrite(
                     path=data_dir
@@ -335,7 +360,7 @@ def plan_bump(
                     payload=new_chapter,
                     kind="chapter_definition",
                     revision=new_chapter_revision,
-                    reason=f"bundle {target_bundle} for {chapter_id}",
+                    reason=f"{' + '.join(reasons)} for {chapter_id}",
                 )
             )
             if new_quest is None:
@@ -359,7 +384,7 @@ def plan_bump(
                 )
             )
 
-    unknown_chapters = set(bundles) - matched_chapter_ids
+    unknown_chapters = (set(bundles) | set(openings)) - matched_chapter_ids
     if unknown_chapters:
         raise ContentBumpError(
             f"chapters not bound by any active quest: {sorted(unknown_chapters)}"
@@ -502,12 +527,17 @@ def _atomic_replace_file(source: Path, target: Path) -> None:
         ) as handle:
             temporary = Path(handle.name)
             handle.write(source.read_bytes())
-            os.fchmod(handle.fileno(), source.stat().st_mode & 0o777)
+            if hasattr(os, "fchmod"):  # Windows 저작 환경에는 없다 — 모드 보존만 건너뛴다.
+                os.fchmod(handle.fileno(), source.stat().st_mode & 0o777)
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(temporary, target)
         temporary = None
-        directory_fd = os.open(target.parent, os.O_RDONLY)
+        try:
+            directory_fd = os.open(target.parent, os.O_RDONLY)
+        except OSError:
+            # 디렉터리 fd 를 열 수 없는 플랫폼(Windows)에서는 디렉터리 fsync 를 건너뛴다.
+            return
         try:
             os.fsync(directory_fd)
         finally:

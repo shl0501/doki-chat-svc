@@ -39,11 +39,11 @@ ACTIVE_CHARACTER_UIDS = {
     "d52fae6c-e439-4b47-beb7-8c00485be58f",
 }
 LEGACY_ACTIVE_QUESTS = {
-    "lee-seoyeon": ("lee-seoyeon-quest-v4", "lee-seoyeon-quest-v11"),
-    "lee-haeun": ("lee-haeun-quest-v4", "lee-haeun-quest-v12"),
-    "han-somin": ("han-somin-quest-v4", "han-somin-quest-v12"),
-    "park-sera": ("park-sera-quest-v5", "park-sera-quest-v15"),
-    "seo-jian": ("seo-jian-quest-v5", "seo-jian-quest-v12"),
+    "lee-seoyeon": ("lee-seoyeon-quest-v4", "lee-seoyeon-quest-v12"),
+    "lee-haeun": ("lee-haeun-quest-v4", "lee-haeun-quest-v13"),
+    "han-somin": ("han-somin-quest-v4", "han-somin-quest-v13"),
+    "park-sera": ("park-sera-quest-v5", "park-sera-quest-v16"),
+    "seo-jian": ("seo-jian-quest-v5", "seo-jian-quest-v13"),
 }
 # 레거시 릴리스 재현 시 함께 제거해야 하는, 레거시 이후에 발급된 중간 revision들.
 # (asset fact/boundary 재발급으로 v5→v6, characterContext frame v10 재발급으로
@@ -52,24 +52,29 @@ LEGACY_ACTIVE_QUESTS = {
 LEGACY_SUPERSEDED_QUESTS = {
     "lee-seoyeon": (
         "lee-seoyeon-quest-v5", "lee-seoyeon-quest-v6", "lee-seoyeon-quest-v7",
-        "lee-seoyeon-quest-v8", "lee-seoyeon-quest-v9",
+        "lee-seoyeon-quest-v8", "lee-seoyeon-quest-v9", "lee-seoyeon-quest-v10",
+        "lee-seoyeon-quest-v11",
     ),
     "lee-haeun": (
         "lee-haeun-quest-v5", "lee-haeun-quest-v6", "lee-haeun-quest-v7",
         "lee-haeun-quest-v8", "lee-haeun-quest-v9", "lee-haeun-quest-v10",
+        "lee-haeun-quest-v11", "lee-haeun-quest-v12",
     ),
     "han-somin": (
         "han-somin-quest-v5", "han-somin-quest-v6", "han-somin-quest-v7",
         "han-somin-quest-v8", "han-somin-quest-v9", "han-somin-quest-v10",
+        "han-somin-quest-v11", "han-somin-quest-v12",
     ),
     "park-sera": (
         "park-sera-quest-v6", "park-sera-quest-v7", "park-sera-quest-v8",
         "park-sera-quest-v9", "park-sera-quest-v10", "park-sera-quest-v11",
         "park-sera-quest-v12", "park-sera-quest-v13", "park-sera-quest-v14",
+        "park-sera-quest-v15",
     ),
     "seo-jian": (
         "seo-jian-quest-v6", "seo-jian-quest-v7", "seo-jian-quest-v8",
-        "seo-jian-quest-v9", "seo-jian-quest-v10",
+        "seo-jian-quest-v9", "seo-jian-quest-v10", "seo-jian-quest-v11",
+        "seo-jian-quest-v12",
     ),
 }
 
@@ -485,3 +490,40 @@ def test_apply_bump_refuses_to_write_onto_an_invalid_existing_tree(tmp_path: Pat
     with pytest.raises(ContentBumpError, match="before bump"):
         apply_bump(plan, root)
     assert not any(write.path.exists() for write in plan.writes)
+
+
+def test_opening_bump_reissues_the_chapter_chain_with_an_authored_opening(tmp_path: Path) -> None:
+    """첫 마디는 정의 파일을 손으로 고치지 않고 `--opening` leaf 로 체인 재발급한다."""
+    root = _copy_data(tmp_path)
+    current = resolve_quest_chapter(
+        _SOURCE, quest_for_character_uid(_SOURCE, ACTIVE_CHARACTER_UID), ACTIVE_CH1_UID
+    )
+    opening = {"text": "다시 만나서 반가워요.", "audioRef": "chat/openings/ch1/r2.mp3"}
+
+    plan = plan_bump(root, openings={ACTIVE_CH1: opening})
+
+    assert [w.kind for w in plan.writes] == ["chapter_definition", "quest"]
+    definition_write = plan.writes[0]
+    assert definition_write.revision == next_revision(current.definition.chapter_revision)
+    assert definition_write.payload["opening"] == opening
+    assert definition_write.payload["splitPromptBundleRevision"] == (
+        current.prompt_bundle.revision
+    )
+    apply_bump(plan, root)
+    validate_tree(load_data_tree(root))
+    reissued = resolve_quest_chapter(
+        FileContentSource(root),
+        quest_for_character_uid(FileContentSource(root), ACTIVE_CHARACTER_UID),
+        ACTIVE_CH1_UID,
+    )
+    assert reissued.definition.opening is not None
+    assert reissued.definition.opening.text == opening["text"]
+    assert reissued.definition.opening.audio_ref == opening["audioRef"]
+
+
+def test_opening_bump_rejects_a_malformed_opening_or_unknown_chapter(tmp_path: Path) -> None:
+    root = _copy_data(tmp_path)
+    with pytest.raises(ContentBumpError, match="exactly text and audioRef"):
+        plan_bump(root, openings={ACTIVE_CH1: {"text": "x"}})
+    with pytest.raises(ContentBumpError, match="not bound by any active quest"):
+        plan_bump(root, openings={"NO_SUCH_CHAPTER": {"text": "x", "audioRef": None}})

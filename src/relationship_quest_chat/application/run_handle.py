@@ -37,7 +37,6 @@ class AppContext:
     runs: dict[str, RunRecord]
     final_barrier_timeout_seconds: float
     include_debug: bool
-    generated_session_opening_enabled: bool
     pipelines: LruCache[tuple[Any, ...], ChapterModelPipeline] = field(
         default_factory=LruCache
     )
@@ -76,10 +75,6 @@ class RunHandle:
     @property
     def _include_debug(self) -> bool:
         return self._ctx.include_debug
-
-    @property
-    def _generated_session_opening_enabled(self) -> bool:
-        return self._ctx.generated_session_opening_enabled
 
     @property
     def _pipelines(self) -> LruCache[tuple[Any, ...], ChapterModelPipeline]:

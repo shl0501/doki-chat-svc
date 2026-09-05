@@ -133,18 +133,20 @@ operation-specific additions. Unknown fields must be ignored by callers.
 `PASS | HOLD | FAIL | null`. `messages` is always the canonical full transcript, not a delta.
 When a job exists, `generation` is `{ "generationJobId": "gen_...", "status": "GENERATING | READY | FAILED" }`.
 
-`RQC_GENERATED_SESSION_OPENING_ENABLED` is a default-OFF rollout flag. With **flag OFF**, a newly
-created run keeps the compatibility transcript
-`{ "turnNo": 0, "role": "character", "text": "안녕하세요, 반가워요." }`. With **flag ON** and
-v9 content, create returns `"messages": []`; the client then calls
-`POST /v1/runs/{runId}/opening:stream`. ON refuses session creation before insert if the pinned
-prompt frame has no authored opening block.
+The character's first line (`turnNo: 0`) is **chapter content**, not a runtime setting. When the
+pinned chapter definition carries an authored `opening` (`{ "text", "audioRef" }`), create pins
+it and the transcript starts with `{ "turnNo": 0, "role": "character", "text": "<authored text>" }`;
+`POST /v1/runs/{runId}/opening:stream` then replays that **ready turn** as a single `output_ready`
+frame (`source=pinned`, no `accepted`). When the definition has no authored opening, create returns
+`"messages": []` and the same endpoint **generates** turn 0 from the opening prompt block
+(`accepted → … → output_ready`, `source=generated`); create refuses before insert when neither
+the chapter bundle nor the frame has an opening block. There is no `RQC_*` opening flag — content
+decides, per chapter, and a content release only affects runs created after it.
 
 `turnNo: 0` is outside the ordinary turn budget and assessment pipeline, so `turn.used` remains 0.
 After an opening is pinned, resume and replay return the same line. Catalog `GET /v1/characters`
-does not include it. OFF is also an executor kill switch: inline and worker never call the provider
-for an opening, and an older empty run converges to the fixed line with `source=pinned`. Keep the
-production flag OFF until the iOS client rollout is ready.
+does not include it. The deterministic fallback line for a generated opening that fails safety or
+the provider is `안녕하세요, 반가워요.` (`source=fallback`).
 
 ### Turn result DTO
 
@@ -360,7 +362,7 @@ chapter's default background. Supplying it for a gated chapter, or naming a back
 chapter did not author, is refused with `400`. `meetingContext` is
 `CHANCE_ENCOUNTER | ARRANGED_INTRODUCTION` and is meaningful only for chapter 1 (`FIRST_MEETING_CAFE`).
 `BLIND_DATE` is rejected with `400`. Other chapters ignore the field. The response is the Run DTO.
-With flag OFF it includes the fixed pinned `turnNo: 0` opening; with flag ON and v9 content it has
+With an authored chapter `opening` it includes the pinned `turnNo: 0` line; without one it has
 `"messages": []` until the opening stream commits the generated line. Resume returns an existing
 pin unchanged.
 Repeating the same logical request with the same key returns the same session result; callers must reuse the
@@ -413,21 +415,27 @@ Content-Type: application/json
 }
 ```
 
-The response is `200 text/event-stream` and uses the same attempt-aware event shapes as the normal
-stream, with `turnNo: 0`. A successful terminal frame additionally identifies how the canonical
-line was obtained:
+The response is `200 text/event-stream` with `turnNo: 0`. Which shape it takes is decided by the
+pinned chapter content:
+
+- **Authored opening (`chapterDefinition.opening`)** — the turn is already ready when the run is
+  created, so there is no generation attempt and no `accepted`: the stream is exactly one
+  `output_ready` frame with `source=pinned`. It carries `executionMode` (because no `accepted`
+  did) and `audioRef` — the authored voice as a media object key (or `null`) that the platform
+  resolves to a CDN URL. chat-svc never dispatches voice for an authored opening; `ttsClientId`
+  is accepted and ignored.
+- **No authored opening** — the endpoint generates turn 0 with the same attempt-aware shapes as
+  the normal stream: `accepted → draft_delta* → draft_reset? → sentence* → output_ready | failed`.
 
 ```text
 id: 12
 event: output_ready
-data: {"generationJobId":"gen_open_01","runId":"run_01","turnNo":0,"attempt":1,"segments":[{"segmentId":"s1","text":"오늘 여기서 만나게 되어 반가워요."}],"source":"generated"}
+data: {"generationJobId":"gen_open_01","runId":"run_01","turnNo":0,"attempt":1,"executionMode":"inline","segments":[{"segmentId":"character-0","text":"안녕하세요. 말씀 많이 들었어요."}],"source":"pinned","audioRef":"characters/2/openings/stage-1.mp3"}
 ```
 
 `source` is exactly `generated | fallback | pinned`. Generated text that passes output safety uses
-`generated`; deterministic safety/provider fallback uses `fallback`; an existing line or the OFF
-kill switch uses `pinned`. Old fixed-opening runs replay without a provider call. A pinned run's
-first opening request may dispatch voice after a new commit when it supplies `ttsClientId`; later
-retries or a different key replay the one turn-zero singleton and do not speak again.
+`generated`; deterministic safety/provider fallback uses `fallback`; the chapter's authored opening
+uses `pinned`. Later retries or a different `clientMessageId` replay the one turn-zero singleton.
 
 Turn 0 never consumes the ordinary turn budget and never creates an assessment job. If no opening
 request has started, an ordinary message is allowed during this rollout. Once its first ordinary
@@ -435,9 +443,8 @@ turn commits, the opening window is permanently closed and a late opening reques
 `409 OPENING_WINDOW_CLOSED`; the server never inserts it before existing dialogue. An active
 opening generation still blocks another generation with `GENERATION_IN_PROGRESS`.
 
-`RQC_GENERATED_SESSION_OPENING_ENABLED=false` prevents provider calls in both inline and worker
-execution and pins the compatibility line even for an empty run created while the flag was ON.
-Do not enable the production flag before the iOS client supports this endpoint.
+A run created before its chapter gained an authored opening keeps whatever it pinned at create
+time — content releases never rewrite an open run — so such a run replays with `audioRef: null`.
 
 ### `POST /v1/runs/{runId}/messages`
 
