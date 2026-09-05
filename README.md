@@ -594,3 +594,4 @@ relationship-quest-eval run-split-chapter-live \
 - 챕터 계약 일반화: `docs/specs/07-chapter-contract-generalization-first-date-runtime-sdd-v1.md`
 - SDD 인덱스: `docs/specs/core-development-sdd-index.md`
 - DB 스키마 이유: `docs/deployment/chat-svc-schema.md` (HTML: `docs/deployment/chat-svc-schema.html`)
+- 기술 부채 대장: `docs/tech-debt.md` (2026-09-05 전수 조사; 안전 삭제·문서 드리프트·구조 개선·제품 판단 4개 묶음)
