@@ -295,6 +295,38 @@ def upgrade() -> None:
 
     op.add_column(
         "environment_promotions",
+        sa.Column("authoring_revision_id", sa.Text(), nullable=True),
+        schema="admin",
+    )
+    op.add_column(
+        "environment_promotions",
+        sa.Column("planned_manifest_hash", sa.Text(), nullable=True),
+        schema="admin",
+    )
+    op.create_foreign_key(
+        "fk_admin_environment_promotions_authoring_revision",
+        "environment_promotions",
+        "authoring_revisions",
+        ["authoring_revision_id"],
+        ["id"],
+        source_schema="admin",
+        referent_schema="admin",
+        ondelete="RESTRICT",
+    )
+    op.create_check_constraint(
+        "ck_admin_environment_promotions_planned_manifest_hash",
+        "environment_promotions",
+        "planned_manifest_hash IS NULL OR planned_manifest_hash ~ '^[0-9a-f]{64}$'",
+        schema="admin",
+    )
+    op.create_check_constraint(
+        "ck_admin_environment_promotions_recovery_identity",
+        "environment_promotions",
+        "(authoring_revision_id IS NULL) = (planned_manifest_hash IS NULL)",
+        schema="admin",
+    )
+    op.add_column(
+        "environment_promotions",
         sa.Column(
             "platform_sync_state",
             sa.Text(),
@@ -322,8 +354,7 @@ def upgrade() -> None:
     op.create_check_constraint(
         "ck_admin_environment_promotions_platform_sync_error_code",
         "environment_promotions",
-        "platform_sync_error_code IS NULL OR "
-        "platform_sync_error_code ~ '^[A-Z][A-Z0-9_]{0,63}$'",
+        "platform_sync_error_code IS NULL OR platform_sync_error_code ~ '^[A-Z][A-Z0-9_]{0,63}$'",
         schema="admin",
     )
     op.create_check_constraint(
@@ -359,10 +390,28 @@ def downgrade() -> None:
         type_="check",
     )
     op.drop_column("environment_promotions", "platform_synced_at", schema="admin")
-    op.drop_column(
-        "environment_promotions", "platform_sync_error_code", schema="admin"
-    )
+    op.drop_column("environment_promotions", "platform_sync_error_code", schema="admin")
     op.drop_column("environment_promotions", "platform_sync_state", schema="admin")
+    op.drop_constraint(
+        "ck_admin_environment_promotions_recovery_identity",
+        "environment_promotions",
+        schema="admin",
+        type_="check",
+    )
+    op.drop_constraint(
+        "ck_admin_environment_promotions_planned_manifest_hash",
+        "environment_promotions",
+        schema="admin",
+        type_="check",
+    )
+    op.drop_constraint(
+        "fk_admin_environment_promotions_authoring_revision",
+        "environment_promotions",
+        schema="admin",
+        type_="foreignkey",
+    )
+    op.drop_column("environment_promotions", "planned_manifest_hash", schema="admin")
+    op.drop_column("environment_promotions", "authoring_revision_id", schema="admin")
 
     op.drop_index(
         "idx_admin_draft_evidence_active",

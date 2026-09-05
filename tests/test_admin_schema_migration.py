@@ -7,6 +7,9 @@ import sqlalchemy as sa
 from alembic import command
 from alembic.config import Config
 
+from relationship_quest_chat.adapters.storage.postgres.admin_schema import (
+    environment_promotions,
+)
 from tests.conftest import _REPO_ROOT
 
 pytestmark = pytest.mark.pg
@@ -25,6 +28,23 @@ EXPECTED_ADMIN_TABLES = {
     "idempotency_records",
     "audit_events",
 }
+
+
+def test_admin_metadata_declares_durable_promotion_recovery_identity() -> None:
+    assert {
+        "authoring_revision_id",
+        "planned_manifest_hash",
+    } <= set(environment_promotions.c.keys())
+    revision_fk = next(
+        key
+        for key in environment_promotions.foreign_keys
+        if key.parent.name == "authoring_revision_id"
+    )
+    assert revision_fk.target_fullname == "admin.authoring_revisions.id"
+    assert revision_fk.ondelete == "RESTRICT"
+    constraints = {constraint.name for constraint in environment_promotions.constraints}
+    assert "ck_admin_environment_promotions_planned_manifest_hash" in constraints
+    assert "ck_admin_environment_promotions_recovery_identity" in constraints
 
 
 def _columns(engine: sa.Engine, table: str) -> dict[str, dict[str, object]]:
@@ -119,6 +139,8 @@ def test_authoring_extensions_pin_revision_evidence_and_platform_sync(
     assert {"authoring_revision_id", "evidence_digest"} <= drafts.keys()
     assert "evidence_digest" in reviews
     assert {
+        "authoring_revision_id",
+        "planned_manifest_hash",
         "platform_sync_state",
         "platform_sync_error_code",
         "platform_synced_at",
@@ -126,13 +148,26 @@ def test_authoring_extensions_pin_revision_evidence_and_platform_sync(
 
     draft_foreign_keys = {
         tuple(key["constrained_columns"]): key
-        for key in sa.inspect(pg_engine).get_foreign_keys(
-            "content_drafts", schema="admin"
-        )
+        for key in sa.inspect(pg_engine).get_foreign_keys("content_drafts", schema="admin")
     }
     revision_key = draft_foreign_keys[("authoring_revision_id",)]
     assert revision_key["referred_table"] == "authoring_revisions"
     assert revision_key["options"].get("ondelete") == "RESTRICT"
+
+    promotion_foreign_keys = {
+        tuple(key["constrained_columns"]): key
+        for key in sa.inspect(pg_engine).get_foreign_keys("environment_promotions", schema="admin")
+    }
+    promotion_revision_key = promotion_foreign_keys[("authoring_revision_id",)]
+    assert promotion_revision_key["referred_table"] == "authoring_revisions"
+    assert promotion_revision_key["options"].get("ondelete") == "RESTRICT"
+    assert promotions["authoring_revision_id"]["nullable"] is True
+    assert promotions["planned_manifest_hash"]["nullable"] is True
+    constraints = _constraint_definitions(pg_engine, "environment_promotions")
+    assert "[0-9a-f]{64}" in constraints["ck_admin_environment_promotions_planned_manifest_hash"]
+    assert (
+        "authoring_revision_id" in constraints["ck_admin_environment_promotions_recovery_identity"]
+    )
 
 
 def test_admin_migration_enforces_active_role_and_terminal_review_uniqueness(
