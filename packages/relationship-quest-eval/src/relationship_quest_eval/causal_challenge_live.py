@@ -155,7 +155,6 @@ def build_causal_challenge_arm_runtime_context(
     generation_context = R5SplitGenerationContext(
         persona=persona,
         relationship_profile=profile,
-        prior_chapter_transcripts=prior,
         required_predecessors=tuple(archive.chapter_uid for archive in prior),
     )
     return EvaluationArmRuntimeContext(
@@ -165,6 +164,7 @@ def build_causal_challenge_arm_runtime_context(
         prompt_versions=runtime_pin.prompt_versions,
         model_config_versions=runtime_pin.model_config_versions,
         r5_generation_context=generation_context,
+        prior_chapter_transcripts=prior,
         assessor_vocabulary=snapshot.manifest.assessor_vocabulary,
     )
 
@@ -213,7 +213,7 @@ class _CausalChallengeRunnerMixin:
             or arm.assessor_vocabulary != self._snapshot.manifest.assessor_vocabulary
             or context.persona.revision != scenario.persona_revision
             or context.relationship_profile.revision != scenario.relationship_profile_revision
-            or context.prior_chapter_transcripts
+            or arm.prior_chapter_transcripts
             != self._snapshot.context_archives_for(scenario.scenario_id)
         ):
             raise ValueError(

@@ -209,10 +209,7 @@ class JourneyService:
         )
         if resolved_meeting_context is not None:
             chapter_content.definition.scene.meeting_context_fact(resolved_meeting_context.value)
-        pipeline = self._handle.pipeline_for(
-            content=content,
-            prior_archives=prior_archives,
-        )
+        pipeline = self._handle.pipeline_for(content=content)
 
         run_id = run_id or f"run_{uuid.uuid4().hex[:12]}"
         snapshot = self._handle._runtime.start(
@@ -395,9 +392,7 @@ class JourneyService:
             raise ChapterNotAvailable(CHAPTER_LOCKED)
         predecessor_run_id = prior_archives[-1].run_id
 
-        pipeline = self._handle.pipeline_for(
-            content=content, prior_archives=prior_archives, background=background
-        )
+        pipeline = self._handle.pipeline_for(content=content, background=background)
         run_id = run_id or f"run_{uuid.uuid4().hex[:12]}"
         snapshot = self._handle._runtime.start(
             run_id,

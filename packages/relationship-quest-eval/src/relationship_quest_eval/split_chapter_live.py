@@ -163,6 +163,10 @@ class EvaluationArmRuntimeContext:
     prompt_versions: tuple[tuple[str, str], ...]
     model_config_versions: tuple[tuple[str, str], ...]
     r5_generation_context: R5SplitGenerationContext | None = None
+    # 이 arm이 프롬프트에 실어 넣을 지난 챕터 전사. 엔진의 `R5SplitGenerationContext`는
+    # 콘텐츠 버전만 들고 계보는 매 호출 prompt input으로 받으므로, 평가에서 arm 단위로
+    # 고정해 두는 계보는 여기가 제자리다.
+    prior_chapter_transcripts: tuple[ChapterDialogueArchive, ...] = ()
     # r5-lineage-only knob (2026-08-10 vocabulary rebalance): which reason vocabulary
     # this arm's assessor was compiled against ("v2" or "v3"). Arm metadata only —
     # validated in __post_init__ below, but `run()` does not read it. Engine/validator
@@ -214,12 +218,8 @@ class EvaluationArmRuntimeContext:
                 )
         elif self.r5_generation_context is not None:
             raise ValueError("legacy evaluation arm cannot carry an r5 generation context")
-
-    @property
-    def prior_chapter_transcripts(self) -> tuple[ChapterDialogueArchive, ...]:
-        if self.r5_generation_context is None:
-            return ()
-        return self.r5_generation_context.prior_chapter_transcripts
+        elif self.prior_chapter_transcripts:
+            raise ValueError("legacy evaluation arm cannot carry prior chapter transcripts")
 
 
 @dataclass(frozen=True, slots=True)

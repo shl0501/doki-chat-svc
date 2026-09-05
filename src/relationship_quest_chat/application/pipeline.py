@@ -6,11 +6,6 @@ from relationship_quest_chat.application.chapter_generation import (
     ChapterModelPipeline,
     R5SplitGenerationContext,
 )
-from relationship_quest_chat.domain.chapter.transcript import (
-    NO_CARRYOVER_EVALUATION_POLICY,
-    SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
-    ChapterDialogueArchive,
-)
 from relationship_quest_chat.domain.chapter_output_contracts import TurnAssessmentValidator
 from relationship_quest_chat.domain.content.aggregates import RunContentBundle
 from relationship_quest_chat.domain.prompting.models import (
@@ -46,11 +41,16 @@ class PipelineFactory:
         self,
         *,
         content: RunContentBundle,
-        prior_archives: tuple[ChapterDialogueArchive, ...],
         # 이 run이 pin한 배경. 배경마다 장면 자산이 다르므로 프롬프트 자산을 여기서
         # 고른다 — 배경을 쓰지 않는 챕터는 정의가 pin한 기본 자산 그대로다.
         background: str | None = None,
     ) -> ChapterModelPipeline:
+        """콘텐츠 버전과 배경에만 의존하는 조립체를 만든다.
+
+        선행 전사는 인자가 아니다 — 사용자별 값이 여기 들어오면 호출부의 파이프라인 캐시가
+        사용자마다 갈려 히트하지 않는다. 아카이브는 생성 호출의 `prompt_input`으로 흐른다.
+        """
+
         chapter = content.chapter
         generation = content.generation
         persona = content.character.persona
@@ -81,11 +81,6 @@ class PipelineFactory:
             if chapter.prompt_bundle.assessment is not None
             else None
         )
-        carryover_policy = (
-            NO_CARRYOVER_EVALUATION_POLICY
-            if not prior_archives
-            else SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION
-        )
         return ChapterModelPipeline(
             dialogue_client=clients.dialogue,
             assessor_client=clients.assessor,
@@ -99,8 +94,6 @@ class PipelineFactory:
             r5_context=R5SplitGenerationContext(
                 persona=persona,
                 relationship_profile=profile,
-                prior_chapter_transcripts=prior_archives,
-                carryover_policy=carryover_policy,
                 required_predecessors=chapter.required_predecessors,
                 chapter_uid=chapter.chapter_uid,
             ),

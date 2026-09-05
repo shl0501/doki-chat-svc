@@ -191,16 +191,9 @@ class ScriptedPipelineFactory:
         self,
         *,
         content,
-        prior_archives: tuple,
         background: str | None = None,
     ):
-        self.make_calls.append(
-            {
-                "content": content,
-                "prior_archives": prior_archives,
-                "background": background,
-            }
-        )
+        self.make_calls.append({"content": content, "background": background})
         chapter_key = content.chapter.definition.chapter_key
         if chapter_key in self._by_chapter:
             return self._by_chapter[chapter_key]

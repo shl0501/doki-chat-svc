@@ -62,7 +62,6 @@ def _make_pipeline(*, rule_set_version: str, vocabulary: str):
     factory = PipelineFactory(_StubRoleClients())
     return factory.make(
         content=replace(content, chapter=replace(content.chapter, prompt_bundle=bundle)),
-        prior_archives=(),
     )
 
 

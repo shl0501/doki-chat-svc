@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import AsyncIterator, Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import TypeVar
 from uuid import UUID
 
@@ -15,9 +15,9 @@ from relationship_quest_chat.domain.chapter.contract import (
 from relationship_quest_chat.domain.chapter.template_assets import ChapterPromptAssets
 from relationship_quest_chat.domain.chapter.transcript import (
     CARRYOVER_POLICIES,
-    NO_CARRYOVER_EVALUATION_POLICY,
     SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
     ChapterDialogueArchive,
+    carryover_policy_for,
 )
 from relationship_quest_chat.domain.chapter_output_contracts import (
     CharacterDialogueValidator,
@@ -33,10 +33,7 @@ from relationship_quest_chat.domain.prompting.models import (
     PersonaSpec,
     SpeechLevel,
 )
-from relationship_quest_chat.domain.prompting.modular_frames import (
-    ResolvedCharacterContext,
-    resolve_character_context,
-)
+from relationship_quest_chat.domain.prompting.modular_frames import resolve_character_context
 from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
 from relationship_quest_chat.domain.prompting.relationship_profiles import (
     ChapterRelationshipProfileSpec,
@@ -71,12 +68,17 @@ from relationship_quest_chat.ports.prompt_compiler import SplitPromptCompilerPor
 
 @dataclass(frozen=True, slots=True)
 class R5SplitGenerationContext:
-    """Immutable persona, relationship, and successful-memory inputs for one r5 run."""
+    """Immutable persona and relationship inputs for one r5 chapter.
+
+    선행 전사는 여기 없다. 사용자마다 다른 값이라 파이프라인이 들고 있으면 파이프라인 캐시가
+    사용자별로 갈려 히트하지 않는다 — 아카이브는 매 호출 `prompt_input`으로 들어온다.
+    """
 
     persona: PersonaSpecV5
     relationship_profile: ChapterRelationshipProfileSpec
-    prior_chapter_transcripts: tuple[ChapterDialogueArchive, ...]
-    carryover_policy: str = SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION
+    #: None이면 호출의 아카이브에서 파생한다(비었으면 pinned-off, 있으면 carryover).
+    #: 평가 하네스만 명시로 고정한다 — 기억을 0으로 붙잡아 두는 것이 그 arm의 목적이다.
+    carryover_policy: str | None = None
     required_predecessors: tuple[UUID, ...] | None = None
     #: FREE_CHAT 챕터의 계보 검증에만 쓰인다 — `resolve_character_context` 참조.
     chapter_uid: UUID | None = None
@@ -86,18 +88,8 @@ class R5SplitGenerationContext:
             raise ValueError("r5 generation context requires a PersonaSpecV5")
         if not isinstance(self.relationship_profile, ChapterRelationshipProfileSpec):
             raise ValueError("r5 generation context requires a relationship profile")
-        if not isinstance(self.prior_chapter_transcripts, tuple) or any(
-            not isinstance(archive, ChapterDialogueArchive)
-            for archive in self.prior_chapter_transcripts
-        ):
-            raise ValueError("r5 generation context requires an archive tuple")
-        if self.carryover_policy not in CARRYOVER_POLICIES:
+        if self.carryover_policy is not None and self.carryover_policy not in CARRYOVER_POLICIES:
             raise ValueError(f"unsupported carryover policy: {self.carryover_policy}")
-        if (
-            self.carryover_policy == NO_CARRYOVER_EVALUATION_POLICY
-            and self.prior_chapter_transcripts
-        ):
-            raise ValueError("no-carryover evaluation policy forbids prior archives")
 
 
 class SplitOutputInvalidAfterRepair(RuntimeError):
@@ -250,20 +242,10 @@ class ChapterModelPipeline:
         self._contract = contract
         self._assets = assets
         self._r5_context = r5_context
-        self._resolved_r5_context: ResolvedCharacterContext | None = None
-        if r5_context is not None:
-            if not isinstance(r5_context.relationship_profile.speech_level, SpeechLevel):
-                raise ValueError("r5 relationship profile requires a valid speech level")
-            self._resolved_r5_context = resolve_character_context(
-                persona=r5_context.persona,
-                relationship_profile=r5_context.relationship_profile,
-                contract=self._contract,
-                assets=self._assets,
-                prior_chapter_transcripts=r5_context.prior_chapter_transcripts,
-                carryover_policy=r5_context.carryover_policy,
-                required_predecessors=r5_context.required_predecessors,
-                chapter_uid=r5_context.chapter_uid,
-            )
+        if r5_context is not None and not isinstance(
+            r5_context.relationship_profile.speech_level, SpeechLevel
+        ):
+            raise ValueError("r5 relationship profile requires a valid speech level")
         if prompt_compiler is None:
             raise ValueError("pipeline requires a prompt compiler")
         self._prompt_compiler = prompt_compiler
@@ -281,10 +263,17 @@ class ChapterModelPipeline:
         self._assessment_prompt_verifier = assessment_prompt_verifier
         self._final_dialogue_prompt_verifier = final_dialogue_prompt_verifier
 
-    def _carryover_policy(self) -> str:
+    def _carryover_policy(
+        self, prior_chapter_transcripts: tuple[ChapterDialogueArchive, ...]
+    ) -> str:
+        """평가가 pin한 값이 있으면 그것, 없으면 이 호출이 실제로 받은 기억에서 파생한다."""
+
         if self._r5_context is None:
             return SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION
-        return self._r5_context.carryover_policy
+        pinned = self._r5_context.carryover_policy
+        if pinned is not None:
+            return pinned
+        return carryover_policy_for(prior_chapter_transcripts)
 
     def _required_predecessors(self) -> tuple[UUID, ...] | None:
         if self._r5_context is None:
@@ -511,23 +500,18 @@ class ChapterModelPipeline:
         (
             resolved_persona,
             relationship_profile,
-            authoritative_prior,
+            carryover_policy,
         ) = self._resolve_call_context(
             persona=persona,
             prior_chapter_transcripts=prompt_input.prior_chapter_transcripts,
         )
-        if relationship_profile is not None:
-            prompt_input = replace(
-                prompt_input,
-                prior_chapter_transcripts=authoritative_prior,
-            )
         compiled = self._prompt_compiler.compile_dialogue(
             persona=resolved_persona,
             prompt_input=prompt_input,
             relationship_profile=relationship_profile,
             contract=self._contract,
             assets=self._assets,
-            carryover_policy=self._carryover_policy(),
+            carryover_policy=carryover_policy,
             required_predecessors=self._required_predecessors(),
             chapter_uid=self._chapter_uid(),
         )
@@ -697,23 +681,18 @@ class ChapterModelPipeline:
         (
             resolved_persona,
             relationship_profile,
-            authoritative_prior,
+            carryover_policy,
         ) = self._resolve_call_context(
             persona=persona,
             prior_chapter_transcripts=prompt_input.prior_chapter_transcripts,
         )
-        if relationship_profile is not None:
-            prompt_input = replace(
-                prompt_input,
-                prior_chapter_transcripts=authoritative_prior,
-            )
         compiled = self._prompt_compiler.compile_opening(
             persona=resolved_persona,
             prompt_input=prompt_input,
             relationship_profile=relationship_profile,
             contract=self._contract,
             assets=self._assets,
-            carryover_policy=self._carryover_policy(),
+            carryover_policy=carryover_policy,
             required_predecessors=self._required_predecessors(),
             chapter_uid=self._chapter_uid(),
         )
@@ -806,23 +785,18 @@ class ChapterModelPipeline:
         (
             resolved_persona,
             relationship_profile,
-            authoritative_prior,
+            carryover_policy,
         ) = self._resolve_call_context(
             persona=persona,
             prior_chapter_transcripts=prompt_input.prior_chapter_transcripts,
         )
-        if relationship_profile is not None:
-            prompt_input = replace(
-                prompt_input,
-                prior_chapter_transcripts=authoritative_prior,
-            )
         compiled = self._prompt_compiler.compile_assessment(
             persona=resolved_persona,
             prompt_input=prompt_input,
             relationship_profile=relationship_profile,
             contract=self._contract,
             assets=self._assets,
-            carryover_policy=self._carryover_policy(),
+            carryover_policy=carryover_policy,
             required_predecessors=self._required_predecessors(),
         )
         if self._assessment_prompt_verifier is not None:
@@ -863,23 +837,18 @@ class ChapterModelPipeline:
         (
             resolved_persona,
             relationship_profile,
-            authoritative_prior,
+            carryover_policy,
         ) = self._resolve_call_context(
             persona=persona,
             prior_chapter_transcripts=prompt_input.prior_chapter_transcripts,
         )
-        if relationship_profile is not None:
-            prompt_input = replace(
-                prompt_input,
-                prior_chapter_transcripts=authoritative_prior,
-            )
         compiled = self._prompt_compiler.compile_final_dialogue(
             persona=resolved_persona,
             prompt_input=prompt_input,
             relationship_profile=relationship_profile,
             contract=self._contract,
             assets=self._assets,
-            carryover_policy=self._carryover_policy(),
+            carryover_policy=carryover_policy,
             required_predecessors=self._required_predecessors(),
         )
         if self._final_dialogue_prompt_verifier is not None:
@@ -913,13 +882,16 @@ class ChapterModelPipeline:
         *,
         persona: PersonaSpec | PersonaSpecV5,
         prior_chapter_transcripts: tuple[ChapterDialogueArchive, ...],
-    ) -> tuple[
-        PersonaSpec | PersonaSpecV5,
-        ChapterRelationshipProfileSpec | None,
-        tuple[ChapterDialogueArchive, ...],
-    ]:
+    ) -> tuple[PersonaSpec | PersonaSpecV5, ChapterRelationshipProfileSpec | None, str]:
+        """인물이 이 파이프라인의 것인지 보고, 이 호출이 들고 온 기억을 검증한다.
+
+        계보 검증이 컴파일러 안(`compiled_prompt`)에도 있지만 여기서도 돈다 — "잘못된
+        기억으로는 컴파일도 provider 호출도 시작하지 않는다"는 보증은 컴파일러 구현이
+        아니라 이 계층의 것이어야 한다. 비용은 아카이브 수만큼의 비교뿐이다.
+        """
+
         if isinstance(persona, PersonaSpecV5):
-            context = self._resolved_r5_context
+            context = self._r5_context
             if context is None:
                 raise ValueError("r5 persona requires an r5 generation context")
             expected_persona = context.persona
@@ -935,20 +907,21 @@ class ChapterModelPipeline:
             )
             if actual_signature != expected_signature:
                 raise ValueError("r5 call persona differs from the generation context")
-            if prior_chapter_transcripts != context.prior_chapter_transcripts:
-                raise ValueError("r5 call prior archives differ from the generation context")
-            return (
-                expected_persona,
-                context.relationship_profile,
-                context.prior_chapter_transcripts,
+            carryover_policy = self._carryover_policy(prior_chapter_transcripts)
+            resolve_character_context(
+                persona=expected_persona,
+                relationship_profile=context.relationship_profile,
+                contract=self._contract,
+                assets=self._assets,
+                prior_chapter_transcripts=prior_chapter_transcripts,
+                carryover_policy=carryover_policy,
+                required_predecessors=context.required_predecessors,
+                chapter_uid=context.chapter_uid,
             )
+            return (expected_persona, context.relationship_profile, carryover_policy)
         if self._r5_context is not None:
             raise ValueError("legacy persona cannot use an r5 generation context")
-        return (
-            persona,
-            None,
-            prior_chapter_transcripts,
-        )
+        return (persona, None, SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION)
 
     def _complete_with_repair(
         self,

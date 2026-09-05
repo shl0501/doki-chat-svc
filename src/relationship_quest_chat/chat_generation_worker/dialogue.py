@@ -172,7 +172,7 @@ class PipelineTextGenerator:
             raise ContentReleaseInvalid("pinned run content is invalid") from exc
         archives = self._prior_archives(persisted)
         try:
-            pipeline = self._pipeline_for(persisted, archives)
+            pipeline = self._pipeline_for(persisted)
         except (KeyError, TypeError, ValueError) as exc:
             raise ContentReleaseInvalid("pinned run content is invalid") from exc
         persona = persisted.content.character.persona
@@ -292,21 +292,25 @@ class PipelineTextGenerator:
             user_display_name=self._user_display_name(persisted),
         )
 
-    def _pipeline_for(self, persisted: PersistedRun, archives: tuple[ChapterDialogueArchive, ...]):
+    def _pipeline_for(self, persisted: PersistedRun):
+        """콘텐츠 버전 + 배경당 파이프라인 하나.
+
+        키에 계보를 넣지 않는다 — 아카이브 digest는 사용자마다 달라서 키에 들어가면 캐시가
+        사용자별로 갈리고, 그 키를 만들려고 매 턴 전사 전체를 해시하게 된다.
+        """
+
         content = persisted.content
         ref = content.ref
         key = (
             ref.character_version_id,
             ref.chapter_version_id,
             ref.generation_profile_version_id,
-            tuple(archive.digest for archive in archives),
             persisted.background,
         )
         pipeline = self._pipelines.get(key)
         if pipeline is None:
             pipeline = self._pipeline_factory.make(
                 content=content,
-                prior_archives=archives,
                 background=persisted.background,
             )
             self._pipelines[key] = pipeline

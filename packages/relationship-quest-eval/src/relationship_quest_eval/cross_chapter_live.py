@@ -508,10 +508,7 @@ class CrossChapterLiveEvaluationRunner:
                 raise CrossChapterLiveEvaluationError(
                     "candidate attempt requires an r5 generation context"
                 )
-            if (
-                generation_context.prior_chapter_transcripts
-                is not request.prior_chapter_transcripts
-            ):
+            if context.prior_chapter_transcripts is not request.prior_chapter_transcripts:
                 raise CrossChapterLiveEvaluationError(
                     "candidate attempt must reuse the exact prior archive tuple"
                 )

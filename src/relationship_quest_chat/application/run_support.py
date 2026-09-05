@@ -288,16 +288,6 @@ def stored_dialogue(snapshot: ChapterSnapshot, turn_no: int) -> str | None:
     return None
 
 
-def archive_digest(archive: ChapterDialogueArchive) -> str:
-    """Identity of one carried-over archive for the pipeline cache key.
-
-    `run_id` alone already identifies the transcript (one run produces one archive);
-    the chapter id and message count make a stale key impossible to hide.
-    """
-
-    return f"{archive.run_id}:{archive.chapter_uid}:{len(archive.messages)}"
-
-
 def prompt_version_pins(
     contract: ChapterContract, bundle: SplitPromptBundle | None = None
 ) -> dict[str, dict[str, str]]:
@@ -524,7 +514,6 @@ def response_context(
 # Underscore aliases so moved method bodies keep the original local names.
 _history_from_turns = history_from_turns
 _stored_dialogue = stored_dialogue
-_archive_digest = archive_digest
 _prompt_version_pins = prompt_version_pins
 _model_config_pins = model_config_pins
 _axes = axes

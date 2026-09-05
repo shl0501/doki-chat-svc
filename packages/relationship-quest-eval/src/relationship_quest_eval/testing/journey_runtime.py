@@ -66,7 +66,6 @@ def _r5_context(
     return R5SplitGenerationContext(
         persona=persona,
         relationship_profile=profile,
-        prior_chapter_transcripts=prior,
         required_predecessors=tuple(archive.chapter_uid for archive in prior),
     )
 
@@ -77,6 +76,7 @@ def _arm_runtime_context(
     chapter_id: str,
     persona: PersonaSpec | PersonaSpecV5,
     generation_context: R5SplitGenerationContext | None,
+    prior: tuple[ChapterDialogueArchive, ...] = (),
 ) -> EvaluationArmRuntimeContext:
     return EvaluationArmRuntimeContext(
         arm=experiment_arm.arm,
@@ -92,6 +92,7 @@ def _arm_runtime_context(
             for pin in experiment_arm.model_configs
         ),
         r5_generation_context=generation_context,
+        prior_chapter_transcripts=prior,
     )
 
 
@@ -213,6 +214,7 @@ class DeterministicAttemptRuntimeFactory:
                 chapter_id=chapter_id,
                 persona=persona,
                 generation_context=context,
+                prior=(request.prior_chapter_transcripts if context is not None else ()),
             ),
         )
 

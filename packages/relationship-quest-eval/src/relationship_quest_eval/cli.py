@@ -1364,7 +1364,6 @@ def _r5_chapter_arm_context(
     generation_context = R5SplitGenerationContext(
         persona=persona,
         relationship_profile=profile,
-        prior_chapter_transcripts=(),
         carryover_policy=NO_CARRYOVER_EVALUATION_POLICY,
     )
     definitions = build_repository_modular_prompt_definitions(
@@ -1818,7 +1817,6 @@ def _r5_attempt_runtime_factory(
             r5_context = R5SplitGenerationContext(
                 persona=persona,
                 relationship_profile=profiles.resolve(profile_pin.revision),
-                prior_chapter_transcripts=request.prior_chapter_transcripts,
                 required_predecessors=tuple(
                     archive.chapter_uid for archive in request.prior_chapter_transcripts
                 ),
@@ -1850,6 +1848,9 @@ def _r5_attempt_runtime_factory(
                     (pin.prompt_kind.value, pin.version) for pin in experiment_arm.model_configs
                 ),
                 r5_generation_context=r5_context,
+                prior_chapter_transcripts=(
+                    request.prior_chapter_transcripts if r5_context is not None else ()
+                ),
             ),
         )
 

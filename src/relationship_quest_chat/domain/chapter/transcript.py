@@ -62,6 +62,22 @@ CARRYOVER_POLICIES = (
     NO_CARRYOVER_EVALUATION_POLICY,
 )
 
+
+def carryover_policy_for(
+    prior_chapter_transcripts: tuple[ChapterDialogueArchive, ...],
+) -> str:
+    """정책은 이 호출이 실제로 받은 기억에서 나온다 — 없으면 pinned off, 있으면 carryover.
+
+    평가만 이 파생을 무시하고 정책을 명시로 고정한다. 서빙은 챕터 하나가 회차·사용자마다
+    다른 기억을 받으므로 파이프라인을 만들 때가 아니라 호출할 때 정해야 한다.
+    """
+
+    return (
+        NO_CARRYOVER_EVALUATION_POLICY
+        if not prior_chapter_transcripts
+        else SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION
+    )
+
 _REQUIRED_PREDECESSOR_CHAPTER_IDS: dict[str, tuple[str, ...]] = {
     "FIRST_MEETING_CAFE": (),
     "FIRST_DATE_MUSICAL": ("FIRST_MEETING_CAFE",),
@@ -295,6 +311,7 @@ __all__ = [
     "build_free_chat_archive",
     "build_successful_chapter_archive",
     "CARRYOVER_POLICIES",
+    "carryover_policy_for",
     "NO_CARRYOVER_EVALUATION_POLICY",
     "required_predecessor_chapter_ids",
 ]

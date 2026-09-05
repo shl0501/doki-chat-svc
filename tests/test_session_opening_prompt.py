@@ -151,7 +151,6 @@ def _r5_context(
     return R5SplitGenerationContext(
         persona=_r5(),
         relationship_profile=_profile(profile_revision),
-        prior_chapter_transcripts=prior,
         required_predecessors=(
             required_predecessors
             if required_predecessors is not None

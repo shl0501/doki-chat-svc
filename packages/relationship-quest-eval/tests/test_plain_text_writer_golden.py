@@ -135,7 +135,6 @@ def test_v57_runner_rejects_generated_json_envelope_without_repair(tmp_path: Pat
     r5_context = R5SplitGenerationContext(
         persona=persona,
         relationship_profile=profile,
-        prior_chapter_transcripts=(),
         required_predecessors=(),
     )
     invalid = '{"schemaVersion": "character-dialogue-v1", "dialogue": "반가워요."}'

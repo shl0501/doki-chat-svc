@@ -136,9 +136,7 @@ def test_pipeline_factory_builds_a_free_chat_pipeline_without_assessor(monkeypat
         role_clients_mod, "build_author_client", lambda **_kwargs: _AnyClient()
     )
 
-    pipeline = PipelineFactory(EnvRoleClientFactory()).make(
-        content=content, prior_archives=()
-    )
+    pipeline = PipelineFactory(EnvRoleClientFactory()).make(content=content)
 
     assert pipeline is not None
     with pytest.raises(ValueError, match="no assessor"):
