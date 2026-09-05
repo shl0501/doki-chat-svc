@@ -101,6 +101,41 @@ turn 0 오프닝 이관) 뒤의 잔재다. 항목마다 근거 경로를 적었�
 | D8 | `domain/chapter/snapshot.py:65` `template: CoreChapterTemplate` | `adapters/storage/chapter_serde.py:161` 이 항상 `bootstrap()` 만 허용 → 필드 제거는 `chapter_runtime.py:55`, `judge.py`, `settlement.py:291` 을 건드리는 별도 작업 | 미결 |
 | D9 | `RQC_TEXT_ONLY_BETA` | `config.py:282` 가 production 에서 true 강제 → `adapters/outbound/tts.py`(180줄), `application/voice_dispatch.py`, `RQC_TTS_*` 가 production 에서 실행 불가. 동시에 `deploy/roles.yaml:44` 는 api 역할에 `RQC_TTS_BASE_URL` 을 주입하고 `operations/canary.py:927` 은 그게 있으면 거부한다 — 베타 종료 설계 때 함께 푼다 | 미결 |
 
+## E. 테스트 검증력 — 스키마 형태 조회를 동작 검증으로
+
+조사일 2026-09-06, HEAD `5ca7654`. 계기: `tests/test_fresh_migration_path.py` 를 읽다가 "마이그레이션에 X 라고 쓰고
+테스트에도 X 라고 쓴" 형태 대조 테스트가 다수임을 확인했다. 이런 테스트는 작성자가 같은 값을 두 번 적을 뿐이라
+새 결함을 발견하지 못하고, 스키마를 정당하게 바꿀 때 세 곳(마이그레이션·`schema.py`·테스트)을 고치는 마찰만 남긴다.
+
+**원칙.** 테스트는 "무엇을 실행해서 어떤 결과가 나오는가"를 본다. 스키마 제약은 그 제약을 **위반하는 행을 넣어 거부되는지**로
+검증한다. 마이그레이션과 `schema.py` 의 드리프트는 `alembic.autogenerate.compare_metadata` 1개로 자동 감지한다.
+제약 **이름**은 코드가 그 이름에 의존할 때만 단언한다(현재 `adapters/storage/postgres/repository.py:101`
+`OPEN_RUN_CONSTRAINT = "uq_chapter_runs_open"` 하나뿐).
+
+**범위.** pg 레인만이 아니라 **`tests/` 전체(서빙 1060여 개 + pg) 를 전수조사**한다. 아래 후보는 inspector·카탈로그
+조회(`sa.inspect`, `get_indexes`, `pg_get_indexdef`, `information_schema`, `alembic_version`) grep 으로 잡힌 것이라 상한이
+아니다 — 문서 리터럴 pin(`test_chat_svc_contract_docs.py` 68개, 2,308줄), 상수 값 재진술, dict 모양 대조 같은 비-DB
+"고정값 복사" 테스트도 같은 기준으로 분류한다. 조사 결과는 이 절에 파일별 행으로 추가하고, 그 전에는 리팩터를 시작하지 않는다.
+
+**분류 기준.** 테스트 하나마다 셋 중 하나로 표시한다.
+- `동작`: 입력을 넣고 결과·거부·변환을 본다 → 유지.
+- `형태`: 존재·이름·컬럼 순서·타입을 읽어 리터럴과 대조한다 → `compare_metadata` 로 흡수 or 동작 테스트로 승격 or 삭제.
+- `정책`: 특정 경로가 막혀 있음을 본다(예: 0002 아래 downgrade 금지) → 유지.
+
+| # | 대상 | 조사 결과·처리안 | 상태 |
+|---|---|---|---|
+| E1 | `tests/` 전체 전수조사 | 파일별로 `동작/형태/정책` 건수와 처리안을 이 표에 추가한다. 도구: grep 후보(위) + 파일 통독. 서빙 레인은 `_now`·상수·문서 pin 류의 "값 재진술" 을 같은 기준으로 본다. 완료 조건: `tests/*.py` 전 파일이 표에 1행씩 있거나 "해당 없음" 목록에 있다 | 미착수 |
+| E2 | `tests/test_fresh_migration_path.py` (9개, 612줄) | `형태` 5: `test_upgrade_head_creates_only_the_aggregate_content_shape`, `..._has_canonical_runtime_identity_and_lineage`, `..._installs_release_lookup_and_snapshot_membership_keys`, `..._stamps_the_current_head_revision`, `..._installs_ordered_terminal_delivery_constraints` → **`compare_metadata` 1개로 대체**(빈 DB→head 뒤 `schema.py`+`admin_schema.py` 메타데이터와 diff 가 빈 리스트; 같은 테스트에 `ScriptDirectory.get_current_head()` 단일 head 단언 1줄 흡수). `동작` 2 유지: `..._reject_mixed_release_versions`(FK 위반 INSERT 거부, 제약 이름까지 — 4번), `..._normalizes_legacy_rows_and_downgrades`(0003 정규화 + downgrade 역연산). `정책` 2 유지: `..._downgrade_base_removes_all_owned_schemas`, `..._has_no_schema_downgrade_past_free_chat`. **승격 1 추가**: `uq_terminal_delivery_running_user`(partial unique `WHERE status='RUNNING'`) 를 같은 user 에 RUNNING 2건 INSERT → IntegrityError 로. 현재 이 규칙은 형태 조회로만 커버되고 `test_ordered_terminal_delivery_postgres.py` 는 IntegrityError 를 한 번도 기대하지 않는다(5번 삭제 시 커버리지 0) | 미착수 |
+| E3 | `tests/test_chat_schema_migration.py` (8개, 172줄) | `형태` 후보 5: `test_migration_creates_all_tables`, `test_open_run_partial_unique_index_exists`, `test_runtime_identity_columns_are_native_non_null_uuids`, `test_relationship_events_kind_check_includes_turn_envelope`, `test_chapter_runs_status_check_matches_domain_enum`(CHECK 정의 문자열을 도메인 enum 과 대조 — enum 값 INSERT 전수 + 비-enum 1건 거부로 승격 가능). `동작` 3 유지: `test_open_run_uniqueness_is_scoped_to_owner_and_character`, `test_postgres_accepts_abandoned_and_rejects_aborted`, `test_settlements_schema_is_binary`(정의 조회라 재분류 필요). E2 의 `compare_metadata` 가 `형태` 5 를 흡수한다 | 미착수 |
+| E4 | `tests/test_admin_schema_migration.py` (7개, 242줄) | `형태` 후보 3: `test_admin_migration_creates_exact_table_set`, `test_admin_migration_installs_fixed_vocabularies`(고정 어휘는 값 INSERT 거부로 승격), `test_admin_migration_uses_restricted_principal_foreign_keys`. `동작` 4 유지: `..._enforces_active_role_and_terminal_review_uniqueness`, `..._enforces_lowercase_sha256`, `..._bounds_persisted_identifiers_and_codes`, `test_single_baseline_downgrade_and_reupgrade_restores_admin_schema`. `compare_metadata` 에 `admin_schema.admin_metadata` 포함 | 미착수 |
+| E5 | `tests/test_inline_generation_migration_postgres.py` (1개, 17줄) | 순수 `형태`(generation_jobs 컬럼·인덱스 이름, presentation_jobs 테이블 존재) → `compare_metadata` 흡수 후 파일 삭제. presentation 워커는 퇴역(A1)이므로 `presentation_jobs` 테이블 존재 단언은 오히려 퇴역 방향과 충돌 | 미착수 |
+| E6 | `tests/test_split_run_repository_postgres.py:622` | `pg_get_indexdef` 로 인덱스 정의 문자열 1건 대조 → 해당 인덱스가 지키는 규칙을 위반 INSERT 로 승격 or `compare_metadata` 흡수 | 미착수 |
+| E7 | 제약 이름 리터럴 정리 | 테스트에 제약 이름 리터럴 40종(예: `uq_terminal_delivery_running_user` 6회, `uq_chapter_runs_open` 5회, `pk_*` 10종 각 1회). 코드가 이름에 의존하는 것은 `uq_chapter_runs_open` 하나 → 그것만 `diag.constraint_name` 단언 유지, 나머지는 `compare_metadata` 가 이름을 포함해 대조하므로 개별 단언 삭제 | 미착수 |
+
+**검증 명령.** E 처리 뒤 `scripts/gate_postgres.sh` 가 skip 0 으로 통과하고, 의도적 드리프트(예: `schema.py` 인덱스 컬럼 순서
+하나 바꾸기)를 넣었을 때 `compare_metadata` 테스트 **하나만** 실패하는지 확인한다. 승격한 동작 테스트는 제약을 마이그레이션에서
+잠시 제거했을 때 실패해야 한다(뮤테이션 확인).
+
 ## 건드리지 않는 것 (조사에서 확인)
 
 - `data/` 13개 하위 디렉터리 전부 — 모두 로드되고 `docker/chat-svc.Dockerfile:46` 이 이미지에 COPY 한다. 옛 revision 파일은 "제자리 수정 금지" 규칙의 결과다.
