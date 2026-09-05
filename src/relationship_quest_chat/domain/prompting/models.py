@@ -12,15 +12,15 @@ from enum import StrEnum
 # `application.pipeline` 이 같은 값을 봐야 기록과 실제 호출이 갈리지 않는다. application 은
 # adapters 를 import 할 수 없으므로(계층 규칙) 공용 상위인 domain 에 둔다.
 #
-# DIALOGUE 기본값이 `native-minimal` 인 것은 취향이 아니라 요구사항이다. inline SSE 의
+# DIALOGUE 기본값이 native Gemini인 것은 취향이 아니라 요구사항이다. inline SSE 의
 # 평문 스트리밍은 async provider streaming 을 요구하는데 openai 호환 엔드포인트를 쓰는
-# `minimal` 은 그것을 만족하지 못하고 `PROVIDER_UNCONFIGURED` 로 떨어진다. 발행된 활성
-# 챕터 15개가 모두 이 값을 쓰고 있었고, 코드는 그 운영값을 그대로 승계한다.
+# 설정은 그것을 만족하지 못하고 `PROVIDER_UNCONFIGURED` 로 떨어진다. 활성 챕터의 대화
+# bundle과 이 정책은 같은 native 모델 revision을 가리켜 실제 호출과 run pin을 일치시킨다.
 #
 # 이 네 값이 애플리케이션 릴리스의 generation policy다. content publish가 이 정책을
 # generation profile에 기록하고, 각 run은 발행된 profile을 불변으로 pin한다. 자격증명과
 # 인프라 설정만 환경변수로 받고 모델 선택은 프로세스 환경에서 덮어쓰지 않는다.
-DEFAULT_DIALOGUE_MODEL_CONFIG_VERSION = "dialogue-gemini-3-6-flash-native-minimal-v1"
+DEFAULT_DIALOGUE_MODEL_CONFIG_VERSION = "dialogue-gemini-3-8-flash-native-medium-v1"
 DEFAULT_ASSESSOR_MODEL_CONFIG_VERSION = "assessor-gemini-3-6-flash-low-v1"
 DEFAULT_FINAL_DIALOGUE_MODEL_CONFIG_VERSION = "final-dialogue-gemini-3-6-flash-minimal-v1"
 

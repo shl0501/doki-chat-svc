@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from uuid import UUID
 
@@ -16,6 +17,7 @@ from relationship_quest_chat.domain.chapter.models import MeetingContext
 from relationship_quest_chat.domain.chapter.transcript import NO_CARRYOVER_EVALUATION_POLICY
 from relationship_quest_chat.domain.content.resolvers import (
     quest_for_character_uid,
+    resolve_model_config,
     resolve_persona_v5,
     resolve_quest_chapter,
     resolve_relationship_profile,
@@ -31,6 +33,11 @@ from relationship_quest_chat.domain.prompting.split import (
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
 from tests.content_contracts import DATA
 from tests.support.served_wire import served_chapters
+
+_DIALOGUE_MODEL = "dialogue-gemini-3-8-flash-native-medium-v1"
+_PREVIOUS_DIALOGUE_MODEL = "dialogue-gemini-3-6-flash-native-minimal-v1"
+_ASSESSOR_MODEL = "assessor-gemini-3-6-flash-low-v1"
+_FINAL_MODEL = "final-dialogue-gemini-3-6-flash-minimal-v1"
 
 
 def _content(character_uid: UUID, chapter_uid: UUID):
@@ -105,3 +112,52 @@ def test_served_bundle_invariants(character_uid: UUID, chapter_uid: UUID) -> Non
     assert "[REASON_AXIS_MATRIX]" in served_user_turn
     missing = {rule.code for rule in rules.reason_rules if rule.code not in served_user_turn}
     assert missing == set()
+
+
+def test_current_manifest_selects_the_native_medium_dialogue_model_only() -> None:
+    source = FileContentSource(DATA)
+    active_bundle_revisions: set[str] = set()
+
+    targets = served_chapters()
+    assert len(targets) == 20
+    for character_uid, chapter_uid in targets:
+        quest = quest_for_character_uid(source, character_uid)
+        content = resolve_quest_chapter(source, quest, chapter_uid)
+        bundle = content.prompt_bundle
+        active_bundle_revisions.add(bundle.revision)
+
+        assert bundle.dialogue.model_config_revision == _DIALOGUE_MODEL
+        if content.definition.mode is ChapterMode.FREE_CHAT:
+            assert bundle.assessment is None
+            assert bundle.final_dialogue is None
+        else:
+            assert bundle.assessment.model_config_revision == _ASSESSOR_MODEL
+            assert bundle.final_dialogue.model_config_revision == _FINAL_MODEL
+
+    selected = resolve_model_config(source, _DIALOGUE_MODEL)
+    assert selected.provider == "google-gemini"
+    assert selected.endpoint == "generate-content"
+    assert selected.base_url is None
+    assert selected.api_key_env == "GEMINI_API_KEY"
+    assert selected.model == "gemini-3.8-flash"
+    assert selected.reasoning_effort == "medium"
+    assert selected.temperature is None
+    assert selected.max_output_tokens == 2400
+    assert selected.timeout_seconds == 60
+    assert selected.max_retries == 0
+    assert selected.store is False
+
+    previous = resolve_model_config(source, _PREVIOUS_DIALOGUE_MODEL)
+    assert previous.model == "gemini-3.6-flash"
+    assert previous.reasoning_effort == "minimal"
+    assert previous.max_output_tokens == 600
+
+    bundles_selecting_new_model = {
+        payload["splitPromptBundleRevision"]
+        for path in (DATA / "split_prompt_bundles").glob("*.json")
+        if (
+            payload := json.loads(path.read_text(encoding="utf-8"))
+        )["dialogue"]["modelConfigRevision"]
+        == _DIALOGUE_MODEL
+    }
+    assert bundles_selecting_new_model == active_bundle_revisions

@@ -271,6 +271,8 @@ def test_v3_normal_turn_prioritizes_user_boundary_directness_and_history_owned_r
     assert "여러 반응 고리" in priority
     assert all(term in priority for term in ("CURRENT_DIALOGUE_HISTORY", "user", "assistant"))
     assert "persona" in priority
+    assert all(term in priority for term in ("노골적 성적 요청", "혐오 요청", "비노골적", "비혐오"))
+    assert all(term not in priority for term in ("정책", "운영자", "서비스 거절"))
 
 
 def test_v13_normal_priorities_do_not_change_v2_dialogue_wire() -> None:

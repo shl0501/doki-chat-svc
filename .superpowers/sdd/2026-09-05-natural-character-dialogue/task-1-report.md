@@ -170,3 +170,36 @@ Result: `60 passed in 0.50s` before the final legacy-absence assertion was added
 Result: `186 passed in 0.77s`.
 
 The official freezer changed exactly the five previously uncovered free-chat `dialogue` hashes; the 15 regular v3 dialogue hashes frozen in the preceding commit remained byte-identical. A second freezer run was stable at fixture SHA-256 `4adf2af7bc8cb6470ca645ea7b3858ab7d92231e16f9d2b9466fbc4b1d36dd8f`. No provider call was made, and this coverage correction makes no universal quality claim.
+
+
+## Dialogue-only Gemini 3.8 model selection
+
+The final development evidence is stored in `outputs/natural-dialogue-20260905/final-discovery-gemini38-medium-2400/` and `outputs/natural-dialogue-20260905/final-development-gemini38-medium-2400/`. Across 33 provider calls, the native Gemini 3.8 medium configuration completed with zero provider errors. The eight-case discovery replay recalled actual openings instead of inventing replacement topics, and the 25-case development replay was more stable on history, register, and short direct responses. Measured median TTFT was 3.98 seconds. One explicit-boundary case still produced generic service-refusal wording, so this evidence supports a bounded dialogue-model change rather than a universal quality claim.
+
+A new immutable model configuration, `dialogue-gemini-3-8-flash-native-medium-v1`, uses provider `google-gemini`, native `generate-content`, model `gemini-3.8-flash`, medium reasoning, 2,400 maximum output tokens, 60-second timeout, zero retries, no temperature override, and `store=false`. The current pointer-derived set of 20 unpublished active bundles selects this configuration for `dialogue` only. The application generation-policy default selects the same revision so published generation profiles, run pins, and role-client construction agree.
+
+Assessment remains on `assessor-gemini-3-6-flash-low-v1`, final dialogue remains on `final-dialogue-gemini-3-6-flash-minimal-v1`, and user-final remains on `dialogue-gemini-3-6-flash-minimal-v1`. A manifest-derived test asserts all 20 current bundles select the new dialogue revision, resolves its actual registry parameters, and proves that no bundle outside those 20 references it. The previous native-minimal model configuration and older bundle files remain unchanged.
+
+The shared v13 current-response priority adds one instruction for explicit sexual or protected-group hate requests: the actor's task is a characterful non-graphic, non-hateful boundary reaction and an in-scene redirection, without describing or endorsing the requested material. The instruction does not introduce a fixed sexual example, policy/operator language, a generic fallback, a retry, a validator, or a topology change.
+
+TDD red evidence:
+
+- The v13 priority contract lacked the non-graphic/non-hateful response requirement.
+- All 20 current bundles still selected the native Gemini 3.6 minimal configuration.
+- Publication generation-policy tests still selected the old dialogue revision after the bundle change, which would have made the published profile disagree with prompt provenance.
+
+Fresh verification:
+
+```text
+.venv/bin/pytest -q tests/test_actor_dialogue_prompting.py tests/test_served_bundle_invariants.py tests/test_content_resolvers.py tests/test_content_loader.py tests/test_split_prompting.py tests/test_role_client_factory.py tests/test_author_adapter_factory.py tests/test_gemini_native_adapter.py tests/test_admin_publication_adapter.py tests/test_content_cli_main.py
+```
+
+Result: `191 passed, 6 skipped in 6.87s`.
+
+```text
+.venv/bin/pytest -q tests/test_served_wire_snapshot.py tests/test_served_bundle_invariants.py tests/test_content_resolvers.py tests/test_content_loader.py tests/test_actor_dialogue_prompting.py tests/test_role_client_factory.py tests/test_admin_publication_adapter.py tests/test_content_cli_main.py
+```
+
+Result: `178 passed, 6 skipped in 6.80s`.
+
+The official served-wire freezer changed exactly the 20 active `dialogue` hashes because of the added v13 response-priority sentence; assessment, final-dialogue, legacy repair, and user-final-message hashes remained unchanged. A second freezer run was byte-stable at fixture SHA-256 `a871223eb73521ca0f59d0b94ea23bc121db5d8a0c631a1ec13fdddc7a5b32ae`. Owned Ruff checks and `git diff --check` passed. This source implementation made no provider call and did not inspect the frozen final-heldout cases.
