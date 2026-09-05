@@ -38,7 +38,12 @@ def _call(store, idem, background=None, turns=0):
     return run
 
 
-def test_video_call_is_locked_until_the_playthrough_is_completed() -> None:
+def test_video_call_is_refused_until_there_is_a_lineage_to_continue() -> None:
+    """거절의 근거가 자격에서 **조립 불가**로 바뀌었다(api-svc ADR-0017).
+
+    예전에는 "완주한 playthrough 가 있는가"로 잠갔다. 완주는 회차 개념이라 api-svc 것이고,
+    엔진은 이을 전사가 없을 때만 거절한다. 카드도 해금 여부를 말하지 않는다.
+    """
     store = free_chat_store()
     journey = store.character_journey(PARK_SERA_CHARACTER_UID, user_id=U)
     card = next(
@@ -46,7 +51,8 @@ def test_video_call_is_locked_until_the_playthrough_is_completed() -> None:
         for item in journey["chapters"]
         if item["chapterUid"] == str(PARK_SERA_VIDEO_CALL_UID)
     )
-    assert card["status"] == "LOCKED"
+    assert card["status"] == "AVAILABLE"
+    assert "capabilities" not in journey
     with pytest.raises(ChapterNotAvailable):
         _call(store, "c0")
 

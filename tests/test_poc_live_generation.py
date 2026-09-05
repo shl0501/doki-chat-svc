@@ -682,7 +682,7 @@ def test_final_pass_uses_engine_pinned_act() -> None:
 
     assert dto["settlement"]["outcome"] == "PASS"
     assert dto["settlement"]["requiredCharacterAct"] == "ACCEPT_WITH_CONDITION"
-    assert dto["unlockedChapterUid"] == str(ACTIVE_CH2_UID)
+    assert dto["unlockedChapterUid"] is None  # 엔진은 다음 챕터를 지목하지 않는다(api-svc ADR-0017)
     assert dto["characterDialogue"] == "좋아요. 작품이랑 일정은 맞춰 봐요."
 
     assert len(pipeline.final_prompt_inputs) == 1

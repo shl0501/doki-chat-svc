@@ -429,7 +429,7 @@ def test_three_chapter_offline_chain_with_real_split_pipeline() -> None:
     assert ch1_dto["settlement"]["metrics"]["positiveMeaningfulTurns"] >= 4
     assert len(ch1_dto["settlement"]["metrics"]["distinctPositiveReasons"]) >= 2
     assert ch1_dto["settlement"]["metrics"]["prerequisiteSatisfied"] is True
-    assert ch1_dto["unlockedChapterUid"] == str(_HAN_CH2)
+    assert ch1_dto["unlockedChapterUid"] is None  # 엔진은 다음 챕터를 지목하지 않는다(api-svc ADR-0017)
     assert ch1_dto["characterDialogue"] == "좋아요. 작품이랑 일정은 같이 정해요."
     ch1_run_id = ch1_dto["runId"]
     ch1_rec = store._runs[ch1_run_id]
@@ -451,7 +451,7 @@ def test_three_chapter_offline_chain_with_real_split_pipeline() -> None:
     assert ch2_dto["settlement"]["requiredCharacterAct"] == "ACCEPT"
     assert ch2_dto["settlement"]["targetStage"] == "FLIRTING"
     assert ch2_dto["settlement"]["metrics"]["prerequisiteSatisfied"] is True
-    assert ch2_dto["unlockedChapterUid"] == str(_HAN_CH3)
+    assert ch2_dto["unlockedChapterUid"] is None  # 엔진은 다음 챕터를 지목하지 않는다(api-svc ADR-0017)
     assert ch2_dto["characterDialogue"] == "저도 그래요. 앞으로 더 자주 봐요."
     assert ch2_dto["debug"]["carryover"] == {
         "fromRunId": ch1_run_id,

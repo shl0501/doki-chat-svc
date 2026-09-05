@@ -406,9 +406,9 @@ def test_default_compose_smoke_runs_inline_without_generation_worker(tmp_path: P
         '>> "$RQC_FAKE_DOCKER_LOG"\n'
         "case \" $* \" in\n"
         "  *' exec -T postgres psql '*) printf '%s\\n' "
-        "'0003_ordered_terminal_delivery' ;;\n"
+        "'0004_run_owner_columns' ;;\n"
         "  *' run --rm '*' alembic heads '*) printf '%s\\n' "
-        "'0003_ordered_terminal_delivery (head)' ;;\n"
+        "'0004_run_owner_columns (head)' ;;\n"
         "esac\n",
         encoding="utf-8",
     )

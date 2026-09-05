@@ -230,7 +230,7 @@ non-zero 또는 owner 불일치이면 Admin
 API dependency가 닫힌다. 로그에는 bounded JSON audit만 남고 DSN/credential은 남지 않는다.
 
 **새 image를 올리기 전에 `alembic upgrade head`가 반드시 끝나 있어야 한다.** 현재 direct
-cutover의 Alembic baseline은 `0001_initial_schema`, head는 `0003_ordered_terminal_delivery`다. 기존 번호별 migration에서 이 baseline으로
+cutover의 Alembic baseline은 `0001_initial_schema`, head는 `0004_run_owner_columns`다. 기존 번호별 migration에서 이 baseline으로
 이어 올리는 in-place upgrade는 지원하지 않으며, 기존 DB는 승인된 환경별 reset/PITR 절차를 따른다.
 
 application rollback은 schema downgrade가 아니다. Aggregate schema와 호환되는 검증된 image
@@ -257,7 +257,7 @@ curl --fail http://127.0.0.1:8010/ready
 로컬 Compose에서 legacy worker rollback compatibility를 확인할 때만 별도로
 `chat-generation-worker`를 올린다.
 
-`/live`는 process만 확인한다. `/ready`는 DB 연결, Alembic `0001_initial_schema` baseline/head `0003_ordered_terminal_delivery`,
+`/live`는 process만 확인한다. `/ready`는 DB 연결, Alembic `0001_initial_schema` baseline/head `0004_run_owner_columns`,
 현재 release의 비어 있지 않은 `release_characters`·`release_chapters` membership을 확인하며
 provider를 호출하지 않는다. model credential/provider configuration은 각 worker의 non-mutating
 dependency check가 소유한다. 두 probe는 internal network에서만 노출한다.
@@ -286,7 +286,7 @@ Track B Admin은 이 limited beta의 runtime dependency가 아니다. Track B �
 다시 올린다. `down -v`는 로컬 Compose 데이터베이스 볼륨을 지운다 — 그 안의 run,
 정산, 발행 콘텐츠는 복구되지 않는다. 로컬 override 전용이므로 확인 절차가 없다.
 빌드를 건너뛰면 새 빈 DB에 옛 이미지의 migrate 잡이 붙어 현재
-`0001_initial_schema` baseline/head `0003_ordered_terminal_delivery`와 맞지 않는다.
+`0001_initial_schema` baseline/head `0004_run_owner_columns`와 맞지 않는다.
 
 ```bash
 export RQC_CHAT_IMAGE=relationship-quest-chat:local
@@ -339,7 +339,7 @@ uv run python scripts/chat_canary_reset.py --confirm-destructive-reset "$DATABAS
 
 `--confirm-destructive-reset` 값은 `RQC_DATABASE_URL`의 데이터베이스 이름과 정확히
 같아야 한다. 다르면 리셋하지 않는다. PostgreSQL 시스템 데이터베이스는 대상이 될 수
-없다. 리셋은 Alembic head가 `0003_ordered_terminal_delivery`(baseline `0001_initial_schema`)이고, publisher/compiler가 immutable
+없다. 리셋은 Alembic head가 `0004_run_owner_columns`(baseline `0001_initial_schema`)이고, publisher/compiler가 immutable
 `character_versions`·`chapter_versions`·`generation_profile_versions`를 만든 뒤 현재 release에
 비어 있지 않은 `release_characters`·`release_chapters` membership이 있으며
 `content_release_head`가 그 release를 가리키는지 검증한다. open run마다 완전한

@@ -64,15 +64,20 @@ def test_archived_han_assertions_use_its_exact_quest_revision() -> None:
     )
 
 
-def test_real_runtime_settlement_carries_the_bound_next_chapter_uid() -> None:
+def test_settlement_no_longer_names_the_next_chapter() -> None:
+    """엔진은 다음에 뭘 열지 지목하지 않는다(api-svc ADR-0017).
+
+    그 계산은 편성 배열에서의 **위치**를 읽는 것이었고, 위치는 제품 지식이다. 필드는
+    계약 호환을 위해 남기되 늘 null 이다 — 여는 쪽이 자기 카탈로그로 정한다.
+    """
     store = _store_for_ch1_pass()
 
     final = _pass_ch1_run(store)
 
     settlement = final["settlement"]
     assert settlement is not None
-    assert settlement["nextChapterUid"] == str(ACTIVE_CH2_UID)
-    assert final["unlockedChapterUid"] == str(ACTIVE_CH2_UID)
+    assert settlement["nextChapterUid"] is None
+    assert final["unlockedChapterUid"] is None
     assert "nextChapterId" not in settlement
     assert "unlockedChapterId" not in final
 
