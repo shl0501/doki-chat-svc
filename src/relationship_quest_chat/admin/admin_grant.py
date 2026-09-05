@@ -105,21 +105,24 @@ SELECT COALESCE(
         FROM pg_class AS relation
         JOIN application_schemas AS namespace ON namespace.oid = relation.relnamespace
         CROSS JOIN expected_owner AS owner_role
-        WHERE relation.relowner <> owner_role.oid
+        WHERE namespace.nspname <> 'public'
+          AND relation.relowner <> owner_role.oid
     )
     AND NOT EXISTS (
         SELECT 1
         FROM pg_proc AS routine
         JOIN application_schemas AS namespace ON namespace.oid = routine.pronamespace
         CROSS JOIN expected_owner AS owner_role
-        WHERE routine.proowner <> owner_role.oid
+        WHERE namespace.nspname <> 'public'
+          AND routine.proowner <> owner_role.oid
     )
     AND NOT EXISTS (
         SELECT 1
         FROM pg_type AS type_record
         JOIN application_schemas AS namespace ON namespace.oid = type_record.typnamespace
         CROSS JOIN expected_owner AS owner_role
-        WHERE type_record.typowner <> owner_role.oid
+        WHERE namespace.nspname <> 'public'
+          AND type_record.typowner <> owner_role.oid
     )
     AND NOT EXISTS (
         SELECT 1

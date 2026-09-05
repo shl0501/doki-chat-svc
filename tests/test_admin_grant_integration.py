@@ -90,9 +90,10 @@ def test_real_admin_grant_is_repeatable_and_covers_existing_and_future_objects(
     content_role = f"{ROLE_PREFIX}content_{token}"
     admin_role = f"{ROLE_PREFIX}admin_{token}"
     outsider_role = f"{ROLE_PREFIX}outsider_{token}"
+    vendor_role = f"{ROLE_PREFIX}vendor_{token}"
     role_urls = {
         role: owner_url.set(username=role, password=ROLE_PASSWORD)
-        for role in (runtime_role, content_role, admin_role, outsider_role)
+        for role in (runtime_role, content_role, admin_role, outsider_role, vendor_role)
     }
     for role in role_urls:
         _execute_identifier_statement(
@@ -137,6 +138,29 @@ def test_real_admin_grant_is_repeatable_and_covers_existing_and_future_objects(
             }
         )
 
+        with pg_admin_clean.begin() as connection:
+            connection.execute(sa.text("CREATE TABLE public.vendor_ownership_probe (id INTEGER)"))
+        _execute_identifier_statement(
+            pg_admin_clean,
+            sql.SQL("ALTER TABLE public.vendor_ownership_probe OWNER TO {}").format(
+                sql.Identifier(vendor_role)
+            ),
+        )
+
+        # An unrelated extension/vendor may legitimately own an object in public.
+        # It is not an application-role escape and convergence must leave it owned.
+        grant_admin_privileges(settings)
+        with pg_admin_clean.connect() as connection:
+            assert (
+                connection.execute(
+                    sa.text(
+                        "SELECT pg_get_userbyid(relowner) FROM pg_class "
+                        "WHERE oid = 'public.vendor_ownership_probe'::regclass"
+                    )
+                ).scalar_one()
+                == vendor_role
+            )
+
         # Ownership is an ACL bypass: owners can always alter or grant access to
         # their objects. Reject every contaminated application owner before the
         # first privilege mutation, leaving this sentinel legacy ACL untouched.
@@ -151,6 +175,9 @@ def test_real_admin_grant_is_repeatable_and_covers_existing_and_future_objects(
                 sa.text("CREATE TABLE content.ownership_preflight_probe (id INTEGER)")
             )
             connection.execute(sa.text("CREATE SEQUENCE content.ownership_sequence_probe"))
+            connection.execute(
+                sa.text("CREATE TABLE public.application_ownership_probe (id INTEGER)")
+            )
         ownership_cases = (
             (
                 sql.SQL("ALTER SCHEMA content OWNER TO {}").format(sql.Identifier(runtime_role)),
@@ -169,6 +196,14 @@ def test_real_admin_grant_is_repeatable_and_covers_existing_and_future_objects(
                     sql.Identifier(runtime_role)
                 ),
                 sql.SQL("ALTER SEQUENCE content.ownership_sequence_probe OWNER TO {}").format(
+                    sql.Identifier(owner_role)
+                ),
+            ),
+            (
+                sql.SQL("ALTER TABLE public.application_ownership_probe OWNER TO {}").format(
+                    sql.Identifier(runtime_role)
+                ),
+                sql.SQL("ALTER TABLE public.application_ownership_probe OWNER TO {}").format(
                     sql.Identifier(owner_role)
                 ),
             ),
@@ -194,6 +229,7 @@ def test_real_admin_grant_is_repeatable_and_covers_existing_and_future_objects(
         with pg_admin_clean.begin() as connection:
             connection.execute(sa.text("DROP TABLE content.ownership_preflight_probe"))
             connection.execute(sa.text("DROP SEQUENCE content.ownership_sequence_probe"))
+            connection.execute(sa.text("DROP TABLE public.application_ownership_probe"))
 
         # Direct and transitive memberships can bypass every object-level revoke.
         # The migration owner validates and fails before changing ACLs; the cluster
@@ -519,6 +555,8 @@ def test_real_admin_grant_is_repeatable_and_covers_existing_and_future_objects(
                 connection.execute(sa.text(f"DROP TABLE IF EXISTS {schema}.privilege_future_probe"))
             connection.execute(sa.text("DROP TABLE IF EXISTS content.ownership_preflight_probe"))
             connection.execute(sa.text("DROP SEQUENCE IF EXISTS content.ownership_sequence_probe"))
+            connection.execute(sa.text("DROP TABLE IF EXISTS public.application_ownership_probe"))
+            connection.execute(sa.text("DROP TABLE IF EXISTS public.vendor_ownership_probe"))
             connection.execute(sa.text("DROP TABLE IF EXISTS public.privilege_future_probe"))
         for role in reversed(tuple(role_urls)):
             for statement in (

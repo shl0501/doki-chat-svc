@@ -3,6 +3,39 @@
 -- post-migration grant command reapplies the same policy to created objects.
 DO $$
 BEGIN
+  IF current_database() <> 'rqc'
+     OR current_user <> 'rqc'
+     OR NOT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) THEN
+    RAISE EXCEPTION USING MESSAGE =
+      'local role bootstrap refused: expected the rqc database and local cluster owner';
+  END IF;
+
+  -- REASSIGN OWNED is current-database scoped for ordinary objects but also
+  -- rewrites shared objects. Refuse before any mutation if an application role
+  -- owns another database, a tablespace, or any other out-of-scope shared object.
+  IF EXISTS (
+    SELECT 1
+    FROM pg_shdepend AS dependency
+    JOIN pg_roles AS application_role
+      ON application_role.oid = dependency.refobjid
+    CROSS JOIN pg_database AS current_database_record
+    WHERE current_database_record.datname = current_database()
+      AND application_role.rolname IN ('rqc_runtime', 'rqc_content', 'rqc_admin')
+      AND dependency.refclassid = 'pg_authid'::regclass
+      AND dependency.deptype = 'o'
+      AND dependency.dbid = 0
+      AND NOT (
+        dependency.classid = 'pg_database'::regclass
+        AND dependency.objid = current_database_record.oid
+      )
+  ) THEN
+    RAISE EXCEPTION USING MESSAGE =
+      'local role bootstrap refused: application role owns an out-of-scope shared object';
+  END IF;
+END $$;
+
+DO $$
+BEGIN
   IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'rqc_runtime') THEN
     CREATE ROLE rqc_runtime LOGIN PASSWORD 'rqc-local-only';
   END IF;

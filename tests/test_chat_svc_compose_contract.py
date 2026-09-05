@@ -224,6 +224,11 @@ def test_local_role_script_never_restores_broad_public_schema_grants() -> None:
     assert "REVOKE %I FROM %I CASCADE" in script
     assert "ALTER DATABASE rqc OWNER TO rqc" in script
     assert "REASSIGN OWNED BY rqc_runtime, rqc_content, rqc_admin TO rqc" in script
+    assert "application role owns an out-of-scope shared object" in script
+    guard = script.index("application role owns an out-of-scope shared object")
+    first_role_mutation = script.index("CREATE ROLE rqc_runtime")
+    assert guard < first_role_mutation
+    assert "FROM pg_shdepend" in script[:first_role_mutation]
 
 
 def test_local_inline_runtime_renders_as_restartable_compose_services(tmp_path: Path) -> None:
