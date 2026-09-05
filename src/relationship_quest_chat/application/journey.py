@@ -112,6 +112,9 @@ class JourneyService:
         # 사슬은 조상과 릴리스가 같아야 했으므로 결과가 같다. 조상이 없는 첫 챕터는
         # 현재 head 로 연다.
         selected_release_id: str | None = None
+        # 저장될 조상. 호출자가 지정했으면 그것이고, 재시도 갈래에서는 아래에서
+        # 이 소유자의 마지막 선행 PASS run 으로 채워진다.
+        ancestor_run_id = carryover_from_run_id
         if carryover_from_run_id is not None:
             predecessor = self._handle.record(carryover_from_run_id, user_id=user_id)
             if predecessor is None or predecessor.content is None:
@@ -138,7 +141,10 @@ class JourneyService:
                 content=content,
             )
         elif chapter_content.required_predecessors:
-            # 조상을 지정하지 않은 재시도. 이 소유자의 PASS 전사를 다시 모은다.
+            # 조상을 지정하지 않은 재시도. 이 소유자의 PASS 전사를 다시 모으고, 그
+            # 사슬의 마지막 run 을 조상으로 **저장까지** 한다. 저장하지 않으면 기억이
+            # 이 요청 프로세스 안에만 있고, `lineage_archives_for` 로 계보를 다시
+            # 걷는 워커·재기동은 빈 튜플을 보게 되어 조용히 기억 없는 프롬프트가 나간다.
             #
             # `BadRequest`(400)를 유지한다. 세션 커맨드에서 카드 상태 거부권을 걷어낸
             # 뒤(ADR-0017) 이 조건이 그 자리를 물려받아 상태 코드가 409에서 400으로
@@ -153,6 +159,8 @@ class JourneyService:
                 character_uid=character_uid,
                 content=content,
             )
+            # 아카이브는 자기를 만든 run 을 안다 — 자유 통화 경로와 같은 방식이다.
+            ancestor_run_id = prior_archives[-1].run_id
         else:
             prior_archives = ()
 
@@ -181,7 +189,7 @@ class JourneyService:
             meeting_context=(
                 resolved_meeting_context.value if resolved_meeting_context is not None else None
             ),
-            carryover_from_run_id=carryover_from_run_id,
+            carryover_from_run_id=ancestor_run_id,
             content=content,
             voice_set=voice_set,
             user_display_name=user_display_name,
@@ -206,7 +214,7 @@ class JourneyService:
             user_display_name=user_display_name,
             prev_axes=_axes(snapshot.state),
             prior_archives=prior_archives,
-            carryover_from_run_id=carryover_from_run_id,
+            carryover_from_run_id=ancestor_run_id,
             content=content,
             chapter_content=chapter_content,
             character_display_name=content.character.name,

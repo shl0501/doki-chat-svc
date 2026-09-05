@@ -239,7 +239,17 @@ def test_created_run_pins_the_poc_wire(repository, chapter_key, chapter_uid) -> 
     assert persisted.user_id == "local-dev-user"
     assert persisted.character_uid == ACTIVE_CHARACTER_UID
     assert persisted.chapter_uid == chapter_uid
-    assert persisted.carryover_from_run_id is None
+    # 조상을 지정하지 않아도 선행이 있는 챕터는 마지막 선행 PASS run 을 조상으로 저장한다 —
+    # 그래야 워커·재기동이 계보를 다시 걷을 수 있다. 선행이 없는 챕터 1 만 NULL 이다.
+    if chapter_uid == ACTIVE_CH1_UID:
+        assert persisted.carryover_from_run_id is None
+    else:
+        assert persisted.carryover_from_run_id is not None
+        ancestor = repository.load_run(persisted.carryover_from_run_id)
+        expected_ancestor = (
+            ACTIVE_CH1_UID if chapter_uid == ACTIVE_CH2_UID else ACTIVE_CH2_UID
+        )
+        assert ancestor.chapter_uid == expected_ancestor
 
 
 def test_carryover_after_restart(repository) -> None:

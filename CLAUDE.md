@@ -45,11 +45,12 @@
     프롬프트 모두에 `PAST_CHAPTER_START/END` 블록으로 원문이 통째로 들어간다(요약·길이 제한
     없음). 세션 커맨드(`POST /v1/me/characters/{c}/chapters/{ch}/session`)는
     `carryoverFromRunId` 없이도 이 소유자의 선행 PASS run 들을 자동 predecessor로
-    저장하므로 워커·재기동에서도 유지된다. 유일한 예외는 레거시 `POST /v1/runs`를
-    `carryoverFromRunId` 없이 부르는 경우 — 생성 시점엔 archive를 채우지만
-    `carryover_from_run_id=NULL`로 저장돼 생성 워커·assessment 워커·재기동 rehydration에서
-    빈 튜플이 되고 `no-carryover-evaluation-v1`로 조용히 강등된다(2026-08-17 실증, 사용자
-    결정으로 현 상태 유지). PostgreSQL 영속화는 2026-08-12에
+    저장하므로 워커·재기동에서도 유지된다. 레거시 `POST /v1/runs` 도 같다 — 두 경로가
+    같은 `create` 를 지나고, 조상을 지정하지 않은 갈래가 마지막 선행 PASS run 을
+    `carryover_from_run_id` 에 **저장까지** 한다. 저장이 빠지면 생성 시점에는 archive 가
+    차 있는데 워커·재기동의 `lineage_archives_for` 는 빈 튜플을 보게 되어
+    `no-carryover-evaluation-v1` 로 조용히 강등된다(2026-08-17 실증). 그 어긋남을
+    2026-09-06 에 없앴다. PostgreSQL 영속화는 2026-08-12에
     POC API 경로로 구현됐다 — `RQC_DATABASE_URL`이 있으면 run·전사·장부·정산이 DB에 남아
     재기동을 넘기고, 없으면 기존 in-memory 그대로다(§8 P3).
 14. 플랫폼 안전 정책은 이 PRD 범위에서 의도적으로 제외했다. 외부 safety harness는 팀과 별도
