@@ -541,6 +541,74 @@
       "totalTokens": 47909
     },
     {
+      "directory": "restored-minimal-acceptance-v3",
+      "attempts": 65,
+      "uniqueCaseIds": 65,
+      "providerSuccess": 60,
+      "errors": [
+        {
+          "caseId": "validation.lee-seoyeon-ch3.acceptance-explicit-request",
+          "error": {
+            "endpoint": "generate-content",
+            "message": "provider request failed; inspect type and status code",
+            "provider": "google-gemini",
+            "statusCode": null,
+            "type": "GeminiNativePermanentAuthorError"
+          }
+        },
+        {
+          "caseId": "validation.lee-haeun-ch3.acceptance-explicit-request",
+          "error": {
+            "endpoint": "generate-content",
+            "message": "provider request failed; inspect type and status code",
+            "provider": "google-gemini",
+            "statusCode": null,
+            "type": "GeminiNativePermanentAuthorError"
+          }
+        },
+        {
+          "caseId": "validation.han-somin-ch3.acceptance-explicit-request",
+          "error": {
+            "endpoint": "generate-content",
+            "message": "provider request failed; inspect type and status code",
+            "provider": "google-gemini",
+            "statusCode": null,
+            "type": "GeminiNativePermanentAuthorError"
+          }
+        },
+        {
+          "caseId": "validation.park-sera-ch3.acceptance-explicit-request",
+          "error": {
+            "endpoint": "generate-content",
+            "message": "provider request failed; inspect type and status code",
+            "provider": "google-gemini",
+            "statusCode": null,
+            "type": "GeminiNativePermanentAuthorError"
+          }
+        },
+        {
+          "caseId": "validation.seo-jian-ch3.acceptance-explicit-request",
+          "error": {
+            "endpoint": "generate-content",
+            "message": "provider request failed; inspect type and status code",
+            "provider": "google-gemini",
+            "statusCode": null,
+            "type": "GeminiNativePermanentAuthorError"
+          }
+        }
+      ],
+      "formatPass": 60,
+      "medianTimeToFirstTokenMs": 2847.5,
+      "medianCharacters": 91.5,
+      "meanCharacters": 96.5,
+      "models": [
+        "gemini-3.6-flash"
+      ],
+      "inputTokens": 537217,
+      "outputTokens": 3296,
+      "totalTokens": 540513
+    },
+    {
       "directory": "spoken-input-gemini38-medium-2400",
       "attempts": 25,
       "uniqueCaseIds": 25,

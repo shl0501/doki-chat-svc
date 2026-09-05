@@ -14,6 +14,7 @@
 
 - Work only in `/Users/johnhuh619/projects/relationship-quest-chat/.worktrees/rp-natural-dialogue`, branch `codex/rp-natural-dialogue`.
 - Preserve old content revision files and v1/v2 serving behavior for pinned sessions.
+- Dialogue is fixed to Gemini 3.6 Flash / minimal / 600 maximum output tokens. Model experiments do not authorize changing the serving setting.
 - No fixed output dialogue examples in the serving prompt.
 - Preserve persona-specific idiolect separately from chapter-specific honorific register.
 - Preserve character flaws and agency; all characters must not converge on a warm, ideal helper.
@@ -68,8 +69,12 @@
 - [x] Deliver the actual tested changes and evidence. Any shared-branch publication/deployment step must follow repository release rules and existing user authorization; do not label a worktree-only change as live product behavior.
 
 
-## Delivery evidence and limits
+## Historical delivery evidence and limits — superseded model selection
 
 Implementation source: `f4f5c8322b7bca86f944d925f9f42e4ca0d7c409`. All tasks above were executed; a checked evaluation task means the evaluation was run and its unfavorable findings were retained, not that every response met every aspiration. Final common-60 comparison: candidate naturalness wins51/baseline4/ties5 under one independent model review; candidate4hardgroundingfailures vsbaseline43harddimensionviolations(29responses). Both final arms have5/65explicit-categoryprovidererrors, so those are unavailable rather than role-play successes. Fullgate43+2852passed/293skipped; no isolated PG lane. Evidence: `docs/evaluations/natural-dialogue-20260905.md`.
 
-Rejected compact/hybrid projections, quoted input and final boundary-wording consolidation remain experiment-only. Serving keeps full actor context and the unchanged final v3 frame, with dialogue-only Gemini3.6medium2400. No runtime semantic judge/second draft/fixed response fallback was added. No content DB publication, deployment or legacy API fallback/cross-service catalog repair is represented as completed.
+Rejected compact/hybrid projections, quoted input and final boundary-wording consolidation remain experiment-only. That historical checkpoint kept full actor context and the unchanged final v3 frame with Gemini3.6medium2400; the user-fixed minimal restoration below supersedes its model selection. No runtime semantic judge/second draft/fixed response fallback was added. No content DB publication, deployment or legacy API fallback/cross-service catalog repair is represented as completed.
+
+## User constraint correction — minimal remains fixed
+
+The earlier medium selection violated the user-fixed dialogue setting. Restore all 20 active dialogue bundle references and DEFAULT_DIALOGUE_MODEL_CONFIG_VERSION to the original minimal revision, retaining the prompt/content changes and other model roles. Preserve medium results as historical experiments only. Recompare the restored source against the saved original minimal baseline on the same 65-case corpus, clearly labeled reused matched-configuration evidence rather than a fresh holdout. Do not describe the earlier 51/60 medium preference result as the effect of prompts under minimal. Commit and push the correction to the already authorized feature branch after focused tests, the required gate and review.

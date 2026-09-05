@@ -354,6 +354,22 @@
       "xzBytes": 37284
     },
     {
+      "rawPath": "restored-minimal-acceptance-v3/request-templates.jsonl",
+      "xzPath": "restored-minimal-acceptance-v3/request-templates.jsonl.xz",
+      "sha256": "3984c6684da779eb8ab807408e04ce12729e69170b0e78de12e0e670e51f0452",
+      "xzSha256": "a3d3d958fa5c413a1d459febd656f0fe2c8ee7665539629ea3b24f21faea70d9",
+      "bytes": 5067269,
+      "xzBytes": 65544
+    },
+    {
+      "rawPath": "restored-minimal-acceptance-v3/requests.jsonl",
+      "xzPath": "restored-minimal-acceptance-v3/requests.jsonl.xz",
+      "sha256": "b7f0657a4f34ee32f81eeef082e696d2a365d1a3d8047861123d252280cfccbb",
+      "xzSha256": "a12887b27674d77faba92aef5d3fd4b1b05b179f1d269c334b1026253aa72938",
+      "bytes": 5071566,
+      "xzBytes": 66296
+    },
+    {
       "rawPath": "spoken-input-ablation/requests.jsonl",
       "xzPath": "spoken-input-ablation/requests.jsonl.xz",
       "sha256": "918d5f8e92de19471de87836029a7b2c38c47d45899e7c04f0cb7030f8d4fe08",

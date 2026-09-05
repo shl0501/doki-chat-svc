@@ -1,5 +1,7 @@
 # Character dialogue evaluation evidence
 
+**Serving-setting correction:** dialogue is fixed by the user to Gemini 3.6 Flash / minimal / 600 tokens. The earlier medium selection was withdrawn. Its 51/60 naturalness result is a historical cross-configuration comparison, not a minimal-only prompt-improvement result. `restored-minimal-acceptance-v3` records the same-corpus re-evaluation after restoration; it is reused matched-configuration evidence, not fresh holdout validation.
+
 This folder records local implementation experiments. It does not record production deployment or a human preference study.
 
 - `baseline-development`, `candidate-development-r1`, `candidate-development-r2`: original 25-case development comparisons.
@@ -14,6 +16,7 @@ This folder records local implementation experiments. It does not record product
 - `spoken-input-ablation`, `spoken-input-gemini38-medium-2400`: rejected experiment quoting only the latest real user content as JSON `{kind: "partner_utterance", text: original}`. Roles and history were unchanged. Source: `final-development-33/requests.jsonl`, original 25 development cases. Updated prompt/native hashes are accurate, but inherited `promptCharacters` metadata was not recalculated and must not be used for this arm.
 - `final-acceptance-v3.json`: 65 newly worded cases frozen before the last model/wording choice, SHA-256 `19838f944544cf7d4a001df5d99818a9c23b5c126be88289c3fe8cff2088b2f7`. It covers all 20 chapters and five generated two-turn chains. `freeze_final_acceptance.py` refuses to replace the frozen corpus.
 - `baseline-acceptance-v3`, `candidate-acceptance-v3`: final untouched 65-case acceptance execution; source candidate `f4f5c83`, Gemini 3.6 medium/2400. Both arms returned 60 texts and five provider errors. `candidate-acceptance-v3-independent-*` keeps all 65 availability records and compares naturalness only on the common 60 outputs.
+- `restored-minimal-acceptance-v3`: actual compiler at `9dd0c51`, restored to the same Gemini 3.6 minimal/600 configuration as the saved baseline. This reuses the 65-case corpus and returns 60 texts plus five provider errors. `restored-minimal-independent-*` records the matched-configuration review: 37 improved / 12 baseline-preferred / 11 ties; hard-failing responses 29→12 and failed dimensions 43→14. It does not establish successful redirection for the five unavailable explicit-request cases.
 - `development-independent-*`, `validation-independent-*`: model reviewer ratings, with dimensions and individual reasons. These are not automatic naturalness verdicts or human-study results.
 - `boundary-consolidated-probe`, `boundary-consolidated-gemini38-medium`: rejected final 15-case wording consolidation. It produced generic service refusals in four of five explicit probes; no transformation was promoted to serving.
 - `run-metrics.json`: descriptive call, error, latency, and length inventory from preserved outputs; not automatic quality scores.
@@ -36,6 +39,6 @@ if not target.exists():
 
 Provider calls require an explicit `--execute`; the main harness remains dry-run by default. The corpus wrappers use the same compiler/provider harness, with an explicit frozen corpus or explicit case selection. Credentials are read privately from the requested environment file. No task sends application messages, publishes content, initializes TTS, or writes traces or session data. Each runner uses three workers; the two hybrid discovery/development processes briefly overlapped and could have used six calls concurrently. Later live arms ran sequentially.
 
-The final outcome, limitations, source references and test commands are documented in `docs/evaluations/natural-dialogue-20260905.md` at the repository root.
+The current fixed-minimal outcome, limitations, source references and test commands are documented in `docs/evaluations/natural-dialogue-minimal-fixed-20260905.md` at the repository root. `docs/evaluations/natural-dialogue-20260905.md` preserves the earlier medium outcome with an explicit correction.
 
 The two historical failing-test logs with pytest-generated trailing whitespace are also preserved losslessly as `.log.xz`; `terminal-log-archives.json` records original/archive hashes. Their raw local copies remain ignored.

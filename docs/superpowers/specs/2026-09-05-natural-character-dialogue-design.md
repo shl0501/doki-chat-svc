@@ -19,7 +19,7 @@ Add an opt-in `writerRegister=v3` for new immutable active bundles. Preserve leg
 
 New content revisions repair the active five-character, twenty-chapter pack: causal/voice prose, opening/register/scene conflicts, duplicate length constraints and copied rules. Old revision files remain unchanged. New quest revisions in the local ACTIVE manifest point to a closed, valid new content graph only after compilation and evaluation succeed.
 
-Keep the existing streaming/TTS and assessment topology. Do not add a runtime semantic judge, hidden second draft call, or generic-assistant fallback to hide failures. Benchmark/model settings changes require separate evidence. Product deployment is distinct from a verified local candidate.
+Keep the existing streaming/TTS and assessment topology. Do not add a runtime semantic judge, hidden second draft call, or generic-assistant fallback to hide failures. The user-fixed dialogue configuration is Gemini 3.6 Flash / minimal / 600 maximum output tokens, using the existing dialogue-gemini-3-6-flash-native-minimal-v1 revision. Improve prompts/content under this fixed configuration; comparative experiments do not authorize changing it. Product deployment is distinct from a verified local candidate.
 
 ## Evidence and acceptance
 
