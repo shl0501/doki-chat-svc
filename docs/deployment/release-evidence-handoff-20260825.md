@@ -2,7 +2,7 @@
 
 링크된 2026-08-25 readiness 출력은 pre-Aggregate historical snapshot이라 현재 release green
 증거로 사용할 수 없다. 현재 배포 후보에서 `0001_initial_schema` baseline/head
-`0003_ordered_terminal_delivery`, 5캐릭터 UID release membership,
+`0004_run_owner_columns`, 5캐릭터 UID release membership,
 PG skip 0, restore snapshot fingerprint MATCH와 `open_runs_without_snapshot=0`을 다시 기록해야 한다.
 아래 항목은 **repository 밖에서만 만들 수 있는 증거**이며,
 하나라도 비면 판정은 RELEASE BLOCKED로 유지된다. 없는 증거를 PASS로 간주하지 않는다.
