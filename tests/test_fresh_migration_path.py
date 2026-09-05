@@ -389,11 +389,11 @@ def test_fresh_head_stamps_the_current_head_revision(fresh_database) -> None:
 
     assert (
         ScriptDirectory.from_config(config).get_current_head()
-        == "0003_ordered_terminal_delivery"
+        == "0004_authoring_workspace"
     )
     with fresh_database.connect() as conn:
         stamped = conn.execute(sa.text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert stamped == "0003_ordered_terminal_delivery"
+    assert stamped == "0004_authoring_workspace"
 
 
 def test_fresh_head_installs_ordered_terminal_delivery_constraints(fresh_database) -> None:
@@ -611,5 +611,5 @@ def test_head_has_no_schema_downgrade_past_free_chat(fresh_database) -> None:
     with fresh_database.connect() as conn:
         stamped = conn.execute(sa.text("SELECT version_num FROM alembic_version")).scalar_one()
     # Alembic runs the downgrade chain in one transaction, so 0002's refusal rolls
-    # back 0003's otherwise reversible downgrade too.
-    assert stamped == "0003_ordered_terminal_delivery"
+    # back the otherwise reversible later downgrades too.
+    assert stamped == "0004_authoring_workspace"

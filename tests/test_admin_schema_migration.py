@@ -12,14 +12,37 @@ from tests.conftest import _REPO_ROOT
 pytestmark = pytest.mark.pg
 
 EXPECTED_ADMIN_TABLES = {
+    "authoring_documents",
+    "authoring_projects",
+    "authoring_revision_documents",
+    "authoring_revisions",
     "principals",
     "role_bindings",
     "content_drafts",
+    "draft_evidence",
     "draft_reviews",
     "environment_promotions",
     "idempotency_records",
     "audit_events",
 }
+
+
+def _columns(engine: sa.Engine, table: str) -> dict[str, dict[str, object]]:
+    return {
+        str(column["name"]): column
+        for column in sa.inspect(engine).get_columns(table, schema="admin")
+    }
+
+
+def _constraints(engine: sa.Engine, table: str) -> set[str]:
+    inspector = sa.inspect(engine)
+    return {
+        str(constraint["name"])
+        for constraint in (
+            inspector.get_check_constraints(table, schema="admin")
+            + inspector.get_unique_constraints(table, schema="admin")
+        )
+    }
 
 
 def _constraint_definitions(engine: sa.Engine, table: str) -> dict[str, str]:
@@ -57,6 +80,59 @@ def test_admin_migration_creates_exact_table_set(pg_engine: sa.Engine) -> None:
 
     assert inspector.has_schema("admin")
     assert set(inspector.get_table_names(schema="admin")) == EXPECTED_ADMIN_TABLES
+
+
+def test_authoring_workspace_tables_exist(pg_engine: sa.Engine) -> None:
+    names = set(sa.inspect(pg_engine).get_table_names(schema="admin"))
+
+    assert {
+        "authoring_projects",
+        "authoring_documents",
+        "authoring_revisions",
+        "authoring_revision_documents",
+        "draft_evidence",
+    } <= names
+
+
+def test_revision_documents_are_immutable_by_contract(pg_engine: sa.Engine) -> None:
+    constraints = _constraints(pg_engine, "authoring_revision_documents")
+
+    assert "uq_admin_revision_documents_key" in constraints
+    assert "ck_admin_revision_documents_sha256" in constraints
+
+
+def test_evidence_deletion_is_auditable(pg_engine: sa.Engine) -> None:
+    columns = _columns(pg_engine, "draft_evidence")
+
+    assert {"deleted_at", "deleted_by", "content_sha256"} <= columns.keys()
+    assert columns["deleted_at"]["nullable"] is True
+    assert columns["deleted_by"]["nullable"] is True
+
+
+def test_authoring_extensions_pin_revision_evidence_and_platform_sync(
+    pg_engine: sa.Engine,
+) -> None:
+    drafts = _columns(pg_engine, "content_drafts")
+    reviews = _columns(pg_engine, "draft_reviews")
+    promotions = _columns(pg_engine, "environment_promotions")
+
+    assert {"authoring_revision_id", "evidence_digest"} <= drafts.keys()
+    assert "evidence_digest" in reviews
+    assert {
+        "platform_sync_state",
+        "platform_sync_error_code",
+        "platform_synced_at",
+    } <= promotions.keys()
+
+    draft_foreign_keys = {
+        tuple(key["constrained_columns"]): key
+        for key in sa.inspect(pg_engine).get_foreign_keys(
+            "content_drafts", schema="admin"
+        )
+    }
+    revision_key = draft_foreign_keys[("authoring_revision_id",)]
+    assert revision_key["referred_table"] == "authoring_revisions"
+    assert revision_key["options"].get("ondelete") == "RESTRICT"
 
 
 def test_admin_migration_enforces_active_role_and_terminal_review_uniqueness(
@@ -229,7 +305,9 @@ def test_single_baseline_downgrade_and_reupgrade_restores_admin_schema(
 ) -> None:
     config = Config(str(_REPO_ROOT / "alembic.ini"))
     try:
-        # head(`0002_free_chat`)는 downgrade가 없으므로 baseline으로 되감은 뒤 내려간다.
+        # 0004의 admin FK/table을 먼저 정상적으로 제거한다. 0002는 downgrade가 없으므로
+        # 그 뒤 baseline으로 stamp한 다음 기존 전체-schema 제거 계약을 검증한다.
+        command.downgrade(config, "0003_ordered_terminal_delivery")
         command.stamp(config, "0001_initial_schema")
         command.downgrade(config, "base")
         inspector = sa.inspect(pg_engine)
