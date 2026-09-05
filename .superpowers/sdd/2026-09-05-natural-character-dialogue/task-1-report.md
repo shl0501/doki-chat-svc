@@ -72,3 +72,39 @@ Result: `All checks passed!`.
 - These tests verify compilation, native serialization, grounding inputs and final-act contracts. Actual Korean naturalness, idiolect separation and boundary behavior still require the controller's frozen provider comparison; no live provider call was made in Task 1.
 - The v13 character-context templates are shared with the assessor, so the assessor receives the same more compact labels and loop projection. Existing assessor/compiler tests pass, but provider quality is part of the integration evaluation.
 - Acceptance strings remain required fields in the existing prompt-frame-v2 schema for backward compatibility. The v3 compiler never serializes them.
+
+## Review follow-up: grammar, grounding and register projection
+
+The fresh Task 1 review found that v13 attached Korean particles directly to the dynamic character name. With `박세라`, the authoritative prompt could contain malformed forms such as `박세라은(는)`, `박세라이 먼저`, and `박세라으로`. The v13 actor, normal-turn, opening-turn and speech-level templates now put the name on an independent label line and state the rule with neutral actor phrases such as `너`, `네가`, and `네 말로`. A focused rendering test covers all three speech-level templates with `박세라`.
+
+The first 25-case development provider run improved identity but exposed three unsupported-user-observation failures, one exact-history timing contradiction, and one active-register drift. The compiler/frame follow-up addresses their shared causes without fixed serving dialogue examples:
+
+- V13 authors distinct `EMPTY` and `PRESENT` current-history evidence blocks. The compiler selects exactly one from the actual current-history tuple.
+- Both blocks limit user-owned facts and shared experience to real current/archived dialogue and current-scene evidence. They still allow persona- and scene-consistent mundane details about the actor's own actions, thoughts, and tastes, while preventing those details from becoming an invented user observation or joint event.
+- The `PRESENT` block gives exact recorded facts, times, and quantities priority and forbids inventing a different first-mentioned time to explain recall.
+- The normal-turn block puts the current input before optional personal or scene material.
+- The actor compiler repeats the literal active speech-level value and the frame-authored speech-level instruction after the role-specific normal/opening/final turn block. This places the current profile register closest to the live turn even when older history uses another register.
+
+Legacy v1/v2 behavior is unchanged: the new frame field is optional in the v2 schema, old frames parse it as absent, and only the v3 actor path renders history status or the active-register reminder.
+
+TDD red evidence:
+
+- The `박세라` rendering test reproduced all three malformed name/particle combinations.
+- Empty and present dialogue prompts had no distinct current-history status marker.
+- Normal and final prompts had no literal active speech-level reminder after their turn instruction.
+
+Fresh verification after the fix:
+
+```text
+.venv/bin/pytest -q tests/test_actor_dialogue_prompting.py tests/test_prompt_frame.py
+```
+
+Result: `45 passed in 0.25s`.
+
+```text
+.venv/bin/pytest -q tests/test_actor_dialogue_prompting.py tests/test_modular_split_prompting.py tests/test_session_opening_prompt.py tests/test_prompt_frame.py tests/test_character_context_frame.py tests/test_split_prompt_bundle_pairing.py tests/test_free_chat_prompt.py tests/test_free_chat_bundle.py tests/test_split_prompting.py tests/test_split_generation.py tests/test_gemini_native_adapter.py
+```
+
+Result: `156 passed in 0.62s`.
+
+Owned-file Ruff checks passed, and `git diff --check` exited 0. No provider call was made in this follow-up. The follow-up started from integration HEAD `83479c9b8e3e16cd111acc761109662b6c085da6`; the shared worktree advanced to content commit `db8c8ff0cf9575249e0249c1d008679ab658117c` while verification was running. These changes remain uncommitted pending the controller's commit window.

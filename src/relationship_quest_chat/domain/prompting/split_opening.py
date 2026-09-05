@@ -79,6 +79,7 @@ def compile_opening_prompt(
                 meeting_context=prompt_input.meeting_context,
                 meeting_context_fact=meeting_context_fact,
                 user_display_name=prompt_input.user_display_name,
+                history=(),
                 role_blocks=(
                     bundle.dialogue.contract,
                     dialogue_output_contract(

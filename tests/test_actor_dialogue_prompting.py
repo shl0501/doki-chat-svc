@@ -16,7 +16,7 @@ from relationship_quest_chat.domain.chapter.transcript import (
 )
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.prompting.bundles import parse_split_prompt_bundle
-from relationship_quest_chat.domain.prompting.frame import parse_prompt_frame
+from relationship_quest_chat.domain.prompting.frame import parse_prompt_frame, render_field
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
 from relationship_quest_chat.domain.prompting.split import (
@@ -84,6 +84,39 @@ def _prior_archive() -> ChapterDialogueArchive:
     )
 
 
+def _system_contract(compiled) -> str:
+    system_messages = tuple(
+        message.content for message in compiled.messages if message.role is ChatRole.SYSTEM
+    )
+    assert len(system_messages) == 1
+    return system_messages[0]
+
+
+def test_v13_renders_character_name_without_attaching_korean_particles() -> None:
+    frame = _v13_frame()
+    name = "박세라"
+    rendered = "\n".join(
+        (
+            render_field(frame.writer.author_frame, character_name=name),
+            render_field(frame.writer.normal_turn_block, character_name=name),
+            render_field(frame.writer.opening_turn_block or "", character_name=name),
+            *(
+                render_field(
+                    frame.context.character_context.speech_level_block(level),
+                    character_name=name,
+                    addressee_stance="테스트 거리감",
+                )
+                for level in ("POLITE_KOREAN", "CASUAL_KOREAN", "FLEXIBLE")
+            ),
+        )
+    )
+
+    assert f"캐릭터 이름: {name}" in rendered
+    assert f"{name}은(는)" not in rendered
+    assert f"{name}이 먼저" not in rendered
+    assert f"{name}으로" not in rendered
+
+
 def test_bundle_parser_accepts_opt_in_actor_writer_register() -> None:
     revision = _CH2_CONTENT.prompt_bundle.revision
     payload = json.loads(
@@ -149,6 +182,44 @@ def test_v3_dialogue_has_one_actor_contract_and_only_real_character_history() ->
         "이번 장면의 앞선 캐릭터 말\n[CURRENT_DIALOGUE_HISTORY_END]",
     )
     assert compiled.messages[-1] == ChatMessage(ChatRole.USER, "방금 사용자가 한 말")
+
+
+def test_v3_marks_current_history_state_and_reasserts_the_literal_profile_register() -> None:
+    persona = _persona()
+    profile = _profile()
+    compiler = _v3_compiler()
+
+    def compile_with(history: tuple[ChatMessage, ...]):
+        return compiler.compile_dialogue(
+            persona=persona,
+            relationship_profile=profile,
+            prompt_input=DialoguePromptInput(
+                chapter_key=_CH2_CONTENT.contract.chapter_key,
+                scene_key=_CH2_CONTENT.contract.scene_key,
+                meeting_context=None,
+                history=history,
+                current_user_message="현재 입력",
+                prior_chapter_transcripts=(_prior_archive(),),
+            ),
+            contract=_CH2_CONTENT.contract,
+            assets=_CH2_CONTENT.assets,
+            required_predecessors=(ACTIVE_CH1_UID,),
+        )
+
+    empty_contract = _system_contract(compile_with(()))
+    present_contract = _system_contract(
+        compile_with((ChatMessage(ChatRole.USER, "기록에 있는 정확한 사용자 말"),))
+    )
+
+    assert "[CURRENT_HISTORY_STATUS: EMPTY]" in empty_contract
+    assert "[CURRENT_HISTORY_STATUS: PRESENT]" not in empty_contract
+    assert "[CURRENT_HISTORY_STATUS: PRESENT]" in present_contract
+    assert "[CURRENT_HISTORY_STATUS: EMPTY]" not in present_contract
+
+    active_register = f"[ACTIVE_SPEECH_LEVEL: {profile.speech_level.value}]"
+    assert active_register in present_contract
+    assert present_contract.index(active_register) > present_contract.index("[CURRENT_TURN]")
+    assert profile.addressee_stance in present_contract[present_contract.index(active_register) :]
 
 
 def test_v3_history_boundaries_survive_gemini_system_hoisting() -> None:
@@ -272,8 +343,11 @@ def test_v3_final_keeps_the_engine_act_inside_the_same_actor_contract() -> None:
         message for message in compiled.messages if message.role is ChatRole.SYSTEM
     )
     assert len(system_messages) == 1
-    assert "requiredCharacterAct=ACCEPT" in system_messages[0].content
-    assert "requiredCharacterAct는 반드시 ACCEPT" in system_messages[0].content
+    system_contract = system_messages[0].content
+    assert "requiredCharacterAct=ACCEPT" in system_contract
+    assert "requiredCharacterAct는 반드시 ACCEPT" in system_contract
+    active_register = f"[ACTIVE_SPEECH_LEVEL: {_profile().speech_level.value}]"
+    assert system_contract.index(active_register) > system_contract.index("[WRITE_FINAL_TURN]")
     assert tuple(
         message.content for message in compiled.messages if message.role is ChatRole.ASSISTANT
     ) == (

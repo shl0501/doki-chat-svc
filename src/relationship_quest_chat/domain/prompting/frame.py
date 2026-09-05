@@ -43,6 +43,8 @@ _WRITER_FIELDS = frozenset(
     }
 )
 _WRITER_FIELDS_V2 = _WRITER_FIELDS | {"openingTurnBlock"}
+_WRITER_OPTIONAL_V2 = frozenset({"currentHistoryStatusBlocks"})
+_CURRENT_HISTORY_STATUS_KEYS = frozenset({"EMPTY", "PRESENT"})
 _ACCEPTANCE_FIELDS = frozenset({"author", "service", "output"})
 _CONTEXT_FIELDS = frozenset({"pastToCurrentRules"})
 _CONTEXT_OPTIONAL = frozenset({"characterContext"})
@@ -252,6 +254,12 @@ class WriterFrame:
     dialogue_output_contract: str
     normal_turn_block: str
     opening_turn_block: str | None
+    current_history_status_blocks: Mapping[str, str] | None = None
+
+    def current_history_status_block(self, *, has_history: bool) -> str | None:
+        if self.current_history_status_blocks is None:
+            return None
+        return self.current_history_status_blocks["PRESENT" if has_history else "EMPTY"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -430,9 +438,23 @@ def parse_prompt_frame(key: str, payload: dict[str, Any], digest: str) -> Prompt
     writer_fields = (
         _WRITER_FIELDS_V2 if schema_version == PROMPT_FRAME_SCHEMA_VERSION_V2 else _WRITER_FIELDS
     )
-    _exact(writer, writer_fields, "writer")
+    if schema_version == PROMPT_FRAME_SCHEMA_VERSION_V2:
+        _exact_with_optional(writer, writer_fields, _WRITER_OPTIONAL_V2, "writer")
+    else:
+        _exact(writer, writer_fields, "writer")
     acceptance = _object(writer["acceptance"], "writer.acceptance")
     _exact(acceptance, _ACCEPTANCE_FIELDS, "writer.acceptance")
+    current_history_status_blocks: dict[str, Any] | None = None
+    if "currentHistoryStatusBlocks" in writer:
+        current_history_status_blocks = _object(
+            writer["currentHistoryStatusBlocks"],
+            "writer.currentHistoryStatusBlocks",
+        )
+        _exact(
+            current_history_status_blocks,
+            _CURRENT_HISTORY_STATUS_KEYS,
+            "writer.currentHistoryStatusBlocks",
+        )
     context = _object(payload["context"], "context")
     _exact_with_optional(context, _CONTEXT_FIELDS, _CONTEXT_OPTIONAL, "context")
     assessment = _object(payload["assessment"], "assessment")
@@ -482,6 +504,18 @@ def parse_prompt_frame(key: str, payload: dict[str, Any], digest: str) -> Prompt
             opening_turn_block=(
                 field(writer, "openingTurnBlock", "writer.openingTurnBlock")
                 if schema_version == PROMPT_FRAME_SCHEMA_VERSION_V2
+                else None
+            ),
+            current_history_status_blocks=(
+                {
+                    status: field(
+                        current_history_status_blocks,
+                        status,
+                        f"writer.currentHistoryStatusBlocks.{status}",
+                    )
+                    for status in sorted(_CURRENT_HISTORY_STATUS_KEYS)
+                }
+                if current_history_status_blocks is not None
                 else None
             ),
         ),

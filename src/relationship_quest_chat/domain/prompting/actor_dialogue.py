@@ -29,6 +29,7 @@ def actor_system_message(
     meeting_context: MeetingContext | None,
     meeting_context_fact: MeetingContextFactResolver,
     user_display_name: str | None,
+    history: tuple[ChatMessage, ...],
     role_blocks: Iterable[str],
 ) -> ChatMessage:
     """Render one authoritative actor contract before all dialogue evidence."""
@@ -57,9 +58,25 @@ def actor_system_message(
                 meeting_context_fact_override=meeting_context_fact(meeting_context),
                 templates=frame.context.character_context,
             ),
-            *(block for block in role_blocks if block.strip()),
         )
     )
+    history_status_block = frame.writer.current_history_status_block(has_history=bool(history))
+    if history_status_block is not None:
+        blocks.append(history_status_block)
+    blocks.extend(block for block in role_blocks if block.strip())
+
+    templates = frame.context.character_context
+    if templates.speech_level_blocks is not None:
+        profile = context.relationship_profile
+        speech_level = profile.speech_level.value
+        blocks.append(
+            f"[ACTIVE_SPEECH_LEVEL: {speech_level}]\n"
+            + render_field(
+                templates.speech_level_block(speech_level),
+                character_name=persona.display_name,
+                addressee_stance=profile.addressee_stance,
+            )
+        )
     return ChatMessage(ChatRole.SYSTEM, "\n\n".join(blocks))
 
 
