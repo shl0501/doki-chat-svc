@@ -430,15 +430,15 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
     `chapterRevision`/`profileRevision` + personaRevision + display를 제공한다. publisher가
     이를 불변 Aggregate version과 release membership으로 materialize하며 runtime은 quest
     파일이나 Git selection manifest를 읽지 않는다. quest-v1 JSON은 역사 자료다
-- `src/relationship_quest_chat/content_cli/` (`relationship-quest-content`)
-  - legacy compiler와 repository-only fixture publish/verify. production mutation surface가
-    아니며 운영 writer credential로 실행하지 않는다
+- `scripts/db_ops/content_release.py`
+  - repository-only fixture publish/verify/bump. production mutation surface가 아니며 운영
+    writer credential로 실행하지 않는다
 - backoffice `chat-svc` Admin API
   - 독립 deployment의 current content control plane. immutable workspace revision을
     Draft→validate→submit→review→expected-head promotion으로만 발행한다. bootstrap, RBAC,
     두 사람 production 승인, `PENDING` 재시도, forward-only rollback 정본은
     `docs/deployment/chat-svc-admin-content-api.md`다
-- `src/relationship_quest_chat/content_cli/bump.py` (`relationship-quest-content bump`)
+- `scripts/db_ops/content_release.py` (`uv run python -m scripts.db_ops.content_release bump`)
   - authoring-only split_prompt_bundle → chapter_definition → quest → Git selection manifest
     재발급 체인 자동화(2026-08-19).
     `--bundle CHAPTER_ID=REVISION`(저작자가 이미 만든 번들 revision을 챕터에 연결)과
@@ -822,7 +822,8 @@ eval tests는 서빙을 import해도 된다. 정본은
 서로를 고정하던 문제를 없앴다. 새 콘텐츠 kind `prompt_frame`(6챕터 공유 고정 산문)을
 번들 스키마 v2의 `frameRevision`으로 묶고, r5 서빙 컴파일 경로에서 한국어 프롬프트 상수를
 전부 제거했다(legacy r3/r4 컴파일 분기와 Langfuse mirror는 그대로 둠 — §2-8). 재발급은
-`relationship-quest-content bump` CLI로 체인화했고, 6챕터 wire가 byte-동일하다는 것을
+`uv run python -m scripts.db_ops.content_release bump`로 체인화했고, 6챕터 wire가
+byte-동일하다는 것을
 `tests/test_served_wire_snapshot.py` 스냅샷으로 상시 고정한다. 정본은
 `docs/superpowers/specs/2026-08-19-prompt-code-separation-design.md`, 실행 계획은
 `docs/superpowers/plans/2026-08-19-prompt-code-separation.md`, 작업일지는
@@ -961,7 +962,8 @@ legacy-r4 해시·PromptIR golden·Langfuse mirror byte 테스트 전부 불변 
     해시를 `tests/fixtures/prompt_hashes/served-wire.json`과 비교한다 — frame/번들
     문구든 컴파일러 리팩터든, wire가 실제로 바뀌면 이 스냅샷이 실패로 알려준다. fixture
     diff 없이 이 테스트가 통과했다면 wire가 안 바뀐 것이지 검증을 건너뛴 게 아니다.
-25. **프롬프트 재발급은 `relationship-quest-content bump`로만 한다.** quest·selection manifest·
+25. **프롬프트 재발급은 `uv run python -m scripts.db_ops.content_release bump`로만 한다.**
+    quest·selection manifest·
     chapter_definition을 손으로(직접 JSON 편집으로) 만들지 않는다 — 다음 revision 이름
     계산, "같은 quest는 1회만" 규칙, 동시 작업 충돌 감지(이미 존재하는 이름이면 중단)를
     사람이 손으로 재현하면 어긋나기 쉽다. 새 번들 revision 파일 저작까지는 협업자 몫이고,

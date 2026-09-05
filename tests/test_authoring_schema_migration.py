@@ -8,6 +8,7 @@ from alembic import command
 from alembic.config import Config
 
 from relationship_quest_chat.adapters.storage.postgres.admin_schema import (
+    authoring_projects,
     environment_promotions,
 )
 from tests.conftest import _REPO_ROOT
@@ -45,6 +46,15 @@ def test_authoring_metadata_declares_durable_promotion_recovery_identity() -> No
     constraints = {constraint.name for constraint in environment_promotions.constraints}
     assert "ck_admin_environment_promotions_planned_manifest_hash" in constraints
     assert "ck_admin_environment_promotions_recovery_identity" in constraints
+
+
+def test_authoring_metadata_declares_durable_project_modifier_identity() -> None:
+    assert "updated_by" in authoring_projects.c
+    modifier_fk = next(
+        key for key in authoring_projects.foreign_keys if key.parent.name == "updated_by"
+    )
+    assert modifier_fk.target_fullname == "admin.principals.actor_id"
+    assert modifier_fk.ondelete == "RESTRICT"
 
 
 def _columns(engine: sa.Engine, table: str) -> dict[str, dict[str, object]]:
@@ -112,6 +122,20 @@ def test_authoring_workspace_tables_exist(pg_engine: sa.Engine) -> None:
         "authoring_revision_documents",
         "draft_evidence",
     } <= names
+
+
+def test_authoring_project_modifier_is_required_and_references_principals(
+    pg_engine: sa.Engine,
+) -> None:
+    columns = _columns(pg_engine, "authoring_projects")
+    assert columns["updated_by"]["nullable"] is False
+    foreign_keys = {
+        tuple(key["constrained_columns"]): key
+        for key in sa.inspect(pg_engine).get_foreign_keys("authoring_projects", schema="admin")
+    }
+    modifier = foreign_keys[("updated_by",)]
+    assert modifier["referred_table"] == "principals"
+    assert modifier["options"].get("ondelete") == "RESTRICT"
 
 
 def test_revision_documents_are_immutable_by_contract(pg_engine: sa.Engine) -> None:

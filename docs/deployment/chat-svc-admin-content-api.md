@@ -15,6 +15,8 @@ deployment에는 Admin API, grant job, publisher job, Admin/content writer crede
 | `EXPECTED_ALEMBIC_REVISION` | `0004_authoring_workspace` |
 | `RQC_ADMIN_BOOTSTRAP_OWNER_ID` | principal table이 비었을 때만 사용하는 최초 OWNER |
 | `JWT_SECRET` | trusted internal bearer shared secret |
+| `DEBUG` | production에서는 반드시 `false` |
+| `ALLOWED_HOSTS` | production Admin API의 nonempty Host allowlist |
 
 두 database URL은 설치된 `asyncpg` driver에 맞춰 `postgresql+asyncpg://`를 사용한다. 지원 URL
 query는 `ssl=require`, `ssl=verify-ca`, `ssl=verify-full`뿐이다. query에서 identity를
@@ -23,6 +25,8 @@ migration credential을 주지 않는다. 두 application DSN은 같은 host/por
 username을 가져야 한다.
 
 ASGI entrypoint는 factory인 `app.main:create_app`이며 Uvicorn은 `--factory`로 시작한다.
+production은 `DEBUG=false`와 nonempty `ALLOWED_HOSTS`로 fail-safe validation과
+`TrustedHostMiddleware`를 활성화한다.
 
 ## 인증 경계
 
@@ -78,8 +82,10 @@ Compose의 repository-only role grants와 fixture publish/verify는 production r
 
 ## Recovery와 rollback
 
-validation claim 뒤 process death는 `IDEMPOTENCY_IN_PROGRESS`, platform sync claim 뒤 death는
-`PENDING`을 남길 수 있다. 자동 lease/takeover는 없다. 이전 attempt가 죽었음을 확인하고 audit,
+외부 ledger timeout/503 같은 일반 validation dependency 실패는 side effect 전에 exact claim을
+삭제하므로 같은 key로 재시도한다. cancellation/process death 뒤에는
+`IDEMPOTENCY_IN_PROGRESS`, platform sync claim 뒤 death에는 `PENDING`이 남을 수 있다. 자동
+lease/takeover는 없다. 이전 attempt가 죽었음을 확인하고 audit,
 idempotency, draft/revision digest, Content HEAD/release, platform ledger/sync를 read-only로 대조한
 뒤 한 담당자가 bounded recovery한다.
 

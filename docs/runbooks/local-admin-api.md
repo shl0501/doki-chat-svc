@@ -49,10 +49,15 @@ export CONTENT_ENVIRONMENT=staging
 export API_SVC_BASE_URL='http://127.0.0.1:8000'
 export API_SVC_ADMIN_TOKEN='local-platform-admin-service-token'
 export JWT_SECRET='local-backoffice-bearer-at-least-32-characters'
+export DEBUG=true
+export ALLOWED_HOSTS='localhost,127.0.0.1'
 # 아래 한 줄은 admin.principals count가 0으로 확인된 최초 기동에만 설정한다.
 export RQC_ADMIN_BOOTSTRAP_OWNER_ID='local-bootstrap-owner'
 uv run uvicorn app.main:create_app --factory --host 127.0.0.1 --port 8081
 ```
+
+`DEBUG=true`는 이 격리된 일회용 local 개발 절차에만 사용한다. production deployment는 반드시
+`DEBUG=false`와 nonempty `ALLOWED_HOSTS`를 사용한다.
 
 bootstrap setting 없이 빈 table을 시작하면 fail closed한다. 반대로 과거 principal이 하나라도 있으면
 다른 bootstrap ID가 새 OWNER를 만들거나 사라진 ACTIVE OWNER role을 자동 복구하지 않는다.
@@ -67,8 +72,9 @@ submit, review, promotion, platform-sync 순서는 canonical onboarding을 따�
 
 ## 복구
 
-validation process가 죽으면 idempotency claim이 `IDEMPOTENCY_IN_PROGRESS`, platform sync가 죽으면
-attempt가 `PENDING`에 남을 수 있다. 자동 lease/takeover는 없다. 기존 process가 죽었는지 확인한
+외부 ledger timeout/503 같은 일반 validation dependency 실패는 exact claim을 지운 뒤 같은 key로
+재시도한다. cancellation/process death면 idempotency claim이 `IDEMPOTENCY_IN_PROGRESS`, platform
+sync가 죽으면 attempt가 `PENDING`에 남을 수 있다. 자동 lease/takeover는 없다. 기존 process가 죽었는지 확인한
 뒤 audit/idempotency/Content/platform state를 대조하고 runbook의 bounded reconcile/retry만 한다.
 Content rollback은 이전 승인 workspace를 복원해 새 revision/review/new forward release로 수행한다.
 `content_release_head`를 직접 UPDATE하지 않는다.

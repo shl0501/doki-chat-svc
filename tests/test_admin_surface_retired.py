@@ -60,3 +60,16 @@ def test_disposable_compose_smoke_seeds_content_through_repository_operations() 
     assert "python -m scripts.db_ops.content_release publish" in smoke
     assert "python -m scripts.db_ops.content_release verify" in smoke
     assert "chat-content-publish" not in smoke
+
+
+def test_active_guidance_uses_the_repository_content_release_module() -> None:
+    guidance = (REPO / "CLAUDE.md").read_text(encoding="utf-8")
+    normalized = " ".join(guidance.split())
+    assert "uv run python -m scripts.db_ops.content_release bump" in guidance
+    assert "relationship-quest-content bump" not in guidance
+    assert "운영 writer credential로 실행하지 않는다" in normalized
+
+
+def test_local_role_sql_describes_public_alembic_visibility_for_both_readers() -> None:
+    sql = (REPO / "scripts" / "local-admin-roles.sql").read_text(encoding="utf-8")
+    assert "runtime and Admin roles" in sql

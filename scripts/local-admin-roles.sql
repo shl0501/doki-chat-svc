@@ -83,7 +83,7 @@ GRANT CONNECT ON DATABASE rqc TO rqc_runtime, rqc_content, rqc_admin;
 
 -- `public` exists during image initialization; close it immediately. Alembic
 -- later creates its version table, which the post-migration grant exposes only
--- to the runtime role.
+-- to the runtime and Admin roles.
 REVOKE ALL PRIVILEGES ON SCHEMA public FROM PUBLIC;
 REVOKE ALL PRIVILEGES ON SCHEMA public FROM rqc_runtime, rqc_content, rqc_admin;
 REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM PUBLIC;

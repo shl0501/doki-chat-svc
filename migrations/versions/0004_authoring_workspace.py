@@ -32,6 +32,7 @@ def upgrade() -> None:
         sa.Column("workspace_version", sa.Integer(), nullable=False, server_default="1"),
         sa.Column("latest_revision_id", sa.Text(), nullable=True),
         sa.Column("created_by", sa.Text(), nullable=False),
+        sa.Column("updated_by", sa.Text(), nullable=False),
         sa.Column(
             "created_at",
             sa.DateTime(timezone=True),
@@ -56,6 +57,12 @@ def upgrade() -> None:
             ["created_by"],
             ["admin.principals.actor_id"],
             name="fk_admin_authoring_projects_created_by_principals",
+            ondelete="RESTRICT",
+        ),
+        sa.ForeignKeyConstraint(
+            ["updated_by"],
+            ["admin.principals.actor_id"],
+            name="fk_admin_authoring_projects_updated_by_principals",
             ondelete="RESTRICT",
         ),
         schema="admin",

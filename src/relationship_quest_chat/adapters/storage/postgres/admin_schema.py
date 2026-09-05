@@ -112,6 +112,12 @@ authoring_projects = sa.Table(
         sa.ForeignKey("admin.principals.actor_id", ondelete="RESTRICT"),
         nullable=False,
     ),
+    sa.Column(
+        "updated_by",
+        sa.Text,
+        sa.ForeignKey("admin.principals.actor_id", ondelete="RESTRICT"),
+        nullable=False,
+    ),
     _timestamp("created_at"),
     _timestamp("updated_at"),
     sa.CheckConstraint(
