@@ -88,7 +88,6 @@ class UidRunStore(RunStore):
         chapter_uid: UUID,
         meeting_context: str | None = None,
         carryover_from_run_id: str | None = None,
-        playthrough_id: str | None = None,
         run_id: str | None = None,
         user_id: str = DEFAULT_LOCAL_USER_ID,
         voice_set: str | None = None,

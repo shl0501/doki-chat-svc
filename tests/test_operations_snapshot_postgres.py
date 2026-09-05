@@ -40,18 +40,9 @@ def test_postgres_snapshot_returns_only_aggregate_queue_counts_and_ages(
         )
         for number in range(1, 5):
             connection.execute(
-                schema.quest_playthroughs.insert().values(
-                    id=f"playthrough-ops-{number}",
-                    user_id=f"user-ops-{number}",
-                    character_uid=CHARACTER_UID,
-                    content_release_id=release_id,
-                )
-            )
-            connection.execute(
                 schema.chapter_runs.insert().values(
                     id=f"run-ops-{number}",
-                    playthrough_id=f"playthrough-ops-{number}",
-                    # 소유자는 run 이 직접 든다(0004).
+                    # 소유자는 run 이 직접 든다(0004) — 회차 표는 0006 이 지웠다.
                     user_id=f"user-ops-{number}",
                     character_uid=CHARACTER_UID,
                     content_release_id=release_id,

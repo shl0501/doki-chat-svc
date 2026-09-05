@@ -462,10 +462,14 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
     허용한다(release 일치는 게이트 챕터에서만 애플리케이션 규칙으로 남는다, §9-16 순서:
     migrate → publish → serve)
 - `migrations/versions/0005_release_playthrough_writes.py`
-  - 회차 은퇴의 expand 단계. 위 FK 와 회차 축 인덱스를 지우고 컬럼을 nullable 로 푼다.
-    회차는 제품 상태라 api-svc 가 갖고(ADR-0017) 엔진에는 run 과 `carryover_from_run_id`
-    사슬만 남는다. 컬럼과 표 삭제는 코드가 그것을 쓰지 않는 릴리스가 한 번 돈 뒤 다음
-    마이그레이션이 한다
+  - 회차 은퇴의 **expand** 단계. 위 FK 와 회차 축 인덱스를 지우고 컬럼을 nullable 로
+    푼다. 한 번에 지우면 마이그레이션 직후~태스크 교체 전 창에서 옛 태스크의 INSERT 가
+    깨지기 때문이다. 회차는 제품 상태라 api-svc 가 갖고(ADR-0017) 엔진에는 run 과
+    `carryover_from_run_id` 사슬만 남는다
+- `migrations/versions/0006_drop_quest_playthroughs.py`
+  - **contract** 단계. expand 가 배포되어 도는 태스크가 컬럼을 안 쓰는 것이 확인된 뒤
+    `chapter_runs.playthrough_id` 와 `quest_playthroughs` 를 실제로 지운다. downgrade 는
+    모양만 되살리며 지워진 회차 행은 복원하지 않는다
 - `src/relationship_quest_chat/adapters/http/service.py`의 `list_characters()`,
   `src/relationship_quest_chat/adapters/http/app.py`의 `GET /v1/characters`,
   `apps/poc-web/src/api/catalog.ts`
@@ -907,7 +911,7 @@ legacy-r4 해시·PromptIR golden·Langfuse mirror byte 테스트 전부 불변 
 15. evaluator를 **같은 이름으로 다시 만들면 돌아가던 rule이 새 버전으로 자동 이동한다.** 옛
     버전에 rule을 pin할 수 없으므로 A/B는 이름을 나눠서(`-v1`/`-v2`) 한다.
 16. **콘텐츠 릴리스는 migrate → publish → serve 순서다.** `alembic upgrade head`로
-    `0001_initial_schema` baseline과 그 위 head `0005_release_playthrough_writes`를 적용하고 Aggregate release를 publish/verify한 뒤 API와 worker를
+    `0001_initial_schema` baseline과 그 위 head `0006_drop_quest_playthroughs`를 적용하고 Aggregate release를 publish/verify한 뒤 API와 worker를
     시작한다. 기존 DB는 in-place upgrade가 아니라 reset 대상이며 실제 reset·최초 publish는
     환경 확인과 별도 승인이 필요하다. 새 release는 카탈로그와 이후 새 run에만 적용되고 진행 중
     run은 `runtime.run_content_snapshots`의 version ID를 계속 쓴다.

@@ -88,15 +88,14 @@ def test_fresh_head_has_canonical_runtime_identity_and_lineage(fresh_database) -
     command.upgrade(Config(str(_REPO_ROOT / "alembic.ini")), "head")
 
     inspector = sa.inspect(fresh_database)
-    playthrough_columns = {
-        column["name"]: column
-        for column in inspector.get_columns("quest_playthroughs", schema="runtime")
-    }
     run_columns = {
         column["name"]: column for column in inspector.get_columns("chapter_runs", schema="runtime")
     }
-    assert str(playthrough_columns["character_uid"]["type"]) == "UUID"
-    assert playthrough_columns["content_release_id"]["nullable"] is False
+    # 계보 축은 run 이 직접 든다 — 회차는 api-svc 것이다(ADR-0017, 0006).
+    assert "quest_playthroughs" not in set(inspector.get_table_names(schema="runtime"))
+    assert "playthrough_id" not in run_columns
+    assert str(run_columns["character_uid"]["type"]) == "UUID"
+    assert run_columns["character_uid"]["nullable"] is False
     assert str(run_columns["chapter_uid"]["type"]) == "UUID"
     assert run_columns["content_release_id"]["nullable"] is False
 
@@ -299,23 +298,15 @@ def test_snapshot_membership_foreign_keys_reject_mixed_release_versions(
         )
         conn.execute(
             sa.text(
-                "INSERT INTO runtime.quest_playthroughs "
-                "(id, user_id, character_uid, content_release_id) VALUES "
-                "('playthrough', 'user', :character_uid, 'release-one')"
-            ),
-            {"character_uid": character_uid},
-        )
-        conn.execute(
-            sa.text(
-                # 소유자는 run 이 직접 든다(0004).
+                # 소유자는 run 이 직접 든다(0004) — 회차 표는 0006 이 지웠다.
                 "INSERT INTO runtime.chapter_runs "
-                "(id, playthrough_id, user_id, character_uid, content_release_id, "
+                "(id, user_id, character_uid, content_release_id, "
                 "chapter_uid, status, completed_at) VALUES "
-                "('run-valid', 'playthrough', 'user', :owner_character_uid, "
+                "('run-valid', 'user', :owner_character_uid, "
                 "'release-one', :chapter_uid, 'COMPLETED', now()), "
-                "('run-mixed-character', 'playthrough', 'user', :owner_character_uid, "
+                "('run-mixed-character', 'user', :owner_character_uid, "
                 "'release-one', :chapter_uid, 'COMPLETED', now()), "
-                "('run-mixed-chapter', 'playthrough', 'user', :owner_character_uid, "
+                "('run-mixed-chapter', 'user', :owner_character_uid, "
                 "'release-one', :chapter_uid, 'ACTIVE', NULL)"
             ),
             {"chapter_uid": chapter_uid, "owner_character_uid": character_uid},
@@ -390,11 +381,11 @@ def test_fresh_head_stamps_the_current_head_revision(fresh_database) -> None:
 
     assert (
         ScriptDirectory.from_config(config).get_current_head()
-        == "0005_release_playthrough_writes"
+        == "0006_drop_quest_playthroughs"
     )
     with fresh_database.connect() as conn:
         stamped = conn.execute(sa.text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert stamped == "0005_release_playthrough_writes"
+    assert stamped == "0006_drop_quest_playthroughs"
 
 
 def test_fresh_head_installs_ordered_terminal_delivery_constraints(fresh_database) -> None:
@@ -449,7 +440,7 @@ def test_ordered_terminal_delivery_migration_normalizes_legacy_rows_and_downgrad
     # 리포지토리는 언제나 **head 스키마**를 기술한다. 0004 가 run 에 소유자 컬럼을
     # 더한 뒤로는 0002 에서 쓸 수 없으므로, head 에서 행을 만들고 0002 로 내려가
     # legacy 상태를 심은 다음 다시 올린다. 검증 대상(0003 의 정규화 백필)은 그대로다.
-    command.upgrade(config, "0005_release_playthrough_writes")
+    command.upgrade(config, "0006_drop_quest_playthroughs")
     repository = postgres_contract_repository(fresh_database)
     event_ids: dict[str, int] = {}
     for legacy_status in ("retryable", "permanent", "running"):
@@ -483,7 +474,7 @@ def test_ordered_terminal_delivery_migration_normalizes_legacy_rows_and_downgrad
             )
         )
 
-    command.upgrade(config, "0005_release_playthrough_writes")
+    command.upgrade(config, "0006_drop_quest_playthroughs")
 
     with fresh_database.connect() as conn:
         upgraded = {
@@ -618,4 +609,4 @@ def test_head_has_no_schema_downgrade_past_free_chat(fresh_database) -> None:
         stamped = conn.execute(sa.text("SELECT version_num FROM alembic_version")).scalar_one()
     # Alembic runs the downgrade chain in one transaction, so 0002's refusal rolls
     # back 0003's otherwise reversible downgrade too.
-    assert stamped == "0005_release_playthrough_writes"
+    assert stamped == "0006_drop_quest_playthroughs"

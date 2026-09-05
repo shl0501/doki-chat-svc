@@ -38,67 +38,10 @@ def _empty_json_array() -> sa.TextClause:
     return sa.text("'[]'::jsonb")
 
 
-quest_playthroughs = sa.Table(
-    "quest_playthroughs",
-    metadata,
-    sa.Column("id", sa.Text, primary_key=True),  # D0: text id
-    sa.Column("user_id", sa.Text, nullable=False),
-    sa.Column("character_uid", sa.Uuid(as_uuid=True), nullable=False),
-    sa.Column("content_release_id", sa.Text, nullable=False),
-    sa.Column("status", sa.Text, nullable=False, server_default=sa.text("'ACTIVE'")),
-    _created_at(),
-    sa.Column(
-        "last_activity_at",
-        sa.TIMESTAMP(timezone=True),
-        nullable=False,
-        server_default=sa.text("now()"),
-    ),
-    sa.Column("completed_at", sa.TIMESTAMP(timezone=True)),
-    sa.CheckConstraint(
-        "status IN ('ACTIVE','COMPLETED','ABANDONED')",
-        name="ck_quest_playthroughs_status",
-    ),
-    sa.CheckConstraint(
-        "(status = 'COMPLETED' AND completed_at IS NOT NULL) OR "
-        "(status <> 'COMPLETED' AND completed_at IS NULL)",
-        name="ck_quest_playthroughs_completion",
-    ),
-    sa.ForeignKeyConstraint(
-        ["content_release_id"],
-        ["content.content_releases.id"],
-        name="fk_quest_playthroughs_content_release",
-        ondelete="RESTRICT",
-        use_alter=True,
-    ),
-    sa.UniqueConstraint("id", "content_release_id", name="uq_quest_playthroughs_id_release"),
-    # (user_id, character_uid) 비유니크: 같은 캐릭터 재도전 계보 허용
-    sa.Index(
-        "idx_quest_playthroughs_user_activity",
-        "user_id",
-        sa.text("last_activity_at DESC"),
-    ),
-    sa.Index(
-        "idx_quest_playthroughs_user_character",
-        "user_id",
-        "character_uid",
-        "status",
-    ),
-    sa.Index(
-        "uq_quest_playthroughs_active",
-        "user_id",
-        "character_uid",
-        unique=True,
-        postgresql_where=sa.text("status = 'ACTIVE'"),
-    ),
-)
-
 chapter_runs = sa.Table(
     "chapter_runs",
     metadata,
     sa.Column("id", sa.Text, primary_key=True),  # D0
-    # 회차(playthrough)는 은퇴 중이다(ADR-0017). 0005 로 쓰기 의무가 풀렸고 이 컬럼을
-    # 읽는 코드는 없다 — 컬럼과 표 자체는 다음 마이그레이션이 지운다.
-    sa.Column("playthrough_id", sa.Text),
     # 소유자는 run 이 직접 들고 있다(0004). 예전에는 playthrough 조인으로만 알았고, 그래서
     # in-memory 어댑터와 구조가 갈라져 있었다.
     sa.Column("user_id", sa.Text, nullable=False),

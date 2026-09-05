@@ -22,7 +22,7 @@
 </head>
 <body><main>
   <h1>chat-svc Aggregate 스키마</h1>
-  <p class="lead">Alembic baseline <code>0001_initial_schema</code>, head <code>0005_release_playthrough_writes</code>. 기존 chat-svc DB는 in-place upgrade 대상이 아니라 승인된 절차로 reset한 뒤 이 baseline을 적용한다. 정본은 <a href="chat-svc-schema.md">Markdown</a>이다.</p>
+  <p class="lead">Alembic baseline <code>0001_initial_schema</code>, head <code>0006_drop_quest_playthroughs</code>. 기존 chat-svc DB는 in-place upgrade 대상이 아니라 승인된 절차로 reset한 뒤 이 baseline을 적용한다. 정본은 <a href="chat-svc-schema.md">Markdown</a>이다.</p>
 
   <h2>권위와 배포 흐름</h2>
   <pre class="flow">api-svc ledger
@@ -47,7 +47,7 @@
   <p><code>runtime.chapter_runs</code>는 소유자를 직접 들고, 열린 run은 소유자×캐릭터당 하나다. 릴리스는 조상에서 물려받는다 — 조상이 없는 첫 챕터와 통화만 현재 head로 연다.</p>
 
   <h2>제거된 runtime 구조</h2>
-  <p>회차(<code>quest_playthroughs</code>)는 제품 상태라 api-svc가 갖는다(ADR-0017). 엔진에 남는 계보 축은 run과 <code>carryover_from_run_id</code> 사슬뿐이다. <code>0005_release_playthrough_writes</code>가 <code>chapter_runs.playthrough_id</code>의 쓰기 의무를 풀었고, 컬럼과 표는 다음 migration이 drop한다.</p>
+  <p>회차(<code>quest_playthroughs</code>)는 제품 상태라 api-svc가 갖는다(ADR-0017). 엔진에 남는 계보 축은 run과 <code>carryover_from_run_id</code> 사슬뿐이다. 먼저 expand 단계가 <code>chapter_runs.playthrough_id</code>의 쓰기 의무를 풀었고, head <code>0006_drop_quest_playthroughs</code>가 컬럼과 표를 지웠다.</p>
 
   <h2>복원과 후속 운영</h2>
   <p>restore smoke는 baseline, Aggregate head, open-run snapshot과 membership FK를 확인한다. 개발·스테이징 DB reset, 최초 Aggregate publish, 배포와 end-to-end smoke는 별도 승인 후 실행한다.</p>

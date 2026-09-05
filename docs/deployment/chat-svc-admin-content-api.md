@@ -129,7 +129,7 @@ replica 수에 선형으로 늘어나며 container 사이에 tmpfs나 semaphore�
 
 ## 최초 owner bootstrap
 
-Alembic `0001_initial_schema` baseline/head `0005_release_playthrough_writes` 적용 뒤 principal table이 완전히 비어 있을 때만
+Alembic `0001_initial_schema` baseline/head `0006_drop_quest_playthroughs` 적용 뒤 principal table이 완전히 비어 있을 때만
 `RQC_ADMIN_BOOTSTRAP_OWNER_ID`가 한 ACTIVE principal, 한 `OWNER` binding, 한 audit event를
 같은 transaction에서 만든다.
 

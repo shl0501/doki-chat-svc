@@ -261,8 +261,8 @@ def _execute_chat_migration_with_inherited_xtrace(
         "uv() {\n"
         "  printf 'uv %s\\n' \"$*\" >> \"$FAKE_CHAT_MIGRATION_LOG\"\n"
         "  case \"$*\" in\n"
-        "    'run alembic heads') printf '%s\\n' '0005_release_playthrough_writes (head)' ;;\n"
-        "    'run alembic current') printf '%s\\n' '0005_release_playthrough_writes (head)' ;;\n"
+        "    'run alembic heads') printf '%s\\n' '0006_drop_quest_playthroughs (head)' ;;\n"
+        "    'run alembic current') printf '%s\\n' '0006_drop_quest_playthroughs (head)' ;;\n"
         "    'run alembic upgrade head') : ;;\n"
         "    *) return 90 ;;\n"
         "  esac\n"
@@ -1022,7 +1022,7 @@ def test_readme_distinguishes_seven_production_roles_from_compose_compatibility(
         "| 역할 | 커맨드 | 하는 일 |\n"
         "|---|---|---|\n"
         "| migrate | `alembic upgrade head` | DDL만. baseline은 "
-        "`0001_initial_schema`, 지금 head는 `0005_release_playthrough_writes` |\n"
+        "`0001_initial_schema`, 지금 head는 `0006_drop_quest_playthroughs` |\n"
         "| Admin grant | `relationship-quest-admin-grant` | migration owner가 "
         "Admin DML/default privilege를 멱등 부여 |\n"
         "| content | `relationship-quest-content publish && verify` | "
@@ -1039,7 +1039,7 @@ def test_readme_distinguishes_seven_production_roles_from_compose_compatibility(
     exact_evidence = (
         "| 이미지 한 digest, 일곱 운영 역할/잡 | `deploy/roles.yaml`에 고정. `data/` 포함 |\n"
         "| 빈 DB → `alembic upgrade head` | `0001_initial_schema` baseline → "
-        "head `0005_release_playthrough_writes`. 손 DDL 없음 |"
+        "head `0006_drop_quest_playthroughs`. 손 DDL 없음 |"
     )
     assert exact_inventory in readme
     assert exact_evidence in readme
@@ -1047,7 +1047,7 @@ def test_readme_distinguishes_seven_production_roles_from_compose_compatibility(
     assert "generation-worker는 rollback compatibility 전용" in readme
     assert "production `deploy/roles.yaml` 역할이 아니다" in readme
     assert (
-        "head가 `0005_release_playthrough_writes`(baseline `0001_initial_schema`)에 닿지 않는다"
+        "head가 `0006_drop_quest_playthroughs`(baseline `0001_initial_schema`)에 닿지 않는다"
         in readme
     )
     normal_local = readme.split("재기동 가능한 로컬 inline 구성", maxsplit=1)[1].split(
@@ -1142,7 +1142,7 @@ def test_internal_and_schema_docs_use_inline_current_topology() -> None:
 def test_release_evidence_handoff_uses_current_head_and_production_roles() -> None:
     handoff = _read("release-evidence-handoff-20260825.md")
 
-    assert "0005_release_playthrough_writes" in handoff
+    assert "0006_drop_quest_playthroughs" in handoff
     assert "baseline/head `0002_free_chat`" not in handoff
     assert "일곱 운영 역할/잡" in handoff
     assert "아홉 역할(compose)" not in handoff
@@ -1607,7 +1607,7 @@ def test_restore_smoke_exercises_aggregate_catalog_and_snapshots(tmp_path: Path)
         "    if 'run_content_pins' in sql or 'content_release_definitions' in sql:\n"
         "        raise SystemExit(81)\n"
         "    if \"SELECT 'alembic='\" in sql:\n"
-        "        output = ('alembic=0005_release_playthrough_writes\\nrelease=release-fixture\\n'"
+        "        output = ('alembic=0006_drop_quest_playthroughs\\nrelease=release-fixture\\n'"
         "                  'playthroughs=1\\nruns=1\\nopen_run_snapshots=1\\n')\n"
         "        if 'open_runs_without_snapshot=' in sql:\n"
         "            output += 'open_runs_without_snapshot=0\\n'\n"
@@ -1617,7 +1617,7 @@ def test_restore_smoke_exercises_aggregate_catalog_and_snapshots(tmp_path: Path)
         "    elif 'json_build_array' in sql:\n"
         "        print('[\"run-fixture\",\"release-fixture\",1,2,3]')\n"
         "elif command[-2:] == ['alembic', 'heads']:\n"
-        "    print('0005_release_playthrough_writes (head)')\n"
+        "    print('0006_drop_quest_playthroughs (head)')\n"
         "raise SystemExit(0)\n",
         encoding="utf-8",
     )
@@ -1647,7 +1647,7 @@ def test_restore_smoke_exercises_aggregate_catalog_and_snapshots(tmp_path: Path)
         check=False,
     )
     assert result.returncode == 0, result.stderr
-    assert "alembic=0005_release_playthrough_writes" in result.stdout
+    assert "alembic=0006_drop_quest_playthroughs" in result.stdout
     assert "open_run_snapshots=1" in result.stdout
     assert "source_snapshot_fingerprint=" in result.stdout
 
@@ -1904,6 +1904,12 @@ def test_current_head_docs_allow_only_semantically_historical_migration_referenc
                 and "migrations/versions/0002_free_chat.py" in context
                 and "통화(FREE_CHAT) 지원 head 마이그레이션" in context
             )
+            is_historical_claude_playthrough_expand = (
+                path.name == "CLAUDE.md"
+                and revision == "0005_release_playthrough_writes"
+                and "migrations/versions/0005_release_playthrough_writes.py" in context
+                and "expand" in context
+            )
             is_historical_claude_prompt_frame_test = (
                 path.name == "CLAUDE.md"
                 and revision == "0012"
@@ -1912,6 +1918,7 @@ def test_current_head_docs_allow_only_semantically_historical_migration_referenc
             )
             if not (
                 is_historical_claude_free_chat_migration
+                or is_historical_claude_playthrough_expand
                 or is_historical_claude_prompt_frame_test
             ):
                 offenders.setdefault(str(path.relative_to(REPO)), []).append(revision)
