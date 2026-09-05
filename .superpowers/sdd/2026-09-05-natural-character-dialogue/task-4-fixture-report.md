@@ -203,3 +203,31 @@ fix: 39 focused compatibility tests passed. The final full gate includes those t
   shipping disagreement fails validation rather than being hidden by the fixture.
 - The served-wire fixture records deterministic request hashes and call shape. It does not measure
   provider output quality; the controller owns independent model-quality evidence.
+
+## Integration review follow-up
+
+Review found that the POC real-pipeline test proved v3 bundle selection, prompt-version metadata,
+partner name, and actor identity, but did not directly prove that the active relationship
+profile's speech register reached the captured provider requests.
+
+The test now resolves the current persona and relationship profile from the same quest/chapter
+closure used by the runtime. It derives both the exact
+`[ACTIVE_SPEECH_LEVEL: <resolved level>]` marker and the fully rendered authored
+`speechLevelBlocks` instruction from frame v13, including the resolved display name and
+`addresseeStance`. Both the normal dialogue request and final dialogue request must contain the
+marker and authored instruction. The actor-identity and prompt-version assertions remain.
+
+This avoids pinning the test to a hardcoded chapter speech policy while detecting regressions that
+select `writerRegister=v3` but omit profile register propagation from either runtime request.
+
+Focused verification, with no provider or database calls:
+
+```text
+uv run pytest -q tests/test_poc_live_play_acceptance.py
+5 passed in 0.36s
+
+uv run ruff check tests/test_poc_live_play_acceptance.py
+All checks passed!
+```
+
+Logs: `integration-review-fix-test.log`, `integration-review-fix-ruff.log`.
