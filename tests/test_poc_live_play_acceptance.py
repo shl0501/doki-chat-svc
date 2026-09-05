@@ -572,15 +572,15 @@ def test_ch1_low_readiness_defers() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Task W2 — writer r5-v2 register + POC placeholder user profile name, proven
+# Writer v3 register + POC placeholder user profile name, proven
 # through the REAL `PipelineFactory`/`SplitPromptCompiler` wiring (not just the
-# compiler unit tests in test_writer_spoken_register_v2.py): every dialogue/final
-# call the POC pipeline actually sends to the provider carries the spoken-register
-# norm, the r5-v2 prompt version, and the "차성우" partner-name block.
+# compiler unit tests): every dialogue/final call the POC pipeline actually sends
+# to the provider carries the actor-identity contract, the current prompt version,
+# and the "차성우" partner-name block.
 # ---------------------------------------------------------------------------
 
 
-def test_poc_dialogue_and_final_prompts_use_writer_register_v2_with_poc_display_name() -> None:
+def test_poc_dialogue_and_final_prompts_use_writer_register_v3_with_poc_display_name() -> None:
     factory, clients = _factory(
         dialogue_payloads=_ch1_pass_dialogue_payloads(),
         assess_payloads=_ch1_pass_assess_payloads(),
@@ -594,11 +594,12 @@ def test_poc_dialogue_and_final_prompts_use_writer_register_v2_with_poc_display_
     dialogue_request = clients.dialogue.requests[0]
     dialogue_wire = "\n".join(_message_texts(dialogue_request))
     assert "차성우" in dialogue_wire
-    assert "호명" in dialogue_wire
+    assert "[ACTOR_IDENTITY]" in dialogue_wire
     source = FileContentSource(REPO / "data")
     content = resolve_quest_chapter(
         source, _RUNTIME_QUEST, _HAN_CH1
     )
+    assert content.prompt_bundle.writer_register == "v3"
     assert (
         dict(dialogue_request.metadata)["promptVersion"]
         == content.prompt_bundle.dialogue.prompt_version
@@ -607,7 +608,7 @@ def test_poc_dialogue_and_final_prompts_use_writer_register_v2_with_poc_display_
     final_request = clients.final.requests[0]
     final_wire = "\n".join(_message_texts(final_request))
     assert "차성우" in final_wire
-    assert "호명" in final_wire
+    assert "[ACTOR_IDENTITY]" in final_wire
     assert (
         dict(final_request.metadata)["promptVersion"]
         == content.prompt_bundle.final_dialogue.prompt_version

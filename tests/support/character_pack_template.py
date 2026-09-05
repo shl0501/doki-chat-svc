@@ -42,6 +42,7 @@ def materialize_character_pack_template(
     )
 
     rendered: list[tuple[Path, dict[str, Any]]] = []
+    active_frame_revision, active_writer_register = _active_writer_contract()
 
     persona = _read_template("personas/authoring-template-r1.json")
     persona["personaId"] = ids.character_id
@@ -94,6 +95,23 @@ def materialize_character_pack_template(
         definition["chapterId"] = ids.chapter_ids[index]
         definition["scene"]["sceneKey"] = f"{ids.chapter_ids[index]}_SCENE"
         definition["scene"]["chapterAssetRevision"] = ids.chapter_asset_revisions[index]
+        source_bundle_revision = definition["splitPromptBundleRevision"]
+        bundle = json.loads(
+            (DATA / "split_prompt_bundles" / f"{source_bundle_revision}.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        fixture_bundle_revision = f"{ids.chapter_definition_revisions[index]}-bundle"
+        bundle["splitPromptBundleRevision"] = fixture_bundle_revision
+        bundle["frameRevision"] = active_frame_revision
+        bundle["compilerOptions"]["writerRegister"] = active_writer_register
+        definition["splitPromptBundleRevision"] = fixture_bundle_revision
+        rendered.append(
+            (
+                data_root / "split_prompt_bundles" / f"{fixture_bundle_revision}.json",
+                bundle,
+            )
+        )
         rendered.append(
             (
                 data_root
@@ -137,6 +155,31 @@ def materialize_character_pack_template(
     )
     _write_json(manifest_path, manifest)
     return data_root
+
+
+def _active_writer_contract() -> tuple[str, str]:
+    manifest = json.loads(
+        (DATA / "pointers" / "content-pointers-v1.json").read_text(encoding="utf-8")
+    )
+    quest_revision = next(
+        pointer["revision"]
+        for pointer in manifest["pointers"]
+        if pointer["kind"] == "quest" and pointer["state"] == "ACTIVE"
+    )
+    quest = json.loads((DATA / "quests" / f"{quest_revision}.json").read_text(encoding="utf-8"))
+    chapter_revision = quest["chapters"][0]["chapterRevision"]
+    chapter = json.loads(
+        (DATA / "chapter_definitions" / f"{chapter_revision}.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    bundle_revision = chapter["splitPromptBundleRevision"]
+    bundle = json.loads(
+        (DATA / "split_prompt_bundles" / f"{bundle_revision}.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    return bundle["frameRevision"], bundle["compilerOptions"]["writerRegister"]
 
 
 def _read_template(relative_path: str) -> dict[str, Any]:

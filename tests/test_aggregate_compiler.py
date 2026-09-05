@@ -22,6 +22,9 @@ from relationship_quest_chat.domain.content.aggregates import (
 DATA = Path(__file__).parents[1] / "data"
 ACTIVE_CHARACTER_UID = UUID("c6fca6ba-406f-4ec2-a3dd-9677f7215dfe")
 ACTIVE_CH1_UID = UUID("74d2ca6b-83b0-4cc4-94c2-5d61e0962166")
+ACTIVE_QUEST_REVISION = "lee-seoyeon-quest-v13"
+ACTIVE_PERSONA_REVISION = "lee-seoyeon-r8"
+ACTIVE_BUNDLE_REVISION = "lee-seoyeon-first-meeting-cafe-r7"
 
 
 def _compile(data_dir: Path):
@@ -75,7 +78,7 @@ def test_generation_profile_materializes_chapter_prompt_role_contracts() -> None
     compiled = _compile(DATA)
     profile = _generation_for_chapter(compiled, ACTIVE_CH1_UID)
 
-    assert ("split_prompt_bundle", "lee-seoyeon-first-meeting-cafe-r6") in profile.sources
+    assert ("split_prompt_bundle", ACTIVE_BUNDLE_REVISION) in profile.sources
     assert set(profile.payload["promptRoles"]) == {
         "dialogue",
         "assessment",
@@ -93,7 +96,7 @@ def test_prompt_role_contract_change_changes_its_generation_payload_hash(
 ) -> None:
     data_dir = _copy_data(tmp_path)
     baseline = _compile(data_dir)
-    bundle_path = data_dir / "split_prompt_bundles" / "lee-seoyeon-first-meeting-cafe-r6.json"
+    bundle_path = data_dir / "split_prompt_bundles" / f"{ACTIVE_BUNDLE_REVISION}.json"
     bundle = json.loads(bundle_path.read_text(encoding="utf-8"))
     bundle["dialogue"]["contract"] += "\n계약 변경"
     bundle_path.write_text(
@@ -111,7 +114,7 @@ def test_prompt_role_contract_change_changes_its_generation_payload_hash(
 def test_json_formatting_does_not_change_aggregate_identity(tmp_path: Path) -> None:
     data_dir = _copy_data(tmp_path)
     baseline = _compile(data_dir)
-    persona_path = data_dir / "personas" / "lee-seoyeon-r7.json"
+    persona_path = data_dir / "personas" / f"{ACTIVE_PERSONA_REVISION}.json"
     payload = json.loads(persona_path.read_text(encoding="utf-8"))
     persona_path.write_text(
         json.dumps(payload, ensure_ascii=False, indent=7, sort_keys=True) + "\n",
@@ -132,7 +135,7 @@ def test_json_formatting_does_not_change_aggregate_identity(tmp_path: Path) -> N
 def test_persona_text_changes_only_its_character_payload_hash(tmp_path: Path) -> None:
     data_dir = _copy_data(tmp_path)
     baseline = _compile(data_dir)
-    persona_path = data_dir / "personas" / "lee-seoyeon-r7.json"
+    persona_path = data_dir / "personas" / f"{ACTIVE_PERSONA_REVISION}.json"
     payload = json.loads(persona_path.read_text(encoding="utf-8"))
     payload["identity"]["occupation"] += " 문장 변경"
     persona_path.write_text(
@@ -158,7 +161,7 @@ def test_persona_text_changes_only_its_character_payload_hash(tmp_path: Path) ->
 def test_relational_character_projection_is_part_of_the_payload_hash(tmp_path: Path) -> None:
     data_dir = _copy_data(tmp_path)
     baseline = _compile(data_dir)
-    quest_path = data_dir / "quests" / "lee-seoyeon-quest-v12.json"
+    quest_path = data_dir / "quests" / f"{ACTIVE_QUEST_REVISION}.json"
     quest = json.loads(quest_path.read_text(encoding="utf-8"))
     quest["characterSlug"] = "renamed-display-alias"
     quest_path.write_text(json.dumps(quest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -176,14 +179,14 @@ def test_relational_character_projection_is_part_of_the_payload_hash(tmp_path: P
 def test_source_revision_rename_changes_aggregate_revision(tmp_path: Path) -> None:
     data_dir = _copy_data(tmp_path)
     baseline = _compile(data_dir)
-    old_path = data_dir / "personas" / "lee-seoyeon-r7.json"
+    old_path = data_dir / "personas" / f"{ACTIVE_PERSONA_REVISION}.json"
     payload = json.loads(old_path.read_text(encoding="utf-8"))
-    payload["revision"] = "lee-seoyeon-r8"
-    new_path = old_path.with_name("lee-seoyeon-r8.json")
+    payload["revision"] = "lee-seoyeon-r9"
+    new_path = old_path.with_name("lee-seoyeon-r9.json")
     new_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    quest_path = data_dir / "quests" / "lee-seoyeon-quest-v12.json"
+    quest_path = data_dir / "quests" / f"{ACTIVE_QUEST_REVISION}.json"
     quest = json.loads(quest_path.read_text(encoding="utf-8"))
-    quest["personaRevision"] = "lee-seoyeon-r8"
+    quest["personaRevision"] = "lee-seoyeon-r9"
     quest_path.write_text(json.dumps(quest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     renamed = _compile(data_dir)
@@ -214,7 +217,7 @@ def test_compiler_uses_the_validated_loaded_tree_snapshot(tmp_path: Path) -> Non
     tree = load_data_tree(data_dir)
     compiler = AggregateCompiler(data_dir)
     baseline = compiler.compile(tree, GenerationModelConfigSelection.defaults())
-    quest_path = data_dir / "quests" / "lee-seoyeon-quest-v12.json"
+    quest_path = data_dir / "quests" / f"{ACTIVE_QUEST_REVISION}.json"
     quest = json.loads(quest_path.read_text(encoding="utf-8"))
     quest["characterSlug"] = "changed-after-tree-load"
     quest_path.write_text(json.dumps(quest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

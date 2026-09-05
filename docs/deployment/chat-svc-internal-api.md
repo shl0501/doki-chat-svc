@@ -205,7 +205,7 @@ request.
     {
       "chapterUid": "74d2ca6b-83b0-4cc4-94c2-5d61e0962166",
       "chapterSlug": "lee-seoyeon-first-meeting-cafe",
-      "chapterRevision": "lee-seoyeon-first-meeting-cafe-v3",
+      "chapterRevision": "lee-seoyeon-first-meeting-cafe-v10",
       "number": 1,
       "title": "친해지기",
       "goal": "...",
@@ -217,7 +217,7 @@ request.
     {
       "chapterUid": "00000000-0000-4000-8000-000000000004",
       "chapterSlug": "lee-seoyeon-video-call",
-      "chapterRevision": "lee-seoyeon-video-call-v1",
+      "chapterRevision": "lee-seoyeon-video-call-v2",
       "number": 4,
       "title": "영상통화",
       "goal": "...",

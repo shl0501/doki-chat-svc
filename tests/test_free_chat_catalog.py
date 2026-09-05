@@ -92,5 +92,5 @@ def test_pinned_content_carries_background_assets() -> None:
     )
     assert (
         content.chapter.assets_for(None).chapter_asset_id
-        == "park-sera-video-call-hotel-lounge-context-r1"
+        == "park-sera-video-call-hotel-lounge-context-r2"
     )

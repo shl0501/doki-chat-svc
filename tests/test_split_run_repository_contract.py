@@ -111,6 +111,24 @@ def postgres_contract_repository(engine):
     )
 
 
+def test_repository_contract_content_activates_only_synthetic_quests() -> None:
+    with TemporaryDirectory(prefix="rqc-repository-contract-content-") as temporary:
+        tree = load_data_tree(materialize_repository_contract_content(Path(temporary)))
+
+    assert set(tree.pointers) == {
+        (
+            "quest",
+            "11111111-1111-4111-8111-111111111111",
+            "fixture-repository-contract-han-quest-v1",
+        ),
+        (
+            "quest",
+            "31111111-1111-4111-8111-111111111111",
+            "fixture-repository-contract-other-han-quest-v1",
+        ),
+    }
+
+
 @pytest.mark.pg
 def test_postgres_contract_repository_publishes_its_canonical_uid_bindings(pg_clean) -> None:
     """The PG contract fixture must publish every UID that its runs can open."""
@@ -164,8 +182,9 @@ def _new_run(
     meeting_context: str | None = "BLIND_DATE",
     carryover_from_run_id: str | None = None,
     voice_set: str | None = "1-ai",
+    content_repository: CompiledContentRepository | None = None,
 ) -> NewRun:
-    content = _contract_content_repository().run_content(
+    content = (content_repository or _contract_content_repository()).run_content(
         character_uid=character_uid,
         chapter_uid=chapter_uid,
     )
