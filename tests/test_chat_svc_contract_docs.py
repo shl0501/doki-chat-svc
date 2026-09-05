@@ -261,8 +261,8 @@ def _execute_chat_migration_with_inherited_xtrace(
         "uv() {\n"
         "  printf 'uv %s\\n' \"$*\" >> \"$FAKE_CHAT_MIGRATION_LOG\"\n"
         "  case \"$*\" in\n"
-        "    'run alembic heads') printf '%s\\n' '0003_ordered_terminal_delivery (head)' ;;\n"
-        "    'run alembic current') printf '%s\\n' '0003_ordered_terminal_delivery (head)' ;;\n"
+        "    'run alembic heads') printf '%s\\n' '0004_authoring_workspace (head)' ;;\n"
+        "    'run alembic current') printf '%s\\n' '0004_authoring_workspace (head)' ;;\n"
         "    'run alembic upgrade head') : ;;\n"
         "    *) return 90 ;;\n"
         "  esac\n"
@@ -955,7 +955,7 @@ def test_inline_contract_docs_keep_worker_compatibility_and_omit_presentation_pr
     assert "RQC_PRESENTATION_LIVE_CHANNEL_TTL_SECONDS" not in readme
 
 
-def test_readme_distinguishes_seven_production_roles_from_compose_compatibility() -> None:
+def test_readme_distinguishes_four_production_roles_from_compose_compatibility() -> None:
     readme = (REPO / "README.md").read_text(encoding="utf-8")
 
     stale_role_claim = re.compile(
@@ -1002,8 +1002,8 @@ def test_readme_distinguishes_seven_production_roles_from_compose_compatibility(
         "migration range: 0001..0018",
     )
     current_contract_examples = (
-        "seven roles",
-        "일곱 역할",
+        "four roles",
+        "네 역할",
         "17 roles",
         "migration head 0001_initial_schema",
         "head가 `0001_initial_schema`에 닿지 않는다",
@@ -1018,17 +1018,11 @@ def test_readme_distinguishes_seven_production_roles_from_compose_compatibility(
     assert stale_migration_claim.search(readme) is None
 
     exact_inventory = (
-        "이미지 하나, 운영 역할과 잡 일곱. 같은 digest를 쓴다.\n\n"
+        "이미지 하나, 운영 역할과 잡 넷. 같은 digest를 쓴다.\n\n"
         "| 역할 | 커맨드 | 하는 일 |\n"
         "|---|---|---|\n"
         "| migrate | `alembic upgrade head` | DDL만. baseline은 "
-        "`0001_initial_schema`, 지금 head는 `0003_ordered_terminal_delivery` |\n"
-        "| Admin grant | `relationship-quest-admin-grant` | migration owner가 "
-        "Admin DML/default privilege를 멱등 부여 |\n"
-        "| content | `relationship-quest-content publish && verify` | "
-        "git `data/` → 불변 Aggregate release |\n"
-        "| private Admin API | `relationship-quest-admin-api` | "
-        "Draft·review·promotion·RBAC·audit |\n"
+        "`0001_initial_schema`, 지금 head는 `0004_authoring_workspace` |\n"
         "| API | `relationship-quest-chat-api` | "
         "카탈로그·세션·202 접수·inline generation·SSE replay·동기 finalize |\n"
         "| assessment-worker | `relationship-quest-assessment-worker` | "
@@ -1037,17 +1031,17 @@ def test_readme_distinguishes_seven_production_roles_from_compose_compatibility(
         "`terminal_delivery_jobs` outbox → Platform API 내부 endpoint로 terminal event push |"
     )
     exact_evidence = (
-        "| 이미지 한 digest, 일곱 운영 역할/잡 | `deploy/roles.yaml`에 고정. `data/` 포함 |\n"
+        "| 이미지 한 digest, 네 운영 역할/잡 | `deploy/roles.yaml`에 고정 |\n"
         "| 빈 DB → `alembic upgrade head` | `0001_initial_schema` baseline → "
-        "head `0003_ordered_terminal_delivery`. 손 DDL 없음 |"
+        "head `0004_authoring_workspace`. 손 DDL 없음 |"
     )
     assert exact_inventory in readme
     assert exact_evidence in readme
-    assert "digest와 일곱 역할의 digest 일치" in readme
+    assert "digest와 네 역할/잡의 digest 일치" in readme
     assert "generation-worker는 rollback compatibility 전용" in readme
     assert "production `deploy/roles.yaml` 역할이 아니다" in readme
     assert (
-        "head가 `0003_ordered_terminal_delivery`(baseline `0001_initial_schema`)에 닿지 않는다"
+        "head가 `0004_authoring_workspace`(baseline `0001_initial_schema`)에 닿지 않는다"
         in readme
     )
     normal_local = readme.split("재기동 가능한 로컬 inline 구성", maxsplit=1)[1].split(
@@ -1139,7 +1133,7 @@ def test_internal_and_schema_docs_use_inline_current_topology() -> None:
     assert "rollback compatibility" in schema
 
 
-def test_release_evidence_handoff_uses_current_head_and_production_roles() -> None:
+def test_release_evidence_handoff_preserves_dated_historical_results() -> None:
     handoff = _read("release-evidence-handoff-20260825.md")
 
     assert "0003_ordered_terminal_delivery" in handoff
@@ -1618,7 +1612,7 @@ def test_schema_docs_track_aggregate_baseline_tables_and_indexes() -> None:
     assert len(index_signatures) == 4
     for text in (markdown, html):
         assert content_release_head.fullname in text
-        assert "migrate → publish → serve" in text
+        assert "migrate → serve" in text
         assert "Generation Profile" in text
         assert "runtime hot override" in text
         for signature in (*column_signatures, *index_signatures):
@@ -1647,7 +1641,7 @@ def test_restore_smoke_exercises_aggregate_catalog_and_snapshots(tmp_path: Path)
         "    if 'run_content_pins' in sql or 'content_release_definitions' in sql:\n"
         "        raise SystemExit(81)\n"
         "    if \"SELECT 'alembic='\" in sql:\n"
-        "        output = ('alembic=0003_ordered_terminal_delivery\\nrelease=release-fixture\\n'"
+        "        output = ('alembic=0004_authoring_workspace\\nrelease=release-fixture\\n'"
         "                  'playthroughs=1\\nruns=1\\nopen_run_snapshots=1\\n')\n"
         "        if 'open_runs_without_snapshot=' in sql:\n"
         "            output += 'open_runs_without_snapshot=0\\n'\n"
@@ -1657,7 +1651,7 @@ def test_restore_smoke_exercises_aggregate_catalog_and_snapshots(tmp_path: Path)
         "    elif 'json_build_array' in sql:\n"
         "        print('[\"run-fixture\",\"release-fixture\",1,2,3]')\n"
         "elif command[-2:] == ['alembic', 'heads']:\n"
-        "    print('0003_ordered_terminal_delivery (head)')\n"
+        "    print('0004_authoring_workspace (head)')\n"
         "raise SystemExit(0)\n",
         encoding="utf-8",
     )
@@ -1690,7 +1684,7 @@ def test_restore_smoke_exercises_aggregate_catalog_and_snapshots(tmp_path: Path)
         check=False,
     )
     assert result.returncode == 0, result.stderr
-    assert "alembic=0003_ordered_terminal_delivery" in result.stdout
+    assert "alembic=0004_authoring_workspace" in result.stdout
     assert "open_run_snapshots=1" in result.stdout
     assert "source_snapshot_fingerprint=" in result.stdout
 
@@ -1757,7 +1751,7 @@ def test_active_deployment_docs_use_the_turn_result_delivery_role_name() -> None
     ) not in docker
     assert "turn-result-delivery worker" in runbook
     assert "terminal-delivery worker" not in runbook
-    assert "일곱 프로세스 역할" in runbook
+    assert "네 프로세스 역할/잡" in runbook
     assert "여덟 프로세스 역할" not in runbook
     assert "generation-worker / turn-result-delivery-worker" not in runbook
     assert "API / assessment / generation /" not in runbook
@@ -1880,7 +1874,6 @@ CURRENT_HEAD_DOCS = (
     ROOT / "chat-svc-schema.html",
     ROOT / "chat-svc-internal-api.md",
     ROOT / "chat-svc-internal-api.html",
-    ROOT / "release-evidence-handoff-20260825.md",
     REPO / "docs/runbooks/agent-character-onboarding.md",
     REPO / "docs/runbooks/character-chapter-uid-cutover.md",
     REPO / "docs/runbooks/chat-db-backup-restore.md",
@@ -1899,6 +1892,49 @@ CURRENT_OPERATIONAL_DOCS = (
         if path.suffix in {".md", ".html"}
     ),
 )
+
+
+def test_authoring_onboarding_points_to_backoffice_quest_v4_workflow() -> None:
+    onboarding = (REPO / "docs/runbooks/agent-character-onboarding.md").read_text(
+        encoding="utf-8"
+    )
+    for phrase in (
+        "Quest v4",
+        "FREE_CHAT",
+        "/admin/v1/authoring/projects",
+        '"expectedWorkspaceVersion"',
+        '"changeType"',
+        '"targetKey"',
+        "FULL_JOURNEY",
+        "FREE_CHAT_BACKGROUND",
+        "/platform-sync",
+    ):
+        assert phrase in onboarding
+    for retired in (
+        "relationship-quest-admin-api",
+        "relationship-quest-content publish",
+    ):
+        assert retired not in onboarding
+
+
+def test_admin_deployment_doc_describes_the_backoffice_boundary() -> None:
+    deployment = (REPO / "docs/deployment/chat-svc-admin-content-api.md").read_text(
+        encoding="utf-8"
+    )
+    for phrase in (
+        "backoffice",
+        "0004_authoring_workspace",
+        "CONTENT_ENVIRONMENT",
+        "Authorization: Bearer",
+        "X-Admin-Actor-Id",
+        "rqc_admin",
+        "rqc_content",
+        "IDEMPOTENCY_IN_PROGRESS",
+        "PENDING",
+    ):
+        assert phrase in deployment
+    for retired in ("chat-admin-api", "chat-admin-grant", "relationship-quest-admin-grant"):
+        assert retired not in deployment
 
 # The refusal is a single operator-visible sentence, not three words that happen to
 # co-occur once every operational doc is concatenated. Both docs that describe running
@@ -1919,7 +1955,7 @@ def test_operational_docs_identify_current_migration_head() -> None:
     for path in CURRENT_HEAD_DOCS:
         assert CURRENT_MIGRATION_HEAD in path.read_text(encoding="utf-8"), path
     assert "`0001_initial_schema`" in readme
-    assert "migrate → publish → serve" in readme
+    assert "migrate → serve" in readme
     assert "기존 DB" in readme and "reset" in readme
     assert "`0020_uid_runtime_identity`" not in readme
     assert "`0001`…`0019`" not in readme
@@ -2160,15 +2196,17 @@ def test_reset_docs_state_production_refusal_as_one_exact_sentence() -> None:
         assert "RQC_DEPLOY_ENV" in text
 
 
-def test_deploy_docs_require_postgres_gate_and_content_verify() -> None:
+def test_deploy_docs_require_postgres_gate_and_repository_restore_verify() -> None:
     deploy = (REPO / "docs/runbooks/chat-svc-deploy-rollback.md").read_text(encoding="utf-8")
     assert "scripts/gate_postgres.sh" in deploy
-    assert "relationship-quest-content verify" in deploy
+    assert "python -m scripts.db_ops.content_release verify" in (
+        REPO / "docs/runbooks/chat-svc-pitr-evidence.md"
+    ).read_text(encoding="utf-8")
 
 
-def test_readme_requires_one_digest_across_all_seven_production_roles() -> None:
+def test_readme_requires_one_digest_across_all_four_production_roles() -> None:
     readme = (REPO / "README.md").read_text(encoding="utf-8")
-    assert "digest와 일곱 역할의 digest 일치" in readme
+    assert "digest와 네 역할/잡의 digest 일치" in readme
     assert "여덟 역할의" not in readme
     assert "아홉 역할의" not in readme
     assert "다섯 역할의" not in readme
@@ -2274,24 +2312,19 @@ def test_canary_reset_docs_describe_the_privilege_bootstrap_stage() -> None:
         assert "GRANT" in text
 
 
-def test_admin_docs_describe_fail_closed_grant_mount_token_and_capacity_contracts() -> None:
+def test_admin_docs_describe_the_independent_backoffice_boundary() -> None:
     admin = (REPO / "docs/deployment/chat-svc-admin-content-api.md").read_text(encoding="utf-8")
     docker = (REPO / "docs/deployment/chat-svc-docker.md").read_text(encoding="utf-8")
     deploy = (REPO / "docs/runbooks/chat-svc-deploy-rollback.md").read_text(encoding="utf-8")
-    combined = "\n".join((admin, docker, deploy))
-
     for text in (admin, docker, deploy):
-        assert "chat-admin-grant" in text
-        assert "relationship-quest-admin-grant" in text
-        assert "RQC_INTERNAL_AUTH_TOKEN" in text
-        assert "RQC_CONTENT_ARTIFACT_HOST_PATH" in text
-    assert "create_host_path: false" in admin
-    assert "256 + 192 + 128 + 192 = 768 MiB" in combined
-    assert "QueuePool" in combined
-    assert "pool_size=1" in combined
-    assert "max_overflow=0" in combined
-    assert "프로세스당 promotion session은 최대 1개" in combined
-    assert "migration → grant → Admin" in combined
+        assert "backoffice" in text
+        assert "chat-admin-api" not in text
+        assert "chat-admin-grant" not in text
+        assert "relationship-quest-admin-grant" not in text
+    assert "ADMIN_DATABASE_URL" in admin
+    assert "CONTENT_DATABASE_URL" in admin
+    assert "writer credential" in docker
+    assert "Admin/content credential" in deploy
 
 
 def test_docker_docs_scope_direct_cutover_to_the_aggregate_baseline() -> None:

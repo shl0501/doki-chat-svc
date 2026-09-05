@@ -12,6 +12,7 @@ SCRIPT = (
 def test_restore_smoke_checks_the_database_is_at_alembic_head() -> None:
     assert "alembic heads" in SCRIPT
     assert "alembic_version" in SCRIPT
+    assert 'RQC_RESTORE_EXPECTED_ALEMBIC_HEAD" != "0004_authoring_workspace"' in SCRIPT
 
 
 def test_restore_smoke_checks_the_content_release_head() -> None:
@@ -23,6 +24,26 @@ def test_restore_smoke_runs_content_verify_against_the_restored_database() -> No
     assert "python -m scripts.db_ops.content_release verify" in SCRIPT
     assert "RQC_CONTENT_DATABASE_URL" in SCRIPT
     assert "@127.0.0.1:${RQC_LOCAL_DB_PORT}/rqc_restore" in SCRIPT
+
+
+def test_restore_smoke_seeds_content_before_waiting_for_readiness() -> None:
+    publish = "python -m scripts.db_ops.content_release publish"
+    verify = "python -m scripts.db_ops.content_release verify"
+    readiness = '"$RQC_RESTORE_BASE_URL/ready"'
+    assert publish in SCRIPT
+    assert SCRIPT.index(publish) < SCRIPT.index(verify) < SCRIPT.index(readiness)
+
+
+def test_restore_smoke_neutralizes_operator_database_urls_and_fixed_ports() -> None:
+    for variable in (
+        "RQC_DATABASE_URL",
+        "RQC_MIGRATION_DATABASE_URL",
+        "RQC_CONTENT_DATABASE_URL",
+        "RQC_ADMIN_DATABASE_URL",
+    ):
+        assert f"${{{variable}:-" not in SCRIPT
+    assert "free_local_port" in SCRIPT
+    assert 'RQC_CHAT_IMAGE="relationship-quest-chat:restore-smoke-${$}"' in SCRIPT
 
 
 def test_restore_smoke_counts_snapshots_for_open_runs() -> None:
@@ -67,7 +88,7 @@ def test_restore_smoke_rejects_an_open_run_without_a_snapshot(tmp_path: Path) ->
         "elif command[:1] == ['psql']:\n"
         "    sql = sys.stdin.read()\n"
         "    if \"SELECT 'alembic='\" in sql:\n"
-        "        output = ('alembic=0003_ordered_terminal_delivery\\nrelease=release-fixture\\n'\n"
+        "        output = ('alembic=0004_authoring_workspace\\nrelease=release-fixture\\n'\n"
         "                  'playthroughs=1\\nruns=2\\nopen_run_snapshots=1\\n')\n"
         "        if 'open_runs_without_snapshot=' in sql:\n"
         "            output += 'open_runs_without_snapshot=1\\n'\n"
@@ -77,7 +98,8 @@ def test_restore_smoke_rejects_an_open_run_without_a_snapshot(tmp_path: Path) ->
         "    elif 'json_build_array' in sql:\n"
         "        print('[\"run-fixture\",\"release-fixture\",1,2,3]')\n"
         "elif command[-2:] == ['alembic', 'heads']:\n"
-        "    print('0003_ordered_terminal_delivery (head)')\n"
+        "    print(os.environ.get('RQC_FAKE_ALEMBIC_HEAD', "
+        "'0004_authoring_workspace') + ' (head)')\n"
         "raise SystemExit(0)\n",
         encoding="utf-8",
     )
@@ -96,6 +118,9 @@ def test_restore_smoke_rejects_an_open_run_without_a_snapshot(tmp_path: Path) ->
     )
     docker.chmod(0o755)
     curl.chmod(0o755)
+    uv = fake_bin / "uv"
+    uv.write_text("#!/usr/bin/env python3\nraise SystemExit(0)\n", encoding="utf-8")
+    uv.chmod(0o755)
     env = os.environ.copy()
     env["PATH"] = f"{fake_bin}:{env['PATH']}"
     env["RQC_FAKE_DOCKER_LOG"] = str(docker_log)
@@ -117,3 +142,15 @@ def test_restore_smoke_rejects_an_open_run_without_a_snapshot(tmp_path: Path) ->
     assert launch.startswith("mode=inline ")
     assert "--env-file compose.inline.env" in launch
     assert "chat-generation-worker" not in launch
+
+    wrong_head_env = env | {"RQC_FAKE_ALEMBIC_HEAD": "0003_ordered_terminal_delivery"}
+    wrong_head = subprocess.run(
+        ["bash", str(Path(__file__).resolve().parents[1] / "scripts/chat_restore_smoke.sh")],
+        cwd=Path(__file__).resolve().parents[1],
+        env=wrong_head_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert wrong_head.returncode != 0
+    assert "restored DB is not at the image Alembic head" in wrong_head.stderr

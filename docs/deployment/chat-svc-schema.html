@@ -22,7 +22,7 @@
 </head>
 <body><main>
   <h1>chat-svc Aggregate 스키마</h1>
-  <p class="lead">Alembic baseline <code>0001_initial_schema</code>, head <code>0003_ordered_terminal_delivery</code>. 기존 chat-svc DB는 in-place upgrade 대상이 아니라 승인된 절차로 reset한 뒤 이 baseline을 적용한다. 정본은 <a href="chat-svc-schema.md">Markdown</a>이다.</p>
+  <p class="lead">Alembic baseline <code>0001_initial_schema</code>, head <code>0004_authoring_workspace</code>. 기존 chat-svc DB는 in-place upgrade 대상이 아니라 승인된 절차로 reset한 뒤 이 baseline을 적용한다. 정본은 <a href="chat-svc-schema.md">Markdown</a>이다.</p>
 
   <h2>권위와 배포 흐름</h2>
   <pre class="flow">api-svc ledger
@@ -31,14 +31,14 @@
 → content release membership
 → runtime.run_content_snapshots
 → API / workers</pre>
-  <p><strong>migrate → publish → serve</strong> 순서를 지킨다. Production API와 worker는 파일 fallback 없이 typed Aggregate만 읽는다.</p>
+  <p>Runtime은 <strong>migrate → serve</strong>, 콘텐츠는 별도 backoffice의 revision → review → promotion 순서를 지킨다. Production API와 worker는 파일 fallback 없이 typed Aggregate만 읽고 writer credential을 받지 않는다.</p>
 
   <h2>content Aggregate</h2>
   <h3>UID projection</h3>
   <p><code>content.characters</code>와 <code>content.chapters</code>는 api-svc 원장 UID를 위한 local projection이다. slug는 identity가 아니다.</p>
   <h3>불변 versions</h3>
   <p><code>content.character_versions</code>, <code>content.chapter_versions</code>, <code>content.generation_profile_versions</code>는 append-only다.</p>
-  <p>model-config override는 publish 시 <strong>Generation Profile</strong>에 고정되며 <strong>runtime hot override</strong>가 아니다.</p>
+  <p>model-config override는 promotion 시 <strong>Generation Profile</strong>에 고정되며 <strong>runtime hot override</strong>가 아니다.</p>
   <h3>release와 head</h3>
   <p><code>content.content_releases</code>, <code>content.release_characters</code>, <code>content.release_chapters</code>, <code>content.content_release_head</code>가 immutable release와 current head를 표현한다.</p>
   <pre>idx_release_characters_page (release_id, display_order, character_uid) NON-UNIQUE

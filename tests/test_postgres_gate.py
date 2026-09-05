@@ -19,6 +19,13 @@ from scripts.postgres_gate import (
 _PASSING_REPORT = '<testsuites tests="12" failures="0" errors="0" skipped="0"/>'
 
 
+def test_shell_entrypoint_imports_the_gate_as_a_package_module() -> None:
+    entrypoint = (Path(__file__).parents[1] / "scripts/gate_postgres.sh").read_text()
+
+    assert "uv run python -m scripts.postgres_gate" in entrypoint
+    assert "uv run python scripts/postgres_gate.py" not in entrypoint
+
+
 class _FakeCursor:
     def __init__(self, owner: _FakeConnection) -> None:
         self._owner = owner

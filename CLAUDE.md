@@ -77,9 +77,9 @@
 ## 2. 현재 파이프라인
 
 런타임 앞에 Aggregate 컴파일·발행 단계가 하나 있다. api-svc가 캐릭터·챕터 UID 원장이고,
-chat-svc는 Git `data/`를 Character, Chapter, Generation Profile version과 release membership으로
-컴파일한다. **`RQC_DATABASE_URL`이 설정된 production API·worker는 파일을 읽지 않는다.**
-`FileContentSource`, local registry와 resolver는 authoring/compiler/golden/unit-test 경계 전용이다.
+backoffice는 immutable authoring revision을 Character, Chapter, Generation Profile version과
+release membership으로 승격한다. **`RQC_DATABASE_URL`이 설정된 production API·worker는 파일을 읽지 않는다.**
+`FileContentSource`, local registry와 resolver는 importer/fixture/golden/unit-test 경계 전용이다.
 
 제품 서빙 정본(2026-08-15 구 경로 퇴역 후):
 
@@ -95,12 +95,12 @@ api-svc ledger UID
 contract, final 응답 문맥, beat 지시)만 갖고, frame은 6챕터가 공유하는 고정 산문(작가
 프레임·구어체 규범·loop rules·boundary·priority·output contract·repair·최종 행동
 대필/ghostwriter)을 갖는다. bundle의 `frameRevision` 필드가 참조를 고정한다. `prompt_frame`은
-`data/prompt_frames/`에 저작하고 다른 콘텐츠 kind와 똑같이 `relationship-quest-content
-publish`로 반영한다(ACTIVE quest selection entry가 필요 없는 kind — persona와 같은 방식).
+`data/prompt_frames/`의 legacy source로 import할 수 있으며, 현재 변경은 backoffice workspace에서
+revision/review/promotion으로 반영한다(ACTIVE quest selection entry가 필요 없는 kind — persona와 같은 방식).
 
 **새 챕터는 파이썬에 등록하지 않는다.** `data/chapter_definitions/` + quest-v2 binding +
-`data/split_prompt_bundles/`(+ 필요 시 `data/chapters/` 자산 본문)를 저작하고
-`relationship-quest-content publish`로 반영한다. `module_registry` /
+`data/split_prompt_bundles/`(+ 필요 시 `data/chapters/` 자산 본문)를 importer source로 준비하고
+backoffice revision/review/promotion으로 반영한다. `module_registry` /
 `first_meeting_contract()` 는 서빙 SSOT가 아니다(평가·역사 경로에만 남을 수 있음).
 
 ```text
@@ -431,14 +431,12 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
     이를 불변 Aggregate version과 release membership으로 materialize하며 runtime은 quest
     파일이나 Git selection manifest를 읽지 않는다. quest-v1 JSON은 역사 자료다
 - `src/relationship_quest_chat/content_cli/` (`relationship-quest-content`)
-  - `publish`(git `data/` → DB, 멱등, 교차 참조 검증, 이미 발행된 revision의 내용이
-    바뀌면 전체 중단)와 `verify`(드리프트 검사, 무기록)
-- `src/relationship_quest_chat/adapters/http/admin_main.py`,
-  `src/relationship_quest_chat/adapters/http/admin_app.py`, `compose.yaml`의 `chat-admin-api`
-  - 같은 immutable image의 private `8081` content control plane. immutable artifact를
-    Draft→validate→submit→review→expected-head promotion으로만 발행하며 public app/proxy와
-    provider를 공유하지 않는다. bootstrap, RBAC, 두 사람 production 승인, `PENDING` 재시도,
-    forward-only content rollback 정본은
+  - legacy compiler와 repository-only fixture publish/verify. production mutation surface가
+    아니며 운영 writer credential로 실행하지 않는다
+- backoffice `chat-svc` Admin API
+  - 독립 deployment의 current content control plane. immutable workspace revision을
+    Draft→validate→submit→review→expected-head promotion으로만 발행한다. bootstrap, RBAC,
+    두 사람 production 승인, `PENDING` 재시도, forward-only rollback 정본은
     `docs/deployment/chat-svc-admin-content-api.md`다
 - `src/relationship_quest_chat/content_cli/bump.py` (`relationship-quest-content bump`)
   - authoring-only split_prompt_bundle → chapter_definition → quest → Git selection manifest
@@ -459,7 +457,7 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
     FK를 `fk_chapter_runs_playthrough`(playthrough_id만 참조하는 평범한 FK)로 바꿔 게이트
     없는 통화 run이 옛 release로 완주한 playthrough 위에서 현재 release로 열리는 것을
     허용한다(release 일치는 게이트 챕터에서만 애플리케이션 규칙으로 남는다, §9-16 순서:
-    migrate → publish → serve)
+    migrate → serve; 콘텐츠 변경은 backoffice promotion)
 - `src/relationship_quest_chat/adapters/http/service.py`의 `list_characters()`,
   `src/relationship_quest_chat/adapters/http/app.py`의 `GET /v1/characters`,
   `apps/poc-web/src/api/catalog.ts`
@@ -900,12 +898,12 @@ legacy-r4 해시·PromptIR golden·Langfuse mirror byte 테스트 전부 불변 
     observation 이름이 없으므로 base/`.repair` 구분에는 observation 조회가 별도로 필요하다.
 15. evaluator를 **같은 이름으로 다시 만들면 돌아가던 rule이 새 버전으로 자동 이동한다.** 옛
     버전에 rule을 pin할 수 없으므로 A/B는 이름을 나눠서(`-v1`/`-v2`) 한다.
-16. **콘텐츠 릴리스는 migrate → publish → serve 순서다.** `alembic upgrade head`로
-    `0001_initial_schema` baseline과 그 위 head `0003_ordered_terminal_delivery`를 적용하고 Aggregate release를 publish/verify한 뒤 API와 worker를
-    시작한다. 기존 DB는 in-place upgrade가 아니라 reset 대상이며 실제 reset·최초 publish는
+16. **runtime 릴리스는 migrate → serve, 콘텐츠 릴리스는 backoffice review → promotion이다.** `alembic upgrade head`로
+    `0001_initial_schema` baseline과 그 위 head `0004_authoring_workspace`를 적용하고 Aggregate release를 확인한 뒤 API와 worker를
+    시작한다. 기존 DB는 in-place upgrade가 아니라 reset 대상이며 실제 reset·최초 promotion은
     환경 확인과 별도 승인이 필요하다. 새 release는 카탈로그와 이후 새 run에만 적용되고 진행 중
     run은 `runtime.run_content_snapshots`의 version ID를 계속 쓴다.
-    역할별 model-config revision은 애플리케이션의 generation policy가 소유하고 publish 시
+    역할별 model-config revision은 애플리케이션의 generation policy가 소유하고 promotion 시
     Generation Profile에 materialize된다. 환경변수 hot override는 없으며, 변경은 새
     애플리케이션 릴리스로 재발행한 이후의 새 run부터 적용된다.
 17. **이미 발행된 revision의 내용을 고치면 publish가 전체 중단한다.** 이것이 "versioned
@@ -984,8 +982,8 @@ legacy-r4 해시·PromptIR golden·Langfuse mirror byte 테스트 전부 불변 
 27. **[확인] 영상통화 `chapterUid`는 api-svc 원장이 소유하는 canonical UID다.**
     박세라의 `a7c0f1e2-5d3b-4c9e-9f21-7b6e2d4c8a10`을 포함한 활성 캐릭터 다섯 명의
     4번 `FREE_CHAT` UID는 platform 원장의 정식 UID다. chat-svc는 UID를 발급하지 않고
-    quest binding으로 소비한다. 발행은 `relationship-quest-content publish`를 우회 플래그 없이
-    실행하며, 발행 전 `scripts/verify_platform_uid_alignment.py`로 활성 퀘스트의 1~4번
+    quest binding으로 소비한다. 발행은 backoffice validation/review/promotion을 우회하지 않으며,
+    발행 전 `scripts/verify_platform_uid_alignment.py`로 활성 퀘스트의 1~4번
     `(number, chapterUid)`가 platform seed와 일치하는지 검증한다.
 
 ## 10. 작업 규칙
