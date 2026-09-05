@@ -1,12 +1,13 @@
-"""`relationship-quest-content` 엔트리포인트 (설계 §7.1).
+"""Repository-only content validation and release operations.
 
 ```bash
 export RQC_DATABASE_URL=postgresql+psycopg://rqc:rqc-local-only@localhost:54329/rqc
-uv run relationship-quest-content publish          # data/ → DB (멱등)
-uv run relationship-quest-content verify           # 드리프트 검사, 무기록
+uv run python -m scripts.db_ops.content_release publish  # data/ → DB (멱등)
+uv run python -m scripts.db_ops.content_release verify   # 드리프트 검사, 무기록
 ```
 
-배포 파이프라인에서의 위치는 `alembic upgrade head` → `publish` → 서빙이다(§7.3).
+Disposable PostgreSQL gates and explicit local repository operations run
+`alembic upgrade head` before `publish`; deployed runtime roles do not invoke this module.
 기존 `relationship-quest-eval`에 붙이지 않는다 — 그 CLI는 DB 의존이 전혀 없고 평가 경로에
 DB를 들이지 않기로 했다(D6).
 """
@@ -42,7 +43,7 @@ EXIT_MISCONFIGURED = 2
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="relationship-quest-content",
+        prog="python -m scripts.db_ops.content_release",
         description="Publish versioned content definitions from data/ into PostgreSQL.",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)

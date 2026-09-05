@@ -8,12 +8,12 @@ from pathlib import Path
 
 import pytest
 
-from relationship_quest_chat.content_cli import __main__ as content_main
-from relationship_quest_chat.content_cli.__main__ import EXIT_MISCONFIGURED, main
 from relationship_quest_chat.content_cli.compiler import AggregateCompiler
 from relationship_quest_chat.content_cli.loader import load_data_tree
 from relationship_quest_chat.content_cli.publish import PublishReport
 from relationship_quest_chat.domain.content.aggregates import GenerationModelConfigSelection
+from scripts.db_ops import content_release as content_main
+from scripts.db_ops.content_release import EXIT_MISCONFIGURED, main
 from tests.content_fixtures import (
     write_json,
 )
@@ -27,12 +27,10 @@ REPO_ROOT = Path(__file__).parents[1]
 DATA = REPO_ROOT / "data"
 
 
-def test_console_script_is_registered() -> None:
+def test_console_script_is_retired_in_favour_of_repository_module() -> None:
     scripts = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text())["project"]["scripts"]
 
-    assert scripts["relationship-quest-content"] == (
-        "relationship_quest_chat.content_cli.__main__:main"
-    )
+    assert "relationship-quest-content" not in scripts
 
 
 def test_missing_database_url_exits_misconfigured(monkeypatch, capsys, tmp_path: Path) -> None:
@@ -400,7 +398,7 @@ def test_aggregate_compile_failure_is_bounded_and_hides_authored_body(
             pass
 
     monkeypatch.setattr(
-        "relationship_quest_chat.content_cli.__main__.build_postgres_engine",
+        "scripts.db_ops.content_release.build_postgres_engine",
         lambda *_args, **_kwargs: CompileOnlyEngine(),
     )
     monkeypatch.setenv(

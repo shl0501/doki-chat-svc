@@ -1674,8 +1674,11 @@ def test_restore_smoke_exercises_aggregate_catalog_and_snapshots(tmp_path: Path)
         "else: print('{}')\n",
         encoding="utf-8",
     )
+    uv = fake_bin / "uv"
+    uv.write_text("#!/usr/bin/env python3\nraise SystemExit(0)\n", encoding="utf-8")
     docker.chmod(0o755)
     curl.chmod(0o755)
+    uv.chmod(0o755)
     env = os.environ.copy()
     env["PATH"] = f"{fake_bin}:{env['PATH']}"
     result = subprocess.run(

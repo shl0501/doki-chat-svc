@@ -8,7 +8,7 @@ import pytest
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 
-from relationship_quest_chat.admin.canary_reset import (
+from scripts.db_ops.canary_reset import (
     EXPECTED_MIGRATION_REVISION,
     CanaryResetError,
     CanaryResetSettings,
@@ -162,7 +162,7 @@ def test_settings_require_a_username_on_every_child_endpoint(variable: str, expe
 def test_settings_reject_a_missing_username_before_opening_any_connection(
     variable: str, monkeypatch
 ) -> None:
-    import relationship_quest_chat.admin.canary_reset as module
+    import scripts.db_ops.canary_reset as module
 
     monkeypatch.setattr(
         module,
@@ -248,7 +248,7 @@ def test_settings_reject_admin_connection_to_the_target_database() -> None:
 
 
 def test_settings_validate_same_server_before_any_connection(monkeypatch) -> None:
-    import relationship_quest_chat.admin.canary_reset as module
+    import scripts.db_ops.canary_reset as module
 
     calls: list[tuple[str, str | None, str, int, str]] = []
     real_require_same_server = module.require_same_server
@@ -319,10 +319,12 @@ class _FakeDependencies:
         self._record("create")
 
     def run_command(self, command: Sequence[str], env: Mapping[str, str]) -> None:
+        from scripts.db_ops.canary_reset import PUBLISH_COMMAND, VERIFY_COMMAND
+
         stage = {
             ("alembic", "upgrade", "head"): "migrate",
-            ("relationship-quest-content", "publish"): "publish",
-            ("relationship-quest-content", "verify"): "verify",
+            PUBLISH_COMMAND: "publish",
+            VERIFY_COMMAND: "verify",
         }[tuple(command)]
         self.commands.append((tuple(command), dict(env)))
         self._record(stage)

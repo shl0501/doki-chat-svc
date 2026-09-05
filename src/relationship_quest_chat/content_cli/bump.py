@@ -1,4 +1,4 @@
-"""`relationship-quest-content bump` — 재발급 체인 자동화 (스펙 §6).
+"""Repository content revision bump helpers (스펙 §6).
 
 leaf(새 번들 revision 또는 새 frame revision) 위의 chapter_definition·quest를 다음 revision으로
 복사 재발급하고 pointer manifest를 옮긴다. 같은 quest는 여러 챕터가 바뀌어도 한 번만 재발급한다.

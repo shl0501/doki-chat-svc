@@ -1,3 +1,5 @@
+import importlib.util
+
 from relationship_quest_chat.application.assessment_input import (
     build_assessment_prompt_input,
     pass_archive_of,
@@ -41,3 +43,11 @@ def test_moved_application_names_are_exported() -> None:
     assert callable(pass_archive_of)
     assert ChapterRuntime is not DialogueTurn
     assert MeetingContext.ARRANGED_INTRODUCTION.value == "ARRANGED_INTRODUCTION"
+
+
+def test_retired_admin_control_planes_are_not_application_exports() -> None:
+    assert importlib.util.find_spec("relationship_quest_chat.application.admin") is None
+    assert (
+        importlib.util.find_spec("relationship_quest_chat.application.content_control")
+        is None
+    )

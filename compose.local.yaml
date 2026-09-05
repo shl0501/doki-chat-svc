@@ -25,13 +25,18 @@ services:
     command:
       - sh
       - -ec
-      - alembic upgrade head && relationship-quest-admin-grant
+      - alembic upgrade head && python -m scripts.db_ops.role_grants
     environment:
       RQC_ENV: development
       RQC_DATABASE_URL: postgresql+psycopg://rqc_runtime:rqc-local-only@postgres:5432/rqc
       RQC_MIGRATION_DATABASE_URL: postgresql+psycopg://rqc:rqc-local-only@postgres:5432/rqc
       RQC_CONTENT_DATABASE_URL: postgresql+psycopg://rqc_content:rqc-local-only@postgres:5432/rqc
       RQC_ADMIN_DATABASE_URL: postgresql+psycopg://rqc_admin:rqc-local-only@postgres:5432/rqc
+    volumes:
+      - type: bind
+        source: ./scripts
+        target: /app/scripts
+        read_only: true
     depends_on:
       postgres:
         condition: service_healthy

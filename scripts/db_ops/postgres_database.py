@@ -1,4 +1,4 @@
-"""Safe primitives for PostgreSQL database administration.
+"""Repository-only primitives for disposable PostgreSQL database administration.
 
 Parsing keeps credentials out of log output, and every identifier reaching
 administration SQL is composed via :mod:`psycopg.sql` rather than string

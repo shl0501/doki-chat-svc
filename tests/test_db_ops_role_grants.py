@@ -9,16 +9,16 @@ from pathlib import Path
 import pytest
 from psycopg import sql
 
-from relationship_quest_chat.admin.admin_grant import (
+from scripts.db_ops.canary_reset import (
+    admin_privilege_statements,
+    privilege_statements,
+)
+from scripts.db_ops.role_grants import (
     AdminGrantError,
     AdminGrantReport,
     AdminGrantSettings,
     grant_admin_privileges,
     main,
-)
-from relationship_quest_chat.admin.canary_reset import (
-    admin_privilege_statements,
-    privilege_statements,
 )
 
 BASE_ENV = {
@@ -290,7 +290,7 @@ def test_grant_rejects_dangerous_role_attributes_and_memberships_before_acl_chan
         )
 
     rendered = "\n".join(value for kind, value in connection.events if kind == "execute")
-    assert str(raised.value) == "Admin privilege grant failed; Admin API must remain stopped"
+    assert str(raised.value) == "Admin privilege grant failed; backoffice API must remain stopped"
     assert "REVOKE " not in rendered
     assert "GRANT " not in rendered
 
@@ -305,7 +305,7 @@ def test_grant_rejects_application_ownership_before_acl_changes() -> None:
         )
 
     rendered = "\n".join(value for kind, value in connection.events if kind == "execute")
-    assert str(raised.value) == "Admin privilege grant failed; Admin API must remain stopped"
+    assert str(raised.value) == "Admin privilege grant failed; backoffice API must remain stopped"
     assert "REVOKE " not in rendered
     assert "GRANT " not in rendered
 
@@ -330,7 +330,7 @@ def test_grant_failure_rolls_back_and_exposes_only_a_bounded_error(
     kinds = [kind for kind, _value in connection.events]
     assert kinds[-1] == "rollback"
     assert "commit" not in kinds
-    assert str(raised.value) == "Admin privilege grant failed; Admin API must remain stopped"
+    assert str(raised.value) == "Admin privilege grant failed; backoffice API must remain stopped"
     assert "secret" not in str(raised.value)
 
 
@@ -339,11 +339,11 @@ def test_cli_reports_bounded_structured_audit_without_credentials(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.setattr(
-        "relationship_quest_chat.admin.admin_grant.os.environ",
+        "scripts.db_ops.role_grants.os.environ",
         dict(BASE_ENV),
     )
     monkeypatch.setattr(
-        "relationship_quest_chat.admin.admin_grant.grant_admin_privileges",
+        "scripts.db_ops.role_grants.grant_admin_privileges",
         lambda _settings: AdminGrantReport(
             event="admin_privileges_granted",
             database="chat",
@@ -389,11 +389,11 @@ def test_cli_misconfiguration_has_no_connection_side_effect(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.setattr(
-        "relationship_quest_chat.admin.admin_grant.os.environ",
+        "scripts.db_ops.role_grants.os.environ",
         {"RQC_MIGRATION_DATABASE_URL": BASE_ENV["RQC_MIGRATION_DATABASE_URL"]},
     )
     monkeypatch.setattr(
-        "relationship_quest_chat.admin.admin_grant.grant_admin_privileges",
+        "scripts.db_ops.role_grants.grant_admin_privileges",
         lambda _settings: pytest.fail("grant must not run"),
     )
 
@@ -414,11 +414,11 @@ def test_cli_role_alias_issues_no_grant_or_connection_side_effect(
         "postgresql+psycopg://content-role:alias-secret@db:5432/chat"
     )
     monkeypatch.setattr(
-        "relationship_quest_chat.admin.admin_grant.os.environ",
+        "scripts.db_ops.role_grants.os.environ",
         environment,
     )
     monkeypatch.setattr(
-        "relationship_quest_chat.admin.admin_grant.grant_admin_privileges",
+        "scripts.db_ops.role_grants.grant_admin_privileges",
         lambda _settings: pytest.fail("role validation must precede grant SQL"),
     )
 
@@ -435,7 +435,7 @@ def test_cli_help_reads_no_environment(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.setattr(
-        "relationship_quest_chat.admin.admin_grant.AdminGrantSettings.from_env",
+        "scripts.db_ops.role_grants.AdminGrantSettings.from_env",
         lambda _environment: pytest.fail("help must remain side-effect free"),
     )
 
@@ -443,17 +443,15 @@ def test_cli_help_reads_no_environment(
         main(["--help"])
 
     assert raised.value.code == 0
-    assert "Admin PostgreSQL privileges" in capsys.readouterr().out
+    assert "least-privilege PostgreSQL access" in capsys.readouterr().out
 
 
-def test_console_script_targets_admin_grant_main() -> None:
+def test_role_grant_has_no_runtime_wheel_entrypoint() -> None:
     project = tomllib.loads(
         (Path(__file__).resolve().parents[1] / "pyproject.toml").read_text(encoding="utf-8")
     )
 
-    assert project["project"]["scripts"]["relationship-quest-admin-grant"] == (
-        "relationship_quest_chat.admin.admin_grant:main"
-    )
+    assert "relationship-quest-admin-grant" not in project["project"]["scripts"]
 
 
 def test_settings_assemble_roles_from_chat_db_pieces_when_no_whole_dsns_are_set() -> None:

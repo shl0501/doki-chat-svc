@@ -4,6 +4,7 @@ set -Eeuo pipefail
 command -v docker >/dev/null
 command -v curl >/dev/null
 command -v python3 >/dev/null
+command -v uv >/dev/null
 
 RQC_RESTORE_PROJECT="rqc-chat-restore-${$}"
 case "$RQC_RESTORE_PROJECT" in
@@ -196,9 +197,8 @@ if [[ "$RQC_RESTORE_UNRESOLVED_SNAPSHOTS" != "0" ]]; then
   exit 1
 fi
 
-"${RQC_RESTORE_COMPOSE[@]}" exec -T \
-  -e RQC_CONTENT_DATABASE_URL=postgresql+psycopg://rqc:rqc-local-only@postgres:5432/rqc_restore \
-  chat-api relationship-quest-content verify
+RQC_CONTENT_DATABASE_URL="postgresql+psycopg://rqc:rqc-local-only@127.0.0.1:${RQC_LOCAL_DB_PORT}/rqc_restore" \
+  uv run python -m scripts.db_ops.content_release verify
 
 RQC_RESTORE_SOURCE_SNAPSHOT_FINGERPRINT="$(snapshot_fingerprint rqc)"
 RQC_RESTORE_TARGET_SNAPSHOT_FINGERPRINT="$(snapshot_fingerprint rqc_restore)"

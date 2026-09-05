@@ -19,13 +19,10 @@ dependencies = [
 [project.scripts]
 relationship-quest-chat-api = "relationship_quest_chat.adapters.http.__main__:main"
 relationship-quest-poc-api = "relationship_quest_chat.adapters.http.__main__:main"
-relationship-quest-admin-api = "relationship_quest_chat.adapters.http.admin_main:main"
-relationship-quest-admin-grant = "relationship_quest_chat.admin.admin_grant:main"
 relationship-quest-assessment-worker = "relationship_quest_chat.assessment_worker.__main__:main"
 relationship-quest-generation-worker = "relationship_quest_chat.chat_generation_worker.__main__:main"
 relationship-quest-turn-result-delivery-worker = "relationship_quest_chat.terminal_delivery_worker.__main__:main"
 relationship-quest-terminal-delivery-worker = "relationship_quest_chat.terminal_delivery_worker.__main__:main"
-relationship-quest-content = "relationship_quest_chat.content_cli.__main__:main"
 
 [build-system]
 requires = ["setuptools>=69"]

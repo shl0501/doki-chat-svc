@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import sys
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
@@ -17,13 +18,13 @@ import sqlalchemy as sa
 from psycopg import sql
 
 from relationship_quest_chat.adapters.storage.postgres.admin_schema import ADMIN_SCHEMA
-from relationship_quest_chat.admin.database_env import (
+from scripts.db_ops.database_env import (
     DatabaseEnvError,
     DatabaseRole,
     override_variable,
     resolve_database_url,
 )
-from relationship_quest_chat.admin.postgres_database import (
+from scripts.db_ops.postgres_database import (
     PostgresAdminError,
     PostgresEndpoint,
     active_client_sessions,
@@ -50,11 +51,13 @@ CommandRunner = Callable[[Sequence[str], Mapping[str, str]], None]
 AdminConnector = Callable[[PostgresEndpoint], AbstractContextManager[Any]]
 
 MIGRATE_COMMAND: tuple[str, ...] = ("alembic", "upgrade", "head")
-PUBLISH_COMMAND: tuple[str, ...] = (
-    "relationship-quest-content",
-    "publish",
+CONTENT_RELEASE_COMMAND: tuple[str, ...] = (
+    sys.executable,
+    "-m",
+    "scripts.db_ops.content_release",
 )
-VERIFY_COMMAND: tuple[str, ...] = ("relationship-quest-content", "verify")
+PUBLISH_COMMAND: tuple[str, ...] = (*CONTENT_RELEASE_COMMAND, "publish")
+VERIFY_COMMAND: tuple[str, ...] = (*CONTENT_RELEASE_COMMAND, "verify")
 
 
 class CanaryResetError(RuntimeError):

@@ -30,7 +30,7 @@ EXPECTED_ADMIN_TABLES = {
 }
 
 
-def test_admin_metadata_declares_durable_promotion_recovery_identity() -> None:
+def test_authoring_metadata_declares_durable_promotion_recovery_identity() -> None:
     assert {
         "authoring_revision_id",
         "planned_manifest_hash",

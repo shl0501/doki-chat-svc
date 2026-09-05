@@ -102,7 +102,7 @@ ALTER DEFAULT PRIVILEGES FOR ROLE rqc IN SCHEMA public
   REVOKE ALL PRIVILEGES ON SEQUENCES FROM rqc_runtime, rqc_content, rqc_admin;
 
 -- This block is also safe to rerun manually after migration. Missing schemas on
--- first init are intentionally skipped; relationship-quest-admin-grant applies
+-- first init are intentionally skipped; scripts.db_ops.role_grants applies
 -- these existing/default ACLs immediately after Alembic creates them.
 DO $$
 DECLARE

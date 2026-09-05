@@ -20,9 +20,9 @@ def test_restore_smoke_checks_the_content_release_head() -> None:
 
 
 def test_restore_smoke_runs_content_verify_against_the_restored_database() -> None:
-    assert "relationship-quest-content verify" in SCRIPT
+    assert "python -m scripts.db_ops.content_release verify" in SCRIPT
     assert "RQC_CONTENT_DATABASE_URL" in SCRIPT
-    assert "@postgres:5432/rqc_restore" in SCRIPT
+    assert "@127.0.0.1:${RQC_LOCAL_DB_PORT}/rqc_restore" in SCRIPT
 
 
 def test_restore_smoke_counts_snapshots_for_open_runs() -> None:

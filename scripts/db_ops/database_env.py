@@ -16,8 +16,7 @@ role's connection keep booting and the role-specific startup validation names wh
 is missing.  The only eager failure is a present-but-malformed ``CHAT_DB_PORT``, and
 that is raised only once a role is otherwise fully assemblable.
 
-This module never logs or renders a credential.  It must not import
-``relationship_quest_chat.config`` (that module imports this one).
+This repository-only module never logs or renders a credential.
 """
 
 from __future__ import annotations

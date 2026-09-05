@@ -1,4 +1,4 @@
-"""Fail-closed, non-destructive Admin privilege bootstrap for deployment startup."""
+"""Fail-closed application-role grants for repository-operated databases."""
 
 from __future__ import annotations
 
@@ -11,14 +11,14 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import Any
 
-from relationship_quest_chat.admin.canary_reset import privilege_statements
-from relationship_quest_chat.admin.database_env import (
+from scripts.db_ops.canary_reset import privilege_statements
+from scripts.db_ops.database_env import (
     DatabaseEnvError,
     DatabaseRole,
     override_variable,
     resolve_database_url,
 )
-from relationship_quest_chat.admin.postgres_database import (
+from scripts.db_ops.postgres_database import (
     PostgresAdminError,
     PostgresEndpoint,
     connect_admin,
@@ -144,7 +144,7 @@ SELECT COALESCE(
     FALSE
 ) AS ownership_safe
 """
-_GRANT_FAILED = "Admin privilege grant failed; Admin API must remain stopped"
+_GRANT_FAILED = "Admin privilege grant failed; backoffice API must remain stopped"
 
 AdminConnector = Callable[[PostgresEndpoint], AbstractContextManager[Any]]
 
@@ -290,7 +290,7 @@ def grant_admin_privileges(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Grant Admin PostgreSQL privileges before starting the private Admin API.",
+        description="Grant least-privilege PostgreSQL access for repository-operated databases.",
     )
     parser.parse_args(argv)
     try:

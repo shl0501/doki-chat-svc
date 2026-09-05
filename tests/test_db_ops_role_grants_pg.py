@@ -6,11 +6,7 @@ import pytest
 import sqlalchemy as sa
 from psycopg import errors, sql
 
-from relationship_quest_chat.adapters.http.admin_main import bootstrap_admin
-from relationship_quest_chat.adapters.storage.postgres.admin_repository import (
-    PostgresAdminRepository,
-)
-from relationship_quest_chat.admin.admin_grant import (
+from scripts.db_ops.role_grants import (
     AdminGrantError,
     AdminGrantSettings,
     grant_admin_privileges,
@@ -18,8 +14,8 @@ from relationship_quest_chat.admin.admin_grant import (
 
 pytestmark = pytest.mark.pg
 
-ROLE_PREFIX = "rqc_admin_grant_"
-ROLE_PASSWORD = "rqc-admin-grant-disposable-only"
+ROLE_PREFIX = "rqc_role_grant_"
+ROLE_PASSWORD = "rqc-role-grant-disposable-only"
 
 
 def _driver_cursor(engine: sa.Engine):
@@ -104,7 +100,6 @@ def test_real_admin_grant_is_repeatable_and_covers_existing_and_future_objects(
             ),
         )
     application_engines: dict[str, sa.Engine] = {}
-    repository: PostgresAdminRepository | None = None
     try:
         invalid_environment = {
             "RQC_DATABASE_URL": role_urls[runtime_role].render_as_string(hide_password=False),
@@ -533,21 +528,7 @@ def test_real_admin_grant_is_repeatable_and_covers_existing_and_future_objects(
             "CREATE TABLE admin.admin_must_not_create (id INTEGER)",
         )
 
-        repository = PostgresAdminRepository(admin_engine)
-        bootstrap_admin(repository, owner_id="grant-owner")
-        bootstrap_admin(repository, owner_id="grant-owner")
-        with admin_engine.connect() as connection:
-            assert (
-                connection.execute(sa.text("SELECT count(*) FROM admin.principals")).scalar_one()
-                == 1
-            )
-            assert (
-                connection.execute(sa.text("SELECT count(*) FROM admin.audit_events")).scalar_one()
-                == 1
-            )
     finally:
-        if repository is not None:
-            repository.dispose()
         for engine in application_engines.values():
             engine.dispose()
         with pg_admin_clean.begin() as connection:

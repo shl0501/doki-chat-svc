@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from sqlalchemy.engine import make_url
 
-from relationship_quest_chat.admin.database_env import (
+from scripts.db_ops.database_env import (
     ASSEMBLED_DRIVERNAME,
     DatabaseEnvError,
     DatabaseRole,

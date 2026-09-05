@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from relationship_quest_chat.admin.postgres_database import (
+from scripts.db_ops.postgres_database import (
     PostgresAdminError,
     PostgresEndpoint,
     require_same_server,

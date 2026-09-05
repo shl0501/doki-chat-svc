@@ -11,7 +11,7 @@ from relationship_quest_chat.adapters.storage.postgres.admin_schema import (
     ADMIN_SCHEMA,
     admin_metadata,
 )
-from relationship_quest_chat.admin.canary_reset import (
+from scripts.db_ops.canary_reset import (
     CONTENT_SCHEMA,
     GRANTED_SCHEMAS,
     RUNTIME_SCHEMA,

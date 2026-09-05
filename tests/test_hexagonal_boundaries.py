@@ -149,39 +149,14 @@ def test_public_app_does_not_import_admin_control_plane() -> None:
     assert leaked == set()
 
 
-def test_private_admin_http_does_not_import_public_runtime_or_provider_clients() -> None:
-    imported = set()
-    for filename in ("admin_auth.py", "admin_app.py", "admin_main.py"):
-        imported |= _imported_modules(SRC / "adapters" / "http" / filename)
-    forbidden_prefixes = (
-        "relationship_quest_chat.adapters.http.app",
-        "relationship_quest_chat.adapters.http.service",
-        "relationship_quest_chat.adapters.http.readiness",
-        "relationship_quest_chat.adapters.llm",
-        "relationship_quest_chat.adapters.outbound",
-        "relationship_quest_chat.assessment_worker",
-        "relationship_quest_chat.chat_generation_worker",
-    )
-    leaked = {
-        name for name in imported if any(name.startswith(prefix) for prefix in forbidden_prefixes)
-    }
-    assert leaked == set()
-
-
-def test_private_admin_http_has_no_runtime_middleware_or_environment_reads() -> None:
-    offenders: list[str] = []
-    for filename in ("admin_auth.py", "admin_app.py"):
-        path = SRC / "adapters" / "http" / filename
-        tree = ast.parse(path.read_text(), filename=str(path))
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import) and any(alias.name == "os" for alias in node.names):
-                offenders.append(f"{filename}: imports os")
-            if isinstance(node, ast.ImportFrom) and node.module == "os":
-                offenders.append(f"{filename}: imports from os")
-            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
-                if node.func.attr in {"add_middleware", "middleware", "mount"}:
-                    offenders.append(f"{filename}:{node.lineno}: {node.func.attr}")
-    assert offenders == []
+def test_private_admin_http_is_not_part_of_the_runtime_adapter() -> None:
+    for filename in (
+        "admin_auth.py",
+        "admin_app.py",
+        "admin_main.py",
+        "content_control_app.py",
+    ):
+        assert not (SRC / "adapters" / "http" / filename).exists()
 
 
 def test_driven_adapters_do_not_import_application() -> None:

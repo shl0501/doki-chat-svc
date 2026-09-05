@@ -21,7 +21,7 @@ from typing import Any
 
 import psycopg
 
-from relationship_quest_chat.admin.postgres_database import (
+from scripts.db_ops.postgres_database import (
     PostgresAdminError,
     PostgresEndpoint,
     connect_admin,
@@ -36,8 +36,8 @@ SAFE_TOKEN = re.compile(r"[a-z0-9]+")
 
 GATE_COMMANDS: tuple[tuple[str, ...], ...] = (
     ("alembic", "upgrade", "head"),
-    ("relationship-quest-content", "publish"),
-    ("relationship-quest-content", "verify"),
+    (sys.executable, "-m", "scripts.db_ops.content_release", "publish"),
+    (sys.executable, "-m", "scripts.db_ops.content_release", "verify"),
 )
 
 CommandRunner = Callable[[Sequence[str], Mapping[str, str]], None]

@@ -4,7 +4,7 @@ from typing import Any
 
 import pytest
 
-from relationship_quest_chat.admin.postgres_database import (
+from scripts.db_ops.postgres_database import (
     PostgresAdminError,
     PostgresEndpoint,
     active_client_sessions,

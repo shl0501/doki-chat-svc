@@ -188,7 +188,15 @@ def test_local_migration_bootstraps_distinct_roles_before_runtime_starts() -> No
     assert migration["command"] == [
         "sh",
         "-ec",
-        "alembic upgrade head && relationship-quest-admin-grant",
+        "alembic upgrade head && python -m scripts.db_ops.role_grants",
+    ]
+    assert migration["volumes"] == [
+        {
+            "type": "bind",
+            "source": "./scripts",
+            "target": "/app/scripts",
+            "read_only": True,
+        }
     ]
     assert migration["environment"] == {
         "RQC_ENV": "development",

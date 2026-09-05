@@ -7,10 +7,10 @@ from uuid import UUID
 
 import pytest
 
-from relationship_quest_chat.content_cli.__main__ import main
 from relationship_quest_chat.content_cli.compiler import AggregateCompiler
 from relationship_quest_chat.content_cli.loader import load_data_tree
 from relationship_quest_chat.domain.content.aggregates import GenerationModelConfigSelection
+from scripts.db_ops.content_release import main
 
 DATA = Path(__file__).parents[1] / "data"
 EXPECTED_FREE_CHAT = {

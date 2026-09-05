@@ -10,28 +10,69 @@ from __future__ import annotations
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Literal
 
-from relationship_quest_chat.admin.database_env import (
-    DatabaseEnvError,
-    DatabaseRole,
-    env_var_hint,
-    resolve_database_url,
-)
-from relationship_quest_chat.admin.postgres_database import (
-    PostgresAdminError,
-    PostgresEndpoint,
-)
+from sqlalchemy.engine import URL
+
 from relationship_quest_chat.domain.turn_output import GenerationExecutionMode, TtsDispatchMode
 
 Environment = Literal["development", "test", "production"]
-# DatabaseRole is re-exported from admin.database_env so the DSN resolver stays
-# import-free of this module.
+DatabaseRole = Literal["runtime", "migration", "content"]
+
+_SHARED_DATABASE_ENV = ("CHAT_DB_HOST", "CHAT_DB_PORT", "CHAT_DB_NAME")
+_ROLE_DATABASE_ENV: dict[DatabaseRole, tuple[str, str, str]] = {
+    "runtime": ("RQC_DATABASE_URL", "CHAT_DB_RUNTIME_USER", "CHAT_DB_RUNTIME_PASSWORD"),
+    "migration": (
+        "RQC_MIGRATION_DATABASE_URL",
+        "CHAT_DB_MIGRATION_USER",
+        "CHAT_DB_MIGRATION_PASSWORD",
+    ),
+    "content": (
+        "RQC_CONTENT_DATABASE_URL",
+        "CHAT_DB_CONTENT_USER",
+        "CHAT_DB_CONTENT_PASSWORD",
+    ),
+}
 
 
 class SettingsError(RuntimeError):
     """An environment value is invalid or insufficient for the selected process role."""
+
+
+def env_var_hint(role: DatabaseRole) -> str:
+    """Name both supported credential forms without rendering credential values."""
+
+    override, user, password = _ROLE_DATABASE_ENV[role]
+    shared = "/".join(_SHARED_DATABASE_ENV)
+    return f"{override} (or {shared} + {user}/{password})"
+
+
+def _resolve_database_url(env: Mapping[str, str], role: DatabaseRole) -> str | None:
+    """Resolve one runtime/job DSN from a whole URL or infrastructure-owned pieces."""
+
+    override, user_var, password_var = _ROLE_DATABASE_ENV[role]
+    override_value = _optional(env, override)
+    if override_value is not None:
+        return override_value
+    host_var, port_var, name_var = _SHARED_DATABASE_ENV
+    names = (host_var, port_var, name_var, user_var, password_var)
+    pieces = {name: _optional(env, name) for name in names}
+    if any(value is None for value in pieces.values()):
+        return None
+    try:
+        port = int(pieces[port_var] or "")
+    except ValueError:
+        raise SettingsError(f"{port_var} must be an integer") from None
+    if not 1 <= port <= 65_535:
+        raise SettingsError(f"{port_var} must be between 1 and 65535")
+    return URL.create(
+        drivername="postgresql+psycopg",
+        username=pieces[user_var],
+        password=pieces[password_var],
+        host=pieces[host_var],
+        port=port,
+        database=pieces[name_var],
+    ).render_as_string(hide_password=False)
 
 
 def _optional(env: Mapping[str, str], name: str) -> str | None:
@@ -56,19 +97,6 @@ def _positive_int(env: Mapping[str, str], name: str, default: int) -> int:
         raise SettingsError(f"{name} must be an integer") from error
     if value <= 0:
         raise SettingsError(f"{name} must be greater than zero")
-    return value
-
-
-def _socket_port(env: Mapping[str, str], name: str, default: int) -> int:
-    raw = _optional(env, name)
-    if raw is None:
-        return default
-    try:
-        value = int(raw)
-    except ValueError as error:
-        raise SettingsError(f"{name} must be an integer") from error
-    if not 1 <= value <= 65_535:
-        raise SettingsError(f"{name} must be between 1 and 65535")
     return value
 
 
@@ -122,16 +150,8 @@ class RuntimeSettings:
     database_url: str | None
     migration_database_url: str | None
     content_database_url: str | None
-    admin_database_url: str | None
-    admin_auth_token: str | None
-    content_artifact_root: Path | None
-    deploy_environment: str | None
-    admin_bootstrap_owner_id: str | None
-    admin_api_host: str
-    admin_api_port: int
     auth_mode: str | None
     internal_auth_token: str | None
-    content_control_token: str | None
     provider_api_key: str | None
     api_host: str
     api_port: int
@@ -176,32 +196,18 @@ class RuntimeSettings:
         if raw_environment not in {"development", "test", "production"}:
             raise SettingsError("RQC_ENV must be development, test, or production")
         raw_cors = _optional(env, "RQC_CORS_ORIGINS")
-        try:
-            # Whole RQC_*_DATABASE_URL wins; otherwise CHAT_DB_HOST/PORT/NAME +
-            # CHAT_DB_<ROLE>_USER/PASSWORD are assembled; incomplete pieces mean "unset".
-            database_url = resolve_database_url(env, "runtime")
-            migration_database_url = resolve_database_url(env, "migration")
-            content_database_url = resolve_database_url(env, "content")
-            admin_database_url = resolve_database_url(env, "admin")
-        except DatabaseEnvError as error:
-            raise SettingsError(str(error)) from None
+        # Whole RQC_*_DATABASE_URL wins; otherwise CHAT_DB_HOST/PORT/NAME +
+        # CHAT_DB_<ROLE>_USER/PASSWORD are assembled; incomplete pieces mean "unset".
+        database_url = _resolve_database_url(env, "runtime")
+        migration_database_url = _resolve_database_url(env, "migration")
+        content_database_url = _resolve_database_url(env, "content")
         settings = cls(
             environment=raw_environment,
             database_url=database_url,
             migration_database_url=migration_database_url,
             content_database_url=content_database_url,
-            admin_database_url=admin_database_url,
-            admin_auth_token=_optional(env, "RQC_ADMIN_AUTH_TOKEN"),
-            content_artifact_root=Path(root)
-            if (root := _optional(env, "RQC_CONTENT_ARTIFACT_ROOT")) is not None
-            else None,
-            deploy_environment=_optional(env, "RQC_DEPLOY_ENV"),
-            admin_bootstrap_owner_id=_optional(env, "RQC_ADMIN_BOOTSTRAP_OWNER_ID"),
-            admin_api_host=_string(env, "RQC_ADMIN_API_HOST", "0.0.0.0") or "0.0.0.0",
-            admin_api_port=_socket_port(env, "RQC_ADMIN_API_PORT", 8081),
             auth_mode=_optional(env, "RQC_AUTH_MODE"),
             internal_auth_token=_optional(env, "RQC_INTERNAL_AUTH_TOKEN"),
-            content_control_token=_optional(env, "RQC_CONTENT_CONTROL_TOKEN"),
             # Content currently selects Gemini by default but OpenAI remains a supported
             # explicit model config.  Either credential proves a live provider is wired.
             provider_api_key=_optional(env, "GEMINI_API_KEY") or _optional(env, "OPENAI_API_KEY"),
@@ -259,11 +265,6 @@ class RuntimeSettings:
             if raw_cors
             else (),
         )
-        if (
-            settings.content_control_token is not None
-            and settings.content_control_token == settings.internal_auth_token
-        ):
-            raise SettingsError("RQC_CONTENT_CONTROL_TOKEN and RQC_INTERNAL_AUTH_TOKEN must differ")
         if settings.inline_db_max_concurrency > settings.db_pool_size + settings.db_max_overflow:
             raise SettingsError(
                 "RQC_INLINE_DB_MAX_CONCURRENCY must be <= RQC_DB_POOL_SIZE + RQC_DB_MAX_OVERFLOW"
@@ -351,57 +352,6 @@ class RuntimeSettings:
         if self.db_pool_size + self.db_max_overflow < minimum:
             raise SettingsError("terminal delivery requires K + 2 DB connections")
 
-    def validate_admin(self) -> None:
-        required = (
-            (env_var_hint("admin"), self.admin_database_url),
-            (env_var_hint("content"), self.content_database_url),
-            ("RQC_ADMIN_AUTH_TOKEN", self.admin_auth_token),
-            ("RQC_INTERNAL_AUTH_TOKEN", self.internal_auth_token),
-            ("RQC_CONTENT_ARTIFACT_ROOT", self.content_artifact_root),
-            ("RQC_DEPLOY_ENV", self.deploy_environment),
-        )
-        for name, value in required:
-            if value is None:
-                raise SettingsError(f"{name} is required for Admin")
-        assert self.admin_database_url is not None
-        assert self.content_database_url is not None
-        try:
-            admin_endpoint = PostgresEndpoint.parse(self.admin_database_url)
-            content_endpoint = PostgresEndpoint.parse(self.content_database_url)
-            runtime_endpoint = (
-                PostgresEndpoint.parse(self.database_url) if self.database_url is not None else None
-            )
-        except PostgresAdminError:
-            raise SettingsError("Admin database credential configuration is invalid") from None
-        endpoints = (admin_endpoint, content_endpoint)
-        if runtime_endpoint is not None:
-            endpoints += (runtime_endpoint,)
-        if any(not endpoint.url.username for endpoint in endpoints):
-            raise SettingsError("Admin database credential configuration is invalid")
-        if admin_endpoint.url.username == content_endpoint.url.username:
-            raise SettingsError("Admin database role must differ from content database role")
-        if (
-            runtime_endpoint is not None
-            and admin_endpoint.url.username == runtime_endpoint.url.username
-        ):
-            raise SettingsError("Admin database role must differ from runtime database role")
-        assert self.content_artifact_root is not None
-        if not self.content_artifact_root.is_absolute():
-            raise SettingsError("RQC_CONTENT_ARTIFACT_ROOT must be absolute")
-        try:
-            usable_artifact_root = self.content_artifact_root.is_dir() and os.access(
-                self.content_artifact_root,
-                os.R_OK | os.X_OK,
-            )
-        except OSError:
-            usable_artifact_root = False
-        if not usable_artifact_root:
-            raise SettingsError(
-                "RQC_CONTENT_ARTIFACT_ROOT must be an existing readable, searchable directory"
-            )
-        if self.admin_auth_token == self.internal_auth_token:
-            raise SettingsError("RQC_ADMIN_AUTH_TOKEN and RQC_INTERNAL_AUTH_TOKEN must differ")
-
     def validate_job(self, role: DatabaseRole) -> None:
         if role not in {"migration", "content"}:
             raise SettingsError("job role must be migration or content")
@@ -412,8 +362,6 @@ class RuntimeSettings:
     def database_url_for(self, role: DatabaseRole) -> str | None:
         if role == "runtime":
             return self.database_url
-        if role == "admin":
-            return self.admin_database_url
         dedicated = (
             self.migration_database_url if role == "migration" else self.content_database_url
         )
