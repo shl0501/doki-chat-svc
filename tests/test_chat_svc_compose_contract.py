@@ -201,6 +201,11 @@ def test_local_migration_bootstraps_distinct_roles_before_runtime_starts() -> No
             "postgresql+psycopg://rqc_admin:rqc-local-only@postgres:5432/rqc"
         ),
     }
+    assert postgres["healthcheck"]["test"] == [
+        "CMD-SHELL",
+        "pg_isready -h 127.0.0.1 -p 5432 -U rqc -d rqc",
+    ]
+    assert migration["depends_on"] == {"postgres": {"condition": "service_healthy"}}
 
 
 def test_local_role_script_never_restores_broad_public_schema_grants() -> None:
@@ -211,6 +216,12 @@ def test_local_role_script_never_restores_broad_public_schema_grants() -> None:
     assert "ALTER ROLE rqc_runtime NOSUPERUSER NOCREATEDB NOCREATEROLE" in script
     assert "ALTER ROLE rqc_content NOSUPERUSER NOCREATEDB NOCREATEROLE" in script
     assert "ALTER ROLE rqc_admin NOSUPERUSER NOCREATEDB NOCREATEROLE" in script
+    assert "REVOKE ALL PRIVILEGES ON DATABASE rqc FROM PUBLIC" in script
+    assert (
+        "REVOKE ALL PRIVILEGES ON DATABASE rqc FROM rqc_runtime, rqc_content, rqc_admin" in script
+    )
+    assert "FROM pg_auth_members" in script
+    assert "REVOKE %I FROM %I" in script
 
 
 def test_local_inline_runtime_renders_as_restartable_compose_services(tmp_path: Path) -> None:

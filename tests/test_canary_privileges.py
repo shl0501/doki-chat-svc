@@ -84,6 +84,18 @@ def test_runtime_role_can_read_the_alembic_version_its_invariants_query() -> Non
     assert 'GRANT SELECT ON "public"."alembic_version" TO "runtime"' in rendered
 
 
+def test_admin_role_can_read_only_the_public_alembic_fence() -> None:
+    rendered = _rendered()
+
+    assert 'GRANT USAGE ON SCHEMA "public" TO "control"' in rendered
+    assert 'GRANT SELECT ON "public"."alembic_version" TO "control"' in rendered
+    assert 'GRANT SELECT ON ALL TABLES IN SCHEMA "public" TO "control"' not in rendered
+    assert (
+        'ALTER DEFAULT PRIVILEGES FOR ROLE "migrator" IN SCHEMA "public" '
+        'GRANT SELECT ON TABLES TO "control"' not in rendered
+    )
+
+
 def test_runtime_role_receives_default_privileges_for_future_owner_objects() -> None:
     rendered = _rendered()
     assert (
@@ -141,11 +153,12 @@ def test_public_privileges_are_revoked_for_existing_and_future_objects() -> None
         )
 
 
-def test_database_connect_and_legacy_application_grants_are_reset_before_granting() -> None:
+def test_database_privileges_and_legacy_application_grants_are_reset_before_granting() -> None:
     rendered = _rendered()
 
-    assert 'REVOKE CONNECT ON DATABASE "chat" FROM PUBLIC' in rendered
+    assert 'REVOKE ALL PRIVILEGES ON DATABASE "chat" FROM PUBLIC' in rendered
     for role in ("runtime", "publisher", "control"):
+        assert f'REVOKE ALL PRIVILEGES ON DATABASE "chat" FROM "{role}"' in rendered
         assert f'GRANT CONNECT ON DATABASE "chat" TO "{role}"' in rendered
         for schema in ("admin", "content", "runtime", "public"):
             assert f'REVOKE ALL PRIVILEGES ON SCHEMA "{schema}" FROM "{role}"' in rendered

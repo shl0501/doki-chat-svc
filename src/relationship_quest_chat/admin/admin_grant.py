@@ -29,6 +29,31 @@ _OWNER_IDENTITY_QUERY = (
     "SELECT current_user, pg_get_userbyid(datdba) "
     "FROM pg_database WHERE datname = current_database()"
 )
+_APPLICATION_ROLE_SAFETY_QUERY = """
+WITH RECURSIVE memberships(member, granted_role) AS (
+    SELECT member, roleid
+    FROM pg_auth_members
+    UNION
+    SELECT memberships.member, inherited.roleid
+    FROM memberships
+    JOIN pg_auth_members AS inherited ON inherited.member = memberships.granted_role
+)
+SELECT
+    application_role.rolname,
+    application_role.rolsuper,
+    application_role.rolcreatedb,
+    application_role.rolcreaterole,
+    application_role.rolreplication,
+    application_role.rolbypassrls,
+    EXISTS (
+        SELECT 1
+        FROM memberships
+        WHERE memberships.member = application_role.oid
+    ) AS has_membership
+FROM pg_roles AS application_role
+WHERE application_role.rolname = ANY(%s)
+ORDER BY application_role.rolname
+"""
 _GRANT_FAILED = "Admin privilege grant failed; Admin API must remain stopped"
 
 AdminConnector = Callable[[PostgresEndpoint], AbstractContextManager[Any]]
@@ -138,6 +163,17 @@ def grant_admin_privileges(
                 cursor.execute(_OWNER_IDENTITY_QUERY)
                 identity = cursor.fetchone()
                 if identity != (settings.owner_role, settings.owner_role):
+                    raise AdminGrantError(_GRANT_FAILED)
+                application_roles = {
+                    settings.runtime_role,
+                    settings.content_role,
+                    settings.admin_role,
+                }
+                cursor.execute(_APPLICATION_ROLE_SAFETY_QUERY, (list(application_roles),))
+                role_safety = cursor.fetchall()
+                if {row[0] for row in role_safety} != application_roles or any(
+                    any(row[1:]) for row in role_safety
+                ):
                     raise AdminGrantError(_GRANT_FAILED)
                 for statement in statements:
                     cursor.execute(statement)

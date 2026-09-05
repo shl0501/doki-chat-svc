@@ -292,13 +292,13 @@ def privilege_statements(
     return (
         # Reset database and object ACLs first so rerunning this stage converges from
         # legacy broad grants and also removes any lingering grant options.
-        sql.SQL("REVOKE CONNECT ON DATABASE {} FROM PUBLIC").format(database_id),
+        sql.SQL("REVOKE ALL PRIVILEGES ON DATABASE {} FROM PUBLIC").format(database_id),
         *(statement for schema in schemas for statement in revoke_all(schema, sql.SQL("PUBLIC"))),
         *(
             statement
             for role in application_roles
             for statement in (
-                sql.SQL("REVOKE CONNECT ON DATABASE {} FROM {}").format(database_id, role),
+                sql.SQL("REVOKE ALL PRIVILEGES ON DATABASE {} FROM {}").format(database_id, role),
                 *(item for schema in schemas for item in revoke_all(schema, role)),
             )
         ),
@@ -323,10 +323,15 @@ def privilege_statements(
         default_tables(sql.SQL("SELECT"), content_schema, runtime_id),
         # Admin API: mutable control-plane metadata through a dedicated role.
         *admin_privilege_statements(owner=owner, admin_role=admin_role),
-        # The runtime reset invariants read the migration revision directly.
+        # Runtime reset invariants and the backoffice startup fence read only the
+        # migration revision from public; neither role receives broad public access.
         grant_schema(public_schema, runtime_id),
+        grant_schema(public_schema, admin_id),
         sql.SQL("GRANT SELECT ON {}.{} TO {}").format(
             public_schema, sql.Identifier(ALEMBIC_VERSION_TABLE), runtime_id
+        ),
+        sql.SQL("GRANT SELECT ON {}.{} TO {}").format(
+            public_schema, sql.Identifier(ALEMBIC_VERSION_TABLE), admin_id
         ),
     )
 

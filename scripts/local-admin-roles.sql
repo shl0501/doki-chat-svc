@@ -18,8 +18,29 @@ ALTER ROLE rqc_runtime NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPAS
 ALTER ROLE rqc_content NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
 ALTER ROLE rqc_admin NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
 
-REVOKE CONNECT ON DATABASE rqc FROM PUBLIC;
-REVOKE CONNECT ON DATABASE rqc FROM rqc_runtime, rqc_content, rqc_admin;
+-- Local initialization runs as the cluster owner, so it can safely remove every
+-- direct membership. Removing the direct edges also removes transitive access.
+DO $$
+DECLARE
+  membership record;
+BEGIN
+  FOR membership IN
+    SELECT granted_role.rolname AS granted_role, member_role.rolname AS member_role
+    FROM pg_auth_members
+    JOIN pg_roles AS granted_role ON granted_role.oid = pg_auth_members.roleid
+    JOIN pg_roles AS member_role ON member_role.oid = pg_auth_members.member
+    WHERE member_role.rolname IN ('rqc_runtime', 'rqc_content', 'rqc_admin')
+  LOOP
+    EXECUTE format(
+      'REVOKE %I FROM %I',
+      membership.granted_role,
+      membership.member_role
+    );
+  END LOOP;
+END $$;
+
+REVOKE ALL PRIVILEGES ON DATABASE rqc FROM PUBLIC;
+REVOKE ALL PRIVILEGES ON DATABASE rqc FROM rqc_runtime, rqc_content, rqc_admin;
 GRANT CONNECT ON DATABASE rqc TO rqc_runtime, rqc_content, rqc_admin;
 
 -- `public` exists during image initialization; close it immediately. Alembic
@@ -141,8 +162,8 @@ BEGIN
       'GRANT USAGE, SELECT ON SEQUENCES TO rqc_runtime';
   END IF;
 
-  EXECUTE 'GRANT USAGE ON SCHEMA public TO rqc_runtime';
+  EXECUTE 'GRANT USAGE ON SCHEMA public TO rqc_runtime, rqc_admin';
   IF to_regclass('public.alembic_version') IS NOT NULL THEN
-    EXECUTE 'GRANT SELECT ON public.alembic_version TO rqc_runtime';
+    EXECUTE 'GRANT SELECT ON public.alembic_version TO rqc_runtime, rqc_admin';
   END IF;
 END $$;

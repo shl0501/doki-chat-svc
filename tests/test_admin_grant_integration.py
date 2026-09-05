@@ -124,6 +124,71 @@ def test_real_admin_grant_is_repeatable_and_covers_existing_and_future_objects(
                 is False
             )
 
+        settings = AdminGrantSettings.from_env(
+            {
+                "RQC_DATABASE_URL": role_urls[runtime_role].render_as_string(hide_password=False),
+                "RQC_MIGRATION_DATABASE_URL": owner_url.render_as_string(hide_password=False),
+                "RQC_CONTENT_DATABASE_URL": role_urls[content_role].render_as_string(
+                    hide_password=False
+                ),
+                "RQC_ADMIN_DATABASE_URL": role_urls[admin_role].render_as_string(
+                    hide_password=False
+                ),
+            }
+        )
+
+        # Direct and transitive memberships can bypass every object-level revoke.
+        # The migration owner validates and fails before changing ACLs; the cluster
+        # administrator must remove the unsafe membership before retrying.
+        _execute_identifier_statement(
+            pg_admin_clean,
+            sql.SQL("GRANT {} TO {}").format(
+                sql.Identifier(content_role), sql.Identifier(runtime_role)
+            ),
+        )
+        with pytest.raises(AdminGrantError):
+            grant_admin_privileges(settings)
+        _execute_identifier_statement(
+            pg_admin_clean,
+            sql.SQL("REVOKE {} FROM {}").format(
+                sql.Identifier(content_role), sql.Identifier(runtime_role)
+            ),
+        )
+
+        for granted_role, member_role in (
+            (content_role, outsider_role),
+            (outsider_role, runtime_role),
+        ):
+            _execute_identifier_statement(
+                pg_admin_clean,
+                sql.SQL("GRANT {} TO {}").format(
+                    sql.Identifier(granted_role), sql.Identifier(member_role)
+                ),
+            )
+        with pytest.raises(AdminGrantError):
+            grant_admin_privileges(settings)
+        for granted_role, member_role in (
+            (outsider_role, runtime_role),
+            (content_role, outsider_role),
+        ):
+            _execute_identifier_statement(
+                pg_admin_clean,
+                sql.SQL("REVOKE {} FROM {}").format(
+                    sql.Identifier(granted_role), sql.Identifier(member_role)
+                ),
+            )
+
+        _execute_identifier_statement(
+            pg_admin_clean,
+            sql.SQL("ALTER ROLE {} CREATEDB").format(sql.Identifier(runtime_role)),
+        )
+        with pytest.raises(AdminGrantError):
+            grant_admin_privileges(settings)
+        _execute_identifier_statement(
+            pg_admin_clean,
+            sql.SQL("ALTER ROLE {} NOCREATEDB").format(sql.Identifier(runtime_role)),
+        )
+
         # Seed the exact legacy cross-schema grants this command must remove. A
         # grant-only implementation would leave these mutations usable forever.
         _grant_probe(
@@ -182,19 +247,6 @@ def test_real_admin_grant_is_repeatable_and_covers_existing_and_future_objects(
                 role=None,
             )
 
-        settings = AdminGrantSettings.from_env(
-            {
-                "RQC_DATABASE_URL": role_urls[runtime_role].render_as_string(hide_password=False),
-                "RQC_MIGRATION_DATABASE_URL": owner_url.render_as_string(hide_password=False),
-                "RQC_CONTENT_DATABASE_URL": role_urls[content_role].render_as_string(
-                    hide_password=False
-                ),
-                "RQC_ADMIN_DATABASE_URL": role_urls[admin_role].render_as_string(
-                    hide_password=False
-                ),
-            }
-        )
-
         first = grant_admin_privileges(settings)
         second = grant_admin_privileges(settings)
 
@@ -209,6 +261,9 @@ def test_real_admin_grant_is_repeatable_and_covers_existing_and_future_objects(
                         "value TEXT NOT NULL)"
                     )
                 )
+            connection.execute(
+                sa.text("CREATE TABLE public.privilege_future_probe (id INTEGER PRIMARY KEY)")
+            )
 
         with pg_admin_clean.connect() as connection:
             for role in (runtime_role, content_role):
@@ -219,12 +274,33 @@ def test_real_admin_grant_is_repeatable_and_covers_existing_and_future_objects(
                     ).scalar_one()
                     is False
                 )
+            for role in (runtime_role, content_role, admin_role, outsider_role):
+                assert (
+                    connection.execute(
+                        sa.text("SELECT has_database_privilege(:role, current_database(), 'TEMP')"),
+                        {"role": role},
+                    ).scalar_one()
+                    is False
+                )
             assert (
                 connection.execute(
                     sa.text("SELECT has_database_privilege(:role, current_database(), 'CONNECT')"),
                     {"role": outsider_role},
                 ).scalar_one()
                 is False
+            )
+            assert (
+                connection.execute(
+                    sa.text(
+                        "SELECT count(*) FROM pg_database AS database "
+                        "CROSS JOIN LATERAL aclexplode("
+                        "COALESCE(database.datacl, acldefault('d', database.datdba))) AS acl "
+                        "WHERE database.datname = current_database() "
+                        "AND acl.grantee = 0 "
+                        "AND acl.privilege_type IN ('CONNECT', 'TEMPORARY')"
+                    )
+                ).scalar_one()
+                == 0
             )
             for schema in ("admin", "content", "runtime", "public"):
                 assert (
@@ -294,6 +370,12 @@ def test_real_admin_grant_is_repeatable_and_covers_existing_and_future_objects(
             )
 
         with admin_engine.begin() as connection:
+            assert (
+                connection.execute(sa.text("SELECT version_num FROM public.alembic_version"))
+                .scalars()
+                .one()
+                == "0004_authoring_workspace"
+            )
             identifier = connection.execute(
                 sa.text(
                     "INSERT INTO admin.privilege_future_probe (value) "
@@ -338,6 +420,12 @@ def test_real_admin_grant_is_repeatable_and_covers_existing_and_future_objects(
             admin_engine,
             "UPDATE content.privilege_future_probe SET value = value",
         )
+        _assert_insufficient_privilege(admin_engine, "SELECT * FROM public.privilege_future_probe")
+        for role, engine in application_engines.items():
+            _assert_insufficient_privilege(
+                engine,
+                f"CREATE TEMP TABLE {role.replace('-', '_')}_must_not_create (id INTEGER)",
+            )
         _assert_insufficient_privilege(
             runtime_engine,
             "CREATE TABLE runtime.runtime_must_not_create (id INTEGER)",
@@ -371,6 +459,7 @@ def test_real_admin_grant_is_repeatable_and_covers_existing_and_future_objects(
         with pg_admin_clean.begin() as connection:
             for schema in ("admin", "content", "runtime"):
                 connection.execute(sa.text(f"DROP TABLE IF EXISTS {schema}.privilege_future_probe"))
+            connection.execute(sa.text("DROP TABLE IF EXISTS public.privilege_future_probe"))
         for role in reversed(tuple(role_urls)):
             for statement in (
                 sql.SQL("DROP OWNED BY {} CASCADE").format(sql.Identifier(role)),

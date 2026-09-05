@@ -158,10 +158,11 @@ class _FakeCursor:
     def __exit__(self, *_exc: object) -> None:
         return None
 
-    def execute(self, statement: object) -> None:
+    def execute(self, statement: object, _parameters: object = None) -> None:
         rendered = (
             statement.as_string(None) if isinstance(statement, sql.Composable) else str(statement)
         )
+        self._connection.last_statement = rendered
         self._connection.events.append(("execute", rendered))
         if self._connection.fail_on and self._connection.fail_on in rendered:
             raise RuntimeError(
@@ -171,6 +172,9 @@ class _FakeCursor:
     def fetchone(self) -> tuple[str, str] | None:
         return self._connection.identity
 
+    def fetchall(self) -> list[tuple[str, bool, bool, bool, bool, bool, bool]]:
+        return list(self._connection.role_safety)
+
 
 class _FakeConnection:
     def __init__(
@@ -178,9 +182,16 @@ class _FakeConnection:
         *,
         identity: tuple[str, str] | None = ("migration-owner", "migration-owner"),
         fail_on: str | None = None,
+        role_safety: list[tuple[str, bool, bool, bool, bool, bool, bool]] | None = None,
     ) -> None:
         self.identity = identity
         self.fail_on = fail_on
+        self.role_safety = role_safety or [
+            ("runtime-role", False, False, False, False, False, False),
+            ("content-role", False, False, False, False, False, False),
+            ("admin-role", False, False, False, False, False, False),
+        ]
+        self.last_statement = ""
         self.events: list[tuple[str, str]] = []
 
     def transaction(self) -> _FakeTransaction:
@@ -238,7 +249,7 @@ def test_grant_is_transactional_audited_and_idempotent() -> None:
     assert kinds.count("begin") == 2
     assert kinds.count("commit") == 2
     assert kinds.count("rollback") == 0
-    assert kinds.count("execute") == 2 * (first.statement_count + 1)
+    assert kinds.count("execute") == 2 * (first.statement_count + 2)
     rendered = "\n".join(value for kind, value in connection.events if kind == "execute")
     assert 'GRANT SELECT ON ALL TABLES IN SCHEMA "content" TO "runtime-role"' in rendered
     assert (
@@ -250,6 +261,34 @@ def test_grant_is_transactional_audited_and_idempotent() -> None:
         'TO "admin-role"' in rendered
     )
     assert 'REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA "runtime" FROM "admin-role"' in rendered
+
+
+@pytest.mark.parametrize("unsafe_role", ("runtime-role", "content-role", "admin-role"))
+@pytest.mark.parametrize("unsafe_column", range(1, 7))
+def test_grant_rejects_dangerous_role_attributes_and_memberships_before_acl_changes(
+    unsafe_role: str,
+    unsafe_column: int,
+) -> None:
+    role_safety: list[tuple[str, bool, bool, bool, bool, bool, bool]] = []
+    for role in ("runtime-role", "content-role", "admin-role"):
+        safety_row = [role, False, False, False, False, False, False]
+        if role == unsafe_role:
+            safety_row[unsafe_column] = True
+        role_safety.append(tuple(safety_row))
+    connection = _FakeConnection(
+        role_safety=role_safety,
+    )
+
+    with pytest.raises(AdminGrantError) as raised:
+        grant_admin_privileges(
+            AdminGrantSettings.from_env(BASE_ENV),
+            connect_target=_connector(connection, []),
+        )
+
+    rendered = "\n".join(value for kind, value in connection.events if kind == "execute")
+    assert str(raised.value) == "Admin privilege grant failed; Admin API must remain stopped"
+    assert "REVOKE " not in rendered
+    assert "GRANT " not in rendered
 
 
 @pytest.mark.parametrize(
