@@ -83,8 +83,10 @@ DB·롤·비밀번호를 만들면서 `.env` 키와 같은 SSM 경로(`env/chat-
   (기본 K=4). API timeout보다 lease가 길어야 하며 최대 retry backoff 기본/상한은 60초다
 
 Admin authoring control plane은 이 repository의 Compose/`deploy/roles.yaml`에서 제거됐다.
-backoffice가 별도 deployment에서 `RQC_ADMIN_DATABASE_URL`, `RQC_CONTENT_DATABASE_URL`,
-`RQC_ADMIN_AUTH_TOKEN`, `RQC_ADMIN_BOOTSTRAP_OWNER_ID`를 소유한다. chat-svc image, runtime token,
+backoffice가 별도 deployment에서 `ADMIN_DATABASE_URL`, `CONTENT_DATABASE_URL`,
+`CONTENT_ENVIRONMENT`, `API_SVC_BASE_URL`, `API_SVC_ADMIN_TOKEN`, `JWT_SECRET`와 최초 bootstrap용
+`RQC_ADMIN_BOOTSTRAP_OWNER_ID`를 소유한다. database URL driver는 `postgresql+asyncpg`다.
+chat-svc image, runtime token,
 host artifact mount나 public proxy route에 그 credential/surface를 다시 추가하지 않는다.
 credential 분리, bootstrap, headers/routes, promotion/rollback 절차는
 [backoffice Admin content API guide](chat-svc-admin-content-api.md)를 따른다.

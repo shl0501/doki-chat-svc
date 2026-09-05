@@ -10,14 +10,19 @@ deployment에는 Admin API, grant job, publisher job, Admin/content writer crede
 | `ADMIN_DATABASE_URL` | 같은 chat PostgreSQL의 exact `rqc_admin` application role |
 | `CONTENT_DATABASE_URL` | 같은 DB의 distinct `rqc_content` writer role |
 | `CONTENT_ENVIRONMENT` | promotion path와 일치하는 canonical environment |
+| `API_SVC_BASE_URL` | platform authoritative ledger/Admin API origin |
+| `API_SVC_ADMIN_TOKEN` | platform Admin service credential |
 | `EXPECTED_ALEMBIC_REVISION` | `0004_authoring_workspace` |
 | `RQC_ADMIN_BOOTSTRAP_OWNER_ID` | principal table이 비었을 때만 사용하는 최초 OWNER |
 | `JWT_SECRET` | trusted internal bearer shared secret |
 
-지원 URL query는 `ssl=require`, `ssl=verify-ca`, `ssl=verify-full`뿐이다. query에서 identity를
+두 database URL은 설치된 `asyncpg` driver에 맞춰 `postgresql+asyncpg://`를 사용한다. 지원 URL
+query는 `ssl=require`, `ssl=verify-ca`, `ssl=verify-full`뿐이다. query에서 identity를
 덮어쓸 수 없다. migration owner grant는 별도 infrastructure/repository operation이며 API에
 migration credential을 주지 않는다. 두 application DSN은 같은 host/port/database와 서로 다른
 username을 가져야 한다.
+
+ASGI entrypoint는 factory인 `app.main:create_app`이며 Uvicorn은 `--factory`로 시작한다.
 
 ## 인증 경계
 

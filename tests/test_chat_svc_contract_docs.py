@@ -2327,6 +2327,47 @@ def test_admin_docs_describe_the_independent_backoffice_boundary() -> None:
     assert "Admin/content credential" in deploy
 
 
+def test_backoffice_launch_and_deployment_docs_use_the_executable_contract() -> None:
+    local = (REPO / "docs/runbooks/local-admin-api.md").read_text(encoding="utf-8")
+    admin = (REPO / "docs/deployment/chat-svc-admin-content-api.md").read_text(encoding="utf-8")
+    docker = (REPO / "docs/deployment/chat-svc-docker.md").read_text(encoding="utf-8")
+    deploy = (REPO / "docs/runbooks/chat-svc-deploy-rollback.md").read_text(encoding="utf-8")
+    required = (
+        "ADMIN_DATABASE_URL",
+        "CONTENT_DATABASE_URL",
+        "CONTENT_ENVIRONMENT",
+        "API_SVC_BASE_URL",
+        "API_SVC_ADMIN_TOKEN",
+        "JWT_SECRET",
+    )
+    for name, text in (("local", local), ("admin", admin), ("docker", docker), ("deploy", deploy)):
+        for variable in required:
+            assert variable in text, f"{name} is missing backoffice setting {variable}"
+
+    assert "postgresql+asyncpg://rqc_admin:" in local
+    assert "postgresql+asyncpg://rqc_content:" in local
+    assert "uv run uvicorn app.main:create_app --factory" in local
+    assert "postgresql+psycopg://" not in local
+    assert "app.main:app" not in local
+    assert "RQC_ADMIN_AUTH_TOKEN" not in local
+    assert "RQC_ADMIN_DATABASE_URL" not in local
+    assert "RQC_CONTENT_DATABASE_URL" not in local
+    assert "postgresql+asyncpg://" in admin
+    assert "app.main:create_app" in admin
+    assert "--factory" in admin
+
+
+def test_authoring_onboarding_bundle_curl_contains_valid_json() -> None:
+    onboarding = (REPO / "docs/runbooks/agent-character-onboarding.md").read_text(
+        encoding="utf-8"
+    )
+    match = re.search(r"--data '([^']*\"documents\"[^']*)'", onboarding)
+    assert match is not None
+    payload = json.loads(match.group(1))
+    assert isinstance(payload["documents"], list)
+    assert payload["documents"]
+
+
 def test_docker_docs_scope_direct_cutover_to_the_aggregate_baseline() -> None:
     """The squashed baseline has no in-place legacy upgrade or schema downgrade story."""
 

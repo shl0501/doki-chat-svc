@@ -10,9 +10,9 @@ authoring, validation, evidence, review, promotion과 platform sync는 backoffic
 
 - chat runtime은 `RQC_DATABASE_URL`, migration job은 `RQC_MIGRATION_DATABASE_URL`만 받는다.
 - backoffice는 같은 PostgreSQL database를 가리키는 별도 `rqc_admin`/`rqc_content` 자격을
-  `RQC_ADMIN_DATABASE_URL`/`RQC_CONTENT_DATABASE_URL`로 받는다. TLS query parameter는
+  `ADMIN_DATABASE_URL`/`CONTENT_DATABASE_URL`로 받는다. TLS query parameter는
   backoffice의 구현 allowlist만 허용한다.
-- 내부 호출은 `Authorization: Bearer $RQC_ADMIN_AUTH_TOKEN`과
+- 내부 호출은 `Authorization: Bearer $JWT_SECRET`과
   `X-Admin-Actor-Id`를 모두 보낸다. bearer는 asserted actor를 암호학적으로 묶는 사용자
   로그인/OAuth가 아니므로 trusted operator/service caller만 직접 호출한다.
 - migration owner가 `admin`/`content` 권한 부트스트랩과 default privilege를 별도 repository
@@ -36,10 +36,13 @@ authoring, validation, evidence, review, promotion과 platform sync는 backoffic
 backoffice `chat-svc`에서:
 
 ```bash
-export RQC_ADMIN_AUTH_TOKEN=local-admin-only
-export RQC_ADMIN_DATABASE_URL='postgresql+asyncpg://rqc_admin:<password>@127.0.0.1:<port>/<disposable_db>'
-export RQC_CONTENT_DATABASE_URL='postgresql+psycopg://rqc_content:<password>@127.0.0.1:<port>/<disposable_db>'
-uv run uvicorn app.main:app --host 127.0.0.1 --port 8081
+export ADMIN_DATABASE_URL='postgresql+asyncpg://rqc_admin:<password>@127.0.0.1:<port>/<disposable_db>'
+export CONTENT_DATABASE_URL='postgresql+asyncpg://rqc_content:<password>@127.0.0.1:<port>/<disposable_db>'
+export CONTENT_ENVIRONMENT=staging
+export API_SVC_BASE_URL='http://127.0.0.1:8000'
+export API_SVC_ADMIN_TOKEN='local-platform-admin-service-token'
+export JWT_SECRET='local-backoffice-bearer-at-least-32-characters'
+uv run uvicorn app.main:create_app --factory --host 127.0.0.1 --port 8081
 ```
 
 요청은 `POST /admin/v1/authoring/projects`로 시작한다. immutable revision을 만든 다음

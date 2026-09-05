@@ -62,9 +62,10 @@ backoffice의 별도 deployment와 credential boundary다.
    relationship-quest-assessment-worker --check
    relationship-quest-turn-result-delivery-worker --check
    ```
-9. chat runtime과 migration credential이 분리됐는지 확인한다. `RQC_ADMIN_DATABASE_URL`,
-   `RQC_CONTENT_DATABASE_URL`, `RQC_ADMIN_AUTH_TOKEN`은 backoffice deployment에만 있고
-   public API와 worker에는 주지 않는다.
+9. chat runtime과 migration credential이 분리됐는지 확인한다. backoffice의
+   `ADMIN_DATABASE_URL`, `CONTENT_DATABASE_URL`, `CONTENT_ENVIRONMENT`, `API_SVC_BASE_URL`,
+   `API_SVC_ADMIN_TOKEN`, `JWT_SECRET`은 별도 deployment에만 있고 public API와 worker에는 주지
+   않는다. 두 database URL은 `postgresql+asyncpg` driver를 사용한다.
 10. 현재/목표 Alembic revision, content release head, API / assessment /
    turn-result-delivery replica와 DB pool 예산을 기록한다. Inline API는
    `RQC_INLINE_GENERATION_MAX_IN_FLIGHT`, `RQC_INLINE_GENERATION_MAX_WAITERS`,

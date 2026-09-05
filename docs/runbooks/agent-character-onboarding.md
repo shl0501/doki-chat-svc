@@ -33,7 +33,7 @@ curl -fsS -X POST "$AUTHORING_ORIGIN/admin/v1/authoring/projects" \
 curl -fsS -X PUT "$AUTHORING_ORIGIN/admin/v1/authoring/projects/$PROJECT_ID/bundle" \
   -H "Authorization: Bearer $AUTHORING_TOKEN" \
   -H "X-Admin-Actor-Id: $AUTHOR_ACTOR" -H 'Content-Type: application/json' \
-  --data '{"expectedWorkspaceVersion":1,"documents":[...]}'
+  --data '{"expectedWorkspaceVersion":1,"documents":[{"documentType":"PERSONA","documentKey":"persona-example-v1","body":{"schemaVersion":"persona-v5","revision":"persona-example-v1"}}]}'
 
 curl -fsS -X POST "$AUTHORING_ORIGIN/admin/v1/authoring/projects/$PROJECT_ID/revisions" \
   -H "Authorization: Bearer $AUTHORING_TOKEN" \
@@ -46,6 +46,9 @@ curl -fsS -X POST "$AUTHORING_ORIGIN/admin/v1/drafts" \
   -H 'Idempotency-Key: create-draft-1' \
   --data '{"authoringRevisionId":"revision_...","releaseNotes":"initial"}'
 ```
+
+위 bundle body는 wire format을 보이는 유효 JSON 최소 예시다. 실제 revision 생성 전에는 승인할
+Persona, Quest, chapter definition/reference, prompt/model 문서를 모두 `documents` 배열에 넣는다.
 
 trusted bearer는 shared internal secret이고 asserted actor header에 암호학적으로 bind되지 않는다.
 direct curl은 private trusted operator/service caller만 사용한다. role은 비계층적이며 실제 revision
