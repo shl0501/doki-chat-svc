@@ -68,7 +68,7 @@ def test_publish_uses_the_application_generation_policy_not_environment_override
     assert capsys.readouterr().err == ""
     selection = captured["model_configs"]
     assert selection.by_role() == (
-        ("dialogue", "dialogue-gemini-3-6-flash-native-medium-v1"),
+        ("dialogue", "dialogue-gemini-3-6-flash-native-minimal-v1"),
         ("assessor", "assessor-gemini-3-6-flash-low-v1"),
         ("final", "final-dialogue-gemini-3-6-flash-minimal-v1"),
         ("user_final", "dialogue-gemini-3-6-flash-minimal-v1"),

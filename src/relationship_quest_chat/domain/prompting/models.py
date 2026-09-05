@@ -20,7 +20,7 @@ from enum import StrEnum
 # 이 네 값이 애플리케이션 릴리스의 generation policy다. content publish가 이 정책을
 # generation profile에 기록하고, 각 run은 발행된 profile을 불변으로 pin한다. 자격증명과
 # 인프라 설정만 환경변수로 받고 모델 선택은 프로세스 환경에서 덮어쓰지 않는다.
-DEFAULT_DIALOGUE_MODEL_CONFIG_VERSION = "dialogue-gemini-3-6-flash-native-medium-v1"
+DEFAULT_DIALOGUE_MODEL_CONFIG_VERSION = "dialogue-gemini-3-6-flash-native-minimal-v1"
 DEFAULT_ASSESSOR_MODEL_CONFIG_VERSION = "assessor-gemini-3-6-flash-low-v1"
 DEFAULT_FINAL_DIALOGUE_MODEL_CONFIG_VERSION = "final-dialogue-gemini-3-6-flash-minimal-v1"
 

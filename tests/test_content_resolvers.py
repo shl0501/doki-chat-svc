@@ -125,7 +125,7 @@ def test_every_served_chapter_pins_the_v2_bundle_and_explicit_frame(
 
 
 @pytest.mark.parametrize("character_uid,chapter_uid", _SERVED_CHAPTERS)
-def test_every_active_plain_text_dialogue_uses_gemini_3_6_native_medium(
+def test_every_active_plain_text_dialogue_uses_fixed_gemini_3_6_native_minimal(
     character_uid: UUID, chapter_uid: UUID
 ) -> None:
     real_source = FileContentSource(REAL_DATA)
@@ -133,14 +133,14 @@ def test_every_active_plain_text_dialogue_uses_gemini_3_6_native_medium(
     content = resolvers.resolve_quest_chapter(real_source, quest, chapter_uid)
 
     revision = content.prompt_bundle.dialogue.model_config_revision
-    assert revision == "dialogue-gemini-3-6-flash-native-medium-v1"
+    assert revision == "dialogue-gemini-3-6-flash-native-minimal-v1"
 
     config = resolvers.resolve_model_config(real_source, revision)
     assert config.provider == "google-gemini"
     assert config.endpoint == "generate-content"
     assert config.model == "gemini-3.6-flash"
-    assert config.reasoning_effort == "medium"
-    assert config.max_output_tokens == 2400
+    assert config.reasoning_effort == "minimal"
+    assert config.max_output_tokens == 600
 
 
 def test_quest_for_character_uid_uses_only_the_uuid_pointer() -> None:

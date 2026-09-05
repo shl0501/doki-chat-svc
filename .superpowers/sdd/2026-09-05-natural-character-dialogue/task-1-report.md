@@ -228,3 +228,20 @@ Result: `82 passed, 6 skipped in 2.43s`.
 Result: `218 passed, 6 skipped in 6.95s`.
 
 The existing served-wire snapshot passed without regeneration: changing the selected model revision did not alter any compiled message bytes, and the fixture remains SHA-256 `a871223eb73521ca0f59d0b94ea23bc121db5d8a0c631a1ec13fdddc7a5b32ae`. Owned Ruff checks and `git diff --check` passed. This implementation made no provider call.
+
+
+## Fixed-baseline model correction
+
+The required serving baseline is `dialogue-gemini-3-6-flash-native-minimal-v1`; the preceding medium selection violated that fixed constraint. The pointer-current 20 bundles and application dialogue default are restored to the existing immutable baseline: Gemini 3.6 Flash, native Google `generate-content`, minimal reasoning, 600 maximum output tokens, 60-second timeout, zero retries, no temperature override, and `store=false`. The exact model file SHA-256 is `1d8e131cc2c0b566f7577c4c114ce223ea4bdad409ed800fa15dfb4ef285f1cd`.
+
+Assessment, final dialogue, user-final selection, prompt prose, character content, and archived model configurations remain unchanged. Because older immutable bundles legitimately share the same baseline model revision, the current-manifest invariant checks all 20 pointer-current bundles directly rather than asserting that no historical bundle references the revision.
+
+TDD first failed at the current-manifest assertion because the active bundles still selected the medium revision. After restoring the fixed selection, fresh verification was:
+
+```text
+.venv/bin/pytest -q tests/test_served_bundle_invariants.py tests/test_content_resolvers.py tests/test_admin_publication_adapter.py tests/test_content_cli_main.py tests/test_role_client_factory.py tests/test_author_adapter_factory.py tests/test_content_loader.py tests/test_served_wire_snapshot.py
+```
+
+Result: `175 passed, 6 skipped in 6.74s`.
+
+The served-wire fixture remains byte-identical at SHA-256 `a871223eb73521ca0f59d0b94ea23bc121db5d8a0c631a1ec13fdddc7a5b32ae`. Owned Ruff checks and `git diff --check` passed. No provider call or prompt experiment was made for this correction.

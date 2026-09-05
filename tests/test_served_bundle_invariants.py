@@ -5,7 +5,6 @@
 
 from __future__ import annotations
 
-import json
 import re
 from uuid import UUID
 
@@ -34,8 +33,7 @@ from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSe
 from tests.content_contracts import DATA
 from tests.support.served_wire import served_chapters
 
-_DIALOGUE_MODEL = "dialogue-gemini-3-6-flash-native-medium-v1"
-_PREVIOUS_DIALOGUE_MODEL = "dialogue-gemini-3-6-flash-native-minimal-v1"
+_DIALOGUE_MODEL = "dialogue-gemini-3-6-flash-native-minimal-v1"
 _ASSESSOR_MODEL = "assessor-gemini-3-6-flash-low-v1"
 _FINAL_MODEL = "final-dialogue-gemini-3-6-flash-minimal-v1"
 
@@ -114,7 +112,7 @@ def test_served_bundle_invariants(character_uid: UUID, chapter_uid: UUID) -> Non
     assert missing == set()
 
 
-def test_current_manifest_selects_the_native_medium_dialogue_model_only() -> None:
+def test_current_manifest_selects_the_fixed_native_minimal_dialogue_model_only() -> None:
     source = FileContentSource(DATA)
     active_bundle_revisions: set[str] = set()
 
@@ -140,24 +138,11 @@ def test_current_manifest_selects_the_native_medium_dialogue_model_only() -> Non
     assert selected.base_url is None
     assert selected.api_key_env == "GEMINI_API_KEY"
     assert selected.model == "gemini-3.6-flash"
-    assert selected.reasoning_effort == "medium"
+    assert selected.reasoning_effort == "minimal"
     assert selected.temperature is None
-    assert selected.max_output_tokens == 2400
+    assert selected.max_output_tokens == 600
     assert selected.timeout_seconds == 60
     assert selected.max_retries == 0
     assert selected.store is False
 
-    previous = resolve_model_config(source, _PREVIOUS_DIALOGUE_MODEL)
-    assert previous.model == "gemini-3.6-flash"
-    assert previous.reasoning_effort == "minimal"
-    assert previous.max_output_tokens == 600
-
-    bundles_selecting_new_model = {
-        payload["splitPromptBundleRevision"]
-        for path in (DATA / "split_prompt_bundles").glob("*.json")
-        if (
-            payload := json.loads(path.read_text(encoding="utf-8"))
-        )["dialogue"]["modelConfigRevision"]
-        == _DIALOGUE_MODEL
-    }
-    assert bundles_selecting_new_model == active_bundle_revisions
+    assert len(active_bundle_revisions) == len(targets)
