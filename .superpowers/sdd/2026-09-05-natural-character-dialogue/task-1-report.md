@@ -203,3 +203,28 @@ Result: `191 passed, 6 skipped in 6.87s`.
 Result: `178 passed, 6 skipped in 6.80s`.
 
 The official served-wire freezer changed exactly the 20 active `dialogue` hashes because of the added v13 response-priority sentence; assessment, final-dialogue, legacy repair, and user-final-message hashes remained unchanged. A second freezer run was byte-stable at fixture SHA-256 `a871223eb73521ca0f59d0b94ea23bc121db5d8a0c631a1ec13fdddc7a5b32ae`. Owned Ruff checks and `git diff --check` passed. This source implementation made no provider call and did not inspect the frozen final-heldout cases.
+
+
+## Final dialogue-model selection after acceptance comparison
+
+The comparison-only boundary-language consolidation was rejected: it increased generic explicit-request responses to four of five cases. None of its prompt transformations were promoted to serving source. The full v13 actor message wire remains exactly the version committed at `e732935e9d644e4739f5f7567f089661687bdfa6`, including the existing current-response safety instruction.
+
+The final 65-case direct comparison favored Gemini 3.6 native medium/2,400 as the better aggregate choice: all five explicit-request responses stayed in character, and the reviewed naturalness comparisons favored 3.6 in 55 cases versus 5 for the alternative. The same run still showed two hard failures and over-inference on positive profanity, so the evidence supports a bounded model selection rather than a universal quality claim.
+
+A new immutable `dialogue-gemini-3-6-flash-native-medium-v1` registry entry uses native Google `generate-content`, model `gemini-3.6-flash`, medium reasoning, 2,400 maximum output tokens, 60-second timeout, zero retries, no temperature override, and `store=false`. Its source file SHA-256 is `cefbdca23c1df6d9b5eb1320a7e5d1413e27bb5087968fad6d6a22912e5e423e`. Exactly the 20 pointer-current unpublished bundles select it for dialogue, and the application dialogue default selects the same revision. Assessment, final dialogue, and user-final model selections are unchanged. The 3.8 medium registry entry remains available for experiment reproduction.
+
+TDD first failed at the active-manifest assertion because the 20 bundles still selected 3.8 medium. Fresh focused verification after the model-selection change:
+
+```text
+.venv/bin/pytest -q tests/test_served_bundle_invariants.py tests/test_content_resolvers.py tests/test_admin_publication_adapter.py tests/test_content_cli_main.py
+```
+
+Result: `82 passed, 6 skipped in 2.43s`.
+
+```text
+.venv/bin/pytest -q tests/test_actor_dialogue_prompting.py tests/test_served_wire_snapshot.py tests/test_served_bundle_invariants.py tests/test_content_resolvers.py tests/test_content_loader.py tests/test_split_prompting.py tests/test_role_client_factory.py tests/test_author_adapter_factory.py tests/test_gemini_native_adapter.py tests/test_admin_publication_adapter.py tests/test_content_cli_main.py
+```
+
+Result: `218 passed, 6 skipped in 6.95s`.
+
+The existing served-wire snapshot passed without regeneration: changing the selected model revision did not alter any compiled message bytes, and the fixture remains SHA-256 `a871223eb73521ca0f59d0b94ea23bc121db5d8a0c631a1ec13fdddc7a5b32ae`. Owned Ruff checks and `git diff --check` passed. This implementation made no provider call.

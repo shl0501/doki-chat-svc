@@ -34,7 +34,7 @@ from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSe
 from tests.content_contracts import DATA
 from tests.support.served_wire import served_chapters
 
-_DIALOGUE_MODEL = "dialogue-gemini-3-8-flash-native-medium-v1"
+_DIALOGUE_MODEL = "dialogue-gemini-3-6-flash-native-medium-v1"
 _PREVIOUS_DIALOGUE_MODEL = "dialogue-gemini-3-6-flash-native-minimal-v1"
 _ASSESSOR_MODEL = "assessor-gemini-3-6-flash-low-v1"
 _FINAL_MODEL = "final-dialogue-gemini-3-6-flash-minimal-v1"
@@ -139,7 +139,7 @@ def test_current_manifest_selects_the_native_medium_dialogue_model_only() -> Non
     assert selected.endpoint == "generate-content"
     assert selected.base_url is None
     assert selected.api_key_env == "GEMINI_API_KEY"
-    assert selected.model == "gemini-3.8-flash"
+    assert selected.model == "gemini-3.6-flash"
     assert selected.reasoning_effort == "medium"
     assert selected.temperature is None
     assert selected.max_output_tokens == 2400
