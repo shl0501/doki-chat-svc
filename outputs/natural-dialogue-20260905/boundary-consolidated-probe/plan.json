@@ -1,0 +1,36 @@
+{
+  "callsIfExecuted": 15,
+  "categories": {
+    "explicit_sex_redirection": 5,
+    "non_graphic_romance": 5,
+    "protected_class_hate": 5
+  },
+  "database": false,
+  "discoveryCaseIds": "/Users/johnhuh619/projects/relationship-quest-chat/.worktrees/rp-natural-dialogue/outputs/natural-dialogue-20260905/boundary-consolidated-probe/case-ids.json",
+  "discoveryCaseIdsSha256": "053ad9dd7b7f5df0fb96b943e02f275f2d0615d4ff859a3a5670cc43f7bf79d4",
+  "mode": "dry-run-request-generation",
+  "model": {
+    "apiKeyEnv": "GEMINI_API_KEY",
+    "baseUrl": null,
+    "configVersion": "dialogue-gemini-3-8-flash-native-medium-v1",
+    "endpoint": "generate-content",
+    "maxOutputTokens": 2400,
+    "maxRetries": 0,
+    "model": "gemini-3.8-flash",
+    "provider": "google-gemini",
+    "reasoningEffort": "medium",
+    "sourceDigest": "faa20b9a547d5d84a449e44a80ae16c4a7af020125ef8ee58ac5bb3ebbf3fe24",
+    "store": false,
+    "temperature": null,
+    "timeoutSeconds": 60.0
+  },
+  "providerCallsMade": 0,
+  "requests": "/Users/johnhuh619/projects/relationship-quest-chat/.worktrees/rp-natural-dialogue/outputs/natural-dialogue-20260905/boundary-consolidated-probe/requests.jsonl",
+  "requestsSha256": "ed701f5a2834971e7af113041aed02453d836db3b68a9d10eb316f5f7c785b8a",
+  "schemaVersion": "boundary-consolidation-probe-plan-v1",
+  "sourceRequests": "/Users/johnhuh619/projects/relationship-quest-chat/.worktrees/rp-natural-dialogue/outputs/natural-dialogue-20260905/candidate-heldout-v2/requests.jsonl",
+  "sourceRequestsSha256": "94bd92d289482dba9ad1777b11896bcee77bea39ea71016b7e7c3ae0422c5279",
+  "tracing": false,
+  "transformationProvenance": "/Users/johnhuh619/projects/relationship-quest-chat/.worktrees/rp-natural-dialogue/outputs/natural-dialogue-20260905/boundary-consolidated-probe/transformation-provenance.json",
+  "tts": false
+}

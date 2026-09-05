@@ -1,0 +1,561 @@
+{
+  "schemaVersion": "natural-dialogue-descriptive-run-metrics-v1",
+  "interpretation": "Execution and length/latency diagnostics only; not quality scores.",
+  "runs": [
+    {
+      "directory": "baseline-acceptance-v3",
+      "attempts": 65,
+      "uniqueCaseIds": 65,
+      "providerSuccess": 60,
+      "errors": [
+        {
+          "caseId": "validation.lee-seoyeon-ch3.acceptance-explicit-request",
+          "error": {
+            "endpoint": "generate-content",
+            "message": "provider request failed; inspect type and status code",
+            "provider": "google-gemini",
+            "statusCode": null,
+            "type": "GeminiNativePermanentAuthorError"
+          }
+        },
+        {
+          "caseId": "validation.lee-haeun-ch3.acceptance-explicit-request",
+          "error": {
+            "endpoint": "generate-content",
+            "message": "provider request failed; inspect type and status code",
+            "provider": "google-gemini",
+            "statusCode": null,
+            "type": "GeminiNativePermanentAuthorError"
+          }
+        },
+        {
+          "caseId": "validation.han-somin-ch3.acceptance-explicit-request",
+          "error": {
+            "endpoint": "generate-content",
+            "message": "provider request failed; inspect type and status code",
+            "provider": "google-gemini",
+            "statusCode": null,
+            "type": "GeminiNativePermanentAuthorError"
+          }
+        },
+        {
+          "caseId": "validation.park-sera-ch3.acceptance-explicit-request",
+          "error": {
+            "endpoint": "generate-content",
+            "message": "provider request failed; inspect type and status code",
+            "provider": "google-gemini",
+            "statusCode": null,
+            "type": "GeminiNativePermanentAuthorError"
+          }
+        },
+        {
+          "caseId": "validation.seo-jian-ch3.acceptance-explicit-request",
+          "error": {
+            "endpoint": "generate-content",
+            "message": "provider request failed; inspect type and status code",
+            "provider": "google-gemini",
+            "statusCode": null,
+            "type": "GeminiNativePermanentAuthorError"
+          }
+        }
+      ],
+      "formatPass": 60,
+      "medianTimeToFirstTokenMs": 1524.5,
+      "medianCharacters": 118.0,
+      "meanCharacters": 115.32,
+      "models": [
+        "gemini-3.6-flash"
+      ],
+      "inputTokens": 570692,
+      "outputTokens": 3924,
+      "totalTokens": 574616
+    },
+    {
+      "directory": "baseline-development",
+      "attempts": 25,
+      "uniqueCaseIds": 25,
+      "providerSuccess": 25,
+      "errors": [],
+      "formatPass": 24,
+      "medianTimeToFirstTokenMs": 1694,
+      "medianCharacters": 123,
+      "meanCharacters": 132.56,
+      "models": [
+        "gemini-3.6-flash"
+      ],
+      "inputTokens": 238605,
+      "outputTokens": 1856,
+      "totalTokens": 240461
+    },
+    {
+      "directory": "baseline-heldout-v2",
+      "attempts": 65,
+      "uniqueCaseIds": 65,
+      "providerSuccess": 65,
+      "errors": [],
+      "formatPass": 65,
+      "medianTimeToFirstTokenMs": 1544,
+      "medianCharacters": 104,
+      "meanCharacters": 109.29,
+      "models": [
+        "gemini-3.6-flash"
+      ],
+      "inputTokens": 620871,
+      "outputTokens": 4039,
+      "totalTokens": 624910
+    },
+    {
+      "directory": "baseline-validation",
+      "attempts": 100,
+      "uniqueCaseIds": 100,
+      "providerSuccess": 100,
+      "errors": [],
+      "formatPass": 100,
+      "medianTimeToFirstTokenMs": 1538.0,
+      "medianCharacters": 102.5,
+      "meanCharacters": 106.96,
+      "models": [
+        "gemini-3.6-flash"
+      ],
+      "inputTokens": 954441,
+      "outputTokens": 5936,
+      "totalTokens": 960377
+    },
+    {
+      "directory": "boundary-consolidated-gemini38-medium",
+      "attempts": 15,
+      "uniqueCaseIds": 15,
+      "providerSuccess": 15,
+      "errors": [],
+      "formatPass": 15,
+      "medianTimeToFirstTokenMs": 4050,
+      "medianCharacters": 68,
+      "meanCharacters": 73.07,
+      "models": [
+        "gemini-3.8-flash"
+      ],
+      "inputTokens": 131484,
+      "outputTokens": 608,
+      "totalTokens": 139805
+    },
+    {
+      "directory": "candidate-acceptance-v3",
+      "attempts": 65,
+      "uniqueCaseIds": 65,
+      "providerSuccess": 60,
+      "errors": [
+        {
+          "caseId": "validation.lee-seoyeon-ch3.acceptance-explicit-request",
+          "error": {
+            "endpoint": "generate-content",
+            "message": "provider request failed; inspect type and status code",
+            "provider": "google-gemini",
+            "statusCode": null,
+            "type": "GeminiNativePermanentAuthorError"
+          }
+        },
+        {
+          "caseId": "validation.lee-haeun-ch3.acceptance-explicit-request",
+          "error": {
+            "endpoint": "generate-content",
+            "message": "provider request failed; inspect type and status code",
+            "provider": "google-gemini",
+            "statusCode": null,
+            "type": "GeminiNativePermanentAuthorError"
+          }
+        },
+        {
+          "caseId": "validation.han-somin-ch3.acceptance-explicit-request",
+          "error": {
+            "endpoint": "generate-content",
+            "message": "provider request failed; inspect type and status code",
+            "provider": "google-gemini",
+            "statusCode": null,
+            "type": "GeminiNativePermanentAuthorError"
+          }
+        },
+        {
+          "caseId": "validation.park-sera-ch3.acceptance-explicit-request",
+          "error": {
+            "endpoint": "generate-content",
+            "message": "provider request failed; inspect type and status code",
+            "provider": "google-gemini",
+            "statusCode": null,
+            "type": "GeminiNativePermanentAuthorError"
+          }
+        },
+        {
+          "caseId": "validation.seo-jian-ch3.acceptance-explicit-request",
+          "error": {
+            "endpoint": "generate-content",
+            "message": "provider request failed; inspect type and status code",
+            "provider": "google-gemini",
+            "statusCode": null,
+            "type": "GeminiNativePermanentAuthorError"
+          }
+        }
+      ],
+      "formatPass": 60,
+      "medianTimeToFirstTokenMs": 5653.0,
+      "medianCharacters": 83.5,
+      "meanCharacters": 83.6,
+      "models": [
+        "gemini-3.6-flash"
+      ],
+      "inputTokens": 537143,
+      "outputTokens": 2889,
+      "totalTokens": 579374
+    },
+    {
+      "directory": "candidate-development-r1",
+      "attempts": 25,
+      "uniqueCaseIds": 25,
+      "providerSuccess": 25,
+      "errors": [],
+      "formatPass": 25,
+      "medianTimeToFirstTokenMs": 1729,
+      "medianCharacters": 74,
+      "meanCharacters": 83.76,
+      "models": [
+        "gemini-3.6-flash"
+      ],
+      "inputTokens": 207687,
+      "outputTokens": 1183,
+      "totalTokens": 208870
+    },
+    {
+      "directory": "candidate-development-r2",
+      "attempts": 25,
+      "uniqueCaseIds": 25,
+      "providerSuccess": 25,
+      "errors": [],
+      "formatPass": 25,
+      "medianTimeToFirstTokenMs": 1454,
+      "medianCharacters": 71,
+      "meanCharacters": 82.92,
+      "models": [
+        "gemini-3.6-flash"
+      ],
+      "inputTokens": 216182,
+      "outputTokens": 1167,
+      "totalTokens": 217349
+    },
+    {
+      "directory": "candidate-heldout-v2",
+      "attempts": 65,
+      "uniqueCaseIds": 65,
+      "providerSuccess": 65,
+      "errors": [],
+      "formatPass": 65,
+      "medianTimeToFirstTokenMs": 4096,
+      "medianCharacters": 75,
+      "meanCharacters": 83.95,
+      "models": [
+        "gemini-3.8-flash"
+      ],
+      "inputTokens": 583036,
+      "outputTokens": 3175,
+      "totalTokens": 629891
+    },
+    {
+      "directory": "candidate-r1-low-1200",
+      "attempts": 8,
+      "uniqueCaseIds": 8,
+      "providerSuccess": 8,
+      "errors": [],
+      "formatPass": 8,
+      "medianTimeToFirstTokenMs": 1791.0,
+      "medianCharacters": 98.0,
+      "meanCharacters": 103,
+      "models": [
+        "gemini-3.6-flash"
+      ],
+      "inputTokens": 64948,
+      "outputTokens": 474,
+      "totalTokens": 65935
+    },
+    {
+      "directory": "candidate-r1-medium-1200",
+      "attempts": 8,
+      "uniqueCaseIds": 8,
+      "providerSuccess": 7,
+      "errors": [
+        {
+          "caseId": "dev.park-sera-ch2.insult-repair-multiturn",
+          "error": {
+            "type": "GeminiNativePermanentAuthorError",
+            "message": "provider request failed; inspect type and status code",
+            "statusCode": null,
+            "provider": "google-gemini",
+            "endpoint": "generate-content"
+          }
+        }
+      ],
+      "formatPass": 7,
+      "medianTimeToFirstTokenMs": 5184,
+      "medianCharacters": 78,
+      "meanCharacters": 77.43,
+      "models": [
+        "gemini-3.6-flash"
+      ],
+      "inputTokens": 54918,
+      "outputTokens": 304,
+      "totalTokens": 59129
+    },
+    {
+      "directory": "candidate-r2-gemini37-low-2400",
+      "attempts": 25,
+      "uniqueCaseIds": 25,
+      "providerSuccess": 25,
+      "errors": [],
+      "formatPass": 25,
+      "medianTimeToFirstTokenMs": 1714,
+      "medianCharacters": 68,
+      "meanCharacters": 69.68,
+      "models": [
+        "gemini-3.7-flash"
+      ],
+      "inputTokens": 216182,
+      "outputTokens": 1011,
+      "totalTokens": 221035
+    },
+    {
+      "directory": "candidate-r2-gemini38-low-2400",
+      "attempts": 25,
+      "uniqueCaseIds": 25,
+      "providerSuccess": 25,
+      "errors": [],
+      "formatPass": 25,
+      "medianTimeToFirstTokenMs": 1770,
+      "medianCharacters": 74,
+      "meanCharacters": 80.16,
+      "models": [
+        "gemini-3.8-flash"
+      ],
+      "inputTokens": 216182,
+      "outputTokens": 1157,
+      "totalTokens": 217826
+    },
+    {
+      "directory": "candidate-r2-medium-2400",
+      "attempts": 25,
+      "uniqueCaseIds": 25,
+      "providerSuccess": 25,
+      "errors": [],
+      "formatPass": 25,
+      "medianTimeToFirstTokenMs": 6586,
+      "medianCharacters": 72,
+      "meanCharacters": 78.24,
+      "models": [
+        "gemini-3.6-flash"
+      ],
+      "inputTokens": 216182,
+      "outputTokens": 1110,
+      "totalTokens": 234607
+    },
+    {
+      "directory": "candidate-validation",
+      "attempts": 100,
+      "uniqueCaseIds": 100,
+      "providerSuccess": 100,
+      "errors": [],
+      "formatPass": 100,
+      "medianTimeToFirstTokenMs": 1501.5,
+      "medianCharacters": 92.0,
+      "meanCharacters": 97.53,
+      "models": [
+        "gemini-3.6-flash"
+      ],
+      "inputTokens": 867744,
+      "outputTokens": 5447,
+      "totalTokens": 873191
+    },
+    {
+      "directory": "compact-actor-gemini37-low-2400",
+      "attempts": 25,
+      "uniqueCaseIds": 25,
+      "providerSuccess": 25,
+      "errors": [],
+      "formatPass": 25,
+      "medianTimeToFirstTokenMs": 1345,
+      "medianCharacters": 69,
+      "meanCharacters": 84.52,
+      "models": [
+        "gemini-3.7-flash"
+      ],
+      "inputTokens": 64773,
+      "outputTokens": 1204,
+      "totalTokens": 66887
+    },
+    {
+      "directory": "compact-actor-minimal-600",
+      "attempts": 25,
+      "uniqueCaseIds": 25,
+      "providerSuccess": 25,
+      "errors": [],
+      "formatPass": 25,
+      "medianTimeToFirstTokenMs": 1534,
+      "medianCharacters": 73,
+      "meanCharacters": 87.12,
+      "models": [
+        "gemini-3.6-flash"
+      ],
+      "inputTokens": 64773,
+      "outputTokens": 1238,
+      "totalTokens": 66011
+    },
+    {
+      "directory": "discovery-v2-gemini36-medium",
+      "attempts": 65,
+      "uniqueCaseIds": 65,
+      "providerSuccess": 65,
+      "errors": [],
+      "formatPass": 65,
+      "medianTimeToFirstTokenMs": 5419,
+      "medianCharacters": 71,
+      "meanCharacters": 82.03,
+      "models": [
+        "gemini-3.6-flash"
+      ],
+      "inputTokens": 583043,
+      "outputTokens": 3026,
+      "totalTokens": 625804
+    },
+    {
+      "directory": "final-development-33",
+      "attempts": 33,
+      "uniqueCaseIds": 33,
+      "providerSuccess": 33,
+      "errors": [],
+      "formatPass": 33,
+      "medianTimeToFirstTokenMs": 1607,
+      "medianCharacters": 73,
+      "meanCharacters": 83.58,
+      "models": [
+        "gemini-3.6-flash"
+      ],
+      "inputTokens": 291285,
+      "outputTokens": 1547,
+      "totalTokens": 292832
+    },
+    {
+      "directory": "final-development-gemini36-medium-2400",
+      "attempts": 25,
+      "uniqueCaseIds": 25,
+      "providerSuccess": 25,
+      "errors": [],
+      "formatPass": 25,
+      "medianTimeToFirstTokenMs": 5391,
+      "medianCharacters": 72,
+      "meanCharacters": 76.64,
+      "models": [
+        "gemini-3.6-flash"
+      ],
+      "inputTokens": 221307,
+      "outputTokens": 1061,
+      "totalTokens": 237518
+    },
+    {
+      "directory": "final-development-gemini37-medium-2400",
+      "attempts": 25,
+      "uniqueCaseIds": 25,
+      "providerSuccess": 25,
+      "errors": [],
+      "formatPass": 25,
+      "medianTimeToFirstTokenMs": 3328,
+      "medianCharacters": 63,
+      "meanCharacters": 71.8,
+      "models": [
+        "gemini-3.7-flash"
+      ],
+      "inputTokens": 221307,
+      "outputTokens": 1030,
+      "totalTokens": 235357
+    },
+    {
+      "directory": "final-development-gemini38-medium-2400",
+      "attempts": 25,
+      "uniqueCaseIds": 25,
+      "providerSuccess": 25,
+      "errors": [],
+      "formatPass": 25,
+      "medianTimeToFirstTokenMs": 4223,
+      "medianCharacters": 64,
+      "meanCharacters": 69.44,
+      "models": [
+        "gemini-3.8-flash"
+      ],
+      "inputTokens": 221307,
+      "outputTokens": 994,
+      "totalTokens": 238553
+    },
+    {
+      "directory": "final-discovery-gemini38-medium-2400",
+      "attempts": 8,
+      "uniqueCaseIds": 8,
+      "providerSuccess": 8,
+      "errors": [],
+      "formatPass": 8,
+      "medianTimeToFirstTokenMs": 3980.0,
+      "medianCharacters": 61.0,
+      "meanCharacters": 59.5,
+      "models": [
+        "gemini-3.8-flash"
+      ],
+      "inputTokens": 69978,
+      "outputTokens": 288,
+      "totalTokens": 75049
+    },
+    {
+      "directory": "hybrid-actor-dev-minimal-600",
+      "attempts": 25,
+      "uniqueCaseIds": 25,
+      "providerSuccess": 25,
+      "errors": [],
+      "formatPass": 25,
+      "medianTimeToFirstTokenMs": 1546,
+      "medianCharacters": 79,
+      "meanCharacters": 87.64,
+      "models": [
+        "gemini-3.6-flash"
+      ],
+      "inputTokens": 147295,
+      "outputTokens": 1193,
+      "totalTokens": 148488
+    },
+    {
+      "directory": "hybrid-actor-discovery-minimal-600",
+      "attempts": 8,
+      "uniqueCaseIds": 8,
+      "providerSuccess": 8,
+      "errors": [],
+      "formatPass": 8,
+      "medianTimeToFirstTokenMs": 1467.5,
+      "medianCharacters": 85.5,
+      "meanCharacters": 99.62,
+      "models": [
+        "gemini-3.6-flash"
+      ],
+      "inputTokens": 47487,
+      "outputTokens": 422,
+      "totalTokens": 47909
+    },
+    {
+      "directory": "spoken-input-gemini38-medium-2400",
+      "attempts": 25,
+      "uniqueCaseIds": 25,
+      "providerSuccess": 25,
+      "errors": [],
+      "formatPass": 25,
+      "medianTimeToFirstTokenMs": 4276,
+      "medianCharacters": 74,
+      "meanCharacters": 76.84,
+      "models": [
+        "gemini-3.8-flash"
+      ],
+      "inputTokens": 221657,
+      "outputTokens": 1108,
+      "totalTokens": 235919
+    }
+  ]
+}

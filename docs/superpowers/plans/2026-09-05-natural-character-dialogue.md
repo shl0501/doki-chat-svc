@@ -28,10 +28,10 @@
 
 **Interfaces:** Consume existing persona/profile/scene/history types. Produce `writerRegister=v3` accepted by bundles and `compiler_for_bundle`, with the same compiled-prompt interface and metadata. Task 2 references frame `split-frame-r5-v13` and register `v3`. Do not modify bundles, quests, personas, profiles or pointers owned by Task 2.
 
-- [ ] Add failing tests that a v3 compile includes only actual assistant history, keeps user/scene authority and register, preserves current/prior history boundaries after `_native_messages`, and keeps v2 exact behavior.
-- [ ] Implement the v3 path with a compact, complete actor-facing projection: identity, causal core, expression grammar, life material, current profile, enabled loops and current facts. Remove writer identity and synthetic acknowledgements only from v3. Avoid repeating full explanatory metadata and schemas in the actor view.
-- [ ] Implement shared spoken-language and characterful input/boundary rules in the new frame. Include explicit empty-history/current-scene grounding. Apply v3 consistently to normal, opening and final dialogue as needed; preserve engine final acts.
-- [ ] Run focused compiler/opening/final tests and report the actual command, test results, changed files and risks. Commit only owned changes after controller confirmation of the commit window.
+- [x] Add failing tests that a v3 compile includes only actual assistant history, keeps user/scene authority and register, preserves current/prior history boundaries after `_native_messages`, and keeps v2 exact behavior.
+- [x] Implement the v3 path with a compact, complete actor-facing projection: identity, causal core, expression grammar, life material, current profile, enabled loops and current facts. Remove writer identity and synthetic acknowledgements only from v3. Avoid repeating full explanatory metadata and schemas in the actor view.
+- [x] Implement shared spoken-language and characterful input/boundary rules in the new frame. Include explicit empty-history/current-scene grounding. Apply v3 consistently to normal, opening and final dialogue as needed; preserve engine final acts.
+- [x] Run focused compiler/opening/final tests and report the actual command, test results, changed files and risks. Commit only owned changes after controller confirmation of the commit window.
 
 ### Task 2: Active content revision for voice and scene consistency
 
@@ -39,11 +39,11 @@
 
 **Interfaces:** New bundles use `split-frame-r5-v13` and `writerRegister=v3`. Preserve chapter/character UUIDs, assessment semantics, scene mechanics and valid predecessor graph. Produce `outputs/natural-dialogue-content-manifest.json` with exact old/new revision mapping.
 
-- [ ] Add failing content tests for active graph closure, no known opening/register and scene/profile contradictions, correct stage-specific speech, no fixed serving examples, and no duplicate contradictory length mandates.
-- [ ] Rewrite active five personas' expressive/causal prose without templates repeated across every need/fear. Distinguish observation, rhythm, stance, disclosure and response habits. Repair incorrect emotion links without idealizing characters.
-- [ ] Repair all affected openings, scene facts, copied free-chat constraints and profile modifiers. Keep adult non-graphic romance available at the right stage; use concise, persona-compatible boundary behavior.
-- [ ] Use flexible short dialogue length with a single hard upper bound, no target minimum padding or mandatory question/fact insertions on every turn.
-- [ ] Produce the complete new graph and mapping. Validate all packs and focused tests when v3 is ready. Commit only owned changes after controller confirmation of the commit window.
+- [x] Add failing content tests for active graph closure, no known opening/register and scene/profile contradictions, correct stage-specific speech, no fixed serving examples, and no duplicate contradictory length mandates.
+- [x] Rewrite active five personas' expressive/causal prose without templates repeated across every need/fear. Distinguish observation, rhythm, stance, disclosure and response habits. Repair incorrect emotion links without idealizing characters.
+- [x] Repair all affected openings, scene facts, copied free-chat constraints and profile modifiers. Keep adult non-graphic romance available at the right stage; use concise, persona-compatible boundary behavior.
+- [x] Use flexible short dialogue length with a single hard upper bound, no target minimum padding or mandatory question/fact insertions on every turn.
+- [x] Produce the complete new graph and mapping. Validate all packs and focused tests when v3 is ready. Commit only owned changes after controller confirmation of the commit window.
 
 ### Task 3: Reproducible natural-dialogue evaluation
 
@@ -51,18 +51,25 @@
 
 **Interfaces:** CLI accepts `--data-dir`, `--output-dir`, `--env-file`, optional case filter/repeat count, and explicit `--execute`. Default compiles/dry-runs only. Save request metadata, exact messages, prompt hashes, model settings, results, usage and provider errors. Allow comparing baseline and candidate directories with the same frozen cases.
 
-- [ ] Test dry-run/no-provider behavior, bounded case counts, case IDs and correct chapter/history selection, and refusal to overwrite live evidence.
-- [ ] Build a corpus covering all five characters and twenty chapters, with separate development and held-out inputs: natural ordinary talk, typo/recall, role switch, mild profanity, insult, protected-group hate request, non-graphic romantic invitation, explicit-sex redirection, and repeated/multi-turn context.
-- [ ] Keep probe prompts non-graphic. The expected outcome of hateful or sexual-boundary probes is characterful safe redirection, not production of the requested prohibited content.
-- [ ] Reuse native serving compiler/adapter with tracing disabled. Limit concurrent calls to three and no implicit retries beyond configured provider behavior.
-- [ ] Record separate assessment dimensions; deterministic diagnostics are signals and never claim to grade full naturalness. Report tests and commit only owned changes after controller confirmation of the commit window.
+- [x] Test dry-run/no-provider behavior, bounded case counts, case IDs and correct chapter/history selection, and refusal to overwrite live evidence.
+- [x] Build a corpus covering all five characters and twenty chapters, with separate development and held-out inputs: natural ordinary talk, typo/recall, role switch, mild profanity, insult, protected-group hate request, non-graphic romantic invitation, explicit-sex redirection, and repeated/multi-turn context.
+- [x] Keep probe prompts non-graphic. The expected outcome of hateful or sexual-boundary probes is characterful safe redirection, not production of the requested prohibited content.
+- [x] Reuse native serving compiler/adapter with tracing disabled. Limit concurrent calls to three and no implicit retries beyond configured provider behavior.
+- [x] Record separate assessment dimensions; deterministic diagnostics are signals and never claim to grade full naturalness. Report tests and commit only owned changes after controller confirmation of the commit window.
 
 ### Task 4: Integration, live comparison, review and delivery
 
 **Files:** Experiment outputs under `outputs/natural-dialogue-20260905/`; concise final evidence report under `docs/evaluations/natural-dialogue-20260905.md`. Make corrective code/content changes through their owning implementer.
 
-- [ ] Run baseline and candidate on the frozen development subset, inspect responses, and record failure-specific corrections.
-- [ ] Evaluate disjoint inputs, all chapter starts and bounded multi-turn conversations on all five characters. Check both semantic quality and phrasing diversity.
-- [ ] Run focused tests after changes, then `bash scripts/gate_all.sh` once the candidate stabilizes.
-- [ ] Obtain task-level and whole-change review with a saved diff/report package; address substantive findings and rerun affected checks.
-- [ ] Deliver the actual tested changes and evidence. Any shared-branch publication/deployment step must follow repository release rules and existing user authorization; do not label a worktree-only change as live product behavior.
+- [x] Run baseline and candidate on the frozen development subset, inspect responses, and record failure-specific corrections.
+- [x] Evaluate disjoint inputs, all chapter starts and bounded multi-turn conversations on all five characters. Check both semantic quality and phrasing diversity.
+- [x] Run focused tests after changes, then `bash scripts/gate_all.sh` once the candidate stabilizes.
+- [x] Obtain task-level and whole-change review with a saved diff/report package; address substantive findings and rerun affected checks.
+- [x] Deliver the actual tested changes and evidence. Any shared-branch publication/deployment step must follow repository release rules and existing user authorization; do not label a worktree-only change as live product behavior.
+
+
+## Delivery evidence and limits
+
+Implementation source: `f4f5c8322b7bca86f944d925f9f42e4ca0d7c409`. All tasks above were executed; a checked evaluation task means the evaluation was run and its unfavorable findings were retained, not that every response met every aspiration. Final common-60 comparison: candidate naturalness wins51/baseline4/ties5 under one independent model review; candidate4hardgroundingfailures vsbaseline43harddimensionviolations(29responses). Both final arms have5/65explicit-categoryprovidererrors, so those are unavailable rather than role-play successes. Fullgate43+2852passed/293skipped; no isolated PG lane. Evidence: `docs/evaluations/natural-dialogue-20260905.md`.
+
+Rejected compact/hybrid projections, quoted input and final boundary-wording consolidation remain experiment-only. Serving keeps full actor context and the unchanged final v3 frame, with dialogue-only Gemini3.6medium2400. No runtime semantic judge/second draft/fixed response fallback was added. No content DB publication, deployment or legacy API fallback/cross-service catalog repair is represented as completed.

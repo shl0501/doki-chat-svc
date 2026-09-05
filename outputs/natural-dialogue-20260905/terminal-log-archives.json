@@ -1,0 +1,16 @@
+{
+  "files": [
+    {
+      "rawPath": "gate-r2-followup.log",
+      "xzPath": "gate-r2-followup.log.xz",
+      "sha256": "d370734181bb2e677c3ef2e9a647cc1abdf50e3b98c00e85cbe90c35d478162f",
+      "xzSha256": "3cdfcb60c3c4af2674f60e55bd619f3818c5bddf11a99366323f1c457dbb9b6c"
+    },
+    {
+      "rawPath": "integration-47-baseline.log",
+      "xzPath": "integration-47-baseline.log.xz",
+      "sha256": "d9644fe26c7c5c7442bbee7cbb986c9bbecdc01fc7410e2efd1bd9cd90c8e331",
+      "xzSha256": "cd5a9300bf227fe6c2ed1bd0307200ba9701663b00396dd17f1d0e4efa1c0673"
+    }
+  ]
+}

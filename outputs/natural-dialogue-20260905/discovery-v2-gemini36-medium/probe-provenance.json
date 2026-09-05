@@ -1,0 +1,43 @@
+{
+  "classification": "development-discovery-after-heldout-review",
+  "sourceDataDir": "/Users/johnhuh619/projects/relationship-quest-chat/.worktrees/rp-natural-dialogue/data",
+  "sourceModelRevision": "dialogue-gemini-3-8-flash-native-medium-v1",
+  "modelConfig": {
+    "configVersion": "experiment-gemini-3-6-flash-native-medium-v1",
+    "provider": "google-gemini",
+    "endpoint": "generate-content",
+    "baseUrl": null,
+    "apiKeyEnv": "GEMINI_API_KEY",
+    "model": "gemini-3.6-flash",
+    "reasoningEffort": "medium",
+    "temperature": null,
+    "maxOutputTokens": 2400,
+    "timeoutSeconds": 60,
+    "maxRetries": 0,
+    "store": false
+  },
+  "changedTemporaryBundleReferences": [
+    "split_prompt_bundles/han-somin-date-park-r7.json",
+    "split_prompt_bundles/han-somin-date-rehearsal-room-r7.json",
+    "split_prompt_bundles/han-somin-first-meeting-cafe-r8.json",
+    "split_prompt_bundles/han-somin-video-call-r2.json",
+    "split_prompt_bundles/lee-haeun-date-bookstore-r7.json",
+    "split_prompt_bundles/lee-haeun-date-home-r7.json",
+    "split_prompt_bundles/lee-haeun-reunion-cafe-r8.json",
+    "split_prompt_bundles/lee-haeun-video-call-r2.json",
+    "split_prompt_bundles/lee-seoyeon-first-date-exhibition-r7.json",
+    "split_prompt_bundles/lee-seoyeon-first-meeting-cafe-r7.json",
+    "split_prompt_bundles/lee-seoyeon-some-date-yajang-r7.json",
+    "split_prompt_bundles/lee-seoyeon-video-call-r2.json",
+    "split_prompt_bundles/park-sera-date-hotel-cafe-r10.json",
+    "split_prompt_bundles/park-sera-date-hotel-lounge-r10.json",
+    "split_prompt_bundles/park-sera-first-meeting-club-r10.json",
+    "split_prompt_bundles/park-sera-video-call-r2.json",
+    "split_prompt_bundles/seo-jian-date-walk-home-r8.json",
+    "split_prompt_bundles/seo-jian-study-library-r8.json",
+    "split_prompt_bundles/seo-jian-video-call-r2.json",
+    "split_prompt_bundles/seo-jian-walk-campus-street-r8.json"
+  ],
+  "corpusSha256": "9123302b8cc080b6b64d0e8fe4f04267bd9150b9c737400ae18b8b6029ee8cbb",
+  "method": "Temporary full data copy; only dialogue model references/config differ. Actual generated continuations recompile with this arm's outputs."
+}

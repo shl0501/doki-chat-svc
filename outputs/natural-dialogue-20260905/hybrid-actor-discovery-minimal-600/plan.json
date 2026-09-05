@@ -1,0 +1,23 @@
+{
+  "calls": 8,
+  "execute": true,
+  "sourceRequests": "/Users/johnhuh619/projects/relationship-quest-chat/.worktrees/rp-natural-dialogue/outputs/natural-dialogue-20260905/hybrid-actor-ablation-r3/development-discovery-requests.jsonl",
+  "concurrency": 3,
+  "tracing": false,
+  "database": false,
+  "tts": false,
+  "config": {
+    "configVersion": "experiment-gemini-3.6-flash-native-minimal-600-v1",
+    "provider": "google-gemini",
+    "endpoint": "generate-content",
+    "baseUrl": null,
+    "apiKeyEnv": "GEMINI_API_KEY",
+    "model": "gemini-3.6-flash",
+    "reasoningEffort": "minimal",
+    "temperature": null,
+    "maxOutputTokens": 600,
+    "timeoutSeconds": 60,
+    "maxRetries": 0,
+    "store": false
+  }
+}
