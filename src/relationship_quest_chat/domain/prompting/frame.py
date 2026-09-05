@@ -43,7 +43,9 @@ _WRITER_FIELDS = frozenset(
     }
 )
 _WRITER_FIELDS_V2 = _WRITER_FIELDS | {"openingTurnBlock"}
-_WRITER_OPTIONAL_V2 = frozenset({"currentHistoryStatusBlocks"})
+_WRITER_OPTIONAL_V2 = frozenset(
+    {"currentHistoryStatusBlocks", "currentResponsePriority"}
+)
 _CURRENT_HISTORY_STATUS_KEYS = frozenset({"EMPTY", "PRESENT"})
 _ACCEPTANCE_FIELDS = frozenset({"author", "service", "output"})
 _CONTEXT_FIELDS = frozenset({"pastToCurrentRules"})
@@ -255,6 +257,7 @@ class WriterFrame:
     normal_turn_block: str
     opening_turn_block: str | None
     current_history_status_blocks: Mapping[str, str] | None = None
+    current_response_priority: str | None = None
 
     def current_history_status_block(self, *, has_history: bool) -> str | None:
         if self.current_history_status_blocks is None:
@@ -516,6 +519,11 @@ def parse_prompt_frame(key: str, payload: dict[str, Any], digest: str) -> Prompt
                     for status in sorted(_CURRENT_HISTORY_STATUS_KEYS)
                 }
                 if current_history_status_blocks is not None
+                else None
+            ),
+            current_response_priority=(
+                field(writer, "currentResponsePriority", "writer.currentResponsePriority")
+                if "currentResponsePriority" in writer
                 else None
             ),
         ),

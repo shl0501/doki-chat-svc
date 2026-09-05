@@ -142,3 +142,31 @@ The official served-wire freezer changed exactly 15 active `dialogue` hashes. As
 Result: `74 passed in 0.39s`.
 
 This is a focused prompt-contract fix based on development failures. The tests establish placement, path isolation, and wire reproducibility; they do not establish universal provider-response quality. No provider call was made in this follow-up.
+
+
+### Custom-turn coverage correction
+
+Integration review found that `bundle.dialogue.turnBlock` replaces `frame.writer.normalTurnBlock`. The first priority implementation therefore covered the 15 regular chapter dialogue wires but omitted the five free-chat dialogue wires that carry a custom turn block.
+
+The correction introduces optional prompt-frame-v2 field `writer.currentResponsePriority`. Older frames parse it as absent (`None`). The v13 frame moves the same priority prose out of `normalTurnBlock` into this field, and only the v3 normal-dialogue compiler appends it after the effective turn block (frame default or bundle override) and before the final active speech-level reminder. The existing v13 default dialogue bytes remain identical; the custom video-call turn content is preserved and now receives the shared priority. Opening and final compilation do not read this field, and v1/v2 assembly remains unchanged.
+
+TDD red evidence:
+
+- A prompt-frame-v2 parser test rejected `currentResponsePriority` as an unknown writer field.
+- The active free-chat dialogue contract contained `[FREE_CHAT_TURN]` but omitted `[CURRENT_RESPONSE_PRIORITY]`.
+
+Fresh verification:
+
+```text
+.venv/bin/pytest -q tests/test_actor_dialogue_prompting.py tests/test_prompt_frame.py tests/test_free_chat_prompt.py tests/test_free_chat_bundle.py
+```
+
+Result: `60 passed in 0.50s` before the final legacy-absence assertion was added.
+
+```text
+.venv/bin/pytest -q tests/test_actor_dialogue_prompting.py tests/test_modular_split_prompting.py tests/test_session_opening_prompt.py tests/test_prompt_frame.py tests/test_character_context_frame.py tests/test_split_prompt_bundle_pairing.py tests/test_free_chat_prompt.py tests/test_free_chat_bundle.py tests/test_split_prompting.py tests/test_split_generation.py tests/test_gemini_native_adapter.py tests/test_served_wire_snapshot.py
+```
+
+Result: `186 passed in 0.77s`.
+
+The official freezer changed exactly the five previously uncovered free-chat `dialogue` hashes; the 15 regular v3 dialogue hashes frozen in the preceding commit remained byte-identical. A second freezer run was stable at fixture SHA-256 `4adf2af7bc8cb6470ca645ea7b3858ab7d92231e16f9d2b9466fbc4b1d36dd8f`. No provider call was made, and this coverage correction makes no universal quality claim.

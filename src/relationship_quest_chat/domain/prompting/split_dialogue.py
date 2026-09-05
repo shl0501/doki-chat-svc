@@ -68,6 +68,9 @@ def compile_dialogue_prompt(
     )
     writer = frame.writer
     if writer_register == "v3":
+        current_turn = dialogue_turn_block(frame=frame, bundle=bundle, persona=persona)
+        if writer.current_response_priority is not None:
+            current_turn += "\n" + writer.current_response_priority
         messages = (
             actor_system_message(
                 frame=frame,
@@ -83,7 +86,7 @@ def compile_dialogue_prompt(
                         frame,
                         schema_version=bundle.dialogue.response_schema_version,
                     ),
-                    dialogue_turn_block(frame=frame, bundle=bundle, persona=persona),
+                    current_turn,
                 ),
             ),
             *actor_dialogue_evidence_messages(context=context, history=prompt_input.history),

@@ -91,12 +91,15 @@ def test_free_chat_dialogue_uses_bundle_turn_block_and_selected_background() -> 
     )
     text = _text(compiled)
     assert "[FREE_CHAT_TURN]" in text
+    assert "[CURRENT_RESPONSE_PRIORITY]" in text
     assert "[NORMAL_DIALOGUE_TURN]" not in text
     assert "[LOOP_DECISION_LADDER]" in text
     assert "클럽" in text
     assert "라운지에서 화면 너머로" not in text
     assert text.count(f"[ARCHIVED_DIALOGUE_START: {PARK_SERA_VIDEO_CALL_UID}]") == 1
     assert "relationship_stage_at_start=DATING" in text
+    assert text.index("[FREE_CHAT_TURN]") < text.index("[CURRENT_RESPONSE_PRIORITY]")
+    assert text.index("[CURRENT_RESPONSE_PRIORITY]") < text.index("[ACTIVE_SPEECH_LEVEL:")
 
 
 def test_free_chat_opening_uses_bundle_opening_block() -> None:
