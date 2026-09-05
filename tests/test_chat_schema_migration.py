@@ -165,13 +165,16 @@ def test_postgres_accepts_abandoned_and_rejects_aborted(pg_clean) -> None:
         )
         conn.execute(
             sa.text(
+                # 소유자는 run 이 직접 든다(0004).
                 "INSERT INTO runtime.chapter_runs "
-                "(id, playthrough_id, content_release_id, chapter_uid) "
-                "VALUES ('run_abandoned_status', 'playthrough-status', :release_id, "
-                ":chapter_uid)"
+                "(id, playthrough_id, user_id, character_uid, content_release_id, "
+                "chapter_uid) "
+                "VALUES ('run_abandoned_status', 'playthrough-status', 'user', "
+                ":owner_character_uid, :release_id, :chapter_uid)"
             ),
             {
                 "chapter_uid": UUID("21111111-1111-4111-8111-111111111111"),
+                "owner_character_uid": UUID("11111111-1111-4111-8111-111111111111"),
                 "release_id": release_id,
             },
         )

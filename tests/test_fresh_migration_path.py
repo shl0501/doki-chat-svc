@@ -307,17 +307,18 @@ def test_snapshot_membership_foreign_keys_reject_mixed_release_versions(
         )
         conn.execute(
             sa.text(
+                # 소유자는 run 이 직접 든다(0004).
                 "INSERT INTO runtime.chapter_runs "
-                "(id, playthrough_id, content_release_id, chapter_uid, status, "
-                "completed_at) VALUES "
-                "('run-valid', 'playthrough', 'release-one', :chapter_uid, "
-                "'COMPLETED', now()), "
-                "('run-mixed-character', 'playthrough', 'release-one', :chapter_uid, "
-                "'COMPLETED', now()), "
-                "('run-mixed-chapter', 'playthrough', 'release-one', :chapter_uid, "
-                "'ACTIVE', NULL)"
+                "(id, playthrough_id, user_id, character_uid, content_release_id, "
+                "chapter_uid, status, completed_at) VALUES "
+                "('run-valid', 'playthrough', 'user', :owner_character_uid, "
+                "'release-one', :chapter_uid, 'COMPLETED', now()), "
+                "('run-mixed-character', 'playthrough', 'user', :owner_character_uid, "
+                "'release-one', :chapter_uid, 'COMPLETED', now()), "
+                "('run-mixed-chapter', 'playthrough', 'user', :owner_character_uid, "
+                "'release-one', :chapter_uid, 'ACTIVE', NULL)"
             ),
-            {"chapter_uid": chapter_uid},
+            {"chapter_uid": chapter_uid, "owner_character_uid": character_uid},
         )
         conn.execute(
             sa.text(
@@ -445,13 +446,18 @@ def test_ordered_terminal_delivery_migration_normalizes_legacy_rows_and_downgrad
     )
 
     config = Config(str(_REPO_ROOT / "alembic.ini"))
-    command.upgrade(config, "0002_free_chat")
+    # 리포지토리는 언제나 **head 스키마**를 기술한다. 0004 가 run 에 소유자 컬럼을
+    # 더한 뒤로는 0002 에서 쓸 수 없으므로, head 에서 행을 만들고 0002 로 내려가
+    # legacy 상태를 심은 다음 다시 올린다. 검증 대상(0003 의 정규화 백필)은 그대로다.
+    command.upgrade(config, "0004_run_owner_columns")
     repository = postgres_contract_repository(fresh_database)
     event_ids: dict[str, int] = {}
     for legacy_status in ("retryable", "permanent", "running"):
         run_id = f"migration-{legacy_status}"
         _created(repository, run_id, user_id=f"user-{legacy_status}")
         event_ids[legacy_status] = _enqueue_output(repository, run_id, legacy_status)
+
+    command.downgrade(config, "0002_free_chat")
 
     jobs = schema.terminal_delivery_jobs
     with fresh_database.begin() as conn:

@@ -657,8 +657,10 @@ class PostgresChapterRunRepository:
     ) -> tuple[PersistedRun, ...]:
         with self._engine.begin() as conn:
             headers = conn.execute(
+                # 소유자는 run 이 직접 들고 있다(0004). playthrough 로 거르면 header 쿼리에
+                # 없는 표를 참조해 **교차 조인**이 된다 — SAWarning 이 그걸 알려 줬다.
                 self._header_query()
-                .where(schema.quest_playthroughs.c.user_id == user_id)
+                .where(schema.chapter_runs.c.user_id == user_id)
                 .where(schema.chapter_runs.c.playthrough_id == playthrough_id)
                 .order_by(schema.chapter_runs.c.started_at, schema.chapter_runs.c.id)
             ).all()
