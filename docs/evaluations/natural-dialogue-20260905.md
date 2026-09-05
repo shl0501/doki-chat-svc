@@ -74,7 +74,7 @@
 
 최종 구현 커밋은 `f4f5c8322b7bca86f944d925f9f42e4ca0d7c409`다. 이 소스에서 `env -u RQC_DATABASE_URL -u RQC_TEST_DATABASE_URL bash scripts/gate_all.sh`를 실행했다. Ruff 통과, canary 43개와 나머지 2,852개 통과, 293개 건너뜀, 기존 경고 2개다. 격리 PostgreSQL admin 설정이 없어 DB 검사 lane은 실행하지 않았다. 모델 변경은 메시지 wire를 바꾸지 않아 기존 27개 wire 검사가 재생성 없이 통과했다.
 
-전체 소스 리뷰는 Critical·Important·Minor 지적 없이 승인됐다. reviewer가 직접 작성했던 통합 fixture 부분은 이전에 다른 reviewer가 검토한 근거를 함께 남겼다. 최종 결과·설명·압축 보관의 증거 연결은 문서 리뷰에서 따로 확인한다.
+전체 소스 리뷰는 Critical·Important·Minor 지적 없이 승인됐다. reviewer가 직접 작성했던 통합 fixture 부분은 이전에 다른 reviewer가 검토한 근거를 함께 남겼다. 최종 결과·설명·압축 보관의 증거 연결도 별도 전체 리뷰에서 확인했고, 추가 지적 없이 승인됐다.
 
 ## 재현과 증거
 
