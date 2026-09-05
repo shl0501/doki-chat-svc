@@ -44,6 +44,7 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     StaleAssessmentClaim,
     UnknownRun,
 )
+from tests.content_contracts import ACTIVE_CHARACTER_UIDS, DATA
 from tests.support.content_artifacts import materialize_repository_contract_content
 from tests.support.proposals import impact
 from tests.test_split_serde import (
@@ -66,24 +67,32 @@ _CHAPTER_UIDS = {
     "WANG_FIRST_MEETING_NIGHT_STORE": OTHER_CHAPTER_UID,
 }
 
-class _ReleaseBoundRepository:
-    """Bind contract-test runs to the release published in this test database."""
 
-    def __init__(self, inner, release_id: str) -> None:
+class _ReleaseBoundRepository:
+    """Bind each test run to the exact release that contains its character."""
+
+    def __init__(self, inner, release_id: str, active_release_id: str) -> None:
         self._inner = inner
+        # Contract-suite assertions intentionally inspect this historical synthetic release.
         self._release_id = release_id
+        self._active_release_id = active_release_id
 
     def __getattr__(self, name: str):
         return getattr(self._inner, name)
 
     def create_run(self, new_run: NewRun, *, initial_snapshot) -> None:
+        release_id = (
+            self._active_release_id
+            if new_run.character_uid in ACTIVE_CHARACTER_UIDS
+            else self._release_id
+        )
         self._inner.create_run(
             replace(
                 new_run,
                 content=self._inner.content_repository.run_content(
                     character_uid=new_run.character_uid,
                     chapter_uid=new_run.chapter_uid,
-                    release_id=self._release_id,
+                    release_id=release_id,
                 ),
             ),
             initial_snapshot=initial_snapshot,
@@ -104,10 +113,12 @@ def postgres_contract_repository(engine):
 
     with TemporaryDirectory(prefix="rqc-repository-contract-content-") as temporary:
         fixture_data = materialize_repository_contract_content(Path(temporary))
-        report = publish(data_dir=fixture_data, engine=engine)
+        fixture_report = publish(data_dir=fixture_data, engine=engine)
+    active_report = publish(data_dir=DATA, engine=engine)
     return _ReleaseBoundRepository(
         PostgresChapterRunRepository(engine),
-        report.release_id,
+        fixture_report.release_id,
+        active_report.release_id,
     )
 
 
