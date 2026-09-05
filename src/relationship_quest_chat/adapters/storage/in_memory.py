@@ -408,9 +408,19 @@ class InMemoryChapterRunRepository:
                 raise ChapterRepositoryError(
                     f"quest session cannot host a free chat: {session.status}"
                 )
-            for open_id, run in self._runs.items():
-                if run.quest_session_id == new_run.quest_session_id and run.status in OPEN_STATUSES:
-                    raise OpenRunExists(f"quest session still has an open run: {open_id}")
+            # 열린 run 은 **사용자×캐릭터당 하나**다(0004). 예전 범위는 playthrough 당
+            # 하나였는데, 그러면 완주한 playthrough 의 통화와 새 playthrough 의 게이트 run 이
+            # 동시에 열릴 수 있었다. postgres 의 `uq_chapter_runs_open` 과 같은 범위여야 한다.
+            for run in self._runs.values():
+                if (
+                    run.user_id == new_run.user_id
+                    and run.character_uid == new_run.character_uid
+                    and run.status in OPEN_STATUSES
+                ):
+                    raise OpenRunExists(
+                        "this owner already has an open run for "
+                        f"{new_run.character_uid}"
+                    )
 
             rows = snapshot_to_rows(initial_snapshot)
             now = datetime.fromtimestamp(self._clock(), tz=UTC)

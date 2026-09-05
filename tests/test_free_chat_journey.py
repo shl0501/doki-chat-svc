@@ -206,10 +206,13 @@ def test_third_chapter_pass_still_completes_the_playthrough_and_names_no_next_ch
 
 
 def test_starting_a_replay_hangs_up_the_open_call() -> None:
-    """새 플레이스루를 시작하면 열려 있던 통화가 먼저 끊긴다.
+    """다시 시작하면 열려 있던 통화가 먼저 끊긴다.
 
-    통화의 열린 run 가드는 playthrough 단위라, 완주한 playthrough의 통화는 ch1
-    재시작을 막지 않는다 — 아무도 닫지 않으면 그 통화는 영원히 ACTIVE로 남는다.
+    아무도 닫지 않으면 그 통화는 영원히 ACTIVE 로 남아 여정에 유령으로 걸린다.
+
+    열린 run 은 이제 **사용자×캐릭터당 하나**이므로(migration 0004), 재시작한 게이트 run 이
+    열려 있는 동안에는 통화를 못 연다 — 그래서 다음 통화를 걸기 전에 그 run 을 접는다.
+    예전에는 둘이 다른 playthrough 에 있어 동시에 열릴 수 있었다.
     """
 
     store = free_chat_store()
@@ -226,6 +229,11 @@ def test_starting_a_replay_hangs_up_the_open_call() -> None:
     )
     assert replay["runId"] != call["runId"]
     assert store.get(call["runId"], user_id=U)["chapter"]["status"] == "COMPLETED"
+
+    # 열린 게이트 run 이 통화를 막는다 — 이유를 정확히 말한다.
+    with pytest.raises(PermissionError, match="another chapter session"):
+        _call(store, "blocked")
+    store.abandon(replay["runId"], user_id=U)
 
     # 끊긴 통화의 전사는 그대로 계보에 들어간다 — 다음 통화가 이어받는다.
     next_call = _call(store, "call2", turns=1)

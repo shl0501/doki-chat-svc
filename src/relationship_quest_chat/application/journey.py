@@ -355,14 +355,16 @@ class JourneyService:
         except ValueError as exc:
             raise BadRequest(str(exc)) from exc
 
-        for run in self._handle._repository.list_playthrough_runs(
-            playthrough_id=quest_session_id, user_id=user_id
+        # 열린 run 은 **사용자×캐릭터당 하나**다(0004) — 통화가 사는 playthrough 안만 봐서는
+        # 부족하다. 재도전 중인 게이트 run 이 다른 계보에 있어도 저장소가 막으므로, 여기서
+        # 먼저 보고 정확한 이유를 말해야 한다(안 그러면 "통화가 이미 열렸다"로 잘못 나간다).
+        for run in self._handle._repository.list_runs(
+            user_id=user_id, character_uid=character_uid
         ):
             if run.snapshot.status not in OPEN_STATUSES:
                 continue
             if run.snapshot.contract.gate_table is not None:
-                # 완주한 playthrough에 열린 게이트 챕터가 남아 있을 수는 없지만,
-                # 과거 데이터가 어긋났다면 조용히 정산 없이 닫아서는 안 된다.
+                # 게이트 run 은 정산 없이 닫을 수 없다 — 조용히 접지 않고 거절한다.
                 raise ChapterNotAvailable("another chapter session is already in progress")
             close_without_settlement(self._handle, self._handle.sync(run))
 

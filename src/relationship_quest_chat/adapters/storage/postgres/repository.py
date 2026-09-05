@@ -340,6 +340,8 @@ class PostgresChapterRunRepository:
                     sa.insert(schema.chapter_runs).values(
                         id=new_run.run_id,
                         playthrough_id=new_run.quest_session_id,
+                        user_id=new_run.user_id,
+                        character_uid=new_run.character_uid,
                         chapter_uid=new_run.chapter_uid,
                         meeting_context=new_run.meeting_context,
                         voice_set=new_run.voice_set,
@@ -353,8 +355,10 @@ class PostgresChapterRunRepository:
                 )
             except IntegrityError as error:
                 if _constraint_name(error) == OPEN_RUN_CONSTRAINT:
+                    # 범위가 사용자×캐릭터로 바뀌었다(0004) — 메시지도 그 축으로 말한다.
                     raise OpenRunExists(
-                        f"playthrough still has an open run: {new_run.quest_session_id}"
+                        "this owner already has an open run for "
+                        f"{new_run.character_uid}"
                     ) from error
                 raise ChapterRepositoryError(f"run cannot be created: {new_run.run_id}") from error
 
@@ -489,8 +493,8 @@ class PostgresChapterRunRepository:
         with self._engine.begin() as conn:
             headers = conn.execute(
                 self._header_query()
-                .where(schema.quest_playthroughs.c.user_id == user_id)
-                .where(schema.quest_playthroughs.c.character_uid == character_uid)
+                .where(schema.chapter_runs.c.user_id == user_id)
+                .where(schema.chapter_runs.c.character_uid == character_uid)
                 .order_by(schema.chapter_runs.c.started_at, schema.chapter_runs.c.id)
             ).all()
             return tuple(self._persisted(conn, header) for header in headers)
@@ -2170,15 +2174,11 @@ class PostgresChapterRunRepository:
         job; the payload's `attempt` is the generation attempt the event closes.
         """
 
+        # 전달 레인 키인 소유자는 run 이 직접 들고 있다(0004) — 조인이 필요 없다.
         user_id = conn.execute(
-            sa.select(schema.quest_playthroughs.c.user_id)
-            .select_from(
-                schema.chapter_runs.join(
-                    schema.quest_playthroughs,
-                    schema.quest_playthroughs.c.id == schema.chapter_runs.c.playthrough_id,
-                )
+            sa.select(schema.chapter_runs.c.user_id).where(
+                schema.chapter_runs.c.id == row["run_id"]
             )
-            .where(schema.chapter_runs.c.id == row["run_id"])
         ).scalar_one()
         payload = event["payload"]
         attempt = payload.get("attempt")
@@ -2725,11 +2725,13 @@ class PostgresChapterRunRepository:
     def _header_query() -> sa.Select:
         runs = schema.chapter_runs
         snapshots = schema.run_content_snapshots
+        # 소유자는 run 이 직접 들고 있다(0004) — playthrough 조인이 아니다. in-memory
+        # 어댑터가 원래 그 모양이었고, playthrough 은퇴를 위해 이쪽을 맞췄다.
         return sa.select(
             runs.c.id.label("run_id"),
-            schema.quest_playthroughs.c.user_id,
+            runs.c.user_id,
             runs.c.playthrough_id.label("quest_session_id"),
-            schema.quest_playthroughs.c.character_uid,
+            runs.c.character_uid,
             runs.c.chapter_uid,
             runs.c.meeting_context,
             runs.c.voice_set,
@@ -2747,12 +2749,7 @@ class PostgresChapterRunRepository:
             runs.c.opening_dialogue,
             runs.c.started_at,
             runs.c.completed_at,
-        ).select_from(
-            runs.join(
-                schema.quest_playthroughs,
-                schema.quest_playthroughs.c.id == runs.c.playthrough_id,
-            ).join(snapshots, snapshots.c.run_id == runs.c.id)
-        )
+        ).select_from(runs.join(snapshots, snapshots.c.run_id == runs.c.id))
 
     def _header(self, conn: sa.Connection, run_id: str, *, user_id: str | None = None):
         header = conn.execute(

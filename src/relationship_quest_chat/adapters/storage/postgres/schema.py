@@ -101,6 +101,10 @@ chapter_runs = sa.Table(
         sa.Text,
         nullable=False,
     ),
+    # 소유자는 run 이 직접 들고 있다(0004). 예전에는 playthrough 조인으로만 알았고, 그래서
+    # in-memory 어댑터와 구조가 갈라져 있었다. playthrough 은퇴의 선행 작업이다.
+    sa.Column("user_id", sa.Text, nullable=False),
+    sa.Column("character_uid", sa.Uuid(as_uuid=True), nullable=False),
     sa.Column("content_release_id", sa.Text, nullable=False),
     sa.Column("chapter_uid", sa.Uuid(as_uuid=True), nullable=False),
     # 챕터 1 전용(소개팅/우연). 그 외 NULL
@@ -147,10 +151,15 @@ chapter_runs = sa.Table(
     ),
     sa.UniqueConstraint("id", "content_release_id", name="uq_chapter_runs_id_release"),
     sa.Index("idx_chapter_runs_playthrough", "playthrough_id", sa.text("started_at DESC")),
-    # 한 계보에 비종결 run은 하나만
+    sa.Index(
+        "idx_chapter_runs_owner", "user_id", "character_uid", sa.text("started_at DESC")
+    ),
+    # 열린 run 은 사용자×캐릭터당 하나(0004). 옛 범위는 playthrough 당 하나였는데, 그러면
+    # 완주한 playthrough 의 통화와 새 playthrough 의 게이트 run 이 동시에 열릴 수 있었다.
     sa.Index(
         "uq_chapter_runs_open",
-        "playthrough_id",
+        "user_id",
+        "character_uid",
         unique=True,
         postgresql_where=sa.text("status IN ('ACTIVE','RESOLVING')"),
     ),
