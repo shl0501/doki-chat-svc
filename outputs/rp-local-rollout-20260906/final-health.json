@@ -1,0 +1,59 @@
+{
+  "checkedAt": "2026-09-05T16:19:12.550132+00:00",
+  "services": [
+    {
+      "name": "/dokilabs-clean-chat-api-1",
+      "containerId": "49fd8c9ec5497c723246b8292c47c1557365263cb870011430e8975277e9d23b",
+      "imageId": "sha256:65e771ee1c738ff56fcdf575537aaac47194938d3b359e9f5ea4e9e344a2e7c4",
+      "state": "running",
+      "health": "healthy",
+      "sourceCommit": "2e724ace5b4e1312b471f3c9a5f82482b74b4194"
+    },
+    {
+      "name": "/dokilabs-clean-chat-worker-1",
+      "containerId": "400990af8d992b43c705e9d2e9ff045a9e483e54e2ed458003428875d3831a1f",
+      "imageId": "sha256:65e771ee1c738ff56fcdf575537aaac47194938d3b359e9f5ea4e9e344a2e7c4",
+      "state": "running",
+      "health": "healthy",
+      "sourceCommit": "2e724ace5b4e1312b471f3c9a5f82482b74b4194"
+    },
+    {
+      "name": "/dokilabs-clean-chat-terminal-delivery-worker-1",
+      "containerId": "a50b0034dca07dd38997672b56a45a1f6633b686320aec93fd5c4bc351908845",
+      "imageId": "sha256:65e771ee1c738ff56fcdf575537aaac47194938d3b359e9f5ea4e9e344a2e7c4",
+      "state": "running",
+      "health": "healthy",
+      "sourceCommit": "2e724ace5b4e1312b471f3c9a5f82482b74b4194"
+    },
+    {
+      "name": "/dokilabs-clean-api-1",
+      "containerId": "622858cb7b2172607a69e9f8137052de967c249da446016eb434cefd8e44373e",
+      "imageId": "sha256:fceeaf7bfbe283b5f72ba3a32e669c3b07a064473f0fbc05407507f3fc6e2c70",
+      "state": "running",
+      "health": "healthy",
+      "sourceCommit": null
+    },
+    {
+      "name": "/dokilabs-clean-web-1",
+      "containerId": "dd859eb08155acc681854146bf742d83a5e4cf147f2567d422988cfcedbed75c",
+      "imageId": "sha256:e67514e5d0f6c46656005e1b693b2ec9d52e80b641307de684d4a015ba7a4eaf",
+      "state": "running",
+      "health": "healthy",
+      "sourceCommit": null
+    }
+  ],
+  "http": [
+    {
+      "url": "http://127.0.0.1:8010/ready",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:8000/health",
+      "status": 200
+    },
+    {
+      "url": "http://127.0.0.1:5173",
+      "status": 200
+    }
+  ]
+}

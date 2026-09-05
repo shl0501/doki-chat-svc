@@ -1,0 +1,331 @@
+{
+  "releaseId": "release-dfa5527f7be947c08c7e0f6032b3614d",
+  "sourceCommit": "ad9f442c59506558ed2afd281d8711944093e4f6",
+  "catalogs": [
+    {
+      "characterUid": "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
+      "characterSlug": "lee-seoyeon",
+      "name": "이서연",
+      "tagline": "차분하게 속도를 맞추는 편집 디자이너",
+      "displayOrder": 1,
+      "chapters": [
+        {
+          "chapterUid": "74d2ca6b-83b0-4cc4-94c2-5d61e0962166",
+          "chapterSlug": "lee-seoyeon-first-meeting-cafe",
+          "chapterRevision": "lee-seoyeon-first-meeting-cafe-v10",
+          "number": 1,
+          "title": "친해지기",
+          "goal": "대화 속도와 취향을 확인하며 서로를 알아 간다",
+          "turnLimit": 10,
+          "entryStage": "STRANGER",
+          "kernelReady": true,
+          "mode": "CHAPTER",
+          "backgrounds": []
+        },
+        {
+          "chapterUid": "4b0be885-922a-406c-9f66-31a048155c93",
+          "chapterSlug": "lee-seoyeon-first-date-exhibition",
+          "chapterRevision": "lee-seoyeon-first-date-exhibition-v10",
+          "number": 2,
+          "title": "썸타기",
+          "goal": "해석의 차이를 존중하며 상호 호감을 확인한다",
+          "turnLimit": 10,
+          "entryStage": "ACQUAINTANCE",
+          "kernelReady": true,
+          "mode": "CHAPTER",
+          "backgrounds": []
+        },
+        {
+          "chapterUid": "d0a2c19d-3ea5-4d37-9f7a-0fcea8a37ac5",
+          "chapterSlug": "lee-seoyeon-some-date-yajang",
+          "chapterRevision": "lee-seoyeon-some-date-yajang-v10",
+          "number": 3,
+          "title": "고백하기",
+          "goal": "정돈되지 않은 일상을 나누고 서연의 속도를 존중하며 관계를 확정한다",
+          "turnLimit": 10,
+          "entryStage": "FLIRTING",
+          "kernelReady": true,
+          "mode": "CHAPTER",
+          "backgrounds": []
+        },
+        {
+          "chapterUid": "0a7c5ad6-a7a4-42aa-b1a7-f582ee0d6afa",
+          "chapterSlug": "lee-seoyeon-video-call",
+          "chapterRevision": "lee-seoyeon-video-call-v2",
+          "number": 4,
+          "title": "영상통화",
+          "goal": "연인이 된 뒤 배경을 골라 이서연과 자유롭게 통화한다",
+          "turnLimit": null,
+          "entryStage": "DATING",
+          "kernelReady": true,
+          "mode": "FREE_CHAT",
+          "backgrounds": [
+            "CAFE",
+            "EXHIBITION",
+            "YAJANG"
+          ]
+        }
+      ]
+    },
+    {
+      "characterUid": "481c1c0e-d1c8-46c1-bd9c-823660c1e39a",
+      "characterSlug": "lee-haeun",
+      "name": "이하은",
+      "tagline": "기억을 오래 간직하는 독립서점 직원",
+      "displayOrder": 2,
+      "chapters": [
+        {
+          "chapterUid": "4a0d2292-c644-42ad-852f-97a892854fdd",
+          "chapterSlug": "lee-haeun-reunion-cafe",
+          "chapterRevision": "lee-haeun-reunion-cafe-v11",
+          "number": 1,
+          "title": "친해지기",
+          "goal": "우연히 다시 만난 자리에서 과거와 현재의 근황을 나눈다",
+          "turnLimit": 10,
+          "entryStage": "STRANGER",
+          "kernelReady": true,
+          "mode": "CHAPTER",
+          "backgrounds": []
+        },
+        {
+          "chapterUid": "6eb9ae63-edb9-474f-98ce-53157c52098c",
+          "chapterSlug": "lee-haeun-date-bookstore",
+          "chapterRevision": "lee-haeun-date-bookstore-v10",
+          "number": 2,
+          "title": "썸타기",
+          "goal": "함께한 기억과 지금의 취향을 구분하며 상호 호감을 확인한다",
+          "turnLimit": 10,
+          "entryStage": "ACQUAINTANCE",
+          "kernelReady": true,
+          "mode": "CHAPTER",
+          "backgrounds": []
+        },
+        {
+          "chapterUid": "d6d0bf24-001e-4b74-9990-a1307f684c57",
+          "chapterSlug": "lee-haeun-date-home",
+          "chapterRevision": "lee-haeun-date-home-v10",
+          "number": 3,
+          "title": "고백하기",
+          "goal": "하루를 함께 보낸 뒤 지금의 선택을 새로 물으며 관계를 확정한다",
+          "turnLimit": 10,
+          "entryStage": "FLIRTING",
+          "kernelReady": true,
+          "mode": "CHAPTER",
+          "backgrounds": []
+        },
+        {
+          "chapterUid": "ca9ccf9d-bdf1-428c-b010-9bf2728c06ba",
+          "chapterSlug": "lee-haeun-video-call",
+          "chapterRevision": "lee-haeun-video-call-v2",
+          "number": 4,
+          "title": "영상통화",
+          "goal": "연인이 된 뒤 배경을 골라 이하은과 자유롭게 통화한다",
+          "turnLimit": null,
+          "entryStage": "DATING",
+          "kernelReady": true,
+          "mode": "FREE_CHAT",
+          "backgrounds": [
+            "BOOKSTORE",
+            "CAFE",
+            "HOME"
+          ]
+        }
+      ]
+    },
+    {
+      "characterUid": "b505a441-2f48-4616-9c87-d6a16589d7b5",
+      "characterSlug": "han-somin",
+      "name": "한소민",
+      "tagline": "표현이 크고 밝은 인디 밴드 키보디스트",
+      "displayOrder": 3,
+      "chapters": [
+        {
+          "chapterUid": "495aea8d-fd46-474b-a1b3-62d718020e03",
+          "chapterSlug": "han-somin-first-meeting-cafe",
+          "chapterRevision": "han-somin-first-meeting-cafe-v11",
+          "number": 1,
+          "title": "친해지기",
+          "goal": "처음 만난 자리에서 솔직한 호감과 서로의 표현 방식을 확인한다",
+          "turnLimit": 10,
+          "entryStage": "STRANGER",
+          "kernelReady": true,
+          "mode": "CHAPTER",
+          "backgrounds": []
+        },
+        {
+          "chapterUid": "e9558ae6-4120-4e5c-a683-9d578d428cf6",
+          "chapterSlug": "han-somin-date-park",
+          "chapterRevision": "han-somin-date-park-v10",
+          "number": 2,
+          "title": "썸타기",
+          "goal": "서로 다른 감정 표현 방식을 경험하며 상호 호감을 확인한다",
+          "turnLimit": 10,
+          "entryStage": "ACQUAINTANCE",
+          "kernelReady": true,
+          "mode": "CHAPTER",
+          "backgrounds": []
+        },
+        {
+          "chapterUid": "75a6e87b-601b-4a5b-90bc-4dd8e71dd9d1",
+          "chapterSlug": "han-somin-date-rehearsal-room",
+          "chapterRevision": "han-somin-date-rehearsal-room-v10",
+          "number": 3,
+          "title": "고백하기",
+          "goal": "공연 준비와 실수까지 함께 나누며 구체적인 행동으로 관계를 확정한다",
+          "turnLimit": 10,
+          "entryStage": "FLIRTING",
+          "kernelReady": true,
+          "mode": "CHAPTER",
+          "backgrounds": []
+        },
+        {
+          "chapterUid": "754c4f04-d557-4b10-a025-9550766b57e7",
+          "chapterSlug": "han-somin-video-call",
+          "chapterRevision": "han-somin-video-call-v2",
+          "number": 4,
+          "title": "영상통화",
+          "goal": "연인이 된 뒤 배경을 골라 한소민과 자유롭게 통화한다",
+          "turnLimit": null,
+          "entryStage": "DATING",
+          "kernelReady": true,
+          "mode": "FREE_CHAT",
+          "backgrounds": [
+            "CAFE",
+            "PARK",
+            "REHEARSAL_ROOM"
+          ]
+        }
+      ]
+    },
+    {
+      "characterUid": "79a8a81a-aa02-4a97-b4de-36e37bd923ae",
+      "characterSlug": "park-sera",
+      "name": "박세라",
+      "tagline": "호텔 계열사를 이끌 후계 교육생",
+      "displayOrder": 4,
+      "chapters": [
+        {
+          "chapterUid": "8912e677-4f33-47b5-9cc3-a4a5c4c2a9e9",
+          "chapterSlug": "park-sera-first-meeting-club",
+          "chapterRevision": "park-sera-first-meeting-club-v13",
+          "number": 1,
+          "title": "친해지기",
+          "goal": "처음 만난 자리에서 주눅 들지 않고 다시 만날 여지를 만든다",
+          "turnLimit": 10,
+          "entryStage": "STRANGER",
+          "kernelReady": true,
+          "mode": "CHAPTER",
+          "backgrounds": []
+        },
+        {
+          "chapterUid": "e91b589c-5f3a-47eb-a5f7-1cb27fc5ffe1",
+          "chapterSlug": "park-sera-date-hotel-cafe",
+          "chapterRevision": "park-sera-date-hotel-cafe-v13",
+          "number": 2,
+          "title": "썸타기",
+          "goal": "특별 대우와 선택권을 분리하며 상호 호감을 확인한다",
+          "turnLimit": 10,
+          "entryStage": "ACQUAINTANCE",
+          "kernelReady": true,
+          "mode": "CHAPTER",
+          "backgrounds": []
+        },
+        {
+          "chapterUid": "63d777c8-a83c-430f-b58b-8dd2911e3c4a",
+          "chapterSlug": "park-sera-date-hotel-lounge",
+          "chapterRevision": "park-sera-date-hotel-lounge-v13",
+          "number": 3,
+          "title": "고백하기",
+          "goal": "공개된 자리의 체면과 마음을 함께 마주하며 통제 조건 없이 관계를 확정한다",
+          "turnLimit": 10,
+          "entryStage": "FLIRTING",
+          "kernelReady": true,
+          "mode": "CHAPTER",
+          "backgrounds": []
+        },
+        {
+          "chapterUid": "a7c0f1e2-5d3b-4c9e-9f21-7b6e2d4c8a10",
+          "chapterSlug": "park-sera-video-call",
+          "chapterRevision": "park-sera-video-call-v2",
+          "number": 4,
+          "title": "영상통화",
+          "goal": "연인이 된 뒤 배경을 골라 세라와 자유롭게 통화한다",
+          "turnLimit": null,
+          "entryStage": "DATING",
+          "kernelReady": true,
+          "mode": "FREE_CHAT",
+          "backgrounds": [
+            "CLUB",
+            "HOTEL_CAFE",
+            "HOTEL_LOUNGE"
+          ]
+        }
+      ]
+    },
+    {
+      "characterUid": "d52fae6c-e439-4b47-beb7-8c00485be58f",
+      "characterSlug": "seo-jian",
+      "name": "서지안",
+      "tagline": "계획을 빈틈없이 세우는 문헌정보학과 4학년",
+      "displayOrder": 5,
+      "chapters": [
+        {
+          "chapterUid": "d999f04d-58ec-47d5-863f-551d92f977b2",
+          "chapterSlug": "seo-jian-study-library",
+          "chapterRevision": "seo-jian-study-library-v11",
+          "number": 1,
+          "title": "친해지기",
+          "goal": "함께 공부하는 자리에서 서로를 개인으로 알아 갈 여지를 만든다",
+          "turnLimit": 10,
+          "entryStage": "STRANGER",
+          "kernelReady": true,
+          "mode": "CHAPTER",
+          "backgrounds": []
+        },
+        {
+          "chapterUid": "a680cd90-ccf9-4e4e-9001-be0b2a9c95b3",
+          "chapterSlug": "seo-jian-walk-campus-street",
+          "chapterRevision": "seo-jian-walk-campus-street-v11",
+          "number": 2,
+          "title": "썸타기",
+          "goal": "공부 밖의 사적인 이야기를 나누며 서로의 호감을 확인한다",
+          "turnLimit": 10,
+          "entryStage": "ACQUAINTANCE",
+          "kernelReady": true,
+          "mode": "CHAPTER",
+          "backgrounds": []
+        },
+        {
+          "chapterUid": "290a798c-aa11-4d8b-815f-a69594e25f01",
+          "chapterSlug": "seo-jian-date-walk-home",
+          "chapterRevision": "seo-jian-date-walk-home-v11",
+          "number": 3,
+          "title": "고백하기",
+          "goal": "실수와 불안을 자기비난 대신 구체적인 책임으로 나누며 관계를 확정한다",
+          "turnLimit": 10,
+          "entryStage": "FLIRTING",
+          "kernelReady": true,
+          "mode": "CHAPTER",
+          "backgrounds": []
+        },
+        {
+          "chapterUid": "9780c8c6-9beb-4ed8-af13-1bc067105012",
+          "chapterSlug": "seo-jian-video-call",
+          "chapterRevision": "seo-jian-video-call-v2",
+          "number": 4,
+          "title": "영상통화",
+          "goal": "연인이 된 뒤 배경을 골라 서지안과 자유롭게 통화한다",
+          "turnLimit": null,
+          "entryStage": "DATING",
+          "kernelReady": true,
+          "mode": "FREE_CHAT",
+          "backgrounds": [
+            "CAMPUS_STREET",
+            "LIBRARY",
+            "WALK_HOME"
+          ]
+        }
+      ]
+    }
+  ]
+}

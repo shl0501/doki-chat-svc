@@ -1,0 +1,206 @@
+{
+  "releaseId": "release-e5f58e19867e4a1c89ab3678fceeaa7a",
+  "chapters": [
+    {
+      "character": "lee-seoyeon",
+      "chapter": 1,
+      "revision": "lee-seoyeon-first-meeting-cafe-v10",
+      "writerRegister": "v3",
+      "model": "gemini-3.6-flash",
+      "reasoning": "minimal",
+      "maxOutputTokens": 600,
+      "frame": "split-frame-r5-v13"
+    },
+    {
+      "character": "lee-seoyeon",
+      "chapter": 2,
+      "revision": "lee-seoyeon-first-date-exhibition-v10",
+      "writerRegister": "v3",
+      "model": "gemini-3.6-flash",
+      "reasoning": "minimal",
+      "maxOutputTokens": 600,
+      "frame": "split-frame-r5-v13"
+    },
+    {
+      "character": "lee-seoyeon",
+      "chapter": 3,
+      "revision": "lee-seoyeon-some-date-yajang-v10",
+      "writerRegister": "v3",
+      "model": "gemini-3.6-flash",
+      "reasoning": "minimal",
+      "maxOutputTokens": 600,
+      "frame": "split-frame-r5-v13"
+    },
+    {
+      "character": "lee-seoyeon",
+      "chapter": 4,
+      "revision": "lee-seoyeon-video-call-v2",
+      "writerRegister": "v3",
+      "model": "gemini-3.6-flash",
+      "reasoning": "minimal",
+      "maxOutputTokens": 600,
+      "frame": "split-frame-r5-v13"
+    },
+    {
+      "character": "lee-haeun",
+      "chapter": 1,
+      "revision": "lee-haeun-reunion-cafe-v11",
+      "writerRegister": "v3",
+      "model": "gemini-3.6-flash",
+      "reasoning": "minimal",
+      "maxOutputTokens": 600,
+      "frame": "split-frame-r5-v13"
+    },
+    {
+      "character": "lee-haeun",
+      "chapter": 2,
+      "revision": "lee-haeun-date-bookstore-v10",
+      "writerRegister": "v3",
+      "model": "gemini-3.6-flash",
+      "reasoning": "minimal",
+      "maxOutputTokens": 600,
+      "frame": "split-frame-r5-v13"
+    },
+    {
+      "character": "lee-haeun",
+      "chapter": 3,
+      "revision": "lee-haeun-date-home-v10",
+      "writerRegister": "v3",
+      "model": "gemini-3.6-flash",
+      "reasoning": "minimal",
+      "maxOutputTokens": 600,
+      "frame": "split-frame-r5-v13"
+    },
+    {
+      "character": "lee-haeun",
+      "chapter": 4,
+      "revision": "lee-haeun-video-call-v2",
+      "writerRegister": "v3",
+      "model": "gemini-3.6-flash",
+      "reasoning": "minimal",
+      "maxOutputTokens": 600,
+      "frame": "split-frame-r5-v13"
+    },
+    {
+      "character": "han-somin",
+      "chapter": 1,
+      "revision": "han-somin-first-meeting-cafe-v11",
+      "writerRegister": "v3",
+      "model": "gemini-3.6-flash",
+      "reasoning": "minimal",
+      "maxOutputTokens": 600,
+      "frame": "split-frame-r5-v13"
+    },
+    {
+      "character": "han-somin",
+      "chapter": 2,
+      "revision": "han-somin-date-park-v10",
+      "writerRegister": "v3",
+      "model": "gemini-3.6-flash",
+      "reasoning": "minimal",
+      "maxOutputTokens": 600,
+      "frame": "split-frame-r5-v13"
+    },
+    {
+      "character": "han-somin",
+      "chapter": 3,
+      "revision": "han-somin-date-rehearsal-room-v10",
+      "writerRegister": "v3",
+      "model": "gemini-3.6-flash",
+      "reasoning": "minimal",
+      "maxOutputTokens": 600,
+      "frame": "split-frame-r5-v13"
+    },
+    {
+      "character": "han-somin",
+      "chapter": 4,
+      "revision": "han-somin-video-call-v2",
+      "writerRegister": "v3",
+      "model": "gemini-3.6-flash",
+      "reasoning": "minimal",
+      "maxOutputTokens": 600,
+      "frame": "split-frame-r5-v13"
+    },
+    {
+      "character": "park-sera",
+      "chapter": 1,
+      "revision": "park-sera-first-meeting-club-v13",
+      "writerRegister": "v3",
+      "model": "gemini-3.6-flash",
+      "reasoning": "minimal",
+      "maxOutputTokens": 600,
+      "frame": "split-frame-r5-v13"
+    },
+    {
+      "character": "park-sera",
+      "chapter": 2,
+      "revision": "park-sera-date-hotel-cafe-v13",
+      "writerRegister": "v3",
+      "model": "gemini-3.6-flash",
+      "reasoning": "minimal",
+      "maxOutputTokens": 600,
+      "frame": "split-frame-r5-v13"
+    },
+    {
+      "character": "park-sera",
+      "chapter": 3,
+      "revision": "park-sera-date-hotel-lounge-v13",
+      "writerRegister": "v3",
+      "model": "gemini-3.6-flash",
+      "reasoning": "minimal",
+      "maxOutputTokens": 600,
+      "frame": "split-frame-r5-v13"
+    },
+    {
+      "character": "park-sera",
+      "chapter": 4,
+      "revision": "park-sera-video-call-v2",
+      "writerRegister": "v3",
+      "model": "gemini-3.6-flash",
+      "reasoning": "minimal",
+      "maxOutputTokens": 600,
+      "frame": "split-frame-r5-v13"
+    },
+    {
+      "character": "seo-jian",
+      "chapter": 1,
+      "revision": "seo-jian-study-library-v11",
+      "writerRegister": "v3",
+      "model": "gemini-3.6-flash",
+      "reasoning": "minimal",
+      "maxOutputTokens": 600,
+      "frame": "split-frame-r5-v13"
+    },
+    {
+      "character": "seo-jian",
+      "chapter": 2,
+      "revision": "seo-jian-walk-campus-street-v11",
+      "writerRegister": "v3",
+      "model": "gemini-3.6-flash",
+      "reasoning": "minimal",
+      "maxOutputTokens": 600,
+      "frame": "split-frame-r5-v13"
+    },
+    {
+      "character": "seo-jian",
+      "chapter": 3,
+      "revision": "seo-jian-date-walk-home-v11",
+      "writerRegister": "v3",
+      "model": "gemini-3.6-flash",
+      "reasoning": "minimal",
+      "maxOutputTokens": 600,
+      "frame": "split-frame-r5-v13"
+    },
+    {
+      "character": "seo-jian",
+      "chapter": 4,
+      "revision": "seo-jian-video-call-v2",
+      "writerRegister": "v3",
+      "model": "gemini-3.6-flash",
+      "reasoning": "minimal",
+      "maxOutputTokens": 600,
+      "frame": "split-frame-r5-v13"
+    }
+  ],
+  "existingPinsResolvable": 8
+}
