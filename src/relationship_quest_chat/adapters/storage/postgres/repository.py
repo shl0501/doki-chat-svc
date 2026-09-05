@@ -410,6 +410,20 @@ class PostgresChapterRunRepository:
                 f"run content is not an exact release selection: {new_run.run_id}"
             )
 
+    def load_run(self, run_id: str, *, user_id: str | None = None) -> PersistedRun:
+        with self._engine.begin() as conn:
+            # Assessment projection updates the aggregate and public cursor in one
+            # transaction. Taking a shared aggregate-row lock prevents a multi-query
+            # rehydrate from observing the new cursor with the old aggregate (or the
+            # reverse) while that transaction commits.
+            conn.execute(
+                sa.select(schema.chapter_run_aggregate.c.run_id)
+                .where(schema.chapter_run_aggregate.c.run_id == run_id)
+                .with_for_update(read=True)
+            ).one_or_none()
+            header = self._header(conn, run_id, user_id=user_id)
+            return self._persisted(conn, header)
+
     def list_runs(self, *, user_id: str, character_uid: UUID) -> tuple[PersistedRun, ...]:
         _require_uuid(character_uid, "character_uid")
         with self._engine.begin() as conn:

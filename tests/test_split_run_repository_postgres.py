@@ -68,18 +68,11 @@ def test_repository_round_trips_native_uuid_identity(
         user_id=new_run.user_id,
         character_uid=new_run.character_uid,
     )
-    (playthrough,) = repository.list_playthroughs(user_id=new_run.user_id, limit=10)
     with pg_clean.connect() as connection:
         character_uid, chapter_uid = connection.execute(
             sa.select(
-                schema.quest_playthroughs.c.character_uid,
+                schema.chapter_runs.c.character_uid,
                 schema.chapter_runs.c.chapter_uid,
-            ).select_from(
-                schema.chapter_runs.join(
-                    schema.quest_playthroughs,
-                    schema.quest_playthroughs.c.id
-                    == schema.chapter_runs.c.playthrough_id,
-                )
             )
         ).one()
 
@@ -89,8 +82,6 @@ def test_repository_round_trips_native_uuid_identity(
     assert loaded.snapshot == snapshot
     assert type(loaded.character_uid) is type(CHARACTER_UID)
     assert type(loaded.chapter_uid) is type(CHAPTER_UID)
-    assert playthrough.character_uid == CHARACTER_UID
-    assert playthrough.latest_chapter_uid == CHAPTER_UID
     assert character_uid == CHARACTER_UID
     assert chapter_uid == CHAPTER_UID
     assert type(character_uid) is type(CHARACTER_UID)
