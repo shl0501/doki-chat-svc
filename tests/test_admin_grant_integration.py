@@ -4,7 +4,7 @@ import uuid
 
 import pytest
 import sqlalchemy as sa
-from psycopg import sql
+from psycopg import errors, sql
 
 from relationship_quest_chat.adapters.http.admin_main import bootstrap_admin
 from relationship_quest_chat.adapters.storage.postgres.admin_repository import (
@@ -37,6 +37,48 @@ def _execute_identifier_statement(engine: sa.Engine, statement: sql.Composed) ->
         raw.close()
 
 
+def _assert_insufficient_privilege(engine: sa.Engine, statement: str) -> None:
+    with engine.connect() as connection:
+        with pytest.raises(sa.exc.ProgrammingError) as raised:
+            connection.execute(sa.text(statement))
+        assert isinstance(raised.value.orig, errors.InsufficientPrivilege)
+
+
+def _grant_probe(
+    engine: sa.Engine,
+    *,
+    privilege: str,
+    object_name: str,
+    role: str,
+) -> None:
+    _execute_identifier_statement(
+        engine,
+        sql.SQL("GRANT {} ON {} TO {}").format(
+            sql.SQL(privilege),
+            sql.SQL(object_name),
+            sql.Identifier(role),
+        ),
+    )
+
+
+def _grant_default_probe(
+    engine: sa.Engine,
+    *,
+    schema: str,
+    privilege: str,
+    role: str | None,
+) -> None:
+    grantee: sql.Identifier | sql.SQL = sql.SQL("PUBLIC") if role is None else sql.Identifier(role)
+    _execute_identifier_statement(
+        engine,
+        sql.SQL("ALTER DEFAULT PRIVILEGES IN SCHEMA {} GRANT {} ON TABLES TO {}").format(
+            sql.Identifier(schema),
+            sql.SQL(privilege),
+            grantee,
+        ),
+    )
+
+
 def test_real_admin_grant_is_repeatable_and_covers_existing_and_future_objects(
     pg_admin_clean: sa.Engine,
 ) -> None:
@@ -47,9 +89,10 @@ def test_real_admin_grant_is_repeatable_and_covers_existing_and_future_objects(
     runtime_role = f"{ROLE_PREFIX}runtime_{token}"
     content_role = f"{ROLE_PREFIX}content_{token}"
     admin_role = f"{ROLE_PREFIX}admin_{token}"
+    outsider_role = f"{ROLE_PREFIX}outsider_{token}"
     role_urls = {
         role: owner_url.set(username=role, password=ROLE_PASSWORD)
-        for role in (runtime_role, content_role, admin_role)
+        for role in (runtime_role, content_role, admin_role, outsider_role)
     }
     for role in role_urls:
         _execute_identifier_statement(
@@ -59,7 +102,7 @@ def test_real_admin_grant_is_repeatable_and_covers_existing_and_future_objects(
                 sql.Literal(ROLE_PASSWORD),
             ),
         )
-    admin_engine: sa.Engine | None = None
+    application_engines: dict[str, sa.Engine] = {}
     repository: PostgresAdminRepository | None = None
     try:
         invalid_environment = {
@@ -81,6 +124,64 @@ def test_real_admin_grant_is_repeatable_and_covers_existing_and_future_objects(
                 is False
             )
 
+        # Seed the exact legacy cross-schema grants this command must remove. A
+        # grant-only implementation would leave these mutations usable forever.
+        _grant_probe(
+            pg_admin_clean,
+            privilege="UPDATE",
+            object_name="content.content_release_head",
+            role=runtime_role,
+        )
+        for role in (content_role, admin_role):
+            _grant_probe(
+                pg_admin_clean,
+                privilege="DELETE",
+                object_name="runtime.chapter_runs",
+                role=role,
+            )
+        _grant_probe(
+            pg_admin_clean,
+            privilege="UPDATE",
+            object_name="content.content_release_head",
+            role=admin_role,
+        )
+        with pg_admin_clean.begin() as connection:
+            connection.execute(sa.text("GRANT USAGE ON SCHEMA content, runtime TO PUBLIC"))
+            connection.execute(
+                sa.text("GRANT SELECT ON ALL TABLES IN SCHEMA content, runtime TO PUBLIC")
+            )
+        _grant_default_probe(
+            pg_admin_clean,
+            schema="content",
+            privilege="UPDATE",
+            role=runtime_role,
+        )
+        _grant_default_probe(
+            pg_admin_clean,
+            schema="runtime",
+            privilege="DELETE",
+            role=content_role,
+        )
+        _grant_default_probe(
+            pg_admin_clean,
+            schema="runtime",
+            privilege="DELETE",
+            role=admin_role,
+        )
+        _grant_default_probe(
+            pg_admin_clean,
+            schema="content",
+            privilege="UPDATE",
+            role=admin_role,
+        )
+        for schema in ("admin", "content", "runtime"):
+            _grant_default_probe(
+                pg_admin_clean,
+                schema=schema,
+                privilege="SELECT",
+                role=None,
+            )
+
         settings = AdminGrantSettings.from_env(
             {
                 "RQC_DATABASE_URL": role_urls[runtime_role].render_as_string(hide_password=False),
@@ -98,14 +199,16 @@ def test_real_admin_grant_is_repeatable_and_covers_existing_and_future_objects(
         second = grant_admin_privileges(settings)
 
         assert first == second
-        assert first.statement_count == 5
+        assert first.statement_count > 5
         with pg_admin_clean.begin() as connection:
-            connection.execute(
-                sa.text(
-                    "CREATE TABLE admin.admin_grant_probe "
-                    "(id BIGSERIAL PRIMARY KEY, value TEXT NOT NULL)"
+            for schema in ("admin", "content", "runtime"):
+                connection.execute(
+                    sa.text(
+                        f"CREATE TABLE {schema}.privilege_future_probe "
+                        "(id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, "
+                        "value TEXT NOT NULL)"
+                    )
                 )
-            )
 
         with pg_admin_clean.connect() as connection:
             for role in (runtime_role, content_role):
@@ -116,23 +219,137 @@ def test_real_admin_grant_is_repeatable_and_covers_existing_and_future_objects(
                     ).scalar_one()
                     is False
                 )
+            assert (
+                connection.execute(
+                    sa.text("SELECT has_database_privilege(:role, current_database(), 'CONNECT')"),
+                    {"role": outsider_role},
+                ).scalar_one()
+                is False
+            )
+            for schema in ("admin", "content", "runtime", "public"):
+                assert (
+                    connection.execute(
+                        sa.text("SELECT has_schema_privilege(:role, :schema, 'USAGE')"),
+                        {"role": outsider_role, "schema": schema},
+                    ).scalar_one()
+                    is False
+                )
+            for table in (
+                "admin.privilege_future_probe",
+                "content.privilege_future_probe",
+                "runtime.privilege_future_probe",
+            ):
+                assert (
+                    connection.execute(
+                        sa.text("SELECT has_table_privilege(:role, :table, 'SELECT')"),
+                        {"role": outsider_role, "table": table},
+                    ).scalar_one()
+                    is False
+                )
 
-        admin_engine = sa.create_engine(role_urls[admin_role])
+        application_engines = {
+            role: sa.create_engine(role_urls[role])
+            for role in (runtime_role, content_role, admin_role)
+        }
+        runtime_engine = application_engines[runtime_role]
+        content_engine = application_engines[content_role]
+        admin_engine = application_engines[admin_role]
+
+        with runtime_engine.begin() as connection:
+            assert (
+                connection.execute(
+                    sa.text("SELECT count(*) FROM content.content_release_head")
+                ).scalar_one()
+                >= 0
+            )
+            identifier = connection.execute(
+                sa.text(
+                    "INSERT INTO runtime.privilege_future_probe (value) "
+                    "VALUES ('runtime-default-grant') RETURNING id"
+                )
+            ).scalar_one()
+            assert identifier == 1
+            connection.execute(sa.text("DELETE FROM runtime.chapter_runs WHERE FALSE"))
+
+        with content_engine.begin() as connection:
+            identifier = connection.execute(
+                sa.text(
+                    "INSERT INTO content.privilege_future_probe (value) "
+                    "VALUES ('content-default-grant') RETURNING id"
+                )
+            ).scalar_one()
+            assert identifier == 1
+            connection.execute(
+                sa.text(
+                    "UPDATE content.content_release_head SET release_id = release_id WHERE FALSE"
+                )
+            )
+
+        with runtime_engine.connect() as connection:
+            assert (
+                connection.execute(
+                    sa.text("SELECT value FROM content.privilege_future_probe WHERE id = 1")
+                ).scalar_one()
+                == "content-default-grant"
+            )
+
         with admin_engine.begin() as connection:
             identifier = connection.execute(
                 sa.text(
-                    "INSERT INTO admin.admin_grant_probe (value) "
+                    "INSERT INTO admin.privilege_future_probe (value) "
                     "VALUES ('future-default-grant') RETURNING id"
                 )
             ).scalar_one()
             assert identifier == 1
             assert (
                 connection.execute(
-                    sa.text("SELECT value FROM admin.admin_grant_probe WHERE id = :id"),
+                    sa.text("SELECT value FROM admin.privilege_future_probe WHERE id = :id"),
                     {"id": identifier},
                 ).scalar_one()
                 == "future-default-grant"
             )
+            connection.execute(sa.text("DELETE FROM admin.audit_events WHERE FALSE"))
+
+        _assert_insufficient_privilege(
+            runtime_engine,
+            "UPDATE content.content_release_head SET release_id = release_id",
+        )
+        _assert_insufficient_privilege(
+            runtime_engine,
+            "UPDATE content.privilege_future_probe SET value = value",
+        )
+        _assert_insufficient_privilege(runtime_engine, "DELETE FROM admin.audit_events")
+        _assert_insufficient_privilege(content_engine, "DELETE FROM runtime.chapter_runs")
+        _assert_insufficient_privilege(
+            content_engine,
+            "DELETE FROM runtime.privilege_future_probe",
+        )
+        _assert_insufficient_privilege(content_engine, "DELETE FROM admin.audit_events")
+        _assert_insufficient_privilege(admin_engine, "DELETE FROM runtime.chapter_runs")
+        _assert_insufficient_privilege(
+            admin_engine,
+            "DELETE FROM runtime.privilege_future_probe",
+        )
+        _assert_insufficient_privilege(
+            admin_engine,
+            "UPDATE content.content_release_head SET release_id = release_id",
+        )
+        _assert_insufficient_privilege(
+            admin_engine,
+            "UPDATE content.privilege_future_probe SET value = value",
+        )
+        _assert_insufficient_privilege(
+            runtime_engine,
+            "CREATE TABLE runtime.runtime_must_not_create (id INTEGER)",
+        )
+        _assert_insufficient_privilege(
+            content_engine,
+            "CREATE TABLE content.content_must_not_create (id INTEGER)",
+        )
+        _assert_insufficient_privilege(
+            admin_engine,
+            "CREATE TABLE admin.admin_must_not_create (id INTEGER)",
+        )
 
         repository = PostgresAdminRepository(admin_engine)
         bootstrap_admin(repository, owner_id="grant-owner")
@@ -149,10 +366,11 @@ def test_real_admin_grant_is_repeatable_and_covers_existing_and_future_objects(
     finally:
         if repository is not None:
             repository.dispose()
-        if admin_engine is not None:
-            admin_engine.dispose()
+        for engine in application_engines.values():
+            engine.dispose()
         with pg_admin_clean.begin() as connection:
-            connection.execute(sa.text("DROP TABLE IF EXISTS admin.admin_grant_probe"))
+            for schema in ("admin", "content", "runtime"):
+                connection.execute(sa.text(f"DROP TABLE IF EXISTS {schema}.privilege_future_probe"))
         for role in reversed(tuple(role_urls)):
             for statement in (
                 sql.SQL("DROP OWNED BY {} CASCADE").format(sql.Identifier(role)),

@@ -34,7 +34,7 @@ from relationship_quest_chat.admin.postgres_database import (
 )
 
 SYSTEM_DATABASES = frozenset({"postgres", "template0", "template1"})
-EXPECTED_MIGRATION_REVISION = "0003_ordered_terminal_delivery"
+EXPECTED_MIGRATION_REVISION = "0004_authoring_workspace"
 
 RUNTIME_SCHEMA = "runtime"
 CONTENT_SCHEMA = "content"
@@ -137,6 +137,20 @@ class CanaryResetSettings:
             content.url.username,
         }:
             raise CanaryResetError("RQC_ADMIN_DATABASE_URL must use a dedicated PostgreSQL role")
+        if (
+            len(
+                {
+                    target.url.username,
+                    migration.url.username,
+                    content.url.username,
+                    control_plane.url.username,
+                }
+            )
+            != 4
+        ):
+            raise CanaryResetError(
+                "runtime, migration, content, and Admin DSNs must use distinct PostgreSQL roles"
+            )
         return cls(
             admin=admin,
             target=target,
@@ -184,7 +198,12 @@ def admin_privilege_statements(*, owner: str, admin_role: str) -> tuple[sql.Comp
 
 
 def privilege_statements(
-    *, owner: str, runtime_role: str, content_role: str, admin_role: str
+    *,
+    database: str,
+    owner: str,
+    runtime_role: str,
+    content_role: str,
+    admin_role: str,
 ) -> tuple[sql.Composed, ...]:
     """Compose the least-privilege grants the recreated database needs.
 
@@ -195,6 +214,7 @@ def privilege_statements(
     """
 
     for label, role in (
+        ("database", database),
         ("owner", owner),
         ("runtime role", runtime_role),
         ("content role", content_role),
@@ -203,9 +223,11 @@ def privilege_statements(
         if not role or not role.strip():
             raise ValueError(f"{label} must be a non-empty PostgreSQL role name")
 
+    database_id = sql.Identifier(database)
     owner_id = sql.Identifier(owner)
     runtime_id = sql.Identifier(runtime_role)
     content_id = sql.Identifier(content_role)
+    admin_id = sql.Identifier(admin_role)
     runtime_schema = sql.Identifier(RUNTIME_SCHEMA)
     content_schema = sql.Identifier(CONTENT_SCHEMA)
     public_schema = sql.Identifier(PUBLIC_SCHEMA)
@@ -237,7 +259,53 @@ def privilege_statements(
             "GRANT USAGE, SELECT ON SEQUENCES TO {}"
         ).format(owner_id, schema, role)
 
+    schemas = (
+        sql.Identifier(ADMIN_SCHEMA),
+        content_schema,
+        runtime_schema,
+        public_schema,
+    )
+    application_roles = (runtime_id, content_id, admin_id)
+
+    def revoke_all(
+        schema: sql.Identifier,
+        role: sql.Identifier | sql.SQL,
+    ) -> tuple[sql.Composed, ...]:
+        return (
+            sql.SQL("REVOKE ALL PRIVILEGES ON SCHEMA {} FROM {}").format(schema, role),
+            sql.SQL("REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA {} FROM {}").format(
+                schema, role
+            ),
+            sql.SQL("REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA {} FROM {}").format(
+                schema, role
+            ),
+            sql.SQL(
+                "ALTER DEFAULT PRIVILEGES FOR ROLE {} IN SCHEMA {} "
+                "REVOKE ALL PRIVILEGES ON TABLES FROM {}"
+            ).format(owner_id, schema, role),
+            sql.SQL(
+                "ALTER DEFAULT PRIVILEGES FOR ROLE {} IN SCHEMA {} "
+                "REVOKE ALL PRIVILEGES ON SEQUENCES FROM {}"
+            ).format(owner_id, schema, role),
+        )
+
     return (
+        # Reset database and object ACLs first so rerunning this stage converges from
+        # legacy broad grants and also removes any lingering grant options.
+        sql.SQL("REVOKE CONNECT ON DATABASE {} FROM PUBLIC").format(database_id),
+        *(statement for schema in schemas for statement in revoke_all(schema, sql.SQL("PUBLIC"))),
+        *(
+            statement
+            for role in application_roles
+            for statement in (
+                sql.SQL("REVOKE CONNECT ON DATABASE {} FROM {}").format(database_id, role),
+                *(item for schema in schemas for item in revoke_all(schema, role)),
+            )
+        ),
+        *(
+            sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(database_id, role)
+            for role in application_roles
+        ),
         # Content publisher: read/write the content schema it maintains.
         grant_schema(content_schema, content_id),
         grant_tables(dml, content_schema, content_id),
@@ -271,6 +339,7 @@ def _grant_privileges(
     """Grant least-privilege access as the migration owner that created the objects."""
 
     statements = privilege_statements(
+        database=settings.target.database,
         owner=settings.owner,
         runtime_role=settings.target.url.username or "",
         content_role=settings.content.url.username or "",

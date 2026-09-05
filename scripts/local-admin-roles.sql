@@ -1,4 +1,6 @@
--- 로컬 전용. 멱등. rqc(기존, 소유자=migration role) + 3개 role 추가.
+-- Local-only role bootstrap. The `rqc` database owner remains the migration role.
+-- On a fresh Compose volume this creates login roles before Alembic runs. The
+-- post-migration grant command reapplies the same policy to created objects.
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'rqc_runtime') THEN
@@ -11,13 +13,136 @@ BEGIN
     CREATE ROLE rqc_admin LOGIN PASSWORD 'rqc-local-only';
   END IF;
 END $$;
+
+ALTER ROLE rqc_runtime NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+ALTER ROLE rqc_content NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+ALTER ROLE rqc_admin NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+
+REVOKE CONNECT ON DATABASE rqc FROM PUBLIC;
+REVOKE CONNECT ON DATABASE rqc FROM rqc_runtime, rqc_content, rqc_admin;
 GRANT CONNECT ON DATABASE rqc TO rqc_runtime, rqc_content, rqc_admin;
--- 세부 테이블 권한은 relationship-quest-admin-grant 가 rqc(owner)로 부여한다.
--- runtime/content 는 기존 로컬 관행대로 넓게 준다(로컬 한정).
-GRANT USAGE ON SCHEMA public TO rqc_runtime, rqc_content, rqc_admin;
-GRANT ALL ON ALL TABLES IN SCHEMA public TO rqc_runtime, rqc_content;
-GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO rqc_runtime, rqc_content;
+
+-- `public` exists during image initialization; close it immediately. Alembic
+-- later creates its version table, which the post-migration grant exposes only
+-- to the runtime role.
+REVOKE ALL PRIVILEGES ON SCHEMA public FROM PUBLIC;
+REVOKE ALL PRIVILEGES ON SCHEMA public FROM rqc_runtime, rqc_content, rqc_admin;
+REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public FROM PUBLIC;
+REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public
+  FROM rqc_runtime, rqc_content, rqc_admin;
+REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public FROM PUBLIC;
+REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public
+  FROM rqc_runtime, rqc_content, rqc_admin;
 ALTER DEFAULT PRIVILEGES FOR ROLE rqc IN SCHEMA public
-  GRANT ALL ON TABLES TO rqc_runtime, rqc_content;
+  REVOKE ALL PRIVILEGES ON TABLES FROM PUBLIC;
 ALTER DEFAULT PRIVILEGES FOR ROLE rqc IN SCHEMA public
-  GRANT ALL ON SEQUENCES TO rqc_runtime, rqc_content;
+  REVOKE ALL PRIVILEGES ON TABLES FROM rqc_runtime, rqc_content, rqc_admin;
+ALTER DEFAULT PRIVILEGES FOR ROLE rqc IN SCHEMA public
+  REVOKE ALL PRIVILEGES ON SEQUENCES FROM PUBLIC;
+ALTER DEFAULT PRIVILEGES FOR ROLE rqc IN SCHEMA public
+  REVOKE ALL PRIVILEGES ON SEQUENCES FROM rqc_runtime, rqc_content, rqc_admin;
+
+-- This block is also safe to rerun manually after migration. Missing schemas on
+-- first init are intentionally skipped; relationship-quest-admin-grant applies
+-- these existing/default ACLs immediately after Alembic creates them.
+DO $$
+DECLARE
+  schema_name text;
+  role_name text;
+BEGIN
+  FOREACH schema_name IN ARRAY ARRAY['admin', 'content', 'runtime'] LOOP
+    IF to_regnamespace(schema_name) IS NULL THEN
+      CONTINUE;
+    END IF;
+
+    EXECUTE format('REVOKE ALL PRIVILEGES ON SCHEMA %I FROM PUBLIC', schema_name);
+    EXECUTE format(
+      'REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA %I FROM PUBLIC',
+      schema_name
+    );
+    EXECUTE format(
+      'REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA %I FROM PUBLIC',
+      schema_name
+    );
+    EXECUTE format(
+      'ALTER DEFAULT PRIVILEGES FOR ROLE rqc IN SCHEMA %I '
+      'REVOKE ALL PRIVILEGES ON TABLES FROM PUBLIC',
+      schema_name
+    );
+    EXECUTE format(
+      'ALTER DEFAULT PRIVILEGES FOR ROLE rqc IN SCHEMA %I '
+      'REVOKE ALL PRIVILEGES ON SEQUENCES FROM PUBLIC',
+      schema_name
+    );
+
+    FOREACH role_name IN ARRAY ARRAY['rqc_admin', 'rqc_content', 'rqc_runtime'] LOOP
+      EXECUTE format(
+        'REVOKE ALL PRIVILEGES ON SCHEMA %I FROM %I',
+        schema_name,
+        role_name
+      );
+      EXECUTE format(
+        'REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA %I FROM %I',
+        schema_name,
+        role_name
+      );
+      EXECUTE format(
+        'REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA %I FROM %I',
+        schema_name,
+        role_name
+      );
+      EXECUTE format(
+        'ALTER DEFAULT PRIVILEGES FOR ROLE rqc IN SCHEMA %I '
+        'REVOKE ALL PRIVILEGES ON TABLES FROM %I',
+        schema_name,
+        role_name
+      );
+      EXECUTE format(
+        'ALTER DEFAULT PRIVILEGES FOR ROLE rqc IN SCHEMA %I '
+        'REVOKE ALL PRIVILEGES ON SEQUENCES FROM %I',
+        schema_name,
+        role_name
+      );
+    END LOOP;
+  END LOOP;
+
+  IF to_regnamespace('admin') IS NOT NULL THEN
+    EXECUTE 'GRANT USAGE ON SCHEMA admin TO rqc_admin';
+    EXECUTE 'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA admin TO rqc_admin';
+    EXECUTE 'GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA admin TO rqc_admin';
+    EXECUTE 'ALTER DEFAULT PRIVILEGES FOR ROLE rqc IN SCHEMA admin '
+      'GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO rqc_admin';
+    EXECUTE 'ALTER DEFAULT PRIVILEGES FOR ROLE rqc IN SCHEMA admin '
+      'GRANT USAGE, SELECT ON SEQUENCES TO rqc_admin';
+  END IF;
+
+  IF to_regnamespace('content') IS NOT NULL THEN
+    EXECUTE 'GRANT USAGE ON SCHEMA content TO rqc_content, rqc_runtime';
+    EXECUTE 'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA content '
+      'TO rqc_content';
+    EXECUTE 'GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA content TO rqc_content';
+    EXECUTE 'GRANT SELECT ON ALL TABLES IN SCHEMA content TO rqc_runtime';
+    EXECUTE 'ALTER DEFAULT PRIVILEGES FOR ROLE rqc IN SCHEMA content '
+      'GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO rqc_content';
+    EXECUTE 'ALTER DEFAULT PRIVILEGES FOR ROLE rqc IN SCHEMA content '
+      'GRANT USAGE, SELECT ON SEQUENCES TO rqc_content';
+    EXECUTE 'ALTER DEFAULT PRIVILEGES FOR ROLE rqc IN SCHEMA content '
+      'GRANT SELECT ON TABLES TO rqc_runtime';
+  END IF;
+
+  IF to_regnamespace('runtime') IS NOT NULL THEN
+    EXECUTE 'GRANT USAGE ON SCHEMA runtime TO rqc_runtime';
+    EXECUTE 'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA runtime '
+      'TO rqc_runtime';
+    EXECUTE 'GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA runtime TO rqc_runtime';
+    EXECUTE 'ALTER DEFAULT PRIVILEGES FOR ROLE rqc IN SCHEMA runtime '
+      'GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO rqc_runtime';
+    EXECUTE 'ALTER DEFAULT PRIVILEGES FOR ROLE rqc IN SCHEMA runtime '
+      'GRANT USAGE, SELECT ON SEQUENCES TO rqc_runtime';
+  END IF;
+
+  EXECUTE 'GRANT USAGE ON SCHEMA public TO rqc_runtime';
+  IF to_regclass('public.alembic_version') IS NOT NULL THEN
+    EXECUTE 'GRANT SELECT ON public.alembic_version TO rqc_runtime';
+  END IF;
+END $$;

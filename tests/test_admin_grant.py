@@ -16,7 +16,10 @@ from relationship_quest_chat.admin.admin_grant import (
     grant_admin_privileges,
     main,
 )
-from relationship_quest_chat.admin.canary_reset import admin_privilege_statements
+from relationship_quest_chat.admin.canary_reset import (
+    admin_privilege_statements,
+    privilege_statements,
+)
 
 BASE_ENV = {
     "RQC_DATABASE_URL": "postgresql+psycopg://runtime-role:runtime-secret@db:5432/chat",
@@ -216,7 +219,15 @@ def test_grant_is_transactional_audited_and_idempotent() -> None:
             database="chat",
             owner_role="migration-owner",
             admin_role="admin-role",
-            statement_count=5,
+            statement_count=len(
+                privilege_statements(
+                    database="chat",
+                    owner="migration-owner",
+                    runtime_role="runtime-role",
+                    content_role="content-role",
+                    admin_role="admin-role",
+                )
+            ),
         )
     )
     assert [endpoint.url.username for endpoint in endpoints] == [
@@ -227,7 +238,18 @@ def test_grant_is_transactional_audited_and_idempotent() -> None:
     assert kinds.count("begin") == 2
     assert kinds.count("commit") == 2
     assert kinds.count("rollback") == 0
-    assert kinds.count("execute") == 12
+    assert kinds.count("execute") == 2 * (first.statement_count + 1)
+    rendered = "\n".join(value for kind, value in connection.events if kind == "execute")
+    assert 'GRANT SELECT ON ALL TABLES IN SCHEMA "content" TO "runtime-role"' in rendered
+    assert (
+        'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA "content" '
+        'TO "content-role"' in rendered
+    )
+    assert (
+        'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA "admin" '
+        'TO "admin-role"' in rendered
+    )
+    assert 'REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA "runtime" FROM "admin-role"' in rendered
 
 
 @pytest.mark.parametrize(
@@ -269,7 +291,15 @@ def test_cli_reports_bounded_structured_audit_without_credentials(
             database="chat",
             owner_role="migration-owner",
             admin_role="admin-role",
-            statement_count=5,
+            statement_count=len(
+                privilege_statements(
+                    database="chat",
+                    owner="migration-owner",
+                    runtime_role="runtime-role",
+                    content_role="content-role",
+                    admin_role="admin-role",
+                )
+            ),
         ),
     )
 
@@ -282,7 +312,15 @@ def test_cli_reports_bounded_structured_audit_without_credentials(
         "database": "chat",
         "event": "admin_privileges_granted",
         "ownerRole": "migration-owner",
-        "statementCount": 5,
+        "statementCount": len(
+            privilege_statements(
+                database="chat",
+                owner="migration-owner",
+                runtime_role="runtime-role",
+                content_role="content-role",
+                admin_role="admin-role",
+            )
+        ),
     }
     assert captured.err == ""
     assert "secret" not in captured.out

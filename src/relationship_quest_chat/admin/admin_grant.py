@@ -11,7 +11,7 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import Any
 
-from relationship_quest_chat.admin.canary_reset import admin_privilege_statements
+from relationship_quest_chat.admin.canary_reset import privilege_statements
 from relationship_quest_chat.admin.database_env import (
     DatabaseEnvError,
     DatabaseRole,
@@ -123,10 +123,13 @@ def grant_admin_privileges(
     *,
     connect_target: AdminConnector = connect_admin,
 ) -> AdminGrantReport:
-    """Grant current and future Admin DML atomically through the migration owner."""
+    """Converge all application roles to the least-privilege deployment policy."""
 
-    statements = admin_privilege_statements(
+    statements = privilege_statements(
+        database=settings.database,
         owner=settings.owner_role,
+        runtime_role=settings.runtime_role,
+        content_role=settings.content_role,
         admin_role=settings.admin_role,
     )
     try:

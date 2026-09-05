@@ -23,12 +23,14 @@ from tests.test_canary_reset import BASE_ENV
 
 
 def _rendered(
+    database: str = "chat",
     owner: str = "migrator",
     runtime: str = "runtime",
     content: str = "publisher",
     admin: str = "control",
 ) -> str:
     statements = privilege_statements(
+        database=database,
         owner=owner,
         runtime_role=runtime,
         content_role=content,
@@ -120,17 +122,64 @@ def test_admin_role_receives_default_privileges_for_future_owner_objects() -> No
     )
 
 
+def test_public_privileges_are_revoked_for_existing_and_future_objects() -> None:
+    rendered = _rendered()
+
+    for schema in ("admin", "content", "runtime"):
+        assert f'REVOKE ALL PRIVILEGES ON SCHEMA "{schema}" FROM PUBLIC' in rendered
+        assert f'REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA "{schema}" FROM PUBLIC' in rendered
+        assert (
+            f'REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA "{schema}" FROM PUBLIC' in rendered
+        )
+        assert (
+            f'ALTER DEFAULT PRIVILEGES FOR ROLE "migrator" IN SCHEMA "{schema}" '
+            "REVOKE ALL PRIVILEGES ON TABLES FROM PUBLIC" in rendered
+        )
+        assert (
+            f'ALTER DEFAULT PRIVILEGES FOR ROLE "migrator" IN SCHEMA "{schema}" '
+            "REVOKE ALL PRIVILEGES ON SEQUENCES FROM PUBLIC" in rendered
+        )
+
+
+def test_database_connect_and_legacy_application_grants_are_reset_before_granting() -> None:
+    rendered = _rendered()
+
+    assert 'REVOKE CONNECT ON DATABASE "chat" FROM PUBLIC' in rendered
+    for role in ("runtime", "publisher", "control"):
+        assert f'GRANT CONNECT ON DATABASE "chat" TO "{role}"' in rendered
+        for schema in ("admin", "content", "runtime", "public"):
+            assert f'REVOKE ALL PRIVILEGES ON SCHEMA "{schema}" FROM "{role}"' in rendered
+            assert (
+                f'REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA "{schema}" '
+                f'FROM "{role}"' in rendered
+            )
+            assert (
+                f'REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA "{schema}" '
+                f'FROM "{role}"' in rendered
+            )
+            assert (
+                f'ALTER DEFAULT PRIVILEGES FOR ROLE "migrator" IN SCHEMA "{schema}" '
+                f'REVOKE ALL PRIVILEGES ON TABLES FROM "{role}"' in rendered
+            )
+            assert (
+                f'ALTER DEFAULT PRIVILEGES FOR ROLE "migrator" IN SCHEMA "{schema}" '
+                f'REVOKE ALL PRIVILEGES ON SEQUENCES FROM "{role}"' in rendered
+            )
+
+
 def test_no_statement_grants_create_or_ownership_to_child_roles() -> None:
     rendered = _rendered()
     assert "CREATE" not in rendered
     assert "OWNER TO" not in rendered
-    assert "ALL PRIVILEGES" not in rendered
+    assert "GRANT ALL PRIVILEGES" not in rendered
     assert "WITH GRANT OPTION" not in rendered
     assert "SUPERUSER" not in rendered
 
 
 def test_every_statement_is_composed_sql_not_a_formatted_string() -> None:
-    statements = privilege_statements(owner="o", runtime_role="r", content_role="c", admin_role="a")
+    statements = privilege_statements(
+        database="d", owner="o", runtime_role="r", content_role="c", admin_role="a"
+    )
     assert statements
     assert all(isinstance(statement, sql.Composed | sql.SQL) for statement in statements)
 
@@ -195,6 +244,7 @@ def test_statements_are_derived_from_validated_endpoint_usernames() -> None:
 
     settings = CanaryResetSettings.from_env(BASE_ENV, confirm_database="chat_canary")
     statements = privilege_statements(
+        database=settings.target.database,
         owner=settings.owner,
         runtime_role=settings.target.url.username or "",
         content_role=settings.content.url.username or "",
@@ -208,11 +258,19 @@ def test_statements_are_derived_from_validated_endpoint_usernames() -> None:
 def test_privilege_statements_reject_a_blank_role() -> None:
     with pytest.raises(ValueError):
         privilege_statements(
-            owner="migrator", runtime_role="", content_role="publisher", admin_role="control"
+            database="chat",
+            owner="migrator",
+            runtime_role="",
+            content_role="publisher",
+            admin_role="control",
         )
     with pytest.raises(ValueError):
         privilege_statements(
-            owner="migrator", runtime_role="runtime", content_role="publisher", admin_role=""
+            database="chat",
+            owner="migrator",
+            runtime_role="runtime",
+            content_role="publisher",
+            admin_role="",
         )
 
 
@@ -292,6 +350,7 @@ def test_grants_run_inside_a_single_transaction(settings) -> None:
     assert kinds.count("commit") == 1
     assert kinds.count("execute") == len(
         privilege_statements(
+            database="chat",
             owner="migrator",
             runtime_role="runtime",
             content_role="publisher",

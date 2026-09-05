@@ -28,9 +28,7 @@ def _render_local_compose(tmp_path: Path, **overrides: str) -> dict[str, object]
 
     artifact_root = tmp_path / "artifacts"
     artifact_root.mkdir()
-    environment = {
-        name: value for name, value in os.environ.items() if not name.startswith("RQC_")
-    }
+    environment = {name: value for name, value in os.environ.items() if not name.startswith("RQC_")}
     environment.update(
         {
             "RQC_INTERNAL_AUTH_TOKEN": "local-chat-token",
@@ -110,9 +108,7 @@ def test_assessment_worker_exposes_separate_batch_and_concurrency_controls() -> 
     environment = compose["services"]["chat-worker"]["environment"]
 
     assert environment["RQC_ASSESSMENT_BATCH_SIZE"] == "${RQC_ASSESSMENT_BATCH_SIZE:-4}"
-    assert environment["RQC_ASSESSMENT_MAX_IN_FLIGHT"] == (
-        "${RQC_ASSESSMENT_MAX_IN_FLIGHT:-4}"
-    )
+    assert environment["RQC_ASSESSMENT_MAX_IN_FLIGHT"] == ("${RQC_ASSESSMENT_MAX_IN_FLIGHT:-4}")
     assert "RQC_WORKER_BATCH_SIZE" not in environment
 
 
@@ -148,6 +144,73 @@ def test_generation_and_api_share_database_url_without_a_redis_topology() -> Non
             for field in ("image", "build", "depends_on", "volumes", "networks", "environment"):
                 scalar_values.extend(_scalar_strings(service.get(field)))
             assert all("redis" not in value.casefold() for value in scalar_values)
+
+
+def test_runtime_compose_exposes_no_admin_or_content_writer_surface() -> None:
+    forbidden_services = {
+        "chat-admin-api",
+        "chat-admin-grant",
+        "chat-content-publish",
+    }
+
+    for name in ("compose.yaml", "compose.local.yaml"):
+        services = _compose(name)["services"]
+        assert forbidden_services.isdisjoint(services)
+
+        for service_name in COMPOSE_COMPATIBILITY_SERVICES:
+            environment = services[service_name]["environment"]
+            assert "RQC_ADMIN_DATABASE_URL" not in environment
+            assert "RQC_CONTENT_DATABASE_URL" not in environment
+            assert "RQC_CONTENT_CONTROL_TOKEN" not in environment
+            assert "RQC_CONTENT_ARTIFACT_ROOT" not in environment
+
+
+def test_local_runtime_services_use_the_runtime_role() -> None:
+    services = _compose("compose.local.yaml")["services"]
+
+    for service_name in COMPOSE_COMPATIBILITY_SERVICES:
+        assert services[service_name]["environment"]["RQC_DATABASE_URL"] == (
+            "postgresql+psycopg://rqc_runtime:rqc-local-only@postgres:5432/rqc"
+        )
+
+
+def test_local_migration_bootstraps_distinct_roles_before_runtime_starts() -> None:
+    local = _compose("compose.local.yaml")
+    postgres = local["services"]["postgres"]
+    migration = local["services"]["chat-migrate"]
+
+    assert {
+        "type": "bind",
+        "source": "./scripts/local-admin-roles.sql",
+        "target": "/docker-entrypoint-initdb.d/10-local-admin-roles.sql",
+        "read_only": True,
+    } in postgres["volumes"]
+    assert migration["command"] == [
+        "sh",
+        "-ec",
+        "alembic upgrade head && relationship-quest-admin-grant",
+    ]
+    assert migration["environment"] == {
+        "RQC_ENV": "development",
+        "RQC_DATABASE_URL": ("postgresql+psycopg://rqc_runtime:rqc-local-only@postgres:5432/rqc"),
+        "RQC_MIGRATION_DATABASE_URL": ("postgresql+psycopg://rqc:rqc-local-only@postgres:5432/rqc"),
+        "RQC_CONTENT_DATABASE_URL": (
+            "postgresql+psycopg://rqc_content:rqc-local-only@postgres:5432/rqc"
+        ),
+        "RQC_ADMIN_DATABASE_URL": (
+            "postgresql+psycopg://rqc_admin:rqc-local-only@postgres:5432/rqc"
+        ),
+    }
+
+
+def test_local_role_script_never_restores_broad_public_schema_grants() -> None:
+    script = (REPO / "scripts" / "local-admin-roles.sql").read_text(encoding="utf-8")
+
+    assert "GRANT ALL ON ALL TABLES IN SCHEMA public" not in script
+    assert "GRANT ALL ON ALL SEQUENCES IN SCHEMA public" not in script
+    assert "ALTER ROLE rqc_runtime NOSUPERUSER NOCREATEDB NOCREATEROLE" in script
+    assert "ALTER ROLE rqc_content NOSUPERUSER NOCREATEDB NOCREATEROLE" in script
+    assert "ALTER ROLE rqc_admin NOSUPERUSER NOCREATEDB NOCREATEROLE" in script
 
 
 def test_local_inline_runtime_renders_as_restartable_compose_services(tmp_path: Path) -> None:
@@ -187,9 +250,7 @@ def test_checked_in_inline_profile_renders_without_manual_runtime_exports(
 
     provider_env = tmp_path / "provider.env"
     provider_env.write_text("GEMINI_API_KEY=compose-provider-key\n", encoding="utf-8")
-    environment = {
-        name: value for name, value in os.environ.items() if not name.startswith("RQC_")
-    }
+    environment = {name: value for name, value in os.environ.items() if not name.startswith("RQC_")}
     rendered = subprocess.run(
         [
             "docker",

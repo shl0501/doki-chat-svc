@@ -33,7 +33,7 @@ def test_expected_migration_revision_tracks_the_current_alembic_head() -> None:
 
     head = ScriptDirectory.from_config(Config(str(_REPO_ROOT / "alembic.ini"))).get_current_head()
 
-    assert head == "0003_ordered_terminal_delivery"
+    assert head == "0004_authoring_workspace"
     assert EXPECTED_MIGRATION_REVISION == head
 
 
@@ -193,6 +193,30 @@ def test_settings_require_a_dedicated_admin_application_role(shared_role: str) -
     )
 
     with pytest.raises(CanaryResetError, match="dedicated PostgreSQL role") as excinfo:
+        CanaryResetSettings.from_env(env, confirm_database="chat_canary")
+
+    assert "secret" not in str(excinfo.value)
+
+
+@pytest.mark.parametrize(
+    ("variable", "shared_role"),
+    (
+        ("RQC_DATABASE_URL", "publisher"),
+        ("RQC_DATABASE_URL", "migrator"),
+        ("RQC_CONTENT_DATABASE_URL", "runtime"),
+        ("RQC_CONTENT_DATABASE_URL", "migrator"),
+    ),
+)
+def test_settings_require_all_four_database_roles_to_be_distinct(
+    variable: str,
+    shared_role: str,
+) -> None:
+    env = dict(
+        BASE_ENV,
+        **{variable: (f"postgresql+psycopg://{shared_role}:secret@db:5432/chat_canary")},
+    )
+
+    with pytest.raises(CanaryResetError, match="distinct PostgreSQL roles") as excinfo:
         CanaryResetSettings.from_env(env, confirm_database="chat_canary")
 
     assert "secret" not in str(excinfo.value)
