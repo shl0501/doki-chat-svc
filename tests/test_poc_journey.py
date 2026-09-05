@@ -177,10 +177,17 @@ def test_session_command_resumes_existing_open_run() -> None:
     assert journey["chapters"][0]["activeRunId"] == first["runId"]
 
 
-def test_session_command_rejects_locked_chapter() -> None:
+def test_session_command_refuses_a_chapter_it_cannot_assemble() -> None:
+    """카드가 LOCKED 라서가 아니라, 이을 전사가 없어서 거절한다(ADR-0017).
+
+    진행에 대한 거부권은 엔진에 없다 — 카드 상태로 막던 두 줄은 걷어냈다. 남은 것은
+    "선행 챕터의 PASS 전사를 프롬프트에 넣도록 저작된 챕터인데 그 전사가 없다"는
+    조립 불가이고, 그래서 예외가 `PermissionError`(자격 없음)에서 `ValueError`(만들 수
+    없는 요청)로 바뀌었다. HTTP 로는 409 → 400 이다.
+    """
     store = _store()
 
-    with pytest.raises(PermissionError, match="chapter is locked"):
+    with pytest.raises(ValueError, match="chapter is locked"):
         store.resume_or_create_session(
             ACTIVE_CHARACTER_UID,
             ACTIVE_CH2_UID,

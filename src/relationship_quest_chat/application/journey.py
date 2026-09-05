@@ -185,6 +185,11 @@ class JourneyService:
             else:
                 # A later chapter cannot begin a fresh journey. Its predecessor PASS
                 # must belong to the canonical playthrough it joins.
+                #
+                # `BadRequest`(400)를 유지한다. 세션 커맨드에서 카드 상태 거부권을 걷어낸
+                # 뒤(ADR-0017) 이 조건이 그 자리를 물려받아 상태 코드가 409에서 400으로
+                # 바뀌지만, 그쪽이 더 정확하다 — 엔진은 "자격이 없다"고 말하지 않는다.
+                # 이을 전사가 없어 **만들 수 없는 요청**이다.
                 if chapter_content.required_predecessors and not self._has_eligible_carryover(
                     character_uid, chapter_uid, user_id=user_id, content=content
                 ):
@@ -688,10 +693,10 @@ class JourneyService:
         )
         if card["activeRunId"] is not None:
             return self._query.get(card["activeRunId"], user_id=user_id)
-        if card["status"] == "LOCKED":
-            raise ChapterNotAvailable(CHAPTER_LOCKED)
-        if card["status"] == "PASSED":
-            raise ChapterNotAvailable("chapter has already been passed")
+        # 진행에 대한 거부권은 엔진에 없다(api-svc ADR-0017). 카드가 LOCKED 인지
+        # PASSED 인지는 "그 사용자가 자격이 있는가"이고 그건 엔진의 말이 아니다.
+        # 여는 쪽이 정하고, 우리는 만들 수 없는 것만 거절한다 — 선행 전사가 없으면
+        # `_passed_predecessor_archives` 가 아래에서 CHAPTER_LOCKED 를 낸다.
 
         playthrough_id = (
             journey["playthroughId"]
