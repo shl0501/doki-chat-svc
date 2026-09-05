@@ -379,9 +379,7 @@ class JourneyService:
         for run in owner_runs:
             if run.chapter_uid != chapter_uid:
                 continue
-            archive = lineage_archive_of(
-                run.snapshot, run.quest_session_id, chapter_uid=chapter_uid
-            )
+            archive = lineage_archive_of(run.snapshot, chapter_uid=chapter_uid)
             if archive is not None:
                 prior.append(archive)
         prior_archives = tuple(prior)
@@ -732,7 +730,6 @@ class JourneyService:
                 raise ChapterNotAvailable(CHAPTER_LOCKED)
             archive = pass_archive_of(
                 selected.snapshot,
-                selected.quest_session_id,
                 chapter_uid=selected.chapter_uid,
             )
             if archive is None:

@@ -215,9 +215,7 @@ def test_carryover_options_lists_eligible_and_reasons() -> None:
 
     # ch2 PASS with no carried-over memory — injected directly per the task brief
     # (internal dict access is explicitly allowed for this case).
-    fabricated_archive = make_pass_archive(
-        ACTIVE_CH2_UID, Stage.FLIRTING, quest_session_id="quest_fabricated"
-    )
+    fabricated_archive = make_pass_archive(ACTIVE_CH2_UID, Stage.FLIRTING)
     fabricated = RunRecord(
         run_id="run_fabricated_ch2_no_memory",
         character_uid=ACTIVE_CHARACTER_UID,

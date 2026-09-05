@@ -805,7 +805,6 @@ def test_settlement_only_completion_survives_a_repository_restart(repository) ->
 
     archive = build_successful_chapter_archive(
         persisted.snapshot,
-        f"quest_{run_id}",
         chapter_uid=persisted.chapter_uid,
     )
     assert len(archive.messages) == turn_limit * 2

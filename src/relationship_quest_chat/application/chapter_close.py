@@ -277,9 +277,7 @@ class ChapterClose:
         # A settlement-only PASS archives its ordinary turns: this command writes no
         # terminal pair, and the archive keeps only what the run actually said. Such a
         # run is a carryover source like any other completed PASS.
-        rec.pass_archive = pass_archive_of(
-            completed, rec.quest_session_id, chapter_uid=rec.chapter_uid
-        )
+        rec.pass_archive = pass_archive_of(completed, chapter_uid=rec.chapter_uid)
         dto = self._finalize_dto(rec, route="FINALIZE", prev_axes=prev)
         rec.prev_axes = _axes(completed.state)
         return dto
@@ -588,7 +586,7 @@ class ChapterClose:
                 dialogue=snap.final_character_dialogue,
                 mode=self._tts_dispatch_mode,
             )
-        rec.pass_archive = pass_archive_of(snap, rec.quest_session_id, chapter_uid=rec.chapter_uid)
+        rec.pass_archive = pass_archive_of(snap, chapter_uid=rec.chapter_uid)
         rec.snapshot = snap
         dto = self._query._dto(
             rec,

@@ -48,7 +48,6 @@ def seed_chapter_unlock(
                 predecessor_uid,
                 release_id=target.ref.release_id,
             ).chapter.definition.target_stage,
-            quest_session_id=session_id,
         )
         for predecessor_uid in required[:-1]
     )
@@ -74,7 +73,6 @@ def seed_chapter_unlock(
         pass_archive=make_pass_archive(
             chapter_uid=own_chapter,
             resulting_stage=own_content.chapter.definition.target_stage,
-            quest_session_id=session_id,
         ),
     )
     store._runs[rec.run_id] = rec

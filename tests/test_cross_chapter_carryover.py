@@ -7,12 +7,6 @@ chapter content pinned by the created run.
 
 from __future__ import annotations
 
-import pytest
-
-from relationship_quest_chat.application.chapter_progression import (
-    ChapterProgressionStore,
-    ChapterProgressionViolation,
-)
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome
@@ -31,14 +25,9 @@ from relationship_quest_chat.domain.topic.models import (
     TopicEventKind,
 )
 from tests.content_contracts import (
-    ACTIVE_CH1_UID,
-    ACTIVE_CH2_UID,
-    ACTIVE_CH3_UID,
-    ACTIVE_CHARACTER_UID,
     ARCHIVED_HAN_QUEST_REVISION,
     archived_chapter_content,
     archived_quest_spec,
-    quest_spec,
 )
 from tests.test_poc_carryover_lineage import _pass_ch1_run, _store_for_ch1_pass
 
@@ -80,44 +69,6 @@ def test_settlement_no_longer_names_the_next_chapter() -> None:
     assert final["unlockedChapterUid"] is None
     assert "nextChapterId" not in settlement
     assert "unlockedChapterId" not in final
-
-
-def test_progression_records_and_reads_the_persisted_chapter_uid() -> None:
-    store = _store_for_ch1_pass()
-    final = _pass_ch1_run(store)
-    rec = store._runs[final["runId"]]
-    progression = ChapterProgressionStore()
-    quest = quest_spec(ACTIVE_CHARACTER_UID)
-
-    archive = progression.record(
-        rec.snapshot,
-        rec.quest_session_id,
-        chapter_uid=rec.chapter_uid,
-        quest=quest,
-    )
-
-    assert archive.chapter_uid == ACTIVE_CH1_UID
-    assert progression.archive_for_next_chapter(
-        rec.quest_session_id,
-        ACTIVE_CH2_UID,
-        quest=quest,
-    ) == (archive,)
-
-
-def test_progression_rejects_a_uid_outside_the_pinned_quest() -> None:
-    store = _store_for_ch1_pass()
-    final = _pass_ch1_run(store)
-    rec = store._runs[final["runId"]]
-
-    with pytest.raises(
-        ChapterProgressionViolation,
-        match="unsupported chapter progression target",
-    ):
-        ChapterProgressionStore().archive_for_next_chapter(
-            rec.quest_session_id,
-            ACTIVE_CH3_UID,
-            quest=archived_quest_spec(ARCHIVED_HAN_QUEST_REVISION),
-        )
 
 
 _POSITIVE_SIGNALS = (

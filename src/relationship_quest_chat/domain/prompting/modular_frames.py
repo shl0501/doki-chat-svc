@@ -93,9 +93,6 @@ def resolve_character_context(
     # 꼬리 규칙으로 이미 검증했다.
     if not free_chat and len(actual_chapters) != len(set(actual_chapters)):
         raise ValueError("prior archive chapters must not contain duplicates")
-    quest_session_ids = {archive.quest_session_id for archive in prior_chapter_transcripts}
-    if len(quest_session_ids) > 1:
-        raise ValueError("prior archives must belong to one quest session")
     if (
         prior_chapter_transcripts
         and prior_chapter_transcripts[-1].resulting_stage is not contract.entry_stage

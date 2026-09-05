@@ -116,7 +116,7 @@ class RunHandle:
         rec.state_version = persisted.state_version
         if rec.pass_archive is None:
             rec.pass_archive = lineage_archive_of(
-                persisted.snapshot, rec.quest_session_id, chapter_uid=rec.chapter_uid
+                persisted.snapshot, chapter_uid=rec.chapter_uid
             )
         return rec
 
@@ -161,7 +161,6 @@ class RunHandle:
             prior_archives=prior_archives,
             pass_archive=lineage_archive_of(
                 persisted.snapshot,
-                persisted.quest_session_id,
                 chapter_uid=persisted.chapter_uid,
             ),
             carryover_from_run_id=persisted.carryover_from_run_id,

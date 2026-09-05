@@ -49,7 +49,7 @@ def _ended_call(turns: int):
 
 def test_free_chat_archive_keeps_every_turn_and_resulting_stage_dating() -> None:
     archive = build_free_chat_archive(
-        _ended_call(3), "quest_1", chapter_uid=PARK_SERA_VIDEO_CALL_UID
+        _ended_call(3), chapter_uid=PARK_SERA_VIDEO_CALL_UID
     )
     assert archive.resulting_stage is Stage.DATING
     assert len(archive.messages) == 6 and archive.messages[0].content == "u0"
@@ -58,9 +58,9 @@ def test_free_chat_archive_keeps_every_turn_and_resulting_stage_dating() -> None
 def test_free_chat_archive_rejects_open_or_empty_calls() -> None:
     runtime, active = _start(PARK_SERA_VIDEO_CALL_UID)
     with pytest.raises(ChapterTranscriptViolation, match="COMPLETED"):
-        build_free_chat_archive(active, "q", chapter_uid=PARK_SERA_VIDEO_CALL_UID)
+        build_free_chat_archive(active, chapter_uid=PARK_SERA_VIDEO_CALL_UID)
     with pytest.raises(ChapterTranscriptViolation, match="ordinary dialogue"):
-        build_free_chat_archive(_ended_call(0), "q", chapter_uid=PARK_SERA_VIDEO_CALL_UID)
+        build_free_chat_archive(_ended_call(0), chapter_uid=PARK_SERA_VIDEO_CALL_UID)
 
 
 def test_free_chat_archive_rejects_a_gated_chapter() -> None:
@@ -70,7 +70,7 @@ def test_free_chat_archive_rejects_a_gated_chapter() -> None:
     snap = runtime.commit_dialogue(snap, user_message="u1", character_dialogue="c1")
     completed = replace(snap, status=ChapterStatus.COMPLETED)
     with pytest.raises(ChapterTranscriptViolation, match="PASS settlement"):
-        build_free_chat_archive(completed, "q", chapter_uid=PARK_SERA_CH1_UID)
+        build_free_chat_archive(completed, chapter_uid=PARK_SERA_CH1_UID)
 
 
 def test_free_chat_archive_rejects_non_contiguous_turns() -> None:
@@ -79,14 +79,14 @@ def test_free_chat_archive_rejects_non_contiguous_turns() -> None:
     ended = _ended_call(2)
     corrupted = replace(ended, dialogue_turns=ended.dialogue_turns[1:])
     with pytest.raises(ChapterTranscriptViolation, match="not contiguous"):
-        build_free_chat_archive(corrupted, "q", chapter_uid=PARK_SERA_VIDEO_CALL_UID)
+        build_free_chat_archive(corrupted, chapter_uid=PARK_SERA_VIDEO_CALL_UID)
 
 
 def test_lineage_archive_of_dispatches_on_gate_absence() -> None:
-    assert lineage_archive_of(_ended_call(2), "q", chapter_uid=PARK_SERA_VIDEO_CALL_UID) is not None
-    assert lineage_archive_of(_ended_call(0), "q", chapter_uid=PARK_SERA_VIDEO_CALL_UID) is None
+    assert lineage_archive_of(_ended_call(2), chapter_uid=PARK_SERA_VIDEO_CALL_UID) is not None
+    assert lineage_archive_of(_ended_call(0), chapter_uid=PARK_SERA_VIDEO_CALL_UID) is None
     _runtime, active = _start(PARK_SERA_VIDEO_CALL_UID)
-    assert lineage_archive_of(active, "q", chapter_uid=PARK_SERA_VIDEO_CALL_UID) is None
+    assert lineage_archive_of(active, chapter_uid=PARK_SERA_VIDEO_CALL_UID) is None
 
 
 # ---------------------------------------------------------------------------
@@ -172,7 +172,6 @@ def _assert_call_lineage(repository, playthrough_id: str, content) -> None:
 
     archive = lineage_archive_of(
         persisted.snapshot,
-        persisted.quest_session_id,
         chapter_uid=persisted.chapter_uid,
     )
     assert archive is not None

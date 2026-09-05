@@ -81,7 +81,6 @@ def _archive(
 ) -> ChapterDialogueArchive:
     return ChapterDialogueArchive(
         schema_version=SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
-        quest_session_id="quest-r5",
         run_id=f"run-{marker}",
         chapter_uid=chapter_uid,
         resulting_stage=resulting_stage,

@@ -54,10 +54,9 @@ CHAPTER_UIDS = {
 }
 
 
-def _archive(snapshot: ChapterSnapshot, quest_session_id: str) -> ChapterDialogueArchive:
+def _archive(snapshot: ChapterSnapshot) -> ChapterDialogueArchive:
     return build_successful_chapter_archive(
         snapshot,
-        quest_session_id,
         chapter_uid=CHAPTER_UIDS[snapshot.contract.chapter_key],
     )
 
@@ -149,11 +148,10 @@ def _completed_pass_snapshot(
 def test_successful_archive_preserves_committed_turns_and_terminal_pair_exactly() -> None:
     snapshot = _completed_pass_snapshot(first_meeting_contract(), run_id="run-ch1")
 
-    archive = _archive(snapshot, "quest-1")
+    archive = _archive(snapshot)
 
     assert archive == ChapterDialogueArchive(
         schema_version=SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
-        quest_session_id="quest-1",
         run_id="run-ch1",
         chapter_uid=CHAPTER_UIDS["FIRST_MEETING_CAFE"],
         resulting_stage=Stage.ACQUAINTANCE,
@@ -175,7 +173,6 @@ def test_successful_archive_preserves_committed_turns_and_terminal_pair_exactly(
     )
     assert archive.as_dict() == {
         "schemaVersion": "successful-chapter-transcript-v1",
-        "questSessionId": "quest-1",
         "runId": "run-ch1",
         "chapterUid": str(CHAPTER_UIDS["FIRST_MEETING_CAFE"]),
         "resultingStage": "ACQUAINTANCE",
@@ -189,7 +186,7 @@ def test_successful_archive_preserves_committed_turns_and_terminal_pair_exactly(
 def test_successful_archive_contains_no_assessment_or_runtime_internals() -> None:
     snapshot = _completed_pass_snapshot(first_meeting_contract(), run_id="run-clean")
 
-    archive = _archive(snapshot, "quest-clean")
+    archive = _archive(snapshot)
 
     assert tuple(message.role for message in archive.messages) == (
         ChatRole.USER,
@@ -198,7 +195,6 @@ def test_successful_archive_contains_no_assessment_or_runtime_internals() -> Non
     serialized = archive.as_dict()
     assert set(serialized) == {
         "schemaVersion",
-        "questSessionId",
         "runId",
         "chapterUid",
         "resultingStage",
@@ -223,7 +219,7 @@ def test_archive_builder_rejects_non_completed_snapshot(status: ChapterStatus) -
     snapshot = _completed_pass_snapshot(first_meeting_contract(), run_id=f"run-{status}")
 
     with pytest.raises(ChapterTranscriptViolation, match="COMPLETED"):
-        _archive(replace(snapshot, status=status), "quest-1")
+        _archive(replace(snapshot, status=status))
 
 
 def test_archive_builder_rejects_a_failed_settlement() -> None:
@@ -238,7 +234,7 @@ def test_archive_builder_rejects_a_failed_settlement() -> None:
     )
 
     with pytest.raises(ChapterTranscriptViolation, match="PASS"):
-        _archive(snapshot, "quest-1")
+        _archive(snapshot)
 
 
 @pytest.mark.parametrize("missing", ["proposal", "dialogue"])
@@ -253,7 +249,7 @@ def test_archive_builder_rejects_incomplete_terminal_pair(missing: str) -> None:
     )
 
     with pytest.raises(ChapterTranscriptViolation, match="terminal"):
-        _archive(snapshot, "quest-1")
+        _archive(snapshot)
 
 
 def test_archive_builder_rejects_settlement_target_stage_mismatch() -> None:
@@ -265,7 +261,7 @@ def test_archive_builder_rejects_settlement_target_stage_mismatch() -> None:
     )
 
     with pytest.raises(ChapterTranscriptViolation, match="target stage"):
-        _archive(snapshot, "quest-1")
+        _archive(snapshot)
 
 
 def test_pass_archive_accepts_settlement_only_completion() -> None:
@@ -285,13 +281,12 @@ def test_pass_archive_accepts_settlement_only_completion() -> None:
         final_character_dialogue=None,
     )
 
-    archive = _archive(snapshot, "playthrough-1")
+    archive = _archive(snapshot)
 
     assert len(archive.messages) == len(snapshot.dialogue_turns) * 2
     assert archive.messages[-2].content == snapshot.dialogue_turns[-1].user_message
     assert archive.messages[-1].content == snapshot.dialogue_turns[-1].character_dialogue
     assert archive.run_id == "run-settlement-only"
-    assert archive.quest_session_id == "playthrough-1"
     assert archive.resulting_stage is Stage.ACQUAINTANCE
 
 
@@ -307,7 +302,7 @@ def test_archive_builder_rejects_a_settlement_only_snapshot_without_dialogue() -
     )
 
     with pytest.raises(ChapterTranscriptViolation, match="ordinary dialogue"):
-        _archive(snapshot, "quest-1")
+        _archive(snapshot)
 
 
 def test_settlement_only_archive_still_rejects_non_contiguous_turns() -> None:
@@ -322,7 +317,7 @@ def test_settlement_only_archive_still_rejects_non_contiguous_turns() -> None:
     )
 
     with pytest.raises(ChapterTranscriptViolation, match="contiguous"):
-        _archive(snapshot, "quest-1")
+        _archive(snapshot)
 
 
 def test_settlement_only_archive_still_rejects_target_stage_mismatch() -> None:
@@ -338,7 +333,7 @@ def test_settlement_only_archive_still_rejects_target_stage_mismatch() -> None:
     )
 
     with pytest.raises(ChapterTranscriptViolation, match="target stage"):
-        _archive(snapshot, "quest-1")
+        _archive(snapshot)
 
 
 def test_required_predecessor_ids_are_the_shared_canonical_chapter_order() -> None:
@@ -357,7 +352,6 @@ def test_required_predecessor_ids_are_the_shared_canonical_chapter_order() -> No
 def test_archive_model_rejects_non_alternating_or_internal_roles() -> None:
     common = {
         "schema_version": SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
-        "quest_session_id": "quest-invalid",
         "run_id": "run-invalid",
         "chapter_uid": CHAPTER_UIDS["FIRST_MEETING_CAFE"],
         "resulting_stage": Stage.ACQUAINTANCE,
@@ -385,7 +379,6 @@ def test_archive_model_rejects_chapter_slug_as_identity() -> None:
     with pytest.raises(TypeError, match="chapter_uid"):
         ChapterDialogueArchive(
             schema_version=SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
-            quest_session_id="quest-invalid",
             run_id="run-invalid",
             chapter_uid="FIRST_MEETING_CAFE",  # type: ignore[arg-type]
             resulting_stage=Stage.ACQUAINTANCE,

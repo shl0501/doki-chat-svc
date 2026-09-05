@@ -262,9 +262,7 @@ def close_without_settlement(handle: Any, rec: RunRecord) -> RunRecord:
             complete_playthrough=False,
         )
         rec.snapshot = ended
-    rec.pass_archive = lineage_archive_of(
-        rec.snapshot, rec.quest_session_id, chapter_uid=rec.chapter_uid
-    )
+    rec.pass_archive = lineage_archive_of(rec.snapshot, chapter_uid=rec.chapter_uid)
     return rec
 
 

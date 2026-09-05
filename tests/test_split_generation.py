@@ -168,7 +168,6 @@ def _active_pipeline(content, **kwargs) -> ChapterModelPipeline:
 def _ch1_archive() -> ChapterDialogueArchive:
     return ChapterDialogueArchive(
         schema_version=SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
-        quest_session_id="quest-r5",
         run_id="run-ch1",
         chapter_uid=ACTIVE_CH1_UID,
         resulting_stage=Stage.ACQUAINTANCE,
@@ -182,7 +181,6 @@ def _ch1_archive() -> ChapterDialogueArchive:
 def _ch2_archive() -> ChapterDialogueArchive:
     return ChapterDialogueArchive(
         schema_version=SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
-        quest_session_id="quest-r5",
         run_id="run-ch2",
         chapter_uid=ACTIVE_CH2_UID,
         resulting_stage=Stage.FLIRTING,
