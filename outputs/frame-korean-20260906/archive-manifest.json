@@ -278,5 +278,21 @@
     "originalSha256": "9f4d79f1cbc6bdaf500abad7b88886203c0bf68f8f2655b62ba85e5fce9d2186",
     "archiveBytes": 66428,
     "archiveSha256": "a0e30b3d245f851ad28a01811675598d543dc47a100400ee1d3ecbe460225f0b"
+  },
+  {
+    "original": "local-image-build.log",
+    "archive": "local-image-build.log.xz",
+    "originalBytes": 6654,
+    "originalSha256": "2b53b98fbbda55206cefc082bcc33fc7508a765d7d43c7e4ba3014f20257ad8e",
+    "archiveBytes": 2204,
+    "archiveSha256": "fd2cb4dafed0d029757e8fbe745572bbdf8690830bf1a079093a8f6e6e289d5e"
+  },
+  {
+    "original": "local-publish.log",
+    "archive": "local-publish.log.xz",
+    "originalBytes": 3346,
+    "originalSha256": "d4483449dc4de028ab984f3db3745f0dd9eed3df91a1706d459e03c66c51885a",
+    "archiveBytes": 916,
+    "archiveSha256": "8b944fb4376c25729bf0394ba0098e304922e73ea86629538a84fd114fc9a86a"
   }
 ]

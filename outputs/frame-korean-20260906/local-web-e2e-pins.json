@@ -1,0 +1,38 @@
+[
+  {
+    "job_id": "gen_054f36c4b0b247589d71aa668b30d91a",
+    "run_id": "run_b4bad703c587b50ea7d3c327",
+    "status": "READY",
+    "attempts": 1,
+    "execution_mode": "inline",
+    "tts_requested": false,
+    "release_id": "release-fc3f8dfbca194e9abf1aecc4b302b5cb",
+    "source_chapter_revision": "lee-seoyeon-first-meeting-cafe-v14",
+    "frame": "split-frame-r5-v15",
+    "writer_register": "v3",
+    "model": "gemini-3.6-flash",
+    "reasoning_effort": "minimal",
+    "max_output_tokens": 600,
+    "delivery_statuses": [
+      "DONE"
+    ]
+  },
+  {
+    "job_id": "gen_f596e1fd35134f83b302402597e00314",
+    "run_id": "run_41b9d0b4ccf306a70857e4cf",
+    "status": "READY",
+    "attempts": 1,
+    "execution_mode": "inline",
+    "tts_requested": false,
+    "release_id": "release-fc3f8dfbca194e9abf1aecc4b302b5cb",
+    "source_chapter_revision": "park-sera-first-meeting-club-v17",
+    "frame": "split-frame-r5-v15",
+    "writer_register": "v3",
+    "model": "gemini-3.6-flash",
+    "reasoning_effort": "minimal",
+    "max_output_tokens": 600,
+    "delivery_statuses": [
+      "DONE"
+    ]
+  }
+]

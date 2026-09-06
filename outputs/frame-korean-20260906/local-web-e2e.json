@@ -1,0 +1,192 @@
+[
+  {
+    "character": "lee-seoyeon",
+    "request": {
+      "message": "우리 지금 뭐하고 있었지?",
+      "client_message_id": "frame-korean-730db253480c4a989c052dc27c766b31"
+    },
+    "httpStatus": 200,
+    "contentType": "text/event-stream; charset=utf-8",
+    "elapsedMs": 2114,
+    "events": [
+      {
+        "event": "accepted",
+        "data": {
+          "generationJobId": "gen_054f36c4b0b247589d71aa668b30d91a",
+          "turnNo": 1,
+          "attempt": 1,
+          "status": "GENERATING",
+          "executionMode": "inline"
+        }
+      },
+      {
+        "event": "draft_delta",
+        "data": {
+          "generationJobId": "gen_054f36c4b0b247589d71aa668b30d91a",
+          "turnNo": 1,
+          "attempt": 1,
+          "draftId": "draft_c0714e027041472d9b8b6808e26717e9",
+          "seq": 0,
+          "text": "저"
+        }
+      },
+      {
+        "event": "draft_delta",
+        "data": {
+          "generationJobId": "gen_054f36c4b0b247589d71aa668b30d91a",
+          "turnNo": 1,
+          "attempt": 1,
+          "draftId": "draft_c0714e027041472d9b8b6808e26717e9",
+          "seq": 1,
+          "text": "희 방금 인사 나누고, 오는 길 어떠셨는지 여쭤본"
+        }
+      },
+      {
+        "event": "draft_delta",
+        "data": {
+          "generationJobId": "gen_054f36c4b0b247589d71aa668b30d91a",
+          "turnNo": 1,
+          "attempt": 1,
+          "draftId": "draft_c0714e027041472d9b8b6808e26717e9",
+          "seq": 2,
+          "text": " 참이었어요. \n\n이제 막 앉아서 차 마시려던 중이었고요."
+        }
+      },
+      {
+        "event": "sentence",
+        "data": {
+          "generationJobId": "gen_054f36c4b0b247589d71aa668b30d91a",
+          "turnNo": 1,
+          "attempt": 1,
+          "seq": 0,
+          "segmentId": "character-0",
+          "text": "저희 방금 인사 나누고, 오는 길 어떠셨는지 여쭤본 참이었어요."
+        }
+      },
+      {
+        "event": "sentence",
+        "data": {
+          "generationJobId": "gen_054f36c4b0b247589d71aa668b30d91a",
+          "turnNo": 1,
+          "attempt": 1,
+          "seq": 1,
+          "segmentId": "character-1",
+          "text": "이제 막 앉아서 차 마시려던 중이었고요."
+        }
+      },
+      {
+        "event": "output_ready",
+        "data": {
+          "generationJobId": "gen_054f36c4b0b247589d71aa668b30d91a",
+          "turnNo": 1,
+          "attempt": 1,
+          "segments": [
+            {
+              "segmentId": "character-0",
+              "text": "저희 방금 인사 나누고, 오는 길 어떠셨는지 여쭤본 참이었어요."
+            },
+            {
+              "segmentId": "character-1",
+              "text": "이제 막 앉아서 차 마시려던 중이었고요."
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "character": "park-sera",
+    "request": {
+      "message": "너 지금 나 무시하냐? 말투 진짜 짜증나네.",
+      "client_message_id": "frame-korean-2f3b549733b743c3b48678585d45926c"
+    },
+    "httpStatus": 200,
+    "contentType": "text/event-stream; charset=utf-8",
+    "elapsedMs": 2804,
+    "events": [
+      {
+        "event": "accepted",
+        "data": {
+          "generationJobId": "gen_f596e1fd35134f83b302402597e00314",
+          "turnNo": 1,
+          "attempt": 1,
+          "status": "GENERATING",
+          "executionMode": "inline"
+        }
+      },
+      {
+        "event": "draft_delta",
+        "data": {
+          "generationJobId": "gen_f596e1fd35134f83b302402597e00314",
+          "turnNo": 1,
+          "attempt": 1,
+          "draftId": "draft_676f90b17eb247ef8d6793f3fc58d3a5",
+          "seq": 0,
+          "text": "듣던"
+        }
+      },
+      {
+        "event": "draft_delta",
+        "data": {
+          "generationJobId": "gen_f596e1fd35134f83b302402597e00314",
+          "turnNo": 1,
+          "attempt": 1,
+          "draftId": "draft_676f90b17eb247ef8d6793f3fc58d3a5",
+          "seq": 1,
+          "text": " 중 참신한 소리네. 무시당하는 기분이면 그냥"
+        }
+      },
+      {
+        "event": "draft_delta",
+        "data": {
+          "generationJobId": "gen_f596e1fd35134f83b302402597e00314",
+          "turnNo": 1,
+          "attempt": 1,
+          "draftId": "draft_676f90b17eb247ef8d6793f3fc58d3a5",
+          "seq": 2,
+          "text": " 제발로 나가면 될 일을, 굳이 내 말투 탓까지 하면서 서 있을 필요 없잖아?"
+        }
+      },
+      {
+        "event": "sentence",
+        "data": {
+          "generationJobId": "gen_f596e1fd35134f83b302402597e00314",
+          "turnNo": 1,
+          "attempt": 1,
+          "seq": 0,
+          "segmentId": "character-0",
+          "text": "듣던 중 참신한 소리네."
+        }
+      },
+      {
+        "event": "sentence",
+        "data": {
+          "generationJobId": "gen_f596e1fd35134f83b302402597e00314",
+          "turnNo": 1,
+          "attempt": 1,
+          "seq": 1,
+          "segmentId": "character-1",
+          "text": "무시당하는 기분이면 그냥 제발로 나가면 될 일을, 굳이 내 말투 탓까지 하면서 서 있을 필요 없잖아?"
+        }
+      },
+      {
+        "event": "output_ready",
+        "data": {
+          "generationJobId": "gen_f596e1fd35134f83b302402597e00314",
+          "turnNo": 1,
+          "attempt": 1,
+          "segments": [
+            {
+              "segmentId": "character-0",
+              "text": "듣던 중 참신한 소리네."
+            },
+            {
+              "segmentId": "character-1",
+              "text": "무시당하는 기분이면 그냥 제발로 나가면 될 일을, 굳이 내 말투 탓까지 하면서 서 있을 필요 없잖아?"
+            }
+          ]
+        }
+      }
+    ]
+  }
+]
