@@ -1877,6 +1877,44 @@ def test_authoring_onboarding_points_to_backoffice_quest_v4_workflow() -> None:
         assert retired not in onboarding
 
 
+def test_current_authoring_docs_cover_flexible_layout_and_free_chat_runtime_boundary() -> None:
+    onboarding = (REPO / "docs/runbooks/agent-character-onboarding.md").read_text(
+        encoding="utf-8"
+    )
+    internal_api = (ROOT / "chat-svc-internal-api.md").read_text(encoding="utf-8")
+
+    for phrase in (
+        "3+1 기본 template",
+        "고정 개수",
+        "실제 progression",
+        "모든 실제 FREE_CHAT background",
+        "독립 review",
+        "FREE_CHAT-only",
+    ):
+        assert phrase in onboarding
+    for phrase in (
+        "owner history",
+        "prior-call archive",
+        "CHAPTER_LOCKED",
+        "content readiness",
+    ):
+        assert phrase in internal_api
+
+
+def test_rollout_docs_name_platform_and_chat_schema_owner_heads() -> None:
+    admin = (ROOT / "chat-svc-admin-content-api.md").read_text(encoding="utf-8")
+    deploy = (REPO / "docs/runbooks/chat-svc-deploy-rollback.md").read_text(
+        encoding="utf-8"
+    )
+
+    for text in (admin, deploy):
+        assert "057_drop_stage_opening_columns" in text
+        assert "0007_authoring_workspace" in text
+        assert "live schema" in text
+        assert "미배포" in text
+    assert "삭제된 값" in deploy
+
+
 def test_admin_deployment_doc_describes_the_backoffice_boundary() -> None:
     deployment = (REPO / "docs/deployment/chat-svc-admin-content-api.md").read_text(
         encoding="utf-8"

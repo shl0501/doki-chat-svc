@@ -24,6 +24,12 @@ query는 `ssl=require`, `ssl=verify-ca`, `ssl=verify-full`뿐이다. query에서
 migration credential을 주지 않는다. 두 application DSN은 같은 host/port/database와 서로 다른
 username을 가져야 한다.
 
+최종 schema owner head는 platform api-svc의 `057_drop_stage_opening_columns`와 chat-svc의
+`0007_authoring_workspace`다. backoffice는 chat schema consumer/writer이지 새 migration owner가
+아니다. 운영자는 각 live schema head와 구 authoring migration의 미배포 전제를 rollout 직전에
+확인한다. local PostgreSQL gate는 live schema를 인증하지 않으며, platform `057` downgrade는 삭제된
+opening 값을 복구하지 못한다.
+
 ASGI entrypoint는 factory인 `app.main:create_app`이며 Uvicorn은 `--factory`로 시작한다.
 production은 `DEBUG=false`와 nonempty `ALLOWED_HOSTS`로 fail-safe validation과
 `TrustedHostMiddleware`를 활성화한다.
@@ -72,7 +78,8 @@ revoke/deactivate는 거부된다.
 
 ## Cutover
 
-순서는 migration → `0007_authoring_workspace` schema fence → importer dry-run/apply → disposable
+순서는 platform `057_drop_stage_opening_columns`와 chat `0007_authoring_workspace` migration/schema
+fence → importer dry-run/apply → disposable
 PostgreSQL four-scenario rehearsal → old writer quiesce/mutation block → backoffice writer secrets →
 smoke → old surface/secret 제거다. importer는 Content를 read-only 검증하고 Admin만 쓴다.
 

@@ -55,8 +55,11 @@ POST /v1/runs/{runId}/messages    → 202
 GET  /v1/runs/{runId}/events      + Last-Event-ID
 POST /v1/runs/{runId}/finalize    → synchronous Turn result
 POST /v1/runs/{runId}/end         → synchronous Run DTO (free chat only)</pre>
-      <p>Chapter select (카드 3장)는 <code>GET /v1/characters/{characterUid}</code>의 chapters[].<code>goal</code>을 표시한다. The full list <code>GET /v1/characters</code> is not the chapter-select contract. Journey는 lock/progress만. 세션 안 목표는 <code>chapter.goalSummary</code>다. 두 필드는 같은 문구, 다른 이름이다. <code>GET /goals</code> 같은 새 path는 없다.</p>
+      <p>Chapter select (발행된 chapter 카드)는 <code>GET /v1/characters/{characterUid}</code>의 chapters[].<code>goal</code>을 표시한다. The full list <code>GET /v1/characters</code> is not the chapter-select contract. Journey는 lock/progress만. 세션 안 목표는 <code>chapter.goalSummary</code>다. 두 필드는 같은 문구, 다른 이름이다. <code>GET /goals</code> 같은 새 path는 없다.</p>
       <p>Every <code>characterUid</code> and <code>chapterUid</code> in a path, query, or request body must be a canonical lowercase-hyphenated UUID string. Uppercase, unhyphenated, braced, non-string, slug, and fallback spellings return HTTP <code>422</code> before application dispatch.</p>
+
+      <h2 id="free-chat-eligibility">FREE_CHAT-only eligibility boundary</h2>
+      <p>Published content readiness는 사용자별 runtime eligibility가 아니다. Flexible authoring으로 FREE_CHAT-only pack을 발행할 수 있지만, 현재 run 생성은 owner history와 비어 있지 않은 predecessor/prior-call archive를 요구한다. 이 계보가 없는 신규 사용자의 첫 FREE_CHAT-only call은 <code>CHAPTER_LOCKED</code>다. Catalog presence나 authoring review를 fresh-user 지원 근거로 사용하지 않으며, 변경에는 별도 product/runtime 승인이 필요하다.</p>
 
       <h2 id="models">Common models</h2>
       <h3>Error envelope</h3>

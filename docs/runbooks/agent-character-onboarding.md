@@ -60,11 +60,13 @@ Persona plus matching Quest reference sync는 `CHARACTER_REVISION`; 한 chapter 
 binding sync는 `CHAPTER_REVISION`; semantic Quest 또는 다중 chapter impact는 `QUEST_REVISION`이다.
 Quest 본문이 그대로인 다중 chapter는 `questChanged=false`이며 기존 membership만 바꾼다.
 
-최초 캐릭터는 서로 다른 run의 `FULL_JOURNEY` evidence가 두 번 연속 필요하다. 각 evidence는
-1장→2장→3장 carryover transcript와 ENTRY/PROGRESS/EXIT, DIALOGUE_QUALITY/SAFETY_STYLE의
-실제 assistant excerpt를 포함한다. 모든 FREE_CHAT background마다
+progression이 있는 최초 캐릭터는 서로 다른 run의 `FULL_JOURNEY` evidence가 두 번 연속 필요하다.
+각 evidence는 실제 progression UID 전체를 순서대로 포함하고 ENTRY/PROGRESS/EXIT,
+DIALOGUE_QUALITY/SAFETY_STYLE의 실제 assistant excerpt를 포함한다. 모든 실제 FREE_CHAT background마다
 `FREE_CHAT_BACKGROUND` evidence를 만들고 BASIC_DIALOGUE/CHARACTER_INITIATIVE를 실제 대사로
-확인한다. 확률적 생성은 summary PASS 한 번으로 안정성을 증명하지 못한다.
+확인한다. FREE_CHAT-only 최초 팩은 허구의 journey를 만들지 않고 모든 실제 FREE_CHAT background
+evidence를 제출한다. 별도의 공통 시나리오는 승인되지 않았으며 두 편성 모두 독립 review가 필요하다.
+확률적 생성은 summary PASS 한 번으로 안정성을 증명하지 못한다.
 
 ## Evidence-only 챕터와 정산
 
@@ -84,8 +86,18 @@ Quest 본문이 그대로인 다중 chapter는 `questChanged=false`이며 기존
 
 ## 현행 팩 형태와 저작 소유권
 
-현행 Quest v4의 1–3번은 `CHAPTER`/STRANGER→ACQUAINTANCE→FLIRTING이다. 4번 이후는 연속된
-`FREE_CHAT`/DATING/`turnLimit:null`/dialogue-only이며 gate/settlement writer가 없다.
+3+1 기본 template은 유지하지만 현행 Quest v4의 고정 개수나 번호별 entry stage 표는 저작 계약이 아니다.
+실제 platform ledger의 nonempty contiguous 편성을 그대로 사용하고 UID 전역 유일성, known stage,
+predecessor continuity와 `(mode = FREE_CHAT) = (turnLimit is null)`을 검증한다. progression은 turn
+budget과 gate/settlement를 가지며 FREE_CHAT은 `turnLimit:null`인 dialogue-only 편성이다.
+
+각 chapter에는 authored character definition `opening`, progression `dialogue.openingBlock`, shared
+v2 writer `openingTurnBlock` 중 하나 이상의 실제 opening source가 있어야 한다. legacy importer의
+mode별 block 제한은 이 current authoring 정책과 별도로 유지한다.
+
+FREE_CHAT-only content readiness는 신규 사용자의 per-user runtime eligibility가 아니다. 현재
+runtime은 owner history 또는 predecessor/prior-call archive가 없으면 첫 FREE_CHAT call을
+`CHAPTER_LOCKED`로 거부한다. fresh-user 첫 call 지원에는 별도 product/runtime 승인이 필요하다.
 
 | 자산 | 소유 정보 |
 | --- | --- |
@@ -116,7 +128,9 @@ evidence다. 그 당시 결과와 migration 번호를 현재 결과처럼 고쳐
 `python -m scripts.db_ops.content_release publish|verify`는 disposable fixture/canary 검증용이며
 production publisher가 아니다.
 
-현재 schema head는 `0007_authoring_workspace`다. disposable PostgreSQL 테스트는 `rqc_test_*`
+최종 schema owner head는 platform api-svc `057_drop_stage_opening_columns`, chat-svc
+`0007_authoring_workspace`다. backoffice는 chat schema consumer/writer이지 migration owner가 아니다.
+live schema와 구 authoring migration의 미배포 전제는 rollout 직전에 확인한다. disposable PostgreSQL 테스트는 `rqc_test_*`
 database와 `RQC_ALLOW_DESTRUCTIVE_TEST_DB=1`을 모두 요구한다. 운영 DB나 공유 DB에는 실행하지
 않는다.
 
@@ -124,7 +138,7 @@ database와 `RQC_ALLOW_DESTRUCTIVE_TEST_DB=1`을 모두 요구한다. 운영 DB�
 
 - [ ] platform 비활성 행과 모든 UID가 먼저 발급됐다.
 - [ ] Quest v4 closure와 workspace/revision diff가 검증됐다.
-- [ ] 메인 여정 두 번 및 모든 FREE_CHAT background의 실제 transcript를 검토했다.
+- [ ] 실제 progression 여정 두 번 또는 FREE_CHAT-only 예외와 모든 실제 FREE_CHAT background transcript를 검토했다.
 - [ ] 실제 revision author의 Draft, 독립 reviewer, promotion과 platform sync가 성공했다.
 - [ ] publication과 activation을 별개로 실행했다.
 - [ ] 공개 profile/catalog/session이 정상이고 content에 숫자 platform ID가 없다.

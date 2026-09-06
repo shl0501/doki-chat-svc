@@ -48,7 +48,7 @@ POST /v1/runs/{runId}/finalize    → synchronous Turn result
 POST /v1/runs/{runId}/end         → synchronous Run DTO (free chat only)
 ```
 
-Chapter select (the three chapter cards) displays `GET /v1/characters/{characterUid}` `chapters[].goal`.
+Chapter select (the published chapter cards) displays `GET /v1/characters/{characterUid}` `chapters[].goal`.
 The full list `GET /v1/characters` is not the chapter-select contract. Journey is lock/progress only.
 After a session is open, `GET /v1/runs/{runId}` (and the session response) expose the same copy as
 `chapter.goalSummary`. The two fields are the same wording under different names. There is no
@@ -57,6 +57,14 @@ After a session is open, `GET /v1/runs/{runId}` (and the session response) expos
 Every `characterUid` and `chapterUid` in a path, query, or request body must be a canonical
 lowercase-hyphenated UUID string. Uppercase, unhyphenated, braced, non-string, slug, and fallback
 spellings return HTTP `422` before application dispatch.
+
+### FREE_CHAT-only eligibility boundary
+
+Published content readiness is not per-user runtime eligibility. Flexible authoring can publish a
+FREE_CHAT-only pack, but current run creation still requires owner history and a nonempty resolved
+predecessor/prior-call archive. A fresh user with no such lineage receives `CHAPTER_LOCKED` on the
+first FREE_CHAT-only call. Do not infer fresh-user support from catalog presence, content readiness,
+or a successful authoring review; changing this boundary requires separate product/runtime approval.
 
 ## 2. Common representations
 
