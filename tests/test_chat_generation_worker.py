@@ -107,14 +107,10 @@ def test_pipeline_text_generator_builds_from_the_persisted_bundle_only() -> None
     factory = Factory()
     generator = PipelineTextGenerator(object(), factory)
 
-    selected = generator._pipeline_for(
-        SimpleNamespace(content=content, background=None), ()
-    )
+    selected = generator._pipeline_for(SimpleNamespace(content=content, background=None))
 
     assert selected is pipeline
-    assert factory.calls == [
-        {"content": content, "prior_archives": (), "background": None}
-    ]
+    assert factory.calls == [{"content": content, "background": None}]
 
 
 def test_assessment_worker_builds_from_the_persisted_bundle_only() -> None:
@@ -140,14 +136,18 @@ def test_assessment_worker_builds_from_the_persisted_bundle_only() -> None:
     factory = Factory()
     worker = AssessmentWorker(repository=object(), pipeline_factory=factory)
 
-    selected = worker._pipeline_for(SimpleNamespace(content=content), ())
+    selected = worker._pipeline_for(SimpleNamespace(content=content, background=None))
 
     assert selected is pipeline
-    assert factory.calls == [{"content": content, "prior_archives": ()}]
+    assert factory.calls == [{"content": content, "background": None}]
 
 
-def test_worker_pipeline_cache_uses_version_ids_and_archive_digest_only() -> None:
-    """Publishing a new head cannot replace a cached run pipeline; transcript changes can."""
+def test_worker_pipeline_cache_keys_on_version_ids_and_background_only() -> None:
+    """Publishing a new head cannot replace a cached run pipeline; a new background can.
+
+    계보는 키가 아니다 — 아카이브는 사용자마다 다르므로 키에 들어가면 캐시가 사용자별로
+    갈려 히트하지 않는다. 아카이브는 파이프라인이 아니라 매 호출 prompt input으로 흐른다.
+    """
 
     class Factory:
         def __init__(self) -> None:
@@ -166,15 +166,14 @@ def test_worker_pipeline_cache_uses_version_ids_and_archive_digest_only() -> Non
     generator = PipelineTextGenerator(object(), factory)
     persisted = SimpleNamespace(content=SimpleNamespace(ref=ref), background=None)
 
-    first = generator._pipeline_for(persisted, ())
-    after_head_publish = generator._pipeline_for(persisted, ())
-    after_archive_change = generator._pipeline_for(
-        persisted,
-        (SimpleNamespace(digest="archive-digest-v2"),),
+    first = generator._pipeline_for(persisted)
+    after_head_publish = generator._pipeline_for(persisted)
+    after_background_change = generator._pipeline_for(
+        SimpleNamespace(content=SimpleNamespace(ref=ref), background="CAFE")
     )
 
     assert after_head_publish is first
-    assert after_archive_change is not first
+    assert after_background_change is not first
     assert factory.calls == 2
 
 

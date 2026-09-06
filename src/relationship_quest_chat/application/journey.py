@@ -1,10 +1,6 @@
 from __future__ import annotations
 
-import base64
-import binascii
-import json
 import uuid
-from datetime import datetime
 from typing import Any
 from uuid import UUID
 
@@ -13,12 +9,9 @@ from relationship_quest_chat.application.assessment_input import (
     pass_archive_of,
 )
 from relationship_quest_chat.application.errors import (
-    BadCursor,
     BadRequest,
     ChapterNotAvailable,
     ContentNotPublished,
-    PlaythroughNotFound,
-    RuntimeUseCaseError,
     SessionCreateFailed,
 )
 from relationship_quest_chat.application.run_handle import RunHandle
@@ -83,7 +76,6 @@ class JourneyService:
         chapter_uid: UUID,
         meeting_context: str | None = None,
         carryover_from_run_id: str | None = None,
-        playthrough_id: str | None = None,
         run_id: str | None = None,
         user_id: str = DEFAULT_LOCAL_USER_ID,
         # 이 run의 voice-service 보이스 세트. 매핑(캐릭터→성우)의 정본은 플랫폼
@@ -96,16 +88,15 @@ class JourneyService:
         # 통화가 pin하는 배경. 게이트 없는 챕터에서만 받는다.
         background: str | None = None,
     ) -> dict[str, Any]:
-        # 게이트 없는 챕터(통화)는 playthrough·carryover 규칙 자체가 다르므로 기존
-        # 본문에 들어가기 전에 갈라진다 — 판별자는 카탈로그의 **부재값**(턴 예산이
-        # 없다)이고 `mode`가 아니다.
+        # 게이트 없는 챕터(통화)는 carryover 규칙 자체가 다르므로 기존 본문에 들어가기
+        # 전에 갈라진다 — 판별자는 카탈로그의 **부재값**(턴 예산이 없다)이고 `mode`가
+        # 아니다.
         if self._is_free_chat(character_uid, chapter_uid):
             return self._create_free_chat(
                 character_uid=character_uid,
                 chapter_uid=chapter_uid,
                 meeting_context=meeting_context,
                 carryover_from_run_id=carryover_from_run_id,
-                playthrough_id=playthrough_id,
                 run_id=run_id,
                 user_id=user_id,
                 voice_set=voice_set,
@@ -114,26 +105,21 @@ class JourneyService:
             )
         if background is not None:
             raise BadRequest("background is FREE_CHAT only")
-        active = self._handle._repository.find_active_playthrough(
-            user_id=user_id, character_uid=character_uid
-        )
-        selected_release_id = active.content_release_id if active is not None else None
-        if playthrough_id is not None:
-            if active is None or active.playthrough_id != playthrough_id:
-                raise BadRequest("active playthrough not found")
-            selected_release_id = active.content_release_id
+        # 게이트 챕터를 열기 전에 남아 있는 통화를 끊는다. 열린 run 은 사용자×캐릭터당
+        # 하나라(migration 0004) 안 끊으면 저장소가 이 요청을 막는다.
+        self._hang_up_open_calls(character_uid, user_id=user_id)
+        # 릴리스는 조상에서 물려받는다. 예전에는 회차(playthrough)가 pin했지만 게이트
+        # 사슬은 조상과 릴리스가 같아야 했으므로 결과가 같다. 조상이 없는 첫 챕터는
+        # 현재 head 로 연다.
+        selected_release_id: str | None = None
+        # 저장될 조상. 호출자가 지정했으면 그것이고, 재시도 갈래에서는 아래에서
+        # 이 소유자의 마지막 선행 PASS run 으로 채워진다.
+        ancestor_run_id = carryover_from_run_id
         if carryover_from_run_id is not None:
             predecessor = self._handle.record(carryover_from_run_id, user_id=user_id)
             if predecessor is None or predecessor.content is None:
                 raise BadRequest("carryover run not found")
-            if active is None:
-                raise BadRequest("active playthrough not found")
-            if predecessor.quest_session_id != active.playthrough_id:
-                raise BadRequest("carryover run belongs to another playthrough")
-            if predecessor.content.ref.release_id != active.content_release_id:
-                raise RuntimeUseCaseError(
-                    "carryover run content release differs from active playthrough"
-                )
+            selected_release_id = predecessor.content.ref.release_id
         content = self._handle.current_content(
             character_uid,
             chapter_uid,
@@ -147,57 +133,36 @@ class JourneyService:
         if carryover_from_run_id is not None:
             # Carryover is owner-scoped too: another user's PASS run is not found
             # (existence hiding), so it cannot be used to open a chapter here.
-            quest_session_id, prior_archives = self._resolve_carryover(
+            prior_archives = self._resolve_carryover(
                 character_uid,
                 chapter_uid,
                 carryover_from_run_id,
                 user_id=user_id,
                 content=content,
             )
-            if playthrough_id is not None and quest_session_id != playthrough_id:
-                raise BadRequest("carryover run belongs to another playthrough")
-            creates_playthrough = False
-        elif playthrough_id is not None:
-            # A retry stays in the canonical playthrough without pretending that the
-            # failed run is a successful memory/carryover source. Previous PASS
-            # chapters are reconstructed independently below.
-            quest_session_id = playthrough_id
+        elif chapter_content.required_predecessors:
+            # 조상을 지정하지 않은 재시도. 이 소유자의 PASS 전사를 다시 모으고, 그
+            # 사슬의 마지막 run 을 조상으로 **저장까지** 한다. 저장하지 않으면 기억이
+            # 이 요청 프로세스 안에만 있고, `lineage_archives_for` 로 계보를 다시
+            # 걷는 워커·재기동은 빈 튜플을 보게 되어 조용히 기억 없는 프롬프트가 나간다.
+            #
+            # `BadRequest`(400)를 유지한다. 세션 커맨드에서 카드 상태 거부권을 걷어낸
+            # 뒤(ADR-0017) 이 조건이 그 자리를 물려받아 상태 코드가 409에서 400으로
+            # 바뀌지만, 그쪽이 더 정확하다 — 엔진은 "자격이 없다"고 말하지 않는다.
+            # 이을 전사가 없어 **만들 수 없는 요청**이다.
+            if not self._has_eligible_carryover(
+                character_uid, chapter_uid, user_id=user_id, content=content
+            ):
+                raise BadRequest(CHAPTER_LOCKED)
             prior_archives = self._passed_predecessor_archives(
-                playthrough_id=playthrough_id,
                 user_id=user_id,
+                character_uid=character_uid,
                 content=content,
             )
-            creates_playthrough = False
+            # 아카이브는 자기를 만든 run 을 안다 — 자유 통화 경로와 같은 방식이다.
+            ancestor_run_id = prior_archives[-1].run_id
         else:
-            # Legacy `POST /v1/runs` callers also join the canonical ACTIVE
-            # playthrough. The user-scoped session command is preferred, but leaving
-            # this path capable of creating a second ACTIVE lineage would defeat the
-            # storage invariant and make card projection ambiguous.
-            if active is not None:
-                playthrough_id = active.playthrough_id
-                quest_session_id = active.playthrough_id
-                prior_archives = self._passed_predecessor_archives(
-                    playthrough_id=active.playthrough_id,
-                    user_id=user_id,
-                    content=content,
-                )
-                creates_playthrough = False
-            else:
-                # A later chapter cannot begin a fresh journey. Its predecessor PASS
-                # must belong to the canonical playthrough it joins.
-                #
-                # `BadRequest`(400)를 유지한다. 세션 커맨드에서 카드 상태 거부권을 걷어낸
-                # 뒤(ADR-0017) 이 조건이 그 자리를 물려받아 상태 코드가 409에서 400으로
-                # 바뀌지만, 그쪽이 더 정확하다 — 엔진은 "자격이 없다"고 말하지 않는다.
-                # 이을 전사가 없어 **만들 수 없는 요청**이다.
-                if chapter_content.required_predecessors and not self._has_eligible_carryover(
-                    character_uid, chapter_uid, user_id=user_id, content=content
-                ):
-                    raise BadRequest(CHAPTER_LOCKED)
-                self._hang_up_open_calls(character_uid, user_id=user_id)
-                quest_session_id = f"quest_{uuid.uuid4().hex[:12]}"
-                prior_archives = ()
-                creates_playthrough = True
+            prior_archives = ()
 
         resolved_meeting_context = _resolve_meeting_context(
             chapter_content.definition.chapter_key,
@@ -206,10 +171,7 @@ class JourneyService:
         )
         if resolved_meeting_context is not None:
             chapter_content.definition.scene.meeting_context_fact(resolved_meeting_context.value)
-        pipeline = self._handle.pipeline_for(
-            content=content,
-            prior_archives=prior_archives,
-        )
+        pipeline = self._handle.pipeline_for(content=content)
 
         run_id = run_id or f"run_{uuid.uuid4().hex[:12]}"
         snapshot = self._handle._runtime.start(
@@ -222,15 +184,12 @@ class JourneyService:
         new_run = NewRun(
             run_id=run_id,
             user_id=user_id,
-            quest_session_id=quest_session_id,
-            # A carryover run joins its predecessor's lineage; a fresh run opens one.
-            new_quest_session=creates_playthrough,
             character_uid=character_uid,
             chapter_uid=chapter_uid,
             meeting_context=(
                 resolved_meeting_context.value if resolved_meeting_context is not None else None
             ),
-            carryover_from_run_id=carryover_from_run_id,
+            carryover_from_run_id=ancestor_run_id,
             content=content,
             voice_set=voice_set,
             user_display_name=user_display_name,
@@ -247,7 +206,6 @@ class JourneyService:
             character_uid=character_uid,
             chapter_uid=chapter_uid,
             chapter_key=chapter_content.definition.chapter_key,
-            quest_session_id=quest_session_id,
             snapshot=snapshot,
             pipeline=pipeline,
             persona=content.character.persona,
@@ -256,7 +214,7 @@ class JourneyService:
             user_display_name=user_display_name,
             prev_axes=_axes(snapshot.state),
             prior_archives=prior_archives,
-            carryover_from_run_id=carryover_from_run_id,
+            carryover_from_run_id=ancestor_run_id,
             content=content,
             chapter_content=chapter_content,
             character_display_name=content.character.name,
@@ -269,22 +227,18 @@ class JourneyService:
     def _hang_up_open_calls(self, character_uid: UUID, *, user_id: str) -> None:
         """새 플레이스루를 시작하기 직전에 남아 있는 통화를 끊는다.
 
-        통화의 열린 run 가드는 playthrough 단위라, 완주한 playthrough에 열린 통화가
-        있어도 새 플레이스루(챕터 1 재시작)는 그대로 열린다 — 아무도 닫지 않으면 그
-        통화는 영원히 ACTIVE로 남아 사용자의 여정에 유령으로 걸린다. 접속이 늘 새
-        통화라는 규칙(`_create_free_chat`)과 같은 처방을 여기서도 쓴다.
+        아무도 닫지 않으면 그 통화는 영원히 ACTIVE 로 남아 사용자의 여정에 유령으로 걸린다.
+        접속이 늘 새 통화라는 규칙(`_create_free_chat`)과 같은 처방을 여기서도 쓴다.
 
-        게이트가 있는 run은 건드리지 않는다 — 정산 없이 닫을 수 없기 때문이다. 그런
-        run이 열려 있으면 애초에 새 플레이스루를 만드는 갈래에 오지 않는다.
+        범위는 **소유자×캐릭터**다 — 열린 run 이 그 축으로 하나이므로(migration 0004),
+        남은 통화를 안 닫으면 다시 시작 자체가 막힌다. 예전에는 완주한 playthrough 안만 봤다.
+
+        게이트가 있는 run 은 건드리지 않는다 — 정산 없이 닫을 수 없기 때문이다. 그런 run 이
+        열려 있으면 저장소가 먼저 거절한다.
         """
 
-        completed = self._handle._repository.find_latest_completed_playthrough(
+        for run in self._handle._repository.list_runs(
             user_id=user_id, character_uid=character_uid
-        )
-        if completed is None:
-            return
-        for run in self._handle._repository.list_playthrough_runs(
-            playthrough_id=completed.playthrough_id, user_id=user_id
         ):
             if run.snapshot.status not in OPEN_STATUSES:
                 continue
@@ -318,19 +272,22 @@ class JourneyService:
         chapter_uid: UUID,
         meeting_context: str | None,
         carryover_from_run_id: str | None,
-        playthrough_id: str | None,
         run_id: str | None,
         user_id: str,
         voice_set: str | None,
         user_display_name: str | None,
         background: str | None,
     ) -> dict[str, Any]:
-        """통화 한 통을 연다 — 언제나 **완주한** playthrough의 새 run이다.
+        """통화 한 통을 연다 — 이 사람의 사슬에 이어 붙는 새 run 이다.
 
         재개는 없다(제품 규칙 §2.6): 접속은 늘 새 통화이므로 끊기를 못 받은 ACTIVE
         통화가 남아 있으면 먼저 계보에 넣고 닫는다. 계보는 호출자가 고르지 못한다 —
-        선행 세 챕터의 PASS 전사 뒤에 이 playthrough의 지난 통화들이 순서대로 붙고,
-        `carryover_from_run_id`는 그 사슬의 마지막 run이다.
+        선행 챕터의 PASS 전사 뒤에 지난 통화들이 순서대로 붙고, `carryover_from_run_id`
+        는 그 사슬의 마지막 run 이다.
+
+        **"완주했는가"는 여기서 묻지 않는다**(api-svc ADR-0017). 완주는 회차 개념이고
+        회차는 제품 상태라 api-svc 것이다. 우리가 거절하는 것은 자격이 아니라 조립 불가다 —
+        선행 챕터의 전사가 없으면 아래에서 막힌다.
         """
 
         if carryover_from_run_id is not None:
@@ -339,14 +296,12 @@ class JourneyService:
             )
         if meeting_context is not None:
             raise BadRequest("meetingContext is not accepted for free chat")
-        completed = self._handle._repository.find_latest_completed_playthrough(
+        owner_runs = self._handle._repository.list_runs(
             user_id=user_id, character_uid=character_uid
         )
-        if completed is None:
+        if not owner_runs:
+            # 이 캐릭터로 아무것도 한 적이 없다 — 이을 사슬이 없다.
             raise ChapterNotAvailable(CHAPTER_LOCKED)
-        if playthrough_id is not None and playthrough_id != completed.playthrough_id:
-            raise BadRequest("active playthrough not found")
-        quest_session_id = completed.playthrough_id
         content = self._handle.current_content(character_uid, chapter_uid)
         chapter_content = content.chapter
         _require_opening_source(content)
@@ -355,30 +310,28 @@ class JourneyService:
         except ValueError as exc:
             raise BadRequest(str(exc)) from exc
 
-        for run in self._handle._repository.list_playthrough_runs(
-            playthrough_id=quest_session_id, user_id=user_id
+        # 열린 run 은 **사용자×캐릭터당 하나**다(0004). 재도전 중인 게이트 run 이 있어도
+        # 저장소가 막으므로, 여기서 먼저 보고 정확한 이유를 말해야 한다(안 그러면
+        # "통화가 이미 열렸다"로 잘못 나간다).
+        for run in self._handle._repository.list_runs(
+            user_id=user_id, character_uid=character_uid
         ):
             if run.snapshot.status not in OPEN_STATUSES:
                 continue
             if run.snapshot.contract.gate_table is not None:
-                # 완주한 playthrough에 열린 게이트 챕터가 남아 있을 수는 없지만,
-                # 과거 데이터가 어긋났다면 조용히 정산 없이 닫아서는 안 된다.
+                # 게이트 run 은 정산 없이 닫을 수 없다 — 조용히 접지 않고 거절한다.
                 raise ChapterNotAvailable("another chapter session is already in progress")
             close_without_settlement(self._handle, self._handle.sync(run))
 
         prior: list[ChapterDialogueArchive] = list(
             self._passed_predecessor_archives(
-                playthrough_id=quest_session_id, user_id=user_id, content=content
+                user_id=user_id, character_uid=character_uid, content=content
             )
         )
-        for run in self._handle._repository.list_playthrough_runs(
-            playthrough_id=quest_session_id, user_id=user_id
-        ):
+        for run in owner_runs:
             if run.chapter_uid != chapter_uid:
                 continue
-            archive = lineage_archive_of(
-                run.snapshot, quest_session_id, chapter_uid=chapter_uid
-            )
+            archive = lineage_archive_of(run.snapshot, chapter_uid=chapter_uid)
             if archive is not None:
                 prior.append(archive)
         prior_archives = tuple(prior)
@@ -389,9 +342,7 @@ class JourneyService:
             raise ChapterNotAvailable(CHAPTER_LOCKED)
         predecessor_run_id = prior_archives[-1].run_id
 
-        pipeline = self._handle.pipeline_for(
-            content=content, prior_archives=prior_archives, background=background
-        )
+        pipeline = self._handle.pipeline_for(content=content, background=background)
         run_id = run_id or f"run_{uuid.uuid4().hex[:12]}"
         snapshot = self._handle._runtime.start(
             run_id,
@@ -403,8 +354,6 @@ class JourneyService:
         new_run = NewRun(
             run_id=run_id,
             user_id=user_id,
-            quest_session_id=quest_session_id,
-            new_quest_session=False,
             character_uid=character_uid,
             chapter_uid=chapter_uid,
             meeting_context=None,
@@ -425,7 +374,6 @@ class JourneyService:
             character_uid=character_uid,
             chapter_uid=chapter_uid,
             chapter_key=chapter_content.definition.chapter_key,
-            quest_session_id=quest_session_id,
             snapshot=snapshot,
             pipeline=pipeline,
             persona=content.character.persona,
@@ -444,52 +392,29 @@ class JourneyService:
         self._handle._runs[run_id] = rec
         return self._query._dto(rec, character_dialogue=None, route=None, reaction=None)
 
-    def _free_chat_card(
-        self,
-        item: Any,
-        *,
-        completed: Any,
-        user_id: str,
-    ) -> dict[str, Any]:
-        """통화 카드는 언제나 **완주한** playthrough에서 읽는다.
+    def _free_chat_card(self, item: Any, *, runs: tuple[Any, ...]) -> dict[str, Any]:
+        """통화 카드.
 
-        완주 뒤 새 playthrough를 다시 시작한 사용자는 `selected`가 ACTIVE 쪽이지만,
-        통화가 사는 곳은 여전히 완주한 계보다. `activeRunId`는 항상 None이다 —
-        통화는 재개하지 않고, 다음 접속은 늘 새 run이기 때문이다.
+        **해금 여부는 여기서 말하지 않는다**(api-svc ADR-0017). 예전에는 "완주한
+        playthrough 가 있는가"로 LOCKED/AVAILABLE 을 갈랐는데, 완주는 회차 개념이고 회차는
+        제품 상태라 api-svc 것이다. 이 카드는 이 사슬에 통화 run 이 있었는지만 말한다.
+
+        `activeRunId` 는 항상 None 이다 — 통화는 재개하지 않고 접속은 늘 새 run 이다.
         """
 
-        latest = None
-        open_run = None
-        if completed is not None:
-            runs = [
-                run
-                for run in self._handle._repository.list_playthrough_runs(
-                    playthrough_id=completed.playthrough_id, user_id=user_id
-                )
-                if run.chapter_uid == item.chapter_uid
-            ]
-            latest = runs[-1] if runs else None
-            open_run = next(
-                (run for run in reversed(runs) if run.snapshot.status in OPEN_STATUSES),
-                None,
-            )
-        if completed is None:
-            status = "LOCKED"
-        elif open_run is not None:
-            status = "IN_PROGRESS"
-        else:
-            status = "AVAILABLE"
+        calls = [run for run in runs if run.chapter_uid == item.chapter_uid]
+        latest = calls[-1] if calls else None
+        open_run = next(
+            (run for run in reversed(calls) if run.snapshot.status in OPEN_STATUSES),
+            None,
+        )
         last_activity_at = None
         if latest is not None:
             last_activity_at = latest.completed_at or latest.started_at
-            # 게이트 카드와 같은 규칙: 열려 있는 최신 run은 `started_at` 뒤로도 메시지를
-            # 받으므로 playthrough 시계를 쓴다.
-            if completed is not None and latest.run_id == completed.latest_run_id:
-                last_activity_at = completed.last_activity_at
         return {
             "chapterUid": str(item.chapter_uid),
             "chapterSlug": item.chapter_slug,
-            "status": status,
+            "status": "IN_PROGRESS" if open_run is not None else "AVAILABLE",
             "activeRunId": None,
             "latestOutcome": None,
             "lastActivityAt": (
@@ -503,22 +428,23 @@ class JourneyService:
         *,
         user_id: str = DEFAULT_LOCAL_USER_ID,
     ) -> dict[str, Any]:
-        """Return the server-authoritative card state for one user and character.
+        """Return the card state for one user and character.
 
-        PASS is deliberately sticky: once any run for a chapter in the canonical
-        playthrough passed, later history cannot downgrade its card. Free-chat access
-        is an earned capability derived from any completed playthrough, not a mutable
-        boolean copied into another table.
+        **진행의 정본은 여기가 아니다**(api-svc ADR-0017). 이 계산은 엔진이 자기 일에 쓰는
+        것이고 — 세션 재개 판단이 `activeRunId` 를 읽는다 — 제품이 보는 진행은 api-svc 가
+        소유한다.
+
+        범위가 playthrough 가 아니라 **소유자×캐릭터**다. 회차는 제품 상태라 엔진에 담을 곳이
+        없고, 남은 것은 run 과 carryover 사슬뿐이다. PASS 는 여전히 sticky 하다 — 그 캐릭터의
+        어느 run 이든 한 번 깼으면 나중 이력이 카드를 내리지 않는다.
         """
 
-        active = self._handle._repository.find_active_playthrough(
+        runs = self._handle._repository.list_runs(
             user_id=user_id, character_uid=character_uid
         )
-        completed = self._handle._repository.find_latest_completed_playthrough(
-            user_id=user_id, character_uid=character_uid
-        )
-        selected = active or completed
-        release_id = selected.content_release_id if selected is not None else None
+        # 릴리스는 가장 최근 run 이 핀한 것을 따른다 — 진행 중인 사슬이 도중에 다른
+        # persona·프로필로 바뀌지 않게 하려는 것이고, 예전에 playthrough 가 하던 일이다.
+        release_id = runs[-1].content.ref.release_id if runs else None
         detail = self._handle._content_repository.character_detail(
             character_uid,
             release_id=release_id,
@@ -530,13 +456,6 @@ class JourneyService:
                 release_id=release_id,
             )
             for item in detail.chapters
-        )
-        runs = (
-            self._handle._repository.list_playthrough_runs(
-                playthrough_id=selected.playthrough_id, user_id=user_id
-            )
-            if selected is not None
-            else ()
         )
 
         passed: set[UUID] = {
@@ -553,9 +472,7 @@ class JourneyService:
                 if chapter.chapter_uid == content.chapter.chapter_uid
             )
             if content.chapter.contract.gate_table is None:
-                chapters.append(
-                    self._free_chat_card(item, completed=completed, user_id=user_id)
-                )
+                chapters.append(self._free_chat_card(item, runs=runs))
                 continue
             chapter_runs = [run for run in runs if run.chapter_uid == item.chapter_uid]
             latest = chapter_runs[-1] if chapter_runs else None
@@ -584,11 +501,6 @@ class JourneyService:
             last_activity_at = None
             if latest is not None:
                 last_activity_at = latest.completed_at or latest.started_at
-                # An open latest run may have received messages after `started_at`.
-                # The playthrough clock follows every run write, so use it for that
-                # card while historical terminal cards retain their completion time.
-                if selected is not None and latest.run_id == selected.latest_run_id:
-                    last_activity_at = selected.last_activity_at
             chapters.append(
                 {
                     "chapterUid": str(item.chapter_uid),
@@ -602,28 +514,12 @@ class JourneyService:
                 }
             )
 
-        if active is not None:
-            journey_status = "IN_PROGRESS"
-        elif completed is not None:
-            journey_status = "COMPLETED"
-        else:
-            journey_status = "NOT_STARTED"
+        # `journeyStatus`·`playthroughId`·`capabilities.freeChat` 는 회차 개념이라 여기서
+        # 나가지 않는다(api-svc ADR-0017) — 해금 판정은 api-svc 가 자기 단계로 한다.
         return {
             "characterUid": str(detail.character_uid),
             "characterSlug": detail.character_slug,
-            "playthroughId": selected.playthrough_id if selected is not None else None,
-            "journeyStatus": journey_status,
             "chapters": chapters,
-            "capabilities": {
-                "freeChat": {
-                    "unlocked": completed is not None,
-                    "unlockedAt": (
-                        completed.completed_at.isoformat()
-                        if completed is not None and completed.completed_at is not None
-                        else None
-                    ),
-                }
-            },
         }
 
     def resume_or_create_session(
@@ -643,9 +539,9 @@ class JourneyService:
         """Resume the canonical open run, or create exactly one available run.
 
         The idempotency key is validated at the command boundary. Durable
-        idempotency is supplied by the stronger storage invariants: one ACTIVE
-        playthrough per user/character and one open run per playthrough. A concurrent
-        loser re-reads and returns the winner's transcript.
+        idempotency is supplied by the storage invariant: one open run per
+        user/character. A concurrent loser re-reads and returns the winner's
+        transcript.
         """
 
         if not idempotency_key.strip():
@@ -678,75 +574,51 @@ class JourneyService:
                 chapter_uid=chapter_uid,
                 meeting_context=meeting_context,
                 carryover_from_run_id=carryover_from_run_id,
-                playthrough_id=None,
                 run_id=requested_run_id,
                 user_id=user_id,
                 voice_set=voice_set,
                 user_display_name=user_display_name,
                 background=background,
             )
-        journey = self.character_journey(character_uid, user_id=user_id)
-        card = next(
-            item
-            for item in journey["chapters"]
-            if item["chapterUid"] == str(chapter_uid)
+        # 열린 run 을 소유자 범위로 찾는다 — 예전에는 journey 카드에서 읽었고 그 범위가
+        # playthrough 였다. 회차가 엔진을 떠나면서(api-svc ADR-0017) 남는 축은 소유자다.
+        owner_runs = self._handle._repository.list_runs(
+            user_id=user_id, character_uid=character_uid
         )
-        if card["activeRunId"] is not None:
-            return self._query.get(card["activeRunId"], user_id=user_id)
-        # 진행에 대한 거부권은 엔진에 없다(api-svc ADR-0017). 카드가 LOCKED 인지
-        # PASSED 인지는 "그 사용자가 자격이 있는가"이고 그건 엔진의 말이 아니다.
-        # 여는 쪽이 정하고, 우리는 만들 수 없는 것만 거절한다 — 선행 전사가 없으면
-        # `_passed_predecessor_archives` 가 아래에서 CHAPTER_LOCKED 를 낸다.
+        open_run = next(
+            (run for run in reversed(owner_runs) if run.snapshot.status in OPEN_STATUSES),
+            None,
+        )
+        if open_run is not None:
+            if open_run.chapter_uid == chapter_uid:
+                return self._query.get(open_run.run_id, user_id=user_id)
+            # 열린 run 은 사용자×캐릭터당 하나다(migration 0004).
+            raise ChapterNotAvailable("another chapter session is already in progress")
 
-        playthrough_id = (
-            journey["playthroughId"]
-            if journey["journeyStatus"] == "IN_PROGRESS"
-            else None
-        )
+        # 진행에 대한 거부권은 엔진에 없다(api-svc ADR-0017). 여는 쪽이 정하고, 우리는
+        # 만들 수 없는 것만 거절한다 — 선행 전사가 없으면 `_passed_predecessor_archives`
+        # 또는 `_resolve_carryover` 가 아래에서 거절한다.
+        #
+        # 이을 조상도 여는 쪽이 준다. 릴리스는 그 조상에서 물려받아 사슬이 도중에 다른
+        # persona·프로필로 갈리지 않게 한다 — 예전에 playthrough 가 하던 일이다.
         selected_release_id = None
-        if playthrough_id is not None:
-            active = self._handle._repository.find_active_playthrough(
-                user_id=user_id, character_uid=character_uid
-            )
-            if active is None or active.playthrough_id != playthrough_id:
-                raise BadRequest("active playthrough not found")
-            selected_release_id = active.content_release_id
+        if carryover_from_run_id is not None:
+            ancestor = self._handle.record(carryover_from_run_id, user_id=user_id)
+            if ancestor is None or ancestor.content is None:
+                raise BadRequest("carryover run not found")
+            selected_release_id = ancestor.content.ref.release_id
         content = self._handle.current_content(
             character_uid,
             chapter_uid,
             release_id=selected_release_id,
         )
-        if playthrough_id is not None:
-            # A different chapter may own the playthrough's only open slot. It cannot
-            # normally be hidden from this journey response, but keep this check
-            # defensive against inconsistent historical data.
-            open_elsewhere = next(
-                (
-                    run
-                    for run in self._handle._repository.list_playthrough_runs(
-                        playthrough_id=playthrough_id, user_id=user_id
-                    )
-                    if run.snapshot.status in OPEN_STATUSES
-                ),
-                None,
-            )
-            if open_elsewhere is not None:
-                raise ChapterNotAvailable("another chapter session is already in progress")
-
-        predecessor_id = carryover_from_run_id
-        if playthrough_id is not None and predecessor_id is None:
-            predecessor_id = self._latest_passed_predecessor_id(
-                playthrough_id=playthrough_id,
-                user_id=user_id,
-                content=content,
-            )
+        del content  # 릴리스 해석이 되는지만 확인한다 — `create` 가 다시 읽는다
         try:
             return self.create(
                 character_uid=character_uid,
                 chapter_uid=chapter_uid,
                 meeting_context=meeting_context,
-                carryover_from_run_id=predecessor_id,
-                playthrough_id=playthrough_id,
+                carryover_from_run_id=carryover_from_run_id,
                 run_id=requested_run_id,
                 user_id=user_id,
                 voice_set=voice_set,
@@ -755,14 +627,21 @@ class JourneyService:
         except (OpenRunExists, ChapterRepositoryError, ValueError) as exc:
             # Only turn a storage race into success when the exact requested chapter
             # now has an open run. All genuine validation errors retain their meaning.
-            refreshed = self.character_journey(character_uid, user_id=user_id)
-            refreshed_card = next(
-                item
-                for item in refreshed["chapters"]
-                if item["chapterUid"] == str(chapter_uid)
+            refreshed = next(
+                (
+                    run
+                    for run in reversed(
+                        self._handle._repository.list_runs(
+                            user_id=user_id, character_uid=character_uid
+                        )
+                    )
+                    if run.chapter_uid == chapter_uid
+                    and run.snapshot.status in OPEN_STATUSES
+                ),
+                None,
             )
-            if refreshed_card["activeRunId"] is not None:
-                return self._query.get(refreshed_card["activeRunId"], user_id=user_id)
+            if refreshed is not None:
+                return self._query.get(refreshed.run_id, user_id=user_id)
             if isinstance(exc, ChapterRepositoryError) and not isinstance(exc, OpenRunExists):
                 raise SessionCreateFailed(str(exc)) from exc
             raise
@@ -770,12 +649,17 @@ class JourneyService:
     def _passed_predecessor_archives(
         self,
         *,
-        playthrough_id: str,
         user_id: str,
+        character_uid: UUID,
         content: RunContentBundle,
     ) -> tuple[ChapterDialogueArchive, ...]:
-        runs = self._handle._repository.list_playthrough_runs(
-            playthrough_id=playthrough_id, user_id=user_id
+        """선행 챕터들의 PASS 전사. 범위는 playthrough 가 아니라 소유자×캐릭터다.
+
+        회차가 엔진을 떠나면서(api-svc ADR-0017) 남는 축은 소유자뿐이다. 여기서 나는
+        `CHAPTER_LOCKED` 는 자격 판단이 아니라 **조립 불가**다 — 프롬프트에 넣을 전사가 없다.
+        """
+        runs = self._handle._repository.list_runs(
+            user_id=user_id, character_uid=character_uid
         )
         archives: list[ChapterDialogueArchive] = []
         for predecessor in content.chapter.required_predecessors:
@@ -793,38 +677,12 @@ class JourneyService:
                 raise ChapterNotAvailable(CHAPTER_LOCKED)
             archive = pass_archive_of(
                 selected.snapshot,
-                playthrough_id,
                 chapter_uid=selected.chapter_uid,
             )
             if archive is None:
                 raise SessionCreateFailed("PASS run could not be archived")
             archives.append(archive)
         return tuple(archives)
-
-    def _latest_passed_predecessor_id(
-        self,
-        *,
-        playthrough_id: str,
-        user_id: str,
-        content: RunContentBundle,
-    ) -> str | None:
-        predecessors = content.chapter.required_predecessors
-        if not predecessors:
-            return None
-        runs = self._handle._repository.list_playthrough_runs(
-            playthrough_id=playthrough_id, user_id=user_id
-        )
-        required = predecessors[-1]
-        return next(
-            (
-                run.run_id
-                for run in reversed(runs)
-                if run.chapter_uid == required
-                and run.snapshot.settlement is not None
-                and run.snapshot.settlement.outcome is ChapterOutcome.PASS
-            ),
-            None,
-        )
 
     def _resolve_carryover(
         self,
@@ -834,7 +692,7 @@ class JourneyService:
         *,
         user_id: str = DEFAULT_LOCAL_USER_ID,
         content: RunContentBundle | None = None,
-    ) -> tuple[str, tuple[ChapterDialogueArchive, ...]]:
+    ) -> tuple[ChapterDialogueArchive, ...]:
         # §9.4: 선행 목록의 출처는 이 캐릭터의 quest 배열이다. 글로벌
         # `_REQUIRED_PREDECESSOR_CHAPTER_IDS`는 평가·레거시 호출자 전용으로 남기고
         # 서빙에서는 읽지 않는다 — 캐릭터마다 시퀀스가 달라질 수 있기 때문이다.
@@ -859,7 +717,7 @@ class JourneyService:
         # is a legitimate 400, not a storage accident — see `CARRYOVER_LINEAGE_OPEN`.
         if self._lineage_has_open_run(rec):
             raise BadRequest(CARRYOVER_LINEAGE_OPEN)
-        return rec.quest_session_id, chain
+        return chain
 
     def _has_eligible_carryover(
         self,
@@ -871,10 +729,8 @@ class JourneyService:
     ) -> bool:
         """Whether this owner could attach a legal predecessor chain to `chapter_uid`.
 
-        Same eligibility as `carryover_options`'s `options` list — a later chapter
-        is unlocked iff at least one of the owner's runs would be accepted as
-        carryover. Occupied lineages do not count (an in-progress child already
-        holds that chain).
+        조상 하나라도 carryover 로 받아들여지면 이 챕터를 열 수 있다. 이미 자식이
+        진행 중인 사슬은 세지 않는다.
         """
 
         for run_id in self._handle.records_for(character_uid, user_id=user_id):
@@ -892,13 +748,13 @@ class JourneyService:
         return False
 
     def _lineage_has_open_run(self, rec: RunRecord) -> bool:
-        """Whether this run's quest session already holds an ACTIVE/RESOLVING run.
+        """Whether this owner already holds an ACTIVE/RESOLVING run for the character.
 
-        Scoped to the run's own owner, which is the whole population that can share a
-        quest session — `quest_sessions` is keyed by (user, character)."""
+        같은 범위가 저장소의 `uq_chapter_runs_open`(사용자×캐릭터)이다.
+        """
 
         return any(
-            run.quest_session_id == rec.quest_session_id and run.snapshot.status in OPEN_STATUSES
+            run.snapshot.status in OPEN_STATUSES
             for run in self._handle._repository.list_runs(
                 user_id=rec.user_id, character_uid=rec.character_uid
             )
@@ -921,14 +777,7 @@ class JourneyService:
         this user's runs) rather than by filtering afterwards: another user's run must
         not surface in `ineligible` either, since that leaks its existence and runId.
         """
-        active = self._handle._repository.find_active_playthrough(
-            user_id=user_id, character_uid=character_uid
-        )
-        content = self._handle.current_content(
-            character_uid,
-            chapter_uid,
-            release_id=active.content_release_id if active is not None else None,
-        )
+        content = self._handle.current_content(character_uid, chapter_uid)
         options: list[dict[str, Any]] = []
         ineligible: list[dict[str, Any]] = []
         for run_id, rec in self._handle.records_for(character_uid, user_id=user_id).items():
@@ -949,7 +798,6 @@ class JourneyService:
             options.append(
                 {
                     "runId": run_id,
-                    "questSessionId": rec.quest_session_id,
                     "chapterUid": str(rec.chapter_uid),
                     "chapterSlug": rec.chapter_slug,
                     "resultingStage": rec.pass_archive.resulting_stage.value,
@@ -967,101 +815,3 @@ class JourneyService:
             "options": options,
             "ineligible": ineligible,
         }
-
-    def playthrough_history(
-        self,
-        *,
-        user_id: str,
-        limit: int = 20,
-        cursor: str | None = None,
-    ) -> dict[str, Any]:
-        """Return an owner-scoped, stable keyset page of gameplay lineages."""
-
-        if not 1 <= limit <= 100:
-            raise BadCursor("limit must be between 1 and 100")
-        before = _decode_playthrough_cursor(cursor) if cursor else None
-        rows = self._handle._repository.list_playthroughs(
-            user_id=user_id,
-            limit=limit + 1,
-            before=before,
-        )
-        has_more = len(rows) > limit
-        page = rows[:limit]
-        next_cursor = None
-        if has_more and page:
-            tail = page[-1]
-            next_cursor = _encode_playthrough_cursor(
-                tail.last_activity_at,
-                tail.playthrough_id,
-            )
-        return {
-            "items": [
-                {
-                    "playthroughId": row.playthrough_id,
-                    "characterUid": str(row.character_uid),
-                    "contentReleaseId": row.content_release_id,
-                    "status": row.status,
-                    "createdAt": row.created_at.isoformat(),
-                    "lastActivityAt": row.last_activity_at.isoformat(),
-                    "runCount": row.run_count,
-                    "latestRunId": row.latest_run_id,
-                    "latestChapterUid": (
-                        str(row.latest_chapter_uid)
-                        if row.latest_chapter_uid is not None
-                        else None
-                    ),
-                }
-                for row in page
-            ],
-            "nextCursor": next_cursor,
-        }
-
-    def playthrough_runs(
-        self,
-        playthrough_id: str,
-        *,
-        user_id: str,
-    ) -> dict[str, Any]:
-        """Return a lineage transcript index after enforcing ownership in storage."""
-
-        try:
-            runs = self._handle._repository.list_playthrough_runs(
-                playthrough_id=playthrough_id,
-                user_id=user_id,
-            )
-        except UnknownRun as exc:
-            raise PlaythroughNotFound(playthrough_id) from exc
-        return {
-            "playthroughId": playthrough_id,
-            "runs": [
-                {
-                    "runId": run.run_id,
-                    "chapterUid": str(run.chapter_uid),
-                    "status": run.snapshot.status.value,
-                    "turnCount": len(run.snapshot.dialogue_turns),
-                    "carryoverFromRunId": run.carryover_from_run_id,
-                }
-                for run in runs
-            ],
-        }
-
-
-def _encode_playthrough_cursor(last_activity_at: datetime, playthrough_id: str) -> str:
-    payload = json.dumps(
-        [last_activity_at.isoformat(), playthrough_id],
-        separators=(",", ":"),
-    ).encode()
-    return base64.urlsafe_b64encode(payload).decode().rstrip("=")
-
-
-def _decode_playthrough_cursor(cursor: str) -> tuple[datetime, str]:
-    try:
-        padded = cursor + "=" * (-len(cursor) % 4)
-        value = json.loads(base64.urlsafe_b64decode(padded).decode())
-        timestamp = datetime.fromisoformat(value[0])
-        playthrough_id = value[1]
-        if timestamp.tzinfo is None or not isinstance(playthrough_id, str) or not playthrough_id:
-            raise BadCursor
-        return timestamp, playthrough_id
-    except (binascii.Error, IndexError, TypeError, ValueError, json.JSONDecodeError) as error:
-        raise BadCursor("invalid playthrough cursor") from error

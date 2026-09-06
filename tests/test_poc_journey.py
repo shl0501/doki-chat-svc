@@ -140,18 +140,17 @@ def _store() -> RunStore:
 def test_new_journey_has_first_chapter_available_and_free_chat_locked() -> None:
     journey = _store().character_journey(ACTIVE_CHARACTER_UID, user_id="oauth-user")
 
-    assert journey["playthroughId"] is None
-    assert journey["journeyStatus"] == "NOT_STARTED"
+    # 회차 필드는 엔진이 내지 않는다(api-svc ADR-0017).
+    assert "playthroughId" not in journey and "journeyStatus" not in journey
+    # 통화 카드는 해금 여부를 말하지 않는다 — 그건 회차 개념이라 api-svc 것이다.
+    # 엔진은 이을 전사가 없으면 여는 시점에 거절한다.
     assert [chapter["status"] for chapter in journey["chapters"]] == [
         "AVAILABLE",
         "LOCKED",
         "LOCKED",
-        "LOCKED",
+        "AVAILABLE",
     ]
-    assert journey["capabilities"]["freeChat"] == {
-        "unlocked": False,
-        "unlockedAt": None,
-    }
+    assert "capabilities" not in journey
 
 
 def test_session_command_resumes_existing_open_run() -> None:
@@ -172,7 +171,6 @@ def test_session_command_resumes_existing_open_run() -> None:
     journey = store.character_journey(ACTIVE_CHARACTER_UID, user_id="oauth-user")
 
     assert resumed["runId"] == first["runId"]
-    assert journey["journeyStatus"] == "IN_PROGRESS"
     assert journey["chapters"][0]["status"] == "IN_PROGRESS"
     assert journey["chapters"][0]["activeRunId"] == first["runId"]
 
@@ -258,7 +256,6 @@ def test_fail_retries_in_same_playthrough_with_a_new_run() -> None:
     assert before_retry["chapters"][0]["status"] == "FAILED"
     assert before_retry["chapters"][0]["latestOutcome"] == "FAIL"
     assert retried["runId"] != first["runId"]
-    assert retried["debug"]["questSessionId"] == first["debug"]["questSessionId"]
 
 
 def test_pass_is_sticky_and_unlocks_the_next_chapter() -> None:
@@ -328,27 +325,19 @@ def test_final_pass_completes_journey_and_unlocks_free_chat() -> None:
     assert ch3["settlement"]["outcome"] == "PASS"
 
     journey = store.character_journey(_HAN)
-    completed = repository.find_latest_completed_playthrough(
-        user_id="local-dev-user", character_uid=_HAN
-    )
 
-    assert journey["journeyStatus"] == "COMPLETED"
+    # 엔진은 완주를 판정하지 않는다(api-svc ADR-0017) — 카드가 셋 다 PASSED 인 것이
+    # 우리가 말할 수 있는 전부다. "그래서 통화가 열리는가"는 api-svc 가 정한다.
     assert [chapter["status"] for chapter in journey["chapters"]] == [
         "PASSED",
         "PASSED",
         "PASSED",
         "AVAILABLE",
     ]
-    assert journey["capabilities"]["freeChat"]["unlocked"] is True
-    assert journey["capabilities"]["freeChat"]["unlockedAt"] is not None
-    assert completed is not None
-    assert completed.completed_at is not None
+    assert "journeyStatus" not in journey and "capabilities" not in journey
 
-    # A later active journey owns card state, while the earned capability remains
-    # derived from completed history.
+    # PASS 는 sticky 하다 — 1장을 다시 열어도 이미 깬 카드가 내려가지 않는다.
     new_run = store.create(character_uid=_HAN, chapter_uid=_HAN_CH1)
     active_journey = store.character_journey(_HAN)
-    assert active_journey["journeyStatus"] == "IN_PROGRESS"
     assert active_journey["chapters"][0]["activeRunId"] == new_run["runId"]
-    assert active_journey["capabilities"]["freeChat"]["unlocked"] is True
-    assert active_journey["capabilities"]["freeChat"]["unlockedAt"] is not None
+    assert [c["status"] for c in active_journey["chapters"][1:3]] == ["PASSED", "PASSED"]

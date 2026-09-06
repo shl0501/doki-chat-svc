@@ -220,7 +220,7 @@ uv run relationship-quest-content verify --data-dir data
 
 | 단계 | 결과 |
 |---|---|
-| `alembic upgrade head` | `0001_initial_schema` baseline 위 head `0003_ordered_terminal_delivery`가 정상 적용된다. |
+| `alembic upgrade head` | `0001_initial_schema` baseline 위 head `0006_drop_quest_playthroughs`가 정상 적용된다. |
 | `pack-validate` 다섯 건 | 모두 통과했다. |
 | 최초 `publish` | immutable Aggregate version과 release membership을 생성하고 head를 전진시킨다. |
 | 최초 `verify` | `"driftCount": 0`이었다. |

@@ -1,0 +1,34 @@
+[
+  {
+    "original": "gate-actor-prompt.log",
+    "archive": "gate-actor-prompt.log.xz",
+    "originalBytes": 99,
+    "originalSha256": "22bd0602e485e21676279c5aedc8d008bea4469ff3deb2b3a7f910f429e6b2dd",
+    "archiveBytes": 96,
+    "archiveSha256": "1e5d8a2991ba4fd6ad966a9d08aeae983d9fa66a27ebf023a212d76f3d6b6c7a"
+  },
+  {
+    "original": "gate-all-final.log",
+    "archive": "gate-all-final.log.xz",
+    "originalBytes": 4448,
+    "originalSha256": "be92aaa5f6fc715ce4c19fad4f0e72832fbeb539513dd5406ead08b989759585",
+    "archiveBytes": 840,
+    "archiveSha256": "0a3e41334815649b1d0998d41c88c8c76c345b49d39ead5c54c7ab28b7eb33a0"
+  },
+  {
+    "original": "gate-all.log",
+    "archive": "gate-all.log.xz",
+    "originalBytes": 19594,
+    "originalSha256": "126a59cacea36e04219dda36f7af9f988871ffcc4ecc07594d6498b9b30facb5",
+    "archiveBytes": 2600,
+    "archiveSha256": "d38c334cb22872e8649e5c6fc09f8c0b66ddb312a092e064842af54d1b619f6e"
+  },
+  {
+    "original": "gate-postgres.log",
+    "archive": "gate-postgres.log.xz",
+    "originalBytes": 1454,
+    "originalSha256": "5cee599a2ba5f8cef9a3dbfc4e66da3d4d30c7e69734a1c4e90619c47b9b7166",
+    "archiveBytes": 668,
+    "archiveSha256": "13c61438175bd1f1354b19eb0e3602f9bf583df3173343f9d099e3d0e8d605e4"
+  }
+]

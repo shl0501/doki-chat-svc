@@ -81,7 +81,6 @@ def _archive(
 ) -> ChapterDialogueArchive:
     return ChapterDialogueArchive(
         schema_version=SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
-        quest_session_id="quest-r5",
         run_id=f"run-{marker}",
         chapter_uid=chapter_uid,
         resulting_stage=resulting_stage,
@@ -246,28 +245,31 @@ def test_default_policy_still_requires_the_exact_predecessor_archives() -> None:
         _compile_ch2_dialogue(prior=())
 
 
-def test_r5_generation_context_defaults_to_carryover_and_pins_the_policy() -> None:
-    default = R5SplitGenerationContext(
+def test_r5_generation_context_pins_a_policy_or_defers_it_to_the_call() -> None:
+    """컨텍스트는 계보를 들지 않는다 — 정책도 그래서 호출이 받은 기억에서 파생된다.
+
+    명시로 pin하는 것은 평가 하네스뿐이고, pin된 채로 기억이 들어오면
+    `resolve_character_context`가 컴파일 시점에 거절한다.
+    """
+
+    deferred = R5SplitGenerationContext(
         persona=_r5(),
         relationship_profile=_profile(_CH2_CONTENT),
-        prior_chapter_transcripts=(_ch1_archive(),),
     )
     pinned_off = R5SplitGenerationContext(
         persona=_r5(),
         relationship_profile=_profile(_CH2_CONTENT),
-        prior_chapter_transcripts=(),
         carryover_policy=NO_CARRYOVER_EVALUATION_POLICY,
     )
 
-    assert default.carryover_policy == SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION
+    assert deferred.carryover_policy is None
     assert pinned_off.carryover_policy == NO_CARRYOVER_EVALUATION_POLICY
 
-    with pytest.raises(ValueError, match="no-carryover"):
+    with pytest.raises(ValueError, match="unsupported carryover policy"):
         R5SplitGenerationContext(
             persona=_r5(),
             relationship_profile=_profile(_CH2_CONTENT),
-            prior_chapter_transcripts=(_ch1_archive(),),
-            carryover_policy=NO_CARRYOVER_EVALUATION_POLICY,
+            carryover_policy="not-a-carryover-policy",
         )
 
 

@@ -3,17 +3,25 @@
 from __future__ import annotations
 
 import os
+import pprint
 import uuid
 
 import pytest
 import sqlalchemy as sa
 from alembic import command
+from alembic.autogenerate import compare_metadata, produce_migrations, render_python_code
 from alembic.config import Config
+from alembic.migration import MigrationContext
 from alembic.script import ScriptDirectory
 
+from relationship_quest_chat.adapters.storage.postgres.admin_schema import admin_metadata
+from relationship_quest_chat.adapters.storage.postgres.content_schema import content_metadata
+from relationship_quest_chat.adapters.storage.postgres.schema import metadata
 from tests.conftest import _REPO_ROOT, verify_disposable_postgres_database
 
 pytestmark = pytest.mark.pg
+
+OWNED_SCHEMAS = frozenset({"runtime", "content", "admin"})
 
 
 @pytest.fixture()
@@ -64,138 +72,72 @@ def fresh_database(monkeypatch):
         admin.dispose()
 
 
-def test_upgrade_head_creates_only_the_aggregate_content_shape(fresh_database) -> None:
-    command.upgrade(Config(str(_REPO_ROOT / "alembic.ini")), "head")
+def _merged_metadata() -> sa.MetaData:
+    """세 MetaData 를 하나로 합친다.
 
-    inspector = sa.inspect(fresh_database)
-    assert {
-        "characters",
-        "chapters",
-        "character_versions",
-        "chapter_versions",
-        "generation_profile_versions",
-        "content_releases",
-        "release_characters",
-        "release_chapters",
-        "content_release_head",
-    } == set(inspector.get_table_names(schema="content"))
-    runtime_tables = set(inspector.get_table_names(schema="runtime"))
-    assert "run_content_snapshots" in runtime_tables
-    assert {"run_content_pins", "run_generation_pins"}.isdisjoint(runtime_tables)
+    `runtime.run_content_snapshots` 가 `content.release_*` 를 문자열 FK(`use_alter=True`)로
+    가리키는데, Alembic 의 FK 서명은 `ForeignKey.column` 을 역참조하므로 참조 표가 같은
+    MetaData 안에 있어야 한다.
+    """
+
+    merged = sa.MetaData()
+    for source in (metadata, content_metadata, admin_metadata):
+        for table in source.tables.values():
+            table.to_metadata(merged)
+    return merged
 
 
-def test_fresh_head_has_canonical_runtime_identity_and_lineage(fresh_database) -> None:
-    command.upgrade(Config(str(_REPO_ROOT / "alembic.ini")), "head")
-
-    inspector = sa.inspect(fresh_database)
-    playthrough_columns = {
-        column["name"]: column
-        for column in inspector.get_columns("quest_playthroughs", schema="runtime")
-    }
-    run_columns = {
-        column["name"]: column for column in inspector.get_columns("chapter_runs", schema="runtime")
-    }
-    assert str(playthrough_columns["character_uid"]["type"]) == "UUID"
-    assert playthrough_columns["content_release_id"]["nullable"] is False
-    assert str(run_columns["chapter_uid"]["type"]) == "UUID"
-    assert run_columns["content_release_id"]["nullable"] is False
+def _owned_schema_name(name: str | None, type_: str, parent_names: object) -> bool:
+    del parent_names
+    return name in OWNED_SCHEMAS if type_ == "schema" else True
 
 
-def test_fresh_head_installs_release_lookup_and_snapshot_membership_keys(
-    fresh_database,
-) -> None:
-    command.upgrade(Config(str(_REPO_ROOT / "alembic.ini")), "head")
+def _owned_table(
+    obj: object, name: str | None, type_: str, reflected: bool, compare_to: object
+) -> bool:
+    del name, reflected, compare_to
+    return getattr(obj, "schema", None) in OWNED_SCHEMAS if type_ == "table" else True
 
-    inspector = sa.inspect(fresh_database)
-    character_indexes = {
-        index["name"]: tuple(index["column_names"])
-        for index in inspector.get_indexes("release_characters", schema="content")
-    }
-    chapter_indexes = {
-        index["name"]: tuple(index["column_names"])
-        for index in inspector.get_indexes("release_chapters", schema="content")
-    }
-    character_uniques = {
-        constraint["name"]: tuple(constraint["column_names"])
-        for constraint in inspector.get_unique_constraints("release_characters", schema="content")
-    }
-    chapter_uniques = {
-        constraint["name"]: tuple(constraint["column_names"])
-        for constraint in inspector.get_unique_constraints("release_chapters", schema="content")
-    }
-    snapshot_foreign_keys = {
-        key["name"]: {
-            "constrained_columns": tuple(key["constrained_columns"]),
-            "referred_schema": key["referred_schema"],
-            "referred_table": key["referred_table"],
-            "referred_columns": tuple(key["referred_columns"]),
-        }
-        for key in inspector.get_foreign_keys("run_content_snapshots", schema="runtime")
-    }
 
-    assert character_indexes["idx_release_characters_page"] == (
-        "release_id",
-        "display_order",
-        "character_uid",
-    )
-    assert character_uniques["uq_release_characters_snapshot_target"] == (
-        "release_id",
-        "character_uid",
-        "character_version_id",
-    )
-    assert chapter_indexes["idx_release_chapters_character"] == (
-        "release_id",
-        "character_uid",
-        "number",
-        "chapter_uid",
-    )
-    assert chapter_uniques["uq_release_chapters_snapshot_target"] == (
-        "release_id",
-        "character_uid",
-        "chapter_uid",
-        "chapter_version_id",
-        "generation_profile_version_id",
-    )
-    assert snapshot_foreign_keys == {
-        "fk_run_content_snapshots_character_membership": {
-            "constrained_columns": (
-                "release_id",
-                "character_uid",
-                "character_version_id",
-            ),
-            "referred_schema": "content",
-            "referred_table": "release_characters",
-            "referred_columns": (
-                "release_id",
-                "character_uid",
-                "character_version_id",
-            ),
-        },
-        "fk_run_content_snapshots_chapter_membership": {
-            "constrained_columns": (
-                "release_id",
-                "character_uid",
-                "chapter_uid",
-                "chapter_version_id",
-                "generation_profile_version_id",
-            ),
-            "referred_schema": "content",
-            "referred_table": "release_chapters",
-            "referred_columns": (
-                "release_id",
-                "character_uid",
-                "chapter_uid",
-                "chapter_version_id",
-                "generation_profile_version_id",
-            ),
-        },
-        "fk_run_content_snapshots_run_release": {
-            "constrained_columns": ("run_id", "release_id"),
-            "referred_schema": "runtime",
-            "referred_table": "chapter_runs",
-            "referred_columns": ("id", "content_release_id"),
-        },
-    }
+def test_head_schema_matches_metadata_and_is_the_single_head(fresh_database) -> None:
+    """빈 DB 에 head 까지 올린 스키마와 `schema.py` 류 메타데이터 사이에 드리프트가 없다.
+
+    코드는 메타데이터로 쿼리를 짜고 DB 는 마이그레이션이 만든다. 둘이 어긋나면 런타임에서
+    터지므로 이 하나가 표 집합·컬럼·타입·nullable·server default·인덱스·unique·FK 를 통째로
+    대조한다. 표 이름이나 컬럼 타입을 테스트에 다시 적지 않는다 — 그건 작성자가 같은 값을 두
+    번 적는 것뿐이라 결함을 못 잡는다(`docs/tech-debt.md` §E).
+
+    Alembic 이 비교하지 않는 것: CHECK 제약, FK 의 `ondelete`, partial index 술어. 그중
+    규칙이 중요한 것은 위반 행을 넣어 거부되는지로 따로 검증한다.
+    """
+
+    config = Config(str(_REPO_ROOT / "alembic.ini"))
+    command.upgrade(config, "head")
+    target = _merged_metadata()
+
+    with fresh_database.connect() as conn:
+        context = MigrationContext.configure(
+            conn,
+            opts={
+                "compare_type": True,
+                "compare_server_default": True,
+                "include_schemas": True,
+                "include_name": _owned_schema_name,
+                "include_object": _owned_table,
+            },
+        )
+        diff = compare_metadata(context, target)
+        if diff:
+            rendered = render_python_code(produce_migrations(context, target).upgrade_ops)
+            pytest.fail(
+                "migrations head != metadata. autogenerate would emit:\n"
+                f"{rendered}\n\n{pprint.pformat(diff)}"
+            )
+
+        # 단일 head 이고 그 head 가 stamp 되어 있다(`get_current_head` 는 head 가 둘이면 raise).
+        assert context.get_current_revision() == ScriptDirectory.from_config(
+            config
+        ).get_current_head()
 
 
 def test_snapshot_membership_foreign_keys_reject_mixed_release_versions(
@@ -299,25 +241,18 @@ def test_snapshot_membership_foreign_keys_reject_mixed_release_versions(
         )
         conn.execute(
             sa.text(
-                "INSERT INTO runtime.quest_playthroughs "
-                "(id, user_id, character_uid, content_release_id) VALUES "
-                "('playthrough', 'user', :character_uid, 'release-one')"
-            ),
-            {"character_uid": character_uid},
-        )
-        conn.execute(
-            sa.text(
+                # 소유자는 run 이 직접 든다(0004) — 회차 표는 0006 이 지웠다.
                 "INSERT INTO runtime.chapter_runs "
-                "(id, playthrough_id, content_release_id, chapter_uid, status, "
-                "completed_at) VALUES "
-                "('run-valid', 'playthrough', 'release-one', :chapter_uid, "
-                "'COMPLETED', now()), "
-                "('run-mixed-character', 'playthrough', 'release-one', :chapter_uid, "
-                "'COMPLETED', now()), "
-                "('run-mixed-chapter', 'playthrough', 'release-one', :chapter_uid, "
-                "'ACTIVE', NULL)"
+                "(id, user_id, character_uid, content_release_id, "
+                "chapter_uid, status, completed_at) VALUES "
+                "('run-valid', 'user', :owner_character_uid, "
+                "'release-one', :chapter_uid, 'COMPLETED', now()), "
+                "('run-mixed-character', 'user', :owner_character_uid, "
+                "'release-one', :chapter_uid, 'COMPLETED', now()), "
+                "('run-mixed-chapter', 'user', :owner_character_uid, "
+                "'release-one', :chapter_uid, 'ACTIVE', NULL)"
             ),
-            {"chapter_uid": chapter_uid},
+            {"chapter_uid": chapter_uid, "owner_character_uid": character_uid},
         )
         conn.execute(
             sa.text(
@@ -383,57 +318,6 @@ def test_snapshot_membership_foreign_keys_reject_mixed_release_versions(
         )
 
 
-def test_fresh_head_stamps_the_current_head_revision(fresh_database) -> None:
-    config = Config(str(_REPO_ROOT / "alembic.ini"))
-    command.upgrade(config, "head")
-
-    assert (
-        ScriptDirectory.from_config(config).get_current_head()
-        == "0003_ordered_terminal_delivery"
-    )
-    with fresh_database.connect() as conn:
-        stamped = conn.execute(sa.text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert stamped == "0003_ordered_terminal_delivery"
-
-
-def test_fresh_head_installs_ordered_terminal_delivery_constraints(fresh_database) -> None:
-    command.upgrade(Config(str(_REPO_ROOT / "alembic.ini")), "head")
-
-    inspector = sa.inspect(fresh_database)
-    indexes = {
-        index["name"]: index
-        for index in inspector.get_indexes("terminal_delivery_jobs", schema="runtime")
-    }
-    constraints = {
-        constraint["name"]: constraint["sqltext"]
-        for constraint in inspector.get_check_constraints(
-            "terminal_delivery_jobs", schema="runtime"
-        )
-    }
-
-    assert indexes["uq_terminal_delivery_running_user"]["unique"] is True
-    assert indexes["uq_terminal_delivery_running_user"]["column_names"] == ["user_id"]
-    assert indexes["idx_terminal_delivery_unresolved_lane"]["column_names"] == [
-        "user_id",
-        "created_at",
-        "event_id",
-    ]
-    assert "status = 'RUNNING'" in str(
-        indexes["uq_terminal_delivery_running_user"]["dialect_options"]["postgresql_where"]
-    )
-    status_constraint = constraints["ck_terminal_delivery_jobs_status"]
-    columns = {
-        column["name"]: column
-        for column in inspector.get_columns("terminal_delivery_jobs", schema="runtime")
-    }
-    assert columns["last_http_status"]["nullable"] is True
-    assert "ck_terminal_delivery_jobs_last_http_status" in constraints
-    assert all(
-        status in status_constraint
-        for status in ("PENDING", "RUNNING", "DONE", "FAILED", "DEAD")
-    )
-
-
 def test_ordered_terminal_delivery_migration_normalizes_legacy_rows_and_downgrades(
     fresh_database,
 ) -> None:
@@ -445,13 +329,18 @@ def test_ordered_terminal_delivery_migration_normalizes_legacy_rows_and_downgrad
     )
 
     config = Config(str(_REPO_ROOT / "alembic.ini"))
-    command.upgrade(config, "0002_free_chat")
+    # 리포지토리는 언제나 **head 스키마**를 기술한다. 0004 가 run 에 소유자 컬럼을
+    # 더한 뒤로는 0002 에서 쓸 수 없으므로, head 에서 행을 만들고 0002 로 내려가
+    # legacy 상태를 심은 다음 다시 올린다. 검증 대상(0003 의 정규화 백필)은 그대로다.
+    command.upgrade(config, "0006_drop_quest_playthroughs")
     repository = postgres_contract_repository(fresh_database)
     event_ids: dict[str, int] = {}
     for legacy_status in ("retryable", "permanent", "running"):
         run_id = f"migration-{legacy_status}"
         _created(repository, run_id, user_id=f"user-{legacy_status}")
         event_ids[legacy_status] = _enqueue_output(repository, run_id, legacy_status)
+
+    command.downgrade(config, "0002_free_chat")
 
     jobs = schema.terminal_delivery_jobs
     with fresh_database.begin() as conn:
@@ -477,7 +366,7 @@ def test_ordered_terminal_delivery_migration_normalizes_legacy_rows_and_downgrad
             )
         )
 
-    command.upgrade(config, "0003_ordered_terminal_delivery")
+    command.upgrade(config, "0006_drop_quest_playthroughs")
 
     with fresh_database.connect() as conn:
         upgraded = {
@@ -612,4 +501,4 @@ def test_head_has_no_schema_downgrade_past_free_chat(fresh_database) -> None:
         stamped = conn.execute(sa.text("SELECT version_num FROM alembic_version")).scalar_one()
     # Alembic runs the downgrade chain in one transaction, so 0002's refusal rolls
     # back 0003's otherwise reversible downgrade too.
-    assert stamped == "0003_ordered_terminal_delivery"
+    assert stamped == "0006_drop_quest_playthroughs"

@@ -191,16 +191,9 @@ class ScriptedPipelineFactory:
         self,
         *,
         content,
-        prior_archives: tuple,
         background: str | None = None,
     ):
-        self.make_calls.append(
-            {
-                "content": content,
-                "prior_archives": prior_archives,
-                "background": background,
-            }
-        )
+        self.make_calls.append({"content": content, "background": background})
         chapter_key = content.chapter.definition.chapter_key
         if chapter_key in self._by_chapter:
             return self._by_chapter[chapter_key]
@@ -514,6 +507,8 @@ def test_meeting_context_is_none_for_ch2_and_ch3() -> None:
     )
     factory = ScriptedPipelineFactory(
         by_chapter={
+            # seed 가 남긴 선행 run 도 재수화 대상이라 등록이 필요하다.
+            ACTIVE_CH1: ScriptedPipeline(),
             ACTIVE_CH2: pipeline_ch2,
             ACTIVE_CH3: pipeline_ch3,
         }
@@ -561,7 +556,9 @@ def test_ch2_fifth_turn_uses_the_same_dialogue_path_after_an_option_selection() 
         ],
     )
     store = RunStore(
-        pipeline_factory=ScriptedPipelineFactory(by_chapter={ACTIVE_CH2: pipeline})
+        pipeline_factory=ScriptedPipelineFactory(
+            by_chapter={ACTIVE_CH1: ScriptedPipeline(), ACTIVE_CH2: pipeline}
+        )
     )
     seed_chapter_unlock(store, ACTIVE_CHARACTER_UID, ACTIVE_CH2_UID)
     run = store.create(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH2_UID)
@@ -682,7 +679,7 @@ def test_final_pass_uses_engine_pinned_act() -> None:
 
     assert dto["settlement"]["outcome"] == "PASS"
     assert dto["settlement"]["requiredCharacterAct"] == "ACCEPT_WITH_CONDITION"
-    assert dto["unlockedChapterUid"] == str(ACTIVE_CH2_UID)
+    assert dto["unlockedChapterUid"] is None  # 엔진은 다음 챕터를 지목하지 않는다(api-svc ADR-0017)
     assert dto["characterDialogue"] == "좋아요. 작품이랑 일정은 맞춰 봐요."
 
     assert len(pipeline.final_prompt_inputs) == 1
@@ -821,7 +818,9 @@ def test_ch2_real_pass_final_completes_with_engine_pinned_act() -> None:
         final_script=[StubDialogue("저도 그래요. 앞으로 더 자주 봐요.")],
     )
     store = RunStore(
-        pipeline_factory=ScriptedPipelineFactory(by_chapter={ACTIVE_CH2: pipeline})
+        pipeline_factory=ScriptedPipelineFactory(
+            by_chapter={ACTIVE_CH1: ScriptedPipeline(), ACTIVE_CH2: pipeline}
+        )
     )
     seed_chapter_unlock(store, ACTIVE_CHARACTER_UID, ACTIVE_CH2_UID)
     run = store.create(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH2_UID)

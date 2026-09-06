@@ -1,3 +1,10 @@
+"""runtime 스키마의 제약이 실제로 행을 거부하는지 — 모양이 아니라 동작으로 본다.
+
+표·컬럼·인덱스·FK 의 존재와 형태는 `tests/test_fresh_migration_path.py` 의 compare_metadata
+테스트 하나가 마이그레이션 head 와 메타데이터를 통째로 대조한다. 여기 남는 것은 그 비교가
+보지 못하는 CHECK 와 partial unique 술어를 위반 행으로 확인하는 테스트뿐이다.
+"""
+
 from __future__ import annotations
 
 from uuid import UUID
@@ -5,134 +12,58 @@ from uuid import UUID
 import pytest
 import sqlalchemy as sa
 
+from relationship_quest_chat.adapters.storage.postgres.repository import OPEN_RUN_CONSTRAINT
+
 pytestmark = pytest.mark.pg
 
-EXPECTED_TABLES = {
-    "quest_playthroughs",
-    "chapter_runs",
-    "run_content_snapshots",
-    "dialogue_turns",
-    "turn_assessments",
-    "relationship_events",
-    "topic_events",
-    "objective_events",
-    "chapter_run_aggregate",
-    "final_proposals",
-    "settlements",
-    "assessment_jobs",
-}
+_OWNER_CHARACTER = UUID("11111111-1111-4111-8111-111111111111")
+_OTHER_CHARACTER = UUID("31111111-1111-4111-8111-111111111111")
+_CHAPTER = UUID("21111111-1111-4111-8111-111111111111")
 
 
-def test_migration_creates_all_tables(pg_engine):
-    inspector = sa.inspect(pg_engine)
-    tables = set(inspector.get_table_names(schema="runtime"))
-    assert EXPECTED_TABLES <= tables
-    assert {"run_content_pins", "run_generation_pins"}.isdisjoint(tables)
-
-
-def test_settlements_schema_is_binary(pg_engine) -> None:
-    """Migration 0013's head schema: a renamed failure column and a two-value check."""
-
-    inspector = sa.inspect(pg_engine)
-    columns = {c["name"] for c in inspector.get_columns("settlements", schema="runtime")}
-    assert "failure_reason" in columns
-    assert "hold_reason" not in columns
-
-    with pg_engine.connect() as conn:
-        definition = conn.execute(
-            sa.text(
-                "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
-                "WHERE conrelid = 'runtime.settlements'::regclass "
-                "AND conname = 'ck_settlements_outcome'"
-            )
-        ).scalar_one()
-    assert "PASS" in definition
-    assert "FAIL" in definition
-    assert "HOLD" not in definition
-
-
-def test_open_run_partial_unique_index_exists(pg_engine):
-    inspector = sa.inspect(pg_engine)
-    names = {ix["name"] for ix in inspector.get_indexes("chapter_runs", schema="runtime")}
-    assert "uq_chapter_runs_open" in names
-
-
-def test_canonical_active_playthrough_index_exists(pg_engine) -> None:
-    indexes = {
-        index["name"]: index
-        for index in sa.inspect(pg_engine).get_indexes("quest_playthroughs", schema="runtime")
-    }
-    assert indexes["uq_quest_playthroughs_active"]["unique"] is True
-    assert indexes["uq_quest_playthroughs_active"]["column_names"] == [
-        "user_id",
-        "character_uid",
-    ]
-    assert (
-        "status = 'ACTIVE'"
-        in indexes["uq_quest_playthroughs_active"]["dialect_options"]["postgresql_where"]
+def _insert_run(
+    conn: sa.Connection, run_id: str, *, character_uid: UUID = _OWNER_CHARACTER
+) -> None:
+    # `chapter_runs.content_release_id` 는 FK 가 없어 콘텐츠 시드 없이 넣을 수 있다.
+    conn.execute(
+        sa.text(
+            "INSERT INTO runtime.chapter_runs "
+            "(id, user_id, character_uid, content_release_id, chapter_uid) "
+            "VALUES (:id, 'user', :character_uid, 'release-open-run', :chapter_uid)"
+        ),
+        {"id": run_id, "character_uid": character_uid, "chapter_uid": _CHAPTER},
     )
 
-    lookup = indexes["idx_quest_playthroughs_user_character"]
-    assert lookup["column_names"] == ["user_id", "character_uid", "status"]
+
+def _set_status(conn: sa.Connection, run_id: str, status: str) -> None:
+    conn.execute(
+        sa.text("UPDATE runtime.chapter_runs SET status = :status WHERE id = :id"),
+        {"id": run_id, "status": status},
+    )
 
 
-def test_runtime_identity_columns_are_native_non_null_uuids(pg_engine) -> None:
-    inspector = sa.inspect(pg_engine)
-    playthrough_columns = {
-        column["name"]: column
-        for column in inspector.get_columns("quest_playthroughs", schema="runtime")
-    }
-    run_columns = {
-        column["name"]: column for column in inspector.get_columns("chapter_runs", schema="runtime")
-    }
+def test_one_open_run_per_owner_and_character_including_resolving(pg_clean) -> None:
+    """`uq_chapter_runs_open` 은 사용자×캐릭터당 열린 run 하나를 강제하고, RESOLVING 도 열린 것이다.
 
-    assert "character_id" not in playthrough_columns
-    assert playthrough_columns["character_uid"]["nullable"] is False
-    assert str(playthrough_columns["character_uid"]["type"]) == "UUID"
-    assert playthrough_columns["character_uid"]["type"].as_uuid is True
+    ACTIVE 만 걸려 있으면 proposal 을 낸 RESOLVING run 이 정산되기 전에 같은 계보로 새 run 이
+    열린다. 이름이 아니라 술어를 위반해 봐야 그 회귀를 잡는다. 제약 이름은 repository 가
+    `OpenRunExists` 를 판별하는 데 쓰므로(코드가 의존하는 유일한 제약 이름) 함께 고정한다.
+    """
 
-    assert "chapter_id" not in run_columns
-    assert run_columns["chapter_uid"]["nullable"] is False
-    assert str(run_columns["chapter_uid"]["type"]) == "UUID"
-    assert run_columns["chapter_uid"]["type"].as_uuid is True
+    with pg_clean.begin() as conn:
+        _insert_run(conn, "run-open-a")
+        _set_status(conn, "run-open-a", "RESOLVING")
+        # 범위는 소유자×캐릭터다 — 같은 사용자라도 다른 캐릭터는 열 수 있다.
+        _insert_run(conn, "run-open-other-character", character_uid=_OTHER_CHARACTER)
 
+        with pytest.raises(sa.exc.IntegrityError) as error:
+            with conn.begin_nested():
+                _insert_run(conn, "run-open-b")
+        assert error.value.orig.diag.constraint_name == OPEN_RUN_CONSTRAINT
 
-def test_playthrough_completion_timestamp_check_exists(pg_engine) -> None:
-    with pg_engine.connect() as conn:
-        definition = conn.execute(
-            sa.text(
-                "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
-                "WHERE conrelid = 'runtime.quest_playthroughs'::regclass "
-                "AND conname = 'ck_quest_playthroughs_completion'"
-            )
-        ).scalar_one()
-    assert "completed_at IS NOT NULL" in definition
-
-
-def test_relationship_events_kind_check_includes_turn_envelope(pg_engine):
-    # relationship_events는 CHECK가 둘(kind, axis)이라 이름으로 특정한다.
-    with pg_engine.connect() as conn:
-        row = conn.execute(
-            sa.text(
-                "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
-                "WHERE conrelid = 'runtime.relationship_events'::regclass AND contype = 'c' "
-                "AND conname = 'ck_relationship_events_kind'"
-            )
-        ).scalar_one()
-    assert "TURN" in row
-
-
-def test_chapter_runs_status_check_matches_domain_enum(pg_engine) -> None:
-    with pg_engine.connect() as conn:
-        definition = conn.execute(
-            sa.text(
-                "SELECT pg_get_constraintdef(oid) FROM pg_constraint "
-                "WHERE conrelid = 'runtime.chapter_runs'::regclass AND contype = 'c' "
-                "AND conname = 'ck_chapter_runs_status'"
-            )
-        ).scalar_one()
-    assert "ABANDONED" in definition
-    assert "ABORTED" not in definition
+        # 닫힌 run 은 자리를 비운다.
+        _set_status(conn, "run-open-a", "COMPLETED")
+        _insert_run(conn, "run-open-b")
 
 
 def test_postgres_accepts_abandoned_and_rejects_aborted(pg_clean) -> None:
@@ -154,24 +85,15 @@ def test_postgres_accepts_abandoned_and_rejects_aborted(pg_clean) -> None:
             )
         conn.execute(
             sa.text(
-                "INSERT INTO runtime.quest_playthroughs "
-                "(id, user_id, character_uid, content_release_id) "
-                "VALUES ('playthrough-status', 'user', :character_uid, :release_id)"
-            ),
-            {
-                "character_uid": UUID("11111111-1111-4111-8111-111111111111"),
-                "release_id": release_id,
-            },
-        )
-        conn.execute(
-            sa.text(
+                # 소유자는 run 이 직접 든다(0004) — 회차 표는 0006 이 지웠다.
                 "INSERT INTO runtime.chapter_runs "
-                "(id, playthrough_id, content_release_id, chapter_uid) "
-                "VALUES ('run_abandoned_status', 'playthrough-status', :release_id, "
-                ":chapter_uid)"
+                "(id, user_id, character_uid, content_release_id, chapter_uid) "
+                "VALUES ('run_abandoned_status', 'user', "
+                ":owner_character_uid, :release_id, :chapter_uid)"
             ),
             {
                 "chapter_uid": UUID("21111111-1111-4111-8111-111111111111"),
+                "owner_character_uid": UUID("11111111-1111-4111-8111-111111111111"),
                 "release_id": release_id,
             },
         )

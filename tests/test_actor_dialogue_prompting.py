@@ -92,7 +92,6 @@ def _v2_compiler(content=_CH2_CONTENT):
 def _prior_archive() -> ChapterDialogueArchive:
     return ChapterDialogueArchive(
         schema_version=SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
-        quest_session_id="actor-test-session",
         run_id="actor-test-ch1",
         chapter_uid=ACTIVE_CH1_UID,
         resulting_stage=_CH2_CONTENT.contract.entry_stage,

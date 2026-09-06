@@ -585,7 +585,6 @@ def test_modular_profile_drift_stops_before_author_client_call() -> None:
         r5_context=R5SplitGenerationContext(
             persona=persona,
             relationship_profile=profile,
-            prior_chapter_transcripts=(CH1_ARCHIVE, CH2_ARCHIVE),
                 required_predecessors=_required(contract.chapter_key),
         ),
         prompt_compiler=_ProfileDriftCompiler(),

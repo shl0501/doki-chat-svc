@@ -193,14 +193,14 @@ create/resume 구분 필드는 선택 정보이며 클라이언트는 이에 의
 session 충돌은 `409 CHAPTER_NOT_AVAILABLE`, idempotency key 누락은 400이다.
 
 journey의 카드 상태는 `LOCKED | AVAILABLE | IN_PROGRESS | PASSED | FAILED`다. HOLD와 FAIL은
-`latestOutcome`으로 구분한다. 모든 chapter PASS 후
-`capabilities.freeChat.unlocked=true`가 되고, 그때부터 `turnLimit: null`인 자유 통화 챕터를
-같은 session endpoint로 연다.
+`latestOutcome`으로 구분한다. 자유 통화 챕터(`turnLimit: null`)도 같은 카드 목록에 있고 같은
+session endpoint로 연다 — 해금 여부를 엔진이 따로 말해 주지는 않는다. 그 판단은 제품 상태라
+Platform 것이다(ADR-0017).
 
 자유 통화는 재개하지 않는다 — **접속마다 새 run**이고, 끊기를 못 받은 ACTIVE 통화는 다음
-접속이 자동으로 닫는다(자동 닫기는 `/end`와 같은 전이라 그 전사도 계보에 남는다). 새
-플레이스루 시작(챕터 1 재시작)도 열린 통화를 먼저 끊는다 — 열린 run 가드는 playthrough
-단위라 아무도 닫지 않으면 그 통화가 영원히 ACTIVE로 남기 때문이다. 통화의 종료 명령은
+접속이 자동으로 닫는다(자동 닫기는 `/end`와 같은 전이라 그 전사도 계보에 남는다). 게이트
+챕터를 여는 것도 열린 통화를 먼저 끊는다 — 열린 run 가드가 소유자×캐릭터 단위라 통화가 살아
+있으면 게이트 run 을 시작할 수 없기 때문이다. 통화의 종료 명령은
 `POST /v1/runs/{runId}/end`(정산 없음, 멱등)이고 `/finalize`는 400이다. 반대로 게이트 있는
 run에 `/end`를 부르면 400이다 — 두 명령을 가르는 것은 `mode` 라벨이 아니라 계약의 게이트
 표 부재다.

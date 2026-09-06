@@ -1295,7 +1295,6 @@ def _persisted_run(
     return PersistedRun(
         run_id=run_id,
         user_id=DEFAULT_LOCAL_USER_ID,
-        quest_session_id="quest_pin_test",
         character_uid=character_uid,
         chapter_uid=chapter_uid,
         meeting_context=None,

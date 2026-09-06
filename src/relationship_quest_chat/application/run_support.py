@@ -143,7 +143,6 @@ class RunRecord:
     character_uid: UUID
     chapter_uid: UUID
     chapter_key: str
-    quest_session_id: str
     # Authoritative copy lives in the repository; this field is the value loaded for
     # the current request, advanced in step with each successful port write.
     snapshot: ChapterSnapshot
@@ -259,12 +258,9 @@ def close_without_settlement(handle: Any, rec: RunRecord) -> RunRecord:
             before=before,
             after=ended,
             client_message_id=None,
-            complete_playthrough=False,
         )
         rec.snapshot = ended
-    rec.pass_archive = lineage_archive_of(
-        rec.snapshot, rec.quest_session_id, chapter_uid=rec.chapter_uid
-    )
+    rec.pass_archive = lineage_archive_of(rec.snapshot, chapter_uid=rec.chapter_uid)
     return rec
 
 
@@ -286,16 +282,6 @@ def stored_dialogue(snapshot: ChapterSnapshot, turn_no: int) -> str | None:
     ):
         return snapshot.final_character_dialogue
     return None
-
-
-def archive_digest(archive: ChapterDialogueArchive) -> str:
-    """Identity of one carried-over archive for the pipeline cache key.
-
-    `run_id` alone already identifies the transcript (one run produces one archive);
-    the chapter id and message count make a stale key impossible to hide.
-    """
-
-    return f"{archive.run_id}:{archive.chapter_uid}:{len(archive.messages)}"
 
 
 def prompt_version_pins(
@@ -524,7 +510,6 @@ def response_context(
 # Underscore aliases so moved method bodies keep the original local names.
 _history_from_turns = history_from_turns
 _stored_dialogue = stored_dialogue
-_archive_digest = archive_digest
 _prompt_version_pins = prompt_version_pins
 _model_config_pins = model_config_pins
 _axes = axes

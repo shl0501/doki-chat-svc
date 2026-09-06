@@ -4,7 +4,6 @@ import logging
 import time
 from dataclasses import replace
 from typing import Any
-from uuid import UUID
 
 from relationship_quest_chat.application.assessment_input import pass_archive_of
 from relationship_quest_chat.application.chapter_generation import SplitOutputInvalidAfterRepair
@@ -55,35 +54,6 @@ _ACTIVE_GENERATION_STATUSES = frozenset(
     }
 )
 
-
-def _next_chapter_uid(rec: RunRecord) -> UUID | None:
-    """정산이 안내할 다음 챕터 — 게이트 없는 챕터(통화)는 건너뛴다.
-
-    통화는 완주 **뒤에** 열리는 능력이지 다음 관문이 아니다. 판별자는 카탈로그의
-    턴 예산 부재값이고 `mode`가 아니다.
-    """
-
-    if rec.content is None:
-        raise RuntimeUseCaseError("run is missing typed content")
-    for index, item in enumerate(rec.content.journey_chapters):
-        if item.chapter_uid != rec.chapter_uid:
-            continue
-        for later in rec.content.journey_chapters[index + 1 :]:
-            if later.turn_limit is not None:
-                return later.chapter_uid
-        return None
-    raise RuntimeUseCaseError("run chapter_uid is not in its pinned release")
-
-
-def _last_gated_chapter_uid(rec: RunRecord) -> UUID | None:
-    """완주 판정의 마지막 관문 — 게이트 없는 통화는 여정의 끝이 아니다."""
-
-    if rec.content is None:
-        raise RuntimeUseCaseError("run is missing typed content")
-    gated = [
-        item for item in rec.content.journey_chapters if item.turn_limit is not None
-    ]
-    return gated[-1].chapter_uid if gated else None
 
 
 class ChapterClose:
@@ -276,22 +246,12 @@ class ChapterClose:
 
         if rec.content is None:
             raise RuntimeUseCaseError("run is missing typed content")
-        completing_playthrough = (
-            completed.settlement is not None
-            and completed.settlement.outcome is ChapterOutcome.PASS
-            and _last_gated_chapter_uid(rec) == rec.chapter_uid
-            and all(
-                predecessor in {archive.chapter_uid for archive in rec.prior_archives}
-                for predecessor in rec.content.chapter.required_predecessors
-            )
-        )
         rec.state_version = self._handle._repository.record_completion(
             rec.run_id,
             expected_state_version=rec.state_version,
             before=settled,
             after=completed,
             client_message_id=None,
-            complete_playthrough=completing_playthrough,
         )
         rec.snapshot = completed
         # After `record_completion` only: this line is the operational record of a
@@ -317,9 +277,7 @@ class ChapterClose:
         # A settlement-only PASS archives its ordinary turns: this command writes no
         # terminal pair, and the archive keeps only what the run actually said. Such a
         # run is a carryover source like any other completed PASS.
-        rec.pass_archive = pass_archive_of(
-            completed, rec.quest_session_id, chapter_uid=rec.chapter_uid
-        )
+        rec.pass_archive = pass_archive_of(completed, chapter_uid=rec.chapter_uid)
         dto = self._finalize_dto(rec, route="FINALIZE", prev_axes=prev)
         rec.prev_axes = _axes(completed.state)
         return dto
@@ -513,7 +471,6 @@ class ChapterClose:
             settled = self._handle._runtime.settle(
                 before,
                 terminal_action_present=True if terminal_action_present else None,
-                next_chapter_uid=_next_chapter_uid(rec),
             )
         except ChapterRuntimeViolation as exc:
             raise RuntimeUseCaseError(str(exc)) from exc
@@ -598,14 +555,6 @@ class ChapterClose:
 
         if rec.content is None:
             raise RuntimeUseCaseError("run is missing typed content")
-        completing_playthrough = (
-            snap.settlement.outcome is ChapterOutcome.PASS
-            and _last_gated_chapter_uid(rec) == rec.chapter_uid
-            and all(
-                predecessor in {archive.chapter_uid for archive in rec.prior_archives}
-                for predecessor in rec.content.chapter.required_predecessors
-            )
-        )
         rec.state_version = self._handle._repository.record_completion(
             rec.run_id,
             expected_state_version=rec.state_version,
@@ -617,7 +566,6 @@ class ChapterClose:
             client_message_id=(
                 client_message_id if snap.final_character_dialogue is not None else None
             ),
-            complete_playthrough=completing_playthrough,
         )
         if snap.final_character_dialogue is not None:
             # After the completion write only: a failed write must not have spoken,
@@ -638,7 +586,7 @@ class ChapterClose:
                 dialogue=snap.final_character_dialogue,
                 mode=self._tts_dispatch_mode,
             )
-        rec.pass_archive = pass_archive_of(snap, rec.quest_session_id, chapter_uid=rec.chapter_uid)
+        rec.pass_archive = pass_archive_of(snap, chapter_uid=rec.chapter_uid)
         rec.snapshot = snap
         dto = self._query._dto(
             rec,

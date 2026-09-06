@@ -148,7 +148,6 @@ def _assert_single_active_text_request(
         r5_context=R5SplitGenerationContext(
             persona=persona,
             relationship_profile=profile,
-            prior_chapter_transcripts=prior_chapter_transcripts,
             required_predecessors=required_predecessors,
             chapter_uid=chapter_uid,
         ),
@@ -315,7 +314,6 @@ def served_wire_hashes(character_uid: UUID, chapter_uid: UUID) -> dict[str, str 
         r5_context=R5SplitGenerationContext(
             persona=persona,
             relationship_profile=profile,
-            prior_chapter_transcripts=prior_chapter_transcripts,
             required_predecessors=required_predecessors,
         ),
         prompt_compiler=legacy_compiler,

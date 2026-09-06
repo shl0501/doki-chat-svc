@@ -181,7 +181,7 @@ actually has one, which today means a run completed through the older proposal p
 |---|---|---|---|
 | `GET` | `/live` | `200 {"status":"ok"}` | Process is running; no DB/provider access. |
 | `GET` | `/health` | `200` | Deprecated compatibility alias of `/live`. |
-| `GET` | `/ready` | `200 {"status":"ok"}` | DB 연결, Alembic `0001_initial_schema` baseline/head `0003_ordered_terminal_delivery`, 그리고 현재 release의 비어 있지 않은 `release_characters`·`release_chapters` membership. Git `data/`를 읽거나 provider를 호출하지 않는다. |
+| `GET` | `/ready` | `200 {"status":"ok"}` | DB 연결, Alembic `0001_initial_schema` baseline/head `0006_drop_quest_playthroughs`, 그리고 현재 release의 비어 있지 않은 `release_characters`·`release_chapters` membership. Git `data/`를 읽거나 provider를 호출하지 않는다. |
 
 `/ready` returns `503 NOT_READY` with `retryable: true` when any readiness dependency is unavailable.
 Model credential과 provider 연결 설정은 production inline API startup validation and
@@ -288,8 +288,7 @@ Returns the caller's journey for one character.
 ```json
 {
   "characterUid": "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
-  "playthroughId": "playthrough_01",
-  "journeyStatus": "IN_PROGRESS",
+  "characterSlug": "han-seoyun",
   "chapters": [
     {
       "chapterUid": "74d2ca6b-83b0-4cc4-94c2-5d61e0962166",
@@ -298,46 +297,12 @@ Returns the caller's journey for one character.
       "latestOutcome": null,
       "lastActivityAt": "2026-08-14T00:00:00Z"
     }
-  ],
-  "capabilities": { "freeChat": { "unlocked": false, "unlockedAt": null } }
+  ]
 }
 ```
 
 Chapter card status is `LOCKED | AVAILABLE | IN_PROGRESS | PASSED | FAILED`; `latestOutcome` distinguishes
 `HOLD` from `FAIL`. Failures: `404 CHARACTER_NOT_FOUND`.
-
-### `GET /v1/me/playthroughs?limit=20&cursor={cursor}`
-
-Returns the caller's paginated playthrough history. `limit` defaults to `20`; callers must treat the cursor as
-opaque. Invalid input returns `400 BAD_CURSOR`.
-
-### `GET /v1/me/playthroughs/{playthroughId}/runs`
-
-Returns runs belonging to one caller-owned playthrough. A missing or non-owned playthrough returns
-`404 PLAYTHROUGH_NOT_FOUND`.
-
-### `GET /v1/carryover-options?characterUid={uuid}&chapterUid={uuid}`
-
-Returns eligible prior successful runs for an explicit carryover choice.
-
-```json
-{
-  "chapterUid": "4b0be885-922a-406c-9f66-31a048155c93",
-  "options": [
-    {
-      "runId": "run_01",
-      "questSessionId": "playthrough_01",
-      "chapterUid": "74d2ca6b-83b0-4cc4-94c2-5d61e0962166",
-      "resultingStage": "ACQUAINTANCE",
-      "turnCount": 6,
-      "eligible": true
-    }
-  ],
-  "ineligible": [{ "runId": "run_old", "reason": "..." }]
-}
-```
-
-Failures: `404 CHARACTER_NOT_FOUND`, `400 CHAPTER_NOT_IN_CHARACTER`.
 
 ## 5. Session and run endpoints
 
@@ -374,7 +339,7 @@ Failures: `400 IDEMPOTENCY_KEY_REQUIRED | CHAPTER_NOT_IN_CHARACTER`, `404 CHARAC
 ### `POST /v1/runs`
 
 Legacy/direct run creation endpoint. Platform integrations should prefer the session endpoint above because it
-preserves canonical active-playthrough semantics.
+carries the idempotency key that makes a concurrent retry return the winner's run.
 
 ```json
 {
@@ -643,7 +608,7 @@ for a chapter with `"turnLimit": null`; a gated run must end through `/finalize`
 `clientActionId` is required and 1–128 characters. Like `/finalize`, idempotency is a property of
 state rather than of a stored action key: once the run is `COMPLETED`, any `clientActionId` replays
 the same Run DTO. The response `settlement` is `null` — a call has no gate to decide — and the
-closed transcript becomes this playthrough's next carryover, so the following call remembers it.
+closed transcript becomes the next call's carryover, so the following call remembers it.
 
 Calling `/end` on a gated run is refused with `400` (`this run requires /finalize`), and calling
 `/finalize` on a free chat run is refused with `400` (`this run has no settlement; use /end`). The
@@ -658,10 +623,9 @@ behind — the client crashed, the network dropped, `/end` never arrived — is 
 before the new one opens. That auto-close is the same transition `/end` performs, so the abandoned
 call still contributes its transcript to the lineage the next call carries.
 
-Starting a new playthrough hangs up an open call too. Replaying chapter 1 (a session command with
-no active playthrough) closes any `ACTIVE` free chat run of that character first; otherwise the
-call would stay `ACTIVE` forever, because the open-run guard is scoped per playthrough and the new
-playthrough is a different one. A run closed this way keeps its transcript exactly as a `/end` would.
+Opening a gated chapter hangs up an open call too: the open-run guard is scoped to owner × character,
+so the gated run could not start beside a live call. A run closed this way keeps its transcript
+exactly as a `/end` would.
 
 A call that played no turn is closed all the same but remembered by nothing: an empty transcript
 contributes no archive to the lineage.

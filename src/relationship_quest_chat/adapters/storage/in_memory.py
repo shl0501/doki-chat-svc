@@ -57,7 +57,6 @@ from relationship_quest_chat.domain.turn_output import (
 )
 from relationship_quest_chat.ports.chapter_run_repository import (
     MAX_PENDING_ASSESSMENTS,
-    ActivePlaythroughExists,
     AssessmentBacklog,
     AssessmentJob,
     ChapterRepositoryError,
@@ -69,7 +68,6 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     OpeningWindowClosed,
     OpenRunExists,
     PersistedRun,
-    PlaythroughSummary,
     StaleAssessmentClaim,
     StaleGenerationClaim,
     TurnSuperseded,
@@ -134,7 +132,6 @@ class _StoredRun:
     """한 run의 저장 표현 전부 — 도메인 객체는 하나도 들고 있지 않다."""
 
     user_id: str
-    quest_session_id: str
     character_uid: UUID
     chapter_uid: UUID
     chapter_key: str
@@ -242,17 +239,6 @@ class _TerminalDeliveryJob:
     created_at: float = 0.0
 
 
-@dataclass(slots=True)
-class _StoredPlaythrough:
-    user_id: str
-    character_uid: UUID
-    content_release_id: str | None
-    created_at: datetime
-    last_activity_at: datetime
-    status: str = "ACTIVE"
-    completed_at: datetime | None = None
-
-
 def _plan_appends(stored: _StoredRun, before: RunRows, after: RunRows) -> dict[str, list[dict]]:
     """append 차분을 계산하고 전부 검증한다 — 여기서 예외가 나면 저장소는 그대로다."""
 
@@ -327,10 +313,6 @@ class InMemoryChapterRunRepository:
         self._content_source = content_source
         self._lock = RLock()
         self._runs: dict[str, _StoredRun] = {}
-        # Historical attribute name retained internally; values model playthroughs,
-        # never login/auth sessions.
-        self._sessions: dict[str, _StoredPlaythrough] = {}
-        self._active_playthrough_by_owner_character: dict[tuple[str, UUID], str] = {}
         self._jobs: dict[tuple[str, int], _Job] = {}
         self._job_seq = 0
         self._generation_jobs: dict[str, _GenerationJob] = {}
@@ -365,69 +347,23 @@ class InMemoryChapterRunRepository:
             assessor_version = (
                 bundle_assessment.prompt_version if bundle_assessment is not None else None
             )
-            # 저장소가 보는 판별자는 **부재값** 하나다: gate table이 없으면 게이트도
-            # 정산도 없는 run(자유 통화)이므로 이미 완주한 playthrough에 붙을 수 있고
-            # playthrough가 고정한 release와 달라도 된다. `mode`는 읽지 않는다.
-            gated = initial_snapshot.contract.gate_table is not None
-            session = self._sessions.get(new_run.quest_session_id)
-            owner_character = (new_run.user_id, new_run.character_uid)
-            if new_run.new_quest_session:
-                if session is not None:
-                    raise ChapterRepositoryError(
-                        f"quest session already exists: {new_run.quest_session_id}"
-                    )
-                if owner_character in self._active_playthrough_by_owner_character:
-                    raise ActivePlaythroughExists(
-                        "user already has an active playthrough for character: "
+            # 열린 run 은 **사용자×캐릭터당 하나**다(0004). postgres 의
+            # `uq_chapter_runs_open` 과 같은 범위여야 한다.
+            for run in self._runs.values():
+                if (
+                    run.user_id == new_run.user_id
+                    and run.character_uid == new_run.character_uid
+                    and run.status in OPEN_STATUSES
+                ):
+                    raise OpenRunExists(
+                        "this owner already has an open run for "
                         f"{new_run.character_uid}"
                     )
-            elif session is None:
-                raise ChapterRepositoryError(f"unknown quest session: {new_run.quest_session_id}")
-            elif gated and (
-                session.user_id,
-                session.character_uid,
-                session.content_release_id,
-            ) != (
-                new_run.user_id,
-                new_run.character_uid,
-                new_run.content.ref.release_id,
-            ):
-                raise ChapterRepositoryError("quest session belongs to another lineage")
-            # 아래 두 갈래의 PostgreSQL 쌍둥이는
-            # `adapters/storage/postgres/repository.py`의 `_ensure_playthrough(..., gated=)`다.
-            # 한쪽만 고치면 계약이 갈라지므로 반드시 함께 바꾼다.
-            elif not gated and (session.user_id, session.character_uid) != owner_character:
-                raise ChapterRepositoryError(
-                    "quest session belongs to another owner or character"
-                )
-            elif gated and session.status != "ACTIVE":
-                raise ChapterRepositoryError(
-                    f"quest session is not active: {new_run.quest_session_id}"
-                )
-            elif not gated and session.status not in {"ACTIVE", "COMPLETED"}:
-                raise ChapterRepositoryError(
-                    f"quest session cannot host a free chat: {session.status}"
-                )
-            for open_id, run in self._runs.items():
-                if run.quest_session_id == new_run.quest_session_id and run.status in OPEN_STATUSES:
-                    raise OpenRunExists(f"quest session still has an open run: {open_id}")
 
             rows = snapshot_to_rows(initial_snapshot)
             now = datetime.fromtimestamp(self._clock(), tz=UTC)
-            new_playthrough = (
-                _StoredPlaythrough(
-                    user_id=new_run.user_id,
-                    character_uid=new_run.character_uid,
-                    content_release_id=new_run.content.ref.release_id,
-                    created_at=now,
-                    last_activity_at=now,
-                )
-                if new_run.new_quest_session
-                else None
-            )
             stored_run = _StoredRun(
                 user_id=new_run.user_id,
-                quest_session_id=new_run.quest_session_id,
                 character_uid=new_run.character_uid,
                 chapter_uid=new_run.chapter_uid,
                 chapter_key=initial_snapshot.contract.chapter_key,
@@ -453,11 +389,6 @@ class InMemoryChapterRunRepository:
                 started_at=now,
                 completed_at=(now if rows.run_fields["status"] not in OPEN_STATUSES else None),
             )
-            if new_playthrough is not None:
-                self._sessions[new_run.quest_session_id] = new_playthrough
-                self._active_playthrough_by_owner_character[owner_character] = (
-                    new_run.quest_session_id
-                )
             self._runs[new_run.run_id] = stored_run
 
     def load_run(self, run_id: str, *, user_id: str | None = None) -> PersistedRun:
@@ -471,122 +402,6 @@ class InMemoryChapterRunRepository:
     def list_runs(self, *, user_id: str, character_uid: UUID) -> tuple[PersistedRun, ...]:
         _require_uuid(character_uid, "character_uid")
         with self._lock:
-            return tuple(
-                self._persisted(run_id, run)
-                for run_id, run in self._runs.items()
-                if run.user_id == user_id and run.character_uid == character_uid
-            )
-
-    def list_playthroughs(
-        self,
-        *,
-        user_id: str,
-        limit: int,
-        before: tuple[datetime, str] | None = None,
-    ) -> tuple[PlaythroughSummary, ...]:
-        with self._lock:
-            items = [
-                (playthrough_id, playthrough)
-                for playthrough_id, playthrough in self._sessions.items()
-                if playthrough.user_id == user_id
-                and (before is None or (playthrough.last_activity_at, playthrough_id) < before)
-            ]
-            items.sort(key=lambda item: (item[1].last_activity_at, item[0]), reverse=True)
-            summaries: list[PlaythroughSummary] = []
-            for playthrough_id, playthrough in items[:limit]:
-                runs = [
-                    (run_id, run)
-                    for run_id, run in self._runs.items()
-                    if run.quest_session_id == playthrough_id
-                ]
-                latest = runs[-1] if runs else None
-                summaries.append(
-                    PlaythroughSummary(
-                        playthrough_id=playthrough_id,
-                        character_uid=playthrough.character_uid,
-                        content_release_id=playthrough.content_release_id,
-                        status=playthrough.status,
-                        created_at=playthrough.created_at,
-                        last_activity_at=playthrough.last_activity_at,
-                        run_count=len(runs),
-                        latest_run_id=latest[0] if latest else None,
-                        latest_chapter_uid=latest[1].chapter_uid if latest else None,
-                        completed_at=playthrough.completed_at,
-                    )
-                )
-            return tuple(summaries)
-
-    def find_active_playthrough(
-        self, *, user_id: str, character_uid: UUID
-    ) -> PlaythroughSummary | None:
-        return self._find_playthrough(
-            user_id=user_id,
-            character_uid=character_uid,
-            status="ACTIVE",
-        )
-
-    def find_latest_completed_playthrough(
-        self, *, user_id: str, character_uid: UUID
-    ) -> PlaythroughSummary | None:
-        return self._find_playthrough(
-            user_id=user_id,
-            character_uid=character_uid,
-            status="COMPLETED",
-        )
-
-    def _find_playthrough(
-        self, *, user_id: str, character_uid: UUID, status: str
-    ) -> PlaythroughSummary | None:
-        _require_uuid(character_uid, "character_uid")
-        with self._lock:
-            if status == "ACTIVE":
-                playthrough_id = self._active_playthrough_by_owner_character.get(
-                    (user_id, character_uid)
-                )
-                candidates = (
-                    []
-                    if playthrough_id is None
-                    else [(playthrough_id, self._sessions[playthrough_id])]
-                )
-            else:
-                candidates = [
-                    (playthrough_id, playthrough)
-                    for playthrough_id, playthrough in self._sessions.items()
-                    if playthrough.user_id == user_id
-                    and playthrough.character_uid == character_uid
-                    and playthrough.status == status
-                ]
-            if not candidates:
-                return None
-            playthrough_id, playthrough = max(
-                candidates, key=lambda item: (item[1].last_activity_at, item[0])
-            )
-            runs = [
-                (run_id, run)
-                for run_id, run in self._runs.items()
-                if run.quest_session_id == playthrough_id
-            ]
-            latest = max(runs, key=lambda item: (item[1].started_at, item[0])) if runs else None
-            return PlaythroughSummary(
-                playthrough_id=playthrough_id,
-                character_uid=playthrough.character_uid,
-                content_release_id=playthrough.content_release_id,
-                status=playthrough.status,
-                created_at=playthrough.created_at,
-                last_activity_at=playthrough.last_activity_at,
-                run_count=len(runs),
-                latest_run_id=latest[0] if latest else None,
-                latest_chapter_uid=latest[1].chapter_uid if latest else None,
-                completed_at=playthrough.completed_at,
-            )
-
-    def list_playthrough_runs(
-        self, *, playthrough_id: str, user_id: str
-    ) -> tuple[PersistedRun, ...]:
-        with self._lock:
-            playthrough = self._sessions.get(playthrough_id)
-            if playthrough is None or playthrough.user_id != user_id:
-                raise UnknownRun(f"unknown playthrough: {playthrough_id}")
             # 포트 계약: `(started_at, run_id)` 오름차순. dict 삽입 순서에 기대지 않는다.
             return tuple(
                 self._persisted(run_id, run)
@@ -594,7 +409,7 @@ class InMemoryChapterRunRepository:
                     (
                         (run_id, run)
                         for run_id, run in self._runs.items()
-                        if run.quest_session_id == playthrough_id
+                        if run.user_id == user_id and run.character_uid == character_uid
                     ),
                     key=lambda item: (item[1].started_at, item[0]),
                 )
@@ -657,7 +472,6 @@ class InMemoryChapterRunRepository:
             ):
                 self._enqueue(run_id, turn_no)
             run.state_version = expected_state_version + 1
-            self._touch_playthrough(run)
             return run.state_version
 
     def record_assessment(
@@ -718,7 +532,6 @@ class InMemoryChapterRunRepository:
         # status·current_turn_no는 쓰지 않는다 — 그렇지 않으면 proposal 이전 갈래로
         # 반영한 워커가 RESOLVING을 ACTIVE로 되돌린다(포트 docstring의 쓰기 분할).
         _write_cursor_fields(run, after_rows)
-        self._touch_playthrough(run)
 
     def begin_final(
         self,
@@ -768,24 +581,18 @@ class InMemoryChapterRunRepository:
         before: ChapterSnapshot,
         after: ChapterSnapshot,
         client_message_id: str | None = None,
-        complete_playthrough: bool = False,
     ) -> int:
         """최종 대사 행 + objective 이벤트 + `COMPLETED`.
 
         FINAL 행은 이 차분에서 처음 생기므로 종단 턴의 멱등 키도 여기서 저장한다.
         """
 
-        if complete_playthrough and (
-            after.settlement is None or after.settlement.outcome.value != "PASS"
-        ):
-            raise ChapterRepositoryError("only a PASS completion may complete a playthrough")
         return self._transition(
             run_id,
             expected_state_version,
             before,
             after,
             client_message_id,
-            complete_playthrough=complete_playthrough,
         )
 
     # -- asynchronous turn output generation -----------------------------
@@ -1069,8 +876,7 @@ class InMemoryChapterRunRepository:
                 self._check_state_version(run, expected_state_version)
                 run.run_fields = dict(run.run_fields, opening_dialogue=after.opening_dialogue)
                 run.state_version = expected_state_version + 1
-                self._touch_playthrough(run)
-            job.status = GenerationStatus.READY
+                job.status = GenerationStatus.READY
             job.committed_turn_no = 0
             job.committed_segments = segments
             job.lease_expires_at = None
@@ -1352,7 +1158,6 @@ class InMemoryChapterRunRepository:
             if run.assessor_version is not None:
                 self._enqueue(job.run_id, job.turn_no)
             run.state_version = expected_state_version + 1
-            self._touch_playthrough(run)
             job.status = GenerationStatus.TEXT_COMMITTED
             job.committed_turn_no = job.turn_no
             job.committed_segments = segments
@@ -1395,7 +1200,6 @@ class InMemoryChapterRunRepository:
             if run.assessor_version is not None:
                 self._enqueue(job.run_id, job.turn_no)
             run.state_version += 1
-            self._touch_playthrough(run)
             job.status = GenerationStatus.READY
             job.committed_turn_no = job.turn_no
             job.committed_segments = segments
@@ -1969,7 +1773,6 @@ class InMemoryChapterRunRepository:
         return PersistedRun(
             run_id=run_id,
             user_id=run.user_id,
-            quest_session_id=run.quest_session_id,
             character_uid=run.character_uid,
             chapter_uid=run.chapter_uid,
             meeting_context=run.meeting_context,
@@ -2011,22 +1814,10 @@ class InMemoryChapterRunRepository:
         before: ChapterSnapshot,
         after: ChapterSnapshot,
         client_message_id: str | None = None,
-        *,
-        complete_playthrough: bool = False,
     ) -> int:
         with self._lock:
             run = self._require_run(run_id)
             self._check_state_version(run, expected_state_version)
-            if complete_playthrough:
-                playthrough = self._sessions[run.quest_session_id]
-                if playthrough.status != "ACTIVE":
-                    raise ChapterRepositoryError("playthrough is not active at completion")
-                owner_character = (playthrough.user_id, playthrough.character_uid)
-                if (
-                    self._active_playthrough_by_owner_character.get(owner_character)
-                    != run.quest_session_id
-                ):
-                    raise ChapterRepositoryError("active playthrough index is inconsistent")
             before_rows = snapshot_to_rows(before)
             after_rows = snapshot_to_rows(after)
             plan = _plan_appends(run, before_rows, after_rows)
@@ -2052,17 +1843,7 @@ class InMemoryChapterRunRepository:
             if client_message_id is not None and turn_no is not None:
                 run.client_message_turns[client_message_id] = turn_no
             run.state_version = expected_state_version + 1
-            self._touch_playthrough(run)
-            if complete_playthrough:
-                playthrough = self._sessions[run.quest_session_id]
-                playthrough.status = "COMPLETED"
-                playthrough.completed_at = playthrough.last_activity_at
-                del self._active_playthrough_by_owner_character[owner_character]
             return run.state_version
-
-    def _touch_playthrough(self, run: _StoredRun) -> None:
-        playthrough = self._sessions[run.quest_session_id]
-        playthrough.last_activity_at = datetime.fromtimestamp(self._clock(), tz=UTC)
 
     @staticmethod
     def _stored_assessment(run: _StoredRun, turn_no: int) -> dict | None:

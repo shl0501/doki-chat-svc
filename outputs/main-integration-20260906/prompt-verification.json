@@ -1,0 +1,9 @@
+{
+  "mergedMain": "861e4d8a55e2dcc49086effa0952b8220eb02c91",
+  "featureBeforeMerge": "7fffb0a10b4917bea0ab4fe92a01287677250c65",
+  "contentFilesUnchanged": true,
+  "selectedFrame": "split-frame-r5-v15",
+  "nativeRequestsCompared": 65,
+  "nativeRequestsIdentical": true,
+  "newModelCalls": 0
+}

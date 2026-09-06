@@ -193,12 +193,12 @@ def build_evaluation_chapter_archive(
 ) -> ChapterDialogueArchive:
     archive = build_successful_chapter_archive(
         terminal,
-        quest_session_id,
         chapter_uid=evaluation_chapter_uid(terminal.contract.chapter_key),
     )
     return EvaluationChapterDialogueArchive(
         schema_version=archive.schema_version,
-        quest_session_id=archive.quest_session_id,
+        # 서빙 아카이브는 회차를 들지 않는다 — 평가 표현에만 붙인다.
+        quest_session_id=quest_session_id,
         run_id=archive.run_id,
         chapter_uid=archive.chapter_uid,
         resulting_stage=archive.resulting_stage,
@@ -508,10 +508,7 @@ class CrossChapterLiveEvaluationRunner:
                 raise CrossChapterLiveEvaluationError(
                     "candidate attempt requires an r5 generation context"
                 )
-            if (
-                generation_context.prior_chapter_transcripts
-                is not request.prior_chapter_transcripts
-            ):
+            if context.prior_chapter_transcripts is not request.prior_chapter_transcripts:
                 raise CrossChapterLiveEvaluationError(
                     "candidate attempt must reuse the exact prior archive tuple"
                 )
