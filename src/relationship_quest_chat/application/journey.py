@@ -82,9 +82,8 @@ class JourneyService:
         # api라 여기서는 해석 없이 pin만 한다. None이면 음성 없는 run이다.
         voice_set: str | None = None,
         user_display_name: str | None = None,
-        # 폐기 예정. 첫 마디의 정본은 챕터 콘텐츠(`chapterDefinition.opening`)로 옮겼고
-        # 플랫폼이 보내는 값은 더 이상 읽지 않는다 — 플랫폼이 전송을 끊을 때까지만 받는다.
-        opening_line: str | None = None,
+        # 첫 마디는 인자로 받지 않는다 — 정본은 챕터 콘텐츠(`chapterDefinition.opening`)이고
+        # `_authored_opening_text(content)` 가 생성 시점에 pin 한다.
         # 통화가 pin하는 배경. 게이트 없는 챕터에서만 받는다.
         background: str | None = None,
     ) -> dict[str, Any]:
@@ -533,7 +532,6 @@ class JourneyService:
         idempotency_key: str,
         voice_set: str | None = None,
         user_display_name: str | None = None,
-        opening_line: str | None = None,
         background: str | None = None,
     ) -> dict[str, Any]:
         """Resume the canonical open run, or create exactly one available run.

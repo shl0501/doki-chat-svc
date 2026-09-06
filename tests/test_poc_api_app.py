@@ -94,7 +94,6 @@ class _StubStore:
         user_id: str = DEFAULT_LOCAL_USER_ID,
         voice_set: str | None = None,
         user_display_name: str | None = None,
-        opening_line: str | None = None,
         background: str | None = None,
     ) -> dict[str, Any]:
         self.create_calls.append(
@@ -187,7 +186,6 @@ class _StubStore:
         idempotency_key: str,
         voice_set: str | None = None,
         user_display_name: str | None = None,
-        opening_line: str | None = None,
         background: str | None = None,
     ) -> dict[str, Any]:
         self.session_calls.append(
@@ -200,7 +198,6 @@ class _StubStore:
                 "idempotency_key": idempotency_key,
                 "voice_set": voice_set,
                 "user_display_name": user_display_name,
-                "opening_line": opening_line,
                 "background": background,
             }
         )
@@ -539,7 +536,6 @@ def test_open_chapter_session_requires_and_passes_idempotency_key(monkeypatch) -
             "idempotency_key": "open-card-123",
             "voice_set": None,
             "user_display_name": None,
-            "opening_line": None,
             "background": None,
         }
     ]
@@ -912,12 +908,11 @@ def test_open_chapter_session_passes_user_display_name_through(monkeypatch) -> N
     assert store.session_calls[-1]["user_display_name"] == "김도키"
 
 
-def test_open_chapter_session_passes_opening_line_through(monkeypatch) -> None:
-    """세션 요청이 실어 온 사용자 이름이 run 까지 그대로 간다.
+def test_open_chapter_session_ignores_legacy_opening_line(monkeypatch) -> None:
+    """옛 플랫폼이 보내던 `openingLine` 은 받아도 버린다 — 첫 마디의 정본은 챕터 콘텐츠다.
 
-    지금까지 이름은 `DEFAULT_USER_PROFILE_DISPLAY_NAME` 상수 하나였다 — 프로세스에 하나뿐인
-    `PipelineFactory`가 들고 있어서 누가 대화하든 캐릭터는 같은 이름으로 불렀다. 값이
-    run 까지 닿는지를 여기서 못박는다.
+    필드를 스키마에서 지웠으므로 값이 store 까지 닿지 않아야 하고, 보냈다고 400 이
+    나서도 안 된다(구 호출자 호환).
     """
     client, store = _client_with_stub_store(monkeypatch)
 
@@ -928,7 +923,7 @@ def test_open_chapter_session_passes_opening_line_through(monkeypatch) -> None:
     )
 
     assert response.status_code < 400
-    assert store.session_calls[-1]["opening_line"] == "어… 혹시 맞죠?"
+    assert "opening_line" not in store.session_calls[-1]
 
 
 def test_open_chapter_session_without_user_display_name_sends_none(monkeypatch) -> None:
