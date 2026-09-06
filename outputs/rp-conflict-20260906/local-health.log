@@ -1,0 +1,4 @@
+dokilabs-clean-chat-terminal-delivery-worker-1	relationship-quest-chat:rp-daa4ea8	Up 3 minutes (healthy)
+dokilabs-clean-chat-api-1	relationship-quest-chat:rp-daa4ea8	Up 3 minutes (healthy)
+dokilabs-clean-chat-worker-1	relationship-quest-chat:rp-daa4ea8	Up 3 minutes (healthy)
+dokilabs-clean-chat-db-1	postgres:17.6-alpine	Up 34 hours (healthy)

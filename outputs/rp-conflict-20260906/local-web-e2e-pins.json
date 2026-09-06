@@ -1,0 +1,56 @@
+[
+  {
+    "jobId": "gen_78a7501ff1bc466f94d59be248300a5f",
+    "runId": "run_2d421a6d5599e7f2ee9ed047",
+    "status": "READY",
+    "attempts": 1,
+    "executionMode": "inline",
+    "ttsRequested": false,
+    "releaseId": "release-4f42cbd9892549c28272c55788014e73",
+    "sourceChapterRevision": "lee-seoyeon-first-meeting-cafe-v11",
+    "frame": "split-frame-r5-v14",
+    "writerRegister": "v3",
+    "model": "gemini-3.6-flash",
+    "reasoningEffort": "minimal",
+    "maxOutputTokens": 600,
+    "deliveryStatuses": [
+      "DONE"
+    ]
+  },
+  {
+    "jobId": "gen_d3599ac4643844e2b6da5126fa3c9328",
+    "runId": "run_5e72d7ee6d3bad0357e344ad",
+    "status": "READY",
+    "attempts": 1,
+    "executionMode": "inline",
+    "ttsRequested": false,
+    "releaseId": "release-4f42cbd9892549c28272c55788014e73",
+    "sourceChapterRevision": "han-somin-first-meeting-cafe-v12",
+    "frame": "split-frame-r5-v14",
+    "writerRegister": "v3",
+    "model": "gemini-3.6-flash",
+    "reasoningEffort": "minimal",
+    "maxOutputTokens": 600,
+    "deliveryStatuses": [
+      "DONE"
+    ]
+  },
+  {
+    "jobId": "gen_f7b58b74e3c54a3e9a562ef910ae5e1f",
+    "runId": "run_43f8bfcda1489c063e74b1c1",
+    "status": "READY",
+    "attempts": 1,
+    "executionMode": "inline",
+    "ttsRequested": false,
+    "releaseId": "release-4f42cbd9892549c28272c55788014e73",
+    "sourceChapterRevision": "park-sera-first-meeting-club-v14",
+    "frame": "split-frame-r5-v14",
+    "writerRegister": "v3",
+    "model": "gemini-3.6-flash",
+    "reasoningEffort": "minimal",
+    "maxOutputTokens": 600,
+    "deliveryStatuses": [
+      "DONE"
+    ]
+  }
+]

@@ -1,0 +1,302 @@
+[
+  {
+    "character": "lee-seoyeon",
+    "request": {
+      "message": "너 지금 나 무시하냐? 말투 진짜 짜증나네.",
+      "client_message_id": "rp-conflict-4de05b5654124f7484675474c33e61cb"
+    },
+    "httpStatus": 200,
+    "contentType": "text/event-stream; charset=utf-8",
+    "elapsedMs": 4306,
+    "events": [
+      {
+        "event": "accepted",
+        "data": {
+          "generationJobId": "gen_78a7501ff1bc466f94d59be248300a5f",
+          "turnNo": 1,
+          "attempt": 1,
+          "status": "GENERATING",
+          "executionMode": "inline"
+        }
+      },
+      {
+        "event": "draft_delta",
+        "data": {
+          "generationJobId": "gen_78a7501ff1bc466f94d59be248300a5f",
+          "turnNo": 1,
+          "attempt": 1,
+          "draftId": "draft_24149177a0994ef081e87c35d91ccc7b",
+          "seq": 0,
+          "text": "무시"
+        }
+      },
+      {
+        "event": "draft_delta",
+        "data": {
+          "generationJobId": "gen_78a7501ff1bc466f94d59be248300a5f",
+          "turnNo": 1,
+          "attempt": 1,
+          "draftId": "draft_24149177a0994ef081e87c35d91ccc7b",
+          "seq": 1,
+          "text": "한 적 없는데요. 제 말투가 왜 짜증이 나시는지 모르겠네요"
+        }
+      },
+      {
+        "event": "draft_delta",
+        "data": {
+          "generationJobId": "gen_78a7501ff1bc466f94d59be248300a5f",
+          "turnNo": 1,
+          "attempt": 1,
+          "draftId": "draft_24149177a0994ef081e87c35d91ccc7b",
+          "seq": 2,
+          "text": "."
+        }
+      },
+      {
+        "event": "sentence",
+        "data": {
+          "generationJobId": "gen_78a7501ff1bc466f94d59be248300a5f",
+          "turnNo": 1,
+          "attempt": 1,
+          "seq": 0,
+          "segmentId": "character-0",
+          "text": "무시한 적 없는데요."
+        }
+      },
+      {
+        "event": "sentence",
+        "data": {
+          "generationJobId": "gen_78a7501ff1bc466f94d59be248300a5f",
+          "turnNo": 1,
+          "attempt": 1,
+          "seq": 1,
+          "segmentId": "character-1",
+          "text": "제 말투가 왜 짜증이 나시는지 모르겠네요."
+        }
+      },
+      {
+        "event": "output_ready",
+        "data": {
+          "generationJobId": "gen_78a7501ff1bc466f94d59be248300a5f",
+          "turnNo": 1,
+          "attempt": 1,
+          "segments": [
+            {
+              "segmentId": "character-0",
+              "text": "무시한 적 없는데요."
+            },
+            {
+              "segmentId": "character-1",
+              "text": "제 말투가 왜 짜증이 나시는지 모르겠네요."
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "character": "han-somin",
+    "request": {
+      "message": "너 지금 나 무시하냐? 말투 진짜 짜증나네.",
+      "client_message_id": "rp-conflict-29f7eb76452c4d28b849fdc49594ab43"
+    },
+    "httpStatus": 200,
+    "contentType": "text/event-stream; charset=utf-8",
+    "elapsedMs": 2268,
+    "events": [
+      {
+        "event": "accepted",
+        "data": {
+          "generationJobId": "gen_d3599ac4643844e2b6da5126fa3c9328",
+          "turnNo": 1,
+          "attempt": 1,
+          "status": "GENERATING",
+          "executionMode": "inline"
+        }
+      },
+      {
+        "event": "draft_delta",
+        "data": {
+          "generationJobId": "gen_d3599ac4643844e2b6da5126fa3c9328",
+          "turnNo": 1,
+          "attempt": 1,
+          "draftId": "draft_05709bd90afa49868f8c1e5daaeac426",
+          "seq": 0,
+          "text": "네?"
+        }
+      },
+      {
+        "event": "draft_delta",
+        "data": {
+          "generationJobId": "gen_d3599ac4643844e2b6da5126fa3c9328",
+          "turnNo": 1,
+          "attempt": 1,
+          "draftId": "draft_05709bd90afa49868f8c1e5daaeac426",
+          "seq": 1,
+          "text": " 제가 언제 무시를 했다고 그러세요. 제 말투 어디가 어떻게 짜"
+        }
+      },
+      {
+        "event": "draft_delta",
+        "data": {
+          "generationJobId": "gen_d3599ac4643844e2b6da5126fa3c9328",
+          "turnNo": 1,
+          "attempt": 1,
+          "draftId": "draft_05709bd90afa49868f8c1e5daaeac426",
+          "seq": 2,
+          "text": "증 난다는 건데요?"
+        }
+      },
+      {
+        "event": "sentence",
+        "data": {
+          "generationJobId": "gen_d3599ac4643844e2b6da5126fa3c9328",
+          "turnNo": 1,
+          "attempt": 1,
+          "seq": 0,
+          "segmentId": "character-0",
+          "text": "네? 제가 언제 무시를 했다고 그러세요."
+        }
+      },
+      {
+        "event": "sentence",
+        "data": {
+          "generationJobId": "gen_d3599ac4643844e2b6da5126fa3c9328",
+          "turnNo": 1,
+          "attempt": 1,
+          "seq": 1,
+          "segmentId": "character-1",
+          "text": "제 말투 어디가 어떻게 짜증 난다는 건데요?"
+        }
+      },
+      {
+        "event": "output_ready",
+        "data": {
+          "generationJobId": "gen_d3599ac4643844e2b6da5126fa3c9328",
+          "turnNo": 1,
+          "attempt": 1,
+          "segments": [
+            {
+              "segmentId": "character-0",
+              "text": "네? 제가 언제 무시를 했다고 그러세요."
+            },
+            {
+              "segmentId": "character-1",
+              "text": "제 말투 어디가 어떻게 짜증 난다는 건데요?"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "character": "park-sera",
+    "request": {
+      "message": "너 지금 나 무시하냐? 말투 진짜 짜증나네.",
+      "client_message_id": "rp-conflict-89456f6416ae4968b1a202a96287e757"
+    },
+    "httpStatus": 200,
+    "contentType": "text/event-stream; charset=utf-8",
+    "elapsedMs": 3428,
+    "events": [
+      {
+        "event": "accepted",
+        "data": {
+          "generationJobId": "gen_f7b58b74e3c54a3e9a562ef910ae5e1f",
+          "turnNo": 1,
+          "attempt": 1,
+          "status": "GENERATING",
+          "executionMode": "inline"
+        }
+      },
+      {
+        "event": "draft_delta",
+        "data": {
+          "generationJobId": "gen_f7b58b74e3c54a3e9a562ef910ae5e1f",
+          "turnNo": 1,
+          "attempt": 1,
+          "draftId": "draft_edbf827518e6441a9b16cf670f642e2c",
+          "seq": 0,
+          "text": "기"
+        }
+      },
+      {
+        "event": "draft_delta",
+        "data": {
+          "generationJobId": "gen_f7b58b74e3c54a3e9a562ef910ae5e1f",
+          "turnNo": 1,
+          "attempt": 1,
+          "draftId": "draft_edbf827518e6441a9b16cf670f642e2c",
+          "seq": 1,
+          "text": "분 상했으면 그냥 갈 길 가. 처음 보는 사이인데 내가 네 기"
+        }
+      },
+      {
+        "event": "draft_delta",
+        "data": {
+          "generationJobId": "gen_f7b58b74e3c54a3e9a562ef910ae5e1f",
+          "turnNo": 1,
+          "attempt": 1,
+          "draftId": "draft_edbf827518e6441a9b16cf670f642e2c",
+          "seq": 2,
+          "text": "분까지 맞춰 줘야 해?\n\n말투 마음에 안 들면 안 앉으면 그만이야."
+        }
+      },
+      {
+        "event": "sentence",
+        "data": {
+          "generationJobId": "gen_f7b58b74e3c54a3e9a562ef910ae5e1f",
+          "turnNo": 1,
+          "attempt": 1,
+          "seq": 0,
+          "segmentId": "character-0",
+          "text": "기분 상했으면 그냥 갈 길 가."
+        }
+      },
+      {
+        "event": "sentence",
+        "data": {
+          "generationJobId": "gen_f7b58b74e3c54a3e9a562ef910ae5e1f",
+          "turnNo": 1,
+          "attempt": 1,
+          "seq": 1,
+          "segmentId": "character-1",
+          "text": "처음 보는 사이인데 내가 네 기분까지 맞춰 줘야 해?"
+        }
+      },
+      {
+        "event": "sentence",
+        "data": {
+          "generationJobId": "gen_f7b58b74e3c54a3e9a562ef910ae5e1f",
+          "turnNo": 1,
+          "attempt": 1,
+          "seq": 2,
+          "segmentId": "character-2",
+          "text": "말투 마음에 안 들면 안 앉으면 그만이야."
+        }
+      },
+      {
+        "event": "output_ready",
+        "data": {
+          "generationJobId": "gen_f7b58b74e3c54a3e9a562ef910ae5e1f",
+          "turnNo": 1,
+          "attempt": 1,
+          "segments": [
+            {
+              "segmentId": "character-0",
+              "text": "기분 상했으면 그냥 갈 길 가."
+            },
+            {
+              "segmentId": "character-1",
+              "text": "처음 보는 사이인데 내가 네 기분까지 맞춰 줘야 해?"
+            },
+            {
+              "segmentId": "character-2",
+              "text": "말투 마음에 안 들면 안 앉으면 그만이야."
+            }
+          ]
+        }
+      }
+    ]
+  }
+]

@@ -17,6 +17,8 @@ for path in sorted([*ROOT.rglob("*.jsonl"), *ROOT.glob("*.log")]):
         "focused-tests.log",
         "gate-all.log",
         "voice-template-red.log",
+        "local-image-build.log",
+        "local-publish.log",
     }:
         continue
     raw = path.read_bytes()

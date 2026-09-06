@@ -257,5 +257,19 @@
     "compressedBytes": 860,
     "originalSha256": "05bb5b149e9bea7760e2b60bc1f1c28776140f842690d7f7108cad4a5158c462",
     "compressedSha256": "6f0def7c21983f16f8dab226046c2f0e53f3359f7210243c60959581ab25cd87"
+  },
+  {
+    "path": "local-image-build.log.xz",
+    "originalBytes": 6661,
+    "compressedBytes": 2208,
+    "originalSha256": "4deb4830606cf938805ba010bbcd7ed25238c0998c32059c56837a8c0efaa388",
+    "compressedSha256": "b1d237e76ecd59a40ef45dc7ab99a8643a54124b515c1dd3e6f1c38c6ca212c5"
+  },
+  {
+    "path": "local-publish.log.xz",
+    "originalBytes": 3212,
+    "compressedBytes": 872,
+    "originalSha256": "0c9a1e40f65781a95f25f9ecd004a29415def78f0d84d98b0520bd2771b7a355",
+    "compressedSha256": "59e8957a462b699c0619c15b26e7f2eb534aa7c21f539edd0c41985a72e541ef"
   }
 ]
