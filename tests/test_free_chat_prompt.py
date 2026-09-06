@@ -93,7 +93,9 @@ def test_free_chat_dialogue_uses_bundle_turn_block_and_selected_background() -> 
     assert "[FREE_CHAT_TURN]" in text
     assert "[CURRENT_RESPONSE_PRIORITY]" in text
     assert "[NORMAL_DIALOGUE_TURN]" not in text
-    assert "[LOOP_DECISION_LADDER]" in text
+    assert "[LOOP_DECISION_LADDER]" not in text
+    assert "[CONFLICT_OWNERSHIP]" in text
+    assert "[CURRENT_CHARACTER_VOICE: 박세라]" in text
     assert "클럽" in text
     assert "라운지에서 화면 너머로" not in text
     assert text.count(f"[ARCHIVED_DIALOGUE_START: {PARK_SERA_VIDEO_CALL_UID}]") == 1

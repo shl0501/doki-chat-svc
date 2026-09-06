@@ -1,0 +1,17 @@
+{
+  "comparisonOnly": true,
+  "base": "conflict-frame-data",
+  "rootCauseEvidence": "split_writer.dialogue_turn_block uses bundle override. All five free-chat overrides retained the v12 LOOP_DECISION_LADDER requiring an approach signal during repair and mandatory defect expression, competing with v3 frame priorities.",
+  "changes": [
+    "Constrain actual-accountability to recorded character wrongdoing; end that repair without demands from loops/profile.",
+    "Replace five duplicated old ladders with current free-chat intent and reference the shared reaction logic."
+  ],
+  "changedTemporaryBundles": [
+    "lee-seoyeon-video-call-r2.json",
+    "lee-haeun-video-call-r2.json",
+    "han-somin-video-call-r2.json",
+    "park-sera-video-call-r2.json",
+    "seo-jian-video-call-r2.json"
+  ],
+  "modelAndProviderSafetySettingsChanged": false
+}

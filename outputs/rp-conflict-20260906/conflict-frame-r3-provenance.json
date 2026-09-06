@@ -1,0 +1,10 @@
+{
+  "comparisonOnly": true,
+  "baseCommit": "52eb3303f017eb5cef515f8b405723b7a0a5269f",
+  "changedFields": [
+    "writer.loopApplicationRules",
+    "writer.currentResponsePriority"
+  ],
+  "hypothesis": "Actual wrongdoing and requested cessation must end in a bounded repair before the hostile-counter-response branch; otherwise self-defense instructions mix with apology and normal-turn follow-up permissions.",
+  "modelAndProviderSafetySettingsChanged": false
+}

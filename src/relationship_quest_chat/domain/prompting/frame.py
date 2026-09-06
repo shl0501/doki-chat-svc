@@ -140,6 +140,10 @@ _BEHAVIOR_LOOP_PLACEHOLDERS = frozenset(
 PLACEHOLDERS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
     "writer.authorFrame": (frozenset({"character_name"}), frozenset({"character_name"})),
     "writer.normalTurnBlock": (frozenset({"character_name"}), frozenset({"character_name"})),
+    "writer.currentResponsePriority": (
+        frozenset(),
+        frozenset({"character_name", "character_voice"}),
+    ),
     "writer.openingTurnBlock": (frozenset({"character_name"}), frozenset({"character_name"})),
     "writer.partnerNameBlock": (
         frozenset({"user_display_name"}),

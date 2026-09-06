@@ -1,0 +1,14 @@
+{
+  "baseCommit": "52eb3303f017eb5cef515f8b405723b7a0a5269f",
+  "comparisonOnly": true,
+  "changed": "Only authorFrame identity/context preamble replaced with v12 author preamble; v13 input/boundary rules retained.",
+  "preserved": [
+    "compiler v3",
+    "actual history",
+    "character/persona/profile",
+    "model configuration",
+    "current response priorities",
+    "provider safety settings"
+  ],
+  "interpretation": "Tests author preamble contribution; not a reproduction of the complete historical writer stack."
+}

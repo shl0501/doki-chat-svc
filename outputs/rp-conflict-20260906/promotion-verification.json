@@ -1,0 +1,15 @@
+{
+  "previousImmutableFilesChecked": 735,
+  "changedExistingFiles": [
+    "pointers/content-pointers-v1.json"
+  ],
+  "newDefinitions": 51,
+  "activeQuests": 5,
+  "activeChapters": 20,
+  "frameRevision": "split-frame-r5-v14",
+  "writerRegister": "v3",
+  "syntheticAcknowledgements": false,
+  "model": "gemini-3.6-flash",
+  "reasoningEffort": "minimal",
+  "maxOutputTokens": 600
+}

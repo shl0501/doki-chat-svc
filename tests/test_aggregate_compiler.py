@@ -22,9 +22,9 @@ from relationship_quest_chat.domain.content.aggregates import (
 DATA = Path(__file__).parents[1] / "data"
 ACTIVE_CHARACTER_UID = UUID("c6fca6ba-406f-4ec2-a3dd-9677f7215dfe")
 ACTIVE_CH1_UID = UUID("74d2ca6b-83b0-4cc4-94c2-5d61e0962166")
-ACTIVE_QUEST_REVISION = "lee-seoyeon-quest-v13"
-ACTIVE_PERSONA_REVISION = "lee-seoyeon-r8"
-ACTIVE_BUNDLE_REVISION = "lee-seoyeon-first-meeting-cafe-r7"
+ACTIVE_QUEST_REVISION = "lee-seoyeon-quest-v14"
+ACTIVE_PERSONA_REVISION = "lee-seoyeon-r9"
+ACTIVE_BUNDLE_REVISION = "lee-seoyeon-first-meeting-cafe-r8"
 
 
 def _compile(data_dir: Path):
@@ -181,12 +181,12 @@ def test_source_revision_rename_changes_aggregate_revision(tmp_path: Path) -> No
     baseline = _compile(data_dir)
     old_path = data_dir / "personas" / f"{ACTIVE_PERSONA_REVISION}.json"
     payload = json.loads(old_path.read_text(encoding="utf-8"))
-    payload["revision"] = "lee-seoyeon-r9"
-    new_path = old_path.with_name("lee-seoyeon-r9.json")
+    payload["revision"] = "lee-seoyeon-r999"
+    new_path = old_path.with_name("lee-seoyeon-r999.json")
     new_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     quest_path = data_dir / "quests" / f"{ACTIVE_QUEST_REVISION}.json"
     quest = json.loads(quest_path.read_text(encoding="utf-8"))
-    quest["personaRevision"] = "lee-seoyeon-r9"
+    quest["personaRevision"] = "lee-seoyeon-r999"
     quest_path.write_text(json.dumps(quest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     renamed = _compile(data_dir)

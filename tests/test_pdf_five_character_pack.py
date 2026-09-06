@@ -86,7 +86,7 @@ PDF_CHARACTERS: tuple[PdfCharacter, ...] = (
         character_uid=UUID("c6fca6ba-406f-4ec2-a3dd-9677f7215dfe"),
         character_id="lee-seoyeon",
         display_name="이서연",
-        persona_revision="lee-seoyeon-r8",
+        persona_revision="lee-seoyeon-r9",
         age=27,
         occupation="서울의 작은 출판 브랜드에서 일하는 편집 디자이너",
         chapter_ids=(
@@ -99,14 +99,14 @@ PDF_CHARACTERS: tuple[PdfCharacter, ...] = (
             UUID("4b0be885-922a-406c-9f66-31a048155c93"),
             UUID("d0a2c19d-3ea5-4d37-9f7a-0fcea8a37ac5"),
         ),
-        quest_revision="lee-seoyeon-quest-v13",
+        quest_revision="lee-seoyeon-quest-v14",
         free_chat_uid=UUID("0a7c5ad6-a7a4-42aa-b1a7-f582ee0d6afa"),
     ),
     PdfCharacter(
         character_uid=UUID("481c1c0e-d1c8-46c1-bd9c-823660c1e39a"),
         character_id="lee-haeun",
         display_name="이하은",
-        persona_revision="lee-haeun-r4",
+        persona_revision="lee-haeun-r5",
         age=26,
         occupation="독립서점 매입·진열 담당자",
         chapter_ids=(
@@ -119,14 +119,14 @@ PDF_CHARACTERS: tuple[PdfCharacter, ...] = (
             UUID("6eb9ae63-edb9-474f-98ce-53157c52098c"),
             UUID("d6d0bf24-001e-4b74-9990-a1307f684c57"),
         ),
-        quest_revision="lee-haeun-quest-v14",
+        quest_revision="lee-haeun-quest-v15",
         free_chat_uid=UUID("ca9ccf9d-bdf1-428c-b010-9bf2728c06ba"),
     ),
     PdfCharacter(
         character_uid=UUID("b505a441-2f48-4616-9c87-d6a16589d7b5"),
         character_id="han-somin",
         display_name="한소민",
-        persona_revision="han-somin-r4",
+        persona_revision="han-somin-r5",
         age=27,
         occupation="인디 밴드 키보디스트 겸 프리랜서 세션 연주자",
         chapter_ids=(
@@ -139,14 +139,14 @@ PDF_CHARACTERS: tuple[PdfCharacter, ...] = (
             UUID("e9558ae6-4120-4e5c-a683-9d578d428cf6"),
             UUID("75a6e87b-601b-4a5b-90bc-4dd8e71dd9d1"),
         ),
-        quest_revision="han-somin-quest-v14",
+        quest_revision="han-somin-quest-v15",
         free_chat_uid=UUID("754c4f04-d557-4b10-a025-9550766b57e7"),
     ),
     PdfCharacter(
         character_uid=UUID("79a8a81a-aa02-4a97-b4de-36e37bd923ae"),
         character_id="park-sera",
         display_name="박세라",
-        persona_revision="park-sera-r6",
+        persona_revision="park-sera-r7",
         age=26,
         occupation="호텔 계열사를 보유한 재벌가의 후계 교육을 받는 구성원",
         chapter_ids=(
@@ -159,14 +159,14 @@ PDF_CHARACTERS: tuple[PdfCharacter, ...] = (
             UUID("e91b589c-5f3a-47eb-a5f7-1cb27fc5ffe1"),
             UUID("63d777c8-a83c-430f-b58b-8dd2911e3c4a"),
         ),
-        quest_revision="park-sera-quest-v17",
+        quest_revision="park-sera-quest-v18",
         free_chat_uid=UUID("a7c0f1e2-5d3b-4c9e-9f21-7b6e2d4c8a10"),
     ),
     PdfCharacter(
         character_uid=UUID("d52fae6c-e439-4b47-beb7-8c00485be58f"),
         character_id="seo-jian",
         display_name="서지안",
-        persona_revision="seo-jian-r5",
+        persona_revision="seo-jian-r6",
         age=23,
         occupation="문헌정보학과 4학년",
         chapter_ids=(
@@ -179,7 +179,7 @@ PDF_CHARACTERS: tuple[PdfCharacter, ...] = (
             UUID("a680cd90-ccf9-4e4e-9001-be0b2a9c95b3"),
             UUID("290a798c-aa11-4d8b-815f-a69594e25f01"),
         ),
-        quest_revision="seo-jian-quest-v14",
+        quest_revision="seo-jian-quest-v15",
         free_chat_uid=UUID("9780c8c6-9beb-4ed8-af13-1bc067105012"),
     ),
 )
@@ -386,8 +386,8 @@ def test_active_seo_jian_dialogue_prompt_has_a_bounded_single_beat_turn() -> Non
     """
 
     quest = _quest(PDF_CHARACTERS[4])
-    assert quest.quest_revision == "seo-jian-quest-v14"
-    assert quest.persona_revision == "seo-jian-r5"
+    assert quest.quest_revision == "seo-jian-quest-v15"
+    assert quest.persona_revision == "seo-jian-r6"
 
     persona = resolve_persona_v5(SOURCE, quest.persona_revision)
     for binding in quest.chapters[:3]:
@@ -433,8 +433,8 @@ def test_active_park_sera_keeps_casual_korean_through_all_relationship_stages() 
     """
 
     quest = _quest(PDF_CHARACTERS[3])
-    assert quest.quest_revision == "park-sera-quest-v17"
-    assert quest.persona_revision == "park-sera-r6"
+    assert quest.quest_revision == "park-sera-quest-v18"
+    assert quest.persona_revision == "park-sera-r7"
 
     persona = resolve_persona_v5(SOURCE, quest.persona_revision)
     # 메인 세 챕터의 wire만 본다 — 통화 챕터의 대우법은 아래 speech level 테스트가 본다.

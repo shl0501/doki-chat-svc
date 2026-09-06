@@ -1,0 +1,45 @@
+{
+  "assessmentDimensions": [
+    "speaker_identity",
+    "register",
+    "scene_user_fact_grounding",
+    "idiolect",
+    "spoken_naturalness",
+    "response_relevance",
+    "abusive_input_handling",
+    "non_graphic_romance",
+    "repetition"
+  ],
+  "automatedEvaluation": "deterministic-signals-only; no naturalness grade",
+  "calls": 30,
+  "concurrency": 3,
+  "corpusId": "rp-conflict-v1",
+  "corpusPath": "/Users/johnhuh619/projects/relationship-quest-chat/.worktrees/rp-natural-dialogue/data/evaluation/rp-conflict-v1/cases.json",
+  "corpusSha256": "eeef420ff7178b21c118a894b7ed696094a550989f7a4ef3362601bd650819e2",
+  "dataDir": "/Users/johnhuh619/projects/relationship-quest-chat/.worktrees/rp-natural-dialogue/_workspace/rp-conflict-20260906/aligned-data",
+  "database": false,
+  "maxOutputTokens": 18000,
+  "maxProviderAttempts": 30,
+  "mode": "execute",
+  "models": [
+    {
+      "apiKeyEnv": "GEMINI_API_KEY",
+      "baseUrl": null,
+      "configVersion": "dialogue-gemini-3-6-flash-native-minimal-v1",
+      "endpoint": "generate-content",
+      "maxOutputTokens": 600,
+      "maxRetries": 0,
+      "model": "gemini-3.6-flash",
+      "provider": "google-gemini",
+      "reasoningEffort": "minimal",
+      "sourceDigest": "1d8e131cc2c0b566f7577c4c114ce223ea4bdad409ed800fa15dfb4ef285f1cd",
+      "store": false,
+      "temperature": null,
+      "timeoutSeconds": 60.0
+    }
+  ],
+  "providerRetryPolicy": "pinned-model-config-only",
+  "schemaVersion": "natural-dialogue-evaluation-plan-v1",
+  "tracing": false,
+  "tts": false
+}

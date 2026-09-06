@@ -374,7 +374,7 @@ def test_rejects_a_broken_stage_chain(tmp_path: Path) -> None:
 def test_rejects_an_active_quest_that_does_not_have_three_chapters(tmp_path: Path) -> None:
     data_dir = tmp_path / "data"
     shutil.copytree(REAL_DATA, data_dir)
-    quest_path = data_dir / "quests" / "lee-seoyeon-quest-v13.json"
+    quest_path = data_dir / "quests" / "lee-seoyeon-quest-v14.json"
     quest = json.loads(quest_path.read_text(encoding="utf-8"))
     quest["chapters"] = quest["chapters"][:2]
     write_json(quest_path, quest)
@@ -386,9 +386,9 @@ def test_rejects_active_quests_that_share_a_chapter_uid(tmp_path: Path) -> None:
     data_dir = tmp_path / "data"
     shutil.copytree(REAL_DATA, data_dir)
     first = json.loads(
-        (data_dir / "quests" / "lee-seoyeon-quest-v13.json").read_text(encoding="utf-8")
+        (data_dir / "quests" / "lee-seoyeon-quest-v14.json").read_text(encoding="utf-8")
     )
-    other_path = data_dir / "quests" / "lee-haeun-quest-v14.json"
+    other_path = data_dir / "quests" / "lee-haeun-quest-v15.json"
     other = json.loads(other_path.read_text(encoding="utf-8"))
     other["chapters"][0]["chapterUid"] = first["chapters"][0]["chapterUid"]
     write_json(other_path, other)
@@ -526,8 +526,8 @@ def test_allows_a_bundle_contract_that_omits_a_reason_code_name(tmp_path: Path) 
 # FREE_CHAT(박세라 영상통화) 교차 참조 — 완화된 quest 형태와 배경 자산의 음성 경로.
 # ---------------------------------------------------------------------------
 
-_VIDEO_CALL_DEFINITION = "park-sera-video-call-v2"
-_VIDEO_CALL_BUNDLE = "park-sera-video-call-r2"
+_VIDEO_CALL_DEFINITION = "park-sera-video-call-v3"
+_VIDEO_CALL_BUNDLE = "park-sera-video-call-r3"
 _VIDEO_CALL_LOUNGE_ASSET = "park-sera-video-call-hotel-lounge-context-r2"
 
 
@@ -570,7 +570,7 @@ def test_rejects_a_free_chat_chapter_bound_to_a_bundle_that_keeps_an_assessor(
     path = data_dir / "split_prompt_bundles" / f"{_VIDEO_CALL_BUNDLE}.json"
     payload = _load_json(path)
     donor = _load_json(
-        data_dir / "split_prompt_bundles" / "park-sera-date-hotel-lounge-r10.json"
+        data_dir / "split_prompt_bundles" / "park-sera-date-hotel-lounge-r11.json"
     )
     # 번들 파서는 assessment/finalDialogue를 함께 null이거나 함께 실체로만 받는다 —
     # 두 역할을 모두 되돌려야 "정의는 FREE_CHAT인데 번들은 평가를 갖는다"에 도달한다.
@@ -586,7 +586,7 @@ def test_rejects_a_chapter_mode_chapter_bound_to_a_bundle_without_an_assessor(
     tmp_path: Path,
 ) -> None:
     data_dir = _real_tree_copy(tmp_path)
-    path = data_dir / "split_prompt_bundles" / "park-sera-date-hotel-lounge-r10.json"
+    path = data_dir / "split_prompt_bundles" / "park-sera-date-hotel-lounge-r11.json"
     payload = _load_json(path)
     payload["assessment"] = None
     payload["finalDialogue"] = None
@@ -612,7 +612,7 @@ def test_rejects_a_chapter_mode_bundle_that_overrides_the_turn_block(tmp_path: P
     free_chat = _load_json(
         data_dir / "split_prompt_bundles" / f"{_VIDEO_CALL_BUNDLE}.json"
     )
-    path = data_dir / "split_prompt_bundles" / "park-sera-date-hotel-lounge-r10.json"
+    path = data_dir / "split_prompt_bundles" / "park-sera-date-hotel-lounge-r11.json"
     payload = _load_json(path)
     payload["dialogue"]["turnBlock"] = free_chat["dialogue"]["turnBlock"]
     write_json(path, payload)
@@ -627,7 +627,7 @@ def test_rejects_a_chapter_mode_bundle_that_overrides_the_opening_block(tmp_path
 
     data_dir = _real_tree_copy(tmp_path)
     free_chat = _load_json(data_dir / "split_prompt_bundles" / f"{_VIDEO_CALL_BUNDLE}.json")
-    path = data_dir / "split_prompt_bundles" / "park-sera-date-hotel-lounge-r10.json"
+    path = data_dir / "split_prompt_bundles" / "park-sera-date-hotel-lounge-r11.json"
     payload = _load_json(path)
     payload["dialogue"]["openingBlock"] = free_chat["dialogue"]["openingBlock"]
     write_json(path, payload)
@@ -647,7 +647,7 @@ def test_rejects_an_active_quest_whose_trailing_chapter_still_has_a_gate(
 
     data_dir = _real_tree_copy(tmp_path)
     gated = _load_json(
-        data_dir / "chapter_definitions" / "park-sera-date-hotel-lounge-v13.json"
+        data_dir / "chapter_definitions" / "park-sera-date-hotel-lounge-v14.json"
     )
     gated["chapterRevision"] = _VIDEO_CALL_DEFINITION
     gated["chapterId"] = "PARK_SERA_VIDEO_CALL"
@@ -656,7 +656,7 @@ def test_rejects_an_active_quest_whose_trailing_chapter_still_has_a_gate(
     gated["runtime"]["entryStage"] = "DATING"
     gated["runtime"]["targetStage"] = "DATING"
     gated["runtime"]["completionEvents"] = ["CHAPTER_SETTLED:PARK_SERA_VIDEO_CALL"]
-    gated["splitPromptBundleRevision"] = "park-sera-date-hotel-lounge-r10"
+    gated["splitPromptBundleRevision"] = "park-sera-date-hotel-lounge-r11"
     write_json(data_dir / "chapter_definitions" / f"{_VIDEO_CALL_DEFINITION}.json", gated)
 
     with pytest.raises(ContentLoadError, match="exactly 3 gated chapters"):

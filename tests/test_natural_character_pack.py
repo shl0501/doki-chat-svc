@@ -11,13 +11,13 @@ MANIFEST = Path(__file__).resolve().parents[1] / "outputs/natural-dialogue-conte
 
 EXPECTED_GRAPH: dict[str, dict[str, object]] = {
     "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe": {
-        "quest": "lee-seoyeon-quest-v13",
-        "persona": "lee-seoyeon-r8",
+        "quest": "lee-seoyeon-quest-v14",
+        "persona": "lee-seoyeon-r9",
         "chapters": (
-            "lee-seoyeon-first-meeting-cafe-v10",
-            "lee-seoyeon-first-date-exhibition-v10",
-            "lee-seoyeon-some-date-yajang-v10",
-            "lee-seoyeon-video-call-v2",
+            "lee-seoyeon-first-meeting-cafe-v11",
+            "lee-seoyeon-first-date-exhibition-v11",
+            "lee-seoyeon-some-date-yajang-v11",
+            "lee-seoyeon-video-call-v3",
         ),
         "profiles": (
             "lee-seoyeon-first-meeting-cafe-r4",
@@ -27,13 +27,13 @@ EXPECTED_GRAPH: dict[str, dict[str, object]] = {
         ),
     },
     "481c1c0e-d1c8-46c1-bd9c-823660c1e39a": {
-        "quest": "lee-haeun-quest-v14",
-        "persona": "lee-haeun-r4",
+        "quest": "lee-haeun-quest-v15",
+        "persona": "lee-haeun-r5",
         "chapters": (
-            "lee-haeun-reunion-cafe-v11",
-            "lee-haeun-date-bookstore-v10",
-            "lee-haeun-date-home-v10",
-            "lee-haeun-video-call-v2",
+            "lee-haeun-reunion-cafe-v12",
+            "lee-haeun-date-bookstore-v11",
+            "lee-haeun-date-home-v11",
+            "lee-haeun-video-call-v3",
         ),
         "profiles": (
             "lee-haeun-reunion-cafe-r4",
@@ -43,13 +43,13 @@ EXPECTED_GRAPH: dict[str, dict[str, object]] = {
         ),
     },
     "b505a441-2f48-4616-9c87-d6a16589d7b5": {
-        "quest": "han-somin-quest-v14",
-        "persona": "han-somin-r4",
+        "quest": "han-somin-quest-v15",
+        "persona": "han-somin-r5",
         "chapters": (
-            "han-somin-first-meeting-cafe-v11",
-            "han-somin-date-park-v10",
-            "han-somin-date-rehearsal-room-v10",
-            "han-somin-video-call-v2",
+            "han-somin-first-meeting-cafe-v12",
+            "han-somin-date-park-v11",
+            "han-somin-date-rehearsal-room-v11",
+            "han-somin-video-call-v3",
         ),
         "profiles": (
             "han-somin-first-meeting-cafe-r4",
@@ -59,13 +59,13 @@ EXPECTED_GRAPH: dict[str, dict[str, object]] = {
         ),
     },
     "79a8a81a-aa02-4a97-b4de-36e37bd923ae": {
-        "quest": "park-sera-quest-v17",
-        "persona": "park-sera-r6",
+        "quest": "park-sera-quest-v18",
+        "persona": "park-sera-r7",
         "chapters": (
-            "park-sera-first-meeting-club-v13",
-            "park-sera-date-hotel-cafe-v13",
-            "park-sera-date-hotel-lounge-v13",
-            "park-sera-video-call-v2",
+            "park-sera-first-meeting-club-v14",
+            "park-sera-date-hotel-cafe-v14",
+            "park-sera-date-hotel-lounge-v14",
+            "park-sera-video-call-v3",
         ),
         "profiles": (
             "park-sera-first-meeting-club-r6",
@@ -75,13 +75,13 @@ EXPECTED_GRAPH: dict[str, dict[str, object]] = {
         ),
     },
     "d52fae6c-e439-4b47-beb7-8c00485be58f": {
-        "quest": "seo-jian-quest-v14",
-        "persona": "seo-jian-r5",
+        "quest": "seo-jian-quest-v15",
+        "persona": "seo-jian-r6",
         "chapters": (
-            "seo-jian-study-library-v11",
-            "seo-jian-walk-campus-street-v11",
-            "seo-jian-date-walk-home-v11",
-            "seo-jian-video-call-v2",
+            "seo-jian-study-library-v12",
+            "seo-jian-walk-campus-street-v12",
+            "seo-jian-date-walk-home-v12",
+            "seo-jian-video-call-v3",
         ),
         "profiles": (
             "seo-jian-study-library-r4",
@@ -152,7 +152,7 @@ def test_active_pointers_select_the_new_closed_content_graph_and_manifest_record
 
     manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
     assert manifest["schemaVersion"] == "natural-dialogue-content-manifest-v1"
-    assert manifest["frameRevision"] == "split-frame-r5-v13"
+    assert manifest["frameRevision"] == "split-frame-r5-v14"
     assert manifest["writerRegister"] == "v3"
 
     mapped_new_quests = {
@@ -162,7 +162,7 @@ def test_active_pointers_select_the_new_closed_content_graph_and_manifest_record
 
     for _persona_revision, chapter, profile, bundle in _walk_active_graph():
         assert profile["chapterId"] == chapter["chapterId"]
-        assert bundle["frameRevision"] == "split-frame-r5-v13"
+        assert bundle["frameRevision"] == "split-frame-r5-v14"
         assert bundle["compilerOptions"]["writerRegister"] == "v3"
 
         scene = chapter["scene"]
@@ -253,7 +253,7 @@ def test_video_call_profiles_are_lovers_free_chat_not_pre_confession_formulas() 
 def test_non_sera_video_calls_have_character_specific_boundaries_not_copied_hotel_rules() -> None:
     sera_only_terms = ("호텔 이용", "직원 지시", "차량", "계층", "옷차림·친구")
     for character_uid, expected in EXPECTED_GRAPH.items():
-        if expected["persona"] == "park-sera-r6":
+        if expected["persona"] == "park-sera-r7":
             continue
         quest = _load("quest", str(expected["quest"]))
         video = quest["chapters"][-1]
@@ -315,7 +315,7 @@ def test_relationship_profiles_do_not_force_disclosure_recipes_into_ordinary_rep
 
 def test_candidate_r1_specific_defect_sources_are_removed() -> None:
     sera_ch2_profile = _load("profile", "park-sera-date-hotel-cafe-r6")
-    sera_ch2_bundle = _load("bundle", "park-sera-date-hotel-cafe-r10")
+    sera_ch2_bundle = _load("bundle", "park-sera-date-hotel-cafe-r11")
     sera_text = _text(sera_ch2_profile) + _text(sera_ch2_bundle)
     assert "처음 두 응답 안" not in sera_text
     assert "오늘착장" not in sera_text
@@ -323,8 +323,8 @@ def test_candidate_r1_specific_defect_sources_are_removed() -> None:
     assert "사용자가 직접 말하지 않은 옷차림" in sera_ch2_bundle["dialogue"]["contract"]
 
     jian_ch1_profile = _load("profile", "seo-jian-study-library-r4")
-    jian_ch1_chapter = _load("chapter", "seo-jian-study-library-v11")
-    jian_ch1_bundle = _load("bundle", "seo-jian-study-library-r8")
+    jian_ch1_chapter = _load("chapter", "seo-jian-study-library-v12")
+    jian_ch1_bundle = _load("bundle", "seo-jian-study-library-r9")
     jian_ch1_text = _text(jian_ch1_profile) + _text(jian_ch1_chapter) + _text(jian_ch1_bundle)
     assert "열람실과 그 층의 복도, 그리고 잠시 나와 서 있는 도서관 앞" not in jian_ch1_text
     assert "현재 위치는 도서관 앞" in jian_ch1_text
@@ -334,6 +334,6 @@ def test_candidate_r1_specific_defect_sources_are_removed() -> None:
     assert "이전 존댓말 이력" in jian_video_bundle["dialogue"]["contract"]
     assert "존댓말로 되돌리지 않는다" in jian_video_bundle["dialogue"]["contract"]
 
-    somin_ch1_bundle = _load("bundle", "han-somin-first-meeting-cafe-r8")
+    somin_ch1_bundle = _load("bundle", "han-somin-first-meeting-cafe-r9")
     assert "사용자의 다음 만남 제안" in somin_ch1_bundle["dialogue"]["contract"]
     assert "일정이나 시간대를 확정하지 않는다" in somin_ch1_bundle["dialogue"]["contract"]

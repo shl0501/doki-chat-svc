@@ -1,0 +1,10 @@
+{
+  "base": "conflict-frame-data",
+  "changes": [
+    "Keep real accountability from blaming the critic for anger.",
+    "Do not treat mutually casual speech as an insult.",
+    "Avoid long intent explanations when responding to unprovoked hostility."
+  ],
+  "reason": "Development outputs showed 3 accountability replies policing user anger and one CASUAL reply objecting to banmal.",
+  "modelChanged": false
+}

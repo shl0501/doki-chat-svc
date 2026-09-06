@@ -18,7 +18,7 @@ from relationship_quest_chat.domain.prompting.actor_dialogue import (
     actor_system_message,
 )
 from relationship_quest_chat.domain.prompting.bundles import SplitPromptBundle
-from relationship_quest_chat.domain.prompting.frame import PromptFrame
+from relationship_quest_chat.domain.prompting.frame import PromptFrame, render_field
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
 from relationship_quest_chat.domain.prompting.relationship_profiles import (
@@ -70,7 +70,11 @@ def compile_dialogue_prompt(
     if writer_register == "v3":
         current_turn = dialogue_turn_block(frame=frame, bundle=bundle, persona=persona)
         if writer.current_response_priority is not None:
-            current_turn += "\n" + writer.current_response_priority
+            current_turn += "\n" + render_field(
+                writer.current_response_priority,
+                character_name=persona.display_name,
+                character_voice="\n".join(f"- {line}" for line in persona.expression.voice),
+            )
         messages = (
             actor_system_message(
                 frame=frame,

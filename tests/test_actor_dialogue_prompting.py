@@ -29,6 +29,7 @@ from tests.content_contracts import (
     ACTIVE_CH1_UID,
     ACTIVE_CH2_UID,
     ACTIVE_CHARACTER_UID,
+    archived_chapter_content,
     chapter_content,
     quest_spec,
 )
@@ -149,6 +150,42 @@ def test_bundle_parser_accepts_opt_in_actor_writer_register() -> None:
 
     assert bundle.writer_register == "v3"
     assert bundle.effective_frame_revision == "split-frame-r5-v13"
+
+
+def test_v3_resolves_voice_priority_from_the_selected_persona_without_recursive_substitution():
+    revision = "split-frame-r5-v13"
+    payload = json.loads((PROJECT_ROOT / "data/prompt_frames" / f"{revision}.json").read_text())
+    payload["writer"]["currentResponsePriority"] = (
+        "[VOICE_REMINDER]\n{character_name}\n{character_voice}\n[REMINDER_END]"
+    )
+    frame = parse_prompt_frame(revision, payload, "voice-template-test")
+    persona = _persona()
+    persona = replace(
+        persona,
+        expression=replace(persona.expression, voice=("짧게 묻고 멈춘다. {literal}",)),
+    )
+    content = _CH1_CONTENT
+    bundle = replace(content.prompt_bundle, writer_register="v3", frame_revision=revision)
+    compiled = compiler_for_bundle(
+        bundle, frame, chapter_definition=content.definition
+    ).compile_dialogue(
+        persona=persona,
+        relationship_profile=_profile(content),
+        prompt_input=DialoguePromptInput(
+            chapter_key=content.contract.chapter_key,
+            scene_key=content.contract.scene_key,
+            meeting_context=None,
+            history=(),
+            current_user_message="무슨 뜻이에요?",
+        ),
+        contract=content.contract,
+        assets=content.assets,
+        required_predecessors=(),
+    )
+    system = _system_contract(compiled)
+    assert ("[VOICE_REMINDER]\n이서연\n- 짧게 묻고 멈춘다. {literal}\n[REMINDER_END]") in system
+    assert "{character_voice}" not in system
+    assert system.index("[VOICE_REMINDER]") < system.index("[ACTIVE_SPEECH_LEVEL:")
 
 
 def test_v3_dialogue_has_one_actor_contract_and_only_real_character_history() -> None:
@@ -276,19 +313,22 @@ def test_v3_normal_turn_prioritizes_user_boundary_directness_and_history_owned_r
 
 
 def test_v13_normal_priorities_do_not_change_v2_dialogue_wire() -> None:
-    compiled = _v2_compiler().compile_dialogue(
-        persona=_persona(),
-        relationship_profile=_profile(),
+    # Compatibility is defined by exact historical pins, not the active catalog.
+    content = archived_chapter_content("lee-seoyeon-quest-v13", "LEE_SEOYEON_FIRST_DATE_EXHIBITION")
+    persona = LocalPersonaRegistry(PROJECT_ROOT / "data" / "personas").resolve("lee-seoyeon-r8")
+    compiled = _v2_compiler(content).compile_dialogue(
+        persona=persona,
+        relationship_profile=_profile(content),
         prompt_input=DialoguePromptInput(
-            chapter_key=_CH2_CONTENT.contract.chapter_key,
-            scene_key=_CH2_CONTENT.contract.scene_key,
+            chapter_key=content.contract.chapter_key,
+            scene_key=content.contract.scene_key,
             meeting_context=None,
             history=(ChatMessage(ChatRole.USER, "기록된 사용자 발화"),),
             current_user_message="현재 사용자 발화",
             prior_chapter_transcripts=(_prior_archive(),),
         ),
-        contract=_CH2_CONTENT.contract,
-        assets=_CH2_CONTENT.assets,
+        contract=content.contract,
+        assets=content.assets,
         required_predecessors=(ACTIVE_CH1_UID,),
     )
 
