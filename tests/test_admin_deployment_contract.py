@@ -440,7 +440,7 @@ def test_default_compose_smoke_runs_inline_without_generation_worker(tmp_path: P
         "          '\"turnNo\":0,\"attempt\":1,\"executionMode\":\"inline\",'\n"
         "          '\"segments\":[{\"segmentId\":\"character-0\",\"text\":\"hello there\"}],'\n"
         "          '\"source\":\"pinned\",'\n"
-        "          '\"audioRef\":\"characters/1/openings/stage-1.mp3\"}\\n')\n"
+        "          '\"audioRef\":\"api-svc/characters/1/openings/stage-1.mp3\"}\\n')\n"
         "elif url.endswith('/messages:stream'):\n"
         "    if os.environ.get('RQC_FAKE_INVALID_TERMINAL') == '1':\n"
         "        print('event: output_ready\\ndata: {}\\n')\n"

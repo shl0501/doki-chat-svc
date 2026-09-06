@@ -39,11 +39,11 @@ ACTIVE_CHARACTER_UIDS = {
     "d52fae6c-e439-4b47-beb7-8c00485be58f",
 }
 LEGACY_ACTIVE_QUESTS = {
-    "lee-seoyeon": ("lee-seoyeon-quest-v4", "lee-seoyeon-quest-v19"),
-    "lee-haeun": ("lee-haeun-quest-v4", "lee-haeun-quest-v20"),
-    "han-somin": ("han-somin-quest-v4", "han-somin-quest-v20"),
-    "park-sera": ("park-sera-quest-v5", "park-sera-quest-v23"),
-    "seo-jian": ("seo-jian-quest-v5", "seo-jian-quest-v20"),
+    "lee-seoyeon": ("lee-seoyeon-quest-v4", "lee-seoyeon-quest-v20"),
+    "lee-haeun": ("lee-haeun-quest-v4", "lee-haeun-quest-v21"),
+    "han-somin": ("han-somin-quest-v4", "han-somin-quest-v21"),
+    "park-sera": ("park-sera-quest-v5", "park-sera-quest-v24"),
+    "seo-jian": ("seo-jian-quest-v5", "seo-jian-quest-v21"),
 }
 # 레거시 릴리스 재현 시 함께 제거해야 하는, 레거시 이후에 발급된 중간 revision들.
 # (asset fact/boundary 재발급으로 v5→v6, characterContext frame v10 재발급으로

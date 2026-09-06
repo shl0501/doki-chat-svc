@@ -202,7 +202,7 @@ bounded internal operations snapshot, restore smoke, canary/load 도구와 alert
 |---|---|
 | 이미지 한 digest, 일곱 운영 역할/잡 | `deploy/roles.yaml`에 고정. `data/` 포함 |
 | 빈 DB → `alembic upgrade head` | `0001_initial_schema` baseline → head `0006_drop_quest_playthroughs`. 손 DDL 없음 |
-| 그다음 `publish && verify` | UID-key ACTIVE Quest 5개: 이서연 `lee-seoyeon-quest-v19` · 이하은 `lee-haeun-quest-v20` · 한소민 `han-somin-quest-v20` · 박세라 `park-sera-quest-v23` · 서지안 `seo-jian-quest-v20` |
+| 그다음 `publish && verify` | UID-key ACTIVE Quest 5개: 이서연 `lee-seoyeon-quest-v20` · 이하은 `lee-haeun-quest-v21` · 한소민 `han-somin-quest-v21` · 박세라 `park-sera-quest-v24` · 서지안 `seo-jian-quest-v21` |
 | migration 뒤 Admin grant | 별도 Admin role에 schema/table/sequence/default privilege 부여 |
 | API는 기동 때 migrate/publish 안 함 | replica 동시 DDL 방지 |
 | `/live` vs `/ready` | ready는 DB·`0001_initial_schema` baseline/head `0006_drop_quest_playthroughs`·비어 있지 않은 release character/chapter membership. model credential은 worker check 소유 |
@@ -246,9 +246,9 @@ migrate + publish**가 같은 일을 한다.
    r2(quest-v9)·한서윤 r6(quest-v8)의 반복 라이브 게이트
    (`outputs/bundle-live-cycle-20260825.md`), 문해원의 friendly 3회 반복
    (2 PASS / 1 결정론 FAIL — 게이트 정상)은 보존된 과거 증거다. 현재 ACTIVE UID 팩
-   이서연 `lee-seoyeon-quest-v19`, 이하은 `lee-haeun-quest-v20`,
-   한소민 `han-somin-quest-v20`, 박세라 `park-sera-quest-v23`,
-   서지안 `seo-jian-quest-v20` 다섯 체인의 Golden 저작·사람 리뷰가 잔여 작업이다.
+   이서연 `lee-seoyeon-quest-v20`, 이하은 `lee-haeun-quest-v21`,
+   한소민 `han-somin-quest-v21`, 박세라 `park-sera-quest-v24`,
+   서지안 `seo-jian-quest-v21` 다섯 체인의 Golden 저작·사람 리뷰가 잔여 작업이다.
 5. **챕터 종료는 `/finalize`만** — `POST /messages`에 신청·고백·애프터 같은
    종료 대사를 쳐도 writer는 받아 주고 정산은 안 탄다. `/finalize` 이전에는
    자유 텍스트 라우터가 명시 한국어 패턴만 정산으로 넘겼다(생략·대명사
@@ -272,7 +272,7 @@ migrate + publish**가 같은 일을 한다.
 | 타 팀이 TTS/media를 붙이나 | 이 beta에서는 아니오. 별도 설계·검증·승인이 필요 |
 
 canary 한 줄: 같은 digest로 migrate → grant + publish → `/ready` → 이서연 팩
-(`lee-seoyeon-quest-v19`) `GET /v1/characters/c6fca6ba-406f-4ec2-a3dd-9677f7215dfe`
+(`lee-seoyeon-quest-v20`) `GET /v1/characters/c6fca6ba-406f-4ec2-a3dd-9677f7215dfe`
 → 세션 1턴 → 끝낼 때는 `/finalize`.
 실 TTS/media는 기대하지 말 것.
 
