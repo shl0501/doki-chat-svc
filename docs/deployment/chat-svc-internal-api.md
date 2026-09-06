@@ -321,7 +321,7 @@ Required header: `Idempotency-Key`.
 ```
 
 All body fields are optional. `meetingContext` and `carryoverFromRunId` are capped at 128
-characters, `background` at 64, and `openingLine` at 300. `background` is free-chat only — it
+characters, and `background` at 64. `background` is free-chat only — it
 pins one of the catalog's `chapters[].backgrounds` values for this call, and omitting it uses the
 chapter's default background. Supplying it for a gated chapter, or naming a background this
 chapter did not author, is refused with `400`. `meetingContext` is
