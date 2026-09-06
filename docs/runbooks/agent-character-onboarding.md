@@ -116,7 +116,7 @@ evidence다. 그 당시 결과와 migration 번호를 현재 결과처럼 고쳐
 `python -m scripts.db_ops.content_release publish|verify`는 disposable fixture/canary 검증용이며
 production publisher가 아니다.
 
-현재 schema head는 `0004_authoring_workspace`다. disposable PostgreSQL 테스트는 `rqc_test_*`
+현재 schema head는 `0007_authoring_workspace`다. disposable PostgreSQL 테스트는 `rqc_test_*`
 database와 `RQC_ALLOW_DESTRUCTIVE_TEST_DB=1`을 모두 요구한다. 운영 DB나 공유 DB에는 실행하지
 않는다.
 

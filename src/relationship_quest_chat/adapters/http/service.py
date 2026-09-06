@@ -28,7 +28,6 @@ from relationship_quest_chat.application.run_support import (
     OPEN_STATUSES,
     RunRecord,
     _model_config_pins,
-    opening_line_for,
 )
 from relationship_quest_chat.application.run_support import (
     history_from_turns as _history_from_turns,
@@ -97,7 +96,6 @@ class RunStore:
         tts: TtsClient | None = None,
         tts_dispatch_mode: TtsDispatchMode = TtsDispatchMode.SENTENCE,
         safety_policy: SafetyPolicy = DEFAULT_SAFETY_POLICY,
-        generated_session_opening_enabled: bool = False,
     ) -> None:
         if pipeline_factory is None:
             raise RuntimeError(
@@ -119,7 +117,6 @@ class RunStore:
             tts=tts,
             tts_dispatch_mode=tts_dispatch_mode,
             safety_policy=safety_policy,
-            generated_session_opening_enabled=generated_session_opening_enabled,
         )
         self._ctx = self._app.ctx
         self._handle = self._app.handle
@@ -170,7 +167,6 @@ class RunStore:
         chapter_uid: UUID,
         meeting_context: str | None = None,
         carryover_from_run_id: str | None = None,
-        playthrough_id: str | None = None,
         run_id: str | None = None,
         user_id: str = DEFAULT_LOCAL_USER_ID,
         voice_set: str | None = None,
@@ -183,7 +179,6 @@ class RunStore:
             chapter_uid=chapter_uid,
             meeting_context=meeting_context,
             carryover_from_run_id=carryover_from_run_id,
-            playthrough_id=playthrough_id,
             run_id=run_id,
             user_id=user_id,
             voice_set=voice_set,
@@ -235,23 +230,6 @@ class RunStore:
         user_id: str = DEFAULT_LOCAL_USER_ID,
     ) -> dict[str, Any]:
         return self._journey.carryover_options(character_uid, chapter_uid, user_id=user_id)
-
-    def playthrough_history(
-        self,
-        *,
-        user_id: str,
-        limit: int = 20,
-        cursor: str | None = None,
-    ) -> dict[str, Any]:
-        return self._journey.playthrough_history(user_id=user_id, limit=limit, cursor=cursor)
-
-    def playthrough_runs(
-        self,
-        playthrough_id: str,
-        *,
-        user_id: str,
-    ) -> dict[str, Any]:
-        return self._journey.playthrough_runs(playthrough_id, user_id=user_id)
 
     def get(self, run_id: str, *, user_id: str = DEFAULT_LOCAL_USER_ID) -> dict[str, Any]:
         return self._query.get(run_id, user_id=user_id)
@@ -382,5 +360,4 @@ __all__ = [
     "_history_from_turns",
     "_model_config_pins",
     "default_content_repository",
-    "opening_line_for",
 ]

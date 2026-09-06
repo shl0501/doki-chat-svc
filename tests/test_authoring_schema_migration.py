@@ -6,6 +6,7 @@ import pytest
 import sqlalchemy as sa
 from alembic import command
 from alembic.config import Config
+from alembic.script import ScriptDirectory
 
 from relationship_quest_chat.adapters.storage.postgres.admin_schema import (
     authoring_projects,
@@ -29,6 +30,15 @@ EXPECTED_ADMIN_TABLES = {
     "idempotency_records",
     "audit_events",
 }
+
+
+def test_authoring_follows_remote_runtime_head() -> None:
+    scripts = ScriptDirectory.from_config(Config("alembic.ini"))
+    assert scripts.get_heads() == ["0007_authoring_workspace"]
+    assert scripts.get_revision("0007_authoring_workspace").down_revision == (
+        "0006_drop_quest_playthroughs"
+    )
+    assert all(len(item.revision) <= 32 for item in scripts.walk_revisions())
 
 
 def test_authoring_metadata_declares_durable_promotion_recovery_identity() -> None:
@@ -359,20 +369,20 @@ def test_admin_migration_uses_restricted_principal_foreign_keys(
         )
 
 
-def test_single_baseline_downgrade_and_reupgrade_restores_admin_schema(
+def test_authoring_downgrade_to_remote_head_and_reupgrade_restores_admin_schema(
     pg_engine: sa.Engine,
 ) -> None:
     config = Config(str(_REPO_ROOT / "alembic.ini"))
     try:
-        # 0004의 admin FK/table을 먼저 정상적으로 제거한다. 0002는 downgrade가 없으므로
-        # 그 뒤 baseline으로 stamp한 다음 기존 전체-schema 제거 계약을 검증한다.
-        command.downgrade(config, "0003_ordered_terminal_delivery")
-        command.stamp(config, "0001_initial_schema")
-        command.downgrade(config, "base")
-        inspector = sa.inspect(pg_engine)
-        assert inspector.has_schema("admin") is False
-        assert inspector.has_schema("runtime") is False
-        assert inspector.has_schema("content") is False
+        command.downgrade(config, "0006_drop_quest_playthroughs")
+        names = set(sa.inspect(pg_engine).get_table_names(schema="admin"))
+        assert {
+            "authoring_projects",
+            "authoring_documents",
+            "authoring_revisions",
+            "authoring_revision_documents",
+            "draft_evidence",
+        }.isdisjoint(names)
     finally:
         command.upgrade(config, "head")
 

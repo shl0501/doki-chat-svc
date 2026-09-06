@@ -22,8 +22,14 @@ def check_worker_dependencies(
     engine: sa.Engine,
     *,
     getenv: Callable[[str], str | None] = os.getenv,
+    require_provider_credentials: bool = True,
 ) -> None:
-    """Validate schema, release membership, and every pinned provider credential."""
+    """Validate schema, release membership, and every pinned provider credential.
+
+    ``require_provider_credentials=False`` keeps the content checks and drops only the
+    credential requirement — for a worker that never calls a provider, a missing key is
+    not its failure to have. 자격을 요구하는 쪽은 그 자격을 쓰는 워커뿐이다.
+    """
 
     check_database(engine)
     expected_head = ScriptDirectory.from_config(Config("alembic.ini")).get_current_head()
@@ -78,6 +84,8 @@ def check_worker_dependencies(
             if not isinstance(env_name, str) or not env_name:
                 raise RuntimeError("head generation profile has an invalid credential name")
             env_names.add(env_name)
+    if not require_provider_credentials:
+        return
     for env_name in env_names:
         if not getenv(env_name):
             raise RuntimeError("a provider credential is not configured")

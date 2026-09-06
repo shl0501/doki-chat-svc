@@ -75,3 +75,18 @@ def test_worker_check_uses_api_key_env_from_every_head_generation_profile(
         pg_content_clean,
         getenv=lambda name: "configured" if name == "GEMINI_API_KEY" else None,
     )
+
+
+@pytest.mark.pg
+def test_worker_check_skips_credentials_for_a_worker_that_calls_no_provider(
+    pg_content_clean,
+) -> None:
+    """terminal-delivery는 프로바이더를 호출하지 않는다 — 없는 자격으로 배포를 막지 않는다."""
+
+    publish(data_dir=DATA, engine=pg_content_clean)
+
+    check_worker_dependencies(
+        pg_content_clean,
+        getenv=lambda _name: None,
+        require_provider_credentials=False,
+    )

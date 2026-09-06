@@ -180,10 +180,7 @@ class _TypedOpeningTextGenerator(PipelineTextGenerator):
     def _prepare(self, job):
         persisted = self._repository.load_run(job.run_id)
         archives = self._prior_archives(persisted)
-        pipeline = self._pipeline_factory.make(
-            content=persisted.content,
-            prior_archives=archives,
-        )
+        pipeline = self._pipeline_factory.make(content=persisted.content)
         return persisted, archives, pipeline, persisted.content.character.persona
 
 
@@ -193,7 +190,6 @@ def _opening_text_generator(pipeline):
     RunStore(
         pipeline_factory=factory,
         repository=repository,
-        generated_session_opening_enabled=True,
     ).create(
         character_uid=ACTIVE_CHARACTER_UID,
         chapter_uid=ACTIVE_CH1_UID,

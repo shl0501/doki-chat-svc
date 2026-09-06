@@ -20,6 +20,7 @@ from relationship_quest_chat.domain.chapter.contract import (
     some_date_contract,
 )
 from relationship_quest_chat.domain.chapter.template_assets import ChapterPromptAssets
+from relationship_quest_chat.domain.chapter.transcript import carryover_policy_for
 from relationship_quest_chat.domain.chapter_output_contracts import (
     CharacterDialogueValidator,
     FinalChapterDialogueValidator,
@@ -732,7 +733,8 @@ def _canonical_generator_prompt_hashes(
         raise ResponseContractJudgeError(
             "live causal challenge cannot bind prompts to blank responses"
         )
-    prior = generation_context.prior_chapter_transcripts
+    prior = arm_context.prior_chapter_transcripts
+    carryover_policy = generation_context.carryover_policy or carryover_policy_for(prior)
     history: tuple[ChatMessage, ...] = ()
     prompts: dict[tuple[int, str], tuple[str, tuple[ChatMessage, ...]]] = {}
     for index, (turn, response) in enumerate(zip(scenario.turns, responses, strict=True)):
@@ -762,7 +764,7 @@ def _canonical_generator_prompt_hashes(
                 contract=contract,
                 assets=assets,
                 model_config_version=configs["FINAL_DIALOGUE"].config_version,
-                carryover_policy=generation_context.carryover_policy,
+                carryover_policy=carryover_policy,
                 required_predecessors=generation_context.required_predecessors,
             )
             prompts[(turn.turn_no, "FINAL_DIALOGUE")] = (
@@ -787,7 +789,7 @@ def _canonical_generator_prompt_hashes(
             contract=contract,
             assets=assets,
             model_config_version=configs["DIALOGUE"].config_version,
-            carryover_policy=generation_context.carryover_policy,
+            carryover_policy=carryover_policy,
             required_predecessors=generation_context.required_predecessors,
         )
         prompts[(turn.turn_no, "DIALOGUE")] = (
@@ -809,7 +811,7 @@ def _canonical_generator_prompt_hashes(
             contract=contract,
             assets=assets,
             model_config_version=configs["ASSESSOR"].config_version,
-            carryover_policy=generation_context.carryover_policy,
+            carryover_policy=carryover_policy,
             required_predecessors=generation_context.required_predecessors,
         )
         prompts[(turn.turn_no, "ASSESSOR")] = (

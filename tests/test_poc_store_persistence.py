@@ -148,7 +148,6 @@ def test_run_survives_store_restart(repository) -> None:
     assert dto["turn"]["used"] == 1
     assert dto["messages"] == store1.get(run_id)["messages"]
     assert dto["debug"]["assessedThroughTurn"] == 1
-    assert dto["debug"]["questSessionId"] == created["debug"]["questSessionId"]
     assert dto["relationship"]["axes"] == store1.get(run_id)["relationship"]["axes"]
     # 재수화 직후 `get`의 deltas는 0이다 — `prev_axes`는 영속 대상이 아니라 요청
     # 스코프 기준선이고, 재수화 시 로드한 스냅샷의 axes로 초기화된다(살아있던 store의
@@ -240,7 +239,17 @@ def test_created_run_pins_the_poc_wire(repository, chapter_key, chapter_uid) -> 
     assert persisted.user_id == "local-dev-user"
     assert persisted.character_uid == ACTIVE_CHARACTER_UID
     assert persisted.chapter_uid == chapter_uid
-    assert persisted.carryover_from_run_id is None
+    # 조상을 지정하지 않아도 선행이 있는 챕터는 마지막 선행 PASS run 을 조상으로 저장한다 —
+    # 그래야 워커·재기동이 계보를 다시 걷을 수 있다. 선행이 없는 챕터 1 만 NULL 이다.
+    if chapter_uid == ACTIVE_CH1_UID:
+        assert persisted.carryover_from_run_id is None
+    else:
+        assert persisted.carryover_from_run_id is not None
+        ancestor = repository.load_run(persisted.carryover_from_run_id)
+        expected_ancestor = (
+            ACTIVE_CH1_UID if chapter_uid == ACTIVE_CH2_UID else ACTIVE_CH2_UID
+        )
+        assert ancestor.chapter_uid == expected_ancestor
 
 
 def test_carryover_after_restart(repository) -> None:
@@ -282,7 +291,7 @@ def test_carryover_after_restart(repository) -> None:
         "fromRunId": ch1_run_id,
         "priorChapterUids": [str(ACTIVE_CH1_UID)],
     }
-    assert ch2["debug"]["questSessionId"] == store2.get(ch1_run_id)["debug"]["questSessionId"]
+    assert ch2["debug"]["carryover"]["fromRunId"] == ch1_run_id
 
     store2.send_message(ch2["runId"], "오늘 즐거웠어요.")
 

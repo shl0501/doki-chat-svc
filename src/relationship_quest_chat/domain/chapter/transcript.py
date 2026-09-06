@@ -62,6 +62,22 @@ CARRYOVER_POLICIES = (
     NO_CARRYOVER_EVALUATION_POLICY,
 )
 
+
+def carryover_policy_for(
+    prior_chapter_transcripts: tuple[ChapterDialogueArchive, ...],
+) -> str:
+    """정책은 이 호출이 실제로 받은 기억에서 나온다 — 없으면 pinned off, 있으면 carryover.
+
+    평가만 이 파생을 무시하고 정책을 명시로 고정한다. 서빙은 챕터 하나가 회차·사용자마다
+    다른 기억을 받으므로 파이프라인을 만들 때가 아니라 호출할 때 정해야 한다.
+    """
+
+    return (
+        NO_CARRYOVER_EVALUATION_POLICY
+        if not prior_chapter_transcripts
+        else SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION
+    )
+
 _REQUIRED_PREDECESSOR_CHAPTER_IDS: dict[str, tuple[str, ...]] = {
     "FIRST_MEETING_CAFE": (),
     "FIRST_DATE_MUSICAL": ("FIRST_MEETING_CAFE",),
@@ -83,7 +99,6 @@ class ChapterDialogueArchive:
     """
 
     schema_version: str
-    quest_session_id: str
     run_id: str
     chapter_uid: UUID
     resulting_stage: Stage
@@ -92,10 +107,7 @@ class ChapterDialogueArchive:
     def __post_init__(self) -> None:
         if self.schema_version != SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION:
             raise ChapterTranscriptViolation("unsupported chapter transcript schema")
-        if any(
-            not value.strip()
-            for value in (self.quest_session_id, self.run_id)
-        ):
+        if not self.run_id.strip():
             raise ChapterTranscriptViolation("archive identity fields must not be empty")
         if not isinstance(self.chapter_uid, UUID):
             raise TypeError("chapter_uid must be a UUID")
@@ -121,7 +133,6 @@ class ChapterDialogueArchive:
     def as_dict(self) -> dict[str, object]:
         return {
             "schemaVersion": self.schema_version,
-            "questSessionId": self.quest_session_id,
             "runId": self.run_id,
             "chapterUid": str(self.chapter_uid),
             "resultingStage": self.resulting_stage.value,
@@ -160,7 +171,6 @@ def required_predecessor_chapter_ids(chapter_id: str) -> tuple[str, ...]:
 
 def build_successful_chapter_archive(
     snapshot: ChapterArchiveSource,
-    quest_session_id: str,
     *,
     chapter_uid: UUID,
 ) -> ChapterDialogueArchive:
@@ -228,7 +238,6 @@ def build_successful_chapter_archive(
         )
     return ChapterDialogueArchive(
         schema_version=SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
-        quest_session_id=quest_session_id,
         run_id=snapshot.run_id,
         chapter_uid=chapter_uid,
         resulting_stage=target_stage,
@@ -238,7 +247,6 @@ def build_successful_chapter_archive(
 
 def build_free_chat_archive(
     snapshot: ChapterArchiveSource,
-    quest_session_id: str,
     *,
     chapter_uid: UUID,
 ) -> ChapterDialogueArchive:
@@ -279,7 +287,6 @@ def build_free_chat_archive(
         )
     return ChapterDialogueArchive(
         schema_version=SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
-        quest_session_id=quest_session_id,
         run_id=snapshot.run_id,
         chapter_uid=chapter_uid,
         resulting_stage=snapshot.contract.entry_stage,
@@ -295,6 +302,7 @@ __all__ = [
     "build_free_chat_archive",
     "build_successful_chapter_archive",
     "CARRYOVER_POLICIES",
+    "carryover_policy_for",
     "NO_CARRYOVER_EVALUATION_POLICY",
     "required_predecessor_chapter_ids",
 ]

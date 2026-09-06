@@ -17,7 +17,7 @@ from relationship_quest_chat.application.assessment_input import pass_archive_of
 from relationship_quest_chat.domain.chapter.contract import first_meeting_contract
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
 from relationship_quest_chat.domain.chapter.transcript import ChapterTranscriptViolation
-from tests.test_chapter_transcript import _completed_pass_snapshot
+from tests.support.pass_snapshot import completed_pass_snapshot
 
 CHAPTER_UID = UUID("10000000-0000-4000-8000-000000000001")
 
@@ -25,7 +25,7 @@ CHAPTER_UID = UUID("10000000-0000-4000-8000-000000000001")
 def _legacy_completed_pass():
     """COMPLETED PASS with the legacy terminal proposal/final-dialogue pair."""
 
-    return _completed_pass_snapshot(first_meeting_contract(), run_id="run-archive")
+    return completed_pass_snapshot(first_meeting_contract(), run_id="run-archive")
 
 
 def _settlement_only_completed_pass():
@@ -37,7 +37,7 @@ def _settlement_only_completed_pass():
 
 def test_legacy_terminal_pair_still_projects_an_archive() -> None:
     archive = pass_archive_of(
-        _legacy_completed_pass(), "quest-1", chapter_uid=CHAPTER_UID
+        _legacy_completed_pass(), chapter_uid=CHAPTER_UID
     )
 
     assert archive is not None
@@ -49,7 +49,7 @@ def test_settlement_only_pass_projects_its_ordinary_dialogue_archive() -> None:
 
     snapshot = _settlement_only_completed_pass()
 
-    archive = pass_archive_of(snapshot, "quest-1", chapter_uid=CHAPTER_UID)
+    archive = pass_archive_of(snapshot, chapter_uid=CHAPTER_UID)
 
     assert archive is not None
     assert archive.chapter_uid == CHAPTER_UID
@@ -66,7 +66,7 @@ def test_half_written_terminal_pair_is_corruption_not_expected_absence() -> None
     half_written = replace(_legacy_completed_pass(), final_character_dialogue=None)
 
     with pytest.raises(ChapterTranscriptViolation):
-        pass_archive_of(half_written, "quest-1", chapter_uid=CHAPTER_UID)
+        pass_archive_of(half_written, chapter_uid=CHAPTER_UID)
 
 
 def test_non_contiguous_turns_still_raise() -> None:
@@ -76,7 +76,7 @@ def test_non_contiguous_turns_still_raise() -> None:
     corrupted = replace(legacy, dialogue_turns=legacy.dialogue_turns[1:])
 
     with pytest.raises(ChapterTranscriptViolation):
-        pass_archive_of(corrupted, "quest-1", chapter_uid=CHAPTER_UID)
+        pass_archive_of(corrupted, chapter_uid=CHAPTER_UID)
 
 
 def test_settlement_target_stage_mismatch_still_raises() -> None:
@@ -89,7 +89,7 @@ def test_settlement_target_stage_mismatch_still_raises() -> None:
     )
 
     with pytest.raises(ChapterTranscriptViolation):
-        pass_archive_of(corrupted, "quest-1", chapter_uid=CHAPTER_UID)
+        pass_archive_of(corrupted, chapter_uid=CHAPTER_UID)
 
 
 def test_non_completed_and_non_pass_still_answer_none() -> None:
@@ -100,12 +100,11 @@ def test_non_completed_and_non_pass_still_answer_none() -> None:
     assert (
         pass_archive_of(
             replace(legacy, status=ChapterStatus.RESOLVING),
-            "q",
             chapter_uid=CHAPTER_UID,
         )
         is None
     )
     assert (
-        pass_archive_of(replace(legacy, settlement=None), "q", chapter_uid=CHAPTER_UID)
+        pass_archive_of(replace(legacy, settlement=None), chapter_uid=CHAPTER_UID)
         is None
     )

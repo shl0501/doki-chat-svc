@@ -553,7 +553,6 @@ def test_provider_canary_offline_path_constructs_both_real_workers(monkeypatch) 
             "RQC_ENV": "development",
             "RQC_DATABASE_URL": "postgresql+psycopg://offline/not-opened",
             "RQC_TEXT_ONLY_BETA": "true",
-            "RQC_GENERATED_SESSION_OPENING_ENABLED": "true",
             "GEMINI_API_KEY": "offline-test-key",
         },
         4,
@@ -564,7 +563,6 @@ def test_provider_canary_offline_path_constructs_both_real_workers(monkeypatch) 
     )
 
     assert constructed == [GenerationWorker, AssessmentWorker]
-    assert generation_options[0]["generated_session_opening_enabled"] is True
     assert result.provider_calls == 2
     assert result.output_blocked is False
     assert repository.load_run("run_1").snapshot.assessed_through_turn == 1

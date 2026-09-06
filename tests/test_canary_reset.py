@@ -33,7 +33,7 @@ def test_expected_migration_revision_tracks_the_current_alembic_head() -> None:
 
     head = ScriptDirectory.from_config(Config(str(_REPO_ROOT / "alembic.ini"))).get_current_head()
 
-    assert head == "0004_authoring_workspace"
+    assert head == "0007_authoring_workspace"
     assert EXPECTED_MIGRATION_REVISION == head
 
 

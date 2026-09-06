@@ -171,7 +171,6 @@ class RuntimeSettings:
     worker_backoff_base_seconds: float
     generation_max_in_flight: int
     generation_execution_mode: GenerationExecutionMode
-    generated_session_opening_enabled: bool
     inline_generation_max_in_flight: int
     inline_generation_max_waiters: int
     inline_generation_wait_timeout_seconds: float
@@ -231,9 +230,6 @@ class RuntimeSettings:
             ),
             generation_max_in_flight=_positive_int(env, "RQC_GENERATION_MAX_IN_FLIGHT", 8),
             generation_execution_mode=_generation_execution_mode(env),
-            generated_session_opening_enabled=_boolean(
-                env, "RQC_GENERATED_SESSION_OPENING_ENABLED", False
-            ),
             inline_generation_max_in_flight=_positive_int(
                 env, "RQC_INLINE_GENERATION_MAX_IN_FLIGHT", 8
             ),

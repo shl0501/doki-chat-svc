@@ -76,7 +76,10 @@ from relationship_quest_chat.application.pipeline import PipelineFactory
 from relationship_quest_chat.application.safety import POLICY_REVISION, SafetyAction
 from relationship_quest_chat.chat_generation_worker.dialogue import PipelineTextGenerator
 from relationship_quest_chat.config import RuntimeSettings
-from relationship_quest_chat.domain.turn_output import GenerationExecutionMode
+from relationship_quest_chat.domain.turn_output import (
+    TERMINAL_GENERATION_EVENTS,
+    GenerationExecutionMode,
+)
 from relationship_quest_chat.operations.events import emit_operational_event, is_operational_token
 from relationship_quest_chat.operations.snapshot import (
     OperationsSnapshotUnavailable,
@@ -232,7 +235,6 @@ def _build_default_store() -> RunStore:
             timeout_seconds=settings.tts_timeout_seconds,
         ),
         tts_dispatch_mode=settings.tts_dispatch_mode,
-        generated_session_opening_enabled=settings.generated_session_opening_enabled,
     )
 
 
@@ -278,7 +280,6 @@ _inline_generation = InlineGenerationService(
     calls=_inline_calls,
     lease_seconds=_inline_settings.worker_lease_seconds,
     provider_timeout_seconds=_inline_settings.provider_timeout_seconds,
-    generated_session_opening_enabled=(_inline_settings.generated_session_opening_enabled),
     tts=tts_client_for(
         base_url=_inline_settings.tts_base_url,
         api_token=_inline_settings.tts_internal_token or _inline_settings.internal_auth_token,
@@ -766,38 +767,6 @@ def create_run(body: CreateRunBody, x_user_id: str | None = Header(default=None)
 
 
 @app.get(
-    "/v1/carryover-options",
-    tags=["Journey"],
-    summary="이어하기 후보 조회",
-    description="사용자가 이어서 진행할 수 있는 챕터 실행 후보를 조회한다.",
-)
-def carryover_options(
-    chapterUid: CanonicalUUID,
-    characterUid: CanonicalUUID,
-    x_user_id: str | None = Header(default=None),
-) -> dict[str, Any]:
-    return _store.carryover_options(characterUid, chapterUid, user_id=_resolve_user(x_user_id))
-
-
-@app.get(
-    "/v1/me/playthroughs",
-    tags=["Journey"],
-    summary="플레이스루 기록 조회",
-    description="현재 사용자의 플레이스루 기록을 조회한다.",
-)
-def list_my_playthroughs(
-    limit: int = 20,
-    cursor: str | None = None,
-    x_user_id: str | None = Header(default=None),
-) -> dict[str, Any]:
-    return _store.playthrough_history(
-        user_id=_resolve_user(x_user_id),
-        limit=limit,
-        cursor=cursor,
-    )
-
-
-@app.get(
     "/v1/me/characters/{characterUid}/journey",
     tags=["Journey"],
     summary="캐릭터 진행 상태 조회",
@@ -839,22 +808,6 @@ def open_chapter_session(
         user_display_name=body.userDisplayName,
         opening_line=body.openingLine,
         background=body.background,
-    )
-
-
-@app.get(
-    "/v1/me/playthroughs/{playthrough_id}/runs",
-    tags=["Journey"],
-    summary="플레이스루 실행 기록 조회",
-    description="현재 사용자의 플레이스루에 속한 실행 기록을 조회한다.",
-)
-def list_my_playthrough_runs(
-    playthrough_id: str,
-    x_user_id: str | None = Header(default=None),
-) -> dict[str, Any]:
-    return _store.playthrough_runs(
-        playthrough_id,
-        user_id=_resolve_user(x_user_id),
     )
 
 
@@ -919,10 +872,35 @@ async def open_session_opening_stream(
             after_event_id=0,
         )
         accepted_event = next(
-            event
-            for event in reversed(stored)
-            if event.job_id == job_id and event.event_type == "accepted"
+            (
+                event
+                for event in reversed(stored)
+                if event.job_id == job_id and event.event_type == "accepted"
+            ),
+            None,
         )
+        if accepted_event is None:
+            # 저작된 첫 마디 — 생성 시도가 없어 `accepted` 가 없고 durable 로그에는
+            # 준비된 `output_ready` 하나뿐이다. 그 프레임을 그대로 흘리고 닫는다.
+            terminal = next(
+                event
+                for event in reversed(stored)
+                if event.job_id == job_id
+                and event.event_type in {item.value for item in TERMINAL_GENERATION_EVENTS}
+            )
+            subscription.close()
+            return StreamingResponse(
+                durable_generation_stream(
+                    request=request,
+                    store=_store,
+                    run_id=run_id,
+                    user_id=user_id,
+                    cursor=0,
+                    initial_events=(terminal,),
+                ),
+                media_type="text/event-stream",
+                headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
+            )
         return StreamingResponse(
             live_generation_stream(
                 request=request,

@@ -76,7 +76,6 @@ def _service(repository, tts, **overrides) -> InlineGenerationService:
         lease_seconds=10,
         provider_timeout_seconds=5,
         safety_policy=DEFAULT_SAFETY_POLICY,
-        generated_session_opening_enabled=True,
         tts=tts,
     )
     kwargs.update(overrides)

@@ -371,15 +371,30 @@ def test_already_pinned_run_synthesizes_ready_without_provider_work(repository) 
     assert started.job.user_text == ""
     assert started.job.status is GenerationStatus.READY
     assert started.job.attempts == 1
+    # 준비된 턴은 생성 시도가 없다 — 가짜 `accepted` 를 만들지 않고 terminal 하나다.
+    assert started.accepted is None
     assert started.terminal is not None
+    assert started.terminal.event_type == "output_ready"
     assert started.terminal.payload["source"] == "pinned"
     assert started.terminal.payload["turnNo"] == 0
+    assert started.terminal.payload["attempt"] == 1
+    assert started.terminal.payload["executionMode"] == "inline"
     assert [item["text"] for item in started.terminal.payload["segments"]] == [_OPENING]
+    # 음성 키는 run 이 pin 한 챕터 콘텐츠에서 온다. 이 계약 픽스처(아카이브 Han 콘텐츠)는
+    # 저작 첫 마디가 없으므로 null 이 나가고, 실제 콘텐츠의 키 전달은
+    # `test_inline_generation` 의 저작 오프닝 테스트가 본다.
+    persisted = repository.load_run("run_open_pinned")
+    authored = persisted.content.chapter.definition.opening
+    assert "audioRef" in started.terminal.payload
+    assert started.terminal.payload["audioRef"] == (
+        authored.audio_ref if authored is not None else None
+    )
     again = _start_opening(repository, "run_open_pinned", "open-2", tts_client_id="tts-other")
     assert again.job.job_id == started.job.job_id
     assert again.disposition is GenerationAttemptDisposition.READY_REPLAY
+    assert again.accepted is None
     events = repository.generation_events_after("run_open_pinned", after_event_id=0)
-    assert [e.event_type for e in events if e.event_type in {"audio", "video"}] == []
+    assert [e.event_type for e in events] == ["output_ready"]
     assert not hasattr(repository, "claim_presentation_jobs")
 
 

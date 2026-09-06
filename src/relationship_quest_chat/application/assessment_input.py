@@ -57,7 +57,6 @@ def build_assessment_prompt_input(
 
 def pass_archive_of(
     snapshot: ChapterSnapshot,
-    quest_session_id: str,
     *,
     chapter_uid: UUID,
 ) -> ChapterDialogueArchive | None:
@@ -83,14 +82,11 @@ def pass_archive_of(
         return None
     if snapshot.settlement is None or snapshot.settlement.outcome is not ChapterOutcome.PASS:
         return None
-    return build_successful_chapter_archive(
-        snapshot, quest_session_id, chapter_uid=chapter_uid
-    )
+    return build_successful_chapter_archive(snapshot, chapter_uid=chapter_uid)
 
 
 def lineage_archive_of(
     snapshot: ChapterSnapshot,
-    quest_session_id: str,
     *,
     chapter_uid: UUID,
 ) -> ChapterDialogueArchive | None:
@@ -107,10 +103,10 @@ def lineage_archive_of(
     """
 
     if snapshot.contract.gate_table is not None:
-        return pass_archive_of(snapshot, quest_session_id, chapter_uid=chapter_uid)
+        return pass_archive_of(snapshot, chapter_uid=chapter_uid)
     if snapshot.status is not ChapterStatus.COMPLETED or not snapshot.dialogue_turns:
         return None
-    return build_free_chat_archive(snapshot, quest_session_id, chapter_uid=chapter_uid)
+    return build_free_chat_archive(snapshot, chapter_uid=chapter_uid)
 
 
 def lineage_archives_for(
@@ -140,7 +136,6 @@ def lineage_archives_for(
         ancestor = repository.load_run(ancestor_id, user_id=owner)
         archive = lineage_archive_of(
             ancestor.snapshot,
-            ancestor.quest_session_id,
             chapter_uid=ancestor.chapter_uid,
         )
         if archive is None:

@@ -58,13 +58,11 @@ def free_chat_store(
     pipeline: ScriptedPipeline | None = None,
     *,
     content_repository: Any | None = None,
-    generated_session_opening_enabled: bool = False,
 ) -> RunStore:
     return RunStore(
         pipeline_factory=ScriptedPipelineFactory(pipeline or ScriptedPipeline()),
         repository=InMemoryChapterRunRepository(),
         content_repository=content_repository,
-        generated_session_opening_enabled=generated_session_opening_enabled,
     )
 
 
@@ -94,7 +92,12 @@ def completed_park_sera_playthrough(store: RunStore, user_id: str = "oauth-user"
     ):
         factory.pipeline = _pass_pipeline()
         pass_chapter(store, chapter_uid, user_id=user_id, idem=f"ch{number}")
+    # 완주·해금은 이제 엔진이 말하지 않는다(api-svc ADR-0017) — 세 챕터가 PASSED 인 것으로
+    # 확인한다. 반환값은 이 사슬의 마지막 run 이 속한 계보 id 다.
     journey = store.character_journey(PARK_SERA_CHARACTER_UID, user_id=user_id)
-    assert journey["journeyStatus"] == "COMPLETED", journey["journeyStatus"]
-    assert journey["capabilities"]["freeChat"]["unlocked"]
-    return journey["playthroughId"]
+    gated = [c for c in journey["chapters"] if c["latestOutcome"] is not None]
+    assert [c["status"] for c in gated] == ["PASSED"] * 3, gated
+    runs = store._app.handle._repository.list_runs(
+        user_id=user_id, character_uid=PARK_SERA_CHARACTER_UID
+    )
+    return runs[-1].run_id

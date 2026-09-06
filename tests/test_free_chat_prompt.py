@@ -243,7 +243,6 @@ def test_free_chat_opening_precheck_accepts_a_bundle_only_opening() -> None:
     assert _frame_has_no_opening_block()
     store = free_chat_store(
         content_repository=_BundleOpeningRepository(),
-        generated_session_opening_enabled=True,
     )
     completed_park_sera_playthrough(store, "oauth-user")
 
@@ -260,7 +259,6 @@ def test_free_chat_opening_precheck_accepts_a_bundle_only_opening() -> None:
 def test_free_chat_opening_precheck_still_refuses_when_neither_has_an_opening() -> None:
     store = free_chat_store(
         content_repository=_BundleOpeningRepository(drop_bundle_opening=True),
-        generated_session_opening_enabled=True,
     )
     completed_park_sera_playthrough(store, "oauth-user")
 

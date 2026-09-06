@@ -57,7 +57,6 @@ def test_both_pipeline_holders_use_the_bounded_cache() -> None:
         runs={},
         final_barrier_timeout_seconds=1.0,
         include_debug=False,
-        generated_session_opening_enabled=False,
     )
     generator = PipelineTextGenerator(
         object(),  # type: ignore[arg-type]

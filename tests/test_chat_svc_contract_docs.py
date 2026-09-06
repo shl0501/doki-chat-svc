@@ -261,8 +261,8 @@ def _execute_chat_migration_with_inherited_xtrace(
         "uv() {\n"
         "  printf 'uv %s\\n' \"$*\" >> \"$FAKE_CHAT_MIGRATION_LOG\"\n"
         "  case \"$*\" in\n"
-        "    'run alembic heads') printf '%s\\n' '0004_authoring_workspace (head)' ;;\n"
-        "    'run alembic current') printf '%s\\n' '0004_authoring_workspace (head)' ;;\n"
+        "    'run alembic heads') printf '%s\\n' '0007_authoring_workspace (head)' ;;\n"
+        "    'run alembic current') printf '%s\\n' '0007_authoring_workspace (head)' ;;\n"
         "    'run alembic upgrade head') : ;;\n"
         "    *) return 90 ;;\n"
         "  esac\n"
@@ -1022,7 +1022,7 @@ def test_readme_distinguishes_four_production_roles_from_compose_compatibility()
         "| 역할 | 커맨드 | 하는 일 |\n"
         "|---|---|---|\n"
         "| migrate | `alembic upgrade head` | DDL만. baseline은 "
-        "`0001_initial_schema`, 지금 head는 `0004_authoring_workspace` |\n"
+        "`0001_initial_schema`, 지금 head는 `0007_authoring_workspace` |\n"
         "| API | `relationship-quest-chat-api` | "
         "카탈로그·세션·202 접수·inline generation·SSE replay·동기 finalize |\n"
         "| assessment-worker | `relationship-quest-assessment-worker` | "
@@ -1033,7 +1033,7 @@ def test_readme_distinguishes_four_production_roles_from_compose_compatibility()
     exact_evidence = (
         "| 이미지 한 digest, 네 운영 역할/잡 | `deploy/roles.yaml`에 고정 |\n"
         "| 빈 DB → `alembic upgrade head` | `0001_initial_schema` baseline → "
-        "head `0004_authoring_workspace`. 손 DDL 없음 |"
+        "head `0007_authoring_workspace`. 손 DDL 없음 |"
     )
     assert exact_inventory in readme
     assert exact_evidence in readme
@@ -1041,7 +1041,7 @@ def test_readme_distinguishes_four_production_roles_from_compose_compatibility()
     assert "generation-worker는 rollback compatibility 전용" in readme
     assert "production `deploy/roles.yaml` 역할이 아니다" in readme
     assert (
-        "head가 `0004_authoring_workspace`(baseline `0001_initial_schema`)에 닿지 않는다"
+        "head가 `0007_authoring_workspace`(baseline `0001_initial_schema`)에 닿지 않는다"
         in readme
     )
     normal_local = readme.split("재기동 가능한 로컬 inline 구성", maxsplit=1)[1].split(
@@ -1136,7 +1136,7 @@ def test_internal_and_schema_docs_use_inline_current_topology() -> None:
 def test_release_evidence_handoff_preserves_dated_historical_results() -> None:
     handoff = _read("release-evidence-handoff-20260825.md")
 
-    assert "0003_ordered_terminal_delivery" in handoff
+    assert "0006_drop_quest_playthroughs" in handoff
     assert "baseline/head `0002_free_chat`" not in handoff
     assert "일곱 운영 역할/잡" in handoff
     assert "아홉 역할(compose)" not in handoff
@@ -1146,22 +1146,23 @@ def test_release_evidence_handoff_preserves_dated_historical_results() -> None:
     assert ".characterUid" in handoff
 
 
-def test_contracts_document_the_generated_session_opening_rollout() -> None:
-    """Keep activation, wire, replay, and turn-zero semantics aligned."""
+def test_contracts_document_the_content_owned_session_opening() -> None:
+    """Keep the turn-zero contract aligned: content decides, ready turns have no accepted."""
     md = _read("chat-svc-internal-api.md")
     html = _read("chat-svc-internal-api.html")
     platform = _read("platform-api-chat-contract.md")
     for text in (md, html, platform):
-        assert "RQC_GENERATED_SESSION_OPENING_ENABLED" in text
+        # 첫 마디는 챕터 콘텐츠다 — 런타임 flag 는 폐기됐고 문서에도 되살아나면 안 된다.
+        assert "RQC_GENERATED_SESSION_OPENING_ENABLED" not in text
+        assert "opening" in text and "audioRef" in text
         assert "/v1/runs/{runId}/opening:stream" in text
         assert "generated" in text and "fallback" in text and "pinned" in text
         assert "OPENING_WINDOW_CLOSED" in text
         assert "turnNo: 0" in text
         assert "assessment" in text
-        assert "iOS" in text
-        assert "안녕하세요, 반가워요." in text
-        assert "source=pinned" in text
-        assert "flag OFF" in text and "flag ON" in text
+        assert "안녕하세요, 반가워요." in text  # 생성 오프닝의 결정적 폴백 문구
+        assert "source=pinned" in text and "source=fallback" in text
+        assert "accepted" in text
     assert '"messages": []' in md
     assert '"messages": []' in platform
     assert '"messages": []' in html
@@ -1552,20 +1553,17 @@ def test_api_post_upgrade_schema_verification_fails_closed_on_each_mismatch(
         assert not sentinel.exists(), mismatch
 
 
-def test_schema_docs_track_aggregate_baseline_tables_and_indexes() -> None:
-    """Catch schema docs disagreeing with executable Aggregate metadata."""
+def test_schema_docs_track_the_migration_head_and_its_narrative_anchors() -> None:
+    """Catch the schema doc going stale against the code it explains.
 
-    from sqlalchemy.dialects import postgresql
+    컬럼 타입·인덱스 구성은 여기서 대조하지 않는다. 그 목록은 정본(migration 과 스키마
+    정의)의 사본일 뿐이라 문서에 두면 세 벌이 되고, 세 벌은 드리프트가 난다. 문서가 가진
+    값어치는 마이그레이션이 말할 수 없는 것 — 권위와 흐름, release 와 head, 제거된 구조,
+    복원 절차 — 이라 그쪽만 고정한다.
+    """
 
     from relationship_quest_chat.adapters.storage.postgres.content_schema import (
         content_release_head,
-        release_chapters,
-        release_characters,
-    )
-    from relationship_quest_chat.adapters.storage.postgres.schema import (
-        chapter_runs,
-        quest_playthroughs,
-        run_content_snapshots,
     )
 
     head = _current_migration_head()
@@ -1575,48 +1573,10 @@ def test_schema_docs_track_aggregate_baseline_tables_and_indexes() -> None:
     for text in (markdown, html):
         assert head in text
         assert "0001_initial_schema" in text
-    assert "0002_free_chat" in markdown
-
-    identity_columns = (
-        quest_playthroughs.c.character_uid,
-        chapter_runs.c.chapter_uid,
-        run_content_snapshots.c.character_version_id,
-        run_content_snapshots.c.chapter_version_id,
-        run_content_snapshots.c.generation_profile_version_id,
-    )
-    column_signatures = []
-    for column in identity_columns:
-        sql_type = column.type.compile(dialect=postgresql.dialect()).upper()
-        nullability = "NULL" if column.nullable else "NOT NULL"
-        column_signatures.append(f"{column.table.name}.{column.name} {sql_type} {nullability}")
-
-    index_signatures = []
-    for table in (quest_playthroughs, release_characters, release_chapters):
-        for index in sorted(table.indexes, key=lambda item: item.name or ""):
-            if index.name not in {
-                "idx_quest_playthroughs_user_character",
-                    "uq_quest_playthroughs_active",
-                "idx_release_characters_page",
-                "idx_release_chapters_character",
-            }:
-                continue
-            columns = ", ".join(column.name for column in index.columns)
-            kind = "UNIQUE" if index.unique else "NON-UNIQUE"
-            signature = f"{index.name} ({columns}) {kind}"
-            where = index.dialect_options["postgresql"].get("where")
-            if where is not None:
-                signature += f" WHERE {where}"
-            index_signatures.append(signature)
-
-    assert len(column_signatures) == 5
-    assert len(index_signatures) == 4
-    for text in (markdown, html):
         assert content_release_head.fullname in text
         assert "migrate → serve" in text
         assert "Generation Profile" in text
         assert "runtime hot override" in text
-        for signature in (*column_signatures, *index_signatures):
-            assert signature in text
 
 
 def test_restore_smoke_exercises_aggregate_catalog_and_snapshots(tmp_path: Path) -> None:
@@ -1641,7 +1601,7 @@ def test_restore_smoke_exercises_aggregate_catalog_and_snapshots(tmp_path: Path)
         "    if 'run_content_pins' in sql or 'content_release_definitions' in sql:\n"
         "        raise SystemExit(81)\n"
         "    if \"SELECT 'alembic='\" in sql:\n"
-        "        output = ('alembic=0004_authoring_workspace\\nrelease=release-fixture\\n'"
+        "        output = ('alembic=0007_authoring_workspace\\nrelease=release-fixture\\n'"
         "                  'playthroughs=1\\nruns=1\\nopen_run_snapshots=1\\n')\n"
         "        if 'open_runs_without_snapshot=' in sql:\n"
         "            output += 'open_runs_without_snapshot=0\\n'\n"
@@ -1651,7 +1611,7 @@ def test_restore_smoke_exercises_aggregate_catalog_and_snapshots(tmp_path: Path)
         "    elif 'json_build_array' in sql:\n"
         "        print('[\"run-fixture\",\"release-fixture\",1,2,3]')\n"
         "elif command[-2:] == ['alembic', 'heads']:\n"
-        "    print('0004_authoring_workspace (head)')\n"
+        "    print('0007_authoring_workspace (head)')\n"
         "raise SystemExit(0)\n",
         encoding="utf-8",
     )
@@ -1684,7 +1644,7 @@ def test_restore_smoke_exercises_aggregate_catalog_and_snapshots(tmp_path: Path)
         check=False,
     )
     assert result.returncode == 0, result.stderr
-    assert "alembic=0004_authoring_workspace" in result.stdout
+    assert "alembic=0007_authoring_workspace" in result.stdout
     assert "open_run_snapshots=1" in result.stdout
     assert "source_snapshot_fingerprint=" in result.stdout
 
@@ -1923,7 +1883,7 @@ def test_admin_deployment_doc_describes_the_backoffice_boundary() -> None:
     )
     for phrase in (
         "backoffice",
-        "0004_authoring_workspace",
+        "0007_authoring_workspace",
         "CONTENT_ENVIRONMENT",
         "Authorization: Bearer",
         "X-Admin-Actor-Id",
@@ -1964,7 +1924,10 @@ def test_operational_docs_identify_current_migration_head() -> None:
 
 
 def test_current_head_docs_allow_only_semantically_historical_migration_references() -> None:
-    migration_revision = re.compile(r"\b(?:000[2-9]|001[0-9]|0020)(?:_[a-z0-9_]+)?\b")
+    # `ADR-0017` 같은 결정 문서 번호는 마이그레이션 리비전이 아니다.
+    migration_revision = re.compile(
+        r"(?<!ADR-)\b(?:000[2-9]|001[0-9]|0020)(?:_[a-z0-9_]+)?\b"
+    )
     offenders: dict[str, list[str]] = {}
 
     for path in CURRENT_HEAD_DOCS:
@@ -1974,17 +1937,29 @@ def test_current_head_docs_allow_only_semantically_historical_migration_referenc
             if revision == CURRENT_MIGRATION_HEAD:
                 continue
             context = text[max(0, match.start() - 180) : match.end() + 120]
-            is_historical_free_chat_change = (
-                path.name == "chat-svc-schema.md"
-                and revision == "0002_free_chat"
-                and "복합 FK" in context
-                and "단일 FK" in context
-            )
             is_historical_claude_free_chat_migration = (
                 path.name == "CLAUDE.md"
                 and revision == "0002_free_chat"
                 and "migrations/versions/0002_free_chat.py" in context
                 and "통화(FREE_CHAT) 지원 head 마이그레이션" in context
+            )
+            is_historical_claude_playthrough_expand = (
+                path.name == "CLAUDE.md"
+                and revision == "0005_release_playthrough_writes"
+                and "migrations/versions/0005_release_playthrough_writes.py" in context
+                and "expand" in context
+            )
+            is_historical_claude_playthrough_drop = (
+                path.name == "CLAUDE.md"
+                and revision == "0006_drop_quest_playthroughs"
+                and "migrations/versions/0006_drop_quest_playthroughs.py" in context
+                and "contract" in context
+            )
+            is_historical_schema_playthrough_drop = (
+                path.name in {"chat-svc-schema.md", "chat-svc-schema.html"}
+                and revision == "0006_drop_quest_playthroughs"
+                and "quest_playthroughs" in context
+                and "컬럼과 표" in context
             )
             is_historical_claude_prompt_frame_test = (
                 path.name == "CLAUDE.md"
@@ -1993,8 +1968,10 @@ def test_current_head_docs_allow_only_semantically_historical_migration_referenc
                 and "migration 0012 테스트" in context
             )
             if not (
-                is_historical_free_chat_change
-                or is_historical_claude_free_chat_migration
+                is_historical_claude_free_chat_migration
+                or is_historical_claude_playthrough_expand
+                or is_historical_claude_playthrough_drop
+                or is_historical_schema_playthrough_drop
                 or is_historical_claude_prompt_frame_test
             ):
                 offenders.setdefault(str(path.relative_to(REPO)), []).append(revision)

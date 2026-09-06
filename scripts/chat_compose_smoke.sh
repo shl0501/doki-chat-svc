@@ -92,6 +92,58 @@ RQC_SMOKE_SESSION_ONE="$(curl --fail --silent \
   "$RQC_SMOKE_SESSION_URL")"
 RQC_SMOKE_RUN_ID="$(python3 -c 'import json,sys; print(json.load(sys.stdin)["runId"])' <<<"$RQC_SMOKE_SESSION_ONE")"
 
+# turn 0 — 활성 ch1 은 저작 첫 마디를 가진다. create 가 그것을 pin 하고, opening:stream 은
+# 생성 시도 없이(accepted 없이) 준비된 output_ready 한 프레임을 돌려준다. provider 비용 0.
+RQC_SMOKE_OPENING_STREAM="$(curl --fail --silent --show-error \
+  --request POST \
+  "${RQC_SMOKE_HEADERS[@]}" \
+  -H 'Accept: text/event-stream' \
+  -H 'Content-Type: application/json' \
+  --data '{"clientMessageId":"compose-smoke-opening-1"}' \
+  "$RQC_SMOKE_BASE_URL/v1/runs/$RQC_SMOKE_RUN_ID/opening:stream")"
+RQC_SMOKE_STREAM_PAYLOAD="$RQC_SMOKE_OPENING_STREAM" \
+RQC_SMOKE_SESSION_PAYLOAD="$RQC_SMOKE_SESSION_ONE" \
+RQC_SMOKE_EXPECTED_RUN_ID="$RQC_SMOKE_RUN_ID" \
+python3 - <<'PY'
+import json
+import os
+
+raw = os.environ["RQC_SMOKE_STREAM_PAYLOAD"].replace("\r\n", "\n")
+frames = []
+for block in raw.strip().split("\n\n"):
+    fields = {}
+    data = []
+    for line in block.splitlines():
+        if line.startswith(":") or not line:
+            continue
+        name, separator, value = line.partition(":")
+        assert separator, f"malformed SSE line: {line!r}"
+        value = value.lstrip()
+        if name == "data":
+            data.append(value)
+        else:
+            fields[name] = value
+    if "event" in fields:
+        frames.append((fields, json.loads("\n".join(data))))
+
+assert [fields["event"] for fields, _ in frames] == ["output_ready"], (
+    f"authored opening must be one ready frame without accepted: {frames}"
+)
+fields, ready = frames[0]
+assert fields.get("id", "").isdigit()
+assert ready["runId"] == os.environ["RQC_SMOKE_EXPECTED_RUN_ID"]
+assert ready["turnNo"] == 0 and ready["attempt"] == 1
+assert ready["source"] == "pinned"
+assert ready["executionMode"] in {"inline", "worker"}
+assert "audioRef" in ready
+session = json.loads(os.environ["RQC_SMOKE_SESSION_PAYLOAD"])
+opening = session["messages"][0]
+assert opening["turnNo"] == 0 and opening["role"] == "character"
+assert ready["segments"] and all(
+    segment["text"] and segment["text"] in opening["text"] for segment in ready["segments"]
+)
+PY
+
 RQC_SMOKE_MESSAGE_STREAM="$(curl --fail --silent --show-error \
   --request POST \
   "${RQC_SMOKE_HEADERS[@]}" \

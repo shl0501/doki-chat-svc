@@ -171,7 +171,6 @@ def test_runner_rejects_different_pipeline_context_before_any_stub_call(
     second_context = R5SplitGenerationContext(
         persona=context.persona,
         relationship_profile=context.relationship_profile,
-        prior_chapter_transcripts=(),
         required_predecessors=(),
     )
     clients = tuple(StubStructuredAuthorClient([]) for _ in range(3))
@@ -225,6 +224,8 @@ def _archive(
 
 
 def test_r5_context_metadata_serializes_prior_archive_identity_without_raw_text() -> None:
+    """컨텍스트는 전사가 아니라 계보의 신원만 든다 — 전사는 매 호출 prompt input으로 온다."""
+
     archive = _archive("FIRST_MEETING_CAFE", Stage.ACQUAINTANCE, "ch1-pass")
     context = _r5_context(
         "FIRST_DATE_MUSICAL",
@@ -232,9 +233,9 @@ def test_r5_context_metadata_serializes_prior_archive_identity_without_raw_text(
         (archive,),
     )
 
-    assert context.prior_chapter_transcripts is not None
+    assert context.required_predecessors is not None
     assert json.dumps(
-        [str(item.chapter_uid) for item in context.prior_chapter_transcripts]
+        [str(item) for item in context.required_predecessors]
     ) == json.dumps([str(evaluation_chapter_uid("FIRST_MEETING_CAFE"))])
 
 
@@ -301,7 +302,6 @@ def test_cross_runner_rejects_runtime_persona_drift_before_stub_call(
         wrong_context = R5SplitGenerationContext(
             persona=wrong_persona,
             relationship_profile=context.relationship_profile,
-            prior_chapter_transcripts=context.prior_chapter_transcripts,
             required_predecessors=context.required_predecessors,
         )
         clients = base_factory.clients_by_attempt[request.attempt.attempt_id]

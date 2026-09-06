@@ -29,17 +29,31 @@ roles:
     env_profile: chat-svc
     environment:
       GENERATION_EXECUTION_MODE: "inline"
+      # 값은 인프라 사실(Cloud Map 주소), 이름은 이 앱의 것. CD가 terraform이 게시한
+      # 주소표(SSM infra/endpoints)에서 풀어 넣는다 — 그래서 terraform은 이 이름을 모른다.
+      RQC_TTS_BASE_URL: "${infra.endpoints.voice}"
     replace: rolling
-  # 워커는 CD .env profile을 소비하지 않는다. 필요한 최소 environment와 managed
-  # secrets는 역할별 Terraform export가 제공하며, execution role도 그 경계만 허용한다.
+  # 워커는 역할마다 자기 env_profile을 갖는다. 그 SSM 네임스페이스가 곧 그 역할 실행 역할의
+  # IAM 경계다 — API와 profile을 공유하면 admin·migration DB 비밀번호와 남의 provider 키까지
+  # 열린다. 네임스페이스를 채우는 것은 provisioning(DB 조각 미러)과 .env 레포다.
+  #
+  # 그 profile이 가진 키를 아래 environment에 다시 적지 말 것 — CD 렌더러가 충돌로 죽인다.
   - name: assessment-worker
     command: ["relationship-quest-assessment-worker"]
     check: ["relationship-quest-assessment-worker", "--check"]
     stop_timeout: 90 # compose stop_grace_period와 동일 — 집은 배치를 끝까지 처리하고 내려간다
+    env_profile: chat-svc-assessment
+    environment:
+      # 기본값(120초)보다 길게 — 이 워커는 provider 응답을 기다리는 배치를 집는다.
+      # 나머지 튜닝값은 앱 기본값과 같아 적지 않는다(적으면 정본이 둘이 된다).
+      RQC_WORKER_LEASE_SECONDS: "300"
     replace: drain # 서로 다른 revision의 claim SQL 호환성을 배포 도구가 증명하지 못하므로 겹치지 않는다
   - name: turn-result-delivery-worker
     command: ["relationship-quest-turn-result-delivery-worker"]
     check: ["relationship-quest-turn-result-delivery-worker", "--check"]
     stop_timeout: 90
+    env_profile: chat-svc-turn-result-delivery
+    environment:
+      RQC_API_SVC_BASE_URL: "${infra.endpoints.api}"
     replace: drain # 초기 도입·cutover는 구 claim SQL과 공존시키지 않는다
     required: true

@@ -55,12 +55,11 @@ def _run_with_content(content_repository, release_id: str, *, run_id: str = "run
     return replace(_new_run(run_id), content=content)
 
 
-def _runtime_counts(engine) -> tuple[int, int, int, int]:
+def _runtime_counts(engine) -> tuple[int, int, int]:
     with engine.connect() as connection:
         return tuple(
             connection.execute(sa.select(sa.func.count()).select_from(table)).scalar_one()
             for table in (
-                schema.quest_playthroughs,
                 schema.chapter_runs,
                 schema.run_content_snapshots,
                 schema.chapter_run_aggregate,
@@ -90,7 +89,7 @@ def test_create_run_writes_one_exact_aggregate_snapshot(published_contract, pg_c
         row.generation_profile_version_id
         == new_run.content.ref.generation_profile_version_id
     )
-    assert _runtime_counts(pg_clean) == (1, 1, 1, 1)
+    assert _runtime_counts(pg_clean) == (1, 1, 1)
 
 
 @pytest.mark.parametrize("mismatch", ["release", "character_version", "chapter_owner"])
@@ -156,7 +155,7 @@ def test_create_run_revalidates_exact_release_membership_and_rolls_back(
     with pytest.raises(ChapterRepositoryError, match="exact release selection"):
         repository.create_run(new_run, initial_snapshot=snapshot)
 
-    assert _runtime_counts(pg_clean) == (0, 0, 0, 0)
+    assert _runtime_counts(pg_clean) == (0, 0, 0)
 
 
 def test_run_remains_pinned_when_release_head_changes(published_contract, pg_clean) -> None:

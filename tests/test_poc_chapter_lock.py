@@ -10,6 +10,9 @@ from __future__ import annotations
 import pytest
 
 from relationship_quest_chat.adapters.http.service import CHAPTER_LOCKED
+from relationship_quest_chat.application.assessment_input import (
+    lineage_archives_for,
+)
 from tests.content_contracts import (
     ACTIVE_CH1_UID,
     ACTIVE_CH2_UID,
@@ -44,7 +47,12 @@ def test_create_allows_chapter_one_with_no_history() -> None:
     assert run["chapter"]["status"] == "ACTIVE"
 
 
-def test_create_joins_canonical_playthrough_once_unlocked() -> None:
+def test_create_without_carryover_reassembles_and_stores_the_ancestor() -> None:
+    """조상을 지정하지 않은 재시도도 기억을 이어받고, 그 조상을 **저장까지** 한다.
+
+    저장이 빠지면 기억이 이 프로세스 안에만 있고 워커·재기동은 계보를 못 걷는다.
+    """
+
     store = _store_for_ch1_pass()
     ch1 = _pass_ch1_run(store)
 
@@ -54,8 +62,13 @@ def test_create_joins_canonical_playthrough_once_unlocked() -> None:
     assert [archive.chapter_uid for archive in rec.prior_archives] == [
         ACTIVE_CH1_UID
     ]
-    assert rec.quest_session_id == store._runs[ch1["runId"]].quest_session_id
-    assert rec.carryover_from_run_id is None
+    assert rec.carryover_from_run_id == ch1["runId"]
+    persisted = store._handle._repository.load_run(ch2["runId"])
+    assert persisted.carryover_from_run_id == ch1["runId"]
+    assert [
+        archive.chapter_uid
+        for archive in lineage_archives_for(store._handle._repository, persisted)
+    ] == [ACTIVE_CH1_UID]
 
 
 def test_application_create_reports_locked_chapter_contract() -> None:

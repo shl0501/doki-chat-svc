@@ -14,7 +14,6 @@ __all__ = [
     "ApplicationError",
     "AssessmentBarrierTimeout",
     "AssessmentBacklog",
-    "BadCursor",
     "BadRequest",
     "CatalogUnresolvable",
     "ChapterNotActive",
@@ -29,7 +28,6 @@ __all__ = [
     "IdempotencyKeyReused",
     "OpeningWindowClosed",
     "InvalidPagination",
-    "PlaythroughNotFound",
     "ProviderUnconfigured",
     "RunNotFound",
     "RuntimeUseCaseError",
@@ -72,10 +70,6 @@ class RunNotFound(ApplicationError, KeyError):
     """No such run, or not this user's run (existence hiding)."""
 
 
-class PlaythroughNotFound(ApplicationError, KeyError):
-    """No such playthrough for this user."""
-
-
 class ChapterNotActive(ApplicationError, PermissionError):
     """The chapter run is not ACTIVE — a turn or finalize is rejected."""
 
@@ -90,10 +84,6 @@ class BadRequest(ApplicationError, ValueError):
 
 class ChapterNotInCharacter(BadRequest):
     """The canonical chapter UID is not bound by the selected character's Quest."""
-
-
-class BadCursor(ApplicationError, ValueError):
-    """Playthrough history page token or limit is invalid."""
 
 
 class CatalogUnresolvable(ApplicationError):

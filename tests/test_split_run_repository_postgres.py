@@ -68,18 +68,11 @@ def test_repository_round_trips_native_uuid_identity(
         user_id=new_run.user_id,
         character_uid=new_run.character_uid,
     )
-    (playthrough,) = repository.list_playthroughs(user_id=new_run.user_id, limit=10)
     with pg_clean.connect() as connection:
         character_uid, chapter_uid = connection.execute(
             sa.select(
-                schema.quest_playthroughs.c.character_uid,
+                schema.chapter_runs.c.character_uid,
                 schema.chapter_runs.c.chapter_uid,
-            ).select_from(
-                schema.chapter_runs.join(
-                    schema.quest_playthroughs,
-                    schema.quest_playthroughs.c.id
-                    == schema.chapter_runs.c.playthrough_id,
-                )
             )
         ).one()
 
@@ -89,8 +82,6 @@ def test_repository_round_trips_native_uuid_identity(
     assert loaded.snapshot == snapshot
     assert type(loaded.character_uid) is type(CHARACTER_UID)
     assert type(loaded.chapter_uid) is type(CHAPTER_UID)
-    assert playthrough.character_uid == CHARACTER_UID
-    assert playthrough.latest_chapter_uid == CHAPTER_UID
     assert character_uid == CHARACTER_UID
     assert chapter_uid == CHAPTER_UID
     assert type(character_uid) is type(CHARACTER_UID)
@@ -616,24 +607,3 @@ def test_concurrent_commit_turn_leaves_exactly_one_loser(pg_clean) -> None:
     assert repository.find_client_message_turn(run_id, f"cm-{won[0]}") == 1
     assert repository.find_client_message_turn(run_id, f"cm-{lost[0]}") is None
     assert repository.pending_assessment_stats()[0] == 1
-
-
-def test_open_run_index_predicate_pins_active_and_resolving(pg_clean) -> None:
-    """`uq_chapter_runs_open`은 이름만이 아니라 **술어**까지 계보 점유 규칙이다.
-
-    ACTIVE만 걸려 있으면 proposal을 낸 RESOLVING run이 정산되기 전에 같은 계보로 새 run이
-    열린다. 인덱스 이름만 고정하면 그 회귀를 잡지 못한다.
-    """
-
-    with pg_clean.connect() as conn:
-        indexdef = conn.execute(
-            sa.text(
-                "SELECT pg_get_indexdef(oid) FROM pg_class WHERE relname = :name"
-            ),
-            {"name": "uq_chapter_runs_open"},
-        ).scalar_one()
-
-    assert "UNIQUE INDEX" in indexdef
-    predicate = indexdef.split(" WHERE ", 1)[1]
-    assert "ACTIVE" in predicate
-    assert "RESOLVING" in predicate

@@ -74,8 +74,8 @@ MODEL_CONFIGS: dict[str, str] = {
     "final": FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
 }
 
-# Session-start greeting. This is application display text, not a content
-# revision — publish would reject an in-place edit of an issued asset.
+# 생성 오프닝이 provider·safety 실패로 넘어졌을 때 쓰는 결정적 폴백 문구(`source=fallback`).
+# 저작된 첫 마디의 정본은 챕터 콘텐츠(`chapterDefinition.opening`)이지 이 상수가 아니다.
 CHAPTER_OPENING_LINE = "안녕하세요, 반가워요."
 
 
@@ -143,7 +143,6 @@ class RunRecord:
     character_uid: UUID
     chapter_uid: UUID
     chapter_key: str
-    quest_session_id: str
     # Authoritative copy lives in the repository; this field is the value loaded for
     # the current request, advanced in step with each successful port write.
     snapshot: ChapterSnapshot
@@ -222,18 +221,6 @@ class RunRecord:
         )
 
 
-def opening_line_for(chapter_key: str) -> str:
-    """Session-start greeting for a chapter.
-
-    Every living chapter uses the shared greeting. Chapter-specific copy belongs
-    on the chapter definition when one is authored; create must not look up a
-    Python module registry.
-    """
-
-    del chapter_key
-    return CHAPTER_OPENING_LINE
-
-
 def lineage_chain(rec: RunRecord) -> tuple[ChapterDialogueArchive, ...]:
     """This run's predecessors plus its own lineage archive.
 
@@ -271,12 +258,9 @@ def close_without_settlement(handle: Any, rec: RunRecord) -> RunRecord:
             before=before,
             after=ended,
             client_message_id=None,
-            complete_playthrough=False,
         )
         rec.snapshot = ended
-    rec.pass_archive = lineage_archive_of(
-        rec.snapshot, rec.quest_session_id, chapter_uid=rec.chapter_uid
-    )
+    rec.pass_archive = lineage_archive_of(rec.snapshot, chapter_uid=rec.chapter_uid)
     return rec
 
 
@@ -298,16 +282,6 @@ def stored_dialogue(snapshot: ChapterSnapshot, turn_no: int) -> str | None:
     ):
         return snapshot.final_character_dialogue
     return None
-
-
-def archive_digest(archive: ChapterDialogueArchive) -> str:
-    """Identity of one carried-over archive for the pipeline cache key.
-
-    `run_id` alone already identifies the transcript (one run produces one archive);
-    the chapter id and message count make a stale key impossible to hide.
-    """
-
-    return f"{archive.run_id}:{archive.chapter_uid}:{len(archive.messages)}"
 
 
 def prompt_version_pins(
@@ -536,7 +510,6 @@ def response_context(
 # Underscore aliases so moved method bodies keep the original local names.
 _history_from_turns = history_from_turns
 _stored_dialogue = stored_dialogue
-_archive_digest = archive_digest
 _prompt_version_pins = prompt_version_pins
 _model_config_pins = model_config_pins
 _axes = axes

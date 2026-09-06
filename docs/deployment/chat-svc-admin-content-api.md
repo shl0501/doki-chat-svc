@@ -12,7 +12,7 @@ deployment에는 Admin API, grant job, publisher job, Admin/content writer crede
 | `CONTENT_ENVIRONMENT` | promotion path와 일치하는 canonical environment |
 | `API_SVC_BASE_URL` | platform authoritative ledger/Admin API origin |
 | `API_SVC_ADMIN_TOKEN` | platform Admin service credential |
-| `EXPECTED_ALEMBIC_REVISION` | `0004_authoring_workspace` |
+| `EXPECTED_ALEMBIC_REVISION` | `0007_authoring_workspace` |
 | `RQC_ADMIN_BOOTSTRAP_OWNER_ID` | principal table이 비었을 때만 사용하는 최초 OWNER |
 | `JWT_SECRET` | trusted internal bearer shared secret |
 | `DEBUG` | production에서는 반드시 `false` |
@@ -72,7 +72,7 @@ revoke/deactivate는 거부된다.
 
 ## Cutover
 
-순서는 migration → `0004_authoring_workspace` schema fence → importer dry-run/apply → disposable
+순서는 migration → `0007_authoring_workspace` schema fence → importer dry-run/apply → disposable
 PostgreSQL four-scenario rehearsal → old writer quiesce/mutation block → backoffice writer secrets →
 smoke → old surface/secret 제거다. importer는 Content를 read-only 검증하고 Admin만 쓴다.
 
@@ -106,4 +106,4 @@ repository fixture publish/verify 뒤 readiness를 확인한다. 운영 RDS URL/
 사용하지 않는다.
 
 dated release evidence는 당시의 schema/result를 보존하는 retired history다. 현재 runbook과
-README/CLAUDE/Markdown/HTML mirrors는 `0004_authoring_workspace`와 현재 네 runtime roles를 따른다.
+README/CLAUDE/Markdown/HTML mirrors는 `0007_authoring_workspace`와 현재 네 runtime roles를 따른다.

@@ -94,7 +94,6 @@ class InlineGenerationService:
         provider_timeout_seconds: float,
         heartbeat_seconds: float = 10.0,
         safety_policy: SafetyPolicy = DEFAULT_SAFETY_POLICY,
-        generated_session_opening_enabled: bool = False,
         tts: TtsClient | None = None,
         tts_dispatch_mode: TtsDispatchMode = TtsDispatchMode.SENTENCE,
         text_only_beta: bool = False,
@@ -109,7 +108,6 @@ class InlineGenerationService:
         self._heartbeat = heartbeat_seconds
         self._runtime = ChapterRuntime()
         self._safety = safety_policy
-        self._generated_session_opening_enabled = generated_session_opening_enabled
         self._tts = tts
         self._tts_dispatch_mode = TtsDispatchMode(tts_dispatch_mode)
         self._text_only_beta = text_only_beta
@@ -306,18 +304,10 @@ class InlineGenerationService:
         )
 
     async def _opening_stream(self, job: GenerationJob) -> AsyncIterator[str | GeneratedTurnText]:
-        if self._generated_session_opening_enabled:
-            async for event in self._text.stream_opening(job):
-                yield event
-            return
-        persisted = await self._calls.run(self._repository.load_run, job.run_id)
-        yield GeneratedTurnText(
-            segments=character_text_segments(CHAPTER_OPENING_LINE),
-            dialogue=CHAPTER_OPENING_LINE,
-            snapshot=persisted.snapshot,
-            persist_before=persisted.snapshot,
-            state_version=persisted.state_version,
-        )
+        # 여기까지 온 turn 0은 저작된 첫 마디가 없는 챕터다 — 저작본은 run 생성 때 pin되어
+        # `start_opening_attempt`가 준비된 턴으로 바로 합성하므로 이 경로에 들어오지 않는다.
+        async for event in self._text.stream_opening(job):
+            yield event
 
     def dispatch_voice(
         self,
@@ -670,39 +660,34 @@ class InlineGenerationSession:
                     if not isinstance(item, GeneratedTurnText):
                         raise RuntimeError("opening pipeline emitted an unknown event")
 
-                    source = (
-                        OpeningSource.GENERATED
-                        if self._service._generated_session_opening_enabled
-                        else OpeningSource.PINNED
-                    )
-                    if self._service._generated_session_opening_enabled:
-                        self._emit_provider_completed(item, started)
-                        try:
-                            decision = self._service._safety.evaluate_output(item.dialogue)
-                        except Exception:
+                    source = OpeningSource.GENERATED
+                    self._emit_provider_completed(item, started)
+                    try:
+                        decision = self._service._safety.evaluate_output(item.dialogue)
+                    except Exception:
+                        emit_operational_event(
+                            LOGGER,
+                            "safety.decision",
+                            direction="output",
+                            action="BLOCK",
+                            reasonCode="SAFETY_EVALUATION_FAILED",
+                            policyRevision=POLICY_REVISION,
+                        )
+                        item = await self._fixed_opening_item()
+                        source = OpeningSource.FALLBACK
+                    else:
+                        if decision.action in {SafetyAction.BLOCK, SafetyAction.OBSERVE}:
                             emit_operational_event(
                                 LOGGER,
                                 "safety.decision",
                                 direction="output",
-                                action="BLOCK",
-                                reasonCode="SAFETY_EVALUATION_FAILED",
-                                policyRevision=POLICY_REVISION,
+                                action=decision.action.value,
+                                reasonCode=decision.reason_code or "UNSPECIFIED",
+                                policyRevision=decision.policy_revision,
                             )
+                        if decision.action is SafetyAction.BLOCK:
                             item = await self._fixed_opening_item()
                             source = OpeningSource.FALLBACK
-                        else:
-                            if decision.action in {SafetyAction.BLOCK, SafetyAction.OBSERVE}:
-                                emit_operational_event(
-                                    LOGGER,
-                                    "safety.decision",
-                                    direction="output",
-                                    action=decision.action.value,
-                                    reasonCode=decision.reason_code or "UNSPECIFIED",
-                                    policyRevision=decision.policy_revision,
-                                )
-                            if decision.action is SafetyAction.BLOCK:
-                                item = await self._fixed_opening_item()
-                                source = OpeningSource.FALLBACK
 
                     if draft and (
                         item.draft_reconciliation_required

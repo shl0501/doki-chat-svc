@@ -51,11 +51,7 @@ class ConflictingAssessment(ChapterRepositoryError):
 
 
 class OpenRunExists(ChapterRepositoryError):
-    """The quest session already has an ACTIVE/RESOLVING run (partial unique index)."""
-
-
-class ActivePlaythroughExists(ChapterRepositoryError):
-    """The user already has an ACTIVE playthrough for this character."""
+    """This owner already has an ACTIVE/RESOLVING run for the character (partial unique)."""
 
 
 class GenerationInProgress(ChapterRepositoryError):
@@ -127,8 +123,6 @@ def validate_run_content_bundle(
 class NewRun:
     run_id: str
     user_id: str
-    quest_session_id: str
-    new_quest_session: bool  # True → quest_sessions row도 INSERT
     character_uid: UUID
     chapter_uid: UUID
     meeting_context: str | None
@@ -154,7 +148,6 @@ class NewRun:
 class PersistedRun:
     run_id: str
     user_id: str
-    quest_session_id: str
     character_uid: UUID
     chapter_uid: UUID
     meeting_context: str | None
@@ -183,20 +176,6 @@ class AssessmentJob:
     claim_version: int
 
 
-@dataclass(frozen=True, slots=True)
-class PlaythroughSummary:
-    playthrough_id: str
-    character_uid: UUID
-    content_release_id: str | None
-    status: str
-    created_at: datetime
-    last_activity_at: datetime
-    run_count: int
-    latest_run_id: str | None
-    latest_chapter_uid: UUID | None
-    completed_at: datetime | None = None
-
-
 class ChapterRunRepository(Protocol):
     """분할 런타임의 영속 포트.
 
@@ -213,29 +192,14 @@ class ChapterRunRepository(Protocol):
     # --- 생성·조회 ---
     def create_run(self, new_run: NewRun, *, initial_snapshot: ChapterSnapshot) -> None: ...
     def load_run(self, run_id: str, *, user_id: str | None = None) -> PersistedRun: ...
-    def list_runs(self, *, user_id: str, character_uid: UUID) -> tuple[PersistedRun, ...]: ...
-    def list_playthroughs(
-        self,
-        *,
-        user_id: str,
-        limit: int,
-        before: tuple[datetime, str] | None = None,
-    ) -> tuple[PlaythroughSummary, ...]: ...
-    def list_playthrough_runs(
-        self, *, playthrough_id: str, user_id: str
-    ) -> tuple[PersistedRun, ...]:
-        """한 playthrough의 run 전부를 `(started_at, run_id)` 오름차순으로 돌려준다.
+    def list_runs(self, *, user_id: str, character_uid: UUID) -> tuple[PersistedRun, ...]:
+        """이 소유자가 이 캐릭터로 연 run 전부를 `(started_at, run_id)` 오름차순으로.
 
-        호출자는 이 순서를 챕터 진행 순서로 읽는다(가장 최근 run은 마지막 원소다).
-        정렬은 adapter의 계약이며 저장 순서나 dict 삽입 순서에 기대지 않는다.
+        정렬은 adapter 의 계약이며 저장 순서나 dict 삽입 순서에 기대지 않는다. 호출자가
+        이 순서를 진행 순서로 읽기 때문이다 — `_create_free_chat` 는 마지막 원소를 사슬의
+        앞칸으로 삼고, `_passed_predecessor_archives` 는 뒤에서부터 최신 PASS 를 찾는다.
         """
         ...
-    def find_active_playthrough(
-        self, *, user_id: str, character_uid: UUID
-    ) -> PlaythroughSummary | None: ...
-    def find_latest_completed_playthrough(
-        self, *, user_id: str, character_uid: UUID
-    ) -> PlaythroughSummary | None: ...
     def find_client_message_turn(self, run_id: str, client_message_id: str) -> int | None: ...
 
     # --- asynchronous turn output generation ---
@@ -421,7 +385,6 @@ class ChapterRunRepository(Protocol):
         before: ChapterSnapshot,
         after: ChapterSnapshot,
         client_message_id: str | None = None,
-        complete_playthrough: bool = False,
     ) -> int: ...
 
     # --- assessment jobs (outbox) ---
@@ -453,7 +416,6 @@ class ChapterRunRepository(Protocol):
 
 
 __all__ = [
-    "ActivePlaythroughExists",
     "AssessmentJob",
     "ChapterRepositoryError",
     "ChapterRunRepository",
@@ -465,7 +427,6 @@ __all__ = [
     "OpenRunExists",
     "OpeningWindowClosed",
     "PersistedRun",
-    "PlaythroughSummary",
     "StaleAssessmentClaim",
     "StaleGenerationClaim",
     "UnknownRun",

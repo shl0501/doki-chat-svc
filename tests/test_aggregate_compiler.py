@@ -158,7 +158,7 @@ def test_persona_text_changes_only_its_character_payload_hash(tmp_path: Path) ->
 def test_relational_character_projection_is_part_of_the_payload_hash(tmp_path: Path) -> None:
     data_dir = _copy_data(tmp_path)
     baseline = _compile(data_dir)
-    quest_path = data_dir / "quests" / "lee-seoyeon-quest-v11.json"
+    quest_path = data_dir / "quests" / "lee-seoyeon-quest-v12.json"
     quest = json.loads(quest_path.read_text(encoding="utf-8"))
     quest["characterSlug"] = "renamed-display-alias"
     quest_path.write_text(json.dumps(quest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -181,7 +181,7 @@ def test_source_revision_rename_changes_aggregate_revision(tmp_path: Path) -> No
     payload["revision"] = "lee-seoyeon-r8"
     new_path = old_path.with_name("lee-seoyeon-r8.json")
     new_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    quest_path = data_dir / "quests" / "lee-seoyeon-quest-v11.json"
+    quest_path = data_dir / "quests" / "lee-seoyeon-quest-v12.json"
     quest = json.loads(quest_path.read_text(encoding="utf-8"))
     quest["personaRevision"] = "lee-seoyeon-r8"
     quest_path.write_text(json.dumps(quest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -214,7 +214,7 @@ def test_compiler_uses_the_validated_loaded_tree_snapshot(tmp_path: Path) -> Non
     tree = load_data_tree(data_dir)
     compiler = AggregateCompiler(data_dir)
     baseline = compiler.compile(tree, GenerationModelConfigSelection.defaults())
-    quest_path = data_dir / "quests" / "lee-seoyeon-quest-v11.json"
+    quest_path = data_dir / "quests" / "lee-seoyeon-quest-v12.json"
     quest = json.loads(quest_path.read_text(encoding="utf-8"))
     quest["characterSlug"] = "changed-after-tree-load"
     quest_path.write_text(json.dumps(quest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

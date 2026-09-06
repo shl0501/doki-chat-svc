@@ -16,7 +16,7 @@ Inline controls are `RQC_INLINE_GENERATION_MAX_IN_FLIGHT=8`,
 `RQC_INLINE_DB_MAX_CONCURRENCY=8`. `RQC_WORKER_LEASE_SECONDS` must exceed
 `RQC_PROVIDER_TIMEOUT_SECONDS`. Voice live-channel dispatch uses
 `RQC_VOICE_LIVE_CHANNEL_TTL_SECONDS=30`. Activate only after the
-`0001_initial_schema` Aggregate baseline(head `0004_authoring_workspace`), worker-mode claim fencing,
+`0001_initial_schema` Aggregate baseline(head `0007_authoring_workspace`), worker-mode claim fencing,
 and focused canary checks. Roll back by
 setting `GENERATION_EXECUTION_MODE=worker`; already-started attempts retain their stored mode.
 Provider failures use stable codes: `PROVIDER_UNCONFIGURED` and
@@ -60,7 +60,7 @@ evidence를 비동기로 쌓는다. 챕터를 닫는 호출은 `/finalize`다. �
 `WANG_SOME_DATE_POJANG`. 서빙 경로는 split runtime이다. Golden v1~v4와
 결합형 writer는 회귀 자료일 뿐, 지금 제품 동작이 아니다. 박세라는 예외로 4번째
 챕터 `PARK_SERA_VIDEO_CALL`(연인 단계 자유 통화, 턴 예산·게이트 없음)을 갖는다 —
-완주한 playthrough에서만 열리고 배경 3종(CLUB/HOTEL_CAFE/HOTEL_LOUNGE) 중 하나를
+선행 챕터의 PASS 전사를 이어받아 열리고 배경 3종(CLUB/HOTEL_CAFE/HOTEL_LOUNGE) 중 하나를
 고른다.
 
 ## 타 팀이 먼저 볼 문서
@@ -83,7 +83,7 @@ api는 swagger 로 보면 됩니다. 그게 현행이에요.
 
 | 역할 | 커맨드 | 하는 일 |
 |---|---|---|
-| migrate | `alembic upgrade head` | DDL만. baseline은 `0001_initial_schema`, 지금 head는 `0004_authoring_workspace` |
+| migrate | `alembic upgrade head` | DDL만. baseline은 `0001_initial_schema`, 지금 head는 `0007_authoring_workspace` |
 | API | `relationship-quest-chat-api` | 카탈로그·세션·202 접수·inline generation·SSE replay·동기 finalize |
 | assessment-worker | `relationship-quest-assessment-worker` | `assessment_jobs` outbox |
 | turn-result-delivery-worker | `relationship-quest-turn-result-delivery-worker` | `terminal_delivery_jobs` outbox → Platform API 내부 endpoint로 terminal event push |
@@ -132,7 +132,8 @@ POST /v1/runs/{runId}/finalize    → 동기 Turn result
 - 챕터 선택(카드 3장): `GET /v1/characters/{characterUid}`의 `chapters[].goal`.
   전체 `GET /v1/characters`는 남아 있으나 챕터 선택 계약이 아니다.
 - 세션 안 목표: `chapter.goalSummary` (같은 문구, 다른 이름). journey는 잠금·진행만.
-- 새 run `messages[0]`: `{ "turnNo": 0, "role": "character", "text": "안녕하세요, 반가워요." }`.
+- 새 run `messages[0]`: 챕터 정의의 저작 `opening.text`가 있으면
+  `{ "turnNo": 0, "role": "character", "text": "<저작 문장>" }`, 없으면 `[]`(오프닝은 생성).
   `turn.used`는 0. 카탈로그에는 오프닝이 없다.
 - `POST /messages`는 **항상 JSON 202**다. 그 POST에 `Accept: text/event-stream`을 붙이지 않는다.
 - `clientMessageId`는 필수(없으면 422). 202 `status`는 `GENERATING | READY | FAILED`.
@@ -198,10 +199,10 @@ production authoring/review/promotion은 독립 backoffice deployment가 소유�
 | 단계 | 상태 |
 |---|---|
 | 이미지 한 digest, 네 운영 역할/잡 | `deploy/roles.yaml`에 고정 |
-| 빈 DB → `alembic upgrade head` | `0001_initial_schema` baseline → head `0004_authoring_workspace`. 손 DDL 없음 |
-| backoffice promotion 결과 읽기 | UID-key ACTIVE Quest 5개: 이서연 `lee-seoyeon-quest-v11` · 이하은 `lee-haeun-quest-v12` · 한소민 `han-somin-quest-v12` · 박세라 `park-sera-quest-v15` · 서지안 `seo-jian-quest-v12` |
+| 빈 DB → `alembic upgrade head` | `0001_initial_schema` baseline → head `0007_authoring_workspace`. 손 DDL 없음 |
+| backoffice promotion 결과 읽기 | UID-key ACTIVE Quest 5개: 이서연 `lee-seoyeon-quest-v12` · 이하은 `lee-haeun-quest-v13` · 한소민 `han-somin-quest-v13` · 박세라 `park-sera-quest-v16` · 서지안 `seo-jian-quest-v13` |
 | API는 기동 때 migrate/promotion 안 함 | replica 동시 DDL/write 방지 |
-| `/live` vs `/ready` | ready는 DB·`0001_initial_schema` baseline/head `0004_authoring_workspace`·비어 있지 않은 release character/chapter membership. model credential은 worker check 소유 |
+| `/live` vs `/ready` | ready는 DB·`0001_initial_schema` baseline/head `0007_authoring_workspace`·비어 있지 않은 release character/chapter membership. model credential은 worker check 소유 |
 | 프로덕션 config 거부 | DB, trusted-header, internal token, enqueue, provider 키, `RQC_TEXT_ONLY_BETA=true` |
 | local safety | input enqueue 전과 generated output commit 전 deterministic policy. 추가 provider call 없음 |
 | 운영 관측 | redacted `rqc-ops-event-v1`, internal-auth `GET /internal/operations`, alert runbook |
@@ -242,9 +243,9 @@ backoffice review/promotion으로만 수행한다.
    r2(quest-v9)·한서윤 r6(quest-v8)의 반복 라이브 게이트
    (`outputs/bundle-live-cycle-20260825.md`), 문해원의 friendly 3회 반복
    (2 PASS / 1 결정론 FAIL — 게이트 정상)은 보존된 과거 증거다. 현재 ACTIVE UID 팩
-   이서연 `lee-seoyeon-quest-v11`, 이하은 `lee-haeun-quest-v12`,
-   한소민 `han-somin-quest-v12`, 박세라 `park-sera-quest-v15`,
-   서지안 `seo-jian-quest-v12` 다섯 체인의 Golden 저작·사람 리뷰가 잔여 작업이다.
+   이서연 `lee-seoyeon-quest-v12`, 이하은 `lee-haeun-quest-v13`,
+   한소민 `han-somin-quest-v13`, 박세라 `park-sera-quest-v16`,
+   서지안 `seo-jian-quest-v13` 다섯 체인의 Golden 저작·사람 리뷰가 잔여 작업이다.
 5. **챕터 종료는 `/finalize`만** — `POST /messages`에 신청·고백·애프터 같은
    종료 대사를 쳐도 writer는 받아 주고 정산은 안 탄다. `/finalize` 이전에는
    자유 텍스트 라우터가 명시 한국어 패턴만 정산으로 넘겼다(생략·대명사
@@ -268,7 +269,7 @@ backoffice review/promotion으로만 수행한다.
 | 타 팀이 TTS/media를 붙이나 | 이 beta에서는 아니오. 별도 설계·검증·승인이 필요 |
 
 canary 한 줄: 같은 digest로 migrate → `/ready`, backoffice 승인 release 확인 → 이서연 팩
-(`lee-seoyeon-quest-v11`) `GET /v1/characters/c6fca6ba-406f-4ec2-a3dd-9677f7215dfe`
+(`lee-seoyeon-quest-v12`) `GET /v1/characters/c6fca6ba-406f-4ec2-a3dd-9677f7215dfe`
 → 세션 1턴 → 끝낼 때는 `/finalize`.
 실 TTS/media는 기대하지 말 것.
 
@@ -398,7 +399,7 @@ backoffice deployment에서 수행하며 chat runtime에 writer credential을 �
 로컬 override에서만 쓴다. `down -v`가 로컬 Compose DB 볼륨을 지우므로 그 안의 run,
 정산, 발행 콘텐츠는 전부 사라진다. 확인 절차도 유예도 없다 — 로컬 전용이라 그렇다.
 **먼저 지금 체크아웃을 `RQC_CHAT_IMAGE` 태그로 빌드한다.** 안 그러면 새 빈 DB에 옛 이미지의
-`alembic upgrade head`가 붙어 head가 `0004_authoring_workspace`(baseline `0001_initial_schema`)에 닿지 않는다.
+`alembic upgrade head`가 붙어 head가 `0007_authoring_workspace`(baseline `0001_initial_schema`)에 닿지 않는다.
 
 이 리셋 뒤 정상 기동도 `GENERATION_EXECUTION_MODE=inline`이며 rollback compatibility service는
 시작하지 않는다.
@@ -437,7 +438,7 @@ backoffice approved immutable revision
   → content.content_release_head
 
 POST 세션
-  → 새 playthrough는 current release, 기존 ACTIVE playthrough는 고정 release 선택
+  → 릴리스는 조상에서 물려받고, 조상이 없으면 current head
   → runtime.run_content_snapshots 한 행에 세 version ID 고정
 ```
 
@@ -586,3 +587,4 @@ relationship-quest-eval run-split-chapter-live \
 - 챕터 계약 일반화: `docs/specs/07-chapter-contract-generalization-first-date-runtime-sdd-v1.md`
 - SDD 인덱스: `docs/specs/core-development-sdd-index.md`
 - DB 스키마 이유: `docs/deployment/chat-svc-schema.md` (HTML: `docs/deployment/chat-svc-schema.html`)
+- 기술 부채 대장: `docs/tech-debt.md` (2026-09-05 전수 조사; 안전 삭제·문서 드리프트·구조 개선·제품 판단 4개 묶음)

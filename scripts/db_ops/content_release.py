@@ -72,6 +72,15 @@ def _parser() -> argparse.ArgumentParser:
         help="reissue every served bundle not yet on this prompt_frame revision",
     )
     bump.add_argument(
+        "--opening",
+        action="append",
+        metavar="CHAPTER_ID=FILE",
+        help=(
+            "set a chapter's authored opening from a JSON file {text, audioRef} and "
+            "reissue its chain (repeatable)"
+        ),
+    )
+    bump.add_argument(
         "--name",
         action="append",
         metavar="KIND:CURRENT=NEW",
@@ -116,6 +125,27 @@ def _parse_bundle_args(items: list[str]) -> dict[str, str]:
     return bundles
 
 
+def _parse_opening_args(items: list[str]) -> dict[str, dict]:
+    from relationship_quest_chat.content_cli.bump import ContentBumpError
+
+    openings: dict[str, dict] = {}
+    for item in items:
+        if "=" not in item:
+            raise ContentBumpError(
+                f"malformed --opening value {item!r}; expected --opening CHAPTER_ID=FILE"
+            )
+        chapter_id, file_name = item.split("=", 1)
+        path = Path(file_name)
+        if not path.is_file():
+            raise ContentBumpError(f"--opening file not found: {file_name}")
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            raise ContentBumpError(f"--opening file is not valid JSON: {file_name}") from exc
+        openings[chapter_id] = payload
+    return openings
+
+
 def _parse_name_args(items: list[str]) -> dict[tuple[str, str], str]:
     from relationship_quest_chat.content_cli.bump import ContentBumpError
 
@@ -142,11 +172,13 @@ def _bump(args: argparse.Namespace) -> int:
     data_dir = Path(args.data_dir)
     try:
         bundles = _parse_bundle_args(args.bundle or [])
+        openings = _parse_opening_args(args.opening or [])
         names = _parse_name_args(args.name or [])
         plan = plan_bump(
             data_dir,
             bundles=bundles,
             frame=args.frame,
+            openings=openings,
             names=names,
             keep_prompt_versions=args.keep_prompt_versions,
             uid_canonical=args.uid_canonical,

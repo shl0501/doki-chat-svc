@@ -168,7 +168,6 @@ def _active_pipeline(content, **kwargs) -> ChapterModelPipeline:
 def _ch1_archive() -> ChapterDialogueArchive:
     return ChapterDialogueArchive(
         schema_version=SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
-        quest_session_id="quest-r5",
         run_id="run-ch1",
         chapter_uid=ACTIVE_CH1_UID,
         resulting_stage=Stage.ACQUAINTANCE,
@@ -182,7 +181,6 @@ def _ch1_archive() -> ChapterDialogueArchive:
 def _ch2_archive() -> ChapterDialogueArchive:
     return ChapterDialogueArchive(
         schema_version=SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
-        quest_session_id="quest-r5",
         run_id="run-ch2",
         chapter_uid=ACTIVE_CH2_UID,
         resulting_stage=Stage.FLIRTING,
@@ -202,7 +200,6 @@ def _r5_context(
     return R5SplitGenerationContext(
         persona=_r5_persona(),
         relationship_profile=_relationship_profile(profile_revision),
-        prior_chapter_transcripts=prior,
         required_predecessors=(
             required_predecessors
             if required_predecessors is not None
@@ -220,7 +217,6 @@ def _active_r5_context(
     return R5SplitGenerationContext(
         persona=_active_persona(),
         relationship_profile=_active_profile(content),
-        prior_chapter_transcripts=prior,
         required_predecessors=(
             required_predecessors
             if required_predecessors is not None
@@ -711,7 +707,7 @@ def test_r5_invalid_profile_fails_before_compile_or_author_call(
     client = StubStructuredAuthorClient([])
 
     with pytest.raises(ValueError):
-        _pipeline(
+        pipeline = _pipeline(
             dialogue_client=client,
             assessor_client=StubStructuredAuthorClient([]),
             final_dialogue_client=StubStructuredAuthorClient([]),
@@ -719,10 +715,21 @@ def test_r5_invalid_profile_fails_before_compile_or_author_call(
             r5_context=R5SplitGenerationContext(
                 persona=_r5_persona(),
                 relationship_profile=profile,
-                prior_chapter_transcripts=(),
                 required_predecessors=(),
             ),
             prompt_compiler=compiler,  # type: ignore[arg-type]
+        )
+        # speech level은 생성자가, chapter 불일치는 첫 호출이 잡는다 — 어느 쪽이든
+        # 컴파일러와 provider에는 닿지 않는다는 것이 이 테스트의 주장이다.
+        pipeline.generate_dialogue(
+            persona=_r5_persona(),
+            prompt_input=DialoguePromptInput(
+                chapter_key=contract.chapter_key,
+                scene_key=contract.scene_key,
+                meeting_context=MeetingContext.ARRANGED_INTRODUCTION,
+                history=(),
+                current_user_message="공연도 자주 보세요?",
+            ),
         )
 
     assert compiler.called is False
@@ -801,20 +808,20 @@ def test_r5_call_rejects_persona_signature_mismatch_before_compile_or_author_cal
 @pytest.mark.parametrize(
     "archive_change",
     (
+        # 선행이 계약이 요구하는 챕터가 아니다.
         {"chapter_uid": ACTIVE_CH3_UID},
-        {"run_id": "different-run"},
-        {"quest_session_id": "different-quest"},
-        {
-            "messages": (
-                ChatMessage(ChatRole.USER, "내용이 다른 과거 사용자 발화"),
-                ChatMessage(ChatRole.ASSISTANT, "내용이 다른 과거 캐릭터 발화"),
-            )
-        },
+        # 마지막 선행이 남긴 단계가 이 챕터의 진입 단계와 어긋난다.
+        {"resulting_stage": Stage.FLIRTING},
     ),
 )
-def test_r5_call_rejects_archive_identity_or_content_mismatch_before_compile(
+def test_r5_call_rejects_lineage_violations_before_compile_or_author_call(
     archive_change: dict[str, object],
 ) -> None:
+    """파이프라인은 특정 전사를 pin하지 않는다 — 계보가 계약과 맞는지만 본다.
+
+    run id나 대사 내용이 달라도 그 자체로는 거절 사유가 아니다. 그건 콘텐츠 버전이
+    아니라 사용자별 상태이고, 파이프라인이 그것을 들고 있으면 캐시가 사용자별로 갈린다.
+    """
     content = _ACTIVE_CH2_CONTENT
     contract = content.contract
     archive = _ch1_archive()
@@ -847,22 +854,32 @@ def test_r5_call_rejects_archive_identity_or_content_mismatch_before_compile(
     assert client.requests == []
 
 
-def test_r5_ch3_context_rejects_reordered_archives_before_compile_or_author_call() -> None:
+def test_r5_ch3_call_rejects_reordered_archives_before_compile_or_author_call() -> None:
     content = _ACTIVE_CH3_CONTENT
+    contract = content.contract
     compiler = NeverCompilePromptCompiler()
     client = StubStructuredAuthorClient([])
+    context = _active_r5_context(content, prior=(_ch1_archive(), _ch2_archive()))
+    pipeline = _active_pipeline(
+        content,
+        dialogue_client=client,
+        assessor_client=StubStructuredAuthorClient([]),
+        final_dialogue_client=StubStructuredAuthorClient([]),
+        r5_context=context,
+        prompt_compiler=compiler,  # type: ignore[arg-type]
+    )
 
     with pytest.raises(ValueError, match="archive"):
-        _active_pipeline(
-            content,
-            dialogue_client=client,
-            assessor_client=StubStructuredAuthorClient([]),
-            final_dialogue_client=StubStructuredAuthorClient([]),
-            r5_context=_active_r5_context(
-                content,
-                prior=(_ch2_archive(), _ch1_archive()),
+        pipeline.generate_dialogue(
+            persona=context.persona,
+            prompt_input=DialoguePromptInput(
+                chapter_key=contract.chapter_key,
+                scene_key=contract.scene_key,
+                meeting_context=None,
+                history=(),
+                current_user_message="공연이 기대돼요.",
+                prior_chapter_transcripts=(_ch2_archive(), _ch1_archive()),
             ),
-            prompt_compiler=compiler,  # type: ignore[arg-type]
         )
 
     assert compiler.called is False

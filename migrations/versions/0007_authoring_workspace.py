@@ -1,7 +1,7 @@
 """Add the Admin character-authoring workspace and evidence lineage.
 
-Revision ID: 0004_authoring_workspace
-Revises: 0003_ordered_terminal_delivery
+Revision ID: 0007_authoring_workspace
+Revises: 0006_drop_quest_playthroughs
 Create Date: 2026-09-05
 """
 
@@ -11,8 +11,8 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision = "0004_authoring_workspace"
-down_revision = "0003_ordered_terminal_delivery"
+revision = "0007_authoring_workspace"
+down_revision = "0006_drop_quest_playthroughs"
 branch_labels = None
 depends_on = None
 

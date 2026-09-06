@@ -37,7 +37,9 @@ def _check(settings: RuntimeSettings) -> int:
     engine: sa.Engine | None = None
     try:
         engine = build_postgres_engine(settings, role="runtime")
-        check_worker_dependencies(engine)
+        # 이 워커는 outbox를 api-svc로 밀 뿐 프로바이더를 호출하지 않는다
+        # (validate_terminal_delivery와 같은 경계) — 자격 유무로 배포를 막지 않는다.
+        check_worker_dependencies(engine, require_provider_credentials=False)
         return 0
     except (CommandError, RuntimeError, sa.exc.SQLAlchemyError) as exc:
         print(str(exc), file=sys.stderr)

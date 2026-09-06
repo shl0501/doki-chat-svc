@@ -8,7 +8,6 @@ from fastapi.testclient import TestClient
 from relationship_quest_chat.adapters.http import app as app_module
 from relationship_quest_chat.application.errors import (
     BadRequest,
-    PlaythroughNotFound,
     RunNotFound,
 )
 from relationship_quest_chat.ports.chapter_run_repository import (
@@ -167,30 +166,6 @@ def test_persisted_run_is_hidden_from_another_user_after_restart(repository) -> 
     assert restarted.get(run_id, user_id="owner-a")["runId"] == run_id
 
 
-def test_playthrough_history_and_runs_are_owner_scoped(repository) -> None:
-    store = _store(repository)
-    own = store.create(
-        character_uid=ACTIVE_CHARACTER_UID,
-        chapter_uid=ACTIVE_CH1_UID,
-        user_id="owner-a",
-    )
-    store.create(
-        character_uid=ACTIVE_CHARACTER_UID,
-        chapter_uid=ACTIVE_CH1_UID,
-        user_id="owner-b",
-    )
-
-    history = store.playthrough_history(user_id="owner-a")
-    assert [item["latestRunId"] for item in history["items"]] == [own["runId"]]
-    playthrough_id = history["items"][0]["playthroughId"]
-    assert [
-        run["runId"]
-        for run in store.playthrough_runs(playthrough_id, user_id="owner-a")["runs"]
-    ] == [own["runId"]]
-    with pytest.raises(PlaythroughNotFound):
-        store.playthrough_runs(playthrough_id, user_id="owner-b")
-
-
 def test_other_users_message_is_hidden_and_enqueues_nothing(repository) -> None:
     store = _store(repository)
     run_id = store.create(
@@ -320,7 +295,9 @@ def test_production_auth_requires_gateway_identity(monkeypatch) -> None:
     monkeypatch.setenv("RQC_ENV", "production")
     monkeypatch.delenv("RQC_AUTH_MODE", raising=False)
 
-    response = TestClient(app_module.app).get("/v1/me/playthroughs")
+    response = TestClient(app_module.app).get(
+        f"/v1/me/characters/{ACTIVE_CHARACTER_UID}/journey"
+    )
 
     assert response.status_code == 401
     assert response.json()["detail"]["error"]["code"] == "AUTHENTICATION_REQUIRED"

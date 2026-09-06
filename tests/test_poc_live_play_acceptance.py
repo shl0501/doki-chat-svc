@@ -429,7 +429,8 @@ def test_three_chapter_offline_chain_with_real_split_pipeline() -> None:
     assert ch1_dto["settlement"]["metrics"]["positiveMeaningfulTurns"] >= 4
     assert len(ch1_dto["settlement"]["metrics"]["distinctPositiveReasons"]) >= 2
     assert ch1_dto["settlement"]["metrics"]["prerequisiteSatisfied"] is True
-    assert ch1_dto["unlockedChapterUid"] == str(_HAN_CH2)
+    # 엔진은 다음 챕터를 지목하지 않는다(api-svc ADR-0017).
+    assert ch1_dto["unlockedChapterUid"] is None
     assert ch1_dto["characterDialogue"] == "좋아요. 작품이랑 일정은 같이 정해요."
     ch1_run_id = ch1_dto["runId"]
     ch1_rec = store._runs[ch1_run_id]
@@ -451,7 +452,8 @@ def test_three_chapter_offline_chain_with_real_split_pipeline() -> None:
     assert ch2_dto["settlement"]["requiredCharacterAct"] == "ACCEPT"
     assert ch2_dto["settlement"]["targetStage"] == "FLIRTING"
     assert ch2_dto["settlement"]["metrics"]["prerequisiteSatisfied"] is True
-    assert ch2_dto["unlockedChapterUid"] == str(_HAN_CH3)
+    # 엔진은 다음 챕터를 지목하지 않는다(api-svc ADR-0017).
+    assert ch2_dto["unlockedChapterUid"] is None
     assert ch2_dto["characterDialogue"] == "저도 그래요. 앞으로 더 자주 봐요."
     assert ch2_dto["debug"]["carryover"] == {
         "fromRunId": ch1_run_id,
@@ -502,11 +504,15 @@ def test_three_chapter_offline_chain_with_real_split_pipeline() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Scenario 5a: a memoryless ch2 PASS run is ineligible for ch3 carryover.
+# Scenario 5a: 조상을 지정하지 않고 연 ch2 도 ch1 을 이어받으므로 ch3 의 조상이 된다.
+#
+# 회차가 사라지기 전에는 "기억 없는 ch2 PASS"가 만들어질 수 있었고 그 run 은 ch3 에
+# 이어붙일 수 없었다. 이제 `create` 가 조상 없는 재시도에서도 소유자의 PASS 전사를 다시
+# 모으므로(ADR-0017 4단계) 그런 run 자체가 생기지 않는다 — 반대 명제를 고정한다.
 # ---------------------------------------------------------------------------
 
 
-def test_memoryless_ch2_pass_is_ineligible_for_ch3_carryover() -> None:
+def test_ch2_opened_without_carryover_still_becomes_a_ch3_ancestor() -> None:
     factory, _clients = _factory(
         dialogue_payloads=_ch2_pass_dialogue_payloads(),
         assess_payloads=_ch2_pass_assess_payloads(),
@@ -514,7 +520,7 @@ def test_memoryless_ch2_pass_is_ineligible_for_ch3_carryover() -> None:
     )
     store = _acceptance_store(factory)
 
-    # Unlocked via a bookkeeping ch1 PASS, but this run attaches no memory.
+    # 시드가 저장소에 진짜 ch1 PASS 를 남기고, ch2 는 조상 인자 없이도 그것을 이어받는다.
     seed_chapter_unlock(store, _HAN, _HAN_CH2)
     run = store.create(character_uid=_HAN, chapter_uid=_HAN_CH2)
     for message in _CH2_MESSAGES:
@@ -524,11 +530,11 @@ def test_memoryless_ch2_pass_is_ineligible_for_ch3_carryover() -> None:
     ch2_run_id = final["runId"]
 
     ch3_options = store.carryover_options(_HAN, _HAN_CH3)
-    ineligible = {entry["runId"]: entry["reason"] for entry in ch3_options["ineligible"]}
-    assert ch2_run_id in ineligible
-    reason = ineligible[ch2_run_id]
-    assert reason
-    assert "predecessors" in reason
+    eligible = {entry["runId"] for entry in ch3_options["options"]}
+    assert ch2_run_id in eligible
+    assert [
+        archive.chapter_uid for archive in store._runs[ch2_run_id].prior_archives
+    ] == [_HAN_CH1]
 
 
 # ---------------------------------------------------------------------------

@@ -149,7 +149,6 @@ def test_r5_candidate_stub_dry_run_uses_pinned_raw_context_for_all_three_calls(
         r5_context=R5SplitGenerationContext(
             persona=_persona(),
             relationship_profile=profile,
-            prior_chapter_transcripts=context.prior_archives,
             required_predecessors=tuple(
                 archive.chapter_uid for archive in context.prior_archives
             ),

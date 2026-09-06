@@ -12,12 +12,9 @@ from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRol
 from relationship_quest_chat.domain.relationship.models import Stage
 
 
-def make_pass_archive(
-    chapter_uid: UUID, resulting_stage: Stage, quest_session_id: str = "quest_test"
-) -> ChapterDialogueArchive:
+def make_pass_archive(chapter_uid: UUID, resulting_stage: Stage) -> ChapterDialogueArchive:
     return ChapterDialogueArchive(
         schema_version=SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
-        quest_session_id=quest_session_id,
         run_id=f"run_{chapter_uid.hex}",
         chapter_uid=chapter_uid,
         resulting_stage=resulting_stage,

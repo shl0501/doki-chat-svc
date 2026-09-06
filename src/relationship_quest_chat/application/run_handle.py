@@ -13,7 +13,6 @@ from relationship_quest_chat.application.pipeline_cache import LruCache
 from relationship_quest_chat.application.run_support import (
     DEFAULT_LOCAL_USER_ID,
     RunRecord,
-    archive_digest,
     axes,
     lineage_chain,
 )
@@ -37,7 +36,6 @@ class AppContext:
     runs: dict[str, RunRecord]
     final_barrier_timeout_seconds: float
     include_debug: bool
-    generated_session_opening_enabled: bool
     pipelines: LruCache[tuple[Any, ...], ChapterModelPipeline] = field(
         default_factory=LruCache
     )
@@ -76,10 +74,6 @@ class RunHandle:
     @property
     def _include_debug(self) -> bool:
         return self._ctx.include_debug
-
-    @property
-    def _generated_session_opening_enabled(self) -> bool:
-        return self._ctx.generated_session_opening_enabled
 
     @property
     def _pipelines(self) -> LruCache[tuple[Any, ...], ChapterModelPipeline]:
@@ -122,7 +116,7 @@ class RunHandle:
         rec.state_version = persisted.state_version
         if rec.pass_archive is None:
             rec.pass_archive = lineage_archive_of(
-                persisted.snapshot, rec.quest_session_id, chapter_uid=rec.chapter_uid
+                persisted.snapshot, chapter_uid=rec.chapter_uid
             )
         return rec
 
@@ -149,11 +143,9 @@ class RunHandle:
             character_uid=persisted.character_uid,
             chapter_uid=persisted.chapter_uid,
             chapter_key=chapter.definition.chapter_key,
-            quest_session_id=persisted.quest_session_id,
             snapshot=persisted.snapshot,
             pipeline=self.pipeline_for(
                 content=content,
-                prior_archives=prior_archives,
                 background=persisted.background,
             ),
             persona=content.character.persona,
@@ -168,7 +160,6 @@ class RunHandle:
             prior_archives=prior_archives,
             pass_archive=lineage_archive_of(
                 persisted.snapshot,
-                persisted.quest_session_id,
                 chapter_uid=persisted.chapter_uid,
             ),
             carryover_from_run_id=persisted.carryover_from_run_id,
@@ -193,14 +184,12 @@ class RunHandle:
         self,
         *,
         content: RunContentBundle,
-        prior_archives: tuple[ChapterDialogueArchive, ...],
         background: str | None = None,
     ) -> ChapterModelPipeline:
         key = (
             content.ref.character_version_id,
             content.ref.chapter_version_id,
             content.ref.generation_profile_version_id,
-            tuple(archive_digest(item) for item in prior_archives),
             # 배경이 자산을 고르므로 같은 챕터라도 배경이 다르면 다른 파이프라인이다.
             background,
         )
@@ -208,7 +197,6 @@ class RunHandle:
         if pipeline is None:
             pipeline = self._pipeline_factory.make(
                 content=content,
-                prior_archives=prior_archives,
                 background=background,
             )
             self._pipelines[key] = pipeline

@@ -117,7 +117,6 @@ snapshot() {
   "${RQC_RESTORE_COMPOSE[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U rqc -d "$database" -At <<'SQL'
 SELECT 'alembic=' || version_num FROM alembic_version;
 SELECT 'release=' || release_id FROM content.content_release_head WHERE singleton = 1;
-SELECT 'playthroughs=' || count(*) FROM runtime.quest_playthroughs;
 SELECT 'runs=' || count(*) FROM runtime.chapter_runs;
 SELECT 'open_run_snapshots=' || count(*)
 FROM runtime.run_content_snapshots s
@@ -168,7 +167,7 @@ RQC_RESTORE_TARGET_ALEMBIC_HEAD="$(
 )"
 if [[ -z "$RQC_RESTORE_EXPECTED_ALEMBIC_HEAD" \
   || "$RQC_RESTORE_EXPECTED_ALEMBIC_HEAD" == *$'\n'* \
-  || "$RQC_RESTORE_EXPECTED_ALEMBIC_HEAD" != "0004_authoring_workspace" \
+  || "$RQC_RESTORE_EXPECTED_ALEMBIC_HEAD" != "0007_authoring_workspace" \
   || "$RQC_RESTORE_TARGET_ALEMBIC_HEAD" != "$RQC_RESTORE_EXPECTED_ALEMBIC_HEAD" ]]; then
   echo "restored DB is not at the image Alembic head" >&2
   exit 1

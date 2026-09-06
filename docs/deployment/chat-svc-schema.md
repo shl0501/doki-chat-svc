@@ -1,6 +1,6 @@
 # chat-svc Aggregate 스키마 운영 해설
 
-현재 Alembic baseline은 `0001_initial_schema`이고 head는 `0004_authoring_workspace`다. 이 baseline은 첫 운영 배포 전 직접 전환을
+현재 Alembic baseline은 `0001_initial_schema`이고 head는 `0007_authoring_workspace`다. 이 baseline은 첫 운영 배포 전 직접 전환을
 위한 최종 스키마이며, 과거 DB를 in-place upgrade하지 않는다. 기존 chat-svc DB는 승인된
 환경별 절차로 reset한 뒤 빈 DB에 baseline을 적용해야 한다. 이 문서의 시각 해설은
 [`chat-svc-schema.html`](chat-svc-schema.html)이며, 둘이 다르면 이 Markdown이 정본이다.
@@ -28,7 +28,7 @@ runtime 배포 순서는 **migrate → serve**다. 콘텐츠 변경은 독립 ba
 revision → validation/evidence → review → promotion 경로다.
 
 1. `alembic upgrade head`로 `0001_initial_schema` baseline부터 head
-   `0004_authoring_workspace`까지 적용한다.
+   `0007_authoring_workspace`까지 적용한다.
 2. 기존 `content_release_head`와 nonempty membership을 확인한 뒤 API와 worker를 시작한다.
 3. authoring change는 backoffice가 승인된 immutable revision에서 새 forward release를
    만들고 verify/reconcile한다. chat runtime deployment에는 writer credential/job이 없다.
@@ -66,12 +66,9 @@ pin된 Generation Profile을 계속 쓴다. runtime 환경은 profile이 지목�
 - `content.release_chapters`: release별 owner/chapter/generation profile membership
 - `content.content_release_head`: singleton current release reference
 
-목록과 membership query가 사용하는 index signature는 다음과 같다.
-
-```text
-idx_release_characters_page (release_id, display_order, character_uid) NON-UNIQUE
-idx_release_chapters_character (release_id, character_uid, number, chapter_uid) NON-UNIQUE
-```
+목록과 membership query는 release·정렬·소유자 축의 index로 답한다. 정확한 컬럼 구성은
+스키마 정의(`adapters/storage/postgres/schema.py`)와 migration 이 정본이다 — 이 문서는 그것을
+복사하지 않는다.
 
 목록은 `idx_release_characters_page`로 summary만 읽고 persona/chapter payload를 읽지 않는다.
 상세와 session lookup은 UID PK/unique membership index를 쓴다. cursor는 release ID를 포함하므로
@@ -79,32 +76,20 @@ idx_release_chapters_character (release_id, character_uid, number, chapter_uid) 
 
 ## 3. runtime 스키마와 run snapshot
 
-`runtime.run_content_snapshots`는 run마다 한 행이며 다음 FK projection을 고정한다.
+`runtime.run_content_snapshots`는 run마다 한 행이며, 그 run이 pin한 세 version ID(character,
+chapter, generation profile)를 고정한다. membership FK 두 개가 그 셋이 **같은 release** 의
+character/chapter membership에서 선택됐음을 강제한다. 새 run은 current head를 고르지만 이미
+생성된 run은 저장된 release/snapshot만 재수화한다 — worker는 current head를 다시 읽지 않는다.
 
-```text
-run_content_snapshots.character_version_id BIGINT NOT NULL
-run_content_snapshots.chapter_version_id BIGINT NOT NULL
-run_content_snapshots.generation_profile_version_id BIGINT NOT NULL
-```
-
-`fk_run_content_snapshots_character_membership`과
-`fk_run_content_snapshots_chapter_membership`은 세 version ID가 동일 release, character와 chapter
-membership에서 선택됐음을 강제한다. 새 playthrough는 current head를 선택하지만 기존 ACTIVE
-playthrough와 이미 생성된 run은 저장된 release/snapshot만 재수화한다. worker는 current head를
-다시 읽지 않는다.
-
-`chapter_runs`는 `fk_chapter_runs_playthrough`(단일 `playthrough_id` → `quest_playthroughs.id`,
-`ON DELETE RESTRICT`)로 소속만 강제한다. run과 playthrough의 `content_release_id`가 같아야
-한다는 것은 **스키마 불변식이 아니라 애플리케이션 규칙**이다 — gate 없는 FREE_CHAT run은
-옛 release로 완주한 playthrough 위에서 현재 release로 열려야 하고, 게이트 챕터의 release
-일치는 저장소 adapter(`_ensure_playthrough`)가 지킨다. baseline `0001_initial_schema`는 이 자리에
-복합 FK `fk_chapter_runs_playthrough_release`를 만들고, head `0002_free_chat`이 그것을 위 단일 FK로
-바꾼다.
+`chapter_runs`는 소유자(`user_id`, `character_uid`)를 직접 들고, 열린 run은 소유자×캐릭터당
+하나다(`uq_chapter_runs_open`). 릴리스는 **조상에서 물려받는다** — carryover 사슬의 다음 run은
+조상의 `content_release_id`로 열리고, 조상이 없는 첫 챕터와 통화는 현재 head로 연다. 예전에는
+회차(`quest_playthroughs`)가 이 축을 들었지만 회차는 제품 상태라 api-svc 것이다(ADR-0017).
 
 나머지 runtime 장부는 다음 테이블을 유지한다.
 
 ```text
-quest_playthroughs, chapter_runs, dialogue_turns, turn_assessments,
+chapter_runs, dialogue_turns, turn_assessments,
 relationship_events, topic_events, objective_events, chapter_run_aggregate,
 final_proposals, settlements, assessment_jobs, generation_jobs,
 presentation_jobs, turn_outputs, generation_events, terminal_delivery_jobs
@@ -113,16 +98,12 @@ presentation_jobs, turn_outputs, generation_events, terminal_delivery_jobs
 `presentation_jobs`와 `turn_outputs`는 이번 릴리스 코드가 더 이상 읽고 쓰지 않는다. 테이블은
 스키마에 남겨 한 릴리스를 유지한 뒤, 다음 릴리스에서 별도 migration으로 drop한다.
 
-UID와 playthrough index signature는 다음과 같다.
-
-```text
-quest_playthroughs.character_uid UUID NOT NULL
-chapter_runs.chapter_uid UUID NOT NULL
-idx_quest_playthroughs_user_character (user_id, character_uid, status) NON-UNIQUE
-uq_quest_playthroughs_active (user_id, character_uid) UNIQUE WHERE status = 'ACTIVE'
-```
-
 ## 4. 제거된 runtime 구조
+
+**회차(`quest_playthroughs`)**. 회차는 제품 상태라 api-svc가 갖는다(ADR-0017). 엔진에 남는
+계보 축은 run과 `carryover_from_run_id` 사슬뿐이다. 먼저 expand 단계가 `chapter_runs.playthrough_id`의 쓰기 의무(NOT NULL·FK·index)를 풀었고,
+head `0006_drop_quest_playthroughs`가 컬럼과 표를 지웠다. 한 번에 지우면 마이그레이션
+직후~태스크 교체 전 창에서 옛 태스크의 INSERT가 깨지기 때문에 두 단계로 나눴다.
 
 새 baseline은 범용 content registry/pointer/release-document table이나 역할별 lookup table을
 만들지 않는다. dual read/write, JSON fallback, 과거 run 변환과 archive migration도 없다.
@@ -130,7 +111,7 @@ Git 이력과 역사 설계 문서는 당시 결정을 보존하지만 현재 �
 
 ## 5. 백업·복원과 전환
 
-restore smoke는 source와 restored DB가 모두 image head(`0004_authoring_workspace`, baseline `0001_initial_schema`)인지, Aggregate head가 있는지,
+restore smoke는 source와 restored DB가 모두 image head(`0007_authoring_workspace`, baseline `0001_initial_schema`)인지, Aggregate head가 있는지,
 open run마다 snapshot이 있는지, snapshot membership FK가 모두 해소되는지를 비교한다. reset은 이
 smoke의 실행 내용이 아니며, 실제 개발·스테이징 reset, 최초 Aggregate publish, 배포와 end-to-end
 smoke는 대상 환경과 별도 승인이 필요한 후속 운영 작업이다.

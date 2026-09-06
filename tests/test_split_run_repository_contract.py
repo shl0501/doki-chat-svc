@@ -35,7 +35,6 @@ from relationship_quest_chat.domain.chapter.transcript import (
 from relationship_quest_chat.domain.content.aggregates import GenerationModelConfigSelection
 from relationship_quest_chat.domain.relationship.models import RelationshipAxis
 from relationship_quest_chat.ports.chapter_run_repository import (
-    ActivePlaythroughExists,
     ChapterRepositoryError,
     ConcurrentRunUpdate,
     ConflictingAssessment,
@@ -157,10 +156,8 @@ def _new_run(
     run_id: str,
     *,
     user_id: str = "user_alice",
-    quest_session_id: str | None = None,
     character_uid: UUID = CHARACTER_UID,
     chapter_uid: UUID = CHAPTER_UID,
-    new_quest_session: bool = True,
     meeting_context: str | None = "BLIND_DATE",
     carryover_from_run_id: str | None = None,
     voice_set: str | None = "1-ai",
@@ -172,8 +169,6 @@ def _new_run(
     return NewRun(
         run_id=run_id,
         user_id=user_id,
-        quest_session_id=quest_session_id or f"quest_{run_id}",
-        new_quest_session=new_quest_session,
         character_uid=character_uid,
         chapter_uid=chapter_uid,
         meeting_context=meeting_context,
@@ -471,12 +466,7 @@ def test_list_runs_includes_finished_runs(repository) -> None:
 
     snapshot = SCENARIOS["completed_pass"]()
     repository.create_run(_new_run(snapshot.run_id), initial_snapshot=snapshot)
-    _created(
-        repository,
-        "run_list00004",
-        quest_session_id=f"quest_{snapshot.run_id}",
-        new_quest_session=False,
-    )
+    _created(repository, "run_list00004")
 
     runs = repository.list_runs(user_id="user_alice", character_uid=CHARACTER_UID)
     assert {run.run_id for run in runs} == {snapshot.run_id, "run_list00004"}
@@ -488,15 +478,12 @@ def test_list_runs_includes_finished_runs(repository) -> None:
 
 def test_a_second_open_run_in_the_same_session_is_rejected(repository) -> None:
     runtime, snapshot, version = _created(repository, "run_open00001")
-    session_id = "quest_run_open00001"
 
     _, second = _start("run_open00002", "FIRST_MEETING_CAFE")
     with pytest.raises(OpenRunExists):
         repository.create_run(
             _new_run(
                 "run_open00002",
-                quest_session_id=session_id,
-                new_quest_session=False,
             ),
             initial_snapshot=second,
         )
@@ -523,8 +510,6 @@ def test_a_resolving_run_also_blocks_a_new_run_in_the_session(repository) -> Non
         repository.create_run(
             _new_run(
                 "run_open00004",
-                quest_session_id=f"quest_{run_id}",
-                new_quest_session=False,
             ),
             initial_snapshot=second,
         )
@@ -540,7 +525,7 @@ def test_a_resolving_run_also_blocks_a_new_run_in_the_session(repository) -> Non
 def test_a_new_run_is_allowed_once_the_previous_one_completes(repository) -> None:
     completed = SCENARIOS["completed_pass"]()
     repository.create_run(
-        _new_run(completed.run_id, quest_session_id="quest_reuse01"),
+        _new_run(completed.run_id),
         initial_snapshot=completed,
     )
 
@@ -548,8 +533,6 @@ def test_a_new_run_is_allowed_once_the_previous_one_completes(repository) -> Non
     repository.create_run(
         _new_run(
             "run_reuse00001",
-            quest_session_id="quest_reuse01",
-            new_quest_session=False,
             chapter_uid=SECOND_CHAPTER_UID,
             meeting_context=None,
             carryover_from_run_id=completed.run_id,
@@ -562,25 +545,12 @@ def test_a_new_run_is_allowed_once_the_previous_one_completes(repository) -> Non
     assert persisted.snapshot == follow_up
 
 
-def test_a_run_cannot_join_a_quest_session_that_does_not_exist(repository) -> None:
-    _, snapshot = _start("run_nosess0001", "FIRST_MEETING_CAFE")
-    with pytest.raises(ChapterRepositoryError):
-        repository.create_run(
-            _new_run(
-                "run_nosess0001",
-                quest_session_id="quest_unknown",
-                new_quest_session=False,
-            ),
-            initial_snapshot=snapshot,
-        )
-
-
 def test_duplicate_run_ids_are_rejected(repository) -> None:
     _created(repository, "run_dupe00001")
     _, other = _start("run_dupe00001", "FIRST_MEETING_CAFE")
     with pytest.raises(ChapterRepositoryError):
         repository.create_run(
-            _new_run("run_dupe00001", quest_session_id="quest_other01"),
+            _new_run("run_dupe00001"),
             initial_snapshot=other,
         )
 
@@ -634,111 +604,6 @@ def test_full_lifecycle_is_persisted_at_every_step(repository) -> None:
     assert persisted.snapshot.status is ChapterStatus.COMPLETED
     assert len(persisted.snapshot.objective_ledger.records) == 2
     assert persisted.snapshot.evidence_ledger.digest == snapshot.evidence_ledger.digest
-
-
-def test_only_one_active_playthrough_exists_per_user_and_character(repository) -> None:
-    _created(repository, "run_canonical01")
-
-    with pytest.raises(ActivePlaythroughExists):
-        _created(repository, "run_canonical02")
-
-    active = repository.find_active_playthrough(
-        user_id="user_alice", character_uid=CHARACTER_UID
-    )
-    assert active is not None
-    assert active.playthrough_id == "quest_run_canonical01"
-    assert active.character_uid == CHARACTER_UID
-    assert active.latest_chapter_uid == CHAPTER_UID
-    assert active.completed_at is None
-
-
-def test_in_memory_indexes_active_playthrough_by_owner_and_character_uid() -> None:
-    from relationship_quest_chat.adapters.storage.in_memory import (
-        InMemoryChapterRunRepository,
-    )
-
-    repository = InMemoryChapterRunRepository()
-    _created(repository, "run_indexed0001")
-
-    assert repository._active_playthrough_by_owner_character == {
-        ("user_alice", CHARACTER_UID): "quest_run_indexed0001"
-    }
-
-
-def test_active_playthroughs_are_separate_for_different_character_uids(repository) -> None:
-    _created(repository, "run_charuid001")
-    _created(
-        repository,
-        "run_charuid002",
-        character_uid=OTHER_CHARACTER_UID,
-        chapter_uid=OTHER_CHAPTER_UID,
-    )
-
-    first = repository.find_active_playthrough(
-        user_id="user_alice", character_uid=CHARACTER_UID
-    )
-    other = repository.find_active_playthrough(
-        user_id="user_alice", character_uid=OTHER_CHARACTER_UID
-    )
-
-    assert first is not None
-    assert first.playthrough_id == "quest_run_charuid001"
-    assert other is not None
-    assert other.playthrough_id == "quest_run_charuid002"
-
-
-def test_pass_completion_can_atomically_complete_the_playthrough(repository) -> None:
-    run_id = "run_journeydone"
-    runtime, snapshot, version = _play_ready_turns(repository, run_id)
-    before = snapshot
-    snapshot = runtime.begin_final_proposal(
-        before,
-        user_message="그럼 다음에 저랑 뮤지컬 같이 보러 가실래요?",
-        evidence="뮤지컬 같이 보러 가실래요",
-    )
-    version = repository.begin_final(
-        run_id, expected_state_version=version, before=before, after=snapshot
-    )
-    before = snapshot
-    snapshot = runtime.settle(before)
-    assert snapshot.settlement is not None
-    assert snapshot.settlement.outcome is ChapterOutcome.PASS
-    version = repository.record_settlement(
-        run_id, expected_state_version=version, before=before, after=snapshot
-    )
-    before = snapshot
-    snapshot = runtime.complete(before, final_character_dialogue="좋아요. 같이 가요.")
-
-    repository.record_completion(
-        run_id,
-        expected_state_version=version,
-        before=before,
-        after=snapshot,
-        complete_playthrough=True,
-    )
-
-    assert repository.find_active_playthrough(
-        user_id="user_alice", character_uid=CHARACTER_UID
-    ) is None
-    completed = repository.find_latest_completed_playthrough(
-        user_id="user_alice", character_uid=CHARACTER_UID
-    )
-    assert completed is not None
-    assert completed.playthrough_id == f"quest_{run_id}"
-    assert completed.character_uid == CHARACTER_UID
-    assert completed.latest_chapter_uid == CHAPTER_UID
-    assert completed.status == "COMPLETED"
-    assert completed.completed_at is not None
-    persisted = repository.load_run(run_id)
-    assert persisted.started_at is not None
-    assert persisted.completed_at is not None
-
-    _created(repository, "run_journeynew")
-    replacement = repository.find_active_playthrough(
-        user_id="user_alice", character_uid=CHARACTER_UID
-    )
-    assert replacement is not None
-    assert replacement.playthrough_id == "quest_run_journeynew"
 
 
 def test_settlement_only_completion_survives_a_repository_restart(repository) -> None:
@@ -805,31 +670,21 @@ def test_settlement_only_completion_survives_a_repository_restart(repository) ->
 
     archive = build_successful_chapter_archive(
         persisted.snapshot,
-        f"quest_{run_id}",
         chapter_uid=persisted.chapter_uid,
     )
     assert len(archive.messages) == turn_limit * 2
 
 
-def test_completed_run_can_be_retried_in_the_same_active_playthrough(repository) -> None:
+def test_a_completed_run_does_not_block_a_retry_for_the_same_owner(repository) -> None:
+    """열린 run 이 없으면 같은 소유자×캐릭터로 다시 열 수 있다 — 회차 개념은 없다."""
+
     completed = SCENARIOS["no_proposal_fail"]()
-    playthrough_id = f"quest_{completed.run_id}"
     repository.create_run(_new_run(completed.run_id), initial_snapshot=completed)
 
-    _created(
-        repository,
-        "run_retry0001",
-        quest_session_id=playthrough_id,
-        new_quest_session=False,
-        carryover_from_run_id=None,
-    )
+    _created(repository, "run_retry0001", carryover_from_run_id=None)
 
-    active = repository.find_active_playthrough(
-        user_id="user_alice", character_uid=CHARACTER_UID
-    )
-    assert active is not None
-    assert active.playthrough_id == playthrough_id
-    assert active.run_count == 2
+    runs = repository.list_runs(user_id="user_alice", character_uid=CHARACTER_UID)
+    assert {run.run_id for run in runs} == {completed.run_id, "run_retry0001"}
 
 
 def test_commit_turn_with_a_stale_state_version_changes_nothing(repository) -> None:

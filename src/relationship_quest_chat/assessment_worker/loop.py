@@ -58,6 +58,7 @@ from relationship_quest_chat.application.chapter_runtime import (
 )
 from relationship_quest_chat.application.errors import ContentReleaseInvalid
 from relationship_quest_chat.application.pipeline import PipelineFactory
+from relationship_quest_chat.application.pipeline_cache import LruCache
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
 from relationship_quest_chat.domain.chapter.models import MeetingContext
 from relationship_quest_chat.domain.chapter.transcript import ChapterDialogueArchive
@@ -145,7 +146,7 @@ class AssessmentWorker:
         self._config = config
         self._clock = clock
         self._runtime = ChapterRuntime()
-        self._pipelines: dict[tuple[object, ...], ChapterModelPipeline] = {}
+        self._pipelines: LruCache[tuple[object, ...], ChapterModelPipeline] = LruCache()
         self._last_stats_log = 0.0
         self._last_heartbeat = 0.0
         self._heartbeat_state_lock = threading.Lock()
@@ -449,7 +450,6 @@ class AssessmentWorker:
                 raise ChapterRepositoryError("run content contract differs from snapshot")
         except ChapterRepositoryError as exc:
             raise ContentReleaseInvalid("pinned run content is invalid") from exc
-        # 계보는 한 번만 걷는다 — prompt input과 파이프라인 키가 같은 아카이브를 쓴다.
         prior_archives = self._prior_archives(persisted)
         prompt_input = build_assessment_prompt_input(
             persisted.snapshot,
@@ -462,7 +462,7 @@ class AssessmentWorker:
             prior_archives=prior_archives,
         )
         try:
-            pipeline = self._pipeline_for(persisted, prior_archives)
+            pipeline = self._pipeline_for(persisted)
         except (KeyError, TypeError, ValueError) as exc:
             raise ContentReleaseInvalid("pinned run content is invalid") from exc
         persona = persisted.content.character.persona
@@ -569,13 +569,12 @@ class AssessmentWorker:
 
     # -- 재수화 -----------------------------------------------------------
 
-    def _pipeline_for(
-        self, persisted: PersistedRun, archives: tuple[ChapterDialogueArchive, ...]
-    ) -> ChapterModelPipeline:
-        """`(persona, profile, 자산, chapter, 계보)`revision당 파이프라인 하나 — store의
+    def _pipeline_for(self, persisted: PersistedRun) -> ChapterModelPipeline:
+        """`(persona, profile, 자산, chapter)` revision과 배경당 파이프라인 하나 — store의
         캐시와 같은 pin 규약이다.
 
-        살아 있는 provider 클라이언트는 저장 대상이 아니라 재구성 대상이다.
+        계보는 키가 아니다: 아카이브 digest는 사용자마다 달라 키에 넣으면 캐시가 사용자별로
+        갈린다. 살아 있는 provider 클라이언트는 저장 대상이 아니라 재구성 대상이다.
         """
 
         content = persisted.content
@@ -584,13 +583,13 @@ class AssessmentWorker:
             ref.character_version_id,
             ref.chapter_version_id,
             ref.generation_profile_version_id,
-            tuple(archive.digest for archive in archives),
+            persisted.background,
         )
         pipeline = self._pipelines.get(key)
         if pipeline is None:
             pipeline = self._pipeline_factory.make(
                 content=content,
-                prior_archives=archives,
+                background=persisted.background,
             )
             self._pipelines[key] = pipeline
         return pipeline
