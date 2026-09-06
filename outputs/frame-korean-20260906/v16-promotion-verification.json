@@ -1,0 +1,12 @@
+{
+  "baselineFrame": "split-frame-r5-v14",
+  "candidateFrame": "split-frame-r5-v16",
+  "existingFilesCompared": 877,
+  "changedExistingFiles": [
+    "pointers/content-pointers-v1.json"
+  ],
+  "newDefinitions": 92,
+  "candidateSha256": "2edcda6eb503137a417ec75965e0e29bf151e71e485ded1f7bf2074ae11db36d",
+  "personasProfilesModelsUnchanged": true,
+  "instructionFieldsChangedFromV15": 3
+}

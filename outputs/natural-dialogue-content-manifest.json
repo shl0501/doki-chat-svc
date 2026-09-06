@@ -2,7 +2,7 @@
   "schemaVersion": "natural-dialogue-content-manifest-v1",
   "createdDate": "2026-09-05",
   "branch": "codex/rp-natural-dialogue",
-  "frameRevision": "split-frame-r5-v14",
+  "frameRevision": "split-frame-r5-v15",
   "writerRegister": "v3",
   "characters": [
     {
@@ -39,13 +39,13 @@
         ]
       },
       "new": {
-        "questRevision": "lee-seoyeon-quest-v14",
+        "questRevision": "lee-seoyeon-quest-v17",
         "personaRevision": "lee-seoyeon-r9",
         "chapterRevisions": [
-          "lee-seoyeon-first-meeting-cafe-v11",
-          "lee-seoyeon-first-date-exhibition-v11",
-          "lee-seoyeon-some-date-yajang-v11",
-          "lee-seoyeon-video-call-v3"
+          "lee-seoyeon-first-meeting-cafe-v14",
+          "lee-seoyeon-first-date-exhibition-v14",
+          "lee-seoyeon-some-date-yajang-v14",
+          "lee-seoyeon-video-call-v6"
         ],
         "profileRevisions": [
           "lee-seoyeon-first-meeting-cafe-r4",
@@ -54,10 +54,10 @@
           "lee-seoyeon-video-call-r2"
         ],
         "bundleRevisions": [
-          "lee-seoyeon-first-meeting-cafe-r8",
-          "lee-seoyeon-first-date-exhibition-r8",
-          "lee-seoyeon-some-date-yajang-r8",
-          "lee-seoyeon-video-call-r3"
+          "lee-seoyeon-first-meeting-cafe-r11",
+          "lee-seoyeon-first-date-exhibition-r11",
+          "lee-seoyeon-some-date-yajang-r11",
+          "lee-seoyeon-video-call-r6"
         ],
         "chapterAssetRevisions": [
           "lee-seoyeon-first-date-exhibition-context-r3",
@@ -103,13 +103,13 @@
         ]
       },
       "new": {
-        "questRevision": "lee-haeun-quest-v15",
+        "questRevision": "lee-haeun-quest-v18",
         "personaRevision": "lee-haeun-r5",
         "chapterRevisions": [
-          "lee-haeun-reunion-cafe-v12",
-          "lee-haeun-date-bookstore-v11",
-          "lee-haeun-date-home-v11",
-          "lee-haeun-video-call-v3"
+          "lee-haeun-reunion-cafe-v15",
+          "lee-haeun-date-bookstore-v14",
+          "lee-haeun-date-home-v14",
+          "lee-haeun-video-call-v6"
         ],
         "profileRevisions": [
           "lee-haeun-reunion-cafe-r4",
@@ -118,10 +118,10 @@
           "lee-haeun-video-call-r2"
         ],
         "bundleRevisions": [
-          "lee-haeun-reunion-cafe-r9",
-          "lee-haeun-date-bookstore-r8",
-          "lee-haeun-date-home-r8",
-          "lee-haeun-video-call-r3"
+          "lee-haeun-reunion-cafe-r12",
+          "lee-haeun-date-bookstore-r11",
+          "lee-haeun-date-home-r11",
+          "lee-haeun-video-call-r6"
         ],
         "chapterAssetRevisions": [
           "lee-haeun-date-bookstore-context-r3",
@@ -167,13 +167,13 @@
         ]
       },
       "new": {
-        "questRevision": "han-somin-quest-v15",
+        "questRevision": "han-somin-quest-v18",
         "personaRevision": "han-somin-r5",
         "chapterRevisions": [
-          "han-somin-first-meeting-cafe-v12",
-          "han-somin-date-park-v11",
-          "han-somin-date-rehearsal-room-v11",
-          "han-somin-video-call-v3"
+          "han-somin-first-meeting-cafe-v15",
+          "han-somin-date-park-v14",
+          "han-somin-date-rehearsal-room-v14",
+          "han-somin-video-call-v6"
         ],
         "profileRevisions": [
           "han-somin-first-meeting-cafe-r4",
@@ -182,10 +182,10 @@
           "han-somin-video-call-r2"
         ],
         "bundleRevisions": [
-          "han-somin-first-meeting-cafe-r9",
-          "han-somin-date-park-r8",
-          "han-somin-date-rehearsal-room-r8",
-          "han-somin-video-call-r3"
+          "han-somin-first-meeting-cafe-r12",
+          "han-somin-date-park-r11",
+          "han-somin-date-rehearsal-room-r11",
+          "han-somin-video-call-r6"
         ],
         "chapterAssetRevisions": [
           "han-somin-date-park-context-r3",
@@ -231,13 +231,13 @@
         ]
       },
       "new": {
-        "questRevision": "park-sera-quest-v18",
+        "questRevision": "park-sera-quest-v21",
         "personaRevision": "park-sera-r7",
         "chapterRevisions": [
-          "park-sera-first-meeting-club-v14",
-          "park-sera-date-hotel-cafe-v14",
-          "park-sera-date-hotel-lounge-v14",
-          "park-sera-video-call-v3"
+          "park-sera-first-meeting-club-v17",
+          "park-sera-date-hotel-cafe-v17",
+          "park-sera-date-hotel-lounge-v17",
+          "park-sera-video-call-v6"
         ],
         "profileRevisions": [
           "park-sera-first-meeting-club-r6",
@@ -246,10 +246,10 @@
           "park-sera-video-call-r2"
         ],
         "bundleRevisions": [
-          "park-sera-first-meeting-club-r11",
-          "park-sera-date-hotel-cafe-r11",
-          "park-sera-date-hotel-lounge-r11",
-          "park-sera-video-call-r3"
+          "park-sera-first-meeting-club-r14",
+          "park-sera-date-hotel-cafe-r14",
+          "park-sera-date-hotel-lounge-r14",
+          "park-sera-video-call-r6"
         ],
         "chapterAssetRevisions": [
           "park-sera-date-hotel-cafe-context-r5",
@@ -295,13 +295,13 @@
         ]
       },
       "new": {
-        "questRevision": "seo-jian-quest-v15",
+        "questRevision": "seo-jian-quest-v18",
         "personaRevision": "seo-jian-r6",
         "chapterRevisions": [
-          "seo-jian-study-library-v12",
-          "seo-jian-walk-campus-street-v12",
-          "seo-jian-date-walk-home-v12",
-          "seo-jian-video-call-v3"
+          "seo-jian-study-library-v15",
+          "seo-jian-walk-campus-street-v15",
+          "seo-jian-date-walk-home-v15",
+          "seo-jian-video-call-v6"
         ],
         "profileRevisions": [
           "seo-jian-study-library-r4",
@@ -310,10 +310,10 @@
           "seo-jian-video-call-r2"
         ],
         "bundleRevisions": [
-          "seo-jian-study-library-r9",
-          "seo-jian-walk-campus-street-r9",
-          "seo-jian-date-walk-home-r9",
-          "seo-jian-video-call-r3"
+          "seo-jian-study-library-r12",
+          "seo-jian-walk-campus-street-r12",
+          "seo-jian-date-walk-home-r12",
+          "seo-jian-video-call-r6"
         ],
         "chapterAssetRevisions": [
           "seo-jian-date-walk-home-context-r3",
@@ -328,7 +328,7 @@
   ],
   "notes": [
     "Old immutable revision files are preserved; active pointers now select the new quest revisions.",
-    "Current bundles use writerRegister v3 and split-frame-r5-v14; v14 renders the selected persona voice in the response-priority field.",
+    "Current bundles use writerRegister v3 and split-frame-r5-v15; v15 renders the selected persona voice in the response-priority field.",
     "No fixed dialogue examples were added to persona, profile, or bundle serving contracts."
   ],
   "updatedDate": "2026-09-06"

@@ -1,0 +1,35 @@
+{
+  "schemaVersion": "chapter-definition-v2",
+  "chapterRevision": "lee-haeun-video-call-v4",
+  "chapterId": "LEE_HAEUN_VIDEO_CALL",
+  "display": {
+    "title": "영상통화",
+    "goalSummary": "연인이 된 뒤 배경을 골라 이하은과 자유롭게 통화한다",
+    "inputHint": "메시지를 입력하세요",
+    "kernelReady": true
+  },
+  "scene": {
+    "sceneKey": "LEE_HAEUN_VIDEO_CALL",
+    "chapterAssetRevision": "lee-haeun-video-call-home-context-r2",
+    "activityRevision": null,
+    "meetingContexts": {},
+    "backgrounds": {
+      "CAFE": "lee-haeun-video-call-cafe-context-r2",
+      "BOOKSTORE": "lee-haeun-video-call-bookstore-context-r2",
+      "HOME": "lee-haeun-video-call-home-context-r2"
+    }
+  },
+  "runtime": {
+    "mode": "FREE_CHAT",
+    "entryStage": "DATING",
+    "targetStage": "DATING",
+    "initialState": null,
+    "dialoguePolicyId": "free-chat-v1",
+    "terminalAction": null,
+    "gate": null,
+    "completionEvents": [],
+    "settlementRuleSetVersion": null,
+    "metricCatalogVersion": null
+  },
+  "splitPromptBundleRevision": "lee-haeun-video-call-r4"
+}

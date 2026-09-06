@@ -1,0 +1,9 @@
+{
+  "source": "../rp-conflict-20260906/final-validation",
+  "baselineFrame": "split-frame-r5-v14",
+  "allActualRequestsMatchCurrentBaseline": true,
+  "matchedCases": 65,
+  "newProviderCalls": 0,
+  "candidateCallBudget": 65,
+  "interpretation": "Reuse recorded v14 outputs; not a simultaneous randomized experiment."
+}

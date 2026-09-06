@@ -1,0 +1,69 @@
+{
+  "schemaVersion": "chapter-definition-v2",
+  "chapterRevision": "lee-seoyeon-first-meeting-cafe-v13",
+  "chapterId": "LEE_SEOYEON_FIRST_MEETING_CAFE",
+  "display": {
+    "title": "친해지기",
+    "goalSummary": "대화 속도와 취향을 확인하며 서로를 알아 간다",
+    "inputHint": "메시지를 입력하세요",
+    "kernelReady": true
+  },
+  "scene": {
+    "sceneKey": "LEE_SEOYEON_CAFE_FIRST_MEETING",
+    "chapterAssetRevision": "lee-seoyeon-first-meeting-cafe-context-r3",
+    "activityRevision": null,
+    "meetingContexts": {
+      "ARRANGED_INTRODUCTION": "두 사람은 소개를 통해 이 카페에서 처음 만나기로 약속했다. 서로의 이름은 알고 있지만, 상대의 성격이나 사생활을 이미 안다고 가정하지 않는다.",
+      "CHANCE_ENCOUNTER": "두 사람은 같은 카페에서 우연히 대화를 시작했다. 서로 이름만 방금 확인했으며, 공통 지인이나 사전 정보를 만들지 않는다."
+    }
+  },
+  "runtime": {
+    "entryStage": "STRANGER",
+    "targetStage": "ACQUAINTANCE",
+    "initialState": {
+      "familiarity": 10,
+      "trust": 10,
+      "comfort": 10,
+      "attraction": 5
+    },
+    "dialoguePolicyId": "first-meeting-v1",
+    "terminalAction": {
+      "type": "USER_PROPOSE_ACTIVITY",
+      "routerStrategy": "ACTIVITY_INVITATION",
+      "routerVersion": "first-meeting-final-proposal-router-v1",
+      "activityRevision": null
+    },
+    "gate": {
+      "terminalBlockers": [
+        "BOUNDARY_VIOLATION",
+        "HOSTILITY_UNRESOLVED",
+        "REPEATED_PRESSURE"
+      ],
+      "failBlockerCode": "FAIL_TERMINAL_BLOCKER",
+      "phaseGate": null,
+      "prerequisiteKind": null,
+      "prerequisiteActivityRevision": null,
+      "failPrerequisiteCode": "FAIL_PREREQUISITE_NOT_DISCLOSED",
+      "minPositiveMeaningful": 4,
+      "minDistinctReasons": 2,
+      "requiredReasonCode": null,
+      "readinessFailureCode": "FAIL_RELATIONSHIP_READINESS_UNMET",
+      "noProposalFailureCode": "FAIL_NO_USER_PROPOSAL",
+      "passCodes": [
+        "PASS_RELATIONSHIP_READINESS_MET",
+        "PASS_EVIDENCE_DIVERSITY_MET"
+      ],
+      "passAct": "ACCEPT_WITH_CONDITION"
+    },
+    "completionEvents": [
+      "CHAPTER_SETTLED:LEE_SEOYEON_FIRST_MEETING_CAFE"
+    ],
+    "settlementRuleSetVersion": "first-meeting-settlement-rules-v2",
+    "metricCatalogVersion": "first-meeting-success-metrics-v5"
+  },
+  "splitPromptBundleRevision": "lee-seoyeon-first-meeting-cafe-r10",
+  "opening": {
+    "text": "안녕하세요. 여기 자리 맞죠?\n오는 길은 괜찮으셨어요?",
+    "audioRef": "characters/2/openings/stage-1.mp3"
+  }
+}

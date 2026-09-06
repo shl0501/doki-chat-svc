@@ -596,9 +596,9 @@ def test_r5_context_contracts_keep_past_context_only_and_final_act_authoritative
     dialogue_wire = "\n".join(message.content for message in dialogue.messages)
     assessment_wire = "\n".join(message.content for message in assessment.messages)
     final_wire = "\n".join(message.content for message in final.messages)
-    assert "과거 transcript는 끝난 장면의 기억이다" in dialogue_wire
-    assert "반응 고리의 trigger는 방금 사용자 발화에서 판단한다" in dialogue_wire
-    assert "현재 장면의 사실과 현재 관계 프로파일을 덮지 못한다" in dialogue_wire
+    assert "과거 transcript는 이미 끝난 장면의 기억이다" in dialogue_wire
+    assert "반응 고리의 trigger가 충족됐는지는 사용자가 방금 한 말로 판단한다" in dialogue_wire
+    assert "현재 장면의 사실이나 현재 관계 프로파일보다 우선하지 않는다" in dialogue_wire
     assert (
         "과거 transcript의 발화를 현재 impact나 topic evidence로 다시 평가하지 않는다"
         in assessment_wire
