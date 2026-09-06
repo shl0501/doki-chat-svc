@@ -7,6 +7,11 @@ from dataclasses import dataclass
 from typing import TypeVar
 from uuid import UUID
 
+from relationship_quest_chat.application.spoken_dialogue import (
+    SpeechEditResult,
+    apply_speech_edit,
+    apply_speech_edit_async,
+)
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
 from relationship_quest_chat.domain.chapter.contract import (
     ChapterContract,
@@ -49,6 +54,7 @@ from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSe
 from relationship_quest_chat.ports.author import (
     AsyncTextStreamingAuthorClient,
     AuthorClient,
+    ProviderTextTelemetry,
     StructuredAuthorClient,
     StructuredAuthorCompletion,
     StructuredAuthorRequest,
@@ -119,6 +125,7 @@ class GeneratedDialogue:
     attempt_validation_codes: tuple[tuple[str, ...], ...]
     attempt_validation_details: tuple[tuple[tuple[str, str, str], ...], ...]
     attempt_payloads: tuple[object, ...]
+    delivery_telemetry: ProviderTextTelemetry | None = None
 
     @property
     def completion(self) -> StructuredAuthorCompletion | TextAuthorCompletion:
@@ -389,6 +396,7 @@ class ChapterModelPipeline:
         if compiled.response_schema is None:
             if not isinstance(self._dialogue_client, TextStreamingAuthorClient):
                 raise ValueError("plain-text dialogue requires TextStreamingAuthorClient")
+            speech_edit_policy = compiled.speech_edit_policy
             request = TextAuthorRequest(
                 messages=compiled.messages,
                 model_config_version=compiled.model_config_version,
@@ -397,28 +405,52 @@ class ChapterModelPipeline:
             )
             completion = self._dialogue_client.complete_text_stream(
                 request,
-                # Draft deltas remain provider-live for client TTFT. Sentence/TTS
-                # callbacks are fed only after the complete text validates below.
-                on_text_delta=on_text_delta,
+                # A policy-enabled draft is private until the optional editor and all
+                # final guards succeed. Old frames retain provider-live draft delivery.
+                on_text_delta=None if speech_edit_policy is not None else on_text_delta,
             )
+            edit: SpeechEditResult | None = None
+            final_text = completion.text
+            if speech_edit_policy is not None:
+                edit = apply_speech_edit(
+                    policy=speech_edit_policy,
+                    client=self._dialogue_client,
+                    current_user_message=prompt_input.current_user_message,
+                    draft=completion.text,
+                    model_config_version=compiled.model_config_version,
+                )
+                final_text = edit.text
             dialogue = self._dialogue_validator.validate_text(
-                completion.text,
+                final_text,
                 forbid_final_proposal=True,
                 future_signal_required=(self._contract.dialogue_policy_id != "first-meeting-v1"),
             )
+            if speech_edit_policy is not None and on_text_delta is not None:
+                on_text_delta(dialogue)
             if stream is not None:
                 stream.feed_text(dialogue)
                 stream.finish(dialogue)
+            edit_completions = () if edit is None else edit.completions
+            edit_hashes = () if edit is None else edit.prompt_hashes
+            edit_codes = () if edit is None else edit.validation_codes
+            edit_details = () if edit is None else edit.validation_details
+            edit_payloads = () if edit is None else edit.payloads
+            completions = (completion, *edit_completions)
             return GeneratedDialogue(
                 dialogue=dialogue,
                 compiled_prompt=compiled,
-                completions=(completion,),
-                attempt_count=1,
-                repaired=False,
-                attempt_prompt_hashes=(compiled.prompt_hash,),
-                attempt_validation_codes=((),),
-                attempt_validation_details=((),),
-                attempt_payloads=({"dialogue": dialogue},),
+                completions=completions,
+                attempt_count=1 + len(edit_completions),
+                repaired=False if edit is None else edit.repaired,
+                attempt_prompt_hashes=(compiled.prompt_hash, *edit_hashes),
+                attempt_validation_codes=((), *edit_codes),
+                attempt_validation_details=((), *edit_details),
+                attempt_payloads=({"dialogue": completion.text}, *edit_payloads),
+                delivery_telemetry=(
+                    _buffered_delivery_telemetry(completions)
+                    if speech_edit_policy is not None
+                    else None
+                ),
             )
         if not isinstance(self._dialogue_client, StructuredAuthorClient):
             raise ValueError("structured dialogue requires StructuredAuthorClient")
@@ -464,30 +496,54 @@ class ChapterModelPipeline:
             metadata=_request_metadata(compiled),
         )
         completion: TextAuthorCompletion | None = None
+        buffered_draft = compiled.speech_edit_policy is not None
         async for event in self._dialogue_client.stream_text(request):
             if isinstance(event, TextAuthorDelta):
-                yield DialogueDraft(event.text)
+                if not buffered_draft:
+                    yield DialogueDraft(event.text)
                 continue
             if isinstance(event, TextAuthorCompleted):
                 completion = event.completion
         if completion is None:
             raise ValueError("async dialogue provider ended without completion")
+        edit: SpeechEditResult | None = None
+        final_text = completion.text
+        if compiled.speech_edit_policy is not None:
+            edit = await apply_speech_edit_async(
+                policy=compiled.speech_edit_policy,
+                client=self._dialogue_client,
+                current_user_message=prompt_input.current_user_message,
+                draft=completion.text,
+                model_config_version=compiled.model_config_version,
+            )
+            final_text = edit.text
         dialogue = self._dialogue_validator.validate_text(
-            completion.text,
+            final_text,
             forbid_final_proposal=True,
             future_signal_required=self._contract.dialogue_policy_id != "first-meeting-v1",
         )
+        if buffered_draft:
+            yield DialogueDraft(dialogue)
+        edit_completions = () if edit is None else edit.completions
+        edit_hashes = () if edit is None else edit.prompt_hashes
+        edit_codes = () if edit is None else edit.validation_codes
+        edit_details = () if edit is None else edit.validation_details
+        edit_payloads = () if edit is None else edit.payloads
+        completions = (completion, *edit_completions)
         yield DialogueCompleted(
             GeneratedDialogue(
                 dialogue=dialogue,
                 compiled_prompt=compiled,
-                completions=(completion,),
-                attempt_count=1,
-                repaired=False,
-                attempt_prompt_hashes=(compiled.prompt_hash,),
-                attempt_validation_codes=((),),
-                attempt_validation_details=((),),
-                attempt_payloads=({"dialogue": dialogue},),
+                completions=completions,
+                attempt_count=1 + len(edit_completions),
+                repaired=False if edit is None else edit.repaired,
+                attempt_prompt_hashes=(compiled.prompt_hash, *edit_hashes),
+                attempt_validation_codes=((), *edit_codes),
+                attempt_validation_details=((), *edit_details),
+                attempt_payloads=({"dialogue": completion.text}, *edit_payloads),
+                delivery_telemetry=(
+                    _buffered_delivery_telemetry(completions) if buffered_draft else None
+                ),
             )
         )
 
@@ -530,9 +586,7 @@ class ChapterModelPipeline:
         on_sentence: Callable[[str], None] | None = None,
         on_text_delta: Callable[[str], None] | None = None,
     ) -> GeneratedDialogue:
-        prompt_input, compiled = self._prepare_opening(
-            persona=persona, prompt_input=prompt_input
-        )
+        prompt_input, compiled = self._prepare_opening(persona=persona, prompt_input=prompt_input)
         opening_validator = OpeningDialogueValidator(self._dialogue_validator)
         future_signal_required = self._contract.dialogue_policy_id != "first-meeting-v1"
 
@@ -1189,6 +1243,37 @@ def _request_metadata(compiled: SplitCompiledPrompt) -> tuple[tuple[str, str], .
             )
         )
     return tuple(metadata)
+
+
+def _buffered_delivery_telemetry(
+    completions: tuple[StructuredAuthorCompletion | TextAuthorCompletion, ...],
+) -> ProviderTextTelemetry | None:
+    """Aggregate provider time until buffered final text can first be delivered."""
+
+    if not completions:
+        return None
+    providers = {completion.provider for completion in completions}
+    endpoints = {completion.endpoint for completion in completions}
+    latencies = tuple(completion.provider_latency_ms for completion in completions)
+    chunk_counts = tuple(completion.chunk_count for completion in completions)
+    if (
+        len(providers) != 1
+        or len(endpoints) != 1
+        or None in endpoints
+        or any(value is None for value in latencies)
+        or any(value is None for value in chunk_counts)
+    ):
+        return None
+    buffered_latency = sum(value for value in latencies if value is not None)
+    return ProviderTextTelemetry(
+        provider=next(iter(providers)),
+        endpoint=next(value for value in endpoints if value is not None),
+        # Policy-enabled delivery starts only after the final structured payload
+        # validates, so its observed provider-side TTFT is the full serial latency.
+        ttft_ms=buffered_latency,
+        latency_ms=buffered_latency,
+        chunk_count=sum(value for value in chunk_counts if value is not None),
+    )
 
 
 __all__ = [

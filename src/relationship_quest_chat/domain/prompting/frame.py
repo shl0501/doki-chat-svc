@@ -11,6 +11,11 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from relationship_quest_chat.domain.prompting.spoken_dialogue import (
+    SpeechEditPolicy,
+    parse_speech_edit_policy,
+)
+
 PROMPT_FRAME_SCHEMA_VERSION = "prompt-frame-v1"
 PROMPT_FRAME_SCHEMA_VERSION_V2 = "prompt-frame-v2"
 PROMPT_FRAME_SCHEMA_VERSIONS = frozenset(
@@ -44,7 +49,7 @@ _WRITER_FIELDS = frozenset(
 )
 _WRITER_FIELDS_V2 = _WRITER_FIELDS | {"openingTurnBlock"}
 _WRITER_OPTIONAL_V2 = frozenset(
-    {"currentHistoryStatusBlocks", "currentResponsePriority"}
+    {"currentHistoryStatusBlocks", "currentResponsePriority", "speechEdit"}
 )
 _CURRENT_HISTORY_STATUS_KEYS = frozenset({"EMPTY", "PRESENT"})
 _ACCEPTANCE_FIELDS = frozenset({"author", "service", "output"})
@@ -262,6 +267,7 @@ class WriterFrame:
     opening_turn_block: str | None
     current_history_status_blocks: Mapping[str, str] | None = None
     current_response_priority: str | None = None
+    speech_edit_policy: SpeechEditPolicy | None = None
 
     def current_history_status_block(self, *, has_history: bool) -> str | None:
         if self.current_history_status_blocks is None:
@@ -433,6 +439,15 @@ class PromptFrame:
     user_final_message: UserFinalMessageFrame
 
 
+def _parse_speech_edit(writer: dict[str, Any]) -> SpeechEditPolicy | None:
+    if "speechEdit" not in writer:
+        return None
+    try:
+        return parse_speech_edit_policy(writer["speechEdit"])
+    except ValueError as exc:
+        raise PromptFrameError(f"writer.speechEdit: {exc}") from exc
+
+
 def parse_prompt_frame(key: str, payload: dict[str, Any], digest: str) -> PromptFrame:
     _exact(payload, _ROOT_FIELDS, "prompt_frame")
     schema_version = _text(payload["schemaVersion"], "schemaVersion")
@@ -530,6 +545,7 @@ def parse_prompt_frame(key: str, payload: dict[str, Any], digest: str) -> Prompt
                 if "currentResponsePriority" in writer
                 else None
             ),
+            speech_edit_policy=_parse_speech_edit(writer),
         ),
         context=ContextFrame(
             past_to_current_rules=field(

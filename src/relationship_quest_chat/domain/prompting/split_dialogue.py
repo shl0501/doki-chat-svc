@@ -148,6 +148,7 @@ def compile_dialogue_prompt(
         model_config_version=model_config_version,
         prompt_frame_revision=frame.revision,
         prompt_frame_digest=frame.source_digest,
+        speech_edit_policy=frame.writer.speech_edit_policy,
         **modular_metadata(context, history=prompt_input.history),
     )
 

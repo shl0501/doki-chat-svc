@@ -13,8 +13,9 @@ import argparse
 import hashlib
 import json
 import sys
+import time
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -25,6 +26,7 @@ from relationship_quest_chat.adapters.content.file_source import FileContentSour
 from relationship_quest_chat.adapters.content.local_registries import LocalModelConfigRegistry
 from relationship_quest_chat.adapters.llm.factory import build_author_client
 from relationship_quest_chat.adapters.llm.gemini_native import _native_messages
+from relationship_quest_chat.application.spoken_dialogue import apply_speech_edit
 from relationship_quest_chat.domain.chapter.models import MeetingContext
 from relationship_quest_chat.domain.chapter.transcript import NO_CARRYOVER_EVALUATION_POLICY
 from relationship_quest_chat.domain.chapter_output_contracts import CharacterDialogueValidator
@@ -332,8 +334,7 @@ def select_cases(
         {
             case.depends_on_case_id
             for case in selected
-            if case.depends_on_case_id is not None
-            and case.depends_on_case_id not in selected_ids
+            if case.depends_on_case_id is not None and case.depends_on_case_id not in selected_ids
         }
     )
     if missing_dependencies:
@@ -436,14 +437,10 @@ def compile_cases(
             chapter_definition=content.definition,
         )
         opening = (
-            content.definition.opening.text
-            if content.definition.opening is not None
-            else None
+            content.definition.opening.text if content.definition.opening is not None else None
         )
         history = _resolved_history(case, opening, generated_outputs)
-        meeting_context = (
-            MeetingContext.ARRANGED_INTRODUCTION if case.chapter_index == 1 else None
-        )
+        meeting_context = MeetingContext.ARRANGED_INTRODUCTION if case.chapter_index == 1 else None
         assets = content.assets
         if case.background is not None:
             try:
@@ -499,10 +496,7 @@ def compile_cases(
             "dependsOnRunId": case.depends_on_run_id,
             "generatedHistoryResolved": (
                 case.history.kind != "GENERATED_RESPONSE"
-                or (
-                    generated_outputs is not None
-                    and case.depends_on_run_id in generated_outputs
-                )
+                or (generated_outputs is not None and case.depends_on_run_id in generated_outputs)
             ),
             "userMessage": case.user_message,
             "expectedBehavior": case.expected_behavior,
@@ -516,6 +510,9 @@ def compile_cases(
             "bundleRevision": content.prompt_bundle.revision,
             "frameRevision": compiled.prompt_frame_revision,
             "frameDigest": compiled.prompt_frame_digest,
+            "speechEditPolicy": (
+                asdict(compiled.speech_edit_policy) if compiled.speech_edit_policy else None
+            ),
             "promptVersion": compiled.prompt_version,
             "promptHash": compiled.prompt_hash,
             "promptCharacters": sum(len(message.content) for message in compiled.messages),
@@ -561,10 +558,17 @@ def _plan(
         "dataDir": str(data_dir.resolve()),
         "mode": "execute" if execute else "dry-run",
         "calls": len(compiled_cases),
-        "maxProviderAttempts": sum(
-            item.model_config.max_retries + 1 for item in compiled_cases
+        "maxRoleCalls": sum(
+            3 if item.compiled.speech_edit_policy else 1 for item in compiled_cases
         ),
-        "maxOutputTokens": sum(item.model_config.max_output_tokens for item in compiled_cases),
+        "maxProviderAttempts": sum(
+            (item.model_config.max_retries + 1) * (3 if item.compiled.speech_edit_policy else 1)
+            for item in compiled_cases
+        ),
+        "maxOutputTokens": sum(
+            item.model_config.max_output_tokens * (3 if item.compiled.speech_edit_policy else 1)
+            for item in compiled_cases
+        ),
         "concurrency": CONCURRENCY,
         "tracing": False,
         "database": False,
@@ -614,6 +618,7 @@ def _execute_one(
                 "statusCode": None,
             },
         }
+    stage = "actor"
     try:
         client = build_author_client(
             config=item.model_config,
@@ -622,6 +627,7 @@ def _execute_one(
         )
         if not hasattr(client, "complete_text_stream"):
             raise TypeError("selected dialogue adapter does not support synchronous text streaming")
+        started = time.monotonic()
         completion: TextAuthorCompletion = client.complete_text_stream(  # type: ignore[union-attr]
             TextAuthorRequest(
                 messages=item.compiled.messages,
@@ -634,15 +640,38 @@ def _execute_one(
                 ),
             )
         )
+        text = completion.text
+        edit = None
+        if item.compiled.speech_edit_policy is not None:
+            stage = "speech-selection"
+            edit = apply_speech_edit(
+                policy=item.compiled.speech_edit_policy,
+                client=client,
+                current_user_message=item.case.user_message,
+                draft=text,
+                model_config_version=item.compiled.model_config_version,
+            )
+            text = edit.text
+        delivery_latency_ms = round((time.monotonic() - started) * 1000)
         try:
-            CharacterDialogueValidator().validate_text(completion.text)
+            CharacterDialogueValidator().validate_text(text)
             format_validator = "PASS"
         except ValueError as exc:
             format_validator = type(exc).__name__
         return {
             **base,
+            "speechEdit": (
+                {
+                    "draft": completion.text,
+                    "requests": [asdict(request) for request in edit.requests],
+                    "completions": [asdict(result) for result in edit.completions],
+                    "repaired": edit.repaired,
+                }
+                if edit is not None
+                else None
+            ),
             "output": {
-                "text": completion.text,
+                "text": text,
                 "provider": completion.provider,
                 "endpoint": completion.endpoint,
                 "model": completion.model,
@@ -651,10 +680,11 @@ def _execute_one(
                 "timeToFirstTokenMs": completion.time_to_first_token_ms,
                 "providerLatencyMs": completion.provider_latency_ms,
                 "chunkCount": completion.chunk_count,
+                "deliveryLatencyMs": delivery_latency_ms,
+                "bufferedForValidation": item.compiled.speech_edit_policy is not None,
+                "telemetryScope": "actor-call; editor calls recorded in speechEdit.completions",
             },
-            "deterministicSignals": _signals(
-                completion.text, format_validator=format_validator
-            ),
+            "deterministicSignals": _signals(text, format_validator=format_validator),
         }
     except Exception as exc:
         status_code = getattr(exc, "status_code", None)
@@ -668,6 +698,9 @@ def _execute_one(
                 "statusCode": status_code,
                 "provider": item.model_config.provider,
                 "endpoint": item.model_config.endpoint,
+                "stage": stage,
+                "firstValidationCodes": list(getattr(exc, "first_codes", ())),
+                "secondValidationCodes": list(getattr(exc, "second_codes", ())),
             },
         }
 
@@ -748,9 +781,7 @@ def _execute_all(
                         actual = compile_cases(
                             data_dir,
                             (template.case,),
-                            generated_outputs={
-                                dependency_run_id: dependency_output["text"]
-                            },
+                            generated_outputs={dependency_run_id: dependency_output["text"]},
                         )[0]
                     else:
                         actual = template
@@ -783,6 +814,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--repeat", type=int, default=1)
     parser.add_argument("--limit", type=int)
     parser.add_argument("--execute", action="store_true")
+    parser.add_argument("--max-provider-attempts", type=int, default=LIVE_CALL_LIMIT)
     return parser
 
 
@@ -818,6 +850,13 @@ def main(argv: list[str] | None = None) -> int:
         compiled_cases=compiled_cases,
         execute=args.execute,
     )
+    if args.max_provider_attempts < 1:
+        raise SystemExit("--max-provider-attempts must be positive")
+    if args.execute and plan["maxProviderAttempts"] > args.max_provider_attempts:
+        raise SystemExit(
+            f"Selection exceeds the {args.max_provider_attempts}-call live limit including "
+            "editing, repair and retries; narrow the selection or set --max-provider-attempts"
+        )
     (args.output_dir / "plan.json").write_text(
         json.dumps(plan, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
     )

@@ -120,7 +120,9 @@ class PipelineTextGenerator:
             snapshot=snapshot,
             persist_before=snapshot,
             state_version=persisted.state_version,
-            provider_telemetry=_provider_telemetry(completed.completion),
+            provider_telemetry=(
+                completed.delivery_telemetry or _provider_telemetry(completed.completion)
+            ),
         )
 
     async def stream_opening(self, job: GenerationJob) -> AsyncIterator[str | GeneratedTurnText]:
@@ -223,7 +225,9 @@ class PipelineTextGenerator:
             on_sentence=emit,
             on_text_delta=on_text_delta,
         )
-        provider_telemetry = _provider_telemetry(getattr(generated, "completion", None))
+        provider_telemetry = getattr(generated, "delivery_telemetry", None) or (
+            _provider_telemetry(getattr(generated, "completion", None))
+        )
         validated = generated.dialogue.strip()
         if not segments:
             for segment in character_text_segments(validated):

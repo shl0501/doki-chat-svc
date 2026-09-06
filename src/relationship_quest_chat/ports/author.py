@@ -48,11 +48,20 @@ class StructuredAuthorCompletion:
     streamed: bool = False
     time_to_first_token_ms: int | None = None
     provider_latency_ms: int | None = None
+    endpoint: str | None = None
+    chunk_count: int | None = None
 
 
 @runtime_checkable
 class StructuredAuthorClient(Protocol):
     def complete_structured(
+        self, request: StructuredAuthorRequest
+    ) -> StructuredAuthorCompletion: ...
+
+
+@runtime_checkable
+class AsyncStructuredAuthorClient(Protocol):
+    async def complete_structured_async(
         self, request: StructuredAuthorRequest
     ) -> StructuredAuthorCompletion: ...
 
@@ -135,7 +144,10 @@ class TextStreamingAuthorClient(Protocol):
 
 
 type AuthorClient = (
-    StructuredAuthorClient | TextStreamingAuthorClient | AsyncTextStreamingAuthorClient
+    StructuredAuthorClient
+    | AsyncStructuredAuthorClient
+    | TextStreamingAuthorClient
+    | AsyncTextStreamingAuthorClient
 )
 
 # Compatibility alias for callers that used the old name. Dialogue clients now need

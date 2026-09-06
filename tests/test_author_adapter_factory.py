@@ -16,6 +16,8 @@ from relationship_quest_chat.adapters.llm.openai_compatible_chat import (
     OpenAICompatibleChatAuthorClient,
 )
 from relationship_quest_chat.ports.author import (
+    AsyncStructuredAuthorClient,
+    AsyncTextStreamingAuthorClient,
     StructuredAuthorClient,
     TextStreamingAuthorClient,
 )
@@ -68,7 +70,7 @@ def test_unregistered_provider_fails_at_factory_boundary() -> None:
         )
 
 
-def test_native_model_config_selects_native_text_adapter() -> None:
+def test_native_model_config_selects_native_text_and_structured_adapter() -> None:
     config = LocalModelConfigRegistry(PROJECT_ROOT / "data" / "models").resolve(
         "dialogue-gemini-3-6-flash-native-minimal-v1"
     )
@@ -77,7 +79,9 @@ def test_native_model_config_selects_native_text_adapter() -> None:
 
     assert isinstance(client, GeminiNativeTextAuthorClient)
     assert isinstance(client, TextStreamingAuthorClient)
-    assert not isinstance(client, StructuredAuthorClient)
+    assert isinstance(client, AsyncTextStreamingAuthorClient)
+    assert isinstance(client, StructuredAuthorClient)
+    assert isinstance(client, AsyncStructuredAuthorClient)
 
 
 def test_native_model_supports_manual_langfuse_instrumentation(monkeypatch) -> None:

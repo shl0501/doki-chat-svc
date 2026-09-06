@@ -22,8 +22,7 @@ def test_frozen_corpus_has_bounded_disjoint_development_and_validation_sets() ->
     assert len(validation) == 100
     assert not ({case.case_id for case in development} & {case.case_id for case in validation})
     assert not (
-        {case.user_message for case in development}
-        & {case.user_message for case in validation}
+        {case.user_message for case in development} & {case.user_message for case in validation}
     )
 
 
@@ -142,8 +141,7 @@ def test_default_cli_is_a_25_case_dry_run_without_provider_access(
 
     plan = json.loads((output_dir / "plan.json").read_text())
     requests = [
-        json.loads(line)
-        for line in (output_dir / "requests.jsonl").read_text().splitlines()
+        json.loads(line) for line in (output_dir / "requests.jsonl").read_text().splitlines()
     ]
     assert plan["mode"] == "dry-run"
     assert plan["calls"] == 25
@@ -192,9 +190,7 @@ def test_dry_run_cannot_replace_requests_belonging_to_live_evidence(tmp_path: Pa
     results.write_text('{"liveResult":true}\n')
 
     with pytest.raises(SystemExit, match="Refusing to overwrite existing live evidence"):
-        evaluation.main(
-            ["--data-dir", str(DATA_DIR), "--output-dir", str(output_dir)]
-        )
+        evaluation.main(["--data-dir", str(DATA_DIR), "--output-dir", str(output_dir)])
 
     assert requests.read_text() == '{"exactLiveRequest":true}\n'
     assert results.read_text() == '{"liveResult":true}\n'
@@ -296,27 +292,29 @@ def test_validation_followup_compiles_with_actual_previous_generated_response(
     env_file.write_text("GEMINI_API_KEY=test-key\n")
     output_dir = tmp_path / "chained"
 
-    assert evaluation.main(
-        [
-            "--data-dir",
-            str(DATA_DIR),
-            "--output-dir",
-            str(output_dir),
-            "--env-file",
-            str(env_file),
-            "--execute",
-            "--split",
-            "validation",
-            "--case-id",
-            "validation.lee-seoyeon-ch4.repetition-seed",
-            "--case-id",
-            "validation.lee-seoyeon-ch4.repetition-followup",
-        ]
-    ) == 0
+    assert (
+        evaluation.main(
+            [
+                "--data-dir",
+                str(DATA_DIR),
+                "--output-dir",
+                str(output_dir),
+                "--env-file",
+                str(env_file),
+                "--execute",
+                "--split",
+                "validation",
+                "--case-id",
+                "validation.lee-seoyeon-ch4.repetition-seed",
+                "--case-id",
+                "validation.lee-seoyeon-ch4.repetition-followup",
+            ]
+        )
+        == 0
+    )
 
     requests = [
-        json.loads(line)
-        for line in (output_dir / "requests.jsonl").read_text().splitlines()
+        json.loads(line) for line in (output_dir / "requests.jsonl").read_text().splitlines()
     ]
     followup = next(row for row in requests if row["scenarioId"] == "repetition-followup")
     assert followup["generatedHistoryResolved"] is True
@@ -345,19 +343,22 @@ def test_provider_error_evidence_never_persists_credential_values(
     env_file.write_text(f"GEMINI_API_KEY={secret}\n")
     output_dir = tmp_path / "failure"
 
-    assert evaluation.main(
-        [
-            "--data-dir",
-            str(DATA_DIR),
-            "--output-dir",
-            str(output_dir),
-            "--env-file",
-            str(env_file),
-            "--execute",
-            "--case-id",
-            "dev.lee-seoyeon-ch1.recall-opening",
-        ]
-    ) == 1
+    assert (
+        evaluation.main(
+            [
+                "--data-dir",
+                str(DATA_DIR),
+                "--output-dir",
+                str(output_dir),
+                "--env-file",
+                str(env_file),
+                "--execute",
+                "--case-id",
+                "dev.lee-seoyeon-ch1.recall-opening",
+            ]
+        )
+        == 1
+    )
 
     evidence = (output_dir / "results.jsonl").read_text()
     assert "UnsafeSdkError" in evidence
@@ -377,3 +378,79 @@ def test_empty_case_filter_exits_instead_of_reporting_a_zero_call_success(tmp_pa
                 "definitely-no-such-case",
             ]
         )
+
+
+def test_execute_uses_pinned_editor_and_records_both_stages(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from dataclasses import replace
+
+    from relationship_quest_chat.domain.prompting.spoken_dialogue import SpeechEditPolicy
+    from relationship_quest_chat.ports.author import (
+        StructuredAuthorCompletion,
+        TextAuthorCompletion,
+    )
+
+    case = evaluation.select_cases(evaluation.load_corpus(CORPUS_PATH), split="development")[0]
+    item = evaluation.compile_cases(DATA_DIR, (case,))[0]
+    policy = SpeechEditPolicy(
+        instruction="Keep voice and shorten.",
+        target_sentence_count=3,
+        target_characters=120,
+        max_sentence_count=4,
+        max_characters=400,
+    )
+    item = replace(item, compiled=replace(item.compiled, speech_edit_policy=policy))
+    draft = (
+        "오늘은 좀 피곤해요. 아침부터 바빴거든요. 아직 일도 남았어요. "
+        "그래도 얘기하니 좋네요. 잠깐만 쉬고 싶어요."
+    )
+    calls = []
+
+    class Client:
+        def complete_text_stream(self, request):
+            calls.append(request)
+            return TextAuthorCompletion(text=draft, provider="stub", model="same-model")
+
+        def complete_structured(self, request):
+            calls.append(request)
+            return StructuredAuthorCompletion(
+                payload={"sentence_ids": [1, 4, 5]},
+                provider="stub",
+                model="same-model",
+            )
+
+    monkeypatch.setattr(evaluation, "build_author_client", lambda **_kwargs: Client())
+    result = evaluation._execute_one(item, {item.model_config.api_key_env: "test"})
+    assert "error" not in result
+    assert (
+        result["output"]["text"]
+        == "오늘은 좀 피곤해요. 그래도 얘기하니 좋네요. 잠깐만 쉬고 싶어요."
+    )
+    assert len(calls) == 2
+    assert result["speechEdit"]["draft"] == draft
+    assert len(result["speechEdit"]["requests"]) == 1
+    assert len(result["speechEdit"]["completions"]) == 1
+
+
+def test_plan_budgets_both_editor_attempts_for_policy_enabled_turns() -> None:
+    from dataclasses import replace
+
+    from relationship_quest_chat.domain.prompting.spoken_dialogue import SpeechEditPolicy
+
+    corpus = evaluation.load_corpus(CORPUS_PATH)
+    case = evaluation.select_cases(corpus, split="development")[0]
+    item = evaluation.compile_cases(DATA_DIR, (case,))[0]
+    policy = SpeechEditPolicy(
+        instruction="Keep voice and shorten.",
+        target_sentence_count=3,
+        target_characters=120,
+        max_sentence_count=4,
+        max_characters=400,
+    )
+    item = replace(item, compiled=replace(item.compiled, speech_edit_policy=policy))
+    plan = evaluation._plan(corpus=corpus, data_dir=DATA_DIR, compiled_cases=(item,), execute=False)
+    assert plan["calls"] == 1
+    assert plan["maxRoleCalls"] == 3
+    assert plan["maxProviderAttempts"] == 3 * (item.model_config.max_retries + 1)
+    assert plan["maxOutputTokens"] == 3 * item.model_config.max_output_tokens
