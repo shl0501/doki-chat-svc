@@ -39,12 +39,12 @@
         ]
       },
       "new": {
-        "questRevision": "lee-seoyeon-quest-v19",
+        "questRevision": "lee-seoyeon-quest-v20",
         "personaRevision": "lee-seoyeon-r9",
         "chapterRevisions": [
-          "lee-seoyeon-first-meeting-cafe-v16",
-          "lee-seoyeon-first-date-exhibition-v16",
-          "lee-seoyeon-some-date-yajang-v16",
+          "lee-seoyeon-first-meeting-cafe-v17",
+          "lee-seoyeon-first-date-exhibition-v17",
+          "lee-seoyeon-some-date-yajang-v17",
           "lee-seoyeon-video-call-v8"
         ],
         "profileRevisions": [
@@ -103,12 +103,12 @@
         ]
       },
       "new": {
-        "questRevision": "lee-haeun-quest-v20",
+        "questRevision": "lee-haeun-quest-v21",
         "personaRevision": "lee-haeun-r5",
         "chapterRevisions": [
-          "lee-haeun-reunion-cafe-v17",
-          "lee-haeun-date-bookstore-v16",
-          "lee-haeun-date-home-v16",
+          "lee-haeun-reunion-cafe-v18",
+          "lee-haeun-date-bookstore-v17",
+          "lee-haeun-date-home-v17",
           "lee-haeun-video-call-v8"
         ],
         "profileRevisions": [
@@ -167,12 +167,12 @@
         ]
       },
       "new": {
-        "questRevision": "han-somin-quest-v20",
+        "questRevision": "han-somin-quest-v21",
         "personaRevision": "han-somin-r5",
         "chapterRevisions": [
-          "han-somin-first-meeting-cafe-v17",
-          "han-somin-date-park-v16",
-          "han-somin-date-rehearsal-room-v16",
+          "han-somin-first-meeting-cafe-v18",
+          "han-somin-date-park-v17",
+          "han-somin-date-rehearsal-room-v17",
           "han-somin-video-call-v8"
         ],
         "profileRevisions": [
@@ -231,12 +231,12 @@
         ]
       },
       "new": {
-        "questRevision": "park-sera-quest-v23",
+        "questRevision": "park-sera-quest-v24",
         "personaRevision": "park-sera-r7",
         "chapterRevisions": [
-          "park-sera-first-meeting-club-v19",
-          "park-sera-date-hotel-cafe-v19",
-          "park-sera-date-hotel-lounge-v19",
+          "park-sera-first-meeting-club-v20",
+          "park-sera-date-hotel-cafe-v20",
+          "park-sera-date-hotel-lounge-v20",
           "park-sera-video-call-v8"
         ],
         "profileRevisions": [
@@ -295,12 +295,12 @@
         ]
       },
       "new": {
-        "questRevision": "seo-jian-quest-v20",
+        "questRevision": "seo-jian-quest-v21",
         "personaRevision": "seo-jian-r6",
         "chapterRevisions": [
-          "seo-jian-study-library-v17",
-          "seo-jian-walk-campus-street-v17",
-          "seo-jian-date-walk-home-v17",
+          "seo-jian-study-library-v18",
+          "seo-jian-walk-campus-street-v18",
+          "seo-jian-date-walk-home-v18",
           "seo-jian-video-call-v8"
         ],
         "profileRevisions": [
