@@ -1,0 +1,56 @@
+{
+  "status": "TARGET_CLARIFICATION_PENDING",
+  "productionPublished": false,
+  "branch": "codex/rp-natural-dialogue",
+  "sourceCommit": "a34d10409e515295484e9473a2e1db07b93b1823",
+  "latestMainMerged": "db0a32f93f5117dbf6e43828893660d8c510cfef",
+  "frame": "split-frame-r5-v25",
+  "characters": 5,
+  "chapters": 20,
+  "deploymentRepositoryHead": "c1306f3",
+  "prodInventory": {
+    "roleArnPresent": false,
+    "clusterPresent": false,
+    "chatServicePresent": false,
+    "imageDigestPresent": false
+  },
+  "availableTargets": [
+    "influencer-dev AWS ECS",
+    "dokilabs-clean local localhost:5173"
+  ],
+  "existingLocalImage": "relationship-quest-chat:rp-4b49761",
+  "smokeImage": "relationship-quest-chat:rp-a34d1040",
+  "smokeImageId": "sha256:1609493689af748e8774005d06877ffdc0885c893544c302eeff8228658f28fa",
+  "servingGate": {
+    "canaryPassed": 43,
+    "ordinaryPassed": 2895,
+    "skipped": 254,
+    "exitCode": 0
+  },
+  "composeSmoke": {
+    "passed": true,
+    "alembic": "0006_drop_quest_playthroughs",
+    "runId": "run_eef302043398261de730994b"
+  },
+  "restoreSmoke": {
+    "passed": true,
+    "sourceFingerprint": "0fe7ec13db36d37a987524960ed5b0a7d6573a11a9975e1f1acb48d55a2db8e9",
+    "restoredFingerprint": "0fe7ec13db36d37a987524960ed5b0a7d6573a11a9975e1f1acb48d55a2db8e9",
+    "openRunsWithoutSnapshot": 0,
+    "driftCount": 0
+  },
+  "deploymentGateFixes": [
+    "Refresh published chapter expected revision v14 to v15",
+    "Remove restore query for quest_playthroughs dropped by migration0006"
+  ],
+  "notes": [
+    "No existing application database was changed. Tests used separate disposable databases.",
+    "The first Compose smoke hit an occupied host port; retry used available ports without altering the existing listener."
+  ],
+  "postgresGate": {
+    "passed": 257,
+    "skipped": 0,
+    "exitCode": 0,
+    "temporaryDatabaseRemoved": true
+  }
+}

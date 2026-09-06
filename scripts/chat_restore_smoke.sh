@@ -94,7 +94,6 @@ snapshot() {
   "${RQC_RESTORE_COMPOSE[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U rqc -d "$database" -At <<'SQL'
 SELECT 'alembic=' || version_num FROM alembic_version;
 SELECT 'release=' || release_id FROM content.content_release_head WHERE singleton = 1;
-SELECT 'playthroughs=' || count(*) FROM runtime.quest_playthroughs;
 SELECT 'runs=' || count(*) FROM runtime.chapter_runs;
 SELECT 'open_run_snapshots=' || count(*)
 FROM runtime.run_content_snapshots s
