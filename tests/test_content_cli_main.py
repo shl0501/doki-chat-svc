@@ -85,7 +85,7 @@ def test_pack_validate_needs_no_database_and_prints_bounded_closure(monkeypatch,
                 "--data-dir",
                 str(DATA),
                 "--quest",
-                "lee-seoyeon-quest-v18",
+                "lee-seoyeon-quest-v19",
             ]
         )
         == 0
@@ -93,7 +93,7 @@ def test_pack_validate_needs_no_database_and_prints_bounded_closure(monkeypatch,
     payload = json.loads(capsys.readouterr().out)
     assert payload["schemaVersion"] == "character-pack-closure-v1"
     assert payload["characterUid"] == "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe"
-    assert payload["promptFrameRevision"] == "split-frame-r5-v25"
+    assert payload["promptFrameRevision"] == "split-frame-r5-v26"
     assert "personaId" not in json.dumps(payload, ensure_ascii=False)
 
 
@@ -162,9 +162,9 @@ def test_pack_validate_bounds_malformed_definition_value_errors(
 @pytest.mark.parametrize(
     ("candidate_revision", "donor_revision"),
     [
-        ("lee-seoyeon-first-meeting-cafe-v15", "lee-seoyeon-first-date-exhibition-v15"),
-        ("lee-seoyeon-first-date-exhibition-v15", "lee-seoyeon-some-date-yajang-v15"),
-        ("lee-seoyeon-some-date-yajang-v15", "lee-seoyeon-first-meeting-cafe-v15"),
+        ("lee-seoyeon-first-meeting-cafe-v16", "lee-seoyeon-first-date-exhibition-v16"),
+        ("lee-seoyeon-first-date-exhibition-v16", "lee-seoyeon-some-date-yajang-v16"),
+        ("lee-seoyeon-some-date-yajang-v16", "lee-seoyeon-first-meeting-cafe-v16"),
     ],
 )
 def test_pack_validate_rejects_valid_terminal_blocks_in_the_wrong_fixed_slot(
@@ -191,7 +191,7 @@ def test_pack_validate_rejects_valid_terminal_blocks_in_the_wrong_fixed_slot(
                 "--data-dir",
                 str(root),
                 "--quest",
-                "lee-seoyeon-quest-v18",
+                "lee-seoyeon-quest-v19",
             ]
         )
         == 1
@@ -222,7 +222,7 @@ def test_pack_validate_never_builds_a_provider_client(monkeypatch, capsys) -> No
                 "--data-dir",
                 str(DATA),
                 "--quest",
-                "lee-seoyeon-quest-v18",
+                "lee-seoyeon-quest-v19",
             ]
         )
         == 0
@@ -301,9 +301,7 @@ def test_publish_then_verify_round_trip(pg_content_clean, capsys, tmp_path: Path
     url = os.environ["RQC_DATABASE_URL"]
     data_dir = DATA
 
-    assert main(
-        ["publish", "--database-url", url, "--data-dir", str(data_dir)]
-    ) == 0
+    assert main(["publish", "--database-url", url, "--data-dir", str(data_dir)]) == 0
     report = json.loads(capsys.readouterr().out)
     assert report["releaseId"].startswith("release-")
     assert set(report) == {
@@ -319,9 +317,7 @@ def test_publish_then_verify_round_trip(pg_content_clean, capsys, tmp_path: Path
         load_data_tree(DATA), GenerationModelConfigSelection.application_policy()
     )
     assert report["versionsCreated"] == (
-        len(compiled.characters)
-        + len(compiled.chapters)
-        + len(compiled.generation_profiles)
+        len(compiled.characters) + len(compiled.chapters) + len(compiled.generation_profiles)
     )
     assert report["versionsReused"] == 0
     assert (report["characters"], report["chapters"]) == (
@@ -351,9 +347,7 @@ def test_publish_reports_no_content_bodies(pg_content_clean, capsys, tmp_path: P
     url = os.environ["RQC_DATABASE_URL"]
     data_dir = DATA
 
-    main(
-        ["publish", "--database-url", url, "--data-dir", str(data_dir)]
-    )
+    main(["publish", "--database-url", url, "--data-dir", str(data_dir)])
 
     # §14-12: 보고에 콘텐츠 본문을 덤프하지 않는다.
     assert "personaId" not in capsys.readouterr().out
@@ -364,9 +358,7 @@ def test_in_place_change_exits_one_with_a_message(pg_content_clean, capsys, tmp_
     url = os.environ["RQC_DATABASE_URL"]
     data_dir = tmp_path / "data"
     shutil.copytree(DATA, data_dir, ignore=shutil.ignore_patterns("evaluation", "evaluators"))
-    main(
-        ["publish", "--database-url", url, "--data-dir", str(data_dir)]
-    )
+    main(["publish", "--database-url", url, "--data-dir", str(data_dir)])
     capsys.readouterr()
     path = data_dir / "personas" / "lee-seoyeon-r9.json"
     payload = json.loads(path.read_text(encoding="utf-8"))
@@ -375,9 +367,7 @@ def test_in_place_change_exits_one_with_a_message(pg_content_clean, capsys, tmp_
 
     write_json(path, payload)
 
-    assert main(
-        ["publish", "--database-url", url, "--data-dir", str(data_dir)]
-    ) == 1
+    assert main(["publish", "--database-url", url, "--data-dir", str(data_dir)]) == 1
     error = capsys.readouterr().err
     assert "immutable character_versions changed" in error
     assert "changed in place" not in error

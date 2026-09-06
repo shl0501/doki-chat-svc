@@ -39,11 +39,11 @@ ACTIVE_CHARACTER_UIDS = {
     "d52fae6c-e439-4b47-beb7-8c00485be58f",
 }
 LEGACY_ACTIVE_QUESTS = {
-    "lee-seoyeon": ("lee-seoyeon-quest-v4", "lee-seoyeon-quest-v18"),
-    "lee-haeun": ("lee-haeun-quest-v4", "lee-haeun-quest-v19"),
-    "han-somin": ("han-somin-quest-v4", "han-somin-quest-v19"),
-    "park-sera": ("park-sera-quest-v5", "park-sera-quest-v22"),
-    "seo-jian": ("seo-jian-quest-v5", "seo-jian-quest-v19"),
+    "lee-seoyeon": ("lee-seoyeon-quest-v4", "lee-seoyeon-quest-v19"),
+    "lee-haeun": ("lee-haeun-quest-v4", "lee-haeun-quest-v20"),
+    "han-somin": ("han-somin-quest-v4", "han-somin-quest-v20"),
+    "park-sera": ("park-sera-quest-v5", "park-sera-quest-v23"),
+    "seo-jian": ("seo-jian-quest-v5", "seo-jian-quest-v20"),
 }
 # 레거시 릴리스 재현 시 함께 제거해야 하는, 레거시 이후에 발급된 중간 revision들.
 # (asset fact/boundary 재발급으로 v5→v6, characterContext frame v10 재발급으로
@@ -133,7 +133,11 @@ LEGACY_SUPERSEDED_QUESTS = {
 }
 
 # 어떤 활성 번들도 아직 pin하지 않은, 저작만 해두는 새 번들 revision 이름.
-_UNUSED_BUNDLE_REVISION = "lee-seoyeon-first-meeting-cafe-r13"
+_UNUSED_BUNDLE_REVISION = next_revision(
+    resolve_quest_chapter(
+        _SOURCE, quest_for_character_uid(_SOURCE, ACTIVE_CHARACTER_UID), ACTIVE_CH1_UID
+    ).prompt_bundle.revision
+)
 
 
 @pytest.mark.parametrize(

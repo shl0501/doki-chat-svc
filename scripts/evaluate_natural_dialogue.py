@@ -26,7 +26,6 @@ from relationship_quest_chat.adapters.content.file_source import FileContentSour
 from relationship_quest_chat.adapters.content.local_registries import LocalModelConfigRegistry
 from relationship_quest_chat.adapters.llm.factory import build_author_client
 from relationship_quest_chat.adapters.llm.gemini_native import _native_messages
-from relationship_quest_chat.application.spoken_dialogue import apply_speech_edit
 from relationship_quest_chat.domain.chapter.models import MeetingContext
 from relationship_quest_chat.domain.chapter.transcript import NO_CARRYOVER_EVALUATION_POLICY
 from relationship_quest_chat.domain.chapter_output_contracts import CharacterDialogueValidator
@@ -558,17 +557,9 @@ def _plan(
         "dataDir": str(data_dir.resolve()),
         "mode": "execute" if execute else "dry-run",
         "calls": len(compiled_cases),
-        "maxRoleCalls": sum(
-            3 if item.compiled.speech_edit_policy else 1 for item in compiled_cases
-        ),
-        "maxProviderAttempts": sum(
-            (item.model_config.max_retries + 1) * (3 if item.compiled.speech_edit_policy else 1)
-            for item in compiled_cases
-        ),
-        "maxOutputTokens": sum(
-            item.model_config.max_output_tokens * (3 if item.compiled.speech_edit_policy else 1)
-            for item in compiled_cases
-        ),
+        "maxRoleCalls": len(compiled_cases),
+        "maxProviderAttempts": sum(item.model_config.max_retries + 1 for item in compiled_cases),
+        "maxOutputTokens": sum(item.model_config.max_output_tokens for item in compiled_cases),
         "concurrency": CONCURRENCY,
         "tracing": False,
         "database": False,
@@ -641,17 +632,6 @@ def _execute_one(
             )
         )
         text = completion.text
-        edit = None
-        if item.compiled.speech_edit_policy is not None:
-            stage = "speech-selection"
-            edit = apply_speech_edit(
-                policy=item.compiled.speech_edit_policy,
-                client=client,
-                current_user_message=item.case.user_message,
-                draft=text,
-                model_config_version=item.compiled.model_config_version,
-            )
-            text = edit.text
         delivery_latency_ms = round((time.monotonic() - started) * 1000)
         try:
             CharacterDialogueValidator().validate_text(text)
@@ -660,16 +640,7 @@ def _execute_one(
             format_validator = type(exc).__name__
         return {
             **base,
-            "speechEdit": (
-                {
-                    "draft": completion.text,
-                    "requests": [asdict(request) for request in edit.requests],
-                    "completions": [asdict(result) for result in edit.completions],
-                    "repaired": edit.repaired,
-                }
-                if edit is not None
-                else None
-            ),
+            "speechEdit": None,
             "output": {
                 "text": text,
                 "provider": completion.provider,
@@ -681,8 +652,8 @@ def _execute_one(
                 "providerLatencyMs": completion.provider_latency_ms,
                 "chunkCount": completion.chunk_count,
                 "deliveryLatencyMs": delivery_latency_ms,
-                "bufferedForValidation": item.compiled.speech_edit_policy is not None,
-                "telemetryScope": "actor-call; editor calls recorded in speechEdit.completions",
+                "bufferedForValidation": False,
+                "telemetryScope": "single actor call",
             },
             "deterministicSignals": _signals(text, format_validator=format_validator),
         }

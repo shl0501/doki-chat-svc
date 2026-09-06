@@ -380,7 +380,7 @@ def test_empty_case_filter_exits_instead_of_reporting_a_zero_call_success(tmp_pa
         )
 
 
-def test_execute_uses_pinned_editor_and_records_both_stages(
+def test_execute_ignores_legacy_editor_and_records_one_raw_generation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from dataclasses import replace
@@ -423,17 +423,13 @@ def test_execute_uses_pinned_editor_and_records_both_stages(
     monkeypatch.setattr(evaluation, "build_author_client", lambda **_kwargs: Client())
     result = evaluation._execute_one(item, {item.model_config.api_key_env: "test"})
     assert "error" not in result
-    assert (
-        result["output"]["text"]
-        == "오늘은 좀 피곤해요. 그래도 얘기하니 좋네요. 잠깐만 쉬고 싶어요."
-    )
-    assert len(calls) == 2
-    assert result["speechEdit"]["draft"] == draft
-    assert len(result["speechEdit"]["requests"]) == 1
-    assert len(result["speechEdit"]["completions"]) == 1
+    assert result["output"]["text"] == draft
+    assert len(calls) == 1
+    assert result["speechEdit"] is None
+    assert result["output"]["bufferedForValidation"] is False
 
 
-def test_plan_budgets_both_editor_attempts_for_policy_enabled_turns() -> None:
+def test_plan_budgets_one_generation_even_with_legacy_editor_metadata() -> None:
     from dataclasses import replace
 
     from relationship_quest_chat.domain.prompting.spoken_dialogue import SpeechEditPolicy
@@ -451,6 +447,6 @@ def test_plan_budgets_both_editor_attempts_for_policy_enabled_turns() -> None:
     item = replace(item, compiled=replace(item.compiled, speech_edit_policy=policy))
     plan = evaluation._plan(corpus=corpus, data_dir=DATA_DIR, compiled_cases=(item,), execute=False)
     assert plan["calls"] == 1
-    assert plan["maxRoleCalls"] == 3
-    assert plan["maxProviderAttempts"] == 3 * (item.model_config.max_retries + 1)
-    assert plan["maxOutputTokens"] == 3 * item.model_config.max_output_tokens
+    assert plan["maxRoleCalls"] == 1
+    assert plan["maxProviderAttempts"] == item.model_config.max_retries + 1
+    assert plan["maxOutputTokens"] == item.model_config.max_output_tokens

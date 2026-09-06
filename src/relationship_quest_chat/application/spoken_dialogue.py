@@ -1,4 +1,8 @@
-"""Safe source selection from a completed actor draft before application delivery."""
+"""Historical source-selection experiment retained for evidence reproduction.
+
+Serving and the current evaluator do not call these helpers: normal dialogue uses
+one provider stream, and already-delivered SSE text is never edited or replaced.
+"""
 
 from __future__ import annotations
 

@@ -1,5 +1,7 @@
 # Short spoken dialogue evidence (2026-09-07)
 
+> Superseded by the user’s single-call SSE requirement. Serving/evaluation no longer call the selector. See `../single-call-sse-20260907/README.md`; retain this document and artifacts as historical experiment evidence.
+
 Final implementation: select original sentences from long drafts, with required relational boundaries and validation before delivery. Local frame v25 and its 45 dependent revisions are active in this worktree. No production deployment, database publish, migration or pinned-run update has occurred.
 
 Actor and selector remain Gemini 3.6 Flash native / minimal / 600 output tokens. All real history remains. No example dialogue or fabricated acceptance turns were added. `actor-wire-proof-final.json` confirms all 65 actor requests are byte-identical to the pre-change wire.

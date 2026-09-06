@@ -11,13 +11,13 @@ MANIFEST = Path(__file__).resolve().parents[1] / "outputs/natural-dialogue-conte
 
 EXPECTED_GRAPH: dict[str, dict[str, object]] = {
     "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe": {
-        "quest": "lee-seoyeon-quest-v18",
+        "quest": "lee-seoyeon-quest-v19",
         "persona": "lee-seoyeon-r9",
         "chapters": (
-            "lee-seoyeon-first-meeting-cafe-v15",
-            "lee-seoyeon-first-date-exhibition-v15",
-            "lee-seoyeon-some-date-yajang-v15",
-            "lee-seoyeon-video-call-v7",
+            "lee-seoyeon-first-meeting-cafe-v16",
+            "lee-seoyeon-first-date-exhibition-v16",
+            "lee-seoyeon-some-date-yajang-v16",
+            "lee-seoyeon-video-call-v8",
         ),
         "profiles": (
             "lee-seoyeon-first-meeting-cafe-r4",
@@ -27,13 +27,13 @@ EXPECTED_GRAPH: dict[str, dict[str, object]] = {
         ),
     },
     "481c1c0e-d1c8-46c1-bd9c-823660c1e39a": {
-        "quest": "lee-haeun-quest-v19",
+        "quest": "lee-haeun-quest-v20",
         "persona": "lee-haeun-r5",
         "chapters": (
-            "lee-haeun-reunion-cafe-v16",
-            "lee-haeun-date-bookstore-v15",
-            "lee-haeun-date-home-v15",
-            "lee-haeun-video-call-v7",
+            "lee-haeun-reunion-cafe-v17",
+            "lee-haeun-date-bookstore-v16",
+            "lee-haeun-date-home-v16",
+            "lee-haeun-video-call-v8",
         ),
         "profiles": (
             "lee-haeun-reunion-cafe-r4",
@@ -43,13 +43,13 @@ EXPECTED_GRAPH: dict[str, dict[str, object]] = {
         ),
     },
     "b505a441-2f48-4616-9c87-d6a16589d7b5": {
-        "quest": "han-somin-quest-v19",
+        "quest": "han-somin-quest-v20",
         "persona": "han-somin-r5",
         "chapters": (
-            "han-somin-first-meeting-cafe-v16",
-            "han-somin-date-park-v15",
-            "han-somin-date-rehearsal-room-v15",
-            "han-somin-video-call-v7",
+            "han-somin-first-meeting-cafe-v17",
+            "han-somin-date-park-v16",
+            "han-somin-date-rehearsal-room-v16",
+            "han-somin-video-call-v8",
         ),
         "profiles": (
             "han-somin-first-meeting-cafe-r4",
@@ -59,13 +59,13 @@ EXPECTED_GRAPH: dict[str, dict[str, object]] = {
         ),
     },
     "79a8a81a-aa02-4a97-b4de-36e37bd923ae": {
-        "quest": "park-sera-quest-v22",
+        "quest": "park-sera-quest-v23",
         "persona": "park-sera-r7",
         "chapters": (
-            "park-sera-first-meeting-club-v18",
-            "park-sera-date-hotel-cafe-v18",
-            "park-sera-date-hotel-lounge-v18",
-            "park-sera-video-call-v7",
+            "park-sera-first-meeting-club-v19",
+            "park-sera-date-hotel-cafe-v19",
+            "park-sera-date-hotel-lounge-v19",
+            "park-sera-video-call-v8",
         ),
         "profiles": (
             "park-sera-first-meeting-club-r6",
@@ -75,13 +75,13 @@ EXPECTED_GRAPH: dict[str, dict[str, object]] = {
         ),
     },
     "d52fae6c-e439-4b47-beb7-8c00485be58f": {
-        "quest": "seo-jian-quest-v19",
+        "quest": "seo-jian-quest-v20",
         "persona": "seo-jian-r6",
         "chapters": (
-            "seo-jian-study-library-v16",
-            "seo-jian-walk-campus-street-v16",
-            "seo-jian-date-walk-home-v16",
-            "seo-jian-video-call-v7",
+            "seo-jian-study-library-v17",
+            "seo-jian-walk-campus-street-v17",
+            "seo-jian-date-walk-home-v17",
+            "seo-jian-video-call-v8",
         ),
         "profiles": (
             "seo-jian-study-library-r4",
@@ -152,7 +152,7 @@ def test_active_pointers_select_the_new_closed_content_graph_and_manifest_record
 
     manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
     assert manifest["schemaVersion"] == "natural-dialogue-content-manifest-v1"
-    assert manifest["frameRevision"] == "split-frame-r5-v25"
+    assert manifest["frameRevision"] == "split-frame-r5-v26"
     assert manifest["writerRegister"] == "v3"
 
     mapped_new_quests = {
@@ -162,7 +162,7 @@ def test_active_pointers_select_the_new_closed_content_graph_and_manifest_record
 
     for _persona_revision, chapter, profile, bundle in _walk_active_graph():
         assert profile["chapterId"] == chapter["chapterId"]
-        assert bundle["frameRevision"] == "split-frame-r5-v25"
+        assert bundle["frameRevision"] == "split-frame-r5-v26"
         assert bundle["compilerOptions"]["writerRegister"] == "v3"
 
         scene = chapter["scene"]
