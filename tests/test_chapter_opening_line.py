@@ -80,18 +80,21 @@ def test_new_session_starts_with_the_authored_character_opening() -> None:
     assert rec.snapshot.dialogue_turns == ()
 
 
-def test_platform_opening_line_is_ignored_in_favor_of_content() -> None:
-    """플랫폼이 보내던 `openingLine`은 더 이상 정본이 아니다 — 받아도 콘텐츠가 이긴다."""
-    store = _store()
-    created = store.create(
-        character_uid=ACTIVE_CHARACTER_UID,
-        chapter_uid=ACTIVE_CH1_UID,
-        run_id="run_open_platform",
-        user_id="user_1",
-        opening_line="플랫폼이 보낸 옛 문구",
-    )
+def test_create_has_no_opening_line_parameter() -> None:
+    """플랫폼이 첫 마디를 넘기던 `opening_line` 인자는 없다 — 정본은 콘텐츠뿐이다.
 
-    assert created["messages"] == [OPENING]
+    HTTP 경계에서 옛 `openingLine` 을 버리는 것은 `test_poc_api_app` 이 고정하고,
+    여기서는 application 시그니처에 되살아나지 않는 것을 잠근다.
+    """
+    store = _store()
+    with pytest.raises(TypeError):
+        store.create(
+            character_uid=ACTIVE_CHARACTER_UID,
+            chapter_uid=ACTIVE_CH1_UID,
+            run_id="run_open_platform",
+            user_id="user_1",
+            opening_line="플랫폼이 보낸 옛 문구",
+        )
 
 
 def test_chapter_without_authored_opening_rejects_v8_before_run_insert() -> None:

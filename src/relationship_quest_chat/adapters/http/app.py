@@ -302,7 +302,6 @@ class CreateRunBody(BaseModel):
     user_display_name: str | None = Field(
         default=None, alias="userDisplayName", max_length=64
     )
-    opening_line: str | None = Field(default=None, alias="openingLine", max_length=300)
     #: 통화가 pin하는 배경 키. 게이트 없는 챕터에서만 받는다.
     background: str | None = Field(default=None, max_length=64)
 
@@ -466,10 +465,8 @@ class OpenChapterSessionBody(BaseModel):
     # 캐릭터가 이 run 에서 부를 사용자 이름. 정본은 플랫폼 회원 프로필이고
     # 여기서는 받은 값을 run 에 pin 만 한다. 없으면 기본 이름을 쓴다.
     userDisplayName: str | None = Field(default=None, max_length=64)
-    #: 캐릭터가 통화를 열며 던지는 첫 마디. 안 주면 챕터 공통 문구를 쓴다.
-    #: 단계마다 다른 말로 열려면 플랫폼이 정해 보내야 한다 — 이 서비스는
-    #: 어느 캐릭터의 몇 단계인지에 따른 연출을 알지 못한다.
-    openingLine: str | None = Field(default=None, max_length=300)
+    #: 첫 마디는 받지 않는다 — 정본은 챕터 콘텐츠(`chapterDefinition.opening`)이고
+    #: run 을 열 때 콘텐츠에서 pin 한다.
     #: 통화가 pin하는 배경 키. 게이트 없는 챕터에서만 받는다.
     background: str | None = Field(default=None, max_length=64)
 
@@ -761,7 +758,6 @@ def create_run(body: CreateRunBody, x_user_id: str | None = Header(default=None)
         user_id=_resolve_user(x_user_id),
         voice_set=body.voice_set,
         user_display_name=body.user_display_name,
-        opening_line=body.opening_line,
         background=body.background,
     )
 
@@ -806,7 +802,6 @@ def open_chapter_session(
         idempotency_key=idempotency_key,
         voice_set=body.voiceSet,
         user_display_name=body.userDisplayName,
-        opening_line=body.openingLine,
         background=body.background,
     )
 

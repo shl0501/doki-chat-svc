@@ -92,7 +92,6 @@ class UidRunStore(RunStore):
         user_id: str = DEFAULT_LOCAL_USER_ID,
         voice_set: str | None = None,
         user_display_name: str | None = None,
-        opening_line: str | None = None,
         background: str | None = None,
     ) -> dict[str, object]:
         return self._journey.create(
@@ -104,7 +103,6 @@ class UidRunStore(RunStore):
             user_id=user_id,
             voice_set=voice_set,
             user_display_name=user_display_name,
-            opening_line=opening_line,
             background=background,
         )
 
@@ -127,7 +125,6 @@ class UidRunStore(RunStore):
         idempotency_key: str,
         voice_set: str | None = None,
         user_display_name: str | None = None,
-        opening_line: str | None = None,
         background: str | None = None,
     ) -> dict[str, object]:
         return self._journey.resume_or_create_session(
@@ -139,7 +136,6 @@ class UidRunStore(RunStore):
             idempotency_key=idempotency_key,
             voice_set=voice_set,
             user_display_name=user_display_name,
-            opening_line=opening_line,
             background=background,
         )
 
