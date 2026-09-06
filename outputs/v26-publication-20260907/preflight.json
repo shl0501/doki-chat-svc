@@ -1,0 +1,17 @@
+{
+  "target": "dokilabs-clean local chat database",
+  "endpoint": "localhost:54329/rqc",
+  "runtimeImage": "relationship-quest-chat:rp-4b49761",
+  "schemaVersion": "0003_ordered_terminal_delivery",
+  "previousRelease": "release-fc3f8dfbca194e9abf1aecc4b302b5cb",
+  "manifestHash": "dc843b26f3b3d73c52e54519484f1035a7eabb2205f717422487ddf4b691e9d6",
+  "frame": "split-frame-r5-v26",
+  "characters": 5,
+  "chapters": 20,
+  "researchCandidatesPublished": false,
+  "migrationsRequired": false,
+  "runtimeDeploymentRequired": false,
+  "snapshotBaselineCount": 13,
+  "snapshotBaselineFingerprint": "a9495bca2446d0cd8bfa3ec738abad23",
+  "status": "PREFLIGHT_ONLY"
+}

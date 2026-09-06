@@ -1,0 +1,16 @@
+{
+  "existingSnapshotsChecked": 13,
+  "existingSnapshotsUnchanged": true,
+  "currentSnapshotCount": 14,
+  "newSession": {
+    "run_id": "run_fed746032858b527116e906b",
+    "release_id": "release-be17012992784a05bb487621f30b3fc6",
+    "frame": "split-frame-r5-v26",
+    "model": "gemini-3.6-flash",
+    "reasoning": "minimal",
+    "max_tokens": "600"
+  },
+  "schemaVersion": "0003_ordered_terminal_delivery",
+  "schemaUnchanged": true,
+  "releaseHead": "release-be17012992784a05bb487621f30b3fc6"
+}
