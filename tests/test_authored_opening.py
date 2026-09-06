@@ -69,7 +69,7 @@ def test_opening_shape_is_exact(opening: dict, message: str) -> None:
         "/characters/2/openings/stage-1.mp3",
         "characters/2/../secret.mp3",
         "characters/2//stage-1.mp3",
-        "characters\2\openings\stage-1.mp3",
+        r"characters\2\openings\stage-1.mp3",
         " characters/2/openings/stage-1.mp3",
     ],
 )
