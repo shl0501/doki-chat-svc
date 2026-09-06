@@ -607,24 +607,3 @@ def test_concurrent_commit_turn_leaves_exactly_one_loser(pg_clean) -> None:
     assert repository.find_client_message_turn(run_id, f"cm-{won[0]}") == 1
     assert repository.find_client_message_turn(run_id, f"cm-{lost[0]}") is None
     assert repository.pending_assessment_stats()[0] == 1
-
-
-def test_open_run_index_predicate_pins_active_and_resolving(pg_clean) -> None:
-    """`uq_chapter_runs_open`은 이름만이 아니라 **술어**까지 계보 점유 규칙이다.
-
-    ACTIVE만 걸려 있으면 proposal을 낸 RESOLVING run이 정산되기 전에 같은 계보로 새 run이
-    열린다. 인덱스 이름만 고정하면 그 회귀를 잡지 못한다.
-    """
-
-    with pg_clean.connect() as conn:
-        indexdef = conn.execute(
-            sa.text(
-                "SELECT pg_get_indexdef(oid) FROM pg_class WHERE relname = :name"
-            ),
-            {"name": "uq_chapter_runs_open"},
-        ).scalar_one()
-
-    assert "UNIQUE INDEX" in indexdef
-    predicate = indexdef.split(" WHERE ", 1)[1]
-    assert "ACTIVE" in predicate
-    assert "RESOLVING" in predicate

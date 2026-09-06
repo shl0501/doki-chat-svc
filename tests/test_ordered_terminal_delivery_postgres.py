@@ -5,6 +5,7 @@ from collections import Counter
 from collections.abc import Callable
 from threading import Barrier
 
+import psycopg.errors
 import pytest
 import sqlalchemy as sa
 
@@ -202,3 +203,32 @@ def test_queue_snapshot_reports_lane_health(pg_clean) -> None:
     assert snapshot.active_lane_count == 1
     assert snapshot.oldest_unresolved_age_seconds == pytest.approx(120, abs=5)
     assert snapshot.oldest_blocked_lane_age_seconds == pytest.approx(120, abs=5)
+
+
+def test_database_allows_one_running_delivery_per_user(pg_clean) -> None:
+    """`uq_terminal_delivery_running_user` — 사용자 레인당 RUNNING 은 하나다.
+
+    claim 쿼리가 레인 순서를 지키는 것과 별개로, DB 가 두 번째 RUNNING 을 거부해야 두 워커가
+    같은 레인을 동시에 잡는 일이 구조적으로 없다. compare_metadata 는 partial index 의 술어를
+    비교하지 않으므로 술어(`status = 'RUNNING'`)는 여기서 위반 행으로 확인한다.
+    """
+
+    u1_events, u2_event = _seed_lanes(pg_clean)
+    jobs = schema.terminal_delivery_jobs
+
+    def set_status(conn: sa.Connection, event_id: int, status: str) -> None:
+        conn.execute(sa.update(jobs).where(jobs.c.event_id == event_id).values(status=status))
+
+    with pg_clean.begin() as conn:
+        set_status(conn, u1_events[0], "RUNNING")
+        # 다른 사용자의 레인은 독립이다.
+        set_status(conn, u2_event, "RUNNING")
+
+        with pytest.raises(sa.exc.IntegrityError) as error:
+            with conn.begin_nested():
+                set_status(conn, u1_events[1], "RUNNING")
+        assert isinstance(error.value.orig, psycopg.errors.UniqueViolation)
+
+        # 술어가 RUNNING 에만 걸리므로 앞 잡이 끝나면 레인이 이어진다.
+        set_status(conn, u1_events[0], "DONE")
+        set_status(conn, u1_events[1], "RUNNING")

@@ -1148,6 +1148,107 @@ def test_repository_database_enforces_one_terminal_review_per_version(
     assert stored.id == "review-a"
 
 
+_SEED_PRINCIPAL = "INSERT INTO admin.principals (actor_id, status) VALUES ('actor-a', 'ACTIVE')"
+_SEED_BINDING = (
+    "INSERT INTO admin.role_bindings (id, actor_id, role, granted_by) "
+    "VALUES ('binding-a', 'actor-a', 'AUTHOR', 'actor-a')"
+)
+
+
+@pytest.mark.parametrize(
+    ("statement", "constraint"),
+    (
+        pytest.param(
+            "INSERT INTO admin.principals (actor_id, status) VALUES ('actor-x', 'PAUSED')",
+            "ck_admin_principals_status",
+            id="fixed-vocabulary-principal-status",
+        ),
+        pytest.param(
+            "INSERT INTO admin.role_bindings (id, actor_id, role, granted_by) "
+            "VALUES ('binding-x', 'actor-a', 'ADMIN', 'actor-a')",
+            "ck_admin_role_bindings_role",
+            id="fixed-vocabulary-role",
+        ),
+        pytest.param(
+            "INSERT INTO admin.principals (actor_id, status) "
+            "VALUES (repeat('x', 129), 'ACTIVE')",
+            "ck_admin_principals_actor_id_length",
+            id="identifier-length-bound",
+        ),
+        pytest.param(
+            "INSERT INTO admin.idempotency_records "
+            "(id, actor_id, operation, idempotency_key, request_hash, state) "
+            "VALUES ('idem-x', 'actor-a', 'op', 'key', upper(repeat('a', 64)), 'IN_PROGRESS')",
+            "ck_admin_idempotency_records_request_hash",
+            id="lowercase-sha256",
+        ),
+        pytest.param(
+            "INSERT INTO admin.audit_events "
+            "(id, actor_id, action, target_type, target_id, request_id, metadata) "
+            "VALUES ('audit-x', 'actor-a', 'act', 'draft', 'd-1', repeat('r', 201), '{}'::jsonb)",
+            "ck_admin_audit_events_correlation_length",
+            id="correlation-id-length-bound",
+        ),
+    ),
+)
+def test_admin_check_constraints_reject_violating_rows(
+    pg_admin_clean: sa.Engine, statement: str, constraint: str
+) -> None:
+    """admin CHECK 가족(고정 어휘·식별자 길이·소문자 sha256·상관 id 길이)마다 위반 행 하나.
+
+    compare_metadata 는 CHECK 를 비교하지 않으므로 정의 문자열 대조 대신 실제로 거부되는지로
+    본다. 같은 표에 CHECK 가 여럿이라 어느 것이 발화했는지는 이름으로 식별한다.
+    """
+
+    with pg_admin_clean.begin() as conn:
+        conn.execute(sa.text(_SEED_PRINCIPAL))
+
+    with pytest.raises(sa.exc.IntegrityError) as error:
+        with pg_admin_clean.begin() as conn:
+            conn.execute(sa.text(statement))
+    assert isinstance(error.value.orig, psycopg.errors.CheckViolation)
+    assert error.value.orig.diag.constraint_name == constraint
+
+
+def test_admin_principal_with_bindings_cannot_be_deleted(pg_admin_clean: sa.Engine) -> None:
+    """principals 로 가는 FK 는 RESTRICT 다 — 바인딩이 남은 주체를 지우면 거부한다(CASCADE 아님)."""
+
+    with pg_admin_clean.begin() as conn:
+        conn.execute(sa.text(_SEED_PRINCIPAL))
+        conn.execute(sa.text(_SEED_BINDING))
+
+    with pytest.raises(sa.exc.IntegrityError) as error:
+        with pg_admin_clean.begin() as conn:
+            conn.execute(sa.text("DELETE FROM admin.principals WHERE actor_id = 'actor-a'"))
+    assert isinstance(error.value.orig, psycopg.errors.ForeignKeyViolation)
+
+
+def test_admin_role_binding_uniqueness_applies_only_while_active(
+    pg_admin_clean: sa.Engine,
+) -> None:
+    """`uq_admin_role_bindings_active` — 같은 (actor, role) 의 미철회 바인딩은 하나다.
+
+    철회된 바인딩은 자리를 비운다(partial unique `WHERE revoked_at IS NULL`).
+    """
+
+    with pg_admin_clean.begin() as conn:
+        conn.execute(sa.text(_SEED_PRINCIPAL))
+        conn.execute(sa.text(_SEED_BINDING))
+
+        with pytest.raises(sa.exc.IntegrityError) as error:
+            with conn.begin_nested():
+                conn.execute(sa.text(_SEED_BINDING.replace("'binding-a'", "'binding-b'")))
+        assert isinstance(error.value.orig, psycopg.errors.UniqueViolation)
+
+        conn.execute(
+            sa.text(
+                "UPDATE admin.role_bindings SET revoked_by = 'actor-a', revoked_at = now() "
+                "WHERE id = 'binding-a'"
+            )
+        )
+        conn.execute(sa.text(_SEED_BINDING.replace("'binding-a'", "'binding-b'")))
+
+
 def test_repository_claim_mutation_audit_and_completion_share_outer_transaction(
     pg_admin_clean: sa.Engine,
 ) -> None:
