@@ -106,6 +106,24 @@ class RunHandle:
             return cached if cached is not None and cached.user_id == user_id else None
         return self.sync(persisted)
 
+    def persisted_record(
+        self, run_id: str, *, user_id: str = DEFAULT_LOCAL_USER_ID
+    ) -> RunRecord | None:
+        """Rehydrate a request-owned record without reading or updating the run cache."""
+        try:
+            persisted = self._repository.load_run(run_id, user_id=user_id)
+        except UnknownRun:
+            return None
+        return self.rehydrate(persisted)
+
+    def require_persisted(
+        self, run_id: str, *, user_id: str = DEFAULT_LOCAL_USER_ID
+    ) -> RunRecord:
+        rec = self.persisted_record(run_id, user_id=user_id)
+        if rec is None:
+            raise RunNotFound(run_id)
+        return rec
+
     def sync(self, persisted: PersistedRun) -> RunRecord:
         rec = self._runs.get(persisted.run_id)
         if rec is None:

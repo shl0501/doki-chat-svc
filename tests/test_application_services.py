@@ -36,8 +36,15 @@ from relationship_quest_chat.content_cli.loader import load_data_tree
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
 from relationship_quest_chat.domain.content.aggregates import GenerationModelConfigSelection
 from relationship_quest_chat.domain.relationship.models import RelationshipAxis
-from relationship_quest_chat.domain.turn_output import TtsDispatchMode
-from relationship_quest_chat.ports.chapter_run_repository import ConcurrentRunUpdate
+from relationship_quest_chat.domain.turn_output import (
+    GenerationExecutionMode,
+    TextSegment,
+    TtsDispatchMode,
+)
+from relationship_quest_chat.ports.chapter_run_repository import (
+    ConcurrentRunUpdate,
+    GenerationInProgress,
+)
 from relationship_quest_chat.ports.turn_output import AudioResult, TtsUtterance
 from tests.content_contracts import (
     ACTIVE_CH1_UID,
@@ -918,6 +925,117 @@ def test_concurrent_finalize_converges_when_the_winner_completed_the_run() -> No
     assert settled["settlement"] is not None
     stored = winner.close.finalize(run_id, client_action_id="check")
     assert settled["settlement"]["digest"] == stored["settlement"]["digest"]
+
+
+def test_same_service_finalize_replays_completion_observed_at_the_barrier(monkeypatch) -> None:
+    services, _, racing = _racing_services(at="load_run")
+    run_id = services.journey.create(
+        character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID
+    )["runId"]
+    winner_results = []
+    requests = []
+    original_begin = racing._inner.begin_final
+    original_resume = services.close.resume_settlement
+
+    def observe_resume(rec, **kwargs):
+        requests.append(rec)
+        return original_resume(rec, **kwargs)
+
+    def finish_winner():
+        winner_results.append(services.close.finalize(run_id, client_action_id="winner"))
+        assert requests[0] is not requests[1]
+        assert requests[0].snapshot.status is ChapterStatus.RESOLVING
+        assert requests[0].state_version == 1
+
+    def begin_and_arm(*args, **kwargs):
+        version = original_begin(*args, **kwargs)
+        racing.arm(finish_winner)
+        return version
+
+    monkeypatch.setattr(racing._inner, "begin_final", begin_and_arm)
+    monkeypatch.setattr(services.close, "resume_settlement", observe_resume)
+    result = services.close.finalize(run_id, client_action_id="first")
+
+    assert result["chapter"]["status"] == "COMPLETED"
+    assert winner_results[0]["chapter"]["status"] == "COMPLETED"
+    assert result["settlement"]["digest"] == winner_results[0]["settlement"]["digest"]
+    assert racing._inner.load_run(run_id).state_version == 3
+    pipeline = services.close._handle.require(run_id).pipeline
+    assert pipeline.dialogue_prompt_inputs == []
+    assert pipeline.final_prompt_inputs == []
+    assert pipeline.user_final_calls == []
+
+
+def test_finalize_rejects_generation_admitted_after_application_guard() -> None:
+    services, _, racing = _racing_services(at="begin_final")
+    run_id = services.journey.create(
+        character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID
+    )["runId"]
+    racing.arm(
+        lambda: racing._inner.start_generation_attempt(
+            run_id, "late-message", "hello", execution_mode=GenerationExecutionMode.INLINE,
+            tts_client_id=None, lease_seconds=30,
+        )
+    )
+    with pytest.raises(GenerationInProgress):
+        services.close.finalize(run_id, client_action_id="closing")
+    stored = racing._inner.load_run(run_id)
+    assert stored.snapshot.status is ChapterStatus.ACTIVE
+    assert stored.state_version == 0
+    assert stored.snapshot.settlement is None
+
+
+def test_finalize_recovers_an_expired_inline_attempt_after_restart() -> None:
+    services, restarted, racing = _racing_services(at="unused")
+    run_id = services.journey.create(
+        character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID
+    )["runId"]
+    started = racing._inner.start_generation_attempt(
+        run_id, "crashed-message", "hello", execution_mode=GenerationExecutionMode.INLINE,
+        tts_client_id=None, lease_seconds=0,
+    )
+
+    result = restarted.close.finalize(run_id, client_action_id="after-crash")
+
+    assert result["chapter"]["status"] == "COMPLETED"
+    terminal = racing._inner.generation_terminal_event(started.job.job_id, claim_attempt=1)
+    assert terminal.event_type == "failed"
+    assert terminal.payload["errorCode"] == "INLINE_LEASE_EXPIRED"
+
+
+def test_finalize_judges_committed_text_from_an_expired_inline_attempt() -> None:
+    services, restarted, racing = _racing_services(at="unused", turns=1)
+    run_id = services.journey.create(
+        character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID
+    )["runId"]
+    repository = racing._inner
+    job = repository.start_generation_attempt(
+        run_id, "crashed-after-text", "hello", execution_mode=GenerationExecutionMode.INLINE,
+        tts_client_id=None, lease_seconds=30,
+    ).job
+    before = repository.load_run(run_id)
+    after = services.close._handle._runtime.commit_dialogue(
+        before.snapshot, user_message="hello", character_dialogue="saved before crash"
+    )
+    repository.project_generation_text(
+        job.job_id, before=before.snapshot, after=after,
+        expected_state_version=before.state_version, claim_attempt=job.attempts,
+        segments=(TextSegment("s1", "saved before crash"),),
+    )
+    repository.renew_generation_lease(job.job_id, claim_attempt=job.attempts, lease_seconds=0)
+    drain_service_assessments(services)
+
+    result = restarted.close.finalize(run_id, client_action_id="after-crash")
+
+    assert result["chapter"]["status"] == "COMPLETED"
+    stored = repository.load_run(run_id).snapshot
+    assert stored.settlement.metrics.settlement_cutoff_turn == 1
+    assert stored.assessed_through_turn == 1
+    assert stored.dialogue_turns[0].character_dialogue == "saved before crash"
+    pipeline = restarted.close._handle.require(run_id).pipeline
+    assert pipeline.dialogue_prompt_inputs == []
+    assert pipeline.final_prompt_inputs == []
+    assert pipeline.user_final_calls == []
 
 
 def test_concurrent_finalize_completes_a_run_the_winner_settled_but_left_resolving() -> None:

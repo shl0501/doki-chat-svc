@@ -113,11 +113,12 @@ class ChapterClose:
         action_id = client_action_id.strip()
         if not action_id:
             raise RuntimeUseCaseError("clientActionId must not be empty")
-        rec = self._handle.require(run_id, user_id=user_id)
+        rec = self._handle.require_persisted(run_id, user_id=user_id)
         if rec.snapshot.contract.gate_table is None:
             # 정산할 게이트가 없는 run(통화)에는 이 명령이 결정할 것이 없다. 조용히
             # 닫아 주면 `/end`와 두 개의 종료 경로가 생기므로 여기서 되돌린다.
             raise BadRequest("this run has no settlement; use /end")
+        self._handle._repository.recover_expired_inline_generation_leases(run_id)
         job = self._handle._repository.generation_job_for_run(run_id)
         if job is not None and job.status in _ACTIVE_GENERATION_STATUSES:
             # Ahead of every transition below: an in-flight ordinary turn may still
@@ -168,6 +169,8 @@ class ChapterClose:
 
         try:
             self.resume_settlement(rec, terminal_action_present=True)
+            if rec.snapshot.status is ChapterStatus.COMPLETED:
+                return self._finalize_dto(rec, route="FINALIZE_REPLAY")
             return self._complete_without_dialogue(rec, prev)
         except ConcurrentRunUpdate as conflict:
             return self._converge_after_concurrent_finalize(rec, prev, conflict)
@@ -202,7 +205,7 @@ class ChapterClose:
         convergence it was decided to give up.
         """
 
-        reloaded = self._handle.record(rec.run_id, user_id=rec.user_id)
+        reloaded = self._handle.persisted_record(rec.run_id, user_id=rec.user_id)
         if reloaded is None:
             raise conflict
         if reloaded.snapshot.status is ChapterStatus.COMPLETED:
@@ -215,7 +218,7 @@ class ChapterClose:
             try:
                 return self._complete_without_dialogue(reloaded, prev)
             except ConcurrentRunUpdate as second:
-                settled = self._handle.record(reloaded.run_id, user_id=reloaded.user_id)
+                settled = self._handle.persisted_record(reloaded.run_id, user_id=reloaded.user_id)
                 if settled is None or settled.snapshot.status is not ChapterStatus.COMPLETED:
                     raise second
                 return self._finalize_dto(settled, route="FINALIZE_REPLAY")
@@ -424,7 +427,9 @@ class ChapterClose:
         started = time.monotonic()
         deadline = started + self._handle._final_barrier_timeout_seconds
         while True:
-            self._handle.sync(self._handle._repository.load_run(rec.run_id, user_id=rec.user_id))
+            persisted = self._handle._repository.load_run(rec.run_id, user_id=rec.user_id)
+            rec.snapshot = persisted.snapshot
+            rec.state_version = persisted.state_version
             if rec.snapshot.assessed_through_turn >= cutoff:
                 return
             now = time.monotonic()

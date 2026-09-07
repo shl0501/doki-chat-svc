@@ -1,0 +1,4528 @@
+{
+  "description": "Sanitized local live integration evidence. Contains test fixture IDs and structural state only; no auth tokens, provider secrets or dialogue.",
+  "artifacts": {
+    "metadata.json": {
+      "sha256": "70a3f004c7fcb1fef3443d99b9f6a7e30eae2003c560c69336d46380734788f6",
+      "data": {
+        "api": "http://127.0.0.1:28000",
+        "chat": "http://127.0.0.1:28010",
+        "apiCommit": "8979835",
+        "chatCommit": "6807d0f"
+      }
+    },
+    "preflight.json": {
+      "sha256": "f7b4fb7024c64e462c66942472391af7d33bf265f3e008ac25e41b699c9a88ef",
+      "data": {
+        "api_health": 200,
+        "chat_health": 200,
+        "chapter_uid": "74d2ca6b-83b0-4cc4-94c2-5d61e0962166",
+        "turn_limit": 10,
+        "member_id": 1,
+        "call_id": 1,
+        "opening_events": [
+          "output_ready"
+        ],
+        "opening_seconds": 0.203,
+        "abandon_status": 204
+      }
+    },
+    "image-source-verification.json": {
+      "sha256": "0b919445ebbc8d59c8055bd619d9a14e86a8926e1c2f6b5a7a20c0e3e229b847",
+      "data": {
+        "api": {
+          "source_sha256": "29ebf09e472739bd4cc6f288464324d2d138ee23ad5b9c70dcf34dcb689f949e",
+          "matches_worktree": true
+        },
+        "chat-api": {
+          "source_sha256": "f9786ca56e07dcb4148b4a41950670bed3f35546cb7e4d3333d79c7638680135",
+          "matches_worktree": true
+        }
+      }
+    },
+    "provider-evidence.json": {
+      "sha256": "81ee26fd726a9f30ab93da3dcb710f7801e0ea35d8695c28e049b98aa343ea7f",
+      "data": {
+        "events": {
+          "provider.completed": 22,
+          "assessment.completed": 11,
+          "generation.completed": 11,
+          "generation.provider_closed": 11
+        },
+        "successful_provider_roles": {
+          "assessment": 11,
+          "generation": 11
+        },
+        "provider_failures": {},
+        "http_200_log_host_counts": {
+          "generativelanguage.googleapis.com": 22,
+          "api.openai.com": 0
+        }
+      }
+    },
+    "next-stage.json": {
+      "sha256": "da248745c5dcb081a6438152bffc46885c65e1b674cd29b936a9ac5d5ed91e8c",
+      "data": {
+        "member_id": 2,
+        "previous_call_id": 2,
+        "next_call_id": 4,
+        "next_mission_stage": 2,
+        "start_status": 201,
+        "cleanup_status": 204,
+        "model_calls": 0,
+        "auth_note": "isolated test guest token reissued with application signer; token never persisted"
+      }
+    },
+    "generated_turn_budget.json": {
+      "sha256": "70e245f345542836f244b9bd0adb8d438aa776881d651c43eade7036679d435c",
+      "data": {
+        "abandon": 0,
+        "end_recovery": 1,
+        "normal": 10
+      }
+    },
+    "metrics.json": {
+      "sha256": "712167344f784493aff023798be3c3544afe265231e3366972e1c5859cd09344",
+      "data": {
+        "normal": {
+          "passed": true,
+          "elapsed_seconds": 31.311,
+          "call_id": 2,
+          "generated_message_requests": 10,
+          "sse_latency_seconds": {
+            "min": 1.48,
+            "median": 1.7015,
+            "max": 2.512,
+            "sample_size": 10
+          }
+        },
+        "end_recovery": {
+          "passed": true,
+          "elapsed_seconds": 170.861,
+          "call_id": 3,
+          "generated_message_requests": 1,
+          "db_end_acceptance_to_completion_seconds": 165.167724,
+          "restart_to_observed_completion_seconds": 165.324
+        },
+        "concurrent_initial_end": {
+          "passed": true,
+          "elapsed_seconds": 2.444,
+          "call_id": 5,
+          "generated_message_requests": 0
+        },
+        "abandon": {
+          "passed": true,
+          "elapsed_seconds": 12.566,
+          "call_id": 6,
+          "generated_message_requests": 0
+        }
+      }
+    },
+    "report-normal.json": {
+      "sha256": "ccc0d320d6f183ae05bb5e31f626685c38216b566e78007ba9f8add7f79c2f12",
+      "data": {
+        "call_id": 2,
+        "character_id": 2,
+        "elapsed_seconds": 31.311,
+        "events": [
+          {
+            "call_enabled": true,
+            "character_id": 2,
+            "chat_enabled": true,
+            "elapsed_seconds": 0.174,
+            "event": "catalog_verified",
+            "first_turn_limit": 10
+          },
+          {
+            "elapsed_seconds": 0.183,
+            "event": "guest_created",
+            "member_id": 2
+          },
+          {
+            "elapsed_seconds": 0.196,
+            "event": "http",
+            "latency_seconds": 0.013,
+            "method": "POST",
+            "path": "/api/v1/conversations/2/calls",
+            "status": 201
+          },
+          {
+            "elapsed_seconds": 0.341,
+            "event": "stream_completed",
+            "events": {
+              "output_ready": 1
+            },
+            "latency_seconds": 0.145,
+            "operation": "opening",
+            "source": "pinned",
+            "turn_id": "808e4216-629b-4ca5-a73d-d0af983918b9",
+            "turn_no": 0
+          },
+          {
+            "elapsed_seconds": 0.44,
+            "event": "waiting",
+            "for_condition": "opening_persisted",
+            "state": {
+              "attempt_count": 0,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 2,
+              "close_without_settlement": false,
+              "completed_message_turns": 0,
+              "completed_opening_turns": 0,
+              "end_requested_at": null,
+              "ended_at": null,
+              "force_finalize": false,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "idle",
+              "last_error_code": null,
+              "lease_remaining_seconds": null,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 0,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 0,
+              "requested_turn_no": null,
+              "run_id": "run_3d78bac7b4f42a047fcfe823",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:28:20.040263+00:00",
+              "status": "active"
+            }
+          },
+          {
+            "elapsed_seconds": 1.525,
+            "event": "opening_persisted",
+            "state": {
+              "attempt_count": 0,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 2,
+              "close_without_settlement": false,
+              "completed_message_turns": 0,
+              "completed_opening_turns": 1,
+              "end_requested_at": null,
+              "ended_at": null,
+              "force_finalize": false,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "idle",
+              "last_error_code": null,
+              "lease_remaining_seconds": null,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 0,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 0,
+              "requested_turn_no": null,
+              "run_id": "run_3d78bac7b4f42a047fcfe823",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:28:20.040263+00:00",
+              "status": "active"
+            }
+          },
+          {
+            "elapsed_seconds": 1.525,
+            "event": "generation_budget_consumed",
+            "total": 1
+          },
+          {
+            "elapsed_seconds": 4.037,
+            "event": "stream_completed",
+            "events": {
+              "accepted": 1,
+              "draft_delta": 4,
+              "output_ready": 1,
+              "sentence": 4
+            },
+            "latency_seconds": 2.512,
+            "operation": "messages",
+            "source": null,
+            "turn_id": "9b1c3337-4f4d-4273-8700-0f502efa7741",
+            "turn_no": 1
+          },
+          {
+            "elapsed_seconds": 4.127,
+            "event": "waiting",
+            "for_condition": "message_1_persisted",
+            "state": {
+              "attempt_count": 0,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 2,
+              "close_without_settlement": false,
+              "completed_message_turns": 0,
+              "completed_opening_turns": 1,
+              "end_requested_at": null,
+              "ended_at": null,
+              "force_finalize": false,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "idle",
+              "last_error_code": null,
+              "lease_remaining_seconds": null,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 1,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 0,
+              "requested_turn_no": null,
+              "run_id": "run_3d78bac7b4f42a047fcfe823",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:28:20.040263+00:00",
+              "status": "active"
+            }
+          },
+          {
+            "elapsed_seconds": 5.22,
+            "event": "message_1_persisted",
+            "state": {
+              "attempt_count": 1,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 2,
+              "close_without_settlement": false,
+              "completed_message_turns": 1,
+              "completed_opening_turns": 1,
+              "end_requested_at": null,
+              "ended_at": null,
+              "force_finalize": false,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "idle",
+              "last_error_code": null,
+              "lease_remaining_seconds": null,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 1,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 1,
+              "requested_turn_no": 1,
+              "run_id": "run_3d78bac7b4f42a047fcfe823",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:28:20.040263+00:00",
+              "status": "active"
+            }
+          },
+          {
+            "elapsed_seconds": 5.221,
+            "event": "generation_budget_consumed",
+            "total": 2
+          },
+          {
+            "elapsed_seconds": 6.701,
+            "event": "stream_completed",
+            "events": {
+              "accepted": 1,
+              "draft_delta": 3,
+              "output_ready": 1,
+              "sentence": 3
+            },
+            "latency_seconds": 1.48,
+            "operation": "messages",
+            "source": null,
+            "turn_id": "5b730fae-a55e-4049-b1a9-1c25b26e186c",
+            "turn_no": 2
+          },
+          {
+            "elapsed_seconds": 6.805,
+            "event": "waiting",
+            "for_condition": "message_2_persisted",
+            "state": {
+              "attempt_count": 1,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 2,
+              "close_without_settlement": false,
+              "completed_message_turns": 1,
+              "completed_opening_turns": 1,
+              "end_requested_at": null,
+              "ended_at": null,
+              "force_finalize": false,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "idle",
+              "last_error_code": null,
+              "lease_remaining_seconds": null,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 2,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 1,
+              "requested_turn_no": 1,
+              "run_id": "run_3d78bac7b4f42a047fcfe823",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:28:20.040263+00:00",
+              "status": "active"
+            }
+          },
+          {
+            "elapsed_seconds": 7.885,
+            "event": "message_2_persisted",
+            "state": {
+              "attempt_count": 2,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 2,
+              "close_without_settlement": false,
+              "completed_message_turns": 2,
+              "completed_opening_turns": 1,
+              "end_requested_at": null,
+              "ended_at": null,
+              "force_finalize": false,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "idle",
+              "last_error_code": null,
+              "lease_remaining_seconds": null,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 2,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 2,
+              "requested_turn_no": 2,
+              "run_id": "run_3d78bac7b4f42a047fcfe823",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:28:20.040263+00:00",
+              "status": "active"
+            }
+          },
+          {
+            "elapsed_seconds": 7.886,
+            "event": "generation_budget_consumed",
+            "total": 3
+          },
+          {
+            "elapsed_seconds": 9.557,
+            "event": "stream_completed",
+            "events": {
+              "accepted": 1,
+              "draft_delta": 4,
+              "output_ready": 1,
+              "sentence": 4
+            },
+            "latency_seconds": 1.672,
+            "operation": "messages",
+            "source": null,
+            "turn_id": "18dba3d1-7c09-45d4-881c-3b6b8116fb96",
+            "turn_no": 3
+          },
+          {
+            "elapsed_seconds": 9.637,
+            "event": "waiting",
+            "for_condition": "message_3_persisted",
+            "state": {
+              "attempt_count": 2,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 2,
+              "close_without_settlement": false,
+              "completed_message_turns": 2,
+              "completed_opening_turns": 1,
+              "end_requested_at": null,
+              "ended_at": null,
+              "force_finalize": false,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "idle",
+              "last_error_code": null,
+              "lease_remaining_seconds": null,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 3,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 2,
+              "requested_turn_no": 2,
+              "run_id": "run_3d78bac7b4f42a047fcfe823",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:28:20.040263+00:00",
+              "status": "active"
+            }
+          },
+          {
+            "elapsed_seconds": 10.737,
+            "event": "message_3_persisted",
+            "state": {
+              "attempt_count": 3,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 2,
+              "close_without_settlement": false,
+              "completed_message_turns": 3,
+              "completed_opening_turns": 1,
+              "end_requested_at": null,
+              "ended_at": null,
+              "force_finalize": false,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "idle",
+              "last_error_code": null,
+              "lease_remaining_seconds": null,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 3,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 3,
+              "requested_turn_no": 3,
+              "run_id": "run_3d78bac7b4f42a047fcfe823",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:28:20.040263+00:00",
+              "status": "active"
+            }
+          },
+          {
+            "elapsed_seconds": 10.738,
+            "event": "generation_budget_consumed",
+            "total": 4
+          },
+          {
+            "elapsed_seconds": 12.607,
+            "event": "stream_completed",
+            "events": {
+              "accepted": 1,
+              "draft_delta": 4,
+              "output_ready": 1,
+              "sentence": 4
+            },
+            "latency_seconds": 1.869,
+            "operation": "messages",
+            "source": null,
+            "turn_id": "3bf0c06d-163f-4277-9431-1891d191ec8c",
+            "turn_no": 4
+          },
+          {
+            "elapsed_seconds": 12.68,
+            "event": "waiting",
+            "for_condition": "message_4_persisted",
+            "state": {
+              "attempt_count": 3,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 2,
+              "close_without_settlement": false,
+              "completed_message_turns": 3,
+              "completed_opening_turns": 1,
+              "end_requested_at": null,
+              "ended_at": null,
+              "force_finalize": false,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "idle",
+              "last_error_code": null,
+              "lease_remaining_seconds": null,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 4,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 3,
+              "requested_turn_no": 3,
+              "run_id": "run_3d78bac7b4f42a047fcfe823",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:28:20.040263+00:00",
+              "status": "active"
+            }
+          },
+          {
+            "elapsed_seconds": 13.783,
+            "event": "message_4_persisted",
+            "state": {
+              "attempt_count": 4,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 2,
+              "close_without_settlement": false,
+              "completed_message_turns": 4,
+              "completed_opening_turns": 1,
+              "end_requested_at": null,
+              "ended_at": null,
+              "force_finalize": false,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "idle",
+              "last_error_code": null,
+              "lease_remaining_seconds": null,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 4,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 4,
+              "requested_turn_no": 4,
+              "run_id": "run_3d78bac7b4f42a047fcfe823",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:28:20.040263+00:00",
+              "status": "active"
+            }
+          },
+          {
+            "elapsed_seconds": 13.783,
+            "event": "generation_budget_consumed",
+            "total": 5
+          },
+          {
+            "elapsed_seconds": 15.404,
+            "event": "stream_completed",
+            "events": {
+              "accepted": 1,
+              "draft_delta": 4,
+              "output_ready": 1,
+              "sentence": 2
+            },
+            "latency_seconds": 1.62,
+            "operation": "messages",
+            "source": null,
+            "turn_id": "4eaf82f0-b6f3-44cb-a7a8-721ae72c3602",
+            "turn_no": 5
+          },
+          {
+            "elapsed_seconds": 15.484,
+            "event": "message_5_persisted",
+            "state": {
+              "attempt_count": 4,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 2,
+              "close_without_settlement": false,
+              "completed_message_turns": 5,
+              "completed_opening_turns": 1,
+              "end_requested_at": null,
+              "ended_at": null,
+              "force_finalize": false,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "pending",
+              "last_error_code": null,
+              "lease_remaining_seconds": null,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 5,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 5,
+              "requested_turn_no": 5,
+              "run_id": "run_3d78bac7b4f42a047fcfe823",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:28:20.040263+00:00",
+              "status": "active"
+            }
+          },
+          {
+            "elapsed_seconds": 15.485,
+            "event": "generation_budget_consumed",
+            "total": 6
+          },
+          {
+            "elapsed_seconds": 17.216,
+            "event": "stream_completed",
+            "events": {
+              "accepted": 1,
+              "draft_delta": 3,
+              "output_ready": 1,
+              "sentence": 3
+            },
+            "latency_seconds": 1.731,
+            "operation": "messages",
+            "source": null,
+            "turn_id": "21dc9845-6eec-416d-8c25-54e0f7ad27de",
+            "turn_no": 6
+          },
+          {
+            "elapsed_seconds": 17.31,
+            "event": "waiting",
+            "for_condition": "message_6_persisted",
+            "state": {
+              "attempt_count": 5,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 2,
+              "close_without_settlement": false,
+              "completed_message_turns": 5,
+              "completed_opening_turns": 1,
+              "end_requested_at": null,
+              "ended_at": null,
+              "force_finalize": false,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "idle",
+              "last_error_code": null,
+              "lease_remaining_seconds": null,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 6,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 5,
+              "requested_turn_no": 5,
+              "run_id": "run_3d78bac7b4f42a047fcfe823",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:28:20.040263+00:00",
+              "status": "active"
+            }
+          },
+          {
+            "elapsed_seconds": 18.389,
+            "event": "message_6_persisted",
+            "state": {
+              "attempt_count": 6,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 2,
+              "close_without_settlement": false,
+              "completed_message_turns": 6,
+              "completed_opening_turns": 1,
+              "end_requested_at": null,
+              "ended_at": null,
+              "force_finalize": false,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "idle",
+              "last_error_code": null,
+              "lease_remaining_seconds": null,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 6,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 6,
+              "requested_turn_no": 6,
+              "run_id": "run_3d78bac7b4f42a047fcfe823",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:28:20.040263+00:00",
+              "status": "active"
+            }
+          },
+          {
+            "elapsed_seconds": 18.389,
+            "event": "generation_budget_consumed",
+            "total": 7
+          },
+          {
+            "elapsed_seconds": 20.189,
+            "event": "stream_completed",
+            "events": {
+              "accepted": 1,
+              "draft_delta": 4,
+              "output_ready": 1,
+              "sentence": 3
+            },
+            "latency_seconds": 1.8,
+            "operation": "messages",
+            "source": null,
+            "turn_id": "3852b9a8-8ab1-4e20-bb5b-745a11cc43d6",
+            "turn_no": 7
+          },
+          {
+            "elapsed_seconds": 20.269,
+            "event": "waiting",
+            "for_condition": "message_7_persisted",
+            "state": {
+              "attempt_count": 6,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 2,
+              "close_without_settlement": false,
+              "completed_message_turns": 6,
+              "completed_opening_turns": 1,
+              "end_requested_at": null,
+              "ended_at": null,
+              "force_finalize": false,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "idle",
+              "last_error_code": null,
+              "lease_remaining_seconds": null,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 7,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 6,
+              "requested_turn_no": 6,
+              "run_id": "run_3d78bac7b4f42a047fcfe823",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:28:20.040263+00:00",
+              "status": "active"
+            }
+          },
+          {
+            "elapsed_seconds": 21.359,
+            "event": "message_7_persisted",
+            "state": {
+              "attempt_count": 7,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 2,
+              "close_without_settlement": false,
+              "completed_message_turns": 7,
+              "completed_opening_turns": 1,
+              "end_requested_at": null,
+              "ended_at": null,
+              "force_finalize": false,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "idle",
+              "last_error_code": null,
+              "lease_remaining_seconds": null,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 7,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 7,
+              "requested_turn_no": 7,
+              "run_id": "run_3d78bac7b4f42a047fcfe823",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:28:20.040263+00:00",
+              "status": "active"
+            }
+          },
+          {
+            "elapsed_seconds": 21.36,
+            "event": "generation_budget_consumed",
+            "total": 8
+          },
+          {
+            "elapsed_seconds": 22.955,
+            "event": "stream_completed",
+            "events": {
+              "accepted": 1,
+              "draft_delta": 4,
+              "output_ready": 1,
+              "sentence": 3
+            },
+            "latency_seconds": 1.595,
+            "operation": "messages",
+            "source": null,
+            "turn_id": "74ba47d5-6ffc-436c-bdd1-4da199c2ee45",
+            "turn_no": 8
+          },
+          {
+            "elapsed_seconds": 23.037,
+            "event": "waiting",
+            "for_condition": "message_8_persisted",
+            "state": {
+              "attempt_count": 7,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 2,
+              "close_without_settlement": false,
+              "completed_message_turns": 7,
+              "completed_opening_turns": 1,
+              "end_requested_at": null,
+              "ended_at": null,
+              "force_finalize": false,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "idle",
+              "last_error_code": null,
+              "lease_remaining_seconds": null,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 8,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 7,
+              "requested_turn_no": 7,
+              "run_id": "run_3d78bac7b4f42a047fcfe823",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:28:20.040263+00:00",
+              "status": "active"
+            }
+          },
+          {
+            "elapsed_seconds": 24.124,
+            "event": "message_8_persisted",
+            "state": {
+              "attempt_count": 8,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 2,
+              "close_without_settlement": false,
+              "completed_message_turns": 8,
+              "completed_opening_turns": 1,
+              "end_requested_at": null,
+              "ended_at": null,
+              "force_finalize": false,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "idle",
+              "last_error_code": null,
+              "lease_remaining_seconds": null,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 8,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 8,
+              "requested_turn_no": 8,
+              "run_id": "run_3d78bac7b4f42a047fcfe823",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:28:20.040263+00:00",
+              "status": "active"
+            }
+          },
+          {
+            "elapsed_seconds": 24.124,
+            "event": "generation_budget_consumed",
+            "total": 9
+          },
+          {
+            "elapsed_seconds": 25.684,
+            "event": "stream_completed",
+            "events": {
+              "accepted": 1,
+              "draft_delta": 3,
+              "output_ready": 1,
+              "sentence": 2
+            },
+            "latency_seconds": 1.56,
+            "operation": "messages",
+            "source": null,
+            "turn_id": "a62ba40d-3e06-4ac6-a768-e4b646a99aff",
+            "turn_no": 9
+          },
+          {
+            "elapsed_seconds": 25.767,
+            "event": "waiting",
+            "for_condition": "message_9_persisted",
+            "state": {
+              "attempt_count": 8,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 2,
+              "close_without_settlement": false,
+              "completed_message_turns": 8,
+              "completed_opening_turns": 1,
+              "end_requested_at": null,
+              "ended_at": null,
+              "force_finalize": false,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "idle",
+              "last_error_code": null,
+              "lease_remaining_seconds": null,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 9,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 8,
+              "requested_turn_no": 8,
+              "run_id": "run_3d78bac7b4f42a047fcfe823",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:28:20.040263+00:00",
+              "status": "active"
+            }
+          },
+          {
+            "elapsed_seconds": 26.877,
+            "event": "message_9_persisted",
+            "state": {
+              "attempt_count": 9,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 2,
+              "close_without_settlement": false,
+              "completed_message_turns": 9,
+              "completed_opening_turns": 1,
+              "end_requested_at": null,
+              "ended_at": null,
+              "force_finalize": false,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "idle",
+              "last_error_code": null,
+              "lease_remaining_seconds": null,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 9,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 9,
+              "requested_turn_no": 9,
+              "run_id": "run_3d78bac7b4f42a047fcfe823",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:28:20.040263+00:00",
+              "status": "active"
+            }
+          },
+          {
+            "elapsed_seconds": 26.878,
+            "event": "generation_budget_consumed",
+            "total": 10
+          },
+          {
+            "elapsed_seconds": 28.704,
+            "event": "stream_completed",
+            "events": {
+              "accepted": 1,
+              "draft_delta": 4,
+              "output_ready": 1,
+              "sentence": 3
+            },
+            "latency_seconds": 1.826,
+            "operation": "messages",
+            "source": null,
+            "turn_id": "aa45ee50-c17a-4107-91db-828d42fa1b04",
+            "turn_no": 10
+          },
+          {
+            "elapsed_seconds": 28.788,
+            "event": "waiting",
+            "for_condition": "message_10_persisted",
+            "state": {
+              "attempt_count": 9,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 2,
+              "close_without_settlement": false,
+              "completed_message_turns": 9,
+              "completed_opening_turns": 1,
+              "end_requested_at": null,
+              "ended_at": null,
+              "force_finalize": false,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "idle",
+              "last_error_code": null,
+              "lease_remaining_seconds": null,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 10,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 9,
+              "requested_turn_no": 9,
+              "run_id": "run_3d78bac7b4f42a047fcfe823",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:28:20.040263+00:00",
+              "status": "active"
+            }
+          },
+          {
+            "elapsed_seconds": 29.886,
+            "event": "message_10_persisted",
+            "state": {
+              "attempt_count": 10,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 2,
+              "close_without_settlement": false,
+              "completed_message_turns": 10,
+              "completed_opening_turns": 1,
+              "end_requested_at": null,
+              "ended_at": null,
+              "force_finalize": false,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "running",
+              "last_error_code": null,
+              "lease_remaining_seconds": 164.449346,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 10,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 10,
+              "requested_turn_no": 10,
+              "run_id": "run_3d78bac7b4f42a047fcfe823",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:28:20.040263+00:00",
+              "status": "active"
+            }
+          },
+          {
+            "elapsed_seconds": 29.967,
+            "event": "waiting",
+            "for_condition": "automatic_settlement",
+            "state": {
+              "attempt_count": 10,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 2,
+              "close_without_settlement": false,
+              "completed_message_turns": 10,
+              "completed_opening_turns": 1,
+              "end_requested_at": null,
+              "ended_at": null,
+              "force_finalize": false,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "running",
+              "last_error_code": null,
+              "lease_remaining_seconds": 164.36847,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 10,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 10,
+              "requested_turn_no": 10,
+              "run_id": "run_3d78bac7b4f42a047fcfe823",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:28:20.040263+00:00",
+              "status": "active"
+            }
+          },
+          {
+            "elapsed_seconds": 31.059,
+            "event": "automatic_settlement",
+            "state": {
+              "attempt_count": 10,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 2,
+              "close_without_settlement": false,
+              "completed_message_turns": 10,
+              "completed_opening_turns": 1,
+              "end_requested_at": null,
+              "ended_at": null,
+              "force_finalize": false,
+              "has_settlement": true,
+              "intent_completed_at": null,
+              "job_state": "succeeded",
+              "last_error_code": null,
+              "lease_remaining_seconds": null,
+              "ledger_count": 1,
+              "marker_occurred_at": null,
+              "message_turns": 10,
+              "mission_cleared": null,
+              "relationship": [
+                1,
+                10,
+                0,
+                3,
+                5
+              ],
+              "request_version": 10,
+              "requested_turn_no": 10,
+              "run_id": "run_3d78bac7b4f42a047fcfe823",
+              "settlement_fingerprint": "7afc046a4b79b48647fac92e03971ff0",
+              "started_at": "2026-09-07T05:28:20.040263+00:00",
+              "status": "active"
+            }
+          },
+          {
+            "elapsed_seconds": 31.085,
+            "event": "http",
+            "latency_seconds": 0.027,
+            "method": "POST",
+            "path": "/api/v1/calls/2/end",
+            "status": 200
+          },
+          {
+            "elapsed_seconds": 31.183,
+            "event": "http",
+            "latency_seconds": 0.013,
+            "method": "POST",
+            "path": "/api/v1/calls/2/end",
+            "status": 200
+          },
+          {
+            "elapsed_seconds": 31.211,
+            "event": "http",
+            "latency_seconds": 0.022,
+            "method": "POST",
+            "path": "/api/v1/calls/2/end",
+            "status": 200
+          },
+          {
+            "elapsed_seconds": 31.215,
+            "event": "http",
+            "latency_seconds": 0.032,
+            "method": "POST",
+            "path": "/api/v1/calls/2/end",
+            "status": 200
+          },
+          {
+            "elapsed_seconds": 31.224,
+            "event": "http",
+            "latency_seconds": 0.038,
+            "method": "POST",
+            "path": "/api/v1/calls/2/end",
+            "status": 200
+          },
+          {
+            "elapsed_seconds": 31.311,
+            "event": "end_replays_verified",
+            "identical_responses": 5,
+            "response_fingerprint": "3397bed70766c9ebd58b56ff91bf970233b113f8b52c0c67b75ac3f39291468c",
+            "state": {
+              "attempt_count": 10,
+              "available_in_seconds": 0,
+              "call_end_count": 1,
+              "call_end_history_id": 50,
+              "call_id": 2,
+              "close_without_settlement": false,
+              "completed_message_turns": 10,
+              "completed_opening_turns": 1,
+              "end_requested_at": "2026-09-07T05:28:50.917343+00:00",
+              "ended_at": "2026-09-07T05:28:50.917343+00:00",
+              "force_finalize": false,
+              "has_settlement": true,
+              "intent_completed_at": "2026-09-07T05:28:50.917343+00:00",
+              "job_state": "succeeded",
+              "last_error_code": null,
+              "lease_remaining_seconds": null,
+              "ledger_count": 1,
+              "marker_occurred_at": "2026-09-07T05:28:50.917343+00:00",
+              "message_turns": 10,
+              "mission_cleared": true,
+              "relationship": [
+                1,
+                10,
+                0,
+                3,
+                5
+              ],
+              "request_version": 10,
+              "requested_turn_no": 10,
+              "run_id": "run_3d78bac7b4f42a047fcfe823",
+              "settlement_fingerprint": "7afc046a4b79b48647fac92e03971ff0",
+              "started_at": "2026-09-07T05:28:20.040263+00:00",
+              "status": "ended"
+            }
+          }
+        ],
+        "member_id": 2,
+        "message_requests": 10,
+        "mode": "normal",
+        "passed": true,
+        "project": "durable-finalization-live-20260907",
+        "started_at": "2026-09-07T05:28:19.849631+00:00"
+      }
+    },
+    "report-end_recovery.json": {
+      "sha256": "bdf9716120c29ac3e1aa040b00fefc184db71c3619c546a36a481b35f648de57",
+      "data": {
+        "call_id": 3,
+        "character_id": 2,
+        "elapsed_seconds": 170.861,
+        "events": [
+          {
+            "call_enabled": true,
+            "character_id": 2,
+            "chat_enabled": true,
+            "elapsed_seconds": 0.177,
+            "event": "catalog_verified",
+            "first_turn_limit": 10
+          },
+          {
+            "elapsed_seconds": 0.186,
+            "event": "guest_created",
+            "member_id": 3
+          },
+          {
+            "elapsed_seconds": 0.202,
+            "event": "http",
+            "latency_seconds": 0.016,
+            "method": "POST",
+            "path": "/api/v1/conversations/2/calls",
+            "status": 201
+          },
+          {
+            "elapsed_seconds": 0.319,
+            "event": "stream_completed",
+            "events": {
+              "output_ready": 1
+            },
+            "latency_seconds": 0.117,
+            "operation": "opening",
+            "source": "pinned",
+            "turn_id": "300d3b6c-97a2-4851-af58-8ff8658c6b4c",
+            "turn_no": 0
+          },
+          {
+            "elapsed_seconds": 0.402,
+            "event": "waiting",
+            "for_condition": "opening_persisted",
+            "state": {
+              "attempt_count": 0,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 3,
+              "close_without_settlement": false,
+              "completed_message_turns": 0,
+              "completed_opening_turns": 0,
+              "end_requested_at": null,
+              "ended_at": null,
+              "force_finalize": false,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "idle",
+              "last_error_code": null,
+              "lease_remaining_seconds": null,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 0,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 0,
+              "requested_turn_no": null,
+              "run_id": "run_6a3fd5b8a2561adea772388a",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:29:25.978653+00:00",
+              "status": "active"
+            }
+          },
+          {
+            "elapsed_seconds": 1.502,
+            "event": "opening_persisted",
+            "state": {
+              "attempt_count": 0,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 3,
+              "close_without_settlement": false,
+              "completed_message_turns": 0,
+              "completed_opening_turns": 1,
+              "end_requested_at": null,
+              "ended_at": null,
+              "force_finalize": false,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "idle",
+              "last_error_code": null,
+              "lease_remaining_seconds": null,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 0,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 0,
+              "requested_turn_no": null,
+              "run_id": "run_6a3fd5b8a2561adea772388a",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:29:25.978653+00:00",
+              "status": "active"
+            }
+          },
+          {
+            "action": "pause",
+            "elapsed_seconds": 1.59,
+            "event": "container",
+            "service": "chat-worker"
+          },
+          {
+            "elapsed_seconds": 1.591,
+            "event": "generation_budget_consumed",
+            "total": 11
+          },
+          {
+            "elapsed_seconds": 3.637,
+            "event": "stream_completed",
+            "events": {
+              "accepted": 1,
+              "draft_delta": 3,
+              "output_ready": 1,
+              "sentence": 3
+            },
+            "latency_seconds": 2.046,
+            "operation": "messages",
+            "source": null,
+            "turn_id": "5cd186d8-3b99-4bea-bb81-41ea98ff3e2b",
+            "turn_no": 1
+          },
+          {
+            "elapsed_seconds": 3.726,
+            "event": "waiting",
+            "for_condition": "recovery_message_persisted",
+            "state": {
+              "attempt_count": 0,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 3,
+              "close_without_settlement": false,
+              "completed_message_turns": 0,
+              "completed_opening_turns": 1,
+              "end_requested_at": null,
+              "ended_at": null,
+              "force_finalize": false,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "idle",
+              "last_error_code": null,
+              "lease_remaining_seconds": null,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 1,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 0,
+              "requested_turn_no": null,
+              "run_id": "run_6a3fd5b8a2561adea772388a",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:29:25.978653+00:00",
+              "status": "active"
+            }
+          },
+          {
+            "elapsed_seconds": 4.82,
+            "event": "recovery_message_persisted",
+            "state": {
+              "attempt_count": 1,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 3,
+              "close_without_settlement": false,
+              "completed_message_turns": 1,
+              "completed_opening_turns": 1,
+              "end_requested_at": null,
+              "ended_at": null,
+              "force_finalize": false,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "idle",
+              "last_error_code": null,
+              "lease_remaining_seconds": null,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 1,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 1,
+              "requested_turn_no": 1,
+              "run_id": "run_6a3fd5b8a2561adea772388a",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:29:25.978653+00:00",
+              "status": "active"
+            }
+          },
+          {
+            "elapsed_seconds": 4.91,
+            "event": "durable_end_accepted",
+            "state": {
+              "attempt_count": 2,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 3,
+              "close_without_settlement": false,
+              "completed_message_turns": 1,
+              "completed_opening_turns": 1,
+              "end_requested_at": "2026-09-07T05:29:30.60287+00:00",
+              "ended_at": null,
+              "force_finalize": true,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "running",
+              "last_error_code": null,
+              "lease_remaining_seconds": 164.937318,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 1,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 2,
+              "requested_turn_no": 1,
+              "run_id": "run_6a3fd5b8a2561adea772388a",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:29:25.978653+00:00",
+              "status": "active"
+            }
+          },
+          {
+            "elapsed_seconds": 4.91,
+            "event": "end_http_client_cancelled"
+          },
+          {
+            "action": "restart",
+            "elapsed_seconds": 5.298,
+            "event": "container",
+            "service": "api"
+          },
+          {
+            "action": "unpause",
+            "elapsed_seconds": 5.377,
+            "event": "container",
+            "service": "chat-worker"
+          },
+          {
+            "elapsed_seconds": 6.476,
+            "event": "waiting",
+            "for_condition": "call_recovered_without_http_end",
+            "state": {
+              "attempt_count": 2,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 3,
+              "close_without_settlement": false,
+              "completed_message_turns": 1,
+              "completed_opening_turns": 1,
+              "end_requested_at": "2026-09-07T05:29:30.60287+00:00",
+              "ended_at": null,
+              "force_finalize": true,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "running",
+              "last_error_code": null,
+              "lease_remaining_seconds": 163.37177,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 1,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 2,
+              "requested_turn_no": 1,
+              "run_id": "run_6a3fd5b8a2561adea772388a",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:29:25.978653+00:00",
+              "status": "active"
+            }
+          },
+          {
+            "elapsed_seconds": 21.838,
+            "event": "waiting",
+            "for_condition": "call_recovered_without_http_end",
+            "state": {
+              "attempt_count": 2,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 3,
+              "close_without_settlement": false,
+              "completed_message_turns": 1,
+              "completed_opening_turns": 1,
+              "end_requested_at": "2026-09-07T05:29:30.60287+00:00",
+              "ended_at": null,
+              "force_finalize": true,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "running",
+              "last_error_code": null,
+              "lease_remaining_seconds": 148.009603,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 1,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 2,
+              "requested_turn_no": 1,
+              "run_id": "run_6a3fd5b8a2561adea772388a",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:29:25.978653+00:00",
+              "status": "active"
+            }
+          },
+          {
+            "elapsed_seconds": 37.182,
+            "event": "waiting",
+            "for_condition": "call_recovered_without_http_end",
+            "state": {
+              "attempt_count": 2,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 3,
+              "close_without_settlement": false,
+              "completed_message_turns": 1,
+              "completed_opening_turns": 1,
+              "end_requested_at": "2026-09-07T05:29:30.60287+00:00",
+              "ended_at": null,
+              "force_finalize": true,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "running",
+              "last_error_code": null,
+              "lease_remaining_seconds": 132.666297,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 1,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 2,
+              "requested_turn_no": 1,
+              "run_id": "run_6a3fd5b8a2561adea772388a",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:29:25.978653+00:00",
+              "status": "active"
+            }
+          },
+          {
+            "elapsed_seconds": 52.478,
+            "event": "waiting",
+            "for_condition": "call_recovered_without_http_end",
+            "state": {
+              "attempt_count": 2,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 3,
+              "close_without_settlement": false,
+              "completed_message_turns": 1,
+              "completed_opening_turns": 1,
+              "end_requested_at": "2026-09-07T05:29:30.60287+00:00",
+              "ended_at": null,
+              "force_finalize": true,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "running",
+              "last_error_code": null,
+              "lease_remaining_seconds": 117.371059,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 1,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 2,
+              "requested_turn_no": 1,
+              "run_id": "run_6a3fd5b8a2561adea772388a",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:29:25.978653+00:00",
+              "status": "active"
+            }
+          },
+          {
+            "elapsed_seconds": 67.856,
+            "event": "waiting",
+            "for_condition": "call_recovered_without_http_end",
+            "state": {
+              "attempt_count": 2,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 3,
+              "close_without_settlement": false,
+              "completed_message_turns": 1,
+              "completed_opening_turns": 1,
+              "end_requested_at": "2026-09-07T05:29:30.60287+00:00",
+              "ended_at": null,
+              "force_finalize": true,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "running",
+              "last_error_code": null,
+              "lease_remaining_seconds": 101.99151,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 1,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 2,
+              "requested_turn_no": 1,
+              "run_id": "run_6a3fd5b8a2561adea772388a",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:29:25.978653+00:00",
+              "status": "active"
+            }
+          },
+          {
+            "elapsed_seconds": 83.248,
+            "event": "waiting",
+            "for_condition": "call_recovered_without_http_end",
+            "state": {
+              "attempt_count": 2,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 3,
+              "close_without_settlement": false,
+              "completed_message_turns": 1,
+              "completed_opening_turns": 1,
+              "end_requested_at": "2026-09-07T05:29:30.60287+00:00",
+              "ended_at": null,
+              "force_finalize": true,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "running",
+              "last_error_code": null,
+              "lease_remaining_seconds": 86.600021,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 1,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 2,
+              "requested_turn_no": 1,
+              "run_id": "run_6a3fd5b8a2561adea772388a",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:29:25.978653+00:00",
+              "status": "active"
+            }
+          },
+          {
+            "elapsed_seconds": 98.545,
+            "event": "waiting",
+            "for_condition": "call_recovered_without_http_end",
+            "state": {
+              "attempt_count": 2,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 3,
+              "close_without_settlement": false,
+              "completed_message_turns": 1,
+              "completed_opening_turns": 1,
+              "end_requested_at": "2026-09-07T05:29:30.60287+00:00",
+              "ended_at": null,
+              "force_finalize": true,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "running",
+              "last_error_code": null,
+              "lease_remaining_seconds": 71.30314,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 1,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 2,
+              "requested_turn_no": 1,
+              "run_id": "run_6a3fd5b8a2561adea772388a",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:29:25.978653+00:00",
+              "status": "active"
+            }
+          },
+          {
+            "elapsed_seconds": 113.89,
+            "event": "waiting",
+            "for_condition": "call_recovered_without_http_end",
+            "state": {
+              "attempt_count": 2,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 3,
+              "close_without_settlement": false,
+              "completed_message_turns": 1,
+              "completed_opening_turns": 1,
+              "end_requested_at": "2026-09-07T05:29:30.60287+00:00",
+              "ended_at": null,
+              "force_finalize": true,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "running",
+              "last_error_code": null,
+              "lease_remaining_seconds": 55.957926,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 1,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 2,
+              "requested_turn_no": 1,
+              "run_id": "run_6a3fd5b8a2561adea772388a",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:29:25.978653+00:00",
+              "status": "active"
+            }
+          },
+          {
+            "elapsed_seconds": 129.227,
+            "event": "waiting",
+            "for_condition": "call_recovered_without_http_end",
+            "state": {
+              "attempt_count": 2,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 3,
+              "close_without_settlement": false,
+              "completed_message_turns": 1,
+              "completed_opening_turns": 1,
+              "end_requested_at": "2026-09-07T05:29:30.60287+00:00",
+              "ended_at": null,
+              "force_finalize": true,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "running",
+              "last_error_code": null,
+              "lease_remaining_seconds": 40.620717,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 1,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 2,
+              "requested_turn_no": 1,
+              "run_id": "run_6a3fd5b8a2561adea772388a",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:29:25.978653+00:00",
+              "status": "active"
+            }
+          },
+          {
+            "elapsed_seconds": 144.454,
+            "event": "waiting",
+            "for_condition": "call_recovered_without_http_end",
+            "state": {
+              "attempt_count": 2,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 3,
+              "close_without_settlement": false,
+              "completed_message_turns": 1,
+              "completed_opening_turns": 1,
+              "end_requested_at": "2026-09-07T05:29:30.60287+00:00",
+              "ended_at": null,
+              "force_finalize": true,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "running",
+              "last_error_code": null,
+              "lease_remaining_seconds": 25.393253,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 1,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 2,
+              "requested_turn_no": 1,
+              "run_id": "run_6a3fd5b8a2561adea772388a",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:29:25.978653+00:00",
+              "status": "active"
+            }
+          },
+          {
+            "elapsed_seconds": 159.721,
+            "event": "waiting",
+            "for_condition": "call_recovered_without_http_end",
+            "state": {
+              "attempt_count": 2,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 3,
+              "close_without_settlement": false,
+              "completed_message_turns": 1,
+              "completed_opening_turns": 1,
+              "end_requested_at": "2026-09-07T05:29:30.60287+00:00",
+              "ended_at": null,
+              "force_finalize": true,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "running",
+              "last_error_code": null,
+              "lease_remaining_seconds": 10.126724,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 1,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 2,
+              "requested_turn_no": 1,
+              "run_id": "run_6a3fd5b8a2561adea772388a",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:29:25.978653+00:00",
+              "status": "active"
+            }
+          },
+          {
+            "elapsed_seconds": 170.622,
+            "event": "call_recovered_without_http_end",
+            "state": {
+              "attempt_count": 3,
+              "available_in_seconds": 0,
+              "call_end_count": 1,
+              "call_end_history_id": 60,
+              "call_id": 3,
+              "close_without_settlement": false,
+              "completed_message_turns": 1,
+              "completed_opening_turns": 1,
+              "end_requested_at": "2026-09-07T05:29:30.60287+00:00",
+              "ended_at": "2026-09-07T05:32:15.770594+00:00",
+              "force_finalize": true,
+              "has_settlement": true,
+              "intent_completed_at": "2026-09-07T05:32:15.770594+00:00",
+              "job_state": "succeeded",
+              "last_error_code": null,
+              "lease_remaining_seconds": null,
+              "ledger_count": 1,
+              "marker_occurred_at": "2026-09-07T05:32:15.770594+00:00",
+              "message_turns": 1,
+              "mission_cleared": false,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 2,
+              "requested_turn_no": 1,
+              "run_id": "run_6a3fd5b8a2561adea772388a",
+              "settlement_fingerprint": "dfdd7ab924971987f90af7870a2bbfd6",
+              "started_at": "2026-09-07T05:29:25.978653+00:00",
+              "status": "ended"
+            }
+          },
+          {
+            "elapsed_seconds": 170.638,
+            "event": "http",
+            "latency_seconds": 0.015,
+            "method": "POST",
+            "path": "/api/v1/calls/3/end",
+            "status": 200
+          },
+          {
+            "elapsed_seconds": 170.732,
+            "event": "http",
+            "latency_seconds": 0.012,
+            "method": "POST",
+            "path": "/api/v1/calls/3/end",
+            "status": 200
+          },
+          {
+            "elapsed_seconds": 170.761,
+            "event": "http",
+            "latency_seconds": 0.026,
+            "method": "POST",
+            "path": "/api/v1/calls/3/end",
+            "status": 200
+          },
+          {
+            "elapsed_seconds": 170.766,
+            "event": "http",
+            "latency_seconds": 0.033,
+            "method": "POST",
+            "path": "/api/v1/calls/3/end",
+            "status": 200
+          },
+          {
+            "elapsed_seconds": 170.772,
+            "event": "http",
+            "latency_seconds": 0.035,
+            "method": "POST",
+            "path": "/api/v1/calls/3/end",
+            "status": 200
+          },
+          {
+            "elapsed_seconds": 170.861,
+            "event": "end_replays_verified",
+            "identical_responses": 5,
+            "response_fingerprint": "94b102b66e323e61c43442af0a4c09e7f4dd429375c1868658d9ef9e20db9498",
+            "state": {
+              "attempt_count": 3,
+              "available_in_seconds": 0,
+              "call_end_count": 1,
+              "call_end_history_id": 60,
+              "call_id": 3,
+              "close_without_settlement": false,
+              "completed_message_turns": 1,
+              "completed_opening_turns": 1,
+              "end_requested_at": "2026-09-07T05:29:30.60287+00:00",
+              "ended_at": "2026-09-07T05:32:15.770594+00:00",
+              "force_finalize": true,
+              "has_settlement": true,
+              "intent_completed_at": "2026-09-07T05:32:15.770594+00:00",
+              "job_state": "succeeded",
+              "last_error_code": null,
+              "lease_remaining_seconds": null,
+              "ledger_count": 1,
+              "marker_occurred_at": "2026-09-07T05:32:15.770594+00:00",
+              "message_turns": 1,
+              "mission_cleared": false,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 2,
+              "requested_turn_no": 1,
+              "run_id": "run_6a3fd5b8a2561adea772388a",
+              "settlement_fingerprint": "dfdd7ab924971987f90af7870a2bbfd6",
+              "started_at": "2026-09-07T05:29:25.978653+00:00",
+              "status": "ended"
+            }
+          }
+        ],
+        "member_id": 3,
+        "message_requests": 1,
+        "mode": "end_recovery",
+        "passed": true,
+        "project": "durable-finalization-live-20260907",
+        "started_at": "2026-09-07T05:29:25.773488+00:00"
+      }
+    },
+    "report-concurrent_initial_end.json": {
+      "sha256": "bd126088279bf9f8df72a53834d14fc618503068e92f27b45cff6155b0d502d3",
+      "data": {
+        "call_id": 5,
+        "character_id": 2,
+        "elapsed_seconds": 2.444,
+        "events": [
+          {
+            "call_enabled": true,
+            "character_id": 2,
+            "chat_enabled": true,
+            "elapsed_seconds": 0.165,
+            "event": "catalog_verified",
+            "first_turn_limit": 10
+          },
+          {
+            "elapsed_seconds": 0.176,
+            "event": "guest_created",
+            "member_id": 4
+          },
+          {
+            "elapsed_seconds": 0.19,
+            "event": "http",
+            "latency_seconds": 0.015,
+            "method": "POST",
+            "path": "/api/v1/conversations/2/calls",
+            "status": 201
+          },
+          {
+            "elapsed_seconds": 0.304,
+            "event": "stream_completed",
+            "events": {
+              "output_ready": 1
+            },
+            "latency_seconds": 0.114,
+            "operation": "opening",
+            "source": "pinned",
+            "turn_id": "fd8c7601-3520-49a4-95d2-aada189e5405",
+            "turn_no": 0
+          },
+          {
+            "elapsed_seconds": 0.393,
+            "event": "waiting",
+            "for_condition": "opening_persisted",
+            "state": {
+              "attempt_count": 0,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 5,
+              "close_without_settlement": false,
+              "completed_message_turns": 0,
+              "completed_opening_turns": 0,
+              "end_requested_at": null,
+              "ended_at": null,
+              "force_finalize": false,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "idle",
+              "last_error_code": null,
+              "lease_remaining_seconds": null,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 0,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 0,
+              "requested_turn_no": null,
+              "run_id": "run_8d0b74628d21932f970c849b",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:34:30.690672+00:00",
+              "status": "active"
+            }
+          },
+          {
+            "elapsed_seconds": 1.492,
+            "event": "opening_persisted",
+            "state": {
+              "attempt_count": 0,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 5,
+              "close_without_settlement": false,
+              "completed_message_turns": 0,
+              "completed_opening_turns": 1,
+              "end_requested_at": null,
+              "ended_at": null,
+              "force_finalize": false,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "idle",
+              "last_error_code": null,
+              "lease_remaining_seconds": null,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 0,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 0,
+              "requested_turn_no": null,
+              "run_id": "run_8d0b74628d21932f970c849b",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:34:30.690672+00:00",
+              "status": "active"
+            }
+          },
+          {
+            "elapsed_seconds": 1.492,
+            "event": "initial_state",
+            "state": {
+              "attempt_count": 0,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 5,
+              "close_without_settlement": false,
+              "completed_message_turns": 0,
+              "completed_opening_turns": 1,
+              "end_requested_at": null,
+              "ended_at": null,
+              "force_finalize": false,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "idle",
+              "last_error_code": null,
+              "lease_remaining_seconds": null,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 0,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 0,
+              "requested_turn_no": null,
+              "run_id": "run_8d0b74628d21932f970c849b",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:34:30.690672+00:00",
+              "status": "active"
+            }
+          },
+          {
+            "action": "pause",
+            "elapsed_seconds": 1.567,
+            "event": "container",
+            "service": "chat-api"
+          },
+          {
+            "elapsed_seconds": 1.658,
+            "event": "concurrent_end_accepted",
+            "state": {
+              "attempt_count": 1,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 5,
+              "close_without_settlement": false,
+              "completed_message_turns": 0,
+              "completed_opening_turns": 1,
+              "end_requested_at": "2026-09-07T05:34:32.08841+00:00",
+              "ended_at": null,
+              "force_finalize": true,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "running",
+              "last_error_code": null,
+              "lease_remaining_seconds": 164.95542,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 0,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 1,
+              "requested_turn_no": null,
+              "run_id": "run_8d0b74628d21932f970c849b",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:34:30.690672+00:00",
+              "status": "active"
+            }
+          },
+          {
+            "elapsed_seconds": 2.159,
+            "event": "initial_requests_pending",
+            "pending_requests": 3,
+            "state": {
+              "attempt_count": 1,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 5,
+              "close_without_settlement": false,
+              "completed_message_turns": 0,
+              "completed_opening_turns": 1,
+              "end_requested_at": "2026-09-07T05:34:32.08841+00:00",
+              "ended_at": null,
+              "force_finalize": true,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "running",
+              "last_error_code": null,
+              "lease_remaining_seconds": 164.95542,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 0,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 1,
+              "requested_turn_no": null,
+              "run_id": "run_8d0b74628d21932f970c849b",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:34:30.690672+00:00",
+              "status": "active"
+            }
+          },
+          {
+            "action": "unpause",
+            "elapsed_seconds": 2.219,
+            "event": "container",
+            "service": "chat-api"
+          },
+          {
+            "elapsed_seconds": 2.259,
+            "event": "http",
+            "latency_seconds": 0.687,
+            "method": "POST",
+            "path": "/api/v1/calls/5/end",
+            "status": 200
+          },
+          {
+            "elapsed_seconds": 2.35,
+            "event": "http",
+            "latency_seconds": 0.775,
+            "method": "POST",
+            "path": "/api/v1/calls/5/end",
+            "status": 200
+          },
+          {
+            "elapsed_seconds": 2.351,
+            "event": "http",
+            "latency_seconds": 0.782,
+            "method": "POST",
+            "path": "/api/v1/calls/5/end",
+            "status": 200
+          },
+          {
+            "elapsed_seconds": 2.443,
+            "event": "concurrent_initial_end_verified",
+            "identical_responses": 3,
+            "response_fingerprint": "a6502451425c2b585b2fa87ad9ca6b3b74c13db5b2d7b7b88c640f52916eed8f",
+            "state": {
+              "attempt_count": 1,
+              "available_in_seconds": 0,
+              "call_end_count": 1,
+              "call_end_history_id": 65,
+              "call_id": 5,
+              "close_without_settlement": false,
+              "completed_message_turns": 0,
+              "completed_opening_turns": 1,
+              "end_requested_at": "2026-09-07T05:34:32.08841+00:00",
+              "ended_at": "2026-09-07T05:34:32.752903+00:00",
+              "force_finalize": true,
+              "has_settlement": true,
+              "intent_completed_at": "2026-09-07T05:34:32.752903+00:00",
+              "job_state": "succeeded",
+              "last_error_code": null,
+              "lease_remaining_seconds": null,
+              "ledger_count": 1,
+              "marker_occurred_at": "2026-09-07T05:34:32.752903+00:00",
+              "message_turns": 0,
+              "mission_cleared": false,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 1,
+              "requested_turn_no": null,
+              "run_id": "run_8d0b74628d21932f970c849b",
+              "settlement_fingerprint": "82eeac4872910facc941908c10ca9bc8",
+              "started_at": "2026-09-07T05:34:30.690672+00:00",
+              "status": "ended"
+            }
+          }
+        ],
+        "member_id": 4,
+        "message_requests": 0,
+        "mode": "concurrent_initial_end",
+        "passed": true,
+        "project": "durable-finalization-live-20260907",
+        "started_at": "2026-09-07T05:34:30.503981+00:00"
+      }
+    },
+    "report-abandon.json": {
+      "sha256": "5fe370481b98e358542f2197eb5b74ff3b24a728bcc81204a5a8268305936a7e",
+      "data": {
+        "call_id": 6,
+        "character_id": 2,
+        "elapsed_seconds": 12.566,
+        "events": [
+          {
+            "call_enabled": true,
+            "character_id": 2,
+            "chat_enabled": true,
+            "elapsed_seconds": 0.114,
+            "event": "catalog_verified",
+            "first_turn_limit": 10
+          },
+          {
+            "elapsed_seconds": 0.123,
+            "event": "guest_created",
+            "member_id": 5
+          },
+          {
+            "elapsed_seconds": 0.137,
+            "event": "http",
+            "latency_seconds": 0.014,
+            "method": "POST",
+            "path": "/api/v1/conversations/2/calls",
+            "status": 201
+          },
+          {
+            "elapsed_seconds": 0.242,
+            "event": "stream_completed",
+            "events": {
+              "output_ready": 1
+            },
+            "latency_seconds": 0.105,
+            "operation": "opening",
+            "source": "pinned",
+            "turn_id": "7ed87394-66d3-4c5e-9dc3-6b6ccb49aa38",
+            "turn_no": 0
+          },
+          {
+            "elapsed_seconds": 0.333,
+            "event": "waiting",
+            "for_condition": "opening_persisted",
+            "state": {
+              "attempt_count": 0,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 6,
+              "close_without_settlement": false,
+              "completed_message_turns": 0,
+              "completed_opening_turns": 0,
+              "end_requested_at": null,
+              "ended_at": null,
+              "force_finalize": false,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "idle",
+              "last_error_code": null,
+              "lease_remaining_seconds": null,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 0,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 0,
+              "requested_turn_no": null,
+              "run_id": "run_c21c9da2b130e1ec95339fda",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:34:55.739846+00:00",
+              "status": "active"
+            }
+          },
+          {
+            "elapsed_seconds": 1.423,
+            "event": "opening_persisted",
+            "state": {
+              "attempt_count": 0,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 6,
+              "close_without_settlement": false,
+              "completed_message_turns": 0,
+              "completed_opening_turns": 1,
+              "end_requested_at": null,
+              "ended_at": null,
+              "force_finalize": false,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "idle",
+              "last_error_code": null,
+              "lease_remaining_seconds": null,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 0,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 0,
+              "requested_turn_no": null,
+              "run_id": "run_c21c9da2b130e1ec95339fda",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:34:55.739846+00:00",
+              "status": "active"
+            }
+          },
+          {
+            "action": "stop",
+            "elapsed_seconds": 1.704,
+            "event": "container",
+            "service": "chat-api"
+          },
+          {
+            "elapsed_seconds": 1.719,
+            "event": "http",
+            "latency_seconds": 0.015,
+            "method": "POST",
+            "path": "/api/v1/calls/6/abandon",
+            "status": 204
+          },
+          {
+            "elapsed_seconds": 1.823,
+            "event": "durable_abandon_accepted",
+            "state": {
+              "attempt_count": 0,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 6,
+              "close_without_settlement": true,
+              "completed_message_turns": 0,
+              "completed_opening_turns": 1,
+              "end_requested_at": null,
+              "ended_at": "2026-09-07T05:34:57.320417+00:00",
+              "force_finalize": false,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "pending",
+              "last_error_code": null,
+              "lease_remaining_seconds": null,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 0,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 1,
+              "requested_turn_no": null,
+              "run_id": "run_c21c9da2b130e1ec95339fda",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:34:55.739846+00:00",
+              "status": "ended"
+            }
+          },
+          {
+            "action": "restart",
+            "elapsed_seconds": 2.159,
+            "event": "container",
+            "service": "api"
+          },
+          {
+            "action": "start",
+            "elapsed_seconds": 5.504,
+            "event": "container",
+            "service": "chat-api"
+          },
+          {
+            "elapsed_seconds": 6.649,
+            "event": "waiting",
+            "for_condition": "abandon_cleanup_recovered",
+            "state": {
+              "attempt_count": 3,
+              "available_in_seconds": 2.608817,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 6,
+              "close_without_settlement": true,
+              "completed_message_turns": 0,
+              "completed_opening_turns": 1,
+              "end_requested_at": null,
+              "ended_at": "2026-09-07T05:34:57.320417+00:00",
+              "force_finalize": false,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "pending",
+              "last_error_code": "RUN_UNAVAILABLE",
+              "lease_remaining_seconds": null,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 0,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 1,
+              "requested_turn_no": null,
+              "run_id": "run_c21c9da2b130e1ec95339fda",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:34:55.739846+00:00",
+              "status": "ended"
+            }
+          },
+          {
+            "elapsed_seconds": 9.947,
+            "event": "abandon_cleanup_recovered",
+            "state": {
+              "attempt_count": 4,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 6,
+              "close_without_settlement": true,
+              "completed_message_turns": 0,
+              "completed_opening_turns": 1,
+              "end_requested_at": null,
+              "ended_at": "2026-09-07T05:34:57.320417+00:00",
+              "force_finalize": false,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "idle",
+              "last_error_code": "RUN_CLOSED_WITHOUT_SETTLEMENT",
+              "lease_remaining_seconds": null,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 0,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 1,
+              "requested_turn_no": null,
+              "run_id": "run_c21c9da2b130e1ec95339fda",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:34:55.739846+00:00",
+              "status": "ended"
+            }
+          },
+          {
+            "elapsed_seconds": 9.994,
+            "event": "http",
+            "latency_seconds": 0.047,
+            "method": "POST",
+            "path": "/api/v1/conversations/2/calls",
+            "status": 201
+          },
+          {
+            "elapsed_seconds": 10.159,
+            "event": "stream_completed",
+            "events": {
+              "output_ready": 1
+            },
+            "latency_seconds": 0.164,
+            "operation": "opening",
+            "source": "pinned",
+            "turn_id": "ef3e5459-2c78-4342-abe4-4b1fa3cfc0d6",
+            "turn_no": 0
+          },
+          {
+            "elapsed_seconds": 10.258,
+            "event": "waiting",
+            "for_condition": "opening_persisted",
+            "state": {
+              "attempt_count": 0,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 7,
+              "close_without_settlement": false,
+              "completed_message_turns": 0,
+              "completed_opening_turns": 0,
+              "end_requested_at": null,
+              "ended_at": null,
+              "force_finalize": false,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "idle",
+              "last_error_code": null,
+              "lease_remaining_seconds": null,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 0,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 0,
+              "requested_turn_no": null,
+              "run_id": "run_d113ce3cbe31fe7b4d6664d4",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:35:05.590092+00:00",
+              "status": "active"
+            }
+          },
+          {
+            "elapsed_seconds": 11.355,
+            "event": "opening_persisted",
+            "state": {
+              "attempt_count": 0,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 7,
+              "close_without_settlement": false,
+              "completed_message_turns": 0,
+              "completed_opening_turns": 1,
+              "end_requested_at": null,
+              "ended_at": null,
+              "force_finalize": false,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "idle",
+              "last_error_code": null,
+              "lease_remaining_seconds": null,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 0,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 0,
+              "requested_turn_no": null,
+              "run_id": "run_d113ce3cbe31fe7b4d6664d4",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:35:05.590092+00:00",
+              "status": "active"
+            }
+          },
+          {
+            "elapsed_seconds": 11.356,
+            "event": "new_call_verified",
+            "new_call_id": 7,
+            "new_run_id": "run_d113ce3cbe31fe7b4d6664d4",
+            "old_call_id": 6,
+            "old_run_id": "run_c21c9da2b130e1ec95339fda"
+          },
+          {
+            "elapsed_seconds": 11.369,
+            "event": "http",
+            "latency_seconds": 0.014,
+            "method": "POST",
+            "path": "/api/v1/calls/7/abandon",
+            "status": 204
+          },
+          {
+            "elapsed_seconds": 11.467,
+            "event": "waiting",
+            "for_condition": "new_fixture_cleanup",
+            "state": {
+              "attempt_count": 1,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 7,
+              "close_without_settlement": true,
+              "completed_message_turns": 0,
+              "completed_opening_turns": 1,
+              "end_requested_at": null,
+              "ended_at": "2026-09-07T05:35:06.972898+00:00",
+              "force_finalize": false,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "running",
+              "last_error_code": null,
+              "lease_remaining_seconds": 164.983194,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 0,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 1,
+              "requested_turn_no": null,
+              "run_id": "run_d113ce3cbe31fe7b4d6664d4",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:35:05.590092+00:00",
+              "status": "ended"
+            }
+          },
+          {
+            "elapsed_seconds": 12.566,
+            "event": "new_fixture_cleanup",
+            "state": {
+              "attempt_count": 1,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 7,
+              "close_without_settlement": true,
+              "completed_message_turns": 0,
+              "completed_opening_turns": 1,
+              "end_requested_at": null,
+              "ended_at": "2026-09-07T05:35:06.972898+00:00",
+              "force_finalize": false,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "idle",
+              "last_error_code": "RUN_CLOSED_WITHOUT_SETTLEMENT",
+              "lease_remaining_seconds": null,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 0,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 1,
+              "requested_turn_no": null,
+              "run_id": "run_d113ce3cbe31fe7b4d6664d4",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:35:05.590092+00:00",
+              "status": "ended"
+            }
+          }
+        ],
+        "member_id": 5,
+        "message_requests": 0,
+        "mode": "abandon",
+        "passed": true,
+        "project": "durable-finalization-live-20260907",
+        "started_at": "2026-09-07T05:34:55.607215+00:00"
+      }
+    },
+    "report-end_timeout.json": {
+      "sha256": "860511d8d07c7d4d388c91a01df35b25e0d83203453eb9a80d3d18f97f42da81",
+      "data": {
+        "call_id": 8,
+        "character_id": 2,
+        "elapsed_seconds": 167.543,
+        "events": [
+          {
+            "call_enabled": true,
+            "character_id": 2,
+            "chat_enabled": true,
+            "elapsed_seconds": 0.182,
+            "event": "catalog_verified",
+            "first_turn_limit": 10
+          },
+          {
+            "elapsed_seconds": 0.193,
+            "event": "guest_created",
+            "member_id": 6
+          },
+          {
+            "elapsed_seconds": 0.208,
+            "event": "http",
+            "latency_seconds": 0.015,
+            "method": "POST",
+            "path": "/api/v1/conversations/2/calls",
+            "status": 201
+          },
+          {
+            "elapsed_seconds": 0.31,
+            "event": "stream_completed",
+            "events": {
+              "output_ready": 1
+            },
+            "latency_seconds": 0.102,
+            "operation": "opening",
+            "source": "pinned",
+            "turn_id": "857e8991-5f2e-4e81-9111-21fb68120353",
+            "turn_no": 0
+          },
+          {
+            "elapsed_seconds": 0.402,
+            "event": "waiting",
+            "for_condition": "opening_persisted",
+            "state": {
+              "attempt_count": 0,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 8,
+              "close_without_settlement": false,
+              "completed_message_turns": 0,
+              "completed_opening_turns": 0,
+              "end_requested_at": null,
+              "ended_at": null,
+              "force_finalize": false,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "idle",
+              "last_error_code": null,
+              "lease_remaining_seconds": null,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 0,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 0,
+              "requested_turn_no": null,
+              "run_id": "run_cde3935e4b209e885a4893fe",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:36:56.783836+00:00",
+              "status": "active"
+            }
+          },
+          {
+            "elapsed_seconds": 1.504,
+            "event": "opening_persisted",
+            "state": {
+              "attempt_count": 0,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 8,
+              "close_without_settlement": false,
+              "completed_message_turns": 0,
+              "completed_opening_turns": 1,
+              "end_requested_at": null,
+              "ended_at": null,
+              "force_finalize": false,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "idle",
+              "last_error_code": null,
+              "lease_remaining_seconds": null,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 0,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 0,
+              "requested_turn_no": null,
+              "run_id": "run_cde3935e4b209e885a4893fe",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:36:56.783836+00:00",
+              "status": "active"
+            }
+          },
+          {
+            "action": "pause",
+            "elapsed_seconds": 1.58,
+            "event": "container",
+            "service": "chat-api"
+          },
+          {
+            "elapsed_seconds": 1.665,
+            "event": "durable_timeout_end_accepted",
+            "state": {
+              "attempt_count": 1,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 8,
+              "close_without_settlement": false,
+              "completed_message_turns": 0,
+              "completed_opening_turns": 1,
+              "end_requested_at": "2026-09-07T05:36:58.169383+00:00",
+              "ended_at": null,
+              "force_finalize": true,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "running",
+              "last_error_code": null,
+              "lease_remaining_seconds": 164.941261,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 0,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 1,
+              "requested_turn_no": null,
+              "run_id": "run_cde3935e4b209e885a4893fe",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:36:56.783836+00:00",
+              "status": "active"
+            }
+          },
+          {
+            "code": "CHAT_SETTLEMENT_UNAVAILABLE",
+            "elapsed_seconds": 46.6,
+            "event": "bounded_end_503",
+            "latency_seconds": 45.02,
+            "retry_after": "1",
+            "status": 503
+          },
+          {
+            "elapsed_seconds": 46.74,
+            "event": "intent_preserved_after_503",
+            "state": {
+              "attempt_count": 1,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 8,
+              "close_without_settlement": false,
+              "completed_message_turns": 0,
+              "completed_opening_turns": 1,
+              "end_requested_at": "2026-09-07T05:36:58.169383+00:00",
+              "ended_at": null,
+              "force_finalize": true,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "running",
+              "last_error_code": null,
+              "lease_remaining_seconds": 119.869824,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 0,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 1,
+              "requested_turn_no": null,
+              "run_id": "run_cde3935e4b209e885a4893fe",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:36:56.783836+00:00",
+              "status": "active"
+            }
+          },
+          {
+            "action": "unpause",
+            "elapsed_seconds": 46.823,
+            "event": "container",
+            "service": "chat-api"
+          },
+          {
+            "elapsed_seconds": 46.918,
+            "event": "waiting",
+            "for_condition": "call_completed_after_503_without_another_end",
+            "state": {
+              "attempt_count": 1,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 8,
+              "close_without_settlement": false,
+              "completed_message_turns": 0,
+              "completed_opening_turns": 1,
+              "end_requested_at": "2026-09-07T05:36:58.169383+00:00",
+              "ended_at": null,
+              "force_finalize": true,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "running",
+              "last_error_code": null,
+              "lease_remaining_seconds": 119.689119,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 0,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 1,
+              "requested_turn_no": null,
+              "run_id": "run_cde3935e4b209e885a4893fe",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:36:56.783836+00:00",
+              "status": "active"
+            }
+          },
+          {
+            "elapsed_seconds": 62.272,
+            "event": "waiting",
+            "for_condition": "call_completed_after_503_without_another_end",
+            "state": {
+              "attempt_count": 1,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 8,
+              "close_without_settlement": false,
+              "completed_message_turns": 0,
+              "completed_opening_turns": 1,
+              "end_requested_at": "2026-09-07T05:36:58.169383+00:00",
+              "ended_at": null,
+              "force_finalize": true,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "running",
+              "last_error_code": null,
+              "lease_remaining_seconds": 104.336823,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 0,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 1,
+              "requested_turn_no": null,
+              "run_id": "run_cde3935e4b209e885a4893fe",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:36:56.783836+00:00",
+              "status": "active"
+            }
+          },
+          {
+            "elapsed_seconds": 77.628,
+            "event": "waiting",
+            "for_condition": "call_completed_after_503_without_another_end",
+            "state": {
+              "attempt_count": 1,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 8,
+              "close_without_settlement": false,
+              "completed_message_turns": 0,
+              "completed_opening_turns": 1,
+              "end_requested_at": "2026-09-07T05:36:58.169383+00:00",
+              "ended_at": null,
+              "force_finalize": true,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "running",
+              "last_error_code": null,
+              "lease_remaining_seconds": 88.979297,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 0,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 1,
+              "requested_turn_no": null,
+              "run_id": "run_cde3935e4b209e885a4893fe",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:36:56.783836+00:00",
+              "status": "active"
+            }
+          },
+          {
+            "elapsed_seconds": 92.926,
+            "event": "waiting",
+            "for_condition": "call_completed_after_503_without_another_end",
+            "state": {
+              "attempt_count": 1,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 8,
+              "close_without_settlement": false,
+              "completed_message_turns": 0,
+              "completed_opening_turns": 1,
+              "end_requested_at": "2026-09-07T05:36:58.169383+00:00",
+              "ended_at": null,
+              "force_finalize": true,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "running",
+              "last_error_code": null,
+              "lease_remaining_seconds": 73.679875,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 0,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 1,
+              "requested_turn_no": null,
+              "run_id": "run_cde3935e4b209e885a4893fe",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:36:56.783836+00:00",
+              "status": "active"
+            }
+          },
+          {
+            "elapsed_seconds": 108.185,
+            "event": "waiting",
+            "for_condition": "call_completed_after_503_without_another_end",
+            "state": {
+              "attempt_count": 1,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 8,
+              "close_without_settlement": false,
+              "completed_message_turns": 0,
+              "completed_opening_turns": 1,
+              "end_requested_at": "2026-09-07T05:36:58.169383+00:00",
+              "ended_at": null,
+              "force_finalize": true,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "running",
+              "last_error_code": null,
+              "lease_remaining_seconds": 58.42218,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 0,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 1,
+              "requested_turn_no": null,
+              "run_id": "run_cde3935e4b209e885a4893fe",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:36:56.783836+00:00",
+              "status": "active"
+            }
+          },
+          {
+            "elapsed_seconds": 123.492,
+            "event": "waiting",
+            "for_condition": "call_completed_after_503_without_another_end",
+            "state": {
+              "attempt_count": 1,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 8,
+              "close_without_settlement": false,
+              "completed_message_turns": 0,
+              "completed_opening_turns": 1,
+              "end_requested_at": "2026-09-07T05:36:58.169383+00:00",
+              "ended_at": null,
+              "force_finalize": true,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "running",
+              "last_error_code": null,
+              "lease_remaining_seconds": 43.114089,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 0,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 1,
+              "requested_turn_no": null,
+              "run_id": "run_cde3935e4b209e885a4893fe",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:36:56.783836+00:00",
+              "status": "active"
+            }
+          },
+          {
+            "elapsed_seconds": 138.852,
+            "event": "waiting",
+            "for_condition": "call_completed_after_503_without_another_end",
+            "state": {
+              "attempt_count": 1,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 8,
+              "close_without_settlement": false,
+              "completed_message_turns": 0,
+              "completed_opening_turns": 1,
+              "end_requested_at": "2026-09-07T05:36:58.169383+00:00",
+              "ended_at": null,
+              "force_finalize": true,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "running",
+              "last_error_code": null,
+              "lease_remaining_seconds": 27.754441,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 0,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 1,
+              "requested_turn_no": null,
+              "run_id": "run_cde3935e4b209e885a4893fe",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:36:56.783836+00:00",
+              "status": "active"
+            }
+          },
+          {
+            "elapsed_seconds": 154.16,
+            "event": "waiting",
+            "for_condition": "call_completed_after_503_without_another_end",
+            "state": {
+              "attempt_count": 1,
+              "available_in_seconds": 0,
+              "call_end_count": 0,
+              "call_end_history_id": null,
+              "call_id": 8,
+              "close_without_settlement": false,
+              "completed_message_turns": 0,
+              "completed_opening_turns": 1,
+              "end_requested_at": "2026-09-07T05:36:58.169383+00:00",
+              "ended_at": null,
+              "force_finalize": true,
+              "has_settlement": false,
+              "intent_completed_at": null,
+              "job_state": "running",
+              "last_error_code": null,
+              "lease_remaining_seconds": 12.44594,
+              "ledger_count": 0,
+              "marker_occurred_at": null,
+              "message_turns": 0,
+              "mission_cleared": null,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 1,
+              "requested_turn_no": null,
+              "run_id": "run_cde3935e4b209e885a4893fe",
+              "settlement_fingerprint": null,
+              "started_at": "2026-09-07T05:36:56.783836+00:00",
+              "status": "active"
+            }
+          },
+          {
+            "elapsed_seconds": 167.3,
+            "event": "call_completed_after_503_without_another_end",
+            "state": {
+              "attempt_count": 2,
+              "available_in_seconds": 0,
+              "call_end_count": 1,
+              "call_end_history_id": 78,
+              "call_id": 8,
+              "close_without_settlement": false,
+              "completed_message_turns": 0,
+              "completed_opening_turns": 1,
+              "end_requested_at": "2026-09-07T05:36:58.169383+00:00",
+              "ended_at": "2026-09-07T05:39:43.252967+00:00",
+              "force_finalize": true,
+              "has_settlement": true,
+              "intent_completed_at": "2026-09-07T05:39:43.252967+00:00",
+              "job_state": "succeeded",
+              "last_error_code": null,
+              "lease_remaining_seconds": null,
+              "ledger_count": 1,
+              "marker_occurred_at": "2026-09-07T05:39:43.252967+00:00",
+              "message_turns": 0,
+              "mission_cleared": false,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 1,
+              "requested_turn_no": null,
+              "run_id": "run_cde3935e4b209e885a4893fe",
+              "settlement_fingerprint": "a3cc0dd95ea601e0c984bcb1a25e9b47",
+              "started_at": "2026-09-07T05:36:56.783836+00:00",
+              "status": "ended"
+            }
+          },
+          {
+            "elapsed_seconds": 167.316,
+            "event": "http",
+            "latency_seconds": 0.016,
+            "method": "POST",
+            "path": "/api/v1/calls/8/end",
+            "status": 200
+          },
+          {
+            "elapsed_seconds": 167.415,
+            "event": "http",
+            "latency_seconds": 0.011,
+            "method": "POST",
+            "path": "/api/v1/calls/8/end",
+            "status": 200
+          },
+          {
+            "elapsed_seconds": 167.444,
+            "event": "http",
+            "latency_seconds": 0.029,
+            "method": "POST",
+            "path": "/api/v1/calls/8/end",
+            "status": 200
+          },
+          {
+            "elapsed_seconds": 167.446,
+            "event": "http",
+            "latency_seconds": 0.026,
+            "method": "POST",
+            "path": "/api/v1/calls/8/end",
+            "status": 200
+          },
+          {
+            "elapsed_seconds": 167.454,
+            "event": "http",
+            "latency_seconds": 0.036,
+            "method": "POST",
+            "path": "/api/v1/calls/8/end",
+            "status": 200
+          },
+          {
+            "elapsed_seconds": 167.543,
+            "event": "end_replays_verified",
+            "identical_responses": 5,
+            "response_fingerprint": "3682485fbc8c06bedb4b0dc2ca684c6f6ef6036045efec9968a56fd674e46049",
+            "state": {
+              "attempt_count": 2,
+              "available_in_seconds": 0,
+              "call_end_count": 1,
+              "call_end_history_id": 78,
+              "call_id": 8,
+              "close_without_settlement": false,
+              "completed_message_turns": 0,
+              "completed_opening_turns": 1,
+              "end_requested_at": "2026-09-07T05:36:58.169383+00:00",
+              "ended_at": "2026-09-07T05:39:43.252967+00:00",
+              "force_finalize": true,
+              "has_settlement": true,
+              "intent_completed_at": "2026-09-07T05:39:43.252967+00:00",
+              "job_state": "succeeded",
+              "last_error_code": null,
+              "lease_remaining_seconds": null,
+              "ledger_count": 1,
+              "marker_occurred_at": "2026-09-07T05:39:43.252967+00:00",
+              "message_turns": 0,
+              "mission_cleared": false,
+              "relationship": [
+                0,
+                0,
+                0,
+                0,
+                0
+              ],
+              "request_version": 1,
+              "requested_turn_no": null,
+              "run_id": "run_cde3935e4b209e885a4893fe",
+              "settlement_fingerprint": "a3cc0dd95ea601e0c984bcb1a25e9b47",
+              "started_at": "2026-09-07T05:36:56.783836+00:00",
+              "status": "ended"
+            }
+          }
+        ],
+        "member_id": 6,
+        "message_requests": 0,
+        "mode": "end_timeout",
+        "passed": true,
+        "project": "durable-finalization-live-20260907",
+        "started_at": "2026-09-07T05:36:56.579680+00:00"
+      }
+    },
+    "final-audit.json": {
+      "sha256": "a413e405ffbc2d4f39aef37b3d71ac813178a9b8ed625887cac1a8945eea56c3",
+      "data": {
+        "additional_call_ids": [
+          4
+        ],
+        "api_calls": [
+          {
+            "call_end_count": 0,
+            "call_end_history_id": null,
+            "call_id": 1,
+            "chapter_uid": "74d2ca6b-83b0-4cc4-94c2-5d61e0962166",
+            "character_id": 2,
+            "character_uid": "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
+            "close_without_settlement": true,
+            "completed_message_turn_count": 0,
+            "end_requested": false,
+            "force_finalize": false,
+            "has_ended_at": true,
+            "has_settlement": false,
+            "intent_completed": false,
+            "job_state": "idle",
+            "ledger_count": 0,
+            "ledger_outcome": null,
+            "marker_matches_end": false,
+            "member_id": 1,
+            "message_turn_count": 0,
+            "mission_cleared": null,
+            "run_id": "run_4e82bf6c86b5440d864bfc2e",
+            "status": "ended"
+          },
+          {
+            "call_end_count": 1,
+            "call_end_history_id": 50,
+            "call_id": 2,
+            "chapter_uid": "74d2ca6b-83b0-4cc4-94c2-5d61e0962166",
+            "character_id": 2,
+            "character_uid": "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
+            "close_without_settlement": false,
+            "completed_message_turn_count": 10,
+            "end_requested": true,
+            "force_finalize": false,
+            "has_ended_at": true,
+            "has_settlement": true,
+            "intent_completed": true,
+            "job_state": "succeeded",
+            "ledger_count": 1,
+            "ledger_outcome": "PASS",
+            "marker_matches_end": true,
+            "member_id": 2,
+            "message_turn_count": 10,
+            "mission_cleared": true,
+            "run_id": "run_3d78bac7b4f42a047fcfe823",
+            "status": "ended"
+          },
+          {
+            "call_end_count": 1,
+            "call_end_history_id": 60,
+            "call_id": 3,
+            "chapter_uid": "74d2ca6b-83b0-4cc4-94c2-5d61e0962166",
+            "character_id": 2,
+            "character_uid": "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
+            "close_without_settlement": false,
+            "completed_message_turn_count": 1,
+            "end_requested": true,
+            "force_finalize": true,
+            "has_ended_at": true,
+            "has_settlement": true,
+            "intent_completed": true,
+            "job_state": "succeeded",
+            "ledger_count": 1,
+            "ledger_outcome": "FAIL",
+            "marker_matches_end": true,
+            "member_id": 3,
+            "message_turn_count": 1,
+            "mission_cleared": false,
+            "run_id": "run_6a3fd5b8a2561adea772388a",
+            "status": "ended"
+          },
+          {
+            "call_end_count": 0,
+            "call_end_history_id": null,
+            "call_id": 4,
+            "chapter_uid": null,
+            "character_id": 2,
+            "character_uid": "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
+            "close_without_settlement": null,
+            "completed_message_turn_count": 0,
+            "end_requested": false,
+            "force_finalize": null,
+            "has_ended_at": true,
+            "has_settlement": false,
+            "intent_completed": false,
+            "job_state": null,
+            "ledger_count": 0,
+            "ledger_outcome": null,
+            "marker_matches_end": false,
+            "member_id": 2,
+            "message_turn_count": 0,
+            "mission_cleared": null,
+            "run_id": null,
+            "status": "ended"
+          },
+          {
+            "call_end_count": 1,
+            "call_end_history_id": 65,
+            "call_id": 5,
+            "chapter_uid": "74d2ca6b-83b0-4cc4-94c2-5d61e0962166",
+            "character_id": 2,
+            "character_uid": "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
+            "close_without_settlement": false,
+            "completed_message_turn_count": 0,
+            "end_requested": true,
+            "force_finalize": true,
+            "has_ended_at": true,
+            "has_settlement": true,
+            "intent_completed": true,
+            "job_state": "succeeded",
+            "ledger_count": 1,
+            "ledger_outcome": "FAIL",
+            "marker_matches_end": true,
+            "member_id": 4,
+            "message_turn_count": 0,
+            "mission_cleared": false,
+            "run_id": "run_8d0b74628d21932f970c849b",
+            "status": "ended"
+          },
+          {
+            "call_end_count": 0,
+            "call_end_history_id": null,
+            "call_id": 6,
+            "chapter_uid": "74d2ca6b-83b0-4cc4-94c2-5d61e0962166",
+            "character_id": 2,
+            "character_uid": "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
+            "close_without_settlement": true,
+            "completed_message_turn_count": 0,
+            "end_requested": false,
+            "force_finalize": false,
+            "has_ended_at": true,
+            "has_settlement": false,
+            "intent_completed": false,
+            "job_state": "idle",
+            "ledger_count": 0,
+            "ledger_outcome": null,
+            "marker_matches_end": false,
+            "member_id": 5,
+            "message_turn_count": 0,
+            "mission_cleared": null,
+            "run_id": "run_c21c9da2b130e1ec95339fda",
+            "status": "ended"
+          },
+          {
+            "call_end_count": 0,
+            "call_end_history_id": null,
+            "call_id": 7,
+            "chapter_uid": "74d2ca6b-83b0-4cc4-94c2-5d61e0962166",
+            "character_id": 2,
+            "character_uid": "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
+            "close_without_settlement": true,
+            "completed_message_turn_count": 0,
+            "end_requested": false,
+            "force_finalize": false,
+            "has_ended_at": true,
+            "has_settlement": false,
+            "intent_completed": false,
+            "job_state": "idle",
+            "ledger_count": 0,
+            "ledger_outcome": null,
+            "marker_matches_end": false,
+            "member_id": 5,
+            "message_turn_count": 0,
+            "mission_cleared": null,
+            "run_id": "run_d113ce3cbe31fe7b4d6664d4",
+            "status": "ended"
+          },
+          {
+            "call_end_count": 1,
+            "call_end_history_id": 78,
+            "call_id": 8,
+            "chapter_uid": "74d2ca6b-83b0-4cc4-94c2-5d61e0962166",
+            "character_id": 2,
+            "character_uid": "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
+            "close_without_settlement": false,
+            "completed_message_turn_count": 0,
+            "end_requested": true,
+            "force_finalize": true,
+            "has_ended_at": true,
+            "has_settlement": true,
+            "intent_completed": true,
+            "job_state": "succeeded",
+            "ledger_count": 1,
+            "ledger_outcome": "FAIL",
+            "marker_matches_end": true,
+            "member_id": 6,
+            "message_turn_count": 0,
+            "mission_cleared": false,
+            "run_id": "run_cde3935e4b209e885a4893fe",
+            "status": "ended"
+          }
+        ],
+        "api_totals": {
+          "active_call_count": 0,
+          "call_count": 8,
+          "call_end_count": 4,
+          "duplicate_call_end_groups": 0,
+          "duplicate_ledger_run_groups": 0,
+          "failed_stream_turns": 0,
+          "idle_cleanup_jobs": 3,
+          "ledger_count": 4,
+          "message_stream_turns": 11,
+          "pending_or_running_jobs": 0,
+          "run_job_count": 7,
+          "succeeded_jobs": 4,
+          "unbound_ended_calls": 1,
+          "unresolved_stream_turns": 0
+        },
+        "chat_runs": [
+          {
+            "assessed_through_turn": 10,
+            "assessment_failed": 0,
+            "assessment_pending": 0,
+            "chapter_uid": "74d2ca6b-83b0-4cc4-94c2-5d61e0962166",
+            "character_uid": "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
+            "current_turn_no": 10,
+            "dialogue_turn_count": 10,
+            "generation_failed": 0,
+            "generation_pending": 0,
+            "run_id": "run_3d78bac7b4f42a047fcfe823",
+            "settlement_count": 1,
+            "settlement_outcome": "PASS",
+            "status": "COMPLETED",
+            "terminal_delivery_unfinished": 0,
+            "user_id": "2"
+          },
+          {
+            "assessed_through_turn": 0,
+            "assessment_failed": 0,
+            "assessment_pending": 0,
+            "chapter_uid": "74d2ca6b-83b0-4cc4-94c2-5d61e0962166",
+            "character_uid": "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
+            "current_turn_no": 0,
+            "dialogue_turn_count": 0,
+            "generation_failed": 0,
+            "generation_pending": 0,
+            "run_id": "run_4e82bf6c86b5440d864bfc2e",
+            "settlement_count": 0,
+            "settlement_outcome": null,
+            "status": "ABANDONED",
+            "terminal_delivery_unfinished": 0,
+            "user_id": "1"
+          },
+          {
+            "assessed_through_turn": 1,
+            "assessment_failed": 0,
+            "assessment_pending": 0,
+            "chapter_uid": "74d2ca6b-83b0-4cc4-94c2-5d61e0962166",
+            "character_uid": "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
+            "current_turn_no": 1,
+            "dialogue_turn_count": 1,
+            "generation_failed": 0,
+            "generation_pending": 0,
+            "run_id": "run_6a3fd5b8a2561adea772388a",
+            "settlement_count": 1,
+            "settlement_outcome": "FAIL",
+            "status": "COMPLETED",
+            "terminal_delivery_unfinished": 0,
+            "user_id": "3"
+          },
+          {
+            "assessed_through_turn": 0,
+            "assessment_failed": 0,
+            "assessment_pending": 0,
+            "chapter_uid": "74d2ca6b-83b0-4cc4-94c2-5d61e0962166",
+            "character_uid": "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
+            "current_turn_no": 0,
+            "dialogue_turn_count": 0,
+            "generation_failed": 0,
+            "generation_pending": 0,
+            "run_id": "run_8d0b74628d21932f970c849b",
+            "settlement_count": 1,
+            "settlement_outcome": "FAIL",
+            "status": "COMPLETED",
+            "terminal_delivery_unfinished": 0,
+            "user_id": "4"
+          },
+          {
+            "assessed_through_turn": 0,
+            "assessment_failed": 0,
+            "assessment_pending": 0,
+            "chapter_uid": "74d2ca6b-83b0-4cc4-94c2-5d61e0962166",
+            "character_uid": "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
+            "current_turn_no": 0,
+            "dialogue_turn_count": 0,
+            "generation_failed": 0,
+            "generation_pending": 0,
+            "run_id": "run_c21c9da2b130e1ec95339fda",
+            "settlement_count": 0,
+            "settlement_outcome": null,
+            "status": "ABANDONED",
+            "terminal_delivery_unfinished": 0,
+            "user_id": "5"
+          },
+          {
+            "assessed_through_turn": 0,
+            "assessment_failed": 0,
+            "assessment_pending": 0,
+            "chapter_uid": "74d2ca6b-83b0-4cc4-94c2-5d61e0962166",
+            "character_uid": "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
+            "current_turn_no": 0,
+            "dialogue_turn_count": 0,
+            "generation_failed": 0,
+            "generation_pending": 0,
+            "run_id": "run_cde3935e4b209e885a4893fe",
+            "settlement_count": 1,
+            "settlement_outcome": "FAIL",
+            "status": "COMPLETED",
+            "terminal_delivery_unfinished": 0,
+            "user_id": "6"
+          },
+          {
+            "assessed_through_turn": 0,
+            "assessment_failed": 0,
+            "assessment_pending": 0,
+            "chapter_uid": "74d2ca6b-83b0-4cc4-94c2-5d61e0962166",
+            "character_uid": "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
+            "current_turn_no": 0,
+            "dialogue_turn_count": 0,
+            "generation_failed": 0,
+            "generation_pending": 0,
+            "run_id": "run_d113ce3cbe31fe7b4d6664d4",
+            "settlement_count": 0,
+            "settlement_outcome": null,
+            "status": "ABANDONED",
+            "terminal_delivery_unfinished": 0,
+            "user_id": "5"
+          }
+        ],
+        "chat_totals": {
+          "assessment_states": {
+            "DONE": 11
+          },
+          "duplicate_settlement_run_groups": 0,
+          "generated_message_rows": 11,
+          "generation_inline_rows": 18,
+          "generation_states": {
+            "READY": 18
+          },
+          "generation_worker_rows": 0,
+          "open_runs": 0,
+          "run_count": 7,
+          "settlement_count": 4,
+          "terminal_delivery_states": {
+            "DONE": 18
+          }
+        },
+        "check_count": 72,
+        "checks": [
+          {
+            "check": "required_scenario_report_present",
+            "passed": true,
+            "report": "report-normal.json"
+          },
+          {
+            "check": "required_scenario_report_present",
+            "passed": true,
+            "report": "report-end_recovery.json"
+          },
+          {
+            "check": "required_scenario_report_present",
+            "passed": true,
+            "report": "report-abandon.json"
+          },
+          {
+            "check": "scenario_report_passed",
+            "passed": true,
+            "report": "report-abandon.json"
+          },
+          {
+            "check": "scenario_report_passed",
+            "passed": true,
+            "report": "report-concurrent_initial_end.json"
+          },
+          {
+            "check": "scenario_report_passed",
+            "passed": true,
+            "report": "report-end_recovery.json"
+          },
+          {
+            "check": "scenario_report_passed",
+            "passed": true,
+            "report": "report-end_timeout.json"
+          },
+          {
+            "check": "scenario_report_passed",
+            "passed": true,
+            "report": "report-normal.json"
+          },
+          {
+            "check": "service_ready",
+            "http_status": 200,
+            "passed": true,
+            "service": "api"
+          },
+          {
+            "check": "service_ready",
+            "http_status": 200,
+            "passed": true,
+            "service": "chat-api"
+          },
+          {
+            "check": "expected_runtime_services_present",
+            "passed": true
+          },
+          {
+            "check": "only_allowed_services_present",
+            "passed": true
+          },
+          {
+            "check": "all_runtime_services_running",
+            "passed": true
+          },
+          {
+            "check": "one_shot_completed_successfully",
+            "passed": true,
+            "service": "api-migrate"
+          },
+          {
+            "check": "one_shot_completed_successfully",
+            "passed": true,
+            "service": "api-seed"
+          },
+          {
+            "check": "one_shot_completed_successfully",
+            "passed": true,
+            "service": "chat-content"
+          },
+          {
+            "check": "one_shot_completed_successfully",
+            "passed": true,
+            "service": "chat-migrate"
+          },
+          {
+            "check": "no_paused_containers",
+            "passed": true,
+            "paused_count": 0
+          },
+          {
+            "check": "all_reported_calls_exist",
+            "missing_call_ids": [],
+            "passed": true
+          },
+          {
+            "check": "api_active_call_count_zero",
+            "count": 0,
+            "passed": true
+          },
+          {
+            "check": "api_pending_or_running_jobs_zero",
+            "count": 0,
+            "passed": true
+          },
+          {
+            "check": "api_duplicate_ledger_run_groups_zero",
+            "count": 0,
+            "passed": true
+          },
+          {
+            "check": "api_duplicate_call_end_groups_zero",
+            "count": 0,
+            "passed": true
+          },
+          {
+            "check": "api_unresolved_stream_turns_zero",
+            "count": 0,
+            "passed": true
+          },
+          {
+            "check": "api_failed_stream_turns_zero",
+            "count": 0,
+            "passed": true
+          },
+          {
+            "check": "chat_open_runs_zero",
+            "count": 0,
+            "passed": true
+          },
+          {
+            "check": "chat_duplicate_settlement_run_groups_zero",
+            "count": 0,
+            "passed": true
+          },
+          {
+            "check": "chat_generation_worker_rows_zero",
+            "count": 0,
+            "passed": true
+          },
+          {
+            "check": "chat_generation_states_drained",
+            "passed": true,
+            "unfinished_count": 0
+          },
+          {
+            "check": "chat_assessment_states_drained",
+            "passed": true,
+            "unfinished_count": 0
+          },
+          {
+            "check": "chat_terminal_delivery_states_drained",
+            "passed": true,
+            "unfinished_count": 0
+          },
+          {
+            "check": "all_chat_runs_bound_to_api_calls",
+            "passed": true,
+            "unbound_run_ids": []
+          },
+          {
+            "call_id": 1,
+            "check": "call_ended",
+            "passed": true
+          },
+          {
+            "call_id": 1,
+            "check": "bound_chat_run_exists",
+            "passed": true,
+            "run_id": "run_4e82bf6c86b5440d864bfc2e"
+          },
+          {
+            "call_id": 1,
+            "check": "cross_service_run_identity",
+            "passed": true,
+            "run_id": "run_4e82bf6c86b5440d864bfc2e"
+          },
+          {
+            "call_id": 1,
+            "check": "bound_abandon_cleanup",
+            "passed": true,
+            "run_id": "run_4e82bf6c86b5440d864bfc2e"
+          },
+          {
+            "call_id": 1,
+            "check": "reported_abandoned_run",
+            "passed": true,
+            "run_id": "run_4e82bf6c86b5440d864bfc2e"
+          },
+          {
+            "call_id": 2,
+            "check": "call_ended",
+            "passed": true
+          },
+          {
+            "call_id": 2,
+            "check": "bound_chat_run_exists",
+            "passed": true,
+            "run_id": "run_3d78bac7b4f42a047fcfe823"
+          },
+          {
+            "call_id": 2,
+            "check": "cross_service_run_identity",
+            "passed": true,
+            "run_id": "run_3d78bac7b4f42a047fcfe823"
+          },
+          {
+            "call_id": 2,
+            "check": "explicit_end_exactly_once",
+            "passed": true,
+            "run_id": "run_3d78bac7b4f42a047fcfe823"
+          },
+          {
+            "call_id": 2,
+            "check": "settled_assessments_complete",
+            "passed": true,
+            "run_id": "run_3d78bac7b4f42a047fcfe823"
+          },
+          {
+            "call_id": 2,
+            "check": "reported_explicit_end",
+            "passed": true
+          },
+          {
+            "call_id": 3,
+            "check": "call_ended",
+            "passed": true
+          },
+          {
+            "call_id": 3,
+            "check": "bound_chat_run_exists",
+            "passed": true,
+            "run_id": "run_6a3fd5b8a2561adea772388a"
+          },
+          {
+            "call_id": 3,
+            "check": "cross_service_run_identity",
+            "passed": true,
+            "run_id": "run_6a3fd5b8a2561adea772388a"
+          },
+          {
+            "call_id": 3,
+            "check": "explicit_end_exactly_once",
+            "passed": true,
+            "run_id": "run_6a3fd5b8a2561adea772388a"
+          },
+          {
+            "call_id": 3,
+            "check": "settled_assessments_complete",
+            "passed": true,
+            "run_id": "run_6a3fd5b8a2561adea772388a"
+          },
+          {
+            "call_id": 3,
+            "check": "reported_explicit_end",
+            "passed": true
+          },
+          {
+            "call_id": 4,
+            "check": "call_ended",
+            "passed": true
+          },
+          {
+            "call_id": 4,
+            "check": "unbound_call_abandonment",
+            "passed": true
+          },
+          {
+            "call_id": 5,
+            "check": "call_ended",
+            "passed": true
+          },
+          {
+            "call_id": 5,
+            "check": "bound_chat_run_exists",
+            "passed": true,
+            "run_id": "run_8d0b74628d21932f970c849b"
+          },
+          {
+            "call_id": 5,
+            "check": "cross_service_run_identity",
+            "passed": true,
+            "run_id": "run_8d0b74628d21932f970c849b"
+          },
+          {
+            "call_id": 5,
+            "check": "explicit_end_exactly_once",
+            "passed": true,
+            "run_id": "run_8d0b74628d21932f970c849b"
+          },
+          {
+            "call_id": 5,
+            "check": "settled_assessments_complete",
+            "passed": true,
+            "run_id": "run_8d0b74628d21932f970c849b"
+          },
+          {
+            "call_id": 6,
+            "check": "call_ended",
+            "passed": true
+          },
+          {
+            "call_id": 6,
+            "check": "bound_chat_run_exists",
+            "passed": true,
+            "run_id": "run_c21c9da2b130e1ec95339fda"
+          },
+          {
+            "call_id": 6,
+            "check": "cross_service_run_identity",
+            "passed": true,
+            "run_id": "run_c21c9da2b130e1ec95339fda"
+          },
+          {
+            "call_id": 6,
+            "check": "bound_abandon_cleanup",
+            "passed": true,
+            "run_id": "run_c21c9da2b130e1ec95339fda"
+          },
+          {
+            "call_id": 6,
+            "check": "reported_abandoned_run",
+            "passed": true,
+            "run_id": "run_c21c9da2b130e1ec95339fda"
+          },
+          {
+            "call_id": 7,
+            "check": "call_ended",
+            "passed": true
+          },
+          {
+            "call_id": 7,
+            "check": "bound_chat_run_exists",
+            "passed": true,
+            "run_id": "run_d113ce3cbe31fe7b4d6664d4"
+          },
+          {
+            "call_id": 7,
+            "check": "cross_service_run_identity",
+            "passed": true,
+            "run_id": "run_d113ce3cbe31fe7b4d6664d4"
+          },
+          {
+            "call_id": 7,
+            "check": "bound_abandon_cleanup",
+            "passed": true,
+            "run_id": "run_d113ce3cbe31fe7b4d6664d4"
+          },
+          {
+            "call_id": 7,
+            "check": "reported_abandoned_run",
+            "passed": true,
+            "run_id": "run_d113ce3cbe31fe7b4d6664d4"
+          },
+          {
+            "call_id": 8,
+            "check": "call_ended",
+            "passed": true
+          },
+          {
+            "call_id": 8,
+            "check": "bound_chat_run_exists",
+            "passed": true,
+            "run_id": "run_cde3935e4b209e885a4893fe"
+          },
+          {
+            "call_id": 8,
+            "check": "cross_service_run_identity",
+            "passed": true,
+            "run_id": "run_cde3935e4b209e885a4893fe"
+          },
+          {
+            "call_id": 8,
+            "check": "explicit_end_exactly_once",
+            "passed": true,
+            "run_id": "run_cde3935e4b209e885a4893fe"
+          },
+          {
+            "call_id": 8,
+            "check": "settled_assessments_complete",
+            "passed": true,
+            "run_id": "run_cde3935e4b209e885a4893fe"
+          },
+          {
+            "api_count": 4,
+            "chat_count": 4,
+            "check": "api_chat_settlement_counts_match",
+            "passed": true
+          }
+        ],
+        "containers": [
+          {
+            "exit_code": 0,
+            "health": "healthy",
+            "service": "api",
+            "state": "running"
+          },
+          {
+            "exit_code": 0,
+            "health": "healthy",
+            "service": "api-db",
+            "state": "running"
+          },
+          {
+            "exit_code": 0,
+            "health": "",
+            "service": "api-migrate",
+            "state": "exited"
+          },
+          {
+            "exit_code": 0,
+            "health": "",
+            "service": "api-seed",
+            "state": "exited"
+          },
+          {
+            "exit_code": 0,
+            "health": "healthy",
+            "service": "chat-api",
+            "state": "running"
+          },
+          {
+            "exit_code": 0,
+            "health": "",
+            "service": "chat-content",
+            "state": "exited"
+          },
+          {
+            "exit_code": 0,
+            "health": "healthy",
+            "service": "chat-db",
+            "state": "running"
+          },
+          {
+            "exit_code": 0,
+            "health": "",
+            "service": "chat-delivery",
+            "state": "running"
+          },
+          {
+            "exit_code": 0,
+            "health": "",
+            "service": "chat-migrate",
+            "state": "exited"
+          },
+          {
+            "exit_code": 0,
+            "health": "",
+            "service": "chat-worker",
+            "state": "running"
+          }
+        ],
+        "evidence_limits": [
+          "Point-in-time observations after tests, not a simultaneous transaction across services.",
+          "All rows in this dedicated isolated project's two databases are treated as test fixtures, including calls absent from reports.",
+          "Ended calls without a bound run are valid abandonment fixtures and do not require remote settlement or an explicit-end marker.",
+          "Idle API cleanup jobs are retired jobs; pending/running API jobs are unfinished work.",
+          "Counts and current states cannot independently prove request ordering, exact response equality, or the timing of a past restart; scenario reports supply that evidence.",
+          "Running/unpaused checks use compose ps and its paused-state filter; readiness performs no provider request."
+        ],
+        "failed_check_count": 0,
+        "fixture_reports": [
+          {
+            "call_id": 1,
+            "member_id": 1,
+            "passed": null,
+            "report": "preflight.json"
+          },
+          {
+            "call_id": 6,
+            "member_id": 5,
+            "passed": true,
+            "report": "report-abandon.json"
+          },
+          {
+            "call_id": 5,
+            "member_id": 4,
+            "passed": true,
+            "report": "report-concurrent_initial_end.json"
+          },
+          {
+            "call_id": 3,
+            "member_id": 3,
+            "passed": true,
+            "report": "report-end_recovery.json"
+          },
+          {
+            "call_id": 8,
+            "member_id": 6,
+            "passed": true,
+            "report": "report-end_timeout.json"
+          },
+          {
+            "call_id": 2,
+            "member_id": 2,
+            "passed": true,
+            "report": "report-normal.json"
+          }
+        ],
+        "passed": true,
+        "project": "durable-finalization-live-20260907",
+        "schema_evidence": {
+          "api": "app/models/chatting/{call_finalization_intent,chat_run_finalization,chat_stream_turn}.py; app/services/conversation/finalization.py:311,513; service.py:413",
+          "chat": "src/relationship_quest_chat/adapters/storage/postgres/schema.py:41,293,316,347,481"
+        },
+        "unbound_ended_call_ids": [
+          4
+        ]
+      }
+    }
+  }
+}

@@ -41,6 +41,7 @@ from relationship_quest_chat.ports.author import ProviderUnconfigured
 from relationship_quest_chat.ports.chapter_run_repository import (
     MAX_PENDING_ASSESSMENTS,
     IdempotencyKeyReused,
+    TurnSuperseded,
 )
 from tests.test_split_run_repository_contract import _created
 
@@ -389,6 +390,9 @@ def test_retryable_failed_attempt_checks_backlog_before_capacity() -> None:
         def generation_job_for_message(self, *_args):
             return failed
 
+        def require_generation_eligible(self, run_id):
+            assert run_id == "run"
+
         def pending_assessment_count(self, *_args):
             return MAX_PENDING_ASSESSMENTS
 
@@ -409,6 +413,43 @@ def test_retryable_failed_attempt_checks_backlog_before_capacity() -> None:
             await service.open("run", "message", "hello")
 
     asyncio.run(asyncio.wait_for(scenario(), timeout=5))
+
+
+def test_inline_close_observed_after_job_read_overrides_in_progress(monkeypatch) -> None:
+    repository = InMemoryChapterRunRepository()
+    runtime, _, _ = _created(repository, "run-closing-inline")
+    repository.start_generation_attempt(
+        "run-closing-inline", "m_1", "hello", execution_mode=GenerationExecutionMode.INLINE,
+        tts_client_id=None, lease_seconds=0,
+    )
+    read_job = repository.generation_job_for_message
+
+    def close_after_read(*args):
+        previous = read_job(*args)
+        repository.recover_expired_inline_generation_leases("run-closing-inline")
+        before = repository.load_run("run-closing-inline")
+        repository.begin_final(
+            "run-closing-inline", before=before.snapshot,
+            after=runtime.begin_finalization(before.snapshot),
+            expected_state_version=before.state_version,
+        )
+        return previous
+
+    monkeypatch.setattr(repository, "generation_job_for_message", close_after_read)
+
+    async def scenario():
+        provider = _BlockingText()
+        capacity = _Capacity()
+        service = InlineGenerationService(
+            repository, text=provider, capacity=capacity, calls=_Calls(),
+            lease_seconds=30, provider_timeout_seconds=1,
+        )
+        with pytest.raises(TurnSuperseded):
+            await service.open("run-closing-inline", "m_1", "hello")
+        assert provider.calls == 0
+        assert capacity.leases == []
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=2))
 
 
 def test_inline_opening_commits_generated_turn_zero_and_replays_without_provider() -> None:
