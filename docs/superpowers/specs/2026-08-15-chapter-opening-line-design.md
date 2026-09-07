@@ -1,5 +1,6 @@
 # 챕터 시작 고정 오프닝 대사 설계
 
+- 대체됨(2026-09-07 인덱스 감사): → `2026-08-29-generated-session-opening-design.md` → 현행 authored opening(`docs/deployment/chat-svc-internal-api.md`, 스펙 없음). 고정 문구는 fallback으로만 생존. 본문은 역사 기록으로 불변. 인덱스는 `README.md`.
 - 작성일: 2026-08-15
 - 상태: APPROVED — 2026-08-15 사용자 승인. 구현 플랜
   `docs/superpowers/plans/2026-08-15-chapter-opening-line.md`

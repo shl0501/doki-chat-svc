@@ -1,0 +1,53 @@
+{
+  "mainCommit": "de49e05",
+  "featureCommit": "bfd1dc4",
+  "bundles": {
+    "LEE_HAEUN_REUNION_CAFE": "lee-haeun-reunion-cafe-r15",
+    "LEE_HAEUN_DATE_BOOKSTORE": "lee-haeun-date-bookstore-r14",
+    "LEE_HAEUN_DATE_HOME": "lee-haeun-date-home-r14",
+    "LEE_HAEUN_VIDEO_CALL": "lee-haeun-video-call-r9",
+    "PARK_SERA_FIRST_MEETING_CLUB": "park-sera-first-meeting-club-r17",
+    "PARK_SERA_DATE_HOTEL_CAFE": "park-sera-date-hotel-cafe-r17",
+    "PARK_SERA_DATE_HOTEL_LOUNGE": "park-sera-date-hotel-lounge-r17",
+    "PARK_SERA_VIDEO_CALL": "park-sera-video-call-r9",
+    "HAN_SOMIN_FIRST_MEETING_CAFE": "han-somin-first-meeting-cafe-r15",
+    "HAN_SOMIN_DATE_PARK": "han-somin-date-park-r14",
+    "HAN_SOMIN_DATE_REHEARSAL_ROOM": "han-somin-date-rehearsal-room-r14",
+    "HAN_SOMIN_VIDEO_CALL": "han-somin-video-call-r9",
+    "LEE_SEOYEON_FIRST_MEETING_CAFE": "lee-seoyeon-first-meeting-cafe-r14",
+    "LEE_SEOYEON_FIRST_DATE_EXHIBITION": "lee-seoyeon-first-date-exhibition-r14",
+    "LEE_SEOYEON_SOME_DATE_YAJANG": "lee-seoyeon-some-date-yajang-r14",
+    "LEE_SEOYEON_VIDEO_CALL": "lee-seoyeon-video-call-r9",
+    "SEO_JIAN_STUDY_LIBRARY": "seo-jian-study-library-r15",
+    "SEO_JIAN_WALK_CAMPUS_STREET": "seo-jian-walk-campus-street-r15",
+    "SEO_JIAN_DATE_WALK_HOME": "seo-jian-date-walk-home-r15",
+    "SEO_JIAN_VIDEO_CALL": "seo-jian-video-call-r9"
+  },
+  "names": [
+    [
+      "chapter_definition",
+      "lee-seoyeon-video-call-v8",
+      "lee-seoyeon-video-call-v10"
+    ],
+    [
+      "chapter_definition",
+      "lee-haeun-video-call-v8",
+      "lee-haeun-video-call-v10"
+    ],
+    [
+      "chapter_definition",
+      "han-somin-video-call-v8",
+      "han-somin-video-call-v10"
+    ],
+    [
+      "chapter_definition",
+      "park-sera-video-call-v8",
+      "park-sera-video-call-v10"
+    ],
+    [
+      "chapter_definition",
+      "seo-jian-video-call-v8",
+      "seo-jian-video-call-v10"
+    ]
+  ]
+}

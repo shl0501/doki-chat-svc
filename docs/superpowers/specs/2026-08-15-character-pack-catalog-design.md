@@ -1,5 +1,6 @@
 # 캐릭터 팩·단건 카탈로그·왕다경 전용 챕터 설계
 
+- 대체됨(2026-09-07 인덱스 감사): 부분 → `2026-08-27-pdf-canonical-five-character-pack-design.md`(캐릭터·10턴·settlement-only), `2026-09-03-park-sera-free-video-call-design.md`·`2026-09-04-active-character-r5-reauthoring-design.md`('정확히 3챕터' → 3+FREE_CHAT). 단건 카탈로그 API는 현행. 본문은 역사 기록으로 불변. 인덱스는 `README.md`.
 - 작성일: 2026-08-15
 - 상태: APPROVED — 2026-08-15 사용자 승인. 구현 플랜
   `docs/superpowers/plans/2026-08-15-character-pack-catalog.md`

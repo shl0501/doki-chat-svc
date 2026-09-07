@@ -39,6 +39,7 @@ from relationship_quest_chat.content_cli.loader import (
     load_data_tree,
     validate_tree,
 )
+from relationship_quest_chat.domain.chapter.definitions import is_opening_asset_id
 
 _TRAILING = re.compile(r"^(?P<stem>.*-)(?P<tag>[a-z]*)(?P<number>\d+)$")
 
@@ -226,6 +227,16 @@ def plan_bump(
         if not isinstance(opening, dict) or set(opening) != {"text", "audioRef"}:
             raise ContentBumpError(
                 f"opening for {chapter_id} must be an object with exactly text and audioRef"
+            )
+        # 새 저작의 음성 참조는 voice-svc 오프닝 자산 UUID 뿐이다. 도메인 파서는 pin 된 옛
+        # 스냅샷 때문에 옛 키 모양도 읽어 주지만, 여기가 유일한 저작 입구라 새 콘텐츠에
+        # 옛 모양이 다시 들어올 길은 없다.
+        audio_ref = opening["audioRef"]
+        if audio_ref is not None and not (
+            isinstance(audio_ref, str) and is_opening_asset_id(audio_ref)
+        ):
+            raise ContentBumpError(
+                f"opening.audioRef for {chapter_id} must be a voice-svc opening asset UUID"
             )
 
     # Fail fast on an unknown authored bundle/frame before touching anything else.

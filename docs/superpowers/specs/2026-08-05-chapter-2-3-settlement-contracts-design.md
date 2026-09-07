@@ -1,5 +1,6 @@
 # 챕터 2·3 Settlement 계약 확정 — PRD v0.18 개정 설계
 
+- 대체됨(2026-09-07 인덱스 감사): → `2026-08-07-chapter-3-yajang-golden-redesign-design.md`(ch3 장면), `2026-08-21-binary-chapter-outcome-design.md`(PASS/HOLD/FAIL → PASS/FAIL), `2026-08-27-settlement-only-finalize-design.md`(15턴 → 10턴), `2026-08-27-pdf-canonical-five-character-pack-design.md`(게이트 전 챕터 4/2, prerequisite 폐지). 7-슬롯 골격만 생존. 본문은 역사 기록으로 불변. 인덱스는 `README.md`.
 - 날짜: 2026-08-05
 - 상태: 사용자 승인된 설계 (구현 전)
 - 상위 목표: 최종 챕터까지 전체 Golden 시나리오 저작. 이 설계는 그 선행 조건인

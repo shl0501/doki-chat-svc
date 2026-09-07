@@ -6,10 +6,11 @@ Priority: **P0 release blocker**. 이 절차와 DB 복구 절차를 검증하지
 turn-result-delivery worker, migrate)은 항상 같은 image digest를 쓴다. Admin authoring은
 backoffice의 별도 deployment와 credential boundary다.
 
-이 통합의 최종 owner head는 platform api-svc `057_drop_stage_opening_columns`와 chat-svc
+이 통합의 최종 owner head는 platform api-svc `058_file_store_service_prefix`와 chat-svc
 `0007_authoring_workspace`다. backoffice는 chat schema consumer/writer이지 migration owner가 아니다.
 배포 직전에 각 live schema head와 구 authoring migration의 미배포 전제를 확인하고, 다르면 중단한다.
-local gate는 live schema를 인증하지 않는다. platform `057` downgrade는 retired opening column을
+local gate는 live schema를 인증하지 않는다. 선행 platform `057_drop_stage_opening_columns`
+downgrade는 retired opening column을
 다시 만들지만 삭제된 값은 복구하지 못한다.
 
 ## 배포 전

@@ -12,6 +12,7 @@ rather than being silently translated.
 
 from __future__ import annotations
 
+import uuid
 from dataclasses import dataclass
 from typing import Any
 
@@ -132,8 +133,9 @@ class AuthoredOpening:
     """캐릭터가 세션을 여는 저작된 첫 마디와, 사람이 연출해 미리 만든 그 음성.
 
     문장과 음성은 한 단위다 — 같은 정의 리비전으로 함께 버전되므로 문장만 바뀌고
-    소리가 낡는 일이 없다. `audio_ref`는 공유 미디어 버킷의 객체 키(상대 경로)이고,
-    URL로 푸는 것은 플랫폼(api-svc) 몫이다. 음성 없이 문장만 저작할 수도 있다.
+    소리가 낡는 일이 없다. `audio_ref`는 voice-svc 오프닝 자산의 UUID 이고(객체·행은 voice-svc
+    소유), 그것을 CDN 주소로 푸는 것은 플랫폼(api-svc)이 voice-svc 에 물어서 한다. 음성 없이
+    문장만 저작할 수도 있다. 옛 배치의 객체 키 모양은 음성 없음으로 읽는다(`_opening_audio_ref`).
     """
 
     text: str
@@ -436,19 +438,36 @@ def _authored_opening(value: object) -> AuthoredOpening:
     text = _text(payload["text"], "opening.text")
     audio_ref = _optional_text(payload["audioRef"], "opening.audioRef")
     if audio_ref is not None:
-        _media_key(audio_ref, "opening.audioRef")
+        audio_ref = _opening_audio_ref(audio_ref, "opening.audioRef")
     return AuthoredOpening(text=text, audio_ref=audio_ref)
 
 
-def _media_key(value: str, path: str) -> None:
-    """공유 미디어 버킷의 객체 키. 상대 경로여야 하고 URL·경로 탈출은 저작 오류다.
+def is_opening_asset_id(value: str) -> bool:
+    """voice-svc 오프닝 자산 UUID 인가 — 소문자 canonical 형식만(voice-svc·플랫폼과 같은 규칙)."""
+    try:
+        return str(uuid.UUID(value)) == value
+    except ValueError:
+        return False
 
-    URL로 조립하는 쪽(플랫폼)은 키 모양을 다시 검사하지 않는다 — 정본 검증은 여기 한 곳이다.
+
+def _opening_audio_ref(value: str, path: str) -> str | None:
+    """저작 첫 마디의 음성 참조. 정본 모양은 voice-svc 오프닝 자산 UUID 다.
+
+    chat-svc 는 해석하지 않고 실어 나를 뿐이다 — 플랫폼(api-svc)이 voice-svc 에 물어 CDN 주소로
+    푼다. 새 저작은 `bump --opening` 이 UUID 만 받는다(`content_cli/bump.py`).
+
+    **옛 배치(2026-09-07 D2 이전)의 상대 객체 키(`api-svc/characters/<id>/openings/stage-<n>.mp3`)는
+    "음성 없음"(None)으로 읽는다.** 그 객체는 삭제됐고 옛 run 은 폐기 대상이라, 읽기를 거부하면
+    과거 리비전 파일 전부를 검증하는 `apply_bump` 와 옛 run 의 재수화가 함께 깨진다. 자막만 남기는
+    편이 맞다. URL·절대 경로·경로 탈출은 여전히 저작 오류다.
     """
+    if is_opening_asset_id(value):
+        return value
     if value != value.strip() or "://" in value or value.startswith("/") or "\\" in value:
-        raise ChapterDefinitionError(f"{path} must be a relative media object key")
+        raise ChapterDefinitionError(f"{path} must be a voice-svc opening asset UUID")
     if any(part in ("", ".", "..") for part in value.split("/")):
         raise ChapterDefinitionError(f"{path} contains an invalid path segment")
+    return None
 
 
 def _phase_gate(value: object) -> PhaseGate | None:

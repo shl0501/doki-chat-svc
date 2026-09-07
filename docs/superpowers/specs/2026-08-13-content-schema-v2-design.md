@@ -1,5 +1,6 @@
 # 콘텐츠 저장소·런 pin 스키마 v2 설계
 
+- 대체됨(2026-09-07 인덱스 감사): → `2026-09-01-aggregate-content-storage-cutover-design.md` — 범용 kind 저장·pointer·release·pin 표 전부 제거, 3 Aggregate로 교체(09-01은 이 문서를 지목하지 않았다). 본문은 역사 기록으로 불변. 인덱스는 `README.md`.
 - 작성일: 2026-08-13
 - 상태: Proposed v1
 - 대상: PostgreSQL 콘텐츠 저장소, git 저작 트리, `chapter_runs` 콘텐츠 재수화

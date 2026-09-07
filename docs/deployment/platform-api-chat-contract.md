@@ -292,5 +292,5 @@ chat-svc envelope의 `error.code`, `error.retryable`, HTTP status, `X-Request-Id
 정확히 `generated | fallback | pinned`. output safety를 통과한 생성 텍스트는 `generated`,
 deterministic fallback은 `fallback`, 챕터의 저작 오프닝은 `pinned`다. Platform은 이 세 값을
 그대로 전달한다. `pinned` 스트림은 `accepted` 없이 `output_ready` 하나이고, 그 프레임의
-`audioRef`(미디어 객체 키 또는 null)를 Platform이 CDN 주소 `audioUrl`로 풀어 앱에 덧붙인다 —
+`audioRef`(voice-svc 오프닝 자산 UUID 또는 null, URL이 아니다)를 Platform이 voice-svc `GET /api/v1/openings/:id`로 객체 키를 받아 CDN 주소 `audioUrl`로 풀어 앱에 덧붙인다 —
 저작 오프닝의 소리는 그 파일이고 voice 채널로는 나가지 않는다.

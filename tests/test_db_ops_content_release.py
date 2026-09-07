@@ -17,6 +17,7 @@ from scripts.db_ops.content_release import EXIT_MISCONFIGURED, main
 from tests.content_fixtures import (
     write_json,
 )
+from tests.support.active_content import active_chapter_revisions, active_quest_revision
 from tests.test_content_bump import (
     ACTIVE_CHARACTER_UIDS,
     LEGACY_ACTIVE_QUESTS,
@@ -25,6 +26,9 @@ from tests.test_content_bump import (
 
 REPO_ROOT = Path(__file__).parents[1]
 DATA = REPO_ROOT / "data"
+LEE_SEOYEON_UID = "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe"
+ACTIVE_QUEST_REVISION = active_quest_revision(LEE_SEOYEON_UID)
+ACTIVE_CHAPTERS = active_chapter_revisions(LEE_SEOYEON_UID)
 
 
 def test_console_script_is_retired_in_favour_of_repository_module() -> None:
@@ -83,7 +87,7 @@ def test_pack_validate_needs_no_database_and_prints_bounded_closure(monkeypatch,
                 "--data-dir",
                 str(DATA),
                 "--quest",
-                "lee-seoyeon-quest-v19",
+                ACTIVE_QUEST_REVISION,
             ]
         )
         == 0
@@ -91,7 +95,7 @@ def test_pack_validate_needs_no_database_and_prints_bounded_closure(monkeypatch,
     payload = json.loads(capsys.readouterr().out)
     assert payload["schemaVersion"] == "character-pack-closure-v1"
     assert payload["characterUid"] == "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe"
-    assert payload["promptFrameRevision"] == "split-frame-r5-v26"
+    assert payload["promptFrameRevision"] == "split-frame-r5-v27"
     assert "personaId" not in json.dumps(payload, ensure_ascii=False)
 
 
@@ -160,9 +164,9 @@ def test_pack_validate_bounds_malformed_definition_value_errors(
 @pytest.mark.parametrize(
     ("candidate_revision", "donor_revision"),
     [
-        ("lee-seoyeon-first-meeting-cafe-v16", "lee-seoyeon-first-date-exhibition-v16"),
-        ("lee-seoyeon-first-date-exhibition-v16", "lee-seoyeon-some-date-yajang-v16"),
-        ("lee-seoyeon-some-date-yajang-v16", "lee-seoyeon-first-meeting-cafe-v16"),
+        (ACTIVE_CHAPTERS[0], ACTIVE_CHAPTERS[1]),
+        (ACTIVE_CHAPTERS[1], ACTIVE_CHAPTERS[2]),
+        (ACTIVE_CHAPTERS[2], ACTIVE_CHAPTERS[0]),
     ],
 )
 def test_pack_validate_rejects_valid_terminal_blocks_in_the_wrong_fixed_slot(
@@ -189,7 +193,7 @@ def test_pack_validate_rejects_valid_terminal_blocks_in_the_wrong_fixed_slot(
                 "--data-dir",
                 str(root),
                 "--quest",
-                "lee-seoyeon-quest-v19",
+                ACTIVE_QUEST_REVISION,
             ]
         )
         == 1
@@ -220,7 +224,7 @@ def test_pack_validate_never_builds_a_provider_client(monkeypatch, capsys) -> No
                 "--data-dir",
                 str(DATA),
                 "--quest",
-                "lee-seoyeon-quest-v19",
+                ACTIVE_QUEST_REVISION,
             ]
         )
         == 0

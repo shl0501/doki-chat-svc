@@ -1,5 +1,8 @@
 # Assembled Prompt Omits Content Revision
 
+- 날짜: 2026-09-03
+- 상태: 구현 완료(frame v12; 2026-09-07 인덱스 감사).
+
 ## 문제
 
 서빙 중인 프레임 v11은 모델 입력 헤더에 콘텐츠 revision을 넣는다.

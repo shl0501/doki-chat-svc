@@ -35,6 +35,7 @@ from relationship_quest_chat.domain.content.aggregates import (
     GenerationModelConfigSelection,
 )
 from relationship_quest_chat.ports.content_repository import ContentRepository
+from tests.support.active_content import active_chapter_revisions
 
 DATA = Path(__file__).parents[1] / "data"
 FIRST_CHARACTER_UID = UUID("c6fca6ba-406f-4ec2-a3dd-9677f7215dfe")
@@ -321,7 +322,9 @@ def test_run_content_materializes_typed_aggregates_and_can_rehydrate_its_pin(
 
     assert content.character.character_uid == FIRST_CHARACTER_UID
     assert content.chapter.chapter_uid == FIRST_CHAPTER_UID
-    assert content.chapter.definition.chapter_revision == "lee-seoyeon-first-meeting-cafe-v16"
+    assert content.chapter.definition.chapter_revision == (
+        active_chapter_revisions(FIRST_CHARACTER_UID)[0]
+    )
     assert content.generation.prompt_frame.revision
     assert set(content.generation.model_configs) == {
         "dialogue",

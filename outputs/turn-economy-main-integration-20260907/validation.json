@@ -1,0 +1,26 @@
+{
+  "ruff": "passed",
+  "canary": {
+    "passed": 43,
+    "seconds": 14.96
+  },
+  "serving": {
+    "passed": 2904,
+    "skipped": 254,
+    "seconds": 101.83
+  },
+  "postgres": {
+    "passed": 257,
+    "skipped": 0,
+    "seconds": 128.23,
+    "disposableDatabaseRemoved": true,
+    "publishVerifyDrift": 0
+  },
+  "frozenCandidateWireComparisons": 70,
+  "platformMainUidAlignment": {
+    "characters": 5,
+    "chapters": 20,
+    "errors": 0
+  },
+  "providerCalls": 0
+}

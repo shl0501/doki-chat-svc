@@ -1,0 +1,35 @@
+{
+  "schemaVersion": "chapter-definition-v2",
+  "chapterRevision": "seo-jian-video-call-v10",
+  "chapterId": "SEO_JIAN_VIDEO_CALL",
+  "display": {
+    "title": "영상통화",
+    "goalSummary": "연인이 된 뒤 배경을 골라 서지안과 자유롭게 통화한다",
+    "inputHint": "메시지를 입력하세요",
+    "kernelReady": true
+  },
+  "scene": {
+    "sceneKey": "SEO_JIAN_VIDEO_CALL",
+    "chapterAssetRevision": "seo-jian-video-call-walk-home-context-r2",
+    "activityRevision": null,
+    "meetingContexts": {},
+    "backgrounds": {
+      "LIBRARY": "seo-jian-video-call-library-context-r2",
+      "CAMPUS_STREET": "seo-jian-video-call-campus-street-context-r2",
+      "WALK_HOME": "seo-jian-video-call-walk-home-context-r2"
+    }
+  },
+  "runtime": {
+    "mode": "FREE_CHAT",
+    "entryStage": "DATING",
+    "targetStage": "DATING",
+    "initialState": null,
+    "dialoguePolicyId": "free-chat-v1",
+    "terminalAction": null,
+    "gate": null,
+    "completionEvents": [],
+    "settlementRuleSetVersion": null,
+    "metricCatalogVersion": null
+  },
+  "splitPromptBundleRevision": "seo-jian-video-call-r9"
+}

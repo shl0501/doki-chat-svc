@@ -1,5 +1,6 @@
 # Meaningful Turn 정의 확정 — PRD v0.17 개정 설계
 
+- 후속 참고(2026-09-07 인덱스 감사): `2026-08-22-research-grounded-relationship-evidence-redesign-design.md`가 이 정의의 교체를 선언했으나 미착수 — 이 문서가 여전히 현행이다(`README.md` open 참조).
 - 날짜: 2026-08-05
 - 상태: 사용자 승인된 설계 (구현 전)
 - 해소 대상: PRD §23-5 미확정 결정 중 meaningful turn 정의

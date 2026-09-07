@@ -1,5 +1,6 @@
 # 캐릭터·챕터 UID 단일 정본 전환 설계
 
+- 상태: 구현 완료. 부분 대체됨(2026-09-07 인덱스 감사) → `2026-09-01-aggregate-content-storage-cutover-design.md` §10(`400 CHAPTER_NOT_IN_CHARACTER` → `404`).
 - 작성일은 2026년 8월 31일입니다.
 - 변경 분류는 서비스 경계와 저장 키를 함께 바꾸는 아키텍처 변경입니다.
 - 적용 저장소는 `relationship-quest-chat`(chat-svc), `backend-deprecated`(api-svc),

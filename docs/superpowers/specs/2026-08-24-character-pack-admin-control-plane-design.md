@@ -1,5 +1,6 @@
 # Character Pack Admin Control Plane Design
 
+- Superseded (index audit 2026-09-07): partially → `2026-08-30-admin-control-plane-extraction-design.md` — deployment layout (separate repository) declared superseded there, but not executed as of 2026-09-07; code and `deploy/roles.yaml` still follow this document (see README open). Body kept unchanged as historical record; see `README.md`.
 - Date: 2026-08-24
 - Status: proposed for implementation
 - Track: B — backend Admin control plane

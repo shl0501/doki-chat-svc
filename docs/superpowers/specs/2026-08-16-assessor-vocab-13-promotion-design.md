@@ -1,5 +1,6 @@
 # Assessor 사유 어휘 13종 승격 — 서빙 기본값 전환 설계 (2026-08-16)
 
+- 후속 참고(2026-09-07 인덱스 감사): `2026-08-22-research-grounded-relationship-evidence-redesign-design.md`가 13코드 교체를 선언했으나 미착수 — 이 문서가 여전히 서빙 현행이다(`README.md` open 참조).
 - 상태: 사용자 결정으로 확정 (2026-08-16). 이 문서는 구현 계획의 입력이다.
 - 선행: `docs/superpowers/specs/2026-08-10-assessor-v3-reason-axis-rebalance-design.md`
   (어휘 5종 정의·검증 계획), `docs/evaluations/assessor-v3-ab-20260811.md`,

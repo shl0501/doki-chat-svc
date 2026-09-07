@@ -1,5 +1,6 @@
 # 공개 generation 계약 정합 설계
 
+- 대체됨(2026-09-07 인덱스 감사): 부분 → `2026-08-26-postgres-notify-draft-delta-streaming-design.md`·`2026-08-28-inline-sse-generation-design.md` — '한 가지 수송' 원칙과 POST SSE 삭제가 뒤집힘. 상태 어휘·`clientMessageId` 필수는 현행. 본문은 역사 기록으로 불변. 인덱스는 `README.md`.
 - 작성일: 2026-08-15
 - 상태: APPROVED — 2026-08-15 사용자 승인. 구현 플랜
   `docs/superpowers/plans/2026-08-15-public-generation-contract-align.md`

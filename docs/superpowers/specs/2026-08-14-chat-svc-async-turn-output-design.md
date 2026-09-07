@@ -1,5 +1,8 @@
 # chat-svc 비동기 턴 출력 오케스트레이션 설계
 
+- 날짜: 2026-08-14
+- 상태: 대체됨(2026-09-07 인덱스 감사) → `2026-08-28-inline-sse-generation-design.md`(202+`GET /events` 단일 수송 → 인라인 POST SSE), `2026-09-04-generation-pipeline-simplification-design.md`(5상태 기계·presentation 단계 제거). 본문은 역사 기록으로 불변. 인덱스는 `README.md`.
+
 ## 목표
 
 사용자 메시지 HTTP 요청에서 긴 LLM·TTS·립싱크 처리를 분리하면서도, 사용자는 한 턴의

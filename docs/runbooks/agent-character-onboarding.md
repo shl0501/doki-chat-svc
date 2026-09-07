@@ -128,7 +128,7 @@ evidence다. 그 당시 결과와 migration 번호를 현재 결과처럼 고쳐
 `python -m scripts.db_ops.content_release publish|verify`는 disposable fixture/canary 검증용이며
 production publisher가 아니다.
 
-최종 schema owner head는 platform api-svc `057_drop_stage_opening_columns`, chat-svc
+최종 schema owner head는 platform api-svc `058_file_store_service_prefix`, chat-svc
 `0007_authoring_workspace`다. backoffice는 chat schema consumer/writer이지 migration owner가 아니다.
 live schema와 구 authoring migration의 미배포 전제는 rollout 직전에 확인한다. disposable PostgreSQL 테스트는 `rqc_test_*`
 database와 `RQC_ALLOW_DESTRUCTIVE_TEST_DB=1`을 모두 요구한다. 운영 DB나 공유 DB에는 실행하지
