@@ -1,0 +1,10 @@
+{
+  "sourceCommit": "daa4ea8701b458ee8eaeb460c2301896fd0d7ead",
+  "image": "relationship-quest-chat:rp-daa4ea8",
+  "imageId": "sha256:5bff5e1c8144f0c938c2b53f9aabcf9d4295782cfffb2aae37e159b84ddf4766",
+  "existingRunPinsPreserved": 8,
+  "existingSnapshotSha256": "9f3a4128141e7ea4377325774333bf50360959d7ca6915c709a5aa90f42f7d5e",
+  "migration": "0003_ordered_terminal_delivery",
+  "target": "dokilabs-clean",
+  "url": "http://localhost:5173"
+}

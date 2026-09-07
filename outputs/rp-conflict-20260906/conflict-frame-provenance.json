@@ -1,0 +1,10 @@
+{
+  "comparisonOnly": true,
+  "baseCommit": "52eb3303f017eb5cef515f8b405723b7a0a5269f",
+  "changedFields": [
+    "writer.loopApplicationRules",
+    "writer.currentResponsePriority"
+  ],
+  "hypothesis": "Generic conflict handling over-applies repair to unsupported accusations. Make responsibility and in-character emotional opposition explicit before repairs.",
+  "modelAndProviderSafetySettingsChanged": false
+}

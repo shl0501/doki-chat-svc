@@ -1,0 +1,10 @@
+{
+  "calls": 25,
+  "providerErrors": 0,
+  "formatPassed": 24,
+  "meanCharacters": 132.6,
+  "medianCharacters": 123,
+  "over400Characters": 1,
+  "questionMarkResponses": 13,
+  "note": "Descriptive signals, not quality grades."
+}

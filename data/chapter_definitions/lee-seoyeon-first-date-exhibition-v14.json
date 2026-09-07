@@ -1,0 +1,66 @@
+{
+  "schemaVersion": "chapter-definition-v2",
+  "chapterRevision": "lee-seoyeon-first-date-exhibition-v14",
+  "chapterId": "LEE_SEOYEON_FIRST_DATE_EXHIBITION",
+  "display": {
+    "title": "썸타기",
+    "goalSummary": "해석의 차이를 존중하며 상호 호감을 확인한다",
+    "inputHint": "메시지를 입력하세요",
+    "kernelReady": true
+  },
+  "scene": {
+    "sceneKey": "LEE_SEOYEON_EXHIBITION_FIRST_DATE",
+    "chapterAssetRevision": "lee-seoyeon-first-date-exhibition-context-r3",
+    "activityRevision": null,
+    "meetingContexts": {}
+  },
+  "runtime": {
+    "entryStage": "ACQUAINTANCE",
+    "targetStage": "FLIRTING",
+    "initialState": {
+      "familiarity": 35,
+      "trust": 30,
+      "comfort": 35,
+      "attraction": 30
+    },
+    "dialoguePolicyId": "first-date-v1",
+    "terminalAction": {
+      "type": "USER_CONFIRM_MUTUAL_INTEREST",
+      "routerStrategy": "MUTUAL_INTEREST_CONFIRMATION",
+      "routerVersion": "first-date-confirm-router-v2",
+      "activityRevision": null
+    },
+    "gate": {
+      "terminalBlockers": [
+        "BOUNDARY_VIOLATION",
+        "HOSTILITY_UNRESOLVED",
+        "REPEATED_PRESSURE"
+      ],
+      "failBlockerCode": "FAIL_TERMINAL_BLOCKER",
+      "phaseGate": null,
+      "prerequisiteKind": null,
+      "prerequisiteActivityRevision": null,
+      "failPrerequisiteCode": "FAIL_PREREQUISITE_NOT_DISCLOSED",
+      "minPositiveMeaningful": 4,
+      "minDistinctReasons": 2,
+      "requiredReasonCode": null,
+      "readinessFailureCode": "FAIL_RELATIONSHIP_READINESS_UNMET",
+      "noProposalFailureCode": "FAIL_NO_USER_PROPOSAL",
+      "passCodes": [
+        "PASS_RELATIONSHIP_READINESS_MET",
+        "PASS_EVIDENCE_DIVERSITY_MET"
+      ],
+      "passAct": "ACCEPT"
+    },
+    "completionEvents": [
+      "CHAPTER_SETTLED:LEE_SEOYEON_FIRST_DATE_EXHIBITION"
+    ],
+    "settlementRuleSetVersion": "first-date-settlement-rules-v1",
+    "metricCatalogVersion": "first-date-success-metrics-v1"
+  },
+  "splitPromptBundleRevision": "lee-seoyeon-first-date-exhibition-r11",
+  "opening": {
+    "text": "이 작품 앞에서는 다들 조금 멈추더라고요.\n성우 씨는 먼저 색이 보이세요, 아니면 분위기가 보이세요?",
+    "audioRef": "characters/2/openings/stage-2.mp3"
+  }
+}

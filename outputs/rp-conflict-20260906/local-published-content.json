@@ -1,0 +1,222 @@
+[
+  {
+    "chapterUid": "4a0d2292-c644-42ad-852f-97a892854fdd",
+    "sourceChapterRevision": "lee-haeun-reunion-cafe-v12",
+    "releaseId": "release-4f42cbd9892549c28272c55788014e73",
+    "sourceCommit": "daa4ea8701b458ee8eaeb460c2301896fd0d7ead",
+    "frame": "split-frame-r5-v14",
+    "writerRegister": "v3",
+    "model": "gemini-3.6-flash",
+    "reasoningEffort": "minimal",
+    "maxOutputTokens": 600
+  },
+  {
+    "chapterUid": "6eb9ae63-edb9-474f-98ce-53157c52098c",
+    "sourceChapterRevision": "lee-haeun-date-bookstore-v11",
+    "releaseId": "release-4f42cbd9892549c28272c55788014e73",
+    "sourceCommit": "daa4ea8701b458ee8eaeb460c2301896fd0d7ead",
+    "frame": "split-frame-r5-v14",
+    "writerRegister": "v3",
+    "model": "gemini-3.6-flash",
+    "reasoningEffort": "minimal",
+    "maxOutputTokens": 600
+  },
+  {
+    "chapterUid": "d6d0bf24-001e-4b74-9990-a1307f684c57",
+    "sourceChapterRevision": "lee-haeun-date-home-v11",
+    "releaseId": "release-4f42cbd9892549c28272c55788014e73",
+    "sourceCommit": "daa4ea8701b458ee8eaeb460c2301896fd0d7ead",
+    "frame": "split-frame-r5-v14",
+    "writerRegister": "v3",
+    "model": "gemini-3.6-flash",
+    "reasoningEffort": "minimal",
+    "maxOutputTokens": 600
+  },
+  {
+    "chapterUid": "ca9ccf9d-bdf1-428c-b010-9bf2728c06ba",
+    "sourceChapterRevision": "lee-haeun-video-call-v3",
+    "releaseId": "release-4f42cbd9892549c28272c55788014e73",
+    "sourceCommit": "daa4ea8701b458ee8eaeb460c2301896fd0d7ead",
+    "frame": "split-frame-r5-v14",
+    "writerRegister": "v3",
+    "model": "gemini-3.6-flash",
+    "reasoningEffort": "minimal",
+    "maxOutputTokens": 600
+  },
+  {
+    "chapterUid": "8912e677-4f33-47b5-9cc3-a4a5c4c2a9e9",
+    "sourceChapterRevision": "park-sera-first-meeting-club-v14",
+    "releaseId": "release-4f42cbd9892549c28272c55788014e73",
+    "sourceCommit": "daa4ea8701b458ee8eaeb460c2301896fd0d7ead",
+    "frame": "split-frame-r5-v14",
+    "writerRegister": "v3",
+    "model": "gemini-3.6-flash",
+    "reasoningEffort": "minimal",
+    "maxOutputTokens": 600
+  },
+  {
+    "chapterUid": "e91b589c-5f3a-47eb-a5f7-1cb27fc5ffe1",
+    "sourceChapterRevision": "park-sera-date-hotel-cafe-v14",
+    "releaseId": "release-4f42cbd9892549c28272c55788014e73",
+    "sourceCommit": "daa4ea8701b458ee8eaeb460c2301896fd0d7ead",
+    "frame": "split-frame-r5-v14",
+    "writerRegister": "v3",
+    "model": "gemini-3.6-flash",
+    "reasoningEffort": "minimal",
+    "maxOutputTokens": 600
+  },
+  {
+    "chapterUid": "63d777c8-a83c-430f-b58b-8dd2911e3c4a",
+    "sourceChapterRevision": "park-sera-date-hotel-lounge-v14",
+    "releaseId": "release-4f42cbd9892549c28272c55788014e73",
+    "sourceCommit": "daa4ea8701b458ee8eaeb460c2301896fd0d7ead",
+    "frame": "split-frame-r5-v14",
+    "writerRegister": "v3",
+    "model": "gemini-3.6-flash",
+    "reasoningEffort": "minimal",
+    "maxOutputTokens": 600
+  },
+  {
+    "chapterUid": "a7c0f1e2-5d3b-4c9e-9f21-7b6e2d4c8a10",
+    "sourceChapterRevision": "park-sera-video-call-v3",
+    "releaseId": "release-4f42cbd9892549c28272c55788014e73",
+    "sourceCommit": "daa4ea8701b458ee8eaeb460c2301896fd0d7ead",
+    "frame": "split-frame-r5-v14",
+    "writerRegister": "v3",
+    "model": "gemini-3.6-flash",
+    "reasoningEffort": "minimal",
+    "maxOutputTokens": 600
+  },
+  {
+    "chapterUid": "495aea8d-fd46-474b-a1b3-62d718020e03",
+    "sourceChapterRevision": "han-somin-first-meeting-cafe-v12",
+    "releaseId": "release-4f42cbd9892549c28272c55788014e73",
+    "sourceCommit": "daa4ea8701b458ee8eaeb460c2301896fd0d7ead",
+    "frame": "split-frame-r5-v14",
+    "writerRegister": "v3",
+    "model": "gemini-3.6-flash",
+    "reasoningEffort": "minimal",
+    "maxOutputTokens": 600
+  },
+  {
+    "chapterUid": "e9558ae6-4120-4e5c-a683-9d578d428cf6",
+    "sourceChapterRevision": "han-somin-date-park-v11",
+    "releaseId": "release-4f42cbd9892549c28272c55788014e73",
+    "sourceCommit": "daa4ea8701b458ee8eaeb460c2301896fd0d7ead",
+    "frame": "split-frame-r5-v14",
+    "writerRegister": "v3",
+    "model": "gemini-3.6-flash",
+    "reasoningEffort": "minimal",
+    "maxOutputTokens": 600
+  },
+  {
+    "chapterUid": "75a6e87b-601b-4a5b-90bc-4dd8e71dd9d1",
+    "sourceChapterRevision": "han-somin-date-rehearsal-room-v11",
+    "releaseId": "release-4f42cbd9892549c28272c55788014e73",
+    "sourceCommit": "daa4ea8701b458ee8eaeb460c2301896fd0d7ead",
+    "frame": "split-frame-r5-v14",
+    "writerRegister": "v3",
+    "model": "gemini-3.6-flash",
+    "reasoningEffort": "minimal",
+    "maxOutputTokens": 600
+  },
+  {
+    "chapterUid": "754c4f04-d557-4b10-a025-9550766b57e7",
+    "sourceChapterRevision": "han-somin-video-call-v3",
+    "releaseId": "release-4f42cbd9892549c28272c55788014e73",
+    "sourceCommit": "daa4ea8701b458ee8eaeb460c2301896fd0d7ead",
+    "frame": "split-frame-r5-v14",
+    "writerRegister": "v3",
+    "model": "gemini-3.6-flash",
+    "reasoningEffort": "minimal",
+    "maxOutputTokens": 600
+  },
+  {
+    "chapterUid": "74d2ca6b-83b0-4cc4-94c2-5d61e0962166",
+    "sourceChapterRevision": "lee-seoyeon-first-meeting-cafe-v11",
+    "releaseId": "release-4f42cbd9892549c28272c55788014e73",
+    "sourceCommit": "daa4ea8701b458ee8eaeb460c2301896fd0d7ead",
+    "frame": "split-frame-r5-v14",
+    "writerRegister": "v3",
+    "model": "gemini-3.6-flash",
+    "reasoningEffort": "minimal",
+    "maxOutputTokens": 600
+  },
+  {
+    "chapterUid": "4b0be885-922a-406c-9f66-31a048155c93",
+    "sourceChapterRevision": "lee-seoyeon-first-date-exhibition-v11",
+    "releaseId": "release-4f42cbd9892549c28272c55788014e73",
+    "sourceCommit": "daa4ea8701b458ee8eaeb460c2301896fd0d7ead",
+    "frame": "split-frame-r5-v14",
+    "writerRegister": "v3",
+    "model": "gemini-3.6-flash",
+    "reasoningEffort": "minimal",
+    "maxOutputTokens": 600
+  },
+  {
+    "chapterUid": "d0a2c19d-3ea5-4d37-9f7a-0fcea8a37ac5",
+    "sourceChapterRevision": "lee-seoyeon-some-date-yajang-v11",
+    "releaseId": "release-4f42cbd9892549c28272c55788014e73",
+    "sourceCommit": "daa4ea8701b458ee8eaeb460c2301896fd0d7ead",
+    "frame": "split-frame-r5-v14",
+    "writerRegister": "v3",
+    "model": "gemini-3.6-flash",
+    "reasoningEffort": "minimal",
+    "maxOutputTokens": 600
+  },
+  {
+    "chapterUid": "0a7c5ad6-a7a4-42aa-b1a7-f582ee0d6afa",
+    "sourceChapterRevision": "lee-seoyeon-video-call-v3",
+    "releaseId": "release-4f42cbd9892549c28272c55788014e73",
+    "sourceCommit": "daa4ea8701b458ee8eaeb460c2301896fd0d7ead",
+    "frame": "split-frame-r5-v14",
+    "writerRegister": "v3",
+    "model": "gemini-3.6-flash",
+    "reasoningEffort": "minimal",
+    "maxOutputTokens": 600
+  },
+  {
+    "chapterUid": "d999f04d-58ec-47d5-863f-551d92f977b2",
+    "sourceChapterRevision": "seo-jian-study-library-v12",
+    "releaseId": "release-4f42cbd9892549c28272c55788014e73",
+    "sourceCommit": "daa4ea8701b458ee8eaeb460c2301896fd0d7ead",
+    "frame": "split-frame-r5-v14",
+    "writerRegister": "v3",
+    "model": "gemini-3.6-flash",
+    "reasoningEffort": "minimal",
+    "maxOutputTokens": 600
+  },
+  {
+    "chapterUid": "a680cd90-ccf9-4e4e-9001-be0b2a9c95b3",
+    "sourceChapterRevision": "seo-jian-walk-campus-street-v12",
+    "releaseId": "release-4f42cbd9892549c28272c55788014e73",
+    "sourceCommit": "daa4ea8701b458ee8eaeb460c2301896fd0d7ead",
+    "frame": "split-frame-r5-v14",
+    "writerRegister": "v3",
+    "model": "gemini-3.6-flash",
+    "reasoningEffort": "minimal",
+    "maxOutputTokens": 600
+  },
+  {
+    "chapterUid": "290a798c-aa11-4d8b-815f-a69594e25f01",
+    "sourceChapterRevision": "seo-jian-date-walk-home-v12",
+    "releaseId": "release-4f42cbd9892549c28272c55788014e73",
+    "sourceCommit": "daa4ea8701b458ee8eaeb460c2301896fd0d7ead",
+    "frame": "split-frame-r5-v14",
+    "writerRegister": "v3",
+    "model": "gemini-3.6-flash",
+    "reasoningEffort": "minimal",
+    "maxOutputTokens": 600
+  },
+  {
+    "chapterUid": "9780c8c6-9beb-4ed8-af13-1bc067105012",
+    "sourceChapterRevision": "seo-jian-video-call-v3",
+    "releaseId": "release-4f42cbd9892549c28272c55788014e73",
+    "sourceCommit": "daa4ea8701b458ee8eaeb460c2301896fd0d7ead",
+    "frame": "split-frame-r5-v14",
+    "writerRegister": "v3",
+    "model": "gemini-3.6-flash",
+    "reasoningEffort": "minimal",
+    "maxOutputTokens": 600
+  }
+]

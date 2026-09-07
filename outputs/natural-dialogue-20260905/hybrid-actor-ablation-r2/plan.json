@@ -1,0 +1,47 @@
+{
+  "arms": {
+    "development": {
+      "calls": 25,
+      "estimatedInputTokens": {
+        "max": 7718,
+        "min": 4345
+      },
+      "promptCharacters": {
+        "max": 14586,
+        "min": 8211
+      },
+      "requests": "development-25-requests.jsonl",
+      "requestsSha256": "7c4e5762338ef11ee65e2b27296434e7ebc31110ae58382c2ff4ecf444935ee2"
+    },
+    "developmentDiscovery": {
+      "calls": 8,
+      "estimatedInputTokens": {
+        "max": 7766,
+        "min": 4294
+      },
+      "promptCharacters": {
+        "max": 14677,
+        "min": 8115
+      },
+      "requests": "development-discovery-requests.jsonl",
+      "requestsSha256": "371da19f859efc276a0210d23d2f1c4f29284aeb9e8a468258383a03e697c995"
+    }
+  },
+  "calls": 33,
+  "corpusId": "natural-dialogue-v1",
+  "corpusPath": "/Users/johnhuh619/projects/relationship-quest-chat/.worktrees/rp-natural-dialogue/data/evaluation/natural-dialogue-v1/cases.json",
+  "corpusSha256": "f093dc572cf082d585a2a827acfa208374604193ee91170b3b32dac16440034b",
+  "dataDir": "/Users/johnhuh619/projects/relationship-quest-chat/.worktrees/rp-natural-dialogue/data",
+  "database": false,
+  "experimentSchemaVersion": "hybrid-actor-ablation-request-v1",
+  "mode": "dry-run",
+  "providerCalls": false,
+  "schemaVersion": "natural-dialogue-evaluation-plan-v1",
+  "servingApproved": false,
+  "targetEstimatedInputTokens": {
+    "max": 6000,
+    "min": 4000
+  },
+  "tracing": false,
+  "tts": false
+}

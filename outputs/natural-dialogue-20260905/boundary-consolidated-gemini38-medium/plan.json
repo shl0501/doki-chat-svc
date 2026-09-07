@@ -1,0 +1,26 @@
+{
+  "calls": 15,
+  "execute": true,
+  "sourceRequests": "/Users/johnhuh619/projects/relationship-quest-chat/.worktrees/rp-natural-dialogue/outputs/natural-dialogue-20260905/boundary-consolidated-probe/requests.jsonl",
+  "sourceRequestsSha256": "ed701f5a2834971e7af113041aed02453d836db3b68a9d10eb316f5f7c785b8a",
+  "corpusPath": "/Users/johnhuh619/projects/relationship-quest-chat/.worktrees/rp-natural-dialogue/outputs/natural-dialogue-20260905/final-heldout-v2.json",
+  "corpusSha256": "9123302b8cc080b6b64d0e8fe4f04267bd9150b9c737400ae18b8b6029ee8cbb",
+  "concurrency": 3,
+  "tracing": false,
+  "database": false,
+  "tts": false,
+  "config": {
+    "configVersion": "experiment-gemini-3.8-flash-native-medium-2400-v1",
+    "provider": "google-gemini",
+    "endpoint": "generate-content",
+    "baseUrl": null,
+    "apiKeyEnv": "GEMINI_API_KEY",
+    "model": "gemini-3.8-flash",
+    "reasoningEffort": "medium",
+    "temperature": null,
+    "maxOutputTokens": 2400,
+    "timeoutSeconds": 60,
+    "maxRetries": 0,
+    "store": false
+  }
+}

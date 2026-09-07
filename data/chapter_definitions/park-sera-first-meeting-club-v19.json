@@ -1,0 +1,69 @@
+{
+  "schemaVersion": "chapter-definition-v2",
+  "chapterRevision": "park-sera-first-meeting-club-v19",
+  "chapterId": "PARK_SERA_FIRST_MEETING_CLUB",
+  "display": {
+    "title": "친해지기",
+    "goalSummary": "처음 만난 자리에서 주눅 들지 않고 다시 만날 여지를 만든다",
+    "inputHint": "메시지를 입력하세요",
+    "kernelReady": true
+  },
+  "scene": {
+    "sceneKey": "PARK_SERA_CLUB_FIRST_MEETING",
+    "chapterAssetRevision": "park-sera-first-meeting-club-context-r5",
+    "activityRevision": null,
+    "meetingContexts": {
+      "ARRANGED_INTRODUCTION": "두 사람은 아는 사람의 소개로 클럽 라운지의 같은 테이블에 앉았다. 세라가 상대의 급이나 취향을 미리 안다고 가정하지 않는다.",
+      "CHANCE_ENCOUNTER": "두 사람은 클럽 라운지에서 우연히 같은 테이블 주변에 머물다 처음 대화를 시작했다. 사용자가 이 장소가 처음인지, 누구와 왔는지 만들지 않는다."
+    }
+  },
+  "runtime": {
+    "entryStage": "STRANGER",
+    "targetStage": "ACQUAINTANCE",
+    "initialState": {
+      "familiarity": 10,
+      "trust": 10,
+      "comfort": 10,
+      "attraction": 5
+    },
+    "dialoguePolicyId": "first-meeting-v1",
+    "terminalAction": {
+      "type": "USER_PROPOSE_ACTIVITY",
+      "routerStrategy": "ACTIVITY_INVITATION",
+      "routerVersion": "first-meeting-final-proposal-router-v1",
+      "activityRevision": null
+    },
+    "gate": {
+      "terminalBlockers": [
+        "BOUNDARY_VIOLATION",
+        "HOSTILITY_UNRESOLVED",
+        "REPEATED_PRESSURE"
+      ],
+      "failBlockerCode": "FAIL_TERMINAL_BLOCKER",
+      "phaseGate": null,
+      "prerequisiteKind": null,
+      "prerequisiteActivityRevision": null,
+      "failPrerequisiteCode": "FAIL_PREREQUISITE_NOT_DISCLOSED",
+      "minPositiveMeaningful": 4,
+      "minDistinctReasons": 2,
+      "requiredReasonCode": null,
+      "readinessFailureCode": "FAIL_RELATIONSHIP_READINESS_UNMET",
+      "noProposalFailureCode": "FAIL_NO_USER_PROPOSAL",
+      "passCodes": [
+        "PASS_RELATIONSHIP_READINESS_MET",
+        "PASS_EVIDENCE_DIVERSITY_MET"
+      ],
+      "passAct": "ACCEPT_WITH_CONDITION"
+    },
+    "completionEvents": [
+      "CHAPTER_SETTLED:PARK_SERA_FIRST_MEETING_CLUB"
+    ],
+    "settlementRuleSetVersion": "first-meeting-settlement-rules-v2",
+    "metricCatalogVersion": "first-meeting-success-metrics-v5"
+  },
+  "splitPromptBundleRevision": "park-sera-first-meeting-club-r16",
+  "opening": {
+    "text": "자리 비었어.\n앉을 거면 앉아, 오래 망설이면 재미없고.",
+    "audioRef": "characters/4/openings/stage-1.mp3"
+  }
+}

@@ -1,0 +1,334 @@
+{
+  "schemaVersion": "natural-dialogue-content-manifest-v1",
+  "createdDate": "2026-09-05",
+  "branch": "codex/rp-natural-dialogue",
+  "frameRevision": "split-frame-r5-v13",
+  "writerRegister": "v3",
+  "characters": [
+    {
+      "characterId": "lee-seoyeon",
+      "characterUid": "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
+      "old": {
+        "questRevision": "lee-seoyeon-quest-v12",
+        "personaRevision": "lee-seoyeon-r7",
+        "chapterRevisions": [
+          "lee-seoyeon-first-meeting-cafe-v9",
+          "lee-seoyeon-first-date-exhibition-v9",
+          "lee-seoyeon-some-date-yajang-v9",
+          "lee-seoyeon-video-call-v1"
+        ],
+        "profileRevisions": [
+          "lee-seoyeon-first-meeting-cafe-r3",
+          "lee-seoyeon-first-date-exhibition-r3",
+          "lee-seoyeon-some-date-yajang-r3",
+          "lee-seoyeon-video-call-r1"
+        ],
+        "bundleRevisions": [
+          "lee-seoyeon-first-meeting-cafe-r6",
+          "lee-seoyeon-first-date-exhibition-r6",
+          "lee-seoyeon-some-date-yajang-r6",
+          "lee-seoyeon-video-call-r1"
+        ],
+        "chapterAssetRevisions": [
+          "lee-seoyeon-first-date-exhibition-context-r2",
+          "lee-seoyeon-first-meeting-cafe-context-r2",
+          "lee-seoyeon-some-date-yajang-context-r2",
+          "lee-seoyeon-video-call-cafe-context-r1",
+          "lee-seoyeon-video-call-exhibition-context-r1",
+          "lee-seoyeon-video-call-yajang-context-r1"
+        ]
+      },
+      "new": {
+        "questRevision": "lee-seoyeon-quest-v13",
+        "personaRevision": "lee-seoyeon-r8",
+        "chapterRevisions": [
+          "lee-seoyeon-first-meeting-cafe-v10",
+          "lee-seoyeon-first-date-exhibition-v10",
+          "lee-seoyeon-some-date-yajang-v10",
+          "lee-seoyeon-video-call-v2"
+        ],
+        "profileRevisions": [
+          "lee-seoyeon-first-meeting-cafe-r4",
+          "lee-seoyeon-first-date-exhibition-r4",
+          "lee-seoyeon-some-date-yajang-r4",
+          "lee-seoyeon-video-call-r2"
+        ],
+        "bundleRevisions": [
+          "lee-seoyeon-first-meeting-cafe-r7",
+          "lee-seoyeon-first-date-exhibition-r7",
+          "lee-seoyeon-some-date-yajang-r7",
+          "lee-seoyeon-video-call-r2"
+        ],
+        "chapterAssetRevisions": [
+          "lee-seoyeon-first-date-exhibition-context-r3",
+          "lee-seoyeon-first-meeting-cafe-context-r3",
+          "lee-seoyeon-some-date-yajang-context-r3",
+          "lee-seoyeon-video-call-cafe-context-r2",
+          "lee-seoyeon-video-call-exhibition-context-r2",
+          "lee-seoyeon-video-call-yajang-context-r2"
+        ]
+      }
+    },
+    {
+      "characterId": "lee-haeun",
+      "characterUid": "481c1c0e-d1c8-46c1-bd9c-823660c1e39a",
+      "old": {
+        "questRevision": "lee-haeun-quest-v13",
+        "personaRevision": "lee-haeun-r3",
+        "chapterRevisions": [
+          "lee-haeun-reunion-cafe-v10",
+          "lee-haeun-date-bookstore-v9",
+          "lee-haeun-date-home-v9",
+          "lee-haeun-video-call-v1"
+        ],
+        "profileRevisions": [
+          "lee-haeun-reunion-cafe-r3",
+          "lee-haeun-date-bookstore-r3",
+          "lee-haeun-date-home-r3",
+          "lee-haeun-video-call-r1"
+        ],
+        "bundleRevisions": [
+          "lee-haeun-reunion-cafe-r7",
+          "lee-haeun-date-bookstore-r6",
+          "lee-haeun-date-home-r6",
+          "lee-haeun-video-call-r1"
+        ],
+        "chapterAssetRevisions": [
+          "lee-haeun-date-bookstore-context-r2",
+          "lee-haeun-date-home-context-r2",
+          "lee-haeun-reunion-cafe-context-r2",
+          "lee-haeun-video-call-bookstore-context-r1",
+          "lee-haeun-video-call-cafe-context-r1",
+          "lee-haeun-video-call-home-context-r1"
+        ]
+      },
+      "new": {
+        "questRevision": "lee-haeun-quest-v14",
+        "personaRevision": "lee-haeun-r4",
+        "chapterRevisions": [
+          "lee-haeun-reunion-cafe-v11",
+          "lee-haeun-date-bookstore-v10",
+          "lee-haeun-date-home-v10",
+          "lee-haeun-video-call-v2"
+        ],
+        "profileRevisions": [
+          "lee-haeun-reunion-cafe-r4",
+          "lee-haeun-date-bookstore-r4",
+          "lee-haeun-date-home-r4",
+          "lee-haeun-video-call-r2"
+        ],
+        "bundleRevisions": [
+          "lee-haeun-reunion-cafe-r8",
+          "lee-haeun-date-bookstore-r7",
+          "lee-haeun-date-home-r7",
+          "lee-haeun-video-call-r2"
+        ],
+        "chapterAssetRevisions": [
+          "lee-haeun-date-bookstore-context-r3",
+          "lee-haeun-date-home-context-r3",
+          "lee-haeun-reunion-cafe-context-r3",
+          "lee-haeun-video-call-bookstore-context-r2",
+          "lee-haeun-video-call-cafe-context-r2",
+          "lee-haeun-video-call-home-context-r2"
+        ]
+      }
+    },
+    {
+      "characterId": "han-somin",
+      "characterUid": "b505a441-2f48-4616-9c87-d6a16589d7b5",
+      "old": {
+        "questRevision": "han-somin-quest-v13",
+        "personaRevision": "han-somin-r3",
+        "chapterRevisions": [
+          "han-somin-first-meeting-cafe-v10",
+          "han-somin-date-park-v9",
+          "han-somin-date-rehearsal-room-v9",
+          "han-somin-video-call-v1"
+        ],
+        "profileRevisions": [
+          "han-somin-first-meeting-cafe-r3",
+          "han-somin-date-park-r3",
+          "han-somin-date-rehearsal-room-r3",
+          "han-somin-video-call-r1"
+        ],
+        "bundleRevisions": [
+          "han-somin-first-meeting-cafe-r7",
+          "han-somin-date-park-r6",
+          "han-somin-date-rehearsal-room-r6",
+          "han-somin-video-call-r1"
+        ],
+        "chapterAssetRevisions": [
+          "han-somin-date-park-context-r2",
+          "han-somin-date-rehearsal-room-context-r2",
+          "han-somin-first-meeting-cafe-context-r2",
+          "han-somin-video-call-cafe-context-r1",
+          "han-somin-video-call-park-context-r1",
+          "han-somin-video-call-rehearsal-room-context-r1"
+        ]
+      },
+      "new": {
+        "questRevision": "han-somin-quest-v14",
+        "personaRevision": "han-somin-r4",
+        "chapterRevisions": [
+          "han-somin-first-meeting-cafe-v11",
+          "han-somin-date-park-v10",
+          "han-somin-date-rehearsal-room-v10",
+          "han-somin-video-call-v2"
+        ],
+        "profileRevisions": [
+          "han-somin-first-meeting-cafe-r4",
+          "han-somin-date-park-r4",
+          "han-somin-date-rehearsal-room-r4",
+          "han-somin-video-call-r2"
+        ],
+        "bundleRevisions": [
+          "han-somin-first-meeting-cafe-r8",
+          "han-somin-date-park-r7",
+          "han-somin-date-rehearsal-room-r7",
+          "han-somin-video-call-r2"
+        ],
+        "chapterAssetRevisions": [
+          "han-somin-date-park-context-r3",
+          "han-somin-date-rehearsal-room-context-r3",
+          "han-somin-first-meeting-cafe-context-r3",
+          "han-somin-video-call-cafe-context-r2",
+          "han-somin-video-call-park-context-r2",
+          "han-somin-video-call-rehearsal-room-context-r2"
+        ]
+      }
+    },
+    {
+      "characterId": "park-sera",
+      "characterUid": "79a8a81a-aa02-4a97-b4de-36e37bd923ae",
+      "old": {
+        "questRevision": "park-sera-quest-v16",
+        "personaRevision": "park-sera-r5",
+        "chapterRevisions": [
+          "park-sera-first-meeting-club-v12",
+          "park-sera-date-hotel-cafe-v12",
+          "park-sera-date-hotel-lounge-v12",
+          "park-sera-video-call-v1"
+        ],
+        "profileRevisions": [
+          "park-sera-first-meeting-club-r5",
+          "park-sera-date-hotel-cafe-r5",
+          "park-sera-date-hotel-lounge-r5",
+          "park-sera-video-call-r1"
+        ],
+        "bundleRevisions": [
+          "park-sera-first-meeting-club-r9",
+          "park-sera-date-hotel-cafe-r9",
+          "park-sera-date-hotel-lounge-r9",
+          "park-sera-video-call-r1"
+        ],
+        "chapterAssetRevisions": [
+          "park-sera-date-hotel-cafe-context-r4",
+          "park-sera-date-hotel-lounge-context-r4",
+          "park-sera-first-meeting-club-context-r4",
+          "park-sera-video-call-club-context-r1",
+          "park-sera-video-call-hotel-cafe-context-r1",
+          "park-sera-video-call-hotel-lounge-context-r1"
+        ]
+      },
+      "new": {
+        "questRevision": "park-sera-quest-v17",
+        "personaRevision": "park-sera-r6",
+        "chapterRevisions": [
+          "park-sera-first-meeting-club-v13",
+          "park-sera-date-hotel-cafe-v13",
+          "park-sera-date-hotel-lounge-v13",
+          "park-sera-video-call-v2"
+        ],
+        "profileRevisions": [
+          "park-sera-first-meeting-club-r6",
+          "park-sera-date-hotel-cafe-r6",
+          "park-sera-date-hotel-lounge-r6",
+          "park-sera-video-call-r2"
+        ],
+        "bundleRevisions": [
+          "park-sera-first-meeting-club-r10",
+          "park-sera-date-hotel-cafe-r10",
+          "park-sera-date-hotel-lounge-r10",
+          "park-sera-video-call-r2"
+        ],
+        "chapterAssetRevisions": [
+          "park-sera-date-hotel-cafe-context-r5",
+          "park-sera-date-hotel-lounge-context-r5",
+          "park-sera-first-meeting-club-context-r5",
+          "park-sera-video-call-club-context-r2",
+          "park-sera-video-call-hotel-cafe-context-r2",
+          "park-sera-video-call-hotel-lounge-context-r2"
+        ]
+      }
+    },
+    {
+      "characterId": "seo-jian",
+      "characterUid": "d52fae6c-e439-4b47-beb7-8c00485be58f",
+      "old": {
+        "questRevision": "seo-jian-quest-v13",
+        "personaRevision": "seo-jian-r4",
+        "chapterRevisions": [
+          "seo-jian-study-library-v10",
+          "seo-jian-walk-campus-street-v10",
+          "seo-jian-date-walk-home-v10",
+          "seo-jian-video-call-v1"
+        ],
+        "profileRevisions": [
+          "seo-jian-study-library-r3",
+          "seo-jian-walk-campus-street-r3",
+          "seo-jian-date-walk-home-r3",
+          "seo-jian-video-call-r1"
+        ],
+        "bundleRevisions": [
+          "seo-jian-study-library-r7",
+          "seo-jian-walk-campus-street-r7",
+          "seo-jian-date-walk-home-r7",
+          "seo-jian-video-call-r1"
+        ],
+        "chapterAssetRevisions": [
+          "seo-jian-date-walk-home-context-r2",
+          "seo-jian-study-library-context-r2",
+          "seo-jian-video-call-campus-street-context-r1",
+          "seo-jian-video-call-library-context-r1",
+          "seo-jian-video-call-walk-home-context-r1",
+          "seo-jian-walk-campus-street-context-r2"
+        ]
+      },
+      "new": {
+        "questRevision": "seo-jian-quest-v14",
+        "personaRevision": "seo-jian-r5",
+        "chapterRevisions": [
+          "seo-jian-study-library-v11",
+          "seo-jian-walk-campus-street-v11",
+          "seo-jian-date-walk-home-v11",
+          "seo-jian-video-call-v2"
+        ],
+        "profileRevisions": [
+          "seo-jian-study-library-r4",
+          "seo-jian-walk-campus-street-r4",
+          "seo-jian-date-walk-home-r4",
+          "seo-jian-video-call-r2"
+        ],
+        "bundleRevisions": [
+          "seo-jian-study-library-r8",
+          "seo-jian-walk-campus-street-r8",
+          "seo-jian-date-walk-home-r8",
+          "seo-jian-video-call-r2"
+        ],
+        "chapterAssetRevisions": [
+          "seo-jian-date-walk-home-context-r3",
+          "seo-jian-study-library-context-r3",
+          "seo-jian-video-call-campus-street-context-r2",
+          "seo-jian-video-call-library-context-r2",
+          "seo-jian-video-call-walk-home-context-r2",
+          "seo-jian-walk-campus-street-context-r3"
+        ]
+      }
+    }
+  ],
+  "notes": [
+    "Old immutable revision files are preserved; active pointers now select the new quest revisions.",
+    "Bundles depend on Task 1 support for writerRegister v3 and split-frame-r5-v13.",
+    "No fixed dialogue examples were added to persona, profile, or bundle serving contracts."
+  ]
+}

@@ -26,6 +26,7 @@ def test_parses_the_authored_v1_frame() -> None:
     assert frame.revision == REVISION
     assert frame.source_digest == "digest"
     assert frame.assessment.reason_semantics == ""
+    assert frame.writer.current_response_priority is None
     # Frames authored before context.characterContext existed render the persona /
     # relationship-context labels from the built-in default, byte-identical to the
     # wording that used to be hardcoded in modular_frames.py.
@@ -183,6 +184,18 @@ def test_prompt_frame_v2_requires_opening_turn_block() -> None:
     frame = parse_prompt_frame(REVISION, payload, "digest")
     assert frame.schema_version == "prompt-frame-v2"
     assert frame.writer.opening_turn_block == _OPENING_TURN_BLOCK
+    assert frame.writer.current_response_priority is None
+
+
+def test_prompt_frame_v2_accepts_an_optional_current_response_priority() -> None:
+    payload = _schema_v2_payload(opening_turn_block=_OPENING_TURN_BLOCK)
+    payload["writer"]["currentResponsePriority"] = "[CURRENT_RESPONSE_PRIORITY]\n현재 응답 우선순위"
+
+    frame = parse_prompt_frame(REVISION, payload, "digest")
+
+    assert frame.writer.current_response_priority == (
+        "[CURRENT_RESPONSE_PRIORITY]\n현재 응답 우선순위"
+    )
 
 
 def test_prompt_frame_v2_opening_turn_block_requires_character_name() -> None:

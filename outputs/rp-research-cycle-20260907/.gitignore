@@ -1,0 +1,5 @@
+# Keep raw evidence locally; preserve lossless compressed copies for versioning.
+*.json
+*.jsonl
+*.log
+__pycache__/

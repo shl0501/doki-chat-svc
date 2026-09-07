@@ -34,8 +34,11 @@ from relationship_quest_chat.adapters.content.file_source import FileContentSour
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
 from relationship_quest_chat.application.pipeline import PipelineFactory
 from relationship_quest_chat.domain.content.resolvers import (
+    resolve_persona_v5,
     resolve_quest_chapter,
+    resolve_relationship_profile,
 )
+from relationship_quest_chat.domain.prompting.frame import render_field
 from relationship_quest_chat.ports.author import RoleClients
 from tests.chapter_unlock import seed_chapter_unlock
 from tests.content_contracts import (
@@ -578,15 +581,15 @@ def test_ch1_low_readiness_defers() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Task W2 — writer r5-v2 register + POC placeholder user profile name, proven
+# Writer v3 register + POC placeholder user profile name, proven
 # through the REAL `PipelineFactory`/`SplitPromptCompiler` wiring (not just the
-# compiler unit tests in test_writer_spoken_register_v2.py): every dialogue/final
-# call the POC pipeline actually sends to the provider carries the spoken-register
-# norm, the r5-v2 prompt version, and the "차성우" partner-name block.
+# compiler unit tests): every dialogue/final call the POC pipeline actually sends
+# to the provider carries the actor-identity contract, current relationship
+# profile's authored speech-level block, prompt version, and "차성우" partner name.
 # ---------------------------------------------------------------------------
 
 
-def test_poc_dialogue_and_final_prompts_use_writer_register_v2_with_poc_display_name() -> None:
+def test_poc_dialogue_and_final_prompts_use_writer_register_v3_with_poc_display_name() -> None:
     factory, clients = _factory(
         dialogue_payloads=_ch1_pass_dialogue_payloads(),
         assess_payloads=_ch1_pass_assess_payloads(),
@@ -600,11 +603,23 @@ def test_poc_dialogue_and_final_prompts_use_writer_register_v2_with_poc_display_
     dialogue_request = clients.dialogue.requests[0]
     dialogue_wire = "\n".join(_message_texts(dialogue_request))
     assert "차성우" in dialogue_wire
-    assert "호명" in dialogue_wire
+    assert "[ACTOR_IDENTITY]" in dialogue_wire
     source = FileContentSource(REPO / "data")
     content = resolve_quest_chapter(
         source, _RUNTIME_QUEST, _HAN_CH1
     )
+    persona = resolve_persona_v5(source, _RUNTIME_QUEST.persona_revision)
+    profile = resolve_relationship_profile(source, content.binding.profile_revision)
+    speech_level = profile.speech_level.value
+    speech_level_marker = f"[ACTIVE_SPEECH_LEVEL: {speech_level}]"
+    speech_level_instruction = render_field(
+        content.prompt_frame.context.character_context.speech_level_block(speech_level),
+        character_name=persona.display_name,
+        addressee_stance=profile.addressee_stance,
+    )
+    assert content.prompt_bundle.writer_register == "v3"
+    assert speech_level_marker in dialogue_wire
+    assert speech_level_instruction in dialogue_wire
     assert (
         dict(dialogue_request.metadata)["promptVersion"]
         == content.prompt_bundle.dialogue.prompt_version
@@ -613,7 +628,9 @@ def test_poc_dialogue_and_final_prompts_use_writer_register_v2_with_poc_display_
     final_request = clients.final.requests[0]
     final_wire = "\n".join(_message_texts(final_request))
     assert "차성우" in final_wire
-    assert "호명" in final_wire
+    assert "[ACTOR_IDENTITY]" in final_wire
+    assert speech_level_marker in final_wire
+    assert speech_level_instruction in final_wire
     assert (
         dict(final_request.metadata)["promptVersion"]
         == content.prompt_bundle.final_dialogue.prompt_version

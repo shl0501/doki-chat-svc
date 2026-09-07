@@ -1,0 +1,25 @@
+{
+  "calls": 25,
+  "concurrency": 3,
+  "corpusId": "natural-dialogue-v1",
+  "corpusPath": "/Users/johnhuh619/projects/relationship-quest-chat/.worktrees/rp-natural-dialogue/data/evaluation/natural-dialogue-v1/cases.json",
+  "corpusSha256": "f093dc572cf082d585a2a827acfa208374604193ee91170b3b32dac16440034b",
+  "dataDir": "/Users/johnhuh619/projects/relationship-quest-chat/.worktrees/rp-natural-dialogue/data",
+  "database": false,
+  "estimatedInputTokens": {
+    "max": 2979,
+    "min": 2021
+  },
+  "experimentSchemaVersion": "compact-actor-ablation-request-v1",
+  "mode": "dry-run",
+  "promptCharacters": {
+    "max": 5629,
+    "min": 3819
+  },
+  "providerCalls": false,
+  "requestFileSha256": "f5601f7aff738e33727db2425d5b2b2f2d725340e47575d0b778a1ecdb7fca75",
+  "schemaVersion": "natural-dialogue-evaluation-plan-v1",
+  "servingApproved": false,
+  "tracing": false,
+  "tts": false
+}

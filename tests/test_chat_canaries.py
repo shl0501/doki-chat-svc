@@ -473,6 +473,9 @@ def test_provider_canary_fixture_rejects_inexact_selected_session_path(
 
 
 def test_provider_canary_offline_path_constructs_both_real_workers(monkeypatch) -> None:
+    from relationship_quest_chat.adapters.content.compiled_repository import (
+        CompiledContentRepository,
+    )
     from relationship_quest_chat.adapters.llm import role_clients as role_clients_module
     from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
     from relationship_quest_chat.adapters.storage.in_memory import InMemoryChapterRunRepository
@@ -481,6 +484,9 @@ def test_provider_canary_offline_path_constructs_both_real_workers(monkeypatch) 
     from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
     from relationship_quest_chat.assessment_worker.loop import AssessmentWorker
     from relationship_quest_chat.chat_generation_worker.loop import GenerationWorker
+    from relationship_quest_chat.content_cli.compiler import AggregateCompiler
+    from relationship_quest_chat.content_cli.loader import load_data_tree
+    from relationship_quest_chat.domain.content.aggregates import GenerationModelConfigSelection
     from relationship_quest_chat.domain.relationship.models import RelationshipState
     from tests.test_split_run_repository_contract import _new_run
 
@@ -502,12 +508,17 @@ def test_provider_canary_offline_path_constructs_both_real_workers(monkeypatch) 
     monkeypatch.setattr(AssessmentWorker, "__init__", assessment_init)
 
     repository = InMemoryChapterRunRepository()
+    data_dir = Path(__file__).parents[1] / "data"
+    compiled = AggregateCompiler(data_dir).compile(
+        load_data_tree(data_dir), GenerationModelConfigSelection.defaults()
+    )
     new_run = _new_run(
         "run_1",
         user_id="user_run_1",
         character_uid=CHARACTER,
         chapter_uid=CHAPTER,
         meeting_context="ARRANGED_INTRODUCTION",
+        content_repository=CompiledContentRepository(compiled),
     )
     chapter = new_run.content.chapter
     snapshot = ChapterRuntime().start(

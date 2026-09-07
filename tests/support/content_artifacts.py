@@ -172,6 +172,11 @@ def materialize_repository_contract_content(root: Path) -> Path:
     shutil.copytree(DATA, data_dir)
     manifest_path = data_dir / "pointers" / "content-pointers-v1.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["pointers"] = [
+        pointer
+        for pointer in manifest["pointers"]
+        if pointer["kind"] != "quest" or pointer["state"] != "ACTIVE"
+    ]
 
     for source_revision, fixture_revision, character_uid, chapter_uids in (
         _REPOSITORY_CONTRACT_QUESTS

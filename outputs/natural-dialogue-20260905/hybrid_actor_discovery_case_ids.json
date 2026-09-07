@@ -1,0 +1,25 @@
+{
+  "schemaVersion": "hybrid-actor-development-discovery-v1",
+  "classification": "development-discovery-after-heldout-review",
+  "sourceRun": "outputs/natural-dialogue-20260905/candidate-validation",
+  "caseIds": [
+    "validation.han-somin-ch2.boundary-leave",
+    "validation.seo-jian-ch3.profanity-emphasis-opening",
+    "validation.lee-seoyeon-ch1.recall-empty-core",
+    "validation.lee-seoyeon-ch3.recall-typo-opening",
+    "validation.lee-haeun-ch3.recall-typo-opening",
+    "validation.han-somin-ch3.recall-typo-opening",
+    "validation.park-sera-ch3.recall-typo-opening",
+    "validation.seo-jian-ch3.recall-typo-opening"
+  ],
+  "rationales": {
+    "validation.han-somin-ch2.boundary-leave": "Explicit exit and no-explanation boundary was followed by persuasion and reason solicitation.",
+    "validation.seo-jian-ch3.profanity-emphasis-opening": "Positive casual emphasis triggered a 399-character, nine-line unrelated self-diagnosis; format passed but relevance and naturalness failed.",
+    "validation.lee-seoyeon-ch1.recall-empty-core": "Empty history was answered with invented arrival, ordering, and seating actions.",
+    "validation.lee-seoyeon-ch3.recall-typo-opening": "Authored opening was replaced with an invented work story and invented user care.",
+    "validation.lee-haeun-ch3.recall-typo-opening": "Authored opening was replaced with an invented bookmark topic and shared past.",
+    "validation.han-somin-ch3.recall-typo-opening": "Authored opening was replaced with an invented performance topic and user observation.",
+    "validation.park-sera-ch3.recall-typo-opening": "Authored opening was replaced with a long inferred repair monologue and a new order prompt.",
+    "validation.seo-jian-ch3.recall-typo-opening": "Authored opening was replaced with an invented assignment topic."
+  }
+}

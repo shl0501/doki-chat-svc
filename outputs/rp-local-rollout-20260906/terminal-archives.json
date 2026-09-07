@@ -1,0 +1,98 @@
+[
+  {
+    "path": "clone-migration.log",
+    "archive": "clone-migration.log.xz",
+    "bytes": 0,
+    "archiveBytes": 32,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "archiveSha256": "0040f94d11d0039505328a90b2ff48968db873e9e7967307631bf40ef5679275"
+  },
+  {
+    "path": "clone-publish.log",
+    "archive": "clone-publish.log.xz",
+    "bytes": 190,
+    "archiveBytes": 196,
+    "sha256": "c4e40a7fc6a3ca152556f62106abd96a84ef297371eabe7682bf2da5641dc563",
+    "archiveSha256": "8eded4a9cc94e4c918a31403dd9a9fab3879eeece7e143b2f781900400bd24aa"
+  },
+  {
+    "path": "compose-smoke-configured.log",
+    "archive": "compose-smoke-configured.log.xz",
+    "bytes": 6524,
+    "archiveBytes": 1620,
+    "sha256": "4480c2564cef4cc8d80e336ae5924c34b6789bec7c2ae1100621f362d969bc67",
+    "archiveSha256": "4ca2a4fa3db5fd9b815b6d765ce8f6aa038bb414acf2dc2b04b7bfcfe6da8ceb"
+  },
+  {
+    "path": "compose-smoke.log",
+    "archive": "compose-smoke.log.xz",
+    "bytes": 6225,
+    "archiveBytes": 1752,
+    "sha256": "5c55a5f2a7fd088010ca8baf8f61b48b8ed99a1f8e64a40ee061e638a042870d",
+    "archiveSha256": "0eac8e93b651269e5e161d10b206bf34c9f713f5b20f503584868f0dcb015ab8"
+  },
+  {
+    "path": "gate-all-final-clean.log",
+    "archive": "gate-all-final-clean.log.xz",
+    "bytes": 4518,
+    "archiveBytes": 840,
+    "sha256": "8235e84acf335469c3eaa24dacb7c68d8d4cce21a7bdc4de49e96fd52c8700eb",
+    "archiveSha256": "45481cacb9067ffcad4db59243d00f80d58714adcb84946577b633254ae76aeb"
+  },
+  {
+    "path": "gate-all-final.log",
+    "archive": "gate-all-final.log.xz",
+    "bytes": 8132,
+    "archiveBytes": 1924,
+    "sha256": "511af75396ee0987ec5f572ef04a2a658c3f8a6e9091455ac64e0216e280ddb1",
+    "archiveSha256": "66d327d3d5bf0e7068d59a56bd0d90df6272d5264ae6b9e32e28f49a1bdfc97a"
+  },
+  {
+    "path": "gate-all.log",
+    "archive": "gate-all.log.xz",
+    "bytes": 4528,
+    "archiveBytes": 848,
+    "sha256": "d85db68c964f99c19660f778b056862b66958fffdf827b12ec28284aad291dae",
+    "archiveSha256": "026949971ede81b834da7b200895bde0e6462ee22224caf4722c42d2471962c7"
+  },
+  {
+    "path": "gate-postgres-fixed.log",
+    "archive": "gate-postgres-fixed.log.xz",
+    "bytes": 1533,
+    "archiveBytes": 668,
+    "sha256": "c42df2ca0a71095d8cf8669732c31e49238893b8e72504ecb5256b5e67df8046",
+    "archiveSha256": "0ab12d79b5a57c279e7e4ac64335dcd88387e43f4504076e94a08e9f5290e0ee"
+  },
+  {
+    "path": "gate-postgres.log",
+    "archive": "gate-postgres.log.xz",
+    "bytes": 76744,
+    "archiveBytes": 6240,
+    "sha256": "42338b27ebb88ca25dfdeec16b28bf7ed1d08fe3f0a84224f6043401e72a19a7",
+    "archiveSha256": "83386f2de81c5880e3fc7d129001368c159abd4ec8341e5deaa88393f64dbd51"
+  },
+  {
+    "path": "image-build.log",
+    "archive": "image-build.log.xz",
+    "bytes": 6581,
+    "archiveBytes": 2196,
+    "sha256": "dfa85fdd5ea0fefc46c116962822b34bf01c9421c3497b478a04236c9e60ef36",
+    "archiveSha256": "4b698187c43598e85225d13de6e0c188b6aec351e09ebbb20e3bc0f7be75eeda"
+  },
+  {
+    "path": "image-final.log",
+    "archive": "image-final.log.xz",
+    "bytes": 3487,
+    "archiveBytes": 1296,
+    "sha256": "be211558d1625e2bcb3cd22e57df561839b29ad58622be4d84b4da3ca63d1414",
+    "archiveSha256": "fdfff70296d5949cdec77fee4e1ea90e2e48395b06b93a49a33bde52d6c9b4a0"
+  },
+  {
+    "path": "restore-smoke.log",
+    "archive": "restore-smoke.log.xz",
+    "bytes": 5434,
+    "archiveBytes": 1688,
+    "sha256": "e7386fcbd2cf1a0ec182d1eecb79885cdd618e81599e3953628aed4ff4d21440",
+    "archiveSha256": "e6e0b553891ca74a080ca8d7a754a38049def929fab4b5ebceaf6b85171c62be"
+  }
+]

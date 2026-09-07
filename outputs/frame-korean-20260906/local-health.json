@@ -1,0 +1,17 @@
+[
+  {
+    "container": "dokilabs-clean-chat-api-1",
+    "image": "relationship-quest-chat:rp-4b49761",
+    "health": "healthy"
+  },
+  {
+    "container": "dokilabs-clean-chat-worker-1",
+    "image": "relationship-quest-chat:rp-4b49761",
+    "health": "healthy"
+  },
+  {
+    "container": "dokilabs-clean-chat-terminal-delivery-worker-1",
+    "image": "relationship-quest-chat:rp-4b49761",
+    "health": "healthy"
+  }
+]

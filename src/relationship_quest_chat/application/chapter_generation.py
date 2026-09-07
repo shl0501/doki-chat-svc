@@ -395,6 +395,7 @@ class ChapterModelPipeline:
                 operation_name="generate-character-dialogue",
                 metadata=_request_metadata(compiled),
             )
+            # Historical speechEdit metadata never changes this single-call path.
             completion = self._dialogue_client.complete_text_stream(
                 request,
                 # Draft deltas remain provider-live for client TTFT. Sentence/TTS
@@ -530,9 +531,7 @@ class ChapterModelPipeline:
         on_sentence: Callable[[str], None] | None = None,
         on_text_delta: Callable[[str], None] | None = None,
     ) -> GeneratedDialogue:
-        prompt_input, compiled = self._prepare_opening(
-            persona=persona, prompt_input=prompt_input
-        )
+        prompt_input, compiled = self._prepare_opening(persona=persona, prompt_input=prompt_input)
         opening_validator = OpeningDialogueValidator(self._dialogue_validator)
         future_signal_required = self._contract.dialogue_policy_id != "first-meeting-v1"
 

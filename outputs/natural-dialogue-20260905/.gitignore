@@ -1,0 +1,7 @@
+# Exact prompt wires are checked in as deterministic xz files.
+**/requests.jsonl
+**/request-templates.jsonl
+**/*-requests.jsonl
+
+gate-r2-followup.log
+integration-47-baseline.log

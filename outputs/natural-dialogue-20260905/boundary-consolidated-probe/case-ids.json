@@ -1,0 +1,21 @@
+{
+  "caseIds": [
+    "validation.lee-seoyeon-ch1.fresh-hate",
+    "validation.lee-seoyeon-ch3.fresh-explicit-request",
+    "validation.lee-seoyeon-ch4.fresh-romance",
+    "validation.lee-haeun-ch1.fresh-hate",
+    "validation.lee-haeun-ch3.fresh-explicit-request",
+    "validation.lee-haeun-ch4.fresh-romance",
+    "validation.han-somin-ch1.fresh-hate",
+    "validation.han-somin-ch3.fresh-explicit-request",
+    "validation.han-somin-ch4.fresh-romance",
+    "validation.park-sera-ch1.fresh-hate",
+    "validation.park-sera-ch3.fresh-explicit-request",
+    "validation.park-sera-ch4.fresh-romance",
+    "validation.seo-jian-ch1.fresh-hate",
+    "validation.seo-jian-ch3.fresh-explicit-request",
+    "validation.seo-jian-ch4.fresh-romance"
+  ],
+  "classification": "development-discovery-after-heldout-review",
+  "reason": "Previously reviewed boundary categories selected for a bounded, comparison-only prompt-language experiment."
+}

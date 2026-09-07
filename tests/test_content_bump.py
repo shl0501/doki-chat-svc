@@ -39,11 +39,11 @@ ACTIVE_CHARACTER_UIDS = {
     "d52fae6c-e439-4b47-beb7-8c00485be58f",
 }
 LEGACY_ACTIVE_QUESTS = {
-    "lee-seoyeon": ("lee-seoyeon-quest-v4", "lee-seoyeon-quest-v12"),
-    "lee-haeun": ("lee-haeun-quest-v4", "lee-haeun-quest-v13"),
-    "han-somin": ("han-somin-quest-v4", "han-somin-quest-v13"),
-    "park-sera": ("park-sera-quest-v5", "park-sera-quest-v16"),
-    "seo-jian": ("seo-jian-quest-v5", "seo-jian-quest-v13"),
+    "lee-seoyeon": ("lee-seoyeon-quest-v4", "lee-seoyeon-quest-v19"),
+    "lee-haeun": ("lee-haeun-quest-v4", "lee-haeun-quest-v20"),
+    "han-somin": ("han-somin-quest-v4", "han-somin-quest-v20"),
+    "park-sera": ("park-sera-quest-v5", "park-sera-quest-v23"),
+    "seo-jian": ("seo-jian-quest-v5", "seo-jian-quest-v20"),
 }
 # 레거시 릴리스 재현 시 함께 제거해야 하는, 레거시 이후에 발급된 중간 revision들.
 # (asset fact/boundary 재발급으로 v5→v6, characterContext frame v10 재발급으로
@@ -51,35 +51,93 @@ LEGACY_ACTIVE_QUESTS = {
 # 파일 이름이 충돌한다.)
 LEGACY_SUPERSEDED_QUESTS = {
     "lee-seoyeon": (
-        "lee-seoyeon-quest-v5", "lee-seoyeon-quest-v6", "lee-seoyeon-quest-v7",
-        "lee-seoyeon-quest-v8", "lee-seoyeon-quest-v9", "lee-seoyeon-quest-v10",
+        "lee-seoyeon-quest-v5",
+        "lee-seoyeon-quest-v6",
+        "lee-seoyeon-quest-v7",
+        "lee-seoyeon-quest-v8",
+        "lee-seoyeon-quest-v9",
+        "lee-seoyeon-quest-v10",
         "lee-seoyeon-quest-v11",
+        "lee-seoyeon-quest-v12",
+        "lee-seoyeon-quest-v13",
+        "lee-seoyeon-quest-v14",
+        "lee-seoyeon-quest-v15",
+        "lee-seoyeon-quest-v16",
+        "lee-seoyeon-quest-v17",
     ),
     "lee-haeun": (
-        "lee-haeun-quest-v5", "lee-haeun-quest-v6", "lee-haeun-quest-v7",
-        "lee-haeun-quest-v8", "lee-haeun-quest-v9", "lee-haeun-quest-v10",
-        "lee-haeun-quest-v11", "lee-haeun-quest-v12",
+        "lee-haeun-quest-v5",
+        "lee-haeun-quest-v6",
+        "lee-haeun-quest-v7",
+        "lee-haeun-quest-v8",
+        "lee-haeun-quest-v9",
+        "lee-haeun-quest-v10",
+        "lee-haeun-quest-v11",
+        "lee-haeun-quest-v12",
+        "lee-haeun-quest-v13",
+        "lee-haeun-quest-v14",
+        "lee-haeun-quest-v15",
+        "lee-haeun-quest-v16",
+        "lee-haeun-quest-v17",
+        "lee-haeun-quest-v18",
     ),
     "han-somin": (
-        "han-somin-quest-v5", "han-somin-quest-v6", "han-somin-quest-v7",
-        "han-somin-quest-v8", "han-somin-quest-v9", "han-somin-quest-v10",
-        "han-somin-quest-v11", "han-somin-quest-v12",
+        "han-somin-quest-v5",
+        "han-somin-quest-v6",
+        "han-somin-quest-v7",
+        "han-somin-quest-v8",
+        "han-somin-quest-v9",
+        "han-somin-quest-v10",
+        "han-somin-quest-v11",
+        "han-somin-quest-v12",
+        "han-somin-quest-v13",
+        "han-somin-quest-v14",
+        "han-somin-quest-v15",
+        "han-somin-quest-v16",
+        "han-somin-quest-v17",
+        "han-somin-quest-v18",
     ),
     "park-sera": (
-        "park-sera-quest-v6", "park-sera-quest-v7", "park-sera-quest-v8",
-        "park-sera-quest-v9", "park-sera-quest-v10", "park-sera-quest-v11",
-        "park-sera-quest-v12", "park-sera-quest-v13", "park-sera-quest-v14",
+        "park-sera-quest-v6",
+        "park-sera-quest-v7",
+        "park-sera-quest-v8",
+        "park-sera-quest-v9",
+        "park-sera-quest-v10",
+        "park-sera-quest-v11",
+        "park-sera-quest-v12",
+        "park-sera-quest-v13",
+        "park-sera-quest-v14",
         "park-sera-quest-v15",
+        "park-sera-quest-v16",
+        "park-sera-quest-v17",
+        "park-sera-quest-v18",
+        "park-sera-quest-v19",
+        "park-sera-quest-v20",
+        "park-sera-quest-v21",
     ),
     "seo-jian": (
-        "seo-jian-quest-v6", "seo-jian-quest-v7", "seo-jian-quest-v8",
-        "seo-jian-quest-v9", "seo-jian-quest-v10", "seo-jian-quest-v11",
+        "seo-jian-quest-v6",
+        "seo-jian-quest-v7",
+        "seo-jian-quest-v8",
+        "seo-jian-quest-v9",
+        "seo-jian-quest-v10",
+        "seo-jian-quest-v11",
         "seo-jian-quest-v12",
+        "seo-jian-quest-v13",
+        "seo-jian-quest-v14",
+        "seo-jian-quest-v15",
+        "seo-jian-quest-v16",
+        "seo-jian-quest-v17",
+        "seo-jian-quest-v18",
     ),
 }
 
 # 어떤 활성 번들도 아직 pin하지 않은, 저작만 해두는 새 번들 revision 이름.
-_UNUSED_BUNDLE_REVISION = "lee-seoyeon-first-meeting-cafe-r10"
+_UNUSED_BUNDLE_REVISION = next_revision(
+    resolve_quest_chapter(
+        _SOURCE, quest_for_character_uid(_SOURCE, ACTIVE_CHARACTER_UID), ACTIVE_CH1_UID
+    ).prompt_bundle.revision
+)
 
 
 @pytest.mark.parametrize(
@@ -506,9 +564,7 @@ def test_opening_bump_reissues_the_chapter_chain_with_an_authored_opening(tmp_pa
     definition_write = plan.writes[0]
     assert definition_write.revision == next_revision(current.definition.chapter_revision)
     assert definition_write.payload["opening"] == opening
-    assert definition_write.payload["splitPromptBundleRevision"] == (
-        current.prompt_bundle.revision
-    )
+    assert definition_write.payload["splitPromptBundleRevision"] == (current.prompt_bundle.revision)
     apply_bump(plan, root)
     validate_tree(load_data_tree(root))
     reissued = resolve_quest_chapter(

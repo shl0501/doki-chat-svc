@@ -11,34 +11,79 @@ from relationship_quest_chat.domain.chapter.template_assets import parse_chapter
 REPO = Path(__file__).resolve().parents[1]
 _UNUSED_DIGEST = "0" * 64
 
-# 출하되는 chapter asset 전량의 `chapterId -> chapterAssetId` 매트릭스. 개수만 세면
-# 파일을 지우고 다른 파일을 추가해도 통과하므로, 어떤 자산이 어떤 챕터를 소유하는지를
-# 명시한다. legacy 9개(공용 3 + 문해원 3 + 왕다경 3)와 PDF 정본 5인의 15개로 24개다.
-SHIPPED_CHAPTER_ASSETS: dict[str, str] = {
-    "FIRST_DATE_MUSICAL": "first-date-musical-context-v1",
-    "FIRST_MEETING_CAFE": "first-meeting-cafe-context-v2",
-    "SOME_DATE_YAJANG": "some-date-yajang-context-v1",
-    "MOON_FIRST_DATE_MUSICAL": "moon-first-date-musical-context-v2",
-    "MOON_FIRST_MEETING_CAFE": "moon-first-meeting-cafe-context-v2",
-    "MOON_SOME_DATE_YAJANG": "moon-some-date-yajang-context-v2",
-    "WANG_FIRST_DATE_PHOTO_BOOTH": "wang-first-date-photo-booth-context-r3",
-    "WANG_FIRST_MEETING_NIGHT_STORE": "wang-first-meeting-night-store-context-r3",
-    "WANG_SOME_DATE_POJANG": "wang-some-date-pojang-context-r3",
-    "LEE_SEOYEON_FIRST_MEETING_CAFE": "lee-seoyeon-first-meeting-cafe-context-r2",
-    "LEE_SEOYEON_FIRST_DATE_EXHIBITION": "lee-seoyeon-first-date-exhibition-context-r2",
-    "LEE_SEOYEON_SOME_DATE_YAJANG": "lee-seoyeon-some-date-yajang-context-r2",
-    "LEE_HAEUN_REUNION_CAFE": "lee-haeun-reunion-cafe-context-r2",
-    "LEE_HAEUN_DATE_BOOKSTORE": "lee-haeun-date-bookstore-context-r2",
-    "LEE_HAEUN_DATE_HOME": "lee-haeun-date-home-context-r2",
-    "HAN_SOMIN_FIRST_MEETING_CAFE": "han-somin-first-meeting-cafe-context-r2",
-    "HAN_SOMIN_DATE_PARK": "han-somin-date-park-context-r2",
-    "HAN_SOMIN_DATE_REHEARSAL_ROOM": "han-somin-date-rehearsal-room-context-r2",
-    "PARK_SERA_FIRST_MEETING_CLUB": "park-sera-first-meeting-club-context-r4",
-    "PARK_SERA_DATE_HOTEL_CAFE": "park-sera-date-hotel-cafe-context-r4",
-    "PARK_SERA_DATE_HOTEL_LOUNGE": "park-sera-date-hotel-lounge-context-r4",
-    "SEO_JIAN_STUDY_LIBRARY": "seo-jian-study-library-context-r2",
-    "SEO_JIAN_WALK_CAMPUS_STREET": "seo-jian-walk-campus-street-context-r2",
-    "SEO_JIAN_DATE_WALK_HOME": "seo-jian-date-walk-home-context-r2",
+# 출하되는 chapter asset 전량의 `chapterId -> chapterAssetId들` 매트릭스. 활성
+# 자산을 새 revision으로 올릴 때도 불변인 이전 파일을 보존하므로 한 chapterId에
+# 여러 revision이 존재할 수 있다. definition의 명시적 revision 참조가 실제 선택자다.
+SHIPPED_CHAPTER_ASSETS: dict[str, tuple[str, ...]] = {
+    "FIRST_DATE_MUSICAL": ("first-date-musical-context-v1",),
+    "FIRST_MEETING_CAFE": ("first-meeting-cafe-context-v2",),
+    "SOME_DATE_YAJANG": ("some-date-yajang-context-v1",),
+    "MOON_FIRST_DATE_MUSICAL": ("moon-first-date-musical-context-v2",),
+    "MOON_FIRST_MEETING_CAFE": ("moon-first-meeting-cafe-context-v2",),
+    "MOON_SOME_DATE_YAJANG": ("moon-some-date-yajang-context-v2",),
+    "WANG_FIRST_DATE_PHOTO_BOOTH": ("wang-first-date-photo-booth-context-r3",),
+    "WANG_FIRST_MEETING_NIGHT_STORE": ("wang-first-meeting-night-store-context-r3",),
+    "WANG_SOME_DATE_POJANG": ("wang-some-date-pojang-context-r3",),
+    "LEE_SEOYEON_FIRST_MEETING_CAFE": (
+        "lee-seoyeon-first-meeting-cafe-context-r2",
+        "lee-seoyeon-first-meeting-cafe-context-r3",
+    ),
+    "LEE_SEOYEON_FIRST_DATE_EXHIBITION": (
+        "lee-seoyeon-first-date-exhibition-context-r2",
+        "lee-seoyeon-first-date-exhibition-context-r3",
+    ),
+    "LEE_SEOYEON_SOME_DATE_YAJANG": (
+        "lee-seoyeon-some-date-yajang-context-r2",
+        "lee-seoyeon-some-date-yajang-context-r3",
+    ),
+    "LEE_HAEUN_REUNION_CAFE": (
+        "lee-haeun-reunion-cafe-context-r2",
+        "lee-haeun-reunion-cafe-context-r3",
+    ),
+    "LEE_HAEUN_DATE_BOOKSTORE": (
+        "lee-haeun-date-bookstore-context-r2",
+        "lee-haeun-date-bookstore-context-r3",
+    ),
+    "LEE_HAEUN_DATE_HOME": (
+        "lee-haeun-date-home-context-r2",
+        "lee-haeun-date-home-context-r3",
+    ),
+    "HAN_SOMIN_FIRST_MEETING_CAFE": (
+        "han-somin-first-meeting-cafe-context-r2",
+        "han-somin-first-meeting-cafe-context-r3",
+    ),
+    "HAN_SOMIN_DATE_PARK": (
+        "han-somin-date-park-context-r2",
+        "han-somin-date-park-context-r3",
+    ),
+    "HAN_SOMIN_DATE_REHEARSAL_ROOM": (
+        "han-somin-date-rehearsal-room-context-r2",
+        "han-somin-date-rehearsal-room-context-r3",
+    ),
+    "PARK_SERA_FIRST_MEETING_CLUB": (
+        "park-sera-first-meeting-club-context-r4",
+        "park-sera-first-meeting-club-context-r5",
+    ),
+    "PARK_SERA_DATE_HOTEL_CAFE": (
+        "park-sera-date-hotel-cafe-context-r4",
+        "park-sera-date-hotel-cafe-context-r5",
+    ),
+    "PARK_SERA_DATE_HOTEL_LOUNGE": (
+        "park-sera-date-hotel-lounge-context-r4",
+        "park-sera-date-hotel-lounge-context-r5",
+    ),
+    "SEO_JIAN_STUDY_LIBRARY": (
+        "seo-jian-study-library-context-r2",
+        "seo-jian-study-library-context-r3",
+    ),
+    "SEO_JIAN_WALK_CAMPUS_STREET": (
+        "seo-jian-walk-campus-street-context-r2",
+        "seo-jian-walk-campus-street-context-r3",
+    ),
+    "SEO_JIAN_DATE_WALK_HOME": (
+        "seo-jian-date-walk-home-context-r2",
+        "seo-jian-date-walk-home-context-r3",
+    ),
 }
 
 # FREE_CHAT 챕터는 배경마다 자산이 하나씩이라 한 chapterId를 여러 파일이 나눠 갖는다 —
@@ -47,28 +92,43 @@ SHIPPED_CHAPTER_ASSETS: dict[str, str] = {
 SHIPPED_FREE_CHAT_BACKGROUND_ASSETS: dict[str, tuple[str, ...]] = {
     "LEE_SEOYEON_VIDEO_CALL": (
         "lee-seoyeon-video-call-cafe-context-r1",
+        "lee-seoyeon-video-call-cafe-context-r2",
         "lee-seoyeon-video-call-exhibition-context-r1",
+        "lee-seoyeon-video-call-exhibition-context-r2",
         "lee-seoyeon-video-call-yajang-context-r1",
+        "lee-seoyeon-video-call-yajang-context-r2",
     ),
     "LEE_HAEUN_VIDEO_CALL": (
         "lee-haeun-video-call-bookstore-context-r1",
+        "lee-haeun-video-call-bookstore-context-r2",
         "lee-haeun-video-call-cafe-context-r1",
+        "lee-haeun-video-call-cafe-context-r2",
         "lee-haeun-video-call-home-context-r1",
+        "lee-haeun-video-call-home-context-r2",
     ),
     "HAN_SOMIN_VIDEO_CALL": (
         "han-somin-video-call-cafe-context-r1",
+        "han-somin-video-call-cafe-context-r2",
         "han-somin-video-call-park-context-r1",
+        "han-somin-video-call-park-context-r2",
         "han-somin-video-call-rehearsal-room-context-r1",
+        "han-somin-video-call-rehearsal-room-context-r2",
     ),
     "PARK_SERA_VIDEO_CALL": (
         "park-sera-video-call-club-context-r1",
+        "park-sera-video-call-club-context-r2",
         "park-sera-video-call-hotel-cafe-context-r1",
+        "park-sera-video-call-hotel-cafe-context-r2",
         "park-sera-video-call-hotel-lounge-context-r1",
+        "park-sera-video-call-hotel-lounge-context-r2",
     ),
     "SEO_JIAN_VIDEO_CALL": (
         "seo-jian-video-call-campus-street-context-r1",
+        "seo-jian-video-call-campus-street-context-r2",
         "seo-jian-video-call-library-context-r1",
+        "seo-jian-video-call-library-context-r2",
         "seo-jian-video-call-walk-home-context-r1",
+        "seo-jian-video-call-walk-home-context-r2",
     ),
 }
 
@@ -182,8 +242,9 @@ def test_parse_chapter_assets_matches_the_file_loader_for_every_shipped_asset() 
 
     paths = sorted((REPO / "data" / "chapters").glob("*.json"))
     background_count = sum(len(item) for item in SHIPPED_FREE_CHAT_BACKGROUND_ASSETS.values())
-    assert len(paths) == len(SHIPPED_CHAPTER_ASSETS) + background_count == 39
-    seen: dict[str, str] = {}
+    asset_count = sum(len(item) for item in SHIPPED_CHAPTER_ASSETS.values())
+    assert len(paths) == asset_count + background_count == 69
+    seen: dict[str, tuple[str, ...]] = {}
     backgrounds: dict[str, tuple[str, ...]] = {}
     for path in paths:
         payload = json.loads(path.read_text(encoding="utf-8"))
@@ -194,15 +255,20 @@ def test_parse_chapter_assets_matches_the_file_loader_for_every_shipped_asset() 
                 payload["chapterAssetId"],
             )
             continue
-        assert parsed == load_chapter_assets(chapter_id)
-        # chapterId는 배경이 없는 자산 파일 사이에서 유일하다 — 로더가 chapterId로
-        # 매칭하므로 중복이 생기면 조용히 다른 자산이 선택될 수 있다.
-        assert chapter_id not in seen, chapter_id
-        seen[chapter_id] = payload["chapterAssetId"]
+        expected = SHIPPED_CHAPTER_ASSETS[chapter_id]
+        if len(expected) == 1:
+            assert parsed == load_chapter_assets(chapter_id)
+        seen[chapter_id] = seen.get(chapter_id, ()) + (payload["chapterAssetId"],)
     assert seen == SHIPPED_CHAPTER_ASSETS
     assert backgrounds == SHIPPED_FREE_CHAT_BACKGROUND_ASSETS
-    # 배경 자산은 chapterId로 고를 수 없다 — 로더가 조용히 하나를 집는 대신 멈춘다.
-    for chapter_id in SHIPPED_FREE_CHAT_BACKGROUND_ASSETS:
+    # 여러 revision 또는 배경을 가진 자산은 chapterId만으로 고를 수 없다 — 로더가
+    # 조용히 하나를 집는 대신 멈춘다.
+    ambiguous_chapter_ids = {
+        chapter_id
+        for chapter_id, revisions in SHIPPED_CHAPTER_ASSETS.items()
+        if len(revisions) > 1
+    } | set(SHIPPED_FREE_CHAT_BACKGROUND_ASSETS)
+    for chapter_id in ambiguous_chapter_ids:
         with pytest.raises(ValueError, match="multiple chapter asset files found"):
             load_chapter_assets(chapter_id)
 

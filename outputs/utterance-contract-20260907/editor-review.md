@@ -1,0 +1,29 @@
+# Independent editor review — 43 baseline-draft edits
+
+**Recommendation: the two-stage approach has demonstrated a substantial length benefit, but the current editor is not ready for production integration unchanged.** It introduces register, meaning, and Korean-language errors into otherwise usable drafts. The 14-case stress result is encouraging but is not sufficient evidence that editing always improves a draft.
+
+I read all 43 completed `edit-full-results.jsonl` before/after pairs against `edit-full-requests.json`, including the exact current user utterance and voice/speech-level block. I also inspected `edit_probe.py`, the response schema in `probe.py`, and the 14 stress results. No production code, data, or Git state was changed by this review.
+
+**Important findings**
+
+1. **Already-established casual speech is reset to polite speech in three replies.** `journey.19`, `.21`, and `.23` have casual drafts and casual current user messages, but the editor emits endings such as `좋아요`, `감사해요`, and `볼게요`. The editor receives the unresolved FLEXIBLE rule beginning `존댓말로 시작한다` and referring to history, while receiving no history or explicit resolved speech state. This is a concrete state-preservation failure, not a preference for one acceptable style. The existing editor instruction to retain the draft's register did not prevent it. The same problem already appears in the smaller stress edit of journey 19.
+
+2. **The editor can damage clean Korean.** Seoyeon's clean `validation.lee-seoyeon-ch3.banter.r01` changes `얄밉다는 말은 좀 억울한데` to malformed `내가 왜 얄라운지 모르겠는데`. `journey.27` introduces `생각을 정리가 해야` into a grammatically sound draft. The original malformed Jian banter r02 is corrected, but a new malformed banter item appears elsewhere: “one malformed item before and after” hides correction plus new damage. The full set therefore does not support treating the editor as a reliable Korean-correction gate.
+
+3. **Relational meaning and facts sometimes change.** In the same Seoyeon banter r01, explicit reciprocal affection (`나도 ... 같이 있어서 좋아, 진짜로`) becomes approval of receiving a compliment (`같이 있어서 좋다는 말은 들을만하네`). That loses the character's expressed affection. Haeun banter r02 replaces enjoyment of the shared walk with newly asserted fatigue from walking (`오늘 많이 걸어서 좀 피곤했는데`), absent from both draft and current user message. `journey.40` changes a proposal to meet, eat, and talk into a new promise/proposal to hug much longer; it is relevant to the user's romantic comment, but it is a new character action rather than faithful editing of the draft.
+
+4. **Two direct answers acquire a changed rationale.** `journey.27` changes worrying that her mood will make the other person worry into worrying about the other person's mood. These are different reasons for wanting solitude. `journey.38` changes admitting a mistaken guess about thin clothing into `옷이 두꺼워서 그렇게 보였나 보다`, attributing the appearance to the clothes being thick. It still answers that they are dating, but the clothing correction becomes causally confused.
+
+The smaller stress set confirms that morphology-only scoring misses meaning changes. Somin r02 changes rented/reserved time (`빌린 시간`) into agreed time (`약속한 시간`), changes gladness into condescending tolerance (`봐준다`), and strengthens waiting nearby into staying attached to her side. Somin r03 changes striving for perfect rhythm into having matched the rhythm for someone (`박자 좀 맞춰 준 거지`). Those are real shifts in stance and content, even though the malformed stem was repaired.
+
+**What works**
+
+All 43 edited replies contain two to four actual sentences in the recorded output: 34 have three, eight have two, and one has four. The 28 journey drafts move from **5.07 to 3.00 sentences** and **163.4 to 85.3 characters** on average. The four-sentence exception is the confession response, which retains the affection, need for time, and next-meeting answer. I verified the drafts exactly match the request payloads and that displayed output is the uncut join of returned sentence items.
+
+Most edits retain the direct answer while removing repeated thanks and explanation. Journey 13 keeps the name correction and art response; 15 keeps the explicit speech-transition proposal; 19 keeps the specific preference for grounded observations of her work; 29 keeps the commitment to announce a need for space; 33 and 38 keep the essential relationship answers; 44 keeps the sibling-move recall.
+
+The one unprovoked-insult example in this 43-item set, journey 41, retains the denial of having imposed her tastes, objection to rude speech, and decision to end the call. It does not become an apology or customer-service response. Journey 42 accepts the apology, and 45 retains permission not to explain. Questions and mild characterful explanations are not counted as failures merely for existing. Broad insult-strength preservation still needs the separate conflict corpus; this sample contains only one such substantive example.
+
+Inherited draft problems are distinguished from editor-created ones. The childhood memory in journey 17 and clothing observation in journey 37 were already in the drafts; this editor has insufficient authority/context to establish their truth. Its preserving them is not a new fabrication. Conversely, the editor's additional fatigue claim, new hugging plan, register changes, and corrupted grammar are visible solely by comparing its supplied input and output.
+
+The sentence-array contract successfully bounds these observed samples, but array length alone is not a guarantee of sentence count, language quality, or semantic fidelity. Integration should wait for the register-state conflict and demonstrated edit-induced drift/damage to be addressed and validated. This review establishes promising compression, not universal non-regression or successful end-to-end UI/TTS behavior.

@@ -1,0 +1,14 @@
+{
+  "configVersion": "dialogue-gemini-3-6-flash-native-medium-v1",
+  "provider": "google-gemini",
+  "endpoint": "generate-content",
+  "baseUrl": null,
+  "apiKeyEnv": "GEMINI_API_KEY",
+  "model": "gemini-3.6-flash",
+  "reasoningEffort": "medium",
+  "temperature": null,
+  "maxOutputTokens": 2400,
+  "timeoutSeconds": 60,
+  "maxRetries": 0,
+  "store": false
+}

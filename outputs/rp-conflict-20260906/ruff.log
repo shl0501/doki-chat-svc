@@ -1,0 +1,10 @@
+E501 Line too long (325 > 100)
+ --> outputs/rp-conflict-20260906/run_prefill.py:1:101
+  |
+1 | …g is checked for exact provider-wire equality without paid calls.\nThe generic arm changes only synthetic assistant acknowledgements. Semantic arms\nalso add content, so the system-tail arm controls for that additional wording.\n"
+  |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2 | …
+3 | …
+  |
+
+Found 1 error.

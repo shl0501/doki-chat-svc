@@ -1,0 +1,28 @@
+{
+  "comparisonOnly": true,
+  "changed": "v12 frame + v2 assembly including synthetic acceptance messages",
+  "preserved": "Current character/persona/chapter contracts, exact inputs, Gemini 3.6 minimal/600",
+  "interpretation": "Writer assembly ablation, not complete historical product reproduction.",
+  "bundles": [
+    "han-somin-video-call-r2.json",
+    "seo-jian-study-library-r8.json",
+    "han-somin-date-rehearsal-room-r7.json",
+    "lee-haeun-reunion-cafe-r8.json",
+    "lee-haeun-date-home-r7.json",
+    "park-sera-date-hotel-lounge-r10.json",
+    "lee-seoyeon-video-call-r2.json",
+    "park-sera-video-call-r2.json",
+    "lee-seoyeon-first-date-exhibition-r7.json",
+    "lee-haeun-date-bookstore-r7.json",
+    "han-somin-date-park-r7.json",
+    "park-sera-first-meeting-club-r10.json",
+    "han-somin-first-meeting-cafe-r8.json",
+    "seo-jian-video-call-r2.json",
+    "seo-jian-date-walk-home-r8.json",
+    "lee-seoyeon-first-meeting-cafe-r7.json",
+    "lee-seoyeon-some-date-yajang-r7.json",
+    "park-sera-date-hotel-cafe-r10.json",
+    "lee-haeun-video-call-r2.json",
+    "seo-jian-walk-campus-street-r8.json"
+  ]
+}

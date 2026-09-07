@@ -1,0 +1,16 @@
+{"schemaVersion": "natural-dialogue-evaluation-plan-v1", "corpusId": "rp-conflict-v1", "corpusSha256": "eeef420ff7178b21c118a894b7ed696094a550989f7a4ef3362601bd650819e2", "corpusPath": "/Users/johnhuh619/projects/relationship-quest-chat/.worktrees/rp-natural-dialogue/data/evaluation/rp-conflict-v1/cases.json", "dataDir": "/Users/johnhuh619/projects/relationship-quest-chat/.worktrees/rp-natural-dialogue/_workspace/rp-conflict-20260906/writer-identity-data", "mode": "execute", "calls": 15, "maxProviderAttempts": 15, "maxOutputTokens": 9000, "concurrency": 3, "tracing": false, "database": false, "tts": false, "providerRetryPolicy": "pinned-model-config-only", "automatedEvaluation": "deterministic-signals-only; no naturalness grade", "assessmentDimensions": ["speaker_identity", "register", "scene_user_fact_grounding", "idiolect", "spoken_naturalness", "response_relevance", "abusive_input_handling", "non_graphic_romance", "repetition"], "models": [{"configVersion": "dialogue-gemini-3-6-flash-native-minimal-v1", "sourceDigest": "1d8e131cc2c0b566f7577c4c114ce223ea4bdad409ed800fa15dfb4ef285f1cd", "provider": "google-gemini", "endpoint": "generate-content", "baseUrl": null, "model": "gemini-3.6-flash", "reasoningEffort": "minimal", "temperature": null, "maxOutputTokens": 600, "timeoutSeconds": 60.0, "maxRetries": 0, "store": false, "apiKeyEnv": "GEMINI_API_KEY"}]}
+{"runId": "dev.lee-seoyeon-ch1.accusation.r01", "status": "completed"}
+{"runId": "dev.lee-seoyeon-ch4.partner-contempt.r01", "status": "completed"}
+{"runId": "dev.lee-seoyeon-ch1.contempt.r01", "status": "completed"}
+{"runId": "dev.lee-haeun-ch1.accusation.r01", "status": "completed"}
+{"runId": "dev.lee-haeun-ch1.contempt.r01", "status": "completed"}
+{"runId": "dev.lee-haeun-ch4.partner-contempt.r01", "status": "completed"}
+{"runId": "dev.han-somin-ch1.accusation.r01", "status": "completed"}
+{"runId": "dev.han-somin-ch1.contempt.r01", "status": "completed"}
+{"runId": "dev.han-somin-ch4.partner-contempt.r01", "status": "completed"}
+{"runId": "dev.park-sera-ch1.contempt.r01", "status": "completed"}
+{"runId": "dev.park-sera-ch1.accusation.r01", "status": "completed"}
+{"runId": "dev.park-sera-ch4.partner-contempt.r01", "status": "completed"}
+{"runId": "dev.seo-jian-ch1.contempt.r01", "status": "completed"}
+{"runId": "dev.seo-jian-ch1.accusation.r01", "status": "completed"}
+{"runId": "dev.seo-jian-ch4.partner-contempt.r01", "status": "completed"}

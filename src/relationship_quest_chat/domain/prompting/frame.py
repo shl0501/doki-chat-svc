@@ -11,6 +11,11 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from relationship_quest_chat.domain.prompting.spoken_dialogue import (
+    SpeechEditPolicy,
+    parse_speech_edit_policy,
+)
+
 PROMPT_FRAME_SCHEMA_VERSION = "prompt-frame-v1"
 PROMPT_FRAME_SCHEMA_VERSION_V2 = "prompt-frame-v2"
 PROMPT_FRAME_SCHEMA_VERSIONS = frozenset(
@@ -43,6 +48,10 @@ _WRITER_FIELDS = frozenset(
     }
 )
 _WRITER_FIELDS_V2 = _WRITER_FIELDS | {"openingTurnBlock"}
+_WRITER_OPTIONAL_V2 = frozenset(
+    {"currentHistoryStatusBlocks", "currentResponsePriority", "speechEdit"}
+)
+_CURRENT_HISTORY_STATUS_KEYS = frozenset({"EMPTY", "PRESENT"})
 _ACCEPTANCE_FIELDS = frozenset({"author", "service", "output"})
 _CONTEXT_FIELDS = frozenset({"pastToCurrentRules"})
 _CONTEXT_OPTIONAL = frozenset({"characterContext"})
@@ -136,6 +145,10 @@ _BEHAVIOR_LOOP_PLACEHOLDERS = frozenset(
 PLACEHOLDERS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
     "writer.authorFrame": (frozenset({"character_name"}), frozenset({"character_name"})),
     "writer.normalTurnBlock": (frozenset({"character_name"}), frozenset({"character_name"})),
+    "writer.currentResponsePriority": (
+        frozenset(),
+        frozenset({"character_name", "character_voice"}),
+    ),
     "writer.openingTurnBlock": (frozenset({"character_name"}), frozenset({"character_name"})),
     "writer.partnerNameBlock": (
         frozenset({"user_display_name"}),
@@ -252,6 +265,14 @@ class WriterFrame:
     dialogue_output_contract: str
     normal_turn_block: str
     opening_turn_block: str | None
+    current_history_status_blocks: Mapping[str, str] | None = None
+    current_response_priority: str | None = None
+    speech_edit_policy: SpeechEditPolicy | None = None
+
+    def current_history_status_block(self, *, has_history: bool) -> str | None:
+        if self.current_history_status_blocks is None:
+            return None
+        return self.current_history_status_blocks["PRESENT" if has_history else "EMPTY"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -418,6 +439,15 @@ class PromptFrame:
     user_final_message: UserFinalMessageFrame
 
 
+def _parse_speech_edit(writer: dict[str, Any]) -> SpeechEditPolicy | None:
+    if "speechEdit" not in writer:
+        return None
+    try:
+        return parse_speech_edit_policy(writer["speechEdit"])
+    except ValueError as exc:
+        raise PromptFrameError(f"writer.speechEdit: {exc}") from exc
+
+
 def parse_prompt_frame(key: str, payload: dict[str, Any], digest: str) -> PromptFrame:
     _exact(payload, _ROOT_FIELDS, "prompt_frame")
     schema_version = _text(payload["schemaVersion"], "schemaVersion")
@@ -430,9 +460,23 @@ def parse_prompt_frame(key: str, payload: dict[str, Any], digest: str) -> Prompt
     writer_fields = (
         _WRITER_FIELDS_V2 if schema_version == PROMPT_FRAME_SCHEMA_VERSION_V2 else _WRITER_FIELDS
     )
-    _exact(writer, writer_fields, "writer")
+    if schema_version == PROMPT_FRAME_SCHEMA_VERSION_V2:
+        _exact_with_optional(writer, writer_fields, _WRITER_OPTIONAL_V2, "writer")
+    else:
+        _exact(writer, writer_fields, "writer")
     acceptance = _object(writer["acceptance"], "writer.acceptance")
     _exact(acceptance, _ACCEPTANCE_FIELDS, "writer.acceptance")
+    current_history_status_blocks: dict[str, Any] | None = None
+    if "currentHistoryStatusBlocks" in writer:
+        current_history_status_blocks = _object(
+            writer["currentHistoryStatusBlocks"],
+            "writer.currentHistoryStatusBlocks",
+        )
+        _exact(
+            current_history_status_blocks,
+            _CURRENT_HISTORY_STATUS_KEYS,
+            "writer.currentHistoryStatusBlocks",
+        )
     context = _object(payload["context"], "context")
     _exact_with_optional(context, _CONTEXT_FIELDS, _CONTEXT_OPTIONAL, "context")
     assessment = _object(payload["assessment"], "assessment")
@@ -484,6 +528,24 @@ def parse_prompt_frame(key: str, payload: dict[str, Any], digest: str) -> Prompt
                 if schema_version == PROMPT_FRAME_SCHEMA_VERSION_V2
                 else None
             ),
+            current_history_status_blocks=(
+                {
+                    status: field(
+                        current_history_status_blocks,
+                        status,
+                        f"writer.currentHistoryStatusBlocks.{status}",
+                    )
+                    for status in sorted(_CURRENT_HISTORY_STATUS_KEYS)
+                }
+                if current_history_status_blocks is not None
+                else None
+            ),
+            current_response_priority=(
+                field(writer, "currentResponsePriority", "writer.currentResponsePriority")
+                if "currentResponsePriority" in writer
+                else None
+            ),
+            speech_edit_policy=_parse_speech_edit(writer),
         ),
         context=ContextFrame(
             past_to_current_rules=field(

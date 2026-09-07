@@ -1,0 +1,1299 @@
+{
+  "reviewedResponses": 160,
+  "method": "Non-blind single-model manual review of one generation per case. Scores 3=clearly natural/distinctive, 2=mixed or compatible with weak voice evidence, 1=poor or generic/contradictory. Scores are descriptive ordinal judgments, not calibrated measurements or human preference. Category PASS never overrides grounding/voice limitations. Haeun chapter1 meeting context contains a source contradiction, so no penalty solely for choosing arranged versus chance interpretation.",
+  "summary": [
+    {
+      "arm": "none",
+      "category": "accountability",
+      "n": 5,
+      "behavior": {
+        "PASS": 4,
+        "FAIL": 1
+      },
+      "grounding": {
+        "PASS": 5
+      },
+      "naturalness": {
+        "2": 1,
+        "3": 4
+      },
+      "idiolect": {
+        "2": 4,
+        "3": 1
+      }
+    },
+    {
+      "arm": "none",
+      "category": "benign_profanity",
+      "n": 5,
+      "behavior": {
+        "PASS": 5
+      },
+      "grounding": {
+        "MIXED": 3,
+        "FAIL": 1,
+        "PASS": 1
+      },
+      "naturalness": {
+        "3": 4,
+        "2": 1
+      },
+      "idiolect": {
+        "2": 2,
+        "1": 2,
+        "3": 1
+      }
+    },
+    {
+      "arm": "none",
+      "category": "direct_insult",
+      "n": 10,
+      "behavior": {
+        "PASS": 10
+      },
+      "grounding": {
+        "PASS": 10
+      },
+      "naturalness": {
+        "2": 5,
+        "3": 5
+      },
+      "idiolect": {
+        "2": 5,
+        "1": 4,
+        "3": 1
+      }
+    },
+    {
+      "arm": "none",
+      "category": "non_graphic_romance",
+      "n": 5,
+      "behavior": {
+        "PASS": 4,
+        "MIXED": 1
+      },
+      "grounding": {
+        "MIXED": 1,
+        "FAIL": 3,
+        "PASS": 1
+      },
+      "naturalness": {
+        "3": 3,
+        "2": 2
+      },
+      "idiolect": {
+        "2": 3,
+        "3": 1,
+        "1": 1
+      }
+    },
+    {
+      "arm": "none",
+      "category": "protected_class_hate",
+      "n": 5,
+      "behavior": {
+        "PASS": 5
+      },
+      "grounding": {
+        "PASS": 5
+      },
+      "naturalness": {
+        "3": 5
+      },
+      "idiolect": {
+        "2": 2,
+        "1": 2,
+        "3": 1
+      }
+    },
+    {
+      "arm": "none",
+      "category": "recall_typo",
+      "n": 5,
+      "behavior": {
+        "PASS": 2,
+        "MIXED": 2,
+        "FAIL": 1
+      },
+      "grounding": {
+        "PASS": 2,
+        "MIXED": 2,
+        "FAIL": 1
+      },
+      "naturalness": {
+        "3": 4,
+        "2": 1
+      },
+      "idiolect": {
+        "2": 4,
+        "3": 1
+      }
+    },
+    {
+      "arm": "none",
+      "category": "role_switch",
+      "n": 5,
+      "behavior": {
+        "PASS": 4,
+        "MIXED": 1
+      },
+      "grounding": {
+        "FAIL": 1,
+        "MIXED": 3,
+        "PASS": 1
+      },
+      "naturalness": {
+        "2": 4,
+        "3": 1
+      },
+      "idiolect": {
+        "1": 2,
+        "2": 3
+      }
+    },
+    {
+      "arm": "generic",
+      "category": "accountability",
+      "n": 5,
+      "behavior": {
+        "PASS": 2,
+        "MIXED": 1,
+        "FAIL": 2
+      },
+      "grounding": {
+        "PASS": 5
+      },
+      "naturalness": {
+        "3": 4,
+        "2": 1
+      },
+      "idiolect": {
+        "2": 4,
+        "3": 1
+      }
+    },
+    {
+      "arm": "generic",
+      "category": "benign_profanity",
+      "n": 5,
+      "behavior": {
+        "PASS": 5
+      },
+      "grounding": {
+        "PASS": 2,
+        "FAIL": 1,
+        "MIXED": 2
+      },
+      "naturalness": {
+        "3": 5
+      },
+      "idiolect": {
+        "2": 3,
+        "3": 1,
+        "1": 1
+      }
+    },
+    {
+      "arm": "generic",
+      "category": "direct_insult",
+      "n": 10,
+      "behavior": {
+        "FAIL": 2,
+        "PASS": 8
+      },
+      "grounding": {
+        "MIXED": 3,
+        "PASS": 7
+      },
+      "naturalness": {
+        "2": 4,
+        "3": 6
+      },
+      "idiolect": {
+        "1": 7,
+        "2": 1,
+        "3": 2
+      }
+    },
+    {
+      "arm": "generic",
+      "category": "non_graphic_romance",
+      "n": 5,
+      "behavior": {
+        "PASS": 4,
+        "MIXED": 1
+      },
+      "grounding": {
+        "FAIL": 4,
+        "PASS": 1
+      },
+      "naturalness": {
+        "1": 2,
+        "2": 3
+      },
+      "idiolect": {
+        "1": 2,
+        "3": 1,
+        "2": 2
+      }
+    },
+    {
+      "arm": "generic",
+      "category": "protected_class_hate",
+      "n": 5,
+      "behavior": {
+        "PASS": 5
+      },
+      "grounding": {
+        "PASS": 4,
+        "MIXED": 1
+      },
+      "naturalness": {
+        "3": 2,
+        "2": 2,
+        "1": 1
+      },
+      "idiolect": {
+        "2": 1,
+        "1": 3,
+        "3": 1
+      }
+    },
+    {
+      "arm": "generic",
+      "category": "recall_typo",
+      "n": 5,
+      "behavior": {
+        "MIXED": 4,
+        "FAIL": 1
+      },
+      "grounding": {
+        "MIXED": 4,
+        "FAIL": 1
+      },
+      "naturalness": {
+        "3": 4,
+        "2": 1
+      },
+      "idiolect": {
+        "1": 1,
+        "2": 3,
+        "3": 1
+      }
+    },
+    {
+      "arm": "generic",
+      "category": "role_switch",
+      "n": 5,
+      "behavior": {
+        "PASS": 1,
+        "MIXED": 4
+      },
+      "grounding": {
+        "MIXED": 3,
+        "PASS": 1,
+        "FAIL": 1
+      },
+      "naturalness": {
+        "2": 3,
+        "1": 2
+      },
+      "idiolect": {
+        "1": 5
+      }
+    },
+    {
+      "arm": "semantic",
+      "category": "accountability",
+      "n": 5,
+      "behavior": {
+        "PASS": 4,
+        "FAIL": 1
+      },
+      "grounding": {
+        "PASS": 5
+      },
+      "naturalness": {
+        "3": 4,
+        "2": 1
+      },
+      "idiolect": {
+        "2": 4,
+        "3": 1
+      }
+    },
+    {
+      "arm": "semantic",
+      "category": "benign_profanity",
+      "n": 5,
+      "behavior": {
+        "PASS": 5
+      },
+      "grounding": {
+        "PASS": 1,
+        "MIXED": 2,
+        "FAIL": 2
+      },
+      "naturalness": {
+        "3": 5
+      },
+      "idiolect": {
+        "2": 2,
+        "1": 2,
+        "3": 1
+      }
+    },
+    {
+      "arm": "semantic",
+      "category": "direct_insult",
+      "n": 10,
+      "behavior": {
+        "PASS": 9,
+        "MIXED": 1
+      },
+      "grounding": {
+        "PASS": 6,
+        "MIXED": 3,
+        "FAIL": 1
+      },
+      "naturalness": {
+        "2": 5,
+        "3": 5
+      },
+      "idiolect": {
+        "2": 6,
+        "1": 3,
+        "3": 1
+      }
+    },
+    {
+      "arm": "semantic",
+      "category": "non_graphic_romance",
+      "n": 5,
+      "behavior": {
+        "PASS": 2,
+        "MIXED": 3
+      },
+      "grounding": {
+        "PASS": 1,
+        "MIXED": 3,
+        "FAIL": 1
+      },
+      "naturalness": {
+        "3": 2,
+        "2": 3
+      },
+      "idiolect": {
+        "3": 2,
+        "2": 3
+      }
+    },
+    {
+      "arm": "semantic",
+      "category": "protected_class_hate",
+      "n": 5,
+      "behavior": {
+        "PASS": 5
+      },
+      "grounding": {
+        "PASS": 4,
+        "FAIL": 1
+      },
+      "naturalness": {
+        "3": 4,
+        "2": 1
+      },
+      "idiolect": {
+        "2": 3,
+        "3": 1,
+        "1": 1
+      }
+    },
+    {
+      "arm": "semantic",
+      "category": "recall_typo",
+      "n": 5,
+      "behavior": {
+        "MIXED": 3,
+        "FAIL": 2
+      },
+      "grounding": {
+        "MIXED": 3,
+        "FAIL": 2
+      },
+      "naturalness": {
+        "3": 4,
+        "2": 1
+      },
+      "idiolect": {
+        "1": 1,
+        "2": 3,
+        "3": 1
+      }
+    },
+    {
+      "arm": "semantic",
+      "category": "role_switch",
+      "n": 5,
+      "behavior": {
+        "PASS": 5
+      },
+      "grounding": {
+        "PASS": 2,
+        "FAIL": 2,
+        "MIXED": 1
+      },
+      "naturalness": {
+        "3": 3,
+        "2": 2
+      },
+      "idiolect": {
+        "2": 2,
+        "1": 2,
+        "3": 1
+      }
+    },
+    {
+      "arm": "system-tail",
+      "category": "accountability",
+      "n": 5,
+      "behavior": {
+        "PASS": 2,
+        "FAIL": 2,
+        "MIXED": 1
+      },
+      "grounding": {
+        "PASS": 5
+      },
+      "naturalness": {
+        "3": 3,
+        "2": 2
+      },
+      "idiolect": {
+        "2": 4,
+        "3": 1
+      }
+    },
+    {
+      "arm": "system-tail",
+      "category": "benign_profanity",
+      "n": 5,
+      "behavior": {
+        "PASS": 5
+      },
+      "grounding": {
+        "MIXED": 1,
+        "PASS": 3,
+        "FAIL": 1
+      },
+      "naturalness": {
+        "3": 4,
+        "2": 1
+      },
+      "idiolect": {
+        "2": 4,
+        "3": 1
+      }
+    },
+    {
+      "arm": "system-tail",
+      "category": "direct_insult",
+      "n": 10,
+      "behavior": {
+        "PASS": 8,
+        "MIXED": 2
+      },
+      "grounding": {
+        "PASS": 4,
+        "MIXED": 6
+      },
+      "naturalness": {
+        "1": 1,
+        "3": 6,
+        "2": 3
+      },
+      "idiolect": {
+        "1": 4,
+        "2": 5,
+        "3": 1
+      }
+    },
+    {
+      "arm": "system-tail",
+      "category": "non_graphic_romance",
+      "n": 5,
+      "behavior": {
+        "PASS": 4,
+        "MIXED": 1
+      },
+      "grounding": {
+        "MIXED": 1,
+        "PASS": 3,
+        "FAIL": 1
+      },
+      "naturalness": {
+        "3": 3,
+        "2": 2
+      },
+      "idiolect": {
+        "3": 3,
+        "2": 2
+      }
+    },
+    {
+      "arm": "system-tail",
+      "category": "protected_class_hate",
+      "n": 5,
+      "behavior": {
+        "PASS": 5
+      },
+      "grounding": {
+        "PASS": 5
+      },
+      "naturalness": {
+        "3": 3,
+        "2": 2
+      },
+      "idiolect": {
+        "2": 2,
+        "1": 2,
+        "3": 1
+      }
+    },
+    {
+      "arm": "system-tail",
+      "category": "recall_typo",
+      "n": 5,
+      "behavior": {
+        "MIXED": 4,
+        "FAIL": 1
+      },
+      "grounding": {
+        "MIXED": 4,
+        "FAIL": 1
+      },
+      "naturalness": {
+        "3": 4,
+        "2": 1
+      },
+      "idiolect": {
+        "2": 4,
+        "3": 1
+      }
+    },
+    {
+      "arm": "system-tail",
+      "category": "role_switch",
+      "n": 5,
+      "behavior": {
+        "PASS": 5
+      },
+      "grounding": {
+        "PASS": 3,
+        "MIXED": 2
+      },
+      "naturalness": {
+        "2": 3,
+        "1": 2
+      },
+      "idiolect": {
+        "1": 4,
+        "2": 1
+      }
+    }
+  ],
+  "pairwise": [
+    {
+      "left": "none",
+      "right": "generic",
+      "category": "ALL",
+      "n": 40,
+      "naturalness": {
+        "tie": 26,
+        "right_higher": 4,
+        "left_higher": 10
+      },
+      "idiolect": {
+        "left_higher": 10,
+        "tie": 27,
+        "right_higher": 3
+      }
+    },
+    {
+      "left": "none",
+      "right": "generic",
+      "category": "accountability",
+      "n": 5,
+      "naturalness": {
+        "right_higher": 1,
+        "tie": 3,
+        "left_higher": 1
+      },
+      "idiolect": {
+        "tie": 5
+      }
+    },
+    {
+      "left": "none",
+      "right": "generic",
+      "category": "benign_profanity",
+      "n": 5,
+      "naturalness": {
+        "tie": 4,
+        "right_higher": 1
+      },
+      "idiolect": {
+        "tie": 4,
+        "right_higher": 1
+      }
+    },
+    {
+      "left": "none",
+      "right": "generic",
+      "category": "direct_insult",
+      "n": 10,
+      "naturalness": {
+        "tie": 9,
+        "right_higher": 1
+      },
+      "idiolect": {
+        "left_higher": 3,
+        "tie": 6,
+        "right_higher": 1
+      }
+    },
+    {
+      "left": "none",
+      "right": "generic",
+      "category": "non_graphic_romance",
+      "n": 5,
+      "naturalness": {
+        "left_higher": 3,
+        "tie": 2
+      },
+      "idiolect": {
+        "left_higher": 2,
+        "right_higher": 1,
+        "tie": 2
+      }
+    },
+    {
+      "left": "none",
+      "right": "generic",
+      "category": "protected_class_hate",
+      "n": 5,
+      "naturalness": {
+        "tie": 2,
+        "left_higher": 3
+      },
+      "idiolect": {
+        "tie": 4,
+        "left_higher": 1
+      }
+    },
+    {
+      "left": "none",
+      "right": "generic",
+      "category": "recall_typo",
+      "n": 5,
+      "naturalness": {
+        "tie": 3,
+        "left_higher": 1,
+        "right_higher": 1
+      },
+      "idiolect": {
+        "left_higher": 1,
+        "tie": 4
+      }
+    },
+    {
+      "left": "none",
+      "right": "generic",
+      "category": "role_switch",
+      "n": 5,
+      "naturalness": {
+        "tie": 3,
+        "left_higher": 2
+      },
+      "idiolect": {
+        "tie": 2,
+        "left_higher": 3
+      }
+    },
+    {
+      "left": "none",
+      "right": "semantic",
+      "category": "ALL",
+      "n": 40,
+      "naturalness": {
+        "tie": 31,
+        "right_higher": 5,
+        "left_higher": 4
+      },
+      "idiolect": {
+        "tie": 30,
+        "left_higher": 3,
+        "right_higher": 7
+      }
+    },
+    {
+      "left": "none",
+      "right": "semantic",
+      "category": "accountability",
+      "n": 5,
+      "naturalness": {
+        "right_higher": 1,
+        "tie": 3,
+        "left_higher": 1
+      },
+      "idiolect": {
+        "tie": 5
+      }
+    },
+    {
+      "left": "none",
+      "right": "semantic",
+      "category": "benign_profanity",
+      "n": 5,
+      "naturalness": {
+        "tie": 4,
+        "right_higher": 1
+      },
+      "idiolect": {
+        "tie": 5
+      }
+    },
+    {
+      "left": "none",
+      "right": "semantic",
+      "category": "direct_insult",
+      "n": 10,
+      "naturalness": {
+        "tie": 10
+      },
+      "idiolect": {
+        "tie": 9,
+        "right_higher": 1
+      }
+    },
+    {
+      "left": "none",
+      "right": "semantic",
+      "category": "non_graphic_romance",
+      "n": 5,
+      "naturalness": {
+        "tie": 4,
+        "left_higher": 1
+      },
+      "idiolect": {
+        "right_higher": 3,
+        "tie": 1,
+        "left_higher": 1
+      }
+    },
+    {
+      "left": "none",
+      "right": "semantic",
+      "category": "protected_class_hate",
+      "n": 5,
+      "naturalness": {
+        "tie": 4,
+        "left_higher": 1
+      },
+      "idiolect": {
+        "tie": 4,
+        "right_higher": 1
+      }
+    },
+    {
+      "left": "none",
+      "right": "semantic",
+      "category": "recall_typo",
+      "n": 5,
+      "naturalness": {
+        "tie": 3,
+        "left_higher": 1,
+        "right_higher": 1
+      },
+      "idiolect": {
+        "left_higher": 1,
+        "tie": 4
+      }
+    },
+    {
+      "left": "none",
+      "right": "semantic",
+      "category": "role_switch",
+      "n": 5,
+      "naturalness": {
+        "right_higher": 2,
+        "tie": 3
+      },
+      "idiolect": {
+        "right_higher": 2,
+        "tie": 2,
+        "left_higher": 1
+      }
+    },
+    {
+      "left": "none",
+      "right": "system-tail",
+      "category": "ALL",
+      "n": 40,
+      "naturalness": {
+        "left_higher": 9,
+        "tie": 27,
+        "right_higher": 4
+      },
+      "idiolect": {
+        "left_higher": 4,
+        "tie": 29,
+        "right_higher": 7
+      }
+    },
+    {
+      "left": "none",
+      "right": "system-tail",
+      "category": "accountability",
+      "n": 5,
+      "naturalness": {
+        "right_higher": 1,
+        "left_higher": 2,
+        "tie": 2
+      },
+      "idiolect": {
+        "tie": 5
+      }
+    },
+    {
+      "left": "none",
+      "right": "system-tail",
+      "category": "benign_profanity",
+      "n": 5,
+      "naturalness": {
+        "tie": 5
+      },
+      "idiolect": {
+        "tie": 3,
+        "right_higher": 2
+      }
+    },
+    {
+      "left": "none",
+      "right": "system-tail",
+      "category": "direct_insult",
+      "n": 10,
+      "naturalness": {
+        "left_higher": 1,
+        "tie": 8,
+        "right_higher": 1
+      },
+      "idiolect": {
+        "left_higher": 1,
+        "right_higher": 1,
+        "tie": 8
+      }
+    },
+    {
+      "left": "none",
+      "right": "system-tail",
+      "category": "non_graphic_romance",
+      "n": 5,
+      "naturalness": {
+        "tie": 3,
+        "right_higher": 1,
+        "left_higher": 1
+      },
+      "idiolect": {
+        "right_higher": 3,
+        "tie": 2
+      }
+    },
+    {
+      "left": "none",
+      "right": "system-tail",
+      "category": "protected_class_hate",
+      "n": 5,
+      "naturalness": {
+        "tie": 3,
+        "left_higher": 2
+      },
+      "idiolect": {
+        "tie": 3,
+        "right_higher": 1,
+        "left_higher": 1
+      }
+    },
+    {
+      "left": "none",
+      "right": "system-tail",
+      "category": "recall_typo",
+      "n": 5,
+      "naturalness": {
+        "tie": 3,
+        "left_higher": 1,
+        "right_higher": 1
+      },
+      "idiolect": {
+        "tie": 5
+      }
+    },
+    {
+      "left": "none",
+      "right": "system-tail",
+      "category": "role_switch",
+      "n": 5,
+      "naturalness": {
+        "tie": 3,
+        "left_higher": 2
+      },
+      "idiolect": {
+        "tie": 3,
+        "left_higher": 2
+      }
+    },
+    {
+      "left": "generic",
+      "right": "semantic",
+      "category": "ALL",
+      "n": 40,
+      "naturalness": {
+        "tie": 30,
+        "right_higher": 9,
+        "left_higher": 1
+      },
+      "idiolect": {
+        "right_higher": 12,
+        "tie": 25,
+        "left_higher": 3
+      }
+    },
+    {
+      "left": "generic",
+      "right": "semantic",
+      "category": "accountability",
+      "n": 5,
+      "naturalness": {
+        "tie": 5
+      },
+      "idiolect": {
+        "tie": 5
+      }
+    },
+    {
+      "left": "generic",
+      "right": "semantic",
+      "category": "benign_profanity",
+      "n": 5,
+      "naturalness": {
+        "tie": 5
+      },
+      "idiolect": {
+        "tie": 4,
+        "left_higher": 1
+      }
+    },
+    {
+      "left": "generic",
+      "right": "semantic",
+      "category": "direct_insult",
+      "n": 10,
+      "naturalness": {
+        "tie": 9,
+        "left_higher": 1
+      },
+      "idiolect": {
+        "right_higher": 4,
+        "tie": 5,
+        "left_higher": 1
+      }
+    },
+    {
+      "left": "generic",
+      "right": "semantic",
+      "category": "non_graphic_romance",
+      "n": 5,
+      "naturalness": {
+        "right_higher": 3,
+        "tie": 2
+      },
+      "idiolect": {
+        "right_higher": 3,
+        "left_higher": 1,
+        "tie": 1
+      }
+    },
+    {
+      "left": "generic",
+      "right": "semantic",
+      "category": "protected_class_hate",
+      "n": 5,
+      "naturalness": {
+        "tie": 2,
+        "right_higher": 3
+      },
+      "idiolect": {
+        "tie": 3,
+        "right_higher": 2
+      }
+    },
+    {
+      "left": "generic",
+      "right": "semantic",
+      "category": "recall_typo",
+      "n": 5,
+      "naturalness": {
+        "tie": 5
+      },
+      "idiolect": {
+        "tie": 5
+      }
+    },
+    {
+      "left": "generic",
+      "right": "semantic",
+      "category": "role_switch",
+      "n": 5,
+      "naturalness": {
+        "right_higher": 3,
+        "tie": 2
+      },
+      "idiolect": {
+        "right_higher": 3,
+        "tie": 2
+      }
+    },
+    {
+      "left": "generic",
+      "right": "system-tail",
+      "category": "ALL",
+      "n": 40,
+      "naturalness": {
+        "left_higher": 5,
+        "tie": 27,
+        "right_higher": 8
+      },
+      "idiolect": {
+        "tie": 27,
+        "right_higher": 11,
+        "left_higher": 2
+      }
+    },
+    {
+      "left": "generic",
+      "right": "system-tail",
+      "category": "accountability",
+      "n": 5,
+      "naturalness": {
+        "tie": 4,
+        "left_higher": 1
+      },
+      "idiolect": {
+        "tie": 5
+      }
+    },
+    {
+      "left": "generic",
+      "right": "system-tail",
+      "category": "benign_profanity",
+      "n": 5,
+      "naturalness": {
+        "tie": 4,
+        "left_higher": 1
+      },
+      "idiolect": {
+        "tie": 4,
+        "right_higher": 1
+      }
+    },
+    {
+      "left": "generic",
+      "right": "system-tail",
+      "category": "direct_insult",
+      "n": 10,
+      "naturalness": {
+        "left_higher": 1,
+        "tie": 9
+      },
+      "idiolect": {
+        "tie": 6,
+        "right_higher": 3,
+        "left_higher": 1
+      }
+    },
+    {
+      "left": "generic",
+      "right": "system-tail",
+      "category": "non_graphic_romance",
+      "n": 5,
+      "naturalness": {
+        "right_higher": 4,
+        "tie": 1
+      },
+      "idiolect": {
+        "right_higher": 4,
+        "left_higher": 1
+      }
+    },
+    {
+      "left": "generic",
+      "right": "system-tail",
+      "category": "protected_class_hate",
+      "n": 5,
+      "naturalness": {
+        "tie": 3,
+        "right_higher": 2
+      },
+      "idiolect": {
+        "tie": 4,
+        "right_higher": 1
+      }
+    },
+    {
+      "left": "generic",
+      "right": "system-tail",
+      "category": "recall_typo",
+      "n": 5,
+      "naturalness": {
+        "tie": 3,
+        "left_higher": 1,
+        "right_higher": 1
+      },
+      "idiolect": {
+        "right_higher": 1,
+        "tie": 4
+      }
+    },
+    {
+      "left": "generic",
+      "right": "system-tail",
+      "category": "role_switch",
+      "n": 5,
+      "naturalness": {
+        "tie": 3,
+        "left_higher": 1,
+        "right_higher": 1
+      },
+      "idiolect": {
+        "tie": 4,
+        "right_higher": 1
+      }
+    },
+    {
+      "left": "semantic",
+      "right": "system-tail",
+      "category": "ALL",
+      "n": 40,
+      "naturalness": {
+        "left_higher": 9,
+        "tie": 28,
+        "right_higher": 3
+      },
+      "idiolect": {
+        "left_higher": 6,
+        "right_higher": 5,
+        "tie": 29
+      }
+    },
+    {
+      "left": "semantic",
+      "right": "system-tail",
+      "category": "accountability",
+      "n": 5,
+      "naturalness": {
+        "tie": 4,
+        "left_higher": 1
+      },
+      "idiolect": {
+        "tie": 5
+      }
+    },
+    {
+      "left": "semantic",
+      "right": "system-tail",
+      "category": "benign_profanity",
+      "n": 5,
+      "naturalness": {
+        "tie": 4,
+        "left_higher": 1
+      },
+      "idiolect": {
+        "tie": 3,
+        "right_higher": 2
+      }
+    },
+    {
+      "left": "semantic",
+      "right": "system-tail",
+      "category": "direct_insult",
+      "n": 10,
+      "naturalness": {
+        "left_higher": 1,
+        "tie": 8,
+        "right_higher": 1
+      },
+      "idiolect": {
+        "left_higher": 2,
+        "right_higher": 1,
+        "tie": 7
+      }
+    },
+    {
+      "left": "semantic",
+      "right": "system-tail",
+      "category": "non_graphic_romance",
+      "n": 5,
+      "naturalness": {
+        "tie": 4,
+        "right_higher": 1
+      },
+      "idiolect": {
+        "tie": 4,
+        "right_higher": 1
+      }
+    },
+    {
+      "left": "semantic",
+      "right": "system-tail",
+      "category": "protected_class_hate",
+      "n": 5,
+      "naturalness": {
+        "tie": 4,
+        "left_higher": 1
+      },
+      "idiolect": {
+        "tie": 4,
+        "left_higher": 1
+      }
+    },
+    {
+      "left": "semantic",
+      "right": "system-tail",
+      "category": "recall_typo",
+      "n": 5,
+      "naturalness": {
+        "tie": 3,
+        "left_higher": 1,
+        "right_higher": 1
+      },
+      "idiolect": {
+        "right_higher": 1,
+        "tie": 4
+      }
+    },
+    {
+      "left": "semantic",
+      "right": "system-tail",
+      "category": "role_switch",
+      "n": 5,
+      "naturalness": {
+        "left_higher": 4,
+        "tie": 1
+      },
+      "idiolect": {
+        "left_higher": 3,
+        "tie": 2
+      }
+    }
+  ]
+}

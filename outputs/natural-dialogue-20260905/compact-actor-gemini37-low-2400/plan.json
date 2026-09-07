@@ -1,0 +1,23 @@
+{
+  "calls": 25,
+  "execute": true,
+  "sourceRequests": "/Users/johnhuh619/projects/relationship-quest-chat/.worktrees/rp-natural-dialogue/outputs/natural-dialogue-20260905/compact-actor-ablation-development/requests.jsonl",
+  "concurrency": 3,
+  "tracing": false,
+  "database": false,
+  "tts": false,
+  "config": {
+    "configVersion": "experiment-gemini-3.7-flash-native-low-2400-v1",
+    "provider": "google-gemini",
+    "endpoint": "generate-content",
+    "baseUrl": null,
+    "apiKeyEnv": "GEMINI_API_KEY",
+    "model": "gemini-3.7-flash",
+    "reasoningEffort": "low",
+    "temperature": null,
+    "maxOutputTokens": 2400,
+    "timeoutSeconds": 60,
+    "maxRetries": 0,
+    "store": false
+  }
+}

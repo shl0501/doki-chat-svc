@@ -1,0 +1,29 @@
+{
+  "ordinaryGate": {
+    "canariesPassed": 43,
+    "testsPassed": 2853,
+    "skipped": 293,
+    "warnings": 2,
+    "log": "gate-all-final.log"
+  },
+  "postgresGate": {
+    "passed": 296,
+    "skipped": 0,
+    "warnings": 1,
+    "disposableDatabaseRemoved": true,
+    "log": "gate-postgres-final.log"
+  },
+  "ruff": "PASS",
+  "gitDiffCheck": "PASS",
+  "oldNativeRequestsByteIdentical": 30,
+  "allPreviousTrackedImmutableJsonUnchanged": 781,
+  "compressedRequestArtifactsRoundTripVerified": 34,
+  "platformUidAlignment": {
+    "source": "current dokilabs-clean platform database snapshot",
+    "characters": 5,
+    "chapters": 20,
+    "log": "local-platform-uid-alignment.log"
+  },
+  "knownSeedDrift": "api-svc/data/seed/content.json still has three chapters per character; actual local DB has the previously synchronized four and passes the same UID verifier.",
+  "initialFailures": "Ordinary/PG expectations and README pointed to superseded active revisions; free-chat test required the removed legacy ladder. Updated active fixtures while historical v2 hash remains exact. Output scripts were formatted without changing prompt literal values."
+}

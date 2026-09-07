@@ -1,0 +1,15 @@
+{
+  "servingCanariesPassed": 43,
+  "servingOtherPassed": 2898,
+  "servingSkipped": 254,
+  "postgresPassed": 257,
+  "postgresSkipped": 0,
+  "stagedTreeContentTestsPassed": 63,
+  "lint": "PASS",
+  "stagedDiffCheck": "PASS",
+  "schemaMigrationPerformed": false,
+  "runtimeRestarted": false,
+  "providerCalls": 0,
+  "existingSnapshotsPreserved": 13,
+  "newVerificationSessions": 1
+}

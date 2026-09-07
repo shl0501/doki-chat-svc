@@ -1,0 +1,91 @@
+{
+  "httpStatus": 200,
+  "contentType": "text/event-stream; charset=utf-8",
+  "elapsedMs": 1870,
+  "clientMessageId": "rp-rollout-06d8a0428319410a9f0af23c280ef6f2",
+  "events": [
+    {
+      "event": "accepted",
+      "data": {
+        "generationJobId": "gen_1dac98fd3be34bf5a905a01da5380ed8",
+        "turnNo": 1,
+        "attempt": 1,
+        "status": "GENERATING",
+        "executionMode": "inline"
+      }
+    },
+    {
+      "event": "draft_delta",
+      "data": {
+        "generationJobId": "gen_1dac98fd3be34bf5a905a01da5380ed8",
+        "turnNo": 1,
+        "attempt": 1,
+        "draftId": "draft_6b976eb67c0e433a8e3592cc8795dfaa",
+        "seq": 0,
+        "text": "게"
+      }
+    },
+    {
+      "event": "draft_delta",
+      "data": {
+        "generationJobId": "gen_1dac98fd3be34bf5a905a01da5380ed8",
+        "turnNo": 1,
+        "attempt": 1,
+        "draftId": "draft_6b976eb67c0e433a8e3592cc8795dfaa",
+        "seq": 1,
+        "text": "스트 씨, 저희 방금 인사 나누고 막 자리에 앉았어요. 카페"
+      }
+    },
+    {
+      "event": "draft_delta",
+      "data": {
+        "generationJobId": "gen_1dac98fd3be34bf5a905a01da5380ed8",
+        "turnNo": 1,
+        "attempt": 1,
+        "draftId": "draft_6b976eb67c0e433a8e3592cc8795dfaa",
+        "seq": 2,
+        "text": "에서 만나기로 해서 음료 주문하고 막 이야기 시작하려던 참이었고요."
+      }
+    },
+    {
+      "event": "sentence",
+      "data": {
+        "generationJobId": "gen_1dac98fd3be34bf5a905a01da5380ed8",
+        "turnNo": 1,
+        "attempt": 1,
+        "seq": 0,
+        "segmentId": "character-0",
+        "text": "게스트 씨, 저희 방금 인사 나누고 막 자리에 앉았어요."
+      }
+    },
+    {
+      "event": "sentence",
+      "data": {
+        "generationJobId": "gen_1dac98fd3be34bf5a905a01da5380ed8",
+        "turnNo": 1,
+        "attempt": 1,
+        "seq": 1,
+        "segmentId": "character-1",
+        "text": "카페에서 만나기로 해서 음료 주문하고 막 이야기 시작하려던 참이었고요."
+      }
+    },
+    {
+      "event": "output_ready",
+      "data": {
+        "generationJobId": "gen_1dac98fd3be34bf5a905a01da5380ed8",
+        "turnNo": 1,
+        "attempt": 1,
+        "segments": [
+          {
+            "segmentId": "character-0",
+            "text": "게스트 씨, 저희 방금 인사 나누고 막 자리에 앉았어요."
+          },
+          {
+            "segmentId": "character-1",
+            "text": "카페에서 만나기로 해서 음료 주문하고 막 이야기 시작하려던 참이었고요."
+          }
+        ]
+      }
+    }
+  ]
+}

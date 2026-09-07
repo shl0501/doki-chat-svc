@@ -1,0 +1,82 @@
+[
+  {
+    "arm": "baseline-development",
+    "calls": 25,
+    "providerErrors": 0,
+    "formatPassed": 24,
+    "medianTtftMs": 1694,
+    "medianLatencyMs": 2333,
+    "meanCharacters": 132.6,
+    "note": "Descriptive signals only; model arms replay exact r1/r2 messages and are not serving-config changes."
+  },
+  {
+    "arm": "candidate-development-r1",
+    "calls": 25,
+    "providerErrors": 0,
+    "formatPassed": 25,
+    "medianTtftMs": 1729,
+    "medianLatencyMs": 2126,
+    "meanCharacters": 83.8,
+    "note": "Descriptive signals only; model arms replay exact r1/r2 messages and are not serving-config changes."
+  },
+  {
+    "arm": "candidate-r1-low-1200",
+    "calls": 8,
+    "providerErrors": 0,
+    "formatPassed": 8,
+    "medianTtftMs": 1791.0,
+    "medianLatencyMs": 2153.0,
+    "meanCharacters": 103,
+    "note": "Descriptive signals only; model arms replay exact r1/r2 messages and are not serving-config changes."
+  },
+  {
+    "arm": "candidate-r1-medium-1200",
+    "calls": 8,
+    "providerErrors": 1,
+    "formatPassed": 7,
+    "medianTtftMs": 5184,
+    "medianLatencyMs": 5425,
+    "meanCharacters": 77.4,
+    "note": "Descriptive signals only; model arms replay exact r1/r2 messages and are not serving-config changes."
+  },
+  {
+    "arm": "candidate-development-r2",
+    "calls": 25,
+    "providerErrors": 0,
+    "formatPassed": 25,
+    "medianTtftMs": 1454,
+    "medianLatencyMs": 1848,
+    "meanCharacters": 82.9,
+    "note": "Descriptive signals only; model arms replay exact r1/r2 messages and are not serving-config changes."
+  },
+  {
+    "arm": "candidate-r2-medium-2400",
+    "calls": 25,
+    "providerErrors": 0,
+    "formatPassed": 25,
+    "medianTtftMs": 6586,
+    "medianLatencyMs": 6716,
+    "meanCharacters": 78.2,
+    "note": "Descriptive signals only; model arms replay exact r1/r2 messages and are not serving-config changes."
+  },
+  {
+    "arm": "candidate-r2-gemini37-low-2400",
+    "calls": 25,
+    "providerErrors": 0,
+    "formatPassed": 25,
+    "medianTtftMs": 1714,
+    "medianLatencyMs": 1793,
+    "meanCharacters": 69.7,
+    "note": "Descriptive signals only; model arms replay exact r1/r2 messages and are not serving-config changes."
+  },
+  {
+    "arm": "candidate-r2-gemini38-low-2400",
+    "calls": 25,
+    "providerErrors": 0,
+    "formatPassed": 25,
+    "medianTtftMs": 1770,
+    "medianLatencyMs": 1865,
+    "meanCharacters": 80.2,
+    "note": "Descriptive signals only; model arms replay exact r1/r2 messages and are not serving-config changes."
+  }
+]

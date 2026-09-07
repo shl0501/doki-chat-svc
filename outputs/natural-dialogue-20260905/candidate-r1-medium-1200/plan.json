@@ -1,0 +1,23 @@
+{
+  "calls": 8,
+  "execute": true,
+  "sourceRequests": "/Users/johnhuh619/projects/relationship-quest-chat/.worktrees/rp-natural-dialogue/outputs/natural-dialogue-20260905/candidate-development-r1/requests.jsonl",
+  "concurrency": 3,
+  "tracing": false,
+  "database": false,
+  "tts": false,
+  "config": {
+    "configVersion": "experiment-native-medium-1200-v1",
+    "provider": "google-gemini",
+    "endpoint": "generate-content",
+    "baseUrl": null,
+    "apiKeyEnv": "GEMINI_API_KEY",
+    "model": "gemini-3.6-flash",
+    "reasoningEffort": "medium",
+    "temperature": null,
+    "maxOutputTokens": 1200,
+    "timeoutSeconds": 60,
+    "maxRetries": 0,
+    "store": false
+  }
+}

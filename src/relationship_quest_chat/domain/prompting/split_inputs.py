@@ -35,6 +35,7 @@ from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV
 from relationship_quest_chat.domain.prompting.relationship_profiles import (
     ChapterRelationshipProfileSpec,
 )
+from relationship_quest_chat.domain.prompting.spoken_dialogue import SpeechEditPolicy
 
 
 @dataclass(frozen=True, slots=True)
@@ -162,6 +163,7 @@ class SplitCompiledPrompt:
     current_history_message_count: int = 0
     prompt_frame_revision: str | None = None
     prompt_frame_digest: str | None = None
+    speech_edit_policy: SpeechEditPolicy | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -189,6 +191,7 @@ def compiled_prompt(
     current_history_message_count: int = 0,
     prompt_frame_revision: str | None = None,
     prompt_frame_digest: str | None = None,
+    speech_edit_policy: SpeechEditPolicy | None = None,
 ) -> SplitCompiledPrompt:
     return SplitCompiledPrompt(
         messages=messages,
@@ -208,6 +211,7 @@ def compiled_prompt(
         current_history_message_count=current_history_message_count,
         prompt_frame_revision=prompt_frame_revision,
         prompt_frame_digest=prompt_frame_digest,
+        speech_edit_policy=speech_edit_policy,
     )
 
 

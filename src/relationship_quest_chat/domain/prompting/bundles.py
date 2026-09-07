@@ -175,7 +175,7 @@ def parse_split_prompt_bundle(key: str, payload: dict[str, Any], digest: str) ->
         assessment=assessment,
         final_dialogue=final_dialogue,
         writer_register=_choice(
-            compiler["writerRegister"], "compilerOptions.writerRegister", {"v1", "v2"}
+            compiler["writerRegister"], "compilerOptions.writerRegister", {"v1", "v2", "v3"}
         ),
         assessor_vocabulary=assessor_vocabulary,
         source_digest=_text(digest, "digest"),

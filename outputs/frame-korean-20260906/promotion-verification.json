@@ -1,0 +1,12 @@
+{
+  "changedExistingFiles": [
+    "pointers/content-pointers-v1.json"
+  ],
+  "previousFilesCompared": 877,
+  "newFrame": "split-frame-r5-v15",
+  "newDefinitions": 46,
+  "activeCharacters": 5,
+  "activeChapters": 20,
+  "personasProfilesModelsUnchanged": true,
+  "candidateSha256": "64ad43808a414dae9323417850649491d2587654bc86232c8d9fc988bad82319"
+}

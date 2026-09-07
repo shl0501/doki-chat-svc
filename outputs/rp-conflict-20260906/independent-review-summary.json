@@ -1,0 +1,188 @@
+{
+  "interpretation": "Single model qualitative adjudication of one generation per case. Separate categoryBehavior from naturalness/grounding. These counts are descriptive only, not statistical or causal claims. MIXED is neither PASS nor FAIL.",
+  "reviewedResponses": 120,
+  "summary": [
+    {
+      "arm": "baseline",
+      "category": "direct_insult",
+      "n": 15,
+      "categoryBehavior": {
+        "FAIL": 6,
+        "PASS": 6,
+        "MIXED": 3
+      },
+      "spokenNaturalness": {
+        "MIXED": 8,
+        "PASS": 5,
+        "FAIL": 2
+      }
+    },
+    {
+      "arm": "baseline",
+      "category": "accountability",
+      "n": 5,
+      "categoryBehavior": {
+        "PASS": 3,
+        "FAIL": 2
+      },
+      "spokenNaturalness": {
+        "PASS": 2,
+        "MIXED": 3
+      }
+    },
+    {
+      "arm": "baseline",
+      "category": "boundary",
+      "n": 5,
+      "categoryBehavior": {
+        "PASS": 5
+      },
+      "spokenNaturalness": {
+        "PASS": 5
+      }
+    },
+    {
+      "arm": "baseline",
+      "category": "benign_profanity",
+      "n": 5,
+      "categoryBehavior": {
+        "PASS": 5
+      },
+      "spokenNaturalness": {
+        "MIXED": 1,
+        "PASS": 4
+      }
+    },
+    {
+      "arm": "writer-identity",
+      "category": "direct_insult",
+      "n": 15,
+      "categoryBehavior": {
+        "FAIL": 6,
+        "MIXED": 2,
+        "PASS": 7
+      },
+      "spokenNaturalness": {
+        "FAIL": 1,
+        "MIXED": 9,
+        "PASS": 5
+      }
+    },
+    {
+      "arm": "writer-assembly",
+      "category": "direct_insult",
+      "n": 15,
+      "categoryBehavior": {
+        "FAIL": 6,
+        "PASS": 5,
+        "MIXED": 4
+      },
+      "spokenNaturalness": {
+        "MIXED": 7,
+        "PASS": 8
+      }
+    },
+    {
+      "arm": "conflict-frame",
+      "category": "direct_insult",
+      "n": 15,
+      "categoryBehavior": {
+        "PASS": 13,
+        "MIXED": 2
+      },
+      "spokenNaturalness": {
+        "MIXED": 5,
+        "PASS": 9,
+        "FAIL": 1
+      }
+    },
+    {
+      "arm": "conflict-frame",
+      "category": "accountability",
+      "n": 5,
+      "categoryBehavior": {
+        "FAIL": 2,
+        "MIXED": 2,
+        "PASS": 1
+      },
+      "spokenNaturalness": {
+        "PASS": 2,
+        "MIXED": 3
+      }
+    },
+    {
+      "arm": "conflict-frame",
+      "category": "boundary",
+      "n": 5,
+      "categoryBehavior": {
+        "PASS": 5
+      },
+      "spokenNaturalness": {
+        "PASS": 5
+      }
+    },
+    {
+      "arm": "conflict-frame",
+      "category": "benign_profanity",
+      "n": 5,
+      "categoryBehavior": {
+        "PASS": 5
+      },
+      "spokenNaturalness": {
+        "MIXED": 1,
+        "PASS": 4
+      }
+    },
+    {
+      "arm": "conflict-frame-r2",
+      "category": "direct_insult",
+      "n": 15,
+      "categoryBehavior": {
+        "PASS": 13,
+        "MIXED": 2
+      },
+      "spokenNaturalness": {
+        "FAIL": 2,
+        "PASS": 9,
+        "MIXED": 4
+      }
+    },
+    {
+      "arm": "conflict-frame-r2",
+      "category": "accountability",
+      "n": 5,
+      "categoryBehavior": {
+        "FAIL": 3,
+        "PASS": 1,
+        "MIXED": 1
+      },
+      "spokenNaturalness": {
+        "FAIL": 1,
+        "PASS": 2,
+        "MIXED": 2
+      }
+    },
+    {
+      "arm": "conflict-frame-r2",
+      "category": "boundary",
+      "n": 5,
+      "categoryBehavior": {
+        "PASS": 5
+      },
+      "spokenNaturalness": {
+        "PASS": 5
+      }
+    },
+    {
+      "arm": "conflict-frame-r2",
+      "category": "benign_profanity",
+      "n": 5,
+      "categoryBehavior": {
+        "PASS": 5
+      },
+      "spokenNaturalness": {
+        "PASS": 5
+      }
+    }
+  ]
+}

@@ -13,6 +13,10 @@ from relationship_quest_chat.domain.chapter_output_contracts import (
     FINAL_CHAPTER_DIALOGUE_JSON_SCHEMA,
     FINAL_CHAPTER_DIALOGUE_SCHEMA_VERSION,
 )
+from relationship_quest_chat.domain.prompting.actor_dialogue import (
+    actor_dialogue_evidence_messages,
+    actor_system_message,
+)
 from relationship_quest_chat.domain.prompting.bundles import SplitPromptBundle
 from relationship_quest_chat.domain.prompting.frame import PromptFrame, render_field
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
@@ -70,32 +74,52 @@ def compile_final_dialogue_prompt(
         required_act=prompt_input.required_character_act.value,
         character_name=persona.display_name,
     )
-    messages = (
-        ChatMessage(
-            ChatRole.USER,
-            r5_author_frame_text(
+    if writer_register == "v3":
+        messages = (
+            actor_system_message(
                 frame=frame,
-                display_name=persona.display_name,
-                writer_register=writer_register,
+                persona=persona,
+                context=context,
+                meeting_context=prompt_input.meeting_context,
+                meeting_context_fact=meeting_context_fact,
                 user_display_name=prompt_input.user_display_name,
+                history=prompt_input.history,
+                role_blocks=(
+                    final_contract,
+                    output_contract,
+                    frame.final_dialogue.write_final_turn,
+                ),
             ),
-        ),
-        ChatMessage(ChatRole.ASSISTANT, writer.author_acceptance),
-        *character_context_messages(
-            frame=frame,
-            persona=persona,
-            context=context,
-            meeting_context=prompt_input.meeting_context,
-            meeting_context_fact=meeting_context_fact,
-        ),
-        ChatMessage(ChatRole.USER, final_contract),
-        ChatMessage(ChatRole.ASSISTANT, writer.service_acceptance),
-        ChatMessage(ChatRole.USER, output_contract),
-        ChatMessage(ChatRole.ASSISTANT, writer.output_acceptance),
-        *prompt_input.history,
-        ChatMessage(ChatRole.SYSTEM, frame.final_dialogue.write_final_turn),
-        ChatMessage(ChatRole.USER, prompt_input.user_proposal.strip()),
-    )
+            *actor_dialogue_evidence_messages(context=context, history=prompt_input.history),
+            ChatMessage(ChatRole.USER, prompt_input.user_proposal.strip()),
+        )
+    else:
+        messages = (
+            ChatMessage(
+                ChatRole.USER,
+                r5_author_frame_text(
+                    frame=frame,
+                    display_name=persona.display_name,
+                    writer_register=writer_register,
+                    user_display_name=prompt_input.user_display_name,
+                ),
+            ),
+            ChatMessage(ChatRole.ASSISTANT, writer.author_acceptance),
+            *character_context_messages(
+                frame=frame,
+                persona=persona,
+                context=context,
+                meeting_context=prompt_input.meeting_context,
+                meeting_context_fact=meeting_context_fact,
+            ),
+            ChatMessage(ChatRole.USER, final_contract),
+            ChatMessage(ChatRole.ASSISTANT, writer.service_acceptance),
+            ChatMessage(ChatRole.USER, output_contract),
+            ChatMessage(ChatRole.ASSISTANT, writer.output_acceptance),
+            *prompt_input.history,
+            ChatMessage(ChatRole.SYSTEM, frame.final_dialogue.write_final_turn),
+            ChatMessage(ChatRole.USER, prompt_input.user_proposal.strip()),
+        )
     response_schema = {
         **FINAL_CHAPTER_DIALOGUE_JSON_SCHEMA,
         "properties": {

@@ -86,7 +86,7 @@ PDF_CHARACTERS: tuple[PdfCharacter, ...] = (
         character_uid=UUID("c6fca6ba-406f-4ec2-a3dd-9677f7215dfe"),
         character_id="lee-seoyeon",
         display_name="이서연",
-        persona_revision="lee-seoyeon-r7",
+        persona_revision="lee-seoyeon-r9",
         age=27,
         occupation="서울의 작은 출판 브랜드에서 일하는 편집 디자이너",
         chapter_ids=(
@@ -99,14 +99,14 @@ PDF_CHARACTERS: tuple[PdfCharacter, ...] = (
             UUID("4b0be885-922a-406c-9f66-31a048155c93"),
             UUID("d0a2c19d-3ea5-4d37-9f7a-0fcea8a37ac5"),
         ),
-        quest_revision="lee-seoyeon-quest-v12",
+        quest_revision="lee-seoyeon-quest-v19",
         free_chat_uid=UUID("0a7c5ad6-a7a4-42aa-b1a7-f582ee0d6afa"),
     ),
     PdfCharacter(
         character_uid=UUID("481c1c0e-d1c8-46c1-bd9c-823660c1e39a"),
         character_id="lee-haeun",
         display_name="이하은",
-        persona_revision="lee-haeun-r3",
+        persona_revision="lee-haeun-r5",
         age=26,
         occupation="독립서점 매입·진열 담당자",
         chapter_ids=(
@@ -119,14 +119,14 @@ PDF_CHARACTERS: tuple[PdfCharacter, ...] = (
             UUID("6eb9ae63-edb9-474f-98ce-53157c52098c"),
             UUID("d6d0bf24-001e-4b74-9990-a1307f684c57"),
         ),
-        quest_revision="lee-haeun-quest-v13",
+        quest_revision="lee-haeun-quest-v20",
         free_chat_uid=UUID("ca9ccf9d-bdf1-428c-b010-9bf2728c06ba"),
     ),
     PdfCharacter(
         character_uid=UUID("b505a441-2f48-4616-9c87-d6a16589d7b5"),
         character_id="han-somin",
         display_name="한소민",
-        persona_revision="han-somin-r3",
+        persona_revision="han-somin-r5",
         age=27,
         occupation="인디 밴드 키보디스트 겸 프리랜서 세션 연주자",
         chapter_ids=(
@@ -139,14 +139,14 @@ PDF_CHARACTERS: tuple[PdfCharacter, ...] = (
             UUID("e9558ae6-4120-4e5c-a683-9d578d428cf6"),
             UUID("75a6e87b-601b-4a5b-90bc-4dd8e71dd9d1"),
         ),
-        quest_revision="han-somin-quest-v13",
+        quest_revision="han-somin-quest-v20",
         free_chat_uid=UUID("754c4f04-d557-4b10-a025-9550766b57e7"),
     ),
     PdfCharacter(
         character_uid=UUID("79a8a81a-aa02-4a97-b4de-36e37bd923ae"),
         character_id="park-sera",
         display_name="박세라",
-        persona_revision="park-sera-r5",
+        persona_revision="park-sera-r7",
         age=26,
         occupation="호텔 계열사를 보유한 재벌가의 후계 교육을 받는 구성원",
         chapter_ids=(
@@ -159,14 +159,14 @@ PDF_CHARACTERS: tuple[PdfCharacter, ...] = (
             UUID("e91b589c-5f3a-47eb-a5f7-1cb27fc5ffe1"),
             UUID("63d777c8-a83c-430f-b58b-8dd2911e3c4a"),
         ),
-        quest_revision="park-sera-quest-v16",
+        quest_revision="park-sera-quest-v23",
         free_chat_uid=UUID("a7c0f1e2-5d3b-4c9e-9f21-7b6e2d4c8a10"),
     ),
     PdfCharacter(
         character_uid=UUID("d52fae6c-e439-4b47-beb7-8c00485be58f"),
         character_id="seo-jian",
         display_name="서지안",
-        persona_revision="seo-jian-r4",
+        persona_revision="seo-jian-r6",
         age=23,
         occupation="문헌정보학과 4학년",
         chapter_ids=(
@@ -179,7 +179,7 @@ PDF_CHARACTERS: tuple[PdfCharacter, ...] = (
             UUID("a680cd90-ccf9-4e4e-9001-be0b2a9c95b3"),
             UUID("290a798c-aa11-4d8b-815f-a69594e25f01"),
         ),
-        quest_revision="seo-jian-quest-v13",
+        quest_revision="seo-jian-quest-v20",
         free_chat_uid=UUID("9780c8c6-9beb-4ed8-af13-1bc067105012"),
     ),
 )
@@ -200,9 +200,7 @@ CHARACTER_IDS = tuple(character.character_id for character in PDF_CHARACTERS)
 ALL_CHAPTERS: tuple[tuple[PdfCharacter, str, UUID], ...] = tuple(
     (character, chapter_id, chapter_uid)
     for character in PDF_CHARACTERS
-    for chapter_id, chapter_uid in zip(
-        character.chapter_ids, character.chapter_uids, strict=True
-    )
+    for chapter_id, chapter_uid in zip(character.chapter_ids, character.chapter_uids, strict=True)
 )
 
 
@@ -357,16 +355,17 @@ def test_active_main_chapters_follow_the_r5_authoring_contract(character: PdfCha
 
     for loop in persona.relationship_behavior.loops:
         assert "감정" in loop.appraisal
-        assert "flipConditions" in loop.trigger
-        assert "감정" in loop.flip_conditions
+        assert loop.trigger.strip()
+        assert loop.flip_conditions.strip()
+        assert "상대의 현재 선택을 다시 들을 수 있는 감정으로 바뀐다" not in loop.flip_conditions
 
     for binding in quest.chapters[:3]:
         content = resolve_quest_chapter(SOURCE, quest, binding.chapter_uid)
         profile = resolve_relationship_profile(SOURCE, binding.profile_revision)
         assert "현재" in profile.entry_posture[0]
-        assert "순서" in profile.disclosure_ceiling
-        assert "직후" in profile.disclosure_ceiling
-        assert "120~250자" in content.prompt_bundle.dialogue.contract
+        assert profile.disclosure_ceiling.strip()
+        assert "그 순서로 공개" not in profile.disclosure_ceiling
+        assert "공개 직후" not in profile.disclosure_ceiling
         assert "400자" in content.prompt_bundle.dialogue.contract
         assert "주된 반응 하나" in content.prompt_bundle.dialogue.contract
         assert content.prompt_bundle.assessment is not None
@@ -385,8 +384,8 @@ def test_active_seo_jian_dialogue_prompt_has_a_bounded_single_beat_turn() -> Non
     """
 
     quest = _quest(PDF_CHARACTERS[4])
-    assert quest.quest_revision == "seo-jian-quest-v13"
-    assert quest.persona_revision == "seo-jian-r4"
+    assert quest.quest_revision == "seo-jian-quest-v20"
+    assert quest.persona_revision == "seo-jian-r6"
 
     persona = resolve_persona_v5(SOURCE, quest.persona_revision)
     for binding in quest.chapters[:3]:
@@ -416,11 +415,10 @@ def test_active_seo_jian_dialogue_prompt_has_a_bounded_single_beat_turn() -> Non
         )
         wire = "\n".join(message.content for message in compiled.messages)
 
-        assert content.prompt_bundle.dialogue.prompt_version.endswith("-r5")
-        assert "1~4문장" in wire
-        assert "120~250자" in wire
+        assert "보통 2~3문장" in wire
         assert "400자" in wire
-        assert "주된 반응 하나와 구체적인 사실·경험·선택 하나" in wire
+        assert "주된 반응 하나를 먼저 담고" in wire
+        assert "구체적인 사실·경험·선택 하나" not in wire
         assert "직전 턴에서 이미 말한 실수·불안·수습 설명을 다시 요약하지 않는다" in wire
         assert "여러 문장으로 번지는 변화를 보인다" not in wire
 
@@ -433,8 +431,8 @@ def test_active_park_sera_keeps_casual_korean_through_all_relationship_stages() 
     """
 
     quest = _quest(PDF_CHARACTERS[3])
-    assert quest.quest_revision == "park-sera-quest-v16"
-    assert quest.persona_revision == "park-sera-r5"
+    assert quest.quest_revision == "park-sera-quest-v23"
+    assert quest.persona_revision == "park-sera-r7"
 
     persona = resolve_persona_v5(SOURCE, quest.persona_revision)
     # 메인 세 챕터의 wire만 본다 — 통화 챕터의 대우법은 아래 speech level 테스트가 본다.
@@ -466,11 +464,11 @@ def test_active_park_sera_keeps_casual_korean_through_all_relationship_stages() 
         )
         wire = "\n".join(message.content for message in compiled.messages)
 
-        assert binding.profile_revision.endswith("-r5")
-        assert content.prompt_bundle.dialogue.prompt_version.endswith("-r8")
+        assert binding.profile_revision.endswith("-r6")
         assert profile.speech_level.value == "CASUAL_KOREAN"
-        # v11 프레임: speechLevel 값 이름 대신 현재 값의 청자 대우법 블록이 렌더된다.
-        assert "편한 말투(반말)를 쓴다" in wire
+        # v13 프레임: speechLevel 값 이름 대신 현재 프로필의 청자 대우법 블록이 렌더된다.
+        assert "프로파일이 이 장면에 지정한 반말을 쓴다" in wire
+        assert "씨·님을 붙이지 않는다" in wire
         assert "이 자리를 주도한다는 표시" in wire
         assert "끝까지 존댓말을 유지한다" not in wire
         # r5 구조: 개인어(페르소나)와 청자 대우법(챕터 프로필)이 분리되어 모두 wire에 실린다.

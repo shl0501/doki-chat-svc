@@ -1,0 +1,12 @@
+{
+  "release_id": "release-be17012992784a05bb487621f30b3fc6",
+  "release_created": true,
+  "versions_created": 45,
+  "versions_reused": 0,
+  "characters": 5,
+  "chapters": 20,
+  "sourceCommit": "a6a066de001e8e4d926c91fdf4ba3de328f0357d",
+  "manifestHash": "dc843b26f3b3d73c52e54519484f1035a7eabb2205f717422487ddf4b691e9d6",
+  "target": "dokilabs-clean local chat database",
+  "frame": "split-frame-r5-v26"
+}

@@ -1,0 +1,14 @@
+{
+  "sourceCommit": "4b4976107efff2276578a1301fc7cf8408594b2d",
+  "image": "relationship-quest-chat:rp-4b49761",
+  "imageId": "sha256:32706ef6e571eec3a5273c2949e83e9041137a9c829d02c56a39e12ee5700967",
+  "releaseId": "release-fc3f8dfbca194e9abf1aecc4b302b5cb",
+  "frame": "split-frame-r5-v15",
+  "activeChapters": 20,
+  "oldRunSnapshots": 11,
+  "oldRunSnapshotsUnchanged": true,
+  "beforeSnapshotsSha256": "6aad6be6aa3bb72910e0e6290ae4872ea361d7b364350757b5f84475dc1d9849",
+  "migration": "0003_ordered_terminal_delivery",
+  "stack": "dokilabs-clean",
+  "url": "http://localhost:5173"
+}

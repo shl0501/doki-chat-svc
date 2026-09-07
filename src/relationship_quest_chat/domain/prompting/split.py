@@ -172,7 +172,7 @@ class SplitPromptCompiler:
         )
         if resolved_assessor_vocabulary not in {"v2", "v3"}:
             raise ValueError(f"unsupported assessor vocabulary: {resolved_assessor_vocabulary}")
-        if resolved_writer_register not in {"v1", "v2"}:
+        if resolved_writer_register not in {"v1", "v2", "v3"}:
             raise ValueError(f"unsupported writer register: {resolved_writer_register}")
         if bundle.writer_register != resolved_writer_register:
             raise ValueError("prompt bundle writerRegister differs from compiler")

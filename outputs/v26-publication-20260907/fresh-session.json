@@ -1,0 +1,8 @@
+{
+  "httpStatus": 200,
+  "runId": "run_fed746032858b527116e906b",
+  "userId": "v26-publication-d29390b9774a469b90eabeb6b6b4457b",
+  "path": "/v1/me/characters/c6fca6ba-406f-4ec2-a3dd-9677f7215dfe/chapters/74d2ca6b-83b0-4cc4-94c2-5d61e0962166/session",
+  "providerCalls": 0,
+  "purpose": "Verify a fresh session pins v26; no dialogue or TTS requested."
+}

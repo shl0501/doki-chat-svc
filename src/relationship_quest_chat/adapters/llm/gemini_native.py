@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+import json
+import sys
 import time
 from collections.abc import AsyncIterator, Callable, Mapping
 from typing import Any
@@ -15,6 +17,8 @@ from relationship_quest_chat.domain.model_config import WriterModelConfig
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.ports.author import (
     AuthorClientError,
+    StructuredAuthorCompletion,
+    StructuredAuthorRequest,
     TextAuthorCompleted,
     TextAuthorCompletion,
     TextAuthorDelta,
@@ -62,7 +66,7 @@ class GeminiNativePermanentAuthorError(GeminiNativeAuthorError):
 
 
 class GeminiNativeTextAuthorClient:
-    """Plain-text dialogue adapter for Gemini's native streaming API."""
+    """Text and structured author adapter for Gemini's native streaming API."""
 
     def __init__(
         self,
@@ -135,6 +139,62 @@ class GeminiNativeTextAuthorClient:
             )
             return completion
 
+    def complete_structured(self, request: StructuredAuthorRequest) -> StructuredAuthorCompletion:
+        self._require_matching_config_version(request)
+        if self._langfuse_client is None:
+            return self._complete_structured(request)
+        with self._langfuse_client.start_as_current_observation(
+            **self._observation_kwargs(request, structured=True)
+        ) as generation:
+            completion = self._complete_structured(request)
+            generation.update(
+                output=completion.payload,
+                usage_details=completion.usage,
+                metadata=_completion_metadata(completion),
+            )
+            return completion
+
+    async def complete_structured_async(
+        self, request: StructuredAuthorRequest
+    ) -> StructuredAuthorCompletion:
+        self._require_matching_config_version(request)
+        generation = None
+        context = None
+        if self._langfuse_client is not None:
+            context = self._langfuse_client.start_as_current_observation(
+                **self._observation_kwargs(request, structured=True, include_input=False)
+            )
+            generation = context.__enter__()
+        completion: StructuredAuthorCompletion | None = None
+        cancelled = False
+        trace_exception = (None, None, None)
+        try:
+            text_completion = await self._complete_text_async(
+                request,
+                response_json_schema=request.response_schema,
+            )
+            completion = _structured_completion(text_completion)
+            return completion
+        except asyncio.CancelledError:
+            cancelled = True
+            trace_exception = sys.exc_info()
+            raise
+        except BaseException:
+            trace_exception = sys.exc_info()
+            raise
+        finally:
+            if generation is not None:
+                metadata: dict[str, object] = {"cancelled": cancelled}
+                if completion is not None:
+                    metadata.update(_completion_metadata(completion))
+                generation.update(
+                    output=completion.payload if completion is not None else None,
+                    usage_details=completion.usage if completion is not None else None,
+                    metadata=metadata,
+                )
+            if context is not None:
+                context.__exit__(*trace_exception)
+
     async def stream_text(self, request: TextAuthorRequest) -> AsyncIterator[TextAuthorStreamEvent]:
         """Yield native Gemini text chunks without a thread or intermediate queue."""
 
@@ -161,7 +221,7 @@ class GeminiNativeTextAuthorClient:
         completed: TextAuthorCompletion | None = None
         cancelled = False
         try:
-            async for event in self._stream_text_native(request):
+            async for event in self._stream_text_native(request, response_json_schema=None):
                 if isinstance(event, TextAuthorCompleted):
                     completed = event.completion
                 yield event
@@ -188,10 +248,16 @@ class GeminiNativeTextAuthorClient:
                 context.__exit__(None, None, None)
 
     async def _stream_text_native(
-        self, request: TextAuthorRequest
+        self,
+        request: StructuredAuthorRequest | TextAuthorRequest,
+        *,
+        response_json_schema: dict[str, Any] | None,
     ) -> AsyncIterator[TextAuthorStreamEvent]:
         system_instruction, contents = _native_messages(request.messages)
-        native_config = self._native_config(system_instruction)
+        native_config = self._native_config(
+            system_instruction,
+            response_json_schema=response_json_schema,
+        )
         started_ns = self._monotonic_ns()
         parts: list[str] = []
         first_token_ms: int | None = None
@@ -256,23 +322,58 @@ class GeminiNativeTextAuthorClient:
             if callable(closer):
                 await closer()
 
-    def _native_config(self, system_instruction: str | None) -> types.GenerateContentConfig:
-        return types.GenerateContentConfig(
-            system_instruction=system_instruction,
-            max_output_tokens=self._config.max_output_tokens,
-            automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
-            thinking_config=types.ThinkingConfig(
+    def _native_config(
+        self,
+        system_instruction: str | None,
+        *,
+        response_json_schema: dict[str, Any] | None = None,
+    ) -> types.GenerateContentConfig:
+        kwargs: dict[str, Any] = {
+            "system_instruction": system_instruction,
+            "max_output_tokens": self._config.max_output_tokens,
+            "automatic_function_calling": types.AutomaticFunctionCallingConfig(disable=True),
+            "thinking_config": types.ThinkingConfig(
                 thinking_level=_THINKING_LEVELS[self._config.reasoning_effort]
             ),
-        )
+        }
+        if response_json_schema is not None:
+            kwargs.update(
+                response_mime_type="application/json",
+                response_json_schema=response_json_schema,
+            )
+        return types.GenerateContentConfig(**kwargs)
 
     def _complete_text_stream(
         self,
         request: TextAuthorRequest,
         on_text_delta: Callable[[str], None] | None,
     ) -> TextAuthorCompletion:
+        return self._complete_stream_text(
+            request,
+            on_text_delta=on_text_delta,
+            response_json_schema=None,
+        )
+
+    def _complete_structured(self, request: StructuredAuthorRequest) -> StructuredAuthorCompletion:
+        text_completion = self._complete_stream_text(
+            request,
+            on_text_delta=None,
+            response_json_schema=request.response_schema,
+        )
+        return _structured_completion(text_completion)
+
+    def _complete_stream_text(
+        self,
+        request: StructuredAuthorRequest | TextAuthorRequest,
+        *,
+        on_text_delta: Callable[[str], None] | None,
+        response_json_schema: dict[str, Any] | None,
+    ) -> TextAuthorCompletion:
         system_instruction, contents = _native_messages(request.messages)
-        native_config = self._native_config(system_instruction)
+        native_config = self._native_config(
+            system_instruction,
+            response_json_schema=response_json_schema,
+        )
         started_ns = self._monotonic_ns()
         parts: list[str] = []
         first_token_ms: int | None = None
@@ -313,7 +414,64 @@ class GeminiNativeTextAuthorClient:
             chunk_count=chunk_count,
         )
 
-    def _require_matching_config_version(self, request: TextAuthorRequest) -> None:
+    async def _complete_text_async(
+        self,
+        request: StructuredAuthorRequest | TextAuthorRequest,
+        *,
+        response_json_schema: dict[str, Any] | None,
+    ) -> TextAuthorCompletion:
+        completion: TextAuthorCompletion | None = None
+        async for event in self._stream_text_native(
+            request,
+            response_json_schema=response_json_schema,
+        ):
+            if isinstance(event, TextAuthorCompleted):
+                completion = event.completion
+        if completion is None:
+            raise GeminiNativePermanentAuthorError(
+                "Gemini native stream ended without completion",
+                provider=_PROVIDER,
+                endpoint=_ENDPOINT,
+            )
+        return completion
+
+    def _observation_kwargs(
+        self,
+        request: StructuredAuthorRequest | TextAuthorRequest,
+        *,
+        structured: bool,
+        include_input: bool = True,
+    ) -> dict[str, Any]:
+        metadata = {
+            "provider": _PROVIDER,
+            "endpoint": _ENDPOINT,
+            "modelConfigVersion": self._config.config_version,
+            **dict(request.metadata),
+        }
+        if structured:
+            metadata["responseSchemaVersion"] = request.response_schema_version  # type: ignore[union-attr]
+        return {
+            "name": request.operation_name,
+            "as_type": "generation",
+            "input": (
+                [
+                    {"role": message.role.value, "content": message.content}
+                    for message in request.messages
+                ]
+                if include_input
+                else None
+            ),
+            "model": self._config.model,
+            "model_parameters": {
+                "max_output_tokens": self._config.max_output_tokens,
+                "reasoning_effort": self._config.reasoning_effort,
+            },
+            "metadata": metadata,
+        }
+
+    def _require_matching_config_version(
+        self, request: StructuredAuthorRequest | TextAuthorRequest
+    ) -> None:
         if request.model_config_version != self._config.config_version:
             raise ValueError("request and adapter model config versions differ")
 
@@ -344,6 +502,48 @@ class GeminiNativeTextAuthorClient:
                 return
             except _NATIVE_STREAM_ERRORS as error:
                 raise _mapped_native_error(error) from error
+
+
+def _structured_completion(
+    completion: TextAuthorCompletion,
+) -> StructuredAuthorCompletion:
+    try:
+        payload = json.loads(completion.text)
+    except json.JSONDecodeError as error:
+        raise GeminiNativePermanentAuthorError(
+            "Gemini native structured output was not valid JSON",
+            provider=_PROVIDER,
+            endpoint=_ENDPOINT,
+        ) from error
+    if not isinstance(payload, dict):
+        raise GeminiNativePermanentAuthorError(
+            "Gemini native structured output root was not an object",
+            provider=_PROVIDER,
+            endpoint=_ENDPOINT,
+        )
+    return StructuredAuthorCompletion(
+        payload=payload,
+        provider=completion.provider,
+        model=completion.model,
+        usage=completion.usage,
+        response_id=completion.response_id,
+        streamed=completion.streamed,
+        time_to_first_token_ms=completion.time_to_first_token_ms,
+        provider_latency_ms=completion.provider_latency_ms,
+        endpoint=completion.endpoint,
+        chunk_count=completion.chunk_count,
+    )
+
+
+def _completion_metadata(
+    completion: StructuredAuthorCompletion | TextAuthorCompletion,
+) -> dict[str, object]:
+    return {
+        "streamed": completion.streamed,
+        "chunkCount": completion.chunk_count,
+        "timeToFirstTokenMs": completion.time_to_first_token_ms,
+        "providerLatencyMs": completion.provider_latency_ms,
+    }
 
 
 def _native_messages(messages: tuple[ChatMessage, ...]) -> tuple[str | None, list[types.Content]]:

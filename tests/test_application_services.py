@@ -299,7 +299,7 @@ def test_restart_and_head_change_keep_existing_run_on_its_persisted_bundle() -> 
     assert restarted_factory.make_calls[1]["content"].ref.release_id == "release-new"
     assert (
         restarted_factory.make_calls[0]["content"].chapter.prompt_bundle.dialogue.prompt_version
-        == "lee-seoyeon-first-meeting-cafe-dialogue-writer-r4"
+        == "lee-seoyeon-first-meeting-cafe-dialogue-writer-r8"
     )
     assert (
         restarted_factory.make_calls[1]["content"].chapter.prompt_bundle.dialogue.prompt_version
@@ -380,7 +380,7 @@ def test_carryover_after_head_change_keeps_active_playthrough_release() -> None:
     assert factory.make_calls[-1]["content"].ref.release_id == "release-a"
     assert (
         factory.make_calls[-1]["content"].chapter.prompt_bundle.dialogue.prompt_version
-        == "lee-seoyeon-first-date-exhibition-dialogue-writer-r4"
+        == "lee-seoyeon-first-date-exhibition-dialogue-writer-r8"
     )
 
 

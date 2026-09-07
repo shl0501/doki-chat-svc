@@ -125,7 +125,7 @@ def test_every_served_chapter_pins_the_v2_bundle_and_explicit_frame(
 
 
 @pytest.mark.parametrize("character_uid,chapter_uid", _SERVED_CHAPTERS)
-def test_every_active_plain_text_dialogue_uses_gemini_3_6_native_minimal(
+def test_every_active_plain_text_dialogue_uses_fixed_gemini_3_6_native_minimal(
     character_uid: UUID, chapter_uid: UUID
 ) -> None:
     real_source = FileContentSource(REAL_DATA)

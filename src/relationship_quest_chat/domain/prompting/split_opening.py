@@ -13,6 +13,10 @@ from relationship_quest_chat.domain.chapter_output_contracts import (
     CHARACTER_DIALOGUE_JSON_SCHEMA,
     CHARACTER_DIALOGUE_TEXT_SCHEMA_VERSION,
 )
+from relationship_quest_chat.domain.prompting.actor_dialogue import (
+    actor_dialogue_evidence_messages,
+    actor_system_message,
+)
 from relationship_quest_chat.domain.prompting.bundles import SplitPromptBundle
 from relationship_quest_chat.domain.prompting.frame import PromptFrame
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
@@ -66,40 +70,63 @@ def compile_opening_prompt(
         chapter_uid=chapter_uid,
     )
     writer = frame.writer
-    messages = (
-        ChatMessage(
-            ChatRole.USER,
-            r5_author_frame_text(
+    if writer_register == "v3":
+        messages = (
+            actor_system_message(
                 frame=frame,
-                display_name=persona.display_name,
-                writer_register=writer_register,
+                persona=persona,
+                context=context,
+                meeting_context=prompt_input.meeting_context,
+                meeting_context_fact=meeting_context_fact,
                 user_display_name=prompt_input.user_display_name,
+                history=(),
+                role_blocks=(
+                    bundle.dialogue.contract,
+                    dialogue_output_contract(
+                        frame,
+                        schema_version=bundle.dialogue.response_schema_version,
+                    ),
+                    opening_turn_block(frame=frame, bundle=bundle, persona=persona),
+                ),
             ),
-        ),
-        ChatMessage(ChatRole.ASSISTANT, writer.author_acceptance),
-        *character_context_messages(
-            frame=frame,
-            persona=persona,
-            context=context,
-            meeting_context=prompt_input.meeting_context,
-            meeting_context_fact=meeting_context_fact,
-        ),
-        ChatMessage(ChatRole.USER, bundle.dialogue.contract),
-        ChatMessage(ChatRole.ASSISTANT, writer.service_acceptance),
-        ChatMessage(
-            ChatRole.USER,
-            dialogue_output_contract(
-                frame,
-                schema_version=bundle.dialogue.response_schema_version,
+            *actor_dialogue_evidence_messages(context=context, history=()),
+            ChatMessage(ChatRole.USER, "[WRITE_SESSION_OPENING]"),
+        )
+    else:
+        messages = (
+            ChatMessage(
+                ChatRole.USER,
+                r5_author_frame_text(
+                    frame=frame,
+                    display_name=persona.display_name,
+                    writer_register=writer_register,
+                    user_display_name=prompt_input.user_display_name,
+                ),
             ),
-        ),
-        ChatMessage(ChatRole.ASSISTANT, writer.output_acceptance),
-        ChatMessage(
-            ChatRole.USER,
-            "[CURRENT_BEAT / WRITE_SESSION_OPENING]\n"
-            + opening_turn_block(frame=frame, bundle=bundle, persona=persona),
-        ),
-    )
+            ChatMessage(ChatRole.ASSISTANT, writer.author_acceptance),
+            *character_context_messages(
+                frame=frame,
+                persona=persona,
+                context=context,
+                meeting_context=prompt_input.meeting_context,
+                meeting_context_fact=meeting_context_fact,
+            ),
+            ChatMessage(ChatRole.USER, bundle.dialogue.contract),
+            ChatMessage(ChatRole.ASSISTANT, writer.service_acceptance),
+            ChatMessage(
+                ChatRole.USER,
+                dialogue_output_contract(
+                    frame,
+                    schema_version=bundle.dialogue.response_schema_version,
+                ),
+            ),
+            ChatMessage(ChatRole.ASSISTANT, writer.output_acceptance),
+            ChatMessage(
+                ChatRole.USER,
+                "[CURRENT_BEAT / WRITE_SESSION_OPENING]\n"
+                + opening_turn_block(frame=frame, bundle=bundle, persona=persona),
+            ),
+        )
     return compiled_prompt(
         messages=messages,
         prompt_version=(
