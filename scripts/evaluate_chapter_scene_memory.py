@@ -128,8 +128,20 @@ def _assert_comparable_content(
     if candidate.prompt_frame.revision != CANDIDATE_FRAME:
         raise ValueError(f"candidate must pin {CANDIDATE_FRAME}")
     baseline_definition = baseline.definition
+    candidate_definition = candidate.definition
+    # 오프닝 **음성 id** 는 이 비교에서 정규화한다 — 아래 compile 이 쓰는 것은 opening.text 뿐이고,
+    # 소리를 다시 만들면(voice-svc 재발행) 객체가 새 키라 id 가 새로 난다. 그 차이로 A/B 를 멈추면
+    # 프롬프트와 무관한 이유로 평가가 죽는다. **문장이 바뀌면 여전히 걸린다.**
+    if candidate_definition.opening is not None and baseline_definition.opening is not None:
+        candidate_definition = dataclasses.replace(
+            candidate_definition,
+            opening=dataclasses.replace(
+                candidate_definition.opening,
+                opening_asset_id=baseline_definition.opening.opening_asset_id,
+            ),
+        )
     normalized_definition = dataclasses.replace(
-        candidate.definition,
+        candidate_definition,
         chapter_revision=baseline_definition.chapter_revision,
         split_prompt_bundle_revision=baseline_definition.split_prompt_bundle_revision,
         source_digest=baseline_definition.source_digest,
