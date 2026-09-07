@@ -23,6 +23,10 @@ from tests.content_fixtures import (
     build_fixture_data_tree,
     write_json,
 )
+from tests.support.active_content import active_quest_revision
+
+LEE_SEOYEON_UID = "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe"
+LEE_HAEUN_UID = "481c1c0e-d1c8-46c1-bd9c-823660c1e39a"
 
 _SOURCE = FileContentSource(REAL_DATA)
 
@@ -374,7 +378,7 @@ def test_rejects_a_broken_stage_chain(tmp_path: Path) -> None:
 def test_rejects_an_active_quest_that_does_not_have_three_chapters(tmp_path: Path) -> None:
     data_dir = tmp_path / "data"
     shutil.copytree(REAL_DATA, data_dir)
-    quest_path = data_dir / "quests" / "lee-seoyeon-quest-v22.json"
+    quest_path = data_dir / "quests" / f"{active_quest_revision(LEE_SEOYEON_UID)}.json"
     quest = json.loads(quest_path.read_text(encoding="utf-8"))
     quest["chapters"] = quest["chapters"][:2]
     write_json(quest_path, quest)
@@ -386,9 +390,11 @@ def test_rejects_active_quests_that_share_a_chapter_uid(tmp_path: Path) -> None:
     data_dir = tmp_path / "data"
     shutil.copytree(REAL_DATA, data_dir)
     first = json.loads(
-        (data_dir / "quests" / "lee-seoyeon-quest-v22.json").read_text(encoding="utf-8")
+        (data_dir / "quests" / f"{active_quest_revision(LEE_SEOYEON_UID)}.json").read_text(
+            encoding="utf-8"
+        )
     )
-    other_path = data_dir / "quests" / "lee-haeun-quest-v23.json"
+    other_path = data_dir / "quests" / f"{active_quest_revision(LEE_HAEUN_UID)}.json"
     other = json.loads(other_path.read_text(encoding="utf-8"))
     other["chapters"][0]["chapterUid"] = first["chapters"][0]["chapterUid"]
     write_json(other_path, other)

@@ -14,9 +14,10 @@ from relationship_quest_chat.domain.chapter.definitions import (
     is_opening_asset_id,
     parse_chapter_definition,
 )
+from tests.support.active_content import active_chapter_revisions
 
 DATA = Path(__file__).resolve().parents[1] / "data"
-_ACTIVE_CH1 = "lee-seoyeon-first-meeting-cafe-v19"
+_ACTIVE_CH1 = active_chapter_revisions("c6fca6ba-406f-4ec2-a3dd-9677f7215dfe")[0]
 
 
 def _payload() -> dict:
@@ -36,9 +37,10 @@ def test_active_chapter_authors_its_opening_with_audio() -> None:
     assert is_opening_asset_id(definition.opening.audio_ref)
 
 
-def test_legacy_media_key_audio_ref_still_parses_during_transition() -> None:
-    """전환기 분기(제거 예정): pin 된 옛 run 스냅샷과 과거 리비전이 옛 객체 키 모양을 든다.
+def test_legacy_media_key_audio_ref_reads_as_no_audio() -> None:
+    """옛 배치(D2 이전)의 객체 키는 음성 없음으로 읽는다 — 객체는 삭제됐고 옛 run 은 폐기 대상이다.
 
+    거부하면 과거 리비전 전부를 검증하는 `apply_bump` 와 옛 run 재수화가 같이 깨진다.
     `bump --opening` 은 이 모양을 거절하므로 새 콘텐츠로는 들어오지 않는다(test_content_bump).
     """
     payload = _payload()
@@ -48,10 +50,7 @@ def test_legacy_media_key_audio_ref_still_parses_during_transition() -> None:
     }
 
     opening = parse_chapter_definition(_ACTIVE_CH1, payload, "digest").opening
-    assert opening == AuthoredOpening(
-        text="어서 와요.", audio_ref="api-svc/characters/2/openings/stage-1.mp3"
-    )
-    assert not is_opening_asset_id(opening.audio_ref)
+    assert opening == AuthoredOpening(text="어서 와요.", audio_ref=None)
 
 
 def test_opening_is_optional_and_absent_means_generated() -> None:
@@ -99,7 +98,7 @@ def test_opening_shape_is_exact(opening: dict, message: str) -> None:
         "/3da9908e-7876-4fca-a515-dafd50a459af",
     ],
 )
-def test_audio_ref_must_be_a_uuid_or_transitional_relative_key(audio_ref: str) -> None:
+def test_audio_ref_must_be_a_uuid_or_a_legacy_relative_key(audio_ref: str) -> None:
     """URL 로 푸는 쪽(플랫폼)은 모양을 다시 검사하지 않는다 — 정본 검증은 저작 시점이다."""
     payload = _payload()
     payload["opening"] = {"text": "어서 와요.", "audioRef": audio_ref}

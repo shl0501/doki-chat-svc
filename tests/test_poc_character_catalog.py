@@ -15,6 +15,7 @@ from relationship_quest_chat.application.catalog import CatalogService
 from relationship_quest_chat.content_cli.compiler import AggregateCompiler
 from relationship_quest_chat.content_cli.loader import load_data_tree
 from relationship_quest_chat.domain.content.aggregates import GenerationModelConfigSelection
+from tests.support.active_content import active_chapter_revisions
 
 DATA = Path(__file__).parents[1] / "data"
 CHARACTER_UID = UUID("c6fca6ba-406f-4ec2-a3dd-9677f7215dfe")
@@ -72,7 +73,7 @@ def test_catalog_service_converts_detail_without_runtime_payloads() -> None:
     assert detail["displayOrder"] == 1
     assert [chapter["number"] for chapter in detail["chapters"]] == [1, 2, 3, 4]
     assert detail["chapters"][0]["chapterRevision"] == (
-        "lee-seoyeon-first-meeting-cafe-v19"
+        active_chapter_revisions(CHARACTER_UID)[0]
     )
     assert "persona" not in detail
     assert all("payload" not in chapter for chapter in detail["chapters"])

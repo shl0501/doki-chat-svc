@@ -135,8 +135,7 @@ class AuthoredOpening:
     문장과 음성은 한 단위다 — 같은 정의 리비전으로 함께 버전되므로 문장만 바뀌고
     소리가 낡는 일이 없다. `audio_ref`는 voice-svc 오프닝 자산의 UUID 이고(객체·행은 voice-svc
     소유), 그것을 CDN 주소로 푸는 것은 플랫폼(api-svc)이 voice-svc 에 물어서 한다. 음성 없이
-    문장만 저작할 수도 있다. 옛 배치의 객체 키 모양은 pin 된 스냅샷 때문에 읽기만 허용한다
-    (`_opening_audio_ref`).
+    문장만 저작할 수도 있다. 옛 배치의 객체 키 모양은 음성 없음으로 읽는다(`_opening_audio_ref`).
     """
 
     text: str
@@ -439,7 +438,7 @@ def _authored_opening(value: object) -> AuthoredOpening:
     text = _text(payload["text"], "opening.text")
     audio_ref = _optional_text(payload["audioRef"], "opening.audioRef")
     if audio_ref is not None:
-        _opening_audio_ref(audio_ref, "opening.audioRef")
+        audio_ref = _opening_audio_ref(audio_ref, "opening.audioRef")
     return AuthoredOpening(text=text, audio_ref=audio_ref)
 
 
@@ -451,23 +450,24 @@ def is_opening_asset_id(value: str) -> bool:
         return False
 
 
-def _opening_audio_ref(value: str, path: str) -> None:
+def _opening_audio_ref(value: str, path: str) -> str | None:
     """저작 첫 마디의 음성 참조. 정본 모양은 voice-svc 오프닝 자산 UUID 다.
 
     chat-svc 는 해석하지 않고 실어 나를 뿐이다 — 플랫폼(api-svc)이 voice-svc 에 물어 CDN 주소로
     푼다. 새 저작은 `bump --opening` 이 UUID 만 받는다(`content_cli/bump.py`).
 
-    **전환기 분기(제거 예정):** 옛 배치의 상대 객체 키(`api-svc/characters/<id>/openings/
-    stage-<n>.mp3`)도 통과시킨다. pin 된 run 스냅샷(`run_content_snapshots`)이 옛 리비전을
-    재파싱하고, `apply_bump` 가 과거 정의 파일 전부를 `validate_tree` 하기 때문이다. 옛 run 이
-    소멸하고 과거 리비전이 은퇴하면 이 분기를 지운다.
+    **옛 배치(2026-09-07 D2 이전)의 상대 객체 키(`api-svc/characters/<id>/openings/stage-<n>.mp3`)는
+    "음성 없음"(None)으로 읽는다.** 그 객체는 삭제됐고 옛 run 은 폐기 대상이라, 읽기를 거부하면
+    과거 리비전 파일 전부를 검증하는 `apply_bump` 와 옛 run 의 재수화가 함께 깨진다. 자막만 남기는
+    편이 맞다. URL·절대 경로·경로 탈출은 여전히 저작 오류다.
     """
     if is_opening_asset_id(value):
-        return
+        return value
     if value != value.strip() or "://" in value or value.startswith("/") or "\\" in value:
         raise ChapterDefinitionError(f"{path} must be a voice-svc opening asset UUID")
     if any(part in ("", ".", "..") for part in value.split("/")):
         raise ChapterDefinitionError(f"{path} contains an invalid path segment")
+    return None
 
 
 def _phase_gate(value: object) -> PhaseGate | None:

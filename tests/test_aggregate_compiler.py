@@ -18,12 +18,13 @@ from relationship_quest_chat.domain.content.aggregates import (
     canonical_hash,
     canonical_json,
 )
+from tests.support.active_content import active_persona_revision, active_quest_revision
 
 DATA = Path(__file__).parents[1] / "data"
 ACTIVE_CHARACTER_UID = UUID("c6fca6ba-406f-4ec2-a3dd-9677f7215dfe")
 ACTIVE_CH1_UID = UUID("74d2ca6b-83b0-4cc4-94c2-5d61e0962166")
-ACTIVE_QUEST_REVISION = "lee-seoyeon-quest-v22"
-ACTIVE_PERSONA_REVISION = "lee-seoyeon-r9"
+ACTIVE_QUEST_REVISION = active_quest_revision(ACTIVE_CHARACTER_UID)
+ACTIVE_PERSONA_REVISION = active_persona_revision(ACTIVE_CHARACTER_UID)
 ACTIVE_BUNDLE_REVISION = "lee-seoyeon-first-meeting-cafe-r14"
 
 
