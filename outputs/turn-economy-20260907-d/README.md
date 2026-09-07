@@ -64,3 +64,11 @@ its current source hash intentionally differs from the historical plans; use the
 when reproducing those plans rather than altering stored hashes. A test checks all 70 real served
 v27 messages and model digests against the frozen D candidate, and rejects an unmeasured v27
 priority change. Runtime source under `src/` remains unchanged.
+
+## Local publication
+
+Content commit `33e6619` was published to the local dokilabs-clean chat database.
+`local-publish.json` records zero drift, all 20 current chapter frames at v27, unchanged fingerprints
+for 15 existing run snapshots (including their referenced content hashes), and HTTP 200 on
+`/live` and `/ready`. No provider calls were added by publication verification. The remote service
+used by the iOS simulator and the main branch were not updated.

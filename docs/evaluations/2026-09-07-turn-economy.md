@@ -96,10 +96,20 @@ Langfuse 프로젝트의 `rp-turn-economy-20260907`에 합성 항목 80개와 �
 검증은 Ruff 통과, SSE canary 43개 통과, 일반 검사 2,904개 통과(환경 의존 254개 건너뜀),
 별도 PostgreSQL 게이트 257개 통과·건너뜀 0개다. PostgreSQL 게이트는 일회용 DB에서 migration,
 publish, drift 0개 검증을 수행하고 테스트 DB를 제거했다. 활성 리비전이 바뀐 데 따른 기대값은
-갱신했으며 과거 리비전 재현 검사는 유지했다. 로컬 플레이 DB의 publish 결과는 아래에 추가한다. 작업 브랜치는 `codex/rp-turn-economy`이며
+갱신했으며 과거 리비전 재현 검사는 유지했다. 로컬 플레이 DB의 publish도 완료했다. 작업 브랜치는 `codex/rp-turn-economy`이며
 원격 운영 서버와 main 반영은 이 문서의 로컬 publish와 구분한다. 사용자 시뮬레이터가 접속한
 원격 서비스의 전체 프롬프트 버전은 이번 실험에서 확인하지 못했다. 새 publish가 기존 run의
 고정 콘텐츠를 바꾸지도 않는다.
+
+- 활성 콘텐츠 커밋: `33e661908df47be0c5e7baf483d02fbbad980a6e`
+- 로컬 release: `release-bffead8dc38645a0a0e02e6f66f0d88c`
+- DB와 후보 콘텐츠의 manifest 일치, drift 0개
+- 새 run에 제공할 20개 챕터 모두 v27 및 Gemini 3.6 Flash / minimal / max600 / retry0 확인
+- 기존 세션 15개의 고정 버전 참조와 연결된 콘텐츠 해시 전후 일치
+- 로컬 chat API `/live`, `/ready` 모두 200
+- 발행 검증 중 추가 모델 호출 0회; 원격 운영 서버·main에는 반영하지 않음
+
+[로컬 발행·조회 기록](../../outputs/turn-economy-20260907-d/local-publish.json)에 전후 대조를 보존했다.
 
 ## 근거 파일
 
