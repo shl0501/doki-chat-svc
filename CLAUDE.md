@@ -531,8 +531,9 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
 - `migrations/versions/0008_run_voice_id.py`
   - 음성 pin 컬럼 `chapter_runs.voice_set` → `voice_id` 를 **한 번에** rename 한다(값·nullable
     불변, downgrade 무손실). prod 이전이라 expand/contract 로 나누지 않았고, migrate → serve
-    창 동안 옛 태스크의 run INSERT·SELECT 가 깨지는 것을 받아들였다. 세션 body 의 정본 이름은
-    `voiceId` 이며 옛 `voiceSet` 은 플랫폼 api 가 전환될 때까지만 읽는다
+    창 동안 옛 태스크의 run INSERT·SELECT 가 깨지는 것을 받아들였다. 세션 body 의 이름은
+    `voiceId` 하나다 — 전환기에 잠시 읽던 옛 `voiceSet` 은 플랫폼 api 배포 뒤 지웠고, 그
+    이름으로 보내면 무시되어 음성 없는 run 이 된다
 - `migrations/versions/0009_assessment_projection.py`
   - 기존 authoring workspace schema 뒤에 `runtime.assessment_results`와
     `runtime.assessment_projection_jobs`를 추가한다. raw assessment 결과와 inference DONE,

@@ -30,14 +30,7 @@ import sqlalchemy as sa
 from fastapi import FastAPI, Header, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
-from pydantic import (
-    AliasChoices,
-    BaseModel,
-    ConfigDict,
-    Field,
-    field_validator,
-    model_validator,
-)
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from relationship_quest_chat.adapters.content.aggregate_repository import (
     PostgresContentRepository,
@@ -298,19 +291,6 @@ _inline_generation = InlineGenerationService(
 )
 
 
-# 세션·run 생성 body 의 음성 pin. 정본 이름은 `voiceId` — 값이 voice-svc Voice UUID 라는 뜻이
-# 이름에 드러난다. 옛 이름 `voiceSet`(2026-09-08 이전)은 같은 값이고, 플랫폼 api 가 새 이름으로
-# 배포될 때까지만 읽는다. 둘 다 실리면 거절한다(audioRef→openingAssetId 선례) — 같은 필드를
-# 두 번 보낸 것이라 어느 쪽이 의도인지 알 수 없다.
-_VOICE_ID_NAMES = AliasChoices("voiceId", "voiceSet")
-
-
-def _reject_both_voice_names(data: object) -> object:
-    if isinstance(data, dict) and "voiceId" in data and "voiceSet" in data:
-        raise ValueError("voiceId and voiceSet name the same field; send voiceId only")
-    return data
-
-
 class CreateRunBody(BaseModel):
     character_uid: CanonicalUUID = Field(alias="characterUid")
     chapter_uid: CanonicalUUID = Field(alias="chapterUid")
@@ -318,7 +298,8 @@ class CreateRunBody(BaseModel):
     carryover_from_run_id: str | None = Field(
         default=None, alias="carryoverFromRunId", max_length=128
     )
-    voice_id: str | None = Field(default=None, validation_alias=_VOICE_ID_NAMES, max_length=128)
+    #: 이 run 의 음성 채널이 쓸 voice-svc 의 영구 Voice UUID.
+    voice_id: str | None = Field(default=None, alias="voiceId", max_length=128)
     user_display_name: str | None = Field(
         default=None, alias="userDisplayName", max_length=64
     )
@@ -326,11 +307,6 @@ class CreateRunBody(BaseModel):
     background: str | None = Field(default=None, max_length=64)
 
     model_config = ConfigDict(populate_by_name=True)
-
-    @model_validator(mode="before")
-    @classmethod
-    def _one_voice_name(cls, data: object) -> object:
-        return _reject_both_voice_names(data)
 
 
 _LEGACY_TTS_OPENAPI_DESCRIPTION = (
@@ -486,7 +462,7 @@ class OpenChapterSessionBody(BaseModel):
     carryoverFromRunId: str | None = Field(default=None, max_length=128)
     # 이 run 의 음성 채널이 쓸 voice-svc 의 영구 Voice UUID. 캐릭터→Voice 매핑의 정본은
     # 플랫폼 api 이고 여기서는 받은 값을 run 에 pin 만 한다. 없으면 음성 없는 run(자막 폴백).
-    voiceId: str | None = Field(default=None, validation_alias=_VOICE_ID_NAMES, max_length=128)
+    voiceId: str | None = Field(default=None, max_length=128)
     # 캐릭터가 이 run 에서 부를 사용자 이름. 정본은 플랫폼 회원 프로필이고
     # 여기서는 받은 값을 run 에 pin 만 한다. 없으면 기본 이름을 쓴다.
     userDisplayName: str | None = Field(default=None, max_length=64)
@@ -494,11 +470,6 @@ class OpenChapterSessionBody(BaseModel):
     #: run 을 열 때 콘텐츠에서 pin 한다.
     #: 통화가 pin하는 배경 키. 게이트 없는 챕터에서만 받는다.
     background: str | None = Field(default=None, max_length=64)
-
-    @model_validator(mode="before")
-    @classmethod
-    def _one_voice_name(cls, data: object) -> object:
-        return _reject_both_voice_names(data)
 
 
 def _error(

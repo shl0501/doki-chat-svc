@@ -575,33 +575,23 @@ def test_voice_id_is_the_canonical_session_body_name(monkeypatch, endpoint) -> N
 
 
 @pytest.mark.parametrize("endpoint", ["session", "runs"])
-def test_retired_voice_set_name_still_pins_the_same_value(monkeypatch, endpoint) -> None:
-    """전환기 폴백 — 플랫폼 api 가 `voiceId` 로 배포될 때까지 옛 이름 `voiceSet` 도 같은 값으로
-    읽는다. api-svc 전환 뒤 이 테스트는 폴백 제거와 함께 사라진다."""
+def test_retired_voice_set_name_is_ignored(monkeypatch, endpoint) -> None:
+    """옛 이름 `voiceSet` 은 더 읽지 않는다 — 플랫폼 api 가 `voiceId` 로 전환됐다.
+
+    body 는 미지 필드를 무시하므로 400 이 아니라 **음성 없는 run**(자막 폴백)이 된다.
+    음성은 선택 기능이라 세션 자체를 막지 않는 것이 계약이고, 롤백된 플랫폼이 옛 이름을
+    보내면 이 결과가 된다는 뜻이다.
+    """
     client, store = _client_with_stub_store(monkeypatch)
 
     response = _post_voice_body(client, endpoint, {"voiceSet": _VOICE_ID})
 
     assert response.status_code == 200
-    assert _recorded_voice_id(store, endpoint) == _VOICE_ID
-
-
-@pytest.mark.parametrize("endpoint", ["session", "runs"])
-def test_sending_both_voice_names_is_rejected(monkeypatch, endpoint) -> None:
-    """같은 필드를 두 이름으로 보내면 어느 쪽이 의도인지 알 수 없다 — 422."""
-    client, store = _client_with_stub_store(monkeypatch)
-
-    response = _post_voice_body(
-        client, endpoint, {"voiceId": _VOICE_ID, "voiceSet": "some-other-value"}
-    )
-
-    assert response.status_code == 422
-    assert store.session_calls == []
-    assert store.create_calls == []
+    assert _recorded_voice_id(store, endpoint) is None
 
 
 def test_openapi_documents_voice_id_not_the_retired_name(monkeypatch) -> None:
-    """공개 스키마는 정본 이름만 낸다 — 폴백 별칭은 문서화하지 않는다."""
+    """공개 스키마는 `voiceId` 하나만 낸다 — 은퇴한 이름은 스키마에 없다."""
     client, _ = _client_with_stub_store(monkeypatch)
 
     schemas = client.get("/openapi.json").json()["components"]["schemas"]
