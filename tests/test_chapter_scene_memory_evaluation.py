@@ -29,7 +29,7 @@ def test_prepare_is_offline_pairs_real_compiler_inputs_and_limits_calls(tmp_path
         "park-sera-quest-v26"
     }
     assert {row["questRevision"] for row in rows if row["arm"] != "baseline"} == {
-        "park-sera-quest-v28"
+        "park-sera-quest-v29"
     }
     assert {row["bundleRevision"] for row in rows if row["arm"] == "baseline"} == {
         "park-sera-date-hotel-lounge-r17"
@@ -79,11 +79,11 @@ def test_main_integration_preserves_all_frozen_requests_except_content_revision_
         baseline = original["arm"] == "baseline"
         assert current == {
             **original,
-            "questRevision": "park-sera-quest-v26" if baseline else "park-sera-quest-v28",
+            "questRevision": "park-sera-quest-v26" if baseline else "park-sera-quest-v29",
             "chapterRevision": (
                 "park-sera-date-hotel-lounge-v22"
                 if baseline
-                else "park-sera-date-hotel-lounge-v24"
+                else "park-sera-date-hotel-lounge-v25"
             ),
         }
 
