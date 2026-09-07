@@ -76,8 +76,10 @@ and age, and process-local inline active/waiter/rejection counters without messa
 text. An explicit rollback may change only new attempts to `worker`; the retained generation-worker
 executable and Compose service exist for that rollback compatibility path but are not part of current
 production-equivalent startup. Durable GET replay remains available in either mode.
-The explicit `assessmentBacklogDepth` count includes every assessment job whose status is not
-`DONE`, including leased `RUNNING` jobs.
+The explicit `assessmentBacklogDepth` count includes every assessment job beyond its run's
+`assessed_through_turn` cursor, including leased `RUNNING` jobs, `FAILED` gaps and `DONE` results
+awaiting projection. `ABANDONED` runs are excluded because their cursor intentionally stops;
+their terminal failures remain visible in `assessment.failed`.
 
 전제: Platform API가 OAuth 로그인과 browser session 검증을 끝낸 뒤 chat-svc를 호출한다.
 chat-svc `/v1/*`는 public/browser API가 아니며 Platform API가 public DTO와 internal DTO 사이의

@@ -1,0 +1,35 @@
+{
+  "batch_size": 4,
+  "claim_calls": 33,
+  "completed_jobs": 100,
+  "completion_latency": {
+    "max_ms": 30.249,
+    "p50_ms": 18.581,
+    "p95_ms": 29.143
+  },
+  "distinct_runs": 100,
+  "elapsed_ms": 31.34,
+  "jobs": 100,
+  "largest_claim": 4,
+  "max_in_flight": 4,
+  "observed_provider_in_flight_peak": 4,
+  "passed": true,
+  "persistence_timing": {
+    "max_ms": 0.07,
+    "p50_ms": 0.017,
+    "p95_ms": 0.028
+  },
+  "provider_bound_respected": true,
+  "provider_mode": "LOCAL_FAKE_EVENT_CONTROLLED",
+  "provider_timing": {
+    "max_ms": 1.756,
+    "p50_ms": 0.001,
+    "p95_ms": 0.003
+  },
+  "real_provider_calls": 0,
+  "refill_observed_while_long_active": true,
+  "repository": "InMemoryChapterRunRepository",
+  "short_calls_started_before_long_release": 6,
+  "throughput_jobs_per_second": 3190.857,
+  "workload": "one blocked first assessment plus short remaining assessments"
+}

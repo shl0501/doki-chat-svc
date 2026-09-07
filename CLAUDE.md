@@ -75,7 +75,7 @@
     차 있는데 워커·재기동의 `lineage_archives_for` 는 빈 튜플을 보게 되어
     `no-carryover-evaluation-v1` 로 조용히 강등된다(2026-08-17 실증). 그 어긋남을
     2026-09-06 에 없앴다. 영속 스키마는 baseline `0001_initial_schema` + head
-    `0008_run_voice_id`이고, `RQC_DATABASE_URL`이 있는 production API·worker는 항상
+    `0009_assessment_projection`이고, `RQC_DATABASE_URL`이 있는 production API·worker는 항상
     DB를 쓴다(§8 P3, §9-16).
 14. 플랫폼 안전 정책은 chat-svc 안에 있다 — `application/safety.py`의 `SafetyPolicy`
     (`ALLOW`/`BLOCK`/`OBSERVE`, `SAFE_BOUNDARY_RESPONSE`)가 일반 턴·오프닝·finalize 출력에 걸리고
@@ -167,8 +167,9 @@ user message (POST /v1/runs/{id}/messages:stream, inline 실행)
   → voice dispatch(commit 직후) → sentence/audio/output_ready SSE
   → assessment job enqueue
        → assessor(low)
-       → turn_assessments idempotent save
-       → contiguous projector
+       → assessment_results 저장 + inference DONE + projection requested (한 transaction)
+       → inference 슬롯과 독립된 durable contiguous projector
+            → canonical turn_assessments append
             → RelationshipEngine
             → EvidenceLedger
             → TopicEventLedger
@@ -182,8 +183,12 @@ api-svc POST /v1/runs/{id}/finalize
   → COMPLETED (대사·음성 없음, chapter.finalized 이벤트)
 ```
 
-assessment는 도착 순서대로 aggregate를 갱신하지 않는다. 6턴이 5턴보다 먼저 도착하면 저장만
-하고, `assessedThroughTurn + 1`이 존재할 때 순서대로 한 번씩 project한다.
+assessment는 도착 순서대로 aggregate를 갱신하지 않는다. 6턴이 5턴보다 먼저 도착하면 immutable
+`assessment_results`에 저장하고 inference job을 DONE으로 만들며
+`assessment_projection_jobs.requested_version`만 전진시킨다. 별도 projector가
+`assessedThroughTurn + 1`부터 연속된 결과만 canonical `turn_assessments`와 aggregate에 한 번씩
+반영한다. gap과 callback 실패는 durable retry 시각을 남기므로 raw result 커밋 뒤 worker가
+재시작돼도 assessor를 다시 호출하지 않는다.
 
 활성 콘텐츠에 beat는 없고 파서가 `beats`를 무시한다(`domain/chapter/definitions.py`).
 `router_registry`의 terminal action 라우터(`FinalProposalRouter` 등)는 레거시 명시 제안 경로와
@@ -507,7 +512,7 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
   - UID projection, 세 불변 Aggregate version, release membership/head와
     `runtime.run_content_snapshots`를 만드는 단일 baseline
 - `migrations/versions/0002_free_chat.py`
-  - 당시 통화(FREE_CHAT) 지원 head 마이그레이션. 현재 head는 `0008_run_voice_id`다.
+  - 당시 통화(FREE_CHAT) 지원 head 마이그레이션. 현재 head는 `0009_assessment_projection`이다.
     `content.chapter_versions.turn_limit`을
     nullable로 풀고 `runtime.chapter_runs.background`(배경 pin) 컬럼을 추가하며, playthrough
     FK를 `fk_chapter_runs_playthrough`(playthrough_id만 참조하는 평범한 FK)로 바꿔 게이트
@@ -528,6 +533,11 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
     불변, downgrade 무손실). prod 이전이라 expand/contract 로 나누지 않았고, migrate → serve
     창 동안 옛 태스크의 run INSERT·SELECT 가 깨지는 것을 받아들였다. 세션 body 의 정본 이름은
     `voiceId` 이며 옛 `voiceSet` 은 플랫폼 api 가 전환될 때까지만 읽는다
+- `migrations/versions/0009_assessment_projection.py`
+  - 기존 authoring workspace schema 뒤에 `runtime.assessment_results`와
+    `runtime.assessment_projection_jobs`를 추가한다. raw assessment 결과와 inference DONE,
+    projection 요청을 함께 확정하고, 독립 projector가 turn 순서대로 canonical
+    `turn_assessments`와 aggregate cursor를 전진시키는 현행 head다
 - `src/relationship_quest_chat/adapters/http/service.py`의 `list_characters()`,
   `src/relationship_quest_chat/adapters/http/app.py`의 `GET /v1/characters`,
   `apps/poc-web/src/api/catalog.ts`
@@ -977,9 +987,11 @@ legacy-r4 해시·PromptIR golden·Langfuse mirror byte 테스트 전부 불변 
 15. evaluator를 **같은 이름으로 다시 만들면 돌아가던 rule이 새 버전으로 자동 이동한다.** 옛
     버전에 rule을 pin할 수 없으므로 A/B는 이름을 나눠서(`-v1`/`-v2`) 한다.
 16. **runtime 릴리스는 migrate → serve, 콘텐츠 릴리스는 backoffice review → promotion이다.** `alembic upgrade head`로
-    `0001_initial_schema` baseline과 그 위 head `0008_run_voice_id`를 적용하고 Aggregate release를 확인한 뒤 API와 worker를
-    시작한다. 기존 DB는 in-place upgrade가 아니라 reset 대상이며 실제 reset·최초 promotion은
-    환경 확인과 별도 승인이 필요하다. 새 release는 카탈로그와 이후 새 run에만 적용되고 진행 중
+    `0001_initial_schema` baseline과 그 위 head `0009_assessment_projection`을 적용하고 Aggregate release를 확인한 뒤 API와 worker를
+    시작한다. 현재 baseline의 `0008_run_voice_id` DB에는 C2 migration을 additive in-place
+    upgrade로 적용해 기존 authoring/runtime 데이터를 보존한다. baseline 이전 legacy
+    migration DB와 승인된 reset 절차만 reset 대상이며, 실제 reset·최초 promotion에는 환경 확인과
+    별도 승인이 필요하다. 새 release는 카탈로그와 이후 새 run에만 적용되고 진행 중
     run은 `runtime.run_content_snapshots`의 version ID를 계속 쓴다.
     역할별 model-config revision은 애플리케이션의 generation policy가 소유하고 promotion 시
     Generation Profile에 materialize된다. 환경변수 hot override는 없으며, 변경은 새

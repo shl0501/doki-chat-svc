@@ -6,14 +6,20 @@ Adapters own the mapping; domain objects never learn about rows.
 
 from __future__ import annotations
 
+import math
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
+from relationship_quest_chat.domain.assessment.models import (
+    TURN_ASSESSMENT_SCHEMA_VERSION,
+    TurnAssessment,
+)
 from relationship_quest_chat.domain.chapter.snapshot import ChapterSnapshot
-from relationship_quest_chat.domain.content.aggregates import RunContentBundle
+from relationship_quest_chat.domain.content.aggregates import AggregateVersionRef, RunContentBundle
 from relationship_quest_chat.domain.turn_output import (
     GenerationAttemptStart,
     GenerationExecutionMode,
@@ -66,22 +72,21 @@ class AssessmentBacklog(ChapterRepositoryError):
     retry_after_seconds = 1
 
 
-# How many of a run's assessments may still be pending when a new turn starts.
-#
-# The inline SSE design set this to 2 so a new turn is generated from a relationship
-# state at most one turn stale. Live measurement showed users hit the limit on the 4th
-# consecutive turn: an assessment takes ~3.5s (median) while a user reading a reply and
-# typing a short answer comes back in about the same time, so a fast typist never lets
-# the queue drain. 3 buys one more turn — enough for the common "short reply burst" —
-# and caps staleness at two turns, which still keeps the next prompt's relationship
-# state recent.
-#
-# This is a stopgap, not a fix. The queue drains at ~17 assessments/minute per worker
-# (sequential provider calls), so a determined typist still reaches the limit; the
-# client is expected to retry after `retry_after_seconds` with the same
-# `client_message_id`. Raising this further trades settlement latency for typing
-# comfort and should wait for the worker concurrency work in the scalability plan.
+# Temporary per-run backlog budget while the fleet-wide admission policy is pending.
+# Count every committed assessment job beyond the public contiguous cursor, including
+# failed gaps and durable DONE results awaiting projection. This is independent of
+# provider concurrency and does not describe what ordinary writer prompts receive.
+# Releasing the budget at inference DONE would let a stalled projector escape it.
 MAX_PENDING_ASSESSMENTS = 3
+
+
+def validate_lease_seconds(lease_seconds: float) -> float:
+    """Return a normalized positive, finite lease duration."""
+
+    duration = float(lease_seconds)
+    if duration <= 0.0 or not math.isfinite(duration):
+        raise ValueError("lease_seconds must be a positive finite number")
+    return duration
 
 
 def _require_uuid(value: object, field_name: str) -> None:
@@ -174,19 +179,116 @@ class AssessmentJob:
     turn_no: int
     attempts: int
     claim_version: int
+    queue_age_seconds: float | None = None
+
+
+_SHA256_HEX = re.compile(r"[0-9a-f]{64}", re.ASCII)
+
+
+@dataclass(frozen=True, slots=True)
+class StoredAssessmentResult:
+    """Validated provider output and the immutable provenance used to produce it."""
+
+    turn_no: int
+    assessment: TurnAssessment
+    assessor_version: str
+    relationship_rule_set_version: str
+    input_fingerprint: str
+    content_ref: AggregateVersionRef
+
+
+@dataclass(frozen=True, slots=True)
+class AssessmentProjectionOutcome:
+    run_id: str
+    assessed_through_turn: int
+    projected_turns: int
+    pending_gap: bool
+
+
+class AssessmentProjector(Protocol):
+    """Pure callback run by a repository inside its projection transaction."""
+
+    def __call__(
+        self,
+        persisted: PersistedRun,
+        results: tuple[StoredAssessmentResult, ...],
+    ) -> ChapterSnapshot: ...
+
+
+def validate_stored_assessment_result(
+    persisted: PersistedRun,
+    result: StoredAssessmentResult,
+) -> None:
+    """Reject a raw result that cannot belong to this immutable run contract."""
+
+    if not isinstance(result, StoredAssessmentResult):
+        raise ChapterRepositoryError("stored assessment result has an unsupported type")
+    if isinstance(result.turn_no, bool) or not isinstance(result.turn_no, int):
+        raise ChapterRepositoryError("stored assessment result turn must be an integer")
+    if result.turn_no <= 0 or not any(
+        turn.turn_no == result.turn_no for turn in persisted.snapshot.dialogue_turns
+    ):
+        raise ChapterRepositoryError("stored assessment result has no committed dialogue turn")
+    if not isinstance(result.assessment, TurnAssessment):
+        raise ChapterRepositoryError("stored assessment result has an unsupported assessment")
+    if result.assessment.schema_version != TURN_ASSESSMENT_SCHEMA_VERSION:
+        raise ChapterRepositoryError(
+            "stored assessment result has an unsupported assessment schema"
+        )
+    if (
+        not isinstance(result.input_fingerprint, str)
+        or _SHA256_HEX.fullmatch(result.input_fingerprint) is None
+    ):
+        raise ChapterRepositoryError(
+            "stored assessment result fingerprint must be lowercase sha256"
+        )
+    if not isinstance(result.content_ref, AggregateVersionRef):
+        raise ChapterRepositoryError(
+            "stored assessment result has an unsupported content reference"
+        )
+
+    validate_run_content_bundle(
+        character_uid=persisted.character_uid,
+        chapter_uid=persisted.chapter_uid,
+        content=persisted.content,
+    )
+    assessment_pin = persisted.content.chapter.prompt_bundle.assessment
+    if assessment_pin is None or persisted.assessor_version is None:
+        raise ChapterRepositoryError("run has no assessment contract")
+    if persisted.assessor_version != assessment_pin.prompt_version:
+        raise ChapterRepositoryError("run assessor pin differs from immutable content")
+    if assessment_pin.response_schema_version != TURN_ASSESSMENT_SCHEMA_VERSION:
+        raise ChapterRepositoryError("run pins an unsupported assessment schema")
+
+    conflicts: list[str] = []
+    if result.assessor_version != persisted.assessor_version:
+        conflicts.append("assessor version")
+    if (
+        result.relationship_rule_set_version
+        != assessment_pin.relationship_rule_set_version
+    ):
+        conflicts.append("relationship rule set version")
+    if result.content_ref != persisted.content.ref:
+        conflicts.append("content reference")
+    if conflicts:
+        raise ConflictingAssessment(
+            "stored assessment result conflicts with run " + ", ".join(conflicts)
+        )
+
 
 
 class ChapterRunRepository(Protocol):
     """분할 런타임의 영속 포트.
 
-    **쓰기 분할**: 두 경로는 잠금이 다르므로(assessment는 aggregate CAS, 전이는
-    state_version CAS) 서로의 컬럼을 쓰면 어느 CAS도 그것을 막지 못한다. 그래서 소유
-    컬럼을 나눈다 — `record_assessment`는 assessment 커서 상태만 쓴다(`turn_assessments`
+    **쓰기 분할**: assessment는 aggregate를 보호하고 전이는 state_version CAS를
+    사용하므로 서로의 소유 컬럼을 쓰지 않는다. assessment projection은 커서 상태만
+    쓴다(`turn_assessments`
     행, 이벤트 행, 자기 CAS 아래의 aggregate 행, `chapter_runs.assessed_through_turn`).
     status·current_turn_no·state_version은 건드리지 않는다. 전이 메서드(`commit_turn`/
     `begin_final`/`record_settlement`/`record_completion`)는 그 반대다 — aggregate 행을
     쓰지 않고, run 필드는 state_version CAS 아래에서 status·current_turn_no만 쓴다.
-    `assessed_through_turn`은 언제나 `record_assessment`만 전진시킨다.
+    `assessed_through_turn`은 assessment projection만 전진시킨다. 새 raw 결과 저장은
+    inference DONE과 projection 요청만 기록하고 aggregate나 공개 커서를 바꾸지 않는다.
     """
 
     # --- 생성·조회 ---
@@ -397,6 +499,9 @@ class ChapterRunRepository(Protocol):
     def claim_assessment_jobs(
         self, *, batch: int, lease_seconds: float
     ) -> tuple[AssessmentJob, ...]: ...
+    def renew_assessment_lease(
+        self, run_id: str, turn_no: int, *, claim_version: int, lease_seconds: float
+    ) -> bool: ...
     def record_claimed_assessment(
         self,
         run_id: str,
@@ -406,6 +511,34 @@ class ChapterRunRepository(Protocol):
         after: ChapterSnapshot,
         claim_version: int,
     ) -> None: ...
+    def store_claimed_assessment_result(
+        self, run_id: str, *, result: StoredAssessmentResult, claim_version: int
+    ) -> bool:
+        """Atomically retain a validated result, finish inference and request projection.
+
+        An exact retry from the accepted claim returns False. Other claim versions
+        remain fenced, including after completion. No aggregate cursor changes here.
+        """
+        ...
+
+    def pending_assessment_projection_runs(self, *, batch: int) -> tuple[str, ...]:
+        """Return a bounded list of due dirty runs, including unresolved result gaps."""
+        ...
+
+    def project_assessment_results(
+        self,
+        run_id: str,
+        *,
+        projector: AssessmentProjector,
+        retry_delay_seconds: float = 1.0,
+    ) -> AssessmentProjectionOutcome | None:
+        """Project under durable serialization; atomically advance state and cursors.
+
+        Skip locked/clean/not-due work. Gaps and callback failures retain dirty work
+        with a retry timestamp. The callback must be pure and perform no external I/O.
+        """
+        ...
+
     def fail_assessment_job(
         self,
         run_id: str,
@@ -422,6 +555,10 @@ class ChapterRunRepository(Protocol):
 
 
 __all__ = [
+    "AssessmentProjectionOutcome",
+    "AssessmentProjector",
+    "StoredAssessmentResult",
+    "validate_stored_assessment_result",
     "AssessmentJob",
     "ChapterRepositoryError",
     "ChapterRunRepository",
@@ -436,4 +573,5 @@ __all__ = [
     "StaleAssessmentClaim",
     "StaleGenerationClaim",
     "UnknownRun",
+    "validate_lease_seconds",
 ]

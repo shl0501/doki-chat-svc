@@ -7,8 +7,15 @@ turn-result-delivery worker, migrate)은 항상 같은 image digest를 쓴다. A
 backoffice의 별도 deployment와 credential boundary다.
 
 이 통합의 최종 owner head는 platform api-svc `058_file_store_service_prefix`와 chat-svc
-`0008_run_voice_id`다. backoffice는 chat schema consumer/writer이지 migration owner가 아니다.
-배포 직전에 각 live schema head와 구 authoring migration의 미배포 전제를 확인하고, 다르면 중단한다.
+`0009_assessment_projection`이다. authoring workspace tables는 앞선 authoring migration에서
+추가됐으며 C2 head가 만든 것이 아니다. backoffice는 chat schema consumer/writer이지 migration
+owner가 아니다. 배포 직전에 각 live schema head와 authoring schema의 미배포 전제를 확인하고,
+다르면 중단한다.
+현재 baseline의 `0008_run_voice_id`에서 C2 `0009_assessment_projection`로 가는 schema 변경은
+additive in-place upgrade이며 기존 authoring/runtime 데이터를 보존한다. `0008_run_voice_id`는
+`voice_set`을 `voice_id`로 한 번에 바꾸므로 migrate와 serve 사이에 옛 태스크가 일시적으로
+5xx를 반환할 수 있다. 이 허용은 production 이전 dev 전환에만 적용한다. reset 절은 baseline
+이전 legacy migration DB 또는 명시된 canary 절차에만 적용한다.
 local gate는 live schema를 인증하지 않는다. 선행 platform `057_drop_stage_opening_columns`
 downgrade는 retired opening column을
 다시 만들지만 삭제된 값은 복구하지 못한다.
@@ -81,12 +88,13 @@ downgrade는 retired opening column을
    `RQC_TERMINAL_DELIVERY_MAX_IN_FLIGHT`와 `runtime.terminal_delivery_jobs`의
    상태별 전체 건수, 배포 전 `DEAD` 기준선 및 PENDING/RUNNING/FAILED의 oldest unresolved
    age를 각각 기록한다.
-   이 릴리스의 baseline은 `0001_initial_schema`, 목표 head는 `0008_run_voice_id`다.
+   이 릴리스의 baseline은 `0001_initial_schema`, 목표 head는 `0009_assessment_projection`이다.
 
 ## Ordered turn-result delivery rollout
 
-이 절은 authoring workspace 마이그레이션(현재 head `0008_run_voice_id`)과 api-svc의 사건 시각
-projection을 함께 배포하는 순서를 고정한다. chat-svc의 실시간 응답은 API의 inline SSE가 계속 담당하고,
+이 절은 현재 chat head `0009_assessment_projection`까지의 schema fence와 api-svc의 사건 시각
+projection을 함께 배포하는 순서를 고정한다. turn-result delivery 구조는 현재 head보다 앞선
+릴리스에서 도입됐으며 C2 migration이 만든 것이 아니다. chat-svc의 실시간 응답은 API의 inline SSE가 계속 담당하고,
 `turn-result-delivery-worker`는 커밋된 terminal outbox만 api-svc에 반영한다. 순서를
 바꾸거나 두 서비스의 migration과 application을 한 번에 올리지 않는다.
 
@@ -101,7 +109,7 @@ projection을 함께 배포하는 순서를 고정한다. chat-svc의 실시간 
    0으로 내린 뒤 모든 task가 STOPPED가 될 때까지 기다린다. 구 claim SQL은 같은 user의 여러
    row를 한 batch에서 `RUNNING`으로 바꿀 수 있어 0003의 `RUNNING(user_id)` unique index와
    호환되지 않는다. 이 drain 확인 뒤 그 digest의 one-shot migrate job으로 chat-svc head
-   `0008_run_voice_id`를 적용한다. application replica보다 migration이 먼저다.
+   `0009_assessment_projection`을 적용한다. application replica보다 migration이 먼저다.
 
    신규 infra가 아직 없으므로 deployments repo의 기존 chat API ECS family와 network를 빌려
    아래처럼 실행한다. `CHAT_IMAGE`는 3단계에서 기록한 repository@sha256 digest여야 하며 tag는
@@ -180,11 +188,11 @@ projection을 함께 배포하는 순서를 고정한다. chat-svc의 실시간 
    run_task_and_wait "$cluster" "$migrate_taskdef" "$container_name" "$netcfg" \
      alembic upgrade head
    run_task_and_wait "$cluster" "$migrate_taskdef" "$container_name" "$netcfg" \
-     python -c 'import subprocess, sys; expected="0008_run_voice_id"; revisions=lambda command: [line.split()[0] for line in subprocess.check_output(["alembic", command], text=True).splitlines() if line.strip()]; current=revisions("current"); heads=revisions("heads"); ok=current == [expected] and heads == [expected]; print({"current": current, "heads": heads}); sys.exit(0 if ok else 1)'
+     python -c 'import subprocess, sys; expected="0009_assessment_projection"; revisions=lambda command: [line.split()[0] for line in subprocess.check_output(["alembic", command], text=True).splitlines() if line.strip()]; current=revisions("current"); heads=revisions("heads"); ok=current == [expected] and heads == [expected]; print({"current": current, "heads": heads}); sys.exit(0 if ok else 1)'
    ```
 
    두 `run_task_and_wait`가 각각 task 종료와 container exit code 0을 확인해야 다음 gate로
-   진행한다. 두 번째 RunTask는 실제 DB가 `0008_run_voice_id` head인지 검증한다.
+   진행한다. 두 번째 RunTask는 실제 DB가 `0009_assessment_projection` head인지 검증한다.
 5. 같은 digest를 `chat_image_digest`로 전달해 infra를 apply한다. 이 단계에서 private
    `api.<internal-zone>:8000` 주소표(SSM `infra/endpoints`)와
    `chat-turn-result-delivery` ECS service가 desired 0으로 함께 생겨야 한다. 7단계 검증 전에는
@@ -285,7 +293,7 @@ credential, Admin route 또는 production publisher job을 다시 추가하지 �
 
 ## Aggregate baseline canary 리셋
 
-현재 direct cutover는 squashed baseline `0001_initial_schema`와 그 위 head `0008_run_voice_id`만
+현재 direct cutover는 squashed baseline `0001_initial_schema`와 그 위 head `0009_assessment_projection`만
 지원한다. legacy migration DB를
 번호별로 이어 올리지 않는다. 승인된 canary에 한해 배포 **앞에** 한 번 리셋하고, 이미 현재
 baseline과 Aggregate invariants를 만족하는 DB면 이 절은 건너뛴다.
@@ -299,7 +307,7 @@ baseline과 Aggregate invariants를 만족하는 DB면 이 절은 건너뛴다.
    canary DB에 배포 image와 **다른** 스키마 head나 다른 콘텐츠가 들어간다. 배포 기록의 image
    digest에 대응하는 git SHA를 확인하고 그 SHA를 체크아웃한다. 같은 SHA의 `data/` content
    tree를 그대로 쓰고(로컬 수정 없음, `git status` 클린), 목표 head가
-   `0008_run_voice_id`(baseline `0001_initial_schema`)인지 확인한다. 불일치하면 리셋하지 않는다.
+   `0009_assessment_projection`(baseline `0001_initial_schema`)인지 확인한다. 불일치하면 리셋하지 않는다.
 3. 일곱 변수를 준다 — `RQC_DEPLOY_ENV=canary`(정확히 이 값),
    `RQC_CANARY_ADMIN_DATABASE_URL`(같은 서버의 별도 유지보수 DB),
    `RQC_DATABASE_URL`(runtime 역할), `RQC_MIGRATION_DATABASE_URL`(migration 역할),
@@ -320,7 +328,7 @@ baseline과 Aggregate invariants를 만족하는 DB면 이 절은 건너뛴다.
 
    drop → create → `alembic upgrade head` → **권한 부트스트랩** →
    repository-only fixture seed → `python -m scripts.db_ops.content_release verify` 순으로
-   돌고, Alembic head가 `0008_run_voice_id`(baseline `0001_initial_schema`)인지 검증한다. publisher/compiler가 immutable
+   돌고, Alembic head가 `0009_assessment_projection`(baseline `0001_initial_schema`)인지 검증한다. publisher/compiler가 immutable
    `character_versions`·`chapter_versions`·`generation_profile_versions`를 만들고, 현재 release의
    `release_characters`·`release_chapters` membership이 비어 있지 않으며
    `content_release_head`가 그 release를 가리켜야 한다. 모든 open run은 완전한
@@ -509,15 +517,18 @@ chat-svc를 먼저 배포하고 api-server를 나중에 배포한다. api-server
 api-server를 먼저 되돌리고 그 다음 chat-svc다. 이 순서 자체는 DB migration을 요구하지
 않는다.
 
-1. singleton `chat-migrate` job으로 `alembic upgrade head`를 실행한다.
+1. singleton `chat-migrate` job으로 `alembic upgrade head`를 실행해
+   `0009_assessment_projection`을 먼저 적용한다.
 2. backoffice release runbook에서 schema fence, old writer quiescence, writer-secret cutover와
    promotion/reconcile 상태를 별도로 확인한다. chat deployment에는 Admin/content credential이나
    mutation job을 넣지 않는다.
-3. `GENERATION_EXECUTION_MODE=inline`인 `/ready` 성공을 조건으로 chat-api를 점진 rollout한다.
+3. `GENERATION_EXECUTION_MODE=inline`이고 assessed cursor 기준 backlog admission을 쓰는
+   chat-api를 `/ready` 성공을 조건으로 점진 rollout한다.
 4. API가 안정된 뒤 **기존 assessment-worker**(`chat-worker`) 전부에 SIGTERM을 보내 새 claim을
    멈추고, 현재 batch의 in-flight 작업을 끝낼 drain 시간(`stop_grace_period` 90s)을 준다.
    모든 기존 worker가 drain을 마치고 종료했으며 남은 기존 replica/process가 0인지 확인한 뒤에만
-   새 digest의 assessment-worker를 시작한다. 이 전환은 겹치는 rolling update로 하지 않는다.
+   새 digest의 assessment-worker를 시작한다. 새 worker는 inference 슬롯과 독립된 durable
+   projector를 함께 실행한다. 이 전환은 겹치는 rolling update로 하지 않는다.
    **구/신 assessment-worker 혼합 버전은 fencing되지 않으며**, 하나라도 기존 worker가 남아 있으면
    새 assessment-worker를 시작하지 않는다.
 8. 이어서 **turn-result-delivery-worker**의 기존 task를 모두 drain한 뒤 새 revision을 기동하고
@@ -567,6 +578,11 @@ api-server를 먼저 되돌리고 그 다음 chat-svc다. 이 순서 자체는 D
    별도 migration 계획으로 drop한다.
 
 ## 애플리케이션 rollback
+
+C2 적용 뒤 `runtime.assessment_results`에 아직 canonical 반영되지 않은 행이 있으면 구형
+inference-only assessment worker만으로 되돌리지 않는다. assessed cursor 기준 backlog를 읽는
+호환 API와 새 projector를 유지해 `assessment_projection_jobs`의 dirty work를 끝낸 뒤 rollback
+범위를 결정한다. schema downgrade로 raw result나 projection job을 지우지 않는다.
 
 ### Legacy generation-worker rollback compatibility
 
@@ -625,7 +641,7 @@ immutable Character/Chapter/Generation Profile version을 membership으로 묶�
 기존 run은 `runtime.run_content_snapshots`를 계속 쓴다. stale-head conflict나 ambiguous `PENDING` 재시도 절차는
 [private Admin content API guide](../deployment/chat-svc-admin-content-api.md)를 따른다.
 
-현재 schema 복구는 baseline `0001_initial_schema`/head `0008_run_voice_id`와 호환되는 recovery
+현재 schema 복구는 baseline `0001_initial_schema`/head `0009_assessment_projection`과 호환되는 recovery
 point만 대상으로 한다. legacy
 번호별 migration backup을 current image에 붙이거나 revision row를 바꾸지 않는다. migration
 downgrade는 이 경로에서도 rollback 수단이 아니다.

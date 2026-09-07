@@ -16,15 +16,15 @@ Inline controls are `RQC_INLINE_GENERATION_MAX_IN_FLIGHT=8`,
 `RQC_INLINE_DB_MAX_CONCURRENCY=8`. `RQC_WORKER_LEASE_SECONDS` must exceed
 `RQC_PROVIDER_TIMEOUT_SECONDS`. Voice live-channel dispatch uses
 `RQC_VOICE_LIVE_CHANNEL_TTL_SECONDS=30`. Activate only after the
-`0001_initial_schema` Aggregate baseline(head `0008_run_voice_id`), worker-mode claim fencing,
+`0001_initial_schema` Aggregate baseline(head `0009_assessment_projection`), worker-mode claim fencing,
 and focused canary checks. Roll back by
 setting `GENERATION_EXECUTION_MODE=worker`; already-started attempts retain their stored mode.
 Provider failures use stable codes: `PROVIDER_UNCONFIGURED` and
 `PROVIDER_REQUEST_REJECTED` are permanent; `PROVIDER_TIMEOUT`,
 `PROVIDER_RATE_LIMITED`, and `PROVIDER_UNAVAILABLE` are retryable. Voice dispatch is
 best-effort after commit and never changes the text terminal. Operations expose
-`assessmentBacklogDepth` as every assessment job not in `DONE`,
-including `RUNNING`.
+`assessmentBacklogDepth` as every assessment job beyond the contiguous assessed cursor,
+including `RUNNING`, `FAILED`, and `DONE` results awaiting projection.
 
 ```dotenv
 GENERATION_EXECUTION_MODE=inline
@@ -83,7 +83,7 @@ api는 swagger 로 보면 됩니다. 그게 현행이에요.
 
 | 역할 | 커맨드 | 하는 일 |
 |---|---|---|
-| migrate | `alembic upgrade head` | DDL만. baseline은 `0001_initial_schema`, 지금 head는 `0008_run_voice_id` |
+| migrate | `alembic upgrade head` | DDL만. baseline은 `0001_initial_schema`, 지금 head는 `0009_assessment_projection` |
 | API | `relationship-quest-chat-api` | 카탈로그·세션·202 접수·inline generation·SSE replay·동기 finalize |
 | assessment-worker | `relationship-quest-assessment-worker` | `assessment_jobs` outbox |
 | turn-result-delivery-worker | `relationship-quest-turn-result-delivery-worker` | `terminal_delivery_jobs` outbox → Platform API 내부 endpoint로 terminal event push |
@@ -97,10 +97,39 @@ production 동시 생성은 API replica마다 `RQC_INLINE_GENERATION_MAX_IN_FLIG
 rollback compatibility generation-worker를 사용할 때만 용량을 `replica × K`로 계산하고,
 K를 올리면 DB 풀(`≥ K+2`)과 worker 상자를 같이 올린다.
 
-assessment-worker는 `RQC_ASSESSMENT_BATCH_SIZE`만큼 잡을 claim한 뒤 run별로 묶는다.
-같은 run의 잡은 turn 순서대로 처리하고, 서로 다른 run은 프로세스당
-`RQC_ASSESSMENT_MAX_IN_FLIGHT`개까지 동시에 처리한다. 기본값은 둘 다 4이며, 동시성 K를
-올리려면 assessment-worker의 DB 풀도 `K+2` 이상으로 함께 올린다.
+assessment-worker는 빈 실행 슬롯만큼 claim하고, 작업이 끝나면 그 슬롯에 다음 작업을
+채운다. 같은 run의 평가 추론도 병렬로 실행한다. 검증된 결과는 `assessment_results`에
+저장하고, inference job의 DONE 전이와 `assessment_projection_jobs`의 반영 요청을 같은
+트랜잭션에서 확정한다. 별도 실행 슬롯 하나가 DB 작업을 조회해 run별 순서대로 관계 상태를
+반영하므로, 결과 저장 후 worker가 재시작돼도 모델을 다시 호출하지 않는다. 실행 상한은 프로세스당
+`RQC_ASSESSMENT_MAX_IN_FLIGHT`이고 기본값은 4다. `RQC_ASSESSMENT_BATCH_SIZE`는
+claim 크기의 상한이자 `--once`의 총 처리 상한이며 기본값은 4다.
+
+lease는 별도 executor에서 기간의 1/3마다 갱신한다. 취소·SIGTERM은 새 claim을 멈추고,
+실제 호출이 끝날 때까지 슬롯과 갱신을 유지한다. Compose의 종료 유예는 90초이며,
+그 이후 강제 종료된 작업은 lease 만료 뒤 복구된다. DB 설정의 기존 최소값은 `K+2`다.
+순서 반영 executor도 같은 DB 풀을 공유하며, 평가 슬롯·lease executor와 별도로 실행된다.
+이 검사는 fleet 전체 DB·provider 용량 검증을 대신하지 않으므로 K나 replica 증설 전에는
+동시 연결·quota·종료 중 replica까지 포함해 측정해야 한다.
+
+순서 반영은 앞선 턴이 없으면 커서를 전진시키지 않는다. gap이나 반영 오류가 생긴 run은
+DB에 재시도 시각을 남기고, 새 결과가 저장되거나 재시도 시각이 지나면 다시 조회한다.
+run이 `ABANDONED`면 저장된 raw result는 감사·복구 근거로 유지하되 projection work만 처리 완료로
+ack하고 관계 상태나 assessed cursor는 바꾸지 않는다. 이미 abandoned인 job은 provider 호출 전에
+permanent failure로 끝낸다.
+기존 턴별 적체 제한은 실제 커서까지 반영된 뒤에만 줄어들며, `/finalize`도 같은 커서를 기다린다.
+`assessment.completed`는 원본 결과 저장 완료이고, `assessment.projected`가 상태 반영을 나타낸다.
+후자의 `projectionLagTurns`와 `assessment.projection_retry`로 반영 지연을 구분한다.
+
+C2 적용 전 현재 baseline `0008_run_voice_id`의 DB에 additive `0009_assessment_projection`
+마이그레이션을 먼저 적용해 기존 데이터를 보존하고 API의 커서 기준 적체 계산을 배포한다. 그 뒤
+기존 assessment worker의 새 claim을 멈추고 in-flight를 drain한 다음
+새 worker를 시작한다. 미반영 원본 결과가 남아 있으면 구형 inference-only worker로만 되돌리지
+말고, 새 projector와 호환 API를 계속 실행해 순서 반영을 끝낸다.
+
+로컬 평가 실행기 검증은 `python scripts/assessment_capacity_probe.py --jobs 100
+--max-in-flight 4`로 실행한다. 이 시험은 가짜 모델과 메모리 저장소를 사용하며,
+음성 통화의 동시 사용자 수나 실제 모델 처리량을 측정하지 않는다.
 
 turn-result-delivery-worker는 서로 다른 사용자 lane을
 `RQC_TERMINAL_DELIVERY_MAX_IN_FLIGHT=4`까지 병렬 전달하고, retry backoff는
@@ -199,10 +228,10 @@ production authoring/review/promotion은 독립 backoffice deployment가 소유�
 | 단계 | 상태 |
 |---|---|
 | 이미지 한 digest, 네 운영 역할/잡 | `deploy/roles.yaml`에 고정 |
-| 빈 DB → `alembic upgrade head` | `0001_initial_schema` baseline → head `0008_run_voice_id`. 손 DDL 없음 |
+| 빈 DB → `alembic upgrade head` | `0001_initial_schema` baseline → head `0009_assessment_projection`. 손 DDL 없음 |
 | backoffice promotion 결과 읽기 | UID-key ACTIVE Quest 5개: 이서연 `lee-seoyeon-quest-v24` · 이하은 `lee-haeun-quest-v25` · 한소민 `han-somin-quest-v25` · 박세라 `park-sera-quest-v28` · 서지안 `seo-jian-quest-v25` |
 | API는 기동 때 migrate/promotion 안 함 | replica 동시 DDL/write 방지 |
-| `/live` vs `/ready` | ready는 DB·`0001_initial_schema` baseline/head `0008_run_voice_id`·비어 있지 않은 release character/chapter membership. model credential은 worker check 소유 |
+| `/live` vs `/ready` | ready는 DB·`0001_initial_schema` baseline/head `0009_assessment_projection`·비어 있지 않은 release character/chapter membership. model credential은 worker check 소유 |
 | 프로덕션 config 거부 | DB, trusted-header, internal token, enqueue, provider 키, `RQC_TEXT_ONLY_BETA=true` |
 | local safety | input enqueue 전과 generated output commit 전 deterministic policy. 추가 provider call 없음 |
 | 운영 관측 | redacted `rqc-ops-event-v1`, internal-auth `GET /internal/operations`, alert runbook |
@@ -399,7 +428,7 @@ backoffice deployment에서 수행하며 chat runtime에 writer credential을 �
 로컬 override에서만 쓴다. `down -v`가 로컬 Compose DB 볼륨을 지우므로 그 안의 run,
 정산, 발행 콘텐츠는 전부 사라진다. 확인 절차도 유예도 없다 — 로컬 전용이라 그렇다.
 **먼저 지금 체크아웃을 `RQC_CHAT_IMAGE` 태그로 빌드한다.** 안 그러면 새 빈 DB에 옛 이미지의
-`alembic upgrade head`가 붙어 head가 `0008_run_voice_id`(baseline `0001_initial_schema`)에 닿지 않는다.
+`alembic upgrade head`가 붙어 head가 `0009_assessment_projection`(baseline `0001_initial_schema`)에 닿지 않는다.
 
 이 리셋 뒤 정상 기동도 `GENERATION_EXECUTION_MODE=inline`이며 rollback compatibility service는
 시작하지 않는다.

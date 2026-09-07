@@ -34,7 +34,10 @@ EXPECTED_ADMIN_TABLES = {
 
 def test_authoring_follows_remote_runtime_head() -> None:
     scripts = ScriptDirectory.from_config(Config("alembic.ini"))
-    assert scripts.get_heads() == ["0008_run_voice_id"]
+    assert scripts.get_heads() == ["0009_assessment_projection"]
+    assert scripts.get_revision("0009_assessment_projection").down_revision == (
+        "0008_run_voice_id"
+    )
     assert scripts.get_revision("0008_run_voice_id").down_revision == (
         "0007_authoring_workspace"
     )

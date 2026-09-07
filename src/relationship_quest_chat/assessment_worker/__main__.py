@@ -103,8 +103,8 @@ def main(argv: list[str] | None = None) -> int:
     stop = threading.Event()
 
     def _request_stop(signum: int, _frame: object) -> None:
-        # 새 claim만 멈춘다. 이미 집은 배치는 `run_forever`가 끝까지 처리하고 나간다.
-        LOGGER.info("received signal %d; finishing the current batch", signum)
+        # 새 claim만 멈추며 실제 호출이 끝날 때까지 실행 슬롯과 lease 갱신을 유지한다.
+        LOGGER.info("received signal %d; draining active assessments", signum)
         stop.set()
 
     signal.signal(signal.SIGTERM, _request_stop)

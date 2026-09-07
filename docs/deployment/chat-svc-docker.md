@@ -73,9 +73,12 @@ DB·롤·비밀번호를 만들면서 `.env` 키와 같은 SSM 경로(`env/chat-
   `RQC_DB_POOL_SIZE + RQC_DB_MAX_OVERFLOW ≥ K + 2`
   (`validate_generation()`이 미달이면 기동 거절). compose 기본은 pool 10 / overflow 6
 - generation 컨테이너는 기본 K=8 기준 2 CPU / 1G / pids 256. K를 올리면 상자와 풀을 같이 올린다
-- assessment-worker는 `RQC_ASSESSMENT_BATCH_SIZE`만큼 claim하고 run별로 묶은 뒤,
-  서로 다른 run을 `RQC_ASSESSMENT_MAX_IN_FLIGHT`(K, 기본 4)개까지 동시에 처리한다.
-  같은 run 안에서는 turn 번호 순으로 처리한다
+- assessment-worker는 빈 슬롯만큼 claim해 같은 run의 inference도
+  `RQC_ASSESSMENT_MAX_IN_FLIGHT`(K, 기본 4)개까지 병렬 실행한다.
+  `RQC_ASSESSMENT_BATCH_SIZE`는 claim 크기와 `--once` 총 처리량의 상한이다. 결과 commit은
+  `assessment_results` 저장, inference DONE, `assessment_projection_jobs` 요청 증가를 한
+  transaction으로 묶는다. K 슬롯과 독립된 projector 하나가 canonical
+  `turn_assessments`를 turn 순서대로 반영한다
 - assessment-worker DB 풀: `RQC_DB_POOL_SIZE + RQC_DB_MAX_OVERFLOW ≥ K + 2`
   (`validate_worker()`가 미달이면 기동을 거절한다)
 - turn-result-delivery-worker DB 풀:
@@ -206,8 +209,13 @@ API/worker startup에서 migration이나 publication을 실행하면 안 된다.
 권한 부트스트랩(`GRANT`/default privileges), schema fence, importer와 writer secret을 검증한다.
 
 **새 image를 올리기 전에 `alembic upgrade head`가 반드시 끝나 있어야 한다.** 현재 direct
-cutover의 Alembic baseline은 `0001_initial_schema`, head는 `0008_run_voice_id`다. 기존 번호별 migration에서 이 baseline으로
+cutover의 Alembic baseline은 `0001_initial_schema`, head는 `0009_assessment_projection`이다. 기존 번호별 migration에서 이 baseline으로
 이어 올리는 in-place upgrade는 지원하지 않으며, 기존 DB는 승인된 환경별 reset/PITR 절차를 따른다.
+
+C2 전환은 migration 완료 → assessed cursor 기준 backlog를 쓰는 API rollout → 기존
+assessment-worker의 새 claim 중지와 in-flight drain → 새 worker 시작 순서다. 구/신 assessment
+worker를 겹쳐 실행하지 않는다. rollback 시 미반영 `assessment_results`가 있으면 구형
+inference-only worker만 올리지 말고 새 projector와 호환 API를 유지해 projection을 끝낸다.
 
 application rollback은 schema downgrade가 아니다. Aggregate schema와 호환되는 검증된 image
 digest로만 전환하고, 데이터 복구가 필요하면 같은 schema의 recovery point를 새 DB에 복원한다.
@@ -233,7 +241,7 @@ curl --fail http://127.0.0.1:8010/ready
 로컬 Compose에서 legacy worker rollback compatibility를 확인할 때만 별도로
 `chat-generation-worker`를 올린다.
 
-`/live`는 process만 확인한다. `/ready`는 DB 연결, Alembic `0001_initial_schema` baseline/head `0008_run_voice_id`,
+`/live`는 process만 확인한다. `/ready`는 DB 연결, Alembic `0001_initial_schema` baseline/head `0009_assessment_projection`,
 현재 release의 비어 있지 않은 `release_characters`·`release_chapters` membership을 확인하며
 provider를 호출하지 않는다. model credential/provider configuration은 각 worker의 non-mutating
 dependency check가 소유한다. 두 probe는 internal network에서만 노출한다.
@@ -262,7 +270,7 @@ disposable smoke와 recovery verification 전용이며 production publication su
 다시 올린다. `down -v`는 로컬 Compose 데이터베이스 볼륨을 지운다 — 그 안의 run,
 정산, 발행 콘텐츠는 복구되지 않는다. 로컬 override 전용이므로 확인 절차가 없다.
 빌드를 건너뛰면 새 빈 DB에 옛 이미지의 migrate 잡이 붙어 현재
-`0001_initial_schema` baseline/head `0008_run_voice_id`와 맞지 않는다.
+`0001_initial_schema` baseline/head `0009_assessment_projection`과 맞지 않는다.
 
 ```bash
 export RQC_CHAT_IMAGE=relationship-quest-chat:local
@@ -315,7 +323,7 @@ uv run python scripts/chat_canary_reset.py --confirm-destructive-reset "$DATABAS
 
 `--confirm-destructive-reset` 값은 `RQC_DATABASE_URL`의 데이터베이스 이름과 정확히
 같아야 한다. 다르면 리셋하지 않는다. PostgreSQL 시스템 데이터베이스는 대상이 될 수
-없다. 리셋은 Alembic head가 `0008_run_voice_id`(baseline `0001_initial_schema`)이고, publisher/compiler가 immutable
+없다. 리셋은 Alembic head가 `0009_assessment_projection`(baseline `0001_initial_schema`)이고, publisher/compiler가 immutable
 `character_versions`·`chapter_versions`·`generation_profile_versions`를 만든 뒤 현재 release에
 비어 있지 않은 `release_characters`·`release_chapters` membership이 있으며
 `content_release_head`가 그 release를 가리키는지 검증한다. open run마다 완전한

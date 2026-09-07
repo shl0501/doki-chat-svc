@@ -1,8 +1,9 @@
 # chat-svc Aggregate 스키마 운영 해설
 
-현재 Alembic baseline은 `0001_initial_schema`이고 head는 `0008_run_voice_id`다. 이 baseline은 첫 운영 배포 전 직접 전환을
-위한 최종 스키마이며, 과거 DB를 in-place upgrade하지 않는다. 기존 chat-svc DB는 승인된
-환경별 절차로 reset한 뒤 빈 DB에 baseline을 적용해야 한다. 이 문서의 시각 해설은
+현재 Alembic baseline은 `0001_initial_schema`이고 head는 `0009_assessment_projection`이다. 현재
+baseline의 `0008_run_voice_id` DB에는 C2 migration을 additive in-place upgrade로 적용하며 기존
+authoring/runtime 데이터를 보존한다. baseline 이전 legacy migration DB만 직접 전환 대상으로
+취급해 승인된 환경별 절차로 reset한 뒤 빈 DB에 baseline을 적용한다. 이 문서의 시각 해설은
 [`chat-svc-schema.html`](chat-svc-schema.html)이며, 둘이 다르면 이 Markdown이 정본이다.
 
 ## 1. 권위와 흐름
@@ -28,7 +29,7 @@ runtime 배포 순서는 **migrate → serve**다. 콘텐츠 변경은 독립 ba
 revision → validation/evidence → review → promotion 경로다.
 
 1. `alembic upgrade head`로 `0001_initial_schema` baseline부터 head
-   `0008_run_voice_id`까지 적용한다.
+   `0009_assessment_projection`까지 적용한다.
 2. 기존 `content_release_head`와 nonempty membership을 확인한 뒤 API와 worker를 시작한다.
 3. authoring change는 backoffice가 승인된 immutable revision에서 새 forward release를
    만들고 verify/reconcile한다. chat runtime deployment에는 writer credential/job이 없다.
@@ -89,11 +90,35 @@ character/chapter membership에서 선택됐음을 강제한다. 새 run은 curr
 나머지 runtime 장부는 다음 테이블을 유지한다.
 
 ```text
-chapter_runs, dialogue_turns, turn_assessments,
+chapter_runs, dialogue_turns, assessment_results, assessment_projection_jobs,
+turn_assessments,
 relationship_events, topic_events, objective_events, chapter_run_aggregate,
 final_proposals, settlements, assessment_jobs, generation_jobs,
 presentation_jobs, turn_outputs, generation_events, terminal_delivery_jobs
 ```
+
+### assessment raw result와 ordered projection
+
+`runtime.assessment_results`는 `(run_id, turn_no, assessor_version)`별 검증된 raw 결과와
+relationship rule set, 64자리 input fingerprint, immutable release/content version pin,
+accepted claim version과 시각을 보존한다. 이 행을 저장하는 transaction은 inference job을 DONE으로
+바꾸고 run의 `runtime.assessment_projection_jobs.requested_version`을 증가시킨다. 같은 accepted
+claim의 동일 replay만 no-op이고, payload나 provenance가 다른 replay는 충돌이다.
+
+`assessment_projection_jobs`는 run마다 한 행의 `requested_version`, `processed_version`,
+`next_retry_at`을 가진 durable 작업 장부다. 독립 projector는 앞선 raw turn이 모두 있는 구간만
+canonical `turn_assessments`와 relationship/topic/objective event 및 두 assessed cursor에
+반영한다. raw gap이면 커서를 넘기지 않고 bounded retry 시각을 남긴다. callback 실패는 projection
+transaction 전체를 rollback하고 dirty row의 다음 retry만 연기하므로, 이미 DONE인 inference를
+다시 호출하지 않는다.
+
+run이 `ABANDONED`면 raw result는 보존하지만 projection work는 상태·cursor 변경 없이 ack한다.
+이미 abandoned인 inference job은 provider 호출 전에 permanent failure로 끝낸다.
+
+lock 순서는 raw 저장이 inference job → projection job이고 aggregate는 잠그지 않는다. projection은
+projection job → aggregate → public run cursor 순서이며 inference job을 잠그지 않는다. 따라서
+projection 중 도착한 결과의 requested version 증가가 사라지지 않고, provider나 외부 I/O가
+aggregate write transaction 안에서 실행되지 않는다.
 
 `presentation_jobs`와 `turn_outputs`는 이번 릴리스 코드가 더 이상 읽고 쓰지 않는다. 테이블은
 스키마에 남겨 한 릴리스를 유지한 뒤, 다음 릴리스에서 별도 migration으로 drop한다.
@@ -111,7 +136,7 @@ Git 이력과 역사 설계 문서는 당시 결정을 보존하지만 현재 �
 
 ## 5. 백업·복원과 전환
 
-restore smoke는 source와 restored DB가 모두 image head(`0008_run_voice_id`, baseline `0001_initial_schema`)인지, Aggregate head가 있는지,
+restore smoke는 source와 restored DB가 모두 image head(`0009_assessment_projection`, baseline `0001_initial_schema`)인지, Aggregate head가 있는지,
 open run마다 snapshot이 있는지, snapshot membership FK가 모두 해소되는지를 비교한다. reset은 이
 smoke의 실행 내용이 아니며, 실제 개발·스테이징 reset, 최초 Aggregate publish, 배포와 end-to-end
 smoke는 대상 환경과 별도 승인이 필요한 후속 운영 작업이다.

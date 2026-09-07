@@ -1,49 +1,26 @@
-"""assessment outbox를 비우는 폴링 루프 (스펙 §6).
+"""Bounded assessment inference with durable, independently retried projection.
 
-한 바퀴(`run_once`)는 세 걸음이다.
+Inference stores a validated immutable result, completes its leased job and requests
+projection in one transaction. A separate bounded executor polls durable per-run
+projection work. The provider is never called by projection or its recovery path.
 
-```text
-recover_expired_leases()            # 죽은 워커의 잡 회수(스윕은 별도 프로세스가 아니다)
-claim_assessment_jobs(batch, lease) # RESOLVING 우선 + created FIFO, SKIP LOCKED
-run별 그룹마다(그룹끼리 병렬, 그룹 안은 turn 순):
-  load_run → assessor 호출 → submit_assessment → record_claimed_assessment
-```
-
-**assessor 호출은 트랜잭션 밖이다.** 저장소 호출은 claim / atomic record+complete의 짧은
-트랜잭션으로 나뉘고, 그 사이의 긴 provider 호출은 lease가 지킨다. 워커를 몇 개 띄워도 같은
-잡을 두 번 배달하지 않으며(`SKIP LOCKED`), 중복 실행이 나더라도 claim fence와
-`(run_id, turn_no, assessor_version)` 멱등 키, ordered projector가 흡수한다.
-
-**커서는 만지지 않는다.** `assessed_through_turn`을 전진시키는 것은 저장소의 claimed record
-하나뿐이고, 워커는 런타임의 `submit_assessment`가 만든 after 스냅샷을 그대로 넘길 뿐이다.
-out-of-order 도착(6턴이 5턴보다 먼저)은 런타임이 이미 처리한다 — 제출만 저장되고 projector는
-`assessed_through_turn + 1`이 생겼을 때만 순서대로 전진한다.
-
-실패 분류(스펙 §6 "조용한 오판정 없음"):
-
-* `SplitOutputInvalidAfterRepair` / `AuthorClientError` / 예기치 못한 예외 —
-  `attempts+1 < max_attempts`면 지수 backoff 재시도, 소진하면 FAILED.
-* `ConflictingAssessment` — 즉시 FAILED. 같은 멱등 키에 다른 payload가 이미 있으므로
-  다시 불러도 통과할 수 없다.
-* `ConcurrentRunUpdate` — 같은 assessment로 새 스냅샷 위에서 재시도한다(attempts 불변,
-  provider 재호출 없음). 이미 저장돼 있으면 그때만 완료로 본다.
-* `UnknownRun` / `ChapterRuntimeViolation` — 즉시 FAILED. 상태에서 오는 거부라 재시도가
-  바꿀 수 없다(잡은 FK로 run에 묶여 있으므로 방어적 분기다).
-
-FAILED가 된 잡은 그 run의 커서를 영원히 그 턴 앞에 세워 둔다. 정산은 barrier에서 멈추고,
-사람이 볼 수 있게 남는다 — 추정 state로 통과시키는 것보다 낫다는 것이 스펙의 선택이다.
+FAILED inference retains a gap; settlement still waits for the contiguous assessed
+cursor. Results committed before a process exits survive independently of any local
+notification. Old direct assessment methods remain repository compatibility APIs.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from relationship_quest_chat.application.assessment_fingerprint import assessment_input_fingerprint
 from relationship_quest_chat.application.assessment_input import (
     build_assessment_prompt_input,
     lineage_archives_for,
@@ -53,16 +30,15 @@ from relationship_quest_chat.application.chapter_generation import (
     SplitOutputInvalidAfterRepair,
 )
 from relationship_quest_chat.application.chapter_runtime import (
-    ChapterRuntime,
     ChapterRuntimeViolation,
 )
 from relationship_quest_chat.application.errors import ContentReleaseInvalid
 from relationship_quest_chat.application.pipeline import PipelineFactory
 from relationship_quest_chat.application.pipeline_cache import LruCache
-from relationship_quest_chat.domain.assessment.models import TurnAssessment
-from relationship_quest_chat.domain.chapter.models import MeetingContext
+from relationship_quest_chat.assessment_worker.projector import project_assessment_results
+from relationship_quest_chat.assessment_worker.scheduler import AssessmentScheduler
+from relationship_quest_chat.domain.chapter.models import ChapterStatus, MeetingContext
 from relationship_quest_chat.domain.chapter.transcript import ChapterDialogueArchive
-from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
 from relationship_quest_chat.operations.events import (
     emit_operational_event,
     provider_failure_kind,
@@ -72,10 +48,10 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     AssessmentJob,
     ChapterRepositoryError,
     ChapterRunRepository,
-    ConcurrentRunUpdate,
     ConflictingAssessment,
     PersistedRun,
     StaleAssessmentClaim,
+    StoredAssessmentResult,
     UnknownRun,
     validate_run_content_bundle,
 )
@@ -85,11 +61,10 @@ if TYPE_CHECKING:
 
 LOGGER = logging.getLogger("relationship_quest_chat.assessment_worker")
 
-# claimed record의 CAS가 밀렸을 때 **같은 assessment로** 다시 시도하는 횟수.
-# provider를 다시 부르지 않으므로 싸고, 커서를 옮긴 다른 워커의 결과를 읽고 그 위에
-# 얹는 것이 유일하게 옳은 동작이다. 이 횟수를 넘기는 경합은 병리적 상황이므로 backoff로
-# 넘긴다(그때는 attempts가 는다).
-MAX_CURSOR_RETRIES = 3
+# A lost commit response can be retried with the same validated value and claim.
+# The durable repository decides whether the first attempt committed. These bounded
+# storage retries do not spend another provider request or release the live slot.
+MAX_RESULT_STORE_ATTEMPTS = 3
 
 # `run_forever`가 유휴일 때 대기 적체를 남기는 주기(§6.1의 "PENDING 잡 최고 대기 시간").
 STATS_LOG_INTERVAL_SECONDS = 60.0
@@ -99,8 +74,8 @@ STATS_LOG_INTERVAL_SECONDS = 60.0
 class WorkerConfig:
     """한 워커 프로세스의 손잡이 전부.
 
-    `batch_size`는 한 번에 claim할 잡 수이고, `max_in_flight`는 서로 다른 run에서 동시에
-    실행할 assessor 호출 상한이다. 같은 run의 잡은 turn 번호 순서대로 하나씩 실행한다.
+    `batch_size`는 claim 크기와 run_once의 총 처리 상한이다. `max_in_flight`는
+    run과 무관하게 실제 실행 중인 작업의 상한이며, lease 갱신은 별도 자원을 쓴다.
     """
 
     poll_interval_seconds: float = 0.5
@@ -109,6 +84,18 @@ class WorkerConfig:
     lease_seconds: float = 120.0
     max_attempts: int = 3
     backoff_base_seconds: float = 2.0  # retry n → base * 2**(n-1)
+
+    def __post_init__(self) -> None:
+        for name in ("batch_size", "max_in_flight", "max_attempts"):
+            value = getattr(self, name)
+            if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+                raise ValueError(f"{name} must be a positive integer")
+        for name in ("poll_interval_seconds", "lease_seconds"):
+            value = getattr(self, name)
+            if isinstance(value, bool) or not math.isfinite(value) or value <= 0:
+                raise ValueError(f"{name} must be positive and finite")
+        if not math.isfinite(self.backoff_base_seconds) or self.backoff_base_seconds < 0:
+            raise ValueError("backoff_base_seconds must be non-negative and finite")
 
     @classmethod
     def from_settings(cls, settings: RuntimeSettings) -> WorkerConfig:
@@ -145,149 +132,102 @@ class AssessmentWorker:
         self._pipeline_factory = pipeline_factory
         self._config = config
         self._clock = clock
-        self._runtime = ChapterRuntime()
         self._pipelines: LruCache[tuple[object, ...], ChapterModelPipeline] = LruCache()
         self._last_stats_log = 0.0
         self._last_heartbeat = 0.0
         self._heartbeat_state_lock = threading.Lock()
         self._in_flight = 0
+        self._provider_in_flight = 0
+        self._pipeline_lock = threading.Lock()
+        self._claims: dict[AssessmentJob, threading.Event] = {}
 
     # -- 루프 --------------------------------------------------------------
 
+    def _scheduler(self) -> AssessmentScheduler:
+        return AssessmentScheduler(
+            repository=self._repository,
+            config=self._config,
+            process=self._process_with_claim,
+            heartbeat=self._scheduler_heartbeat,
+            backlog=self._log_backlog,
+            stats_interval=STATS_LOG_INTERVAL_SECONDS,
+            project=self._project_batch,
+        )
+
     def run_once(self) -> int:
-        """스윕 → claim → 처리. 반환값은 이번 바퀴에 **집은** 잡 수다.
-
-        실패로 끝난 잡도 센다: 이 수는 "얼마나 일했나"이지 "얼마나 성공했나"가 아니며,
-        `run_forever`는 이 값이 0일 때만 잠든다.
-        """
-
+        """빈 슬롯을 채우며 최대 batch_size개를 처리하고 claim 수를 반환한다."""
         return asyncio.run(self._run_once())
 
     async def _run_once(self) -> int:
-        recovered = await asyncio.to_thread(self._repository.recover_expired_leases)
-        if recovered:
-            LOGGER.warning("recovered %d expired assessment lease(s)", recovered)
-            emit_operational_event(
-                LOGGER,
-                "assessment.lease_recovered",
-                role="assessment",
-                count=recovered,
-            )
-        jobs = await asyncio.to_thread(
-            self._repository.claim_assessment_jobs,
-            batch=self._config.batch_size,
-            lease_seconds=self._config.lease_seconds,
+        return await self._scheduler().run(
+            stop=threading.Event(),
+            limit=self._config.batch_size,
         )
-        if jobs:
-            emit_operational_event(
-                LOGGER,
-                "assessment.claimed",
-                role="assessment",
-                count=len(jobs),
-                inFlight=len(jobs),
-            )
-        heartbeat_stop = threading.Event()
-        heartbeat: threading.Thread | None = None
-        if jobs:
-            with self._heartbeat_state_lock:
-                self._in_flight = len(jobs)
-            heartbeat = threading.Thread(
-                target=self._heartbeat_during_work,
-                args=(heartbeat_stop,),
-                name="assessment-heartbeat",
-            )
-            heartbeat.start()
-        try:
-            jobs_by_run: dict[str, list[AssessmentJob]] = {}
-            for job in jobs:
-                jobs_by_run.setdefault(job.run_id, []).append(job)
-            semaphore = asyncio.Semaphore(self._config.max_in_flight)
-            results = await asyncio.gather(
-                *(
-                    self._process_run_group(
-                        tuple(sorted(run_jobs, key=lambda item: item.turn_no)),
-                        semaphore,
-                    )
-                    for run_jobs in jobs_by_run.values()
-                ),
-                return_exceptions=True,
-            )
-            for result in results:
-                if isinstance(result, BaseException):
-                    raise result
-        finally:
-            if heartbeat is not None:
-                heartbeat_stop.set()
-                heartbeat.join()
-        return len(jobs)
-
-    async def _process_run_group(
-        self,
-        jobs: tuple[AssessmentJob, ...],
-        semaphore: asyncio.Semaphore,
-    ) -> None:
-        async with semaphore:
-            await asyncio.to_thread(self._process_run_jobs, jobs)
-
-    def _process_run_jobs(self, jobs: tuple[AssessmentJob, ...]) -> None:
-        first_error: BaseException | None = None
-        for job in jobs:
-            try:
-                self._process(job)
-            except BaseException as exc:  # noqa: BLE001 - claim한 같은 run의 뒤 turn도 비운다
-                if first_error is None:
-                    first_error = exc
-            finally:
-                with self._heartbeat_state_lock:
-                    self._in_flight -= 1
-        if first_error is not None:
-            raise first_error
-
-    def _heartbeat_during_work(self, stop: threading.Event) -> None:
-        while not stop.wait(STATS_LOG_INTERVAL_SECONDS):
-            self._emit_worker_heartbeat(force=True)
 
     def run_forever(self, *, stop: threading.Event) -> None:
-        """`stop`이 설정될 때까지 폴링한다.
+        """새 claim을 중단한 뒤 실행 중인 호출과 lease 갱신을 함께 drain한다.
 
-        graceful 종료의 정의가 여기 있다 — 신호는 새 claim을 멈출 뿐이고, 이미 집은
-        배치는 `run_once`가 끝까지 처리한 뒤에 루프를 빠져나간다. 한 바퀴가 통째로
-        실패해도(예: DB 재기동) 프로세스를 죽이지 않고 다음 주기에 다시 시도한다 —
-        잡은 DB에 있으므로 사라지지 않는다.
+        SDK 스레드는 안전하게 강제 취소할 수 없다. 종료 기한은 프로세스 감독자가
+        집행하고, 강제 종료된 작업은 DB lease 만료 뒤 다른 worker가 회수한다.
         """
-
-        LOGGER.info(
-            "assessment-worker started "
-            "(batch=%d, max_in_flight=%d, poll=%.2fs, lease=%.0fs, max_attempts=%d)",
-            self._config.batch_size,
-            self._config.max_in_flight,
-            self._config.poll_interval_seconds,
-            self._config.lease_seconds,
-            self._config.max_attempts,
-        )
+        LOGGER.info("assessment-worker started (max_in_flight=%d)", self._config.max_in_flight)
         emit_operational_event(LOGGER, "worker.started", role="assessment", inFlight=0)
         self._emit_worker_heartbeat(force=True)
         try:
-            while not stop.is_set():
-                self._emit_worker_heartbeat()
-                try:
-                    processed = self.run_once()
-                except Exception:  # noqa: BLE001 - 감독 루프는 어떤 이유로도 죽지 않는다
-                    LOGGER.exception("assessment sweep failed; retrying after the poll interval")
-                    stop.wait(self._config.poll_interval_seconds)
-                    continue
-                if processed:
-                    continue
-                self._log_backlog()
-                stop.wait(self._config.poll_interval_seconds)
+            asyncio.run(self._scheduler().run(stop=stop, limit=None))
         finally:
             LOGGER.info("assessment-worker stopped")
             emit_operational_event(LOGGER, "worker.stopped", role="assessment", inFlight=0)
 
+    def _scheduler_heartbeat(self, in_flight: int) -> None:
+        with self._heartbeat_state_lock:
+            self._in_flight = in_flight
+        self._emit_worker_heartbeat()
+
+    def _process_with_claim(self, job: AssessmentJob, lost: threading.Event) -> None:
+        with self._heartbeat_state_lock:
+            self._claims[job] = lost
+        try:
+            self._process(job)
+        finally:
+            with self._heartbeat_state_lock:
+                self._claims.pop(job, None)
+
+    def _claim_lost(self, job: AssessmentJob) -> bool:
+        with self._heartbeat_state_lock:
+            lost = self._claims.get(job)
+        if lost is None or not lost.is_set():
+            return False
+        emit_operational_event(
+            LOGGER,
+            "assessment.lease_lost",
+            role="assessment",
+            runId=job.run_id,
+            turnNo=job.turn_no,
+        )
+        return True
+
     # -- 잡 처리 -----------------------------------------------------------
 
     def _process(self, job: AssessmentJob) -> None:
-        started = self._clock()
+        started = time.monotonic()
+        fields = (
+            {}
+            if job.queue_age_seconds is None
+            else {
+                "jobAgeMs": min(31_536_000_000, max(0, round(job.queue_age_seconds * 1000))),
+            }
+        )
+        emit_operational_event(
+            LOGGER,
+            "assessment.started",
+            role="assessment",
+            runId=job.run_id,
+            turnNo=job.turn_no,
+            **fields,
+        )
+        if self._claim_lost(job):
+            return
         try:
             persisted = self._repository.load_run(job.run_id)
         except UnknownRun:
@@ -301,8 +241,16 @@ class AssessmentWorker:
             self._fail(job, retry_delay_seconds=None)
             return
 
+        load_ms = min(86_400_000, max(0, round((time.monotonic() - started) * 1000)))
+        if self._claim_lost(job):
+            return
+        if persisted.snapshot.status is ChapterStatus.ABANDONED:
+            # Abandoned runs already ended with a terminal failure in the old
+            # runtime writer. Detect this before spending a provider request.
+            self._fail(job, retry_delay_seconds=None, failure_kind="permanent")
+            return
         try:
-            assessment, rules = self._assess(persisted, job.turn_no)
+            result = self._assess(persisted, job.turn_no)
         except ContentReleaseInvalid:
             LOGGER.error("assessment job has corrupt pinned content: %s", job.run_id)
             self._fail(job, retry_delay_seconds=None)
@@ -319,8 +267,11 @@ class AssessmentWorker:
             self._backoff_or_fail(job, exc)
             return
 
+        if self._claim_lost(job):
+            return
+        persist_started = time.monotonic()
         try:
-            self._record(persisted, job, assessment, rules)
+            self._store_result(job, result)
         except StaleAssessmentClaim:
             LOGGER.warning(
                 "assessment lease lost while recording %s turn %d (claim version %d)",
@@ -351,8 +302,8 @@ class AssessmentWorker:
             self._fail(job, retry_delay_seconds=None)
             return
         except Exception as exc:  # noqa: BLE001
-            # 저장 단계의 예기치 못한 실패(예: DB 단절)는 재시도 가치가 있다. assessment는
-            # 다시 생성되지만, 그래도 유실보다 낫다.
+            # Only a result that never committed may return to inference. A lost
+            # successful commit response leaves DONE fenced against this failure.
             LOGGER.exception("unexpected failure recording %s turn %d", job.run_id, job.turn_no)
             self._backoff_or_fail(job, exc)
             return
@@ -361,7 +312,7 @@ class AssessmentWorker:
             "assessed %s turn %d in %.2fs (attempt %d)",
             job.run_id,
             job.turn_no,
-            self._clock() - started,
+            time.monotonic() - started,
             job.attempts + 1,
         )
         emit_operational_event(
@@ -369,74 +320,81 @@ class AssessmentWorker:
             "assessment.completed",
             role="assessment",
             runId=job.run_id,
-            latencyMs=max(0, round((self._clock() - started) * 1000)),
+            latencyMs=min(86_400_000, max(0, round((time.monotonic() - started) * 1000))),
+            turnNo=job.turn_no,
+            loadLatencyMs=load_ms,
+            persistLatencyMs=min(
+                86_400_000, max(0, round((time.monotonic() - persist_started) * 1000))
+            ),
         )
 
-    def _record(
-        self,
-        persisted: PersistedRun,
-        job: AssessmentJob,
-        assessment: TurnAssessment,
-        rules: RelationshipRuleSet,
-    ) -> None:
-        """제출 → projection → 영속. CAS가 밀리면 새 스냅샷 위에서 다시 얹는다.
-
-        `ConcurrentRunUpdate`는 "누가 커서를 옮겼다"는 뜻이지 "내 턴이 반영됐다"는 뜻이
-        아니다(내 턴이 이미 저장돼 있었다면 claimed record가 payload 동등 no-op으로
-        완료한다). 그래서 새로 읽어서 다시 얹고, 이미 저장돼 있어도 현재 claim을 검증한
-        같은 atomic API로 잡을 완료한다.
-        """
-
-        current = persisted
-        for _ in range(MAX_CURSOR_RETRIES):
-            snapshot = current.snapshot
-            if any(
-                submission.turn_no == job.turn_no for submission in snapshot.assessment_submissions
-            ):
-                # 다른 워커가 이미 이 턴을 저장했다(중복 배달). 현재 claim을 검증한 뒤
-                # payload 동등 no-op과 DONE 전이를 한 원자 단위로 수행한다.
-                LOGGER.info(
-                    "assessment for %s turn %d already stored; completing job",
-                    job.run_id,
-                    job.turn_no,
-                )
-                self._repository.record_claimed_assessment(
-                    job.run_id,
-                    turn_no=job.turn_no,
-                    before=snapshot,
-                    after=snapshot,
-                    claim_version=job.claim_version,
-                )
-                return
-            after = self._runtime.submit_assessment(
-                snapshot,
-                turn_no=job.turn_no,
-                assessment=assessment,
-                relationship_rules=rules,
-            )
+    def _store_result(self, job: AssessmentJob, result: StoredAssessmentResult) -> None:
+        for attempt in range(MAX_RESULT_STORE_ATTEMPTS):
+            if self._claim_lost(job):
+                raise StaleAssessmentClaim("assessment lease renewal was lost")
             try:
-                self._repository.record_claimed_assessment(
-                    job.run_id,
-                    turn_no=job.turn_no,
-                    before=snapshot,
-                    after=after,
-                    claim_version=job.claim_version,
+                self._repository.store_claimed_assessment_result(
+                    job.run_id, result=result, claim_version=job.claim_version
                 )
                 return
-            except ConcurrentRunUpdate:
-                LOGGER.info(
-                    "assessment cursor moved under %s turn %d; retrying on a fresh snapshot",
-                    job.run_id,
-                    job.turn_no,
+            except (StaleAssessmentClaim, ConflictingAssessment, UnknownRun,
+                    ChapterRuntimeViolation, ContentReleaseInvalid):
+                raise
+            except Exception:
+                if attempt + 1 == MAX_RESULT_STORE_ATTEMPTS:
+                    raise
+                LOGGER.warning(
+                    "retrying result storage for %s turn %d with the same validated result",
+                    job.run_id, job.turn_no,
                 )
-                current = self._repository.load_run(job.run_id)
-        raise ConcurrentRunUpdate(
-            f"assessment cursor kept moving under {job.run_id} turn {job.turn_no}"
-        )
+
+    def _project_batch(self) -> int:
+        """A bounded durable sweep, called only by the separate projection executor."""
+        try:
+            run_ids = self._repository.pending_assessment_projection_runs(
+                batch=self._config.batch_size
+            )
+        except Exception:
+            LOGGER.exception("assessment projection sweep failed")
+            return 0
+        processed = 0
+        for run_id in run_ids:
+            started = time.monotonic()
+            projection_lag = 0
+
+            def apply(persisted, results):
+                nonlocal projection_lag
+                after = project_assessment_results(persisted, results)
+                projection_lag = len(after.dialogue_turns) - after.assessed_through_turn
+                return after
+
+            try:
+                outcome = self._repository.project_assessment_results(
+                    run_id, projector=apply,
+                    retry_delay_seconds=max(1.0, self._config.poll_interval_seconds),
+                )
+            except Exception:
+                LOGGER.exception("assessment projection failed for %s; retained for retry", run_id)
+                emit_operational_event(
+                    LOGGER, "assessment.projection_retry", role="assessment", runId=run_id,
+                )
+                continue
+            if outcome is not None:
+                processed += 1
+                emit_operational_event(
+                    LOGGER, "assessment.projected", role="assessment", runId=run_id,
+                    turnNo=outcome.assessed_through_turn, count=outcome.projected_turns,
+                    retryable=outcome.pending_gap,
+                    projectionLagTurns=min(1_000_000, max(0, projection_lag)),
+                    latencyMs=min(86_400_000, max(0, round((time.monotonic() - started) * 1000))),
+                )
+        # If another process took every listed row, or retry scheduling itself
+        # failed, wait for the idle poll instead of spinning on the same candidates.
+        return processed
 
     def _assess(
         self, persisted: PersistedRun, turn_no: int
-    ) -> tuple[TurnAssessment, RelationshipRuleSet]:
+    ) -> StoredAssessmentResult:
         try:
             validate_run_content_bundle(
                 character_uid=persisted.character_uid,
@@ -465,8 +423,14 @@ class AssessmentWorker:
             pipeline = self._pipeline_for(persisted)
         except (KeyError, TypeError, ValueError) as exc:
             raise ContentReleaseInvalid("pinned run content is invalid") from exc
+        fingerprint = assessment_input_fingerprint(persisted, turn_no, prompt_input)
+        contract = persisted.content.chapter.prompt_bundle.assessment
+        if contract is None or persisted.assessor_version is None:
+            raise ContentReleaseInvalid("run has no assessment contract")
         persona = persisted.content.character.persona
-        provider_started = self._clock()
+        provider_started = time.monotonic()
+        with self._heartbeat_state_lock:
+            self._provider_in_flight += 1
         try:
             generated = pipeline.assess_turn(
                 persona=persona,
@@ -475,16 +439,25 @@ class AssessmentWorker:
         except Exception as exc:
             self._emit_provider_failure(persisted.run_id, exc, provider_started)
             raise
+        finally:
+            with self._heartbeat_state_lock:
+                self._provider_in_flight -= 1
         emit_operational_event(
             LOGGER,
             "provider.completed",
             role="assessment",
             runId=persisted.run_id,
-            latencyMs=max(0, round((self._clock() - provider_started) * 1000)),
+            latencyMs=min(86_400_000, max(0, round((time.monotonic() - provider_started) * 1000))),
+            turnNo=turn_no,
         )
-        # 이 run이 pin한 번들의 규칙표. validator가 방금 이 규칙표로 통과시킨 assessment를
-        # 같은 규칙표로 project해야 장부 버전이 섞이지 않는다.
-        return generated.assessment, pipeline.relationship_rules
+        return StoredAssessmentResult(
+            turn_no=turn_no,
+            assessment=generated.assessment,
+            assessor_version=persisted.assessor_version,
+            relationship_rule_set_version=contract.relationship_rule_set_version,
+            input_fingerprint=fingerprint,
+            content_ref=persisted.content.ref,
+        )
 
     # -- 실패 처리 ---------------------------------------------------------
 
@@ -529,6 +502,8 @@ class AssessmentWorker:
         retry_delay_seconds: float | None,
         failure_kind: str = "unknown",
     ) -> None:
+        if self._claim_lost(job):
+            return
         try:
             self._repository.fail_assessment_job(
                 job.run_id,
@@ -564,7 +539,7 @@ class AssessmentWorker:
             role="assessment",
             runId=run_id,
             failureKind=provider_failure_kind(exc),
-            latencyMs=max(0, round((self._clock() - started) * 1000)),
+            latencyMs=min(86_400_000, max(0, round((time.monotonic() - started) * 1000))),
         )
 
     # -- 재수화 -----------------------------------------------------------
@@ -585,14 +560,15 @@ class AssessmentWorker:
             ref.generation_profile_version_id,
             persisted.background,
         )
-        pipeline = self._pipelines.get(key)
-        if pipeline is None:
-            pipeline = self._pipeline_factory.make(
-                content=content,
-                background=persisted.background,
-            )
-            self._pipelines[key] = pipeline
-        return pipeline
+        with self._pipeline_lock:
+            pipeline = self._pipelines.get(key)
+            if pipeline is None:
+                pipeline = self._pipeline_factory.make(
+                    content=content,
+                    background=persisted.background,
+                )
+                self._pipelines[key] = pipeline
+            return pipeline
 
     def _prior_archives(self, persisted: PersistedRun) -> tuple[ChapterDialogueArchive, ...]:
         """이 run이 물려받은 선행 챕터 전사들(오래된 것부터).
@@ -608,7 +584,7 @@ class AssessmentWorker:
     # -- 관측 -------------------------------------------------------------
 
     def _log_backlog(self) -> None:
-        """유휴일 때 적체를 남긴다 — 워커에는 HTTP 헬스가 없다(§6.1)."""
+        """평가 실행 여부와 무관하게 주기적으로 적체를 남긴다."""
 
         now = self._clock()
         if now - self._last_stats_log < STATS_LOG_INTERVAL_SECONDS:
@@ -641,11 +617,13 @@ class AssessmentWorker:
                 return
             self._last_heartbeat = now
             in_flight = self._in_flight
+            provider_in_flight = self._provider_in_flight
         emit_operational_event(
             LOGGER,
             "worker.heartbeat",
             role="assessment",
             inFlight=in_flight,
+            providerInFlight=provider_in_flight,
         )
 
 

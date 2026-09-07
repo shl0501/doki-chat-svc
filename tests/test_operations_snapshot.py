@@ -65,7 +65,7 @@ class _Connection(AbstractContextManager["_Connection"]):
         if "generation_jobs" in sql:
             return _Result(row=(2, 1, 125.5))
         if "assessment_jobs" in sql:
-            if "!=" in sql:
+            if "assessed_through_turn" in sql:
                 return _Result(scalar=7)
             return _Result(row=(3, 2, None))
         if "CURRENT_TIMESTAMP" in sql or "now()" in sql:
