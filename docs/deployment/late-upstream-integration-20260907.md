@@ -342,10 +342,42 @@ env -u RQC_DATABASE_URL -u RQC_MIGRATION_DATABASE_URL \
 ```
 
 Complete scoped reruns were `135 passed in 3.88s` and, after the final report wording change,
-`135 passed in 4.76s`; both exited 0 with no skips or warning summary. The first sandboxed
+`135 passed in 4.76s`; a final-current-file check was `135 passed in 4.16s`. All three exited 0
+with no skips or warning summary. The first sandboxed
 attempt stalled after 35 tests when a test opened its localhost stub; only that exact owned pytest
 process was stopped, and the identical scrubbed command produced the complete result with scoped
 loopback permission.
+
+The committed report was then checked at the known immutable
+`d14e5763127092f69e83f4988f3920d808580d79^..d14e5763127092f69e83f4988f3920d808580d79`
+range. These commands do not predict or describe any later evidence-only correction commit:
+
+```bash
+git diff --check \
+  d14e5763127092f69e83f4988f3920d808580d79^ \
+  d14e5763127092f69e83f4988f3920d808580d79
+git diff --name-only \
+  d14e5763127092f69e83f4988f3920d808580d79^ \
+  d14e5763127092f69e83f4988f3920d808580d79
+git show --stat --oneline --no-renames \
+  d14e5763127092f69e83f4988f3920d808580d79
+test -z "$(git status --short)"
+```
+
+Results:
+
+```text
+DIFF_CHECK_EXIT=0
+docs/deployment/late-upstream-integration-20260907.md
+d14e576 docs: record late upstream integration evidence
+ .../late-upstream-integration-20260907.md | 399 +++++++++++++++++++++
+ 1 file changed, 399 insertions(+)
+WORKTREE_STATUS=CLEAN
+```
+
+The diff check emitted no diagnostic and exited 0. The name/range checks prove the commit contained
+only this durable report; the status check emitted no porcelain entry and exited 0. Ignored SDD
+helpers and raw logs were not staged or committed.
 
 ## Rulings preserved from this plan
 
