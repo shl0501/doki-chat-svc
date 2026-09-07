@@ -125,7 +125,10 @@ def character_context_messages(
             ChatRole.SYSTEM,
             render_fixed_persona_v5(persona, templates=frame.context.character_context),
         ),
-        *render_prior_chapter_messages(context.prior_chapter_transcripts),
+        *render_prior_chapter_messages(
+            context.prior_chapter_transcripts,
+            reference_template=frame.context.archived_dialogue_reference,
+        ),
         ChatMessage(
             ChatRole.SYSTEM,
             render_current_relationship_context(

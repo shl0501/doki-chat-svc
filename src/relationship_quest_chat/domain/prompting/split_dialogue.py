@@ -93,7 +93,11 @@ def compile_dialogue_prompt(
                     current_turn,
                 ),
             ),
-            *actor_dialogue_evidence_messages(context=context, history=prompt_input.history),
+            *actor_dialogue_evidence_messages(
+                context=context,
+                history=prompt_input.history,
+                archive_reference_template=frame.context.archived_dialogue_reference,
+            ),
             ChatMessage(ChatRole.USER, prompt_input.current_user_message.strip()),
         )
     else:

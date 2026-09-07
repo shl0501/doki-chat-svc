@@ -37,6 +37,13 @@ from scripts import evaluate_natural_dialogue as natural  # noqa: E402
 MODEL = "dialogue-gemini-3-6-flash-native-minimal-v1"
 BASE_FRAME = "split-frame-r5-v26"
 MAX_CALLS = {"development": 60, "confirmation": 80}
+FROZEN_QUEST_REVISIONS = {
+    "lee-seoyeon": "lee-seoyeon-quest-v21",
+    "lee-haeun": "lee-haeun-quest-v22",
+    "han-somin": "han-somin-quest-v22",
+    "park-sera": "park-sera-quest-v25",
+    "seo-jian": "seo-jian-quest-v22",
+}
 
 
 def digest(value: object) -> str:
@@ -199,7 +206,11 @@ def build_cases(root: Path, *, include_served_messages: bool = False) -> list[di
                     expected_behavior=expected,
                 )
             )
-    compiled = natural.compile_cases(root / "data", tuple(cases))
+    compiled = natural.compile_cases(
+        root / "data",
+        tuple(cases),
+        quest_revisions=FROZEN_QUEST_REVISIONS,
+    )
     personas = LocalPersonaRegistry(root / "data/personas")
     baseline = json.loads((root / f"data/prompt_frames/{BASE_FRAME}.json").read_text())
     rows = []

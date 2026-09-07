@@ -23,6 +23,29 @@ def test_served_v27_matches_every_frozen_length_candidate() -> None:
         assert row["modelConfigDigest"] == frozen[row["caseId"], "candidate"]["modelConfigDigest"]
 
 
+def test_v27_reconstruction_ignores_advanced_active_quest_pointers(monkeypatch) -> None:
+    from scripts import evaluate_turn_economy as evaluation
+
+    original = evaluation.natural.FileContentSource.pointer
+
+    def advanced_pointer(source, kind: str, key: str) -> str:
+        if kind == "quest":
+            return "future-active-quest-v28"
+        return original(source, kind, key)
+
+    monkeypatch.setattr(evaluation.natural.FileContentSource, "pointer", advanced_pointer)
+    with lzma.open(ROOT / "outputs/turn-economy-20260907-d/requests.json.xz", "rt") as stream:
+        frozen = {(r["caseId"], r["arm"]): r for r in json.load(stream)}
+
+    rows = evaluation.build_cases(ROOT, include_served_messages=True)
+
+    assert len(rows) == 70
+    for row in rows:
+        assert row["compiledFromFrame"] == "split-frame-r5-v27"
+        assert row["messages"] == frozen[row["caseId"], "baseline"]["messages"]
+        assert row["servedMessages"] == frozen[row["caseId"], "candidate"]["messages"]
+
+
 def test_priority_replacement_preserves_dialogue_and_character_voice() -> None:
     from scripts import evaluate_turn_economy as evaluation
 

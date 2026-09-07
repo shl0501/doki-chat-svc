@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -262,7 +263,21 @@ def render_current_relationship_context(
 
 def render_prior_chapter_messages(
     archives: tuple[ChapterDialogueArchive, ...],
+    *,
+    reference_template: str | None = None,
 ) -> tuple[ChatMessage, ...]:
+    if reference_template is not None:
+        return tuple(
+            ChatMessage(
+                ChatRole.USER,
+                render_field(
+                    reference_template,
+                    archive_json=json.dumps(archive.as_dict(), ensure_ascii=False),
+                ),
+            )
+            for archive in archives
+        )
+
     messages: list[ChatMessage] = []
     for archive in archives:
         messages.append(
