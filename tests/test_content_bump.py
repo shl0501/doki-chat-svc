@@ -608,7 +608,8 @@ def test_opening_bump_rejects_a_malformed_opening_or_unknown_chapter(tmp_path: P
 @pytest.mark.parametrize(
     "audio_ref",
     [
-        "api-svc/characters/2/openings/stage-1.mp3",  # 옛 배치의 객체 키 — 파서는 읽지만 저작은 막는다
+        # 옛 배치의 객체 키 — 파서는 읽지만 저작은 막는다
+        "api-svc/characters/2/openings/stage-1.mp3",
         "chat/openings/ch1/r2.mp3",
         "3DA9908E-7876-4FCA-A515-DAFD50A459AF",
         "https://cdn.example.test/x.mp3",

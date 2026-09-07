@@ -4,10 +4,9 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from uuid import UUID
 
 import pytest
-
-from uuid import UUID
 
 from relationship_quest_chat.domain.chapter.definitions import (
     AuthoredOpening,
@@ -43,7 +42,10 @@ def test_legacy_media_key_audio_ref_still_parses_during_transition() -> None:
     `bump --opening` 은 이 모양을 거절하므로 새 콘텐츠로는 들어오지 않는다(test_content_bump).
     """
     payload = _payload()
-    payload["opening"] = {"text": "어서 와요.", "audioRef": "api-svc/characters/2/openings/stage-1.mp3"}
+    payload["opening"] = {
+        "text": "어서 와요.",
+        "audioRef": "api-svc/characters/2/openings/stage-1.mp3",
+    }
 
     opening = parse_chapter_definition(_ACTIVE_CH1, payload, "digest").opening
     assert opening == AuthoredOpening(

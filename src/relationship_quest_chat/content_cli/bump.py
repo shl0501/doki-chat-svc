@@ -34,12 +34,12 @@ from typing import Any
 from uuid import UUID
 
 from relationship_quest_chat.adapters.content.file_source import KIND_DIRECTORIES
-from relationship_quest_chat.domain.chapter.definitions import is_opening_asset_id
 from relationship_quest_chat.content_cli.loader import (
     ContentLoadError,
     load_data_tree,
     validate_tree,
 )
+from relationship_quest_chat.domain.chapter.definitions import is_opening_asset_id
 
 _TRAILING = re.compile(r"^(?P<stem>.*-)(?P<tag>[a-z]*)(?P<number>\d+)$")
 
