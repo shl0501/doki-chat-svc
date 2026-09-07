@@ -134,3 +134,7 @@ publish, drift 0개 검증을 수행하고 테스트 DB를 제거했다. 활성 
 
 [통합 과정과 검증 근거](../../outputs/turn-economy-main-integration-20260907/README.md)에
 별도로 기록했다. 위의 최초 로컬 발행 기록은 병합 전 시점의 이력이다.
+
+통합 콘텐츠 `410d343`도 로컬 release `release-7eee673dc62d48e1a8075a91f090592f`로 발행했다.
+20개 챕터의 v27, 15개 오프닝 음성 키의 `api-svc/` 접두사, drift 0개,
+기존 세션 15개의 불변 상태 및 API 준비 상태 200을 확인했다.

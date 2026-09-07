@@ -22,3 +22,8 @@ UID validation therefore uses its `origin/main` seed, recorded by commit and has
 This integration prepares a main push. The existing backend workflow tests main, publishes an
 image and dispatches a deployment candidate. A Git push is not proof of a completed production
 rollout or database publication.
+
+The merged content was subsequently published locally as `release-7eee673dc62d48e1a8075a91f090592f`
+from source `410d343`. Verification found zero drift, v27 on all 20 current chapters,
+15 correctly prefixed authored opening audio keys, unchanged fingerprints for 15 existing run
+snapshots, and HTTP 200 on `/live` and `/ready`. No new model calls were made.
