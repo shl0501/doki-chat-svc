@@ -39,11 +39,11 @@ ACTIVE_CHARACTER_UIDS = {
     "d52fae6c-e439-4b47-beb7-8c00485be58f",
 }
 LEGACY_ACTIVE_QUESTS = {
-    "lee-seoyeon": ("lee-seoyeon-quest-v4", "lee-seoyeon-quest-v21"),
-    "lee-haeun": ("lee-haeun-quest-v4", "lee-haeun-quest-v22"),
-    "han-somin": ("han-somin-quest-v4", "han-somin-quest-v22"),
-    "park-sera": ("park-sera-quest-v5", "park-sera-quest-v25"),
-    "seo-jian": ("seo-jian-quest-v5", "seo-jian-quest-v22"),
+    "lee-seoyeon": ("lee-seoyeon-quest-v4", "lee-seoyeon-quest-v22"),
+    "lee-haeun": ("lee-haeun-quest-v4", "lee-haeun-quest-v23"),
+    "han-somin": ("han-somin-quest-v4", "han-somin-quest-v23"),
+    "park-sera": ("park-sera-quest-v5", "park-sera-quest-v26"),
+    "seo-jian": ("seo-jian-quest-v5", "seo-jian-quest-v23"),
 }
 # 레거시 릴리스 재현 시 함께 제거해야 하는, 레거시 이후에 발급된 중간 revision들.
 # (asset fact/boundary 재발급으로 v5→v6, characterContext frame v10 재발급으로
@@ -67,6 +67,7 @@ LEGACY_SUPERSEDED_QUESTS = {
         "lee-seoyeon-quest-v18",
         "lee-seoyeon-quest-v19",
         "lee-seoyeon-quest-v20",
+        "lee-seoyeon-quest-v21",
     ),
     "lee-haeun": (
         "lee-haeun-quest-v5",
@@ -86,6 +87,7 @@ LEGACY_SUPERSEDED_QUESTS = {
         "lee-haeun-quest-v19",
         "lee-haeun-quest-v20",
         "lee-haeun-quest-v21",
+        "lee-haeun-quest-v22",
     ),
     "han-somin": (
         "han-somin-quest-v5",
@@ -105,6 +107,7 @@ LEGACY_SUPERSEDED_QUESTS = {
         "han-somin-quest-v19",
         "han-somin-quest-v20",
         "han-somin-quest-v21",
+        "han-somin-quest-v22",
     ),
     "park-sera": (
         "park-sera-quest-v6",
@@ -126,6 +129,7 @@ LEGACY_SUPERSEDED_QUESTS = {
         "park-sera-quest-v22",
         "park-sera-quest-v23",
         "park-sera-quest-v24",
+        "park-sera-quest-v25",
     ),
     "seo-jian": (
         "seo-jian-quest-v6",
@@ -144,6 +148,7 @@ LEGACY_SUPERSEDED_QUESTS = {
         "seo-jian-quest-v19",
         "seo-jian-quest-v20",
         "seo-jian-quest-v21",
+        "seo-jian-quest-v22",
     ),
 }
 
@@ -571,7 +576,7 @@ def test_opening_bump_reissues_the_chapter_chain_with_an_authored_opening(tmp_pa
     current = resolve_quest_chapter(
         _SOURCE, quest_for_character_uid(_SOURCE, ACTIVE_CHARACTER_UID), ACTIVE_CH1_UID
     )
-    opening = {"text": "다시 만나서 반가워요.", "audioRef": "chat/openings/ch1/r2.mp3"}
+    opening = {"text": "다시 만나서 반가워요.", "audioRef": "5c679de1-1360-433d-9f4d-6a0ca382df6b"}
 
     plan = plan_bump(root, openings={ACTIVE_CH1: opening})
 
@@ -598,3 +603,20 @@ def test_opening_bump_rejects_a_malformed_opening_or_unknown_chapter(tmp_path: P
         plan_bump(root, openings={ACTIVE_CH1: {"text": "x"}})
     with pytest.raises(ContentBumpError, match="not bound by any active quest"):
         plan_bump(root, openings={"NO_SUCH_CHAPTER": {"text": "x", "audioRef": None}})
+
+
+@pytest.mark.parametrize(
+    "audio_ref",
+    [
+        "api-svc/characters/2/openings/stage-1.mp3",  # 옛 배치의 객체 키 — 파서는 읽지만 저작은 막는다
+        "chat/openings/ch1/r2.mp3",
+        "3DA9908E-7876-4FCA-A515-DAFD50A459AF",
+        "https://cdn.example.test/x.mp3",
+        42,
+    ],
+)
+def test_opening_bump_accepts_only_voice_svc_opening_asset_uuids(tmp_path: Path, audio_ref) -> None:
+    """새 첫 마디의 음성 참조는 voice-svc 오프닝 자산 UUID 뿐이다 — 여기가 유일한 저작 입구다."""
+    root = _copy_data(tmp_path)
+    with pytest.raises(ContentBumpError, match="voice-svc opening asset UUID"):
+        plan_bump(root, openings={ACTIVE_CH1: {"text": "x", "audioRef": audio_ref}})

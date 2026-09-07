@@ -85,7 +85,7 @@ def test_pack_validate_needs_no_database_and_prints_bounded_closure(monkeypatch,
                 "--data-dir",
                 str(DATA),
                 "--quest",
-                "lee-seoyeon-quest-v21",
+                "lee-seoyeon-quest-v22",
             ]
         )
         == 0
@@ -162,9 +162,9 @@ def test_pack_validate_bounds_malformed_definition_value_errors(
 @pytest.mark.parametrize(
     ("candidate_revision", "donor_revision"),
     [
-        ("lee-seoyeon-first-meeting-cafe-v18", "lee-seoyeon-first-date-exhibition-v18"),
-        ("lee-seoyeon-first-date-exhibition-v18", "lee-seoyeon-some-date-yajang-v18"),
-        ("lee-seoyeon-some-date-yajang-v18", "lee-seoyeon-first-meeting-cafe-v18"),
+        ("lee-seoyeon-first-meeting-cafe-v19", "lee-seoyeon-first-date-exhibition-v19"),
+        ("lee-seoyeon-first-date-exhibition-v19", "lee-seoyeon-some-date-yajang-v19"),
+        ("lee-seoyeon-some-date-yajang-v19", "lee-seoyeon-first-meeting-cafe-v19"),
     ],
 )
 def test_pack_validate_rejects_valid_terminal_blocks_in_the_wrong_fixed_slot(
@@ -191,7 +191,7 @@ def test_pack_validate_rejects_valid_terminal_blocks_in_the_wrong_fixed_slot(
                 "--data-dir",
                 str(root),
                 "--quest",
-                "lee-seoyeon-quest-v21",
+                "lee-seoyeon-quest-v22",
             ]
         )
         == 1
@@ -222,7 +222,7 @@ def test_pack_validate_never_builds_a_provider_client(monkeypatch, capsys) -> No
                 "--data-dir",
                 str(DATA),
                 "--quest",
-                "lee-seoyeon-quest-v21",
+                "lee-seoyeon-quest-v22",
             ]
         )
         == 0

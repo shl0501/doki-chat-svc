@@ -386,7 +386,7 @@ pinned chapter content:
 - **Authored opening (`chapterDefinition.opening`)** — the turn is already ready when the run is
   created, so there is no generation attempt and no `accepted`: the stream is exactly one
   `output_ready` frame with `source=pinned`. It carries `executionMode` (because no `accepted`
-  did) and `audioRef` — the authored voice as a media object key (or `null`) that the platform
+  did) and `audioRef` — the authored voice as a voice-svc opening asset UUID (or `null`, never a URL) that the platform
   resolves to a CDN URL. chat-svc never dispatches voice for an authored opening; `ttsClientId`
   is accepted and ignored.
 - **No authored opening** — the endpoint generates turn 0 with the same attempt-aware shapes as
@@ -395,7 +395,7 @@ pinned chapter content:
 ```text
 id: 12
 event: output_ready
-data: {"generationJobId":"gen_open_01","runId":"run_01","turnNo":0,"attempt":1,"executionMode":"inline","segments":[{"segmentId":"character-0","text":"안녕하세요. 말씀 많이 들었어요."}],"source":"pinned","audioRef":"api-svc/characters/2/openings/stage-1.mp3"}
+data: {"generationJobId":"gen_open_01","runId":"run_01","turnNo":0,"attempt":1,"executionMode":"inline","segments":[{"segmentId":"character-0","text":"안녕하세요. 말씀 많이 들었어요."}],"source":"pinned","audioRef":"3da9908e-7876-4fca-a515-dafd50a459af"}
 ```
 
 `source` is exactly `generated | fallback | pinned`. Generated text that passes output safety uses

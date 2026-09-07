@@ -11,12 +11,12 @@ MANIFEST = Path(__file__).resolve().parents[1] / "outputs/natural-dialogue-conte
 
 EXPECTED_GRAPH: dict[str, dict[str, object]] = {
     "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe": {
-        "quest": "lee-seoyeon-quest-v21",
+        "quest": "lee-seoyeon-quest-v22",
         "persona": "lee-seoyeon-r9",
         "chapters": (
-            "lee-seoyeon-first-meeting-cafe-v18",
-            "lee-seoyeon-first-date-exhibition-v18",
-            "lee-seoyeon-some-date-yajang-v18",
+            "lee-seoyeon-first-meeting-cafe-v19",
+            "lee-seoyeon-first-date-exhibition-v19",
+            "lee-seoyeon-some-date-yajang-v19",
             "lee-seoyeon-video-call-v10",
         ),
         "profiles": (
@@ -27,12 +27,12 @@ EXPECTED_GRAPH: dict[str, dict[str, object]] = {
         ),
     },
     "481c1c0e-d1c8-46c1-bd9c-823660c1e39a": {
-        "quest": "lee-haeun-quest-v22",
+        "quest": "lee-haeun-quest-v23",
         "persona": "lee-haeun-r5",
         "chapters": (
-            "lee-haeun-reunion-cafe-v19",
-            "lee-haeun-date-bookstore-v18",
-            "lee-haeun-date-home-v18",
+            "lee-haeun-reunion-cafe-v20",
+            "lee-haeun-date-bookstore-v19",
+            "lee-haeun-date-home-v19",
             "lee-haeun-video-call-v10",
         ),
         "profiles": (
@@ -43,12 +43,12 @@ EXPECTED_GRAPH: dict[str, dict[str, object]] = {
         ),
     },
     "b505a441-2f48-4616-9c87-d6a16589d7b5": {
-        "quest": "han-somin-quest-v22",
+        "quest": "han-somin-quest-v23",
         "persona": "han-somin-r5",
         "chapters": (
-            "han-somin-first-meeting-cafe-v19",
-            "han-somin-date-park-v18",
-            "han-somin-date-rehearsal-room-v18",
+            "han-somin-first-meeting-cafe-v20",
+            "han-somin-date-park-v19",
+            "han-somin-date-rehearsal-room-v19",
             "han-somin-video-call-v10",
         ),
         "profiles": (
@@ -59,12 +59,12 @@ EXPECTED_GRAPH: dict[str, dict[str, object]] = {
         ),
     },
     "79a8a81a-aa02-4a97-b4de-36e37bd923ae": {
-        "quest": "park-sera-quest-v25",
+        "quest": "park-sera-quest-v26",
         "persona": "park-sera-r7",
         "chapters": (
-            "park-sera-first-meeting-club-v21",
-            "park-sera-date-hotel-cafe-v21",
-            "park-sera-date-hotel-lounge-v21",
+            "park-sera-first-meeting-club-v22",
+            "park-sera-date-hotel-cafe-v22",
+            "park-sera-date-hotel-lounge-v22",
             "park-sera-video-call-v10",
         ),
         "profiles": (
@@ -75,12 +75,12 @@ EXPECTED_GRAPH: dict[str, dict[str, object]] = {
         ),
     },
     "d52fae6c-e439-4b47-beb7-8c00485be58f": {
-        "quest": "seo-jian-quest-v22",
+        "quest": "seo-jian-quest-v23",
         "persona": "seo-jian-r6",
         "chapters": (
-            "seo-jian-study-library-v19",
-            "seo-jian-walk-campus-street-v19",
-            "seo-jian-date-walk-home-v19",
+            "seo-jian-study-library-v20",
+            "seo-jian-walk-campus-street-v20",
+            "seo-jian-date-walk-home-v20",
             "seo-jian-video-call-v10",
         ),
         "profiles": (

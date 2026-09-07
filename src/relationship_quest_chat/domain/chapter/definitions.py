@@ -12,6 +12,7 @@ rather than being silently translated.
 
 from __future__ import annotations
 
+import uuid
 from dataclasses import dataclass
 from typing import Any
 
@@ -132,8 +133,10 @@ class AuthoredOpening:
     """캐릭터가 세션을 여는 저작된 첫 마디와, 사람이 연출해 미리 만든 그 음성.
 
     문장과 음성은 한 단위다 — 같은 정의 리비전으로 함께 버전되므로 문장만 바뀌고
-    소리가 낡는 일이 없다. `audio_ref`는 공유 미디어 버킷의 객체 키(상대 경로)이고,
-    URL로 푸는 것은 플랫폼(api-svc) 몫이다. 음성 없이 문장만 저작할 수도 있다.
+    소리가 낡는 일이 없다. `audio_ref`는 voice-svc 오프닝 자산의 UUID 이고(객체·행은 voice-svc
+    소유), 그것을 CDN 주소로 푸는 것은 플랫폼(api-svc)이 voice-svc 에 물어서 한다. 음성 없이
+    문장만 저작할 수도 있다. 옛 배치의 객체 키 모양은 pin 된 스냅샷 때문에 읽기만 허용한다
+    (`_opening_audio_ref`).
     """
 
     text: str
@@ -436,20 +439,33 @@ def _authored_opening(value: object) -> AuthoredOpening:
     text = _text(payload["text"], "opening.text")
     audio_ref = _optional_text(payload["audioRef"], "opening.audioRef")
     if audio_ref is not None:
-        _media_key(audio_ref, "opening.audioRef")
+        _opening_audio_ref(audio_ref, "opening.audioRef")
     return AuthoredOpening(text=text, audio_ref=audio_ref)
 
 
-def _media_key(value: str, path: str) -> None:
-    """공유 미디어 버킷의 객체 키. 상대 경로여야 하고 URL·경로 탈출은 저작 오류다.
+def is_opening_asset_id(value: str) -> bool:
+    """voice-svc 오프닝 자산 UUID 인가 — 소문자 canonical 형식만(voice-svc·플랫폼과 같은 규칙)."""
+    try:
+        return str(uuid.UUID(value)) == value
+    except ValueError:
+        return False
 
-    이 값은 소유 서비스(플랫폼 api-svc, 접두사 `api-svc/...`)의 키다 — chat-svc 는 해석하지
-    않고 실어 나를 뿐이며, 배치 규약(어떤 접두사·세그먼트인지)은 저쪽 문서(ADR-0007, infra
-    v3/006)가 정한다. 여기서는 모양만 본다: URL로 조립하는 쪽(플랫폼)은 키 모양을 다시
-    검사하지 않는다 — 정본 검증은 여기 한 곳이다.
+
+def _opening_audio_ref(value: str, path: str) -> None:
+    """저작 첫 마디의 음성 참조. 정본 모양은 voice-svc 오프닝 자산 UUID 다.
+
+    chat-svc 는 해석하지 않고 실어 나를 뿐이다 — 플랫폼(api-svc)이 voice-svc 에 물어 CDN 주소로
+    푼다. 새 저작은 `bump --opening` 이 UUID 만 받는다(`content_cli/bump.py`).
+
+    **전환기 분기(제거 예정):** 옛 배치의 상대 객체 키(`api-svc/characters/<id>/openings/
+    stage-<n>.mp3`)도 통과시킨다. pin 된 run 스냅샷(`run_content_snapshots`)이 옛 리비전을
+    재파싱하고, `apply_bump` 가 과거 정의 파일 전부를 `validate_tree` 하기 때문이다. 옛 run 이
+    소멸하고 과거 리비전이 은퇴하면 이 분기를 지운다.
     """
+    if is_opening_asset_id(value):
+        return
     if value != value.strip() or "://" in value or value.startswith("/") or "\\" in value:
-        raise ChapterDefinitionError(f"{path} must be a relative media object key")
+        raise ChapterDefinitionError(f"{path} must be a voice-svc opening asset UUID")
     if any(part in ("", ".", "..") for part in value.split("/")):
         raise ChapterDefinitionError(f"{path} contains an invalid path segment")
 
