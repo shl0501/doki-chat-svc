@@ -1,5 +1,7 @@
 # Gemini Native Dialogue Streaming Design
 
+- 대체됨(2026-09-07 인덱스 감사): 부분 → `2026-08-28-inline-sse-generation-design.md` — §5의 `DraftDeltaEmitter → PostgreSQL NOTIFY → hub` 홉 미사용. native 스트리밍 전환은 구현 완료. 본문은 역사 기록으로 불변. 인덱스는 `README.md`.
+
 날짜: 2026-08-27
 상태: 설계 승인됨, 구현 계획 작성 전
 선행 구현: writer plain-text 출력과 PostgreSQL `LISTEN/NOTIFY` 기반 draft SSE

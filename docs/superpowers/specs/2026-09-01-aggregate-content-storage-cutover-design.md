@@ -1,5 +1,6 @@
 # chat-svc Aggregate 중심 콘텐츠 저장 구조 전환 설계
 
+- 상태: 구현 완료, 콘텐츠 저장 현행 정본(baseline `0001_initial_schema`; 2026-09-07 인덱스 감사).
 - 작성일은 2026년 9월 1일입니다.
 - 변경 분류는 콘텐츠 저장소, 발행 흐름, run 재현성과 서비스 계약을 함께 바꾸는 아키텍처 변경입니다.
 - 적용 저장소는 `relationship-quest-chat`입니다. `api-svc`와 iOS `frontend`의 공개 계약과 코드는

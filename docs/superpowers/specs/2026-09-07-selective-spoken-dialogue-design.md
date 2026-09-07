@@ -1,5 +1,8 @@
 # Selective spoken dialogue
 
+- 날짜: 2026-09-07
+- 상태: 철회됨(발행 당일; 2026-09-07 인덱스 감사) → `docs/evaluations/2026-09-07-single-call-speech-acts.md` — frame v26이 문장 선택 후처리 없이 단일 호출로 복원(커밋 a6a066de). 본문의 'frame v25 → active pointers'는 더 이상 사실이 아니다. 본문은 역사 기록으로 불변. 인덱스는 `README.md`.
+
 The product needs normally 2–3 spoken sentences and a final ceiling of four. The final implementation selects original sentences from long actor drafts. It does not generate replacement wording. This reduces extended explanation while retaining selected vocabulary and speech level exactly. It cannot repair awkward wording already in the draft.
 
 ## Actor and selection contract

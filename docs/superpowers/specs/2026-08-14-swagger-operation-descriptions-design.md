@@ -1,5 +1,8 @@
 # Swagger operation descriptions design
 
+- Date: 2026-08-14
+- Status: implemented. Target file is now `adapters/http/app.py` (hex alignment, 2026-08-16). Index audit 2026-09-07.
+
 ## Goal
 
 Make the internal API Swagger page self-explanatory for Korean-speaking platform

@@ -1,5 +1,6 @@
 # POC 실배선 — r5 라이브 플레이 + 성공 세션 carryover 설계
 
+- 대체됨(2026-09-07 인덱스 감사): 부분 — carryover 메커니즘은 현행. 뒤집힌 것: 기본 선택형 → 자동 predecessor(`CLAUDE.md` §1-13, 스펙 없음), in-memory → DB 영속화(`docs/superpowers/plans/2026-08-12-chat-db-persistence.md`), 한서윤 r5 → 5인 팩(`2026-08-27-pdf-canonical-five-character-pack-design.md`). 본문은 역사 기록으로 불변. 인덱스는 `README.md`.
 - 작성일: 2026-08-09
 - 상태: 설계 승인됨 (구현 전)
 - 대상: `src/relationship_quest_chat/poc_api/`, `apps/poc-web/`

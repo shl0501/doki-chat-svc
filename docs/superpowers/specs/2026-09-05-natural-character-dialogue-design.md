@@ -1,5 +1,8 @@
 # Natural character dialogue: implementation contract
 
+- 날짜: 2026-09-05
+- 상태: 구현 완료, 현행(`writerRegister=v3`; 2026-09-07 인덱스 감사).
+
 The user has explicitly requested actual product-quality improvement, not another proposal. This implements the previously discussed actor identity, scene grounding and persona cleanup with the user's newer requirement to avoid fixed dialogue exemplars. User-facing Korean should sound like spontaneous speech.
 
 ## Required behavior

@@ -1,5 +1,6 @@
 # 챕터 2·3 Golden 시나리오 저작 설계 (DRAFT_PRE_RUNTIME)
 
+- 대체됨(2026-09-07 인덱스 감사): → `2026-08-07-chapter-3-yajang-golden-redesign-design.md` — ch3 dataset v0.1.0(저녁 산책) → v0.2.0(야장). ch2 부분은 현행. 본문은 역사 기록으로 불변. 인덱스는 `README.md`.
 - 날짜: 2026-08-05
 - 상태: 사용자 승인된 설계 (구현 전)
 - 계약 SSOT: PRD Draft v0.18 "챕터 계약 공통 골격"·"챕터 2·3 초기 계약" 소절

@@ -1,5 +1,6 @@
 # Character Pack v1 / Content Release P0 Design
 
+- Superseded (index audit 2026-09-07): partially → `2026-09-03-park-sera-free-video-call-design.md`, `2026-09-04-active-character-r5-reauthoring-design.md` — §12 non-goal 'fourth chapter' lifted (3 gated chapters + FREE_CHAT). Kernel and `pack-validate` remain current. Body kept unchanged as historical record; see `README.md`.
 - Date: 2026-08-24
 - Status: proposed for implementation
 - Scope: shared prerequisite for limited-beta readiness and the Admin control plane

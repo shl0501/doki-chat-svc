@@ -1,5 +1,6 @@
 # 콘텐츠 문서 vs 관계형 정규화 — 결정 스펙
 
+- 대체됨(2026-09-07 인덱스 감사): → `2026-09-01-aggregate-content-storage-cutover-design.md` §14 — 범용 `content_definitions` 서빙 결정 대체. reason 3직무 원칙은 생존. 본문은 역사 기록으로 불변. 인덱스는 `README.md`.
 - 작성일: 2026-08-19
 - 상태: 결정 스펙. 서빙 본문 3NF는 기각한다. reason은 세 직무·한 ID로 둔다. 이 문서만으로 코드를 바꾸지 않는다.
 - 대상: `content_definitions` 저장 모델, assessor reason 배치, 런타임 조립, 운영 관리

@@ -1,5 +1,8 @@
 # 로컬 Live LLM 테스트 프록시 설계
 
+- 날짜: 2026-08-14
+- 상태: 구현 완료. 예시 경로는 `2026-08-31-character-chapter-uid-canonical-identity-design.md` 이전 슬러그 기준(2026-09-07 인덱스 감사).
+
 ## 목표
 
 개발자가 브라우저에서 POC 프런트를 열어 Docker `chat-api`와 `chat-worker`, 실제 Gemini provider를

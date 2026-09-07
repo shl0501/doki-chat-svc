@@ -1,5 +1,6 @@
 # ch2 Runtime 구현 설계 — 일반화 리팩토링 + persona 재구조화 + FIRST_DATE_MUSICAL
 
+- 대체됨(2026-09-07 인덱스 감사): 부분 → `2026-08-09-poc-live-play-r5-carryover-design.md` — persona 'r4 전 챕터' → r5 고정. 계약 골격 인터프리터·라우터 레지스트리는 현행. 본문은 역사 기록으로 불변. 인덱스는 `README.md`.
 - 날짜: 2026-08-05
 - 상태: 사용자 승인된 설계 (구현 전)
 - 계약 SSOT: PRD Draft v0.18 "챕터 계약 공통 골격"·"챕터 2·3 초기 계약"

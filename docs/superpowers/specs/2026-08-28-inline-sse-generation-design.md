@@ -1,5 +1,6 @@
 # 일반 대화 인라인 SSE 생성 1단계 설계
 
+- 대체됨(2026-09-07 인덱스 감사): 부분 → `2026-09-04-generation-pipeline-simplification-design.md` — 결정 9·§19 'worker 경로 롤백용 존치'가 worker·이중 실행 모드 제거로 뒤집힘. 인라인 SSE는 운영 배포됨. 본문은 역사 기록으로 불변. 인덱스는 `README.md`.
 - 작성일: 2026-08-28
 - 상태: 설계 승인됨, 구현 계획 작성 전
 - 대상 저장소: relationship-quest-chat, api-server, frontend

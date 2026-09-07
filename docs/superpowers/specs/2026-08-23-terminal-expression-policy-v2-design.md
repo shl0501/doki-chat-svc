@@ -2,6 +2,7 @@
 
 Date: 2026-08-23  
 Status: Approved design, pending implementation plan
+- Superseded (index audit 2026-09-07): partially → `2026-08-27-settlement-only-finalize-design.md` — product `/finalize` no longer calls the final writer, so this policy and the Wang 33-case live gate apply only to the legacy explicit-proposal path. Profile schema v2 itself is implemented. Body kept unchanged as historical record; see `README.md`.
 
 ## 1. Objective
 
