@@ -22,9 +22,9 @@ from relationship_quest_chat.domain.content.aggregates import (
 DATA = Path(__file__).parents[1] / "data"
 ACTIVE_CHARACTER_UID = UUID("c6fca6ba-406f-4ec2-a3dd-9677f7215dfe")
 ACTIVE_CH1_UID = UUID("74d2ca6b-83b0-4cc4-94c2-5d61e0962166")
-ACTIVE_QUEST_REVISION = "lee-seoyeon-quest-v19"
+ACTIVE_QUEST_REVISION = "lee-seoyeon-quest-v20"
 ACTIVE_PERSONA_REVISION = "lee-seoyeon-r9"
-ACTIVE_BUNDLE_REVISION = "lee-seoyeon-first-meeting-cafe-r13"
+ACTIVE_BUNDLE_REVISION = "lee-seoyeon-first-meeting-cafe-r14"
 
 
 def _compile(data_dir: Path):

@@ -50,7 +50,17 @@ calls were made, and no real simulator transcript or user authentication was imp
 not a human-approved golden set. Receipt: `langfuse-import.json`.
 
 Spans represent import events; original provider duration, TTFT and token usage are metadata, so the
-span latency must not be interpreted as original model latency. First readback was empty during
-asynchronous ingestion; `langfuse-readback.json` records the actual check. The CLI API definitions
+span latency must not be interpreted as original model latency. The final readback found all 340 submitted span IDs across 340 traces. Langfuse additionally exposes
+one synthetic root observation per trace, so the list contains 680 observations; this is not 680
+model calls. `langfuse-readback.json` records the exact count and structure. The CLI API definitions
 used OTEL and experiment attributes from:
 https://langfuse.com/integrations/native/opentelemetry/experiments
+
+## Activation and replay provenance
+
+Commit `d7d2a7d` preserves the exact runner used for these live calls. After v27 activation the
+runner gained a strictly checked v27-to-v26 reconstruction path for new experiments. Therefore
+its current source hash intentionally differs from the historical plans; use the checkpoint source
+when reproducing those plans rather than altering stored hashes. A test checks all 70 real served
+v27 messages and model digests against the frozen D candidate, and rejects an unmeasured v27
+priority change. Runtime source under `src/` remains unchanged.

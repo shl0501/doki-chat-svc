@@ -1,11 +1,26 @@
 from __future__ import annotations
 
 import json
+import lzma
 from pathlib import Path
 
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_served_v27_matches_every_frozen_length_candidate() -> None:
+    from scripts import evaluate_turn_economy as evaluation
+
+    with lzma.open(ROOT / "outputs/turn-economy-20260907-d/requests.json.xz", "rt") as stream:
+        frozen = {(r["caseId"], r["arm"]): r for r in json.load(stream)}
+    rows = evaluation.build_cases(ROOT, include_served_messages=True)
+    assert len(rows) == 70
+    for row in rows:
+        assert row["compiledFromFrame"] == "split-frame-r5-v27"
+        assert row["messages"] == frozen[row["caseId"], "baseline"]["messages"]
+        assert row["servedMessages"] == frozen[row["caseId"], "candidate"]["messages"]
+        assert row["modelConfigDigest"] == frozen[row["caseId"], "candidate"]["modelConfigDigest"]
 
 
 def test_priority_replacement_preserves_dialogue_and_character_voice() -> None:
@@ -23,6 +38,24 @@ def test_priority_replacement_preserves_dialogue_and_character_voice() -> None:
     assert result[1:] == messages[1:]
     assert messages[0]["content"].endswith("old\nunique voice")
     assert source[0]["role"] == "system"
+
+
+def test_v27_reconstruction_rejects_unmeasured_priority_change(monkeypatch) -> None:
+    from scripts import evaluate_turn_economy as evaluation
+
+    original = Path.read_text
+
+    def changed_priority(path: Path, *args, **kwargs):
+        text = original(path, *args, **kwargs)
+        if path.name == "split-frame-r5-v27.json":
+            frame = json.loads(text)
+            frame["writer"]["currentResponsePriority"] += "\nUnmeasured instruction."
+            return json.dumps(frame)
+        return text
+
+    monkeypatch.setattr(Path, "read_text", changed_priority)
+    with pytest.raises(ValueError, match="v27 priority differs"):
+        evaluation.build_cases(ROOT)
 
 
 def test_replacement_rejects_missing_or_ambiguous_system_match() -> None:

@@ -73,7 +73,7 @@ def _history(*pairs):
     )
 
 
-def build_cases(root: Path) -> list[dict]:
+def build_cases(root: Path, *, include_served_messages: bool = False) -> list[dict]:
     corpus = natural.load_corpus(root / "data/evaluation/natural-dialogue-v1/cases.json")
     cells = {}
     for case in corpus.cases:
@@ -217,20 +217,48 @@ def build_cases(root: Path) -> list[dict]:
         persona = personas.resolve(item.metadata["personaRevision"])
         voice = "\n".join(f"- {line}" for line in persona.expression.voice)
         messages = [m.as_dict() for m in item.compiled.messages]
+        served_messages = messages
         current = json.loads(
             (
                 root / "data/prompt_frames" / f"{item.compiled.prompt_frame_revision}.json"
             ).read_text()
         )
-        # After promotion this harness can still reconstruct the same baseline,
-        # but it refuses to hide any change outside the single experimental field.
+        # Reconstruct v26 after the measured v27 promotion. Reject unmeasured
+        # frame differences; never normalize arbitrary future prompt changes.
         normalized = json.loads(json.dumps(current))
         normalized["promptFrameRevision"] = BASE_FRAME
         normalized["writer"]["currentResponsePriority"] = baseline["writer"][
             "currentResponsePriority"
         ]
+        if current["promptFrameRevision"] == "split-frame-r5-v27":
+            if current["writer"]["currentResponsePriority"] != baseline["writer"][
+                "currentResponsePriority"
+            ]:
+                raise ValueError("v27 priority differs from measured candidate")
+            changes = json.loads(
+                (root / "outputs/turn-economy-20260907-d/replacements.json").read_text()
+            )
+            old_output, old_bundle = changes
+            expected = baseline["writer"]["dialogueOutputContract"].replace(
+                old_output, changes[old_output]
+            )
+            if current["writer"]["dialogueOutputContract"] != expected:
+                raise ValueError("v27 output contract differs from measured candidate")
+            normalized["writer"]["dialogueOutputContract"] = baseline["writer"][
+                "dialogueOutputContract"
+            ]
+            messages = [dict(message) for message in messages]
+            for new, old in (
+                ("- 길이: " + changes[old_bundle], "- 길이: " + old_bundle),
+                (changes[old_output], old_output),
+            ):
+                if sum(m["content"].count(new) for m in messages if m["role"] == "system") != 1:
+                    raise ValueError("v27 length contract must occur exactly once in SYSTEM")
+                for message in messages:
+                    if message["role"] == "system":
+                        message["content"] = message["content"].replace(new, old)
         if normalized != baseline:
-            raise ValueError("active frame changed outside the experimental priority field")
+            raise ValueError("active frame changed outside the measured experimental fields")
         messages = replace_priority(
             messages,
             current["writer"]["currentResponsePriority"],
@@ -256,6 +284,8 @@ def build_cases(root: Path) -> list[dict]:
                 "baselineFrame": BASE_FRAME,
             }
         )
+        if include_served_messages:
+            rows[-1]["servedMessages"] = served_messages
     return rows
 
 
