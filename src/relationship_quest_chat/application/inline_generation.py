@@ -175,8 +175,12 @@ class InlineGenerationService:
                     terminal,
                     disposition=disposition,
                 )
-            if existing.status.value != "FAILED":
-                raise GenerationInProgress(f"generation already active for run: {run_id}")
+        # Terminal replay remains readable after closure. For every new attempt,
+        # reject a closed run before reporting transient errors or waiting for a slot.
+        # Admission still checks ACTIVE under the run lock if close races this read.
+        await self._calls.run(self._repository.require_generation_eligible, run_id)
+        if existing is not None and existing.status.value != "FAILED":
+            raise GenerationInProgress(f"generation already active for run: {run_id}")
         depth = await self._calls.run(self._repository.pending_assessment_count, run_id)
         if depth >= MAX_PENDING_ASSESSMENTS:
             emit_operational_event(LOGGER, "assessment.backlog_rejected", depth=depth)

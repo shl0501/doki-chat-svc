@@ -543,7 +543,12 @@ class InMemoryChapterRunRepository:
     ) -> int:
         """proposal 행 기록 + `ACTIVE → RESOLVING`."""
 
-        return self._transition(run_id, expected_state_version, before, after)
+        return self._transition(
+            run_id, expected_state_version, before, after,
+            require_no_active_generation=(
+                before.status is ChapterStatus.ACTIVE and after.status is ChapterStatus.RESOLVING
+            ),
+        )
 
     def abandon_run(
         self,
@@ -596,6 +601,11 @@ class InMemoryChapterRunRepository:
         )
 
     # -- asynchronous turn output generation -----------------------------
+
+    def require_generation_eligible(self, run_id: str) -> None:
+        with self._lock:
+            if self._require_run(run_id).status != ChapterStatus.ACTIVE.value:
+                raise TurnSuperseded("generation run is no longer active")
 
     def enqueue_generation(
         self,
@@ -673,6 +683,8 @@ class InMemoryChapterRunRepository:
                         GenerationAttemptDisposition.FAILED_REPLAY,
                         terminal=self._generation_terminal_events[job.job_id],
                     )
+                if run.status != ChapterStatus.ACTIVE.value:
+                    raise TurnSuperseded("generation run is no longer active")
                 if self.pending_assessment_count(run_id) >= MAX_PENDING_ASSESSMENTS:
                     raise AssessmentBacklog("assessment backlog is full")
                 if job.turn_no != int(run.run_fields["current_turn_no"]) + 1:
@@ -706,6 +718,8 @@ class InMemoryChapterRunRepository:
                     GenerationAttemptDisposition.STARTED,
                     accepted=accepted,
                 )
+            if run.status != ChapterStatus.ACTIVE.value:
+                raise TurnSuperseded("generation run is no longer active")
             if any(
                 job.run_id == run_id and job.status in _ACTIVE_GENERATION_STATUSES
                 for job in self._generation_jobs.values()
@@ -1311,10 +1325,20 @@ class InMemoryChapterRunRepository:
             )
 
     def recover_expired_generation_leases(self) -> int:
+        return self._recover_expired_generation_leases()
+
+    def recover_expired_inline_generation_leases(self, run_id: str) -> int:
+        return self._recover_expired_generation_leases(run_id=run_id)
+
+    def _recover_expired_generation_leases(self, *, run_id: str | None = None) -> int:
         with self._lock:
             now = self._clock()
             recovered = 0
             for job in self._generation_jobs.values():
+                if run_id is not None and (
+                    job.run_id != run_id or job.execution_mode is not GenerationExecutionMode.INLINE
+                ):
+                    continue
                 if (
                     job.status
                     in {
@@ -1814,10 +1838,17 @@ class InMemoryChapterRunRepository:
         before: ChapterSnapshot,
         after: ChapterSnapshot,
         client_message_id: str | None = None,
+        *,
+        require_no_active_generation: bool = False,
     ) -> int:
         with self._lock:
             run = self._require_run(run_id)
             self._check_state_version(run, expected_state_version)
+            if require_no_active_generation and any(
+                job.run_id == run_id and job.status in _ACTIVE_GENERATION_STATUSES
+                for job in self._generation_jobs.values()
+            ):
+                raise GenerationInProgress(f"generation already active for run: {run_id}")
             before_rows = snapshot_to_rows(before)
             after_rows = snapshot_to_rows(after)
             plan = _plan_appends(run, before_rows, after_rows)

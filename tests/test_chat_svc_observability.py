@@ -456,6 +456,9 @@ def test_inline_replay_retry_and_backlog_rejection_are_text_free(
         def generation_events_after(self, *_args, **_kwargs):
             return (TurnOutputEvent(1, "job", "run", 1, "accepted", {"attempt": 1}),)
 
+        def require_generation_eligible(self, run_id):
+            assert run_id == "run"
+
         def pending_assessment_count(self, *_args):
             return MAX_PENDING_ASSESSMENTS
 

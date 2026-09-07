@@ -94,7 +94,7 @@ class IdempotencyKeyReused(ChapterRepositoryError):
 
 
 class TurnSuperseded(ChapterRepositoryError):
-    """A failed attempt's reserved turn was overtaken by another committed turn."""
+    """The attempted turn was overtaken by another committed turn or run closure."""
 
 
 class OpeningWindowClosed(ChapterRepositoryError):
@@ -203,6 +203,9 @@ class ChapterRunRepository(Protocol):
     def find_client_message_turn(self, run_id: str, client_message_id: str) -> int | None: ...
 
     # --- asynchronous turn output generation ---
+    def require_generation_eligible(self, run_id: str) -> None:
+        """Check current ACTIVE status without loading history; admission rechecks under lock."""
+        ...
     def enqueue_generation(
         self,
         run_id: str,
@@ -301,6 +304,9 @@ class ChapterRunRepository(Protocol):
         claim_attempt: int,
     ) -> TurnOutputEvent: ...
     def recover_expired_generation_leases(self) -> int: ...
+    def recover_expired_inline_generation_leases(self, run_id: str) -> int:
+        """Fail only this run's expired inline attempts, preserving committed turns."""
+        ...
     def append_generation_event(
         self,
         job_id: str,

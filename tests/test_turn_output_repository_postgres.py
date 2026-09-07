@@ -3,14 +3,150 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 
 import pytest
 import sqlalchemy as sa
 
-from relationship_quest_chat.ports.chapter_run_repository import GenerationInProgress
+from relationship_quest_chat.adapters.storage.postgres.repository import (
+    PostgresChapterRunRepository,
+)
+from relationship_quest_chat.domain.chapter.models import ChapterStatus
+from relationship_quest_chat.domain.turn_output import GenerationStatus
+from relationship_quest_chat.ports.chapter_run_repository import (
+    GenerationInProgress,
+    StaleGenerationClaim,
+    TurnSuperseded,
+)
 from tests.test_split_run_repository_contract import _created, postgres_contract_repository
+from tests.test_turn_output_repository_contract import _begin_close, _commit_ready, _start_inline
 
 pytestmark = pytest.mark.pg
+
+
+@pytest.mark.parametrize("winner", ["admission", "close"])
+@pytest.mark.parametrize("retry", [False, True])
+def test_admission_and_close_serialize_on_the_run_row(pg_clean, winner, retry) -> None:
+    repository = postgres_contract_repository(pg_clean)
+    _created(repository, "run_race")
+    if retry:
+        job = _start_inline(repository, "run_race", "m_1").job
+        repository.fail_generation(
+            job.job_id, error_code="PROVIDER_TIMEOUT", retryable=True, message="",
+            claim_attempt=job.attempts,
+        )
+    engines = {name: sa.create_engine(pg_clean.url) for name in ("admission", "close")}
+    repositories = {
+        name: PostgresChapterRunRepository(engine) for name, engine in engines.items()
+    }
+    winner_locked, loser_attempted = Event(), Event()
+    backend_pids = {}
+    loser = "close" if winner == "admission" else "admission"
+
+    def is_run_lock(statement):
+        return "runtime.chapter_runs" in statement and (
+            statement.startswith("UPDATE") or "FOR UPDATE" in statement
+        )
+
+    def hold_winner(conn, _cursor, statement, _parameters, _context, _executemany):
+        if is_run_lock(statement) and not winner_locked.is_set():
+            backend_pids[winner] = conn.connection.driver_connection.info.backend_pid
+            winner_locked.set()
+            assert loser_attempted.wait(timeout=5)
+
+    def observe_loser(conn, _cursor, statement, _parameters, _context, _executemany):
+        if is_run_lock(statement):
+            backend_pids[loser] = conn.connection.driver_connection.info.backend_pid
+            loser_attempted.set()
+
+    sa.event.listen(engines[winner], "after_cursor_execute", hold_winner)
+    sa.event.listen(engines[loser], "before_cursor_execute", observe_loser)
+    actions = {
+        "admission": lambda: _start_inline(repositories["admission"], "run_race", "m_1"),
+        "close": lambda: _begin_close(repositories["close"], "run_race"),
+    }
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first = pool.submit(actions[winner])
+            try:
+                assert winner_locked.wait(timeout=5)
+                second = pool.submit(actions[loser])
+                first.result(timeout=5)
+                with pytest.raises(GenerationInProgress if loser == "close" else TurnSuperseded):
+                    second.result(timeout=5)
+            finally:
+                loser_attempted.set()
+    finally:
+        for engine in engines.values():
+            engine.dispose()
+
+    assert len(set(backend_pids.values())) == 2
+    stored = repository.load_run("run_race")
+    job = repository.generation_job_for_message("run_race", "m_1")
+    if winner == "admission":
+        assert stored.snapshot.status is ChapterStatus.ACTIVE
+        assert stored.state_version == 0
+        assert job.status is GenerationStatus.GENERATING_TEXT
+        assert job.attempts == (2 if retry else 1)
+    else:
+        assert stored.snapshot.status is ChapterStatus.RESOLVING
+        assert stored.state_version == 1
+        assert job is None or (job.status is GenerationStatus.FAILED and job.attempts == 1)
+
+
+def test_scoped_recovery_fences_a_waiting_writer_on_another_connection(pg_clean) -> None:
+    repository = postgres_contract_repository(pg_clean)
+    _created(repository, "run_a", user_id="user_a")
+    _created(repository, "run_b", user_id="user_b")
+    stale = _start_inline(repository, "run_a", "m_1", lease_seconds=300).job
+    _start_inline(repository, "run_b", "m_1", lease_seconds=300)
+    with pg_clean.begin() as conn:
+        conn.execute(sa.text(
+            "UPDATE runtime.generation_jobs "
+            "SET lease_expires_at = now() - interval '1 minute'"
+        ))
+    recovery_engine, writer_engine = (sa.create_engine(pg_clean.url) for _ in range(2))
+    recovery = PostgresChapterRunRepository(recovery_engine)
+    writer = PostgresChapterRunRepository(writer_engine)
+    recovery_locked, writer_attempted = Event(), Event()
+    backend_pids = set()
+
+    def hold_recovery(conn, _cursor, statement, _parameters, _context, _executemany):
+        if statement.startswith("UPDATE runtime.generation_jobs"):
+            backend_pids.add(conn.connection.driver_connection.info.backend_pid)
+            recovery_locked.set()
+            assert writer_attempted.wait(timeout=5)
+
+    def observe_writer(conn, _cursor, statement, _parameters, _context, _executemany):
+        if "runtime.generation_jobs" in statement and "FOR UPDATE" in statement:
+            backend_pids.add(conn.connection.driver_connection.info.backend_pid)
+            writer_attempted.set()
+
+    sa.event.listen(recovery_engine, "after_cursor_execute", hold_recovery)
+    sa.event.listen(writer_engine, "before_cursor_execute", observe_writer)
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            recovering = pool.submit(recovery.recover_expired_inline_generation_leases, "run_a")
+            try:
+                assert recovery_locked.wait(timeout=5)
+                writing = pool.submit(
+                    _commit_ready, writer, "run_a", stale.job_id, stale, text="late output"
+                )
+                assert recovering.result(timeout=5) == 1
+                with pytest.raises(StaleGenerationClaim):
+                    writing.result(timeout=5)
+            finally:
+                writer_attempted.set()
+    finally:
+        recovery_engine.dispose()
+        writer_engine.dispose()
+
+    assert len(backend_pids) == 2
+    assert repository.load_run("run_a").snapshot.dialogue_turns == ()
+    assert repository.generation_job_for_run("run_b").status is GenerationStatus.GENERATING_TEXT
+    events = repository.generation_events_after("run_a", after_event_id=0)
+    assert [event.event_type for event in events] == ["accepted", "failed"]
+    assert events[-1].payload["errorCode"] == "INLINE_LEASE_EXPIRED"
 
 
 def test_generation_lease_recovery_uses_database_clock(pg_clean) -> None:

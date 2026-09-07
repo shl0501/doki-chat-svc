@@ -602,7 +602,12 @@ class PostgresChapterRunRepository:
     ) -> int:
         """proposal 행 기록 + `ACTIVE → RESOLVING`."""
 
-        return self._transition(run_id, expected_state_version, before, after)
+        return self._transition(
+            run_id, expected_state_version, before, after,
+            require_no_active_generation=(
+                before.status is ChapterStatus.ACTIVE and after.status is ChapterStatus.RESOLVING
+            ),
+        )
 
     def abandon_run(
         self,
@@ -655,6 +660,16 @@ class PostgresChapterRunRepository:
         )
 
     # -- asynchronous turn output generation -----------------------------
+
+    def require_generation_eligible(self, run_id: str) -> None:
+        with self._engine.begin() as conn:
+            status = conn.execute(
+                sa.select(schema.chapter_runs.c.status).where(schema.chapter_runs.c.id == run_id)
+            ).scalar_one_or_none()
+        if status is None:
+            raise UnknownRun(f"unknown run: {run_id}")
+        if status != ChapterStatus.ACTIVE.value:
+            raise TurnSuperseded("generation run is no longer active")
 
     def enqueue_generation(
         self,
@@ -794,13 +809,15 @@ class PostgresChapterRunRepository:
                             conn, existing["job_id"], "failed"
                         ),
                     )
-                self._require_assessment_capacity(conn, run_id)
-                current_turn = conn.execute(
-                    sa.select(schema.chapter_runs.c.current_turn_no)
+                run = conn.execute(
+                    sa.select(schema.chapter_runs.c.current_turn_no, schema.chapter_runs.c.status)
                     .where(schema.chapter_runs.c.id == run_id)
                     .with_for_update()
-                ).scalar_one()
-                if int(existing["turn_no"]) != int(current_turn) + 1:
+                ).mappings().one()
+                if run["status"] != ChapterStatus.ACTIVE.value:
+                    raise TurnSuperseded("generation run is no longer active")
+                self._require_assessment_capacity(conn, run_id)
+                if int(existing["turn_no"]) != int(run["current_turn_no"]) + 1:
                     raise TurnSuperseded("generation turn was superseded")
                 attempt = int(existing["attempts"]) + 1
                 values: dict[str, object] = {
@@ -846,13 +863,15 @@ class PostgresChapterRunRepository:
                     GenerationAttemptDisposition.STARTED,
                     accepted=accepted,
                 )
-            turn_no = conn.execute(
-                sa.select(schema.chapter_runs.c.current_turn_no)
+            run = conn.execute(
+                sa.select(schema.chapter_runs.c.current_turn_no, schema.chapter_runs.c.status)
                 .where(schema.chapter_runs.c.id == run_id)
                 .with_for_update()
-            ).scalar_one_or_none()
-            if turn_no is None:
+            ).mappings().one_or_none()
+            if run is None:
                 raise UnknownRun(f"unknown run: {run_id}")
+            if run["status"] != ChapterStatus.ACTIVE.value:
+                raise TurnSuperseded("generation run is no longer active")
             self._require_assessment_capacity(conn, run_id)
             job_id = f"gen_{uuid4().hex}"
             row = (
@@ -861,7 +880,7 @@ class PostgresChapterRunRepository:
                     .values(
                         job_id=job_id,
                         run_id=run_id,
-                        turn_no=int(turn_no) + 1,
+                        turn_no=int(run["current_turn_no"]) + 1,
                         client_message_id=client_message_id,
                         user_text=user_text,
                         tts_client_id=tts_client_id,
@@ -1697,11 +1716,25 @@ class PostgresChapterRunRepository:
             )
 
     def recover_expired_generation_leases(self) -> int:
+        return self._recover_expired_generation_leases()
+
+    def recover_expired_inline_generation_leases(self, run_id: str) -> int:
+        return self._recover_expired_generation_leases(run_id=run_id)
+
+    def _recover_expired_generation_leases(self, *, run_id: str | None = None) -> int:
+        scope = (
+            (
+                schema.generation_jobs.c.run_id == run_id,
+                schema.generation_jobs.c.execution_mode == GenerationExecutionMode.INLINE.value,
+            )
+            if run_id is not None else ()
+        )
         with self._engine.begin() as conn:
             rows = (
                 conn.execute(
                     sa.select(schema.generation_jobs)
                     .where(
+                        *scope,
                         schema.generation_jobs.c.status.in_(
                             [
                                 GenerationStatus.GENERATING_TEXT.value,
@@ -2694,6 +2727,8 @@ class PostgresChapterRunRepository:
         before: ChapterSnapshot,
         after: ChapterSnapshot,
         client_message_id: str | None = None,
+        *,
+        require_no_active_generation: bool = False,
     ) -> int:
         before_rows = snapshot_to_rows(before)
         after_rows = snapshot_to_rows(after)
@@ -2707,6 +2742,19 @@ class PostgresChapterRunRepository:
         with self._engine.begin() as conn:
             header = self._header(conn, run_id)
             version = self._cas(conn, run_id, expected_state_version, after_rows.run_fields)
+            # Admission holds this same run lock. Read jobs without locking them:
+            # generation writers already lock job -> run, so run -> job would deadlock.
+            if require_no_active_generation:
+                active = conn.execute(
+                    sa.select(schema.generation_jobs.c.job_id).where(
+                        schema.generation_jobs.c.run_id == run_id,
+                        schema.generation_jobs.c.status.in_(
+                            [status.value for status in _ACTIVE_GENERATION_STATUSES]
+                        ),
+                    ).limit(1)
+                ).first()
+                if active is not None:
+                    raise GenerationInProgress(f"generation already active for run: {run_id}")
             # 키 중복은 `uq_dialogue_turns_client_msg`가 잡는다 — `_append`가 IntegrityError를
             # `ChapterRepositoryError`로 바꾸고, 트랜잭션째 롤백되므로 완료도 함께 취소된다.
             self._append(

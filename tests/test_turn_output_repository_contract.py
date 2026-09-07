@@ -11,17 +11,183 @@ from relationship_quest_chat.adapters.storage.postgres.repository import (
 )
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.application.safety import SAFE_BOUNDARY_RESPONSE
+from relationship_quest_chat.domain.chapter.models import ChapterStatus
 from relationship_quest_chat.domain.turn_output import (
+    GenerationAttemptDisposition,
     GenerationExecutionMode,
+    GenerationStatus,
     TextSegment,
 )
 from relationship_quest_chat.ports.chapter_run_repository import (
     ChapterRepositoryError,
     GenerationInProgress,
+    StaleGenerationClaim,
+    TurnSuperseded,
+    UnknownRun,
 )
 from tests.test_split_run_repository_contract import _created
 
 pytest_plugins = ("tests.test_split_run_repository_contract",)
+
+
+def _start_inline(repository, run_id: str, message_id: str, *, lease_seconds: float = 30):
+    return repository.start_generation_attempt(
+        run_id, message_id, "hello", execution_mode=GenerationExecutionMode.INLINE,
+        tts_client_id=None, lease_seconds=lease_seconds,
+    )
+
+
+def _begin_close(repository, run_id: str):
+    stored = repository.load_run(run_id)
+    return repository.begin_final(
+        run_id, expected_state_version=stored.state_version, before=stored.snapshot,
+        after=ChapterRuntime().begin_finalization(stored.snapshot),
+    )
+
+
+def test_generation_eligibility_precheck_reads_persisted_status(repository) -> None:
+    _created(repository, "run_1")
+    repository.require_generation_eligible("run_1")
+    _begin_close(repository, "run_1")
+
+    with pytest.raises(TurnSuperseded):
+        repository.require_generation_eligible("run_1")
+    with pytest.raises(UnknownRun):
+        repository.require_generation_eligible("missing")
+
+
+@pytest.mark.parametrize("retry", [False, True])
+def test_closed_run_rejects_new_and_retryable_generation_attempts(repository, retry) -> None:
+    _created(repository, "run_1")
+    if retry:
+        job = _start_inline(repository, "run_1", "m_1").job
+        repository.fail_generation(
+            job.job_id, error_code="PROVIDER_TIMEOUT", retryable=True, message="",
+            claim_attempt=job.attempts,
+        )
+    _begin_close(repository, "run_1")
+
+    with pytest.raises(TurnSuperseded):
+        _start_inline(repository, "run_1", "m_1")
+    assert repository.load_run("run_1").snapshot.status is ChapterStatus.RESOLVING
+    if retry:
+        assert repository.generation_job_for_message("run_1", "m_1").attempts == 1
+    else:
+        assert repository.generation_job_for_message("run_1", "m_1") is None
+
+
+@pytest.mark.parametrize("ready", [False, True])
+def test_closed_run_keeps_ready_and_nonretryable_failed_replay(repository, ready) -> None:
+    _created(repository, "run_1")
+    job = _start_inline(repository, "run_1", "m_1").job
+    if ready:
+        _commit_ready(repository, "run_1", job.job_id, job, text="saved dialogue")
+    else:
+        repository.fail_generation(
+            job.job_id, error_code="FILTERED", retryable=False, message="",
+            claim_attempt=job.attempts,
+        )
+    _begin_close(repository, "run_1")
+
+    replay = _start_inline(repository, "run_1", "m_1")
+
+    assert replay.disposition is (
+        GenerationAttemptDisposition.READY_REPLAY
+        if ready else GenerationAttemptDisposition.FAILED_REPLAY
+    )
+    assert replay.job.attempts == 1
+    assert replay.terminal.event_type == ("output_ready" if ready else "failed")
+
+
+def test_begin_final_rechecks_generation_and_preserves_active_run(repository) -> None:
+    _created(repository, "run_1")
+    _start_inline(repository, "run_1", "m_1")
+
+    with pytest.raises(GenerationInProgress):
+        _begin_close(repository, "run_1")
+
+    stored = repository.load_run("run_1")
+    assert stored.snapshot.status is ChapterStatus.ACTIVE
+    assert stored.state_version == 0
+
+
+def test_closed_run_fences_retry_before_reporting_assessment_backlog(repository) -> None:
+    _created(repository, "run_1")
+    job = _start_inline(repository, "run_1", "m_1").job
+    repository.fail_generation(
+        job.job_id, error_code="PROVIDER_TIMEOUT", retryable=True, message="",
+        claim_attempt=job.attempts,
+    )
+    for turn in range(3):
+        before = repository.load_run("run_1")
+        after = ChapterRuntime().commit_dialogue(
+            before.snapshot, user_message=f"message {turn}", character_dialogue="saved turn"
+        )
+        repository.commit_turn(
+            "run_1", before=before.snapshot, after=after,
+            expected_state_version=before.state_version, client_message_id=f"committed-{turn}",
+            enqueue_assessment=True,
+        )
+    assert repository.pending_assessment_count("run_1") == 3
+    _begin_close(repository, "run_1")
+
+    with pytest.raises(TurnSuperseded):
+        _start_inline(repository, "run_1", "m_1")
+
+
+def test_scoped_inline_recovery_preserves_other_runs_and_worker_attempts(repository) -> None:
+    for run_id in ("run_a", "run_b", "run_worker", "run_live"):
+        _created(repository, run_id, user_id=run_id)
+    stale = _start_inline(repository, "run_a", "m_1", lease_seconds=0).job
+    _start_inline(repository, "run_b", "m_1", lease_seconds=0)
+    _start_inline(repository, "run_live", "m_1", lease_seconds=300)
+    repository.enqueue_generation("run_worker", "m_1", "hello")
+    repository.claim_generation_jobs(batch=1, lease_seconds=0)
+
+    assert repository.recover_expired_inline_generation_leases("run_a") == 1
+    assert repository.recover_expired_inline_generation_leases("run_a") == 0
+    assert repository.recover_expired_inline_generation_leases("run_worker") == 0
+    assert repository.recover_expired_inline_generation_leases("run_live") == 0
+    assert repository.generation_job_for_run("run_b").status is GenerationStatus.GENERATING_TEXT
+    assert (
+        repository.generation_job_for_run("run_worker").status is GenerationStatus.GENERATING_TEXT
+    )
+    terminal = repository.generation_terminal_event(stale.job_id, claim_attempt=stale.attempts)
+    assert terminal.event_type == "failed"
+    assert dict(terminal.payload) == {
+        "errorCode": "INLINE_LEASE_EXPIRED", "retryable": True, "attempt": 1,
+    }
+    with pytest.raises(StaleGenerationClaim):
+        _commit_ready(repository, "run_a", stale.job_id, stale, text="stale output")
+    with pytest.raises(StaleGenerationClaim):
+        repository.append_generation_event(
+            stale.job_id, "sentence", {"text": "stale output"}, claim_attempt=stale.attempts
+        )
+
+
+def test_scoped_recovery_retains_committed_text_and_assessment_in_close_cutoff(repository) -> None:
+    _created(repository, "run_1")
+    job = _start_inline(repository, "run_1", "m_1").job
+    before = repository.load_run("run_1")
+    after = ChapterRuntime().commit_dialogue(
+        before.snapshot, user_message="hello", character_dialogue="committed before crash"
+    )
+    repository.project_generation_text(
+        job.job_id, before=before.snapshot, after=after,
+        expected_state_version=before.state_version, claim_attempt=job.attempts,
+        segments=(TextSegment("s1", "committed before crash"),),
+    )
+    repository.renew_generation_lease(job.job_id, claim_attempt=job.attempts, lease_seconds=0)
+
+    assert repository.recover_expired_inline_generation_leases("run_1") == 1
+    _begin_close(repository, "run_1")
+
+    stored = repository.load_run("run_1").snapshot
+    assert stored.settlement_cutoff_turn == 1
+    assert stored.dialogue_turns[0].character_dialogue == "committed before crash"
+    assert repository.pending_assessment_count("run_1") == 1
+    claimed = repository.claim_assessment_jobs(batch=1, lease_seconds=30)
+    assert [job.turn_no for job in claimed] == [1]
 
 
 def _commit_ready(repository, run_id: str, job_id: str, claimed, *, text: str) -> None:
