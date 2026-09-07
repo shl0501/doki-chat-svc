@@ -1,6 +1,6 @@
 # chat-svc Aggregate 스키마 운영 해설
 
-현재 Alembic baseline은 `0001_initial_schema`이고 head는 `0007_authoring_workspace`다. 이 baseline은 첫 운영 배포 전 직접 전환을
+현재 Alembic baseline은 `0001_initial_schema`이고 head는 `0008_run_voice_id`다. 이 baseline은 첫 운영 배포 전 직접 전환을
 위한 최종 스키마이며, 과거 DB를 in-place upgrade하지 않는다. 기존 chat-svc DB는 승인된
 환경별 절차로 reset한 뒤 빈 DB에 baseline을 적용해야 한다. 이 문서의 시각 해설은
 [`chat-svc-schema.html`](chat-svc-schema.html)이며, 둘이 다르면 이 Markdown이 정본이다.
@@ -28,7 +28,7 @@ runtime 배포 순서는 **migrate → serve**다. 콘텐츠 변경은 독립 ba
 revision → validation/evidence → review → promotion 경로다.
 
 1. `alembic upgrade head`로 `0001_initial_schema` baseline부터 head
-   `0007_authoring_workspace`까지 적용한다.
+   `0008_run_voice_id`까지 적용한다.
 2. 기존 `content_release_head`와 nonempty membership을 확인한 뒤 API와 worker를 시작한다.
 3. authoring change는 backoffice가 승인된 immutable revision에서 새 forward release를
    만들고 verify/reconcile한다. chat runtime deployment에는 writer credential/job이 없다.
@@ -111,7 +111,7 @@ Git 이력과 역사 설계 문서는 당시 결정을 보존하지만 현재 �
 
 ## 5. 백업·복원과 전환
 
-restore smoke는 source와 restored DB가 모두 image head(`0007_authoring_workspace`, baseline `0001_initial_schema`)인지, Aggregate head가 있는지,
+restore smoke는 source와 restored DB가 모두 image head(`0008_run_voice_id`, baseline `0001_initial_schema`)인지, Aggregate head가 있는지,
 open run마다 snapshot이 있는지, snapshot membership FK가 모두 해소되는지를 비교한다. reset은 이
 smoke의 실행 내용이 아니며, 실제 개발·스테이징 reset, 최초 Aggregate publish, 배포와 end-to-end
 smoke는 대상 환경과 별도 승인이 필요한 후속 운영 작업이다.

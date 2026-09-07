@@ -261,8 +261,8 @@ def _execute_chat_migration_with_inherited_xtrace(
         "uv() {\n"
         "  printf 'uv %s\\n' \"$*\" >> \"$FAKE_CHAT_MIGRATION_LOG\"\n"
         "  case \"$*\" in\n"
-        "    'run alembic heads') printf '%s\\n' '0007_authoring_workspace (head)' ;;\n"
-        "    'run alembic current') printf '%s\\n' '0007_authoring_workspace (head)' ;;\n"
+        "    'run alembic heads') printf '%s\\n' '0008_run_voice_id (head)' ;;\n"
+        "    'run alembic current') printf '%s\\n' '0008_run_voice_id (head)' ;;\n"
         "    'run alembic upgrade head') : ;;\n"
         "    *) return 90 ;;\n"
         "  esac\n"
@@ -1022,7 +1022,7 @@ def test_readme_distinguishes_four_production_roles_from_compose_compatibility()
         "| 역할 | 커맨드 | 하는 일 |\n"
         "|---|---|---|\n"
         "| migrate | `alembic upgrade head` | DDL만. baseline은 "
-        "`0001_initial_schema`, 지금 head는 `0007_authoring_workspace` |\n"
+        "`0001_initial_schema`, 지금 head는 `0008_run_voice_id` |\n"
         "| API | `relationship-quest-chat-api` | "
         "카탈로그·세션·202 접수·inline generation·SSE replay·동기 finalize |\n"
         "| assessment-worker | `relationship-quest-assessment-worker` | "
@@ -1033,7 +1033,7 @@ def test_readme_distinguishes_four_production_roles_from_compose_compatibility()
     exact_evidence = (
         "| 이미지 한 digest, 네 운영 역할/잡 | `deploy/roles.yaml`에 고정 |\n"
         "| 빈 DB → `alembic upgrade head` | `0001_initial_schema` baseline → "
-        "head `0007_authoring_workspace`. 손 DDL 없음 |"
+        "head `0008_run_voice_id`. 손 DDL 없음 |"
     )
     assert exact_inventory in readme
     assert exact_evidence in readme
@@ -1041,7 +1041,7 @@ def test_readme_distinguishes_four_production_roles_from_compose_compatibility()
     assert "generation-worker는 rollback compatibility 전용" in readme
     assert "production `deploy/roles.yaml` 역할이 아니다" in readme
     assert (
-        "head가 `0007_authoring_workspace`(baseline `0001_initial_schema`)에 닿지 않는다"
+        "head가 `0008_run_voice_id`(baseline `0001_initial_schema`)에 닿지 않는다"
         in readme
     )
     normal_local = readme.split("재기동 가능한 로컬 inline 구성", maxsplit=1)[1].split(
@@ -1601,7 +1601,7 @@ def test_restore_smoke_exercises_aggregate_catalog_and_snapshots(tmp_path: Path)
         "    if 'run_content_pins' in sql or 'content_release_definitions' in sql:\n"
         "        raise SystemExit(81)\n"
         "    if \"SELECT 'alembic='\" in sql:\n"
-        "        output = ('alembic=0007_authoring_workspace\\nrelease=release-fixture\\n'"
+        "        output = ('alembic=0008_run_voice_id\\nrelease=release-fixture\\n'"
         "                  'playthroughs=1\\nruns=1\\nopen_run_snapshots=1\\n')\n"
         "        if 'open_runs_without_snapshot=' in sql:\n"
         "            output += 'open_runs_without_snapshot=0\\n'\n"
@@ -1611,7 +1611,7 @@ def test_restore_smoke_exercises_aggregate_catalog_and_snapshots(tmp_path: Path)
         "    elif 'json_build_array' in sql:\n"
         "        print('[\"run-fixture\",\"release-fixture\",1,2,3]')\n"
         "elif command[-2:] == ['alembic', 'heads']:\n"
-        "    print('0007_authoring_workspace (head)')\n"
+        "    print('0008_run_voice_id (head)')\n"
         "raise SystemExit(0)\n",
         encoding="utf-8",
     )
@@ -1644,7 +1644,7 @@ def test_restore_smoke_exercises_aggregate_catalog_and_snapshots(tmp_path: Path)
         check=False,
     )
     assert result.returncode == 0, result.stderr
-    assert "alembic=0007_authoring_workspace" in result.stdout
+    assert "alembic=0008_run_voice_id" in result.stdout
     assert "open_run_snapshots=1" in result.stdout
     assert "source_snapshot_fingerprint=" in result.stdout
 
@@ -1909,7 +1909,7 @@ def test_rollout_docs_name_platform_and_chat_schema_owner_heads() -> None:
 
     for text in (admin, deploy):
         assert "057_drop_stage_opening_columns" in text
-        assert "0007_authoring_workspace" in text
+        assert "0008_run_voice_id" in text
         assert "live schema" in text
         assert "미배포" in text
     assert "삭제된 값" in deploy
@@ -1921,7 +1921,7 @@ def test_admin_deployment_doc_describes_the_backoffice_boundary() -> None:
     )
     for phrase in (
         "backoffice",
-        "0007_authoring_workspace",
+        "0008_run_voice_id",
         "CONTENT_ENVIRONMENT",
         "Authorization: Bearer",
         "X-Admin-Actor-Id",

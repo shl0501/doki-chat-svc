@@ -24,19 +24,19 @@ class VoiceChannel:
     """Where an utterance is spoken and as whom.
 
     `client_id` is the app's gateway channel id (`ttsClientId`, forwarded verbatim —
-    a capability, never logged). `voice_set` is the legacy name of the run's pinned
-    voice column; its value is a canonical Voice UUID — the character→voice mapping's
-    authority is the platform api, which pins it before the run is created, and
-    chat-svc carries the value verbatim and never picks a voice or emotion itself.
-    On the wire it is sent as `voice_id`; voice-service accepts neither voice names
-    nor legacy set aliases, so a channel without `voice_set` cannot speak — dispatch
-    degrades to the caption fallback. `character_uid` / `user_id` remain for tracing.
+    a capability, never logged). `voice_id` is the run's pinned canonical Voice
+    UUID — the character→voice mapping's authority is the platform api, which pins
+    it before the run is created, and chat-svc carries the value verbatim and never
+    picks a voice or emotion itself. It is sent on the wire under the same name;
+    voice-service accepts neither voice names nor legacy set aliases, so a channel
+    without `voice_id` cannot speak — dispatch degrades to the caption fallback.
+    `character_uid` / `user_id` remain for tracing.
     """
 
     client_id: str
     character_uid: UUID
     user_id: str | None = None
-    voice_set: str | None = None
+    voice_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

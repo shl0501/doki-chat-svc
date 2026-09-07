@@ -167,7 +167,7 @@ RQC_RESTORE_TARGET_ALEMBIC_HEAD="$(
 )"
 if [[ -z "$RQC_RESTORE_EXPECTED_ALEMBIC_HEAD" \
   || "$RQC_RESTORE_EXPECTED_ALEMBIC_HEAD" == *$'\n'* \
-  || "$RQC_RESTORE_EXPECTED_ALEMBIC_HEAD" != "0007_authoring_workspace" \
+  || "$RQC_RESTORE_EXPECTED_ALEMBIC_HEAD" != "0008_run_voice_id" \
   || "$RQC_RESTORE_TARGET_ALEMBIC_HEAD" != "$RQC_RESTORE_EXPECTED_ALEMBIC_HEAD" ]]; then
   echo "restored DB is not at the image Alembic head" >&2
   exit 1

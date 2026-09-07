@@ -179,15 +179,17 @@ turn이 commit되면 오프닝 창은 닫혀 늦은 요청은 `409 OPENING_WINDO
 safety·provider 실패로 넘어졌을 때의 결정적 폴백 문구는 `안녕하세요, 반가워요.`
 (`source=fallback`)다.
 
-session body는 `{meetingContext?, carryoverFromRunId?, voiceSet?, background?}`다.
+session body는 `{meetingContext?, carryoverFromRunId?, voiceId?, background?}`다.
 `background`는 자유 통화 전용이다 — 카탈로그 `chapters[].backgrounds` 중 하나를 이 통화에
 pin하고, 생략하면 챕터 기본 배경이다. 게이트 있는 챕터에 실어 보내면 400이다. `meetingContext`는
 `CHANCE_ENCOUNTER | ARRANGED_INTRODUCTION`이며 챕터 1만 의미가 있다. `BLIND_DATE`는 400이다.
-`voiceSet`은 이 run의 음성 채널이 쓸 voice-service의 영구 Voice UUID다 — 필드 이름은
-레거시이고 값은 세트 이름("1-ai" 등)이 아니다. 캐릭터→Voice 매핑의 정본은 Platform(캐릭터의
-voice 매핑 컬럼)이고, Platform이 세션을 열 때 그 값을 읽어 싣는다. chat-svc는 검증 없이 run에
-pin하고 발화 접수의 `voice_id`로 그대로 나른다. voice-service는 Voice 이름도 구 세트 별칭도
-받지 않는다. 없으면 그 run의 발화는 자막 폴백이다(음성 없음).
+`voiceId`는 이 run의 음성 채널이 쓸 voice-service의 영구 Voice UUID다 — 세트 이름("1-ai" 등)이
+아니다. 캐릭터→Voice 매핑의 정본은 Platform(캐릭터의 voice 매핑 컬럼)이고, Platform이 세션을
+열 때 그 값을 읽어 싣는다. chat-svc는 검증 없이 run(`chapter_runs.voice_id`)에 pin하고 발화
+접수의 `voice_id`로 그대로 나른다. voice-service는 Voice 이름도 구 세트 별칭도 받지 않는다.
+없으면 그 run의 발화는 자막 폴백이다(음성 없음). (2026-09-08 이전 이름은 `voiceSet`이었다 —
+같은 값이며, chat-svc는 Platform이 `voiceId`로 전환 배포될 때까지 두 이름을 모두 읽는다. 둘 다
+실으면 422다.)
 열린 run이 있으면 전체 transcript를 가진 같은 Run DTO를 반환하고, 없으면 새 run을 만든다. 응답의
 create/resume 구분 필드는 선택 정보이며 클라이언트는 이에 의존하지 않는다. locked/PASSED/다른 open
 session 충돌은 `409 CHAPTER_NOT_AVAILABLE`, idempotency key 누락은 400이다.

@@ -20,7 +20,7 @@ override가 아니다.
   정렬, 조회, 동기화, `chatReady`, 음성 선택 또는 롤백 판단에 사용하지 않는다.
 - 실패 시 UID를 slug로 변환하거나 slug pointer, 구 API, 이중 읽기/쓰기 또는 호환 fallback으로
   재시도하지 않는다. 이 규칙은 롤백에도 예외가 없다.
-- TTS의 `character_uid`는 추적 필드다. 실제 음성 선택은 run에 pin된 `set`이 계속 소유한다.
+- TTS의 `character_uid`는 추적 필드다. 실제 음성 선택은 run에 pin된 `voice_id`가 계속 소유한다.
 - 교차 저장소 alignment 검사는 두 저장소가 함께 checkout된 release 작업공간에서만 실행한다.
   chat-svc 단독 CI와 `scripts/gate_serving.sh`에 api-svc 저장소 의존성을 추가하지 않는다.
 - maintenance가 시작된 뒤 신규 session·대화와 콘텐츠 promotion은 전체 검증과 승인 전까지
@@ -221,7 +221,7 @@ chat dump는 감사·사고 분석용 백업 지점이며 UID 롤백 때 옛 run
 
 ## 3. chat-svc Aggregate baseline 적용과 UID 코드 배포
 
-chat-svc 배포 artifact의 Alembic head가 `0007_authoring_workspace`(baseline `0001_initial_schema`)인지 확인한다. 이 baseline은 legacy
+chat-svc 배포 artifact의 Alembic head가 `0008_run_voice_id`(baseline `0001_initial_schema`)인지 확인한다. 이 baseline은 legacy
 DB에서 이어지는 upgrade path가 없다. 승인된 환경별 reset이 완료되어 Alembic version과 app
 schema가 없는 빈 DB에서만 적용한다. 아래 preflight가 기존 schema를 발견하면 중단하며 reset을
 대신 실행하지 않는다.
@@ -234,13 +234,13 @@ set -euo pipefail
 cd "$RQC_RELEASE_WORKTREE"
 RQC_DATABASE_URL="$RQC_DATABASE_URL" uv run alembic heads
 test "$(RQC_DATABASE_URL="$RQC_DATABASE_URL" uv run alembic heads | awk '{print $1}')" = \
-  "0007_authoring_workspace"
+  "0008_run_voice_id"
 test "$(psql "$RQC_DATABASE_URL" -Atc \
   "SELECT count(*) FROM information_schema.tables WHERE table_schema IN ('content','runtime','admin')")" = "0"
 RQC_DATABASE_URL="$RQC_DATABASE_URL" uv run alembic upgrade head
 RQC_DATABASE_URL="$RQC_DATABASE_URL" uv run alembic current
 test "$(RQC_DATABASE_URL="$RQC_DATABASE_URL" uv run alembic current | awk '{print $1}')" = \
-  "0007_authoring_workspace"
+  "0008_run_voice_id"
 ```
 
 그 뒤 검토된 UID chat-svc image를 배포한다. migration 또는 빈 runtime 검증 실패 시 traffic을
@@ -248,7 +248,7 @@ test "$(RQC_DATABASE_URL="$RQC_DATABASE_URL" uv run alembic current | awk '{prin
 
 | 검증 | 기대 결과 | 실제 결과 / 증거 | 승인 |
 |---|---|---|---|
-| Alembic head/current | `0007_authoring_workspace` (baseline `0001_initial_schema`) | | |
+| Alembic head/current | `0008_run_voice_id` (baseline `0001_initial_schema`) | | |
 | runtime 모든 table | 0 rows | | |
 | runtime identity columns | `character_uid uuid`, `chapter_uid uuid`; 구 identity columns 없음 | | |
 | chat-svc image | 승인된 UID SHA | | |
@@ -489,7 +489,7 @@ curl --fail-with-body -sS -X POST \
   -H "Idempotency-Key: uid-cutover-$CHANGE_ID-ch1" \
   -H "X-User-Id: $SMOKE_USER_ID" \
   -H "X-RQC-Internal-Token: $RQC_INTERNAL_TOKEN" \
-  -d '{"meetingContext":"ARRANGED_INTRODUCTION","carryoverFromRunId":null,"voiceSet":"default"}' \
+  -d '{"meetingContext":"ARRANGED_INTRODUCTION","carryoverFromRunId":null,"voiceId":"default"}' \
   "$CHAT_BASE_URL/v1/me/characters/$CHARACTER_UID/chapters/$CHAPTER_UID_1/session" \
   > /tmp/session-ch1.json
 RUN_ID=$(jq -er .runId /tmp/session-ch1.json)
@@ -537,18 +537,18 @@ finalize 뒤 `journeyStatus == COMPLETED`, 세 chapter status가 PASSED이고 �
 | chapter 3 finalize | PASS, journey/관계 COMPLETED | | |
 | api-svc 앱 JWT 경계 | 실제 member → 같은 `X-User-Id`·UID 위임 | | |
 
-## 8. TTS character_uid trace와 pin된 set 확인
+## 8. TTS character_uid trace와 pin된 voice_id 확인
 
-TTS가 구성된 동기화 캐릭터로 별도 session을 열고 `voiceSet`을 명시한다. opening/message에 실제
+TTS가 구성된 동기화 캐릭터로 별도 session을 열고 `voiceId`를 명시한다. opening/message에 실제
 `ttsClientId`를 넣어 voice-service 수락 trace를 확인한다. secret이나 원문 개인정보는 증거에
 복사하지 않는다.
 
 | 검증 | 기대 결과 | 실제 결과 / trace | 승인 |
 |---|---|---|---|
 | `character_uid` | run의 canonical character UID와 정확히 일치 | | |
-| `set` | session/run에 pin된 set과 정확히 일치 | | |
-| 음성 routing | `set`으로 선택; slug/`character_uid`로 선택하지 않음 | | |
-| 연속 utterance | 같은 run에서 pin된 set 유지 | | |
+| `voice_id` | session/run에 pin된 Voice UUID와 정확히 일치 | | |
+| 음성 routing | `voice_id`로 선택; slug/`character_uid`로 선택하지 않음 | | |
+| 연속 utterance | 같은 run에서 pin된 `voice_id` 유지 | | |
 | voice-service 접수 | 성공 상태와 idempotency trace 확인 | | |
 
 ## 9. 트래픽 재개

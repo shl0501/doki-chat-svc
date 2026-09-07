@@ -128,10 +128,10 @@ class NewRun:
     meeting_context: str | None
     carryover_from_run_id: str | None
     content: RunContentBundle
-    # 이 run의 음성 채널이 쓸 voice-service 보이스 세트("1-ai" 등). 매핑(캐릭터→성우)의
+    # 이 run의 음성 채널이 쓸 voice-service 의 영구 Voice UUID. 매핑(캐릭터→Voice)의
     # 정본은 플랫폼 api이고 chat-svc는 받은 값을 발송에 그대로 나른다. None이면 이 run의
     # 발화는 자막 폴백이다(구 run·매핑 미지정 캐릭터 호환).
-    voice_set: str | None = None
+    voice_id: str | None = None
     #: 캐릭터가 이 run에서 부를 사용자 이름. 정본은 플랫폼 회원 프로필이고
     #: 여기서는 받은 값을 pin만 한다. None 이면 기본 이름을 쓴다.
     user_display_name: str | None = None
@@ -160,8 +160,8 @@ class PersistedRun:
     content: RunContentBundle
     started_at: datetime | None = None
     completed_at: datetime | None = None
-    # NewRun.voice_set 그대로 — 워커가 load_run 한 번으로 음성 채널을 채울 때 쓴다.
-    voice_set: str | None = None
+    # NewRun.voice_id 그대로 — 워커가 load_run 한 번으로 음성 채널을 채울 때 쓴다.
+    voice_id: str | None = None
     # NewRun.user_display_name 그대로 — 워커가 프롬프트를 조립할 때 쓴다.
     user_display_name: str | None = None
     # NewRun.background 그대로 — FREE_CHAT run의 배경 키, 그 외 챕터는 None이다.

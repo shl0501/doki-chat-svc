@@ -52,9 +52,10 @@ chapter_runs = sa.Table(
     sa.Column("meeting_context", sa.Text),
     # FREE_CHAT 배경 키. 그 외 NULL
     sa.Column("background", sa.Text),
-    # 음성 채널의 voice-service 보이스 세트("1-ai" 등). 정본은 플랫폼 api의
-    # 캐릭터→성우 매핑이고 run 생성 때 받아 pin한다. NULL이면 자막 폴백(구 행 호환)
-    sa.Column("voice_set", sa.Text),
+    # 음성 채널의 voice-service Voice UUID. 정본은 플랫폼 api의 캐릭터→Voice
+    # 매핑이고 run 생성 때 받아 pin한다. NULL이면 자막 폴백(구 행 호환).
+    # 0008 이전 이름은 voice_set 이었다(값 동일)
+    sa.Column("voice_id", sa.Text),
     sa.Column("user_display_name", sa.Text),
     sa.Column("status", sa.Text, nullable=False, server_default=sa.text("'ACTIVE'")),
     sa.Column("current_turn_no", sa.Integer, nullable=False, server_default=sa.text("0")),

@@ -324,11 +324,11 @@ def test_fresh_head_stamps_the_current_head_revision(fresh_database) -> None:
 
     assert (
         ScriptDirectory.from_config(config).get_current_head()
-        == "0007_authoring_workspace"
+        == "0008_run_voice_id"
     )
     with fresh_database.connect() as conn:
         stamped = conn.execute(sa.text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert stamped == "0007_authoring_workspace"
+    assert stamped == "0008_run_voice_id"
 
 
 def test_authoring_upgrades_from_remote_runtime_head_without_reviving_playthroughs(
@@ -581,4 +581,4 @@ def test_head_has_no_schema_downgrade_past_free_chat(fresh_database) -> None:
         stamped = conn.execute(sa.text("SELECT version_num FROM alembic_version")).scalar_one()
     # Alembic runs the downgrade chain in one transaction, so 0002's refusal rolls
     # back the otherwise reversible later downgrades too.
-    assert stamped == "0007_authoring_workspace"
+    assert stamped == "0008_run_voice_id"

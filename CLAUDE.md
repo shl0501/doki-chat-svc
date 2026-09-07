@@ -75,7 +75,7 @@
     차 있는데 워커·재기동의 `lineage_archives_for` 는 빈 튜플을 보게 되어
     `no-carryover-evaluation-v1` 로 조용히 강등된다(2026-08-17 실증). 그 어긋남을
     2026-09-06 에 없앴다. 영속 스키마는 baseline `0001_initial_schema` + head
-    `0007_authoring_workspace`이고, `RQC_DATABASE_URL`이 있는 production API·worker는 항상
+    `0008_run_voice_id`이고, `RQC_DATABASE_URL`이 있는 production API·worker는 항상
     DB를 쓴다(§8 P3, §9-16).
 14. 플랫폼 안전 정책은 chat-svc 안에 있다 — `application/safety.py`의 `SafetyPolicy`
     (`ALLOW`/`BLOCK`/`OBSERVE`, `SAFE_BOUNDARY_RESPONSE`)가 일반 턴·오프닝·finalize 출력에 걸리고
@@ -507,7 +507,7 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
   - UID projection, 세 불변 Aggregate version, release membership/head와
     `runtime.run_content_snapshots`를 만드는 단일 baseline
 - `migrations/versions/0002_free_chat.py`
-  - 당시 통화(FREE_CHAT) 지원 head 마이그레이션. 현재 head는 `0007_authoring_workspace`다.
+  - 당시 통화(FREE_CHAT) 지원 head 마이그레이션. 현재 head는 `0008_run_voice_id`다.
     `content.chapter_versions.turn_limit`을
     nullable로 풀고 `runtime.chapter_runs.background`(배경 pin) 컬럼을 추가하며, playthrough
     FK를 `fk_chapter_runs_playthrough`(playthrough_id만 참조하는 평범한 FK)로 바꿔 게이트
@@ -523,6 +523,11 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
   - **contract** 단계. expand 가 배포되어 도는 태스크가 컬럼을 안 쓰는 것이 확인된 뒤
     `chapter_runs.playthrough_id` 와 `quest_playthroughs` 를 실제로 지운다. downgrade 는
     모양만 되살리며 지워진 회차 행은 복원하지 않는다
+- `migrations/versions/0008_run_voice_id.py`
+  - 음성 pin 컬럼 `chapter_runs.voice_set` → `voice_id` 를 **한 번에** rename 한다(값·nullable
+    불변, downgrade 무손실). prod 이전이라 expand/contract 로 나누지 않았고, migrate → serve
+    창 동안 옛 태스크의 run INSERT·SELECT 가 깨지는 것을 받아들였다. 세션 body 의 정본 이름은
+    `voiceId` 이며 옛 `voiceSet` 은 플랫폼 api 가 전환될 때까지만 읽는다
 - `src/relationship_quest_chat/adapters/http/service.py`의 `list_characters()`,
   `src/relationship_quest_chat/adapters/http/app.py`의 `GET /v1/characters`,
   `apps/poc-web/src/api/catalog.ts`
@@ -972,7 +977,7 @@ legacy-r4 해시·PromptIR golden·Langfuse mirror byte 테스트 전부 불변 
 15. evaluator를 **같은 이름으로 다시 만들면 돌아가던 rule이 새 버전으로 자동 이동한다.** 옛
     버전에 rule을 pin할 수 없으므로 A/B는 이름을 나눠서(`-v1`/`-v2`) 한다.
 16. **runtime 릴리스는 migrate → serve, 콘텐츠 릴리스는 backoffice review → promotion이다.** `alembic upgrade head`로
-    `0001_initial_schema` baseline과 그 위 head `0007_authoring_workspace`를 적용하고 Aggregate release를 확인한 뒤 API와 worker를
+    `0001_initial_schema` baseline과 그 위 head `0008_run_voice_id`를 적용하고 Aggregate release를 확인한 뒤 API와 worker를
     시작한다. 기존 DB는 in-place upgrade가 아니라 reset 대상이며 실제 reset·최초 promotion은
     환경 확인과 별도 승인이 필요하다. 새 release는 카탈로그와 이후 새 run에만 적용되고 진행 중
     run은 `runtime.run_content_snapshots`의 version ID를 계속 쓴다.

@@ -136,7 +136,7 @@ class _StoredRun:
     chapter_uid: UUID
     chapter_key: str
     meeting_context: str | None
-    voice_set: str | None
+    voice_id: str | None
     user_display_name: str | None
     background: str | None
     carryover_from_run_id: str | None
@@ -368,7 +368,7 @@ class InMemoryChapterRunRepository:
                 chapter_uid=new_run.chapter_uid,
                 chapter_key=initial_snapshot.contract.chapter_key,
                 meeting_context=new_run.meeting_context,
-                voice_set=new_run.voice_set,
+                voice_id=new_run.voice_id,
                 user_display_name=new_run.user_display_name,
                 background=new_run.background,
                 carryover_from_run_id=new_run.carryover_from_run_id,
@@ -1800,7 +1800,7 @@ class InMemoryChapterRunRepository:
             character_uid=run.character_uid,
             chapter_uid=run.chapter_uid,
             meeting_context=run.meeting_context,
-            voice_set=run.voice_set,
+            voice_id=run.voice_id,
             user_display_name=run.user_display_name,
             background=run.background,
             carryover_from_run_id=run.carryover_from_run_id,

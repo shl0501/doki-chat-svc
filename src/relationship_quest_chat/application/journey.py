@@ -78,9 +78,9 @@ class JourneyService:
         carryover_from_run_id: str | None = None,
         run_id: str | None = None,
         user_id: str = DEFAULT_LOCAL_USER_ID,
-        # 이 run의 voice-service 보이스 세트. 매핑(캐릭터→성우)의 정본은 플랫폼
+        # 이 run의 voice-service Voice UUID. 매핑(캐릭터→Voice)의 정본은 플랫폼
         # api라 여기서는 해석 없이 pin만 한다. None이면 음성 없는 run이다.
-        voice_set: str | None = None,
+        voice_id: str | None = None,
         user_display_name: str | None = None,
         # 첫 마디는 인자로 받지 않는다 — 정본은 챕터 콘텐츠(`chapterDefinition.opening`)이고
         # `_authored_opening_text(content)` 가 생성 시점에 pin 한다.
@@ -98,7 +98,7 @@ class JourneyService:
                 carryover_from_run_id=carryover_from_run_id,
                 run_id=run_id,
                 user_id=user_id,
-                voice_set=voice_set,
+                voice_id=voice_id,
                 user_display_name=user_display_name,
                 background=background,
             )
@@ -190,7 +190,7 @@ class JourneyService:
             ),
             carryover_from_run_id=ancestor_run_id,
             content=content,
-            voice_set=voice_set,
+            voice_id=voice_id,
             user_display_name=user_display_name,
         )
         try:
@@ -209,7 +209,7 @@ class JourneyService:
             pipeline=pipeline,
             persona=content.character.persona,
             meeting_context=resolved_meeting_context,
-            voice_set=voice_set,
+            voice_id=voice_id,
             user_display_name=user_display_name,
             prev_axes=_axes(snapshot.state),
             prior_archives=prior_archives,
@@ -273,7 +273,7 @@ class JourneyService:
         carryover_from_run_id: str | None,
         run_id: str | None,
         user_id: str,
-        voice_set: str | None,
+        voice_id: str | None,
         user_display_name: str | None,
         background: str | None,
     ) -> dict[str, Any]:
@@ -358,7 +358,7 @@ class JourneyService:
             meeting_context=None,
             carryover_from_run_id=predecessor_run_id,
             content=content,
-            voice_set=voice_set,
+            voice_id=voice_id,
             user_display_name=user_display_name,
             background=background,
         )
@@ -377,7 +377,7 @@ class JourneyService:
             pipeline=pipeline,
             persona=content.character.persona,
             meeting_context=None,
-            voice_set=voice_set,
+            voice_id=voice_id,
             user_display_name=user_display_name,
             prev_axes=_axes(snapshot.state),
             prior_archives=prior_archives,
@@ -530,7 +530,7 @@ class JourneyService:
         meeting_context: str | None = None,
         carryover_from_run_id: str | None = None,
         idempotency_key: str,
-        voice_set: str | None = None,
+        voice_id: str | None = None,
         user_display_name: str | None = None,
         background: str | None = None,
     ) -> dict[str, Any]:
@@ -574,7 +574,7 @@ class JourneyService:
                 carryover_from_run_id=carryover_from_run_id,
                 run_id=requested_run_id,
                 user_id=user_id,
-                voice_set=voice_set,
+                voice_id=voice_id,
                 user_display_name=user_display_name,
                 background=background,
             )
@@ -619,7 +619,7 @@ class JourneyService:
                 carryover_from_run_id=carryover_from_run_id,
                 run_id=requested_run_id,
                 user_id=user_id,
-                voice_set=voice_set,
+                voice_id=voice_id,
                 user_display_name=user_display_name,
             )
         except (OpenRunExists, ChapterRepositoryError, ValueError) as exc:

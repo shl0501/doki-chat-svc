@@ -44,7 +44,7 @@ TTS_DELIVER_UTTERANCE = OutboundInternalApi(
     operation="deliver_utterance",
     method="POST",
     path="/api/v1/tts/delivery/clients/{client_id}/utterances",
-    # 내부 run 컬럼은 아직 `voice_set`이지만 새 voice-svc wire에서는 `voice_id`로 보낸다.
+    # run 에 pin 된 Voice UUID 를 같은 이름 `voice_id` 로 보낸다.
     # trace는 라우팅이 아닌 관측 전용이다.
     request_fields=("text", "voice_id", "trace", "idempotency_key"),
     optional_request_fields=(),

@@ -345,7 +345,7 @@ class InlineGenerationService:
                 client_id=job.tts_client_id,
                 character_uid=persisted.character_uid,
                 user_id=persisted.user_id,
-                voice_set=persisted.voice_set,
+                voice_id=persisted.voice_id,
             )
             await asyncio.to_thread(
                 speak_committed_segments,

@@ -90,7 +90,7 @@ class UidRunStore(RunStore):
         carryover_from_run_id: str | None = None,
         run_id: str | None = None,
         user_id: str = DEFAULT_LOCAL_USER_ID,
-        voice_set: str | None = None,
+        voice_id: str | None = None,
         user_display_name: str | None = None,
         background: str | None = None,
     ) -> dict[str, object]:
@@ -101,7 +101,7 @@ class UidRunStore(RunStore):
             carryover_from_run_id=carryover_from_run_id,
             run_id=run_id,
             user_id=user_id,
-            voice_set=voice_set,
+            voice_id=voice_id,
             user_display_name=user_display_name,
             background=background,
         )
@@ -123,7 +123,7 @@ class UidRunStore(RunStore):
         meeting_context: str | None = None,
         carryover_from_run_id: str | None = None,
         idempotency_key: str,
-        voice_set: str | None = None,
+        voice_id: str | None = None,
         user_display_name: str | None = None,
         background: str | None = None,
     ) -> dict[str, object]:
@@ -134,7 +134,7 @@ class UidRunStore(RunStore):
             meeting_context=meeting_context,
             carryover_from_run_id=carryover_from_run_id,
             idempotency_key=idempotency_key,
-            voice_set=voice_set,
+            voice_id=voice_id,
             user_display_name=user_display_name,
             background=background,
         )
