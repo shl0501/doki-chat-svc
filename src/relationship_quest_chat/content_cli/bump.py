@@ -215,7 +215,7 @@ def plan_bump(
     keep_prompt_versions: bool = False,
     uid_canonical: bool = False,
 ) -> BumpPlan:
-    """`openings`: chapterId → 저작된 첫 마디 `{"text": ..., "audioRef": ...}`.
+    """`openings`: chapterId → 저작된 첫 마디 `{"text": ..., "openingAssetId": ...}`.
 
     `--bundle`처럼 chapter_definition 위의 체인(정의 → quest → manifest)을 재발급하는 leaf다.
     정의 파일은 손으로 만들지 않는다(CLAUDE.md §9-25) — 첫 마디도 이 경로로만 들어간다.
@@ -224,19 +224,19 @@ def plan_bump(
     openings = dict(openings or {})
     names = dict(names or {})
     for chapter_id, opening in openings.items():
-        if not isinstance(opening, dict) or set(opening) != {"text", "audioRef"}:
+        if not isinstance(opening, dict) or set(opening) != {"text", "openingAssetId"}:
             raise ContentBumpError(
-                f"opening for {chapter_id} must be an object with exactly text and audioRef"
+                f"opening for {chapter_id} must be an object with exactly text and openingAssetId"
             )
-        # 새 저작의 음성 참조는 voice-svc 오프닝 자산 UUID 뿐이다. 도메인 파서는 pin 된 옛
-        # 스냅샷 때문에 옛 키 모양도 읽어 주지만, 여기가 유일한 저작 입구라 새 콘텐츠에
-        # 옛 모양이 다시 들어올 길은 없다.
-        audio_ref = opening["audioRef"]
-        if audio_ref is not None and not (
-            isinstance(audio_ref, str) and is_opening_asset_id(audio_ref)
+        # 새 저작의 음성 참조는 voice-svc 오프닝 발행 기록(opening_assets) UUID 뿐이다.
+        # 도메인 파서는 pin 된 옛 스냅샷 때문에 옛 이름(`audioRef`)·옛 키 모양도 읽어 주지만,
+        # 여기가 유일한 저작 입구라 새 콘텐츠에 옛 모양이 다시 들어올 길은 없다.
+        opening_asset_id = opening["openingAssetId"]
+        if opening_asset_id is not None and not (
+            isinstance(opening_asset_id, str) and is_opening_asset_id(opening_asset_id)
         ):
             raise ContentBumpError(
-                f"opening.audioRef for {chapter_id} must be a voice-svc opening asset UUID"
+                f"opening.openingAssetId for {chapter_id} must be a voice-svc opening asset UUID"
             )
 
     # Fail fast on an unknown authored bundle/frame before touching anything else.
@@ -360,7 +360,7 @@ def plan_bump(
             if opening is not None:
                 new_chapter["opening"] = {
                     "text": opening["text"],
-                    "audioRef": opening["audioRef"],
+                    "openingAssetId": opening["openingAssetId"],
                 }
                 reasons.append("authored opening")
             writes.append(

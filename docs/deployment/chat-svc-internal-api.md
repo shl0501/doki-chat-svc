@@ -142,7 +142,7 @@ operation-specific additions. Unknown fields must be ignored by callers.
 When a job exists, `generation` is `{ "generationJobId": "gen_...", "status": "GENERATING | READY | FAILED" }`.
 
 The character's first line (`turnNo: 0`) is **chapter content**, not a runtime setting. When the
-pinned chapter definition carries an authored `opening` (`{ "text", "audioRef" }`), create pins
+pinned chapter definition carries an authored `opening` (`{ "text", "openingAssetId" }`), create pins
 it and the transcript starts with `{ "turnNo": 0, "role": "character", "text": "<authored text>" }`;
 `POST /v1/runs/{runId}/opening:stream` then replays that **ready turn** as a single `output_ready`
 frame (`source=pinned`, no `accepted`). When the definition has no authored opening, create returns
@@ -394,9 +394,10 @@ pinned chapter content:
 - **Authored opening (`chapterDefinition.opening`)** — the turn is already ready when the run is
   created, so there is no generation attempt and no `accepted`: the stream is exactly one
   `output_ready` frame with `source=pinned`. It carries `executionMode` (because no `accepted`
-  did) and `audioRef` — the authored voice as a voice-svc opening asset UUID (or `null`, never a URL) that the platform
-  resolves to a CDN URL. chat-svc never dispatches voice for an authored opening; `ttsClientId`
-  is accepted and ignored.
+  did) and `openingAssetId` — the authored voice as a voice-svc opening publication UUID (or `null`,
+  never a URL) that the platform resolves to a CDN URL. Before 2026-09-07 the same value was named
+  `audioRef`; the platform reads both during the transition. chat-svc never dispatches voice for an
+  authored opening; `ttsClientId` is accepted and ignored.
 - **No authored opening** — the endpoint generates turn 0 with the same attempt-aware shapes as
   the normal stream: `accepted → draft_delta* → draft_reset? → sentence* → output_ready | failed`.
 

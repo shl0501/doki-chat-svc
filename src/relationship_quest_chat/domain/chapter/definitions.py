@@ -47,7 +47,12 @@ _ROOT_FIELDS = frozenset(
 )
 #: 저작된 첫 마디(turn 0). 없으면 오프닝은 프롬프트 블록으로 생성한다.
 _ROOT_OPTIONAL = frozenset({"opening"})
-_OPENING_FIELDS = frozenset({"text", "audioRef"})
+# 정본 모양. 음성 참조의 이름은 `openingAssetId` — voice-svc 오프닝 발행 기록(opening_assets)의
+# UUID 라는 뜻이 이름에 드러난다. 옛 이름 `audioRef`(2026-09-07 이전 리비전)는 같은 값이고, 옛
+# 정의 파일과 run 이 pin 한 옛 스냅샷 때문에 파서가 계속 읽는다(`_OPENING_FIELDS_LEGACY`).
+# 새 저작은 `bump --opening` 이 정본 모양만 받는다.
+_OPENING_FIELDS = frozenset({"text", "openingAssetId"})
+_OPENING_FIELDS_LEGACY = frozenset({"text", "audioRef"})
 _DISPLAY_FIELDS = frozenset({"title", "goalSummary", "inputHint", "kernelReady"})
 _SCENE_FIELDS = frozenset(
     {"sceneKey", "chapterAssetRevision", "activityRevision", "meetingContexts"}
@@ -133,13 +138,15 @@ class AuthoredOpening:
     """캐릭터가 세션을 여는 저작된 첫 마디와, 사람이 연출해 미리 만든 그 음성.
 
     문장과 음성은 한 단위다 — 같은 정의 리비전으로 함께 버전되므로 문장만 바뀌고
-    소리가 낡는 일이 없다. `audio_ref`는 voice-svc 오프닝 자산의 UUID 이고(객체·행은 voice-svc
-    소유), 그것을 CDN 주소로 푸는 것은 플랫폼(api-svc)이 voice-svc 에 물어서 한다. 음성 없이
-    문장만 저작할 수도 있다. 옛 배치의 객체 키 모양은 음성 없음으로 읽는다(`_opening_audio_ref`).
+    소리가 낡는 일이 없다. `opening_asset_id`는 voice-svc 오프닝 발행 기록(`opening_assets`)의
+    UUID 이고(객체·행·합성 자산은 voice-svc 소유), 그것을 CDN 주소로 푸는 것은 플랫폼(api-svc)이
+    voice-svc 에 물어서 한다. 음성 없이 문장만 저작할 수도 있다. 옛 배치의 객체 키 모양은 음성
+    없음으로 읽는다(`_opening_asset_id`). 콘텐츠 필드 이름은 `openingAssetId`(옛 리비전은
+    `audioRef`).
     """
 
     text: str
-    audio_ref: str | None
+    opening_asset_id: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -434,12 +441,16 @@ def parse_chapter_definition(key: str, payload: dict[str, Any], digest: str) -> 
 
 def _authored_opening(value: object) -> AuthoredOpening:
     payload = _object(value, "opening")
-    _exact(payload, _OPENING_FIELDS, "opening")
+    # 정본은 `openingAssetId`. 옛 리비전(2026-09-07 이전)의 `audioRef` 는 같은 값이라 그대로
+    # 읽는다 — 둘 다 있거나 둘 다 없으면 `_exact` 가 정본 모양 기준으로 거절한다.
+    legacy = "audioRef" in payload and "openingAssetId" not in payload
+    key = "audioRef" if legacy else "openingAssetId"
+    _exact(payload, _OPENING_FIELDS_LEGACY if key == "audioRef" else _OPENING_FIELDS, "opening")
     text = _text(payload["text"], "opening.text")
-    audio_ref = _optional_text(payload["audioRef"], "opening.audioRef")
-    if audio_ref is not None:
-        audio_ref = _opening_audio_ref(audio_ref, "opening.audioRef")
-    return AuthoredOpening(text=text, audio_ref=audio_ref)
+    opening_asset_id = _optional_text(payload[key], f"opening.{key}")
+    if opening_asset_id is not None:
+        opening_asset_id = _opening_asset_id(opening_asset_id, f"opening.{key}")
+    return AuthoredOpening(text=text, opening_asset_id=opening_asset_id)
 
 
 def is_opening_asset_id(value: str) -> bool:
@@ -450,8 +461,8 @@ def is_opening_asset_id(value: str) -> bool:
         return False
 
 
-def _opening_audio_ref(value: str, path: str) -> str | None:
-    """저작 첫 마디의 음성 참조. 정본 모양은 voice-svc 오프닝 자산 UUID 다.
+def _opening_asset_id(value: str, path: str) -> str | None:
+    """저작 첫 마디의 음성 참조. 정본 모양은 voice-svc 오프닝 발행 기록(opening_assets) UUID 다.
 
     chat-svc 는 해석하지 않고 실어 나를 뿐이다 — 플랫폼(api-svc)이 voice-svc 에 물어 CDN 주소로
     푼다. 새 저작은 `bump --opening` 이 UUID 만 받는다(`content_cli/bump.py`).

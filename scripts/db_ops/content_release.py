@@ -76,7 +76,7 @@ def _parser() -> argparse.ArgumentParser:
         action="append",
         metavar="CHAPTER_ID=FILE",
         help=(
-            "set a chapter's authored opening from a JSON file {text, audioRef} and "
+            "set a chapter's authored opening from a JSON file {text, openingAssetId} and "
             "reissue its chain (repeatable)"
         ),
     )

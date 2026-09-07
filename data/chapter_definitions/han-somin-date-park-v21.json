@@ -1,0 +1,66 @@
+{
+  "schemaVersion": "chapter-definition-v2",
+  "chapterRevision": "han-somin-date-park-v21",
+  "chapterId": "HAN_SOMIN_DATE_PARK",
+  "display": {
+    "title": "썸타기",
+    "goalSummary": "서로 다른 감정 표현 방식을 경험하며 상호 호감을 확인한다",
+    "inputHint": "메시지를 입력하세요",
+    "kernelReady": true
+  },
+  "scene": {
+    "sceneKey": "HAN_SOMIN_PARK_DATE",
+    "chapterAssetRevision": "han-somin-date-park-context-r3",
+    "activityRevision": null,
+    "meetingContexts": {}
+  },
+  "runtime": {
+    "entryStage": "ACQUAINTANCE",
+    "targetStage": "FLIRTING",
+    "initialState": {
+      "familiarity": 35,
+      "trust": 30,
+      "comfort": 35,
+      "attraction": 30
+    },
+    "dialoguePolicyId": "first-date-v1",
+    "terminalAction": {
+      "type": "USER_CONFIRM_MUTUAL_INTEREST",
+      "routerStrategy": "MUTUAL_INTEREST_CONFIRMATION",
+      "routerVersion": "first-date-confirm-router-v2",
+      "activityRevision": null
+    },
+    "gate": {
+      "terminalBlockers": [
+        "BOUNDARY_VIOLATION",
+        "HOSTILITY_UNRESOLVED",
+        "REPEATED_PRESSURE"
+      ],
+      "failBlockerCode": "FAIL_TERMINAL_BLOCKER",
+      "phaseGate": null,
+      "prerequisiteKind": null,
+      "prerequisiteActivityRevision": null,
+      "failPrerequisiteCode": "FAIL_PREREQUISITE_NOT_DISCLOSED",
+      "minPositiveMeaningful": 4,
+      "minDistinctReasons": 2,
+      "requiredReasonCode": null,
+      "readinessFailureCode": "FAIL_RELATIONSHIP_READINESS_UNMET",
+      "noProposalFailureCode": "FAIL_NO_USER_PROPOSAL",
+      "passCodes": [
+        "PASS_RELATIONSHIP_READINESS_MET",
+        "PASS_EVIDENCE_DIVERSITY_MET"
+      ],
+      "passAct": "ACCEPT"
+    },
+    "completionEvents": [
+      "CHAPTER_SETTLED:HAN_SOMIN_DATE_PARK"
+    ],
+    "settlementRuleSetVersion": "first-date-settlement-rules-v1",
+    "metricCatalogVersion": "first-date-success-metrics-v1"
+  },
+  "splitPromptBundleRevision": "han-somin-date-park-r15",
+  "opening": {
+    "text": "기다리는 동안 바람 소리가 꽤 좋았어요.\n성우 씨는 이런 날씨 괜찮으세요?",
+    "openingAssetId": "855cb3df-3a5a-4434-b8a6-d3908a5e1fb3"
+  }
+}

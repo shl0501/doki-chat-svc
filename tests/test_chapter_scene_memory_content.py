@@ -191,16 +191,15 @@ def test_active_graph_opts_every_chapter_into_the_archived_reference_policy() ->
     source = FileContentSource(DATA)
     quests = {str(quest.character_uid): quest for quest in list_quests(source)}
 
-    assert {uid: quest.quest_revision for uid, quest in quests.items()} == {
-        uid: new_quest for uid, (_old_quest, new_quest, _chapters) in ACTIVE_REVISIONS.items()
-    }
+    # ACTIVE_REVISIONS 는 활성화 당시의 old→new 기준선이다. 활성 리비전은 그 뒤의 bump
+    # (예: 2026-09-07 `opening.audioRef` → `openingAssetId` 재발급)로 계속 앞으로 가므로
+    # 여기서는 pin 하지 않고, 같은 캐릭터·같은 챕터 수의 활성 그래프 전체가 정책을 따르는지만 본다.
+    assert set(quests) == set(ACTIVE_REVISIONS)
 
     resolved = []
     for uid, quest in quests.items():
         expected_chapters = ACTIVE_REVISIONS[uid][2]
-        assert [binding.chapter_revision for binding in quest.chapters] == [
-            new_chapter for _old_chapter, new_chapter, _old_bundle, _new_bundle in expected_chapters
-        ]
+        assert len(quest.chapters) == len(expected_chapters)
         for binding in quest.chapters:
             assert binding.chapter_uid is not None
             content = resolve_quest_chapter(source, quest, binding.chapter_uid)

@@ -1154,7 +1154,7 @@ def test_contracts_document_the_content_owned_session_opening() -> None:
     for text in (md, html, platform):
         # 첫 마디는 챕터 콘텐츠다 — 런타임 flag 는 폐기됐고 문서에도 되살아나면 안 된다.
         assert "RQC_GENERATED_SESSION_OPENING_ENABLED" not in text
-        assert "opening" in text and "audioRef" in text
+        assert "opening" in text and "openingAssetId" in text
         assert "/v1/runs/{runId}/opening:stream" in text
         assert "generated" in text and "fallback" in text and "pinned" in text
         assert "OPENING_WINDOW_CLOSED" in text

@@ -1084,7 +1084,7 @@ class InMemoryChapterRunRepository:
                     {"segmentId": item.segment_id, "text": item.text} for item in segments
                 ],
                 "source": OpeningSource.PINNED.value,
-                "audioRef": authored.audio_ref if authored is not None else None,
+                "openingAssetId": authored.opening_asset_id if authored is not None else None,
             },
         )
         self._generation_terminal_events[job.job_id] = terminal

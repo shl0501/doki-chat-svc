@@ -1358,7 +1358,7 @@ class PostgresChapterRunRepository:
                 "executionMode": execution_mode.value,
                 "segments": committed,
                 "source": OpeningSource.PINNED.value,
-                "audioRef": self._authored_opening_audio_ref(conn, run_id),
+                "openingAssetId": self._authored_opening_asset_id(conn, run_id),
             },
         )
         return GenerationAttemptStart(
@@ -1367,8 +1367,10 @@ class PostgresChapterRunRepository:
             terminal=terminal,
         )
 
-    def _authored_opening_audio_ref(self, conn: sa.Connection, run_id: str) -> str | None:
-        """run 이 pin 한 챕터 콘텐츠의 첫 마디 음성 키. 릴리스 전에 열린 run 은 None 이다.
+    def _authored_opening_asset_id(self, conn: sa.Connection, run_id: str) -> str | None:
+        """run 이 pin 한 챕터 콘텐츠의 첫 마디 음성(voice-svc 오프닝 발행 기록 UUID).
+
+        릴리스 전에 열린 run 은 None 이다.
 
         문장은 `chapter_runs.opening_dialogue` 가 정본이고(create 때 콘텐츠에서 pin),
         음성 키는 같은 콘텐츠 스냅샷에서 읽는다 — 컬럼을 더하지 않는다.
@@ -1379,7 +1381,7 @@ class PostgresChapterRunRepository:
         if header is None:
             return None
         opening = self._pinned_content(header).chapter.definition.opening
-        return opening.audio_ref if opening is not None else None
+        return opening.opening_asset_id if opening is not None else None
 
     def _cas_opening(
         self,

@@ -1,0 +1,38 @@
+{
+  "schemaVersion": "character-quest-v4",
+  "questRevision": "seo-jian-quest-v25",
+  "characterUid": "d52fae6c-e439-4b47-beb7-8c00485be58f",
+  "display": {
+    "name": "서지안",
+    "tagline": "계획을 빈틈없이 세우는 문헌정보학과 4학년",
+    "order": 5
+  },
+  "personaRevision": "seo-jian-r6",
+  "chapters": [
+    {
+      "chapterUid": "d999f04d-58ec-47d5-863f-551d92f977b2",
+      "chapterRevision": "seo-jian-study-library-v22",
+      "profileRevision": "seo-jian-study-library-r4",
+      "chapterSlug": "seo-jian-study-library"
+    },
+    {
+      "chapterUid": "a680cd90-ccf9-4e4e-9001-be0b2a9c95b3",
+      "chapterRevision": "seo-jian-walk-campus-street-v22",
+      "profileRevision": "seo-jian-walk-campus-street-r4",
+      "chapterSlug": "seo-jian-walk-campus-street"
+    },
+    {
+      "chapterUid": "290a798c-aa11-4d8b-815f-a69594e25f01",
+      "chapterRevision": "seo-jian-date-walk-home-v22",
+      "profileRevision": "seo-jian-date-walk-home-r4",
+      "chapterSlug": "seo-jian-date-walk-home"
+    },
+    {
+      "chapterUid": "9780c8c6-9beb-4ed8-af13-1bc067105012",
+      "chapterRevision": "seo-jian-video-call-v11",
+      "profileRevision": "seo-jian-video-call-r2",
+      "chapterSlug": "seo-jian-video-call"
+    }
+  ],
+  "characterSlug": "seo-jian"
+}
