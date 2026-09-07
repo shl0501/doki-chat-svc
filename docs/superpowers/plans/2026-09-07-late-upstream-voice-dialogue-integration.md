@@ -10,6 +10,8 @@
 
 **Spec:** /Users/johnhuh619/projects/backoffice/.worktrees/chat-authoring-backoffice/docs/superpowers/specs/2026-09-05-chat-authoring-control-plane-design.md, amended by the user's approved actual-ledger (not fixed 3+1) policy and 2026-09-07 approval to additionally integrate BO c19cab0 and CHAT ddf025e.
 
+**Approved amendment:** On 2026-09-07 the user additionally approved repairing the three imported voice defects and adding PostgreSQL regressions. Task1's initial merge remains byte-identical to its upstream pin; a separate reviewed fix commit may now change voice code/tests/docs, but never upstream SQL schemas. Task1 evidence must be refreshed at the fix HEAD. Tasks2–3 preserve that reviewed voice subtree.
+
 ## Authority and frozen inputs
 
 The original six-task reconciliation and its final review/fix/re-review are complete. Do not repeat them. User answered “ㅇㅇ” to the explicit late-upstream integration question. This authorizes this local integration and regression verification, not main integration, push/PR, deployment, live RDS, voice seed, external provider generation, or activation.
