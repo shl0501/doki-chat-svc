@@ -16,8 +16,8 @@ dialogue-quality certification.
 
 | Source | Tested revision | Verification |
 | --- | --- | --- |
-| CHAT | `2637226bece65b48aca2b8512f1d9fb404dfb8f3` | Contains frozen dialogue upstream `ddf025e8b65c1a50106051aee2d37649970f0115`; its runtime/data authority paths are byte-identical to that pin. |
-| BO | `90d57d5bf0e4d982af68beed88d9e1ce3bae4c37` | Contains frozen voice upstream `c19cab0a97e2d67d4bf3708481f2fb829bbf7162`; reviewed voice subtree is unchanged from `b8e70905e7f2a85c6257ec407c60812e63729295`. |
+| CHAT | `425e82ae9268376a3ec0a594f452cb1296b12a0f` | Contains frozen dialogue upstream `ddf025e8b65c1a50106051aee2d37649970f0115`; its runtime/data authority paths are byte-identical to that pin. Later CHAT commits through this revision change only this durable evidence. |
+| BO | `40e422d453dd97c8fbd4615d9d14be49e97bb545` | Contains frozen voice upstream `c19cab0a97e2d67d4bf3708481f2fb829bbf7162` plus the reviewed voice fix `b8e70905e7f2a85c6257ec407c60812e63729295` and the bounded final lifecycle/UI fix at this revision. |
 | Product API | `5b7ffa692b59419fb4596cbd7d4737f3d5faf4df` | Contains source baseline `e82a2bf1b3f5f5800d3a33b8b780ea4877fb2ae2`; `alembic/` and `app/models/` are byte-identical to it. |
 
 Source-only checks (no database connection) returned:
@@ -46,11 +46,8 @@ git diff --exit-code ddf025e8b65c1a50106051aee2d37649970f0115 HEAD -- \
 git -C /Users/johnhuh619/projects/backoffice/.worktrees/chat-authoring-backoffice \
   merge-base --is-ancestor c19cab0a97e2d67d4bf3708481f2fb829bbf7162 HEAD
 git -C /Users/johnhuh619/projects/backoffice/.worktrees/chat-authoring-backoffice \
-  diff --exit-code b8e70905e7f2a85c6257ec407c60812e63729295 HEAD -- voice-svc
-git -C /Users/johnhuh619/projects/backoffice/.worktrees/chat-authoring-backoffice \
-  diff --exit-code b8e70905e7f2a85c6257ec407c60812e63729295 HEAD -- \
-  chat-svc/app/db chat-svc/alembic chat-svc/migrations \
-  api-svc/app/models api-svc/alembic api-svc/migrations
+  diff --exit-code 90d57d5bf0e4d982af68beed88d9e1ce3bae4c37 HEAD -- \
+  chat-svc api-svc voice-svc/voice-lab voice-svc/backoffice/backend/database/schema
 
 git -C /Users/johnhuh619/projects/api-svc/.worktrees/chat-authoring-audit \
   merge-base --is-ancestor e82a2bf1b3f5f5800d3a33b8b780ea4877fb2ae2 HEAD
@@ -304,7 +301,7 @@ rather than rewriting the actual command as the shared form.
 | Suite | Source identity | Result |
 | --- | --- | --- |
 | CHAT default | `2637226bece65b48aca2b8512f1d9fb404dfb8f3` | `2553 passed, 237 skipped, 1 warning in 77.90s`; existing Starlette/httpx warning. Full Ruff: `All checks passed!`. |
-| BO chat default | `90d57d5bf0e4d982af68beed88d9e1ce3bae4c37` | `427 passed, 86 skipped in 4.20s`; no warning summary. |
+| BO chat default | BO chat tree `d9ec32c634502b8813fb28ed151158988ec20271` at BO `40e422d453dd97c8fbd4615d9d14be49e97bb545`, unchanged from the tested source | `427 passed, 86 skipped in 4.20s`; no warning summary. |
 | BO API default | BO API tree `9a9dd073551eb84fb1169821ab6b7973a20ef5c0` at BO `782ebc9f4d85c40038312bad52303d78f2cad670`, unchanged through current HEAD | `137 passed, 56 warnings in 5.28s`; 55 prior-baseline warnings and 1 sandbox-only PytestCacheWarning. |
 | Product API default | `5b7ffa692b59419fb4596cbd7d4737f3d5faf4df` | `573 passed, 20 skipped, 274 warnings in 25.94s`; 273 prior-baseline warnings and 1 sandbox-only PytestCacheWarning. |
 
@@ -316,11 +313,11 @@ The API migration implementation is byte-identical to e82a2bf. Its earlier real 
 is historical supporting evidence only; this task performed the source-only head check and does
 not claim a fresh API migration or any live database head observation.
 
-Task 1 voice evidence also remains valid because the reviewed `voice-svc` subtree is byte-identical
-from `b8e70905` to the current BO HEAD: 343/343 workspace tests (API 15, backoffice 85, voice-lab
-243), 8/8 PostgreSQL tests, 3/3 real-view tests, zero skips/failures, and a 627-module build. The
-existing Vite 636.89 kB chunk warning remains. The test-only jsdom 30.0.1 pin was tested with Node
-26.4.0, requires Node `^22.22.2 || ^24.15.0 || >=26.0.0`, and did not change production images.
+Final voice evidence at BO `40e422d` supersedes the earlier Task 1 voice count: 351/351 workspace
+tests (API 15, backoffice 93, voice-lab 243), 15/15 PostgreSQL tests, 4/4 real-view tests, zero
+skips/failures, and a 627-module build. The existing Vite chunk warning remains at 637.14 kB
+(gzip 191.78 kB). The test-only jsdom 30.0.1 pin was tested with Node 26.4.0, requires Node
+`^22.22.2 || ^24.15.0 || >=26.0.0`, and did not change production images.
 
 ## Documentation and retirement verification
 
@@ -379,6 +376,78 @@ The diff check emitted no diagnostic and exited 0. The name/range checks prove t
 only this durable report; the status check emitted no porcelain entry and exited 0. Ignored SDD
 helpers and raw logs were not staged or committed.
 
+## Final voice lifecycle and visible-intent correction
+
+The final broad source review found two Important voice boundaries and one README contradiction.
+They are corrected by BO commit `40e422d453dd97c8fbd4615d9d14be49e97bb545`; no schema, remote
+request/response contract, dependency, pool capacity, provider configuration, or non-voice service
+changed.
+
+Same-voice publish, retry, and retire now acquire a PostgreSQL session advisory lock with
+`pg_try_advisory_lock` on a voice-specific key. Contention returns 409 before a retire remote call.
+The scoped ledger reuses that checked-out client for every short local transaction, so the
+two-connection pool does not deadlock and the remote call remains outside a SQL transaction.
+Retirement checks durable pending state under the lock before its remote effect and repeats the
+guard in its terminal local transition. A checked-out-client error is handled explicitly: session
+loss races and aborts the operation, the client is discarded, and durable pending state remains for
+a fresh instance to recover.
+
+Retry still identifies the immutable remote version by `source.publication_id`. A matching active
+remote version completes locally as published/active. A matching inactive remote version uses the
+existing statuses and columns to close locally as retired/inactive without republishing. An unknown
+remote publication status fails closed with the local publication still pending. The Voice detail
+view separately compares the visible baseline and model-ID set to the persisted draft; changed
+selection disables Publish with a save-first explanation, set-equivalent reversion restores it,
+and explicit Save refreshes the revision used by Publish. The README now states that backoffice
+audition also requires an external provider key.
+
+Meaningful fail-first evidence against unchanged production source was:
+
+```text
+actual React view: 1 test, 0 pass, 1 fail
+  changed model set left Publish enabled (false !== true)
+real PostgreSQL: 3 tests, 0 pass, 3 fail
+  in-flight retire did not reject; crash-left pending reached remote retire;
+  remotely inactive recovery became locally active
+real PostgreSQL session-loss boundary: 1 test, 0 pass, 1 fail
+  Connection terminated unexpectedly from an unchecked checked-out pg client
+```
+
+Fresh final evidence with Node 26.4.0 and credential/provider variables scrubbed was:
+
+```text
+pnpm test: 351 tests, 351 pass, 0 fail, 0 skipped
+  api-tests 15; backoffice 93; voice-lab 243
+  backoffice includes PostgreSQL 15/15 and actual React view 4/4
+  real FFmpeg concat passed
+pnpm build: exit 0; Vite 7.3.6; 627 modules; built in 1.05s
+  existing warning: index-B56rzoZA.js 637.14 kB (gzip 191.78 kB) exceeds 500 kB
+```
+
+The PostgreSQL fixture was the exact task-owned container
+`voice-ledger-finalfix-90d57d5`, id
+`78d0047c2a79b3826348d48a419e3d2497a802bca618e77529246f0bff338579`, label
+`codex.task=late-upstream-voice-dialogue-final-fix`, image
+`sha256:57c72fd2a128e416c7fcc499958864df5301e940bca0a56f58fddf30ffc07777`, bound
+only to `127.0.0.1:59564`, with database `voice_ledger_test_finalfix_90d57d5` and role
+`voice_ledger_test_finalfix` on PostgreSQL 16.14. It was removed with
+`docker rm --force voice-ledger-finalfix-90d57d5`; an exact-name `docker ps -a` query returned no
+row. The task-owned `/private/tmp/late-upstream-voice-finalfix-tools` was removed and `test ! -e`
+passed. The verified media bytes were the cached `imageio-ffmpeg==0.6.0` ARM64 wheel
+(`b1ae3173414b5fc5f538a726c4e48ea97edc0d2cdc11f103afee655c463fa742`), its FFmpeg 7.1
+binary (`6d175a4743ca50256e89a8cdd731100f9cee33bd79aeea46894d209410dc6617`), and the
+previously pinned ffprobe 9.0.1 archive
+(`d13f35db03456b7f65b7edb6437c86e23810fbfe91795e571f5b77211343b4f1`) with binary
+`a1508faa028bfb8e20c9d182c3d41fcff29ee7584ae21b2d6c357472a3ecbc24`.
+
+This coordination does not claim cross-system crash atomicity. Remote publish success followed by
+process or database-session loss intentionally remains durable pending until retry. Remote retire
+success followed by local-process failure can still require an explicit retirement retry or
+operator reconciliation. Deployment must use direct/session-affine PostgreSQL connections for this
+path; transaction-pooling proxies can swap backend sessions and are unsupported. All old BO
+instances must be quiesced/replaced before reopening publish/retire traffic because old code does
+not acquire the advisory lock.
+
 ## Rulings preserved from this plan
 
 - Preserve the exact upstream merge commit and layer the bounded voice correctness fix as a
@@ -392,6 +461,16 @@ helpers and raw logs were not staged or committed.
   the approved minimal pending-state guards prevent saved-edit loss and post-publication mutation.
   A racing client receives 409 and must reload/retry; schemas and existing payloads remain
   unchanged.
+- Same-voice publish, retry, and retire coordinate across BO instances and fail closed before a
+  remote retirement while another operation or durable pending publication exists. Operators may
+  receive 409 and must finish recovery before retirement; a bounded database connection, but no SQL
+  transaction, is held across the remote request.
+- Unsaved baseline/model selections require explicit Save before Publish, with model identity
+  compared as a set. No hidden autosave occurs; reverting to the persisted selection restores
+  Publish, and the server draft-revision CAS remains authoritative after Save.
+- Recovery honors the existing remote `publication_status`: inactive closes locally as
+  retired/inactive, while an unknown value fails closed and remains pending. Recovery never
+  reactivates an inactive remote Voice; that requires a new explicit publication.
 
 ## Release boundary and remaining prerequisites
 
@@ -408,6 +487,10 @@ the real environment:
   and mounts only after the replacement path is healthy;
 - platform ledgers, current Content HEAD and target release readiness in read-only mode before any
   import, publication or activation decision.
+- direct/session-affine PostgreSQL connectivity for the voice publication advisory-lock path; a
+  transaction-pooling proxy is not supported there;
+- a quiesced replacement of every older BO instance before publish/retire traffic resumes, so no
+  process can bypass the new cross-instance coordination.
 
 Operational heads, credentials, private networking, backup/PITR and the old-0004 premise were not
 available to this local execution and remain explicit blockers to calling the rollout ready. The
