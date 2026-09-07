@@ -395,7 +395,7 @@ pinned chapter content:
 ```text
 id: 12
 event: output_ready
-data: {"generationJobId":"gen_open_01","runId":"run_01","turnNo":0,"attempt":1,"executionMode":"inline","segments":[{"segmentId":"character-0","text":"안녕하세요. 말씀 많이 들었어요."}],"source":"pinned","audioRef":"characters/2/openings/stage-1.mp3"}
+data: {"generationJobId":"gen_open_01","runId":"run_01","turnNo":0,"attempt":1,"executionMode":"inline","segments":[{"segmentId":"character-0","text":"안녕하세요. 말씀 많이 들었어요."}],"source":"pinned","audioRef":"api-svc/characters/2/openings/stage-1.mp3"}
 ```
 
 `source` is exactly `generated | fallback | pinned`. Generated text that passes output safety uses

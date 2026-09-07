@@ -1,0 +1,8 @@
+{
+  "repository": "api-svc",
+  "ref": "origin/main",
+  "commit": "88378f6bc3aadb1f9988d768acb934f35492c324",
+  "seedHash": "37c358b7adcca8fc406fb9d44884d80abaa7883232856295632d4ca633769320",
+  "exitCode": 0,
+  "localCheckoutNote": "The api-svc checkout is an older character-authoring branch; its working-tree seed lacks free-chat chapters. Use its main reference."
+}

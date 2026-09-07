@@ -58,9 +58,9 @@
     "settlementRuleSetVersion": "first-date-settlement-rules-v1",
     "metricCatalogVersion": "first-date-success-metrics-v1"
   },
-  "splitPromptBundleRevision": "lee-haeun-date-bookstore-r14",
+  "splitPromptBundleRevision": "lee-haeun-date-bookstore-r13",
   "opening": {
     "text": "오늘은 제가 일하는 쪽이라 더 조심되네요.\n보고 싶은 책이 있으셨어요?",
-    "audioRef": "characters/5/openings/stage-2.mp3"
+    "audioRef": "api-svc/characters/5/openings/stage-2.mp3"
   }
 }

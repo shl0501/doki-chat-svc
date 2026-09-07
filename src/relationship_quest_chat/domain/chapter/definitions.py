@@ -443,7 +443,10 @@ def _authored_opening(value: object) -> AuthoredOpening:
 def _media_key(value: str, path: str) -> None:
     """공유 미디어 버킷의 객체 키. 상대 경로여야 하고 URL·경로 탈출은 저작 오류다.
 
-    URL로 조립하는 쪽(플랫폼)은 키 모양을 다시 검사하지 않는다 — 정본 검증은 여기 한 곳이다.
+    이 값은 소유 서비스(플랫폼 api-svc, 접두사 `api-svc/...`)의 키다 — chat-svc 는 해석하지
+    않고 실어 나를 뿐이며, 배치 규약(어떤 접두사·세그먼트인지)은 저쪽 문서(ADR-0007, infra
+    v3/006)가 정한다. 여기서는 모양만 본다: URL로 조립하는 쪽(플랫폼)은 키 모양을 다시
+    검사하지 않는다 — 정본 검증은 여기 한 곳이다.
     """
     if value != value.strip() or "://" in value or value.startswith("/") or "\\" in value:
         raise ChapterDefinitionError(f"{path} must be a relative media object key")

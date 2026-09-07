@@ -119,3 +119,18 @@ publish, drift 0개 검증을 수행하고 테스트 DB를 제거했다. 활성 
 - [실험 방법·재현 안내](../../outputs/turn-economy-20260907-d/README.md)
 - [Langfuse 조회 검증](../../outputs/turn-economy-20260907-d/langfuse-readback.json)
 - [구현 계획](../superpowers/plans/2026-09-07-rp-turn-economy.md)
+
+## 최신 main 통합
+
+최초 로컬 발행 이후 main `de49e05`의 오프닝 음성 키(`api-svc/`) 변경을 통합했다.
+독립 작업에서 같은 리비전 이름을 발급한 충돌은 main의 기존 파일을 보존하고,
+검증한 v27 frame·번들을 연결하는 챕터 20개와 퀘스트 5개를 새로 발급해 해결했다.
+겹쳤던 최초 로컬 payload는 당시 커밋과 DB release에 남아 있다.
+
+활성 퀘스트는 이서연 v21, 이하은 v22, 한소민 v22, 박세라 v25, 서지안 v22다.
+프레임과 20개 번들의 내용, 70개 문맥의 실제 모델 입력은 실험 후보와 동일하다.
+최신 main의 런타임·배포 코드는 변경하지 않았다. 일반 검사 2,904개, canary 43개,
+별도 PostgreSQL 검사 257개가 모두 통과했고, 플랫폼 main seed의 20개 UID도 일치한다.
+
+[통합 과정과 검증 근거](../../outputs/turn-economy-main-integration-20260907/README.md)에
+별도로 기록했다. 위의 최초 로컬 발행 기록은 병합 전 시점의 이력이다.

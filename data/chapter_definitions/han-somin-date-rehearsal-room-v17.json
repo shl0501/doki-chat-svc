@@ -58,9 +58,9 @@
     "settlementRuleSetVersion": "some-date-settlement-rules-v1",
     "metricCatalogVersion": "some-date-success-metrics-v1"
   },
-  "splitPromptBundleRevision": "han-somin-date-rehearsal-room-r14",
+  "splitPromptBundleRevision": "han-somin-date-rehearsal-room-r13",
   "opening": {
     "text": "나 방금 한 부분 또 떠올라서 웃기다.\n그래도 오늘 네 반응은 천천히 듣고 싶어.",
-    "audioRef": "characters/6/openings/stage-3.mp3"
+    "audioRef": "api-svc/characters/6/openings/stage-3.mp3"
   }
 }

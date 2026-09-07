@@ -14,7 +14,7 @@ from relationship_quest_chat.domain.chapter.definitions import (
 )
 
 DATA = Path(__file__).resolve().parents[1] / "data"
-_ACTIVE_CH1 = "lee-seoyeon-first-meeting-cafe-v9"
+_ACTIVE_CH1 = "lee-seoyeon-first-meeting-cafe-v17"
 
 
 def _payload() -> dict:
@@ -28,7 +28,7 @@ def test_active_chapter_authors_its_opening_with_audio() -> None:
 
     assert isinstance(definition.opening, AuthoredOpening)
     assert definition.opening.text.strip()
-    assert definition.opening.audio_ref == "characters/2/openings/stage-1.mp3"
+    assert definition.opening.audio_ref == "api-svc/characters/2/openings/stage-1.mp3"
 
 
 def test_opening_is_optional_and_absent_means_generated() -> None:
@@ -65,7 +65,7 @@ def test_opening_shape_is_exact(opening: dict, message: str) -> None:
 @pytest.mark.parametrize(
     "audio_ref",
     [
-        "https://cdn.example.test/characters/2/openings/stage-1.mp3",
+        "https://cdn.example.test/api-svc/characters/2/openings/stage-1.mp3",
         "/characters/2/openings/stage-1.mp3",
         "characters/2/../secret.mp3",
         "characters/2//stage-1.mp3",

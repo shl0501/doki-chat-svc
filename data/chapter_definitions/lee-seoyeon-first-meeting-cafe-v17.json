@@ -61,9 +61,9 @@
     "settlementRuleSetVersion": "first-meeting-settlement-rules-v2",
     "metricCatalogVersion": "first-meeting-success-metrics-v5"
   },
-  "splitPromptBundleRevision": "lee-seoyeon-first-meeting-cafe-r14",
+  "splitPromptBundleRevision": "lee-seoyeon-first-meeting-cafe-r13",
   "opening": {
     "text": "안녕하세요. 여기 자리 맞죠?\n오는 길은 괜찮으셨어요?",
-    "audioRef": "characters/2/openings/stage-1.mp3"
+    "audioRef": "api-svc/characters/2/openings/stage-1.mp3"
   }
 }

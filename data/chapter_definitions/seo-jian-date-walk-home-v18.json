@@ -58,9 +58,9 @@
     "settlementRuleSetVersion": "some-date-settlement-rules-v1",
     "metricCatalogVersion": "some-date-success-metrics-v1"
   },
-  "splitPromptBundleRevision": "seo-jian-date-walk-home-r15",
+  "splitPromptBundleRevision": "seo-jian-date-walk-home-r14",
   "opening": {
     "text": "여기까지 같이 걸으니까 좀 조용해졌네.\n나 할 말 하나만 정리해서 말할게.",
-    "audioRef": "characters/8/openings/stage-3.mp3"
+    "audioRef": "api-svc/characters/8/openings/stage-3.mp3"
   }
 }

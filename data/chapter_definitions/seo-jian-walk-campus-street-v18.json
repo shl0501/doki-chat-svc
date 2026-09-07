@@ -58,9 +58,9 @@
     "settlementRuleSetVersion": "first-date-settlement-rules-v1",
     "metricCatalogVersion": "first-date-success-metrics-v1"
   },
-  "splitPromptBundleRevision": "seo-jian-walk-campus-street-r15",
+  "splitPromptBundleRevision": "seo-jian-walk-campus-street-r14",
   "opening": {
     "text": "걸으면서 말해도 괜찮으세요?\n저는 조금 천천히 가도 좋아요.",
-    "audioRef": "characters/8/openings/stage-2.mp3"
+    "audioRef": "api-svc/characters/8/openings/stage-2.mp3"
   }
 }

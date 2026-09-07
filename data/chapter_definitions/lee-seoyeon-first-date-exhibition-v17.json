@@ -58,9 +58,9 @@
     "settlementRuleSetVersion": "first-date-settlement-rules-v1",
     "metricCatalogVersion": "first-date-success-metrics-v1"
   },
-  "splitPromptBundleRevision": "lee-seoyeon-first-date-exhibition-r14",
+  "splitPromptBundleRevision": "lee-seoyeon-first-date-exhibition-r13",
   "opening": {
     "text": "이 작품 앞에서는 다들 조금 멈추더라고요.\n성우 씨는 먼저 색이 보이세요, 아니면 분위기가 보이세요?",
-    "audioRef": "characters/2/openings/stage-2.mp3"
+    "audioRef": "api-svc/characters/2/openings/stage-2.mp3"
   }
 }

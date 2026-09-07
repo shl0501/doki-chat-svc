@@ -58,9 +58,9 @@
     "settlementRuleSetVersion": "first-date-settlement-rules-v1",
     "metricCatalogVersion": "first-date-success-metrics-v1"
   },
-  "splitPromptBundleRevision": "park-sera-date-hotel-cafe-r17",
+  "splitPromptBundleRevision": "park-sera-date-hotel-cafe-r16",
   "opening": {
     "text": "메뉴 먼저 봐.\n네가 고르는 거 보고 나도 정할게.",
-    "audioRef": "characters/4/openings/stage-2.mp3"
+    "audioRef": "api-svc/characters/4/openings/stage-2.mp3"
   }
 }

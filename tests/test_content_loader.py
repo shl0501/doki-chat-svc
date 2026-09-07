@@ -374,7 +374,7 @@ def test_rejects_a_broken_stage_chain(tmp_path: Path) -> None:
 def test_rejects_an_active_quest_that_does_not_have_three_chapters(tmp_path: Path) -> None:
     data_dir = tmp_path / "data"
     shutil.copytree(REAL_DATA, data_dir)
-    quest_path = data_dir / "quests" / "lee-seoyeon-quest-v20.json"
+    quest_path = data_dir / "quests" / "lee-seoyeon-quest-v21.json"
     quest = json.loads(quest_path.read_text(encoding="utf-8"))
     quest["chapters"] = quest["chapters"][:2]
     write_json(quest_path, quest)
@@ -386,9 +386,9 @@ def test_rejects_active_quests_that_share_a_chapter_uid(tmp_path: Path) -> None:
     data_dir = tmp_path / "data"
     shutil.copytree(REAL_DATA, data_dir)
     first = json.loads(
-        (data_dir / "quests" / "lee-seoyeon-quest-v20.json").read_text(encoding="utf-8")
+        (data_dir / "quests" / "lee-seoyeon-quest-v21.json").read_text(encoding="utf-8")
     )
-    other_path = data_dir / "quests" / "lee-haeun-quest-v21.json"
+    other_path = data_dir / "quests" / "lee-haeun-quest-v22.json"
     other = json.loads(other_path.read_text(encoding="utf-8"))
     other["chapters"][0]["chapterUid"] = first["chapters"][0]["chapterUid"]
     write_json(other_path, other)
@@ -526,7 +526,7 @@ def test_allows_a_bundle_contract_that_omits_a_reason_code_name(tmp_path: Path) 
 # FREE_CHAT(박세라 영상통화) 교차 참조 — 완화된 quest 형태와 배경 자산의 음성 경로.
 # ---------------------------------------------------------------------------
 
-_VIDEO_CALL_DEFINITION = "park-sera-video-call-v9"
+_VIDEO_CALL_DEFINITION = "park-sera-video-call-v10"
 _VIDEO_CALL_BUNDLE = "park-sera-video-call-r9"
 _VIDEO_CALL_LOUNGE_ASSET = "park-sera-video-call-hotel-lounge-context-r2"
 
@@ -647,7 +647,7 @@ def test_rejects_an_active_quest_whose_trailing_chapter_still_has_a_gate(
 
     data_dir = _real_tree_copy(tmp_path)
     gated = _load_json(
-        data_dir / "chapter_definitions" / "park-sera-date-hotel-lounge-v20.json"
+        data_dir / "chapter_definitions" / "park-sera-date-hotel-lounge-v21.json"
     )
     gated["chapterRevision"] = _VIDEO_CALL_DEFINITION
     gated["chapterId"] = "PARK_SERA_VIDEO_CALL"

@@ -58,9 +58,9 @@
     "settlementRuleSetVersion": "some-date-settlement-rules-v1",
     "metricCatalogVersion": "some-date-success-metrics-v1"
   },
-  "splitPromptBundleRevision": "park-sera-date-hotel-lounge-r17",
+  "splitPromptBundleRevision": "park-sera-date-hotel-lounge-r16",
   "opening": {
     "text": "조용한 자리로 잡아 놨어.\n오늘은 조건 같은 거 안 붙일게, 일단은.",
-    "audioRef": "characters/4/openings/stage-3.mp3"
+    "audioRef": "api-svc/characters/4/openings/stage-3.mp3"
   }
 }

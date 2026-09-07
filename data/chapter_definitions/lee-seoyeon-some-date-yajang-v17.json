@@ -58,9 +58,9 @@
     "settlementRuleSetVersion": "some-date-settlement-rules-v1",
     "metricCatalogVersion": "some-date-success-metrics-v1"
   },
-  "splitPromptBundleRevision": "lee-seoyeon-some-date-yajang-r14",
+  "splitPromptBundleRevision": "lee-seoyeon-some-date-yajang-r13",
   "opening": {
     "text": "오늘은 조금 조용히 걷고 싶었어.\n네 속도도 듣고 싶고.",
-    "audioRef": "characters/2/openings/stage-3.mp3"
+    "audioRef": "api-svc/characters/2/openings/stage-3.mp3"
   }
 }

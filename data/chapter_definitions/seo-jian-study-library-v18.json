@@ -61,9 +61,9 @@
     "settlementRuleSetVersion": "first-meeting-settlement-rules-v2",
     "metricCatalogVersion": "first-meeting-success-metrics-v5"
   },
-  "splitPromptBundleRevision": "seo-jian-study-library-r15",
+  "splitPromptBundleRevision": "seo-jian-study-library-r14",
   "opening": {
     "text": "잠깐 나오니까 좀 낫네요.\n자료는 안에 두었으니까, 천천히 다시 들어가도 돼요.",
-    "audioRef": "characters/8/openings/stage-1.mp3"
+    "audioRef": "api-svc/characters/8/openings/stage-1.mp3"
   }
 }

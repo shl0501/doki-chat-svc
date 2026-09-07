@@ -61,9 +61,9 @@
     "settlementRuleSetVersion": "first-meeting-settlement-rules-v2",
     "metricCatalogVersion": "first-meeting-success-metrics-v5"
   },
-  "splitPromptBundleRevision": "lee-haeun-reunion-cafe-r15",
+  "splitPromptBundleRevision": "lee-haeun-reunion-cafe-r14",
   "opening": {
     "text": "오랜만이에요. 여기서 보니까 좀 이상하네요.\n지금은 그냥 지금 얘기부터 해도 괜찮죠?",
-    "audioRef": "characters/5/openings/stage-1.mp3"
+    "audioRef": "api-svc/characters/5/openings/stage-1.mp3"
   }
 }

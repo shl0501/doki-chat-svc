@@ -1,0 +1,11 @@
+{
+  "mainCommit": "de49e05c6eb4e9442629fe2165f0ab841ccd6154",
+  "featureBeforeMerge": "bfd1dc4",
+  "canonicalMainContentPreserved": true,
+  "v27FrameByteIdentical": true,
+  "measuredBundlesByteIdentical": 20,
+  "newChaptersMatchMainExceptRevisionAndBundle": 20,
+  "newChapterQuestFiles": 25,
+  "activeQuestPointers": 5,
+  "runtimeAndDeploymentDiffFromMain": []
+}

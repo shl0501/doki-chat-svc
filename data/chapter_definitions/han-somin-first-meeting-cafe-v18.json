@@ -61,9 +61,9 @@
     "settlementRuleSetVersion": "first-meeting-settlement-rules-v2",
     "metricCatalogVersion": "first-meeting-success-metrics-v5"
   },
-  "splitPromptBundleRevision": "han-somin-first-meeting-cafe-r15",
+  "splitPromptBundleRevision": "han-somin-first-meeting-cafe-r14",
   "opening": {
     "text": "안녕하세요. 여기 앉아도 괜찮으세요?\n제가 좀 크게 웃어도 놀라진 마세요.",
-    "audioRef": "characters/6/openings/stage-1.mp3"
+    "audioRef": "api-svc/characters/6/openings/stage-1.mp3"
   }
 }

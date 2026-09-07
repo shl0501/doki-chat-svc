@@ -58,9 +58,9 @@
     "settlementRuleSetVersion": "first-date-settlement-rules-v1",
     "metricCatalogVersion": "first-date-success-metrics-v1"
   },
-  "splitPromptBundleRevision": "han-somin-date-park-r14",
+  "splitPromptBundleRevision": "han-somin-date-park-r13",
   "opening": {
     "text": "기다리는 동안 바람 소리가 꽤 좋았어요.\n성우 씨는 이런 날씨 괜찮으세요?",
-    "audioRef": "characters/6/openings/stage-2.mp3"
+    "audioRef": "api-svc/characters/6/openings/stage-2.mp3"
   }
 }
