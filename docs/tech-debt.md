@@ -65,8 +65,8 @@ turn 0 오프닝 이관) 뒤의 잔재다. 항목마다 근거 경로를 적었�
 | 대상 | 수정 | 상태 |
 |---|---|---|
 | `apps/poc-web/tsconfig.app.json:26-30` | 주석 + `exclude` 삭제. vitest ^4.1.10 이 devDependency 에 있고 `test` 스크립트가 있다. 세 테스트 파일 모두 `from 'vitest'` 명시 import 라 `types` 추가 불필요 | 미착수 |
-| `CLAUDE.md:916-918` (§9-19) | "poc-web 에 테스트 러너가 없다" → vitest 있음, `npm test` 가 돈다, CI 배선은 아직(별도 작업) | 미착수 |
-| `CLAUDE.md:392` | `migrations/versions/0001_chat_schema.py` → `0001_initial_schema.py` | 미착수 |
+| `CLAUDE.md:916-918` (§9-19) | "poc-web 에 테스트 러너가 없다" → vitest 있음, `npm test` 가 돈다, CI 배선은 아직(별도 작업) | 완료(2026-09-07 CLAUDE.md 현행화, 미커밋) |
+| `CLAUDE.md:392` | `migrations/versions/0001_chat_schema.py` → `0001_initial_schema.py` | 완료(2026-09-07 CLAUDE.md 현행화, 미커밋) |
 | `README.md:540-542` | 현행 pin 기준: `first-meeting-cafe-han-musical-v8.json` 을 고치지 말고 `…-v9` 를 만든 뒤 새 `han-seoyun-quest-v11` 이 pin (현재 `han-seoyun-quest-v10.json:14` 가 v8 pin) | 미착수 |
 | `tests/conftest.py:132-134` | "until 0005 moves them" — 0005 는 없다. 사실만 남긴다 | 미착수 |
 | `tests/test_poc_chapter_catalog.py:4` | `tests/test_content_runtime_definitions.py` 참조 삭제(파일 없음) | 미착수 |
