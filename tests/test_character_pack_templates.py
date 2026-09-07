@@ -43,13 +43,13 @@ def test_pack_template_contains_no_copied_shared_definitions() -> None:
 
 
 def test_generation_contract_card_preserves_live_authoring_guardrails() -> None:
-    card = (TEMPLATE_ROOT / "generation-contract-card-template.md").read_text(
-        encoding="utf-8"
-    )
+    card = (TEMPLATE_ROOT / "generation-contract-card-template.md").read_text(encoding="utf-8")
 
     required_rules = (
-        "1~3문장",
-        "500자",
+        "1~2문장",
+        "설명이 필요하면 3문장",
+        "4문장",
+        "400자",
         "하한을 채우지 않는다",
         "관계 단계가 올랐다는 이유만으로",
         "다음 데이트를 먼저 제안하거나 확정하지 않는다",
@@ -67,15 +67,9 @@ def test_persona_and_profiles_carry_generation_contract_hints() -> None:
         path.read_text(encoding="utf-8")
         for path in (
             TEMPLATE_ROOT / "personas" / "authoring-template-r1.json",
-            TEMPLATE_ROOT
-            / "relationship-profiles"
-            / "authoring-template-chapter-1-r1.json",
-            TEMPLATE_ROOT
-            / "relationship-profiles"
-            / "authoring-template-chapter-2-r1.json",
-            TEMPLATE_ROOT
-            / "relationship-profiles"
-            / "authoring-template-chapter-3-r1.json",
+            TEMPLATE_ROOT / "relationship-profiles" / "authoring-template-chapter-1-r1.json",
+            TEMPLATE_ROOT / "relationship-profiles" / "authoring-template-chapter-2-r1.json",
+            TEMPLATE_ROOT / "relationship-profiles" / "authoring-template-chapter-3-r1.json",
         )
     )
 

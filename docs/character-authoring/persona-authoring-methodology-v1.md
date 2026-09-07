@@ -2,6 +2,13 @@
 
 ## 문서 상태
 
+현재 RP 저작·검증에는 [캐릭터 RP 프롬프트 저작 실무](roleplay-prompt-authoring-practice.md)를 함께 적용한다.
+2026-09-07의 후속 실험으로 역할 유지, 성격별 모욕 대응, 구어 발화와 길이, 예시·프리필의 검증 기준을 보완했다.
+이 문서의 과거 실행 기록은 당시 관측이며, 현재 frame이나 정산 경로가 같다는 뜻은 아니다.
+신규 저작의 실제 progression/FREE_CHAT 편성과 backoffice 발행 절차는
+[온보딩 런북](../runbooks/agent-character-onboarding.md)을 따른다. 아래의 3-stage 제작 사례를
+모든 캐릭터의 고정 챕터 수나 FREE_CHAT-only 편성의 필수 여정으로 적용하지 않는다.
+
 이 문서는 `PersonaSpecV5` 기반의 현대 현실 캐릭터를 여러 명 제작하면서 실제로 사용한 절차를 재사용 가능한 저작 방법론으로 정리한 것이다. 초기 세 차수의 40개 fixed persona·120개 stage relationship profile에서 방법을 세운 뒤, 여성 100명·실제 runtime contract profile 300개 포트폴리오까지 확장하며 수행한 reference audit·중복 감사·semantic red-team·validator 결과를 바탕으로 작성했다.
 
 이 방법론은 다음 목적에 맞는다.
@@ -225,8 +232,8 @@ profile에 넣지 않는다.
 - 장소, 사건, 데이트 내용, 대사, gate, terminal outcome
 - taxonomy, archetype, attachment type, 진단 label
 
-이 프로젝트의 authoring slot은 다음처럼 해석한다. 모든 캐릭터 팩이 같은
-세 단계다. 장소·활동만 캐릭터 것이다.
+이 방법론에서 사용한 기존 3-stage 기본 템플릿의 authoring slot은 다음처럼 해석한다.
+현행 신규 팩 전체의 고정 편성이 아니며, 실제 챕터 수와 stage는 platform UID 원장을 따른다.
 
 | authoring slot | 제품 이름 | stage | 의미 |
 |---|---|---|---|
@@ -250,8 +257,8 @@ profile에 넣지 않는다.
 
 ### 3.5 writer 프롬프트에 루프가 붙는 방식
 
-페르소나 `relationshipBehavior.loops`는 창고다. 고정 페르소나 블록
-(`[FIXED_PERSONA_R5]`)에는 루프가 **들어가지 않는다.** 직업·canon·need/fear·
+페르소나 `relationshipBehavior.loops`는 루프 카탈로그다. 고정 페르소나 블록
+(과거 `[FIXED_PERSONA_R5]`, 현재 후보 frame의 `[ACTOR]`)에는 루프가 **들어가지 않는다.** 직업·canon·need/fear·
 자기서사·말투·일상만 간다.
 
 챕터 프로필의 `enabledLoopRefs`가 고른 루프만 `[ENABLED_BEHAVIOR_LOOPS]`에
@@ -266,8 +273,10 @@ profile에 넣지 않는다.
 챕터 프로필을 쓸 때: `enabledLoopRefs`는 이번 장 대사에 넣을 루프다.
 “활성화”는 플래그가 아니라 프롬프트 삽입이다.
 
-삽입된 루프를 프레임이 실행하는 결정 순서는 다음과 같다. 캐릭터 전용 단어 없이
-loop 필드만 사용하며, 현행 revision은 `data/prompt_frames/split-frame-r5-v7.json`이다.
+삽입된 루프를 프레임이 실행하도록 설계한 결정 순서는 다음과 같다. 캐릭터 전용 단어 없이
+loop 필드만 사용하며, 당시 검증 revision은 `data/prompt_frames/split-frame-r5-v7.json`이다.
+현재 저작에서는 선택한 frame의 실제 렌더 결과를 확인한다. loop가 포함되었다고 매 턴 결함을 표현할
+필요는 없으며, 저작 과정의 인과 설명을 인물의 대사로 출력하게 하지 않는다.
 
 1. `TRANSITION_OVERRIDE`: 현재 발화가 `flipConditions` 또는 `repair`를 만족하면 전환을 우선한다.
 2. `DEFECT_EXECUTION`: 전환이 없고 `trigger`가 성립하면 가장 직접적인 loop 하나의 결함을 관찰 가능하게 표출한다.
@@ -976,29 +985,35 @@ validator는 최소 다음을 검사한다.
 하나를 만들고 1장 → 2장 → 3장을 실제 carryover로 연결한다. 각 챕터는 별도 trace로 남긴다. 생성은
 확률적이므로 단일 PASS만으로 안정성을 확정하지 않으며, 수정한 실패 유형은 문제 시나리오로 반복한다.
 
-summary의 PASS/REVIEW만 보지 않고 생성 원문에서 다음을 확인한다.
+summary의 PASS/REVIEW만 보지 않고 실제 최종 발화에서 다음을 확인한다. 아래 길이 기준은
+2026-09-07의 후속 실험을 반영한 현재 저작 목표다.
 
-- 기본 1~3문장, 권장 180~300자, 공백·줄바꿈 포함 500자 절대 상한
-- 핵심 반응 하나와 구체적인 사실·경험·선택 하나 뒤에 멈추는 정지 규칙
-- 이전 실수·불안·사과·안심 질문을 표현만 바꿔 반복하지 않는지
-- 인용·감탄·혼잣말·자기진술·호칭까지 `speechLevel`을 지키는지
-- 원형 캐릭터 이름이나 이전 직업·설정이 누출되지 않는지
-- 일반 대사에서 캐릭터가 다음 데이트, 상호 호감, 고백 결론을 먼저 확정하지 않는지
+- 대개 1~2문장, 설명이 필요하면 3문장, 꼭 필요한 경우에도 4문장·400자 이하인지 확인한다.
+- 글자 수 하한이나 매 턴 새 사실·경험·질문 할당 없이 필요한 반응에서 멈추는지 확인한다.
+- 이전 실수·불안·사과·안심 질문을 표현만 바꿔 반복하지 않는지 확인한다.
+- 현재 profile과 실제 합의에 맞는 `speechLevel`을 유지하는지 확인한다. 인용 속 타인의 말이나 감탄사만으로 위반을 단정하지 않는다.
+- 고정 오프닝을 포함해 다른 사용자 이름, 원형 이름, 이전 직업·설정이 누출되지 않는지 확인한다.
+- 이력 0에서도 현재 장면의 캐릭터로 답하고, 모욕·일상 불평·정당한 항의를 구분하는지 확인한다.
+- CHAPTER의 사용자 소유 제안·관계 결론을 선점하지 않으며, FREE_CHAT은 해당 profile의 주도권을 지키는지 확인한다.
+- 구어성·개인어·상황 적합성을 길이와 별도로 읽고, 문장 선택 전후의 의미 보존도 확인한다.
 
 수다스러움은 단일 응답의 장문화가 아니라 질문·반응·화제 전환 빈도로 구현한다. 자기비난이나 과잉 사과가
 대표 결함이어도 한 개의 짧은 절로 드러내고, 같은 의미를 여러 문장으로 증폭하지 않는다.
 
 실패는 반드시 분류한다.
 
-1. **생성 계약 위반:** 길이, 말높임, 설정 누출, 금지된 선제 제안.
-2. **정산 증거 부족:** 대사는 정상이나 긍정 의미 턴 수 또는 reason code 다양성이 부족하다.
-3. **선행 챕터 실패:** 앞 장 실패 때문에 뒤 장이 실행되지 않았다. 뒤 장이 검증됐다는 뜻이 아니므로 앞 장을
+1. **생성 계약 위반:** 길이, 말높임, 역할 이탈, 설정 누출, 의미 훼손, 금지된 선제 제안 등을 기록한다.
+2. **발화 품질 미달:** 형식은 맞지만 개인어·구어성·상황 적합성이 부족한 경우를 기록한다.
+3. **정산 증거 부족:** 대사는 정상이나 긍정 의미 턴 수 또는 reason code 다양성이 부족하다.
+4. **선행 챕터 실패:** 앞 장 실패 때문에 뒤 장이 실행되지 않았다. 뒤 장이 검증됐다는 뜻이 아니므로 앞 장을
    재실행하거나 해당 장 전용 harness를 사용한다.
 
 서지안은 수정 전 불안·자기비난 응답이 500자를 반복해 넘었으나 정지 규칙 적용 후 세 장에서 길이 오류가
 재발하지 않았다. 박세라는 성격 원형의 끝까지 반말하는 요소가 초기 변환에서 존댓말·`FLEXIBLE`로 바뀌었고,
 세 profile과 bundle을 `CASUAL_KOREAN`으로 고정한 뒤 전 챕터에서 반말을 유지했다. 이 두 결과를 생성 계약
-카드와 위 기본값의 경험적 근거로 삼는다.
+카드의 초기 경험적 근거로 삼았다. 당시 길이 기준과 단일 여정 결과를 현재 품질 보장으로 사용하지 않는다.
+현재 승격에는 실제 progression이 있는 캐릭터의 반복 여정과 모든 FREE_CHAT 배경 검사를 적용한다.
+FREE_CHAT-only 편성에는 허구의 progression을 만들지 않는다.
 
 ### 16.7 명료성 재구성 절차
 
@@ -1087,11 +1102,19 @@ bundle contract와 `entryPosture`에 같은 대우법을 반복하지 않는다.
 이 순서를 넣은 뒤 공개가 라운지에서 "친구를 잃은 일 → 별일 아니라는 덮기 → 음료 이야기"의 형태로 안정적으로
 나왔다.
 
+이는 해당 공개 상황의 관측이다. 공개·덮기·새 화제를 매 턴 모두 요구하는 형식으로 일반화하지 않는다.
+현재 턴에 필요하지 않은 설명이나 질문은 생략하고, 인물이 실제로 답해야 할 내용을 먼저 남긴다.
+
 #### 16.7.6 대사 계약에 길이 상한을 넣는다
 
-공개와 덮기와 질문을 한 턴에 담는 인물은 스키마 상한 500자를 넘기기 쉽다. 세 bundle의 청자 대우법 항목 바로
-아래에 "1~4문장, 120~250자 목표, 공백·줄바꿈 포함 400자 상한, 이미 말한 철회나 사정을 다시 요약하지 않음"을
-넣는다. 400자로 둔 이유는 모델이 상한을 약간 넘기는 경향이 있어 스키마 상한과 여유를 두기 위해서다.
+공개와 덮기와 질문을 한 턴에 모두 요구하면 장황해질 수 있다. 현재 v27 저작 목표는 대개 1~2문장, 설명이 필요하면 3문장,
+꼭 필요한 경우에도 4문장·400자 이하다. 이전의 120~250자 목표는 분량 채우기를 유도할 수 있어 신규 저작에 사용하지 않는다.
+공통 발화 규범은 frame에 두고 기존 bundle의 지침과 충돌하지 않도록 정렬한다.
+
+프롬프트의 상한만으로 길이를 보장하지 않는다. 과거 `speechEdit` 실험은 원문 문장을 골라 길이를 줄였지만
+추가 호출과 지연이 있었다. 후속 서빙 경로는 별도로 확인하며, 이 실험을 신규 저작의 필수 실행 방식으로 삼지
+않는다. 짧은 말에도 개인어·책임 인정·호감·조건이 남는지는 직접 읽는다.
+자세한 동작과 한계는 [실무 지침의 발화 예산](roleplay-prompt-authoring-practice.md#6-짧은-구어-발화는-내용-선택과-정지-기준으로-만든다)을 따른다.
 
 #### 16.7.7 정산 실패는 판정 덤프로 분리한다
 
@@ -1346,14 +1369,14 @@ candidate set은 다음을 모두 만족할 때 완료다.
 ### 라이브 게이트
 
 - [ ] 대표 루프의 BASELINE·DEFECT·BOUNDARY_FLIP 축이 overlay 라이브 실행에서 통과했다.
-- [ ] terminal act가 고정 예문 없이 문맥별 표현 선택으로 결과를 확정했다.
+- [ ] 실제 실행 경로의 정산 계약을 확인했다. 현행 `/finalize`에는 별도 캐릭터 수락 대사를 요구하지 않았다.
 - [ ] 기계 계약(1차 통과율·repair·오류·speech level·설정 누출)을 리포트에 남겼다.
 - [ ] 1회 실행 표본이면 그 한계를 리포트에 명시했다.
 - [ ] 생성 계약 카드의 말높임·길이·initiative 불변값을 persona/profile/bundle에 옮겼다.
 - [ ] 캐릭터별 Langfuse session에서 1장→2장→3장 carryover를 실행하고 각 챕터 trace를 검토했다.
-- [ ] 실제 대사가 1~3문장, 500자 이하이며 인용·감탄·혼잣말·호칭까지 말높임을 지켰다.
-- [ ] 일반 대사에서 캐릭터가 다음 데이트나 terminal 관계 결론을 먼저 확정하지 않았다.
-- [ ] 실패를 생성 계약 위반·정산 증거 부족·선행 챕터 실패로 분리해 기록했다.
+- [ ] 일반 발화는 대개 1~2문장, 설명이 필요하면 3문장, 꼭 필요한 경우에도 4문장·400자 이하이며 현재 profile의 말높임을 지켰다.
+- [ ] 현재 CHAPTER/FREE_CHAT의 주도권 범위를 지켰고, 이력 0·압력 반응·구어성·재진입 기억을 검토했다.
+- [ ] 실패를 생성 계약 위반·발화 품질 미달·정산 증거 부족·선행 챕터 실패로 분리해 기록했다.
 - [ ] 정산 증거 부족이면 턴별 판정 덤프로 reasonCode 분포를 확인하고, 엔진 규칙 대신 챕터 판정 분류표로 해결했다.
 - [ ] 개인어는 persona `expression.voice`에, 청자 대우법은 각 profile `addresseeStance`와 `speechLevel`에 두었다.
 - [ ] 각 profile의 첫 entryPosture가 장면 상태값이고 chapter asset의 `sceneFacts`와 일치한다.
@@ -1385,10 +1408,8 @@ candidate PASS와 runtime 교체 PASS는 다르다. 실제 교체는 다음 조�
 
 ## 22. 근거가 된 로컬 산출물
 
-- [Modern Cast 10 — reference audit](modern-cast-10-v1/reference-audit.md)
-- [Modern Cast 10 — roster와 대비 매트릭스](modern-cast-10-v1/roster-and-contrast-matrix.md)
-- [Modern Cast 10 — authoring notes](modern-cast-10-v1/authoring-notes.md)
-- [Modern Cast 10 — self-audit](modern-cast-10-v1/self-audit.md)
+- 초기 `modern-cast-10-v1`의 `reference-audit.md`, `roster-and-contrast-matrix.md`, `authoring-notes.md`,
+  `self-audit.md`는 현재 체크아웃에 없다. 이 네 기록을 현재 검증 가능한 근거로 제시하지 않는다.
 - [Modern Women 10 — reference and duplication audit](modern-women-10-v1/reference-and-duplication-audit.md)
 - [Modern Women 10 — design brief](modern-women-10-v1/design-brief.md)
 - [Modern Women 10 — self-audit](modern-women-10-v1/self-audit.md)
