@@ -25,7 +25,7 @@ ACTIVE_CHARACTER_UID = UUID("c6fca6ba-406f-4ec2-a3dd-9677f7215dfe")
 ACTIVE_CH1_UID = UUID("74d2ca6b-83b0-4cc4-94c2-5d61e0962166")
 ACTIVE_QUEST_REVISION = active_quest_revision(ACTIVE_CHARACTER_UID)
 ACTIVE_PERSONA_REVISION = active_persona_revision(ACTIVE_CHARACTER_UID)
-ACTIVE_BUNDLE_REVISION = "lee-seoyeon-first-meeting-cafe-r14"
+ACTIVE_BUNDLE_REVISION = "lee-seoyeon-first-meeting-cafe-r15"
 
 
 def _compile(data_dir: Path):

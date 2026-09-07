@@ -14,6 +14,7 @@ import hashlib
 import json
 import sys
 import time
+from collections.abc import Mapping
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
@@ -32,6 +33,7 @@ from relationship_quest_chat.domain.chapter_output_contracts import CharacterDia
 from relationship_quest_chat.domain.content.resolvers import (
     quest_for_character_uid,
     resolve_persona_v5,
+    resolve_quest,
     resolve_quest_chapter,
     resolve_relationship_profile,
 )
@@ -411,6 +413,7 @@ def compile_cases(
     cases: tuple[EvaluationCase, ...],
     *,
     generated_outputs: dict[str, str] | None = None,
+    quest_revisions: Mapping[str, str] | None = None,
 ) -> tuple[CompiledEvaluationCase, ...]:
     source = FileContentSource(data_dir)
     model_registry = LocalModelConfigRegistry(data_dir / "models")
@@ -418,7 +421,20 @@ def compile_cases(
     for case in cases:
         character_uid = UUID(case.character_uid)
         chapter_uid = UUID(case.chapter_uid)
-        quest = quest_for_character_uid(source, character_uid)
+        if quest_revisions is None:
+            quest = quest_for_character_uid(source, character_uid)
+        else:
+            try:
+                quest_revision = quest_revisions[case.character_slug]
+            except KeyError as exc:
+                raise ValueError(
+                    f"case {case.case_id} has no selected quest revision"
+                ) from exc
+            quest = resolve_quest(source, quest_revision)
+            if quest.character_uid != character_uid:
+                raise ValueError(
+                    f"case {case.case_id} character UID differs from selected quest"
+                )
         if quest.character_slug != case.character_slug:
             raise ValueError(
                 f"case {case.case_id} character slug differs from selected active quest"

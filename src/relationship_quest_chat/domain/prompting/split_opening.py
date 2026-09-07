@@ -89,7 +89,11 @@ def compile_opening_prompt(
                     opening_turn_block(frame=frame, bundle=bundle, persona=persona),
                 ),
             ),
-            *actor_dialogue_evidence_messages(context=context, history=()),
+            *actor_dialogue_evidence_messages(
+                context=context,
+                history=(),
+                archive_reference_template=frame.context.archived_dialogue_reference,
+            ),
             ChatMessage(ChatRole.USER, "[WRITE_SESSION_OPENING]"),
         )
     else:

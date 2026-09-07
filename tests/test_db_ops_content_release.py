@@ -95,7 +95,7 @@ def test_pack_validate_needs_no_database_and_prints_bounded_closure(monkeypatch,
     payload = json.loads(capsys.readouterr().out)
     assert payload["schemaVersion"] == "character-pack-closure-v1"
     assert payload["characterUid"] == "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe"
-    assert payload["promptFrameRevision"] == "split-frame-r5-v27"
+    assert payload["promptFrameRevision"] == "split-frame-r5-v28"
     assert "personaId" not in json.dumps(payload, ensure_ascii=False)
 
 

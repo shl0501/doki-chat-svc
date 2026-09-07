@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 from pathlib import Path
 
@@ -22,6 +23,7 @@ from relationship_quest_chat.domain.content.resolvers import (
     resolve_relationship_profile,
 )
 from relationship_quest_chat.domain.prompting.frame import parse_prompt_frame
+from relationship_quest_chat.domain.prompting.models import ChatRole
 from relationship_quest_chat.domain.prompting.modular_frames import resolve_character_context
 from relationship_quest_chat.domain.prompting.split import (
     DialoguePromptInput,
@@ -98,7 +100,19 @@ def test_free_chat_dialogue_uses_bundle_turn_block_and_selected_background() -> 
     assert "[CURRENT_CHARACTER_VOICE: 박세라]" in text
     assert "클럽" in text
     assert "라운지에서 화면 너머로" not in text
-    assert text.count(f"[ARCHIVED_DIALOGUE_START: {PARK_SERA_VIDEO_CALL_UID}]") == 1
+    references = tuple(
+        message
+        for message in compiled.messages
+        if message.content.startswith("[ARCHIVED_DIALOGUE_REFERENCE]\n")
+    )
+    archive_payloads = tuple(
+        json.loads(message.content[message.content.index("{") : message.content.rindex("}") + 1])
+        for message in references
+    )
+    assert all(message.role is ChatRole.USER for message in references)
+    assert sum(
+        payload["chapterUid"] == str(PARK_SERA_VIDEO_CALL_UID) for payload in archive_payloads
+    ) == 1
     assert "relationship_stage_at_start=DATING" in text
     assert text.index("[FREE_CHAT_TURN]") < text.index("[CURRENT_RESPONSE_PRIORITY]")
     assert text.index("[CURRENT_RESPONSE_PRIORITY]") < text.index("[ACTIVE_SPEECH_LEVEL:")

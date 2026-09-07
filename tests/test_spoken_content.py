@@ -30,7 +30,7 @@ def test_all_twenty_active_chapters_use_single_call_speech_act_contract() -> Non
         for binding in quest.chapters
     ]
     assert len(chapters) == 20
-    assert {c.prompt_bundle.effective_frame_revision for c in chapters} == {"split-frame-r5-v27"}
+    assert {c.prompt_bundle.effective_frame_revision for c in chapters} == {"split-frame-r5-v28"}
     assert all(c.prompt_frame.writer.speech_edit_policy is None for c in chapters)
     for chapter in chapters:
         assert "대개 짧은 1~2문장" in chapter.prompt_bundle.dialogue.contract
