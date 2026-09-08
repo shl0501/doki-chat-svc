@@ -459,6 +459,16 @@ generation_jobs = sa.Table(
         "job_id",
         postgresql_where=sa.text("execution_mode = 'worker'"),
     ),
+    sa.Index(
+        "idx_inline_generation_expired_lease",
+        "lease_expires_at",
+        "job_id",
+        postgresql_where=sa.text(
+            "execution_mode='inline' AND status IN "
+            "('GENERATING_TEXT','TEXT_COMMITTED','PREPARING_TURN_OUTPUT') "
+            "AND lease_expires_at IS NOT NULL"
+        ),
+    ),
 )
 
 presentation_jobs = sa.Table(
@@ -600,5 +610,62 @@ terminal_delivery_jobs = sa.Table(
         "created_at",
         "event_id",
         postgresql_where=sa.text("status IN ('PENDING','RUNNING','FAILED')"),
+    ),
+)
+
+# Admission accounting includes generation reservations and unprojected assessments.
+assessment_admission_policy = sa.Table(
+    "assessment_admission_policy",
+    metadata,
+    sa.Column("id", sa.Integer, primary_key=True),
+    sa.Column("mode", sa.Text, nullable=False, server_default="shadow"),
+    sa.Column("global_limit", sa.Integer, nullable=False, server_default="200"),
+    sa.Column("member_limit", sa.Integer, nullable=False, server_default="10"),
+    sa.Column("enforce_members", JSONB, nullable=False, server_default=sa.text("'[]'::jsonb")),
+    sa.Column("version", sa.Integer, nullable=False, server_default="0"),
+    sa.Column("shadow_rejected", sa.BigInteger, nullable=False, server_default="0"),
+    sa.CheckConstraint("id=1"),
+    sa.CheckConstraint("mode IN ('off','shadow','enforce')"),
+    sa.CheckConstraint("global_limit>0"),
+    sa.CheckConstraint("member_limit>0 AND member_limit<=global_limit"),
+    sa.CheckConstraint("jsonb_typeof(enforce_members)='array'"),
+    sa.CheckConstraint("mode<>'enforce' OR jsonb_array_length(enforce_members)>0"),
+)
+assessment_admission_policy_audit = sa.Table(
+    "assessment_admission_policy_audit",
+    metadata,
+    sa.Column("version", sa.Integer, primary_key=True),
+    sa.Column("actor", sa.Text, nullable=False),
+    sa.Column("reason", sa.Text, nullable=False),
+    sa.Column("policy", JSONB, nullable=False),
+    _created_at(),
+)
+assessment_admission_credits = sa.Table(
+    "assessment_admission_credits",
+    metadata,
+    sa.Column(
+        "run_id",
+        sa.Text,
+        sa.ForeignKey("runtime.chapter_runs.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    sa.Column("turn_no", sa.Integer, primary_key=True),
+    sa.Column("user_id", sa.Text, nullable=False),
+    sa.Column("reservation_id", sa.Text, nullable=False),
+    sa.Column("generation_job_id", sa.Text),
+    sa.Column("generation_attempt", sa.Integer),
+    sa.Column("state", sa.Text, nullable=False),
+    sa.Column("release_reason", sa.Text),
+    _created_at(),
+    sa.Column(
+        "updated_at",
+        sa.TIMESTAMP(timezone=True),
+        nullable=False,
+        server_default=sa.text("clock_timestamp()"),
+    ),
+    sa.CheckConstraint("turn_no>0"),
+    sa.CheckConstraint("state IN ('RESERVED','ASSESSMENT','RELEASED')"),
+    sa.Index(
+        "idx_admission_active_member", "user_id", postgresql_where=sa.text("state <> 'RELEASED'")
     ),
 )

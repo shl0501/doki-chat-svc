@@ -42,7 +42,7 @@ from relationship_quest_chat.adapters.storage.chapter_serde import (
     turn_assessment_from_payload,
     turn_assessment_to_payload,
 )
-from relationship_quest_chat.adapters.storage.postgres import schema
+from relationship_quest_chat.adapters.storage.postgres import admission, schema
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
 from relationship_quest_chat.domain.chapter.snapshot import ChapterSnapshot
 from relationship_quest_chat.domain.content.aggregates import AggregateVersionRef
@@ -791,6 +791,7 @@ class PostgresChapterRunRepository:
                 None if event is None else self._turn_output_event(event),
             )
 
+    @admission.map_admission_error
     def start_generation_attempt(
         self,
         run_id: str,
@@ -944,6 +945,16 @@ class PostgresChapterRunRepository:
                 raise UnknownRun(f"unknown run: {run_id}")
             if run["status"] != ChapterStatus.ACTIVE.value:
                 raise TurnSuperseded("generation run is no longer active")
+            # Do not wait on a conflicting existing job after acquiring run/policy:
+            # that job's owner may itself be waiting for this run lock.
+            active = conn.execute(
+                sa.select(jobs.c.job_id).where(
+                    jobs.c.run_id == run_id,
+                    jobs.c.status.in_([status.value for status in _ACTIVE_GENERATION_STATUSES]),
+                ).limit(1)
+            ).first()
+            if active is not None:
+                raise GenerationInProgress(f"generation already active for run: {run_id}")
             self._require_assessment_capacity(conn, run_id)
             job_id = f"gen_{uuid4().hex}"
             row = (
@@ -1715,6 +1726,20 @@ class PostgresChapterRunRepository:
                 )
             return self._turn_output_event(event)
 
+    def configure_assessment_admission(self, policy, *, actor, reason, expected_version):
+        return admission.configure(
+            self._engine, policy, actor=actor, reason=reason, expected_version=expected_version
+        )
+
+
+    def assessment_admission_snapshot(self):
+        return admission.snapshot(self._engine)
+
+
+    def assessment_admission_replaces_legacy(self, run_id):
+        with self._engine.connect() as conn:
+            return admission.replaces_legacy(conn, run_id)
+
     def pending_assessment_count(self, run_id: str) -> int:
         with self._engine.begin() as conn:
             return int(
@@ -1736,6 +1761,11 @@ class PostgresChapterRunRepository:
 
     @staticmethod
     def _require_assessment_capacity(conn: sa.Connection, run_id: str) -> None:
+        # The caller already holds this run. Keep one policy version through the
+        # legacy decision and trigger reservation; an operator CAS cannot split them.
+        conn.execute(sa.text("SELECT runtime.lock_assessment_admission_policy(true)"))
+        if admission.replaces_legacy(conn, run_id):
+            return
         depth = conn.execute(
             sa.select(sa.func.count())
             .select_from(

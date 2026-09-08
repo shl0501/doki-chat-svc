@@ -702,6 +702,13 @@ def internal_operations() -> dict[str, object]:
         "generation": _serialize_queue_snapshot(snapshot.generation),
         "assessment": _serialize_queue_snapshot(snapshot.assessment),
         "assessmentBacklogDepth": snapshot.assessment_backlog_depth,
+        "assessmentAdmission": {
+            "mode": snapshot.assessment_admission_mode,
+            "reserved": snapshot.assessment_reserved_credits,
+            "unprojected": snapshot.assessment_unprojected_credits,
+            "oldestSeconds": snapshot.assessment_oldest_credit_seconds,
+            "shadowRejected": snapshot.assessment_shadow_rejections,
+        },
         "generationModes": {
             "worker": snapshot.generation_worker,
             "inline": snapshot.generation_inline,

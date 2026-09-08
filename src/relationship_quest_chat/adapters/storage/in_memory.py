@@ -57,6 +57,7 @@ from relationship_quest_chat.domain.turn_output import (
 from relationship_quest_chat.ports.chapter_run_repository import (
     MAX_PENDING_ASSESSMENTS,
     AssessmentBacklog,
+    AssessmentCapacityExceeded,
     AssessmentJob,
     AssessmentProjectionOutcome,
     AssessmentProjector,
@@ -306,6 +307,12 @@ class InMemoryChapterRunRepository:
         *,
         content_source: ContentDefinitionSource | None = None,
     ) -> None:
+        from relationship_quest_chat.ports.chapter_run_repository import AdmissionPolicy
+
+        self._admission_policy = AdmissionPolicy()
+        self._admission_version = 0
+        self._admission_audit = []
+        self._admission_shadow_rejections = 0
         self._clock = clock
         self._content_source = content_source
         self._lock = RLock()
@@ -704,8 +711,7 @@ class InMemoryChapterRunRepository:
                     )
                 if run.status != ChapterStatus.ACTIVE.value:
                     raise TurnSuperseded("generation run is no longer active")
-                if self.pending_assessment_count(run_id) >= MAX_PENDING_ASSESSMENTS:
-                    raise AssessmentBacklog("assessment backlog is full")
+                self._require_assessment_admission_locked(run_id)
                 if job.turn_no != int(run.run_fields["current_turn_no"]) + 1:
                     raise TurnSuperseded("generation turn was superseded")
                 job.attempts += 1
@@ -744,8 +750,7 @@ class InMemoryChapterRunRepository:
                 for job in self._generation_jobs.values()
             ):
                 raise GenerationInProgress(f"generation already active for run: {run_id}")
-            if self.pending_assessment_count(run_id) >= MAX_PENDING_ASSESSMENTS:
-                raise AssessmentBacklog("assessment backlog is full")
+            self._require_assessment_admission_locked(run_id)
             self._generation_seq += 1
             job = _GenerationJob(
                 job_id=f"gen_{uuid4().hex}",
@@ -1293,6 +1298,77 @@ class InMemoryChapterRunRepository:
             if event.payload.get("attempt") != claim_attempt:
                 return None
             return event
+
+    def configure_assessment_admission(self, policy, *, actor, reason, expected_version):
+        from relationship_quest_chat.ports.chapter_run_repository import validate_audit
+
+        validate_audit(actor, reason)
+        with self._lock:
+            if expected_version != self._admission_version:
+                raise ValueError("admission policy version changed")
+            self._admission_policy = policy
+            self._admission_version += 1
+            self._admission_audit.append((self._admission_version, actor, reason, policy))
+            return self._admission_version
+
+
+    def _assessment_credits_locked(self):
+        credits = {}
+        for (run_id, turn_no), _job in self._jobs.items():
+            run = self._runs[run_id]
+            if (
+                run.assessor_version is not None
+                and run.status != "ABANDONED"
+                and turn_no > run.run_fields["assessed_through_turn"]
+            ):
+                credits[run_id, turn_no] = run.user_id
+        for job in self._generation_jobs.values():
+            run = self._runs[job.run_id]
+            if (
+                run.assessor_version is not None
+                and run.status != "ABANDONED"
+                and job.turn_no > run.run_fields["assessed_through_turn"]
+                and job.status in _ACTIVE_GENERATION_STATUSES
+            ):
+                credits[job.run_id, job.turn_no] = run.user_id
+        return credits
+
+
+    def assessment_admission_snapshot(self):
+        with self._lock:
+            credits = self._assessment_credits_locked()
+            return {
+                "outstanding": len(credits),
+                "mode": self._admission_policy.mode,
+                "version": self._admission_version,
+                "shadowRejected": self._admission_shadow_rejections,
+            }
+
+
+    def assessment_admission_replaces_legacy(self, run_id):
+        with self._lock:
+            return self._admission_policy.replaces_legacy(self._require_run(run_id).user_id)
+
+
+    def _require_assessment_admission_locked(self, run_id):
+        run = self._require_run(run_id)
+        if run.assessor_version is None:
+            return
+        policy = self._admission_policy
+        if (
+            not policy.replaces_legacy(run.user_id)
+            and self.pending_assessment_count(run_id) >= MAX_PENDING_ASSESSMENTS
+        ):
+            raise AssessmentBacklog("assessment backlog is full")
+        credits = self._assessment_credits_locked()
+        rejected = (
+            len(credits) >= policy.global_limit
+            or sum(member == run.user_id for member in credits.values()) >= policy.member_limit
+        )
+        if rejected and policy.mode == "enforce":
+            raise AssessmentCapacityExceeded("assessment capacity is full")
+        if rejected and policy.mode == "shadow":
+            self._admission_shadow_rejections += 1
 
     def pending_assessment_count(self, run_id: str) -> int:
         with self._lock:

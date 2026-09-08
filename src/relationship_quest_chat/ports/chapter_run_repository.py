@@ -11,7 +11,7 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Protocol
+from typing import Literal, Protocol
 from uuid import UUID
 
 from relationship_quest_chat.domain.assessment.models import (
@@ -30,6 +30,39 @@ from relationship_quest_chat.domain.turn_output import (
     TextSegment,
     TurnOutputEvent,
 )
+
+
+@dataclass(frozen=True, slots=True)
+class AdmissionPolicy:
+    # These are a shadow validation profile, not a provider or production quota.
+    mode: Literal["off", "shadow", "enforce"] = "shadow"
+    global_limit: int = 200
+    member_limit: int = 10
+    enforce_members: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if self.mode not in {"off", "shadow", "enforce"}:
+            raise ValueError("invalid admission mode")
+        if (
+            type(self.global_limit) is not int
+            or type(self.member_limit) is not int
+            or not 1 <= self.member_limit <= self.global_limit
+        ):
+            raise ValueError("admission limits must satisfy 1 <= member <= global")
+        if len(set(self.enforce_members)) != len(self.enforce_members) or any(
+            not x or len(x) > 128 for x in self.enforce_members
+        ):
+            raise ValueError("cohort members must be unique nonempty identifiers")
+        if self.mode == "enforce" and not self.enforce_members:
+            raise ValueError("enforcement requires an explicit cohort")
+
+    def replaces_legacy(self, member: str) -> bool:
+        return self.mode == "enforce" and member in self.enforce_members
+
+
+def validate_audit(actor: str, reason: str) -> None:
+    if not actor.strip() or len(actor) > 128 or not reason.strip() or len(reason) > 512:
+        raise ValueError("actor and reason are required and must be bounded")
 
 
 class ChapterRepositoryError(RuntimeError):
@@ -62,6 +95,12 @@ class OpenRunExists(ChapterRepositoryError):
 
 class GenerationInProgress(ChapterRepositoryError):
     """A different client message already has active generation work for this run."""
+
+    retry_after_seconds = 1
+
+
+class AssessmentCapacityExceeded(ChapterRepositoryError):
+    """New assessed work exceeds the durable fleet/member budget."""
 
     retry_after_seconds = 1
 
@@ -386,6 +425,10 @@ class ChapterRunRepository(Protocol):
     def generation_terminal_event(
         self, job_id: str, *, claim_attempt: int
     ) -> TurnOutputEvent | None: ...
+    def assessment_admission_replaces_legacy(self, run_id: str) -> bool:
+        """Whether the durable policy replaces run3 for this explicit cohort."""
+        ...
+
     def pending_assessment_count(self, run_id: str) -> int: ...
     def claim_generation_jobs(
         self, *, batch: int, lease_seconds: float

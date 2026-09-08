@@ -292,6 +292,13 @@ def test_internal_operations_uses_only_internal_token_authentication(monkeypatch
             "oldestPendingSeconds": None,
         },
         "assessmentBacklogDepth": 0,
+        "assessmentAdmission": {
+            "mode": "shadow",
+            "reserved": 0,
+            "unprojected": 0,
+            "oldestSeconds": None,
+            "shadowRejected": 0,
+        },
         "generationModes": {"worker": 0, "inline": 0, "retryableFailed": 0},
         "inlineAdmission": {"active": 0, "waiting": 0, "rejections": 0},
         "draftStreaming": {
@@ -726,7 +733,7 @@ def test_chapter_uid_session_path_rejects_noncanonical_uuid_text(
 @pytest.mark.parametrize(
     ("field", "malformed"),
     (
-        *(('characterUid', value) for value in NON_CANONICAL_CHARACTER_TEXTS),
+        *(("characterUid", value) for value in NON_CANONICAL_CHARACTER_TEXTS),
         *(("chapterUid", value) for value in NON_CANONICAL_CHAPTER_TEXTS),
         ("characterUid", 226854911280625642308916404954512140970),
         ("chapterUid", 249540402408688206539808045449963355067),

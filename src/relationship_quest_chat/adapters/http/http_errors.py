@@ -45,6 +45,7 @@ from relationship_quest_chat.application.errors import (
     TurnSuperseded,
 )
 from relationship_quest_chat.ports.chapter_run_repository import (
+    AssessmentCapacityExceeded,
     ConcurrentRunUpdate,
     GenerationInProgress,
 )
@@ -235,6 +236,10 @@ HTTP_EXCEPTION_TABLE: tuple[tuple[type[BaseException], HttpMapping], ...] = (
                 extras=lambda request, _exc: _run_extras(request),
             ),
         ),
+    ),
+    (
+        AssessmentCapacityExceeded,
+        HttpMapping(503, _static("ASSESSMENT_CAPACITY_EXCEEDED", retryable=True)),
     ),
     (
         AssessmentBacklog,

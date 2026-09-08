@@ -182,7 +182,10 @@ class InlineGenerationService:
         if existing is not None and existing.status.value != "FAILED":
             raise GenerationInProgress(f"generation already active for run: {run_id}")
         depth = await self._calls.run(self._repository.pending_assessment_count, run_id)
-        if depth >= MAX_PENDING_ASSESSMENTS:
+        replaces_legacy = await self._calls.run(
+            self._repository.assessment_admission_replaces_legacy, run_id
+        )
+        if depth >= MAX_PENDING_ASSESSMENTS and not replaces_legacy:
             emit_operational_event(LOGGER, "assessment.backlog_rejected", depth=depth)
             raise AssessmentBacklog("assessment backlog is full")
         lease = await self._capacity.acquire()
