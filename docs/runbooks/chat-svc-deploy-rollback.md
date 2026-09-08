@@ -7,7 +7,7 @@ migrate)은 항상 같은 image digest를 쓴다. Admin authoring은
 backoffice의 별도 deployment와 credential boundary다.
 
 이 통합의 최종 owner head는 platform api-svc `058_file_store_service_prefix`와 chat-svc
-`0010_generation_terminal_index`다. authoring workspace tables는 앞선 authoring migration에서
+`0012_assessment_recovery`다. authoring workspace tables는 앞선 authoring migration에서
 추가됐으며 C2 `0009_assessment_projection`이 만든 것이 아니다. backoffice는 chat schema consumer/writer이지 migration
 owner가 아니다. 배포 직전에 각 live schema head와 authoring schema의 미배포 전제를 확인하고,
 다르면 중단한다.
@@ -16,7 +16,7 @@ additive in-place upgrade이며 기존 authoring/runtime 데이터를 보존한�
 `voice_set`을 `voice_id`로 한 번에 바꾸므로 migrate와 serve 사이에 옛 태스크가 일시적으로
 5xx를 반환할 수 있다. 이 허용은 production 이전 dev 전환에만 적용한다. reset 절은 baseline
 이전 legacy migration DB 또는 명시된 canary 절차에만 적용한다.
-`0010_generation_terminal_index`도 기존 행을 바꾸지 않는 additive migration이다. terminal
+`0012_assessment_recovery`도 기존 행을 바꾸지 않는 additive migration이다. terminal
 status(`output_ready`, `failed`)에 한정한 `(job_id, event_id DESC)` index를 만들며 payload cast는
 없다. 일반 transactional `CREATE INDEX`이므로 적용 중 generation-event write를 잠시 막을 수
 있다. 큰 테이블은 이 시간을 포함한 maintenance window를 잡는다. application rollback은 이
@@ -89,7 +89,7 @@ downgrade는 retired opening column을
    `RQC_INLINE_GENERATION_MAX_IN_FLIGHT`, `RQC_INLINE_GENERATION_MAX_WAITERS`,
    `RQC_INLINE_DB_MAX_CONCURRENCY`, `draftStreaming.listenerReady`,
    `draftStreaming.notificationQueueUsage`를 기록한다.
-   이 릴리스의 baseline은 `0001_initial_schema`, 목표 head는 `0010_generation_terminal_index`다.
+   이 릴리스의 baseline은 `0001_initial_schema`, 목표 head는 `0012_assessment_recovery`다.
 
 ## Legacy turn-result delivery worker decommission
 
@@ -139,7 +139,7 @@ credential, Admin route 또는 production publisher job을 다시 추가하지 �
 
 ## Aggregate baseline canary 리셋
 
-현재 direct cutover는 squashed baseline `0001_initial_schema`와 그 위 head `0010_generation_terminal_index`만
+현재 direct cutover는 squashed baseline `0001_initial_schema`와 그 위 head `0012_assessment_recovery`만
 지원한다. legacy migration DB를
 번호별로 이어 올리지 않는다. 승인된 canary에 한해 배포 **앞에** 한 번 리셋하고, 이미 현재
 baseline과 Aggregate invariants를 만족하는 DB면 이 절은 건너뛴다.
@@ -153,7 +153,7 @@ baseline과 Aggregate invariants를 만족하는 DB면 이 절은 건너뛴다.
    canary DB에 배포 image와 **다른** 스키마 head나 다른 콘텐츠가 들어간다. 배포 기록의 image
    digest에 대응하는 git SHA를 확인하고 그 SHA를 체크아웃한다. 같은 SHA의 `data/` content
    tree를 그대로 쓰고(로컬 수정 없음, `git status` 클린), 목표 head가
-   `0010_generation_terminal_index`(baseline `0001_initial_schema`)인지 확인한다. 불일치하면 리셋하지 않는다.
+   `0012_assessment_recovery`(baseline `0001_initial_schema`)인지 확인한다. 불일치하면 리셋하지 않는다.
 3. 일곱 변수를 준다 — `RQC_DEPLOY_ENV=canary`(정확히 이 값),
    `RQC_CANARY_ADMIN_DATABASE_URL`(같은 서버의 별도 유지보수 DB),
    `RQC_DATABASE_URL`(runtime 역할), `RQC_MIGRATION_DATABASE_URL`(migration 역할),
@@ -174,7 +174,7 @@ baseline과 Aggregate invariants를 만족하는 DB면 이 절은 건너뛴다.
 
    drop → create → `alembic upgrade head` → **권한 부트스트랩** →
    repository-only fixture seed → `python -m scripts.db_ops.content_release verify` 순으로
-   돌고, Alembic head가 `0010_generation_terminal_index`(baseline `0001_initial_schema`)인지 검증한다. publisher/compiler가 immutable
+   돌고, Alembic head가 `0012_assessment_recovery`(baseline `0001_initial_schema`)인지 검증한다. publisher/compiler가 immutable
    `character_versions`·`chapter_versions`·`generation_profile_versions`를 만들고, 현재 release의
    `release_characters`·`release_chapters` membership이 비어 있지 않으며
    `content_release_head`가 그 release를 가리켜야 한다. 모든 open run은 완전한
@@ -364,7 +364,7 @@ api-server를 먼저 되돌리고 그 다음 chat-svc다. 이 순서 자체는 D
 않는다.
 
 1. singleton `chat-migrate` job으로 `alembic upgrade head`를 실행해
-   `0010_generation_terminal_index`를 먼저 적용한다.
+   `0012_assessment_recovery`를 먼저 적용한다.
 2. backoffice release runbook에서 schema fence, old writer quiescence, writer-secret cutover와
    promotion/reconcile 상태를 별도로 확인한다. chat deployment에는 Admin/content credential이나
    mutation job을 넣지 않는다.
@@ -483,7 +483,7 @@ immutable Character/Chapter/Generation Profile version을 membership으로 묶�
 기존 run은 `runtime.run_content_snapshots`를 계속 쓴다. stale-head conflict나 ambiguous `PENDING` 재시도 절차는
 [private Admin content API guide](../deployment/chat-svc-admin-content-api.md)를 따른다.
 
-현재 schema 복구는 baseline `0001_initial_schema`/head `0010_generation_terminal_index`와 호환되는 recovery
+현재 schema 복구는 baseline `0001_initial_schema`/head `0012_assessment_recovery`와 호환되는 recovery
 point만 대상으로 한다. legacy
 번호별 migration backup을 current image에 붙이거나 revision row를 바꾸지 않는다. migration
 downgrade는 이 경로에서도 rollback 수단이 아니다.

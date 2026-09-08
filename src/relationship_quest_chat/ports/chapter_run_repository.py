@@ -18,6 +18,7 @@ from relationship_quest_chat.domain.assessment.models import (
     TURN_ASSESSMENT_SCHEMA_VERSION,
     TurnAssessment,
 )
+from relationship_quest_chat.domain.chapter.models import ChapterStatus
 from relationship_quest_chat.domain.chapter.snapshot import ChapterSnapshot
 from relationship_quest_chat.domain.content.aggregates import AggregateVersionRef, RunContentBundle
 from relationship_quest_chat.domain.turn_output import (
@@ -219,6 +220,73 @@ class AssessmentJob:
     attempts: int
     claim_version: int
     queue_age_seconds: float | None = None
+    retry_elapsed_seconds: float = 0.0
+
+
+class AssessmentRecoveryRejected(ChapterRepositoryError):
+    """Recovery does not match ownership, pinned input or an inactive attempt."""
+
+
+@dataclass(frozen=True, slots=True)
+class AssessmentRecoveryRequest:
+    recovery_id: str
+    run_id: str
+    turn_no: int
+    expected_claim_version: int
+    user_id: str
+    actor: str
+    reason: str
+
+    def __post_init__(self):
+        for name, limit in [
+            ("recovery_id", 128),
+            ("run_id", 128),
+            ("user_id", 128),
+            ("actor", 256),
+            ("reason", 1024),
+        ]:
+            value = getattr(self, name)
+            if not isinstance(value, str) or not value.strip() or len(value) > limit:
+                raise ValueError(f"{name} must be nonblank and at most {limit} characters")
+        for name in ["turn_no", "expected_claim_version"]:
+            value = getattr(self, name)
+            if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+                raise ValueError(f"{name} must be a positive integer")
+
+
+@dataclass(frozen=True, slots=True)
+class AssessmentRecoveryOutcome:
+    recovery_id: str
+    run_id: str
+    turn_no: int
+    action: str
+    input_fingerprint: str
+
+
+@dataclass(frozen=True, slots=True)
+class AssessmentRecoveryAudit:
+    request: AssessmentRecoveryRequest
+    action: str
+    input_fingerprint: str
+    prior_attempts: int
+    prior_failure_kind: str | None
+
+    @property
+    def outcome(self) -> AssessmentRecoveryOutcome:
+        return AssessmentRecoveryOutcome(
+            self.request.recovery_id,
+            self.request.run_id,
+            self.request.turn_no,
+            self.action,
+            self.input_fingerprint,
+        )
+
+
+def require_recoverable_run(persisted: PersistedRun, request: AssessmentRecoveryRequest) -> None:
+    if persisted.user_id != request.user_id:
+        raise AssessmentRecoveryRejected("run owner does not match recovery request")
+    if persisted.snapshot.status not in {ChapterStatus.ACTIVE, ChapterStatus.RESOLVING}:
+        raise AssessmentRecoveryRejected("run is not active or resolving")
 
 
 _SHA256_HEX = re.compile(r"[0-9a-f]{64}", re.ASCII)
@@ -531,6 +599,12 @@ class ChapterRunRepository(Protocol):
     def claim_assessment_jobs(
         self, *, batch: int, lease_seconds: float
     ) -> tuple[AssessmentJob, ...]: ...
+    def pin_claimed_assessment_input(
+        self, run_id: str, turn_no: int, *, claim_version: int, input_fingerprint: str,
+    ) -> None:
+        """Fence and retain the first provider input; reject any later input drift."""
+        ...
+
     def renew_assessment_lease(
         self, run_id: str, turn_no: int, *, claim_version: int, lease_seconds: float
     ) -> bool: ...
@@ -571,6 +645,16 @@ class ChapterRunRepository(Protocol):
         """
         ...
 
+    def recover_assessment(
+        self, request: AssessmentRecoveryRequest, *, input_fingerprint: str,
+    ) -> AssessmentRecoveryOutcome:
+        """Atomically reuse raw or requeue FAILED inference with an idempotent audit."""
+        ...
+
+    def assessment_recovery_history(
+        self, run_id: str, turn_no: int,
+    ) -> tuple[AssessmentRecoveryAudit, ...]: ...
+
     def fail_assessment_job(
         self,
         run_id: str,
@@ -578,6 +662,8 @@ class ChapterRunRepository(Protocol):
         *,
         retry_delay_seconds: float | None,
         claim_version: int,
+        failure_kind: str = "unknown",
+        failure_retryable: bool = False,
     ) -> None: ...
     def recover_expired_leases(self) -> int: ...
     # (PENDING 건수, FAILED 건수, 최고 대기 초 | None). FAILED를 함께 돌려주는 이유는
@@ -587,6 +673,11 @@ class ChapterRunRepository(Protocol):
 
 
 __all__ = [
+    "AssessmentRecoveryAudit",
+    "AssessmentRecoveryOutcome",
+    "AssessmentRecoveryRejected",
+    "AssessmentRecoveryRequest",
+    "require_recoverable_run",
     "AssessmentProjectionOutcome",
     "AssessmentProjector",
     "StoredAssessmentResult",

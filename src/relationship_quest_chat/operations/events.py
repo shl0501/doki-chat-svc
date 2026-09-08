@@ -132,7 +132,9 @@ _ENUM_FIELDS = {
     "direction": frozenset({"input", "output"}),
     "executionMode": frozenset({"inline", "worker"}),
     "failureKind": frozenset(
-        {"client_4xx", "permanent", "provider_5xx", "rate_limited", "timeout", "unknown"}
+        {"client_4xx", "permanent", "provider_5xx", "rate_limited", "timeout", "unknown",
+         "authentication", "invalid_request", "content_pin", "response_validation",
+         "persistence", "projection", "retry_budget", "transport", "server", "rate_limit"}
     ),
     "method": frozenset(
         {

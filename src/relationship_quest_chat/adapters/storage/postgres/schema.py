@@ -323,6 +323,10 @@ assessment_jobs = sa.Table(
     sa.Column("attempts", sa.Integer, nullable=False, server_default=sa.text("0")),
     sa.Column("claim_version", sa.Integer, nullable=False, server_default=sa.text("0")),
     sa.Column("next_retry_at", sa.TIMESTAMP(timezone=True)),
+    sa.Column("retry_started_at", sa.TIMESTAMP(timezone=True)),
+    sa.Column("last_failure_kind", sa.Text),
+    sa.Column("input_fingerprint", sa.Text),
+    sa.Column("last_failure_retryable", sa.Boolean),
     # RUNNING claim의 임대 만료(워커 사망 회수 기준)
     sa.Column("lease_expires_at", sa.TIMESTAMP(timezone=True)),
     _created_at(),
@@ -343,6 +347,34 @@ assessment_jobs = sa.Table(
         "next_retry_at",
         postgresql_where=sa.text("status <> 'DONE'"),
     ),
+)
+
+assessment_recovery_audit = sa.Table(
+    "assessment_recovery_audit", metadata,
+    sa.Column("recovery_id", sa.Text, primary_key=True),
+    sa.Column("run_id", sa.Text, nullable=False),
+    sa.Column("turn_no", sa.Integer, nullable=False),
+    sa.Column("user_id", sa.Text, nullable=False),
+    sa.Column("actor", sa.Text, nullable=False),
+    sa.Column("reason", sa.Text, nullable=False),
+    sa.Column("expected_claim_version", sa.Integer, nullable=False),
+    sa.Column("prior_attempts", sa.Integer, nullable=False),
+    sa.Column("prior_failure_kind", sa.Text),
+    sa.Column("action", sa.Text, nullable=False),
+    sa.Column("input_fingerprint", sa.Text, nullable=False),
+    sa.Column("created_at", sa.TIMESTAMP(timezone=True), nullable=False,
+              server_default=sa.text("clock_timestamp()")),
+    sa.ForeignKeyConstraint(["run_id", "turn_no"],
+                            ["runtime.assessment_jobs.run_id", "runtime.assessment_jobs.turn_no"]),
+    sa.CheckConstraint("action IN ('REQUEUE_INFERENCE','PROJECT_SAVED_RESULT')",
+                       name="ck_assessment_recovery_action"),
+    sa.CheckConstraint("input_fingerprint ~ '^[0-9a-f]{64}$'",
+                       name="ck_assessment_recovery_fingerprint"),
+    sa.CheckConstraint("length(btrim(actor)) > 0 AND length(btrim(reason)) > 0",
+                       name="ck_assessment_recovery_attribution"),
+    sa.CheckConstraint("expected_claim_version > 0 AND prior_attempts >= 0",
+                       name="ck_assessment_recovery_attempt"),
+    sa.Index("idx_assessment_recovery_run", "run_id", "turn_no", "created_at"),
 )
 
 assessment_results = sa.Table(

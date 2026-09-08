@@ -61,6 +61,10 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     AssessmentJob,
     AssessmentProjectionOutcome,
     AssessmentProjector,
+    AssessmentRecoveryAudit,
+    AssessmentRecoveryOutcome,
+    AssessmentRecoveryRejected,
+    AssessmentRecoveryRequest,
     ChapterRepositoryError,
     ConcurrentRunUpdate,
     ConflictingAssessment,
@@ -75,6 +79,7 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     StoredAssessmentResult,
     TurnSuperseded,
     UnknownRun,
+    require_recoverable_run,
     validate_lease_seconds,
     validate_run_content_bundle,
     validate_stored_assessment_result,
@@ -194,6 +199,10 @@ class _Job:
     turn_no: int
     created_seq: int
     created_at: float
+    retry_started_at: float | None = None
+    input_fingerprint: str | None = None
+    last_failure_kind: str | None = None
+    last_failure_retryable: bool | None = None
     status: str = JOB_PENDING
     attempts: int = 0
     claim_version: int = 0
@@ -319,6 +328,7 @@ class InMemoryChapterRunRepository:
         self._runs: dict[str, _StoredRun] = {}
         self._jobs: dict[tuple[str, int], _Job] = {}
         self._job_seq = 0
+        self._assessment_recoveries: dict[str, AssessmentRecoveryAudit] = {}
         self._assessment_results: dict[tuple[str, int], _RawAssessmentResult] = {}
         self._assessment_projection_jobs: dict[str, _AssessmentProjectionJob] = {}
         self._assessment_projection_seq = 0
@@ -1555,6 +1565,7 @@ class InMemoryChapterRunRepository:
                 job
                 for job in self._jobs.values()
                 if job.status == JOB_PENDING
+                and self._runs[job.run_id].status != ChapterStatus.ABANDONED.value
                 and (job.next_retry_at is None or job.next_retry_at <= now)
             ]
             # final barrier가 기다리는 run이 먼저다. 상태는 집는 시점에 다시 읽는다.
@@ -1564,6 +1575,8 @@ class InMemoryChapterRunRepository:
             claimed = ready[:batch]
             for job in claimed:
                 job.status = JOB_RUNNING
+                if job.retry_started_at is None:
+                    job.retry_started_at = now
                 job.claim_version += 1
                 job.lease_expires_at = now + lease_seconds
             return tuple(
@@ -1573,9 +1586,24 @@ class InMemoryChapterRunRepository:
                     attempts=job.attempts,
                     claim_version=job.claim_version,
                     queue_age_seconds=now - job.created_at,
+                    retry_elapsed_seconds=now - job.retry_started_at,
                 )
                 for job in claimed
             )
+
+    def pin_claimed_assessment_input(
+        self, run_id: str, turn_no: int, *, claim_version: int, input_fingerprint: str,
+    ) -> None:
+        if len(input_fingerprint) != 64 or any(
+            c not in "0123456789abcdef" for c in input_fingerprint
+        ):
+            raise ChapterRepositoryError("invalid assessment input fingerprint")
+        with self._lock:
+            job = self._require_job(run_id, turn_no)
+            self._require_active_assessment_claim(job, claim_version)
+            if job.input_fingerprint is not None and job.input_fingerprint != input_fingerprint:
+                raise ConflictingAssessment("assessment input fingerprint changed")
+            job.input_fingerprint = input_fingerprint
 
     def renew_assessment_lease(
         self,
@@ -1835,20 +1863,81 @@ class InMemoryChapterRunRepository:
         *,
         retry_delay_seconds: float | None,
         claim_version: int,
+        failure_kind: str = "unknown",
+        failure_retryable: bool = False,
     ) -> None:
         """`retry_delay_seconds=None`이면 FAILED 확정, 아니면 backoff 뒤 재시도."""
 
         with self._lock:
             job = self._require_job(run_id, turn_no)
             self._require_active_assessment_claim(job, claim_version)
+            job.attempts += 1
+            job.last_failure_kind = failure_kind
+            job.last_failure_retryable = failure_retryable
             job.lease_expires_at = None
             if retry_delay_seconds is None:
                 job.status = JOB_FAILED
                 job.next_retry_at = None
                 return
-            job.attempts += 1
             job.status = JOB_PENDING
             job.next_retry_at = self._clock() + retry_delay_seconds
+
+    def recover_assessment(
+        self, request: AssessmentRecoveryRequest, *, input_fingerprint: str,
+    ) -> AssessmentRecoveryOutcome:
+        with self._lock:
+            existing = self._assessment_recoveries.get(request.recovery_id)
+            if existing is not None:
+                if existing.request != request or existing.input_fingerprint != input_fingerprint:
+                    raise AssessmentRecoveryRejected("recovery id already has a different request")
+                return existing.outcome
+            run = self._require_run(request.run_id)
+            persisted = self._persisted(request.run_id, run)
+            require_recoverable_run(persisted, request)
+            job = self._require_job(request.run_id, request.turn_no)
+            if job.claim_version != request.expected_claim_version or job.status == JOB_RUNNING:
+                raise AssessmentRecoveryRejected("attempt changed or is still running")
+            if job.input_fingerprint is not None and job.input_fingerprint != input_fingerprint:
+                raise AssessmentRecoveryRejected("original input fingerprint differs")
+            raw = self._assessment_results.get((request.run_id, request.turn_no))
+            if raw is not None:
+                validate_stored_assessment_result(persisted, raw.result)
+                if raw.result.input_fingerprint != input_fingerprint:
+                    raise AssessmentRecoveryRejected("saved result input fingerprint differs")
+                action = "PROJECT_SAVED_RESULT"
+                projection = self._assessment_projection_jobs.get(request.run_id)
+                if projection is None:
+                    self._assessment_projection_seq += 1
+                    projection = _AssessmentProjectionJob(
+                        request.run_id, dirty_seq=self._assessment_projection_seq,
+                    )
+                    self._assessment_projection_jobs[request.run_id] = projection
+                projection.requested_version += 1
+                projection.next_retry_at = None
+                job.status = JOB_DONE
+            else:
+                if job.status != JOB_FAILED:
+                    raise AssessmentRecoveryRejected("inference is not failed")
+                action = "REQUEUE_INFERENCE"
+            audit = AssessmentRecoveryAudit(
+                request, action, input_fingerprint, job.attempts, job.last_failure_kind,
+            )
+            if raw is None:
+                job.status = JOB_PENDING
+                job.attempts = 0
+                job.retry_started_at = None
+                job.input_fingerprint = input_fingerprint
+                job.claim_version += 1
+            job.lease_expires_at = None
+            job.next_retry_at = None
+            self._assessment_recoveries[request.recovery_id] = audit
+            return audit.outcome
+
+    def assessment_recovery_history(self, run_id: str,
+                                    turn_no: int) -> tuple[AssessmentRecoveryAudit, ...]:
+        with self._lock:
+            return tuple(audit for audit in self._assessment_recoveries.values()
+                         if audit.request.run_id == run_id and audit.request.turn_no == turn_no)
 
     def recover_expired_leases(self) -> int:
         with self._lock:
@@ -1870,10 +1959,10 @@ class InMemoryChapterRunRepository:
 
         with self._lock:
             now = self._clock()
-            waits = [
-                now - job.created_at for job in self._jobs.values() if job.status == JOB_PENDING
-            ]
-            failed = sum(1 for job in self._jobs.values() if job.status == JOB_FAILED)
+            live = [job for job in self._jobs.values()
+                    if self._runs[job.run_id].status != ChapterStatus.ABANDONED.value]
+            waits = [now - job.created_at for job in live if job.status == JOB_PENDING]
+            failed = sum(1 for job in live if job.status == JOB_FAILED)
             if not waits:
                 return (0, failed, None)
             return (len(waits), failed, max(waits))

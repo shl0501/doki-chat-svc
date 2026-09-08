@@ -168,6 +168,8 @@ class RuntimeSettings:
     assessment_max_in_flight: int
     worker_lease_seconds: float
     worker_max_attempts: int
+    assessment_retry_budget_seconds: float
+    assessment_backoff_max_seconds: float
     worker_backoff_base_seconds: float
     generation_max_in_flight: int
     generation_execution_mode: GenerationExecutionMode
@@ -232,6 +234,10 @@ class RuntimeSettings:
             assessment_batch_size=_positive_int(env, "RQC_ASSESSMENT_BATCH_SIZE", 4),
             assessment_max_in_flight=_positive_int(env, "RQC_ASSESSMENT_MAX_IN_FLIGHT", 4),
             worker_lease_seconds=_positive_float(env, "RQC_WORKER_LEASE_SECONDS", 120.0),
+            assessment_retry_budget_seconds=_positive_float(
+                env, "RQC_ASSESSMENT_RETRY_BUDGET_SECONDS", 300.0),
+            assessment_backoff_max_seconds=_positive_float(
+                env, "RQC_ASSESSMENT_BACKOFF_MAX_SECONDS", 60.0),
             worker_max_attempts=_positive_int(env, "RQC_WORKER_MAX_ATTEMPTS", 3),
             worker_backoff_base_seconds=_positive_float(
                 env, "RQC_WORKER_BACKOFF_BASE_SECONDS", 2.0

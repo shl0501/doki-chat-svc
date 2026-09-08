@@ -50,7 +50,7 @@ def test_already_abandoned_run_does_not_start_an_assessor_call():
     run_id = _open_run(store)
     store.send_message(run_id, _TURNS[0][0])
     store.abandon(run_id)
-    assert _worker(repository, pipeline).run_once() == 1
+    assert _worker(repository, pipeline).run_once() == 0
     assert pipeline.assess_calls == []
     assert repository.pending_assessment_projection_runs(batch=1) == ()
     assert repository.pending_assessment_stats()[0] == 0

@@ -1957,6 +1957,8 @@ def test_current_head_docs_allow_only_semantically_historical_migration_referenc
     def is_historical_predecessor_reference(
         path: Path, revision: str, context: str
     ) -> bool:
+        if revision == "0010_generation_terminal_index":
+            return "partial index" in context and "기존 행을 바꾸지 않고" in context
         if revision not in {voice_id_revision, assessment_projection_revision}:
             return False
 

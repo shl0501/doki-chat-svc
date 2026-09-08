@@ -43,6 +43,9 @@ from relationship_quest_chat.adapters.storage.chapter_serde import (
     turn_assessment_to_payload,
 )
 from relationship_quest_chat.adapters.storage.postgres import admission, schema
+from relationship_quest_chat.adapters.storage.postgres.assessment_recovery import (
+    AssessmentRecoveryMixin,
+)
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
 from relationship_quest_chat.domain.chapter.snapshot import ChapterSnapshot
 from relationship_quest_chat.domain.content.aggregates import AggregateVersionRef
@@ -229,6 +232,7 @@ _CLAIM_SQL = sa.text(
     UPDATE runtime.assessment_jobs
        SET status = 'RUNNING',
            claim_version = claim_version + 1,
+           retry_started_at = COALESCE(retry_started_at, clock_timestamp()),
            lease_expires_at = now() + make_interval(secs => :lease_seconds),
            updated_at = now()
      WHERE (run_id, turn_no) IN (
@@ -236,6 +240,7 @@ _CLAIM_SQL = sa.text(
          FROM runtime.assessment_jobs j
          JOIN runtime.chapter_runs r ON r.id = j.run_id
         WHERE j.status = 'PENDING'
+          AND r.status <> 'ABANDONED'
           AND (j.next_retry_at IS NULL OR j.next_retry_at <= now())
         ORDER BY (r.status = 'RESOLVING') DESC, j.created_at
         LIMIT :batch
@@ -300,7 +305,7 @@ def _assessment_payload(rows: RunRows, turn_no: int) -> dict:
     raise ChapterRepositoryError(f"after snapshot has no assessment for turn {turn_no}")
 
 
-class PostgresChapterRunRepository:
+class PostgresChapterRunRepository(AssessmentRecoveryMixin):
     """PostgreSQL `ChapterRunRepository`. 상태는 전부 DB에 있고 인스턴스는 무상태다."""
 
     def __init__(
@@ -2094,6 +2099,8 @@ class PostgresChapterRunRepository:
                     jobs.c.turn_no,
                     jobs.c.attempts,
                     jobs.c.claim_version,
+                    sa.extract("epoch", sa.func.clock_timestamp() - jobs.c.retry_started_at).label(
+                        "retry_elapsed_seconds"),
                     sa.extract("epoch", sa.func.now() - jobs.c.created_at).label(
                         "queue_age_seconds"
                     ),
@@ -2118,6 +2125,7 @@ class PostgresChapterRunRepository:
                 attempts=row.attempts,
                 claim_version=row.claim_version,
                 queue_age_seconds=float(row.queue_age_seconds),
+                retry_elapsed_seconds=float(row.retry_elapsed_seconds),
             )
             for row in ordered
         )
@@ -2590,12 +2598,15 @@ class PostgresChapterRunRepository:
         *,
         retry_delay_seconds: float | None,
         claim_version: int,
+        failure_kind: str = "unknown",
+        failure_retryable: bool = False,
     ) -> None:
         """`retry_delay_seconds=None`이면 FAILED 확정, 아니면 backoff 뒤 재시도."""
 
         if retry_delay_seconds is None:
             values: dict = {
                 "status": JOB_FAILED,
+                "attempts": schema.assessment_jobs.c.attempts + 1,
                 "lease_expires_at": None,
                 "next_retry_at": None,
                 "updated_at": sa.func.now(),
@@ -2606,9 +2617,10 @@ class PostgresChapterRunRepository:
                 "lease_expires_at": None,
                 "attempts": schema.assessment_jobs.c.attempts + 1,
                 # backoff 기준도 DB 시계다(파이썬 시계를 섞지 않는다).
-                "next_retry_at": _db_now_plus(retry_delay_seconds),
+                "next_retry_at": sa.func.clock_timestamp() + timedelta(seconds=retry_delay_seconds),
                 "updated_at": sa.func.now(),
             }
+        values.update(last_failure_kind=failure_kind, last_failure_retryable=failure_retryable)
         jobs = schema.assessment_jobs
         with self._engine.begin() as conn:
             # Acquire the row before reading the clock: an UPDATE can wait on a
@@ -2676,7 +2688,9 @@ class PostgresChapterRunRepository:
                         sa.func.now()
                         - sa.func.min(sa.case((jobs.c.status == JOB_PENDING, jobs.c.created_at))),
                     ),
-                ).select_from(jobs)
+                ).select_from(jobs.join(schema.chapter_runs,
+                    schema.chapter_runs.c.id == jobs.c.run_id)
+                ).where(schema.chapter_runs.c.status != ChapterStatus.ABANDONED.value)
             ).one()
         if not count:
             return (0, int(failed), None)

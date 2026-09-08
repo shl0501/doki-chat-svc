@@ -12,7 +12,7 @@ SCRIPT = (
 def test_restore_smoke_checks_the_database_is_at_alembic_head() -> None:
     assert "alembic heads" in SCRIPT
     assert "alembic_version" in SCRIPT
-    assert 'RQC_RESTORE_EXPECTED_ALEMBIC_HEAD" != "0010_generation_terminal_index"' in SCRIPT
+    assert 'RQC_RESTORE_EXPECTED_ALEMBIC_HEAD" != "0012_assessment_recovery"' in SCRIPT
 
 
 def test_restore_smoke_checks_the_content_release_head() -> None:
@@ -89,7 +89,7 @@ def test_restore_smoke_rejects_an_open_run_without_a_snapshot(tmp_path: Path) ->
         "    sql = sys.stdin.read()\n"
         "    if 'quest_playthroughs' in sql: raise SystemExit(82)\n"
         "    if \"SELECT 'alembic='\" in sql:\n"
-        "        output = ('alembic=0010_generation_terminal_index\\nrelease=release-fixture\\n'\n"
+        "        output = ('alembic=0012_assessment_recovery\\nrelease=release-fixture\\n'\n"
         "                  'runs=2\\nopen_run_snapshots=1\\n')\n"
         "        if 'open_runs_without_snapshot=' in sql:\n"
         "            output += 'open_runs_without_snapshot=1\\n'\n"
@@ -100,7 +100,7 @@ def test_restore_smoke_rejects_an_open_run_without_a_snapshot(tmp_path: Path) ->
         "        print('[\"run-fixture\",\"release-fixture\",1,2,3]')\n"
         "elif command[-2:] == ['alembic', 'heads']:\n"
         "    print(os.environ.get('RQC_FAKE_ALEMBIC_HEAD', "
-        "'0010_generation_terminal_index') + ' (head)')\n"
+        "'0012_assessment_recovery') + ' (head)')\n"
         "raise SystemExit(0)\n",
         encoding="utf-8",
     )
