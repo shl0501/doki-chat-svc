@@ -1,23 +1,24 @@
 # 로컬 용량 시험에서 발견한 대화 수명주기 문제 수정 설계
 
-작성일: 2026-09-09. 상태: 로컬 구현·검증 진행 중. 원격 반영은 별도 최종 확인 전이다.
+작성일: 2026-09-09. 상태: 로컬 구현·검증 완료, 출시 자격 NOT PASS. 원격 반영은 별도 최종 확인 전이다.
 
 ## 목표와 근거
 
-일반 대화가 정산 확인 때문에 멈추는 문제, FREE_CHAT의 run 연결·종료 실패, 연결 취소 후 정리 지연을 해결한다. 같은 조건의 로컬 100명 시험을 다시 통과시킨 뒤 높은 활동량을 실제로 처리하고, 할당 용량을 넘은 부하는 유한하게 거절·회수하는 구조까지 검증한다. 목표는 100명부터 검증하고 1,000명까지 확장 가능한 구조다.
+일반 대화가 정산 확인 때문에 멈추는 문제, FREE_CHAT의 run 연결·종료 실패, 연결 취소 후 정리 지연을 해결한다. 같은 조건의 로컬 100명 시험을 다시 통과시킨 뒤 높은 활동량을 실제로 처리하고, 할당 용량을 넘은 부하는 유한하게 거절·회수하는 구조까지 검증한다. 초기 제품 출시 목표는 실제 동시 통화 1,000개다. 현재 로컬 단계는 백엔드 동시 논리 session/message 부분을 검증하며 실제 iOS·오디오·gateway·원격 topology·provider는 출시 자격에 필요한 미검증 조건이다.
 
-[2026-09-08 시험 보고서](../../capacity-baseline-20260908.md)가 재현 근거다. 일반 100명에서 발화 180회를 계획했으나 178회만 발행했고 175회 성공, 3회 502, 2회 발행 누락이 있었다. 응답 p95는 41.848초였다. 반면 Chat 생성 p95는 0.552초였고 평가·DB 포화는 관측되지 않았다. FREE_CHAT은 첫 메시지와 종료가 실패했다. SSE 중단 후에는 약 120초의 lease 만료로 복구됐지만 즉시 취소 정리는 완료되지 않았다.
+[2026-09-08 시험 보고서](../../capacity-baseline-20260908.md)가 재현 근거다. 버전별 기준과 증거 경계는 [출시 검증 기준](../../release-verification-20260909.md)에 고정한다. 일반 100명에서 발화 180회를 계획했으나 178회만 발행했고 175회 성공, 3회 502, 2회 발행 누락이 있었다. 응답 p95는 41.848초였다. 반면 Chat 생성 p95는 0.552초였고 평가·DB 포화는 관측되지 않았다. FREE_CHAT은 첫 메시지와 종료가 실패했다. SSE 중단 후에는 약 120초의 lease 만료로 복구됐지만 즉시 취소 정리는 완료되지 않았다.
 
 후속 `faults100-065-01` 시험도 실패로 보존한다. 총 630개 요청 중 55개가 실패했고 33개는 예상 밖 실패였다. disconnect 재시도에서 Chat은 attempt 2를 접수했지만 API 원장은 이전 attempt 1을 `STREAMING`으로 유지했다. API는 첫 `accepted`의 신원이 원장과 다르다고 판단해 `502 UPSTREAM_PROTOCOL_ERROR`를 반환했다. 이 결과는 065 후보의 통과 근거가 아니며, 아래의 정확한 attempt 지정 프로토콜을 구현하고 같은 fault를 다시 검증해야 한다.
 
-2026-09-09 `git fetch origin` 결과는 아래와 같다. 두 시험 작업 트리는 깨끗하며 해당 main을 모두 포함한다. 기존 1–5번 개선은 시험 브랜치에 구현되어 있고 main 반영·배포는 아직 남아 있다.
+현재 검증 후보는 아래와 같다. 1,000 profile과 RSS v2 도구는 깨끗한 Chat harness `282e6e18070531aa85cc9221c3776fc4d7a1d496`에 통합했고 전체 Ruff와 capacity suite 366개를 통과했다. harness의 제품 source는 `a8366a4`와 동일하다. API는 실제 PostgreSQL·migration 환경 전체 suite 975개를 0 skip, 131.39초에 통과했다. 첫 `normal1000-v2-01`의 원래 실행은 **FAIL / report 없음 / audit INCOMPLETE**이고 복원본 추가 정본 감사는 **COMPLETE / FAIL**이다. 같은 설정의 `normal1000-v2-02`와 strict 증거를 보강한 `normal1000-v2-03`도 기능·지연·전체 판정이 **FAIL**이다.
 
-| 저장소 | 시험 및 다음 구현 출발점 | 확인한 origin/main | main 대비 |
-|---|---|---|---|
-| API | `6507ebe82ffd501af39bd3a31dd14764fecda719` | `1254eb11403d2d8ed1d58858ecce0ddd1c2dae2e` | 3개 커밋 앞, 뒤처진 커밋 0 |
-| Chat | `de882b2a6f2bc3bcdc15bb522b0764da233fbe61` | `4b3a84ed655bd422149e85cb053619811e5b3276` | 11개 커밋 앞, 뒤처진 커밋 0 |
+| 저장소 | 현재 로컬 후보 | 상태 |
+|---|---|---|
+| API | `aadc44e73fdce756a25a78cfccb1ce0fe69f3fcc` | 실제 PostgreSQL·migration 전체 975 passed/0 skipped, 원격 미반영 |
+| Chat | `a8366a4de77eb85df78e12091f99c0d7763e407f` | 저장소·실제 PostgreSQL gate와 단기 시험 9개 통과, 원격 미반영 |
+| Chat 검증 harness | `282e6e18070531aa85cc9221c3776fc4d7a1d496` | 제품 source는 `a8366a4`와 동일, 전체 Ruff·capacity 366 passed |
 
-구현 시작과 원격 반영 직전에 다시 fetch하고 새 차이만 검토한다. 현재 사용자 작업 공간의 미커밋 변경은 그대로 보존한다.
+원격 반영 직전에 다시 fetch하고 새 차이만 검토한다. 현재 사용자 작업 공간의 미커밋 변경은 그대로 보존한다.
 
 ## 접근 선택
 
@@ -93,7 +94,7 @@ FREE_CHAT의 무정산 종료 완료와 유한 챕터의 `ABANDONED` 정리 상�
 
 SDK 종료나 DB 완료가 불확실하면 임의의 실패·슬롯 반환을 하지 않는다. 소유 중인 작업과 슬롯을 계속 계산하고 정리 미완료를 계측한다. 기존 120초 lease 회수는 프로세스 종료·불확실한 실패의 최후 복구 경로로 유지한다. 같은 프로세스의 살아 있는 소유자를 무시하고 재시작하지 않는다. 다른 replica의 lease 회수와 외부 provider의 계속 실행이 겹칠 수 있는 장애 경계는 여전히 존재하므로, 이전·draining 프로세스를 포함한 fleet 예산과 재시도 여유를 유지한다. 전역 provider exactly-once 보장을 이번 수정의 성과로 주장하지 않는다.
 
-## 재시도 attempt 신원 고정 (첫 target 검증 완료, 객체 수명 수정 뒤 재검증 대기)
+## 재시도 attempt 신원 고정과 현재 검증
 
 API가 Chat에 보내는 내부 message와 opening 요청에 양의 정수 `targetAttempt`를 추가한다. Chat은 이 값이 지정한 attempt만 시작하거나 재생한다. 예를 들어 attempt 2의 중복 요청은 attempt 2를 재생할 수 있지만 스스로 attempt 3을 시작할 수 없다. 이는 서비스 사이의 비공개 계약이며 iOS의 공개 요청·SSE 계약은 바꾸지 않는다.
 
@@ -105,17 +106,17 @@ API는 Chat POST 전에 유한한 preflight를 수행한다. 신규 요청임이
 
 종료 정리는 검증된 원격 settlement, `ABANDONED`, 또는 FREE_CHAT `COMPLETED`처럼 실제 닫힘을 확인한 경우에만 이전 FAILED attempt와 정확히 일치하는 `PENDING` 예약을 해제한다. 종료 의도나 API의 force/close 장벽만으로는 해제하지 않는다. pair 잠금, 턴 행 잠금, 조회 claim 및 job·attempt·terminal 신원을 모두 다시 확인해 늦게 접수된 새 attempt를 지우지 않는다. 기존 데이터에 attempt 공백이 있으면 새 값을 추측하거나 POST하지 않고 진단 가능한 재시도 오류로 닫는다. 이 보완은 과거 공백을 자동 복구하지 않는다.
 
-이번 보완에는 별도 provider generation worker, 만료 전에 미리 admission하는 경로, iOS 계약 변경을 포함하지 않는다. API `67c9dc2`와 Chat `2c52ef6`은 저장소 gate와 같은 fault 재시험 및 필수 단기 target 시험을 통과했다. 이후 발견한 Chat 객체 수명 결함 때문에 이 조합은 최종 후보가 아니며, 새 Chat 후보의 gate·단기 재검증과 지속 부하가 끝나기 전에는 이 설계 전체를 통과로 기록하지 않는다.
+이번 보완에는 별도 provider generation worker, 만료 전에 미리 admission하는 경로, iOS 계약 변경을 포함하지 않는다. API `67c9dc2`와 교체된 Chat `2c52ef6`의 target 시험은 역사적 근거로 보존한다. 객체 수명 결함을 고친 현재 Chat `a8366a4`는 Ruff, serving canary 43개, 일반 2,906개, fresh PostgreSQL 415개와 필수 단기 시험 9개를 통과했다. 이 결과는 최대 100명의 짧은 합성 workload 근거이며 장시간이나 1,000 동시 통화의 증거가 아니다.
 
 ## Chat run 객체의 수명을 요청에 한정한다
 
 `normal100-30m-target-01`을 실행하던 중 정적 검토로 `AppContext.runs`의 프로세스 전역 dict가 완료된 `RunRecord`를 제거하지 않는 사실을 확인했다. 약 314초에 중단을 결정했고 산출물에는 elapsed 318.9초가 기록됐다. 468/468 예정 발행과 누락 0은 부분 관찰일 뿐 30분 soak 통과가 아니다. 중단 산출물의 상태는 `INCOMPLETE`로 보존하고, cleanup이 통과했더라도 메모리 안전성을 입증한 것으로 사용하지 않는다. 측정된 RSS가 상한을 넘어서 중단한 시험도 아니다.
 
-새 요청은 자신이 처리하는 run에 필요한 projection만 담은 `RunHandle`을 소유한다. 기존 계보는 DB의 정본 행을 반복 방식으로 구성해 재귀 깊이와 전체 계보 객체의 프로세스 상주를 피한다. 요청이 끝나면 handle과 projection을 해제하며, 완료된 run을 찾기 위한 프로세스 전역 registry를 두지 않는다. 동시 요청의 신원·attempt·content pin과 terminal 판정은 계속 DB를 정본으로 사용한다.
+Chat `a8366a4`에서 새 요청은 자신이 처리하는 run에 필요한 projection만 담은 `RunHandle`을 소유한다. 기존 계보는 DB의 정본 행을 반복 방식으로 구성해 재귀 깊이와 전체 계보 객체의 프로세스 상주를 피한다. 요청이 끝나면 handle과 projection을 해제하며, 완료된 run을 찾기 위한 프로세스 전역 registry를 두지 않는다. 동시 요청의 신원·attempt·content pin과 terminal 판정은 계속 DB를 정본으로 사용한다.
 
 이 객체 수명 수정은 DB schema, 전체 prompt 내용, 공개 API 계약을 바꾸지 않는다. FREE_CHAT 100턴 시험에서 SDK JSON은 75,949바이트에서 193,462바이트로, 입력 텍스트는 42,971바이트에서 148,307바이트로 증가했고 재진입 요청은 각각 195,245바이트와 156,874바이트였다. `wire bytes / 4`의 합계 3,416,411은 합성 추정치이며 실제 tokenizer나 청구 token이 아니다. 전체 prompt compaction은 이 수정에 포함하지 않고 별도 설계·검증으로 미룬다.
 
-객체 수명 수정 뒤에는 기존 unit·serving·실제 PostgreSQL gate뿐 아니라 짧은 target 시험을 새 Chat 후보로 다시 실행한다. 그 뒤 30분·2시간 시험에서 run 수와 무관하게 살아 있는 handle 수가 유한한지, RSS와 backlog 추세가 판정 기준을 지키는지 확인한다.
+객체 수명 수정 뒤 Chat Ruff, serving canary 43개, 일반 2,906개, fresh PostgreSQL 415개와 단기 시험 9개를 새 후보로 다시 실행해 통과했다. 계측 진단에서는 bounded heap·cache를 관찰했고 확정된 누수를 찾지 못했지만, 지연 기준을 넘은 비자격 실행이므로 지속 시험의 대체 증거로 쓰지 않는다. 전체 prompt compaction은 계속 별도 설계로 남는다.
 
 ## 검증 범위와 완료 조건
 
@@ -125,11 +126,25 @@ API는 Chat POST 전에 유한한 preflight를 수행한다. 신규 요청임이
 4. 공개 FREE_CHAT 12턴 이상, 중복 요청·종료, 새 통화 재개와 이전 계보를 검증한다. 평가·정산·credit 증가가 0인지 함께 확인한다.
 5. 각 요청의 provider 구간과 API→Chat 처리 구간을 연결해 서버 추가 지연을 계산한다. 독립적인 p95끼리 빼지 않는다. 목표는 서버 추가 지연 p95 250ms, 평가 queue p95 2초, 연속 결과 준비 후 projection p95 1초, 확정 턴 이력 반영 p95 1초 이하다. 이는 통과 판정 기준이며 현재 달성 사실이 아니다.
 6. 높은 활동량 6.7턴/초는 먼저 슬롯과 fleet 예산을 산정한다. 평가 1초·4슬롯의 상한은 부대 비용 이전에도 4평가/초다. 이용률 70% 기준 최소 10슬롯을 계산 예시로 삼고, 같은 신버전 worker 3개×4슬롯 등 후보를 로컬 예산 안에서 시험한다. provider 지연을 줄여 기존 조건을 통과한 것으로 처리하지 않는다.
-7. 일반·높은 활동량 각 30분과 일반 100명 2시간 지속 시험을 실행한다. 요청 누락·오류, 결과/원장 정합성, 적체 추세, DB 연결, RSS, 살아 있는 task·provider 슬롯을 기록한다. 실패하면 다음 부하 단계로 확대하지 않는다.
+7. 일반·높은 활동량 각 30분, 동시 논리 통화 1,000개, 일반 100명 2시간을 독립 시험으로 실행한다. 요청 누락·오류, 결과/원장 정합성, 적체 추세, DB 연결, RSS, 살아 있는 task·provider 슬롯을 기록한다. 실패는 다른 profile의 성공으로 상쇄하지 않으며 첫 RSS 경고만으로 나머지 필수 시험을 중단하지 않는다.
 
-정상 drain의 제안 기준은 end 요청 후 30초이며 session 생성·정산·종료 intent도 포함한다. 모든 worker 인스턴스의 계측과 실제 슬롯 상한을 검증한다. 장시간 시험은 warmup 후 backlog/oldest gap의 지속 증가, 사전에 고정한 메모리 예산 초과, 설명되지 않은 RSS 증가 또는 회수 기한 초과가 남으면 통과하지 않는다. lease 회수 fault에는 실제 만료와 작업별 deadline을 반영한 별도 복구 예산을 사용한다.
+정상 drain의 제안 기준은 end 요청 후 30초이며 session 생성·정산·종료 intent도 포함한다. 모든 worker 인스턴스의 계측과 실제 슬롯 상한을 검증한다. queue·cursor·oldest·timing coverage와 회수 기한은 계속 엄격한 판정 기준이다. lease 회수 fault에는 실제 만료와 작업별 deadline을 반영한 별도 복구 예산을 사용한다.
 
-100명은 이번 시험에서 API/DB 통화 세션 수다. 음성·WebRTC 연결, 실제 iOS, 실제 유료 모델·quota, 300/1,000명 검증은 후속 범위로 남는다. 이 계획을 완료해도 이를 포함한 출시 용량 전체 통과로 표현하지 않는다.
+RSS v2는 소유 Python 프로세스당 512MiB와 fleet 4GiB 절대 상한을 유지한다. warmup 뒤 완전한 창이 4개 이상일 때 중앙값의 모든 쌍에서 계산한 강건한 중앙 기울기(MiB/시간), 순증가량, 완료 작업 1,000개당 MiB를 함께 본다. worker의 완료 작업 분모는 특정 worker 귀속 추정이 아니라 fleet assessment `DONE` 노출량이다. v1의 작은 연속 증가, 마지막 중앙값이 예산의 80% 이상, 순증가가 예산의 1% 이상, 또는 72시간 안에 예산 80% 도달 투영은 경고다. 같은 제품·workload·topology의 독립 실행에서 양의 순증가가 재현되고 24시간 안에 80% 도달로 투영되면 출시 blocker다. 완료 객체의 무제한 보존은 hard blocker다. 사용자 기준 변경 뒤의 추가 침습 메모리 분석은 총 20분으로 제한한다. 앞선 약 30분 계측 진단은 별도로 보존하며 현재 추가 분석은 계획하지 않는다.
+
+원래 `normal100-30m-projections-01`의 v1 FAIL 보고서는 수정하지 않고 정책 버전과 SHA-256 sidecar를 함께 보존한다. 그 v2 memory 판정은 warning 4개, blocker 0개다. `high100-30m-projections-01`도 actor 12,000/12,000과 missed 0을 기록했지만 message `GENERATION_CAPACITY_EXCEEDED` 2건, opening 1건, 서버 추가 p95 368.440ms와 v1 RSS 추세로 FAIL했다. end 1,500/1,500과 cleanup은 통과했고 v2 memory 판정은 warning 7개, blocker 0개다. 두 sidecar 모두 독립 재현·24시간 risk가 없어 `memory_ok=true`지만 원본 전체 FAIL을 바꾸지 않는다. instrumented 진단 sidecar는 `qualification_eligible=false`라 출시 planning 증거가 아니다.
+
+100명은 이번 시험에서 API/DB 통화 세션 수다. 초기 출시 목표를 위한 로컬 백엔드 1,000 profile은 15턴/초를 300초 동안 보내며 평가 worker 7개×4슬롯, generation 16슬롯, API runner 4슬롯을 사용하도록 구현했다. 현재 Chat harness `282e6e1`의 전체 Ruff·capacity suite 366개와 API `aadc44e`의 실제 PostgreSQL·migration 전체 975개가 통과했다. 첫 probe는 예정 4,500 중 시작 4,411, missed 89, message 4,354 중 성공 4,251·실패 103이고 fatal audit로 `report.json`이 없어 원래 실행은 **FAIL / audit INCOMPLETE**다. 복원본 추가 정본 감사는 COMPLETE/FAIL, unverifiable 0이며 정합성 오류 168건과 Chat run 1,300개 대 API bound call 1,290개의 orphan/unbound run 10개를 확정했다. 이 중 binding mismatch 39건, history 누락 39건과 unbound run 10개는 `/end` 503 뒤 잘못 계속된 driver의 invalid call-only 흐름에서 생겼다. 별도의 정상 opening-first call 1건에서 지연된 API persistence가 greeting을 빠뜨린 제품 history-loss 결함이 당시 확인됐으며, API `aadc44e`의 PostgreSQL 시각 admission과 PG 회귀에서 수정·검증됐다. 실패 수치를 보존하되 전부를 제품 데이터 손상으로 분류하지 않는다.
+
+API 수정은 pair lock 뒤 기존 admission `INSERT ... RETURNING`의 시각을 PostgreSQL `clock_timestamp()`로 바꿔 host skew와 오래 열린 transaction snapshot을 피한다. 추가 roundtrip과 migration은 없다. Chat harness는 `/end` HTTP 200과 같은 양의 정수 call identity를 모두 요구하고 실패 시 pending call을 유지하며 같은 call의 연속 opening attempt만 재시도한다. strict canonical·history 감사도 유지한다.
+
+두 번째 1,000 probe는 예정 4,500 중 4,455 시작, missed 45, 실제 14.2766TPS였고 message 실패 12건, opening/history/end 503 68/208/36건과 서버 추가 p95 1,275.012ms로 실패했다. canonical accepted 5,571건·미등록 job 0, run/call 1,300/1,300·orphan 0, credit·cursor 0은 하위 통과다. 반환된 history 1,922페이지·33,706개 항목도 통과했지만 latest 50 완전성·순서를 검사하지 않아 public-history 전체 자격은 미검증이다. 최신 harness는 provider·assessment 직접 증거와 exact final/latest-page history 검사를 보강했다.
+
+다음 설계 우선순위는 bounded history bulk/canonical fetch, lifecycle service 격리, binding 대기 중 stream permit 비점유, lane·observer 직접 계측과 replica-aware harness다. pending intent 36→155와 oldest due 20.68초는 확인됐지만 observer 128·stream 100의 실제 점유는 측정되지 않았다. REST admission 실패 595건에도 HTTP pool 실패는 0·acquire p95 0.001ms이고 assessment oldest는 1.4–1.9초여서 해당 상한을 근거 없이 올리지 않는다. 현재 역할의 단순 2배 복제는 DB 73→96/80, permit 48→68/64, 합성 TPM 135M→200M/160M으로 예산을 넘는다. shared DB cross-replica 동일 키 retry·crash와 실제 원격 config·routing을 별도 검증한다. history response-content, 실제 음성·WebRTC, iOS, gateway, 다중 replica, 원격 topology와 유료 모델·quota도 출시 자격에 필요한 미검증 조건이다.
+
+첫 800개 provider admission의 8턴 cohort에서 output reserve를 포함한 call당 예약량은 36,595에서 39,899 token이었다. 최대 39,899×900턴/분은 35.9091M token/분이고 70% 목표 이용률의 필요량은 51.2987M TPM이다. probe는 Chat 55M TPM, assessment worker 7개에 각 10M TPM, API에 10M TPM을 할당해 합계 135M/160M 합성 TPM, RPM 90,000/100,000, provider concurrency 48/64를 사전에 고정한다. 기존 profile의 Chat 10M TPM과 구분하고 profile·환경·fleet 검사값이 모두 같아야 한다. 시험 도중 결과에 맞춰 올리지 않는다.
+
+첫 100개의 synthetic completion token usage 16,018은 실제 유료 provider 사용량·quota·비용이 아니다. 전체 prompt가 8턴을 넘는 FREE 통화의 길이와 내용 다양성은 예약량을 늘릴 수 있으므로 별도 quota calibration이 필요한 미검증 조건이다.
 
 ## 원격 반영과 복구
 
@@ -142,3 +157,5 @@ dev 전환은 신규 통화 유입 중단과 기존 통화 drain을 포함한다
 미반영 원본 결과가 있으면 호환 API와 새 projector를 유지한다. 새 통화 연결 의도·무정산 종료 상태를 해석하지 못하는 구 API로 단순 rollback하지 않는다. 롤백은 데이터 삭제나 원장 downgrade가 아니라 검증된 호환 코드와 미완료 작업 drain을 기준으로 준비한다.
 
 실행 항목은 [수정 구현 계획](../plans/2026-09-09-local-capacity-fixes.md)에 정의한다.
+
+최신 harness `282e6e1`의 FREE 12·fault·overload·reconciliation·FREE 100 단기 시험 5개는 모두 통과했다. 최종 `normal1000-v2-03`은 예정 4,500/시작 4,446/missed 54, 실제 14.28996TPS였고 message·opening·history·end 실패 21·58·198·43건과 서버 추가 p95 1,424.414ms로 기능·지연·전체 판정이 **FAIL**이다. 실패 320건은 모두 retryable과 `Retry-After: 1`을 보존했다. strict canonical accepted 5,566건, exact final history 1,000페이지와 inflight 940페이지·총 34,269항목, provider·assessment·telemetry·resource·cleanup은 통과했지만 출시 자격을 충족하지 못했다.
