@@ -392,7 +392,10 @@ def execute(profile, *, api_source, output):
                 process = subprocess.Popen(
                     command,
                     cwd=chat,
-                    env=env,
+                    env={
+                        **env,
+                        "CAPACITY_TELEMETRY_PATH": str(output / f"{role}.telemetry.jsonl"),
+                    },
                     stdout=handle,
                     stderr=subprocess.STDOUT,
                     start_new_session=True,
@@ -440,6 +443,8 @@ def execute(profile, *, api_source, output):
                 "--turns",
                 str(profile["turns"]),
             ]
+            if "user_input_bytes" in profile:
+                command += ["--user-input-bytes", str(profile["user_input_bytes"])]
         elif profile.get("scenario") == "faults":
             command = [
                 str(chat / ".venv/bin/python"),

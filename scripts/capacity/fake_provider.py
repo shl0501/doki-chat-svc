@@ -118,7 +118,15 @@ def configure_runtime(path):
         raise ValueError("CHAT_ENV accepts capacity settings only")
     preserved = {
         key: os.environ[key]
-        for key in ("PATH", "HOME", "TMPDIR", "LANG", "TZ", "CAPACITY_RUN_DIR")
+        for key in (
+            "PATH",
+            "HOME",
+            "TMPDIR",
+            "LANG",
+            "TZ",
+            "CAPACITY_RUN_DIR",
+            "CAPACITY_TELEMETRY_PATH",
+        )
         if key in os.environ
     }
     os.environ.clear()
@@ -265,6 +273,45 @@ def output_text(role, body):
     packed = json.dumps(body, ensure_ascii=False)
     casual = "[ACTIVE_SPEECH_LEVEL: CASUAL_KOREAN]" in packed
     return "이렇게 이야기 나누니 반가워." if casual else "이렇게 이야기 나누니 반가워요."
+
+
+def request_input_metrics(body, raw):
+    """Measure SDK request text without retaining transcript content.
+
+    Token figures match this synthetic provider's bytes/4 usage placeholder;
+    they are not a tokenizer result or billed provider usage.
+    """
+
+    def texts(value):
+        if isinstance(value, str):
+            yield value
+        elif isinstance(value, list):
+            for item in value:
+                yield from texts(item)
+        elif isinstance(value, dict):
+            for key in ("text", "content", "parts"):
+                if key in value:
+                    yield from texts(value[key])
+
+    values = [
+        text
+        for key in (
+            "messages",
+            "contents",
+            "systemInstruction",
+            "system_instruction",
+            "input",
+            "instructions",
+        )
+        for text in texts(body.get(key))
+    ]
+    return {
+        "input_bytes": len(raw),
+        "input_text_utf8_bytes": sum(len(value.encode("utf-8")) for value in values),
+        "input_text_characters": sum(map(len, values)),
+        "estimated_input_tokens": max(1, len(raw) // 4),
+        "token_accounting": "synthetic_wire_bytes_div4_not_billed",
+    }
 
 
 class ControlState:
@@ -414,7 +461,7 @@ def create_fake_app(token):
                 "role": role,
                 "started_at": time.time(),
                 "status": status,
-                "input_bytes": len(raw),
+                **request_input_metrics(body, raw),
                 "input_sha256": hashlib.sha256(raw).hexdigest(),
             }
         )

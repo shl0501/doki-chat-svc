@@ -4,6 +4,11 @@ import argparse
 import json
 
 from scripts.capacity.fake_provider import configure_runtime, install_provider_boundary
+from scripts.capacity.telemetry import (
+    configure_telemetry,
+    install_event_timestamps,
+    instrument_http_pools,
+)
 
 
 def main():
@@ -14,6 +19,9 @@ def main():
     )
     args = parser.parse_args()
     data = configure_runtime(args.runtime)
+    configure_telemetry()
+    install_event_timestamps()
+    instrument_http_pools()
     install_provider_boundary(data)
     from relationship_quest_chat.adapters.http.app import app
     from relationship_quest_chat.config import RuntimeSettings

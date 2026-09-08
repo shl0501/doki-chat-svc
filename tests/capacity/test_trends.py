@@ -1,3 +1,4 @@
+from scripts.capacity.telemetry import MONOTONIC_FIELD
 from scripts.capacity.trends import check_trends
 
 
@@ -23,7 +24,24 @@ def samples(values):
 
 
 def check(rows, duration=1800):
-    return check_trends(rows, ["chat"], duration=duration, workload_start=0)
+    events = []
+    for row in rows:
+        timestamp = 1000 + row["elapsed_seconds"]
+        for event, fields in (
+            ("capacity.loop_lag", {"lagMs": 1}),
+            ("db.pool_checkout", {"queueWaitMs": 1}),
+            ("provider.admitted", {"queueWaitMs": 1}),
+            ("capacity.wait", {"metric": "http_pool_wait_ms", "elapsedMs": 1}),
+        ):
+            events.append({"event": event, MONOTONIC_FIELD: timestamp, **fields})
+    return check_trends(
+        rows,
+        ["chat"],
+        duration=duration,
+        workload_start=0,
+        telemetry_events={"chat": events},
+        workload_started_monotonic=1000,
+    )
 
 
 def test_rising_memory_under_absolute_ceiling_is_not_a_soak_pass():
@@ -59,3 +77,18 @@ def test_short_run_explicitly_does_not_claim_soak_coverage():
     report = check([], duration=120)
     assert report["ok"]
     assert report["applicable"] is False
+
+
+def test_resource_stability_without_time_window_signals_cannot_pass_soak():
+    report = check_trends(samples([(100, 2, 1)] * 5), ["chat"], duration=1800, workload_start=0)
+    assert not report["ok"]
+    assert not report["telemetry"]["ok"]
+
+
+def test_resource_and_telemetry_windows_share_boundaries():
+    report = check(samples([(100, 2, 1)] * 5))
+    assert report["ok"]
+    for resource_window, timing_window in zip(
+        report["windows"], report["telemetry"]["windows"], strict=True
+    ):
+        assert resource_window["start_seconds"] + 1000 == timing_window["start_monotonic"]

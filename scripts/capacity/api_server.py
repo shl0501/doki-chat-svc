@@ -289,6 +289,9 @@ def create_bootstrap_app() -> FastAPI:
 
 def create_capacity_app() -> FastAPI:
     prepare_environment()
+    from scripts.capacity.telemetry import install_api_instrumentation
+
+    install_api_instrumentation()
     from app.main import create_app as create_real_app
 
     app = create_real_app()

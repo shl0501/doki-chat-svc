@@ -3,12 +3,21 @@
 import math
 from statistics import median
 
+from scripts.capacity.telemetry import soak_window_plan, summarize_timing_windows
 
-def check_trends(samples, roles, *, duration, workload_start):
+
+def check_trends(
+    samples,
+    roles,
+    *,
+    duration,
+    workload_start,
+    telemetry_events=None,
+    workload_started_monotonic=None,
+):
     if duration < 1800:
         return {"ok": True, "applicable": False, "reason": "short run is not a soak test"}
-    warmup, width = (600, 1200) if duration >= 7200 else (300, 300)
-    count = int((duration - warmup) // width)
+    warmup, width, count = soak_window_plan(duration)
     windows, errors, growth = [], [], []
     for index in range(count):
         lower = workload_start + warmup + index * width
@@ -51,8 +60,14 @@ def check_trends(samples, roles, *, duration, workload_start):
                 values = [w["metrics"][metric] for w in windows[offset : offset + 4]]
                 if all(b > a for a, b in zip(values, values[1:], strict=False)):
                     growth.append({"metric": metric, "first_window": offset, "values": values})
+    telemetry = summarize_timing_windows(
+        telemetry_events,
+        roles,
+        duration=duration,
+        workload_started_monotonic=workload_started_monotonic,
+    )
     return {
-        "ok": not errors and not growth,
+        "ok": not errors and not growth and telemetry["ok"],
         "applicable": True,
         "warmup_seconds": warmup,
         "window_seconds": width,
@@ -60,6 +75,7 @@ def check_trends(samples, roles, *, duration, workload_start):
         "windows": windows,
         "errors": errors,
         "growth": growth,
+        "telemetry": telemetry,
         "policy": (
             "three consecutive increases require investigation; "
             "sampled stability is not proof of no leaks"

@@ -9,9 +9,12 @@ from pathlib import Path
 from scripts.capacity.measure import distribution
 
 
-def read_events(path: Path):
+def read_events(path: Path, *, start_byte=0, end_byte=None):
     events = []
-    for line in path.read_text().splitlines():
+    with path.open("rb") as handle:
+        handle.seek(start_byte)
+        raw = handle.read() if end_byte is None else handle.read(max(0, end_byte - start_byte))
+    for line in raw.decode(errors="replace").splitlines():
         marker = line.find("{")
         if marker < 0:
             continue
@@ -146,16 +149,15 @@ class RecordRequestTiming:
             await self.app(scope, receive, recording_send)
         finally:
             if turn_id and completed is not None:
-                print(
-                    json.dumps(
-                        {
-                            "event": "capacity.request_completed",
-                            "turnId": turn_id,
-                            "started": started,
-                            "completed": completed,
-                            "headers_at": headers_at,
-                            "requestId": request_id,
-                        }
-                    ),
-                    flush=True,
+                from scripts.capacity.telemetry import emit_telemetry
+
+                emit_telemetry(
+                    {
+                        "event": "capacity.request_completed",
+                        "turnId": turn_id,
+                        "started": started,
+                        "completed": completed,
+                        "headers_at": headers_at,
+                        "requestId": request_id,
+                    }
                 )

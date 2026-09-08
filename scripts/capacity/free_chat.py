@@ -506,6 +506,181 @@ def counts(runtime_path):
     return output
 
 
+def user_message(turn, input_bytes=0):
+    if not input_bytes:
+        return f"자유 통화 {turn}번째 이야기예요. 오늘 있었던 일을 편하게 나누고 싶어요."
+    prefix = f"CAPACITY_FREE_CHAT_LONG_TURN_{turn:04d}. "
+    if input_bytes < len(prefix) or input_bytes > 4096:
+        raise ValueError("synthetic user input must be between prefix size and 4096 bytes")
+    sentence = "We can talk about a calm walk and the small things we noticed today. "
+    return prefix + (sentence * (input_bytes // len(sentence) + 1))[: input_bytes - len(prefix)]
+
+
+async def full_history(driver, user, operation, *, max_pages):
+    from urllib.parse import urlencode
+
+    messages, cursors = [], set()
+    cursor = None
+    for _ in range(max_pages):
+        query = {"limit": 100}
+        if cursor is not None:
+            query["cursor"] = cursor
+        ok, body = await driver.json_request(
+            user,
+            "GET",
+            f"/api/v1/conversations/{user.character_id}/messages?{urlencode(query)}",
+            operation,
+        )
+        if not ok:
+            raise RuntimeError("FREE_CHAT history page failed")
+        messages.extend(body["messages"])
+        cursor = body.get("next_cursor")
+        if cursor is None:
+            if len({row.get("id") for row in messages}) != len(messages):
+                raise RuntimeError("FREE_CHAT history pages overlap")
+            return messages
+        if not isinstance(cursor, str) or not cursor or cursor in cursors:
+            raise RuntimeError("FREE_CHAT history cursor invalid or repeated")
+        cursors.add(cursor)
+    raise RuntimeError("FREE_CHAT history pagination bound exceeded")
+
+
+async def provider_metrics(client, runtime, measurements):
+    started = time.monotonic()
+    status, code, ok = 0, None, False
+    try:
+        response = await client.get(
+            runtime["FAKE_URL"] + "/metrics",
+            timeout=5,
+            headers={"X-RQC-Internal-Token": runtime["INTERNAL_TOKEN"]},
+        )
+        status = response.status_code
+        body = response.json()
+        if status != 200 or not isinstance(body, dict) or not body.get("synthetic"):
+            raise RuntimeError("FREE_CHAT provider measurement unavailable")
+        ok = True
+        return body
+    except BaseException as exc:
+        code = type(exc).__name__
+        raise
+    finally:
+        measurements.request(
+            operation="provider_metrics",
+            status=status,
+            ok=ok,
+            code=code,
+            elapsed=time.monotonic() - started,
+        )
+
+
+def input_sample(before, after, *, phase, turn, call_id, message, request, frames):
+    seen = {entry["id"] for entry in before["recent"]}
+    new = [entry for entry in after["recent"] if entry["id"] not in seen]
+    previous, current = before["roles"]["dialogue"], after["roles"]["dialogue"]
+    if (
+        len(new) != 1
+        or new[0].get("role") != "dialogue"
+        or new[0].get("status") != 200
+        or current["started"] != previous["started"] + 1
+        or current["completed"] != previous["completed"] + 1
+        or current["failed"] != previous["failed"]
+        or current["cancelled"] != previous["cancelled"]
+    ):
+        raise RuntimeError("FREE_CHAT sequential provider request identity or completion mismatch")
+    ready = [frame for frame in frames if frame["event"] == "output_ready"]
+    if len(ready) != 1 or not request["ok"]:
+        raise RuntimeError("FREE_CHAT measured turn has no exact successful terminal")
+    return {
+        "phase": phase,
+        "turn": turn,
+        "call_id": call_id,
+        "client_message_id": request["client_message_id"],
+        "api_turn_id": request["api_turn_id"],
+        "generation_job_id": ready[0]["data"]["generationJobId"],
+        "generation_attempt": ready[0]["data"]["attempt"],
+        "terminal_event_id": ready[0]["id"],
+        "fake_request_id": new[0]["id"],
+        "user_input_bytes": len(message.encode("utf-8")),
+        **{
+            key: new[0][key]
+            for key in (
+                "input_bytes",
+                "input_sha256",
+                "input_text_utf8_bytes",
+                "input_text_characters",
+                "estimated_input_tokens",
+                "token_accounting",
+            )
+        },
+    }
+
+
+def input_growth_report(samples, *, turns, input_bytes):
+    first = [row for row in samples if row.get("phase") == "first_call"]
+    reentry = [row for row in samples if row.get("phase") == "reentry"]
+    errors = []
+    if (
+        [row.get("turn") for row in first] != list(range(1, turns + 1))
+        or len(reentry) != 1
+        or len(samples) != turns + 1
+    ):
+        errors.append("INPUT_MEASUREMENT_INCOMPLETE")
+    for key in ("client_message_id", "fake_request_id"):
+        if any(not row.get(key) for row in samples) or len(
+            {row.get(key) for row in samples}
+        ) != len(samples):
+            errors.append("INPUT_REQUEST_IDENTITY_MISSING_OR_DUPLICATE")
+    valid_sizes = all(
+        row.get("user_input_bytes") == input_bytes
+        and type(row.get("input_bytes")) is int
+        and row["input_bytes"] > input_bytes
+        and type(row.get("input_text_utf8_bytes")) is int
+        and row["input_text_utf8_bytes"] >= input_bytes
+        and row.get("estimated_input_tokens") == max(1, row["input_bytes"] // 4)
+        and row.get("token_accounting") == "synthetic_wire_bytes_div4_not_billed"
+        for row in samples
+    )
+    if not valid_sizes:
+        errors.append("INPUT_SIZE_OR_TOKEN_ESTIMATE_INVALID")
+    if valid_sizes and first:
+        if any(
+            b["input_text_utf8_bytes"] - a["input_text_utf8_bytes"] < input_bytes
+            or b["input_bytes"] <= a["input_bytes"]
+            for a, b in zip(first, first[1:], strict=False)
+        ):
+            errors.append("PROMPT_HISTORY_DID_NOT_ACCUMULATE_EACH_TURN")
+        if (
+            reentry
+            and reentry[0]["input_text_utf8_bytes"]
+            < first[-1]["input_text_utf8_bytes"] + input_bytes
+        ):
+            errors.append("REENTRY_DID_NOT_CARRY_LONG_CALL_HISTORY")
+    return {
+        "ok": not errors,
+        "errors": errors,
+        "scope": (
+            "sequential message requests matched by one new fake dialogue request "
+            "between stream boundaries"
+        ),
+        "token_accounting": (
+            "synthetic estimate max(1, SDK wire UTF-8 bytes // 4); not tokenizer or billed usage"
+        ),
+        "actual_billed_tokens": None,
+        "estimated_input_tokens_total": sum(
+            row["estimated_input_tokens"]
+            for row in samples
+            if type(row.get("estimated_input_tokens")) is int
+        ),
+        "first_call": {
+            "first_input_text_utf8_bytes": first[0].get("input_text_utf8_bytes") if first else None,
+            "last_input_text_utf8_bytes": first[-1].get("input_text_utf8_bytes") if first else None,
+            "first_request_bytes": first[0].get("input_bytes") if first else None,
+            "last_request_bytes": first[-1].get("input_bytes") if first else None,
+        },
+        "samples": samples,
+    }
+
+
 async def execute(args):
     import httpx
 
@@ -527,13 +702,21 @@ async def execute(args):
     result_dir = Path(args.runtime).parent / "results" / args.name
     result_dir.mkdir(parents=True, exist_ok=False)
     m = Measurements(result_dir)
+    measure_input = args.user_input_bytes > 0
+    input_samples = []
     report = {
         "passed": False,
         "offset": OFFSET,
         "member_id": user.member_id,
-        "scope": "single-owner FREE_CHAT functional diagnostic; no capacity or real-model claim",
+        "scope": (
+            "single-owner FREE_CHAT input-length probe; synthetic provider, "
+            "no real-model capacity claim"
+            if measure_input
+            else "single-owner FREE_CHAT functional diagnostic; no capacity or real-model claim"
+        ),
         "setup_bypasses": __doc__,
         "turns_first_call": args.turns,
+        "user_input_bytes": args.user_input_bytes,
     }
     driver = None
     diagnostics = result_dir / "stages.jsonl"
@@ -554,29 +737,47 @@ async def execute(args):
             base_url=runtime["API_URL"], timeout=httpx.Timeout(60, connect=5), trust_env=False
         ) as client:
             driver = Driver(client, m, SimpleNamespace(name=args.name))
-            if not await driver.begin(user):
-                raise RuntimeError("FREE_CHAT opening failed")
-            first_call = user.call_id
-            for turn in range(1, args.turns + 1):
+
+            async def message_turn(message, *, phase, turn):
                 cmid = "free-local-" + uuid4().hex
-                message = f"자유 통화 {turn}번째 이야기예요. 오늘 있었던 일을 편하게 나누고 싶어요."
-                ok, _, _ = await driver.stream(
+                before = await provider_metrics(client, runtime, m) if measure_input else None
+                ok, frames, request = await driver.stream(
                     user,
                     f"/api/v1/conversations/{user.character_id}/messages:stream",
                     {"message": message, "client_message_id": cmid},
                     "message",
                     cmid,
                 )
+                if measure_input:
+                    after = await provider_metrics(client, runtime, m)
+                    report["last_provider_metrics"] = after
+                    sample = input_sample(
+                        before,
+                        after,
+                        phase=phase,
+                        turn=turn,
+                        call_id=user.call_id,
+                        message=message,
+                        request=request,
+                        frames=frames,
+                    )
+                    input_samples.append(sample)
+                    with (result_dir / "input-lengths.jsonl").open("a") as output:
+                        output.write(json.dumps(sample) + "\n")
+                return ok
+
+            if not await driver.begin(user):
+                raise RuntimeError("FREE_CHAT opening failed")
+            first_call = user.call_id
+            for turn in range(1, args.turns + 1):
+                ok = await message_turn(
+                    user_message(turn, args.user_input_bytes),
+                    phase="first_call",
+                    turn=turn,
+                )
                 if not ok:
                     raise RuntimeError("FREE_CHAT message failed")
-            ok, _ = await driver.json_request(
-                user,
-                "GET",
-                f"/api/v1/conversations/{user.character_id}/messages?limit=100",
-                "history",
-            )
-            if not ok:
-                raise RuntimeError("FREE_CHAT history failed")
+            await full_history(driver, user, "history", max_pages=args.turns + 10)
             if not await driver.end(user):
                 raise RuntimeError("FREE_CHAT first end failed")
             ok, repeated = await driver.json_request(
@@ -589,27 +790,21 @@ async def execute(args):
             second_call = user.call_id
             if second_call == first_call:
                 raise RuntimeError("FREE_CHAT reopen reused call")
-            cmid = "free-local-" + uuid4().hex
-            ok, _, _ = await driver.stream(
-                user,
-                f"/api/v1/conversations/{user.character_id}/messages:stream",
-                {
-                    "message": "다시 만나서 반가워요. 아까 나눈 이야기를 이어가고 싶어요.",
-                    "client_message_id": cmid,
-                },
-                "message",
-                cmid,
+            ok = await message_turn(
+                user_message(args.turns + 1, args.user_input_bytes)
+                if measure_input
+                else "다시 만나서 반가워요. 아까 나눈 이야기를 이어가고 싶어요.",
+                phase="reentry",
+                turn=1,
             )
             if not ok or not await driver.end(user):
                 raise RuntimeError("FREE_CHAT reopened call failed")
-            ok, _ = await driver.json_request(
+            final_history = await full_history(
+                driver,
                 user,
-                "GET",
-                f"/api/v1/conversations/{user.character_id}/messages?limit=100",
                 "final_history",
+                max_pages=args.turns + 10,
             )
-            if not ok:
-                raise RuntimeError("FREE_CHAT final history failed")
             expected = [dict(e, end_expected=False, assessment_expected=False) for e in m.expected]
             report["wire_audit"] = await asyncio.to_thread(audit_expected, expected, args.runtime)
             report["history_audit"] = await asyncio.to_thread(
@@ -623,7 +818,7 @@ async def execute(args):
             history_ids = await asyncio.to_thread(
                 stored_history_ids, args.runtime, [first_call, second_call]
             )
-            if not history_covers_calls(driver.histories[-1]["messages"], history_ids):
+            if not history_covers_calls(final_history, history_ids):
                 report["errors"].append("FINAL_HISTORY_OMITS_CALL_MESSAGES_OR_MARKERS")
             report["history_required_ids"] = history_ids
             report["after"] = await asyncio.to_thread(counts, args.runtime)
@@ -636,6 +831,13 @@ async def execute(args):
                 for e in m.expected
             ):
                 report["errors"].append("WIRE_ATTEMPT_OR_EVENT_ID_MISSING")
+            if measure_input:
+                report["input_length"] = input_growth_report(
+                    input_samples,
+                    turns=args.turns,
+                    input_bytes=args.user_input_bytes,
+                )
+                report["errors"].extend(report["input_length"]["errors"])
             report["passed"] = (
                 not report["errors"]
                 and report["wire_audit"]["ok"]
@@ -656,6 +858,14 @@ async def execute(args):
         if isinstance(exc, (KeyboardInterrupt, asyncio.CancelledError)):
             raise
     finally:
+        if measure_input:
+            report["input_length"] = input_growth_report(
+                input_samples,
+                turns=args.turns,
+                input_bytes=args.user_input_bytes,
+            )
+            if not report["input_length"]["ok"]:
+                report["passed"] = False
         if report.get("before") is not None:
             try:
                 report["after"] = await asyncio.to_thread(counts, args.runtime)
@@ -688,7 +898,13 @@ def main():
     parser.add_argument("--runtime", type=Path, default=ROOT / "runtime.json")
     parser.add_argument("--seed", type=Path, default=ROOT / "seed.json")
     parser.add_argument("--name", default="free-chat-260")
-    parser.add_argument("--turns", type=int, default=12, choices=range(12, 21))
+    parser.add_argument("--turns", type=int, default=12)
+    parser.add_argument(
+        "--user-input-bytes",
+        type=int,
+        default=0,
+        help="fixed synthetic UTF-8 user input bytes; 0 keeps the twelve-turn diagnostic text",
+    )
     parser.add_argument("--api-seed-chain", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--diagnostics", type=Path, help=argparse.SUPPRESS)
     parser.add_argument(
@@ -703,6 +919,10 @@ def main():
         help="root grants exclusive local DB/provider access; seeds then runs",
     )
     args = parser.parse_args()
+    if not 12 <= args.turns <= 500:
+        parser.error("harness workload must use 12–500 turns; this is not a product turn cap")
+    if args.user_input_bytes != 0 and not 128 <= args.user_input_bytes <= 4096:
+        parser.error("synthetic user input must be 0 or 128–4096 bytes")
     args.runtime = args.runtime.resolve()
     args.seed = args.seed.resolve()
     if not args.execute_exclusive:

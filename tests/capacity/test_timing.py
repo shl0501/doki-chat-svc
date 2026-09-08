@@ -94,3 +94,16 @@ def test_start_finish_events_pair_without_using_another_attempt():
     ]
     paired = pair_provider_intervals(rows)
     assert [(r["attempt"], r["providerStartedAtMonotonicMs"]) for r in paired] == [(2, 30), (1, 20)]
+
+
+def test_event_window_uses_byte_offsets_and_excludes_old_and_later_rows(tmp_path):
+    from scripts.capacity.timing import read_events
+
+    path = tmp_path / "service.log"
+    before = '{"event":"stale","label":"이전"}\n'.encode()
+    current = b'INFO {"event":"current","capacityAtMonotonicSeconds":123}\n'
+    after = b'{"event":"later"}\n'
+    path.write_bytes(before + current + after)
+    assert read_events(path, start_byte=len(before), end_byte=len(before + current)) == [
+        {"event": "current", "capacityAtMonotonicSeconds": 123}
+    ]

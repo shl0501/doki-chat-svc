@@ -430,6 +430,12 @@ async def run(args):
     try:
         before = await asyncio.to_thread(snapshot)
         log_start = events_report.offsets()
+        from scripts.capacity.telemetry import read_telemetry, telemetry_offset
+
+        telemetry_paths = {
+            role: ROOT / f"{role}.telemetry.jsonl" for role in pids if role != "fake"
+        }
+        telemetry_start = {role: telemetry_offset(path) for role, path in telemetry_paths.items()}
         async with httpx.AsyncClient(
             base_url=runtime["API_URL"],
             timeout=httpx.Timeout(60, connect=5),
@@ -706,15 +712,55 @@ async def run(args):
                 and report["api_provider_recovered"]
                 and report["clip_model_exercised"]
             )
+            telemetry_capture_after = time.monotonic()
+            while True:
+                health_checks = []
+                for telemetry_path in telemetry_paths.values():
+                    boundary = telemetry_offset(telemetry_path)
+                    health_checks.append(
+                        read_telemetry(
+                            telemetry_path,
+                            start_byte=boundary,
+                            end_byte=boundary,
+                            completed_after_monotonic=telemetry_capture_after,
+                        )
+                    )
+                if (
+                    all(evidence["ok"] for evidence in health_checks)
+                    or any(
+                        error["error"] != "stale telemetry health"
+                        for evidence in health_checks
+                        for error in evidence["errors"]
+                    )
+                    or time.monotonic() - telemetry_capture_after >= 5
+                ):
+                    break
+                await asyncio.sleep(0.1)
+            telemetry = {
+                role: read_telemetry(
+                    telemetry_path,
+                    start_byte=telemetry_start[role],
+                    end_byte=telemetry_offset(telemetry_path),
+                    completed_after_monotonic=telemetry_capture_after,
+                )
+                for role, telemetry_path in telemetry_paths.items()
+            }
+            report["telemetry_integrity"] = {
+                role: {key: value for key, value in evidence.items() if key != "events"}
+                for role, evidence in telemetry.items()
+            }
+            report["passed"] = report["passed"] and all(
+                evidence["ok"] for evidence in telemetry.values()
+            )
             correlated = correlate(
                 m.requests,
                 m.expected,
                 [
                     e
-                    for e in read_events(ROOT / "api.log")
+                    for e in telemetry["api"]["events"]
                     if e.get("event") == "capacity.request_completed"
                 ],
-                pair_provider_intervals(read_events(ROOT / "chat.log")),
+                pair_provider_intervals(telemetry["chat"]["events"]),
             )
             (path / "correlated-timing.json").write_text(json.dumps(correlated, indent=2))
             report["correlated_timing"] = {k: v for k, v in correlated.items() if k != "samples"}
@@ -745,6 +791,11 @@ async def run(args):
                 list(pids),
                 duration=args.duration,
                 workload_start=initialized - start,
+                workload_started_monotonic=initialized,
+                telemetry_events={
+                    role: telemetry[role]["events"] if role in telemetry else []
+                    for role in pids
+                },
             )
             report["passed"] = report["passed"] and report["sustained_trends"]["ok"]
             from scripts.capacity.audit import audit_run_inventory

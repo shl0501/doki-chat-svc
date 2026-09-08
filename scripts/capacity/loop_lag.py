@@ -1,8 +1,9 @@
 """Test-only event loop delay observation for HTTP service lifespans."""
 
 import asyncio
-import json
 import time
+
+from scripts.capacity.telemetry import MONOTONIC_FIELD, emit_telemetry
 
 
 class RecordLoopLag:
@@ -18,14 +19,13 @@ class RecordLoopLag:
             while True:
                 expected = time.monotonic() + 1
                 await asyncio.sleep(1)
-                print(
-                    json.dumps(
-                        {
-                            "event": "capacity.loop_lag",
-                            "lagMs": max(0, time.monotonic() - expected) * 1000,
-                        }
-                    ),
-                    flush=True,
+                observed = time.monotonic()
+                emit_telemetry(
+                    {
+                        "event": "capacity.loop_lag",
+                        "lagMs": max(0, observed - expected) * 1000,
+                        MONOTONIC_FIELD: observed,
+                    }
                 )
 
         async def observe_lifespan(message):

@@ -75,6 +75,17 @@
     "generation_slots": 8,
     "scenario": "faults"
   },
+  "free-chat-long": {
+    "users": 300,
+    "active_users": 1,
+    "rate": 2,
+    "duration": 180,
+    "workers": 1,
+    "generation_slots": 4,
+    "scenario": "free-chat",
+    "turns": 100,
+    "user_input_bytes": 1024
+  },
   "free-chat-12": {
     "users": 300,
     "active_users": 1,
