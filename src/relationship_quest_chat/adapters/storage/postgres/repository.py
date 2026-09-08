@@ -1766,6 +1766,8 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
 
     @staticmethod
     def _require_assessment_capacity(conn: sa.Connection, run_id: str) -> None:
+        if not admission.requires_assessment(conn, run_id):
+            return
         # The caller already holds this run. Keep one policy version through the
         # legacy decision and trigger reservation; an operator CAS cannot split them.
         conn.execute(sa.text("SELECT runtime.lock_assessment_admission_policy(true)"))

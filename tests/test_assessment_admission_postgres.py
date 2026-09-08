@@ -511,3 +511,20 @@ def test_downgrade_fences_writers_before_zero_credit_guard(pg_clean):
         sa.event.remove(Engine, "after_cursor_execute", after_guard)
         command.upgrade(cfg, "head")
     assert repo.assessment_admission_snapshot()["outstanding"] == 1
+
+
+def test_free_chat_does_not_wait_for_the_assessment_policy_lock(pg_clean):
+    from tests.support.free_chat_storage import free_chat_content, new_run
+
+    repo = postgres_contract_repository(pg_clean)
+    new_run(repo, "free-locked", free_chat_content(repo), background="CLUB", user_id="member")
+    configure(repo)
+    with pg_clean.connect() as holder, ThreadPoolExecutor(max_workers=1) as pool:
+        tx = holder.begin()
+        holder.execute(sa.select(schema.assessment_admission_policy).with_for_update()).all()
+        try:
+            result = pool.submit(start, repo, "free-locked").result(timeout=1)
+            assert result.disposition.value == "STARTED"
+        finally:
+            tx.rollback()
+    assert repo.assessment_admission_snapshot()["outstanding"] == 0

@@ -38,6 +38,19 @@ def map_admission_error(operation):
     return mapped
 
 
+def requires_assessment(conn, run_id):
+    """Read only the immutable assessment pin; caller owns the run when admitting."""
+    return conn.scalar(
+        sa.text(
+            "SELECT jsonb_typeof(v.payload #> '{splitPromptBundle,assessment}')='object' "
+            "FROM runtime.run_content_snapshots p "
+            "JOIN content.chapter_versions v ON v.id=p.chapter_version_id "
+            "WHERE p.run_id=:run_id"
+        ),
+        {"run_id": run_id},
+    ) is True
+
+
 def replaces_legacy(conn, run_id):
     p = schema.assessment_admission_policy
     return bool(
