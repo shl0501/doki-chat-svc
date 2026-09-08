@@ -550,6 +550,43 @@ retryable `CLIENT_DISCONNECTED`로 기록한다. client는 draft를 버리고 �
 retry가 replay한다. `GET /v1/runs/{runId}/events`와 `Last-Event-ID`는 이미 commit된 durable event를
 확인하는 recovery 경로이며 worker terminal을 무기한 기다리는 경로가 아니다.
 
+### `GET /v1/runs/{runId}/generation?clientMessageId=...`
+
+현재 회원이 소유한 run에서 특정 요청의 저장된 생성 결과를 유한 JSON 응답으로 읽는다.
+생성을 시작하거나 재시도하지 않으며 SSE 연결을 기다리지 않는다. `clientMessageId`는
+URL query parameter로 인코딩하여 `/`, `%`, 공백을 포함한 기존 요청 키를 그대로 전달한다.
+run 소유자가 다르거나 요청을 찾을 수 없으면 `404`를 반환한다.
+
+```json
+{
+  "runId": "run_01",
+  "clientMessageId": "message-retry-key-01",
+  "generationJobId": "gen_01",
+  "turnNo": 1,
+  "attempt": 1,
+  "executionMode": "inline",
+  "status": "ready",
+  "userMessage": "안녕",
+  "terminal": {
+    "eventId": 42,
+    "eventType": "output_ready",
+    "occurredAt": "2026-09-08T00:00:00Z",
+    "data": {
+      "generationJobId": "gen_01",
+      "runId": "run_01",
+      "turnNo": 1,
+      "attempt": 1,
+      "segments": [{"segmentId": "s1", "text": "반가워요."}]
+    }
+  }
+}
+```
+
+`status`는 `generating`, `ready`, `failed` 중 하나이며, 현재 시도의 terminal이 아직 없으면
+`terminal`은 null이다. opening은 `turnNo=0`, `userMessage=null`을 반환한다.
+terminal의 `data`는 저장된 이벤트 payload이며 `occurredAt`은 조회 시각이 아닌 원본 생성 시각이다.
+동시 재시도 중에도 서로 다른 시도의 상태와 terminal을 섞지 않는다.
+
 ### `POST /v1/runs/{runId}/finalize`
 
 Executes the one-click terminal action. chat-svc waits for required assessment state and returns the

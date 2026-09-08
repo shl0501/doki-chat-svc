@@ -1002,8 +1002,8 @@ def test_readme_distinguishes_seven_production_roles_from_compose_compatibility(
         "migration range: 0001..0018",
     )
     current_contract_examples = (
-        "seven roles",
-        "일곱 역할",
+        "six roles",
+        "여섯 역할",
         "17 roles",
         "migration head 0001_initial_schema",
         "head가 `0001_initial_schema`에 닿지 않는다",
@@ -1018,7 +1018,7 @@ def test_readme_distinguishes_seven_production_roles_from_compose_compatibility(
     assert stale_migration_claim.search(readme) is None
 
     exact_inventory = (
-        "이미지 하나, 운영 역할과 잡 일곱. 같은 digest를 쓴다.\n\n"
+        "이미지 하나, 운영 역할과 잡 여섯. 같은 digest를 쓴다.\n\n"
         "| 역할 | 커맨드 | 하는 일 |\n"
         "|---|---|---|\n"
         "| migrate | `alembic upgrade head` | DDL만. baseline은 "
@@ -1032,18 +1032,16 @@ def test_readme_distinguishes_seven_production_roles_from_compose_compatibility(
         "| API | `relationship-quest-chat-api` | "
         "카탈로그·세션·202 접수·inline generation·SSE replay·동기 finalize |\n"
         "| assessment-worker | `relationship-quest-assessment-worker` | "
-        "`assessment_jobs` outbox |\n"
-        "| turn-result-delivery-worker | `relationship-quest-turn-result-delivery-worker` | "
-        "`terminal_delivery_jobs` outbox → Platform API 내부 endpoint로 terminal event push |"
+        "`assessment_jobs` outbox |"
     )
     exact_evidence = (
-        "| 이미지 한 digest, 일곱 운영 역할/잡 | `deploy/roles.yaml`에 고정. `data/` 포함 |\n"
+        "| 이미지 한 digest, 여섯 운영 역할/잡 | `deploy/roles.yaml`에 고정. `data/` 포함 |\n"
         "| 빈 DB → `alembic upgrade head` | `0001_initial_schema` baseline → "
         "head `0006_drop_quest_playthroughs`. 손 DDL 없음 |"
     )
     assert exact_inventory in readme
     assert exact_evidence in readme
-    assert "digest와 일곱 역할의 digest 일치" in readme
+    assert "digest와 여섯 역할의 digest 일치" in readme
     assert "generation-worker는 rollback compatibility 전용" in readme
     assert "production `deploy/roles.yaml` 역할이 아니다" in readme
     assert (
@@ -1134,7 +1132,8 @@ def test_internal_and_schema_docs_use_inline_current_topology() -> None:
     assert "accepted → draft_delta* → sentence/audio/video" not in html
     assert "Disconnect는 generation cancellation이 아니다" not in html
     assert "provider와 TTS/VOD presentation 완료를 포함" not in html
-    assert "API (inline generation) / assessment worker / turn-result-delivery worker" in schema
+    assert "API (inline generation) / assessment worker" in schema
+    assert "turn-result-delivery worker" not in schema
     assert "→ API / generation worker / assessment worker" not in schema
     assert "rollback compatibility" in schema
 
@@ -1667,54 +1666,35 @@ def test_contracts_describe_the_voice_channel_and_not_a_playable_audio_url() -> 
     assert "pass-through" in platform or "그대로 전달" in platform
 
 
-def test_outbound_terminal_delivery_doc_matches_the_durable_retry_contract() -> None:
-    from relationship_quest_chat.adapters.outbound.catalog import API_SVC_APPLY_TERMINAL
-
+def test_outbound_doc_has_no_terminal_delivery_worker_contract() -> None:
     outbound = _read("chat-svc-outbound-internal-api.md")
 
-    assert "`relationship-quest-turn-result-delivery-worker`" in outbound
-    assert "chat-terminal-delivery-worker" not in outbound
-    for field in API_SVC_APPLY_TERMINAL.request_fields:
-        assert f'"{field}"' in outbound
-    assert "optional `occurredAt`" in outbound
-    for outcome in API_SVC_APPLY_TERMINAL.response_outcomes:
-        assert f'"{outcome}"' in outbound
-    assert "no attempt limit" in outbound
-    assert "final delay is capped at 60 seconds" in outbound
-    assert "5-minute grace" in outbound
-    assert "`UNKNOWN_TURN`" in outbound
-    assert "`GENERATION_IDENTITY_CONFLICT`" in outbound
-    assert "permanent conflict" in outbound
-    assert "inline chat-api writes" in outbound
-    assert '"executionMode": "inline"' in outbound
-    assert "RQC_WORKER_MAX_ATTEMPTS" not in outbound
-    assert "then `FAILED`" not in outbound
-    assert "`409` and every other 4xx" not in outbound
+    assert "relationship-quest-turn-result-delivery-worker" not in outbound
+    assert "chat-turn-result-delivery-worker" not in outbound
+    assert "RQC_API_SVC_BASE_URL" not in outbound
+    assert "| api-svc | apply_terminal |" not in outbound
+    assert "RQC_TERMINAL_DELIVERY_MAX_IN_FLIGHT" not in outbound
 
 
-def test_active_deployment_docs_use_the_turn_result_delivery_role_name() -> None:
+def test_active_deployment_docs_do_not_start_turn_result_delivery_worker() -> None:
     docker = _read("chat-svc-docker.md")
     runbook = (REPO / "docs/runbooks/chat-svc-deploy-rollback.md").read_text(
         encoding="utf-8"
     )
 
-    assert "relationship-quest-turn-result-delivery-worker [--once|--check]" in docker
-    assert "chat-turn-result-delivery-worker" in docker
+    assert "relationship-quest-turn-result-delivery-worker" not in docker
+    assert "chat-turn-result-delivery-worker" not in docker
     assert "relationship-quest-terminal-delivery-worker" not in docker
     assert "chat-terminal-delivery-worker" not in docker
     assert "GENERATION_EXECUTION_MODE=inline" in docker
     assert "여덟 역할" not in docker
-    assert (
-        "docker compose up -d chat-api chat-worker chat-turn-result-delivery-worker"
-        in docker
-    )
+    assert "docker compose up -d chat-api chat-worker" in docker
     assert (
         "docker compose up -d chat-api chat-worker chat-generation-worker "
         "chat-turn-result-delivery-worker"
     ) not in docker
-    assert "turn-result-delivery worker" in runbook
-    assert "terminal-delivery worker" not in runbook
-    assert "일곱 프로세스 역할" in runbook
+    assert "새 task를 기동하지 않는다" in runbook
+    assert "여섯 프로세스 역할" in runbook
     assert "여덟 프로세스 역할" not in runbook
     assert "generation-worker / turn-result-delivery-worker" not in runbook
     assert "API / assessment / generation /" not in runbook
@@ -1729,7 +1709,8 @@ def test_current_compose_commands_load_the_inline_profile_without_generation_wor
         commands = "\n".join(_code_blocks(section))
         assert "--env-file compose.inline.env" in commands
         assert "chat-generation-worker" not in commands
-        assert "chat-api chat-worker chat-turn-result-delivery-worker" in commands
+        assert "chat-api chat-worker" in commands
+        assert "chat-turn-result-delivery-worker" not in commands
 
 
 def test_current_internal_sse_contract_is_text_terminal_only() -> None:
@@ -1748,7 +1729,7 @@ def test_current_internal_sse_contract_is_text_terminal_only() -> None:
         assert "do not wait for voice" in contract or "voice를 기다리지" in contract
 
 
-def test_predeploy_checklist_records_inline_and_delivery_capacity() -> None:
+def test_predeploy_checklist_records_inline_capacity_without_delivery_worker() -> None:
     runbook = (REPO / "docs/runbooks/chat-svc-deploy-rollback.md").read_text(
         encoding="utf-8"
     )
@@ -1758,13 +1739,13 @@ def test_predeploy_checklist_records_inline_and_delivery_capacity() -> None:
         "RQC_INLINE_GENERATION_MAX_IN_FLIGHT",
         "RQC_INLINE_GENERATION_MAX_WAITERS",
         "RQC_INLINE_DB_MAX_CONCURRENCY",
-        "RQC_TERMINAL_DELIVERY_MAX_IN_FLIGHT",
-        "terminal_delivery_jobs",
     ):
         assert field in predeploy
     assert "RQC_GENERATION_MAX_IN_FLIGHT" not in predeploy
     assert "generation replica=2" not in predeploy
     assert "generation 상자" not in predeploy
+    assert "RQC_TERMINAL_DELIVERY_MAX_IN_FLIGHT" not in predeploy
+    assert "terminal_delivery_jobs" not in predeploy
 
 
 def test_docker_production_sections_use_inline_generation_topology() -> None:
@@ -1773,7 +1754,7 @@ def test_docker_production_sections_use_inline_generation_topology() -> None:
     capacity = _heading_section(docker, "## 용량 계산", 2)
 
     assert "chat-generation-worker" not in production
-    assert "chat-turn-result-delivery-worker" in production
+    assert "chat-turn-result-delivery-worker" not in production
     assert "inline generation" in capacity
     assert "+ generation replica" not in capacity
     assert "rollback compatibility" in capacity
@@ -1787,7 +1768,7 @@ def test_current_rollout_uses_inline_api_and_deployed_workers_only() -> None:
 
     assert "GENERATION_EXECUTION_MODE=inline" in rollout
     assert "assessment-worker" in rollout
-    assert "turn-result-delivery-worker" in rollout
+    assert "turn-result-delivery-worker" not in rollout
     assert "generation-worker" not in rollout
 
 
@@ -1821,7 +1802,7 @@ def test_active_alerts_match_the_inline_production_topology() -> None:
     assert "generation worker, DB pool" not in alerts
     assert "role=generation|assessment" not in alerts
     assert "role=assessment" in alerts
-    assert "turn-result-delivery-worker" in alerts
+    assert "turn-result-delivery-worker" not in alerts
 
 
 # The operational story and three distinct reset postures span README, schema
@@ -2126,9 +2107,9 @@ def test_deploy_docs_require_postgres_gate_and_content_verify() -> None:
     assert "relationship-quest-content verify" in deploy
 
 
-def test_readme_requires_one_digest_across_all_seven_production_roles() -> None:
+def test_readme_requires_one_digest_across_all_six_production_roles() -> None:
     readme = (REPO / "README.md").read_text(encoding="utf-8")
-    assert "digest와 일곱 역할의 digest 일치" in readme
+    assert "digest와 여섯 역할의 digest 일치" in readme
     assert "여덟 역할의" not in readme
     assert "아홉 역할의" not in readme
     assert "다섯 역할의" not in readme

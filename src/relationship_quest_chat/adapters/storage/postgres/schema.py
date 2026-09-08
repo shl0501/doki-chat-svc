@@ -474,10 +474,8 @@ generation_events = sa.Table(
     sa.Index("idx_generation_events_replay", "run_id", "event_id"),
 )
 
-# Terminal-delivery outbox: one row per terminal generation event (output_ready /
-# failed) that the platform api must apply to its own ledger. Written in the same
-# transaction as the event, drained by chat-terminal-delivery-worker. The api-svc
-# relay is therefore a pure pass-through and needs no recovery of its own.
+# Retired terminal-delivery outbox retained for historical migration compatibility.
+# Runtime generation commits no longer insert rows here.
 terminal_delivery_jobs = sa.Table(
     "terminal_delivery_jobs",
     metadata,

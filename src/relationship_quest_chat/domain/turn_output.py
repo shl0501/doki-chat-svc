@@ -96,14 +96,6 @@ class OpeningSource(StrEnum):
     PINNED = "pinned"
 
 
-class TerminalDeliveryStatus(StrEnum):
-    PENDING = "PENDING"
-    RUNNING = "RUNNING"
-    DONE = "DONE"
-    FAILED = "FAILED"  # rolling compatibility read only
-    DEAD = "DEAD"
-
-
 class GenerationAttemptDisposition(StrEnum):
     STARTED = "STARTED"
     READY_REPLAY = "READY_REPLAY"
@@ -200,38 +192,11 @@ class GenerationAttemptStart:
 
 
 @dataclass(frozen=True, slots=True)
-class TerminalDeliveryJob:
-    """One terminal generation event (output_ready/failed) owed to the platform api.
+class GenerationResultSnapshot:
+    """One message's generation job and terminal event from one repository snapshot."""
 
-    Outbox row keyed by the terminal `generation_events.event_id`. The worker pushes
-    it to api-svc so the SSE relay never has to persist history itself; identity
-    for the platform side is `(user_id, client_message_id)`.
-    """
-
-    event_id: int
-    job_id: str
-    run_id: str
-    turn_no: int
-    user_id: str
-    client_message_id: str
-    event_type: str
-    generation_attempt: int
-    execution_mode: GenerationExecutionMode
-    payload: Mapping[str, object]
-    status: TerminalDeliveryStatus
-    attempts: int
-    claim_version: int
-    created_at: datetime | float | None = None
-    last_http_status: int | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class TerminalDeliveryQueueSnapshot:
-    pending_count: int
-    ready_lane_count: int
-    active_lane_count: int
-    oldest_unresolved_age_seconds: float | None
-    oldest_blocked_lane_age_seconds: float | None
+    job: GenerationJob
+    terminal: TurnOutputEvent | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -249,6 +214,7 @@ class TurnOutputEvent:
     turn_no: int
     event_type: str
     payload: Mapping[str, object]
+    created_at: datetime | float | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "payload", cast(Mapping[str, object], _freeze_json(self.payload)))

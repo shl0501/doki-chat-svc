@@ -322,11 +322,11 @@ def test_ordered_terminal_delivery_migration_normalizes_legacy_rows_and_downgrad
     fresh_database,
 ) -> None:
     from relationship_quest_chat.adapters.storage.postgres import schema
-    from tests.test_ordered_terminal_delivery_postgres import _enqueue_output
     from tests.test_split_run_repository_contract import (
         _created,
         postgres_contract_repository,
     )
+    from tests.test_turn_output_repository_contract import _commit_ready, _start_inline
 
     config = Config(str(_REPO_ROOT / "alembic.ini"))
     # 리포지토리는 언제나 **head 스키마**를 기술한다. 0004 가 run 에 소유자 컬럼을
@@ -337,8 +337,33 @@ def test_ordered_terminal_delivery_migration_normalizes_legacy_rows_and_downgrad
     event_ids: dict[str, int] = {}
     for legacy_status in ("retryable", "permanent", "running"):
         run_id = f"migration-{legacy_status}"
-        _created(repository, run_id, user_id=f"user-{legacy_status}")
-        event_ids[legacy_status] = _enqueue_output(repository, run_id, legacy_status)
+        user_id = f"user-{legacy_status}"
+        _created(repository, run_id, user_id=user_id)
+        job = _start_inline(repository, run_id, legacy_status).job
+        _commit_ready(repository, run_id, job.job_id, job, text=legacy_status)
+        terminal = repository.generation_terminal_event(
+            job.job_id, claim_attempt=job.attempts
+        )
+        event_ids[legacy_status] = terminal.event_id
+        payload = dict(terminal.payload)
+        payload["segments"] = [dict(segment) for segment in payload["segments"]]
+        # Runtime no longer writes this retired queue. Seed a historical row
+        # explicitly so the migration's normalization and downgrade remain covered.
+        with fresh_database.begin() as conn:
+            conn.execute(
+                sa.insert(schema.terminal_delivery_jobs).values(
+                    event_id=terminal.event_id,
+                    job_id=job.job_id,
+                    run_id=run_id,
+                    turn_no=job.turn_no,
+                    user_id=user_id,
+                    client_message_id=legacy_status,
+                    event_type=terminal.event_type,
+                    generation_attempt=job.attempts,
+                    execution_mode=job.execution_mode.value,
+                    payload=payload,
+                )
+            )
 
     command.downgrade(config, "0002_free_chat")
 

@@ -18,9 +18,9 @@ from relationship_quest_chat.domain.turn_output import (
     GenerationAttemptStart,
     GenerationExecutionMode,
     GenerationJob,
+    GenerationResultSnapshot,
     GenerationTextCommit,
     OpeningSource,
-    TerminalDeliveryJob,
     TextSegment,
     TurnOutputEvent,
 )
@@ -226,6 +226,9 @@ class ChapterRunRepository(Protocol):
     def generation_job_for_message(
         self, run_id: str, client_message_id: str
     ) -> GenerationJob | None: ...
+    def generation_result_for_message(
+        self, run_id: str, client_message_id: str
+    ) -> GenerationResultSnapshot | None: ...
     def start_generation_attempt(
         self,
         run_id: str,
@@ -318,24 +321,6 @@ class ChapterRunRepository(Protocol):
     def generation_events_after(
         self, run_id: str, *, after_event_id: int
     ) -> tuple[TurnOutputEvent, ...]: ...
-    def claim_terminal_delivery_jobs(
-        self, *, batch: int, lease_seconds: float
-    ) -> tuple[TerminalDeliveryJob, ...]: ...
-    def renew_terminal_delivery_lease(
-        self, event_id: int, *, claim_version: int, lease_seconds: float
-    ) -> TerminalDeliveryJob: ...
-    def complete_terminal_delivery(self, event_id: int, *, claim_version: int) -> None: ...
-    def fail_terminal_delivery_job(
-        self,
-        event_id: int,
-        *,
-        claim_version: int,
-        error_code: str,
-        retry_delay_seconds: float | None,
-        last_http_status: int | None = None,
-    ) -> None: ...
-    def recover_expired_terminal_delivery_leases(self) -> int: ...
-
     # --- 상태 전이 (각각 원자 단위, before/after 스냅샷 차분을 adapter가 영속화) ---
     def commit_turn(
         self,

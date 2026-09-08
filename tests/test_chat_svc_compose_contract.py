@@ -14,7 +14,6 @@ COMPOSE_COMPATIBILITY_SERVICES = (
     "chat-api",
     "chat-worker",
     "chat-generation-worker",
-    "chat-turn-result-delivery-worker",
 )
 
 
@@ -116,23 +115,12 @@ def test_assessment_worker_exposes_separate_batch_and_concurrency_controls() -> 
     assert "RQC_WORKER_BATCH_SIZE" not in environment
 
 
-def test_turn_result_delivery_worker_uses_dedicated_command_and_controls() -> None:
+def test_turn_result_delivery_worker_is_not_part_of_the_compose_topology() -> None:
     compose = _compose("compose.yaml")
-    worker = compose["services"]["chat-turn-result-delivery-worker"]
+    local = _compose("compose.local.yaml")
 
-    assert worker["command"] == ["relationship-quest-turn-result-delivery-worker"]
-    assert worker["healthcheck"]["test"] == [
-        "CMD",
-        "relationship-quest-turn-result-delivery-worker",
-        "--check",
-    ]
-    assert worker["environment"]["RQC_TERMINAL_DELIVERY_MAX_IN_FLIGHT"] == (
-        "${RQC_TERMINAL_DELIVERY_MAX_IN_FLIGHT:-4}"
-    )
-    assert worker["environment"]["RQC_TERMINAL_DELIVERY_MAX_BACKOFF_SECONDS"] == (
-        "${RQC_TERMINAL_DELIVERY_MAX_BACKOFF_SECONDS:-60}"
-    )
-    assert "RQC_GENERATION_MAX_IN_FLIGHT" not in worker["environment"]
+    assert "chat-turn-result-delivery-worker" not in compose["services"]
+    assert "chat-turn-result-delivery-worker" not in local["services"]
 
 
 def test_generation_and_api_share_database_url_without_a_redis_topology() -> None:

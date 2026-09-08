@@ -8,6 +8,7 @@ from threading import Event
 import pytest
 import sqlalchemy as sa
 
+from relationship_quest_chat.adapters.storage.postgres import schema
 from relationship_quest_chat.adapters.storage.postgres.repository import (
     PostgresChapterRunRepository,
 )
@@ -22,6 +23,24 @@ from tests.test_split_run_repository_contract import _created, postgres_contract
 from tests.test_turn_output_repository_contract import _begin_close, _commit_ready, _start_inline
 
 pytestmark = pytest.mark.pg
+
+
+def test_committed_terminal_does_not_write_historical_delivery_queue(pg_clean) -> None:
+    repository = postgres_contract_repository(pg_clean)
+    _created(repository, "run-no-delivery")
+    job = _start_inline(repository, "run-no-delivery", "message-1").job
+
+    _commit_ready(repository, "run-no-delivery", job.job_id, job, text="stored reply")
+
+    stored = repository.load_run("run-no-delivery")
+    events = repository.generation_events_after("run-no-delivery", after_event_id=0)
+    with pg_clean.connect() as connection:
+        queue_count = connection.scalar(
+            sa.select(sa.func.count()).select_from(schema.terminal_delivery_jobs)
+        )
+    assert stored.snapshot.dialogue_turns[-1].character_dialogue == "stored reply"
+    assert events[-1].event_type == "output_ready"
+    assert queue_count == 0
 
 
 @pytest.mark.parametrize("winner", ["admission", "close"])

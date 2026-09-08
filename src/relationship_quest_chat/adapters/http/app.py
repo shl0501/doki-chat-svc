@@ -27,7 +27,7 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 import sqlalchemy as sa
-from fastapi import FastAPI, Header, Request
+from fastapi import FastAPI, Header, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -1035,6 +1035,42 @@ async def generation_events(
         ),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
+    )
+
+
+@app.get(
+    "/v1/runs/{run_id}/generation",
+    tags=["Dialogue"],
+    summary="한 사용자 메시지의 생성 결과 조회",
+    description="대기하지 않고 현재 생성 상태와 저장된 종단 결과를 조회한다.",
+)
+def generation_result_query(
+    run_id: str,
+    client_message_id: str = Query(alias="clientMessageId"),
+    x_user_id: str | None = Header(default=None),
+) -> dict[str, Any]:
+    return _store.generation_result(
+        run_id,
+        client_message_id,
+        user_id=_resolve_user(x_user_id),
+    )
+
+
+@app.get(
+    "/v1/runs/{run_id}/messages/{client_message_id}/generation",
+    tags=["Dialogue"],
+    summary="한 사용자 메시지의 생성 결과 조회",
+    description="대기하지 않고 현재 생성 상태와 저장된 종단 결과를 조회한다.",
+)
+def generation_result(
+    run_id: str,
+    client_message_id: str,
+    x_user_id: str | None = Header(default=None),
+) -> dict[str, Any]:
+    return _store.generation_result(
+        run_id,
+        client_message_id,
+        user_id=_resolve_user(x_user_id),
     )
 
 

@@ -56,38 +56,6 @@ TTS_DELIVER_UTTERANCE = OutboundInternalApi(
     wired=True,
 )
 
-# api-svc (platform api) — `app/api/routes/internal_chat_stream.py`
-# `POST /internal/chat-stream/turns/terminal`: turn-result-delivery-worker pushes one
-# durable terminal generation event (output_ready / failed) so the platform ledger is
-# written from the outbox, never from the SSE relay. The success outcome distinguishes
-# new, replayed, and obsolete attempts. A 409 is the structured identity conflict below.
-API_SVC_APPLY_TERMINAL = OutboundInternalApi(
-    service="api-svc",
-    operation="apply_terminal",
-    method="POST",
-    path="/internal/chat-stream/turns/terminal",
-    request_fields=(
-        "userId",
-        "clientMessageId",
-        "generationJobId",
-        "runId",
-        "turnNo",
-        "generationAttempt",
-        "executionMode",
-        "eventId",
-        "eventType",
-        # Optional for compatibility; api-svc uses its receipt time when absent.
-        "occurredAt",
-        "data",
-    ),
-    optional_request_fields=("occurredAt",),
-    response_fields=("outcome",),
-    response_outcomes=("new", "replay", "obsolete"),
-    error_responses=((409, "detail.code", "GENERATION_IDENTITY_CONFLICT"),),
-    wired=True,
-)
-
 OUTBOUND_INTERNAL_APIS: tuple[OutboundInternalApi, ...] = (
     TTS_DELIVER_UTTERANCE,
-    API_SVC_APPLY_TERMINAL,
 )

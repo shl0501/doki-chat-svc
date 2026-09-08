@@ -35,16 +35,7 @@ def test_every_long_running_role_owns_a_drain_strategy_and_its_own_env_profile()
     document = yaml.safe_load(ROLES.read_text(encoding="utf-8"))
     roles = {role["name"]: role for role in document["roles"]}
 
-    assert roles["turn-result-delivery-worker"] == {
-        "name": "turn-result-delivery-worker",
-        "command": ["relationship-quest-turn-result-delivery-worker"],
-        "check": ["relationship-quest-turn-result-delivery-worker", "--check"],
-        "stop_timeout": 90,
-        "env_profile": "chat-svc-turn-result-delivery",
-        "environment": {"RQC_API_SVC_BASE_URL": "${infra.endpoints.api}"},
-        "replace": "drain",
-        "required": True,
-    }
+    assert "turn-result-delivery-worker" not in roles
     assert roles["assessment-worker"] == {
         "name": "assessment-worker",
         "command": ["relationship-quest-assessment-worker"],
@@ -386,7 +377,6 @@ def test_full_compose_compatibility_topology_keeps_the_legacy_generation_service
         "chat-admin-api",
         "chat-worker",
         "chat-generation-worker",
-        "chat-turn-result-delivery-worker",
     }
     assert admin["depends_on"] == {
         "chat-admin-grant": {"condition": "service_completed_successfully"}
@@ -488,7 +478,8 @@ def test_default_compose_smoke_runs_inline_without_generation_worker(tmp_path: P
     commands = docker_log.read_text(encoding="utf-8")
     launch = next(line for line in commands.splitlines() if " up -d " in line)
     assert launch.startswith("mode=inline ")
-    assert "chat-api chat-worker chat-turn-result-delivery-worker" in launch
+    assert "chat-api chat-worker" in launch
+    assert "chat-turn-result-delivery-worker" not in launch
     assert "chat-generation-worker" not in launch
     assert "chat-terminal-delivery-worker" not in launch
     calls = [json.loads(line) for line in curl_log.read_text(encoding="utf-8").splitlines()]

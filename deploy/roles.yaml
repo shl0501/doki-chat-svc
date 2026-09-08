@@ -58,12 +58,3 @@ roles:
       # 나머지 튜닝값은 앱 기본값과 같아 적지 않는다(적으면 정본이 둘이 된다).
       RQC_WORKER_LEASE_SECONDS: "300"
     replace: drain # 서로 다른 revision의 claim SQL 호환성을 배포 도구가 증명하지 못하므로 겹치지 않는다
-  - name: turn-result-delivery-worker
-    command: ["relationship-quest-turn-result-delivery-worker"]
-    check: ["relationship-quest-turn-result-delivery-worker", "--check"]
-    stop_timeout: 90
-    env_profile: chat-svc-turn-result-delivery
-    environment:
-      RQC_API_SVC_BASE_URL: "${infra.endpoints.api}"
-    replace: drain # 초기 도입·cutover는 구 claim SQL과 공존시키지 않는다
-    required: true

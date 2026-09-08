@@ -7,8 +7,8 @@ prompt, credential, DSN은 조회하거나 alert label에 넣지 않는다. `req
 조사 correlation에만 쓰고 집계 dimension으로 쓰지 않는다.
 
 현재 production generation은 chat-api가 inline으로 수행한다. 배포된 background worker는
-assessment-worker와 turn-result-delivery-worker이며 generation-worker는 production alert 대상이
-아닌 rollback compatibility 경로다.
+assessment-worker이며 generation-worker는 production alert 대상이 아닌 rollback compatibility
+경로다.
 
 Slack, PagerDuty, Prometheus, Datadog 수집·paging·dashboard 배선은 deployment-platform 작업이다.
 이 저장소는 vendor 설정이나 monitoring platform을 만들지 않으며, 아래 threshold와 response가
@@ -52,6 +52,6 @@ draft body를 추가 조회해 alert를 구현하지 않는다.
 
 incident/rollout record에는 threshold window, image digest, event schema/snapshot schema, bounded count,
 containment, 판정자, recovery 시각만 남긴다. user text, generated text, raw provider body, token, DSN,
-unbounded job 목록은 붙이지 않는다. DB 상태가 잘못됐다고 판단하면 traffic과 배포된 두 worker
-(assessment, turn-result-delivery)를 멈춘 뒤
+unbounded job 목록은 붙이지 않는다. DB 상태가 잘못됐다고 판단하면 traffic과 배포된
+assessment-worker를 멈춘 뒤
 [backup/restore runbook](chat-db-backup-restore.md)을 따른다.

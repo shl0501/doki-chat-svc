@@ -6,6 +6,7 @@ import asyncio
 import json
 import threading
 from collections.abc import Callable
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
@@ -1763,3 +1764,158 @@ def test_opening_stream_retry_closes_when_ordinary_turn_commits_first(
     assert job is not None
     assert job.job_id == started["generationJobId"]
     assert job.attempts == 1
+
+
+def test_generation_result_returns_pending_message_snapshot(
+    client: TestClient, headers: dict[str, str]
+) -> None:
+    accepted = client.post(
+        "/v1/runs/run_1/messages",
+        json={"userMessage": "  오래 기억할 말  ", "clientMessageId": "m_lookup_pending"},
+        headers=headers,
+    ).json()
+    response = client.get(
+        "/v1/runs/run_1/messages/m_lookup_pending/generation", headers=headers
+    )
+    assert response.status_code == 200
+    assert response.json() == {
+        "runId": "run_1",
+        "clientMessageId": "m_lookup_pending",
+        "generationJobId": accepted["generationJobId"],
+        "turnNo": 1,
+        "attempt": 1,
+        "executionMode": "worker",
+        "status": "generating",
+        "userMessage": "오래 기억할 말",
+        "terminal": None,
+    }
+
+
+def test_generation_result_returns_terminal_segments_in_committed_order(
+    client: TestClient, headers: dict[str, str], store: RunStore
+) -> None:
+    accepted = client.post(
+        "/v1/runs/run_1/messages",
+        json={"userMessage": "대답해 줘", "clientMessageId": "m_lookup_ready"},
+        headers=headers,
+    ).json()
+    claim = store._repository.claim_generation_jobs(batch=1, lease_seconds=30)[0]
+    before = store._repository.load_run("run_1")
+    after = ChapterRuntime().commit_dialogue(
+        before.snapshot, user_message=claim.user_text, character_dialogue="첫 문장. 둘째 문장."
+    )
+    store._repository.commit_generation_text(
+        claim.job_id,
+        before=before.snapshot,
+        after=after,
+        expected_state_version=before.state_version,
+        claim_attempt=claim.attempts,
+        segments=(TextSegment("s-first", "첫 문장."), TextSegment("s-second", "둘째 문장.")),
+    )
+    body = client.get(
+        "/v1/runs/run_1/messages/m_lookup_ready/generation", headers=headers
+    ).json()
+    assert body["generationJobId"] == accepted["generationJobId"]
+    assert body["status"] == "ready"
+    assert body["userMessage"] == "대답해 줘"
+    assert body["terminal"]["eventType"] == "output_ready"
+    assert body["terminal"]["data"] == {
+        "attempt": 1,
+        "turnNo": 1,
+        "segments": [
+            {"segmentId": "s-first", "text": "첫 문장."},
+            {"segmentId": "s-second", "text": "둘째 문장."},
+        ],
+    }
+    assert isinstance(body["terminal"]["eventId"], int)
+
+
+def test_generation_result_returns_exact_failure_payload(
+    client: TestClient, headers: dict[str, str], store: RunStore
+) -> None:
+    client.post(
+        "/v1/runs/run_1/messages",
+        json={"userMessage": "실패할 말", "clientMessageId": "m_lookup_failed"},
+        headers=headers,
+    )
+    claim = store._repository.claim_generation_jobs(batch=1, lease_seconds=30)[0]
+    store._repository.fail_generation(
+        claim.job_id,
+        error_code="PROVIDER_UNAVAILABLE",
+        retryable=True,
+        message="redacted",
+        claim_attempt=claim.attempts,
+    )
+    body = client.get(
+        "/v1/runs/run_1/messages/m_lookup_failed/generation", headers=headers
+    ).json()
+    assert body["status"] == "failed"
+    assert body["terminal"]["eventType"] == "failed"
+    assert body["terminal"]["data"] == {
+        "errorCode": "PROVIDER_UNAVAILABLE",
+        "retryable": True,
+        "attempt": 1,
+    }
+
+
+def test_generation_result_hides_foreign_and_unknown_messages(
+    client: TestClient, headers: dict[str, str]
+) -> None:
+    client.post(
+        "/v1/runs/run_1/messages",
+        json={"userMessage": "비밀", "clientMessageId": "m_private"},
+        headers=headers,
+    )
+    foreign = client.get(
+        "/v1/runs/run_1/messages/m_private/generation",
+        headers={"X-User-Id": "other-user"},
+    )
+    unknown = client.get(
+        "/v1/runs/run_1/messages/m_missing/generation", headers=headers
+    )
+    assert foreign.status_code == 404
+    assert unknown.status_code == 404
+
+
+def test_generation_result_replays_persisted_terminal_time(
+    client: TestClient, headers: dict[str, str], store: RunStore
+) -> None:
+    client.post(
+        "/v1/runs/run_1/messages",
+        json={"userMessage": "시간을 남겨", "clientMessageId": "m_lookup_time"},
+        headers=headers,
+    )
+    claim = store._repository.claim_generation_jobs(batch=1, lease_seconds=30)[0]
+    _commit_claimed_job(store, claim.job_id, claim, text="남겼어.")
+    path = "/v1/runs/run_1/messages/m_lookup_time/generation"
+    first = client.get(path, headers=headers).json()
+    second = client.get(path, headers=headers).json()
+    occurred_at = first["terminal"]["occurredAt"]
+    assert second["terminal"]["occurredAt"] == occurred_at
+    assert datetime.fromisoformat(occurred_at).tzinfo == UTC
+
+
+@pytest.mark.parametrize(
+    "client_message_id",
+    ["path/segment", ".", "..", "percent%value", "space value"],
+)
+def test_generation_result_query_round_trips_accepted_message_ids(
+    client: TestClient,
+    headers: dict[str, str],
+    client_message_id: str,
+) -> None:
+    accepted = client.post(
+        "/v1/runs/run_1/messages",
+        json={"userMessage": "그대로 찾아줘", "clientMessageId": client_message_id},
+        headers=headers,
+    )
+    assert accepted.status_code == 202
+
+    response = client.get(
+        "/v1/runs/run_1/generation",
+        params={"clientMessageId": client_message_id},
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+    assert response.json()["clientMessageId"] == client_message_id

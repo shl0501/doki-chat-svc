@@ -161,11 +161,6 @@ class RuntimeSettings:
     tts_internal_token: str | None
     tts_timeout_seconds: float
     tts_dispatch_mode: TtsDispatchMode
-    api_svc_base_url: str | None
-    api_svc_internal_token: str | None
-    api_svc_timeout_seconds: float
-    terminal_delivery_max_in_flight: int
-    terminal_delivery_max_backoff_seconds: float
     cors_origins: tuple[str, ...]
 
     @classmethod
@@ -242,15 +237,6 @@ class RuntimeSettings:
             tts_internal_token=_optional(env, "RQC_TTS_INTERNAL_TOKEN"),
             tts_timeout_seconds=_positive_float(env, "RQC_TTS_TIMEOUT_SECONDS", 10.0),
             tts_dispatch_mode=_tts_dispatch_mode(env),
-            api_svc_base_url=_optional(env, "RQC_API_SVC_BASE_URL"),
-            api_svc_internal_token=_optional(env, "RQC_API_SVC_INTERNAL_TOKEN"),
-            api_svc_timeout_seconds=_positive_float(env, "RQC_API_SVC_TIMEOUT_SECONDS", 10.0),
-            terminal_delivery_max_in_flight=_positive_int(
-                env, "RQC_TERMINAL_DELIVERY_MAX_IN_FLIGHT", 4
-            ),
-            terminal_delivery_max_backoff_seconds=_positive_float(
-                env, "RQC_TERMINAL_DELIVERY_MAX_BACKOFF_SECONDS", 60.0
-            ),
             cors_origins=tuple(part.strip() for part in raw_cors.split(",") if part.strip())
             if raw_cors
             else (),
@@ -322,30 +308,6 @@ class RuntimeSettings:
                 "RQC_DB_POOL_SIZE + RQC_DB_MAX_OVERFLOW must be >= "
                 "RQC_GENERATION_MAX_IN_FLIGHT + 2 for chat-generation-worker"
             )
-
-    def validate_terminal_delivery(self) -> None:
-        """terminal-delivery 워커의 부팅 검증.
-
-        이 워커는 DB outbox를 읽어 api-svc 내부 endpoint로 밀어 넣기만 한다. LLM·TTS·
-        VOD 자격이 필요 없으므로 production에서도 DB와 api-svc 주소/토큰만 요구한다.
-        """
-
-        if self.database_url is None:
-            raise SettingsError(
-                f"{env_var_hint('runtime')} is required for terminal-delivery-worker"
-            )
-        if self.environment == "production":
-            self._require("RQC_API_SVC_BASE_URL", self.api_svc_base_url)
-            if not (self.api_svc_internal_token or self.internal_auth_token):
-                raise SettingsError(
-                    "RQC_API_SVC_INTERNAL_TOKEN or RQC_INTERNAL_AUTH_TOKEN is required "
-                    "when RQC_ENV=production"
-                )
-        if self.worker_lease_seconds <= self.api_svc_timeout_seconds:
-            raise SettingsError("terminal delivery lease must exceed API timeout")
-        minimum = self.terminal_delivery_max_in_flight + 2
-        if self.db_pool_size + self.db_max_overflow < minimum:
-            raise SettingsError("terminal delivery requires K + 2 DB connections")
 
     def validate_admin(self) -> None:
         required = (

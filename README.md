@@ -69,7 +69,7 @@ evidence를 비동기로 쌓는다. 챕터를 닫는 호출은 `/finalize`다. �
 |---|---|---|
 | Platform / 앱 | [`docs/deployment/chat-svc-internal-api.md`](docs/deployment/chat-svc-internal-api.md), 요약 [`platform-api-chat-contract.md`](docs/deployment/platform-api-chat-contract.md) | 호출 순서, 헤더, 202 + SSE |
 | TTS / media | 아래 **TTS·media 시임** + 워커 포트 `ports/turn_output.py` | 이벤트와 갈아끼울 함수 시그니처 |
-| 배포 / SRE | [`docs/deployment/chat-svc-docker.md`](docs/deployment/chat-svc-docker.md), [`docs/runbooks/`](docs/runbooks/), 스키마 이유 [`chat-svc-schema.md`](docs/deployment/chat-svc-schema.md) | 일곱 운영 역할/잡, migrate → grant/Admin + publish → API/워커, 아래 **배포 판정** |
+| 배포 / SRE | [`docs/deployment/chat-svc-docker.md`](docs/deployment/chat-svc-docker.md), [`docs/runbooks/`](docs/runbooks/), 스키마 이유 [`chat-svc-schema.md`](docs/deployment/chat-svc-schema.md) | 여섯 운영 역할/잡, migrate → grant/Admin + publish → API/워커, 아래 **배포 판정** |
 | 콘텐츠 | 아래 **콘텐츠** | `data/` 저작, `publish`/`verify` |
 | 이 저장소 작업 | [`CLAUDE.md`](CLAUDE.md), [`docs/product/relationship-quest-character-chat-prd.md`](docs/product/relationship-quest-character-chat-prd.md) | 제품 규칙, 평가, 알려진 함정 |
 
@@ -79,7 +79,7 @@ api는 swagger 로 보면 됩니다. 그게 현행이에요.
 
 ## 프로세스
 
-이미지 하나, 운영 역할과 잡 일곱. 같은 digest를 쓴다.
+이미지 하나, 운영 역할과 잡 여섯. 같은 digest를 쓴다.
 
 | 역할 | 커맨드 | 하는 일 |
 |---|---|---|
@@ -89,7 +89,6 @@ api는 swagger 로 보면 됩니다. 그게 현행이에요.
 | private Admin API | `relationship-quest-admin-api` | Draft·review·promotion·RBAC·audit |
 | API | `relationship-quest-chat-api` | 카탈로그·세션·202 접수·inline generation·SSE replay·동기 finalize |
 | assessment-worker | `relationship-quest-assessment-worker` | `assessment_jobs` outbox |
-| turn-result-delivery-worker | `relationship-quest-turn-result-delivery-worker` | `terminal_delivery_jobs` outbox → Platform API 내부 endpoint로 terminal event push |
 
 `relationship-quest-generation-worker` executable과 `chat-generation-worker` Compose service는
 남아 있지만 generation-worker는 rollback compatibility 전용이며
@@ -104,11 +103,6 @@ assessment-worker는 `RQC_ASSESSMENT_BATCH_SIZE`만큼 잡을 claim한 뒤 run�
 같은 run의 잡은 turn 순서대로 처리하고, 서로 다른 run은 프로세스당
 `RQC_ASSESSMENT_MAX_IN_FLIGHT`개까지 동시에 처리한다. 기본값은 둘 다 4이며, 동시성 K를
 올리려면 assessment-worker의 DB 풀도 `K+2` 이상으로 함께 올린다.
-
-turn-result-delivery-worker는 서로 다른 사용자 lane을
-`RQC_TERMINAL_DELIVERY_MAX_IN_FLIGHT=4`까지 병렬 전달하고, retry backoff는
-`RQC_TERMINAL_DELIVERY_MAX_BACKOFF_SECONDS=60`을 넘지 않는다. DB 풀은 K+2 이상이어야
-하며 `RQC_WORKER_LEASE_SECONDS`는 `RQC_API_SVC_TIMEOUT_SECONDS`보다 길어야 한다.
 
 ## Platform 계약
 
@@ -200,7 +194,7 @@ bounded internal operations snapshot, restore smoke, canary/load 도구와 alert
 
 | 단계 | 상태 |
 |---|---|
-| 이미지 한 digest, 일곱 운영 역할/잡 | `deploy/roles.yaml`에 고정. `data/` 포함 |
+| 이미지 한 digest, 여섯 운영 역할/잡 | `deploy/roles.yaml`에 고정. `data/` 포함 |
 | 빈 DB → `alembic upgrade head` | `0001_initial_schema` baseline → head `0006_drop_quest_playthroughs`. 손 DDL 없음 |
 | 그다음 `publish && verify` | UID-key ACTIVE Quest 5개: 이서연 `lee-seoyeon-quest-v20` · 이하은 `lee-haeun-quest-v21` · 한소민 `han-somin-quest-v21` · 박세라 `park-sera-quest-v24` · 서지안 `seo-jian-quest-v21` |
 | migration 뒤 Admin grant | 별도 Admin role에 schema/table/sequence/default privilege 부여 |
@@ -236,7 +230,7 @@ migrate + publish**가 같은 일을 한다.
    invite된 18세 이상 사용자 인증·rate limit·trusted header stripping gateway 설정,
    dedicated canary의 bounded live-provider 결과가 아직 repository evidence로 존재하지 않는다.
    없는 증거를 PASS로 간주하지 않는다.
-2. **immutable image/load evidence 없음** — clean commit에서 빌드한 digest와 일곱 역할의 digest 일치,
+2. **immutable image/load evidence 없음** — clean commit에서 빌드한 digest와 여섯 역할의 digest 일치,
    disposable deployed environment의 deterministic 20-run load timing을 배포
    기록에 남겨야 한다.
 3. **TTS/media는 beta 제외** — `RQC_TEXT_ONLY_BETA=true`가 production 필수이고
@@ -357,7 +351,6 @@ export RQC_AUTH_MODE=local
 export GENERATION_EXECUTION_MODE=inline
 uv run relationship-quest-chat-api
 uv run relationship-quest-assessment-worker
-uv run relationship-quest-turn-result-delivery-worker
 ```
 
 `relationship-quest-generation-worker` executable과 Compose service는 rollback compatibility를
@@ -381,10 +374,10 @@ service인 `chat-generation-worker`를 시작하지 않는다.
 docker build -f docker/chat-svc.Dockerfile -t relationship-quest-chat:local .
 docker compose --env-file .env --env-file compose.inline.env \
   -f compose.yaml -f compose.local.yaml up -d \
-  chat-api chat-worker chat-turn-result-delivery-worker
+  chat-api chat-worker
 docker compose --env-file .env --env-file compose.inline.env \
   -f compose.yaml -f compose.local.yaml restart \
-  chat-api chat-worker chat-turn-result-delivery-worker
+  chat-api chat-worker
 ```
 
 상시 서비스와 로컬 PostgreSQL은 모두 `restart: unless-stopped`를 사용하므로 Docker daemon이
@@ -410,7 +403,7 @@ docker compose --env-file .env --env-file compose.inline.env \
   -f compose.yaml -f compose.local.yaml down -v
 docker compose --env-file .env --env-file compose.inline.env \
   -f compose.yaml -f compose.local.yaml up -d \
-  chat-api chat-worker chat-turn-result-delivery-worker
+  chat-api chat-worker
 curl --fail --silent http://127.0.0.1:8010/ready
 ```
 

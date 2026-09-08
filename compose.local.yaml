@@ -61,16 +61,6 @@ services:
       RQC_TEXT_ONLY_BETA: ${RQC_TEXT_ONLY_BETA:-false}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-local-not-used-by-smoke}
 
-  chat-turn-result-delivery-worker:
-    environment:
-      RQC_ENV: development
-      RQC_DATABASE_URL: postgresql+psycopg://rqc:rqc-local-only@postgres:5432/rqc
-      RQC_AUTH_MODE: trusted-header
-      RQC_INTERNAL_AUTH_TOKEN: ${RQC_INTERNAL_AUTH_TOKEN:-local-chat-token}
-      RQC_TEXT_ONLY_BETA: ${RQC_TEXT_ONLY_BETA:-false}
-      RQC_API_SVC_BASE_URL: ${RQC_API_SVC_BASE_URL:-http://api:8000}
-      RQC_API_SVC_INTERNAL_TOKEN: ${RQC_API_SVC_INTERNAL_TOKEN:-local-chat-token}
-
   # 로컬 Admin control plane. image/command/networks는 compose.yaml 정의를 그대로 쓰고,
   # 여기선 4-role DSN·토큰·호스트 포트만 덮어쓴다. 아티팩트는 업로드 API 없이
   # RQC_CONTENT_ARTIFACT_HOST_PATH 디렉터리로 파일 반입한다.

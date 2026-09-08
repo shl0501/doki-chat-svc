@@ -279,6 +279,17 @@ class RunStore:
     ):
         return self._query.latest_generation_job(run_id, user_id=user_id)
 
+    def generation_result(
+        self,
+        run_id: str,
+        client_message_id: str,
+        *,
+        user_id: str = DEFAULT_LOCAL_USER_ID,
+    ) -> dict[str, Any]:
+        return self._query.generation_result(
+            run_id, client_message_id, user_id=user_id
+        )
+
     def abandon(
         self, run_id: str, *, user_id: str = DEFAULT_LOCAL_USER_ID
     ) -> dict[str, Any]:

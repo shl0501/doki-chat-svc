@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
+from datetime import UTC, datetime
 from typing import Any
 
-from relationship_quest_chat.application.errors import RuntimeUseCaseError
+from relationship_quest_chat.application.errors import RunNotFound, RuntimeUseCaseError
 from relationship_quest_chat.application.run_handle import RunHandle
 from relationship_quest_chat.application.run_support import (
     DEFAULT_LOCAL_USER_ID,
@@ -10,7 +12,7 @@ from relationship_quest_chat.application.run_support import (
     _axes,
     _generation_payload,
 )
-from relationship_quest_chat.domain.turn_output import TurnOutputEvent
+from relationship_quest_chat.domain.turn_output import TurnOutputEvent, public_generation_status
 
 
 class RunQuery:
@@ -46,6 +48,41 @@ class RunQuery:
     ):
         self._handle.require(run_id, user_id=user_id)
         return self._handle._repository.generation_job_for_run(run_id)
+
+    def generation_result(
+        self,
+        run_id: str,
+        client_message_id: str,
+        *,
+        user_id: str = DEFAULT_LOCAL_USER_ID,
+    ) -> dict[str, Any]:
+        self._handle.require(run_id, user_id=user_id)
+        result = self._handle._repository.generation_result_for_message(
+            run_id, client_message_id
+        )
+        if result is None:
+            raise RunNotFound(f"{run_id}/{client_message_id}")
+        job = result.job
+        terminal = result.terminal
+        terminal_body = None
+        if terminal is not None:
+            terminal_body = {
+                "eventId": terminal.event_id,
+                "eventType": terminal.event_type,
+                "occurredAt": _occurred_at(terminal.created_at),
+                "data": _plain_json(terminal.payload),
+            }
+        return {
+            "runId": job.run_id,
+            "clientMessageId": job.client_message_id,
+            "generationJobId": job.job_id,
+            "turnNo": job.turn_no,
+            "attempt": job.attempts,
+            "executionMode": job.execution_mode.value,
+            "status": public_generation_status(job.status).lower(),
+            "userMessage": None if job.turn_no == 0 else job.user_text,
+            "terminal": terminal_body,
+        }
 
     def _dto(
         self,
@@ -181,3 +218,21 @@ class RunQuery:
                 "carryover": carryover_debug,
             }
         return body
+
+
+def _occurred_at(value: datetime | float | None) -> str:
+    if isinstance(value, datetime):
+        resolved = value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+    elif isinstance(value, (int, float)) and not isinstance(value, bool):
+        resolved = datetime.fromtimestamp(value, tz=UTC)
+    else:
+        raise RuntimeUseCaseError("terminal generation event has no persisted creation time")
+    return resolved.isoformat()
+
+
+def _plain_json(value: object) -> object:
+    if isinstance(value, Mapping):
+        return {str(key): _plain_json(item) for key, item in value.items()}
+    if isinstance(value, (tuple, list)):
+        return [_plain_json(item) for item in value]
+    return value
