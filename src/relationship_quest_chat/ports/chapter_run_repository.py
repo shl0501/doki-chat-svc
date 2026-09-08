@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal, Protocol
@@ -214,6 +214,18 @@ class PersistedRun:
 
 
 @dataclass(frozen=True, slots=True)
+class SessionCreationPlan:
+    """Pure session decision evaluated against transaction-locked owner runs."""
+
+    new_run: NewRun
+    initial_snapshot: ChapterSnapshot
+    completions: tuple[tuple[PersistedRun, ChapterSnapshot], ...] = ()
+
+
+SessionPlanner = Callable[[tuple[PersistedRun, ...]], SessionCreationPlan | PersistedRun]
+
+
+@dataclass(frozen=True, slots=True)
 class AssessmentJob:
     run_id: str
     turn_no: int
@@ -399,14 +411,32 @@ class ChapterRunRepository(Protocol):
     """
 
     # --- 생성·조회 ---
+    def create_session(
+        self,
+        *,
+        user_id: str,
+        character_uid: UUID,
+        chapter_uid: UUID,
+        run_id: str,
+        planner: SessionPlanner,
+    ) -> PersistedRun:
+        """Serialize this owner and recheck run_id before any side effects.
+
+        The planner is pure: no provider, repository or other external I/O. It may
+        resume an owner run or plan FREE_CHAT completions and one insert. All reads,
+        completions, lineage and content insertion use one transaction/connection;
+        failure rolls back everything. An existing exact key, even completed, wins.
+        """
+        ...
+
     def create_run(self, new_run: NewRun, *, initial_snapshot: ChapterSnapshot) -> None: ...
     def load_run(self, run_id: str, *, user_id: str | None = None) -> PersistedRun: ...
     def list_runs(self, *, user_id: str, character_uid: UUID) -> tuple[PersistedRun, ...]:
         """이 소유자가 이 캐릭터로 연 run 전부를 `(started_at, run_id)` 오름차순으로.
 
         정렬은 adapter 의 계약이며 저장 순서나 dict 삽입 순서에 기대지 않는다. 호출자가
-        이 순서를 진행 순서로 읽기 때문이다 — `_create_free_chat` 는 마지막 원소를 사슬의
-        앞칸으로 삼고, `_passed_predecessor_archives` 는 뒤에서부터 최신 PASS 를 찾는다.
+        이 순서를 진행 순서로 읽기 때문이다 — session planner는 마지막 전사를 사슬의
+        앞칸으로 삼고, `_predecessor_archives`는 뒤에서부터 최신 PASS를 찾는다.
         """
         ...
     def find_client_message_turn(self, run_id: str, client_message_id: str) -> int | None: ...
@@ -699,6 +729,8 @@ __all__ = [
     "OpenRunExists",
     "OpeningWindowClosed",
     "PersistedRun",
+    "SessionCreationPlan",
+    "SessionPlanner",
     "StaleAssessmentClaim",
     "StaleGenerationClaim",
     "UnknownRun",

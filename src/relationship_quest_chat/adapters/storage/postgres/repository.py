@@ -25,6 +25,7 @@ in-memory adapter(`adapters/storage/in_memory.py`)와 **의미가 같아야 한�
 
 from __future__ import annotations
 
+import hashlib
 import math
 import os
 from collections.abc import Callable, Mapping
@@ -80,6 +81,7 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     OpeningWindowClosed,
     OpenRunExists,
     PersistedRun,
+    SessionPlanner,
     StaleAssessmentClaim,
     StaleGenerationClaim,
     StoredAssessmentResult,
@@ -331,7 +333,80 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
 
     # -- 생성·조회 ---------------------------------------------------------
 
+    @staticmethod
+    def _lock_session_owner(conn: sa.Connection, user_id: str, character_uid: UUID) -> None:
+        # A versioned namespace and length prefix avoid ambiguous owner pairs and
+        # Python's process-randomized hash. This lock is shared by both entrypoints.
+        owner = f"rqc.session-owner.v1:{len(user_id)}:{user_id}:{character_uid}"
+        key = int.from_bytes(hashlib.sha256(owner.encode()).digest()[:8], "big", signed=True)
+        conn.execute(sa.text("SELECT set_config('lock_timeout', '5000ms', true)"))
+        conn.execute(sa.text("SELECT pg_advisory_xact_lock(:key)"), {"key": key})
+
+    def create_session(
+        self,
+        *,
+        user_id: str,
+        character_uid: UUID,
+        chapter_uid: UUID,
+        run_id: str,
+        planner: SessionPlanner,
+    ) -> PersistedRun:
+        _require_uuid(character_uid, "character_uid")
+        with self._engine.begin() as conn:
+            self._lock_session_owner(conn, user_id, character_uid)
+            runs = schema.chapter_runs
+            owner = (runs.c.user_id == user_id, runs.c.character_uid == character_uid)
+            # Projectors lock aggregate -> run. Generation holds job -> run, so
+            # never take a generation-job lock while holding these run locks.
+            conn.execute(
+                sa.select(schema.chapter_run_aggregate.c.run_id)
+                .join(runs, runs.c.id == schema.chapter_run_aggregate.c.run_id)
+                .where(*owner)
+                .order_by(runs.c.id)
+                .with_for_update(read=True, of=schema.chapter_run_aggregate)
+            ).all()
+            conn.execute(
+                sa.select(runs.c.id).where(*owner).order_by(runs.c.id).with_for_update()
+            ).all()
+            try:
+                existing = self._header(conn, run_id, user_id=user_id)
+            except UnknownRun:
+                pass
+            else:
+                if existing.character_uid != character_uid or existing.chapter_uid != chapter_uid:
+                    raise IdempotencyKeyReused(
+                        "Idempotency-Key was used for another chapter session"
+                    )
+                return self._persisted(conn, existing)
+            headers = conn.execute(
+                self._header_query().where(*owner).order_by(runs.c.started_at, runs.c.id)
+            ).all()
+            owner_runs = tuple(self._persisted(conn, header) for header in headers)
+            plan = planner(owner_runs)
+            if isinstance(plan, PersistedRun):
+                return plan
+            for previous, completed in plan.completions:
+                self._cas(
+                    conn,
+                    previous.run_id,
+                    previous.state_version,
+                    snapshot_to_rows(completed).run_fields,
+                )
+            self._create_run_transaction(conn, plan.new_run, initial_snapshot=plan.initial_snapshot)
+            return self._persisted(conn, self._header(conn, plan.new_run.run_id))
+
     def create_run(self, new_run: NewRun, *, initial_snapshot: ChapterSnapshot) -> None:
+        with self._engine.begin() as conn:
+            self._lock_session_owner(conn, new_run.user_id, new_run.character_uid)
+            self._create_run_transaction(conn, new_run, initial_snapshot=initial_snapshot)
+
+    def _create_run_transaction(
+        self,
+        conn: sa.Connection,
+        new_run: NewRun,
+        *,
+        initial_snapshot: ChapterSnapshot,
+    ) -> None:
         if initial_snapshot.run_id != new_run.run_id:
             raise ChapterRepositoryError("initial snapshot belongs to another run")
         validate_run_content_bundle(
@@ -346,50 +421,46 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
         )
         rows = snapshot_to_rows(initial_snapshot)
 
-        with self._engine.begin() as conn:
-            try:
-                conn.execute(
-                    sa.insert(schema.chapter_runs).values(
-                        id=new_run.run_id,
-                        user_id=new_run.user_id,
-                        character_uid=new_run.character_uid,
-                        chapter_uid=new_run.chapter_uid,
-                        meeting_context=new_run.meeting_context,
-                        voice_id=new_run.voice_id,
-                        user_display_name=new_run.user_display_name,
-                        background=new_run.background,
-                        content_release_id=new_run.content.ref.release_id,
-                        carryover_from_run_id=new_run.carryover_from_run_id,
-                        state_version=0,
-                        **self._initial_run_values(rows.run_fields),
-                    )
-                )
-            except IntegrityError as error:
-                if _constraint_name(error) == OPEN_RUN_CONSTRAINT:
-                    # 범위가 사용자×캐릭터로 바뀌었다(0004) — 메시지도 그 축으로 말한다.
-                    raise OpenRunExists(
-                        "this owner already has an open run for "
-                        f"{new_run.character_uid}"
-                    ) from error
-                raise ChapterRepositoryError(f"run cannot be created: {new_run.run_id}") from error
-
-            self._insert_content_snapshot(conn, new_run)
-
+        try:
             conn.execute(
-                sa.insert(schema.chapter_run_aggregate).values(
-                    run_id=new_run.run_id, **rows.aggregate
+                sa.insert(schema.chapter_runs).values(
+                    id=new_run.run_id,
+                    # Transaction start can precede another session that won the lock.
+                    started_at=sa.func.clock_timestamp(),
+                    user_id=new_run.user_id,
+                    character_uid=new_run.character_uid,
+                    chapter_uid=new_run.chapter_uid,
+                    meeting_context=new_run.meeting_context,
+                    voice_id=new_run.voice_id,
+                    user_display_name=new_run.user_display_name,
+                    background=new_run.background,
+                    content_release_id=new_run.content.ref.release_id,
+                    carryover_from_run_id=new_run.carryover_from_run_id,
+                    state_version=0,
+                    **self._initial_run_values(rows.run_fields),
                 )
             )
-            conn.execute(
-                sa.insert(schema.assessment_projection_jobs).values(run_id=new_run.run_id)
-            )
-            self._append(
-                conn,
-                new_run.run_id,
-                _added_rows(_EMPTY_ROWS, rows),
-                assessor_version=assessor_version,
-            )
-            self._insert_singletons(conn, new_run.run_id, before=_EMPTY_ROWS, after=rows)
+        except IntegrityError as error:
+            if _constraint_name(error) == OPEN_RUN_CONSTRAINT:
+                # 범위가 사용자×캐릭터로 바뀌었다(0004) — 메시지도 그 축으로 말한다.
+                raise OpenRunExists(
+                    f"this owner already has an open run for {new_run.character_uid}"
+                ) from error
+            raise ChapterRepositoryError(f"run cannot be created: {new_run.run_id}") from error
+
+        self._insert_content_snapshot(conn, new_run)
+
+        conn.execute(
+            sa.insert(schema.chapter_run_aggregate).values(run_id=new_run.run_id, **rows.aggregate)
+        )
+        conn.execute(sa.insert(schema.assessment_projection_jobs).values(run_id=new_run.run_id))
+        self._append(
+            conn,
+            new_run.run_id,
+            _added_rows(_EMPTY_ROWS, rows),
+            assessor_version=assessor_version,
+        )
+        self._insert_singletons(conn, new_run.run_id, before=_EMPTY_ROWS, after=rows)
 
     @staticmethod
     def _insert_content_snapshot(conn: sa.Connection, new_run: NewRun) -> None:
@@ -1469,7 +1540,7 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
         ).one_or_none()
         if header is None:
             return None
-        opening = self._pinned_content(header).chapter.definition.opening
+        opening = self._pinned_content(header, conn).chapter.definition.opening
         return opening.opening_asset_id if opening is not None else None
 
     def _cas_opening(
@@ -2795,15 +2866,17 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
         if header is None or (user_id is not None and header.user_id != user_id):
             raise UnknownRun(f"unknown run: {run_id}")
         wrapped = _Header(header)
-        pinned_assessment = self._pinned_content(wrapped).chapter.prompt_bundle.assessment
+        pinned_assessment = self._pinned_content(wrapped, conn).chapter.prompt_bundle.assessment
         wrapped.assessor_version = (
             pinned_assessment.prompt_version if pinned_assessment is not None else None
         )
         return wrapped
 
-    def _pinned_content(self, header):
-        return self._content_repository.pinned_run_content(
-            AggregateVersionRef(
+    def _pinned_content(self, header, conn: sa.Connection):
+        # Snapshot membership is enforced by its composite foreign keys. Reuse
+        # this connection to avoid a nested checkout inside session transactions.
+        return self._content_repository._load_ref(
+            conn, AggregateVersionRef(
                 release_id=header.release_id,
                 character_version_id=header.character_version_id,
                 chapter_version_id=header.chapter_version_id,
@@ -2813,7 +2886,7 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
 
     def _persisted(self, conn: sa.Connection, header) -> PersistedRun:
         header = header if isinstance(header, _Header) else _Header(header)
-        content = self._pinned_content(header)
+        content = self._pinned_content(header, conn)
         persisted_assessment = content.chapter.prompt_bundle.assessment
         assessor_version = (
             persisted_assessment.prompt_version if persisted_assessment is not None else None
@@ -2930,7 +3003,7 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
 
         values = {name: run_fields[name] for name in _RUN_FIELD_COLUMNS}
         if run_fields["status"] not in OPEN_STATUSES:
-            values["completed_at"] = sa.func.now()
+            values["completed_at"] = sa.func.clock_timestamp()
         return values
 
     @staticmethod
@@ -2939,7 +3012,7 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
 
         values = {name: run_fields[name] for name in _TRANSITION_RUN_FIELDS}
         if run_fields["status"] not in OPEN_STATUSES:
-            values["completed_at"] = sa.func.now()
+            values["completed_at"] = sa.func.clock_timestamp()
         return values
 
     def _cas(

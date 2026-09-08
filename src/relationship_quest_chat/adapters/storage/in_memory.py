@@ -25,6 +25,7 @@ from __future__ import annotations
 import math
 import time
 from collections.abc import Callable, Mapping
+from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from threading import RLock
@@ -74,6 +75,7 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     OpeningWindowClosed,
     OpenRunExists,
     PersistedRun,
+    SessionPlanner,
     StaleAssessmentClaim,
     StaleGenerationClaim,
     StoredAssessmentResult,
@@ -346,6 +348,47 @@ class InMemoryChapterRunRepository:
             self._content_source = source
 
     # -- 생성·조회 ---------------------------------------------------------
+
+    def create_session(
+        self,
+        *,
+        user_id: str,
+        character_uid: UUID,
+        chapter_uid: UUID,
+        run_id: str,
+        planner: SessionPlanner,
+    ) -> PersistedRun:
+        with self._lock:
+            existing = self._runs.get(run_id)
+            if existing is not None:
+                if existing.user_id != user_id:
+                    raise UnknownRun(f"unknown run: {run_id}")
+                if existing.character_uid != character_uid or existing.chapter_uid != chapter_uid:
+                    raise IdempotencyKeyReused(
+                        "Idempotency-Key was used for another chapter session"
+                    )
+                return self._persisted(run_id, existing)
+            plan = planner(self.list_runs(user_id=user_id, character_uid=character_uid))
+            if isinstance(plan, PersistedRun):
+                return plan
+            previous_runs = {
+                previous.run_id: deepcopy(self._runs[previous.run_id])
+                for previous, _ in plan.completions
+            }
+            try:
+                for previous, completed in plan.completions:
+                    self.record_completion(
+                        previous.run_id,
+                        expected_state_version=previous.state_version,
+                        before=previous.snapshot,
+                        after=completed,
+                    )
+                self.create_run(plan.new_run, initial_snapshot=plan.initial_snapshot)
+                return self._persisted(plan.new_run.run_id, self._runs[plan.new_run.run_id])
+            except BaseException:
+                self._runs.pop(plan.new_run.run_id, None)
+                self._runs.update(previous_runs)
+                raise
 
     def create_run(self, new_run: NewRun, *, initial_snapshot: ChapterSnapshot) -> None:
         with self._lock:
