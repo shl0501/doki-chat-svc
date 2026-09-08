@@ -176,6 +176,20 @@ def cleanup_owned(processes, container, created_container, output):
     return not errors and exited and (not created_container or (removed and archive_status == 0))
 
 
+def api_capacity_environment():
+    """Budgets installed by the API child, also checked at its allowlist boundary."""
+    return {
+        "CHAT_STREAM_MAX_UNFINISHED_PER_PAIR": "64",
+        "API_PROVIDER_CAPACITY_MODE": "enforce",
+        "API_PROVIDER_MAX_CONCURRENT": "4",
+        "API_PROVIDER_MAX_WAITERS": "8",
+        "API_PROVIDER_WAIT_SECONDS": "0.25",
+        "API_PROVIDER_RPM": "10000",
+        "API_PROVIDER_TPM": "10000000",
+        "API_PROVIDER_OUTPUT_TOKEN_RESERVE": "1024",
+    }
+
+
 def execute(profile, *, api_source, output):
     import psycopg
     from psycopg import sql
@@ -220,16 +234,7 @@ def execute(profile, *, api_source, output):
         "SOURCE_API": str(api),
         "CONTAINER": container,
         "CHAT_ENV": capacity_environment(profile),
-        "API_ENV": {
-            "CHAT_STREAM_MAX_UNFINISHED_PER_PAIR": "64",
-            "API_PROVIDER_CAPACITY_MODE": "enforce",
-            "API_PROVIDER_MAX_CONCURRENT": "4",
-            "API_PROVIDER_MAX_WAITERS": "8",
-            "API_PROVIDER_WAIT_SECONDS": "0.25",
-            "API_PROVIDER_RPM": "10000",
-            "API_PROVIDER_TPM": "10000000",
-            "API_PROVIDER_OUTPUT_TOKEN_RESERVE": "1024",
-        },
+        "API_ENV": api_capacity_environment(),
         "PROFILE": profile,
     }
     private_json(output / "runtime.json", config)
@@ -450,9 +455,11 @@ def execute(profile, *, api_source, output):
             command = [
                 str(chat / ".venv/bin/python"),
                 "-m",
-                ("scripts.capacity.reconciliation_fault"
-                 if profile["scenario"] == "reconciliation-backlog"
-                 else "scripts.capacity.faults"),
+                (
+                    "scripts.capacity.reconciliation_fault"
+                    if profile["scenario"] == "reconciliation-backlog"
+                    else "scripts.capacity.faults"
+                ),
                 "--runtime",
                 str(output / "runtime.json"),
                 "--seed",

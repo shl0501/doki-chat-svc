@@ -6,14 +6,14 @@
 
 | 저장소 | 비교한 main | 후보 migration head | 추가 변경 |
 |---|---|---|---|
-| api-svc | `1254eb1` | `064_call_session_intent` | 정상 확인/장애 재시도 분리, 고정 session 요청, 영속 FREE_CHAT 종료 |
+| api-svc | `1254eb1` | `065_turn_reconcile_schedule` | 정상 확인/장애 재시도 분리, 고정 session 요청, 영속 FREE_CHAT 종료, 복구 claim·backoff·접수 상한 |
 | chat-svc | `4b3a84e` | `0013_session_aliases` | terminal index, admission credit, 평가 복구 기록, 재개 키 연결 |
 
 신규 API는 session 재시도 시 같은 run을 되찾아야 한다. 이를 위해 모든 Chat replica가 원자적 session 생성과 재개 키 저장을 지원해야 한다. 새 API가 구·신 Chat을 번갈아 호출하는 전환은 지원하지 않는다. API의 기존 nullable writer를 읽을 수 있다는 사실만으로 구 runner가 새로운 session/end 상태를 이해하는 것은 아니다.
 
 `0010_generation_terminal_index`의 transactional index 생성과 `0011_assessment_admission`의 테이블 잠금을 유지보수 시간에 포함한다. 기존 worker의 claim을 중지하고 실행 중 작업을 drain한 뒤 모든 구 replica/process가 실제로 0개인지 확인한다. 확인 후에만 새 worker를 시작하며 구·신 worker가 겹치는 rolling update는 지원하지 않는다.
 
-API `064`는 downgrade를 거부한다. Chat의 alias/recovery 테이블을 제거하면 재시도·복구 근거가 사라진다. 새로운 기록이 생긴 뒤에는 호환 API, alias를 읽는 Chat과 새 projector를 유지하고 forward recovery한다. 미반영 원본이 남아 있는 상태에서 구 image로 자동 복귀하지 않는다.
+API `064`와 `065`는 downgrade를 거부한다. `065`의 복구 예약·claim을 모르는 구 API/runner와 새 실행기를 혼합하지 않는다. Chat의 alias/recovery 테이블을 제거하면 재시도·복구 근거가 사라진다. 새로운 기록이 생긴 뒤에는 호환 API, alias를 읽는 Chat과 새 projector를 유지하고 forward recovery한다. 미반영 원본이 남아 있는 상태에서 구 image로 자동 복귀하지 않는다.
 
 ## 기존 CI에서 확인한 공백
 

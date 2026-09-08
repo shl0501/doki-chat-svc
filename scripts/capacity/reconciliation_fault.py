@@ -11,6 +11,7 @@ import argparse
 import asyncio
 import copy
 import json
+import math
 import re
 import time
 from pathlib import Path
@@ -29,7 +30,7 @@ from scripts.capacity.faults import (
     sequence_audit,
 )
 from scripts.capacity.measure import Measurements
-from scripts.capacity.timing import read_events
+from scripts.capacity.telemetry import MONOTONIC_FIELD, read_telemetry
 
 CAP = 64
 RECOVERY_SECONDS = 35
@@ -214,6 +215,21 @@ def http_counts(events):
     }
 
 
+def check_complete_history(body, snapshot):
+    messages = body.get("messages") if isinstance(body, dict) else None
+    if not isinstance(messages, list) or any(
+        not isinstance(row, dict) or type(row.get("id")) is not int for row in messages
+    ):
+        return ["HISTORY_IDS_INVALID"]
+    returned = [row["id"] for row in messages]
+    stored = [row["id"] for row in snapshot["history"]]
+    if len(stored) >= 100:
+        return ["SINGLE_CALL_HISTORY_EXCEEDS_FIXTURE_BOUND"]
+    if len(returned) != len(set(returned)) or set(returned) != set(stored):
+        return ["HISTORY_RESPONSE_NOT_COMPLETE"]
+    return []
+
+
 def load_scenario(runtime_path, seed_path):
     runtime = load_driver_runtime(runtime_path)
     for key, database, prefix in (
@@ -289,8 +305,8 @@ class ReconciliationFault:
         }
         self.errors, self.attempts, self.observations = [], [], []
         self.held_task = None
-        self.log = runtime_path.parent / "chat.log"
-        self.log_start = self.log.stat().st_size
+        self.telemetry_path = runtime_path.parent / "chat.telemetry.jsonl"
+        self.telemetry_started = time.monotonic()
 
     async def diagnostic(self, service, path, *, body=None, user=False, params=None):
         start, status, ok = time.monotonic(), 0, False
@@ -366,7 +382,72 @@ class ReconciliationFault:
         )
 
     def counts(self):
-        return http_counts(read_events(self.log, start_byte=self.log_start))
+        # This scenario owns one fresh Chat process/file. Read the full capture
+        # and reconcile its record count with health, so deleting a first/last
+        # GET cannot evade the parser's interior sequence-gap check. Re-reading
+        # is bounded because an event write may precede its health publication.
+        for _ in range(3):
+            capture = read_telemetry(
+                self.telemetry_path, completed_after_monotonic=time.monotonic() - 5
+            )
+            errors = list(capture["errors"])
+            rows, health = capture["events"], capture.get("health") or {}
+            identity = (health.get("pid"), health.get("instance"))
+            if len(rows) != health.get("written") or any(
+                (row.get("telemetryPid"), row.get("telemetryInstance")) != identity for row in rows
+            ):
+                errors.append({"error": "incomplete or replaced Chat telemetry capture"})
+            if any(
+                type(row.get(MONOTONIC_FIELD)) not in (int, float)
+                or not math.isfinite(row[MONOTONIC_FIELD])
+                for row in rows
+            ):
+                errors.append({"error": "invalid telemetry monotonic timestamp"})
+            http_rows = [row for row in rows if row["event"] == "http.request.completed"]
+            if any(
+                not isinstance(row.get("method"), str)
+                or not row["method"]
+                or not isinstance(row.get("route"), str)
+                or not row["route"]
+                or row.get("statusClass") not in {"1xx", "2xx", "3xx", "4xx", "5xx"}
+                or (
+                    "requestId" in row
+                    and (not isinstance(row["requestId"], str) or not row["requestId"])
+                )
+                for row in http_rows
+            ):
+                errors.append({"error": "invalid HTTP telemetry counter fields"})
+            if not errors:
+                break
+        check = {
+            "ok": not errors,
+            "errors": errors,
+            "health": health,
+            "record_count": len(rows),
+            "phase": self.driver.phase,
+            "scenario_started_monotonic": self.telemetry_started,
+        }
+        self.proof.setdefault("telemetry_checks", []).append(check)
+        if errors:
+            self.errors.append("INVALID_CHAT_HTTP_TELEMETRY")
+            raise RuntimeError("invalid Chat HTTP telemetry evidence")
+        return http_counts(
+            [row for row in http_rows if row[MONOTONIC_FIELD] >= self.telemetry_started]
+        )
+
+    def complete_history(self, body, state):
+        errors = check_complete_history(body, state)
+        self.proof.setdefault("history_completeness", []).append(
+            {
+                "phase": self.driver.phase,
+                "errors": errors,
+                "returned_ids": [row.get("id") for row in body.get("messages", [])],
+                "stored_ids": [row["id"] for row in state["history"]],
+            }
+        )
+        self.errors.extend(errors)
+        if errors:
+            raise RuntimeError("canonical history response is incomplete")
 
     async def attempt(self, cmid, *, disconnect=False, accepted_hook=None):
         driver = self.driver
@@ -472,7 +553,7 @@ class ReconciliationFault:
         self.proof["history_statuses"] = []
         async with asyncio.timeout(max(0.1, RECOVERY_SECONDS - (time.monotonic() - start))):
             while True:
-                ok, _ = await self.driver.json_request(
+                ok, body = await self.driver.json_request(
                     self.user,
                     "GET",
                     f"/api/v1/conversations/{self.user.character_id}/messages?limit=100",
@@ -482,6 +563,7 @@ class ReconciliationFault:
                 if not ok:
                     raise RuntimeError("canonical history failed with pending references")
                 state = await self.snap()
+                self.complete_history(body, state)
                 target = next(r for r in state["api_turns"] if r["client_message_id"] == cmid)
                 if target["status"] == "failed" and target["terminal_event_id"] is not None:
                     self.proof["recovered"] = state
@@ -518,7 +600,7 @@ class ReconciliationFault:
                     self.proof["final"] = state
                     break
                 await asyncio.sleep(0.25)
-        ok, _ = await self.driver.json_request(
+        ok, body = await self.driver.json_request(
             self.user,
             "GET",
             f"/api/v1/conversations/{self.user.character_id}/messages?limit=100",
@@ -526,6 +608,8 @@ class ReconciliationFault:
         )
         if not ok:
             self.errors.append("FINAL_HISTORY_FAILED")
+        else:
+            self.complete_history(body, self.proof["final"])
         self.proof["owners_idle"] = await self.drained()
         self.proof["probes_after_end"] = self.counts()
 

@@ -140,6 +140,7 @@ def prepare_environment() -> None:
 
     overrides = data.get("API_ENV", {})
     allowed = {
+        "CHAT_STREAM_MAX_UNFINISHED_PER_PAIR",
         "API_PROVIDER_CAPACITY_MODE",
         "API_PROVIDER_MAX_CONCURRENT",
         "API_PROVIDER_MAX_WAITERS",

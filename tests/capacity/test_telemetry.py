@@ -621,6 +621,58 @@ def test_mirrored_provider_identity_is_allowlisted_and_production_record_is_unch
         logging.setLogRecordFactory(previous)
 
 
+def test_actual_http_completion_emitter_is_mirrored_with_only_counter_fields():
+    from relationship_quest_chat.operations.events import emit_operational_event
+
+    previous = logging.getLogRecordFactory()
+    logger = logging.getLogger("capacity-test-http")
+    previous_level = logger.level
+    try:
+        install_event_timestamps()
+        logger.setLevel(logging.INFO)
+        emit_operational_event(
+            logger,
+            "http.request.completed",
+            role="api",
+            method="GET",
+            route="/v1/runs/{run_id}/generation",
+            statusClass="4xx",
+            requestId="request-1",
+            latencyMs=10,
+        )
+        report = read_telemetry(telemetry._sink.path)
+        assert report["ok"]
+        assert len(report["events"]) == 1
+        row = report["events"][0]
+        assert {
+            key: value
+            for key, value in row.items()
+            if not key.startswith("telemetry") and key != MONOTONIC_FIELD
+        } == {
+            "event": "http.request.completed",
+            "method": "GET",
+            "route": "/v1/runs/{run_id}/generation",
+            "statusClass": "4xx",
+            "requestId": "request-1",
+        }
+        private = json.dumps(
+            {
+                "event": "http.request.completed",
+                "method": "POST",
+                "route": "/v1/runs/{run_id}/messages:stream",
+                "statusClass": "2xx",
+                "body": "private body",
+                "token": "private token",
+            }
+        )
+        logging.getLogRecordFactory()("test", logging.INFO, "", 1, private, (), None)
+        assert "private body" not in json.dumps(read_telemetry(telemetry._sink.path)["events"])
+        assert "private token" not in json.dumps(read_telemetry(telemetry._sink.path)["events"])
+    finally:
+        logging.setLogRecordFactory(previous)
+        logger.setLevel(previous_level)
+
+
 def test_sink_close_is_idempotent_and_releases_both_descriptors(telemetry_sink):
     descriptors = [telemetry_sink._fd, telemetry_sink._health_fd]
     telemetry_sink.close()

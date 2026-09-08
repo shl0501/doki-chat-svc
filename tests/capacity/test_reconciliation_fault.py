@@ -8,6 +8,7 @@ import pytest
 
 from scripts.capacity.reconciliation_fault import (
     ReconciliationFault,
+    check_complete_history,
     check_recovery,
     check_retirement,
     check_saturation,
@@ -353,3 +354,111 @@ def test_control_restore_failure_does_not_skip_owned_call_end(tmp_path):
         assert "CONTROL_RESTORE_RuntimeError" in scenario.errors
     finally:
         measurements.close()
+
+
+def counter_scenario(tmp_path):
+    from scripts.capacity.driver import User
+    from scripts.capacity.measure import Measurements
+
+    # Legacy stdout must never be the source of acceptance evidence.
+    (tmp_path / "chat.log").write_text('{"event":"http.request.completed",broken}\n')
+    measurements = Measurements(tmp_path / "result")
+    scenario = ReconciliationFault(
+        {},
+        tmp_path / "runtime.json",
+        User(42, "token", 7),
+        measurements.directory,
+        measurements,
+        None,
+    )
+    return scenario, measurements
+
+
+def emit_http(sink, method, route, status="2xx"):
+    sink.emit(
+        {
+            "event": "http.request.completed",
+            "method": method,
+            "route": route,
+            "statusClass": status,
+            "requestId": "synthetic",
+        }
+    )
+
+
+def test_counter_uses_complete_healthy_dedicated_http_telemetry(tmp_path):
+    from scripts.capacity.telemetry import TelemetrySink
+
+    sink = TelemetrySink(tmp_path / "chat.telemetry.jsonl")
+    # A valid startup event exists before this scenario's monotonic boundary.
+    emit_http(sink, "GET", "/v1/runs/{run_id}/generation")
+    scenario, measurements = counter_scenario(tmp_path)
+    try:
+        emit_http(sink, "POST", "/v1/runs/{run_id}/messages:stream")
+        emit_http(sink, "GET", "/v1/runs/{run_id}/generation", "4xx")
+        emit_http(sink, "GET", "/v1/runs/{run_id}/generation")
+        assert scenario.counts() == {"generation_gets": 2, "generation_4xx": 1, "message_posts": 1}
+        assert scenario.proof["telemetry_checks"][-1]["ok"]
+    finally:
+        measurements.close()
+        sink.close()
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        "corrupt_get",
+        "drop_middle_get",
+        "drop_final_get",
+        "drop_first",
+        "corrupt_health",
+        "dropped_write",
+        "stale",
+    ],
+)
+def test_counter_fails_on_get_record_loss_corruption_or_unhealthy_capture(
+    tmp_path, monkeypatch, damage
+):
+    from scripts.capacity.telemetry import TelemetrySink
+
+    sink = TelemetrySink(tmp_path / "chat.telemetry.jsonl")
+    scenario, measurements = counter_scenario(tmp_path)
+    try:
+        emit_http(sink, "POST", "/v1/runs/{run_id}/messages:stream")
+        emit_http(sink, "GET", "/v1/runs/{run_id}/generation", "4xx")
+        emit_http(sink, "GET", "/v1/runs/{run_id}/generation")
+        lines = sink.path.read_bytes().splitlines(keepends=True)
+        if damage == "corrupt_get":
+            lines[1] = b'{"event":"http.request.completed",bad}\n'
+        elif damage in {"drop_middle_get", "drop_final_get", "drop_first"}:
+            del lines[{"drop_middle_get": 1, "drop_final_get": 2, "drop_first": 0}[damage]]
+        if damage in {"corrupt_get", "drop_middle_get", "drop_final_get", "drop_first"}:
+            sink.path.write_bytes(b"".join(lines))
+        elif damage == "corrupt_health":
+            sink.path.with_suffix(".jsonl.health").write_bytes(b"corrupt")
+        elif damage == "dropped_write":
+
+            def fail_write(data):
+                raise OSError("synthetic write failure")
+
+            monkeypatch.setattr(sink, "_write_bytes", fail_write)
+            emit_http(sink, "GET", "/v1/runs/{run_id}/generation")
+        else:
+            sink.emit({"event": "capacity.loop_lag", "capacityAtMonotonicSeconds": 0})
+        with pytest.raises(RuntimeError, match="telemetry"):
+            scenario.counts()
+        assert "INVALID_CHAT_HTTP_TELEMETRY" in scenario.errors
+        assert scenario.proof["telemetry_checks"][-1]["ok"] is False
+    finally:
+        measurements.close()
+        sink.close()
+
+
+def test_history_single_call_response_requires_all_stored_ids_before_text_audit():
+    stored = {"history": [{"id": 1}, {"id": 2}, {"id": 3}]}
+    full = {"messages": [{"id": 3}, {"id": 2}, {"id": 1}]}
+    assert check_complete_history(full, stored) == []
+    assert check_complete_history({"messages": full["messages"][:1]}, stored)
+    assert check_complete_history({"messages": [{"id": 1}, {"id": 1}, {"id": 3}]}, stored)
+    assert check_complete_history({"messages": [{"id": 1}, {"id": 2}, {"id": 9}]}, stored)
+    assert check_complete_history({"messages": [{"id": 1}, {"id": 2}, {}]}, stored)
