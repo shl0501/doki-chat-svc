@@ -167,10 +167,12 @@ def _store(
     pipeline: TurnKeyedPipeline,
     *,
     final_barrier_timeout_seconds: float = 5.0,
+    content_repository=None,
 ) -> RunStore:
     return RunStore(
         pipeline_factory=ScriptedPipelineFactory(pipeline),
         repository=repository,
+        content_repository=content_repository,
         final_barrier_timeout_seconds=final_barrier_timeout_seconds,
     )
 
@@ -1189,7 +1191,12 @@ def test_pg_enqueue_run_completes_through_worker(pg_clean) -> None:
 
     repository = postgres_contract_repository(pg_clean)
     pipeline = TurnKeyedPipeline()
-    store = _store(repository, pipeline, final_barrier_timeout_seconds=20.0)
+    store = _store(
+        repository,
+        pipeline,
+        final_barrier_timeout_seconds=20.0,
+        content_repository=repository.content_repository,
+    )
     run_id = _open_run(store)
     _send_turns(store, run_id, 4)
     assert store.get(run_id)["debug"]["assessedThroughTurn"] == 0
@@ -1231,7 +1238,7 @@ def test_pg_two_workers_on_adjacent_turns_never_strand_a_submission(
 
     repository = postgres_contract_repository(pg_clean)
     pipeline = TurnKeyedPipeline()
-    store = _store(repository, pipeline)
+    store = _store(repository, pipeline, content_repository=repository.content_repository)
     run_id = _open_run(store)
     _send_turns(store, run_id, 2)
     assert repository.pending_assessment_stats()[:2] == (2, 0)
