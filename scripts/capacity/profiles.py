@@ -34,6 +34,22 @@ def load_profile(name: str, *, workers: int | None = None) -> dict:
         "admin_connection_reserve": 8,
         "process_rss_mib": 512,
         "fleet_rss_mib": 4096,
+        "api_provider_slots": 4,
+        "api_finalization_slots": 2,
+        "api_finalization_http_slots": 4,
+        "turns_per_call": 8,
+        "opening_source": "pinned",
+        "lifecycle_overhead_seconds": 300,
+        "synthetic_provider_concurrency": 32,
+        "synthetic_provider_rpm": 100000,
+        "synthetic_provider_tpm": 100000000,
+        "chat_provider_rpm": 10000,
+        "chat_provider_tpm": 10000000,
+        "worker_provider_rpm": 10000,
+        "worker_provider_tpm": 10000000,
+        "api_provider_rpm": 10000,
+        "api_provider_tpm": 10000000,
+        "planned_generation_reserved_tokens": None,
         **profiles[name],
     }
     if workers is not None:
@@ -42,33 +58,124 @@ def load_profile(name: str, *, workers: int | None = None) -> dict:
 
 
 def validate_profile(profile: dict, *, require_confirmed: bool = False) -> dict:
-    for name in ("workers", "worker_slots", "generation_slots", "global_limit", "member_limit"):
+    for name in (
+        "workers",
+        "worker_slots",
+        "generation_slots",
+        "global_limit",
+        "member_limit",
+        "api_provider_slots",
+        "api_finalization_slots",
+        "api_finalization_http_slots",
+        "turns_per_call",
+        "lifecycle_overhead_seconds",
+        "synthetic_provider_concurrency",
+        "synthetic_provider_rpm",
+        "synthetic_provider_tpm",
+        "chat_provider_rpm",
+        "chat_provider_tpm",
+        "worker_provider_rpm",
+        "worker_provider_tpm",
+        "api_provider_rpm",
+        "api_provider_tpm",
+    ):
         value = profile[name]
         if type(value) is not int or value <= 0:
             raise ValueError(f"{name} must be a positive integer")
+    for name in ("dialogue_seconds", "assessment_seconds", "clip_seconds", "worker_poll_seconds"):
+        value = profile[name]
+        if type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
+            raise ValueError(f"{name} must be finite and positive")
+    if profile["opening_source"] not in {"pinned", "generated"}:
+        raise ValueError("opening_source must explicitly be pinned or generated")
+    if profile["api_finalization_slots"] > profile["api_finalization_http_slots"]:
+        raise ValueError("API finalization execution slots exceed HTTP reserve")
+    # These other API lanes/pool are unchanged in this single-process fixture.
+    if 8 + 8 + profile["api_finalization_http_slots"] > 20:
+        raise ValueError("API REST pool must retain short/history/finalization reserve")
+    if (
+        type(profile["api_pool"]) is not int
+        or type(profile["api_overflow"]) is not int
+        or (profile["api_pool"], profile["api_overflow"]) != (5, 10)
+    ):
+        raise ValueError("fixed API engine requires api_pool=5 and api_overflow=10")
     rate = profile["rate"]
     if not math.isfinite(rate) or rate <= 0:
         raise ValueError("rate must be finite and positive")
     utilization = profile["target_utilization"]
     if not 0 < utilization < 1:
         raise ValueError("target utilization must leave headroom")
+    opening_rate = rate / profile["turns_per_call"]
+    opening_model_calls = int(profile["opening_source"] == "generated")
+    generation_multiplier = 1 + opening_model_calls / profile["turns_per_call"]
     roles = {
-        "generation": (profile["generation_slots"], profile["dialogue_seconds"]),
+        "generation": (
+            profile["generation_slots"],
+            profile["dialogue_seconds"],
+            generation_multiplier,
+        ),
         "assessment": (
             profile["workers"] * profile["worker_slots"],
             profile["assessment_seconds"] + profile["worker_poll_seconds"],
+            1,
         ),
+        "clip": (profile["api_provider_slots"], profile["clip_seconds"], 1),
     }
     summaries = {}
-    for role, (slots, seconds) in roles.items():
-        required = math.ceil(rate * seconds / utilization)
+    for role, (slots, seconds, multiplier) in roles.items():
+        required = math.ceil(rate * multiplier * seconds / utilization)
         if not profile["expected_overload"] and slots < required:
             raise ValueError(f"{role} capacity needs {required} slots; configured {slots}")
         summaries[role] = {
             "slots": slots,
             "required_slots": required,
-            "theoretical_tps": slots / seconds,
+            "theoretical_tps": slots / (seconds * multiplier),
+            "operation_requests_per_second": rate * multiplier,
         }
+    summaries["generation"]["conservative_generated_opening_required_slots"] = math.ceil(
+        rate * (1 + 1 / profile["turns_per_call"]) * profile["dialogue_seconds"] / utilization
+    )
+    for role, prefix, replicas in (
+        ("generation", "chat", 1),
+        ("assessment", "worker", profile["workers"]),
+        ("clip", "api", 1),
+    ):
+        required_rpm = math.ceil(
+            summaries[role]["operation_requests_per_second"] * 60 / utilization
+        )
+        allocated_rpm = profile[f"{prefix}_provider_rpm"] * replicas
+        summaries[role].update(required_rpm=required_rpm, allocated_rpm=allocated_rpm)
+        if not profile["expected_overload"] and allocated_rpm < required_rpm:
+            raise ValueError(
+                f"{role} RPM capacity needs {required_rpm}; configured {allocated_rpm}"
+            )
+    planned_tokens = profile["planned_generation_reserved_tokens"]
+    if planned_tokens is not None and (type(planned_tokens) is not int or planned_tokens <= 0):
+        raise ValueError("planned_generation_reserved_tokens must be a positive integer or null")
+    planned_tpm = (
+        rate * generation_multiplier * 60 * planned_tokens if planned_tokens is not None else None
+    )
+    required_tpm = math.ceil(planned_tpm / utilization) if planned_tpm is not None else None
+    if (
+        required_tpm is not None
+        and not profile["expected_overload"]
+        and profile["chat_provider_tpm"] < required_tpm
+    ):
+        raise ValueError(
+            f"generation planned TPM needs {required_tpm}; "
+            f"configured {profile['chat_provider_tpm']}"
+        )
+    summaries["generation"]["token_plan"] = {
+        "reserved_tokens_per_request": planned_tokens,
+        "planned_reservation_tokens_per_minute": planned_tpm,
+        "required_tpm_at_target_utilization": required_tpm,
+        "configured_tpm": profile["chat_provider_tpm"],
+        "billed_tokens": False,
+        "note": (
+            "Conservative input/output reservation planning, not billed usage or provider quota; "
+            "later history/retries and per-worker/API token demand still require observation."
+        ),
+    }
     if profile["member_limit"] > profile["global_limit"]:
         raise ValueError("member work budget must fit global budget")
     if profile["worker_pool"] + profile["worker_overflow"] < profile["worker_slots"] + 2:
@@ -87,13 +194,17 @@ def validate_profile(profile: dict, *, require_confirmed: bool = False) -> dict:
     # gate must continue refusing them as confirmed account quotas.
     fleet = {
         "confirmed": False,
-        "quota": {"concurrency": 32, "rpm": 100000, "tpm": 100000000},
+        "quota": {
+            "concurrency": profile["synthetic_provider_concurrency"],
+            "rpm": profile["synthetic_provider_rpm"],
+            "tpm": profile["synthetic_provider_tpm"],
+        },
         "allocations": [],
     }
     for name, assigned, replicas, slots in (
         ("chat", ["generation"], 1, profile["generation_slots"]),
         ("worker", ["assessment", "repair"], profile["workers"], profile["worker_slots"]),
-        ("api", ["clip", "classification"], 1, 4),
+        ("api", ["clip", "classification"], 1, profile["api_provider_slots"]),
     ):
         fleet["allocations"].append(
             {
@@ -104,8 +215,8 @@ def validate_profile(profile: dict, *, require_confirmed: bool = False) -> dict:
                 "draining_replicas": 0,
                 "processes_per_replica": 1,
                 "concurrency": slots,
-                "rpm": 10000,
-                "tpm": 10000000,
+                "rpm": profile[f"{name}_provider_rpm"],
+                "tpm": profile[f"{name}_provider_tpm"],
                 "rate_mode": "enforce",
             }
         )
@@ -119,5 +230,24 @@ def validate_profile(profile: dict, *, require_confirmed: bool = False) -> dict:
         "db_connections": connections,
         "provider_allocation": allocation,
         "confirmed_provider_quota": False,
+        "synthetic_provider_quota": dict(fleet["quota"]),
+        "opening": {
+            "source": profile["opening_source"],
+            "model_calls_per_call": opening_model_calls,
+            "calls_per_second": opening_rate,
+            "note": "Pinned openings still consume inline admission and lifecycle work.",
+        },
+        "lifecycle": {
+            "execution_slots": profile["api_finalization_slots"],
+            "http_reserved_slots": profile["api_finalization_http_slots"],
+            "session_requests_per_second": opening_rate,
+            "end_requests_per_second": opening_rate,
+            "combined_requests_per_second": 2 * opening_rate,
+            "initial_sessions": profile["users"],
+            "measured_service_p95_seconds": None,
+            "capacity_proven": False,
+            "overhead_timeout_seconds": profile["lifecycle_overhead_seconds"],
+            "note": "Churn averages are not a burst bound; session/end service time is unmeasured.",
+        },
         **summaries,
     }

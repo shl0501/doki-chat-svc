@@ -792,9 +792,11 @@ async def run(args):
                 duration=args.duration,
                 workload_start=initialized - start,
                 workload_started_monotonic=initialized,
+                process_rss_mib=runtime["PROFILE"]["process_rss_mib"],
+                fleet_rss_mib=runtime["PROFILE"]["fleet_rss_mib"],
+                instrumented=(ROOT / "DIAGNOSTIC.json").exists(),
                 telemetry_events={
-                    role: telemetry[role]["events"] if role in telemetry else []
-                    for role in pids
+                    role: telemetry[role]["events"] if role in telemetry else [] for role in pids
                 },
             )
             report["passed"] = report["passed"] and report["sustained_trends"]["ok"]

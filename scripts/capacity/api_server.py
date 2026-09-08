@@ -141,6 +141,8 @@ def prepare_environment() -> None:
     overrides = data.get("API_ENV", {})
     allowed = {
         "CHAT_STREAM_MAX_UNFINISHED_PER_PAIR",
+        "CALL_FINALIZATION_CONCURRENCY",
+        "CHAT_FINALIZATION_HTTP_CONCURRENCY",
         "API_PROVIDER_CAPACITY_MODE",
         "API_PROVIDER_MAX_CONCURRENT",
         "API_PROVIDER_MAX_WAITERS",
@@ -277,7 +279,8 @@ def add_capacity_routes(app: FastAPI, *, allow_testclient: bool = False) -> Fast
                 "provider": {"active": provider.active, "waiting": provider.waiting},
                 "stream_capacity": (
                     {"active": stream.active, "limit": stream._limit}
-                    if stream is not None else None
+                    if stream is not None
+                    else None
                 ),
                 "unfinished_limit_per_pair": get_settings().chat_stream_max_unfinished_per_pair,
                 "rest_lanes": {

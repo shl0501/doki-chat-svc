@@ -6,7 +6,7 @@ from statistics import median
 from scripts.capacity.telemetry import soak_window_plan, summarize_timing_windows
 
 
-def check_trends(
+def _check_trends_v1(
     samples,
     roles,
     *,
@@ -80,4 +80,73 @@ def check_trends(
             "three consecutive increases require investigation; "
             "sampled stability is not proof of no leaks"
         ),
+    }
+
+
+def check_trends(
+    samples,
+    roles,
+    *,
+    duration,
+    workload_start,
+    telemetry_events=None,
+    workload_started_monotonic=None,
+    process_rss_mib=512,
+    fleet_rss_mib=4096,
+    instrumented=False,
+    known_unbounded_retention=False,
+    run_identity=None,
+    repeat_assessments=(),
+):
+    """Preserve exact v1 output; RSS v2 does not relax other trend gates."""
+    from scripts.capacity.rss_assessment import assess_rss
+
+    # A malformed input may make legacy code raise before returning a verdict.
+    # Do not invent an exact legacy result in that case; preserve the exception
+    # type separately and fail the combined assessment closed.
+    legacy_error = None
+    try:
+        legacy = _check_trends_v1(
+            samples,
+            roles,
+            duration=duration,
+            workload_start=workload_start,
+            telemetry_events=telemetry_events,
+            workload_started_monotonic=workload_started_monotonic,
+        )
+    except (KeyError, TypeError, ValueError, OverflowError) as exc:
+        legacy = None
+        legacy_error = type(exc).__name__
+    rss = assess_rss(
+        samples,
+        roles,
+        duration=duration,
+        workload_start=workload_start,
+        process_budget_mib=process_rss_mib,
+        fleet_budget_mib=fleet_rss_mib,
+        legacy_growth=legacy.get("growth", []) if legacy is not None else [],
+        instrumented=instrumented,
+        known_unbounded_retention=known_unbounded_retention,
+        run_identity=run_identity,
+        repeat_assessments=repeat_assessments,
+    )
+    blocking_growth = (
+        [item for item in legacy.get("growth", []) if not item["metric"].endswith(".rss_kib")]
+        if legacy is not None
+        else []
+    )
+    strict_ok = (
+        legacy is not None
+        and not legacy.get("errors", [])
+        and not blocking_growth
+        and legacy.get("telemetry", {"ok": True})["ok"]
+    )
+    return {
+        **(legacy or {}),
+        "ok": strict_ok and rss["ok"],
+        "legacy_v1": legacy,
+        "legacy_v1_error": legacy_error,
+        "rss_v2": rss,
+        "blocking_growth": blocking_growth,
+        "policy": "RSS v2; queue/cursor/age growth, coverage and timing gates remain strict",
     }

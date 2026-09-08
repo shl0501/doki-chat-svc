@@ -48,12 +48,13 @@ def capacity_environment(profile, *, worker=False):
     pool = profile["worker_pool" if worker else "chat_pool"]
     overflow = profile["worker_overflow" if worker else "chat_overflow"]
     slots = profile["worker_slots" if worker else "generation_slots"]
+    provider_role = "worker" if worker else "chat"
     return {
         "RQC_PROVIDER_MAX_CONCURRENCY": slots,
         "RQC_PROVIDER_MAX_WAITERS": slots,
         "RQC_PROVIDER_WAIT_TIMEOUT_SECONDS": 0.25,
-        "RQC_PROVIDER_RPM": 10000,
-        "RQC_PROVIDER_TPM": 10000000,
+        "RQC_PROVIDER_RPM": profile[f"{provider_role}_provider_rpm"],
+        "RQC_PROVIDER_TPM": profile[f"{provider_role}_provider_tpm"],
         "RQC_DB_POOL_SIZE": pool,
         "RQC_DB_MAX_OVERFLOW": overflow,
         "RQC_DB_POOL_TIMEOUT_SECONDS": 2,
@@ -176,21 +177,36 @@ def cleanup_owned(processes, container, created_container, output):
     return not errors and exited and (not created_container or (removed and archive_status == 0))
 
 
-def api_capacity_environment():
+def api_capacity_environment(profile=None):
     """Budgets installed by the API child, also checked at its allowlist boundary."""
+    profile = profile or {}
     return {
         "CHAT_STREAM_MAX_UNFINISHED_PER_PAIR": "64",
         "API_PROVIDER_CAPACITY_MODE": "enforce",
-        "API_PROVIDER_MAX_CONCURRENT": "4",
+        "API_PROVIDER_MAX_CONCURRENT": str(profile.get("api_provider_slots", 4)),
+        "CALL_FINALIZATION_CONCURRENCY": str(profile.get("api_finalization_slots", 2)),
+        "CHAT_FINALIZATION_HTTP_CONCURRENCY": str(profile.get("api_finalization_http_slots", 4)),
         "API_PROVIDER_MAX_WAITERS": "8",
         "API_PROVIDER_WAIT_SECONDS": "0.25",
-        "API_PROVIDER_RPM": "10000",
-        "API_PROVIDER_TPM": "10000000",
+        "API_PROVIDER_RPM": str(profile.get("api_provider_rpm", 10000)),
+        "API_PROVIDER_TPM": str(profile.get("api_provider_tpm", 10000000)),
         "API_PROVIDER_OUTPUT_TOKEN_RESERVE": "1024",
     }
 
 
+def driver_timeout_seconds(profile):
+    """Bound init/end/audit overhead explicitly; never shorten the offered-load phase."""
+    overhead = profile.get("lifecycle_overhead_seconds", 300)
+    if type(overhead) is not int or overhead <= 0:
+        raise ValueError("lifecycle_overhead_seconds must be a positive integer")
+    return profile["duration"] + overhead
+
+
 def execute(profile, *, api_source, output):
+    # A generated opening may be sized offline, but the published live fixture
+    # only has pinned openings. Reject before creating files/processes/container.
+    if profile.get("opening_source", "pinned") != "pinned":
+        raise ValueError("unsupported fixture: opening_source must be pinned for execution")
     import psycopg
     from psycopg import sql
 
@@ -234,7 +250,7 @@ def execute(profile, *, api_source, output):
         "SOURCE_API": str(api),
         "CONTAINER": container,
         "CHAT_ENV": capacity_environment(profile),
-        "API_ENV": api_capacity_environment(),
+        "API_ENV": api_capacity_environment(profile),
         "PROFILE": profile,
     }
     private_json(output / "runtime.json", config)
@@ -433,6 +449,8 @@ def execute(profile, *, api_source, output):
             str(profile["duration"]),
             "--rate",
             str(profile["rate"]),
+            "--turns-per-call",
+            str(profile["turns_per_call"]),
         ]
         if profile.get("scenario") == "free-chat":
             command = [
@@ -467,7 +485,7 @@ def execute(profile, *, api_source, output):
                 "--name",
                 profile["name"],
             ]
-        result = subprocess.run(command, cwd=chat, env=env, timeout=profile["duration"] + 300)
+        result = subprocess.run(command, cwd=chat, env=env, timeout=driver_timeout_seconds(profile))
         outcome = result.returncode
     except Exception as exc:
         # Driver/database exceptions may include credentials; only log types.

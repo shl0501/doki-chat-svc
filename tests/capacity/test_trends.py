@@ -9,11 +9,13 @@ def samples(values):
             "processes": {"chat": {"rss_kib": rss, "cpu_percent": 4}},
             "database": {
                 "chat": {
+                    "generation": [{"state": "READY", "count": index * 300 + second}],
+                    "assessment": [{"state": "DONE", "count": index * 300 + second}],
                     "counts": {
                         "outstanding_credits": backlog,
                         "assessment_cursor_gap": backlog,
                         "oldest_outstanding_credit_seconds": age,
-                    }
+                    },
                 },
                 "api": {"counts": {"oldest_due_finalization_seconds": 0}},
             },
@@ -44,9 +46,10 @@ def check(rows, duration=1800):
     )
 
 
-def test_rising_memory_under_absolute_ceiling_is_not_a_soak_pass():
+def test_tiny_rising_memory_warns_while_preserving_exact_legacy_failure():
     report = check(samples([(100, 2, 1), (110, 2, 1), (120, 2, 1), (130, 2, 1), (140, 2, 1)]))
-    assert not report["ok"]
+    assert report["ok"]
+    assert not report["legacy_v1"]["ok"]
     assert any(item["metric"] == "chat.rss_kib" for item in report["growth"])
 
 
@@ -69,13 +72,14 @@ def test_warmup_and_cleanup_do_not_change_sustained_verdict():
         "elapsed_seconds": 0,
         "processes": {"chat": {"rss_kib": 900, "cpu_percent": 90}},
     }
-    cleanup = {**warmup, "elapsed_seconds": 1801}
+    cleanup = {**warmup, "elapsed_seconds": 1801, "database": rows[-1]["database"]}
     assert check([warmup, *rows, cleanup])["ok"]
 
 
 def test_short_run_explicitly_does_not_claim_soak_coverage():
     report = check([], duration=120)
-    assert report["ok"]
+    assert not report["ok"]  # No RSS observations is not zero memory.
+    assert report["legacy_v1"]["ok"]
     assert report["applicable"] is False
 
 
@@ -92,3 +96,35 @@ def test_resource_and_telemetry_windows_share_boundaries():
         report["windows"], report["telemetry"]["windows"], strict=True
     ):
         assert resource_window["start_seconds"] + 1000 == timing_window["start_monotonic"]
+
+
+def test_exact_legacy_result_including_growth_is_retained():
+    from scripts.capacity.trends import _check_trends_v1
+
+    rows = samples([(100 + i, 2, 1) for i in range(5)])
+    # No timing events: both legacy and combined remain failed for coverage.
+    legacy = _check_trends_v1(rows, ["chat"], duration=1800, workload_start=0)
+    combined = check_trends(rows, ["chat"], duration=1800, workload_start=0)
+    assert combined["legacy_v1"] == legacy
+    assert combined["growth"] == legacy["growth"]
+    assert not combined["ok"]
+
+
+def test_queue_failure_remains_strict_even_when_rss_only_warns():
+    report = check(samples([(100 + i, i, i) for i in range(5)]))
+    assert not report["ok"]
+    assert report["rss_v2"]["ok"]
+    assert all(not x["metric"].endswith(".rss_kib") for x in report["blocking_growth"])
+    assert {x["metric"] for x in report["blocking_growth"]} >= {
+        "outstanding_credits",
+        "assessment_cursor_gap",
+        "oldest_outstanding_credit_seconds",
+    }
+
+
+def test_malformed_input_does_not_invent_legacy_success():
+    rows = samples([(100, 2, 1)] * 5)
+    del rows[0]["elapsed_seconds"]
+    report = check_trends(rows, ["chat"], duration=1800, workload_start=0)
+    assert not report["ok"]
+    assert report["legacy_v1"] is None and report["legacy_v1_error"] == "KeyError"

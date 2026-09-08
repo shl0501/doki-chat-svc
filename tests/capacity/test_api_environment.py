@@ -10,8 +10,14 @@ from scripts.capacity import api_server, fake_provider, runtime
 
 
 @pytest.mark.parametrize("invalid_override", [False, True])
-def test_actual_runtime_api_budget_passes_only_capacity_environment(monkeypatch, invalid_override):
-    overrides = runtime.api_capacity_environment()
+@pytest.mark.parametrize("profile_name", [None, "normal-1000-probe"])
+def test_actual_runtime_api_budget_passes_only_capacity_environment(
+    monkeypatch, invalid_override, profile_name
+):
+    from scripts.capacity.profiles import load_profile
+
+    profile = load_profile(profile_name) if profile_name else None
+    overrides = runtime.api_capacity_environment(profile)
     assert overrides["CHAT_STREAM_MAX_UNFINISHED_PER_PAIR"] == "64"
     if invalid_override:
         overrides["OPENAI_API_KEY"] = "must-not-be-installed"
