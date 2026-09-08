@@ -66,6 +66,15 @@
     "global_limit": 24,
     "member_limit": 4
   },
+  "faults-100": {
+    "users": 100,
+    "active_users": 100,
+    "rate": 1.5,
+    "duration": 120,
+    "workers": 3,
+    "generation_slots": 8,
+    "scenario": "faults"
+  },
   "free-chat-12": {
     "users": 300,
     "active_users": 1,

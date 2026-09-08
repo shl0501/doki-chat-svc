@@ -440,6 +440,18 @@ def execute(profile, *, api_source, output):
                 "--turns",
                 str(profile["turns"]),
             ]
+        elif profile.get("scenario") == "faults":
+            command = [
+                str(chat / ".venv/bin/python"),
+                "-m",
+                "scripts.capacity.faults",
+                "--runtime",
+                str(output / "runtime.json"),
+                "--seed",
+                str(output / "seed.json"),
+                "--name",
+                profile["name"],
+            ]
         result = subprocess.run(command, cwd=chat, env=env, timeout=profile["duration"] + 300)
         outcome = result.returncode
     except Exception as exc:
