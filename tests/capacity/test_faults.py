@@ -107,6 +107,16 @@ def test_failed_provider_attempt_remains_exactly_proven_after_retry():
     assert check_sequence(*evidence()) == []
 
 
+def test_public_api_frames_without_private_run_id_keep_exact_durable_identity_proof():
+    sequence, events, job = evidence(case="disconnect")
+    for attempt in sequence["attempts"]:
+        for frame in attempt["frames"]:
+            frame["data"].pop("runId", None)
+    assert check_sequence(sequence, events, job) == []
+    job["run_id"] = "other-run"
+    assert "CANONICAL_JOB_DIFFERS_FROM_RETRY" in check_sequence(sequence, events, job)
+
+
 def test_disconnect_can_retry_a_failed_attempt_or_replay_commit_winner():
     for completion in (False, True):
         assert check_sequence(*evidence(completion_won=completion, case="disconnect")) == []

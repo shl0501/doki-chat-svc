@@ -77,8 +77,10 @@ def check_sequence(sequence, events, job):
         retry.get("ok") is not True
         or retry.get("request", {}).get("ok") is not True
         or not classify_stream(200, retry.get("frames", []))[0]
-        or old.get("runId") != sequence["run_id"]
-        or new.get("runId") != sequence["run_id"]
+        # API public SSE omits private runId; immutable DB and finite-result
+        # ownership above/below remain mandatory. A supplied conflict is invalid.
+        or ("runId" in old and old["runId"] != sequence["run_id"])
+        or ("runId" in new and new["runId"] != sequence["run_id"])
         or new.get("generationJobId") != old.get("generationJobId")
         or new.get("turnNo") != old.get("turnNo")
         or new.get("attempt") != expected_attempt

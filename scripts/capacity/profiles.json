@@ -75,6 +75,15 @@
     "generation_slots": 8,
     "scenario": "faults"
   },
+  "reconciliation-backlog": {
+    "users": 1,
+    "active_users": 1,
+    "rate": 0.15,
+    "duration": 120,
+    "workers": 1,
+    "generation_slots": 4,
+    "scenario": "reconciliation-backlog"
+  },
   "free-chat-long": {
     "users": 300,
     "active_users": 1,

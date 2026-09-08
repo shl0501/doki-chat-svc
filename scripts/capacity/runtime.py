@@ -221,6 +221,7 @@ def execute(profile, *, api_source, output):
         "CONTAINER": container,
         "CHAT_ENV": capacity_environment(profile),
         "API_ENV": {
+            "CHAT_STREAM_MAX_UNFINISHED_PER_PAIR": "64",
             "API_PROVIDER_CAPACITY_MODE": "enforce",
             "API_PROVIDER_MAX_CONCURRENT": "4",
             "API_PROVIDER_MAX_WAITERS": "8",
@@ -445,11 +446,13 @@ def execute(profile, *, api_source, output):
             ]
             if "user_input_bytes" in profile:
                 command += ["--user-input-bytes", str(profile["user_input_bytes"])]
-        elif profile.get("scenario") == "faults":
+        elif profile.get("scenario") in {"faults", "reconciliation-backlog"}:
             command = [
                 str(chat / ".venv/bin/python"),
                 "-m",
-                "scripts.capacity.faults",
+                ("scripts.capacity.reconciliation_fault"
+                 if profile["scenario"] == "reconciliation-backlog"
+                 else "scripts.capacity.faults"),
                 "--runtime",
                 str(output / "runtime.json"),
                 "--seed",

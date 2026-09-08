@@ -270,9 +270,15 @@ def add_capacity_routes(app: FastAPI, *, allow_testclient: bool = False) -> Fast
             from app.services.common.provider_capacity import get_provider_budget
 
             provider = get_provider_budget(get_settings()).concurrent
+            stream = getattr(request.app.state, "chat_stream_capacity", None)
             return {
                 **client.snapshot(),
                 "provider": {"active": provider.active, "waiting": provider.waiting},
+                "stream_capacity": (
+                    {"active": stream.active, "limit": stream._limit}
+                    if stream is not None else None
+                ),
+                "unfinished_limit_per_pair": get_settings().chat_stream_max_unfinished_per_pair,
                 "rest_lanes": {
                     name: {"active": lane.active, "waiting": lane.waiting, "limit": lane.limit}
                     for name, lane in get_budgets().lanes.items()
