@@ -4,7 +4,7 @@ import pytest
 
 from relationship_quest_chat.adapters.storage.in_memory import InMemoryChapterRunRepository
 from relationship_quest_chat.assessment_worker import loop
-from relationship_quest_chat.ports.author import AuthorClientError
+from relationship_quest_chat.ports.author import AuthorClientError, ProviderUnconfigured
 from tests.test_chat_worker import _TURNS, FakeClock, TurnKeyedPipeline, _open_run, _store, _worker
 
 
@@ -16,11 +16,18 @@ def error(kind, retryable, retry_after=None):
     return exc
 
 
-@pytest.mark.parametrize("kind", ["authentication", "invalid_request"])
-def test_permanent_provider_failure_does_not_replay(kind):
+@pytest.mark.parametrize(
+    "exc",
+    [
+        error("authentication", False),
+        error("invalid_request", False),
+        ProviderUnconfigured("unset"),
+    ],
+)
+def test_permanent_provider_failure_does_not_replay(exc):
     clock = FakeClock()
     repository = InMemoryChapterRunRepository(clock=clock)
-    pipeline = TurnKeyedPipeline(assess_error=error(kind, False))
+    pipeline = TurnKeyedPipeline(assess_error=exc)
     store = _store(repository, pipeline)
     run_id = _open_run(store)
     store.send_message(run_id, _TURNS[0][0])

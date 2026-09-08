@@ -8,6 +8,7 @@ from dataclasses import dataclass
 
 from relationship_quest_chat.application.chapter_generation import SplitOutputInvalidAfterRepair
 from relationship_quest_chat.application.errors import ContentReleaseInvalid
+from relationship_quest_chat.ports.author import ProviderUnconfigured
 
 
 class AssessmentRetryBudgetExpired(RuntimeError):
@@ -22,6 +23,8 @@ class AssessmentFailureDecision:
 
 
 def classify_assessment_failure(exc: BaseException) -> tuple[str, bool]:
+    if isinstance(exc, ProviderUnconfigured):
+        return "permanent", False
     if isinstance(exc, ContentReleaseInvalid):
         return "content_pin", False
     if isinstance(exc, SplitOutputInvalidAfterRepair):
