@@ -151,17 +151,17 @@ def test_pg_inline_sequence_releases_db_while_provider_blocks_and_never_persists
             await asyncio.wait_for(calls.close(), timeout=2)
             await asyncio.wait_for(capacity.close(), timeout=2)
         assert "event: draft_delta" in first_live
-        assert [frame.splitlines()[0] for frame in remaining] == [
-            "event: draft_reset",
-            "id: 2",
-            "id: 3",
-        ]
         durable = repository.generation_events_after("run_inline_pg", after_event_id=0)
         assert event_reads == 1
         assert [event.event_type for event in durable] == [
             "accepted",
             "sentence",
             "output_ready",
+        ]
+        assert [frame.splitlines()[0] for frame in remaining] == [
+            "event: draft_reset",
+            f"id: {durable[1].event_id}",
+            f"id: {durable[2].event_id}",
         ]
         assert all("provisional draft" not in repr(event.payload) for event in durable)
         assert notifications == []
