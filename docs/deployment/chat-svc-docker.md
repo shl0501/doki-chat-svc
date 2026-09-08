@@ -1,8 +1,8 @@
 # chat-svc Docker deployment
 
 chat-svc는 Platform API 뒤에서만 호출되는 내부 서비스다. 하나의 immutable image를 빌드해
-public API(`GENERATION_EXECUTION_MODE=inline`), private Admin API, assessment worker,
-migration job, Admin grant job, content publish job 여섯 역할로 실행한다. 운영 DB는 Platform DB와 분리된 외부 PostgreSQL이어야 하며
+public API(`GENERATION_EXECUTION_MODE=inline`), assessment worker와 migration job,
+세 역할/잡으로 실행한다. 운영 DB는 Platform DB와 분리된 외부 PostgreSQL이어야 하며
 `compose.yaml`은 PostgreSQL을 생성하지 않는다.
 
 ## 이미지 계약
@@ -17,8 +17,8 @@ docker build \
 ```
 
 Python과 uv base image는 patch와 digest로 고정된다. 런타임은 UID/GID `10001`, read-only root,
-`/tmp` tmpfs를 전제로 하며 source, Alembic migration, `alembic.ini`, publish용 `data/`만 포함한다.
-public API / private Admin API / assessment-worker / migrate / Admin grant / content 여섯
+`/tmp` tmpfs를 전제로 하며 source, Alembic migration, `alembic.ini`를 포함한다.
+public API / assessment-worker / migrate 세
 역할은 반드시 같은 image digest를 사용한다. 배포와 rollback에는 `latest`가 아니라 registry
 digest를 기록한다.
 
@@ -26,13 +26,9 @@ digest를 기록한다.
 
 ```text
 relationship-quest-poc-api
-relationship-quest-admin-api
-relationship-quest-admin-grant
 relationship-quest-assessment-worker [--once|--check]
 relationship-quest-generation-worker [--once|--check]
 alembic upgrade head
-relationship-quest-content publish
-relationship-quest-content verify
 ```
 
 현재 `deploy/roles.yaml` 토폴로지는 API가 `GENERATION_EXECUTION_MODE=inline`으로 생성하며
@@ -49,7 +45,8 @@ generation-worker를 별도 배포하지 않는다. generation-worker command는
 - `RQC_CHAT_IMAGE`: git SHA 또는 digest로 고정한 image
 - `RQC_DATABASE_URL`: runtime DML credential
 - `RQC_MIGRATION_DATABASE_URL`: DDL credential
-- `RQC_CONTENT_DATABASE_URL`: content publish credential
+- Content authoring, review and publication writer credentials are injected only into the
+  independently deployed backoffice control plane; no chat-svc runtime role receives them.
 
 각 역할의 DSN은 두 가지 방식으로 줄 수 있다. `RQC_<ROLE>_DATABASE_URL` 전체 문자열을 주면 그 값이
 항상 우선한다(Compose·로컬·테스트·canary reset·`scripts/postgres_gate.py`는 이 형식만 쓴다). 주지
@@ -75,24 +72,22 @@ DB·롤·비밀번호를 만들면서 `.env` 키와 같은 SSM 경로(`env/chat-
   `RQC_DB_POOL_SIZE + RQC_DB_MAX_OVERFLOW ≥ K + 2`
   (`validate_generation()`이 미달이면 기동 거절). compose 기본은 pool 10 / overflow 6
 - generation 컨테이너는 기본 K=8 기준 2 CPU / 1G / pids 256. K를 올리면 상자와 풀을 같이 올린다
-- assessment-worker는 `RQC_ASSESSMENT_BATCH_SIZE`만큼 claim하고 run별로 묶은 뒤,
-  서로 다른 run을 `RQC_ASSESSMENT_MAX_IN_FLIGHT`(K, 기본 4)개까지 동시에 처리한다.
-  같은 run 안에서는 turn 번호 순으로 처리한다
+- assessment-worker는 빈 슬롯만큼 claim해 같은 run의 inference도
+  `RQC_ASSESSMENT_MAX_IN_FLIGHT`(K, 기본 4)개까지 병렬 실행한다.
+  `RQC_ASSESSMENT_BATCH_SIZE`는 claim 크기와 `--once` 총 처리량의 상한이다. 결과 commit은
+  `assessment_results` 저장, inference DONE, `assessment_projection_jobs` 요청 증가를 한
+  transaction으로 묶는다. K 슬롯과 독립된 projector 하나가 canonical
+  `turn_assessments`를 turn 순서대로 반영한다
 - assessment-worker DB 풀: `RQC_DB_POOL_SIZE + RQC_DB_MAX_OVERFLOW ≥ K + 2`
   (`validate_worker()`가 미달이면 기동을 거절한다)
-
-private Admin control plane은 runtime 환경 anchor를 공유하지 않는다. 별도
-`RQC_ADMIN_DATABASE_URL`, `RQC_CONTENT_DATABASE_URL`, `RQC_ADMIN_AUTH_TOKEN`, 필수 비공백이며
-Admin token과 다른 `RQC_INTERNAL_AUTH_TOKEN`,
-`RQC_DEPLOY_ENV`, 최초 1회의 `RQC_ADMIN_BOOTSTRAP_OWNER_ID`, host artifact root
-`RQC_CONTENT_ARTIFACT_HOST_PATH`가 필요하다. runtime, migration, content, Admin 네 DSN은
-`chat-admin-grant`에 전달되어 decoded endpoint/database 일치와 네 role의 pairwise 분리를
-검증한다. Compose는 host root를 컨테이너
-`/srv/relationship-quest/artifacts`에 read-only로 mount하고 `8081`을 private network에만
-`expose`한다. `:?` interpolation과 `create_host_path: false` 때문에 누락되거나 존재하지 않는
-host path를 빈 디렉터리로 대체하지 않는다. host port나 Platform public proxy route는 없다. credential 분리, artifact
-packaging, bootstrap, headers/routes, promotion/rollback 절차는
-[private Admin content API guide](chat-svc-admin-content-api.md)를 따른다.
+Admin authoring control plane은 이 repository의 Compose/`deploy/roles.yaml`에서 제거됐다.
+backoffice가 별도 deployment에서 `ADMIN_DATABASE_URL`, `CONTENT_DATABASE_URL`,
+`CONTENT_ENVIRONMENT`, `API_SVC_BASE_URL`, `API_SVC_ADMIN_TOKEN`, `JWT_SECRET`와 최초 bootstrap용
+`RQC_ADMIN_BOOTSTRAP_OWNER_ID`를 소유한다. database URL driver는 `postgresql+asyncpg`다.
+chat-svc image, runtime token,
+host artifact mount나 public proxy route에 그 credential/surface를 다시 추가하지 않는다.
+credential 분리, bootstrap, headers/routes, promotion/rollback 절차는
+[backoffice Admin content API guide](chat-svc-admin-content-api.md)를 따른다.
 
 ### limited beta의 TTS/media 제외
 
@@ -133,18 +128,11 @@ Proxy는 POST stream의 response buffering, compression/transformation, body agg
 event 복구 route다. `: keepalive`는 최대 10초 간격으로 전송되므로 proxy idle timeout은 이
 keepalive와 전체 generation 시간을 허용해야 한다.
 
-## 내부 콘텐츠 제어 API
+## 콘텐츠 제어 경계
 
-`RQC_CONTENT_CONTROL_TOKEN`이 설정된 chat-api 프로세스는 `/internal/content/v1`
-(head·validate·publish·reconcile)을 노출한다. 이 라우트는 admin 제어 평면 전용이며
-다음 요구를 지킨다.
-
-- 토큰 미설정 시 라우트가 마운트되지 않는다(fail-closed).
-- 토큰은 `RQC_INTERNAL_AUTH_TOKEN`과 달라야 하며, 사설 네트워크 밖으로 이 경로를
-  노출하지 않는다. 공개 프록시에 `/internal/` 라우팅을 추가하지 않는다.
-- publish는 콘텐츠 DB 쓰기 자격(`RQC_CONTENT_DATABASE_URL`)과 읽기 전용 아티팩트
-  마운트(`RQC_CONTENT_ARTIFACT_ROOT`)를 요구한다.
-- 발행 직렬화는 기존 발행기의 advisory lock + `expectedReleaseId` 비교 그대로다.
+chat-api에는 content mutation route가 없다. backoffice가 Admin API와 직접 PostgreSQL promotion
+writer를 소유하고, chat-svc runtime은 `content_release_head`와 immutable Aggregate를 읽는다.
+`/internal/content/v1`은 retired surface이며 공개 또는 private proxy에 다시 연결하지 않는다.
 
 ## Platform 및 operations network 계약
 
@@ -176,14 +164,12 @@ relationship-quest-assessment-worker --check
 `relationship-quest-generation-worker --check`는 legacy worker topology로 rollback할 때만 추가로
 실행한다.
 
-Admin grant의 runtime/migration/content/Admin DSN, Admin API의 runtime token과 artifact host
-path는 Compose render 단계에서 비공백을 강제한다. 나머지 production process/job 값은 typed
-config에서 누락을 거부하므로 빈 값으로 서비스가 시작되지는 않는다.
+production process/job 값은 typed config에서 누락을 거부하므로 빈 값으로 서비스가
+시작되지는 않는다. Admin/content writer 값은 backoffice deployment에서만 검증한다.
 
 ```bash
 docker network inspect platform-chat >/dev/null
 docker compose config --quiet
-docker compose up -d chat-admin-api
 docker compose up -d chat-api chat-worker
 ```
 
@@ -205,24 +191,21 @@ SELECT count(*) FROM runtime.presentation_jobs WHERE status IN ('PENDING','RUNNI
 
 ```text
 chat-migrate(success)
-  +-> chat-admin-grant(success) -> read-only artifact mount -> chat-admin-api
-  +-> chat-content-publish(publish && verify success)
-      -> chat-api / chat-worker
+  -> chat-api / chat-worker
 ```
 
-API/worker startup에서 migration이나 publish를 실행하면 안 된다. 여러 replica가 동시에 DDL 또는
-release publication을 시도할 수 있기 때문이다.
-
-Admin의 일반 production 순서는 **migration → grant → Admin**이다. `chat-admin-grant`는
-`relationship-quest-admin-grant`를 migration owner DSN으로 실행하고 decoded endpoint/database,
-database ownership, runtime/migration/content/Admin 네 role의 pairwise 분리를 확인한 뒤 `admin`
-schema/table/sequence/default privilege 다섯 문장을 한 transaction으로 적용한다. 멱등 실행이며
-non-zero 또는 owner 불일치이면 Admin
-API dependency가 닫힌다. 로그에는 bounded JSON audit만 남고 DSN/credential은 남지 않는다.
+API/worker startup에서 migration이나 publication을 실행하면 안 된다. 여러 replica가 동시에 DDL
+또는 release publication을 시도할 수 있기 때문이다. backoffice는 별도 cutover에서 migration-owner
+권한 부트스트랩(`GRANT`/default privileges), schema fence, importer와 writer secret을 검증한다.
 
 **새 image를 올리기 전에 `alembic upgrade head`가 반드시 끝나 있어야 한다.** 현재 direct
-cutover의 Alembic baseline은 `0001_initial_schema`, head는 `0006_drop_quest_playthroughs`다. 기존 번호별 migration에서 이 baseline으로
+cutover의 Alembic baseline은 `0001_initial_schema`, head는 `0009_assessment_projection`이다. 기존 번호별 migration에서 이 baseline으로
 이어 올리는 in-place upgrade는 지원하지 않으며, 기존 DB는 승인된 환경별 reset/PITR 절차를 따른다.
+
+C2 전환은 migration 완료 → assessed cursor 기준 backlog를 쓰는 API rollout → 기존
+assessment-worker의 새 claim 중지와 in-flight drain → 새 worker 시작 순서다. 구/신 assessment
+worker를 겹쳐 실행하지 않는다. rollback 시 미반영 `assessment_results`가 있으면 구형
+inference-only worker만 올리지 말고 새 projector와 호환 API를 유지해 projection을 끝낸다.
 
 application rollback은 schema downgrade가 아니다. Aggregate schema와 호환되는 검증된 image
 digest로만 전환하고, 데이터 복구가 필요하면 같은 schema의 recovery point를 새 DB에 복원한다.
@@ -248,7 +231,7 @@ curl --fail http://127.0.0.1:8010/ready
 로컬 Compose에서 legacy worker rollback compatibility를 확인할 때만 별도로
 `chat-generation-worker`를 올린다.
 
-`/live`는 process만 확인한다. `/ready`는 DB 연결, Alembic `0001_initial_schema` baseline/head `0006_drop_quest_playthroughs`,
+`/live`는 process만 확인한다. `/ready`는 DB 연결, Alembic `0001_initial_schema` baseline/head `0009_assessment_projection`,
 현재 release의 비어 있지 않은 `release_characters`·`release_chapters` membership을 확인하며
 provider를 호출하지 않는다. model credential/provider configuration은 각 worker의 non-mutating
 dependency check가 소유한다. 두 probe는 internal network에서만 노출한다.
@@ -263,9 +246,9 @@ text terminal까지 검증하므로 유효한 provider credential이 필요하�
 호출하지 않는다. Production provider canary는 deployed assessment-worker를 0으로 만든 dedicated canary에서
 명시 승인할 때만 실행한다. `scripts/gate_all.sh`는 live provider를 호출하지 않는다.
 
-Track B Admin은 이 limited beta의 runtime dependency가 아니다. Track B 승인 전 content 운영은
-같은 image의 `relationship-quest-content publish`와 `relationship-quest-content verify` CLI를
-사용한다. 별도 publish/verify 경로를 만들지 않는다.
+backoffice Admin은 이 limited beta runtime의 process dependency가 아니다. 실제 authoring과
+promotion은 backoffice workflow만 사용한다. 이 repository의 fixture compiler/verification은
+disposable smoke와 recovery verification 전용이며 production publication surface가 아니다.
 
 ## 데이터베이스 리셋
 
@@ -277,7 +260,7 @@ Track B Admin은 이 limited beta의 runtime dependency가 아니다. Track B �
 다시 올린다. `down -v`는 로컬 Compose 데이터베이스 볼륨을 지운다 — 그 안의 run,
 정산, 발행 콘텐츠는 복구되지 않는다. 로컬 override 전용이므로 확인 절차가 없다.
 빌드를 건너뛰면 새 빈 DB에 옛 이미지의 migrate 잡이 붙어 현재
-`0001_initial_schema` baseline/head `0006_drop_quest_playthroughs`와 맞지 않는다.
+`0001_initial_schema` baseline/head `0009_assessment_projection`과 맞지 않는다.
 
 ```bash
 export RQC_CHAT_IMAGE=relationship-quest-chat:local
@@ -293,7 +276,7 @@ curl --fail --silent http://127.0.0.1:8010/ready
 ### canary 리셋 (가드됨)
 
 로컬 명령을 canary에 쓰지 않는다. canary는 외부 관리형 PostgreSQL이라 지울 Compose
-볼륨이 없고, 대신 데이터베이스를 drop/create한 뒤 migrate → publish → verify로 다시
+볼륨이 없고, 대신 데이터베이스를 drop/create한 뒤 migrate → repository fixture seed/verify로 다시
 부트스트랩한다. 실행 전에 Platform→chat traffic과 **assessment-worker를 정지**한다.
 대상 데이터베이스에 client session이 남아 있으면 리셋이 거부된다.
 
@@ -314,7 +297,7 @@ Admin application username은 runtime·migration·content와 다른 전용 role�
 같아야** 하며, 다르면 연결 전에 거부된다.
 
 drop/create 직후의 migrate는 owner 역할로 돌기 때문에 새 schema·table·sequence는
-모두 owner 소유다. 그래서 migrate 다음, publish **앞에** 한 번 **권한 부트스트랩**
+모두 owner 소유다. 그래서 migrate 다음, fixture seed **앞에** 한 번 **권한 부트스트랩**
 단계가 owner로 접속해 `GRANT`를 실행한다. content 역할은 `content` schema에 USAGE와
 DML을, runtime 역할은 `runtime`에 DML·`content`에 읽기 전용·`public.alembic_version`에
 SELECT를 받고, Admin application 역할은 `admin` schema USAGE·table DML·sequence
@@ -330,7 +313,7 @@ uv run python scripts/chat_canary_reset.py --confirm-destructive-reset "$DATABAS
 
 `--confirm-destructive-reset` 값은 `RQC_DATABASE_URL`의 데이터베이스 이름과 정확히
 같아야 한다. 다르면 리셋하지 않는다. PostgreSQL 시스템 데이터베이스는 대상이 될 수
-없다. 리셋은 Alembic head가 `0006_drop_quest_playthroughs`(baseline `0001_initial_schema`)이고, publisher/compiler가 immutable
+없다. 리셋은 Alembic head가 `0009_assessment_projection`(baseline `0001_initial_schema`)이고, publisher/compiler가 immutable
 `character_versions`·`chapter_versions`·`generation_profile_versions`를 만든 뒤 현재 release에
 비어 있지 않은 `release_characters`·`release_chapters` membership이 있으며
 `content_release_head`가 그 release를 가리키는지 검증한다. open run마다 완전한
@@ -345,9 +328,7 @@ API/워커를 다시 올리고 `/ready`를 확인한다.
 
 ```text
 chat-migrate (alembic upgrade head)
-  +-> chat-admin-grant -> chat-admin-api
-  +-> chat-content-publish (publish && verify)
-      -> chat-api (inline generation) / chat-worker (/ready)
+  -> chat-api (inline generation) / chat-worker (/ready)
 ```
 
 production 데이터를 되돌려야 하면 리셋이 아니라
@@ -361,7 +342,6 @@ production 데이터를 되돌려야 하면 리셋이 아니라
 API replica × (API pool + overflow)
 + API replica × 1 LISTEN connection
 + assessment replica × (assessment pool + overflow)
-+ Admin replica × ((Admin general pool + overflow) + 1 publication + 1 content promotion)
 + one-shot job 여유
 ≤ Postgres max_connections − 운영 여유
 ```

@@ -92,7 +92,7 @@ class _StubStore:
         meeting_context: str | None = None,
         carryover_from_run_id: str | None = None,
         user_id: str = DEFAULT_LOCAL_USER_ID,
-        voice_set: str | None = None,
+        voice_id: str | None = None,
         user_display_name: str | None = None,
         background: str | None = None,
     ) -> dict[str, Any]:
@@ -102,7 +102,7 @@ class _StubStore:
                 "chapter_uid": chapter_uid,
                 "meeting_context": meeting_context,
                 "carryover_from_run_id": carryover_from_run_id,
-                "voice_set": voice_set,
+                "voice_id": voice_id,
                 "background": background,
             }
         )
@@ -184,7 +184,7 @@ class _StubStore:
         meeting_context: str | None,
         carryover_from_run_id: str | None,
         idempotency_key: str,
-        voice_set: str | None = None,
+        voice_id: str | None = None,
         user_display_name: str | None = None,
         background: str | None = None,
     ) -> dict[str, Any]:
@@ -196,7 +196,7 @@ class _StubStore:
                 "meeting_context": meeting_context,
                 "carryover_from_run_id": carryover_from_run_id,
                 "idempotency_key": idempotency_key,
-                "voice_set": voice_set,
+                "voice_id": voice_id,
                 "user_display_name": user_display_name,
                 "background": background,
             }
@@ -534,11 +534,71 @@ def test_open_chapter_session_requires_and_passes_idempotency_key(monkeypatch) -
             "meeting_context": "CHANCE_ENCOUNTER",
             "carryover_from_run_id": None,
             "idempotency_key": "open-card-123",
-            "voice_set": None,
+            "voice_id": None,
             "user_display_name": None,
             "background": None,
         }
     ]
+
+
+_VOICE_ID = "61a12029-bc92-4753-97b5-1eb3c71b962c"
+
+
+def _post_voice_body(client: TestClient, endpoint: str, body: dict[str, Any]):
+    if endpoint == "session":
+        return client.post(
+            f"/v1/me/characters/{CHARACTER_UID}/chapters/{CHAPTER_UID}/session",
+            json=body,
+            headers={"Idempotency-Key": "open-voice-1", "X-User-Id": "oauth-user-7"},
+        )
+    return client.post(
+        "/v1/runs",
+        json={"characterUid": str(CHARACTER_UID), "chapterUid": str(CHAPTER_UID), **body},
+    )
+
+
+def _recorded_voice_id(store: _StubStore, endpoint: str) -> str | None:
+    calls = store.session_calls if endpoint == "session" else store.create_calls
+    assert len(calls) == 1
+    return calls[0]["voice_id"]
+
+
+@pytest.mark.parametrize("endpoint", ["session", "runs"])
+def test_voice_id_is_the_canonical_session_body_name(monkeypatch, endpoint) -> None:
+    """`voiceId` 는 run 에 pin 될 voice-svc Voice UUID 다. 검증 없이 그대로 넘긴다."""
+    client, store = _client_with_stub_store(monkeypatch)
+
+    response = _post_voice_body(client, endpoint, {"voiceId": _VOICE_ID})
+
+    assert response.status_code == 200
+    assert _recorded_voice_id(store, endpoint) == _VOICE_ID
+
+
+@pytest.mark.parametrize("endpoint", ["session", "runs"])
+def test_retired_voice_set_name_is_ignored(monkeypatch, endpoint) -> None:
+    """옛 이름 `voiceSet` 은 더 읽지 않는다 — 플랫폼 api 가 `voiceId` 로 전환됐다.
+
+    body 는 미지 필드를 무시하므로 400 이 아니라 **음성 없는 run**(자막 폴백)이 된다.
+    음성은 선택 기능이라 세션 자체를 막지 않는 것이 계약이고, 롤백된 플랫폼이 옛 이름을
+    보내면 이 결과가 된다는 뜻이다.
+    """
+    client, store = _client_with_stub_store(monkeypatch)
+
+    response = _post_voice_body(client, endpoint, {"voiceSet": _VOICE_ID})
+
+    assert response.status_code == 200
+    assert _recorded_voice_id(store, endpoint) is None
+
+
+def test_openapi_documents_voice_id_not_the_retired_name(monkeypatch) -> None:
+    """공개 스키마는 `voiceId` 하나만 낸다 — 은퇴한 이름은 스키마에 없다."""
+    client, _ = _client_with_stub_store(monkeypatch)
+
+    schemas = client.get("/openapi.json").json()["components"]["schemas"]
+    for name in ("OpenChapterSessionBody", "CreateRunBody"):
+        properties = schemas[name]["properties"]
+        assert "voiceId" in properties, name
+        assert "voiceSet" not in properties, name
 
 
 def test_create_run_passes_carryover_from_run_id_through(monkeypatch) -> None:
@@ -560,7 +620,7 @@ def test_create_run_passes_carryover_from_run_id_through(monkeypatch) -> None:
             "chapter_uid": CHAPTER_UID,
             "meeting_context": None,
             "carryover_from_run_id": "run_ch1_pass",
-            "voice_set": None,
+            "voice_id": None,
             "background": None,
         }
     ]

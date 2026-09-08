@@ -48,7 +48,7 @@ POST /v1/runs/{runId}/finalize    → synchronous Turn result
 POST /v1/runs/{runId}/end         → synchronous Run DTO (free chat only)
 ```
 
-Chapter select (the three chapter cards) displays `GET /v1/characters/{characterUid}` `chapters[].goal`.
+Chapter select (the published chapter cards) displays `GET /v1/characters/{characterUid}` `chapters[].goal`.
 The full list `GET /v1/characters` is not the chapter-select contract. Journey is lock/progress only.
 After a session is open, `GET /v1/runs/{runId}` (and the session response) expose the same copy as
 `chapter.goalSummary`. The two fields are the same wording under different names. There is no
@@ -57,6 +57,14 @@ After a session is open, `GET /v1/runs/{runId}` (and the session response) expos
 Every `characterUid` and `chapterUid` in a path, query, or request body must be a canonical
 lowercase-hyphenated UUID string. Uppercase, unhyphenated, braced, non-string, slug, and fallback
 spellings return HTTP `422` before application dispatch.
+
+### FREE_CHAT-only eligibility boundary
+
+Published content readiness is not per-user runtime eligibility. Flexible authoring can publish a
+FREE_CHAT-only pack, but current run creation still requires owner history and a nonempty resolved
+predecessor/prior-call archive. A fresh user with no such lineage receives `CHAPTER_LOCKED` on the
+first FREE_CHAT-only call. Do not infer fresh-user support from catalog presence, content readiness,
+or a successful authoring review; changing this boundary requires separate product/runtime approval.
 
 ## 2. Common representations
 
@@ -134,7 +142,7 @@ operation-specific additions. Unknown fields must be ignored by callers.
 When a job exists, `generation` is `{ "generationJobId": "gen_...", "status": "GENERATING | READY | FAILED" }`.
 
 The character's first line (`turnNo: 0`) is **chapter content**, not a runtime setting. When the
-pinned chapter definition carries an authored `opening` (`{ "text", "audioRef" }`), create pins
+pinned chapter definition carries an authored `opening` (`{ "text", "openingAssetId" }`), create pins
 it and the transcript starts with `{ "turnNo": 0, "role": "character", "text": "<authored text>" }`;
 `POST /v1/runs/{runId}/opening:stream` then replays that **ready turn** as a single `output_ready`
 frame (`source=pinned`, no `accepted`). When the definition has no authored opening, create returns
@@ -181,7 +189,7 @@ actually has one, which today means a run completed through the older proposal p
 |---|---|---|---|
 | `GET` | `/live` | `200 {"status":"ok"}` | Process is running; no DB/provider access. |
 | `GET` | `/health` | `200` | Deprecated compatibility alias of `/live`. |
-| `GET` | `/ready` | `200 {"status":"ok"}` | DB 연결, Alembic `0001_initial_schema` baseline/head `0006_drop_quest_playthroughs`, 그리고 현재 release의 비어 있지 않은 `release_characters`·`release_chapters` membership. Git `data/`를 읽거나 provider를 호출하지 않는다. |
+| `GET` | `/ready` | `200 {"status":"ok"}` | DB 연결, Alembic `0001_initial_schema` baseline/head `0009_assessment_projection`, 그리고 현재 release의 비어 있지 않은 `release_characters`·`release_chapters` membership. Git `data/`를 읽거나 provider를 호출하지 않는다. |
 
 `/ready` returns `503 NOT_READY` with `retryable: true` when any readiness dependency is unavailable.
 Model credential과 provider 연결 설정은 production inline API startup validation and
@@ -247,7 +255,7 @@ metadata; omission, duplication, and change have no behavioral effect.
 (`a7c0f1e2-5d3b-4c9e-9f21-7b6e2d4c8a10`)는 api-svc 원장이 소유하는 canonical UID다.
 chat-svc는 이 UID를 임의로 발급하지 않고 active quest의 4번 `FREE_CHAT` binding으로
 소비한다. 배포 전에 active quest의 `(number, chapterUid)` 네 쌍을 platform seed와
-정렬한 뒤 `relationship-quest-content publish`를 일반 절차로 실행한다.
+정렬한 뒤 backoffice validation/review/promotion 일반 절차를 실행한다.
 
 Failures: `404 CHARACTER_NOT_FOUND`, `500 CATALOG_UNRESOLVABLE` when this pack cannot be resolved.
 
@@ -386,16 +394,17 @@ pinned chapter content:
 - **Authored opening (`chapterDefinition.opening`)** — the turn is already ready when the run is
   created, so there is no generation attempt and no `accepted`: the stream is exactly one
   `output_ready` frame with `source=pinned`. It carries `executionMode` (because no `accepted`
-  did) and `audioRef` — the authored voice as a media object key (or `null`) that the platform
-  resolves to a CDN URL. chat-svc never dispatches voice for an authored opening; `ttsClientId`
-  is accepted and ignored.
+  did) and `openingAssetId` — the authored voice as a voice-svc opening publication UUID (or `null`,
+  never a URL) that the platform resolves to a CDN URL. Before 2026-09-07 the same value was named
+  `audioRef`; the platform reads both during the transition. chat-svc never dispatches voice for an
+  authored opening; `ttsClientId` is accepted and ignored.
 - **No authored opening** — the endpoint generates turn 0 with the same attempt-aware shapes as
   the normal stream: `accepted → draft_delta* → draft_reset? → sentence* → output_ready | failed`.
 
 ```text
 id: 12
 event: output_ready
-data: {"generationJobId":"gen_open_01","runId":"run_01","turnNo":0,"attempt":1,"executionMode":"inline","segments":[{"segmentId":"character-0","text":"안녕하세요. 말씀 많이 들었어요."}],"source":"pinned","audioRef":"api-svc/characters/2/openings/stage-1.mp3"}
+data: {"generationJobId":"gen_open_01","runId":"run_01","turnNo":0,"attempt":1,"executionMode":"inline","segments":[{"segmentId":"character-0","text":"안녕하세요. 말씀 많이 들었어요."}],"source":"pinned","audioRef":"3da9908e-7876-4fca-a515-dafd50a459af"}
 ```
 
 `source` is exactly `generated | fallback | pinned`. Generated text that passes output safety uses

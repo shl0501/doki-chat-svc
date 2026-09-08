@@ -11,6 +11,7 @@ from relationship_quest_chat.domain.prompting.modular_frames import (
     ResolvedCharacterContext,
     render_current_relationship_context,
     render_fixed_persona_v5,
+    render_prior_chapter_messages,
 )
 from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
 from relationship_quest_chat.domain.prompting.split_writer import MeetingContextFactResolver
@@ -84,24 +85,32 @@ def actor_dialogue_evidence_messages(
     *,
     context: ResolvedCharacterContext,
     history: tuple[ChatMessage, ...],
+    archive_reference_template: str | None = None,
 ) -> tuple[ChatMessage, ...]:
     """Keep past and current conversations distinct after provider normalization.
 
-    Gemini hoists every SYSTEM message into one instruction, so positional boundary
-    markers cannot be SYSTEM messages. V3 attaches each marker to the first and last
-    real message in its dialogue segment. It therefore adds no synthetic assistant turn
-    and preserves the canonical user/assistant roles.
+    A frame can encode each archive as one USER context document, keeping historical
+    roles inside JSON data. Legacy frames retain the bounded native-role replay that
+    predates the archive-reference policy. Current history keeps its existing bounds.
     """
 
-    messages: list[ChatMessage] = []
-    for archive in context.prior_chapter_transcripts:
-        messages.extend(
-            _bounded_messages(
-                archive.messages,
-                start=ARCHIVED_DIALOGUE_START.format(chapter_uid=archive.chapter_uid),
-                end=ARCHIVED_DIALOGUE_END,
+    if archive_reference_template is not None:
+        messages = list(
+            render_prior_chapter_messages(
+                context.prior_chapter_transcripts,
+                reference_template=archive_reference_template,
             )
         )
+    else:
+        messages = []
+        for archive in context.prior_chapter_transcripts:
+            messages.extend(
+                _bounded_messages(
+                    archive.messages,
+                    start=ARCHIVED_DIALOGUE_START.format(chapter_uid=archive.chapter_uid),
+                    end=ARCHIVED_DIALOGUE_END,
+                )
+            )
     messages.extend(
         _bounded_messages(
             history,

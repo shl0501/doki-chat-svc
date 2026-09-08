@@ -9,6 +9,7 @@ from datetime import datetime
 import sqlalchemy as sa
 
 from relationship_quest_chat.adapters.storage.postgres import content_schema, schema
+from relationship_quest_chat.domain.chapter.models import ChapterStatus
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,8 +123,14 @@ def _read_generation_modes(connection: sa.Connection) -> dict[str, int]:
 
 def _read_assessment_backlog(connection: sa.Connection) -> int:
     jobs = schema.assessment_jobs
+    runs = schema.chapter_runs
     return int(
         connection.execute(
-            sa.select(sa.func.count()).select_from(jobs).where(jobs.c.status != "DONE")
+            sa.select(sa.func.count())
+            .select_from(jobs.join(runs, runs.c.id == jobs.c.run_id))
+            .where(
+                jobs.c.turn_no > runs.c.assessed_through_turn,
+                runs.c.status != ChapterStatus.ABANDONED.value,
+            )
         ).scalar_one()
     )

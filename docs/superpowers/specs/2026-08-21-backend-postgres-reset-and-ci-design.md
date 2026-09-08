@@ -1,6 +1,8 @@
 # Backend PostgreSQL Reset and CI Design
 
 Date: 2026-08-21
+Status: implemented. Migration head `0013` named here was removed by the baseline rewrite in `2026-09-01-aggregate-content-storage-cutover-design.md` (current head `0006`). Index audit 2026-09-07.
+
 
 ## Purpose
 

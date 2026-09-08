@@ -584,7 +584,7 @@ class ChapterClose:
                         client_id=tts_client_id,
                         character_uid=rec.character_uid,
                         user_id=rec.user_id,
-                        voice_set=rec.voice_set,
+                        voice_id=rec.voice_id,
                     )
                 ),
                 run_id=rec.run_id,

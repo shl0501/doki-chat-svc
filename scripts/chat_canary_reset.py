@@ -6,7 +6,7 @@ import argparse
 import os
 import sys
 
-from relationship_quest_chat.admin.canary_reset import (
+from scripts.db_ops.canary_reset import (
     CanaryResetError,
     CanaryResetSettings,
     reset_canary,

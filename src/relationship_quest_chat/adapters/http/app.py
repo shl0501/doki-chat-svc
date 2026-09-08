@@ -298,7 +298,8 @@ class CreateRunBody(BaseModel):
     carryover_from_run_id: str | None = Field(
         default=None, alias="carryoverFromRunId", max_length=128
     )
-    voice_set: str | None = Field(default=None, alias="voiceSet", max_length=128)
+    #: 이 run 의 음성 채널이 쓸 voice-svc 의 영구 Voice UUID.
+    voice_id: str | None = Field(default=None, alias="voiceId", max_length=128)
     user_display_name: str | None = Field(
         default=None, alias="userDisplayName", max_length=64
     )
@@ -459,9 +460,9 @@ def _validate_inline_input(message: str) -> None:
 class OpenChapterSessionBody(BaseModel):
     meetingContext: str | None = Field(default=None, max_length=128)
     carryoverFromRunId: str | None = Field(default=None, max_length=128)
-    # 이 run의 voice-service 보이스 세트("1-ai" 등). 캐릭터→성우 매핑의 정본은
-    # 플랫폼 api이고 여기서는 받은 값을 run에 pin만 한다. 없으면 음성 없는 run.
-    voiceSet: str | None = Field(default=None, max_length=128)
+    # 이 run 의 음성 채널이 쓸 voice-svc 의 영구 Voice UUID. 캐릭터→Voice 매핑의 정본은
+    # 플랫폼 api 이고 여기서는 받은 값을 run 에 pin 만 한다. 없으면 음성 없는 run(자막 폴백).
+    voiceId: str | None = Field(default=None, max_length=128)
     # 캐릭터가 이 run 에서 부를 사용자 이름. 정본은 플랫폼 회원 프로필이고
     # 여기서는 받은 값을 run 에 pin 만 한다. 없으면 기본 이름을 쓴다.
     userDisplayName: str | None = Field(default=None, max_length=64)
@@ -756,7 +757,7 @@ def create_run(body: CreateRunBody, x_user_id: str | None = Header(default=None)
         meeting_context=body.meeting_context,
         carryover_from_run_id=body.carryover_from_run_id,
         user_id=_resolve_user(x_user_id),
-        voice_set=body.voice_set,
+        voice_id=body.voice_id,
         user_display_name=body.user_display_name,
         background=body.background,
     )
@@ -800,7 +801,7 @@ def open_chapter_session(
         meeting_context=body.meetingContext,
         carryover_from_run_id=body.carryoverFromRunId,
         idempotency_key=idempotency_key,
-        voice_set=body.voiceSet,
+        voice_id=body.voiceId,
         user_display_name=body.userDisplayName,
         background=body.background,
     )

@@ -189,7 +189,7 @@ def _new_run(
     chapter_uid: UUID = CHAPTER_UID,
     meeting_context: str | None = "BLIND_DATE",
     carryover_from_run_id: str | None = None,
-    voice_set: str | None = "1-ai",
+    voice_id: str | None = "1-ai",
     content_repository: CompiledContentRepository | None = None,
 ) -> NewRun:
     content = (content_repository or _contract_content_repository()).run_content(
@@ -203,7 +203,7 @@ def _new_run(
         chapter_uid=chapter_uid,
         meeting_context=meeting_context,
         carryover_from_run_id=carryover_from_run_id,
-        voice_set=voice_set,
+        voice_id=voice_id,
         content=content,
     )
 

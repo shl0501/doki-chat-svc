@@ -52,9 +52,10 @@ chapter_runs = sa.Table(
     sa.Column("meeting_context", sa.Text),
     # FREE_CHAT 배경 키. 그 외 NULL
     sa.Column("background", sa.Text),
-    # 음성 채널의 voice-service 보이스 세트("1-ai" 등). 정본은 플랫폼 api의
-    # 캐릭터→성우 매핑이고 run 생성 때 받아 pin한다. NULL이면 자막 폴백(구 행 호환)
-    sa.Column("voice_set", sa.Text),
+    # 음성 채널의 voice-service Voice UUID. 정본은 플랫폼 api의 캐릭터→Voice
+    # 매핑이고 run 생성 때 받아 pin한다. NULL이면 자막 폴백(구 행 호환).
+    # 0008 이전 이름은 voice_set 이었다(값 동일)
+    sa.Column("voice_id", sa.Text),
     sa.Column("user_display_name", sa.Text),
     sa.Column("status", sa.Text, nullable=False, server_default=sa.text("'ACTIVE'")),
     sa.Column("current_turn_no", sa.Integer, nullable=False, server_default=sa.text("0")),
@@ -341,6 +342,63 @@ assessment_jobs = sa.Table(
         "status",
         "next_retry_at",
         postgresql_where=sa.text("status <> 'DONE'"),
+    ),
+)
+
+assessment_results = sa.Table(
+    "assessment_results",
+    metadata,
+    sa.Column("run_id", sa.Text, sa.ForeignKey("runtime.chapter_runs.id"), primary_key=True),
+    sa.Column("turn_no", sa.Integer, primary_key=True),
+    sa.Column("assessor_version", sa.Text, primary_key=True),
+    sa.Column("payload", JSONB, nullable=False),
+    sa.Column("relationship_rule_set_version", sa.Text, nullable=False),
+    sa.Column("input_fingerprint", sa.Text, nullable=False),
+    sa.Column("release_id", sa.Text, nullable=False),
+    sa.Column("character_version_id", sa.BigInteger, nullable=False),
+    sa.Column("chapter_version_id", sa.BigInteger, nullable=False),
+    sa.Column("generation_profile_version_id", sa.BigInteger, nullable=False),
+    sa.Column("accepted_claim_version", sa.Integer, nullable=False),
+    _created_at("accepted_at"),
+    sa.CheckConstraint("turn_no > 0", name="ck_assessment_results_turn_no"),
+    sa.CheckConstraint(
+        "input_fingerprint ~ '^[0-9a-f]{64}$'",
+        name="ck_assessment_results_fingerprint",
+    ),
+    sa.CheckConstraint(
+        "accepted_claim_version > 0",
+        name="ck_assessment_results_claim_version",
+    ),
+)
+
+assessment_projection_jobs = sa.Table(
+    "assessment_projection_jobs",
+    metadata,
+    sa.Column("run_id", sa.Text, sa.ForeignKey("runtime.chapter_runs.id"), primary_key=True),
+    sa.Column("requested_version", sa.BigInteger, nullable=False, server_default=sa.text("0")),
+    sa.Column("processed_version", sa.BigInteger, nullable=False, server_default=sa.text("0")),
+    sa.Column(
+        "next_retry_at",
+        sa.TIMESTAMP(timezone=True),
+        nullable=False,
+        server_default=sa.text("now()"),
+    ),
+    _created_at(),
+    sa.Column(
+        "updated_at",
+        sa.TIMESTAMP(timezone=True),
+        nullable=False,
+        server_default=sa.text("now()"),
+    ),
+    sa.CheckConstraint(
+        "processed_version >= 0 AND requested_version >= processed_version",
+        name="ck_assessment_projection_versions",
+    ),
+    sa.Index(
+        "idx_assessment_projection_jobs_due",
+        "next_retry_at",
+        "updated_at",
+        postgresql_where=sa.text("requested_version > processed_version"),
     ),
 )
 

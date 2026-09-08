@@ -33,7 +33,7 @@
 
 ## Task 2: API Reference History and Direct Hydration
 
-**Files:** API `app/models/chatting/chatting_history.py`, `chat_stream_turn.py`, 새 `alembic/versions/060_chat_history_references.py`, `app/services/chat_stream/{ledger,persistence,retrieval}.py`, `app/services/conversation/service.py`, `app/api/routes/conversation_stream.py`와 해당 테스트를 수정한다.
+**Files:** API `app/models/chatting/chatting_history.py`, `chat_stream_turn.py`, 새 `alembic/versions/061_chat_history_references.py`, `app/services/chat_stream/{ledger,persistence,retrieval}.py`, `app/services/conversation/service.py`, `app/api/routes/conversation_stream.py`와 해당 테스트를 수정한다.
 
 **Interface:** 참조 필드는 `chat_stream_turn_id`, `chat_segment_index`다. index -1은 사용자 본문, 0 이상은 확정 세그먼트다. `retrieval` 모듈은 유한 Chat 응답을 검증하고 미완료 턴 참조를 복구하며, 조회된 행은 원본 ORM을 수정하지 않는 응답 객체로 반환한다.
 
@@ -57,4 +57,4 @@
 
 ## Progress
 
-세 구현 작업, 최종 리뷰와 회귀 검증을 마쳤다. API 일반 테스트 628개와 PostgreSQL 정산·migration 검증이 통과했다. Chat은 일반 테스트와 로컬 HTTP 테스트를 검증했고, 최종 PostgreSQL 조회·저장소·migration 테스트 66개도 통과했다. deployments 설정은 기존 사용자 변경을 보존한 별도 작업 디렉터리에서 정리했으며 모든 shell 테스트가 통과했다. 임시 DB 컨테이너를 종료했고 commit·실제 배포는 수행하지 않았다.
+세 구현 작업, 최종 리뷰와 회귀 검증을 마쳤다. API 일반 테스트 628개와 PostgreSQL 정산·migration 검증이 통과했다. Chat은 일반 테스트와 로컬 HTTP 테스트를 검증했고, 최종 PostgreSQL 조회·저장소·migration 테스트 66개도 통과했다. deployments 설정은 기존 사용자 변경을 보존한 별도 작업 디렉터리에서 정리했으며 모든 shell 테스트가 통과했다. 구현 검증용 임시 DB 컨테이너는 종료했다. 이후 사용자의 각 저장소 `main` 병합 요청에 따라 최신 `origin/main`을 통합했다. API 마이그레이션은 기존 `060_character_voice_uuid` 뒤의 `061_chat_history_refs`로 연결했다. 통합한 API 일반 테스트는 660개, migration은 39개, PostgreSQL 정산은 5개가 통과했다. 통합한 Chat 일반 테스트는 2,565개가 통과했고, 별도 문서 계약 테스트 76개와 PostgreSQL 조회·저장소·migration 테스트 61개도 통과했다. deployments는 기존 로컬 변경을 복원한 상태에서 shell 테스트 11개를 통과했다. 원격 push와 실제 배포는 수행하지 않는다.

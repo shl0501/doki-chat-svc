@@ -1,13 +1,16 @@
 # Relationship Quest Chat — Claude 인수인계
 
-- 기준일: 2026-08-06
-- 저장소: `/Users/johnhuh619/projects/relationship-quest-chat`
-- 현재 단계: 첫 만남 단일 챕터 split runtime Core Proof
+- 기준일: 2026-09-07
+- 저장소: chat-svc(`relationship-quest-chat`)
+- 현재 단계: 활성 캐릭터 5인 × (게이트 챕터 3 + FREE_CHAT 1) = 20챕터 서빙, 운영 배포 준비
 - 제품 SSOT: `docs/product/relationship-quest-character-chat-prd.md` Draft v0.20
 - 구현 SDD: `docs/specs/06-split-dialogue-async-assessment-final-settlement-sdd-v1.md` Draft v1.7,
   `docs/specs/07-chapter-contract-generalization-first-date-runtime-sdd-v1.md` Draft v1.1,
   `docs/specs/08-some-date-yajang-runtime-sdd-v1.md` Draft v1.1
   (세 SDD의 2026-08-16 개정은 hex 패키지 정렬 식별자 현행화뿐, 설계 의미 불변)
+- **SDD 06~08은 2026-08-27 이전 모델이다**(15턴·`PASS/HOLD/FAIL`·사용자 제안 terminal action·
+  final writer). 정산·턴 예산·오프닝·콘텐츠 저장은 결정 인덱스
+  `docs/superpowers/specs/README.md`의 `current` 문서가 우선한다. 옛 모델은 §1-19에 접어 두었다.
 
 이 문서는 이전 대화 없이 저장소를 연 다음 작업자가 현재 제품 결정과 구현 상태를 바로 이어갈
 수 있도록 쓴 handoff다. SDD 01·03·04와 Golden v1~v4는 결합형 runtime의 역사적 회귀 자료이며,
@@ -15,32 +18,53 @@
 
 ## 1. 현재 제품 결정
 
-1. 현재 챕터는 `FIRST_MEETING_CAFE`, 장면은 `CAFE_FIRST_MEETING`, 최대 사용자 턴은 15다.
-2. 소개팅과 우연한 초면을 모두 지원하지만 장소·목표·캐릭터는 같다.
-3. 일반 턴은 빠른 dialogue writer가 한서윤의 대사만 생성한다.
+1. 활성 캐릭터는 5인(이서연·이하은·한소민·박세라·서지안)이고, 캐릭터마다 게이트 챕터 3개
+   (친해지기 → 썸타기 → 고백하기 슬롯) 뒤에 FREE_CHAT 1개가 붙는다
+   (`data/pointers/content-pointers-v1.json`; 한서윤·왕다경·문해원은 `RETIRED`). 게이트 챕터의
+   사용자 턴 예산은 코드 소유 `CHAPTER_TURN_LIMIT = 10`이며(`domain/chapter/limits.py`),
+   콘텐츠의 `turnLimit`은 파싱만 되고 서빙 권위가 아니다(정본
+   `docs/superpowers/specs/2026-08-27-settlement-only-finalize-design.md`,
+   `docs/superpowers/specs/2026-08-27-pdf-canonical-five-character-pack-design.md`).
+   3+1은 현재 팩 구성과 기본 생성 템플릿이지 저작 검증의 고정 개수가 아니다. backoffice는
+   api-svc의 실제 UID 원장 편성을 검증하며 캐릭터·챕터 단위 부분 발행을 지원한다.
+2. 첫 만남 챕터는 `meetingContexts`로 소개팅과 우연한 초면을 모두 저작한다. 장소·목표·장면은
+   캐릭터·챕터 콘텐츠가 정한다(카페·전시회·야장·클럽 등).
+3. 일반 턴은 dialogue writer가 활성 캐릭터의 대사만 **평문**(`character-dialogue-text-v1`)으로
+   스트리밍 생성한다(`docs/superpowers/specs/2026-08-26-writer-plain-text-design.md`).
 4. 일반 대사를 transcript에 먼저 commit한 뒤 별도 assessor가 그 턴의 관계·topic·blocker
    evidence를 비동기로 생성한다.
-5. 일반 writer는 관계 점수, meaningful count, reason 다양성, objective offer directive를 받지
-   않는다. 고정 persona·chapter·scene·meeting context와 전체 chapter history, 현재 사용자
-   발화만 받는다.
-6. 캐릭터는 첫 만남에서 애프터나 함께 볼 뮤지컬을 먼저 제안하지 않는다.
-7. 서윤은 뮤지컬 취향과 경험을 자연스럽게 공개할 수 있다. 실제 캐릭터 대사에 근거한
-   `CHARACTER_PREFERENCE_DISCLOSED:MUSICAL`만 최종 prerequisite다.
-8. 사용자가 원하는 시점에 명시적으로 뮤지컬 애프터를 신청한다. 이 발화는 관계 점수를 올리는
-   일반 assessment가 아니라 chapter terminal action이다.
-9. final proposal을 받으면 `RESOLVING`으로 전환해 추가 입력을 막고, proposal 직전까지 pending
-   assessment를 모두 반영한 뒤 정산한다.
-10. deterministic settlement가 `PASS/ACCEPT_WITH_CONDITION`, `HOLD/DEFER`, `FAIL/DECLINE`을
-    먼저 확정한다. final writer는 이 act를 재판단하지 않고 대사로만 표현한다.
-11. proposal 없이 15번째 일반 턴이 끝나면 캐릭터에게 제안을 강제하지 않는다. assessment
-    barrier 뒤 terminal blocker가 있으면 FAIL, 그 외에는 `HOLD_NO_USER_PROPOSAL`이다.
-12. PASS가 확정되면 `ADVANCE_TO_NEXT_CHAPTER / ACQUAINTANCE / FIRST_DATE_MUSICAL`로 즉시
-    전이하고 자유 대화를 이어가지 않는다.
+5. 일반 writer는 관계 점수, meaningful count, reason 다양성을 받지 않는다. 고정
+   persona·chapter·scene·meeting context, 저작 오프닝 pin, 선행 챕터·통화 전사(계보), 전체
+   chapter history, 현재 사용자 발화만 받는다.
+6. 캐릭터는 다음 단계 활동(애프터·데이트·고백)을 먼저 제안하지 않는다. ch1은 lexical guard,
+   ch2+는 미래 신호 조건부 guard(`future_signal_required`)다.
+7. **topic prerequisite·required reason code·특정 활동·특정 제안 문장은 통과 조건이 아니다.**
+   활성 챕터 정의는 전부 `prerequisiteKind: null`, `requiredReasonCode: null`, `phaseGate: null`이다
+   (`data/chapter_definitions/`, 정본
+   `docs/superpowers/specs/2026-08-27-pdf-canonical-five-character-pack-design.md` §7).
+8. 사용자 제안 terminal action은 없다. 10번째 일반 턴 commit이 run을 `RESOLVING`으로 넘기고
+   입력을 닫는다(`application/chapter_runtime.py`). 종결은 **api-svc가 호출하는
+   `POST /v1/runs/{id}/finalize`** 하나이고 chat-svc는 스스로 정산하지 않는다
+   (`application/chapter_close.py`, `docs/deployment/chat-svc-internal-api.md`).
+9. `/finalize`는 cutoff(마지막 일반 턴)까지 pending assessment를 barrier로 모두 반영한 뒤
+   정산한다. timeout이면 `503 FINAL_BARRIER_TIMEOUT`이지 추정 PASS가 아니다.
+10. deterministic settlement가 **`PASS` / `FAIL`** 만 확정한다 — `HOLD`는 없다
+    (`domain/chapter/models.py`, `docs/superpowers/specs/2026-08-21-binary-chapter-outcome-design.md`).
+    character act(`ACCEPT`/`ACCEPT_WITH_CONDITION`/`DEFER`/`DECLINE`)는 `requiredCharacterAct`로
+    응답에 실리지만 **대사는 생성·발송하지 않는다**. final writer는 제품 경로에 없고 레거시
+    명시 제안 경로에만 남아 있다.
+11. 자동 정산은 없다. 10턴이 끝난 run은 `/finalize`가 올 때까지 `RESOLVING`으로 대기한다. 정산
+    결과 코드는 챕터 콘텐츠가 저작한다 — blocker `FAIL_TERMINAL_BLOCKER`(act `DECLINE`),
+    readiness 미달 `FAIL_RELATIONSHIP_READINESS_UNMET`(act `DEFER`), 제안 없음
+    `FAIL_NO_USER_PROPOSAL`. 실패는 전부 `RETRY_CHAPTER`다.
+12. PASS가 확정되면 `ADVANCE_TO_NEXT_CHAPTER`와 콘텐츠의 `targetStage`를 기록하고 자유 대화를
+    이어가지 않는다. 다음 챕터와 진행 정본은 api-svc다(api-svc ADR-0017).
 13. 영상, UI, 다중 챕터, encounter는 아직 구현하지 않는다. "기억"은 둘로 나뉜다 — PRD §7.4의
     명시적 memory 객체(FR-9, `CHARACTER_DETAIL_ACKNOWLEDGED` 등)는 미구현이지만, **선행 챕터
     전사 carryover는 구현·서빙 중**이다(`successful-chapter-transcript-v1`, 설계 정본
     `docs/superpowers/specs/2026-08-09-poc-live-play-r5-carryover-design.md`). PASS run의
-    user/character 발화 쌍(최종 제안·최종 대사 포함)을 `ChapterDialogueArchive`로 투영하고,
+    일반 턴 user/character 발화 쌍(settlement-only finalize는 최종 쌍을 만들지 않는다)을
+    `ChapterDialogueArchive`로 투영하고,
     다음 챕터 run이 `carryover_from_run_id` 계보로 이어받으면 dialogue·assessor·final 세
     프롬프트 모두에 `PAST_CHAPTER_START/END` 블록으로 원문이 통째로 들어간다(요약·길이 제한
     없음). 세션 커맨드(`POST /v1/me/characters/{c}/chapters/{ch}/session`)는
@@ -50,37 +74,53 @@
     `carryover_from_run_id` 에 **저장까지** 한다. 저장이 빠지면 생성 시점에는 archive 가
     차 있는데 워커·재기동의 `lineage_archives_for` 는 빈 튜플을 보게 되어
     `no-carryover-evaluation-v1` 로 조용히 강등된다(2026-08-17 실증). 그 어긋남을
-    2026-09-06 에 없앴다. PostgreSQL 영속화는 2026-08-12에
-    POC API 경로로 구현됐다 — `RQC_DATABASE_URL`이 있으면 run·전사·장부·정산이 DB에 남아
-    재기동을 넘기고, 없으면 기존 in-memory 그대로다(§8 P3).
-14. 플랫폼 안전 정책은 이 PRD 범위에서 의도적으로 제외했다. 외부 safety harness는 팀과 별도
-    논의한다.
-15. 챕터 계약은 7-슬롯 골격(`ChapterContract`/`GateTable`)으로 일반화됐고, 챕터 2
-    `FIRST_DATE_MUSICAL`(`ACQUAINTANCE → FLIRTING`, 뮤지컬 공연장, 고정 beat `SHOW_BEGINS`)은
-    Phase D(2026-08-06)에서 live 검증까지 완료됐다 — Golden v0.2.0 12개 전부 완주, beat
-    해석 12/12 설계 일치, outcome 9/12(경계 이탈 3건은 assessor v1 분류 클래스, §8 Phase D
-    결과 참조). ch2 일반 턴의 선제 제안 guard는 미래 신호 조건부다(P0b).
-16. 챕터 3의 현행 테마는 **야장 술자리 고백** `SOME_DATE_YAJANG`(`FLIRTING → DATING`,
-    가게 앞 야외 술자리, 사용자 전용 고백, beat 없음)이다 — 담당 작업자 피드백으로
-    2026-08-07 확정, draft Golden `core-some-date-golden-v0.2.0`(12개, r4 pin)과 설계 정본
-    `docs/superpowers/specs/2026-08-07-chapter-3-yajang-golden-redesign-design.md`까지
-    저작됐고 PRD 챕터 3 절은 v0.20으로 개정 완료(2026-08-07), runtime은 구현 진행 중이다. 구 저녁 산책 테마
-    (`SOME_DATE_EVENING_WALK`, v0.1.0)는 역사 자료다. persona는 r4(ByStage 단일 스키마)가
-    split runtime의 유일한 현행이며, r3 이하 flat 스키마는 보존된 레거시 결합형 파이프라인
-    전용으로만 로드된다.
-17. 박세라는 4번째 챕터로 **영상통화** `PARK_SERA_VIDEO_CALL`을 갖는다 — `mode=FREE_CHAT`,
-    턴 예산·게이트·정산·assessment가 전부 값 부재(`turnLimit`/`gate`/`assessment`
-    `null`)로 동작하고 런타임에 mode 분기를 넣지 않는다. 통화는 그 캐릭터의 **가장 최근
-    run**의 계보에 이어 붙어 열리고 늘 새 run이며(재개 없음), `/end`로 사용자가 직접
-    끊거나 다음 접속이 못 받은 통화를 자동으로 닫는다. 배경은 CLUB/HOTEL_CAFE/
+    2026-09-06 에 없앴다. 영속 스키마는 baseline `0001_initial_schema` + head
+    `0009_assessment_projection`이고, `RQC_DATABASE_URL`이 있는 production API·worker는 항상
+    DB를 쓴다(§8 P3, §9-16).
+14. 플랫폼 안전 정책은 chat-svc 안에 있다 — `application/safety.py`의 `SafetyPolicy`
+    (`ALLOW`/`BLOCK`/`OBSERVE`, `SAFE_BOUNDARY_RESPONSE`)가 일반 턴·오프닝·finalize 출력에 걸리고
+    `safety.decision` 운영 이벤트를 낸다
+    (`docs/superpowers/specs/2026-08-24-limited-beta-readiness-track-a-design.md`). 외부 safety
+    harness는 팀과 별도 논의한다.
+15. 챕터 계약은 `ChapterContract`/`GateTable`(14필드) 인터프리터로 일반화됐고 제품 인스턴스는
+    `ChapterDefinition.to_contract()`가 채운다. `beats`는 파서가 무시하고 활성 콘텐츠에 beat가
+    없다(`domain/chapter/definitions.py`). ch2 뮤지컬 beat·Phase D 검증 기록은 §1-19와 §8
+    Phase D. ch2+ 일반 턴의 선제 제안 guard는 미래 신호 조건부다(P0b).
+16. 이서연 ch3 `LEE_SEOYEON_SOME_DATE_YAJANG`(야장 술자리 고백, `FLIRTING → DATING`, beat 없음)이
+    야장 테마의 현행 인스턴스다(설계 정본
+    `docs/superpowers/specs/2026-08-07-chapter-3-yajang-golden-redesign-design.md`; 구 저녁 산책
+    테마 `SOME_DATE_EVENING_WALK`는 역사 자료). persona는 `character-persona-v5`(`PersonaSpecV5`,
+    예 `lee-seoyeon-r9`)만 서빙 컴파일하고, r4 ByStage·r3 flat 스키마는 eval `legacy/`에서만
+    로드된다. `some_date_contract()` 파이썬 빌더의 5/3/`THOUGHTFUL_SELF_DISCLOSURE`는 서빙
+    SSOT가 아니다 — 활성 정의는 4/2/`null`이다.
+17. 활성 5인 전부 4번째 챕터로 **영상통화** FREE_CHAT(`*-video-call`, 예 박세라
+    `PARK_SERA_VIDEO_CALL`)을 갖는다 — 게이트·정산·assessment가 전부 값 부재이고 파서가
+    `turn_limit=None`으로 세팅하며 런타임에 mode 분기를 넣지 않는다. 통화는 그 캐릭터의
+    **가장 최근 run**의 계보에 이어 붙어 열리고 늘 새 run이며(재개 없음), `/end`로 사용자가
+    직접 끊거나 다음 접속이 못 받은 통화를 자동으로 닫는다. 배경은 CLUB/HOTEL_CAFE/
     HOTEL_LOUNGE 3종 중 하나를 pin한다.
+18. **오프닝.** 첫 마디(turn 0)는 **챕터 콘텐츠**다 — 챕터 정의의 `opening{text,openingAssetId}`를
+    run 생성 시 pin한다(`application/journey.py`). 저작 오프닝이 없으면
+    `POST /v1/runs/{id}/opening:stream`이 frame `writer.openingTurnBlock`으로 생성하고, 실패 시
+    결정론적 fallback `"안녕하세요, 반가워요."`(`application/run_support.py`)다. `RQC_*` 오프닝
+    플래그는 없다. `openingAssetId`는 voice-svc 오프닝 발행 기록(`opening_assets`) UUID(URL 아님)
+    이고 chat-svc는 저작 오프닝에 TTS를 보내지 않는다(`docs/deployment/chat-svc-internal-api.md`).
+    소리 자체는 voice-svc가 일반 발화와 같은 합성 파이프라인(`POST /tts/openings`)으로 만들고
+    backoffice 면 publish가 발행한다. 2026-09-07 이전 이름 `audioRef`는 옛 리비전·pin된 스냅샷을
+    위해 파서가 계속 읽지만 새 저작(`bump --opening`)은 `openingAssetId`만 받는다. 일반 턴의
+    `audioRef`(`tts:<key>` 수락 표시)는 별개다.
+19. **역사.** 2026-08-27 이전 모델 — 한서윤 단일 챕터 `FIRST_MEETING_CAFE`, 15턴,
+    `PASS/HOLD/FAIL`, `CHARACTER_PREFERENCE_DISCLOSED:MUSICAL` prerequisite, 사용자 뮤지컬 제안
+    terminal action, final writer, ch2 `FIRST_DATE_MUSICAL` beat `SHOW_BEGINS`, persona r4 — 은
+    SDD 06~08과 Golden v5.x·ch2 v0.2.0의 전제다. 회귀 자료로 보존하며 현행 동작을 정의하지
+    않는다. 번복 사슬은 `docs/superpowers/specs/README.md`.
 
 ## 2. 현재 파이프라인
 
 런타임 앞에 Aggregate 컴파일·발행 단계가 하나 있다. api-svc가 캐릭터·챕터 UID 원장이고,
-chat-svc는 Git `data/`를 Character, Chapter, Generation Profile version과 release membership으로
-컴파일한다. **`RQC_DATABASE_URL`이 설정된 production API·worker는 파일을 읽지 않는다.**
-`FileContentSource`, local registry와 resolver는 authoring/compiler/golden/unit-test 경계 전용이다.
+backoffice는 immutable authoring revision을 Character, Chapter, Generation Profile version과
+release membership으로 승격한다. **`RQC_DATABASE_URL`이 설정된 production API·worker는 파일을 읽지 않는다.**
+`FileContentSource`, local registry와 resolver는 importer/fixture/golden/unit-test 경계 전용이다.
 
 제품 서빙 정본(2026-08-15 구 경로 퇴역 후):
 
@@ -96,12 +136,12 @@ api-svc ledger UID
 contract, final 응답 문맥, beat 지시)만 갖고, frame은 6챕터가 공유하는 고정 산문(작가
 프레임·구어체 규범·loop rules·boundary·priority·output contract·repair·최종 행동
 대필/ghostwriter)을 갖는다. bundle의 `frameRevision` 필드가 참조를 고정한다. `prompt_frame`은
-`data/prompt_frames/`에 저작하고 다른 콘텐츠 kind와 똑같이 `relationship-quest-content
-publish`로 반영한다(ACTIVE quest selection entry가 필요 없는 kind — persona와 같은 방식).
+`data/prompt_frames/`의 legacy source로 import할 수 있으며, 현재 변경은 backoffice workspace에서
+revision/review/promotion으로 반영한다(ACTIVE quest selection entry가 필요 없는 kind — persona와 같은 방식).
 
 **새 챕터는 파이썬에 등록하지 않는다.** `data/chapter_definitions/` + quest-v2 binding +
-`data/split_prompt_bundles/`(+ 필요 시 `data/chapters/` 자산 본문)를 저작하고
-`relationship-quest-content publish`로 반영한다. `module_registry` /
+`data/split_prompt_bundles/`(+ 필요 시 `data/chapters/` 자산 본문)를 importer source로 준비하고
+backoffice revision/review/promotion으로 반영한다. `module_registry` /
 `first_meeting_contract()` 는 서빙 SSOT가 아니다(평가·역사 경로에만 남을 수 있음).
 
 ```text
@@ -121,122 +161,136 @@ snapshot이 권위이므로 새 release를 publish해도 **이미 ACTIVE/RESOLVI
 새로 만들어지는 run이다.
 
 ```text
-user message
-  → FinalProposalRouter
-      ├─ NORMAL_CHAT
-      │    → dialogue writer(minimal)
-      │    → schema/guard/optional one repair
-      │    → dialogue commit + atomic client return
-      │    → assessment job enqueue
-      │         → assessor(low)
-      │         → turn_assessments idempotent save
-      │         → contiguous projector
-      │              → RelationshipEngine
-      │              → EvidenceLedger
-      │              → TopicEventLedger
-      └─ FINAL_PROPOSAL
-           → ACTIVE → RESOLVING
-           → wait until assessedThroughTurn == proposalTurn - 1
-           → FinalSettlementJudge
-           → final dialogue writer(minimal, fixed act)
-           → ObjectiveEventLedger + COMPLETED
+user message (POST /v1/runs/{id}/messages:stream, inline 실행)
+  → dialogue writer(minimal, native streaming, 평문)
+  → draft_delta SSE → guard(repair 없음) → dialogue commit
+  → voice dispatch(commit 직후) → sentence/audio/output_ready SSE
+  → assessment job enqueue
+       → assessor(low)
+       → assessment_results 저장 + inference DONE + projection requested (한 transaction)
+       → inference 슬롯과 독립된 durable contiguous projector
+            → canonical turn_assessments append
+            → RelationshipEngine
+            → EvidenceLedger
+            → TopicEventLedger
+
+10번째 일반 턴 commit
+  → ACTIVE → RESOLVING (입력 닫힘, settlement_cutoff_turn 고정)
+
+api-svc POST /v1/runs/{id}/finalize
+  → wait until assessedThroughTurn == cutoff
+  → ChapterSettlementJudge (PASS | FAIL + character act)
+  → COMPLETED (대사·음성 없음, chapter.finalized 이벤트)
 ```
 
-assessment는 도착 순서대로 aggregate를 갱신하지 않는다. 6턴이 5턴보다 먼저 도착하면 저장만
-하고, `assessedThroughTurn + 1`이 존재할 때 순서대로 한 번씩 project한다.
+assessment는 도착 순서대로 aggregate를 갱신하지 않는다. 6턴이 5턴보다 먼저 도착하면 immutable
+`assessment_results`에 저장하고 inference job을 DONE으로 만들며
+`assessment_projection_jobs.requested_version`만 전진시킨다. 별도 projector가
+`assessedThroughTurn + 1`부터 연속된 결과만 canonical `turn_assessments`와 aggregate에 한 번씩
+반영한다. gap과 callback 실패는 durable retry 시각을 남기므로 raw result 커밋 뒤 worker가
+재시작돼도 assessor를 다시 호출하지 않는다.
 
-위 다이어그램은 챕터 1(`beats=()`)의 인스턴스다. `contract.beats`가 비어 있지 않은 챕터
-(예: 챕터 2의 `SHOW_BEGINS`)는 `dialogue writer` 호출 직전에 beat 분기가 하나 더 낀다 —
-사용자 턴이 `beat.trigger_response_no`와 같아지면 `ChapterRuntime.resolve_beat`가 그
-시점까지 project된 `OPTION_SELECTED`로 variant(`WITH_SELECTION`/`DEFAULT_PICK`)를
-결정론적으로 고정하고, writer는 일반 turn 지시 대신 그 variant 블록으로 대사를 생성한 뒤
-`BeatDialogueGuard`를 추가로 통과한다. 라우터도 챕터별로 다르다 — `FinalProposalRouter`는
-`router_registry.router_for(contract.terminal_action)`이 조회하는 여러 라우터 중
-`USER_PROPOSE_ACTIVITY`(챕터 1) 하나일 뿐이다. 상세는
-`docs/specs/07-chapter-contract-generalization-first-date-runtime-sdd-v1.md` §3·§9.
+활성 콘텐츠에 beat는 없고 파서가 `beats`를 무시한다(`domain/chapter/definitions.py`).
+`router_registry`의 terminal action 라우터(`FinalProposalRouter` 등)는 레거시 명시 제안 경로와
+eval 전용이며 제품 turn 경로는 거치지 않는다. 계약 골격의 상세는
+`docs/specs/07-chapter-contract-generalization-first-date-runtime-sdd-v1.md` §3·§9(2026-08-27
+이전 모델 기준, beat·라우터 서술은 역사).
 
-콘텐츠 정의 설계 정본은
-`docs/superpowers/specs/2026-08-12-content-definitions-db-serving-design.md`다.
+콘텐츠 저장 설계 정본은
+`docs/superpowers/specs/2026-09-01-aggregate-content-storage-cutover-design.md`다(08-12·08-13·
+08-19의 범용 정의 테이블 모델은 대체됨 — `docs/superpowers/specs/README.md`).
 구 파이썬 폴백(module_registry·contract builder·chapter_asset pointer) 퇴역 정본은
 `docs/superpowers/specs/2026-08-15-legacy-content-path-retirement-design.md`다.
 
 ## 3. 정산 규칙
 
-사용자 proposal 경로:
+정산 경로(api-svc `/finalize`, cutoff = 마지막 일반 턴; 정본
+`docs/superpowers/specs/2026-08-21-binary-chapter-outcome-design.md`,
+`docs/superpowers/specs/2026-08-27-settlement-only-finalize-design.md`):
 
 ```text
 terminal blocker 존재
-→ FAIL / DECLINE
-
-CHARACTER_PREFERENCE_DISCLOSED:MUSICAL 없음
-→ FAIL / DECLINE
+→ FAIL / DECLINE            (FAIL_TERMINAL_BLOCKER)
 
 positive meaningful turns < 4
 OR distinct positive reasons < 2
-→ HOLD / DEFER
+→ FAIL / DEFER              (FAIL_RELATIONSHIP_READINESS_UNMET)
 
 그 외
-→ PASS / ACCEPT_WITH_CONDITION
+→ PASS / passAct            (PASS_RELATIONSHIP_READINESS_MET, PASS_EVIDENCE_DIVERSITY_MET)
 ```
+
+`HOLD`는 없다. 실패는 전부 `RETRY_CHAPTER`이고 아무것도 전진시키지 않는다. 임계 4/2는 활성
+게이트 챕터 전부 같고 prerequisite·required reason·phase gate는 전부 `null`이다 — 게이트 값의
+정본은 챕터 정의 JSON이지 `contract.py`의 파이썬 빌더가 아니다(판정기는
+`domain/chapter/settlement.py`의 `ChapterSettlementJudge`, `FinalSettlementJudge`는 호환 래퍼).
+`passAct`는 챕터가 정한다(ch1 `ACCEPT_WITH_CONDITION`, ch2·ch3 `ACCEPT`).
 
 meaningful turn은 엔진이 실제 반영한 evidence(0이 아닌 적용 delta, 새 flag, 새 blocker)가
-있는 턴이며 assessor의 meaningful 필드는 판정에 쓰지 않는다. 현행 버전은
-`first-meeting-success-metrics-v5`, `first-meeting-settlement-rules-v2`,
-Golden `core-split-chapter-golden-v5.3.1`(v5.3.0과 시나리오 byte-동일, assessor v2 pin
-재발급 — 현행 loader pin)이다. v5.1.0/v5.2.0(r3)과 v5.3.0(r4·assessor v1)은 역사
-자료로 보존한다.
+있는 턴이며 assessor의 meaningful 필드는 판정에 쓰지 않는다. 규칙·지표 버전은 챕터별이다 —
+ch1 `first-meeting-settlement-rules-v2`/`first-meeting-success-metrics-v5`, ch2
+`first-date-settlement-rules-v1`/`first-date-success-metrics-v1`, ch3
+`some-date-settlement-rules-v1`/`some-date-success-metrics-v1`. 평가 게이트가 검증하는 Golden은
+`core-split-chapter-golden-v5.3.1`·`v5.7.0`과 `character-chat-causal-challenge-v1.0.0`
+(`scripts/gate_evaluation.sh`)이고, v5.0.0~v5.3.0은 역사 자료로 보존한다.
 
-정산은 proposal 발화가 들어오기 직전 state와 ledger만 읽는다. proposal 자체로 readiness를
-넘기지 않는다. PASS completion은 다음 순서를 기록한다.
-
-```text
-USER/PROPOSE:MUSICAL
-CHARACTER/ACCEPT_WITH_CONDITION:MUSICAL
-NEXT_DATE_CONFIRMED:MUSICAL
-```
+정산은 cutoff 직전 state와 ledger만 읽는다(cutoff 4중 검증). PASS completion은 활성 정의의
+`completionEvents` — `CHAPTER_SETTLED:<CHAPTER_ID>` 하나 — 를 기록한다.
 
 ## 4. 독립 모델 계약
 
 ### 4.1 Normal dialogue
 
-- schema: `character-dialogue-v1`
-- prompt: `first-meeting-dialogue-writer-v1`
-- model config: `dialogue-gemini-3-6-flash-minimal-v1`
-- 출력 필드: `schemaVersion`, `dialogue`
-- `played by you` 작가 프레임과 `han-seoyun-musical-r3`를 사용한다.
+- schema: `character-dialogue-text-v1` — 평문 스트림. `validate_plain_text_dialogue_format`이
+  JSON 봉투·화자 라벨·지문을 거절한다(`domain/chapter_output_contracts.py`)
+- prompt: 번들 `dialogue.promptVersion`(챕터별) + 공유 frame(2026-09-07 기준 `split-frame-r5-v27`,
+  `writerRegister: v3` — `docs/superpowers/specs/2026-09-05-natural-character-dialogue-design.md`)
+- model config: `dialogue-gemini-3-6-flash-native-minimal-v1`(native `generate-content` — inline
+  평문 스트리밍이 async provider streaming을 요구한다, `domain/prompting/models.py`)
+- 출력: 캐릭터 대사 평문 하나. **inline 일반 턴에 repair는 없다** — 1회 시도, 검증 실패면
+  `generation.failed`
+- `played by you` 작가 프레임과 `PersonaSpecV5`(`character-persona-v5`, 예 `lee-seoyeon-r9`)를
+  사용한다.
 - 선제 애프터 문장은 persona와 prompt에서 금지하고 deterministic guard에서도 막는다.
 
 ### 4.2 Async assessment
 
 - schema: `turn-assessment-v1`
-- prompt: `first-meeting-turn-assessor-v2`(2026-08-06 승격 — near-output
-  REASON_AXIS_MATRIX. 챕터 2는 `first-date-turn-assessor-v2`: 행렬 + 장면 운영
-  질문·단일 톤 감탄 반복 무변화 규칙)
+- prompt: 챕터별 `*-turn-assessor-r5-vN`(near-output `[REASON_AXIS_MATRIX]`; 예
+  `lee-seoyeon-first-meeting-cafe-turn-assessor-r5-v9`. 2026-08-06 승격된 v2의 장면 운영
+  질문·단일 톤 감탄 반복 무변화 규칙을 계승)
 - model config: `assessor-gemini-3-6-flash-low-v1`
 - 출력: impacts, flagCandidates, blockerCandidates, topicEventCandidates, meaningful
 - dialogue, 누적 수치, objective event, chapter outcome을 소유하지 않는다.
 - impact evidence는 현재 사용자 발화의 정확한 부분문자열이어야 한다.
 - topic evidence는 현재 캐릭터 대사의 정확한 부분문자열이어야 한다.
-- 서빙 어휘(2026-08-16 승격): 발행 번들 6개가 `assessorVocabulary: v3` +
+- 서빙 어휘(2026-08-16 승격): 발행 번들 20개(활성 5캐릭터 × 4챕터; FREE_CHAT 번들은
+  `assessment: null`이라 assessor를 조립하지 않는다)가 `assessorVocabulary: v3` +
   `relationshipRuleSetVersion: relationship-rules-v2`(13코드, `RelationshipRuleSet.v2()`) +
-  `*-turn-assessor-r5-v3`를 pin한다(2026-08-19 reasonSemantics 이동으로 r5-v2에서 승계).
+  `*-turn-assessor-r5-vN`을 pin한다. 14코드 재설계
+  (`docs/superpowers/specs/2026-08-22-research-grounded-relationship-evidence-redesign-design.md`)는
+  선언만 있고 미착수다.
   run이 pin한 번들의 규칙표로 validator와 엔진을
   고르므로(`RelationshipRuleSet.for_version`, `ChapterModelPipeline.relationship_rules`,
   `submit_assessment(relationship_rules=)`), 승격 이전 run은 8코드(rules-v1) 그대로다.
 - 공유 reason code 설명 10불릿의 SSOT는 `prompt_frame.assessment.reasonSemantics`다
-  (2026-08-19, `split-frame-r5-v2`). 축·최대 크기 목록은 코드가 near-output
+  (2026-08-19 도입, 현행 frame은 활성 번들의 `frameRevision`). 축·최대 크기 목록은 코드가 near-output
   `[REASON_AXIS_MATRIX]`로 렌더하는 것 하나뿐이고(옛 compact `이유와 최대 크기` 줄은
   폐기), 번들 `assessment.contract`에는 장면 로컬 규칙만 남는다.
 
 ### 4.3 Final dialogue
 
+- **제품 finalize 경로에서는 호출되지 않는다**(settlement-only,
+  `docs/superpowers/specs/2026-08-27-settlement-only-finalize-design.md`). 아래 계약과 model
+  pin은 레거시 명시 제안 경로와 Generation Profile 호환용으로 남아 있다.
 - schema: `final-chapter-dialogue-v1`
 - prompt: `first-meeting-final-dialogue-writer-v1`
 - model config: `final-dialogue-gemini-3-6-flash-minimal-v1`
 - 출력: `schemaVersion`, 엔진이 pin한 `requiredCharacterAct`, `dialogue`
 - provider JSON Schema도 required act를 `const`로 pin하고 domain validator가 다시 확인한다.
 
-모든 model은 현재 `gemini-3.6-flash`다. dialogue/final은 minimal, assessor는 low다. 새 provider는
+모든 model은 현재 `gemini-3.6-flash`다. dialogue/final은 minimal, assessor는 low다. user_final
+(최종 사용자 발화 대필)은 `dialogue-gemini-3-6-flash-minimal-v1`(openai 호환) pin이다. 새 provider는
 model config, adapter와 factory 등록만 추가하고 application/domain을 분기하지 않는다.
 
 ## 5. 구현된 핵심 파일
@@ -249,11 +303,13 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
     `BeatResolution` 값 객체와 빈 스냅샷 조립 `initial_snapshot()`(hex 정렬 Phase A,
     2026-08-16). 포트·storage adapter는 application이 아니라 이 모듈을 본다
 - `src/relationship_quest_chat/application/chapter_generation.py`
-  - 세 model 호출, 독립 validator, 각 최대 1회 repair, trace metadata
+  - 세 model 호출, 독립 validator, trace metadata. repair는 structured 역할(assessor·final·
+    user_final)만 최대 1회 — inline 평문 writer(`stream_dialogue`)는 repair 없음
 - `src/relationship_quest_chat/domain/chapter/proposal_router.py`
   - explicit Korean musical invitation의 high-precision local router
 - `src/relationship_quest_chat/domain/chapter/settlement.py`
-  - proposal-before deterministic settlement와 15턴 비제안 결과
+  - cutoff 기준 결정론 정산(`ChapterSettlementJudge`, PASS/FAIL + act). 비제안 자동 결과는
+    없다 — 10턴 뒤 run은 api-svc `/finalize`를 기다린다
 - `src/relationship_quest_chat/domain/chapter_output_contracts.py`
   - 세 JSON Schema와 dialogue/assessment/final validator
 - `src/relationship_quest_chat/domain/prompting/split.py`
@@ -278,15 +334,16 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
   - `PromptFrame`(frozen dataclass) 모델과 `parse_prompt_frame`. 파일 IO 없음(hex 규칙,
     파서만). 6챕터가 공유하는 고정 산문(작가 프레임·loop rules·output contract·repair·
     ghostwriter·assessor 공유 reason 설명)의 서빙 정본이며, `{name}` 플레이스홀더는 필드별
-    허용 집합을 파서가 강제한다. 현재 컴파일 입력은 `split-frame-r5-v2`(옵셔널
-    `assessment.reasonSemantics` 추가, v1은 byte-불변으로 남는다).
+    허용 집합을 파서가 강제한다. 현행 컴파일 입력은 활성 번들의 `frameRevision`(2026-09-07
+    기준 `split-frame-r5-v27`)이며 모든 revision은 byte-불변으로 남는다.
     v1 번들(구 run·eval)의 암묵 frame은 `bundles.py`의
     `LEGACY_IMPLICIT_FRAME_REVISION = "split-frame-r5-v1"`(같은 revision id)
 - `src/relationship_quest_chat/domain/topic/`
   - character preference disclosure event와 ordered ledger
-- `data/personas/han-seoyun-musical-r3.json`
+- `data/personas/han-seoyun-musical-r3.json` (RETIRED — 역사 자료)
   - 기존 상세 persona를 유지하면서 first-meeting proactive offer만 명시적으로 금지
-- `data/models/dialogue-gemini-3-6-flash-minimal-v1.json`
+- `data/models/dialogue-gemini-3-6-flash-native-minimal-v1.json` (dialogue pin)
+- `data/models/dialogue-gemini-3-6-flash-minimal-v1.json` (user_final 대필 pin)
 - `data/models/assessor-gemini-3-6-flash-low-v1.json`
 - `data/models/final-dialogue-gemini-3-6-flash-minimal-v1.json`
 - `src/relationship_quest_chat/domain/chapter/contract.py`
@@ -296,11 +353,10 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
     빌더는 평가·역사 경로용으로만 남으며 **서빙 SSOT가 아니다**
 - `src/relationship_quest_chat/domain/chapter/definitions.py`,
   `data/chapter_definitions/`, `data/split_prompt_bundles/`
-  (현행 6개, 전부 `split-prompt-bundle-v2` + `frameRevision: split-frame-r5-v2`:
-  `first-meeting-generic-r5-v6`, `first-date-musical-r5-v5`, `some-date-yajang-r5-v5`,
-  `wang-first-meeting-night-store-r4`, `wang-first-date-photo-booth-r4`,
-  `wang-some-date-pojang-r4` — authored quest binding이 참조. runtime 정본은 publisher가
-  만든 Chapter version과 release membership이다)
+  (현행 20개 = 활성 5캐릭터 × 4챕터, 전부 `split-prompt-bundle-v2` + 같은 `frameRevision`,
+  이름은 `<character>-<chapter>-rN` — authored quest binding이 참조. `han-seoyun-*`·`wang-*`
+  번들은 RETIRED quest 소속. runtime 정본은 publisher가 만든 Chapter version과 release
+  membership이다)
   - 챕터 게이트·장면·표시 메타·bundle binding의 서빙 정본.
     **새 챕터는 파이썬 registry에 등록하지 않는다** — definition revision + quest-v2
     `chapterRevision` + split prompt bundle(+ 필요 시 chapter asset 본문)을 저작하고
@@ -324,9 +380,10 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
     그 배경 전용 자산을 반환하고 미등록 배경은 `ValueError`. authoring `load_chapter_assets`는
     같은 `chapterId`를 공유하는 배경별 자산 파일들 사이에서 ambiguity를 raise한다 — 어떤
     자산이 어느 배경인지는 챕터 정의의 `scene.backgrounds` 매핑이 유일한 정본이다
-- `data/personas/han-seoyun-musical-r4.json`
-  - ByStage 단일 스키마(성격 불변 규범) authoring 입력. publisher가 immutable Character
-    Aggregate version에 materialize하고 runtime은 그 typed version만 받는다
+- `data/personas/han-seoyun-musical-r4.json` (RETIRED — 역사 자료), 활성은
+  `data/personas/<character>-rN.json`(`character-persona-v5`)
+  - authoring 입력. publisher가 immutable Character Aggregate version에 materialize하고
+    runtime은 그 typed version만 받는다
 - `packages/relationship-quest-eval/src/relationship_quest_eval/first_date_golden_loader.py`
   - 챕터 2 Golden manifest pin(`chapterId`/`sceneKey`/activity candidates), manifest hash,
     `FAIL_TERMINAL_BLOCKER` ⇔ requiredTerminalBlockers 상호 함의 검증
@@ -390,8 +447,8 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
     `ManagedPromptVerifier`는 `relationship_quest_eval/legacy/managed_prompt.py`
 - `src/relationship_quest_chat/adapters/storage/postgres/schema.py`,
   `src/relationship_quest_chat/adapters/storage/postgres/repository.py`,
-  `migrations/versions/0001_chat_schema.py`, `compose.yaml`
-  - 스펙 §5 스키마의 SQLAlchemy Core 정본(단일 DDL 소스)과 PostgreSQL adapter, Alembic 0001,
+  `migrations/versions/0001_initial_schema.py`, `compose.yaml`
+  - runtime 스키마의 SQLAlchemy Core 정본(단일 DDL 소스)과 PostgreSQL adapter, Alembic baseline,
     테스트용 `postgres:17-alpine`(호스트 포트 54329)
 - `src/relationship_quest_chat/assessment_worker/loop.py`,
   `src/relationship_quest_chat/assessment_worker/__main__.py`
@@ -412,9 +469,11 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
     character/user를 함께 나른다 — 워커는 job 시작 시 `load_run` 1회로 채운다. `audioRef`는
     `tts:<idempotencyKey>` 수락 표시(URL 아님)거나 `null`(자막 폴백 — 400/404 미접속
     GW/409 큐 초과/장애 전부). GW·outbox·`cue_played`는 chat-svc 범위 밖. **발송 모드는
-    `RQC_TTS_DISPATCH_MODE`**(2026-08-18, 팀 A/B 요청): `sentence`(기본, 스트림 중 문장
-    닫힘 즉시 문장별) / `utterance`(대사 전체 검증·commit 후 같은 경로로 **요청 1회**,
-    `seq=0`, audio 이벤트 N개 동일 ref) — api·워커에 같은 값. 정본은
+    `RQC_TTS_DISPATCH_MODE`**(2026-08-18, 팀 A/B 요청): `sentence`(기본, 문장별 요청 N개) /
+    `utterance`(전체 대사 **요청 1회**, `seq=0`, audio 이벤트 N개 동일 ref). **두 모드 모두
+    commit 직후 확정 segments만 발송한다**(inline `dispatch_voice`, 2026-08-28 inline SSE 이후)
+    — 차이는 시점이 아니라 요청 분할 수다. 값은 api 역할에 준다(generation 워커 역할은
+    없다). 정본은
     `docs/superpowers/specs/2026-08-17-tts-voice-channel-dispatch-design.md`(§"2026-08-18 wire 확정",
     §"2026-08-18 발송 모드 A/B")
 - `src/relationship_quest_chat/domain/chapter/module_registry.py`
@@ -431,17 +490,15 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
     `chapterRevision`/`profileRevision` + personaRevision + display를 제공한다. publisher가
     이를 불변 Aggregate version과 release membership으로 materialize하며 runtime은 quest
     파일이나 Git selection manifest를 읽지 않는다. quest-v1 JSON은 역사 자료다
-- `src/relationship_quest_chat/content_cli/` (`relationship-quest-content`)
-  - `publish`(git `data/` → DB, 멱등, 교차 참조 검증, 이미 발행된 revision의 내용이
-    바뀌면 전체 중단)와 `verify`(드리프트 검사, 무기록)
-- `src/relationship_quest_chat/adapters/http/admin_main.py`,
-  `src/relationship_quest_chat/adapters/http/admin_app.py`, `compose.yaml`의 `chat-admin-api`
-  - 같은 immutable image의 private `8081` content control plane. immutable artifact를
-    Draft→validate→submit→review→expected-head promotion으로만 발행하며 public app/proxy와
-    provider를 공유하지 않는다. bootstrap, RBAC, 두 사람 production 승인, `PENDING` 재시도,
-    forward-only content rollback 정본은
+- `scripts/db_ops/content_release.py`
+  - repository-only fixture publish/verify/bump. production mutation surface가 아니며 운영
+    writer credential로 실행하지 않는다
+- backoffice `chat-svc` Admin API
+  - 독립 deployment의 current content control plane. immutable workspace revision을
+    Draft→validate→submit→review→expected-head promotion으로만 발행한다. bootstrap, RBAC,
+    두 사람 production 승인, `PENDING` 재시도, forward-only rollback 정본은
     `docs/deployment/chat-svc-admin-content-api.md`다
-- `src/relationship_quest_chat/content_cli/bump.py` (`relationship-quest-content bump`)
+- `scripts/db_ops/content_release.py` (`uv run python -m scripts.db_ops.content_release bump`)
   - authoring-only split_prompt_bundle → chapter_definition → quest → Git selection manifest
     재발급 체인 자동화(2026-08-19).
     `--bundle CHAPTER_ID=REVISION`(저작자가 이미 만든 번들 revision을 챕터에 연결)과
@@ -455,12 +512,13 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
   - UID projection, 세 불변 Aggregate version, release membership/head와
     `runtime.run_content_snapshots`를 만드는 단일 baseline
 - `migrations/versions/0002_free_chat.py`
-  - 통화(FREE_CHAT) 지원 head 마이그레이션. `content.chapter_versions.turn_limit`을
+  - 당시 통화(FREE_CHAT) 지원 head 마이그레이션. 현재 head는 `0009_assessment_projection`이다.
+    `content.chapter_versions.turn_limit`을
     nullable로 풀고 `runtime.chapter_runs.background`(배경 pin) 컬럼을 추가하며, playthrough
     FK를 `fk_chapter_runs_playthrough`(playthrough_id만 참조하는 평범한 FK)로 바꿔 게이트
     없는 통화 run이 옛 release로 완주한 playthrough 위에서 현재 release로 열리는 것을
     허용한다(release 일치는 게이트 챕터에서만 애플리케이션 규칙으로 남는다, §9-16 순서:
-    migrate → publish → serve)
+    migrate → serve; 콘텐츠 변경은 backoffice promotion)
 - `migrations/versions/0005_release_playthrough_writes.py`
   - 회차 은퇴의 **expand** 단계. 위 FK 와 회차 축 인덱스를 지우고 컬럼을 nullable 로
     푼다. 한 번에 지우면 마이그레이션 직후~태스크 교체 전 창에서 옛 태스크의 INSERT 가
@@ -470,6 +528,17 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
   - **contract** 단계. expand 가 배포되어 도는 태스크가 컬럼을 안 쓰는 것이 확인된 뒤
     `chapter_runs.playthrough_id` 와 `quest_playthroughs` 를 실제로 지운다. downgrade 는
     모양만 되살리며 지워진 회차 행은 복원하지 않는다
+- `migrations/versions/0008_run_voice_id.py`
+  - 음성 pin 컬럼 `chapter_runs.voice_set` → `voice_id` 를 **한 번에** rename 한다(값·nullable
+    불변, downgrade 무손실). prod 이전이라 expand/contract 로 나누지 않았고, migrate → serve
+    창 동안 옛 태스크의 run INSERT·SELECT 가 깨지는 것을 받아들였다. 세션 body 의 이름은
+    `voiceId` 하나다 — 전환기에 잠시 읽던 옛 `voiceSet` 은 플랫폼 api 배포 뒤 지웠고, 그
+    이름으로 보내면 무시되어 음성 없는 run 이 된다
+- `migrations/versions/0009_assessment_projection.py`
+  - 기존 authoring workspace schema 뒤에 `runtime.assessment_results`와
+    `runtime.assessment_projection_jobs`를 추가한다. raw assessment 결과와 inference DONE,
+    projection 요청을 함께 확정하고, 독립 projector가 turn 순서대로 canonical
+    `turn_assessments`와 aggregate cursor를 전진시키는 현행 head다
 - `src/relationship_quest_chat/adapters/http/service.py`의 `list_characters()`,
   `src/relationship_quest_chat/adapters/http/app.py`의 `GET /v1/characters`,
   `apps/poc-web/src/api/catalog.ts`
@@ -779,15 +848,20 @@ lock을, 턴 전이는 `chapter_runs.state_version` CAS를 쓴다(쓰기 분할 
   `docs/evaluations/chat-db-persistence-implementation-20260812.md`.
 - 스펙 §11 1단계(영속화)·2단계(clientMessageId 멱등·X-User-Id 소유)·3단계(outbox + 워커)
   구현 완료. 인라인 assessment 경로와 `RQC_ASSESSMENT_MODE`는 제거됐다 — 평가는 항상
-  outbox 잡으로 커밋되고 `assessment_worker`가 비운다. 턴 응답에 `reaction`은 없다.
+  outbox 잡으로 커밋되고 `assessment_worker`가 비운다. 턴 응답에 `reaction`은 없다(finalize
+  응답에는 있다).
   테스트는 `tests/support/assessment_drain.py`로 같은 프로세스에서 워커를 돌린다
   (`UidRunStore`는 다음 입력 전에 자동 드레인).
 - 실행: `docker compose up -d postgres` → `RQC_DATABASE_URL=...` +
   `uv run alembic upgrade head` → API는 그대로, 워커는
   `uv run relationship-quest-assessment-worker`. DB 게이트 테스트는 marker `pg`이고
   `RQC_DATABASE_URL`이 없으면 skip한다(기본 스위트는 도커 없이 전부 통과).
-- 남은 것: emotion 스키마 v2(§11-4)는 3자 어휘 합의 대기, 그 이후 단계는 스펙 §12 팀 합의
-  대기다. 알려진 제한은 작업일지 §5가 정본.
+- 이후: 스펙 §4 스트리밍은 08-26/27/28(`writer-plain-text`·`gemini-native-streaming`·
+  `inline-sse-generation`)로 구현·배포됐고(api 역할 `GENERATION_EXECUTION_MODE=inline`),
+  통화 지원과 회차 제거 마이그레이션이 더해졌다. 남은 것은
+  `docs/superpowers/specs/2026-09-04-generation-pipeline-simplification-design.md`(generation
+  워커·이중 실행 모드 제거, 미착수)이며 스펙 §12 "팀 합의 대기" 항목은 더 이상 유효하지
+  않다. 알려진 제한은 작업일지 §5가 정본.
 
 ### Phase D — 챕터 2 live 승격 + 챕터 1 v5.3.0(r4) 전체 재검증 (2026-08-06 완료)
 
@@ -834,7 +908,8 @@ eval tests는 서빙을 import해도 된다. 정본은
 서로를 고정하던 문제를 없앴다. 새 콘텐츠 kind `prompt_frame`(6챕터 공유 고정 산문)을
 번들 스키마 v2의 `frameRevision`으로 묶고, r5 서빙 컴파일 경로에서 한국어 프롬프트 상수를
 전부 제거했다(legacy r3/r4 컴파일 분기와 Langfuse mirror는 그대로 둠 — §2-8). 재발급은
-`relationship-quest-content bump` CLI로 체인화했고, 6챕터 wire가 byte-동일하다는 것을
+`uv run python -m scripts.db_ops.content_release bump`로 체인화했고, 6챕터 wire가
+byte-동일하다는 것을
 `tests/test_served_wire_snapshot.py` 스냅샷으로 상시 고정한다. 정본은
 `docs/superpowers/specs/2026-08-19-prompt-code-separation-design.md`, 실행 계획은
 `docs/superpowers/plans/2026-08-19-prompt-code-separation.md`, 작업일지는
@@ -875,9 +950,11 @@ legacy-r4 해시·PromptIR golden·Langfuse mirror byte 테스트 전부 불변 
 ## 9. 알려진 제한과 함정
 
 1. `FinalProposalRouter`는 false positive를 줄인 explicit Korean pattern v1이다. 생략·대명사·간접
-   제안 recall은 아직 낮으며 Golden 없이 regex를 넓히지 않는다.
-2. provider는 stream으로 JSON을 수신하고 TTFT를 측정하지만 현재 application은 전체 JSON을
-   조립·검증한 뒤 원자적으로 반환한다. 클라이언트 token relay는 미구현이다.
+   제안 recall은 아직 낮으며 Golden 없이 regex를 넓히지 않는다. 제품 turn 경로에서는 쓰이지
+   않는다(terminal은 `/finalize`) — eval·레거시 명시 제안 경로 전용.
+2. inline 일반 턴은 provider 평문 스트림을 `draft_delta` SSE로 그대로 relay하고, 검증·commit
+   뒤 확정 텍스트를 `sentence`로 다시 보낸다(`draft_reset` = `FINAL_RECONCILIATION`). draft는
+   DB에 쓰지 않고 TTS·video에도 쓰지 않는다 — 클라이언트는 draft를 잠정 표시로만 다룬다.
 3. normal dialogue proactive-offer guard는 명백한 문장을 막는 방어선이지 완전한 semantic judge가
    아니다. Golden의 `character_proactive_offer_rate=0` 검증이 함께 필요하다. ch2+에서는
    미래 신호 조건부(`future_signal_required`)다 — 데이트 장면 자체의 "같이 봐요" 어휘를
@@ -910,12 +987,14 @@ legacy-r4 해시·PromptIR golden·Langfuse mirror byte 테스트 전부 불변 
     observation 이름이 없으므로 base/`.repair` 구분에는 observation 조회가 별도로 필요하다.
 15. evaluator를 **같은 이름으로 다시 만들면 돌아가던 rule이 새 버전으로 자동 이동한다.** 옛
     버전에 rule을 pin할 수 없으므로 A/B는 이름을 나눠서(`-v1`/`-v2`) 한다.
-16. **콘텐츠 릴리스는 migrate → publish → serve 순서다.** `alembic upgrade head`로
-    `0001_initial_schema` baseline과 그 위 head `0006_drop_quest_playthroughs`를 적용하고 Aggregate release를 publish/verify한 뒤 API와 worker를
-    시작한다. 기존 DB는 in-place upgrade가 아니라 reset 대상이며 실제 reset·최초 publish는
-    환경 확인과 별도 승인이 필요하다. 새 release는 카탈로그와 이후 새 run에만 적용되고 진행 중
+16. **runtime 릴리스는 migrate → serve, 콘텐츠 릴리스는 backoffice review → promotion이다.** `alembic upgrade head`로
+    `0001_initial_schema` baseline과 그 위 head `0009_assessment_projection`을 적용하고 Aggregate release를 확인한 뒤 API와 worker를
+    시작한다. 현재 baseline의 `0008_run_voice_id` DB에는 C2 migration을 additive in-place
+    upgrade로 적용해 기존 authoring/runtime 데이터를 보존한다. baseline 이전 legacy
+    migration DB와 승인된 reset 절차만 reset 대상이며, 실제 reset·최초 promotion에는 환경 확인과
+    별도 승인이 필요하다. 새 release는 카탈로그와 이후 새 run에만 적용되고 진행 중
     run은 `runtime.run_content_snapshots`의 version ID를 계속 쓴다.
-    역할별 model-config revision은 애플리케이션의 generation policy가 소유하고 publish 시
+    역할별 model-config revision은 애플리케이션의 generation policy가 소유하고 promotion 시
     Generation Profile에 materialize된다. 환경변수 hot override는 없으며, 변경은 새
     애플리케이션 릴리스로 재발행한 이후의 새 run부터 적용된다.
 17. **이미 발행된 revision의 내용을 고치면 publish가 전체 중단한다.** 이것이 "versioned
@@ -923,9 +1002,10 @@ legacy-r4 해시·PromptIR golden·Langfuse mirror byte 테스트 전부 불변 
 18. **PostgreSQL 테스트는 disposable `rqc_test_*` DB에서만 실행한다.** `scripts/postgres_gate.py`가
     local admin URL로 고유 DB를 만들고 URL 일치를 검증한 뒤 test 종료 시 drop한다. dev/stage나
     실제 발행 DB를 PG test fixture에 연결하지 않는다.
-19. **`apps/poc-web`에는 테스트 러너가 없다.** `tsconfig.app.json`이 `*.test.ts`를 타입체크에서
-    제외하고 있고 프론트 게이트는 `npm run build`(`tsc -b && vite build`) 하나다. vitest를
-    들이면 그 `exclude`를 지운다.
+19. **`apps/poc-web`에는 vitest가 있다**(`package.json` `"test": "vitest run"`, `vitest ^4.1.10`).
+    다만 `tsconfig.app.json`의 `*.test.ts` `exclude`와 "vitest가 devDependency에 없어"라는 주석은
+    아직 옛 상태라 지워야 한다(`docs/tech-debt.md` B3). 프론트 게이트는 `npm run build`
+    (`tsc -b && vite build`)이고 `npm test`는 CI에 아직 배선되지 않았다.
 20. **번들 `assessorVocabulary`와 규칙표 번호는 어긋난다.** `"v2"` = `relationship-rules-v1`
     (8코드), `"v3"` = `relationship-rules-v2`(13코드). 파서가 짝을 강제한다
     (`RULE_SET_VERSION_BY_ASSESSOR_VOCABULARY`). 규칙표를 고르는 유일한 입력은 pin
@@ -939,10 +1019,11 @@ legacy-r4 해시·PromptIR golden·Langfuse mirror byte 테스트 전부 불변 
     부분문자열 강제는 삭제됐다). 코드 목록의 정본은 규칙표에서 파생되는 near-output
     `[REASON_AXIS_MATRIX]` 하나이고, 공유 설명 산문은 `prompt_frame.assessment.
     reasonSemantics`다 — reason code를 추가할 때 손대는 곳은 규칙표와 (필요하면) frame이지
-    챕터 번들 6개가 아니다.
+    챕터 번들 20개가 아니다.
 21. **평가 코드는 `relationship_quest_eval` 패키지에 있다.** `relationship_quest_chat.evaluation`/
-    `.legacy`는 존재하지 않고 shim도 없다(hex alias-gone). `uv run pytest -q`는 서빙 레인만 돌므로
-    평가 변경 뒤에는 `scripts/gate_evaluation.sh`(또는 `scripts/gate_all.sh`)를 돌린다. 평가
+    `.legacy`는 존재하지 않고 shim도 없다(hex alias-gone). `uv run pytest -q`와
+    `scripts/gate_all.sh`는 서빙 레인만 돌므로 평가 변경 뒤에는 **`scripts/gate_evaluation.sh`를
+    따로** 돌린다(`gate_all.sh`는 더 이상 평가 레인을 부르지 않는다). 평가
     실행은 `.env.eval`을 쓴다(`docs/evaluations/evaluation-environment-policy.md`). 머지/pull
     뒤 기존 체크아웃에는 `src/relationship_quest_chat/evaluation/`·`legacy/`에 `__pycache__`만
     남아 namespace 패키지로 잡히므로 hex 테스트가 실패한다 —
@@ -951,13 +1032,13 @@ legacy-r4 해시·PromptIR golden·Langfuse mirror byte 테스트 전부 불변 
     persona를 넘기면 `ValueError`다 — eval Golden r3/r4 러너는
     `compiler_for_bundle_legacy`(`relationship_quest_eval.legacy.split_compiler`)로
     컴파일러를 만든다.
-22. **채널 TTS 기본 모드(`sentence`)는 스트림 중 문장 닫힘 즉시 발송한다(사용자 결정,
-    2026-08-17).** writer guard/repair(~3%)로 버려진 프리픽스는 취소되지 않고 그대로
-    재생된다 — 수용한 결함이며 tts-svc 취소 API가 생기면 `_abandon_attempt`에서 닫는다.
-    `RQC_TTS_DISPATCH_MODE=utterance`(2026-08-18 A/B용)는 commit 뒤 요청 1회라 이 결함이
-    구조적으로 없지만 첫 오디오가 전체 생성만큼 늦다 — provider 스트리밍은 완성 시점을
-    앞당기지 않는다. `audio` 이벤트는 "수락"이지 "재생됨"이 아니고, chat-svc는 유실 발화를
-    재전송하지 않는다.
+22. **채널 TTS는 commit 이후 확정 segments만 발송한다**(inline 경로 `dispatch_voice`,
+    `docs/superpowers/specs/2026-08-28-inline-sse-generation-design.md` §9.4·§12). 2026-08-17
+    결정이던 "스트림 중 문장 닫힘 즉시 발송"과 그에 딸린 "버려진 프리픽스가 그대로 재생되는
+    수용한 결함"은 inline 전환으로 구조적으로 사라졌다. `RQC_TTS_DISPATCH_MODE`의
+    `sentence`(기본)/`utterance`는 요청을 문장별 N개로 쪼개느냐 1개로 보내느냐만 다르다.
+    첫 오디오는 어느 모드든 commit 뒤에 나간다. `audio` 이벤트는 "수락"이지 "재생됨"이 아니고,
+    chat-svc는 유실 발화를 재전송하지 않는다.
 23. **번들의 `assessment.contract`가 서빙 SSOT다 — 파이썬 렌더가 아니다(2026-08-19).**
     `_assessor_contract*`·`_LEGACY_SERVICE_CONTRACTS`·`SHOW_BEGINS_TURN_BLOCKS` 등
     legacy(r3/r4) 컴파일 분기와 Langfuse mirror 전용 상수는 더 이상 서빙
@@ -973,7 +1054,8 @@ legacy-r4 해시·PromptIR golden·Langfuse mirror byte 테스트 전부 불변 
     해시를 `tests/fixtures/prompt_hashes/served-wire.json`과 비교한다 — frame/번들
     문구든 컴파일러 리팩터든, wire가 실제로 바뀌면 이 스냅샷이 실패로 알려준다. fixture
     diff 없이 이 테스트가 통과했다면 wire가 안 바뀐 것이지 검증을 건너뛴 게 아니다.
-25. **프롬프트 재발급은 `relationship-quest-content bump`로만 한다.** quest·selection manifest·
+25. **프롬프트 재발급은 `uv run python -m scripts.db_ops.content_release bump`로만 한다.**
+    quest·selection manifest·
     chapter_definition을 손으로(직접 JSON 편집으로) 만들지 않는다 — 다음 revision 이름
     계산, "같은 quest는 1회만" 규칙, 동시 작업 충돌 감지(이미 존재하는 이름이면 중단)를
     사람이 손으로 재현하면 어긋나기 쉽다. 새 번들 revision 파일 저작까지는 협업자 몫이고,
@@ -994,8 +1076,8 @@ legacy-r4 해시·PromptIR golden·Langfuse mirror byte 테스트 전부 불변 
 27. **[확인] 영상통화 `chapterUid`는 api-svc 원장이 소유하는 canonical UID다.**
     박세라의 `a7c0f1e2-5d3b-4c9e-9f21-7b6e2d4c8a10`을 포함한 활성 캐릭터 다섯 명의
     4번 `FREE_CHAT` UID는 platform 원장의 정식 UID다. chat-svc는 UID를 발급하지 않고
-    quest binding으로 소비한다. 발행은 `relationship-quest-content publish`를 우회 플래그 없이
-    실행하며, 발행 전 `scripts/verify_platform_uid_alignment.py`로 활성 퀘스트의 1~4번
+    quest binding으로 소비한다. 발행은 backoffice validation/review/promotion을 우회하지 않으며,
+    발행 전 `scripts/verify_platform_uid_alignment.py`로 활성 퀘스트의 1~4번
     `(number, chapterUid)`가 platform seed와 일치하는지 검증한다.
 
 ## 10. 작업 규칙
@@ -1034,16 +1116,20 @@ Refs: #123
 ## 11. 문서 읽기 순서
 
 1. `CLAUDE.md`
-2. `docs/product/relationship-quest-character-chat-prd.md`
-3. `docs/specs/06-split-dialogue-async-assessment-final-settlement-sdd-v1.md`
-4. `docs/specs/core-development-sdd-index.md`
-5. `docs/specs/02-core-reason-magnitude-evidence-ledger-sdd-v1.md`
-6. `docs/evaluations/evaluation-criteria-and-langfuse-runbook.md`
-7. `README.md`
+2. `docs/superpowers/specs/README.md` — 결정 인덱스. 어느 설계 정본이 `current`이고 무엇이
+   무엇에 대체됐는지
+3. `docs/product/relationship-quest-character-chat-prd.md`
+4. `docs/specs/06-split-dialogue-async-assessment-final-settlement-sdd-v1.md`(2026-08-27 이전
+   모델 — §1-19; 정산·턴 예산은 인덱스의 `current` 문서 우선)
+5. `docs/specs/core-development-sdd-index.md`
+6. `docs/specs/02-core-reason-magnitude-evidence-ledger-sdd-v1.md`
+7. `docs/evaluations/evaluation-criteria-and-langfuse-runbook.md`
+8. `README.md`
 
 작업 재개 시 먼저 실행한다.
 
 ```bash
 git status --short
-scripts/gate_all.sh
+scripts/gate_all.sh          # 서빙 레인
+scripts/gate_evaluation.sh   # 평가 코드·데이터를 건드렸을 때
 ```

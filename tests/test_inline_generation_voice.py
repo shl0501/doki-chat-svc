@@ -102,7 +102,7 @@ def test_fresh_opening_commit_dispatches_voice_and_yields_output_ready_first() -
         await _settle(service)
         assert [u.turn_ref for u in tts.utterances] == ["0"]
         assert tts.utterances[0].channel.client_id == "client-1"
-        assert tts.utterances[0].channel.voice_set == "1-ai"
+        assert tts.utterances[0].channel.voice_id == "1-ai"
 
     asyncio.run(scenario())
 

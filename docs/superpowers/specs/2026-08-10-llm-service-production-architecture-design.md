@@ -1,5 +1,6 @@
 # llm service 프로덕션 부착 아키텍처 설계
 
+- 대체됨(2026-09-07 인덱스 감사): 부분 → §4 스트리밍은 `2026-08-14-chat-svc-async-turn-output-design.md`·`2026-08-26-postgres-notify-draft-delta-streaming-design.md`·`2026-08-27-gemini-native-streaming-design.md`·`2026-08-28-inline-sse-generation-design.md`로 구현됨(아래 헤더의 착수 금지는 해제 기록 없이 사문화). PASS/HOLD/FAIL → `2026-08-21-binary-chapter-outcome-design.md`, 15턴 → `2026-08-27-settlement-only-finalize-design.md`, §11-5 조합 모듈은 미착수 폐기. §5·§11 1~3단계는 구현 완료. 본문은 역사 기록으로 불변. 인덱스는 `README.md`.
 - 작성일: 2026-08-10 (최종 개정 2026-08-11)
 - 상태: DRAFT — 팀 토론 자료. 단, §5 스키마와 §11 1~3단계(영속화·멱등/소유자·outbox 워커)는
   chat-svc 내부 사항이라 §12 합의와 무관하게 착수 가능(2026-08-12 사용자 결정) — 구현 편차는

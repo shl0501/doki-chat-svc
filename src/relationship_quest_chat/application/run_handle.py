@@ -172,7 +172,7 @@ class RunHandle:
                 if persisted.meeting_context is not None
                 else None
             ),
-            voice_set=persisted.voice_set,
+            voice_id=persisted.voice_id,
             user_display_name=persisted.user_display_name,
             prev_axes=axes(persisted.snapshot.state),
             prior_archives=prior_archives,

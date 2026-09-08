@@ -25,6 +25,7 @@ from relationship_quest_chat.domain.content.resolvers import (
     quest_for_character_uid,
     resolve_quest_chapter,
 )
+from tests.support.active_content import active_quest_revision_by_slug, quest_revisions_after
 
 DATA = Path(__file__).resolve().parents[1] / "data"
 _SOURCE = FileContentSource(DATA)
@@ -38,99 +39,20 @@ ACTIVE_CHARACTER_UIDS = {
     "79a8a81a-aa02-4a97-b4de-36e37bd923ae",
     "d52fae6c-e439-4b47-beb7-8c00485be58f",
 }
+# slug → (레거시 slug-key 릴리스의 quest, 지금 활성인 UID-key quest). 활성 쪽은 pin 하지 않는다.
 LEGACY_ACTIVE_QUESTS = {
-    "lee-seoyeon": ("lee-seoyeon-quest-v4", "lee-seoyeon-quest-v20"),
-    "lee-haeun": ("lee-haeun-quest-v4", "lee-haeun-quest-v21"),
-    "han-somin": ("han-somin-quest-v4", "han-somin-quest-v21"),
-    "park-sera": ("park-sera-quest-v5", "park-sera-quest-v24"),
-    "seo-jian": ("seo-jian-quest-v5", "seo-jian-quest-v21"),
+    slug: (legacy, active_quest_revision_by_slug(slug))
+    for slug, legacy in {
+        "lee-seoyeon": "lee-seoyeon-quest-v4",
+        "lee-haeun": "lee-haeun-quest-v4",
+        "han-somin": "han-somin-quest-v4",
+        "park-sera": "park-sera-quest-v5",
+        "seo-jian": "seo-jian-quest-v5",
+    }.items()
 }
-# 레거시 릴리스 재현 시 함께 제거해야 하는, 레거시 이후에 발급된 중간 revision들.
-# (asset fact/boundary 재발급으로 v5→v6, characterContext frame v10 재발급으로
-# v6→v7 등 세대가 더 쌓였다 — 남겨 두면 uid-canonical bump가 계산한 next_revision과
-# 파일 이름이 충돌한다.)
-LEGACY_SUPERSEDED_QUESTS = {
-    "lee-seoyeon": (
-        "lee-seoyeon-quest-v5",
-        "lee-seoyeon-quest-v6",
-        "lee-seoyeon-quest-v7",
-        "lee-seoyeon-quest-v8",
-        "lee-seoyeon-quest-v9",
-        "lee-seoyeon-quest-v10",
-        "lee-seoyeon-quest-v11",
-        "lee-seoyeon-quest-v12",
-        "lee-seoyeon-quest-v13",
-        "lee-seoyeon-quest-v14",
-        "lee-seoyeon-quest-v15",
-        "lee-seoyeon-quest-v16",
-        "lee-seoyeon-quest-v17",
-    ),
-    "lee-haeun": (
-        "lee-haeun-quest-v5",
-        "lee-haeun-quest-v6",
-        "lee-haeun-quest-v7",
-        "lee-haeun-quest-v8",
-        "lee-haeun-quest-v9",
-        "lee-haeun-quest-v10",
-        "lee-haeun-quest-v11",
-        "lee-haeun-quest-v12",
-        "lee-haeun-quest-v13",
-        "lee-haeun-quest-v14",
-        "lee-haeun-quest-v15",
-        "lee-haeun-quest-v16",
-        "lee-haeun-quest-v17",
-        "lee-haeun-quest-v18",
-    ),
-    "han-somin": (
-        "han-somin-quest-v5",
-        "han-somin-quest-v6",
-        "han-somin-quest-v7",
-        "han-somin-quest-v8",
-        "han-somin-quest-v9",
-        "han-somin-quest-v10",
-        "han-somin-quest-v11",
-        "han-somin-quest-v12",
-        "han-somin-quest-v13",
-        "han-somin-quest-v14",
-        "han-somin-quest-v15",
-        "han-somin-quest-v16",
-        "han-somin-quest-v17",
-        "han-somin-quest-v18",
-    ),
-    "park-sera": (
-        "park-sera-quest-v6",
-        "park-sera-quest-v7",
-        "park-sera-quest-v8",
-        "park-sera-quest-v9",
-        "park-sera-quest-v10",
-        "park-sera-quest-v11",
-        "park-sera-quest-v12",
-        "park-sera-quest-v13",
-        "park-sera-quest-v14",
-        "park-sera-quest-v15",
-        "park-sera-quest-v16",
-        "park-sera-quest-v17",
-        "park-sera-quest-v18",
-        "park-sera-quest-v19",
-        "park-sera-quest-v20",
-        "park-sera-quest-v21",
-    ),
-    "seo-jian": (
-        "seo-jian-quest-v6",
-        "seo-jian-quest-v7",
-        "seo-jian-quest-v8",
-        "seo-jian-quest-v9",
-        "seo-jian-quest-v10",
-        "seo-jian-quest-v11",
-        "seo-jian-quest-v12",
-        "seo-jian-quest-v13",
-        "seo-jian-quest-v14",
-        "seo-jian-quest-v15",
-        "seo-jian-quest-v16",
-        "seo-jian-quest-v17",
-        "seo-jian-quest-v18",
-    ),
-}
+# 레거시 릴리스 재현 시 레거시 이후에 발급된 중간 revision 도 전부 지운다 — 남겨 두면
+# uid-canonical bump 가 계산한 next_revision 과 파일 이름이 충돌한다. 목록은 pin 하지 않고
+# 디스크의 `<slug>-quest-vN` 중 레거시 번호보다 큰 것 전부로 계산한다.
 
 # 어떤 활성 번들도 아직 pin하지 않은, 저작만 해두는 새 번들 revision 이름.
 _UNUSED_BUNDLE_REVISION = next_revision(
@@ -193,8 +115,9 @@ def materialize_legacy_slug_release(tmp_path: Path) -> Path:
             }
         )
         (root / "quests" / f"{generated_revision}.json").unlink()
-        for superseded in LEGACY_SUPERSEDED_QUESTS.get(slug, ()):
-            (root / "quests" / f"{superseded}.json").unlink()
+        for superseded in quest_revisions_after(slug, legacy_revision):
+            if superseded != generated_revision:
+                (root / "quests" / f"{superseded}.json").unlink()
     manifest_path.write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
@@ -556,7 +479,10 @@ def test_opening_bump_reissues_the_chapter_chain_with_an_authored_opening(tmp_pa
     current = resolve_quest_chapter(
         _SOURCE, quest_for_character_uid(_SOURCE, ACTIVE_CHARACTER_UID), ACTIVE_CH1_UID
     )
-    opening = {"text": "다시 만나서 반가워요.", "audioRef": "chat/openings/ch1/r2.mp3"}
+    opening = {
+        "text": "다시 만나서 반가워요.",
+        "openingAssetId": "5c679de1-1360-433d-9f4d-6a0ca382df6b",
+    }
 
     plan = plan_bump(root, openings={ACTIVE_CH1: opening})
 
@@ -574,12 +500,32 @@ def test_opening_bump_reissues_the_chapter_chain_with_an_authored_opening(tmp_pa
     )
     assert reissued.definition.opening is not None
     assert reissued.definition.opening.text == opening["text"]
-    assert reissued.definition.opening.audio_ref == opening["audioRef"]
+    assert reissued.definition.opening.opening_asset_id == opening["openingAssetId"]
 
 
 def test_opening_bump_rejects_a_malformed_opening_or_unknown_chapter(tmp_path: Path) -> None:
     root = _copy_data(tmp_path)
-    with pytest.raises(ContentBumpError, match="exactly text and audioRef"):
+    with pytest.raises(ContentBumpError, match="exactly text and openingAssetId"):
         plan_bump(root, openings={ACTIVE_CH1: {"text": "x"}})
     with pytest.raises(ContentBumpError, match="not bound by any active quest"):
-        plan_bump(root, openings={"NO_SUCH_CHAPTER": {"text": "x", "audioRef": None}})
+        plan_bump(root, openings={"NO_SUCH_CHAPTER": {"text": "x", "openingAssetId": None}})
+
+
+@pytest.mark.parametrize(
+    "opening_asset_id",
+    [
+        # 옛 배치의 객체 키 — 파서는 읽지만 저작은 막는다
+        "api-svc/characters/2/openings/stage-1.mp3",
+        "chat/openings/ch1/r2.mp3",
+        "3DA9908E-7876-4FCA-A515-DAFD50A459AF",
+        "https://cdn.example.test/x.mp3",
+        42,
+    ],
+)
+def test_opening_bump_accepts_only_voice_svc_opening_asset_uuids(
+    tmp_path: Path, opening_asset_id
+) -> None:
+    """새 첫 마디의 음성 참조는 voice-svc 오프닝 자산 UUID 뿐이다 — 여기가 유일한 저작 입구다."""
+    root = _copy_data(tmp_path)
+    with pytest.raises(ContentBumpError, match="voice-svc opening asset UUID"):
+        plan_bump(root, openings={ACTIVE_CH1: {"text": "x", "openingAssetId": opening_asset_id}})

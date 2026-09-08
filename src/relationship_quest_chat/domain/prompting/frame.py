@@ -54,7 +54,7 @@ _WRITER_OPTIONAL_V2 = frozenset(
 _CURRENT_HISTORY_STATUS_KEYS = frozenset({"EMPTY", "PRESENT"})
 _ACCEPTANCE_FIELDS = frozenset({"author", "service", "output"})
 _CONTEXT_FIELDS = frozenset({"pastToCurrentRules"})
-_CONTEXT_OPTIONAL = frozenset({"characterContext"})
+_CONTEXT_OPTIONAL = frozenset({"archivedDialogueReference", "characterContext"})
 _CHARACTER_CONTEXT_FIELDS = frozenset(
     {
         "personaHeader",
@@ -185,6 +185,10 @@ PLACEHOLDERS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
     "userFinalMessage.actionInstructions.USER_CONFESS": (
         frozenset({"character_display_name"}),
         frozenset({"character_display_name"}),
+    ),
+    "context.archivedDialogueReference": (
+        frozenset({"archive_json"}),
+        frozenset({"archive_json"}),
     ),
     "context.characterContext.personaHeader": (
         frozenset({"display_name"}),
@@ -388,6 +392,7 @@ DEFAULT_CHARACTER_CONTEXT_FRAME = CharacterContextFrame(
 class ContextFrame:
     past_to_current_rules: str
     character_context: CharacterContextFrame = DEFAULT_CHARACTER_CONTEXT_FRAME
+    archived_dialogue_reference: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -555,6 +560,15 @@ def parse_prompt_frame(key: str, payload: dict[str, Any], digest: str) -> Prompt
                 _parse_character_context(context["characterContext"])
                 if "characterContext" in context
                 else DEFAULT_CHARACTER_CONTEXT_FRAME
+            ),
+            archived_dialogue_reference=(
+                field(
+                    context,
+                    "archivedDialogueReference",
+                    "context.archivedDialogueReference",
+                )
+                if "archivedDialogueReference" in context
+                else None
             ),
         ),
         assessment=AssessmentFrame(

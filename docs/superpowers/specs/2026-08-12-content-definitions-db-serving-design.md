@@ -1,5 +1,6 @@
 # 콘텐츠 정의 DB 서빙 설계 — 캐릭터·챕터 연결의 모듈화
 
+- 대체됨(2026-09-07 인덱스 감사): → `2026-08-13-content-schema-v2-design.md` → `2026-09-01-aggregate-content-storage-cutover-design.md` — `content_definitions` 저장 모델 제거, publish/verify 발행 규율만 승계. 본문은 역사 기록으로 불변. 인덱스는 `README.md`.
 - 개정: 2026-08-19 `prompt_frame` kind 추가 —
   `docs/superpowers/specs/2026-08-19-prompt-code-separation-design.md`
 - 작성일: 2026-08-12

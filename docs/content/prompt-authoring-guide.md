@@ -1,33 +1,38 @@
 # 프롬프트 저작 가이드 (외부 협업자용)
 
-- 작성일: 2026-08-19 · 근거: `docs/superpowers/specs/2026-08-19-prompt-code-separation-design.md`
-- 대상: 코드를 고치지 않고 `data/` JSON revision과 PR만으로 서빙 프롬프트를 바꾸는 협업자.
+- 최초 작성일은 2026-08-19이며, RP 저작·검증 기준을 2026-09-07에 갱신했다.
+- 이 가이드는 JSON revision으로 프롬프트를 저작하는 협업자를 대상으로 한다. `data/` 파일은 구조와
+  과거 실험의 참고 자료이며, 신규 저작의 정본과 운영 발행은 backoffice workspace가 소유한다.
 
-> 캐릭터 정보의 계층·Relationship Delta·Writer 섹션 소유권과 평가 기준은
-> [연구 근거 기반 Persona/Writer 내부 권고 표준 v1](../character-authoring/research-grounded-persona-writer-standard-v1.md)을 참고한다.
-> 이 가이드의 revision·publish·배포 절차와 충돌하면 이 가이드와 코드 정본이 우선한다.
+먼저 [캐릭터 RP 프롬프트 저작 실무](../character-authoring/roleplay-prompt-authoring-practice.md)를 읽고
+[생성 계약 카드](../character-authoring/r5-templates/generation-contract-card-template.md)를 작성한다.
+연구와 제품 판단의 구분은 [내부 권고 표준](../character-authoring/research-grounded-persona-writer-standard-v1.md),
+서비스 발행·활성화 절차는 [온보딩 런북](../runbooks/agent-character-onboarding.md)을 따른다.
+스키마와 실제 실행 계약은 코드가 정본이다.
 
 ## 1. 무엇이 어디에 있나
 
 | 바꾸고 싶은 것 | 파일 | kind |
 |---|---|---|
-| 작가 프레임("played by you")·구어체 규범·loop rules·boundary·priority·output contract·repair·최종 행동 대필(ghostwriter)·**공유 reason code 설명**(`assessment.reasonSemantics`) | `data/prompt_frames/split-frame-*.json` | `prompt_frame` (활성 챕터 공용, pointer 없음) |
+| 캐릭터 역할·구어체 규범·loop rules·boundary·priority·output contract·repair·최종 행동 대필(ghostwriter)·공유 reason code 설명(`assessment.reasonSemantics`) | `data/prompt_frames/split-frame-*.json` | `prompt_frame` (여러 챕터가 참조하며 자체 pointer는 없음) |
 | 챕터별 dialogue/assessment/final 계약, final 응답 문맥, beat 지시 | `data/split_prompt_bundles/*.json` | `split_prompt_bundle` (v2, `frameRevision`으로 frame 참조) |
-| 캐릭터 정본 | `data/personas/*-r5.json` | `persona` |
+| 캐릭터 정본·개인어·상황별 반응의 인과 | `data/personas/*.json` | `persona` |
 | 챕터별 관계 프로필(말투·개방 상한) | `data/relationship_profiles/*.json` | `relationship_profile` |
 | 장면 사실·작품 후보 | `data/chapters/*.json` | `chapter_asset` |
 | 소개팅/우연 문맥 문장, 게이트, 표시 메타 | `data/chapter_definitions/*.json` | `chapter_definition` |
 
 코드에 남는 것(고치려면 개발자):
 
-- 섹션 라벨과 메시지 순서(`[FIXED_PERSONA_R5]`, `[PAST_CHAPTER_START/END]`, `[CURRENT_BEAT / WRITE_CURRENT_TURN]` 등 — 가변 내용을 감싸는 헤더 자체).
+- 메시지 조립 순서와 실제 이력의 주입 방식은 코드가 소유한다. 섹션 라벨 일부는 frame의 template이
+  소유하므로 코드와 현재 frame을 함께 확인한다.
 - `[REASON_AXIS_MATRIX]`의 행(엔진 규칙표 `RelationshipRuleSet`에서 파생 — validator와 같은 표를 보여주는 것이 목적이라 코드가 정본이다). 이 행렬이 축·최대 크기의 **유일한** 목록이다 — 번들이나 frame에 같은 표를 문장으로 다시 적지 않는다.
-- 응답 JSON 스키마(`domain/chapter_output_contracts.py`).
+- 출력 검증과 내부 structured response 스키마는 코드가 소유한다. 과거 문장 선택 실험의 `sentence_ids`는 내부
+  응답이며 사용자에게 전달하는 일반 대화는 텍스트다.
 - 아래 §4의 가드·라우터 어휘(대사를 막거나 최종 제안을 라우팅하는 정규식).
 
-`prompt_frame`은 활성 챕터가 공유하는 단일 파일이다 — frame의 한 문장을 고치면 그 문장을 쓰는
-모든 챕터가 함께 바뀐다(§2의 `bump --frame`이 영향받는 번들을 전부 재발급한다). 번들은
-챕터별 계약(what)만 갖고, 문체·구조(how)는 frame이 갖는다.
+frame은 공유 가능한 immutable revision이다. 새 frame을 참조하도록 번들과 연결 자산을 재발급해야
+해당 후보에 반영된다. 발행된 frame 파일을 덮어쓰거나 기존 run의 고정 revision이 자동으로 바뀐다고
+가정하지 않는다. 번들은 장면별 계약, frame은 공통 역할·실행 규범을 소유한다.
 
 assessor 프롬프트의 세 조각은 이렇게 나뉜다:
 
@@ -41,28 +46,32 @@ assessor 프롬프트의 세 조각은 이렇게 나뉜다:
 
 ## 2. 절차
 
-1. 기존 파일을 **복사**해 새 revision 파일을 만든다(`-v4` → `-v5`). 기존 파일은 절대 고치지
-   않는다 — 이미 발행된 revision의 내용을 고치면 `publish`가 전체 중단한다.
-2. 새 저작은 backoffice의 Draft 생성→validate→submit→approve→promotion 경로로 반입한다.
-   `character-quest-v4` 초안·스키마는 미완성 상태를 표현하기 위해 trailing `FREE_CHAT`이 없는
-   편성을 일시적으로 표현할 수 있다. 다만 활성화할 때는 앞의 세 항목이 진행 `CHAPTER`이어야
-   하고, 그 뒤에 1개 이상의 `FREE_CHAT`이 4번부터 중간 누락 없이 연속해야 한다.
-   모든 FREE_CHAT은 api-svc의 1급 `character_chapter` 원장 행으로 저장된다.
-3. 로컬 검토에서는 `pack-validate`와 `scripts/gate_serving.sh`를 돌린다. 스냅샷 테스트(`tests/test_served_wire_snapshot.py`)가
-   실패하면 wire가 실제로 바뀌었다는 뜻이다(의도한 변경이면 정상) — `uv run python
-   scripts/freeze_served_wire.py`로 `tests/fixtures/prompt_hashes/served-wire.json`을
-   재생성하고 게이트를 다시 돌린다.
-4. PR에는 새 immutable revision과 의도한 active pointer·served-wire fixture 변경만 넣는다.
-5. 이번 구조 전환은 hard cutoff다. 콘텐츠 DB를 새 스키마와 현재 ACTIVE release로 다시 만들며,
-   v1 fallback이나 구 run 재개 호환을 chat-svc에 추가하지 않는다. 과거 재현·감사는 admin이
-   보관한 승인 아티팩트와 release 기록에서 담당한다.
+1. 기존 저작물을 참고해 backoffice workspace의 문서를 수정하고 새 immutable revision을 만든다.
+   이미 발행된 revision은 덮어쓰지 않는다. Git 파일 복사는 과거 fixture를 재현할 때만 사용한다.
+2. 새 저작은 backoffice workspace→immutable revision→Draft→validate→submit→독립 review→promotion
+   경로로 반입한다. 실제 api-svc UID 원장의 연속 편성과 stage/predecessor 계약을 따르며, 기본 템플릿의
+   3+1 구성을 고정 개수 제약으로 적용하지 않는다. 모든 FREE_CHAT은 api-svc의 1급
+   `character_chapter` 원장 행으로 저장되며 FREE_CHAT-only 편성도 허용된다.
+3. backoffice validation으로 저작 closure를 검증하고, 로컬 compiler 검토에는 `scripts/gate_serving.sh`를
+   돌린다. Git fixture의 `pack-validate`는 운영 promotion을 대신하지 않는다. served-wire 스냅샷이 달라지면
+   먼저 의도한 차이인지 검토한다. 필요할 때만 `uv run python scripts/freeze_served_wire.py`로
+   `tests/fixtures/prompt_hashes/served-wire.json`을 재생성하고 게이트를 다시 돌린다.
+4. 같은 모델·입력 조건으로 기준안과 후보를 비교하고, 실제 최종 발화를 이어받는 progression 여정과
+   모든 FREE_CHAT 배경을 검사한다. FREE_CHAT-only 편성에는 허구의 progression을 만들지 않는다.
+   정적 검증만으로 역할 유지와 자연스러움을 입증할 수 없다.
+5. Draft에는 실제 authoring revision과 변경 근거를 연결하고, 검증 evidence에 실패·재검사 기록을 남긴다.
+   compiler나 fixture 변경이 별도로 필요할 때만 해당 코드 PR에 참조·fixture·검증 기록을 포함한다.
+   새 실행 옵션을 쓰면 이를 지원하는 코드 배포도 명시한다.
+6. 승인된 대상 환경에 발행한 뒤 새 run이 검증한 릴리스를 선택하는지 확인한다. 일반적인 프롬프트 개선을
+   이유로 콘텐츠 DB나 대화 데이터를 초기화하지 않는다. 기존 run의 고정 revision은 유지한다.
 
-## 3. PR 규칙
+## 3. Revision과 코드 PR 규칙
 
 - 이미 발행된 revision은 고치지 않는다. 변경은 새 persona/profile/bundle/definition/quest revision으로 만든다.
-- 번들의 `promptVersion` 문자열은 본문이 바뀌면 함께 올린다(한 이름 = 한 wire). 누가 올리는지는
-  경로마다 다르다 — `bump --frame`은 frame 변경이 세 역할(dialogue/assessment/finalDialogue)
-  wire를 모두 바꾸므로 CLI가 세 `promptVersion`을 자동으로 다음 revision으로 민다
+- 번들의 `promptVersion` 문자열은 본문이 바뀌면 함께 올린다(한 이름 = 한 wire). 신규 저작은 workspace와
+  immutable revision의 참조를 함께 검증한다. 아래 `bump` 설명은 Git fixture를 재현하는 경로에 한정한다.
+  `bump --frame`은 기본적으로 세 역할(dialogue/assessment/finalDialogue)의
+  `promptVersion`을 자동으로 다음 revision으로 민다
   (assessor의 `[TURN_ASSESSOR: ...]` 헤더도 같이 갱신). frame 변경이 그 챕터 wire에 영향이
   없다고 **입증 가능**할 때만 `--keep-prompt-versions`로 이를 끈다. `bump --bundle`은 저작자가
   이미 만든 번들을 그대로 연결하므로 이 자동 갱신을 하지 않는다 — 저작자가 직접 올린다.
@@ -72,32 +81,38 @@ assessor 프롬프트의 세 조각은 이렇게 나뉜다:
   검사하지 않는다. 코드 설명이 필요하면 frame의 `assessment.reasonSemantics`에 쓴다.
 - Langfuse UI에서 프롬프트를 고쳐도 서빙에는 반영되지 않는다 — mirror는 repo → Langfuse
   단방향이고 평가 전용이다.
-- 문구 변경은 wire 변경이므로 Golden smoke(개발자 실행)를 동반한다. 가드가 새 문체를
-  막는지는 게이트가 아니라 live에서만 드러난다.
+- actor wire와 전체 생성 경로의 변경을 구분한다. 과거 `writer.speechEdit` 실험은 actor 요청을 그대로
+  두면서 최종 발화를 바꿨다. 현재 실행 여부는 코드·실제 요청으로 확인하며 필드만 보고 활성화됐다고
+  판단하지 않는다. 후처리가 실제로 있다면 그 요청·검증·최종문까지 기록한다.
+- 실제 provider 검사에서 가드가 새 문체를 막거나 의미를 바꾸는지 확인한다. 형식 통과율과 개인어·구어성은
+  별도로 보고한다. 검토한 사례 수, 오류, 미실행, 재검사 범위를 숨기지 않는다.
 
 ## 4. 대사를 막거나 라우팅하는 어휘 (코드)
 
 | 어디 | 무엇 | 역할 |
 |---|---|---|
-| `domain/chapter_output_contracts.py:171-179` (`_FUTURE`/`_TOGETHER`/`_DATE_ACTIVITY`/`_INVITATION`) | 미래·동반·활동·초대 토큰 → 캐릭터 선제 제안 차단(ch1), ch2+는 `future_signal_required`로 미래 신호 조건부 | dialogue guard/repair |
-| `domain/chapter_output_contracts.py:180-196` (`_ACCEPTANCE`/`_DEFER`/`_DECLINE`/`_STRONG_DECLINE`) | 수락/보류/거절 토큰 → final act와 대사 모순 검사 | final guard |
-| `domain/chapter_output_contracts.py:197` (`_SHOW_BEGINS_EXPRESSION`) | 시작 표현 → `SHOW_BEGINS` beat guard | ch2 dialogue |
-| `domain/turn_proposal_validation.py:170-186` (`_INTERNAL_LEAKAGE`/`_SCENE_ESCAPE`/`_CASUAL_KOREAN_ENDING`) | 내부 수치·규칙 누설, 장면 이탈, 반말 어미(43개) | 모든 대사 |
+| `domain/chapter_output_contracts.py` | 제안·수락·보류·거절·beat 관련 표현과 각 출력 계약 | 해당 계약의 dialogue/final guard |
+| `domain/turn_proposal_validation.py` | 내부 수치·규칙 누설, 장면 이탈, 말높임 관련 표현 | 대사 검증 |
+| `domain/prompting/spoken_dialogue.py`, `application/spoken_dialogue.py` | 과거 문장 선택 실험의 필수 문장·순서·길이 검증과 재현 helper | 현재 serving의 호출 여부는 별도 확인 |
 | `domain/chapter/proposal_router.py` | 챕터 1 최종 제안(뮤지컬 애프터) 라우팅 regex | 라우터 |
 | `domain/chapter/mutual_interest_router.py` | 챕터 2 상호 호감 확인 라우팅 regex | 라우터 |
 | `domain/chapter/confess_router.py` | 챕터 3 고백 라우팅 regex | 라우터 |
 
-"프롬프트로 대사 스타일을 바꾸면 이 표를 먼저 본다" — 새 어투가 위 정규식이 기대하는 토큰과
-어긋나면 writer는 스키마상 유효한 JSON을 내도 guard가 repair를 걸거나 reject한다. 이 표의
-정규식 자체를 넓히거나 좁히는 것은 코드 변경이며, 회귀 fixture(Golden)를 동반해야 한다.
+표의 경로는 `src/relationship_quest_chat/` 기준이다. 새 어투가 출력 계약과 어긋나면 수정 요청이나
+거부가 발생할 수 있다. 정규식·문장 선택 검증의 변경은 코드 변경이며 해당 실패를 재현하는 검증이 필요하다.
+코드에 남아 있는 final 관련 구성과 실제 호출 경로를 구분한다. 현행 `/finalize`는 정산만 수행한다.
 
-## 5. 박세라 r5 방식의 완료 기준
+## 5. RP 저작 완료 기준
 
 1. persona 첫 self-story가 주고 싶은 것, 거절 해석, 반복 방어, 전환 감정을 하나의 핵심 긴장으로 잇는다.
-2. 모든 loop가 trigger가 아닌 명시적 경계를 적고 appraisal·approach·defense·flip을 감정 규칙으로 쓴다.
-3. persona는 개인어만 소유하고 profile이 청자 대우법을 소유한다.
+2. 각 loop의 trigger와 발동하지 않을 조건을 구분하고, appraisal·approach·defense·flip을 관찰 가능한 선택에 연결한다.
+3. 말투 중 개인어는 persona, 청자 대우법과 전환 조건은 profile이 소유한다. 존댓말을 복종으로 해석하지 않는다.
 4. profile의 첫 entry posture는 chapter asset의 현재 장면 사실에서 나온 상태값이다.
-5. disclosure ceiling은 공개 시점·순서·공개 직후의 aftercare를 함께 규정한다.
-6. 메인 dialogue는 1~4문장, 120~250자 목표, 400자 절대 상한과 한 번에 하나의 주 반응을 요구한다.
+5. disclosure ceiling은 공개 시점·순서·필요한 후속 행동을 규정한다. 매 턴 공개·수습·새 질문을 모두 요구하지 않는다.
+6. 일반 발화는 대개 1~2문장, 설명이 필요하면 3문장, 꼭 필요한 경우에도 4문장·400자 이하다. 글자 수 하한과 매 턴 구체적 사실·질문 할당을 두지 않는다.
 7. assessor bundle은 `[REASON_CODE_SPLIT]`에 장면별 긍정/부정 쌍을 적고 공통 정의보다 우선한다고 선언한다.
-8. 정적 검증 뒤 실제 provider에서 캐릭터별 메인 여정을 두 번 연속 통과한다. FREE_CHAT이 있으면 모든 배경을 검증한다.
+8. 정적 검증 뒤 실제 provider에서 progression이 있는 캐릭터의 전체 여정을 두 번 연속 통과한다. FREE_CHAT은 모든 배경을 검증하며, FREE_CHAT-only 편성에는 progression을 요구하지 않는다.
+9. 이력 0에서도 장면과 역할을 유지하고, 고정 오프닝의 이름·장소·대우법이 현재 자산과 일치한다.
+10. 모욕·일상 불평·정당한 항의에 다르게 반응하며, 비노골적 로맨스와 경계 표현에서도 개인어를 유지한다.
+11. 원문과 최종문을 직접 읽어 자연스러움과 의미 보존을 평가한다. 문장 수 감소나 챕터 PASS를 사람의 선호로 표현하지 않는다.
+12. 대사 예시·가짜 수락 턴·용어 압축을 기본 해법으로 추가하지 않는다. 필요하면 실제 native request와 고정 대조군으로 검증한다.

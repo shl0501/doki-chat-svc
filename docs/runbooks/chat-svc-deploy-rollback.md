@@ -2,8 +2,23 @@
 
 Priority: **P0 release blocker**. 이 절차와 DB 복구 절차를 검증하지 않은 image는 운영에 배포하지 않는다.
 
-여섯 프로세스 역할(public API의 inline generation, private Admin API, assessment worker,
-migrate, Admin grant, content)은 항상 같은 image digest를 쓴다.
+세 프로세스 역할/잡(public API의 inline generation, assessment worker,
+migrate)은 항상 같은 image digest를 쓴다. Admin authoring은
+backoffice의 별도 deployment와 credential boundary다.
+
+이 통합의 최종 owner head는 platform api-svc `058_file_store_service_prefix`와 chat-svc
+`0009_assessment_projection`이다. authoring workspace tables는 앞선 authoring migration에서
+추가됐으며 C2 head가 만든 것이 아니다. backoffice는 chat schema consumer/writer이지 migration
+owner가 아니다. 배포 직전에 각 live schema head와 authoring schema의 미배포 전제를 확인하고,
+다르면 중단한다.
+현재 baseline의 `0008_run_voice_id`에서 C2 `0009_assessment_projection`로 가는 schema 변경은
+additive in-place upgrade이며 기존 authoring/runtime 데이터를 보존한다. `0008_run_voice_id`는
+`voice_set`을 `voice_id`로 한 번에 바꾸므로 migrate와 serve 사이에 옛 태스크가 일시적으로
+5xx를 반환할 수 있다. 이 허용은 production 이전 dev 전환에만 적용한다. reset 절은 baseline
+이전 legacy migration DB 또는 명시된 canary 절차에만 적용한다.
+local gate는 live schema를 인증하지 않는다. 선행 platform `057_drop_stage_opening_columns`
+downgrade는 retired opening column을
+다시 만들지만 삭제된 값은 복구하지 못한다.
 
 ## 배포 전
 
@@ -15,7 +30,7 @@ migrate, Admin grant, content)은 항상 같은 image digest를 쓴다.
    이유로 통과 처리하거나 필터링·skip하지 않는다. 둘 중 하나라도 red면 배포하지 않는다.
 
    `scripts/gate_postgres.sh`는 `RQC_PG_TEST_ADMIN_URL`이 **필수**다. 게이트가 그 DSN으로
-   접속해 일회용 테스트 데이터베이스를 만들고 migrate/publish/verify와 `pg` 스위트를 돌린
+   접속해 일회용 테스트 데이터베이스를 만들고 migrate/repository fixture seed/verify와 `pg` 스위트를 돌린
    뒤 그 데이터베이스를 지운다. 값은 **일회용** 테스트 PostgreSQL의 admin DSN이어야 하며,
    대상은 별도 유지보수 DB(예 `postgres`)다. **운영 DSN을 쓰지 않는다** — canary나
    production DSN도 넣지 않는다. 게이트는 데이터베이스를 만들고 지운다.
@@ -27,9 +42,8 @@ migrate, Admin grant, content)은 항상 같은 image digest를 쓴다.
 2. `scripts/chat_restore_smoke.sh`의 source/restore run snapshot fingerprint 일치와 content `verify` PASS를
    배포 기록에 남긴다. 이것은 local custom-format restore 증거일 뿐 managed PITR 증거를
    대신하지 않는다.
-3. git SHA image를 push하고 immutable digest를 배포 기록에 남긴다. public API / private
-   Admin API / assessment-worker / migrate /
-   Admin grant / content job 모두 같은 digest다.
+3. git SHA image를 push하고 immutable digest를 배포 기록에 남긴다. public API /
+   assessment-worker / migrate 모두 같은 digest다.
 4. production beta 승인 전, 배포일 기준 **30일 이내**에 실제 managed PostgreSQL 분기 복구가
    성공한 `PASS` 증거를 [PITR 증거 템플릿](chat-svc-pitr-evidence.md)으로 확인하고 배포 기록에
    링크한다. migration 직전에는 provider recovery point 또는 custom-format backup을 만든다.
@@ -61,16 +75,16 @@ migrate, Admin grant, content)은 항상 같은 image digest를 쓴다.
    ```bash
    relationship-quest-assessment-worker --check
    ```
-9. runtime, migration, content, Admin credential이 서로 분리됐는지 확인한다. Admin
-   프로세스만 `RQC_ADMIN_DATABASE_URL`, `RQC_CONTENT_DATABASE_URL`,
-   `RQC_ADMIN_AUTH_TOKEN`을 받고 public API와 worker에는 주지 않는다. Admin token과
-   `RQC_INTERNAL_AUTH_TOKEN`은 둘 다 비공백이어야 하고 서로 달라야 한다.
-10. 현재/목표 Alembic revision, content release head, API / assessment replica와 DB pool 예산을
-   기록한다. Inline API는
+9. chat runtime과 migration credential이 분리됐는지 확인한다. backoffice의
+   `ADMIN_DATABASE_URL`, `CONTENT_DATABASE_URL`, `CONTENT_ENVIRONMENT`, `API_SVC_BASE_URL`,
+   `API_SVC_ADMIN_TOKEN`, `JWT_SECRET`은 별도 deployment에만 있고 public API와 worker에는 주지
+   않는다. 두 database URL은 `postgresql+asyncpg` driver를 사용한다.
+10. 현재/목표 Alembic revision, content release head, API / assessment replica와 DB pool
+   예산을 기록한다. Inline API는
    `RQC_INLINE_GENERATION_MAX_IN_FLIGHT`, `RQC_INLINE_GENERATION_MAX_WAITERS`,
    `RQC_INLINE_DB_MAX_CONCURRENCY`, `draftStreaming.listenerReady`,
    `draftStreaming.notificationQueueUsage`를 기록한다.
-   이 릴리스의 baseline은 `0001_initial_schema`, 목표 head는 `0006_drop_quest_playthroughs`다.
+   이 릴리스의 baseline은 `0001_initial_schema`, 목표 head는 `0009_assessment_projection`이다.
 
 ## Legacy turn-result delivery worker decommission
 
@@ -82,7 +96,7 @@ API 정산 작업자가 처리한다. 새 Chat 코드는 전달 큐를 등록하
 진행 중 요청의 terminal·정산 반영을 확인한 뒤 아래 순서를 진행한다. 새 API의 조회와
 정산 확인 경로를 검증한 후 요청을 재개한다.
 
-1. api-svc migration `060_chat_history_refs`를 먼저 적용한다. 기존 본문과 참조 없는 행은 유지한다.
+1. api-svc migration `061_chat_history_refs`를 먼저 적용한다. 기존 본문과 참조 없는 행은 유지한다.
 2. Chat의 `GET /v1/runs/{run_id}/generation?clientMessageId=...`을 제공한 뒤 참조를 지원하는
    API를 배포한다. 소유권 검증과 원본 시각·세그먼트 반환을 확인한다.
 3. 새 Chat image에는 전달 worker 명령이 없으므로 기존 전달 ECS service/task/process를
@@ -99,7 +113,7 @@ API 정산 작업자가 처리한다. 새 Chat 코드는 전달 큐를 등록하
 
 ### Reference data rollback
 
-참조나 본문 식별값이 저장된 이후에는 migration 060을 단순 downgrade하지 않는다.
+참조나 본문 식별값이 저장된 이후에는 migration 061을 단순 downgrade하지 않는다.
 이전 API는 NULL 본문과 참조를 해석하지 못하므로 검증된 원본 연결·본문 복원 계획 없이
 이전 API image로 되돌리지 않는다. 기존 전달 테이블을 보존했다는 사실만으로 새 대화 본문이
 API에 복원되는 것은 아니다. 원본 Chat DB와 생성 이벤트는 계속 보존한다.
@@ -114,20 +128,13 @@ chat-svc는 login session, 생년월일, invite 상태, rate-limit 상태를 저
 beta의 adults-only/invite/rate-limit enforcement와 그 증거는 Platform gateway 소유다. public
 client는 chat-svc hostname, internal token, `/internal/operations`에 접근할 수 없어야 한다.
 
-Track B Admin은 limited-beta runtime 선행 조건이 아니다. Track B가 별도로 승인될 때까지 content
-운영은 같은 image의 기존 authenticated CLI/runbook 경로만 쓴다.
-
-```bash
-relationship-quest-content publish
-relationship-quest-content verify
-```
-
-Track B 상태나 UI를 이유로 publish/verify를 복제하거나 Track A safety/runtime semantics를 바꾸지
-않는다.
+backoffice Admin은 limited-beta runtime 선행 조건이 아니다. authoring, review, evidence,
+promotion과 platform sync는 backoffice API/runbook만 사용한다. chat-svc에는 content mutation
+credential, Admin route 또는 production publisher job을 다시 추가하지 않는다.
 
 ## Aggregate baseline canary 리셋
 
-현재 direct cutover는 squashed baseline `0001_initial_schema`와 그 위 head `0006_drop_quest_playthroughs`만
+현재 direct cutover는 squashed baseline `0001_initial_schema`와 그 위 head `0009_assessment_projection`만
 지원한다. legacy migration DB를
 번호별로 이어 올리지 않는다. 승인된 canary에 한해 배포 **앞에** 한 번 리셋하고, 이미 현재
 baseline과 Aggregate invariants를 만족하는 DB면 이 절은 건너뛴다.
@@ -136,12 +143,12 @@ baseline과 Aggregate invariants를 만족하는 DB면 이 절은 건너뛴다.
    모두 정지**한다.
    대상 DB에 client session이 남아 있으면 리셋이 거부된다.
 2. 리셋을 실행할 **호스트 체크아웃이 배포 image와 정확히 같은 revision**인지 확인한다.
-   이 스크립트는 컨테이너가 아니라 호스트 트리에서 `alembic upgrade head`와
-   `relationship-quest-content publish && verify`를 돌리므로, 체크아웃이 앞서거나 뒤처지면
+   이 스크립트는 컨테이너가 아니라 호스트 트리에서 `alembic upgrade head`와 repository-only
+   fixture seed/verification을 돌리므로, 체크아웃이 앞서거나 뒤처지면
    canary DB에 배포 image와 **다른** 스키마 head나 다른 콘텐츠가 들어간다. 배포 기록의 image
    digest에 대응하는 git SHA를 확인하고 그 SHA를 체크아웃한다. 같은 SHA의 `data/` content
    tree를 그대로 쓰고(로컬 수정 없음, `git status` 클린), 목표 head가
-   `0006_drop_quest_playthroughs`(baseline `0001_initial_schema`)인지 확인한다. 불일치하면 리셋하지 않는다.
+   `0009_assessment_projection`(baseline `0001_initial_schema`)인지 확인한다. 불일치하면 리셋하지 않는다.
 3. 일곱 변수를 준다 — `RQC_DEPLOY_ENV=canary`(정확히 이 값),
    `RQC_CANARY_ADMIN_DATABASE_URL`(같은 서버의 별도 유지보수 DB),
    `RQC_DATABASE_URL`(runtime 역할), `RQC_MIGRATION_DATABASE_URL`(migration 역할),
@@ -161,8 +168,8 @@ baseline과 Aggregate invariants를 만족하는 DB면 이 절은 건너뛴다.
    ```
 
    drop → create → `alembic upgrade head` → **권한 부트스트랩** →
-   `relationship-quest-content publish` → `relationship-quest-content verify` 순으로
-   돌고, Alembic head가 `0006_drop_quest_playthroughs`(baseline `0001_initial_schema`)인지 검증한다. publisher/compiler가 immutable
+   repository-only fixture seed → `python -m scripts.db_ops.content_release verify` 순으로
+   돌고, Alembic head가 `0009_assessment_projection`(baseline `0001_initial_schema`)인지 검증한다. publisher/compiler가 immutable
    `character_versions`·`chapter_versions`·`generation_profile_versions`를 만들고, 현재 release의
    `release_characters`·`release_chapters` membership이 비어 있지 않으며
    `content_release_head`가 그 release를 가리켜야 한다. 모든 open run은 완전한
@@ -264,13 +271,9 @@ paid-environment 승인이 없으면 실행하지 않는다.
    uv run pytest -q
    ```
 
-2. Compile the reviewed native authoring manifest into immutable Aggregate versions and publish a new
-   release only to the isolated canary content database.
-
-   ```bash
-   RQC_CONTENT_DATABASE_URL="$RQC_CANARY_CONTENT_DATABASE_URL" \
-   uv run relationship-quest-content publish --data-dir data
-   ```
+2. In backoffice, promote the reviewed immutable authoring revision to the isolated canary
+   `CONTENT_ENVIRONMENT`. Record the returned release ID and manifest hash; do not use the retired
+   Git publisher command against a production or canary database.
 
 3. Run 30 paid provider turns against that isolated canary environment.
 
@@ -286,13 +289,9 @@ paid-environment 승인이 없으면 실행하지 않는다.
    실제 유료 provider 호출을 허용하는 명시 승인으로 취급하며, canary 환경이 아니면 CLI가
    즉시 거부한다.
 
-4. After the gate passes, compile and publish the same reviewed authoring input in production. The
-   resulting release membership must verify before `content_release_head` advances.
-
-   ```bash
-   uv run relationship-quest-content publish --data-dir data
-   uv run relationship-quest-content verify --data-dir data
-   ```
+4. After the gate passes, promote that approved revision through backoffice with the production
+   source-lineage and `expectedReleaseId` checks. The resulting release membership must verify before
+   `content_release_head` advances; activation remains a separate operator action.
 
 #### Gemini native dialogue rollback
 
@@ -327,30 +326,12 @@ jq -e '
 ' "$RQC_PRIOR_CONTENT_DATA_DIR/pointers/content-pointers-v1.json"
 ```
 
-If canary or production observation fails, stop new traffic as required by the surrounding
-rollback procedure, select the target content database explicitly, and publish and verify only
-that prior artifact:
-
-```bash
-export RQC_PRIOR_CONTENT_DATA_DIR=/srv/rqc/content-artifacts/gemini-native-dialogue-streaming-c5b3cab57450ee61b975c586919860e49bfb4ead/data
-test -f "$RQC_PRIOR_CONTENT_DATA_DIR/pointers/content-pointers-v1.json"
-test "$RQC_PRIOR_CONTENT_DATA_DIR" != "$PWD/data"
-jq -e '[.pointers[] | select(.kind == "quest")] | sort_by(.key) | map(.revision) == ["han-seoyun-quest-v9", "moon-haewon-quest-v2", "wang-dagyeong-quest-v10"]' \
-  "$RQC_PRIOR_CONTENT_DATA_DIR/pointers/content-pointers-v1.json"
-export RQC_ROLLBACK_CONTENT_DATABASE_URL="$RQC_PRODUCTION_CONTENT_DATABASE_URL"
-RQC_CONTENT_DATABASE_URL="$RQC_ROLLBACK_CONTENT_DATABASE_URL" \
-uv run relationship-quest-content publish --data-dir "$RQC_PRIOR_CONTENT_DATA_DIR"
-RQC_CONTENT_DATABASE_URL="$RQC_ROLLBACK_CONTENT_DATABASE_URL" \
-uv run relationship-quest-content verify --data-dir "$RQC_PRIOR_CONTENT_DATA_DIR"
-```
-
-The publisher/compiler turns the verified prior authoring artifact into immutable Aggregate versions,
-creates a new release membership, and advances the release head. New sessions snapshot that release;
-already-open runs keep their existing `runtime.run_content_snapshots`. Keep the native adapter code in
-the deployed image for those run snapshots. Do not run
-`relationship-quest-content publish --data-dir data` during rollback: that command republishes the
-current native authoring input. This rollback is a new forward Aggregate publication, not a database
-migration downgrade or draft replay.
+If canary or production observation fails, stop new traffic as required by the surrounding rollback
+procedure. Restore the prior approved workspace state, create a new immutable revision, repeat
+validation/evidence/review, and use backoffice promotion with the current `expectedReleaseId`. This
+creates a new forward release. New sessions snapshot it; already-open runs keep their existing
+`runtime.run_content_snapshots`. Never UPDATE `content_release_head`, mutate old Aggregate bytes, or
+run a retired Git publisher command against production.
 
 ### Draft streaming rollback 순서
 
@@ -377,45 +358,26 @@ chat-svc를 먼저 배포하고 api-server를 나중에 배포한다. api-server
 api-server를 먼저 되돌리고 그 다음 chat-svc다. 이 순서 자체는 DB migration을 요구하지
 않는다.
 
-1. singleton `chat-migrate` job으로 `alembic upgrade head`를 실행한다.
-2. migration 성공 뒤 같은 digest의 one-shot `chat-admin-grant`에서
-   `relationship-quest-admin-grant`를 실행한다. runtime/migration/content/Admin 네 DSN이 decoded
-   같은 host/port/database와 pairwise distinct role인지, migration caller가 실제 database
-   owner인지 확인한 뒤 `admin` schema/table/sequence/default privilege를 한 transaction으로
-   적용한다. alias/endpoint 검증 실패는 연결과 SQL 전에 끝나야 한다. bounded JSON
-   audit를 배포 기록에 남기고 non-zero이면 즉시 중단한다. 일반 순서는
-   **migration → grant → Admin**이다.
-3. immutable Character Pack archive host root와 container UID `10001`의 read 권한을 확인하고
-   `RQC_CONTENT_ARTIFACT_HOST_PATH`를 read-only mount로 준비한다. 변수는 비공백이어야 하며 경로가
-   실제 존재해야 한다. Compose bind의 `create_host_path: false`를 바꾸거나 빈 디렉터리를 대신
-   만들지 않는다.
-4. 같은 digest의 `chat-admin-api`를 private `platform-chat` network에 시작한다. host port와
-   Platform public proxy route를 만들지 않는다. 최초 빈 Admin DB에서만 bootstrap owner를
-   설정하고, 이후 제거한다. Admin은 health endpoint가 없으므로 private operator runner에서
-   인증된 `GET /admin/v1/drafts?limit=1`로 process/DB/auth 경계를 확인한다. 상세는
-   [private Admin content API guide](../deployment/chat-svc-admin-content-api.md)를 따른다.
-   Admin container는 `/tmp` 768 MiB/container 1 GiB다. 계산은
-   **256 + 192 + 128 + 192 = 768 MiB**이며 publication
-   `QueuePool(pool_size=1, max_overflow=0, timeout=30s)`이
-   **프로세스당 promotion session은 최대 1개**로 직렬화한다. Draft validation과 Promotion은
-   process-local `BoundedSemaphore(1)`을 validator context 전체에서 공유해 두 경로를 합친 동시
-   materialization도 프로세스당 1개다. Promotion은 publication session → materialization slot
-   순서만 사용하며 terminal replay는 둘 다 획득하지 않는다. replica/container마다 별도 slot과
-   768 MiB tmpfs가 필요하다.
-5. 같은 digest의 content job에서 `publish && verify`를 실행한다.
-6. `GENERATION_EXECUTION_MODE=inline`인 `/ready` 성공을 조건으로 chat-api를 점진 rollout한다.
-7. API가 안정된 뒤 **기존 assessment-worker**(`chat-worker`) 전부에 SIGTERM을 보내 새 claim을
+1. singleton `chat-migrate` job으로 `alembic upgrade head`를 실행해
+   `0009_assessment_projection`을 먼저 적용한다.
+2. backoffice release runbook에서 schema fence, old writer quiescence, writer-secret cutover와
+   promotion/reconcile 상태를 별도로 확인한다. chat deployment에는 Admin/content credential이나
+   mutation job을 넣지 않는다.
+3. `GENERATION_EXECUTION_MODE=inline`이고 assessed cursor 기준 backlog admission을 쓰는
+   chat-api를 `/ready` 성공을 조건으로 점진 rollout한다.
+4. API가 안정된 뒤 **기존 assessment-worker**(`chat-worker`) 전부에 SIGTERM을 보내 새 claim을
    멈추고, 현재 batch의 in-flight 작업을 끝낼 drain 시간(`stop_grace_period` 90s)을 준다.
    모든 기존 worker가 drain을 마치고 종료했으며 남은 기존 replica/process가 0인지 확인한 뒤에만
-   새 digest의 assessment-worker를 시작한다. 이 전환은 겹치는 rolling update로 하지 않는다.
+   새 digest의 assessment-worker를 시작한다. 새 worker는 inference 슬롯과 독립된 durable
+   projector를 함께 실행한다. 이 전환은 겹치는 rolling update로 하지 않는다.
    **구/신 assessment-worker 혼합 버전은 fencing되지 않으며**, 하나라도 기존 worker가 남아 있으면
    새 assessment-worker를 시작하지 않는다.
-8. catalog, journey, session idempotency, 기존 open run restore를 smoke한다. provider 실호출 smoke는
+5. catalog, journey, session idempotency, 기존 open run restore를 smoke한다. provider 실호출 smoke는
    별도 승인된 canary에서만 한다.
    챕터당 일반 턴 예산이 10이고, 예산을 다 쓴 run이 스스로 정산하지 않고 `RESOLVING`으로
    남아 `/finalize`를 기다리는지도 함께 확인한다. `/finalize`는 정산만 반환한다 — 종단
    대사가 없으므로 그 호출에서 provider call과 TTS 발송은 0이어야 한다.
-9. 5xx, readiness, DB pool, pending/failed assessment, inline generation,
+6. 5xx, readiness, DB pool, pending/failed assessment, inline generation,
     provider 429를 관찰하고 배포를 종료한다.
 
 ## 정확한 rollout 중단 기준
@@ -434,7 +396,7 @@ api-server를 먼저 되돌리고 그 다음 chat-svc다. 이 순서 자체는 D
   아니다. bounded repair attempt는 별도 operation으로 세지 않는다.
 - terminal-failed job이 새로 1건 발생: warning
 - 15분 동안 output safety block 3건 또는 output의 2% 초과: human review와 rollout 확대 중단
-- migration/Admin grant/content job non-zero 또는 기존 run snapshot Aggregate resolve 실패: 즉시 rollout 중단
+- migration job non-zero 또는 기존 run snapshot Aggregate resolve 실패: 즉시 rollout 중단
 
 실패 job을 무한 재시작하지 않는다. 원인과 DB 상태를 확인한 뒤 동일 digest/job을 명시적으로 다시
 실행한다. publish는 멱등이지만 immutable revision 충돌은 데이터 손상 신호이므로 우회하지 않는다.
@@ -453,6 +415,11 @@ api-server를 먼저 되돌리고 그 다음 chat-svc다. 이 순서 자체는 D
    별도 migration 계획으로 drop한다.
 
 ## 애플리케이션 rollback
+
+C2 적용 뒤 `runtime.assessment_results`에 아직 canonical 반영되지 않은 행이 있으면 구형
+inference-only assessment worker만으로 되돌리지 않는다. assessed cursor 기준 backlog를 읽는
+호환 API와 새 projector를 유지해 `assessment_projection_jobs`의 dirty work를 끝낸 뒤 rollback
+범위를 결정한다. schema downgrade로 raw result나 projection job을 지우지 않는다.
 
 ### Legacy generation-worker rollback compatibility
 
@@ -490,8 +457,8 @@ traffic이 멈춘 상태에서 다음 순서를 지킨다.
    digest의 assessment-worker를 시작해 health와 replica 수를 확인한 뒤, 목표 digest의
    generation-worker를 시작해 `relationship-quest-generation-worker --check`, heartbeat, replica
    수를 확인한다. worker transition은 반드시 drain/zero와 generation fence 뒤에 일어난다.
-4. public API / private Admin API / assessment-worker / migrate / Admin grant / content job 여섯
-   역할이 같은 검증된 safety-capable digest이고,
+4. public API / assessment-worker / migrate 세 역할/잡이 같은
+   검증된 safety-capable digest이고,
    구 digest worker가 0이며, operations snapshot에 새 failed job이 없음을 확인한 뒤에만 traffic을
    재개한다.
 
@@ -511,7 +478,7 @@ immutable Character/Chapter/Generation Profile version을 membership으로 묶�
 기존 run은 `runtime.run_content_snapshots`를 계속 쓴다. stale-head conflict나 ambiguous `PENDING` 재시도 절차는
 [private Admin content API guide](../deployment/chat-svc-admin-content-api.md)를 따른다.
 
-현재 schema 복구는 baseline `0001_initial_schema`/head `0006_drop_quest_playthroughs`와 호환되는 recovery
+현재 schema 복구는 baseline `0001_initial_schema`/head `0009_assessment_projection`과 호환되는 recovery
 point만 대상으로 한다. legacy
 번호별 migration backup을 current image에 붙이거나 revision row를 바꾸지 않는다. migration
 downgrade는 이 경로에서도 rollback 수단이 아니다.

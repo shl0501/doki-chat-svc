@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 from pathlib import Path
 from uuid import UUID
@@ -99,17 +100,12 @@ def _ch2_archive() -> ChapterDialogueArchive:
     return _archive(ACTIVE_CH2_UID, Stage.FLIRTING, "ch2")
 
 
-def _expected_prior_archive_messages() -> tuple[ChatMessage, ...]:
-    return (
-        ChatMessage(ChatRole.SYSTEM, f"PAST_CHAPTER_START: {ACTIVE_CH1_UID}"),
-        ChatMessage(ChatRole.USER, "과거 사용자 ch1"),
-        ChatMessage(ChatRole.ASSISTANT, "과거 서윤 ch1"),
-        ChatMessage(ChatRole.SYSTEM, f"PAST_CHAPTER_END: {ACTIVE_CH1_UID}"),
-        ChatMessage(ChatRole.SYSTEM, f"PAST_CHAPTER_START: {ACTIVE_CH2_UID}"),
-        ChatMessage(ChatRole.USER, "과거 사용자 ch2"),
-        ChatMessage(ChatRole.ASSISTANT, "과거 서윤 ch2"),
-        ChatMessage(ChatRole.SYSTEM, f"PAST_CHAPTER_END: {ACTIVE_CH2_UID}"),
-    )
+def _archive_reference_payload(message: ChatMessage) -> dict[str, object]:
+    assert message.role is ChatRole.USER
+    assert message.content.startswith("[ARCHIVED_DIALOGUE_REFERENCE]\n")
+    start = message.content.index("{")
+    end = message.content.rindex("}") + 1
+    return json.loads(message.content[start:end])
 
 
 def _dialogue_input(
@@ -313,7 +309,7 @@ def test_r5_renders_only_enabled_loops_and_one_current_speech_level() -> None:
     assert "FLIRTING" not in current_context
 
 
-def test_r5_ch1_has_no_past_block_and_ch2_preserves_raw_roles_after_persona() -> None:
+def test_r5_ch1_has_no_past_block_and_ch2_separates_archive_from_current_history() -> None:
     ch1_contract = _CH1_CONTENT.contract
     ch1 = _compiler(_CH1_CONTENT).compile_dialogue(
         persona=_r5(),
@@ -345,16 +341,13 @@ def test_r5_ch1_has_no_past_block_and_ch2_preserves_raw_roles_after_persona() ->
     assert tuple(message.role for message in ch2.messages) == (
         ChatRole.SYSTEM,
         ChatRole.USER,
-        ChatRole.ASSISTANT,
         ChatRole.USER,
         ChatRole.ASSISTANT,
         ChatRole.USER,
     )
-    contents = [message.content for message in ch2.messages]
-    assert contents[1].startswith(f"[ARCHIVED_DIALOGUE_START: {ACTIVE_CH1_UID}]\n")
-    assert contents[2].endswith("\n[ARCHIVED_DIALOGUE_END]")
-    assert contents[3].startswith("[CURRENT_DIALOGUE_HISTORY_START]\n")
-    assert contents[4].endswith("\n[CURRENT_DIALOGUE_HISTORY_END]")
+    assert _archive_reference_payload(ch2.messages[1]) == _ch1_archive().as_dict()
+    assert ch2.messages[2].content.startswith("[CURRENT_DIALOGUE_HISTORY_START]\n")
+    assert ch2.messages[3].content.endswith("\n[CURRENT_DIALOGUE_HISTORY_END]")
 
 
 def test_assembled_prompt_omits_persona_and_profile_revisions() -> None:
@@ -410,18 +403,18 @@ def test_r5_ch3_orders_ch1_then_ch2_and_rejects_missing_or_reordered_archives() 
     assert tuple(message.role for message in compiled.messages) == (
         ChatRole.SYSTEM,
         ChatRole.USER,
-        ChatRole.ASSISTANT,
         ChatRole.USER,
-        ChatRole.ASSISTANT,
         ChatRole.USER,
         ChatRole.ASSISTANT,
         ChatRole.USER,
     )
-    assert compiled.messages[1].content.startswith(f"[ARCHIVED_DIALOGUE_START: {ACTIVE_CH1_UID}]\n")
-    assert compiled.messages[3].content.startswith(f"[ARCHIVED_DIALOGUE_START: {ACTIVE_CH2_UID}]\n")
-    assert compiled.messages[5].content.startswith("[CURRENT_DIALOGUE_HISTORY_START]\n")
-    assert compiled.messages[6].content.endswith("[CURRENT_DIALOGUE_HISTORY_END]")
-    assert compiled.messages[7] == ChatMessage(ChatRole.USER, "현재 사용자 발화")
+    assert tuple(_archive_reference_payload(message) for message in compiled.messages[1:3]) == (
+        _ch1_archive().as_dict(),
+        _ch2_archive().as_dict(),
+    )
+    assert compiled.messages[3].content.startswith("[CURRENT_DIALOGUE_HISTORY_START]\n")
+    assert compiled.messages[4].content.endswith("[CURRENT_DIALOGUE_HISTORY_END]")
+    assert compiled.messages[5] == ChatMessage(ChatRole.USER, "현재 사용자 발화")
 
     for invalid in ((), (_ch2_archive(), _ch1_archive()), (_ch1_archive(), _ch1_archive())):
         with pytest.raises(ValueError, match="archive"):
@@ -436,7 +429,7 @@ def test_r5_ch3_orders_ch1_then_ch2_and_rejects_missing_or_reordered_archives() 
             )
 
 
-def test_r5_assessor_and_final_preserve_ch3_raw_prior_role_order() -> None:
+def test_r5_assessor_and_final_preserve_ch3_archive_document_order() -> None:
     contract = _CH3_CONTENT.contract
     history = (
         ChatMessage(ChatRole.USER, "현재 history 사용자"),
@@ -480,41 +473,38 @@ def test_r5_assessor_and_final_preserve_ch3_raw_prior_role_order() -> None:
 
     assert tuple(message.role for message in assessment.messages) == (
         ChatRole.SYSTEM,
-        ChatRole.SYSTEM,
         ChatRole.USER,
-        ChatRole.ASSISTANT,
-        ChatRole.SYSTEM,
-        ChatRole.SYSTEM,
         ChatRole.USER,
-        ChatRole.ASSISTANT,
-        ChatRole.SYSTEM,
         ChatRole.SYSTEM,
         ChatRole.SYSTEM,
         ChatRole.USER,
         ChatRole.ASSISTANT,
         ChatRole.USER,
     )
-    assert assessment.messages[1:9] == _expected_prior_archive_messages()
-    assert assessment.messages[9].content.startswith("[CURRENT_RELATIONSHIP:")
-    assert assessment.messages[11:13] == history
-    assert assessment.messages[13].content.startswith("[CURRENT_COMMITTED_TURN]")
+    assert tuple(_archive_reference_payload(message) for message in assessment.messages[1:3]) == (
+        _ch1_archive().as_dict(),
+        _ch2_archive().as_dict(),
+    )
+    assert assessment.messages[3].content.startswith("[CURRENT_RELATIONSHIP:")
+    assert assessment.messages[5:7] == history
+    assert assessment.messages[7].content.startswith("[CURRENT_COMMITTED_TURN]")
 
     assert tuple(message.role for message in final.messages) == (
         ChatRole.SYSTEM,
         ChatRole.USER,
-        ChatRole.ASSISTANT,
         ChatRole.USER,
-        ChatRole.ASSISTANT,
         ChatRole.USER,
         ChatRole.ASSISTANT,
         ChatRole.USER,
     )
-    assert final.messages[1].content.startswith(f"[ARCHIVED_DIALOGUE_START: {ACTIVE_CH1_UID}]\n")
-    assert final.messages[3].content.startswith(f"[ARCHIVED_DIALOGUE_START: {ACTIVE_CH2_UID}]\n")
-    assert final.messages[5].content.startswith("[CURRENT_DIALOGUE_HISTORY_START]\n")
-    assert final.messages[6].content.endswith("[CURRENT_DIALOGUE_HISTORY_END]")
+    assert tuple(_archive_reference_payload(message) for message in final.messages[1:3]) == (
+        _ch1_archive().as_dict(),
+        _ch2_archive().as_dict(),
+    )
+    assert final.messages[3].content.startswith("[CURRENT_DIALOGUE_HISTORY_START]\n")
+    assert final.messages[4].content.endswith("[CURRENT_DIALOGUE_HISTORY_END]")
     assert "[WRITE_FINAL_TURN]" in final.messages[0].content
-    assert final.messages[7] == ChatMessage(
+    assert final.messages[5] == ChatMessage(
         ChatRole.USER,
         "서윤 씨를 좋아해요. 우리 사귈래요?",
     )
@@ -598,8 +588,8 @@ def test_r5_context_contracts_keep_past_context_only_and_final_act_authoritative
     dialogue_wire = "\n".join(message.content for message in dialogue.messages)
     assessment_wire = "\n".join(message.content for message in assessment.messages)
     final_wire = "\n".join(message.content for message in final.messages)
-    assert "과거 transcript는 이미 끝난 장면의 기억이다" in dialogue_wire
-    assert "반응 고리의 trigger가 충족됐는지는 사용자가 방금 한 말로 판단한다" in dialogue_wire
+    assert "ARCHIVED_DIALOGUE의 사건은 원래 과거 챕터의 시간과 장소에 속한다" in dialogue_wire
+    assert "반응 고리의 trigger는 사용자가 방금 한 말로 판단한다" in dialogue_wire
     assert "현재 장면의 사실이나 현재 관계 프로파일보다 우선하지 않는다" in dialogue_wire
     assert (
         "과거 transcript의 발화를 현재 impact나 topic evidence로 다시 평가하지 않는다"

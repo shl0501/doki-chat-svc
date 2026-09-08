@@ -318,6 +318,86 @@ def test_snapshot_membership_foreign_keys_reject_mixed_release_versions(
         )
 
 
+def test_fresh_head_stamps_the_current_head_revision(fresh_database) -> None:
+    config = Config(str(_REPO_ROOT / "alembic.ini"))
+    command.upgrade(config, "head")
+
+    assert (
+        ScriptDirectory.from_config(config).get_current_head()
+        == "0009_assessment_projection"
+    )
+    with fresh_database.connect() as conn:
+        stamped = conn.execute(sa.text("SELECT version_num FROM alembic_version")).scalar_one()
+    assert stamped == "0009_assessment_projection"
+
+
+def test_authoring_upgrades_from_remote_runtime_head_without_reviving_playthroughs(
+    fresh_database,
+) -> None:
+    config = Config(str(_REPO_ROOT / "alembic.ini"))
+    command.upgrade(config, "0006_drop_quest_playthroughs")
+
+    inspector = sa.inspect(fresh_database)
+    assert "quest_playthroughs" not in inspector.get_table_names(schema="runtime")
+    assert "playthrough_id" not in {
+        column["name"]
+        for column in inspector.get_columns("chapter_runs", schema="runtime")
+    }
+
+    command.upgrade(config, "0007_authoring_workspace")
+
+    inspector = sa.inspect(fresh_database)
+    assert {
+        "authoring_projects",
+        "authoring_documents",
+        "authoring_revisions",
+        "authoring_revision_documents",
+        "draft_evidence",
+    } <= set(inspector.get_table_names(schema="admin"))
+    assert "quest_playthroughs" not in inspector.get_table_names(schema="runtime")
+    assert "playthrough_id" not in {
+        column["name"]
+        for column in inspector.get_columns("chapter_runs", schema="runtime")
+    }
+
+
+def test_fresh_head_installs_ordered_terminal_delivery_constraints(fresh_database) -> None:
+    command.upgrade(Config(str(_REPO_ROOT / "alembic.ini")), "head")
+
+    inspector = sa.inspect(fresh_database)
+    indexes = {
+        index["name"]: index
+        for index in inspector.get_indexes("terminal_delivery_jobs", schema="runtime")
+    }
+    constraints = {
+        constraint["name"]: constraint["sqltext"]
+        for constraint in inspector.get_check_constraints(
+            "terminal_delivery_jobs", schema="runtime"
+        )
+    }
+
+    assert indexes["uq_terminal_delivery_running_user"]["unique"] is True
+    assert indexes["uq_terminal_delivery_running_user"]["column_names"] == ["user_id"]
+    assert indexes["idx_terminal_delivery_unresolved_lane"]["column_names"] == [
+        "user_id",
+        "created_at",
+        "event_id",
+    ]
+    assert "status = 'RUNNING'" in str(
+        indexes["uq_terminal_delivery_running_user"]["dialect_options"]["postgresql_where"]
+    )
+    status_constraint = constraints["ck_terminal_delivery_jobs_status"]
+    columns = {
+        column["name"]: column
+        for column in inspector.get_columns("terminal_delivery_jobs", schema="runtime")
+    }
+    assert columns["last_http_status"]["nullable"] is True
+    assert "ck_terminal_delivery_jobs_last_http_status" in constraints
+    assert all(
+        status in status_constraint
+        for status in ("PENDING", "RUNNING", "DONE", "FAILED", "DEAD")
+    )
+
 def test_ordered_terminal_delivery_migration_normalizes_legacy_rows_and_downgrades(
     fresh_database,
 ) -> None:
@@ -332,7 +412,12 @@ def test_ordered_terminal_delivery_migration_normalizes_legacy_rows_and_downgrad
     # 리포지토리는 언제나 **head 스키마**를 기술한다. 0004 가 run 에 소유자 컬럼을
     # 더한 뒤로는 0002 에서 쓸 수 없으므로, head 에서 행을 만들고 0002 로 내려가
     # legacy 상태를 심은 다음 다시 올린다. 검증 대상(0003 의 정규화 백필)은 그대로다.
-    command.upgrade(config, "0006_drop_quest_playthroughs")
+    #
+    # **중간 리비전에 고정하지 않는다.** 0008 이 `chapter_runs.voice_set` 을 `voice_id` 로
+    # rename 했으므로, 행을 만드는 자리를 head 아래에 고정하면 메타데이터의 컬럼 이름이
+    # 그 시점 DB 에 없어 INSERT 가 깨진다. 이 테스트가 보는 것은 terminal_delivery_jobs 뿐이라
+    # head 까지 올려도 단언은 달라지지 않는다.
+    command.upgrade(config, "head")
     repository = postgres_contract_repository(fresh_database)
     event_ids: dict[str, int] = {}
     for legacy_status in ("retryable", "permanent", "running"):
@@ -391,7 +476,7 @@ def test_ordered_terminal_delivery_migration_normalizes_legacy_rows_and_downgrad
             )
         )
 
-    command.upgrade(config, "0006_drop_quest_playthroughs")
+    command.upgrade(config, "head")
 
     with fresh_database.connect() as conn:
         upgraded = {
@@ -525,5 +610,5 @@ def test_head_has_no_schema_downgrade_past_free_chat(fresh_database) -> None:
     with fresh_database.connect() as conn:
         stamped = conn.execute(sa.text("SELECT version_num FROM alembic_version")).scalar_one()
     # Alembic runs the downgrade chain in one transaction, so 0002's refusal rolls
-    # back 0003's otherwise reversible downgrade too.
-    assert stamped == "0006_drop_quest_playthroughs"
+    # back the otherwise reversible later downgrades too.
+    assert stamped == "0009_assessment_projection"

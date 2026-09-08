@@ -16,15 +16,15 @@ Inline controls are `RQC_INLINE_GENERATION_MAX_IN_FLIGHT=8`,
 `RQC_INLINE_DB_MAX_CONCURRENCY=8`. `RQC_WORKER_LEASE_SECONDS` must exceed
 `RQC_PROVIDER_TIMEOUT_SECONDS`. Voice live-channel dispatch uses
 `RQC_VOICE_LIVE_CHANNEL_TTL_SECONDS=30`. Activate only after the
-`0001_initial_schema` Aggregate baseline(head `0006_drop_quest_playthroughs`), worker-mode claim fencing,
+`0001_initial_schema` Aggregate baseline(head `0009_assessment_projection`), worker-mode claim fencing,
 and focused canary checks. Roll back by
 setting `GENERATION_EXECUTION_MODE=worker`; already-started attempts retain their stored mode.
 Provider failures use stable codes: `PROVIDER_UNCONFIGURED` and
 `PROVIDER_REQUEST_REJECTED` are permanent; `PROVIDER_TIMEOUT`,
 `PROVIDER_RATE_LIMITED`, and `PROVIDER_UNAVAILABLE` are retryable. Voice dispatch is
 best-effort after commit and never changes the text terminal. Operations expose
-`assessmentBacklogDepth` as every assessment job not in `DONE`,
-including `RUNNING`.
+`assessmentBacklogDepth` as every assessment job beyond the contiguous assessed cursor,
+including `RUNNING`, `FAILED`, and `DONE` results awaiting projection.
 
 ```dotenv
 GENERATION_EXECUTION_MODE=inline
@@ -69,8 +69,8 @@ evidence를 비동기로 쌓는다. 챕터를 닫는 호출은 `/finalize`다. �
 |---|---|---|
 | Platform / 앱 | [`docs/deployment/chat-svc-internal-api.md`](docs/deployment/chat-svc-internal-api.md), 요약 [`platform-api-chat-contract.md`](docs/deployment/platform-api-chat-contract.md) | 호출 순서, 헤더, 202 + SSE |
 | TTS / media | 아래 **TTS·media 시임** + 워커 포트 `ports/turn_output.py` | 이벤트와 갈아끼울 함수 시그니처 |
-| 배포 / SRE | [`docs/deployment/chat-svc-docker.md`](docs/deployment/chat-svc-docker.md), [`docs/runbooks/`](docs/runbooks/), 스키마 이유 [`chat-svc-schema.md`](docs/deployment/chat-svc-schema.md) | 여섯 운영 역할/잡, migrate → grant/Admin + publish → API/워커, 아래 **배포 판정** |
-| 콘텐츠 | 아래 **콘텐츠** | `data/` 저작, `publish`/`verify` |
+| 배포 / SRE | [`docs/deployment/chat-svc-docker.md`](docs/deployment/chat-svc-docker.md), [`docs/runbooks/`](docs/runbooks/), 스키마 이유 [`chat-svc-schema.md`](docs/deployment/chat-svc-schema.md) | 세 운영 역할/잡, migrate → API/워커, 아래 **배포 판정** |
+| 콘텐츠 | [`docs/runbooks/agent-character-onboarding.md`](docs/runbooks/agent-character-onboarding.md) | backoffice 저작·review·promotion |
 | 이 저장소 작업 | [`CLAUDE.md`](CLAUDE.md), [`docs/product/relationship-quest-character-chat-prd.md`](docs/product/relationship-quest-character-chat-prd.md) | 제품 규칙, 평가, 알려진 함정 |
 
 HTML: [`docs/deployment/chat-svc-internal-api.html`](docs/deployment/chat-svc-internal-api.html),
@@ -79,14 +79,11 @@ api는 swagger 로 보면 됩니다. 그게 현행이에요.
 
 ## 프로세스
 
-이미지 하나, 운영 역할과 잡 여섯. 같은 digest를 쓴다.
+이미지 하나, 운영 역할과 잡 셋. 같은 digest를 쓴다.
 
 | 역할 | 커맨드 | 하는 일 |
 |---|---|---|
-| migrate | `alembic upgrade head` | DDL만. baseline은 `0001_initial_schema`, 지금 head는 `0006_drop_quest_playthroughs` |
-| Admin grant | `relationship-quest-admin-grant` | migration owner가 Admin DML/default privilege를 멱등 부여 |
-| content | `relationship-quest-content publish && verify` | git `data/` → 불변 Aggregate release |
-| private Admin API | `relationship-quest-admin-api` | Draft·review·promotion·RBAC·audit |
+| migrate | `alembic upgrade head` | DDL만. baseline은 `0001_initial_schema`, 지금 head는 `0009_assessment_projection` |
 | API | `relationship-quest-chat-api` | 카탈로그·세션·202 접수·inline generation·SSE replay·동기 finalize |
 | assessment-worker | `relationship-quest-assessment-worker` | `assessment_jobs` outbox |
 
@@ -99,10 +96,39 @@ production 동시 생성은 API replica마다 `RQC_INLINE_GENERATION_MAX_IN_FLIG
 rollback compatibility generation-worker를 사용할 때만 용량을 `replica × K`로 계산하고,
 K를 올리면 DB 풀(`≥ K+2`)과 worker 상자를 같이 올린다.
 
-assessment-worker는 `RQC_ASSESSMENT_BATCH_SIZE`만큼 잡을 claim한 뒤 run별로 묶는다.
-같은 run의 잡은 turn 순서대로 처리하고, 서로 다른 run은 프로세스당
-`RQC_ASSESSMENT_MAX_IN_FLIGHT`개까지 동시에 처리한다. 기본값은 둘 다 4이며, 동시성 K를
-올리려면 assessment-worker의 DB 풀도 `K+2` 이상으로 함께 올린다.
+assessment-worker는 빈 실행 슬롯만큼 claim하고, 작업이 끝나면 그 슬롯에 다음 작업을
+채운다. 같은 run의 평가 추론도 병렬로 실행한다. 검증된 결과는 `assessment_results`에
+저장하고, inference job의 DONE 전이와 `assessment_projection_jobs`의 반영 요청을 같은
+트랜잭션에서 확정한다. 별도 실행 슬롯 하나가 DB 작업을 조회해 run별 순서대로 관계 상태를
+반영하므로, 결과 저장 후 worker가 재시작돼도 모델을 다시 호출하지 않는다. 실행 상한은 프로세스당
+`RQC_ASSESSMENT_MAX_IN_FLIGHT`이고 기본값은 4다. `RQC_ASSESSMENT_BATCH_SIZE`는
+claim 크기의 상한이자 `--once`의 총 처리 상한이며 기본값은 4다.
+
+lease는 별도 executor에서 기간의 1/3마다 갱신한다. 취소·SIGTERM은 새 claim을 멈추고,
+실제 호출이 끝날 때까지 슬롯과 갱신을 유지한다. Compose의 종료 유예는 90초이며,
+그 이후 강제 종료된 작업은 lease 만료 뒤 복구된다. DB 설정의 기존 최소값은 `K+2`다.
+순서 반영 executor도 같은 DB 풀을 공유하며, 평가 슬롯·lease executor와 별도로 실행된다.
+이 검사는 fleet 전체 DB·provider 용량 검증을 대신하지 않으므로 K나 replica 증설 전에는
+동시 연결·quota·종료 중 replica까지 포함해 측정해야 한다.
+
+순서 반영은 앞선 턴이 없으면 커서를 전진시키지 않는다. gap이나 반영 오류가 생긴 run은
+DB에 재시도 시각을 남기고, 새 결과가 저장되거나 재시도 시각이 지나면 다시 조회한다.
+run이 `ABANDONED`면 저장된 raw result는 감사·복구 근거로 유지하되 projection work만 처리 완료로
+ack하고 관계 상태나 assessed cursor는 바꾸지 않는다. 이미 abandoned인 job은 provider 호출 전에
+permanent failure로 끝낸다.
+기존 턴별 적체 제한은 실제 커서까지 반영된 뒤에만 줄어들며, `/finalize`도 같은 커서를 기다린다.
+`assessment.completed`는 원본 결과 저장 완료이고, `assessment.projected`가 상태 반영을 나타낸다.
+후자의 `projectionLagTurns`와 `assessment.projection_retry`로 반영 지연을 구분한다.
+
+C2 적용 전 현재 baseline `0008_run_voice_id`의 DB에 additive `0009_assessment_projection`
+마이그레이션을 먼저 적용해 기존 데이터를 보존하고 API의 커서 기준 적체 계산을 배포한다. 그 뒤
+기존 assessment worker의 새 claim을 멈추고 in-flight를 drain한 다음
+새 worker를 시작한다. 미반영 원본 결과가 남아 있으면 구형 inference-only worker로만 되돌리지
+말고, 새 projector와 호환 API를 계속 실행해 순서 반영을 끝낸다.
+
+로컬 평가 실행기 검증은 `python scripts/assessment_capacity_probe.py --jobs 100
+--max-in-flight 4`로 실행한다. 이 시험은 가짜 모델과 메모리 저장소를 사용하며,
+음성 통화의 동시 사용자 수나 실제 모델 처리량을 측정하지 않는다.
 
 ## Platform 계약
 
@@ -184,7 +210,8 @@ curl -s -H "X-User-Id: dev" -H "X-RQC-Internal-Token: $TOKEN" \
 bounded internal operations snapshot, restore smoke, canary/load 도구와 alert response runbook은
 저장소에 구현됐다. 그러나 repository test는 managed PITR, production gateway policy,
 실제 canary/provider와 immutable image를 대신 증명하지 않는다.
-빈 Postgres의 repository-owned 기동 순서는 migrate → Admin grant + publish → `/ready`다.
+빈 Postgres의 repository-owned smoke 기동 순서는 migrate → disposable fixture seed/verify → `/ready`다.
+production authoring/review/promotion은 독립 backoffice deployment가 소유한다.
 
 한 줄: repository-owned Track A 계약은 검증할 수 있는 상태지만 external/operator evidence가
 모이기 전에는 deployable이 아니다. TTS/media는 이 text/API beta에서 명시적으로 제외되며,
@@ -194,12 +221,11 @@ bounded internal operations snapshot, restore smoke, canary/load 도구와 alert
 
 | 단계 | 상태 |
 |---|---|
-| 이미지 한 digest, 여섯 운영 역할/잡 | `deploy/roles.yaml`에 고정. `data/` 포함 |
-| 빈 DB → `alembic upgrade head` | `0001_initial_schema` baseline → head `0006_drop_quest_playthroughs`. 손 DDL 없음 |
-| 그다음 `publish && verify` | UID-key ACTIVE Quest 5개: 이서연 `lee-seoyeon-quest-v20` · 이하은 `lee-haeun-quest-v21` · 한소민 `han-somin-quest-v21` · 박세라 `park-sera-quest-v24` · 서지안 `seo-jian-quest-v21` |
-| migration 뒤 Admin grant | 별도 Admin role에 schema/table/sequence/default privilege 부여 |
-| API는 기동 때 migrate/publish 안 함 | replica 동시 DDL 방지 |
-| `/live` vs `/ready` | ready는 DB·`0001_initial_schema` baseline/head `0006_drop_quest_playthroughs`·비어 있지 않은 release character/chapter membership. model credential은 worker check 소유 |
+| 이미지 한 digest, 세 운영 역할/잡 | `deploy/roles.yaml`에 고정 |
+| 빈 DB → `alembic upgrade head` | `0001_initial_schema` baseline → head `0009_assessment_projection`. 손 DDL 없음 |
+| backoffice promotion 결과 읽기 | UID-key ACTIVE Quest 5개: 이서연 `lee-seoyeon-quest-v25` · 이하은 `lee-haeun-quest-v26` · 한소민 `han-somin-quest-v26` · 박세라 `park-sera-quest-v29` · 서지안 `seo-jian-quest-v26` |
+| API는 기동 때 migrate/promotion 안 함 | replica 동시 DDL/write 방지 |
+| `/live` vs `/ready` | ready는 DB·`0001_initial_schema` baseline/head `0009_assessment_projection`·비어 있지 않은 release character/chapter membership. model credential은 worker check 소유 |
 | 프로덕션 config 거부 | DB, trusted-header, internal token, enqueue, provider 키, `RQC_TEXT_ONLY_BETA=true` |
 | local safety | input enqueue 전과 generated output commit 전 deterministic policy. 추가 provider call 없음 |
 | 운영 관측 | redacted `rqc-ops-event-v1`, internal-auth `GET /internal/operations`, alert runbook |
@@ -207,8 +233,8 @@ bounded internal operations snapshot, restore smoke, canary/load 도구와 alert
 | 용량 | production API inline K=8. 측정된 한도가 아님 |
 | 롤백 runbook | digest 고정, PITR, 정확한 rollout 중단 threshold |
 
-한 사람 로컬 DB에 찍은 publish는 운영 DB로 가지 않는다. 운영은 **그 환경의
-migrate + publish**가 같은 일을 한다.
+한 사람 로컬 DB의 fixture seed는 운영 DB로 가지 않는다. 운영 콘텐츠 변경은 해당 환경의
+backoffice review/promotion으로만 수행한다.
 
 ### 지금 올릴 수 있는 제품 표면
 
@@ -230,7 +256,7 @@ migrate + publish**가 같은 일을 한다.
    invite된 18세 이상 사용자 인증·rate limit·trusted header stripping gateway 설정,
    dedicated canary의 bounded live-provider 결과가 아직 repository evidence로 존재하지 않는다.
    없는 증거를 PASS로 간주하지 않는다.
-2. **immutable image/load evidence 없음** — clean commit에서 빌드한 digest와 여섯 역할의 digest 일치,
+2. **immutable image/load evidence 없음** — clean commit에서 빌드한 digest와 세 역할/잡의 digest 일치,
    disposable deployed environment의 deterministic 20-run load timing을 배포
    기록에 남겨야 한다.
 3. **TTS/media는 beta 제외** — `RQC_TEXT_ONLY_BETA=true`가 production 필수이고
@@ -240,9 +266,9 @@ migrate + publish**가 같은 일을 한다.
    r2(quest-v9)·한서윤 r6(quest-v8)의 반복 라이브 게이트
    (`outputs/bundle-live-cycle-20260825.md`), 문해원의 friendly 3회 반복
    (2 PASS / 1 결정론 FAIL — 게이트 정상)은 보존된 과거 증거다. 현재 ACTIVE UID 팩
-   이서연 `lee-seoyeon-quest-v20`, 이하은 `lee-haeun-quest-v21`,
-   한소민 `han-somin-quest-v21`, 박세라 `park-sera-quest-v24`,
-   서지안 `seo-jian-quest-v21` 다섯 체인의 Golden 저작·사람 리뷰가 잔여 작업이다.
+   이서연 `lee-seoyeon-quest-v25`, 이하은 `lee-haeun-quest-v26`,
+   한소민 `han-somin-quest-v26`, 박세라 `park-sera-quest-v29`,
+   서지안 `seo-jian-quest-v26` 다섯 체인의 Golden 저작·사람 리뷰가 잔여 작업이다.
 5. **챕터 종료는 `/finalize`만** — `POST /messages`에 신청·고백·애프터 같은
    종료 대사를 쳐도 writer는 받아 주고 정산은 안 탄다. `/finalize` 이전에는
    자유 텍스트 라우터가 명시 한국어 패턴만 정산으로 넘겼다(생략·대명사
@@ -260,13 +286,13 @@ migrate + publish**가 같은 일을 한다.
 
 | 질문 | 답 |
 |---|---|
-| 빈 DB에 스키마+콘텐츠를 올릴 수 있나 | 예. migrate → grant + publish |
+| 빈 disposable DB에 스키마+fixture를 올릴 수 있나 | 예. migrate → repository seed/verify |
 | 플랫폼이 붙여 내부 시험하나 | 예. 계약 md가 정본 |
 | 사용자에게 열까 | 아니오 |
 | 타 팀이 TTS/media를 붙이나 | 이 beta에서는 아니오. 별도 설계·검증·승인이 필요 |
 
-canary 한 줄: 같은 digest로 migrate → grant + publish → `/ready` → 이서연 팩
-(`lee-seoyeon-quest-v20`) `GET /v1/characters/c6fca6ba-406f-4ec2-a3dd-9677f7215dfe`
+canary 한 줄: 같은 digest로 migrate → `/ready`, backoffice 승인 release 확인 → 이서연 팩
+(`lee-seoyeon-quest-v25`) `GET /v1/characters/c6fca6ba-406f-4ec2-a3dd-9677f7215dfe`
 → 세션 1턴 → 끝낼 때는 `/finalize`.
 실 TTS/media는 기대하지 말 것.
 
@@ -339,9 +365,12 @@ env \
   docker compose -f compose.yaml -f compose.local.yaml up -d postgres
 export RQC_DATABASE_URL=postgresql+psycopg://rqc:rqc-local-only@localhost:54329/rqc
 uv run alembic upgrade head
-uv run relationship-quest-content publish --data-dir data
-uv run relationship-quest-content verify
+uv run python -m scripts.db_ops.content_release publish
+uv run python -m scripts.db_ops.content_release verify
 ```
+
+위 두 명령은 local/disposable smoke fixture를 채우는 repository operation이며 production
+authoring 또는 publication interface가 아니다.
 
 평가는 항상 outbox 워커가 처리한다(인라인 평가 모드는 없다). 일반 로컬 실행도 production과
 같이 inline generation을 명시하며 generation-worker를 띄우지 않는다.
@@ -384,15 +413,15 @@ docker compose --env-file .env --env-file compose.inline.env \
 재기동되어도 같은 컨테이너 설정으로 복구된다. `down`은 컨테이너만 내리고, `down -v`만 DB
 볼륨을 삭제한다.
 
-운영 `deploy/roles.yaml` 순서는 `migrate` → `Admin grant`/`publish && verify` → API/워커다. 이미지에 `data/`가
-들어 있으면 잡이 투영하므로 왕다경만 추가로 넣을 일은 없다.
+운영 `deploy/roles.yaml` 순서는 `migrate` → API/워커다. authoring/review/promotion은 별도
+backoffice deployment에서 수행하며 chat runtime에 writer credential을 주지 않는다.
 
 ### 로컬 DB 리셋 (파괴적)
 
 로컬 override에서만 쓴다. `down -v`가 로컬 Compose DB 볼륨을 지우므로 그 안의 run,
 정산, 발행 콘텐츠는 전부 사라진다. 확인 절차도 유예도 없다 — 로컬 전용이라 그렇다.
 **먼저 지금 체크아웃을 `RQC_CHAT_IMAGE` 태그로 빌드한다.** 안 그러면 새 빈 DB에 옛 이미지의
-`alembic upgrade head`가 붙어 head가 `0006_drop_quest_playthroughs`(baseline `0001_initial_schema`)에 닿지 않는다.
+`alembic upgrade head`가 붙어 head가 `0009_assessment_projection`(baseline `0001_initial_schema`)에 닿지 않는다.
 
 이 리셋 뒤 정상 기동도 `GENERATION_EXECUTION_MODE=inline`이며 rollback compatibility service는
 시작하지 않는다.
@@ -409,23 +438,23 @@ curl --fail --silent http://127.0.0.1:8010/ready
 
 canary는 이 명령이 아니다. `RQC_DEPLOY_ENV=canary`와 일곱 변수, 명시적 확인,
 API/워커 정지를 요구하는 `scripts/chat_canary_reset.py`를 쓴다. production에서는
-리셋이 **자동으로 거부**되고 평소의 migrate → grant + publish → `/ready` 추가 배포만 한다.
+리셋이 **자동으로 거부**되고 평소의 migrate → `/ready` 추가 배포만 한다.
 자세한 것은 [`docs/deployment/chat-svc-docker.md`](docs/deployment/chat-svc-docker.md).
 
 ## 콘텐츠
 
-저작 정본은 git `data/`의 **이름 붙은 JSON revision**이다. 파이썬
-`first_meeting_contract()` / `module_registry`가 제품 정본이 아니다. api-svc가 캐릭터와
-챕터 UID의 원장이며 chat-svc는 발행 콘텐츠를 그 UID로 찾기 위한 local projection만 가진다.
+현재 저작 정본은 backoffice authoring workspace의 immutable revision이다. api-svc가 캐릭터와
+챕터 UID의 authoritative ledger이며 chat-svc는 승인 release를 그 UID로 읽는다. git `data/`의
+이름 붙은 JSON revision은 importer/fixture 및 과거 release evidence용 source다.
 
-배포에서 `RQC_DATABASE_URL`이 있으면 API와 worker는 `data/`를 열지 않는다. publisher가
-저작 트리를 Character, Chapter, Generation Profile의 불변 Aggregate version으로 컴파일하고
-release membership과 head를 원자적으로 저장한다. 파일 source와 resolver는 authoring,
-compiler, golden/unit-test 경계에만 남는다.
+배포에서 `RQC_DATABASE_URL`이 있으면 API와 worker는 `data/`를 열지 않는다. backoffice
+promotion이 Character, Chapter, Generation Profile의 불변 Aggregate version과 release
+membership/head를 원자적으로 저장한다. 파일 source와 resolver는 import, fixture,
+golden/unit-test 경계에만 남는다.
 
 ```text
-git data/*.json
-  → relationship-quest-content publish
+backoffice approved immutable revision
+  → promotion with expectedReleaseId
   → content.{character,chapter,generation_profile}_versions
   → content.release_characters / content.release_chapters
   → content.content_release_head
@@ -435,11 +464,12 @@ POST 세션
   → runtime.run_content_snapshots 한 행에 세 version ID 고정
 ```
 
-이미 열린 run과 worker는 current release head를 다시 보지 않는다. publish는 카탈로그와
+이미 열린 run과 worker는 current release head를 다시 보지 않는다. promotion은 카탈로그와
 **이후 새 run**만 바꾼다. 같은 version key의 payload를 제자리 수정하면 publish가 전체
 transaction을 중단한다. 고치려면 새 revision을 발행한다.
 
-배포 순서는 **migrate → publish → serve**다. 첫 배포 전 직접 전환이므로 기존 DB는
+runtime 배포 순서는 **migrate → serve**다. 콘텐츠 변경은 독립 backoffice review/promotion이다.
+첫 배포 전 직접 전환이므로 기존 DB는
 in-place upgrade 대상이 아니라 reset 대상이다. 실제 개발·스테이징 reset과 최초 publish는
 대상 환경을 확인하고 별도 승인 후 수행한다. 역할별 model-config revision은 애플리케이션의
 generation policy가 소유한다. publish는 그 정책을 Generation Profile에 고정하며, 변경은
@@ -488,21 +518,13 @@ Aggregate release를 발행한다.
    `{ "kind": "quest", "key": "<characterUid>", "state": "ACTIVE", "revision": "<questRevision>" }`.
    이 파일은 compiler 입력을 고르는 Git 저작 manifest이며 runtime DB pointer가 아니다.
    `chapter_asset` 항목은 넣지 않는다. 자산 revision은 definition이 직접 참조한다.
-6. **검증**
-   ```bash
-   uv run relationship-quest-content pack-validate \
-     --data-dir data \
-     --quest <new-character-quest-revision>
-
-   RQC_CONTENT_DATABASE_URL='<environment publisher DSN>' \
-     uv run relationship-quest-content publish --data-dir data
-
-   RQC_CONTENT_DATABASE_URL='<environment publisher DSN>' \
-     uv run relationship-quest-content verify --data-dir data
-   ```
-   publisher가 manifest를 컴파일해 새 release membership/head를 만든 뒤 이후 새 세션이
+6. **검증/승격** — git pack은 backoffice importer dry-run/apply로 workspace에 넣는다.
+   immutable revision을 만든 뒤 Draft bridge, validation, evidence, independent review,
+   promotion과 platform sync를 수행한다. 요청 예시는
+   [`agent-character-onboarding.md`](docs/runbooks/agent-character-onboarding.md)가 정본이다.
+   promotion이 새 release membership/head를 만든 뒤 이후 새 세션이
    그 release를 선택한다. 이미 열린 run은 기존 release의 세 Aggregate version ID가 담긴
-   snapshot을 그대로 유지한다. 현재 publisher가 지원하는
+   snapshot을 그대로 유지한다. 현재 backoffice publisher가 지원하는
    스키마·관계 단계·terminal action 범위 안의 팩은 이 순서로 승격하지만, 그 범위를
    확장하려면 먼저 코드를 배포해야 한다.
 

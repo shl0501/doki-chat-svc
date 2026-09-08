@@ -57,7 +57,7 @@ def _channel(**overrides) -> VoiceChannel:
         client_id="cl_ab12cd",
         character_uid=UUID("11111111-1111-4111-8111-111111111111"),
         user_id="user_alice",
-        voice_set="61a12029-bc92-4753-97b5-1eb3c71b962c",
+        voice_id="61a12029-bc92-4753-97b5-1eb3c71b962c",
     )
     fields.update(overrides)
     return VoiceChannel(**fields)
@@ -340,7 +340,7 @@ def test_http_tts_raises_on_non_2xx_and_on_unreachable() -> None:
     assert caught.value.retryable is True
 
 
-def test_http_tts_refuses_a_channel_without_a_voice_set_without_calling_out() -> None:
+def test_http_tts_refuses_a_channel_without_a_voice_id_without_calling_out() -> None:
     """tts-svc는 `voice_id` 직접 지정만 받는다 — pin이 없으면 400이 확정이므로 요청을
     보내지 않고 같은 실패 계약(자막 폴백)으로 떨어진다."""
     calls = 0
@@ -350,9 +350,9 @@ def test_http_tts_refuses_a_channel_without_a_voice_set_without_calling_out() ->
         calls += 1
         return _Response({})
 
-    with pytest.raises(TtsHttpError, match="voice_set"):
+    with pytest.raises(TtsHttpError, match="voice_id"):
         HttpTtsClient(base_url="http://tts-svc:8787", opener=opener).speak(
-            _utterance(_channel(voice_set=None))
+            _utterance(_channel(voice_id=None))
         )
     assert calls == 0
 

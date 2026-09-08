@@ -93,17 +93,18 @@ Content-Type: application/json
 }
 ```
 
-- **Voice selection is sent as `voice_id`.** The run still stores the
-  platform-provided UUID in the legacy `chapter_runs.voice_set` column. Voice
-  names and legacy set aliases are not accepted by voice-service. The
-  character→actor mapping's authority is the **platform api** (`voice.voice_set`),
-  which reads it when opening the chapter session; chat-svc pins the UUID on the
-  run and carries it verbatim. The nested `trace`
+- **Voice selection is sent as `voice_id`.** The run stores the
+  platform-provided UUID in `chapter_runs.voice_id` (named `voice_set` before
+  2026-09-08; same value). Voice names and legacy set aliases are not accepted by
+  voice-service. The character→voice mapping's authority is the **platform api**
+  (the character's voice mapping column), which reads it when opening the chapter
+  session (`voiceId`); chat-svc pins the UUID on the run and carries it verbatim.
+  The nested `trace`
   carries `client_id`, UUID `character_uid`, `user_id`, `run_id`, `turn_ref`, and
   `seq` for observability only; none selects a voice. chat-svc sends **no**
   `profile_id`; emotion is **not sent** either. voice-service splits `text` on
   newlines and classifies each line's emotion, cue, and profile before accepting
-  the request; sending `profile_id` is a `400`. A run with no pinned set never
+  the request; sending `profile_id` is a `400`. A run with no pinned voice never
   calls out — the adapter fails the
   attempt locally, i.e. caption fallback until the platform maps the character.
 - Response: **`202` = accepted** (chat-svc treats any 2xx the same). If the body

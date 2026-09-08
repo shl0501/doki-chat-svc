@@ -4,6 +4,7 @@ set -Eeuo pipefail
 command -v docker >/dev/null
 command -v curl >/dev/null
 command -v python3 >/dev/null
+command -v uv >/dev/null
 
 RQC_SMOKE_PROJECT="rqc-chat-smoke-${$}"
 case "$RQC_SMOKE_PROJECT" in
@@ -46,6 +47,12 @@ docker build \
   .
 
 "${RQC_SMOKE_COMPOSE[@]}" up -d chat-api chat-worker
+
+RQC_SMOKE_CONTENT_URL="postgresql+psycopg://rqc_content:rqc-local-only@127.0.0.1:${RQC_LOCAL_DB_PORT}/rqc"
+RQC_CONTENT_DATABASE_URL="$RQC_SMOKE_CONTENT_URL" \
+  uv run python -m scripts.db_ops.content_release publish
+RQC_CONTENT_DATABASE_URL="$RQC_SMOKE_CONTENT_URL" \
+  uv run python -m scripts.db_ops.content_release verify
 
 RQC_SMOKE_BASE_URL="http://127.0.0.1:${RQC_LOCAL_API_PORT}"
 for _ in $(seq 1 60); do
@@ -220,6 +227,5 @@ python3 -c 'import json,sys; assert json.loads(sys.argv[2])["runId"] == sys.argv
 RQC_SMOKE_HEAD="$("${RQC_SMOKE_COMPOSE[@]}" exec -T postgres psql -U rqc -d rqc -Atc 'SELECT version_num FROM alembic_version')"
 RQC_SMOKE_EXPECTED_HEAD="$(docker run --rm "$RQC_CHAT_IMAGE" alembic heads | awk '{print $1}')"
 test "$RQC_SMOKE_HEAD" = "$RQC_SMOKE_EXPECTED_HEAD"
-"${RQC_SMOKE_COMPOSE[@]}" run --rm chat-content-publish >/dev/null
 
 echo "chat Compose smoke passed: run=$RQC_SMOKE_RUN_ID revision=$RQC_SMOKE_HEAD"

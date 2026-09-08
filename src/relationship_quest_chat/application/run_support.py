@@ -161,9 +161,9 @@ class RunRecord:
     # required) for the same backward-compatibility reason the store's `user_id`
     # parameters are: a hand-built bookkeeping record belongs to the local user.
     user_id: str = DEFAULT_LOCAL_USER_ID
-    # 음성 채널의 voice-service 보이스 세트 pin (chapter_runs.voice_set 사본).
+    # 음성 채널의 voice-service Voice UUID pin (chapter_runs.voice_id 사본).
     # None이면 이 run의 발화는 자막 폴백이다.
-    voice_set: str | None = None
+    voice_id: str | None = None
     # 캐릭터가 부를 사용자 이름 (chapter_runs.user_display_name 사본).
     user_display_name: str | None = None
     prev_axes: dict[str, int] = field(default_factory=dict)

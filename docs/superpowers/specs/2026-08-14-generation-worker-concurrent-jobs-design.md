@@ -1,5 +1,6 @@
 # generation-worker 동시 job 처리 설계
 
+- 대체됨(2026-09-07 인덱스 감사): → `2026-08-28-inline-sse-generation-design.md`(API 프로세스가 LLM 스트림을 연다), `2026-09-04-generation-pipeline-simplification-design.md`(generation-worker 제거 결정, 미구현). 본문은 역사 기록으로 불변. 인덱스는 `README.md`.
 - 작성일: 2026-08-14
 - 상태: APPROVED — 2026-08-14 사용자 승인. 구현 플랜
   `docs/superpowers/plans/2026-08-14-generation-worker-concurrent-jobs.md`

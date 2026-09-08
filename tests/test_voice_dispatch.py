@@ -16,7 +16,7 @@ _CHANNEL = VoiceChannel(
     client_id="client-1",
     character_uid=UUID("00000000-0000-0000-0000-000000000001"),
     user_id="user-1",
-    voice_set="voice-uuid",
+    voice_id="voice-uuid",
 )
 _SEGMENTS = (TextSegment("segment-0", "첫 문장."), TextSegment("segment-1", "둘째 문장."))
 

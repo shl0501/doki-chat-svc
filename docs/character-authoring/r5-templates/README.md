@@ -4,7 +4,10 @@
 
 이 디렉터리의 JSON은 현재 R5 정본의 exact-field 구조와 일치한다.
 
-- persona·profile·chapter asset·chapter definition·quest의 11개 런타임 파일은 메인 3챕터 초안의 최소 구성이다. 활성 캐릭터 팩으로 완성하려면 split prompt bundle과 1개 이상의 FREE_CHAT 자산을 반드시 더해야 한다. FREE_CHAT이 없는 미완성 초안은 활성화할 수 없다.
+문장 작성과 평가에는 2026-09-07에 갱신한 [캐릭터 RP 프롬프트 저작 실무](../roleplay-prompt-authoring-practice.md)를
+적용한다. 아래 JSON은 구조 골격이다. 오래된 생성 지침과 공유 revision pin을 현재 품질 기준으로 간주하지 않는다.
+
+- persona·profile·chapter asset·chapter definition·quest의 11개 런타임 파일은 기존 3챕터 기본 템플릿이다. 이 템플릿을 완성할 때는 split prompt bundle과 FREE_CHAT 자산을 더한다. 신규 저작의 실제 챕터 편성은 platform UID 원장을 따르며, 고정 3+1 구조를 모든 캐릭터에 강제하지 않는다.
 - 저작 전에는 비런타임 [생성 계약 카드](generation-contract-card-template.md)를 함께 작성해 말투·길이·주도권 불변값을 고정한다.
 - 완성본은 production `load_data_tree`와 `validate_tree`로 exact-field·교차 참조를 검증한다.
 - 세 profile은 runtime `ChapterContract`의 `chapterId`와 `entry_stage`에 맞아 `validate_for(...)`를 통과해야 한다.
@@ -20,8 +23,9 @@
 | schema-loadable | exact fields·types·ID/ref가 runtime parser에 맞음 | marker를 치환한 11개 파일로 검증 |
 | runtime-contract-valid | quest에서 시작한 3개 진행 챕터와 trailing FREE_CHAT closure가 전부 해소됨 | `pack-validate`로 검증 |
 
-앱이 이 revision을 실제 선택하는 **runtime-wired** 상태는 별개다. 검증·승인 뒤 production
-pointer manifest에 quest entry를 추가하고 publish·verify해야 한다.
+앱이 이 revision을 실제 선택하는 **runtime-wired** 상태는 별개다. 신규 저작은 backoffice의
+workspace/revision/Draft/독립 review/promotion을 거쳐 발행하고, platform sync와 activation을
+별도로 수행한다. Git pointer와 CLI 예시는 과거 템플릿의 재현용이며 운영 발행 절차가 아니다.
 
 ## 박세라 r5 저작 체크리스트
 
@@ -32,14 +36,19 @@ pointer manifest에 quest entry를 추가하고 publish·verify해야 한다.
 - `expression.voice[0]`은 개인어만 persona가 소유하고 반말·존댓말·호칭은 profile이 소유한다고 선언한다.
 - 각 profile의 `entryPosture[0]`은 현재 장면 사실에서 나온 상태값으로 시작한다.
 - `disclosureCeiling`은 무엇을 언제 어떤 순서로 공개하는지와 공개 직후 요구하지 않을 행동을 함께 적는다.
-- 메인 dialogue bundle은 1~4문장, 120~250자 목표, 400자 절대 상한, 주 반응 하나와 구체적 사실·경험·선택 하나를 요구한다.
+- 일반 발화는 대개 1~2문장으로 끝내고, 설명이 필요하면 3문장, 꼭 필요한 경우에만 4문장을 쓴다. 400자는 절대 상한이다.
+  글자 수 하한과 매 턴 구체적 사실·새 질문 할당을 두지 않으며, 공통 규칙을 bundle마다 중복하지 않는다.
 - assessor의 `[REASON_CODE_SPLIT]`은 공통 정의보다 우선하며 장면별 긍정/부정 경계를 쌍으로 적는다.
-- 정적 검증 뒤 실제 provider에서 메인 여정 전체를 캐릭터별 두 번 연속 통과시킨다. FREE_CHAT은 모든 배경에서 기본 대화와 no-proposal 대화를 확인한다.
+- 정적 검증 뒤 실제 provider에서 메인 여정 전체를 캐릭터별 두 번 연속 통과시킨다. FREE_CHAT은 모든 배경에서
+  기본 대화와 해당 profile이 허용한 주도권을 확인한다.
+- 이력 0에도 장면과 캐릭터 역할을 유지하고, 고정 오프닝에 다른 사용자 이름·원형 이름·장면이 남지 않았는지 확인한다.
+- 모욕·일상 불평·실제 잘못에 대한 항의의 반응을 구분하고, 친밀감과 경계에서도 개인어를 유지하는지 검증한다.
 
 ## trailing FREE_CHAT
 
-현행 `character-quest-v4`의 활성 캐릭터는 앞의 세 `CHAPTER` 뒤에 1개 이상의
-`FREE_CHAT`을 가져야 한다. 추가 FREE_CHAT은 5번부터 중간 누락 없이 연속할 수 있다.
+이 기본 템플릿은 앞의 세 `CHAPTER` 뒤에 1개 이상의 `FREE_CHAT`을 배치한다.
+현행 신규 저작에서는 실제 platform UID 원장의 연속 편성과 stage/predecessor 계약을 따른다.
+FREE_CHAT-only 편성도 허용되며, 기존 템플릿의 번호별 구성을 전역 제약으로 적용하지 않는다.
 FREE_CHAT 하나에는 definition 1개, DATING profile 1개, dialogue-only bundle 1개와 배경 수만큼의
 place-only asset이 필요하다. `entryStage`와 `targetStage`는 `DATING`, `turnLimit`과 gate·assessment·
 final dialogue는 `null`이다. api-svc는 각 FREE_CHAT을 진행 챕터와 같은 1급
@@ -103,7 +112,7 @@ pin이 어긋나면 스키마 검증은 통과하지만 런타임 첫 메시지�
 | quest | `questRevision`, `characterId`, display, `personaRevision`, 순서가 있는 세 chapter/profile binding | 같은 팩의 persona·profile·definition revision |
 
 split prompt bundle, prompt frame, model config는 캐릭터 팩이 복사하거나 소유하지 않는 **공유
-참조**다. 현행 세 definition이 고른 bundle은 `first-meeting-generic-r5-v13`,
+참조**다. 이 구조 템플릿의 세 definition이 고른 bundle은 `first-meeting-generic-r5-v13`,
 `first-date-musical-r5-v12`, `some-date-yajang-r5-v12`이며 모두 `split-frame-r5-v12`와 다음
 role model pin을 해소한다.
 
@@ -115,11 +124,15 @@ final-dialogue-gemini-3-6-flash-minimal-v1
 
 이 디렉터리에 `split_prompt_bundles`, `prompt_frames`, `models`를 복사하지 않는다.
 
-다만 라이브 테스트에서 캐릭터 고유의 말투·길이·주도권 계약이 공용 bundle만으로 안정적으로 지켜지지
-않으면, 이미 사용한 bundle을 수정하지 않고 해당 챕터의 **후속 bundle revision**을 `data/`에 만든다.
-후속 bundle은 활성 bundle의 exact shape와 장면 계약을 보존하고, 생성 계약 카드에서 확정한 규칙만
-dialogue contract에 추가한다. 캐릭터별 수정 때문에 공용 prompt frame까지 새로 만들지 않으며, 공용 frame
-자체가 바뀌지 않았다면 현행 frame revision을 그대로 pin한다.
+위 pin은 구조 검증의 기준이며 최신 RP 후보의 pin이 아니다. JSON의 기존 `기본 1~3문장` 같은 생성 힌트도
+새 캐릭터를 만들 때 이 README의 현재 기준으로 교체한다. 후보의 frame·bundle을 명시적으로 선택하고 전체
+참조를 검증한다. 과거 `speechEdit` 필드가 남아 있어도 실제로 호출되는지는 현재 코드에서 확인한다.
+v25 문장 선택은 [과거 검증 보고서](../../evaluations/2026-09-07-short-spoken-dialogue.md)의 실험이며
+신규 캐릭터 저작에 추가 모델 호출을 요구하는 기준이 아니다.
+
+라이브에서 실패하면 먼저 규칙의 소유자를 확인한다. 개인어·상황 해석은 persona, 청자 대우법·주도권은 profile,
+장면 제약은 bundle의 **후속 revision**으로 수정한다. bundle에 모든 문제의 보완 지침을 쌓지 않는다.
+기존에 발행된 자산은 수정하지 않으며, 바뀌지 않은 공유 frame은 그대로 pin한다.
 
 ## 생성 계약 카드와 런타임 자산의 경계
 
@@ -137,33 +150,34 @@ profile, bundle에는 결과 규칙만 자연어로 옮긴다.
 
 ## 라이브 실행에서 확정된 생성 가드레일
 
-2026-08-28 PDF 정본 5인 라이브 테스트에서 길이와 말높임이 스키마·정적 검증만으로 안정화되지 않는다는
-사실을 확인했다. 신규 캐릭터의 dialogue contract와 persona/profile 표현 규칙에는 다음 기본값을 적용한다.
+2026-08-28 이후 라이브 검사에서 길이와 말높임이 스키마·정적 검증만으로 안정화되지 않는다는 사실을
+확인했다. 2026-09-07의 후속 실험을 반영해 아래 기준을 사용한다. 과거 단일 여정의 성공을 모든 인물의
+안정성이나 자연스러움의 보장으로 해석하지 않는다.
 
 ### 한 턴 길이
 
-- 기본은 1~3문장이다.
-- 공백과 줄바꿈을 포함해 180~300자를 권장하되, 자연스럽게 더 짧게 끝나면 하한을 채우지 않는다.
-- 공백과 줄바꿈을 포함한 500자는 절대 상한이다.
-- 한 턴에는 핵심 반응 하나와 구체적인 사실·경험·선택 하나만 담고 멈춘다.
+- v27의 기본은 1~2문장이다. 설명이 필요하면 3문장, 꼭 필요한 말이 남을 때만 4문장을 쓴다.
+- 공백과 줄바꿈을 포함한 400자가 절대 상한이다. 글자 수 하한을 채우지 않는다.
+- 한 턴에는 핵심 반응에 필요한 말을 남기고 멈춘다. 매번 새 사실·경험·질문을 넣지 않는다.
 - 같은 실수, 불안, 사과, 안심 질문을 표현만 바꿔 반복하거나 이전 턴을 다시 요약하지 않는다.
 - 자기비난·과잉 사과 같은 결함은 한 개의 짧은 절로 드러낸다. 결함을 여러 문장으로 재진술하지 않는다.
 - “말이 많다”는 한 응답이 길다는 뜻이 아니다. 질문, 반응, 화제 전환의 빈도로 표현한다.
 
-서지안의 수정 전 라이브 출력은 불안과 자기비난을 풀어 쓰며 500자를 반복해서 넘었다. 위 정지 규칙을
-적용한 후에는 세 챕터에서 길이 오류가 재발하지 않았으므로 이 규칙을 신규 저작 기본값으로 둔다.
+프롬프트에 상한을 적어도 실제 길이는 별도로 검증한다. 짧아진 최종문에서 사과·호감·부정·조건·대우법이
+보존되는지 읽고, 어색한 어휘나 설명체가 남았다면 길이 통과와 별개의 품질 문제로 기록한다.
 
 ### 말높임
 
-- `speechLevel`은 문장 끝뿐 아니라 감탄, 인용, 혼잣말, 자기진술과 호칭까지 적용한다.
+- 상대에게 하는 말과 호칭이 현재 `speechLevel`을 따르는지 확인한다. 감탄사와 인용 속 타인의 말만으로
+  대우법 위반을 단정하지 않는다. 존댓말도 모욕에 반박할 수 있으며, 반말도 책임을 인정할 수 있다.
 - 관계 단계 상승만으로 말높임을 바꾸지 않는다. `FLEXIBLE`은 실제 전환 조건이 있을 때만 사용한다.
-- 기본 배치는 1챕터 `POLITE_KOREAN`, 2챕터 `FLEXIBLE`, 3챕터 `CASUAL_KOREAN`이다. `FLEXIBLE`은 존댓말로 시작해 한 번만 편한 말투로 넘어가고 되돌리지 않는다. 3챕터는 이미 말이 편해진 상태로 시작한다.
+- 이 템플릿의 배치는 1챕터 `POLITE_KOREAN`, 2챕터 `FLEXIBLE`, 3챕터 `CASUAL_KOREAN`이다.
+  신규 인물의 공통 기본값은 아니다. 인물별 profile에 시작 대우법과 전환 조건을 적고 실제 생성 이력으로 확인한다.
 - 말높임이 성격 원형의 불변값이면 세 profile과 모든 후속 bundle에서 같은 값으로 고정한다.
 - 청자 대우법의 값(`speechLevel`)과 조건(`addresseeStance`)은 profile이 소유한다. 공유 프레임은
   `speechLevelBlocks`로 값별 문단을 소유하고, 렌더 시 현재 값의 블록에 profile의
   `addresseeStance`를 주입한다. bundle contract에 같은 대우법을 반복하지 않는다.
-- 사용자의 호칭을 교정할 때 문제가 된 존칭을 그대로 인용하지 않는다. 반말 캐릭터라면
-  `박세라 씨 말고 세라`보다 `세라라고 불러`처럼 쓴다.
+- 고정된 교정 대사를 복사하기보다 해당 인물이 어떤 호칭을 원하며 어떻게 바로잡는지 적는다.
 
 박세라는 왕다경의 성격적 요소를 가져오면서도 초기 profile에서 존댓말과 `FLEXIBLE`로 바뀌어 원형의 핵심
 말투가 사라졌다. 세 profile을 `CASUAL_KOREAN`으로 고정한 뒤에는 전 챕터에서 반말을 유지했다. 따라서
@@ -171,14 +185,15 @@ profile, bundle에는 결과 규칙만 자연어로 옮긴다.
 
 ### 일반 대사의 주도권
 
-- 캐릭터는 현재 장면 안의 작은 선택지를 제시할 수 있지만 다음 데이트를 먼저 제안·확정하지 않는다.
-- 상호 호감 확인과 고백의 수락·거절은 사용자 발화와 별도 terminal/final 경로가 소유한다.
+- CHAPTER에서는 현재 장면의 선택을 제시할 수 있지만, 사용자 소유의 다음 데이트·관계 결론을 선점하지 않는다.
+- 현행 `/finalize`는 정산만 수행한다. 고백 수락 대사를 별도로 생성해야 한다는 과거 final writer 기준을 적용하지 않는다.
+- DATING/FREE_CHAT에서는 해당 profile의 주도권을 적용한다. 진행 챕터의 제안 금지를 그대로 복사하지 않는다.
 - 관계가 가까워졌다는 사실은 말높임 변경이나 미래 약속 선점이 아니라 질문 증가, 경청, 조건 철회,
   기다림, 자기 공개, 선택적 배려와 실제 비용 부담으로 표현한다.
 
 ## 저작 슬롯과 runtime contract
 
-모든 캐릭터 팩의 챕터는 **같은 세 단계**다. 장소·활동만 캐릭터 것이다.
+이 기존 3챕터 템플릿의 슬롯은 다음 세 단계다. 실제 신규 팩은 platform UID 원장의 편성을 따른다.
 
 | 슬롯 | 제품 이름 | `appliesToStage` | 터미널 |
 |---|---|---|---|
@@ -186,10 +201,9 @@ profile, bundle에는 결과 규칙만 자연어로 옮긴다.
 | 2 | 썸타기 | `ACQUAINTANCE` | 상호 호감 확인 (`USER_CONFIRM_MUTUAL_INTEREST`) |
 | 3 | 고백하기 | `FLIRTING` | 사용자 고백 (`USER_CONFESS`) |
 
-이 세 쌍은 예시가 아니라 P0의 **고정 값**이다. `pack-validate`는 배열 위치별로
-`entryStage`와 `terminalAction.type`을 함께 비교하므로, 각 값이 유효한 enum이어도 다른
-슬롯의 완전한 `terminalAction` 블록을 옮겨 붙이면 실패한다. 장면·활동을 바꾸더라도 다음
-ordered pair는 바꾸지 않는다.
+다음 ordered pair는 과거 P0의 3챕터 템플릿을 재현할 때 사용하는 값이다. 해당 fixture의 검증에서는
+`entryStage`와 `terminalAction.type`의 조합을 함께 확인한다. 현행 backoffice 저작에 이 배열 위치를
+고정 제약으로 적용하지 않으며, 실제 UID 원장과 각 chapter의 stage/predecessor 계약을 검증한다.
 
 ```text
 CHAPTER_1 = STRANGER     + USER_PROPOSE_ACTIVITY
@@ -342,15 +356,17 @@ registry가 한 번 pin한 같은 revision의 raw bytes가 바뀌면 `ImmutableA
 
 ## 검증과 승격 순서
 
-저작 순서는 다음 하나다.
+신규 저작은 workspace 문서 작성 → immutable revision → Draft → validation과 evidence → 독립 review →
+promotion → platform sync·activation 순서로 진행한다. 다음 파일 의존 순서는 동결된 Git fixture의
+구조를 재현할 때만 참고한다.
 
 ```text
 persona -> profiles -> assets -> definitions -> quest -> pointer
 ```
 
-첫 deterministic gate는 DB에 쓰지 않는 `pack-validate`다.
+과거 Git fixture의 첫 deterministic gate는 DB에 쓰지 않는 `pack-validate`였다.
 
-이 gate는 candidate의 chapter ID를 현재 ACTIVE quest들과 storage-neutral source API로
+이 fixture gate는 candidate의 chapter ID를 해당 fixture의 ACTIVE quest들과 storage-neutral source API로
 비교한다. 같은 캐릭터의 기존 active quest revision은 교체 후보 비교에서 제외하지만, 다른
 캐릭터가 쓰는 chapter ID와 하나라도 겹치면 실패한다. 별도 pack manifest나 저장소 전용
 목록을 만들지 않는다.
@@ -359,15 +375,18 @@ persona -> profiles -> assets -> definitions -> quest -> pointer
 uv run relationship-quest-content pack-validate --data-dir data --quest <quest-revision>
 ```
 
-승인 전에는 publish하지 않는다. 승인 뒤 순서는 `publish -> verify`다.
+신규·후속 콘텐츠의 운영 반입은 [온보딩 런북](../../runbooks/agent-character-onboarding.md)의
+workspace·revision·Admin Draft·검증·독립 review·promotion 경로를 따른다. 아래 CLI 발행 예시는
+동결된 Git 경로의 과거 기록이며, 현재 설치 명령을 뜻하지 않는다. 현재 disposable fixture 검증 명령은
+온보딩 런북에서 확인한다.
 
 ```text
 uv run relationship-quest-content publish --data-dir data
 uv run relationship-quest-content verify --data-dir data
 ```
 
-PDF 정본에서 파생된 다섯 캐릭터를 함께 검증할 때는 다음 순서를 그대로 쓴다. 다섯 건이 모두 통과한 뒤에만
-`publish`를 실행한다.
+PDF 정본에서 파생된 다섯 캐릭터의 동결 당시 검증 순서는 다음과 같다. 다섯 건이 모두 통과한 뒤
+`publish`를 실행했다.
 
 ```bash
 uv run relationship-quest-content pack-validate --data-dir data --quest lee-seoyeon-quest-v1
@@ -379,16 +398,12 @@ uv run relationship-quest-content publish --data-dir data
 uv run relationship-quest-content verify --data-dir data
 ```
 
-Admin control plane의 draft·review·promotion 절차는 마지막 두 명령을 대체할 수 있다. 다만 아티팩트 반입
-경로가 동작하고, 콘텐츠 데이터베이스 권한이 `content` 스키마까지 부여되어 있으며, release head 선행 조건이
-충족된 환경에서만 대체를 허용한다. 그렇지 않은 환경에서는 위의 CLI 두 명령을 그대로 사용한다.
-
 발행 리허설은 일회용 또는 로컬 PostgreSQL 인스턴스에서만 수행하고, 운영 데이터베이스와 운영 API에는 쓰지
 않는다.
 
-새 quest pointer는 별도 manifest를 만들지 않고 production
-`data/pointers/content-pointers-v1.json`의 기존 `pointers` 배열에 다음 **entry 하나**를
-추가한다.
+동결된 Git 경로에서 quest pointer는 별도 manifest 없이
+`data/pointers/content-pointers-v1.json`의 기존 `pointers` 배열에 다음 entry를 추가하는 구조였다.
+이는 형태 설명이며 신규 운영 반입 절차를 대신하지 않는다.
 
 ```json
 {
@@ -420,14 +435,16 @@ Admin control plane의 draft·review·promotion 절차는 마지막 두 명령�
 - [ ] 모든 need/fear/expression ref와 profile loop ref가 해소된다.
 - [ ] `load_data_tree`, `validate_tree`, `pack-validate`가 통과한다.
 - [ ] 각 profile의 `validate_for(persona, actual_contract)`가 closure 안에서 통과한다.
-- [ ] 새 quest entry가 기존 pointer manifest에 추가됐다.
-- [ ] 승인 뒤 `publish`, `verify`가 순서대로 통과했다.
+- [ ] 실제 platform 원장 편성에 맞는 Quest workspace와 immutable revision을 만들었다.
+- [ ] backoffice Draft의 검증·독립 review·promotion을 통과했다.
 - [ ] evidence-only 챕터라면 활동·선행조건 네 값이 `null`이고 라우터 pin이 활동 없는 버전이다.
-- [ ] backoffice에서 전체 CHAPTER·FREE_CHAT UID 원장 행을 비활성으로 먼저 발급하고,
-      chat-svc 발행·검증 뒤 backoffice sync와 activation gate를 통과했다.
+- [ ] platform Admin에서 전체 CHAPTER·FREE_CHAT UID 원장 행을 비활성으로 먼저 발급하고,
+      backoffice promotion 뒤 platform sync와 activation gate를 통과했다.
 - [ ] human semantic red-team과 출력 안전 평가를 통과했다.
 - [ ] 생성 계약 카드에서 정본·성격 불변값·세 장 말높임·응답 예산·initiative 상한을 확정했다.
 - [ ] 런타임 자산에 성격 원형의 이름이나 이전 직업·설정이 남지 않았다.
-- [ ] 실제 생성 대사가 1~3문장, 500자 이하이며 인용·감탄·혼잣말까지 말높임을 지켰다.
-- [ ] 캐릭터가 일반 대사에서 다음 데이트나 terminal 관계 결론을 먼저 확정하지 않았다.
-- [ ] 캐릭터별 Langfuse session에서 세 챕터 carryover와 실제 transcript를 검토했다.
+- [ ] 실제 일반 발화는 대개 1~2문장이며, 설명이 필요하면 3문장, 꼭 필요한 경우에도 4문장·400자 이하이고 현재 profile의 말높임을 지켰다.
+- [ ] 이력 0의 역할·장면, 고정 오프닝, 성격별 압력 반응, 구어성, 조건과 의미의 보존을 따로 검토했다.
+- [ ] 캐릭터가 현재 CHAPTER/FREE_CHAT의 주도권을 지켰다.
+- [ ] 실제 progression 여정을 carryover로 두 번 연속 통과하고 모든 FREE_CHAT 배경을 검토했다. FREE_CHAT-only 편성에는 허구의 progression을 만들지 않았다.
+- [ ] 기준안·후보의 native request와 실제 최종 transcript, 실패 원문·오류·미실행·재검사 범위를 보존했다.

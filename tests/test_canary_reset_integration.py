@@ -22,16 +22,12 @@ import pytest
 import sqlalchemy as sa
 from psycopg import sql
 
-from relationship_quest_chat.adapters.http.admin_main import bootstrap_admin
-from relationship_quest_chat.adapters.storage.postgres.admin_repository import (
-    PostgresAdminRepository,
-)
-from relationship_quest_chat.admin.canary_reset import (
+from scripts.db_ops.canary_reset import (
     EXPECTED_MIGRATION_REVISION,
     CanaryResetSettings,
     reset_canary,
 )
-from relationship_quest_chat.admin.postgres_database import (
+from scripts.db_ops.postgres_database import (
     PostgresEndpoint,
     connect_admin,
     drop_database,
@@ -40,7 +36,7 @@ from relationship_quest_chat.admin.postgres_database import (
 pytestmark = pytest.mark.pg
 
 ADMIN_URL_VARIABLE = "RQC_PG_TEST_ADMIN_URL"
-DATABASE_PREFIX = "rqc_reset_"
+DATABASE_PREFIX = "rqc_test_reset"
 ROLE_PREFIX = "rqc_role_"
 ROLE_PASSWORD = "rqc-disposable-test-only"
 
@@ -206,12 +202,26 @@ def test_real_reset_bootstraps_a_nested_canary_database_for_separated_roles(
     assert int(character_memberships) > 0
     assert int(chapter_memberships) > 0
 
-    # Admin startup bootstraps mutable metadata through its dedicated credential.
+    # The repository operation must leave the dedicated backoffice credential able
+    # to mutate only the shared Admin schema. Bootstrap behavior lives in backoffice.
     admin_engine = sa.create_engine(admin_url)
-    repository = PostgresAdminRepository(admin_engine)
     try:
-        bootstrap_admin(repository, owner_id="canary-owner")
-        with admin_engine.connect() as connection:
+        with admin_engine.begin() as connection:
+            connection.execute(
+                sa.text(
+                    "INSERT INTO admin.principals "
+                    "(actor_id, status, created_at, updated_at) "
+                    "VALUES ('canary-owner', 'ACTIVE', now(), now())"
+                )
+            )
+            connection.execute(
+                sa.text(
+                    "INSERT INTO admin.audit_events "
+                    "(id, actor_id, action, target_type, target_id, metadata, created_at) "
+                    "VALUES ('audit-canary-owner', 'canary-owner', 'ROLE_GRANTED', "
+                    "'PRINCIPAL', 'canary-owner', '{}'::jsonb, now())"
+                )
+            )
             principals = connection.execute(
                 sa.text("SELECT count(*) FROM admin.principals")
             ).scalar_one()
@@ -219,7 +229,6 @@ def test_real_reset_bootstraps_a_nested_canary_database_for_separated_roles(
                 sa.text("SELECT count(*) FROM admin.audit_events")
             ).scalar_one()
     finally:
-        repository.dispose()
         admin_engine.dispose()
     assert int(principals) == 1
     assert int(audits) == 1

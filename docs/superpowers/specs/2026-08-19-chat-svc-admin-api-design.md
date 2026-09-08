@@ -1,5 +1,6 @@
 # chat-svc admin API 설계
 
+- 대체됨(2026-09-07 인덱스 감사): 폐기 → `2026-08-24-character-pack-admin-control-plane-design.md` — 운영 조치 API 6개·`runtime.admin_actions`·migration 0012는 만들어지지 않음. 본문은 역사 기록으로 불변. 인덱스는 `README.md`.
 - 작성일: 2026-08-19 (브레인스토밍), 스펙 작성 2026-08-20
 - 상태: DRAFT — 사용자 리뷰 대기
 - 선행 정본: `docs/deployment/chat-svc-internal-api.md`(사용자 API 계약),

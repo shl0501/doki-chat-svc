@@ -385,9 +385,9 @@ def test_already_pinned_run_synthesizes_ready_without_provider_work(repository) 
     # `test_inline_generation` 의 저작 오프닝 테스트가 본다.
     persisted = repository.load_run("run_open_pinned")
     authored = persisted.content.chapter.definition.opening
-    assert "audioRef" in started.terminal.payload
-    assert started.terminal.payload["audioRef"] == (
-        authored.audio_ref if authored is not None else None
+    assert "openingAssetId" in started.terminal.payload
+    assert started.terminal.payload["openingAssetId"] == (
+        authored.opening_asset_id if authored is not None else None
     )
     again = _start_opening(repository, "run_open_pinned", "open-2", tts_client_id="tts-other")
     assert again.job.job_id == started.job.job_id

@@ -25,7 +25,7 @@ ARG VCS_REF=unknown
 ARG IMAGE_VERSION=0.1.0
 ARG SOURCE_URL=unknown
 LABEL org.opencontainers.image.title="relationship-quest-chat" \
-      org.opencontainers.image.description="Internal chapter-chat API, worker, migration, and content jobs" \
+      org.opencontainers.image.description="Internal chapter-chat API, workers, and migration job" \
       org.opencontainers.image.revision="${VCS_REF}" \
       org.opencontainers.image.version="${IMAGE_VERSION}" \
       org.opencontainers.image.source="${SOURCE_URL}"
@@ -42,7 +42,8 @@ COPY --from=build /opt/rqc-venv /opt/rqc-venv
 COPY --chown=10001:10001 src ./src
 COPY --chown=10001:10001 migrations ./migrations
 COPY --chown=10001:10001 alembic.ini pyproject.toml README.md ./
-# Git-authored content is required by the publish/verify one-shot role.
+# Git-authored content supports the explicit local compiler fallback; the image has
+# no publisher executable or writer credential.
 COPY --chown=10001:10001 data ./data
 
 USER 10001:10001

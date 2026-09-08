@@ -1,6 +1,8 @@
 # Binary Chapter Outcome Design
 
 Date: 2026-08-21
+Status: implemented, current (`ChapterOutcome = PASS | FAIL`). Index audit 2026-09-07.
+
 
 ## Purpose
 

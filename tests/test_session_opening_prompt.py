@@ -255,8 +255,15 @@ def test_compile_opening_includes_archive_meeting_persona_and_profile() -> None:
         required_predecessors=(ACTIVE_CH1_UID,),
     )
     ch2_wire = "\n".join(message.content for message in compiled_ch2.messages)
-    assert f"[ARCHIVED_DIALOGUE_START: {ACTIVE_CH1_UID}]" in ch2_wire
-    assert "과거 사용자 ch1" in ch2_wire
+    archive_reference = next(
+        message
+        for message in compiled_ch2.messages
+        if message.content.startswith("[ARCHIVED_DIALOGUE_REFERENCE]\n")
+    )
+    start = archive_reference.content.index("{")
+    end = archive_reference.content.rindex("}") + 1
+    assert archive_reference.role is ChatRole.USER
+    assert json.loads(archive_reference.content[start:end]) == _ch1_archive().as_dict()
     assert "[CURRENT_RELATIONSHIP:" in ch2_wire
 
 

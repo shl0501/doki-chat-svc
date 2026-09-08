@@ -24,8 +24,10 @@ in-memory adapter(`adapters/storage/in_memory.py`)와 **의미가 같아야 한�
 
 from __future__ import annotations
 
+import math
 import os
 from collections.abc import Callable, Mapping
+from datetime import timedelta
 from uuid import UUID, uuid4
 
 import sqlalchemy as sa
@@ -37,6 +39,8 @@ from relationship_quest_chat.adapters.storage.chapter_serde import (
     RunRows,
     snapshot_from_rows,
     snapshot_to_rows,
+    turn_assessment_from_payload,
+    turn_assessment_to_payload,
 )
 from relationship_quest_chat.adapters.storage.postgres import schema
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
@@ -61,6 +65,8 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     MAX_PENDING_ASSESSMENTS,
     AssessmentBacklog,
     AssessmentJob,
+    AssessmentProjectionOutcome,
+    AssessmentProjector,
     ChapterRepositoryError,
     ConcurrentRunUpdate,
     ConflictingAssessment,
@@ -72,9 +78,12 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     PersistedRun,
     StaleAssessmentClaim,
     StaleGenerationClaim,
+    StoredAssessmentResult,
     TurnSuperseded,
     UnknownRun,
+    validate_lease_seconds,
     validate_run_content_bundle,
+    validate_stored_assessment_result,
 )
 
 # 한 계보에 하나만 존재할 수 있는 상태 = `uq_chapter_runs_open`의 술어.
@@ -249,6 +258,13 @@ def _db_now_plus(seconds: float) -> sa.TextClause:
     )
 
 
+def _projection_retry_at(seconds: float) -> sa.TextClause:
+    """Schedule after this attempt, even if its transaction started long ago."""
+    return sa.text("clock_timestamp() + make_interval(secs => :retry_seconds)").bindparams(
+        retry_seconds=float(seconds)
+    )
+
+
 def _constraint_name(error: IntegrityError) -> str | None:
     """psycopg가 실어주는 위반 제약 이름(없으면 None)."""
 
@@ -333,7 +349,7 @@ class PostgresChapterRunRepository:
                         character_uid=new_run.character_uid,
                         chapter_uid=new_run.chapter_uid,
                         meeting_context=new_run.meeting_context,
-                        voice_set=new_run.voice_set,
+                        voice_id=new_run.voice_id,
                         user_display_name=new_run.user_display_name,
                         background=new_run.background,
                         content_release_id=new_run.content.ref.release_id,
@@ -357,6 +373,9 @@ class PostgresChapterRunRepository:
                 sa.insert(schema.chapter_run_aggregate).values(
                     run_id=new_run.run_id, **rows.aggregate
                 )
+            )
+            conn.execute(
+                sa.insert(schema.assessment_projection_jobs).values(run_id=new_run.run_id)
             )
             self._append(
                 conn,
@@ -423,7 +442,12 @@ class PostgresChapterRunRepository:
 
     def list_runs(self, *, user_id: str, character_uid: UUID) -> tuple[PersistedRun, ...]:
         _require_uuid(character_uid, "character_uid")
+        # Headers, aggregates and event rows must come from the same snapshot.
+        # A read snapshot avoids locking every historical run against projection.
         with self._engine.begin() as conn:
+            # Set transaction characteristics before the first snapshot-taking
+            # query. This also permits checkout hooks that already issued SET.
+            conn.exec_driver_sql("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
             headers = conn.execute(
                 self._header_query()
                 .where(schema.chapter_runs.c.user_id == user_id)
@@ -1396,7 +1420,7 @@ class PostgresChapterRunRepository:
                 "executionMode": execution_mode.value,
                 "segments": committed,
                 "source": OpeningSource.PINNED.value,
-                "audioRef": self._authored_opening_audio_ref(conn, run_id),
+                "openingAssetId": self._authored_opening_asset_id(conn, run_id),
             },
         )
         return GenerationAttemptStart(
@@ -1405,8 +1429,10 @@ class PostgresChapterRunRepository:
             terminal=terminal,
         )
 
-    def _authored_opening_audio_ref(self, conn: sa.Connection, run_id: str) -> str | None:
-        """run 이 pin 한 챕터 콘텐츠의 첫 마디 음성 키. 릴리스 전에 열린 run 은 None 이다.
+    def _authored_opening_asset_id(self, conn: sa.Connection, run_id: str) -> str | None:
+        """run 이 pin 한 챕터 콘텐츠의 첫 마디 음성(voice-svc 오프닝 발행 기록 UUID).
+
+        릴리스 전에 열린 run 은 None 이다.
 
         문장은 `chapter_runs.opening_dialogue` 가 정본이고(create 때 콘텐츠에서 pin),
         음성 키는 같은 콘텐츠 스냅샷에서 읽는다 — 컬럼을 더하지 않는다.
@@ -1417,7 +1443,7 @@ class PostgresChapterRunRepository:
         if header is None:
             return None
         opening = self._pinned_content(header).chapter.definition.opening
-        return opening.audio_ref if opening is not None else None
+        return opening.opening_asset_id if opening is not None else None
 
     def _cas_opening(
         self,
@@ -1684,10 +1710,16 @@ class PostgresChapterRunRepository:
             return int(
                 conn.execute(
                     sa.select(sa.func.count())
-                    .select_from(schema.assessment_jobs)
+                    .select_from(
+                        schema.assessment_jobs.join(
+                            schema.chapter_runs,
+                            schema.chapter_runs.c.id == schema.assessment_jobs.c.run_id,
+                        )
+                    )
                     .where(
                         schema.assessment_jobs.c.run_id == run_id,
-                        schema.assessment_jobs.c.status != JOB_DONE,
+                        schema.assessment_jobs.c.turn_no
+                        > schema.chapter_runs.c.assessed_through_turn,
                     )
                 ).scalar_one()
             )
@@ -1696,10 +1728,16 @@ class PostgresChapterRunRepository:
     def _require_assessment_capacity(conn: sa.Connection, run_id: str) -> None:
         depth = conn.execute(
             sa.select(sa.func.count())
-            .select_from(schema.assessment_jobs)
+            .select_from(
+                schema.assessment_jobs.join(
+                    schema.chapter_runs,
+                    schema.chapter_runs.c.id == schema.assessment_jobs.c.run_id,
+                )
+            )
             .where(
                 schema.assessment_jobs.c.run_id == run_id,
-                schema.assessment_jobs.c.status != JOB_DONE,
+                schema.assessment_jobs.c.turn_no
+                > schema.chapter_runs.c.assessed_through_turn,
             )
         ).scalar_one()
         if int(depth) >= MAX_PENDING_ASSESSMENTS:
@@ -2016,6 +2054,9 @@ class PostgresChapterRunRepository:
                     jobs.c.turn_no,
                     jobs.c.attempts,
                     jobs.c.claim_version,
+                    sa.extract("epoch", sa.func.now() - jobs.c.created_at).label(
+                        "queue_age_seconds"
+                    ),
                 )
                 .select_from(
                     jobs.join(schema.chapter_runs, schema.chapter_runs.c.id == jobs.c.run_id)
@@ -2036,9 +2077,44 @@ class PostgresChapterRunRepository:
                 turn_no=row.turn_no,
                 attempts=row.attempts,
                 claim_version=row.claim_version,
+                queue_age_seconds=float(row.queue_age_seconds),
             )
             for row in ordered
         )
+
+    def renew_assessment_lease(
+        self,
+        run_id: str,
+        turn_no: int,
+        *,
+        claim_version: int,
+        lease_seconds: float,
+    ) -> bool:
+        duration = validate_lease_seconds(lease_seconds)
+        jobs = schema.assessment_jobs
+        with self._engine.begin() as conn:
+            # Acquire the row before reading the clock: an UPDATE can wait on a
+            # lock past lease expiry while transaction now() stays unchanged.
+            self._lock_assessment_job(conn, run_id, turn_no)
+            updated = conn.execute(
+                sa.update(jobs)
+                .where(
+                    jobs.c.run_id == run_id,
+                    jobs.c.turn_no == turn_no,
+                    jobs.c.status == JOB_RUNNING,
+                    jobs.c.claim_version == claim_version,
+                    jobs.c.lease_expires_at.is_not(None),
+                    jobs.c.lease_expires_at > sa.func.clock_timestamp(),
+                )
+                .values(
+                    lease_expires_at=sa.func.greatest(
+                        jobs.c.lease_expires_at,
+                        sa.func.clock_timestamp() + timedelta(seconds=duration),
+                    ),
+                    updated_at=sa.func.now(),
+                )
+            )
+            return updated.rowcount == 1
 
     def record_claimed_assessment(
         self,
@@ -2051,34 +2127,33 @@ class PostgresChapterRunRepository:
     ) -> None:
         jobs = schema.assessment_jobs
         with self._engine.begin() as conn:
-            job = (
-                conn.execute(
-                    sa.select(
-                        jobs.c.status,
-                        jobs.c.claim_version,
-                        (jobs.c.lease_expires_at > sa.func.now()).label("lease_is_live"),
-                    )
-                    .where(jobs.c.run_id == run_id, jobs.c.turn_no == turn_no)
-                    .with_for_update()
-                )
-                .mappings()
-                .one_or_none()
-            )
+            job = self._lock_assessment_job(conn, run_id, turn_no)
             if job is None:
                 raise ChapterRepositoryError(f"unknown assessment job: {run_id} turn {turn_no}")
             if (
                 job["status"] != JOB_RUNNING
                 or job["claim_version"] != claim_version
-                or job["lease_is_live"] is not True
+                or conn.execute(
+                    sa.select(jobs.c.lease_expires_at > sa.func.clock_timestamp()).where(
+                        jobs.c.run_id == run_id, jobs.c.turn_no == turn_no
+                    )
+                ).scalar_one()
+                is not True
             ):
                 raise StaleAssessmentClaim(f"stale assessment claim: {run_id} turn {turn_no}")
 
             self._record_assessment_transaction(
                 conn, run_id, turn_no=turn_no, before=before, after=after
             )
+            # The live claim was checked after acquiring its row lock. Keep that
+            # lock through this atomic commit: recovery cannot replace the owner
+            # midway through projection, even if wall time crosses lease expiry.
             conn.execute(
                 sa.update(jobs)
-                .where(jobs.c.run_id == run_id, jobs.c.turn_no == turn_no)
+                .where(
+                    jobs.c.run_id == run_id,
+                    jobs.c.turn_no == turn_no,
+                )
                 .values(
                     status=JOB_DONE,
                     lease_expires_at=None,
@@ -2086,6 +2161,387 @@ class PostgresChapterRunRepository:
                     updated_at=sa.func.now(),
                 )
             )
+
+    def store_claimed_assessment_result(
+        self,
+        run_id: str,
+        *,
+        result: StoredAssessmentResult,
+        claim_version: int,
+    ) -> bool:
+        # Validation deliberately finishes before the write transaction. load_run's
+        # aggregate SHARE lock must never be retained while requesting the projection
+        # row, whose projector lock order is projection -> aggregate -> public cursor.
+        persisted = self.load_run(run_id)
+        validate_stored_assessment_result(persisted, result)
+        self._ensure_assessment_projection_job(run_id)
+        payload = turn_assessment_to_payload(result.assessment)
+        values = {
+            "run_id": run_id,
+            "turn_no": result.turn_no,
+            "assessor_version": result.assessor_version,
+            "payload": payload,
+            "relationship_rule_set_version": result.relationship_rule_set_version,
+            "input_fingerprint": result.input_fingerprint,
+            "release_id": result.content_ref.release_id,
+            "character_version_id": result.content_ref.character_version_id,
+            "chapter_version_id": result.content_ref.chapter_version_id,
+            "generation_profile_version_id": result.content_ref.generation_profile_version_id,
+            "accepted_claim_version": claim_version,
+        }
+
+        jobs = schema.assessment_jobs
+        raw_results = schema.assessment_results
+        projection_jobs = schema.assessment_projection_jobs
+        with self._engine.begin() as conn:
+            job = self._lock_assessment_job(conn, run_id, result.turn_no)
+            if job is None:
+                raise ChapterRepositoryError(
+                    f"unknown assessment job: {run_id} turn {result.turn_no}"
+                )
+
+            existing = (
+                conn.execute(
+                    sa.select(raw_results).where(
+                        raw_results.c.run_id == run_id,
+                        raw_results.c.turn_no == result.turn_no,
+                        raw_results.c.assessor_version == result.assessor_version,
+                    )
+                )
+                .mappings()
+                .one_or_none()
+            )
+            if existing is not None:
+                if int(existing["accepted_claim_version"]) != claim_version:
+                    raise StaleAssessmentClaim(
+                        f"stale assessment claim: {run_id} turn {result.turn_no}"
+                    )
+                equivalent = all(
+                    existing[name] == value
+                    for name, value in values.items()
+                    if name != "run_id"
+                )
+                if equivalent:
+                    return False
+                raise ConflictingAssessment(
+                    f"turn {result.turn_no} already has a different durable assessment"
+                )
+
+            if (
+                job["status"] != JOB_RUNNING
+                or int(job["claim_version"]) != claim_version
+                or conn.execute(
+                    sa.select(jobs.c.lease_expires_at > sa.func.clock_timestamp()).where(
+                        jobs.c.run_id == run_id,
+                        jobs.c.turn_no == result.turn_no,
+                    )
+                ).scalar_one()
+                is not True
+            ):
+                raise StaleAssessmentClaim(
+                    f"stale assessment claim: {run_id} turn {result.turn_no}"
+                )
+
+            canonical = (
+                conn.execute(
+                    sa.select(
+                        schema.turn_assessments.c.assessor_version,
+                        schema.turn_assessments.c.payload,
+                    ).where(
+                        schema.turn_assessments.c.run_id == run_id,
+                        schema.turn_assessments.c.turn_no == result.turn_no,
+                    )
+                )
+                .mappings()
+                .one_or_none()
+            )
+            if canonical is not None and (
+                canonical["assessor_version"] != result.assessor_version
+                or canonical["payload"] != payload
+            ):
+                raise ConflictingAssessment(
+                    f"turn {result.turn_no} conflicts with the canonical assessment"
+                )
+
+            projection = (
+                conn.execute(
+                    sa.select(projection_jobs.c.run_id)
+                    .where(projection_jobs.c.run_id == run_id)
+                    .with_for_update()
+                )
+                .scalar_one_or_none()
+            )
+            if projection is None:
+                raise ChapterRepositoryError(f"run has no assessment projection job: {run_id}")
+
+            conn.execute(sa.insert(raw_results).values(**values))
+            conn.execute(
+                sa.update(jobs)
+                .where(jobs.c.run_id == run_id, jobs.c.turn_no == result.turn_no)
+                .values(
+                    status=JOB_DONE,
+                    lease_expires_at=None,
+                    next_retry_at=None,
+                    updated_at=sa.func.now(),
+                )
+            )
+            conn.execute(
+                sa.update(projection_jobs)
+                .where(projection_jobs.c.run_id == run_id)
+                .values(
+                    requested_version=projection_jobs.c.requested_version + 1,
+                    next_retry_at=sa.func.clock_timestamp(),
+                    updated_at=sa.func.now(),
+                )
+            )
+            return True
+
+    def _ensure_assessment_projection_job(self, run_id: str) -> None:
+        """Bridge runs created by an old API binary after migration backfill."""
+
+        jobs = schema.assessment_projection_jobs
+        with self._engine.begin() as conn:
+            exists = conn.execute(
+                sa.select(jobs.c.run_id).where(jobs.c.run_id == run_id)
+            ).scalar_one_or_none()
+            if exists is None:
+                conn.execute(
+                    pg_insert(jobs).values(run_id=run_id).on_conflict_do_nothing()
+                )
+
+    def pending_assessment_projection_runs(self, *, batch: int) -> tuple[str, ...]:
+        if batch <= 0:
+            return ()
+        jobs = schema.assessment_projection_jobs
+        with self._engine.begin() as conn:
+            rows = conn.execute(
+                sa.select(jobs.c.run_id)
+                .where(
+                    jobs.c.requested_version > jobs.c.processed_version,
+                    jobs.c.next_retry_at <= sa.func.clock_timestamp(),
+                )
+                .order_by(jobs.c.next_retry_at, jobs.c.updated_at, jobs.c.run_id)
+                .limit(batch)
+                .with_for_update(skip_locked=True)
+            ).scalars().all()
+        return tuple(rows)
+
+    def project_assessment_results(
+        self,
+        run_id: str,
+        *,
+        projector: AssessmentProjector,
+        retry_delay_seconds: float = 1.0,
+    ) -> AssessmentProjectionOutcome | None:
+        retry_delay = float(retry_delay_seconds)
+        if retry_delay <= 0 or not math.isfinite(retry_delay):
+            raise ValueError("retry_delay_seconds must be a positive finite number")
+
+        jobs = schema.assessment_projection_jobs
+        failure: BaseException | None = None
+        outcome: AssessmentProjectionOutcome | None = None
+        with self._engine.begin() as conn:
+            projection = (
+                conn.execute(
+                    sa.select(jobs)
+                    .where(
+                        jobs.c.run_id == run_id,
+                        jobs.c.requested_version > jobs.c.processed_version,
+                        jobs.c.next_retry_at <= sa.func.clock_timestamp(),
+                    )
+                    .with_for_update(skip_locked=True)
+                )
+                .mappings()
+                .one_or_none()
+            )
+            if projection is None:
+                return None
+
+            savepoint = conn.begin_nested()
+            try:
+                conn.execute(
+                    sa.select(schema.chapter_run_aggregate.c.run_id)
+                    .where(schema.chapter_run_aggregate.c.run_id == run_id)
+                    .with_for_update()
+                ).one()
+                conn.execute(
+                    sa.select(schema.chapter_runs.c.id)
+                    .where(schema.chapter_runs.c.id == run_id)
+                    .with_for_update()
+                ).one()
+                header = self._header(conn, run_id)
+                persisted = self._persisted(conn, header)
+                before_cursor = persisted.snapshot.assessed_through_turn
+                if persisted.snapshot.status is ChapterStatus.ABANDONED:
+                    results = ()
+                    after = persisted.snapshot
+                else:
+                    raw_rows = (
+                        conn.execute(
+                            sa.select(schema.assessment_results)
+                            .where(
+                                schema.assessment_results.c.run_id == run_id,
+                                schema.assessment_results.c.turn_no > before_cursor,
+                            )
+                            .order_by(schema.assessment_results.c.turn_no)
+                        )
+                        .mappings()
+                        .all()
+                    )
+                    results = tuple(self._stored_assessment_result(row) for row in raw_rows)
+                    after = projector(persisted, results)
+                    self._persist_projected_assessments(conn, persisted, after, results)
+                savepoint.commit()
+            except BaseException as error:
+                savepoint.rollback()
+                conn.execute(
+                    sa.update(jobs)
+                    .where(jobs.c.run_id == run_id)
+                    .values(
+                        next_retry_at=_projection_retry_at(retry_delay),
+                        updated_at=sa.func.now(),
+                    )
+                )
+                failure = error
+            else:
+                after_cursor = after.assessed_through_turn
+                pending_gap = any(
+                    result.turn_no > after_cursor for result in results
+                )
+                values: dict[str, object] = {
+                    "updated_at": sa.func.now(),
+                }
+                if pending_gap:
+                    values["next_retry_at"] = _projection_retry_at(retry_delay)
+                else:
+                    values.update(
+                        processed_version=int(projection["requested_version"]),
+                        next_retry_at=sa.func.clock_timestamp(),
+                    )
+                conn.execute(
+                    sa.update(jobs).where(jobs.c.run_id == run_id).values(**values)
+                )
+                outcome = AssessmentProjectionOutcome(
+                    run_id=run_id,
+                    assessed_through_turn=after_cursor,
+                    projected_turns=after_cursor - before_cursor,
+                    pending_gap=pending_gap,
+                )
+
+        if failure is not None:
+            raise failure
+        return outcome
+
+    @staticmethod
+    def _stored_assessment_result(row: Mapping) -> StoredAssessmentResult:
+        return StoredAssessmentResult(
+            turn_no=int(row["turn_no"]),
+            assessment=turn_assessment_from_payload(row["payload"]),
+            assessor_version=row["assessor_version"],
+            relationship_rule_set_version=row["relationship_rule_set_version"],
+            input_fingerprint=row["input_fingerprint"],
+            content_ref=AggregateVersionRef(
+                release_id=row["release_id"],
+                character_version_id=int(row["character_version_id"]),
+                chapter_version_id=int(row["chapter_version_id"]),
+                generation_profile_version_id=int(row["generation_profile_version_id"]),
+            ),
+        )
+
+    def _persist_projected_assessments(
+        self,
+        conn: sa.Connection,
+        persisted: PersistedRun,
+        after: ChapterSnapshot,
+        results: tuple[StoredAssessmentResult, ...],
+    ) -> None:
+        before = persisted.snapshot
+        if after.run_id != persisted.run_id:
+            raise ChapterRepositoryError("projector returned a snapshot for another run")
+        if (
+            after.status != before.status
+            or after.dialogue_turns != before.dialogue_turns
+            or after.opening_dialogue != before.opening_dialogue
+            or after.final_proposal != before.final_proposal
+            or after.settlement != before.settlement
+            or after.settlement_cutoff_turn != before.settlement_cutoff_turn
+            or after.final_character_dialogue != before.final_character_dialogue
+            or after.completion_events != before.completion_events
+        ):
+            raise ChapterRepositoryError("projector changed state outside assessment projection")
+        if not (
+            before.assessed_through_turn
+            <= after.assessed_through_turn
+            <= len(after.dialogue_turns)
+        ):
+            raise ChapterRepositoryError("projector returned an invalid assessed cursor")
+
+        before_by_turn = {
+            submission.turn_no: submission.assessment
+            for submission in before.assessment_submissions
+        }
+        after_by_turn = {
+            submission.turn_no: submission.assessment
+            for submission in after.assessment_submissions
+        }
+        if any(
+            after_by_turn.get(turn_no) != assessment
+            for turn_no, assessment in before_by_turn.items()
+        ):
+            raise ChapterRepositoryError("projector changed a canonical assessment")
+        raw_assessments = {result.turn_no: result.assessment for result in results}
+        for turn_no in range(
+            before.assessed_through_turn + 1,
+            after.assessed_through_turn + 1,
+        ):
+            expected = raw_assessments.get(turn_no, before_by_turn.get(turn_no))
+            if expected is None or after_by_turn.get(turn_no) != expected:
+                raise ChapterRepositoryError("projector cursor does not match stored results")
+        for turn_no, assessment in after_by_turn.items():
+            if turn_no not in before_by_turn and raw_assessments.get(turn_no) != assessment:
+                raise ChapterRepositoryError("projector added an assessment without raw data")
+
+        before_rows = snapshot_to_rows(before)
+        after_rows = snapshot_to_rows(after)
+        plan = _added_rows(before_rows, after_rows)
+        raw_by_turn = {
+            result.turn_no: turn_assessment_to_payload(result.assessment) for result in results
+        }
+        for row in plan["turn_assessments"]:
+            if raw_by_turn.get(int(row["turn_no"])) != row["payload"]:
+                raise ConflictingAssessment(
+                    f"projector invented or changed assessment turn {row['turn_no']}"
+                )
+
+        conn.execute(
+            sa.update(schema.chapter_run_aggregate)
+            .where(schema.chapter_run_aggregate.c.run_id == persisted.run_id)
+            .values(updated_at=sa.func.now(), **after_rows.aggregate)
+        )
+        self._append(
+            conn,
+            persisted.run_id,
+            plan,
+            assessor_version=persisted.assessor_version,
+        )
+        conn.execute(
+            sa.update(schema.chapter_runs)
+            .where(schema.chapter_runs.c.id == persisted.run_id)
+            .values(assessed_through_turn=after.assessed_through_turn)
+        )
+
+    @staticmethod
+    def _lock_assessment_job(conn, run_id: str, turn_no: int):
+        jobs = schema.assessment_jobs
+        return (
+            conn.execute(
+                sa.select(jobs.c.status, jobs.c.claim_version)
+                .where(jobs.c.run_id == run_id, jobs.c.turn_no == turn_no)
+                .with_for_update()
+            )
+            .mappings()
+            .one_or_none()
+        )
 
     def fail_assessment_job(
         self,
@@ -2115,6 +2571,9 @@ class PostgresChapterRunRepository:
             }
         jobs = schema.assessment_jobs
         with self._engine.begin() as conn:
+            # Acquire the row before reading the clock: an UPDATE can wait on a
+            # lock past lease expiry while transaction now() stays unchanged.
+            self._lock_assessment_job(conn, run_id, turn_no)
             updated = conn.execute(
                 sa.update(jobs)
                 .where(
@@ -2123,7 +2582,7 @@ class PostgresChapterRunRepository:
                     jobs.c.status == JOB_RUNNING,
                     jobs.c.claim_version == claim_version,
                     jobs.c.lease_expires_at.is_not(None),
-                    jobs.c.lease_expires_at > sa.func.now(),
+                    jobs.c.lease_expires_at > sa.func.clock_timestamp(),
                 )
                 .values(**values)
             )
@@ -2197,7 +2656,7 @@ class PostgresChapterRunRepository:
             runs.c.character_uid,
             runs.c.chapter_uid,
             runs.c.meeting_context,
-            runs.c.voice_set,
+            runs.c.voice_id,
             runs.c.user_display_name,
             runs.c.background,
             runs.c.carryover_from_run_id,
@@ -2251,7 +2710,7 @@ class PostgresChapterRunRepository:
             character_uid=header.character_uid,
             chapter_uid=header.chapter_uid,
             meeting_context=header.meeting_context,
-            voice_set=header.voice_set,
+            voice_id=header.voice_id,
             user_display_name=header.user_display_name,
             background=header.background,
             carryover_from_run_id=header.carryover_from_run_id,

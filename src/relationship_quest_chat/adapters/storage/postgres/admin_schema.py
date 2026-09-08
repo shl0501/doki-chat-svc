@@ -8,6 +8,13 @@ from sqlalchemy.dialects.postgresql import JSONB
 ADMIN_SCHEMA = "admin"
 admin_metadata = sa.MetaData(schema=ADMIN_SCHEMA)
 
+AUTHORING_CHANGE_TYPES = (
+    "INITIAL_CHARACTER",
+    "CHARACTER_REVISION",
+    "CHAPTER_REVISION",
+    "QUEST_REVISION",
+)
+
 
 def _timestamp(name: str, *, nullable: bool = False) -> sa.Column:
     return sa.Column(
@@ -81,6 +88,151 @@ role_bindings = sa.Table(
     ),
 )
 
+authoring_projects = sa.Table(
+    "authoring_projects",
+    admin_metadata,
+    sa.Column("id", sa.Text, primary_key=True),
+    sa.Column("platform_character_id", sa.BigInteger, nullable=False, unique=True),
+    sa.Column("character_uid", sa.Uuid, nullable=False, unique=True),
+    sa.Column("state", sa.Text, nullable=False),
+    sa.Column("workspace_version", sa.Integer, nullable=False, server_default="1"),
+    sa.Column(
+        "latest_revision_id",
+        sa.Text,
+        sa.ForeignKey(
+            "admin.authoring_revisions.id",
+            name="fk_admin_authoring_projects_latest_revision",
+            ondelete="RESTRICT",
+            use_alter=True,
+        ),
+    ),
+    sa.Column(
+        "created_by",
+        sa.Text,
+        sa.ForeignKey("admin.principals.actor_id", ondelete="RESTRICT"),
+        nullable=False,
+    ),
+    sa.Column(
+        "updated_by",
+        sa.Text,
+        sa.ForeignKey("admin.principals.actor_id", ondelete="RESTRICT"),
+        nullable=False,
+    ),
+    _timestamp("created_at"),
+    _timestamp("updated_at"),
+    sa.CheckConstraint(
+        "state IN ('ACTIVE','ARCHIVED')",
+        name="ck_admin_authoring_projects_state",
+    ),
+    sa.CheckConstraint(
+        "workspace_version > 0",
+        name="ck_admin_authoring_projects_version",
+    ),
+)
+
+authoring_documents = sa.Table(
+    "authoring_documents",
+    admin_metadata,
+    sa.Column(
+        "project_id",
+        sa.Text,
+        sa.ForeignKey("admin.authoring_projects.id", ondelete="RESTRICT"),
+        nullable=False,
+    ),
+    sa.Column("document_type", sa.Text, nullable=False),
+    sa.Column("document_key", sa.Text, nullable=False),
+    sa.Column("body", JSONB, nullable=False),
+    sa.Column("body_sha256", sa.Text, nullable=False),
+    sa.PrimaryKeyConstraint(
+        "project_id",
+        "document_type",
+        "document_key",
+        name="pk_admin_authoring_documents",
+    ),
+    sa.CheckConstraint(
+        "body_sha256 ~ '^[0-9a-f]{64}$'",
+        name="ck_admin_authoring_documents_sha256",
+    ),
+)
+
+authoring_revisions = sa.Table(
+    "authoring_revisions",
+    admin_metadata,
+    sa.Column("id", sa.Text, primary_key=True),
+    sa.Column(
+        "project_id",
+        sa.Text,
+        sa.ForeignKey("admin.authoring_projects.id", ondelete="RESTRICT"),
+        nullable=False,
+    ),
+    sa.Column("revision_number", sa.Integer, nullable=False),
+    sa.Column(
+        "previous_revision_id",
+        sa.Text,
+        sa.ForeignKey("admin.authoring_revisions.id", ondelete="RESTRICT"),
+    ),
+    sa.Column("change_type", sa.Text, nullable=False),
+    sa.Column("target_key", sa.Text),
+    sa.Column("snapshot_digest", sa.Text, nullable=False),
+    sa.Column("validation_state", sa.Text, nullable=False, server_default="PENDING"),
+    sa.Column("validation_report", JSONB),
+    sa.Column(
+        "created_by",
+        sa.Text,
+        sa.ForeignKey("admin.principals.actor_id", ondelete="RESTRICT"),
+        nullable=False,
+    ),
+    _timestamp("created_at"),
+    sa.CheckConstraint(
+        "revision_number > 0",
+        name="ck_admin_authoring_revisions_number",
+    ),
+    sa.CheckConstraint(
+        "change_type IN "
+        "('INITIAL_CHARACTER','CHARACTER_REVISION','CHAPTER_REVISION','QUEST_REVISION')",
+        name="ck_admin_authoring_revisions_change_type",
+    ),
+    sa.CheckConstraint(
+        "snapshot_digest ~ '^[0-9a-f]{64}$'",
+        name="ck_admin_authoring_revisions_snapshot_digest",
+    ),
+    sa.CheckConstraint(
+        "validation_state IN ('PENDING','VALIDATED','INVALID')",
+        name="ck_admin_authoring_revisions_validation_state",
+    ),
+    sa.UniqueConstraint(
+        "project_id",
+        "revision_number",
+        name="uq_admin_authoring_revisions_number",
+    ),
+)
+
+authoring_revision_documents = sa.Table(
+    "authoring_revision_documents",
+    admin_metadata,
+    sa.Column("id", sa.Text, primary_key=True),
+    sa.Column(
+        "revision_id",
+        sa.Text,
+        sa.ForeignKey("admin.authoring_revisions.id", ondelete="RESTRICT"),
+        nullable=False,
+    ),
+    sa.Column("document_type", sa.Text, nullable=False),
+    sa.Column("document_key", sa.Text, nullable=False),
+    sa.Column("body", JSONB, nullable=False),
+    sa.Column("body_sha256", sa.Text, nullable=False),
+    sa.CheckConstraint(
+        "body_sha256 ~ '^[0-9a-f]{64}$'",
+        name="ck_admin_revision_documents_sha256",
+    ),
+    sa.UniqueConstraint(
+        "revision_id",
+        "document_type",
+        "document_key",
+        name="uq_admin_revision_documents_key",
+    ),
+)
+
 content_drafts = sa.Table(
     "content_drafts",
     admin_metadata,
@@ -90,6 +242,12 @@ content_drafts = sa.Table(
     sa.Column("artifact_uri", sa.Text, nullable=False),
     sa.Column("artifact_sha256", sa.Text, nullable=False),
     sa.Column("quest_revision", sa.Text, nullable=False),
+    sa.Column(
+        "authoring_revision_id",
+        sa.Text,
+        sa.ForeignKey("admin.authoring_revisions.id", ondelete="RESTRICT"),
+    ),
+    sa.Column("evidence_digest", sa.Text),
     sa.Column("closure_digest", sa.Text),
     sa.Column("closure_report", JSONB(none_as_null=True)),
     sa.Column("release_notes", sa.Text),
@@ -137,6 +295,10 @@ content_drafts = sa.Table(
         name="ck_admin_content_drafts_closure_digest",
     ),
     sa.CheckConstraint(
+        "evidence_digest IS NULL OR evidence_digest ~ '^[0-9a-f]{64}$'",
+        name="ck_admin_content_drafts_evidence_digest",
+    ),
+    sa.CheckConstraint(
         "release_notes IS NULL OR char_length(release_notes) <= 2000",
         name="ck_admin_content_drafts_release_notes_length",
     ),
@@ -167,6 +329,7 @@ draft_reviews = sa.Table(
     ),
     sa.Column("artifact_sha256", sa.Text, nullable=False),
     sa.Column("closure_digest", sa.Text, nullable=False),
+    sa.Column("evidence_digest", sa.Text),
     sa.Column("reason", sa.Text, nullable=False),
     _timestamp("created_at"),
     sa.CheckConstraint(
@@ -190,6 +353,10 @@ draft_reviews = sa.Table(
         name="ck_admin_draft_reviews_closure_digest",
     ),
     sa.CheckConstraint(
+        "evidence_digest IS NULL OR evidence_digest ~ '^[0-9a-f]{64}$'",
+        name="ck_admin_draft_reviews_evidence_digest",
+    ),
+    sa.CheckConstraint(
         "char_length(reason) BETWEEN 1 AND 500",
         name="ck_admin_draft_reviews_reason_length",
     ),
@@ -197,6 +364,63 @@ draft_reviews = sa.Table(
         "draft_id",
         "draft_version",
         name="uq_admin_draft_reviews_version",
+    ),
+)
+
+draft_evidence = sa.Table(
+    "draft_evidence",
+    admin_metadata,
+    sa.Column("id", sa.Text, primary_key=True),
+    sa.Column(
+        "draft_id",
+        sa.Text,
+        sa.ForeignKey("admin.content_drafts.id", ondelete="RESTRICT"),
+        nullable=False,
+    ),
+    sa.Column(
+        "authoring_revision_id",
+        sa.Text,
+        sa.ForeignKey("admin.authoring_revisions.id", ondelete="RESTRICT"),
+        nullable=False,
+    ),
+    sa.Column("scenario", sa.Text, nullable=False),
+    sa.Column("target_chapter_uid", sa.Uuid),
+    sa.Column("model", sa.Text, nullable=False),
+    sa.Column("run_id", sa.Text, nullable=False),
+    sa.Column("result", JSONB, nullable=False),
+    sa.Column("content", JSONB, nullable=False),
+    sa.Column("content_sha256", sa.Text, nullable=False),
+    sa.Column(
+        "created_by",
+        sa.Text,
+        sa.ForeignKey("admin.principals.actor_id", ondelete="RESTRICT"),
+        nullable=False,
+    ),
+    _timestamp("created_at"),
+    sa.Column(
+        "deleted_by",
+        sa.Text,
+        sa.ForeignKey("admin.principals.actor_id", ondelete="RESTRICT"),
+    ),
+    _timestamp("deleted_at", nullable=True),
+    sa.CheckConstraint(
+        "content_sha256 ~ '^[0-9a-f]{64}$'",
+        name="ck_admin_draft_evidence_content_sha256",
+    ),
+    sa.CheckConstraint(
+        "(deleted_by IS NULL) = (deleted_at IS NULL)",
+        name="ck_admin_draft_evidence_deletion",
+    ),
+    sa.UniqueConstraint(
+        "draft_id",
+        "content_sha256",
+        name="uq_admin_draft_evidence_digest",
+    ),
+    sa.Index(
+        "idx_admin_draft_evidence_active",
+        "draft_id",
+        "scenario",
+        postgresql_where=sa.text("deleted_at IS NULL"),
     ),
 )
 
@@ -225,6 +449,12 @@ environment_promotions = sa.Table(
         sa.ForeignKey("admin.draft_reviews.id", ondelete="RESTRICT"),
         nullable=False,
     ),
+    sa.Column(
+        "authoring_revision_id",
+        sa.Text,
+        sa.ForeignKey("admin.authoring_revisions.id", ondelete="RESTRICT"),
+    ),
+    sa.Column("planned_manifest_hash", sa.Text),
     sa.Column("artifact_sha256", sa.Text, nullable=False),
     sa.Column("closure_digest", sa.Text, nullable=False),
     sa.Column("expected_release_id", sa.Text, nullable=False),
@@ -233,6 +463,14 @@ environment_promotions = sa.Table(
     sa.Column("target_release_id", sa.Text),
     sa.Column("verify_status", sa.Text),
     sa.Column("error_code", sa.Text),
+    sa.Column(
+        "platform_sync_state",
+        sa.Text,
+        nullable=False,
+        server_default="NOT_REQUESTED",
+    ),
+    sa.Column("platform_sync_error_code", sa.Text),
+    _timestamp("platform_synced_at", nullable=True),
     _timestamp("created_at"),
     _timestamp("completed_at", nullable=True),
     sa.CheckConstraint(
@@ -250,6 +488,14 @@ environment_promotions = sa.Table(
     sa.CheckConstraint(
         "char_length(environment) BETWEEN 1 AND 128",
         name="ck_admin_environment_promotions_environment_length",
+    ),
+    sa.CheckConstraint(
+        "planned_manifest_hash IS NULL OR planned_manifest_hash ~ '^[0-9a-f]{64}$'",
+        name="ck_admin_environment_promotions_planned_manifest_hash",
+    ),
+    sa.CheckConstraint(
+        "(authoring_revision_id IS NULL) = (planned_manifest_hash IS NULL)",
+        name="ck_admin_environment_promotions_recovery_identity",
     ),
     sa.CheckConstraint(
         "artifact_sha256 ~ '^[0-9a-f]{64}$'",
@@ -280,6 +526,23 @@ environment_promotions = sa.Table(
     sa.CheckConstraint(
         "error_code IS NULL OR error_code ~ '^[A-Z][A-Z0-9_]{0,63}$'",
         name="ck_admin_environment_promotions_error_code",
+    ),
+    sa.CheckConstraint(
+        "platform_sync_state IN ('NOT_REQUESTED','PENDING','SYNCED','FAILED')",
+        name="ck_admin_environment_promotions_platform_sync_state",
+    ),
+    sa.CheckConstraint(
+        "platform_sync_error_code IS NULL OR platform_sync_error_code ~ '^[A-Z][A-Z0-9_]{0,63}$'",
+        name="ck_admin_environment_promotions_platform_sync_error_code",
+    ),
+    sa.CheckConstraint(
+        "(platform_sync_state IN ('NOT_REQUESTED','PENDING') "
+        "AND platform_sync_error_code IS NULL AND platform_synced_at IS NULL) OR "
+        "(platform_sync_state = 'SYNCED' AND platform_sync_error_code IS NULL "
+        "AND platform_synced_at IS NOT NULL) OR "
+        "(platform_sync_state = 'FAILED' AND platform_sync_error_code IS NOT NULL "
+        "AND platform_synced_at IS NULL)",
+        name="ck_admin_environment_promotions_platform_sync_completion",
     ),
     sa.CheckConstraint(
         "(state = 'PENDING' AND completed_at IS NULL) OR "
@@ -408,9 +671,15 @@ audit_events = sa.Table(
 
 __all__ = [
     "ADMIN_SCHEMA",
+    "AUTHORING_CHANGE_TYPES",
     "admin_metadata",
     "audit_events",
+    "authoring_documents",
+    "authoring_projects",
+    "authoring_revision_documents",
+    "authoring_revisions",
     "content_drafts",
+    "draft_evidence",
     "draft_reviews",
     "environment_promotions",
     "idempotency_records",

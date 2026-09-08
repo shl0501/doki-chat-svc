@@ -76,8 +76,10 @@ and age, and process-local inline active/waiter/rejection counters without messa
 text. An explicit rollback may change only new attempts to `worker`; the retained generation-worker
 executable and Compose service exist for that rollback compatibility path but are not part of current
 production-equivalent startup. Durable GET replay remains available in either mode.
-The explicit `assessmentBacklogDepth` count includes every assessment job whose status is not
-`DONE`, including leased `RUNNING` jobs.
+The explicit `assessmentBacklogDepth` count includes every assessment job beyond its run's
+`assessed_through_turn` cursor, including leased `RUNNING` jobs, `FAILED` gaps and `DONE` results
+awaiting projection. `ABANDONED` runs are excluded because their cursor intentionally stops;
+their terminal failures remain visible in `assessment.failed`.
 
 전제: Platform API가 OAuth 로그인과 browser session 검증을 끝낸 뒤 chat-svc를 호출한다.
 chat-svc `/v1/*`는 public/browser API가 아니며 Platform API가 public DTO와 internal DTO 사이의
@@ -165,10 +167,10 @@ api-server의 UID 검증 코드가 배포된 뒤에는 UID가 없는 카탈로�
 엔드포인트는 없다.
 
 첫 마디(`turnNo: 0`)의 정본은 **챕터 콘텐츠**다. 핀된 챕터 정의에 저작된 `opening`
-(`{ "text", "audioRef" }`)이 있으면 create가 그것을 pin하고 `messages`는
+(`{ "text", "openingAssetId" }`)이 있으면 create가 그것을 pin하고 `messages`는
 `{ "turnNo": 0, "role": "character", "text": "<저작 문장>" }`으로 시작한다. 이때
 `POST /v1/runs/{runId}/opening:stream`은 이미 준비된 턴을 **`output_ready` 한 프레임**으로
-돌려준다(`source=pinned`, `accepted` 없음, `executionMode`·`audioRef` 포함). 저작된 오프닝이
+돌려준다(`source=pinned`, `accepted` 없음, `executionMode`·`openingAssetId` 포함). 저작된 오프닝이
 없으면 create는 `"messages": []`를 주고 같은 엔드포인트가 오프닝 프롬프트 블록으로 turn 0을
 생성한다(`accepted → … → output_ready`, `source=generated`); 번들에도 프레임에도 오프닝 블록이
 없으면 run insert 전에 세션 생성을 거부한다. 런타임 flag는 없다 — 챕터마다 콘텐츠가 정하고,
@@ -179,15 +181,16 @@ turn이 commit되면 오프닝 창은 닫혀 늦은 요청은 `409 OPENING_WINDO
 safety·provider 실패로 넘어졌을 때의 결정적 폴백 문구는 `안녕하세요, 반가워요.`
 (`source=fallback`)다.
 
-session body는 `{meetingContext?, carryoverFromRunId?, voiceSet?, background?}`다.
+session body는 `{meetingContext?, carryoverFromRunId?, voiceId?, background?}`다.
 `background`는 자유 통화 전용이다 — 카탈로그 `chapters[].backgrounds` 중 하나를 이 통화에
 pin하고, 생략하면 챕터 기본 배경이다. 게이트 있는 챕터에 실어 보내면 400이다. `meetingContext`는
 `CHANCE_ENCOUNTER | ARRANGED_INTRODUCTION`이며 챕터 1만 의미가 있다. `BLIND_DATE`는 400이다.
-`voiceSet`은 이 run의 음성 채널이 쓸 voice-service의 영구 Voice UUID다 — 필드 이름은
-레거시이고 값은 세트 이름("1-ai" 등)이 아니다. 캐릭터→Voice 매핑의 정본은 Platform(캐릭터의
-voice 매핑 컬럼)이고, Platform이 세션을 열 때 그 값을 읽어 싣는다. chat-svc는 검증 없이 run에
-pin하고 발화 접수의 `voice_id`로 그대로 나른다. voice-service는 Voice 이름도 구 세트 별칭도
-받지 않는다. 없으면 그 run의 발화는 자막 폴백이다(음성 없음).
+`voiceId`는 이 run의 음성 채널이 쓸 voice-service의 영구 Voice UUID다 — 세트 이름("1-ai" 등)이
+아니다. 캐릭터→Voice 매핑의 정본은 Platform(캐릭터의 voice 매핑 컬럼)이고, Platform이 세션을
+열 때 그 값을 읽어 싣는다. chat-svc는 검증 없이 run(`chapter_runs.voice_id`)에 pin하고 발화
+접수의 `voice_id`로 그대로 나른다. voice-service는 Voice 이름도 구 세트 별칭도 받지 않는다.
+없으면 그 run의 발화는 자막 폴백이다(음성 없음). 2026-09-08 이전 이름 `voiceSet`은 더 읽지
+않는다 — 그 이름으로 보내면 무시되어 음성 없는 run이 된다.
 열린 run이 있으면 전체 transcript를 가진 같은 Run DTO를 반환하고, 없으면 새 run을 만든다. 응답의
 create/resume 구분 필드는 선택 정보이며 클라이언트는 이에 의존하지 않는다. locked/PASSED/다른 open
 session 충돌은 `409 CHAPTER_NOT_AVAILABLE`, idempotency key 누락은 400이다.
@@ -292,5 +295,6 @@ chat-svc envelope의 `error.code`, `error.retryable`, HTTP status, `X-Request-Id
 정확히 `generated | fallback | pinned`. output safety를 통과한 생성 텍스트는 `generated`,
 deterministic fallback은 `fallback`, 챕터의 저작 오프닝은 `pinned`다. Platform은 이 세 값을
 그대로 전달한다. `pinned` 스트림은 `accepted` 없이 `output_ready` 하나이고, 그 프레임의
-`audioRef`(미디어 객체 키 또는 null)를 Platform이 CDN 주소 `audioUrl`로 풀어 앱에 덧붙인다 —
-저작 오프닝의 소리는 그 파일이고 voice 채널로는 나가지 않는다.
+`openingAssetId`(voice-svc 오프닝 발행 기록 UUID 또는 null, URL이 아니다)를 Platform이 voice-svc `GET /api/v1/openings/:id`로 객체 키를 받아 CDN 주소 `audioUrl`로 풀어 앱에 덧붙인다 —
+저작 오프닝의 소리는 그 파일이고 voice 채널로는 나가지 않는다. (2026-09-07 이전 이름은 `audioRef`였다 —
+같은 값이며 Platform은 전환기 동안 두 이름을 모두 읽는다. 일반 턴 `audio` 이벤트의 `audioRef`는 별개다.)

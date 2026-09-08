@@ -14,10 +14,6 @@ service: chat-svc
 jobs:
   - name: migrate
     command: ["alembic", "upgrade", "head"]
-  - name: admin-grant
-    command: ["relationship-quest-admin-grant"]
-  - name: content-publish
-    command: ["sh", "-ec", "relationship-quest-content publish && relationship-quest-content verify"]
 
 # 장기 실행 역할. 선언 순서 = 롤아웃 순서. check가 있는 역할은 그 check가
 # 전부 통과한 뒤에야 어떤 서비스도 교체된다(부분 배포 차단).
@@ -26,12 +22,6 @@ jobs:
 # 수행한다. 모드와 토폴로지의 결합이 이 파일 하나에 있다: generation을 되살리려면
 # 역할을 여기 추가하고 아래 environment의 inline을 제거하는 것이 같은 커밋이어야 한다.
 roles:
-  - name: admin-api
-    command: ["relationship-quest-admin-api"]
-    port: 8081
-    env_profile: chat-svc-admin
-    replace: rolling
-    required: false # 인프라에 아직 없다(EFS 아티팩트 볼륨·전용 토큰 선행) — 매핑이 비면 경고 후 건너뛴다
   - name: api
     command: ["relationship-quest-chat-api"]
     port: 8010

@@ -1,5 +1,6 @@
 # chat-svc → tts-svc 음성 채널 발송 설계
 
+- 대체됨(2026-09-07 인덱스 감사): 부분 → `2026-08-28-inline-sse-generation-design.md` §9.4·§12 — '스트림 중 문장 닫힘 즉시 발송'이 커밋 후 발송으로 바뀜(`sentence` 모드 의미 변경). wire·발송 모드 설정은 현행. 본문은 역사 기록으로 불변. 인덱스는 `README.md`.
 - 작성일: 2026-08-17
 - 상태: 구현 완료(2026-08-17) + **wire 확정 개정 2026-08-18** — 아웃바운드 절의 `POST /v1/synthesize`·camelCase 바디는 tts-svc 실체 확인 전의 placeholder였다. 현행 wire는 맨 아래 §"2026-08-18 wire 확정"이 정본이며 본문 아웃바운드 절과 어긋나면 그쪽이 맞다. **발송 모드 A/B 개정 2026-08-18(같은 날, 이후)** — 팀 피드백으로 "발화 전체 완성 후 요청 하나" 모드가 추가됐고 `RQC_TTS_DISPATCH_MODE`로 고른다(기본은 본문의 문장 단위). §"2026-08-18 발송 모드 A/B"가 정본이며 본문 "발송 시점·순서"·"수용한 결함"·"설정" 절은 `sentence` 모드의 서술로 읽는다
 - 선행 정본: `docs/superpowers/specs/2026-08-14-chat-svc-async-turn-output-design.md`

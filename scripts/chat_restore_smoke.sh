@@ -4,6 +4,17 @@ set -Eeuo pipefail
 command -v docker >/dev/null
 command -v curl >/dev/null
 command -v python3 >/dev/null
+command -v uv >/dev/null
+
+free_local_port() {
+  python3 - <<'PY'
+import socket
+
+with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+    sock.bind(("127.0.0.1", 0))
+    print(sock.getsockname()[1])
+PY
+}
 
 RQC_RESTORE_PROJECT="rqc-chat-restore-${$}"
 case "$RQC_RESTORE_PROJECT" in
@@ -17,18 +28,22 @@ case "$RQC_RESTORE_TEMP" in
   *) echo "unsafe temporary directory" >&2; exit 2 ;;
 esac
 
-export RQC_CHAT_IMAGE="${RQC_CHAT_IMAGE:-relationship-quest-chat:restore-smoke}"
+export RQC_CHAT_IMAGE="relationship-quest-chat:restore-smoke-${$}"
 export RQC_PLATFORM_CHAT_NETWORK="${RQC_RESTORE_PROJECT}-network"
-export RQC_LOCAL_API_PORT="${RQC_LOCAL_API_PORT:-18011}"
-export RQC_LOCAL_DB_PORT="${RQC_LOCAL_DB_PORT:-55430}"
-export RQC_INTERNAL_AUTH_TOKEN="${RQC_INTERNAL_AUTH_TOKEN:-local-chat-token}"
-export RQC_CONTENT_ARTIFACT_HOST_PATH="${RQC_CONTENT_ARTIFACT_HOST_PATH:-/tmp}"
-export RQC_DATABASE_URL="${RQC_DATABASE_URL:-postgresql+psycopg://rqc-runtime:rqc-runtime-local-only@postgres:5432/rqc}"
-export RQC_MIGRATION_DATABASE_URL="${RQC_MIGRATION_DATABASE_URL:-postgresql+psycopg://rqc-migration:rqc-migration-local-only@postgres:5432/rqc}"
-export RQC_CONTENT_DATABASE_URL="${RQC_CONTENT_DATABASE_URL:-postgresql+psycopg://rqc-content:rqc-content-local-only@postgres:5432/rqc}"
-export RQC_ADMIN_DATABASE_URL="${RQC_ADMIN_DATABASE_URL:-postgresql+psycopg://rqc-admin:rqc-local-admin-only@postgres:5432/rqc}"
+export RQC_LOCAL_API_PORT="$(free_local_port)"
+export RQC_LOCAL_DB_PORT="$(free_local_port)"
+while [[ "$RQC_LOCAL_DB_PORT" == "$RQC_LOCAL_API_PORT" ]]; do
+  export RQC_LOCAL_DB_PORT="$(free_local_port)"
+done
+export RQC_INTERNAL_AUTH_TOKEN="local-restore-token-${$}"
+export RQC_CONTENT_ARTIFACT_HOST_PATH=/tmp
+export RQC_DATABASE_URL="postgresql+psycopg://rqc_runtime:rqc-local-only@postgres:5432/rqc"
+export RQC_MIGRATION_DATABASE_URL="postgresql+psycopg://rqc:rqc-local-only@postgres:5432/rqc"
+export RQC_CONTENT_DATABASE_URL="postgresql+psycopg://rqc_content:rqc-local-only@postgres:5432/rqc"
+export RQC_ADMIN_DATABASE_URL="postgresql+psycopg://rqc_admin:rqc-local-only@postgres:5432/rqc"
 export RQC_ENV=development
 export GENERATION_EXECUTION_MODE=inline
+export GEMINI_API_KEY=local-not-used-by-restore-smoke
 
 RQC_RESTORE_COMPOSE=(
   docker compose --project-name "$RQC_RESTORE_PROJECT"
@@ -37,6 +52,7 @@ RQC_RESTORE_COMPOSE=(
 )
 cleanup() {
   "${RQC_RESTORE_COMPOSE[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
+  docker image rm "$RQC_CHAT_IMAGE" >/dev/null 2>&1 || true
   if [[ -d "$RQC_RESTORE_TEMP" && "$RQC_RESTORE_TEMP" == "${TMPDIR:-/tmp}"/rqc-chat-restore.* ]]; then
     rm -rf -- "$RQC_RESTORE_TEMP"
   fi
@@ -46,6 +62,12 @@ trap cleanup EXIT INT TERM
 docker build -f docker/chat-svc.Dockerfile -t "$RQC_CHAT_IMAGE" .
 "${RQC_RESTORE_COMPOSE[@]}" up -d chat-api
 
+RQC_RESTORE_CONTENT_URL="postgresql+psycopg://rqc_content:rqc-local-only@127.0.0.1:${RQC_LOCAL_DB_PORT}/rqc"
+RQC_CONTENT_DATABASE_URL="$RQC_RESTORE_CONTENT_URL" \
+  uv run python -m scripts.db_ops.content_release publish
+RQC_CONTENT_DATABASE_URL="$RQC_RESTORE_CONTENT_URL" \
+  uv run python -m scripts.db_ops.content_release verify
+
 RQC_RESTORE_BASE_URL="http://127.0.0.1:${RQC_LOCAL_API_PORT}"
 for _ in $(seq 1 60); do
   if curl --fail --silent --max-time 3 "$RQC_RESTORE_BASE_URL/ready" >/dev/null; then
@@ -53,6 +75,7 @@ for _ in $(seq 1 60); do
   fi
   sleep 1
 done
+curl --fail --silent --max-time 3 "$RQC_RESTORE_BASE_URL/ready" >/dev/null
 
 RQC_RESTORE_HEADERS=(
   -H "X-User-Id: restore-smoke-user"
@@ -144,7 +167,7 @@ RQC_RESTORE_TARGET_ALEMBIC_HEAD="$(
 )"
 if [[ -z "$RQC_RESTORE_EXPECTED_ALEMBIC_HEAD" \
   || "$RQC_RESTORE_EXPECTED_ALEMBIC_HEAD" == *$'\n'* \
-  || "$RQC_RESTORE_EXPECTED_ALEMBIC_HEAD" != "0006_drop_quest_playthroughs" \
+  || "$RQC_RESTORE_EXPECTED_ALEMBIC_HEAD" != "0009_assessment_projection" \
   || "$RQC_RESTORE_TARGET_ALEMBIC_HEAD" != "$RQC_RESTORE_EXPECTED_ALEMBIC_HEAD" ]]; then
   echo "restored DB is not at the image Alembic head" >&2
   exit 1
@@ -195,9 +218,8 @@ if [[ "$RQC_RESTORE_UNRESOLVED_SNAPSHOTS" != "0" ]]; then
   exit 1
 fi
 
-"${RQC_RESTORE_COMPOSE[@]}" exec -T \
-  -e RQC_CONTENT_DATABASE_URL=postgresql+psycopg://rqc:rqc-local-only@postgres:5432/rqc_restore \
-  chat-api relationship-quest-content verify
+RQC_CONTENT_DATABASE_URL="postgresql+psycopg://rqc:rqc-local-only@127.0.0.1:${RQC_LOCAL_DB_PORT}/rqc_restore" \
+  uv run python -m scripts.db_ops.content_release verify
 
 RQC_RESTORE_SOURCE_SNAPSHOT_FINGERPRINT="$(snapshot_fingerprint rqc)"
 RQC_RESTORE_TARGET_SNAPSHOT_FINGERPRINT="$(snapshot_fingerprint rqc_restore)"

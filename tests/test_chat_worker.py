@@ -273,8 +273,14 @@ class _ClaimedBatchRepository:
         self, *, batch: int, lease_seconds: float
     ) -> tuple[AssessmentJob, ...]:
         self.claim_calls.append((batch, lease_seconds))
-        jobs, self._jobs = self._jobs, ()
+        jobs, self._jobs = self._jobs[:batch], self._jobs[batch:]
         return jobs
+
+    def pending_assessment_stats(self):
+        return len(self._jobs), 0, None
+
+    def renew_assessment_lease(self, *_args, **_kwargs):
+        return True
 
 
 def _orchestration_worker(
@@ -322,10 +328,10 @@ def test_run_once_parallelizes_different_runs_up_to_max_in_flight(
 
     assert worker.run_once() == 3
     assert maximum_active == 2
-    assert repository.claim_calls == [(3, 120.0)]
+    assert repository.claim_calls == [(2, 120.0), (1, 120.0)]
 
 
-def test_run_once_processes_each_run_in_turn_order(
+def test_run_once_processes_all_jobs_without_reordering_the_claim_queue(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     jobs = (
@@ -347,7 +353,7 @@ def test_run_once_processes_each_run_in_turn_order(
     monkeypatch.setattr(worker, "_process", process)
 
     assert worker.run_once() == 3
-    assert processed_by_run == {"run_a": [1, 2], "run_b": [1]}
+    assert processed_by_run == {"run_a": [2, 1], "run_b": [1]}
 
 
 def test_run_forever_finishes_all_claimed_run_groups_after_stop(
@@ -505,6 +511,7 @@ def test_worker_forever_emits_lifecycle_and_idle_heartbeat_without_claiming(
         "event": "worker.heartbeat",
         "role": "assessment",
         "inFlight": 0,
+        "providerInFlight": 0,
     }
     assert repository.pending_assessment_stats()[0] == 1
 
@@ -632,7 +639,7 @@ class _RacingRepository:
     def __getattr__(self, name):
         return getattr(self._inner, name)
 
-    def record_claimed_assessment(self, run_id, *, turn_no, before, after, claim_version):
+    def store_claimed_assessment_result(self, run_id, *, result, claim_version):
         self.record_calls += 1
         self.recorded_claim_versions.append(claim_version)
         if self.record_calls == 1:
@@ -640,12 +647,8 @@ class _RacingRepository:
                 raise self._record_error
             if self._on_first_record is not None:
                 self._on_first_record()
-        return self._inner.record_claimed_assessment(
-            run_id,
-            turn_no=turn_no,
-            before=before,
-            after=after,
-            claim_version=claim_version,
+        return self._inner.store_claimed_assessment_result(
+            run_id, result=result, claim_version=claim_version,
         )
 
     def fail_assessment_job(self, run_id, turn_no, *, retry_delay_seconds, claim_version):
@@ -672,7 +675,7 @@ def _record_directly(repository, run_id: str, turn_no: int, user_message: str) -
     repository.record_assessment(run_id, turn_no=turn_no, before=before, after=after)
 
 
-def test_record_short_circuits_when_the_submission_is_already_stored() -> None:
+def test_result_storage_accepts_an_identical_legacy_submission() -> None:
     """중복 배달: 이미 저장된 턴이면 다시 쓰지 않고 잡만 닫는다."""
 
     inner = InMemoryChapterRunRepository(clock=FakeClock())
@@ -714,11 +717,11 @@ def test_record_fails_the_job_on_a_conflicting_assessment() -> None:
     assert store.get(run_id)["debug"]["assessedThroughTurn"] == 0
 
 
-def test_record_reloads_and_retries_when_another_worker_wrote_first() -> None:
-    """CAS 재시도 경로: 인접 턴을 든 워커가 먼저 써도 이 턴은 유실되지 않는다.
+def test_projector_reads_a_legacy_submission_written_before_result_commit() -> None:
+    """An adjacent legacy submission joins raw results under the projector's DB lock.
 
-    수정 전에는 이 상황에서 CAS가 통과해 턴 2가 durable한 채 영원히 미투영으로 남았다.
-    지금은 거부 → 재로드 → 재투영이라, 두 턴이 한꺼번에 반영된다.
+    C2 no longer computes a stale after snapshot during inference result storage.
+    It persists once, then projects both turns from current durable state.
     """
 
     inner = InMemoryChapterRunRepository(clock=FakeClock())
@@ -738,9 +741,9 @@ def test_record_reloads_and_retries_when_another_worker_wrote_first() -> None:
 
     assert store.get(run_id)["debug"]["assessedThroughTurn"] == 2
     assert store.get(run_id)["debug"]["pendingAssessmentTurns"] == []
-    # 거부 1회 + 새 스냅샷 위 재기록 1회. provider는 다시 부르지 않았고 attempts도 그대로다.
-    assert repository.record_calls == 2
-    assert repository.recorded_claim_versions == [1, 1]
+    # One raw store suffices; projection rehydrates current state independently.
+    assert repository.record_calls == 1
+    assert repository.recorded_claim_versions == [1]
     assert len(pipeline.assess_calls) == 1
     assert repository.failed_jobs == []
     # 턴 1의 잡만 DONE이다(턴 2의 잡은 이 워커가 집지 않았다).

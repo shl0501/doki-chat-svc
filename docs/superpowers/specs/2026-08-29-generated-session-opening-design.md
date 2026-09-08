@@ -1,5 +1,6 @@
 # 세션 시작 캐릭터 오프닝 생성 설계
 
+- 대체됨(2026-09-07 인덱스 감사): → 현행 authored opening(`docs/deployment/chat-svc-internal-api.md`, 스펙 없음) — 플래그 `RQC_GENERATED_SESSION_OPENING_ENABLED` 폐지, 첫 마디 정본은 챕터 콘텐츠 `opening{text,audioRef}`, migration 0017은 baseline 재작성으로 소멸. `opening:stream`은 생존. 본문은 역사 기록으로 불변. 인덱스는 `README.md`.
 - 작성일: 2026-08-29
 - 상태: 구현 준비 완료 — 백엔드 범위, iOS 제외
 - 대상: `relationship-quest-chat`(chat-svc), `api-server`

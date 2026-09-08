@@ -22,6 +22,7 @@ final_proposal·settlement)는 통째로 갱신한다. PG adapter의 INSERT/UPDA
 
 from __future__ import annotations
 
+import math
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -33,6 +34,7 @@ from relationship_quest_chat.adapters.storage.chapter_serde import (
     RunRows,
     snapshot_from_rows,
     snapshot_to_rows,
+    turn_assessment_to_payload,
 )
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
 from relationship_quest_chat.domain.chapter.snapshot import ChapterSnapshot
@@ -56,6 +58,8 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     MAX_PENDING_ASSESSMENTS,
     AssessmentBacklog,
     AssessmentJob,
+    AssessmentProjectionOutcome,
+    AssessmentProjector,
     ChapterRepositoryError,
     ConcurrentRunUpdate,
     ConflictingAssessment,
@@ -67,9 +71,12 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     PersistedRun,
     StaleAssessmentClaim,
     StaleGenerationClaim,
+    StoredAssessmentResult,
     TurnSuperseded,
     UnknownRun,
+    validate_lease_seconds,
     validate_run_content_bundle,
+    validate_stored_assessment_result,
 )
 from relationship_quest_chat.ports.content_registry import ContentDefinitionSource
 
@@ -133,7 +140,7 @@ class _StoredRun:
     chapter_uid: UUID
     chapter_key: str
     meeting_context: str | None
-    voice_set: str | None
+    voice_id: str | None
     user_display_name: str | None
     background: str | None
     carryover_from_run_id: str | None
@@ -191,6 +198,21 @@ class _Job:
     claim_version: int = 0
     next_retry_at: float | None = None
     lease_expires_at: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class _RawAssessmentResult:
+    result: StoredAssessmentResult
+    claim_version: int
+
+
+@dataclass(slots=True)
+class _AssessmentProjectionJob:
+    run_id: str
+    dirty_seq: int
+    requested_version: int = 0
+    processed_version: int = 0
+    next_retry_at: float | None = None
 
 
 @dataclass(slots=True)
@@ -290,6 +312,9 @@ class InMemoryChapterRunRepository:
         self._runs: dict[str, _StoredRun] = {}
         self._jobs: dict[tuple[str, int], _Job] = {}
         self._job_seq = 0
+        self._assessment_results: dict[tuple[str, int], _RawAssessmentResult] = {}
+        self._assessment_projection_jobs: dict[str, _AssessmentProjectionJob] = {}
+        self._assessment_projection_seq = 0
         self._generation_jobs: dict[str, _GenerationJob] = {}
         self._generation_by_client_message: dict[tuple[str, str], str] = {}
         self._generation_events: list[TurnOutputEvent] = []
@@ -342,7 +367,7 @@ class InMemoryChapterRunRepository:
                 chapter_uid=new_run.chapter_uid,
                 chapter_key=initial_snapshot.contract.chapter_key,
                 meeting_context=new_run.meeting_context,
-                voice_set=new_run.voice_set,
+                voice_id=new_run.voice_id,
                 user_display_name=new_run.user_display_name,
                 background=new_run.background,
                 carryover_from_run_id=new_run.carryover_from_run_id,
@@ -1071,7 +1096,7 @@ class InMemoryChapterRunRepository:
                     {"segmentId": item.segment_id, "text": item.text} for item in segments
                 ],
                 "source": OpeningSource.PINNED.value,
-                "audioRef": authored.audio_ref if authored is not None else None,
+                "openingAssetId": authored.opening_asset_id if authored is not None else None,
             },
         )
         self._generation_terminal_events[job.job_id] = terminal
@@ -1264,8 +1289,14 @@ class InMemoryChapterRunRepository:
 
     def pending_assessment_count(self, run_id: str) -> int:
         with self._lock:
+            run = self._runs.get(run_id)
+            if run is None:
+                return 0
+            assessed_through_turn = int(run.run_fields["assessed_through_turn"])
             return sum(
-                1 for job in self._jobs.values() if job.run_id == run_id and job.status != JOB_DONE
+                1
+                for job in self._jobs.values()
+                if job.run_id == run_id and job.turn_no > assessed_through_turn
             )
 
     def fail_generation(
@@ -1458,9 +1489,33 @@ class InMemoryChapterRunRepository:
                     turn_no=job.turn_no,
                     attempts=job.attempts,
                     claim_version=job.claim_version,
+                    queue_age_seconds=now - job.created_at,
                 )
                 for job in claimed
             )
+
+    def renew_assessment_lease(
+        self,
+        run_id: str,
+        turn_no: int,
+        *,
+        claim_version: int,
+        lease_seconds: float,
+    ) -> bool:
+        duration = validate_lease_seconds(lease_seconds)
+        with self._lock:
+            now = self._clock()
+            job = self._jobs.get((run_id, turn_no))
+            if (
+                job is None
+                or job.status != JOB_RUNNING
+                or job.claim_version != claim_version
+                or job.lease_expires_at is None
+                or job.lease_expires_at <= now
+            ):
+                return False
+            job.lease_expires_at = max(job.lease_expires_at, now + duration)
+            return True
 
     def _require_active_assessment_claim(self, job: _Job, claim_version: int) -> None:
         if (
@@ -1487,6 +1542,208 @@ class InMemoryChapterRunRepository:
             job.status = JOB_DONE
             job.lease_expires_at = None
             job.next_retry_at = None
+
+    def store_claimed_assessment_result(
+        self,
+        run_id: str,
+        *,
+        result: StoredAssessmentResult,
+        claim_version: int,
+    ) -> bool:
+        """Persist raw inference, finish its fenced job and dirty projection atomically."""
+
+        with self._lock:
+            run = self._require_run(run_id)
+            persisted = self._persisted(run_id, run)
+            validate_stored_assessment_result(persisted, result)
+            key = (run_id, result.turn_no)
+            existing = self._assessment_results.get(key)
+            if existing is not None:
+                if existing.claim_version != claim_version:
+                    raise StaleAssessmentClaim(
+                        f"stale assessment claim: {run_id} turn {result.turn_no}"
+                    )
+                if existing.result != result:
+                    raise ConflictingAssessment(
+                        f"turn {result.turn_no} already has a different raw assessment result"
+                    )
+                return False
+
+            job = self._require_job(run_id, result.turn_no)
+            self._require_active_assessment_claim(job, claim_version)
+            canonical = self._stored_assessment(run, result.turn_no)
+            if canonical is not None and canonical["payload"] != turn_assessment_to_payload(
+                result.assessment
+            ):
+                raise ConflictingAssessment(
+                    f"turn {result.turn_no} already has a different projected assessment"
+                )
+
+            projection = self._assessment_projection_jobs.get(run_id)
+            if projection is None:
+                self._assessment_projection_seq += 1
+                projection = _AssessmentProjectionJob(
+                    run_id=run_id,
+                    dirty_seq=self._assessment_projection_seq,
+                )
+            elif projection.requested_version == projection.processed_version:
+                self._assessment_projection_seq += 1
+                projection.dirty_seq = self._assessment_projection_seq
+
+            self._assessment_results[key] = _RawAssessmentResult(
+                result=result,
+                claim_version=claim_version,
+            )
+            job.status = JOB_DONE
+            job.lease_expires_at = None
+            job.next_retry_at = None
+            projection.requested_version += 1
+            projection.next_retry_at = None
+            self._assessment_projection_jobs[run_id] = projection
+            return True
+
+    def pending_assessment_projection_runs(self, *, batch: int) -> tuple[str, ...]:
+        if batch <= 0:
+            return ()
+        with self._lock:
+            now = self._clock()
+            due = [
+                job
+                for job in self._assessment_projection_jobs.values()
+                if job.requested_version > job.processed_version
+                and (job.next_retry_at is None or job.next_retry_at <= now)
+            ]
+            due.sort(key=lambda job: (job.dirty_seq, job.run_id))
+            return tuple(job.run_id for job in due[:batch])
+
+    def project_assessment_results(
+        self,
+        run_id: str,
+        *,
+        projector: AssessmentProjector,
+        retry_delay_seconds: float = 1.0,
+    ) -> AssessmentProjectionOutcome | None:
+        delay = float(retry_delay_seconds)
+        if delay <= 0.0 or not math.isfinite(delay):
+            raise ValueError("retry_delay_seconds must be a positive finite number")
+
+        with self._lock:
+            projection = self._assessment_projection_jobs.get(run_id)
+            now = self._clock()
+            if (
+                projection is None
+                or projection.requested_version == projection.processed_version
+                or (projection.next_retry_at is not None and projection.next_retry_at > now)
+            ):
+                return None
+
+            try:
+                run = self._require_run(run_id)
+                persisted = self._persisted(run_id, run)
+                before = persisted.snapshot
+                requested_version = projection.requested_version
+                if before.status is ChapterStatus.ABANDONED:
+                    # Explicit abandonment cancels state application, including a
+                    # result committed by a provider call already in flight. Keep
+                    # the immutable result for audit and retire only its dirty work.
+                    projection.processed_version = requested_version
+                    projection.next_retry_at = None
+                    return AssessmentProjectionOutcome(
+                        run_id=run_id,
+                        assessed_through_turn=before.assessed_through_turn,
+                        projected_turns=0,
+                        pending_gap=False,
+                    )
+                results = tuple(
+                    raw.result
+                    for (candidate_run_id, turn_no), raw in sorted(
+                        self._assessment_results.items(), key=lambda item: item[0][1]
+                    )
+                    if candidate_run_id == run_id
+                    and turn_no > before.assessed_through_turn
+                )
+                after = projector(persisted, results)
+                self._validate_projection(before, after, results)
+                before_rows = snapshot_to_rows(before)
+                after_rows = snapshot_to_rows(after)
+                plan = _plan_appends(run, before_rows, after_rows)
+            except Exception:
+                projection.next_retry_at = max(
+                    projection.next_retry_at or 0.0,
+                    self._clock() + delay,
+                )
+                raise
+
+            projected_turns = after.assessed_through_turn - before.assessed_through_turn
+            remaining = any(
+                candidate_run_id == run_id and turn_no > after.assessed_through_turn
+                for candidate_run_id, turn_no in self._assessment_results
+            )
+
+            _apply(run, plan, after_rows)
+            _write_cursor_fields(run, after_rows)
+            if remaining:
+                projection.next_retry_at = self._clock() + delay
+            else:
+                projection.processed_version = requested_version
+                projection.next_retry_at = None
+            return AssessmentProjectionOutcome(
+                run_id=run_id,
+                assessed_through_turn=after.assessed_through_turn,
+                projected_turns=projected_turns,
+                pending_gap=remaining,
+            )
+
+    @staticmethod
+    def _validate_projection(
+        before: ChapterSnapshot,
+        after: ChapterSnapshot,
+        results: tuple[StoredAssessmentResult, ...],
+    ) -> None:
+        if after.run_id != before.run_id:
+            raise ChapterRepositoryError("assessment projection belongs to another run")
+        if after.dialogue_turns != before.dialogue_turns:
+            raise ChapterRepositoryError("assessment projection changed dialogue turns")
+        if (
+            after.status != before.status
+            or after.final_proposal != before.final_proposal
+            or after.settlement != before.settlement
+        ):
+            raise ChapterRepositoryError("assessment projection changed transition state")
+        if after.assessed_through_turn < before.assessed_through_turn:
+            raise ChapterRepositoryError("assessment projection moved the cursor backwards")
+
+        before_by_turn = {
+            submission.turn_no: submission.assessment
+            for submission in before.assessment_submissions
+        }
+        after_by_turn = {
+            submission.turn_no: submission.assessment
+            for submission in after.assessment_submissions
+        }
+        if any(
+            after_by_turn.get(turn_no) != assessment
+            for turn_no, assessment in before_by_turn.items()
+        ):
+            raise ChapterRepositoryError("assessment projection changed stored assessments")
+        by_turn = {result.turn_no: result for result in results}
+        expected_turns = range(
+            before.assessed_through_turn + 1,
+            after.assessed_through_turn + 1,
+        )
+        for expected_turn in expected_turns:
+            raw = by_turn.get(expected_turn)
+            expected = raw.assessment if raw is not None else before_by_turn.get(expected_turn)
+            if expected is None or after_by_turn.get(expected_turn) != expected:
+                raise ChapterRepositoryError("assessment projection does not match raw results")
+        for turn_no, assessment in after_by_turn.items():
+            if turn_no in before_by_turn:
+                continue
+            raw = by_turn.get(turn_no)
+            if raw is None or raw.assessment != assessment:
+                raise ChapterRepositoryError(
+                    "assessment projection added a result without raw data"
+                )
 
     def fail_assessment_job(
         self,
@@ -1547,7 +1804,7 @@ class InMemoryChapterRunRepository:
             character_uid=run.character_uid,
             chapter_uid=run.chapter_uid,
             meeting_context=run.meeting_context,
-            voice_set=run.voice_set,
+            voice_id=run.voice_id,
             user_display_name=run.user_display_name,
             background=run.background,
             carryover_from_run_id=run.carryover_from_run_id,

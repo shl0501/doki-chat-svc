@@ -1,6 +1,8 @@
 # Chat-svc CI Sustainability Design
 
 Date: 2026-09-04
+Status: in progress (Change 1·3 landed in part; Change 2 `scripts/gate_contracts.sh` not found as of 2026-09-07). Index audit 2026-09-07.
+
 
 ## Purpose
 

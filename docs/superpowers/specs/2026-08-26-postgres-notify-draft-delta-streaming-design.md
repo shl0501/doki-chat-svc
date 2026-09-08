@@ -1,5 +1,7 @@
 # PostgreSQL NOTIFY Draft Delta Streaming Design Decision (PR2)
 
+- 대체됨(2026-09-07 인덱스 감사): → `2026-08-28-inline-sse-generation-design.md` 결정 1 — inline 실행 모드는 NOTIFY 경로를 쓰지 않는다(08-28은 이 경로를 08-27 gemini 문서에 귀속). 구현은 됐고 worker 롤백 모드에서만 기동, 은퇴 선언은 없음(`README.md` open). 본문은 역사 기록으로 불변. 인덱스는 `README.md`.
+
 날짜: 2026-08-26
 상태: 설계 합의 완료, 구현 계획 작성 전 사용자 리뷰 필요
 선행 조건: PR1 writer plain-text 경로(Task 1-9, commit `4744296`)

@@ -2,6 +2,7 @@
 
 - 작성일: 2026-08-30
 - 상태: 설계 확정, 구현 계획 작성 전
+- 대체됨(목적지·발행 경계): → backoffice `docs/superpowers/specs/2026-09-05-chat-authoring-control-plane-design.md` — backoffice가 chat RDS에 직접 발행한다. 아래 본문은 역사 기록이다.
 - 대상: `relationship-quest-chat`(chat-svc), 신규 저장소 `relationship-quest-admin`,
   `backoffice`(문서 갱신)
 - 선행: `2026-08-24-character-pack-admin-control-plane-design.md`(현행 admin 제어 평면.

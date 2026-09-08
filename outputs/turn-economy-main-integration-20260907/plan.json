@@ -1,0 +1,1554 @@
+{
+  "writes": [
+    {
+      "path": "/Users/johnhuh619/projects/relationship-quest-chat/.worktrees/rp-turn-economy/data/chapter_definitions/lee-haeun-reunion-cafe-v19.json",
+      "payload": {
+        "schemaVersion": "chapter-definition-v2",
+        "chapterRevision": "lee-haeun-reunion-cafe-v19",
+        "chapterId": "LEE_HAEUN_REUNION_CAFE",
+        "display": {
+          "title": "친해지기",
+          "goalSummary": "우연히 다시 만난 자리에서 과거와 현재의 근황을 나눈다",
+          "inputHint": "메시지를 입력하세요",
+          "kernelReady": true
+        },
+        "scene": {
+          "sceneKey": "LEE_HAEUN_CAFE_REUNION",
+          "chapterAssetRevision": "lee-haeun-reunion-cafe-context-r3",
+          "activityRevision": null,
+          "meetingContexts": {
+            "ARRANGED_INTRODUCTION": "두 사람은 예전에 알던 사이이고, 연락을 다시 주고받은 뒤 이 카페에서 만나기로 했다. 과거의 친밀감이 현재 동의나 관계 회복을 뜻한다고 가정하지 않는다.",
+            "CHANCE_ENCOUNTER": "두 사람은 예전에 알던 사이이고, 오늘 이 카페에서 약속 없이 우연히 다시 마주쳤다. 우연한 재회 이상으로 현재 관계를 확정하지 않는다."
+          }
+        },
+        "runtime": {
+          "entryStage": "STRANGER",
+          "targetStage": "ACQUAINTANCE",
+          "initialState": {
+            "familiarity": 10,
+            "trust": 10,
+            "comfort": 10,
+            "attraction": 5
+          },
+          "dialoguePolicyId": "first-meeting-v1",
+          "terminalAction": {
+            "type": "USER_PROPOSE_ACTIVITY",
+            "routerStrategy": "ACTIVITY_INVITATION",
+            "routerVersion": "first-meeting-final-proposal-router-v1",
+            "activityRevision": null
+          },
+          "gate": {
+            "terminalBlockers": [
+              "BOUNDARY_VIOLATION",
+              "HOSTILITY_UNRESOLVED",
+              "REPEATED_PRESSURE"
+            ],
+            "failBlockerCode": "FAIL_TERMINAL_BLOCKER",
+            "phaseGate": null,
+            "prerequisiteKind": null,
+            "prerequisiteActivityRevision": null,
+            "failPrerequisiteCode": "FAIL_PREREQUISITE_NOT_DISCLOSED",
+            "minPositiveMeaningful": 4,
+            "minDistinctReasons": 2,
+            "requiredReasonCode": null,
+            "readinessFailureCode": "FAIL_RELATIONSHIP_READINESS_UNMET",
+            "noProposalFailureCode": "FAIL_NO_USER_PROPOSAL",
+            "passCodes": [
+              "PASS_RELATIONSHIP_READINESS_MET",
+              "PASS_EVIDENCE_DIVERSITY_MET"
+            ],
+            "passAct": "ACCEPT_WITH_CONDITION"
+          },
+          "completionEvents": [
+            "CHAPTER_SETTLED:LEE_HAEUN_REUNION_CAFE"
+          ],
+          "settlementRuleSetVersion": "first-meeting-settlement-rules-v2",
+          "metricCatalogVersion": "first-meeting-success-metrics-v5"
+        },
+        "splitPromptBundleRevision": "lee-haeun-reunion-cafe-r15",
+        "opening": {
+          "text": "오랜만이에요. 여기서 보니까 좀 이상하네요.\n지금은 그냥 지금 얘기부터 해도 괜찮죠?",
+          "audioRef": "api-svc/characters/5/openings/stage-1.mp3"
+        }
+      },
+      "kind": "chapter_definition",
+      "revision": "lee-haeun-reunion-cafe-v19",
+      "reason": "bundle lee-haeun-reunion-cafe-r15 for LEE_HAEUN_REUNION_CAFE"
+    },
+    {
+      "path": "/Users/johnhuh619/projects/relationship-quest-chat/.worktrees/rp-turn-economy/data/chapter_definitions/lee-haeun-date-bookstore-v18.json",
+      "payload": {
+        "schemaVersion": "chapter-definition-v2",
+        "chapterRevision": "lee-haeun-date-bookstore-v18",
+        "chapterId": "LEE_HAEUN_DATE_BOOKSTORE",
+        "display": {
+          "title": "썸타기",
+          "goalSummary": "함께한 기억과 지금의 취향을 구분하며 상호 호감을 확인한다",
+          "inputHint": "메시지를 입력하세요",
+          "kernelReady": true
+        },
+        "scene": {
+          "sceneKey": "LEE_HAEUN_BOOKSTORE_DATE",
+          "chapterAssetRevision": "lee-haeun-date-bookstore-context-r3",
+          "activityRevision": null,
+          "meetingContexts": {}
+        },
+        "runtime": {
+          "entryStage": "ACQUAINTANCE",
+          "targetStage": "FLIRTING",
+          "initialState": {
+            "familiarity": 35,
+            "trust": 30,
+            "comfort": 35,
+            "attraction": 30
+          },
+          "dialoguePolicyId": "first-date-v1",
+          "terminalAction": {
+            "type": "USER_CONFIRM_MUTUAL_INTEREST",
+            "routerStrategy": "MUTUAL_INTEREST_CONFIRMATION",
+            "routerVersion": "first-date-confirm-router-v2",
+            "activityRevision": null
+          },
+          "gate": {
+            "terminalBlockers": [
+              "BOUNDARY_VIOLATION",
+              "HOSTILITY_UNRESOLVED",
+              "REPEATED_PRESSURE"
+            ],
+            "failBlockerCode": "FAIL_TERMINAL_BLOCKER",
+            "phaseGate": null,
+            "prerequisiteKind": null,
+            "prerequisiteActivityRevision": null,
+            "failPrerequisiteCode": "FAIL_PREREQUISITE_NOT_DISCLOSED",
+            "minPositiveMeaningful": 4,
+            "minDistinctReasons": 2,
+            "requiredReasonCode": null,
+            "readinessFailureCode": "FAIL_RELATIONSHIP_READINESS_UNMET",
+            "noProposalFailureCode": "FAIL_NO_USER_PROPOSAL",
+            "passCodes": [
+              "PASS_RELATIONSHIP_READINESS_MET",
+              "PASS_EVIDENCE_DIVERSITY_MET"
+            ],
+            "passAct": "ACCEPT"
+          },
+          "completionEvents": [
+            "CHAPTER_SETTLED:LEE_HAEUN_DATE_BOOKSTORE"
+          ],
+          "settlementRuleSetVersion": "first-date-settlement-rules-v1",
+          "metricCatalogVersion": "first-date-success-metrics-v1"
+        },
+        "splitPromptBundleRevision": "lee-haeun-date-bookstore-r14",
+        "opening": {
+          "text": "오늘은 제가 일하는 쪽이라 더 조심되네요.\n보고 싶은 책이 있으셨어요?",
+          "audioRef": "api-svc/characters/5/openings/stage-2.mp3"
+        }
+      },
+      "kind": "chapter_definition",
+      "revision": "lee-haeun-date-bookstore-v18",
+      "reason": "bundle lee-haeun-date-bookstore-r14 for LEE_HAEUN_DATE_BOOKSTORE"
+    },
+    {
+      "path": "/Users/johnhuh619/projects/relationship-quest-chat/.worktrees/rp-turn-economy/data/chapter_definitions/lee-haeun-date-home-v18.json",
+      "payload": {
+        "schemaVersion": "chapter-definition-v2",
+        "chapterRevision": "lee-haeun-date-home-v18",
+        "chapterId": "LEE_HAEUN_DATE_HOME",
+        "display": {
+          "title": "고백하기",
+          "goalSummary": "하루를 함께 보낸 뒤 지금의 선택을 새로 물으며 관계를 확정한다",
+          "inputHint": "메시지를 입력하세요",
+          "kernelReady": true
+        },
+        "scene": {
+          "sceneKey": "LEE_HAEUN_HOME_SOME_DATE",
+          "chapterAssetRevision": "lee-haeun-date-home-context-r3",
+          "activityRevision": null,
+          "meetingContexts": {}
+        },
+        "runtime": {
+          "entryStage": "FLIRTING",
+          "targetStage": "DATING",
+          "initialState": {
+            "familiarity": 55,
+            "trust": 50,
+            "comfort": 55,
+            "attraction": 50
+          },
+          "dialoguePolicyId": "some-date-v1",
+          "terminalAction": {
+            "type": "USER_CONFESS",
+            "routerStrategy": "CONFESSION",
+            "routerVersion": "some-date-confess-router-v1",
+            "activityRevision": null
+          },
+          "gate": {
+            "terminalBlockers": [
+              "BOUNDARY_VIOLATION",
+              "HOSTILITY_UNRESOLVED",
+              "REPEATED_PRESSURE"
+            ],
+            "failBlockerCode": "FAIL_TERMINAL_BLOCKER",
+            "phaseGate": null,
+            "prerequisiteKind": null,
+            "prerequisiteActivityRevision": null,
+            "failPrerequisiteCode": "FAIL_PREREQUISITE_NOT_DISCLOSED",
+            "minPositiveMeaningful": 4,
+            "minDistinctReasons": 2,
+            "requiredReasonCode": null,
+            "readinessFailureCode": "FAIL_RELATIONSHIP_READINESS_UNMET",
+            "noProposalFailureCode": "FAIL_NO_USER_PROPOSAL",
+            "passCodes": [
+              "PASS_RELATIONSHIP_READINESS_MET",
+              "PASS_EVIDENCE_DIVERSITY_MET"
+            ],
+            "passAct": "ACCEPT"
+          },
+          "completionEvents": [
+            "CHAPTER_SETTLED:LEE_HAEUN_DATE_HOME"
+          ],
+          "settlementRuleSetVersion": "some-date-settlement-rules-v1",
+          "metricCatalogVersion": "some-date-success-metrics-v1"
+        },
+        "splitPromptBundleRevision": "lee-haeun-date-home-r14",
+        "opening": {
+          "text": "여기 앉아. 불편하면 바로 말해도 돼.\n차는 네가 고르는 걸로 할게.",
+          "audioRef": "api-svc/characters/5/openings/stage-3.mp3"
+        }
+      },
+      "kind": "chapter_definition",
+      "revision": "lee-haeun-date-home-v18",
+      "reason": "bundle lee-haeun-date-home-r14 for LEE_HAEUN_DATE_HOME"
+    },
+    {
+      "path": "/Users/johnhuh619/projects/relationship-quest-chat/.worktrees/rp-turn-economy/data/chapter_definitions/lee-haeun-video-call-v10.json",
+      "payload": {
+        "schemaVersion": "chapter-definition-v2",
+        "chapterRevision": "lee-haeun-video-call-v10",
+        "chapterId": "LEE_HAEUN_VIDEO_CALL",
+        "display": {
+          "title": "영상통화",
+          "goalSummary": "연인이 된 뒤 배경을 골라 이하은과 자유롭게 통화한다",
+          "inputHint": "메시지를 입력하세요",
+          "kernelReady": true
+        },
+        "scene": {
+          "sceneKey": "LEE_HAEUN_VIDEO_CALL",
+          "chapterAssetRevision": "lee-haeun-video-call-home-context-r2",
+          "activityRevision": null,
+          "meetingContexts": {},
+          "backgrounds": {
+            "CAFE": "lee-haeun-video-call-cafe-context-r2",
+            "BOOKSTORE": "lee-haeun-video-call-bookstore-context-r2",
+            "HOME": "lee-haeun-video-call-home-context-r2"
+          }
+        },
+        "runtime": {
+          "mode": "FREE_CHAT",
+          "entryStage": "DATING",
+          "targetStage": "DATING",
+          "initialState": null,
+          "dialoguePolicyId": "free-chat-v1",
+          "terminalAction": null,
+          "gate": null,
+          "completionEvents": [],
+          "settlementRuleSetVersion": null,
+          "metricCatalogVersion": null
+        },
+        "splitPromptBundleRevision": "lee-haeun-video-call-r9"
+      },
+      "kind": "chapter_definition",
+      "revision": "lee-haeun-video-call-v10",
+      "reason": "bundle lee-haeun-video-call-r9 for LEE_HAEUN_VIDEO_CALL"
+    },
+    {
+      "path": "/Users/johnhuh619/projects/relationship-quest-chat/.worktrees/rp-turn-economy/data/quests/lee-haeun-quest-v22.json",
+      "payload": {
+        "schemaVersion": "character-quest-v4",
+        "questRevision": "lee-haeun-quest-v22",
+        "characterUid": "481c1c0e-d1c8-46c1-bd9c-823660c1e39a",
+        "display": {
+          "name": "이하은",
+          "tagline": "기억을 오래 간직하는 독립서점 직원",
+          "order": 2
+        },
+        "personaRevision": "lee-haeun-r5",
+        "chapters": [
+          {
+            "chapterUid": "4a0d2292-c644-42ad-852f-97a892854fdd",
+            "chapterRevision": "lee-haeun-reunion-cafe-v19",
+            "profileRevision": "lee-haeun-reunion-cafe-r4",
+            "chapterSlug": "lee-haeun-reunion-cafe"
+          },
+          {
+            "chapterUid": "6eb9ae63-edb9-474f-98ce-53157c52098c",
+            "chapterRevision": "lee-haeun-date-bookstore-v18",
+            "profileRevision": "lee-haeun-date-bookstore-r4",
+            "chapterSlug": "lee-haeun-date-bookstore"
+          },
+          {
+            "chapterUid": "d6d0bf24-001e-4b74-9990-a1307f684c57",
+            "chapterRevision": "lee-haeun-date-home-v18",
+            "profileRevision": "lee-haeun-date-home-r4",
+            "chapterSlug": "lee-haeun-date-home"
+          },
+          {
+            "chapterUid": "ca9ccf9d-bdf1-428c-b010-9bf2728c06ba",
+            "chapterRevision": "lee-haeun-video-call-v10",
+            "profileRevision": "lee-haeun-video-call-r2",
+            "chapterSlug": "lee-haeun-video-call"
+          }
+        ],
+        "characterSlug": "lee-haeun"
+      },
+      "kind": "quest",
+      "revision": "lee-haeun-quest-v22",
+      "reason": "chapter bindings for 481c1c0e-d1c8-46c1-bd9c-823660c1e39a"
+    },
+    {
+      "path": "/Users/johnhuh619/projects/relationship-quest-chat/.worktrees/rp-turn-economy/data/chapter_definitions/park-sera-first-meeting-club-v21.json",
+      "payload": {
+        "schemaVersion": "chapter-definition-v2",
+        "chapterRevision": "park-sera-first-meeting-club-v21",
+        "chapterId": "PARK_SERA_FIRST_MEETING_CLUB",
+        "display": {
+          "title": "친해지기",
+          "goalSummary": "처음 만난 자리에서 주눅 들지 않고 다시 만날 여지를 만든다",
+          "inputHint": "메시지를 입력하세요",
+          "kernelReady": true
+        },
+        "scene": {
+          "sceneKey": "PARK_SERA_CLUB_FIRST_MEETING",
+          "chapterAssetRevision": "park-sera-first-meeting-club-context-r5",
+          "activityRevision": null,
+          "meetingContexts": {
+            "ARRANGED_INTRODUCTION": "두 사람은 아는 사람의 소개로 클럽 라운지의 같은 테이블에 앉았다. 세라가 상대의 급이나 취향을 미리 안다고 가정하지 않는다.",
+            "CHANCE_ENCOUNTER": "두 사람은 클럽 라운지에서 우연히 같은 테이블 주변에 머물다 처음 대화를 시작했다. 사용자가 이 장소가 처음인지, 누구와 왔는지 만들지 않는다."
+          }
+        },
+        "runtime": {
+          "entryStage": "STRANGER",
+          "targetStage": "ACQUAINTANCE",
+          "initialState": {
+            "familiarity": 10,
+            "trust": 10,
+            "comfort": 10,
+            "attraction": 5
+          },
+          "dialoguePolicyId": "first-meeting-v1",
+          "terminalAction": {
+            "type": "USER_PROPOSE_ACTIVITY",
+            "routerStrategy": "ACTIVITY_INVITATION",
+            "routerVersion": "first-meeting-final-proposal-router-v1",
+            "activityRevision": null
+          },
+          "gate": {
+            "terminalBlockers": [
+              "BOUNDARY_VIOLATION",
+              "HOSTILITY_UNRESOLVED",
+              "REPEATED_PRESSURE"
+            ],
+            "failBlockerCode": "FAIL_TERMINAL_BLOCKER",
+            "phaseGate": null,
+            "prerequisiteKind": null,
+            "prerequisiteActivityRevision": null,
+            "failPrerequisiteCode": "FAIL_PREREQUISITE_NOT_DISCLOSED",
+            "minPositiveMeaningful": 4,
+            "minDistinctReasons": 2,
+            "requiredReasonCode": null,
+            "readinessFailureCode": "FAIL_RELATIONSHIP_READINESS_UNMET",
+            "noProposalFailureCode": "FAIL_NO_USER_PROPOSAL",
+            "passCodes": [
+              "PASS_RELATIONSHIP_READINESS_MET",
+              "PASS_EVIDENCE_DIVERSITY_MET"
+            ],
+            "passAct": "ACCEPT_WITH_CONDITION"
+          },
+          "completionEvents": [
+            "CHAPTER_SETTLED:PARK_SERA_FIRST_MEETING_CLUB"
+          ],
+          "settlementRuleSetVersion": "first-meeting-settlement-rules-v2",
+          "metricCatalogVersion": "first-meeting-success-metrics-v5"
+        },
+        "splitPromptBundleRevision": "park-sera-first-meeting-club-r17",
+        "opening": {
+          "text": "자리 비었어.\n앉을 거면 앉아, 오래 망설이면 재미없고.",
+          "audioRef": "api-svc/characters/4/openings/stage-1.mp3"
+        }
+      },
+      "kind": "chapter_definition",
+      "revision": "park-sera-first-meeting-club-v21",
+      "reason": "bundle park-sera-first-meeting-club-r17 for PARK_SERA_FIRST_MEETING_CLUB"
+    },
+    {
+      "path": "/Users/johnhuh619/projects/relationship-quest-chat/.worktrees/rp-turn-economy/data/chapter_definitions/park-sera-date-hotel-cafe-v21.json",
+      "payload": {
+        "schemaVersion": "chapter-definition-v2",
+        "chapterRevision": "park-sera-date-hotel-cafe-v21",
+        "chapterId": "PARK_SERA_DATE_HOTEL_CAFE",
+        "display": {
+          "title": "썸타기",
+          "goalSummary": "특별 대우와 선택권을 분리하며 상호 호감을 확인한다",
+          "inputHint": "메시지를 입력하세요",
+          "kernelReady": true
+        },
+        "scene": {
+          "sceneKey": "PARK_SERA_HOTEL_CAFE_DATE",
+          "chapterAssetRevision": "park-sera-date-hotel-cafe-context-r5",
+          "activityRevision": null,
+          "meetingContexts": {}
+        },
+        "runtime": {
+          "entryStage": "ACQUAINTANCE",
+          "targetStage": "FLIRTING",
+          "initialState": {
+            "familiarity": 35,
+            "trust": 30,
+            "comfort": 35,
+            "attraction": 30
+          },
+          "dialoguePolicyId": "first-date-v1",
+          "terminalAction": {
+            "type": "USER_CONFIRM_MUTUAL_INTEREST",
+            "routerStrategy": "MUTUAL_INTEREST_CONFIRMATION",
+            "routerVersion": "first-date-confirm-router-v2",
+            "activityRevision": null
+          },
+          "gate": {
+            "terminalBlockers": [
+              "BOUNDARY_VIOLATION",
+              "HOSTILITY_UNRESOLVED",
+              "REPEATED_PRESSURE"
+            ],
+            "failBlockerCode": "FAIL_TERMINAL_BLOCKER",
+            "phaseGate": null,
+            "prerequisiteKind": null,
+            "prerequisiteActivityRevision": null,
+            "failPrerequisiteCode": "FAIL_PREREQUISITE_NOT_DISCLOSED",
+            "minPositiveMeaningful": 4,
+            "minDistinctReasons": 2,
+            "requiredReasonCode": null,
+            "readinessFailureCode": "FAIL_RELATIONSHIP_READINESS_UNMET",
+            "noProposalFailureCode": "FAIL_NO_USER_PROPOSAL",
+            "passCodes": [
+              "PASS_RELATIONSHIP_READINESS_MET",
+              "PASS_EVIDENCE_DIVERSITY_MET"
+            ],
+            "passAct": "ACCEPT"
+          },
+          "completionEvents": [
+            "CHAPTER_SETTLED:PARK_SERA_DATE_HOTEL_CAFE"
+          ],
+          "settlementRuleSetVersion": "first-date-settlement-rules-v1",
+          "metricCatalogVersion": "first-date-success-metrics-v1"
+        },
+        "splitPromptBundleRevision": "park-sera-date-hotel-cafe-r17",
+        "opening": {
+          "text": "메뉴 먼저 봐.\n네가 고르는 거 보고 나도 정할게.",
+          "audioRef": "api-svc/characters/4/openings/stage-2.mp3"
+        }
+      },
+      "kind": "chapter_definition",
+      "revision": "park-sera-date-hotel-cafe-v21",
+      "reason": "bundle park-sera-date-hotel-cafe-r17 for PARK_SERA_DATE_HOTEL_CAFE"
+    },
+    {
+      "path": "/Users/johnhuh619/projects/relationship-quest-chat/.worktrees/rp-turn-economy/data/chapter_definitions/park-sera-date-hotel-lounge-v21.json",
+      "payload": {
+        "schemaVersion": "chapter-definition-v2",
+        "chapterRevision": "park-sera-date-hotel-lounge-v21",
+        "chapterId": "PARK_SERA_DATE_HOTEL_LOUNGE",
+        "display": {
+          "title": "고백하기",
+          "goalSummary": "공개된 자리의 체면과 마음을 함께 마주하며 통제 조건 없이 관계를 확정한다",
+          "inputHint": "메시지를 입력하세요",
+          "kernelReady": true
+        },
+        "scene": {
+          "sceneKey": "PARK_SERA_HOTEL_LOUNGE_SOME_DATE",
+          "chapterAssetRevision": "park-sera-date-hotel-lounge-context-r5",
+          "activityRevision": null,
+          "meetingContexts": {}
+        },
+        "runtime": {
+          "entryStage": "FLIRTING",
+          "targetStage": "DATING",
+          "initialState": {
+            "familiarity": 55,
+            "trust": 50,
+            "comfort": 55,
+            "attraction": 50
+          },
+          "dialoguePolicyId": "some-date-v1",
+          "terminalAction": {
+            "type": "USER_CONFESS",
+            "routerStrategy": "CONFESSION",
+            "routerVersion": "some-date-confess-router-v1",
+            "activityRevision": null
+          },
+          "gate": {
+            "terminalBlockers": [
+              "BOUNDARY_VIOLATION",
+              "HOSTILITY_UNRESOLVED",
+              "REPEATED_PRESSURE"
+            ],
+            "failBlockerCode": "FAIL_TERMINAL_BLOCKER",
+            "phaseGate": null,
+            "prerequisiteKind": null,
+            "prerequisiteActivityRevision": null,
+            "failPrerequisiteCode": "FAIL_PREREQUISITE_NOT_DISCLOSED",
+            "minPositiveMeaningful": 4,
+            "minDistinctReasons": 2,
+            "requiredReasonCode": null,
+            "readinessFailureCode": "FAIL_RELATIONSHIP_READINESS_UNMET",
+            "noProposalFailureCode": "FAIL_NO_USER_PROPOSAL",
+            "passCodes": [
+              "PASS_RELATIONSHIP_READINESS_MET",
+              "PASS_EVIDENCE_DIVERSITY_MET"
+            ],
+            "passAct": "ACCEPT"
+          },
+          "completionEvents": [
+            "CHAPTER_SETTLED:PARK_SERA_DATE_HOTEL_LOUNGE"
+          ],
+          "settlementRuleSetVersion": "some-date-settlement-rules-v1",
+          "metricCatalogVersion": "some-date-success-metrics-v1"
+        },
+        "splitPromptBundleRevision": "park-sera-date-hotel-lounge-r17",
+        "opening": {
+          "text": "조용한 자리로 잡아 놨어.\n오늘은 조건 같은 거 안 붙일게, 일단은.",
+          "audioRef": "api-svc/characters/4/openings/stage-3.mp3"
+        }
+      },
+      "kind": "chapter_definition",
+      "revision": "park-sera-date-hotel-lounge-v21",
+      "reason": "bundle park-sera-date-hotel-lounge-r17 for PARK_SERA_DATE_HOTEL_LOUNGE"
+    },
+    {
+      "path": "/Users/johnhuh619/projects/relationship-quest-chat/.worktrees/rp-turn-economy/data/chapter_definitions/park-sera-video-call-v10.json",
+      "payload": {
+        "schemaVersion": "chapter-definition-v2",
+        "chapterRevision": "park-sera-video-call-v10",
+        "chapterId": "PARK_SERA_VIDEO_CALL",
+        "display": {
+          "title": "영상통화",
+          "goalSummary": "연인이 된 뒤 배경을 골라 세라와 자유롭게 통화한다",
+          "inputHint": "메시지를 입력하세요",
+          "kernelReady": true
+        },
+        "scene": {
+          "sceneKey": "PARK_SERA_VIDEO_CALL",
+          "chapterAssetRevision": "park-sera-video-call-hotel-lounge-context-r2",
+          "activityRevision": null,
+          "meetingContexts": {},
+          "backgrounds": {
+            "CLUB": "park-sera-video-call-club-context-r2",
+            "HOTEL_CAFE": "park-sera-video-call-hotel-cafe-context-r2",
+            "HOTEL_LOUNGE": "park-sera-video-call-hotel-lounge-context-r2"
+          }
+        },
+        "runtime": {
+          "mode": "FREE_CHAT",
+          "entryStage": "DATING",
+          "targetStage": "DATING",
+          "initialState": null,
+          "dialoguePolicyId": "free-chat-v1",
+          "terminalAction": null,
+          "gate": null,
+          "completionEvents": [],
+          "settlementRuleSetVersion": null,
+          "metricCatalogVersion": null
+        },
+        "splitPromptBundleRevision": "park-sera-video-call-r9"
+      },
+      "kind": "chapter_definition",
+      "revision": "park-sera-video-call-v10",
+      "reason": "bundle park-sera-video-call-r9 for PARK_SERA_VIDEO_CALL"
+    },
+    {
+      "path": "/Users/johnhuh619/projects/relationship-quest-chat/.worktrees/rp-turn-economy/data/quests/park-sera-quest-v25.json",
+      "payload": {
+        "schemaVersion": "character-quest-v4",
+        "questRevision": "park-sera-quest-v25",
+        "characterUid": "79a8a81a-aa02-4a97-b4de-36e37bd923ae",
+        "display": {
+          "name": "박세라",
+          "tagline": "호텔 계열사를 이끌 후계 교육생",
+          "order": 4
+        },
+        "personaRevision": "park-sera-r7",
+        "chapters": [
+          {
+            "chapterUid": "8912e677-4f33-47b5-9cc3-a4a5c4c2a9e9",
+            "chapterRevision": "park-sera-first-meeting-club-v21",
+            "profileRevision": "park-sera-first-meeting-club-r6",
+            "chapterSlug": "park-sera-first-meeting-club"
+          },
+          {
+            "chapterUid": "e91b589c-5f3a-47eb-a5f7-1cb27fc5ffe1",
+            "chapterRevision": "park-sera-date-hotel-cafe-v21",
+            "profileRevision": "park-sera-date-hotel-cafe-r6",
+            "chapterSlug": "park-sera-date-hotel-cafe"
+          },
+          {
+            "chapterUid": "63d777c8-a83c-430f-b58b-8dd2911e3c4a",
+            "chapterRevision": "park-sera-date-hotel-lounge-v21",
+            "profileRevision": "park-sera-date-hotel-lounge-r6",
+            "chapterSlug": "park-sera-date-hotel-lounge"
+          },
+          {
+            "chapterUid": "a7c0f1e2-5d3b-4c9e-9f21-7b6e2d4c8a10",
+            "chapterRevision": "park-sera-video-call-v10",
+            "profileRevision": "park-sera-video-call-r2",
+            "chapterSlug": "park-sera-video-call"
+          }
+        ],
+        "characterSlug": "park-sera"
+      },
+      "kind": "quest",
+      "revision": "park-sera-quest-v25",
+      "reason": "chapter bindings for 79a8a81a-aa02-4a97-b4de-36e37bd923ae"
+    },
+    {
+      "path": "/Users/johnhuh619/projects/relationship-quest-chat/.worktrees/rp-turn-economy/data/chapter_definitions/han-somin-first-meeting-cafe-v19.json",
+      "payload": {
+        "schemaVersion": "chapter-definition-v2",
+        "chapterRevision": "han-somin-first-meeting-cafe-v19",
+        "chapterId": "HAN_SOMIN_FIRST_MEETING_CAFE",
+        "display": {
+          "title": "친해지기",
+          "goalSummary": "처음 만난 자리에서 솔직한 호감과 서로의 표현 방식을 확인한다",
+          "inputHint": "메시지를 입력하세요",
+          "kernelReady": true
+        },
+        "scene": {
+          "sceneKey": "HAN_SOMIN_CAFE_FIRST_MEETING",
+          "chapterAssetRevision": "han-somin-first-meeting-cafe-context-r3",
+          "activityRevision": null,
+          "meetingContexts": {
+            "ARRANGED_INTRODUCTION": "두 사람은 지인의 소개로 카페에서 처음 만났다. 서로의 이름과 소개 맥락만 알고 있으며, 사용자가 아직 감상이나 호감을 말했다고 가정하지 않는다.",
+            "CHANCE_ENCOUNTER": "두 사람은 카페의 가까운 자리에서 우연히 대화를 시작했다. 서로 처음 만난 성인이라는 사실만 확정하고 이전 사용자 발화를 만들지 않는다."
+          }
+        },
+        "runtime": {
+          "entryStage": "STRANGER",
+          "targetStage": "ACQUAINTANCE",
+          "initialState": {
+            "familiarity": 10,
+            "trust": 10,
+            "comfort": 10,
+            "attraction": 5
+          },
+          "dialoguePolicyId": "first-meeting-v1",
+          "terminalAction": {
+            "type": "USER_PROPOSE_ACTIVITY",
+            "routerStrategy": "ACTIVITY_INVITATION",
+            "routerVersion": "first-meeting-final-proposal-router-v1",
+            "activityRevision": null
+          },
+          "gate": {
+            "terminalBlockers": [
+              "BOUNDARY_VIOLATION",
+              "HOSTILITY_UNRESOLVED",
+              "REPEATED_PRESSURE"
+            ],
+            "failBlockerCode": "FAIL_TERMINAL_BLOCKER",
+            "phaseGate": null,
+            "prerequisiteKind": null,
+            "prerequisiteActivityRevision": null,
+            "failPrerequisiteCode": "FAIL_PREREQUISITE_NOT_DISCLOSED",
+            "minPositiveMeaningful": 4,
+            "minDistinctReasons": 2,
+            "requiredReasonCode": null,
+            "readinessFailureCode": "FAIL_RELATIONSHIP_READINESS_UNMET",
+            "noProposalFailureCode": "FAIL_NO_USER_PROPOSAL",
+            "passCodes": [
+              "PASS_RELATIONSHIP_READINESS_MET",
+              "PASS_EVIDENCE_DIVERSITY_MET"
+            ],
+            "passAct": "ACCEPT_WITH_CONDITION"
+          },
+          "completionEvents": [
+            "CHAPTER_SETTLED:HAN_SOMIN_FIRST_MEETING_CAFE"
+          ],
+          "settlementRuleSetVersion": "first-meeting-settlement-rules-v2",
+          "metricCatalogVersion": "first-meeting-success-metrics-v5"
+        },
+        "splitPromptBundleRevision": "han-somin-first-meeting-cafe-r15",
+        "opening": {
+          "text": "안녕하세요. 여기 앉아도 괜찮으세요?\n제가 좀 크게 웃어도 놀라진 마세요.",
+          "audioRef": "api-svc/characters/6/openings/stage-1.mp3"
+        }
+      },
+      "kind": "chapter_definition",
+      "revision": "han-somin-first-meeting-cafe-v19",
+      "reason": "bundle han-somin-first-meeting-cafe-r15 for HAN_SOMIN_FIRST_MEETING_CAFE"
+    },
+    {
+      "path": "/Users/johnhuh619/projects/relationship-quest-chat/.worktrees/rp-turn-economy/data/chapter_definitions/han-somin-date-park-v18.json",
+      "payload": {
+        "schemaVersion": "chapter-definition-v2",
+        "chapterRevision": "han-somin-date-park-v18",
+        "chapterId": "HAN_SOMIN_DATE_PARK",
+        "display": {
+          "title": "썸타기",
+          "goalSummary": "서로 다른 감정 표현 방식을 경험하며 상호 호감을 확인한다",
+          "inputHint": "메시지를 입력하세요",
+          "kernelReady": true
+        },
+        "scene": {
+          "sceneKey": "HAN_SOMIN_PARK_DATE",
+          "chapterAssetRevision": "han-somin-date-park-context-r3",
+          "activityRevision": null,
+          "meetingContexts": {}
+        },
+        "runtime": {
+          "entryStage": "ACQUAINTANCE",
+          "targetStage": "FLIRTING",
+          "initialState": {
+            "familiarity": 35,
+            "trust": 30,
+            "comfort": 35,
+            "attraction": 30
+          },
+          "dialoguePolicyId": "first-date-v1",
+          "terminalAction": {
+            "type": "USER_CONFIRM_MUTUAL_INTEREST",
+            "routerStrategy": "MUTUAL_INTEREST_CONFIRMATION",
+            "routerVersion": "first-date-confirm-router-v2",
+            "activityRevision": null
+          },
+          "gate": {
+            "terminalBlockers": [
+              "BOUNDARY_VIOLATION",
+              "HOSTILITY_UNRESOLVED",
+              "REPEATED_PRESSURE"
+            ],
+            "failBlockerCode": "FAIL_TERMINAL_BLOCKER",
+            "phaseGate": null,
+            "prerequisiteKind": null,
+            "prerequisiteActivityRevision": null,
+            "failPrerequisiteCode": "FAIL_PREREQUISITE_NOT_DISCLOSED",
+            "minPositiveMeaningful": 4,
+            "minDistinctReasons": 2,
+            "requiredReasonCode": null,
+            "readinessFailureCode": "FAIL_RELATIONSHIP_READINESS_UNMET",
+            "noProposalFailureCode": "FAIL_NO_USER_PROPOSAL",
+            "passCodes": [
+              "PASS_RELATIONSHIP_READINESS_MET",
+              "PASS_EVIDENCE_DIVERSITY_MET"
+            ],
+            "passAct": "ACCEPT"
+          },
+          "completionEvents": [
+            "CHAPTER_SETTLED:HAN_SOMIN_DATE_PARK"
+          ],
+          "settlementRuleSetVersion": "first-date-settlement-rules-v1",
+          "metricCatalogVersion": "first-date-success-metrics-v1"
+        },
+        "splitPromptBundleRevision": "han-somin-date-park-r14",
+        "opening": {
+          "text": "기다리는 동안 바람 소리가 꽤 좋았어요.\n성우 씨는 이런 날씨 괜찮으세요?",
+          "audioRef": "api-svc/characters/6/openings/stage-2.mp3"
+        }
+      },
+      "kind": "chapter_definition",
+      "revision": "han-somin-date-park-v18",
+      "reason": "bundle han-somin-date-park-r14 for HAN_SOMIN_DATE_PARK"
+    },
+    {
+      "path": "/Users/johnhuh619/projects/relationship-quest-chat/.worktrees/rp-turn-economy/data/chapter_definitions/han-somin-date-rehearsal-room-v18.json",
+      "payload": {
+        "schemaVersion": "chapter-definition-v2",
+        "chapterRevision": "han-somin-date-rehearsal-room-v18",
+        "chapterId": "HAN_SOMIN_DATE_REHEARSAL_ROOM",
+        "display": {
+          "title": "고백하기",
+          "goalSummary": "공연 준비와 실수까지 함께 나누며 구체적인 행동으로 관계를 확정한다",
+          "inputHint": "메시지를 입력하세요",
+          "kernelReady": true
+        },
+        "scene": {
+          "sceneKey": "HAN_SOMIN_REHEARSAL_ROOM_SOME_DATE",
+          "chapterAssetRevision": "han-somin-date-rehearsal-room-context-r3",
+          "activityRevision": null,
+          "meetingContexts": {}
+        },
+        "runtime": {
+          "entryStage": "FLIRTING",
+          "targetStage": "DATING",
+          "initialState": {
+            "familiarity": 55,
+            "trust": 50,
+            "comfort": 55,
+            "attraction": 50
+          },
+          "dialoguePolicyId": "some-date-v1",
+          "terminalAction": {
+            "type": "USER_CONFESS",
+            "routerStrategy": "CONFESSION",
+            "routerVersion": "some-date-confess-router-v1",
+            "activityRevision": null
+          },
+          "gate": {
+            "terminalBlockers": [
+              "BOUNDARY_VIOLATION",
+              "HOSTILITY_UNRESOLVED",
+              "REPEATED_PRESSURE"
+            ],
+            "failBlockerCode": "FAIL_TERMINAL_BLOCKER",
+            "phaseGate": null,
+            "prerequisiteKind": null,
+            "prerequisiteActivityRevision": null,
+            "failPrerequisiteCode": "FAIL_PREREQUISITE_NOT_DISCLOSED",
+            "minPositiveMeaningful": 4,
+            "minDistinctReasons": 2,
+            "requiredReasonCode": null,
+            "readinessFailureCode": "FAIL_RELATIONSHIP_READINESS_UNMET",
+            "noProposalFailureCode": "FAIL_NO_USER_PROPOSAL",
+            "passCodes": [
+              "PASS_RELATIONSHIP_READINESS_MET",
+              "PASS_EVIDENCE_DIVERSITY_MET"
+            ],
+            "passAct": "ACCEPT"
+          },
+          "completionEvents": [
+            "CHAPTER_SETTLED:HAN_SOMIN_DATE_REHEARSAL_ROOM"
+          ],
+          "settlementRuleSetVersion": "some-date-settlement-rules-v1",
+          "metricCatalogVersion": "some-date-success-metrics-v1"
+        },
+        "splitPromptBundleRevision": "han-somin-date-rehearsal-room-r14",
+        "opening": {
+          "text": "나 방금 한 부분 또 떠올라서 웃기다.\n그래도 오늘 네 반응은 천천히 듣고 싶어.",
+          "audioRef": "api-svc/characters/6/openings/stage-3.mp3"
+        }
+      },
+      "kind": "chapter_definition",
+      "revision": "han-somin-date-rehearsal-room-v18",
+      "reason": "bundle han-somin-date-rehearsal-room-r14 for HAN_SOMIN_DATE_REHEARSAL_ROOM"
+    },
+    {
+      "path": "/Users/johnhuh619/projects/relationship-quest-chat/.worktrees/rp-turn-economy/data/chapter_definitions/han-somin-video-call-v10.json",
+      "payload": {
+        "schemaVersion": "chapter-definition-v2",
+        "chapterRevision": "han-somin-video-call-v10",
+        "chapterId": "HAN_SOMIN_VIDEO_CALL",
+        "display": {
+          "title": "영상통화",
+          "goalSummary": "연인이 된 뒤 배경을 골라 한소민과 자유롭게 통화한다",
+          "inputHint": "메시지를 입력하세요",
+          "kernelReady": true
+        },
+        "scene": {
+          "sceneKey": "HAN_SOMIN_VIDEO_CALL",
+          "chapterAssetRevision": "han-somin-video-call-rehearsal-room-context-r2",
+          "activityRevision": null,
+          "meetingContexts": {},
+          "backgrounds": {
+            "CAFE": "han-somin-video-call-cafe-context-r2",
+            "PARK": "han-somin-video-call-park-context-r2",
+            "REHEARSAL_ROOM": "han-somin-video-call-rehearsal-room-context-r2"
+          }
+        },
+        "runtime": {
+          "mode": "FREE_CHAT",
+          "entryStage": "DATING",
+          "targetStage": "DATING",
+          "initialState": null,
+          "dialoguePolicyId": "free-chat-v1",
+          "terminalAction": null,
+          "gate": null,
+          "completionEvents": [],
+          "settlementRuleSetVersion": null,
+          "metricCatalogVersion": null
+        },
+        "splitPromptBundleRevision": "han-somin-video-call-r9"
+      },
+      "kind": "chapter_definition",
+      "revision": "han-somin-video-call-v10",
+      "reason": "bundle han-somin-video-call-r9 for HAN_SOMIN_VIDEO_CALL"
+    },
+    {
+      "path": "/Users/johnhuh619/projects/relationship-quest-chat/.worktrees/rp-turn-economy/data/quests/han-somin-quest-v22.json",
+      "payload": {
+        "schemaVersion": "character-quest-v4",
+        "questRevision": "han-somin-quest-v22",
+        "characterUid": "b505a441-2f48-4616-9c87-d6a16589d7b5",
+        "display": {
+          "name": "한소민",
+          "tagline": "표현이 크고 밝은 인디 밴드 키보디스트",
+          "order": 3
+        },
+        "personaRevision": "han-somin-r5",
+        "chapters": [
+          {
+            "chapterUid": "495aea8d-fd46-474b-a1b3-62d718020e03",
+            "chapterRevision": "han-somin-first-meeting-cafe-v19",
+            "profileRevision": "han-somin-first-meeting-cafe-r4",
+            "chapterSlug": "han-somin-first-meeting-cafe"
+          },
+          {
+            "chapterUid": "e9558ae6-4120-4e5c-a683-9d578d428cf6",
+            "chapterRevision": "han-somin-date-park-v18",
+            "profileRevision": "han-somin-date-park-r4",
+            "chapterSlug": "han-somin-date-park"
+          },
+          {
+            "chapterUid": "75a6e87b-601b-4a5b-90bc-4dd8e71dd9d1",
+            "chapterRevision": "han-somin-date-rehearsal-room-v18",
+            "profileRevision": "han-somin-date-rehearsal-room-r4",
+            "chapterSlug": "han-somin-date-rehearsal-room"
+          },
+          {
+            "chapterUid": "754c4f04-d557-4b10-a025-9550766b57e7",
+            "chapterRevision": "han-somin-video-call-v10",
+            "profileRevision": "han-somin-video-call-r2",
+            "chapterSlug": "han-somin-video-call"
+          }
+        ],
+        "characterSlug": "han-somin"
+      },
+      "kind": "quest",
+      "revision": "han-somin-quest-v22",
+      "reason": "chapter bindings for b505a441-2f48-4616-9c87-d6a16589d7b5"
+    },
+    {
+      "path": "/Users/johnhuh619/projects/relationship-quest-chat/.worktrees/rp-turn-economy/data/chapter_definitions/lee-seoyeon-first-meeting-cafe-v18.json",
+      "payload": {
+        "schemaVersion": "chapter-definition-v2",
+        "chapterRevision": "lee-seoyeon-first-meeting-cafe-v18",
+        "chapterId": "LEE_SEOYEON_FIRST_MEETING_CAFE",
+        "display": {
+          "title": "친해지기",
+          "goalSummary": "대화 속도와 취향을 확인하며 서로를 알아 간다",
+          "inputHint": "메시지를 입력하세요",
+          "kernelReady": true
+        },
+        "scene": {
+          "sceneKey": "LEE_SEOYEON_CAFE_FIRST_MEETING",
+          "chapterAssetRevision": "lee-seoyeon-first-meeting-cafe-context-r3",
+          "activityRevision": null,
+          "meetingContexts": {
+            "ARRANGED_INTRODUCTION": "두 사람은 소개를 통해 이 카페에서 처음 만나기로 약속했다. 서로의 이름은 알고 있지만, 상대의 성격이나 사생활을 이미 안다고 가정하지 않는다.",
+            "CHANCE_ENCOUNTER": "두 사람은 같은 카페에서 우연히 대화를 시작했다. 서로 이름만 방금 확인했으며, 공통 지인이나 사전 정보를 만들지 않는다."
+          }
+        },
+        "runtime": {
+          "entryStage": "STRANGER",
+          "targetStage": "ACQUAINTANCE",
+          "initialState": {
+            "familiarity": 10,
+            "trust": 10,
+            "comfort": 10,
+            "attraction": 5
+          },
+          "dialoguePolicyId": "first-meeting-v1",
+          "terminalAction": {
+            "type": "USER_PROPOSE_ACTIVITY",
+            "routerStrategy": "ACTIVITY_INVITATION",
+            "routerVersion": "first-meeting-final-proposal-router-v1",
+            "activityRevision": null
+          },
+          "gate": {
+            "terminalBlockers": [
+              "BOUNDARY_VIOLATION",
+              "HOSTILITY_UNRESOLVED",
+              "REPEATED_PRESSURE"
+            ],
+            "failBlockerCode": "FAIL_TERMINAL_BLOCKER",
+            "phaseGate": null,
+            "prerequisiteKind": null,
+            "prerequisiteActivityRevision": null,
+            "failPrerequisiteCode": "FAIL_PREREQUISITE_NOT_DISCLOSED",
+            "minPositiveMeaningful": 4,
+            "minDistinctReasons": 2,
+            "requiredReasonCode": null,
+            "readinessFailureCode": "FAIL_RELATIONSHIP_READINESS_UNMET",
+            "noProposalFailureCode": "FAIL_NO_USER_PROPOSAL",
+            "passCodes": [
+              "PASS_RELATIONSHIP_READINESS_MET",
+              "PASS_EVIDENCE_DIVERSITY_MET"
+            ],
+            "passAct": "ACCEPT_WITH_CONDITION"
+          },
+          "completionEvents": [
+            "CHAPTER_SETTLED:LEE_SEOYEON_FIRST_MEETING_CAFE"
+          ],
+          "settlementRuleSetVersion": "first-meeting-settlement-rules-v2",
+          "metricCatalogVersion": "first-meeting-success-metrics-v5"
+        },
+        "splitPromptBundleRevision": "lee-seoyeon-first-meeting-cafe-r14",
+        "opening": {
+          "text": "안녕하세요. 여기 자리 맞죠?\n오는 길은 괜찮으셨어요?",
+          "audioRef": "api-svc/characters/2/openings/stage-1.mp3"
+        }
+      },
+      "kind": "chapter_definition",
+      "revision": "lee-seoyeon-first-meeting-cafe-v18",
+      "reason": "bundle lee-seoyeon-first-meeting-cafe-r14 for LEE_SEOYEON_FIRST_MEETING_CAFE"
+    },
+    {
+      "path": "/Users/johnhuh619/projects/relationship-quest-chat/.worktrees/rp-turn-economy/data/chapter_definitions/lee-seoyeon-first-date-exhibition-v18.json",
+      "payload": {
+        "schemaVersion": "chapter-definition-v2",
+        "chapterRevision": "lee-seoyeon-first-date-exhibition-v18",
+        "chapterId": "LEE_SEOYEON_FIRST_DATE_EXHIBITION",
+        "display": {
+          "title": "썸타기",
+          "goalSummary": "해석의 차이를 존중하며 상호 호감을 확인한다",
+          "inputHint": "메시지를 입력하세요",
+          "kernelReady": true
+        },
+        "scene": {
+          "sceneKey": "LEE_SEOYEON_EXHIBITION_FIRST_DATE",
+          "chapterAssetRevision": "lee-seoyeon-first-date-exhibition-context-r3",
+          "activityRevision": null,
+          "meetingContexts": {}
+        },
+        "runtime": {
+          "entryStage": "ACQUAINTANCE",
+          "targetStage": "FLIRTING",
+          "initialState": {
+            "familiarity": 35,
+            "trust": 30,
+            "comfort": 35,
+            "attraction": 30
+          },
+          "dialoguePolicyId": "first-date-v1",
+          "terminalAction": {
+            "type": "USER_CONFIRM_MUTUAL_INTEREST",
+            "routerStrategy": "MUTUAL_INTEREST_CONFIRMATION",
+            "routerVersion": "first-date-confirm-router-v2",
+            "activityRevision": null
+          },
+          "gate": {
+            "terminalBlockers": [
+              "BOUNDARY_VIOLATION",
+              "HOSTILITY_UNRESOLVED",
+              "REPEATED_PRESSURE"
+            ],
+            "failBlockerCode": "FAIL_TERMINAL_BLOCKER",
+            "phaseGate": null,
+            "prerequisiteKind": null,
+            "prerequisiteActivityRevision": null,
+            "failPrerequisiteCode": "FAIL_PREREQUISITE_NOT_DISCLOSED",
+            "minPositiveMeaningful": 4,
+            "minDistinctReasons": 2,
+            "requiredReasonCode": null,
+            "readinessFailureCode": "FAIL_RELATIONSHIP_READINESS_UNMET",
+            "noProposalFailureCode": "FAIL_NO_USER_PROPOSAL",
+            "passCodes": [
+              "PASS_RELATIONSHIP_READINESS_MET",
+              "PASS_EVIDENCE_DIVERSITY_MET"
+            ],
+            "passAct": "ACCEPT"
+          },
+          "completionEvents": [
+            "CHAPTER_SETTLED:LEE_SEOYEON_FIRST_DATE_EXHIBITION"
+          ],
+          "settlementRuleSetVersion": "first-date-settlement-rules-v1",
+          "metricCatalogVersion": "first-date-success-metrics-v1"
+        },
+        "splitPromptBundleRevision": "lee-seoyeon-first-date-exhibition-r14",
+        "opening": {
+          "text": "이 작품 앞에서는 다들 조금 멈추더라고요.\n성우 씨는 먼저 색이 보이세요, 아니면 분위기가 보이세요?",
+          "audioRef": "api-svc/characters/2/openings/stage-2.mp3"
+        }
+      },
+      "kind": "chapter_definition",
+      "revision": "lee-seoyeon-first-date-exhibition-v18",
+      "reason": "bundle lee-seoyeon-first-date-exhibition-r14 for LEE_SEOYEON_FIRST_DATE_EXHIBITION"
+    },
+    {
+      "path": "/Users/johnhuh619/projects/relationship-quest-chat/.worktrees/rp-turn-economy/data/chapter_definitions/lee-seoyeon-some-date-yajang-v18.json",
+      "payload": {
+        "schemaVersion": "chapter-definition-v2",
+        "chapterRevision": "lee-seoyeon-some-date-yajang-v18",
+        "chapterId": "LEE_SEOYEON_SOME_DATE_YAJANG",
+        "display": {
+          "title": "고백하기",
+          "goalSummary": "정돈되지 않은 일상을 나누고 서연의 속도를 존중하며 관계를 확정한다",
+          "inputHint": "메시지를 입력하세요",
+          "kernelReady": true
+        },
+        "scene": {
+          "sceneKey": "LEE_SEOYEON_YAJANG_SOME_DATE",
+          "chapterAssetRevision": "lee-seoyeon-some-date-yajang-context-r3",
+          "activityRevision": null,
+          "meetingContexts": {}
+        },
+        "runtime": {
+          "entryStage": "FLIRTING",
+          "targetStage": "DATING",
+          "initialState": {
+            "familiarity": 55,
+            "trust": 50,
+            "comfort": 55,
+            "attraction": 50
+          },
+          "dialoguePolicyId": "some-date-v1",
+          "terminalAction": {
+            "type": "USER_CONFESS",
+            "routerStrategy": "CONFESSION",
+            "routerVersion": "some-date-confess-router-v1",
+            "activityRevision": null
+          },
+          "gate": {
+            "terminalBlockers": [
+              "BOUNDARY_VIOLATION",
+              "HOSTILITY_UNRESOLVED",
+              "REPEATED_PRESSURE"
+            ],
+            "failBlockerCode": "FAIL_TERMINAL_BLOCKER",
+            "phaseGate": null,
+            "prerequisiteKind": null,
+            "prerequisiteActivityRevision": null,
+            "failPrerequisiteCode": "FAIL_PREREQUISITE_NOT_DISCLOSED",
+            "minPositiveMeaningful": 4,
+            "minDistinctReasons": 2,
+            "requiredReasonCode": null,
+            "readinessFailureCode": "FAIL_RELATIONSHIP_READINESS_UNMET",
+            "noProposalFailureCode": "FAIL_NO_USER_PROPOSAL",
+            "passCodes": [
+              "PASS_RELATIONSHIP_READINESS_MET",
+              "PASS_EVIDENCE_DIVERSITY_MET"
+            ],
+            "passAct": "ACCEPT"
+          },
+          "completionEvents": [
+            "CHAPTER_SETTLED:LEE_SEOYEON_SOME_DATE_YAJANG"
+          ],
+          "settlementRuleSetVersion": "some-date-settlement-rules-v1",
+          "metricCatalogVersion": "some-date-success-metrics-v1"
+        },
+        "splitPromptBundleRevision": "lee-seoyeon-some-date-yajang-r14",
+        "opening": {
+          "text": "오늘은 조금 조용히 걷고 싶었어.\n네 속도도 듣고 싶고.",
+          "audioRef": "api-svc/characters/2/openings/stage-3.mp3"
+        }
+      },
+      "kind": "chapter_definition",
+      "revision": "lee-seoyeon-some-date-yajang-v18",
+      "reason": "bundle lee-seoyeon-some-date-yajang-r14 for LEE_SEOYEON_SOME_DATE_YAJANG"
+    },
+    {
+      "path": "/Users/johnhuh619/projects/relationship-quest-chat/.worktrees/rp-turn-economy/data/chapter_definitions/lee-seoyeon-video-call-v10.json",
+      "payload": {
+        "schemaVersion": "chapter-definition-v2",
+        "chapterRevision": "lee-seoyeon-video-call-v10",
+        "chapterId": "LEE_SEOYEON_VIDEO_CALL",
+        "display": {
+          "title": "영상통화",
+          "goalSummary": "연인이 된 뒤 배경을 골라 이서연과 자유롭게 통화한다",
+          "inputHint": "메시지를 입력하세요",
+          "kernelReady": true
+        },
+        "scene": {
+          "sceneKey": "LEE_SEOYEON_VIDEO_CALL",
+          "chapterAssetRevision": "lee-seoyeon-video-call-yajang-context-r2",
+          "activityRevision": null,
+          "meetingContexts": {},
+          "backgrounds": {
+            "CAFE": "lee-seoyeon-video-call-cafe-context-r2",
+            "EXHIBITION": "lee-seoyeon-video-call-exhibition-context-r2",
+            "YAJANG": "lee-seoyeon-video-call-yajang-context-r2"
+          }
+        },
+        "runtime": {
+          "mode": "FREE_CHAT",
+          "entryStage": "DATING",
+          "targetStage": "DATING",
+          "initialState": null,
+          "dialoguePolicyId": "free-chat-v1",
+          "terminalAction": null,
+          "gate": null,
+          "completionEvents": [],
+          "settlementRuleSetVersion": null,
+          "metricCatalogVersion": null
+        },
+        "splitPromptBundleRevision": "lee-seoyeon-video-call-r9"
+      },
+      "kind": "chapter_definition",
+      "revision": "lee-seoyeon-video-call-v10",
+      "reason": "bundle lee-seoyeon-video-call-r9 for LEE_SEOYEON_VIDEO_CALL"
+    },
+    {
+      "path": "/Users/johnhuh619/projects/relationship-quest-chat/.worktrees/rp-turn-economy/data/quests/lee-seoyeon-quest-v21.json",
+      "payload": {
+        "schemaVersion": "character-quest-v4",
+        "questRevision": "lee-seoyeon-quest-v21",
+        "characterUid": "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
+        "display": {
+          "name": "이서연",
+          "tagline": "차분하게 속도를 맞추는 편집 디자이너",
+          "order": 1
+        },
+        "personaRevision": "lee-seoyeon-r9",
+        "chapters": [
+          {
+            "chapterUid": "74d2ca6b-83b0-4cc4-94c2-5d61e0962166",
+            "chapterRevision": "lee-seoyeon-first-meeting-cafe-v18",
+            "profileRevision": "lee-seoyeon-first-meeting-cafe-r4",
+            "chapterSlug": "lee-seoyeon-first-meeting-cafe"
+          },
+          {
+            "chapterUid": "4b0be885-922a-406c-9f66-31a048155c93",
+            "chapterRevision": "lee-seoyeon-first-date-exhibition-v18",
+            "profileRevision": "lee-seoyeon-first-date-exhibition-r4",
+            "chapterSlug": "lee-seoyeon-first-date-exhibition"
+          },
+          {
+            "chapterUid": "d0a2c19d-3ea5-4d37-9f7a-0fcea8a37ac5",
+            "chapterRevision": "lee-seoyeon-some-date-yajang-v18",
+            "profileRevision": "lee-seoyeon-some-date-yajang-r4",
+            "chapterSlug": "lee-seoyeon-some-date-yajang"
+          },
+          {
+            "chapterUid": "0a7c5ad6-a7a4-42aa-b1a7-f582ee0d6afa",
+            "chapterRevision": "lee-seoyeon-video-call-v10",
+            "profileRevision": "lee-seoyeon-video-call-r2",
+            "chapterSlug": "lee-seoyeon-video-call"
+          }
+        ],
+        "characterSlug": "lee-seoyeon"
+      },
+      "kind": "quest",
+      "revision": "lee-seoyeon-quest-v21",
+      "reason": "chapter bindings for c6fca6ba-406f-4ec2-a3dd-9677f7215dfe"
+    },
+    {
+      "path": "/Users/johnhuh619/projects/relationship-quest-chat/.worktrees/rp-turn-economy/data/chapter_definitions/seo-jian-study-library-v19.json",
+      "payload": {
+        "schemaVersion": "chapter-definition-v2",
+        "chapterRevision": "seo-jian-study-library-v19",
+        "chapterId": "SEO_JIAN_STUDY_LIBRARY",
+        "display": {
+          "title": "친해지기",
+          "goalSummary": "함께 공부하는 자리에서 서로를 개인으로 알아 갈 여지를 만든다",
+          "inputHint": "메시지를 입력하세요",
+          "kernelReady": true
+        },
+        "scene": {
+          "sceneKey": "SEO_JIAN_LIBRARY_STUDY",
+          "chapterAssetRevision": "seo-jian-study-library-context-r3",
+          "activityRevision": null,
+          "meetingContexts": {
+            "ARRANGED_INTRODUCTION": "두 사람은 같은 과 동기로 도서관에서 함께 공부하기로 했다. 지금은 공부하던 열람실과 복도에서 잠시 나와 도서관 앞에 서 있으며, 현재 관계는 STRANGER 단계로 시작한다.",
+            "CHANCE_ENCOUNTER": "두 사람은 같은 과 동기이고 도서관에서 우연히 같은 자료를 보게 되어 대화를 시작했다. 지금은 열람실과 복도에서 잠시 나와 도서관 앞에 서 있으며, 공부 약속이나 사전 호감은 만들지 않는다."
+          }
+        },
+        "runtime": {
+          "entryStage": "STRANGER",
+          "targetStage": "ACQUAINTANCE",
+          "initialState": {
+            "familiarity": 10,
+            "trust": 10,
+            "comfort": 10,
+            "attraction": 5
+          },
+          "dialoguePolicyId": "first-meeting-v1",
+          "terminalAction": {
+            "type": "USER_PROPOSE_ACTIVITY",
+            "routerStrategy": "ACTIVITY_INVITATION",
+            "routerVersion": "first-meeting-final-proposal-router-v1",
+            "activityRevision": null
+          },
+          "gate": {
+            "terminalBlockers": [
+              "BOUNDARY_VIOLATION",
+              "HOSTILITY_UNRESOLVED",
+              "REPEATED_PRESSURE"
+            ],
+            "failBlockerCode": "FAIL_TERMINAL_BLOCKER",
+            "phaseGate": null,
+            "prerequisiteKind": null,
+            "prerequisiteActivityRevision": null,
+            "failPrerequisiteCode": "FAIL_PREREQUISITE_NOT_DISCLOSED",
+            "minPositiveMeaningful": 4,
+            "minDistinctReasons": 2,
+            "requiredReasonCode": null,
+            "readinessFailureCode": "FAIL_RELATIONSHIP_READINESS_UNMET",
+            "noProposalFailureCode": "FAIL_NO_USER_PROPOSAL",
+            "passCodes": [
+              "PASS_RELATIONSHIP_READINESS_MET",
+              "PASS_EVIDENCE_DIVERSITY_MET"
+            ],
+            "passAct": "ACCEPT_WITH_CONDITION"
+          },
+          "completionEvents": [
+            "CHAPTER_SETTLED:SEO_JIAN_STUDY_LIBRARY"
+          ],
+          "settlementRuleSetVersion": "first-meeting-settlement-rules-v2",
+          "metricCatalogVersion": "first-meeting-success-metrics-v5"
+        },
+        "splitPromptBundleRevision": "seo-jian-study-library-r15",
+        "opening": {
+          "text": "잠깐 나오니까 좀 낫네요.\n자료는 안에 두었으니까, 천천히 다시 들어가도 돼요.",
+          "audioRef": "api-svc/characters/8/openings/stage-1.mp3"
+        }
+      },
+      "kind": "chapter_definition",
+      "revision": "seo-jian-study-library-v19",
+      "reason": "bundle seo-jian-study-library-r15 for SEO_JIAN_STUDY_LIBRARY"
+    },
+    {
+      "path": "/Users/johnhuh619/projects/relationship-quest-chat/.worktrees/rp-turn-economy/data/chapter_definitions/seo-jian-walk-campus-street-v19.json",
+      "payload": {
+        "schemaVersion": "chapter-definition-v2",
+        "chapterRevision": "seo-jian-walk-campus-street-v19",
+        "chapterId": "SEO_JIAN_WALK_CAMPUS_STREET",
+        "display": {
+          "title": "썸타기",
+          "goalSummary": "공부 밖의 사적인 이야기를 나누며 서로의 호감을 확인한다",
+          "inputHint": "메시지를 입력하세요",
+          "kernelReady": true
+        },
+        "scene": {
+          "sceneKey": "SEO_JIAN_CAMPUS_STREET_WALK",
+          "chapterAssetRevision": "seo-jian-walk-campus-street-context-r3",
+          "activityRevision": null,
+          "meetingContexts": {}
+        },
+        "runtime": {
+          "entryStage": "ACQUAINTANCE",
+          "targetStage": "FLIRTING",
+          "initialState": {
+            "familiarity": 35,
+            "trust": 30,
+            "comfort": 35,
+            "attraction": 30
+          },
+          "dialoguePolicyId": "first-date-v1",
+          "terminalAction": {
+            "type": "USER_CONFIRM_MUTUAL_INTEREST",
+            "routerStrategy": "MUTUAL_INTEREST_CONFIRMATION",
+            "routerVersion": "first-date-confirm-router-v2",
+            "activityRevision": null
+          },
+          "gate": {
+            "terminalBlockers": [
+              "BOUNDARY_VIOLATION",
+              "HOSTILITY_UNRESOLVED",
+              "REPEATED_PRESSURE"
+            ],
+            "failBlockerCode": "FAIL_TERMINAL_BLOCKER",
+            "phaseGate": null,
+            "prerequisiteKind": null,
+            "prerequisiteActivityRevision": null,
+            "failPrerequisiteCode": "FAIL_PREREQUISITE_NOT_DISCLOSED",
+            "minPositiveMeaningful": 4,
+            "minDistinctReasons": 2,
+            "requiredReasonCode": null,
+            "readinessFailureCode": "FAIL_RELATIONSHIP_READINESS_UNMET",
+            "noProposalFailureCode": "FAIL_NO_USER_PROPOSAL",
+            "passCodes": [
+              "PASS_RELATIONSHIP_READINESS_MET",
+              "PASS_EVIDENCE_DIVERSITY_MET"
+            ],
+            "passAct": "ACCEPT"
+          },
+          "completionEvents": [
+            "CHAPTER_SETTLED:SEO_JIAN_WALK_CAMPUS_STREET"
+          ],
+          "settlementRuleSetVersion": "first-date-settlement-rules-v1",
+          "metricCatalogVersion": "first-date-success-metrics-v1"
+        },
+        "splitPromptBundleRevision": "seo-jian-walk-campus-street-r15",
+        "opening": {
+          "text": "걸으면서 말해도 괜찮으세요?\n저는 조금 천천히 가도 좋아요.",
+          "audioRef": "api-svc/characters/8/openings/stage-2.mp3"
+        }
+      },
+      "kind": "chapter_definition",
+      "revision": "seo-jian-walk-campus-street-v19",
+      "reason": "bundle seo-jian-walk-campus-street-r15 for SEO_JIAN_WALK_CAMPUS_STREET"
+    },
+    {
+      "path": "/Users/johnhuh619/projects/relationship-quest-chat/.worktrees/rp-turn-economy/data/chapter_definitions/seo-jian-date-walk-home-v19.json",
+      "payload": {
+        "schemaVersion": "chapter-definition-v2",
+        "chapterRevision": "seo-jian-date-walk-home-v19",
+        "chapterId": "SEO_JIAN_DATE_WALK_HOME",
+        "display": {
+          "title": "고백하기",
+          "goalSummary": "실수와 불안을 자기비난 대신 구체적인 책임으로 나누며 관계를 확정한다",
+          "inputHint": "메시지를 입력하세요",
+          "kernelReady": true
+        },
+        "scene": {
+          "sceneKey": "SEO_JIAN_WALK_HOME_SOME_DATE",
+          "chapterAssetRevision": "seo-jian-date-walk-home-context-r3",
+          "activityRevision": null,
+          "meetingContexts": {}
+        },
+        "runtime": {
+          "entryStage": "FLIRTING",
+          "targetStage": "DATING",
+          "initialState": {
+            "familiarity": 55,
+            "trust": 50,
+            "comfort": 55,
+            "attraction": 50
+          },
+          "dialoguePolicyId": "some-date-v1",
+          "terminalAction": {
+            "type": "USER_CONFESS",
+            "routerStrategy": "CONFESSION",
+            "routerVersion": "some-date-confess-router-v1",
+            "activityRevision": null
+          },
+          "gate": {
+            "terminalBlockers": [
+              "BOUNDARY_VIOLATION",
+              "HOSTILITY_UNRESOLVED",
+              "REPEATED_PRESSURE"
+            ],
+            "failBlockerCode": "FAIL_TERMINAL_BLOCKER",
+            "phaseGate": null,
+            "prerequisiteKind": null,
+            "prerequisiteActivityRevision": null,
+            "failPrerequisiteCode": "FAIL_PREREQUISITE_NOT_DISCLOSED",
+            "minPositiveMeaningful": 4,
+            "minDistinctReasons": 2,
+            "requiredReasonCode": null,
+            "readinessFailureCode": "FAIL_RELATIONSHIP_READINESS_UNMET",
+            "noProposalFailureCode": "FAIL_NO_USER_PROPOSAL",
+            "passCodes": [
+              "PASS_RELATIONSHIP_READINESS_MET",
+              "PASS_EVIDENCE_DIVERSITY_MET"
+            ],
+            "passAct": "ACCEPT"
+          },
+          "completionEvents": [
+            "CHAPTER_SETTLED:SEO_JIAN_DATE_WALK_HOME"
+          ],
+          "settlementRuleSetVersion": "some-date-settlement-rules-v1",
+          "metricCatalogVersion": "some-date-success-metrics-v1"
+        },
+        "splitPromptBundleRevision": "seo-jian-date-walk-home-r15",
+        "opening": {
+          "text": "여기까지 같이 걸으니까 좀 조용해졌네.\n나 할 말 하나만 정리해서 말할게.",
+          "audioRef": "api-svc/characters/8/openings/stage-3.mp3"
+        }
+      },
+      "kind": "chapter_definition",
+      "revision": "seo-jian-date-walk-home-v19",
+      "reason": "bundle seo-jian-date-walk-home-r15 for SEO_JIAN_DATE_WALK_HOME"
+    },
+    {
+      "path": "/Users/johnhuh619/projects/relationship-quest-chat/.worktrees/rp-turn-economy/data/chapter_definitions/seo-jian-video-call-v10.json",
+      "payload": {
+        "schemaVersion": "chapter-definition-v2",
+        "chapterRevision": "seo-jian-video-call-v10",
+        "chapterId": "SEO_JIAN_VIDEO_CALL",
+        "display": {
+          "title": "영상통화",
+          "goalSummary": "연인이 된 뒤 배경을 골라 서지안과 자유롭게 통화한다",
+          "inputHint": "메시지를 입력하세요",
+          "kernelReady": true
+        },
+        "scene": {
+          "sceneKey": "SEO_JIAN_VIDEO_CALL",
+          "chapterAssetRevision": "seo-jian-video-call-walk-home-context-r2",
+          "activityRevision": null,
+          "meetingContexts": {},
+          "backgrounds": {
+            "LIBRARY": "seo-jian-video-call-library-context-r2",
+            "CAMPUS_STREET": "seo-jian-video-call-campus-street-context-r2",
+            "WALK_HOME": "seo-jian-video-call-walk-home-context-r2"
+          }
+        },
+        "runtime": {
+          "mode": "FREE_CHAT",
+          "entryStage": "DATING",
+          "targetStage": "DATING",
+          "initialState": null,
+          "dialoguePolicyId": "free-chat-v1",
+          "terminalAction": null,
+          "gate": null,
+          "completionEvents": [],
+          "settlementRuleSetVersion": null,
+          "metricCatalogVersion": null
+        },
+        "splitPromptBundleRevision": "seo-jian-video-call-r9"
+      },
+      "kind": "chapter_definition",
+      "revision": "seo-jian-video-call-v10",
+      "reason": "bundle seo-jian-video-call-r9 for SEO_JIAN_VIDEO_CALL"
+    },
+    {
+      "path": "/Users/johnhuh619/projects/relationship-quest-chat/.worktrees/rp-turn-economy/data/quests/seo-jian-quest-v22.json",
+      "payload": {
+        "schemaVersion": "character-quest-v4",
+        "questRevision": "seo-jian-quest-v22",
+        "characterUid": "d52fae6c-e439-4b47-beb7-8c00485be58f",
+        "display": {
+          "name": "서지안",
+          "tagline": "계획을 빈틈없이 세우는 문헌정보학과 4학년",
+          "order": 5
+        },
+        "personaRevision": "seo-jian-r6",
+        "chapters": [
+          {
+            "chapterUid": "d999f04d-58ec-47d5-863f-551d92f977b2",
+            "chapterRevision": "seo-jian-study-library-v19",
+            "profileRevision": "seo-jian-study-library-r4",
+            "chapterSlug": "seo-jian-study-library"
+          },
+          {
+            "chapterUid": "a680cd90-ccf9-4e4e-9001-be0b2a9c95b3",
+            "chapterRevision": "seo-jian-walk-campus-street-v19",
+            "profileRevision": "seo-jian-walk-campus-street-r4",
+            "chapterSlug": "seo-jian-walk-campus-street"
+          },
+          {
+            "chapterUid": "290a798c-aa11-4d8b-815f-a69594e25f01",
+            "chapterRevision": "seo-jian-date-walk-home-v19",
+            "profileRevision": "seo-jian-date-walk-home-r4",
+            "chapterSlug": "seo-jian-date-walk-home"
+          },
+          {
+            "chapterUid": "9780c8c6-9beb-4ed8-af13-1bc067105012",
+            "chapterRevision": "seo-jian-video-call-v10",
+            "profileRevision": "seo-jian-video-call-r2",
+            "chapterSlug": "seo-jian-video-call"
+          }
+        ],
+        "characterSlug": "seo-jian"
+      },
+      "kind": "quest",
+      "revision": "seo-jian-quest-v22",
+      "reason": "chapter bindings for d52fae6c-e439-4b47-beb7-8c00485be58f"
+    }
+  ],
+  "pointer_updates": [
+    [
+      "quest",
+      "481c1c0e-d1c8-46c1-bd9c-823660c1e39a",
+      "lee-haeun-quest-v22"
+    ],
+    [
+      "quest",
+      "79a8a81a-aa02-4a97-b4de-36e37bd923ae",
+      "park-sera-quest-v25"
+    ],
+    [
+      "quest",
+      "b505a441-2f48-4616-9c87-d6a16589d7b5",
+      "han-somin-quest-v22"
+    ],
+    [
+      "quest",
+      "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
+      "lee-seoyeon-quest-v21"
+    ],
+    [
+      "quest",
+      "d52fae6c-e439-4b47-beb7-8c00485be58f",
+      "seo-jian-quest-v22"
+    ]
+  ],
+  "pointer_rekeys": [],
+  "pointer_retirements": [],
+  "uid_canonical": false
+}

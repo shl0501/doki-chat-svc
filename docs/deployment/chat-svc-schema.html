@@ -22,7 +22,7 @@
 </head>
 <body><main>
   <h1>chat-svc Aggregate 스키마</h1>
-  <p class="lead">Alembic baseline <code>0001_initial_schema</code>, head <code>0006_drop_quest_playthroughs</code>. 기존 chat-svc DB는 in-place upgrade 대상이 아니라 승인된 절차로 reset한 뒤 이 baseline을 적용한다. 정본은 <a href="chat-svc-schema.md">Markdown</a>이다.</p>
+  <p class="lead">Alembic baseline <code>0001_initial_schema</code>, head <code>0009_assessment_projection</code>. 현재 baseline의 <code>0008_run_voice_id</code> DB에는 C2를 additive in-place upgrade로 적용해 기존 데이터를 보존한다. baseline 이전 legacy migration DB만 승인된 절차로 reset한 뒤 이 baseline을 적용한다. 정본은 <a href="chat-svc-schema.md">Markdown</a>이다.</p>
 
   <h2>권위와 배포 흐름</h2>
   <pre class="flow">api-svc ledger
@@ -31,20 +31,26 @@
 → content release membership
 → runtime.run_content_snapshots
 → API / workers</pre>
-  <p><strong>migrate → publish → serve</strong> 순서를 지킨다. Production API와 worker는 파일 fallback 없이 typed Aggregate만 읽는다.</p>
+  <p>Runtime은 <strong>migrate → serve</strong>, 콘텐츠는 별도 backoffice의 revision → review → promotion 순서를 지킨다. Production API와 worker는 파일 fallback 없이 typed Aggregate만 읽고 writer credential을 받지 않는다.</p>
 
   <h2>content Aggregate</h2>
   <h3>UID projection</h3>
   <p><code>content.characters</code>와 <code>content.chapters</code>는 api-svc 원장 UID를 위한 local projection이다. slug는 identity가 아니다.</p>
   <h3>불변 versions</h3>
   <p><code>content.character_versions</code>, <code>content.chapter_versions</code>, <code>content.generation_profile_versions</code>는 append-only다.</p>
-  <p>model-config override는 publish 시 <strong>Generation Profile</strong>에 고정되며 <strong>runtime hot override</strong>가 아니다.</p>
+  <p>model-config override는 promotion 시 <strong>Generation Profile</strong>에 고정되며 <strong>runtime hot override</strong>가 아니다.</p>
   <h3>release와 head</h3>
   <p><code>content.content_releases</code>, <code>content.release_characters</code>, <code>content.release_chapters</code>, <code>content.content_release_head</code>가 immutable release와 current head를 표현한다.</p>
 
   <h2>runtime snapshot</h2>
   <p>run마다 <code>runtime.run_content_snapshots</code> 한 행이 같은 release membership의 세 version을 고정한다. 기존 run과 worker는 current head를 다시 읽지 않는다.</p>
   <p><code>runtime.chapter_runs</code>는 소유자를 직접 들고, 열린 run은 소유자×캐릭터당 하나다. 릴리스는 조상에서 물려받는다 — 조상이 없는 첫 챕터와 통화만 현재 head로 연다.</p>
+
+  <h2>assessment raw result와 ordered projection</h2>
+  <p><code>runtime.assessment_results</code>는 run·turn·assessor version별 검증된 raw 결과, input fingerprint, immutable content pin과 accepted claim을 보존한다. 결과 저장, inference DONE, <code>assessment_projection_jobs.requested_version</code> 증가는 한 transaction이다.</p>
+  <p><code>runtime.assessment_projection_jobs</code>는 run별 requested/processed version과 다음 retry 시각을 보존한다. 독립 projector는 contiguous raw results만 canonical <code>turn_assessments</code>와 aggregate cursor에 반영한다. gap은 cursor를 넘지 않고, callback 실패는 projection write를 rollback한 뒤 durable retry를 연기하므로 모델을 다시 호출하지 않는다.</p>
+  <p>run이 <code>ABANDONED</code>면 raw result는 보존하지만 projection work는 상태·cursor 변경 없이 ack한다. 이미 abandoned인 inference job은 provider 호출 전에 permanent failure로 끝낸다.</p>
+  <p>raw 저장은 inference job → projection job 순서로 잠그고 aggregate를 잠그지 않는다. projection은 projection job → aggregate → public run cursor 순서로 잠그고 inference job을 잠그지 않는다. 이 순서가 projection 중 도착한 dirty 요청을 보존한다.</p>
 
   <h2>제거된 runtime 구조</h2>
   <p>회차(<code>quest_playthroughs</code>)는 제품 상태라 api-svc가 갖는다(ADR-0017). 엔진에 남는 계보 축은 run과 <code>carryover_from_run_id</code> 사슬뿐이다. 먼저 expand 단계가 <code>chapter_runs.playthrough_id</code>의 쓰기 의무를 풀었고, head <code>0006_drop_quest_playthroughs</code>가 컬럼과 표를 지웠다.</p>

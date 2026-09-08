@@ -8,7 +8,7 @@ import pytest
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 
-from relationship_quest_chat.admin.canary_reset import (
+from scripts.db_ops.canary_reset import (
     EXPECTED_MIGRATION_REVISION,
     CanaryResetError,
     CanaryResetSettings,
@@ -33,7 +33,7 @@ def test_expected_migration_revision_tracks_the_current_alembic_head() -> None:
 
     head = ScriptDirectory.from_config(Config(str(_REPO_ROOT / "alembic.ini"))).get_current_head()
 
-    assert head == "0006_drop_quest_playthroughs"
+    assert head == "0009_assessment_projection"
     assert EXPECTED_MIGRATION_REVISION == head
 
 
@@ -162,7 +162,7 @@ def test_settings_require_a_username_on_every_child_endpoint(variable: str, expe
 def test_settings_reject_a_missing_username_before_opening_any_connection(
     variable: str, monkeypatch
 ) -> None:
-    import relationship_quest_chat.admin.canary_reset as module
+    import scripts.db_ops.canary_reset as module
 
     monkeypatch.setattr(
         module,
@@ -198,6 +198,30 @@ def test_settings_require_a_dedicated_admin_application_role(shared_role: str) -
     assert "secret" not in str(excinfo.value)
 
 
+@pytest.mark.parametrize(
+    ("variable", "shared_role"),
+    (
+        ("RQC_DATABASE_URL", "publisher"),
+        ("RQC_DATABASE_URL", "migrator"),
+        ("RQC_CONTENT_DATABASE_URL", "runtime"),
+        ("RQC_CONTENT_DATABASE_URL", "migrator"),
+    ),
+)
+def test_settings_require_all_four_database_roles_to_be_distinct(
+    variable: str,
+    shared_role: str,
+) -> None:
+    env = dict(
+        BASE_ENV,
+        **{variable: (f"postgresql+psycopg://{shared_role}:secret@db:5432/chat_canary")},
+    )
+
+    with pytest.raises(CanaryResetError, match="distinct PostgreSQL roles") as excinfo:
+        CanaryResetSettings.from_env(env, confirm_database="chat_canary")
+
+    assert "secret" not in str(excinfo.value)
+
+
 def test_settings_reject_blank_owner() -> None:
     env = dict(BASE_ENV, RQC_CANARY_DATABASE_OWNER="   ")
     with pytest.raises(CanaryResetError, match="RQC_CANARY_DATABASE_OWNER"):
@@ -224,7 +248,7 @@ def test_settings_reject_admin_connection_to_the_target_database() -> None:
 
 
 def test_settings_validate_same_server_before_any_connection(monkeypatch) -> None:
-    import relationship_quest_chat.admin.canary_reset as module
+    import scripts.db_ops.canary_reset as module
 
     calls: list[tuple[str, str | None, str, int, str]] = []
     real_require_same_server = module.require_same_server
@@ -295,10 +319,12 @@ class _FakeDependencies:
         self._record("create")
 
     def run_command(self, command: Sequence[str], env: Mapping[str, str]) -> None:
+        from scripts.db_ops.canary_reset import PUBLISH_COMMAND, VERIFY_COMMAND
+
         stage = {
             ("alembic", "upgrade", "head"): "migrate",
-            ("relationship-quest-content", "publish"): "publish",
-            ("relationship-quest-content", "verify"): "verify",
+            PUBLISH_COMMAND: "publish",
+            VERIFY_COMMAND: "verify",
         }[tuple(command)]
         self.commands.append((tuple(command), dict(env)))
         self._record(stage)
