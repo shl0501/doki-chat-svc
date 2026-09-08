@@ -11,9 +11,6 @@ WORKDIR /app
 
 # Cache the locked third-party environment independently from source changes.
 COPY pyproject.toml uv.lock README.md ./
-# Workspace member metadata only (sources are .dockerignore'd); lets uv resolve the
-# workspace while --no-dev keeps relationship-quest-eval out of the environment.
-COPY packages/relationship-quest-eval/pyproject.toml packages/relationship-quest-eval/pyproject.toml
 RUN uv sync --frozen --no-dev --no-install-project
 
 COPY src ./src

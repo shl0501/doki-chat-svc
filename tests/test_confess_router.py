@@ -22,11 +22,7 @@ from relationship_quest_chat.domain.chapter.router_registry import router_for
 
 PROJECT_ROOT = Path(__file__).parents[1]
 DATASET_PATH = (
-    PROJECT_ROOT
-    / "data"
-    / "evaluation"
-    / "core-some-date-golden-v0.2.0"
-    / "scenarios.jsonl"
+    PROJECT_ROOT / "tests" / "fixtures" / "router_scenarios" / "core-some-date-golden-v0.2.0.jsonl"
 )
 
 

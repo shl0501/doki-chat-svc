@@ -25,11 +25,12 @@ from relationship_quest_chat.domain.chapter.template_assets import ChapterPrompt
 from relationship_quest_chat.domain.relationship.models import Stage
 
 REPO = Path(__file__).resolve().parents[1]
+ROUTER_FIXTURES = REPO / "tests" / "fixtures" / "router_scenarios"
 
 
 def _pinned_initial(dataset_dir: str) -> dict:
     line = (
-        (REPO / "data" / "evaluation" / dataset_dir / "scenarios.jsonl")
+        (ROUTER_FIXTURES / f"{dataset_dir}.jsonl")
         .read_text(encoding="utf-8")
         .splitlines()[0]
     )

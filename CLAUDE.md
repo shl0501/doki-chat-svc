@@ -16,6 +16,13 @@
 수 있도록 쓴 handoff다. SDD 01·03·04와 Golden v1~v4는 결합형 runtime의 역사적 회귀 자료이며,
 현재 제품 동작을 정의하지 않는다.
 
+**평가 소유권 (2026-09-08):** 평가 패키지·데이터셋·judge 정의·운영 문서·역사 실험 자산은
+Backoffice `eval-svc/`로 이동했다. chat-svc의 환경·CI·image는 `relationship-quest-eval`을
+설치하지 않는다. 이 문서 아래의 옛 `packages/relationship-quest-eval`, `data/evaluation`,
+`docs/evaluations` 경로는 당시 결정을 설명하는 역사 기록이다. 이동 색인은
+`docs/evaluations/README.md`, 현행 명령과 provenance는 Backoffice `eval-svc/MIGRATION.md`가
+정한다.
+
 ## 1. 현재 제품 결정
 
 1. 활성 캐릭터는 5인(이서연·이하은·한소민·박세라·서지안)이고, 캐릭터마다 게이트 챕터 3개
@@ -1023,18 +1030,12 @@ legacy-r4 해시·PromptIR golden·Langfuse mirror byte 테스트 전부 불변 
     `[REASON_AXIS_MATRIX]` 하나이고, 공유 설명 산문은 `prompt_frame.assessment.
     reasonSemantics`다 — reason code를 추가할 때 손대는 곳은 규칙표와 (필요하면) frame이지
     챕터 번들 20개가 아니다.
-21. **평가 코드는 `relationship_quest_eval` 패키지에 있다.** `relationship_quest_chat.evaluation`/
-    `.legacy`는 존재하지 않고 shim도 없다(hex alias-gone). `uv run pytest -q`와
-    `scripts/gate_all.sh`는 서빙 레인만 돌므로 평가 변경 뒤에는 **`scripts/gate_evaluation.sh`를
-    따로** 돌린다(`gate_all.sh`는 더 이상 평가 레인을 부르지 않는다). 평가
-    실행은 `.env.eval`을 쓴다(`docs/evaluations/evaluation-environment-policy.md`). 머지/pull
-    뒤 기존 체크아웃에는 `src/relationship_quest_chat/evaluation/`·`legacy/`에 `__pycache__`만
-    남아 namespace 패키지로 잡히므로 hex 테스트가 실패한다 —
-    `rm -rf src/relationship_quest_chat/evaluation src/relationship_quest_chat/legacy`
-    (바이트코드만 남은 디렉터리)로 정리한다. 서빙 `SplitPromptCompiler`는 r5 전용이며 flat
-    persona를 넘기면 `ValueError`다 — eval Golden r3/r4 러너는
-    `compiler_for_bundle_legacy`(`relationship_quest_eval.legacy.split_compiler`)로
-    컴파일러를 만든다.
+21. **평가 코드는 Backoffice `eval-svc`가 소유한다.** `relationship_quest_chat.evaluation`/
+    `.legacy`는 존재하지 않고 shim도 없다(hex alias-gone). chat의 `uv sync`,
+    `uv run pytest -q`, `scripts/gate_all.sh`와 Docker image는 평가 distribution을 설치하거나
+    실행하지 않는다. 서빙 `SplitPromptCompiler`는 r5 전용이며 flat persona를 넘기면
+    `ValueError`다. 옛 Golden runner와 legacy compiler는 Backoffice의 비설치 archive에
+    source commit과 hash를 고정해 보존하며, 재현에는 그 commit의 chat checkout이 필요하다.
 22. **채널 TTS는 commit 이후 확정 segments만 발송한다**(inline 경로 `dispatch_voice`,
     `docs/superpowers/specs/2026-08-28-inline-sse-generation-design.md` §9.4·§12). 2026-08-17
     결정이던 "스트림 중 문장 닫힘 즉시 발송"과 그에 딸린 "버려진 프리픽스가 그대로 재생되는
@@ -1126,7 +1127,7 @@ Refs: #123
    모델 — §1-19; 정산·턴 예산은 인덱스의 `current` 문서 우선)
 5. `docs/specs/core-development-sdd-index.md`
 6. `docs/specs/02-core-reason-magnitude-evidence-ledger-sdd-v1.md`
-7. `docs/evaluations/evaluation-criteria-and-langfuse-runbook.md`
+7. `docs/evaluations/README.md` — Backoffice 평가 문서·archive 이동 색인
 8. `README.md`
 
 작업 재개 시 먼저 실행한다.
@@ -1134,5 +1135,5 @@ Refs: #123
 ```bash
 git status --short
 scripts/gate_all.sh          # 서빙 레인
-scripts/gate_evaluation.sh   # 평가 코드·데이터를 건드렸을 때
+# 평가는 Backoffice eval-svc의 독립 gate에서 검증한다.
 ```

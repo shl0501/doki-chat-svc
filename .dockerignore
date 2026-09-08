@@ -24,9 +24,7 @@ node_modules
 dist
 **/dist
 
-# evaluation harness: workspace member sources/tests and evaluation-only data never enter the image
-packages/*/src
-packages/*/tests
+# Evaluation ownership lives in Backoffice. Keep accidental local remnants out of the image.
+packages
 data/evaluation
 data/evaluators
-

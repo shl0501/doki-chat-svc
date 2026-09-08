@@ -582,25 +582,16 @@ POC의 `sendMessageStream`은 옛 POST SSE를 아직 탄다. 현행 계약은 20
 
 ## 평가
 
-현재 제품 검증은 split Golden이다. 명령은 기본 dry-run이고 `--execute`와 provider 키가
-있어야 실호출한다.
+평가 패키지, 데이터셋, judge 정의, 운영 문서와 역사 실험 자산은 Backoffice의 `eval-svc/`가
+소유한다. 이 저장소의 `uv sync`, CI와 Docker image에는 `relationship-quest-eval`이 들어가지
+않는다. chat-svc는 생성·관계 평가·정산·콘텐츠 해석과 그 서빙 회귀 테스트만 소유한다.
 
-평가 하네스는 별도 distribution `relationship-quest-eval`(`packages/relationship-quest-eval`,
-import `relationship_quest_eval`)이며 `uv sync`가 함께 설치한다. 명령 이름은 그대로다. 평가
-실행 환경은 `.env.eval`(`docs/evaluations/evaluation-environment-policy.md`).
-
-```bash
-relationship-quest-eval validate-split-chapter-dataset \
-  --dataset data/evaluation/core-split-chapter-golden-v5.3.1
-
-relationship-quest-eval run-split-chapter-live \
-  --dataset data/evaluation/core-split-chapter-golden-v5.3.1 \
-  --scenario-id split_arranged_early_proposal_hold_07
-```
-
-결합형 Golden v1~v4, `run-chapter-live`, 옛 Langfuse bundle 동기화는 회귀 자료다.
-신규 제품 경로의 동작이나 배포 게이트가 아니다. 평가 운영은
-[`docs/evaluations/evaluation-criteria-and-langfuse-runbook.md`](docs/evaluations/evaluation-criteria-and-langfuse-runbook.md).
+현행 평가 명령과 역사 명령의 상태, 원본 commit/SHA-256 manifest는 Backoffice
+`eval-svc/MIGRATION.md`와 `eval-svc/archive/chat-eval-20260908/`에서 확인한다. 현재 외부 runtime
+job은 발행된 콘텐츠만 관측하며 임의 prompt, 후보 콘텐츠, history 또는 transcript 주입을
+지원하지 않는다. 평가 결과는 관측값이고 콘텐츠 승격은 기존 저작 review/publish 흐름이
+결정한다. 이 경로의 문서 이동 색인은
+[`docs/evaluations/README.md`](docs/evaluations/README.md)에 남겨 두었다.
 
 ## 그 외 문서
 

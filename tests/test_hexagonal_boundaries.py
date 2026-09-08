@@ -208,9 +208,8 @@ def test_application_init_does_not_export_core_replay() -> None:
 def test_legacy_package_left_the_serving_tree() -> None:
     """The combined-turn Core runtime (`author_turn`/`replay`/`managed_prompt`/
     `repository`/`in_memory`) now lives only in
-    `packages/relationship-quest-eval/src/relationship_quest_eval/legacy` — see
-    `test_legacy_package_lives_in_eval` in that package's `test_package_layout.py` for the
-    positive existence check. This guard only checks that the serving tree stayed clear."""
+    the byte-preserving Backoffice evaluation archive. This guard only checks that the
+    serving tree stayed clear."""
 
     assert not (SRC / "legacy").exists(), (
         f"{SRC / 'legacy'} still exists — stale __pycache__ after the eval split? "
@@ -251,8 +250,8 @@ LEGACY_PROMPT_PIPELINE_NAMES = {
 
 def test_domain_prompting_legacy_pipeline_files_are_gone() -> None:
     """`builder.py`/`compiler.py` (the combined PromptIR pipeline) moved to
-    `relationship_quest_eval.legacy.prompt_builder`/`prompt_compiler` — only
-    `hashing.py` (hash_messages) stayed behind, since serving needs it."""
+    the Backoffice historical archive — only `hashing.py` (hash_messages) stayed behind,
+    since serving needs it."""
 
     assert not (SRC / "domain" / "prompting" / "builder.py").exists()
     assert not (SRC / "domain" / "prompting" / "compiler.py").exists()
@@ -285,7 +284,7 @@ def test_serving_src_has_no_legacy_prompt_pipeline_names() -> None:
 
 
 def test_domain_prompting_frames_file_is_gone() -> None:
-    """`frames.py` moved to `relationship_quest_eval.legacy.frames` (Task 7 of the
+    """`frames.py` moved to the archived legacy evaluation package (Task 7 of the
     2026-08-19 legacy-prompting-extraction design) — serving `SplitPromptCompiler` is
     r5-only and reads persona/service-contract prose from the split prompt bundle and
     prompt frame content, not from this legacy renderer module."""
@@ -310,8 +309,8 @@ LEGACY_SPLIT_COMPILE_NAMES = {
 def test_serving_src_has_no_legacy_split_compile_names() -> None:
     """None of the legacy (r3/r4, flat `PersonaSpec`) split-compile helper names
     should be importable, defined or referenced anywhere under serving `src/` any
-    more — they live only in `relationship_quest_eval.legacy.split_compiler` /
-    `.frames` now (Task 7 of the 2026-08-19 legacy-prompting-extraction design)."""
+    more — they live only in the archived evaluation package now (Task 7 of the
+    2026-08-19 legacy-prompting-extraction design)."""
 
     offenders: list[str] = []
     for path in sorted(SRC.rglob("*.py")):
@@ -358,9 +357,8 @@ def test_driven_adapters_do_not_import_evaluation() -> None:
 
 def test_adapters_observability_package_is_gone() -> None:
     """`adapters/observability` was retired in the 2026-08-16 hex alias cycle and
-    `evaluation` left the serving tree in the 2026-08-17 package split — see
-    `test_observability_package_lives_in_eval` in the eval package's
-    `test_package_layout.py` for the positive existence check on the new location."""
+    `evaluation` left the serving tree in the 2026-08-17 package split and is now retained
+    only in the Backoffice historical archive."""
 
     assert not (SRC / "adapters" / "observability").exists()
     assert not (SRC / "evaluation").exists(), (
@@ -463,9 +461,7 @@ TESTS = Path(__file__).resolve().parent
 
 
 def test_serving_tests_do_not_import_evaluation_package() -> None:
-    """The deploy gate (`uv run pytest` = tests/) must run without the eval distribution.
-    Evaluation-lane tests live in packages/relationship-quest-eval/tests and may import
-    serving; the reverse is forbidden."""
+    """The deploy gate (`uv run pytest` = tests/) must run without the eval distribution."""
 
     offenders: list[str] = []
     for path in sorted(TESTS.rglob("*.py")):
@@ -475,6 +471,21 @@ def test_serving_tests_do_not_import_evaluation_package() -> None:
             if name == "relationship_quest_eval" or name.startswith("relationship_quest_eval."):
                 offenders.append(f"{path.relative_to(TESTS)}: {name}")
     assert offenders == []
+
+
+def test_chat_environment_does_not_install_evaluation_distribution() -> None:
+    """Chat's resolved environment must not own the evaluation distribution."""
+
+    import importlib.metadata
+
+    try:
+        distribution = importlib.metadata.distribution("relationship-quest-eval")
+    except importlib.metadata.PackageNotFoundError:
+        return
+    raise AssertionError(
+        "relationship-quest-eval is installed from "
+        f"{distribution.locate_file('')}; evaluation ownership belongs to Backoffice"
+    )
 
 
 def test_application_holds_no_prompt_prose() -> None:

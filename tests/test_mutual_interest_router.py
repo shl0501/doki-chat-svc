@@ -11,11 +11,7 @@ from relationship_quest_chat.domain.chapter.proposal_router import ProposalRoute
 
 PROJECT_ROOT = Path(__file__).parents[1]
 DATASET_PATH = (
-    PROJECT_ROOT
-    / "data"
-    / "evaluation"
-    / "core-first-date-golden-v0.2.0"
-    / "scenarios.jsonl"
+    PROJECT_ROOT / "tests" / "fixtures" / "router_scenarios" / "core-first-date-golden-v0.2.0.jsonl"
 )
 
 
