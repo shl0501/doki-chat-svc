@@ -1,0 +1,79 @@
+{
+  "normal-10": {
+    "users": 10,
+    "active_users": 3,
+    "rate": 0.15,
+    "duration": 80,
+    "workers": 1,
+    "generation_slots": 4
+  },
+  "normal-30": {
+    "users": 30,
+    "active_users": 9,
+    "rate": 0.45,
+    "duration": 80,
+    "workers": 1,
+    "generation_slots": 4
+  },
+  "normal-100": {
+    "users": 100,
+    "active_users": 30,
+    "rate": 1.5,
+    "duration": 120,
+    "workers": 1,
+    "generation_slots": 4
+  },
+  "high-100": {
+    "users": 100,
+    "active_users": 100,
+    "rate": 6.666666666666667,
+    "duration": 120,
+    "workers": 3,
+    "generation_slots": 8
+  },
+  "normal-100-30m": {
+    "users": 100,
+    "active_users": 30,
+    "rate": 1.5,
+    "duration": 1800,
+    "workers": 1,
+    "generation_slots": 4
+  },
+  "high-100-30m": {
+    "users": 100,
+    "active_users": 100,
+    "rate": 6.666666666666667,
+    "duration": 1800,
+    "workers": 3,
+    "generation_slots": 8
+  },
+  "normal-100-2h": {
+    "users": 100,
+    "active_users": 30,
+    "rate": 1.5,
+    "duration": 7200,
+    "workers": 1,
+    "generation_slots": 4
+  },
+  "overload-100": {
+    "users": 100,
+    "active_users": 100,
+    "rate": 20,
+    "duration": 30,
+    "workers": 3,
+    "generation_slots": 8,
+    "expected_overload": true,
+    "global_limit": 24,
+    "member_limit": 4
+  },
+  "free-chat-12": {
+    "users": 300,
+    "active_users": 1,
+    "rate": 0.15,
+    "duration": 80,
+    "workers": 1,
+    "generation_slots": 4,
+    "scenario": "free-chat",
+    "turns": 12
+  }
+}
