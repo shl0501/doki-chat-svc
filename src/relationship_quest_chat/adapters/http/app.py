@@ -42,6 +42,7 @@ from relationship_quest_chat.adapters.http.draft_stream import (
     DraftSubscriberHub,
 )
 from relationship_quest_chat.adapters.http.generation_sse import (
+    InlineStreamingResponse,
     durable_generation_stream,
     inline_generation_stream,
     live_generation_stream,
@@ -119,6 +120,7 @@ async def _lifespan(_app: FastAPI):
         yield
     finally:
         await _inline_capacity.close()
+        await _inline_generation.aclose()
         await _inline_calls.close()
         await _draft_stream_hub.stop()
 
@@ -852,7 +854,8 @@ async def open_session_opening_stream(
             body.clientMessageId,
             tts_client_id=body.ttsClientId,
         )
-        return StreamingResponse(
+        return InlineStreamingResponse(
+            session,
             inline_generation_stream(request=request, session=session),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
@@ -967,7 +970,8 @@ async def send_message_stream(
         session = await _inline_generation.open(
             run_id, body.clientMessageId, body.userMessage, tts_client_id=body.ttsClientId
         )
-        return StreamingResponse(
+        return InlineStreamingResponse(
+            session,
             inline_generation_stream(request=request, session=session),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},

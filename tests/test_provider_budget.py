@@ -385,7 +385,7 @@ def test_native_close_error_preserves_cancellation_and_holds_permit(monkeypatch,
             with pytest.raises(asyncio.CancelledError):
                 await task
             assert task.cancelled()
-            assert budget.snapshot()["inFlight"] == 0
+            assert budget.snapshot()["inFlight"] == 1
         finally:
             finish_close.set()
             await asyncio.gather(task, return_exceptions=True)

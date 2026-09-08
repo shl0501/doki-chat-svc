@@ -19,10 +19,7 @@ class InlineGenerationLease:
     _released: bool = False
 
     async def release(self) -> None:
-        if self._released:
-            return
-        self._released = True
-        await self._capacity._release()
+        await self._capacity._release(self)
 
     async def __aenter__(self) -> InlineGenerationLease:
         return self
@@ -106,10 +103,12 @@ class InlineGenerationCapacity:
         )
         raise GenerationCapacityExceeded("inline generation capacity exceeded")
 
-    async def _release(self) -> None:
+    async def _release(self, lease: InlineGenerationLease) -> None:
         async with self._condition:
-            if self._active > 0:
-                self._active -= 1
+            if lease._released:
+                return
+            lease._released = True
+            self._active -= 1
             self._condition.notify_all()
 
     async def close(self) -> None:

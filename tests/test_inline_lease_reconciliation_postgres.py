@@ -72,7 +72,7 @@ def _assert_failed(repository, job):
 
 
 @pytest.mark.parametrize("accepted_before_cancel", [False, True])
-def test_cancelled_open_can_commit_after_cancellation_and_worker_recovers(
+def test_cancelled_open_recovers_its_late_commit_without_worker(
     pg_clean, accepted_before_cancel
 ):
     repository = postgres_contract_repository(pg_clean)
@@ -109,22 +109,26 @@ def test_cancelled_open_can_commit_after_cancellation_and_worker_recovers(
         try:
             assert await asyncio.to_thread(entered.wait, 5)
             opening.cancel()
+            await asyncio.sleep(0)
+            assert capacity.active == 1
+            release.set()
             with pytest.raises(asyncio.CancelledError):
                 await opening
         finally:
             release.set()
+            await service.aclose()
             await calls.close()
             await capacity.close()
 
     asyncio.run(asyncio.wait_for(scenario(), 10))
     job = repository.generation_job_for_message("cancelled-acceptance", "message")
-    assert job.status is GenerationStatus.GENERATING_TEXT
-    assert _credit(repository, job)["state"] == "RESERVED"
+    assert job.status is GenerationStatus.FAILED
+    assert job.last_error_code == "CLIENT_DISCONNECTED"
+    assert _credit(repository, job)["state"] == "RELEASED"
     assert pg_clean.pool.checkedout() == 0
-    _expire(pg_clean, job.job_id)
-    pipeline = TurnKeyedPipeline(assess_error=AssertionError("no provider call expected"))
-    assert _worker(repository, pipeline).run_once() == 0
-    _assert_failed(repository, job)
+    assert [event.event_type for event in repository.generation_events_after(
+        job.run_id, after_event_id=0,
+    )] == ["accepted", "failed"]
 
 
 def test_api_process_exit_after_acceptance_needs_no_client_return(pg_clean):

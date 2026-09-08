@@ -20,6 +20,7 @@ from collections import deque
 from dataclasses import dataclass
 
 from relationship_quest_chat.operations.events import emit_operational_event
+from relationship_quest_chat.operations.generation_context import current_generation_context
 from relationship_quest_chat.ports.author import AuthorClientError, TextAuthorCompleted
 
 _LOGGER = logging.getLogger(__name__)
@@ -88,14 +89,22 @@ class ProviderPermit:
             if self._call_started:
                 raise RuntimeError("provider permit cannot start multiple SDK calls")
             self._call_started = True
-            self._labels = {"provider": provider, "endpoint": endpoint}
+            self._provider_started_ms = time.monotonic_ns() // 1_000_000
+            self._labels = {
+                "provider": provider,
+                "endpoint": endpoint,
+                **current_generation_context(),
+            }
             self._started = self._budget._monotonic()
             if self._budget.settings.requests_per_minute:
                 self._budget._pending_starts -= 1
                 self._budget._starts.append(self._started)
             self._budget._calls_in_flight += 1
             self._budget._emit(
-                "provider.call_started", inFlight=self._budget._calls_in_flight, **self._labels
+                "provider.call_started",
+                inFlight=self._budget._calls_in_flight,
+                providerStartedAtMonotonicMs=self._provider_started_ms,
+                **self._labels,
             )
 
     def record_usage(self, usage):
@@ -146,7 +155,13 @@ class ProviderPermit:
             }
             if actual is not None:
                 fields["totalTokens"] = min(actual, 1_000_000_000)
-            self._budget._emit("provider.call_finished", **fields, **self._labels)
+            self._budget._emit(
+                "provider.call_finished",
+                providerStartedAtMonotonicMs=self._provider_started_ms,
+                providerCompletedAtMonotonicMs=time.monotonic_ns() // 1_000_000,
+                **fields,
+                **self._labels,
+            )
 
 
 class ProviderBudget:
@@ -328,6 +343,14 @@ def budgeted_call(function):
     return wrapped
 
 
+class ProviderCleanupIncomplete(RuntimeError):
+    provider_cleanup_incomplete = True
+
+
+class ProviderCleanupCancelled(asyncio.CancelledError):
+    provider_cleanup_incomplete = True
+
+
 def budgeted_stream(function):
     @functools.wraps(function)
     async def wrapped(self, request, *args, **kwargs):
@@ -337,18 +360,29 @@ def budgeted_stream(function):
         stream = function(self, request, *args, _provider_permit=permit, **kwargs)
         usage = None
         cancelled = False
+        incomplete = False
         try:
             async for event in stream:
                 if isinstance(event, TextAuthorCompleted):
                     usage = event.completion.usage
                 yield event
-        except asyncio.CancelledError:
-            cancelled = True
+        except BaseException as error:
+            cancelled = isinstance(error, asyncio.CancelledError)
+            incomplete = getattr(error, "provider_cleanup_incomplete", False)
             raise
         finally:
             try:
                 await close_async_stream(stream, cancelled=cancelled)
+            except BaseException as error:
+                incomplete |= getattr(error, "provider_cleanup_incomplete", False)
+                cancelled |= isinstance(error, asyncio.CancelledError)
+                raise
             finally:
+                if incomplete:
+                    error_type = (
+                        ProviderCleanupCancelled if cancelled else ProviderCleanupIncomplete
+                    )
+                    raise error_type("SDK stream closure is unconfirmed")
                 permit.release(usage)
 
     return wrapped
@@ -366,6 +400,8 @@ async def close_async_stream(stream, *, cancelled=False):
             break  # Retrieve cleanup failure without replacing caller cancellation.
     try:
         closing.result()
-    finally:
-        if cancelled:
-            raise asyncio.CancelledError
+    except BaseException as error:
+        error_type = ProviderCleanupCancelled if cancelled else ProviderCleanupIncomplete
+        raise error_type("SDK stream close failed") from error
+    if cancelled:
+        raise asyncio.CancelledError
