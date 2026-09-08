@@ -207,7 +207,7 @@ assert completed_replay_did_not_start_another_provider_call
 - [x] commit이 먼저 이긴 PG 경합에서는 대사·평가 job·credit 이전을 보존한다. `_committed` 플래그만으로 DB 결과를 추정하지 않는다.
 - [x] 실제 socket+PG 및 API→Chat 경로로 검증한다. 정상 취소 5초와 장애 시 실제 lease 회수를 별도로 보고한다. 커밋 단위: `fix(chat): own bounded cleanup across stream cancellation`.
 
-### Task 4 보완: 재시도 attempt를 양쪽에서 고정한다 (후보 구현 완료, 실부하 검증 대기)
+### Task 4 보완: 재시도 attempt를 양쪽에서 고정한다 (첫 target 검증 완료, 객체 수명 수정 뒤 재검증 대기)
 
 **Files**
 
@@ -223,7 +223,7 @@ assert completed_replay_did_not_start_another_provider_call
 - [x] 재시도 `PENDING` 행을 나이만으로 삭제하거나 상한에서 제외하지 않는다. 늦은 이전 POST와 경합할 수 있으므로 정확한 target의 결과 또는 확인된 close/end로만 해소한다.
 - [x] 원격 settlement, `ABANDONED`, FREE_CHAT `COMPLETED` 중 하나를 검증한 종료 sweep만 정확한 이전 FAILED target의 예약을 해제한다. 종료 의도·force 장벽만으로 해제하지 않고 pair·행·claim·job·attempt·terminal fence를 다시 확인한다.
 - [x] 기존 데이터의 attempt 공백은 추측하거나 새 POST로 메우지 않는다. 재시도 가능한 진단 오류로 fail closed하고 별도 배포 진단 대상으로 남긴다.
-- [ ] `faults100-065-01`의 실패를 회귀 입력으로 유지한다. Chat이 attempt 2를 접수했지만 API가 attempt 1을 `STREAMING`으로 유지해 재시도가 `502 UPSTREAM_PROTOCOL_ERROR`가 된 경로를 수정 전 실패, 수정 후 성공으로 검증한다.
+- [x] `faults100-065-01`의 실패를 회귀 입력으로 유지했다. Chat이 attempt 2를 접수했지만 API가 attempt 1을 `STREAMING`으로 유지해 재시도가 `502 UPSTREAM_PROTOCOL_ERROR`가 된 경로는 `faults100-target-01`에서 요청 612개, 의도한 실패 22개, 예상 밖 실패 0개, 정본 성공 203개와 cleanup PASS로 검증했다. 객체 수명 수정 뒤 같은 시험을 새 Chat 후보로 다시 실행한다.
 - [x] 별도 provider generation worker, 만료 전 admission, iOS 계약 변경은 이번 보완 범위에 넣지 않는다. 같은 fault 재시험이 끝나기 전에는 검증 완료로 표시하지 않는다.
 
 ## Task 5: 재사용 가능한 통합 시험과 요청별 계측을 저장한다
@@ -249,6 +249,16 @@ uv run python scripts/capacity/run.py --api-source /private/tmp/api-capacity-1-5
 - [x] 서버 추가 시간은 요청별 전체 시간에서 해당 critical path의 외부 대기 구간을 빼고 그 결과로 p95를 계산한다. 중복 구간을 두 번 빼거나 비동기 평가·별도 clip 요청을 차감하지 않는다. 프로세스 간 duration 전달/시각 대응을 검증하며 누락·음수를 0으로 채우지 않는다.
 - [x] 소수의 도구 검증을 추가한다. SSE ID/본문 오류, 기대 ID 누락, 추가 run, 실제 발행 부족, 무한 heartbeat, worker 인스턴스 누락이 모두 불합격을 만드는지 확인한다.
 - [x] `uv run pytest tests/capacity/test_harness.py -q` 후 실제 API lifespan+HTTP+PG의 `regressions`를 실행한다. clip이 대체 client를 쓰면 실SDK 내부까지 검증했다고 표현하지 않는다. 커밋 단위: `test(capacity): preserve local regressions and correlated timings`.
+
+### Task 5 보완: Chat run 객체 수명을 요청에 한정한다
+
+`normal100-30m-target-01`은 약 314초에 중단을 결정했고 산출물에는 elapsed 318.9초가 기록됐다. 정적 검토에서 `AppContext.runs`가 완료된 `RunRecord`를 프로세스 수명 동안 계속 보존하는 경로를 확인했다. 중단 시점의 468/468 발행·누락 0은 부분 관찰이며 soak 통과나 메모리 상한 실패가 아니다. message `DRIVER_CANCELLED` 1건과 cleanup 중 end `ReadError` 2건을 중단 증거로 남기고, cleanup PASS와 별개로 전체 시험을 `INCOMPLETE`로 유지한다.
+
+- [ ] 새 요청이 소유하는 `RunHandle`에 필요한 projection만 두고, 완료·취소 뒤 프로세스 전역 run 참조가 남지 않게 한다.
+- [ ] 기존 계보는 DB 정본에서 반복 방식으로 구성한다. 재귀 깊이와 전체 계보의 프로세스 상주를 피하면서 owner·run·content pin·attempt 검사를 유지한다.
+- [ ] 여러 순차·동시 요청 뒤 살아 있는 handle 수가 진행 중 요청의 유한 상한으로 돌아가는 회귀와, DB에서 기존 계보를 다시 구성하는 회귀를 추가한다.
+- [ ] 이 수정에서 DB schema와 전체 prompt 계약을 바꾸지 않는다. 전체 prompt compaction은 별도 설계로 미루고, FREE_CHAT 100턴의 입력 증가를 해소했다고 주장하지 않는다.
+- [ ] 새 Chat 후보로 Chat unit·serving·실제 PostgreSQL gate와 `faults-100`, `normal-100`, `high-100`, `overload-100`, reconciliation backlog, FREE_CHAT 12턴·100턴을 다시 실행한 뒤 장시간 시험을 재개한다.
 
 ## Task 6: 단계 시험과 원격 반영 전 검토를 완료한다
 
@@ -278,6 +288,7 @@ uv run python scripts/capacity/run.py --api-source /private/tmp/api-capacity-1-5
 - [ ] high100 단기→일반/높은 활동량 각30분→일반100 2시간 순서로 진행한다. 초기화·부하·진행 중 요청 drain·종료 burst를 분리한다.
 - [ ] 2시간 profile은 첫10분을 warmup으로 제외한다. 이후 20분 구간별 backlog/oldest gap, RSS/CPU, event-loop, DB/HTTP/provider 대기를 비교한다. backlog/oldest gap의 3개 연속 구간 증가, manifest의 프로세스/총 메모리 예산 초과, 완료 뒤 intent/슬롯 회수 기한 초과는 불합격이다.
 - [ ] 메모리 예산은 시험 시작 전에 로컬 가용 RAM과 역할별 할당으로 manifest에 고정한다. 같은 workload에서 RSS가 3개 연속 20분 구간에 증가하면 원인·retained 객체를 조사하고 설명되지 않은 증가가 남은 상태에서는 통과시키지 않는다. 합법적인 cache/입력 크기 증가는 별도 기록하며 5초 표본만으로 누수 없음을 단정하지 않는다.
+- [ ] `normal100-30m-target-01`은 전역 `RunRecord` 보존을 발견해 약 314초에 중단을 결정한 `INCOMPLETE` 증거로 유지한다. 산출물 elapsed는 318.9초다. 객체 수명 수정 전 수치나 cleanup PASS를 30분 안정성 근거로 사용하지 않는다.
 - [ ] 별도 faults에서429, disconnect+같은ID 재시도, worker kill, raw 저장 직후 kill, projection 실패, DB 일시 단절,20% 재접속,느린 SSE 소비를 검증한다. raw가 있으면 projector 복구 때문에 모델을 다시 호출하지 않는다. 첫 HTTP 실패는 후속 성공으로 분모에서 지우지 않는다.
 - [ ] FREE_CHAT 12턴 회귀 외에도 장기 통화·선행 계보의 입력 길이를 고정한 시험을 실행하고 턴 수/byte/token을 보고한다. 시험 길이를 제품의 턴 상한으로 만들지 않는다.
 - [ ] 하나라도 실패하면 그 원인을 해결하기 전 다음 부하 단계로 확대하지 않는다. 그래프·보고서 생성만으로 통과를 선언하지 않는다.
@@ -323,4 +334,4 @@ uv run python scripts/capacity/run.py --api-source /private/tmp/api-capacity-1-5
 - [x] 실제 worker SIGKILL과 수정하지 않은 lease의 자연 만료, 실제 PG backend 연결 종료 시 정리 소유권과 READY 승자를 검증했다.
 - [ ] 장시간 시험의 계측 파일은 서비스 예외를 바꾸지 않는 별도 sink에 기록하고 손상·누락을 실패로 처리한다. 최종 계측 후보의 통합 실행을 확인한다.
 
-현재 correctness 근거는 Chat serving gate 43 canary +2793 passed, 실제 PG gate388 passed/0 skipped와 API 전체757 passed/54 skipped, 별도 실제 PG15 passed/0 skipped다. 추가 계측 변경은 별도 재검증한다. 단기 high100의 기존 후보는800/800 성공, 서버 추가 p95 167.578ms였으며 최종 후보 재측정과 장시간 시험은 아직 완료로 표시하지 않는다.
+API `67c9dc2`와 Chat `2c52ef6` 조합은 API 전체 895 passed / 61 optional PG skipped, 실제 PostgreSQL·migration 80 passed / 0 skipped, Chat serving canary 43 passed와 일반 2,893 passed / 406 optional PG skipped, Chat fresh PostgreSQL 409 passed / 0 skipped를 통과했다. 같은 조합의 target 단기 fault·normal·high·overload·reconciliation·FREE_CHAT 12/100도 통과했다. 그러나 Chat `2c52ef6`은 완료된 `RunRecord`를 전역 보존하는 객체 수명 결함 때문에 교체 대상이다. 새 Chat 후보의 gate·단기 부하 재검증과 30분·2시간 시험이 끝나기 전에는 최종 후보 또는 장시간 안정성 완료로 표시하지 않는다.

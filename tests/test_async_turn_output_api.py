@@ -1895,7 +1895,7 @@ def test_generation_result_replays_persisted_terminal_time(
     assert datetime.fromisoformat(occurred_at).tzinfo == UTC
 
 
-def test_generation_result_does_not_hydrate_the_run_cache(
+def test_generation_result_does_not_hydrate_the_run(
     client: TestClient,
     headers: dict[str, str],
     store: RunStore,
@@ -1923,7 +1923,6 @@ def test_generation_result_does_not_hydrate_the_run_cache(
 
     assert response.status_code == 200
     assert response.json()["generationJobId"] == accepted["generationJobId"]
-    assert cold_store._runs == {}
     assert len(cold_store._pipelines) == 0
 
 

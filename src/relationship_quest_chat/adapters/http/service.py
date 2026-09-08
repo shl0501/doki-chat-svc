@@ -145,10 +145,6 @@ class RunStore:
         return self._ctx.runtime
 
     @property
-    def _runs(self):
-        return self._ctx.runs
-
-    @property
     def _pipelines(self):
         return self._ctx.pipelines
 

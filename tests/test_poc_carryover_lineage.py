@@ -11,8 +11,9 @@ from __future__ import annotations
 
 import pytest
 
-from relationship_quest_chat.adapters.http.service import RunRecord
+from relationship_quest_chat.application.run_support import DEFAULT_LOCAL_USER_ID
 from relationship_quest_chat.domain.relationship.models import RelationshipAxis, Stage
+from relationship_quest_chat.ports.chapter_run_repository import NewRun
 from tests.content_contracts import (
     ACTIVE_CH1_UID,
     ACTIVE_CH2_UID,
@@ -20,10 +21,9 @@ from tests.content_contracts import (
     ACTIVE_CHARACTER_UID,
     OTHER_ACTIVE_CH2_UID,
     OTHER_ACTIVE_CHARACTER_UID,
-    chapter_content,
 )
-from tests.support.archives import make_pass_archive
 from tests.support.assessment_drain import drain_store_assessments
+from tests.support.pass_snapshot import completed_pass_snapshot
 from tests.support.uid_run_store import UidRunStore as RunStore
 from tests.test_poc_live_generation import (
     ScriptedPipeline,
@@ -109,7 +109,7 @@ def test_ch1_pass_records_archive() -> None:
 
     final = _pass_ch1_run(store)
 
-    rec = store._runs[final["runId"]]
+    rec = store._handle.require(final["runId"])
     assert rec.pass_archive is not None
     assert rec.pass_archive.chapter_uid == ACTIVE_CH1_UID
     assert rec.pass_archive.resulting_stage == Stage.ACQUAINTANCE
@@ -121,7 +121,7 @@ def test_ch2_create_with_carryover_inherits_lineage() -> None:
     store = _store_for_ch1_pass()
     final = _pass_ch1_run(store)
     ch1_run_id = final["runId"]
-    ch1_archive = store._runs[ch1_run_id].pass_archive
+    ch1_archive = store._handle.require(ch1_run_id).pass_archive
 
     ch2 = store.create(
         character_uid=ACTIVE_CHARACTER_UID,
@@ -129,7 +129,7 @@ def test_ch2_create_with_carryover_inherits_lineage() -> None:
         carryover_from_run_id=ch1_run_id,
     )
 
-    ch2_rec = store._runs[ch2["runId"]]
+    ch2_rec = store._handle.require(ch2["runId"])
     assert ch2_rec.carryover_from_run_id == ch1_run_id
     assert ch2_rec.prior_archives == (ch1_archive,)
     assert ch2["debug"]["carryover"] == {
@@ -198,54 +198,46 @@ def test_carryover_options_lists_eligible_and_reasons() -> None:
     final = _pass_ch1_run(store)
     ch1_pass_run_id = final["runId"]
 
-    in_progress_run_id = "run_fabricated_in_progress"
-    store._runs[in_progress_run_id] = RunRecord(
-        run_id=in_progress_run_id,
-        character_uid=ACTIVE_CHARACTER_UID,
-        chapter_uid=ACTIVE_CH1_UID,
-        chapter_key=chapter_content(
-            ACTIVE_CHARACTER_UID, ACTIVE_CH1_UID
-        ).definition.chapter_key,
-        snapshot=None,
-        pipeline=None,
-        persona=store._pipeline_factory.persona,
-        meeting_context=None,
-    )
+    non_pass_run_id = store.create(
+        character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID
+    )["runId"]
+    store.abandon(non_pass_run_id)
 
-    # ch2 PASS with no carried-over memory — injected directly per the task brief
-    # (internal dict access is explicitly allowed for this case).
-    fabricated_archive = make_pass_archive(ACTIVE_CH2_UID, Stage.FLIRTING)
-    fabricated = RunRecord(
-        run_id="run_fabricated_ch2_no_memory",
-        character_uid=ACTIVE_CHARACTER_UID,
-        chapter_uid=ACTIVE_CH2_UID,
-        chapter_key=chapter_content(
-            ACTIVE_CHARACTER_UID, ACTIVE_CH2_UID
-        ).definition.chapter_key,
-        snapshot=None,  # unused by carryover resolution
-        pipeline=None,  # unused by carryover resolution
-        persona=store._pipeline_factory.persona,
-        meeting_context=None,
-        pass_archive=fabricated_archive,
+    # A persisted legacy/corrupt PASS with no predecessor memory must be listed
+    # as ineligible. Seed storage, never a process-only projection.
+    fabricated_run_id = "run_fabricated_ch2_no_memory"
+    content = store._handle.current_content(ACTIVE_CHARACTER_UID, ACTIVE_CH2_UID)
+    store._repository.create_run(
+        NewRun(
+            run_id=fabricated_run_id,
+            user_id=DEFAULT_LOCAL_USER_ID,
+            character_uid=ACTIVE_CHARACTER_UID,
+            chapter_uid=ACTIVE_CH2_UID,
+            meeting_context=None,
+            carryover_from_run_id=None,
+            content=content,
+        ),
+        initial_snapshot=completed_pass_snapshot(
+            content.chapter.contract, run_id=fabricated_run_id, assets=content.chapter.assets
+        ),
     )
-    store._runs[fabricated.run_id] = fabricated
 
     ch2_options = store.carryover_options(ACTIVE_CHARACTER_UID, ACTIVE_CH2_UID)
     assert ch2_options["chapterUid"] == str(ACTIVE_CH2_UID)
     eligible_ids = {o["runId"] for o in ch2_options["options"]}
     ineligible_ids = {i["runId"] for i in ch2_options["ineligible"]}
     assert ch1_pass_run_id in eligible_ids
-    assert in_progress_run_id in ineligible_ids
+    assert non_pass_run_id in ineligible_ids
     not_pass_reason = next(
-        i["reason"] for i in ch2_options["ineligible"] if i["runId"] == in_progress_run_id
+        i["reason"] for i in ch2_options["ineligible"] if i["runId"] == non_pass_run_id
     )
     assert not_pass_reason
 
     ch3_options = store.carryover_options(ACTIVE_CHARACTER_UID, ACTIVE_CH3_UID)
     ch3_ineligible_ids = {i["runId"] for i in ch3_options["ineligible"]}
-    assert fabricated.run_id in ch3_ineligible_ids
+    assert fabricated_run_id in ch3_ineligible_ids
     incomplete_chain_reason = next(
-        i["reason"] for i in ch3_options["ineligible"] if i["runId"] == fabricated.run_id
+        i["reason"] for i in ch3_options["ineligible"] if i["runId"] == fabricated_run_id
     )
     # Distinct reason family from "not a PASS run" — this run *is* a PASS run, it
     # just carries no predecessor memory, so the chain is short of what ch3 needs.

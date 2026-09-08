@@ -58,7 +58,7 @@ def test_create_without_carryover_reassembles_and_stores_the_ancestor() -> None:
 
     ch2 = store.create(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH2_UID)
 
-    rec = store._runs[ch2["runId"]]
+    rec = store._handle.require(ch2["runId"])
     assert [archive.chapter_uid for archive in rec.prior_archives] == [
         ACTIVE_CH1_UID
     ]

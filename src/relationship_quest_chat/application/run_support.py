@@ -131,12 +131,12 @@ def chapter_session_history(
 
 @dataclass
 class RunRecord:
-    """A process-local handle over one persisted run.
+    """A request-owned projection of one persisted run.
 
     Everything here is either rebuilt from canonical UIDs plus `chapter_key` (pipeline,
     persona), reconstructed from the repository (snapshot, lineage archives), or
-    deliberately not persisted (`prev_axes`). Losing the whole dict costs nothing but
-    a rebuild — `_record` re-creates any entry from `repository.load_run`.
+    deliberately not persisted (`prev_axes`). A subsequent request rebuilds the
+    projection from the repository instead of sharing this mutable record.
     """
 
     run_id: str
@@ -146,20 +146,14 @@ class RunRecord:
     # Authoritative copy lives in the repository; this field is the value loaded for
     # the current request, advanced in step with each successful port write.
     snapshot: ChapterSnapshot
-    # Required (no default) so every construction site — app and test — states its
-    # pipeline explicitly; carryover-bookkeeping-only fabricated records may pass
-    # `pipeline=None` since they never reach `send_message`.
+    # Required so each projection states its pipeline explicitly.
     pipeline: ChapterModelPipeline | None
     persona: PersonaSpecV5
     meeting_context: MeetingContext | None
     character_slug: str | None = None
     chapter_slug: str | None = None
-    # The run's owner, as persisted in `chapter_runs.user_id`. Held here so the
-    # process-local cache can be filtered by owner too — `_record`'s fallback and
-    # `_records_for` both read `_runs` directly, and without this a second user could be
-    # handed a cached record the repository would have hidden. Defaulted (rather than
-    # required) for the same backward-compatibility reason the store's `user_id`
-    # parameters are: a hand-built bookkeeping record belongs to the local user.
+    # Durable owner identity, also used for owner-scoped lineage reads.
+    # The default matches the local-user default on the service methods.
     user_id: str = DEFAULT_LOCAL_USER_ID
     # 음성 채널의 voice-service Voice UUID pin (chapter_runs.voice_id 사본).
     # None이면 이 run의 발화는 자막 폴백이다.

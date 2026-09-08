@@ -3,6 +3,7 @@ from __future__ import annotations
 from uuid import UUID
 
 from relationship_quest_chat.application.chapter_runtime import ChapterSnapshot
+from relationship_quest_chat.application.errors import RuntimeUseCaseError
 from relationship_quest_chat.application.run_support import history_from_turns
 from relationship_quest_chat.domain.chapter.models import (
     ChapterOutcome,
@@ -117,9 +118,8 @@ def lineage_archives_for(
 
     Walks `carryover_from_run_id` through the repository and projects each ancestor
     with `lineage_archive_of`, so a call sits in the chain exactly like a gated
-    chapter. Both workers share this one walk: they have no process-local record
-    cache (that is `RunStore`'s job), and two hand-copied walks drift — one learned
-    about calls and the other kept dying on them.
+    chapter. Writer preparation and request-owned run projections share this
+    iterative walk; neither retains ancestor RunRecords in the process.
 
     An ancestor that contributes nothing is a lineage that cannot be honoured, not a
     silently shorter chain: the run was told to carry that predecessor over.
@@ -134,6 +134,13 @@ def lineage_archives_for(
             raise ValueError(f"carryover lineage has a cycle at {ancestor_id}")
         seen.add(ancestor_id)
         ancestor = repository.load_run(ancestor_id, user_id=owner)
+        content = ancestor.content
+        if (
+            content.character.character_uid != ancestor.character_uid
+            or content.chapter.chapter_uid != ancestor.chapter_uid
+            or content.chapter.contract.chapter_key != ancestor.snapshot.contract.chapter_key
+        ):
+            raise RuntimeUseCaseError("persisted run content differs from the run identity")
         archive = lineage_archive_of(
             ancestor.snapshot,
             chapter_uid=ancestor.chapter_uid,

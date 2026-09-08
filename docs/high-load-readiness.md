@@ -31,6 +31,7 @@ API runner: 일반 상태 확인 또는 명시적 종료·정산 처리
 | 연결 취소 후 provider나 DB 결과가 불확실한데 슬롯을 먼저 반환할 수 있음 | 실제 SDK 종료와 정확한 attempt의 DB 결과가 확인될 때까지 작업 소유권과 슬롯을 유지 | 보이지 않는 실행이 누적돼 동시 실행 한도를 넘는 일을 막음 |
 | DB 접수 commit 후 응답 오류를 미접수로 판단할 수 있음 | commit 전 기록한 정확한 receipt로 접수 여부를 확인하고 불확실한 동안 정리 소유권 유지 | 늦은 commit을 놓치거나 다른 재시도 attempt를 실패 처리하지 않음 |
 | 생성 직전 전체 run 복원과 API run 조회가 중복 | Chat은 소유자만 짧게 조회하고 실제 생성 복원은 한 번 수행. API는 고정 identity를 재사용하며 최신 상태·identity 검사는 유지 | 불필요한 DB 연결 점유·객체 복원·내부 HTTP 호출 감소 |
+| 프로세스 전역 `AppContext.runs`가 완료된 `RunRecord`를 계속 보존 | 요청이 소유한 `RunHandle`에는 필요한 projection만 두고, 기존 계보는 반복 조회로 다시 구성하며 완료 뒤 전역 참조를 남기지 않는 후보 수정을 적용해야 함 | 장시간 통화 수에 따라 Python 객체가 무한히 늘어나는 경로를 제거 |
 | Chat이 과부하를 알렸는데 API가 일반 502로 바꾸고 재시도 시간을 제거 | 실제 Chat 오류 envelope의 알려진 필드만 검증하고 공개 코드·재시도 시간을 전달 | 클라이언트가 용량 거절과 일반 장애를 구분하고 같은 요청으로 재시도 가능 |
 
 ## 과부하 시험에서 확인한 추가 보완 범위
@@ -56,7 +57,7 @@ API runner: 일반 상태 확인 또는 명시적 종료·정산 처리
 
 `faults100-065-01`은 통과하지 못했다. 총 630개 요청 중 55개가 실패했고 33개는 예상 밖 실패였다. disconnect 재시도에서 Chat은 attempt 2를 접수했지만 API 원장은 attempt 1을 `STREAMING`으로 유지했고, API는 첫 `accepted`를 신원 불일치로 판단해 `502 UPSTREAM_PROTOCOL_ERROR`를 반환했다. 이 결과는 065의 성공 근거로 사용하지 않는다.
 
-다음 보완의 API·Chat 후보 구현과 제한된 회귀는 준비됐다. 저장소 전체 gate, `faults100-065-01` 재시험 및 지속 부하는 아직 완료되지 않았다.
+API `67c9dc2`와 Chat `2c52ef6`의 저장소 gate, 같은 fault 재시험과 필수 단기 target 시험은 통과했다. 이후 발견한 Chat 객체 수명 결함의 수정과 새 후보 gate·부하 재검증, 지속 부하는 아직 완료되지 않았다.
 
 - API가 Chat에 보내는 내부 message와 opening 요청에 양의 정수 `targetAttempt`를 포함한다. Chat은 지정된 attempt만 시작하거나 재생하며, attempt 2의 중복 요청으로 attempt 3을 자동 시작하지 않는다.
 - API는 POST 전에 유한한 preflight를 수행한다. 신규 요청임이 확인되면 attempt 1을 지정하고, 기존 요청은 알려진 접수·terminal 증거로 재생·재시도 target을 정한다. 실행 중이거나 접수 여부가 불명확하면 재시도 가능한 응답을 반환하고 POST하지 않는다.
@@ -67,6 +68,14 @@ API runner: 일반 상태 확인 또는 명시적 종료·정산 처리
 - 원격 settlement, `ABANDONED`, FREE_CHAT `COMPLETED`로 실제 닫힘을 검증한 sweep만 pair·행·claim 및 정확한 실패 신원을 다시 확인해 이전 예약을 해제한다. 종료 의도나 force/close 장벽만으로는 해제하지 않는다.
 - 기존 데이터의 attempt 공백은 추측해 채우거나 POST하지 않고 재시도 가능한 진단 오류로 남긴다. 이번 변경은 그 공백을 자동 복구하지 않는다.
 - 이 보완은 서비스 사이의 비공개 계약이다. 별도 provider generation worker, 만료 전 admission, iOS 계약 변경은 포함하지 않는다.
+
+### 짧은 target 결과와 장시간 시험 중단
+
+API `67c9dc2`와 Chat `2c52ef6` 조합은 저장소 gate와 실제 PostgreSQL gate를 통과했다. 같은 조합의 `faults-100`, `normal-100`, `high-100`, `overload-100`, reconciliation backlog, FREE_CHAT 12턴·100턴 단기 시험도 각각 통과했다. 이는 짧은 합성 workload의 근거이며 장시간 안정성이나 수정 중인 다음 Chat 후보의 통과 근거가 아니다.
+
+`normal100-30m-target-01`은 약 314초에 중단을 결정했고 산출물에는 elapsed 318.9초가 기록됐다. 정적 검토에서 프로세스 전역 `AppContext.runs`가 모든 `RunRecord`를 영구 보존해 통화 수에 따라 객체가 계속 늘어나는 경로를 확인했기 때문이다. 중단 시점까지 예정 발행 468/468과 누락 0이었지만 soak 결과는 `INCOMPLETE`다. 중단 과정의 message `DRIVER_CANCELLED` 1건과 cleanup 중 end `ReadError` 2건을 보존했으며 cleanup 자체는 통과했다. 이는 측정된 RSS 상한 초과 실패가 아니다.
+
+다음 Chat 후보는 새 요청이 소유하는 `RunHandle` projection, 반복 방식의 기존 계보 구성, 완료된 run의 프로세스 전역 참조 제거를 만족해야 한다. 이 수정은 DB schema나 전체 prompt 입력 계약을 바꾸지 않는다. 전체 prompt compaction은 별도 설계로 미루며, 객체 수명 수정 뒤 Chat gate와 모든 필수 단기·장시간 부하를 다시 실행하기 전에는 최종 후보로 표시하지 않는다.
 
 ## 로컬 실행 예산
 

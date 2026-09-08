@@ -431,7 +431,6 @@ def test_carryover_inherits_the_predecessors_release() -> None:
         chapter_uid=ACTIVE_CH1_UID,
         release_id="release-b",
     )
-    services.ctx.runs.clear()
 
     second = services.journey.create(
         character_uid=ACTIVE_CHARACTER_UID,
@@ -441,7 +440,7 @@ def test_carryover_inherits_the_predecessors_release() -> None:
 
     assert factory.make_calls[-1]["content"].ref.release_id == "release-b"
     assert (
-        services.ctx.runs[second["runId"]].content.ref.release_id == "release-b"
+        services.handle.require(second["runId"]).content.ref.release_id == "release-b"
     )
 
 

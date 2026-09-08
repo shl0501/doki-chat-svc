@@ -62,7 +62,6 @@ def test_cold_generation_result_completes_with_a_single_connection_pool(pg_clean
     assert result["status"] == "ready"
     assert result["terminal"]["data"]["segments"][0]["text"] == "stored reply"
     assert checkouts == 1
-    assert store._runs == {}
 
 
 def test_generation_result_does_not_wait_for_run_or_aggregate_write_locks(pg_clean):

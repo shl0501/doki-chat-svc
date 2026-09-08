@@ -49,6 +49,7 @@ Chat 생성은 inline으로 유지한다. 평가 worker, 원본 결과 저장, �
 - 취소 후 failure 기록은 현재 attempt에서만 가능하다. 이미 커밋된 대사와 평가로 이전된 credit을 취소 경로가 되돌리지 않는다.
 - 실제 SDK 작업이 살아 있는 동안 해당 프로세스의 provider 슬롯을 먼저 반환하지 않는다. 취소가 반복돼도 정리 작업이 무제한으로 생기지 않아야 한다.
 - DB lease는 이전 실행의 쓰기를 차단하는 수단이다. lease 만료가 외부 모델 연산의 종료나 모델 호출의 정확히 한 번 실행을 보장한다고 표현하지 않는다.
+- 프로세스 메모리는 요청 중인 작업의 유한 handle만 보존한다. 완료된 run의 전체 객체를 전역 map에 계속 쌓아 DB의 영속 수명과 프로세스 객체 수명을 같게 만들지 않는다.
 
 ## API 수정
 
@@ -92,7 +93,7 @@ FREE_CHAT의 무정산 종료 완료와 유한 챕터의 `ABANDONED` 정리 상�
 
 SDK 종료나 DB 완료가 불확실하면 임의의 실패·슬롯 반환을 하지 않는다. 소유 중인 작업과 슬롯을 계속 계산하고 정리 미완료를 계측한다. 기존 120초 lease 회수는 프로세스 종료·불확실한 실패의 최후 복구 경로로 유지한다. 같은 프로세스의 살아 있는 소유자를 무시하고 재시작하지 않는다. 다른 replica의 lease 회수와 외부 provider의 계속 실행이 겹칠 수 있는 장애 경계는 여전히 존재하므로, 이전·draining 프로세스를 포함한 fleet 예산과 재시도 여유를 유지한다. 전역 provider exactly-once 보장을 이번 수정의 성과로 주장하지 않는다.
 
-## 재시도 attempt 신원 고정 (후보 구현 완료, 실부하 검증 대기)
+## 재시도 attempt 신원 고정 (첫 target 검증 완료, 객체 수명 수정 뒤 재검증 대기)
 
 API가 Chat에 보내는 내부 message와 opening 요청에 양의 정수 `targetAttempt`를 추가한다. Chat은 이 값이 지정한 attempt만 시작하거나 재생한다. 예를 들어 attempt 2의 중복 요청은 attempt 2를 재생할 수 있지만 스스로 attempt 3을 시작할 수 없다. 이는 서비스 사이의 비공개 계약이며 iOS의 공개 요청·SSE 계약은 바꾸지 않는다.
 
@@ -104,7 +105,17 @@ API는 Chat POST 전에 유한한 preflight를 수행한다. 신규 요청임이
 
 종료 정리는 검증된 원격 settlement, `ABANDONED`, 또는 FREE_CHAT `COMPLETED`처럼 실제 닫힘을 확인한 경우에만 이전 FAILED attempt와 정확히 일치하는 `PENDING` 예약을 해제한다. 종료 의도나 API의 force/close 장벽만으로는 해제하지 않는다. pair 잠금, 턴 행 잠금, 조회 claim 및 job·attempt·terminal 신원을 모두 다시 확인해 늦게 접수된 새 attempt를 지우지 않는다. 기존 데이터에 attempt 공백이 있으면 새 값을 추측하거나 POST하지 않고 진단 가능한 재시도 오류로 닫는다. 이 보완은 과거 공백을 자동 복구하지 않는다.
 
-이번 보완에는 별도 provider generation worker, 만료 전에 미리 admission하는 경로, iOS 계약 변경을 포함하지 않는다. API와 Chat의 후보 구현 및 제한된 회귀는 준비됐지만, 저장소 전체 gate와 `faults100-065-01` 재시험 및 지속 부하가 끝나기 전에는 이 설계를 통과로 기록하지 않는다.
+이번 보완에는 별도 provider generation worker, 만료 전에 미리 admission하는 경로, iOS 계약 변경을 포함하지 않는다. API `67c9dc2`와 Chat `2c52ef6`은 저장소 gate와 같은 fault 재시험 및 필수 단기 target 시험을 통과했다. 이후 발견한 Chat 객체 수명 결함 때문에 이 조합은 최종 후보가 아니며, 새 Chat 후보의 gate·단기 재검증과 지속 부하가 끝나기 전에는 이 설계 전체를 통과로 기록하지 않는다.
+
+## Chat run 객체의 수명을 요청에 한정한다
+
+`normal100-30m-target-01`을 실행하던 중 정적 검토로 `AppContext.runs`의 프로세스 전역 dict가 완료된 `RunRecord`를 제거하지 않는 사실을 확인했다. 약 314초에 중단을 결정했고 산출물에는 elapsed 318.9초가 기록됐다. 468/468 예정 발행과 누락 0은 부분 관찰일 뿐 30분 soak 통과가 아니다. 중단 산출물의 상태는 `INCOMPLETE`로 보존하고, cleanup이 통과했더라도 메모리 안전성을 입증한 것으로 사용하지 않는다. 측정된 RSS가 상한을 넘어서 중단한 시험도 아니다.
+
+새 요청은 자신이 처리하는 run에 필요한 projection만 담은 `RunHandle`을 소유한다. 기존 계보는 DB의 정본 행을 반복 방식으로 구성해 재귀 깊이와 전체 계보 객체의 프로세스 상주를 피한다. 요청이 끝나면 handle과 projection을 해제하며, 완료된 run을 찾기 위한 프로세스 전역 registry를 두지 않는다. 동시 요청의 신원·attempt·content pin과 terminal 판정은 계속 DB를 정본으로 사용한다.
+
+이 객체 수명 수정은 DB schema, 전체 prompt 내용, 공개 API 계약을 바꾸지 않는다. FREE_CHAT 100턴 시험에서 SDK JSON은 75,949바이트에서 193,462바이트로, 입력 텍스트는 42,971바이트에서 148,307바이트로 증가했고 재진입 요청은 각각 195,245바이트와 156,874바이트였다. `wire bytes / 4`의 합계 3,416,411은 합성 추정치이며 실제 tokenizer나 청구 token이 아니다. 전체 prompt compaction은 이 수정에 포함하지 않고 별도 설계·검증으로 미룬다.
+
+객체 수명 수정 뒤에는 기존 unit·serving·실제 PostgreSQL gate뿐 아니라 짧은 target 시험을 새 Chat 후보로 다시 실행한다. 그 뒤 30분·2시간 시험에서 run 수와 무관하게 살아 있는 handle 수가 유한한지, RSS와 backlog 추세가 판정 기준을 지키는지 확인한다.
 
 ## 검증 범위와 완료 조건
 

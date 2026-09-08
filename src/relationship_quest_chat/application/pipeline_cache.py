@@ -13,6 +13,7 @@ small LRU keeps every hot key and drops exactly the cold ones.
 from __future__ import annotations
 
 from collections import OrderedDict
+from threading import RLock
 
 PIPELINE_CACHE_MAX_ENTRIES = 64
 
@@ -25,24 +26,29 @@ class LruCache[K, V]:
             raise ValueError("max_entries must be at least 1")
         self._max_entries = max_entries
         self._items: OrderedDict[K, V] = OrderedDict()
+        self._lock = RLock()
 
     def get(self, key: K) -> V | None:
-        value = self._items.get(key)
-        if value is not None:
-            self._items.move_to_end(key)
-        return value
+        with self._lock:
+            value = self._items.get(key)
+            if value is not None:
+                self._items.move_to_end(key)
+            return value
 
     def __setitem__(self, key: K, value: V) -> None:
-        self._items[key] = value
-        self._items.move_to_end(key)
-        while len(self._items) > self._max_entries:
-            self._items.popitem(last=False)
+        with self._lock:
+            self._items[key] = value
+            self._items.move_to_end(key)
+            while len(self._items) > self._max_entries:
+                self._items.popitem(last=False)
 
     def __contains__(self, key: object) -> bool:
-        return key in self._items
+        with self._lock:
+            return key in self._items
 
     def __len__(self) -> int:
-        return len(self._items)
+        with self._lock:
+            return len(self._items)
 
 
 __all__ = ["PIPELINE_CACHE_MAX_ENTRIES", "LruCache"]

@@ -573,7 +573,7 @@ class JourneyService:
             if rec.character_uid != character_uid:
                 continue
             try:
-                self._resolve_carryover(
+                chain = self._resolve_carryover(
                     character_uid,
                     chapter_uid,
                     run_id,
@@ -583,19 +583,19 @@ class JourneyService:
             except ValueError as exc:
                 ineligible.append({"runId": run_id, "reason": str(exc)})
                 continue
-            assert rec.pass_archive is not None
+            archive = chain[-1]
             options.append(
                 {
                     "runId": run_id,
                     "chapterUid": str(rec.chapter_uid),
                     "chapterSlug": rec.chapter_slug,
-                    "resultingStage": rec.pass_archive.resulting_stage.value,
+                    "resultingStage": archive.resulting_stage.value,
                     # user/character 메시지 쌍의 개수(archive.messages 전체 절반).
                     # 저장된 두 완료 모양을 모두 센다. 레거시 제안 경로로 끝난 run은
                     # 일반 턴 + 종단 proposal/final 쌍이고, 정산 전용 finalize로 끝난
                     # run은 종단 쌍을 쓰지 않으므로 일반 턴만이다. 즉 이 수는 아카이브가
                     # 실제로 담은 대화량이지 챕터 예산 소진 여부가 아니다.
-                    "turnCount": len(rec.pass_archive.messages) // 2,
+                    "turnCount": len(archive.messages) // 2,
                     "eligible": True,
                 }
             )

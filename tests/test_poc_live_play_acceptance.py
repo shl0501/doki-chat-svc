@@ -436,7 +436,7 @@ def test_three_chapter_offline_chain_with_real_split_pipeline() -> None:
     assert ch1_dto["unlockedChapterUid"] is None
     assert ch1_dto["characterDialogue"] == "좋아요. 작품이랑 일정은 같이 정해요."
     ch1_run_id = ch1_dto["runId"]
-    ch1_rec = store._runs[ch1_run_id]
+    ch1_rec = store._handle.require(ch1_run_id)
     assert ch1_rec.pass_archive is not None
     assert ch1_rec.pass_archive.resulting_stage.value == "ACQUAINTANCE"
 
@@ -495,7 +495,7 @@ def test_three_chapter_offline_chain_with_real_split_pipeline() -> None:
         "fromRunId": ch2_run_id,
         "priorChapterUids": [str(_HAN_CH1), str(_HAN_CH2)],
     }
-    ch3_rec = store._runs[ch3_run_id]
+    ch3_rec = store._handle.require(ch3_run_id)
     assert ch3_rec.pass_archive is not None
     assert ch3_rec.pass_archive.resulting_stage.value == "DATING"
 
@@ -536,7 +536,7 @@ def test_ch2_opened_without_carryover_still_becomes_a_ch3_ancestor() -> None:
     eligible = {entry["runId"] for entry in ch3_options["options"]}
     assert ch2_run_id in eligible
     assert [
-        archive.chapter_uid for archive in store._runs[ch2_run_id].prior_archives
+        archive.chapter_uid for archive in store._handle.require(ch2_run_id).prior_archives
     ] == [_HAN_CH1]
 
 
@@ -576,7 +576,7 @@ def test_ch1_low_readiness_defers() -> None:
     assert dto["unlockedChapterUid"] is None
     assert dto["characterDialogue"] == "조금 더 이야기한 뒤에 정해도 될까요?"
 
-    rec = store._runs[run["runId"]]
+    rec = store._handle.require(run["runId"])
     assert rec.pass_archive is None
 
 

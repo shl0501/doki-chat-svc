@@ -430,14 +430,14 @@ def test_prior_archives_flow_into_prompt_input() -> None:
         chapter_uid=ACTIVE_CH2_UID,
         carryover_from_run_id=ch1["runId"],
     )
-    ch2_rec = store._runs[ch2["runId"]]
+    ch2_rec = store._handle.require(ch2["runId"])
 
     store.send_message(ch2["runId"], "오늘 즐거웠어요.")
 
     assert len(pipeline_ch2.dialogue_prompt_inputs) == 1
     assert (
         pipeline_ch2.dialogue_prompt_inputs[0].prior_chapter_transcripts
-        is ch2_rec.prior_archives
+        == ch2_rec.prior_archives
     )
 
 
@@ -688,7 +688,7 @@ def test_final_pass_uses_engine_pinned_act() -> None:
     assert final_input.outcome.value == "PASS"
     assert final_input.user_proposal == _CH1_PASS_PROPOSAL
 
-    rec = store._runs[run_id]
+    rec = store._handle.require(run_id)
     assert rec.pass_archive is not None
     assert rec.pass_archive.messages[-1].content == "좋아요. 작품이랑 일정은 맞춰 봐요."
 
@@ -714,7 +714,7 @@ def test_final_dialogue_failure_is_retryable() -> None:
     assert excinfo.value.stage == "FINAL_DIALOGUE"
     assert excinfo.value.turn_unchanged is False
 
-    rec = store._runs[run_id]
+    rec = store._handle.require(run_id)
     assert rec.pending_final is True
     assert rec.snapshot.status.value == "RESOLVING"
     assert rec.snapshot.final_proposal is not None
@@ -726,6 +726,7 @@ def test_final_dialogue_failure_is_retryable() -> None:
 
     assert dto["settlement"]["outcome"] == "PASS"
     assert dto["characterDialogue"] == "좋아요. 작품이랑 일정은 맞춰 봐요."
+    rec = store._handle.require(run_id)
     assert rec.pending_final is False
     assert rec.pass_archive is not None
     # the retried call used the ORIGINAL proposal message, not the retry message
@@ -762,7 +763,7 @@ def test_final_dialogue_transport_error_is_retryable() -> None:
     assert excinfo.value.turn_unchanged is False
     assert isinstance(excinfo.value.__cause__, AuthorClientError)
 
-    rec = store._runs[run_id]
+    rec = store._handle.require(run_id)
     assert rec.pending_final is True
     assert rec.snapshot.status.value == "RESOLVING"
     assert rec.snapshot.final_proposal is not None
@@ -774,6 +775,7 @@ def test_final_dialogue_transport_error_is_retryable() -> None:
 
     assert dto["settlement"]["outcome"] == "PASS"
     assert dto["characterDialogue"] == "좋아요. 작품이랑 일정은 맞춰 봐요."
+    rec = store._handle.require(run_id)
     assert rec.pending_final is False
     assert rec.pass_archive is not None
     assert pipeline.final_prompt_inputs[-1].user_proposal == _CH1_PASS_PROPOSAL
@@ -848,7 +850,7 @@ def test_ch2_real_pass_final_completes_with_engine_pinned_act() -> None:
     assert dto["settlement"]["requiredCharacterAct"] == "ACCEPT"
     assert dto["characterDialogue"] == "저도 그래요. 앞으로 더 자주 봐요."
 
-    rec = store._runs[run_id]
+    rec = store._handle.require(run_id)
     assert rec.pass_archive is not None
 
 
