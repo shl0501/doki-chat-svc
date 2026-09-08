@@ -269,6 +269,21 @@ def snapshot(runtime_path=DEFAULT_RUNTIME, *, include_details=False):
     return result
 
 
+def _call_scoped_opening(entry):
+    """Only an explicitly rejected pre-admission opening may lack turn IDs."""
+    return (
+        not entry.get("client_message_id")
+        and not entry.get("api_turn_id")
+        and entry.get("kind") == "opening"
+        and entry.get("status") == "rejected"
+        and entry.get("accepted") is False
+        and all(
+            type(entry.get(k)) is int and entry[k] > 0
+            for k in ("member_id", "character_id", "call_id")
+        )
+    )
+
+
 def _collect(expected, runtime_path):
     members = sorted({int(e["member_id"]) for e in expected})
     run_ids = {str(e["run_id"]) for e in expected if e.get("run_id")}
@@ -300,13 +315,20 @@ def _collect(expected, runtime_path):
                 ):
                     if not e.get(field) and turn.get(column) is not None:
                         e[field] = turn[column]
-            if not e.get("client_message_id"):
-                e["client_message_id"] = "unresolved:" + str(e.get("api_turn_id", "unknown"))
-        expected_keys = {(int(e["member_id"]), str(e["client_message_id"])) for e in expected}
+        expected_keys = {(int(e["member_id"]), str(e.get("client_message_id"))) for e in expected}
+        opening_calls = {
+            (e["member_id"], e["character_id"], e["call_id"])
+            for e in expected
+            if _call_scoped_opening(e)
+        }
         scoped = [
             t
             for t in data["api_turns"]
             if (t["member_id"], t["client_message_id"]) in expected_keys
+            or (
+                t["operation_kind"] == "opening"
+                and (t["member_id"], t["character_id"], t["video_chatting_id"]) in opening_calls
+            )
         ]
         run_ids.update(t["chat_svc_run_id"] for t in scoped if t["chat_svc_run_id"])
         turn_ids = [t["id"] for t in scoped]
@@ -334,6 +356,27 @@ def _collect(expected, runtime_path):
             "chatting_id=ANY(%s) AND message_type='call_end'",
             (calls,),
         )
+        # A rejected request can fail before an API turn exists. The exact
+        # owned call's durable intent still identifies its session; do not invent
+        # a client or API turn ID to make an absence look like a resolved turn.
+        calls_by_id = {c["id"]: c for c in data["calls"]}
+        intents_by_call = defaultdict(list)
+        for intent in data["intents"]:
+            intents_by_call[intent["call_id"]].append(intent)
+            if intent.get("run_id"):
+                run_ids.add(intent["run_id"])
+        for e in expected:
+            call = calls_by_id.get(e.get("call_id"))
+            intents = intents_by_call[e.get("call_id")]
+            if (
+                call
+                and call["member_id"] == e["member_id"]
+                and e.get("character_id") == call["character_id"]
+                and len(intents) == 1
+                and intents[0].get("run_id")
+                and not e.get("run_id")
+            ):
+                e["run_id"] = intents[0]["run_id"]
         ids = sorted(run_ids)
         data["finalizations"] = _rows(
             conn,
@@ -413,22 +456,200 @@ def _evaluate(expected, data, *, require_drained=True):
             indices[index_key] = index
         return indices[index_key].get(tuple(str(fields[k]) for k in columns), [])
 
+    def check_end(e, run_id, run):
+        if e.get("end_expected"):
+            summary["end_expected_entries"] += 1
+            calls = matching("calls", id=e.get("call_id"))
+            intents = matching("intents", call_id=e.get("call_id"))
+            finalizations = matching("finalizations", run_id=run_id)
+            settles = matching("settlements", run_id=run_id)
+            api_settles = matching("api_settlements", run_id=run_id)
+            if len(calls) != 1 or calls[0]["status"] != "ended" or calls[0]["ended_at"] is None:
+                fail("CALL_END_NOT_DURABLE", e)
+            if (
+                len(intents) != 1
+                or str(intents[0]["run_id"]) != run_id
+                or intents[0]["end_requested_at"] is None
+                or intents[0]["completed_at"] is None
+            ):
+                fail("CALL_END_INTENT_NOT_COMPLETE", e)
+            markers = matching("markers", video_chatting_id=e.get("call_id"))
+            if (
+                len(markers) != 1
+                or not intents
+                or intents[0]["call_end_history_id"] != markers[0]["id"]
+            ):
+                fail("CALL_END_MARKER_MISSING_OR_DUPLICATE", e)
+            if (
+                len(finalizations) != 1
+                or finalizations[0]["state"] != "succeeded"
+                or not finalizations[0].get("settlement")
+            ):
+                fail("FINALIZATION_LEDGER_NOT_SUCCEEDED", e)
+            elif finalizations[0].get("lease_token") or finalizations[0].get("lease_until"):
+                fail("SUCCEEDED_FINALIZATION_RETAINS_LEASE", e)
+            if len(settles) != 1 or len(api_settles) != 1:
+                fail("SETTLEMENT_COUNT_NOT_ONE_IN_BOTH_DATABASES", e)
+            elif settles[0]["outcome"] != api_settles[0]["outcome"]:
+                fail("SETTLEMENT_OUTCOME_MISMATCH", e)
+            elif calls and calls[0]["mission_cleared"] != (settles[0]["outcome"] == "PASS"):
+                fail("CALL_MISSION_OUTCOME_MISMATCH", e)
+            if not run or run[0]["status"] != "COMPLETED":
+                fail("ENDED_CALL_CHAT_RUN_NOT_COMPLETED", e)
+
     if not expected:
         uncertain.append({"code": "NO_EXPECTED_OPERATIONS_FOR_CORRECTNESS_PROOF"})
 
+    # A final database snapshot cannot prove permanent absence for a rejected
+    # request when this inventory explicitly records a later successful retry.
+    # Only exact call groups with a complete request sequence can replace that
+    # absence assertion with the successful retry's full canonical proof below.
+    opening_groups = defaultdict(list)
+    for index, entry in enumerate(expected):
+        if entry.get("kind") == "opening" and all(
+            type(entry.get(k)) is int and entry[k] > 0
+            for k in ("member_id", "character_id", "call_id")
+        ):
+            opening_groups[(entry["member_id"], entry["character_id"], entry["call_id"])].append(
+                (index, entry)
+            )
+    retried_rejections = set()
+    for group in opening_groups.values():
+        successes = [(i, e) for i, e in group if e.get("status") == "committed"]
+        prior_rejections = [
+            (i, e)
+            for i, e in group
+            if e.get("status") == "rejected"
+            and e.get("accepted") is False
+            and any(later > i for later, _ in successes)
+        ]
+        if not prior_rejections:
+            continue
+        anchor = successes[0][1]
+        sequence = [e.get("opening_request_attempt") for _, e in group]
+        if any(type(n) is not int for n in sequence) or sequence != list(range(1, len(group) + 1)):
+            uncertain.append(
+                {
+                    "code": "OPENING_RETRY_SEQUENCE_UNVERIFIABLE",
+                    "member_id": anchor["member_id"],
+                    "call_id": anchor["call_id"],
+                }
+            )
+            continue
+        if any(
+            len({str(e[field]) for _, e in group if e.get(field) is not None}) > 1
+            for field in ("run_id", "api_turn_id", "client_message_id", "generation_job_id")
+        ):
+            fail("OPENING_RETRY_IDENTITY_CONFLICT", anchor)
+            continue
+        run_id = str(anchor.get("run_id") or "")
+        calls = matching("calls", id=anchor["call_id"])
+        intents = matching("intents", call_id=anchor["call_id"])
+        runs = matching("runs", id=run_id)
+        if (
+            len(calls) != 1
+            or calls[0]["member_id"] != anchor["member_id"]
+            or calls[0]["character_id"] != anchor["character_id"]
+            or len(intents) != 1
+            or not run_id
+            or str(intents[0].get("run_id")) != run_id
+            or len(runs) != 1
+            or str(runs[0]["user_id"]) != str(anchor["member_id"])
+        ):
+            uncertain.append(
+                {
+                    "code": "OPENING_RETRY_CALL_IDENTITY_UNVERIFIABLE",
+                    "member_id": anchor["member_id"],
+                    "call_id": anchor["call_id"],
+                }
+            )
+            continue
+        opening_jobs = matching("jobs", run_id=run_id, turn_no=0)
+        opening_turns = [
+            t
+            for t in data.get("api_turns", [])
+            if t["operation_kind"] == "opening"
+            and (
+                str(t.get("chat_svc_run_id")) == run_id
+                or (
+                    t["member_id"] == anchor["member_id"]
+                    and t.get("video_chatting_id") == anchor["call_id"]
+                )
+            )
+        ]
+        if len(opening_jobs) != 1 or len(opening_turns) != 1:
+            fail("OPENING_RETRY_CANONICAL_CARDINALITY_INVALID", anchor)
+            continue
+        retried_rejections.update(i for i, _ in prior_rejections)
+        summary["opening_retry_groups_identified"] += 1
+
     checked = set()
-    for e in expected:
-        key = (int(e["member_id"]), str(e["client_message_id"]))
-        api = matching(
-            "api_turns", member_id=e["member_id"], client_message_id=e["client_message_id"]
+    for expected_index, e in enumerate(expected):
+        call_scoped = _call_scoped_opening(e)
+        client_id = e.get("client_message_id")
+        key = (
+            ("opening_call", int(e["member_id"]), e["call_id"])
+            if call_scoped
+            else ("turn", int(e["member_id"]), str(client_id or e.get("api_turn_id")))
+        )
+        api = (
+            matching("api_turns", member_id=e["member_id"], client_message_id=client_id)
+            if client_id
+            else []
         )
         run_id = str(e.get("run_id") or (api[0].get("chat_svc_run_id") if api else "") or "")
-        jobs = matching("jobs", run_id=run_id, client_message_id=e["client_message_id"])
+        run = matching("runs", id=run_id)
+        if call_scoped:
+            calls = matching("calls", id=e["call_id"])
+            intents = matching("intents", call_id=e["call_id"])
+            if (
+                len(calls) != 1
+                or calls[0]["member_id"] != e["member_id"]
+                or calls[0]["character_id"] != e["character_id"]
+                or len(intents) != 1
+                or not run_id
+                or str(intents[0].get("run_id")) != run_id
+                or len(run) != 1
+                or str(run[0]["user_id"]) != str(e["member_id"])
+            ):
+                uncertain.append(
+                    {
+                        "code": "PRE_ADMISSION_OPENING_CALL_IDENTITY_UNVERIFIABLE",
+                        "member_id": e["member_id"],
+                        "call_id": e["call_id"],
+                    }
+                )
+            api = [
+                t
+                for t in data.get("api_turns", [])
+                if t["operation_kind"] == "opening"
+                and (
+                    str(t.get("chat_svc_run_id")) == run_id
+                    or (
+                        t["member_id"] == e["member_id"]
+                        and t.get("video_chatting_id") == e["call_id"]
+                    )
+                )
+            ]
+            jobs = matching("jobs", run_id=run_id, turn_no=0)
+        else:
+            jobs = matching("jobs", run_id=run_id, client_message_id=client_id)
+        # Rejected requests still owe the same end/settlement proof. A duplicate
+        # entry can add end_expected even when an earlier entry did not have it.
+        check_end(e, run_id, run)
         status = e.get("status", "committed")
         if status == "committed":
             for field in ("api_turn_id", "generation_job_id", "turn_no", "http_segments"):
                 if e.get(field) is None:
                     fail("COMMITTED_HTTP_EVIDENCE_MISSING_" + field.upper(), e)
+        if expected_index in retried_rejections:
+            # The successful retry below counts the one logical opening. Keep
+            # these original failed attempts separate from rejected groups.
+            summary["rejected_opening_attempts_with_proven_retry"] += 1
+            # Do not put the failed attempt in checked: the first committed
+            # retry must execute every canonical/history check, not replay-only
+            # checks. The immutable HTTP failure remains in the request gate.
+            continue
         if key in checked:
             summary["duplicate_expected_entries"] += 1
             # Every successful HTTP replay needs its own wire proof, even though
@@ -485,12 +706,21 @@ def _evaluate(expected, data, *, require_drained=True):
             continue
         if status == "rejected" or (status == "disconnected" and e.get("accepted") is False):
             summary["expected_rejected"] += 1
-            if jobs or matching(
-                "dialogue", run_id=run_id, client_message_id=e["client_message_id"]
-            ):
+            rejected_dialogue = (
+                matching("dialogue", run_id=run_id, turn_no=0)
+                if call_scoped
+                else matching("dialogue", run_id=run_id, client_message_id=client_id)
+            )
+            if jobs or rejected_dialogue:
                 fail("REJECTED_MESSAGE_HAS_GENERATION_OR_DIALOGUE", e)
             if api and any(t["status"] == "completed" for t in api):
                 fail("REJECTED_MESSAGE_COMPLETED_IN_API", e)
+            if (
+                call_scoped
+                and require_drained
+                and any(t["status"] in {"pending", "streaming"} for t in api)
+            ):
+                fail("REJECTED_OPENING_API_REFERENCE_UNFINISHED", e)
             continue
         summary["expected_accepted"] += 1
         if len(api) != 1:
@@ -652,45 +882,6 @@ def _evaluate(expected, data, *, require_drained=True):
                 fail("FAILED_UNCOMMITTED_JOB_HAS_DIALOGUE", e)
             if api and matching("history", chat_stream_turn_id=api[0]["id"]):
                 fail("FAILED_JOB_HAS_SUCCESS_HISTORY_REFERENCES", e)
-        if e.get("end_expected"):
-            summary["end_expected_entries"] += 1
-            calls = matching("calls", id=e.get("call_id"))
-            intents = matching("intents", call_id=e.get("call_id"))
-            finalizations = matching("finalizations", run_id=run_id)
-            settles = matching("settlements", run_id=run_id)
-            api_settles = matching("api_settlements", run_id=run_id)
-            if len(calls) != 1 or calls[0]["status"] != "ended" or calls[0]["ended_at"] is None:
-                fail("CALL_END_NOT_DURABLE", e)
-            if (
-                len(intents) != 1
-                or str(intents[0]["run_id"]) != run_id
-                or intents[0]["end_requested_at"] is None
-                or intents[0]["completed_at"] is None
-            ):
-                fail("CALL_END_INTENT_NOT_COMPLETE", e)
-            markers = matching("markers", video_chatting_id=e.get("call_id"))
-            if (
-                len(markers) != 1
-                or not intents
-                or intents[0]["call_end_history_id"] != markers[0]["id"]
-            ):
-                fail("CALL_END_MARKER_MISSING_OR_DUPLICATE", e)
-            if (
-                len(finalizations) != 1
-                or finalizations[0]["state"] != "succeeded"
-                or not finalizations[0].get("settlement")
-            ):
-                fail("FINALIZATION_LEDGER_NOT_SUCCEEDED", e)
-            elif finalizations[0].get("lease_token") or finalizations[0].get("lease_until"):
-                fail("SUCCEEDED_FINALIZATION_RETAINS_LEASE", e)
-            if len(settles) != 1 or len(api_settles) != 1:
-                fail("SETTLEMENT_COUNT_NOT_ONE_IN_BOTH_DATABASES", e)
-            elif settles[0]["outcome"] != api_settles[0]["outcome"]:
-                fail("SETTLEMENT_OUTCOME_MISMATCH", e)
-            elif calls and calls[0]["mission_cleared"] != (settles[0]["outcome"] == "PASS"):
-                fail("CALL_MISSION_OUTCOME_MISMATCH", e)
-            if not run or run[0]["status"] != "COMPLETED":
-                fail("ENDED_CALL_CHAT_RUN_NOT_COMPLETED", e)
     if require_drained:
         for row in data.get("credits", []):
             if row["state"] != "RELEASED":
@@ -716,7 +907,7 @@ def _evaluate(expected, data, *, require_drained=True):
             if row["status"] != "DONE":
                 fail("ASSESSMENT_UNFINISHED", {"run_id": row["run_id"]})
     owners = {r["id"]: str(r["user_id"]) for r in data.get("runs", [])}
-    expected_keys = {(str(e["member_id"]), str(e["client_message_id"])) for e in expected}
+    expected_keys = {(str(e["member_id"]), str(e.get("client_message_id"))) for e in expected}
     unlisted = sum(
         1
         for j in data.get("jobs", [])
@@ -741,8 +932,13 @@ def _evaluate(expected, data, *, require_drained=True):
 def audit_expected(expected, runtime_path=DEFAULT_RUNTIME, *, require_drained=True):
     """Cross-check root's synthetic operation inventory; never mutates/reconciles.
 
-    Required: member_id and either client_message_id or api_turn_id. Opening IDs
-    and run_id are enriched from API metadata when api_turn_id is supplied.
+    Required: member_id and either client_message_id or api_turn_id. A rejected,
+    unaccepted opening may instead supply member_id/character_id/call_id; its
+    exact durable call binding scopes absence checks, without synthesizing IDs.
+    Opening IDs and run_id are enriched from API metadata when api_turn_id is supplied.
+    A rejected opening followed by success needs an explicit contiguous
+    opening_request_attempt sequence for the same owned member/character/call;
+    otherwise final absence remains required. Request failures are never erased.
     Recommended: run_id, character_id,
     call_id, kind=message|opening, status=committed|rejected|disconnected.
     disconnected requires accepted=True/False; accepted True requires READY unless
@@ -753,7 +949,9 @@ def audit_expected(expected, runtime_path=DEFAULT_RUNTIME, *, require_drained=Tr
     """
     expected = [dict(e) for e in expected]
     for e in expected:
-        if "member_id" not in e or not (e.get("client_message_id") or e.get("api_turn_id")):
+        if "member_id" not in e or not (
+            e.get("client_message_id") or e.get("api_turn_id") or _call_scoped_opening(e)
+        ):
             raise AuditError("expected_requires_member_and_client_or_api_turn_id")
         if e.get("status", "committed") not in {"committed", "rejected", "disconnected"}:
             raise AuditError("invalid_expected_status")

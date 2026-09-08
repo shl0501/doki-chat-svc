@@ -10,6 +10,7 @@ import time
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 import httpx
 
@@ -96,6 +97,8 @@ class User:
     call_id: int | None = None
     turns: int = 0
     active: bool = False
+    call_state: Literal["opening", "ready", "ending"] = "opening"
+    opening_request_attempt: int = 0
 
 
 class Driver:
@@ -111,7 +114,9 @@ class Driver:
     def auth(self, user):
         return {"Authorization": f"Bearer {user.token}"}
 
-    async def json_request(self, user, method, path, operation, body=None):
+    async def json_request(
+        self, user, method, path, operation, body=None, *, expected_call_id=None
+    ):
         start = time.monotonic()
         phase = self.phase
         result = {}
@@ -126,6 +131,28 @@ class Driver:
             except ValueError:
                 result = {}
             ok = 200 <= status < 300
+            if (
+                operation == "end"
+                and ok
+                and (
+                    status != 200 or not isinstance(result, dict) or result.get("status") != "ended"
+                )
+            ):
+                ok = False
+                code = "END_NOT_COMPLETED"
+            if (
+                operation == "end"
+                and ok
+                and (
+                    type(expected_call_id) is not int
+                    or expected_call_id <= 0
+                    or type(result.get("call_id")) is not int
+                    or result["call_id"] <= 0
+                    or result["call_id"] != expected_call_id
+                )
+            ):
+                ok = False
+                code = "END_IDENTITY_MISMATCH"
             if ok and operation in {"history", "final_history"}:
                 if (
                     not isinstance(result, dict)
@@ -195,6 +222,9 @@ class Driver:
             "accepted": False,
             "http_code": "REQUEST_IN_FLIGHT",
         }
+        if operation == "opening":
+            user.opening_request_attempt += 1
+            expected["opening_request_attempt"] = user.opening_request_attempt
         self.m.expected.append(expected)
         try:
             async with (
@@ -255,6 +285,15 @@ class Driver:
             event_types=[x["event"] for x in frames],
             retryable=retryable,
             retry_after=retry_after,
+            **(
+                {
+                    "opening_request_attempt": expected["opening_request_attempt"],
+                    "call_id": expected["call_id"],
+                    "character_id": expected["character_id"],
+                }
+                if operation == "opening"
+                else {}
+            ),
         )
         expected.update(
             {
@@ -290,33 +329,47 @@ class Driver:
         return ok, frames, row
 
     async def begin(self, user):
-        ok, data = await self.json_request(
-            user, "POST", f"/api/v1/conversations/{user.character_id}/calls", "call_start"
-        )
-        if not ok:
+        if user.call_state == "ending":
             return False
-        user.call_id = data["call_id"]
-        user.turns = 0
-        self.calls.append(
-            {
-                "member_id": user.member_id,
-                "call_id": user.call_id,
-                "character_id": user.character_id,
-            }
-        )
+        if user.call_id is None:
+            ok, data = await self.json_request(
+                user, "POST", f"/api/v1/conversations/{user.character_id}/calls", "call_start"
+            )
+            if not ok:
+                return False
+            user.call_id = data["call_id"]
+            user.turns = 0
+            user.call_state = "opening"
+            user.opening_request_attempt = 0
+            self.calls.append(
+                {
+                    "member_id": user.member_id,
+                    "call_id": user.call_id,
+                    "character_id": user.character_id,
+                }
+            )
+        if user.call_state == "ready":
+            return True
         ok, _, _ = await self.stream(
             user, f"/api/v1/conversations/{user.character_id}/opening:stream", {}, "opening"
         )
+        if ok:
+            user.call_state = "ready"
         return ok
 
     async def end(self, user):
         if user.call_id is None:
             return True
         target = user.call_id
+        # A timeout or rejection does not undo the durable end request. Only
+        # completed public 200 lets this actor start another call or message.
+        user.call_state = "ending"
         for row in self.m.expected:
             if row["call_id"] == target:
                 row["end_expected"] = True
-        ok, data = await self.json_request(user, "POST", f"/api/v1/calls/{target}/end", "end", {})
+        ok, data = await self.json_request(
+            user, "POST", f"/api/v1/calls/{target}/end", "end", {}, expected_call_id=target
+        )
         if ok and data.get("status") != "ended":
             self.background_errors.append({"kind": "END_NOT_ENDED", "call_id": target})
             return False
@@ -325,10 +378,19 @@ class Driver:
                 if row["call_id"] == target:
                     row["end_expected"] = True
             user.call_id = None
+            user.call_state = "opening"
         return ok
 
     async def turn(self, user, index):
         try:
+            # Lifecycle recovery consumes this scheduled arrival. No extra retry
+            # loop or catch-up message hides its failed request or reduced TPS.
+            if user.call_state == "ending":
+                await self.end(user)
+                return
+            if user.call_id is not None and user.call_state == "opening":
+                await self.begin(user)
+                return
             if user.call_id is None and not await self.begin(user):
                 return
             cmid = f"capacity-{self.args.name}-{user.member_id}-{index}-{uuid.uuid4().hex[:12]}"
@@ -376,6 +438,56 @@ class Driver:
             user.active = False
 
 
+def persist_observations(path, measurements, driver):
+    """Save irreplaceable HTTP evidence before any independent database audit."""
+    for name, value in {
+        "expected": measurements.expected,
+        "schedule": measurements.schedule,
+        "histories": driver.histories,
+        "calls": driver.calls,
+        "background-errors": driver.background_errors,
+    }.items():
+        (path / f"{name}.json").write_text(json.dumps(value, indent=2))
+
+
+async def capture_audit(function, *args, **kwargs):
+    """A failed proof is incomplete, while other evidence can still be collected."""
+    try:
+        result = await asyncio.to_thread(function, *args, **kwargs)
+        return {**result, "complete": True}
+    except Exception as exc:
+        # Do not serialize exception text: even a query error can contain a DSN
+        # or payload. Cancellation and process termination remain interruptible.
+        return {
+            "ok": False,
+            "complete": False,
+            "audit_label": function.__name__,
+            "error_type": type(exc).__name__,
+            "error_count": 1,
+            "errors": [{"code": "AUDIT_INCOMPLETE"}],
+            "unverifiable_count": 1,
+            "unverifiable": [{"code": "AUDIT_DID_NOT_COMPLETE"}],
+        }
+
+
+async def collect_audit_evidence(path, measurements, driver):
+    from scripts.capacity.audit import (
+        audit_expected,
+        audit_history_responses,
+        audit_run_inventory,
+    )
+
+    persist_observations(path, measurements, driver)
+    evidence = {
+        "audit": await capture_audit(audit_expected, measurements.expected, require_drained=True),
+        "history_audit": await capture_audit(audit_history_responses, driver.histories),
+        "run_inventory": await capture_audit(audit_run_inventory, driver.calls),
+    }
+    evidence["audit_evidence_complete"] = all(value["complete"] for value in evidence.values())
+    (path / "audit-evidence.json").write_text(json.dumps(evidence, indent=2, default=str))
+    return evidence
+
+
 async def run(args):
     runtime = load_driver_runtime(ROOT / "runtime.json")
     from scripts.capacity.fake_provider import loopback_network_guard
@@ -419,7 +531,7 @@ async def run(args):
             raise RuntimeError(f"Owned {role} process is not running")
     pids = {k: v["pid"] if isinstance(v, dict) else v for k, v in pids.items()}
     stop = asyncio.Event()
-    from scripts.capacity.audit import audit_expected, audit_history_responses, snapshot
+    from scripts.capacity.audit import snapshot
 
     sampler = asyncio.create_task(
         sample_resources(stop, pids, path / "resources.jsonl", snapshot, interval=5)
@@ -427,6 +539,7 @@ async def run(args):
     start = time.monotonic()
     tasks = set()
     report = None
+    driver = None
     try:
         before = await asyncio.to_thread(snapshot)
         log_start = events_report.offsets()
@@ -538,11 +651,10 @@ async def run(args):
 
             await asyncio.gather(*(cleanup(user) for user in users))
             await asyncio.sleep(3)
-            after = await asyncio.to_thread(snapshot)
-            expected_path = path / "expected.json"
-            expected_path.write_text(json.dumps(m.expected, indent=2))
-            proof = await asyncio.to_thread(audit_expected, m.expected, require_drained=True)
-            history_proof = await asyncio.to_thread(audit_history_responses, driver.histories)
+            audits = await collect_audit_evidence(path, m, driver)
+            proof = audits["audit"]
+            history_proof = audits["history_audit"]
+            after = await capture_audit(snapshot)
             clip_after = (
                 await client.get("/capacity-local/v1/clip-metrics", headers=metric_headers)
             ).json()
@@ -616,8 +728,9 @@ async def run(args):
                 "background_errors": driver.background_errors,
                 "before": before,
                 "after": after,
-                "audit": proof,
-                "history_audit": history_proof,
+                **audits,
+                # A later evidence failure must never leave a provisional pass.
+                "passed": False,
                 "control_before": control_before,
                 "control_after": control_after,
                 "clip_metrics_before": clip_before,
@@ -635,6 +748,8 @@ async def run(args):
             report["passed"] = (
                 bool(proof.get("ok"))
                 and bool(history_proof.get("ok"))
+                and audits["audit_evidence_complete"]
+                and after["complete"]
                 and not driver.background_errors
                 and len(resource_samples) > 0
                 and not resource_faults
@@ -766,18 +881,20 @@ async def run(args):
             report["correlated_timing"] = {k: v for k, v in correlated.items() if k != "samples"}
             from scripts.capacity.db_timing import summarize as summarize_db_timing
 
-            report["downstream_timing"] = await asyncio.to_thread(
+            report["downstream_timing"] = await capture_audit(
                 summarize_db_timing, ROOT / "runtime.json"
             )
             downstream = report["downstream_timing"]
             report["downstream_latency_passed"] = (
-                downstream["projection"]["count"] > 0
+                downstream["complete"]
+                and downstream["projection"]["count"] > 0
                 and downstream["history"]["count"] > 0
                 and not downstream["missing_history_sources"]
                 and not downstream["invalid_negative_intervals"]
                 and downstream["projection"]["p95_ms"] <= 1000
                 and downstream["history"]["p95_ms"] <= 1000
             )
+            report["passed"] = report["passed"] and downstream["complete"]
             from scripts.capacity.resource_limits import check_resources
 
             report["resource_limits"] = check_resources(
@@ -800,10 +917,8 @@ async def run(args):
                 },
             )
             report["passed"] = report["passed"] and report["sustained_trends"]["ok"]
-            from scripts.capacity.audit import audit_run_inventory
             from scripts.capacity.measure import distribution
 
-            report["run_inventory"] = await asyncio.to_thread(audit_run_inventory, driver.calls)
             queue_samples = [
                 e["jobAgeMs"] / 1000
                 for role in pids
@@ -882,8 +997,11 @@ async def run(args):
             for task in tasks:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
-        (path / "expected.json").write_text(json.dumps(m.expected, indent=2))
-        (path / "schedule.json").write_text(json.dumps(m.schedule))
+        if driver is not None:
+            persist_observations(path, m, driver)
+        else:
+            (path / "expected.json").write_text(json.dumps(m.expected, indent=2))
+            (path / "schedule.json").write_text(json.dumps(m.schedule))
         stop.set()
         await sampler
         m.close()
