@@ -1435,51 +1435,81 @@ class InMemoryChapterRunRepository:
                 job, event_type, {"attempt": claim_attempt, **dict(payload)}
             )
 
-    def recover_expired_generation_leases(self) -> int:
-        return self._recover_expired_generation_leases()
+    def recover_expired_generation_leases(self, *, batch: int = 100) -> int:
+        return self._recover_expired_generation_leases(batch=batch)
 
-    def recover_expired_inline_generation_leases(self, run_id: str) -> int:
-        return self._recover_expired_generation_leases(run_id=run_id)
+    def recover_expired_inline_generation_leases(
+        self,
+        run_id: str | None = None,
+        *,
+        batch: int = 100,
+    ) -> int:
+        return self._recover_expired_generation_leases(
+            run_id=run_id,
+            inline_only=True,
+            batch=batch,
+        )
 
-    def _recover_expired_generation_leases(self, *, run_id: str | None = None) -> int:
+    def _recover_expired_generation_leases(
+        self,
+        *,
+        run_id: str | None = None,
+        inline_only: bool = False,
+        batch: int = 100,
+    ) -> int:
+        if isinstance(batch, bool) or not isinstance(batch, int):
+            raise ValueError("generation recovery batch must be an integer")
+        if batch <= 0:
+            return 0
+        active = {
+            GenerationStatus.GENERATING_TEXT,
+            GenerationStatus.TEXT_COMMITTED,
+            GenerationStatus.PREPARING_TURN_OUTPUT,
+        }
         with self._lock:
             now = self._clock()
-            recovered = 0
-            for job in self._generation_jobs.values():
-                if run_id is not None and (
-                    job.run_id != run_id or job.execution_mode is not GenerationExecutionMode.INLINE
-                ):
-                    continue
-                if (
-                    job.status
-                    in {
-                        GenerationStatus.GENERATING_TEXT,
-                        GenerationStatus.TEXT_COMMITTED,
-                        GenerationStatus.PREPARING_TURN_OUTPUT,
-                    }
+            candidates = sorted(
+                (
+                    job
+                    for job in self._generation_jobs.values()
+                    if (run_id is None or job.run_id == run_id)
+                    and (not inline_only or job.execution_mode is GenerationExecutionMode.INLINE)
+                    and job.status in active
                     and job.lease_expires_at is not None
                     and job.lease_expires_at <= now
+                ),
+                key=lambda job: (job.lease_expires_at, job.job_id),
+            )[:batch]
+            claims = tuple((job.job_id, job.attempts) for job in candidates)
+        recovered = 0
+        for job_id, attempt in claims:
+            # Match the PostgreSQL adapter's one-job transaction boundary. A new
+            # attempt/renewal between candidate scan and lock must remain untouched.
+            with self._lock:
+                job = self._require_generation_job(job_id)
+                if (
+                    job.attempts != attempt
+                    or job.status not in active
+                    or job.lease_expires_at is None
+                    or job.lease_expires_at > self._clock()
                 ):
-                    job.status = GenerationStatus.FAILED
-                    job.lease_expires_at = None
-                    job.last_error_code = (
-                        "INLINE_LEASE_EXPIRED"
-                        if job.execution_mode is GenerationExecutionMode.INLINE
-                        else "GENERATION_LEASE_EXPIRED"
-                    )
-                    job.last_error_retryable = True
-                    event = self._append_generation_event(
-                        job,
-                        "failed",
-                        {
-                            "errorCode": job.last_error_code,
-                            "retryable": True,
-                            "attempt": job.attempts,
-                        },
-                    )
-                    self._generation_terminal_events[job.job_id] = event
-                    recovered += 1
-            return recovered
+                    continue
+                job.status = GenerationStatus.FAILED
+                job.lease_expires_at = None
+                job.last_error_code = (
+                    "INLINE_LEASE_EXPIRED"
+                    if job.execution_mode is GenerationExecutionMode.INLINE
+                    else "GENERATION_LEASE_EXPIRED"
+                )
+                job.last_error_retryable = True
+                event = self._append_generation_event(
+                    job,
+                    "failed",
+                    {"errorCode": job.last_error_code, "retryable": True, "attempt": attempt},
+                )
+                self._generation_terminal_events[job.job_id] = event
+                recovered += 1
+        return recovered
 
     def generation_events_after(
         self, run_id: str, *, after_event_id: int

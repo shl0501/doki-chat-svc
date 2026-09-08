@@ -7,8 +7,9 @@ in-memory adapter(`adapters/storage/in_memory.py`)와 **의미가 같아야 한�
 
 설계 규칙:
 
-* **메서드당 `engine.begin()` 정확히 하나.** 원자 단위가 곧 트랜잭션이고, 중간에 던지는
-  예외는 전부 롤백으로 끝난다("거부된 run은 아무것도 남기지 않는다"가 이렇게 지켜진다).
+* **One transaction per atomic mutation.** Fleet lease recovery reads a bounded
+  candidate batch, then commits each attempt separately. A failure rolls back
+  that attempt's state, admission credit transition, and terminal event together.
 * **CAS는 UPDATE의 rowcount로 판정한다.** run 상태 전이는 `chapter_runs.state_version`,
   projector 경로는 `chapter_run_aggregate.assessed_through_turn`이 잠금 컬럼이다. 두 축을
   나눈 이유는 워커(assessment)와 턴 경로가 서로를 막지 않게 하기 위해서다.
@@ -1839,65 +1840,122 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
                 conn, row, event_type, {"attempt": claim_attempt, **dict(payload)}
             )
 
-    def recover_expired_generation_leases(self) -> int:
-        return self._recover_expired_generation_leases()
+    def recover_expired_generation_leases(self, *, batch: int = 100) -> int:
+        return self._recover_expired_generation_leases(batch=batch)
 
-    def recover_expired_inline_generation_leases(self, run_id: str) -> int:
-        return self._recover_expired_generation_leases(run_id=run_id)
-
-    def _recover_expired_generation_leases(self, *, run_id: str | None = None) -> int:
-        scope = (
-            (
-                schema.generation_jobs.c.run_id == run_id,
-                schema.generation_jobs.c.execution_mode == GenerationExecutionMode.INLINE.value,
-            )
-            if run_id is not None else ()
+    def recover_expired_inline_generation_leases(
+        self,
+        run_id: str | None = None,
+        *,
+        batch: int = 100,
+    ) -> int:
+        return self._recover_expired_generation_leases(
+            run_id=run_id,
+            inline_only=True,
+            batch=batch,
         )
+
+    def _recover_expired_generation_leases(
+        self,
+        *,
+        run_id: str | None = None,
+        inline_only: bool = False,
+        batch: int = 100,
+    ) -> int:
+        if isinstance(batch, bool) or not isinstance(batch, int):
+            raise ValueError("generation recovery batch must be an integer")
+        if batch <= 0:
+            return 0
+        jobs = schema.generation_jobs
+        scope = []
+        if run_id is not None:
+            scope.append(jobs.c.run_id == run_id)
+        if inline_only:
+            scope.append(jobs.c.execution_mode == GenerationExecutionMode.INLINE.value)
+        # Scan a bounded, unlocked candidate set, then finish each current attempt
+        # in its own transaction. Never retain a fleet's job/run/policy locks.
+        with self._engine.connect() as conn:
+            candidates = conn.execute(
+                sa.select(jobs.c.job_id, jobs.c.attempts)
+                .where(
+                    *scope,
+                    *self._expired_generation_conditions(candidate_scan=True),
+                )
+                .order_by(jobs.c.lease_expires_at, jobs.c.job_id)
+                .limit(batch)
+            ).all()
+        return sum(
+            self._expire_generation_candidate(row.job_id, row.attempts) for row in candidates
+        )
+
+    @staticmethod
+    def _expired_generation_conditions(*, candidate_scan: bool = False):
+        jobs = schema.generation_jobs
+        # A stable scan cutoff permits a lease-index range condition. The locked
+        # current-attempt check still uses the wall clock after any intervening wait.
+        cutoff = sa.func.statement_timestamp() if candidate_scan else sa.func.clock_timestamp()
+        return (
+            jobs.c.status.in_(
+                [
+                    GenerationStatus.GENERATING_TEXT.value,
+                    GenerationStatus.TEXT_COMMITTED.value,
+                    GenerationStatus.PREPARING_TURN_OUTPUT.value,
+                ]
+            ),
+            jobs.c.lease_expires_at.is_not(None),
+            jobs.c.lease_expires_at <= cutoff,
+        )
+
+    def _expire_generation_candidate(self, job_id: str, claim_attempt: int) -> bool:
+        jobs = schema.generation_jobs
         with self._engine.begin() as conn:
-            rows = (
+            row = (
                 conn.execute(
-                    sa.select(schema.generation_jobs)
+                    sa.select(jobs)
                     .where(
-                        *scope,
-                        schema.generation_jobs.c.status.in_(
-                            [
-                                GenerationStatus.GENERATING_TEXT.value,
-                                GenerationStatus.TEXT_COMMITTED.value,
-                                GenerationStatus.PREPARING_TURN_OUTPUT.value,
-                            ]
-                        ),
-                        schema.generation_jobs.c.lease_expires_at.is_not(None),
-                        schema.generation_jobs.c.lease_expires_at <= sa.func.now(),
+                        jobs.c.job_id == job_id,
+                        jobs.c.attempts == claim_attempt,
+                        *self._expired_generation_conditions(),
                     )
                     .with_for_update(skip_locked=True)
                 )
                 .mappings()
-                .all()
+                .one_or_none()
             )
-            for row in rows:
-                code = (
-                    "INLINE_LEASE_EXPIRED"
-                    if row["execution_mode"] == GenerationExecutionMode.INLINE.value
-                    else "GENERATION_LEASE_EXPIRED"
+            if row is None:
+                return False
+            code = (
+                "INLINE_LEASE_EXPIRED"
+                if row["execution_mode"] == GenerationExecutionMode.INLINE.value
+                else "GENERATION_LEASE_EXPIRED"
+            )
+            changed = conn.execute(
+                sa.update(jobs)
+                .where(
+                    jobs.c.job_id == job_id,
+                    jobs.c.attempts == claim_attempt,
+                    *self._expired_generation_conditions(),
                 )
-                conn.execute(
-                    sa.update(schema.generation_jobs)
-                    .where(schema.generation_jobs.c.job_id == row["job_id"])
-                    .values(
-                        status=GenerationStatus.FAILED.value,
-                        lease_expires_at=None,
-                        last_error_code=code,
-                        last_error_retryable=True,
-                        updated_at=sa.func.now(),
-                    )
+                .values(
+                    status=GenerationStatus.FAILED.value,
+                    lease_expires_at=None,
+                    last_error_code=code,
+                    last_error_retryable=True,
+                    updated_at=sa.func.clock_timestamp(),
                 )
-                self._insert_generation_event(
-                    conn,
-                    row,
-                    "failed",
-                    {"errorCode": code, "retryable": True, "attempt": int(row["attempts"])},
-                )
-            return len(rows)
+            )
+            if not changed.rowcount:
+                return False
+            # Admission's update trigger releases only this attempt's RESERVED
+            # credit in this same failure transaction. It takes run -> policy;
+            # there is no next run/job lock before commit. ASSESSMENT/raw survives.
+            self._insert_generation_event(
+                conn,
+                row,
+                "failed",
+                {"errorCode": code, "retryable": True, "attempt": claim_attempt},
+            )
+            return True
 
     def generation_events_after(
         self, run_id: str, *, after_event_id: int

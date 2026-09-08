@@ -103,3 +103,30 @@ backlog statistics. Their existing records remain available for inspection.
 Already-running inference may commit raw results, while the projector retires
 abandoned work without applying relationship evidence. FREE_CHAT still has no
 assessment job or recovery path.
+
+## Expired inline acceptance
+
+The active assessment worker also reconciles expired inline generation leases.
+This covers an HTTP request cancelled while shielded database acceptance is still
+running, or an API process that exits after acceptance without returning a session.
+Cleanup does not depend on the client making another request.
+
+Each assessment poll schedules at most one reconciliation task on the existing
+control executor, even when inference slots are full or no assessment is queued.
+It scans at most `RQC_ASSESSMENT_BATCH_SIZE` candidates per pass and handles only
+`inline` jobs in `GENERATING_TEXT`, `TEXT_COMMITTED`, or `PREPARING_TURN_OUTPUT`
+whose non-null lease has expired according to database time. It does not perform
+generation or start a generation worker. Existing per-run recovery calls remain
+supported; repository callers can pass `batch` to bound recovery (default 100).
+
+The candidate scan holds no row locks. Each candidate then has a separate
+transaction with `FOR UPDATE SKIP LOCKED`, rechecking its current attempt and
+expiry before recording `FAILED`, `INLINE_LEASE_EXPIRED`, and the failed event.
+A renewed lease, completed job, or newer attempt is left alone. The admission
+failure trigger releases an applicable `RESERVED` credit in that same transaction;
+an event-write failure rolls back the failure and credit transition together.
+The transaction never moves on to another run while holding the policy lock.
+Committed dialogue, transferred assessment work, and saved raw results remain
+intact. Successful cleanup emits `generation.lease_recovered` with
+`executionMode=inline` and a bounded count. A temporary database error leaves work
+for a later poll.

@@ -162,6 +162,7 @@ class AssessmentWorker:
             backlog=self._log_backlog,
             stats_interval=STATS_LOG_INTERVAL_SECONDS,
             project=self._project_batch,
+            reconcile=self._reconcile_inline_attempts,
         )
 
     def run_once(self) -> int:
@@ -377,6 +378,25 @@ class AssessmentWorker:
                     "retrying result storage for %s turn %d with the same validated result",
                     job.run_id, job.turn_no,
                 )
+
+    def _reconcile_inline_attempts(self) -> int:
+        """Reclaim expired accepted inline work without running generation."""
+        try:
+            recovered = self._repository.recover_expired_inline_generation_leases(
+                batch=self._config.batch_size,
+            )
+        except Exception:
+            LOGGER.exception("inline generation lease reconciliation failed; retained for retry")
+            return 0
+        if recovered:
+            emit_operational_event(
+                LOGGER,
+                "generation.lease_recovered",
+                role="generation",
+                executionMode="inline",
+                count=recovered,
+            )
+        return recovered
 
     def _project_batch(self) -> int:
         """A bounded durable sweep, called only by the separate projection executor."""

@@ -523,9 +523,15 @@ class ChapterRunRepository(Protocol):
         message: str,
         claim_attempt: int,
     ) -> TurnOutputEvent: ...
-    def recover_expired_generation_leases(self) -> int: ...
-    def recover_expired_inline_generation_leases(self, run_id: str) -> int:
-        """Fail only this run's expired inline attempts, preserving committed turns."""
+    def recover_expired_generation_leases(self, *, batch: int = 100) -> int: ...
+    def recover_expired_inline_generation_leases(
+        self, run_id: str | None = None, *, batch: int = 100,
+    ) -> int:
+        """Fail a bounded batch of expired inline attempts in separate transactions.
+
+        Omit run_id for fleet reconciliation; retain it for existing per-run callers.
+        Committed turns and assessment data are always preserved.
+        """
         ...
     def append_generation_event(
         self,
