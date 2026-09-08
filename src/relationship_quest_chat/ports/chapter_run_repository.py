@@ -22,6 +22,7 @@ from relationship_quest_chat.domain.chapter.models import ChapterStatus
 from relationship_quest_chat.domain.chapter.snapshot import ChapterSnapshot
 from relationship_quest_chat.domain.content.aggregates import AggregateVersionRef, RunContentBundle
 from relationship_quest_chat.domain.turn_output import (
+    GenerationAttemptDisposition,
     GenerationAttemptStart,
     GenerationExecutionMode,
     GenerationJob,
@@ -31,6 +32,26 @@ from relationship_quest_chat.domain.turn_output import (
     TextSegment,
     TurnOutputEvent,
 )
+
+
+@dataclass(slots=True)
+class GenerationAdmissionReceipt:
+    """Process-local evidence captured before the adapter commits admission.
+
+    An accepted event ID distinguishes this transaction from another process's
+    same-key attempt, even if commit succeeds but its acknowledgement is lost.
+    Adapters must capture every newly started attempt before leaving the transaction.
+    """
+
+    started: GenerationAttemptStart | None = None
+
+    def capture(self, started: GenerationAttemptStart) -> GenerationAttemptStart:
+        if (
+            started.disposition is GenerationAttemptDisposition.STARTED
+            and started.accepted is not None
+        ):
+            self.started = started
+        return started
 
 
 @dataclass(frozen=True, slots=True)
@@ -472,6 +493,10 @@ class ChapterRunRepository(Protocol):
         *,
         user_id: str | None = None,
     ) -> GenerationResultSnapshot | None: ...
+    def confirm_generation_admission(self, receipt: GenerationAdmissionReceipt) -> bool:
+        """Wait for the admission transaction, then confirm its exact accepted event."""
+        ...
+
     def start_generation_attempt(
         self,
         run_id: str,
@@ -481,6 +506,7 @@ class ChapterRunRepository(Protocol):
         execution_mode: GenerationExecutionMode,
         tts_client_id: str | None,
         lease_seconds: float,
+        receipt: GenerationAdmissionReceipt | None = None,
     ) -> GenerationAttemptStart: ...
     def commit_generation_text(
         self,
@@ -508,6 +534,7 @@ class ChapterRunRepository(Protocol):
         execution_mode: GenerationExecutionMode,
         tts_client_id: str | None,
         lease_seconds: float,
+        receipt: GenerationAdmissionReceipt | None = None,
     ) -> GenerationAttemptStart: ...
     def commit_opening_text(
         self,

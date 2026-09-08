@@ -69,6 +69,7 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     ChapterRepositoryError,
     ConcurrentRunUpdate,
     ConflictingAssessment,
+    GenerationAdmissionReceipt,
     GenerationInProgress,
     IdempotencyKeyReused,
     NewRun,
@@ -730,6 +731,19 @@ class InMemoryChapterRunRepository:
                 terminal = None
             return GenerationResultSnapshot(self._generation_job(job), terminal)
 
+    def confirm_generation_admission(self, receipt: GenerationAdmissionReceipt) -> bool:
+        with self._lock:
+            started = receipt.started
+            if started is None or started.accepted is None:
+                return False
+            return any(
+                event.event_id == started.accepted.event_id
+                and event.job_id == started.job.job_id
+                and event.event_type == "accepted"
+                and event.payload.get("attempt") == started.job.attempts
+                for event in self._generation_events
+            )
+
     def start_generation_attempt(
         self,
         run_id: str,
@@ -739,7 +753,9 @@ class InMemoryChapterRunRepository:
         execution_mode: GenerationExecutionMode,
         tts_client_id: str | None,
         lease_seconds: float,
+        receipt: GenerationAdmissionReceipt | None = None,
     ) -> GenerationAttemptStart:
+        receipt = receipt or GenerationAdmissionReceipt()
         with self._lock:
             run = self._require_run(run_id)
             key = (run_id, client_message_id)
@@ -749,18 +765,22 @@ class InMemoryChapterRunRepository:
                 if not generation_user_text_equal(job.user_text, user_text):
                     raise IdempotencyKeyReused("client message id was reused")
                 if job.status is GenerationStatus.READY:
-                    return GenerationAttemptStart(
-                        self._generation_job(job),
-                        GenerationAttemptDisposition.READY_REPLAY,
-                        terminal=self._generation_terminal_events[job.job_id],
+                    return receipt.capture(
+                        GenerationAttemptStart(
+                            self._generation_job(job),
+                            GenerationAttemptDisposition.READY_REPLAY,
+                            terminal=self._generation_terminal_events[job.job_id],
+                        )
                     )
                 if job.status is not GenerationStatus.FAILED:
                     raise GenerationInProgress(f"generation already active for run: {run_id}")
                 if not job.last_error_retryable:
-                    return GenerationAttemptStart(
-                        self._generation_job(job),
-                        GenerationAttemptDisposition.FAILED_REPLAY,
-                        terminal=self._generation_terminal_events[job.job_id],
+                    return receipt.capture(
+                        GenerationAttemptStart(
+                            self._generation_job(job),
+                            GenerationAttemptDisposition.FAILED_REPLAY,
+                            terminal=self._generation_terminal_events[job.job_id],
+                        )
                     )
                 if run.status != ChapterStatus.ACTIVE.value:
                     raise TurnSuperseded("generation run is no longer active")
@@ -791,10 +811,12 @@ class InMemoryChapterRunRepository:
                         "executionMode": execution_mode.value,
                     },
                 )
-                return GenerationAttemptStart(
-                    self._generation_job(job),
-                    GenerationAttemptDisposition.STARTED,
-                    accepted=accepted,
+                return receipt.capture(
+                    GenerationAttemptStart(
+                        self._generation_job(job),
+                        GenerationAttemptDisposition.STARTED,
+                        accepted=accepted,
+                    )
                 )
             if run.status != ChapterStatus.ACTIVE.value:
                 raise TurnSuperseded("generation run is no longer active")
@@ -837,10 +859,12 @@ class InMemoryChapterRunRepository:
                     "executionMode": execution_mode.value,
                 },
             )
-            return GenerationAttemptStart(
-                self._generation_job(job),
-                GenerationAttemptDisposition.STARTED,
-                accepted=accepted,
+            return receipt.capture(
+                GenerationAttemptStart(
+                    self._generation_job(job),
+                    GenerationAttemptDisposition.STARTED,
+                    accepted=accepted,
+                )
             )
 
     def opening_generation_job(self, run_id: str) -> GenerationJob | None:
@@ -871,7 +895,9 @@ class InMemoryChapterRunRepository:
         execution_mode: GenerationExecutionMode,
         tts_client_id: str | None,
         lease_seconds: float,
+        receipt: GenerationAdmissionReceipt | None = None,
     ) -> GenerationAttemptStart:
+        receipt = receipt or GenerationAdmissionReceipt()
         with self._lock:
             run = self._require_run(run_id)
             key = (run_id, client_message_id)
@@ -884,15 +910,19 @@ class InMemoryChapterRunRepository:
             pinned = run.run_fields.get("opening_dialogue")
             if pinned:
                 if opening is not None:
-                    return self._replay_opening_job(
-                        opening, execution_mode, tts_client_id, lease_seconds, retry=False
+                    return receipt.capture(
+                        self._replay_opening_job(
+                            opening, execution_mode, tts_client_id, lease_seconds, retry=False
+                        )
                     )
-                return self._synthesize_pinned_opening(
-                    run_id,
-                    client_message_id,
-                    execution_mode=execution_mode,
-                    tts_client_id=tts_client_id,
-                    opening_text=str(pinned),
+                return receipt.capture(
+                    self._synthesize_pinned_opening(
+                        run_id,
+                        client_message_id,
+                        execution_mode=execution_mode,
+                        tts_client_id=tts_client_id,
+                        opening_text=str(pinned),
+                    )
                 )
             status = str(run.run_fields["status"])
             current_turn = int(run.run_fields["current_turn_no"])
@@ -909,23 +939,25 @@ class InMemoryChapterRunRepository:
                         for job in self._generation_jobs.values()
                     )
                 ):
-                    raise GenerationInProgress(
-                        f"generation already active for run: {run_id}"
+                    raise GenerationInProgress(f"generation already active for run: {run_id}")
+                return receipt.capture(
+                    self._replay_opening_job(
+                        opening, execution_mode, tts_client_id, lease_seconds, retry=True
                     )
-                return self._replay_opening_job(
-                    opening, execution_mode, tts_client_id, lease_seconds, retry=True
                 )
             if any(
                 job.run_id == run_id and job.status in _ACTIVE_GENERATION_STATUSES
                 for job in self._generation_jobs.values()
             ):
                 raise GenerationInProgress(f"generation already active for run: {run_id}")
-            return self._insert_opening_job(
-                run_id,
-                client_message_id,
-                execution_mode=execution_mode,
-                tts_client_id=tts_client_id,
-                lease_seconds=lease_seconds,
+            return receipt.capture(
+                self._insert_opening_job(
+                    run_id,
+                    client_message_id,
+                    execution_mode=execution_mode,
+                    tts_client_id=tts_client_id,
+                    lease_seconds=lease_seconds,
+                )
             )
 
     def commit_opening_text(

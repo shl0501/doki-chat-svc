@@ -75,6 +75,7 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     ChapterRepositoryError,
     ConcurrentRunUpdate,
     ConflictingAssessment,
+    GenerationAdmissionReceipt,
     GenerationInProgress,
     IdempotencyKeyReused,
     NewRun,
@@ -868,6 +869,34 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
                 None if event is None else self._turn_output_event(event),
             )
 
+    def confirm_generation_admission(self, receipt: GenerationAdmissionReceipt) -> bool:
+        started = receipt.started
+        if started is None or started.accepted is None:
+            return False
+        accepted = started.accepted
+        with self._engine.begin() as conn:
+            conn.execute(sa.text("SET LOCAL lock_timeout = '5000ms'"))
+            # Admission owns this run row until COMMIT/ROLLBACK is resolved.
+            # A plain event SELECT could see absence while an uncertain COMMIT
+            # is still in flight. Wait on the run without taking a job lock.
+            conn.execute(
+                sa.select(schema.chapter_runs.c.id)
+                .where(schema.chapter_runs.c.id == started.job.run_id)
+                .with_for_update()
+            ).one_or_none()
+            events = schema.generation_events
+            return (
+                conn.execute(
+                    sa.select(events.c.event_id).where(
+                        events.c.event_id == accepted.event_id,
+                        events.c.job_id == started.job.job_id,
+                        events.c.event_type == "accepted",
+                        events.c.payload["attempt"].as_integer() == started.job.attempts,
+                    )
+                ).scalar_one_or_none()
+                is not None
+            )
+
     @admission.map_admission_error
     def start_generation_attempt(
         self,
@@ -878,7 +907,9 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
         execution_mode: GenerationExecutionMode,
         tts_client_id: str | None,
         lease_seconds: float,
+        receipt: GenerationAdmissionReceipt | None = None,
     ) -> GenerationAttemptStart:
+        receipt = receipt or GenerationAdmissionReceipt()
         jobs = schema.generation_jobs
         with self._engine.begin() as conn:
             existing = (
@@ -942,28 +973,38 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
                         )
                         status = GenerationStatus.FAILED
                 if status is GenerationStatus.READY:
-                    return GenerationAttemptStart(
-                        self._generation_job_from_row(existing),
-                        GenerationAttemptDisposition.READY_REPLAY,
-                        terminal=self._terminal_generation_event(
-                            conn, existing["job_id"], "output_ready"
-                        ),
+                    return receipt.capture(
+                        GenerationAttemptStart(
+                            self._generation_job_from_row(existing),
+                            GenerationAttemptDisposition.READY_REPLAY,
+                            terminal=self._terminal_generation_event(
+                                conn, existing["job_id"], "output_ready"
+                            ),
+                        )
                     )
                 if status is not GenerationStatus.FAILED:
                     raise GenerationInProgress(f"generation already active for run: {run_id}")
                 if existing["last_error_retryable"] is not True:
-                    return GenerationAttemptStart(
-                        self._generation_job_from_row(existing),
-                        GenerationAttemptDisposition.FAILED_REPLAY,
-                        terminal=self._terminal_generation_event(
-                            conn, existing["job_id"], "failed"
-                        ),
+                    return receipt.capture(
+                        GenerationAttemptStart(
+                            self._generation_job_from_row(existing),
+                            GenerationAttemptDisposition.FAILED_REPLAY,
+                            terminal=self._terminal_generation_event(
+                                conn, existing["job_id"], "failed"
+                            ),
+                        )
                     )
-                run = conn.execute(
-                    sa.select(schema.chapter_runs.c.current_turn_no, schema.chapter_runs.c.status)
-                    .where(schema.chapter_runs.c.id == run_id)
-                    .with_for_update()
-                ).mappings().one()
+                run = (
+                    conn.execute(
+                        sa.select(
+                            schema.chapter_runs.c.current_turn_no, schema.chapter_runs.c.status
+                        )
+                        .where(schema.chapter_runs.c.id == run_id)
+                        .with_for_update()
+                    )
+                    .mappings()
+                    .one()
+                )
                 if run["status"] != ChapterStatus.ACTIVE.value:
                     raise TurnSuperseded("generation run is no longer active")
                 self._require_assessment_capacity(conn, run_id)
@@ -1008,16 +1049,22 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
                         "executionMode": execution_mode.value,
                     },
                 )
-                return GenerationAttemptStart(
-                    self._generation_job_from_row(row),
-                    GenerationAttemptDisposition.STARTED,
-                    accepted=accepted,
+                return receipt.capture(
+                    GenerationAttemptStart(
+                        self._generation_job_from_row(row),
+                        GenerationAttemptDisposition.STARTED,
+                        accepted=accepted,
+                    )
                 )
-            run = conn.execute(
-                sa.select(schema.chapter_runs.c.current_turn_no, schema.chapter_runs.c.status)
-                .where(schema.chapter_runs.c.id == run_id)
-                .with_for_update()
-            ).mappings().one_or_none()
+            run = (
+                conn.execute(
+                    sa.select(schema.chapter_runs.c.current_turn_no, schema.chapter_runs.c.status)
+                    .where(schema.chapter_runs.c.id == run_id)
+                    .with_for_update()
+                )
+                .mappings()
+                .one_or_none()
+            )
             if run is None:
                 raise UnknownRun(f"unknown run: {run_id}")
             if run["status"] != ChapterStatus.ACTIVE.value:
@@ -1025,10 +1072,12 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
             # Do not wait on a conflicting existing job after acquiring run/policy:
             # that job's owner may itself be waiting for this run lock.
             active = conn.execute(
-                sa.select(jobs.c.job_id).where(
+                sa.select(jobs.c.job_id)
+                .where(
                     jobs.c.run_id == run_id,
                     jobs.c.status.in_([status.value for status in _ACTIVE_GENERATION_STATUSES]),
-                ).limit(1)
+                )
+                .limit(1)
             ).first()
             if active is not None:
                 raise GenerationInProgress(f"generation already active for run: {run_id}")
@@ -1087,10 +1136,12 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
                     "executionMode": execution_mode.value,
                 },
             )
-            return GenerationAttemptStart(
-                self._generation_job_from_row(row),
-                GenerationAttemptDisposition.STARTED,
-                accepted=accepted,
+            return receipt.capture(
+                GenerationAttemptStart(
+                    self._generation_job_from_row(row),
+                    GenerationAttemptDisposition.STARTED,
+                    accepted=accepted,
+                )
             )
 
     def opening_generation_job(self, run_id: str) -> GenerationJob | None:
@@ -1121,7 +1172,9 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
         execution_mode: GenerationExecutionMode,
         tts_client_id: str | None,
         lease_seconds: float,
+        receipt: GenerationAdmissionReceipt | None = None,
     ) -> GenerationAttemptStart:
+        receipt = receipt or GenerationAdmissionReceipt()
         jobs = schema.generation_jobs
         with self._engine.begin() as conn:
             run_row = (
@@ -1151,21 +1204,25 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
             pinned = run_row["opening_dialogue"]
             if pinned:
                 if opening is not None:
-                    return self._replay_opening_row(
-                        conn,
-                        opening,
-                        execution_mode,
-                        tts_client_id,
-                        lease_seconds,
-                        retry=False,
+                    return receipt.capture(
+                        self._replay_opening_row(
+                            conn,
+                            opening,
+                            execution_mode,
+                            tts_client_id,
+                            lease_seconds,
+                            retry=False,
+                        )
                     )
-                return self._synthesize_pinned_opening(
-                    conn,
-                    run_id,
-                    client_message_id,
-                    execution_mode=execution_mode,
-                    tts_client_id=tts_client_id,
-                    opening_text=str(pinned),
+                return receipt.capture(
+                    self._synthesize_pinned_opening(
+                        conn,
+                        run_id,
+                        client_message_id,
+                        execution_mode=execution_mode,
+                        tts_client_id=tts_client_id,
+                        opening_text=str(pinned),
+                    )
                 )
             if (
                 str(run_row["status"]) != ChapterStatus.ACTIVE.value
@@ -1187,16 +1244,16 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
                         )
                     ).scalar_one_or_none()
                     if active is not None:
-                        raise GenerationInProgress(
-                            f"generation already active for run: {run_id}"
-                        )
-                return self._replay_opening_row(
-                    conn,
-                    opening,
-                    execution_mode,
-                    tts_client_id,
-                    lease_seconds,
-                    retry=True,
+                        raise GenerationInProgress(f"generation already active for run: {run_id}")
+                return receipt.capture(
+                    self._replay_opening_row(
+                        conn,
+                        opening,
+                        execution_mode,
+                        tts_client_id,
+                        lease_seconds,
+                        retry=True,
+                    )
                 )
             active = conn.execute(
                 sa.select(jobs.c.job_id).where(
@@ -1206,13 +1263,15 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
             ).scalar_one_or_none()
             if active is not None:
                 raise GenerationInProgress(f"generation already active for run: {run_id}")
-            return self._insert_opening_job(
-                conn,
-                run_id,
-                client_message_id,
-                execution_mode=execution_mode,
-                tts_client_id=tts_client_id,
-                lease_seconds=lease_seconds,
+            return receipt.capture(
+                self._insert_opening_job(
+                    conn,
+                    run_id,
+                    client_message_id,
+                    execution_mode=execution_mode,
+                    tts_client_id=tts_client_id,
+                    lease_seconds=lease_seconds,
+                )
             )
 
     def commit_opening_text(

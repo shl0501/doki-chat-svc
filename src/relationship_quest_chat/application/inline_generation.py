@@ -54,6 +54,7 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     MAX_PENDING_ASSESSMENTS,
     AssessmentBacklog,
     ChapterRunRepository,
+    GenerationAdmissionReceipt,
     GenerationInProgress,
     IdempotencyKeyReused,
     OpeningWindowClosed,
@@ -218,13 +219,31 @@ class InlineGenerationService:
             raise GenerationInProgress(f"generation owner still active for run: {run_id}")
         self._live_runs.add(run_id)
 
+        receipt = GenerationAdmissionReceipt()
+
         async def admission():
             try:
-                started = await self._calls.run(operation, run_id, *args, **kwargs)
+                started = await self._calls.run(operation, run_id, *args, receipt=receipt, **kwargs)
             except BaseException:
+                if receipt.started is None:
+                    # The adapter never reached its before-commit STARTED receipt.
+                    await lease.release()
+                    self._live_runs.discard(run_id)
+                else:
+                    cleanup = asyncio.create_task(self._recover_admission_receipt(receipt, lease))
+                    self._cleanup_tasks.add(cleanup)
+                    cleanup.add_done_callback(self._cleanup_tasks.discard)
+                    await wait_for_cleanup(cleanup)
+                raise
+            if (
+                started.disposition is GenerationAttemptDisposition.STARTED
+                and started.accepted is None
+            ):
+                # An opening replay may report an active job but did not create
+                # this process's attempt. Never start a second provider for it.
                 await lease.release()
                 self._live_runs.discard(run_id)
-                raise
+                raise GenerationInProgress(f"generation already active for run: {run_id}")
             if started.disposition is not GenerationAttemptDisposition.STARTED:
                 await lease.release()
                 self._live_runs.discard(run_id)
@@ -260,6 +279,34 @@ class InlineGenerationService:
             cleanup.add_done_callback(self._cleanup_tasks.discard)
             await wait_for_cleanup(cleanup)
             raise
+
+    async def _recover_admission_receipt(self, receipt, lease):
+        started = receipt.started
+        accepted = started.accepted
+        while True:
+            try:
+                confirmed = await self._calls.run(
+                    self._repository.confirm_generation_admission, receipt
+                )
+                break
+            except Exception:
+                emit_operational_event(
+                    LOGGER,
+                    "generation.cleanup_incomplete",
+                    executionMode="inline",
+                    runId=started.job.run_id,
+                    jobId=started.job.job_id,
+                    attempt=started.job.attempts,
+                )
+                await asyncio.sleep(1.0)
+        if not confirmed:
+            # The captured transaction rolled back. Do not touch a later winner.
+            await lease.release()
+            self._live_runs.discard(started.job.run_id)
+            return
+        session = InlineGenerationSession(self, started.job, lease, accepted, None)
+        self._sessions.add(session)
+        await session.aclose()
 
     async def open_opening(
         self,
