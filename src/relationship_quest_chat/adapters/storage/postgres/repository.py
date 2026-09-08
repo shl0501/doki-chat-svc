@@ -741,21 +741,31 @@ class PostgresChapterRunRepository:
         return self._generation_job_from_row(row) if row is not None else None
 
     def generation_result_for_message(
-        self, run_id: str, client_message_id: str
+        self,
+        run_id: str,
+        client_message_id: str,
+        *,
+        user_id: str | None = None,
     ) -> GenerationResultSnapshot | None:
         """Read a message job and its current-attempt terminal under one job-row lock."""
 
         jobs = schema.generation_jobs
         events = schema.generation_events
+        runs = schema.chapter_runs
         with self._engine.begin() as conn:
+            job_query = (
+                sa.select(jobs)
+                .select_from(jobs.join(runs, runs.c.id == jobs.c.run_id))
+                .where(
+                    jobs.c.run_id == run_id,
+                    jobs.c.client_message_id == client_message_id,
+                )
+            )
+            if user_id is not None:
+                job_query = job_query.where(runs.c.user_id == user_id)
             row = (
                 conn.execute(
-                    sa.select(jobs)
-                    .where(
-                        jobs.c.run_id == run_id,
-                        jobs.c.client_message_id == client_message_id,
-                    )
-                    .with_for_update(read=True)
+                    job_query.with_for_update(read=True, of=jobs)
                 )
                 .mappings()
                 .one_or_none()

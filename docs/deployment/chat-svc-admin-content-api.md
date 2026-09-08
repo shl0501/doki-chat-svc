@@ -12,7 +12,7 @@ deployment에는 Admin API, grant job, publisher job, Admin/content writer crede
 | `CONTENT_ENVIRONMENT` | promotion path와 일치하는 canonical environment |
 | `API_SVC_BASE_URL` | platform authoritative ledger/Admin API origin |
 | `API_SVC_ADMIN_TOKEN` | platform Admin service credential |
-| `EXPECTED_ALEMBIC_REVISION` | `0009_assessment_projection` |
+| `EXPECTED_ALEMBIC_REVISION` | `0010_generation_terminal_index` |
 | `RQC_ADMIN_BOOTSTRAP_OWNER_ID` | principal table이 비었을 때만 사용하는 최초 OWNER |
 | `JWT_SECRET` | trusted internal bearer shared secret |
 | `DEBUG` | production에서는 반드시 `false` |
@@ -25,8 +25,8 @@ migration credential을 주지 않는다. 두 application DSN은 같은 host/por
 username을 가져야 한다.
 
 최종 schema owner head는 platform api-svc의 `058_file_store_service_prefix`와 chat-svc의
-`0009_assessment_projection`이다. backoffice가 사용하는 authoring workspace tables는 앞선
-authoring migration에서 추가됐으며 C2 head가 만든 것이 아니다. backoffice는 chat schema
+`0010_generation_terminal_index`다. backoffice가 사용하는 authoring workspace tables는 앞선
+authoring migration에서 추가됐으며 C2 `0009_assessment_projection`이 만든 것이 아니다. backoffice는 chat schema
 consumer/writer이지 새 migration owner가 아니다. 운영자는 각 live schema head와 authoring
 schema의 미배포 전제를 rollout 직전에 확인한다. local PostgreSQL gate는 live schema를
 인증하지 않으며, 선행 platform
@@ -81,7 +81,7 @@ revoke/deactivate는 거부된다.
 
 ## Cutover
 
-순서는 platform `058_file_store_service_prefix`와 chat `0009_assessment_projection` migration/schema
+순서는 platform `058_file_store_service_prefix`와 chat `0010_generation_terminal_index` migration/schema
 fence → importer dry-run/apply → disposable
 PostgreSQL four-scenario rehearsal → old writer quiesce/mutation block → backoffice writer secrets →
 smoke → old surface/secret 제거다. importer는 Content를 read-only 검증하고 Admin만 쓴다.
@@ -116,4 +116,4 @@ repository fixture publish/verify 뒤 readiness를 확인한다. 운영 RDS URL/
 사용하지 않는다.
 
 dated release evidence는 당시의 schema/result를 보존하는 retired history다. 현재 runbook과
-README/CLAUDE/Markdown/HTML mirrors는 `0009_assessment_projection`과 현재 네 runtime roles를 따른다.
+README/CLAUDE/Markdown/HTML mirrors는 `0010_generation_terminal_index`와 현재 네 runtime roles를 따른다.

@@ -463,7 +463,7 @@ def test_real_admin_grant_is_repeatable_and_covers_existing_and_future_objects(
                 connection.execute(sa.text("SELECT version_num FROM public.alembic_version"))
                 .scalars()
                 .one()
-                == "0009_assessment_projection"
+                == "0010_generation_terminal_index"
             )
             identifier = connection.execute(
                 sa.text(

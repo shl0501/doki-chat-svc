@@ -20,8 +20,8 @@ authoring, validation, evidence, review, promotion과 platform sync는 backoffic
 - 최초 OWNER bootstrap 뒤에는 DB role assignment를 사용하고 bootstrap setting을 제거한다.
 
 현재 chat database contract는 baseline `0001_initial_schema`, head
-`0009_assessment_projection`이다. authoring workspace tables는 앞선 authoring migration에서
-추가됐으며 C2 head가 만든 것이 아니다. backoffice를 시작하기 전에 exact schema fence와
+`0010_generation_terminal_index`다. authoring workspace tables는 앞선 authoring migration에서
+추가됐으며 C2 `0009_assessment_projection`이 만든 것이 아니다. backoffice를 시작하기 전에 exact schema fence와
 `content.character_versions`, `content.chapter_versions`,
 `content.generation_profile_versions`, `content.release_characters`,
 `content.release_chapters`, `content.content_release_head`,
@@ -37,7 +37,7 @@ authoring, validation, evidence, review, promotion과 platform sync는 backoffic
 backoffice `chat-svc`에서:
 
 최초 실행은 다음 순서를 지킨다. 먼저 migration owner로 migration과 role grant를 적용하고
-`0009_assessment_projection` fence를 확인한다. 이어 migration owner의 read-only query로
+`0010_generation_terminal_index` fence를 확인한다. 이어 migration owner의 read-only query로
 `admin.principals`가 비었는지 확인한다. `principal table이 비어 있을 때만` 아래 bootstrap export를
 사용하고 factory를 시작한다. ACTIVE OWNER/binding/audit를 확인한 뒤
 `unset RQC_ADMIN_BOOTSTRAP_OWNER_ID`하고 재시작한다. OWNER는 AUTHOR 등을 포함하지 않으므로 각

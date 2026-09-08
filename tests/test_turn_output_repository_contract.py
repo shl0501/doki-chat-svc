@@ -229,6 +229,27 @@ def test_same_active_client_message_id_is_retryable_conflict(repository) -> None
         repository.enqueue_generation("run_1", "m_1", "hello")
 
 
+def test_generation_result_is_scoped_to_the_run_owner(repository) -> None:
+    """Catch a thin result lookup exposing a job when its owner predicate is omitted."""
+
+    _created(repository, "run_1", user_id="owner-a")
+    _start_inline(repository, "run_1", "m_1")
+
+    owned = repository.generation_result_for_message(
+        "run_1", "m_1", user_id="owner-a"
+    )
+
+    assert owned is not None
+    assert owned.job.client_message_id == "m_1"
+    assert (
+        repository.generation_result_for_message(
+            "run_1", "m_1", user_id="owner-b"
+        )
+        is None
+    )
+    assert repository.generation_result_for_message("run_1", "m_1") == owned
+
+
 def test_enqueue_stores_the_voice_channel_id_and_claim_returns_it(repository) -> None:
     """Catch a worker (separate process) that cannot see which channel to speak on."""
     _created(repository, "run_1")

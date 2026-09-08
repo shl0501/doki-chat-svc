@@ -651,9 +651,16 @@ class InMemoryChapterRunRepository:
             )
 
     def generation_result_for_message(
-        self, run_id: str, client_message_id: str
+        self,
+        run_id: str,
+        client_message_id: str,
+        *,
+        user_id: str | None = None,
     ) -> GenerationResultSnapshot | None:
         with self._lock:
+            run = self._runs.get(run_id)
+            if run is None or (user_id is not None and run.user_id != user_id):
+                return None
             existing_id = self._generation_by_client_message.get((run_id, client_message_id))
             if existing_id is None:
                 return None

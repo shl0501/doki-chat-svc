@@ -1951,22 +1951,26 @@ def test_current_head_docs_allow_only_semantically_historical_migration_referenc
     migration_revision = re.compile(
         r"(?<!ADR-)\b(?:000[2-9]|001[0-9]|0020)(?:_[a-z0-9_]+)?\b"
     )
-    predecessor_revision = "0008_run_voice_id"
+    voice_id_revision = "0008_run_voice_id"
+    assessment_projection_revision = "0009_assessment_projection"
 
-    def is_voice_id_predecessor_reference(
+    def is_historical_predecessor_reference(
         path: Path, revision: str, context: str
     ) -> bool:
-        if revision != predecessor_revision:
+        if revision not in {voice_id_revision, assessment_projection_revision}:
             return False
 
         claims_predecessor_is_head = re.search(
             rf"head(?:는|가)?\s*(?:is\s+|[=:]\s*)?"
-            rf"(?:`|<code>)?{re.escape(predecessor_revision)}\b",
+            rf"(?:`|<code>)?{re.escape(revision)}\b",
             context,
             flags=re.IGNORECASE,
         )
         if claims_predecessor_is_head:
             return False
+
+        if revision == assessment_projection_revision:
+            return "C2" in context or "migrations/versions/0009_assessment_projection.py" in context
 
         is_claude_migration_history = (
             path.name == "CLAUDE.md"
@@ -1975,18 +1979,19 @@ def test_current_head_docs_allow_only_semantically_historical_migration_referenc
             and "voice_id" in context
         )
         is_current_baseline_predecessor = (
-            CURRENT_MIGRATION_HEAD in context and "baseline" in context
+            (CURRENT_MIGRATION_HEAD in context or assessment_projection_revision in context)
+            and "baseline" in context
         )
         return is_claude_migration_history or is_current_baseline_predecessor
 
-    assert is_voice_id_predecessor_reference(
+    assert is_historical_predecessor_reference(
         REPO / "README.md",
-        predecessor_revision,
+        voice_id_revision,
         "현재 baseline `0008_run_voice_id`에서 `0009_assessment_projection`을 적용한다.",
     )
-    assert not is_voice_id_predecessor_reference(
+    assert not is_historical_predecessor_reference(
         REPO / "README.md",
-        predecessor_revision,
+        voice_id_revision,
         "현재 head는 `0008_run_voice_id`이다.",
     )
     offenders: dict[str, list[str]] = {}
@@ -2028,7 +2033,7 @@ def test_current_head_docs_allow_only_semantically_historical_migration_referenc
                 and "prompt_frame" in context
                 and "migration 0012 테스트" in context
             )
-            is_voice_id_predecessor = is_voice_id_predecessor_reference(
+            is_historical_predecessor = is_historical_predecessor_reference(
                 path, revision, context
             )
             if not (
@@ -2037,7 +2042,7 @@ def test_current_head_docs_allow_only_semantically_historical_migration_referenc
                 or is_historical_claude_playthrough_drop
                 or is_historical_schema_playthrough_drop
                 or is_historical_claude_prompt_frame_test
-                or is_voice_id_predecessor
+                or is_historical_predecessor
             ):
                 offenders.setdefault(str(path.relative_to(REPO)), []).append(revision)
 

@@ -329,7 +329,11 @@ class ChapterRunRepository(Protocol):
         self, run_id: str, client_message_id: str
     ) -> GenerationJob | None: ...
     def generation_result_for_message(
-        self, run_id: str, client_message_id: str
+        self,
+        run_id: str,
+        client_message_id: str,
+        *,
+        user_id: str | None = None,
     ) -> GenerationResultSnapshot | None: ...
     def start_generation_attempt(
         self,

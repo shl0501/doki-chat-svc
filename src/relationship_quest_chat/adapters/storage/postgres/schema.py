@@ -530,6 +530,12 @@ generation_events = sa.Table(
     sa.Column("payload", JSONB, nullable=False),
     _created_at(),
     sa.Index("idx_generation_events_replay", "run_id", "event_id"),
+    sa.Index(
+        "idx_generation_events_terminal",
+        "job_id",
+        sa.text("event_id DESC"),
+        postgresql_where=sa.text("event_type IN ('output_ready', 'failed')"),
+    ),
 )
 
 # Retired terminal-delivery outbox retained for historical migration compatibility.
