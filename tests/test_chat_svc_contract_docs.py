@@ -1602,7 +1602,8 @@ def test_restore_smoke_exercises_aggregate_catalog_and_snapshots(tmp_path: Path)
         "        raise SystemExit(81)\n"
         "    if \"SELECT 'alembic='\" in sql:\n"
         f"        output = ('alembic={current_head}\\nrelease=release-fixture\\n'"
-        "                  'playthroughs=1\\nruns=1\\nopen_run_snapshots=1\\n')\n"
+        "                  'playthroughs=1\\nruns=1\\nsession_aliases=1\\n'"
+        "                  'open_run_snapshots=1\\n')\n"
         "        if 'open_runs_without_snapshot=' in sql:\n"
         "            output += 'open_runs_without_snapshot=0\\n'\n"
         "        print(output + 'turns=0\\njobs=0\\nsettlements=0')\n"
@@ -1625,6 +1626,8 @@ def test_restore_smoke_exercises_aggregate_catalog_and_snapshots(tmp_path: Path)
         "       '\"11111111-1111-4111-8111-111111111111\"}],\"nextCursor\":null}')\n"
         "elif '/v1/characters/' in url:\n"
         " print('{\"chapters\":[{\"chapterUid\":\"22222222-2222-4222-8222-222222222222\"}]}')\n"
+        "elif url.endswith('/session'):\n"
+        " print('{\"runId\":\"run-fixture\"}')\n"
         "else: print('{}')\n",
         encoding="utf-8",
     )
@@ -1959,6 +1962,12 @@ def test_current_head_docs_allow_only_semantically_historical_migration_referenc
     ) -> bool:
         if revision == "0010_generation_terminal_index":
             return "partial index" in context and "기존 행을 바꾸지 않고" in context
+        if revision == "0012_assessment_recovery":
+            return (
+                ("assessment_recovery_audit" in context or "original input fingerprints" in context)
+                and ("adds durable retry epochs" in context or "retry epoch" in context)
+                and not re.search(r"head(?:는|가)?\s*(?:`|<code>)?0012", context)
+            )
         if revision not in {voice_id_revision, assessment_projection_revision}:
             return False
 

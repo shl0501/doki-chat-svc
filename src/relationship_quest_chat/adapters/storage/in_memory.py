@@ -329,6 +329,7 @@ class InMemoryChapterRunRepository:
         self._content_source = content_source
         self._lock = RLock()
         self._runs: dict[str, _StoredRun] = {}
+        self._session_run_aliases: dict[str, str] = {}
         self._jobs: dict[tuple[str, int], _Job] = {}
         self._job_seq = 0
         self._assessment_recoveries: dict[str, AssessmentRecoveryAudit] = {}
@@ -360,7 +361,8 @@ class InMemoryChapterRunRepository:
         planner: SessionPlanner,
     ) -> PersistedRun:
         with self._lock:
-            existing = self._runs.get(run_id)
+            actual_run_id = self._session_run_aliases.get(run_id, run_id)
+            existing = self._runs.get(actual_run_id)
             if existing is not None:
                 if existing.user_id != user_id:
                     raise UnknownRun(f"unknown run: {run_id}")
@@ -368,9 +370,18 @@ class InMemoryChapterRunRepository:
                     raise IdempotencyKeyReused(
                         "Idempotency-Key was used for another chapter session"
                     )
-                return self._persisted(run_id, existing)
+                return self._persisted(actual_run_id, existing)
             plan = planner(self.list_runs(user_id=user_id, character_uid=character_uid))
             if isinstance(plan, PersistedRun):
+                if plan.user_id != user_id:
+                    raise UnknownRun(f"unknown run: {plan.run_id}")
+                if plan.character_uid != character_uid or plan.chapter_uid != chapter_uid:
+                    raise IdempotencyKeyReused(
+                        "Idempotency-Key was used for another chapter session"
+                    )
+                # The returned finite run may predate this request key. Bind the
+                # response before releasing the owner lock, including after close.
+                self._session_run_aliases[run_id] = plan.run_id
                 return plan
             previous_runs = {
                 previous.run_id: deepcopy(self._runs[previous.run_id])
@@ -921,6 +932,8 @@ class InMemoryChapterRunRepository:
                             opening, execution_mode, tts_client_id, lease_seconds, retry=False
                         )
                     )
+                if str(run.run_fields["status"]) != ChapterStatus.ACTIVE.value:
+                    raise OpeningWindowClosed(f"opening window closed for run: {run_id}")
                 return receipt.capture(
                     self._synthesize_pinned_opening(
                         run_id,

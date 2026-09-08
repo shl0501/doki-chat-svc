@@ -95,6 +95,20 @@ chapter_runs = sa.Table(
     ),
 )
 
+session_run_aliases = sa.Table(
+    "session_run_aliases",
+    metadata,
+    sa.Column("requested_run_id", sa.Text, primary_key=True),
+    sa.Column(
+        "run_id",
+        sa.Text,
+        sa.ForeignKey("runtime.chapter_runs.id", ondelete="RESTRICT"),
+        nullable=False,
+    ),
+    _created_at(),
+    sa.Index("idx_session_run_aliases_run", "run_id"),
+)
+
 run_content_snapshots = sa.Table(
     "run_content_snapshots",
     metadata,

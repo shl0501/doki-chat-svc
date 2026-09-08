@@ -379,12 +379,41 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
                         "Idempotency-Key was used for another chapter session"
                     )
                 return self._persisted(conn, existing)
+            aliased_run_id = conn.execute(
+                sa.select(schema.session_run_aliases.c.run_id).where(
+                    schema.session_run_aliases.c.requested_run_id == run_id
+                )
+            ).scalar_one_or_none()
+            if aliased_run_id is not None:
+                try:
+                    existing = self._header(conn, aliased_run_id, user_id=user_id)
+                except UnknownRun:
+                    # A guessed alias must not reveal another owner's target ID.
+                    raise UnknownRun(f"unknown run: {run_id}") from None
+                if existing.character_uid != character_uid or existing.chapter_uid != chapter_uid:
+                    raise IdempotencyKeyReused(
+                        "Idempotency-Key was used for another chapter session"
+                    )
+                return self._persisted(conn, existing)
             headers = conn.execute(
                 self._header_query().where(*owner).order_by(runs.c.started_at, runs.c.id)
             ).all()
             owner_runs = tuple(self._persisted(conn, header) for header in headers)
             plan = planner(owner_runs)
             if isinstance(plan, PersistedRun):
+                if plan.user_id != user_id:
+                    raise UnknownRun(f"unknown run: {plan.run_id}")
+                if plan.character_uid != character_uid or plan.chapter_uid != chapter_uid:
+                    raise IdempotencyKeyReused(
+                        "Idempotency-Key was used for another chapter session"
+                    )
+                # A successful resume owns this key even if no new run was made.
+                # Commit the alias with the decision while all owner runs are locked.
+                conn.execute(
+                    schema.session_run_aliases.insert().values(
+                        requested_run_id=run_id, run_id=plan.run_id
+                    )
+                )
                 return plan
             for previous, completed in plan.completions:
                 self._cas(
@@ -1225,6 +1254,8 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
                             retry=False,
                         )
                     )
+                if str(run_row["status"]) != ChapterStatus.ACTIVE.value:
+                    raise OpeningWindowClosed(f"opening window closed for run: {run_id}")
                 return receipt.capture(
                     self._synthesize_pinned_opening(
                         conn,

@@ -94,13 +94,23 @@ RQC_RESTORE_CHAPTER="$(
   python3 -c 'import json,sys; print(json.load(sys.stdin)["chapters"][0]["chapterUid"])' \
     <<<"$RQC_RESTORE_DETAIL"
 )"
-curl --fail --silent \
-  "${RQC_RESTORE_HEADERS[@]}" \
-  -H 'Content-Type: application/json' \
-  -H 'Idempotency-Key: restore-smoke-session-1' \
-  --data '{}' \
-  "$RQC_RESTORE_BASE_URL/v1/me/characters/$RQC_RESTORE_CHARACTER/chapters/$RQC_RESTORE_CHAPTER/session" \
-  >/dev/null
+RQC_RESTORE_RUN_ID=""
+for session_key in restore-smoke-session-1 restore-smoke-session-2; do
+  RQC_RESTORE_SESSION="$(curl --fail --silent \
+    "${RQC_RESTORE_HEADERS[@]}" \
+    -H 'Content-Type: application/json' \
+    -H "Idempotency-Key: $session_key" \
+    --data '{}' \
+    "$RQC_RESTORE_BASE_URL/v1/me/characters/$RQC_RESTORE_CHARACTER/chapters/$RQC_RESTORE_CHAPTER/session")"
+  RQC_RESTORE_SESSION_RUN_ID="$(
+    python3 -c 'import json,sys; print(json.load(sys.stdin)["runId"])' <<<"$RQC_RESTORE_SESSION"
+  )"
+  if [[ -n "$RQC_RESTORE_RUN_ID" && "$RQC_RESTORE_SESSION_RUN_ID" != "$RQC_RESTORE_RUN_ID" ]]; then
+    echo "second session key did not resume the smoke test's run" >&2
+    exit 1
+  fi
+  RQC_RESTORE_RUN_ID="$RQC_RESTORE_SESSION_RUN_ID"
+done
 
 RQC_RESTORE_BACKUP="$RQC_RESTORE_TEMP/chat.dump"
 "${RQC_RESTORE_COMPOSE[@]}" exec -T postgres \
@@ -118,6 +128,7 @@ snapshot() {
 SELECT 'alembic=' || version_num FROM alembic_version;
 SELECT 'release=' || release_id FROM content.content_release_head WHERE singleton = 1;
 SELECT 'runs=' || count(*) FROM runtime.chapter_runs;
+SELECT 'session_aliases=' || count(*) FROM runtime.session_run_aliases;
 SELECT 'open_run_snapshots=' || count(*)
 FROM runtime.run_content_snapshots s
 JOIN runtime.chapter_runs r ON r.id = s.run_id
@@ -151,6 +162,17 @@ ORDER BY s.run_id;
 SQL
 }
 
+alias_fingerprint() {
+  local database="$1"
+  "${RQC_RESTORE_COMPOSE[@]}" exec -T postgres \
+    psql -v ON_ERROR_STOP=1 -U rqc -d "$database" -At <<'SQL' \
+    | python3 -c 'import hashlib, sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())'
+SELECT json_build_array(requested_run_id, run_id, created_at AT TIME ZONE 'UTC')::text
+FROM runtime.session_run_aliases
+ORDER BY requested_run_id;
+SQL
+}
+
 RQC_RESTORE_SOURCE_SNAPSHOT="$(snapshot rqc)"
 RQC_RESTORE_TARGET_SNAPSHOT="$(snapshot rqc_restore)"
 if [[ "$RQC_RESTORE_SOURCE_SNAPSHOT" != "$RQC_RESTORE_TARGET_SNAPSHOT" ]]; then
@@ -167,7 +189,7 @@ RQC_RESTORE_TARGET_ALEMBIC_HEAD="$(
 )"
 if [[ -z "$RQC_RESTORE_EXPECTED_ALEMBIC_HEAD" \
   || "$RQC_RESTORE_EXPECTED_ALEMBIC_HEAD" == *$'\n'* \
-  || "$RQC_RESTORE_EXPECTED_ALEMBIC_HEAD" != "0012_assessment_recovery" \
+  || "$RQC_RESTORE_EXPECTED_ALEMBIC_HEAD" != "0013_session_aliases" \
   || "$RQC_RESTORE_TARGET_ALEMBIC_HEAD" != "$RQC_RESTORE_EXPECTED_ALEMBIC_HEAD" ]]; then
   echo "restored DB is not at the image Alembic head" >&2
   exit 1
@@ -192,6 +214,12 @@ RQC_RESTORE_OPEN_RUNS_WITHOUT_SNAPSHOT="$(
 )"
 if [[ "$RQC_RESTORE_OPEN_RUNS_WITHOUT_SNAPSHOT" != "0" ]]; then
   echo "restored DB has an open run without a content snapshot: $RQC_RESTORE_OPEN_RUNS_WITHOUT_SNAPSHOT" >&2
+  exit 1
+fi
+
+RQC_RESTORE_SESSION_ALIASES="$(sed -n 's/^session_aliases=//p' <<<"$RQC_RESTORE_TARGET_SNAPSHOT")"
+if [[ ! "$RQC_RESTORE_SESSION_ALIASES" =~ ^[1-9][0-9]*$ ]]; then
+  echo "restored DB has no durable session alias for the smoke test's resumed run" >&2
   exit 1
 fi
 
@@ -228,7 +256,16 @@ if [[ "$RQC_RESTORE_SOURCE_SNAPSHOT_FINGERPRINT" != "$RQC_RESTORE_TARGET_SNAPSHO
   exit 1
 fi
 
+RQC_RESTORE_SOURCE_ALIAS_FINGERPRINT="$(alias_fingerprint rqc)"
+RQC_RESTORE_TARGET_ALIAS_FINGERPRINT="$(alias_fingerprint rqc_restore)"
+if [[ "$RQC_RESTORE_SOURCE_ALIAS_FINGERPRINT" != "$RQC_RESTORE_TARGET_ALIAS_FINGERPRINT" ]]; then
+  echo "restored DB session-alias fingerprint does not match source" >&2
+  exit 1
+fi
+
 echo "chat DB restore smoke passed"
 printf '%s\n' "$RQC_RESTORE_TARGET_SNAPSHOT"
 printf 'source_snapshot_fingerprint=%s\n' "$RQC_RESTORE_SOURCE_SNAPSHOT_FINGERPRINT"
 printf 'restore_snapshot_fingerprint=%s\n' "$RQC_RESTORE_TARGET_SNAPSHOT_FINGERPRINT"
+printf 'source_alias_fingerprint=%s\n' "$RQC_RESTORE_SOURCE_ALIAS_FINGERPRINT"
+printf 'restore_alias_fingerprint=%s\n' "$RQC_RESTORE_TARGET_ALIAS_FINGERPRINT"

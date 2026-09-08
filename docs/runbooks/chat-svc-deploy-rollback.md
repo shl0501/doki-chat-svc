@@ -6,8 +6,8 @@ Priority: **P0 release blocker**. 이 절차와 DB 복구 절차를 검증하지
 migrate)은 항상 같은 image digest를 쓴다. Admin authoring은
 backoffice의 별도 deployment와 credential boundary다.
 
-이 통합의 최종 owner head는 platform api-svc `058_file_store_service_prefix`와 chat-svc
-`0012_assessment_recovery`다. authoring workspace tables는 앞선 authoring migration에서
+이번 통합 후보의 schema owner head는 platform api-svc `064_call_session_intent`와 chat-svc
+`0013_session_aliases`다. authoring workspace tables는 앞선 authoring migration에서
 추가됐으며 C2 `0009_assessment_projection`이 만든 것이 아니다. backoffice는 chat schema consumer/writer이지 migration
 owner가 아니다. 배포 직전에 각 live schema head와 authoring schema의 미배포 전제를 확인하고,
 다르면 중단한다.
@@ -16,11 +16,26 @@ additive in-place upgrade이며 기존 authoring/runtime 데이터를 보존한�
 `voice_set`을 `voice_id`로 한 번에 바꾸므로 migrate와 serve 사이에 옛 태스크가 일시적으로
 5xx를 반환할 수 있다. 이 허용은 production 이전 dev 전환에만 적용한다. reset 절은 baseline
 이전 legacy migration DB 또는 명시된 canary 절차에만 적용한다.
-`0012_assessment_recovery`도 기존 행을 바꾸지 않는 additive migration이다. terminal
+`0010_generation_terminal_index`는 기존 행을 바꾸지 않고 partial index를 추가한다. terminal
 status(`output_ready`, `failed`)에 한정한 `(job_id, event_id DESC)` index를 만들며 payload cast는
 없다. 일반 transactional `CREATE INDEX`이므로 적용 중 generation-event write를 잠시 막을 수
 있다. 큰 테이블은 이 시간을 포함한 maintenance window를 잡는다. application rollback은 이
 additive index를 그대로 둔다.
+
+현재 head인 `0013_session_aliases`는 `runtime.session_run_aliases`를 추가한다. 새 session key로
+기존 finite run을 재개할 때 요청 ID와 반환한 run ID를 같은 transaction에 저장하므로, 그 run이
+닫힌 뒤에도 같은 key는 원래 run을 반환한다. 기존 runtime 테이블 DML grant와 migration owner의
+default privilege가 이 테이블에도 적용된다. 새 privilege 정책은 필요하지 않으며, 실제 PostgreSQL
+role gate에서 runtime의 SELECT/INSERT 성공과 content/Admin의 SELECT/INSERT 거부를 확인한다.
+과거 resume key는 DB에 기록되지 않았으므로 현재 active run이나 시각으로 alias를 추측해 backfill하지
+않는다. 과거 요청의 반환 run이 불명확하면 해당 요청을 격리하고 확정된 기록으로 복구 범위를 정한다.
+creator key는 기존 `chapter_runs.id`로 직접 복구할 수 있다.
+
+alias를 쓰기 시작한 뒤에는 alias를 보존하는 image로 forward recovery한다. alias table을
+downgrade로 지우거나 alias를 모르는 image로 요청을 재생하지 않는다. 이 문서의
+Legacy rollback compatibility 절은 과거 전환 기록이며 현재 head의 실행
+절차가 아니다. 현재 배포와 복구에서는 퇴역한 생성·전달 워커를 다시 시작하지 않는다.
+
 local gate는 live schema를 인증하지 않는다. 선행 platform `057_drop_stage_opening_columns`
 downgrade는 retired opening column을
 다시 만들지만 삭제된 값은 복구하지 못한다.
@@ -89,7 +104,7 @@ downgrade는 retired opening column을
    `RQC_INLINE_GENERATION_MAX_IN_FLIGHT`, `RQC_INLINE_GENERATION_MAX_WAITERS`,
    `RQC_INLINE_DB_MAX_CONCURRENCY`, `draftStreaming.listenerReady`,
    `draftStreaming.notificationQueueUsage`를 기록한다.
-   이 릴리스의 baseline은 `0001_initial_schema`, 목표 head는 `0012_assessment_recovery`다.
+   이 릴리스의 baseline은 `0001_initial_schema`, 목표 head는 `0013_session_aliases`다.
 
 ## Legacy turn-result delivery worker decommission
 
@@ -139,7 +154,7 @@ credential, Admin route 또는 production publisher job을 다시 추가하지 �
 
 ## Aggregate baseline canary 리셋
 
-현재 direct cutover는 squashed baseline `0001_initial_schema`와 그 위 head `0012_assessment_recovery`만
+현재 direct cutover는 squashed baseline `0001_initial_schema`와 그 위 head `0013_session_aliases`만
 지원한다. legacy migration DB를
 번호별로 이어 올리지 않는다. 승인된 canary에 한해 배포 **앞에** 한 번 리셋하고, 이미 현재
 baseline과 Aggregate invariants를 만족하는 DB면 이 절은 건너뛴다.
@@ -153,7 +168,7 @@ baseline과 Aggregate invariants를 만족하는 DB면 이 절은 건너뛴다.
    canary DB에 배포 image와 **다른** 스키마 head나 다른 콘텐츠가 들어간다. 배포 기록의 image
    digest에 대응하는 git SHA를 확인하고 그 SHA를 체크아웃한다. 같은 SHA의 `data/` content
    tree를 그대로 쓰고(로컬 수정 없음, `git status` 클린), 목표 head가
-   `0012_assessment_recovery`(baseline `0001_initial_schema`)인지 확인한다. 불일치하면 리셋하지 않는다.
+   `0013_session_aliases`(baseline `0001_initial_schema`)인지 확인한다. 불일치하면 리셋하지 않는다.
 3. 일곱 변수를 준다 — `RQC_DEPLOY_ENV=canary`(정확히 이 값),
    `RQC_CANARY_ADMIN_DATABASE_URL`(같은 서버의 별도 유지보수 DB),
    `RQC_DATABASE_URL`(runtime 역할), `RQC_MIGRATION_DATABASE_URL`(migration 역할),
@@ -174,7 +189,7 @@ baseline과 Aggregate invariants를 만족하는 DB면 이 절은 건너뛴다.
 
    drop → create → `alembic upgrade head` → **권한 부트스트랩** →
    repository-only fixture seed → `python -m scripts.db_ops.content_release verify` 순으로
-   돌고, Alembic head가 `0012_assessment_recovery`(baseline `0001_initial_schema`)인지 검증한다. publisher/compiler가 immutable
+   돌고, Alembic head가 `0013_session_aliases`(baseline `0001_initial_schema`)인지 검증한다. publisher/compiler가 immutable
    `character_versions`·`chapter_versions`·`generation_profile_versions`를 만들고, 현재 release의
    `release_characters`·`release_chapters` membership이 비어 있지 않으며
    `content_release_head`가 그 release를 가리켜야 한다. 모든 open run은 완전한
@@ -358,13 +373,14 @@ rollback은 아래 safety-capable digest, worker zero, generation fence, traffic
 
 ## 순서 (일반 추가 배포)
 
-chat-svc를 먼저 배포하고 api-server를 나중에 배포한다. api-server가 먼저 올라가면 아직
-옛 finalize 구현을 부르게 되고, 그 구현은 종단 대사를 생성한다. rollback은 역순이다 —
-api-server를 먼저 되돌리고 그 다음 chat-svc다. 이 순서 자체는 DB migration을 요구하지
-않는다.
+새 call/session admission을 멈추고 기존 inline generation owner와 불확실한 요청을 drain한 뒤
+chat-svc를 먼저 배포하고 api-server를 나중에 배포한다. 이 릴리스는 `0013_session_aliases`
+migration이 필요하며, 같은 요청을 구/신 session 구현에서 겹쳐 처리하지 않는다. 응답이 유실된
+요청은 저장된 key와 body 그대로 alias를 지원하는 Chat에 재시도한다. 복구도 alias와 durable
+call-session intent를 이해하는 호환 image로 진행하며, 단순히 배포 순서를 거꾸로 실행하지 않는다.
 
 1. singleton `chat-migrate` job으로 `alembic upgrade head`를 실행해
-   `0012_assessment_recovery`를 먼저 적용한다.
+   `0013_session_aliases`를 먼저 적용한다.
 2. backoffice release runbook에서 schema fence, old writer quiescence, writer-secret cutover와
    promotion/reconcile 상태를 별도로 확인한다. chat deployment에는 Admin/content credential이나
    mutation job을 넣지 않는다.
@@ -420,6 +436,12 @@ api-server를 먼저 되돌리고 그 다음 chat-svc다. 이 순서 자체는 D
    별도 migration 계획으로 drop한다.
 
 ## 애플리케이션 rollback
+
+현재 `0013_session_aliases` 릴리스에서는 새 admission을 차단하고 inline owner와 DB 결과가
+확정될 때까지 기다린다. alias와 call-session intent를 보존하는 호환 image로만 교체한 뒤,
+동일 session key의 원래 run 반환과 `/ready`를 확인하고 traffic을 재개한다. 구/신 assessment
+worker는 drain/zero 확인 없이 겹쳐 실행하지 않는다. 아래 legacy worker 절차를 현재 fleet에
+적용하거나 retired generation/terminal delivery worker를 복구 수단으로 시작하지 않는다.
 
 C2 적용 뒤 `runtime.assessment_results`에 아직 canonical 반영되지 않은 행이 있으면 구형
 inference-only assessment worker만으로 되돌리지 않는다. assessed cursor 기준 backlog를 읽는
@@ -483,7 +505,7 @@ immutable Character/Chapter/Generation Profile version을 membership으로 묶�
 기존 run은 `runtime.run_content_snapshots`를 계속 쓴다. stale-head conflict나 ambiguous `PENDING` 재시도 절차는
 [private Admin content API guide](../deployment/chat-svc-admin-content-api.md)를 따른다.
 
-현재 schema 복구는 baseline `0001_initial_schema`/head `0012_assessment_recovery`와 호환되는 recovery
+현재 schema 복구는 baseline `0001_initial_schema`/head `0013_session_aliases`와 호환되는 recovery
 point만 대상으로 한다. legacy
 번호별 migration backup을 current image에 붙이거나 revision row를 바꾸지 않는다. migration
 downgrade는 이 경로에서도 rollback 수단이 아니다.

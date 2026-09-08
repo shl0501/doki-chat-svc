@@ -82,7 +82,7 @@ Backoffice `eval-svc/`로 이동했다. chat-svc의 환경·CI·image는 `relati
     차 있는데 워커·재기동의 `lineage_archives_for` 는 빈 튜플을 보게 되어
     `no-carryover-evaluation-v1` 로 조용히 강등된다(2026-08-17 실증). 그 어긋남을
     2026-09-06 에 없앴다. 영속 스키마는 baseline `0001_initial_schema` + head
-    `0012_assessment_recovery`이고, `RQC_DATABASE_URL`이 있는 production API·worker는 항상
+    `0013_session_aliases`이고, `RQC_DATABASE_URL`이 있는 production API·worker는 항상
     DB를 쓴다(§8 P3, §9-16).
 14. 플랫폼 안전 정책은 chat-svc 안에 있다 — `application/safety.py`의 `SafetyPolicy`
     (`ALLOW`/`BLOCK`/`OBSERVE`, `SAFE_BOUNDARY_RESPONSE`)가 일반 턴·오프닝·finalize 출력에 걸리고
@@ -519,7 +519,7 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
   - UID projection, 세 불변 Aggregate version, release membership/head와
     `runtime.run_content_snapshots`를 만드는 단일 baseline
 - `migrations/versions/0002_free_chat.py`
-  - 당시 통화(FREE_CHAT) 지원 head 마이그레이션. 현재 head는 `0012_assessment_recovery`다.
+  - 당시 통화(FREE_CHAT) 지원 head 마이그레이션. 현재 head는 `0013_session_aliases`다.
     `content.chapter_versions.turn_limit`을
     nullable로 풀고 `runtime.chapter_runs.background`(배경 pin) 컬럼을 추가하며, playthrough
     FK를 `fk_chapter_runs_playthrough`(playthrough_id만 참조하는 평범한 FK)로 바꿔 게이트
@@ -546,9 +546,17 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
     `runtime.assessment_projection_jobs`를 추가한다. raw assessment 결과와 inference DONE,
     projection 요청을 함께 확정하고, 독립 projector가 turn 순서대로 canonical
     `turn_assessments`와 aggregate cursor를 전진시키는 C2 migration이다
-- `migrations/versions/0012_assessment_recovery.py`
-  - terminal generation event 조회를 위한 `(job_id, event_id DESC)` partial index다.
+- `migrations/versions/0010_generation_terminal_index.py`
+  - 기존 행을 바꾸지 않고 terminal generation event 조회용 partial index를 추가한다.
+    index key는 `(job_id, event_id DESC)`다.
     `output_ready`와 `failed`만 포함하며 payload cast나 기존 행 변경은 없다
+- `migrations/versions/0012_assessment_recovery.py`
+  - `assessment_recovery_audit`와 retry epoch, 원본 입력 fingerprint, 실패 분류를 추가한다.
+    기존 raw 결과와 projection 순서를 보존한다.
+- `migrations/versions/0013_session_aliases.py`
+  - finite run을 재개한 새 session key와 반환 run의 연결을 `runtime.session_run_aliases`에
+    저장한다. 같은 key는 run 종료 뒤에도 원래 run을 반환한다. 과거에 저장하지 않은 resume
+    key를 추측해 backfill하지 않으며, 복구 시 alias를 보존하는 image와 recovery point를 쓴다.
 - `src/relationship_quest_chat/adapters/http/service.py`의 `list_characters()`,
   `src/relationship_quest_chat/adapters/http/app.py`의 `GET /v1/characters`,
   `apps/poc-web/src/api/catalog.ts`
@@ -998,7 +1006,7 @@ legacy-r4 해시·PromptIR golden·Langfuse mirror byte 테스트 전부 불변 
 15. evaluator를 **같은 이름으로 다시 만들면 돌아가던 rule이 새 버전으로 자동 이동한다.** 옛
     버전에 rule을 pin할 수 없으므로 A/B는 이름을 나눠서(`-v1`/`-v2`) 한다.
 16. **runtime 릴리스는 migrate → serve, 콘텐츠 릴리스는 backoffice review → promotion이다.** `alembic upgrade head`로
-    `0001_initial_schema` baseline과 그 위 head `0012_assessment_recovery`를 적용하고 Aggregate release를 확인한 뒤 API와 worker를
+    `0001_initial_schema` baseline과 그 위 head `0013_session_aliases`를 적용하고 Aggregate release를 확인한 뒤 API와 worker를
     시작한다. 현재 baseline의 `0008_run_voice_id` DB에는 C2 migration을 additive in-place
     upgrade로 적용해 기존 authoring/runtime 데이터를 보존한다. baseline 이전 legacy
     migration DB와 승인된 reset 절차만 reset 대상이며, 실제 reset·최초 promotion에는 환경 확인과

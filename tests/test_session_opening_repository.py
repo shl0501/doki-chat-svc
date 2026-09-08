@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 from types import SimpleNamespace
 
 import pytest
@@ -378,6 +379,7 @@ def test_already_pinned_run_synthesizes_ready_without_provider_work(repository) 
     assert started.terminal.payload["source"] == "pinned"
     assert started.terminal.payload["turnNo"] == 0
     assert started.terminal.payload["attempt"] == 1
+
     assert started.terminal.payload["executionMode"] == "inline"
     assert [item["text"] for item in started.terminal.payload["segments"]] == [_OPENING]
     # 음성 키는 run 이 pin 한 챕터 콘텐츠에서 온다. 이 계약 픽스처(아카이브 Han 콘텐츠)는
@@ -396,6 +398,68 @@ def test_already_pinned_run_synthesizes_ready_without_provider_work(repository) 
     events = repository.generation_events_after("run_open_pinned", after_event_id=0)
     assert [e.event_type for e in events] == ["output_ready"]
     assert not hasattr(repository, "claim_presentation_jobs")
+
+
+@pytest.mark.parametrize("closing", ["resolving", "abandoned"])
+def test_delayed_first_pinned_opening_cannot_be_admitted_after_close(repository, closing):
+    runtime = ChapterRuntime()
+    run_id = "run_delayed_pinned_opening"
+    snapshot = runtime.start(run_id, opening_dialogue=_OPENING, **start_kwargs())
+    repository.create_run(_new_run(run_id), initial_snapshot=snapshot)
+    checked_active, dispatch = Event(), Event()
+
+    def delayed_request():
+        assert repository.load_run(run_id).snapshot.status is ChapterStatus.ACTIVE
+        checked_active.set()
+        assert dispatch.wait(5)
+        return _start_opening(repository, run_id, "opening-before-end")
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(delayed_request)
+        try:
+            assert checked_active.wait(5)
+            persisted = repository.load_run(run_id)
+            if closing == "resolving":
+                repository.begin_final(
+                    run_id,
+                    expected_state_version=persisted.state_version,
+                    before=persisted.snapshot,
+                    after=runtime.begin_finalization(persisted.snapshot),
+                )
+            else:
+                repository.abandon_run(
+                    run_id,
+                    expected_state_version=persisted.state_version,
+                    before=persisted.snapshot,
+                    after=runtime.abandon_without_settlement(persisted.snapshot),
+                )
+            # This absence is the API's confirmed-closed reconciliation evidence.
+            assert repository.opening_generation_job(run_id) is None
+        finally:
+            dispatch.set()
+        with pytest.raises(OpeningWindowClosed):
+            future.result(timeout=5)
+    assert repository.opening_generation_job(run_id) is None
+    assert repository.generation_job_for_message(run_id, "opening-before-end") is None
+
+
+def test_existing_pinned_opening_replays_same_terminal_after_close(repository):
+    runtime = ChapterRuntime()
+    run_id = "run_closed_pinned_replay"
+    snapshot = runtime.start(run_id, opening_dialogue=_OPENING, **start_kwargs())
+    repository.create_run(_new_run(run_id), initial_snapshot=snapshot)
+    first = _start_opening(repository, run_id)
+    persisted = repository.load_run(run_id)
+    repository.abandon_run(
+        run_id,
+        expected_state_version=persisted.state_version,
+        before=persisted.snapshot,
+        after=runtime.abandon_without_settlement(persisted.snapshot),
+    )
+    replay = _start_opening(repository, run_id)
+    assert replay.disposition is GenerationAttemptDisposition.READY_REPLAY
+    assert replay.job.job_id == first.job.job_id
+    assert replay.terminal == first.terminal
 
 
 def test_commit_opening_text_updates_only_opening(repository) -> None:

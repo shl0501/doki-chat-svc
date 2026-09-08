@@ -16,7 +16,7 @@ Inline controls are `RQC_INLINE_GENERATION_MAX_IN_FLIGHT=8`,
 `RQC_INLINE_DB_MAX_CONCURRENCY=8`. `RQC_WORKER_LEASE_SECONDS` must exceed
 `RQC_PROVIDER_TIMEOUT_SECONDS`. Voice live-channel dispatch uses
 `RQC_VOICE_LIVE_CHANNEL_TTL_SECONDS=30`. Activate only after the
-`0001_initial_schema` Aggregate baseline(head `0012_assessment_recovery`), worker-mode claim fencing,
+`0001_initial_schema` Aggregate baseline(head `0013_session_aliases`), worker-mode claim fencing,
 and focused canary checks. Roll back by
 setting `GENERATION_EXECUTION_MODE=worker`; already-started attempts retain their stored mode.
 Provider failures use stable codes: `PROVIDER_UNCONFIGURED` and
@@ -83,7 +83,7 @@ api는 swagger 로 보면 됩니다. 그게 현행이에요.
 
 | 역할 | 커맨드 | 하는 일 |
 |---|---|---|
-| migrate | `alembic upgrade head` | DDL만. baseline은 `0001_initial_schema`, 지금 head는 `0012_assessment_recovery` |
+| migrate | `alembic upgrade head` | DDL만. baseline은 `0001_initial_schema`, 지금 head는 `0013_session_aliases` |
 | API | `relationship-quest-chat-api` | 카탈로그·세션·202 접수·inline generation·SSE replay·동기 finalize |
 | assessment-worker | `relationship-quest-assessment-worker` | `assessment_jobs` outbox |
 
@@ -222,10 +222,10 @@ production authoring/review/promotion은 독립 backoffice deployment가 소유�
 | 단계 | 상태 |
 |---|---|
 | 이미지 한 digest, 세 운영 역할/잡 | `deploy/roles.yaml`에 고정 |
-| 빈 DB → `alembic upgrade head` | `0001_initial_schema` baseline → head `0012_assessment_recovery`. 손 DDL 없음 |
+| 빈 DB → `alembic upgrade head` | `0001_initial_schema` baseline → head `0013_session_aliases`. 손 DDL 없음 |
 | backoffice promotion 결과 읽기 | UID-key ACTIVE Quest 5개: 이서연 `lee-seoyeon-quest-v25` · 이하은 `lee-haeun-quest-v26` · 한소민 `han-somin-quest-v26` · 박세라 `park-sera-quest-v29` · 서지안 `seo-jian-quest-v26` |
 | API는 기동 때 migrate/promotion 안 함 | replica 동시 DDL/write 방지 |
-| `/live` vs `/ready` | ready는 DB·`0001_initial_schema` baseline/head `0012_assessment_recovery`·비어 있지 않은 release character/chapter membership. model credential은 worker check 소유 |
+| `/live` vs `/ready` | ready는 DB·`0001_initial_schema` baseline/head `0013_session_aliases`·비어 있지 않은 release character/chapter membership. model credential은 worker check 소유 |
 | 프로덕션 config 거부 | DB, trusted-header, internal token, enqueue, provider 키, `RQC_TEXT_ONLY_BETA=true` |
 | local safety | input enqueue 전과 generated output commit 전 deterministic policy. 추가 provider call 없음 |
 | 운영 관측 | redacted `rqc-ops-event-v1`, internal-auth `GET /internal/operations`, alert runbook |
@@ -421,7 +421,7 @@ backoffice deployment에서 수행하며 chat runtime에 writer credential을 �
 로컬 override에서만 쓴다. `down -v`가 로컬 Compose DB 볼륨을 지우므로 그 안의 run,
 정산, 발행 콘텐츠는 전부 사라진다. 확인 절차도 유예도 없다 — 로컬 전용이라 그렇다.
 **먼저 지금 체크아웃을 `RQC_CHAT_IMAGE` 태그로 빌드한다.** 안 그러면 새 빈 DB에 옛 이미지의
-`alembic upgrade head`가 붙어 head가 `0012_assessment_recovery`(baseline `0001_initial_schema`)에 닿지 않는다.
+`alembic upgrade head`가 붙어 head가 `0013_session_aliases`(baseline `0001_initial_schema`)에 닿지 않는다.
 
 이 리셋 뒤 정상 기동도 `GENERATION_EXECUTION_MODE=inline`이며 rollback compatibility service는
 시작하지 않는다.
