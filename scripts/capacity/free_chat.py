@@ -781,7 +781,12 @@ async def execute(args):
             if not await driver.end(user):
                 raise RuntimeError("FREE_CHAT first end failed")
             ok, repeated = await driver.json_request(
-                user, "POST", f"/api/v1/calls/{first_call}/end", "repeat_end", {}
+                user,
+                "POST",
+                f"/api/v1/calls/{first_call}/end",
+                "repeat_end",
+                {},
+                expected_call_id=first_call,
             )
             if not ok or repeated.get("status") != "ended":
                 raise RuntimeError("FREE_CHAT repeated end failed")
@@ -799,6 +804,11 @@ async def execute(args):
             )
             if not ok or not await driver.end(user):
                 raise RuntimeError("FREE_CHAT reopened call failed")
+            from scripts.capacity.final_history import observe_final_history_boundary
+
+            driver.final_history_boundary = await observe_final_history_boundary(
+                client, runtime, args.runtime
+            )
             final_history = await full_history(
                 driver,
                 user,

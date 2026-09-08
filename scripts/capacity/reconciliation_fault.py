@@ -600,6 +600,12 @@ class ReconciliationFault:
                     self.proof["final"] = state
                     break
                 await asyncio.sleep(0.25)
+        from scripts.capacity.final_history import observe_final_history_boundary
+
+        self.proof["owners_idle"] = await self.drained()
+        self.driver.final_history_boundary = await observe_final_history_boundary(
+            self.client, self.runtime, self.runtime_path
+        )
         ok, body = await self.driver.json_request(
             self.user,
             "GET",
@@ -610,7 +616,6 @@ class ReconciliationFault:
             self.errors.append("FINAL_HISTORY_FAILED")
         else:
             self.complete_history(body, self.proof["final"])
-        self.proof["owners_idle"] = await self.drained()
         self.proof["probes_after_end"] = self.counts()
 
     def audit(self):

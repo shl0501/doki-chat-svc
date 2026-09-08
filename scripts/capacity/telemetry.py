@@ -34,6 +34,7 @@ METRICS = (
 )
 _HEALTH = struct.Struct("!QQQQdQQ")
 _MIRRORED_FIELDS = {
+    "assessment.started": {"runId", "turnNo", "role", "jobAgeMs"},
     "http.request.completed": {"method", "route", "statusClass", "requestId"},
     "db.pool_checkout": {"queueWaitMs", "outcome"},
     "provider.admitted": {

@@ -16,9 +16,10 @@ import httpx
 
 from scripts.capacity import events_report
 from scripts.capacity.acceptance import request_failures
+from scripts.capacity.final_history import observe_final_history_boundary, page_metadata
 from scripts.capacity.measure import Measurements, sample_resources
 from scripts.capacity.paths import run_root
-from scripts.capacity.timing import correlate, pair_provider_intervals, read_events
+from scripts.capacity.timing import correlate, pair_provider_intervals
 
 ROOT = run_root()
 
@@ -109,6 +110,7 @@ class Driver:
         self.calls = []
         self.histories = []
         self.background_errors = []
+        self.final_history_boundary = None
         self.phase = "initialization"
 
     def auth(self, user):
@@ -123,16 +125,19 @@ class Driver:
         status = 0
         code = None
         cancelled = None
+        retryable = retry_after = None
+        requested_call_id = expected_call_id if expected_call_id is not None else user.call_id
         try:
             response = await self.client.request(method, path, headers=self.auth(user), json=body)
             status = response.status_code
+            retry_after = response.headers.get("Retry-After")
             try:
                 result = response.json()
             except ValueError:
                 result = {}
             ok = 200 <= status < 300
             if (
-                operation == "end"
+                operation in {"end", "repeat_end"}
                 and ok
                 and (
                     status != 200 or not isinstance(result, dict) or result.get("status") != "ended"
@@ -141,7 +146,7 @@ class Driver:
                 ok = False
                 code = "END_NOT_COMPLETED"
             if (
-                operation == "end"
+                operation in {"end", "repeat_end"}
                 and ok
                 and (
                     type(expected_call_id) is not int
@@ -167,10 +172,14 @@ class Driver:
                             "member_id": user.member_id,
                             "character_id": user.character_id,
                             "messages": result["messages"],
+                            **page_metadata(
+                                path, operation, result, start, self.final_history_boundary
+                            ),
                         }
                     )
             if not ok:
                 detail = result.get("detail", {}) if isinstance(result, dict) else {}
+                retryable = detail.get("retryable") if isinstance(detail, dict) else None
                 code = code or (
                     detail.get("code", f"HTTP_{status}")
                     if isinstance(detail, dict)
@@ -190,6 +199,11 @@ class Driver:
             ok=ok,
             code=code,
             member_id=user.member_id,
+            character_id=user.character_id,
+            call_id=requested_call_id,
+            expected_call_id=expected_call_id,
+            retryable=retryable,
+            retry_after=retry_after,
             phase=phase,
             started_monotonic=start,
         )
@@ -642,6 +656,15 @@ async def run(args):
             async def cleanup(user):
                 async with cleanup_semaphore:
                     await driver.end(user)
+
+            await asyncio.gather(*(cleanup(user) for user in users))
+            await asyncio.sleep(3)
+            driver.final_history_boundary = await observe_final_history_boundary(
+                client, runtime, ROOT / "runtime.json"
+            )
+
+            async def final_history(user):
+                async with cleanup_semaphore:
                     await driver.json_request(
                         user,
                         "GET",
@@ -649,8 +672,7 @@ async def run(args):
                         "final_history",
                     )
 
-            await asyncio.gather(*(cleanup(user) for user in users))
-            await asyncio.sleep(3)
+            await asyncio.gather(*(final_history(user) for user in users))
             audits = await collect_audit_evidence(path, m, driver)
             proof = audits["audit"]
             history_proof = audits["history_audit"]
@@ -726,6 +748,7 @@ async def run(args):
                 "overload_drain_seconds": overload_drain,
                 "recovery_requests": len(recovery_requests),
                 "background_errors": driver.background_errors,
+                "final_history_boundary": driver.final_history_boundary,
                 "before": before,
                 "after": after,
                 **audits,
@@ -767,28 +790,6 @@ async def run(args):
                     )
                 )
             )
-            report["provider_peak_by_process"] = {
-                role: entry["maxima"].get("provider.call_started.inFlight", 0)
-                for role, entry in report["operational_events"].items()
-                if role == "chat" or role.startswith("worker")
-            }
-            report["provider_bounds_respected"] = all(
-                v <= runtime["PROFILE"]["generation_slots" if role == "chat" else "worker_slots"]
-                for role, v in report["provider_peak_by_process"].items()
-            )
-            report["provider_event_coverage"] = (
-                all(
-                    report["operational_events"]
-                    .get(role, {})
-                    .get("events", {})
-                    .get("provider.call_started", 0)
-                    > 0
-                    for role in pids
-                    if role == "chat" or role.startswith("worker")
-                )
-                if actual_message_posts
-                else True
-            )
             report["admission_bounds_respected"] = all(
                 x.get("database", {})
                 .get("chat", {})
@@ -819,8 +820,6 @@ async def run(args):
             report["clip_model_exercised"] = not args.clip_every or report["clip_model_calls"] > 0
             report["passed"] = (
                 report["passed"]
-                and report["provider_bounds_respected"]
-                and report["provider_event_coverage"]
                 and report["admission_bounds_respected"]
                 and report["fake_active_recovered"]
                 and report["inline_recovered"]
@@ -917,19 +916,23 @@ async def run(args):
                 },
             )
             report["passed"] = report["passed"] and report["sustained_trends"]["ok"]
-            from scripts.capacity.measure import distribution
+            from scripts.capacity.operational_evidence import assess_operations
 
-            queue_samples = [
-                e["jobAgeMs"] / 1000
-                for role in pids
-                if role.startswith("worker")
-                for e in read_events(ROOT / f"{role}.log")
-                if e.get("event") == "assessment.started" and "jobAgeMs" in e
-            ]
-            report["assessment_queue"] = distribution(queue_samples)
-            report["assessment_queue_passed"] = (
-                bool(queue_samples) and report["assessment_queue"]["p95_ms"] <= 2000
+            operational = assess_operations(
+                telemetry,
+                list(pids),
+                runtime["PROFILE"],
+                assessment_keys=proof.get("assessment_job_keys"),
+                require_provider_activity=bool(actual_message_posts),
             )
+            report["checked_operational_evidence"] = operational
+            report["provider_peak_by_process"] = operational["provider_peak_by_process"]
+            report["provider_bounds_respected"] = operational["provider_bounds_respected"]
+            report["provider_event_coverage"] = operational["provider_event_coverage"]
+            report["assessment_queue"] = operational["assessment_queue"]
+            report["assessment_queue_passed"] = operational["assessment_queue_passed"]
+            # Coverage/integrity stays strict even when overload waives latency.
+            report["passed"] = report["passed"] and operational["ok"]
             report["passed"] = report["passed"] and report["run_inventory"]["ok"]
             report["functional_passed"] = report["passed"]
             report["latency_passed"] = (

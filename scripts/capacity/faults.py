@@ -663,28 +663,39 @@ class FaultRun:
             self.errors.append("SLOW_READER_OWNERSHIP_RECOVERY_FAILED")
 
     async def finish_calls(self):
+        from scripts.capacity.final_history import observe_final_history_boundary
+
         self.driver.phase = "final_drain"
         semaphore = asyncio.Semaphore(4)
+        users = [user for user in self.users if user.call_id is not None]
 
         async def finish(user):
             async with semaphore:
                 try:
                     if not await self.driver.end(user):
                         self.errors.append("END_REQUEST_FAILED")
-                    ok, _ = await self.driver.json_request(
-                        user,
-                        "GET",
-                        f"/api/v1/conversations/{user.character_id}/messages?limit=100",
-                        "final_history",
-                    )
-                    if not ok:
-                        self.errors.append("FINAL_HISTORY_FAILED")
                 except Exception as exc:
                     self.errors.append("FINAL_DRAIN_" + type(exc).__name__)
 
-        await asyncio.gather(*(finish(user) for user in self.users if user.call_id is not None))
+        await asyncio.gather(*(finish(user) for user in users))
         self.errors.extend(x["kind"] for x in self.driver.background_errors)
         await self.drained()
+        self.driver.final_history_boundary = await observe_final_history_boundary(
+            self.client, self.runtime, self.runtime_path
+        )
+
+        async def history(user):
+            async with semaphore:
+                ok, _ = await self.driver.json_request(
+                    user,
+                    "GET",
+                    f"/api/v1/conversations/{user.character_id}/messages?limit=100",
+                    "final_history",
+                )
+                if not ok:
+                    self.errors.append("FINAL_HISTORY_FAILED")
+
+        await asyncio.gather(*(history(user) for user in users))
 
     def audit(self):
         from scripts.capacity.audit import (

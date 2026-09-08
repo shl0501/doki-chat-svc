@@ -681,3 +681,42 @@ def test_sink_close_is_idempotent_and_releases_both_descriptors(telemetry_sink):
         with pytest.raises(OSError):
             telemetry.os.fstat(fd)
     assert telemetry_sink._fd is None and telemetry_sink._health_fd is None
+
+
+def test_actual_assessment_start_is_mirrored_with_identity_and_queue_age_only():
+    from relationship_quest_chat.operations.events import emit_operational_event
+
+    previous = logging.getLogRecordFactory()
+    logger = logging.getLogger("capacity-test-assessment")
+    previous_level = logger.level
+    try:
+        install_event_timestamps()
+        logger.setLevel(logging.INFO)
+        emit_operational_event(
+            logger,
+            "assessment.started",
+            role="assessment",
+            runId="run-1",
+            turnNo=2,
+            jobAgeMs=2501,
+        )
+        result = read_telemetry(telemetry._sink.path)
+        assert result["ok"]
+        event = result["events"][0]
+        assert event["runId"] == "run-1" and event["turnNo"] == 2
+        assert event["jobAgeMs"] == 2501 and event["role"] == "assessment"
+        assert MONOTONIC_FIELD in event
+        payload = {
+            "event": "assessment.started",
+            "runId": "run-2",
+            "turnNo": 1,
+            "role": "assessment",
+            "jobAgeMs": 3,
+            "body": "private transcript",
+            "token": "private credential",
+        }
+        logging.getLogRecordFactory()("test", logging.INFO, "", 1, json.dumps(payload), (), None)
+        assert "private" not in json.dumps(read_telemetry(telemetry._sink.path)["events"])
+    finally:
+        logging.setLogRecordFactory(previous)
+        logger.setLevel(previous_level)

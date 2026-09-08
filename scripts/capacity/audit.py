@@ -962,6 +962,11 @@ def audit_expected(expected, runtime_path=DEFAULT_RUNTIME, *, require_drained=Tr
     result = _evaluate(expected, data, require_drained=require_drained)
     result["observed_at"] = datetime.now(UTC).isoformat()
     result["cross_database_atomic"] = False
+    result["assessment_job_keys"] = [
+        {"run_id": row["run_id"], "turn_no": row["turn_no"]}
+        for row in data.get("assessment_jobs", [])
+        if row["status"] == "DONE"
+    ]
     result["enriched"] = [
         {
             k: e[k]
@@ -973,7 +978,9 @@ def audit_expected(expected, runtime_path=DEFAULT_RUNTIME, *, require_drained=Tr
     return result
 
 
-def _evaluate_histories(histories, stored, jobs, existing):
+def _evaluate_histories(histories, stored, jobs, existing, ordered=None):
+    from scripts.capacity.final_history import final_page_errors
+
     errors = []
     counts = Counter()
     by_id = {r["id"]: r for r in stored}
@@ -994,6 +1001,13 @@ def _evaluate_histories(histories, stored, jobs, existing):
             fail("HISTORY_MESSAGES_NOT_ARRAY", page_no)
             continue
         owner = (int(page["member_id"]), int(page["character_id"]))
+        for code in final_page_errors(page, None if ordered is None else ordered.get(owner, [])):
+            fail(code, page_no)
+        counts[
+            "final_pages"
+            if page.get("operation") == "final_history"
+            else "inflight_or_legacy_pages"
+        ] += 1
         if not messages and existing.get(owner, 0):
             fail("EMPTY_HISTORY_WITH_STORED_ROWS", page_no)
         seen = set()
@@ -1064,7 +1078,7 @@ def _evaluate_histories(histories, stored, jobs, existing):
 
 
 def audit_history_responses(histories, runtime_path=DEFAULT_RUNTIME):
-    """Validate each public history item; paginated subsets are allowed.
+    """Validate item content and exact cursor-aware pages after observed quiescence.
 
     Input: [{member_id, character_id, messages: [public MessageItem, ...]}].
     Call after the expected messages exist and public recovery has completed.
@@ -1098,6 +1112,14 @@ def audit_history_responses(histories, runtime_path=DEFAULT_RUNTIME):
             GROUP BY r.member_id,r.character_id""",
             (members, characters),
         )
+        ordered_rows = _rows(
+            conn,
+            """SELECT h.id,r.member_id,r.character_id,
+            coalesce(h.occurred_at,h.created_at) AS logical_time
+            FROM chatting_history h JOIN chatting_room r ON r.id=h.chatting_room_id
+            WHERE r.member_id=ANY(%s) AND r.character_id=ANY(%s)""",
+            (members, characters),
+        )
         stored = _rows(
             conn,
             """SELECT h.id,h.content,h.sender_type,h.message_type,
@@ -1121,7 +1143,10 @@ def audit_history_responses(histories, runtime_path=DEFAULT_RUNTIME):
             (job_ids,),
         )
     existing = {(r["member_id"], r["character_id"]): r["count"] for r in existing_rows}
-    result = _evaluate_histories(histories, stored, jobs, existing)
+    ordered = defaultdict(list)
+    for row in ordered_rows:
+        ordered[(row["member_id"], row["character_id"])].append(row)
+    result = _evaluate_histories(histories, stored, jobs, existing, ordered)
     result.update(observed_at=datetime.now(UTC).isoformat(), cross_database_atomic=False)
     return result
 
