@@ -182,10 +182,19 @@ class RuntimeSettings:
     tts_timeout_seconds: float
     tts_dispatch_mode: TtsDispatchMode
     cors_origins: tuple[str, ...]
+    provider_max_waiters: int = 16
+    provider_wait_timeout_seconds: float = 0.25
+    provider_rpm: int = 0
+    provider_tpm: int = 0
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> RuntimeSettings:
         env = os.environ if environ is None else environ
+        from relationship_quest_chat.adapters.llm.provider_budget import ProviderBudgetSettings
+        try:
+            provider_budget = ProviderBudgetSettings.from_env(env)
+        except (ValueError, TypeError, OverflowError) as error:
+            raise SettingsError(f"invalid RQC_PROVIDER budget: {error}") from error
         raw_environment = _string(env, "RQC_ENV", "development")
         if raw_environment not in {"development", "test", "production"}:
             raise SettingsError("RQC_ENV must be development, test, or production")
@@ -207,7 +216,11 @@ class RuntimeSettings:
             provider_api_key=_optional(env, "GEMINI_API_KEY") or _optional(env, "OPENAI_API_KEY"),
             api_host=_string(env, "RQC_API_HOST", "0.0.0.0") or "0.0.0.0",
             api_port=_positive_int(env, "RQC_API_PORT", 8010),
-            provider_max_concurrency=_positive_int(env, "RQC_PROVIDER_MAX_CONCURRENCY", 4),
+            provider_max_concurrency=provider_budget.max_concurrency,
+            provider_max_waiters=provider_budget.max_waiters,
+            provider_wait_timeout_seconds=provider_budget.wait_timeout_seconds,
+            provider_rpm=provider_budget.requests_per_minute,
+            provider_tpm=provider_budget.tokens_per_minute,
             provider_timeout_seconds=_positive_float(env, "RQC_PROVIDER_TIMEOUT_SECONDS", 60.0),
             db_pool_size=_positive_int(env, "RQC_DB_POOL_SIZE", 5),
             db_max_overflow=_positive_int(env, "RQC_DB_MAX_OVERFLOW", 5),

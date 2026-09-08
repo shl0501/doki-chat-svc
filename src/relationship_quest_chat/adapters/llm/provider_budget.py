@@ -1,0 +1,341 @@
+"""One bounded provider admission budget shared by every role/client in a process.
+
+Rate quotas are deployment allocations, never inferred from model configuration.
+Zero means unconfigured (observe only). Token reservations estimate serialized UTF-8
+input bytes + envelope allowance + pinned maximum output; they never truncate input.
+Actual usage reconciles reservations; unknown usage keeps the full reservation.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import functools
+import json
+import logging
+import math
+import os
+import threading
+import time
+from collections import deque
+from dataclasses import dataclass
+
+from relationship_quest_chat.operations.events import emit_operational_event
+from relationship_quest_chat.ports.author import AuthorClientError, TextAuthorCompleted
+
+_LOGGER = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True, slots=True)
+class ProviderBudgetSettings:
+    max_concurrency: int = 4
+    max_waiters: int = 16
+    wait_timeout_seconds: float = 0.25
+    requests_per_minute: int = 0
+    tokens_per_minute: int = 0
+
+    def __post_init__(self):
+        for name in ("max_concurrency", "max_waiters", "requests_per_minute", "tokens_per_minute"):
+            value = getattr(self, name)
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                raise ValueError(f"provider {name} must be a nonnegative integer")
+        if self.max_concurrency == 0:
+            raise ValueError("provider max_concurrency must be positive")
+        if not math.isfinite(self.wait_timeout_seconds) or self.wait_timeout_seconds <= 0:
+            raise ValueError("provider wait_timeout_seconds must be finite and positive")
+
+    @classmethod
+    def from_env(cls, environ=None):
+        env = os.environ if environ is None else environ
+        return cls(
+            max_concurrency=int(env.get("RQC_PROVIDER_MAX_CONCURRENCY", "4")),
+            max_waiters=int(env.get("RQC_PROVIDER_MAX_WAITERS", "16")),
+            wait_timeout_seconds=float(env.get("RQC_PROVIDER_WAIT_TIMEOUT_SECONDS", "0.25")),
+            requests_per_minute=int(env.get("RQC_PROVIDER_RPM", "0")),
+            tokens_per_minute=int(env.get("RQC_PROVIDER_TPM", "0")),
+        )
+
+
+class ProviderBudgetRejected(AuthorClientError):
+    def __init__(self, *, oversize=False):
+        super().__init__(
+            "provider budget unavailable",
+            retryable=not oversize,
+            retry_after_seconds=None,
+            failure_kind="capacity",
+        )
+
+
+@dataclass(eq=False)
+class _TokenReservation:
+    tokens: int
+    finished_at: float | None = None
+
+
+class ProviderPermit:
+    def __init__(self, budget, reservation, started):
+        self._budget = budget
+        self._reservation = reservation
+        self._started = started
+        self._released = False
+        self._call_started = False
+        self._labels = {}
+
+    def start(self, *, provider, endpoint):
+        with self._budget._condition:
+            if self._call_started:
+                raise RuntimeError("provider permit cannot start multiple SDK calls")
+            self._call_started = True
+            self._labels = {"provider": provider, "endpoint": endpoint}
+            self._started = self._budget._monotonic()
+            self._budget._calls_in_flight += 1
+            self._budget._emit(
+                "provider.call_started", inFlight=self._budget._calls_in_flight, **self._labels
+            )
+
+    def release(self, usage=None):
+        with self._budget._condition:
+            if self._released:
+                return
+            self._released = True
+            actual = _total_tokens(usage)
+            if actual is not None:
+                self._reservation.tokens = actual
+            self._reservation.finished_at = self._budget._monotonic()
+            if self._budget.settings.tokens_per_minute:
+                self._budget._reservations.remove(self._reservation)
+                # One-second completion buckets bound memory even with zero-token calls.
+                expiry = math.ceil(self._reservation.finished_at) + 60
+                if (
+                    self._budget._completed_tokens
+                    and self._budget._completed_tokens[-1][0] == expiry
+                ):
+                    self._budget._completed_tokens[-1][1] += self._reservation.tokens
+                else:
+                    self._budget._completed_tokens.append([expiry, self._reservation.tokens])
+            self._budget._in_flight -= 1
+            self._budget._condition.notify_all()
+            if not self._call_started:
+                return
+            self._budget._calls_in_flight -= 1
+            fields = {
+                "inFlight": self._budget._calls_in_flight,
+                "latencyMs": min(
+                    86_400_000, int(1000 * max(0, self._budget._monotonic() - self._started))
+                ),
+                "usageKnown": actual is not None,
+            }
+            if actual is not None:
+                fields["totalTokens"] = min(actual, 1_000_000_000)
+            self._budget._emit("provider.call_finished", **fields, **self._labels)
+
+
+class ProviderBudget:
+    def __init__(self, settings, *, monotonic=time.monotonic):
+        self.settings = settings
+        self._monotonic = monotonic
+        self._condition = threading.Condition()
+        self._waiters = deque()
+        self._starts = deque()
+        self._reservations = []
+        self._completed_tokens = deque()
+        self._in_flight = 0
+        self._calls_in_flight = 0
+
+    def _emit(self, event, **fields):
+        emit_operational_event(_LOGGER, event, **fields)
+
+    def snapshot(self):
+        with self._condition:
+            return {"inFlight": self._in_flight, "waiters": len(self._waiters)}
+
+    def _available(self, tokens):
+        now = self._monotonic()
+        while self._starts and self._starts[0] <= now - 60:
+            self._starts.popleft()
+        while self._completed_tokens and self._completed_tokens[0][0] <= now:
+            self._completed_tokens.popleft()
+        return (
+            self._in_flight < self.settings.max_concurrency
+            and (
+                not self.settings.requests_per_minute
+                or len(self._starts) < self.settings.requests_per_minute
+            )
+            and (
+                not self.settings.tokens_per_minute
+                or sum(r.tokens for r in self._reservations)
+                + sum(item[1] for item in self._completed_tokens)
+                + tokens
+                <= self.settings.tokens_per_minute
+            )
+        )
+
+    def _enter(self, tokens, waited):
+        now = self._monotonic()
+        reservation = _TokenReservation(tokens)
+        if self.settings.requests_per_minute:
+            self._starts.append(now)
+        if self.settings.tokens_per_minute:
+            self._reservations.append(reservation)
+        self._in_flight += 1
+        self._emit(
+            "provider.admitted",
+            inFlight=self._in_flight,
+            queueWaitMs=min(86_400_000, int(waited * 1000)),
+            reservedTokens=min(tokens, 1_000_000_000),
+            rpmEnforced=bool(self.settings.requests_per_minute),
+            tpmEnforced=bool(self.settings.tokens_per_minute),
+        )
+        return ProviderPermit(self, reservation, now)
+
+    def _begin(self, tokens):
+        if tokens < 0:
+            raise ValueError("token reservation must be nonnegative")
+        if self.settings.tokens_per_minute and tokens > self.settings.tokens_per_minute:
+            self._reject(oversize=True)
+        if not self._waiters and self._available(tokens):
+            return self._enter(tokens, 0), None
+        if len(self._waiters) >= self.settings.max_waiters:
+            self._reject()
+        ticket = object()
+        self._waiters.append(ticket)
+        return None, ticket
+
+    def _reject(self, *, oversize=False):
+        self._emit(
+            "provider.budget_rejected",
+            waiters=len(self._waiters),
+            inFlight=self._in_flight,
+            retryable=not oversize,
+        )
+        raise ProviderBudgetRejected(oversize=oversize)
+
+    def acquire(self, tokens):
+        # A real monotonic deadline keeps test clocks and rate clocks from suspending bounds.
+        started = time.monotonic()
+        with self._condition:
+            permit, ticket = self._begin(tokens)
+            if permit is not None:
+                return permit
+            try:
+                while True:
+                    elapsed = time.monotonic() - started
+                    if elapsed >= self.settings.wait_timeout_seconds:
+                        self._reject()
+                    if self._waiters[0] is ticket and self._available(tokens):
+                        return self._enter(tokens, elapsed)
+                    self._condition.wait(min(0.01, self.settings.wait_timeout_seconds - elapsed))
+            finally:
+                self._waiters.remove(ticket)
+                self._condition.notify_all()
+
+    async def acquire_async(self, tokens):
+        started = time.monotonic()
+        with self._condition:
+            permit, ticket = self._begin(tokens)
+        if permit is not None:
+            return permit
+        try:
+            while True:
+                with self._condition:
+                    elapsed = time.monotonic() - started
+                    if elapsed >= self.settings.wait_timeout_seconds:
+                        self._reject()
+                    if self._waiters[0] is ticket and self._available(tokens):
+                        return self._enter(tokens, elapsed)
+                await asyncio.sleep(min(0.01, self.settings.wait_timeout_seconds - elapsed))
+        finally:
+            with self._condition:
+                self._waiters.remove(ticket)
+                self._condition.notify_all()
+
+
+_PROCESS_BUDGET = None
+_PROCESS_LOCK = threading.Lock()
+
+
+def process_provider_budget():
+    global _PROCESS_BUDGET
+    with _PROCESS_LOCK:
+        if _PROCESS_BUDGET is None:
+            _PROCESS_BUDGET = ProviderBudget(ProviderBudgetSettings.from_env())
+        return _PROCESS_BUDGET
+
+
+def _estimate(config, request):
+    wire = {
+        "messages": [m.as_dict() for m in request.messages],
+        "schema": getattr(request, "response_schema", None),
+    }
+    return (
+        len(json.dumps(wire, ensure_ascii=False).encode("utf-8")) + 512 + config.max_output_tokens
+    )
+
+
+def _total_tokens(usage):
+    if usage is None:
+        return None
+    dump = getattr(usage, "model_dump", None)
+    if callable(dump):
+        usage = dump()
+    if not isinstance(usage, dict):
+        return None
+    total = usage.get("total_tokens")
+    if isinstance(total, int) and not isinstance(total, bool) and total >= 0:
+        return total
+    left = usage.get("input_tokens", usage.get("prompt_tokens"))
+    right = usage.get("output_tokens", usage.get("completion_tokens"))
+    if all(isinstance(v, int) and not isinstance(v, bool) and v >= 0 for v in (left, right)):
+        return left + right
+    return None
+
+
+def budgeted_call(function):
+    @functools.wraps(function)
+    def wrapped(self, request, *args, **kwargs):
+        if request.model_config_version != self._config.config_version:
+            raise ValueError("request and adapter model config versions differ")
+        permit = process_provider_budget().acquire(_estimate(self._config, request))
+        result = None
+        try:
+            result = function(self, request, *args, _provider_permit=permit, **kwargs)
+            return result
+        finally:
+            permit.release(getattr(result, "usage", None))
+
+    return wrapped
+
+
+def budgeted_stream(function):
+    @functools.wraps(function)
+    async def wrapped(self, request, *args, **kwargs):
+        if request.model_config_version != self._config.config_version:
+            raise ValueError("request and adapter model config versions differ")
+        permit = await process_provider_budget().acquire_async(_estimate(self._config, request))
+        stream = function(self, request, *args, _provider_permit=permit, **kwargs)
+        usage = None
+        try:
+            async for event in stream:
+                if isinstance(event, TextAuthorCompleted):
+                    usage = event.completion.usage
+                yield event
+        finally:
+            try:
+                await close_async_stream(stream)
+            finally:
+                permit.release(usage)
+
+    return wrapped
+
+
+async def close_async_stream(stream):
+    """Keep cleanup alive through repeated caller cancellation before releasing capacity."""
+    closing = asyncio.create_task(stream.aclose())
+    cancelled = False
+    while not closing.done():
+        try:
+            await asyncio.shield(closing)
+        except asyncio.CancelledError:
+            cancelled = True
+    closing.result()
+    if cancelled:
+        raise asyncio.CancelledError

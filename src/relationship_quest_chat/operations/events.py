@@ -18,6 +18,12 @@ SCHEMA_VERSION = "rqc-ops-event-v1"
 _ALLOWED_FIELDS = frozenset(
     {
         "action",
+        "queueWaitMs",
+        "reservedTokens",
+        "totalTokens",
+        "usageKnown",
+        "rpmEnforced",
+        "tpmEnforced",
         "active",
         "activeLanes",
         "attempt",
@@ -99,6 +105,11 @@ _ALLOWED_EVENTS = frozenset(
         "generation.draft.listener_connected",
         "http.request.completed",
         "assessment.backlog_rejected",
+        "provider.admitted",
+        "provider.call_started",
+        "provider.call_finished",
+        "provider.budget_rejected",
+        "db.pool_checkout",
         "provider.completed",
         "provider.failed",
         "safety.decision",
@@ -160,6 +171,9 @@ _ENUM_FIELDS = {
 MAX_EVENT_TURN_COUNT = 1_000
 
 _INTEGER_LIMITS = {
+    "queueWaitMs": 86_400_000,
+    "reservedTokens": 1_000_000_000,
+    "totalTokens": 1_000_000_000,
     "active": 10_000,
     "activeLanes": 10_000,
     "attempt": 1_000_000,
@@ -215,7 +229,7 @@ def _validate_field(name: str, value: object) -> None:
         ):
             raise ValueError(f"invalid operational event value for {name}")
         return
-    if name == "retryable":
+    if name in {"retryable", "usageKnown", "rpmEnforced", "tpmEnforced"}:
         if not isinstance(value, bool):
             raise ValueError("invalid operational event value for retryable")
         return

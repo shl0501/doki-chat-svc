@@ -2,9 +2,31 @@
 
 from __future__ import annotations
 
+import logging
+import time
+
 import sqlalchemy as sa
+from sqlalchemy.pool import QueuePool
 
 from relationship_quest_chat.config import DatabaseRole, RuntimeSettings, SettingsError
+from relationship_quest_chat.operations.events import emit_operational_event
+
+_LOGGER = logging.getLogger(__name__)
+
+
+class ObservedQueuePool(QueuePool):
+    """Time acquiring a checkout, including connect/pre-ping, excluding query execution."""
+
+    def connect(self):
+        started = time.monotonic()
+        outcome = "FAIL"
+        try:
+            connection = super().connect()
+            outcome = "PASS"
+            return connection
+        finally:
+            emit_operational_event(_LOGGER, "db.pool_checkout", outcome=outcome,
+                queueWaitMs=min(86_400_000, int((time.monotonic() - started) * 1000)))
 
 
 def build_postgres_engine(settings: RuntimeSettings, *, role: DatabaseRole) -> sa.Engine:
@@ -27,6 +49,7 @@ def build_postgres_engine(settings: RuntimeSettings, *, role: DatabaseRole) -> s
         future=True,
         hide_parameters=True,
         pool_pre_ping=True,
+        poolclass=ObservedQueuePool,
         pool_size=settings.db_pool_size,
         max_overflow=settings.db_max_overflow,
         pool_timeout=settings.db_pool_timeout_seconds,

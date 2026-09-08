@@ -50,7 +50,7 @@ def _gemini_chat(
         api_key=api_key,
         base_url=config.base_url,
         timeout=config.timeout_seconds,
-        max_retries=config.max_retries,
+        max_retries=0,
     )
     return GeminiOpenAICompatibleAuthorClient(
         config=config,
@@ -93,7 +93,7 @@ def _openai_compatible_chat(
         api_key=api_key,
         base_url=config.base_url,
         timeout=config.timeout_seconds,
-        max_retries=config.max_retries,
+        max_retries=0,
     )
     return OpenAICompatibleChatAuthorClient(
         config=config,

@@ -8,6 +8,11 @@ from typing import Any
 import openai
 from openai import OpenAI
 
+from relationship_quest_chat.adapters.llm.provider_budget import budgeted_call
+from relationship_quest_chat.adapters.llm.provider_errors import (
+    disable_openai_retries,
+    error_metadata,
+)
 from relationship_quest_chat.domain.chapter_output_contracts import (
     CHARACTER_DIALOGUE_TEXT_SCHEMA_VERSION,
 )
@@ -71,8 +76,10 @@ class OpenAICompatibleChatAuthorClient:
             api_key=api_key,
             base_url=config.base_url,
             timeout=config.timeout_seconds,
-            max_retries=config.max_retries,
+            max_retries=0,
         )
+
+        self._client = disable_openai_retries(self._client)
 
     @property
     def config(self) -> WriterModelConfig:
@@ -147,6 +154,7 @@ class OpenAICompatibleChatAuthorClient:
             provider_latency_ms=streamed.provider_latency_ms,
         )
 
+    @budgeted_call
     def _complete_stream(
         self,
         request: StructuredAuthorRequest | TextAuthorRequest,
@@ -154,6 +162,7 @@ class OpenAICompatibleChatAuthorClient:
         response_format: dict[str, Any] | None,
         response_schema_version: str | None = None,
         on_text_delta: Callable[[str], None] | None = None,
+        _provider_permit=None,
     ) -> _StreamedChatCompletion:
         if request.model_config_version != self._config.config_version:
             raise ValueError("request and adapter model config versions differ")
@@ -189,20 +198,27 @@ class OpenAICompatibleChatAuthorClient:
                 kwargs["langfuse_prompt"] = self._langfuse_prompt
         started_ns = self._monotonic_ns()
         try:
+            _provider_permit.start(provider=self._config.provider, endpoint=self._config.endpoint)
             stream = self._client.chat.completions.create(**kwargs)
-            return self._consume_stream(
-                stream,
-                started_ns=started_ns,
-                on_text_delta=on_text_delta,
-            )
+            try:
+                return self._consume_stream(
+                    stream,
+                    started_ns=started_ns,
+                    on_text_delta=on_text_delta,
+                )
+            finally:
+                closer = getattr(stream, "close", None)
+                if callable(closer):
+                    closer()
         except openai.OpenAIError as error:
             error_type = type(error).__name__
-            if _is_permanent(error):
+            if error_metadata(error)["retryable"] is False:
                 raise OpenAICompatibleChatPermanentAuthorError(
-                    f"{self._config.provider} request was rejected: {error_type}"
+                    f"{self._config.provider} request was rejected: {error_type}",
+                    **error_metadata(error),
                 ) from error
             raise OpenAICompatibleChatAuthorError(
-                f"{self._config.provider} request failed: {error_type}"
+                f"{self._config.provider} request failed: {error_type}", **error_metadata(error)
             ) from error
 
     def _validated_content(
