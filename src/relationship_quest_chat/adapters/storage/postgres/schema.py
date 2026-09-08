@@ -656,12 +656,22 @@ assessment_admission_policy = sa.Table(
     sa.Column("enforce_members", JSONB, nullable=False, server_default=sa.text("'[]'::jsonb")),
     sa.Column("version", sa.Integer, nullable=False, server_default="0"),
     sa.Column("shadow_rejected", sa.BigInteger, nullable=False, server_default="0"),
-    sa.CheckConstraint("id=1"),
-    sa.CheckConstraint("mode IN ('off','shadow','enforce')"),
-    sa.CheckConstraint("global_limit>0"),
-    sa.CheckConstraint("member_limit>0 AND member_limit<=global_limit"),
-    sa.CheckConstraint("jsonb_typeof(enforce_members)='array'"),
-    sa.CheckConstraint("mode<>'enforce' OR jsonb_array_length(enforce_members)>0"),
+    sa.CheckConstraint("id=1", name="assessment_admission_policy_id_check"),
+    sa.CheckConstraint(
+        "mode IN ('off','shadow','enforce')", name="assessment_admission_policy_mode_check"
+    ),
+    sa.CheckConstraint("global_limit>0", name="assessment_admission_policy_global_limit_check"),
+    sa.CheckConstraint(
+        "member_limit>0 AND member_limit<=global_limit", name="assessment_admission_policy_check"
+    ),
+    sa.CheckConstraint(
+        "jsonb_typeof(enforce_members)='array'",
+        name="assessment_admission_policy_enforce_members_check",
+    ),
+    sa.CheckConstraint(
+        "mode<>'enforce' OR jsonb_array_length(enforce_members)>0",
+        name="assessment_admission_policy_check1",
+    ),
 )
 assessment_admission_policy_audit = sa.Table(
     "assessment_admission_policy_audit",
@@ -695,8 +705,11 @@ assessment_admission_credits = sa.Table(
         nullable=False,
         server_default=sa.text("clock_timestamp()"),
     ),
-    sa.CheckConstraint("turn_no>0"),
-    sa.CheckConstraint("state IN ('RESERVED','ASSESSMENT','RELEASED')"),
+    sa.CheckConstraint("turn_no>0", name="assessment_admission_credits_turn_no_check"),
+    sa.CheckConstraint(
+        "state IN ('RESERVED','ASSESSMENT','RELEASED')",
+        name="assessment_admission_credits_state_check",
+    ),
     sa.Index(
         "idx_admission_active_member", "user_id", postgresql_where=sa.text("state <> 'RELEASED'")
     ),

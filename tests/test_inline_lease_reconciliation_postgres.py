@@ -39,11 +39,29 @@ def _expire(engine, *job_ids):
         )
 
 
+def _credit(repository, job):
+    with repository._engine.connect() as connection:
+        return dict(
+            connection.execute(
+                sa.select(schema.assessment_admission_credits).where(
+                    schema.assessment_admission_credits.c.run_id == job.run_id,
+                    schema.assessment_admission_credits.c.turn_no == job.turn_no,
+                )
+            )
+            .mappings()
+            .one()
+        )
+
+
 def _assert_failed(repository, job):
     failed = repository.generation_job_for_message(job.run_id, job.client_message_id)
     assert failed.status is GenerationStatus.FAILED
     assert failed.attempts == job.attempts
     assert failed.last_error_code == "INLINE_LEASE_EXPIRED"
+    credit = _credit(repository, job)
+    assert credit["state"] == "RELEASED"
+    assert credit["release_reason"] == "generation_failed"
+    assert credit["generation_attempt"] == job.attempts
     terminal = repository.generation_terminal_event(job.job_id, claim_attempt=job.attempts)
     assert terminal.event_type == "failed"
     assert terminal.payload["attempt"] == job.attempts
@@ -101,6 +119,7 @@ def test_cancelled_open_can_commit_after_cancellation_and_worker_recovers(
     asyncio.run(asyncio.wait_for(scenario(), 10))
     job = repository.generation_job_for_message("cancelled-acceptance", "message")
     assert job.status is GenerationStatus.GENERATING_TEXT
+    assert _credit(repository, job)["state"] == "RESERVED"
     assert pg_clean.pool.checkedout() == 0
     _expire(pg_clean, job.job_id)
     pipeline = TurnKeyedPipeline(assess_error=AssertionError("no provider call expected"))
@@ -137,6 +156,7 @@ os._exit(71)
     assert child.returncode == 71
     job = repository.generation_job_for_message("crashed-owner", "message")
     assert job.status is GenerationStatus.GENERATING_TEXT
+    assert _credit(repository, job)["state"] == "RESERVED"
     _expire(pg_clean, job.job_id)
     assert _worker(repository, TurnKeyedPipeline()).run_once() == 0
     _assert_failed(repository, job)
@@ -203,10 +223,13 @@ def test_stale_candidate_cannot_expire_a_new_attempt_even_if_new_lease_expired(p
         lease_seconds=30,
     ).job
     _expire(pg_clean, second.job_id)
+    credit = _credit(repository, second)
+    assert credit["state"] == "RESERVED" and credit["generation_attempt"] == second.attempts
     assert repository._expire_generation_candidate(first.job_id, first.attempts) is False
     assert repository.generation_job_for_message(first.run_id, "message").status is (
         GenerationStatus.GENERATING_TEXT
     )
+    assert _credit(repository, second) == credit
     assert repository.recover_expired_inline_generation_leases(batch=1) == 1
     _assert_failed(repository, second)
 
@@ -255,6 +278,7 @@ def test_failed_event_error_rolls_back_the_failure_transaction(pg_clean):
         GenerationStatus.GENERATING_TEXT
     )
     assert repository.generation_terminal_event(job.job_id, claim_attempt=job.attempts) is None
+    assert _credit(repository, job)["state"] == "RESERVED"
     assert repository.recover_expired_inline_generation_leases(batch=1) == 1
     _assert_failed(repository, job)
 
@@ -284,9 +308,12 @@ def test_expired_inline_cleanup_preserves_committed_dialogue_and_raw_assessment(
         raw_before = connection.execute(sa.select(schema.assessment_results)).mappings().all()
         assessment_before = connection.execute(sa.select(schema.assessment_jobs)).mappings().all()
     committed = repository.load_run(job.run_id)
+    credit = _credit(repository, job)
+    assert credit["state"] == "ASSESSMENT"
     _expire(pg_clean, job.job_id)
     assert repository.recover_expired_inline_generation_leases(batch=1) == 1
     assert repository.load_run(job.run_id) == committed
+    assert _credit(repository, job) == credit
     with pg_clean.connect() as connection:
         assert (
             connection.execute(sa.select(schema.assessment_results)).mappings().all() == raw_before

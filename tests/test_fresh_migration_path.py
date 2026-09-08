@@ -450,6 +450,21 @@ def test_ordered_terminal_delivery_migration_normalizes_legacy_rows_and_downgrad
                 )
             )
 
+    # The historical delivery fixture represents closed calls. Retire accepted
+    # assessment credits through the real abandonment boundary before downgrade;
+    # 0011 correctly refuses to remove accounting for still-accepted work.
+    from dataclasses import replace
+
+    from relationship_quest_chat.domain.chapter.models import ChapterStatus
+
+    for legacy_status in ("retryable", "permanent", "running"):
+        run_id = f"migration-{legacy_status}"
+        before = repository.load_run(run_id)
+        repository.abandon_run(
+            run_id, expected_state_version=before.state_version, before=before.snapshot,
+            after=replace(before.snapshot, status=ChapterStatus.ABANDONED),
+        )
+    assert repository.assessment_admission_snapshot()["outstanding"] == 0
     command.downgrade(config, "0002_free_chat")
 
     jobs = schema.terminal_delivery_jobs

@@ -462,6 +462,9 @@ def test_inline_replay_retry_and_backlog_rejection_are_text_free(
         def pending_assessment_count(self, *_args):
             return MAX_PENDING_ASSESSMENTS
 
+        def assessment_admission_replaces_legacy(self, *_args):
+            return False
+
     class Capacity:
         async def acquire(self):
             raise AssertionError("must not acquire")
