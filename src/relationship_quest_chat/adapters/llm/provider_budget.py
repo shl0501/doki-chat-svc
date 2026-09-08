@@ -78,19 +78,34 @@ class ProviderPermit:
         self._started = started
         self._released = False
         self._call_started = False
+        self._known_tokens = None
         self._labels = {}
 
     def start(self, *, provider, endpoint):
         with self._budget._condition:
+            if self._released:
+                raise RuntimeError("released provider permit cannot start an SDK call")
             if self._call_started:
                 raise RuntimeError("provider permit cannot start multiple SDK calls")
             self._call_started = True
             self._labels = {"provider": provider, "endpoint": endpoint}
             self._started = self._budget._monotonic()
+            if self._budget.settings.requests_per_minute:
+                self._budget._pending_starts -= 1
+                self._budget._starts.append(self._started)
             self._budget._calls_in_flight += 1
             self._budget._emit(
                 "provider.call_started", inFlight=self._budget._calls_in_flight, **self._labels
             )
+
+    def record_usage(self, usage):
+        """Retain known usage even when validation or stream cleanup later fails."""
+        actual = _total_tokens(usage)
+        with self._budget._condition:
+            if actual is not None and not self._released:
+                self._known_tokens = actual
+                # Debt blocks new calls immediately; refunds wait for actual close.
+                self._reservation.tokens = max(self._reservation.tokens, actual)
 
     def release(self, usage=None):
         with self._budget._condition:
@@ -98,21 +113,26 @@ class ProviderPermit:
                 return
             self._released = True
             actual = _total_tokens(usage)
+            if actual is None:
+                actual = self._known_tokens
             if actual is not None:
                 self._reservation.tokens = actual
             self._reservation.finished_at = self._budget._monotonic()
             if self._budget.settings.tokens_per_minute:
                 self._budget._reservations.remove(self._reservation)
-                # One-second completion buckets bound memory even with zero-token calls.
-                expiry = math.ceil(self._reservation.finished_at) + 60
-                if (
-                    self._budget._completed_tokens
-                    and self._budget._completed_tokens[-1][0] == expiry
-                ):
-                    self._budget._completed_tokens[-1][1] += self._reservation.tokens
-                else:
-                    self._budget._completed_tokens.append([expiry, self._reservation.tokens])
+                if self._call_started:
+                    # One-second completion buckets bound memory even with zero-token calls.
+                    expiry = math.ceil(self._reservation.finished_at) + 60
+                    if (
+                        self._budget._completed_tokens
+                        and self._budget._completed_tokens[-1][0] == expiry
+                    ):
+                        self._budget._completed_tokens[-1][1] += self._reservation.tokens
+                    else:
+                        self._budget._completed_tokens.append([expiry, self._reservation.tokens])
             self._budget._in_flight -= 1
+            if not self._call_started and self._budget.settings.requests_per_minute:
+                self._budget._pending_starts -= 1
             self._budget._condition.notify_all()
             if not self._call_started:
                 return
@@ -136,6 +156,7 @@ class ProviderBudget:
         self._condition = threading.Condition()
         self._waiters = deque()
         self._starts = deque()
+        self._pending_starts = 0
         self._reservations = []
         self._completed_tokens = deque()
         self._in_flight = 0
@@ -158,7 +179,7 @@ class ProviderBudget:
             self._in_flight < self.settings.max_concurrency
             and (
                 not self.settings.requests_per_minute
-                or len(self._starts) < self.settings.requests_per_minute
+                or len(self._starts) + self._pending_starts < self.settings.requests_per_minute
             )
             and (
                 not self.settings.tokens_per_minute
@@ -173,7 +194,9 @@ class ProviderBudget:
         now = self._monotonic()
         reservation = _TokenReservation(tokens)
         if self.settings.requests_per_minute:
-            self._starts.append(now)
+            # Pending calls consume a start slot without a timestamp/expiry.
+            # Only the actual SDK boundary starts its rolling minute.
+            self._pending_starts += 1
         if self.settings.tokens_per_minute:
             self._reservations.append(reservation)
         self._in_flight += 1
@@ -313,29 +336,36 @@ def budgeted_stream(function):
         permit = await process_provider_budget().acquire_async(_estimate(self._config, request))
         stream = function(self, request, *args, _provider_permit=permit, **kwargs)
         usage = None
+        cancelled = False
         try:
             async for event in stream:
                 if isinstance(event, TextAuthorCompleted):
                     usage = event.completion.usage
                 yield event
+        except asyncio.CancelledError:
+            cancelled = True
+            raise
         finally:
             try:
-                await close_async_stream(stream)
+                await close_async_stream(stream, cancelled=cancelled)
             finally:
                 permit.release(usage)
 
     return wrapped
 
 
-async def close_async_stream(stream):
+async def close_async_stream(stream, *, cancelled=False):
     """Keep cleanup alive through repeated caller cancellation before releasing capacity."""
     closing = asyncio.create_task(stream.aclose())
-    cancelled = False
     while not closing.done():
         try:
             await asyncio.shield(closing)
         except asyncio.CancelledError:
             cancelled = True
-    closing.result()
-    if cancelled:
-        raise asyncio.CancelledError
+        except Exception:
+            break  # Retrieve cleanup failure without replacing caller cancellation.
+    try:
+        closing.result()
+    finally:
+        if cancelled:
+            raise asyncio.CancelledError

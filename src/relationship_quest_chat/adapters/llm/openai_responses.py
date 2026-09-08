@@ -92,6 +92,7 @@ class OpenAIResponsesAuthorClient:
                 f"OpenAI Responses request failed: {error_type}", **error_metadata(error)
             ) from error
 
+        _provider_permit.record_usage(getattr(response, "usage", None))
         refusal = _refusal_text(response)
         if refusal is not None:
             raise OpenAIResponsesPermanentAuthorError("OpenAI Responses refused the request")

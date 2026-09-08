@@ -138,12 +138,15 @@ def test_rpm_and_tpm_count_repair_retry_and_keep_unknown_usage_reserved() -> Non
         monotonic=lambda: now[0],
     )
     one = budget.acquire(60)
+    one.start(provider="fake", endpoint="fake")
     one.release({"total_tokens": 20})
     two = budget.acquire(60)
+    two.start(provider="fake", endpoint="fake")
     two.release()  # Failed attempt with unknown billed usage retains reservation.
     with pytest.raises(budgets.ProviderBudgetRejected):
         budget.acquire(21)
     three = budget.acquire(20)
+    three.start(provider="fake", endpoint="fake")
     three.release({"total_tokens": 1})
     with pytest.raises(budgets.ProviderBudgetRejected):
         budget.acquire(1)
@@ -158,7 +161,9 @@ def test_token_oversize_rejects_without_truncation_and_usage_debt_blocks() -> No
     with pytest.raises(budgets.ProviderBudgetRejected) as caught:
         budget.acquire(101)
     assert caught.value.retryable is False
-    budget.acquire(30).release({"total_tokens": 101})
+    permit = budget.acquire(30)
+    permit.start(provider="fake", endpoint="fake")
+    permit.release({"total_tokens": 101})
     with pytest.raises(budgets.ProviderBudgetRejected):
         budget.acquire(1)
 
@@ -318,6 +323,205 @@ def test_repeated_async_cancellation_keeps_permit_until_actual_close(monkeypatch
         assert budget.snapshot()["inFlight"] == 0
 
     asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("cancel_phase", ["body", "cleanup", "body_and_cleanup"])
+def test_native_close_error_preserves_cancellation_and_holds_permit(monkeypatch, cancel_phase):
+    async def scenario():
+        budget = budgets.ProviderBudget(
+            budgets.ProviderBudgetSettings(max_concurrency=1, wait_timeout_seconds=0.001)
+        )
+        monkeypatch.setattr(budgets, "_PROCESS_BUDGET", budget)
+        started, closing, finish_close = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+        class Stream:
+            chunks = iter([_answer_chunk("hello")])
+
+            def __aiter__(self):
+                return self
+
+            async def __anext__(self):
+                started.set()
+                if cancel_phase != "cleanup":
+                    await asyncio.Future()
+                try:
+                    return next(self.chunks)
+                except StopIteration:
+                    raise StopAsyncIteration from None
+
+            async def aclose(self):
+                closing.set()
+                await finish_close.wait()
+                raise OSError("fake cleanup failure")
+
+        async def create(**kwargs):
+            return Stream()
+
+        adapter = GeminiNativeTextAuthorClient(
+            config=_native_config(),
+            client=SimpleNamespace(
+                aio=SimpleNamespace(models=SimpleNamespace(generate_content_stream=create))
+            ),
+        )
+
+        async def consume():
+            async for _ in adapter.stream_text(_text_request()):
+                pass
+
+        task = asyncio.create_task(consume())
+        try:
+            await asyncio.wait_for(started.wait(), 1)
+            if cancel_phase != "cleanup":
+                task.cancel()
+            await asyncio.wait_for(closing.wait(), 1)
+            if cancel_phase != "body":
+                task.cancel()
+            await asyncio.sleep(0)
+            assert not task.done()
+            assert budget.snapshot()["inFlight"] == 1
+            with pytest.raises(budgets.ProviderBudgetRejected):
+                await budget.acquire_async(1)
+            finish_close.set()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+            assert task.cancelled()
+            assert budget.snapshot()["inFlight"] == 0
+        finally:
+            finish_close.set()
+            await asyncio.gather(task, return_exceptions=True)
+
+    asyncio.run(scenario())
+
+
+def test_rpm_window_starts_at_actual_sdk_start_after_preparation():
+    now = [0.0]
+    budget = budgets.ProviderBudget(
+        budgets.ProviderBudgetSettings(requests_per_minute=1, wait_timeout_seconds=0.001),
+        monotonic=lambda: now[0],
+    )
+    first = budget.acquire(1)
+    now[0] = 0.01
+    first.start(provider="fake", endpoint="fake")
+    first.release()
+    now[0] = 60.0
+    with pytest.raises(budgets.ProviderBudgetRejected):
+        budget.acquire(1)
+    now[0] = 60.02
+    second = budget.acquire(1)
+    second.start(provider="fake", endpoint="fake")
+    second.release()
+
+
+def test_pending_sdk_start_reserves_rpm_until_start_or_release():
+    now = [0.0]
+    budget = budgets.ProviderBudget(
+        budgets.ProviderBudgetSettings(requests_per_minute=1, wait_timeout_seconds=0.001),
+        monotonic=lambda: now[0],
+    )
+    pending = budget.acquire(1)
+    now[0] = 120.0
+    try:
+        with pytest.raises(budgets.ProviderBudgetRejected):
+            budget.acquire(1)
+    finally:
+        pending.release()
+    budget.acquire(1).release()
+
+
+def test_preparation_failure_refunds_unstarted_rpm_and_token_reservations():
+    budget = budgets.ProviderBudget(
+        budgets.ProviderBudgetSettings(
+            requests_per_minute=1, tokens_per_minute=100, wait_timeout_seconds=0.001
+        )
+    )
+    pending = budget.acquire(100)
+    pending.release()  # No SDK call started; request preparation failed.
+    replacement = budget.acquire(100)
+    replacement.start(provider="fake", endpoint="fake")
+    replacement.release()
+    assert budget.snapshot()["inFlight"] == 0
+
+
+def test_invalid_responses_json_still_accounts_known_token_debt(monkeypatch):
+    budget = budgets.ProviderBudget(
+        budgets.ProviderBudgetSettings(tokens_per_minute=100_000, wait_timeout_seconds=0.001)
+    )
+    monkeypatch.setattr(budgets, "_PROCESS_BUDGET", budget)
+
+    def create(**kwargs):
+        return SimpleNamespace(
+            status="completed", output=[], output_text="invalid JSON",
+            usage={"total_tokens": 100_001},
+        )
+
+    adapter = OpenAIResponsesAuthorClient(
+        config=_config(), client=SimpleNamespace(responses=SimpleNamespace(create=create))
+    )
+    with pytest.raises(AuthorClientError, match="not valid JSON"):
+        adapter.complete_structured(_request())
+    with pytest.raises(budgets.ProviderBudgetRejected):
+        budget.acquire(1)
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+def test_native_abnormal_finish_still_accounts_known_token_debt(monkeypatch, asynchronous):
+    from tests.test_gemini_native_adapter import FakeClient, _usage
+
+    budget = budgets.ProviderBudget(
+        budgets.ProviderBudgetSettings(tokens_per_minute=100_000, wait_timeout_seconds=0.001)
+    )
+    monkeypatch.setattr(budgets, "_PROCESS_BUDGET", budget)
+    chunk = _answer_chunk("truncated", finish_reason="MAX_TOKENS")
+    chunk.usage_metadata = _usage(1, 100_000, 100_001)
+    fake = FakeAsyncClient([chunk]) if asynchronous else FakeClient([chunk])
+    adapter = GeminiNativeTextAuthorClient(config=_native_config(), client=fake)
+
+    async def consume():
+        async for _ in adapter.stream_text(_text_request()):
+            pass
+
+    with pytest.raises(AuthorClientError):
+        if asynchronous:
+            asyncio.run(consume())
+        else:
+            adapter.complete_text_stream(_text_request())
+    with pytest.raises(budgets.ProviderBudgetRejected):
+        budget.acquire(1)
+
+
+@pytest.mark.parametrize("provider", ["openai", "gemini"])
+def test_compatible_callback_error_still_accounts_known_token_debt(monkeypatch, provider):
+    from relationship_quest_chat.adapters.llm.gemini_openai_compatible import (
+        GeminiOpenAICompatibleAuthorClient,
+    )
+    from relationship_quest_chat.adapters.llm.openai_compatible_chat import (
+        OpenAICompatibleChatAuthorClient,
+    )
+    from tests.test_gemini_openai_compatible_adapter import _config as gemini_config
+    from tests.test_openai_compatible_chat_adapter import FakeClient, _chunk, _openai_config
+    from tests.test_openai_compatible_chat_adapter import _text_request as text_request
+
+    budget = budgets.ProviderBudget(
+        budgets.ProviderBudgetSettings(tokens_per_minute=100_000, wait_timeout_seconds=0.001)
+    )
+    monkeypatch.setattr(budgets, "_PROCESS_BUDGET", budget)
+    chunk = _chunk("hello")
+    chunk.usage = {"total_tokens": 100_001}
+    config = _openai_config() if provider == "openai" else gemini_config()
+    adapter_type = (
+        OpenAICompatibleChatAuthorClient
+        if provider == "openai"
+        else GeminiOpenAICompatibleAuthorClient
+    )
+    adapter = adapter_type(config=config, client=FakeClient([chunk]))
+
+    def disconnected(_):
+        raise RuntimeError("consumer disconnected")
+
+    with pytest.raises(RuntimeError, match="disconnected"):
+        adapter.complete_text_stream(text_request(config.config_version), disconnected)
+    with pytest.raises(budgets.ProviderBudgetRejected):
+        budget.acquire(1)
 
 
 def test_sync_callback_failure_closes_actual_stream_before_permit_release(monkeypatch):

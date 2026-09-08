@@ -40,6 +40,9 @@ at the head can delay smaller requests, but every waiter has a finite deadline. 
 cancelled waiter is removed immediately. A caller cancelling `asyncio.to_thread`
 does not release the running blocking adapter's permit. Streams hold capacity until
 the SDK stream closes, including error and repeated cancellation paths. Cleanup
+errors preserve cancellation from the stream body or during cleanup; they cannot
+turn a disconnected caller into an ordinary retryable failure. The permit remains
+held until the close attempt finishes, even if that close attempt fails. Cleanup
 cannot free capacity while the underlying call is still alive. A provider stream
 whose close never returns therefore holds its permit; alert on sustained inflight
 and use the configured provider timeout/process lifecycle to recover.
@@ -49,16 +52,21 @@ of envelope allowance plus the pinned `max_output_tokens`. This is an intentiona
 conservative **estimate**, not a provider tokenizer or a guaranteed billing ceiling.
 It does not alter or truncate prompts or output settings. Vendor tokenization,
 reasoning and hidden framing may differ. Actual `total_tokens` (or normalized input
-+ output usage) reconciles the reservation. Missing usage, errors, and invalid
-responses retain the estimate. Underestimated usage creates debt and stops further
++ output usage) reconciles the reservation. Adapters record known usage before
+response validation and user callbacks, so invalid JSON, abnormal finish, callback
+failure, cancellation, or close failure cannot discard usage already received.
+Missing usage retains the estimate. Underestimated usage creates debt and stops further
 admissions until sufficient budget expires; it cannot undo already consumed tokens.
 Active reservations do not expire mid-stream. Finished usage is retained for 60–61
 seconds after completion in bounded one-second buckets, so long streams and failed
 attempts cannot release token budget early. A single estimate larger than the
 process TPM allocation fails permanently with `failure_kind=capacity`; it is never
-silently truncated. Other capacity rejection is retryable. RPM is reserved at
-admission immediately before request preparation and retained for 60 seconds even
-if preparation fails, which can conservatively charge a non-network attempt.
+silently truncated. Other capacity rejection is retryable. RPM admission reserves
+a pending start slot that does not expire during request preparation. The actual
+SDK boundary converts that slot into a timestamp retained for 60 seconds. A permit
+released before any SDK start returns its pending RPM and token reservations;
+failed preparation therefore cannot create phantom billed usage or expire a
+reserved start before it actually occurs.
 
 ## Metrics
 

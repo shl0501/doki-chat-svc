@@ -287,6 +287,7 @@ class GeminiNativeTextAuthorClient:
         usage: object | None = None
         finish_reason: object | None = None
         stream: object | None = None
+        cancelled = False
         try:
             try:
                 _provider_permit.start(
@@ -304,6 +305,7 @@ class GeminiNativeTextAuthorClient:
                     chunk_usage = getattr(chunk, "usage_metadata", None)
                     if chunk_usage is not None:
                         usage = chunk_usage
+                        _provider_permit.record_usage(_native_usage(usage))
                     for candidate in getattr(chunk, "candidates", None) or ():
                         candidate_finish_reason = getattr(candidate, "finish_reason", None)
                         if candidate_finish_reason is not None:
@@ -342,10 +344,13 @@ class GeminiNativeTextAuthorClient:
                     chunk_count=chunk_count,
                 )
             )
+        except asyncio.CancelledError:
+            cancelled = True
+            raise
         finally:
             closer = getattr(stream, "aclose", None)
             if callable(closer):
-                await close_async_stream(stream)
+                await close_async_stream(stream, cancelled=cancelled)
 
     def _native_config(
         self,
@@ -419,6 +424,7 @@ class GeminiNativeTextAuthorClient:
                 chunk_usage = getattr(chunk, "usage_metadata", None)
                 if chunk_usage is not None:
                     usage = chunk_usage
+                    _provider_permit.record_usage(_native_usage(usage))
                 for candidate in getattr(chunk, "candidates", None) or ():
                     candidate_finish_reason = getattr(candidate, "finish_reason", None)
                     if candidate_finish_reason is not None:

@@ -205,6 +205,7 @@ class OpenAICompatibleChatAuthorClient:
                     stream,
                     started_ns=started_ns,
                     on_text_delta=on_text_delta,
+                    _provider_permit=_provider_permit,
                 )
             finally:
                 closer = getattr(stream, "close", None)
@@ -249,6 +250,7 @@ class OpenAICompatibleChatAuthorClient:
         stream: Any,
         *,
         started_ns: int,
+        _provider_permit,
         on_text_delta: Callable[[str], None] | None = None,
     ) -> _StreamedChatCompletion:
         content_parts: list[str] = []
@@ -269,6 +271,7 @@ class OpenAICompatibleChatAuthorClient:
             chunk_usage = getattr(chunk, "usage", None)
             if chunk_usage is not None:
                 usage = chunk_usage
+                _provider_permit.record_usage(usage)
 
             choices = getattr(chunk, "choices", None)
             if not choices:
