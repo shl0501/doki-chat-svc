@@ -227,6 +227,9 @@ class RunStore:
     ) -> dict[str, Any]:
         return self._journey.carryover_options(character_uid, chapter_uid, user_id=user_id)
 
+    def require_owned_run(self, run_id: str, *, user_id: str = DEFAULT_LOCAL_USER_ID) -> None:
+        self._query.require_owned_run(run_id, user_id=user_id)
+
     def get(self, run_id: str, *, user_id: str = DEFAULT_LOCAL_USER_ID) -> dict[str, Any]:
         return self._query.get(run_id, user_id=user_id)
 

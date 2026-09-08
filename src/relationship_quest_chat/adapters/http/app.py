@@ -845,9 +845,9 @@ async def open_session_opening_stream(
 ) -> StreamingResponse:
     request_started = time.monotonic()
     user_id = _resolve_user(x_user_id)
-    await asyncio.to_thread(_store.get, run_id, user_id=user_id)
     settings = RuntimeSettings.from_env()
     if settings.generation_execution_mode is GenerationExecutionMode.INLINE:
+        await _inline_calls.run(_store.require_owned_run, run_id, user_id=user_id)
         _reject_tts_when_text_only(body.ttsClientId)
         session = await _inline_generation.open_opening(
             run_id,
@@ -860,6 +860,7 @@ async def open_session_opening_stream(
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
         )
+    await asyncio.to_thread(_store.get, run_id, user_id=user_id)
     if not _draft_stream_hub.ready:
         raise DraftStreamUnavailable()
     subscription = _draft_stream_hub.subscribe(run_id)
@@ -962,9 +963,9 @@ async def send_message_stream(
 ) -> StreamingResponse:
     request_started = time.monotonic()
     user_id = _resolve_user(x_user_id)
-    await asyncio.to_thread(_store.get, run_id, user_id=user_id)
     settings = RuntimeSettings.from_env()
     if settings.generation_execution_mode is GenerationExecutionMode.INLINE:
+        await _inline_calls.run(_store.require_owned_run, run_id, user_id=user_id)
         _reject_tts_when_text_only(body.ttsClientId)
         _validate_inline_input(body.userMessage)
         session = await _inline_generation.open(
@@ -976,6 +977,7 @@ async def send_message_stream(
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
         )
+    await asyncio.to_thread(_store.get, run_id, user_id=user_id)
     if not _draft_stream_hub.ready:
         raise DraftStreamUnavailable()
     subscription = _draft_stream_hub.subscribe(run_id)

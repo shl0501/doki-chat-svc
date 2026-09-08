@@ -451,6 +451,12 @@ class InMemoryChapterRunRepository:
             )
             self._runs[new_run.run_id] = stored_run
 
+    def require_run_owner(self, run_id: str, *, user_id: str) -> None:
+        with self._lock:
+            run = self._runs.get(run_id)
+            if run is None or run.user_id != user_id:
+                raise UnknownRun(f"unknown run: {run_id}")
+
     def load_run(self, run_id: str, *, user_id: str | None = None) -> PersistedRun:
         with self._lock:
             run = self._runs.get(run_id)

@@ -504,6 +504,17 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
                 f"run content is not an exact release selection: {new_run.run_id}"
             )
 
+    def require_run_owner(self, run_id: str, *, user_id: str) -> None:
+        with self._engine.connect() as conn:
+            owned = conn.execute(
+                sa.select(schema.chapter_runs.c.id).where(
+                    schema.chapter_runs.c.id == run_id,
+                    schema.chapter_runs.c.user_id == user_id,
+                )
+            ).scalar_one_or_none()
+        if owned is None:
+            raise UnknownRun(f"unknown run: {run_id}")
+
     def load_run(self, run_id: str, *, user_id: str | None = None) -> PersistedRun:
         with self._engine.begin() as conn:
             # Assessment projection updates the aggregate and public cursor in one

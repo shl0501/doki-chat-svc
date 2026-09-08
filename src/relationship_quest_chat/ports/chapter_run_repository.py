@@ -452,6 +452,9 @@ class ChapterRunRepository(Protocol):
 
     def create_run(self, new_run: NewRun, *, initial_snapshot: ChapterSnapshot) -> None: ...
     def load_run(self, run_id: str, *, user_id: str | None = None) -> PersistedRun: ...
+    def require_run_owner(self, run_id: str, *, user_id: str) -> None:
+        """Hide unknown and foreign-owned runs without hydrating run content or history."""
+        ...
     def list_runs(self, *, user_id: str, character_uid: UUID) -> tuple[PersistedRun, ...]:
         """이 소유자가 이 캐릭터로 연 run 전부를 `(started_at, run_id)` 오름차순으로.
 
