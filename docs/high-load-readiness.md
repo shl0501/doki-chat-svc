@@ -52,6 +52,22 @@ API runner: 일반 상태 확인 또는 명시적 종료·정산 처리
 
 외부 HTTP/provider 응답을 기다리는 동안 DB 트랜잭션을 유지하지 않는다. API의 동일 pair 잠금 재사용은 같은 바깥 트랜잭션 안에서만 유효하고 commit·rollback 뒤에는 다시 획득한다. savepoint에서 얻은 잠금을 바깥 트랜잭션의 획득 증거로 저장하지 않는다.
 
+### 065 후보 fault 재시험과 후속 설계
+
+`faults100-065-01`은 통과하지 못했다. 총 630개 요청 중 55개가 실패했고 33개는 예상 밖 실패였다. disconnect 재시도에서 Chat은 attempt 2를 접수했지만 API 원장은 attempt 1을 `STREAMING`으로 유지했고, API는 첫 `accepted`를 신원 불일치로 판단해 `502 UPSTREAM_PROTOCOL_ERROR`를 반환했다. 이 결과는 065의 성공 근거로 사용하지 않는다.
+
+다음 보완의 API·Chat 후보 구현과 제한된 회귀는 준비됐다. 저장소 전체 gate, `faults100-065-01` 재시험 및 지속 부하는 아직 완료되지 않았다.
+
+- API가 Chat에 보내는 내부 message와 opening 요청에 양의 정수 `targetAttempt`를 포함한다. Chat은 지정된 attempt만 시작하거나 재생하며, attempt 2의 중복 요청으로 attempt 3을 자동 시작하지 않는다.
+- API는 POST 전에 유한한 preflight를 수행한다. 신규 요청임이 확인되면 attempt 1을 지정하고, 기존 요청은 알려진 접수·terminal 증거로 재생·재시도 target을 정한다. 실행 중이거나 접수 여부가 불명확하면 재시도 가능한 응답을 반환하고 POST하지 않는다.
+- 실패한 attempt `N`을 `PENDING`으로 되돌릴 때 pair 상한 64개의 자리를 예약하고, `N+1`을 프로세스 재시작 뒤에도 같은 target으로 유지한다.
+- 각 요청은 유한 조회 전에 최대 attempt를 고정한다. 다른 요청이 더 새 실패를 반영해도 이 요청은 다음 attempt를 자동 승인하지 않으며, 원장이 최대값보다 앞서 있으면 POST 없이 재시도 가능한 409를 반환한다.
+- Chat은 같은 target 요청에서 기존 접수 또는 terminal을 재생하고 다음 attempt를 만들지 않는다. API는 실행 중이거나 불명확한 preflight에서 POST하지 않으며, 변경 불가능한 terminal의 정확한 target만 새 provider 실행 없이 재생한다.
+- 재시도 `PENDING` 행은 나이만으로 해제하지 않는다. 정확한 target의 결과 또는 확인된 close/end로만 해소한다.
+- 원격 settlement, `ABANDONED`, FREE_CHAT `COMPLETED`로 실제 닫힘을 검증한 sweep만 pair·행·claim 및 정확한 실패 신원을 다시 확인해 이전 예약을 해제한다. 종료 의도나 force/close 장벽만으로는 해제하지 않는다.
+- 기존 데이터의 attempt 공백은 추측해 채우거나 POST하지 않고 재시도 가능한 진단 오류로 남긴다. 이번 변경은 그 공백을 자동 복구하지 않는다.
+- 이 보완은 서비스 사이의 비공개 계약이다. 별도 provider generation worker, 만료 전 admission, iOS 계약 변경은 포함하지 않는다.
+
 ## 로컬 실행 예산
 
 모델 지연은 생성 0.5초, 평가 1초, clip 0.1초인 합성 fixture다. 평가 polling 간격 0.25초를 포함하고 목표 이용률 70%로 슬롯을 계산한다. 100명이 각각 15초마다 발화하는 6.667턴/초에는 평가 슬롯 12개와 생성 슬롯 8개를 할당한다.

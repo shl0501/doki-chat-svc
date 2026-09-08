@@ -27,6 +27,7 @@ from relationship_quest_chat.domain.turn_output import (
     GenerationExecutionMode,
     GenerationJob,
     GenerationResultSnapshot,
+    GenerationStatus,
     GenerationTextCommit,
     OpeningSource,
     TextSegment,
@@ -119,6 +120,28 @@ class GenerationInProgress(ChapterRepositoryError):
     """A different client message already has active generation work for this run."""
 
     retry_after_seconds = 1
+
+
+def validate_generation_target(target_attempt: int | None, existing: GenerationJob | None) -> None:
+    """Validate an exact retry command; adapters repeat this under their admission lock.
+
+    The current attempt may only be replayed. Only a known retryable failure can
+    advance to the immediately following target. Omission retains legacy retry.
+    """
+    if target_attempt is None:
+        return
+    if type(target_attempt) is not int or target_attempt <= 0:
+        raise ValueError("target_attempt must be a positive integer")
+    if existing is None:
+        allowed = target_attempt == 1
+    else:
+        allowed = target_attempt == existing.attempts or (
+            target_attempt == existing.attempts + 1
+            and existing.status is GenerationStatus.FAILED
+            and existing.last_error_retryable is True
+        )
+    if not allowed:
+        raise GenerationInProgress("generation target attempt does not match current state")
 
 
 class AssessmentCapacityExceeded(ChapterRepositoryError):
@@ -510,6 +533,7 @@ class ChapterRunRepository(Protocol):
         tts_client_id: str | None,
         lease_seconds: float,
         receipt: GenerationAdmissionReceipt | None = None,
+        target_attempt: int | None = None,
     ) -> GenerationAttemptStart: ...
     def commit_generation_text(
         self,
@@ -538,6 +562,7 @@ class ChapterRunRepository(Protocol):
         tts_client_id: str | None,
         lease_seconds: float,
         receipt: GenerationAdmissionReceipt | None = None,
+        target_attempt: int | None = None,
     ) -> GenerationAttemptStart: ...
     def commit_opening_text(
         self,

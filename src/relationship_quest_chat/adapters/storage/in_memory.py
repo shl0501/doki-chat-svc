@@ -83,6 +83,7 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     TurnSuperseded,
     UnknownRun,
     require_recoverable_run,
+    validate_generation_target,
     validate_lease_seconds,
     validate_run_content_bundle,
     validate_stored_assessment_result,
@@ -771,6 +772,7 @@ class InMemoryChapterRunRepository:
         tts_client_id: str | None,
         lease_seconds: float,
         receipt: GenerationAdmissionReceipt | None = None,
+        target_attempt: int | None = None,
     ) -> GenerationAttemptStart:
         receipt = receipt or GenerationAdmissionReceipt()
         with self._lock:
@@ -781,6 +783,9 @@ class InMemoryChapterRunRepository:
                 job = self._generation_jobs[existing_id]
                 if not generation_user_text_equal(job.user_text, user_text):
                     raise IdempotencyKeyReused("client message id was reused")
+                validate_generation_target(target_attempt, self._generation_job(job))
+                if target_attempt == job.attempts:
+                    return receipt.capture(self._replay_target_locked(job))
                 if job.status is GenerationStatus.READY:
                     return receipt.capture(
                         GenerationAttemptStart(
@@ -835,6 +840,7 @@ class InMemoryChapterRunRepository:
                         accepted=accepted,
                     )
                 )
+            validate_generation_target(target_attempt, None)
             if run.status != ChapterStatus.ACTIVE.value:
                 raise TurnSuperseded("generation run is no longer active")
             if any(
@@ -913,6 +919,7 @@ class InMemoryChapterRunRepository:
         tts_client_id: str | None,
         lease_seconds: float,
         receipt: GenerationAdmissionReceipt | None = None,
+        target_attempt: int | None = None,
     ) -> GenerationAttemptStart:
         receipt = receipt or GenerationAdmissionReceipt()
         with self._lock:
@@ -924,6 +931,11 @@ class InMemoryChapterRunRepository:
                 if existing.turn_no != 0:
                     raise IdempotencyKeyReused("client message id was reused")
             opening = self._opening_job_locked(run_id)
+            validate_generation_target(
+                target_attempt, self._generation_job(opening) if opening is not None else None
+            )
+            if opening is not None and target_attempt == opening.attempts:
+                return receipt.capture(self._replay_target_locked(opening))
             pinned = run.run_fields.get("opening_dialogue")
             if pinned:
                 if opening is not None:
@@ -978,6 +990,56 @@ class InMemoryChapterRunRepository:
                     lease_seconds=lease_seconds,
                 )
             )
+
+    def _replay_target_locked(self, job: _GenerationJob) -> GenerationAttemptStart:
+        """Return this exact attempt, recovering only its already expired lease."""
+        if (
+            job.status
+            in {
+                GenerationStatus.GENERATING_TEXT,
+                GenerationStatus.TEXT_COMMITTED,
+                GenerationStatus.PREPARING_TURN_OUTPUT,
+            }
+            and job.lease_expires_at is not None
+            and job.lease_expires_at <= self._clock()
+        ):
+            job.status = GenerationStatus.FAILED
+            job.lease_expires_at = None
+            job.last_error_code = (
+                "INLINE_LEASE_EXPIRED"
+                if job.execution_mode is GenerationExecutionMode.INLINE
+                else "GENERATION_LEASE_EXPIRED"
+            )
+            job.last_error_retryable = True
+            self._generation_terminal_events[job.job_id] = self._append_generation_event(
+                job,
+                "failed",
+                {
+                    "errorCode": job.last_error_code,
+                    "retryable": True,
+                    "attempt": job.attempts,
+                },
+            )
+        if job.status not in {GenerationStatus.READY, GenerationStatus.FAILED}:
+            raise GenerationInProgress(f"generation already active for run: {job.run_id}")
+        accepted = next(
+            (
+                event
+                for event in reversed(self._generation_events)
+                if event.job_id == job.job_id
+                and event.event_type == "accepted"
+                and event.payload.get("attempt") == job.attempts
+            ),
+            None,
+        )
+        return GenerationAttemptStart(
+            self._generation_job(job),
+            GenerationAttemptDisposition.READY_REPLAY
+            if job.status is GenerationStatus.READY
+            else GenerationAttemptDisposition.FAILED_REPLAY,
+            accepted=accepted,
+            terminal=self._generation_terminal_events[job.job_id],
+        )
 
     def commit_opening_text(
         self,

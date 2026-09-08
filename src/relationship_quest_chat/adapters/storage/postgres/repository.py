@@ -34,7 +34,7 @@ from uuid import UUID, uuid4
 
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from relationship_quest_chat.adapters.content.aggregate_repository import PostgresContentRepository
 from relationship_quest_chat.adapters.storage.chapter_serde import (
@@ -88,6 +88,7 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     StoredAssessmentResult,
     TurnSuperseded,
     UnknownRun,
+    validate_generation_target,
     validate_lease_seconds,
     validate_run_content_bundle,
     validate_stored_assessment_result,
@@ -948,6 +949,7 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
         tts_client_id: str | None,
         lease_seconds: float,
         receipt: GenerationAdmissionReceipt | None = None,
+        target_attempt: int | None = None,
     ) -> GenerationAttemptStart:
         receipt = receipt or GenerationAdmissionReceipt()
         jobs = schema.generation_jobs
@@ -964,6 +966,9 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
             if existing is not None:
                 if not generation_user_text_equal(existing["user_text"], user_text):
                     raise IdempotencyKeyReused("client message id was reused")
+                validate_generation_target(target_attempt, self._generation_job_from_row(existing))
+                if target_attempt == int(existing["attempts"]):
+                    return receipt.capture(self._replay_target_row(conn, existing))
                 status = GenerationStatus(existing["status"])
                 if (
                     status
@@ -1096,6 +1101,7 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
                         accepted=accepted,
                     )
                 )
+            validate_generation_target(target_attempt, None)
             run = (
                 conn.execute(
                     sa.select(schema.chapter_runs.c.current_turn_no, schema.chapter_runs.c.status)
@@ -1213,10 +1219,16 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
         tts_client_id: str | None,
         lease_seconds: float,
         receipt: GenerationAdmissionReceipt | None = None,
+        target_attempt: int | None = None,
     ) -> GenerationAttemptStart:
         receipt = receipt or GenerationAdmissionReceipt()
         jobs = schema.generation_jobs
         with self._engine.begin() as conn:
+            # Targeted replay may overlap an inline commit in another process.
+            # Follow that commit's job -> run order when the opening exists.
+            opening = (
+                self._opening_job_row(conn, run_id) if target_attempt is not None else None
+            )
             run_row = (
                 conn.execute(
                     sa.select(schema.chapter_runs)
@@ -1240,7 +1252,18 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
             )
             if client_job is not None and int(client_job["turn_no"]) != 0:
                 raise IdempotencyKeyReused("client message id was reused")
-            opening = self._opening_job_row(conn, run_id)
+            if opening is None:
+                # A first opening can have appeared while we waited for the run.
+                # Do not wait on its job while retaining the inverse run lock.
+                opening = self._opening_job_row(
+                    conn, run_id, nowait=target_attempt is not None
+                )
+            validate_generation_target(
+                target_attempt,
+                self._generation_job_from_row(opening) if opening is not None else None,
+            )
+            if opening is not None and target_attempt == int(opening["attempts"]):
+                return receipt.capture(self._replay_target_row(conn, opening))
             pinned = run_row["opening_dialogue"]
             if pinned:
                 if opening is not None:
@@ -1315,6 +1338,67 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
                     lease_seconds=lease_seconds,
                 )
             )
+
+    def _replay_target_row(self, conn: sa.Connection, row: Mapping) -> GenerationAttemptStart:
+        """Caller owns the job lock; an exact retry never allocates the next attempt."""
+        jobs = schema.generation_jobs
+        if (
+            row["status"]
+            in {
+                GenerationStatus.GENERATING_TEXT.value,
+                GenerationStatus.TEXT_COMMITTED.value,
+                GenerationStatus.PREPARING_TURN_OUTPUT.value,
+            }
+            and row["lease_expires_at"] is not None
+            and conn.scalar(sa.select(row["lease_expires_at"] <= sa.func.clock_timestamp()))
+        ):
+            code = (
+                "INLINE_LEASE_EXPIRED"
+                if row["execution_mode"] == GenerationExecutionMode.INLINE.value
+                else "GENERATION_LEASE_EXPIRED"
+            )
+            row = (
+                conn.execute(
+                    sa.update(jobs)
+                    .where(jobs.c.job_id == row["job_id"])
+                    .values(
+                        status=GenerationStatus.FAILED.value,
+                        lease_expires_at=None,
+                        last_error_code=code,
+                        last_error_retryable=True,
+                        updated_at=sa.func.clock_timestamp(),
+                    )
+                    .returning(jobs)
+                )
+                .mappings()
+                .one()
+            )
+            self._insert_generation_event(
+                conn,
+                row,
+                "failed",
+                {
+                    "errorCode": code,
+                    "retryable": True,
+                    "attempt": int(row["attempts"]),
+                },
+            )
+        if row["status"] not in {GenerationStatus.READY.value, GenerationStatus.FAILED.value}:
+            raise GenerationInProgress(f"generation already active for run: {row['run_id']}")
+        accepted = self._generation_events_for_attempt(
+            conn, row["job_id"], int(row["attempts"]), "accepted"
+        )
+        ready = row["status"] == GenerationStatus.READY.value
+        return GenerationAttemptStart(
+            self._generation_job_from_row(row),
+            GenerationAttemptDisposition.READY_REPLAY
+            if ready
+            else GenerationAttemptDisposition.FAILED_REPLAY,
+            accepted=accepted[-1] if accepted else None,
+            terminal=self._terminal_generation_event(
+                conn, row["job_id"], "output_ready" if ready else "failed"
+            ),
+        )
 
     def commit_opening_text(
         self,
@@ -1412,15 +1496,22 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
 
     @staticmethod
     def _opening_job_row(
-        conn: sa.Connection, run_id: str, *, for_update: bool = True
+        conn: sa.Connection, run_id: str, *, for_update: bool = True, nowait: bool = False
     ) -> Mapping | None:
         query = sa.select(schema.generation_jobs).where(
             schema.generation_jobs.c.run_id == run_id,
             schema.generation_jobs.c.turn_no == 0,
         )
         if for_update:
-            query = query.with_for_update()
-        return conn.execute(query).mappings().one_or_none()
+            query = query.with_for_update(nowait=nowait)
+        try:
+            return conn.execute(query).mappings().one_or_none()
+        except DBAPIError as error:
+            if nowait and getattr(error.orig, "sqlstate", None) == "55P03":
+                raise GenerationInProgress(
+                    f"generation already active for run: {run_id}"
+                ) from error
+            raise
 
     def _replay_opening_row(
         self,

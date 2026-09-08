@@ -59,6 +59,7 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     IdempotencyKeyReused,
     OpeningWindowClosed,
     StaleGenerationClaim,
+    validate_generation_target,
 )
 from relationship_quest_chat.ports.turn_output import TtsClient, VoiceChannel
 
@@ -130,6 +131,7 @@ class InlineGenerationService:
         user_text: str,
         *,
         tts_client_id: str | None = None,
+        target_attempt: int | None = None,
     ) -> InlineGenerationSession:
         existing = await self._calls.run(
             self._repository.generation_job_for_message, run_id, client_message_id
@@ -137,6 +139,31 @@ class InlineGenerationService:
         if existing is not None:
             if not generation_user_text_equal(existing.user_text, user_text):
                 raise IdempotencyKeyReused("client message id was reused")
+        validate_generation_target(target_attempt, existing)
+        if existing is not None and target_attempt == existing.attempts:
+            if run_id in self._live_runs and existing.status.value != "READY":
+                raise GenerationInProgress(f"generation owner still active for run: {run_id}")
+            # This target cannot start: attempts only advance. Recheck under the
+            # repository lock without requiring a provider slot for terminal replay.
+            started = await self._calls.run(
+                self._repository.start_generation_attempt,
+                run_id,
+                client_message_id,
+                user_text,
+                execution_mode=GenerationExecutionMode.INLINE,
+                tts_client_id=tts_client_id,
+                lease_seconds=self._lease_seconds,
+                target_attempt=target_attempt,
+            )
+            return InlineGenerationSession(
+                self,
+                started.job,
+                None,
+                started.accepted,
+                started.terminal,
+                disposition=started.disposition,
+            )
+        if existing is not None:
             if existing.status.value == "READY" or (
                 existing.status.value == "FAILED" and existing.last_error_retryable is not True
             ):
@@ -205,6 +232,7 @@ class InlineGenerationService:
             execution_mode=GenerationExecutionMode.INLINE,
             tts_client_id=tts_client_id,
             lease_seconds=self._lease_seconds,
+            **({"target_attempt": target_attempt} if target_attempt is not None else {}),
         )
 
     async def _admit(self, operation, run_id: str, *args, **kwargs):
@@ -314,10 +342,32 @@ class InlineGenerationService:
         client_message_id: str,
         *,
         tts_client_id: str | None = None,
+        target_attempt: int | None = None,
     ) -> InlineGenerationSession:
         """Start or replay the one durable turn-zero opening attempt."""
 
         existing = await self._calls.run(self._repository.opening_generation_job, run_id)
+        validate_generation_target(target_attempt, existing)
+        if existing is not None and target_attempt == existing.attempts:
+            if run_id in self._live_runs and existing.status.value != "READY":
+                raise GenerationInProgress(f"generation owner still active for run: {run_id}")
+            started = await self._calls.run(
+                self._repository.start_opening_attempt,
+                run_id,
+                client_message_id,
+                execution_mode=GenerationExecutionMode.INLINE,
+                tts_client_id=tts_client_id,
+                lease_seconds=self._lease_seconds,
+                target_attempt=target_attempt,
+            )
+            return InlineGenerationSession(
+                self,
+                started.job,
+                None,
+                started.accepted,
+                started.terminal,
+                disposition=started.disposition,
+            )
         if existing is not None:
             if existing.status.value == "READY" or (
                 existing.status.value == "FAILED" and existing.last_error_retryable is not True
@@ -365,6 +415,7 @@ class InlineGenerationService:
                 execution_mode=GenerationExecutionMode.INLINE,
                 tts_client_id=tts_client_id,
                 lease_seconds=self._lease_seconds,
+                **({"target_attempt": target_attempt} if target_attempt is not None else {}),
             )
         except OpeningWindowClosed:
             emit_operational_event(LOGGER, "session_opening.window_closed", executionMode="inline")

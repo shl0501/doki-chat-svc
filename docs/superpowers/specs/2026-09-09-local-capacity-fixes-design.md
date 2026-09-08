@@ -8,6 +8,8 @@
 
 [2026-09-08 시험 보고서](../../capacity-baseline-20260908.md)가 재현 근거다. 일반 100명에서 발화 180회를 계획했으나 178회만 발행했고 175회 성공, 3회 502, 2회 발행 누락이 있었다. 응답 p95는 41.848초였다. 반면 Chat 생성 p95는 0.552초였고 평가·DB 포화는 관측되지 않았다. FREE_CHAT은 첫 메시지와 종료가 실패했다. SSE 중단 후에는 약 120초의 lease 만료로 복구됐지만 즉시 취소 정리는 완료되지 않았다.
 
+후속 `faults100-065-01` 시험도 실패로 보존한다. 총 630개 요청 중 55개가 실패했고 33개는 예상 밖 실패였다. disconnect 재시도에서 Chat은 attempt 2를 접수했지만 API 원장은 이전 attempt 1을 `STREAMING`으로 유지했다. API는 첫 `accepted`의 신원이 원장과 다르다고 판단해 `502 UPSTREAM_PROTOCOL_ERROR`를 반환했다. 이 결과는 065 후보의 통과 근거가 아니며, 아래의 정확한 attempt 지정 프로토콜을 구현하고 같은 fault를 다시 검증해야 한다.
+
 2026-09-09 `git fetch origin` 결과는 아래와 같다. 두 시험 작업 트리는 깨끗하며 해당 main을 모두 포함한다. 기존 1–5번 개선은 시험 브랜치에 구현되어 있고 main 반영·배포는 아직 남아 있다.
 
 | 저장소 | 시험 및 다음 구현 출발점 | 확인한 origin/main | main 대비 |
@@ -89,6 +91,20 @@ FREE_CHAT의 무정산 종료 완료와 유한 챕터의 `ABANDONED` 정리 상�
 정상 취소 fixture의 판정 목표는 서버가 disconnect를 관측한 때부터 SDK 종료·DB terminal·credit 반환까지 5초 이내다. 이 기준은 사전에 고정하며 정상적으로 닫힌 결과만 사후 선택하지 않는다. 고의로 close/DB를 중단시킨 장애 fixture는 별도로 판정한다.
 
 SDK 종료나 DB 완료가 불확실하면 임의의 실패·슬롯 반환을 하지 않는다. 소유 중인 작업과 슬롯을 계속 계산하고 정리 미완료를 계측한다. 기존 120초 lease 회수는 프로세스 종료·불확실한 실패의 최후 복구 경로로 유지한다. 같은 프로세스의 살아 있는 소유자를 무시하고 재시작하지 않는다. 다른 replica의 lease 회수와 외부 provider의 계속 실행이 겹칠 수 있는 장애 경계는 여전히 존재하므로, 이전·draining 프로세스를 포함한 fleet 예산과 재시도 여유를 유지한다. 전역 provider exactly-once 보장을 이번 수정의 성과로 주장하지 않는다.
+
+## 재시도 attempt 신원 고정 (후보 구현 완료, 실부하 검증 대기)
+
+API가 Chat에 보내는 내부 message와 opening 요청에 양의 정수 `targetAttempt`를 추가한다. Chat은 이 값이 지정한 attempt만 시작하거나 재생한다. 예를 들어 attempt 2의 중복 요청은 attempt 2를 재생할 수 있지만 스스로 attempt 3을 시작할 수 없다. 이는 서비스 사이의 비공개 계약이며 iOS의 공개 요청·SSE 계약은 바꾸지 않는다.
+
+API는 Chat POST 전에 유한한 preflight를 수행한다. 신규 요청임이 확인되면 attempt 1을 지정한다. 기존 요청은 알고 있는 접수 또는 terminal 증거로 현재 attempt와 재생·재시도 target을 정한다. 현재 실행 중이거나 접수 여부를 확정할 수 없으면 재시도 가능한 응답을 반환하고 Chat에 POST하지 않는다. 실패한 attempt `N`을 다시 `PENDING`으로 전이할 때는 회원·캐릭터별 미완료 상한 64개의 자리를 예약하고, `N+1`을 재시도 target으로 영속화해 프로세스가 중단돼도 같은 값을 사용한다.
+
+각 API 요청은 유한 조회를 시작하기 전에 자신이 보낼 수 있는 최대 attempt를 고정한다. 다른 요청이 그 사이 `N+1` 실패를 반영해도 이 요청이 `N+2`를 새로 승인할 수 없다. 현재 원장이 이 최대값보다 앞서 있으면 Chat에 POST하지 않고 재시도 가능한 409로 끝낸다. API preflight에서 실행 중이거나 불명확한 target도 POST하지 않는다. Chat이 같은 target 요청을 받은 경우에는 기존 접수 또는 terminal을 재생하고 새 provider 실행을 만들지 않으며, API는 변경 불가능한 terminal 증거를 정확한 target으로 재생해 새 용량을 만들지 않는다.
+
+재시도 `PENDING` 행은 나이만으로 삭제하거나 용량에서 빼지 않는다. 이전 POST가 늦게 도착할 수 있기 때문이다. API는 정확한 target의 결과를 확인하거나 Chat이 해당 요청을 닫았거나 끝냈음을 확인한 뒤에만 이 상태를 해소한다. 이 상한과 유한 preflight로 불확실한 행의 수와 요청 시간을 제한한다.
+
+종료 정리는 검증된 원격 settlement, `ABANDONED`, 또는 FREE_CHAT `COMPLETED`처럼 실제 닫힘을 확인한 경우에만 이전 FAILED attempt와 정확히 일치하는 `PENDING` 예약을 해제한다. 종료 의도나 API의 force/close 장벽만으로는 해제하지 않는다. pair 잠금, 턴 행 잠금, 조회 claim 및 job·attempt·terminal 신원을 모두 다시 확인해 늦게 접수된 새 attempt를 지우지 않는다. 기존 데이터에 attempt 공백이 있으면 새 값을 추측하거나 POST하지 않고 진단 가능한 재시도 오류로 닫는다. 이 보완은 과거 공백을 자동 복구하지 않는다.
+
+이번 보완에는 별도 provider generation worker, 만료 전에 미리 admission하는 경로, iOS 계약 변경을 포함하지 않는다. API와 Chat의 후보 구현 및 제한된 회귀는 준비됐지만, 저장소 전체 gate와 `faults100-065-01` 재시험 및 지속 부하가 끝나기 전에는 이 설계를 통과로 기록하지 않는다.
 
 ## 검증 범위와 완료 조건
 

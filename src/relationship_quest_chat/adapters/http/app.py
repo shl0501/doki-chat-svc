@@ -87,6 +87,7 @@ from relationship_quest_chat.operations.snapshot import (
     QueueSnapshot,
     read_operational_snapshot,
 )
+from relationship_quest_chat.ports.chapter_run_repository import GenerationInProgress
 from relationship_quest_chat.ports.content_repository import ContentRepository
 
 LOGGER = logging.getLogger("relationship_quest_chat.adapters.http.app")
@@ -326,6 +327,7 @@ _FINALIZE_TTS_OPENAPI_DESCRIPTION = (
 class SendMessageBody(BaseModel):
     userMessage: str = Field(min_length=1, max_length=4000)
     clientMessageId: str = Field(min_length=1, max_length=128)
+    targetAttempt: int | None = Field(default=None, strict=True, gt=0)
     ttsClientId: str | None = Field(
         default=None,
         min_length=1,
@@ -345,6 +347,7 @@ class OpenOpeningBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     clientMessageId: str = Field(min_length=1, max_length=128)
+    targetAttempt: int | None = Field(default=None, strict=True, gt=0)
     ttsClientId: str | None = Field(
         default=None,
         min_length=1,
@@ -401,6 +404,8 @@ def _accept_message(
     *,
     user_id: str,
 ) -> dict[str, Any]:
+    if body.targetAttempt is not None:
+        raise GenerationInProgress("targetAttempt requires inline generation")
     _reject_tts_when_text_only(body.ttsClientId)
     try:
         return _store.accept_message(
@@ -440,6 +445,8 @@ def _accept_opening(
     *,
     user_id: str,
 ) -> dict[str, Any]:
+    if body.targetAttempt is not None:
+        raise GenerationInProgress("targetAttempt requires inline generation")
     _reject_tts_when_text_only(body.ttsClientId)
     return _store.accept_opening(
         run_id,
@@ -853,6 +860,7 @@ async def open_session_opening_stream(
             run_id,
             body.clientMessageId,
             tts_client_id=body.ttsClientId,
+            **({"target_attempt": body.targetAttempt} if body.targetAttempt is not None else {}),
         )
         return InlineStreamingResponse(
             session,
@@ -860,6 +868,9 @@ async def open_session_opening_stream(
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
         )
+    if body.targetAttempt is not None:
+        await asyncio.to_thread(_store.require_owned_run, run_id, user_id=user_id)
+        raise GenerationInProgress("targetAttempt requires inline generation")
     await asyncio.to_thread(_store.get, run_id, user_id=user_id)
     if not _draft_stream_hub.ready:
         raise DraftStreamUnavailable()
@@ -969,7 +980,11 @@ async def send_message_stream(
         _reject_tts_when_text_only(body.ttsClientId)
         _validate_inline_input(body.userMessage)
         session = await _inline_generation.open(
-            run_id, body.clientMessageId, body.userMessage, tts_client_id=body.ttsClientId
+            run_id,
+            body.clientMessageId,
+            body.userMessage,
+            tts_client_id=body.ttsClientId,
+            **({"target_attempt": body.targetAttempt} if body.targetAttempt is not None else {}),
         )
         return InlineStreamingResponse(
             session,
@@ -977,6 +992,9 @@ async def send_message_stream(
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
         )
+    if body.targetAttempt is not None:
+        await asyncio.to_thread(_store.require_owned_run, run_id, user_id=user_id)
+        raise GenerationInProgress("targetAttempt requires inline generation")
     await asyncio.to_thread(_store.get, run_id, user_id=user_id)
     if not _draft_stream_hub.ready:
         raise DraftStreamUnavailable()

@@ -207,6 +207,25 @@ assert completed_replay_did_not_start_another_provider_call
 - [x] commit이 먼저 이긴 PG 경합에서는 대사·평가 job·credit 이전을 보존한다. `_committed` 플래그만으로 DB 결과를 추정하지 않는다.
 - [x] 실제 socket+PG 및 API→Chat 경로로 검증한다. 정상 취소 5초와 장애 시 실제 lease 회수를 별도로 보고한다. 커밋 단위: `fix(chat): own bounded cleanup across stream cancellation`.
 
+### Task 4 보완: 재시도 attempt를 양쪽에서 고정한다 (후보 구현 완료, 실부하 검증 대기)
+
+**Files**
+
+- Modify Chat: 내부 message/opening 요청 모델과 동일 ID 접수·재생 경로.
+- Modify API: Chat POST 전 유한 preflight와 재시도 원장 전이·내부 요청 본문.
+- Test API/Chat: disconnect 뒤 같은 ID 재시도, 응답 유실, API 재시작, 중복 POST, pair 상한 경합.
+
+- [x] API→Chat 내부 message와 opening 요청에 양의 정수 `targetAttempt`를 보낸다. Chat은 정확히 그 attempt만 시작하거나 재생하며, attempt 2의 중복 요청이 attempt 3을 자동으로 시작하지 않게 한다. 공개 iOS 계약은 바꾸지 않는다.
+- [x] API는 POST 전에 유한한 preflight를 수행한다. 신규 요청임이 확인되면 attempt 1을 지정하고, 기존 요청은 알고 있는 접수·terminal 증거로 현재 attempt와 재생·재시도 target을 확정한다. 실행 중이거나 접수 여부가 불명확하면 재시도 가능한 응답을 반환하며 POST하지 않는다.
+- [x] 실패한 attempt `N`을 `PENDING`으로 되돌릴 때 pair 상한 64개의 자리를 먼저 예약한다. `N+1`을 영속적인 target으로 사용해 API가 중단·재시작돼도 같은 target을 보낸다.
+- [x] 요청별 최대 attempt를 유한 조회 전에 고정한다. 경쟁 요청이 더 새 실패를 반영해도 이 요청은 최대값을 넘겨 다음 attempt를 승인하지 않으며, 원장이 이미 앞섰으면 POST 없이 재시도 가능한 409를 반환한다.
+- [x] Chat은 같은 target 요청에서 기존 접수 또는 terminal을 재생하고 다음 attempt를 만들지 않는다. API는 실행 중이거나 불명확한 preflight에서 POST하지 않으며, 완료 또는 재시도 불가능한 실패의 정확한 target 재생은 새 provider 실행이나 pair 용량을 만들지 않는다.
+- [x] 재시도 `PENDING` 행을 나이만으로 삭제하거나 상한에서 제외하지 않는다. 늦은 이전 POST와 경합할 수 있으므로 정확한 target의 결과 또는 확인된 close/end로만 해소한다.
+- [x] 원격 settlement, `ABANDONED`, FREE_CHAT `COMPLETED` 중 하나를 검증한 종료 sweep만 정확한 이전 FAILED target의 예약을 해제한다. 종료 의도·force 장벽만으로 해제하지 않고 pair·행·claim·job·attempt·terminal fence를 다시 확인한다.
+- [x] 기존 데이터의 attempt 공백은 추측하거나 새 POST로 메우지 않는다. 재시도 가능한 진단 오류로 fail closed하고 별도 배포 진단 대상으로 남긴다.
+- [ ] `faults100-065-01`의 실패를 회귀 입력으로 유지한다. Chat이 attempt 2를 접수했지만 API가 attempt 1을 `STREAMING`으로 유지해 재시도가 `502 UPSTREAM_PROTOCOL_ERROR`가 된 경로를 수정 전 실패, 수정 후 성공으로 검증한다.
+- [x] 별도 provider generation worker, 만료 전 admission, iOS 계약 변경은 이번 보완 범위에 넣지 않는다. 같은 fault 재시험이 끝나기 전에는 검증 완료로 표시하지 않는다.
+
 ## Task 5: 재사용 가능한 통합 시험과 요청별 계측을 저장한다
 
 **Files**
