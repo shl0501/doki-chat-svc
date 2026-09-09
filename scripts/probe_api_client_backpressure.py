@@ -97,6 +97,11 @@ def inspect_canonical(fixture, identity):
 def evaluate(initial, final, sender, capacity, identity, before_provider=None, provider=None, chat=None):
     stream = capacity.get('stream') or {}
     return {
+        'production_abort_capable': sender.get('production_abort_capable') is True
+            and capacity.get('harness_response_abort_capable') is True,
+        'api_bounded_send_abort': sender.get('production_abort_successes',0) > 0
+            and sender.get('cancelled_sends',0) > 0
+            and sender.get('max_blocked_send_wait_ms',0) >= 4900,
         'accepted_identity_exact': initial['identity_exact'] and final['identity_exact'],
         'canonical_after_accept': initial['status'] == 'GENERATING_TEXT' and final['status'] == 'READY',
         'exact_one_terminal': len(final['terminals']) == 1 and final['terminals'][0]['event_type'] == 'output_ready',
@@ -125,8 +130,8 @@ def classify_checks(checks):
         return 'FAIL'
     if all(checks.values()):
         return 'OBSERVED'
-    if (checks.get('api_tcp_write_blocked') is False
-            and all(value for key, value in checks.items() if key != 'api_tcp_write_blocked')):
+    if (checks.get('api_tcp_write_blocked') is False or checks.get('api_bounded_send_abort') is False) and all(
+            value for key,value in checks.items() if key not in {'api_tcp_write_blocked','api_bounded_send_abort'}):
         return 'NOT_EXERCISED'
     return 'FAIL'
 
@@ -200,7 +205,11 @@ async def probe(args):
             initial_sender = await metrics('/internal/probe-sender')
             if initial_sender.get('request_started') is not False:
                 raise ValueError('unused_sender_probe_required')
-            initial_capacity = (await metrics('/internal/capacity')).get('stream') or {}
+            initial_capacity_snapshot = await metrics('/internal/capacity')
+            if (initial_sender.get('production_abort_capable') is not True
+                    or initial_capacity_snapshot.get('harness_response_abort_capable') is not True):
+                raise ValueError('production_abort_protocol_required')
+            initial_capacity = initial_capacity_snapshot.get('stream') or {}
             if any(initial_capacity.get(k) != 0 for k in ('request_owners','active_streams','relay_retained_bytes')):
                 raise ValueError('isolated_idle_api_required')
             before_provider = (await metrics('/metrics', fixture['fake_url'])).get('roles', {}).get('dialogue')
@@ -228,6 +237,7 @@ async def probe(args):
                 chat = {k: chat_raw.get(k) for k in ('active', 'waiting')}
                 observations.append({'elapsed': args.duration-max(0,deadline-asyncio.get_running_loop().time()),
                     'canonical': final, 'sender': sender, 'stream': capacity.get('stream'),
+                    'harness_response_abort_capable': capacity.get('harness_response_abort_capable'),
                     'provider': provider, 'chat_inline_admission': chat})
                 checks = evaluate(initial, final, sender, capacity, identity, before_provider, provider, chat)
                 if all(checks.values()):

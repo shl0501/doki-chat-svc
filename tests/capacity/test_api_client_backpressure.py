@@ -18,15 +18,16 @@ def test_canonical_success_without_sender_block_does_not_pass_backpressure():
     initial = {'identity_exact': True, 'status': 'GENERATING_TEXT'}
     final = dict(identity_exact=True, status='READY', terminals=[{'event_type':'output_ready'}],
                  dialogue_exact=True, committed_turn_no=1, lease_released=True)
-    sender = dict(request_finished=True, active_requests=0, pause_writing=0,
+    sender = dict(production_abort_capable=True, request_finished=True, active_requests=0, pause_writing=0,
                   transport_is_closing=True, connection_lost=True,
                   max_write_buffer_bytes=0, max_send_wait_ms=0)
-    capacity = {'stream': dict.fromkeys(('request_owners','preparing_requests','binding_waiters',
+    capacity = {'harness_response_abort_capable':True, 'stream': dict.fromkeys(('request_owners','preparing_requests','binding_waiters',
                                          'active_streams','relay_retained_bytes'), 0)}
     checks = evaluate(initial, final, sender, capacity, identity,
                       {'started':0,'completed':0}, {'started':1,'completed':1,'active':0},
                       {'active':0,'waiting':0})
     assert not checks.pop('api_tcp_write_blocked')
+    assert not checks.pop('api_bounded_send_abort')
     assert all(checks.values())
     final['dialogue_exact'] = False
     assert not evaluate(initial, final, sender, capacity, identity)['canonical_dialogue_exact']
@@ -160,9 +161,9 @@ def test_total_deadline_cancels_preaccepted_connect_and_writes_failure(monkeypat
         @asynccontextmanager
         async def stream(self, method, url):
             if url.endswith('/internal/probe-sender'):
-                payload = {'request_started':False}
+                payload = {'request_started':False,'production_abort_capable':True}
             elif url.endswith('/internal/capacity'):
-                payload = {'stream':dict(request_owners=0, active_streams=0, relay_retained_bytes=0)}
+                payload = {'harness_response_abort_capable':True, 'stream':dict(request_owners=0, active_streams=0, relay_retained_bytes=0)}
             else:
                 payload = {'roles':{'dialogue':{'active':0,'started':0,'completed':0}}}
             class Response:
@@ -208,10 +209,10 @@ def test_deadline_preserves_completed_no_block_observation(monkeypatch, tmp_path
         async def stream(self, method, url):
             if url.endswith('/internal/probe-sender'):
                 self.sender_reads += 1
-                payload = dict(request_started=self.sender_reads>1, request_finished=True, active_requests=0,
+                payload = dict(production_abort_capable=True, request_started=self.sender_reads>1, request_finished=True, active_requests=0,
                                transport_is_closing=True, connection_lost=True)
             elif url.endswith('/internal/capacity'):
-                payload = {'stream':dict.fromkeys(('request_owners','preparing_requests','binding_waiters',
+                payload = {'harness_response_abort_capable':True, 'stream':dict.fromkeys(('request_owners','preparing_requests','binding_waiters',
                                                    'active_streams','relay_retained_bytes'),0)}
             elif url.endswith('/internal/operations'):
                 payload = {'inlineAdmission':{'active':0,'waiting':0}}
@@ -301,3 +302,44 @@ def test_closing_snapshot_is_live_before_connection_lost(monkeypatch):
         metrics = client.get('/internal/probe-sender', headers={'X-RQC-Internal-Token':'secret'}).json()
     assert metrics['transport_is_closing'] is True
     assert metrics['connection_lost'] is False
+
+
+def test_probe_inherits_product_protocol_and_only_observes_delegate(monkeypatch):
+    import sys
+    from types import ModuleType
+    from fastapi import FastAPI, Request
+    from fastapi.testclient import TestClient
+    from uvicorn.protocols.http.h11_impl import H11Protocol
+    module = ModuleType('app.server_protocol')
+    class ProductProtocol(H11Protocol): pass
+    module.BoundedH11Protocol = ProductProtocol
+    package = ModuleType('app')
+    package.__path__ = []
+    monkeypatch.setitem(sys.modules, 'app', package)
+    monkeypatch.setitem(sys.modules, 'app.server_protocol', module)
+    app = FastAPI()
+    called = []
+    @app.get('/call')
+    async def call(request: Request):
+        assert request.scope['extensions']['rqc.response_abort']['abort']() is True
+        return {'ok':True}
+    # FastAPI resolves postponed annotations from module globals.
+    call.__annotations__['request'] = Request
+    wrapped, protocol = install_api_transport_probe(app, probe_id='one', token='secret')
+    assert issubclass(protocol, ProductProtocol)
+    extension = {'version':1,'abort':lambda: called.append(True) or True}
+    async def scenario():
+        scope = dict(type='http', asgi={'version':'3.0'}, method='GET', path='/call', raw_path=b'/call',
+                     query_string=b'', headers=[(b'x-capacity-probe-id',b'one'),(b'x-rqc-internal-token',b'secret')],
+                     scheme='http', server=('localhost',80), client=('localhost',1), http_version='1.1',
+                     extensions={'rqc.response_abort':extension})
+        async def send(message): pass
+        async def receive(): return {'type':'http.request','body':b''}
+        await wrapped(scope,receive,send)
+        assert scope['extensions']['rqc.response_abort'] is extension
+    asyncio.run(scenario())
+    assert called == [True]
+    with TestClient(app) as client:
+        data = client.get('/internal/probe-sender',headers={'X-RQC-Internal-Token':'secret'}).json()
+    assert data['production_abort_capable'] is True
+    assert data['production_abort_calls'] == data['production_abort_successes'] == 1

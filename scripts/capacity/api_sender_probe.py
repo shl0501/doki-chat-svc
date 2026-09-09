@@ -23,7 +23,17 @@ def install_api_transport_probe(app, *, probe_id, token, write_high_water=1024, 
     No response body, business identity, credentials or arbitrary labels retained.
     """
     from fastapi import Header, HTTPException
-    from uvicorn.protocols.http.h11_impl import H11Protocol
+    from importlib import import_module
+    try:
+        protocol_module = import_module("app.server_protocol")
+    except ModuleNotFoundError as exc:
+        if exc.name not in {"app", "app.server_protocol"}:
+            raise
+        protocol_module = None
+    if protocol_module is None:
+        from uvicorn.protocols.http.h11_impl import H11Protocol
+    else:
+        H11Protocol = protocol_module.BoundedH11Protocol
 
     if not isinstance(probe_id, str) or not 1 <= len(probe_id) <= 64 or not probe_id.isalnum():
         raise ValueError('bounded alphanumeric probe identity required')
@@ -34,7 +44,8 @@ def install_api_transport_probe(app, *, probe_id, token, write_high_water=1024, 
     if type(comment_padding_bytes) is not int or not 0 <= comment_padding_bytes <= 4096:
         raise ValueError("bounded comment padding required")
     identity = probe_id.encode()
-    metrics = dict(pause_writing=0, resume_writing=0, max_write_buffer_bytes=0,
+    metrics = dict(production_abort_capable=protocol_module is not None,
+                   production_abort_calls=0, production_abort_successes=0, pause_writing=0, resume_writing=0, max_write_buffer_bytes=0,
                    max_send_wait_ms=0.0, blocked_send_count=0, max_blocked_send_wait_ms=0.0,
                    cancelled_sends=0, active_requests=0,
                    request_started=False, request_finished=False,
@@ -107,6 +118,19 @@ def install_api_transport_probe(app, *, probe_id, token, write_high_water=1024, 
             return
         metrics['request_started'] = True
         metrics['active_requests'] = 1
+        extensions = scope.get('extensions', {})
+        original_extension = extensions.get('rqc.response_abort')
+        observed_extension = None
+        if isinstance(original_extension, dict) and callable(original_extension.get('abort')):
+            delegate = original_extension['abort']
+            def observed_abort():
+                metrics['production_abort_calls'] = min(1_000_000, metrics['production_abort_calls']+1)
+                result = delegate()
+                if result is True:
+                    metrics['production_abort_successes'] = min(1_000_000, metrics['production_abort_successes']+1)
+                return result
+            observed_extension = {**original_extension, 'abort':observed_abort}
+            extensions['rqc.response_abort'] = observed_extension
         is_sse = False
 
         async def measured_send(message):
@@ -153,6 +177,8 @@ def install_api_transport_probe(app, *, probe_id, token, write_high_water=1024, 
         try:
             await app(scope, receive, measured_send)
         finally:
+            if observed_extension is not None and extensions.get('rqc.response_abort') is observed_extension:
+                extensions['rqc.response_abort'] = original_extension
             metrics['active_requests'] = 0
             metrics['request_finished'] = True
     return measured, Protocol
