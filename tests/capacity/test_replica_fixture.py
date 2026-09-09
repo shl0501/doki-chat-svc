@@ -56,3 +56,50 @@ def test_task_inventory_uses_fixed_coroutine_labels_only():
     assert result["generation_finalizers"] == 2
     assert result["receipt_consumers"] == 0
     assert "tasks_total" not in result
+
+
+def test_owned_signals_require_matching_generation_and_no_live_replacement(tmp_path):
+    from scripts.capacity.replica_fixture import OwnedFleet
+    from scripts.capacity.runtime import ProcessDescriptor
+
+    class Process:
+        pid = 123
+        signals = []
+
+        def poll(self):
+            return None
+
+        def send_signal(self, value):
+            self.signals.append(value)
+
+    proc = Process()
+    descriptor = ProcessDescriptor(
+        "api-http-0", "api_server", tmp_path, tmp_path / "runtime.json", 12000, 1
+    )
+    owner = OwnedFleet({"api-http-0": proc}, {"api-http-0": descriptor}, lambda _: None)
+    with pytest.raises(ValueError):
+        owner.stop("api-http-0", 2, kill=True)
+    with pytest.raises(ValueError):
+        owner.replace("api-http-0", 1)
+    assert not proc.signals
+
+
+def test_task_metrics_wrap_actual_nested_fastapi_router():
+    from fastapi import APIRouter, FastAPI
+    from fastapi.testclient import TestClient
+
+    from scripts.capacity.api_server import instrument_capacity_tasks
+
+    router = APIRouter()
+
+    @router.get("/internal/capacity")
+    async def capacity():
+        return {"schema_version": 1}
+
+    app = FastAPI()
+    app.include_router(router)
+    instrument_capacity_tasks(app)
+    with TestClient(app) as client:
+        response = client.get("/internal/capacity")
+    assert response.status_code == 200
+    assert response.json()["harness_control_tasks"]["receipt_consumers"] == 0

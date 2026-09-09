@@ -100,6 +100,193 @@ def api_allocations(replicas):
     return configs, manifest
 
 
+class OwnedFleet:
+    """Only signal Popen objects retained by this run, with generation fencing."""
+
+    def __init__(self, processes, descriptors, launch):
+        self.processes, self.descriptors, self.launch = processes, descriptors, launch
+        self.events = []
+        self.resource_pids = {label: process.pid for label, process in processes.items()}
+
+    def _owned(self, label, generation):
+        descriptor = self.descriptors.get(label)
+        process = self.processes.get(label)
+        if descriptor is None or process is None or descriptor.generation != generation:
+            raise ValueError("owned process generation mismatch")
+        return descriptor, process
+
+    def stop(self, label, generation, *, kill):
+        import signal
+        import subprocess
+        import time
+
+        _, process = self._owned(label, generation)
+        if process.poll() is not None:
+            raise ValueError("owned target already exited")
+        event = dict(
+            label=label,
+            generation=generation,
+            pid=process.pid,
+            signal="SIGKILL" if kill else "SIGTERM",
+            signalled_at=time.time(),
+        )
+        process.send_signal(signal.SIGKILL if kill else signal.SIGTERM)
+        try:
+            process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=5)
+            event["forced_kill"] = True
+        event["exited_at"] = time.time()
+        event["exit_code"] = process.poll()
+        self.events.append(event)
+
+    def replace(self, label, generation):
+        import time
+        from dataclasses import replace
+
+        descriptor, process = self._owned(label, generation)
+        if process.poll() is None:
+            raise ValueError("replacement cannot overlap a live owned process")
+        descriptor = replace(descriptor, generation=generation + 1)
+        self.descriptors[label] = descriptor
+        replacement = self.launch(descriptor)
+        self.resource_pids[label] = replacement.pid
+        self.events.append(
+            dict(
+                label=label,
+                generation=descriptor.generation,
+                pid=replacement.pid,
+                ready_at=time.time(),
+                action="replacement",
+            )
+        )
+        return replacement
+
+
+class FrameObservedClient:
+    def __init__(self, client, event_name, hook):
+        self.client, self.event_name, self.hook = client, event_name, hook
+
+    def __getattr__(self, name):
+        return getattr(self.client, name)
+
+    def stream(self, *args, **kwargs):
+        from contextlib import asynccontextmanager
+
+        from scripts.capacity.driver import decode_frame
+
+        owner = self
+
+        @asynccontextmanager
+        async def stream():
+            async with owner.client.stream(*args, **kwargs) as response:
+
+                class Response:
+                    def __getattr__(self, name):
+                        return getattr(response, name)
+
+                    async def aiter_lines(self):
+                        pending, fired = [], False
+                        async for line in response.aiter_lines():
+                            if line:
+                                pending.append(line)
+                            else:
+                                frame = decode_frame(pending)
+                                pending = []
+                                if frame and frame["event"] == owner.event_name and not fired:
+                                    fired = True
+                                    await owner.hook(frame)
+                            yield line
+
+                yield Response()
+
+        return stream()
+
+
+class ReplayClient:
+    def __init__(self, client, user, turn_id, cursor):
+        self.client, self.user, self.turn_id, self.cursor = client, user, turn_id, cursor
+
+    def stream(self, method, path, **kwargs):
+        if self.turn_id is None:
+            return self.client.stream(method, path, **kwargs)
+        headers = dict(kwargs["headers"])
+        if self.cursor is not None:
+            headers["Last-Event-ID"] = self.cursor
+        return self.client.stream(
+            "GET",
+            f"/api/v1/conversations/{self.user.character_id}/turns/{self.turn_id}/events",
+            headers=headers,
+        )
+
+
+async def control_crash(owner, output, frames, driver, user):
+    import asyncio
+    import time
+
+    from scripts.capacity.audit import _connection, _rows
+
+    target = next(
+        frame["data"]["generationJobId"] for frame in frames if frame["event"] == "accepted"
+    )
+    barrier = output / "control-barrier.reached.json"
+    deadline = time.monotonic() + 20
+    while not barrier.exists():
+        if time.monotonic() >= deadline:
+            raise RuntimeError("NOT_EXERCISED")
+        await asyncio.sleep(0.05)
+    evidence = json.loads(barrier.read_text())
+    claims = [claim for claim in evidence["claims"] if claim.get("jobId") == target]
+    if len(claims) != 1 or evidence["pid"] != owner.processes["api-control"].pid:
+        raise RuntimeError("NOT_EXERCISED")
+    claim = claims[0]
+
+    def local_receipt():
+        with _connection(output / "runtime.json", "api") as conn:
+            return _rows(
+                conn,
+                "SELECT state,digest,ack_pending FROM chat_run_event_receipt WHERE event_id=%s",
+                (claim["eventId"],),
+            )
+
+    before = await asyncio.to_thread(local_receipt)
+    if any(row["state"] == "applied" for row in before):
+        raise RuntimeError("NOT_EXERCISED")
+    await asyncio.to_thread(owner.stop, "api-control", 1, kill=True)
+    # Exercise the documented finite pending response while the only control process is down.
+    if await driver.end(user):
+        raise RuntimeError("end completed before claimed content apply")
+    pending = driver.m.requests[-1]
+    if pending["status"] != 503 or pending["code"] != "CHAT_SETTLEMENT_UNAVAILABLE":
+        raise RuntimeError("unexpected control-down end response")
+    await asyncio.to_thread(owner.replace, "api-control", 1)
+    deadline = time.monotonic() + 150
+    while True:
+        rows = await asyncio.to_thread(local_receipt)
+        if (
+            len(rows) == 1
+            and rows[0]["state"] == "applied"
+            and not rows[0]["ack_pending"]
+            and rows[0]["digest"] == claim["digest"]
+        ):
+            break
+        if time.monotonic() >= deadline:
+            raise RuntimeError("claimed receipt did not redeliver and ACK")
+        await asyncio.sleep(0.2)
+    (output / "control-redelivery.json").write_text(
+        json.dumps(
+            {
+                "before_api_apply": True,
+                "source_claim_deadline": claim["claimDeadline"],
+                "digest": claim["digest"],
+                "reapplied_and_acked": True,
+                "recovered_at": time.time(),
+            }
+        )
+    )
+
+
 async def smoke_case(*, config, output, processes, inventory, descriptors, launch):
     import asyncio
     import time
@@ -132,11 +319,15 @@ async def smoke_case(*, config, output, processes, inventory, descriptors, launc
         for index in range(8)
     ]
     observations, errors = [], []
+    fault = config["PROFILE"].get("replica_fault")
+    owner = OwnedFleet(processes, descriptors, launch)
+    fault_reached = False
+    case_deadline = 240 if fault == "control-claim-kill" else 90
     stop = asyncio.Event()
     sampler = asyncio.create_task(
         sample_resources(
             stop,
-            {label: proc.pid for label, proc in processes.items()},
+            owner.resource_pids,
             output / "resources.jsonl",
             interval=1,
         )
@@ -178,7 +369,7 @@ async def smoke_case(*, config, output, processes, inventory, descriptors, launc
                 observations.append({"label": label, "generation": descriptor.generation, **row})
 
     try:
-        async with asyncio.timeout(90):
+        async with asyncio.timeout(case_deadline):
             await sample()
             if not all(
                 await asyncio.gather(
@@ -193,6 +384,26 @@ async def smoke_case(*, config, output, processes, inventory, descriptors, launc
                 }
                 for user in users
             ]
+            if fault:
+
+                async def hook(frame):
+                    nonlocal fault_reached
+                    fault_reached = True
+                    if fault == "control-claim-kill":
+                        from scripts.capacity.runtime import private_json
+
+                        private_json(
+                            output / "control-barrier.arm",
+                            {"jobId": frame["data"]["generationJobId"]},
+                        )
+                    else:
+                        await asyncio.to_thread(
+                            owner.stop, "api-http-0", 1, kill=fault == "http-kill"
+                        )
+
+                drivers[0].client = FrameObservedClient(
+                    clients[0], "draft_delta" if fault == "http-drain" else "accepted", hook
+                )
             results = await asyncio.gather(
                 *(
                     driver.stream(
@@ -201,11 +412,50 @@ async def smoke_case(*, config, output, processes, inventory, descriptors, launc
                         body,
                         "message",
                         body["client_message_id"],
+                        disconnect_after="accepted"
+                        if fault == "control-claim-kill" and driver is drivers[0]
+                        else None,
                     )
                     for driver, user, body in zip(drivers, users, bodies, strict=True)
                 )
             )
-            if not all(result[0] for result in results):
+            if fault:
+                if not fault_reached:
+                    raise RuntimeError("NOT_EXERCISED")
+                for index, result in enumerate(results):
+                    affected = (
+                        index == 0 if fault == "control-claim-kill" else index % len(clients) == 0
+                    )
+                    if not result[0] and not affected:
+                        raise RuntimeError("unrelated message failed")
+                if fault == "control-claim-kill":
+                    await control_crash(owner, output, results[0][1], drivers[0], users[0])
+                else:
+                    await asyncio.to_thread(owner.replace, "api-http-0", 1)
+                for index, (driver, user, body, result) in enumerate(
+                    zip(drivers, users, bodies, results, strict=True)
+                ):
+                    driver.client = clients[index % len(clients)]
+                    if result[0]:
+                        continue
+                    survivor = clients[1] if len(clients) > 1 else clients[0]
+                    cursor = next(
+                        (frame["id"] for frame in reversed(result[1]) if frame.get("id")), None
+                    )
+                    driver.client = ReplayClient(
+                        survivor, user, result[2].get("api_turn_id"), cursor
+                    )
+                    recovered = await driver.stream(
+                        user,
+                        f"/api/v1/conversations/{user.character_id}/messages:stream",
+                        body,
+                        "message_reconnect",
+                        body["client_message_id"],
+                    )
+                    driver.client = survivor
+                    if not recovered[0]:
+                        raise RuntimeError("immutable reconnect failed")
+            elif not all(result[0] for result in results):
                 raise RuntimeError("message failed")
             await sample()
             if not all(
@@ -239,7 +489,20 @@ async def smoke_case(*, config, output, processes, inventory, descriptors, launc
                     raise RuntimeError("history failed")
             await sample()
     except Exception as exc:
-        errors.append({"error_type": type(exc).__name__})
+        error = {"error_type": type(exc).__name__}
+        if isinstance(exc, RuntimeError) and str(exc) in {
+            "NOT_EXERCISED",
+            "initialization failed",
+            "message failed",
+            "end failed",
+            "history failed",
+            "final history boundary failed",
+            "immutable reconnect failed",
+            "end completed before claimed content apply",
+            "claimed receipt did not redeliver and ACK",
+        }:
+            error["code"] = str(exc)
+        errors.append(error)
     finally:
         stop.set()
         await sampler
@@ -254,7 +517,9 @@ async def smoke_case(*, config, output, processes, inventory, descriptors, launc
     persist_observations(output / "wire", measurements, aggregate)
     audits = {
         "canonical": await capture_audit(
-            audit_expected, measurements.expected, output / "runtime.json"
+            audit_expected,
+            [row for row in measurements.expected if row["status"] == "committed"],
+            output / "runtime.json",
         ),
         "history": await capture_audit(
             audit_history_responses, aggregate.histories, output / "runtime.json"
@@ -267,7 +532,10 @@ async def smoke_case(*, config, output, processes, inventory, descriptors, launc
         schema_version=1,
         http_replicas=len(clients),
         calls=8,
-        fault=None,
+        fault=fault,
+        fault_exercised=fault_reached if fault else None,
+        fault_events=owner.events,
+        case_deadline_seconds=case_deadline,
         errors=errors,
         audits=audits,
         observations=observations,
@@ -280,7 +548,8 @@ async def smoke_case(*, config, output, processes, inventory, descriptors, launc
         observed_at=time.time(),
         passed=not errors
         and all(audit.get("ok") for audit in audits.values())
-        and all(row["ok"] for row in measurements.requests),
+        and (bool(fault) or all(row["ok"] for row in measurements.requests))
+        and len([row for row in measurements.expected if row["status"] == "committed"]) == 16,
     )
     (output / "replica-report.json").write_text(json.dumps(report, indent=2, default=str))
     return 0 if report["passed"] else 1
@@ -300,8 +569,6 @@ def main():
     parser.add_argument("--api-source", type=Path, required=True)
     parser.add_argument("--fault", choices=("http-kill", "http-drain", "control-claim-kill"))
     args = parser.parse_args()
-    if args.fault is not None:
-        parser.error("fault cases are not implemented yet")
     profile = load_profile("normal-1000-probe")
     profile.update(
         name=f"api-replicas-{args.http_replicas}-smoke",
@@ -311,6 +578,8 @@ def main():
         duration=1,
         lifecycle_overhead_seconds=90,
         api_http_replicas=args.http_replicas,
+        replica_fault=args.fault,
+        execution_state=True,
         process_owned_generation=True,
         run_events=True,
         session_heads=True,

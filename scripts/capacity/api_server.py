@@ -579,17 +579,73 @@ def task_inventory(tasks):
 
 
 def instrument_capacity_tasks(app):
-    for route in app.routes:
-        if getattr(route, "path", None) == "/internal/capacity":
-            original = route.dependant.call
+    from functools import wraps
 
-            async def observed(*args, _original=original, **kwargs):
-                result = await _original(*args, **kwargs)
-                return result | {"harness_control_tasks": task_inventory(asyncio.all_tasks())}
+    def visit(routes):
+        for route in routes:
+            nested = getattr(route, "original_router", None)
+            if nested is not None and visit(nested.routes):
+                return True
+            if getattr(route, "path", None) == "/internal/capacity":
+                original = route.endpoint
 
-            route.dependant.call = observed
-            return
-    raise RuntimeError("capacity route unavailable for role fixture")
+                @wraps(original)
+                async def observed(*args, _original=original, **kwargs):
+                    result = await _original(*args, **kwargs)
+                    return result | {"harness_control_tasks": task_inventory(asyncio.all_tasks())}
+
+                route.endpoint = route.dependant.call = observed
+                return True
+        return False
+
+    if not visit(app.routes):
+        raise RuntimeError("capacity route unavailable for role fixture")
+
+
+def install_control_claim_barrier():
+    """Harness-only crash boundary after source claim, before local receipt apply."""
+    data = runtime()
+    if data.get("PROFILE", {}).get("replica_fault") != "control-claim-kill":
+        return
+    from app.services.character import chat_svc_events
+
+    from scripts.capacity.runtime import private_json
+
+    directory = Path(os.environ["CAPACITY_RUN_DIR"])
+    arm, reached = directory / "control-barrier.arm", directory / "control-barrier.reached.json"
+    original = chat_svc_events.claim_events
+
+    async def claim(*args, **kwargs):
+        claims = await original(*args, **kwargs)
+        if (
+            arm.exists()
+            and not reached.exists()
+            and any(
+                item.event.to_wire().get("eventKind") == "GENERATION_TERMINAL"
+                and item.event.to_wire().get("jobId") == json.loads(arm.read_text())["jobId"]
+                for item in claims
+            )
+        ):
+            private_json(
+                reached,
+                {
+                    "pid": os.getpid(),
+                    "boundary": "source_claim_before_api_apply",
+                    "claims": [
+                        {
+                            "eventId": item.event.to_wire()["eventId"],
+                            "digest": item.event.to_wire()["digest"],
+                            "jobId": item.event.to_wire().get("jobId"),
+                            "claimDeadline": item.claim_deadline.isoformat(),
+                        }
+                        for item in claims
+                    ],
+                },
+            )
+            await asyncio.Event().wait()
+        return claims
+
+    chat_svc_events.claim_events = claim
 
 
 def create_capacity_app() -> FastAPI:
@@ -603,6 +659,7 @@ def create_capacity_app() -> FastAPI:
     if runtime().get("API_FLEET_MANIFEST") is not None:
         instrument_capacity_tasks(app)
     if os.getenv("API_PROCESS_ROLE", "combined") == "control":
+        install_control_claim_barrier()
         return app
     install_delayed_clip_client()
     return add_capacity_routes(app)
@@ -623,7 +680,7 @@ app = LazyCapacityApp()
 
 if __name__ == "__main__":
     if "--check" in sys.argv:
-        prepare_environment()
+        create_capacity_app()
         from app.config import get_settings
         from app.services.common.fleet_startup import validate_startup_fleet
 
