@@ -149,7 +149,8 @@ def database_action(args):
                 dict(value)
                 for value in conn.execute(
                     sa.text(
-                        "SELECT turn_no,user_message,character_dialogue FROM runtime.dialogue_turns "
+                        "SELECT turn_no,user_message,character_dialogue "
+                        "FROM runtime.dialogue_turns "
                         "WHERE run_id=:run AND route='NORMAL' ORDER BY turn_no"
                     ),
                     {"run": args.run_id},
