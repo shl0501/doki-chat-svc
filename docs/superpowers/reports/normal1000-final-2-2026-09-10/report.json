@@ -1,0 +1,306 @@
+{
+  "classification": "FAIL",
+  "reason": "launcher_timeout_no_final_audit",
+  "launcher_failure": {
+    "type": "TimeoutExpired"
+  },
+  "configured_duration_seconds": 300,
+  "lifecycle_overhead_seconds": 900,
+  "launcher_deadline_seconds": 1200,
+  "final_report_present": false,
+  "source_chat": {
+    "commit": "7339d9988457b8d90608a212ce931eb8ff68bd43",
+    "status": ""
+  },
+  "source_api": {
+    "commit": "a2e21630e857c0bc808283dc68a556f23c498edc",
+    "status": ""
+  },
+  "profile": {
+    "users": 1000,
+    "active_users": 300,
+    "rate": 15,
+    "turns_per_call": 8,
+    "api_http_replicas": 2,
+    "chat_replicas": 2,
+    "assessment_workers": 7
+  },
+  "request_totals": {
+    "recorded_attempts": 12081,
+    "successful_attempts": 11578,
+    "failed_attempts": 503
+  },
+  "operations": {
+    "call_start": {
+      "recorded_attempts": 1300,
+      "successful_attempts": 1300,
+      "failed_attempts": 0
+    },
+    "clip": {
+      "recorded_attempts": 3625,
+      "successful_attempts": 3625,
+      "failed_attempts": 0
+    },
+    "end": {
+      "recorded_attempts": 1203,
+      "successful_attempts": 852,
+      "failed_attempts": 351
+    },
+    "history": {
+      "recorded_attempts": 876,
+      "successful_attempts": 876,
+      "failed_attempts": 0
+    },
+    "message": {
+      "recorded_attempts": 3726,
+      "successful_attempts": 3625,
+      "failed_attempts": 101
+    },
+    "opening": {
+      "recorded_attempts": 1351,
+      "successful_attempts": 1300,
+      "failed_attempts": 51
+    }
+  },
+  "errors": [
+    {
+      "operation": "end",
+      "status": 503,
+      "code": "CHAT_SETTLEMENT_UNAVAILABLE",
+      "recorded_failed_attempts": 351
+    },
+    {
+      "operation": "message",
+      "status": 200,
+      "code": "GENERATION_STORAGE_CAPACITY_EXCEEDED",
+      "recorded_failed_attempts": 1
+    },
+    {
+      "operation": "message",
+      "status": 429,
+      "code": "GENERATION_CAPACITY_EXCEEDED",
+      "recorded_failed_attempts": 83
+    },
+    {
+      "operation": "message",
+      "status": 503,
+      "code": "ASSESSMENT_CAPACITY_EXCEEDED",
+      "recorded_failed_attempts": 17
+    },
+    {
+      "operation": "opening",
+      "status": 429,
+      "code": "GENERATION_CAPACITY_EXCEEDED",
+      "recorded_failed_attempts": 16
+    },
+    {
+      "operation": "opening",
+      "status": 503,
+      "code": "CHAT_STREAM_CAPACITY_EXCEEDED",
+      "recorded_failed_attempts": 35
+    }
+  ],
+  "streams": {
+    "opening": {
+      "recorded_accepted": 0,
+      "recorded_output_ready": 1300,
+      "recorded_failed_terminal": 0,
+      "accepted_without_recorded_terminal": 0
+    },
+    "message": {
+      "recorded_accepted": 3626,
+      "recorded_output_ready": 3625,
+      "recorded_failed_terminal": 1,
+      "accepted_without_recorded_terminal": 0
+    }
+  },
+  "end_by_phase": [
+    {
+      "phase": "cleanup",
+      "ok": false,
+      "recorded_attempts": 13
+    },
+    {
+      "phase": "cleanup",
+      "ok": true,
+      "recorded_attempts": 552
+    },
+    {
+      "phase": "paced",
+      "ok": false,
+      "recorded_attempts": 338
+    },
+    {
+      "phase": "paced",
+      "ok": true,
+      "recorded_attempts": 300
+    }
+  ],
+  "last_database_snapshot": {
+    "elapsed_seconds": 1199.184917250066,
+    "observed_at": "2026-09-09T18:25:12.745201+00:00",
+    "cross_database_atomic": false,
+    "chat": {
+      "runs": [
+        {
+          "state": "ACTIVE",
+          "count": 434
+        },
+        {
+          "state": "COMPLETED",
+          "count": 866
+        }
+      ],
+      "generation": [
+        {
+          "state": "FAILED",
+          "count": 1
+        },
+        {
+          "state": "READY",
+          "count": 4925
+        }
+      ],
+      "assessment": [
+        {
+          "state": "DONE",
+          "count": 3625
+        }
+      ],
+      "counts": {
+        "dialogue_committed": 3625,
+        "outputs": 0,
+        "raw_assessment_results": 3625,
+        "projected_assessments": 3625,
+        "settlements": 866,
+        "retired_delivery_rows": 0,
+        "max_member_outstanding": 0,
+        "outstanding_credits": 0,
+        "projection_jobs_pending": 0,
+        "projection_version_gap": 0.0,
+        "assessment_cursor_gap": 0,
+        "cursor_mismatches": 0,
+        "missing_aggregate_rows": 0,
+        "missing_projection_jobs": 0,
+        "ready_missing_segments": 0,
+        "ready_missing_dialogue": 0,
+        "ready_missing_terminal": 0,
+        "assessment_done_missing_raw": 0,
+        "credit_after_projection": 0,
+        "expired_generation_leases": 0,
+        "expired_assessment_leases": 0,
+        "oldest_outstanding_credit_seconds": 0.0
+      }
+    },
+    "api": {
+      "turns": [
+        {
+          "state": "completed",
+          "count": 4925
+        },
+        {
+          "state": "failed",
+          "count": 101
+        }
+      ],
+      "finalization": [
+        {
+          "state": "idle",
+          "count": 431
+        },
+        {
+          "state": "pending",
+          "count": 4
+        },
+        {
+          "state": "succeeded",
+          "count": 865
+        }
+      ],
+      "calls": [
+        {
+          "state": "active",
+          "count": 435
+        },
+        {
+          "state": "ended",
+          "count": 865
+        }
+      ],
+      "counts": {
+        "history_references": 11150,
+        "end_intents_pending": 4,
+        "settlements": 865,
+        "duplicate_turn_keys": 0,
+        "duplicate_history_refs": 0,
+        "duplicate_settlements": 0,
+        "duplicate_end_markers": 0,
+        "completed_message_missing_user_ref": 0,
+        "plaintext_stream_refs": 0,
+        "succeeded_missing_settlement": 0,
+        "completed_intent_missing_end": 0,
+        "expired_finalization_leases": 0,
+        "oldest_due_finalization_seconds": 0.49317
+      }
+    }
+  },
+  "runtime_cleanup": {
+    "owned_container_removed": true,
+    "archive_exit_code": 0,
+    "processes_exited": true,
+    "errors": []
+  },
+  "supplemental_observer": {
+    "supplemental_instrumentation": true,
+    "prior_run_had_this_observer": false,
+    "interval_seconds": 15,
+    "request_deadline_seconds": 2,
+    "total_deadline_seconds": 1200,
+    "script_sha256": "2000fad8cb66d8fb75bd944d261f194feafaa864c8c4b32466e7bc8eee375b18",
+    "first_snapshot_utc": "2026-09-09T18:06:36.022061Z",
+    "last_snapshot_utc": "2026-09-09T18:25:36.295362+00:00",
+    "snapshot_count": 77,
+    "final": true,
+    "observer_exit_code": 0,
+    "observer_reaped": true,
+    "stop_reason": "two_connection_failures",
+    "last_success_utc": "2026-09-09T18:25:06.291528Z",
+    "interpretation": "Cumulative counter deltas only within observed interval; initial155 loops is not zero baseline; recent64 is biased tail, not full distribution."
+  },
+  "overlap_disclosure": "Supplemental read-only capacity observer every15s; tiny source/unit tasks overlapped, no other live load reported. Prior run lacked this observer.",
+  "limitations": [
+    "Recorded attempt counts are not unique completed calls or a full cohort.",
+    "Zero accepted-without-terminal among recorded rows does not exclude interrupted requests that never emitted a row.",
+    "Pinned opening READY can omit an accepted frame; do not equate recorded accepted count with durable admissions.",
+    "Last DB snapshot is pre-cleanup and cross-database non-atomic, not final business audit.",
+    "Runtime cleanup and observer exit are not call drain.",
+    "Do not compare this partial cohort directly with earlier full604 or partial482 cohorts.",
+    "Raw503 entries remain failed attempts even if subsequent retries succeeded."
+  ],
+  "input_integrity": {
+    "requests": {
+      "sha256": "74e6d1150c19625d0531cebad2d58db13ec085eaa8afe1867397a65501dade52",
+      "bytes": 4243984
+    },
+    "resources": {
+      "sha256": "905bb3db2e085f116342c0e74f36ffe180bc742ee6cc1afbb6b3e7b4cd6a7987",
+      "bytes": 647709
+    },
+    "manifest": {
+      "sha256": "cd81f8eeda814172a4214b34318006231df01bacdb1747b1d37d97c9a6e0ab8e",
+      "bytes": 8111
+    },
+    "cleanup": {
+      "sha256": "8656159d7e00e12e496699fde6d85660a3a29925d6696fa5f44c44ebea5b2745",
+      "bytes": 97
+    },
+    "launcher_failure": {
+      "sha256": "3c94b445fd86a739b08eabb5924c78f270482fb2197fece0e6cae7c94f68fde5",
+      "bytes": 26
+    },
+    "observer_metadata": {
+      "sha256": "ae5050feaefeefa6fa6f7ee69c85d9b4104aa59808d60b572ff119090b61846d",
+      "bytes": 918
+    }
+  }
+}
