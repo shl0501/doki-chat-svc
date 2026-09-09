@@ -64,6 +64,7 @@ chapter_runs = sa.Table(
     sa.Column("opening_dialogue", sa.Text),
     # 낙관 잠금: 모든 상태 전이 UPDATE는 WHERE state_version = :expected
     sa.Column("state_version", sa.Integer, nullable=False, server_default=sa.text("0")),
+    sa.Column("control_version", sa.BigInteger, nullable=True),
     sa.Column(
         "carryover_from_run_id",
         sa.Text,
@@ -874,3 +875,28 @@ sa.Index(
     chapter_runs.c.started_at,
     chapter_runs.c.id,
 )
+
+run_state_channels = sa.Table(
+    'run_state_channels', metadata,
+    sa.Column('run_id', sa.Text, sa.ForeignKey('runtime.chapter_runs.id'), primary_key=True),
+    sa.Column('slot_one', sa.Text,
+              sa.ForeignKey('runtime.capacity_reservations.reservation_id'),
+              nullable=False, unique=True),
+    sa.Column('slot_two', sa.Text,
+              sa.ForeignKey('runtime.capacity_reservations.reservation_id'),
+              nullable=False, unique=True),
+    sa.Column('published_version', sa.BigInteger),
+)
+run_state_producers = sa.Table(
+    'run_state_producers', metadata,
+    sa.Column('run_id', sa.Text,
+              sa.ForeignKey('runtime.run_state_channels.run_id', ondelete='CASCADE'),
+              primary_key=True),
+    sa.Column('producer_key', sa.Text, primary_key=True),
+    sa.Column('kind', sa.Text, nullable=False),
+    sa.Column('turn_no', sa.Integer),
+)
+sa.Index('ix_run_state_producers_turn', run_state_producers.c.run_id,
+         run_state_producers.c.kind, run_state_producers.c.turn_no)
+sa.Index('ix_run_events_state', run_events.c.run_id, run_events.c.state_version,
+         postgresql_where=sa.text("event_kind='RUN_STATE'"))

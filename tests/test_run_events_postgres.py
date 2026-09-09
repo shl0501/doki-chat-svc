@@ -370,7 +370,13 @@ def test_pinned_opening_reserves_and_emits_without_fake_accepted_event(pg_clean)
     )
     assert started.accepted is None
     facts = PostgresRunEventStore(pg_clean).claim(limit=20)
-    assert len(facts) == 1
+    assert {item.event.to_wire()["eventKind"] for item in facts} == {
+        "GENERATION_TERMINAL",
+        "RUN_STATE",
+    }
+    facts = tuple(
+        item for item in facts if item.event.to_wire()["eventKind"] == "GENERATION_TERMINAL"
+    )
     assert facts[0].event.to_wire()["turnNo"] == 0
     assert started.terminal.payload["runEvent"] == facts[0].event.to_wire()
 

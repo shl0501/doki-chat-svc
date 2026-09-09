@@ -214,6 +214,13 @@ class PostgresLifecycleCommandStore:
                 raise LifecycleCommandConflict(
                     f"run already has a lifecycle command: {command.run_id}"
                 )
+            from relationship_quest_chat.adapters.storage.postgres.run_state_delivery import (
+                register_producer,
+            )
+            register_producer(
+                conn, command.run_id, f"lifecycle:{command.operation_id}", kind="lifecycle",
+                enable=getattr(self._repository, "_run_events_enabled", False),
+            )
             self._lock_capacity_counter(conn)
             if self._pending_count(conn) >= LIFECYCLE_MAX_PENDING:
                 raise LifecycleBacklogFull("lifecycle command backlog is full")
@@ -235,6 +242,10 @@ class PostgresLifecycleCommandStore:
             )
             row = self._command_by_operation(conn, command.operation_id, lock=True)
             assert row is not None
+            from relationship_quest_chat.adapters.storage.postgres.run_state_delivery import (
+                publish_state,
+            )
+            publish_state(conn, command.run_id)
             # Admission only persists the barrier. The due worker advances in a
             # separate transaction after the global capacity lock is released.
             return self._status_from_row(row)
@@ -489,6 +500,19 @@ class PostgresLifecycleCommandStore:
                 return LifecycleCommandState.SUCCEEDED
             advanced = self._advance_locked(conn, locked)
             state = LifecycleCommandState(advanced["state"])
+            from relationship_quest_chat.adapters.storage.postgres.run_state_delivery import (
+                finish_assessments,
+                finish_producer,
+                publish_state,
+            )
+            status = conn.execute(sa.select(schema.chapter_runs.c.status).where(
+                schema.chapter_runs.c.id == row["run_id"]
+            )).scalar_one()
+            if status == ChapterStatus.ABANDONED.value:
+                finish_assessments(conn, row["run_id"], 2_147_483_647)
+            publish_state(conn, row["run_id"])
+            if state in {LifecycleCommandState.SUCCEEDED, LifecycleCommandState.FAILED}:
+                finish_producer(conn, row["run_id"], f"lifecycle:{row['operation_id']}")
             if state is LifecycleCommandState.SUCCEEDED:
                 event_row = advanced
         if event_row is not None:

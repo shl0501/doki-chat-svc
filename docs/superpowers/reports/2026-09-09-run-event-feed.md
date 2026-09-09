@@ -78,3 +78,38 @@ is never substituted for a historical attempt. Unknown references fail the whole
 batch with 404; ambiguous immutable metadata yields 409. Malformed/duplicate
 references fail before DB access. Tests include a failed inline attempt followed
 by a worker retry: the old manifest still reports inline.
+
+## Increment: complete run-state producer ownership (0017)
+
+RUN_STATE production now participates in generation, direct commit/transition, assessment
+projection and lifecycle transactions. A run receives two durable slots at its first enabled
+admission; lifecycle-only and pinned-opening runs are included. The fixed global state capacity
+is 10,000 slots (at most 5,000 enrolled runs). Generation terminal delivery retains its independent
+10,000-event capacity.
+
+The implementation ruling approved during execution is to retain these two slots while any
+exact generation attempt, assessment turn or lifecycle operation can still publish. ACK compacts
+an event but cannot release future publication space. The pair is returned exactly once only
+when all producer references have finished and all outstanding state facts are acknowledged.
+Generation credit moves to an assessment producer before the generation publisher finishes.
+Raw assessment completion does not clear that producer: only contiguous projection (or lawful
+abandon) does. This prevents an ACK between generation commit and projection from losing reserved
+space. Unseen successors coalesce; claimed or released facts remain immutable.
+
+A separate nullable `control_version` advances atomically on scalar/cursor/lifecycle-barrier
+changes using database triggers. Generation CAS retains its existing semantics. Reads use the
+CAS version only for pre-backfill rows; first mutation assigns the control version. The migration
+does not issue a full-table UPDATE. `backfill_control_versions` handles bounded, restartable
+keyset batches and never overwrites an already assigned control version. A fresh 0001–0017
+migration was verified on the owned disposable `rqc_test_feedv3` database.
+
+New admission flags remain off. Existing enrolled runs continue publishing with the admission
+flag off, so rollback does not abandon pending facts. Legacy direct repository paths join the
+same state channel. Older binaries that lack this protocol are not a supported rollback target.
+The broader C5 lifecycle/assessment counter conversion remains the next increment.
+
+Validation: 231 tests passed across state/feed, scalar controls, lifecycle PostgreSQL/HTTP,
+assessment projector, canonical PostgreSQL, opening and exact-attempt suites. Additional tests
+cover partial two-slot reservation rollback, lifecycle-only end, out-of-order raw assessment,
+repeated failure after idle ACK, bounded backfill and concurrent ACK/publication. One existing
+Starlette/httpx deprecation warning remains.

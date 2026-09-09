@@ -654,6 +654,15 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
                 and header.assessor_version is not None
             ):
                 self._enqueue(conn, run_id, turn_no)
+            from relationship_quest_chat.adapters.storage.postgres.run_state_delivery import (
+                finish_producer,
+                publish_state,
+                register_producer,
+            )
+            key = f"direct-turn:{version}"
+            register_producer(conn, run_id, key, kind="direct", enable=self._run_events_enabled)
+            publish_state(conn, run_id)
+            finish_producer(conn, run_id, key)
             return version
 
     def record_assessment(
@@ -756,6 +765,10 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
             .where(schema.chapter_runs.c.id == run_id)
             .values(**{_CURSOR_RUN_FIELD: after_rows.run_fields[_CURSOR_RUN_FIELD]})
         )
+        from relationship_quest_chat.adapters.storage.postgres.run_state_delivery import (
+            finish_assessments,
+        )
+        finish_assessments(conn, run_id, after.assessed_through_turn)
 
     def begin_final(
         self,
@@ -2431,11 +2444,19 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
             persist_generation_receipt,
             reserve_generation_receipt,
         )
-        if self._run_events_enabled and (
-            event_type == "accepted"
-            or (event_type == "output_ready" and payload.get("source") == "pinned")
-        ):
-            reserve_generation_receipt(conn, row["job_id"], int(payload["attempt"]))
+        admission = event_type == "accepted" or (
+            event_type == "output_ready" and payload.get("source") == "pinned"
+        )
+        if admission:
+            from relationship_quest_chat.adapters.storage.postgres.run_state_delivery import (
+                register_producer,
+            )
+            register_producer(
+                conn, row["run_id"], f"generation:{row['job_id']}:{payload['attempt']}",
+                kind="generation", turn_no=int(row["turn_no"]), enable=self._run_events_enabled,
+            )
+            if self._run_events_enabled:
+                reserve_generation_receipt(conn, row["job_id"], int(payload["attempt"]))
         event = (
             conn.execute(
                 sa.insert(schema.generation_events)
@@ -2461,6 +2482,14 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
                     .values(payload=enriched)
                 )
                 event = dict(event) | {"payload": enriched}
+            from relationship_quest_chat.adapters.storage.postgres.run_state_delivery import (
+                finish_producer,
+                publish_state,
+            )
+            publish_state(conn, row["run_id"])
+            finish_producer(
+                conn, row["run_id"], f"generation:{row['job_id']}:{payload['attempt']}",
+            )
         return TurnOutputEvent(
             event_id=int(event["event_id"]),
             job_id=event["job_id"],
@@ -2973,6 +3002,10 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
             .where(schema.chapter_runs.c.id == persisted.run_id)
             .values(assessed_through_turn=after.assessed_through_turn)
         )
+        from relationship_quest_chat.adapters.storage.postgres.run_state_delivery import (
+            finish_assessments,
+        )
+        finish_assessments(conn, persisted.run_id, after.assessed_through_turn)
 
     @staticmethod
     def _lock_assessment_job(conn, run_id: str, turn_no: int):
@@ -3357,6 +3390,18 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
             )
             # aggregate·커서는 `record_assessment`의 몫이다(포트 docstring의 쓰기 분할).
             self._insert_singletons(conn, run_id, before=before_rows, after=after_rows)
+            from relationship_quest_chat.adapters.storage.postgres.run_state_delivery import (
+                finish_assessments,
+                finish_producer,
+                publish_state,
+                register_producer,
+            )
+            key = f"direct-transition:{version}"
+            register_producer(conn, run_id, key, kind="direct", enable=self._run_events_enabled)
+            if after.status is ChapterStatus.ABANDONED:
+                finish_assessments(conn, run_id, 2_147_483_647)
+            publish_state(conn, run_id)
+            finish_producer(conn, run_id, key)
             return version
 
     @staticmethod
@@ -3408,6 +3453,12 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
     def _enqueue(conn: sa.Connection, run_id: str, turn_no: int) -> None:
         try:
             conn.execute(sa.insert(schema.assessment_jobs).values(run_id=run_id, turn_no=turn_no))
+            from relationship_quest_chat.adapters.storage.postgres.run_state_delivery import (
+                register_producer,
+            )
+            register_producer(
+                conn, run_id, f"assessment:{turn_no}", kind="assessment", turn_no=turn_no,
+            )
         except IntegrityError as error:
             raise ChapterRepositoryError(
                 f"assessment job already exists: {run_id} turn {turn_no}"

@@ -1,7 +1,7 @@
 """Owner-filtered control state from a single PostgreSQL statement snapshot.
 
-state_version is the existing run CAS version. Until the C4 writer migration,
-projector cursor writes do not increment it; it is not an event ordering token.
+The wire state version is a dedicated control version. Cursor projection advances
+it without invalidating an in-flight generation CAS snapshot.
 """
 
 import sqlalchemy as sa
@@ -26,7 +26,7 @@ def read_run_control(conn: sa.Connection, run_id: str, user_id: str) -> RunContr
             runs.c.user_id,
             runs.c.character_uid,
             runs.c.chapter_uid,
-            runs.c.state_version,
+            sa.func.coalesce(runs.c.control_version, runs.c.state_version).label("state_version"),
             runs.c.status,
             runs.c.current_turn_no,
             runs.c.assessed_through_turn,

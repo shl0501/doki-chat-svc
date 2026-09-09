@@ -193,6 +193,16 @@ class PostgresRunEventStore:
         with self._engine.begin() as conn:
             conn.exec_driver_sql("SET LOCAL statement_timeout = '2000ms'")
             conn.exec_driver_sql("SET LOCAL lock_timeout = '500ms'")
+            from .run_state_delivery import cleanup_channel, lock_channel
+
+            observed = conn.execute(
+                sa.select(events.c.run_id, events.c.event_kind).where(
+                    events.c.event_id == ref.get("eventId")
+                )
+            ).one_or_none()
+            channel = None
+            if observed is not None and observed.event_kind == "RUN_STATE":
+                channel = lock_channel(conn, observed.run_id)
             row = (
                 conn.execute(
                     sa.select(events)
@@ -227,7 +237,10 @@ class PostgresRunEventStore:
                 )
             )
             conn.execute(sa.delete(events).where(events.c.event_id == row["event_id"]))
-            release(conn, row["reservation_id"])
+            if channel is None:
+                release(conn, row["reservation_id"])
+            else:
+                cleanup_channel(conn, row["run_id"])
             return True
 
     def release(self, ref: dict, *, retry_after_seconds: int = 1) -> bool:
@@ -311,7 +324,9 @@ def persist_generation_receipt(conn, terminal) -> RunEventV1 | None:
         runId=run["id"],
         characterUid=str(run["character_uid"]),
         chapterUid=str(run["chapter_uid"]),
-        stateVersion=int(run["state_version"]),
+        stateVersion=int(
+            run["control_version"] if run["control_version"] is not None else run["state_version"]
+        ),
         committedAt=terminal["created_at"].isoformat().replace("+00:00", "Z"),
         jobId=job["job_id"],
         attempt=attempt,
