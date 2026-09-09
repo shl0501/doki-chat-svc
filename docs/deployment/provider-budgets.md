@@ -183,3 +183,9 @@ C8 still requires measured process/replica RSS, CPU, FD, transport concurrency,
 reconnect/drain and provider lifetime. Configured observer slots cannot be used as
 C_validated or a 1,000-call release approval. The existing provider quota-group
 validator remains necessary for full generation/assessment/repair/clip budgets.
+
+### Startup allocation check
+
+`RQC_GENERATION_FLEET_BUDGET_PATH`를 지정하면 HTTP 서버가 요청을 받기 전에 위 JSON 예산을 검사한다. 파일은 최대 64KiB이며 `RQC_PROCESS_OWNED_GENERATION_ENABLED=true`가 필요하다. 선언된 execution 슬롯·공유 observer payload bytes·DB pool/overflow·provider 슬롯이 현재 프로세스의 실제 설정과 일치해야 한다. replica·worker·surge·draining 총량이 예산을 넘으면 시작에 실패한다. 경로를 지정하지 않는 기존 실행은 그대로 유지한다.
+
+replica 수와 다른 서비스가 예약한 자원은 배포자가 정확히 선언해야 한다. 이 검사는 클러스터의 실제 replica 수를 자동 조회하지 않으며, 선언된 observer 슬롯을 별도의 전역 observer admission 제한으로 만들지 않는다. 대기 프레임 이외의 Python 객체·네트워크 버퍼·전체 대화 문맥 메모리는 RSS 실측으로 검증해야 한다. 검사를 통과해도 `capacity_validated`는 false다.

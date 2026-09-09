@@ -208,6 +208,7 @@ class RuntimeSettings:
     provider_wait_timeout_seconds: float = 0.25
     provider_rpm: int = 0
     provider_tpm: int = 0
+    generation_fleet_budget_path: str | None = None
     run_events_enabled: bool = False
     session_heads_enabled: bool = False
     process_owned_generation_enabled: bool = False
@@ -248,6 +249,7 @@ class RuntimeSettings:
             provider_wait_timeout_seconds=provider_budget.wait_timeout_seconds,
             provider_rpm=provider_budget.requests_per_minute,
             provider_tpm=provider_budget.tokens_per_minute,
+            generation_fleet_budget_path=_optional(env, "RQC_GENERATION_FLEET_BUDGET_PATH"),
             run_events_enabled=_boolean(env, "RQC_RUN_EVENTS_ENABLED", False),
             session_heads_enabled=_boolean(env, "RQC_SESSION_HEADS_ENABLED", False),
             process_owned_generation_enabled=_boolean(

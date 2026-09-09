@@ -93,6 +93,33 @@ def validate_budget(plan, limits, *, evidence=None, target_connections=None):
     }
 
 
+def validate_runtime_budget(data, settings, *, execution_slots, queue_bytes):
+    """Check declared deployment allocation against this process's real settings."""
+    if not settings.process_owned_generation_enabled:
+        raise ValueError("runtime fleet manifest requires process-owned generation")
+    plan = GenerationReplicaBudget(**data["plan"])
+    actual = dict(execution_slots=execution_slots, queue_bytes=queue_bytes,
+                  db_pool=settings.db_pool_size, db_overflow=settings.db_max_overflow,
+                  provider_slots=settings.provider_max_concurrency)
+    for name, value in actual.items():
+        if getattr(plan, name) != value:
+            raise ValueError(f"runtime {name} differs from deployment manifest")
+    report = validate_budget(plan, ResourceLimits(**data["limits"]),
+                             evidence=data.get("evidence"),
+                             target_connections=data.get("target_connections"))
+    report["runtime_allocation_checked"] = True
+    return report
+
+
+def validate_runtime_manifest(path, settings, *, execution_slots, queue_bytes):
+    with Path(path).open("rb") as source:
+        payload = source.read(65537)
+    if len(payload) > 65536:
+        raise ValueError("fleet manifest exceeds 64KiB")
+    return validate_runtime_budget(json.loads(payload), settings,
+                                   execution_slots=execution_slots, queue_bytes=queue_bytes)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("profile", type=Path)

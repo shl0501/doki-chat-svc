@@ -133,6 +133,17 @@ def _cors_origins() -> list[str]:
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
     global _lifecycle_calls
+    runtime_settings = RuntimeSettings.from_env()
+    if runtime_settings.generation_fleet_budget_path:
+        from relationship_quest_chat.operations.generation_replica_budget import validate_runtime_manifest
+        owner = _inline_generation._execution_owner
+        if owner is None:
+            raise RuntimeError("fleet manifest requires process-owned generation")
+        report = validate_runtime_manifest(
+            runtime_settings.generation_fleet_budget_path, runtime_settings,
+            execution_slots=owner.max_executions, queue_bytes=owner._budget.max_bytes,
+        )
+        LOGGER.info("generation fleet allocation validated: %s", report)
     if isinstance(_lifecycle_calls, BoundedCallRunner) and _lifecycle_calls.closed:
         _lifecycle_calls = _new_lifecycle_runner()
     lifecycle_task = _start_lifecycle_drain()
