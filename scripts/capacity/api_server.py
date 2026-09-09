@@ -143,6 +143,13 @@ def prepare_environment() -> None:
 
     overrides = data.get("API_ENV", {})
     allowed = {
+        "API_PROCESS_ROLE",
+        "API_FLEET_BUDGET_MANIFEST",
+        "API_FLEET_PROCESS_GROUP",
+        "DB_POOL_SIZE",
+        "DB_MAX_OVERFLOW",
+        "CHAT_STREAM_MAX_PREPARING_REQUESTS",
+        "CHAT_STREAM_MAX_ACTIVE_STREAMS",
         "CHAT_STREAM_MAX_UNFINISHED_PER_PAIR",
         "CHAT_STREAM_BOUNDED_RELAY_ENABLED",
         "CHAT_RUN_EVENTS_ENABLED",
@@ -558,6 +565,8 @@ def create_capacity_app() -> FastAPI:
     from app.main import create_app as create_real_app
 
     app = create_real_app()
+    if os.getenv("API_PROCESS_ROLE", "combined") == "control":
+        return app
     install_delayed_clip_client()
     return add_capacity_routes(app)
 
