@@ -1,0 +1,156 @@
+{
+  "archive_sha256": "9ccc14965dbcc743282853e1e0ff1982432320b2a03e1a9444b15136adacaabc",
+  "table_counts": {
+    "public.chat_run_control_projection": 1300,
+    "public.chat_run_event_receipt": 9308,
+    "public.chat_run_finalization": 1300,
+    "public.chat_stream_turn": 5026,
+    "public.video_chatting": 1300,
+    "runtime.assessment_admission_credits": 3625,
+    "runtime.assessment_jobs": 3625,
+    "runtime.assessment_results": 3625,
+    "runtime.capacity_reservations": 9,
+    "runtime.chapter_runs": 1300,
+    "runtime.dialogue_turns": 3625,
+    "runtime.generation_events": 12177,
+    "runtime.generation_jobs": 4926,
+    "runtime.lifecycle_commands": 869,
+    "runtime.run_event_tombstones": 9305,
+    "runtime.run_events": 5,
+    "runtime.run_state_producers": 1
+  },
+  "status_counts": {
+    "public.chat_run_finalization": {
+      "succeeded": 866,
+      "idle": 431,
+      "pending": 3
+    },
+    "public.chat_stream_turn": {
+      "completed": 4925,
+      "failed": 101
+    },
+    "public.video_chatting": {
+      "ended": 866,
+      "active": 434
+    },
+    "runtime.assessment_admission_credits": {
+      "RELEASED": 3625
+    },
+    "runtime.assessment_jobs": {
+      "DONE": 3625
+    },
+    "runtime.capacity_reservations": {
+      "RESERVED": 9
+    },
+    "runtime.chapter_runs": {
+      "COMPLETED": 868,
+      "ACTIVE": 432
+    },
+    "runtime.generation_jobs": {
+      "READY": 4925,
+      "FAILED": 1
+    },
+    "runtime.lifecycle_commands": {
+      "SUCCEEDED": 868,
+      "PENDING": 1
+    }
+  },
+  "accepted": {
+    "unique_attempts": 3626,
+    "accepted_events": 3626,
+    "duplicate_accepted_attempts": 0,
+    "terminal_multiplicity": {
+      "1": 3626
+    },
+    "outcomes": {
+      "output_ready": 3625,
+      "failed": 1
+    }
+  },
+  "terminals_without_accepted": 1300,
+  "embedded_terminal_count": 4926,
+  "terminal_delivery": {
+    "exact_receipt": 4926,
+    "applied_not_ack_pending": 4926,
+    "exact_ack": 4926
+  },
+  "canonical_by_job": [
+    {
+      "status": "READY",
+      "category": "opening_or_empty_user",
+      "canonical": "canonical_0",
+      "count": 1300
+    },
+    {
+      "status": "READY",
+      "category": "message",
+      "canonical": "canonical_1",
+      "count": 3625
+    },
+    {
+      "status": "FAILED",
+      "category": "message",
+      "canonical": "canonical_0",
+      "count": 1
+    }
+  ],
+  "generation_lease_nonnull": 0,
+  "all_receipt_state": {
+    "applied:ack_pending=f": 9305,
+    "applied:ack_pending=t": 3
+  },
+  "all_receipt_ack_exact": 9305,
+  "scope": "Independently derived final archive sets, not original driver expected/canonical/history audit and not whole-call cleanup PASS.",
+  "source_chat": {
+    "commit": "7339d9988457b8d90608a212ce931eb8ff68bd43",
+    "status": ""
+  },
+  "source_api": {
+    "commit": "a2e21630e857c0bc808283dc68a556f23c498edc",
+    "status": ""
+  },
+  "cleanup": {
+    "owned_container_removed": true,
+    "archive_exit_code": 0,
+    "processes_exited": true,
+    "errors": []
+  },
+  "canonical_content_checks": {
+    "messages": 3625,
+    "exact_user_text": 3625,
+    "exact_dialogue_text": 3625,
+    "exact_committed_turn": 3625
+  },
+  "nonzero_capacity_counters": {
+    "lifecycle": 3,
+    "run_state_delivery": 6
+  },
+  "generation_receipt_lag": [
+    {
+      "commit_minute": "ALL",
+      "outcome": "ALL",
+      "count": 4926,
+      "p50_s": 0.06,
+      "p95_s": 0.263,
+      "max_s": 0.469
+    },
+    {
+      "commit_minute": "ALL",
+      "outcome": "FAILED",
+      "count": 1,
+      "p50_s": 0.074,
+      "p95_s": 0.074,
+      "max_s": 0.074
+    },
+    {
+      "commit_minute": "ALL",
+      "outcome": "READY",
+      "count": 4925,
+      "p50_s": 0.06,
+      "p95_s": 0.263,
+      "max_s": 0.469
+    }
+  ],
+  "run_state_ack_pending": 3,
+  "deadline_outcome": "FAIL_TIMEOUT"
+}
