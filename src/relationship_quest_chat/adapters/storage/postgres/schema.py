@@ -853,3 +853,24 @@ run_event_tombstones = sa.Table(
     sa.Column('digest', sa.Text, nullable=False),
     _created_at('acked_at'),
 )
+
+# C3 internal references; the metadata planner is not enabled by this table.
+session_heads = sa.Table(
+    "session_heads",
+    metadata,
+    sa.Column("user_id", sa.Text, primary_key=True),
+    sa.Column("character_uid", sa.Uuid(as_uuid=True), primary_key=True),
+    sa.Column("active_run_id", sa.Text, sa.ForeignKey("runtime.chapter_runs.id")),
+    sa.Column("lineage_tail_id", sa.Text, sa.ForeignKey("runtime.chapter_runs.id")),
+    sa.Column("version", sa.BigInteger, nullable=False),
+    sa.CheckConstraint("version > 0", name="ck_session_heads_version"),
+)
+sa.Index(
+    "idx_chapter_runs_predecessor_metadata",
+    chapter_runs.c.user_id,
+    chapter_runs.c.character_uid,
+    chapter_runs.c.chapter_uid,
+    chapter_runs.c.content_release_id,
+    chapter_runs.c.started_at,
+    chapter_runs.c.id,
+)
