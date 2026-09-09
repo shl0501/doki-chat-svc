@@ -19,8 +19,9 @@ def test_durable_feed_experiment_enables_api_chat_and_assessment_publishers():
     baseline = load_profile('normal-10')
     assert capacity_environment(baseline)['RQC_RUN_EVENTS_ENABLED'] == 'false'
     assert api_capacity_environment(baseline)['CHAT_RUN_EVENTS_ENABLED'] == 'false'
-    candidate = {**baseline, 'run_events': True, 'session_heads': True}
+    candidate = {**baseline, 'run_events': True, 'session_heads': True, 'execution_state': True}
     assert capacity_environment(candidate)['RQC_RUN_EVENTS_ENABLED'] == 'true'
     assert capacity_environment(candidate, worker=True)['RQC_RUN_EVENTS_ENABLED'] == 'true'
     assert capacity_environment(candidate)['RQC_SESSION_HEADS_ENABLED'] == 'true'
+    assert capacity_environment(candidate)['RQC_EXECUTION_STATE_ENABLED'] == 'true'
     assert api_capacity_environment(candidate)['CHAT_RUN_EVENTS_ENABLED'] == 'true'

@@ -67,6 +67,7 @@ def capacity_environment(profile, *, worker=False):
         "RQC_WORKER_POLL_SECONDS": profile["worker_poll_seconds"],
         "RQC_LIFECYCLE_COMMANDS_ENABLED": "true",
         "RQC_RUN_EVENTS_ENABLED": "true" if profile.get("run_events") is True else "false",
+        "RQC_EXECUTION_STATE_ENABLED": "true" if profile.get("execution_state") is True else "false",
         "RQC_SESSION_HEADS_ENABLED": "true" if profile.get("session_heads") is True else "false",
         "RQC_PROCESS_OWNED_GENERATION_ENABLED": (
             "true" if profile.get("process_owned_generation") is True and not worker else "false"
