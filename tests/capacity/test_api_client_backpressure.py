@@ -1,0 +1,92 @@
+import asyncio
+import json
+from types import SimpleNamespace
+
+from scripts.probe_api_client_backpressure import accepted_frame, evaluate
+from scripts.capacity.api_sender_probe import install_api_transport_probe
+
+
+def test_only_exact_accepted_frame_selects_identity():
+    identity = {}
+    assert not accepted_frame(b': keepalive\n\n', identity)
+    assert accepted_frame(b'id: 7\nevent: accepted\ndata: {"generationJobId":"job","attempt":2,"turnNo":1}\n\n', identity)
+    assert identity == dict(job_id='job', attempt=2, turn_no=1, accepted_event_id=7)
+
+
+def test_canonical_success_without_sender_block_does_not_pass_backpressure():
+    identity = {'turn_no': 1}
+    initial = {'identity_exact': True, 'status': 'GENERATING_TEXT'}
+    final = dict(identity_exact=True, status='READY', terminals=[{'event_type':'output_ready'}],
+                 dialogue_exact=True, committed_turn_no=1, lease_released=True)
+    sender = dict(request_finished=True, active_requests=0, pause_writing=0,
+                  max_write_buffer_bytes=0, max_send_wait_ms=0)
+    capacity = {'stream': dict.fromkeys(('request_owners','preparing_requests','binding_waiters',
+                                         'active_streams','relay_retained_bytes'), 0)}
+    checks = evaluate(initial, final, sender, capacity, identity,
+                      {'started':0,'completed':0}, {'started':1,'completed':1,'active':0},
+                      {'active':0,'waiting':0})
+    assert not checks.pop('api_tcp_write_blocked')
+    assert all(checks.values())
+    final['dialogue_exact'] = False
+    assert not evaluate(initial, final, sender, capacity, identity)['canonical_dialogue_exact']
+
+
+def test_sender_hook_measures_real_send_lifetime_and_authenticates_snapshot():
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    app = FastAPI()
+    @app.get('/stream')
+    async def stream():
+        return {'synthetic': True}
+    wrapped, protocol = install_api_transport_probe(app, probe_id='one', token='secret')
+    with TestClient(app) as client:
+        assert client.get('/internal/probe-sender').status_code == 401
+        assert client.get('/internal/probe-sender', headers={'X-RQC-Internal-Token':'secret'}).json()['request_started'] is False
+    async def scenario():
+        messages = []
+        async def send(message):
+            messages.append(message)
+            await asyncio.sleep(0.006)
+        async def receive():
+            return {'type':'http.request','body':b''}
+        scope = dict(type='http', asgi={'version':'3.0'}, method='GET', path='/stream',
+                     raw_path=b'/stream', query_string=b'', headers=[(b'x-capacity-probe-id',b'one')],
+                     scheme='http', server=('localhost',80), client=('localhost',1), http_version='1.1')
+        await wrapped(scope, receive, send)
+        await wrapped(scope, receive, send)
+        assert [m['status'] for m in messages if m['type']=='http.response.start'] == [200,409]
+    asyncio.run(scenario())
+    with TestClient(app) as client:
+        snapshot = client.get('/internal/probe-sender', headers={'X-RQC-Internal-Token':'secret'}).json()
+    assert snapshot['request_finished'] and snapshot['active_requests'] == 0
+    assert snapshot['max_send_wait_ms'] >= 5
+    assert snapshot['pause_writing'] == 0  # mocked send delay alone is not TCP evidence
+
+
+def test_accepted_handoff_does_not_prefetch_later_frame_from_same_chunk():
+    from scripts.capacity.transport_probe import Target, connect_sse
+    async def scenario():
+        suffix = b'event: draft_delta\ndata: later\n\n'
+        frame = b'id: 7\nevent: accepted\ndata: {"generationJobId":"job","attempt":2,"turnNo":1}\n\n'
+        payload = b': heartbeat\n\n' + frame + suffix
+        async def serve(reader, writer):
+            try:
+                await reader.readuntil(b'\r\n\r\n')
+                writer.write(b'HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n'
+                    + f'{len(payload):x}\r\n'.encode() + payload + b'\r\n0\r\n\r\n')
+                await writer.drain()
+            finally:
+                writer.close()
+                await writer.wait_closed()
+        server = await asyncio.start_server(serve, '127.0.0.1', 0)
+        identity = {}
+        async with server:
+            target = Target(process='one', url=f'http://127.0.0.1:{server.sockets[0].getsockname()[1]}/')
+            sock, count = await connect_sse(target, accept_frame=lambda f: accepted_frame(f, identity))
+            try:
+                remaining = await asyncio.get_running_loop().sock_recv(sock, 4096)
+                assert remaining.startswith(suffix)
+                assert identity['accepted_event_id'] == 7
+            finally:
+                sock.close()
+    asyncio.run(scenario())

@@ -60,7 +60,7 @@ def private_report(path, report):
         handle.write("\n")
 
 
-async def connect_sse(target, timeout=10):
+async def connect_sse(target, timeout=10, *, accept_frame=None):
     """Return a socket only after 200 + SSE MIME + first SSE frame/comment.
 
     Raw nonblocking socket deliberately avoids StreamReader/kernel-prefetch confusion
@@ -151,16 +151,23 @@ async def connect_sse(target, timeout=10):
                 chunk_remaining -= len(part)
                 return part
 
-            frame = bytearray()
-            while not (frame.endswith(b"\n\n") or frame.endswith(b"\r\n\r\n")):
-                part = await body_byte()
-                if not part or len(frame) >= 65536:
-                    raise ValueError("missing_or_oversized_first_sse_frame")
-                frame += part
-            if not any(
-                line.startswith((b":", b"data:", b"event:")) for line in bytes(frame).splitlines()
-            ):
-                raise ValueError("invalid_first_sse_frame")
+            # Optional identity handoff: comments may precede accepted. Read no
+            # byte beyond the selected frame, even inside an HTTP chunk.
+            for _ in range(64):
+                frame = bytearray()
+                while not (frame.endswith(b"\n\n") or frame.endswith(b"\r\n\r\n")):
+                    part = await body_byte()
+                    if not part or len(frame) >= 65536:
+                        raise ValueError("missing_or_oversized_first_sse_frame")
+                    frame += part
+                if not any(
+                    line.startswith((b":", b"data:", b"event:")) for line in bytes(frame).splitlines()
+                ):
+                    raise ValueError("invalid_first_sse_frame")
+                if accept_frame is None or accept_frame(bytes(frame)):
+                    break
+            else:
+                raise ValueError("accepted_frame_limit_exceeded")
             return sock, wire_bytes
     except BaseException:
         sock.close()

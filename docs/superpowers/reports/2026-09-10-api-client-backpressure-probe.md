@@ -1,0 +1,27 @@
+# API-client backpressure probe (prepared, not executed)
+
+This adds the missing API-to-client hop to the existing Chat no-read proof. It does not replace that proof or qualify throughput. A single synthetic message must become exactly one canonical PostgreSQL turn while its API client remains connected and stops reading (or reads at most 20 bytes/second). A transport pause, high-water crossing, and measured send wait are mandatory; absent actual blocking yields NOT_EXERCISED, never a backpressure pass.
+
+## Optional owned-runtime hook
+
+The fixture runtime owner should opt in on one isolated API HTTP process only:
+
+```python
+from scripts.capacity.api_sender_probe import install_api_transport_probe
+wrapped, protocol = install_api_transport_probe(app, probe_id=probe_id, token=internal_token)
+uvicorn.run(wrapped, http=protocol, loop="asyncio", host="127.0.0.1", port=port)
+```
+
+The helper narrows server send buffers to requested 4096 bytes and asyncio high/low water to 16384/4096. These artificial values are reported; this is a fault exercise, not default-network capacity evidence. It counts one selected lifetime request and exposes only fixed metrics at token-protected `/internal/probe-sender`. No product files or shared runtime files change.
+
+Run with `python -m scripts.probe_api_client_backpressure --fixture PRIVATE.json --output NEW.json --mode no-read --duration 30`; repeat with a fresh instrumentation instance and `--mode trickle`. The driver creates no processes and closes only its own client socket. The fixture owner retains process and database cleanup responsibility.
+
+The private JSON contains `synthetic_only: true`, a `target` (process, loopback POST url, headers, JSON body string), `run_id`, `owner_id`, `client_message_id`, exact UTF-8 `user_sha256` and `dialogue_sha256`, `probe_id`, `internal_token`, loopback `chat_url` and `fake_url`, and `synthetic_output: {draft_bytes, provider_seconds}`. The message body uses the existing public `message` and `client_message_id` fields. Provide sufficient synthetic drafts and provider duration to outlive initial accepted inspection and fill the declared buffers. Output parameters are declarations, not measurements. Credentials and identities are never copied into the report. Set `RQC_API_BP_DATABASE_URL` to the fixture's migrated loopback `rqc_test_*` Chat database.
+
+## Oracles and limits
+
+The raw reader consumes exactly through the accepted frame, including past preceding heartbeats, without prefetched draft bytes. Immutable run/owner/client/job/attempt/turn and accepted event ID are independently checked against PostgreSQL. Initial GENERATING_TEXT must become READY, with exactly one terminal and one exact text-hashed canonical turn, committed turn equality, and released lease. Provider started/completed deltas must both equal one and active count return to zero. Chat admission permits, API stream permits/retained bytes, and the instrumented API request must all return to zero before the client socket is closed.
+
+Physical transport pause and buffer size distinguish real TCP blocking from a delayed mocked ASGI send. Chat admission metrics prove permit cleanup, not an unavailable Chat owner-task registry count. No normal-client cohort, RSS bound, API-to-Chat transport fault, proxy hop, vendor transport, or multi-process isolation is claimed. Those remain separate V-BP gates. Full process cleanup remains the owning fixture's oracle. The driver uses bounded fixture/metric bodies, 1–60 second observation windows, one sequential database lookup at a time, 2-second SQL/HTTP deadlines and a 500-ms database lock timeout.
+
+Eight focused tests pass: exact accepted handoff/no prefetch, authentication and one-request instrumentation, and rejection of false-positive block/canonical evidence. No live launch was performed for this extension.
