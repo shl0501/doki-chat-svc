@@ -12,6 +12,8 @@
 
 상태: 계획만 작성했습니다. 아래 구현·검증 작업은 시작하지 않았습니다.
 
+[개선 우선순위](../../call-history-improvement-priorities-20260909.md)에 따라 계측과 함께 먼저 수행할 구현입니다. lifecycle claim·HTTP scheduler 재작성은 이 계획의 선행 조건이 아닙니다. 기존 공개 통화 계약을 유지하므로 종료·정산 분리에 관한 iOS 제품 결정도 이력 개선을 막지 않습니다.
+
 ## Global Constraints
 
 - 공개 계약은 통화 생성 HTTP 201, 오프닝 POST/SSE, 완료된 동일 call의 종료 HTTP 200을 유지합니다. 공개 202 응답은 도입하지 않습니다.

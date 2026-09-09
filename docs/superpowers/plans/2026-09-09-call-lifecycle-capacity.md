@@ -4,13 +4,15 @@
 
 **Goal:** 통화 생성·종료·주기 확인의 실행 순서와 오프닝 준비의 자원 수명을 분리해, 같은 자원 총량에서 통화 전환 적체를 줄입니다.
 
-**Architecture:** API의 기존 DB intent, `FinalizationWorker`와 HTTP observer를 유지합니다. 목적별 claim과 공정한 슬롯 배정, 유한한 준비 단계에서 stream으로 전환하는 controller를 추가합니다.
+**Architecture:** API의 기존 DB intent, `FinalizationWorker`와 HTTP observer를 유지합니다. 계측과 유한한 준비/stream 수명 분리를 먼저 적용하고, 확인된 작업 간 간섭에 한해 claim 또는 HTTP 실행 정책을 추가합니다.
 
 **Tech Stack:** Python, FastAPI, asyncio, SQLAlchemy async, PostgreSQL, httpx, pytest입니다.
 
 **Spec:** [통화·이력 개선 설계](../specs/2026-09-09-call-lifecycle-history-capacity-design.md)의 A 영역을 구현합니다.
 
 상태: 계획만 작성했습니다. 아래 구현·검증 작업은 시작하지 않았습니다.
+
+실행 우선순위는 [개선 우선순위](../../call-history-improvement-priorities-20260909.md)를 따릅니다. **기본 실행 순서는 Task 1 → Task 4 → Task 5이며, 이력 batch는 병행할 수 있습니다.** Task 2·3의 상세안은 조건부 후보로 남깁니다. 첫 통합 측정에서 claim 간섭이 확인되면 Task 2를, claim 정책 적용 후에도 독립적인 HTTP 간섭이 확인되면 Task 3을 선택합니다. 추가 scheduling이 필요 없으면 그 판단 근거를 기록하고 구현하지 않습니다.
 
 ## Global Constraints
 
@@ -51,7 +53,9 @@ expected_fields = {
 
 완료 산출물은 목적별 원인 분리가 가능한 지표와 반복 가능한 경합 fixture입니다. 과거 오류 시각으로 observer 포화를 확정하지 않습니다.
 
-## Task 2: claim 종류를 분리하고 공정한 실행 순서를 구현합니다
+## Task 2: claim 간섭이 확인되면 최소 실행 정책을 구현합니다
+
+**진입 조건:** 계측, 이력 batch와 준비/stream 분리 후에도 Check 등 다른 종류의 점유로 생성·종료의 due age와 대기가 증가하는 근거가 남아야 합니다. 처리량 자체가 부족한 경우를 scheduling만으로 해결했다고 판단하지 않습니다. 아래 2:1:1 순환과 Check 상한은 검증 후보이며, 측정된 간섭을 해결하는 더 단순한 정책이 충분하면 그것을 채택합니다. 일반 용도의 scheduling 프레임워크는 만들지 않습니다.
 
 **Files:** `app/services/conversation/call_session.py`, `finalization.py`, `finalization_worker.py`, 신규 `lifecycle_scheduler.py`, `tests/services/test_call_session.py`, `tests/services/test_call_finalization.py`, `tests/test_call_finalization_worker.py`, 신규 `tests/services/test_lifecycle_scheduler.py`, `tests/integration/test_lifecycle_scheduler_postgres.py`를 변경합니다.
 
@@ -89,7 +93,9 @@ async def test_all_classes_progress_and_claims_stay_bounded(limit, scheduler_cas
 - [ ] task 전용 PostgreSQL의 `FINALIZATION_TEST_DATABASE_URL`을 구성한 뒤 `.venv/bin/python -m pytest tests/services/test_lifecycle_scheduler.py tests/test_call_finalization_worker.py tests/integration/test_call_session_postgres.py tests/integration/test_call_finalization_postgres.py tests/integration/test_lifecycle_scheduler_postgres.py -q`를 실행합니다. PG skip은 미검증으로 처리합니다.
 - [ ] 실제 claim 쿼리의 `EXPLAIN (ANALYZE, BUFFERS)`를 익명 fixture에서 확인합니다. 신규 index가 필요하면 측정 근거와 별도 migration 변경을 제시합니다. 기본 계획은 기존 schema `065`를 유지합니다. 검토 후 이 작업을 커밋합니다.
 
-## Task 3: lifecycle HTTP를 같은 총량에서 배정합니다
+## Task 3: HTTP의 독립적인 간섭이 남으면 배정 정책을 보완합니다
+
+**진입 조건:** Task 2 또는 충분한 단순 claim 정책을 검증한 뒤에도, 종류별 HTTP wait·실행 점유와 거절 이벤트가 HTTP 경계의 별도 간섭을 보여야 합니다. 근거가 없으면 기존 HTTP 예산과 재진입 규칙을 유지하고 이 작업을 수행하지 않습니다. 아래 가중 queue는 후보이며 claim과 동시에 기본 구현하지 않습니다.
 
 **Files:** `app/services/common/capacity.py`, `app/services/conversation/finalization_worker.py`, `app/services/character/chat_svc_http.py`, `tests/test_shared_capacity.py`, `tests/test_call_finalization_worker.py`를 변경합니다.
 
@@ -137,7 +143,7 @@ assert capacity.request_owners == 32
 - [ ] `.venv/bin/python -m pytest -q`, `.venv/bin/python scripts/llmwiki validate`, `.venv/bin/python scripts/sync-agent-skills --check`를 실행합니다. lint는 변경 파일 기준과 기존 전체 위반을 구분해 보고합니다.
 - [ ] 위키에 실제 구현된 책임과 순서를 반영하고, 기존 capacity 문서의 과거 검증 대기 문구는 최신 결과 문서로 연결합니다. 새로운 proof 없이 1,000명 PASS를 기록하지 않습니다.
 - [ ] Chat capacity 도구에서 Task 1 지표를 loss 없이 수집하고, 보이지 않는 gauge를 0으로 처리하지 않도록 검사합니다. 새 운영 이벤트의 상한과 종료 시 count 0도 검사합니다.
-- [ ] 이력 계획 Task 5와 합쳐 단기 필수 시험 및 동일 `normal-1000-probe`를 한 번의 통합 후보로 실행합니다. 1,000 logical calls·300 actors·15TPS·300초·동기화된 8턴 교체, API 1·Chat 1·worker 7×4와 기존 예산을 그대로 사용합니다.
+- [ ] Task 2·3 구현을 선행 조건으로 만들지 않고 이력 계획 Task 5와 합쳐 단기 필수 시험 및 동일 `normal-1000-probe`를 통합 후보로 실행합니다. 1,000 logical calls·300 actors·15TPS·300초·동기화된 8턴 교체, API 1·Chat 1·worker 7×4와 기존 예산을 그대로 사용합니다. 계측에 근거해 조건부 정책을 추가했다면 같은 기준으로 다시 검증합니다.
 - [ ] 결과를 구현 완료, 검증 완료, 실패·미확인 위험으로 나눕니다. 정상 오류·missed 시작 0, 서버 추가 p95 250ms를 포함한 기존 모든 threshold, 정본·재시도·drain 통과를 요구합니다. 실패가 남으면 원인과 다음 범위를 보고하고 timeout·허용 오류율·부하 패턴을 바꾸지 않습니다.
 
 원격 적용은 별도 단계입니다. 기존 target/C2 호환 버전과 projector를 유지하고 기존 drain 제한을 지킵니다. scheduler 공정성은 모든 참여 API runner가 새 정책을 사용할 때만 검증된 것으로 취급합니다. 준비된 diff·시험 결과·중단/복구 절차를 제시한 뒤 사용자 최종 확인을 한 번 받습니다.
