@@ -37,3 +37,46 @@ python scripts/probe_inline_tcp_backpressure.py --chunks 2 --output /tmp/small-c
 `--repo-root` allows the harness to load a separately integrated checkout. The
 harness preserves default observer capacities; only its synthetic transport
 settings and provider volume intentionally create pressure.
+
+## PostgreSQL persistence verification
+
+The same harness now supports `--database-url` for an already-migrated disposable
+loopback database whose name begins `rqc_test_`. It creates unique synthetic run
+and owner IDs, uses the real PostgreSQL repository, and publishes test content.
+It never deletes existing runs or resets the database. The observer and provider
+path is otherwise the same as the in-memory probe.
+
+The PostgreSQL 17.6 run used the separate database
+`rqc_test_tcp_no_read_20260910` on port 55444. The final 14 MB probe passed against
+revision `73e4cb148e94f51c31fa865c810198ec62146e49`: transport high-water reached
+21,558 bytes, the blocked send lasted 32.2 ms, and the normal request completed in
+60.1 ms while the slow producer remained active and uncommitted. The slow attempt
+renewed its one-second lease 121 times. Both synthetic provider streams closed
+before their canonical commits; all local ownership counters returned to zero.
+
+An independent connection in the parent harness process read each generation job
+and canonical dialogue table after completion. Both jobs were READY at attempt 1,
+with `committed_turn_no=1`, one NORMAL dialogue, and a null generation lease. Their
+assessment credits had transferred to ASSESSMENT, correctly retained for the
+accepted pending assessment rather than released as generation failure. This
+extends the evidence to actual PostgreSQL persistence and lease state; it remains
+a two-request synthetic probe rather than a fleet throughput, real provider SDK,
+or process-crash recovery claim.
+
+The captured server log contains `ASGI callable returned without completing
+response` when the product response stops the detached blocked observer. Uvicorn
+closes that transport; this did not prevent canonical commit or owner cleanup.
+This observable protocol diagnostic is retained in `postgres-server.txt` for root
+review and is not hidden by the probe's success result.
+
+Artifacts: `tcp-backpressure-2026-09-10/postgres-no-read.json` and
+`tcp-backpressure-2026-09-10/postgres-server.txt`. Supply a local disposable URL to
+reproduce:
+
+```sh
+python scripts/probe_inline_tcp_backpressure.py \
+  --database-url "$RQC_TCP_PROBE_DATABASE_URL" --output /tmp/pg-no-read.json
+```
+
+Ruff and `git diff --check` pass. The final small-payload in-memory regression
+again reports NOT_EXERCISED with zero transport write pauses.

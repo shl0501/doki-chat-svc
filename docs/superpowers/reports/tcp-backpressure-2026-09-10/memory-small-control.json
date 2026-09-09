@@ -1,8 +1,9 @@
 {
   "result": "NOT_EXERCISED",
   "scope": "real loopback TCP + product inline service/response; in-memory repository; synthetic provider",
+  "postgres_independent_read": null,
   "draft_bytes": 14000,
-  "normal_seconds": 0.025062125059776008,
+  "normal_seconds": 0.024621417047455907,
   "socket_receive_buffer_requested": 4096,
   "server_send_buffer_requested": 8192,
   "transport_high_water": 16384,
@@ -18,19 +19,20 @@
     "pause_writing": 0,
     "resume_writing": 0,
     "max_write_buffer": 0,
-    "max_send_wait_seconds": 4.366703797131777e-05,
+    "max_send_wait_seconds": 4.7541921958327293e-05,
     "cancelled_sends": 0,
     "provider_closed": {
-      "slow": 653000.195521875,
-      "normal": 653000.233372541
+      "slow": 653120.240703916,
+      "normal": 653120.28151075
     },
     "committed_at": {
-      "slow": 653000.19584825,
-      "normal": 653000.233556875
+      "slow": 653120.240986416,
+      "normal": 653120.281700083
     },
     "renewals": {},
     "jobs": {
       "slow": {
+        "run_id": "tcp-f296c0f62cf149dfa6c191ce0c4f8ce7-slow",
         "status": "READY",
         "attempts": 1,
         "committed_turns": 1,
@@ -39,6 +41,7 @@
         ]
       },
       "normal": {
+        "run_id": "tcp-9cf08e1d74b94f758b13a8741d60b0d0-normal",
         "status": "READY",
         "attempts": 1,
         "committed_turns": 1,
@@ -61,19 +64,20 @@
     "pause_writing": 0,
     "resume_writing": 0,
     "max_write_buffer": 0,
-    "max_send_wait_seconds": 4.366703797131777e-05,
+    "max_send_wait_seconds": 4.7541921958327293e-05,
     "cancelled_sends": 0,
     "provider_closed": {
-      "slow": 653000.195521875,
-      "normal": 653000.233372541
+      "slow": 653120.240703916,
+      "normal": 653120.28151075
     },
     "committed_at": {
-      "slow": 653000.19584825,
-      "normal": 653000.233556875
+      "slow": 653120.240986416,
+      "normal": 653120.281700083
     },
     "renewals": {},
     "jobs": {
       "slow": {
+        "run_id": "tcp-f296c0f62cf149dfa6c191ce0c4f8ce7-slow",
         "status": "READY",
         "attempts": 1,
         "committed_turns": 1,
@@ -82,6 +86,7 @@
         ]
       },
       "normal": {
+        "run_id": "tcp-9cf08e1d74b94f758b13a8741d60b0d0-normal",
         "status": "READY",
         "attempts": 1,
         "committed_turns": 1,
@@ -99,6 +104,6 @@
       "normal": "reader_closed"
     }
   },
-  "tested_revision": "612dc665475c26ab0e6f0e30ba74a4274e0c007c",
-  "server_log": "/private/tmp/rqc-inline-tcp-small-control.server.log"
+  "tested_revision": "44bcbb423d17da8fc31efe4bba1dcafb9c8729cf",
+  "server_log": "/private/tmp/rqc-inline-tcp-small-control-final.server.log"
 }

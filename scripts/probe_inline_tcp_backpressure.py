@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Real TCP no-read probe; synthetic provider, explicit in-memory persistence scope.
+"""Real TCP no-read probe; synthetic provider, explicit memory or disposable PostgreSQL scope.
 
 Run with a repository containing the process-owned InlineGenerationService:
   python scripts/probe_inline_tcp_backpressure.py --repo-root /path/to/repo --output /tmp/probe.json
@@ -68,19 +68,45 @@ def serve(args):
             metrics["resume_writing"] += 1
             super().resume_writing()
 
-    class Repository(InMemoryChapterRunRepository):
+    from uuid import uuid4
+
+    run_ids = {name: f"tcp-{uuid4().hex}-{name}" for name in ("slow", "normal")}
+    names = {value: key for key, value in run_ids.items()}
+
+    class RecordingRepository:
         def renew_generation_lease(self, job_id, **kwargs):
             result = super().renew_generation_lease(job_id, **kwargs)
-            metrics["renewals"][result.run_id] = metrics["renewals"].get(result.run_id, 0) + 1
+            metrics["renewals"][names[result.run_id]] = (
+                metrics["renewals"].get(names[result.run_id], 0) + 1
+            )
             return result
 
         def commit_generation_text(self, job_id, **kwargs):
             result = super().commit_generation_text(job_id, **kwargs)
-            metrics["committed_at"][result.job.run_id] = time.monotonic()
+            metrics["committed_at"][names[result.job.run_id]] = time.monotonic()
             return result
 
-    repo = Repository()
-    for run in ("slow", "normal"):
+    if args.database_url:
+        import sqlalchemy as sa
+
+        from relationship_quest_chat.adapters.storage.postgres.repository import (
+            PostgresChapterRunRepository,
+        )
+        from tests.test_split_run_repository_contract import postgres_contract_repository
+
+        class Repository(RecordingRepository, PostgresChapterRunRepository):
+            pass
+
+        engine = sa.create_engine(args.database_url)
+        repo = postgres_contract_repository(engine)
+        repo._inner = Repository(engine)
+    else:
+
+        class Repository(RecordingRepository, InMemoryChapterRunRepository):
+            pass
+
+        repo = Repository()
+    for run in run_ids.values():
         _created(repo, run, user_id="probe-" + run)
 
     class Text:
@@ -94,11 +120,11 @@ def serve(args):
                     return self
 
                 async def __anext__(self):
-                    count = args.chunks if job.run_id == "slow" else 2
+                    count = args.chunks if names[job.run_id] == "slow" else 2
                     if self.index < count:
                         self.index += 1
-                        await asyncio.sleep(0.002 if job.run_id == "slow" else 0.01)
-                        return "x" * 7000 if job.run_id == "slow" else "hello "
+                        await asyncio.sleep(0.002 if names[job.run_id] == "slow" else 0.01)
+                        return "x" * 7000 if names[job.run_id] == "slow" else "hello "
                     if self.index == count:
                         self.index += 1
                         persisted = repo.load_run(job.run_id)
@@ -115,7 +141,7 @@ def serve(args):
                 async def aclose(self):
                     if not self.closed:
                         self.closed = True
-                        metrics["provider_closed"][job.run_id] = time.monotonic()
+                        metrics["provider_closed"][names[job.run_id]] = time.monotonic()
 
             return Stream()
 
@@ -145,7 +171,7 @@ def serve(args):
 
     @app.post("/stream/{run_id}")
     async def stream(run_id: str, request: Request):
-        session = await service.open(run_id, "message", "hello")
+        session = await service.open(run_ids[run_id], "message", "hello")
         metrics["sessions"][run_id] = session
         return InlineStreamingResponse(
             session,
@@ -157,13 +183,14 @@ def serve(args):
     async def status():
         jobs = {}
         for run_id in ("slow", "normal"):
-            job = repo.generation_job_for_message(run_id, "message")
+            job = repo.generation_job_for_message(run_ids[run_id], "message")
             if job is not None:
-                events = repo.generation_events_after(run_id, after_event_id=0)
+                events = repo.generation_events_after(run_ids[run_id], after_event_id=0)
                 jobs[run_id] = {
+                    "run_id": job.run_id,
                     "status": job.status.value,
                     "attempts": job.attempts,
-                    "committed_turns": len(repo.load_run(run_id).snapshot.dialogue_turns),
+                    "committed_turns": len(repo.load_run(run_ids[run_id]).snapshot.dialogue_turns),
                     "terminal_events": [
                         e.event_type for e in events if e.event_type in {"output_ready", "failed"}
                     ],
@@ -230,6 +257,8 @@ def probe(args):
         "--chunks",
         str(args.chunks),
     ]
+    if args.database_url:
+        command.extend(["--database-url", args.database_url])
     tested_revision = subprocess.check_output(
         ["git", "rev-parse", "HEAD"], cwd=args.repo_root, text=True
     ).strip()
@@ -316,14 +345,72 @@ def probe(args):
                 == state["queued_bytes"]
                 == 0,
             }
+            database_rows = None
+            if args.database_url:
+                import sqlalchemy as sa
+
+                engine = sa.create_engine(args.database_url)
+                with engine.connect() as conn:
+                    database_rows = []
+                    for name in ("slow", "normal"):
+                        run = state["jobs"][name]["run_id"]
+                        row = (
+                            conn.execute(
+                                sa.text(
+                                    "SELECT status,attempts,committed_turn_no, "
+                                    "lease_expires_at IS NULL AS lease_released "
+                                    "FROM runtime.generation_jobs "
+                                    "WHERE run_id=:run AND client_message_id='message'"
+                                ),
+                                {"run": run},
+                            )
+                            .mappings()
+                            .one()
+                        )
+                        dialogues = conn.scalar(
+                            sa.text(
+                                "SELECT count(*) FROM runtime.dialogue_turns "
+                                "WHERE run_id=:run AND route='NORMAL'"
+                            ),
+                            {"run": run},
+                        )
+                        credit_state = conn.scalar(
+                            sa.text(
+                                "SELECT state FROM runtime.assessment_admission_credits "
+                                "WHERE run_id=:run AND turn_no=1"
+                            ),
+                            {"run": run},
+                        )
+                        database_rows.append(
+                            dict(
+                                name=name,
+                                **row,
+                                canonical_dialogues=dialogues,
+                                assessment_credit_state=credit_state,
+                            )
+                        )
+                engine.dispose()
+                checks["postgres_independent_canonical_read"] = all(
+                    row["status"] == "READY"
+                    and row["attempts"] == 1
+                    and row["committed_turn_no"] == row["canonical_dialogues"] == 1
+                    and row["lease_released"] is True
+                    and row["assessment_credit_state"] == "ASSESSMENT"
+                    for row in database_rows
+                )
             result = {
                 "result": "PASS"
                 if all(checks.values())
                 else ("NOT_EXERCISED" if not exercised else "FAIL"),
                 "scope": (
                     "real loopback TCP + product inline service/response; "
-                    "in-memory repository; synthetic provider"
+                    + (
+                        "PostgreSQL repository; synthetic provider"
+                        if args.database_url
+                        else "in-memory repository; synthetic provider"
+                    )
                 ),
+                "postgres_independent_read": database_rows,
                 "draft_bytes": args.chunks * 7000,
                 "normal_seconds": normal_seconds,
                 "socket_receive_buffer_requested": 4096,
@@ -355,10 +442,21 @@ def main():
     parser.add_argument("--repo-root", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--output", type=Path, default=Path("/tmp/inline-tcp-backpressure.json"))
     parser.add_argument("--chunks", type=int, default=2000)
+    parser.add_argument(
+        "--database-url", help="Optional migrated disposable loopback rqc_test_* DB"
+    )
     parser.add_argument("--serve", action="store_true")
     parser.add_argument("--port", type=int, default=0)
     args = parser.parse_args()
     args.repo_root = args.repo_root.resolve()
+    if args.database_url:
+        from sqlalchemy.engine import make_url
+
+        database = make_url(args.database_url)
+        if database.host not in {"127.0.0.1", "localhost"} or not (
+            database.database or ""
+        ).startswith("rqc_test_"):
+            parser.error("database must be a disposable loopback rqc_test_* database")
     return serve(args) if args.serve else probe(args)
 
 

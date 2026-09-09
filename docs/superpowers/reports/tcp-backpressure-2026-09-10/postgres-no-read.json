@@ -1,0 +1,156 @@
+{
+  "result": "PASS",
+  "scope": "real loopback TCP + product inline service/response; PostgreSQL repository; synthetic provider",
+  "postgres_independent_read": [
+    {
+      "name": "slow",
+      "status": "READY",
+      "attempts": 1,
+      "committed_turn_no": 1,
+      "lease_released": true,
+      "canonical_dialogues": 1,
+      "assessment_credit_state": "ASSESSMENT"
+    },
+    {
+      "name": "normal",
+      "status": "READY",
+      "attempts": 1,
+      "committed_turn_no": 1,
+      "lease_released": true,
+      "canonical_dialogues": 1,
+      "assessment_credit_state": "ASSESSMENT"
+    }
+  ],
+  "draft_bytes": 14000000,
+  "normal_seconds": 0.06006316700950265,
+  "socket_receive_buffer_requested": 4096,
+  "server_send_buffer_requested": 8192,
+  "transport_high_water": 16384,
+  "checks": {
+    "tcp_backpressure_exercised": true,
+    "normal_completed_while_slow_owned": true,
+    "both_canonical_ready_once": true,
+    "sdk_close_before_commit": true,
+    "lease_renewed": true,
+    "all_ownership_released": true,
+    "postgres_independent_canonical_read": true
+  },
+  "final": {
+    "pause_writing": 1,
+    "resume_writing": 1,
+    "max_write_buffer": 21558,
+    "max_send_wait_seconds": 0.032242999994196,
+    "cancelled_sends": 1,
+    "provider_closed": {
+      "normal": 653165.731773666,
+      "slow": 653173.480599166
+    },
+    "committed_at": {
+      "normal": 653165.747246666,
+      "slow": 653173.492399125
+    },
+    "renewals": {
+      "slow": 121
+    },
+    "jobs": {
+      "slow": {
+        "run_id": "tcp-b17619e5d7eb4e3590a6e608c35af4e0-slow",
+        "status": "READY",
+        "attempts": 1,
+        "committed_turns": 1,
+        "terminal_events": [
+          "output_ready"
+        ]
+      },
+      "normal": {
+        "run_id": "tcp-73b6848480ee4f35ae78aa89cb1fba9d-normal",
+        "status": "READY",
+        "attempts": 1,
+        "committed_turns": 1,
+        "terminal_events": [
+          "output_ready"
+        ]
+      }
+    },
+    "capacity_active": 0,
+    "owner_active": 0,
+    "owner_tasks": 0,
+    "queued_bytes": 0,
+    "detach_reasons": {
+      "slow": "byte_capacity",
+      "normal": "reader_closed"
+    }
+  },
+  "at_first_pause": {
+    "pause_writing": 1,
+    "resume_writing": 0,
+    "max_write_buffer": 21558,
+    "max_send_wait_seconds": 5.262496415525675e-05,
+    "cancelled_sends": 0,
+    "provider_closed": {},
+    "committed_at": {},
+    "renewals": {
+      "slow": 1
+    },
+    "jobs": {
+      "slow": {
+        "run_id": "tcp-b17619e5d7eb4e3590a6e608c35af4e0-slow",
+        "status": "GENERATING_TEXT",
+        "attempts": 1,
+        "committed_turns": 0,
+        "terminal_events": []
+      }
+    },
+    "capacity_active": 1,
+    "owner_active": 1,
+    "owner_tasks": 1,
+    "queued_bytes": 7301,
+    "detach_reasons": {
+      "slow": null
+    }
+  },
+  "after_normal": {
+    "pause_writing": 1,
+    "resume_writing": 0,
+    "max_write_buffer": 21558,
+    "max_send_wait_seconds": 0.032242999994196,
+    "cancelled_sends": 1,
+    "provider_closed": {
+      "normal": 653165.731773666
+    },
+    "committed_at": {
+      "normal": 653165.747246666
+    },
+    "renewals": {
+      "slow": 2
+    },
+    "jobs": {
+      "slow": {
+        "run_id": "tcp-b17619e5d7eb4e3590a6e608c35af4e0-slow",
+        "status": "GENERATING_TEXT",
+        "attempts": 1,
+        "committed_turns": 0,
+        "terminal_events": []
+      },
+      "normal": {
+        "run_id": "tcp-73b6848480ee4f35ae78aa89cb1fba9d-normal",
+        "status": "READY",
+        "attempts": 1,
+        "committed_turns": 1,
+        "terminal_events": [
+          "output_ready"
+        ]
+      }
+    },
+    "capacity_active": 1,
+    "owner_active": 1,
+    "owner_tasks": 1,
+    "queued_bytes": 0,
+    "detach_reasons": {
+      "slow": "byte_capacity",
+      "normal": "reader_closed"
+    }
+  },
+  "tested_revision": "73e4cb148e94f51c31fa865c810198ec62146e49",
+  "server_log": "/private/tmp/rqc-inline-tcp-postgres.server.log"
+}
