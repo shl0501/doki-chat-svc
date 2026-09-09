@@ -142,6 +142,9 @@ def http_health_drained(row):
         }.items() for key in keys]
         gauges += [row["rest_lanes"][lane][key] for lane in ("short", "history", "finalization")
                    for key in ("active", "waiting")]
+        stream = row["stream_capacity"]
+        if "relay_retained_bytes" in stream:
+            gauges.append(stream["relay_retained_bytes"])
         return all(type(value) in (int, float) and value == 0 for value in gauges)
     except (KeyError, TypeError):
         return False

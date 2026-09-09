@@ -200,7 +200,7 @@ def _validate_streamed_api_capacity_event(errors, event):
     return source, key
 
 
-def _assess_api_lifecycle_capacity(api_health, api_evidence, *, control_only=False):
+def _assess_api_lifecycle_capacity(api_health, api_evidence, *, control_only=False, http_only=False):
     errors = []
     counts: dict[str, Counter] = {}
     if api_health is None:
@@ -279,7 +279,8 @@ def _assess_api_lifecycle_capacity(api_health, api_evidence, *, control_only=Fal
         observed_sources.add(source)
         if key is not None:
             counts.setdefault(source, Counter())[key] += 1
-    required_sources = _REQUIRED_API_CAPACITY_SOURCES - ({"stream_capacity"} if control_only else set())
+    required_sources = ({"stream_capacity", "lifecycle_observers"} if http_only else
+                        _REQUIRED_API_CAPACITY_SOURCES - ({"stream_capacity"} if control_only else set()))
     for source in sorted(required_sources - observed_sources):
         errors.append({"code": "API_LIFECYCLE_TELEMETRY_SOURCE_MISSING", "source": source})
 
@@ -397,17 +398,32 @@ def assess_operations(
     api_roles = [role for role in roles if role == "api" or role.startswith("api-")]
     api_evidence = {"ok": all(telemetry.get(role, {}).get("ok") is True for role in api_roles),
                     "errors": [error for role in api_roles for error in telemetry.get(role, {}).get("errors", [])],
-                    "events": [event for role in api_roles for event in telemetry.get(role, {}).get("events", [])]}
+                    "events": [event for role in api_roles for event in (telemetry.get(role, {}).get("events") or [])]}
     api_lifecycle = _assess_api_lifecycle_capacity(api_health, api_evidence)
     if api_health_by_process is not None:
         if set(api_health_by_process) != set(api_roles) - {"api-control"}:
             errors.append({"code": "API_HEALTH_INVENTORY_DIFFERS"})
         for role in api_roles:
             if role == "api-control":
-                continue  # Protected role-native capacity snapshot is checked separately.
+                # Control health is checked through its protected role-native
+                # snapshot; its event sources must still be independently present.
+                control_errors = []
+                control_evidence = telemetry.get(role, {})
+                if (control_evidence.get("ok") is not True or control_evidence.get("errors") != []
+                    or not isinstance(control_evidence.get("events"), list)):
+                    control_errors.append({"code": "API_LIFECYCLE_TELEMETRY_INCOMPLETE"})
+                observed = set()
+                for event in (control_evidence.get("events") if isinstance(control_evidence.get("events"), list) else []):
+                    parsed = _validate_streamed_api_capacity_event(control_errors, event)
+                    if parsed is not None:
+                        observed.add(parsed[0])
+                for source in sorted({"lifecycle_completion", "lifecycle_execution.budget", "rest_lanes.finalization"} - observed):
+                    control_errors.append({"code": "API_LIFECYCLE_TELEMETRY_SOURCE_MISSING", "source": source})
+                errors.extend({**error, "role": role} for error in control_errors)
+                continue
             individual = _assess_api_lifecycle_capacity(
                 api_health_by_process.get(role, {}), telemetry.get(role),
-                control_only=role == "api-control",
+                http_only=role.startswith("api-http-"),
             )
             errors.extend({**error, "role": role} for error in individual["errors"])
     if api_lifecycle["applicable"] and not api_lifecycle["ok"]:
