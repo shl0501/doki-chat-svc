@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 from types import SimpleNamespace
 from uuid import UUID
 
@@ -22,6 +23,7 @@ from relationship_quest_chat.adapters.storage.postgres.lifecycle import (
     LifecycleCommandState,
     LifecycleCommandStatus,
     LifecycleCompletion,
+    LifecycleProgress,
     LifecycleRunStatus,
 )
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
@@ -548,6 +550,169 @@ def test_lifecycle_request_read_has_a_finite_deadline(monkeypatch):
         with pytest.raises(HTTPException) as error:
             await app_module._bounded_lifecycle_body(request)
         assert error.value.status_code == 408
+
+    asyncio.run(scenario())
+
+
+class _StopDrain(asyncio.CancelledError):
+    pass
+
+
+def test_lifecycle_drain_continues_after_success_before_poll_sleep(monkeypatch):
+    async def scenario():
+        original_sleep = asyncio.sleep
+        sleeps: list[float] = []
+
+        class Store:
+            def __init__(self) -> None:
+                self.calls = 0
+
+            def run_ready(self, *, limit):
+                assert limit == 1
+                self.calls += 1
+                if self.calls <= 2:
+                    return LifecycleProgress(claimed=1, succeeded=1)
+                return LifecycleProgress()
+
+        async def fake_sleep(delay):
+            sleeps.append(delay)
+            if delay > 0:
+                raise _StopDrain
+            await original_sleep(0)
+
+        store = Store()
+        monkeypatch.setattr(app_module, "_lifecycle_store", store)
+        monkeypatch.setattr(app_module, "_lifecycle_calls", _Runner())
+        monkeypatch.setattr(
+            app_module,
+            "_inline_settings",
+            SimpleNamespace(worker_poll_seconds=60),
+        )
+        monkeypatch.setattr(app_module.asyncio, "sleep", fake_sleep)
+
+        with pytest.raises(_StopDrain):
+            await app_module._lifecycle_drain_loop()
+
+        assert store.calls == 3
+        assert sleeps == [0, 0, 60]
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    "progress",
+    [
+        LifecycleProgress(claimed=1, waiting=1),
+        LifecycleProgress(claimed=1, failed=1),
+        LifecycleProgress(),
+    ],
+)
+def test_lifecycle_drain_waits_after_pending_failed_or_idle(progress, monkeypatch):
+    async def scenario():
+        sleeps: list[float] = []
+
+        class Store:
+            def __init__(self) -> None:
+                self.calls = 0
+
+            def run_ready(self, *, limit):
+                assert limit == 1
+                self.calls += 1
+                return progress
+
+        async def fake_sleep(delay):
+            sleeps.append(delay)
+            raise _StopDrain
+
+        store = Store()
+        monkeypatch.setattr(app_module, "_lifecycle_store", store)
+        monkeypatch.setattr(app_module, "_lifecycle_calls", _Runner())
+        monkeypatch.setattr(
+            app_module,
+            "_inline_settings",
+            SimpleNamespace(worker_poll_seconds=60),
+        )
+        monkeypatch.setattr(app_module.asyncio, "sleep", fake_sleep)
+
+        with pytest.raises(_StopDrain):
+            await app_module._lifecycle_drain_loop()
+
+        assert store.calls == 1
+        assert sleeps == [60]
+
+    asyncio.run(scenario())
+
+
+def test_lifecycle_drain_waits_after_progress_exception(monkeypatch):
+    async def scenario():
+        sleeps: list[float] = []
+
+        class Store:
+            def __init__(self) -> None:
+                self.calls = 0
+
+            def run_ready(self, *, limit):
+                assert limit == 1
+                self.calls += 1
+                raise RuntimeError("transient")
+
+        async def fake_sleep(delay):
+            sleeps.append(delay)
+            raise _StopDrain
+
+        store = Store()
+        monkeypatch.setattr(app_module, "_lifecycle_store", store)
+        monkeypatch.setattr(app_module, "_lifecycle_calls", _Runner())
+        monkeypatch.setattr(
+            app_module,
+            "_inline_settings",
+            SimpleNamespace(worker_poll_seconds=60),
+        )
+        monkeypatch.setattr(app_module.asyncio, "sleep", fake_sleep)
+
+        with pytest.raises(_StopDrain):
+            await app_module._lifecycle_drain_loop()
+
+        assert store.calls == 1
+        assert sleeps == [60]
+
+    asyncio.run(scenario())
+
+
+def test_lifecycle_drain_cancellation_leaves_runner_drainable(monkeypatch):
+    async def scenario():
+        started = threading.Event()
+        release = threading.Event()
+
+        class Store:
+            def run_ready(self, *, limit):
+                assert limit == 1
+                started.set()
+                release.wait(timeout=1)
+                return LifecycleProgress(claimed=1, succeeded=1)
+
+        runner = BoundedCallRunner(
+            1,
+            max_waiters=1,
+            wait_timeout=1,
+            thread_name_prefix="test-lifecycle-cancel",
+        )
+        monkeypatch.setattr(app_module, "_lifecycle_store", Store())
+        monkeypatch.setattr(app_module, "_lifecycle_calls", runner)
+        monkeypatch.setattr(
+            app_module,
+            "_inline_settings",
+            SimpleNamespace(worker_poll_seconds=60),
+        )
+
+        task = asyncio.create_task(app_module._lifecycle_drain_loop())
+        assert await asyncio.to_thread(started.wait, 1)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        release.set()
+        await runner.close()
+        assert runner.retained_futures == 0
 
     asyncio.run(scenario())
 

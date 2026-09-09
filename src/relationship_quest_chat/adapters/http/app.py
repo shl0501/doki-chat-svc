@@ -330,8 +330,12 @@ _lifecycle_store = _build_lifecycle_store()
 async def _lifecycle_drain_loop() -> None:
     while True:
         try:
+            progress = None
             if _lifecycle_store is not None:
-                await _lifecycle_calls.run(_lifecycle_store.run_ready, limit=1)
+                progress = await _lifecycle_calls.run(_lifecycle_store.run_ready, limit=1)
+            if progress is not None and progress.succeeded > 0:
+                await asyncio.sleep(0)
+                continue
             await asyncio.sleep(_inline_settings.worker_poll_seconds)
         except asyncio.CancelledError:
             raise
