@@ -1,0 +1,106 @@
+{
+  "name": "normal-10",
+  "users": 10,
+  "active_users": 3,
+  "target_tps": 0.15,
+  "source_chat": {
+    "commit": "ae770079d30c5dee19c5737d8aa60db6de52bbc6",
+    "status": "?? .venv"
+  },
+  "source_api": {
+    "commit": "cf572a53c2b284d4959a96f36d286599b4dde28f",
+    "status": "?? .venv"
+  },
+  "planned_turn_starts": 12,
+  "started_turns": 12,
+  "missed_busy_starts": 0,
+  "total_seconds": 226.4796805829974,
+  "passed": false,
+  "functional_passed": false,
+  "operations": {
+    "call_start": {
+      "count": 10,
+      "success": 10,
+      "failures": 0,
+      "p95_ms": 60.772,
+      "codes": {
+        "201": 10
+      }
+    },
+    "opening": {
+      "count": 10,
+      "success": 10,
+      "failures": 0,
+      "p95_ms": 511.408,
+      "codes": {
+        "200": 10
+      }
+    },
+    "message": {
+      "count": 12,
+      "success": 12,
+      "failures": 0,
+      "p95_ms": 697.23,
+      "codes": {
+        "200": 12
+      }
+    },
+    "clip": {
+      "count": 12,
+      "success": 12,
+      "failures": 0,
+      "p95_ms": 123.597,
+      "codes": {
+        "200": 12
+      }
+    },
+    "history": {
+      "count": 3,
+      "success": 3,
+      "failures": 0,
+      "p95_ms": 24.663,
+      "codes": {
+        "200": 3
+      }
+    },
+    "end": {
+      "count": 10,
+      "success": 0,
+      "failures": 10,
+      "p95_ms": 45037.604,
+      "codes": {
+        "CHAT_SETTLEMENT_UNAVAILABLE": 10
+      }
+    },
+    "final_history": {
+      "count": 10,
+      "success": 10,
+      "failures": 0,
+      "p95_ms": 43.589,
+      "codes": {
+        "200": 10
+      }
+    }
+  },
+  "diagnosis": {
+    "all_api_turns_completed": 22,
+    "all_receipts_applied_and_acked": 56,
+    "pending_finalizations": 10,
+    "last_error": "RUN_UNAVAILABLE",
+    "remote_control_http_status": 200,
+    "invalid_fields": [
+      "contentRef.characterVersionId",
+      "contentRef.chapterVersionId",
+      "contentRef.generationProfileVersionId"
+    ],
+    "actual_type": "int",
+    "rejected_api_type": "Token(str)",
+    "fix_commit": "3c94c24"
+  },
+  "cleanup": {
+    "owned_container_removed": true,
+    "archive_exit_code": 0,
+    "processes_exited": true,
+    "errors": []
+  }
+}
