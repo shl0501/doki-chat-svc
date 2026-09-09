@@ -74,3 +74,8 @@ Chat `37c8f529` / API `4247c6c`를 고정하고 HTTP2개·control1개·Chat2개�
 종합 원본 결과는 **FAIL**이다. 시험 도구가 HTTP 역할에 없는 control 전용 lifecycle completion·execution budget·finalization 기록을 각 HTTP 프로세스에서 요구해6개 검증 오류가 발생했다. [최초 분산 시험 원본 판정](2026-09-10-fleet-high100-first.json)을 보존하고 역할별 검증을 수정한 뒤 별도 판정을 남긴다. 기존 combined 프로세스와는 API 소스·control 실행 수·DB 구성이 달라 이 숫자만으로 개선률을 단정하지 않는다. 고정 CPU 시험도 아니다.
 
 실제 API 클라이언트가 응답을 읽지 않는 시험에서는 내부 relay 자원이 해제된 뒤에도 외부 ASGI sender가 남는 경로를 발견했다. 두 `BaseHTTPMiddleware`가 중간 응답 채널을 만들어 실제 소켓 전송을 내부 timeout 범위 밖으로 옮겼다. API `9a50d3f`는 요청 기록·보안 헤더 미들웨어를 직접 ASGI 전달로 바꿔 기존 송신 제한이 실제 send를 감싸도록 한다. 구현자59개,독립 검토17개,통합 검토7개 회귀가 통과했으며 실제 소켓 닫힘은 후속 TCP 시험으로 별도 확인한다. 첫 시험의 합성 응답8,000자는 실제 생성 계약500자를 넘었으므로 실패 원본을 보존하고 올바른 계약 검사와 정상 읽기 대조군을 추가했다.
+
+
+1,000명 원본의 종료 지연을 별도로 분석했다. 종료 실패435건 중345건은1초 미만의 빠른 거절이고90건은44초 이상이었다. 종료 관찰자 최대128개와394회 관찰자 접수 거절,공용 control의373회 queue-full·234회 대기 시간 초과,2,693회 generation-pending 완료 보류가 기록됐다. 이들은 호출·재시도 단위 관측 수이며 서로 더해 실패 사용자 수로 해석하지 않는다. 성공한 completion 실행 p95는153ms로,45초 종료 대기가 단일 completion 작업의 실행 시간이라는 근거는 없다. 평가 대기 p95는287ms,projection p95는72.7ms였고,API CPU 샘플 p95는한 코어 기준93.3%였다. 장기 평가 적체보다는 종료 대기·공용 제어 접수·프로세스 처리 여유가 부족한 상태가 관측됐다. 개별 generation-pending의 원인은 cutoff·receipt 시각을 연결하기 전에는 확정하지 않는다.
+
+구성 비교의 수치를 정정한다. 원래 combined API의 `normal-1000`은 control 실행 슬롯4개였고,`high-100`은2개였다. 새 분산 fixture는 두 profile 모두control4개다. 따라서1,000명 비교에서 control 슬롯 자체를2개에서4개로 늘렸다고 설명하면 안 된다. combined API의 DB15개와분산 API 총14개 차이,역할 분리와 CPU 제한 부재를 각각 기록한다.
