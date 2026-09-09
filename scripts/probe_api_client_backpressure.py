@@ -111,6 +111,8 @@ def evaluate(initial, final, sender, capacity, identity, before_provider=None, p
             and sender.get('active_requests') == 0
             and all(stream.get(k) == 0 for k in ('request_owners','preparing_requests','binding_waiters',
                                                 'active_streams','relay_retained_bytes')),
+        'api_transport_closed_while_client_held': sender.get('transport_is_closing') is True
+            and sender.get('connection_lost') is True,
         'api_tcp_write_blocked': sender.get('pause_writing', 0) > 0
             and sender.get('max_write_buffer_bytes', 0) >= sender.get('write_high_water', 16384)
             and sender.get('blocked_send_count', 0) > 0
@@ -165,13 +167,15 @@ async def probe(args):
     sock = None
     result = {'mode': args.mode, 'scope': 'API-client real TCP + independent Chat PG, one synthetic attempt',
               'validated_isolation': False, 'hold_seconds': args.duration, 'trickle_bytes': 0,
+              'total_async_deadline_seconds': args.duration,
+              'inflight_db_completion_bound_seconds': 10,
               'synthetic_output_declared': {k: fixture['synthetic_output'][k] for k in ('draft_bytes','provider_seconds')},
               'probe_sha256': hashlib.sha256(Path(__file__).read_bytes()).hexdigest()}
     try:
-        async with httpx.AsyncClient(timeout=2, trust_env=False,
+        async with asyncio.timeout(args.duration), httpx.AsyncClient(timeout=2, trust_env=False,
                 headers={'X-RQC-Internal-Token': fixture['internal_token']}) as http:
             async def metrics(path, base=origin):
-                async with http.stream('GET', base.rstrip('/') + path) as response:
+                async with asyncio.timeout(2), http.stream('GET', base.rstrip('/') + path) as response:
                     response.raise_for_status()
                     body = bytearray()
                     async for chunk in response.aiter_bytes():

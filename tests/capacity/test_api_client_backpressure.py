@@ -19,6 +19,7 @@ def test_canonical_success_without_sender_block_does_not_pass_backpressure():
     final = dict(identity_exact=True, status='READY', terminals=[{'event_type':'output_ready'}],
                  dialogue_exact=True, committed_turn_no=1, lease_released=True)
     sender = dict(request_finished=True, active_requests=0, pause_writing=0,
+                  transport_is_closing=True, connection_lost=True,
                   max_write_buffer_bytes=0, max_send_wait_ms=0)
     capacity = {'stream': dict.fromkeys(('request_owners','preparing_requests','binding_waiters',
                                          'active_streams','relay_retained_bytes'), 0)}
@@ -125,3 +126,52 @@ def test_send_entered_on_paused_flow_is_counted_separately():
     assert data['blocked_send_count'] == 2
     assert data['max_blocked_send_wait_ms'] >= 5
     assert data['pause_writing'] == 0  # unit flow injection is still not real TCP proof
+
+
+def test_finished_asgi_request_does_not_prove_transport_closed():
+    initial = dict(identity_exact=True, status='GENERATING_TEXT')
+    final = dict(identity_exact=True, status='READY', terminals=[], dialogue_exact=True,
+                 committed_turn_no=1, lease_released=True)
+    assert not evaluate(initial, final, {'request_finished':True}, {}, {'turn_no':1})[
+        'api_transport_closed_while_client_held']
+
+
+def test_total_deadline_cancels_preaccepted_connect_and_writes_failure(monkeypatch, tmp_path):
+    from contextlib import asynccontextmanager
+    import httpx
+    from scripts import probe_api_client_backpressure as probe_module
+    fixture = dict(internal_token='secret', fake_url='http://127.0.0.1:1',
+                   synthetic_output={'draft_bytes':10000,'provider_seconds':1})
+    monkeypatch.setattr(probe_module, 'load_fixture', lambda _: (fixture, SimpleNamespace(url='http://127.0.0.1:1/')))
+    monkeypatch.setattr(probe_module, 'database_url', lambda: 'unused')
+    cancelled = []
+    async def blocked_connect(*args, **kwargs):
+        try:
+            await asyncio.sleep(10)
+        finally:
+            cancelled.append(True)
+    monkeypatch.setattr(probe_module, 'connect_sse', blocked_connect)
+    class FakeClient:
+        def __init__(self, **kwargs): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): pass
+        @asynccontextmanager
+        async def stream(self, method, url):
+            if url.endswith('/internal/probe-sender'):
+                payload = {'request_started':False}
+            elif url.endswith('/internal/capacity'):
+                payload = {'stream':dict(request_owners=0, active_streams=0, relay_retained_bytes=0)}
+            else:
+                payload = {'roles':{'dialogue':{'active':0,'started':0,'completed':0}}}
+            class Response:
+                def raise_for_status(self): pass
+                async def aiter_bytes(self): yield json.dumps(payload).encode()
+            yield Response()
+    monkeypatch.setattr(httpx, 'AsyncClient', FakeClient)
+    output = tmp_path/'report.json'
+    status = asyncio.run(probe_module.probe(SimpleNamespace(fixture=tmp_path/'unused', output=output,
+                                                           mode='no-read', duration=0.03)))
+    assert status == 1 and cancelled == [True]
+    report = json.loads(output.read_text())
+    assert report['error_type'] == 'TimeoutError'
+    assert report['client_socket_closed'] is True
