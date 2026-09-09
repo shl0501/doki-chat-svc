@@ -20,12 +20,16 @@ from relationship_quest_chat.adapters.storage.postgres.lifecycle import (
     PostgresLifecycleCommandStore,
 )
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
+from relationship_quest_chat.assessment_worker.projector import project_assessment_results
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
 from relationship_quest_chat.domain.relationship.models import RelationshipAxis
 from relationship_quest_chat.domain.turn_output import GenerationExecutionMode, TextSegment
 from relationship_quest_chat.ports.chapter_run_repository import GenerationInProgress
 from tests.free_chat_contracts import PARK_SERA_CHARACTER_UID, PARK_SERA_VIDEO_CALL_UID
 from tests.support.free_chat_storage import free_chat_content, new_run
+from tests.test_assessment_projection_postgres import (
+    _result as stored_assessment_result,
+)
 from tests.test_split_run_repository_contract import (
     CHAPTER_UID,
     CHARACTER_UID,
@@ -373,6 +377,208 @@ def test_completion_lease_takeover_excludes_stale_ack(pg_clean):
     ) == ("life-op-lease",)
 
 
+def test_completion_release_requeues_without_ack_or_compaction(pg_clean):
+    """Catch deferred API work holding the Chat completion lease for 120 seconds."""
+
+    lifecycle, repository = _store(pg_clean)
+    runtime, snapshot, version = _created(repository, "life-release")
+    snapshot, version = _commit(
+        repository,
+        runtime,
+        "life-release",
+        snapshot,
+        version,
+        user_message="오늘 만나서 반가워요.",
+        character_dialogue="저도요, 천천히 이야기해봐요.",
+        client_message_id="life-release-cm-1",
+        enqueue=False,
+    )
+    first_claim = _settle_one_turn(
+        lifecycle, repository, runtime, "life-release", "life-op-release"
+    )
+    released = lifecycle.release_completions(
+        [
+            LifecycleAck(
+                operation_id="life-op-release",
+                claim_token=first_claim.claim_token,
+                result_version=1,
+                result_digest=first_claim.result_digest,
+            )
+        ]
+    )
+
+    assert released == ("life-op-release",)
+    assert lifecycle.claim_completions(limit=20) == ()
+    with pg_clean.begin() as conn:
+        acked_at, has_payload, claim_token, claim_until = conn.execute(
+            sa.text(
+                "SELECT acked_at, result_payload IS NOT NULL, completion_claim_token, "
+                "completion_claim_until FROM runtime.lifecycle_commands "
+                "WHERE operation_id = 'life-op-release'"
+            )
+        ).one()
+        assert acked_at is None
+        assert has_payload is True
+        assert claim_token is None
+        assert claim_until is None
+        conn.execute(
+            sa.text(
+                "UPDATE runtime.lifecycle_commands "
+                "SET available_at = clock_timestamp() - interval '1 second' "
+                "WHERE operation_id = 'life-op-release'"
+            )
+        )
+
+    second_claim = lifecycle.claim_completions(limit=20)[0]
+
+    assert second_claim.operation_id == "life-op-release"
+    assert second_claim.claim_token != first_claim.claim_token
+    assert (
+        lifecycle.ack_completions(
+            [
+                LifecycleAck(
+                    operation_id="life-op-release",
+                    claim_token=first_claim.claim_token,
+                    result_version=1,
+                    result_digest=first_claim.result_digest,
+                )
+            ]
+        )
+        == ()
+    )
+    assert lifecycle.ack_completions(
+        [
+            LifecycleAck(
+                operation_id="life-op-release",
+                claim_token=second_claim.claim_token,
+                result_version=1,
+                result_digest=second_claim.result_digest,
+            )
+        ]
+    ) == ("life-op-release",)
+
+
+def test_completion_release_is_fenced_from_expired_or_reclaimed_tokens(pg_clean):
+    """Catch an old release clearing a newer completion claim."""
+
+    lifecycle, repository = _store(pg_clean)
+    runtime, snapshot, version = _created(repository, "life-release-fence")
+    snapshot, version = _commit(
+        repository,
+        runtime,
+        "life-release-fence",
+        snapshot,
+        version,
+        user_message="오늘 만나서 반가워요.",
+        character_dialogue="저도요, 천천히 이야기해봐요.",
+        client_message_id="life-release-fence-cm-1",
+        enqueue=False,
+    )
+    first_claim = _settle_one_turn(
+        lifecycle, repository, runtime, "life-release-fence", "life-op-release-fence"
+    )
+    with pg_clean.begin() as conn:
+        conn.execute(
+            sa.text(
+                "UPDATE runtime.lifecycle_commands "
+                "SET completion_claim_until = clock_timestamp() - interval '1 second' "
+                "WHERE operation_id = 'life-op-release-fence'"
+            )
+        )
+    second_claim = lifecycle.claim_completions(limit=20)[0]
+
+    assert second_claim.claim_token != first_claim.claim_token
+    assert (
+        lifecycle.release_completions(
+            [
+                LifecycleAck(
+                    operation_id="life-op-release-fence",
+                    claim_token=first_claim.claim_token,
+                    result_version=1,
+                    result_digest=first_claim.result_digest,
+                )
+            ]
+        )
+        == ()
+    )
+    assert lifecycle.ack_completions(
+        [
+            LifecycleAck(
+                operation_id="life-op-release-fence",
+                claim_token=second_claim.claim_token,
+                result_version=1,
+                result_digest=second_claim.result_digest,
+            )
+        ]
+    ) == ("life-op-release-fence",)
+
+
+def test_completion_claim_filters_available_at_and_orders_fairly(pg_clean):
+    """Catch released deferred completions jumping ahead of already-ready results."""
+
+    lifecycle, repository = _store(pg_clean)
+    runtime = ChapterRuntime()
+    for run_id, operation_id in (
+        ("life-fair-a", "life-op-fair-a"),
+        ("life-fair-b", "life-op-fair-b"),
+        ("life-fair-future", "life-op-fair-future"),
+    ):
+        snapshot = _created(repository, run_id)[1]
+        version = repository.load_run(run_id, user_id="user_alice").state_version
+        snapshot, version = _commit(
+            repository,
+            runtime,
+            run_id,
+            snapshot,
+            version,
+            user_message=f"message {operation_id}",
+            character_dialogue=f"reply {operation_id}",
+            client_message_id=f"{operation_id}-cm-1",
+            enqueue=False,
+        )
+        _settle_one_turn(lifecycle, repository, runtime, run_id, operation_id)
+
+    with pg_clean.begin() as conn:
+        conn.execute(
+            sa.text(
+                "UPDATE runtime.lifecycle_commands "
+                "SET completion_claim_token = NULL, completion_claim_until = NULL, "
+                "available_at = now() - interval '5 seconds' "
+                "WHERE operation_id IN ('life-op-fair-a', 'life-op-fair-b')"
+            )
+        )
+        conn.execute(
+            sa.text(
+                "UPDATE runtime.lifecycle_commands "
+                "SET completed_at = clock_timestamp() - interval '2 minutes' "
+                "WHERE operation_id = 'life-op-fair-b'"
+            )
+        )
+        conn.execute(
+            sa.text(
+                "UPDATE runtime.lifecycle_commands "
+                "SET completed_at = clock_timestamp() - interval '1 minute' "
+                "WHERE operation_id = 'life-op-fair-a'"
+            )
+        )
+        conn.execute(
+            sa.text(
+                "UPDATE runtime.lifecycle_commands "
+                "SET completion_claim_token = NULL, completion_claim_until = NULL, "
+                "available_at = clock_timestamp() + interval '1 hour', "
+                "completed_at = clock_timestamp() - interval '3 minutes' "
+                "WHERE operation_id = 'life-op-fair-future'"
+            )
+        )
+
+    completions = lifecycle.claim_completions(limit=20)
+
+    assert [completion.operation_id for completion in completions] == [
+        "life-op-fair-b",
+        "life-op-fair-a",
+    ]
+
+
 def test_free_close_completes_unjudged_without_settlement(pg_clean):
     """Catch routing FREE close through finite settlement or dialogue generation."""
 
@@ -560,6 +766,104 @@ def test_active_generation_cutoff_later_assessment_projection_completes(pg_clean
     completion = lifecycle.claim_completions(limit=20)[0]
     assert completion.result["cutoffTurn"] == 1
     assert completion.result["assessedThroughTurn"] == 1
+
+
+def test_waiting_assessment_gap_survives_fresh_store_and_completes_once(pg_clean):
+    """Catch restart losing a cutoff or treating an out-of-order raw result as ready."""
+
+    lifecycle, repository = _store(pg_clean)
+    runtime, snapshot, version = _created(repository, "life-restart-gap")
+    for turn_no in (1, 2):
+        snapshot, version = _commit(
+            repository,
+            runtime,
+            "life-restart-gap",
+            snapshot,
+            version,
+            user_message=f"사용자 발화 {turn_no}",
+            character_dialogue=f"캐릭터 응답 {turn_no}",
+            client_message_id=f"life-restart-gap-cm-{turn_no}",
+        )
+    command = _finalize("life-op-restart-gap", run_id="life-restart-gap")
+    accepted = lifecycle.accept(command)
+    assert accepted.state is LifecycleCommandState.WAITING_ASSESSMENT
+    persisted = repository.load_run("life-restart-gap", user_id="user_alice")
+    assert persisted.snapshot.settlement_cutoff_turn == 2
+    claims = {
+        claim.turn_no: claim
+        for claim in repository.claim_assessment_jobs(batch=2, lease_seconds=300)
+    }
+
+    assert repository.store_claimed_assessment_result(
+        "life-restart-gap",
+        result=stored_assessment_result(repository, "life-restart-gap", 2),
+        claim_version=claims[2].claim_version,
+    )
+    gap = repository.project_assessment_results(
+        "life-restart-gap",
+        projector=project_assessment_results,
+        retry_delay_seconds=300,
+    )
+    assert gap is not None and gap.pending_gap
+    assert gap.assessed_through_turn == 0
+    assert lifecycle.run_ready(limit=20).claimed == 0
+    assert lifecycle.claim_completions(limit=20) == ()
+
+    del lifecycle, repository
+    restarted, repository = _store(pg_clean)
+    persisted = repository.load_run("life-restart-gap", user_id="user_alice")
+    assert persisted.snapshot.settlement_cutoff_turn == 2
+    assert persisted.snapshot.assessed_through_turn == 0
+    assert restarted.run_ready(limit=20).claimed == 0
+
+    assert repository.store_claimed_assessment_result(
+        "life-restart-gap",
+        result=stored_assessment_result(repository, "life-restart-gap", 1),
+        claim_version=claims[1].claim_version,
+    )
+    projected = repository.project_assessment_results(
+        "life-restart-gap", projector=project_assessment_results
+    )
+    assert projected is not None and not projected.pending_gap
+    assert projected.assessed_through_turn == 2
+    assert restarted.run_ready(limit=20).succeeded == 1
+
+    (completion,) = restarted.claim_completions(limit=20)
+    assert completion.result["cutoffTurn"] == 2
+    assert completion.result["assessedThroughTurn"] == 2
+    replay = restarted.accept(command)
+    assert replay.state is LifecycleCommandState.SUCCEEDED
+    assert replay.operation_id == completion.operation_id
+    with pg_clean.connect() as conn:
+        before_ack = conn.execute(
+            sa.text(
+                "SELECT count(*) AS commands, count(result_payload) AS results, "
+                "count(acked_at) AS acknowledgements "
+                "FROM runtime.lifecycle_commands WHERE run_id = 'life-restart-gap'"
+            )
+        ).one()
+    assert before_ack == (1, 1, 0)
+
+    assert restarted.ack_completions(
+        [
+            LifecycleAck(
+                operation_id=completion.operation_id,
+                claim_token=completion.claim_token,
+                result_version=completion.result_version,
+                result_digest=completion.result_digest,
+            )
+        ]
+    ) == (completion.operation_id,)
+    assert restarted.claim_completions(limit=20) == ()
+    with pg_clean.connect() as conn:
+        after_ack = conn.execute(
+            sa.text(
+                "SELECT count(*) AS commands, count(result_payload) AS results, "
+                "count(acked_at) AS acknowledgements "
+                "FROM runtime.lifecycle_commands WHERE run_id = 'life-restart-gap'"
+            )
+        ).one()
+    assert after_ack == (1, 0, 1)
 
 
 def test_concurrent_command_claimers_produce_one_completion(pg_clean):

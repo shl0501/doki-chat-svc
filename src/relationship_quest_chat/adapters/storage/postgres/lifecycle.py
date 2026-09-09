@@ -286,12 +286,17 @@ class PostgresLifecycleCommandStore:
                             .where(
                                 table.c.state == LifecycleCommandState.SUCCEEDED.value,
                                 table.c.acked_at.is_(None),
+                                table.c.available_at <= sa.func.clock_timestamp(),
                                 sa.or_(
                                     table.c.completion_claim_until.is_(None),
                                     table.c.completion_claim_until <= sa.func.clock_timestamp(),
                                 ),
                             )
-                            .order_by(table.c.completed_at, table.c.operation_id)
+                            .order_by(
+                                table.c.available_at,
+                                table.c.completed_at,
+                                table.c.operation_id,
+                            )
                             .limit(limit)
                             .with_for_update(skip_locked=True)
                         )
@@ -306,6 +311,10 @@ class PostgresLifecycleCommandStore:
                 .mappings()
                 .all()
             )
+        rows = sorted(
+            rows,
+            key=lambda row: (row["available_at"], row["completed_at"], row["operation_id"]),
+        )
         completions = tuple(_completion_from_row(row) for row in rows)
         encoded_size = len(
             json.dumps(
@@ -317,6 +326,39 @@ class PostgresLifecycleCommandStore:
         if encoded_size > LIFECYCLE_MAX_CLAIM_BYTES:
             raise RuntimeError("claimed lifecycle completions exceed transport bound")
         return completions
+
+    def release_completions(
+        self, releases: list[LifecycleAck] | tuple[LifecycleAck, ...]
+    ) -> tuple[str, ...]:
+        if not releases or len(releases) > LIFECYCLE_CLAIM_LIMIT:
+            raise ValueError("from 1 to 20 lifecycle completions can be released at once")
+        released: list[str] = []
+        table = schema.lifecycle_commands
+        with self._engine.begin() as conn:
+            _set_local_timeouts(conn)
+            for release in releases:
+                token = UUID(release.claim_token)
+                updated = conn.execute(
+                    sa.update(table)
+                    .where(
+                        table.c.operation_id == release.operation_id,
+                        table.c.state == LifecycleCommandState.SUCCEEDED.value,
+                        table.c.result_version == release.result_version,
+                        table.c.result_digest == release.result_digest,
+                        table.c.completion_claim_token == token,
+                        table.c.completion_claim_until > sa.func.clock_timestamp(),
+                        table.c.acked_at.is_(None),
+                    )
+                    .values(
+                        completion_claim_token=sa.null(),
+                        completion_claim_until=sa.null(),
+                        available_at=_db_now_plus(1),
+                        updated_at=sa.func.clock_timestamp(),
+                    )
+                )
+                if updated.rowcount:
+                    released.append(release.operation_id)
+        return tuple(released)
 
     def ack_completions(
         self, acks: list[LifecycleAck] | tuple[LifecycleAck, ...]

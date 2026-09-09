@@ -728,6 +728,7 @@ lifecycle_commands = sa.Table(
     ),
     sa.Index(
         "idx_lifecycle_commands_completion_claim",
+        "available_at",
         "completed_at",
         "operation_id",
         postgresql_where=sa.text("state = 'SUCCEEDED' AND acked_at IS NULL"),

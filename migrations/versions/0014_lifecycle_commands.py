@@ -81,7 +81,7 @@ def upgrade():
     op.create_index(
         "idx_lifecycle_commands_completion_claim",
         "lifecycle_commands",
-        ["completed_at", "operation_id"],
+        ["available_at", "completed_at", "operation_id"],
         schema="runtime",
         postgresql_where=sa.text(
             "state = 'SUCCEEDED' AND acked_at IS NULL"

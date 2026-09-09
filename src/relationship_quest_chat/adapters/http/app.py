@@ -581,6 +581,10 @@ class LifecycleAckBatchBody(StrictLifecycleBody):
     acks: list[LifecycleAckBody] = Field(max_length=20)
 
 
+class LifecycleReleaseBatchBody(StrictLifecycleBody):
+    releases: list[LifecycleAckBody] = Field(min_length=1, max_length=20)
+
+
 LIFECYCLE_MAX_REQUEST_BYTES = 64 * 1024
 LIFECYCLE_REQUEST_READ_TIMEOUT_SECONDS = 1.0
 LIFECYCLE_EXECUTION_TIMEOUT_SECONDS = 2.5
@@ -672,6 +676,7 @@ def _requires_lifecycle_internal_auth(path: str) -> bool:
     return path in {
         "/internal/lifecycle-completions:claim",
         "/internal/lifecycle-completions:ack",
+        "/internal/lifecycle-completions:release",
     } or _is_lifecycle_user_path(path)
 
 
@@ -1448,6 +1453,35 @@ async def lifecycle_completion_claim(request: Request) -> dict[str, Any]:
             for completion in completions
         ]
     }
+
+
+@app.post(
+    "/internal/lifecycle-completions:release",
+    tags=["Dialogue"],
+    summary="내부 durable lifecycle completion release",
+)
+async def lifecycle_completion_release(request: Request) -> dict[str, Any]:
+    body = await _parse_lifecycle_body(request, LifecycleReleaseBatchBody)
+    if _lifecycle_store is None:
+        raise http_exception(
+            503,
+            "LIFECYCLE_COMMANDS_UNAVAILABLE",
+            "durable lifecycle commands require PostgreSQL",
+            retryable=True,
+        )
+    released = await _run_lifecycle_call(
+        _lifecycle_store.release_completions,
+        [
+            LifecycleAck(
+                operation_id=release.operationId,
+                claim_token=str(release.claimToken),
+                result_version=release.resultVersion,
+                result_digest=release.resultDigest,
+            )
+            for release in body.releases
+        ],
+    )
+    return {"released": list(released)}
 
 
 @app.post(

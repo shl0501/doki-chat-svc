@@ -46,6 +46,7 @@ class _LifecycleStore:
     def __init__(self) -> None:
         self.accepted = []
         self.acked = []
+        self.released = []
         self.operations = {}
 
     def accept(self, command, *, allow_new=True):
@@ -105,6 +106,10 @@ class _LifecycleStore:
     def ack_completions(self, acks):
         self.acked.extend(acks)
         return tuple(ack.operation_id for ack in acks)
+
+    def release_completions(self, releases):
+        self.released.extend(releases)
+        return tuple(release.operation_id for release in releases)
 
 
 @pytest.fixture()
@@ -381,6 +386,47 @@ def test_completion_claim_and_ack_use_internal_only_wire(lifecycle_client):
     assert store.acked[0].claim_token == "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 
 
+def test_completion_release_uses_internal_only_ack_reference_wire(lifecycle_client):
+    """Catch deferred completions being released through ACK or unauthenticated paths."""
+
+    client, store = lifecycle_client
+
+    missing = client.post(
+        "/internal/lifecycle-completions:release",
+        json={
+            "releases": [
+                {
+                    "operationId": "op-1",
+                    "claimToken": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+                    "resultVersion": 1,
+                    "resultDigest": "b" * 64,
+                }
+            ]
+        },
+    )
+    assert missing.status_code == 401
+
+    released = client.post(
+        "/internal/lifecycle-completions:release",
+        json={
+            "releases": [
+                {
+                    "operationId": "op-1",
+                    "claimToken": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+                    "resultVersion": 1,
+                    "resultDigest": "b" * 64,
+                }
+            ]
+        },
+        headers={"X-RQC-Internal-Token": "secret"},
+    )
+
+    assert released.status_code == 200
+    assert released.json() == {"released": ["op-1"]}
+    assert store.released[0].claim_token == "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+    assert store.acked == []
+
+
 @pytest.mark.parametrize(
     ("path", "payload"),
     [
@@ -400,6 +446,25 @@ def test_completion_claim_and_ack_use_internal_only_wire(lifecycle_client):
             "/internal/lifecycle-completions:ack",
             {"acks": [{"operationId": "op-1", "claimToken": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
                         "resultVersion": 2, "resultDigest": "z" * 64}]},
+        ),
+        ("/internal/lifecycle-completions:release", {"releases": []}),
+        ("/internal/lifecycle-completions:release", {"releases": [
+            {"operationId": "op-1", "claimToken": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+             "resultVersion": 1, "resultDigest": "b" * 64}
+        ], "extra": "forbidden"}),
+        (
+            "/internal/lifecycle-completions:release",
+            {
+                "releases": [
+                    {
+                        "operationId": "op-1",
+                        "claimToken": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+                        "resultVersion": 1,
+                        "resultDigest": "b" * 64,
+                    }
+                ]
+                * 21
+            },
         ),
     ],
 )
