@@ -1,5 +1,8 @@
 # Concurrency Redesign Verification and Rollout Plan
 
+> 실행 상태(2026-09-10): [통합 상태와 최신 검증 근거](../reports/2026-09-10-concurrency-integration-status.md)를 따른다. 아래 체크리스트는 전체 gate 기준이며, 구현 일부가 통합됐다는 이유로 미실행 부하·출시 검증을 완료로 표시하지 않는다.
+
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox syntax. 기존 실패와 원본 evidence를 보존한다.
 
 **Goal:** 프로세스·fleet의 연결 수용량과 역압의 실행 자원 격리를 각각 검증하고, 정합성·복구·용량·제품 출시를 별도 판정한다.

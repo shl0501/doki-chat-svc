@@ -1,5 +1,8 @@
 # API Concurrency Redesign Implementation Plan
 
+> 실행 상태(2026-09-10): [통합 상태와 최신 검증 근거](../reports/2026-09-10-concurrency-integration-status.md)를 따른다. 아래 체크리스트는 전체 gate 기준이며, 구현 일부가 통합됐다는 이유로 미실행 부하·출시 검증을 완료로 표시하지 않는다.
+
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox syntax. 승인된 범위의 로컬 작업은 자율적으로 나누어 진행한다.
 
 **Goal:** call·진행 소유권과 완료 의미를 유지하면서 정상 요청의 Chat 재조회와 check 작업을 줄인다.

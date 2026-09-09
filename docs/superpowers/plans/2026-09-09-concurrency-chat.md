@@ -1,5 +1,8 @@
 # Chat Concurrency Redesign Implementation Plan
 
+> 실행 상태(2026-09-10): [통합 상태와 최신 검증 근거](../reports/2026-09-10-concurrency-integration-status.md)를 따른다. 아래 체크리스트는 전체 gate 기준이며, 구현 일부가 통합됐다는 이유로 미실행 부하·출시 검증을 완료로 표시하지 않는다.
+
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox syntax. 이 문서는 실행 승인을 다시 묻기 위한 문서가 아니며, 기존 사용자 승인 범위에서 로컬 구현을 진행한다.
 
 **Goal:** SSE 소비 속도·연결 해제와 무관하게 수락된 생성·lease·정본 저장을 진행하고, 전달 자원은 유한하게 격리한다.
