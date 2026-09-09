@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox syntax. 기존 실패와 원본 evidence를 보존한다.
 
-**Goal:** 느린 수신자·연결 중단으로 인한 역압을 실행 자원에서 격리했는지 먼저 검증하고, 정합성·복구·용량·제품 출시를 별도 판정한다.
+**Goal:** 프로세스·fleet의 연결 수용량과 역압의 실행 자원 격리를 각각 검증하고, 정합성·복구·용량·제품 출시를 별도 판정한다.
 
 **Architecture:** 동일 코드·동일 예산 비교와 one-factor 실험을 수행한다. 정본은 별도 DB 복원 감사로 확인하고, 실제 iOS·음성 경로는 별도 출시 gate로 둔다.
 
@@ -29,6 +29,37 @@
 - [ ] manifest에 repo SHA·dirty 여부·schema head·DB version·모델 지연 설정·pool/replica/provider 예산·driver SHA·threshold version·seed hash를 기록한다.
 
 현재 문서 HEAD는 오래된 제품 기준이다. 문서 파일만 제품 통합 사본으로 옮기고 현재 HEAD 자체를 제품 통합 완료로 취급하지 않는다.
+
+## V-CAP. 프로세스 상한·실측 한계·fleet 용량 gate
+
+V0 다음에 기본값·실제 test manifest·운영 설정을 구분하는 조사를 시작한다. C7/A0 전후 단일 process 시험을 수행하고 A5/A6/C8 후 multi-process·replica·장애 시험을 완성한다. V-BP의 역압 격리와 서로 대체하지 않는 필수 gate다.
+
+**Files:** 새 `scripts/capacity/connection_capacity.py`, `tests/capacity/test_connection_capacity_evidence.py`와 비식별 JSON 결과 schema를 만든다. 구현 전에 endpoint가 실제 long-lived SSE인지 확인하고 logical call 개수를 connection 수로 대체하지 않는다.
+
+**CLI 계약:** `--observers`, `--workers`, `--replicas`, `--profile idle|heartbeat|stream|mixed`, `--resource-mode fixed|provisioned`, `--fault none|replica-loss|drain|reconnect-burst`, `--duration`, `--manifest`를 구현한다. 이 CLI는 아직 존재하지 않는다. 새 실험은 기존 driver의 PASS를 재사용하지 않는다.
+
+| 단계 | 실험 | 판정·기록 |
+|---|---|---|
+| 설정 상한 | 기본/기존 시험 cap에서 스트림·준비·종료 요청을 각각 채운다. | 정확한 cap·phase·process의 거절을 확인한다. CPU/RSS 포화로 해석하지 않는다. |
+| 단일 process | 25/50/100/200/400/800/1,000 실제 동시 observer를 단계적으로 연다. | idle·heartbeat·stream·mixed 각각 peak/유지 연결 수·지연·CPU/RSS/FD를 기록한다. |
+| 조정된 cap | disposable 환경에서 app cap·HTTP pool·FD를 명시적으로 조정한다. | 무엇을 늘렸는지 manifest에 기록한다. fixed-budget 결과와 섞지 않는다. |
+| 같은 pod의 worker | 1/2/4 worker를 같은 pod CPU/RSS budget으로 비교한다. | process별 편차와 pod 총량을 확인한다. linear scaling을 가정하지 않는다. |
+| replica | 1/2/4 replica를 fixed 총량과 provisioned 총량으로 각각 비교한다. | 유효 처리량·최대 process 점유·poll·DB/provider 합계를 구분한다. |
+| 장기 연결 편향 | 먼저 한 replica에 연결을 유지하고 scale-out한다. | 기존 연결 잔류·새 연결 분포·최대/평균 점유 k를 기록한다. |
+| replica loss | 목표 부하에서 replica 하나를 제거한다. | 끊긴 연결·새 접수·정본 보존·동일 key 재연결·남은 프로세스 cap을 확인한다. |
+| surge/drain | rollout 중 새 replica 준비와 기존 replica drain을 겹친다. | 최대 자원 총량과 최소 잔여 서비스 용량 모두 예산에 맞아야 한다. |
+| 재접속 집중 | 기존 연결을 동시에 해제하고 같은 identity로 재연결한다. | 중복 생성 0·유한 대기·새 정상 사용자 지연·회복 시간을 측정한다. |
+
+프로세스마다 `preparing, binding, active_sse, end_observers, generation_in_flight, rejection_reason, upstream_pool_wait, fd_count, queued_bytes, event_loop_lag, CPU, RSS`를 기록한다. HTTP protocol과 upstream 연결 재사용 방식도 manifest에 포함한다. 한 process가 cap을 넘는데 fleet 평균만 여유로운 경우를 실패 원인으로 식별한다.
+
+`C_validated`는 각 workload profile에서 기존 해당 gate와 자원 예산을 통과한 최대 실측값이다. 후보 운용값은 그 70%이며 재검증한다. 단일 과정이 없거나 1,000개를 실제로 열지 못하면 관측한 값까지만 보고한다. 1,000명 서비스 승인을 idle connection 유지 시험으로 내리지 않는다.
+
+- [ ] 실제 peak 동시 SSE S와 생성 TPS·시작/종료 burst를 별도로 명시한다. 기존 logical 1,000/active 300/15 TPS 회귀는 그대로 유지한다.
+- [ ] 프로세스 운용 cap C·worker P·분산 편차 k에 대해 `(R-1)*P*C/k >= S`를 만족하는 replica 후보를 계산하고 실제 loss 시험한다. C/k가 미측정이면 replica 수 산정을 완료로 표시하지 않는다.
+- [ ] 정상 연결 목표에서는 오류·예정 시작 누락 0, 기존 지연 gate, 절대 RSS/FD/pool/provider 예산을 모두 만족해야 한다. cap만 높여 오류를 queue 지연으로 옮기면 실패다.
+- [ ] 장애 시험에서 실제 연결 단절은 기록하고 정상 PASS로 재분류하지 않는다. 회복 deadline은 시험 전에 기존 generation lease 만료 + bounded sweep 최악 간격 + bounded apply/retry 예산으로 계산해 manifest에 초 단위로 고정한다. 기한 내 정본·재연결이 회복되고 신규 정상 요청 지연이 안정화되어야 한다.
+- [ ] 연결 수 기준 확장 신호가 CPU-only보다 앞서 위험을 감지하는지 replay로 확인한다. autoscale 기동시간보다 빠른 burst에는 사전 용량을 확보한다.
+- [ ] fixed 실험의 DB 73/80·provider 48/64 계획 예산은 유지한다. provisioned 실험은 늘린 자원과 비용을 별도 보고하고 승인 전 원격 적용하지 않는다.
 
 ## V-BP. 첫 구현 전후 역압·수명 분리 gate
 
@@ -170,7 +201,7 @@ uv run python scripts/capacity/driver.py --name redesign-normal1000 --users 1000
 
 다음 자료를 모두 준비한 후 원격 반영 확인을 요청한다. 실제 실행 전 main이 바뀌면 차이를 먼저 대조한다.
 
-- [ ] API/Chat 정확한 SHA·migration head·호환 matrix·각 flag 기본값·surge 포함 자원표를 작성한다.
+- [ ] API/Chat 정확한 SHA·migration head·호환 matrix·각 flag 기본값·surge 포함 자원표를 작성한다. C_validated/C_operating·process 분산 k·한 replica 손실 시 용량과 fixed/provisioned 결과를 함께 제시한다.
 - [ ] ownership version·schema 추가 → 호환 실행 owner/observer/consumer 배치 → iOS disconnect 검증 → 수명 분리 활성화 → shadow/backfill 대조 → event 소비 → 정상 check 제거 → retention 순서를 명시한다.
 - [ ] 기존 admission을 잠깐 닫는 counter backfill 시간과 rollback 바이너리를 지정한다. 모든 수락 작업을 drain할 때까지 consumer·projector를 유지한다.
 - [ ] 무중단 backfill 중단·재시작, 새 admission flag off, 미완료가 있을 때 downgrade 거부를 검증한다.

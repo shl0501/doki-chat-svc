@@ -22,7 +22,7 @@
 
 ## v2 실행 순서
 
-V0 → V-BP 기준 계측 → C1 → **C7(첫 구조 변경)** + API A0 → C5·C6 + API A2·A3 → C2·API A1·A4 → C3·C4 → API A5·전체 검증 순으로 진행한다. C 번호는 기존 문서 참조를 보존하며 번호순 실행을 뜻하지 않는다. C2의 read-only 개선은 독립적으로 앞당길 수 있다. C7은 C6 없이 기존 영속 accepted/result를 이용해 검증 가능해야 한다.
+V0 → V-CAP·V-BP 기준 계측 → C1 → **C7(첫 구조 변경)** + API A0 → C5·C6 + API A2·A3 → C2·API A1·A4 → C3·C4 → API A5·A6·Chat C8·전체 검증 순으로 진행한다. C 번호는 기존 문서 참조를 보존하며 번호순 실행을 뜻하지 않는다. C2의 read-only 개선은 독립적으로 앞당길 수 있다. C7은 C6 없이 기존 영속 accepted/result를 이용해 검증 가능해야 한다.
 
 ## C1. 준비 전 유한 대기와 lifecycle 접수 분리
 
@@ -162,6 +162,23 @@ uv run pytest tests/test_generation_execution_owner.py tests/test_generation_sub
 git diff --check
 ```
 
+## C8. Chat replica별 실행·관찰·provider 총량
+
+**Files:** `src/config.py`, `src/application/generation_execution_owner.py`, `src/adapters/http/app.py`, `docs/deployment/provider-budgets.md`, 새 `tests/test_generation_replica_budget.py`를 수정한다. HTTP pool·DB pool 생성 위치를 함께 대조한다.
+
+**Interfaces:** replica budget은 `replicas, workers_per_replica, surge, execution_slots, observer_slots, db_pool, provider_slots, queue_bytes`를 입력으로 받는다. 실제 process별 cap과 fleet 합계를 보고한다. generation은 접수 프로세스 소유 모델을 유지하고 새 worker queue를 도입하지 않는다.
+
+- [ ] 같은 replica 내 worker 1/2/4개에서 공유 CPU/RSS·DB·provider 제약을 측정한다. per-process 1개 결과를 단순 곱해 용량으로 쓰지 않는다.
+- [ ] Chat HTTP replica를 늘릴 때 실행 owner cap·provider cap도 늘어난다는 사실을 budget test로 고정한다. 동일 총량 비교에서는 각 process 할당을 재분배하고, 정수 최소 pool 때문에 불가능하면 해당 topology를 불가로 보고한다.
+- [ ] 관찰자만 많은 idle/heartbeat 부하와 실제 generation 혼합 부하를 분리한다. 추가 observer가 generation 슬롯을 예약하지 않는지, 정본 tail/replay가 DB 연결을 장기 점유하지 않는지 확인한다.
+- [ ] 다른 replica 재연결·동일 attempt concurrent 관찰·원 producer replica 소실에서 새 모델 호출 중복이 없고 lease/fencing 복구가 일어나는지 시험한다. live draft의 다른 replica fanout을 새 보장으로 추가하지 않는다.
+- [ ] surge와 drain 중 수락된 실행이 남아 있을 때 총 provider 상한을 계산한다. pod readiness off를 실제 provider 종료 증명으로 사용하지 않는다.
+
+```bash
+uv run pytest tests/test_generation_replica_budget.py tests/test_generation_owner_postgres.py tests/test_generation_subscription.py -q
+git diff --check
+```
+
 ## 완료 조건
 
-C7의 실행 독립성과 V-BP의 역압 격리 시험이 최우선 구조 gate다. C1·C2의 조회/입장 개선만으로 이를 통과했다고 보고하지 않는다. C3·C4의 이력 비용, C5·C6의 예약·전달, API 통합과 최종 출시 gate는 별도로 기록한다. 수락 후 disconnect가 더 이상 generation 실패를 뜻하지 않는다는 iOS 동작 검증 전 새 flag를 켜지 않는다.
+C7의 실행 독립성·V-BP 역압 격리와 V-CAP의 목표 연결 수용량은 함께 필요한 핵심 gate다. C1·C2의 조회/입장 개선만으로 이를 통과했다고 보고하지 않는다. C3·C4의 이력 비용, C5·C6의 예약·전달, API 통합과 최종 출시 gate는 별도로 기록한다. 수락 후 disconnect가 더 이상 generation 실패를 뜻하지 않는다는 iOS 동작 검증 전 새 flag를 켜지 않는다.

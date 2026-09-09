@@ -1,6 +1,6 @@
 # API·Chat 동시성·확장성 재설계
 
-작성일: 2026-09-09. 개정: v2, 실행·전달 수명 분리를 중심으로 재구성했다. 상태: 코드 대조를 마친 설계안이다. 이 문서의 새 구조는 아직 구현하거나 부하 검증하지 않았다.
+작성일: 2026-09-09. 개정: v3, 실행·전달 수명 분리와 프로세스·fleet 수용량 설계를 함께 다룬다. 상태: 코드 대조를 마친 설계안이다. 이 문서의 새 구조는 아직 구현하거나 부하 검증하지 않았다.
 
 ## 1. 결정과 범위
 
@@ -31,11 +31,13 @@ flowchart TD
 
 ### 1.1 새 문제 정의와 성공 조건
 
+문제는 두 축으로 정의한다. **프로세스별 수용 상한과 연결 분산·증설 계획이 목표 부하를 감당하는지 검증되지 않았고, 요청이 오래 자리를 점유하는 실행 구조가 용량 부족을 악화할 수 있다.** 설정 상한 도달은 실제 CPU·메모리 포화와 다르다. SSE 수명 분리만 완료하거나 프로세스 수만 늘려 전체 문제를 해결했다고 보고하지 않는다.
+
 현재 구조는 생성 실행·결과 확정·사용자 전달의 수명이 긴밀하게 연결되어 있다. DB 처리, 느린 수신자, 연결 중단과 정리 지연이 실행 자원 점유를 늘리고 다른 통화의 대기로 전파될 수 있다. 반복 상태 조회와 넓은 잠금 범위는 이를 증폭시킨다.
 
 확인된 구조는 terminal 전 reconciliation, 출력까지 포함하는 generation permit, `InlineGenerationSession.events()`의 종료 시 `aclose()`, `_events()`가 draft를 yield한 뒤 다음 소비를 기다리는 구조다. lease 갱신도 이 생성 iterator의 heartbeat 분기에 있다. 실제 TCP 역압이 어느 단계까지 도달했는지, 기존 FAIL에서 차지한 비율은 미확인이다. 느린 SSE가 반드시 모든 generation을 직렬화한다는 주장은 하지 않는다.
 
-성공 조건은 같은 생성 부하에서 일부 수신자가 느리거나 사라져도 같은 생성 부하에서 정상 사용자의 생성 처리량·지연이 유지되고, 수락된 정본 확정이 SSE 읽기에 의존하지 않는 것이다. 동시에 전체 메모리·출력 버퍼·실행 작업 수가 유한해야 한다. DB·모델 자체의 지연은 해당 자원에 역압을 걸어 제한하며 제거 가능한 지연으로 가장하지 않는다.
+성공 조건은 같은 생성 부하에서 일부 수신자가 느리거나 사라져도 정상 사용자의 생성 처리량·지연이 유지되고, 수락된 정본 확정이 SSE 읽기에 의존하지 않는 것이다. 동시에 전체 메모리·출력 버퍼·실행 작업 수가 유한해야 한다. DB·모델 자체의 지연은 해당 자원에 역압을 걸어 제한하며 제거 가능한 지연으로 가장하지 않는다.
 
 
 ## 2. 근거와 전제
@@ -56,6 +58,12 @@ flowchart TD
 | Chat `pending_assessment_stats()` | DONE도 입력에 포함된다. 활성 집합으로 제한한다. |
 
 `normal1000-03`은 열린 logical call 1,000개, 활동 actor 300명, 15 TPS, 300초다. 요청 시도 실패 292건, 예정 시작 누락 32건이 있으므로 FAIL을 유지한다. check의 약 747 슬롯·초/4슬롯·300초는 실행 슬롯 시간의 약 62%이며 CPU 사용률이 아니다. 특정 SQL·잠금·DB CPU/I/O가 지연의 주원인이라는 결론은 내리지 않는다. 원본 수치와 집계 방법은 [감사](</Users/johnhuh619/.codex/artifacts/durable-lifecycle-20260909/architecture-audit-20260909.md>)와 [집계 JSON](</Users/johnhuh619/.codex/artifacts/durable-lifecycle-20260909/architecture-audit-evidence.json>)에 보존되어 있다.
+
+### 2.1 연결 상한의 코드 근거
+
+감사 API `app/config.py` 기본값은 스트림 request-owner 100, binding waiter 32, stream HTTP connections 120, 종료 observer 128이다. `StreamCapacity`는 프로세스 로컬이며 준비 요청이 stream으로 승격될 때도 request-owner 자리를 유지한다. 따라서 100은 실제 송신 중인 SSE만 세는 값이 아니다. 종료 observer는 별도 자원이다. 이 값들을 OS·Python·SSE의 기술적 한계라고 표현하지 않는다.
+
+기존 시험의 실제 환경 설정은 이 기본값과 별도로 manifest에서 확인한다. API 한도 거절 271건에는 준비·관찰자 제한이 함께 들어 있으므로 모두 SSE 연결 초과로 합산하지 않는다. 어떤 cap이 언제 찼고 무엇이 점유했는지 process별 gauge와 rejection reason으로 구분한다.
 
 ## 3. 대안 비교
 
@@ -263,6 +271,30 @@ iOS가 연결 중단을 실패로 추정해 새 message ID로 재전송한다면
 
 generation feed의 미ACK 공간은 admission 때 별도로 예약한다. 초기 `generation_delivery` cap은 10,000 receipts이며 attempt당 terminal 한 자리를 확보한다. run 상태는 claim된 불변 snapshot과 최신 successor 두 자리까지 예약한다. ACK 때 정확히 한 번 반환한다. 완료 시 outbox 부족으로 이미 수락한 정본 commit을 거절하지 않는다.
 
+### 9.7 프로세스 수용량과 fleet 확장
+
+수명 격리와 **독립적인 필수 설계 축**이다. 비동기 SSE에 세션당 전용 thread가 필요하다고 가정하지 않는다. 반대로 async라는 이유로 무제한 연결을 수락하지 않는다. [Uvicorn concurrency 설정](https://www.uvicorn.org/settings/#resource-limits)·애플리케이션 cap·HTTP pool·OS FD·CPU·RSS를 각각 측정한다.
+
+**수요 단위를 분리한다.** `logical_calls`, `active_sse_observers`, `generation_in_flight`, `new_generations_per_second`, `opening_requests_per_second`, `end_observers`, `reconnects_per_second`를 따로 기록한다. 한 통화가 메시지마다 SSE를 여는 현재 경로에서는 logical call 1,000개가 상시 SSE 1,000개를 뜻하지 않는다. 별도로 SSE 1,000개를 실제 동시에 여는 시험도 수행한다.
+
+안정 구간 평균 동시 SSE의 초기 추정은 `stream 시작률 × 평균 stream 점유시간`으로 계산한다. 예를 들어 50 starts/s·평균 2초면 평균 약 100개지만, 이는 계획 예시이며 burst·tail·재연결 용량을 보장하지 않는다. 평균 대신 p95를 곱해 p95 동시성을 구하지 않는다. 실제 overlap 시계열의 최대값·분포와 synchronized opening/end를 측정한다.
+
+**프로세스별 측정:** 한 프로세스에서 연결 25/50/100/200/400/800/1,000개를 단계적으로 시험한다. 애플리케이션 cap을 유지하는 시험과 disposable 환경에서 cap·FD·pool을 명시적으로 조정하는 기술 한계 시험을 분리한다. 조정한 자원과 이전 cap에서의 거절을 보존한다. idle/heartbeat, 실제 속도 streaming, 정상 모델 혼합을 별도 수행하며 idle SSE 결과를 생성 용량으로 사용하지 않는다.
+
+`C_validated`는 해당 코드·worker 수·CPU/memory 제한·출력률·모델 부하·이력 크기에서 모든 gate를 통과한 최대 연결 수다. 하나의 보편적 숫자가 아니다. 초기 운영 후보 `C_operating=floor(0.7*C_validated)`로 30% 여유를 두되 그 운용점도 검증한다. 동일 pod 안 P개 worker의 CPU/RSS·pool 경쟁을 측정하기 전 1-worker 결과를 P배하지 않는다. 각 프로세스 cap과 pod 총량 cap을 함께 사용한다.
+
+**fleet 산정:** replica R, replica당 검증한 worker P, process 운용 cap C, 실제 분산 편차 계수 k(최대 점유/평균, 최소 1)를 기록한다. 한 replica 손실에도 목표 연결 S를 수용할 필요조건은 `(R-1)*P*C/k >= S`다. 실제 불균형·공유 자원 때문에 이 식만으로 통과를 선언하지 않는다. 최초에는 replica 하나 손실을 검증하고 rollout surge/drain 중 남는 최소 용량으로 다시 계산한다. 숫자는 V-CAP 측정 후 정하며 지금 임의 replica 수를 확정하지 않는다.
+
+**분산과 재접속:** 기존 장기 연결은 scale-out으로 새 replica에 자동 이동하지 않는다. LB의 실제 분산 단위(연결/요청/HTTP2 stream), keepalive·backend connection 재사용, process별 배정을 확인한다. 지속 SSE 분포가 편향되면 지원되는 least-connections 계열 또는 동등한 배정을 비교하되 인프라가 지원한다고 가정하지 않는다. 인증·멱등성은 affinity에 의존하지 않는다. 다른 Chat replica에 재연결하면 기존 정본 replay를 사용하며 live draft의 무조건 연속 전달을 보장하지 않는다.
+
+새 요청의 프로세스 cap 거절은 기존 retryable 오류로 반환한다. proxy가 생성 POST를 다른 replica에 무조건 재시도하게 만들지 않는다. unknown acceptance는 같은 immutable identity로 조회·재시도하고 중복 producer를 막는다. 재연결은 client별 jitter·상한을 두고 storm을 검증한다. 새 pod가 준비돼도 이미 포화된 pod의 연결이 재분산되지 않는 시간을 용량 계획에 포함한다.
+
+**확장 단위:** API HTTP/relay와 API control 역할은 분리한다. HTTP worker 증설이 completion poller·ACK flush·DB pool을 기본값만큼 자동 증식시키지 않도록 총량 검사를 둔다. Chat HTTP/생성은 첫 단계에서 같은 replica의 프로세스 소유 실행 모델을 유지하므로 Chat replica 증설은 generation/provider 예약도 합산한다. Chat SSE만 독립 증설할 수 있다고 주장하지 않는다. 별도 relay tier는 측정 결과 연결 비용이 지배적일 때 추가 설계 대상으로 둔다. assessment·projector는 별도 예산이다.
+
+**자원 산정과 증설 신호:** 각 hop의 active/idle socket, FD, connection pool, parser 최대 frame, queue, task, event-loop lag, CPU, RSS, network bandwidth와 연결당 증가량을 기록한다. replica 증가 때 최소 DB pool·overflow·listener·surge·provider 상한을 모두 합산한다. SSE가 열려 있는 내내 DB connection을 보유하지 않도록 검증한다. CPU만으로 증설하지 않고 active/preparing 비율·점유 나이·cap 거절·새 stream 도착률을 함께 사용한다. 초기 후보는 운용 cap의 70% 지속 30초 또는 예측 burst 도달 전 증설이며 실제 기동시간으로 검증한다. 순간 burst는 prewarm·여유 용량으로 처리하며 autoscale 반응을 기다려 통과시키지 않는다.
+
+**drain:** 새 admission을 닫고 기존 SSE와 수락 producer는 별도로 drain한다. 모든 연결이 끝날 때까지 무기한 기다리지 않으며 기한 뒤 observer는 재연결시키고 실행은 정본/lease 복구 규칙을 따른다. local cap 포화와 pod 비정상을 동일한 readiness 실패로 처리해 전체 pod를 불필요하게 제외하지 않는다. 실제 drain 기한·LB idle timeout은 현재 설정 대조 후 manifest에 고정하고 fault 시험한다.
+
 ## 10. 운영 데이터와 보존 데이터 수명
 
 | 데이터 | 수명과 정리 조건 |
@@ -280,11 +312,11 @@ generation feed의 미ACK 공간은 admission 때 별도로 예약한다. 초기
 
 ## 11. 적용 순서·전환·롤백
 
-1. 최신 main과 감사 구현을 격리 통합하고, 기존 workload와 실제 역압 기준 시험을 먼저 기록한다. ASGI send 중단·읽기 중단·TCP backpressure를 구분한다.
+1. 최신 main과 감사 구현을 격리 통합하고, V-CAP의 설정 상한·단일 프로세스 수용량 조사와 V-BP 역압 기준 시험을 먼저 기록한다. ASGI send 중단·읽기 중단·TCP backpressure를 구분한다.
 2. C1의 유한 admission과 C7의 실행 owner·구독 분리, API A0의 bounded relay를 첫 구조 묶음으로 구현한다. 기존 정본/reconciliation을 복구 기준으로 사용한다. zero-subscriber·accept handoff·lease·crash 시험을 통과하기 전 활성화하지 않는다.
 3. C5·C6 및 API A2·A3의 결과 공간 예약·영속 receipt·독립 반영을 구현한다. dual-write를 비교한 뒤 정상 terminal 재조회·check를 A4에서 제거한다.
 4. C2·A1의 얇은 조회, C3·C4의 session/execution 증분 모델을 적용한다. read-only 최적화는 앞당길 수 있으나 역압 격리 통과를 대신하지 않는다.
-5. hot/cold 이동·역할 분리와 replica 실험을 수행한다. 동일 코드·동일 부하에 느린 수신자 비율을 바꾸어 정상 사용자 지연과 실행 점유가 유지되는지 판정한다.
+5. A5·A6·C8로 자원별 확장 단위·연결 분산·총량 검사를 구현하고 V-CAP의 multi-process·replica 손실·surge/drain 시험을 수행한다. hot/cold 이동을 별도 검증한다. 동일 코드·동일 부하에 느린 수신자 비율을 바꾸어 정상 사용자 지연과 실행 점유가 유지되는지 판정한다.
 6. iOS disconnect/retry·draft reset·음성 채널 의미를 확인하고 호환 버전 전체를 배치한 뒤 새 disconnect 의미를 켠다. 실제 1,000 활동 사용자·음성 연결은 별도 출시 gate다.
 
 backfill 중 online writer는 동일 트랜잭션에서 신·구 표현을 갱신한다. counter 초기화는 신규 admission을 잠깐 닫고 기존 수락 작업을 drain한 뒤 정확한 예약 수를 저장한다. 허용 상한을 이미 넘은 경우 debt로 시작해 신규 수락만 막는다. 정책 trigger 교체 중 구 writer가 새 예약을 우회하지 못하게 capability/version gate를 둔다.
@@ -295,7 +327,7 @@ run/attempt에 execution ownership version을 pin한다. rollback 중 기존 SSE
 
 ## 12. 출시 판정과 미확인 위험
 
-모든 수락 결과 유실·중복 효과·잘못된 owner/attempt·cutoff·cursor·stale ACK·미회수 완료 객체는 출시 차단 사유다. 정상 부하 실패·예정 시작 누락 0과 요청별 server-added p95 ≤250ms라는 기존 기준을 유지한다. overload의 의도적 거절 성공은 정상 용량 PASS로 사용하지 않는다.
+목표 연결 수에서 운용 여유·분산·replica 손실 조건이 미검증이면 해당 규모 출시를 차단한다. 모든 수락 결과 유실·중복 효과·잘못된 owner/attempt·cutoff·cursor·stale ACK·미회수 완료 객체는 출시 차단 사유다. 정상 부하 실패·예정 시작 누락 0과 요청별 server-added p95 ≤250ms라는 기존 기준을 유지한다. overload의 의도적 거절 성공은 정상 용량 PASS로 사용하지 않는다.
 
 100명은 high100 조건과 장시간·장애·실제 iOS 통합을 통과해야 제한 출시 후보가 된다. 1,000명은 기존 logical 1,000/active 300/15 TPS 회귀에 더해 active 1,000/50 TPS 후보와 실제 음성 연결·발화·시작/종료 부하를 별도 검증해야 한다. 50 TPS는 1인당 20초에 한 번이라는 가정이며 확정 제품 수요가 아니다.
 

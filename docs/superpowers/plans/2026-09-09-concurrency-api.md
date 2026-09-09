@@ -22,7 +22,7 @@
 
 ## v2 실행 순서
 
-Chat C7과 **A0**를 먼저 검증한다. A2·A3의 독립 정본 반영, A1·A4의 불필요한 조회 제거, A5의 운영 역할 분리를 이어서 수행한다. A0는 기존 정본 복구를 유지한 채 실행 독립성을 검증할 수 있어야 한다.
+V-CAP으로 설정 상한·프로세스 수용량을 조사하고 Chat C7과 **A0**를 먼저 검증한다. A6의 예산 검사는 초기부터 만들고, A5 역할 분리 후 실제 replica 산정·분산·장애 시험을 수행한다. A2·A3의 독립 정본 반영, A1·A4의 불필요한 조회 제거, A5의 운영 역할 분리를 이어서 수행한다. A0는 기존 정본 복구를 유지한 채 실행 독립성을 검증할 수 있어야 한다.
 
 ## A0. bounded relay와 연결 취소 경계
 
@@ -123,6 +123,27 @@ uv run pytest tests/test_event_driven_recovery.py tests/test_chat_history_batch.
 
 ```bash
 uv run pytest tests/test_control_role_budget.py tests/test_shared_capacity.py tests/test_call_finalization_worker.py -q
+uv run python scripts/llmwiki validate
+uv run python scripts/sync-agent-skills --check
+git diff --check
+```
+
+## A6. 프로세스·replica 연결 용량과 분산
+
+**Files:** `app/services/chat_stream/capacity.py`, `app/config.py`, `app/main.py`, `docs/api-capacity.md`, 새 `app/services/common/fleet_budget.py`, `tests/test_fleet_budget.py`, `tests/test_stream_capacity_phases.py`를 수정·생성한다. infra/deployments의 현재 manifest·LB 설정은 읽기 전용으로 대조하고 실제 원격 변경안은 별도 준비한다.
+
+**Interfaces:** `validate_fleet_budget(plan)->BudgetReport`는 process/replica/surge별 HTTP socket·FD·DB/provider·queue memory 합계를 계산한다. `BudgetReport`는 resource별 required/available·초과 사유를 반환하고 검증되지 않은 per-process throughput을 추정값으로 표시한다. 프로세스 시작 시 manifest version·role·실제 cap·pool 설정을 payload 없이 계측한다.
+
+- [ ] 기본 cap에서 준비 요청도 request-owner를 점유하는지 회귀로 고정한다. 준비·binding·실제 stream·end observer gauge와 각각의 rejection reason을 분리한다. worker/process ID별 집계가 가능해야 한다.
+- [ ] 준비와 streaming의 phase별 cap을 설정하되 총 request/bytes 상한을 함께 둔다. 준비에서 stream으로 승격할 때 목적지 자리를 원자적으로 확보하고 준비 자리를 반환한다. 승격 실패·cancel은 자리를 누수시키지 않아야 한다. phase 분리로 총량이 무제한 늘지 않도록 검증한다.
+- [ ] HTTP pool은 해당 protocol의 실제 connection/stream 사용량에 맞춰 검증한다. control HTTP 몫을 별도로 계산해 장기 SSE가 완료·ACK 연결을 고갈시키지 않게 한다.
+- [ ] 1→2→4 worker 및 replica 증설에서 DB pool/overflow·FD·queue·listener·control task 총량을 검사한다. 하나라도 예산을 초과하면 startup/deployment 검증을 실패시킨다.
+- [ ] V-CAP 결과로 C_validated·C_operating·분산 편차 k·replica 손실 시 잔여 용량을 capacity 문서에 기록한다. 고정 100이라는 기본값을 실측 한계로 쓰지 않는다.
+- [ ] 실제 LB의 장기 연결 분산·backend keepalive·HTTP2·새 replica 추가 시 기존 연결 잔류를 시험한다. 생성 POST 자동 재시도를 활성화하지 않는다. 동일 key의 unknown acceptance는 정본으로 확인한다.
+- [ ] drain에서 신규 요청만 차단하고 수락 producer와 SSE를 각각 정리한다. readiness와 일시 cap 포화를 구분한다. reconnect storm의 retry jitter·중복 방지를 실제 iOS 또는 계약 fixture로 검사한다.
+
+```bash
+uv run pytest tests/test_fleet_budget.py tests/test_stream_capacity_phases.py tests/test_control_role_budget.py tests/test_shared_capacity.py -q
 uv run python scripts/llmwiki validate
 uv run python scripts/sync-agent-skills --check
 git diff --check

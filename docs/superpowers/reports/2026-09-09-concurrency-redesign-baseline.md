@@ -67,3 +67,10 @@ Chat 감사 코드 `application/inline_generation.py`의 `InlineGenerationSessio
 v2는 프로세스 소유 실행 owner와 유한 구독을 도입하는 설계다. 수락 후 disconnect를 CLIENT_DISCONNECTED 실패로 바꾸는 기존 동작도 수정 제안에 포함한다. API A0·Chat C7을 첫 구조 묶음으로, V-BP를 첫 검증 gate로 올렸다. 이미 수락한 작업을 observer 취소로 버리지 않고, crash는 기존 lease·attempt fencing으로 추적한다. 새 generation 큐 worker는 만들지 않는다.
 
 이번 개정도 문서만 수정한다. 코드 구현·실제 backpressure 시험·iOS 동작 검증은 아직 수행하지 않았다.
+
+
+## v3 프로세스·fleet 수용량 계획 추가
+
+v2 문서 commit은 `702cf82`다. v3는 사용자 지적에 따라 프로세스당 SSE 수용량과 fleet 확장을 역압 격리와 동등한 핵심 과제로 추가했다. API 기본 설정은 `chat_stream_max_concurrent_streams=100`, `chat_stream_max_binding_waiters=32`, `chat_stream_http_max_connections=120`, `call_finalization_max_observers=128`이다. `StreamCapacity`는 준비·실제 stream을 함께 request-owner 총량으로 센다. 이 값은 실제 시험 설정 또는 기술적 처리 한계를 뜻하지 않는다.
+
+설계 §9.7, API A6, Chat C8, 검증 V-CAP에 실제 동시 SSE 계측·process 운용 cap·LB 편차·replica 손실·surge/drain·자원별 확장 검증을 추가했다. replica 수나 실측 처리량을 새로 확정하지 않았고 제품·인프라 변경 및 새 부하 시험은 수행하지 않았다.
