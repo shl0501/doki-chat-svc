@@ -77,7 +77,8 @@ def test_ready_raw_and_failed_gap_hold_credit_until_cursor_projection(pg_clean):
     )
 
 
-def test_stale_failure_cannot_release_retried_or_committed_credit(pg_clean):
+@pytest.mark.parametrize("terminal_status", ["READY", "FAILED"])
+def test_stale_failure_cannot_release_retried_or_committed_credit(pg_clean, terminal_status):
     repo = postgres_contract_repository(pg_clean)
     _created(repo, "retry", user_id="member")
     configure(repo, global_limit=1, member_limit=1)
@@ -92,11 +93,43 @@ def test_stale_failure_cannot_release_retried_or_committed_credit(pg_clean):
             first.job_id, error_code="LATE", retryable=True, message="", claim_attempt=1
         )
     assert repo.assessment_admission_snapshot()["outstanding"] == 1
-    _commit_ready(repo, "retry", second.job_id, second, text="committed")
-    repo.fail_generation(
+    assert second.attempts == 2
+    if terminal_status == "READY":
+        _commit_ready(repo, "retry", second.job_id, second, text="committed")
+    else:
+        repo.fail_generation(
+            second.job_id, error_code="SECOND_FAILED", retryable=True, message="", claim_attempt=2
+        )
+    terminal = repo.generation_terminal_event(second.job_id, claim_attempt=2)
+    before = _terminal_fence_rows(pg_clean, "retry")
+    with pytest.raises(StaleGenerationClaim):
+        repo.fail_generation(
+            second.job_id, error_code="STALE_AFTER_TERMINAL", retryable=True,
+            message="", claim_attempt=1,
+        )
+    assert _terminal_fence_rows(pg_clean, "retry") == before
+    assert repo.fail_generation(
         second.job_id, error_code="LATE", retryable=True, message="", claim_attempt=2
-    )
-    assert repo.assessment_admission_snapshot()["outstanding"] == 1
+    ) == terminal
+    assert _terminal_fence_rows(pg_clean, "retry") == before
+    assert repo.assessment_admission_snapshot()["outstanding"] == (terminal_status == "READY")
+
+
+def _terminal_fence_rows(engine, run_id):
+    """Exact durable rows, including credits/counters, must survive stale shortcuts."""
+    with engine.connect() as conn:
+        result = {}
+        for table in (schema.generation_jobs, schema.generation_events,
+                      schema.assessment_admission_credits, schema.dialogue_turns,
+                      schema.assessment_jobs):
+            query = sa.select(table).where(table.c.run_id == run_id).order_by(*table.primary_key.columns)
+            result[table.name] = [dict(row) for row in conn.execute(query).mappings()]
+        result["counters"] = [dict(row) for row in conn.execute(
+            sa.select(schema.capacity_counters).order_by(schema.capacity_counters.c.scope)
+        ).mappings()]
+        result["run"] = dict(conn.execute(sa.select(schema.chapter_runs).where(
+            schema.chapter_runs.c.id == run_id)).mappings().one())
+        return result
 
 
 def test_shadow_preserves_run3_then_cohort_replaces_it_and_noncohort_keeps_it(pg_clean):
