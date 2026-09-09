@@ -217,6 +217,16 @@ def driver_timeout_seconds(profile):
     return profile["duration"] + overhead
 
 
+def process_launch(role, *, chat, api):
+    """Resolve only known owned process labels; unknown roles never become workers."""
+    fixed = {"fake": "fake_provider", "chat": "chat_server", "api": "api_server"}
+    if role in fixed:
+        return fixed[role], api if role == "api" else chat
+    if role.startswith("worker") and role[6:].isascii() and role[6:].isdigit():
+        return "chat_worker", chat
+    raise ValueError(f"unknown process role: {role}")
+
+
 def execute(profile, *, api_source, output):
     # A generated opening may be sized offline, but the published live fixture
     # only has pinned openings. Reject before creating files/processes/container.
@@ -410,10 +420,7 @@ def execute(profile, *, api_source, output):
 
         install_row_clocks(config)
         for role in manifest["processes"]:
-            module = {"fake": "fake_provider", "chat": "chat_server", "api": "api_server"}.get(
-                role, "chat_worker"
-            )
-            source = api if role == "api" else chat
+            module, source = process_launch(role, chat=chat, api=api)
             runtime_path = output / "runtime.json"
             if role.startswith("worker"):
                 runtime_path = output / f"{role}-runtime.json"
