@@ -20,12 +20,23 @@ class QueueSnapshot:
 
 
 @dataclass(frozen=True, slots=True)
+class LifecycleSnapshot:
+    waiting: int = 0
+    unacked: int = 0
+    failed: int = 0
+    oldest_waiting_seconds: float | None = None
+    oldest_unacked_seconds: float | None = None
+    oldest_failed_seconds: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class OperationalSnapshot:
     observed_at: datetime
     migration_head: str
     content_release_id: str
     generation: QueueSnapshot
     assessment: QueueSnapshot
+    lifecycle: LifecycleSnapshot = LifecycleSnapshot()
     generation_worker: int = 0
     generation_inline: int = 0
     generation_retryable_failed: int = 0
@@ -77,6 +88,7 @@ def read_operational_snapshot(engine: sa.Engine) -> OperationalSnapshot:
                 content_release_id=str(content_release_id),
                 generation=_read_queue(connection, schema.generation_jobs),
                 assessment=_read_queue(connection, schema.assessment_jobs),
+                lifecycle=_read_lifecycle(connection),
                 assessment_backlog_depth=_read_assessment_backlog(connection),
                 **_read_admission(connection),
                 **_read_generation_modes(connection),
@@ -106,6 +118,44 @@ def _read_queue(connection: sa.Connection, jobs: sa.Table) -> QueueSnapshot:
         pending=int(pending_count),
         failed=int(failed_count),
         oldest_pending_seconds=age,
+    )
+
+
+def _age_or_none(value) -> float | None:
+    return None if value is None else max(0.0, float(value))
+
+
+def _read_lifecycle(connection: sa.Connection) -> LifecycleSnapshot:
+    commands = schema.lifecycle_commands
+    waiting = commands.c.state.in_(["PENDING", "WAITING_ASSESSMENT"])
+    unacked = sa.and_(commands.c.state == "SUCCEEDED", commands.c.acked_at.is_(None))
+    failed = commands.c.state == "FAILED"
+    row = connection.execute(
+        sa.select(
+            sa.func.count().filter(waiting),
+            sa.func.count().filter(unacked),
+            sa.func.count().filter(failed),
+            sa.extract(
+                "epoch",
+                sa.func.current_timestamp() - sa.func.min(commands.c.created_at).filter(waiting),
+            ),
+            sa.extract(
+                "epoch",
+                sa.func.current_timestamp() - sa.func.min(commands.c.completed_at).filter(unacked),
+            ),
+            sa.extract(
+                "epoch",
+                sa.func.current_timestamp() - sa.func.min(commands.c.updated_at).filter(failed),
+            ),
+        ).select_from(commands)
+    ).one()
+    return LifecycleSnapshot(
+        waiting=int(row[0]),
+        unacked=int(row[1]),
+        failed=int(row[2]),
+        oldest_waiting_seconds=_age_or_none(row[3]),
+        oldest_unacked_seconds=_age_or_none(row[4]),
+        oldest_failed_seconds=_age_or_none(row[5]),
     )
 
 

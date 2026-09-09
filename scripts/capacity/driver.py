@@ -924,6 +924,7 @@ async def run(args):
                 runtime["PROFILE"],
                 assessment_keys=proof.get("assessment_job_keys"),
                 require_provider_activity=bool(actual_message_posts),
+                api_health=clip_after,
             )
             report["checked_operational_evidence"] = operational
             report["provider_peak_by_process"] = operational["provider_peak_by_process"]

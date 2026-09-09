@@ -1,6 +1,6 @@
 # chat-svc Aggregate 스키마 운영 해설
 
-현재 Alembic baseline은 `0001_initial_schema`이고 head는 `0013_session_aliases`다. 현재
+현재 Alembic baseline은 `0001_initial_schema`이고 head는 `0014_lifecycle_commands`다. 현재
 baseline의 `0008_run_voice_id` DB에는 C2 migration을 additive in-place upgrade로 적용하며 기존
 authoring/runtime 데이터를 보존한다. baseline 이전 legacy migration DB만 직접 전환 대상으로
 취급해 승인된 환경별 절차로 reset한 뒤 빈 DB에 baseline을 적용한다. 이 문서의 시각 해설은
@@ -16,9 +16,15 @@ last failure categories, and the attributed `assessment_recovery_audit` ledger.
 It preserves raw results and projection ordering. See [assessment recovery](assessment-recovery.md)
 for bounded retry policy and the explicit operator command.
 
-`0013_session_aliases`는 기존 유한 run을 재개한 요청 키와 실제 run의 연결을 저장한다.
+`0013_session_aliases`는 `runtime.session_run_aliases`에 기존 유한 run을 재개한 요청 키와 실제
+run의 연결을 저장한다.
 같은 키는 run 종료 후에도 원래 run을 반환한다. 기록되지 않은 과거 키를 추측해 채우지 않으며,
 백업과 복원에는 `runtime.session_run_aliases`를 포함한다.
+
+`0014_lifecycle_commands`는 `runtime.lifecycle_commands`에 API가 명시한 유한 run 종료 명령,
+고정 cutoff, 실행/completion lease, compact result와 ACK 상태를 저장한다. run마다 canonical
+명령은 하나이며 ACK되지 않은 행은 복구를 위해 유지한다. ACK되지 않은 명령이 하나라도 있으면
+migration downgrade를 거부한다.
 
 ## 1. 권위와 흐름
 
@@ -43,7 +49,7 @@ runtime 배포 순서는 **migrate → serve**다. 콘텐츠 변경은 독립 ba
 revision → validation/evidence → review → promotion 경로다.
 
 1. `alembic upgrade head`로 `0001_initial_schema` baseline부터 head
-   `0013_session_aliases`까지 적용한다.
+   `0014_lifecycle_commands`까지 적용한다.
 2. 기존 `content_release_head`와 nonempty membership을 확인한 뒤 API와 worker를 시작한다.
 3. authoring change는 backoffice가 승인된 immutable revision에서 새 forward release를
    만들고 verify/reconcile한다. chat runtime deployment에는 writer credential/job이 없다.
@@ -152,7 +158,7 @@ Git 이력과 역사 설계 문서는 당시 결정을 보존하지만 현재 �
 
 ## 5. 백업·복원과 전환
 
-restore smoke는 source와 restored DB가 모두 image head(`0013_session_aliases`, baseline `0001_initial_schema`)인지, Aggregate head가 있는지,
+restore smoke는 source와 restored DB가 모두 image head(`0014_lifecycle_commands`, baseline `0001_initial_schema`)인지, Aggregate head가 있는지,
 open run마다 snapshot이 있는지, snapshot membership FK가 모두 해소되는지를 비교한다. reset은 이
 smoke의 실행 내용이 아니며, 실제 개발·스테이징 reset, 최초 Aggregate publish, 배포와 end-to-end
 smoke는 대상 환경과 별도 승인이 필요한 후속 운영 작업이다.

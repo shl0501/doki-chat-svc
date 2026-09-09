@@ -33,7 +33,7 @@ def test_expected_migration_revision_tracks_the_current_alembic_head() -> None:
 
     head = ScriptDirectory.from_config(Config(str(_REPO_ROOT / "alembic.ini"))).get_current_head()
 
-    assert head == "0013_session_aliases"
+    assert head == "0014_lifecycle_commands"
     assert EXPECTED_MIGRATION_REVISION == head
 
 
@@ -520,7 +520,7 @@ def _engine_factory(engine: _FakeEngine):
 
 
 def test_verify_invariants_accepts_a_freshly_bootstrapped_database() -> None:
-    engine = _FakeEngine(["0013_session_aliases", 0, 3, 7])
+    engine = _FakeEngine([EXPECTED_MIGRATION_REVISION, 0, 3, 7])
     _verify_invariants(
         "postgresql+psycopg://runtime:secret@db:5432/chat_canary",
         create_engine=_engine_factory(engine),

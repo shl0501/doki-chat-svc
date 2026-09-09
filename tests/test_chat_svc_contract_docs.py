@@ -1968,6 +1968,22 @@ def test_current_head_docs_allow_only_semantically_historical_migration_referenc
                 and ("adds durable retry epochs" in context or "retry epoch" in context)
                 and not re.search(r"head(?:는|가)?\s*(?:`|<code>)?0012", context)
             )
+        if revision == "0013_session_aliases":
+            return (
+                (
+                    "runtime.session_run_aliases" in context
+                    or (
+                        CURRENT_MIGRATION_HEAD in context
+                        and "`0013_session_aliases` 다음" in context
+                    )
+                )
+                and not re.search(
+                    r"head(?:는|가)?\s*(?:is\s+|[=:]\s*)?"
+                    r"(?:`|<code>)?0013_session_aliases\b",
+                    context,
+                    flags=re.IGNORECASE,
+                )
+            )
         if revision not in {voice_id_revision, assessment_projection_revision}:
             return False
 
@@ -2058,6 +2074,29 @@ def test_current_head_docs_allow_only_semantically_historical_migration_referenc
                 offenders.setdefault(str(path.relative_to(REPO)), []).append(revision)
 
     assert offenders == {}
+
+
+def test_lifecycle_docs_pin_wire_bounds_flags_and_rollback() -> None:
+    platform = _read("platform-api-chat-contract.md")
+    internal = _read("chat-svc-internal-api.md")
+
+    for text in (platform, internal):
+        for contract in (
+            "/v1/runs/{runId}/lifecycle-status",
+            "/v1/runs/{runId}/lifecycle",
+            "/internal/lifecycle-completions:claim",
+            "/internal/lifecycle-completions:ack",
+            "RQC_LIFECYCLE_COMMANDS_ENABLED",
+            "CHAT_LIFECYCLE_COMMANDS_ENABLED",
+            "64 KiB",
+            "16 KiB",
+            "384 KiB",
+            "ACK",
+            "rollback",
+        ):
+            assert contract in text
+    assert "0013_session_aliases" in internal
+    assert "0014_lifecycle_commands" in internal
 
 
 def test_current_guides_do_not_describe_retired_generic_runtime_serving() -> None:

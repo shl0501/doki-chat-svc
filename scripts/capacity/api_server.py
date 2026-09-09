@@ -4,9 +4,11 @@ import asyncio
 import hashlib
 import ipaddress
 import json
+import math
 import os
 import secrets
 import sys
+from dataclasses import asdict, is_dataclass
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -21,6 +23,7 @@ DEFAULT_RUNTIME = run_root() / "runtime.json"
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 28500
 DEV_JWT_SECRET = "dokilabs-dev-secret-change-in-production"
+_MISSING = object()
 
 
 class BootstrapRequest(BaseModel):
@@ -141,6 +144,8 @@ def prepare_environment() -> None:
     overrides = data.get("API_ENV", {})
     allowed = {
         "CHAT_STREAM_MAX_UNFINISHED_PER_PAIR",
+        "CHAT_HISTORY_BATCH_ENABLED",
+        "CHAT_LIFECYCLE_COMMANDS_ENABLED",
         "CALL_FINALIZATION_CONCURRENCY",
         "CHAT_FINALIZATION_HTTP_CONCURRENCY",
         "API_PROVIDER_CAPACITY_MODE",
@@ -243,6 +248,187 @@ def _assert_bootstrap_allowed(request: Request) -> None:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN)
 
 
+def _plain_event(event: Any, fields: tuple[str, ...]) -> dict[str, Any]:
+    if is_dataclass(event):
+        raw = asdict(event)
+    elif isinstance(event, dict):
+        raw = event
+    else:
+        raw = vars(event)
+    result: dict[str, Any] = {}
+    for field in fields:
+        value = raw.get(field)
+        if isinstance(value, bool):
+            result[field] = None
+        elif isinstance(value, int):
+            result[field] = value if value >= 0 else None
+        elif isinstance(value, float):
+            result[field] = value if math.isfinite(value) and value >= 0 else None
+        elif value is None:
+            result[field] = None
+        elif isinstance(value, str):
+            result[field] = (
+                value if len(value) <= 120 and value.replace("_", "").isalnum() else None
+            )
+        else:
+            result[field] = str(value) if len(str(value)) <= 120 else None
+    return result
+
+
+def _event_block(events: Any, fields: tuple[str, ...]) -> dict[str, Any]:
+    if events is None:
+        return {
+            "available": False,
+            "retained": None,
+            "capacity": None,
+            "possibly_truncated": None,
+            "items": None,
+        }
+    retained = len(events)
+    capacity = getattr(events, "maxlen", None)
+    items = [_plain_event(event, fields) for event in list(events)[-512:]]
+    return {
+        "available": True,
+        "retained": retained,
+        "capacity": capacity,
+        "possibly_truncated": capacity is not None and retained >= capacity,
+        "items": items,
+    }
+
+
+def _gauge(owner: Any, name: str, default: Any = None) -> Any:
+    value = getattr(owner, name, _MISSING)
+    if value is _MISSING:
+        value = default
+    if type(value) is int and value >= 0:
+        return value
+    return None
+
+
+def _lifecycle_execution_snapshot(settings: Any) -> dict[str, Any]:
+    try:
+        from app.services.conversation import finalization_worker
+    except Exception:
+        return {
+            "available": False,
+            "active": None,
+            "waiting": None,
+            "limit": getattr(settings, "call_finalization_concurrency", None),
+            "events": _event_block(None, ()),
+        }
+    budget = getattr(finalization_worker, "_execution", None)
+    return {
+        "available": True,
+        "budget_initialized": budget is not None,
+        "active": _gauge(budget, "active", 0) if budget is not None else 0,
+        "waiting": _gauge(budget, "waiting", 0) if budget is not None else 0,
+        "limit": _gauge(budget, "limit", getattr(settings, "call_finalization_concurrency", None))
+        if budget is not None
+        else getattr(settings, "call_finalization_concurrency", None),
+        "events": _event_block(
+            getattr(finalization_worker, "lifecycle_events", None),
+            (
+                "purpose",
+                "active",
+                "waiting",
+                "due_age_ms",
+                "claim_wait_ms",
+                "execution_ms",
+                "outcome",
+                "reason",
+            ),
+        ),
+        "budget_events": _event_block(
+            getattr(budget, "events", None) if budget is not None else None,
+            ("lane", "purpose", "active", "waiting", "wait_ms", "outcome", "reason"),
+        ),
+    }
+
+
+def _lifecycle_completion_snapshot() -> dict[str, Any]:
+    events = None
+    for module_name in (
+        "app.services.conversation.finalization_worker",
+        "app.services.conversation.finalization_lifecycle",
+    ):
+        try:
+            module = __import__(module_name, fromlist=["completion_events"])
+        except Exception:
+            continue
+        events = getattr(module, "completion_events", None)
+        if events is not None:
+            break
+    return {
+        "events": _event_block(
+            events,
+            (
+                "purpose",
+                "active",
+                "waiting",
+                "acquire_wait_ms",
+                "claim_ms",
+                "execution_ms",
+                "outcome",
+                "reason",
+            ),
+        ),
+    }
+
+
+def _lifecycle_observer_snapshot() -> dict[str, Any]:
+    try:
+        from app.services.conversation import finalization_worker
+    except Exception:
+        return {
+            "available": False,
+            "active": None,
+            "observed_runs": None,
+            "workers": None,
+            "events": _event_block(None, ()),
+        }
+    workers = list(getattr(finalization_worker, "_workers", {}).values())
+    observer_events: list[Any] = []
+    event_capacity = 0
+    possibly_truncated = False
+    for worker in workers:
+        events = getattr(worker, "observer_events", None)
+        if events is None:
+            return {
+                "available": True,
+                "active": sum(_gauge(worker, "_observer_count", 0) for worker in workers),
+                "observed_runs": sum(
+                    len(getattr(worker, "observations", {})) for worker in workers
+                ),
+                "workers": len(workers),
+                "events": _event_block(None, ()),
+            }
+        observer_events.extend(list(events))
+        capacity = getattr(events, "maxlen", None)
+        if isinstance(capacity, int):
+            event_capacity += capacity
+            possibly_truncated = possibly_truncated or len(events) >= capacity
+    items = [
+        _plain_event(
+            event,
+            ("purpose", "active", "waiting", "wait_ms", "outcome", "reason"),
+        )
+        for event in observer_events[-512:]
+    ]
+    return {
+        "available": True,
+        "active": sum(_gauge(worker, "_observer_count", 0) for worker in workers),
+        "observed_runs": sum(len(getattr(worker, "observations", {})) for worker in workers),
+        "workers": len(workers),
+        "events": {
+            "available": True,
+            "retained": len(observer_events),
+            "capacity": event_capacity or None,
+            "possibly_truncated": possibly_truncated or len(observer_events) > 512,
+            "items": items,
+        },
+    }
+
+
 def add_capacity_routes(app: FastAPI, *, allow_testclient: bool = False) -> FastAPI:
     app.state.capacity_allow_testclient = allow_testclient
 
@@ -272,21 +458,84 @@ def add_capacity_routes(app: FastAPI, *, allow_testclient: bool = False) -> Fast
             from app.services.common.capacity import get_budgets
             from app.services.common.provider_capacity import get_provider_budget
 
-            provider = get_provider_budget(get_settings()).concurrent
+            settings = get_settings()
+            provider = get_provider_budget(settings).concurrent
             stream = getattr(request.app.state, "chat_stream_capacity", None)
             return {
                 **client.snapshot(),
-                "provider": {"active": provider.active, "waiting": provider.waiting},
+                "capacity_health_schema": 1,
+                "provider": {
+                    "active": provider.active,
+                    "waiting": provider.waiting,
+                    "events": _event_block(
+                        getattr(provider, "events", None),
+                        (
+                            "lane",
+                            "purpose",
+                            "active",
+                            "waiting",
+                            "wait_ms",
+                            "outcome",
+                            "reason",
+                        ),
+                    ),
+                },
                 "stream_capacity": (
-                    {"active": stream.active, "limit": stream._limit}
+                    {
+                        "active": stream.active,
+                        "active_streams": _gauge(stream, "active_streams", stream.active),
+                        "request_owners": _gauge(
+                            stream, "request_owners", getattr(stream, "_request_owners", 0)
+                        ),
+                        "binding_waiters": _gauge(
+                            stream, "binding_waiters", getattr(stream, "_binding_waiters", 0)
+                        ),
+                        "limit": _gauge(stream, "limit", getattr(stream, "_limit", None)),
+                        "binding_wait_limit": _gauge(
+                            stream,
+                            "binding_wait_limit",
+                            getattr(stream, "_binding_wait_limit", None),
+                        ),
+                        "events": _event_block(
+                            getattr(stream, "events", None),
+                            (
+                                "phase",
+                                "request_owners",
+                                "binding_waiters",
+                                "active_streams",
+                                "duration_ms",
+                                "outcome",
+                                "reason",
+                            ),
+                        ),
+                    }
                     if stream is not None
                     else None
                 ),
-                "unfinished_limit_per_pair": get_settings().chat_stream_max_unfinished_per_pair,
+                "unfinished_limit_per_pair": settings.chat_stream_max_unfinished_per_pair,
                 "rest_lanes": {
-                    name: {"active": lane.active, "waiting": lane.waiting, "limit": lane.limit}
+                    name: {
+                        "active": lane.active,
+                        "waiting": lane.waiting,
+                        "limit": lane.limit,
+                        "events": _event_block(
+                            getattr(lane, "events", None),
+                            (
+                                "lane",
+                                "purpose",
+                                "active",
+                                "waiting",
+                                "wait_ms",
+                                "outcome",
+                                "reason",
+                            ),
+                        ),
+                    }
                     for name, lane in get_budgets().lanes.items()
                 },
+                "lifecycle_execution": _lifecycle_execution_snapshot(settings),
+                "lifecycle_completion": _lifecycle_completion_snapshot(),
+                "lifecycle_observers": _lifecycle_observer_snapshot(),
             }
         return {"model": getattr(client, "model", None), "calls": None, "capacity_admissions": None}
 

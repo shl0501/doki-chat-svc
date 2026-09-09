@@ -38,7 +38,10 @@ from relationship_quest_chat.application.safety import (
 )
 from relationship_quest_chat.domain.content.aggregates import GenerationModelConfigSelection
 from relationship_quest_chat.domain.turn_output import TtsDispatchMode, TurnOutputEvent
-from relationship_quest_chat.ports.chapter_run_repository import ChapterRunRepository
+from relationship_quest_chat.ports.chapter_run_repository import (
+    ChapterRunRepository,
+    GenerationReference,
+)
 from relationship_quest_chat.ports.content_repository import ContentRepository
 from relationship_quest_chat.ports.turn_output import TtsClient
 
@@ -287,6 +290,19 @@ class RunStore:
     ) -> dict[str, Any]:
         return self._query.generation_result(
             run_id, client_message_id, user_id=user_id
+        )
+
+    def canonical_generation_results(
+        self,
+        references: tuple[GenerationReference, ...],
+        *,
+        user_id: str,
+        deadline_monotonic: float,
+    ):
+        return self._query.canonical_generation_results(
+            references,
+            user_id=user_id,
+            deadline_monotonic=deadline_monotonic,
         )
 
     def abandon(

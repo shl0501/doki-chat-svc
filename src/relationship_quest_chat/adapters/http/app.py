@@ -19,24 +19,32 @@ from __future__ import annotations
 
 import asyncio
 import hmac
+import json
 import logging
 import os
 import time
 import uuid
 from contextlib import asynccontextmanager
-from typing import Any
+from typing import Annotated, Any
+from uuid import UUID
 
 import sqlalchemy as sa
 from fastapi import FastAPI, Header, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from fastapi.responses import JSONResponse, Response, StreamingResponse
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from relationship_quest_chat.adapters.content.aggregate_repository import (
     PostgresContentRepository,
 )
 from relationship_quest_chat.adapters.draft_stream.postgres import PostgresDraftEventListener
-from relationship_quest_chat.adapters.http.bounded_calls import BoundedCallRunner
+from relationship_quest_chat.adapters.http.bounded_calls import (
+    BoundedCallCapacityExceeded,
+    BoundedCallRunner,
+)
+from relationship_quest_chat.adapters.http.canonical_generation_read import (
+    canonical_generation_batch_response,
+)
 from relationship_quest_chat.adapters.http.draft_stream import (
     DraftStreamUnavailable,
     DraftSubscriberHub,
@@ -63,6 +71,13 @@ from relationship_quest_chat.adapters.http.service import (
 from relationship_quest_chat.adapters.llm.role_clients import EnvRoleClientFactory
 from relationship_quest_chat.adapters.outbound.tts import tts_client_for
 from relationship_quest_chat.adapters.storage.postgres.engine import build_postgres_engine
+from relationship_quest_chat.adapters.storage.postgres.lifecycle import (
+    LifecycleAck,
+    LifecycleAdmissionDisabled,
+    LifecycleCommand,
+    LifecycleCommandKind,
+    PostgresLifecycleCommandStore,
+)
 from relationship_quest_chat.adapters.storage.postgres.repository import (
     PostgresChapterRunRepository,
 )
@@ -115,14 +130,26 @@ def _cors_origins() -> list[str]:
 
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
-    if RuntimeSettings.from_env().generation_execution_mode is GenerationExecutionMode.WORKER:
-        await _draft_stream_hub.start()
+    global _lifecycle_calls
+    if isinstance(_lifecycle_calls, BoundedCallRunner) and _lifecycle_calls.closed:
+        _lifecycle_calls = _new_lifecycle_runner()
+    lifecycle_task = _start_lifecycle_drain()
     try:
+        if RuntimeSettings.from_env().generation_execution_mode is GenerationExecutionMode.WORKER:
+            await _draft_stream_hub.start()
         yield
     finally:
+        if lifecycle_task is not None:
+            lifecycle_task.cancel()
+            try:
+                await lifecycle_task
+            except asyncio.CancelledError:
+                pass
         await _inline_capacity.close()
         await _inline_generation.aclose()
         await _inline_calls.close()
+        await _canonical_read_calls.close()
+        await _lifecycle_calls.close()
         await _draft_stream_hub.stop()
 
 
@@ -271,6 +298,54 @@ _inline_capacity = InlineGenerationCapacity(
     wait_timeout=_inline_settings.inline_generation_wait_timeout_seconds,
 )
 _inline_calls = BoundedCallRunner(_inline_settings.inline_db_max_concurrency)
+_canonical_read_calls = BoundedCallRunner(
+    _inline_settings.canonical_read_max_concurrency,
+    max_waiters=_inline_settings.canonical_read_max_waiters,
+    wait_timeout=_inline_settings.canonical_read_wait_timeout_seconds,
+    thread_name_prefix="rqc-canonical-read",
+)
+def _new_lifecycle_runner() -> BoundedCallRunner:
+    return BoundedCallRunner(
+        2,
+        max_waiters=8,
+        wait_timeout=0.25,
+        thread_name_prefix="rqc-lifecycle",
+    )
+
+
+_lifecycle_calls = _new_lifecycle_runner()
+
+
+def _build_lifecycle_store() -> PostgresLifecycleCommandStore | None:
+    engine = _database_engine()
+    repository = getattr(_store, "_repository", None)
+    if engine is None or not isinstance(repository, PostgresChapterRunRepository):
+        return None
+    return PostgresLifecycleCommandStore(engine, repository=repository, runtime=_store._runtime)
+
+
+_lifecycle_store = _build_lifecycle_store()
+
+
+async def _lifecycle_drain_loop() -> None:
+    while True:
+        try:
+            if _lifecycle_store is not None:
+                await _lifecycle_calls.run(_lifecycle_store.run_ready, limit=1)
+            await asyncio.sleep(_inline_settings.worker_poll_seconds)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            LOGGER.exception("lifecycle drain iteration failed")
+            await asyncio.sleep(_inline_settings.worker_poll_seconds)
+
+
+def _start_lifecycle_drain() -> asyncio.Task[None] | None:
+    if _lifecycle_store is None:
+        return None
+    return asyncio.create_task(_lifecycle_drain_loop())
+
+
 _inline_text = PipelineTextGenerator(
     _store._repository,
     _store._pipeline_factory,
@@ -303,9 +378,7 @@ class CreateRunBody(BaseModel):
     )
     #: 이 run 의 음성 채널이 쓸 voice-svc 의 영구 Voice UUID.
     voice_id: str | None = Field(default=None, alias="voiceId", max_length=128)
-    user_display_name: str | None = Field(
-        default=None, alias="userDisplayName", max_length=64
-    )
+    user_display_name: str | None = Field(default=None, alias="userDisplayName", max_length=64)
     #: 통화가 pin하는 배경 키. 게이트 없는 챕터에서만 받는다.
     background: str | None = Field(default=None, max_length=64)
 
@@ -481,10 +554,138 @@ class OpenChapterSessionBody(BaseModel):
     background: str | None = Field(default=None, max_length=64)
 
 
+class StrictLifecycleBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class LifecycleCommandBody(StrictLifecycleBody):
+    operationId: str = Field(min_length=1, max_length=128)
+    clientActionId: str = Field(min_length=1, max_length=128)
+    commandKind: LifecycleCommandKind
+    characterUid: CanonicalUUID
+    chapterUid: CanonicalUUID
+
+
+class LifecycleClaimBody(StrictLifecycleBody):
+    limit: Annotated[int, Field(strict=True, ge=1, le=20)]
+
+
+class LifecycleAckBody(StrictLifecycleBody):
+    operationId: str = Field(min_length=1, max_length=128)
+    claimToken: UUID
+    resultVersion: Annotated[int, Field(strict=True, ge=1, le=1)]
+    resultDigest: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class LifecycleAckBatchBody(StrictLifecycleBody):
+    acks: list[LifecycleAckBody] = Field(max_length=20)
+
+
+LIFECYCLE_MAX_REQUEST_BYTES = 64 * 1024
+LIFECYCLE_REQUEST_READ_TIMEOUT_SECONDS = 1.0
+LIFECYCLE_EXECUTION_TIMEOUT_SECONDS = 2.5
+
+
+async def _bounded_lifecycle_body(request: Request) -> bytes:
+    content_length = request.headers.get("content-length")
+    if content_length is not None:
+        try:
+            declared = int(content_length)
+        except ValueError:
+            raise http_exception(
+                422, "LIFECYCLE_REQUEST_INVALID", "Content-Length must be a non-negative integer"
+            ) from None
+        if declared < 0:
+            raise http_exception(
+                422, "LIFECYCLE_REQUEST_INVALID", "Content-Length must be a non-negative integer"
+            )
+        if declared > LIFECYCLE_MAX_REQUEST_BYTES:
+            raise http_exception(
+                413, "LIFECYCLE_REQUEST_TOO_LARGE", "lifecycle request exceeds 64 KiB"
+            )
+    body = bytearray()
+    try:
+        async with asyncio.timeout(LIFECYCLE_REQUEST_READ_TIMEOUT_SECONDS):
+            async for chunk in request.stream():
+                if len(body) + len(chunk) > LIFECYCLE_MAX_REQUEST_BYTES:
+                    raise http_exception(
+                        413,
+                        "LIFECYCLE_REQUEST_TOO_LARGE",
+                        "lifecycle request exceeds 64 KiB",
+                    )
+                body.extend(chunk)
+    except TimeoutError:
+        raise http_exception(
+            408, "LIFECYCLE_REQUEST_TIMEOUT", "lifecycle request body timed out", retryable=True
+        ) from None
+    return bytes(body)
+
+
+async def _parse_lifecycle_body(request: Request, body_type: type[StrictLifecycleBody]):
+    raw = await _bounded_lifecycle_body(request)
+    try:
+        value = json.loads(raw)
+        return body_type.model_validate(value)
+    except (UnicodeDecodeError, json.JSONDecodeError, ValidationError, TypeError, ValueError):
+        raise http_exception(
+            422, "LIFECYCLE_REQUEST_INVALID", "lifecycle request is invalid"
+        ) from None
+
+
+async def _run_lifecycle_call(operation, *args, **kwargs):
+    try:
+        async with asyncio.timeout(LIFECYCLE_EXECUTION_TIMEOUT_SECONDS):
+            return await _lifecycle_calls.run(operation, *args, **kwargs)
+    except BoundedCallCapacityExceeded:
+        error = http_exception(
+            503,
+            "LIFECYCLE_CAPACITY_EXCEEDED",
+            "lifecycle execution capacity is exhausted",
+            retryable=True,
+        )
+        error.headers = {"Retry-After": "1"}
+        raise error from None
+    except TimeoutError:
+        error = http_exception(
+            503,
+            "LIFECYCLE_EXECUTION_TIMEOUT",
+            "lifecycle execution timed out",
+            retryable=True,
+        )
+        error.headers = {"Retry-After": "1"}
+        raise error from None
+
+
 def _error(
     status_code: int, code: str, message: str, *, request_id: str | None = None
 ) -> JSONResponse:
     return error_response(status_code, code, message, request_id=request_id)
+
+
+def _is_lifecycle_user_path(path: str) -> bool:
+    return path.startswith("/v1/runs/") and path.endswith(
+        ("/lifecycle", "/lifecycle-status")
+    )
+
+
+def _requires_lifecycle_internal_auth(path: str) -> bool:
+    return path in {
+        "/internal/lifecycle-completions:claim",
+        "/internal/lifecycle-completions:ack",
+    } or _is_lifecycle_user_path(path)
+
+
+def _validate_internal_token(request: Request, request_id: str) -> JSONResponse | None:
+    expected = os.getenv("RQC_INTERNAL_AUTH_TOKEN")
+    supplied = request.headers.get("X-RQC-Internal-Token")
+    if not expected or not supplied or not hmac.compare_digest(supplied, expected):
+        return _error(
+            401,
+            "INTERNAL_AUTHENTICATION_REQUIRED",
+            "valid internal authentication is required",
+            request_id=request_id,
+        )
+    return None
 
 
 @app.middleware("http")
@@ -506,16 +707,21 @@ async def _platform_identity_and_request_id(request: Request, call_next):
         return response
     request.state.request_id = request_id
     response = None
-    if request.url.path == "/internal/operations":
-        expected = os.getenv("RQC_INTERNAL_AUTH_TOKEN")
-        supplied = request.headers.get("X-RQC-Internal-Token")
-        if not expected or not supplied or not hmac.compare_digest(supplied, expected):
-            response = _error(
-                401,
-                "INTERNAL_AUTHENTICATION_REQUIRED",
-                "valid internal authentication is required",
-                request_id=request_id,
-            )
+    if request.url.path == "/internal/operations" or _requires_lifecycle_internal_auth(
+        request.url.path
+    ):
+        response = _validate_internal_token(request, request_id)
+        if response is None and _is_lifecycle_user_path(request.url.path):
+            user_id = request.headers.get("X-User-Id", "").strip()
+            if not 1 <= len(user_id) <= 128:
+                response = _error(
+                    401,
+                    "AUTHENTICATION_REQUIRED",
+                    "authenticated user identity is required",
+                    request_id=request_id,
+                )
+            else:
+                request.state.user_id = user_id
     elif not request.url.path.startswith("/internal/content/") and request.url.path not in {
         "/live",
         "/ready",
@@ -710,6 +916,14 @@ def internal_operations() -> dict[str, object]:
         "contentReleaseId": snapshot.content_release_id,
         "generation": _serialize_queue_snapshot(snapshot.generation),
         "assessment": _serialize_queue_snapshot(snapshot.assessment),
+        "lifecycle": {
+            "waiting": snapshot.lifecycle.waiting,
+            "unacked": snapshot.lifecycle.unacked,
+            "failed": snapshot.lifecycle.failed,
+            "oldestWaitingSeconds": snapshot.lifecycle.oldest_waiting_seconds,
+            "oldestUnackedSeconds": snapshot.lifecycle.oldest_unacked_seconds,
+            "oldestFailedSeconds": snapshot.lifecycle.oldest_failed_seconds,
+        },
         "assessmentBacklogDepth": snapshot.assessment_backlog_depth,
         "assessmentAdmission": {
             "mode": snapshot.assessment_admission_mode,
@@ -1104,6 +1318,165 @@ def generation_result(
         client_message_id,
         user_id=_resolve_user(x_user_id),
     )
+
+
+@app.post(
+    "/v1/generation-results:batchGet",
+    tags=["Dialogue"],
+    summary="정확한 완료 생성 결과 일괄 조회",
+    description="요청한 READY attempt와 output_ready terminal을 순서대로 일괄 조회한다.",
+)
+async def canonical_generation_batch_get(
+    request: Request,
+    x_user_id: str | None = Header(default=None),
+) -> Response:
+    return await canonical_generation_batch_response(
+        request,
+        store=_store,
+        runner=_canonical_read_calls,
+        user_id=_resolve_user(x_user_id),
+    )
+
+
+@app.post(
+    "/v1/runs/{run_id}/lifecycle",
+    status_code=202,
+    tags=["Dialogue"],
+    summary="내부 durable lifecycle 명령 접수",
+)
+async def lifecycle_command(
+    run_id: str,
+    request: Request,
+) -> dict[str, Any]:
+    body = await _parse_lifecycle_body(request, LifecycleCommandBody)
+    settings = RuntimeSettings.from_env()
+    if _lifecycle_store is None:
+        raise http_exception(
+            503,
+            "LIFECYCLE_COMMANDS_UNAVAILABLE",
+            "durable lifecycle commands require PostgreSQL",
+            retryable=True,
+        )
+    user_id = getattr(request.state, "user_id", "")
+    command = LifecycleCommand(
+        operation_id=body.operationId,
+        run_id=run_id,
+        user_id=user_id,
+        character_uid=body.characterUid,
+        chapter_uid=body.chapterUid,
+        command_kind=body.commandKind,
+        client_action_id=body.clientActionId,
+    )
+    try:
+        status = await _run_lifecycle_call(
+            _lifecycle_store.accept,
+            command,
+            allow_new=settings.lifecycle_commands_enabled,
+        )
+    except LifecycleAdmissionDisabled:
+        raise http_exception(
+            503, "LIFECYCLE_COMMANDS_DISABLED", "lifecycle commands are disabled", retryable=True
+        ) from None
+    return {
+        "operationId": status.operation_id,
+        "runId": status.run_id,
+        "commandKind": status.command_kind.value,
+        "state": status.state.value,
+    }
+
+
+@app.get(
+    "/v1/runs/{run_id}/lifecycle-status",
+    tags=["Dialogue"],
+    summary="내부 lifecycle run 상태 조회",
+)
+async def lifecycle_status(run_id: str, request: Request) -> dict[str, Any]:
+    if _lifecycle_store is None:
+        raise http_exception(
+            503,
+            "LIFECYCLE_COMMANDS_UNAVAILABLE",
+            "durable lifecycle status requires PostgreSQL",
+            retryable=True,
+        )
+    status = await _run_lifecycle_call(
+        _lifecycle_store.status,
+        run_id,
+        user_id=getattr(request.state, "user_id", ""),
+    )
+    return {
+        "runId": status.run_id,
+        "characterUid": str(status.character_uid),
+        "chapterUid": str(status.chapter_uid),
+        "status": status.status.value,
+        "turnLimit": status.turn_limit,
+        "usedTurns": status.used_turns,
+        "remainingTurns": status.remaining_turns,
+    }
+
+
+@app.post(
+    "/internal/lifecycle-completions:claim",
+    tags=["Dialogue"],
+    summary="내부 durable lifecycle completion claim",
+)
+async def lifecycle_completion_claim(request: Request) -> dict[str, Any]:
+    body = await _parse_lifecycle_body(request, LifecycleClaimBody)
+    if _lifecycle_store is None:
+        raise http_exception(
+            503,
+            "LIFECYCLE_COMMANDS_UNAVAILABLE",
+            "durable lifecycle commands require PostgreSQL",
+            retryable=True,
+        )
+    completions = await _run_lifecycle_call(
+        _lifecycle_store.claim_completions, limit=body.limit
+    )
+    return {
+        "completions": [
+            {
+                "operationId": completion.operation_id,
+                "claimToken": completion.claim_token,
+                "resultVersion": completion.result_version,
+                "resultDigest": completion.result_digest,
+                "userId": completion.user_id,
+                "runId": completion.run_id,
+                "characterUid": str(completion.character_uid),
+                "chapterUid": str(completion.chapter_uid),
+                "commandKind": completion.command_kind.value,
+                "result": completion.result,
+            }
+            for completion in completions
+        ]
+    }
+
+
+@app.post(
+    "/internal/lifecycle-completions:ack",
+    tags=["Dialogue"],
+    summary="내부 durable lifecycle completion ack",
+)
+async def lifecycle_completion_ack(request: Request) -> dict[str, Any]:
+    body = await _parse_lifecycle_body(request, LifecycleAckBatchBody)
+    if _lifecycle_store is None:
+        raise http_exception(
+            503,
+            "LIFECYCLE_COMMANDS_UNAVAILABLE",
+            "durable lifecycle commands require PostgreSQL",
+            retryable=True,
+        )
+    acked = await _run_lifecycle_call(
+        _lifecycle_store.ack_completions,
+        [
+            LifecycleAck(
+                operation_id=ack.operationId,
+                claim_token=str(ack.claimToken),
+                result_version=ack.resultVersion,
+                result_digest=ack.resultDigest,
+            )
+            for ack in body.acks
+        ],
+    )
+    return {"acked": list(acked)}
 
 
 @app.post(

@@ -7,16 +7,289 @@ latency samples. No attempt number or heap/provider ownership is inferred.
 from __future__ import annotations
 
 import math
+from collections import Counter
 
 from scripts.capacity.measure import distribution
 from scripts.capacity.telemetry import MONOTONIC_FIELD
+
+_LIFECYCLE_PURPOSES = {"session", "end", "check"}
+_CAPACITY_OUTCOMES = {"completed", "rejected", "cancelled", "error"}
+_STREAM_PHASES = {"preparation", "binding", "stream"}
+_STREAM_OUTCOMES = {"promoted", "released", "rejected"}
+_REQUIRED_API_CAPACITY_SOURCES = {
+    "stream_capacity",
+    "rest_lanes.finalization",
+    "lifecycle_execution.budget",
+    "lifecycle_completion",
+    "lifecycle_observers",
+}
 
 
 def _number(value):
     return type(value) in (int, float) and math.isfinite(value) and value >= 0
 
 
-def assess_operations(telemetry, roles, profile, *, assessment_keys, require_provider_activity):
+def _integer(value):
+    return type(value) is int and value >= 0
+
+
+def _require_gauges(errors, source, payload, fields):
+    if not isinstance(payload, dict):
+        errors.append({"code": "API_LIFECYCLE_SOURCE_MISSING", "source": source})
+        return False
+    ok = True
+    for field in fields:
+        if not _integer(payload.get(field)):
+            errors.append(
+                {"code": "API_LIFECYCLE_GAUGE_INVALID", "source": source, "field": field}
+            )
+            ok = False
+    return ok
+
+
+def _event_items(errors, source, payload, *, field="events"):
+    block = payload.get(field) if isinstance(payload, dict) else None
+    if (
+        not isinstance(block, dict)
+        or block.get("available") is not True
+        or not isinstance(block.get("items"), list)
+        or not _integer(block.get("retained"))
+        or block["retained"] < len(block["items"])
+    ):
+        errors.append({"code": "API_LIFECYCLE_EVENTS_MISSING", "source": source})
+        return []
+    capacity = block.get("capacity")
+    if capacity is not None and (type(capacity) is not int or capacity < 1):
+        errors.append({"code": "API_LIFECYCLE_EVENTS_MISSING", "source": source})
+        return []
+    if block.get("possibly_truncated") is True:
+        errors.append({"code": "API_LIFECYCLE_EVENTS_TRUNCATED", "source": source})
+    elif block.get("possibly_truncated") is not False:
+        errors.append({"code": "API_LIFECYCLE_EVENTS_MISSING", "source": source})
+    return block["items"]
+
+
+def _purpose(event, *, required):
+    value = event.get("purpose")
+    if value is None and not required:
+        return None
+    if value in _LIFECYCLE_PURPOSES:
+        return value
+    return False
+
+
+def _event_key(purpose, outcome):
+    return f"{purpose or 'none'}.{outcome}"
+
+
+def _validate_capacity_event(errors, source, event, *, purpose_required):
+    if not isinstance(event, dict):
+        errors.append({"code": "API_LIFECYCLE_EVENT_INVALID", "source": source})
+        return None
+    purpose = _purpose(event, required=purpose_required)
+    if (
+        purpose is False
+        or event.get("outcome") not in _CAPACITY_OUTCOMES
+        or not _integer(event.get("active"))
+        or not _integer(event.get("waiting"))
+        or not _number(event.get("wait_ms"))
+    ):
+        errors.append({"code": "API_LIFECYCLE_EVENT_INVALID", "source": source})
+        return None
+    return _event_key(purpose, event["outcome"])
+
+
+def _validate_execution_event(errors, source, event):
+    if not isinstance(event, dict):
+        errors.append({"code": "API_LIFECYCLE_EVENT_INVALID", "source": source})
+        return None
+    purpose = _purpose(event, required=True)
+    if (
+        purpose is False
+        or event.get("outcome") not in _CAPACITY_OUTCOMES
+        or not _integer(event.get("active"))
+        or not _integer(event.get("waiting"))
+        or not _number(event.get("due_age_ms"))
+        or not _number(event.get("claim_wait_ms"))
+        or not _number(event.get("execution_ms"))
+    ):
+        errors.append({"code": "API_LIFECYCLE_EVENT_INVALID", "source": source})
+        return None
+    return _event_key(purpose, event["outcome"])
+
+
+def _validate_completion_event(errors, source, event):
+    if not isinstance(event, dict):
+        errors.append({"code": "API_LIFECYCLE_EVENT_INVALID", "source": source})
+        return None
+    purpose = _purpose(event, required=True)
+    if (
+        purpose is False
+        or event.get("outcome") not in _CAPACITY_OUTCOMES
+        or not _integer(event.get("active"))
+        or not _integer(event.get("waiting"))
+        or not _number(event.get("acquire_wait_ms"))
+        or not _number(event.get("claim_ms"))
+        or not _number(event.get("execution_ms"))
+    ):
+        errors.append({"code": "API_LIFECYCLE_EVENT_INVALID", "source": source})
+        return None
+    return _event_key(purpose, event["outcome"])
+
+
+def _validate_observer_event(errors, source, event):
+    return _validate_capacity_event(errors, source, event, purpose_required=True)
+
+
+def _validate_stream_event(errors, source, event):
+    if not isinstance(event, dict):
+        errors.append({"code": "API_LIFECYCLE_EVENT_INVALID", "source": source})
+        return None
+    if (
+        event.get("phase") not in _STREAM_PHASES
+        or event.get("outcome") not in _STREAM_OUTCOMES
+        or not _integer(event.get("request_owners"))
+        or not _integer(event.get("binding_waiters"))
+        or not _integer(event.get("active_streams"))
+        or not _number(event.get("duration_ms"))
+    ):
+        errors.append({"code": "API_LIFECYCLE_EVENT_INVALID", "source": source})
+        return None
+    return f"{event['phase']}.{event['outcome']}"
+
+
+def _validate_streamed_api_capacity_event(errors, event):
+    if not isinstance(event, dict) or event.get("event") != "api.capacity.event":
+        return None
+    source = event.get("source")
+    if not isinstance(source, str):
+        errors.append({"code": "API_LIFECYCLE_EVENT_INVALID", "source": "unknown"})
+        return None
+    if source == "stream_capacity":
+        key = _validate_stream_event(errors, source, event)
+    elif source == "lifecycle_completion":
+        key = _validate_completion_event(errors, source, event)
+    elif source in {"lifecycle_execution", "lifecycle_execution.budget", "lifecycle_observers"}:
+        if source == "lifecycle_execution":
+            key = _validate_execution_event(errors, source, event)
+        elif source == "lifecycle_execution.budget":
+            key = _validate_capacity_event(errors, source, event, purpose_required=True)
+        else:
+            key = _validate_observer_event(errors, source, event)
+    elif source.startswith("rest_lanes."):
+        key = _validate_capacity_event(
+            errors,
+            source,
+            event,
+            purpose_required=source == "rest_lanes.finalization",
+        )
+    else:
+        return None
+    if key is None:
+        return source, None
+    return source, key
+
+
+def _assess_api_lifecycle_capacity(api_health, api_evidence):
+    errors = []
+    counts: dict[str, Counter] = {}
+    if api_health is None:
+        return {
+            "applicable": False,
+            "ok": True,
+            "errors": [],
+            "event_counts": {},
+            "terminal_zero_gauges": None,
+        }
+    if not isinstance(api_health, dict):
+        return {
+            "applicable": True,
+            "ok": False,
+            "errors": [{"code": "API_LIFECYCLE_SOURCE_MISSING", "source": "api_health"}],
+            "event_counts": {},
+            "terminal_zero_gauges": False,
+        }
+
+    if (
+        not isinstance(api_evidence, dict)
+        or api_evidence.get("ok") is not True
+        or api_evidence.get("errors") != []
+        or not isinstance(api_evidence.get("events"), list)
+    ):
+        errors.append({"code": "API_LIFECYCLE_TELEMETRY_INCOMPLETE", "role": "api"})
+        api_events = []
+    else:
+        api_events = api_evidence["events"]
+
+    gauges = []
+    terminal_gauge_fields = {
+        "provider": ("active", "waiting"),
+        "stream_capacity": ("active", "active_streams", "request_owners", "binding_waiters"),
+        "lifecycle_execution": ("active", "waiting"),
+        "lifecycle_observers": ("active", "observed_runs"),
+    }
+    for source, fields in {
+        "provider": ("active", "waiting"),
+        "stream_capacity": (
+            "active",
+            "active_streams",
+            "request_owners",
+            "binding_waiters",
+            "limit",
+        ),
+        "lifecycle_execution": ("active", "waiting", "limit"),
+        "lifecycle_observers": ("active", "observed_runs", "workers"),
+    }.items():
+        payload = api_health.get(source)
+        if _require_gauges(errors, source, payload, fields):
+            gauges.extend(payload[field] for field in terminal_gauge_fields[source])
+
+    rest_lanes = api_health.get("rest_lanes")
+    if not isinstance(rest_lanes, dict) or not rest_lanes:
+        errors.append({"code": "API_LIFECYCLE_SOURCE_MISSING", "source": "rest_lanes"})
+    else:
+        for name, lane in rest_lanes.items():
+            source = f"rest_lanes.{name}"
+            if not isinstance(name, str) or not name:
+                errors.append({"code": "API_LIFECYCLE_SOURCE_MISSING", "source": "rest_lanes"})
+                continue
+            if _require_gauges(errors, source, lane, ("active", "waiting", "limit")):
+                gauges.extend([lane["active"], lane["waiting"]])
+
+    observed_sources = set()
+    for event in api_events:
+        parsed = _validate_streamed_api_capacity_event(errors, event)
+        if parsed is None:
+            continue
+        source, key = parsed
+        observed_sources.add(source)
+        if key is not None:
+            counts.setdefault(source, Counter())[key] += 1
+    for source in sorted(_REQUIRED_API_CAPACITY_SOURCES - observed_sources):
+        errors.append({"code": "API_LIFECYCLE_TELEMETRY_SOURCE_MISSING", "source": source})
+
+    return {
+        "applicable": True,
+        "ok": not errors,
+        "errors": errors,
+        "event_counts": {source: dict(counter) for source, counter in sorted(counts.items())},
+        "terminal_zero_gauges": bool(gauges) and all(value == 0 for value in gauges),
+        "policy": (
+            "API health supplies terminal gauges; checked TelemetrySink rows supply full "
+            "workload event counts so bounded product rings are diagnostic only"
+        ),
+    }
+
+
+def assess_operations(
+    telemetry,
+    roles,
+    profile,
+    *,
+    assessment_keys,
+    require_provider_activity,
+    api_health=None,
+):
     errors, peaks, starts, queue, observed = [], {}, {}, [], set()
     expected = set()
     if not isinstance(assessment_keys, list):
@@ -102,6 +375,9 @@ def assess_operations(telemetry, roles, profile, *, assessment_keys, require_pro
         errors.append({"code": "ASSESSMENT_QUEUE_IDENTITY_UNEXPECTED", "count": len(unexpected)})
     queue_report = distribution(queue)
     applicable = bool(expected or observed)
+    api_lifecycle = _assess_api_lifecycle_capacity(api_health, telemetry.get("api"))
+    if api_lifecycle["applicable"] and not api_lifecycle["ok"]:
+        errors.extend(api_lifecycle["errors"])
     return {
         "ok": not errors,
         "errors": errors,
@@ -135,6 +411,7 @@ def assess_operations(telemetry, roles, profile, *, assessment_keys, require_pro
         "assessment_expected_jobs": len(expected),
         "assessment_observed_jobs": len(observed),
         "assessment_missing_jobs": [{"run_id": r, "turn_no": t} for r, t in missing],
+        "api_lifecycle_capacity": api_lifecycle,
         "assessment_queue_passed": not errors
         and (not applicable or bool(queue) and queue_report["p95_ms"] <= 2000),
     }

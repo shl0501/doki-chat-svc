@@ -22,6 +22,7 @@ final_proposal·settlement)는 통째로 갱신한다. PG adapter의 INSERT/UPDA
 
 from __future__ import annotations
 
+import json
 import math
 import time
 from collections.abc import Callable, Mapping
@@ -40,6 +41,10 @@ from relationship_quest_chat.adapters.storage.chapter_serde import (
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
 from relationship_quest_chat.domain.chapter.snapshot import ChapterSnapshot
 from relationship_quest_chat.domain.content.aggregates import RunContentBundle
+from relationship_quest_chat.domain.generation_result_read import (
+    MAX_CANONICAL_RESULT_BYTES,
+    generation_result_body,
+)
 from relationship_quest_chat.domain.turn_output import (
     GenerationAttemptDisposition,
     GenerationAttemptStart,
@@ -66,11 +71,17 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     AssessmentRecoveryOutcome,
     AssessmentRecoveryRejected,
     AssessmentRecoveryRequest,
+    CanonicalGenerationResult,
+    CanonicalReadDeadlineExceeded,
+    CanonicalResultsConflict,
+    CanonicalResultsTooLarge,
+    CanonicalResultsUnavailable,
     ChapterRepositoryError,
     ConcurrentRunUpdate,
     ConflictingAssessment,
     GenerationAdmissionReceipt,
     GenerationInProgress,
+    GenerationReference,
     IdempotencyKeyReused,
     NewRun,
     OpeningWindowClosed,
@@ -83,6 +94,7 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     TurnSuperseded,
     UnknownRun,
     require_recoverable_run,
+    validate_canonical_generation_request,
     validate_generation_target,
     validate_lease_seconds,
     validate_run_content_bundle,
@@ -748,6 +760,65 @@ class InMemoryChapterRunRepository:
             if terminal is not None and terminal.payload.get("attempt") != job.attempts:
                 terminal = None
             return GenerationResultSnapshot(self._generation_job(job), terminal)
+
+    def canonical_generation_results(
+        self,
+        references: tuple[GenerationReference, ...],
+        *,
+        user_id: str,
+        deadline_monotonic: float,
+    ) -> tuple[CanonicalGenerationResult, ...]:
+        validate_canonical_generation_request(
+            references,
+            user_id=user_id,
+            deadline_monotonic=deadline_monotonic,
+        )
+        with self._lock:
+            if time.monotonic() >= deadline_monotonic:
+                raise CanonicalReadDeadlineExceeded("canonical read deadline expired")
+            snapshots: list[tuple[GenerationReference, GenerationResultSnapshot]] = []
+            unavailable = False
+            conflict = False
+            for reference in references:
+                run = self._runs.get(reference.run_id)
+                job_id = self._generation_by_client_message.get(
+                    (reference.run_id, reference.client_message_id)
+                )
+                if run is None or run.user_id != user_id or job_id is None:
+                    unavailable = True
+                    continue
+                job = self._generation_jobs[job_id]
+                terminal = self._generation_terminal_events.get(job_id)
+                if (
+                    job.job_id != reference.generation_job_id
+                    or job.attempts != reference.attempt
+                    or job.execution_mode is not reference.execution_mode
+                    or job.status is not GenerationStatus.READY
+                    or terminal is None
+                    or terminal.event_id != reference.terminal_event_id
+                    or terminal.event_type != GenerationEventType.OUTPUT_READY.value
+                    or terminal.payload.get("attempt") != reference.attempt
+                ):
+                    conflict = True
+                    continue
+                snapshots.append(
+                    (reference, GenerationResultSnapshot(self._generation_job(job), terminal))
+                )
+            if unavailable:
+                raise CanonicalResultsUnavailable("canonical results are unavailable")
+            if conflict or len(snapshots) != len(references):
+                raise CanonicalResultsConflict("canonical results do not match references")
+
+            results: list[CanonicalGenerationResult] = []
+            for reference, snapshot in snapshots:
+                body = generation_result_body(snapshot)
+                encoded = json.dumps(
+                    body, ensure_ascii=False, separators=(",", ":")
+                ).encode("utf-8")
+                if len(encoded) > MAX_CANONICAL_RESULT_BYTES:
+                    raise CanonicalResultsTooLarge("canonical result exceeds 48 KiB")
+                results.append(CanonicalGenerationResult(reference, body))
+            return tuple(results)
 
     def confirm_generation_admission(self, receipt: GenerationAdmissionReceipt) -> bool:
         with self._lock:

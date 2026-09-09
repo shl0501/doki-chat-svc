@@ -81,6 +81,96 @@ The explicit `assessmentBacklogDepth` count includes every assessment job beyond
 awaiting projection. `ABANDONED` runs are excluded because their cursor intentionally stops;
 their terminal failures remain visible in `assessment.failed`.
 
+## Canonical generation history batch
+
+`POST /v1/generation-results:batchGet` is the read-only internal hydration endpoint for message
+history pages. It uses the same `X-User-Id` and `X-RQC-Internal-Token` trust boundary as the other
+`/v1/*` routes. The body never carries an owner:
+
+```json
+{"references":[{"runId":"run-id","clientMessageId":"message-id","generationJobId":"job-id","attempt":1,"terminalEventId":42,"executionMode":"inline"}]}
+```
+
+The request contains 1–20 unique exact references and is limited to 64 KiB. Identifier strings are
+1–128 characters. `attempt` is a strict positive 32-bit integer, `terminalEventId` is a strict
+positive 64-bit integer, and `executionMode` is `inline` or `worker`. Unknown fields and boolean
+integers are rejected.
+
+A successful response is `{"results":[...]}` in request order. Every result is the existing point
+read body (`runId`, `clientMessageId`, `generationJobId`, `turnNo`, `attempt`, `executionMode`,
+`status`, `userMessage`, and `terminal`) for the exact READY attempt and latest matching
+`output_ready` terminal. The item limit is 48 KiB and the response limit is 1 MiB, measured from
+compact UTF-8 JSON. The service returns no partial prefix and does not start, retry, reconcile, or
+otherwise mutate generation work.
+
+Malformed requests return 422. Missing and foreign references both return 404
+`CANONICAL_RESULTS_UNAVAILABLE`; an existing but inexact reference returns 409
+`CANONICAL_RESULTS_CONFLICT`; byte limits return 413 `CANONICAL_RESULTS_TOO_LARGE`. Admission,
+deadline, and temporary database failures return retryable 503 errors. Error bodies do not include
+stored payloads or owner details. The executor admits two database calls and eight bounded waiters;
+an HTTP cancellation does not release a running database slot until its synchronous future ends.
+
+Deployment defaults are:
+
+```dotenv
+RQC_CANONICAL_READ_MAX_CONCURRENCY=2
+RQC_CANONICAL_READ_MAX_WAITERS=8
+RQC_CANONICAL_READ_WAIT_TIMEOUT_SECONDS=0.25
+```
+
+## Durable lifecycle transport
+
+Platform API는 public call identity, authorization, 명시적 종료 의도와 최종 business effect를
+소유한다. Chat은 이미 접수한 generation/assessment를 cutoff까지 반영하고 run을 결정적으로
+완료한다. Platform은 먼저 자기 DB에 명령을 영속화한 뒤 Chat에 보낸다. Chat의 `202`는 durable
+접수일 뿐 public 완료가 아니다.
+
+`GET /v1/runs/{runId}/lifecycle-status`는 full transcript 대신 정확히
+`runId/characterUid/chapterUid/status/turnLimit/usedTurns/remainingTurns`만 반환한다. Platform이
+평소와 같은 `X-User-Id`와 `X-RQC-Internal-Token`을 보내며, 새 명령 admission flag가 꺼져 있어도
+조회할 수 있다. response는 16 KiB 이하이고 FREE_CHAT의 두 turn-limit 필드는 `null`이다.
+
+`POST /v1/runs/{runId}/lifecycle` body와 `202` response는 다음과 같다. UUID와 run identity는
+Platform의 영속 call intent와 정확히 일치해야 하고 logical retry는 같은 operation ID와 body를
+재사용한다.
+
+```json
+{"operationId":"op_01","clientActionId":"action_01","commandKind":"FINALIZE","characterUid":"c6fca6ba-406f-4ec2-a3dd-9677f7215dfe","chapterUid":"74d2ca6b-83b0-4cc4-94c2-5d61e0962166"}
+```
+
+```json
+{"operationId":"op_01","runId":"run_01","commandKind":"FINALIZE","state":"PENDING"}
+```
+
+`commandKind`는 유한 정산용 `FINALIZE` 또는 정산 없는 close용
+`CLOSE_WITHOUT_SETTLEMENT`다. state는 `PENDING | WAITING_ASSESSMENT | SUCCEEDED | FAILED`이며,
+어느 `202` state도 Platform의 public 완료를 뜻하지 않는다. exact replay는 같은 명령을 돌려주고
+변경 replay/같은 run의 두 번째 명령은 409, foreign/missing run은 동일한 nonleaking 404다.
+
+Platform completion consumer는 member identity 없이 internal token으로
+`POST /internal/lifecycle-completions:claim`에 `{"limit":20}` 이하를 보내고 120초 lease의 compact
+결과를 받는다. 각 결과의 `operationId`, UUID `claimToken`, `resultVersion: 1`, SHA-256
+`resultDigest`, owner/run/character/chapter identity와 typed result를 자기 intent와 대조한다.
+result는 `SETTLED | CLOSED`와 `COMPLETED | ABANDONED` 조합이며 dialogue/history를 담지 않는다.
+business effect와 dedupe/후속 ACK identity를 한 transaction에 commit한 뒤에만
+`POST /internal/lifecycle-completions:ack`으로 최대 20개 exact token/version/digest를 ACK한다.
+응답 유실 뒤 claim/ACK가 반복되어도 effect는 한 번뿐이어야 한다.
+
+Chat lifecycle HTTP body는 최대 64 KiB이며 1초 안에 읽는다. lifecycle executor는 DB call 2개,
+대기자 8개, queue wait 0.25초, 실행 deadline 2.5초로 제한된다. result 하나는 16 KiB,
+claim response는 384 KiB, 미ACK backlog는 전역 10,000개가 상한이다. Chat background drain은
+한 iteration에 command 하나만 claim하고 durable waiting 동안 executor를 반납한다.
+capacity/backlog 503은 `Retry-After: 1`을 보존한다.
+
+Rollout은 Chat `0014_lifecycle_commands`, lifecycle endpoint/drain과 Platform completion consumer를
+먼저 flag off로 배포한다. Chat `RQC_LIFECYCLE_COMMANDS_ENABLED=true` 뒤 Platform
+`CHAT_LIFECYCLE_COMMANDS_ENABLED=true` 순서로 새 명령을 연다. Rollback은 Platform flag부터
+false로 바꿔 새 의도를 막고 Chat flag로 새 command insert를 막는다. 두 flag는 이미 접수된
+명령, exact replay, status read, completion claim/apply/ACK를 중단하지 않는다. unacknowledged가
+0이 될 때까지 lifecycle-capable 양쪽 image를 유지한다. 일반 application rollback에서
+`0014_lifecycle_commands` table을 남기며, ACK되지 않은 행이 있으면 migration downgrade는
+거부된다.
+
 전제: Platform API가 OAuth 로그인과 browser session 검증을 끝낸 뒤 chat-svc를 호출한다.
 chat-svc `/v1/*`는 public/browser API가 아니며 Platform API가 public DTO와 internal DTO 사이의
 adapter를 소유한다.

@@ -526,7 +526,14 @@ def test_postgres_catalog_queries_project_no_payloads_and_can_use_membership_ind
     assert "payload" not in selected | detail_selected
 
     with pg_content_clean.connect() as connection:
+        # Earlier fixtures truncate and republish different catalogs in this DB.
+        # Refresh their row estimates before asserting this fixture's plan.
+        for table in ("release_characters", "release_chapters", "character_versions"):
+            connection.exec_driver_sql(f"ANALYZE content.{table}")
         connection.exec_driver_sql("SET LOCAL enable_seqscan = off")
+        # This asserts index eligibility, not the cheapest plan for a tiny
+        # catalog. Disfavor sorting so PostgreSQL considers the page index.
+        connection.exec_driver_sql("SET LOCAL enable_sort = off")
         list_plan = connection.execute(
             sa.text(
                 "EXPLAIN (FORMAT JSON) "
@@ -559,5 +566,13 @@ def test_postgres_catalog_queries_project_no_payloads_and_can_use_membership_ind
         ).scalar_one()[0]["Plan"]
 
     assert "idx_release_characters_page" in _plan_indexes(list_plan)
-    assert "uq_release_characters_snapshot_target" in _plan_indexes(membership_plan)
-    assert "idx_release_chapters_character" in _plan_indexes(membership_plan)
+    membership_indexes = _plan_indexes(membership_plan)
+    assert "uq_release_characters_snapshot_target" in membership_indexes
+    # The chapter predicate fixes release, character, and chapter. PostgreSQL may
+    # choose either the character-page index or either exact-identity unique index;
+    # all stay within the published membership table and avoid history/payload scans.
+    assert membership_indexes & {
+        "idx_release_chapters_character",
+        "pk_content_release_chapters",
+        "uq_release_chapters_snapshot_target",
+    }

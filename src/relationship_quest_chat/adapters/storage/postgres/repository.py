@@ -48,6 +48,9 @@ from relationship_quest_chat.adapters.storage.postgres import admission, schema
 from relationship_quest_chat.adapters.storage.postgres.assessment_recovery import (
     AssessmentRecoveryMixin,
 )
+from relationship_quest_chat.adapters.storage.postgres.canonical_generation_read import (
+    canonical_generation_results as read_canonical_generation_results,
+)
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
 from relationship_quest_chat.domain.chapter.snapshot import ChapterSnapshot
 from relationship_quest_chat.domain.content.aggregates import AggregateVersionRef
@@ -72,11 +75,13 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     AssessmentJob,
     AssessmentProjectionOutcome,
     AssessmentProjector,
+    CanonicalGenerationResult,
     ChapterRepositoryError,
     ConcurrentRunUpdate,
     ConflictingAssessment,
     GenerationAdmissionReceipt,
     GenerationInProgress,
+    GenerationReference,
     IdempotencyKeyReused,
     NewRun,
     OpeningWindowClosed,
@@ -910,6 +915,20 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
                 None if event is None else self._turn_output_event(event),
             )
 
+    def canonical_generation_results(
+        self,
+        references: tuple[GenerationReference, ...],
+        *,
+        user_id: str,
+        deadline_monotonic: float,
+    ) -> tuple[CanonicalGenerationResult, ...]:
+        return read_canonical_generation_results(
+            self._engine,
+            references,
+            user_id=user_id,
+            deadline_monotonic=deadline_monotonic,
+        )
+
     def confirm_generation_admission(self, receipt: GenerationAdmissionReceipt) -> bool:
         started = receipt.started
         if started is None or started.accepted is None:
@@ -1052,6 +1071,7 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
                 )
                 if run["status"] != ChapterStatus.ACTIVE.value:
                     raise TurnSuperseded("generation run is no longer active")
+                self._require_no_lifecycle_command(conn, run_id)
                 self._require_assessment_capacity(conn, run_id)
                 if int(existing["turn_no"]) != int(run["current_turn_no"]) + 1:
                     raise TurnSuperseded("generation turn was superseded")
@@ -1115,6 +1135,7 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
                 raise UnknownRun(f"unknown run: {run_id}")
             if run["status"] != ChapterStatus.ACTIVE.value:
                 raise TurnSuperseded("generation run is no longer active")
+            self._require_no_lifecycle_command(conn, run_id)
             # Do not wait on a conflicting existing job after acquiring run/policy:
             # that job's owner may itself be waiting for this run lock.
             active = conn.execute(
@@ -1279,6 +1300,7 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
                     )
                 if str(run_row["status"]) != ChapterStatus.ACTIVE.value:
                     raise OpeningWindowClosed(f"opening window closed for run: {run_id}")
+                self._require_no_lifecycle_command(conn, run_id)
                 return receipt.capture(
                     self._synthesize_pinned_opening(
                         conn,
@@ -1310,6 +1332,7 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
                     ).scalar_one_or_none()
                     if active is not None:
                         raise GenerationInProgress(f"generation already active for run: {run_id}")
+                    self._require_no_lifecycle_command(conn, run_id)
                 return receipt.capture(
                     self._replay_opening_row(
                         conn,
@@ -1328,6 +1351,7 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
             ).scalar_one_or_none()
             if active is not None:
                 raise GenerationInProgress(f"generation already active for run: {run_id}")
+            self._require_no_lifecycle_command(conn, run_id)
             return receipt.capture(
                 self._insert_opening_job(
                     conn,
@@ -2027,6 +2051,17 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
                     )
                 ).scalar_one()
             )
+
+
+    @staticmethod
+    def _require_no_lifecycle_command(conn: sa.Connection, run_id: str) -> None:
+        lifecycle_command = conn.execute(
+            sa.select(schema.lifecycle_commands.c.operation_id)
+            .where(schema.lifecycle_commands.c.run_id == run_id)
+            .limit(1)
+        ).first()
+        if lifecycle_command is not None:
+            raise GenerationInProgress(f"lifecycle command accepted for run: {run_id}")
 
     @staticmethod
     def _require_assessment_capacity(conn: sa.Connection, run_id: str) -> None:

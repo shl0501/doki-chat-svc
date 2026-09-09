@@ -34,7 +34,10 @@ EXPECTED_ADMIN_TABLES = {
 
 def test_authoring_follows_remote_runtime_head() -> None:
     scripts = ScriptDirectory.from_config(Config("alembic.ini"))
-    assert scripts.get_heads() == ["0013_session_aliases"]
+    assert scripts.get_heads() == ["0014_lifecycle_commands"]
+    assert scripts.get_revision("0014_lifecycle_commands").down_revision == (
+        "0013_session_aliases"
+    )
     assert scripts.get_revision("0010_generation_terminal_index").down_revision == (
         "0009_assessment_projection"
     )
