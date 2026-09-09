@@ -43,5 +43,37 @@
     "PostgreSQL opt-in suites are not covered by these runs.",
     "Unit/default-suite success does not qualify logical1000 load, real voice, provider quotas or rollout.",
     "Original failing API log retained; no assertion was weakened."
-  ]
+  ],
+  "postgresql_followup": {
+    "chat_source": "7339d9988457b8d90608a212ce931eb8ff68bd43",
+    "initial": {
+      "passed": 539,
+      "failed": 1,
+      "skipped": 5,
+      "deselected": 3379,
+      "seconds": 397.18,
+      "failure": "FileNotFoundError: pg_dump missing in launcher environment"
+    },
+    "supplement": {
+      "passed": 6,
+      "failed": 0,
+      "skipped": 0,
+      "seconds": 19.12,
+      "scope": "Failed DDL snapshot plus two canary reset tests and three historical query plan probes (0/100000/1000000 rows)",
+      "environment_correction": "Use exact owned PostgreSQL container client, explicit disposable admin DSN and opt-in capacity plan probe"
+    },
+    "distinct_pg_tests_passed_across_runs": 545,
+    "single_all_green_full_pg_run": false,
+    "product_code_changed": false,
+    "logs": [
+      {
+        "path": "/private/tmp/rqc-final-full-pg-20260910.log",
+        "sha256": "556efb0b88528bbf26777b60419a8be331fedf98b5daa5b2c9eaecc5630e9333"
+      },
+      {
+        "path": "/private/tmp/rqc-final-pg-supplement-20260910.log",
+        "sha256": "42faf2ceabb249dc980c88d2ea6a195d5842e1b3990b5a43ff37a6b92c2433ec"
+      }
+    ]
+  }
 }
