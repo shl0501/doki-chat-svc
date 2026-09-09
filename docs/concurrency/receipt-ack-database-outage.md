@@ -1,6 +1,6 @@
 # Database unavailable before receipt ACK
 
-Implementation only; no service, Docker, database operation, or live fault has been executed for this scenario.
+The [first live trial](ack-db-outage-first-failure.md) exercised the intended outage and exact ACK recovery, but remained overall FAIL after an end503. Assessment lease recovery was not observed before teardown. The optional follow-up described below is being evaluated separately; it does not replace that failure.
 
 `replica_fixture --fault control-ack-db-outage --http-replicas 2` reuses the exact committed control-apply/ACK-entry barrier and existing 240-second scenario budget. The original observer disconnects after accepted. Independent reads require canonical dialogue, APPLIED receipt, history, and a still-live exact source claim before any disruption. HTTP fast-path application cannot substitute for the control APPLIED observation.
 
@@ -12,7 +12,7 @@ This is a shared disposable PostgreSQL outage before source ACK. It does **not**
 
 Cancellation retains and shields the stop task, joins its bounded subprocess work before restart, and shields the ordered cleanup from repeated cancellation. No stop/start overlap is permitted. The original cancellation still propagates after cleanup. Each inspect/stop CLI call is bounded by ten seconds and the remaining shared scenario deadline (the stop path has two inspections and one stop, at most thirty seconds without an earlier deadline).
 
-Offline validation: 52 focused tests, including wrong ownership, wrong boundary/identity, missing actual HTTP failure, effect multiplicity, and barrier release/transport failure. No live correctness qualification is claimed.
+Offline validation: 52 focused tests, including wrong ownership, wrong boundary/identity, missing actual HTTP failure, effect multiplicity, and barrier release/transport failure. Offline tests alone do not establish live correctness; the linked trial records the narrower actual outcome.
 
 ## Optional eventual recovery observation
 
