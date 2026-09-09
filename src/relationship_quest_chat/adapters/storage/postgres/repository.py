@@ -2126,7 +2126,9 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
         with self._engine.begin() as conn:
             row = self._locked_generation_job(conn, job_id)
             if int(row["attempts"]) != claim_attempt:
-                raise StaleGenerationClaim("generation commit attempt is no longer current")
+                raise StaleGenerationClaim(
+                    f"stale generation claim: {job_id} (commit attempt is no longer current)"
+                )
             if dialogue_delta.run_id != row["run_id"]:
                 raise ChapterRepositoryError("generation delta belongs to another run")
             if row["status"] == GenerationStatus.READY.value:

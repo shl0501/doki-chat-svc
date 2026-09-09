@@ -6,7 +6,6 @@ from alembic import command
 from alembic.config import Config
 
 from relationship_quest_chat.adapters.storage.postgres import schema
-from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from tests.conftest import _REPO_ROOT
 from tests.test_fresh_migration_path import fresh_database  # noqa: F401
 from tests.test_split_run_repository_contract import _created, postgres_contract_repository
@@ -37,18 +36,28 @@ def test_terminal_index_upgrade_preserves_results_pending_jobs_and_replay(fresh_
                     lease_expires_at=sa.func.now() + sa.text("interval '30 seconds'"),
                 )
             )
-    before_run = repository.load_run("indexed-ready")
-    after = ChapterRuntime().commit_dialogue(
-        before_run.snapshot, user_message="hello", character_dialogue="stored reply"
-    )
-    repository.commit_turn(
-        "indexed-ready",
-        before=before_run.snapshot,
-        after=after,
-        expected_state_version=before_run.state_version,
-        client_message_id="message",
-        enqueue_assessment=True,
-    )
+    # Seed the historical dialogue transaction using only columns present at 0009.
+    # Current commit_turn also owns later delivery/credit hooks and cannot be used here.
+    with fresh_database.begin() as connection:
+        connection.execute(
+            sa.text(
+                "INSERT INTO runtime.dialogue_turns "
+                "(run_id,turn_no,route,user_message,character_dialogue,client_message_id) "
+                "VALUES ('indexed-ready',1,'NORMAL','hello','stored reply','message')"
+            )
+        )
+        connection.execute(
+            sa.text(
+                "UPDATE runtime.chapter_runs SET current_turn_no=1,state_version=state_version+1 "
+                "WHERE id='indexed-ready'"
+            )
+        )
+        connection.execute(
+            sa.text(
+                "INSERT INTO runtime.assessment_jobs(run_id,turn_no,status) "
+                "VALUES ('indexed-ready',1,'PENDING')"
+            )
+        )
     segments = [{"segmentId": "s1", "text": "stored reply"}]
     with fresh_database.begin() as connection:
         connection.execute(
@@ -72,13 +81,35 @@ def test_terminal_index_upgrade_preserves_results_pending_jobs_and_replay(fresh_
         )
 
     def read():
+        with fresh_database.connect() as connection:
+            historical_rows = (
+                tuple(
+                    connection.execute(
+                        sa.text(
+                            "SELECT run_id,turn_no,route,user_message,character_dialogue,"
+                            "client_message_id "
+                            "FROM runtime.dialogue_turns ORDER BY run_id,turn_no"
+                        )
+                    )
+                ),
+                tuple(
+                    connection.execute(
+                        sa.text(
+                            "SELECT run_id,turn_no,status FROM runtime.assessment_jobs "
+                            "ORDER BY run_id,turn_no"
+                        )
+                    )
+                ),
+            )
         return (
             repository.generation_result_for_message("indexed-ready", "message"),
             repository.generation_result_for_message("indexed-pending", "message"),
             repository.generation_events_after("indexed-ready", after_event_id=0),
+            historical_rows,
         )
 
     before = read()
+    assert before[3][1] == (("indexed-ready", 1, "PENDING"),)
     command.upgrade(config, "0010_generation_terminal_index")
     assert read() == before
     assert before[0].terminal.payload["segments"][0]["text"] == "stored reply"
