@@ -64,7 +64,8 @@ async def connect_sse(target, timeout=10):
     """Return a socket only after 200 + SSE MIME + first SSE frame/comment.
 
     Raw nonblocking socket deliberately avoids StreamReader/kernel-prefetch confusion
-    in no-read tests. HTTP chunk metadata is tolerated, and byte totals are wire bytes.
+    in no-read tests. Chunk framing is decoded before SSE validation; byte totals
+    still count wire bytes, including consumed HTTP framing.
     """
     parsed = validate_target(target)
     loop = asyncio.get_running_loop()
@@ -105,9 +106,54 @@ async def connect_sse(target, timeout=10):
             fields = dict(line.lower().split(":", 1) for line in lines[1:] if ":" in line)
             if fields.get("content-type", "").strip().split(";")[0] != "text/event-stream":
                 raise ValueError("not_sse")
+            transfer = fields.get("transfer-encoding", "").strip()
+            if transfer not in {"", "chunked"}:
+                raise ValueError("unsupported_transfer_encoding")
+            wire_bytes = len(raw)
+            chunk_remaining = 0
+            chunk_terminator_due = False
+
+            async def wire_read(size):
+                nonlocal wire_bytes
+                received = bytearray()
+                while len(received) < size:
+                    part = await loop.sock_recv(sock, size - len(received))
+                    if not part:
+                        break
+                    received += part
+                    wire_bytes += len(part)
+                    if wire_bytes > 1048576:
+                        raise ValueError("oversized_first_frame_wire_framing")
+                return bytes(received)
+
+            async def body_byte():
+                nonlocal chunk_remaining, chunk_terminator_due
+                if transfer != "chunked":
+                    return await wire_read(1)
+                if chunk_remaining == 0:
+                    if chunk_terminator_due and await wire_read(2) != b"\r\n":
+                        raise ValueError("invalid_chunk_terminator")
+                    line = bytearray()
+                    while not line.endswith(b"\r\n"):
+                        part = await wire_read(1)
+                        if not part or len(line) >= 1024:
+                            raise ValueError("invalid_chunk_size_line")
+                        line += part
+                    size = bytes(line[:-2]).split(b";", 1)[0]
+                    if not size or any(c not in b"0123456789abcdefABCDEF" for c in size):
+                        raise ValueError("invalid_chunk_size")
+                    chunk_remaining = int(size, 16)
+                    if chunk_remaining == 0:
+                        # Trailers and the terminal chunk cannot terminate an SSE frame.
+                        return b""
+                    chunk_terminator_due = True
+                part = await wire_read(1)
+                chunk_remaining -= len(part)
+                return part
+
             frame = bytearray()
             while not (frame.endswith(b"\n\n") or frame.endswith(b"\r\n\r\n")):
-                part = await loop.sock_recv(sock, 1)
+                part = await body_byte()
                 if not part or len(frame) >= 65536:
                     raise ValueError("missing_or_oversized_first_sse_frame")
                 frame += part
@@ -115,7 +161,7 @@ async def connect_sse(target, timeout=10):
                 line.startswith((b":", b"data:", b"event:")) for line in bytes(frame).splitlines()
             ):
                 raise ValueError("invalid_first_sse_frame")
-            return sock, len(raw) + len(frame)
+            return sock, wire_bytes
     except BaseException:
         sock.close()
         raise
