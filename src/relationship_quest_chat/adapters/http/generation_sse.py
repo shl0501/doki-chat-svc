@@ -99,6 +99,61 @@ class InlineStreamingResponse(StreamingResponse):
         super().__init__(*args, **kwargs)
         self._session = session
 
+    async def _owned_send(self, send, message) -> bool:
+        subscription = self._session._subscription
+        sending = asyncio.create_task(send(message))
+        detached = asyncio.create_task(subscription.closed.wait())
+        try:
+            done, _ = await asyncio.wait(
+                {sending, detached},
+                timeout=self._session._service._observer_write_timeout,
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            if sending in done:
+                await sending
+                return True
+            subscription.detach("send_timeout" if not done else "observer_detached")
+            return False
+        finally:
+            for task in (sending, detached):
+                if not task.done():
+                    task.cancel()
+            # Keep the in-flight frame reserved until the transport releases it.
+            await asyncio.gather(sending, detached, return_exceptions=True)
+
+    async def stream_response(self, send):
+        if not getattr(self._session, "process_owned", False):
+            await super().stream_response(send)
+            return
+        if not await self._owned_send(
+            send,
+            {
+                "type": "http.response.start",
+                "status": self.status_code,
+                "headers": self.raw_headers,
+            },
+        ):
+            return
+        async for chunk in self.body_iterator:
+            if not isinstance(chunk, (bytes, memoryview)):
+                chunk = chunk.encode(self.charset)
+            if not await self._owned_send(
+                send,
+                {
+                    "type": "http.response.body",
+                    "body": chunk,
+                    "more_body": True,
+                },
+            ):
+                return
+        # The iterator closes its subscription on normal exhaustion. Final send
+        # still has a deadline, but must not race that normal closed signal.
+        try:
+            async with asyncio.timeout(self._session._service._observer_write_timeout):
+                await send({"type": "http.response.body", "body": b"", "more_body": False})
+        except TimeoutError:
+            return
+
     async def __call__(self, scope, receive, send):
         try:
             await super().__call__(scope, receive, send)

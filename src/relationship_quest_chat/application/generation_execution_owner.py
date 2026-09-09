@@ -118,6 +118,7 @@ class GenerationExecutionOwner[T]:
         self._executions: dict[tuple[str, int], GenerationExecution[T]] = {}
         self._tasks: set[asyncio.Task[None]] = set()
         self._closed = False
+        self._changed = asyncio.Event()
 
     @property
     def active_count(self) -> int:
@@ -159,6 +160,7 @@ class GenerationExecutionOwner[T]:
         def done(completed: asyncio.Task[None]) -> None:
             self._executions.pop(identity, None)
             self._tasks.discard(completed)
+            self._changed.set()
             # Retrieve exceptions even when all observers disappeared.
             if not completed.cancelled():
                 completed.exception()
@@ -166,8 +168,21 @@ class GenerationExecutionOwner[T]:
         task.add_done_callback(done)
         return execution
 
+    async def wait_available(self) -> None:
+        """Wait only with an already-counted admission permit held by the caller.
+
+        Resource release can wake its next permit holder just before the previous
+        execution's done callback retires ownership. Bridge that bounded handoff.
+        """
+        while self.active_count >= self.max_executions and not self._closed:
+            self._changed.clear()
+            await self._changed.wait()
+        if self._closed:
+            raise RuntimeError("execution owner is draining")
+
     async def drain(self) -> None:
         self._closed = True
+        self._changed.set()
         tasks = tuple(self._tasks)
         if tasks:
             await asyncio.shield(asyncio.gather(*tasks, return_exceptions=True))

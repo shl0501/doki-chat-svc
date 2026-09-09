@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import time
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import aclosing
 from dataclasses import dataclass, replace
 from typing import Protocol, TypeVar
@@ -13,6 +14,8 @@ from uuid import uuid4
 
 from relationship_quest_chat.application.async_cleanup import wait_for_cleanup
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
+from relationship_quest_chat.application.errors import GenerationCapacityExceeded
+from relationship_quest_chat.application.generation_execution_owner import GenerationExecutionOwner
 from relationship_quest_chat.application.generation_failure import (
     GenerationFailureAction,
     GenerationStage,
@@ -87,6 +90,33 @@ class InlineEvent:
     comment: str | None = None
 
 
+def _event_retained_bytes(event: InlineEvent) -> int:
+    def plain(value):
+        if isinstance(value, Mapping):
+            return {key: plain(item) for key, item in value.items()}
+        if isinstance(value, (list, tuple)):
+            return [plain(item) for item in value]
+        return value
+
+    durable = event.durable
+    value = (
+        {
+            "generationJobId": durable.job_id,
+            "runId": durable.run_id,
+            "turnNo": durable.turn_no,
+            **dict(durable.payload),
+        }
+        if durable is not None
+        else event.payload
+    )
+    # Bound UTF-8 payload bytes with conservative wire metadata overhead.
+    return (
+        len(json.dumps(plain(value), ensure_ascii=False).encode())
+        + len((event.comment or event.event or "").encode())
+        + 128
+    )
+
+
 class InlineGenerationService:
     def __init__(
         self,
@@ -103,6 +133,9 @@ class InlineGenerationService:
         tts_dispatch_mode: TtsDispatchMode = TtsDispatchMode.SENTENCE,
         text_only_beta: bool = False,
         voice_live_channel_ttl_seconds: float = 30.0,
+        process_owned: bool = False,
+        observer_write_timeout_seconds: float = 5.0,
+        execution_owner_max_executions: int = 8,
     ) -> None:
         self._repository = repository
         self._text = text
@@ -123,6 +156,17 @@ class InlineGenerationService:
         self._cleanup_tasks: set[asyncio.Task] = set()
         self._shutdown_task = None
         self._live_runs: set[str] = set()
+        if not 0 < observer_write_timeout_seconds < float("inf"):
+            raise ValueError("observer write timeout must be positive and finite")
+        self._observer_write_timeout = observer_write_timeout_seconds
+        self._execution_owner = (
+            GenerationExecutionOwner(
+                max_executions=execution_owner_max_executions,
+                size_of=_event_retained_bytes,
+            )
+            if process_owned
+            else None
+        )
 
     async def open(
         self,
@@ -236,9 +280,14 @@ class InlineGenerationService:
         )
 
     async def _admit(self, operation, run_id: str, *args, **kwargs):
+        if self._shutdown_task is not None:
+            raise GenerationCapacityExceeded("generation service is draining")
         if run_id in self._live_runs:
             raise GenerationInProgress(f"generation owner still active for run: {run_id}")
         lease = await self._capacity.acquire()
+        if self._shutdown_task is not None:
+            await lease.release()
+            raise GenerationCapacityExceeded("generation service is draining")
         # No await between ownership registration and task creation. The retained
         # task survives cancellation of the request while its DB future commits.
         if run_id in self._live_runs:
@@ -286,6 +335,7 @@ class InlineGenerationService:
             if session._lease is not None:
                 self._sessions.add(session)
                 session._emit("generation.accepted", executionMode="inline")
+                await self._start_owned(session)
             return session
 
         task = asyncio.create_task(admission())
@@ -334,7 +384,28 @@ class InlineGenerationService:
             return
         session = InlineGenerationSession(self, started.job, lease, accepted, None)
         self._sessions.add(session)
+        await self._start_owned(session)
         await session.aclose()
+
+    async def _start_owned(self, session):
+        if self._execution_owner is None:
+            return
+        try:
+            await self._execution_owner.wait_available()
+            session._execution = self._execution_owner.start(
+                (session.job.job_id, session.job.attempts),
+                session._events,
+                cleanup=session._finish_owned,
+                renew=session._renew_owned,
+                renewal_interval=min(self._heartbeat, self._lease_seconds / 3),
+            )
+        except Exception:
+            # Even a rejected handoff owns a committed attempt. Reconcile its
+            # durable failure through the retained session before returning.
+            session._cleanup_failure_code = "GENERATION_HANDOFF_FAILED"
+            await session.aclose()
+            raise
+        session._subscription = session._execution.subscribe()
 
     async def open_opening(
         self,
@@ -425,13 +496,22 @@ class InlineGenerationService:
         async def close_all():
             if self._admission_tasks:
                 await asyncio.gather(*tuple(self._admission_tasks), return_exceptions=True)
-            await asyncio.gather(*(session.aclose() for session in tuple(self._sessions)))
-            if self._cleanup_tasks:
+            # Receipt recovery can discover a committed acceptance after the
+            # request has ended. Finish every such handoff before closing starts.
+            while self._cleanup_tasks:
                 await asyncio.gather(*tuple(self._cleanup_tasks), return_exceptions=True)
+            await asyncio.gather(*(session.aclose() for session in tuple(self._sessions)))
+            if self._execution_owner is not None:
+                await self._execution_owner.drain()
 
         if self._shutdown_task is None:
             self._shutdown_task = asyncio.create_task(close_all())
-        await wait_for_cleanup(self._shutdown_task)
+        if self._execution_owner is not None:
+            # Infrastructure owns the hard shutdown deadline. Do not close the DB
+            # runner while an accepted execution still needs commit or cleanup.
+            await asyncio.shield(self._shutdown_task)
+        else:
+            await wait_for_cleanup(self._shutdown_task)
 
     async def _opening_stream(self, job: GenerationJob) -> AsyncIterator[str | GeneratedTurnText]:
         # 여기까지 온 turn 0은 저작된 첫 마디가 없는 챕터다 — 저작본은 run 생성 때 pin되어
@@ -512,6 +592,10 @@ class InlineGenerationSession:
         self._cleanup_deadline = None
         self._provider_uncertain = False
         self._closing = False
+        self._execution = None
+        self._subscription = None
+        self._resources_released = asyncio.Event()
+        self._cleanup_failure_code = "CLIENT_DISCONNECTED"
 
     def _emit(self, event: str, **fields) -> None:
         fields.setdefault("runId", self.job.run_id)
@@ -519,7 +603,41 @@ class InlineGenerationSession:
         fields.setdefault("attempt", self.job.attempts)
         emit_operational_event(LOGGER, event, **fields)
 
+    @property
+    def process_owned(self) -> bool:
+        return self._execution is not None
+
+    async def _renew_owned(self):
+        if self._committed:
+            return
+        try:
+            await self._service._calls.run(
+                self._service._repository.renew_generation_lease,
+                self.job.job_id,
+                claim_attempt=self.job.attempts,
+                lease_seconds=self._service._lease_seconds,
+            )
+        except Exception:
+            if self.process_owned:
+                self._cleanup_failure_code = "GENERATION_LEASE_RENEWAL_FAILED"
+                self._emit("generation.lease_renewal_failed", executionMode="process_owned")
+            raise
+
+    async def _finish_owned(self):
+        self._closing = True
+        if self._cleanup_task is None:
+            self._cleanup_task = asyncio.create_task(self._cleanup())
+        await asyncio.shield(self._cleanup_task)
+        # An unconfirmed provider close intentionally keeps both the permit and
+        # process owner counted. A returned cleanup attempt is not a release.
+        await self._resources_released.wait()
+
     async def events(self) -> AsyncIterator[InlineEvent]:
+        if self._subscription is not None:
+            async with aclosing(self._subscription.events()) as events:
+                async for event in events:
+                    yield event
+            return
         # This finally begins before accepted, including clients that never request
         # the next event after receiving their durable attempt identity.
         async with aclosing(self._events()) as events:
@@ -532,6 +650,9 @@ class InlineGenerationSession:
                 await self.aclose()
 
     async def aclose(self) -> None:
+        if self._subscription is not None:
+            self._subscription.detach("observer_closed")
+            return
         self._closing = True
         if self._cleanup_task is None:
             self._cleanup_task = asyncio.create_task(self._cleanup())
@@ -594,7 +715,7 @@ class InlineGenerationSession:
                 pass
         while True:
             try:
-                await self._fail("CLIENT_DISCONNECTED", retryable=True)
+                await self._fail(self._cleanup_failure_code, retryable=True)
                 break
             except StaleGenerationClaim:
                 break
@@ -605,6 +726,7 @@ class InlineGenerationSession:
                 self._emit("generation.cleanup_incomplete", executionMode="inline")
                 await asyncio.sleep(1.0)
         await self._lease.release()
+        self._resources_released.set()
         sessions = getattr(self._service, "_sessions", None)
         if sessions is not None:
             sessions.discard(self)
@@ -659,12 +781,8 @@ class InlineGenerationSession:
                     done, _ = await asyncio.wait({self._pending}, timeout=self._service._heartbeat)
                     if not done:
                         try:
-                            await self._service._calls.run(
-                                self._service._repository.renew_generation_lease,
-                                self.job.job_id,
-                                claim_attempt=self.job.attempts,
-                                lease_seconds=self._service._lease_seconds,
-                            )
+                            if not self.process_owned:
+                                await self._renew_owned()
                         except Exception:
                             self._emit(
                                 "generation.lease_renewal_failed",
@@ -784,8 +902,10 @@ class InlineGenerationSession:
         except (asyncio.CancelledError, GeneratorExit) as exc:
             self._provider_uncertain |= getattr(exc, "provider_cleanup_incomplete", False)
             self._emit(
-                "generation.disconnect_cancelled",
-                executionMode="inline",
+                "generation.execution_cancelled"
+                if self.process_owned
+                else "generation.disconnect_cancelled",
+                executionMode="process_owned" if self.process_owned else "inline",
                 attempt=self.job.attempts,
             )
             raise
@@ -840,12 +960,8 @@ class InlineGenerationSession:
                         self._pending = asyncio.create_task(self._next_provider(iterator))
                     done, _ = await asyncio.wait({self._pending}, timeout=self._service._heartbeat)
                     if not done:
-                        await self._service._calls.run(
-                            self._service._repository.renew_generation_lease,
-                            self.job.job_id,
-                            claim_attempt=self.job.attempts,
-                            lease_seconds=self._service._lease_seconds,
-                        )
+                        if not self.process_owned:
+                            await self._renew_owned()
                         yield InlineEvent(None, comment="keepalive")
                         continue
                     try:
@@ -938,8 +1054,10 @@ class InlineGenerationSession:
         except (asyncio.CancelledError, GeneratorExit) as exc:
             self._provider_uncertain |= getattr(exc, "provider_cleanup_incomplete", False)
             self._emit(
-                "generation.disconnect_cancelled",
-                executionMode="inline",
+                "generation.execution_cancelled"
+                if self.process_owned
+                else "generation.disconnect_cancelled",
+                executionMode="process_owned" if self.process_owned else "inline",
                 attempt=self.job.attempts,
             )
             raise

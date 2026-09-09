@@ -1,0 +1,13 @@
+# Process-owned generation implementation evidence
+
+The opt-in `RQC_PROCESS_OWNED_GENERATION_ENABLED=true` path transfers a committed admission to a process-owned producer before returning its SSE observer. The default remains false. The producer owns model iteration, canonical commit and resource cleanup. An HTTP disconnect detaches its subscription. It does not cancel accepted work.
+
+Each execution has a bounded subscription (32 frames, 64 KiB of conservatively accounted UTF-8 payload, 10-second oldest-frame age); the shared subscription budget is 8 MiB. In-flight payload remains reserved through transport cancellation and iterator closure. These are serialized payload budgets, not an RSS bound. Existing complete canonical payloads and full prompt history are unchanged. A frame exceeding the observer budget detaches the observer; canonical replay is required, without partial terminal delivery.
+
+ASGI writes race subscription detachment and a configurable `RQC_GENERATION_OBSERVER_WRITE_TIMEOUT_SECONDS` (default 5 seconds). Producer renewal runs independently of draft consumption. Renewal failure cancels only that producer and persists `GENERATION_LEASE_RENEWAL_FAILED` after provider closure, subject to exact-attempt fencing. Unconfirmed provider closure keeps its permit and process owner counted; it is not declared successfully released.
+
+Shutdown stops admission, waits for uncertain admission receipt recovery, detaches observers, and drains accepted executions before closing DB runners. Infrastructure still owns the hard process termination deadline. A hard kill uses existing durable lease expiry and fencing; this is not a distributed continuation mechanism. New admission rechecks shutdown after acquiring capacity. A counted permit holder waits for the previous execution's ownership retirement to avoid a false capacity rejection during slot turnover.
+
+Tests cover no-read completion, unread draft overflow with renewal, blocked ASGI send, admission cancellation after commit, terminal replay without duplicate generation, delayed receipt confirmation during shutdown, durable renewal failure and sequential slot turnover with actual inline capacity. Core canonical scenarios are run against both the in-memory adapter and dedicated PostgreSQL. Legacy disconnect behavior is retained when the flag is off.
+
+This does not complete C7/V-BP/V-CAP qualification. Remaining gates include a paired API↔Chat real-TCP blocked-write experiment, per-PID/RSS/task/FD telemetry, sustained fleet capacity and replica-loss/reconnect behavior, iOS acceptance/retry/reset semantics, and real voice channel behavior. Neither 1,000-call capacity nor rollout readiness is claimed. Enable only together with compatible API relay and after those gates.

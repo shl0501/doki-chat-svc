@@ -205,6 +205,8 @@ class RuntimeSettings:
     provider_wait_timeout_seconds: float = 0.25
     provider_rpm: int = 0
     provider_tpm: int = 0
+    process_owned_generation_enabled: bool = False
+    generation_observer_write_timeout_seconds: float = 5.0
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> RuntimeSettings:
@@ -241,6 +243,12 @@ class RuntimeSettings:
             provider_wait_timeout_seconds=provider_budget.wait_timeout_seconds,
             provider_rpm=provider_budget.requests_per_minute,
             provider_tpm=provider_budget.tokens_per_minute,
+            process_owned_generation_enabled=_boolean(
+                env, "RQC_PROCESS_OWNED_GENERATION_ENABLED", False
+            ),
+            generation_observer_write_timeout_seconds=_positive_float(
+                env, "RQC_GENERATION_OBSERVER_WRITE_TIMEOUT_SECONDS", 5.0
+            ),
             provider_timeout_seconds=_positive_float(env, "RQC_PROVIDER_TIMEOUT_SECONDS", 60.0),
             db_pool_size=_positive_int(env, "RQC_DB_POOL_SIZE", 5),
             db_max_overflow=_nonnegative_int(env, "RQC_DB_MAX_OVERFLOW", 5),
@@ -277,9 +285,7 @@ class RuntimeSettings:
             canonical_read_max_concurrency=_positive_int(
                 env, "RQC_CANONICAL_READ_MAX_CONCURRENCY", 2
             ),
-            canonical_read_max_waiters=_nonnegative_int(
-                env, "RQC_CANONICAL_READ_MAX_WAITERS", 8
-            ),
+            canonical_read_max_waiters=_nonnegative_int(env, "RQC_CANONICAL_READ_MAX_WAITERS", 8),
             canonical_read_wait_timeout_seconds=_positive_float(
                 env, "RQC_CANONICAL_READ_WAIT_TIMEOUT_SECONDS", 0.25
             ),

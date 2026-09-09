@@ -370,6 +370,9 @@ _inline_generation = InlineGenerationService(
     tts_dispatch_mode=_inline_settings.tts_dispatch_mode,
     text_only_beta=_inline_settings.text_only_beta,
     voice_live_channel_ttl_seconds=_inline_settings.voice_live_channel_ttl_seconds,
+    process_owned=_inline_settings.process_owned_generation_enabled,
+    execution_owner_max_executions=_inline_settings.inline_generation_max_in_flight,
+    observer_write_timeout_seconds=_inline_settings.generation_observer_write_timeout_seconds,
 )
 
 
