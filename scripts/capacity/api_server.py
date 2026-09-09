@@ -643,6 +643,11 @@ def instrument_shutdown(app):
 def install_control_claim_barrier():
     """Harness-only crash boundary after source claim, before local receipt apply."""
     data = runtime()
+    if data.get("PROFILE", {}).get("replica_fault") == "control-after-apply-kill":
+        from scripts.capacity.after_apply_fault import install
+
+        install(Path(os.environ["CAPACITY_RUN_DIR"]))
+        return
     if data.get("PROFILE", {}).get("replica_fault") != "control-claim-kill":
         return
     from app.services.character import chat_svc_events

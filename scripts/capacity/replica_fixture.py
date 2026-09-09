@@ -524,7 +524,7 @@ async def smoke_case(*, config, output, processes, inventory, descriptors, launc
     fault = config["PROFILE"].get("replica_fault")
     owner = OwnedFleet(processes, descriptors, launch)
     fault_reached = False
-    case_deadline = 240 if fault == "control-claim-kill" else 90
+    case_deadline = 240 if fault in ("control-claim-kill", "control-after-apply-kill") else 90
     owner.deadline = time.monotonic() + case_deadline
     stop = asyncio.Event()
     sampler = asyncio.create_task(
@@ -604,10 +604,13 @@ async def smoke_case(*, config, output, processes, inventory, descriptors, launc
                     assert_replay_identity(original, original, accepted["data"], api_turn_id)
                     original["accepted_event_id"] = accepted.get("id")
                     fault_reached = True
-                    if fault == "control-claim-kill":
+                    if fault in ("control-claim-kill", "control-after-apply-kill"):
                         from scripts.capacity.runtime import private_json
 
-                        private_json(output / "control-barrier.arm", {"jobId": original["job_id"]})
+                        private_json(
+                            output / "control-barrier.arm",
+                            {"jobId": original["job_id"], "attempt": original["attempt"]},
+                        )
                     else:
                         await asyncio.to_thread(
                             owner.stop, "api-http-0", 1, kill=fault == "http-kill"
@@ -622,12 +625,19 @@ async def smoke_case(*, config, output, processes, inventory, descriptors, launc
                     bodies[0],
                     "message",
                     bodies[0]["client_message_id"],
-                    disconnect_after="accepted" if fault == "control-claim-kill" else None,
+                    disconnect_after="accepted"
+                    if fault in ("control-claim-kill", "control-after-apply-kill")
+                    else None,
                 )
                 if not fault_reached or original is None:
                     raise RuntimeError("NOT_EXERCISED")
-                if fault == "control-claim-kill":
-                    await control_crash(owner, output, original, drivers[0], users[0])
+                if fault in ("control-claim-kill", "control-after-apply-kill"):
+                    if fault == "control-after-apply-kill":
+                        from scripts.capacity.after_apply_fault import crash
+
+                        await crash(owner, output, original)
+                    else:
+                        await control_crash(owner, output, original, drivers[0], users[0])
                 else:
                     owner.assert_signal_outcomes()
                     await asyncio.to_thread(owner.replace, "api-http-0", 1)
@@ -823,7 +833,10 @@ def main():
     parser.add_argument("--http-replicas", type=int, choices=(1, 2, 4), required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--api-source", type=Path, required=True)
-    parser.add_argument("--fault", choices=("http-kill", "http-drain", "control-claim-kill"))
+    parser.add_argument(
+        "--fault",
+        choices=("http-kill", "http-drain", "control-claim-kill", "control-after-apply-kill"),
+    )
     args = parser.parse_args()
     profile = load_profile("normal-1000-probe")
     profile.update(
