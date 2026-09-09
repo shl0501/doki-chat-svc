@@ -1,0 +1,42 @@
+{
+  "api_source": "e1c483b4441b40ffc0d536e9fa3edea8cdba1ac2",
+  "chat_source": "723d8a8e7f240fea6c3aeaf5f1e37e680b42d8bc",
+  "arms": {
+    "off": {
+      "raw_path": "/private/tmp/rqc-receipt-ab-pair-20260910/off/results/normal-1000-probe/requests.jsonl",
+      "sha256": "4c7b1e009bfb0a215808dc1121cdf811933110ceecb29e5d14d0cf82bf189fa6",
+      "finished_attempts": 596,
+      "recorded_span_seconds": 625.6691177920438,
+      "summed_attempt_seconds": 2498.422776127234,
+      "summed_attempt_seconds_divided_by_span": 3.993201366473141,
+      "median_seconds": 3.0069990834454075,
+      "mean_seconds": 4.191984523703413,
+      "successful_attempts": 585,
+      "successful_within_100ms_of_integer_second": 298
+    },
+    "on": {
+      "raw_path": "/private/tmp/rqc-receipt-ab-pair-20260910/on/results/normal-1000-probe/requests.jsonl",
+      "sha256": "2064f799559cca7e7cee904168ff3799866dcdc879745dad3904709dd811d2fd",
+      "finished_attempts": 596,
+      "recorded_span_seconds": 622.1032982500037,
+      "summed_attempt_seconds": 2481.622968046111,
+      "summed_attempt_seconds_divided_by_span": 3.989085052316866,
+      "median_seconds": 3.0083619165234268,
+      "mean_seconds": 4.163796926251864,
+      "successful_attempts": 583,
+      "successful_within_100ms_of_integer_second": 551
+    }
+  },
+  "pair-status.json": {
+    "raw_path": "/private/tmp/rqc-receipt-ab-pair-20260910/pair-status.json",
+    "sha256": "1b0efa8af96c9667595a28dba7d71ba8d9c303d932a4052ec6e2095a69dbb6e7"
+  },
+  "pair-result.json": {
+    "raw_path": "/private/tmp/rqc-receipt-ab-pair-20260910/pair-result.json",
+    "sha256": "ed92717f12b8ba917ad1adcd8710ee40e8bcf1eb7f9b3e850bf9056691c2cff1"
+  },
+  "observer-cohort-summary.json": {
+    "raw_path": "/private/tmp/rqc-receipt-ab-pair-20260910/observer-cohort-summary.json",
+    "sha256": "2a40ebe7ad9d7d6047ae766799e8d0b12e53cd79bf891baed9e3e9d5d32c00fa"
+  }
+}
