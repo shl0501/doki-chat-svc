@@ -598,6 +598,11 @@ generation_events = sa.Table(
     _created_at(),
     sa.Index("idx_generation_events_replay", "run_id", "event_id"),
     sa.Index(
+        "idx_generation_events_terminal_attempt", "job_id",
+        sa.text("(payload ->> 'attempt')"),
+        postgresql_where=sa.text("event_type IN ('output_ready','failed')"),
+    ),
+    sa.Index(
         "idx_generation_events_accepted_attempt",
         "job_id",
         sa.text("(payload ->> 'attempt')"),

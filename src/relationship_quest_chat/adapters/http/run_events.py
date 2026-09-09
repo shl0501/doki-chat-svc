@@ -6,6 +6,7 @@ import asyncio
 import hmac
 import json
 from collections.abc import Callable
+from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -38,6 +39,21 @@ class ManifestReference(BaseModel):
 class ResolveBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     references: list[ManifestReference] = Field(min_length=1, max_length=20)
+
+
+class RecoveryReference(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ownerId: str = Field(min_length=1, max_length=128)
+    runId: str = Field(min_length=1, max_length=128)
+    jobId: str = Field(min_length=1, max_length=128)
+    attempt: int = Field(strict=True, ge=1, le=2**31 - 1)
+    clientMessageId: str = Field(min_length=1, max_length=128)
+    executionMode: Literal["inline", "worker"]
+
+
+class RecoveryBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    references: list[RecoveryReference] = Field(min_length=1, max_length=20)
 
 
 class ReleaseBody(RefBody):
@@ -80,6 +96,28 @@ def create_run_events_router(
                 return await active_runner.run(fn, *args, **kwargs)
         except (BoundedCallCapacityExceeded, TimeoutError):
             raise HTTPException(503, "run event delivery capacity unavailable") from None
+
+    @router.post("/internal/generations:recover")
+    async def recover(request: Request):
+        from relationship_quest_chat.adapters.storage.postgres.generation_recovery import (
+            RecoveryCapacityUnavailable,
+            recover_generations,
+        )
+
+        parsed = await body(request, RecoveryBody, max_bytes=16 * 1024)
+        if store is None:
+            raise HTTPException(503, "run event storage unavailable")
+        try:
+            results = await call(
+                recover_generations,
+                store._engine,
+                [ref.model_dump() for ref in parsed.references],
+            )
+        except RecoveryCapacityUnavailable:
+            raise HTTPException(503, "generation recovery capacity unavailable") from None
+        except ValueError:
+            raise HTTPException(422, "invalid generation recovery references") from None
+        return {"results": results}
 
     @router.post("/internal/run-events:resolve")
     async def resolve(request: Request):
