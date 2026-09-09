@@ -804,3 +804,52 @@ assessment_admission_credits = sa.Table(
         "idx_admission_active_member", "user_id", postgresql_where=sa.text("state <> 'RELEASED'")
     ),
 )
+
+# Bounded active delivery data; ACK removes payload and keeps a compact exact-token tombstone.
+capacity_counters = sa.Table(
+    'capacity_counters', metadata,
+    sa.Column('scope', sa.Text, primary_key=True),
+    sa.Column('used', sa.BigInteger, nullable=False, server_default='0'),
+    sa.Column('hard_limit', sa.BigInteger, nullable=False),
+    sa.Column('version', sa.BigInteger, nullable=False, server_default='1'),
+    sa.CheckConstraint('used >= 0 AND hard_limit >= 0'),
+)
+capacity_reservations = sa.Table(
+    'capacity_reservations', metadata,
+    sa.Column('reservation_id', sa.Text, primary_key=True),
+    sa.Column('scope', sa.Text, sa.ForeignKey('runtime.capacity_counters.scope'), nullable=False),
+    sa.Column('identity', sa.Text, nullable=False),
+    sa.Column('member_id', sa.Text),
+    sa.Column('state', sa.Text, nullable=False),
+    sa.Column('policy_version', sa.BigInteger, nullable=False),
+    sa.UniqueConstraint('scope', 'identity'),
+)
+run_events = sa.Table(
+    'run_events', metadata,
+    sa.Column('event_id', sa.Text, primary_key=True),
+    sa.Column('run_id', sa.Text, nullable=False),
+    sa.Column('event_kind', sa.Text, nullable=False),
+    sa.Column('state_version', sa.BigInteger, nullable=False),
+    sa.Column('payload', JSONB, nullable=False),
+    sa.Column('digest', sa.Text, nullable=False),
+    sa.Column('payload_bytes', sa.Integer, nullable=False),
+    sa.Column(
+        'reservation_id', sa.Text,
+        sa.ForeignKey('runtime.capacity_reservations.reservation_id'),
+        nullable=False, unique=True,
+    ),
+    _created_at('available_at'),
+    sa.Column('claim_token', sa.Text),
+    sa.Column('claimed_once', sa.Boolean, nullable=False, server_default=sa.false()),
+    sa.Column('claim_until', sa.TIMESTAMP(timezone=True)),
+    sa.CheckConstraint('payload_bytes BETWEEN 1 AND 16384'),
+)
+sa.Index('ix_run_events_due', run_events.c.available_at, run_events.c.event_id)
+run_event_tombstones = sa.Table(
+    'run_event_tombstones', metadata,
+    sa.Column('event_id', sa.Text, primary_key=True),
+    sa.Column('claim_token', sa.Text, nullable=False),
+    sa.Column('schema_version', sa.Integer, nullable=False),
+    sa.Column('digest', sa.Text, nullable=False),
+    _created_at('acked_at'),
+)

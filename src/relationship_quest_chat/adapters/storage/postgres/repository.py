@@ -321,8 +321,11 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
     def __init__(
         self,
         engine: sa.Engine,
+        *,
+        run_events_enabled: bool = False,
     ) -> None:
         self._engine = engine
+        self._run_events_enabled = run_events_enabled
         self._content_repository = PostgresContentRepository(engine)
 
     @property
@@ -336,7 +339,10 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
             raise ChapterRepositoryError(
                 "PostgreSQL persistence requires environment variable: RQC_DATABASE_URL"
             )
-        return cls(sa.create_engine(url, future=True))
+        return cls(
+            sa.create_engine(url, future=True),
+            run_events_enabled=os.getenv("RQC_RUN_EVENTS_ENABLED", "false").lower() == "true",
+        )
 
     # -- 생성·조회 ---------------------------------------------------------
 
@@ -2409,10 +2415,18 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
             created_at=event["created_at"],
         )
 
-    @classmethod
     def _insert_generation_event(
-        cls, conn: sa.Connection, row: Mapping, event_type: str, payload: Mapping[str, object]
+        self, conn: sa.Connection, row: Mapping, event_type: str, payload: Mapping[str, object]
     ) -> TurnOutputEvent:
+        from relationship_quest_chat.adapters.storage.postgres.run_events import (
+            persist_generation_receipt,
+            reserve_generation_receipt,
+        )
+        if self._run_events_enabled and (
+            event_type == "accepted"
+            or (event_type == "output_ready" and payload.get("source") == "pinned")
+        ):
+            reserve_generation_receipt(conn, row["job_id"], int(payload["attempt"]))
         event = (
             conn.execute(
                 sa.insert(schema.generation_events)
@@ -2428,6 +2442,16 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
             .mappings()
             .one()
         )
+        if event_type in {"output_ready", "failed"}:
+            receipt = persist_generation_receipt(conn, event)
+            if receipt is not None:
+                enriched = dict(event["payload"]) | {"runEvent": receipt.to_wire()}
+                conn.execute(
+                    sa.update(schema.generation_events)
+                    .where(schema.generation_events.c.event_id == event["event_id"])
+                    .values(payload=enriched)
+                )
+                event = dict(event) | {"payload": enriched}
         return TurnOutputEvent(
             event_id=int(event["event_id"]),
             job_id=event["job_id"],
