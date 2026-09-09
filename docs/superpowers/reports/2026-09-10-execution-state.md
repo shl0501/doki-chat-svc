@@ -11,3 +11,32 @@ Verification used only synthetic local PostgreSQL 17.6 on port 55444. The broade
 A local 100-iteration CPU-only measurement at 1000 FREE turns serialized 2001 dialogue rows per old before/after operation versus 1 per delta. Mean measured time was 0.4105 ms versus 0.1161 ms. This is a serialization microbenchmark, not a provider throughput or fleet-capacity claim. Full prompt memory still grows with complete history; no messages are truncated or summarized.
 
 Remaining C4 work is independent projector preparation and serialization. The current deterministic projector still hydrates the historical snapshot; its `EvidenceLedger` enforces contiguous append/version/rules and computes full digest, while topic/objective state is ledger-derived. Those semantics remain untouched in this checkpoint. The next step is removing duplicate projector serialization and establishing the exact minimal domain representation before changing hydration. C4 is not declared complete by this checkpoint, and no remote rollout has occurred.
+
+## Assessment projection serialization checkpoint
+
+Projection now serializes only new assessment submissions and suffix records for the
+relationship, topic, and objective ledgers. Objective sequence numbers retain their
+global offset. Full domain ledgers remain intact, historical prefix rewrites are
+rejected, and the existing aggregate update, canonical append, cursor advance, and
+assessment producer completion transaction remain together. The aggregate is still
+computed from the complete after-ledger once; snapshot hydration remains unchanged.
+
+Evidence: 66 tests passed across PostgreSQL assessment projection/state delivery and
+serde suites; the final focused serializer suite passed 10 tests after adding the
+historical rewrite guard. The PostgreSQL guard forbids `snapshot_to_rows` during
+projection and verifies exact snapshot and EvidenceLedger digest equality. Canonical
+row parity includes 0, 10, 100, and 1,000 prior turns with topic events.
+
+A synthetic CPU-only 100-iteration measurement with 1,000 prior turns observed
+3.863 ms per legacy serialization/diff operation versus 0.189 ms for the delta.
+Serialized dialogue rows fell from 2,002 to zero and relationship records from
+2,001 to one. This is not an end-to-end throughput claim. Raw measurement is in
+`/private/tmp/rqc-projector-serde-measurement.json`.
+
+Remaining thin-projector work requires an explicit domain prefix representation:
+EvidenceLedger append checks record count, last state version, and first rule-set
+version; its exact digest hashes the complete canonical record array. Topic and
+objective append operations need cursor/rules and accumulate records whose derived
+keys and digests remain relevant to settlement. Replacing these with empty ledgers
+would violate those semantics. The next stage must keep canonical records as the
+ordered source while representing the append boundary explicitly.

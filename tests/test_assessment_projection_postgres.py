@@ -370,3 +370,35 @@ def test_abandoned_run_acknowledges_raw_projection_without_mutating_the_snapshot
                 schema.assessment_results.c.run_id == run_id
             )
         ).scalar_one() == 1
+
+
+def test_projection_does_not_reserialize_historical_snapshot(pg_clean, monkeypatch):
+    from relationship_quest_chat.adapters.storage.postgres import repository as module
+    from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
+
+    repository = postgres_contract_repository(pg_clean)
+    run_id = "run_projection_incremental"
+    _enqueue_turns(repository, run_id, 2)
+    claims = repository.claim_assessment_jobs(batch=2, lease_seconds=300)
+    expected = repository.load_run(run_id).snapshot
+    for claim in sorted(claims, key=lambda item: item.turn_no):
+        result = _result(repository, run_id, claim.turn_no)
+        expected = ChapterRuntime().submit_assessment(
+            expected, turn_no=claim.turn_no, assessment=result.assessment,
+            relationship_rules=RelationshipRuleSet.for_version(result.relationship_rule_set_version)
+        )
+        repository.store_claimed_assessment_result(
+            run_id, result=result, claim_version=claim.claim_version
+        )
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("projection serialized historical snapshot")
+
+    monkeypatch.setattr(module, "snapshot_to_rows", forbidden)
+    outcome = repository.project_assessment_results(
+        run_id, projector=project_assessment_results
+    )
+    assert outcome.assessed_through_turn == 2
+    actual = repository.load_run(run_id).snapshot
+    assert actual == expected
+    assert actual.evidence_ledger.digest == expected.evidence_ledger.digest

@@ -154,6 +154,39 @@ def snapshot_to_rows(snapshot: ChapterSnapshot) -> RunRows:
     )
 
 
+def assessment_projection_delta(before: ChapterSnapshot, after: ChapterSnapshot):
+    """Serialize only newly projected records, preserving global objective sequence."""
+    _assert_representable(before)
+    _assert_representable(after)
+    suffixes = {}
+    for name in ("evidence_ledger", "topic_ledger", "objective_ledger"):
+        old = getattr(before, name)
+        new = getattr(after, name)
+        if len(new.records) < len(old.records) or any(
+            record != new.records[index] for index, record in enumerate(old.records)
+        ):
+            raise ChapterSerdeError(f"projection changed historical {name}")
+        suffix = new.records[len(old.records):]
+        if any(record.turn_no <= before.assessed_through_turn for record in suffix):
+            raise ChapterSerdeError(f"projection appended historical {name}")
+        suffixes[name] = replace(new, records=suffix)
+    old_turns = {item.turn_no for item in before.assessment_submissions}
+    objective_rows = _objective_event_rows(suffixes["objective_ledger"])
+    for row in objective_rows:
+        row["seq"] += len(before.objective_ledger.records)
+    plan = {
+        "dialogue_turns": [],
+        "turn_assessments": [
+            {"turn_no": item.turn_no, "payload": turn_assessment_to_payload(item.assessment)}
+            for item in after.assessment_submissions if item.turn_no not in old_turns
+        ],
+        "relationship_events": list(_relationship_event_rows(suffixes["evidence_ledger"])),
+        "topic_events": list(_topic_event_rows(suffixes["topic_ledger"])),
+        "objective_events": list(objective_rows),
+    }
+    return plan, _aggregate_row(after)
+
+
 def dialogue_delta_from_snapshots(before: ChapterSnapshot, after: ChapterSnapshot):
     """Validate a dialogue-only transition without serializing historical ledgers."""
     from relationship_quest_chat.domain.run_execution import DialogueDelta

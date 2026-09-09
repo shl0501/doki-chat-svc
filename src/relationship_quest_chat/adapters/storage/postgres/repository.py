@@ -3178,9 +3178,11 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
             if turn_no not in before_by_turn and raw_assessments.get(turn_no) != assessment:
                 raise ChapterRepositoryError("projector added an assessment without raw data")
 
-        before_rows = snapshot_to_rows(before)
-        after_rows = snapshot_to_rows(after)
-        plan = _added_rows(before_rows, after_rows)
+        from relationship_quest_chat.adapters.storage.chapter_serde import (
+            assessment_projection_delta,
+        )
+
+        plan, aggregate = assessment_projection_delta(before, after)
         raw_by_turn = {
             result.turn_no: turn_assessment_to_payload(result.assessment) for result in results
         }
@@ -3193,7 +3195,7 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
         conn.execute(
             sa.update(schema.chapter_run_aggregate)
             .where(schema.chapter_run_aggregate.c.run_id == persisted.run_id)
-            .values(updated_at=sa.func.now(), **after_rows.aggregate)
+            .values(updated_at=sa.func.now(), **aggregate)
         )
         self._append(
             conn,

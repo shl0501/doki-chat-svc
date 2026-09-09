@@ -55,3 +55,44 @@ def test_delta_rejects_rewriting_committed_history():
     )
     with pytest.raises(ChapterSerdeError, match="historical dialogue"):
         dialogue_delta_from_snapshots(before, after)
+
+
+@pytest.mark.parametrize("history", [0, 10, 100, 1000])
+def test_projection_delta_matches_canonical_rows_with_full_ledger(history):
+    from relationship_quest_chat.adapters.storage.chapter_serde import assessment_projection_delta
+    from relationship_quest_chat.domain.assessment.models import TurnAssessment
+    from tests.test_split_serde import _MUSICAL_LINE, _musical_disclosure
+
+    repository = InMemoryChapterRunRepository()
+    snapshot = new_run(repository, "projection_delta", free_chat_content(repository))
+    runtime = ChapterRuntime()
+    assessment = TurnAssessment(topic_event_candidates=(_musical_disclosure(),))
+    for turn_no in range(1, history + 2):
+        before = runtime.commit_dialogue(
+            snapshot, user_message="hello", character_dialogue=_MUSICAL_LINE
+        )
+        snapshot = runtime.submit_assessment(before, turn_no=turn_no, assessment=assessment)
+    plan, aggregate = assessment_projection_delta(before, snapshot)
+    canonical = snapshot_to_rows(snapshot)
+    assert plan == _added_rows(snapshot_to_rows(before), canonical)
+    assert aggregate == canonical.aggregate
+    assert len(plan["relationship_events"]) == 1
+    assert len(plan["topic_events"]) == 1
+    assert len(snapshot.evidence_ledger.records) == history + 1
+
+
+def test_projection_delta_rejects_historical_evidence_rewrite():
+    from relationship_quest_chat.adapters.storage.chapter_serde import assessment_projection_delta
+    from relationship_quest_chat.domain.assessment.models import TurnAssessment
+
+    repository = InMemoryChapterRunRepository()
+    runtime = ChapterRuntime()
+    snapshot = new_run(repository, "projection_rewrite", free_chat_content(repository))
+    for turn_no in (1, 2):
+        before = runtime.commit_dialogue(snapshot, user_message="hi", character_dialogue="hello")
+        snapshot = runtime.submit_assessment(before, turn_no=turn_no, assessment=TurnAssessment())
+    ledger = snapshot.evidence_ledger
+    changed = replace(ledger.records[0], proposal_digest="rewritten")
+    after = replace(snapshot, evidence_ledger=replace(ledger, records=(changed, ledger.records[1])))
+    with pytest.raises(ChapterSerdeError, match="historical evidence_ledger"):
+        assessment_projection_delta(before, after)
