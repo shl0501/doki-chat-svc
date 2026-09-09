@@ -65,13 +65,16 @@ def test_duplicate_exact_identity_and_unchanged_effects():
         validate_recovery(before, after, duplicate)
 
 
-def test_ack_hook_stops_before_network_and_records_exact_control_apply(monkeypatch, tmp_path):
+@pytest.mark.parametrize("database_outage", [False, True])
+def test_ack_hook_stops_before_network_and_records_exact_control_apply(
+    monkeypatch, tmp_path, database_outage
+):
     import asyncio
 
-    asyncio.run(_exercise_hook(monkeypatch, tmp_path))
+    asyncio.run(_exercise_hook(monkeypatch, tmp_path, database_outage))
 
 
-async def _exercise_hook(monkeypatch, tmp_path):
+async def _exercise_hook(monkeypatch, tmp_path, database_outage):
     import asyncio
     import json
     import sys
@@ -99,13 +102,25 @@ async def _exercise_hook(monkeypatch, tmp_path):
         calls.append("apply")
         return "applied"
 
+    class RunEventTransportError(Exception):
+        pass
+
+    class LifecycleTransportError(Exception):
+        pass
+
     async def ack(reference):
         calls.append("network_ack")
+        if database_outage and reference["eventId"] == "evt":
+            raise RunEventTransportError() from LifecycleTransportError(
+                "unexpected lifecycle response"
+            )
         return True
 
     for name in ("app", "app.services", "app.services.character", "app.services.conversation"):
         monkeypatch.setitem(sys.modules, name, ModuleType(name))
-    transport = SimpleNamespace(claim_events=claim, ack_event=ack)
+    transport = SimpleNamespace(
+        claim_events=claim, ack_event=ack, RunEventTransportError=RunEventTransportError
+    )
     consumer = SimpleNamespace(apply_run_event=apply)
     monkeypatch.setattr(
         sys.modules["app.services.character"], "chat_svc_events", transport, raising=False
@@ -114,7 +129,7 @@ async def _exercise_hook(monkeypatch, tmp_path):
         sys.modules["app.services.conversation"], "run_event_consumer", consumer, raising=False
     )
     (tmp_path / "control-barrier.arm").write_text(json.dumps(dict(jobId="job", attempt=2)))
-    install(tmp_path)
+    install(tmp_path, database_outage=database_outage)
     await transport.claim_events()
     await consumer.apply_run_event(None, event)
     task = asyncio.create_task(
@@ -127,9 +142,24 @@ async def _exercise_hook(monkeypatch, tmp_path):
         assert marker["apply"]["event_id"] == "evt"
         assert marker["apply"]["outcome"] == "applied"
         assert calls == ["apply"]
+        if database_outage:
+            (tmp_path / "control-db-stopped.json").write_text("{}")
+            (tmp_path / "control-barrier.release").write_text("{}")
+            with pytest.raises(RunEventTransportError):
+                await task
+            failure = json.loads((tmp_path / "control-ack-failure.json").read_text())
+            assert failure["http_response_rejected"] is True
+            assert (failure["event_id"], failure["digest"], failure["db_stopped"]) == (
+                "evt",
+                "digest",
+                True,
+            )
     finally:
-        task.cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await task
+        if not task.done():
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
     assert await transport.ack_event(dict(eventId="other", digest="other", claimToken="token"))
-    assert calls == ["apply", "network_ack"]
+    assert calls == (
+        ["apply", "network_ack", "network_ack"] if database_outage else ["apply", "network_ack"]
+    )

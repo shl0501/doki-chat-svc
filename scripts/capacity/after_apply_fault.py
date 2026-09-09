@@ -46,7 +46,7 @@ def validate_recovery(before, after, duplicate):
         raise ValueError("redelivery identity, ACK, or exactly-once effect mismatch")
 
 
-def install(directory: Path):
+def install(directory: Path, *, database_outage=False):
     """Wrap only this disposable control process; no product callback is changed."""
     from app.services.character import chat_svc_events as transport
     from app.services.conversation import run_event_consumer as consumer
@@ -113,8 +113,31 @@ def install(directory: Path):
                 reached,
                 dict(selected, boundary=BOUNDARY, pid=os.getpid(), apply=outcomes.get(event_id)),
             )
-            await asyncio.Event().wait()  # owned process is killed; existing loop timeout bounds it
-        return await original_ack(reference)
+            if database_outage:
+                while not (directory / "control-barrier.release").exists():
+                    await asyncio.sleep(0.05)
+            else:
+                await asyncio.Event().wait()  # existing consumer timeout bounds this wait
+        try:
+            return await original_ack(reference)
+        except transport.RunEventTransportError as exc:
+            failure_path = directory / "control-ack-failure.json"
+            if database_outage and event_id in target_claims and not failure_path.exists():
+                private_json(
+                    failure_path,
+                    dict(
+                        event_id=event_id,
+                        digest=reference["digest"],
+                        pid=os.getpid(),
+                        failure="RunEventTransportError",
+                        http_response_rejected=(
+                            type(exc.__cause__).__name__ == "LifecycleTransportError"
+                            and str(exc.__cause__) == "unexpected lifecycle response"
+                        ),
+                        db_stopped=(directory / "control-db-stopped.json").exists(),
+                    ),
+                )
+            raise
 
     transport.claim_events, transport.ack_event = claim, ack
     consumer.apply_run_event = apply

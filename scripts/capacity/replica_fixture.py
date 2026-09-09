@@ -524,7 +524,12 @@ async def smoke_case(*, config, output, processes, inventory, descriptors, launc
     fault = config["PROFILE"].get("replica_fault")
     owner = OwnedFleet(processes, descriptors, launch)
     fault_reached = False
-    case_deadline = 240 if fault in ("control-claim-kill", "control-after-apply-kill") else 90
+    database_fault_verified = False
+    case_deadline = (
+        240
+        if fault in ("control-claim-kill", "control-after-apply-kill", "control-ack-db-outage")
+        else 90
+    )
     owner.deadline = time.monotonic() + case_deadline
     stop = asyncio.Event()
     sampler = asyncio.create_task(
@@ -604,7 +609,11 @@ async def smoke_case(*, config, output, processes, inventory, descriptors, launc
                     assert_replay_identity(original, original, accepted["data"], api_turn_id)
                     original["accepted_event_id"] = accepted.get("id")
                     fault_reached = True
-                    if fault in ("control-claim-kill", "control-after-apply-kill"):
+                    if fault in (
+                        "control-claim-kill",
+                        "control-after-apply-kill",
+                        "control-ack-db-outage",
+                    ):
                         from scripts.capacity.runtime import private_json
 
                         private_json(
@@ -626,13 +635,23 @@ async def smoke_case(*, config, output, processes, inventory, descriptors, launc
                     "message",
                     bodies[0]["client_message_id"],
                     disconnect_after="accepted"
-                    if fault in ("control-claim-kill", "control-after-apply-kill")
+                    if fault
+                    in ("control-claim-kill", "control-after-apply-kill", "control-ack-db-outage")
                     else None,
                 )
                 if not fault_reached or original is None:
                     raise RuntimeError("NOT_EXERCISED")
-                if fault in ("control-claim-kill", "control-after-apply-kill"):
-                    if fault == "control-after-apply-kill":
+                if fault in (
+                    "control-claim-kill",
+                    "control-after-apply-kill",
+                    "control-ack-db-outage",
+                ):
+                    if fault == "control-ack-db-outage":
+                        from scripts.capacity.ack_db_outage import outage
+
+                        await outage(owner, config, output, original)
+                        database_fault_verified = True
+                    elif fault == "control-after-apply-kill":
                         from scripts.capacity.after_apply_fault import crash
 
                         await crash(owner, output, original)
@@ -794,6 +813,7 @@ async def smoke_case(*, config, output, processes, inventory, descriptors, launc
         fault=fault,
         fault_exercised=fault_reached if fault else None,
         fault_events=owner.events,
+        database_fault_verified=database_fault_verified,
         case_deadline_seconds=case_deadline,
         errors=errors,
         audits=audits,
@@ -813,7 +833,14 @@ async def smoke_case(*, config, output, processes, inventory, descriptors, launc
         observed_at=time.time(),
         passed=not errors
         and all(audit.get("ok") for audit in audits.values())
-        and (not fault or owner.signal_outcomes_valid())
+        and (
+            not fault
+            or (
+                database_fault_verified
+                if fault == "control-ack-db-outage"
+                else owner.signal_outcomes_valid()
+            )
+        )
         and (bool(fault) or all(row["ok"] for row in measurements.requests))
         and len([row for row in measurements.expected if row["status"] == "committed"]) == 16,
     )
@@ -835,7 +862,13 @@ def main():
     parser.add_argument("--api-source", type=Path, required=True)
     parser.add_argument(
         "--fault",
-        choices=("http-kill", "http-drain", "control-claim-kill", "control-after-apply-kill"),
+        choices=(
+            "http-kill",
+            "http-drain",
+            "control-claim-kill",
+            "control-after-apply-kill",
+            "control-ack-db-outage",
+        ),
     )
     args = parser.parse_args()
     profile = load_profile("normal-1000-probe")

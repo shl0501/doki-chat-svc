@@ -643,10 +643,16 @@ def instrument_shutdown(app):
 def install_control_claim_barrier():
     """Harness-only crash boundary after source claim, before local receipt apply."""
     data = runtime()
-    if data.get("PROFILE", {}).get("replica_fault") == "control-after-apply-kill":
+    if data.get("PROFILE", {}).get("replica_fault") in (
+        "control-after-apply-kill",
+        "control-ack-db-outage",
+    ):
         from scripts.capacity.after_apply_fault import install
 
-        install(Path(os.environ["CAPACITY_RUN_DIR"]))
+        install(
+            Path(os.environ["CAPACITY_RUN_DIR"]),
+            database_outage=data["PROFILE"]["replica_fault"] == "control-ack-db-outage",
+        )
         return
     if data.get("PROFILE", {}).get("replica_fault") != "control-claim-kill":
         return
@@ -764,7 +770,6 @@ class LazyCapacityApp:
 
 
 app = LazyCapacityApp()
-
 
 
 def _stream_relay_snapshot(stream):
