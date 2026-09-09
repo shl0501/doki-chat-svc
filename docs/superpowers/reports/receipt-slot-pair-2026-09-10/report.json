@@ -1,0 +1,871 @@
+{
+  "verdict": {
+    "verdict": "FAIL",
+    "exit_code": 1
+  },
+  "sources": {
+    "api": "e1c483b4441b40ffc0d536e9fa3edea8cdba1ac2",
+    "chat": "723d8a8e7f240fea6c3aeaf5f1e37e680b42d8bc",
+    "scripts_sha256": {
+      "pair.py": "e4102cfd87b8b718118e60a740a1e4327692da99d39c8ed07e942a1ce9bb25b1",
+      "observe.py": "722b8751d150c33878225fcc9f5bb05e3eab7437689605ca0e10d59b63a5b8aa"
+    },
+    "driver_deadline_seconds": 1200,
+    "observer_interval_seconds": 15,
+    "observer_deadline_seconds": 1200
+  },
+  "comparability": {
+    "seed_sha256": {
+      "off": "ac5d93d04ab61aafcee9478b423a89a61d0aa3e6a3e5ef815ba31ef1b195784b",
+      "on": "e1f87799e63fec462cc9efa443a0c99ca05d512d12975170301b773f2bbb1dde"
+    },
+    "identical_seed_identity": true,
+    "seed_note": "Raw token-bearing seed hashes may differ due isolated credentials; compare deterministic character/member identities.",
+    "identical_other_profile_fields": true
+  },
+  "phases": {
+    "off": {
+      "attempts": 11898,
+      "successful": 11293,
+      "failed": 605,
+      "operation_status_code": [
+        {
+          "operation": "call_start",
+          "http_status": "201",
+          "code": "NONE",
+          "ok": true,
+          "count": 1298
+        },
+        {
+          "operation": "clip",
+          "http_status": "200",
+          "code": "NONE",
+          "ok": true,
+          "count": 3483
+        },
+        {
+          "operation": "end",
+          "http_status": "200",
+          "code": "NONE",
+          "ok": true,
+          "count": 884
+        },
+        {
+          "operation": "end",
+          "http_status": "503",
+          "code": "CHAT_SETTLEMENT_UNAVAILABLE",
+          "ok": false,
+          "count": 429
+        },
+        {
+          "operation": "history",
+          "http_status": "200",
+          "code": "NONE",
+          "ok": true,
+          "count": 847
+        },
+        {
+          "operation": "message",
+          "http_status": "200",
+          "code": "GENERATION_STORAGE_CAPACITY_EXCEEDED",
+          "ok": false,
+          "count": 1
+        },
+        {
+          "operation": "message",
+          "http_status": "200",
+          "code": "NONE",
+          "ok": true,
+          "count": 3483
+        },
+        {
+          "operation": "message",
+          "http_status": "429",
+          "code": "GENERATION_CAPACITY_EXCEEDED",
+          "ok": false,
+          "count": 86
+        },
+        {
+          "operation": "message",
+          "http_status": "503",
+          "code": "ASSESSMENT_CAPACITY_EXCEEDED",
+          "ok": false,
+          "count": 20
+        },
+        {
+          "operation": "opening",
+          "http_status": "200",
+          "code": "NONE",
+          "ok": true,
+          "count": 1298
+        },
+        {
+          "operation": "opening",
+          "http_status": "429",
+          "code": "GENERATION_CAPACITY_EXCEEDED",
+          "ok": false,
+          "count": 9
+        },
+        {
+          "operation": "opening",
+          "http_status": "503",
+          "code": "CHAT_STREAM_CAPACITY_EXCEEDED",
+          "ok": false,
+          "count": 60
+        }
+      ],
+      "latency_all_recorded_attempts": {
+        "count": 11898,
+        "minimum_seconds": 0.00849399995058775,
+        "p50_seconds": 0.11446137505117804,
+        "p95_seconds": 3.0155877920333296,
+        "p99_seconds": 45.01713233301416,
+        "maximum_seconds": 45.13317333289888,
+        "total_attempt_seconds": 17536.322716645314
+      },
+      "by_operation": {
+        "call_start": {
+          "attempts": 1298,
+          "successful": 1298,
+          "failed": 0,
+          "latency_all_attempts": {
+            "count": 1298,
+            "minimum_seconds": 0.00849399995058775,
+            "p50_seconds": 0.01125858398154378,
+            "p95_seconds": 0.03002962493337691,
+            "p99_seconds": 0.051284999935887754,
+            "maximum_seconds": 0.08954974997323006,
+            "total_attempt_seconds": 19.65339987585321
+          }
+        },
+        "clip": {
+          "attempts": 3483,
+          "successful": 3483,
+          "failed": 0,
+          "latency_all_attempts": {
+            "count": 3483,
+            "minimum_seconds": 0.10351645899936557,
+            "p50_seconds": 0.10764679103158414,
+            "p95_seconds": 0.11416691599879414,
+            "p99_seconds": 0.13597049994859844,
+            "maximum_seconds": 0.21265854209195822,
+            "total_attempt_seconds": 379.1108468219172
+          }
+        },
+        "end": {
+          "attempts": 1313,
+          "successful": 884,
+          "failed": 429,
+          "latency_all_attempts": {
+            "count": 1313,
+            "minimum_seconds": 0.00955791596788913,
+            "p50_seconds": 2.626980875036679,
+            "p95_seconds": 45.036958959070034,
+            "p99_seconds": 45.04685875005089,
+            "maximum_seconds": 45.13317333289888,
+            "total_attempt_seconds": 12138.60591844481
+          }
+        },
+        "history": {
+          "attempts": 847,
+          "successful": 847,
+          "failed": 0,
+          "latency_all_attempts": {
+            "count": 847,
+            "minimum_seconds": 0.02259466703981161,
+            "p50_seconds": 0.03957358293700963,
+            "p95_seconds": 0.10173058300279081,
+            "p99_seconds": 0.14683833299204707,
+            "maximum_seconds": 0.2239520000293851,
+            "total_attempt_seconds": 39.53715664020274
+          }
+        },
+        "message": {
+          "attempts": 3590,
+          "successful": 3483,
+          "failed": 107,
+          "latency_all_attempts": {
+            "count": 3590,
+            "minimum_seconds": 0.07563533296342939,
+            "p50_seconds": 0.8039216250181198,
+            "p95_seconds": 1.4265430419472978,
+            "p99_seconds": 1.6684312500292435,
+            "maximum_seconds": 2.0432749160099775,
+            "total_attempt_seconds": 3329.1779402224347
+          }
+        },
+        "opening": {
+          "attempts": 1367,
+          "successful": 1298,
+          "failed": 69,
+          "latency_all_attempts": {
+            "count": 1367,
+            "minimum_seconds": 0.02625320793595165,
+            "p50_seconds": 1.0065351250814274,
+            "p95_seconds": 2.7560769580304623,
+            "p99_seconds": 4.351337458007038,
+            "maximum_seconds": 5.294801209005527,
+            "total_attempt_seconds": 1630.237454640097
+          }
+        }
+      },
+      "by_phase": {
+        "cleanup": {
+          "attempts": 596,
+          "successful": 585,
+          "failed": 11,
+          "operation_status_code": [
+            {
+              "operation": "end",
+              "http_status": "200",
+              "code": "NONE",
+              "ok": true,
+              "count": 585
+            },
+            {
+              "operation": "end",
+              "http_status": "503",
+              "code": "CHAT_SETTLEMENT_UNAVAILABLE",
+              "ok": false,
+              "count": 11
+            }
+          ],
+          "end_latency_all_attempts": {
+            "count": 596,
+            "minimum_seconds": 0.00955791596788913,
+            "p50_seconds": 3.0068002499174327,
+            "p95_seconds": 6.0413737499620765,
+            "p99_seconds": 45.02514391602017,
+            "maximum_seconds": 45.03674370900262,
+            "total_attempt_seconds": 2498.422776127234
+          }
+        },
+        "drain": {
+          "attempts": 12,
+          "successful": 12,
+          "failed": 0,
+          "operation_status_code": [
+            {
+              "operation": "clip",
+              "http_status": "200",
+              "code": "NONE",
+              "ok": true,
+              "count": 11
+            },
+            {
+              "operation": "history",
+              "http_status": "200",
+              "code": "NONE",
+              "ok": true,
+              "count": 1
+            }
+          ],
+          "end_latency_all_attempts": {
+            "count": 0,
+            "minimum_seconds": null,
+            "p50_seconds": null,
+            "p95_seconds": null,
+            "p99_seconds": null,
+            "maximum_seconds": null,
+            "total_attempt_seconds": 0
+          }
+        },
+        "initialization": {
+          "attempts": 2000,
+          "successful": 2000,
+          "failed": 0,
+          "operation_status_code": [
+            {
+              "operation": "call_start",
+              "http_status": "201",
+              "code": "NONE",
+              "ok": true,
+              "count": 1000
+            },
+            {
+              "operation": "opening",
+              "http_status": "200",
+              "code": "NONE",
+              "ok": true,
+              "count": 1000
+            }
+          ],
+          "end_latency_all_attempts": {
+            "count": 0,
+            "minimum_seconds": null,
+            "p50_seconds": null,
+            "p95_seconds": null,
+            "p99_seconds": null,
+            "maximum_seconds": null,
+            "total_attempt_seconds": 0
+          }
+        },
+        "paced": {
+          "attempts": 9290,
+          "successful": 8696,
+          "failed": 594,
+          "operation_status_code": [
+            {
+              "operation": "call_start",
+              "http_status": "201",
+              "code": "NONE",
+              "ok": true,
+              "count": 298
+            },
+            {
+              "operation": "clip",
+              "http_status": "200",
+              "code": "NONE",
+              "ok": true,
+              "count": 3472
+            },
+            {
+              "operation": "end",
+              "http_status": "200",
+              "code": "NONE",
+              "ok": true,
+              "count": 299
+            },
+            {
+              "operation": "end",
+              "http_status": "503",
+              "code": "CHAT_SETTLEMENT_UNAVAILABLE",
+              "ok": false,
+              "count": 418
+            },
+            {
+              "operation": "history",
+              "http_status": "200",
+              "code": "NONE",
+              "ok": true,
+              "count": 846
+            },
+            {
+              "operation": "message",
+              "http_status": "200",
+              "code": "GENERATION_STORAGE_CAPACITY_EXCEEDED",
+              "ok": false,
+              "count": 1
+            },
+            {
+              "operation": "message",
+              "http_status": "200",
+              "code": "NONE",
+              "ok": true,
+              "count": 3483
+            },
+            {
+              "operation": "message",
+              "http_status": "429",
+              "code": "GENERATION_CAPACITY_EXCEEDED",
+              "ok": false,
+              "count": 86
+            },
+            {
+              "operation": "message",
+              "http_status": "503",
+              "code": "ASSESSMENT_CAPACITY_EXCEEDED",
+              "ok": false,
+              "count": 20
+            },
+            {
+              "operation": "opening",
+              "http_status": "200",
+              "code": "NONE",
+              "ok": true,
+              "count": 298
+            },
+            {
+              "operation": "opening",
+              "http_status": "429",
+              "code": "GENERATION_CAPACITY_EXCEEDED",
+              "ok": false,
+              "count": 9
+            },
+            {
+              "operation": "opening",
+              "http_status": "503",
+              "code": "CHAT_STREAM_CAPACITY_EXCEEDED",
+              "ok": false,
+              "count": 60
+            }
+          ],
+          "end_latency_all_attempts": {
+            "count": 717,
+            "minimum_seconds": 0.010522749973461032,
+            "p50_seconds": 0.05474849999882281,
+            "p95_seconds": 45.04077900003176,
+            "p99_seconds": 45.05506358295679,
+            "maximum_seconds": 45.13317333289888,
+            "total_attempt_seconds": 9640.183142317575
+          }
+        }
+      },
+      "final_driver_report_exists": false,
+      "workload_started_turns": null,
+      "missed_busy_starts": null,
+      "unfinished_inflight_requests": null,
+      "launcher_failure": "TimeoutExpired",
+      "runtime_exit_code": 1,
+      "observer_exit_code": 0,
+      "verdict": "FAIL",
+      "cleanup": {
+        "owned_container_removed": true,
+        "archive_exit_code": 0,
+        "processes_exited": true,
+        "errors": []
+      },
+      "observer": {
+        "samples": 80,
+        "interval_seconds": 15,
+        "activation_verified": true,
+        "identity_consistent": true,
+        "expected_reserved": false,
+        "first_validated_partitions": null,
+        "stop_reason": "deadline",
+        "final": true
+      },
+      "owned_runtime_reaped": true,
+      "owned_observer_reaped": true
+    },
+    "on": {
+      "attempts": 12388,
+      "successful": 11961,
+      "failed": 427,
+      "operation_status_code": [
+        {
+          "operation": "call_start",
+          "http_status": "201",
+          "code": "NONE",
+          "ok": true,
+          "count": 1300
+        },
+        {
+          "operation": "clip",
+          "http_status": "200",
+          "code": "NONE",
+          "ok": true,
+          "count": 3762
+        },
+        {
+          "operation": "end",
+          "http_status": "200",
+          "code": "NONE",
+          "ok": true,
+          "count": 883
+        },
+        {
+          "operation": "end",
+          "http_status": "503",
+          "code": "CHAT_SETTLEMENT_UNAVAILABLE",
+          "ok": false,
+          "count": 261
+        },
+        {
+          "operation": "history",
+          "http_status": "200",
+          "code": "NONE",
+          "ok": true,
+          "count": 954
+        },
+        {
+          "operation": "message",
+          "http_status": "200",
+          "code": "GENERATION_STORAGE_CAPACITY_EXCEEDED",
+          "ok": false,
+          "count": 1
+        },
+        {
+          "operation": "message",
+          "http_status": "200",
+          "code": "NONE",
+          "ok": true,
+          "count": 3762
+        },
+        {
+          "operation": "message",
+          "http_status": "429",
+          "code": "GENERATION_CAPACITY_EXCEEDED",
+          "ok": false,
+          "count": 64
+        },
+        {
+          "operation": "message",
+          "http_status": "503",
+          "code": "ASSESSMENT_CAPACITY_EXCEEDED",
+          "ok": false,
+          "count": 9
+        },
+        {
+          "operation": "opening",
+          "http_status": "200",
+          "code": "NONE",
+          "ok": true,
+          "count": 1300
+        },
+        {
+          "operation": "opening",
+          "http_status": "429",
+          "code": "GENERATION_CAPACITY_EXCEEDED",
+          "ok": false,
+          "count": 13
+        },
+        {
+          "operation": "opening",
+          "http_status": "503",
+          "code": "CHAT_STREAM_CAPACITY_EXCEEDED",
+          "ok": false,
+          "count": 79
+        }
+      ],
+      "latency_all_recorded_attempts": {
+        "count": 12388,
+        "minimum_seconds": 0.008652874967083335,
+        "p50_seconds": 0.1122084999224171,
+        "p95_seconds": 3.010614125058055,
+        "p99_seconds": 31.981347791966982,
+        "maximum_seconds": 45.042064708075486,
+        "total_attempt_seconds": 14848.918739264831
+      },
+      "by_operation": {
+        "call_start": {
+          "attempts": 1300,
+          "successful": 1300,
+          "failed": 0,
+          "latency_all_attempts": {
+            "count": 1300,
+            "minimum_seconds": 0.008652874967083335,
+            "p50_seconds": 0.010916374973021448,
+            "p95_seconds": 0.030217125080525875,
+            "p99_seconds": 0.04537454200908542,
+            "maximum_seconds": 0.10310083301737905,
+            "total_attempt_seconds": 19.300456910859793
+          }
+        },
+        "clip": {
+          "attempts": 3762,
+          "successful": 3762,
+          "failed": 0,
+          "latency_all_attempts": {
+            "count": 3762,
+            "minimum_seconds": 0.1036994579480961,
+            "p50_seconds": 0.10725450003519654,
+            "p95_seconds": 0.11275400000158697,
+            "p99_seconds": 0.13298300001770258,
+            "maximum_seconds": 0.22382583294529468,
+            "total_attempt_seconds": 407.01015077892225
+          }
+        },
+        "end": {
+          "attempts": 1144,
+          "successful": 883,
+          "failed": 261,
+          "latency_all_attempts": {
+            "count": 1144,
+            "minimum_seconds": 0.011444792035035789,
+            "p50_seconds": 2.9436579999746755,
+            "p95_seconds": 39.219237457960844,
+            "p99_seconds": 45.0310217080405,
+            "maximum_seconds": 45.042064708075486,
+            "total_attempt_seconds": 9267.65966191655
+          }
+        },
+        "history": {
+          "attempts": 954,
+          "successful": 954,
+          "failed": 0,
+          "latency_all_attempts": {
+            "count": 954,
+            "minimum_seconds": 0.018898584065027535,
+            "p50_seconds": 0.03927816601935774,
+            "p95_seconds": 0.08765791694168001,
+            "p99_seconds": 0.12724720896221697,
+            "maximum_seconds": 0.18889429094269872,
+            "total_attempt_seconds": 42.09910194086842
+          }
+        },
+        "message": {
+          "attempts": 3836,
+          "successful": 3762,
+          "failed": 74,
+          "latency_all_attempts": {
+            "count": 3836,
+            "minimum_seconds": 0.07747541600838304,
+            "p50_seconds": 0.7756384169915691,
+            "p95_seconds": 1.3403597919968888,
+            "p99_seconds": 1.6319513330236077,
+            "maximum_seconds": 1.8692695420468226,
+            "total_attempt_seconds": 3308.205015969579
+          }
+        },
+        "opening": {
+          "attempts": 1392,
+          "successful": 1300,
+          "failed": 92,
+          "latency_all_attempts": {
+            "count": 1392,
+            "minimum_seconds": 0.01766649994533509,
+            "p50_seconds": 1.0068504159571603,
+            "p95_seconds": 4.2128524169093,
+            "p99_seconds": 5.73859783296939,
+            "maximum_seconds": 6.475880624959245,
+            "total_attempt_seconds": 1804.6443517480511
+          }
+        }
+      },
+      "by_phase": {
+        "cleanup": {
+          "attempts": 596,
+          "successful": 583,
+          "failed": 13,
+          "operation_status_code": [
+            {
+              "operation": "end",
+              "http_status": "200",
+              "code": "NONE",
+              "ok": true,
+              "count": 583
+            },
+            {
+              "operation": "end",
+              "http_status": "503",
+              "code": "CHAT_SETTLEMENT_UNAVAILABLE",
+              "ok": false,
+              "count": 13
+            }
+          ],
+          "end_latency_all_attempts": {
+            "count": 596,
+            "minimum_seconds": 0.9408231660490856,
+            "p50_seconds": 3.008325417060405,
+            "p95_seconds": 6.070038166013546,
+            "p99_seconds": 45.029411958064884,
+            "maximum_seconds": 45.0353785000043,
+            "total_attempt_seconds": 2481.622968046111
+          }
+        },
+        "drain": {
+          "attempts": 24,
+          "successful": 24,
+          "failed": 0,
+          "operation_status_code": [
+            {
+              "operation": "clip",
+              "http_status": "200",
+              "code": "NONE",
+              "ok": true,
+              "count": 11
+            },
+            {
+              "operation": "history",
+              "http_status": "200",
+              "code": "NONE",
+              "ok": true,
+              "count": 13
+            }
+          ],
+          "end_latency_all_attempts": {
+            "count": 0,
+            "minimum_seconds": null,
+            "p50_seconds": null,
+            "p95_seconds": null,
+            "p99_seconds": null,
+            "maximum_seconds": null,
+            "total_attempt_seconds": 0
+          }
+        },
+        "initialization": {
+          "attempts": 2000,
+          "successful": 2000,
+          "failed": 0,
+          "operation_status_code": [
+            {
+              "operation": "call_start",
+              "http_status": "201",
+              "code": "NONE",
+              "ok": true,
+              "count": 1000
+            },
+            {
+              "operation": "opening",
+              "http_status": "200",
+              "code": "NONE",
+              "ok": true,
+              "count": 1000
+            }
+          ],
+          "end_latency_all_attempts": {
+            "count": 0,
+            "minimum_seconds": null,
+            "p50_seconds": null,
+            "p95_seconds": null,
+            "p99_seconds": null,
+            "maximum_seconds": null,
+            "total_attempt_seconds": 0
+          }
+        },
+        "paced": {
+          "attempts": 9768,
+          "successful": 9354,
+          "failed": 414,
+          "operation_status_code": [
+            {
+              "operation": "call_start",
+              "http_status": "201",
+              "code": "NONE",
+              "ok": true,
+              "count": 300
+            },
+            {
+              "operation": "clip",
+              "http_status": "200",
+              "code": "NONE",
+              "ok": true,
+              "count": 3751
+            },
+            {
+              "operation": "end",
+              "http_status": "200",
+              "code": "NONE",
+              "ok": true,
+              "count": 300
+            },
+            {
+              "operation": "end",
+              "http_status": "503",
+              "code": "CHAT_SETTLEMENT_UNAVAILABLE",
+              "ok": false,
+              "count": 248
+            },
+            {
+              "operation": "history",
+              "http_status": "200",
+              "code": "NONE",
+              "ok": true,
+              "count": 941
+            },
+            {
+              "operation": "message",
+              "http_status": "200",
+              "code": "GENERATION_STORAGE_CAPACITY_EXCEEDED",
+              "ok": false,
+              "count": 1
+            },
+            {
+              "operation": "message",
+              "http_status": "200",
+              "code": "NONE",
+              "ok": true,
+              "count": 3762
+            },
+            {
+              "operation": "message",
+              "http_status": "429",
+              "code": "GENERATION_CAPACITY_EXCEEDED",
+              "ok": false,
+              "count": 64
+            },
+            {
+              "operation": "message",
+              "http_status": "503",
+              "code": "ASSESSMENT_CAPACITY_EXCEEDED",
+              "ok": false,
+              "count": 9
+            },
+            {
+              "operation": "opening",
+              "http_status": "200",
+              "code": "NONE",
+              "ok": true,
+              "count": 300
+            },
+            {
+              "operation": "opening",
+              "http_status": "429",
+              "code": "GENERATION_CAPACITY_EXCEEDED",
+              "ok": false,
+              "count": 13
+            },
+            {
+              "operation": "opening",
+              "http_status": "503",
+              "code": "CHAT_STREAM_CAPACITY_EXCEEDED",
+              "ok": false,
+              "count": 79
+            }
+          ],
+          "end_latency_all_attempts": {
+            "count": 548,
+            "minimum_seconds": 0.011444792035035789,
+            "p50_seconds": 0.05878679093439132,
+            "p95_seconds": 41.752524042036384,
+            "p99_seconds": 45.03353341703769,
+            "maximum_seconds": 45.042064708075486,
+            "total_attempt_seconds": 6786.036693870439
+          }
+        }
+      },
+      "final_driver_report_exists": false,
+      "workload_started_turns": null,
+      "missed_busy_starts": null,
+      "unfinished_inflight_requests": null,
+      "launcher_failure": "TimeoutExpired",
+      "runtime_exit_code": 1,
+      "observer_exit_code": 0,
+      "verdict": "FAIL",
+      "cleanup": {
+        "owned_container_removed": true,
+        "archive_exit_code": 0,
+        "processes_exited": true,
+        "errors": []
+      },
+      "observer": {
+        "samples": 80,
+        "interval_seconds": 15,
+        "activation_verified": true,
+        "identity_consistent": true,
+        "expected_reserved": true,
+        "first_validated_partitions": {
+          "normal": {
+            "limit": 3,
+            "active": 0,
+            "waiting": 0
+          },
+          "receipt": {
+            "limit": 1,
+            "active": 0,
+            "waiting": 0
+          }
+        },
+        "stop_reason": "deadline",
+        "final": true
+      },
+      "owned_runtime_reaped": true,
+      "owned_observer_reaped": true
+    }
+  },
+  "raw_sha256": {
+    "off/results/normal-1000-probe/requests.jsonl": "4c7b1e009bfb0a215808dc1121cdf811933110ceecb29e5d14d0cf82bf189fa6",
+    "off/cleanup.json": "8656159d7e00e12e496699fde6d85660a3a29925d6696fa5f44c44ebea5b2745",
+    "off/manifest.json": "103ccea0bc83b38f287f3740abe6ef864705556be7959e245a11078c8c8e10c9",
+    "off/control-capacity-observer-metadata.json": "a857b793eb795fe40e197f724eec419f3682b0f228d8d4e537f657180598baa4",
+    "off-launcher.log": "162844078498f9975379d45d837a99aa4889dba3fcc823f4171596fd8813d19d",
+    "on/results/normal-1000-probe/requests.jsonl": "2064f799559cca7e7cee904168ff3799866dcdc879745dad3904709dd811d2fd",
+    "on/cleanup.json": "8656159d7e00e12e496699fde6d85660a3a29925d6696fa5f44c44ebea5b2745",
+    "on/manifest.json": "f95e16edeb94e2549a5e6cfdc075086f70458ae1dea73cbd2b882f4a66091af3",
+    "on/control-capacity-observer-metadata.json": "74e77f510b83c745aa9de6333e1d4a2283ad04fbf3f6412ea474e70ddaa17604",
+    "on-launcher.log": "9d0a6cd68eaa2f970b966e80c4ed7fb22a5b6c69675d9dfb35e4a8da2040251b",
+    "pair-status.json": "1b0efa8af96c9667595a28dba7d71ba8d9c303d932a4052ec6e2095a69dbb6e7",
+    "pair-result.json": "ed92717f12b8ba917ad1adcd8710ee40e8bcf1eb7f9b3e850bf9056691c2cff1",
+    "comparability.json": "35637bd28dc5ada94ecd5a6fd14123565c93007c77d0b786b89bad34760dc829",
+    "sources.json": "c4ce3f1969bfe1b5c9362f7bd3c6e713aec583d617b033240dac1edc0300136a",
+    "observer-cohort-summary.json": "2a40ebe7ad9d7d6047ae766799e8d0b12e53cd79bf891baed9e3e9d5d32c00fa"
+  },
+  "limits": [
+    "Latency percentiles use nearest rank over all recorded finished attempts, including errors; they exclude unrecorded in-flight work and are not completion-time estimates.",
+    "No final driver reports or persisted start/busy schedule exist; started/missed/inflight counts unavailable, not zero.",
+    "Cleanup proves owned infrastructure removal, not call completion.",
+    "Single sequential OFF then ON trial; no randomized repetitions, no production capacity recommendation.",
+    "Raw source sources.json executed=false is preflight metadata; pair-status/result and launcher logs establish actual execution."
+  ]
+}
