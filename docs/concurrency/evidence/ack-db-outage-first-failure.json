@@ -1,0 +1,97 @@
+{
+  "outcome": "FAIL",
+  "source_chat": {
+    "commit": "1bcd6ea5a5071535e5d68872c3f7a3f494ebd647",
+    "status": ""
+  },
+  "source_api": {
+    "commit": "e1c483b4441b40ffc0d536e9fa3edea8cdba1ac2",
+    "status": ""
+  },
+  "raw_directory": "/private/tmp/rqc-control-ack-db-outage-live-20260910",
+  "raw_sha256": {
+    "manifest.json": "ab7f3ac89b52f6f7cebbc60a38c1daac1b326ef6e437aebe4df76d93c306ee0d",
+    "replica-report.json": "c63b3e54cbac1bcd1ff20b25d892b97f8af8196972508d25441d5026f872fc75",
+    "ack-db-outage-before.json": "0ec63dc69c3a6a54d21fc0ef4f3341c46a3703d81e0df91b8fd80df2dcee3958",
+    "ack-db-outage-proof.json": "f7b994983f45fb6ad1a0ec474e4c030ae6ce57528059b6ff072a2d9463f88097",
+    "control-ack-failure.json": "a82961f4b91b0aa9fafb834e56252d22d0567e7c2d55312019bd66c154c8fda4",
+    "cleanup.json": "8656159d7e00e12e496699fde6d85660a3a29925d6696fa5f44c44ebea5b2745",
+    "database-archive.sql": "e0c4f2337cd50b7173fec048b22d54c959f864efaf40c37277eac7356d9e2096",
+    "worker0-1.log": "f7c1c6222905e675fa0ff9740aa0cdf76f1bba54a03d084122427aa46013cdb0",
+    "wire/requests.jsonl": "6f95c62ebce4120c140689ecf28a75e7143c1ed6697feaf6183ce4d02e5ac37a"
+  },
+  "fixture_errors": [
+    {
+      "error_type": "RuntimeError",
+      "code": "end failed"
+    }
+  ],
+  "partial_ack_proof": {
+    "committed_api_receipt": true,
+    "actual_ack_http_failure_while_db_stopped": true,
+    "exact_ack_recovered": true,
+    "domain_effects_unchanged": true
+  },
+  "audit_error_counts": {
+    "canonical": {
+      "CALL_END_NOT_DURABLE": 2,
+      "CALL_END_INTENT_NOT_COMPLETE": 2,
+      "CALL_END_MARKER_MISSING_OR_DUPLICATE": 2,
+      "FINALIZATION_LEDGER_NOT_SUCCEEDED": 2,
+      "SETTLEMENT_COUNT_NOT_ONE_IN_BOTH_DATABASES": 2,
+      "ENDED_CALL_CHAT_RUN_NOT_COMPLETED": 2,
+      "ASSESSMENT_JOBS_NOT_COMPLETE": 1,
+      "RESULTS_NOT_COMPLETE": 1,
+      "ASSESSMENTS_NOT_COMPLETE": 1,
+      "ASSESSMENT_CURSOR_BEHIND_COMMITTED_TURN": 1,
+      "OUTSTANDING_ASSESSMENT_CREDIT": 1,
+      "FINALIZATION_UNFINISHED": 1,
+      "ASSESSMENT_UNFINISHED": 1
+    },
+    "history": {
+      "NO_HISTORY_RESPONSES_FOR_PROOF": 1
+    },
+    "inventory": {}
+  },
+  "target_final_state": {
+    "public.chat_run_finalization": {
+      "state": "pending",
+      "attempt_count": "1",
+      "last_error_code": null,
+      "created_at": "2026-09-09 19:22:22.354489+00",
+      "updated_at": "2026-09-09 19:22:29.265856+00"
+    },
+    "runtime.assessment_admission_credits": {
+      "state": "ASSESSMENT",
+      "created_at": "2026-09-09 19:22:23.142811+00",
+      "updated_at": "2026-09-09 19:22:23.700803+00"
+    },
+    "runtime.assessment_jobs": {
+      "status": "RUNNING",
+      "attempts": "0",
+      "claim_version": "1",
+      "lease_expires_at": "2026-09-09 19:24:23.750501+00",
+      "created_at": "2026-09-09 19:22:23.693309+00",
+      "updated_at": "2026-09-09 19:22:23.750501+00"
+    },
+    "runtime.chapter_runs": {
+      "status": "RESOLVING",
+      "current_turn_no": "1",
+      "assessed_through_turn": "0"
+    }
+  },
+  "observed_target_end": {
+    "status": 503,
+    "code": "CHAT_SETTLEMENT_UNAVAILABLE",
+    "elapsed_seconds": 45.04752658295911
+  },
+  "worker_stopped_utc": "2026-09-09T19:23:12.686+00:00",
+  "cleanup": {
+    "owned_container_removed": true,
+    "archive_exit_code": 0,
+    "processes_exited": true,
+    "errors": []
+  },
+  "interpretation": "Assessment lease recovery horizon was not observed: cleanup preceded lease expiry by about71seconds. No worker crash or failed post-expiry recovery is established.",
+  "capacity_qualified": false
+}

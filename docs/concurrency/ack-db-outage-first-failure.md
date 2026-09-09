@@ -1,0 +1,13 @@
+# Database-outage first trial: failure and recovery horizon
+
+**Overall FAIL remains unchanged.** The actual database-outage/ACK boundary was exercised and the exact ACK recovered with unchanged canonical/API effects, but the target end request returned 503 after 45.048 seconds. The final canonical audit reported unfinished assessment, outstanding credit, and incomplete finalization; history proof was absent because execution stopped before history requests. Inventory passed. Owned cleanup and archive creation completed successfully.
+
+The saved archive makes the unfinished work concrete: the target assessment was RUNNING, claim version1, attempts0, claimed at `19:22:23.750501Z`, with the unchanged 120-second lease expiring at `19:24:23.750501Z`. Its credit remained ASSESSMENT; the run was RESOLVING at turn1/cursor0; API finalization was pending.
+
+Worker0 logged a completed provider call, two failed storage retries, failure-record OperationalError at `19:22:24.927Z`, then execution failure. This does not establish a worker process crash: the workers continued polling and later emitted orderly stopped records at approximately `19:23:12.686Z`. Cleanup therefore stopped observation about **71 seconds before the existing assessment lease could expire**.
+
+The source mechanism matches that state. `assessment_worker/scheduler.py:163` invokes `recover_expired_leases` on the polling path when a slot is available. `adapters/storage/postgres/repository.py:3271` only returns RUNNING rows to PENDING when their lease has expired. The fixture raises on the first unsuccessful end request. Consequently, this trial did not observe the natural recovery horizon; it cannot prove that post-expiry recovery fails. No product defect is established by these artifacts alone.
+
+A follow-up should preserve this first end503 and raw FAIL, then separately observe assessment lease recovery, projection/credit release, and a repeated end request within the already configured 240-second fault-case deadline. It must not shorten the lease, increase the normal workload deadline, or relabel this first result. A missing recovery after the natural expiry would provide a materially different failure to diagnose.
+
+Actual sources: clean Chat `1bcd6ea5a5071535e5d68872c3f7a3f494ebd647`, API `e1c483b4441b40ffc0d536e9fa3edea8cdba1ac2`. Raw evidence remains `/private/tmp/rqc-control-ack-db-outage-live-20260910`. The accompanying sanitized JSON records raw hashes and the target's nonidentifying final-state fields. This review used saved logs/COPY archive only, without a live database query or workload. The partial ACK success is not an overall recovery, capacity, or unknown-post-ACK-commit response-loss PASS.
