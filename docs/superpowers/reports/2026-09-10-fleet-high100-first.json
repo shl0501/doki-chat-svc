@@ -1,0 +1,395 @@
+{
+  "name": "high-100",
+  "users": 100,
+  "active_users": 100,
+  "target_tps": 6.666666666666667,
+  "duration_seconds": 120.0,
+  "planned_turn_starts": 800,
+  "started_turns": 800,
+  "missed_busy_starts": 0,
+  "source_chat": {
+    "commit": "37c8f5297f2cd8dab3861fd72d84b4b6e6d033b2",
+    "status": "?? .venv"
+  },
+  "source_api": {
+    "commit": "4247c6c0d87bc39f1186e3bcf240f8db60d43a8d",
+    "status": "?? .venv"
+  },
+  "operations": {
+    "call_start": {
+      "count": 100,
+      "p50_ms": 12.672,
+      "p95_ms": 18.96,
+      "p99_ms": 86.367,
+      "max_ms": 86.397,
+      "success": 100,
+      "failures": 0,
+      "codes": {
+        "201": 100
+      },
+      "successful_latency": {
+        "count": 100,
+        "p50_ms": 12.672,
+        "p95_ms": 18.96,
+        "p99_ms": 86.367,
+        "max_ms": 86.397
+      },
+      "by_phase": {
+        "initialization": {
+          "count": 100,
+          "p50_ms": 12.672,
+          "p95_ms": 18.96,
+          "p99_ms": 86.367,
+          "max_ms": 86.397,
+          "failures": 0
+        }
+      }
+    },
+    "opening": {
+      "count": 100,
+      "p50_ms": 981.356,
+      "p95_ms": 1556.857,
+      "p99_ms": 2014.359,
+      "max_ms": 2017.154,
+      "success": 100,
+      "failures": 0,
+      "codes": {
+        "200": 100
+      },
+      "successful_latency": {
+        "count": 100,
+        "p50_ms": 981.356,
+        "p95_ms": 1556.857,
+        "p99_ms": 2014.359,
+        "max_ms": 2017.154
+      },
+      "by_phase": {
+        "initialization": {
+          "count": 100,
+          "p50_ms": 981.356,
+          "p95_ms": 1556.857,
+          "p99_ms": 2014.359,
+          "max_ms": 2017.154,
+          "failures": 0
+        }
+      }
+    },
+    "message": {
+      "count": 800,
+      "p50_ms": 652.436,
+      "p95_ms": 707.542,
+      "p99_ms": 741.863,
+      "max_ms": 816.357,
+      "success": 800,
+      "failures": 0,
+      "codes": {
+        "200": 800
+      },
+      "successful_latency": {
+        "count": 800,
+        "p50_ms": 652.436,
+        "p95_ms": 707.542,
+        "p99_ms": 741.863,
+        "max_ms": 816.357
+      },
+      "by_phase": {
+        "paced": {
+          "count": 800,
+          "p50_ms": 652.436,
+          "p95_ms": 707.542,
+          "p99_ms": 741.863,
+          "max_ms": 816.357,
+          "failures": 0
+        }
+      }
+    },
+    "clip": {
+      "count": 800,
+      "p50_ms": 106.41,
+      "p95_ms": 109.025,
+      "p99_ms": 113.776,
+      "max_ms": 125.234,
+      "success": 800,
+      "failures": 0,
+      "codes": {
+        "200": 800
+      },
+      "successful_latency": {
+        "count": 800,
+        "p50_ms": 106.41,
+        "p95_ms": 109.025,
+        "p99_ms": 113.776,
+        "max_ms": 125.234
+      },
+      "by_phase": {
+        "drain": {
+          "count": 4,
+          "p50_ms": 108.873,
+          "p95_ms": 110.055,
+          "p99_ms": 110.055,
+          "max_ms": 110.055,
+          "failures": 0
+        },
+        "paced": {
+          "count": 796,
+          "p50_ms": 106.405,
+          "p95_ms": 109.02,
+          "p99_ms": 115.028,
+          "max_ms": 125.234,
+          "failures": 0
+        }
+      }
+    },
+    "history": {
+      "count": 200,
+      "p50_ms": 23.402,
+      "p95_ms": 28.978,
+      "p99_ms": 39.813,
+      "max_ms": 53.256,
+      "success": 200,
+      "failures": 0,
+      "codes": {
+        "200": 200
+      },
+      "successful_latency": {
+        "count": 200,
+        "p50_ms": 23.402,
+        "p95_ms": 28.978,
+        "p99_ms": 39.813,
+        "max_ms": 53.256
+      },
+      "by_phase": {
+        "paced": {
+          "count": 200,
+          "p50_ms": 23.402,
+          "p95_ms": 28.978,
+          "p99_ms": 39.813,
+          "max_ms": 53.256,
+          "failures": 0
+        }
+      }
+    },
+    "end": {
+      "count": 100,
+      "p50_ms": 3571.38,
+      "p95_ms": 4958.754,
+      "p99_ms": 5278.944,
+      "max_ms": 5297.358,
+      "success": 100,
+      "failures": 0,
+      "codes": {
+        "200": 100
+      },
+      "successful_latency": {
+        "count": 100,
+        "p50_ms": 3571.38,
+        "p95_ms": 4958.754,
+        "p99_ms": 5278.944,
+        "max_ms": 5297.358
+      },
+      "by_phase": {
+        "drain": {
+          "count": 5,
+          "p50_ms": 4520.339,
+          "p95_ms": 5085.359,
+          "p99_ms": 5085.359,
+          "max_ms": 5085.359,
+          "failures": 0
+        },
+        "paced": {
+          "count": 95,
+          "p50_ms": 3548.642,
+          "p95_ms": 4958.754,
+          "p99_ms": 5297.358,
+          "max_ms": 5297.358,
+          "failures": 0
+        }
+      }
+    },
+    "final_history": {
+      "count": 100,
+      "p50_ms": 28.971,
+      "p95_ms": 36.352,
+      "p99_ms": 67.865,
+      "max_ms": 82.626,
+      "success": 100,
+      "failures": 0,
+      "codes": {
+        "200": 100
+      },
+      "successful_latency": {
+        "count": 100,
+        "p50_ms": 28.971,
+        "p95_ms": 36.352,
+        "p99_ms": 67.865,
+        "max_ms": 82.626
+      },
+      "by_phase": {
+        "cleanup": {
+          "count": 100,
+          "p50_ms": 28.971,
+          "p95_ms": 36.352,
+          "p99_ms": 67.865,
+          "max_ms": 82.626,
+          "failures": 0
+        }
+      }
+    }
+  },
+  "passed": false,
+  "functional_passed": false,
+  "latency_passed": true,
+  "correlated_timing": {
+    "scope": "API ASGI ingress through last body; matched inline provider interval on same host monotonic clock",
+    "missing": [],
+    "invalid": [],
+    "server_added": {
+      "count": 800,
+      "p50_ms": 144.623,
+      "p95_ms": 197.291,
+      "p99_ms": 233.742,
+      "max_ms": 300.846
+    }
+  },
+  "resource_limits": {
+    "ok": true,
+    "errors": [],
+    "peaks": {
+      "rss_kib": {
+        "fake": 70784,
+        "chat-0": 162784,
+        "chat-1": 152576,
+        "api-http-0": 139200,
+        "api-http-1": 139408,
+        "api-control": 131936,
+        "worker0": 145632,
+        "worker1": 147136,
+        "worker2": 145904
+      },
+      "fleet_rss_kib": 1235360,
+      "db_connections": 33,
+      "outstanding_credits": 12,
+      "max_member_outstanding": 1
+    },
+    "scope": "sampled owned Python processes and both PG databases; excludes Docker VM RSS"
+  },
+  "control_process_drained": true,
+  "audit_summary": {
+    "audit": {
+      "ok": true,
+      "error_count": 0,
+      "unverifiable_count": 0
+    },
+    "history_audit": {
+      "ok": true,
+      "error_count": 0
+    },
+    "run_inventory": {
+      "ok": true,
+      "chat_runs": 100,
+      "bound_calls": 100
+    }
+  },
+  "operational_errors": [
+    {
+      "code": "API_LIFECYCLE_TELEMETRY_SOURCE_MISSING",
+      "source": "lifecycle_completion",
+      "role": "api-http-0"
+    },
+    {
+      "code": "API_LIFECYCLE_TELEMETRY_SOURCE_MISSING",
+      "source": "lifecycle_execution.budget",
+      "role": "api-http-0"
+    },
+    {
+      "code": "API_LIFECYCLE_TELEMETRY_SOURCE_MISSING",
+      "source": "rest_lanes.finalization",
+      "role": "api-http-0"
+    },
+    {
+      "code": "API_LIFECYCLE_TELEMETRY_SOURCE_MISSING",
+      "source": "lifecycle_completion",
+      "role": "api-http-1"
+    },
+    {
+      "code": "API_LIFECYCLE_TELEMETRY_SOURCE_MISSING",
+      "source": "lifecycle_execution.budget",
+      "role": "api-http-1"
+    },
+    {
+      "code": "API_LIFECYCLE_TELEMETRY_SOURCE_MISSING",
+      "source": "rest_lanes.finalization",
+      "role": "api-http-1"
+    }
+  ],
+  "cleanup": {
+    "owned_container_removed": true,
+    "archive_exit_code": 0,
+    "processes_exited": true,
+    "errors": []
+  },
+  "source_report_sha256": "bb6393ddffb35ff335be678612edc809aa7e509fa62a21f28626d4c47f838425",
+  "artifact": "/private/tmp/rqc-fleet-high100-20260910/results/high-100/report.json",
+  "capacity_qualified": false,
+  "raw_result_preserved": true,
+  "profile": {
+    "name": "high-100",
+    "expected_overload": false,
+    "worker_slots": 4,
+    "worker_poll_seconds": 0.25,
+    "dialogue_seconds": 0.5,
+    "assessment_seconds": 1.0,
+    "clip_seconds": 0.1,
+    "target_utilization": 0.7,
+    "global_limit": 200,
+    "member_limit": 10,
+    "worker_pool": 6,
+    "worker_overflow": 0,
+    "chat_pool": 6,
+    "chat_overflow": 2,
+    "api_pool": 5,
+    "api_overflow": 10,
+    "db_connection_budget": 80,
+    "admin_connection_reserve": 8,
+    "process_rss_mib": 512,
+    "fleet_rss_mib": 4096,
+    "api_provider_slots": 4,
+    "api_finalization_slots": 2,
+    "api_finalization_http_slots": 4,
+    "turns_per_call": 8,
+    "opening_source": "pinned",
+    "lifecycle_overhead_seconds": 300,
+    "synthetic_provider_concurrency": 32,
+    "synthetic_provider_rpm": 100000,
+    "synthetic_provider_tpm": 100000000,
+    "chat_provider_rpm": 10000,
+    "chat_provider_tpm": 10000000,
+    "worker_provider_rpm": 10000,
+    "worker_provider_tpm": 10000000,
+    "api_provider_rpm": 10000,
+    "api_provider_tpm": 10000000,
+    "planned_generation_reserved_tokens": null,
+    "users": 100,
+    "active_users": 100,
+    "rate": 6.666666666666667,
+    "duration": 120,
+    "workers": 3,
+    "generation_slots": 8,
+    "api_http_replicas": 2,
+    "chat_replicas": 2,
+    "execution_state": true,
+    "process_owned_generation": true,
+    "run_events": true,
+    "session_heads": true,
+    "bound_run_admission": true,
+    "event_driven_recovery": true
+  },
+  "cpu_scope": "Host CPU is not constrained; no fixed-CPU or linear-capacity claim",
+  "topology": {
+    "http": 2,
+    "control": 1,
+    "chat": 2,
+    "assessment_workers": 3
+  },
+  "limits": "Different control/DB topology and API source from earlier combined run; no isolated improvement attribution."
+}
