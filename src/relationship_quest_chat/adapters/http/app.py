@@ -63,6 +63,7 @@ from relationship_quest_chat.adapters.http.http_errors import (
 )
 from relationship_quest_chat.adapters.http.identity import CanonicalUUID
 from relationship_quest_chat.adapters.http.inline_capacity import InlineGenerationCapacity
+from relationship_quest_chat.adapters.http.run_events import create_run_events_router
 from relationship_quest_chat.adapters.http.service import (
     DEFAULT_LOCAL_USER_ID,
     RunStore,
@@ -81,6 +82,7 @@ from relationship_quest_chat.adapters.storage.postgres.lifecycle import (
 from relationship_quest_chat.adapters.storage.postgres.repository import (
     PostgresChapterRunRepository,
 )
+from relationship_quest_chat.adapters.storage.postgres.run_events import PostgresRunEventStore
 from relationship_quest_chat.application.chapter_generation import ChapterModelPipeline
 from relationship_quest_chat.application.errors import (
     InvalidPagination,
@@ -308,6 +310,8 @@ _canonical_read_calls = BoundedCallRunner(
     wait_timeout=_inline_settings.canonical_read_wait_timeout_seconds,
     thread_name_prefix="rqc-canonical-read",
 )
+
+
 def _new_lifecycle_runner() -> BoundedCallRunner:
     return BoundedCallRunner(
         2,
@@ -329,6 +333,17 @@ def _build_lifecycle_store() -> PostgresLifecycleCommandStore | None:
 
 
 _lifecycle_store = _build_lifecycle_store()
+_run_events_engine = _database_engine()
+_run_events_store = (
+    PostgresRunEventStore(_run_events_engine) if _run_events_engine is not None else None
+)
+app.include_router(
+    create_run_events_router(
+        _run_events_store,
+        internal_token=lambda: os.getenv("RQC_INTERNAL_AUTH_TOKEN"),
+        runner=lambda: _lifecycle_calls,
+    )
+)
 
 
 async def _lifecycle_drain_loop() -> None:
@@ -678,13 +693,16 @@ def _error(
 
 
 def _is_lifecycle_user_path(path: str) -> bool:
-    return path.startswith("/v1/runs/") and path.endswith(
-        ("/lifecycle", "/lifecycle-status")
-    )
+    return (
+        path.startswith("/v1/runs/") and path.endswith(("/lifecycle", "/lifecycle-status"))
+    ) or (path.startswith("/internal/v2/runs/") and path.endswith("/control"))
 
 
 def _requires_lifecycle_internal_auth(path: str) -> bool:
     return path in {
+        "/internal/run-events:claim",
+        "/internal/run-events:ack",
+        "/internal/run-events:release",
         "/internal/lifecycle-completions:claim",
         "/internal/lifecycle-completions:ack",
         "/internal/lifecycle-completions:release",
@@ -1401,6 +1419,37 @@ async def lifecycle_command(
     }
 
 
+@app.get("/internal/v2/runs/{run_id}/control", tags=["Dialogue"])
+async def run_control_v2(run_id: str, request: Request) -> dict[str, Any]:
+    if _database_engine() is None:
+        raise http_exception(
+            503, "RUN_CONTROL_UNAVAILABLE", "PostgreSQL is required", retryable=True
+        )
+    state = await _canonical_read_calls.run(
+        _store._query.read_run_control, run_id, getattr(request.state, "user_id", "")
+    )
+    ref = state.content_ref
+    return {
+        "runId": state.run_id,
+        "ownerId": state.owner_id,
+        "characterUid": str(state.character_uid),
+        "chapterUid": str(state.chapter_uid),
+        "stateVersion": state.state_version,
+        "admissionClosed": state.admission_closed,
+        "status": state.status.value,
+        "turnLimit": state.turn_limit,
+        "usedTurns": state.used_turns,
+        "assessedThroughTurn": state.assessed_through_turn,
+        "cutoffTurn": state.cutoff_turn,
+        "contentRef": {
+            "releaseId": ref.release_id,
+            "characterVersionId": ref.character_version_id,
+            "chapterVersionId": ref.chapter_version_id,
+            "generationProfileVersionId": ref.generation_profile_version_id,
+        },
+    }
+
+
 @app.get(
     "/v1/runs/{run_id}/lifecycle-status",
     tags=["Dialogue"],
@@ -1444,9 +1493,7 @@ async def lifecycle_completion_claim(request: Request) -> dict[str, Any]:
             "durable lifecycle commands require PostgreSQL",
             retryable=True,
         )
-    completions = await _run_lifecycle_call(
-        _lifecycle_store.claim_completions, limit=body.limit
-    )
+    completions = await _run_lifecycle_call(_lifecycle_store.claim_completions, limit=body.limit)
     return {
         "completions": [
             {

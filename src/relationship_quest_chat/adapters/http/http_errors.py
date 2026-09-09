@@ -20,6 +20,7 @@ from fastapi.responses import JSONResponse
 
 from relationship_quest_chat.adapters.http.bounded_calls import BoundedCallCapacityExceeded
 from relationship_quest_chat.adapters.http.draft_stream import DraftStreamUnavailable
+from relationship_quest_chat.adapters.storage.postgres.capacity_accounting import CapacityFull
 from relationship_quest_chat.adapters.storage.postgres.lifecycle import (
     LifecycleBacklogFull,
     LifecycleCommandConflict,
@@ -180,6 +181,17 @@ def _static(
 
 
 HTTP_EXCEPTION_TABLE: tuple[tuple[type[BaseException], HttpMapping], ...] = (
+    (
+        CapacityFull,
+        HttpMapping(
+            503,
+            _static(
+                "RUN_EVENT_CAPACITY_EXCEEDED",
+                retryable=True,
+                message="durable result delivery capacity is full",
+            ),
+        ),
+    ),
     (
         LifecycleCommandConflict,
         HttpMapping(

@@ -31,7 +31,10 @@ class ReleaseBody(RefBody):
 
 
 def create_run_events_router(
-    store, *, internal_token: Callable[[], str | None], runner: BoundedCallRunner
+    store,
+    *,
+    internal_token: Callable[[], str | None],
+    runner: BoundedCallRunner | Callable[[], BoundedCallRunner],
 ) -> APIRouter:
     router = APIRouter()
 
@@ -59,7 +62,8 @@ def create_run_events_router(
             raise HTTPException(503, "run event storage unavailable")
         try:
             async with asyncio.timeout(2.5):
-                return await runner.run(fn, *args, **kwargs)
+                active_runner = runner() if callable(runner) else runner
+                return await active_runner.run(fn, *args, **kwargs)
         except (BoundedCallCapacityExceeded, TimeoutError):
             raise HTTPException(503, "run event delivery capacity unavailable") from None
 
