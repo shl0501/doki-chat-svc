@@ -856,22 +856,40 @@ class InlineGenerationSession:
                                 "reasonCode": "FINAL_RECONCILIATION",
                             },
                         )
-                    after = self._service._runtime.commit_dialogue(
-                        item.snapshot,
-                        user_message=self.job.user_text,
-                        character_dialogue=item.dialogue,
-                    )
+                    if item.execution_state is not None:
+                        from relationship_quest_chat.domain.run_execution import (
+                            append_dialogue_delta,
+                        )
+
+                        delta = append_dialogue_delta(
+                            item.execution_state,
+                            user_message=self.job.user_text,
+                            character_dialogue=item.dialogue,
+                        )
+                        operation = self._service._repository.commit_generation_delta
+                        commit_kwargs = dict(
+                            attempt=self.job.attempts,
+                            expected_version=item.state_version,
+                            dialogue_delta=delta,
+                            segments=item.segments,
+                        )
+                    else:
+                        after = self._service._runtime.commit_dialogue(
+                            item.snapshot,
+                            user_message=self.job.user_text,
+                            character_dialogue=item.dialogue,
+                        )
+                        operation = self._service._repository.commit_generation_text
+                        commit_kwargs = dict(
+                            before=item.persist_before,
+                            after=after,
+                            expected_state_version=item.state_version,
+                            claim_attempt=self.job.attempts,
+                            segments=item.segments,
+                        )
                     await self._close_provider()
                     commit_started = time.monotonic()
-                    committed = await self._commit(
-                        self._service._repository.commit_generation_text,
-                        self.job.job_id,
-                        before=item.persist_before,
-                        after=after,
-                        expected_state_version=item.state_version,
-                        claim_attempt=self.job.attempts,
-                        segments=item.segments,
-                    )
+                    committed = await self._commit(operation, self.job.job_id, **commit_kwargs)
                     self._emit(
                         "generation.commit",
                         executionMode="inline",

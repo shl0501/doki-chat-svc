@@ -154,6 +154,55 @@ def snapshot_to_rows(snapshot: ChapterSnapshot) -> RunRows:
     )
 
 
+def dialogue_delta_from_snapshots(before: ChapterSnapshot, after: ChapterSnapshot):
+    """Validate a dialogue-only transition without serializing historical ledgers."""
+    from relationship_quest_chat.domain.run_execution import DialogueDelta
+
+    _assert_representable(before)
+    _assert_representable(after)
+    if len(after.dialogue_turns) != len(before.dialogue_turns) + 1:
+        raise ChapterSerdeError("generation commit must append exactly one dialogue turn")
+    if any(turn != after.dialogue_turns[index] for index, turn in enumerate(before.dialogue_turns)):
+        raise ChapterSerdeError("generation commit changed historical dialogue")
+    for name in (
+        "run_id",
+        "template",
+        "assessment_submissions",
+        "assessed_through_turn",
+        "state",
+        "evidence_ledger",
+        "topic_ledger",
+        "objective_ledger",
+        "contract",
+        "assets",
+        "final_proposal",
+        "settlement",
+        "final_character_dialogue",
+        "completion_events",
+        "opening_dialogue",
+    ):
+        if getattr(before, name) != getattr(after, name):
+            raise ChapterSerdeError(f"generation commit changed {name}")
+    turn = after.dialogue_turns[-1]
+    if turn.turn_no != len(after.dialogue_turns):
+        raise ChapterSerdeError("generation dialogue turn is not contiguous")
+    return DialogueDelta(after.run_id, after.status, turn)
+
+
+def dialogue_delta_row(delta) -> dict:
+    """The same canonical NORMAL row shape as the full serializer, for one turn."""
+    return {
+        "turn_no": delta.turn.turn_no,
+        "route": ROUTE_NORMAL,
+        "user_message": delta.turn.user_message,
+        "character_dialogue": delta.turn.character_dialogue,
+        "emotion": None,
+        "beat_variant": None,
+        "beat_id": None,
+        "beat_candidate_id": None,
+    }
+
+
 def _assert_representable(snapshot: ChapterSnapshot) -> None:
     """저장 표현이 되살릴 수 없는 스냅샷을 조용히 통과시키지 않는다."""
 

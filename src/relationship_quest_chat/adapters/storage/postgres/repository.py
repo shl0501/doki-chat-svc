@@ -325,11 +325,17 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
         *,
         run_events_enabled: bool = False,
         session_heads_enabled: bool = False,
+        execution_state_enabled: bool = False,
     ) -> None:
         self._engine = engine
         self._run_events_enabled = run_events_enabled
         self._session_heads_enabled = session_heads_enabled
+        self._execution_state_enabled = execution_state_enabled
         self._content_repository = PostgresContentRepository(engine)
+
+    @property
+    def execution_state_enabled(self) -> bool:
+        return self._execution_state_enabled
 
     @property
     def session_heads_enabled(self) -> bool:
@@ -692,6 +698,46 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
             if getattr(exc.orig, "sqlstate", None) in {"57014", "55P03"}:
                 raise CanonicalReadDeadlineExceeded("control read deadline exceeded") from exc
             raise
+
+    def load_execution(self, run_id: str, user_id: str):
+        from relationship_quest_chat.adapters.storage.postgres.run_execution import load_execution
+
+        with self._engine.connect() as conn:
+            return load_execution(conn, run_id, user_id)
+
+    def load_execution_for_generation(self, job: GenerationJob):
+        from relationship_quest_chat.adapters.storage.postgres.run_execution import load_execution
+
+        runs, jobs = schema.chapter_runs, schema.generation_jobs
+        with self._engine.connect() as conn:
+            owner = conn.execute(
+                sa.select(runs.c.user_id)
+                .select_from(runs.join(jobs, jobs.c.run_id == runs.c.id))
+                .where(
+                    runs.c.id == job.run_id,
+                    jobs.c.job_id == job.job_id,
+                    jobs.c.attempts == job.attempts,
+                    jobs.c.status == GenerationStatus.GENERATING_TEXT.value,
+                    jobs.c.lease_expires_at > sa.func.clock_timestamp(),
+                )
+            ).scalar_one_or_none()
+            if owner is None:
+                raise StaleGenerationClaim("generation preparation has no current accepted attempt")
+            return load_execution(conn, job.run_id, owner)
+
+    def read_dialogue_archive(self, state, content):
+        from relationship_quest_chat.adapters.storage.postgres.dialogue_source import DialogueSource
+
+        return DialogueSource(self._engine).read_archive(state, content)
+
+    def read_dialogue_pages(
+        self, run_id: str, *, user_id: str, through_turn: int, page_size: int = 100
+    ):
+        from relationship_quest_chat.adapters.storage.postgres.dialogue_source import DialogueSource
+
+        return DialogueSource(self._engine).read_pages(
+            run_id, user_id=user_id, through_turn=through_turn, page_size=page_size
+        )
 
     def load_run(self, run_id: str, *, user_id: str | None = None) -> PersistedRun:
         with self._engine.begin() as conn:
@@ -2052,13 +2098,40 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
         claim_attempt: int,
         segments: tuple[TextSegment, ...],
     ) -> GenerationTextCommit:
-        before_rows, after_rows = snapshot_to_rows(before), snapshot_to_rows(after)
-        plan = _added_rows(before_rows, after_rows)
-        added = plan["dialogue_turns"]
-        if len(added) != 1:
-            raise ChapterRepositoryError("generation commit must append exactly one dialogue turn")
+        from relationship_quest_chat.adapters.storage.chapter_serde import (
+            dialogue_delta_from_snapshots,
+        )
+
+        delta = dialogue_delta_from_snapshots(before, after)
+        return self.commit_generation_delta(
+            job_id,
+            attempt=claim_attempt,
+            expected_version=expected_state_version,
+            dialogue_delta=delta,
+            segments=segments,
+        )
+
+    def commit_generation_delta(
+        self,
+        job_id: str,
+        *,
+        attempt: int,
+        expected_version: int,
+        dialogue_delta,
+        segments: tuple[TextSegment, ...],
+    ) -> GenerationTextCommit:
+        from relationship_quest_chat.adapters.storage.chapter_serde import dialogue_delta_row
+
+        claim_attempt = attempt
+        plan = {name: [] for name, _table, _key in _APPEND_TABLES}
+        added = [dialogue_delta_row(dialogue_delta)]
+        plan["dialogue_turns"] = added
         with self._engine.begin() as conn:
             row = self._locked_generation_job(conn, job_id)
+            if int(row["attempts"]) != claim_attempt:
+                raise StaleGenerationClaim("generation commit attempt is no longer current")
+            if dialogue_delta.run_id != row["run_id"]:
+                raise ChapterRepositoryError("generation delta belongs to another run")
             if row["status"] == GenerationStatus.READY.value:
                 terminal = self._terminal_generation_event(conn, job_id, "output_ready")
                 sentences = self._generation_events_for_attempt(
@@ -2069,8 +2142,15 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
             turn_no = int(added[0]["turn_no"])
             if turn_no != int(row["turn_no"]):
                 raise ChapterRepositoryError("generation commit turn does not match its job")
+            if dialogue_delta.run_id != row["run_id"]:
+                raise ChapterRepositoryError("generation delta belongs to another run")
             header = self._header(conn, row["run_id"])
-            self._cas(conn, row["run_id"], expected_state_version, after_rows.run_fields)
+            self._cas(
+                conn,
+                row["run_id"],
+                expected_version,
+                {"status": dialogue_delta.status.value, "current_turn_no": turn_no},
+            )
             self._append(
                 conn,
                 row["run_id"],

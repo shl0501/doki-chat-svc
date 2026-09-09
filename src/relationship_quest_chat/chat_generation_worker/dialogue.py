@@ -26,6 +26,7 @@ from relationship_quest_chat.application.run_support import history_with_opening
 from relationship_quest_chat.domain.chapter.models import MeetingContext
 from relationship_quest_chat.domain.chapter.transcript import ChapterDialogueArchive
 from relationship_quest_chat.domain.prompting.split import DialoguePromptInput, OpeningPromptInput
+from relationship_quest_chat.domain.run_execution import RunExecutionState
 from relationship_quest_chat.domain.turn_output import (
     GenerationJob,
     TextSegment,
@@ -67,11 +68,12 @@ class GeneratedTurnText:
 
     segments: tuple[TextSegment, ...]
     dialogue: str
-    snapshot: ChapterSnapshot
-    persist_before: ChapterSnapshot
+    snapshot: ChapterSnapshot | None
+    persist_before: ChapterSnapshot | None
     state_version: int
     provider_telemetry: ProviderTextTelemetry | None = None
     draft_reconciliation_required: bool = False
+    execution_state: RunExecutionState | None = None
 
 
 class _AsyncCallRunner(Protocol):
@@ -93,22 +95,34 @@ class PipelineTextGenerator:
         self._pipelines: LruCache[tuple[object, ...], ChapterModelPipeline] = LruCache()
 
     async def stream(self, job: GenerationJob) -> AsyncIterator[str | GeneratedTurnText]:
-        persisted, archives, pipeline, persona = await self._prepare_async(job)
-        snapshot = persisted.snapshot
+        execution_state = None
+        if getattr(self._repository, "execution_state_enabled", False):
+            if self._call_runner is not None:
+                execution_state, pipeline, persona, prompt_input = await self._call_runner.run(
+                    self._prepare_execution, job
+                )
+            else:
+                execution_state, pipeline, persona, prompt_input = await asyncio.to_thread(
+                    self._prepare_execution, job
+                )
+            snapshot = None
+            state_version = execution_state.state_version
+        else:
+            persisted, archives, pipeline, persona = await self._prepare_async(job)
+            snapshot = persisted.snapshot
+            state_version = persisted.state_version
+            prompt_input = DialoguePromptInput(
+                chapter_key=snapshot.contract.chapter_key,
+                scene_key=snapshot.contract.scene_key,
+                meeting_context=_meeting_context(persisted.meeting_context),
+                history=history_with_opening(snapshot),
+                current_user_message=job.user_text,
+                prior_chapter_transcripts=archives,
+                user_display_name=self._user_display_name(persisted),
+            )
         completed = None
         async with aclosing(
-            pipeline.stream_dialogue(
-                persona=persona,
-                prompt_input=DialoguePromptInput(
-                    chapter_key=snapshot.contract.chapter_key,
-                    scene_key=snapshot.contract.scene_key,
-                    meeting_context=_meeting_context(persisted.meeting_context),
-                    history=history_with_opening(snapshot),
-                    current_user_message=job.user_text,
-                    prior_chapter_transcripts=archives,
-                    user_display_name=self._user_display_name(persisted),
-                ),
-            )
+            pipeline.stream_dialogue(persona=persona, prompt_input=prompt_input)
         ) as stream:
             async for event in stream:
                 if isinstance(event, DialogueDraft):
@@ -123,7 +137,8 @@ class PipelineTextGenerator:
             dialogue=dialogue,
             snapshot=snapshot,
             persist_before=snapshot,
-            state_version=persisted.state_version,
+            state_version=state_version,
+            execution_state=execution_state,
             provider_telemetry=_provider_telemetry(completed.completion),
         )
 
@@ -155,6 +170,76 @@ class PipelineTextGenerator:
             state_version=persisted.state_version,
             provider_telemetry=_provider_telemetry(completed.completion),
             draft_reconciliation_required=bool(getattr(completed, "repaired", False)),
+        )
+
+    def _prepare_execution(self, job: GenerationJob):
+        from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
+        from relationship_quest_chat.ports.chapter_run_repository import StaleGenerationClaim
+
+        state = self._repository.load_execution_for_generation(job)
+        if state.used_turns + 1 != job.turn_no:
+            raise StaleGenerationClaim("generation prompt boundary changed")
+
+        def pinned(selected):
+            content = self._repository.content_repository.run_content(
+                character_uid=selected.character_uid,
+                chapter_uid=selected.chapter_uid,
+                release_id=selected.content_ref.release_id,
+            )
+            validate_run_content_bundle(
+                character_uid=selected.character_uid,
+                chapter_uid=selected.chapter_uid,
+                content=content,
+            )
+            if content.ref != selected.content_ref:
+                raise ContentReleaseInvalid(
+                    "pinned execution content differs from stored reference"
+                )
+            return content
+
+        content = pinned(state)
+        history = []
+        if state.opening_dialogue:
+            history.append(ChatMessage(ChatRole.ASSISTANT, state.opening_dialogue))
+        expected_turn = 1
+        for page in self._repository.read_dialogue_pages(
+            state.run_id, user_id=state.owner_id, through_turn=state.used_turns
+        ):
+            for row in page:
+                if row.route != "NORMAL" or row.turn_no != expected_turn:
+                    raise ChapterRepositoryError("generation prompt dialogue is not contiguous")
+                history.extend(
+                    (
+                        ChatMessage(ChatRole.USER, row.user_message),
+                        ChatMessage(ChatRole.ASSISTANT, row.character_dialogue),
+                    )
+                )
+                expected_turn += 1
+        if expected_turn - 1 != state.used_turns:
+            raise ChapterRepositoryError("generation prompt dialogue is incomplete")
+        archives, seen = [], set()
+        ancestor_id = state.carryover_from_run_id
+        while ancestor_id is not None:
+            if ancestor_id in seen:
+                raise ValueError(f"carryover lineage has a cycle at {ancestor_id}")
+            seen.add(ancestor_id)
+            ancestor = self._repository.load_execution(ancestor_id, state.owner_id)
+            archives.append(self._repository.read_dialogue_archive(ancestor, pinned(ancestor)))
+            ancestor_id = ancestor.carryover_from_run_id
+        prompt_input = DialoguePromptInput(
+            chapter_key=content.chapter.contract.chapter_key,
+            scene_key=content.chapter.contract.scene_key,
+            meeting_context=_meeting_context(state.meeting_context),
+            history=tuple(history),
+            current_user_message=job.user_text,
+            prior_chapter_transcripts=tuple(reversed(archives)),
+            user_display_name=state.user_display_name or self._pipeline_factory.user_display_name,
+        )
+        return (
+            state,
+            self._pipeline_for_content(content, state.background),
+            content.character.persona,
+            prompt_input,
         )
 
     async def _prepare_async(self, job: GenerationJob):
@@ -306,19 +391,21 @@ class PipelineTextGenerator:
         사용자별로 갈리고, 그 키를 만들려고 매 턴 전사 전체를 해시하게 된다.
         """
 
-        content = persisted.content
+        return self._pipeline_for_content(persisted.content, persisted.background)
+
+    def _pipeline_for_content(self, content, background):
         ref = content.ref
         key = (
             ref.character_version_id,
             ref.chapter_version_id,
             ref.generation_profile_version_id,
-            persisted.background,
+            background,
         )
         pipeline = self._pipelines.get(key)
         if pipeline is None:
             pipeline = self._pipeline_factory.make(
                 content=content,
-                background=persisted.background,
+                background=background,
             )
             self._pipelines[key] = pipeline
         return pipeline
