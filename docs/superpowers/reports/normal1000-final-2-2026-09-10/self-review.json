@@ -1,0 +1,12 @@
+{
+  "scope": "author self-review, not independent review",
+  "request_hash_unchanged": true,
+  "per_operation_arithmetic_verified": true,
+  "error_grouping_verified": true,
+  "cleanup_matches": true,
+  "recorded_failed_attempts": 503,
+  "http503_failed_attempts": 403,
+  "http429_failed_attempts": 99,
+  "http200_failed_terminal_attempts": 1,
+  "note": "503 total failed attempts is distinct from 403 HTTP503 responses. Runtime cleanup does not prove business drain."
+}

@@ -1,0 +1,326 @@
+{
+  "scope": "supplemental read-only process-local observer; diagnostic evidence, not capacity qualification",
+  "total_samples": 77,
+  "valid_samples": 75,
+  "error_samples": 2,
+  "first_success_utc": "2026-09-09T18:06:36.022061Z",
+  "last_success_utc": "2026-09-09T18:25:06.291528Z",
+  "observed_interval_seconds": 1110.2998300839681,
+  "receipt_phase_counters": {
+    "ack.completed": {
+      "first": {
+        "events": 572,
+        "items": 572,
+        "duration_ms_total": 4412.332532694563,
+        "duration_ms_max": 35.920166061259806
+      },
+      "last": {
+        "events": 9281,
+        "items": 9281,
+        "duration_ms_total": 140580.66143048927,
+        "duration_ms_max": 266.1604169989005
+      },
+      "delta": {
+        "events": 8709,
+        "items": 8709,
+        "duration_ms_total": 136168.3288977947
+      }
+    },
+    "ack_batch.completed": {
+      "first": {
+        "events": 155,
+        "items": 572,
+        "duration_ms_total": 6942.852920503356,
+        "duration_ms_max": 146.0848329588771
+      },
+      "last": {
+        "events": 1822,
+        "items": 9281,
+        "duration_ms_total": 197211.59460197669,
+        "duration_ms_max": 2049.441291950643
+      },
+      "delta": {
+        "events": 1667,
+        "items": 8709,
+        "duration_ms_total": 190268.74168147333
+      }
+    },
+    "apply.completed": {
+      "first": {
+        "events": 572,
+        "items": 572,
+        "duration_ms_total": 6113.631585147232,
+        "duration_ms_max": 29.024124960415065
+      },
+      "last": {
+        "events": 9571,
+        "items": 9571,
+        "duration_ms_total": 162075.8045904804,
+        "duration_ms_max": 105.2679589483887
+      },
+      "delta": {
+        "events": 8999,
+        "items": 8999,
+        "duration_ms_total": 155962.17300533317
+      }
+    },
+    "claim.completed": {
+      "first": {
+        "events": 155,
+        "items": 572,
+        "duration_ms_total": 1310.9343773685396,
+        "duration_ms_max": 24.630374973639846
+      },
+      "last": {
+        "events": 1822,
+        "items": 9571,
+        "duration_ms_total": 23032.066142302938,
+        "duration_ms_max": 222.45183307677507
+      },
+      "delta": {
+        "events": 1667,
+        "items": 8999,
+        "duration_ms_total": 21721.1317649344
+      }
+    },
+    "enrollment.completed": {
+      "first": {
+        "events": 155,
+        "items": 0,
+        "duration_ms_total": 412.2942048124969,
+        "duration_ms_max": 9.582625003531575
+      },
+      "last": {
+        "events": 1822,
+        "items": 0,
+        "duration_ms_total": 5315.633091959171,
+        "duration_ms_max": 15.791999991051853
+      },
+      "delta": {
+        "events": 1667,
+        "items": 0,
+        "duration_ms_total": 4903.338887146674
+      }
+    },
+    "loop.completed": {
+      "first": {
+        "events": 155,
+        "items": 0,
+        "duration_ms_total": 15888.444417854771,
+        "duration_ms_max": 183.54545906186104
+      },
+      "last": {
+        "events": 1822,
+        "items": 0,
+        "duration_ms_total": 405220.7068189746,
+        "duration_ms_max": 2588.946333969943
+      },
+      "delta": {
+        "events": 1667,
+        "items": 0,
+        "duration_ms_total": 389332.2624011198
+      }
+    },
+    "loop.rejected": {
+      "first": {},
+      "last": {
+        "events": 96,
+        "items": 0,
+        "duration_ms_total": 7.294292910955846,
+        "duration_ms_max": 0.1902079675346613
+      },
+      "delta": {
+        "events": 96,
+        "items": 0,
+        "duration_ms_total": 7.294292910955846
+      }
+    },
+    "permit.acquired": {
+      "first": {
+        "events": 155,
+        "items": 0,
+        "duration_ms_total": 1088.4857057826594,
+        "duration_ms_max": 153.04704091977328
+      },
+      "last": {
+        "events": 1822,
+        "items": 0,
+        "duration_ms_total": 14268.611367908306,
+        "duration_ms_max": 185.52712502423674
+      },
+      "delta": {
+        "events": 1667,
+        "items": 0,
+        "duration_ms_total": 13180.125662125647
+      }
+    },
+    "permit.rejected": {
+      "first": {},
+      "last": {
+        "events": 96,
+        "items": 0,
+        "duration_ms_total": 6.13408035133034,
+        "duration_ms_max": 0.16995903570204973
+      },
+      "delta": {
+        "events": 96,
+        "items": 0,
+        "duration_ms_total": 6.13408035133034
+      }
+    },
+    "permit.requested": {
+      "first": {
+        "events": 155,
+        "items": 0,
+        "duration_ms_total": 0.05454220809042454,
+        "duration_ms_max": 0.01083302777260542
+      },
+      "last": {
+        "events": 1918,
+        "items": 0,
+        "duration_ms_total": 0.6310991011559963,
+        "duration_ms_max": 0.011332915164530277
+      },
+      "delta": {
+        "events": 1763,
+        "items": 0,
+        "duration_ms_total": 0.5765568930655718
+      }
+    },
+    "release.completed": {
+      "first": {},
+      "last": {
+        "events": 290,
+        "items": 290,
+        "duration_ms_total": 2990.12849945575,
+        "duration_ms_max": 80.65637503750622
+      },
+      "delta": {
+        "events": 290,
+        "items": 290,
+        "duration_ms_total": 2990.12849945575
+      }
+    }
+  },
+  "completion_readiness_counters": {
+    "admission_open": {
+      "first": 0,
+      "last": 0,
+      "delta": 0
+    },
+    "control_missing": {
+      "first": 0,
+      "last": 0,
+      "delta": 0
+    },
+    "control_nonterminal": {
+      "first": 0,
+      "last": 1466,
+      "delta": 1466
+    },
+    "cursor_gap": {
+      "first": 0,
+      "last": 0,
+      "delta": 0
+    },
+    "generation_pending": {
+      "first": 0,
+      "last": 0,
+      "delta": 0
+    },
+    "local_due_future": {
+      "first": 0,
+      "last": 2079,
+      "delta": 2079
+    },
+    "unfinished_reference": {
+      "first": 0,
+      "last": 267,
+      "delta": 267
+    }
+  },
+  "shared_control": {
+    "first": {
+      "active": 0,
+      "waiting": 0,
+      "limit": 4,
+      "max_waiters": 4,
+      "budget_queue_wait": {
+        "count": 3283,
+        "total_ms": 10383.489401079714,
+        "max_ms": 193.1637079687789,
+        "mean_ms": 3.1628051785195597
+      },
+      "rejections": {
+        "capacity_queue_full": 319,
+        "capacity_wait_expired": 0
+      }
+    },
+    "last": {
+      "active": 0,
+      "waiting": 0,
+      "limit": 4,
+      "max_waiters": 4,
+      "budget_queue_wait": {
+        "count": 48317,
+        "total_ms": 464711.96588582825,
+        "max_ms": 251.233333023265,
+        "mean_ms": 9.617980542786768
+      },
+      "rejections": {
+        "capacity_queue_full": 5364,
+        "capacity_wait_expired": 30
+      }
+    },
+    "rejection_deltas": {
+      "capacity_queue_full": 5045,
+      "capacity_wait_expired": 30
+    }
+  },
+  "nominal_rejection_backoff": {
+    "receipt_rejections": 96,
+    "configured_poll_seconds": 1,
+    "nominal_seconds": 96,
+    "measured_sleep_duration": false
+  },
+  "ack_accounting": {
+    "inner_http_seconds": 136.1683288977947,
+    "batch_seconds": 190.26874168147333,
+    "approximate_batch_minus_inner_seconds": 54.10041278367862
+  },
+  "observer": {
+    "interval_seconds": 15,
+    "request_deadline_seconds": 2,
+    "script_sha256": "2000fad8cb66d8fb75bd944d261f194feafaa864c8c4b32466e7bc8eee375b18",
+    "prior_run_had_this_observer": false,
+    "final": true,
+    "observer_exit_code": 0,
+    "observer_reaped": true,
+    "stop_reason": "two_connection_failures"
+  },
+  "caveats": [
+    "First snapshot already includes155 receipt loops and572 ACKs; deltas cover only observed interval, not whole run.",
+    "Cumulative maxima are not interval percentiles; no recent64 tail distribution is used.",
+    "96 times1second is nominal scheduled backoff, not measured sleep or event latency; cancellation/boundaries/scheduler delay are not captured.",
+    "Permit acquisition timings exclude rejection backoff. Shared control rejection deltas cannot be attributed entirely to receipts.",
+    "ACK HTTP includes server work, network, and capacity admission; it is not removable transport overhead.",
+    "ACK batch nests individual ACKs and local updates. Delta boundaries can cut through a batch, so subtraction is approximate and not isolated DB time.",
+    "apply.completed counts normal returned application attempts, including deferred/duplicate/quarantined results, not distinct product effects.",
+    "Readiness counters count repeated dispositions, not unique runs or duration or causal timestamps.",
+    "Observer is additional load absent from the earlier run; tiny source/unit tasks overlapped but no other live load reported."
+  ],
+  "input_integrity": {
+    "control-capacity-observations.jsonl": {
+      "sha256": "db32e17b60b6282906d8bf99eee615414355caf8c6f26a4f67b2d3d7018e1b95",
+      "bytes": 710346
+    },
+    "control-capacity-observer-metadata.json": {
+      "sha256": "ae5050feaefeefa6fa6f7ee69c85d9b4104aa59808d60b572ff119090b61846d",
+      "bytes": 918
+    },
+    "control-capacity-observer-summary.json": {
+      "sha256": "ebbe160f6a99d892d542b5a77038fa80f77e7fbd67263dce640941320d01a472",
+      "bytes": 2581
+    }
+  }
+}
