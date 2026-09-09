@@ -65,6 +65,7 @@ def capacity_environment(profile, *, worker=False):
         "RQC_INLINE_GENERATION_WAIT_TIMEOUT_SECONDS": 0.25,
         "RQC_INLINE_DB_MAX_CONCURRENCY": min(8, pool + overflow),
         "RQC_WORKER_POLL_SECONDS": profile["worker_poll_seconds"],
+        "RQC_LIFECYCLE_COMMANDS_ENABLED": "true",
     }
 
 
@@ -182,6 +183,8 @@ def api_capacity_environment(profile=None):
     profile = profile or {}
     return {
         "CHAT_STREAM_MAX_UNFINISHED_PER_PAIR": "64",
+        "CHAT_HISTORY_BATCH_ENABLED": "true",
+        "CHAT_LIFECYCLE_COMMANDS_ENABLED": "true",
         "API_PROVIDER_CAPACITY_MODE": "enforce",
         "API_PROVIDER_MAX_CONCURRENT": str(profile.get("api_provider_slots", 4)),
         "CALL_FINALIZATION_CONCURRENCY": str(profile.get("api_finalization_slots", 2)),

@@ -189,7 +189,7 @@ actually has one, which today means a run completed through the older proposal p
 |---|---|---|---|
 | `GET` | `/live` | `200 {"status":"ok"}` | Process is running; no DB/provider access. |
 | `GET` | `/health` | `200` | Deprecated compatibility alias of `/live`. |
-| `GET` | `/ready` | `200 {"status":"ok"}` | DB 연결, Alembic `0001_initial_schema` baseline/head `0013_session_aliases`, 그리고 현재 release의 비어 있지 않은 `release_characters`·`release_chapters` membership. Git `data/`를 읽거나 provider를 호출하지 않는다. |
+| `GET` | `/ready` | `200 {"status":"ok"}` | DB 연결, Alembic `0001_initial_schema` baseline/head `0014_lifecycle_commands`, 그리고 현재 release의 비어 있지 않은 `release_characters`·`release_chapters` membership. Git `data/`를 읽거나 provider를 호출하지 않는다. |
 
 `/ready` returns `503 NOT_READY` with `retryable: true` when any readiness dependency is unavailable.
 Model credential과 provider 연결 설정은 production inline API startup validation and
@@ -601,6 +601,63 @@ run 소유자가 다르거나 요청을 찾을 수 없으면 `404`를 반환한�
 `terminal`은 null이다. opening은 `turnNo=0`, `userMessage=null`을 반환한다.
 terminal의 `data`는 저장된 이벤트 payload이며 `occurredAt`은 조회 시각이 아닌 원본 생성 시각이다.
 동시 재시도 중에도 서로 다른 시도의 상태와 terminal을 섞지 않는다.
+
+### Durable lifecycle command and completion transport
+
+이 경로는 Platform API가 이미 영속화한 call 종료 의도를 Chat의 유한 run에 적용하는 내부
+transport다. `202` 접수는 완료가 아니며, Platform은 completion을 자기 transaction에 적용하고
+ACK하기 전에는 public call을 완료로 표시하지 않는다. 모든 endpoint는 PostgreSQL과 같은 finite
+executor(동시 DB call 2, 대기자 8, queue wait 0.25초, 실행 deadline 2.5초)를 쓴다.
+
+`GET /v1/runs/{runId}/lifecycle-status`는 `X-User-Id`와 `X-RQC-Internal-Token`을 둘 다 요구한다.
+full transcript를 materialize하지 않고 16 KiB 이하로 다음 일곱 필드만 반환한다. FREE_CHAT의
+`turnLimit`과 `remainingTurns`는 `null`이고, 유한 run의 remaining은
+`max(turnLimit-usedTurns, 0)`이다.
+`RQC_LIFECYCLE_COMMANDS_ENABLED=false`여도 이 read는 계속 사용할 수 있다.
+
+```json
+{"runId":"run_01","characterUid":"c6fca6ba-406f-4ec2-a3dd-9677f7215dfe","chapterUid":"74d2ca6b-83b0-4cc4-94c2-5d61e0962166","status":"ACTIVE","turnLimit":10,"usedTurns":3,"remainingTurns":7}
+```
+
+`POST /v1/runs/{runId}/lifecycle`도 두 인증 header를 요구한다. body는 64 KiB 이하이고 읽기
+deadline은 1초다. UUID는 canonical lowercase-hyphenated 형식이며 unknown field와 boolean integer를
+거부한다.
+
+```json
+{"operationId":"op_01","clientActionId":"action_01","commandKind":"FINALIZE","characterUid":"c6fca6ba-406f-4ec2-a3dd-9677f7215dfe","chapterUid":"74d2ca6b-83b0-4cc4-94c2-5d61e0962166"}
+```
+
+durable insert 뒤 `202`로 정확히
+`{"operationId","runId","commandKind","state"}`를 반환한다. `commandKind`는 `FINALIZE |`
+`CLOSE_WITHOUT_SETTLEMENT`, state는 `PENDING | WAITING_ASSESSMENT | SUCCEEDED | FAILED`다. 동일한
+명령의 exact replay는 같은 상태를 반환하고, 같은 operation identity의 다른 내용이나 같은 run의
+두 번째 명령은 `409 LIFECYCLE_COMMAND_CONFLICT`다. 존재하지 않거나 다른 회원의 run은 모두
+`404 RUN_NOT_FOUND`다. 전역 미ACK cap 10,000개가 차면 `503 LIFECYCLE_BACKLOG_FULL`과
+`Retry-After: 1`을 반환한다.
+
+`POST /internal/lifecycle-completions:claim`은 member identity 없이 internal token만 요구한다.
+body는 `{"limit":1}`이며 strict integer 범위는 1–20이다. 120초 lease를 잡고 최대 20개를
+`completions`로 반환한다. 각 항목은 `operationId`, UUID `claimToken`, `resultVersion: 1`, SHA-256
+`resultDigest`, `userId`, `runId`, 두 UID, `commandKind`, `result`만 가지며 dialogue/history를
+포함하지 않는다. result는 16 KiB 이하, 전체 claim response는 384 KiB 이하다.
+result의 `kind`는 `SETTLED | CLOSED`, run `status`는 `COMPLETED | ABANDONED`이며 SETTLED만
+정산 결과와 축을 갖는다. Chat의 background drain은 한 iteration에 command 하나만 claim하고
+waiting 상태는 DB에 돌려준 뒤 executor를 점유하지 않는다.
+
+`POST /internal/lifecycle-completions:ack`도 internal token만 요구한다. 최대 20개의
+`operationId/claimToken/resultVersion/resultDigest`를 받고 `{"acked":[...]}`를 반환한다. ACK는
+현재 lease와 version/digest가 모두 맞을 때만 retirement를 확정한다. lease가 만료된 뒤 다른
+consumer가 claim한 결과를 stale token으로 ACK할 수 없다. 이미 성공한 동일 ACK의 replay는
+payload compaction 뒤에도 같은 operation ID를 확인한다.
+
+배포 시 Chat migration `0014_lifecycle_commands`와 lifecycle endpoint, Platform completion consumer를
+먼저 flag off로 배포한다. Chat의 `RQC_LIFECYCLE_COMMANDS_ENABLED=true`를 확인한 뒤 Platform의
+`CHAT_LIFECYCLE_COMMANDS_ENABLED=true`로 새 명령을 연다. flag를 다시 false로 바꾸면 새 명령만
+막는다. exact replay, thin status, 이미 받은 명령의 Chat drain, Platform claim/apply/ACK는 계속
+돌아야 한다. 일반 application rollback은 `0014_lifecycle_commands` table을 보존한다. ACK되지
+않은 행이 있으면 `0014_lifecycle_commands` downgrade 자체가 거부되며, 모두 ACK된 뒤에도 late
+replay identity 보존을 검토하지 않고
+table을 drop하지 않는다.
 
 ### `POST /v1/runs/{runId}/finalize`
 

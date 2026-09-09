@@ -1,0 +1,956 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+from collections.abc import Mapping
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import Any
+from uuid import UUID, uuid4
+
+import sqlalchemy as sa
+
+from relationship_quest_chat.adapters.storage import chapter_serde
+from relationship_quest_chat.adapters.storage.postgres import schema
+from relationship_quest_chat.adapters.storage.postgres.repository import (
+    _ACTIVE_GENERATION_STATUSES,
+    PostgresChapterRunRepository,
+    _added_rows,
+)
+from relationship_quest_chat.domain.chapter.models import ChapterStatus
+from relationship_quest_chat.domain.chapter.settlement import SettlementNotReady
+from relationship_quest_chat.operations.events import MAX_EVENT_TURN_COUNT, emit_operational_event
+from relationship_quest_chat.ports.chapter_run_repository import (
+    ConcurrentRunUpdate,
+    UnknownRun,
+)
+from relationship_quest_chat.ports.lifecycle_runtime import LifecycleRuntime
+
+LIFECYCLE_CLAIM_LIMIT = 20
+LIFECYCLE_COMMAND_LEASE_SECONDS = 120
+LIFECYCLE_COMPLETION_LEASE_SECONDS = 120
+LIFECYCLE_RESULT_VERSION = 1
+LIFECYCLE_MAX_RESULT_BYTES = 16 * 1024
+LIFECYCLE_MAX_CLAIM_BYTES = 384 * 1024
+LIFECYCLE_MAX_PENDING = 10_000
+LOGGER = logging.getLogger("relationship_quest_chat.lifecycle")
+LIFECYCLE_LOCK_TIMEOUT_MS = 5_000
+LIFECYCLE_CAPACITY_ADVISORY_LOCK_KEY = 9_090_014
+LIFECYCLE_STATEMENT_TIMEOUT_MS = 10_000
+
+
+class LifecycleAdmissionDisabled(RuntimeError):
+    """Raised when only exact replay is allowed and the operation does not exist."""
+
+
+class LifecycleCommandConflict(RuntimeError):
+    """Raised when an idempotency identity or run conflicts with accepted work."""
+
+
+class LifecycleBacklogFull(RuntimeError):
+    """Raised when accepting a new lifecycle command would exceed the durable cap."""
+
+    retry_after_seconds = 1
+
+
+class LifecycleCommandKind(StrEnum):
+    FINALIZE = "FINALIZE"
+    CLOSE_WITHOUT_SETTLEMENT = "CLOSE_WITHOUT_SETTLEMENT"
+
+
+class LifecycleCommandState(StrEnum):
+    PENDING = "PENDING"
+    WAITING_ASSESSMENT = "WAITING_ASSESSMENT"
+    SUCCEEDED = "SUCCEEDED"
+    FAILED = "FAILED"
+
+
+@dataclass(frozen=True, slots=True)
+class LifecycleCommand:
+    operation_id: str
+    run_id: str
+    user_id: str
+    character_uid: UUID
+    chapter_uid: UUID
+    command_kind: LifecycleCommandKind
+    client_action_id: str
+
+    def __post_init__(self) -> None:
+        for name in ("operation_id", "run_id", "user_id", "client_action_id"):
+            value = getattr(self, name)
+            if not isinstance(value, str) or not 1 <= len(value) <= 128 or not value.strip():
+                raise ValueError(f"{name} must be a nonempty string of at most 128 characters")
+        if not isinstance(self.character_uid, UUID):
+            raise TypeError("character_uid must be a UUID")
+        if not isinstance(self.chapter_uid, UUID):
+            raise TypeError("chapter_uid must be a UUID")
+        if not isinstance(self.command_kind, LifecycleCommandKind):
+            raise TypeError("command_kind must be a LifecycleCommandKind")
+
+
+@dataclass(frozen=True, slots=True)
+class LifecycleCommandStatus:
+    operation_id: str
+    run_id: str
+    command_kind: LifecycleCommandKind
+    state: LifecycleCommandState
+
+
+@dataclass(frozen=True, slots=True)
+class LifecycleRunStatus:
+    run_id: str
+    character_uid: UUID
+    chapter_uid: UUID
+    status: ChapterStatus
+    turn_limit: int | None
+    used_turns: int
+    remaining_turns: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class LifecycleProgress:
+    claimed: int = 0
+    waiting: int = 0
+    succeeded: int = 0
+    failed: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class LifecycleCompletion:
+    operation_id: str
+    claim_token: str
+    result_version: int
+    result_digest: str
+    user_id: str
+    run_id: str
+    character_uid: UUID
+    chapter_uid: UUID
+    command_kind: LifecycleCommandKind
+    result: Mapping[str, Any]
+
+
+@dataclass(frozen=True, slots=True)
+class LifecycleAck:
+    operation_id: str
+    claim_token: str
+    result_version: int
+    result_digest: str
+
+
+@dataclass(frozen=True, slots=True)
+class _WorkClaim:
+    operation_id: str
+    claim_token: UUID
+
+
+def _set_local_timeouts(conn: sa.Connection) -> None:
+    conn.exec_driver_sql(f"SET LOCAL lock_timeout = '{LIFECYCLE_LOCK_TIMEOUT_MS}ms'")
+    conn.exec_driver_sql(f"SET LOCAL statement_timeout = '{LIFECYCLE_STATEMENT_TIMEOUT_MS}ms'")
+
+
+class PostgresLifecycleCommandStore:
+    def __init__(
+        self,
+        engine: sa.Engine,
+        *,
+        repository: PostgresChapterRunRepository | None = None,
+        runtime: LifecycleRuntime,
+    ) -> None:
+        self._engine = engine
+        self._repository = repository or PostgresChapterRunRepository(engine)
+        self._runtime = runtime
+
+    def status(self, run_id: str, *, user_id: str) -> LifecycleRunStatus:
+        with self._engine.begin() as conn:
+            _set_local_timeouts(conn)
+            header = self._repository._header(conn, run_id, user_id=user_id)
+            contract = self._repository._pinned_content(header, conn).chapter.contract
+        used_turns = max(int(header.current_turn_no), 0)
+        turn_limit = contract.turn_limit
+        remaining_turns = None if turn_limit is None else max(int(turn_limit) - used_turns, 0)
+        return LifecycleRunStatus(
+            run_id=header.run_id,
+            character_uid=header.character_uid,
+            chapter_uid=header.chapter_uid,
+            status=ChapterStatus(header.status),
+            turn_limit=turn_limit,
+            used_turns=used_turns,
+            remaining_turns=remaining_turns,
+        )
+
+    def accept(
+        self, command: LifecycleCommand, *, allow_new: bool = True
+    ) -> LifecycleCommandStatus:
+        fingerprint = _fingerprint(command)
+        table = schema.lifecycle_commands
+        event_row: Mapping[str, Any] | None = None
+        with self._engine.begin() as conn:
+            _set_local_timeouts(conn)
+            existing_op = self._command_by_operation(conn, command.operation_id, lock=True)
+            if existing_op is not None:
+                if existing_op["request_fingerprint"] != fingerprint:
+                    raise LifecycleCommandConflict(
+                        "idempotency key reused for a different lifecycle command"
+                    )
+                return self._status_from_row(existing_op)
+            if not allow_new:
+                raise LifecycleAdmissionDisabled("new lifecycle command admission is disabled")
+            self._lock_aggregate_if_present(conn, command.run_id)
+            run_row = self._lock_run(conn, command.run_id, user_id=command.user_id)
+            existing_op = self._command_by_operation(conn, command.operation_id, lock=True)
+            if existing_op is not None:
+                if existing_op["request_fingerprint"] != fingerprint:
+                    raise LifecycleCommandConflict(
+                        "idempotency key reused for a different lifecycle command"
+                    )
+                return self._status_from_row(existing_op)
+            if (
+                run_row["character_uid"] != command.character_uid
+                or run_row["chapter_uid"] != command.chapter_uid
+            ):
+                raise UnknownRun(f"unknown run: {command.run_id}")
+            existing_run = self._command_by_run(conn, command.run_id, lock=True)
+            if existing_run is not None:
+                raise LifecycleCommandConflict(
+                    f"run already has a lifecycle command: {command.run_id}"
+                )
+            self._lock_capacity_counter(conn)
+            if self._pending_count(conn) >= LIFECYCLE_MAX_PENDING:
+                raise LifecycleBacklogFull("lifecycle command backlog is full")
+            state = LifecycleCommandState.PENDING.value
+            conn.execute(
+                sa.insert(table).values(
+                    operation_id=command.operation_id,
+                    run_id=command.run_id,
+                    user_id=command.user_id,
+                    character_uid=command.character_uid,
+                    chapter_uid=command.chapter_uid,
+                    command_kind=command.command_kind.value,
+                    client_action_id=command.client_action_id,
+                    request_fingerprint=fingerprint,
+                    state=state,
+                    available_at=sa.func.clock_timestamp(),
+                    updated_at=sa.func.clock_timestamp(),
+                )
+            )
+            row = self._command_by_operation(conn, command.operation_id, lock=True)
+            assert row is not None
+            if not self._has_active_generation(conn, command.run_id):
+                row = self._advance_locked(conn, row)
+                if row["state"] == LifecycleCommandState.SUCCEEDED.value:
+                    event_row = row
+            status = self._status_from_row(row)
+        if event_row is not None:
+            self._emit_terminal_event(event_row)
+        return status
+
+    def run_ready(self, *, limit: int = LIFECYCLE_CLAIM_LIMIT) -> LifecycleProgress:
+        self._repository.recover_expired_inline_generation_leases(batch=limit)
+        claims = self._claim_work(limit=limit)
+        waiting = succeeded = failed = 0
+        for claim in claims:
+            try:
+                state = self._run_claim(claim)
+            except Exception:
+                self._record_retry(claim, "LIFECYCLE_COMMAND_ERROR")
+                waiting += 1
+                continue
+            if state is LifecycleCommandState.SUCCEEDED:
+                succeeded += 1
+            elif state is LifecycleCommandState.FAILED:
+                failed += 1
+            else:
+                waiting += 1
+        return LifecycleProgress(
+            claimed=len(claims), waiting=waiting, succeeded=succeeded, failed=failed
+        )
+
+    def claim_completions(self, *, limit: int) -> tuple[LifecycleCompletion, ...]:
+        if (
+            isinstance(limit, bool)
+            or not isinstance(limit, int)
+            or not 1 <= limit <= LIFECYCLE_CLAIM_LIMIT
+        ):
+            raise ValueError("limit must be an integer from 1 to 20")
+        token = uuid4()
+        table = schema.lifecycle_commands
+        with self._engine.begin() as conn:
+            _set_local_timeouts(conn)
+            rows = (
+                conn.execute(
+                    sa.update(table)
+                    .where(
+                        table.c.operation_id.in_(
+                            sa.select(table.c.operation_id)
+                            .where(
+                                table.c.state == LifecycleCommandState.SUCCEEDED.value,
+                                table.c.acked_at.is_(None),
+                                table.c.available_at <= sa.func.clock_timestamp(),
+                                sa.or_(
+                                    table.c.completion_claim_until.is_(None),
+                                    table.c.completion_claim_until <= sa.func.clock_timestamp(),
+                                ),
+                            )
+                            .order_by(
+                                table.c.available_at,
+                                table.c.completed_at,
+                                table.c.operation_id,
+                            )
+                            .limit(limit)
+                            .with_for_update(skip_locked=True)
+                        )
+                    )
+                    .values(
+                        completion_claim_token=token,
+                        completion_claim_until=_db_now_plus(LIFECYCLE_COMPLETION_LEASE_SECONDS),
+                        updated_at=sa.func.clock_timestamp(),
+                    )
+                    .returning(table)
+                )
+                .mappings()
+                .all()
+            )
+        rows = sorted(
+            rows,
+            key=lambda row: (row["available_at"], row["completed_at"], row["operation_id"]),
+        )
+        completions = tuple(_completion_from_row(row) for row in rows)
+        encoded_size = len(
+            json.dumps(
+                {"completions": [_completion_body(c) for c in completions]},
+                separators=(",", ":"),
+                sort_keys=True,
+            ).encode()
+        )
+        if encoded_size > LIFECYCLE_MAX_CLAIM_BYTES:
+            raise RuntimeError("claimed lifecycle completions exceed transport bound")
+        return completions
+
+    def release_completions(
+        self, releases: list[LifecycleAck] | tuple[LifecycleAck, ...]
+    ) -> tuple[str, ...]:
+        if not releases or len(releases) > LIFECYCLE_CLAIM_LIMIT:
+            raise ValueError("from 1 to 20 lifecycle completions can be released at once")
+        released: list[str] = []
+        table = schema.lifecycle_commands
+        with self._engine.begin() as conn:
+            _set_local_timeouts(conn)
+            for release in releases:
+                token = UUID(release.claim_token)
+                updated = conn.execute(
+                    sa.update(table)
+                    .where(
+                        table.c.operation_id == release.operation_id,
+                        table.c.state == LifecycleCommandState.SUCCEEDED.value,
+                        table.c.result_version == release.result_version,
+                        table.c.result_digest == release.result_digest,
+                        table.c.completion_claim_token == token,
+                        table.c.completion_claim_until > sa.func.clock_timestamp(),
+                        table.c.acked_at.is_(None),
+                    )
+                    .values(
+                        completion_claim_token=sa.null(),
+                        completion_claim_until=sa.null(),
+                        available_at=_db_now_plus(1),
+                        updated_at=sa.func.clock_timestamp(),
+                    )
+                )
+                if updated.rowcount:
+                    released.append(release.operation_id)
+        return tuple(released)
+
+    def ack_completions(
+        self, acks: list[LifecycleAck] | tuple[LifecycleAck, ...]
+    ) -> tuple[str, ...]:
+        if len(acks) > LIFECYCLE_CLAIM_LIMIT:
+            raise ValueError("at most 20 lifecycle completions can be acknowledged at once")
+        acked: list[str] = []
+        table = schema.lifecycle_commands
+        with self._engine.begin() as conn:
+            _set_local_timeouts(conn)
+            for ack in acks:
+                token = UUID(ack.claim_token)
+                already_acked = conn.execute(
+                    sa.select(table.c.operation_id).where(
+                        table.c.operation_id == ack.operation_id,
+                        table.c.state == LifecycleCommandState.SUCCEEDED.value,
+                        table.c.result_version == ack.result_version,
+                        table.c.result_digest == ack.result_digest,
+                        table.c.completion_claim_token == token,
+                        table.c.acked_at.is_not(None),
+                    )
+                ).scalar_one_or_none()
+                if already_acked is not None:
+                    acked.append(ack.operation_id)
+                    continue
+                updated = conn.execute(
+                    sa.update(table)
+                    .where(
+                        table.c.operation_id == ack.operation_id,
+                        table.c.state == LifecycleCommandState.SUCCEEDED.value,
+                        table.c.result_version == ack.result_version,
+                        table.c.result_digest == ack.result_digest,
+                        table.c.completion_claim_token == token,
+                        table.c.completion_claim_until > sa.func.clock_timestamp(),
+                        table.c.acked_at.is_(None),
+                    )
+                    .values(
+                        acked_at=sa.func.clock_timestamp(),
+                        result_payload=sa.null(),
+                        updated_at=sa.func.clock_timestamp(),
+                    )
+                )
+                if updated.rowcount:
+                    acked.append(ack.operation_id)
+        return tuple(acked)
+
+    def _claim_work(self, *, limit: int) -> tuple[_WorkClaim, ...]:
+        if (
+            isinstance(limit, bool)
+            or not isinstance(limit, int)
+            or not 1 <= limit <= LIFECYCLE_CLAIM_LIMIT
+        ):
+            raise ValueError("limit must be an integer from 1 to 20")
+        token = uuid4()
+        table = schema.lifecycle_commands
+        runs = schema.chapter_runs
+        active_generation = sa.exists(
+            sa.select(1).where(
+                schema.generation_jobs.c.run_id == table.c.run_id,
+                schema.generation_jobs.c.status.in_(
+                    [status.value for status in _ACTIVE_GENERATION_STATUSES]
+                ),
+            )
+        )
+        pending_ready = sa.and_(
+            table.c.state == LifecycleCommandState.PENDING.value,
+            sa.not_(active_generation),
+        )
+        waiting_ready = sa.and_(
+            table.c.state == LifecycleCommandState.WAITING_ASSESSMENT.value,
+            table.c.cutoff_turn.is_not(None),
+            sa.or_(
+                runs.c.status.not_in([ChapterStatus.ACTIVE.value, ChapterStatus.RESOLVING.value]),
+                runs.c.assessed_through_turn >= table.c.cutoff_turn,
+            ),
+        )
+        with self._engine.begin() as conn:
+            _set_local_timeouts(conn)
+            rows = (
+                conn.execute(
+                    sa.update(table)
+                    .where(
+                        table.c.operation_id.in_(
+                            sa.select(table.c.operation_id)
+                            .select_from(table.join(runs, runs.c.id == table.c.run_id))
+                            .where(
+                                sa.or_(pending_ready, waiting_ready),
+                                table.c.available_at <= sa.func.clock_timestamp(),
+                                sa.or_(
+                                    table.c.claim_until.is_(None),
+                                    table.c.claim_until <= sa.func.clock_timestamp(),
+                                ),
+                            )
+                            .order_by(table.c.available_at, table.c.operation_id)
+                            .limit(limit)
+                            .with_for_update(of=table, skip_locked=True)
+                        )
+                    )
+                    .values(
+                        claim_token=token,
+                        claim_until=_db_now_plus(LIFECYCLE_COMMAND_LEASE_SECONDS),
+                        attempt_count=table.c.attempt_count + 1,
+                        updated_at=sa.func.clock_timestamp(),
+                    )
+                    .returning(table.c.operation_id, table.c.claim_token)
+                )
+                .mappings()
+                .all()
+            )
+        return tuple(_WorkClaim(row["operation_id"], row["claim_token"]) for row in rows)
+
+    def _run_claim(self, claim: _WorkClaim) -> LifecycleCommandState:
+        with self._engine.connect() as conn:
+            row = self._command_by_operation(conn, claim.operation_id, lock=False)
+        if row is None:
+            return LifecycleCommandState.FAILED
+        self._repository.recover_expired_inline_generation_leases(run_id=row["run_id"], batch=1)
+        event_row: Mapping[str, Any] | None = None
+        with self._engine.begin() as conn:
+            _set_local_timeouts(conn)
+            self._lock_aggregate_if_present(conn, row["run_id"])
+            self._lock_run(conn, row["run_id"], user_id=row["user_id"])
+            locked = self._command_by_operation(conn, claim.operation_id, lock=True)
+            if locked is None or locked["claim_token"] != claim.claim_token:
+                return LifecycleCommandState.PENDING
+            if (
+                locked["claim_until"] is None
+                or conn.execute(
+                    sa.select(locked["claim_until"] <= sa.func.clock_timestamp())
+                ).scalar_one()
+            ):
+                return LifecycleCommandState.PENDING
+            if locked["state"] == LifecycleCommandState.SUCCEEDED.value:
+                return LifecycleCommandState.SUCCEEDED
+            advanced = self._advance_locked(conn, locked)
+            state = LifecycleCommandState(advanced["state"])
+            if state is LifecycleCommandState.SUCCEEDED:
+                event_row = advanced
+        if event_row is not None:
+            self._emit_terminal_event(event_row)
+        return state
+
+    def _advance_locked(self, conn: sa.Connection, row: Mapping[str, Any]):
+        run_id = row["run_id"]
+        if self._has_active_generation(conn, run_id):
+            return self._set_waiting(conn, row, LifecycleCommandState.PENDING, cutoff=None)
+        header = self._repository._header(conn, run_id, user_id=row["user_id"])
+        contract = self._repository._pinned_content(header, conn).chapter.contract
+        if (
+            LifecycleCommandKind(row["command_kind"])
+            is LifecycleCommandKind.CLOSE_WITHOUT_SETTLEMENT
+            and contract.gate_table is None
+        ):
+            return self._close_free_without_loading_snapshot(conn, row, header, contract)
+        persisted = self._repository._persisted(conn, header)
+        snapshot = persisted.snapshot
+        if snapshot.status is ChapterStatus.COMPLETED:
+            result = self._result_for_completed(row, snapshot)
+            return self._mark_succeeded(conn, row, result, cutoff=snapshot.settlement_cutoff_turn)
+        try:
+            if (
+                LifecycleCommandKind(row["command_kind"])
+                is LifecycleCommandKind.CLOSE_WITHOUT_SETTLEMENT
+            ):
+                if snapshot.contract.gate_table is None:
+                    after = self._runtime.end_without_settlement(snapshot)
+                    if after is not snapshot:
+                        self._persist_transition(
+                            conn, run_id, persisted.state_version, snapshot, after
+                        )
+                    result = self._closed_result(after)
+                    return self._mark_succeeded(
+                        conn, row, result, cutoff=after.settlement_cutoff_turn
+                    )
+                if snapshot.status is ChapterStatus.ABANDONED:
+                    return self._mark_succeeded(
+                        conn,
+                        row,
+                        self._closed_result(snapshot),
+                        cutoff=snapshot.settlement_cutoff_turn,
+                    )
+                if snapshot.settlement is not None:
+                    completed = self._complete_settled_without_dialogue_locked(
+                        conn, run_id, persisted.state_version, snapshot
+                    )
+                    return self._mark_succeeded(
+                        conn,
+                        row,
+                        self._settled_result(completed),
+                        cutoff=completed.settlement_cutoff_turn,
+                    )
+                after = self._runtime.abandon_without_settlement(snapshot)
+                if after is not snapshot:
+                    self._persist_transition(conn, run_id, persisted.state_version, snapshot, after)
+                return self._mark_succeeded(
+                    conn, row, self._closed_result(after), cutoff=after.settlement_cutoff_turn
+                )
+            before = snapshot
+            if before.status is ChapterStatus.ACTIVE:
+                snapshot = self._runtime.begin_finalization(before)
+                self._persist_transition(conn, run_id, persisted.state_version, before, snapshot)
+                persisted = self._repository._persisted(
+                    conn, self._repository._header(conn, run_id, user_id=row["user_id"])
+                )
+                snapshot = persisted.snapshot
+            if snapshot.status is not ChapterStatus.RESOLVING:
+                raise ValueError("finalize requires an active or resolving run")
+            cutoff = snapshot.settlement_cutoff_turn
+            if cutoff is None:
+                raise ValueError("resolving run has no cutoff")
+            if snapshot.assessed_through_turn < cutoff:
+                return self._set_waiting(
+                    conn, row, LifecycleCommandState.WAITING_ASSESSMENT, cutoff=cutoff
+                )
+            settled = self._runtime.settle(snapshot, terminal_action_present=True)
+            completed = self._runtime.complete_without_dialogue(settled)
+            self._persist_transition(conn, run_id, persisted.state_version, snapshot, completed)
+            result = self._settled_result(completed)
+            return self._mark_succeeded(conn, row, result, cutoff=cutoff)
+        except SettlementNotReady:
+            return self._set_waiting(
+                conn, row, LifecycleCommandState.WAITING_ASSESSMENT, cutoff=row["cutoff_turn"]
+            )
+
+
+    def _close_free_without_loading_snapshot(
+        self, conn: sa.Connection, row: Mapping[str, Any], header, contract
+    ):
+        status = ChapterStatus(header.status)
+        if status is ChapterStatus.ACTIVE:
+            changed = conn.execute(
+                sa.update(schema.chapter_runs)
+                .where(
+                    schema.chapter_runs.c.id == row["run_id"],
+                    schema.chapter_runs.c.state_version == header.state_version,
+                )
+                .values(
+                    status=ChapterStatus.COMPLETED.value,
+                    state_version=schema.chapter_runs.c.state_version + 1,
+                    completed_at=sa.func.clock_timestamp(),
+                )
+            )
+            if changed.rowcount == 0:
+                raise ConcurrentRunUpdate(f"state_version is not {header.state_version}")
+            status = ChapterStatus.COMPLETED
+        elif status is not ChapterStatus.COMPLETED:
+            raise ValueError(f"cannot close a free run that is {status.value}")
+        result = {
+            "kind": "CLOSED",
+            "status": status.value,
+            "turnLimit": contract.turn_limit,
+            "cutoffTurn": max(int(header.current_turn_no), 0),
+            "assessedThroughTurn": max(int(header.assessed_through_turn), 0),
+            "settlement": None,
+            "axes": None,
+        }
+        return self._mark_succeeded(conn, row, result, cutoff=None)
+
+    def _complete_settled_without_dialogue_locked(
+        self, conn: sa.Connection, run_id: str, version: int, snapshot
+    ):
+        if snapshot.status is ChapterStatus.COMPLETED:
+            return snapshot
+        if snapshot.final_proposal is not None or snapshot.final_character_dialogue is not None:
+            raise ValueError("dialogue proposal settlement cannot publish lifecycle completion")
+        completed = self._runtime.complete_without_dialogue(snapshot)
+        self._persist_transition(conn, run_id, version, snapshot, completed)
+        return completed
+
+    def _persist_transition(
+        self, conn: sa.Connection, run_id: str, version: int, before, after
+    ) -> int:
+        before_rows = chapter_serde.snapshot_to_rows(before)
+        after_rows = chapter_serde.snapshot_to_rows(after)
+        new_version = self._repository._cas(conn, run_id, version, after_rows.run_fields)
+        self._repository._append(
+            conn,
+            run_id,
+            _added_rows(before_rows, after_rows),
+            assessor_version=self._repository._header(conn, run_id).assessor_version,
+            client_message_id=None,
+        )
+        self._repository._insert_singletons(conn, run_id, before=before_rows, after=after_rows)
+        return new_version
+
+    def _result_for_completed(self, row: Mapping[str, Any], snapshot) -> Mapping[str, Any]:
+        if snapshot.settlement is not None:
+            return self._settled_result(snapshot)
+        return self._closed_result(snapshot)
+
+    def _settled_result(self, snapshot) -> Mapping[str, Any]:
+        settlement = snapshot.settlement
+        if settlement is None:
+            raise ValueError("settled lifecycle result requires a settlement")
+        return {
+            "kind": "SETTLED",
+            "status": snapshot.status.value,
+            "turnLimit": snapshot.contract.turn_limit,
+            "cutoffTurn": settlement.metrics.settlement_cutoff_turn,
+            "assessedThroughTurn": settlement.metrics.assessed_through_turn,
+            "settlement": {
+                "outcome": settlement.outcome.value,
+                "reasonCodes": list(settlement.reason_codes),
+            },
+            "axes": _axes(snapshot),
+        }
+
+    def _closed_result(self, snapshot) -> Mapping[str, Any]:
+        return {
+            "kind": "CLOSED",
+            "status": snapshot.status.value,
+            "turnLimit": snapshot.contract.turn_limit,
+            "cutoffTurn": snapshot.settlement_cutoff_turn or len(snapshot.dialogue_turns),
+            "assessedThroughTurn": snapshot.assessed_through_turn,
+            "settlement": None,
+            "axes": None,
+        }
+
+    def _mark_succeeded(
+        self,
+        conn: sa.Connection,
+        row: Mapping[str, Any],
+        result: Mapping[str, Any],
+        *,
+        cutoff: int | None,
+    ):
+        encoded = _canonical_json(result)
+        if len(encoded) > LIFECYCLE_MAX_RESULT_BYTES:
+            raise RuntimeError("lifecycle result exceeds 16 KiB")
+        digest = hashlib.sha256(encoded).hexdigest()
+        table = schema.lifecycle_commands
+        updated = (
+            conn.execute(
+                sa.update(table)
+                .where(table.c.operation_id == row["operation_id"])
+                .values(
+                    state=LifecycleCommandState.SUCCEEDED.value,
+                    cutoff_turn=cutoff,
+                    result_payload=dict(result),
+                    result_version=LIFECYCLE_RESULT_VERSION,
+                    result_digest=digest,
+                    available_at=sa.func.clock_timestamp(),
+                    claim_token=sa.null(),
+                    claim_until=sa.null(),
+                    completed_at=sa.func.clock_timestamp(),
+                    updated_at=sa.func.clock_timestamp(),
+                )
+                .returning(table)
+            )
+            .mappings()
+            .one()
+        )
+        return updated
+
+    def _set_waiting(
+        self,
+        conn: sa.Connection,
+        row: Mapping[str, Any],
+        state: LifecycleCommandState,
+        *,
+        cutoff: int | None,
+    ):
+        table = schema.lifecycle_commands
+        return (
+            conn.execute(
+                sa.update(table)
+                .where(table.c.operation_id == row["operation_id"])
+                .values(
+                    state=state.value,
+                    cutoff_turn=cutoff,
+                    available_at=sa.func.clock_timestamp(),
+                    claim_token=sa.null(),
+                    claim_until=sa.null(),
+                    updated_at=sa.func.clock_timestamp(),
+                )
+                .returning(table)
+            )
+            .mappings()
+            .one()
+        )
+
+    def _emit_terminal_event(self, row: Mapping[str, Any]) -> None:
+        result = row.get("result_payload") or {}
+        if result.get("kind") == "SETTLED":
+            settlement = result.get("settlement") or {}
+            emit_operational_event(
+                LOGGER,
+                "chapter.finalized",
+                runId=row["run_id"],
+                outcome=settlement.get("outcome"),
+                reasonCodes=settlement.get("reasonCodes", ()),
+                cutoffTurn=result.get("cutoffTurn"),
+            )
+            return
+        emit_operational_event(
+            LOGGER,
+            "chapter.ended",
+            runId=row["run_id"],
+            turnCount=min(int(result.get("cutoffTurn") or 0), MAX_EVENT_TURN_COUNT),
+        )
+
+    def _record_retry(self, claim: _WorkClaim, error_code: str) -> None:
+        table = schema.lifecycle_commands
+        with self._engine.begin() as conn:
+            _set_local_timeouts(conn)
+            conn.execute(
+                sa.update(table)
+                .where(
+                    table.c.operation_id == claim.operation_id,
+                    table.c.claim_token == claim.claim_token,
+                )
+                .values(
+                    last_error_code=error_code,
+                    failure_count=table.c.failure_count + 1,
+                    available_at=sa.func.clock_timestamp(),
+                    claim_token=sa.null(),
+                    claim_until=sa.null(),
+                    updated_at=sa.func.clock_timestamp(),
+                )
+            )
+
+    @staticmethod
+    def _lock_aggregate_if_present(conn: sa.Connection, run_id: str) -> None:
+        conn.execute(
+            sa.select(schema.chapter_run_aggregate.c.run_id)
+            .where(schema.chapter_run_aggregate.c.run_id == run_id)
+            .with_for_update()
+        ).one_or_none()
+
+    @staticmethod
+    def _lock_run(conn: sa.Connection, run_id: str, *, user_id: str):
+        row = (
+            conn.execute(
+                sa.select(schema.chapter_runs)
+                .where(schema.chapter_runs.c.id == run_id, schema.chapter_runs.c.user_id == user_id)
+                .with_for_update()
+            )
+            .mappings()
+            .one_or_none()
+        )
+        if row is None:
+            raise UnknownRun(f"unknown run: {run_id}")
+        return row
+
+    @staticmethod
+    def _command_by_operation(conn: sa.Connection, operation_id: str, *, lock: bool):
+        query = sa.select(schema.lifecycle_commands).where(
+            schema.lifecycle_commands.c.operation_id == operation_id
+        )
+        if lock:
+            query = query.with_for_update()
+        return conn.execute(query).mappings().one_or_none()
+
+    @staticmethod
+    def _command_by_run(conn: sa.Connection, run_id: str, *, lock: bool):
+        query = sa.select(schema.lifecycle_commands).where(
+            schema.lifecycle_commands.c.run_id == run_id
+        )
+        if lock:
+            query = query.with_for_update()
+        return conn.execute(query).mappings().one_or_none()
+
+    @staticmethod
+    def _lock_capacity_counter(conn: sa.Connection) -> None:
+        # Exact operation replays return before this point. New command admission
+        # serializes only the fleet cap decision so concurrent runs cannot all
+        # observe room at N-1 and overshoot the bounded backlog.
+        conn.execute(
+            sa.text("SELECT pg_advisory_xact_lock(:key)"),
+            {"key": LIFECYCLE_CAPACITY_ADVISORY_LOCK_KEY},
+        )
+
+    @staticmethod
+    def _pending_count(conn: sa.Connection) -> int:
+        return int(
+            conn.execute(
+                sa.select(sa.func.count())
+                .select_from(schema.lifecycle_commands)
+                .where(schema.lifecycle_commands.c.acked_at.is_(None))
+            ).scalar_one()
+        )
+
+    @staticmethod
+    def _has_active_generation(conn: sa.Connection, run_id: str) -> bool:
+        return (
+            conn.execute(
+                sa.select(schema.generation_jobs.c.job_id)
+                .where(
+                    schema.generation_jobs.c.run_id == run_id,
+                    schema.generation_jobs.c.status.in_(
+                        [status.value for status in _ACTIVE_GENERATION_STATUSES]
+                    ),
+                )
+                .limit(1)
+            ).first()
+            is not None
+        )
+
+    @staticmethod
+    def _status_from_row(row: Mapping[str, Any]) -> LifecycleCommandStatus:
+        return LifecycleCommandStatus(
+            operation_id=row["operation_id"],
+            run_id=row["run_id"],
+            command_kind=LifecycleCommandKind(row["command_kind"]),
+            state=LifecycleCommandState(row["state"]),
+        )
+
+
+def lifecycle_admission_block_exists(conn: sa.Connection, run_id: str) -> bool:
+    table = schema.lifecycle_commands
+    return (
+        conn.execute(
+            sa.select(table.c.operation_id)
+            .where(
+                table.c.run_id == run_id,
+                table.c.state.in_(
+                    [
+                        LifecycleCommandState.PENDING.value,
+                        LifecycleCommandState.WAITING_ASSESSMENT.value,
+                    ]
+                ),
+            )
+            .limit(1)
+        ).first()
+        is not None
+    )
+
+
+def _axes(snapshot) -> dict[str, int]:
+    state = snapshot.state
+    return {
+        "familiarity": state.familiarity,
+        "trust": state.trust,
+        "comfort": state.comfort,
+        "attraction": state.attraction,
+    }
+
+
+def _fingerprint(command: LifecycleCommand) -> str:
+    payload = {
+        "operationId": command.operation_id,
+        "runId": command.run_id,
+        "userId": command.user_id,
+        "characterUid": str(command.character_uid),
+        "chapterUid": str(command.chapter_uid),
+        "commandKind": command.command_kind.value,
+        "clientActionId": command.client_action_id,
+    }
+    return hashlib.sha256(_canonical_json(payload)).hexdigest()
+
+
+def _canonical_json(payload: Mapping[str, Any]) -> bytes:
+    return json.dumps(
+        payload, ensure_ascii=False, separators=(",", ":"), sort_keys=True
+    ).encode("utf-8")
+
+
+def _completion_from_row(row: Mapping[str, Any]) -> LifecycleCompletion:
+    result = row["result_payload"]
+    if not isinstance(result, Mapping):
+        raise RuntimeError(f"lifecycle completion has no result payload: {row['operation_id']}")
+    token = row["completion_claim_token"]
+    return LifecycleCompletion(
+        operation_id=row["operation_id"],
+        claim_token=str(token),
+        result_version=int(row["result_version"]),
+        result_digest=row["result_digest"],
+        user_id=row["user_id"],
+        run_id=row["run_id"],
+        character_uid=row["character_uid"],
+        chapter_uid=row["chapter_uid"],
+        command_kind=LifecycleCommandKind(row["command_kind"]),
+        result=result,
+    )
+
+
+def _completion_body(completion: LifecycleCompletion) -> dict[str, Any]:
+    return {
+        "operationId": completion.operation_id,
+        "claimToken": completion.claim_token,
+        "resultVersion": completion.result_version,
+        "resultDigest": completion.result_digest,
+        "userId": completion.user_id,
+        "runId": completion.run_id,
+        "characterUid": str(completion.character_uid),
+        "chapterUid": str(completion.chapter_uid),
+        "commandKind": completion.command_kind.value,
+        "result": completion.result,
+    }
+
+
+def _db_now_plus(seconds: int) -> sa.TextClause:
+    return sa.text("clock_timestamp() + make_interval(secs => :lifecycle_seconds)").bindparams(
+        lifecycle_seconds=int(seconds)
+    )

@@ -585,3 +585,24 @@ def test_restore_smoke_exercises_aggregate_catalog_and_snapshots(tmp_path: Path)
     assert f"alembic={current_head}" in result.stdout
     assert "open_run_snapshots=1" in result.stdout
     assert "source_snapshot_fingerprint=" in result.stdout
+
+
+def test_lifecycle_docs_pin_wire_bounds_flags_and_rollback() -> None:
+    platform = (REPO / "docs/deployment/platform-api-chat-contract.md").read_text()
+    internal = (REPO / "docs/deployment/chat-svc-internal-api.md").read_text()
+
+    for text in (platform, internal):
+        for contract in (
+            "/v1/runs/{runId}/lifecycle-status",
+            "/v1/runs/{runId}/lifecycle",
+            "/internal/lifecycle-completions:claim",
+            "/internal/lifecycle-completions:ack",
+            "RQC_LIFECYCLE_COMMANDS_ENABLED",
+            "CHAT_LIFECYCLE_COMMANDS_ENABLED",
+            "64 KiB",
+            "16 KiB",
+            "384 KiB",
+            "ACK",
+            "rollback",
+        ):
+            assert contract in text

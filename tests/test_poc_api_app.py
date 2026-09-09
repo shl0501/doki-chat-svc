@@ -291,6 +291,14 @@ def test_internal_operations_uses_only_internal_token_authentication(monkeypatch
             "failed": 2,
             "oldestPendingSeconds": None,
         },
+        "lifecycle": {
+            "waiting": 0,
+            "unacked": 0,
+            "failed": 0,
+            "oldestWaitingSeconds": None,
+            "oldestUnackedSeconds": None,
+            "oldestFailedSeconds": None,
+        },
         "assessmentBacklogDepth": 0,
         "assessmentAdmission": {
             "mode": "shadow",

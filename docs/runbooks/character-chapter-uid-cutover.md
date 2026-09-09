@@ -221,7 +221,7 @@ chat dump는 감사·사고 분석용 백업 지점이며 UID 롤백 때 옛 run
 
 ## 3. chat-svc Aggregate baseline 적용과 UID 코드 배포
 
-chat-svc 배포 artifact의 Alembic head가 `0013_session_aliases`(baseline `0001_initial_schema`)인지 확인한다. 이 baseline은 legacy
+chat-svc 배포 artifact의 Alembic head가 `0014_lifecycle_commands`(baseline `0001_initial_schema`)인지 확인한다. 이 baseline은 legacy
 DB에서 이어지는 upgrade path가 없다. 승인된 환경별 reset이 완료되어 Alembic version과 app
 schema가 없는 빈 DB에서만 적용한다. 아래 preflight가 기존 schema를 발견하면 중단하며 reset을
 대신 실행하지 않는다.
@@ -234,13 +234,13 @@ set -euo pipefail
 cd "$RQC_RELEASE_WORKTREE"
 RQC_DATABASE_URL="$RQC_DATABASE_URL" uv run alembic heads
 test "$(RQC_DATABASE_URL="$RQC_DATABASE_URL" uv run alembic heads | awk '{print $1}')" = \
-  "0013_session_aliases"
+  "0014_lifecycle_commands"
 test "$(psql "$RQC_DATABASE_URL" -Atc \
   "SELECT count(*) FROM information_schema.tables WHERE table_schema IN ('content','runtime','admin')")" = "0"
 RQC_DATABASE_URL="$RQC_DATABASE_URL" uv run alembic upgrade head
 RQC_DATABASE_URL="$RQC_DATABASE_URL" uv run alembic current
 test "$(RQC_DATABASE_URL="$RQC_DATABASE_URL" uv run alembic current | awk '{print $1}')" = \
-  "0013_session_aliases"
+  "0014_lifecycle_commands"
 ```
 
 그 뒤 검토된 UID chat-svc image를 배포한다. migration 또는 빈 runtime 검증 실패 시 traffic을
@@ -248,7 +248,7 @@ test "$(RQC_DATABASE_URL="$RQC_DATABASE_URL" uv run alembic current | awk '{prin
 
 | 검증 | 기대 결과 | 실제 결과 / 증거 | 승인 |
 |---|---|---|---|
-| Alembic head/current | `0013_session_aliases` (baseline `0001_initial_schema`) | | |
+| Alembic head/current | `0014_lifecycle_commands` (baseline `0001_initial_schema`) | | |
 | runtime 모든 table | 0 rows | | |
 | runtime identity columns | `character_uid uuid`, `chapter_uid uuid`; 구 identity columns 없음 | | |
 | chat-svc image | 승인된 UID SHA | | |

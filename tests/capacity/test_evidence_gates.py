@@ -218,6 +218,118 @@ def test_missing_or_unreadable_boundary_fails_closed(replacement):
     assert not evaluate_page(page)["ok"]
 
 
+@pytest.mark.parametrize(
+    "check",
+    [
+        "api_lifecycle_pending_acks",
+        "chat_lifecycle_incomplete_commands",
+        "chat_lifecycle_unacked_completions",
+    ],
+)
+def test_lifecycle_delivery_must_quiesce_before_final_page_claim(check):
+    from scripts.capacity.final_history import quiet_boundary
+
+    value = boundary()
+    value["checks"][check] = 1
+    assert not quiet_boundary(value)
+
+
+def test_final_boundary_waits_for_ack_drain_and_fails_closed_at_deadline(monkeypatch):
+    from scripts.capacity import final_history as module
+
+    pending = boundary(ok=False)
+    pending["checks"]["api_lifecycle_pending_acks"] = 1
+    ready = boundary(ok=True)
+    observations = [pending, ready]
+
+    async def observe(*_args):
+        return observations.pop(0)
+
+    async def exercise():
+        monkeypatch.setattr(module, "observe_final_history_boundary", observe)
+        result = await module.wait_for_final_history_boundary(
+            None, None, None, timeout_seconds=1, poll_seconds=0.001
+        )
+        assert result is ready and not observations
+
+        async def never_quiet(*_args):
+            return pending
+
+        monkeypatch.setattr(module, "observe_final_history_boundary", never_quiet)
+        result = await module.wait_for_final_history_boundary(
+            None, None, None, timeout_seconds=0.001, poll_seconds=0.001
+        )
+        assert not result["ok"] and result["checks"] == pending["checks"]
+        assert result["errors"] == [
+            {
+                "source": "deadline",
+                "error_type": "FinalBoundaryDeadlineExceeded",
+            }
+        ]
+
+    asyncio.run(exercise())
+
+
+def test_final_boundary_rejects_quiet_observation_completed_after_deadline(monkeypatch):
+    from scripts.capacity import final_history as module
+
+    ready = boundary(ok=True)
+    clock = iter((0.0, 10.001))
+
+    async def late_quiet(*_args):
+        return ready
+
+    monkeypatch.setattr(module, "time", SimpleNamespace(monotonic=lambda: next(clock)))
+    monkeypatch.setattr(module, "observe_final_history_boundary", late_quiet)
+    result = asyncio.run(
+        module.wait_for_final_history_boundary(
+            None, None, None, timeout_seconds=10, poll_seconds=0.1
+        )
+    )
+
+    assert not result["ok"]
+    assert result["checks"] == ready["checks"]
+    assert result["errors"] == [
+        {"source": "deadline", "error_type": "FinalBoundaryDeadlineExceeded"}
+    ]
+
+
+def test_final_boundary_never_starts_another_observation_after_deadline(monkeypatch):
+    from scripts.capacity import final_history as module
+
+    pending = boundary(ok=False)
+    pending["checks"]["api_lifecycle_pending_acks"] = 1
+    now = [0.0]
+    observations = 0
+
+    async def observe(*_args):
+        nonlocal observations
+        observations += 1
+        if observations > 1:
+            pytest.fail("a new observation started after the acceptance deadline")
+        now[0] = 9.9
+        return pending
+
+    async def cross_deadline(_seconds):
+        now[0] = 10.0
+
+    monkeypatch.setattr(module, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    monkeypatch.setattr(module.asyncio, "sleep", cross_deadline)
+    monkeypatch.setattr(module, "observe_final_history_boundary", observe)
+    result = asyncio.run(
+        module.wait_for_final_history_boundary(
+            None, None, None, timeout_seconds=10, poll_seconds=0.1
+        )
+    )
+
+    assert observations == 1
+    assert not result["ok"]
+    assert result["checks"]["api_lifecycle_pending_acks"] == 1
+    assert result["errors"] == [
+        {"source": "deadline", "error_type": "FinalBoundaryDeadlineExceeded"}
+    ]
+
+
 def test_live_owner_or_pending_work_prevents_final_page_claim():
     page = final_page()
     page["final_boundary"]["checks"]["api_turns"] = 1

@@ -804,10 +804,10 @@ async def execute(args):
             )
             if not ok or not await driver.end(user):
                 raise RuntimeError("FREE_CHAT reopened call failed")
-            from scripts.capacity.final_history import observe_final_history_boundary
+            from scripts.capacity.final_history import wait_for_final_history_boundary
 
-            driver.final_history_boundary = await observe_final_history_boundary(
-                client, runtime, args.runtime
+            driver.final_history_boundary = await wait_for_final_history_boundary(
+                client, runtime, args.runtime, timeout_seconds=10
             )
             final_history = await full_history(
                 driver,
@@ -825,6 +825,8 @@ async def execute(args):
             report["errors"] = check_free_evidence(
                 proof, [first_call, second_call], args.turns, chain[-1]["run_id"]
             )
+            if not driver.final_history_boundary["ok"]:
+                report["errors"].append("FINAL_DRAIN_NOT_QUIESCENT")
             history_ids = await asyncio.to_thread(
                 stored_history_ids, args.runtime, [first_call, second_call]
             )

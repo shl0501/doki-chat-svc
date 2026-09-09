@@ -80,7 +80,7 @@ POST /v1/runs/{runId}/end         → synchronous Run DTO (free chat only)</pre>
 
       <h2 id="health">Health</h2>
       <div class="endpoint"><header><span class="method">GET</span><code>/live</code></header><div class="body"><p><code>200 {"status":"ok"}</code>. Process liveness only; DB/provider에 접근하지 않는다.</p></div></div>
-      <div class="endpoint"><header><span class="method">GET</span><code>/ready</code></header><div class="body"><p>DB 연결, Alembic <code>0001_initial_schema</code> baseline/head <code>0013_session_aliases</code>, 그리고 현재 release의 비어 있지 않은 <code>release_characters</code>·<code>release_chapters</code> membership을 확인한다. Git <code>data/</code>를 읽거나 provider를 호출하지 않는다.</p><p>Model credential과 provider 연결 설정은 production inline API startup validation and assessment-worker dependency check가 소유하며 <code>/ready</code> probe 자체의 조건이 아니다.</p><p>Failure: <code>503 NOT_READY</code> (retryable).</p></div></div>
+      <div class="endpoint"><header><span class="method">GET</span><code>/ready</code></header><div class="body"><p>DB 연결, Alembic <code>0001_initial_schema</code> baseline/head <code>0014_lifecycle_commands</code>, 그리고 현재 release의 비어 있지 않은 <code>release_characters</code>·<code>release_chapters</code> membership을 확인한다. Git <code>data/</code>를 읽거나 provider를 호출하지 않는다.</p><p>Model credential과 provider 연결 설정은 production inline API startup validation and assessment-worker dependency check가 소유하며 <code>/ready</code> probe 자체의 조건이 아니다.</p><p>Failure: <code>503 NOT_READY</code> (retryable).</p></div></div>
       <div class="endpoint"><header><span class="method">GET</span><code>/health</code></header><div class="body"><p><code>/live</code> compatibility alias. Deprecated.</p></div></div>
 
       <h2 id="catalog">Catalog &amp; journey</h2>

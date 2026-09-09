@@ -519,7 +519,7 @@ def _engine_factory(engine: _FakeEngine):
 
 
 def test_verify_invariants_accepts_a_freshly_bootstrapped_database() -> None:
-    engine = _FakeEngine(["0013_session_aliases", 0, 3, 7])
+    engine = _FakeEngine([EXPECTED_MIGRATION_REVISION, 0, 3, 7])
     _verify_invariants(
         "postgresql+psycopg://runtime:secret@db:5432/chat_canary",
         create_engine=_engine_factory(engine),

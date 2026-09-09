@@ -22,18 +22,264 @@ def evidence():
         MONOTONIC_FIELD: 2.0,
     }
     return {
+        "api": {"ok": True, "errors": [], "events": []},
         "chat": {"ok": True, "errors": [], "events": [dict(provider)]},
         "worker0": {"ok": True, "errors": [], "events": [dict(provider), queue]},
     }
 
 
-def assess(data, keys=None):
+def lifecycle_stream_events():
+    return [
+        {
+            "event": "api.capacity.event",
+            "source": "stream_capacity",
+            "phase": "stream",
+            "request_owners": 0,
+            "binding_waiters": 0,
+            "active_streams": 0,
+            "duration_ms": 12.5,
+            "outcome": "released",
+            "reason": None,
+        },
+        {
+            "event": "api.capacity.event",
+            "source": "rest_lanes.finalization",
+            "lane": "finalization",
+            "purpose": "end",
+            "active": 0,
+            "waiting": 0,
+            "wait_ms": 3.0,
+            "outcome": "completed",
+            "reason": None,
+        },
+        {
+            "event": "api.capacity.event",
+            "source": "rest_lanes.finalization",
+            "lane": "finalization",
+            "purpose": "session",
+            "active": 0,
+            "waiting": 0,
+            "wait_ms": 1.0,
+            "outcome": "completed",
+            "reason": None,
+        },
+        {
+            "event": "api.capacity.event",
+            "source": "lifecycle_execution.budget",
+            "lane": "lifecycle_execution",
+            "purpose": None,
+            "active": 0,
+            "waiting": 0,
+            "wait_ms": 1.25,
+            "outcome": "completed",
+            "reason": None,
+        },
+        {
+            "event": "api.capacity.event",
+            "source": "lifecycle_execution",
+            "purpose": "check",
+            "active": 0,
+            "waiting": 0,
+            "due_age_ms": 4.0,
+            "claim_wait_ms": 1.5,
+            "execution_ms": 25.0,
+            "outcome": "deferred",
+            "reason": None,
+        },
+        {
+            "event": "api.capacity.event",
+            "source": "lifecycle_completion",
+            "purpose": "end",
+            "active": 0,
+            "waiting": 0,
+            "acquire_wait_ms": 0.5,
+            "claim_ms": 2.0,
+            "execution_ms": 9.0,
+            "outcome": "succeeded",
+            "reason": None,
+        },
+        {
+            "event": "api.capacity.event",
+            "source": "lifecycle_observers",
+            "purpose": "check",
+            "active": 0,
+            "waiting": 0,
+            "wait_ms": 8.0,
+            "outcome": "completed",
+            "reason": None,
+        },
+    ]
+
+
+def api_lifecycle_health():
+    return {
+        "capacity_health_schema": 1,
+        "provider": {"active": 0, "waiting": 0},
+        "stream_capacity": {
+            "active": 0,
+            "active_streams": 0,
+            "request_owners": 0,
+            "binding_waiters": 0,
+            "limit": 64,
+            "binding_wait_limit": 32,
+            "events": {
+                "available": True,
+                "retained": 1,
+                "capacity": 512,
+                "possibly_truncated": False,
+                "items": [
+                    {
+                        "phase": "stream",
+                        "request_owners": 0,
+                        "binding_waiters": 0,
+                        "active_streams": 0,
+                        "duration_ms": 12.5,
+                        "outcome": "released",
+                        "reason": None,
+                    }
+                ],
+            },
+        },
+        "rest_lanes": {
+            "finalization": {
+                "active": 0,
+                "waiting": 0,
+                "limit": 2,
+                "events": {
+                    "available": True,
+                    "retained": 2,
+                    "capacity": 512,
+                    "possibly_truncated": False,
+                    "items": [
+                        {
+                            "lane": "finalization",
+                            "purpose": "end",
+                            "active": 0,
+                            "waiting": 0,
+                            "wait_ms": 3.0,
+                            "outcome": "completed",
+                            "reason": None,
+                        },
+                        {
+                            "lane": "finalization",
+                            "purpose": "session",
+                            "active": 0,
+                            "waiting": 0,
+                            "wait_ms": 1.0,
+                            "outcome": "completed",
+                            "reason": None,
+                        },
+                    ],
+                },
+            },
+            "history": {
+                "active": 0,
+                "waiting": 0,
+                "limit": 4,
+                "events": {
+                    "available": True,
+                    "retained": 0,
+                    "capacity": 512,
+                    "possibly_truncated": False,
+                    "items": [],
+                },
+            },
+        },
+        "lifecycle_execution": {
+            "active": 0,
+            "waiting": 0,
+            "limit": 2,
+            "events": {
+                "available": True,
+                "retained": 1,
+                "capacity": 512,
+                "possibly_truncated": False,
+                "items": [
+                    {
+                        "purpose": "end",
+                        "active": 0,
+                        "waiting": 0,
+                        "due_age_ms": 4.0,
+                        "claim_wait_ms": 1.5,
+                        "execution_ms": 25.0,
+                        "outcome": "completed",
+                        "reason": None,
+                    }
+                ],
+            },
+            "budget_events": {
+                "available": True,
+                "retained": 1,
+                "capacity": 512,
+                "possibly_truncated": True,
+                "items": [
+                    {
+                        "lane": "lifecycle_execution",
+                        "purpose": "end",
+                        "active": 0,
+                        "waiting": 0,
+                        "wait_ms": 1.25,
+                        "outcome": "completed",
+                        "reason": None,
+                    }
+                ],
+            },
+        },
+        "lifecycle_completion": {
+            "events": {
+                "available": True,
+                "retained": 1,
+                "capacity": 512,
+                "possibly_truncated": False,
+                "items": [
+                    {
+                        "purpose": "end",
+                        "active": 0,
+                        "waiting": 0,
+                        "acquire_wait_ms": 0.5,
+                        "claim_ms": 2.0,
+                        "execution_ms": 9.0,
+                        "outcome": "completed",
+                        "reason": None,
+                    }
+                ],
+            },
+        },
+        "lifecycle_observers": {
+            "active": 0,
+            "observed_runs": 0,
+            "workers": 1,
+            "events": {
+                "available": True,
+                "retained": 1,
+                "capacity": 512,
+                "possibly_truncated": False,
+                "items": [
+                    {
+                        "purpose": "check",
+                        "active": 0,
+                        "waiting": 0,
+                        "wait_ms": 8.0,
+                        "outcome": "completed",
+                        "reason": None,
+                    }
+                ],
+            },
+        },
+    }
+
+
+def assess(data, keys=None, *, api_health=None):
+    data = copy.deepcopy(data)
+    if api_health is not None and not data["api"]["events"]:
+        data["api"]["events"] = lifecycle_stream_events()
     return assess_operations(
         data,
         ["api", "chat", "worker0", "fake"],
         {"generation_slots": 2, "worker_slots": 1},
         assessment_keys=keys if keys is not None else [{"run_id": "run-1", "turn_no": 1}],
         require_provider_activity=True,
+        api_health=api_health,
     )
 
 
@@ -117,3 +363,77 @@ def test_malformed_dedicated_file_fails_strict_gate_even_with_valid_prefix(tmp_p
         assert not result["ok"] and not result["assessment_queue_passed"]
     finally:
         sink.close()
+
+
+def test_api_lifecycle_health_distinguishes_terminal_zero_from_missing_sources():
+    result = assess(evidence(), api_health=api_lifecycle_health())
+    lifecycle = result["api_lifecycle_capacity"]
+
+    assert result["ok"]
+    assert lifecycle["ok"]
+    assert lifecycle["terminal_zero_gauges"]
+    assert lifecycle["event_counts"]["lifecycle_execution"]["check.deferred"] == 1
+    assert lifecycle["event_counts"]["lifecycle_execution.budget"]["none.completed"] == 1
+    assert lifecycle["event_counts"]["lifecycle_completion"]["end.succeeded"] == 1
+    assert lifecycle["event_counts"]["rest_lanes.finalization"]["session.completed"] == 1
+    assert lifecycle["event_counts"]["stream_capacity"]["stream.released"] == 1
+    assert lifecycle["event_counts"]["lifecycle_observers"]["check.completed"] == 1
+
+
+@pytest.mark.parametrize(
+    ("mutation", "code"),
+    [
+        (lambda h: h.pop("lifecycle_execution"), "API_LIFECYCLE_SOURCE_MISSING"),
+        (
+            lambda h: h["lifecycle_execution"].update(active=True),
+            "API_LIFECYCLE_GAUGE_INVALID",
+        ),
+        (
+            lambda h: h["stream_capacity"].update(binding_waiters=-1),
+            "API_LIFECYCLE_GAUGE_INVALID",
+        ),
+    ],
+)
+def test_api_lifecycle_health_fails_closed_for_missing_or_corrupt_evidence(mutation, code):
+    health = api_lifecycle_health()
+    mutation(health)
+
+    result = assess(evidence(), api_health=health)
+
+    assert not result["ok"]
+    assert not result["api_lifecycle_capacity"]["ok"]
+    assert code in {error["code"] for error in result["api_lifecycle_capacity"]["errors"]}
+
+
+def test_api_lifecycle_streamed_events_are_required_for_full_workload_coverage():
+    data = evidence()
+    data["api"]["events"] = [
+        event for event in lifecycle_stream_events() if event["source"] != "lifecycle_completion"
+    ]
+
+    result = assess(data, api_health=api_lifecycle_health())
+
+    assert not result["ok"]
+    assert not result["api_lifecycle_capacity"]["ok"]
+    assert {
+        "code": "API_LIFECYCLE_TELEMETRY_SOURCE_MISSING",
+        "source": "lifecycle_completion",
+    } in result["api_lifecycle_capacity"]["errors"]
+
+
+def test_api_lifecycle_streamed_event_corruption_or_sink_failure_fails_closed():
+    data = evidence()
+    data["api"] = {
+        "ok": False,
+        "errors": [{"error": "telemetry sink reported dropped records or write errors"}],
+        "events": lifecycle_stream_events(),
+    }
+
+    result = assess(data, api_health=api_lifecycle_health())
+
+    assert not result["ok"]
+    assert not result["api_lifecycle_capacity"]["ok"]
+    assert {
+        "code": "API_LIFECYCLE_TELEMETRY_INCOMPLETE",
+        "role": "api",
+    } in result["api_lifecycle_capacity"]["errors"]

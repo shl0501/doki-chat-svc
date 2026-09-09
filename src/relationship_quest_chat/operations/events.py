@@ -306,6 +306,7 @@ def provider_failure_kind(exc: BaseException) -> str:
 
     current: BaseException | None = exc
     visited: set[int] = set()
+    adapter_kind = "unknown"
     while current is not None and id(current) not in visited:
         visited.add(id(current))
         if isinstance(current, TimeoutError) or "timeout" in type(current).__name__.lower():
@@ -319,8 +320,15 @@ def provider_failure_kind(exc: BaseException) -> str:
             return "provider_5xx"
         if isinstance(status_code, int) and 400 <= status_code < 500:
             return "client_4xx"
+        failure_kind = getattr(current, "failure_kind", None)
+        if (
+            adapter_kind == "unknown"
+            and isinstance(failure_kind, str)
+            and failure_kind in _ENUM_FIELDS["failureKind"]
+        ):
+            adapter_kind = failure_kind
         current = current.__cause__
-    return "unknown"
+    return adapter_kind
 
 
 __all__ = [

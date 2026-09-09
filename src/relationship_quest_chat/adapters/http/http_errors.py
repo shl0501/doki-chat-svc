@@ -19,6 +19,10 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from relationship_quest_chat.adapters.http.draft_stream import DraftStreamUnavailable
+from relationship_quest_chat.adapters.storage.postgres.lifecycle import (
+    LifecycleBacklogFull,
+    LifecycleCommandConflict,
+)
 from relationship_quest_chat.application.errors import (
     AssessmentBacklog,
     AssessmentBarrierTimeout,
@@ -46,8 +50,14 @@ from relationship_quest_chat.application.errors import (
 )
 from relationship_quest_chat.ports.chapter_run_repository import (
     AssessmentCapacityExceeded,
+    CanonicalReadCapacityExceeded,
+    CanonicalReadDeadlineExceeded,
+    CanonicalResultsConflict,
+    CanonicalResultsTooLarge,
+    CanonicalResultsUnavailable,
     ConcurrentRunUpdate,
     GenerationInProgress,
+    UnknownRun,
 )
 from relationship_quest_chat.ports.content_registry import ContentSourceError
 
@@ -169,6 +179,95 @@ def _static(
 
 
 HTTP_EXCEPTION_TABLE: tuple[tuple[type[BaseException], HttpMapping], ...] = (
+    (
+        LifecycleCommandConflict,
+        HttpMapping(
+            409,
+            _static(
+                "LIFECYCLE_COMMAND_CONFLICT",
+                retryable=False,
+                message="lifecycle command conflicts with an accepted operation",
+            ),
+        ),
+    ),
+    (
+        LifecycleBacklogFull,
+        HttpMapping(
+            503,
+            _static(
+                "LIFECYCLE_BACKLOG_FULL",
+                retryable=True,
+                message="lifecycle command backlog is full",
+            ),
+        ),
+    ),
+    (
+        UnknownRun,
+        HttpMapping(
+            404,
+            _static(
+                "RUN_NOT_FOUND",
+                retryable=False,
+                message="session not found",
+                extras=lambda request, _exc: _run_extras(request),
+            ),
+        ),
+    ),
+    (
+        CanonicalResultsUnavailable,
+        HttpMapping(
+            404,
+            _static(
+                "CANONICAL_RESULTS_UNAVAILABLE",
+                retryable=False,
+                message="canonical generation results are unavailable",
+            ),
+        ),
+    ),
+    (
+        CanonicalResultsConflict,
+        HttpMapping(
+            409,
+            _static(
+                "CANONICAL_RESULTS_CONFLICT",
+                retryable=False,
+                message="canonical generation references do not match",
+            ),
+        ),
+    ),
+    (
+        CanonicalResultsTooLarge,
+        HttpMapping(
+            413,
+            _static(
+                "CANONICAL_RESULTS_TOO_LARGE",
+                retryable=False,
+                message="canonical generation batch is too large",
+            ),
+        ),
+    ),
+    (
+        CanonicalReadCapacityExceeded,
+        HttpMapping(
+            503,
+            _static(
+                "CANONICAL_READ_CAPACITY_EXCEEDED",
+                retryable=True,
+                message="canonical generation read capacity is exhausted",
+            ),
+        ),
+    ),
+    (
+        CanonicalReadDeadlineExceeded,
+        HttpMapping(
+            503,
+            _static(
+                "CANONICAL_READ_DEADLINE_EXCEEDED",
+                retryable=True,
+                message="canonical generation read deadline expired",
+            ),
+        ),
+    ),
     (
         DraftStreamUnavailable,
         HttpMapping(

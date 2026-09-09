@@ -19,8 +19,9 @@ import os
 import struct
 import threading
 import time
-from collections import Counter, defaultdict
+from collections import Counter, defaultdict, deque
 from contextlib import asynccontextmanager
+from dataclasses import asdict, is_dataclass
 from functools import wraps
 from pathlib import Path
 
@@ -212,6 +213,202 @@ def emit_telemetry(payload):
         # Even an unexpected sink implementation failure is outside business flow.
         # An absent/stale health sidecar prevents an evidence pass.
         return False
+
+
+def _event_raw(event):
+    if is_dataclass(event):
+        return asdict(event)
+    if isinstance(event, dict):
+        return event
+    return vars(event)
+
+
+def _safe_event_value(value):
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value if value >= 0 else None
+    if isinstance(value, float):
+        return value if math.isfinite(value) and value >= 0 else None
+    if value is None:
+        return None
+    if isinstance(value, str):
+        allowed = all(ch.isalnum() or ch in "._-" for ch in value)
+        return value if allowed and len(value) <= 120 else None
+    return None
+
+
+def _emit_api_capacity_event(source, event, fields):
+    try:
+        raw = _event_raw(event)
+        payload = {"event": "api.capacity.event", "source": source}
+        for field in fields:
+            payload[field] = _safe_event_value(raw.get(field))
+        emit_telemetry(payload)
+    except Exception:
+        # Capacity observations are evidence only; they must not affect product flow.
+        emit_telemetry({"event": "api.capacity.event", "source": source, "invalid": True})
+
+
+class _TelemetryDeque(deque):
+    def __init__(self, existing, *, source, fields):
+        super().__init__(existing, maxlen=getattr(existing, "maxlen", None))
+        self._capacity_event_source = source
+        self._capacity_event_fields = fields
+
+    def append(self, event):
+        super().append(event)
+        _emit_api_capacity_event(
+            self._capacity_event_source,
+            event,
+            self._capacity_event_fields,
+        )
+
+
+def _wrap_event_deque(existing, *, source, fields):
+    if isinstance(existing, _TelemetryDeque):
+        return existing
+    return _TelemetryDeque(existing, source=source, fields=fields)
+
+
+_CAPACITY_EVENT_FIELDS = ("lane", "purpose", "active", "waiting", "wait_ms", "outcome", "reason")
+_STREAM_EVENT_FIELDS = (
+    "phase",
+    "request_owners",
+    "binding_waiters",
+    "active_streams",
+    "duration_ms",
+    "outcome",
+    "reason",
+)
+_LIFECYCLE_EXECUTION_EVENT_FIELDS = (
+    "purpose",
+    "active",
+    "waiting",
+    "due_age_ms",
+    "claim_wait_ms",
+    "execution_ms",
+    "outcome",
+    "reason",
+)
+_LIFECYCLE_COMPLETION_EVENT_FIELDS = (
+    "purpose",
+    "active",
+    "waiting",
+    "acquire_wait_ms",
+    "claim_ms",
+    "execution_ms",
+    "outcome",
+    "reason",
+)
+_LIFECYCLE_OBSERVER_EVENT_FIELDS = (
+    "purpose",
+    "active",
+    "waiting",
+    "wait_ms",
+    "outcome",
+    "reason",
+)
+
+
+def _bounded_budget_source(event):
+    try:
+        lane = _safe_event_value(_event_raw(event).get("lane"))
+    except Exception:
+        lane = None
+    if lane in {"short", "history", "finalization"}:
+        return f"rest_lanes.{lane}"
+    if lane == "lifecycle_execution":
+        return "lifecycle_execution.budget"
+    return f"bounded_budget.{lane or 'unknown'}"
+
+
+def instrument_bounded_capacity_events(owner):
+    original = owner._record
+    if getattr(original, "_capacity_event_stream", False):
+        return
+
+    @wraps(original)
+    def measured(self, *args, **kwargs):
+        value = original(self, *args, **kwargs)
+        try:
+            _emit_api_capacity_event(
+                _bounded_budget_source(self.events[-1]),
+                self.events[-1],
+                _CAPACITY_EVENT_FIELDS,
+            )
+        except Exception:
+            emit_telemetry({"event": "api.capacity.event", "source": "bounded_budget.unknown"})
+        return value
+
+    measured._capacity_event_stream = True
+    owner._record = measured
+
+
+def instrument_stream_capacity_events(owner):
+    original = owner._record
+    if getattr(original, "_capacity_event_stream", False):
+        return
+
+    @wraps(original)
+    def measured(self, *args, **kwargs):
+        value = original(self, *args, **kwargs)
+        try:
+            _emit_api_capacity_event("stream_capacity", self.events[-1], _STREAM_EVENT_FIELDS)
+        except Exception:
+            emit_telemetry({"event": "api.capacity.event", "source": "stream_capacity"})
+        return value
+
+    measured._capacity_event_stream = True
+    owner._record = measured
+
+
+def instrument_lifecycle_event_deques(finalization_worker):
+    if hasattr(finalization_worker, "lifecycle_events"):
+        finalization_worker.lifecycle_events = _wrap_event_deque(
+            finalization_worker.lifecycle_events,
+            source="lifecycle_execution",
+            fields=_LIFECYCLE_EXECUTION_EVENT_FIELDS,
+        )
+    if hasattr(finalization_worker, "completion_events"):
+        finalization_worker.completion_events = _wrap_event_deque(
+            finalization_worker.completion_events,
+            source="lifecycle_completion",
+            fields=_LIFECYCLE_COMPLETION_EVENT_FIELDS,
+        )
+    worker_class = getattr(finalization_worker, "FinalizationWorker", None)
+    if worker_class is None:
+        return
+    original = worker_class.__init__
+    if not getattr(original, "_capacity_event_stream", False):
+
+        @wraps(original)
+        def initialize(self, *args, **kwargs):
+            original(self, *args, **kwargs)
+            self.observer_events = _wrap_event_deque(
+                self.observer_events,
+                source="lifecycle_observers",
+                fields=_LIFECYCLE_OBSERVER_EVENT_FIELDS,
+            )
+
+        initialize._capacity_event_stream = True
+        worker_class.__init__ = initialize
+    for worker in getattr(finalization_worker, "_workers", {}).values():
+        if hasattr(worker, "observer_events"):
+            worker.observer_events = _wrap_event_deque(
+                worker.observer_events,
+                source="lifecycle_observers",
+                fields=_LIFECYCLE_OBSERVER_EVENT_FIELDS,
+            )
+
+
+def instrument_lifecycle_completion_module(module):
+    if hasattr(module, "completion_events"):
+        module.completion_events = _wrap_event_deque(
+            module.completion_events,
+            source="lifecycle_completion",
+            fields=_LIFECYCLE_COMPLETION_EVENT_FIELDS,
+        )
 
 
 def telemetry_offset(path):
@@ -441,15 +638,34 @@ def instrument_http_pools():
 def install_api_instrumentation():
     """Import only after the harness installs its local API environment/source path."""
     from app.db.session import engine
-    from app.services.common.capacity import CapacityBudgets
+    from app.services.common.capacity import BoundedBudget, CapacityBudgets
     from app.services.common.provider_capacity import ProviderBudget
 
     configure_telemetry()
     install_event_timestamps()
     instrument_pool_connect(engine.sync_engine.pool)
     instrument_rest_lanes(CapacityBudgets)
+    instrument_bounded_capacity_events(BoundedBudget)
     instrument_async_permit(ProviderBudget, "provider_admission_wait_ms")
     instrument_http_pools()
+    try:
+        from app.services.chat_stream.capacity import StreamCapacity
+
+        instrument_stream_capacity_events(StreamCapacity)
+    except Exception:
+        pass
+    try:
+        from app.services.conversation import finalization_worker
+
+        instrument_lifecycle_event_deques(finalization_worker)
+    except Exception:
+        pass
+    try:
+        from app.services.conversation import finalization_lifecycle
+
+        instrument_lifecycle_completion_module(finalization_lifecycle)
+    except Exception:
+        pass
 
 
 def soak_window_plan(duration):

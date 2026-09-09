@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 import re
+import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
@@ -21,6 +22,7 @@ from relationship_quest_chat.domain.assessment.models import (
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
 from relationship_quest_chat.domain.chapter.snapshot import ChapterSnapshot
 from relationship_quest_chat.domain.content.aggregates import AggregateVersionRef, RunContentBundle
+from relationship_quest_chat.domain.generation_result_read import MAX_CANONICAL_RESULTS
 from relationship_quest_chat.domain.turn_output import (
     GenerationAttemptDisposition,
     GenerationAttemptStart,
@@ -90,6 +92,94 @@ def validate_audit(actor: str, reason: str) -> None:
 
 class ChapterRepositoryError(RuntimeError):
     """Base class for persistence failures."""
+
+
+class CanonicalResultsUnavailable(ChapterRepositoryError):
+    """One or more exact generation references are absent or not owned by the caller."""
+
+
+class CanonicalResultsConflict(ChapterRepositoryError):
+    """A referenced result exists but is not the exact requested READY result."""
+
+
+class CanonicalResultsTooLarge(ChapterRepositoryError):
+    """A canonical batch request or result exceeds its bounded byte/count contract."""
+
+
+class CanonicalReadCapacityExceeded(ChapterRepositoryError):
+    """The finite canonical-read executor cannot admit another caller."""
+
+    retry_after_seconds = 1
+
+
+class CanonicalReadDeadlineExceeded(ChapterRepositoryError):
+    """The canonical read did not complete within its shared monotonic deadline."""
+
+
+@dataclass(frozen=True, slots=True)
+class GenerationReference:
+    run_id: str
+    client_message_id: str
+    generation_job_id: str
+    attempt: int
+    terminal_event_id: int
+    execution_mode: GenerationExecutionMode
+
+    def __post_init__(self) -> None:
+        for name in ("run_id", "client_message_id", "generation_job_id"):
+            value = getattr(self, name)
+            if not isinstance(value, str) or not 1 <= len(value) <= 128:
+                raise ValueError(f"{name} must be a string of 1 to 128 characters")
+        if type(self.attempt) is not int or not 1 <= self.attempt <= 2_147_483_647:
+            raise ValueError("attempt must be a positive 32-bit integer")
+        if (
+            type(self.terminal_event_id) is not int
+            or not 1 <= self.terminal_event_id <= 9_223_372_036_854_775_807
+        ):
+            raise ValueError("terminal_event_id must be a positive 64-bit integer")
+        if not isinstance(self.execution_mode, GenerationExecutionMode):
+            raise TypeError("execution_mode must be a GenerationExecutionMode")
+
+
+@dataclass(frozen=True, slots=True)
+class CanonicalGenerationResult:
+    reference: GenerationReference
+    body: Mapping[str, object]
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.reference, GenerationReference):
+            raise TypeError("reference must be a GenerationReference")
+        if not isinstance(self.body, Mapping):
+            raise TypeError("body must be a mapping")
+
+
+def validate_canonical_generation_request(
+    references: tuple[GenerationReference, ...],
+    *,
+    user_id: str,
+    deadline_monotonic: float,
+) -> None:
+    """Apply the port's bounded input contract before adapter-specific work starts."""
+
+    if type(references) is not tuple:
+        raise TypeError("references must be a tuple")
+    if not references:
+        raise CanonicalResultsConflict("references must not be empty")
+    if len(references) > MAX_CANONICAL_RESULTS:
+        raise CanonicalResultsTooLarge("at most 20 references are allowed")
+    if any(not isinstance(reference, GenerationReference) for reference in references):
+        raise TypeError("every reference must be a GenerationReference")
+    if len(set(references)) != len(references):
+        raise CanonicalResultsConflict("duplicate references are not allowed")
+    if not isinstance(user_id, str) or not 1 <= len(user_id) <= 128:
+        raise CanonicalResultsConflict("user_id must be a bounded string")
+    if (
+        isinstance(deadline_monotonic, bool)
+        or not isinstance(deadline_monotonic, (int, float))
+        or not math.isfinite(deadline_monotonic)
+        or deadline_monotonic <= time.monotonic()
+    ):
+        raise CanonicalReadDeadlineExceeded("canonical read deadline expired")
 
 
 class StaleGenerationClaim(ChapterRepositoryError):
@@ -519,6 +609,15 @@ class ChapterRunRepository(Protocol):
         *,
         user_id: str | None = None,
     ) -> GenerationResultSnapshot | None: ...
+    def canonical_generation_results(
+        self,
+        references: tuple[GenerationReference, ...],
+        *,
+        user_id: str,
+        deadline_monotonic: float,
+    ) -> tuple[CanonicalGenerationResult, ...]:
+        """Return all exact READY results in input order, or raise a typed error."""
+        ...
     def confirm_generation_admission(self, receipt: GenerationAdmissionReceipt) -> bool:
         """Wait for the admission transaction, then confirm its exact accepted event."""
         ...

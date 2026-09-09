@@ -7,6 +7,7 @@ import pytest
 import sqlalchemy as sa
 
 from relationship_quest_chat.operations.snapshot import (
+    LifecycleSnapshot,
     OperationalSnapshot,
     OperationsSnapshotUnavailable,
     QueueSnapshot,
@@ -62,6 +63,8 @@ class _Connection(AbstractContextManager["_Connection"]):
             if self.notification_queue_usage_error is not None:
                 raise self.notification_queue_usage_error
             return _Result(scalar=self.notification_queue_usage)
+        if "lifecycle_commands" in sql:
+            return _Result(row=(0, 0, 0, None, None, None))
         if "execution_mode" in sql:
             return _Result(row=(4, 2, 1))
         if "generation_jobs" in sql:
@@ -94,6 +97,7 @@ def test_read_operational_snapshot_uses_one_bounded_aggregate_per_queue() -> Non
         content_release_id="release-20260824",
         generation=QueueSnapshot(pending=2, failed=1, oldest_pending_seconds=125.5),
         assessment=QueueSnapshot(pending=3, failed=2, oldest_pending_seconds=None),
+        lifecycle=LifecycleSnapshot(),
         generation_worker=4,
         generation_inline=2,
         generation_retryable_failed=1,
@@ -116,6 +120,11 @@ def test_read_operational_snapshot_uses_one_bounded_aggregate_per_queue() -> Non
             "committed_segments",
         }:
             assert sensitive_column not in selected
+    lifecycle_queries = [sql for sql in compiled if "lifecycle_commands" in sql]
+    assert len(lifecycle_queries) == 1
+    lifecycle_selected = lifecycle_queries[0].partition("FROM")[0].lower()
+    for sensitive_column in {"result_payload", "claim_token", "operation_id", "run_id"}:
+        assert sensitive_column not in lifecycle_selected
     assert sum("pg_notification_queue_usage" in sql for sql in compiled) == 1
 
 

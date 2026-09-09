@@ -81,9 +81,7 @@ chapter_runs = sa.Table(
         name="ck_chapter_runs_status",
     ),
     sa.UniqueConstraint("id", "content_release_id", name="uq_chapter_runs_id_release"),
-    sa.Index(
-        "idx_chapter_runs_owner", "user_id", "character_uid", sa.text("started_at DESC")
-    ),
+    sa.Index("idx_chapter_runs_owner", "user_id", "character_uid", sa.text("started_at DESC")),
     # 열린 run 은 사용자×캐릭터당 하나(0004). 옛 범위는 playthrough 당 하나였는데, 그러면
     # 완주한 playthrough 의 통화와 새 playthrough 의 게이트 run 이 동시에 열릴 수 있었다.
     sa.Index(
@@ -364,7 +362,8 @@ assessment_jobs = sa.Table(
 )
 
 assessment_recovery_audit = sa.Table(
-    "assessment_recovery_audit", metadata,
+    "assessment_recovery_audit",
+    metadata,
     sa.Column("recovery_id", sa.Text, primary_key=True),
     sa.Column("run_id", sa.Text, nullable=False),
     sa.Column("turn_no", sa.Integer, nullable=False),
@@ -376,18 +375,29 @@ assessment_recovery_audit = sa.Table(
     sa.Column("prior_failure_kind", sa.Text),
     sa.Column("action", sa.Text, nullable=False),
     sa.Column("input_fingerprint", sa.Text, nullable=False),
-    sa.Column("created_at", sa.TIMESTAMP(timezone=True), nullable=False,
-              server_default=sa.text("clock_timestamp()")),
-    sa.ForeignKeyConstraint(["run_id", "turn_no"],
-                            ["runtime.assessment_jobs.run_id", "runtime.assessment_jobs.turn_no"]),
-    sa.CheckConstraint("action IN ('REQUEUE_INFERENCE','PROJECT_SAVED_RESULT')",
-                       name="ck_assessment_recovery_action"),
-    sa.CheckConstraint("input_fingerprint ~ '^[0-9a-f]{64}$'",
-                       name="ck_assessment_recovery_fingerprint"),
-    sa.CheckConstraint("length(btrim(actor)) > 0 AND length(btrim(reason)) > 0",
-                       name="ck_assessment_recovery_attribution"),
-    sa.CheckConstraint("expected_claim_version > 0 AND prior_attempts >= 0",
-                       name="ck_assessment_recovery_attempt"),
+    sa.Column(
+        "created_at",
+        sa.TIMESTAMP(timezone=True),
+        nullable=False,
+        server_default=sa.text("clock_timestamp()"),
+    ),
+    sa.ForeignKeyConstraint(
+        ["run_id", "turn_no"], ["runtime.assessment_jobs.run_id", "runtime.assessment_jobs.turn_no"]
+    ),
+    sa.CheckConstraint(
+        "action IN ('REQUEUE_INFERENCE','PROJECT_SAVED_RESULT')",
+        name="ck_assessment_recovery_action",
+    ),
+    sa.CheckConstraint(
+        "input_fingerprint ~ '^[0-9a-f]{64}$'", name="ck_assessment_recovery_fingerprint"
+    ),
+    sa.CheckConstraint(
+        "length(btrim(actor)) > 0 AND length(btrim(reason)) > 0",
+        name="ck_assessment_recovery_attribution",
+    ),
+    sa.CheckConstraint(
+        "expected_claim_version > 0 AND prior_attempts >= 0", name="ck_assessment_recovery_attempt"
+    ),
     sa.Index("idx_assessment_recovery_run", "run_id", "turn_no", "created_at"),
 )
 
@@ -656,6 +666,72 @@ terminal_delivery_jobs = sa.Table(
         "created_at",
         "event_id",
         postgresql_where=sa.text("status IN ('PENDING','RUNNING','FAILED')"),
+    ),
+)
+
+
+LIFECYCLE_COMMAND_STATES = ("PENDING", "WAITING_ASSESSMENT", "SUCCEEDED", "FAILED")
+LIFECYCLE_COMMAND_KINDS = ("FINALIZE", "CLOSE_WITHOUT_SETTLEMENT")
+
+lifecycle_commands = sa.Table(
+    "lifecycle_commands",
+    metadata,
+    sa.Column("operation_id", sa.Text, primary_key=True),
+    sa.Column("run_id", sa.Text, sa.ForeignKey("runtime.chapter_runs.id"), nullable=False),
+    sa.Column("user_id", sa.Text, nullable=False),
+    sa.Column("character_uid", sa.Uuid(as_uuid=True), nullable=False),
+    sa.Column("chapter_uid", sa.Uuid(as_uuid=True), nullable=False),
+    sa.Column("command_kind", sa.Text, nullable=False),
+    sa.Column("client_action_id", sa.Text, nullable=False),
+    sa.Column("request_fingerprint", sa.Text, nullable=False),
+    sa.Column("state", sa.Text, nullable=False, server_default=sa.text("'PENDING'")),
+    sa.Column("cutoff_turn", sa.Integer),
+    sa.Column("result_payload", JSONB),
+    sa.Column("result_version", sa.Integer, nullable=False, server_default=sa.text("1")),
+    sa.Column("result_digest", sa.Text),
+    sa.Column(
+        "available_at", sa.TIMESTAMP(timezone=True), nullable=False, server_default=sa.text("now()")
+    ),
+    sa.Column("claim_token", sa.Uuid(as_uuid=True)),
+    sa.Column("claim_until", sa.TIMESTAMP(timezone=True)),
+    sa.Column("attempt_count", sa.Integer, nullable=False, server_default=sa.text("0")),
+    sa.Column("failure_count", sa.Integer, nullable=False, server_default=sa.text("0")),
+    sa.Column("last_error_code", sa.Text),
+    sa.Column("completion_claim_token", sa.Uuid(as_uuid=True)),
+    sa.Column("completion_claim_until", sa.TIMESTAMP(timezone=True)),
+    sa.Column("acked_at", sa.TIMESTAMP(timezone=True)),
+    sa.Column(
+        "created_at", sa.TIMESTAMP(timezone=True), nullable=False, server_default=sa.text("now()")
+    ),
+    sa.Column(
+        "updated_at", sa.TIMESTAMP(timezone=True), nullable=False, server_default=sa.text("now()")
+    ),
+    sa.Column("completed_at", sa.TIMESTAMP(timezone=True)),
+    sa.CheckConstraint(
+        "state IN ('PENDING','WAITING_ASSESSMENT','SUCCEEDED','FAILED')",
+        name="ck_lifecycle_commands_state",
+    ),
+    sa.CheckConstraint(
+        "command_kind IN ('FINALIZE','CLOSE_WITHOUT_SETTLEMENT')",
+        name="ck_lifecycle_commands_kind",
+    ),
+    sa.CheckConstraint(
+        "result_payload IS NULL OR octet_length(result_payload::text) <= 16384",
+        name="ck_lifecycle_commands_result_payload_size",
+    ),
+    sa.UniqueConstraint("run_id", name="uq_lifecycle_commands_run"),
+    sa.Index(
+        "idx_lifecycle_commands_due",
+        "available_at",
+        "operation_id",
+        postgresql_where=sa.text("state IN ('PENDING','WAITING_ASSESSMENT')"),
+    ),
+    sa.Index(
+        "idx_lifecycle_commands_completion_claim",
+        "available_at",
+        "completed_at",
+        "operation_id",
+        postgresql_where=sa.text("state = 'SUCCEEDED' AND acked_at IS NULL"),
     ),
 )
 

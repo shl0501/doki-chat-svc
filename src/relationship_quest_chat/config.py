@@ -190,6 +190,10 @@ class RuntimeSettings:
     inline_generation_max_waiters: int
     inline_generation_wait_timeout_seconds: float
     inline_db_max_concurrency: int
+    canonical_read_max_concurrency: int
+    canonical_read_max_waiters: int
+    canonical_read_wait_timeout_seconds: float
+    lifecycle_commands_enabled: bool
     voice_live_channel_ttl_seconds: float
     text_only_beta: bool
     tts_base_url: str | None
@@ -270,6 +274,16 @@ class RuntimeSettings:
                 env, "RQC_INLINE_GENERATION_WAIT_TIMEOUT_SECONDS", 0.25
             ),
             inline_db_max_concurrency=_positive_int(env, "RQC_INLINE_DB_MAX_CONCURRENCY", 8),
+            canonical_read_max_concurrency=_positive_int(
+                env, "RQC_CANONICAL_READ_MAX_CONCURRENCY", 2
+            ),
+            canonical_read_max_waiters=_nonnegative_int(
+                env, "RQC_CANONICAL_READ_MAX_WAITERS", 8
+            ),
+            canonical_read_wait_timeout_seconds=_positive_float(
+                env, "RQC_CANONICAL_READ_WAIT_TIMEOUT_SECONDS", 0.25
+            ),
+            lifecycle_commands_enabled=_boolean(env, "RQC_LIFECYCLE_COMMANDS_ENABLED", False),
             voice_live_channel_ttl_seconds=_positive_float(
                 env, "RQC_VOICE_LIVE_CHANNEL_TTL_SECONDS", 30.0
             ),

@@ -887,6 +887,42 @@ CREATE TABLE runtime.generation_jobs (
 
 
 --
+-- Name: lifecycle_commands; Type: TABLE; Schema: runtime; Owner: -
+--
+
+CREATE TABLE runtime.lifecycle_commands (
+    operation_id text NOT NULL,
+    run_id text NOT NULL,
+    user_id text NOT NULL,
+    character_uid uuid NOT NULL,
+    chapter_uid uuid NOT NULL,
+    command_kind text NOT NULL,
+    client_action_id text NOT NULL,
+    request_fingerprint text NOT NULL,
+    state text DEFAULT 'PENDING'::text NOT NULL,
+    cutoff_turn integer,
+    result_payload jsonb,
+    result_version integer DEFAULT 1 NOT NULL,
+    result_digest text,
+    available_at timestamp with time zone DEFAULT now() NOT NULL,
+    claim_token uuid,
+    claim_until timestamp with time zone,
+    attempt_count integer DEFAULT 0 NOT NULL,
+    failure_count integer DEFAULT 0 NOT NULL,
+    last_error_code text,
+    completion_claim_token uuid,
+    completion_claim_until timestamp with time zone,
+    acked_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    completed_at timestamp with time zone,
+    CONSTRAINT ck_lifecycle_commands_kind CHECK ((command_kind = ANY (ARRAY['FINALIZE'::text, 'CLOSE_WITHOUT_SETTLEMENT'::text]))),
+    CONSTRAINT ck_lifecycle_commands_result_payload_size CHECK (((result_payload IS NULL) OR (octet_length((result_payload)::text) <= 16384))),
+    CONSTRAINT ck_lifecycle_commands_state CHECK ((state = ANY (ARRAY['PENDING'::text, 'WAITING_ASSESSMENT'::text, 'SUCCEEDED'::text, 'FAILED'::text])))
+);
+
+
+--
 -- Name: objective_events; Type: TABLE; Schema: runtime; Owner: -
 --
 
@@ -1437,6 +1473,14 @@ ALTER TABLE ONLY runtime.generation_jobs
 
 
 --
+-- Name: lifecycle_commands lifecycle_commands_pkey; Type: CONSTRAINT; Schema: runtime; Owner: -
+--
+
+ALTER TABLE ONLY runtime.lifecycle_commands
+    ADD CONSTRAINT lifecycle_commands_pkey PRIMARY KEY (operation_id);
+
+
+--
 -- Name: objective_events objective_events_pkey; Type: CONSTRAINT; Schema: runtime; Owner: -
 --
 
@@ -1554,6 +1598,14 @@ ALTER TABLE ONLY runtime.chapter_runs
 
 ALTER TABLE ONLY runtime.generation_jobs
     ADD CONSTRAINT uq_generation_jobs_client_message UNIQUE (run_id, client_message_id);
+
+
+--
+-- Name: lifecycle_commands uq_lifecycle_commands_run; Type: CONSTRAINT; Schema: runtime; Owner: -
+--
+
+ALTER TABLE ONLY runtime.lifecycle_commands
+    ADD CONSTRAINT uq_lifecycle_commands_run UNIQUE (run_id);
 
 
 --
@@ -1695,6 +1747,20 @@ CREATE INDEX idx_generation_jobs_claim ON runtime.generation_jobs USING btree (s
 --
 
 CREATE INDEX idx_inline_generation_expired_lease ON runtime.generation_jobs USING btree (lease_expires_at, job_id) WHERE ((execution_mode = 'inline'::text) AND (status = ANY (ARRAY['GENERATING_TEXT'::text, 'TEXT_COMMITTED'::text, 'PREPARING_TURN_OUTPUT'::text])) AND (lease_expires_at IS NOT NULL));
+
+
+--
+-- Name: idx_lifecycle_commands_completion_claim; Type: INDEX; Schema: runtime; Owner: -
+--
+
+CREATE INDEX idx_lifecycle_commands_completion_claim ON runtime.lifecycle_commands USING btree (available_at, completed_at, operation_id) WHERE ((state = 'SUCCEEDED'::text) AND (acked_at IS NULL));
+
+
+--
+-- Name: idx_lifecycle_commands_due; Type: INDEX; Schema: runtime; Owner: -
+--
+
+CREATE INDEX idx_lifecycle_commands_due ON runtime.lifecycle_commands USING btree (available_at, operation_id) WHERE (state = ANY (ARRAY['PENDING'::text, 'WAITING_ASSESSMENT'::text]));
 
 
 --
@@ -2203,6 +2269,14 @@ ALTER TABLE ONLY runtime.generation_events
 
 ALTER TABLE ONLY runtime.generation_jobs
     ADD CONSTRAINT generation_jobs_run_id_fkey FOREIGN KEY (run_id) REFERENCES runtime.chapter_runs(id);
+
+
+--
+-- Name: lifecycle_commands lifecycle_commands_run_id_fkey; Type: FK CONSTRAINT; Schema: runtime; Owner: -
+--
+
+ALTER TABLE ONLY runtime.lifecycle_commands
+    ADD CONSTRAINT lifecycle_commands_run_id_fkey FOREIGN KEY (run_id) REFERENCES runtime.chapter_runs(id);
 
 
 --

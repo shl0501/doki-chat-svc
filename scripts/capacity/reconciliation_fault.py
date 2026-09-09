@@ -600,12 +600,14 @@ class ReconciliationFault:
                     self.proof["final"] = state
                     break
                 await asyncio.sleep(0.25)
-        from scripts.capacity.final_history import observe_final_history_boundary
+        from scripts.capacity.final_history import wait_for_final_history_boundary
 
-        self.proof["owners_idle"] = await self.drained()
-        self.driver.final_history_boundary = await observe_final_history_boundary(
-            self.client, self.runtime, self.runtime_path
+        self.driver.final_history_boundary = await wait_for_final_history_boundary(
+            self.client, self.runtime, self.runtime_path, timeout_seconds=10
         )
+        self.proof["owners_idle"] = self.driver.final_history_boundary
+        if not self.driver.final_history_boundary["ok"]:
+            self.errors.append("FINAL_DRAIN_NOT_QUIESCENT")
         ok, body = await self.driver.json_request(
             self.user,
             "GET",

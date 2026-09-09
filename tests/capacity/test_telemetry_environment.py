@@ -23,6 +23,7 @@ def test_sanitized_child_keeps_only_owned_telemetry_and_fake_provider_credential
                 "RQC_DATABASE_URL": "postgresql+psycopg://fixture@127.0.0.1:32003/unit_fixture",
                 "INTERNAL_TOKEN": "synthetic-unit-internal-token",
                 "SOURCE_CHAT": str(source),
+                "CHAT_ENV": {"RQC_LIFECYCLE_COMMANDS_ENABLED": "true"},
             }
         )
     )
@@ -64,6 +65,7 @@ from scripts.capacity.telemetry import (
 
 expected = sys.argv[2] or None
 configure_runtime(sys.argv[1])
+assert os.environ["RQC_LIFECYCLE_COMMANDS_ENABLED"] == "true"
 assert os.environ.get("CAPACITY_TELEMETRY_PATH") == expected
 for name in ("OPENAI_API_KEY", "GEMINI_API_KEY", "XAI_API_KEY"):
     assert os.environ[name] == "capacity-local-fake"

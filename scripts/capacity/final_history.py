@@ -21,10 +21,13 @@ DB_CHECKS = {
     "api_turns",
     "api_finalizations",
     "api_end_intents",
+    "api_lifecycle_pending_acks",
     "chat_generation",
     "chat_assessment",
     "chat_credits",
     "chat_projection",
+    "chat_lifecycle_incomplete_commands",
+    "chat_lifecycle_unacked_completions",
 }
 OWNER_CHECKS = {
     "fake_active",
@@ -65,7 +68,9 @@ def _pending_counts(runtime_path):
         (SELECT count(*) FROM chat_run_finalization WHERE state IN ('pending','running'))
           AS api_finalizations,
         (SELECT count(*) FROM call_finalization_intent
-          WHERE end_requested_at IS NOT NULL AND completed_at IS NULL) AS api_end_intents""",
+          WHERE end_requested_at IS NOT NULL AND completed_at IS NULL) AS api_end_intents,
+        (SELECT count(*) FROM chat_run_finalization
+          WHERE lifecycle_ack_pending_token IS NOT NULL) AS api_lifecycle_pending_acks""",
         "chat": """SELECT
         (SELECT count(*) FROM runtime.generation_jobs WHERE status NOT IN ('READY','FAILED'))
           AS chat_generation,
@@ -73,7 +78,13 @@ def _pending_counts(runtime_path):
         (SELECT count(*) FROM runtime.assessment_admission_credits WHERE state<>'RELEASED')
           AS chat_credits,
         (SELECT count(*) FROM runtime.assessment_projection_jobs
-          WHERE requested_version>processed_version) AS chat_projection""",
+          WHERE requested_version>processed_version) AS chat_projection,
+        (SELECT count(*) FROM runtime.lifecycle_commands
+          WHERE acked_at IS NULL AND state IN ('PENDING','WAITING_ASSESSMENT','FAILED'))
+          AS chat_lifecycle_incomplete_commands,
+        (SELECT count(*) FROM runtime.lifecycle_commands
+          WHERE acked_at IS NULL AND state='SUCCEEDED')
+          AS chat_lifecycle_unacked_completions""",
     }
     result = {}
     for role, query in queries.items():
@@ -145,6 +156,54 @@ async def observe_final_history_boundary(client, runtime, runtime_path):
     }
     result["ok"] = quiet_boundary(result)
     return result
+
+
+async def wait_for_final_history_boundary(
+    client,
+    runtime,
+    runtime_path,
+    *,
+    timeout_seconds=10.0,
+    poll_seconds=0.1,
+):
+    """Wait at final drain for an all-zero boundary completed before deadline.
+
+    The deadline controls when evidence may be accepted and when another
+    observation may start. An observation already in progress is allowed to
+    finish its finite DB/HTTP cleanup, then is marked late rather than accepted.
+    """
+    if not _finite(timeout_seconds) or timeout_seconds <= 0:
+        raise ValueError("final boundary timeout must be positive and finite")
+    if not _finite(poll_seconds) or poll_seconds <= 0:
+        raise ValueError("final boundary poll must be positive and finite")
+    deadline = time.monotonic() + timeout_seconds
+    last_boundary = None
+
+    def deadline_failure(boundary):
+        failed = dict(boundary)
+        failed["errors"] = [
+            *boundary.get("errors", []),
+            {
+                "source": "deadline",
+                "error_type": "FinalBoundaryDeadlineExceeded",
+            },
+        ]
+        failed["ok"] = False
+        failed["acceptance_deadline_seconds"] = timeout_seconds
+        return failed
+
+    while True:
+        if last_boundary is not None and time.monotonic() >= deadline:
+            return deadline_failure(last_boundary)
+        boundary = await observe_final_history_boundary(client, runtime, runtime_path)
+        completed_at = time.monotonic()
+        if completed_at >= deadline:
+            return deadline_failure(boundary)
+        if boundary["ok"]:
+            return boundary
+        last_boundary = boundary
+        remaining = deadline - completed_at
+        await asyncio.sleep(min(poll_seconds, remaining))
 
 
 def page_metadata(path, operation, body, started, boundary):

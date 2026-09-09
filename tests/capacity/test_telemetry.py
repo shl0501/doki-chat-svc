@@ -2,7 +2,9 @@ import asyncio
 import json
 import logging
 import threading
+from collections import deque
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import httpx
@@ -15,9 +17,11 @@ from scripts.capacity.telemetry import (
     emit_telemetry,
     install_event_timestamps,
     instrument_async_permit,
+    instrument_bounded_capacity_events,
     instrument_http_pools,
     instrument_pool_connect,
     instrument_rest_lanes,
+    instrument_stream_capacity_events,
     read_telemetry,
     summarize_timing_windows,
 )
@@ -33,6 +37,91 @@ def telemetry_sink(tmp_path, monkeypatch):
 
 def emitted(capsys):
     return read_telemetry(telemetry._sink.path)["events"]
+
+
+def test_api_capacity_event_deque_streams_every_append_beyond_product_ring(capsys):
+    @dataclass(frozen=True)
+    class CompletionExecutionEvent:
+        purpose: str
+        active: int
+        waiting: int
+        acquire_wait_ms: float
+        claim_ms: float
+        execution_ms: float
+        outcome: str
+        reason: str | None
+
+    observed = telemetry._TelemetryDeque(
+        deque(maxlen=2),
+        source="lifecycle_completion",
+        fields=(
+            "purpose",
+            "active",
+            "waiting",
+            "acquire_wait_ms",
+            "claim_ms",
+            "execution_ms",
+            "outcome",
+            "reason",
+        ),
+    )
+
+    for index in range(513):
+        observed.append(
+            CompletionExecutionEvent("end", 0, 0, 0.1, float(index), 1.0, "completed", None)
+        )
+
+    rows = [row for row in emitted(capsys) if row.get("event") == "api.capacity.event"]
+    assert len(observed) == 2
+    assert len(rows) == 513
+    assert rows[0]["source"] == "lifecycle_completion"
+    assert rows[-1]["claim_ms"] == 512.0
+
+
+def test_api_capacity_record_wrappers_stream_budget_and_stream_events(capsys):
+    class Budget:
+        def __init__(self):
+            self.events = deque(maxlen=2)
+
+        def _record(self):
+            self.events.append(
+                {
+                    "lane": "finalization",
+                    "purpose": "end",
+                    "active": 0,
+                    "waiting": 0,
+                    "wait_ms": 1.0,
+                    "outcome": "completed",
+                    "reason": None,
+                }
+            )
+
+    class StreamCapacity:
+        def __init__(self):
+            self.events = deque(maxlen=2)
+
+        def _record(self):
+            self.events.append(
+                {
+                    "phase": "stream",
+                    "request_owners": 0,
+                    "binding_waiters": 0,
+                    "active_streams": 0,
+                    "duration_ms": 2.0,
+                    "outcome": "released",
+                    "reason": "stream_owner_released",
+                }
+            )
+
+    instrument_bounded_capacity_events(Budget)
+    instrument_stream_capacity_events(StreamCapacity)
+    Budget()._record()
+    StreamCapacity()._record()
+
+    rows = [row for row in emitted(capsys) if row.get("event") == "api.capacity.event"]
+    assert [row["source"] for row in rows] == ["rest_lanes.finalization", "stream_capacity"]
+    assert rows[0]["purpose"] == "end"
+    assert rows[1]["phase"] == "stream"
 
 
 def test_log_timestamp_uses_local_clock_and_preserves_event(monkeypatch):
