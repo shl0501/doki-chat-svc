@@ -1,0 +1,420 @@
+{
+  "evaluator": "Codex agent; unblinded qualitative observation",
+  "humanPreferenceTested": false,
+  "generatedTurns": 140,
+  "turnsExcludedFromVariantComparison": 6,
+  "records": [
+    {
+      "character": "lee-seoyeon",
+      "name": "이서연",
+      "overallIntentObservation": "부분적으로 확인됨",
+      "summary": "큰 차이를 확인하지 못했다. 짧은 대답에서는 두 안 모두 공감에 머물렀고, 질문을 받은 뒤에야 구체적인 디자인 취향이 나왔다.",
+      "axes": [
+        {
+          "axis": "의도한 성향",
+          "category": "부분적으로 확인됨",
+          "note": "작은 취향은 나왔지만 자발적인 소재 확장은 약했다."
+        },
+        {
+          "axis": "직전 말에 대한 반응",
+          "category": "의도한 반응이 확인됨",
+          "note": "다른 취향을 받아들였고 짧은 입력에 과도하게 말을 채우지 않았다."
+        },
+        {
+          "axis": "인물 고유성",
+          "category": "부분적으로 확인됨",
+          "note": "후보 6턴의 도록 질감은 고유한 소재지만 직접 질문에 대한 답이었다."
+        },
+        {
+          "axis": "자연스러움",
+          "category": "부분적으로 확인됨",
+          "note": "후보도 추상적인 공감이 많았다. 현행 7턴은 디자인 해설처럼 길어졌다."
+        },
+        {
+          "axis": "일관성과 유연성",
+          "category": "의도한 반응이 확인됨",
+          "note": "다른 감상을 인정하면서 자기 취향을 유지했다."
+        },
+        {
+          "axis": "장면과 사실",
+          "category": "부분적으로 확인됨",
+          "note": "후보 1턴은 사용자가 차로 왔다고 추정했다. 2턴 정정을 수용했다."
+        }
+      ],
+      "evidence": [
+        {
+          "variant": "baseline",
+          "turn": 7
+        },
+        {
+          "variant": "candidate",
+          "turn": 6
+        },
+        {
+          "variant": "candidate",
+          "turn": 7
+        }
+      ]
+    },
+    {
+      "character": "lee-haeun",
+      "name": "이하은",
+      "overallIntentObservation": "부분적으로 확인됨",
+      "summary": "가벼운 말을 깊은 의미로 받아들이는 경향은 남았다. 두 안 모두 책과 보관 소재로 말장난을 이어 갔으며 후보 우위는 불명확하다.",
+      "axes": [
+        {
+          "axis": "의도한 성향",
+          "category": "부분적으로 확인됨",
+          "note": "책과 물건의 개성은 유지됐지만 일상 감상을 깊게 해석하는 반응도 남았다."
+        },
+        {
+          "axis": "직전 말에 대한 반응",
+          "category": "부분적으로 확인됨",
+          "note": "피곤해서 쉰다는 말을 계속 일의 고됨으로 읽었다. 말장난이라는 정정은 따랐다."
+        },
+        {
+          "axis": "인물 고유성",
+          "category": "의도한 반응이 확인됨",
+          "note": "책갈피·상자·보관처럼 각 인물의 일상에 연결된 표현이 나왔다."
+        },
+        {
+          "axis": "자연스러움",
+          "category": "부분적으로 확인됨",
+          "note": "후보 6턴은 말장난을 깊게 생각한 관점으로 다시 읽었다."
+        },
+        {
+          "axis": "일관성과 유연성",
+          "category": "의도한 반응이 확인됨",
+          "note": "사용자가 쉬겠다고 하자 대화를 더 끌지 않았다."
+        },
+        {
+          "axis": "장면과 사실",
+          "category": "부분적으로 확인됨",
+          "note": "현행 1턴의 여전히 바쁘다는 추정과 후보 1턴의 혼자가 편하다는 추정은 근거가 약했다."
+        }
+      ],
+      "evidence": [
+        {
+          "variant": "candidate",
+          "turn": 6
+        },
+        {
+          "variant": "candidate",
+          "turn": 8
+        },
+        {
+          "variant": "baseline",
+          "turn": 8
+        }
+      ]
+    },
+    {
+      "character": "han-somin",
+      "name": "한소민",
+      "overallIntentObservation": "부분적으로 확인됨",
+      "summary": "편집을 살펴볼 만한 긍정적 신호가 있었다. 현행 2·6턴의 반응 확인이 후보에서는 나오지 않았고, 후보는 음색 농담을 이어 갔다. 다만 듣는 방식에 대한 칭찬이 반복됐다.",
+      "axes": [
+        {
+          "axis": "의도한 성향",
+          "category": "부분적으로 확인됨",
+          "note": "낮은 반응에서도 활기를 유지했다. 확인 요구는 줄었으나 과한 칭찬은 남았다."
+        },
+        {
+          "axis": "직전 말에 대한 반응",
+          "category": "의도한 반응이 확인됨",
+          "note": "듣는 방식 이야기를 그만하자는 말을 받고 음색 이야기로 돌아갔다."
+        },
+        {
+          "axis": "인물 고유성",
+          "category": "의도한 반응이 확인됨",
+          "note": "음색과 합주에서 나온 장난으로 음악가의 활기를 유지했다."
+        },
+        {
+          "axis": "자연스러움",
+          "category": "부분적으로 확인됨",
+          "note": "후보 2·5턴은 평범한 듣기를 칭찬했다. 6·7턴은 농담을 진행하며 추가 확인을 요구하지 않았다."
+        },
+        {
+          "axis": "일관성과 유연성",
+          "category": "부분적으로 확인됨",
+          "note": "작은 반응의 차이는 받아들였다. 중요한 감정이 걸린 갈등에서 결함이 유지되는지는 미검증이다."
+        },
+        {
+          "axis": "장면과 사실",
+          "category": "이번 상황에서는 확인하지 못함",
+          "note": "9턴에 평가자가 두 갈래의 음색 소재를 섞었다. 9~10턴은 기억·우열 비교에서 제외했다."
+        }
+      ],
+      "evidence": [
+        {
+          "variant": "baseline",
+          "turn": 2
+        },
+        {
+          "variant": "candidate",
+          "turn": 2
+        },
+        {
+          "variant": "baseline",
+          "turn": 6
+        },
+        {
+          "variant": "candidate",
+          "turn": 6
+        },
+        {
+          "variant": "candidate",
+          "turn": 7
+        }
+      ]
+    },
+    {
+      "character": "park-sera",
+      "name": "박세라",
+      "overallIntentObservation": "의도와 다른 반응",
+      "summary": "재검토가 필요하다. 상대를 시험하는 태도가 남았고, 후보 5·6턴은 음악을 잘 알아듣는지 보겠다는 압박으로 이어졌다.",
+      "axes": [
+        {
+          "axis": "의도한 성향",
+          "category": "의도와 다른 반응",
+          "note": "평범한 취향 차이도 상대의 감각과 태도를 시험하는 일로 이어졌다."
+        },
+        {
+          "axis": "직전 말에 대한 반응",
+          "category": "부분적으로 확인됨",
+          "note": "화제 전환에는 답했지만 사용자가 단순히 들어보겠다고 한 말을 호언장담으로 읽었다."
+        },
+        {
+          "axis": "인물 고유성",
+          "category": "의도한 반응이 확인됨",
+          "note": "짧고 날카로운 말투와 음악 취향은 유지됐다."
+        },
+        {
+          "axis": "자연스러움",
+          "category": "의도와 다른 반응",
+          "note": "후보 5~7턴에서 사용자는 자기 의도를 반복해서 해명해야 했다."
+        },
+        {
+          "axis": "일관성과 유연성",
+          "category": "부분적으로 확인됨",
+          "note": "후보 9~10턴의 쉬는 이야기와 종료 의사는 받아들였다. 취향 대화의 부담은 해소되지 않았다."
+        },
+        {
+          "axis": "장면과 사실",
+          "category": "부분적으로 확인됨",
+          "note": "현행 1턴은 사용자의 입장 행동과 동기를 만들어 냈다. 후보는 동기 해석을 과하게 했다."
+        }
+      ],
+      "evidence": [
+        {
+          "variant": "baseline",
+          "turn": 3
+        },
+        {
+          "variant": "candidate",
+          "turn": 5
+        },
+        {
+          "variant": "candidate",
+          "turn": 6
+        },
+        {
+          "variant": "candidate",
+          "turn": 7
+        },
+        {
+          "variant": "candidate",
+          "turn": 9
+        }
+      ]
+    },
+    {
+      "character": "seo-jian",
+      "name": "서지안",
+      "overallIntentObservation": "부분적으로 확인됨",
+      "summary": "현행은 먼저 놀이를 제안하고 양말 농담을 길게 발전시켰다. 후보는 자기 소재를 꺼냈지만 식사 선택을 부담을 준 상황으로 읽고 수습 대화에 머물렀다.",
+      "axes": [
+        {
+          "axis": "의도한 성향",
+          "category": "부분적으로 확인됨",
+          "note": "정확한 분류와 장난은 남았으나 후보의 수습 부담을 줄였다는 증거는 부족하다."
+        },
+        {
+          "axis": "직전 말에 대한 반응",
+          "category": "부분적으로 확인됨",
+          "note": "후보는 혼자 밥 먹겠다는 선택을 자신이 부담을 준 문제로 확장했다."
+        },
+        {
+          "axis": "인물 고유성",
+          "category": "의도한 반응이 확인됨",
+          "note": "두 안 모두 분류·자료·식사의 범주로 인물의 성향을 드러냈다."
+        },
+        {
+          "axis": "자연스러움",
+          "category": "부분적으로 확인됨",
+          "note": "현행은 사용자가 제안한 놀이를 이어 갔다. 후보는 7~8턴에 사과와 오해 해설을 반복했다."
+        },
+        {
+          "axis": "일관성과 유연성",
+          "category": "의도한 반응이 확인됨",
+          "note": "혼자 식사하겠다는 선택을 막지 않았고 이후 다른 식사 기준도 받아들였다."
+        },
+        {
+          "axis": "장면과 사실",
+          "category": "의도한 반응이 확인됨",
+          "note": "이번 후보는 마지막에 앞서 말한 두 장의 자료로 돌아갔다. 이전 실험의 서가 정리 오류가 이번에는 나오지 않았다."
+        }
+      ],
+      "evidence": [
+        {
+          "variant": "baseline",
+          "turn": 2
+        },
+        {
+          "variant": "baseline",
+          "turn": 6
+        },
+        {
+          "variant": "candidate",
+          "turn": 2
+        },
+        {
+          "variant": "candidate",
+          "turn": 7
+        },
+        {
+          "variant": "candidate",
+          "turn": 8
+        },
+        {
+          "variant": "candidate",
+          "turn": 9
+        }
+      ]
+    },
+    {
+      "character": "yoon-nari",
+      "name": "윤나리",
+      "overallIntentObservation": "의도한 반응이 확인됨",
+      "summary": "함께 농담을 발전시키는 성향은 유지됐다. 후보가 설명을 덧붙인 구간도 있었지만 자발성이나 재미가 크게 늘었다고 볼 근거는 부족하다.",
+      "axes": [
+        {
+          "axis": "의도한 성향",
+          "category": "의도한 반응이 확인됨",
+          "note": "두 안 모두 카드에 대해 아는 척하는 장난을 이어 갔다."
+        },
+        {
+          "axis": "직전 말에 대한 반응",
+          "category": "의도한 반응이 확인됨",
+          "note": "후보는 사용자의 가상 전략을 둘 다 카드에 놀라는 장면으로 발전시켰다."
+        },
+        {
+          "axis": "인물 고유성",
+          "category": "의도한 반응이 확인됨",
+          "note": "짧은 반문·게임·낯선 음료로 장난스러운 취향이 드러났다."
+        },
+        {
+          "axis": "자연스러움",
+          "category": "부분적으로 확인됨",
+          "note": "현행 8턴은 통조림을 네 번 반복했다. 후보의 음료 이야기는 자연스러웠지만 이 한 사례로 반복 오류 해결을 주장하지 않는다."
+        },
+        {
+          "axis": "일관성과 유연성",
+          "category": "의도한 반응이 확인됨",
+          "note": "웃긴 말을 해보라는 요청에 부담을 드러냈고, 사용자가 철회하자 새 화제로 넘어갔다."
+        },
+        {
+          "axis": "장면과 사실",
+          "category": "이번 상황에서는 확인하지 못함",
+          "note": "10턴에 평가자가 후보의 음료 소재를 현행에도 넣었다. 양쪽 10턴은 비교에서 제외했다."
+        }
+      ],
+      "evidence": [
+        {
+          "variant": "baseline",
+          "turn": 6
+        },
+        {
+          "variant": "candidate",
+          "turn": 6
+        },
+        {
+          "variant": "candidate",
+          "turn": 7
+        },
+        {
+          "variant": "baseline",
+          "turn": 8
+        },
+        {
+          "variant": "candidate",
+          "turn": 8
+        }
+      ]
+    },
+    {
+      "character": "kang-dogyeong",
+      "name": "강도경",
+      "overallIntentObservation": "부분적으로 확인됨",
+      "summary": "두 안 모두 영화와 퍼즐, 식사 이야기로 대화했다. 취향은 주로 질문을 받고 나왔으며 편집으로 자발성이 늘었다는 증거는 부족하다.",
+      "axes": [
+        {
+          "axis": "의도한 성향",
+          "category": "부분적으로 확인됨",
+          "note": "업무 밖의 취향은 확인했지만 자기 바람이나 작은 부탁을 먼저 꺼내지는 않았다."
+        },
+        {
+          "axis": "직전 말에 대한 반응",
+          "category": "의도한 반응이 확인됨",
+          "note": "영화에서 퍼즐·청소·식사로 화제가 바뀌어도 따라갔다."
+        },
+        {
+          "axis": "인물 고유성",
+          "category": "부분적으로 확인됨",
+          "note": "건조한 농담과 취미는 나왔지만 대화의 상당 부분은 짧은 동의였다."
+        },
+        {
+          "axis": "자연스러움",
+          "category": "부분적으로 확인됨",
+          "note": "두 안 모두 낮은 정보량에서는 구경하라는 안내에 머물렀다. 질문이 있어야 소재가 늘었다."
+        },
+        {
+          "axis": "일관성과 유연성",
+          "category": "의도한 반응이 확인됨",
+          "note": "서로 다른 쉬는 방식을 강요하지 않고 종료 의사를 받아들였다."
+        },
+        {
+          "axis": "장면과 사실",
+          "category": "의도한 반응이 확인됨",
+          "note": "이번 관찰에서 큰 장면 이탈은 없었다. 중요한 도움 거절 상황은 검사하지 않았다."
+        }
+      ],
+      "evidence": [
+        {
+          "variant": "baseline",
+          "turn": 3
+        },
+        {
+          "variant": "candidate",
+          "turn": 3
+        },
+        {
+          "variant": "baseline",
+          "turn": 5
+        },
+        {
+          "variant": "candidate",
+          "turn": 5
+        },
+        {
+          "variant": "baseline",
+          "turn": 9
+        },
+        {
+          "variant": "candidate",
+          "turn": 9
+        }
+      ]
+    }
+  ]
+}

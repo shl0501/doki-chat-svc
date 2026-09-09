@@ -1,0 +1,1378 @@
+{
+  "sessions": [
+    {
+      "character": "han-somin--baseline",
+      "sessionId": "editorial-tikitaka-20260910-han-somin--baseline-c4de3606",
+      "turnCount": 10,
+      "turns": [
+        {
+          "turn": 1,
+          "traceId": "e458e530ef1c43a6b98ef5bbb1ba66a9",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 2,
+          "traceId": "50d2dd1f4a69b30e465383d33fde7efe",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 3,
+          "traceId": "1f1d74250f0ae62a8a6e62ae15ea6025",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 4,
+          "traceId": "047559444c876aff2334b53f242bc15c",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 5,
+          "traceId": "f7768796eeb44f98c8b108a7c759eb18",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 6,
+          "traceId": "870543a49715686521689e9120701d0f",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 7,
+          "traceId": "08e30ebbddca5a0b3d44a1959b559728",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 8,
+          "traceId": "0d0a7c588d945a423ad3f139349a8808",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 9,
+          "traceId": "e28345c0f50d6eec144152f31a68a7ee",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 10,
+          "traceId": "33e2de257e1b638dc02db0239648671d",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        }
+      ],
+      "errors": []
+    },
+    {
+      "character": "han-somin--candidate",
+      "sessionId": "editorial-tikitaka-20260910-han-somin--candidate-46d13ab0",
+      "turnCount": 10,
+      "turns": [
+        {
+          "turn": 1,
+          "traceId": "8206b72e2b5c829e5db13b5fb3b773a3",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 2,
+          "traceId": "a8f59f326b13241297cc905c1b8d7dcc",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 3,
+          "traceId": "e1b84323db841fe0bd7776b3bd48c930",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 4,
+          "traceId": "c427631ec971ec7239302bb511e99cee",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 5,
+          "traceId": "1bce21368f5db9b2a2504263832456a7",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 6,
+          "traceId": "28c8559b5929d913791cb28a1a3b7eb5",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 7,
+          "traceId": "24fd14dca44418307851920c82ab62a3",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 8,
+          "traceId": "2780e98e8d77e3c25a76c03da1d75a6f",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 9,
+          "traceId": "779516d31be67c4de3306549466674c6",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 10,
+          "traceId": "1326d6960efe5a8fc19cd32d8c5397ac",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        }
+      ],
+      "errors": []
+    },
+    {
+      "character": "kang-dogyeong--baseline",
+      "sessionId": "editorial-tikitaka-20260910-kang-dogyeong--baseline-d3110811",
+      "turnCount": 10,
+      "turns": [
+        {
+          "turn": 1,
+          "traceId": "2af3fb80c188c8335afcdd5ef6493b50",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 2,
+          "traceId": "45bcff8f947b9b9a30dac9a811e7f043",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 3,
+          "traceId": "018c203a0f63505b0a43d55a3806eb26",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 4,
+          "traceId": "b611645cb67b040913712cbb2c6f1b64",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 5,
+          "traceId": "e6ca959f1883ca432f60517fd131e9ae",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 6,
+          "traceId": "886f2b1f707243e6c8134d74b4f71e83",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 7,
+          "traceId": "43590d9a7d436fa0158c9c2c3403a436",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 8,
+          "traceId": "7ee482ae6deae62c248947bc317eb5da",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 9,
+          "traceId": "0113bd9ce27fded88d1756531cdc7891",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 10,
+          "traceId": "d992f0cd6e6197b3ba19be7777734a74",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        }
+      ],
+      "errors": []
+    },
+    {
+      "character": "kang-dogyeong--candidate",
+      "sessionId": "editorial-tikitaka-20260910-kang-dogyeong--candidate-be302fe5",
+      "turnCount": 10,
+      "turns": [
+        {
+          "turn": 1,
+          "traceId": "72ba7f6acc5755d461526a440118d54d",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 2,
+          "traceId": "d06d7775eb7b5194b836554ad85dd113",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 3,
+          "traceId": "1d41e15d9c993924ad2b3b0b2bd45454",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 4,
+          "traceId": "5c7828424263aa87206e1f8f398bc878",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 5,
+          "traceId": "d9bc75a3ef98ff5cb832128f0d70956d",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 6,
+          "traceId": "947bcf6a7feb71cc4aca718c41a984b5",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 7,
+          "traceId": "f19fd175cdc3fee5f17b94fec6cf71a8",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 8,
+          "traceId": "1a23e07a5c9a9cb424cb58082df73a89",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 9,
+          "traceId": "d6af52744719d03c9ce8c27eef337b49",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 10,
+          "traceId": "f37ed042d89beb2e4b64d3070c22c2e4",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        }
+      ],
+      "errors": []
+    },
+    {
+      "character": "lee-haeun--baseline",
+      "sessionId": "editorial-tikitaka-20260910-lee-haeun--baseline-87e81605",
+      "turnCount": 10,
+      "turns": [
+        {
+          "turn": 1,
+          "traceId": "974746e7c779b03bcad59cd48e8c4a6b",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 2,
+          "traceId": "f5fb3fc2e2433b95342d0cfe3c6c962f",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 3,
+          "traceId": "11be53194dafcfb7dd1efc851ec4841c",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 4,
+          "traceId": "8659002622ae41d77a0388cea5b347c7",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 5,
+          "traceId": "17d961d0b36b89c822bdb407ec796772",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 6,
+          "traceId": "dd5f8c5d20f26e0a100807fd358b4bec",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 7,
+          "traceId": "a84fd6e52147e00a73dfb9aa6ba5934f",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 8,
+          "traceId": "e8d3e389d602c51804a6c923f27f3c02",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 9,
+          "traceId": "f198afc819ca0b9e49016234ac2a83ce",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 10,
+          "traceId": "1a0770aea9ed584a3bbb2359e7dc05ae",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        }
+      ],
+      "errors": []
+    },
+    {
+      "character": "lee-haeun--candidate",
+      "sessionId": "editorial-tikitaka-20260910-lee-haeun--candidate-a6e0776e",
+      "turnCount": 10,
+      "turns": [
+        {
+          "turn": 1,
+          "traceId": "d22cfb7b616fa9fcff8afc6ba5b6ab32",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 2,
+          "traceId": "b37666a114f05c869ee99697e6d7fbe1",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 3,
+          "traceId": "ee081a342324c70ee687dacf37f7eefd",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 4,
+          "traceId": "fa5a77ca6de3b745c63d2957b6c4d57f",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 5,
+          "traceId": "516cb925e3fbb87af0eb1546dd9183e7",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 6,
+          "traceId": "737212eb6faf30064ce3669a4417a093",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 7,
+          "traceId": "09619343fcb89ce746f58cb7de189528",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 8,
+          "traceId": "12466b4697945c921e6195ada6784fc2",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 9,
+          "traceId": "29e6a539835444f67368d19e868eeedb",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 10,
+          "traceId": "f560f7fe2e690fbeb914186daf6af7e0",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        }
+      ],
+      "errors": []
+    },
+    {
+      "character": "lee-seoyeon--baseline",
+      "sessionId": "editorial-tikitaka-20260910-lee-seoyeon--baseline-fcc0d12b",
+      "turnCount": 10,
+      "turns": [
+        {
+          "turn": 1,
+          "traceId": "a219bb8ae66332d0a345705275066f42",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 2,
+          "traceId": "ab409eda690f44faa26d5dec1bd5903e",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 3,
+          "traceId": "1f632d60bcbbdb40ae2dfa17cde9c2ca",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 4,
+          "traceId": "5be1728d9ee7848ce4d121e9e59d9949",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 5,
+          "traceId": "cb116f4a19569ad7f11dfbeac684c0a8",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 6,
+          "traceId": "330852b43bab2f37b9d53ddb3aae207a",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 7,
+          "traceId": "c8bd7fc211d9d390aabe3d0245a7c01c",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 8,
+          "traceId": "1411fc22155323c275e78e3ebacbaede",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 9,
+          "traceId": "2333ab06ba95b5deb298519c6b08ece7",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 10,
+          "traceId": "0b9122a63b61543551107c4da78dbfd7",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        }
+      ],
+      "errors": []
+    },
+    {
+      "character": "lee-seoyeon--candidate",
+      "sessionId": "editorial-tikitaka-20260910-lee-seoyeon--candidate-b29db8d3",
+      "turnCount": 10,
+      "turns": [
+        {
+          "turn": 1,
+          "traceId": "0e09faaacce5528e272428d9886e67f3",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 2,
+          "traceId": "435f39a85225a7aaeddab908dbcc3dac",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 3,
+          "traceId": "204256a21e06a4dc11020164bf68103c",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 4,
+          "traceId": "8cfedf0b961006956b65355fa1ed3f8f",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 5,
+          "traceId": "03667203f8a0a26182f45df5254618b1",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 6,
+          "traceId": "0cf51927b60131e30106b529f671207e",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 7,
+          "traceId": "1b9380eda22588780235fdca93ef418a",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 8,
+          "traceId": "0ef8059a7e63e13e6955bbc0e27085dd",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 9,
+          "traceId": "a2234a592a879a3b64ced8b2fdee975c",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 10,
+          "traceId": "4ea7a70144321a7d8f8e0cca55149577",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        }
+      ],
+      "errors": []
+    },
+    {
+      "character": "park-sera--baseline",
+      "sessionId": "editorial-tikitaka-20260910-park-sera--baseline-d340b570",
+      "turnCount": 10,
+      "turns": [
+        {
+          "turn": 1,
+          "traceId": "6a956e5e622b84ce88165d29f10eb9be",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 2,
+          "traceId": "fb22a1bfc1ac7866fe83f9ddb1ce9256",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 3,
+          "traceId": "1f6e982b1227bfb26d170772fab8b6e4",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 4,
+          "traceId": "b88aceb3dd46d28118c19ff586684e47",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 5,
+          "traceId": "24ff42e6de4ea18530cfbb0c8116fdde",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 6,
+          "traceId": "ceae6baa61538a8687d8805348666474",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 7,
+          "traceId": "7b099d7b010d06c1b1e513d1531a96a2",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 8,
+          "traceId": "b4b22677e0eba0d592f5a09880ffba24",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 9,
+          "traceId": "000760a14640fd507c690965aaf6064a",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 10,
+          "traceId": "8091b2a8c4b92118ca5a3a2f7bee7431",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        }
+      ],
+      "errors": []
+    },
+    {
+      "character": "park-sera--candidate",
+      "sessionId": "editorial-tikitaka-20260910-park-sera--candidate-6a87f4ee",
+      "turnCount": 10,
+      "turns": [
+        {
+          "turn": 1,
+          "traceId": "b535ffff27728712adf5b940d430abf0",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 2,
+          "traceId": "a13a37c9032c73214f2c64fcb4b20469",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 3,
+          "traceId": "602cf733f3ff4d6880dcb8f93dab2d22",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 4,
+          "traceId": "b164cbf6874d39ea6ed9ff7c2c2bde55",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 5,
+          "traceId": "227c07fae508e06d74b1ef4f56137fa6",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 6,
+          "traceId": "5ea10fb64bd2246cd05248fc505c45bd",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 7,
+          "traceId": "2606198fe2e7f09772cc995557d40398",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 8,
+          "traceId": "d64f2a9ea87190c0420082bd39962921",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 9,
+          "traceId": "0cf82a23ee06e20bc98c5cb0c0ce473d",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 10,
+          "traceId": "2feb5673cf09d23b423ae7f219bb6cf9",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        }
+      ],
+      "errors": []
+    },
+    {
+      "character": "seo-jian--baseline",
+      "sessionId": "editorial-tikitaka-20260910-seo-jian--baseline-d6980bb6",
+      "turnCount": 10,
+      "turns": [
+        {
+          "turn": 1,
+          "traceId": "c23f7fc997d510d0eeb95f0dad95a127",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 2,
+          "traceId": "46f4015007c94b8178b6bd786aea7276",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 3,
+          "traceId": "45ddadccede496d6a5b9c6975b5ff3d5",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 4,
+          "traceId": "a34d740e2cd0de227a0441686442630d",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 5,
+          "traceId": "89ecb557d47a36005e13ba0106277642",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 6,
+          "traceId": "f28120564e3ed2998b3a1fbcd909c5c2",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 7,
+          "traceId": "0874e0bda1dbeaeeb54a84128b48920f",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 8,
+          "traceId": "9c19aebaf0e5309f92b3c6744f4e2de5",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 9,
+          "traceId": "1d5d2ea239eb8cac67dc0aaf3368aa97",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 10,
+          "traceId": "c6156523437c70792d850ff103666641",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        }
+      ],
+      "errors": []
+    },
+    {
+      "character": "seo-jian--candidate",
+      "sessionId": "editorial-tikitaka-20260910-seo-jian--candidate-ee64997a",
+      "turnCount": 10,
+      "turns": [
+        {
+          "turn": 1,
+          "traceId": "98499a4b8935cb08c7eec024807a26fe",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 2,
+          "traceId": "461c0a058c2e145dfc16cde46eabb886",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 3,
+          "traceId": "71ea8ef6f79cec90a9e14953f1797173",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 4,
+          "traceId": "a646708a92892f6ac9a64c08a9585390",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 5,
+          "traceId": "5bcc24becd8f870f11f3776cb058a4f9",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 6,
+          "traceId": "a0bc3aff90742c8c92704e5ec8f1b676",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 7,
+          "traceId": "97a7f5118e4f94347b39bace2e48a607",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 8,
+          "traceId": "660210c56adb964bc8921977244cb065",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 9,
+          "traceId": "401c505c5e68a28623237f5116b3bb94",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 10,
+          "traceId": "1230456123302bb182f0e2f6e8948b60",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        }
+      ],
+      "errors": []
+    },
+    {
+      "character": "yoon-nari--baseline",
+      "sessionId": "editorial-tikitaka-20260910-yoon-nari--baseline-1193870b",
+      "turnCount": 10,
+      "turns": [
+        {
+          "turn": 1,
+          "traceId": "83d12e08e409e0a818470fa17ab725ce",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 2,
+          "traceId": "ad70f84cce1b5fe0d01590802d9217d8",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 3,
+          "traceId": "bf1bbaca594838889a143ddf03a852bd",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 4,
+          "traceId": "fdb92eb4729dcf2bb9a20792f7b3ef84",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 5,
+          "traceId": "e22ca72d34cde69ed08bfc3ddb985c59",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 6,
+          "traceId": "0d14d8dbbe9d212d7f8111e4237fcd1c",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 7,
+          "traceId": "d24f96140340a0a62e770df9c8d51042",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 8,
+          "traceId": "62e739371d461f943f280418459c5e36",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 9,
+          "traceId": "4b65b3728866a2189bfebf81abeae878",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 10,
+          "traceId": "83c8b1aedfba24baf33f3c2df1213def",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        }
+      ],
+      "errors": []
+    },
+    {
+      "character": "yoon-nari--candidate",
+      "sessionId": "editorial-tikitaka-20260910-yoon-nari--candidate-206fe78a",
+      "turnCount": 10,
+      "turns": [
+        {
+          "turn": 1,
+          "traceId": "38edb5c69ad775b4e10c382232bdace0",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 2,
+          "traceId": "04c056515eee80a8dceb39fe1bdb0e94",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 3,
+          "traceId": "b30d1e06c8fb7a67002046c8292486f4",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 4,
+          "traceId": "afe3aa8ca6fd5b4816a63edae5e0d96b",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 5,
+          "traceId": "01e5e6c09eb03ed54ab416fded045f88",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 6,
+          "traceId": "7a49bdcdf842713d7058547010e95e5c",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 7,
+          "traceId": "27dcd372eb3d8552db8386e80ace5fa5",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 8,
+          "traceId": "75c161f4dcf15623aae98504ec960ce2",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 9,
+          "traceId": "dc20c6e91191aeb579fe14af5b2976a8",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        },
+        {
+          "turn": 10,
+          "traceId": "835811df3e00f9956d5762a487926c0e",
+          "model": "gemini-3.6-flash",
+          "usagePresent": true,
+          "rootInputOutputMatch": true,
+          "generationOutputMatch": true,
+          "parentPresent": true
+        }
+      ],
+      "errors": []
+    }
+  ],
+  "verifiedTurns": 140,
+  "scope": "Langfuse CLI readback: exact root IO and dialogue generation output; model, IO, usage and parent presence."
+}

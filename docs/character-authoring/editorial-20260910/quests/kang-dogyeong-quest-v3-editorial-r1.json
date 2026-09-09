@@ -1,0 +1,38 @@
+{
+  "schemaVersion": "character-quest-v4",
+  "questRevision": "kang-dogyeong-quest-v3-editorial-r1",
+  "characterUid": "9428989f-a7f4-4aeb-9a02-1fcec1219c8b",
+  "characterSlug": "kang-dogyeong",
+  "display": {
+    "name": "강도경",
+    "tagline": "말보다 행동으로 챙겨 주는 무뚝뚝한 정비사",
+    "order": 7
+  },
+  "personaRevision": "kang-dogyeong-persona-r2-editorial-r1",
+  "chapters": [
+    {
+      "chapterUid": "b55165e7-60a5-49c0-829c-b21d57d904aa",
+      "chapterRevision": "kang-dogyeong-first-meeting-v3",
+      "profileRevision": "kang-dogyeong-first-meeting-profile-r2-editorial-r1",
+      "chapterSlug": "kang-dogyeong-first-meeting"
+    },
+    {
+      "chapterUid": "72be3454-9d1b-46cf-8dfd-58e110a6eda1",
+      "chapterRevision": "kang-dogyeong-getting-closer-v3",
+      "profileRevision": "kang-dogyeong-getting-closer-profile-r2-editorial-r1",
+      "chapterSlug": "kang-dogyeong-getting-closer"
+    },
+    {
+      "chapterUid": "b46354a5-2b50-494a-b2cf-091b853c0034",
+      "chapterRevision": "kang-dogyeong-flirting-v3",
+      "profileRevision": "kang-dogyeong-flirting-profile-r2-editorial-r1",
+      "chapterSlug": "kang-dogyeong-flirting"
+    },
+    {
+      "chapterUid": "a21f728d-a7cf-4ef8-922e-875e18eee71f",
+      "chapterRevision": "kang-dogyeong-free-chat-v3",
+      "profileRevision": "kang-dogyeong-free-chat-profile-r2-editorial-r1",
+      "chapterSlug": "kang-dogyeong-free-chat"
+    }
+  ]
+}
