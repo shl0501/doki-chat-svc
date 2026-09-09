@@ -405,10 +405,12 @@ def test_native_adapter_records_manual_langfuse_generation() -> None:
         [_chunk(_part("반가워요."), usage=_usage(20, 5, 25), finish_reason="STOP")]
     )
     fake_langfuse = FakeLangfuseClient()
+    ticks = iter((0, 12_000_000, 34_000_000))
     client = GeminiNativeTextAuthorClient(
         config=_config(),
         client=fake_provider,
         langfuse_client=fake_langfuse,
+        monotonic_ns=lambda: next(ticks),
     )
 
     completion = client.complete_text_stream(_request())
@@ -442,8 +444,8 @@ def test_native_adapter_records_manual_langfuse_generation() -> None:
             "metadata": {
                 "streamed": True,
                 "chunkCount": 1,
-                "timeToFirstTokenMs": 0,
-                "providerLatencyMs": 0,
+                "timeToFirstTokenMs": 12,
+                "providerLatencyMs": 34,
             },
         }
     ]
