@@ -201,6 +201,9 @@ def serve(args, config):
         await capacity.close()
 
     app = FastAPI(lifespan=lifespan)
+    from relationship_quest_chat.adapters.http.http_errors import register_exception_handlers
+
+    register_exception_handlers(app)
 
     @app.post("/stream/{name}")
     async def stream(name: str, request: Request):
