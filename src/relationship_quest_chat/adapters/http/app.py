@@ -252,7 +252,11 @@ def _build_default_store() -> RunStore:
         # 엔진 생성은 커넥션을 열지 않는다 — import는 여전히 네트워크를 건드리지 않는다.
         engine = build_postgres_engine(settings, role="runtime")
         content_repository: ContentRepository = PostgresContentRepository(engine)
-        repository = PostgresChapterRunRepository(engine)
+        repository = PostgresChapterRunRepository(
+            engine,
+            run_events_enabled=settings.run_events_enabled,
+            session_heads_enabled=settings.session_heads_enabled,
+        )
     else:
         content_repository = default_content_repository()
         repository = None

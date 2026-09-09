@@ -271,3 +271,23 @@ def test_job_error_names_both_env_var_forms(production_env: None, role: str) -> 
     assert f"RQC_{role.upper()}_DATABASE_URL" in message
     assert f"CHAT_DB_{role.upper()}_USER" in message
     assert "CHAT_DB_HOST" in message
+
+
+def test_concurrency_storage_flags_default_off_and_reach_http_repository(monkeypatch):
+    from relationship_quest_chat.adapters.http import app as app_module
+
+    defaults = RuntimeSettings.from_env({})
+    assert defaults.run_events_enabled is False
+    assert defaults.session_heads_enabled is False
+    monkeypatch.setenv("RQC_ENV", "development")
+    monkeypatch.setenv("RQC_AUTH_MODE", "local")
+    monkeypatch.setenv("RQC_DATABASE_URL", "postgresql+psycopg://unused:unused@localhost/unused")
+    monkeypatch.setenv("RQC_RUN_EVENTS_ENABLED", "true")
+    monkeypatch.setenv("RQC_SESSION_HEADS_ENABLED", "true")
+    store = app_module._build_default_store()
+    repository = store._repository
+    try:
+        assert repository._run_events_enabled is True
+        assert repository.session_heads_enabled is True
+    finally:
+        repository._engine.dispose()

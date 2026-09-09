@@ -349,6 +349,7 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
         return cls(
             sa.create_engine(url, future=True),
             run_events_enabled=os.getenv("RQC_RUN_EVENTS_ENABLED", "false").lower() == "true",
+            session_heads_enabled=os.getenv("RQC_SESSION_HEADS_ENABLED", "false").lower() == "true",
         )
 
     # -- 생성·조회 ---------------------------------------------------------
