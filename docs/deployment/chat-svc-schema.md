@@ -162,3 +162,9 @@ restore smoke는 source와 restored DB가 모두 image head(`0020_assessment_cou
 open run마다 snapshot이 있는지, snapshot membership FK가 모두 해소되는지를 비교한다. reset은 이
 smoke의 실행 내용이 아니며, 실제 개발·스테이징 reset, 최초 Aggregate publish, 배포와 end-to-end
 smoke는 대상 환경과 별도 승인이 필요한 후속 운영 작업이다.
+
+## Concurrency migration lock budget
+
+외부에 아직 적용하지 않은 신규0015–0020 migration은 트랜잭션별 lock_timeout500ms와 statement_timeout10초를 지정한다. 기존 writer가 DDL 잠금을 막으면 제한 시간 안에 전체 migration을 롤백하고 이전 revision을 유지한다.0019/0020의 실제 writer 경합과 재실행 성공을 PostgreSQL에서 검증했다.
+
+인덱스는 일반 트랜잭션 안에서 생성한다. 이를 무중단 concurrent index 생성이라고 취급하지 않는다. 운영 데이터량에서10초 예산을 넘으면 단순히 제한을 없애지 말고 수락 작업을 drain한 migration 창이나 별도로 검증한 단계적 인덱스 배포를 준비해야 한다. 기존0001–0014 migration은 수정하지 않았다.

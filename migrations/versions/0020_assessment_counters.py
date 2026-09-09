@@ -12,6 +12,8 @@ depends_on = None
 
 
 def upgrade():
+    op.execute("SET LOCAL lock_timeout = '500ms'")
+    op.execute("SET LOCAL statement_timeout = '10s'")
     op.add_column("assessment_admission_credits", sa.Column("policy_version", sa.BigInteger),
                   schema="runtime")
     op.add_column(
@@ -30,8 +32,10 @@ def upgrade():
 
 
 def downgrade():
+    op.execute("SET LOCAL lock_timeout = '500ms'")
+    op.execute("SET LOCAL statement_timeout = '10s'")
     conn = op.get_bind()
-    conn.exec_driver_sql("SET LOCAL lock_timeout='5s'")
+    conn.exec_driver_sql("SET LOCAL lock_timeout='500ms'")
     conn.exec_driver_sql(
         "LOCK TABLE runtime.generation_jobs,runtime.chapter_runs,"
         "runtime.assessment_jobs,runtime.assessment_admission_credits IN ACCESS EXCLUSIVE MODE"

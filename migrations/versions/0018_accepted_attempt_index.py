@@ -9,6 +9,8 @@ depends_on = None
 
 
 def upgrade():
+    op.execute("SET LOCAL lock_timeout = '500ms'")
+    op.execute("SET LOCAL statement_timeout = '10s'")
     op.create_index(
         "idx_generation_events_accepted_attempt",
         "generation_events",
@@ -19,4 +21,6 @@ def upgrade():
 
 
 def downgrade():
+    op.execute("SET LOCAL lock_timeout = '500ms'")
+    op.execute("SET LOCAL statement_timeout = '10s'")
     op.drop_index("idx_generation_events_accepted_attempt", table_name="generation_events", schema="runtime")

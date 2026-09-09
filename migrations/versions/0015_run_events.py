@@ -11,6 +11,8 @@ depends_on = None
 
 
 def upgrade():
+    op.execute("SET LOCAL lock_timeout = '500ms'")
+    op.execute("SET LOCAL statement_timeout = '10s'")
     op.create_table(
         "capacity_counters",
         sa.Column("scope", sa.Text, primary_key=True),
@@ -82,6 +84,8 @@ def upgrade():
 
 
 def downgrade():
+    op.execute("SET LOCAL lock_timeout = '500ms'")
+    op.execute("SET LOCAL statement_timeout = '10s'")
     op.execute(
         "DO $$ BEGIN IF EXISTS(SELECT 1 FROM runtime.capacity_reservations) "
         "OR EXISTS(SELECT 1 FROM runtime.run_event_tombstones) "

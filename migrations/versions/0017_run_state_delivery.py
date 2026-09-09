@@ -10,6 +10,8 @@ depends_on = None
 
 
 def upgrade():
+    op.execute("SET LOCAL lock_timeout = '500ms'")
+    op.execute("SET LOCAL statement_timeout = '10s'")
     op.add_column(
         "chapter_runs", sa.Column("control_version", sa.BigInteger, nullable=True), schema="runtime"
     )
@@ -85,6 +87,8 @@ FOR EACH ROW EXECUTE FUNCTION runtime.advance_lifecycle_control_version();
 
 
 def downgrade():
+    op.execute("SET LOCAL lock_timeout = '500ms'")
+    op.execute("SET LOCAL statement_timeout = '10s'")
     op.execute(
         "DO $$ BEGIN IF EXISTS(SELECT 1 FROM runtime.run_state_channels) "
         "THEN RAISE EXCEPTION 'cannot downgrade active run-state delivery'; END IF; END $$"

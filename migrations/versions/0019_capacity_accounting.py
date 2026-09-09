@@ -12,6 +12,8 @@ depends_on = None
 
 
 def upgrade():
+    op.execute("SET LOCAL lock_timeout = '500ms'")
+    op.execute("SET LOCAL statement_timeout = '10s'")
     op.add_column(
         "lifecycle_commands", sa.Column("capacity_reservation_id", sa.Text), schema="runtime"
     )
@@ -39,6 +41,8 @@ def upgrade():
 
 
 def downgrade():
+    op.execute("SET LOCAL lock_timeout = '500ms'")
+    op.execute("SET LOCAL statement_timeout = '10s'")
     op.execute(
         "DO $$ BEGIN IF EXISTS(SELECT 1 FROM runtime.lifecycle_commands "
         "WHERE capacity_reservation_id IS NOT NULL) THEN RAISE EXCEPTION "

@@ -10,6 +10,8 @@ depends_on = None
 
 
 def upgrade():
+    op.execute("SET LOCAL lock_timeout = '500ms'")
+    op.execute("SET LOCAL statement_timeout = '10s'")
     op.create_table(
         "session_heads",
         sa.Column("user_id", sa.Text, primary_key=True),
@@ -29,6 +31,8 @@ def upgrade():
 
 
 def downgrade():
+    op.execute("SET LOCAL lock_timeout = '500ms'")
+    op.execute("SET LOCAL statement_timeout = '10s'")
     op.drop_index(
         "idx_chapter_runs_predecessor_metadata", table_name="chapter_runs", schema="runtime"
     )
