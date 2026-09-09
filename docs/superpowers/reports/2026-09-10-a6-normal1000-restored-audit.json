@@ -1,0 +1,55 @@
+{
+  "scope": "independent restored local PostgreSQL; services and consumers never started",
+  "tool_sha256": "c46f3e8f3e9ca11e54ee1dd996a69e19a505464e7a41230c518262ca145c7f03",
+  "source_archive_sha256": "e2b48e1007e636b44b6c06798567574c9b36c9fec102467026b7579f12fa4001",
+  "postgres_image": "postgres:17.6-alpine",
+  "source_manifest_sha256": "6a12e997e3887b8d694390b8af7695f94bd7bd748b028affa4b59b71e0c52acc",
+  "started_at": 1788973662.563352,
+  "passed": true,
+  "errors": [],
+  "audits": {
+    "canonical": {
+      "ok": true,
+      "error_count": 0,
+      "unverifiable_count": 0
+    },
+    "history": {
+      "ok": true,
+      "error_count": 0
+    },
+    "inventory": {
+      "ok": true
+    },
+    "delivery": {
+      "ok": true
+    },
+    "full_inventory": {
+      "ok": true
+    }
+  },
+  "delivery": {
+    "ok": true,
+    "receipts": 8470,
+    "tombstones": 8470,
+    "exact_id_digest_schema": true,
+    "matches_frozen_archive": true,
+    "unique": true,
+    "applied_and_acked": true,
+    "remaining": {
+      "events": 0,
+      "reservations": 0,
+      "producers": 0,
+      "credits": 0
+    }
+  },
+  "full_inventory": {
+    "ok": true,
+    "restored_runs": 1300,
+    "restored_calls": 1300,
+    "archived_runs": 1300,
+    "archived_calls": 1300,
+    "observed_calls": 1300
+  },
+  "owned_container_removed": true,
+  "finished_at": 1788973665.3472068
+}
