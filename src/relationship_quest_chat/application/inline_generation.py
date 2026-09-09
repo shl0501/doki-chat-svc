@@ -14,7 +14,7 @@ from uuid import uuid4
 
 from relationship_quest_chat.application.async_cleanup import wait_for_cleanup
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
-from relationship_quest_chat.application.errors import GenerationCapacityExceeded
+from relationship_quest_chat.application.errors import BoundedCallCapacityExceeded, GenerationCapacityExceeded
 from relationship_quest_chat.application.generation_execution_owner import GenerationExecutionOwner
 from relationship_quest_chat.application.generation_failure import (
     GenerationFailureAction,
@@ -136,7 +136,11 @@ class InlineGenerationService:
         process_owned: bool = False,
         observer_write_timeout_seconds: float = 5.0,
         execution_owner_max_executions: int = 8,
+        terminal_commit_wait_seconds: float = 5.0,
     ) -> None:
+        if not 0 < terminal_commit_wait_seconds < float("inf"):
+            raise ValueError("terminal commit wait must be positive and finite")
+        self._terminal_commit_wait = terminal_commit_wait_seconds
         self._repository = repository
         self._text = text
         self._capacity = capacity
@@ -595,7 +599,10 @@ class InlineGenerationSession:
         self._execution = None
         self._subscription = None
         self._resources_released = asyncio.Event()
-        self._cleanup_failure_code = "CLIENT_DISCONNECTED"
+        self._cleanup_failure_code = (
+            "GENERATION_EXECUTION_FAILED" if getattr(service, "_execution_owner", None) is not None
+            else "CLIENT_DISCONNECTED"
+        )
 
     def _emit(self, event: str, **fields) -> None:
         fields.setdefault("runId", self.job.run_id)
@@ -611,11 +618,12 @@ class InlineGenerationSession:
         if self._committed:
             return
         try:
-            await self._service._calls.run(
+            await self._retry_capacity(
                 self._service._repository.renew_generation_lease,
                 self.job.job_id,
                 claim_attempt=self.job.attempts,
                 lease_seconds=self._service._lease_seconds,
+                capacity_wait_seconds=min(1.0, self._service._lease_seconds / 3),
             )
         except Exception:
             if self.process_owned:
@@ -732,10 +740,37 @@ class InlineGenerationSession:
             sessions.discard(self)
             self._service._live_runs.discard(self.job.run_id)
 
+    async def _retry_capacity(self, operation, *args, capacity_wait_seconds, **kwargs):
+        # Only a pre-submission admission rejection is retryable here. A raised
+        # repository/write exception may have committed and must never be replayed.
+        deadline = asyncio.get_running_loop().time() + capacity_wait_seconds
+        delay = 0.01
+        while True:
+            try:
+                return await self._service._calls.run(operation, *args, **kwargs)
+            except BoundedCallCapacityExceeded:
+                remaining = deadline - asyncio.get_running_loop().time()
+                if not self.process_owned or remaining <= 0:
+                    raise
+                await asyncio.sleep(min(delay, remaining))
+                if asyncio.get_running_loop().time() >= deadline:
+                    raise
+                delay = min(0.05, delay * 2)
+
     async def _commit(self, operation, *args, **kwargs):
-        self._commit_task = asyncio.create_task(
-            self._service._calls.run(operation, *args, **kwargs)
-        )
+        async def persist():
+            try:
+                return await self._retry_capacity(
+                    operation, *args,
+                    capacity_wait_seconds=self._service._terminal_commit_wait, **kwargs,
+                )
+            except BoundedCallCapacityExceeded:
+                if self.process_owned:
+                    self._cleanup_failure_code = "GENERATION_STORAGE_CAPACITY_EXCEEDED"
+                raise
+        # Exactly one retained commit task per already-counted execution. Queue
+        # rejection adds no executor work, worker thread, or uncounted owner.
+        self._commit_task = asyncio.create_task(persist())
         return await asyncio.shield(self._commit_task)
 
     async def _events(self) -> AsyncIterator[InlineEvent]:
@@ -774,7 +809,7 @@ class InlineGenerationSession:
         provider_started = time.monotonic()
         self._pending = None
         try:
-            async with asyncio.timeout(self._service._provider_timeout):
+            async with asyncio.timeout(self._service._provider_timeout) as provider_deadline:
                 while True:
                     if self._pending is None:
                         self._pending = asyncio.create_task(self._next_provider(iterator))
@@ -888,6 +923,8 @@ class InlineGenerationSession:
                             segments=item.segments,
                         )
                     await self._close_provider()
+                    if self.process_owned:
+                        provider_deadline.reschedule(None)
                     commit_started = time.monotonic()
                     committed = await self._commit(operation, self.job.job_id, **commit_kwargs)
                     self._emit(
@@ -927,6 +964,12 @@ class InlineGenerationSession:
                 attempt=self.job.attempts,
             )
             raise
+        except BoundedCallCapacityExceeded:
+            if not self.process_owned:
+                raise
+            self._cleanup_failure_code = "GENERATION_STORAGE_CAPACITY_EXCEEDED"
+            event = await self._fail(self._cleanup_failure_code, retryable=True)
+            yield InlineEvent(event.event_type, durable=event)
         except (AuthorClientError, TimeoutError, ValueError) as exc:
             fields: dict[str, object] = {
                 "role": "generation",
@@ -972,7 +1015,7 @@ class InlineGenerationSession:
         started = time.monotonic()
         self._pending = None
         try:
-            async with asyncio.timeout(self._service._provider_timeout):
+            async with asyncio.timeout(self._service._provider_timeout) as provider_deadline:
                 while True:
                     if self._pending is None:
                         self._pending = asyncio.create_task(self._next_provider(iterator))
@@ -1047,7 +1090,7 @@ class InlineGenerationSession:
                         or source is OpeningSource.FALLBACK
                     ):
                         yield self._opening_draft_reset(draft_id)
-                    committed = await self._commit_opening(item, source)
+                    committed = await self._commit_opening(item, source, provider_deadline=provider_deadline)
                     self._committed = True
                     try:
                         self._service.dispatch_voice(
@@ -1089,6 +1132,11 @@ class InlineGenerationSession:
                 self._committed = event.event_type == "output_ready"
                 yield InlineEvent(event.event_type, durable=event)
         except Exception as exc:
+            if isinstance(exc, BoundedCallCapacityExceeded) and self.process_owned:
+                self._cleanup_failure_code = "GENERATION_STORAGE_CAPACITY_EXCEEDED"
+                event = await self._fail(self._cleanup_failure_code, retryable=True)
+                yield InlineEvent(event.event_type, durable=event)
+                return
             failure = classify_generation_failure(exc, stage=GenerationStage.OPENING)
             self._emit_opening_failure(exc, failure.failure_kind, started)
             if failure.action is GenerationFailureAction.FALLBACK:
@@ -1174,8 +1222,10 @@ class InlineGenerationSession:
             state_version=persisted.state_version,
         )
 
-    async def _commit_opening(self, item: GeneratedTurnText, source: OpeningSource):
+    async def _commit_opening(self, item: GeneratedTurnText, source: OpeningSource, *, provider_deadline=None):
         await self._close_provider()
+        if self.process_owned and provider_deadline is not None:
+            provider_deadline.reschedule(None)
         after = self._service._runtime.pin_opening(item.snapshot, item.dialogue)
         return await self._commit(
             self._service._repository.commit_opening_text,

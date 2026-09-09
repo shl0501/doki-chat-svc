@@ -12,6 +12,7 @@ from relationship_quest_chat.ports.chapter_run_repository import (
 
 __all__ = [
     "ApplicationError",
+    "BoundedCallCapacityExceeded",
     "AssessmentBarrierTimeout",
     "AssessmentBacklog",
     "BadRequest",
@@ -178,3 +179,9 @@ class AssessmentBarrierTimeout(RuntimeError):
             f"assessment barrier timed out for {run_id} after {waited_seconds:.1f}s "
             f"(assessed through {assessed_through_turn}, cutoff {cutoff_turn})"
         )
+
+
+class BoundedCallCapacityExceeded(RuntimeError):
+    """Admission rejected before a synchronous operation was submitted."""
+
+    retry_after_seconds = 1

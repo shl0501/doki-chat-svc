@@ -8,6 +8,8 @@ from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from typing import Any, TypeVar
 
+from relationship_quest_chat.application.errors import BoundedCallCapacityExceeded
+
 T = TypeVar("T")
 
 
@@ -121,12 +123,6 @@ class BoundedCallRunner:
         while self._waiting:
             await asyncio.sleep(0)
         self._executor.shutdown(wait=True, cancel_futures=False)
-
-
-class BoundedCallCapacityExceeded(RuntimeError):
-    """A finite bounded-call wait queue cannot admit another observer."""
-
-    retry_after_seconds = 1
 
 
 __all__ = ["BoundedCallCapacityExceeded", "BoundedCallRunner"]
