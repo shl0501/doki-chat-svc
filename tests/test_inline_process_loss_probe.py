@@ -58,3 +58,7 @@ def test_process_loss_requires_sigkill_and_durable_attempt_sequence():
     assert not evaluate(evidence)["one_canonical_dialogue"]
     evidence["active_after_stale"]["credit"] = "RELEASED"
     assert not evaluate(evidence)["stale_attempt_fenced"]
+    evidence["final"]["terminals"] = [("output_ready", 2)]
+    assert not evaluate(evidence)["exact_terminal_attempts"]
+    evidence["final"]["terminals"] = [("failed", 1), ("output_ready", 1)]
+    assert not evaluate(evidence)["exact_terminal_attempts"]
