@@ -10,4 +10,6 @@ Only after the owned container is observed stopped is the target ACK barrier rel
 
 This is a shared disposable PostgreSQL outage before source ACK. It does **not** demonstrate recovery from an unknown ACK commit followed by response loss. That remains a separate V2 gap. First-failure artifacts remain private and intact. The source transport's fixed error classification is an explicit harness dependency: a changed classification causes failure, not inferred proof.
 
-Offline validation: 50 focused tests, including wrong ownership, wrong boundary/identity, missing actual HTTP failure, effect multiplicity, and barrier release/transport failure. No live correctness qualification is claimed.
+Cancellation retains and shields the stop task, joins its bounded subprocess work before restart, and shields the ordered cleanup from repeated cancellation. No stop/start overlap is permitted. The original cancellation still propagates after cleanup. Each inspect/stop CLI call is bounded by ten seconds and the remaining shared scenario deadline (the stop path has two inspections and one stop, at most thirty seconds without an earlier deadline).
+
+Offline validation: 52 focused tests, including wrong ownership, wrong boundary/identity, missing actual HTTP failure, effect multiplicity, and barrier release/transport failure. No live correctness qualification is claimed.

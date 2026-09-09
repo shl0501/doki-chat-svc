@@ -7,6 +7,7 @@ import json
 import re
 import subprocess
 import time
+from contextlib import asynccontextmanager
 
 from scripts.capacity.after_apply_fault import BOUNDARY, snapshot, validate_boundary
 from scripts.capacity.runtime import private_json, remaining_seconds
@@ -42,6 +43,8 @@ def validate_outage_recovery(before, after, failure):
         and failure.get("failure") == "RunEventTransportError"
         and failure.get("db_stopped") is True
         and failure.get("http_response_rejected") is True
+        and after.get("event_id") == before["event_id"]
+        and after.get("digest") == before["digest"]
         and after.get("state") == "applied"
         and after.get("ack_pending") is False
         and after.get("receipt_digest") == before["digest"]
@@ -100,6 +103,35 @@ class OwnedDatabase:
         raise TimeoutError("owned database restart readiness deadline")
 
 
+@asynccontextmanager
+async def stopped_database(database):
+    # Shielding retains the one stop thread across caller cancellation. Its
+    # subprocesses each have a finite timeout and share the scenario deadline.
+    stop_task = asyncio.create_task(asyncio.to_thread(database.stop))
+    try:
+        await asyncio.shield(stop_task)
+        yield
+    finally:
+
+        async def restore():
+            try:
+                await stop_task
+            except Exception:
+                pass  # A failed/uncertain stop still requires restart attempt.
+            await asyncio.to_thread(database.start)
+
+        cleanup = asyncio.create_task(restore())
+        cancelled = False
+        while not cleanup.done():
+            try:
+                await asyncio.shield(cleanup)
+            except asyncio.CancelledError:
+                cancelled = True
+        cleanup.result()
+        if cancelled:
+            raise asyncio.CancelledError
+
+
 async def outage(owner, config, output, original):
     from scripts.capacity.audit import AuditError
 
@@ -117,8 +149,7 @@ async def outage(owner, config, output, original):
     failure_path = output / "control-ack-failure.json"
     # Even an uncertain stop CLI response must attempt bounded restart of the
     # verified same ID before runtime's existing owned archive/removal cleanup.
-    try:
-        await asyncio.to_thread(database.stop)
+    async with stopped_database(database):
         private_json(output / "control-db-stopped.json", dict(container_id=database.identity))
         private_json(output / "control-barrier.release", dict(event_id=marker["event_id"]))
         failure_deadline = min(owner.deadline - 30, time.monotonic() + 15)
@@ -129,8 +160,6 @@ async def outage(owner, config, output, original):
         failure = json.loads(failure_path.read_text())
         if failure.get("pid") != owner.processes["api-control"].pid:
             raise ValueError("ACK failure did not originate in owned control process")
-    finally:
-        await asyncio.to_thread(database.start)
     while time.monotonic() < owner.deadline:
         try:
             after = await asyncio.to_thread(snapshot, output / "runtime.json", original, marker)

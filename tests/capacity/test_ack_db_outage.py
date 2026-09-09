@@ -65,7 +65,61 @@ def test_recovery_requires_actual_exact_target_transport_failure_and_same_effect
             validate_outage_recovery(before, after, altered)
     with pytest.raises(ValueError):
         validate_outage_recovery(before | {"boundary": "before_commit"}, after, failure)
+    for key in ("event_id", "digest"):
+        with pytest.raises(ValueError):
+            validate_outage_recovery(before, after | {key: "wrong"}, failure)
     changed = deepcopy(after)
     changed["effects"]["history"].append(3)
     with pytest.raises(ValueError):
         validate_outage_recovery(before, changed, failure)
+
+
+@pytest.mark.parametrize("cancel_twice", [False, True])
+def test_cancelled_stop_is_joined_before_restart(monkeypatch, cancel_twice):
+    import asyncio
+
+    from scripts.capacity import ack_db_outage as module
+
+    async def exercise():
+        context = module.stopped_database
+        entered, release = asyncio.Event(), asyncio.Event()
+        order = []
+
+        class Database:
+            def stop(self):
+                pass
+
+            def start(self):
+                pass
+
+        async def fake_thread(fn):
+            if fn.__name__ == "stop":
+                order.append("stop_started")
+                entered.set()
+                await release.wait()
+                order.append("stop_finished")
+            else:
+                order.append("restart")
+
+        monkeypatch.setattr(module.asyncio, "to_thread", fake_thread)
+
+        async def operation():
+            async with context(Database()):
+                raise AssertionError("cancelled stop must not enter fault body")
+
+        task = asyncio.create_task(operation())
+        await asyncio.wait_for(entered.wait(), timeout=1)
+        task.cancel()
+        await asyncio.sleep(0)
+        assert order == ["stop_started"]
+        assert not task.done()
+        if cancel_twice:
+            task.cancel()
+            await asyncio.sleep(0)
+            assert order == ["stop_started"]
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert order == ["stop_started", "stop_finished", "restart"]
+
+    asyncio.run(exercise())
