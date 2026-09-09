@@ -1,0 +1,36 @@
+{
+  "version": 2,
+  "review_commit": "c73b15e7",
+  "source_report": "/private/tmp/rqc-fleet-high100-20260910/results/high-100/report.json",
+  "source_report_sha256": "bb6393ddffb35ff335be678612edc809aa7e509fa62a21f28626d4c47f838425",
+  "source_telemetry_sha256": {
+    "chat-0": "aeec1b05a636c523ce019ceb975709ee57207f08e3a61feec469f8d15a8773cd",
+    "chat-1": "b2134bcc173162ce9f9cd5b664c607e89906c68a0f94e0e5cd7599c95b9e7f57",
+    "api-http-0": "97736981afdfa6a248ae05d15f2165c0c279c0f7a4bb7619b54372ae1ef4ff54",
+    "api-http-1": "386a2ee991d31bb3ad64c04a6fd8355aa1cfec6c6c631c91853d5fe0a163203c",
+    "api-control": "37ff883c81f32cd80c8910eb01161956f59221e7b883ef95c51bea4aa8c248c0",
+    "worker0": "0de182ec465a2de88b4da2e1536f1473a4247cee6adbc31fc6da0edd9880f153",
+    "worker1": "8a7855d460b08be5d155e211b3e70e162ebf15a9ccd0fe6000d7547353d415f2",
+    "worker2": "078b40c84402dac9127399f1c42a8561d5fa91e50c9fe371d9d6e03909677849"
+  },
+  "previous_adjudication_sha256": "dce959a38a2990995ec30cf9d26a8f26130de7e6283f92703411091dacf01ad7",
+  "previous_assessment_observed_jobs": 4,
+  "raw_passed": false,
+  "corrected_operational_gate_passed": true,
+  "corrected_errors": [],
+  "assessment_expected_jobs": 800,
+  "assessment_observed_jobs": 800,
+  "assessment_missing_jobs": [],
+  "excluded_preflight_records": {
+    "chat-0": 0,
+    "chat-1": 0,
+    "api-http-0": 0,
+    "api-http-1": 0,
+    "api-control": 0,
+    "worker0": 2,
+    "worker1": 2,
+    "worker2": 2
+  },
+  "relay_byte_specific_proof": false,
+  "scope": "Offline operational gate adjudication only. Original raw FAIL and prior v1 adjudication unchanged; exact same report and telemetry hashes verified. Exact owned PID/instance prefixes through captured written counts; no post-report events."
+}

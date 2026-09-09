@@ -17,6 +17,9 @@ def test_control_wrapper_does_not_install_public_fixture_routes(monkeypatch, rol
     main.create_app = lambda: app
     monkeypatch.setitem(sys.modules, 'app.main', main)
     monkeypatch.setattr(api_server, 'prepare_environment', lambda: None)
+    monkeypatch.setattr(api_server, 'runtime', lambda: {})
+    barrier = Mock()
+    monkeypatch.setattr(api_server, 'install_control_claim_barrier', barrier)
     monkeypatch.setattr(telemetry, 'install_api_instrumentation', lambda: None)
     monkeypatch.setenv('API_PROCESS_ROLE', role)
     routes, clips = Mock(return_value=app), Mock()
@@ -24,3 +27,4 @@ def test_control_wrapper_does_not_install_public_fixture_routes(monkeypatch, rol
     monkeypatch.setattr(api_server, 'install_delayed_clip_client', clips)
     assert api_server.create_capacity_app() is app
     assert routes.call_count == clips.call_count == int(role != 'control')
+    assert barrier.call_count == int(role == 'control')
