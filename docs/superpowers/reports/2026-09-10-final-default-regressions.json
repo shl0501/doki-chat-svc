@@ -1,0 +1,47 @@
+{
+  "runs": [
+    {
+      "repository": "Chat",
+      "source": "7339d998",
+      "scope": "Full non-PostgreSQL suite",
+      "passed": 3379,
+      "deselected": 545,
+      "duration_seconds": 144.08,
+      "log": "/private/tmp/rqc-final-full-nonpg-20260910.log",
+      "log_sha256": "5b905fd4b369a234a489915b50def5833870d9b8a4788fd8e626482fde2f683c"
+    },
+    {
+      "repository": "API",
+      "source": "b08cd18",
+      "scope": "Original full default suite; failure preserved",
+      "passed": 1309,
+      "failed": 1,
+      "skipped": 87,
+      "duration_seconds": 136.9,
+      "log": "/private/tmp/api-final-full-20260910.log",
+      "log_sha256": "224db328fa3fd449059d02ae9779cae73c2903f78a7c53e5f75f2f813d7d849f"
+    },
+    {
+      "repository": "API",
+      "source": "67dc197",
+      "scope": "Corrected full default suite; test-only fake iterator closure",
+      "passed": 1311,
+      "failed": 0,
+      "skipped": 87,
+      "duration_seconds": 137.08,
+      "log": "/private/tmp/api-final-full-corrected-20260910.log",
+      "log_sha256": "28b73f9d69ff2ff557f38b7f8fae707f555bdd5704c4fe42528868022f66fb77"
+    }
+  ],
+  "subsequent_diagnostics": {
+    "api_source": "a2e21630e857c0bc808283dc68a556f23c498edc",
+    "focused_passed": 56,
+    "full_suite_repeated": false,
+    "scope": "Bounded receipt diagnostics; scheduling and database operations unchanged; independent corrected review passed"
+  },
+  "limitations": [
+    "PostgreSQL opt-in suites are not covered by these runs.",
+    "Unit/default-suite success does not qualify logical1000 load, real voice, provider quotas or rollout.",
+    "Original failing API log retained; no assertion was weakened."
+  ]
+}
