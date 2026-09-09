@@ -9,6 +9,7 @@ import signal
 import socket
 import subprocess
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 from scripts.capacity.profiles import validate_profile
@@ -223,6 +224,37 @@ def driver_timeout_seconds(profile):
     return profile["duration"] + overhead
 
 
+@dataclass(frozen=True)
+class ProcessDescriptor:
+    label: str
+    module: str
+    source: Path
+    runtime_path: Path
+    port: int | None
+    generation: int
+
+    def __post_init__(self):
+        allowed = {
+            "fake": "fake_provider",
+            "chat": "chat_server",
+            "api": "api_server",
+            "api-control": "api_server",
+            **{f"api-http-{n}": "api_server" for n in range(4)},
+        }
+        if (
+            self.label.startswith("worker")
+            and self.label[6:].isascii()
+            and self.label[6:].isdigit()
+        ):
+            allowed[self.label] = "chat_worker"
+        if allowed.get(self.label) != self.module:
+            raise ValueError("unknown process label/module combination")
+        if type(self.generation) is not int or self.generation < 1:
+            raise ValueError("positive process generation required")
+        if self.port is not None and (type(self.port) is not int or not 1 <= self.port <= 65535):
+            raise ValueError("invalid owned listener port")
+
+
 def process_launch(role, *, chat, api):
     """Resolve only known owned process labels; unknown roles never become workers."""
     fixed = {"fake": "fake_provider", "chat": "chat_server", "api": "api_server"}
@@ -233,7 +265,7 @@ def process_launch(role, *, chat, api):
     raise ValueError(f"unknown process role: {role}")
 
 
-def execute(profile, *, api_source, output):
+def execute(profile, *, api_source, output, case_runner=None):
     # A generated opening may be sized offline, but the published live fixture
     # only has pinned openings. Reject before creating files/processes/container.
     if profile.get("opening_source", "pinned") != "pinned":
@@ -284,6 +316,17 @@ def execute(profile, *, api_source, output):
         "API_ENV": api_capacity_environment(profile),
         "PROFILE": profile,
     }
+    api_configs = None
+    if profile.get("api_http_replicas") is not None:
+        from scripts.capacity.replica_fixture import api_allocations
+
+        api_configs, fleet = api_allocations(profile["api_http_replicas"])
+        config["API_URLS"] = [config["API_URL"]] + [
+            f"http://127.0.0.1:{free_port()}" for _ in range(len(api_configs) - 2)
+        ]
+        config["CONTROL_URL"] = f"http://127.0.0.1:{free_port()}"
+        config["API_FLEET_MANIFEST"] = fleet
+        (output / "fleet-manifest.json").write_text(json.dumps(fleet, indent=2))
     private_json(output / "runtime.json", config)
     manifest = {
         "profile": profile,
@@ -293,6 +336,15 @@ def execute(profile, *, api_source, output):
         "processes": ["fake", "chat", "api"] + [f"worker{i}" for i in range(profile["workers"])],
         "scope": "synthetic loopback HTTP/PG; no vendor, audio, iOS, or remote qualification",
     }
+    if api_configs is not None:
+        manifest["processes"] = (
+            ["fake", "chat"]
+            + [f"api-http-{n}" for n in range(len(api_configs) - 1)]
+            + ["api-control"]
+            + [f"worker{i}" for i in range(profile["workers"])]
+        )
+        manifest["api_topology"] = config["API_FLEET_MANIFEST"]
+        manifest["validation"]["legacy_single_api_pool_estimate"] = True
     (output / "manifest.json").write_text(json.dumps(manifest, indent=2))
     processes, inventory = {}, {}
     created_container = False
@@ -425,96 +477,164 @@ def execute(profile, *, api_source, output):
         from scripts.capacity.db_timing import install as install_row_clocks
 
         install_row_clocks(config)
+        descriptors = {}
         for role in manifest["processes"]:
-            module, source = process_launch(role, chat=chat, api=api)
             runtime_path = output / "runtime.json"
+            child_config = config
+            if role.startswith("api-http-") or role == "api-control":
+                index = (
+                    int(role.rsplit("-", 1)[1]) if role != "api-control" else len(api_configs) - 1
+                )
+                url = config["API_URLS"][index] if role != "api-control" else config["CONTROL_URL"]
+                child_config = {
+                    **config,
+                    "API_URL": url,
+                    "API_ENV": {**config["API_ENV"], **api_configs[index]},
+                }
+                runtime_path = output / f"{role}-runtime.json"
+                private_json(runtime_path, child_config)
+                module, source = "api_server", api
+            else:
+                module, source = process_launch(role, chat=chat, api=api)
             if role.startswith("worker"):
                 runtime_path = output / f"{role}-runtime.json"
                 private_json(
                     runtime_path, {**config, "CHAT_ENV": capacity_environment(profile, worker=True)}
                 )
-            command = [str(source / ".venv/bin/python"), "-m", f"scripts.capacity.{module}"]
-            if role != "api":
-                command += ["--runtime", str(runtime_path)]
-            if role.startswith("worker") or role == "chat":
-                run_command(command + ["--check"], chat, env, output / f"{role}-preflight.log")
-            with (output / f"{role}.log").open("w") as handle:
+            from urllib.parse import urlparse
+
+            port = (
+                None
+                if role.startswith("worker")
+                else urlparse(
+                    child_config[
+                        "FAKE_URL"
+                        if role == "fake"
+                        else "CHAT_URL"
+                        if role == "chat"
+                        else "API_URL"
+                    ]
+                ).port
+            )
+            descriptors[role] = ProcessDescriptor(role, module, source, runtime_path, port, 1)
+
+        def launch(descriptor):
+            role = descriptor.label
+            artifact = role if api_configs is None else f"{role}-{descriptor.generation}"
+            command = [
+                str(descriptor.source / ".venv/bin/python"),
+                "-m",
+                f"scripts.capacity.{descriptor.module}",
+            ]
+            child_env = {
+                **env,
+                "CAPACITY_RUNTIME_JSON": str(descriptor.runtime_path),
+                "CAPACITY_TELEMETRY_PATH": str(output / f"{artifact}.telemetry.jsonl"),
+            }
+            if descriptor.module != "api_server":
+                command += ["--runtime", str(descriptor.runtime_path)]
+            if descriptor.module in {"chat_worker", "chat_server"} or (
+                descriptor.module == "api_server" and api_configs is not None
+            ):
+                run_command(
+                    command + ["--check"],
+                    chat,
+                    child_env,
+                    output / f"{artifact}-preflight.log",
+                )
+            with (output / f"{artifact}.log").open("w") as handle:
                 process = subprocess.Popen(
                     command,
                     cwd=chat,
-                    env={
-                        **env,
-                        "CAPACITY_TELEMETRY_PATH": str(output / f"{role}.telemetry.jsonl"),
-                    },
+                    env=child_env,
                     stdout=handle,
                     stderr=subprocess.STDOUT,
                     start_new_session=True,
                 )
             processes[role] = process
-            inventory[role] = {
-                "pid": process.pid,
-                "script": f"scripts.capacity.{module}",
-                "started": time.time(),
-            }
+            inventory[role] = dict(
+                pid=process.pid,
+                script=f"scripts.capacity.{descriptor.module}",
+                started=time.time(),
+                generation=descriptor.generation,
+                port=descriptor.port,
+            )
             (output / "processes.json").write_text(json.dumps(inventory, indent=2))
-            if role == "fake":
-                wait_ready(config["FAKE_URL"] + "/live", processes)
-            elif role == "chat":
-                wait_ready(config["CHAT_URL"] + "/ready", processes, token=token)
-            elif role == "api":
-                wait_ready(config["API_URL"] + "/health", processes)
-        command = [
-            str(chat / ".venv/bin/python"),
-            "-m",
-            "scripts.capacity.driver",
-            "--name",
-            profile["name"],
-            "--users",
-            str(profile["users"]),
-            "--active-users",
-            str(profile["active_users"]),
-            "--duration",
-            str(profile["duration"]),
-            "--rate",
-            str(profile["rate"]),
-            "--turns-per-call",
-            str(profile["turns_per_call"]),
-        ]
-        if profile.get("scenario") == "free-chat":
+            if descriptor.port is not None:
+                endpoint = "/live" if role == "fake" else "/ready" if role == "chat" else "/health"
+                wait_ready(
+                    f"http://127.0.0.1:{descriptor.port}" + endpoint,
+                    processes,
+                    token=token if role == "chat" else None,
+                )
+            return process
+
+        for descriptor in descriptors.values():
+            launch(descriptor)
+        if case_runner is not None:
+            outcome = case_runner(
+                config=config,
+                output=output,
+                processes=processes,
+                inventory=inventory,
+                descriptors=descriptors,
+                launch=launch,
+            )
+        else:
             command = [
                 str(chat / ".venv/bin/python"),
                 "-m",
-                "scripts.capacity.free_chat",
-                "--execute-exclusive",
-                "--runtime",
-                str(output / "runtime.json"),
-                "--seed",
-                str(output / "seed.json"),
+                "scripts.capacity.driver",
                 "--name",
                 profile["name"],
-                "--turns",
-                str(profile["turns"]),
+                "--users",
+                str(profile["users"]),
+                "--active-users",
+                str(profile["active_users"]),
+                "--duration",
+                str(profile["duration"]),
+                "--rate",
+                str(profile["rate"]),
+                "--turns-per-call",
+                str(profile["turns_per_call"]),
             ]
-            if "user_input_bytes" in profile:
-                command += ["--user-input-bytes", str(profile["user_input_bytes"])]
-        elif profile.get("scenario") in {"faults", "reconciliation-backlog"}:
-            command = [
-                str(chat / ".venv/bin/python"),
-                "-m",
-                (
-                    "scripts.capacity.reconciliation_fault"
-                    if profile["scenario"] == "reconciliation-backlog"
-                    else "scripts.capacity.faults"
-                ),
-                "--runtime",
-                str(output / "runtime.json"),
-                "--seed",
-                str(output / "seed.json"),
-                "--name",
-                profile["name"],
-            ]
-        result = subprocess.run(command, cwd=chat, env=env, timeout=driver_timeout_seconds(profile))
-        outcome = result.returncode
+            if profile.get("scenario") == "free-chat":
+                command = [
+                    str(chat / ".venv/bin/python"),
+                    "-m",
+                    "scripts.capacity.free_chat",
+                    "--execute-exclusive",
+                    "--runtime",
+                    str(output / "runtime.json"),
+                    "--seed",
+                    str(output / "seed.json"),
+                    "--name",
+                    profile["name"],
+                    "--turns",
+                    str(profile["turns"]),
+                ]
+                if "user_input_bytes" in profile:
+                    command += ["--user-input-bytes", str(profile["user_input_bytes"])]
+            elif profile.get("scenario") in {"faults", "reconciliation-backlog"}:
+                command = [
+                    str(chat / ".venv/bin/python"),
+                    "-m",
+                    (
+                        "scripts.capacity.reconciliation_fault"
+                        if profile["scenario"] == "reconciliation-backlog"
+                        else "scripts.capacity.faults"
+                    ),
+                    "--runtime",
+                    str(output / "runtime.json"),
+                    "--seed",
+                    str(output / "seed.json"),
+                    "--name",
+                    profile["name"],
+                ]
+            result = subprocess.run(
+                command, cwd=chat, env=env, timeout=driver_timeout_seconds(profile)
+            )
+            outcome = result.returncode
     except Exception as exc:
         # Driver/database exceptions may include credentials; only log types.
         (output / "launcher-failure.json").write_text(json.dumps({"type": type(exc).__name__}))

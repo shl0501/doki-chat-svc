@@ -143,6 +143,15 @@ def prepare_environment() -> None:
 
     overrides = data.get("API_ENV", {})
     allowed = {
+        "CHAT_REST_HTTP_MAX_CONNECTIONS",
+        "CHAT_REST_SHORT_CONCURRENCY",
+        "CHAT_HISTORY_LOOKUP_CONCURRENCY",
+        "CALL_FINALIZATION_MAX_OBSERVERS",
+        "CHAT_STREAM_MAX_CONCURRENT_STREAMS",
+        "CHAT_STREAM_MAX_BINDING_WAITERS",
+        "CHAT_STREAM_HTTP_MAX_CONNECTIONS",
+        "CHAT_STREAM_HTTP_MAX_KEEPALIVE_CONNECTIONS",
+        "CHAT_STREAM_RELAY_PROCESS_MAX_BYTES",
         "API_PROCESS_ROLE",
         "API_FLEET_BUDGET_MANIFEST",
         "API_FLEET_PROCESS_GROUP",
@@ -557,6 +566,32 @@ def create_bootstrap_app() -> FastAPI:
     return add_capacity_routes(FastAPI(title="capacity-api-bootstrap"), allow_testclient=True)
 
 
+def task_inventory(tasks):
+    known = {
+        "generation_finalizers": "FinalizationWorker._consume",
+        "completion_consumers": "consume_completions",
+        "receipt_consumers": "consume_events",
+        "recovery_consumers": "consume_recovery",
+        "observation_loops": "FinalizationWorker._observe_changes",
+    }
+    names = [getattr(task.get_coro(), "__qualname__", "") for task in tasks]
+    return {label: names.count(name) for label, name in known.items()}
+
+
+def instrument_capacity_tasks(app):
+    for route in app.routes:
+        if getattr(route, "path", None) == "/internal/capacity":
+            original = route.dependant.call
+
+            async def observed(*args, _original=original, **kwargs):
+                result = await _original(*args, **kwargs)
+                return result | {"harness_control_tasks": task_inventory(asyncio.all_tasks())}
+
+            route.dependant.call = observed
+            return
+    raise RuntimeError("capacity route unavailable for role fixture")
+
+
 def create_capacity_app() -> FastAPI:
     prepare_environment()
     from scripts.capacity.telemetry import install_api_instrumentation
@@ -565,6 +600,8 @@ def create_capacity_app() -> FastAPI:
     from app.main import create_app as create_real_app
 
     app = create_real_app()
+    if runtime().get("API_FLEET_MANIFEST") is not None:
+        instrument_capacity_tasks(app)
     if os.getenv("API_PROCESS_ROLE", "combined") == "control":
         return app
     install_delayed_clip_client()
@@ -585,6 +622,13 @@ app = LazyCapacityApp()
 
 
 if __name__ == "__main__":
+    if "--check" in sys.argv:
+        prepare_environment()
+        from app.config import get_settings
+        from app.services.common.fleet_startup import validate_startup_fleet
+
+        validate_startup_fleet(get_settings())
+        raise SystemExit(0)
     import uvicorn
 
     from scripts.capacity.loop_lag import RecordLoopLag
