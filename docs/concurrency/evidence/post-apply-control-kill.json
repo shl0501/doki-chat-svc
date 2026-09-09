@@ -1,0 +1,84 @@
+{
+  "outcome": "PASS",
+  "source_chat": {
+    "commit": "1bcd6ea5a5071535e5d68872c3f7a3f494ebd647",
+    "status": ""
+  },
+  "source_api": {
+    "commit": "e1c483b4441b40ffc0d536e9fa3edea8cdba1ac2",
+    "status": ""
+  },
+  "raw_directory": "/private/tmp/rqc-control-after-apply-live-20260910",
+  "raw_sha256": {
+    "manifest.json": "902445ba409672217825108d9404ea725e86892877824d9097332d65371627c6",
+    "replica-report.json": "18ba853ae1fdd5431ff175ac0e328a77d1c0e915e356c2e768aae44003450d69",
+    "control-barrier.reached.json": "873741a8b442c5ea5611deb52a2a3c8dbada60600eb9453da1ace42e6f8e6204",
+    "control-after-apply-before.json": "866b91c0a3c6c1aaf61979f1f1229cd178a0abcb2b2fbf14295fdb52e9855647",
+    "control-duplicate.json": "c337487e130860ee737135b4491cefe8252258b1ef2c20304f7008558f1c4f41",
+    "control-after-apply-proof.json": "1657f88544bec218d5ccc395aeb1ca77db9664d29aa486ea1d4161038cac08ea",
+    "immutable-replay-proof.json": "8880bae6865dd7b880a1a808b5f7e184f6f62e42ab4ea4c282c753344d8b9d09",
+    "cleanup.json": "8656159d7e00e12e496699fde6d85660a3a29925d6696fa5f44c44ebea5b2745",
+    "database-archive.sql": "57c958cb1f8e04abc4aa3b9237b32cc428c450ee2b6a4c6ffe7f965135e08b2b"
+  },
+  "boundary": "api_applied_commit_before_source_ack",
+  "http_replicas": 2,
+  "calls": 8,
+  "case_deadline_seconds": 240,
+  "before": {
+    "state": "applied",
+    "ack_pending": true,
+    "control_applied": true,
+    "exact_live_source_claim": true,
+    "exact_identity": true,
+    "canonical_count": 1,
+    "history_count": 2
+  },
+  "kill": {
+    "signal": "SIGKILL",
+    "exit_code": -9,
+    "owned_generation": 1
+  },
+  "recovery": {
+    "owned_generation": 2,
+    "duplicate_exact_event_digest": true,
+    "domain_effects_unchanged": true,
+    "exact_ack": true,
+    "lease_expired_naturally": true,
+    "kill_to_replacement_ready_seconds": 121.28452587127686,
+    "expiry_to_replacement_ready_seconds": 1.354504108428955
+  },
+  "audits": {
+    "canonical": {
+      "ok": true,
+      "complete": true,
+      "summary": {
+        "end_expected_entries": 16,
+        "expected_unique": 16,
+        "expected_accepted": 16,
+        "unlisted_message_jobs_in_scoped_runs": 0
+      }
+    },
+    "history": {
+      "ok": true,
+      "complete": true,
+      "summary": {
+        "pages": 8,
+        "final_pages": 8,
+        "items": 56
+      }
+    },
+    "inventory": {
+      "ok": true,
+      "complete": true,
+      "summary": null
+    }
+  },
+  "cleanup": {
+    "owned_container_removed": true,
+    "archive_exit_code": 0,
+    "processes_exited": true,
+    "errors": []
+  },
+  "capacity_qualified": false,
+  "scope": "One target among eight initialized calls; no N-1 capacity or all-live-gauges-zero claim. Final snapshots include periodic control work; cleanup confirms processes exited."
+}
