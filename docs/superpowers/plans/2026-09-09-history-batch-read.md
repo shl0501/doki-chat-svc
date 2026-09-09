@@ -10,9 +10,15 @@
 
 **Spec:** [통화·이력 개선 설계](../specs/2026-09-09-call-lifecycle-history-capacity-design.md)의 B 영역을 구현합니다.
 
-상태: 계획만 작성했습니다. 아래 구현·검증 작업은 시작하지 않았습니다.
+상태: **현재 구현 상태를 반영해 보존하는 계획입니다.** Task 1–4의 제품 구현과 회귀 검증은 완료되었습니다. 아래 체크리스트는 원래 TDD·검토 순서를 남기기 위한 기록이므로, 오래된 pseudocode나 당시 확인 명령을 소급해 완료 표시하지 않습니다. 현재 통합 기준은 [durable call lifecycle 계획](2026-09-09-durable-call-lifecycle.md)의 Task 3 및 Task 5, 그리고 [durable lifecycle 결과 문서](../../durable-lifecycle-results-20260909.md)에 둡니다.
 
-[개선 우선순위](../../call-history-improvement-priorities-20260909.md)에 따라 계측과 함께 먼저 수행할 구현입니다. lifecycle claim·HTTP scheduler 재작성은 이 계획의 선행 조건이 아닙니다. 기존 공개 통화 계약을 유지하므로 종료·정산 분리에 관한 iOS 제품 결정도 이력 개선을 막지 않습니다.
+[개선 우선순위](../../call-history-improvement-priorities-20260909.md)에 따라 계측과 함께 먼저 수행한 구현입니다. lifecycle claim·HTTP scheduler 재작성은 이 계획의 선행 조건이 아니며, durable finite execution과 같은 예산의 병렬 receiver 경로를 선택했습니다. 기존 공개 통화 계약을 유지하므로 종료·정산 분리에 관한 iOS 제품 결정도 이력 개선을 막지 않습니다.
+
+현재 상태 매핑:
+
+- Task 1–4: Chat 정본 batch 읽기, PostgreSQL 제한 조회, bounded HTTP endpoint, API page hydration 연결과 관련 회귀 검증이 구현되었습니다.
+- Task 5: capacity harness 계측, 운영 evidence reducer, 보충 archive 감사 준비와 실행이 완료되었습니다. 원격 호환성 조사와 legacy 48KiB 확인은 아직 남아 있습니다. 최종 후보는 Chat `675e56d`와 API `4873632` 기준으로 Chat 일반 회귀 2858, Chat PG 459(b9), API 1047, capacity/tooling 383을 통과했습니다. FREE 12/100, backlog, faults 100, overload 100도 PASS했고, 특히 `high100-02`는 800/800 성공, 0 실패, server added p95 196.216ms, end p95 2120.986ms였습니다. 최종 4개 archive의 1501개 lifecycle command 감사도 PASS했습니다. 다만 `normal1000-03`은 예정 4500턴 중 4468턴 시작, 32회 누락, 292회 실패한 attempt로 1,000 논리 통화 자격 판정이 FAIL입니다. 실패한 attempt는 opening 145회, message 14회, end 133회였고, server added p95는 1301.429ms, end p95는 17027.803ms였습니다.
+- 기존 체크박스는 작업 당시의 상세 절차와 검토 질문을 남기는 용도입니다. 현재 결과 문서와 상태 매핑이 실행 여부의 기준입니다.
 
 ## Global Constraints
 
@@ -165,8 +171,11 @@ async with asyncio.timeout_at(deadline):
 - [ ] Chat 저장소에서 다음 기존 profile을 사전 검증하고, 새 evidence 경로에서 실행합니다. 예시 출력 경로가 이미 있으면 덮어쓰지 않고 새로운 식별자를 사용합니다. 필요한 전용 PG와 환경은 기존 `scripts/capacity/runtime.py` 절차로 준비하고 기존 개발 컨테이너는 건드리지 않습니다.
 
 ```bash
-uv run python scripts/capacity/run.py --profile normal-1000-probe --check --require-confirmed
-uv run python scripts/capacity/run.py --profile normal-1000-probe --require-confirmed --api-source /private/tmp/api-capacity-1-5-20260908 --output /private/tmp/capacity-call-history-20260909/normal1000-01
+# 원래 계획의 명령 형태입니다. 현재 synthetic-local profile은
+# confirmed_provider_quota=false를 사용하므로 --require-confirmed로 실제
+# provider quota 확인을 주장할 수 없습니다. quota 확인은 별도 외부 근거로 다룹니다.
+uv run python scripts/capacity/run.py --profile normal-1000-probe --check
+uv run python scripts/capacity/run.py --profile normal-1000-probe --api-source /private/tmp/api-capacity-1-5-20260908 --output /private/tmp/capacity-call-history-20260909/normal1000-01
 ```
 
 - [ ] 기존 1 API·1 Chat·7×4 assessment, 1,000 logical calls·300 actors·15TPS·300초·8턴 동시 교체와 예산을 유지합니다. 정상 오류·missed 0과 기존 지연 threshold를 요구하며, history final-page 완전성·순서·정본 일치, call/run 고아·중복 0, claim·observer·credit·cursor와 소유 자원 회수를 검사합니다.

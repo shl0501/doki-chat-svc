@@ -10,9 +10,16 @@
 
 **Spec:** [통화·이력 개선 설계](../specs/2026-09-09-call-lifecycle-history-capacity-design.md)의 A 영역을 구현합니다.
 
-상태: 계획만 작성했습니다. 아래 구현·검증 작업은 시작하지 않았습니다.
+상태: **현재 구현 상태를 반영해 보존하는 계획입니다.** Task 1의 lifecycle metrics와 Task 4의 preparation/stream 분리는 구현되었습니다. Task 2·3의 weighted claim/HTTP scheduler 후보는 durable finite execution과 같은 예산의 병렬 completion receiver 설계가 선택되면서 조건부 미구현 상태로 남았습니다. 아래 체크박스는 원래 pseudocode와 검증 후보를 남기는 기록이므로 소급해 완료 표시하지 않습니다. 현재 통합 기준은 [durable call lifecycle 계획](2026-09-09-durable-call-lifecycle.md)의 Task 3 및 Task 5, 그리고 [durable lifecycle 결과 문서](../../durable-lifecycle-results-20260909.md)에 둡니다.
 
-실행 우선순위는 [개선 우선순위](../../call-history-improvement-priorities-20260909.md)를 따릅니다. **기본 실행 순서는 Task 1 → Task 4 → Task 5이며, 이력 batch는 병행할 수 있습니다.** Task 2·3의 상세안은 조건부 후보로 남깁니다. 첫 통합 측정에서 claim 간섭이 확인되면 Task 2를, claim 정책 적용 후에도 독립적인 HTTP 간섭이 확인되면 Task 3을 선택합니다. 추가 scheduling이 필요 없으면 그 판단 근거를 기록하고 구현하지 않습니다.
+실행 우선순위는 [개선 우선순위](../../call-history-improvement-priorities-20260909.md)를 따릅니다. **실제 첫 묶음은 Task 1 계측, Task 4 준비/stream 분리, Task 5의 harness·archive audit 준비를 이력 batch와 함께 검증하는 흐름입니다.** Task 2·3의 상세안은 조건부 후보로 남깁니다. 첫 통합 측정에서 claim 간섭이 확인되면 Task 2를, claim 정책 적용 후에도 독립적인 HTTP 간섭이 확인되면 Task 3을 선택합니다. 추가 scheduling이 필요 없으면 그 판단 근거를 기록하고 구현하지 않습니다.
+
+현재 상태 매핑:
+
+- Task 1: 목적별 lifecycle execution/completion/observer metrics, loss-aware telemetry capture, reducer strict decoding이 구현되었습니다.
+- Task 4: binding 대기와 active stream 수명 분리 구현·회귀 검증이 반영되었습니다.
+- Task 5: capacity 계측과 보충 archive 감사 준비 및 실행이 완료되었습니다. 원격 호환성 조사와 legacy 48KiB 확인은 아직 남아 있습니다. 최종 후보는 Chat `675e56d`와 API `4873632` 기준으로 Chat 일반 회귀 2858, Chat PG 459(b9), API 1047, capacity/tooling 383을 통과했습니다. FREE 12/100, backlog, faults 100, overload 100도 PASS했고, 특히 `high100-02`는 800/800 성공, 0 실패, server added p95 196.216ms, end p95 2120.986ms였습니다. 최종 4개 archive의 1501개 lifecycle command 감사도 PASS했습니다. 다만 `normal1000-03`은 예정 4500턴 중 4468턴 시작, 32회 누락, 292회 실패한 attempt로 1,000 논리 통화 자격 판정이 FAIL입니다. 실패한 attempt는 opening 145회, message 14회, end 133회였고, server added p95는 1301.429ms, end p95는 17027.803ms였습니다.
+- Task 2·3: 현재 선택된 durable finite execution과 같은 budget의 병렬 receiver 경로 아래서는 필수 구현이 아니며, 조건부 후보로 보존합니다.
 
 ## Global Constraints
 

@@ -29,7 +29,7 @@
 - [x] Pin command/result transport, schemas, lock order and compatibility in the linked design before changing product behavior.
 - [x] Test idempotent authorization, generation admission/cutoff races, assessment gaps, completion atomicity, lost response, lease takeover, restart and bounded retention before implementation.
 - [x] Implement durable command acceptance and finite ready-work execution with bounded recovery. Preserve synchronous legacy endpoints for compatibility.
-- [ ] Verify real PostgreSQL and service integration; never treat an accepted command as a completed settlement.
+- [x] Verify real PostgreSQL and service integration; never treat an accepted command as a completed settlement.
 
 ## Task 4: API command delivery and completion application
 
@@ -41,13 +41,24 @@
 ## Task 5: Integration, review and release evidence
 
 - [x] Run independent spec/code reviews and fix material findings.
-- [ ] Run appropriate Chat/API regressions, migrations, wiki/skill validation and same-budget workload qualification.
-- [ ] Enable new paths explicitly in disposable capacity harness; preserve old failure evidence and RSS v2 criteria.
-- [ ] Run FREE, faults, overload, reconciliation and 1,000-call normal probe as the required release checks. Do not increase database/provider/replica budgets to pass.
-- [ ] Record implementation completion, verification completion and unresolved risks separately. Remote rollout remains pending one user confirmation.
+- [x] Run appropriate Chat/API regressions, migrations, wiki/skill validation and same-budget workload qualification.
+- [x] Enable new paths explicitly in disposable capacity harness; preserve old failure evidence and RSS v2 criteria.
+- [x] Run FREE, faults, overload, reconciliation and 1,000-call normal probe as the required release checks. Do not increase database/provider/replica budgets to pass.
+- [x] Record implementation completion, verification completion and unresolved risks separately. Remote rollout remains pending one user confirmation.
 
-## Candidate regression checkpoint
+## Final local evidence checkpoint
 
-API candidate on main e06f867: 1,034 tests passed with the disposable PostgreSQL and migration configuration. Chat candidate on main f66f545: 2,842 non-PG tests passed, 453 PG tests passed; the two separated-role canary tests initially skipped by the main PG invocation were then run with the owned admin endpoint and both passed. Capacity tooling plus operations snapshot tests: 389 passed (operations tests overlap the general suite). Lint and diff checks pass. Same-budget live qualification follows these checks and is not implied by them.
+Task 5 checkboxes record completed implementation, execution and reporting; they do **not** mean the 1,000-call release qualification passed. Product pins are Chat `675e56d` and API `4873632`. See the [final results and retained failures](../../durable-lifecycle-results-20260909.md).
 
-The initial full-suite failures are retained in private logs. Corrections cover real defects, current migration fixtures, separated test environment setup, and a catalog index-eligibility assertion that now permits equivalent exact-identity membership indexes. Runtime query configuration and load acceptance thresholds were not relaxed.
+- API: 1,047 passed with disposable PostgreSQL and migrations.
+- Chat: 2,858 non-PG tests passed at the final product pin. The complete real-PG suite passed 459 tests with no skips at `b9dc7ef`, including the separated-role canary. Subsequent product changes affect HTTP drain cadence, not storage or migrations; new cadence regression tests and final real-PG live workloads cover that change.
+- Capacity tooling: 383 tests passed; the combined checkpoint log contains 389 including 6 operations snapshot tests that overlap the general suite. Do not add overlapping counts.
+- Chat lint and diff checks pass; API documentation/wiki/skill validation passes. API whole-tree lint has preexisting violations, while changed Python files pass the relevant checks.
+- FREE 12/100 and overload passed on Chat `55aa130` / API `4873632`. Final backlog, faults and high100 passed on Chat `675e56d` / API `4873632`. Flags explicitly selected the new paths; synthetic provider quotas were not marked externally confirmed.
+- `high100-02`: 100 active calls, 6.67 TPS, 120 seconds; 800/800 scheduled turns started, no request failures or missed starts; server-added p95 196.216 ms and end p95 2,120.986 ms.
+- `normal1000-03`: **FAIL**. 1,000 logical calls, 300 actors, 15 TPS, 300 seconds; 4,468/4,500 scheduled turns started, 32 missed starts, 292 failed request attempts (145 opening, 14 message, 133 end); server-added p95 1,301.429 ms and end p95 17,027.803 ms. Canonical results, retry consistency, history, inventory, limits and final quiescence passed.
+- Independent PG17 restoration of the final four archives checked 1,501 lifecycle commands. Cross-service identity/digest mismatches, duplicate effects, pending/unacknowledged work and retained material payloads after ACK were zero. Audit containers were removed.
+
+The initial full-suite failures, earlier workload failures and original RSS v1 judgments remain recorded. Corrections cover real defects, migration fixtures, separated test environment setup, telemetry schema validation, a stricter final ACK boundary, and a catalog index-eligibility assertion that permits equivalent exact-identity membership indexes. Runtime budgets, normal-load error/missed-start acceptance and latency limits were not relaxed. Short RSS growth remains warning/tracking evidence under the approved v2 criteria, with no matching long-run repeat claimed.
+
+Remote rollout has not run and still requires the final user review. Real iOS/WebRTC usage, external provider quotas/latency, multi-replica failure, SIGKILL/PostgreSQL outage injection, long-run RSS and legacy payload-size compatibility remain unverified. The next performance work is API lifecycle queue interference and repeated check/reconciliation work, plus request-aligned generation timing; it is not claimed complete here.

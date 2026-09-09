@@ -1,0 +1,697 @@
+{
+  "scope": "Independent PostgreSQL 17 restore audit of final drain candidate; aggregate values only. Readiness proxy timestamps do not establish historical cutoff readiness.",
+  "chat_product_commit": "675e56d",
+  "api_product_commit": "4873632",
+  "source_audit_sha256": "77c3365185feb1e7e5553e333918f66236e0d952981e2a2c109577a99dd30ebc",
+  "runs": [
+    {
+      "run": "high100-02",
+      "ok": true,
+      "cleanup_verified": true,
+      "failure_count": 0,
+      "checks": {
+        "api_integrity": {
+          "completed_intent_missing_end": 0,
+          "duplicate_api_settlements": 0,
+          "duplicate_end_markers": 0,
+          "duplicate_lifecycle_operation_ids": 0
+        },
+        "api_summary": {
+          "acked_without_apply": 0,
+          "acknowledged_missing_digest": 0,
+          "acknowledged_request_not_compacted": 0,
+          "applied_request_not_compacted": 0,
+          "finalization_pending_or_running": 0,
+          "lifecycle_ack_pending_token_rows": 0,
+          "lifecycle_request_json_null": 100,
+          "lifecycle_request_material_bytes": 0,
+          "lifecycle_request_sql_not_null": 100,
+          "lifecycle_request_sql_not_null_bytes": 400,
+          "lifecycle_rows": 100,
+          "lifecycle_unacknowledged": 0
+        },
+        "chat_integrity": {
+          "commands_identity_mismatch_run": 0,
+          "duplicate_chat_settlements": 0,
+          "duplicate_command_run_ids": 0,
+          "orphan_commands_without_run": 0
+        },
+        "chat_summary": {
+          "acked_payload_compacted": 100,
+          "acked_payload_not_compacted": 0,
+          "commands": 100,
+          "failed": 0,
+          "inflight_completion": 0,
+          "inflight_work": 0,
+          "pending": 0,
+          "succeeded": 100,
+          "succeeded_missing_completed_at": 0,
+          "succeeded_missing_digest": 0,
+          "unacked": 0
+        },
+        "cross_db": {
+          "api_acked_chat_not_acked": 0,
+          "api_applied_chat_not_succeeded": 0,
+          "api_lifecycle_rows_missing_chat_command": 0,
+          "chat_acked_api_not_acked": 0,
+          "chat_commands_missing_api_row": 0,
+          "digest_mismatches": 0,
+          "identity_mismatches": 0,
+          "kind_mismatches": 0
+        }
+      },
+      "timing": {
+        "api_receiver": {
+          "ack_cadence_ms": {
+            "count": 99,
+            "max": 1149.997,
+            "min": 1.262,
+            "p50": 60.175,
+            "p95": 1065.006,
+            "p99": 1100.631
+          },
+          "acked": 100,
+          "acked_per_second_peak": 12,
+          "applied": 100,
+          "applied_per_second_peak": 10,
+          "apply_cadence_ms": {
+            "count": 99,
+            "max": 1095.502,
+            "min": 2.026,
+            "p50": 62.041,
+            "p95": 1042.47,
+            "p99": 1094.19
+          },
+          "apply_to_ack_ms": {
+            "count": 100,
+            "max": 1052.249,
+            "min": 20.74,
+            "p50": 43.008,
+            "p95": 541.74,
+            "p99": 1026.491
+          },
+          "dispatch_to_ack_ms": {
+            "count": 100,
+            "max": 2528.351,
+            "min": 989.756,
+            "p50": 1635.253,
+            "p95": 2139.102,
+            "p99": 2230.212
+          },
+          "dispatch_to_apply_ms": {
+            "count": 100,
+            "max": 2112.87,
+            "min": 956.219,
+            "p50": 1445.793,
+            "p95": 1984.152,
+            "p99": 2106.79
+          },
+          "lifecycle_rows": 100
+        },
+        "chat_drain": {
+          "accept_to_complete_ms": {
+            "count": 100,
+            "max": 1386.475,
+            "min": 788.436,
+            "p50": 1077.707,
+            "p95": 1235.773,
+            "p99": 1327.298
+          },
+          "aggregate_update_negative_lag_count": 0,
+          "aggregate_update_to_complete_ms": {
+            "count": 100,
+            "max": 325.067,
+            "min": 53.951,
+            "p50": 179.722,
+            "p95": 296.246,
+            "p99": 307.212
+          },
+          "commands": 100,
+          "completed": 100,
+          "completed_per_second_peak": 9,
+          "completion_cadence_ms": {
+            "count": 99,
+            "max": 543.631,
+            "min": 23.315,
+            "p50": 53.008,
+            "p95": 305.434,
+            "p99": 318.953
+          },
+          "projection_job_negative_lag_count": 0,
+          "projection_job_update_to_complete_ms": {
+            "count": 100,
+            "max": 325.067,
+            "min": 53.951,
+            "p50": 179.722,
+            "p95": 296.246,
+            "p99": 307.212
+          },
+          "raw_cutoff_assessment_negative_lag_count": 0,
+          "raw_cutoff_assessments_to_complete_ms": {
+            "count": 100,
+            "max": 339.4,
+            "min": 59.962,
+            "p50": 190.009,
+            "p95": 310.134,
+            "p99": 339.227
+          },
+          "waiting_ready_now": 0
+        },
+        "cross_db": {
+          "chat_completed_to_api_ack_ms": {
+            "count": 100,
+            "max": 1332.542,
+            "min": 69.732,
+            "p50": 622.176,
+            "p95": 1022.621,
+            "p99": 1241.86
+          },
+          "chat_completed_to_api_apply_ms": {
+            "count": 100,
+            "max": 977.631,
+            "min": 22.355,
+            "p50": 473.356,
+            "p95": 909.099,
+            "p99": 971.241
+          },
+          "common_operations": 100,
+          "negative_completed_to_ack_count": 0,
+          "negative_completed_to_apply_count": 0
+        }
+      }
+    },
+    {
+      "run": "backlog-04",
+      "ok": true,
+      "cleanup_verified": true,
+      "failure_count": 0,
+      "checks": {
+        "api_integrity": {
+          "completed_intent_missing_end": 0,
+          "duplicate_api_settlements": 0,
+          "duplicate_end_markers": 0,
+          "duplicate_lifecycle_operation_ids": 0
+        },
+        "api_summary": {
+          "acked_without_apply": 0,
+          "acknowledged_missing_digest": 0,
+          "acknowledged_request_not_compacted": 0,
+          "applied_request_not_compacted": 0,
+          "finalization_pending_or_running": 0,
+          "lifecycle_ack_pending_token_rows": 0,
+          "lifecycle_request_json_null": 1,
+          "lifecycle_request_material_bytes": 0,
+          "lifecycle_request_sql_not_null": 1,
+          "lifecycle_request_sql_not_null_bytes": 4,
+          "lifecycle_rows": 1,
+          "lifecycle_unacknowledged": 0
+        },
+        "chat_integrity": {
+          "commands_identity_mismatch_run": 0,
+          "duplicate_chat_settlements": 0,
+          "duplicate_command_run_ids": 0,
+          "orphan_commands_without_run": 0
+        },
+        "chat_summary": {
+          "acked_payload_compacted": 1,
+          "acked_payload_not_compacted": 0,
+          "commands": 1,
+          "failed": 0,
+          "inflight_completion": 0,
+          "inflight_work": 0,
+          "pending": 0,
+          "succeeded": 1,
+          "succeeded_missing_completed_at": 0,
+          "succeeded_missing_digest": 0,
+          "unacked": 0
+        },
+        "cross_db": {
+          "api_acked_chat_not_acked": 0,
+          "api_applied_chat_not_succeeded": 0,
+          "api_lifecycle_rows_missing_chat_command": 0,
+          "chat_acked_api_not_acked": 0,
+          "chat_commands_missing_api_row": 0,
+          "digest_mismatches": 0,
+          "identity_mismatches": 0,
+          "kind_mismatches": 0
+        }
+      },
+      "timing": {
+        "api_receiver": {
+          "ack_cadence_ms": {
+            "count": 0
+          },
+          "acked": 1,
+          "acked_per_second_peak": 1,
+          "applied": 1,
+          "applied_per_second_peak": 1,
+          "apply_cadence_ms": {
+            "count": 0
+          },
+          "apply_to_ack_ms": {
+            "count": 1,
+            "max": 466.885,
+            "min": 466.885,
+            "p50": 466.885,
+            "p95": 466.885,
+            "p99": 466.885
+          },
+          "dispatch_to_ack_ms": {
+            "count": 1,
+            "max": 3952.738,
+            "min": 3952.738,
+            "p50": 3952.738,
+            "p95": 3952.738,
+            "p99": 3952.738
+          },
+          "dispatch_to_apply_ms": {
+            "count": 1,
+            "max": 3485.853,
+            "min": 3485.853,
+            "p50": 3485.853,
+            "p95": 3485.853,
+            "p99": 3485.853
+          },
+          "lifecycle_rows": 1
+        },
+        "chat_drain": {
+          "accept_to_complete_ms": {
+            "count": 1,
+            "max": 1475.714,
+            "min": 1475.714,
+            "p50": 1475.714,
+            "p95": 1475.714,
+            "p99": 1475.714
+          },
+          "aggregate_update_negative_lag_count": 0,
+          "aggregate_update_to_complete_ms": {
+            "count": 1,
+            "max": 263.067,
+            "min": 263.067,
+            "p50": 263.067,
+            "p95": 263.067,
+            "p99": 263.067
+          },
+          "commands": 1,
+          "completed": 1,
+          "completed_per_second_peak": 1,
+          "completion_cadence_ms": {
+            "count": 0
+          },
+          "projection_job_negative_lag_count": 0,
+          "projection_job_update_to_complete_ms": {
+            "count": 1,
+            "max": 263.067,
+            "min": 263.067,
+            "p50": 263.067,
+            "p95": 263.067,
+            "p99": 263.067
+          },
+          "raw_cutoff_assessment_negative_lag_count": 0,
+          "raw_cutoff_assessments_to_complete_ms": {
+            "count": 1,
+            "max": 272.968,
+            "min": 272.968,
+            "p50": 272.968,
+            "p95": 272.968,
+            "p99": 272.968
+          },
+          "waiting_ready_now": 0
+        },
+        "cross_db": {
+          "chat_completed_to_api_ack_ms": {
+            "count": 1,
+            "max": 2517.285,
+            "min": 2517.285,
+            "p50": 2517.285,
+            "p95": 2517.285,
+            "p99": 2517.285
+          },
+          "chat_completed_to_api_apply_ms": {
+            "count": 1,
+            "max": 2050.4,
+            "min": 2050.4,
+            "p50": 2050.4,
+            "p95": 2050.4,
+            "p99": 2050.4
+          },
+          "common_operations": 1,
+          "negative_completed_to_ack_count": 0,
+          "negative_completed_to_apply_count": 0
+        }
+      }
+    },
+    {
+      "run": "faults100-03",
+      "ok": true,
+      "cleanup_verified": true,
+      "failure_count": 0,
+      "checks": {
+        "api_integrity": {
+          "completed_intent_missing_end": 0,
+          "duplicate_api_settlements": 0,
+          "duplicate_end_markers": 0,
+          "duplicate_lifecycle_operation_ids": 0
+        },
+        "api_summary": {
+          "acked_without_apply": 0,
+          "acknowledged_missing_digest": 0,
+          "acknowledged_request_not_compacted": 0,
+          "applied_request_not_compacted": 0,
+          "finalization_pending_or_running": 0,
+          "lifecycle_ack_pending_token_rows": 0,
+          "lifecycle_request_json_null": 100,
+          "lifecycle_request_material_bytes": 0,
+          "lifecycle_request_sql_not_null": 100,
+          "lifecycle_request_sql_not_null_bytes": 400,
+          "lifecycle_rows": 100,
+          "lifecycle_unacknowledged": 0
+        },
+        "chat_integrity": {
+          "commands_identity_mismatch_run": 0,
+          "duplicate_chat_settlements": 0,
+          "duplicate_command_run_ids": 0,
+          "orphan_commands_without_run": 0
+        },
+        "chat_summary": {
+          "acked_payload_compacted": 100,
+          "acked_payload_not_compacted": 0,
+          "commands": 100,
+          "failed": 0,
+          "inflight_completion": 0,
+          "inflight_work": 0,
+          "pending": 0,
+          "succeeded": 100,
+          "succeeded_missing_completed_at": 0,
+          "succeeded_missing_digest": 0,
+          "unacked": 0
+        },
+        "cross_db": {
+          "api_acked_chat_not_acked": 0,
+          "api_applied_chat_not_succeeded": 0,
+          "api_lifecycle_rows_missing_chat_command": 0,
+          "chat_acked_api_not_acked": 0,
+          "chat_commands_missing_api_row": 0,
+          "digest_mismatches": 0,
+          "identity_mismatches": 0,
+          "kind_mismatches": 0
+        }
+      },
+      "timing": {
+        "api_receiver": {
+          "ack_cadence_ms": {
+            "count": 99,
+            "max": 2040.819,
+            "min": 1.25,
+            "p50": 52.799,
+            "p95": 97.491,
+            "p99": 1104.963
+          },
+          "acked": 100,
+          "acked_per_second_peak": 21,
+          "applied": 100,
+          "applied_per_second_peak": 19,
+          "apply_cadence_ms": {
+            "count": 99,
+            "max": 1066.852,
+            "min": 0.4,
+            "p50": 52.744,
+            "p95": 94.99,
+            "p99": 1066.318
+          },
+          "apply_to_ack_ms": {
+            "count": 100,
+            "max": 996.313,
+            "min": 18.516,
+            "p50": 21.05,
+            "p95": 58.593,
+            "p99": 279.811
+          },
+          "dispatch_to_ack_ms": {
+            "count": 100,
+            "max": 2007.669,
+            "min": 35.382,
+            "p50": 90.22,
+            "p95": 908.828,
+            "p99": 1075.208
+          },
+          "dispatch_to_apply_ms": {
+            "count": 100,
+            "max": 1025.656,
+            "min": 14.806,
+            "p50": 53.178,
+            "p95": 724.362,
+            "p99": 1011.499
+          },
+          "lifecycle_rows": 100
+        },
+        "chat_drain": {
+          "accept_to_complete_ms": {
+            "count": 100,
+            "max": 64.859,
+            "min": 28.38,
+            "p50": 32.099,
+            "p95": 51.076,
+            "p99": 60.058
+          },
+          "aggregate_update_negative_lag_count": 0,
+          "aggregate_update_to_complete_ms": {
+            "count": 100,
+            "max": 69081.572,
+            "min": 1455.253,
+            "p50": 38871.614,
+            "p95": 65920.351,
+            "p99": 68651.063
+          },
+          "commands": 100,
+          "completed": 100,
+          "completed_per_second_peak": 19,
+          "completion_cadence_ms": {
+            "count": 99,
+            "max": 1033.102,
+            "min": 26.71,
+            "p50": 54.448,
+            "p95": 75.867,
+            "p99": 683.164
+          },
+          "projection_job_negative_lag_count": 0,
+          "projection_job_update_to_complete_ms": {
+            "count": 100,
+            "max": 69081.572,
+            "min": 1455.253,
+            "p50": 38871.614,
+            "p95": 65920.351,
+            "p99": 68651.063
+          },
+          "raw_cutoff_assessment_negative_lag_count": 0,
+          "raw_cutoff_assessments_to_complete_ms": {
+            "count": 100,
+            "max": 69089.982,
+            "min": 1465.16,
+            "p50": 38880.113,
+            "p95": 65932.332,
+            "p99": 68661.92
+          },
+          "waiting_ready_now": 0
+        },
+        "cross_db": {
+          "chat_completed_to_api_ack_ms": {
+            "count": 100,
+            "max": 2012.772,
+            "min": 39.222,
+            "p50": 93.6,
+            "p95": 912.07,
+            "p99": 1078.171
+          },
+          "chat_completed_to_api_apply_ms": {
+            "count": 100,
+            "max": 1028.598,
+            "min": 18.646,
+            "p50": 56.627,
+            "p95": 727.55,
+            "p99": 1016.58
+          },
+          "common_operations": 100,
+          "negative_completed_to_ack_count": 0,
+          "negative_completed_to_apply_count": 0
+        }
+      }
+    },
+    {
+      "run": "normal1000-03",
+      "ok": true,
+      "cleanup_verified": true,
+      "failure_count": 0,
+      "checks": {
+        "api_integrity": {
+          "completed_intent_missing_end": 0,
+          "duplicate_api_settlements": 0,
+          "duplicate_end_markers": 0,
+          "duplicate_lifecycle_operation_ids": 0
+        },
+        "api_summary": {
+          "acked_without_apply": 0,
+          "acknowledged_missing_digest": 0,
+          "acknowledged_request_not_compacted": 0,
+          "applied_request_not_compacted": 0,
+          "finalization_pending_or_running": 0,
+          "lifecycle_ack_pending_token_rows": 0,
+          "lifecycle_request_json_null": 1300,
+          "lifecycle_request_material_bytes": 0,
+          "lifecycle_request_sql_not_null": 1300,
+          "lifecycle_request_sql_not_null_bytes": 5200,
+          "lifecycle_rows": 1300,
+          "lifecycle_unacknowledged": 0
+        },
+        "chat_integrity": {
+          "commands_identity_mismatch_run": 0,
+          "duplicate_chat_settlements": 0,
+          "duplicate_command_run_ids": 0,
+          "orphan_commands_without_run": 0
+        },
+        "chat_summary": {
+          "acked_payload_compacted": 1300,
+          "acked_payload_not_compacted": 0,
+          "commands": 1300,
+          "failed": 0,
+          "inflight_completion": 0,
+          "inflight_work": 0,
+          "pending": 0,
+          "succeeded": 1300,
+          "succeeded_missing_completed_at": 0,
+          "succeeded_missing_digest": 0,
+          "unacked": 0
+        },
+        "cross_db": {
+          "api_acked_chat_not_acked": 0,
+          "api_applied_chat_not_succeeded": 0,
+          "api_lifecycle_rows_missing_chat_command": 0,
+          "chat_acked_api_not_acked": 0,
+          "chat_commands_missing_api_row": 0,
+          "digest_mismatches": 0,
+          "identity_mismatches": 0,
+          "kind_mismatches": 0
+        }
+      },
+      "timing": {
+        "api_receiver": {
+          "ack_cadence_ms": {
+            "count": 1299,
+            "max": 117896.455,
+            "min": 1.067,
+            "p50": 3.473,
+            "p95": 186.698,
+            "p99": 1055.424
+          },
+          "acked": 1300,
+          "acked_per_second_peak": 43,
+          "applied": 1300,
+          "applied_per_second_peak": 23,
+          "apply_cadence_ms": {
+            "count": 1299,
+            "max": 118041.066,
+            "min": 0.001,
+            "p50": 51.131,
+            "p95": 165.759,
+            "p99": 596.724
+          },
+          "apply_to_ack_ms": {
+            "count": 1300,
+            "max": 8220.235,
+            "min": 18.911,
+            "p50": 134.69,
+            "p95": 1077.823,
+            "p99": 3696.141
+          },
+          "dispatch_to_ack_ms": {
+            "count": 1300,
+            "max": 11002.206,
+            "min": 53.493,
+            "p50": 382.498,
+            "p95": 5659.075,
+            "p99": 9997.693
+          },
+          "dispatch_to_apply_ms": {
+            "count": 1300,
+            "max": 9839.244,
+            "min": 19.714,
+            "p50": 73.559,
+            "p95": 3967.115,
+            "p99": 8814.371
+          },
+          "lifecycle_rows": 1300
+        },
+        "chat_drain": {
+          "accept_to_complete_ms": {
+            "count": 1300,
+            "max": 328.698,
+            "min": 29.001,
+            "p50": 42.489,
+            "p95": 121.225,
+            "p99": 222.763
+          },
+          "aggregate_update_negative_lag_count": 0,
+          "aggregate_update_to_complete_ms": {
+            "count": 1300,
+            "max": 365540.987,
+            "min": 1016.74,
+            "p50": 353032.362,
+            "p95": 364025.762,
+            "p99": 365197.218
+          },
+          "commands": 1300,
+          "completed": 1300,
+          "completed_per_second_peak": 24,
+          "completion_cadence_ms": {
+            "count": 1299,
+            "max": 118297.986,
+            "min": 27.209,
+            "p50": 49.371,
+            "p95": 184.936,
+            "p99": 376.723
+          },
+          "projection_job_negative_lag_count": 0,
+          "projection_job_update_to_complete_ms": {
+            "count": 1300,
+            "max": 365540.987,
+            "min": 1016.74,
+            "p50": 353032.362,
+            "p95": 364025.762,
+            "p99": 365197.218
+          },
+          "raw_cutoff_assessment_negative_lag_count": 0,
+          "raw_cutoff_assessments_to_complete_ms": {
+            "count": 600,
+            "max": 20707.51,
+            "min": 1029.944,
+            "p50": 17682.152,
+            "p95": 20500.743,
+            "p99": 20638.587
+          },
+          "waiting_ready_now": 0
+        },
+        "cross_db": {
+          "chat_completed_to_api_ack_ms": {
+            "count": 1300,
+            "max": 11068.004,
+            "min": 57.508,
+            "p50": 387.337,
+            "p95": 5719.193,
+            "p99": 10025.365
+          },
+          "chat_completed_to_api_apply_ms": {
+            "count": 1300,
+            "max": 9874.568,
+            "min": 24.548,
+            "p50": 78.794,
+            "p95": 4059.258,
+            "p99": 8884.581
+          },
+          "common_operations": 1300,
+          "negative_completed_to_ack_count": 0,
+          "negative_completed_to_apply_count": 0
+        }
+      }
+    }
+  ]
+}

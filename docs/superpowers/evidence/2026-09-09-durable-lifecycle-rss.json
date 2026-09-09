@@ -1,0 +1,302 @@
+{
+  "scope": "Descriptive short-probe RSS only; original qualification unchanged; no heap retention or long-run extrapolation proof",
+  "source": "normal1000-03",
+  "resources_sha256": "f55d2f434e08d068edc1cc948b759d0cbbcf72bd680383c73c198e63018b6386",
+  "workload_start_seconds": 69.36335083295126,
+  "warmup_seconds": 60,
+  "window_seconds": 60,
+  "independent_repeat": "unverified; different product revisions are not matching repeats",
+  "windows": [
+    {
+      "start_seconds": 129.36335083295126,
+      "end_seconds": 189.36335083295126,
+      "samples": 12,
+      "center_seconds": 160.5217294584727,
+      "rss_mib": {
+        "fake": 66.8984375,
+        "chat": 152.265625,
+        "api": 129.9375,
+        "worker0": 133.8359375,
+        "worker1": 136.9375,
+        "worker2": 132.921875,
+        "worker3": 136.3515625,
+        "worker4": 136.8671875,
+        "worker5": 136.5859375,
+        "worker6": 135.5,
+        "fleet": 1299.6328125
+      },
+      "completed": {
+        "generation": 2354.5,
+        "assessment": 1334.5
+      }
+    },
+    {
+      "start_seconds": 189.36335083295126,
+      "end_seconds": 249.36335083295126,
+      "samples": 11,
+      "center_seconds": 219.6459099999629,
+      "rss_mib": {
+        "fake": 67.203125,
+        "chat": 154.328125,
+        "api": 141.890625,
+        "worker0": 130.25,
+        "worker1": 131.984375,
+        "worker2": 129.5,
+        "worker3": 130.984375,
+        "worker4": 133.453125,
+        "worker5": 128.5625,
+        "worker6": 129.46875,
+        "fleet": 1277.453125
+      },
+      "completed": {
+        "generation": 3238,
+        "assessment": 2217
+      }
+    },
+    {
+      "start_seconds": 249.36335083295126,
+      "end_seconds": 309.36335083295126,
+      "samples": 12,
+      "center_seconds": 278.67238283343613,
+      "rss_mib": {
+        "fake": 66.875,
+        "chat": 154.5859375,
+        "api": 145.4765625,
+        "worker0": 130.6875,
+        "worker1": 132.3828125,
+        "worker2": 130.1796875,
+        "worker3": 131.1796875,
+        "worker4": 135.1875,
+        "worker5": 128.5,
+        "worker6": 129.90625,
+        "fleet": 1285.1328125
+      },
+      "completed": {
+        "generation": 3943.5,
+        "assessment": 2694.5
+      }
+    },
+    {
+      "start_seconds": 309.36335083295126,
+      "end_seconds": 369.36335083295126,
+      "samples": 12,
+      "center_seconds": 340.361431791971,
+      "rss_mib": {
+        "fake": 67.2890625,
+        "chat": 154.9453125,
+        "api": 149.359375,
+        "worker0": 137.1015625,
+        "worker1": 136.3515625,
+        "worker2": 135.7890625,
+        "worker3": 137.109375,
+        "worker4": 135.0078125,
+        "worker5": 136.4375,
+        "worker6": 136.765625,
+        "fleet": 1325.984375
+      },
+      "completed": {
+        "generation": 4881.5,
+        "assessment": 3567.5
+      }
+    }
+  ],
+  "metrics": {
+    "fake": {
+      "initial_median_mib": 66.8984375,
+      "final_median_mib": 67.2890625,
+      "drift_mib": 0.390625,
+      "slope_mib_per_hour": 5.191153572546109,
+      "associations": {
+        "generation": {
+          "completed_delta": 2527.0,
+          "mib_per_1000_completions": 0.10343492592143579
+        },
+        "assessment": {
+          "completed_delta": 2233.0,
+          "mib_per_1000_completions": 0.1192833325568328
+        }
+      }
+    },
+    "chat": {
+      "initial_median_mib": 152.265625,
+      "final_median_mib": 154.9453125,
+      "drift_mib": 2.6796875,
+      "slope_mib_per_hour": 37.306818915138436,
+      "associations": {
+        "generation": {
+          "completed_delta": 2527.0,
+          "mib_per_1000_completions": 0.721775717770467
+        },
+        "assessment": {
+          "completed_delta": 2233.0,
+          "mib_per_1000_completions": 0.8699803254607823
+        }
+      }
+    },
+    "api": {
+      "initial_median_mib": 129.9375,
+      "final_median_mib": 149.359375,
+      "drift_mib": 19.421875,
+      "slope_mib_per_hour": 307.6868917636567,
+      "associations": {
+        "generation": {
+          "completed_delta": 2527.0,
+          "mib_per_1000_completions": 6.384287645238651
+        },
+        "assessment": {
+          "completed_delta": 2233.0,
+          "mib_per_1000_completions": 8.103738426224433
+        }
+      }
+    },
+    "worker0": {
+      "initial_median_mib": 133.8359375,
+      "final_median_mib": 137.1015625,
+      "drift_mib": 3.265625,
+      "slope_mib_per_hour": 46.02682911754797,
+      "associations": {
+        "generation": {
+          "completed_delta": 2527.0,
+          "mib_per_1000_completions": 0.9562104010913179
+        },
+        "assessment": {
+          "completed_delta": 2233.0,
+          "mib_per_1000_completions": 1.1893343950687334
+        }
+      }
+    },
+    "worker1": {
+      "initial_median_mib": 136.9375,
+      "final_median_mib": 136.3515625,
+      "drift_mib": -0.5859375,
+      "slope_mib_per_hour": 6.285670935521209,
+      "associations": {
+        "generation": {
+          "completed_delta": 2527.0,
+          "mib_per_1000_completions": 0.16644412036750086
+        },
+        "assessment": {
+          "completed_delta": 2233.0,
+          "mib_per_1000_completions": 0.2860124225386457
+        }
+      }
+    },
+    "worker2": {
+      "initial_median_mib": 132.921875,
+      "final_median_mib": 135.7890625,
+      "drift_mib": 2.8671875,
+      "slope_mib_per_hour": 49.42436008932825,
+      "associations": {
+        "generation": {
+          "completed_delta": 2527.0,
+          "mib_per_1000_completions": 1.0490167828136494
+        },
+        "assessment": {
+          "completed_delta": 2233.0,
+          "mib_per_1000_completions": 1.3537181303531276
+        }
+      }
+    },
+    "worker3": {
+      "initial_median_mib": 136.3515625,
+      "final_median_mib": 137.109375,
+      "drift_mib": 0.7578125,
+      "slope_mib_per_hour": 13.540893682669397,
+      "associations": {
+        "generation": {
+          "completed_delta": 2527.0,
+          "mib_per_1000_completions": 0.2883644467532366
+        },
+        "assessment": {
+          "completed_delta": 2233.0,
+          "mib_per_1000_completions": 0.37420054782733064
+        }
+      }
+    },
+    "worker4": {
+      "initial_median_mib": 136.8671875,
+      "final_median_mib": 135.0078125,
+      "drift_mib": -1.859375,
+      "slope_mib_per_hour": -23.853352728526307,
+      "associations": {
+        "generation": {
+          "completed_delta": 2527.0,
+          "mib_per_1000_completions": -0.46368391151681243
+        },
+        "assessment": {
+          "completed_delta": 2233.0,
+          "mib_per_1000_completions": -0.5192539283700854
+        }
+      }
+    },
+    "worker5": {
+      "initial_median_mib": 136.5859375,
+      "final_median_mib": 136.4375,
+      "drift_mib": -0.1484375,
+      "slope_mib_per_hour": -3.3916225651861867,
+      "associations": {
+        "generation": {
+          "completed_delta": 2527.0,
+          "mib_per_1000_completions": -0.07366512711616036
+        },
+        "assessment": {
+          "completed_delta": 2233.0,
+          "mib_per_1000_completions": -0.09868226307904049
+        }
+      }
+    },
+    "worker6": {
+      "initial_median_mib": 135.5,
+      "final_median_mib": 136.765625,
+      "drift_mib": 1.265625,
+      "slope_mib_per_hour": 26.009002390254523,
+      "associations": {
+        "generation": {
+          "completed_delta": 2527.0,
+          "mib_per_1000_completions": 0.5604842435923073
+        },
+        "assessment": {
+          "completed_delta": 2233.0,
+          "mib_per_1000_completions": 0.7415063610338027
+        }
+      }
+    },
+    "fleet": {
+      "initial_median_mib": 1299.6328125,
+      "final_median_mib": 1325.984375,
+      "drift_mib": 26.3515625,
+      "slope_mib_per_hour": 497.9409774939455,
+      "associations": {
+        "generation": {
+          "completed_delta": 2527.0,
+          "mib_per_1000_completions": 10.656728075620997
+        },
+        "assessment": {
+          "completed_delta": 2233.0,
+          "mib_per_1000_completions": 13.942041805684838
+        }
+      }
+    }
+  },
+  "peaks": {
+    "scope": "four analyzed post-warmup windows",
+    "rss_mib": {
+      "fake": 67.34375,
+      "chat": 155.171875,
+      "api": 149.59375,
+      "worker0": 138.4375,
+      "worker1": 138.015625,
+      "worker2": 137.125,
+      "worker3": 137.546875,
+      "worker4": 138.25,
+      "worker5": 137.640625,
+      "worker6": 137.65625,
+      "fleet": 1326.609375
+    }
+  },
+  "original_qualification": {
+    "passed": false,
+    "report_sha256": "9ddcdfdc21bdb21c59cdd1ed987ebfc501c796a5d842211856b011b6d32b8a96",
+    "modified": false
+  }
+}
