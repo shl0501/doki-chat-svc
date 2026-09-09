@@ -7,6 +7,7 @@ def chat_allocations(profile, replicas):
         raise ValueError('chat replicas must be 1, 2 or 4')
     from scripts.capacity.runtime import capacity_environment
     totals = {
+        'RQC_INLINE_DB_MAX_WAITERS': 8,
         'RQC_DB_POOL_SIZE': profile['chat_pool'] + profile['chat_overflow'],
         'RQC_INLINE_GENERATION_MAX_IN_FLIGHT': profile['generation_slots'],
         'RQC_PROVIDER_MAX_CONCURRENCY': profile['generation_slots'],
@@ -82,13 +83,16 @@ def sum_health(rows):
     """Sum gauges/counters only after requiring an identical complete shape."""
     if not rows:
         raise ValueError('missing fleet health')
+    import math
     first = rows[0]
     if isinstance(first, dict):
         if any(not isinstance(row, dict) or set(row) != set(first) for row in rows):
             raise ValueError('fleet health shape differs')
         return {key: sum_health([row[key] for row in rows]) for key in first}
-    if all(type(row) in (int, float) for row in rows):
-        if any(row < 0 for row in rows):
+    if any(type(row) in (int, float) for row in rows):
+        if not all(type(row) in (int, float) for row in rows):
+            raise ValueError("missing numeric fleet gauge")
+        if any(not math.isfinite(row) or row < 0 for row in rows):
             raise ValueError('negative fleet gauge')
         return sum(rows)
     return first
@@ -97,6 +101,10 @@ def sum_health(rows):
 def api_load_allocations(profile, replicas):
     from scripts.capacity.replica_fixture import api_allocations
     configs, manifest = api_allocations(replicas)
+    for config in configs[:-1]:
+        config["CHAT_REST_MAX_WAITERS"] = 32 // replicas
+        config["API_PROVIDER_MAX_WAITERS"] = 8 // replicas
+    configs[-1]["CHAT_REST_MAX_WAITERS"] = 32
     for key, profile_key in (("API_PROVIDER_RPM", "api_provider_rpm"),
                              ("API_PROVIDER_TPM", "api_provider_tpm")):
         if profile[profile_key] < replicas or profile[profile_key] % replicas:
@@ -104,6 +112,62 @@ def api_load_allocations(profile, replicas):
         for config in configs[:-1]:
             config[key] = profile[profile_key] // replicas
     return configs, manifest
+
+
+def control_health_drained(row, pid):
+    import math
+    if (row.get("schema_version") != 1 or row.get("role") != "control"
+        or row.get("process_id") != pid or row.get("stream") is not None
+        or row.get("provider") is not None or row.get("observers") != 0):
+        return False
+    try:
+        budgets = [row["control"], *[row["rest"][key] for key in ("short", "history", "finalization")]]
+        for budget in budgets:
+            for key in ("active", "waiting"):
+                value = budget[key]
+                if type(value) not in (int, float) or not math.isfinite(value) or value != 0:
+                    return False
+        return True
+    except (KeyError, TypeError):
+        return False
+
+
+def http_health_drained(row):
+    try:
+        gauges = [row[source][key] for source, keys in {
+            "provider": ("active", "waiting"),
+            "stream_capacity": ("active", "active_streams", "request_owners", "binding_waiters"),
+            "lifecycle_execution": ("active", "waiting"),
+            "lifecycle_observers": ("active", "observed_runs"),
+        }.items() for key in keys]
+        gauges += [row["rest_lanes"][lane][key] for lane in ("short", "history", "finalization")
+                   for key in ("active", "waiting")]
+        return all(type(value) in (int, float) and value == 0 for value in gauges)
+    except (KeyError, TypeError):
+        return False
+
+
+async def final_health(client, api_urls, chat_urls, control_url, token, control_pid, *, timeout=5):
+    import asyncio
+    import time
+    started = time.monotonic()
+    observations = []
+    async with asyncio.timeout(timeout):
+        while True:
+            http = await collect_health(client, api_urls, "/capacity-local/v1/clip-metrics",
+                                        {"X-Capacity-Internal-Token": token})
+            chat = await collect_health(client, chat_urls, "/internal/operations",
+                                        {"X-RQC-Internal-Token": token})
+            control = (await collect_health(client, [control_url], "/internal/capacity",
+                                           {"X-RQC-Internal-Token": token}))[0] if control_url else None
+            drained = (all(http_health_drained(row) for row in http)
+                       and all(row.get("inlineAdmission", {}).get("active") == 0
+                               and row.get("inlineAdmission", {}).get("waiting") == 0 for row in chat)
+                       and (control_url is None or control_health_drained(control, control_pid)))
+            observations.append({"elapsed_seconds": time.monotonic() - started, "drained": drained})
+            if drained or time.monotonic() - started >= timeout - .2:
+                return http, chat, control, observations
+            await asyncio.sleep(.1)
 
 
 if __name__ == '__main__':

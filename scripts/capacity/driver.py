@@ -571,13 +571,17 @@ async def run(args):
         ) as client:
             from scripts.capacity.fleet_load import RoutedClient, collect_health, sum_health
             api_urls = runtime.get("API_URLS", [runtime["API_URL"]])
-            health_urls = api_urls + ([runtime["CONTROL_URL"]] if "CONTROL_URL" in runtime else [])
+            health_urls = api_urls
             chat_urls = runtime.get("CHAT_URLS", [runtime["CHAT_URL"]])
             metric_headers = {"X-Capacity-Internal-Token": runtime["INTERNAL_TOKEN"]}
             clip_before_by_process = await collect_health(
                 client, health_urls, "/capacity-local/v1/clip-metrics", metric_headers
             )
-            clip_before = sum_health(clip_before_by_process[:len(api_urls)])
+            clip_before = sum_health([{"calls": row["calls"], "capacity_admissions": row["capacity_admissions"],
+                                           "provider": {key: row["provider"][key] for key in ("active", "waiting")}}
+                                          for row in clip_before_by_process])
+            control_api_before = (await collect_health(client, [runtime["CONTROL_URL"]],
+                "/internal/capacity", {"X-RQC-Internal-Token": runtime["INTERNAL_TOKEN"]}))[0] if "CONTROL_URL" in runtime else None
             fake_before = (
                 await client.get(
                     runtime["FAKE_URL"] + "/metrics",
@@ -588,7 +592,8 @@ async def run(args):
             control_before_by_process = await collect_health(
                 client, chat_urls, "/internal/operations", control_headers
             )
-            control_before = sum_health(control_before_by_process)
+            control_before = sum_health([{"inlineAdmission": {key: row["inlineAdmission"][key]
+                for key in ("active", "waiting")}} for row in control_before_by_process])
             driver = Driver(RoutedClient(client, api_urls, users), m, args)
             init_sem = asyncio.Semaphore(4)
 
@@ -683,21 +688,19 @@ async def run(args):
             proof = audits["audit"]
             history_proof = audits["history_audit"]
             after = await capture_audit(snapshot)
-            clip_after_by_process = await collect_health(
-                client, health_urls, "/capacity-local/v1/clip-metrics", metric_headers
+            from scripts.capacity.fleet_load import final_health
+            clip_after_by_process, control_after_by_process, control_api_after, drain_observations = await final_health(
+                client, api_urls, chat_urls, runtime.get("CONTROL_URL"), runtime["INTERNAL_TOKEN"],
+                pids.get("api-control"),
             )
-            clip_after = sum_health(clip_after_by_process[:len(api_urls)])
-            fake_after = (
-                await client.get(
-                    runtime["FAKE_URL"] + "/metrics",
-                    headers={"X-RQC-Internal-Token": runtime["INTERNAL_TOKEN"]},
-                )
-            ).json()
+            clip_after = sum_health([{"calls": row["calls"], "capacity_admissions": row["capacity_admissions"],
+                                     "provider": {key: row["provider"][key] for key in ("active", "waiting")}}
+                                    for row in clip_after_by_process])
+            control_after = sum_health([{"inlineAdmission": {key: row["inlineAdmission"][key]
+                for key in ("active", "waiting")}} for row in control_after_by_process])
+            fake_after = (await client.get(runtime["FAKE_URL"] + "/metrics",
+                headers={"X-RQC-Internal-Token": runtime["INTERNAL_TOKEN"]})).json()
             (path / "histories.json").write_text(json.dumps(driver.histories, indent=2))
-            control_after_by_process = await collect_health(
-                client, chat_urls, "/internal/operations", control_headers
-            )
-            control_after = sum_health(control_after_by_process)
             stop.set()
             await sampler
             resource_samples = [
@@ -760,9 +763,11 @@ async def run(args):
                 **audits,
                 # A later evidence failure must never leave a provisional pass.
                 "passed": False,
+                "final_drain_observations": drain_observations,
                 "fleet_health": {"api_urls": health_urls, "chat_urls": chat_urls,
                                  "api_before": clip_before_by_process, "api_after": clip_after_by_process,
-                                 "chat_before": control_before_by_process, "chat_after": control_after_by_process},
+                                 "chat_before": control_before_by_process, "chat_after": control_after_by_process,
+                                 "control_api_before": control_api_before, "control_api_after": control_api_after},
                 "control_before": control_before,
                 "control_after": control_after,
                 "clip_metrics_before": clip_before,
@@ -935,13 +940,19 @@ async def run(args):
                 runtime["PROFILE"],
                 assessment_keys=proof.get("assessment_job_keys"),
                 require_provider_activity=bool(actual_message_posts),
-                api_health=clip_after,
+                api_health=clip_after_by_process[0],
                 api_health_by_process=dict(zip(
-                    ([f"api-http-{n}" for n in range(len(api_urls))] + ["api-control"])
+                    ([f"api-http-{n}" for n in range(len(api_urls))])
                     if "CONTROL_URL" in runtime else ["api"],
                     clip_after_by_process, strict=True,
                 )),
             )
+            if control_api_after is not None:
+                from scripts.capacity.fleet_load import control_health_drained
+                report["control_process_drained"] = control_health_drained(
+                    control_api_after, pids["api-control"]
+                )
+                report["passed"] = report["passed"] and report["control_process_drained"]
             report["checked_operational_evidence"] = operational
             report["provider_peak_by_process"] = operational["provider_peak_by_process"]
             report["provider_bounds_respected"] = operational["provider_bounds_respected"]

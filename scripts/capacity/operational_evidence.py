@@ -283,6 +283,8 @@ def _assess_api_lifecycle_capacity(api_health, api_evidence, *, control_only=Fal
     for source in sorted(required_sources - observed_sources):
         errors.append({"code": "API_LIFECYCLE_TELEMETRY_SOURCE_MISSING", "source": source})
 
+    if gauges and any(value != 0 for value in gauges):
+        errors.append({"code": "API_TERMINAL_GAUGES_NOT_DRAINED"})
     return {
         "applicable": True,
         "ok": not errors,
@@ -398,9 +400,11 @@ def assess_operations(
                     "events": [event for role in api_roles for event in telemetry.get(role, {}).get("events", [])]}
     api_lifecycle = _assess_api_lifecycle_capacity(api_health, api_evidence)
     if api_health_by_process is not None:
-        if set(api_health_by_process) != set(api_roles):
+        if set(api_health_by_process) != set(api_roles) - {"api-control"}:
             errors.append({"code": "API_HEALTH_INVENTORY_DIFFERS"})
         for role in api_roles:
+            if role == "api-control":
+                continue  # Protected role-native capacity snapshot is checked separately.
             individual = _assess_api_lifecycle_capacity(
                 api_health_by_process.get(role, {}), telemetry.get(role),
                 control_only=role == "api-control",
