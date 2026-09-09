@@ -1,0 +1,7 @@
+{
+  "product_revision": "cccb79eb",
+  "probe_sha256": "f79966185d721d33e202ae7c549d0ba69577ad1b9d78b400ff1c0a7bef16c44a",
+  "probe_changes": "transport closure instrumentation in accompanying commit",
+  "postgres": "17, separate loopback disposable database rqc_test_tcp_closure_20260910, port55441",
+  "client_socket": "No recv and no client close until all recorded oracles finished"
+}

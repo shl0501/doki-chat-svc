@@ -48,14 +48,34 @@ def serve(args):
         "committed_at": {},
         "renewals": {},
         "sessions": {},
+        "stream_transports": {},
     }
+
+    protocols = set()
 
     class Protocol(H11Protocol):
         def connection_made(self, transport):
             super().connection_made(transport)
+            protocols.add(self)
             transport.set_write_buffer_limits(high=16384, low=4096)
             sock = transport.get_extra_info("socket")
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 8192)
+
+        def connection_lost(self, exc):
+            path = getattr(self, "scope", {}).get("path", "")
+            if path in {"/stream/slow", "/stream/normal"}:
+                name = path.rsplit("/", 1)[-1]
+                metrics["stream_transports"][name] = {
+                    "is_closing": self.transport.is_closing(),
+                    "connection_lost": True,
+                    "lost_at": time.monotonic(),
+                    "detached_before_close": bool(
+                        metrics["sessions"].get(name)
+                        and metrics["sessions"][name]._subscription.reason
+                    ),
+                }
+            protocols.discard(self)
+            super().connection_lost(exc)
 
         def pause_writing(self):
             metrics["pause_writing"] += 1
@@ -181,6 +201,18 @@ def serve(args):
 
     @app.get("/metrics")
     async def status():
+        for protocol in tuple(protocols):
+            path = getattr(protocol, "scope", {}).get("path", "")
+            if path in {"/stream/slow", "/stream/normal"}:
+                name = path.rsplit("/", 1)[-1]
+                metrics["stream_transports"][name] = {
+                    "is_closing": protocol.transport.is_closing(),
+                    "connection_lost": False,
+                    "detached_before_close": bool(
+                        metrics["sessions"].get(name)
+                        and metrics["sessions"][name]._subscription.reason
+                    ),
+                }
         jobs = {}
         for run_id in ("slow", "normal"):
             job = repo.generation_job_for_message(run_ids[run_id], "message")
@@ -319,6 +351,13 @@ def probe(args):
             )
             checks = {
                 "tcp_backpressure_exercised": exercised,
+                "slow_transport_close_requested_after_detach": bool(
+                    state["stream_transports"].get("slow", {}).get("is_closing")
+                    and state["stream_transports"]["slow"]["detached_before_close"]
+                ),
+                "slow_transport_connection_lost": bool(
+                    state["stream_transports"].get("slow", {}).get("connection_lost")
+                ),
                 "normal_completed_while_slow_owned": bool(
                     blocked
                     and blocked["owner_active"] == 1

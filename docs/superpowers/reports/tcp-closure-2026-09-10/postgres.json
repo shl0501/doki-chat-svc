@@ -1,0 +1,192 @@
+{
+  "result": "PASS",
+  "scope": "real loopback TCP + product inline service/response; PostgreSQL repository; synthetic provider",
+  "postgres_independent_read": [
+    {
+      "name": "slow",
+      "status": "READY",
+      "attempts": 1,
+      "committed_turn_no": 1,
+      "lease_released": true,
+      "canonical_dialogues": 1,
+      "assessment_credit_state": "ASSESSMENT"
+    },
+    {
+      "name": "normal",
+      "status": "READY",
+      "attempts": 1,
+      "committed_turn_no": 1,
+      "lease_released": true,
+      "canonical_dialogues": 1,
+      "assessment_credit_state": "ASSESSMENT"
+    }
+  ],
+  "draft_bytes": 14000000,
+  "normal_seconds": 0.05893012508749962,
+  "socket_receive_buffer_requested": 4096,
+  "server_send_buffer_requested": 8192,
+  "transport_high_water": 16384,
+  "checks": {
+    "tcp_backpressure_exercised": true,
+    "slow_transport_close_requested_after_detach": true,
+    "slow_transport_connection_lost": true,
+    "normal_completed_while_slow_owned": true,
+    "both_canonical_ready_once": true,
+    "sdk_close_before_commit": true,
+    "lease_renewed": true,
+    "all_ownership_released": true,
+    "postgres_independent_canonical_read": true
+  },
+  "final": {
+    "pause_writing": 1,
+    "resume_writing": 1,
+    "max_write_buffer": 21558,
+    "max_send_wait_seconds": 0.021437707939185202,
+    "cancelled_sends": 1,
+    "provider_closed": {
+      "normal": 653536.591858166,
+      "slow": 653543.767511375
+    },
+    "committed_at": {
+      "normal": 653536.606639375,
+      "slow": 653543.801821875
+    },
+    "renewals": {
+      "slow": 113
+    },
+    "stream_transports": {
+      "slow": {
+        "is_closing": true,
+        "connection_lost": true,
+        "lost_at": 653536.634230958,
+        "detached_before_close": true
+      },
+      "normal": {
+        "is_closing": true,
+        "connection_lost": true,
+        "lost_at": 653536.608909708,
+        "detached_before_close": true
+      }
+    },
+    "jobs": {
+      "slow": {
+        "run_id": "tcp-213630ec4bb64455b9254e6fb60b2fa5-slow",
+        "status": "READY",
+        "attempts": 1,
+        "committed_turns": 1,
+        "terminal_events": [
+          "output_ready"
+        ]
+      },
+      "normal": {
+        "run_id": "tcp-ffd8ae8c75f54ee8b1dc5adcd3d4e604-normal",
+        "status": "READY",
+        "attempts": 1,
+        "committed_turns": 1,
+        "terminal_events": [
+          "output_ready"
+        ]
+      }
+    },
+    "capacity_active": 0,
+    "owner_active": 0,
+    "owner_tasks": 0,
+    "queued_bytes": 0,
+    "detach_reasons": {
+      "slow": "byte_capacity",
+      "normal": "reader_closed"
+    }
+  },
+  "at_first_pause": {
+    "pause_writing": 1,
+    "resume_writing": 0,
+    "max_write_buffer": 21558,
+    "max_send_wait_seconds": 5.1416922360658646e-05,
+    "cancelled_sends": 0,
+    "provider_closed": {},
+    "committed_at": {},
+    "renewals": {
+      "slow": 1
+    },
+    "stream_transports": {
+      "slow": {
+        "is_closing": false,
+        "connection_lost": false,
+        "detached_before_close": false
+      }
+    },
+    "jobs": {
+      "slow": {
+        "run_id": "tcp-213630ec4bb64455b9254e6fb60b2fa5-slow",
+        "status": "GENERATING_TEXT",
+        "attempts": 1,
+        "committed_turns": 0,
+        "terminal_events": []
+      }
+    },
+    "capacity_active": 1,
+    "owner_active": 1,
+    "owner_tasks": 1,
+    "queued_bytes": 0,
+    "detach_reasons": {
+      "slow": null
+    }
+  },
+  "after_normal": {
+    "pause_writing": 1,
+    "resume_writing": 0,
+    "max_write_buffer": 21558,
+    "max_send_wait_seconds": 0.021437707939185202,
+    "cancelled_sends": 1,
+    "provider_closed": {
+      "normal": 653536.591858166
+    },
+    "committed_at": {
+      "normal": 653536.606639375
+    },
+    "renewals": {
+      "slow": 2
+    },
+    "stream_transports": {
+      "slow": {
+        "is_closing": true,
+        "connection_lost": false,
+        "detached_before_close": true
+      },
+      "normal": {
+        "is_closing": true,
+        "connection_lost": true,
+        "lost_at": 653536.608909708,
+        "detached_before_close": true
+      }
+    },
+    "jobs": {
+      "slow": {
+        "run_id": "tcp-213630ec4bb64455b9254e6fb60b2fa5-slow",
+        "status": "GENERATING_TEXT",
+        "attempts": 1,
+        "committed_turns": 0,
+        "terminal_events": []
+      },
+      "normal": {
+        "run_id": "tcp-ffd8ae8c75f54ee8b1dc5adcd3d4e604-normal",
+        "status": "READY",
+        "attempts": 1,
+        "committed_turns": 1,
+        "terminal_events": [
+          "output_ready"
+        ]
+      }
+    },
+    "capacity_active": 1,
+    "owner_active": 1,
+    "owner_tasks": 1,
+    "queued_bytes": 0,
+    "detach_reasons": {
+      "slow": "byte_capacity",
+      "normal": "reader_closed"
+    }
+  },
+  "tested_revision": "cccb79eb98a2bc5212e530a9dd52a071c35c4220",
+  "server_log": "/tmp/tcp-closure-pg.server.log"
+}
