@@ -1,6 +1,6 @@
 # Database unavailable before receipt ACK
 
-The [first live trial](ack-db-outage-first-failure.md) exercised the intended outage and exact ACK recovery, but remained overall FAIL after an end503. Assessment lease recovery was not observed before teardown. The optional follow-up described below is being evaluated separately; it does not replace that failure.
+The [first live trial](ack-db-outage-first-failure.md) exercised the intended outage and exact ACK recovery, but remained overall FAIL after an end503. Assessment lease recovery was not observed before teardown. The [optional follow-up](ack-db-outage-eventual-recovery.md) observed assessment recovery and successful final audits while preserving the initial end failure and overall FAIL; it does not replace that failure.
 
 `replica_fixture --fault control-ack-db-outage --http-replicas 2` reuses the exact committed control-apply/ACK-entry barrier and existing 240-second scenario budget. The original observer disconnects after accepted. Independent reads require canonical dialogue, APPLIED receipt, history, and a still-live exact source claim before any disruption. HTTP fast-path application cannot substitute for the control APPLIED observation.
 
