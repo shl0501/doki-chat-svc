@@ -156,15 +156,23 @@ def database_action(args):
                     {"run": args.run_id},
                 ).mappings()
             ]
-        events = repo.generation_events_after(args.run_id, after_event_id=0)
-        row["terminal_ids"] = [
-            event.event_id for event in events if event.event_type in {"failed", "output_ready"}
-        ]
-        row["terminals"] = [
-            (event.event_type, event.payload.get("attempt"))
-            for event in repo.generation_events_after(args.run_id, after_event_id=0)
-            if event.event_type in {"failed", "output_ready"}
-        ]
+        # The public replay query filters obsolete attempts. This audit must read
+        # the immutable ledger directly to retain the recovered failed attempt.
+        with engine.connect() as conn:
+            terminals = (
+                conn.execute(
+                    sa.text(
+                        "SELECT event_id,event_type,(payload->>'attempt')::int AS attempt "
+                        "FROM runtime.generation_events WHERE job_id=:job "
+                        "AND event_type IN ('failed','output_ready') ORDER BY event_id"
+                    ),
+                    {"job": row["job_id"]},
+                )
+                .mappings()
+                .all()
+            )
+        row["terminal_ids"] = [event["event_id"] for event in terminals]
+        row["terminals"] = [(event["event_type"], event["attempt"]) for event in terminals]
         return row
     finally:
         engine.dispose()
