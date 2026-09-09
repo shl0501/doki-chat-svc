@@ -34,7 +34,8 @@ def profile_for(mode, characters=8000, chunk_characters=1, provider_seconds=12, 
     ):
         raise ValueError("bounded synthetic parameters required before fixture creation")
     text = output_text("dialogue", {}, dialogue_characters=characters)
-    # Check the production text container offline before opening any resource.
+    # Check segmentation offline; the explicit bound above enforces length.
+    # TextSegment itself only validates its identifier.
     from relationship_quest_chat.domain.turn_output import character_text_segments
 
     character_text_segments(text)
