@@ -281,7 +281,23 @@ def process_launch(role, *, chat, api):
     raise ValueError(f"unknown process role: {role}")
 
 
+def api_probe_config(profile, role):
+    probe_id = profile.get("api_sender_probe_id")
+    if probe_id is None:
+        return {}
+    if (
+        profile.get("api_http_replicas") not in (1, 2, 4)
+        or not isinstance(probe_id, str)
+        or not probe_id.isascii()
+        or not probe_id.isalnum()
+        or not 1 <= len(probe_id) <= 64
+    ):
+        raise ValueError("sender probe requires explicit HTTP topology and bounded ASCII identity")
+    return {"API_SENDER_PROBE_ID": probe_id} if role == "api-http-0" else {}
+
+
 def execute(profile, *, api_source, output, case_runner=None):
+    api_probe_config(profile, "api-http-0")
     # A generated opening may be sized offline, but the published live fixture
     # only has pinned openings. Reject before creating files/processes/container.
     if profile.get("opening_source", "pinned") != "pinned":
@@ -506,6 +522,7 @@ def execute(profile, *, api_source, output, case_runner=None):
                     **config,
                     "API_URL": url,
                     "API_ENV": {**config["API_ENV"], **api_configs[index]},
+                    **api_probe_config(profile, role),
                 }
                 runtime_path = output / f"{role}-runtime.json"
                 private_json(runtime_path, child_config)

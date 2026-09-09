@@ -697,6 +697,20 @@ def create_capacity_app() -> FastAPI:
     return add_capacity_routes(app)
 
 
+def api_transport_options(app, data):
+    probe_id = data.get("API_SENDER_PROBE_ID")
+    if probe_id is None:
+        return app, {}
+    if data.get("API_ENV", {}).get("API_PROCESS_ROLE") != "http":
+        raise ValueError("sender probe requires an explicit HTTP role")
+    from scripts.capacity.api_sender_probe import install_api_transport_probe
+
+    wrapped, protocol = install_api_transport_probe(
+        app, probe_id=probe_id, token=data["INTERNAL_TOKEN"]
+    )
+    return wrapped, {"http": protocol, "loop": "asyncio"}
+
+
 class LazyCapacityApp:
     def __init__(self) -> None:
         self._app: FastAPI | None = None
@@ -723,9 +737,11 @@ if __name__ == "__main__":
     from scripts.capacity.loop_lag import RecordLoopLag
     from scripts.capacity.timing import RecordRequestTiming
 
+    measured_app, transport_options = api_transport_options(create_capacity_app(), runtime())
     uvicorn.run(
-        RecordLoopLag(RecordRequestTiming(create_capacity_app())),
+        RecordLoopLag(RecordRequestTiming(measured_app)),
         host=DEFAULT_HOST,
         port=urlparse(runtime()["API_URL"]).port,
         log_level="info",
+        **transport_options,
     )

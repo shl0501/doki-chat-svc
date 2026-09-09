@@ -27,3 +27,11 @@ Physical transport pause and buffer size must coincide with a send entered on th
 Fourteen focused tests pass: exact accepted handoff/no prefetch, authentication and one-request instrumentation, and rejection of false-positive block/canonical evidence. No live launch was performed for this extension.
 
 Deadline expiry preserves all completed observations and check results. A completed/cleaned-up attempt with no correlated TCP block is NOT_EXERCISED; missing or unfinished canonical/cleanup evidence remains FAIL. Setup and polling share one absolute deadline.
+
+The owned replica runtime now accepts optional profile `api_sender_probe_id`.
+It validates a 1–64 character ASCII alphanumeric identifier before creating
+resources, and adds `API_SENDER_PROBE_ID` only to `api-http-0`'s private runtime.
+The API wrapper requires explicit HTTP role and passes both the returned H11
+protocol and `loop="asyncio"` to Uvicorn. Other HTTP processes and the control
+process retain their normal transport. This hook is prepared and unit-tested;
+it does not itself run the driver or establish backpressure evidence.

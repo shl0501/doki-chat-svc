@@ -257,3 +257,38 @@ def test_shutdown_marker_requires_completed_lifespan(tmp_path, monkeypatch, shut
         assert data["generation"] == 2
         assert data["application_shutdown_complete"] is True
         assert data["at"] > 0
+
+
+def test_sender_probe_is_explicit_and_only_first_http_process():
+    from scripts.capacity.runtime import api_probe_config
+
+    profile = {"api_http_replicas": 2, "api_sender_probe_id": "Probe1"}
+    assert api_probe_config(profile, "api-http-0") == {"API_SENDER_PROBE_ID": "Probe1"}
+    for role in ["api-http-1", "api-control", "chat", "worker0"]:
+        assert api_probe_config(profile, role) == {}
+    assert api_probe_config({}, "api-http-0") == {}
+    with pytest.raises(ValueError):
+        api_probe_config({"api_sender_probe_id": "Probe1"}, "api-http-0")
+    with pytest.raises(ValueError):
+        api_probe_config({**profile, "api_sender_probe_id": "한글"}, "api-http-0")
+
+
+def test_sender_probe_wrapper_requires_http_role_and_explicit_protocol():
+    from fastapi import FastAPI
+
+    from scripts.capacity.api_server import api_transport_options
+
+    app = FastAPI()
+    assert api_transport_options(app, {}) == (app, {})
+    data = {
+        "API_SENDER_PROBE_ID": "Probe1",
+        "INTERNAL_TOKEN": "synthetic",
+        "API_ENV": {"API_PROCESS_ROLE": "control"},
+    }
+    with pytest.raises(ValueError):
+        api_transport_options(app, data)
+    data["API_ENV"]["API_PROCESS_ROLE"] = "http"
+    wrapped, options = api_transport_options(app, data)
+    assert wrapped is not app
+    assert options["loop"] == "asyncio"
+    assert options["http"].__name__ != "H11Protocol"
