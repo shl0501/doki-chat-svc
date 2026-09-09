@@ -1,0 +1,147 @@
+{
+  "schema_version": 1,
+  "api_source": "ca88c211e8e5178c08ef7127916cd337fb073347",
+  "http_kill_fixture": "8d46fb309ddf6597580b4f13887ac4fe7e1a1862",
+  "drain_control_fixture": "eca626cb",
+  "cases": [
+    {
+      "http_replicas": 1,
+      "fault": "http-kill",
+      "artifact": "/private/tmp/rqc-api-replicas-1-http-kill-20260910",
+      "passed": true,
+      "errors": [],
+      "audits": {
+        "canonical": true,
+        "history": true,
+        "inventory": true
+      },
+      "signal_proof": [
+        {
+          "signal": "SIGKILL",
+          "exit_code": -9
+        }
+      ],
+      "cleanup": {
+        "owned_container_removed": true,
+        "archive_exit_code": 0,
+        "processes_exited": true,
+        "errors": []
+      },
+      "receipt_redelivery_proved": false
+    },
+    {
+      "http_replicas": 2,
+      "fault": "http-kill",
+      "artifact": "/private/tmp/rqc-api-replicas-2-http-kill-20260910",
+      "passed": true,
+      "errors": [],
+      "audits": {
+        "canonical": true,
+        "history": true,
+        "inventory": true
+      },
+      "signal_proof": [
+        {
+          "signal": "SIGKILL",
+          "exit_code": -9
+        }
+      ],
+      "cleanup": {
+        "owned_container_removed": true,
+        "archive_exit_code": 0,
+        "processes_exited": true,
+        "errors": []
+      },
+      "receipt_redelivery_proved": false
+    },
+    {
+      "http_replicas": 4,
+      "fault": "http-kill",
+      "artifact": "/private/tmp/rqc-api-replicas-4-http-kill-20260910",
+      "passed": true,
+      "errors": [],
+      "audits": {
+        "canonical": true,
+        "history": true,
+        "inventory": true
+      },
+      "signal_proof": [
+        {
+          "signal": "SIGKILL",
+          "exit_code": -9
+        }
+      ],
+      "cleanup": {
+        "owned_container_removed": true,
+        "archive_exit_code": 0,
+        "processes_exited": true,
+        "errors": []
+      },
+      "receipt_redelivery_proved": false
+    },
+    {
+      "http_replicas": 2,
+      "fault": "http-drain",
+      "artifact": "/private/tmp/rqc-api-replicas-2-http-drain-02-20260910",
+      "passed": true,
+      "errors": [],
+      "audits": {
+        "canonical": true,
+        "history": true,
+        "inventory": true
+      },
+      "signal_proof": [
+        {
+          "signal": "SIGTERM",
+          "exit_code": -15,
+          "application_shutdown_complete": true
+        }
+      ],
+      "cleanup": {
+        "owned_container_removed": true,
+        "archive_exit_code": 0,
+        "processes_exited": true,
+        "errors": []
+      },
+      "receipt_redelivery_proved": false
+    },
+    {
+      "http_replicas": 2,
+      "fault": "control-claim-kill",
+      "artifact": "/private/tmp/rqc-api-replicas-2-control-claim-kill-20260910",
+      "passed": false,
+      "errors": [
+        {
+          "error_type": "RuntimeError",
+          "code": "immutable reconnect failed"
+        }
+      ],
+      "audits": {
+        "canonical": false,
+        "history": false,
+        "inventory": true
+      },
+      "signal_proof": [
+        {
+          "signal": "SIGKILL",
+          "exit_code": -9
+        }
+      ],
+      "cleanup": {
+        "owned_container_removed": true,
+        "archive_exit_code": 0,
+        "processes_exited": true,
+        "errors": []
+      },
+      "receipt_redelivery_proved": true
+    }
+  ],
+  "excluded_false_positive": "/private/tmp/rqc-api-replicas-2-http-drain-20260910",
+  "untested": [
+    "1-http-drain",
+    "4-http-drain",
+    "1-control-claim-kill",
+    "4-control-claim-kill"
+  ],
+  "capacity_qualified": false
+}
