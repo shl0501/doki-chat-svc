@@ -66,6 +66,6 @@ def test_run_event_routes_use_internal_auth_even_in_local_mode(monkeypatch):
     module = importlib.import_module("relationship_quest_chat.adapters.http.app")
     monkeypatch.setenv("RQC_INTERNAL_AUTH_TOKEN", "synthetic-feed-token")
     client = TestClient(module.app)
-    for action in ("claim", "ack", "release"):
+    for action in ("claim", "ack", "release", "resolve"):
         response = client.post("/internal/run-events:" + action, json={})
         assert response.status_code == 401

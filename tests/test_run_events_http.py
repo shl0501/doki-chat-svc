@@ -44,3 +44,41 @@ def test_internal_feed_rejects_auth_and_invalid_input_before_store():
         }
     finally:
         asyncio.run(runner.close())
+
+
+def test_resolve_validates_batch_without_database_access():
+    from types import SimpleNamespace
+
+    from relationship_quest_chat.adapters.http.bounded_calls import BoundedCallRunner
+    from relationship_quest_chat.adapters.http.run_events import create_run_events_router
+
+    class ForbiddenEngine:
+        def connect(self):
+            raise AssertionError("invalid reference reached DB")
+
+    runner = BoundedCallRunner(1, max_waiters=1, wait_timeout=0.1)
+    app = FastAPI()
+    app.include_router(
+        create_run_events_router(
+            SimpleNamespace(_engine=ForbiddenEngine()),
+            internal_token=lambda: "secret",
+            runner=lambda: runner,
+        )
+    )
+    client = TestClient(app)
+    headers = {"X-RQC-Internal-Token": "secret"}
+    ref = dict(ownerId="owner", runId="run", jobId="job", attempt=1, terminalEventId="1")
+    try:
+        for body in (
+            {"references": []},
+            {"references": [ref] * 21},
+            {"references": [ref, ref]},
+            {"references": [ref | {"terminalEventId": str(2**63)}]},
+            {"references": [ref | {"attempt": True}]},
+        ):
+            assert (
+                client.post("/internal/run-events:resolve", json=body, headers=headers).status_code
+                == 422
+            )
+    finally:
+        asyncio.run(runner.close())

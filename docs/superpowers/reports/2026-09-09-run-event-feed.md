@@ -60,3 +60,21 @@ or terminal references still fail closed; a failed attempt with no committed tur
 A real PostgreSQL test proves retrying the committed failed turn raises `TurnSuperseded` and does
 not increment its attempt, preserving the canonical history reference. API still must prevent a
 local retry from overwriting its own history binding before Chat rejects it.
+
+## Lost acceptance identity resolution
+
+`POST /internal/run-events:resolve` accepts authenticated `{references:[{ownerId,
+runId,jobId,attempt,terminalEventId}]}` with 1–20 unique references, a 16 KiB body
+and 64 KiB response ceiling. It returns `{manifests:[...]}` in the same order,
+adding `clientMessageId`, `turnNo`, `executionMode`, and `kind` (`OPENING` or
+`MESSAGE`). This permits API recovery to bind an already-existing immutable local
+request after its accepted frame was lost. It does not create API requests or
+start a generation.
+
+The one-statement lookup joins exact owner/run/job/terminal event/attempt and
+selects scalar fields only. Execution mode comes from the immutable accepted
+attempt; a pinned opening uses its immutable terminal mode. The current job mode
+is never substituted for a historical attempt. Unknown references fail the whole
+batch with 404; ambiguous immutable metadata yields 409. Malformed/duplicate
+references fail before DB access. Tests include a failed inline attempt followed
+by a worker retry: the old manifest still reports inline.
