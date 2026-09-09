@@ -117,6 +117,8 @@ def serve(args, config):
                             except TimeoutError:
                                 if streaming:
                                     yield "x" * config["stream_chunk_bytes"]
+                    if job.run_id != "probe" and args.completion == "paced":
+                        await asyncio.sleep((int(job.run_id.split("-")[-1]) // 4) * 0.05)
                     persisted = repo.load_run(job.run_id)
                     text = "Synthetic capacity probe completed."
                     yield GeneratedTurnText(
@@ -407,6 +409,8 @@ async def cell(args, config, target, mode, directory):
         str(args.repo_root),
         "--config",
         str(args.config),
+        "--completion",
+        args.completion,
     ]
     with log_path.open("w") as log:
         process = subprocess.Popen(
@@ -503,6 +507,9 @@ async def cell(args, config, target, mode, directory):
             )
             result.update(
                 mode=mode,
+                completion_scenario=args.completion,
+                completion_batch=4 if args.completion == "paced" else target,
+                completion_batch_interval_seconds=0.05 if args.completion == "paced" else 0,
                 samples=samples,
                 scope=config["scope"],
                 hold_seconds=config["hold_seconds"],
@@ -588,6 +595,7 @@ def main():
         action="store_true",
         help="Explicitly enable targets above25 after coordination",
     )
+    parser.add_argument("--completion", choices=["synchronized", "paced"], default="synchronized")
     parser.add_argument("--serve", action="store_true")
     parser.add_argument("--port", type=int, default=0)
     parser.add_argument("--target", type=int, default=2)

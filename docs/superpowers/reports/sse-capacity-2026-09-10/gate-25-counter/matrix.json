@@ -1,0 +1,834 @@
+{
+  "tested_revision": "6207e3e969ca52b6464b58182b21706cbe401278",
+  "source_dirty": false,
+  "source_status": "",
+  "validated_capacity": false,
+  "config": {
+    "scope": "one real TCP Chat process; synthetic provider; in-memory repository; one generation per SSE",
+    "targets": [
+      25
+    ],
+    "modes": [
+      "idle"
+    ],
+    "hold_seconds": 1.0,
+    "stream_interval_seconds": 0.2,
+    "stream_chunk_bytes": 256,
+    "heartbeat_seconds": 0.5,
+    "idle_heartbeat_seconds": 30.0,
+    "owner_probe_reserve": 1,
+    "db_call_workers": 16,
+    "resource_budget": {
+      "max_rss_bytes": 1073741824,
+      "max_file_descriptors": 4096,
+      "max_cpu_one_core_percent": 95.0,
+      "max_consecutive_cpu_samples": 3
+    },
+    "db_call_waiters": 8,
+    "db_call_wait_seconds": 0.25,
+    "admission_ramp_concurrency": 4
+  },
+  "completed_cells": 1,
+  "planned_cells": 1,
+  "cells": [
+    {
+      "result": "CLIENT_FAILURE",
+      "target": 25,
+      "sustained_sse_min": 25,
+      "sustained_client_accepted_min": 25,
+      "sustained_generation_owner_min": 25,
+      "peak_sse": 25,
+      "peak_generation_owners_including_probe": 26,
+      "peak_rss_bytes": 101023744,
+      "peak_file_descriptors": 34,
+      "peak_cpu_one_core_percent": 10.407013828653223,
+      "peak_queued_bytes": 1172,
+      "normal_seconds": 0.01642724999692291,
+      "resource_guard": null,
+      "client_errors": [
+        "ValueError: incomplete SSE terminal"
+      ],
+      "final": {
+        "peak_workload_sse": 25,
+        "peak_owner_active": 26,
+        "peak_queued_bytes": 15916,
+        "workload_sse": 0,
+        "owner_active": 0,
+        "owner_tasks": 0,
+        "capacity_active": 0,
+        "queued_bytes": 0,
+        "db_calls_waiting": 0,
+        "db_call_rejections": [
+          {
+            "operation": "commit_generation_text",
+            "error": "bounded call queue is full",
+            "running": 16,
+            "waiting": 8
+          }
+        ],
+        "db_calls_running": 0,
+        "rss_peak_bytes": 101023744,
+        "file_descriptors": 9,
+        "cpu_one_core_percent": 7.907819940124695,
+        "provider_closed": 26,
+        "configured_owner_cap": 26,
+        "generation_jobs": [
+          {
+            "run_id": "load-0",
+            "job_id": "gen_429776977eec4b9fb6166c8121f834ec",
+            "attempt": 1,
+            "status": "READY",
+            "error_code": null,
+            "retryable": null,
+            "lease_present": false,
+            "terminal": {
+              "type": "output_ready",
+              "attempt": 1,
+              "event_id": 30
+            }
+          },
+          {
+            "run_id": "load-1",
+            "job_id": "gen_5d1e4162260d4850be55c3b978a55fdf",
+            "attempt": 1,
+            "status": "READY",
+            "error_code": null,
+            "retryable": null,
+            "lease_present": false,
+            "terminal": {
+              "type": "output_ready",
+              "attempt": 1,
+              "event_id": 32
+            }
+          },
+          {
+            "run_id": "load-2",
+            "job_id": "gen_2e7c43bcc5914e499b7e2b39a5d5be38",
+            "attempt": 1,
+            "status": "READY",
+            "error_code": null,
+            "retryable": null,
+            "lease_present": false,
+            "terminal": {
+              "type": "output_ready",
+              "attempt": 1,
+              "event_id": 34
+            }
+          },
+          {
+            "run_id": "load-3",
+            "job_id": "gen_a6c5d9deb6c24f059927949624524ef7",
+            "attempt": 1,
+            "status": "READY",
+            "error_code": null,
+            "retryable": null,
+            "lease_present": false,
+            "terminal": {
+              "type": "output_ready",
+              "attempt": 1,
+              "event_id": 36
+            }
+          },
+          {
+            "run_id": "load-4",
+            "job_id": "gen_80b841baaa974c428983f63a28e893fe",
+            "attempt": 1,
+            "status": "READY",
+            "error_code": null,
+            "retryable": null,
+            "lease_present": false,
+            "terminal": {
+              "type": "output_ready",
+              "attempt": 1,
+              "event_id": 38
+            }
+          },
+          {
+            "run_id": "load-5",
+            "job_id": "gen_fcfd6b0b0bf846158a3264979c0ccfe1",
+            "attempt": 1,
+            "status": "READY",
+            "error_code": null,
+            "retryable": null,
+            "lease_present": false,
+            "terminal": {
+              "type": "output_ready",
+              "attempt": 1,
+              "event_id": 40
+            }
+          },
+          {
+            "run_id": "load-6",
+            "job_id": "gen_d1eca095187d4ea0b1ff9938657c1eca",
+            "attempt": 1,
+            "status": "READY",
+            "error_code": null,
+            "retryable": null,
+            "lease_present": false,
+            "terminal": {
+              "type": "output_ready",
+              "attempt": 1,
+              "event_id": 42
+            }
+          },
+          {
+            "run_id": "load-7",
+            "job_id": "gen_37d1337e3a8549d98225a5c5d7dca7da",
+            "attempt": 1,
+            "status": "READY",
+            "error_code": null,
+            "retryable": null,
+            "lease_present": false,
+            "terminal": {
+              "type": "output_ready",
+              "attempt": 1,
+              "event_id": 44
+            }
+          },
+          {
+            "run_id": "load-8",
+            "job_id": "gen_6dfaeff3891e4368b94abc76995bca74",
+            "attempt": 1,
+            "status": "READY",
+            "error_code": null,
+            "retryable": null,
+            "lease_present": false,
+            "terminal": {
+              "type": "output_ready",
+              "attempt": 1,
+              "event_id": 46
+            }
+          },
+          {
+            "run_id": "load-9",
+            "job_id": "gen_cc36734bd7de4e648f34f1fa333116f3",
+            "attempt": 1,
+            "status": "READY",
+            "error_code": null,
+            "retryable": null,
+            "lease_present": false,
+            "terminal": {
+              "type": "output_ready",
+              "attempt": 1,
+              "event_id": 48
+            }
+          },
+          {
+            "run_id": "load-10",
+            "job_id": "gen_8f6e967ea6a04aedab24b8a619d6c821",
+            "attempt": 1,
+            "status": "READY",
+            "error_code": null,
+            "retryable": null,
+            "lease_present": false,
+            "terminal": {
+              "type": "output_ready",
+              "attempt": 1,
+              "event_id": 50
+            }
+          },
+          {
+            "run_id": "load-11",
+            "job_id": "gen_695430714def40bc8a4f5e7c81086837",
+            "attempt": 1,
+            "status": "READY",
+            "error_code": null,
+            "retryable": null,
+            "lease_present": false,
+            "terminal": {
+              "type": "output_ready",
+              "attempt": 1,
+              "event_id": 52
+            }
+          },
+          {
+            "run_id": "load-12",
+            "job_id": "gen_2fbb4ea733c34470859b66a47218bb67",
+            "attempt": 1,
+            "status": "READY",
+            "error_code": null,
+            "retryable": null,
+            "lease_present": false,
+            "terminal": {
+              "type": "output_ready",
+              "attempt": 1,
+              "event_id": 54
+            }
+          },
+          {
+            "run_id": "load-13",
+            "job_id": "gen_cab16846d4a34894b2dbdd738efa3c93",
+            "attempt": 1,
+            "status": "READY",
+            "error_code": null,
+            "retryable": null,
+            "lease_present": false,
+            "terminal": {
+              "type": "output_ready",
+              "attempt": 1,
+              "event_id": 56
+            }
+          },
+          {
+            "run_id": "load-14",
+            "job_id": "gen_f006cc12dab040f39b202c2b06d6faa4",
+            "attempt": 1,
+            "status": "READY",
+            "error_code": null,
+            "retryable": null,
+            "lease_present": false,
+            "terminal": {
+              "type": "output_ready",
+              "attempt": 1,
+              "event_id": 58
+            }
+          },
+          {
+            "run_id": "load-15",
+            "job_id": "gen_dab80283f8f940e6ac6bee40af8116ed",
+            "attempt": 1,
+            "status": "READY",
+            "error_code": null,
+            "retryable": null,
+            "lease_present": false,
+            "terminal": {
+              "type": "output_ready",
+              "attempt": 1,
+              "event_id": 60
+            }
+          },
+          {
+            "run_id": "load-16",
+            "job_id": "gen_06acf448f94b4705b2810dbd53fc6d6e",
+            "attempt": 1,
+            "status": "READY",
+            "error_code": null,
+            "retryable": null,
+            "lease_present": false,
+            "terminal": {
+              "type": "output_ready",
+              "attempt": 1,
+              "event_id": 62
+            }
+          },
+          {
+            "run_id": "load-17",
+            "job_id": "gen_957989a86afe4d01af552b6786f4dafe",
+            "attempt": 1,
+            "status": "READY",
+            "error_code": null,
+            "retryable": null,
+            "lease_present": false,
+            "terminal": {
+              "type": "output_ready",
+              "attempt": 1,
+              "event_id": 64
+            }
+          },
+          {
+            "run_id": "load-18",
+            "job_id": "gen_133a1cbd92c34b3fa05a578150ca52d8",
+            "attempt": 1,
+            "status": "READY",
+            "error_code": null,
+            "retryable": null,
+            "lease_present": false,
+            "terminal": {
+              "type": "output_ready",
+              "attempt": 1,
+              "event_id": 66
+            }
+          },
+          {
+            "run_id": "load-19",
+            "job_id": "gen_b63a4fb932b94f4199c9a5f7816abc50",
+            "attempt": 1,
+            "status": "READY",
+            "error_code": null,
+            "retryable": null,
+            "lease_present": false,
+            "terminal": {
+              "type": "output_ready",
+              "attempt": 1,
+              "event_id": 68
+            }
+          },
+          {
+            "run_id": "load-20",
+            "job_id": "gen_a2be994453a04e3abacf2f34eb8eaa34",
+            "attempt": 1,
+            "status": "READY",
+            "error_code": null,
+            "retryable": null,
+            "lease_present": false,
+            "terminal": {
+              "type": "output_ready",
+              "attempt": 1,
+              "event_id": 70
+            }
+          },
+          {
+            "run_id": "load-21",
+            "job_id": "gen_ef3666ed72854845b60d08f19a55c9ee",
+            "attempt": 1,
+            "status": "READY",
+            "error_code": null,
+            "retryable": null,
+            "lease_present": false,
+            "terminal": {
+              "type": "output_ready",
+              "attempt": 1,
+              "event_id": 72
+            }
+          },
+          {
+            "run_id": "load-22",
+            "job_id": "gen_5d4b6a6d04ad4a1cb4e808c6d86109d8",
+            "attempt": 1,
+            "status": "READY",
+            "error_code": null,
+            "retryable": null,
+            "lease_present": false,
+            "terminal": {
+              "type": "output_ready",
+              "attempt": 1,
+              "event_id": 74
+            }
+          },
+          {
+            "run_id": "load-23",
+            "job_id": "gen_add2f4f0e8fc4c1e8fceb32a039fffa3",
+            "attempt": 1,
+            "status": "READY",
+            "error_code": null,
+            "retryable": null,
+            "lease_present": false,
+            "terminal": {
+              "type": "output_ready",
+              "attempt": 1,
+              "event_id": 76
+            }
+          },
+          {
+            "run_id": "load-24",
+            "job_id": "gen_df88bd4b02044753912c8f8b1e4f0ea1",
+            "attempt": 1,
+            "status": "FAILED",
+            "error_code": "CLIENT_DISCONNECTED",
+            "retryable": true,
+            "lease_present": false,
+            "terminal": {
+              "type": "failed",
+              "attempt": 1,
+              "event_id": 77
+            }
+          }
+        ],
+        "ready_workload": 24,
+        "canonical_workload": 24
+      },
+      "measurement_window_seconds": 1.0114317499101162,
+      "ramp_seconds": 0.1653314169961959,
+      "clients": [
+        {
+          "open": false,
+          "accepted": true,
+          "ready": true,
+          "bytes": 791,
+          "job_id": "gen_429776977eec4b9fb6166c8121f834ec",
+          "accepted_at": 654512.737054083,
+          "last_event_id": 30,
+          "event_count": 4,
+          "seconds": 1.1821187919704244,
+          "closed_at": 654513.889252625
+        },
+        {
+          "open": false,
+          "accepted": true,
+          "ready": true,
+          "bytes": 791,
+          "job_id": "gen_5d1e4162260d4850be55c3b978a55fdf",
+          "accepted_at": 654512.737123375,
+          "last_event_id": 32,
+          "event_count": 4,
+          "seconds": 1.1642924579791725,
+          "closed_at": 654513.889265666
+        },
+        {
+          "open": false,
+          "accepted": true,
+          "ready": true,
+          "bytes": 791,
+          "job_id": "gen_2e7c43bcc5914e499b7e2b39a5d5be38",
+          "accepted_at": 654512.737152958,
+          "last_event_id": 34,
+          "event_count": 4,
+          "seconds": 1.16194500005804,
+          "closed_at": 654513.889275041
+        },
+        {
+          "open": false,
+          "accepted": true,
+          "ready": true,
+          "bytes": 791,
+          "job_id": "gen_a6c5d9deb6c24f059927949624524ef7",
+          "accepted_at": 654512.737177291,
+          "last_event_id": 36,
+          "event_count": 4,
+          "seconds": 1.1596834580413997,
+          "closed_at": 654513.889282583
+        },
+        {
+          "open": false,
+          "accepted": true,
+          "ready": true,
+          "bytes": 791,
+          "job_id": "gen_80b841baaa974c428983f63a28e893fe",
+          "accepted_at": 654512.755655708,
+          "last_event_id": 38,
+          "event_count": 4,
+          "seconds": 1.1468756250105798,
+          "closed_at": 654513.889907208
+        },
+        {
+          "open": false,
+          "accepted": true,
+          "ready": true,
+          "bytes": 791,
+          "job_id": "gen_fcfd6b0b0bf846158a3264979c0ccfe1",
+          "accepted_at": 654512.755683875,
+          "last_event_id": 40,
+          "event_count": 4,
+          "seconds": 1.144933333969675,
+          "closed_at": 654513.89062775
+        },
+        {
+          "open": false,
+          "accepted": true,
+          "ready": true,
+          "bytes": 791,
+          "job_id": "gen_d1eca095187d4ea0b1ff9938657c1eca",
+          "accepted_at": 654512.755705541,
+          "last_event_id": 42,
+          "event_count": 4,
+          "seconds": 1.1427225830266252,
+          "closed_at": 654513.890638375
+        },
+        {
+          "open": false,
+          "accepted": true,
+          "ready": true,
+          "bytes": 791,
+          "job_id": "gen_37d1337e3a8549d98225a5c5d7dca7da",
+          "accepted_at": 654512.755742041,
+          "last_event_id": 44,
+          "event_count": 4,
+          "seconds": 1.1403968749800697,
+          "closed_at": 654513.890646083
+        },
+        {
+          "open": false,
+          "accepted": true,
+          "ready": true,
+          "bytes": 791,
+          "job_id": "gen_6dfaeff3891e4368b94abc76995bca74",
+          "accepted_at": 654512.777004166,
+          "last_event_id": 46,
+          "event_count": 4,
+          "seconds": 1.1266996669583023,
+          "closed_at": 654513.890653666
+        },
+        {
+          "open": false,
+          "accepted": true,
+          "ready": true,
+          "bytes": 792,
+          "job_id": "gen_cc36734bd7de4e648f34f1fa333116f3",
+          "accepted_at": 654512.777031583,
+          "last_event_id": 48,
+          "event_count": 4,
+          "seconds": 1.1241092500276864,
+          "closed_at": 654513.890660625
+        },
+        {
+          "open": false,
+          "accepted": true,
+          "ready": true,
+          "bytes": 795,
+          "job_id": "gen_8f6e967ea6a04aedab24b8a619d6c821",
+          "accepted_at": 654512.777052208,
+          "last_event_id": 50,
+          "event_count": 4,
+          "seconds": 1.1218990000197664,
+          "closed_at": 654513.890666791
+        },
+        {
+          "open": false,
+          "accepted": true,
+          "ready": true,
+          "bytes": 795,
+          "job_id": "gen_695430714def40bc8a4f5e7c81086837",
+          "accepted_at": 654512.777069333,
+          "last_event_id": 52,
+          "event_count": 4,
+          "seconds": 1.1191442080307752,
+          "closed_at": 654513.890673208
+        },
+        {
+          "open": false,
+          "accepted": true,
+          "ready": true,
+          "bytes": 795,
+          "job_id": "gen_2fbb4ea733c34470859b66a47218bb67",
+          "accepted_at": 654512.797678625,
+          "last_event_id": 54,
+          "event_count": 4,
+          "seconds": 1.105664208997041,
+          "closed_at": 654513.891034625
+        },
+        {
+          "open": false,
+          "accepted": true,
+          "ready": true,
+          "bytes": 795,
+          "job_id": "gen_cab16846d4a34894b2dbdd738efa3c93",
+          "accepted_at": 654512.797703166,
+          "last_event_id": 56,
+          "event_count": 4,
+          "seconds": 1.1032150420360267,
+          "closed_at": 654513.891043041
+        },
+        {
+          "open": false,
+          "accepted": true,
+          "ready": true,
+          "bytes": 795,
+          "job_id": "gen_f006cc12dab040f39b202c2b06d6faa4",
+          "accepted_at": 654512.797722291,
+          "last_event_id": 58,
+          "event_count": 4,
+          "seconds": 1.1008761660195887,
+          "closed_at": 654513.89104925
+        },
+        {
+          "open": false,
+          "accepted": true,
+          "ready": true,
+          "bytes": 795,
+          "job_id": "gen_dab80283f8f940e6ac6bee40af8116ed",
+          "accepted_at": 654512.797739958,
+          "last_event_id": 60,
+          "event_count": 4,
+          "seconds": 1.0985959579702467,
+          "closed_at": 654513.891055375
+        },
+        {
+          "open": false,
+          "accepted": true,
+          "ready": true,
+          "bytes": 795,
+          "job_id": "gen_06acf448f94b4705b2810dbd53fc6d6e",
+          "accepted_at": 654512.819038875,
+          "last_event_id": 62,
+          "event_count": 4,
+          "seconds": 1.084736124961637,
+          "closed_at": 654513.891363583
+        },
+        {
+          "open": false,
+          "accepted": true,
+          "ready": true,
+          "bytes": 795,
+          "job_id": "gen_957989a86afe4d01af552b6786f4dafe",
+          "accepted_at": 654512.819066416,
+          "last_event_id": 64,
+          "event_count": 4,
+          "seconds": 1.082347708987072,
+          "closed_at": 654513.891371375
+        },
+        {
+          "open": false,
+          "accepted": true,
+          "ready": true,
+          "bytes": 795,
+          "job_id": "gen_133a1cbd92c34b3fa05a578150ca52d8",
+          "accepted_at": 654512.819088333,
+          "last_event_id": 66,
+          "event_count": 4,
+          "seconds": 1.0804544580169022,
+          "closed_at": 654513.891799541
+        },
+        {
+          "open": false,
+          "accepted": true,
+          "ready": true,
+          "bytes": 795,
+          "job_id": "gen_b63a4fb932b94f4199c9a5f7816abc50",
+          "accepted_at": 654512.819138416,
+          "last_event_id": 68,
+          "event_count": 4,
+          "seconds": 1.0781956668943167,
+          "closed_at": 654513.891810208
+        },
+        {
+          "open": false,
+          "accepted": true,
+          "ready": true,
+          "bytes": 795,
+          "job_id": "gen_a2be994453a04e3abacf2f34eb8eaa34",
+          "accepted_at": 654512.839822291,
+          "last_event_id": 70,
+          "event_count": 4,
+          "seconds": 1.0641020409530029,
+          "closed_at": 654513.891817666
+        },
+        {
+          "open": false,
+          "accepted": true,
+          "ready": true,
+          "bytes": 795,
+          "job_id": "gen_ef3666ed72854845b60d08f19a55c9ee",
+          "accepted_at": 654512.839848666,
+          "last_event_id": 72,
+          "event_count": 4,
+          "seconds": 1.061677832971327,
+          "closed_at": 654513.891824458
+        },
+        {
+          "open": false,
+          "accepted": true,
+          "ready": true,
+          "bytes": 795,
+          "job_id": "gen_5d4b6a6d04ad4a1cb4e808c6d86109d8",
+          "accepted_at": 654512.83991775,
+          "last_event_id": 74,
+          "event_count": 4,
+          "seconds": 1.0594372079940513,
+          "closed_at": 654513.891831208
+        },
+        {
+          "open": false,
+          "accepted": true,
+          "ready": true,
+          "bytes": 795,
+          "job_id": "gen_add2f4f0e8fc4c1e8fceb32a039fffa3",
+          "accepted_at": 654512.839958916,
+          "last_event_id": 76,
+          "event_count": 4,
+          "seconds": 1.0570240420056507,
+          "closed_at": 654513.891837625
+        },
+        {
+          "open": false,
+          "accepted": true,
+          "ready": false,
+          "bytes": 374,
+          "job_id": "gen_df88bd4b02044753912c8f8b1e4f0ea1",
+          "accepted_at": 654512.852087833,
+          "last_event_id": 25,
+          "event_count": 2,
+          "error": "ValueError: incomplete SSE terminal",
+          "closed_at": 654513.886762833
+        }
+      ],
+      "actual_continuous_cohort": true,
+      "evidence_class": "short synthetic observation; not validated capacity",
+      "validated_capacity": false,
+      "mode": "idle",
+      "samples": [
+        {
+          "peak_workload_sse": 25,
+          "peak_owner_active": 25,
+          "peak_queued_bytes": 1172,
+          "workload_sse": 25,
+          "owner_active": 25,
+          "owner_tasks": 25,
+          "capacity_active": 25,
+          "queued_bytes": 0,
+          "db_calls_waiting": 0,
+          "db_call_rejections": [],
+          "db_calls_running": 0,
+          "rss_peak_bytes": 100925440,
+          "file_descriptors": 34,
+          "cpu_one_core_percent": 10.407013828653223,
+          "provider_closed": 0,
+          "configured_owner_cap": 26,
+          "client_accepted_open": 25
+        },
+        {
+          "peak_workload_sse": 25,
+          "peak_owner_active": 26,
+          "peak_queued_bytes": 1172,
+          "workload_sse": 25,
+          "owner_active": 25,
+          "owner_tasks": 25,
+          "capacity_active": 25,
+          "queued_bytes": 0,
+          "db_calls_waiting": 0,
+          "db_call_rejections": [],
+          "db_calls_running": 0,
+          "rss_peak_bytes": 101023744,
+          "file_descriptors": 34,
+          "cpu_one_core_percent": 1.283878001608759,
+          "provider_closed": 1,
+          "configured_owner_cap": 26,
+          "client_accepted_open": 25
+        },
+        {
+          "peak_workload_sse": 25,
+          "peak_owner_active": 26,
+          "peak_queued_bytes": 1172,
+          "workload_sse": 25,
+          "owner_active": 25,
+          "owner_tasks": 25,
+          "capacity_active": 25,
+          "queued_bytes": 0,
+          "db_calls_waiting": 0,
+          "db_call_rejections": [],
+          "db_calls_running": 0,
+          "rss_peak_bytes": 101023744,
+          "file_descriptors": 34,
+          "cpu_one_core_percent": 0.4314734107125813,
+          "provider_closed": 1,
+          "configured_owner_cap": 26,
+          "client_accepted_open": 25
+        },
+        {
+          "peak_workload_sse": 25,
+          "peak_owner_active": 26,
+          "peak_queued_bytes": 1172,
+          "workload_sse": 25,
+          "owner_active": 25,
+          "owner_tasks": 25,
+          "capacity_active": 25,
+          "queued_bytes": 0,
+          "db_calls_waiting": 0,
+          "db_call_rejections": [],
+          "db_calls_running": 0,
+          "rss_peak_bytes": 101023744,
+          "file_descriptors": 34,
+          "cpu_one_core_percent": 0.493894259976972,
+          "provider_closed": 1,
+          "configured_owner_cap": 26,
+          "client_accepted_open": 25
+        }
+      ],
+      "scope": "one real TCP Chat process; synthetic provider; in-memory repository; one generation per SSE",
+      "hold_seconds": 1.0,
+      "configured_owner_cap": 26,
+      "normal_probe": {
+        "open": false,
+        "accepted": true,
+        "ready": true,
+        "bytes": 789,
+        "job_id": "gen_da741b7ac900487ca58c73abaf1837c1",
+        "accepted_at": 654512.863309083,
+        "last_event_id": 28,
+        "event_count": 4,
+        "seconds": 0.01642724999692291,
+        "closed_at": 654512.875338875
+      },
+      "server_log": "/private/tmp/rqc-capacity-25-counter/idle-25.server.txt"
+    }
+  ]
+}
