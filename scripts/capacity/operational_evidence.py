@@ -14,6 +14,16 @@ from scripts.capacity.telemetry import MONOTONIC_FIELD
 
 _LIFECYCLE_PURPOSES = {"session", "end", "check"}
 _CAPACITY_OUTCOMES = {"completed", "rejected", "cancelled", "error"}
+_LIFECYCLE_ATTEMPT_OUTCOMES = {
+    "succeeded",
+    "not_exhausted",
+    "retry",
+    "deferred",
+    "lease_lost",
+    "timeout",
+    "cancelled",
+    "error",
+}
 _STREAM_PHASES = {"preparation", "binding", "stream"}
 _STREAM_OUTCOMES = {"promoted", "released", "rejected"}
 _REQUIRED_API_CAPACITY_SOURCES = {
@@ -106,7 +116,7 @@ def _validate_execution_event(errors, source, event):
     purpose = _purpose(event, required=True)
     if (
         purpose is False
-        or event.get("outcome") not in _CAPACITY_OUTCOMES
+        or event.get("outcome") not in _LIFECYCLE_ATTEMPT_OUTCOMES
         or not _integer(event.get("active"))
         or not _integer(event.get("waiting"))
         or not _number(event.get("due_age_ms"))
@@ -125,7 +135,7 @@ def _validate_completion_event(errors, source, event):
     purpose = _purpose(event, required=True)
     if (
         purpose is False
-        or event.get("outcome") not in _CAPACITY_OUTCOMES
+        or event.get("outcome") not in _LIFECYCLE_ATTEMPT_OUTCOMES
         or not _integer(event.get("active"))
         or not _integer(event.get("waiting"))
         or not _number(event.get("acquire_wait_ms"))
@@ -173,7 +183,7 @@ def _validate_streamed_api_capacity_event(errors, event):
         if source == "lifecycle_execution":
             key = _validate_execution_event(errors, source, event)
         elif source == "lifecycle_execution.budget":
-            key = _validate_capacity_event(errors, source, event, purpose_required=True)
+            key = _validate_capacity_event(errors, source, event, purpose_required=False)
         else:
             key = _validate_observer_event(errors, source, event)
     elif source.startswith("rest_lanes."):

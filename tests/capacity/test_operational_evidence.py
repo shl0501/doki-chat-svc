@@ -67,11 +67,23 @@ def lifecycle_stream_events():
             "event": "api.capacity.event",
             "source": "lifecycle_execution.budget",
             "lane": "lifecycle_execution",
-            "purpose": "end",
+            "purpose": None,
             "active": 0,
             "waiting": 0,
             "wait_ms": 1.25,
             "outcome": "completed",
+            "reason": None,
+        },
+        {
+            "event": "api.capacity.event",
+            "source": "lifecycle_execution",
+            "purpose": "check",
+            "active": 0,
+            "waiting": 0,
+            "due_age_ms": 4.0,
+            "claim_wait_ms": 1.5,
+            "execution_ms": 25.0,
+            "outcome": "deferred",
             "reason": None,
         },
         {
@@ -83,7 +95,7 @@ def lifecycle_stream_events():
             "acquire_wait_ms": 0.5,
             "claim_ms": 2.0,
             "execution_ms": 9.0,
-            "outcome": "completed",
+            "outcome": "succeeded",
             "reason": None,
         },
         {
@@ -360,8 +372,9 @@ def test_api_lifecycle_health_distinguishes_terminal_zero_from_missing_sources()
     assert result["ok"]
     assert lifecycle["ok"]
     assert lifecycle["terminal_zero_gauges"]
-    assert lifecycle["event_counts"]["lifecycle_execution.budget"]["end.completed"] == 1
-    assert lifecycle["event_counts"]["lifecycle_completion"]["end.completed"] == 1
+    assert lifecycle["event_counts"]["lifecycle_execution"]["check.deferred"] == 1
+    assert lifecycle["event_counts"]["lifecycle_execution.budget"]["none.completed"] == 1
+    assert lifecycle["event_counts"]["lifecycle_completion"]["end.succeeded"] == 1
     assert lifecycle["event_counts"]["rest_lanes.finalization"]["session.completed"] == 1
     assert lifecycle["event_counts"]["stream_capacity"]["stream.released"] == 1
     assert lifecycle["event_counts"]["lifecycle_observers"]["check.completed"] == 1
