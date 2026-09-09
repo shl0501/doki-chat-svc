@@ -58,11 +58,12 @@ def main():
     parser.add_argument('--profile', choices=('normal-1000-probe', 'high-100'), required=True)
     parser.add_argument('--api-http-replicas', type=int, choices=(1, 2, 4), default=2)
     parser.add_argument('--chat-replicas', type=int, choices=(1, 2, 4), default=2)
+    parser.add_argument('--reserve-receipt-slot', action='store_true')
     parser.add_argument('--api-source', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
     profile = load_profile(args.profile)
-    profile.update(require_relay_bytes=True, api_http_replicas=args.api_http_replicas, chat_replicas=args.chat_replicas,
+    profile.update(reserve_receipt_slot=args.reserve_receipt_slot, require_relay_bytes=True, api_http_replicas=args.api_http_replicas, chat_replicas=args.chat_replicas,
                    execution_state=True, process_owned_generation=True, run_events=True,
                    session_heads=True, bound_run_admission=True, event_driven_recovery=True)
     chat_allocations(profile, args.chat_replicas)

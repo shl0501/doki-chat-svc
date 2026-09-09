@@ -207,6 +207,9 @@ def api_capacity_environment(profile=None):
     """Budgets installed by the API child, also checked at its allowlist boundary."""
     profile = profile or {}
     return {
+        "CHAT_RECEIPT_RESERVED_SLOT_ENABLED": (
+            "true" if profile.get("reserve_receipt_slot") is True else "false"
+        ),
         "CHAT_STREAM_MAX_UNFINISHED_PER_PAIR": "64",
         "CHAT_STREAM_BOUNDED_RELAY_ENABLED": (
             "true" if profile.get("process_owned_generation") is True else "false"
