@@ -1,0 +1,104 @@
+{
+  "result": "NOT_EXERCISED",
+  "scope": "real loopback TCP + product inline service/response; in-memory repository; synthetic provider",
+  "draft_bytes": 14000,
+  "normal_seconds": 0.025062125059776008,
+  "socket_receive_buffer_requested": 4096,
+  "server_send_buffer_requested": 8192,
+  "transport_high_water": 16384,
+  "checks": {
+    "tcp_backpressure_exercised": false,
+    "normal_completed_while_slow_owned": false,
+    "both_canonical_ready_once": true,
+    "sdk_close_before_commit": true,
+    "lease_renewed": false,
+    "all_ownership_released": true
+  },
+  "final": {
+    "pause_writing": 0,
+    "resume_writing": 0,
+    "max_write_buffer": 0,
+    "max_send_wait_seconds": 4.366703797131777e-05,
+    "cancelled_sends": 0,
+    "provider_closed": {
+      "slow": 653000.195521875,
+      "normal": 653000.233372541
+    },
+    "committed_at": {
+      "slow": 653000.19584825,
+      "normal": 653000.233556875
+    },
+    "renewals": {},
+    "jobs": {
+      "slow": {
+        "status": "READY",
+        "attempts": 1,
+        "committed_turns": 1,
+        "terminal_events": [
+          "output_ready"
+        ]
+      },
+      "normal": {
+        "status": "READY",
+        "attempts": 1,
+        "committed_turns": 1,
+        "terminal_events": [
+          "output_ready"
+        ]
+      }
+    },
+    "capacity_active": 0,
+    "owner_active": 0,
+    "owner_tasks": 0,
+    "queued_bytes": 0,
+    "detach_reasons": {
+      "slow": "reader_closed",
+      "normal": "reader_closed"
+    }
+  },
+  "at_first_pause": null,
+  "after_normal": {
+    "pause_writing": 0,
+    "resume_writing": 0,
+    "max_write_buffer": 0,
+    "max_send_wait_seconds": 4.366703797131777e-05,
+    "cancelled_sends": 0,
+    "provider_closed": {
+      "slow": 653000.195521875,
+      "normal": 653000.233372541
+    },
+    "committed_at": {
+      "slow": 653000.19584825,
+      "normal": 653000.233556875
+    },
+    "renewals": {},
+    "jobs": {
+      "slow": {
+        "status": "READY",
+        "attempts": 1,
+        "committed_turns": 1,
+        "terminal_events": [
+          "output_ready"
+        ]
+      },
+      "normal": {
+        "status": "READY",
+        "attempts": 1,
+        "committed_turns": 1,
+        "terminal_events": [
+          "output_ready"
+        ]
+      }
+    },
+    "capacity_active": 0,
+    "owner_active": 0,
+    "owner_tasks": 0,
+    "queued_bytes": 0,
+    "detach_reasons": {
+      "slow": "reader_closed",
+      "normal": "reader_closed"
+    }
+  },
+  "tested_revision": "612dc665475c26ab0e6f0e30ba74a4274e0c007c",
+  "server_log": "/private/tmp/rqc-inline-tcp-small-control.server.log"
+}

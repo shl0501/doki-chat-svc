@@ -1,0 +1,130 @@
+{
+  "result": "PASS",
+  "scope": "real loopback TCP + product inline service/response; in-memory repository; synthetic provider",
+  "draft_bytes": 14000000,
+  "normal_seconds": 0.02333241596352309,
+  "socket_receive_buffer_requested": 4096,
+  "server_send_buffer_requested": 8192,
+  "transport_high_water": 16384,
+  "checks": {
+    "tcp_backpressure_exercised": true,
+    "normal_completed_while_slow_owned": true,
+    "both_canonical_ready_once": true,
+    "sdk_close_before_commit": true,
+    "lease_renewed": true,
+    "all_ownership_released": true
+  },
+  "final": {
+    "pause_writing": 1,
+    "resume_writing": 1,
+    "max_write_buffer": 21558,
+    "max_send_wait_seconds": 0.0224427079083398,
+    "cancelled_sends": 1,
+    "provider_closed": {
+      "normal": 652980.48081425,
+      "slow": 652985.901495625
+    },
+    "committed_at": {
+      "normal": 652980.481035291,
+      "slow": 652985.901654
+    },
+    "renewals": {
+      "slow": 109
+    },
+    "jobs": {
+      "slow": {
+        "status": "READY",
+        "attempts": 1,
+        "committed_turns": 1,
+        "terminal_events": [
+          "output_ready"
+        ]
+      },
+      "normal": {
+        "status": "READY",
+        "attempts": 1,
+        "committed_turns": 1,
+        "terminal_events": [
+          "output_ready"
+        ]
+      }
+    },
+    "capacity_active": 0,
+    "owner_active": 0,
+    "owner_tasks": 0,
+    "queued_bytes": 0,
+    "detach_reasons": {
+      "slow": "byte_capacity",
+      "normal": "reader_closed"
+    }
+  },
+  "at_first_pause": {
+    "pause_writing": 1,
+    "resume_writing": 0,
+    "max_write_buffer": 21558,
+    "max_send_wait_seconds": 4.4874963350594044e-05,
+    "cancelled_sends": 0,
+    "provider_closed": {},
+    "committed_at": {},
+    "renewals": {
+      "slow": 1
+    },
+    "jobs": {
+      "slow": {
+        "status": "GENERATING_TEXT",
+        "attempts": 1,
+        "committed_turns": 0,
+        "terminal_events": []
+      }
+    },
+    "capacity_active": 1,
+    "owner_active": 1,
+    "owner_tasks": 1,
+    "queued_bytes": 51107,
+    "detach_reasons": {
+      "slow": null
+    }
+  },
+  "after_normal": {
+    "pause_writing": 1,
+    "resume_writing": 0,
+    "max_write_buffer": 21558,
+    "max_send_wait_seconds": 0.0224427079083398,
+    "cancelled_sends": 1,
+    "provider_closed": {
+      "normal": 652980.48081425
+    },
+    "committed_at": {
+      "normal": 652980.481035291
+    },
+    "renewals": {
+      "slow": 1
+    },
+    "jobs": {
+      "slow": {
+        "status": "GENERATING_TEXT",
+        "attempts": 1,
+        "committed_turns": 0,
+        "terminal_events": []
+      },
+      "normal": {
+        "status": "READY",
+        "attempts": 1,
+        "committed_turns": 1,
+        "terminal_events": [
+          "output_ready"
+        ]
+      }
+    },
+    "capacity_active": 1,
+    "owner_active": 1,
+    "owner_tasks": 1,
+    "queued_bytes": 0,
+    "detach_reasons": {
+      "slow": "byte_capacity",
+      "normal": "reader_closed"
+    }
+  },
+  "tested_revision": "612dc665475c26ab0e6f0e30ba74a4274e0c007c",
+  "server_log": "/private/tmp/rqc-inline-tcp-backpressure.server.log"
+}
