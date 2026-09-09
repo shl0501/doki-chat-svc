@@ -189,3 +189,71 @@ def test_expired_replacement_budget_never_waits_full_readiness(monkeypatch):
     assert remaining_seconds(23, 120) == 3
     with pytest.raises(TimeoutError):
         remaining_seconds(19, 120)
+
+
+def test_signal_failure_cannot_be_hidden_by_stream_transport_catch():
+    from scripts.capacity.replica_fixture import OwnedFleet
+
+    owner = OwnedFleet({}, {}, lambda _: None)
+    owner.events = [dict(signal="SIGTERM", exit_code=-15, application_shutdown_complete=False)]
+    # Driver catches a hook exception as a failed wire attempt; later READY must not erase it.
+    try:
+        owner.assert_signal_outcomes()
+    except RuntimeError:
+        pass
+    recovered_ready = True
+    assert recovered_ready and not owner.signal_outcomes_valid()
+    with pytest.raises(RuntimeError):
+        owner.assert_signal_outcomes()
+
+
+@pytest.mark.parametrize("exit_code", [0, -15])
+def test_uvicorn_graceful_reraised_signal_requires_lifespan_proof(exit_code):
+    from scripts.capacity.replica_fixture import OwnedFleet
+
+    owner = OwnedFleet({}, {}, lambda _: None)
+    owner.events = [dict(signal="SIGTERM", exit_code=exit_code, application_shutdown_complete=True)]
+    owner.assert_signal_outcomes()
+    owner.events[0]["forced_kill"] = True
+    with pytest.raises(RuntimeError):
+        owner.assert_signal_outcomes()
+
+
+@pytest.mark.parametrize("shutdown_fails", [False, True])
+def test_shutdown_marker_requires_completed_lifespan(tmp_path, monkeypatch, shutdown_fails):
+    import json
+    import os
+    from contextlib import asynccontextmanager
+
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from scripts.capacity.api_server import instrument_shutdown
+
+    monkeypatch.setenv("CAPACITY_PROCESS_LABEL", "api-http-0")
+    monkeypatch.setenv("CAPACITY_PROCESS_GENERATION", "2")
+    monkeypatch.setenv("CAPACITY_RUN_DIR", str(tmp_path))
+    marker = tmp_path / "api-http-0-2-shutdown.json"
+
+    @asynccontextmanager
+    async def lifespan(app):
+        yield
+        if shutdown_fails:
+            raise RuntimeError("shutdown failed")
+
+    app = FastAPI(lifespan=lifespan)
+    instrument_shutdown(app)
+    if shutdown_fails:
+        with pytest.raises(RuntimeError, match="shutdown failed"):
+            with TestClient(app):
+                assert not marker.exists()
+        assert not marker.exists()
+    else:
+        with TestClient(app):
+            assert not marker.exists()
+        data = json.loads(marker.read_text())
+        assert data["pid"] == os.getpid()
+        assert data["label"] == "api-http-0"
+        assert data["generation"] == 2
+        assert data["application_shutdown_complete"] is True
+        assert data["at"] > 0

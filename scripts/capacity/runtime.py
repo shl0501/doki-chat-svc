@@ -545,6 +545,8 @@ def execute(profile, *, api_source, output, case_runner=None):
             child_env = {
                 **env,
                 "CAPACITY_RUNTIME_JSON": str(descriptor.runtime_path),
+                "CAPACITY_PROCESS_LABEL": role,
+                "CAPACITY_PROCESS_GENERATION": str(descriptor.generation),
                 "CAPACITY_TELEMETRY_PATH": str(output / f"{artifact}.telemetry.jsonl"),
             }
             if descriptor.module != "api_server":

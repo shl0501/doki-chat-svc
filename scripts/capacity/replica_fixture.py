@@ -222,7 +222,7 @@ class OwnedFleet:
 
         from scripts.capacity.runtime import remaining_seconds
 
-        _, process = self._owned(label, generation)
+        descriptor, process = self._owned(label, generation)
         if process.poll() is not None:
             raise ValueError("owned target already exited")
         event = dict(
@@ -242,9 +242,30 @@ class OwnedFleet:
         event["exited_at"] = time.time()
         event["exit_code"] = process.poll()
         self.events.append(event)
-        if (kill and event["exit_code"] != -9) or (
-            not kill and (event.get("forced_kill") or event["exit_code"] != 0)
-        ):
+        if not kill:
+            marker = descriptor.runtime_path.parent / f"{label}-{generation}-shutdown.json"
+            shutdown = json.loads(marker.read_text()) if marker.exists() else {}
+            event["application_shutdown_complete"] = (
+                shutdown.get("application_shutdown_complete") is True
+                and (shutdown.get("pid"), shutdown.get("label"), shutdown.get("generation"))
+                == (process.pid, label, generation)
+                and event["signalled_at"] <= shutdown.get("at", 0) <= event["exited_at"]
+            )
+        self.assert_signal_outcomes()
+
+    def signal_outcomes_valid(self):
+        signals = [event for event in self.events if "signal" in event]
+        return bool(signals) and all(
+            event["exit_code"] == -9
+            if event["signal"] == "SIGKILL"
+            else event["exit_code"] in (0, -15)
+            and not event.get("forced_kill")
+            and event.get("application_shutdown_complete") is True
+            for event in signals
+        )
+
+    def assert_signal_outcomes(self):
+        if not self.signal_outcomes_valid():
             raise RuntimeError("owned signal outcome mismatch")
 
     def replace(self, label, generation):
@@ -608,6 +629,7 @@ async def smoke_case(*, config, output, processes, inventory, descriptors, launc
                 if fault == "control-claim-kill":
                     await control_crash(owner, output, original, drivers[0], users[0])
                 else:
+                    owner.assert_signal_outcomes()
                     await asyncio.to_thread(owner.replace, "api-http-0", 1)
                 survivor = clients[1] if len(clients) > 1 else clients[0]
                 if target[0]:
@@ -781,6 +803,7 @@ async def smoke_case(*, config, output, processes, inventory, descriptors, launc
         observed_at=time.time(),
         passed=not errors
         and all(audit.get("ok") for audit in audits.values())
+        and (not fault or owner.signal_outcomes_valid())
         and (bool(fault) or all(row["ok"] for row in measurements.requests))
         and len([row for row in measurements.expected if row["status"] == "committed"]) == 16,
     )

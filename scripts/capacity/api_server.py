@@ -602,6 +602,35 @@ def instrument_capacity_tasks(app):
         raise RuntimeError("capacity route unavailable for role fixture")
 
 
+def instrument_shutdown(app):
+    import time
+    from contextlib import asynccontextmanager
+
+    from scripts.capacity.runtime import private_json
+
+    original = app.router.lifespan_context
+    label = os.environ["CAPACITY_PROCESS_LABEL"]
+    generation = int(os.environ["CAPACITY_PROCESS_GENERATION"])
+    marker = Path(os.environ["CAPACITY_RUN_DIR"]) / f"{label}-{generation}-shutdown.json"
+
+    @asynccontextmanager
+    async def observed(app):
+        async with original(app):
+            yield
+        private_json(
+            marker,
+            {
+                "pid": os.getpid(),
+                "label": label,
+                "generation": generation,
+                "application_shutdown_complete": True,
+                "at": time.time(),
+            },
+        )
+
+    app.router.lifespan_context = observed
+
+
 def install_control_claim_barrier():
     """Harness-only crash boundary after source claim, before local receipt apply."""
     data = runtime()
@@ -659,6 +688,8 @@ def create_capacity_app() -> FastAPI:
     app = create_real_app()
     if runtime().get("API_FLEET_MANIFEST") is not None:
         instrument_capacity_tasks(app)
+        if "--check" not in sys.argv:
+            instrument_shutdown(app)
     if os.getenv("API_PROCESS_ROLE", "combined") == "control":
         install_control_claim_barrier()
         return app

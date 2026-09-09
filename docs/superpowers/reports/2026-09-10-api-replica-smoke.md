@@ -52,3 +52,21 @@ No live fault outcome is claimed in this smoke report.
 The full API suite on `ca88c21` passed 1,261 tests, with 87 skipped, in 135.07 seconds.
 Anonymized counts and resource samples are retained in the adjacent JSON report.
 Private full artifacts remain under `/private/tmp/rqc-api-replicas-{1,2,4}-smoke-20260910`.
+
+### Drain oracle correction before rerun
+
+The first two-HTTP drain artifact remains unchanged at
+`/private/tmp/rqc-api-replicas-2-http-drain-20260910`. Its raw PASS is rejected by
+`fault-adjudication.json`: the driver caught a signal assertion as a stream
+failure, and later replay incorrectly hid the failed assertion. This is harness
+failure evidence, not an accepted drain result.
+
+Corrected runs require an exact PID and process-generation lifespan shutdown
+marker written only after application cleanup completes, no fallback SIGKILL,
+and a reaped owned process. Exit 0 and Uvicorn's graceful SIGTERM re-raise (-15)
+are accepted only with that marker. The assertion runs again outside the
+stream driver's exception boundary and gates the final report. HTTP-kill still
+requires observed exit -9. Replay must independently retain the original API
+turn, run, job, attempt, and committed turn identity. These remain functional
+recovery probes; unrelated messages start after recovery and do not demonstrate
+availability under sustained fault load.
