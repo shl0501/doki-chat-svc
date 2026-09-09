@@ -1,0 +1,81 @@
+{
+  "cases": [
+    {
+      "case": "synchronized25",
+      "tested_revision": "30ccddabaf08f77e12172cd4aab28366e9085254",
+      "source_dirty": false,
+      "result": "OBSERVED",
+      "started_utc": "2026-09-09T16:23:46.864716+00:00",
+      "finished_utc": "2026-09-09T16:23:58.279536+00:00",
+      "completion": "synchronized",
+      "hold_seconds": 10.0,
+      "config": {
+        "scope": "one real TCP Chat process; synthetic provider; in-memory repository; one generation per SSE",
+        "targets": [
+          25
+        ],
+        "modes": [
+          "idle"
+        ],
+        "hold_seconds": 10.0,
+        "stream_interval_seconds": 0.2,
+        "stream_chunk_bytes": 256,
+        "heartbeat_seconds": 0.5,
+        "idle_heartbeat_seconds": 30.0,
+        "owner_probe_reserve": 1,
+        "db_call_workers": 16,
+        "resource_budget": {
+          "max_rss_bytes": 1073741824,
+          "max_file_descriptors": 4096,
+          "max_cpu_one_core_percent": 95.0,
+          "max_consecutive_cpu_samples": 3
+        },
+        "db_call_waiters": 8,
+        "db_call_wait_seconds": 0.25,
+        "admission_ramp_concurrency": 4
+      }
+    },
+    {
+      "case": "heartbeat400",
+      "tested_revision": "30ccddabaf08f77e12172cd4aab28366e9085254",
+      "source_dirty": false,
+      "result": "OBSERVED",
+      "started_utc": "2026-09-09T16:24:10.128507+00:00",
+      "finished_utc": "2026-09-09T16:24:21.776641+00:00",
+      "completion": "paced",
+      "hold_seconds": 3.0,
+      "config": {
+        "scope": "one real TCP Chat process; synthetic provider; in-memory repository; one generation per SSE",
+        "targets": [
+          400
+        ],
+        "modes": [
+          "heartbeat"
+        ],
+        "hold_seconds": 3.0,
+        "stream_interval_seconds": 0.2,
+        "stream_chunk_bytes": 256,
+        "heartbeat_seconds": 0.5,
+        "idle_heartbeat_seconds": 30.0,
+        "owner_probe_reserve": 1,
+        "db_call_workers": 16,
+        "resource_budget": {
+          "max_rss_bytes": 1073741824,
+          "max_file_descriptors": 4096,
+          "max_cpu_one_core_percent": 95.0,
+          "max_consecutive_cpu_samples": 3
+        },
+        "db_call_waiters": 8,
+        "db_call_wait_seconds": 0.25,
+        "admission_ramp_concurrency": 4
+      }
+    }
+  ],
+  "sha256": {
+    "scripts/probe_inline_sse_capacity.py": "4da6f26e90ca96ffc2cc28b5ff410dcd181a124741c3806f7830bb736a143d31",
+    "src/relationship_quest_chat/application/inline_generation.py": "9f0be4808363a6c6ff2bde3be89810ae515d749d644e141fe2b4579fa7d48e47",
+    "src/relationship_quest_chat/adapters/http/bounded_calls.py": "4548776d1077307a6bdd0f94a3605f1a850872b976af51bd5614471830f74312"
+  },
+  "scope": "real loopback TCP, one Chat process, in-memory repository, synthetic provider",
+  "prior_failures_retained": true
+}
