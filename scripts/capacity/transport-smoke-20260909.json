@@ -1,0 +1,316 @@
+{
+  "scope": "controlled synthetic wire only; no product API/Chat/DB/provider baseline exercised",
+  "base_commit": "24fb45906f691ab78e233cc70888ef6b40bb7845",
+  "implementation": "new transport tools on probe branch; exact commit in delivery",
+  "results": {
+    "cap25": {
+      "schema": "connection-capacity-transport-v1",
+      "counts": {
+        "opened": 25,
+        "peak": 25,
+        "sustained": 25,
+        "errors": 0,
+        "early_eof": 0,
+        "intentional_disconnects": 0,
+        "wire_bytes": 2125
+      },
+      "elapsed_seconds": 0.5045185409253463,
+      "hold_seconds": 0.5,
+      "first_frame_p95_ms": 1.6394170233979821,
+      "failure_classes": {},
+      "processes": {
+        "fixture0": {
+          "peak_active_sse": 25,
+          "active_sse": 0,
+          "opened": 25,
+          "errors": 0,
+          "phases": [
+            {
+              "phase": "hold_begin",
+              "active_sse": 25
+            },
+            {
+              "phase": "hold_end",
+              "active_sse": 25
+            }
+          ],
+          "preparing": null,
+          "binding": null,
+          "end_observers": null,
+          "generation_in_flight": null,
+          "rejection_reason": null,
+          "upstream_pool_wait": null,
+          "fd_count": null,
+          "queued_bytes": null,
+          "event_loop_lag": null,
+          "cpu": null,
+          "rss": null
+        }
+      },
+      "cohorts": {
+        "normal": {
+          "opened": 25,
+          "errors": 0,
+          "early_eof": 0,
+          "intentional_disconnects": 0,
+          "wire_bytes": 2125
+        },
+        "slow": {
+          "opened": 0,
+          "errors": 0,
+          "early_eof": 0,
+          "intentional_disconnects": 0,
+          "wire_bytes": 0
+        }
+      },
+      "process_attribution": "configured_direct_target_labels_not_verified_server_pids",
+      "logical_calls": null,
+      "assessment": {
+        "status": "TRANSPORT_OBSERVED",
+        "requested_observers": 25,
+        "actual_peak_sse": 25,
+        "actual_sustained_sse": 25,
+        "fault_status": "NOT_REQUESTED",
+        "validated_capacity": null,
+        "operating_capacity": null,
+        "product_gates": "NOT_EXERCISED",
+        "reason": "Transport alone does not validate canonical, latency, resource or fleet gates."
+      },
+      "manifest": {
+        "workers": 1,
+        "replicas": 1,
+        "profile": "idle",
+        "resource_mode": "fixed",
+        "fault": "none",
+        "http_protocol": "HTTP/1.1",
+        "connection_reuse": "one connection per observer; no pool",
+        "workload_profile_verified": false,
+        "resource_budgets_verified": false,
+        "topology_verified": false,
+        "synthetic_only": true
+      }
+    },
+    "bp-large": {
+      "schema": "backpressure-transport-v1",
+      "transport_run": {
+        "schema": "connection-capacity-transport-v1",
+        "counts": {
+          "opened": 1,
+          "peak": 1,
+          "sustained": 1,
+          "errors": 0,
+          "early_eof": 0,
+          "intentional_disconnects": 0,
+          "wire_bytes": 85
+        },
+        "elapsed_seconds": 0.5022801250452176,
+        "hold_seconds": 0.5,
+        "first_frame_p95_ms": 0.7874160073697567,
+        "failure_classes": {},
+        "processes": {
+          "fixture0": {
+            "peak_active_sse": 1,
+            "active_sse": 0,
+            "opened": 1,
+            "errors": 0,
+            "phases": [
+              {
+                "phase": "hold_begin",
+                "active_sse": 1
+              },
+              {
+                "phase": "hold_end",
+                "active_sse": 1
+              }
+            ],
+            "preparing": null,
+            "binding": null,
+            "end_observers": null,
+            "generation_in_flight": null,
+            "rejection_reason": null,
+            "upstream_pool_wait": null,
+            "fd_count": null,
+            "queued_bytes": null,
+            "event_loop_lag": null,
+            "cpu": null,
+            "rss": null
+          }
+        },
+        "cohorts": {
+          "normal": {
+            "opened": 0,
+            "errors": 0,
+            "early_eof": 0,
+            "intentional_disconnects": 0,
+            "wire_bytes": 0
+          },
+          "slow": {
+            "opened": 1,
+            "errors": 0,
+            "early_eof": 0,
+            "intentional_disconnects": 0,
+            "wire_bytes": 85
+          }
+        },
+        "process_attribution": "configured_direct_target_labels_not_verified_server_pids",
+        "logical_calls": null,
+        "assessment": {
+          "status": "TRANSPORT_OBSERVED",
+          "requested_observers": 1,
+          "actual_peak_sse": 1,
+          "actual_sustained_sse": 1,
+          "fault_status": "NOT_REQUESTED",
+          "validated_capacity": null,
+          "operating_capacity": null,
+          "product_gates": "NOT_EXERCISED",
+          "reason": "Transport alone does not validate canonical, latency, resource or fleet gates."
+        }
+      },
+      "actual_slow_observers": 1,
+      "actual_normal_observers": 0,
+      "senders": [
+        {
+          "blocked_send_count": 5,
+          "max_send_wait_ms": 101.20520903728902,
+          "write_buffer_high_water_bytes": 24576,
+          "relayed_wire_bytes": 344149,
+          "connections": 1,
+          "relay_errors": 1
+        }
+      ],
+      "assessment": {
+        "status": "BACKPRESSURE_OBSERVED",
+        "transport": "TCP",
+        "isolation_status": "NOT_EXERCISED",
+        "reason": "Relay drain does not establish producer/canonical/lease/ACK isolation."
+      },
+      "manifest": {
+        "hop": "api-client",
+        "hop_verified": false,
+        "mode": "no-read",
+        "slow_percent": 100,
+        "seed": 1,
+        "duration": 0.5,
+        "http_protocol": "HTTP/1.1",
+        "synthetic_only": true,
+        "measurement_boundary": "relay_to_probe_client",
+        "upstream_reader_limit_bytes": 16384,
+        "downstream_write_high_water_bytes": 16384,
+        "max_copy_chunk_bytes": 16384,
+        "blocked_send_threshold_ms": 50,
+        "product_size_or_controlled_large_output": "must_be_declared_in_run_notes"
+      }
+    },
+    "bp-small": {
+      "schema": "backpressure-transport-v1",
+      "transport_run": {
+        "schema": "connection-capacity-transport-v1",
+        "counts": {
+          "opened": 1,
+          "peak": 1,
+          "sustained": 1,
+          "errors": 0,
+          "early_eof": 0,
+          "intentional_disconnects": 0,
+          "wire_bytes": 85
+        },
+        "elapsed_seconds": 0.5023885839618742,
+        "hold_seconds": 0.5,
+        "first_frame_p95_ms": 0.9731670143082738,
+        "failure_classes": {},
+        "processes": {
+          "fixture0": {
+            "peak_active_sse": 1,
+            "active_sse": 0,
+            "opened": 1,
+            "errors": 0,
+            "phases": [
+              {
+                "phase": "hold_begin",
+                "active_sse": 1
+              },
+              {
+                "phase": "hold_end",
+                "active_sse": 1
+              }
+            ],
+            "preparing": null,
+            "binding": null,
+            "end_observers": null,
+            "generation_in_flight": null,
+            "rejection_reason": null,
+            "upstream_pool_wait": null,
+            "fd_count": null,
+            "queued_bytes": null,
+            "event_loop_lag": null,
+            "cpu": null,
+            "rss": null
+          }
+        },
+        "cohorts": {
+          "normal": {
+            "opened": 0,
+            "errors": 0,
+            "early_eof": 0,
+            "intentional_disconnects": 0,
+            "wire_bytes": 0
+          },
+          "slow": {
+            "opened": 1,
+            "errors": 0,
+            "early_eof": 0,
+            "intentional_disconnects": 0,
+            "wire_bytes": 85
+          }
+        },
+        "process_attribution": "configured_direct_target_labels_not_verified_server_pids",
+        "logical_calls": null,
+        "assessment": {
+          "status": "TRANSPORT_OBSERVED",
+          "requested_observers": 1,
+          "actual_peak_sse": 1,
+          "actual_sustained_sse": 1,
+          "fault_status": "NOT_REQUESTED",
+          "validated_capacity": null,
+          "operating_capacity": null,
+          "product_gates": "NOT_EXERCISED",
+          "reason": "Transport alone does not validate canonical, latency, resource or fleet gates."
+        }
+      },
+      "actual_slow_observers": 1,
+      "actual_normal_observers": 0,
+      "senders": [
+        {
+          "blocked_send_count": 0,
+          "max_send_wait_ms": 0.11079199612140656,
+          "write_buffer_high_water_bytes": 0,
+          "relayed_wire_bytes": 85,
+          "connections": 1,
+          "relay_errors": 0
+        }
+      ],
+      "assessment": {
+        "status": "NOT_EXERCISED",
+        "transport": "TCP",
+        "isolation_status": "NOT_EXERCISED",
+        "reason": "Relay drain does not establish producer/canonical/lease/ACK isolation."
+      },
+      "manifest": {
+        "hop": "api-client",
+        "hop_verified": false,
+        "mode": "no-read",
+        "slow_percent": 100,
+        "seed": 1,
+        "duration": 0.5,
+        "http_protocol": "HTTP/1.1",
+        "synthetic_only": true,
+        "measurement_boundary": "relay_to_probe_client",
+        "upstream_reader_limit_bytes": 16384,
+        "downstream_write_high_water_bytes": 16384,
+        "max_copy_chunk_bytes": 16384,
+        "blocked_send_threshold_ms": 50,
+        "product_size_or_controlled_large_output": "must_be_declared_in_run_notes"
+      }
+    }
+  }
+}
