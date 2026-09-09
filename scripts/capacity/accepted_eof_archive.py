@@ -67,7 +67,7 @@ def sanitized(row):
             result[key + "_sha256"] = hashlib.sha256(value.encode()).hexdigest() if value is not None else None
         elif key == "payload" and value is not None:
             payload = json.loads(value)
-            result[key] = {k: v for k, v in payload.items() if k in {
+            result[key] = {k: v for k, v in (payload.items() if isinstance(payload, dict) else ()) if k in {
                 "attempt", "jobId", "runId", "turnNo", "errorCode", "retryable",
                 "status", "stateVersion", "assessedThroughTurn", "usedTurns", "terminalEventId",
             }}

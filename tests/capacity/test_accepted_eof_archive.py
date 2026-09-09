@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from scripts.capacity.accepted_eof_archive import CASES, decode, inspect_archive, rows
+from scripts.capacity.accepted_eof_archive import CASES, decode, inspect_archive, rows, sanitized
 
 
 def test_copy_escapes_and_null():
@@ -43,3 +43,7 @@ def test_truncated_copy_rejected(tmp_path):
     path.write_text("COPY runtime.generation_jobs (job_id) FROM stdin;\nx\n")
     with pytest.raises(ValueError, match="truncated"):
         list(rows(path))
+
+
+def test_receipt_json_null_payload():
+    assert sanitized({"payload": "null"})["payload"] == {}
