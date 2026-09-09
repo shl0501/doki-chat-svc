@@ -23,13 +23,14 @@ def install_api_transport_probe(app, *, probe_id, token):
         raise ValueError('internal probe token required')
     identity = probe_id.encode()
     metrics = dict(pause_writing=0, resume_writing=0, max_write_buffer_bytes=0,
-                   max_send_wait_ms=0.0, cancelled_sends=0, active_requests=0,
+                   max_send_wait_ms=0.0, blocked_send_count=0, max_blocked_send_wait_ms=0.0,
+                   cancelled_sends=0, active_requests=0,
                    request_started=False, request_finished=False,
                    transport_is_closing=False, connection_lost=False,
                    socket_send_buffer_requested=4096, write_high_water=16384)
 
     def selected(scope):
-        return (scope.get('type') == 'http'
+        return (scope is not None and scope.get('type') == 'http'
                 and (b'x-capacity-probe-id', identity) in scope.get('headers', ()))
 
     class Protocol(H11Protocol):
@@ -40,6 +41,7 @@ def install_api_transport_probe(app, *, probe_id, token):
 
         def pause_writing(self):
             if selected(getattr(self, 'scope', {})):
+                self.scope['_capacity_probe_flow'] = self.flow
                 metrics['pause_writing'] += 1
                 metrics['max_write_buffer_bytes'] = max(
                     metrics['max_write_buffer_bytes'], self.transport.get_write_buffer_size())
@@ -75,14 +77,21 @@ def install_api_transport_probe(app, *, probe_id, token):
 
         async def measured_send(message):
             started = time.monotonic()
+            flow = scope.get('_capacity_probe_flow')
+            blocked = flow is not None and flow.write_paused
+            if blocked:
+                metrics['blocked_send_count'] += 1
             try:
                 await send(message)
             except asyncio.CancelledError:
                 metrics['cancelled_sends'] += 1
                 raise
             finally:
-                metrics['max_send_wait_ms'] = max(
-                    metrics['max_send_wait_ms'], (time.monotonic() - started) * 1000)
+                elapsed_ms = (time.monotonic() - started) * 1000
+                metrics['max_send_wait_ms'] = max(metrics['max_send_wait_ms'], elapsed_ms)
+                if blocked:
+                    metrics['max_blocked_send_wait_ms'] = max(
+                        metrics['max_blocked_send_wait_ms'], elapsed_ms)
         try:
             await app(scope, receive, measured_send)
         finally:

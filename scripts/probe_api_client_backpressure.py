@@ -113,7 +113,8 @@ def evaluate(initial, final, sender, capacity, identity, before_provider=None, p
                                                 'active_streams','relay_retained_bytes')),
         'api_tcp_write_blocked': sender.get('pause_writing', 0) > 0
             and sender.get('max_write_buffer_bytes', 0) >= sender.get('write_high_water', 16384)
-            and sender.get('max_send_wait_ms', 0) >= 5,
+            and sender.get('blocked_send_count', 0) > 0
+            and sender.get('max_blocked_send_wait_ms', 0) >= 5,
     }
 
 

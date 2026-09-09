@@ -90,3 +90,38 @@ def test_accepted_handoff_does_not_prefetch_later_frame_from_same_chunk():
             finally:
                 sock.close()
     asyncio.run(scenario())
+
+
+def test_unrelated_send_delay_and_transport_pause_cannot_combine_into_block_proof():
+    sender = dict(pause_writing=1, max_write_buffer_bytes=20000, max_send_wait_ms=100,
+                  blocked_send_count=0, max_blocked_send_wait_ms=0)
+    initial = dict(identity_exact=True, status='GENERATING_TEXT')
+    final = dict(identity_exact=True, status='READY', terminals=[], dialogue_exact=True,
+                 committed_turn_no=1, lease_released=True)
+    assert not evaluate(initial, final, sender, {}, {'turn_no':1})['api_tcp_write_blocked']
+
+
+def test_send_entered_on_paused_flow_is_counted_separately():
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    app = FastAPI()
+    @app.get('/stream')
+    async def stream():
+        return {'synthetic': True}
+    wrapped, _ = install_api_transport_probe(app, probe_id='one', token='secret')
+    async def scenario():
+        async def send(message):
+            await asyncio.sleep(0.006)
+        async def receive():
+            return {'type':'http.request', 'body':b''}
+        scope = dict(type='http', asgi={'version':'3.0'}, method='GET', path='/stream',
+                     raw_path=b'/stream', query_string=b'', headers=[(b'x-capacity-probe-id',b'one')],
+                     scheme='http', server=('localhost',80), client=('localhost',1), http_version='1.1',
+                     _capacity_probe_flow=SimpleNamespace(write_paused=True))
+        await wrapped(scope, receive, send)
+    asyncio.run(scenario())
+    with TestClient(app) as client:
+        data = client.get('/internal/probe-sender', headers={'X-RQC-Internal-Token':'secret'}).json()
+    assert data['blocked_send_count'] == 2
+    assert data['max_blocked_send_wait_ms'] >= 5
+    assert data['pause_writing'] == 0  # unit flow injection is still not real TCP proof
