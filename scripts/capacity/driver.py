@@ -569,10 +569,15 @@ async def run(args):
             limits=httpx.Limits(max_connections=240, max_keepalive_connections=100),
             trust_env=False,
         ) as client:
+            from scripts.capacity.fleet_load import RoutedClient, collect_health, sum_health
+            api_urls = runtime.get("API_URLS", [runtime["API_URL"]])
+            health_urls = api_urls + ([runtime["CONTROL_URL"]] if "CONTROL_URL" in runtime else [])
+            chat_urls = runtime.get("CHAT_URLS", [runtime["CHAT_URL"]])
             metric_headers = {"X-Capacity-Internal-Token": runtime["INTERNAL_TOKEN"]}
-            clip_before = (
-                await client.get("/capacity-local/v1/clip-metrics", headers=metric_headers)
-            ).json()
+            clip_before_by_process = await collect_health(
+                client, health_urls, "/capacity-local/v1/clip-metrics", metric_headers
+            )
+            clip_before = sum_health(clip_before_by_process[:len(api_urls)])
             fake_before = (
                 await client.get(
                     runtime["FAKE_URL"] + "/metrics",
@@ -580,12 +585,11 @@ async def run(args):
                 )
             ).json()
             control_headers = {"X-RQC-Internal-Token": runtime["INTERNAL_TOKEN"]}
-            control_before_response = await client.get(
-                runtime["CHAT_URL"] + "/internal/operations", headers=control_headers
+            control_before_by_process = await collect_health(
+                client, chat_urls, "/internal/operations", control_headers
             )
-            control_before_response.raise_for_status()
-            control_before = control_before_response.json()
-            driver = Driver(client, m, args)
+            control_before = sum_health(control_before_by_process)
+            driver = Driver(RoutedClient(client, api_urls, users), m, args)
             init_sem = asyncio.Semaphore(4)
 
             async def init(user):
@@ -679,9 +683,10 @@ async def run(args):
             proof = audits["audit"]
             history_proof = audits["history_audit"]
             after = await capture_audit(snapshot)
-            clip_after = (
-                await client.get("/capacity-local/v1/clip-metrics", headers=metric_headers)
-            ).json()
+            clip_after_by_process = await collect_health(
+                client, health_urls, "/capacity-local/v1/clip-metrics", metric_headers
+            )
+            clip_after = sum_health(clip_after_by_process[:len(api_urls)])
             fake_after = (
                 await client.get(
                     runtime["FAKE_URL"] + "/metrics",
@@ -689,11 +694,10 @@ async def run(args):
                 )
             ).json()
             (path / "histories.json").write_text(json.dumps(driver.histories, indent=2))
-            control_after_response = await client.get(
-                runtime["CHAT_URL"] + "/internal/operations", headers=control_headers
+            control_after_by_process = await collect_health(
+                client, chat_urls, "/internal/operations", control_headers
             )
-            control_after_response.raise_for_status()
-            control_after = control_after_response.json()
+            control_after = sum_health(control_after_by_process)
             stop.set()
             await sampler
             resource_samples = [
@@ -756,6 +760,9 @@ async def run(args):
                 **audits,
                 # A later evidence failure must never leave a provisional pass.
                 "passed": False,
+                "fleet_health": {"api_urls": health_urls, "chat_urls": chat_urls,
+                                 "api_before": clip_before_by_process, "api_after": clip_after_by_process,
+                                 "chat_before": control_before_by_process, "chat_after": control_after_by_process},
                 "control_before": control_before,
                 "control_after": control_after,
                 "clip_metrics_before": clip_before,
@@ -873,10 +880,12 @@ async def run(args):
                 m.expected,
                 [
                     e
-                    for e in telemetry["api"]["events"]
+                    for role in telemetry if role == "api" or role.startswith("api-")
+                    for e in telemetry[role]["events"]
                     if e.get("event") == "capacity.request_completed"
                 ],
-                pair_provider_intervals(telemetry["chat"]["events"]),
+                [interval for role in telemetry if role == "chat" or role.startswith("chat-")
+                 for interval in pair_provider_intervals(telemetry[role]["events"])],
             )
             (path / "correlated-timing.json").write_text(json.dumps(correlated, indent=2))
             report["correlated_timing"] = {k: v for k, v in correlated.items() if k != "samples"}
@@ -927,6 +936,11 @@ async def run(args):
                 assessment_keys=proof.get("assessment_job_keys"),
                 require_provider_activity=bool(actual_message_posts),
                 api_health=clip_after,
+                api_health_by_process=dict(zip(
+                    ([f"api-http-{n}" for n in range(len(api_urls))] + ["api-control"])
+                    if "CONTROL_URL" in runtime else ["api"],
+                    clip_after_by_process, strict=True,
+                )),
             )
             report["checked_operational_evidence"] = operational
             report["provider_peak_by_process"] = operational["provider_peak_by_process"]

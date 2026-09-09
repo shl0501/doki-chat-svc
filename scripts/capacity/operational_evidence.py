@@ -200,7 +200,7 @@ def _validate_streamed_api_capacity_event(errors, event):
     return source, key
 
 
-def _assess_api_lifecycle_capacity(api_health, api_evidence):
+def _assess_api_lifecycle_capacity(api_health, api_evidence, *, control_only=False):
     errors = []
     counts: dict[str, Counter] = {}
     if api_health is None:
@@ -251,6 +251,10 @@ def _assess_api_lifecycle_capacity(api_health, api_evidence):
         "lifecycle_observers": ("active", "observed_runs", "workers"),
     }.items():
         payload = api_health.get(source)
+        if source == "stream_capacity" and control_only:
+            if payload is not None:
+                errors.append({"code": "CONTROL_STREAM_CAPACITY_UNEXPECTED"})
+            continue
         if _require_gauges(errors, source, payload, fields):
             gauges.extend(payload[field] for field in terminal_gauge_fields[source])
 
@@ -275,7 +279,8 @@ def _assess_api_lifecycle_capacity(api_health, api_evidence):
         observed_sources.add(source)
         if key is not None:
             counts.setdefault(source, Counter())[key] += 1
-    for source in sorted(_REQUIRED_API_CAPACITY_SOURCES - observed_sources):
+    required_sources = _REQUIRED_API_CAPACITY_SOURCES - ({"stream_capacity"} if control_only else set())
+    for source in sorted(required_sources - observed_sources):
         errors.append({"code": "API_LIFECYCLE_TELEMETRY_SOURCE_MISSING", "source": source})
 
     return {
@@ -299,6 +304,7 @@ def assess_operations(
     assessment_keys,
     require_provider_activity,
     api_health=None,
+    api_health_by_process=None,
 ):
     errors, peaks, starts, queue, observed = [], {}, {}, [], set()
     expected = set()
@@ -316,8 +322,8 @@ def assess_operations(
                 errors.append({"code": "ASSESSMENT_DATABASE_IDENTITY_INVALID"})
             else:
                 expected.add((row["run_id"], row["turn_no"]))
-    provider_roles = [role for role in roles if role == "chat" or role.startswith("worker")]
-    if "chat" not in provider_roles or not any(
+    provider_roles = [role for role in roles if role == "chat" or role.startswith(("chat-", "worker"))]
+    if not any(role == "chat" or role.startswith("chat-") for role in provider_roles) or not any(
         role.startswith("worker") for role in provider_roles
     ):
         errors.append({"code": "PROVIDER_PROCESS_INVENTORY_MISSING"})
@@ -331,7 +337,8 @@ def assess_operations(
         ):
             errors.append({"code": "OPERATIONAL_TELEMETRY_INCOMPLETE", "role": role})
             continue
-        limit = profile["generation_slots" if role == "chat" else "worker_slots"]
+        limit = (profile["generation_slots"] // profile.get("chat_replicas", 1)
+                 if role == "chat" or role.startswith("chat-") else profile["worker_slots"])
         starts[role] = 0
         role_peaks = []
         for event in evidence["events"]:
@@ -385,7 +392,20 @@ def assess_operations(
         errors.append({"code": "ASSESSMENT_QUEUE_IDENTITY_UNEXPECTED", "count": len(unexpected)})
     queue_report = distribution(queue)
     applicable = bool(expected or observed)
-    api_lifecycle = _assess_api_lifecycle_capacity(api_health, telemetry.get("api"))
+    api_roles = [role for role in roles if role == "api" or role.startswith("api-")]
+    api_evidence = {"ok": all(telemetry.get(role, {}).get("ok") is True for role in api_roles),
+                    "errors": [error for role in api_roles for error in telemetry.get(role, {}).get("errors", [])],
+                    "events": [event for role in api_roles for event in telemetry.get(role, {}).get("events", [])]}
+    api_lifecycle = _assess_api_lifecycle_capacity(api_health, api_evidence)
+    if api_health_by_process is not None:
+        if set(api_health_by_process) != set(api_roles):
+            errors.append({"code": "API_HEALTH_INVENTORY_DIFFERS"})
+        for role in api_roles:
+            individual = _assess_api_lifecycle_capacity(
+                api_health_by_process.get(role, {}), telemetry.get(role),
+                control_only=role == "api-control",
+            )
+            errors.extend({**error, "role": role} for error in individual["errors"])
     if api_lifecycle["applicable"] and not api_lifecycle["ok"]:
         errors.extend(api_lifecycle["errors"])
     return {

@@ -256,6 +256,7 @@ class ProcessDescriptor:
             "api": "api_server",
             "api-control": "api_server",
             **{f"api-http-{n}": "api_server" for n in range(4)},
+            **{f"chat-{n}": "chat_server" for n in range(4)},
         }
         if (
             self.label.startswith("worker")
@@ -353,12 +354,29 @@ def execute(profile, *, api_source, output, case_runner=None):
         from scripts.capacity.replica_fixture import api_allocations
 
         api_configs, fleet = api_allocations(profile["api_http_replicas"])
+        if profile.get("chat_replicas") is not None:
+            from scripts.capacity.fleet_load import api_load_allocations
+            api_configs, fleet = api_load_allocations(profile, profile["api_http_replicas"])
         config["API_URLS"] = [config["API_URL"]] + [
             f"http://127.0.0.1:{free_port()}" for _ in range(len(api_configs) - 2)
         ]
         config["CONTROL_URL"] = f"http://127.0.0.1:{free_port()}"
         config["API_FLEET_MANIFEST"] = fleet
         (output / "fleet-manifest.json").write_text(json.dumps(fleet, indent=2))
+    chat_configs = None
+    if profile.get("chat_replicas") is not None:
+        from scripts.capacity.fleet_load import chat_allocations
+        chat_configs = chat_allocations(profile, profile["chat_replicas"])
+        config["CHAT_URLS"] = [config["CHAT_URL"]] + [
+            f"http://127.0.0.1:{free_port()}" for _ in chat_configs[1:]
+        ]
+        config["CHAT_ALLOCATIONS"] = chat_configs
+        config["API_CHAT_MAPPING"] = {
+            role: config["CHAT_URLS"][index % len(chat_configs)]
+            for index, role in enumerate(
+                [f"api-http-{n}" for n in range(len(api_configs) - 1)] + ["api-control"]
+            )
+        }
     private_json(output / "runtime.json", config)
     manifest = {
         "profile": profile,
@@ -377,6 +395,14 @@ def execute(profile, *, api_source, output, case_runner=None):
         )
         manifest["api_topology"] = config["API_FLEET_MANIFEST"]
         manifest["validation"]["legacy_single_api_pool_estimate"] = True
+    if chat_configs is not None:
+        manifest["processes"] = [
+            role for role in manifest["processes"] if role != "chat"
+        ]
+        manifest["processes"][1:1] = [f"chat-{n}" for n in range(len(chat_configs))]
+        manifest["chat_allocations"] = chat_configs
+        manifest["api_chat_mapping"] = config["API_CHAT_MAPPING"]
+        manifest["cpu_scope"] = "Host CPU is not constrained; no fixed-CPU or linear-capacity claim"
     (output / "manifest.json").write_text(json.dumps(manifest, indent=2))
     processes, inventory = {}, {}
     created_container = False
@@ -521,12 +547,20 @@ def execute(profile, *, api_source, output, case_runner=None):
                 child_config = {
                     **config,
                     "API_URL": url,
+                    "CHAT_URL": config.get("API_CHAT_MAPPING", {}).get(role, config["CHAT_URL"]),
                     "API_ENV": {**config["API_ENV"], **api_configs[index]},
                     **api_probe_config(profile, role),
                 }
                 runtime_path = output / f"{role}-runtime.json"
                 private_json(runtime_path, child_config)
                 module, source = "api_server", api
+            elif role.startswith("chat-"):
+                index = int(role.rsplit("-", 1)[1])
+                child_config = {**config, "CHAT_URL": config["CHAT_URLS"][index],
+                                "CHAT_ENV": chat_configs[index]}
+                runtime_path = output / f"{role}-runtime.json"
+                private_json(runtime_path, child_config)
+                module, source = "chat_server", chat
             else:
                 module, source = process_launch(role, chat=chat, api=api)
             if role.startswith("worker"):
@@ -544,7 +578,7 @@ def execute(profile, *, api_source, output, case_runner=None):
                         "FAKE_URL"
                         if role == "fake"
                         else "CHAT_URL"
-                        if role == "chat"
+                        if module == "chat_server"
                         else "API_URL"
                     ]
                 ).port
@@ -553,7 +587,7 @@ def execute(profile, *, api_source, output, case_runner=None):
 
         def launch(descriptor, *, deadline=None):
             role = descriptor.label
-            artifact = role if api_configs is None else f"{role}-{descriptor.generation}"
+            artifact = role if api_configs is None or chat_configs is not None else f"{role}-{descriptor.generation}"
             command = [
                 str(descriptor.source / ".venv/bin/python"),
                 "-m",
@@ -597,11 +631,11 @@ def execute(profile, *, api_source, output, case_runner=None):
             )
             (output / "processes.json").write_text(json.dumps(inventory, indent=2))
             if descriptor.port is not None:
-                endpoint = "/live" if role == "fake" else "/ready" if role == "chat" else "/health"
+                endpoint = "/live" if role == "fake" else "/ready" if descriptor.module == "chat_server" else "/health"
                 wait_ready(
                     f"http://127.0.0.1:{descriptor.port}" + endpoint,
                     processes,
-                    token=token if role == "chat" else None,
+                    token=token if descriptor.module == "chat_server" else None,
                     deadline=deadline,
                 )
             return process
