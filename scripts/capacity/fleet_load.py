@@ -62,7 +62,7 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
     profile = load_profile(args.profile)
-    profile.update(api_http_replicas=args.api_http_replicas, chat_replicas=args.chat_replicas,
+    profile.update(require_relay_bytes=True, api_http_replicas=args.api_http_replicas, chat_replicas=args.chat_replicas,
                    execution_state=True, process_owned_generation=True, run_events=True,
                    session_heads=True, bound_run_admission=True, event_driven_recovery=True)
     chat_allocations(profile, args.chat_replicas)
@@ -132,7 +132,7 @@ def control_health_drained(row, pid):
         return False
 
 
-def http_health_drained(row):
+def http_health_drained(row, *, require_relay_bytes=False):
     try:
         gauges = [row[source][key] for source, keys in {
             "provider": ("active", "waiting"),
@@ -143,6 +143,9 @@ def http_health_drained(row):
         gauges += [row["rest_lanes"][lane][key] for lane in ("short", "history", "finalization")
                    for key in ("active", "waiting")]
         stream = row["stream_capacity"]
+        if require_relay_bytes and (type(stream.get("relay_retained_bytes")) is not int
+                                    or stream["relay_retained_bytes"] != 0):
+            return False
         if "relay_retained_bytes" in stream:
             gauges.append(stream["relay_retained_bytes"])
         return all(type(value) in (int, float) and value == 0 for value in gauges)
@@ -150,7 +153,7 @@ def http_health_drained(row):
         return False
 
 
-async def final_health(client, api_urls, chat_urls, control_url, token, control_pid, *, timeout=5):
+async def final_health(client, api_urls, chat_urls, control_url, token, control_pid, *, timeout=5, require_relay_bytes=False):
     import asyncio
     import time
     started = time.monotonic()
@@ -163,7 +166,7 @@ async def final_health(client, api_urls, chat_urls, control_url, token, control_
                                         {"X-RQC-Internal-Token": token})
             control = (await collect_health(client, [control_url], "/internal/capacity",
                                            {"X-RQC-Internal-Token": token}))[0] if control_url else None
-            drained = (all(http_health_drained(row) for row in http)
+            drained = (all(http_health_drained(row, require_relay_bytes=require_relay_bytes) for row in http)
                        and all(row.get("inlineAdmission", {}).get("active") == 0
                                and row.get("inlineAdmission", {}).get("waiting") == 0 for row in chat)
                        and (control_url is None or control_health_drained(control, control_pid)))

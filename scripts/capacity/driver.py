@@ -692,6 +692,7 @@ async def run(args):
             clip_after_by_process, control_after_by_process, control_api_after, drain_observations = await final_health(
                 client, api_urls, chat_urls, runtime.get("CONTROL_URL"), runtime["INTERNAL_TOKEN"],
                 pids.get("api-control"),
+                require_relay_bytes=runtime["PROFILE"].get("require_relay_bytes", False),
             )
             clip_after = sum_health([{"calls": row["calls"], "capacity_admissions": row["capacity_admissions"],
                                      "provider": {key: row["provider"][key] for key in ("active", "waiting")}}
@@ -962,6 +963,9 @@ async def run(args):
             # Coverage/integrity stays strict even when overload waives latency.
             report["passed"] = report["passed"] and operational["ok"]
             report["passed"] = report["passed"] and report["run_inventory"]["ok"]
+            if runtime["PROFILE"].get("require_relay_bytes", False):
+                report["required_relay_byte_drain_passed"] = bool(drain_observations and drain_observations[-1]["drained"])
+                report["passed"] = report["passed"] and report["required_relay_byte_drain_passed"]
             report["functional_passed"] = report["passed"]
             report["latency_passed"] = (
                 not correlated["missing"]

@@ -54,3 +54,30 @@ def test_relay_bytes_if_reported_must_be_zero():
     assert not http_health_drained(health)
     health['stream_capacity']['relay_retained_bytes'] = 0
     assert http_health_drained(health)
+
+
+def test_role_check_preserves_assessment_inventory_counts():
+    result = check(fleet())
+    assert result['assessment_observed_jobs'] == 1
+    assert result['assessment_expected_jobs'] == 1
+
+
+def test_new_fleet_requires_actual_relay_bytes():
+    from scripts.capacity.fleet_load import http_health_drained
+    health = api_lifecycle_health()
+    health['rest_lanes'].update({name: {'active': 0, 'waiting': 0} for name in ('short', 'history')})
+    assert not http_health_drained(health, require_relay_bytes=True)
+    for value in (None, 1, 0.0, False, float('nan')):
+        health['stream_capacity']['relay_retained_bytes'] = value
+        assert not http_health_drained(health, require_relay_bytes=True)
+    health['stream_capacity']['relay_retained_bytes'] = 0
+    assert http_health_drained(health, require_relay_bytes=True)
+
+
+def test_clip_relay_metric_uses_actual_snapshot_without_fallback():
+    from types import SimpleNamespace
+    from scripts.capacity.api_server import _stream_relay_snapshot
+    assert _stream_relay_snapshot(SimpleNamespace()) == {}
+    assert _stream_relay_snapshot(SimpleNamespace(snapshot=lambda: {})) == {}
+    assert _stream_relay_snapshot(SimpleNamespace(snapshot=lambda: {'relay_retained_bytes': 17})) == {'relay_retained_bytes': 17}
+    assert _stream_relay_snapshot(SimpleNamespace(snapshot=lambda: {'relay_retained_bytes': None})) == {'relay_retained_bytes': None}

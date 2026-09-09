@@ -412,12 +412,12 @@ def assess_operations(
                 if (control_evidence.get("ok") is not True or control_evidence.get("errors") != []
                     or not isinstance(control_evidence.get("events"), list)):
                     control_errors.append({"code": "API_LIFECYCLE_TELEMETRY_INCOMPLETE"})
-                observed = set()
+                control_observed = set()
                 for event in (control_evidence.get("events") if isinstance(control_evidence.get("events"), list) else []):
                     parsed = _validate_streamed_api_capacity_event(control_errors, event)
                     if parsed is not None:
-                        observed.add(parsed[0])
-                for source in sorted({"lifecycle_completion", "lifecycle_execution.budget", "rest_lanes.finalization"} - observed):
+                        control_observed.add(parsed[0])
+                for source in sorted({"lifecycle_completion", "lifecycle_execution.budget", "rest_lanes.finalization"} - control_observed):
                     control_errors.append({"code": "API_LIFECYCLE_TELEMETRY_SOURCE_MISSING", "source": source})
                 errors.extend({**error, "role": role} for error in control_errors)
                 continue

@@ -503,6 +503,7 @@ def add_capacity_routes(app: FastAPI, *, allow_testclient: bool = False) -> Fast
                 },
                 "stream_capacity": (
                     {
+                        **_stream_relay_snapshot(stream),
                         "active": stream.active,
                         "active_streams": _gauge(stream, "active_streams", stream.active),
                         "request_owners": _gauge(
@@ -723,6 +724,15 @@ class LazyCapacityApp:
 
 
 app = LazyCapacityApp()
+
+
+
+def _stream_relay_snapshot(stream):
+    snapshot = getattr(stream, "snapshot", None)
+    value = snapshot() if callable(snapshot) else None
+    if isinstance(value, dict) and "relay_retained_bytes" in value:
+        return {"relay_retained_bytes": value["relay_retained_bytes"]}
+    return {}
 
 
 if __name__ == "__main__":
