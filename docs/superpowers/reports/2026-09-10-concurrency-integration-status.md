@@ -11,7 +11,7 @@
 | API A4–A5 | `cf572a5` 통합, schema070 | due≤20 복구, lease/backoff/quarantine, 정상 check·history 사전 복구 제거, HTTP/control/combined 역할. Root 독립 검토36개 통과. |
 | API A6 / Chat C8 | A6/C8 통합 | 역할별 선언 예산과 실제 프로세스 설정 일치 검사. 선언된 배치 검증은 분산 실행 제어 또는 실제 배포 수 조회가 아니다. |
 | iOS | 별도 frontend 변경 | 복구503와 영구FAILED 처리, 연결 종료·재연결 경합 수정, 최종 관련10개 Simulator 테스트 통과. 실제 음성 재생/대규모 단말 시험은 미검증. |
-| 실제 동시 SSE 측정 | 28개 짧은 관측 실행 | 22 OBSERVED·6 실패. idle/stream1,000개3초 유지, heartbeat/mixed400개 이상에서 갱신 대기열 실패. C7 수정 후 동시 완료25건·heartbeat400개 재시험은 모두 READY였고 일시적 DB 대기열 거절도 복구했다. 전체 수정본 matrix와 운영 용량 검증은 남아 있다. |
+| 실제 동시 SSE 측정 | 28개 짧은 관측 실행 | 22 OBSERVED·6 실패. idle/stream1,000개3초 유지, heartbeat/mixed400개 이상에서 갱신 대기열 실패. C7 수정 후 동시 완료25건·heartbeat400개 재시험은 모두 READY였고 일시적 DB 대기열 거절도 복구했다. 수정본 전체 matrix는25 OBSERVED·3 접수 상한 실패였고 운영 용량은 미검증이다. |
 
 ## 최신 회귀 근거
 
@@ -37,3 +37,14 @@ API `ca88c21` 전체 회귀는 **1,261 passed / 87 skipped**(135.07초)다. A6�
 동일한 새 기능을 모두 켠 Chat `30ccddab` / API `ca88c21` paired `normal-10` 재시험은 기능·지연 gate를 통과했다. 논리 사용자10명 / active3명 /0.15 TPS /80초에서 예정12건을 모두 시작했다. 통화 생성·오프닝·종료·최종 이력은 각각10건, 메시지는12건 모두 성공했다. 서버 추가 지연 p95는184.510ms, 종료 p95는1,789.374ms였다. 정본 감사 차이0건, drain 후 활성 credit·미완료 작업0건, 대상 프로세스 종료와 disposable DB 정리도 확인했다. 두 사본의 추적 소스는 고정됐고 미추적 `.venv` 심볼릭 링크만 있었으며 manifest에 그대로 남겼다. 단일 소규모 실행이므로 개선률·운영 용량·장기 안정성은 확정하지 않는다. [비식별 집계](2026-09-10-a6-paired-smoke.json)를 참고한다.
 
 C7의 일시적 DB 접수 포화 재시도는 실제 TCP 재시험에서 commit 거절1회와 renewal 거절14회를 복구했다. 동시 완료25건과 heartbeat400건 모두 동일 attempt1의 READY와 정본이 확인됐고, 종료 후 실행·대기·lease가 남지 않았다. [시험 조건과 원본 근거](2026-09-10-fixed-capacity-reruns.md)는 이전 실패를 보존하며 짧은 관측과 검증된 용량을 구분한다.
+
+
+## 독립 복원 및 프로세스 구성 검증
+
+위 paired 시험이 남긴 DB 백업을 별도 PostgreSQL17.6 컨테이너에 복원했다. 서비스·consumer를 실행하지 않은 상태에서 통화10건과 run10건의 정본·이력·종료 정합성을 다시 확인했다. API receipt66개와 Chat ACK tombstone66개의 event ID·digest·schema가 서로 일치했고, 원본 백업에서 독립적으로 읽은 전체 집합과도 일치했다. 미전달 event·활성 예약·publisher·assessment credit은 모두0건이었다. 복원 컨테이너는 감사 후 제거했다. [복원 감사 결과](2026-09-10-a6-restored-audit.json)에는 원본 백업·manifest와 감사 도구의 해시를 남겼다.
+
+Chat 프로세스 강제 종료 후 같은 키 재시도는 실제 PG에서12개 검증 항목을 통과했다. 이전 attempt가 재시도 중인 attempt의 결과를 덮어쓰지 못했고, 대화 본문이 정확히 한 번 저장됐다. [강제 종료 근거](2026-09-10-inline-process-loss.md)는 정상 종료를 강제 종료의 증거로 대신하지 않는다.
+
+API HTTP 프로세스1·2·4개와 control1개 구성은 각각8통화의 시작·메시지·종료·이력 감사를 통과했다. 모든 구성에서 HTTP 프로세스의 영속 consumer는0개였고 control에서만4개 finalization·4개 completion·1개 receipt·1개 recovery 작업이 실행됐다. API의 DB 총량은 정상14개, 선언한 HTTP surge까지 포함하면22개이며 다른 역할의 예약58개를 더한 최대값은80개다. [고정 예산 구성 시험](2026-09-10-api-replica-smoke.md)은 연결 분산·장애 중 잔여 처리량이나 운영 부하 시험을 대신하지 않는다.
+
+수정된 단일 Chat 프로세스의 전체28개 SSE 조건에서는25개가 목표를 유지했다. heartbeat800개는701개, heartbeat1,000개는989개, mixed1,000개는578개에서 DB 호출 접수 상한에 도달했다. 수락된 작업은 모두 READY와 정본 저장을 완료했고 실행·lease·대기 자원은 남지 않았다. 이 시험은 실제 TCP지만 저장소는 메모리이며 각 목표 유지 시간은3초다. [전체 결과와 원본 파일](c7-fixed-full28-2026-09-10/README.md)을 운영 용량으로 해석하지 않는다.
