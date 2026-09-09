@@ -45,6 +45,8 @@ def install_api_transport_probe(app, *, probe_id, token, write_high_water=1024, 
                    padding_added_bytes=0, padding_body_count=0, padding_retained_bytes=0,
                    padding_retained_peak_bytes=0, padding_skipped_bodies=0)
 
+    selected_transport = None
+
     def selected(scope):
         return (scope is not None and scope.get('type') == 'http'
                 and (b'x-capacity-probe-id', identity) in scope.get('headers', ())
@@ -60,9 +62,11 @@ def install_api_transport_probe(app, *, probe_id, token, write_high_water=1024, 
                 socket.SOL_SOCKET, socket.SO_SNDBUF)
 
         def handle_events(self):
+            nonlocal selected_transport
             super().handle_events()
             if selected(self.scope):
                 self.scope['_capacity_probe_transport'] = self.transport
+                selected_transport = self.transport
 
         def pause_writing(self):
             if selected(getattr(self, 'scope', {})):
@@ -78,15 +82,19 @@ def install_api_transport_probe(app, *, probe_id, token, write_high_water=1024, 
             super().resume_writing()
 
         def connection_lost(self, exc):
+            nonlocal selected_transport
             if selected(getattr(self, 'scope', {})):
                 metrics['transport_is_closing'] = self.transport.is_closing()
                 metrics['connection_lost'] = True
+                selected_transport = None
             super().connection_lost(exc)
 
     @app.get('/internal/probe-sender', include_in_schema=False)
     async def snapshot(x_rqc_internal_token: str | None = Header(default=None)):
         if not x_rqc_internal_token or not hmac.compare_digest(x_rqc_internal_token, token):
             raise HTTPException(401)
+        if selected_transport is not None:
+            metrics['transport_is_closing'] = selected_transport.is_closing()
         return dict(metrics)
 
     async def measured(scope, receive, send):

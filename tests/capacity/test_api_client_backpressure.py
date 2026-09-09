@@ -283,3 +283,21 @@ def test_authenticated_padding_preserves_business_frames_and_tracks_retention():
         body = b'data: x\n\n'
         remaining -= len(comment_padding(body,4096,remaining))-len(body)
     assert remaining == 0
+
+
+def test_closing_snapshot_is_live_before_connection_lost(monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from uvicorn.protocols.http.h11_impl import H11Protocol
+    app = FastAPI()
+    _, protocol_type = install_api_transport_probe(app, probe_id='one', token='secret')
+    monkeypatch.setattr(H11Protocol, 'handle_events', lambda self: None)
+    protocol = object.__new__(protocol_type)
+    protocol.scope = {'type':'http', 'headers':[
+        (b'x-capacity-probe-id', b'one'), (b'x-rqc-internal-token', b'secret')]}
+    protocol.transport = SimpleNamespace(is_closing=lambda: True)
+    protocol.handle_events()
+    with TestClient(app) as client:
+        metrics = client.get('/internal/probe-sender', headers={'X-RQC-Internal-Token':'secret'}).json()
+    assert metrics['transport_is_closing'] is True
+    assert metrics['connection_lost'] is False
