@@ -755,7 +755,8 @@ def test_lifespan_cleans_started_lifecycle_task_when_later_startup_fails(monkeyp
             app_module.RuntimeSettings,
             "from_env",
             lambda: SimpleNamespace(
-                generation_execution_mode=app_module.GenerationExecutionMode.WORKER
+                generation_execution_mode=app_module.GenerationExecutionMode.WORKER,
+                generation_fleet_budget_path=None,
             ),
         )
         try:
@@ -823,7 +824,8 @@ def test_two_sequential_lifespans_recreate_and_drain_lifecycle_runner(monkeypatc
             app_module.RuntimeSettings,
             "from_env",
             lambda: SimpleNamespace(
-                generation_execution_mode=app_module.GenerationExecutionMode.INLINE
+                generation_execution_mode=app_module.GenerationExecutionMode.INLINE,
+                generation_fleet_budget_path=None,
             ),
         )
 

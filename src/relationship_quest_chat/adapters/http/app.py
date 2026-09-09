@@ -267,6 +267,7 @@ def _build_default_store() -> RunStore:
             engine,
             run_events_enabled=settings.run_events_enabled,
             session_heads_enabled=settings.session_heads_enabled,
+            execution_state_enabled=settings.execution_state_enabled,
         )
     else:
         content_repository = default_content_repository()

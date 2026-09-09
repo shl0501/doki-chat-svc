@@ -69,7 +69,7 @@ def test_production_store_uses_one_engine_and_cannot_touch_authoring_files(
             captured["content_engine"] = supplied_engine
 
     class FakeRunRepository:
-        def __init__(self, supplied_engine: object) -> None:
+        def __init__(self, supplied_engine: object, *, run_events_enabled=False, session_heads_enabled=False, execution_state_enabled=False) -> None:
             captured["run_engine"] = supplied_engine
 
     def fake_store(**kwargs):
