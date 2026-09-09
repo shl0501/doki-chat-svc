@@ -16,7 +16,7 @@ import httpx
 
 from scripts.capacity import events_report
 from scripts.capacity.acceptance import request_failures
-from scripts.capacity.final_history import observe_final_history_boundary, page_metadata
+from scripts.capacity.final_history import page_metadata, wait_for_final_history_boundary
 from scripts.capacity.measure import Measurements, sample_resources
 from scripts.capacity.paths import run_root
 from scripts.capacity.timing import correlate, pair_provider_intervals
@@ -658,9 +658,11 @@ async def run(args):
                     await driver.end(user)
 
             await asyncio.gather(*(cleanup(user) for user in users))
-            await asyncio.sleep(3)
-            driver.final_history_boundary = await observe_final_history_boundary(
-                client, runtime, ROOT / "runtime.json"
+            driver.final_history_boundary = await wait_for_final_history_boundary(
+                client,
+                runtime,
+                ROOT / "runtime.json",
+                timeout_seconds=10,
             )
 
             async def final_history(user):

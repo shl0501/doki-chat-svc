@@ -663,7 +663,7 @@ class FaultRun:
             self.errors.append("SLOW_READER_OWNERSHIP_RECOVERY_FAILED")
 
     async def finish_calls(self):
-        from scripts.capacity.final_history import observe_final_history_boundary
+        from scripts.capacity.final_history import wait_for_final_history_boundary
 
         self.driver.phase = "final_drain"
         semaphore = asyncio.Semaphore(4)
@@ -679,10 +679,11 @@ class FaultRun:
 
         await asyncio.gather(*(finish(user) for user in users))
         self.errors.extend(x["kind"] for x in self.driver.background_errors)
-        await self.drained()
-        self.driver.final_history_boundary = await observe_final_history_boundary(
-            self.client, self.runtime, self.runtime_path
+        self.driver.final_history_boundary = await wait_for_final_history_boundary(
+            self.client, self.runtime, self.runtime_path, timeout_seconds=10
         )
+        if not self.driver.final_history_boundary["ok"]:
+            self.errors.append("FINAL_DRAIN_NOT_QUIESCENT")
 
         async def history(user):
             async with semaphore:
