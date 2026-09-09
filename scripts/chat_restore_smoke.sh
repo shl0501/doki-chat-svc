@@ -189,7 +189,7 @@ RQC_RESTORE_TARGET_ALEMBIC_HEAD="$(
 )"
 if [[ -z "$RQC_RESTORE_EXPECTED_ALEMBIC_HEAD" \
   || "$RQC_RESTORE_EXPECTED_ALEMBIC_HEAD" == *$'\n'* \
-  || "$RQC_RESTORE_EXPECTED_ALEMBIC_HEAD" != "0014_lifecycle_commands" \
+  || "$RQC_RESTORE_EXPECTED_ALEMBIC_HEAD" != "0020_assessment_counters" \
   || "$RQC_RESTORE_TARGET_ALEMBIC_HEAD" != "$RQC_RESTORE_EXPECTED_ALEMBIC_HEAD" ]]; then
   echo "restored DB is not at the image Alembic head" >&2
   exit 1

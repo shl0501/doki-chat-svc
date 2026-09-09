@@ -41,6 +41,140 @@ CREATE SCHEMA runtime;
 
 
 --
+-- Name: account_assessment_credit(); Type: FUNCTION; Schema: runtime; Owner: -
+--
+
+CREATE FUNCTION runtime.account_assessment_credit() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+DECLARE p record; old_active integer := 0; new_active integer := 0;
+ old_reserved integer := 0; old_assessment integer := 0;
+ new_reserved integer := 0; new_assessment integer := 0;
+BEGIN
+ IF TG_OP='UPDATE' THEN
+  IF NEW.run_id<>OLD.run_id OR NEW.turn_no<>OLD.turn_no OR NEW.user_id<>OLD.user_id THEN
+   RAISE EXCEPTION 'assessment credit identity is immutable';
+  END IF;
+  IF OLD.accounted IS TRUE AND OLD.state=NEW.state THEN NEW.accounted:=true; RETURN NEW; END IF;
+  IF OLD.accounted IS TRUE THEN
+   old_active := (OLD.state<>'RELEASED')::integer;
+   old_reserved := (OLD.state='RESERVED')::integer;
+   old_assessment := (OLD.state='ASSESSMENT')::integer;
+  END IF;
+ END IF;
+ new_active := (NEW.state<>'RELEASED')::integer;
+ new_reserved := (NEW.state='RESERVED')::integer;
+ new_assessment := (NEW.state='ASSESSMENT')::integer;
+ NEW.accounted := true;
+ IF old_active=0 AND new_active=0 THEN RETURN NEW; END IF;
+ PERFORM runtime.lock_assessment_admission_policy();
+ SELECT * INTO p FROM runtime.assessment_admission_policy WHERE id=1;
+ INSERT INTO runtime.capacity_counters(scope,hard_limit,version) VALUES
+  ('assessment',p.global_limit,p.version),
+  ('assessment_member:'||NEW.user_id,p.member_limit,p.version),
+  ('assessment_run:'||NEW.run_id,3,p.version),
+  ('assessment_state:ASSESSMENT',p.global_limit,p.version),
+  ('assessment_state:RESERVED',p.global_limit,p.version)
+ ON CONFLICT DO NOTHING;
+ -- The policy is the global boundary. No run/job/credit is acquired after it.
+ UPDATE runtime.capacity_counters SET used=used+new_active-old_active,
+  hard_limit=p.global_limit,version=p.version WHERE scope='assessment';
+ UPDATE runtime.capacity_counters SET used=used+new_active-old_active,
+  hard_limit=p.member_limit,version=p.version WHERE scope='assessment_member:'||NEW.user_id;
+ UPDATE runtime.capacity_counters SET used=used+new_assessment-old_assessment
+  WHERE scope='assessment_run:'||NEW.run_id;
+ UPDATE runtime.capacity_counters SET used=used+new_assessment-old_assessment,
+  hard_limit=p.global_limit,version=p.version WHERE scope='assessment_state:ASSESSMENT';
+ UPDATE runtime.capacity_counters SET used=used+new_reserved-old_reserved,
+  hard_limit=p.global_limit,version=p.version WHERE scope='assessment_state:RESERVED';
+ RETURN NEW;
+END $$;
+
+
+--
+-- Name: advance_lifecycle_control_version(); Type: FUNCTION; Schema: runtime; Owner: -
+--
+
+CREATE FUNCTION runtime.advance_lifecycle_control_version() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+ IF TG_OP='INSERT' OR NEW.cutoff_turn IS DISTINCT FROM OLD.cutoff_turn THEN
+   UPDATE runtime.chapter_runs
+   SET control_version=COALESCE(control_version,state_version)+1 WHERE id=NEW.run_id;
+ END IF;
+ RETURN NEW;
+END $$;
+
+
+--
+-- Name: advance_run_control_version(); Type: FUNCTION; Schema: runtime; Owner: -
+--
+
+CREATE FUNCTION runtime.advance_run_control_version() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+ IF (NEW.status, NEW.current_turn_no, NEW.assessed_through_turn)
+    IS DISTINCT FROM (OLD.status, OLD.current_turn_no, OLD.assessed_through_turn) THEN
+   NEW.control_version := COALESCE(OLD.control_version, OLD.state_version) + 1;
+ END IF;
+ RETURN NEW;
+END $$;
+
+
+--
+-- Name: backfill_assessment_capacity(); Type: FUNCTION; Schema: runtime; Owner: -
+--
+
+CREATE FUNCTION runtime.backfill_assessment_capacity() RETURNS integer
+    LANGUAGE plpgsql
+    AS $$
+DECLARE selected_run text; selected_turn integer;
+BEGIN
+ SELECT run_id,turn_no INTO selected_run,selected_turn FROM runtime.assessment_admission_credits
+ WHERE state<>'RELEASED' AND accounted IS NOT TRUE ORDER BY run_id,turn_no LIMIT 1;
+ IF NOT FOUND THEN RETURN 0; END IF;
+ -- Each invocation owns one run and one exact credit before the global boundary.
+ PERFORM id FROM runtime.chapter_runs WHERE id=selected_run FOR UPDATE;
+ PERFORM turn_no FROM runtime.assessment_admission_credits
+ WHERE run_id=selected_run AND turn_no=selected_turn FOR UPDATE;
+ UPDATE runtime.assessment_admission_credits SET accounted=true
+ WHERE run_id=selected_run AND turn_no=selected_turn AND state<>'RELEASED' AND accounted IS NOT TRUE;
+ IF FOUND THEN RETURN 1; END IF;
+ RETURN 0;
+END $$;
+
+
+--
+-- Name: backfill_lifecycle_capacity(integer); Type: FUNCTION; Schema: runtime; Owner: -
+--
+
+CREATE FUNCTION runtime.backfill_lifecycle_capacity(p_limit integer DEFAULT 100) RETURNS integer
+    LANGUAGE plpgsql
+    AS $$
+DECLARE item record; changed integer := 0; rid text; locked_rows jsonb;
+BEGIN
+ IF p_limit<1 OR p_limit>1000 THEN RAISE EXCEPTION 'batch must be 1..1000'; END IF;
+ INSERT INTO runtime.capacity_counters(scope,hard_limit) VALUES('lifecycle',10000)
+ ON CONFLICT DO NOTHING;
+ -- Lock the bounded identities before any global counter mutation.
+ SELECT jsonb_agg(to_jsonb(locked)) INTO locked_rows FROM (
+  SELECT operation_id,user_id FROM runtime.lifecycle_commands
+   WHERE acked_at IS NULL AND capacity_reservation_id IS NULL
+   ORDER BY operation_id LIMIT p_limit FOR UPDATE SKIP LOCKED
+ ) locked;
+ FOR item IN SELECT * FROM jsonb_to_recordset(COALESCE(locked_rows,'[]'::jsonb))
+   AS x(operation_id text,user_id text) LOOP
+  rid := runtime.reserve_capacity('lifecycle',item.operation_id,item.user_id,true);
+  UPDATE runtime.lifecycle_commands SET capacity_reservation_id=rid WHERE operation_id=item.operation_id;
+  changed := changed+1;
+ END LOOP;
+ RETURN changed;
+END $$;
+
+
+--
 -- Name: lock_assessment_admission_policy(boolean); Type: FUNCTION; Schema: runtime; Owner: -
 --
 
@@ -58,6 +192,24 @@ END $$;
 
 
 --
+-- Name: mark_assessment_credit_accounted(); Type: FUNCTION; Schema: runtime; Owner: -
+--
+
+CREATE FUNCTION runtime.mark_assessment_credit_accounted() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+ NEW.accounted:=true;
+ IF TG_OP='INSERT' OR OLD.accounted IS NOT TRUE
+   OR NEW.reservation_id IS DISTINCT FROM OLD.reservation_id THEN
+  PERFORM runtime.lock_assessment_admission_policy();
+  SELECT version INTO NEW.policy_version FROM runtime.assessment_admission_policy WHERE id=1;
+ END IF;
+ RETURN NEW;
+END $$;
+
+
+--
 -- Name: release_assessment_admission(); Type: FUNCTION; Schema: runtime; Owner: -
 --
 
@@ -67,11 +219,78 @@ CREATE FUNCTION runtime.release_assessment_admission() RETURNS trigger
 BEGIN
  IF NEW.assessed_through_turn=OLD.assessed_through_turn AND NEW.status=OLD.status THEN RETURN NEW; END IF;
  IF NEW.status='ABANDONED' OR NEW.assessed_through_turn>OLD.assessed_through_turn THEN
+   PERFORM turn_no FROM runtime.assessment_admission_credits
+   WHERE run_id=NEW.id AND state<>'RELEASED' AND (NEW.status='ABANDONED' OR turn_no<=NEW.assessed_through_turn)
+   ORDER BY turn_no FOR UPDATE;
    PERFORM runtime.lock_assessment_admission_policy();
    UPDATE runtime.assessment_admission_credits SET state='RELEASED',
       release_reason=CASE WHEN NEW.status='ABANDONED' THEN 'abandoned' ELSE 'projected' END,updated_at=clock_timestamp()
    WHERE run_id=NEW.id AND state<>'RELEASED' AND (NEW.status='ABANDONED' OR turn_no<=NEW.assessed_through_turn);
  END IF;
+ RETURN NEW;
+END $$;
+
+
+--
+-- Name: release_capacity(text, text); Type: FUNCTION; Schema: runtime; Owner: -
+--
+
+CREATE FUNCTION runtime.release_capacity(p_id text, p_state text DEFAULT 'RESERVED'::text) RETURNS boolean
+    LANGUAGE plpgsql
+    AS $$
+DECLARE selected_scope text;
+BEGIN
+ DELETE FROM runtime.capacity_reservations WHERE reservation_id=p_id AND state=p_state
+ RETURNING scope INTO selected_scope;
+ IF NOT FOUND THEN RETURN false; END IF;
+ UPDATE runtime.capacity_counters SET used=used-1 WHERE scope=selected_scope AND used>0;
+ IF NOT FOUND THEN RAISE EXCEPTION 'capacity counter invariant violated'; END IF;
+ RETURN true;
+END $$;
+
+
+--
+-- Name: reserve_capacity(text, text, text, boolean); Type: FUNCTION; Schema: runtime; Owner: -
+--
+
+CREATE FUNCTION runtime.reserve_capacity(p_scope text, p_identity text, p_member text DEFAULT NULL::text, p_allow_debt boolean DEFAULT false) RETURNS text
+    LANGUAGE plpgsql
+    AS $$
+DECLARE rid text; inserted text; existing_member text; policy bigint;
+BEGIN
+ rid := encode(sha256(convert_to(p_scope,'UTF8') || decode('00','hex') || convert_to(p_identity,'UTF8')),'hex');
+ INSERT INTO runtime.capacity_reservations(reservation_id,scope,identity,member_id,state,policy_version)
+ VALUES(rid,p_scope,p_identity,p_member,'RESERVED',1)
+ ON CONFLICT DO NOTHING RETURNING reservation_id INTO inserted;
+ IF inserted IS NOT NULL THEN
+  UPDATE runtime.capacity_counters SET used=used+1
+   WHERE scope=p_scope AND (p_allow_debt OR used<hard_limit) RETURNING version INTO policy;
+  IF NOT FOUND THEN
+   DELETE FROM runtime.capacity_reservations WHERE reservation_id=rid;
+   RETURN NULL;
+  END IF;
+  UPDATE runtime.capacity_reservations SET policy_version=policy WHERE reservation_id=rid;
+ ELSE
+  SELECT member_id INTO existing_member FROM runtime.capacity_reservations WHERE reservation_id=rid;
+  IF existing_member IS DISTINCT FROM p_member THEN
+   RAISE EXCEPTION 'reservation identity belongs to another member';
+  END IF;
+ END IF;
+ RETURN rid;
+END $$;
+
+
+--
+-- Name: sync_assessment_counter_policy(); Type: FUNCTION; Schema: runtime; Owner: -
+--
+
+CREATE FUNCTION runtime.sync_assessment_counter_policy() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+ INSERT INTO runtime.capacity_counters(scope,hard_limit,version)
+ VALUES('assessment',NEW.global_limit,NEW.version)
+ ON CONFLICT(scope) DO UPDATE SET hard_limit=excluded.hard_limit,version=excluded.version;
  RETURN NEW;
 END $$;
 
@@ -93,6 +312,7 @@ BEGIN
  WHERE runs.id=NEW.run_id FOR UPDATE OF runs;
  IF NOT FOUND OR NOT COALESCE(r.assessed,false) OR NEW.turn_no<=0
     OR r.status='ABANDONED' OR NEW.turn_no<=r.assessed_through_turn THEN RETURN NEW; END IF;
+ PERFORM turn_no FROM runtime.assessment_admission_credits WHERE run_id=NEW.run_id AND turn_no=NEW.turn_no FOR UPDATE;
  PERFORM runtime.lock_assessment_admission_policy();
  -- Old APIs/direct commit paths have already accepted work. Account for them,
  -- never reject or discard an accepted dialogue while saving its assessment job.
@@ -126,6 +346,7 @@ BEGIN
  JOIN content.chapter_versions v ON v.id=pins.chapter_version_id
  WHERE runs.id=NEW.run_id FOR UPDATE OF runs;
  IF NOT FOUND OR NOT COALESCE(r.assessed,false) THEN RETURN NEW; END IF;
+ SELECT * INTO credit FROM runtime.assessment_admission_credits WHERE run_id=NEW.run_id AND turn_no=NEW.turn_no FOR UPDATE;
  PERFORM runtime.lock_assessment_admission_policy(NEW.status IN ('PENDING','GENERATING_TEXT') AND (TG_OP='INSERT' OR NEW.attempts IS DISTINCT FROM OLD.attempts));
  SELECT * INTO credit FROM runtime.assessment_admission_credits WHERE run_id=NEW.run_id AND turn_no=NEW.turn_no;
  IF r.status='ABANDONED' OR NEW.turn_no<=r.assessed_through_turn THEN RETURN NEW; END IF;
@@ -140,8 +361,17 @@ BEGIN
  IF credit.state='ASSESSMENT' OR NEW.status='READY' THEN RETURN NEW; END IF;
  IF credit.state='RESERVED' AND credit.generation_job_id=NEW.job_id AND credit.generation_attempt=NEW.attempts THEN RETURN NEW; END IF;
  SELECT * INTO p FROM runtime.assessment_admission_policy WHERE id=1;
- SELECT count(*),count(*) FILTER(WHERE user_id=r.user_id) INTO total,member_total
- FROM runtime.assessment_admission_credits WHERE state<>'RELEASED';
+ IF EXISTS(SELECT 1 FROM runtime.assessment_admission_credits
+   WHERE state<>'RELEASED' AND accounted IS NOT TRUE LIMIT 1) THEN
+  RAISE EXCEPTION 'ASSESSMENT_CAPACITY_BACKFILL_REQUIRED';
+ END IF;
+ SELECT COALESCE((SELECT used FROM runtime.capacity_counters WHERE scope='assessment'),0),
+  COALESCE((SELECT used FROM runtime.capacity_counters WHERE scope='assessment_member:'||r.user_id),0)
+ INTO total,member_total;
+ IF NOT (p.mode='enforce' AND p.enforce_members ? r.user_id) AND
+  COALESCE((SELECT used FROM runtime.capacity_counters WHERE scope='assessment_run:'||NEW.run_id),0)>=3 THEN
+  RAISE EXCEPTION 'ASSESSMENT_BACKLOG';
+ END IF;
  rejected := total>=p.global_limit OR member_total>=p.member_limit;
  IF rejected AND p.mode='enforce' THEN
    RAISE EXCEPTION USING ERRCODE='P0001', MESSAGE='ASSESSMENT_CAPACITY_EXCEEDED';
@@ -152,7 +382,37 @@ BEGIN
  INSERT INTO runtime.assessment_admission_credits(run_id,turn_no,user_id,reservation_id,generation_job_id,generation_attempt,state)
  VALUES(NEW.run_id,NEW.turn_no,r.user_id,NEW.job_id||':'||NEW.attempts,NEW.job_id,NEW.attempts,'RESERVED')
  ON CONFLICT(run_id,turn_no) DO UPDATE SET reservation_id=excluded.reservation_id,generation_job_id=excluded.generation_job_id,
- generation_attempt=excluded.generation_attempt,state='RESERVED',release_reason=NULL,updated_at=clock_timestamp();
+ generation_attempt=excluded.generation_attempt,policy_version=excluded.policy_version,
+ state='RESERVED',release_reason=NULL,updated_at=clock_timestamp();
+ RETURN NEW;
+END $$;
+
+
+--
+-- Name: track_lifecycle_capacity(); Type: FUNCTION; Schema: runtime; Owner: -
+--
+
+CREATE FUNCTION runtime.track_lifecycle_capacity() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+ IF TG_OP='INSERT' AND NEW.acked_at IS NULL THEN
+  -- This indexed existence probe is a cutover pause, not historical counting.
+  IF EXISTS(SELECT 1 FROM runtime.lifecycle_commands
+    WHERE acked_at IS NULL AND capacity_reservation_id IS NULL LIMIT 1) THEN
+   RAISE EXCEPTION 'LIFECYCLE_CAPACITY_BACKFILL_REQUIRED';
+  END IF;
+  INSERT INTO runtime.capacity_counters(scope,hard_limit) VALUES('lifecycle',10000)
+   ON CONFLICT DO NOTHING;
+  NEW.capacity_reservation_id := runtime.reserve_capacity('lifecycle',NEW.operation_id,NEW.user_id,false);
+  IF NEW.capacity_reservation_id IS NULL THEN RAISE EXCEPTION 'CAPACITY_FULL'; END IF;
+ ELSIF TG_OP='UPDATE' AND OLD.acked_at IS NULL AND NEW.acked_at IS NOT NULL THEN
+  IF OLD.capacity_reservation_id IS NOT NULL THEN
+   -- Clear the FK before deleting the exact reservation (constraint is deferred).
+   PERFORM runtime.release_capacity(OLD.capacity_reservation_id,'RESERVED');
+  END IF;
+  NEW.capacity_reservation_id := NULL;
+ END IF;
  RETURN NEW;
 END $$;
 
@@ -626,6 +886,8 @@ CREATE TABLE runtime.assessment_admission_credits (
     release_reason text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    policy_version bigint,
+    accounted boolean,
     CONSTRAINT assessment_admission_credits_state_check CHECK ((state = ANY (ARRAY['RESERVED'::text, 'ASSESSMENT'::text, 'RELEASED'::text]))),
     CONSTRAINT assessment_admission_credits_turn_no_check CHECK ((turn_no > 0))
 );
@@ -750,6 +1012,33 @@ CREATE TABLE runtime.assessment_results (
 
 
 --
+-- Name: capacity_counters; Type: TABLE; Schema: runtime; Owner: -
+--
+
+CREATE TABLE runtime.capacity_counters (
+    scope text NOT NULL,
+    used bigint DEFAULT '0'::bigint NOT NULL,
+    hard_limit bigint NOT NULL,
+    version bigint DEFAULT '1'::bigint NOT NULL,
+    CONSTRAINT capacity_counters_check CHECK (((used >= 0) AND (hard_limit >= 0)))
+);
+
+
+--
+-- Name: capacity_reservations; Type: TABLE; Schema: runtime; Owner: -
+--
+
+CREATE TABLE runtime.capacity_reservations (
+    reservation_id text NOT NULL,
+    scope text NOT NULL,
+    identity text NOT NULL,
+    member_id text,
+    state text NOT NULL,
+    policy_version bigint NOT NULL
+);
+
+
+--
 -- Name: chapter_run_aggregate; Type: TABLE; Schema: runtime; Owner: -
 --
 
@@ -791,6 +1080,7 @@ CREATE TABLE runtime.chapter_runs (
     background text,
     user_id text NOT NULL,
     character_uid uuid NOT NULL,
+    control_version bigint,
     CONSTRAINT ck_chapter_runs_status CHECK ((status = ANY (ARRAY['ACTIVE'::text, 'RESOLVING'::text, 'COMPLETED'::text, 'ABANDONED'::text])))
 );
 
@@ -916,6 +1206,7 @@ CREATE TABLE runtime.lifecycle_commands (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     completed_at timestamp with time zone,
+    capacity_reservation_id text,
     CONSTRAINT ck_lifecycle_commands_kind CHECK ((command_kind = ANY (ARRAY['FINALIZE'::text, 'CLOSE_WITHOUT_SETTLEMENT'::text]))),
     CONSTRAINT ck_lifecycle_commands_result_payload_size CHECK (((result_payload IS NULL) OR (octet_length((result_payload)::text) <= 16384))),
     CONSTRAINT ck_lifecycle_commands_state CHECK ((state = ANY (ARRAY['PENDING'::text, 'WAITING_ASSESSMENT'::text, 'SUCCEEDED'::text, 'FAILED'::text])))
@@ -989,6 +1280,78 @@ CREATE TABLE runtime.run_content_snapshots (
     character_version_id bigint NOT NULL,
     chapter_version_id bigint NOT NULL,
     generation_profile_version_id bigint NOT NULL
+);
+
+
+--
+-- Name: run_event_tombstones; Type: TABLE; Schema: runtime; Owner: -
+--
+
+CREATE TABLE runtime.run_event_tombstones (
+    event_id text NOT NULL,
+    claim_token text NOT NULL,
+    schema_version integer NOT NULL,
+    digest text NOT NULL,
+    acked_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: run_events; Type: TABLE; Schema: runtime; Owner: -
+--
+
+CREATE TABLE runtime.run_events (
+    event_id text NOT NULL,
+    run_id text NOT NULL,
+    event_kind text NOT NULL,
+    state_version bigint NOT NULL,
+    payload jsonb NOT NULL,
+    digest text NOT NULL,
+    payload_bytes integer NOT NULL,
+    reservation_id text NOT NULL,
+    available_at timestamp with time zone DEFAULT now() NOT NULL,
+    claim_token text,
+    claimed_once boolean DEFAULT false NOT NULL,
+    claim_until timestamp with time zone,
+    CONSTRAINT run_events_payload_bytes_check CHECK (((payload_bytes >= 1) AND (payload_bytes <= 16384)))
+);
+
+
+--
+-- Name: run_state_channels; Type: TABLE; Schema: runtime; Owner: -
+--
+
+CREATE TABLE runtime.run_state_channels (
+    run_id text NOT NULL,
+    slot_one text NOT NULL,
+    slot_two text NOT NULL,
+    published_version bigint
+);
+
+
+--
+-- Name: run_state_producers; Type: TABLE; Schema: runtime; Owner: -
+--
+
+CREATE TABLE runtime.run_state_producers (
+    run_id text NOT NULL,
+    producer_key text NOT NULL,
+    kind text NOT NULL,
+    turn_no integer
+);
+
+
+--
+-- Name: session_heads; Type: TABLE; Schema: runtime; Owner: -
+--
+
+CREATE TABLE runtime.session_heads (
+    user_id text NOT NULL,
+    character_uid uuid NOT NULL,
+    active_run_id text,
+    lineage_tail_id text,
+    version bigint NOT NULL,
+    CONSTRAINT ck_session_heads_version CHECK ((version > 0))
 );
 
 
@@ -1425,6 +1788,30 @@ ALTER TABLE ONLY runtime.assessment_recovery_audit
 
 
 --
+-- Name: capacity_counters capacity_counters_pkey; Type: CONSTRAINT; Schema: runtime; Owner: -
+--
+
+ALTER TABLE ONLY runtime.capacity_counters
+    ADD CONSTRAINT capacity_counters_pkey PRIMARY KEY (scope);
+
+
+--
+-- Name: capacity_reservations capacity_reservations_pkey; Type: CONSTRAINT; Schema: runtime; Owner: -
+--
+
+ALTER TABLE ONLY runtime.capacity_reservations
+    ADD CONSTRAINT capacity_reservations_pkey PRIMARY KEY (reservation_id);
+
+
+--
+-- Name: capacity_reservations capacity_reservations_scope_identity_key; Type: CONSTRAINT; Schema: runtime; Owner: -
+--
+
+ALTER TABLE ONLY runtime.capacity_reservations
+    ADD CONSTRAINT capacity_reservations_scope_identity_key UNIQUE (scope, identity);
+
+
+--
 -- Name: chapter_run_aggregate chapter_run_aggregate_pkey; Type: CONSTRAINT; Schema: runtime; Owner: -
 --
 
@@ -1526,6 +1913,70 @@ ALTER TABLE ONLY runtime.presentation_jobs
 
 ALTER TABLE ONLY runtime.relationship_events
     ADD CONSTRAINT relationship_events_pkey PRIMARY KEY (run_id, turn_no, seq);
+
+
+--
+-- Name: run_event_tombstones run_event_tombstones_pkey; Type: CONSTRAINT; Schema: runtime; Owner: -
+--
+
+ALTER TABLE ONLY runtime.run_event_tombstones
+    ADD CONSTRAINT run_event_tombstones_pkey PRIMARY KEY (event_id);
+
+
+--
+-- Name: run_events run_events_pkey; Type: CONSTRAINT; Schema: runtime; Owner: -
+--
+
+ALTER TABLE ONLY runtime.run_events
+    ADD CONSTRAINT run_events_pkey PRIMARY KEY (event_id);
+
+
+--
+-- Name: run_events run_events_reservation_id_key; Type: CONSTRAINT; Schema: runtime; Owner: -
+--
+
+ALTER TABLE ONLY runtime.run_events
+    ADD CONSTRAINT run_events_reservation_id_key UNIQUE (reservation_id);
+
+
+--
+-- Name: run_state_channels run_state_channels_pkey; Type: CONSTRAINT; Schema: runtime; Owner: -
+--
+
+ALTER TABLE ONLY runtime.run_state_channels
+    ADD CONSTRAINT run_state_channels_pkey PRIMARY KEY (run_id);
+
+
+--
+-- Name: run_state_channels run_state_channels_slot_one_key; Type: CONSTRAINT; Schema: runtime; Owner: -
+--
+
+ALTER TABLE ONLY runtime.run_state_channels
+    ADD CONSTRAINT run_state_channels_slot_one_key UNIQUE (slot_one);
+
+
+--
+-- Name: run_state_channels run_state_channels_slot_two_key; Type: CONSTRAINT; Schema: runtime; Owner: -
+--
+
+ALTER TABLE ONLY runtime.run_state_channels
+    ADD CONSTRAINT run_state_channels_slot_two_key UNIQUE (slot_two);
+
+
+--
+-- Name: run_state_producers run_state_producers_pkey; Type: CONSTRAINT; Schema: runtime; Owner: -
+--
+
+ALTER TABLE ONLY runtime.run_state_producers
+    ADD CONSTRAINT run_state_producers_pkey PRIMARY KEY (run_id, producer_key);
+
+
+--
+-- Name: session_heads session_heads_pkey; Type: CONSTRAINT; Schema: runtime; Owner: -
+--
+
+ALTER TABLE ONLY runtime.session_heads
+    ADD CONSTRAINT session_heads_pkey PRIMARY KEY (user_id, character_uid);
 
 
 --
@@ -1722,6 +2173,20 @@ CREATE INDEX idx_chapter_runs_owner ON runtime.chapter_runs USING btree (user_id
 
 
 --
+-- Name: idx_chapter_runs_predecessor_metadata; Type: INDEX; Schema: runtime; Owner: -
+--
+
+CREATE INDEX idx_chapter_runs_predecessor_metadata ON runtime.chapter_runs USING btree (user_id, character_uid, chapter_uid, content_release_id, started_at, id);
+
+
+--
+-- Name: idx_generation_events_accepted_attempt; Type: INDEX; Schema: runtime; Owner: -
+--
+
+CREATE INDEX idx_generation_events_accepted_attempt ON runtime.generation_events USING btree (job_id, ((payload ->> 'attempt'::text))) WHERE (event_type = 'accepted'::text);
+
+
+--
 -- Name: idx_generation_events_replay; Type: INDEX; Schema: runtime; Owner: -
 --
 
@@ -1792,6 +2257,41 @@ CREATE INDEX idx_terminal_delivery_unresolved_lane ON runtime.terminal_delivery_
 
 
 --
+-- Name: ix_assessment_unaccounted; Type: INDEX; Schema: runtime; Owner: -
+--
+
+CREATE INDEX ix_assessment_unaccounted ON runtime.assessment_admission_credits USING btree (run_id, turn_no) WHERE ((state <> 'RELEASED'::text) AND (accounted IS NOT TRUE));
+
+
+--
+-- Name: ix_lifecycle_unaccounted; Type: INDEX; Schema: runtime; Owner: -
+--
+
+CREATE INDEX ix_lifecycle_unaccounted ON runtime.lifecycle_commands USING btree (operation_id) WHERE ((acked_at IS NULL) AND (capacity_reservation_id IS NULL));
+
+
+--
+-- Name: ix_run_events_due; Type: INDEX; Schema: runtime; Owner: -
+--
+
+CREATE INDEX ix_run_events_due ON runtime.run_events USING btree (available_at, event_id);
+
+
+--
+-- Name: ix_run_events_state; Type: INDEX; Schema: runtime; Owner: -
+--
+
+CREATE INDEX ix_run_events_state ON runtime.run_events USING btree (run_id, state_version) WHERE (event_kind = 'RUN_STATE'::text);
+
+
+--
+-- Name: ix_run_state_producers_turn; Type: INDEX; Schema: runtime; Owner: -
+--
+
+CREATE INDEX ix_run_state_producers_turn ON runtime.run_state_producers USING btree (run_id, kind, turn_no);
+
+
+--
 -- Name: uq_chapter_runs_open; Type: INDEX; Schema: runtime; Owner: -
 --
 
@@ -1827,6 +2327,20 @@ CREATE UNIQUE INDEX uq_terminal_delivery_running_user ON runtime.terminal_delive
 
 
 --
+-- Name: lifecycle_commands advance_lifecycle_control_version; Type: TRIGGER; Schema: runtime; Owner: -
+--
+
+CREATE TRIGGER advance_lifecycle_control_version AFTER INSERT OR UPDATE ON runtime.lifecycle_commands FOR EACH ROW EXECUTE FUNCTION runtime.advance_lifecycle_control_version();
+
+
+--
+-- Name: chapter_runs advance_run_control_version; Type: TRIGGER; Schema: runtime; Owner: -
+--
+
+CREATE TRIGGER advance_run_control_version BEFORE UPDATE ON runtime.chapter_runs FOR EACH ROW EXECUTE FUNCTION runtime.advance_run_control_version();
+
+
+--
 -- Name: chapter_runs assessment_admission_release; Type: TRIGGER; Schema: runtime; Owner: -
 --
 
@@ -1841,10 +2355,38 @@ CREATE TRIGGER assessment_admission_transfer AFTER INSERT ON runtime.assessment_
 
 
 --
+-- Name: assessment_admission_policy assessment_counter_policy; Type: TRIGGER; Schema: runtime; Owner: -
+--
+
+CREATE TRIGGER assessment_counter_policy AFTER INSERT OR UPDATE OF global_limit, member_limit, version ON runtime.assessment_admission_policy FOR EACH ROW EXECUTE FUNCTION runtime.sync_assessment_counter_policy();
+
+
+--
+-- Name: assessment_admission_credits assessment_credit_accounting; Type: TRIGGER; Schema: runtime; Owner: -
+--
+
+CREATE TRIGGER assessment_credit_accounting AFTER INSERT OR UPDATE OF state, accounted ON runtime.assessment_admission_credits FOR EACH ROW EXECUTE FUNCTION runtime.account_assessment_credit();
+
+
+--
+-- Name: assessment_admission_credits assessment_credit_mark; Type: TRIGGER; Schema: runtime; Owner: -
+--
+
+CREATE TRIGGER assessment_credit_mark BEFORE INSERT OR UPDATE OF state, accounted ON runtime.assessment_admission_credits FOR EACH ROW EXECUTE FUNCTION runtime.mark_assessment_credit_accounted();
+
+
+--
 -- Name: generation_jobs generation_assessment_admission; Type: TRIGGER; Schema: runtime; Owner: -
 --
 
 CREATE TRIGGER generation_assessment_admission AFTER INSERT OR UPDATE OF status, attempts ON runtime.generation_jobs FOR EACH ROW EXECUTE FUNCTION runtime.track_generation_admission();
+
+
+--
+-- Name: lifecycle_commands lifecycle_capacity; Type: TRIGGER; Schema: runtime; Owner: -
+--
+
+CREATE TRIGGER lifecycle_capacity BEFORE INSERT OR UPDATE OF acked_at ON runtime.lifecycle_commands FOR EACH ROW EXECUTE FUNCTION runtime.track_lifecycle_capacity();
 
 
 --
@@ -2176,6 +2718,14 @@ ALTER TABLE ONLY runtime.assessment_recovery_audit
 
 
 --
+-- Name: capacity_reservations capacity_reservations_scope_fkey; Type: FK CONSTRAINT; Schema: runtime; Owner: -
+--
+
+ALTER TABLE ONLY runtime.capacity_reservations
+    ADD CONSTRAINT capacity_reservations_scope_fkey FOREIGN KEY (scope) REFERENCES runtime.capacity_counters(scope);
+
+
+--
 -- Name: chapter_run_aggregate chapter_run_aggregate_run_id_fkey; Type: FK CONSTRAINT; Schema: runtime; Owner: -
 --
 
@@ -2221,6 +2771,14 @@ ALTER TABLE ONLY runtime.assessment_projection_jobs
 
 ALTER TABLE ONLY runtime.assessment_results
     ADD CONSTRAINT fk_assessment_results_run_id_chapter_runs FOREIGN KEY (run_id) REFERENCES runtime.chapter_runs(id);
+
+
+--
+-- Name: lifecycle_commands fk_lifecycle_capacity; Type: FK CONSTRAINT; Schema: runtime; Owner: -
+--
+
+ALTER TABLE ONLY runtime.lifecycle_commands
+    ADD CONSTRAINT fk_lifecycle_capacity FOREIGN KEY (capacity_reservation_id) REFERENCES runtime.capacity_reservations(reservation_id) DEFERRABLE INITIALLY DEFERRED;
 
 
 --
@@ -2309,6 +2867,62 @@ ALTER TABLE ONLY runtime.presentation_jobs
 
 ALTER TABLE ONLY runtime.relationship_events
     ADD CONSTRAINT relationship_events_run_id_fkey FOREIGN KEY (run_id) REFERENCES runtime.chapter_runs(id);
+
+
+--
+-- Name: run_events run_events_reservation_id_fkey; Type: FK CONSTRAINT; Schema: runtime; Owner: -
+--
+
+ALTER TABLE ONLY runtime.run_events
+    ADD CONSTRAINT run_events_reservation_id_fkey FOREIGN KEY (reservation_id) REFERENCES runtime.capacity_reservations(reservation_id);
+
+
+--
+-- Name: run_state_channels run_state_channels_run_id_fkey; Type: FK CONSTRAINT; Schema: runtime; Owner: -
+--
+
+ALTER TABLE ONLY runtime.run_state_channels
+    ADD CONSTRAINT run_state_channels_run_id_fkey FOREIGN KEY (run_id) REFERENCES runtime.chapter_runs(id);
+
+
+--
+-- Name: run_state_channels run_state_channels_slot_one_fkey; Type: FK CONSTRAINT; Schema: runtime; Owner: -
+--
+
+ALTER TABLE ONLY runtime.run_state_channels
+    ADD CONSTRAINT run_state_channels_slot_one_fkey FOREIGN KEY (slot_one) REFERENCES runtime.capacity_reservations(reservation_id);
+
+
+--
+-- Name: run_state_channels run_state_channels_slot_two_fkey; Type: FK CONSTRAINT; Schema: runtime; Owner: -
+--
+
+ALTER TABLE ONLY runtime.run_state_channels
+    ADD CONSTRAINT run_state_channels_slot_two_fkey FOREIGN KEY (slot_two) REFERENCES runtime.capacity_reservations(reservation_id);
+
+
+--
+-- Name: run_state_producers run_state_producers_run_id_fkey; Type: FK CONSTRAINT; Schema: runtime; Owner: -
+--
+
+ALTER TABLE ONLY runtime.run_state_producers
+    ADD CONSTRAINT run_state_producers_run_id_fkey FOREIGN KEY (run_id) REFERENCES runtime.run_state_channels(run_id) ON DELETE CASCADE;
+
+
+--
+-- Name: session_heads session_heads_active_run_id_fkey; Type: FK CONSTRAINT; Schema: runtime; Owner: -
+--
+
+ALTER TABLE ONLY runtime.session_heads
+    ADD CONSTRAINT session_heads_active_run_id_fkey FOREIGN KEY (active_run_id) REFERENCES runtime.chapter_runs(id);
+
+
+--
+-- Name: session_heads session_heads_lineage_tail_id_fkey; Type: FK CONSTRAINT; Schema: runtime; Owner: -
+--
+
+ALTER TABLE ONLY runtime.session_heads
+    ADD CONSTRAINT session_heads_lineage_tail_id_fkey FOREIGN KEY (lineage_tail_id) REFERENCES runtime.chapter_runs(id);
 
 
 --

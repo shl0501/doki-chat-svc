@@ -830,7 +830,7 @@ capacity_counters = sa.Table(
     sa.Column('used', sa.BigInteger, nullable=False, server_default='0'),
     sa.Column('hard_limit', sa.BigInteger, nullable=False),
     sa.Column('version', sa.BigInteger, nullable=False, server_default='1'),
-    sa.CheckConstraint('used >= 0 AND hard_limit >= 0'),
+    sa.CheckConstraint('used >= 0 AND hard_limit >= 0', name='capacity_counters_check'),
 )
 capacity_reservations = sa.Table(
     'capacity_reservations', metadata,
@@ -860,7 +860,7 @@ run_events = sa.Table(
     sa.Column('claim_token', sa.Text),
     sa.Column('claimed_once', sa.Boolean, nullable=False, server_default=sa.false()),
     sa.Column('claim_until', sa.TIMESTAMP(timezone=True)),
-    sa.CheckConstraint('payload_bytes BETWEEN 1 AND 16384'),
+    sa.CheckConstraint('payload_bytes BETWEEN 1 AND 16384', name='run_events_payload_bytes_check'),
 )
 sa.Index('ix_run_events_due', run_events.c.available_at, run_events.c.event_id)
 run_event_tombstones = sa.Table(
