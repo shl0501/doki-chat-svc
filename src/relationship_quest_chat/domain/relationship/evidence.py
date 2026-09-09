@@ -8,22 +8,46 @@ from relationship_quest_chat.domain.relationship.models import TurnEvidenceRecor
 
 
 @dataclass(frozen=True, slots=True)
-class EvidenceLedger:
-    run_id: str
-    records: tuple[TurnEvidenceRecord, ...] = ()
+class EvidenceAppendBoundary:
+    """Validated append position; canonical records and digest remain in EvidenceLedger."""
 
-    def append(self, record: TurnEvidenceRecord) -> EvidenceLedger:
-        expected_turn = len(self.records) + 1
+    run_id: str
+    record_count: int = 0
+    last_state_version: int | None = None
+    rule_set_version: str | None = None
+
+    def append(self, record: TurnEvidenceRecord) -> EvidenceAppendBoundary:
+        expected_turn = self.record_count + 1
         if record.run_id != self.run_id:
             raise ValueError("evidence run_id does not match ledger")
         if record.turn_no != expected_turn:
             raise ValueError(f"expected evidence turn {expected_turn}, got {record.turn_no}")
         if record.state_version_after != record.state_version_before + 1:
             raise ValueError("a successful turn must advance state version exactly once")
-        if self.records and record.state_version_before != self.records[-1].state_version_after:
+        if self.record_count and record.state_version_before != self.last_state_version:
             raise ValueError("evidence state versions are not continuous")
-        if self.records and record.rule_set_version != self.records[0].rule_set_version:
+        if self.record_count and record.rule_set_version != self.rule_set_version:
             raise ValueError("evidence ledger cannot mix relationship rule set versions")
+        return EvidenceAppendBoundary(
+            self.run_id,
+            self.record_count + 1,
+            record.state_version_after,
+            record.rule_set_version,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class EvidenceLedger:
+    run_id: str
+    records: tuple[TurnEvidenceRecord, ...] = ()
+
+    def append(self, record: TurnEvidenceRecord) -> EvidenceLedger:
+        EvidenceAppendBoundary(
+            self.run_id,
+            len(self.records),
+            self.records[-1].state_version_after if self.records else None,
+            self.records[0].rule_set_version if self.records else None,
+        ).append(record)
         return EvidenceLedger(run_id=self.run_id, records=(*self.records, record))
 
     @property

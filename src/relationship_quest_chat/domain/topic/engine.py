@@ -31,13 +31,39 @@ class TopicEventEngine:
         user_message: str = "",
         allowed_candidate_ids: frozenset[str] = frozenset(),
     ) -> TopicEventLedger:
-        if run_id != ledger.run_id:
+        records = self.project_records(
+            run_id=run_id,
+            turn_no=turn_no,
+            ledger_run_id=ledger.run_id,
+            processed_turns=ledger.processed_turns,
+            rule_set_version=ledger.rule_set_version,
+            candidates=candidates,
+            character_dialogue=character_dialogue,
+            user_message=user_message,
+            allowed_candidate_ids=allowed_candidate_ids,
+        )
+        return replace(ledger, processed_turns=turn_no, records=(*ledger.records, *records))
+
+    def project_records(
+        self,
+        *,
+        run_id: str,
+        turn_no: int,
+        ledger_run_id: str,
+        processed_turns: int,
+        rule_set_version: str,
+        candidates: tuple[TopicEventCandidate, ...],
+        character_dialogue: str,
+        user_message: str = "",
+        allowed_candidate_ids: frozenset[str] = frozenset(),
+    ) -> tuple[TopicEventRecord, ...]:
+        if run_id != ledger_run_id:
             raise TopicEventRuleViolation("topic run_id does not match ledger")
-        if ledger.rule_set_version != self.rule_set_version:
+        if rule_set_version != self.rule_set_version:
             raise TopicEventRuleViolation("topic rule set version differs")
-        if turn_no != ledger.processed_turns + 1:
+        if turn_no != processed_turns + 1:
             raise TopicEventRuleViolation(
-                f"expected topic turn {ledger.processed_turns + 1}, got {turn_no}"
+                f"expected topic turn {processed_turns + 1}, got {turn_no}"
             )
         character_source = character_dialogue.strip()
         if not character_source:
@@ -50,24 +76,18 @@ class TopicEventEngine:
                 # character) authors: the user picks one of the chapter's
                 # offered activity candidates.
                 if candidate.actor is not TopicActor.USER:
-                    raise TopicEventRuleViolation(
-                        "OPTION_SELECTED topic actor must be USER"
-                    )
+                    raise TopicEventRuleViolation("OPTION_SELECTED topic actor must be USER")
                 if candidate.candidate_id not in allowed_candidate_ids:
                     # Unresolved selection: the candidate id is outside this
                     # chapter's offered options. This is not a rule violation —
                     # the event simply does not happen.
                     continue
                 if not user_source:
-                    raise TopicEventRuleViolation(
-                        "topic source user message must not be empty"
-                    )
+                    raise TopicEventRuleViolation("topic source user message must not be empty")
                 source = user_source
             else:
                 if candidate.actor is not TopicActor.CHARACTER:
-                    raise TopicEventRuleViolation(
-                        "first-meeting topic actor must be CHARACTER"
-                    )
+                    raise TopicEventRuleViolation("first-meeting topic actor must be CHARACTER")
                 source = character_source
             evidence = candidate.evidence.strip()
             if evidence not in source:
@@ -87,8 +107,4 @@ class TopicEventEngine:
                     candidate_id=candidate.candidate_id,
                 )
             )
-        return replace(
-            ledger,
-            processed_turns=turn_no,
-            records=(*ledger.records, *records),
-        )
+        return tuple(records)
