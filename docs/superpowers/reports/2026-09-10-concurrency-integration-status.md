@@ -10,7 +10,7 @@
 | API A1–A3 | 통합, schema069 포함 | 로컬 binding 입장 판정, 멱등 receipt 반영, RUN_STATE와 종료 cursor fence. 첫 pinned terminal binding 오류를 실제 통합 시험에서 발견해 수정. |
 | API A4–A5 | `cf572a5` 통합, schema070 | due≤20 복구, lease/backoff/quarantine, 정상 check·history 사전 복구 제거, HTTP/control/combined 역할. Root 독립 검토36개 통과. |
 | API A6 / Chat C8 | A6 진행 / C8 통합 | 역할별 선언 예산과 실제 프로세스 설정 일치 검사. 선언된 배치 검증은 분산 실행 제어 또는 실제 배포 수 조회가 아니다. |
-| iOS | 별도 frontend 변경 | 복구503와 영구FAILED 처리, 연결 종료 경합 수정·검증 중. 실제 음성 재생/대규모 단말 시험은 미검증. |
+| iOS | 별도 frontend 변경 | 복구503와 영구FAILED 처리, 연결 종료·재연결 경합 수정, 최종 관련10개 Simulator 테스트 통과. 실제 음성 재생/대규모 단말 시험은 미검증. |
 | 실제 동시 SSE 측정 | 도구 검토 중 | 25–1,000 연결의 단일 프로세스 관측 계획. 짧은 메모리 저장소 시험을 운영 용량으로 승인하지 않는다. |
 
 ## 최신 회귀 근거
