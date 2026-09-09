@@ -54,7 +54,6 @@ def assemble_application(
         pipeline_factory=pipeline_factory,
         content_repository=content_repository,
         runtime=ChapterRuntime(),
-        runs={},
         final_barrier_timeout_seconds=final_barrier_timeout_seconds,
         include_debug=include_debug,
     )

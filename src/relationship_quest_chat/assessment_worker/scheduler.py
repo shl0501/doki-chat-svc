@@ -38,6 +38,7 @@ class AssessmentScheduler:
         backlog: Callable[[], None],
         stats_interval: float,
         project: Callable[[], int] | None = None,
+        reconcile: Callable[[], int] | None = None,
     ) -> None:
         self._repository = repository
         self._config = config
@@ -46,6 +47,7 @@ class AssessmentScheduler:
         self._backlog = backlog
         self._stats_interval = stats_interval
         self._project = project
+        self._reconcile = reconcile
 
     async def run(self, *, stop: threading.Event, limit: int | None) -> int:
         serving = asyncio.create_task(self._serve(stop=stop, limit=limit))
@@ -74,6 +76,8 @@ class AssessmentScheduler:
         stats: asyncio.Future[None] | None = None
         projection: asyncio.Future[int] | None = None
         next_projection = 0.0
+        reconciliation: asyncio.Future[int] | None = None
+        next_reconciliation = 0.0
         # Claim/stat queries cannot occupy the renewal executor. Provider threads
         # cannot occupy either control executor, even during a long SDK request.
         with (
@@ -129,6 +133,25 @@ class AssessmentScheduler:
                             )
                         stats = loop.run_in_executor(control, self._backlog)
                         next_stats = now + self._stats_interval
+
+                    if reconciliation is not None and reconciliation.done():
+                        if reconciliation.exception() is not None:
+                            LOGGER.error(
+                                "inline lease reconciliation failed",
+                                exc_info=reconciliation.exception(),
+                            )
+                        reconciliation = None
+                    # Inline acceptance can outlive an HTTP cancellation/process.
+                    # Reconcile even with no assessment jobs or zero inference
+                    # vacancies. Only one bounded control task may be queued.
+                    if (
+                        self._reconcile is not None
+                        and not stop.is_set()
+                        and reconciliation is None
+                        and now >= next_reconciliation
+                    ):
+                        reconciliation = loop.run_in_executor(control, self._reconcile)
+                        next_reconciliation = now + self._config.poll_interval_seconds
 
                     vacancy = self._config.max_in_flight - len(active)
                     remaining = self._config.batch_size if limit is None else limit - total
@@ -204,6 +227,8 @@ class AssessmentScheduler:
                     await asyncio.gather(stats, return_exceptions=True)
                 if projection is not None:
                     await asyncio.gather(projection, return_exceptions=True)
+                if reconciliation is not None:
+                    await asyncio.gather(reconciliation, return_exceptions=True)
                 # A finite run may have completed its last raw store after the
                 # periodic sweep. Also recovers an empty inference queue on restart.
                 if self._project is not None:

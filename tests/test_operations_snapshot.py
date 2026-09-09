@@ -52,6 +52,8 @@ class _Connection(AbstractContextManager["_Connection"]):
     def execute(self, statement: sa.Executable) -> _Result:
         self.statements.append(statement)
         sql = str(statement.compile(dialect=sa.dialects.postgresql.dialect()))
+        if "assessment_admission_credits" in sql:
+            return _Result(row=(0, 0, None, "shadow", 0))
         if "alembic_version" in sql:
             return _Result(scalar="0012_prompt_frame_kind" if self.include_heads else None)
         if "content_release_head" in sql:

@@ -42,6 +42,7 @@ from relationship_quest_chat.adapters.http.draft_stream import (
     DraftSubscriberHub,
 )
 from relationship_quest_chat.adapters.http.generation_sse import (
+    InlineStreamingResponse,
     durable_generation_stream,
     inline_generation_stream,
     live_generation_stream,
@@ -86,6 +87,7 @@ from relationship_quest_chat.operations.snapshot import (
     QueueSnapshot,
     read_operational_snapshot,
 )
+from relationship_quest_chat.ports.chapter_run_repository import GenerationInProgress
 from relationship_quest_chat.ports.content_repository import ContentRepository
 
 LOGGER = logging.getLogger("relationship_quest_chat.adapters.http.app")
@@ -119,6 +121,7 @@ async def _lifespan(_app: FastAPI):
         yield
     finally:
         await _inline_capacity.close()
+        await _inline_generation.aclose()
         await _inline_calls.close()
         await _draft_stream_hub.stop()
 
@@ -324,6 +327,7 @@ _FINALIZE_TTS_OPENAPI_DESCRIPTION = (
 class SendMessageBody(BaseModel):
     userMessage: str = Field(min_length=1, max_length=4000)
     clientMessageId: str = Field(min_length=1, max_length=128)
+    targetAttempt: int | None = Field(default=None, strict=True, gt=0)
     ttsClientId: str | None = Field(
         default=None,
         min_length=1,
@@ -343,6 +347,7 @@ class OpenOpeningBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     clientMessageId: str = Field(min_length=1, max_length=128)
+    targetAttempt: int | None = Field(default=None, strict=True, gt=0)
     ttsClientId: str | None = Field(
         default=None,
         min_length=1,
@@ -399,6 +404,8 @@ def _accept_message(
     *,
     user_id: str,
 ) -> dict[str, Any]:
+    if body.targetAttempt is not None:
+        raise GenerationInProgress("targetAttempt requires inline generation")
     _reject_tts_when_text_only(body.ttsClientId)
     try:
         return _store.accept_message(
@@ -438,6 +445,8 @@ def _accept_opening(
     *,
     user_id: str,
 ) -> dict[str, Any]:
+    if body.targetAttempt is not None:
+        raise GenerationInProgress("targetAttempt requires inline generation")
     _reject_tts_when_text_only(body.ttsClientId)
     return _store.accept_opening(
         run_id,
@@ -702,6 +711,13 @@ def internal_operations() -> dict[str, object]:
         "generation": _serialize_queue_snapshot(snapshot.generation),
         "assessment": _serialize_queue_snapshot(snapshot.assessment),
         "assessmentBacklogDepth": snapshot.assessment_backlog_depth,
+        "assessmentAdmission": {
+            "mode": snapshot.assessment_admission_mode,
+            "reserved": snapshot.assessment_reserved_credits,
+            "unprojected": snapshot.assessment_unprojected_credits,
+            "oldestSeconds": snapshot.assessment_oldest_credit_seconds,
+            "shadowRejected": snapshot.assessment_shadow_rejections,
+        },
         "generationModes": {
             "worker": snapshot.generation_worker,
             "inline": snapshot.generation_inline,
@@ -836,20 +852,26 @@ async def open_session_opening_stream(
 ) -> StreamingResponse:
     request_started = time.monotonic()
     user_id = _resolve_user(x_user_id)
-    await asyncio.to_thread(_store.get, run_id, user_id=user_id)
     settings = RuntimeSettings.from_env()
     if settings.generation_execution_mode is GenerationExecutionMode.INLINE:
+        await _inline_calls.run(_store.require_owned_run, run_id, user_id=user_id)
         _reject_tts_when_text_only(body.ttsClientId)
         session = await _inline_generation.open_opening(
             run_id,
             body.clientMessageId,
             tts_client_id=body.ttsClientId,
+            **({"target_attempt": body.targetAttempt} if body.targetAttempt is not None else {}),
         )
-        return StreamingResponse(
+        return InlineStreamingResponse(
+            session,
             inline_generation_stream(request=request, session=session),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
         )
+    if body.targetAttempt is not None:
+        await asyncio.to_thread(_store.require_owned_run, run_id, user_id=user_id)
+        raise GenerationInProgress("targetAttempt requires inline generation")
+    await asyncio.to_thread(_store.get, run_id, user_id=user_id)
     if not _draft_stream_hub.ready:
         raise DraftStreamUnavailable()
     subscription = _draft_stream_hub.subscribe(run_id)
@@ -952,19 +974,28 @@ async def send_message_stream(
 ) -> StreamingResponse:
     request_started = time.monotonic()
     user_id = _resolve_user(x_user_id)
-    await asyncio.to_thread(_store.get, run_id, user_id=user_id)
     settings = RuntimeSettings.from_env()
     if settings.generation_execution_mode is GenerationExecutionMode.INLINE:
+        await _inline_calls.run(_store.require_owned_run, run_id, user_id=user_id)
         _reject_tts_when_text_only(body.ttsClientId)
         _validate_inline_input(body.userMessage)
         session = await _inline_generation.open(
-            run_id, body.clientMessageId, body.userMessage, tts_client_id=body.ttsClientId
+            run_id,
+            body.clientMessageId,
+            body.userMessage,
+            tts_client_id=body.ttsClientId,
+            **({"target_attempt": body.targetAttempt} if body.targetAttempt is not None else {}),
         )
-        return StreamingResponse(
+        return InlineStreamingResponse(
+            session,
             inline_generation_stream(request=request, session=session),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
         )
+    if body.targetAttempt is not None:
+        await asyncio.to_thread(_store.require_owned_run, run_id, user_id=user_id)
+        raise GenerationInProgress("targetAttempt requires inline generation")
+    await asyncio.to_thread(_store.get, run_id, user_id=user_id)
     if not _draft_stream_hub.ready:
         raise DraftStreamUnavailable()
     subscription = _draft_stream_hub.subscribe(run_id)

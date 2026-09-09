@@ -1506,14 +1506,6 @@ def test_worker_speaks_streamed_sentences_without_durable_media_events() -> None
     assert event_types[-1] == "output_ready"
 
 
-def test_generation_worker_no_longer_accepts_media() -> None:
-    import inspect
-
-    from relationship_quest_chat.chat_generation_worker.loop import GenerationWorker
-
-    assert "media" not in inspect.signature(GenerationWorker.__init__).parameters
-
-
 def test_worker_propagates_native_stream_telemetry_to_provider_completed(
     caplog: pytest.LogCaptureFixture,
 ) -> None:

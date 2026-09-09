@@ -30,6 +30,11 @@ class OperationalSnapshot:
     generation_inline: int = 0
     generation_retryable_failed: int = 0
     assessment_backlog_depth: int = 0
+    assessment_reserved_credits: int = 0
+    assessment_unprojected_credits: int = 0
+    assessment_oldest_credit_seconds: float | None = None
+    assessment_admission_mode: str = "shadow"
+    assessment_shadow_rejections: int = 0
     postgres_notification_queue_usage: float = 0.0
 
 
@@ -73,6 +78,7 @@ def read_operational_snapshot(engine: sa.Engine) -> OperationalSnapshot:
                 generation=_read_queue(connection, schema.generation_jobs),
                 assessment=_read_queue(connection, schema.assessment_jobs),
                 assessment_backlog_depth=_read_assessment_backlog(connection),
+                **_read_admission(connection),
                 **_read_generation_modes(connection),
                 postgres_notification_queue_usage=notification_usage,
             )
@@ -134,3 +140,28 @@ def _read_assessment_backlog(connection: sa.Connection) -> int:
             )
         ).scalar_one()
     )
+
+
+def _read_admission(connection):
+    credits = schema.assessment_admission_credits
+    policy = schema.assessment_admission_policy
+    reserved, unprojected, oldest, mode, rejected = connection.execute(
+        sa.select(
+            sa.func.count().filter(credits.c.state == "RESERVED"),
+            sa.func.count().filter(credits.c.state == "ASSESSMENT"),
+            sa.extract("epoch", sa.func.current_timestamp() - sa.func.min(credits.c.created_at)),
+            sa.func.coalesce(
+                sa.select(policy.c.mode).where(policy.c.id == 1).scalar_subquery(), "shadow"
+            ),
+            sa.func.coalesce(
+                sa.select(policy.c.shadow_rejected).where(policy.c.id == 1).scalar_subquery(), 0
+            ),
+        ).where(credits.c.state != "RELEASED")
+    ).one()
+    return {
+        "assessment_reserved_credits": int(reserved),
+        "assessment_unprojected_credits": int(unprojected),
+        "assessment_oldest_credit_seconds": max(0.0, float(oldest)) if oldest is not None else None,
+        "assessment_admission_mode": str(mode),
+        "assessment_shadow_rejections": int(rejected),
+    }

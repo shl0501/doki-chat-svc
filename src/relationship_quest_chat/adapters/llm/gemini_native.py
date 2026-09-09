@@ -5,6 +5,7 @@ import json
 import sys
 import time
 from collections.abc import AsyncIterator, Callable, Mapping
+from contextlib import aclosing, closing
 from typing import Any
 
 import httpx
@@ -13,6 +14,12 @@ from google import genai
 from google.auth import exceptions as google_auth_exceptions
 from google.genai import errors, types
 
+from relationship_quest_chat.adapters.llm.provider_budget import (
+    budgeted_call,
+    budgeted_stream,
+    close_async_stream,
+)
+from relationship_quest_chat.adapters.llm.provider_errors import error_metadata
 from relationship_quest_chat.domain.model_config import WriterModelConfig
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.ports.author import (
@@ -56,8 +63,18 @@ class GeminiNativeAuthorError(AuthorClientError):
         provider: str | None = None,
         endpoint: str | None = None,
         status_code: int | None = None,
+        retryable: bool | None = None,
+        retry_after_seconds: float | None = None,
+        failure_kind: str | None = None,
     ) -> None:
-        super().__init__(message, provider=provider, endpoint=endpoint)
+        super().__init__(
+            message,
+            provider=provider,
+            endpoint=endpoint,
+            retryable=retryable,
+            retry_after_seconds=retry_after_seconds,
+            failure_kind=failure_kind,
+        )
         self.status_code = status_code
 
 
@@ -92,7 +109,7 @@ class GeminiNativeTextAuthorClient:
                 http_options=types.HttpOptions(
                     api_version="v1beta",
                     timeout=int(config.timeout_seconds * 1000),
-                    retry_options=types.HttpRetryOptions(attempts=config.max_retries + 1),
+                    retry_options=types.HttpRetryOptions(attempts=1),
                 ),
             )
 
@@ -221,10 +238,13 @@ class GeminiNativeTextAuthorClient:
         completed: TextAuthorCompletion | None = None
         cancelled = False
         try:
-            async for event in self._stream_text_native(request, response_json_schema=None):
-                if isinstance(event, TextAuthorCompleted):
-                    completed = event.completion
-                yield event
+            async with aclosing(
+                self._stream_text_native(request, response_json_schema=None)
+            ) as stream:
+                async for event in stream:
+                    if isinstance(event, TextAuthorCompleted):
+                        completed = event.completion
+                    yield event
         except asyncio.CancelledError:
             cancelled = True
             raise
@@ -247,11 +267,13 @@ class GeminiNativeTextAuthorClient:
             if context is not None:
                 context.__exit__(None, None, None)
 
+    @budgeted_stream
     async def _stream_text_native(
         self,
         request: StructuredAuthorRequest | TextAuthorRequest,
         *,
         response_json_schema: dict[str, Any] | None,
+        _provider_permit=None,
     ) -> AsyncIterator[TextAuthorStreamEvent]:
         system_instruction, contents = _native_messages(request.messages)
         native_config = self._native_config(
@@ -265,8 +287,12 @@ class GeminiNativeTextAuthorClient:
         usage: object | None = None
         finish_reason: object | None = None
         stream: object | None = None
+        cancelled = False
         try:
             try:
+                _provider_permit.start(
+                    provider=self._config.provider, endpoint=self._config.endpoint
+                )
                 stream = await self._client.aio.models.generate_content_stream(
                     model=self._config.model,
                     contents=contents,
@@ -279,6 +305,7 @@ class GeminiNativeTextAuthorClient:
                     chunk_usage = getattr(chunk, "usage_metadata", None)
                     if chunk_usage is not None:
                         usage = chunk_usage
+                        _provider_permit.record_usage(_native_usage(usage))
                     for candidate in getattr(chunk, "candidates", None) or ():
                         candidate_finish_reason = getattr(candidate, "finish_reason", None)
                         if candidate_finish_reason is not None:
@@ -317,10 +344,13 @@ class GeminiNativeTextAuthorClient:
                     chunk_count=chunk_count,
                 )
             )
+        except asyncio.CancelledError:
+            cancelled = True
+            raise
         finally:
             closer = getattr(stream, "aclose", None)
             if callable(closer):
-                await closer()
+                await close_async_stream(stream, cancelled=cancelled)
 
     def _native_config(
         self,
@@ -341,7 +371,10 @@ class GeminiNativeTextAuthorClient:
                 response_mime_type="application/json",
                 response_json_schema=response_json_schema,
             )
-        return types.GenerateContentConfig(**kwargs)
+        return types.GenerateContentConfig(
+            http_options=types.HttpOptions(retry_options=types.HttpRetryOptions(attempts=1)),
+            **kwargs,
+        )
 
     def _complete_text_stream(
         self,
@@ -362,12 +395,14 @@ class GeminiNativeTextAuthorClient:
         )
         return _structured_completion(text_completion)
 
+    @budgeted_call
     def _complete_stream_text(
         self,
         request: StructuredAuthorRequest | TextAuthorRequest,
         *,
         on_text_delta: Callable[[str], None] | None,
         response_json_schema: dict[str, Any] | None,
+        _provider_permit=None,
     ) -> TextAuthorCompletion:
         system_instruction, contents = _native_messages(request.messages)
         native_config = self._native_config(
@@ -380,25 +415,31 @@ class GeminiNativeTextAuthorClient:
         chunk_count = 0
         usage: object | None = None
         finish_reason: object | None = None
-        for chunk in self._native_stream(contents=contents, config=native_config):
-            chunk_usage = getattr(chunk, "usage_metadata", None)
-            if chunk_usage is not None:
-                usage = chunk_usage
-            for candidate in getattr(chunk, "candidates", None) or ():
-                candidate_finish_reason = getattr(candidate, "finish_reason", None)
-                if candidate_finish_reason is not None:
-                    finish_reason = candidate_finish_reason
-                content = getattr(candidate, "content", None)
-                for part in getattr(content, "parts", None) or ():
-                    text = getattr(part, "text", None)
-                    if getattr(part, "thought", False) or not isinstance(text, str) or not text:
-                        continue
-                    if first_token_ms is None:
-                        first_token_ms = _elapsed_ms(started_ns, self._monotonic_ns())
-                    parts.append(text)
-                    chunk_count += 1
-                    if on_text_delta is not None:
-                        on_text_delta(text)
+        with closing(
+            self._native_stream(
+                contents=contents, config=native_config, _provider_permit=_provider_permit
+            )
+        ) as stream:
+            for chunk in stream:
+                chunk_usage = getattr(chunk, "usage_metadata", None)
+                if chunk_usage is not None:
+                    usage = chunk_usage
+                    _provider_permit.record_usage(_native_usage(usage))
+                for candidate in getattr(chunk, "candidates", None) or ():
+                    candidate_finish_reason = getattr(candidate, "finish_reason", None)
+                    if candidate_finish_reason is not None:
+                        finish_reason = candidate_finish_reason
+                    content = getattr(candidate, "content", None)
+                    for part in getattr(content, "parts", None) or ():
+                        text = getattr(part, "text", None)
+                        if getattr(part, "thought", False) or not isinstance(text, str) or not text:
+                            continue
+                        if first_token_ms is None:
+                            first_token_ms = _elapsed_ms(started_ns, self._monotonic_ns())
+                        parts.append(text)
+                        chunk_count += 1
+                        if on_text_delta is not None:
+                            on_text_delta(text)
         latency_ms = _elapsed_ms(started_ns, self._monotonic_ns())
         text = "".join(parts)
         _require_normal_finish(finish_reason, text)
@@ -480,8 +521,10 @@ class GeminiNativeTextAuthorClient:
         *,
         contents: list[types.Content],
         config: types.GenerateContentConfig,
+        _provider_permit=None,
     ) -> Any:
         try:
+            _provider_permit.start(provider=self._config.provider, endpoint=self._config.endpoint)
             stream = self._client.models.generate_content_stream(
                 model=self._config.model,
                 contents=contents,
@@ -491,17 +534,22 @@ class GeminiNativeTextAuthorClient:
             raise _mapped_native_error(error) from error
 
         try:
-            iterator = iter(stream)
-        except _NATIVE_STREAM_ERRORS as error:
-            raise _mapped_native_error(error) from error
-
-        while True:
             try:
-                yield next(iterator)
-            except StopIteration:
-                return
+                iterator = iter(stream)
             except _NATIVE_STREAM_ERRORS as error:
                 raise _mapped_native_error(error) from error
+
+            while True:
+                try:
+                    yield next(iterator)
+                except StopIteration:
+                    return
+                except _NATIVE_STREAM_ERRORS as error:
+                    raise _mapped_native_error(error) from error
+        finally:
+            closer = getattr(stream, "close", None)
+            if callable(closer):
+                closer()
 
 
 def _structured_completion(
@@ -580,25 +628,18 @@ def _mapped_native_error(error: BaseException) -> GeminiNativeAuthorError:
     status = _native_status_code(error)
     provider = _PROVIDER
     endpoint = _ENDPOINT
-    if isinstance(status, int) and not isinstance(status, bool) and 400 <= status < 500:
-        if status == 429:
-            return GeminiNativeAuthorError(
-                "Gemini native request failed",
-                provider=provider,
-                endpoint=endpoint,
-                status_code=status,
-            )
-        return GeminiNativePermanentAuthorError(
-            "Gemini native request was rejected",
-            provider=provider,
-            endpoint=endpoint,
-            status_code=status,
-        )
-    return GeminiNativeAuthorError(
+    metadata = error_metadata(error)
+    error_type = (
+        GeminiNativePermanentAuthorError
+        if metadata["retryable"] is False
+        else GeminiNativeAuthorError
+    )
+    return error_type(
         "Gemini native request failed",
         provider=provider,
         endpoint=endpoint,
         status_code=status,
+        **metadata,
     )
 
 

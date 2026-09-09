@@ -18,10 +18,16 @@ class AuthorClientError(RuntimeError):
         *,
         provider: str | None = None,
         endpoint: str | None = None,
+        retryable: bool | None = None,
+        retry_after_seconds: float | None = None,
+        failure_kind: str | None = None,
     ) -> None:
         super().__init__(message)
         self.provider = provider
         self.endpoint = endpoint
+        self.retryable = retryable
+        self.retry_after_seconds = retry_after_seconds
+        self.failure_kind = failure_kind
 
 
 class ProviderUnconfigured(AuthorClientError):

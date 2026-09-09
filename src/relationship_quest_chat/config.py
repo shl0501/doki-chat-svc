@@ -100,6 +100,19 @@ def _positive_int(env: Mapping[str, str], name: str, default: int) -> int:
     return value
 
 
+def _nonnegative_int(env: Mapping[str, str], name: str, default: int) -> int:
+    raw = _optional(env, name)
+    if raw is None:
+        return default
+    try:
+        value = int(raw)
+    except ValueError as error:
+        raise SettingsError(f"{name} must be an integer") from error
+    if value < 0:
+        raise SettingsError(f"{name} must be zero or greater")
+    return value
+
+
 def _boolean(env: Mapping[str, str], name: str, default: bool) -> bool:
     raw = env.get(name)
     if raw is None:
@@ -168,6 +181,8 @@ class RuntimeSettings:
     assessment_max_in_flight: int
     worker_lease_seconds: float
     worker_max_attempts: int
+    assessment_retry_budget_seconds: float
+    assessment_backoff_max_seconds: float
     worker_backoff_base_seconds: float
     generation_max_in_flight: int
     generation_execution_mode: GenerationExecutionMode
@@ -182,10 +197,20 @@ class RuntimeSettings:
     tts_timeout_seconds: float
     tts_dispatch_mode: TtsDispatchMode
     cors_origins: tuple[str, ...]
+    provider_max_waiters: int = 16
+    provider_wait_timeout_seconds: float = 0.25
+    provider_rpm: int = 0
+    provider_tpm: int = 0
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> RuntimeSettings:
         env = os.environ if environ is None else environ
+        from relationship_quest_chat.adapters.llm.provider_budget import ProviderBudgetSettings
+
+        try:
+            provider_budget = ProviderBudgetSettings.from_env(env)
+        except (ValueError, TypeError, OverflowError) as error:
+            raise SettingsError(f"invalid RQC_PROVIDER budget: {error}") from error
         raw_environment = _string(env, "RQC_ENV", "development")
         if raw_environment not in {"development", "test", "production"}:
             raise SettingsError("RQC_ENV must be development, test, or production")
@@ -207,10 +232,14 @@ class RuntimeSettings:
             provider_api_key=_optional(env, "GEMINI_API_KEY") or _optional(env, "OPENAI_API_KEY"),
             api_host=_string(env, "RQC_API_HOST", "0.0.0.0") or "0.0.0.0",
             api_port=_positive_int(env, "RQC_API_PORT", 8010),
-            provider_max_concurrency=_positive_int(env, "RQC_PROVIDER_MAX_CONCURRENCY", 4),
+            provider_max_concurrency=provider_budget.max_concurrency,
+            provider_max_waiters=provider_budget.max_waiters,
+            provider_wait_timeout_seconds=provider_budget.wait_timeout_seconds,
+            provider_rpm=provider_budget.requests_per_minute,
+            provider_tpm=provider_budget.tokens_per_minute,
             provider_timeout_seconds=_positive_float(env, "RQC_PROVIDER_TIMEOUT_SECONDS", 60.0),
             db_pool_size=_positive_int(env, "RQC_DB_POOL_SIZE", 5),
-            db_max_overflow=_positive_int(env, "RQC_DB_MAX_OVERFLOW", 5),
+            db_max_overflow=_nonnegative_int(env, "RQC_DB_MAX_OVERFLOW", 5),
             db_pool_timeout_seconds=_positive_float(env, "RQC_DB_POOL_TIMEOUT_SECONDS", 30.0),
             db_pool_recycle_seconds=_positive_int(env, "RQC_DB_POOL_RECYCLE_SECONDS", 1800),
             db_connect_timeout_seconds=_positive_int(env, "RQC_DB_CONNECT_TIMEOUT_SECONDS", 10),
@@ -219,6 +248,12 @@ class RuntimeSettings:
             assessment_batch_size=_positive_int(env, "RQC_ASSESSMENT_BATCH_SIZE", 4),
             assessment_max_in_flight=_positive_int(env, "RQC_ASSESSMENT_MAX_IN_FLIGHT", 4),
             worker_lease_seconds=_positive_float(env, "RQC_WORKER_LEASE_SECONDS", 120.0),
+            assessment_retry_budget_seconds=_positive_float(
+                env, "RQC_ASSESSMENT_RETRY_BUDGET_SECONDS", 300.0
+            ),
+            assessment_backoff_max_seconds=_positive_float(
+                env, "RQC_ASSESSMENT_BACKOFF_MAX_SECONDS", 60.0
+            ),
             worker_max_attempts=_positive_int(env, "RQC_WORKER_MAX_ATTEMPTS", 3),
             worker_backoff_base_seconds=_positive_float(
                 env, "RQC_WORKER_BACKOFF_BASE_SECONDS", 2.0
@@ -309,7 +344,6 @@ class RuntimeSettings:
                 "RQC_DB_POOL_SIZE + RQC_DB_MAX_OVERFLOW must be >= "
                 "RQC_GENERATION_MAX_IN_FLIGHT + 2 for chat-generation-worker"
             )
-
 
     def validate_job(self, role: DatabaseRole) -> None:
         if role not in {"migration", "content"}:

@@ -1895,6 +1895,37 @@ def test_generation_result_replays_persisted_terminal_time(
     assert datetime.fromisoformat(occurred_at).tzinfo == UTC
 
 
+def test_generation_result_does_not_hydrate_the_run(
+    client: TestClient,
+    headers: dict[str, str],
+    store: RunStore,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Catch the bounded result GET regressing to whole-run rehydration."""
+
+    accepted = client.post(
+        "/v1/runs/run_1/messages",
+        json={"userMessage": "캐시에 넣지 마", "clientMessageId": "m_thin_lookup"},
+        headers=headers,
+    ).json()
+    cold_store = RunStore(
+        pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()),
+        content_repository=store._content_repository,
+        repository=store._repository,
+    )
+    monkeypatch.setattr(app_module, "_store", cold_store)
+
+    response = client.get(
+        "/v1/runs/run_1/generation",
+        params={"clientMessageId": "m_thin_lookup"},
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+    assert response.json()["generationJobId"] == accepted["generationJobId"]
+    assert len(cold_store._pipelines) == 0
+
+
 @pytest.mark.parametrize(
     "client_message_id",
     ["path/segment", ".", "..", "percent%value", "space value"],

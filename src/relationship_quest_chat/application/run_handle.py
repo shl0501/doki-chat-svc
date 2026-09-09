@@ -4,7 +4,10 @@ from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID
 
-from relationship_quest_chat.application.assessment_input import lineage_archive_of
+from relationship_quest_chat.application.assessment_input import (
+    lineage_archive_of,
+    lineage_archives_for,
+)
 from relationship_quest_chat.application.chapter_generation import ChapterModelPipeline
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.application.errors import RunNotFound, RuntimeUseCaseError
@@ -14,10 +17,8 @@ from relationship_quest_chat.application.run_support import (
     DEFAULT_LOCAL_USER_ID,
     RunRecord,
     axes,
-    lineage_chain,
 )
 from relationship_quest_chat.domain.chapter.models import MeetingContext
-from relationship_quest_chat.domain.chapter.transcript import ChapterDialogueArchive
 from relationship_quest_chat.domain.content.aggregates import RunContentBundle
 from relationship_quest_chat.ports.chapter_run_repository import (
     ChapterRunRepository,
@@ -33,16 +34,13 @@ class AppContext:
     pipeline_factory: PipelineFactory
     content_repository: ContentRepository
     runtime: ChapterRuntime
-    runs: dict[str, RunRecord]
     final_barrier_timeout_seconds: float
     include_debug: bool
-    pipelines: LruCache[tuple[Any, ...], ChapterModelPipeline] = field(
-        default_factory=LruCache
-    )
+    pipelines: LruCache[tuple[Any, ...], ChapterModelPipeline] = field(default_factory=LruCache)
 
 
 class RunHandle:
-    """Load and rehydrate runs exclusively from immutable typed content bundles."""
+    """Build request-owned projections from durable runs and immutable content."""
 
     def __init__(self, ctx: AppContext) -> None:
         self._ctx = ctx
@@ -62,10 +60,6 @@ class RunHandle:
     @property
     def _runtime(self) -> ChapterRuntime:
         return self._ctx.runtime
-
-    @property
-    def _runs(self) -> dict[str, RunRecord]:
-        return self._ctx.runs
 
     @property
     def _final_barrier_timeout_seconds(self) -> float:
@@ -102,41 +96,24 @@ class RunHandle:
         try:
             persisted = self._repository.load_run(run_id, user_id=user_id)
         except UnknownRun:
-            cached = self._runs.get(run_id)
-            return cached if cached is not None and cached.user_id == user_id else None
+            return None
         return self.sync(persisted)
 
     def persisted_record(
         self, run_id: str, *, user_id: str = DEFAULT_LOCAL_USER_ID
     ) -> RunRecord | None:
-        """Rehydrate a request-owned record without reading or updating the run cache."""
-        try:
-            persisted = self._repository.load_run(run_id, user_id=user_id)
-        except UnknownRun:
-            return None
-        return self.rehydrate(persisted)
+        """Compatibility name: every record is freshly loaded and request-owned."""
+        return self.record(run_id, user_id=user_id)
 
-    def require_persisted(
-        self, run_id: str, *, user_id: str = DEFAULT_LOCAL_USER_ID
-    ) -> RunRecord:
+    def require_persisted(self, run_id: str, *, user_id: str = DEFAULT_LOCAL_USER_ID) -> RunRecord:
         rec = self.persisted_record(run_id, user_id=user_id)
         if rec is None:
             raise RunNotFound(run_id)
         return rec
 
     def sync(self, persisted: PersistedRun) -> RunRecord:
-        rec = self._runs.get(persisted.run_id)
-        if rec is None:
-            rec = self.rehydrate(persisted)
-            self._runs[persisted.run_id] = rec
-            return rec
-        rec.snapshot = persisted.snapshot
-        rec.state_version = persisted.state_version
-        if rec.pass_archive is None:
-            rec.pass_archive = lineage_archive_of(
-                persisted.snapshot, chapter_uid=rec.chapter_uid
-            )
-        return rec
+        """Project this read without retaining it or mutating another request's record."""
+        return self.rehydrate(persisted)
 
     def rehydrate(self, persisted: PersistedRun) -> RunRecord:
         content = persisted.content
@@ -146,14 +123,10 @@ class RunHandle:
             or content.chapter.contract.chapter_key != persisted.snapshot.contract.chapter_key
         ):
             raise RuntimeUseCaseError("persisted run content differs from the run identity")
-        prior_archives: tuple[ChapterDialogueArchive, ...] = ()
-        if persisted.carryover_from_run_id is not None:
-            predecessor = self.record(
-                persisted.carryover_from_run_id, user_id=persisted.user_id
-            )
-            if predecessor is None:
-                raise RuntimeUseCaseError("carryover run not found")
-            prior_archives = lineage_chain(predecessor)
+        try:
+            prior_archives = lineage_archives_for(self._repository, persisted)
+        except UnknownRun as exc:
+            raise RuntimeUseCaseError("carryover run not found") from exc
         chapter = content.chapter
         return RunRecord(
             run_id=persisted.run_id,
@@ -192,11 +165,12 @@ class RunHandle:
     def records_for(
         self, character_uid: UUID, *, user_id: str = DEFAULT_LOCAL_USER_ID
     ) -> dict[str, RunRecord]:
-        for persisted in self._repository.list_runs(
-            user_id=user_id, character_uid=character_uid
-        ):
-            self.sync(persisted)
-        return {run_id: rec for run_id, rec in self._runs.items() if rec.user_id == user_id}
+        return {
+            persisted.run_id: self.sync(persisted)
+            for persisted in self._repository.list_runs(
+                user_id=user_id, character_uid=character_uid
+            )
+        }
 
     def pipeline_for(
         self,

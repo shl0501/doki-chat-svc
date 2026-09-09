@@ -189,7 +189,7 @@ actually has one, which today means a run completed through the older proposal p
 |---|---|---|---|
 | `GET` | `/live` | `200 {"status":"ok"}` | Process is running; no DB/provider access. |
 | `GET` | `/health` | `200` | Deprecated compatibility alias of `/live`. |
-| `GET` | `/ready` | `200 {"status":"ok"}` | DB 연결, Alembic `0001_initial_schema` baseline/head `0009_assessment_projection`, 그리고 현재 release의 비어 있지 않은 `release_characters`·`release_chapters` membership. Git `data/`를 읽거나 provider를 호출하지 않는다. |
+| `GET` | `/ready` | `200 {"status":"ok"}` | DB 연결, Alembic `0001_initial_schema` baseline/head `0013_session_aliases`, 그리고 현재 release의 비어 있지 않은 `release_characters`·`release_chapters` membership. Git `data/`를 읽거나 provider를 호출하지 않는다. |
 
 `/ready` returns `503 NOT_READY` with `retryable: true` when any readiness dependency is unavailable.
 Model credential과 provider 연결 설정은 production inline API startup validation and
@@ -340,6 +340,12 @@ With an authored chapter `opening` it includes the pinned `turnNo: 0` line; with
 pin unchanged.
 Repeating the same logical request with the same key returns the same session result; callers must reuse the
 key after a timeout.
+When a new key resumes an existing finite run, migration `0013_session_aliases` stores the
+requested deterministic session ID → returned run ID in `runtime.session_run_aliases` under the
+same owner transaction. That key continues to return the original run after it closes, even
+when a newer run is active. Creator keys still resolve directly through `chapter_runs.id`.
+Historical missing aliases cannot be reconstructed and are not backfilled. FREE_CHAT keeps
+its existing new-run-per-new-key behavior.
 
 Failures: `400 IDEMPOTENCY_KEY_REQUIRED | CHAPTER_NOT_IN_CHARACTER`, `404 CHARACTER_NOT_FOUND`,
 `409 CHAPTER_NOT_AVAILABLE`, `503 SESSION_CREATE_FAILED`.

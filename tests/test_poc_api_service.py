@@ -151,10 +151,10 @@ def test_two_character_runs_keep_their_selected_personas_isolated() -> None:
         quest_spec(ACTIVE_CHARACTER_UID).persona_revision,
         quest_spec(OTHER_ACTIVE_CHARACTER_UID).persona_revision,
     ]
-    assert store._runs[first["runId"]].persona.revision == quest_spec(
+    assert store._handle.require(first["runId"]).persona.revision == quest_spec(
         ACTIVE_CHARACTER_UID
     ).persona_revision
-    assert store._runs[second["runId"]].persona.revision == quest_spec(
+    assert store._handle.require(second["runId"]).persona.revision == quest_spec(
         OTHER_ACTIVE_CHARACTER_UID
     ).persona_revision
     assert [call["content"].chapter.chapter_uid for call in factory.make_calls] == [

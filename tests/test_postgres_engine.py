@@ -1,11 +1,15 @@
 from __future__ import annotations
 
+import json
+import logging
+import sqlite3
 from unittest.mock import Mock
 
 import pytest
 import sqlalchemy as sa
 
 from relationship_quest_chat.adapters.storage.postgres.engine import (
+    ObservedQueuePool,
     build_postgres_engine,
     check_database,
 )
@@ -33,12 +37,13 @@ def test_build_runtime_engine_uses_bounded_pool_and_postgres_timeouts(
 
     build_postgres_engine(settings, role="runtime")
 
-    url, = create_engine.call_args.args
+    (url,) = create_engine.call_args.args
     assert url == settings.database_url
     assert create_engine.call_args.kwargs == {
         "future": True,
         "hide_parameters": True,
         "pool_pre_ping": True,
+        "poolclass": ObservedQueuePool,
         "pool_size": 7,
         "max_overflow": 3,
         "pool_timeout": 11.0,
@@ -71,5 +76,30 @@ def test_check_database_runs_a_non_mutating_probe() -> None:
 
     check_database(engine)
 
-    statement, = connection.execute.call_args.args
+    (statement,) = connection.execute.call_args.args
     assert str(statement) == "SELECT 1"
+
+
+def test_pool_checkout_timeout_emits_wait_separate_from_query_latency(caplog):
+    from relationship_quest_chat.adapters.storage.postgres.engine import ObservedQueuePool
+
+    pool = ObservedQueuePool(
+        lambda: sqlite3.connect(":memory:"), pool_size=1, max_overflow=0, timeout=0.02
+    )
+    with caplog.at_level(logging.INFO):
+        connection = pool.connect()
+        try:
+            with pytest.raises(sa.exc.TimeoutError):
+                pool.connect()
+        finally:
+            connection.close()
+            pool.dispose()
+    events = [
+        json.loads(record.message)
+        for record in caplog.records
+        if record.name == "relationship_quest_chat.adapters.storage.postgres.engine"
+    ]
+    failed = [event for event in events if event["outcome"] == "FAIL"]
+    assert len(failed) == 1
+    assert failed[0]["event"] == "db.pool_checkout"
+    assert failed[0]["queueWaitMs"] >= 10

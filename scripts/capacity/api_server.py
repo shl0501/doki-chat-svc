@@ -1,0 +1,336 @@
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import ipaddress
+import json
+import os
+import secrets
+import sys
+from functools import lru_cache
+from pathlib import Path
+from typing import Any
+from urllib.parse import unquote, urlparse
+
+from fastapi import FastAPI, HTTPException, Request, status
+from pydantic import BaseModel, Field
+
+from scripts.capacity.paths import run_root
+
+DEFAULT_RUNTIME = run_root() / "runtime.json"
+DEFAULT_HOST = "127.0.0.1"
+DEFAULT_PORT = 28500
+DEV_JWT_SECRET = "dokilabs-dev-secret-change-in-production"
+
+
+class BootstrapRequest(BaseModel):
+    member_id: int = Field(ge=1)
+    label: str | None = Field(default=None, max_length=80)
+
+
+@lru_cache(maxsize=1)
+def runtime() -> dict[str, Any]:
+    path = Path(os.getenv("CAPACITY_RUNTIME_JSON", str(DEFAULT_RUNTIME)))
+    data = json.loads(path.read_text())
+    required = {"API_DATABASE_URL", "CHAT_URL", "INTERNAL_TOKEN", "SOURCE_API"}
+    missing = sorted(required - set(data))
+    if missing:
+        raise RuntimeError(f"capacity runtime missing required keys: {', '.join(missing)}")
+    return data
+
+
+def _source_path() -> Path:
+    path = Path(str(runtime()["SOURCE_API"])).resolve()
+    if not (path / "app").is_dir():
+        raise RuntimeError("SOURCE_API does not point at an API checkout")
+    return path
+
+
+def _ensure_source_path() -> None:
+    source = str(_source_path())
+    if source not in sys.path:
+        sys.path.insert(0, source)
+
+
+def _loopback_host(value: str | None) -> bool:
+    if value in {"localhost", "testclient"}:
+        return True
+    if value is None:
+        return False
+    try:
+        return ipaddress.ip_address(value).is_loopback
+    except ValueError:
+        return False
+
+
+def _require_loopback_url(url: str, *, field: str) -> None:
+    parsed = urlparse(url)
+    if parsed.scheme not in {"http", "https", "postgresql+asyncpg"}:
+        raise RuntimeError(f"{field} uses an unsupported scheme")
+    if not _loopback_host(parsed.hostname):
+        raise RuntimeError(f"{field} must point at a loopback host")
+
+
+def _api_db_parts(url: str) -> dict[str, str]:
+    _require_loopback_url(url, field="API_DATABASE_URL")
+    parsed = urlparse(url)
+    if parsed.scheme != "postgresql+asyncpg":
+        raise RuntimeError("API_DATABASE_URL must use postgresql+asyncpg")
+    if parsed.hostname is None or parsed.port is None or not parsed.path.strip("/"):
+        raise RuntimeError("API_DATABASE_URL must include host, port, and database")
+    return {
+        "POSTGRES_HOST": parsed.hostname,
+        "POSTGRES_PORT": str(parsed.port),
+        "POSTGRES_USER": unquote(parsed.username or ""),
+        "POSTGRES_PASSWORD": unquote(parsed.password or ""),
+        "POSTGRES_DB": unquote(parsed.path.strip("/")),
+    }
+
+
+def _jwt_secret(data: dict[str, Any]) -> str:
+    explicit = str(data.get("API_JWT_SECRET") or "").strip()
+    if explicit and explicit != DEV_JWT_SECRET and len(explicit) >= 32:
+        return explicit
+    token = str(data["INTERNAL_TOKEN"])
+    return hashlib.sha256(("capacity-api-jwt:" + token).encode("utf-8")).hexdigest()
+
+
+def prepare_environment() -> None:
+    if "app.main" in sys.modules or "app.db.session" in sys.modules:
+        raise RuntimeError(
+            "capacity runtime must be installed before importing app.main/app.db.session"
+        )
+
+    from scripts.capacity.fake_provider import loopback_network_guard
+
+    loopback_network_guard()
+    data = runtime()
+    api_db = str(data["API_DATABASE_URL"])
+    chat_url = str(data["CHAT_URL"]).rstrip("/")
+    _require_loopback_url(chat_url, field="CHAT_URL")
+    _ensure_source_path()
+
+    os.environ.update(_api_db_parts(api_db))
+    os.environ.update(
+        {
+            "APP_NAME": "dokilabs-backend",
+            "DEBUG": "false",
+            "ALLOWED_HOSTS": "127.0.0.1,localhost",
+            "CORS_ORIGINS": "",
+            "JWT_SECRET": _jwt_secret(data),
+            "CHAT_SVC_BASE_URL": chat_url,
+            "CHAT_SVC_INTERNAL_TOKEN": str(data["INTERNAL_TOKEN"]),
+            "CHAT_STREAM_ENABLED": "true",
+            "HIDDEN_CHARACTER_IDS": "",
+            "CHAT_LLM_PROVIDER": "stub",
+            "PLANNER_ENABLED": "false",
+            "CLIP_PICK_ENABLED": "true",
+            "TTS_ENABLED": "false",
+            "EVENT_LOG_ENABLED": "false",
+            "VOICE_SERVICE_URL": "",
+            "VOICE_SERVICE_TOKEN": "",
+            "AWS_ACCESS_KEY_ID": "",
+            "AWS_SECRET_ACCESS_KEY": "",
+            "AWS_S3_BUCKET": "",
+            "AWS_S3_ENDPOINT_URL": "",
+            "CDN_BASE_URL": "",
+            "FCM_CREDENTIALS_FILE": "",
+        }
+    )
+
+    overrides = data.get("API_ENV", {})
+    allowed = {
+        "CHAT_STREAM_MAX_UNFINISHED_PER_PAIR",
+        "CALL_FINALIZATION_CONCURRENCY",
+        "CHAT_FINALIZATION_HTTP_CONCURRENCY",
+        "API_PROVIDER_CAPACITY_MODE",
+        "API_PROVIDER_MAX_CONCURRENT",
+        "API_PROVIDER_MAX_WAITERS",
+        "API_PROVIDER_WAIT_SECONDS",
+        "API_PROVIDER_RPM",
+        "API_PROVIDER_TPM",
+        "API_PROVIDER_OUTPUT_TOKEN_RESERVE",
+    }
+    if not isinstance(overrides, dict) or set(overrides) - allowed:
+        raise ValueError("API_ENV accepts capacity settings only")
+    os.environ.update({key: str(value) for key, value in overrides.items()})
+
+    import app.config as config
+
+    config.Settings.model_config = {**config.Settings.model_config, "env_file": None}
+    config.get_settings.cache_clear()
+
+
+class DelayedCapacityClipClient:
+    model = "capacity-local-clip-picker"
+
+    def __init__(self) -> None:
+        self.calls = 0
+        self.capacity_admissions = 0
+        self.total_elapsed_seconds = 0.0
+        self.last_elapsed_seconds = 0.0
+
+    async def complete(self, request):
+        import time
+
+        from app.config import get_settings
+        from app.services.character_chat.llm.types import ChatCompletion
+        from app.services.common.provider_capacity import get_provider_budget
+
+        started = time.perf_counter()
+        settings = get_settings()
+        kwargs = {
+            "model": self.model,
+            "messages": [
+                {"role": message.role, "content": message.content} for message in request.messages
+            ],
+        }
+        async with get_provider_budget(settings).permit(kwargs):
+            self.capacity_admissions += 1
+            await asyncio.sleep(float(os.getenv("CAPACITY_CLIP_DELAY_SECONDS", "0.1")))
+        elapsed = time.perf_counter() - started
+        self.calls += 1
+        self.last_elapsed_seconds = elapsed
+        self.total_elapsed_seconds += elapsed
+        return ChatCompletion(
+            content="판단: local capacity clip choice\n1위: smile 95\n2위: none 0\n3위: giggle 0",
+            model=self.model,
+            usage={"capacityLocalFake": True},
+        )
+
+    def snapshot(self) -> dict[str, Any]:
+        return {
+            "model": self.model,
+            "calls": self.calls,
+            "capacity_admissions": self.capacity_admissions,
+            "last_elapsed_seconds": self.last_elapsed_seconds,
+            "total_elapsed_seconds": self.total_elapsed_seconds,
+            "delay_seconds": float(os.getenv("CAPACITY_CLIP_DELAY_SECONDS", "0.1")),
+        }
+
+
+def install_delayed_clip_client() -> None:
+    from functools import lru_cache
+
+    from app.services.character import clip_picker
+
+    client = DelayedCapacityClipClient()
+
+    @lru_cache(maxsize=1)
+    def _capacity_client():
+        return client
+
+    clip_picker._client = _capacity_client
+
+
+def _assert_bootstrap_allowed(request: Request) -> None:
+    expected = str(runtime()["INTERNAL_TOKEN"])
+    supplied = request.headers.get("X-Capacity-Internal-Token", "")
+    if not secrets.compare_digest(supplied, expected):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED)
+
+    forwarded = request.headers.get("X-Forwarded-For")
+    if forwarded:
+        hosts = [part.strip() for part in forwarded.split(",") if part.strip()]
+        if not hosts or any(not _loopback_host(host) for host in hosts):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN)
+
+    host = request.client.host if request.client else None
+    allow_testclient = getattr(request.app.state, "capacity_allow_testclient", False)
+    if host == "testclient" and allow_testclient:
+        return
+    if not _loopback_host(host):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN)
+
+
+def add_capacity_routes(app: FastAPI, *, allow_testclient: bool = False) -> FastAPI:
+    app.state.capacity_allow_testclient = allow_testclient
+
+    @app.post("/capacity-local/v1/auth/bootstrap")
+    async def bootstrap(request: Request, body: BootstrapRequest) -> dict[str, Any]:
+        _assert_bootstrap_allowed(request)
+        _ensure_source_path()
+        from app.services.auth import create_access_token
+
+        access_token = create_access_token(body.member_id)
+        return {
+            "member_id": body.member_id,
+            "label": body.label,
+            "access_token": access_token,
+            "auth": {"Authorization": f"Bearer {access_token}"},
+        }
+
+    @app.get("/capacity-local/v1/clip-metrics")
+    async def clip_metrics(request: Request) -> dict[str, Any]:
+        _assert_bootstrap_allowed(request)
+        _ensure_source_path()
+        from app.services.character import clip_picker
+
+        client = clip_picker._client()
+        if hasattr(client, "snapshot"):
+            from app.config import get_settings
+            from app.services.common.capacity import get_budgets
+            from app.services.common.provider_capacity import get_provider_budget
+
+            provider = get_provider_budget(get_settings()).concurrent
+            stream = getattr(request.app.state, "chat_stream_capacity", None)
+            return {
+                **client.snapshot(),
+                "provider": {"active": provider.active, "waiting": provider.waiting},
+                "stream_capacity": (
+                    {"active": stream.active, "limit": stream._limit}
+                    if stream is not None
+                    else None
+                ),
+                "unfinished_limit_per_pair": get_settings().chat_stream_max_unfinished_per_pair,
+                "rest_lanes": {
+                    name: {"active": lane.active, "waiting": lane.waiting, "limit": lane.limit}
+                    for name, lane in get_budgets().lanes.items()
+                },
+            }
+        return {"model": getattr(client, "model", None), "calls": None, "capacity_admissions": None}
+
+    return app
+
+
+def create_bootstrap_app() -> FastAPI:
+    return add_capacity_routes(FastAPI(title="capacity-api-bootstrap"), allow_testclient=True)
+
+
+def create_capacity_app() -> FastAPI:
+    prepare_environment()
+    from scripts.capacity.telemetry import install_api_instrumentation
+
+    install_api_instrumentation()
+    from app.main import create_app as create_real_app
+
+    app = create_real_app()
+    install_delayed_clip_client()
+    return add_capacity_routes(app)
+
+
+class LazyCapacityApp:
+    def __init__(self) -> None:
+        self._app: FastAPI | None = None
+
+    async def __call__(self, scope, receive, send) -> None:
+        if self._app is None:
+            self._app = create_capacity_app()
+        await self._app(scope, receive, send)
+
+
+app = LazyCapacityApp()
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    from scripts.capacity.loop_lag import RecordLoopLag
+    from scripts.capacity.timing import RecordRequestTiming
+
+    uvicorn.run(
+        RecordLoopLag(RecordRequestTiming(create_capacity_app())),
+        host=DEFAULT_HOST,
+        port=urlparse(runtime()["API_URL"]).port,
+        log_level="info",
+    )

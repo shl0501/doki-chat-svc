@@ -8,28 +8,84 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Protocol
+from typing import Literal, Protocol
 from uuid import UUID
 
 from relationship_quest_chat.domain.assessment.models import (
     TURN_ASSESSMENT_SCHEMA_VERSION,
     TurnAssessment,
 )
+from relationship_quest_chat.domain.chapter.models import ChapterStatus
 from relationship_quest_chat.domain.chapter.snapshot import ChapterSnapshot
 from relationship_quest_chat.domain.content.aggregates import AggregateVersionRef, RunContentBundle
 from relationship_quest_chat.domain.turn_output import (
+    GenerationAttemptDisposition,
     GenerationAttemptStart,
     GenerationExecutionMode,
     GenerationJob,
     GenerationResultSnapshot,
+    GenerationStatus,
     GenerationTextCommit,
     OpeningSource,
     TextSegment,
     TurnOutputEvent,
 )
+
+
+@dataclass(slots=True)
+class GenerationAdmissionReceipt:
+    """Process-local evidence captured before the adapter commits admission.
+
+    An accepted event ID distinguishes this transaction from another process's
+    same-key attempt, even if commit succeeds but its acknowledgement is lost.
+    Adapters must capture every newly started attempt before leaving the transaction.
+    """
+
+    started: GenerationAttemptStart | None = None
+
+    def capture(self, started: GenerationAttemptStart) -> GenerationAttemptStart:
+        if (
+            started.disposition is GenerationAttemptDisposition.STARTED
+            and started.accepted is not None
+        ):
+            self.started = started
+        return started
+
+
+@dataclass(frozen=True, slots=True)
+class AdmissionPolicy:
+    # These are a shadow validation profile, not a provider or production quota.
+    mode: Literal["off", "shadow", "enforce"] = "shadow"
+    global_limit: int = 200
+    member_limit: int = 10
+    enforce_members: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if self.mode not in {"off", "shadow", "enforce"}:
+            raise ValueError("invalid admission mode")
+        if (
+            type(self.global_limit) is not int
+            or type(self.member_limit) is not int
+            or not 1 <= self.member_limit <= self.global_limit
+        ):
+            raise ValueError("admission limits must satisfy 1 <= member <= global")
+        if len(set(self.enforce_members)) != len(self.enforce_members) or any(
+            not x or len(x) > 128 for x in self.enforce_members
+        ):
+            raise ValueError("cohort members must be unique nonempty identifiers")
+        if self.mode == "enforce" and not self.enforce_members:
+            raise ValueError("enforcement requires an explicit cohort")
+
+    def replaces_legacy(self, member: str) -> bool:
+        return self.mode == "enforce" and member in self.enforce_members
+
+
+def validate_audit(actor: str, reason: str) -> None:
+    if not actor.strip() or len(actor) > 128 or not reason.strip() or len(reason) > 512:
+        raise ValueError("actor and reason are required and must be bounded")
 
 
 class ChapterRepositoryError(RuntimeError):
@@ -62,6 +118,34 @@ class OpenRunExists(ChapterRepositoryError):
 
 class GenerationInProgress(ChapterRepositoryError):
     """A different client message already has active generation work for this run."""
+
+    retry_after_seconds = 1
+
+
+def validate_generation_target(target_attempt: int | None, existing: GenerationJob | None) -> None:
+    """Validate an exact retry command; adapters repeat this under their admission lock.
+
+    The current attempt may only be replayed. Only a known retryable failure can
+    advance to the immediately following target. Omission retains legacy retry.
+    """
+    if target_attempt is None:
+        return
+    if type(target_attempt) is not int or target_attempt <= 0:
+        raise ValueError("target_attempt must be a positive integer")
+    if existing is None:
+        allowed = target_attempt == 1
+    else:
+        allowed = target_attempt == existing.attempts or (
+            target_attempt == existing.attempts + 1
+            and existing.status is GenerationStatus.FAILED
+            and existing.last_error_retryable is True
+        )
+    if not allowed:
+        raise GenerationInProgress("generation target attempt does not match current state")
+
+
+class AssessmentCapacityExceeded(ChapterRepositoryError):
+    """New assessed work exceeds the durable fleet/member budget."""
 
     retry_after_seconds = 1
 
@@ -174,12 +258,91 @@ class PersistedRun:
 
 
 @dataclass(frozen=True, slots=True)
+class SessionCreationPlan:
+    """Pure session decision evaluated against transaction-locked owner runs."""
+
+    new_run: NewRun
+    initial_snapshot: ChapterSnapshot
+    completions: tuple[tuple[PersistedRun, ChapterSnapshot], ...] = ()
+
+
+SessionPlanner = Callable[[tuple[PersistedRun, ...]], SessionCreationPlan | PersistedRun]
+
+
+@dataclass(frozen=True, slots=True)
 class AssessmentJob:
     run_id: str
     turn_no: int
     attempts: int
     claim_version: int
     queue_age_seconds: float | None = None
+    retry_elapsed_seconds: float = 0.0
+
+
+class AssessmentRecoveryRejected(ChapterRepositoryError):
+    """Recovery does not match ownership, pinned input or an inactive attempt."""
+
+
+@dataclass(frozen=True, slots=True)
+class AssessmentRecoveryRequest:
+    recovery_id: str
+    run_id: str
+    turn_no: int
+    expected_claim_version: int
+    user_id: str
+    actor: str
+    reason: str
+
+    def __post_init__(self):
+        for name, limit in [
+            ("recovery_id", 128),
+            ("run_id", 128),
+            ("user_id", 128),
+            ("actor", 256),
+            ("reason", 1024),
+        ]:
+            value = getattr(self, name)
+            if not isinstance(value, str) or not value.strip() or len(value) > limit:
+                raise ValueError(f"{name} must be nonblank and at most {limit} characters")
+        for name in ["turn_no", "expected_claim_version"]:
+            value = getattr(self, name)
+            if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+                raise ValueError(f"{name} must be a positive integer")
+
+
+@dataclass(frozen=True, slots=True)
+class AssessmentRecoveryOutcome:
+    recovery_id: str
+    run_id: str
+    turn_no: int
+    action: str
+    input_fingerprint: str
+
+
+@dataclass(frozen=True, slots=True)
+class AssessmentRecoveryAudit:
+    request: AssessmentRecoveryRequest
+    action: str
+    input_fingerprint: str
+    prior_attempts: int
+    prior_failure_kind: str | None
+
+    @property
+    def outcome(self) -> AssessmentRecoveryOutcome:
+        return AssessmentRecoveryOutcome(
+            self.request.recovery_id,
+            self.request.run_id,
+            self.request.turn_no,
+            self.action,
+            self.input_fingerprint,
+        )
+
+
+def require_recoverable_run(persisted: PersistedRun, request: AssessmentRecoveryRequest) -> None:
+    if persisted.user_id != request.user_id:
+        raise AssessmentRecoveryRejected("run owner does not match recovery request")
+    if persisted.snapshot.status not in {ChapterStatus.ACTIVE, ChapterStatus.RESOLVING}:
+        raise AssessmentRecoveryRejected("run is not active or resolving")
 
 
 _SHA256_HEX = re.compile(r"[0-9a-f]{64}", re.ASCII)
@@ -292,14 +455,35 @@ class ChapterRunRepository(Protocol):
     """
 
     # --- 생성·조회 ---
+    def create_session(
+        self,
+        *,
+        user_id: str,
+        character_uid: UUID,
+        chapter_uid: UUID,
+        run_id: str,
+        planner: SessionPlanner,
+    ) -> PersistedRun:
+        """Serialize this owner and recheck run_id before any side effects.
+
+        The planner is pure: no provider, repository or other external I/O. It may
+        resume an owner run or plan FREE_CHAT completions and one insert. All reads,
+        completions, lineage and content insertion use one transaction/connection;
+        failure rolls back everything. An existing exact key, even completed, wins.
+        """
+        ...
+
     def create_run(self, new_run: NewRun, *, initial_snapshot: ChapterSnapshot) -> None: ...
     def load_run(self, run_id: str, *, user_id: str | None = None) -> PersistedRun: ...
+    def require_run_owner(self, run_id: str, *, user_id: str) -> None:
+        """Hide unknown and foreign-owned runs without hydrating run content or history."""
+        ...
     def list_runs(self, *, user_id: str, character_uid: UUID) -> tuple[PersistedRun, ...]:
         """이 소유자가 이 캐릭터로 연 run 전부를 `(started_at, run_id)` 오름차순으로.
 
         정렬은 adapter 의 계약이며 저장 순서나 dict 삽입 순서에 기대지 않는다. 호출자가
-        이 순서를 진행 순서로 읽기 때문이다 — `_create_free_chat` 는 마지막 원소를 사슬의
-        앞칸으로 삼고, `_passed_predecessor_archives` 는 뒤에서부터 최신 PASS 를 찾는다.
+        이 순서를 진행 순서로 읽기 때문이다 — session planner는 마지막 전사를 사슬의
+        앞칸으로 삼고, `_predecessor_archives`는 뒤에서부터 최신 PASS를 찾는다.
         """
         ...
     def find_client_message_turn(self, run_id: str, client_message_id: str) -> int | None: ...
@@ -329,8 +513,16 @@ class ChapterRunRepository(Protocol):
         self, run_id: str, client_message_id: str
     ) -> GenerationJob | None: ...
     def generation_result_for_message(
-        self, run_id: str, client_message_id: str
+        self,
+        run_id: str,
+        client_message_id: str,
+        *,
+        user_id: str | None = None,
     ) -> GenerationResultSnapshot | None: ...
+    def confirm_generation_admission(self, receipt: GenerationAdmissionReceipt) -> bool:
+        """Wait for the admission transaction, then confirm its exact accepted event."""
+        ...
+
     def start_generation_attempt(
         self,
         run_id: str,
@@ -340,6 +532,8 @@ class ChapterRunRepository(Protocol):
         execution_mode: GenerationExecutionMode,
         tts_client_id: str | None,
         lease_seconds: float,
+        receipt: GenerationAdmissionReceipt | None = None,
+        target_attempt: int | None = None,
     ) -> GenerationAttemptStart: ...
     def commit_generation_text(
         self,
@@ -367,6 +561,8 @@ class ChapterRunRepository(Protocol):
         execution_mode: GenerationExecutionMode,
         tts_client_id: str | None,
         lease_seconds: float,
+        receipt: GenerationAdmissionReceipt | None = None,
+        target_attempt: int | None = None,
     ) -> GenerationAttemptStart: ...
     def commit_opening_text(
         self,
@@ -382,6 +578,10 @@ class ChapterRunRepository(Protocol):
     def generation_terminal_event(
         self, job_id: str, *, claim_attempt: int
     ) -> TurnOutputEvent | None: ...
+    def assessment_admission_replaces_legacy(self, run_id: str) -> bool:
+        """Whether the durable policy replaces run3 for this explicit cohort."""
+        ...
+
     def pending_assessment_count(self, run_id: str) -> int: ...
     def claim_generation_jobs(
         self, *, batch: int, lease_seconds: float
@@ -408,9 +608,15 @@ class ChapterRunRepository(Protocol):
         message: str,
         claim_attempt: int,
     ) -> TurnOutputEvent: ...
-    def recover_expired_generation_leases(self) -> int: ...
-    def recover_expired_inline_generation_leases(self, run_id: str) -> int:
-        """Fail only this run's expired inline attempts, preserving committed turns."""
+    def recover_expired_generation_leases(self, *, batch: int = 100) -> int: ...
+    def recover_expired_inline_generation_leases(
+        self, run_id: str | None = None, *, batch: int = 100,
+    ) -> int:
+        """Fail a bounded batch of expired inline attempts in separate transactions.
+
+        Omit run_id for fleet reconciliation; retain it for existing per-run callers.
+        Committed turns and assessment data are always preserved.
+        """
         ...
     def append_generation_event(
         self,
@@ -484,6 +690,12 @@ class ChapterRunRepository(Protocol):
     def claim_assessment_jobs(
         self, *, batch: int, lease_seconds: float
     ) -> tuple[AssessmentJob, ...]: ...
+    def pin_claimed_assessment_input(
+        self, run_id: str, turn_no: int, *, claim_version: int, input_fingerprint: str,
+    ) -> None:
+        """Fence and retain the first provider input; reject any later input drift."""
+        ...
+
     def renew_assessment_lease(
         self, run_id: str, turn_no: int, *, claim_version: int, lease_seconds: float
     ) -> bool: ...
@@ -524,6 +736,16 @@ class ChapterRunRepository(Protocol):
         """
         ...
 
+    def recover_assessment(
+        self, request: AssessmentRecoveryRequest, *, input_fingerprint: str,
+    ) -> AssessmentRecoveryOutcome:
+        """Atomically reuse raw or requeue FAILED inference with an idempotent audit."""
+        ...
+
+    def assessment_recovery_history(
+        self, run_id: str, turn_no: int,
+    ) -> tuple[AssessmentRecoveryAudit, ...]: ...
+
     def fail_assessment_job(
         self,
         run_id: str,
@@ -531,6 +753,8 @@ class ChapterRunRepository(Protocol):
         *,
         retry_delay_seconds: float | None,
         claim_version: int,
+        failure_kind: str = "unknown",
+        failure_retryable: bool = False,
     ) -> None: ...
     def recover_expired_leases(self) -> int: ...
     # (PENDING 건수, FAILED 건수, 최고 대기 초 | None). FAILED를 함께 돌려주는 이유는
@@ -540,6 +764,11 @@ class ChapterRunRepository(Protocol):
 
 
 __all__ = [
+    "AssessmentRecoveryAudit",
+    "AssessmentRecoveryOutcome",
+    "AssessmentRecoveryRejected",
+    "AssessmentRecoveryRequest",
+    "require_recoverable_run",
     "AssessmentProjectionOutcome",
     "AssessmentProjector",
     "StoredAssessmentResult",
@@ -555,6 +784,8 @@ __all__ = [
     "OpenRunExists",
     "OpeningWindowClosed",
     "PersistedRun",
+    "SessionCreationPlan",
+    "SessionPlanner",
     "StaleAssessmentClaim",
     "StaleGenerationClaim",
     "UnknownRun",

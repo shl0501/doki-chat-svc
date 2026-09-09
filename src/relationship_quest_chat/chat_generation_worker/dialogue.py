@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator, Callable
+from contextlib import aclosing
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -95,22 +96,25 @@ class PipelineTextGenerator:
         persisted, archives, pipeline, persona = await self._prepare_async(job)
         snapshot = persisted.snapshot
         completed = None
-        async for event in pipeline.stream_dialogue(
-            persona=persona,
-            prompt_input=DialoguePromptInput(
-                chapter_key=snapshot.contract.chapter_key,
-                scene_key=snapshot.contract.scene_key,
-                meeting_context=_meeting_context(persisted.meeting_context),
-                history=history_with_opening(snapshot),
-                current_user_message=job.user_text,
-                prior_chapter_transcripts=archives,
-                user_display_name=self._user_display_name(persisted),
-            ),
-        ):
-            if isinstance(event, DialogueDraft):
-                yield event.text
-            elif isinstance(event, DialogueCompleted):
-                completed = event.generated
+        async with aclosing(
+            pipeline.stream_dialogue(
+                persona=persona,
+                prompt_input=DialoguePromptInput(
+                    chapter_key=snapshot.contract.chapter_key,
+                    scene_key=snapshot.contract.scene_key,
+                    meeting_context=_meeting_context(persisted.meeting_context),
+                    history=history_with_opening(snapshot),
+                    current_user_message=job.user_text,
+                    prior_chapter_transcripts=archives,
+                    user_display_name=self._user_display_name(persisted),
+                ),
+            )
+        ) as stream:
+            async for event in stream:
+                if isinstance(event, DialogueDraft):
+                    yield event.text
+                elif isinstance(event, DialogueCompleted):
+                    completed = event.generated
         if completed is None:
             raise ValueError("dialogue pipeline ended without a completed result")
         dialogue = completed.dialogue.strip()
@@ -129,14 +133,17 @@ class PipelineTextGenerator:
         persisted, archives, pipeline, persona = await self._prepare_async(job)
         snapshot = persisted.snapshot
         completed = None
-        async for event in pipeline.stream_opening(
-            persona=persona,
-            prompt_input=self._opening_prompt_input(persisted, archives),
-        ):
-            if isinstance(event, DialogueDraft):
-                yield event.text
-            elif isinstance(event, DialogueCompleted):
-                completed = event.generated
+        async with aclosing(
+            pipeline.stream_opening(
+                persona=persona,
+                prompt_input=self._opening_prompt_input(persisted, archives),
+            )
+        ) as stream:
+            async for event in stream:
+                if isinstance(event, DialogueDraft):
+                    yield event.text
+                elif isinstance(event, DialogueCompleted):
+                    completed = event.generated
         if completed is None:
             raise ValueError("opening pipeline ended without a completed result")
         dialogue = completed.dialogue.strip()

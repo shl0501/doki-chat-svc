@@ -7,8 +7,9 @@ in-memory adapter(`adapters/storage/in_memory.py`)와 **의미가 같아야 한�
 
 설계 규칙:
 
-* **메서드당 `engine.begin()` 정확히 하나.** 원자 단위가 곧 트랜잭션이고, 중간에 던지는
-  예외는 전부 롤백으로 끝난다("거부된 run은 아무것도 남기지 않는다"가 이렇게 지켜진다).
+* **One transaction per atomic mutation.** Fleet lease recovery reads a bounded
+  candidate batch, then commits each attempt separately. A failure rolls back
+  that attempt's state, admission credit transition, and terminal event together.
 * **CAS는 UPDATE의 rowcount로 판정한다.** run 상태 전이는 `chapter_runs.state_version`,
   projector 경로는 `chapter_run_aggregate.assessed_through_turn`이 잠금 컬럼이다. 두 축을
   나눈 이유는 워커(assessment)와 턴 경로가 서로를 막지 않게 하기 위해서다.
@@ -24,6 +25,7 @@ in-memory adapter(`adapters/storage/in_memory.py`)와 **의미가 같아야 한�
 
 from __future__ import annotations
 
+import hashlib
 import math
 import os
 from collections.abc import Callable, Mapping
@@ -32,7 +34,7 @@ from uuid import UUID, uuid4
 
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from relationship_quest_chat.adapters.content.aggregate_repository import PostgresContentRepository
 from relationship_quest_chat.adapters.storage.chapter_serde import (
@@ -42,7 +44,10 @@ from relationship_quest_chat.adapters.storage.chapter_serde import (
     turn_assessment_from_payload,
     turn_assessment_to_payload,
 )
-from relationship_quest_chat.adapters.storage.postgres import schema
+from relationship_quest_chat.adapters.storage.postgres import admission, schema
+from relationship_quest_chat.adapters.storage.postgres.assessment_recovery import (
+    AssessmentRecoveryMixin,
+)
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
 from relationship_quest_chat.domain.chapter.snapshot import ChapterSnapshot
 from relationship_quest_chat.domain.content.aggregates import AggregateVersionRef
@@ -70,17 +75,20 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     ChapterRepositoryError,
     ConcurrentRunUpdate,
     ConflictingAssessment,
+    GenerationAdmissionReceipt,
     GenerationInProgress,
     IdempotencyKeyReused,
     NewRun,
     OpeningWindowClosed,
     OpenRunExists,
     PersistedRun,
+    SessionPlanner,
     StaleAssessmentClaim,
     StaleGenerationClaim,
     StoredAssessmentResult,
     TurnSuperseded,
     UnknownRun,
+    validate_generation_target,
     validate_lease_seconds,
     validate_run_content_bundle,
     validate_stored_assessment_result,
@@ -229,6 +237,7 @@ _CLAIM_SQL = sa.text(
     UPDATE runtime.assessment_jobs
        SET status = 'RUNNING',
            claim_version = claim_version + 1,
+           retry_started_at = COALESCE(retry_started_at, clock_timestamp()),
            lease_expires_at = now() + make_interval(secs => :lease_seconds),
            updated_at = now()
      WHERE (run_id, turn_no) IN (
@@ -236,6 +245,7 @@ _CLAIM_SQL = sa.text(
          FROM runtime.assessment_jobs j
          JOIN runtime.chapter_runs r ON r.id = j.run_id
         WHERE j.status = 'PENDING'
+          AND r.status <> 'ABANDONED'
           AND (j.next_retry_at IS NULL OR j.next_retry_at <= now())
         ORDER BY (r.status = 'RESOLVING') DESC, j.created_at
         LIMIT :batch
@@ -300,7 +310,7 @@ def _assessment_payload(rows: RunRows, turn_no: int) -> dict:
     raise ChapterRepositoryError(f"after snapshot has no assessment for turn {turn_no}")
 
 
-class PostgresChapterRunRepository:
+class PostgresChapterRunRepository(AssessmentRecoveryMixin):
     """PostgreSQL `ChapterRunRepository`. 상태는 전부 DB에 있고 인스턴스는 무상태다."""
 
     def __init__(
@@ -325,7 +335,109 @@ class PostgresChapterRunRepository:
 
     # -- 생성·조회 ---------------------------------------------------------
 
+    @staticmethod
+    def _lock_session_owner(conn: sa.Connection, user_id: str, character_uid: UUID) -> None:
+        # A versioned namespace and length prefix avoid ambiguous owner pairs and
+        # Python's process-randomized hash. This lock is shared by both entrypoints.
+        owner = f"rqc.session-owner.v1:{len(user_id)}:{user_id}:{character_uid}"
+        key = int.from_bytes(hashlib.sha256(owner.encode()).digest()[:8], "big", signed=True)
+        conn.execute(sa.text("SELECT set_config('lock_timeout', '5000ms', true)"))
+        conn.execute(sa.text("SELECT pg_advisory_xact_lock(:key)"), {"key": key})
+
+    def create_session(
+        self,
+        *,
+        user_id: str,
+        character_uid: UUID,
+        chapter_uid: UUID,
+        run_id: str,
+        planner: SessionPlanner,
+    ) -> PersistedRun:
+        _require_uuid(character_uid, "character_uid")
+        with self._engine.begin() as conn:
+            self._lock_session_owner(conn, user_id, character_uid)
+            runs = schema.chapter_runs
+            owner = (runs.c.user_id == user_id, runs.c.character_uid == character_uid)
+            # Projectors lock aggregate -> run. Generation holds job -> run, so
+            # never take a generation-job lock while holding these run locks.
+            conn.execute(
+                sa.select(schema.chapter_run_aggregate.c.run_id)
+                .join(runs, runs.c.id == schema.chapter_run_aggregate.c.run_id)
+                .where(*owner)
+                .order_by(runs.c.id)
+                .with_for_update(read=True, of=schema.chapter_run_aggregate)
+            ).all()
+            conn.execute(
+                sa.select(runs.c.id).where(*owner).order_by(runs.c.id).with_for_update()
+            ).all()
+            try:
+                existing = self._header(conn, run_id, user_id=user_id)
+            except UnknownRun:
+                pass
+            else:
+                if existing.character_uid != character_uid or existing.chapter_uid != chapter_uid:
+                    raise IdempotencyKeyReused(
+                        "Idempotency-Key was used for another chapter session"
+                    )
+                return self._persisted(conn, existing)
+            aliased_run_id = conn.execute(
+                sa.select(schema.session_run_aliases.c.run_id).where(
+                    schema.session_run_aliases.c.requested_run_id == run_id
+                )
+            ).scalar_one_or_none()
+            if aliased_run_id is not None:
+                try:
+                    existing = self._header(conn, aliased_run_id, user_id=user_id)
+                except UnknownRun:
+                    # A guessed alias must not reveal another owner's target ID.
+                    raise UnknownRun(f"unknown run: {run_id}") from None
+                if existing.character_uid != character_uid or existing.chapter_uid != chapter_uid:
+                    raise IdempotencyKeyReused(
+                        "Idempotency-Key was used for another chapter session"
+                    )
+                return self._persisted(conn, existing)
+            headers = conn.execute(
+                self._header_query().where(*owner).order_by(runs.c.started_at, runs.c.id)
+            ).all()
+            owner_runs = tuple(self._persisted(conn, header) for header in headers)
+            plan = planner(owner_runs)
+            if isinstance(plan, PersistedRun):
+                if plan.user_id != user_id:
+                    raise UnknownRun(f"unknown run: {plan.run_id}")
+                if plan.character_uid != character_uid or plan.chapter_uid != chapter_uid:
+                    raise IdempotencyKeyReused(
+                        "Idempotency-Key was used for another chapter session"
+                    )
+                # A successful resume owns this key even if no new run was made.
+                # Commit the alias with the decision while all owner runs are locked.
+                conn.execute(
+                    schema.session_run_aliases.insert().values(
+                        requested_run_id=run_id, run_id=plan.run_id
+                    )
+                )
+                return plan
+            for previous, completed in plan.completions:
+                self._cas(
+                    conn,
+                    previous.run_id,
+                    previous.state_version,
+                    snapshot_to_rows(completed).run_fields,
+                )
+            self._create_run_transaction(conn, plan.new_run, initial_snapshot=plan.initial_snapshot)
+            return self._persisted(conn, self._header(conn, plan.new_run.run_id))
+
     def create_run(self, new_run: NewRun, *, initial_snapshot: ChapterSnapshot) -> None:
+        with self._engine.begin() as conn:
+            self._lock_session_owner(conn, new_run.user_id, new_run.character_uid)
+            self._create_run_transaction(conn, new_run, initial_snapshot=initial_snapshot)
+
+    def _create_run_transaction(
+        self,
+        conn: sa.Connection,
+        new_run: NewRun,
+        *,
+        initial_snapshot: ChapterSnapshot,
+    ) -> None:
         if initial_snapshot.run_id != new_run.run_id:
             raise ChapterRepositoryError("initial snapshot belongs to another run")
         validate_run_content_bundle(
@@ -340,50 +452,46 @@ class PostgresChapterRunRepository:
         )
         rows = snapshot_to_rows(initial_snapshot)
 
-        with self._engine.begin() as conn:
-            try:
-                conn.execute(
-                    sa.insert(schema.chapter_runs).values(
-                        id=new_run.run_id,
-                        user_id=new_run.user_id,
-                        character_uid=new_run.character_uid,
-                        chapter_uid=new_run.chapter_uid,
-                        meeting_context=new_run.meeting_context,
-                        voice_id=new_run.voice_id,
-                        user_display_name=new_run.user_display_name,
-                        background=new_run.background,
-                        content_release_id=new_run.content.ref.release_id,
-                        carryover_from_run_id=new_run.carryover_from_run_id,
-                        state_version=0,
-                        **self._initial_run_values(rows.run_fields),
-                    )
-                )
-            except IntegrityError as error:
-                if _constraint_name(error) == OPEN_RUN_CONSTRAINT:
-                    # 범위가 사용자×캐릭터로 바뀌었다(0004) — 메시지도 그 축으로 말한다.
-                    raise OpenRunExists(
-                        "this owner already has an open run for "
-                        f"{new_run.character_uid}"
-                    ) from error
-                raise ChapterRepositoryError(f"run cannot be created: {new_run.run_id}") from error
-
-            self._insert_content_snapshot(conn, new_run)
-
+        try:
             conn.execute(
-                sa.insert(schema.chapter_run_aggregate).values(
-                    run_id=new_run.run_id, **rows.aggregate
+                sa.insert(schema.chapter_runs).values(
+                    id=new_run.run_id,
+                    # Transaction start can precede another session that won the lock.
+                    started_at=sa.func.clock_timestamp(),
+                    user_id=new_run.user_id,
+                    character_uid=new_run.character_uid,
+                    chapter_uid=new_run.chapter_uid,
+                    meeting_context=new_run.meeting_context,
+                    voice_id=new_run.voice_id,
+                    user_display_name=new_run.user_display_name,
+                    background=new_run.background,
+                    content_release_id=new_run.content.ref.release_id,
+                    carryover_from_run_id=new_run.carryover_from_run_id,
+                    state_version=0,
+                    **self._initial_run_values(rows.run_fields),
                 )
             )
-            conn.execute(
-                sa.insert(schema.assessment_projection_jobs).values(run_id=new_run.run_id)
-            )
-            self._append(
-                conn,
-                new_run.run_id,
-                _added_rows(_EMPTY_ROWS, rows),
-                assessor_version=assessor_version,
-            )
-            self._insert_singletons(conn, new_run.run_id, before=_EMPTY_ROWS, after=rows)
+        except IntegrityError as error:
+            if _constraint_name(error) == OPEN_RUN_CONSTRAINT:
+                # 범위가 사용자×캐릭터로 바뀌었다(0004) — 메시지도 그 축으로 말한다.
+                raise OpenRunExists(
+                    f"this owner already has an open run for {new_run.character_uid}"
+                ) from error
+            raise ChapterRepositoryError(f"run cannot be created: {new_run.run_id}") from error
+
+        self._insert_content_snapshot(conn, new_run)
+
+        conn.execute(
+            sa.insert(schema.chapter_run_aggregate).values(run_id=new_run.run_id, **rows.aggregate)
+        )
+        conn.execute(sa.insert(schema.assessment_projection_jobs).values(run_id=new_run.run_id))
+        self._append(
+            conn,
+            new_run.run_id,
+            _added_rows(_EMPTY_ROWS, rows),
+            assessor_version=assessor_version,
+        )
+        self._insert_singletons(conn, new_run.run_id, before=_EMPTY_ROWS, after=rows)
 
     @staticmethod
     def _insert_content_snapshot(conn: sa.Connection, new_run: NewRun) -> None:
@@ -425,6 +533,17 @@ class PostgresChapterRunRepository:
             raise ChapterRepositoryError(
                 f"run content is not an exact release selection: {new_run.run_id}"
             )
+
+    def require_run_owner(self, run_id: str, *, user_id: str) -> None:
+        with self._engine.connect() as conn:
+            owned = conn.execute(
+                sa.select(schema.chapter_runs.c.id).where(
+                    schema.chapter_runs.c.id == run_id,
+                    schema.chapter_runs.c.user_id == user_id,
+                )
+            ).scalar_one_or_none()
+        if owned is None:
+            raise UnknownRun(f"unknown run: {run_id}")
 
     def load_run(self, run_id: str, *, user_id: str | None = None) -> PersistedRun:
         with self._engine.begin() as conn:
@@ -741,21 +860,31 @@ class PostgresChapterRunRepository:
         return self._generation_job_from_row(row) if row is not None else None
 
     def generation_result_for_message(
-        self, run_id: str, client_message_id: str
+        self,
+        run_id: str,
+        client_message_id: str,
+        *,
+        user_id: str | None = None,
     ) -> GenerationResultSnapshot | None:
         """Read a message job and its current-attempt terminal under one job-row lock."""
 
         jobs = schema.generation_jobs
         events = schema.generation_events
+        runs = schema.chapter_runs
         with self._engine.begin() as conn:
+            job_query = (
+                sa.select(jobs)
+                .select_from(jobs.join(runs, runs.c.id == jobs.c.run_id))
+                .where(
+                    jobs.c.run_id == run_id,
+                    jobs.c.client_message_id == client_message_id,
+                )
+            )
+            if user_id is not None:
+                job_query = job_query.where(runs.c.user_id == user_id)
             row = (
                 conn.execute(
-                    sa.select(jobs)
-                    .where(
-                        jobs.c.run_id == run_id,
-                        jobs.c.client_message_id == client_message_id,
-                    )
-                    .with_for_update(read=True)
+                    job_query.with_for_update(read=True, of=jobs)
                 )
                 .mappings()
                 .one_or_none()
@@ -781,6 +910,35 @@ class PostgresChapterRunRepository:
                 None if event is None else self._turn_output_event(event),
             )
 
+    def confirm_generation_admission(self, receipt: GenerationAdmissionReceipt) -> bool:
+        started = receipt.started
+        if started is None or started.accepted is None:
+            return False
+        accepted = started.accepted
+        with self._engine.begin() as conn:
+            conn.execute(sa.text("SET LOCAL lock_timeout = '5000ms'"))
+            # Admission owns this run row until COMMIT/ROLLBACK is resolved.
+            # A plain event SELECT could see absence while an uncertain COMMIT
+            # is still in flight. Wait on the run without taking a job lock.
+            conn.execute(
+                sa.select(schema.chapter_runs.c.id)
+                .where(schema.chapter_runs.c.id == started.job.run_id)
+                .with_for_update()
+            ).one_or_none()
+            events = schema.generation_events
+            return (
+                conn.execute(
+                    sa.select(events.c.event_id).where(
+                        events.c.event_id == accepted.event_id,
+                        events.c.job_id == started.job.job_id,
+                        events.c.event_type == "accepted",
+                        events.c.payload["attempt"].as_integer() == started.job.attempts,
+                    )
+                ).scalar_one_or_none()
+                is not None
+            )
+
+    @admission.map_admission_error
     def start_generation_attempt(
         self,
         run_id: str,
@@ -790,7 +948,10 @@ class PostgresChapterRunRepository:
         execution_mode: GenerationExecutionMode,
         tts_client_id: str | None,
         lease_seconds: float,
+        receipt: GenerationAdmissionReceipt | None = None,
+        target_attempt: int | None = None,
     ) -> GenerationAttemptStart:
+        receipt = receipt or GenerationAdmissionReceipt()
         jobs = schema.generation_jobs
         with self._engine.begin() as conn:
             existing = (
@@ -805,6 +966,9 @@ class PostgresChapterRunRepository:
             if existing is not None:
                 if not generation_user_text_equal(existing["user_text"], user_text):
                     raise IdempotencyKeyReused("client message id was reused")
+                validate_generation_target(target_attempt, self._generation_job_from_row(existing))
+                if target_attempt == int(existing["attempts"]):
+                    return receipt.capture(self._replay_target_row(conn, existing))
                 status = GenerationStatus(existing["status"])
                 if (
                     status
@@ -854,28 +1018,38 @@ class PostgresChapterRunRepository:
                         )
                         status = GenerationStatus.FAILED
                 if status is GenerationStatus.READY:
-                    return GenerationAttemptStart(
-                        self._generation_job_from_row(existing),
-                        GenerationAttemptDisposition.READY_REPLAY,
-                        terminal=self._terminal_generation_event(
-                            conn, existing["job_id"], "output_ready"
-                        ),
+                    return receipt.capture(
+                        GenerationAttemptStart(
+                            self._generation_job_from_row(existing),
+                            GenerationAttemptDisposition.READY_REPLAY,
+                            terminal=self._terminal_generation_event(
+                                conn, existing["job_id"], "output_ready"
+                            ),
+                        )
                     )
                 if status is not GenerationStatus.FAILED:
                     raise GenerationInProgress(f"generation already active for run: {run_id}")
                 if existing["last_error_retryable"] is not True:
-                    return GenerationAttemptStart(
-                        self._generation_job_from_row(existing),
-                        GenerationAttemptDisposition.FAILED_REPLAY,
-                        terminal=self._terminal_generation_event(
-                            conn, existing["job_id"], "failed"
-                        ),
+                    return receipt.capture(
+                        GenerationAttemptStart(
+                            self._generation_job_from_row(existing),
+                            GenerationAttemptDisposition.FAILED_REPLAY,
+                            terminal=self._terminal_generation_event(
+                                conn, existing["job_id"], "failed"
+                            ),
+                        )
                     )
-                run = conn.execute(
-                    sa.select(schema.chapter_runs.c.current_turn_no, schema.chapter_runs.c.status)
-                    .where(schema.chapter_runs.c.id == run_id)
-                    .with_for_update()
-                ).mappings().one()
+                run = (
+                    conn.execute(
+                        sa.select(
+                            schema.chapter_runs.c.current_turn_no, schema.chapter_runs.c.status
+                        )
+                        .where(schema.chapter_runs.c.id == run_id)
+                        .with_for_update()
+                    )
+                    .mappings()
+                    .one()
+                )
                 if run["status"] != ChapterStatus.ACTIVE.value:
                     raise TurnSuperseded("generation run is no longer active")
                 self._require_assessment_capacity(conn, run_id)
@@ -920,20 +1094,39 @@ class PostgresChapterRunRepository:
                         "executionMode": execution_mode.value,
                     },
                 )
-                return GenerationAttemptStart(
-                    self._generation_job_from_row(row),
-                    GenerationAttemptDisposition.STARTED,
-                    accepted=accepted,
+                return receipt.capture(
+                    GenerationAttemptStart(
+                        self._generation_job_from_row(row),
+                        GenerationAttemptDisposition.STARTED,
+                        accepted=accepted,
+                    )
                 )
-            run = conn.execute(
-                sa.select(schema.chapter_runs.c.current_turn_no, schema.chapter_runs.c.status)
-                .where(schema.chapter_runs.c.id == run_id)
-                .with_for_update()
-            ).mappings().one_or_none()
+            validate_generation_target(target_attempt, None)
+            run = (
+                conn.execute(
+                    sa.select(schema.chapter_runs.c.current_turn_no, schema.chapter_runs.c.status)
+                    .where(schema.chapter_runs.c.id == run_id)
+                    .with_for_update()
+                )
+                .mappings()
+                .one_or_none()
+            )
             if run is None:
                 raise UnknownRun(f"unknown run: {run_id}")
             if run["status"] != ChapterStatus.ACTIVE.value:
                 raise TurnSuperseded("generation run is no longer active")
+            # Do not wait on a conflicting existing job after acquiring run/policy:
+            # that job's owner may itself be waiting for this run lock.
+            active = conn.execute(
+                sa.select(jobs.c.job_id)
+                .where(
+                    jobs.c.run_id == run_id,
+                    jobs.c.status.in_([status.value for status in _ACTIVE_GENERATION_STATUSES]),
+                )
+                .limit(1)
+            ).first()
+            if active is not None:
+                raise GenerationInProgress(f"generation already active for run: {run_id}")
             self._require_assessment_capacity(conn, run_id)
             job_id = f"gen_{uuid4().hex}"
             row = (
@@ -989,10 +1182,12 @@ class PostgresChapterRunRepository:
                     "executionMode": execution_mode.value,
                 },
             )
-            return GenerationAttemptStart(
-                self._generation_job_from_row(row),
-                GenerationAttemptDisposition.STARTED,
-                accepted=accepted,
+            return receipt.capture(
+                GenerationAttemptStart(
+                    self._generation_job_from_row(row),
+                    GenerationAttemptDisposition.STARTED,
+                    accepted=accepted,
+                )
             )
 
     def opening_generation_job(self, run_id: str) -> GenerationJob | None:
@@ -1023,9 +1218,17 @@ class PostgresChapterRunRepository:
         execution_mode: GenerationExecutionMode,
         tts_client_id: str | None,
         lease_seconds: float,
+        receipt: GenerationAdmissionReceipt | None = None,
+        target_attempt: int | None = None,
     ) -> GenerationAttemptStart:
+        receipt = receipt or GenerationAdmissionReceipt()
         jobs = schema.generation_jobs
         with self._engine.begin() as conn:
+            # Targeted replay may overlap an inline commit in another process.
+            # Follow that commit's job -> run order when the opening exists.
+            opening = (
+                self._opening_job_row(conn, run_id) if target_attempt is not None else None
+            )
             run_row = (
                 conn.execute(
                     sa.select(schema.chapter_runs)
@@ -1049,25 +1252,42 @@ class PostgresChapterRunRepository:
             )
             if client_job is not None and int(client_job["turn_no"]) != 0:
                 raise IdempotencyKeyReused("client message id was reused")
-            opening = self._opening_job_row(conn, run_id)
+            if opening is None:
+                # A first opening can have appeared while we waited for the run.
+                # Do not wait on its job while retaining the inverse run lock.
+                opening = self._opening_job_row(
+                    conn, run_id, nowait=target_attempt is not None
+                )
+            validate_generation_target(
+                target_attempt,
+                self._generation_job_from_row(opening) if opening is not None else None,
+            )
+            if opening is not None and target_attempt == int(opening["attempts"]):
+                return receipt.capture(self._replay_target_row(conn, opening))
             pinned = run_row["opening_dialogue"]
             if pinned:
                 if opening is not None:
-                    return self._replay_opening_row(
-                        conn,
-                        opening,
-                        execution_mode,
-                        tts_client_id,
-                        lease_seconds,
-                        retry=False,
+                    return receipt.capture(
+                        self._replay_opening_row(
+                            conn,
+                            opening,
+                            execution_mode,
+                            tts_client_id,
+                            lease_seconds,
+                            retry=False,
+                        )
                     )
-                return self._synthesize_pinned_opening(
-                    conn,
-                    run_id,
-                    client_message_id,
-                    execution_mode=execution_mode,
-                    tts_client_id=tts_client_id,
-                    opening_text=str(pinned),
+                if str(run_row["status"]) != ChapterStatus.ACTIVE.value:
+                    raise OpeningWindowClosed(f"opening window closed for run: {run_id}")
+                return receipt.capture(
+                    self._synthesize_pinned_opening(
+                        conn,
+                        run_id,
+                        client_message_id,
+                        execution_mode=execution_mode,
+                        tts_client_id=tts_client_id,
+                        opening_text=str(pinned),
+                    )
                 )
             if (
                 str(run_row["status"]) != ChapterStatus.ACTIVE.value
@@ -1089,16 +1309,16 @@ class PostgresChapterRunRepository:
                         )
                     ).scalar_one_or_none()
                     if active is not None:
-                        raise GenerationInProgress(
-                            f"generation already active for run: {run_id}"
-                        )
-                return self._replay_opening_row(
-                    conn,
-                    opening,
-                    execution_mode,
-                    tts_client_id,
-                    lease_seconds,
-                    retry=True,
+                        raise GenerationInProgress(f"generation already active for run: {run_id}")
+                return receipt.capture(
+                    self._replay_opening_row(
+                        conn,
+                        opening,
+                        execution_mode,
+                        tts_client_id,
+                        lease_seconds,
+                        retry=True,
+                    )
                 )
             active = conn.execute(
                 sa.select(jobs.c.job_id).where(
@@ -1108,14 +1328,77 @@ class PostgresChapterRunRepository:
             ).scalar_one_or_none()
             if active is not None:
                 raise GenerationInProgress(f"generation already active for run: {run_id}")
-            return self._insert_opening_job(
-                conn,
-                run_id,
-                client_message_id,
-                execution_mode=execution_mode,
-                tts_client_id=tts_client_id,
-                lease_seconds=lease_seconds,
+            return receipt.capture(
+                self._insert_opening_job(
+                    conn,
+                    run_id,
+                    client_message_id,
+                    execution_mode=execution_mode,
+                    tts_client_id=tts_client_id,
+                    lease_seconds=lease_seconds,
+                )
             )
+
+    def _replay_target_row(self, conn: sa.Connection, row: Mapping) -> GenerationAttemptStart:
+        """Caller owns the job lock; an exact retry never allocates the next attempt."""
+        jobs = schema.generation_jobs
+        if (
+            row["status"]
+            in {
+                GenerationStatus.GENERATING_TEXT.value,
+                GenerationStatus.TEXT_COMMITTED.value,
+                GenerationStatus.PREPARING_TURN_OUTPUT.value,
+            }
+            and row["lease_expires_at"] is not None
+            and conn.scalar(sa.select(row["lease_expires_at"] <= sa.func.clock_timestamp()))
+        ):
+            code = (
+                "INLINE_LEASE_EXPIRED"
+                if row["execution_mode"] == GenerationExecutionMode.INLINE.value
+                else "GENERATION_LEASE_EXPIRED"
+            )
+            row = (
+                conn.execute(
+                    sa.update(jobs)
+                    .where(jobs.c.job_id == row["job_id"])
+                    .values(
+                        status=GenerationStatus.FAILED.value,
+                        lease_expires_at=None,
+                        last_error_code=code,
+                        last_error_retryable=True,
+                        updated_at=sa.func.clock_timestamp(),
+                    )
+                    .returning(jobs)
+                )
+                .mappings()
+                .one()
+            )
+            self._insert_generation_event(
+                conn,
+                row,
+                "failed",
+                {
+                    "errorCode": code,
+                    "retryable": True,
+                    "attempt": int(row["attempts"]),
+                },
+            )
+        if row["status"] not in {GenerationStatus.READY.value, GenerationStatus.FAILED.value}:
+            raise GenerationInProgress(f"generation already active for run: {row['run_id']}")
+        accepted = self._generation_events_for_attempt(
+            conn, row["job_id"], int(row["attempts"]), "accepted"
+        )
+        ready = row["status"] == GenerationStatus.READY.value
+        return GenerationAttemptStart(
+            self._generation_job_from_row(row),
+            GenerationAttemptDisposition.READY_REPLAY
+            if ready
+            else GenerationAttemptDisposition.FAILED_REPLAY,
+            accepted=accepted[-1] if accepted else None,
+            terminal=self._terminal_generation_event(
+                conn, row["job_id"], "output_ready" if ready else "failed"
+            ),
+        )
 
     def commit_opening_text(
         self,
@@ -1213,15 +1496,22 @@ class PostgresChapterRunRepository:
 
     @staticmethod
     def _opening_job_row(
-        conn: sa.Connection, run_id: str, *, for_update: bool = True
+        conn: sa.Connection, run_id: str, *, for_update: bool = True, nowait: bool = False
     ) -> Mapping | None:
         query = sa.select(schema.generation_jobs).where(
             schema.generation_jobs.c.run_id == run_id,
             schema.generation_jobs.c.turn_no == 0,
         )
         if for_update:
-            query = query.with_for_update()
-        return conn.execute(query).mappings().one_or_none()
+            query = query.with_for_update(nowait=nowait)
+        try:
+            return conn.execute(query).mappings().one_or_none()
+        except DBAPIError as error:
+            if nowait and getattr(error.orig, "sqlstate", None) == "55P03":
+                raise GenerationInProgress(
+                    f"generation already active for run: {run_id}"
+                ) from error
+            raise
 
     def _replay_opening_row(
         self,
@@ -1442,7 +1732,7 @@ class PostgresChapterRunRepository:
         ).one_or_none()
         if header is None:
             return None
-        opening = self._pinned_content(header).chapter.definition.opening
+        opening = self._pinned_content(header, conn).chapter.definition.opening
         return opening.opening_asset_id if opening is not None else None
 
     def _cas_opening(
@@ -1705,6 +1995,20 @@ class PostgresChapterRunRepository:
                 )
             return self._turn_output_event(event)
 
+    def configure_assessment_admission(self, policy, *, actor, reason, expected_version):
+        return admission.configure(
+            self._engine, policy, actor=actor, reason=reason, expected_version=expected_version
+        )
+
+
+    def assessment_admission_snapshot(self):
+        return admission.snapshot(self._engine)
+
+
+    def assessment_admission_replaces_legacy(self, run_id):
+        with self._engine.connect() as conn:
+            return admission.replaces_legacy(conn, run_id)
+
     def pending_assessment_count(self, run_id: str) -> int:
         with self._engine.begin() as conn:
             return int(
@@ -1726,6 +2030,13 @@ class PostgresChapterRunRepository:
 
     @staticmethod
     def _require_assessment_capacity(conn: sa.Connection, run_id: str) -> None:
+        if not admission.requires_assessment(conn, run_id):
+            return
+        # The caller already holds this run. Keep one policy version through the
+        # legacy decision and trigger reservation; an operator CAS cannot split them.
+        conn.execute(sa.text("SELECT runtime.lock_assessment_admission_policy(true)"))
+        if admission.replaces_legacy(conn, run_id):
+            return
         depth = conn.execute(
             sa.select(sa.func.count())
             .select_from(
@@ -1792,65 +2103,122 @@ class PostgresChapterRunRepository:
                 conn, row, event_type, {"attempt": claim_attempt, **dict(payload)}
             )
 
-    def recover_expired_generation_leases(self) -> int:
-        return self._recover_expired_generation_leases()
+    def recover_expired_generation_leases(self, *, batch: int = 100) -> int:
+        return self._recover_expired_generation_leases(batch=batch)
 
-    def recover_expired_inline_generation_leases(self, run_id: str) -> int:
-        return self._recover_expired_generation_leases(run_id=run_id)
-
-    def _recover_expired_generation_leases(self, *, run_id: str | None = None) -> int:
-        scope = (
-            (
-                schema.generation_jobs.c.run_id == run_id,
-                schema.generation_jobs.c.execution_mode == GenerationExecutionMode.INLINE.value,
-            )
-            if run_id is not None else ()
+    def recover_expired_inline_generation_leases(
+        self,
+        run_id: str | None = None,
+        *,
+        batch: int = 100,
+    ) -> int:
+        return self._recover_expired_generation_leases(
+            run_id=run_id,
+            inline_only=True,
+            batch=batch,
         )
+
+    def _recover_expired_generation_leases(
+        self,
+        *,
+        run_id: str | None = None,
+        inline_only: bool = False,
+        batch: int = 100,
+    ) -> int:
+        if isinstance(batch, bool) or not isinstance(batch, int):
+            raise ValueError("generation recovery batch must be an integer")
+        if batch <= 0:
+            return 0
+        jobs = schema.generation_jobs
+        scope = []
+        if run_id is not None:
+            scope.append(jobs.c.run_id == run_id)
+        if inline_only:
+            scope.append(jobs.c.execution_mode == GenerationExecutionMode.INLINE.value)
+        # Scan a bounded, unlocked candidate set, then finish each current attempt
+        # in its own transaction. Never retain a fleet's job/run/policy locks.
+        with self._engine.connect() as conn:
+            candidates = conn.execute(
+                sa.select(jobs.c.job_id, jobs.c.attempts)
+                .where(
+                    *scope,
+                    *self._expired_generation_conditions(candidate_scan=True),
+                )
+                .order_by(jobs.c.lease_expires_at, jobs.c.job_id)
+                .limit(batch)
+            ).all()
+        return sum(
+            self._expire_generation_candidate(row.job_id, row.attempts) for row in candidates
+        )
+
+    @staticmethod
+    def _expired_generation_conditions(*, candidate_scan: bool = False):
+        jobs = schema.generation_jobs
+        # A stable scan cutoff permits a lease-index range condition. The locked
+        # current-attempt check still uses the wall clock after any intervening wait.
+        cutoff = sa.func.statement_timestamp() if candidate_scan else sa.func.clock_timestamp()
+        return (
+            jobs.c.status.in_(
+                [
+                    GenerationStatus.GENERATING_TEXT.value,
+                    GenerationStatus.TEXT_COMMITTED.value,
+                    GenerationStatus.PREPARING_TURN_OUTPUT.value,
+                ]
+            ),
+            jobs.c.lease_expires_at.is_not(None),
+            jobs.c.lease_expires_at <= cutoff,
+        )
+
+    def _expire_generation_candidate(self, job_id: str, claim_attempt: int) -> bool:
+        jobs = schema.generation_jobs
         with self._engine.begin() as conn:
-            rows = (
+            row = (
                 conn.execute(
-                    sa.select(schema.generation_jobs)
+                    sa.select(jobs)
                     .where(
-                        *scope,
-                        schema.generation_jobs.c.status.in_(
-                            [
-                                GenerationStatus.GENERATING_TEXT.value,
-                                GenerationStatus.TEXT_COMMITTED.value,
-                                GenerationStatus.PREPARING_TURN_OUTPUT.value,
-                            ]
-                        ),
-                        schema.generation_jobs.c.lease_expires_at.is_not(None),
-                        schema.generation_jobs.c.lease_expires_at <= sa.func.now(),
+                        jobs.c.job_id == job_id,
+                        jobs.c.attempts == claim_attempt,
+                        *self._expired_generation_conditions(),
                     )
                     .with_for_update(skip_locked=True)
                 )
                 .mappings()
-                .all()
+                .one_or_none()
             )
-            for row in rows:
-                code = (
-                    "INLINE_LEASE_EXPIRED"
-                    if row["execution_mode"] == GenerationExecutionMode.INLINE.value
-                    else "GENERATION_LEASE_EXPIRED"
+            if row is None:
+                return False
+            code = (
+                "INLINE_LEASE_EXPIRED"
+                if row["execution_mode"] == GenerationExecutionMode.INLINE.value
+                else "GENERATION_LEASE_EXPIRED"
+            )
+            changed = conn.execute(
+                sa.update(jobs)
+                .where(
+                    jobs.c.job_id == job_id,
+                    jobs.c.attempts == claim_attempt,
+                    *self._expired_generation_conditions(),
                 )
-                conn.execute(
-                    sa.update(schema.generation_jobs)
-                    .where(schema.generation_jobs.c.job_id == row["job_id"])
-                    .values(
-                        status=GenerationStatus.FAILED.value,
-                        lease_expires_at=None,
-                        last_error_code=code,
-                        last_error_retryable=True,
-                        updated_at=sa.func.now(),
-                    )
+                .values(
+                    status=GenerationStatus.FAILED.value,
+                    lease_expires_at=None,
+                    last_error_code=code,
+                    last_error_retryable=True,
+                    updated_at=sa.func.clock_timestamp(),
                 )
-                self._insert_generation_event(
-                    conn,
-                    row,
-                    "failed",
-                    {"errorCode": code, "retryable": True, "attempt": int(row["attempts"])},
-                )
-            return len(rows)
+            )
+            if not changed.rowcount:
+                return False
+            # Admission's update trigger releases only this attempt's RESERVED
+            # credit in this same failure transaction. It takes run -> policy;
+            # there is no next run/job lock before commit. ASSESSMENT/raw survives.
+            self._insert_generation_event(
+                conn,
+                row,
+                "failed",
+                {"errorCode": code, "retryable": True, "attempt": claim_attempt},
+            )
+            return True
 
     def generation_events_after(
         self, run_id: str, *, after_event_id: int
@@ -2054,6 +2422,8 @@ class PostgresChapterRunRepository:
                     jobs.c.turn_no,
                     jobs.c.attempts,
                     jobs.c.claim_version,
+                    sa.extract("epoch", sa.func.clock_timestamp() - jobs.c.retry_started_at).label(
+                        "retry_elapsed_seconds"),
                     sa.extract("epoch", sa.func.now() - jobs.c.created_at).label(
                         "queue_age_seconds"
                     ),
@@ -2078,6 +2448,7 @@ class PostgresChapterRunRepository:
                 attempts=row.attempts,
                 claim_version=row.claim_version,
                 queue_age_seconds=float(row.queue_age_seconds),
+                retry_elapsed_seconds=float(row.retry_elapsed_seconds),
             )
             for row in ordered
         )
@@ -2550,12 +2921,15 @@ class PostgresChapterRunRepository:
         *,
         retry_delay_seconds: float | None,
         claim_version: int,
+        failure_kind: str = "unknown",
+        failure_retryable: bool = False,
     ) -> None:
         """`retry_delay_seconds=None`이면 FAILED 확정, 아니면 backoff 뒤 재시도."""
 
         if retry_delay_seconds is None:
             values: dict = {
                 "status": JOB_FAILED,
+                "attempts": schema.assessment_jobs.c.attempts + 1,
                 "lease_expires_at": None,
                 "next_retry_at": None,
                 "updated_at": sa.func.now(),
@@ -2566,9 +2940,10 @@ class PostgresChapterRunRepository:
                 "lease_expires_at": None,
                 "attempts": schema.assessment_jobs.c.attempts + 1,
                 # backoff 기준도 DB 시계다(파이썬 시계를 섞지 않는다).
-                "next_retry_at": _db_now_plus(retry_delay_seconds),
+                "next_retry_at": sa.func.clock_timestamp() + timedelta(seconds=retry_delay_seconds),
                 "updated_at": sa.func.now(),
             }
+        values.update(last_failure_kind=failure_kind, last_failure_retryable=failure_retryable)
         jobs = schema.assessment_jobs
         with self._engine.begin() as conn:
             # Acquire the row before reading the clock: an UPDATE can wait on a
@@ -2636,7 +3011,9 @@ class PostgresChapterRunRepository:
                         sa.func.now()
                         - sa.func.min(sa.case((jobs.c.status == JOB_PENDING, jobs.c.created_at))),
                     ),
-                ).select_from(jobs)
+                ).select_from(jobs.join(schema.chapter_runs,
+                    schema.chapter_runs.c.id == jobs.c.run_id)
+                ).where(schema.chapter_runs.c.status != ChapterStatus.ABANDONED.value)
             ).one()
         if not count:
             return (0, int(failed), None)
@@ -2681,15 +3058,17 @@ class PostgresChapterRunRepository:
         if header is None or (user_id is not None and header.user_id != user_id):
             raise UnknownRun(f"unknown run: {run_id}")
         wrapped = _Header(header)
-        pinned_assessment = self._pinned_content(wrapped).chapter.prompt_bundle.assessment
+        pinned_assessment = self._pinned_content(wrapped, conn).chapter.prompt_bundle.assessment
         wrapped.assessor_version = (
             pinned_assessment.prompt_version if pinned_assessment is not None else None
         )
         return wrapped
 
-    def _pinned_content(self, header):
-        return self._content_repository.pinned_run_content(
-            AggregateVersionRef(
+    def _pinned_content(self, header, conn: sa.Connection):
+        # Snapshot membership is enforced by its composite foreign keys. Reuse
+        # this connection to avoid a nested checkout inside session transactions.
+        return self._content_repository._load_ref(
+            conn, AggregateVersionRef(
                 release_id=header.release_id,
                 character_version_id=header.character_version_id,
                 chapter_version_id=header.chapter_version_id,
@@ -2699,7 +3078,7 @@ class PostgresChapterRunRepository:
 
     def _persisted(self, conn: sa.Connection, header) -> PersistedRun:
         header = header if isinstance(header, _Header) else _Header(header)
-        content = self._pinned_content(header)
+        content = self._pinned_content(header, conn)
         persisted_assessment = content.chapter.prompt_bundle.assessment
         assessor_version = (
             persisted_assessment.prompt_version if persisted_assessment is not None else None
@@ -2816,7 +3195,7 @@ class PostgresChapterRunRepository:
 
         values = {name: run_fields[name] for name in _RUN_FIELD_COLUMNS}
         if run_fields["status"] not in OPEN_STATUSES:
-            values["completed_at"] = sa.func.now()
+            values["completed_at"] = sa.func.clock_timestamp()
         return values
 
     @staticmethod
@@ -2825,7 +3204,7 @@ class PostgresChapterRunRepository:
 
         values = {name: run_fields[name] for name in _TRANSITION_RUN_FIELDS}
         if run_fields["status"] not in OPEN_STATUSES:
-            values["completed_at"] = sa.func.now()
+            values["completed_at"] = sa.func.clock_timestamp()
         return values
 
     def _cas(

@@ -95,6 +95,20 @@ chapter_runs = sa.Table(
     ),
 )
 
+session_run_aliases = sa.Table(
+    "session_run_aliases",
+    metadata,
+    sa.Column("requested_run_id", sa.Text, primary_key=True),
+    sa.Column(
+        "run_id",
+        sa.Text,
+        sa.ForeignKey("runtime.chapter_runs.id", ondelete="RESTRICT"),
+        nullable=False,
+    ),
+    _created_at(),
+    sa.Index("idx_session_run_aliases_run", "run_id"),
+)
+
 run_content_snapshots = sa.Table(
     "run_content_snapshots",
     metadata,
@@ -323,6 +337,10 @@ assessment_jobs = sa.Table(
     sa.Column("attempts", sa.Integer, nullable=False, server_default=sa.text("0")),
     sa.Column("claim_version", sa.Integer, nullable=False, server_default=sa.text("0")),
     sa.Column("next_retry_at", sa.TIMESTAMP(timezone=True)),
+    sa.Column("retry_started_at", sa.TIMESTAMP(timezone=True)),
+    sa.Column("last_failure_kind", sa.Text),
+    sa.Column("input_fingerprint", sa.Text),
+    sa.Column("last_failure_retryable", sa.Boolean),
     # RUNNING claim의 임대 만료(워커 사망 회수 기준)
     sa.Column("lease_expires_at", sa.TIMESTAMP(timezone=True)),
     _created_at(),
@@ -343,6 +361,34 @@ assessment_jobs = sa.Table(
         "next_retry_at",
         postgresql_where=sa.text("status <> 'DONE'"),
     ),
+)
+
+assessment_recovery_audit = sa.Table(
+    "assessment_recovery_audit", metadata,
+    sa.Column("recovery_id", sa.Text, primary_key=True),
+    sa.Column("run_id", sa.Text, nullable=False),
+    sa.Column("turn_no", sa.Integer, nullable=False),
+    sa.Column("user_id", sa.Text, nullable=False),
+    sa.Column("actor", sa.Text, nullable=False),
+    sa.Column("reason", sa.Text, nullable=False),
+    sa.Column("expected_claim_version", sa.Integer, nullable=False),
+    sa.Column("prior_attempts", sa.Integer, nullable=False),
+    sa.Column("prior_failure_kind", sa.Text),
+    sa.Column("action", sa.Text, nullable=False),
+    sa.Column("input_fingerprint", sa.Text, nullable=False),
+    sa.Column("created_at", sa.TIMESTAMP(timezone=True), nullable=False,
+              server_default=sa.text("clock_timestamp()")),
+    sa.ForeignKeyConstraint(["run_id", "turn_no"],
+                            ["runtime.assessment_jobs.run_id", "runtime.assessment_jobs.turn_no"]),
+    sa.CheckConstraint("action IN ('REQUEUE_INFERENCE','PROJECT_SAVED_RESULT')",
+                       name="ck_assessment_recovery_action"),
+    sa.CheckConstraint("input_fingerprint ~ '^[0-9a-f]{64}$'",
+                       name="ck_assessment_recovery_fingerprint"),
+    sa.CheckConstraint("length(btrim(actor)) > 0 AND length(btrim(reason)) > 0",
+                       name="ck_assessment_recovery_attribution"),
+    sa.CheckConstraint("expected_claim_version > 0 AND prior_attempts >= 0",
+                       name="ck_assessment_recovery_attempt"),
+    sa.Index("idx_assessment_recovery_run", "run_id", "turn_no", "created_at"),
 )
 
 assessment_results = sa.Table(
@@ -459,6 +505,16 @@ generation_jobs = sa.Table(
         "job_id",
         postgresql_where=sa.text("execution_mode = 'worker'"),
     ),
+    sa.Index(
+        "idx_inline_generation_expired_lease",
+        "lease_expires_at",
+        "job_id",
+        postgresql_where=sa.text(
+            "execution_mode='inline' AND status IN "
+            "('GENERATING_TEXT','TEXT_COMMITTED','PREPARING_TURN_OUTPUT') "
+            "AND lease_expires_at IS NOT NULL"
+        ),
+    ),
 )
 
 presentation_jobs = sa.Table(
@@ -530,6 +586,12 @@ generation_events = sa.Table(
     sa.Column("payload", JSONB, nullable=False),
     _created_at(),
     sa.Index("idx_generation_events_replay", "run_id", "event_id"),
+    sa.Index(
+        "idx_generation_events_terminal",
+        "job_id",
+        sa.text("event_id DESC"),
+        postgresql_where=sa.text("event_type IN ('output_ready', 'failed')"),
+    ),
 )
 
 # Retired terminal-delivery outbox retained for historical migration compatibility.
@@ -594,5 +656,75 @@ terminal_delivery_jobs = sa.Table(
         "created_at",
         "event_id",
         postgresql_where=sa.text("status IN ('PENDING','RUNNING','FAILED')"),
+    ),
+)
+
+# Admission accounting includes generation reservations and unprojected assessments.
+assessment_admission_policy = sa.Table(
+    "assessment_admission_policy",
+    metadata,
+    sa.Column("id", sa.Integer, primary_key=True),
+    sa.Column("mode", sa.Text, nullable=False, server_default="shadow"),
+    sa.Column("global_limit", sa.Integer, nullable=False, server_default="200"),
+    sa.Column("member_limit", sa.Integer, nullable=False, server_default="10"),
+    sa.Column("enforce_members", JSONB, nullable=False, server_default=sa.text("'[]'::jsonb")),
+    sa.Column("version", sa.Integer, nullable=False, server_default="0"),
+    sa.Column("shadow_rejected", sa.BigInteger, nullable=False, server_default="0"),
+    sa.CheckConstraint("id=1", name="assessment_admission_policy_id_check"),
+    sa.CheckConstraint(
+        "mode IN ('off','shadow','enforce')", name="assessment_admission_policy_mode_check"
+    ),
+    sa.CheckConstraint("global_limit>0", name="assessment_admission_policy_global_limit_check"),
+    sa.CheckConstraint(
+        "member_limit>0 AND member_limit<=global_limit", name="assessment_admission_policy_check"
+    ),
+    sa.CheckConstraint(
+        "jsonb_typeof(enforce_members)='array'",
+        name="assessment_admission_policy_enforce_members_check",
+    ),
+    sa.CheckConstraint(
+        "mode<>'enforce' OR jsonb_array_length(enforce_members)>0",
+        name="assessment_admission_policy_check1",
+    ),
+)
+assessment_admission_policy_audit = sa.Table(
+    "assessment_admission_policy_audit",
+    metadata,
+    sa.Column("version", sa.Integer, primary_key=True),
+    sa.Column("actor", sa.Text, nullable=False),
+    sa.Column("reason", sa.Text, nullable=False),
+    sa.Column("policy", JSONB, nullable=False),
+    _created_at(),
+)
+assessment_admission_credits = sa.Table(
+    "assessment_admission_credits",
+    metadata,
+    sa.Column(
+        "run_id",
+        sa.Text,
+        sa.ForeignKey("runtime.chapter_runs.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    sa.Column("turn_no", sa.Integer, primary_key=True),
+    sa.Column("user_id", sa.Text, nullable=False),
+    sa.Column("reservation_id", sa.Text, nullable=False),
+    sa.Column("generation_job_id", sa.Text),
+    sa.Column("generation_attempt", sa.Integer),
+    sa.Column("state", sa.Text, nullable=False),
+    sa.Column("release_reason", sa.Text),
+    _created_at(),
+    sa.Column(
+        "updated_at",
+        sa.TIMESTAMP(timezone=True),
+        nullable=False,
+        server_default=sa.text("clock_timestamp()"),
+    ),
+    sa.CheckConstraint("turn_no>0", name="assessment_admission_credits_turn_no_check"),
+    sa.CheckConstraint(
+        "state IN ('RESERVED','ASSESSMENT','RELEASED')",
+        name="assessment_admission_credits_state_check",
+    ),
+    sa.Index(
+        "idx_admission_active_member", "user_id", postgresql_where=sa.text("state <> 'RELEASED'")
     ),
 )

@@ -13,11 +13,18 @@ from relationship_quest_chat.application.run_support import (
     _generation_payload,
 )
 from relationship_quest_chat.domain.turn_output import TurnOutputEvent, public_generation_status
+from relationship_quest_chat.ports.chapter_run_repository import UnknownRun
 
 
 class RunQuery:
     def __init__(self, handle: RunHandle) -> None:
         self._handle = handle
+
+    def require_owned_run(self, run_id: str, *, user_id: str = DEFAULT_LOCAL_USER_ID) -> None:
+        try:
+            self._handle._repository.require_run_owner(run_id, user_id=user_id)
+        except UnknownRun as exc:
+            raise RunNotFound(run_id) from exc
 
     def get(self, run_id: str, *, user_id: str = DEFAULT_LOCAL_USER_ID) -> dict[str, Any]:
         rec = self._handle.require(run_id, user_id=user_id)
@@ -56,9 +63,8 @@ class RunQuery:
         *,
         user_id: str = DEFAULT_LOCAL_USER_ID,
     ) -> dict[str, Any]:
-        self._handle.require(run_id, user_id=user_id)
         result = self._handle._repository.generation_result_for_message(
-            run_id, client_message_id
+            run_id, client_message_id, user_id=user_id
         )
         if result is None:
             raise RunNotFound(f"{run_id}/{client_message_id}")

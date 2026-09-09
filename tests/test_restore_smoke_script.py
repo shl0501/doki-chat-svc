@@ -4,15 +4,17 @@ import os
 import subprocess
 from pathlib import Path
 
-SCRIPT = (
-    Path(__file__).resolve().parents[1] / "scripts" / "chat_restore_smoke.sh"
-).read_text(encoding="utf-8")
+import pytest
+
+SCRIPT = (Path(__file__).resolve().parents[1] / "scripts" / "chat_restore_smoke.sh").read_text(
+    encoding="utf-8"
+)
 
 
 def test_restore_smoke_checks_the_database_is_at_alembic_head() -> None:
     assert "alembic heads" in SCRIPT
     assert "alembic_version" in SCRIPT
-    assert 'RQC_RESTORE_EXPECTED_ALEMBIC_HEAD" != "0009_assessment_projection"' in SCRIPT
+    assert 'RQC_RESTORE_EXPECTED_ALEMBIC_HEAD" != "0013_session_aliases"' in SCRIPT
 
 
 def test_restore_smoke_checks_the_content_release_head() -> None:
@@ -63,8 +65,20 @@ def test_restore_smoke_compares_an_ordered_sha256_snapshot_fingerprint() -> None
     assert "snapshot_fingerprint=" in SCRIPT
 
 
-def test_restore_smoke_rejects_an_open_run_without_a_snapshot(tmp_path: Path) -> None:
-    """Two open runs with only one snapshot must fail even when source equals restore."""
+@pytest.mark.parametrize(
+    ("scenario", "expected_error"),
+    [
+        ("missing_snapshot", "open run without a content snapshot"),
+        ("missing_alias", "no durable session alias"),
+        ("alias_drift", "session-alias fingerprint does not match source"),
+        ("resume_drift", "second session key did not resume the smoke test's run"),
+        ("healthy", None),
+    ],
+)
+def test_restore_smoke_checks_restored_runtime_evidence(
+    tmp_path: Path, scenario: str, expected_error: str | None
+) -> None:
+    """Equal row counts cannot hide a missing snapshot or a changed session binding."""
 
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
@@ -87,33 +101,47 @@ def test_restore_smoke_rejects_an_open_run_without_a_snapshot(tmp_path: Path) ->
         "    sys.stdout.buffer.write(b'aggregate-backup')\n"
         "elif command[:1] == ['psql']:\n"
         "    sql = sys.stdin.read()\n"
+        "    scenario = os.environ['RQC_FAKE_RESTORE_SCENARIO']\n"
+        "    database = command[command.index('-d') + 1]\n"
         "    if 'quest_playthroughs' in sql: raise SystemExit(82)\n"
         "    if \"SELECT 'alembic='\" in sql:\n"
-        "        output = ('alembic=0009_assessment_projection\\nrelease=release-fixture\\n'\n"
+        "        output = ('alembic=0013_session_aliases\\nrelease=release-fixture\\n'\n"
         "                  'runs=2\\nopen_run_snapshots=1\\n')\n"
         "        if 'open_runs_without_snapshot=' in sql:\n"
-        "            output += 'open_runs_without_snapshot=1\\n'\n"
+        "            missing = int(scenario == 'missing_snapshot')\n"
+        "            output += f'open_runs_without_snapshot={missing}\\n'\n"
+        "        if 'session_aliases=' in sql:\n"
+        "            aliases = int(scenario != 'missing_alias')\n"
+        "            output += f'session_aliases={aliases}\\n'\n"
         "        print(output + 'turns=0\\njobs=0\\nsettlements=0')\n"
         "    elif 'LEFT JOIN content.release_characters' in sql:\n"
         "        print('0')\n"
+        "    elif 'FROM runtime.session_run_aliases' in sql:\n"
+        "        drifted = scenario == 'alias_drift' and database == 'rqc_restore'\n"
+        "        run = 'other-run' if drifted else 'run-fixture'\n"
+        '        print(\'["alias-fixture","\' + run + \'","2026-09-09T00:00:00+00:00"]\')\n'
         "    elif 'json_build_array' in sql:\n"
-        "        print('[\"run-fixture\",\"release-fixture\",1,2,3]')\n"
+        '        print(\'["run-fixture","release-fixture",1,2,3]\')\n'
         "elif command[-2:] == ['alembic', 'heads']:\n"
         "    print(os.environ.get('RQC_FAKE_ALEMBIC_HEAD', "
-        "'0009_assessment_projection') + ' (head)')\n"
+        "'0013_session_aliases') + ' (head)')\n"
         "raise SystemExit(0)\n",
         encoding="utf-8",
     )
     curl = fake_bin / "curl"
     curl.write_text(
         "#!/usr/bin/env python3\n"
-        "import sys\n"
+        "import os, sys\n"
         "url = next((arg for arg in reversed(sys.argv[1:]) if arg.startswith('http')), '')\n"
         "if url.endswith('/v1/characters'):\n"
-        " print('{\"items\":[{\"characterUid\":'\n"
-        "       '\"11111111-1111-4111-8111-111111111111\"}],\"nextCursor\":null}')\n"
+        ' print(\'{"items":[{"characterUid":\'\n'
+        '       \'"11111111-1111-4111-8111-111111111111"}],"nextCursor":null}\')\n'
         "elif '/v1/characters/' in url:\n"
-        " print('{\"chapters\":[{\"chapterUid\":\"22222222-2222-4222-8222-222222222222\"}]}')\n"
+        ' print(\'{"chapters":[{"chapterUid":"22222222-2222-4222-8222-222222222222"}]}\')\n'
+        "elif url.endswith('/session'):\n"
+        " run = 'other-run' if os.environ['RQC_FAKE_RESTORE_SCENARIO'] == 'resume_drift' and "
+        "'Idempotency-Key: restore-smoke-session-2' in sys.argv else 'run-fixture'\n"
+        " print('{\"runId\":\"' + run + '\"}')\n"
         "else: print('{}')\n",
         encoding="utf-8",
     )
@@ -125,6 +153,7 @@ def test_restore_smoke_rejects_an_open_run_without_a_snapshot(tmp_path: Path) ->
     env = os.environ.copy()
     env["PATH"] = f"{fake_bin}:{env['PATH']}"
     env["RQC_FAKE_DOCKER_LOG"] = str(docker_log)
+    env["RQC_FAKE_RESTORE_SCENARIO"] = scenario
 
     result = subprocess.run(
         ["bash", str(Path(__file__).resolve().parents[1] / "scripts/chat_restore_smoke.sh")],
@@ -135,8 +164,15 @@ def test_restore_smoke_rejects_an_open_run_without_a_snapshot(tmp_path: Path) ->
         check=False,
     )
 
-    assert result.returncode != 0
-    assert "open run without a content snapshot" in result.stderr
+    if expected_error is None:
+        assert result.returncode == 0, result.stderr
+        assert "chat DB restore smoke passed" in result.stdout
+        assert "session_aliases=1" in result.stdout
+        assert "source_alias_fingerprint=" in result.stdout
+        assert "restore_alias_fingerprint=" in result.stdout
+    else:
+        assert result.returncode != 0
+        assert expected_error in result.stderr
     launch = next(
         line for line in docker_log.read_text(encoding="utf-8").splitlines() if " up -d " in line
     )
@@ -144,7 +180,9 @@ def test_restore_smoke_rejects_an_open_run_without_a_snapshot(tmp_path: Path) ->
     assert "--env-file compose.inline.env" in launch
     assert "chat-generation-worker" not in launch
 
-    wrong_head_env = env | {"RQC_FAKE_ALEMBIC_HEAD": "0003_ordered_terminal_delivery"}
+    if scenario != "healthy":
+        return
+    wrong_head_env = env | {"RQC_FAKE_ALEMBIC_HEAD": "0012_assessment_recovery"}
     wrong_head = subprocess.run(
         ["bash", str(Path(__file__).resolve().parents[1] / "scripts/chat_restore_smoke.sh")],
         cwd=Path(__file__).resolve().parents[1],

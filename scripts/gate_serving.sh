@@ -5,4 +5,5 @@ cd "$(dirname "$0")/.."
 uv run ruff check .
 # Canary coverage is deterministic and in-process. Never invoke either live script here.
 uv run pytest tests/test_chat_canaries.py -q
-uv run pytest -q --ignore=tests/test_chat_canaries.py
+# PostgreSQL contracts execute once in the isolated database gate.
+uv run pytest -q -m 'not pg' --ignore=tests/test_chat_canaries.py --durations=20

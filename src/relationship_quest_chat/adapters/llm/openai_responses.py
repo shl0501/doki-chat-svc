@@ -8,6 +8,11 @@ from typing import Any
 import openai
 from openai import OpenAI
 
+from relationship_quest_chat.adapters.llm.provider_budget import budgeted_call
+from relationship_quest_chat.adapters.llm.provider_errors import (
+    disable_openai_retries,
+    error_metadata,
+)
 from relationship_quest_chat.domain.model_config import WriterModelConfig
 from relationship_quest_chat.ports.author import (
     AuthorClientError,
@@ -42,14 +47,19 @@ class OpenAIResponsesAuthorClient:
         self._client = client or OpenAI(
             api_key=api_key,
             timeout=config.timeout_seconds,
-            max_retries=config.max_retries,
+            max_retries=0,
         )
+
+        self._client = disable_openai_retries(self._client)
 
     @property
     def config(self) -> WriterModelConfig:
         return self._config
 
-    def complete_structured(self, request: StructuredAuthorRequest) -> StructuredAuthorCompletion:
+    @budgeted_call
+    def complete_structured(
+        self, request: StructuredAuthorRequest, *, _provider_permit=None
+    ) -> StructuredAuthorCompletion:
         if request.model_config_version != self._config.config_version:
             raise ValueError("request and adapter model config versions differ")
         kwargs: dict[str, Any] = {
@@ -70,17 +80,19 @@ class OpenAIResponsesAuthorClient:
         if self._config.temperature is not None:
             kwargs["temperature"] = self._config.temperature
         try:
+            _provider_permit.start(provider=self._config.provider, endpoint=self._config.endpoint)
             response = self._client.responses.create(**kwargs)
         except openai.OpenAIError as error:
             error_type = type(error).__name__
-            if _is_permanent(error):
+            if error_metadata(error)["retryable"] is False:
                 raise OpenAIResponsesPermanentAuthorError(
-                    f"OpenAI Responses request was rejected: {error_type}"
+                    f"OpenAI Responses request was rejected: {error_type}", **error_metadata(error)
                 ) from error
             raise OpenAIResponsesAuthorError(
-                f"OpenAI Responses request failed: {error_type}"
+                f"OpenAI Responses request failed: {error_type}", **error_metadata(error)
             ) from error
 
+        _provider_permit.record_usage(getattr(response, "usage", None))
         refusal = _refusal_text(response)
         if refusal is not None:
             raise OpenAIResponsesPermanentAuthorError("OpenAI Responses refused the request")

@@ -54,7 +54,6 @@ def test_both_pipeline_holders_use_the_bounded_cache() -> None:
         pipeline_factory=object(),  # type: ignore[arg-type]
         content_repository=object(),  # type: ignore[arg-type]
         runtime=object(),  # type: ignore[arg-type]
-        runs={},
         final_barrier_timeout_seconds=1.0,
         include_debug=False,
     )

@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import AsyncIterator, Callable
+from contextlib import aclosing
 from dataclasses import dataclass
 from typing import TypeVar
 from uuid import UUID
@@ -465,12 +466,13 @@ class ChapterModelPipeline:
             metadata=_request_metadata(compiled),
         )
         completion: TextAuthorCompletion | None = None
-        async for event in self._dialogue_client.stream_text(request):
-            if isinstance(event, TextAuthorDelta):
-                yield DialogueDraft(event.text)
-                continue
-            if isinstance(event, TextAuthorCompleted):
-                completion = event.completion
+        async with aclosing(self._dialogue_client.stream_text(request)) as stream:
+            async for event in stream:
+                if isinstance(event, TextAuthorDelta):
+                    yield DialogueDraft(event.text)
+                    continue
+                if isinstance(event, TextAuthorCompleted):
+                    completion = event.completion
         if completion is None:
             raise ValueError("async dialogue provider ended without completion")
         dialogue = self._dialogue_validator.validate_text(
@@ -644,12 +646,13 @@ class ChapterModelPipeline:
             metadata=_request_metadata(compiled),
         )
         completion: TextAuthorCompletion | None = None
-        async for event in self._dialogue_client.stream_text(request):
-            if isinstance(event, TextAuthorDelta):
-                yield DialogueDraft(event.text)
-                continue
-            if isinstance(event, TextAuthorCompleted):
-                completion = event.completion
+        async with aclosing(self._dialogue_client.stream_text(request)) as stream:
+            async for event in stream:
+                if isinstance(event, TextAuthorDelta):
+                    yield DialogueDraft(event.text)
+                    continue
+                if isinstance(event, TextAuthorCompleted):
+                    completion = event.completion
         if completion is None:
             raise ValueError("async dialogue provider ended without completion")
         dialogue = OpeningDialogueValidator(self._dialogue_validator).validate_text(

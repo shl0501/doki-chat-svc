@@ -7,8 +7,10 @@ import json
 import logging
 import time
 from collections.abc import AsyncIterator, Mapping
+from contextlib import aclosing
 
 from fastapi import Request
+from starlette.responses import StreamingResponse
 
 from relationship_quest_chat.adapters.http.draft_stream import (
     DraftStreamGap,
@@ -74,15 +76,39 @@ def generation_event_frame(event: TurnOutputEvent) -> str:
 async def inline_generation_stream(
     *, request: Request, session: InlineGenerationSession
 ) -> AsyncIterator[str]:
-    async for item in session.events():
-        if await request.is_disconnected():
-            return
-        if item.comment is not None:
-            yield f": {item.comment}\n\n"
-        elif item.durable is not None:
-            yield generation_event_frame(item.durable)
-        elif item.event is not None:
-            yield encode_sse(item.event, item.payload or {})
+    async with aclosing(session.events()) as events:
+        try:
+            async for item in events:
+                if await request.is_disconnected():
+                    return
+                if item.comment is not None:
+                    yield f": {item.comment}\n\n"
+                elif item.durable is not None:
+                    yield generation_event_frame(item.durable)
+                elif item.event is not None:
+                    yield encode_sse(item.event, item.payload or {})
+
+        finally:
+            await session.aclose()
+
+
+class InlineStreamingResponse(StreamingResponse):
+    """Own cleanup even when ASGI 2.4 send fails outside the body iterator."""
+
+    def __init__(self, session: InlineGenerationSession, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._session = session
+
+    async def __call__(self, scope, receive, send):
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            try:
+                await self._session.aclose()
+            finally:
+                closer = getattr(self.body_iterator, "aclose", None)
+                if callable(closer):
+                    await closer()
 
 
 def draft_event_frame(event: DraftEvent) -> str:

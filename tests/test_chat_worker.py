@@ -167,10 +167,12 @@ def _store(
     pipeline: TurnKeyedPipeline,
     *,
     final_barrier_timeout_seconds: float = 5.0,
+    content_repository=None,
 ) -> RunStore:
     return RunStore(
         pipeline_factory=ScriptedPipelineFactory(pipeline),
         repository=repository,
+        content_repository=content_repository,
         final_barrier_timeout_seconds=final_barrier_timeout_seconds,
     )
 
@@ -651,7 +653,7 @@ class _RacingRepository:
             run_id, result=result, claim_version=claim_version,
         )
 
-    def fail_assessment_job(self, run_id, turn_no, *, retry_delay_seconds, claim_version):
+    def fail_assessment_job(self, run_id, turn_no, *, retry_delay_seconds, claim_version, **kwargs):
         self.failed_jobs.append((run_id, turn_no, retry_delay_seconds, claim_version))
         self.failed_claim_versions.append(claim_version)
         if self._fail_error is not None:
@@ -661,6 +663,7 @@ class _RacingRepository:
             turn_no,
             retry_delay_seconds=retry_delay_seconds,
             claim_version=claim_version,
+            **kwargs,
         )
 
 
@@ -792,7 +795,7 @@ def test_failed_assessment_backoff_then_failed(caplog: pytest.LogCaptureFixture)
     terminal = [payload for payload in operational if payload["event"] == "assessment.failed"][-1]
     assert terminal["role"] == "assessment"
     assert terminal["runId"] == run_id
-    assert terminal["failureKind"] == "unknown"
+    assert terminal["failureKind"] == "response_validation"
     assert [payload["event"] for payload in operational].count("provider.failed") == 3
     assert "invalid after repair" not in json.dumps(operational)
 
@@ -880,7 +883,10 @@ def test_stale_claim_during_failure_stops_without_retrying_mutation() -> None:
 
     assert _worker(repository, pipeline).run_once() == 1
 
-    assert repository.failed_jobs == [(run_id, 1, 2.0, 1)]
+    failed, = repository.failed_jobs
+    assert failed[:2] == (run_id, 1)
+    assert 1.6 <= failed[2] <= 2.0
+    assert failed[3] == 1
     assert repository.failed_claim_versions == [1]
 
 
@@ -1185,7 +1191,12 @@ def test_pg_enqueue_run_completes_through_worker(pg_clean) -> None:
 
     repository = postgres_contract_repository(pg_clean)
     pipeline = TurnKeyedPipeline()
-    store = _store(repository, pipeline, final_barrier_timeout_seconds=20.0)
+    store = _store(
+        repository,
+        pipeline,
+        final_barrier_timeout_seconds=20.0,
+        content_repository=repository.content_repository,
+    )
     run_id = _open_run(store)
     _send_turns(store, run_id, 4)
     assert store.get(run_id)["debug"]["assessedThroughTurn"] == 0
@@ -1227,7 +1238,7 @@ def test_pg_two_workers_on_adjacent_turns_never_strand_a_submission(
 
     repository = postgres_contract_repository(pg_clean)
     pipeline = TurnKeyedPipeline()
-    store = _store(repository, pipeline)
+    store = _store(repository, pipeline, content_repository=repository.content_repository)
     run_id = _open_run(store)
     _send_turns(store, run_id, 2)
     assert repository.pending_assessment_stats()[:2] == (2, 0)
@@ -1353,6 +1364,7 @@ class _SingleJobRepository:
         *,
         retry_delay_seconds: float | None,
         claim_version: int,
+        **kwargs,
     ) -> None:
         self.failed_claim_versions.append(claim_version)
 

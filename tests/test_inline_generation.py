@@ -396,6 +396,9 @@ def test_retryable_failed_attempt_checks_backlog_before_capacity() -> None:
         def pending_assessment_count(self, *_args):
             return MAX_PENDING_ASSESSMENTS
 
+        def assessment_admission_replaces_legacy(self, _run_id):
+            return False
+
     class ForbiddenCapacity:
         async def acquire(self):
             raise AssertionError("backlog acquired capacity")

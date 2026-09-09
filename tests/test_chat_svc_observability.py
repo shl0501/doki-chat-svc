@@ -462,6 +462,9 @@ def test_inline_replay_retry_and_backlog_rejection_are_text_free(
         def pending_assessment_count(self, *_args):
             return MAX_PENDING_ASSESSMENTS
 
+        def assessment_admission_replaces_legacy(self, *_args):
+            return False
+
     class Capacity:
         async def acquire(self):
             raise AssertionError("must not acquire")
@@ -514,23 +517,34 @@ def test_inline_success_emits_provider_commit_and_mode_lifecycle(
             yield generated
 
     class Repo:
+        terminal = None
+
         def commit_generation_text(self, *_args, **_kwargs):
-            terminal = TurnOutputEvent(2, "job", "run", 1, "output_ready", {"attempt": 1})
-            return SimpleNamespace(sentence_events=(), output_ready=terminal)
+            self.terminal = TurnOutputEvent(2, "job", "run", 1, "output_ready", {"attempt": 1})
+            return SimpleNamespace(
+                sentence_events=(),
+                output_ready=self.terminal,
+                job=SimpleNamespace(committed_segments=generated.segments),
+            )
+
+        def generation_terminal_event(self, job_id, *, claim_attempt):
+            assert (job_id, claim_attempt) == ("job", 1)
+            return self.terminal
 
     class Runtime:
         def commit_dialogue(self, *_args, **_kwargs):
             return object()
 
     async def scenario() -> None:
-        service = object.__new__(InlineGenerationService)
-        service._repository = Repo()
-        service._text = Text()
-        service._capacity = object()
-        service._calls = _Calls()
-        service._lease_seconds = 10
-        service._provider_timeout = 5
-        service._heartbeat = 1
+        service = InlineGenerationService(
+            Repo(),
+            text=Text(),
+            capacity=object(),
+            calls=_Calls(),
+            lease_seconds=10,
+            provider_timeout_seconds=5,
+            heartbeat_seconds=1,
+        )
         service._runtime = Runtime()
         service._safety = SimpleNamespace(
             evaluate_output=lambda _text: SimpleNamespace(action="ALLOW")
@@ -541,6 +555,7 @@ def test_inline_success_emits_provider_commit_and_mode_lifecycle(
     with caplog.at_level(logging.INFO):
         asyncio.run(asyncio.wait_for(scenario(), timeout=5))
     payloads = _payloads(caplog)
+    assert not any(item["event"] == "generation.cleanup_incomplete" for item in payloads)
     assert any(x["event"] == "provider.completed" and x["ttftMs"] == 3 for x in payloads)
     assert any(x["event"] == "generation.commit" for x in payloads)
     assert any(

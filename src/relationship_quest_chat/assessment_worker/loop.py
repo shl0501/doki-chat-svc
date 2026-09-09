@@ -35,6 +35,10 @@ from relationship_quest_chat.application.chapter_runtime import (
 from relationship_quest_chat.application.errors import ContentReleaseInvalid
 from relationship_quest_chat.application.pipeline import PipelineFactory
 from relationship_quest_chat.application.pipeline_cache import LruCache
+from relationship_quest_chat.assessment_worker.failure_policy import (
+    AssessmentRetryBudgetExpired,
+    AssessmentRetryPolicy,
+)
 from relationship_quest_chat.assessment_worker.projector import project_assessment_results
 from relationship_quest_chat.assessment_worker.scheduler import AssessmentScheduler
 from relationship_quest_chat.domain.chapter.models import ChapterStatus, MeetingContext
@@ -84,13 +88,17 @@ class WorkerConfig:
     lease_seconds: float = 120.0
     max_attempts: int = 3
     backoff_base_seconds: float = 2.0  # retry n → base * 2**(n-1)
+    backoff_max_seconds: float = 60.0
+    retry_budget_seconds: float = 300.0
 
     def __post_init__(self) -> None:
         for name in ("batch_size", "max_in_flight", "max_attempts"):
             value = getattr(self, name)
             if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
                 raise ValueError(f"{name} must be a positive integer")
-        for name in ("poll_interval_seconds", "lease_seconds"):
+        for name in (
+            "poll_interval_seconds", "lease_seconds", "backoff_max_seconds", "retry_budget_seconds",
+        ):
             value = getattr(self, name)
             if isinstance(value, bool) or not math.isfinite(value) or value <= 0:
                 raise ValueError(f"{name} must be positive and finite")
@@ -108,6 +116,8 @@ class WorkerConfig:
             lease_seconds=settings.worker_lease_seconds,
             max_attempts=settings.worker_max_attempts,
             backoff_base_seconds=settings.worker_backoff_base_seconds,
+            backoff_max_seconds=settings.assessment_backoff_max_seconds,
+            retry_budget_seconds=settings.assessment_retry_budget_seconds,
         )
 
 
@@ -152,6 +162,7 @@ class AssessmentWorker:
             backlog=self._log_backlog,
             stats_interval=STATS_LOG_INTERVAL_SECONDS,
             project=self._project_batch,
+            reconcile=self._reconcile_inline_attempts,
         )
 
     def run_once(self) -> int:
@@ -211,6 +222,9 @@ class AssessmentWorker:
 
     def _process(self, job: AssessmentJob) -> None:
         started = time.monotonic()
+        if job.retry_elapsed_seconds >= self._config.retry_budget_seconds:
+            self._fail(job, retry_delay_seconds=None, failure_kind="retry_budget")
+            return
         fields = (
             {}
             if job.queue_age_seconds is None
@@ -238,11 +252,17 @@ class AssessmentWorker:
             return
         except (ContentReleaseInvalid, ChapterRepositoryError):
             LOGGER.error("assessment job has corrupt pinned content: %s", job.run_id)
-            self._fail(job, retry_delay_seconds=None)
+            self._fail(job, retry_delay_seconds=None, failure_kind="content_pin")
             return
 
         load_ms = min(86_400_000, max(0, round((time.monotonic() - started) * 1000)))
         if self._claim_lost(job):
+            return
+        if (
+            job.retry_elapsed_seconds + time.monotonic() - started
+            >= self._config.retry_budget_seconds
+        ):
+            self._fail(job, retry_delay_seconds=None, failure_kind="retry_budget")
             return
         if persisted.snapshot.status is ChapterStatus.ABANDONED:
             # Abandoned runs already ended with a terminal failure in the old
@@ -250,21 +270,29 @@ class AssessmentWorker:
             self._fail(job, retry_delay_seconds=None, failure_kind="permanent")
             return
         try:
-            result = self._assess(persisted, job.turn_no)
+            result = self._assess(
+                persisted, job.turn_no, job=job,
+                deadline=started + self._config.retry_budget_seconds - job.retry_elapsed_seconds,
+            )
         except ContentReleaseInvalid:
             LOGGER.error("assessment job has corrupt pinned content: %s", job.run_id)
-            self._fail(job, retry_delay_seconds=None)
+            self._fail(job, retry_delay_seconds=None, failure_kind="content_pin")
+            return
+        except StaleAssessmentClaim:
+            return
+        except AssessmentRetryBudgetExpired:
+            self._fail(job, retry_delay_seconds=None, failure_kind="retry_budget")
             return
         except (SplitOutputInvalidAfterRepair, AuthorClientError) as exc:
-            # 기대되는 두 실패다 — repair 후에도 무효인 출력, 그리고 전송 실패(429·timeout
-            # 등). 둘 다 다시 부르면 통과할 수 있으므로 backoff 재시도 대상이다.
-            self._backoff_or_fail(job, exc)
+            # Typed permanent errors stop immediately; validation and transient
+            # provider failures use the same bounded retry epoch.
+            self._backoff_or_fail(job, exc, processing_seconds=time.monotonic() - started)
             return
         except Exception as exc:  # noqa: BLE001 - 잡 하나의 사고가 루프를 멈추지 않는다
             # 예기치 못한 실패는 같은 정책으로 다루되 traceback을 남긴다 — 알려진 클래스가
             # 아니라는 사실 자체가 조사 대상이다.
             LOGGER.exception("unexpected failure assessing %s turn %d", job.run_id, job.turn_no)
-            self._backoff_or_fail(job, exc)
+            self._backoff_or_fail(job, exc, processing_seconds=time.monotonic() - started)
             return
 
         if self._claim_lost(job):
@@ -284,7 +312,10 @@ class AssessmentWorker:
             # 같은 (run, turn, assessor_version)에 다른 payload가 이미 있다. 멱등 키가
             # 충돌한 것이므로 다시 불러도 통과할 수 없다.
             LOGGER.error("conflicting assessment for %s turn %d: %s", job.run_id, job.turn_no, exc)
-            self._fail(job, retry_delay_seconds=None)
+            self._fail(job, retry_delay_seconds=None, failure_kind="persistence")
+            return
+        except ContentReleaseInvalid:
+            self._fail(job, retry_delay_seconds=None, failure_kind="content_pin")
             return
         except ChapterRuntimeViolation as exc:
             # 런타임이 이 제출을 거부했다(완료된 챕터, 없는 턴 등). 상태에서 오는 거부라
@@ -301,11 +332,11 @@ class AssessmentWorker:
             LOGGER.error("run disappeared while assessing %s turn %d", job.run_id, job.turn_no)
             self._fail(job, retry_delay_seconds=None)
             return
-        except Exception as exc:  # noqa: BLE001
-            # Only a result that never committed may return to inference. A lost
-            # successful commit response leaves DONE fenced against this failure.
+        except Exception:  # noqa: BLE001
+            # Exhausted persistence is explicit recovery work. Never automatically
+            # replay a provider to repair storage; a committed DONE remains fenced.
             LOGGER.exception("unexpected failure recording %s turn %d", job.run_id, job.turn_no)
-            self._backoff_or_fail(job, exc)
+            self._fail(job, retry_delay_seconds=None, failure_kind="persistence")
             return
 
         LOGGER.info(
@@ -348,6 +379,25 @@ class AssessmentWorker:
                     job.run_id, job.turn_no,
                 )
 
+    def _reconcile_inline_attempts(self) -> int:
+        """Reclaim expired accepted inline work without running generation."""
+        try:
+            recovered = self._repository.recover_expired_inline_generation_leases(
+                batch=self._config.batch_size,
+            )
+        except Exception:
+            LOGGER.exception("inline generation lease reconciliation failed; retained for retry")
+            return 0
+        if recovered:
+            emit_operational_event(
+                LOGGER,
+                "generation.lease_recovered",
+                role="generation",
+                executionMode="inline",
+                count=recovered,
+            )
+        return recovered
+
     def _project_batch(self) -> int:
         """A bounded durable sweep, called only by the separate projection executor."""
         try:
@@ -377,6 +427,7 @@ class AssessmentWorker:
                 LOGGER.exception("assessment projection failed for %s; retained for retry", run_id)
                 emit_operational_event(
                     LOGGER, "assessment.projection_retry", role="assessment", runId=run_id,
+                    failureKind="projection",
                 )
                 continue
             if outcome is not None:
@@ -393,7 +444,8 @@ class AssessmentWorker:
         return processed
 
     def _assess(
-        self, persisted: PersistedRun, turn_no: int
+        self, persisted: PersistedRun, turn_no: int, *, job: AssessmentJob | None = None,
+        deadline: float | None = None,
     ) -> StoredAssessmentResult:
         try:
             validate_run_content_bundle(
@@ -424,10 +476,20 @@ class AssessmentWorker:
         except (KeyError, TypeError, ValueError) as exc:
             raise ContentReleaseInvalid("pinned run content is invalid") from exc
         fingerprint = assessment_input_fingerprint(persisted, turn_no, prompt_input)
+        if job is not None:
+            try:
+                self._repository.pin_claimed_assessment_input(
+                    job.run_id, turn_no, claim_version=job.claim_version,
+                    input_fingerprint=fingerprint,
+                )
+            except ConflictingAssessment as exc:
+                raise ContentReleaseInvalid("assessment input fingerprint changed") from exc
         contract = persisted.content.chapter.prompt_bundle.assessment
         if contract is None or persisted.assessor_version is None:
             raise ContentReleaseInvalid("run has no assessment contract")
         persona = persisted.content.character.persona
+        if deadline is not None and time.monotonic() >= deadline:
+            raise AssessmentRetryBudgetExpired("assessment retry epoch expired")
         provider_started = time.monotonic()
         with self._heartbeat_state_lock:
             self._provider_in_flight += 1
@@ -461,38 +523,21 @@ class AssessmentWorker:
 
     # -- 실패 처리 ---------------------------------------------------------
 
-    def _backoff_or_fail(self, job: AssessmentJob, exc: BaseException) -> None:
-        attempts = job.attempts + 1
-        if attempts >= self._config.max_attempts:
-            LOGGER.error(
-                "assessment for %s turn %d failed on attempt %d/%d — marking FAILED "
-                "(the run will halt at its settlement barrier): %s",
-                job.run_id,
-                job.turn_no,
-                attempts,
-                self._config.max_attempts,
-                exc,
-            )
-            self._fail(
-                job,
-                retry_delay_seconds=None,
-                failure_kind=provider_failure_kind(exc),
-            )
-            return
-        delay = self._config.backoff_base_seconds * (2 ** (attempts - 1))
-        LOGGER.warning(
-            "assessment for %s turn %d failed on attempt %d/%d; retrying in %.1fs: %s",
-            job.run_id,
-            job.turn_no,
-            attempts,
-            self._config.max_attempts,
-            delay,
-            exc,
+    def _backoff_or_fail(
+        self, job: AssessmentJob, exc: BaseException, *, processing_seconds: float = 0,
+    ) -> None:
+        decision = AssessmentRetryPolicy(
+            max_attempts=self._config.max_attempts,
+            base_seconds=self._config.backoff_base_seconds,
+            max_delay_seconds=self._config.backoff_max_seconds,
+            budget_seconds=self._config.retry_budget_seconds,
+        ).decide(
+            exc, attempts=job.attempts + 1,
+            elapsed_seconds=job.retry_elapsed_seconds + processing_seconds,
         )
         self._fail(
-            job,
-            retry_delay_seconds=delay,
-            failure_kind=provider_failure_kind(exc),
+            job, retry_delay_seconds=decision.retry_delay_seconds,
+            failure_kind=decision.failure_kind, failure_retryable=decision.retryable,
         )
 
     def _fail(
@@ -501,6 +546,7 @@ class AssessmentWorker:
         *,
         retry_delay_seconds: float | None,
         failure_kind: str = "unknown",
+        failure_retryable: bool = False,
     ) -> None:
         if self._claim_lost(job):
             return
@@ -510,6 +556,8 @@ class AssessmentWorker:
                 job.turn_no,
                 retry_delay_seconds=retry_delay_seconds,
                 claim_version=job.claim_version,
+                failure_kind=failure_kind,
+                failure_retryable=failure_retryable,
             )
         except StaleAssessmentClaim:
             LOGGER.warning(

@@ -1,0 +1,135 @@
+{
+  "normal-10": {
+    "users": 10,
+    "active_users": 3,
+    "rate": 0.15,
+    "duration": 80,
+    "workers": 1,
+    "generation_slots": 4
+  },
+  "normal-30": {
+    "users": 30,
+    "active_users": 9,
+    "rate": 0.45,
+    "duration": 80,
+    "workers": 1,
+    "generation_slots": 4
+  },
+  "normal-100": {
+    "users": 100,
+    "active_users": 30,
+    "rate": 1.5,
+    "duration": 120,
+    "workers": 1,
+    "generation_slots": 4
+  },
+  "high-100": {
+    "users": 100,
+    "active_users": 100,
+    "rate": 6.666666666666667,
+    "duration": 120,
+    "workers": 3,
+    "generation_slots": 8
+  },
+  "normal-100-30m": {
+    "users": 100,
+    "active_users": 30,
+    "rate": 1.5,
+    "duration": 1800,
+    "workers": 1,
+    "generation_slots": 4
+  },
+  "high-100-30m": {
+    "users": 100,
+    "active_users": 100,
+    "rate": 6.666666666666667,
+    "duration": 1800,
+    "workers": 3,
+    "generation_slots": 8
+  },
+  "normal-100-2h": {
+    "users": 100,
+    "active_users": 30,
+    "rate": 1.5,
+    "duration": 7200,
+    "workers": 1,
+    "generation_slots": 4
+  },
+  "overload-100": {
+    "users": 100,
+    "active_users": 100,
+    "rate": 20,
+    "duration": 30,
+    "workers": 3,
+    "generation_slots": 8,
+    "expected_overload": true,
+    "global_limit": 24,
+    "member_limit": 4
+  },
+  "faults-100": {
+    "users": 100,
+    "active_users": 100,
+    "rate": 1.5,
+    "duration": 120,
+    "workers": 3,
+    "generation_slots": 8,
+    "scenario": "faults"
+  },
+  "reconciliation-backlog": {
+    "users": 1,
+    "active_users": 1,
+    "rate": 0.15,
+    "duration": 120,
+    "workers": 1,
+    "generation_slots": 4,
+    "scenario": "reconciliation-backlog"
+  },
+  "free-chat-long": {
+    "users": 300,
+    "active_users": 1,
+    "rate": 2,
+    "duration": 180,
+    "workers": 1,
+    "generation_slots": 4,
+    "scenario": "free-chat",
+    "turns": 100,
+    "user_input_bytes": 1024
+  },
+  "free-chat-12": {
+    "users": 300,
+    "active_users": 1,
+    "rate": 0.15,
+    "duration": 80,
+    "workers": 1,
+    "generation_slots": 4,
+    "scenario": "free-chat",
+    "turns": 12
+  },
+  "normal-1000-probe": {
+    "users": 1000,
+    "active_users": 300,
+    "rate": 15,
+    "duration": 300,
+    "workers": 7,
+    "worker_slots": 4,
+    "generation_slots": 16,
+    "worker_pool": 6,
+    "worker_overflow": 0,
+    "chat_pool": 6,
+    "chat_overflow": 2,
+    "api_pool": 5,
+    "api_overflow": 10,
+    "db_connection_budget": 80,
+    "admin_connection_reserve": 8,
+    "api_provider_slots": 4,
+    "api_finalization_slots": 4,
+    "api_finalization_http_slots": 4,
+    "turns_per_call": 8,
+    "opening_source": "pinned",
+    "synthetic_provider_concurrency": 64,
+    "lifecycle_overhead_seconds": 900,
+    "chat_provider_tpm": 55000000,
+    "synthetic_provider_tpm": 160000000,
+    "planned_generation_reserved_tokens": 39899
+  }
+}

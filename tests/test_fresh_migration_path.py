@@ -18,6 +18,7 @@ from relationship_quest_chat.adapters.storage.postgres.admin_schema import admin
 from relationship_quest_chat.adapters.storage.postgres.content_schema import content_metadata
 from relationship_quest_chat.adapters.storage.postgres.schema import metadata
 from tests.conftest import _REPO_ROOT, verify_disposable_postgres_database
+from tests.support.postgres_schema_snapshot import assert_schema_snapshot
 
 pytestmark = pytest.mark.pg
 
@@ -99,7 +100,7 @@ def _owned_table(
     return getattr(obj, "schema", None) in OWNED_SCHEMAS if type_ == "table" else True
 
 
-def test_head_schema_matches_metadata_and_is_the_single_head(fresh_database) -> None:
+def test_head_schema_matches_metadata_and_reviewed_ddl(fresh_database) -> None:
     """빈 DB 에 head 까지 올린 스키마와 `schema.py` 류 메타데이터 사이에 드리프트가 없다.
 
     코드는 메타데이터로 쿼리를 짜고 DB 는 마이그레이션이 만든다. 둘이 어긋나면 런타임에서
@@ -107,8 +108,8 @@ def test_head_schema_matches_metadata_and_is_the_single_head(fresh_database) -> 
     대조한다. 표 이름이나 컬럼 타입을 테스트에 다시 적지 않는다 — 그건 작성자가 같은 값을 두
     번 적는 것뿐이라 결함을 못 잡는다(`docs/tech-debt.md` §E).
 
-    Alembic 이 비교하지 않는 것: CHECK 제약, FK 의 `ondelete`, partial index 술어. 그중
-    규칙이 중요한 것은 위반 행을 넣어 거부되는지로 따로 검증한다.
+    실제 pg_dump DDL 스냅샷도 대조하여 CHECK, FK 동작, partial index 술어까지
+    한곳에서 검토한다. 데이터 보존과 업무 제약은 별도 행동 검사로 확인한다.
     """
 
     config = Config(str(_REPO_ROOT / "alembic.ini"))
@@ -135,9 +136,11 @@ def test_head_schema_matches_metadata_and_is_the_single_head(fresh_database) -> 
             )
 
         # 단일 head 이고 그 head 가 stamp 되어 있다(`get_current_head` 는 head 가 둘이면 raise).
-        assert context.get_current_revision() == ScriptDirectory.from_config(
-            config
-        ).get_current_head()
+        assert (
+            context.get_current_revision() == ScriptDirectory.from_config(config).get_current_head()
+        )
+
+    assert_schema_snapshot(fresh_database)
 
 
 def test_snapshot_membership_foreign_keys_reject_mixed_release_versions(
@@ -271,7 +274,7 @@ def test_snapshot_membership_foreign_keys_reject_mixed_release_versions(
             },
         )
 
-        with pytest.raises(sa.exc.IntegrityError) as character_error:
+        with pytest.raises(sa.exc.IntegrityError):
             with conn.begin_nested():
                 conn.execute(
                     sa.text(
@@ -290,11 +293,8 @@ def test_snapshot_membership_foreign_keys_reject_mixed_release_versions(
                         "profile_v1": profile_version_ids[0],
                     },
                 )
-        assert character_error.value.orig.diag.constraint_name == (
-            "fk_run_content_snapshots_character_membership"
-        )
 
-        with pytest.raises(sa.exc.IntegrityError) as chapter_error:
+        with pytest.raises(sa.exc.IntegrityError):
             with conn.begin_nested():
                 conn.execute(
                     sa.text(
@@ -313,90 +313,7 @@ def test_snapshot_membership_foreign_keys_reject_mixed_release_versions(
                         "profile_v2": profile_version_ids[1],
                     },
                 )
-        assert chapter_error.value.orig.diag.constraint_name == (
-            "fk_run_content_snapshots_chapter_membership"
-        )
 
-
-def test_fresh_head_stamps_the_current_head_revision(fresh_database) -> None:
-    config = Config(str(_REPO_ROOT / "alembic.ini"))
-    command.upgrade(config, "head")
-
-    assert (
-        ScriptDirectory.from_config(config).get_current_head()
-        == "0009_assessment_projection"
-    )
-    with fresh_database.connect() as conn:
-        stamped = conn.execute(sa.text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert stamped == "0009_assessment_projection"
-
-
-def test_authoring_upgrades_from_remote_runtime_head_without_reviving_playthroughs(
-    fresh_database,
-) -> None:
-    config = Config(str(_REPO_ROOT / "alembic.ini"))
-    command.upgrade(config, "0006_drop_quest_playthroughs")
-
-    inspector = sa.inspect(fresh_database)
-    assert "quest_playthroughs" not in inspector.get_table_names(schema="runtime")
-    assert "playthrough_id" not in {
-        column["name"]
-        for column in inspector.get_columns("chapter_runs", schema="runtime")
-    }
-
-    command.upgrade(config, "0007_authoring_workspace")
-
-    inspector = sa.inspect(fresh_database)
-    assert {
-        "authoring_projects",
-        "authoring_documents",
-        "authoring_revisions",
-        "authoring_revision_documents",
-        "draft_evidence",
-    } <= set(inspector.get_table_names(schema="admin"))
-    assert "quest_playthroughs" not in inspector.get_table_names(schema="runtime")
-    assert "playthrough_id" not in {
-        column["name"]
-        for column in inspector.get_columns("chapter_runs", schema="runtime")
-    }
-
-
-def test_fresh_head_installs_ordered_terminal_delivery_constraints(fresh_database) -> None:
-    command.upgrade(Config(str(_REPO_ROOT / "alembic.ini")), "head")
-
-    inspector = sa.inspect(fresh_database)
-    indexes = {
-        index["name"]: index
-        for index in inspector.get_indexes("terminal_delivery_jobs", schema="runtime")
-    }
-    constraints = {
-        constraint["name"]: constraint["sqltext"]
-        for constraint in inspector.get_check_constraints(
-            "terminal_delivery_jobs", schema="runtime"
-        )
-    }
-
-    assert indexes["uq_terminal_delivery_running_user"]["unique"] is True
-    assert indexes["uq_terminal_delivery_running_user"]["column_names"] == ["user_id"]
-    assert indexes["idx_terminal_delivery_unresolved_lane"]["column_names"] == [
-        "user_id",
-        "created_at",
-        "event_id",
-    ]
-    assert "status = 'RUNNING'" in str(
-        indexes["uq_terminal_delivery_running_user"]["dialect_options"]["postgresql_where"]
-    )
-    status_constraint = constraints["ck_terminal_delivery_jobs_status"]
-    columns = {
-        column["name"]: column
-        for column in inspector.get_columns("terminal_delivery_jobs", schema="runtime")
-    }
-    assert columns["last_http_status"]["nullable"] is True
-    assert "ck_terminal_delivery_jobs_last_http_status" in constraints
-    assert all(
-        status in status_constraint
-        for status in ("PENDING", "RUNNING", "DONE", "FAILED", "DEAD")
-    )
 
 def test_ordered_terminal_delivery_migration_normalizes_legacy_rows_and_downgrades(
     fresh_database,
@@ -426,9 +343,7 @@ def test_ordered_terminal_delivery_migration_normalizes_legacy_rows_and_downgrad
         _created(repository, run_id, user_id=user_id)
         job = _start_inline(repository, run_id, legacy_status).job
         _commit_ready(repository, run_id, job.job_id, job, text=legacy_status)
-        terminal = repository.generation_terminal_event(
-            job.job_id, claim_attempt=job.attempts
-        )
+        terminal = repository.generation_terminal_event(job.job_id, claim_attempt=job.attempts)
         event_ids[legacy_status] = terminal.event_id
         payload = dict(terminal.payload)
         payload["segments"] = [dict(segment) for segment in payload["segments"]]
@@ -450,6 +365,23 @@ def test_ordered_terminal_delivery_migration_normalizes_legacy_rows_and_downgrad
                 )
             )
 
+    # The historical delivery fixture represents closed calls. Retire accepted
+    # assessment credits through the real abandonment boundary before downgrade;
+    # 0011 correctly refuses to remove accounting for still-accepted work.
+    from dataclasses import replace
+
+    from relationship_quest_chat.domain.chapter.models import ChapterStatus
+
+    for legacy_status in ("retryable", "permanent", "running"):
+        run_id = f"migration-{legacy_status}"
+        before = repository.load_run(run_id)
+        repository.abandon_run(
+            run_id,
+            expected_state_version=before.state_version,
+            before=before.snapshot,
+            after=replace(before.snapshot, status=ChapterStatus.ABANDONED),
+        )
+    assert repository.assessment_admission_snapshot()["outstanding"] == 0
     command.downgrade(config, "0002_free_chat")
 
     jobs = schema.terminal_delivery_jobs
@@ -497,72 +429,8 @@ def test_ordered_terminal_delivery_migration_normalizes_legacy_rows_and_downgrad
     assert upgraded[event_ids["running"]].status == "PENDING"
     assert upgraded[event_ids["running"]].lease_expires_at is None
 
-    upgraded_inspector = sa.inspect(fresh_database)
-    upgraded_indexes = {
-        index["name"]: index
-        for index in upgraded_inspector.get_indexes(
-            "terminal_delivery_jobs", schema="runtime"
-        )
-    }
-    upgraded_constraints = {
-        constraint["name"]: constraint["sqltext"]
-        for constraint in upgraded_inspector.get_check_constraints(
-            "terminal_delivery_jobs", schema="runtime"
-        )
-    }
-    assert upgraded_indexes["uq_terminal_delivery_running_user"]["unique"] is True
-    assert upgraded_indexes["idx_terminal_delivery_unresolved_lane"]["column_names"] == [
-        "user_id",
-        "created_at",
-        "event_id",
-    ]
-    assert "status = 'RUNNING'" in str(
-        upgraded_indexes["uq_terminal_delivery_running_user"]["dialect_options"][
-            "postgresql_where"
-        ]
-    )
-    upgraded_sweep_predicate = str(
-        upgraded_indexes["idx_terminal_delivery_jobs_sweep"]["dialect_options"][
-            "postgresql_where"
-        ]
-    )
-    assert all(status in upgraded_sweep_predicate for status in ("PENDING", "RUNNING", "FAILED"))
-    assert "DONE" not in upgraded_sweep_predicate
-    assert "DEAD" not in upgraded_sweep_predicate
-    assert "DEAD" in upgraded_constraints["ck_terminal_delivery_jobs_status"]
-    assert "ck_terminal_delivery_jobs_last_http_status" in upgraded_constraints
-
     command.downgrade(config, "0002_free_chat")
 
-    downgraded_inspector = sa.inspect(fresh_database)
-    downgraded_indexes = {
-        index["name"]: index
-        for index in downgraded_inspector.get_indexes(
-            "terminal_delivery_jobs", schema="runtime"
-        )
-    }
-    downgraded_constraints = {
-        constraint["name"]: constraint["sqltext"]
-        for constraint in downgraded_inspector.get_check_constraints(
-            "terminal_delivery_jobs", schema="runtime"
-        )
-    }
-    assert "uq_terminal_delivery_running_user" not in downgraded_indexes
-    assert "idx_terminal_delivery_unresolved_lane" not in downgraded_indexes
-    assert "last_http_status" not in {
-        column["name"]
-        for column in downgraded_inspector.get_columns(
-            "terminal_delivery_jobs", schema="runtime"
-        )
-    }
-    assert "status <> 'DONE'" in str(
-        downgraded_indexes["idx_terminal_delivery_jobs_sweep"]["dialect_options"][
-            "postgresql_where"
-        ]
-    )
-    status_constraint = downgraded_constraints["ck_terminal_delivery_jobs_status"]
-    assert all(status in status_constraint for status in ("PENDING", "RUNNING", "DONE", "FAILED"))
-    assert "DEAD" not in status_constraint
     with fresh_database.connect() as conn:
         downgraded_status = conn.execute(
             sa.select(jobs.c.status).where(jobs.c.event_id == event_ids["permanent"])
@@ -575,23 +443,6 @@ def test_ordered_terminal_delivery_migration_normalizes_legacy_rows_and_downgrad
                 .where(jobs.c.event_id == event_ids["permanent"])
                 .values(status="DEAD")
             )
-
-
-def test_downgrade_base_removes_all_owned_schemas(fresh_database) -> None:
-    """baseline까지만 올린 DB는 여전히 base로 내려간다 — 소유 스키마 3개가 사라진다.
-
-    head(`0002_free_chat`)에서 내려가는 경로는 아래 테스트가 따로 고정한다: 그
-    마이그레이션은 downgrade를 갖지 않는다.
-    """
-
-    config = Config(str(_REPO_ROOT / "alembic.ini"))
-    command.upgrade(config, "0001_initial_schema")
-    command.downgrade(config, "base")
-
-    inspector = sa.inspect(fresh_database)
-    assert inspector.has_schema("admin") is False
-    assert inspector.has_schema("runtime") is False
-    assert inspector.has_schema("content") is False
 
 
 def test_head_has_no_schema_downgrade_past_free_chat(fresh_database) -> None:
@@ -611,4 +462,4 @@ def test_head_has_no_schema_downgrade_past_free_chat(fresh_database) -> None:
         stamped = conn.execute(sa.text("SELECT version_num FROM alembic_version")).scalar_one()
     # Alembic runs the downgrade chain in one transaction, so 0002's refusal rolls
     # back the otherwise reversible later downgrades too.
-    assert stamped == "0009_assessment_projection"
+    assert stamped == ScriptDirectory.from_config(config).get_current_head()

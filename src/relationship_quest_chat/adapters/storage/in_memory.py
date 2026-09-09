@@ -25,6 +25,7 @@ from __future__ import annotations
 import math
 import time
 from collections.abc import Callable, Mapping
+from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from threading import RLock
@@ -57,23 +58,32 @@ from relationship_quest_chat.domain.turn_output import (
 from relationship_quest_chat.ports.chapter_run_repository import (
     MAX_PENDING_ASSESSMENTS,
     AssessmentBacklog,
+    AssessmentCapacityExceeded,
     AssessmentJob,
     AssessmentProjectionOutcome,
     AssessmentProjector,
+    AssessmentRecoveryAudit,
+    AssessmentRecoveryOutcome,
+    AssessmentRecoveryRejected,
+    AssessmentRecoveryRequest,
     ChapterRepositoryError,
     ConcurrentRunUpdate,
     ConflictingAssessment,
+    GenerationAdmissionReceipt,
     GenerationInProgress,
     IdempotencyKeyReused,
     NewRun,
     OpeningWindowClosed,
     OpenRunExists,
     PersistedRun,
+    SessionPlanner,
     StaleAssessmentClaim,
     StaleGenerationClaim,
     StoredAssessmentResult,
     TurnSuperseded,
     UnknownRun,
+    require_recoverable_run,
+    validate_generation_target,
     validate_lease_seconds,
     validate_run_content_bundle,
     validate_stored_assessment_result,
@@ -193,6 +203,10 @@ class _Job:
     turn_no: int
     created_seq: int
     created_at: float
+    retry_started_at: float | None = None
+    input_fingerprint: str | None = None
+    last_failure_kind: str | None = None
+    last_failure_retryable: bool | None = None
     status: str = JOB_PENDING
     attempts: int = 0
     claim_version: int = 0
@@ -306,12 +320,20 @@ class InMemoryChapterRunRepository:
         *,
         content_source: ContentDefinitionSource | None = None,
     ) -> None:
+        from relationship_quest_chat.ports.chapter_run_repository import AdmissionPolicy
+
+        self._admission_policy = AdmissionPolicy()
+        self._admission_version = 0
+        self._admission_audit = []
+        self._admission_shadow_rejections = 0
         self._clock = clock
         self._content_source = content_source
         self._lock = RLock()
         self._runs: dict[str, _StoredRun] = {}
+        self._session_run_aliases: dict[str, str] = {}
         self._jobs: dict[tuple[str, int], _Job] = {}
         self._job_seq = 0
+        self._assessment_recoveries: dict[str, AssessmentRecoveryAudit] = {}
         self._assessment_results: dict[tuple[str, int], _RawAssessmentResult] = {}
         self._assessment_projection_jobs: dict[str, _AssessmentProjectionJob] = {}
         self._assessment_projection_seq = 0
@@ -329,6 +351,57 @@ class InMemoryChapterRunRepository:
             self._content_source = source
 
     # -- 생성·조회 ---------------------------------------------------------
+
+    def create_session(
+        self,
+        *,
+        user_id: str,
+        character_uid: UUID,
+        chapter_uid: UUID,
+        run_id: str,
+        planner: SessionPlanner,
+    ) -> PersistedRun:
+        with self._lock:
+            actual_run_id = self._session_run_aliases.get(run_id, run_id)
+            existing = self._runs.get(actual_run_id)
+            if existing is not None:
+                if existing.user_id != user_id:
+                    raise UnknownRun(f"unknown run: {run_id}")
+                if existing.character_uid != character_uid or existing.chapter_uid != chapter_uid:
+                    raise IdempotencyKeyReused(
+                        "Idempotency-Key was used for another chapter session"
+                    )
+                return self._persisted(actual_run_id, existing)
+            plan = planner(self.list_runs(user_id=user_id, character_uid=character_uid))
+            if isinstance(plan, PersistedRun):
+                if plan.user_id != user_id:
+                    raise UnknownRun(f"unknown run: {plan.run_id}")
+                if plan.character_uid != character_uid or plan.chapter_uid != chapter_uid:
+                    raise IdempotencyKeyReused(
+                        "Idempotency-Key was used for another chapter session"
+                    )
+                # The returned finite run may predate this request key. Bind the
+                # response before releasing the owner lock, including after close.
+                self._session_run_aliases[run_id] = plan.run_id
+                return plan
+            previous_runs = {
+                previous.run_id: deepcopy(self._runs[previous.run_id])
+                for previous, _ in plan.completions
+            }
+            try:
+                for previous, completed in plan.completions:
+                    self.record_completion(
+                        previous.run_id,
+                        expected_state_version=previous.state_version,
+                        before=previous.snapshot,
+                        after=completed,
+                    )
+                self.create_run(plan.new_run, initial_snapshot=plan.initial_snapshot)
+                return self._persisted(plan.new_run.run_id, self._runs[plan.new_run.run_id])
+            except BaseException:
+                self._runs.pop(plan.new_run.run_id, None)
+                self._runs.update(previous_runs)
+                raise
 
     def create_run(self, new_run: NewRun, *, initial_snapshot: ChapterSnapshot) -> None:
         with self._lock:
@@ -389,6 +462,12 @@ class InMemoryChapterRunRepository:
                 completed_at=(now if rows.run_fields["status"] not in OPEN_STATUSES else None),
             )
             self._runs[new_run.run_id] = stored_run
+
+    def require_run_owner(self, run_id: str, *, user_id: str) -> None:
+        with self._lock:
+            run = self._runs.get(run_id)
+            if run is None or run.user_id != user_id:
+                raise UnknownRun(f"unknown run: {run_id}")
 
     def load_run(self, run_id: str, *, user_id: str | None = None) -> PersistedRun:
         with self._lock:
@@ -651,9 +730,16 @@ class InMemoryChapterRunRepository:
             )
 
     def generation_result_for_message(
-        self, run_id: str, client_message_id: str
+        self,
+        run_id: str,
+        client_message_id: str,
+        *,
+        user_id: str | None = None,
     ) -> GenerationResultSnapshot | None:
         with self._lock:
+            run = self._runs.get(run_id)
+            if run is None or (user_id is not None and run.user_id != user_id):
+                return None
             existing_id = self._generation_by_client_message.get((run_id, client_message_id))
             if existing_id is None:
                 return None
@@ -662,6 +748,19 @@ class InMemoryChapterRunRepository:
             if terminal is not None and terminal.payload.get("attempt") != job.attempts:
                 terminal = None
             return GenerationResultSnapshot(self._generation_job(job), terminal)
+
+    def confirm_generation_admission(self, receipt: GenerationAdmissionReceipt) -> bool:
+        with self._lock:
+            started = receipt.started
+            if started is None or started.accepted is None:
+                return False
+            return any(
+                event.event_id == started.accepted.event_id
+                and event.job_id == started.job.job_id
+                and event.event_type == "accepted"
+                and event.payload.get("attempt") == started.job.attempts
+                for event in self._generation_events
+            )
 
     def start_generation_attempt(
         self,
@@ -672,7 +771,10 @@ class InMemoryChapterRunRepository:
         execution_mode: GenerationExecutionMode,
         tts_client_id: str | None,
         lease_seconds: float,
+        receipt: GenerationAdmissionReceipt | None = None,
+        target_attempt: int | None = None,
     ) -> GenerationAttemptStart:
+        receipt = receipt or GenerationAdmissionReceipt()
         with self._lock:
             run = self._require_run(run_id)
             key = (run_id, client_message_id)
@@ -681,24 +783,30 @@ class InMemoryChapterRunRepository:
                 job = self._generation_jobs[existing_id]
                 if not generation_user_text_equal(job.user_text, user_text):
                     raise IdempotencyKeyReused("client message id was reused")
+                validate_generation_target(target_attempt, self._generation_job(job))
+                if target_attempt == job.attempts:
+                    return receipt.capture(self._replay_target_locked(job))
                 if job.status is GenerationStatus.READY:
-                    return GenerationAttemptStart(
-                        self._generation_job(job),
-                        GenerationAttemptDisposition.READY_REPLAY,
-                        terminal=self._generation_terminal_events[job.job_id],
+                    return receipt.capture(
+                        GenerationAttemptStart(
+                            self._generation_job(job),
+                            GenerationAttemptDisposition.READY_REPLAY,
+                            terminal=self._generation_terminal_events[job.job_id],
+                        )
                     )
                 if job.status is not GenerationStatus.FAILED:
                     raise GenerationInProgress(f"generation already active for run: {run_id}")
                 if not job.last_error_retryable:
-                    return GenerationAttemptStart(
-                        self._generation_job(job),
-                        GenerationAttemptDisposition.FAILED_REPLAY,
-                        terminal=self._generation_terminal_events[job.job_id],
+                    return receipt.capture(
+                        GenerationAttemptStart(
+                            self._generation_job(job),
+                            GenerationAttemptDisposition.FAILED_REPLAY,
+                            terminal=self._generation_terminal_events[job.job_id],
+                        )
                     )
                 if run.status != ChapterStatus.ACTIVE.value:
                     raise TurnSuperseded("generation run is no longer active")
-                if self.pending_assessment_count(run_id) >= MAX_PENDING_ASSESSMENTS:
-                    raise AssessmentBacklog("assessment backlog is full")
+                self._require_assessment_admission_locked(run_id)
                 if job.turn_no != int(run.run_fields["current_turn_no"]) + 1:
                     raise TurnSuperseded("generation turn was superseded")
                 job.attempts += 1
@@ -725,11 +833,14 @@ class InMemoryChapterRunRepository:
                         "executionMode": execution_mode.value,
                     },
                 )
-                return GenerationAttemptStart(
-                    self._generation_job(job),
-                    GenerationAttemptDisposition.STARTED,
-                    accepted=accepted,
+                return receipt.capture(
+                    GenerationAttemptStart(
+                        self._generation_job(job),
+                        GenerationAttemptDisposition.STARTED,
+                        accepted=accepted,
+                    )
                 )
+            validate_generation_target(target_attempt, None)
             if run.status != ChapterStatus.ACTIVE.value:
                 raise TurnSuperseded("generation run is no longer active")
             if any(
@@ -737,8 +848,7 @@ class InMemoryChapterRunRepository:
                 for job in self._generation_jobs.values()
             ):
                 raise GenerationInProgress(f"generation already active for run: {run_id}")
-            if self.pending_assessment_count(run_id) >= MAX_PENDING_ASSESSMENTS:
-                raise AssessmentBacklog("assessment backlog is full")
+            self._require_assessment_admission_locked(run_id)
             self._generation_seq += 1
             job = _GenerationJob(
                 job_id=f"gen_{uuid4().hex}",
@@ -772,10 +882,12 @@ class InMemoryChapterRunRepository:
                     "executionMode": execution_mode.value,
                 },
             )
-            return GenerationAttemptStart(
-                self._generation_job(job),
-                GenerationAttemptDisposition.STARTED,
-                accepted=accepted,
+            return receipt.capture(
+                GenerationAttemptStart(
+                    self._generation_job(job),
+                    GenerationAttemptDisposition.STARTED,
+                    accepted=accepted,
+                )
             )
 
     def opening_generation_job(self, run_id: str) -> GenerationJob | None:
@@ -806,7 +918,10 @@ class InMemoryChapterRunRepository:
         execution_mode: GenerationExecutionMode,
         tts_client_id: str | None,
         lease_seconds: float,
+        receipt: GenerationAdmissionReceipt | None = None,
+        target_attempt: int | None = None,
     ) -> GenerationAttemptStart:
+        receipt = receipt or GenerationAdmissionReceipt()
         with self._lock:
             run = self._require_run(run_id)
             key = (run_id, client_message_id)
@@ -816,18 +931,29 @@ class InMemoryChapterRunRepository:
                 if existing.turn_no != 0:
                     raise IdempotencyKeyReused("client message id was reused")
             opening = self._opening_job_locked(run_id)
+            validate_generation_target(
+                target_attempt, self._generation_job(opening) if opening is not None else None
+            )
+            if opening is not None and target_attempt == opening.attempts:
+                return receipt.capture(self._replay_target_locked(opening))
             pinned = run.run_fields.get("opening_dialogue")
             if pinned:
                 if opening is not None:
-                    return self._replay_opening_job(
-                        opening, execution_mode, tts_client_id, lease_seconds, retry=False
+                    return receipt.capture(
+                        self._replay_opening_job(
+                            opening, execution_mode, tts_client_id, lease_seconds, retry=False
+                        )
                     )
-                return self._synthesize_pinned_opening(
-                    run_id,
-                    client_message_id,
-                    execution_mode=execution_mode,
-                    tts_client_id=tts_client_id,
-                    opening_text=str(pinned),
+                if str(run.run_fields["status"]) != ChapterStatus.ACTIVE.value:
+                    raise OpeningWindowClosed(f"opening window closed for run: {run_id}")
+                return receipt.capture(
+                    self._synthesize_pinned_opening(
+                        run_id,
+                        client_message_id,
+                        execution_mode=execution_mode,
+                        tts_client_id=tts_client_id,
+                        opening_text=str(pinned),
+                    )
                 )
             status = str(run.run_fields["status"])
             current_turn = int(run.run_fields["current_turn_no"])
@@ -844,24 +970,76 @@ class InMemoryChapterRunRepository:
                         for job in self._generation_jobs.values()
                     )
                 ):
-                    raise GenerationInProgress(
-                        f"generation already active for run: {run_id}"
+                    raise GenerationInProgress(f"generation already active for run: {run_id}")
+                return receipt.capture(
+                    self._replay_opening_job(
+                        opening, execution_mode, tts_client_id, lease_seconds, retry=True
                     )
-                return self._replay_opening_job(
-                    opening, execution_mode, tts_client_id, lease_seconds, retry=True
                 )
             if any(
                 job.run_id == run_id and job.status in _ACTIVE_GENERATION_STATUSES
                 for job in self._generation_jobs.values()
             ):
                 raise GenerationInProgress(f"generation already active for run: {run_id}")
-            return self._insert_opening_job(
-                run_id,
-                client_message_id,
-                execution_mode=execution_mode,
-                tts_client_id=tts_client_id,
-                lease_seconds=lease_seconds,
+            return receipt.capture(
+                self._insert_opening_job(
+                    run_id,
+                    client_message_id,
+                    execution_mode=execution_mode,
+                    tts_client_id=tts_client_id,
+                    lease_seconds=lease_seconds,
+                )
             )
+
+    def _replay_target_locked(self, job: _GenerationJob) -> GenerationAttemptStart:
+        """Return this exact attempt, recovering only its already expired lease."""
+        if (
+            job.status
+            in {
+                GenerationStatus.GENERATING_TEXT,
+                GenerationStatus.TEXT_COMMITTED,
+                GenerationStatus.PREPARING_TURN_OUTPUT,
+            }
+            and job.lease_expires_at is not None
+            and job.lease_expires_at <= self._clock()
+        ):
+            job.status = GenerationStatus.FAILED
+            job.lease_expires_at = None
+            job.last_error_code = (
+                "INLINE_LEASE_EXPIRED"
+                if job.execution_mode is GenerationExecutionMode.INLINE
+                else "GENERATION_LEASE_EXPIRED"
+            )
+            job.last_error_retryable = True
+            self._generation_terminal_events[job.job_id] = self._append_generation_event(
+                job,
+                "failed",
+                {
+                    "errorCode": job.last_error_code,
+                    "retryable": True,
+                    "attempt": job.attempts,
+                },
+            )
+        if job.status not in {GenerationStatus.READY, GenerationStatus.FAILED}:
+            raise GenerationInProgress(f"generation already active for run: {job.run_id}")
+        accepted = next(
+            (
+                event
+                for event in reversed(self._generation_events)
+                if event.job_id == job.job_id
+                and event.event_type == "accepted"
+                and event.payload.get("attempt") == job.attempts
+            ),
+            None,
+        )
+        return GenerationAttemptStart(
+            self._generation_job(job),
+            GenerationAttemptDisposition.READY_REPLAY
+            if job.status is GenerationStatus.READY
+            else GenerationAttemptDisposition.FAILED_REPLAY,
+            accepted=accepted,
+            terminal=self._generation_terminal_events[job.job_id],
+        )
 
     def commit_opening_text(
         self,
@@ -1287,6 +1465,77 @@ class InMemoryChapterRunRepository:
                 return None
             return event
 
+    def configure_assessment_admission(self, policy, *, actor, reason, expected_version):
+        from relationship_quest_chat.ports.chapter_run_repository import validate_audit
+
+        validate_audit(actor, reason)
+        with self._lock:
+            if expected_version != self._admission_version:
+                raise ValueError("admission policy version changed")
+            self._admission_policy = policy
+            self._admission_version += 1
+            self._admission_audit.append((self._admission_version, actor, reason, policy))
+            return self._admission_version
+
+
+    def _assessment_credits_locked(self):
+        credits = {}
+        for (run_id, turn_no), _job in self._jobs.items():
+            run = self._runs[run_id]
+            if (
+                run.assessor_version is not None
+                and run.status != "ABANDONED"
+                and turn_no > run.run_fields["assessed_through_turn"]
+            ):
+                credits[run_id, turn_no] = run.user_id
+        for job in self._generation_jobs.values():
+            run = self._runs[job.run_id]
+            if (
+                run.assessor_version is not None
+                and run.status != "ABANDONED"
+                and job.turn_no > run.run_fields["assessed_through_turn"]
+                and job.status in _ACTIVE_GENERATION_STATUSES
+            ):
+                credits[job.run_id, job.turn_no] = run.user_id
+        return credits
+
+
+    def assessment_admission_snapshot(self):
+        with self._lock:
+            credits = self._assessment_credits_locked()
+            return {
+                "outstanding": len(credits),
+                "mode": self._admission_policy.mode,
+                "version": self._admission_version,
+                "shadowRejected": self._admission_shadow_rejections,
+            }
+
+
+    def assessment_admission_replaces_legacy(self, run_id):
+        with self._lock:
+            return self._admission_policy.replaces_legacy(self._require_run(run_id).user_id)
+
+
+    def _require_assessment_admission_locked(self, run_id):
+        run = self._require_run(run_id)
+        if run.assessor_version is None:
+            return
+        policy = self._admission_policy
+        if (
+            not policy.replaces_legacy(run.user_id)
+            and self.pending_assessment_count(run_id) >= MAX_PENDING_ASSESSMENTS
+        ):
+            raise AssessmentBacklog("assessment backlog is full")
+        credits = self._assessment_credits_locked()
+        rejected = (
+            len(credits) >= policy.global_limit
+            or sum(member == run.user_id for member in credits.values()) >= policy.member_limit
+        )
+        if rejected and policy.mode == "enforce":
+            raise AssessmentCapacityExceeded("assessment capacity is full")
+        if rejected and policy.mode == "shadow":
+            self._admission_shadow_rejections += 1
+
     def pending_assessment_count(self, run_id: str) -> int:
         with self._lock:
             run = self._runs.get(run_id)
@@ -1342,51 +1591,81 @@ class InMemoryChapterRunRepository:
                 job, event_type, {"attempt": claim_attempt, **dict(payload)}
             )
 
-    def recover_expired_generation_leases(self) -> int:
-        return self._recover_expired_generation_leases()
+    def recover_expired_generation_leases(self, *, batch: int = 100) -> int:
+        return self._recover_expired_generation_leases(batch=batch)
 
-    def recover_expired_inline_generation_leases(self, run_id: str) -> int:
-        return self._recover_expired_generation_leases(run_id=run_id)
+    def recover_expired_inline_generation_leases(
+        self,
+        run_id: str | None = None,
+        *,
+        batch: int = 100,
+    ) -> int:
+        return self._recover_expired_generation_leases(
+            run_id=run_id,
+            inline_only=True,
+            batch=batch,
+        )
 
-    def _recover_expired_generation_leases(self, *, run_id: str | None = None) -> int:
+    def _recover_expired_generation_leases(
+        self,
+        *,
+        run_id: str | None = None,
+        inline_only: bool = False,
+        batch: int = 100,
+    ) -> int:
+        if isinstance(batch, bool) or not isinstance(batch, int):
+            raise ValueError("generation recovery batch must be an integer")
+        if batch <= 0:
+            return 0
+        active = {
+            GenerationStatus.GENERATING_TEXT,
+            GenerationStatus.TEXT_COMMITTED,
+            GenerationStatus.PREPARING_TURN_OUTPUT,
+        }
         with self._lock:
             now = self._clock()
-            recovered = 0
-            for job in self._generation_jobs.values():
-                if run_id is not None and (
-                    job.run_id != run_id or job.execution_mode is not GenerationExecutionMode.INLINE
-                ):
-                    continue
-                if (
-                    job.status
-                    in {
-                        GenerationStatus.GENERATING_TEXT,
-                        GenerationStatus.TEXT_COMMITTED,
-                        GenerationStatus.PREPARING_TURN_OUTPUT,
-                    }
+            candidates = sorted(
+                (
+                    job
+                    for job in self._generation_jobs.values()
+                    if (run_id is None or job.run_id == run_id)
+                    and (not inline_only or job.execution_mode is GenerationExecutionMode.INLINE)
+                    and job.status in active
                     and job.lease_expires_at is not None
                     and job.lease_expires_at <= now
+                ),
+                key=lambda job: (job.lease_expires_at, job.job_id),
+            )[:batch]
+            claims = tuple((job.job_id, job.attempts) for job in candidates)
+        recovered = 0
+        for job_id, attempt in claims:
+            # Match the PostgreSQL adapter's one-job transaction boundary. A new
+            # attempt/renewal between candidate scan and lock must remain untouched.
+            with self._lock:
+                job = self._require_generation_job(job_id)
+                if (
+                    job.attempts != attempt
+                    or job.status not in active
+                    or job.lease_expires_at is None
+                    or job.lease_expires_at > self._clock()
                 ):
-                    job.status = GenerationStatus.FAILED
-                    job.lease_expires_at = None
-                    job.last_error_code = (
-                        "INLINE_LEASE_EXPIRED"
-                        if job.execution_mode is GenerationExecutionMode.INLINE
-                        else "GENERATION_LEASE_EXPIRED"
-                    )
-                    job.last_error_retryable = True
-                    event = self._append_generation_event(
-                        job,
-                        "failed",
-                        {
-                            "errorCode": job.last_error_code,
-                            "retryable": True,
-                            "attempt": job.attempts,
-                        },
-                    )
-                    self._generation_terminal_events[job.job_id] = event
-                    recovered += 1
-            return recovered
+                    continue
+                job.status = GenerationStatus.FAILED
+                job.lease_expires_at = None
+                job.last_error_code = (
+                    "INLINE_LEASE_EXPIRED"
+                    if job.execution_mode is GenerationExecutionMode.INLINE
+                    else "GENERATION_LEASE_EXPIRED"
+                )
+                job.last_error_retryable = True
+                event = self._append_generation_event(
+                    job,
+                    "failed",
+                    {"errorCode": job.last_error_code, "retryable": True, "attempt": attempt},
+                )
+                self._generation_terminal_events[job.job_id] = event
+                recovered += 1
+        return recovered
 
     def generation_events_after(
         self, run_id: str, *, after_event_id: int
@@ -1472,6 +1751,7 @@ class InMemoryChapterRunRepository:
                 job
                 for job in self._jobs.values()
                 if job.status == JOB_PENDING
+                and self._runs[job.run_id].status != ChapterStatus.ABANDONED.value
                 and (job.next_retry_at is None or job.next_retry_at <= now)
             ]
             # final barrier가 기다리는 run이 먼저다. 상태는 집는 시점에 다시 읽는다.
@@ -1481,6 +1761,8 @@ class InMemoryChapterRunRepository:
             claimed = ready[:batch]
             for job in claimed:
                 job.status = JOB_RUNNING
+                if job.retry_started_at is None:
+                    job.retry_started_at = now
                 job.claim_version += 1
                 job.lease_expires_at = now + lease_seconds
             return tuple(
@@ -1490,9 +1772,24 @@ class InMemoryChapterRunRepository:
                     attempts=job.attempts,
                     claim_version=job.claim_version,
                     queue_age_seconds=now - job.created_at,
+                    retry_elapsed_seconds=now - job.retry_started_at,
                 )
                 for job in claimed
             )
+
+    def pin_claimed_assessment_input(
+        self, run_id: str, turn_no: int, *, claim_version: int, input_fingerprint: str,
+    ) -> None:
+        if len(input_fingerprint) != 64 or any(
+            c not in "0123456789abcdef" for c in input_fingerprint
+        ):
+            raise ChapterRepositoryError("invalid assessment input fingerprint")
+        with self._lock:
+            job = self._require_job(run_id, turn_no)
+            self._require_active_assessment_claim(job, claim_version)
+            if job.input_fingerprint is not None and job.input_fingerprint != input_fingerprint:
+                raise ConflictingAssessment("assessment input fingerprint changed")
+            job.input_fingerprint = input_fingerprint
 
     def renew_assessment_lease(
         self,
@@ -1752,20 +2049,81 @@ class InMemoryChapterRunRepository:
         *,
         retry_delay_seconds: float | None,
         claim_version: int,
+        failure_kind: str = "unknown",
+        failure_retryable: bool = False,
     ) -> None:
         """`retry_delay_seconds=None`이면 FAILED 확정, 아니면 backoff 뒤 재시도."""
 
         with self._lock:
             job = self._require_job(run_id, turn_no)
             self._require_active_assessment_claim(job, claim_version)
+            job.attempts += 1
+            job.last_failure_kind = failure_kind
+            job.last_failure_retryable = failure_retryable
             job.lease_expires_at = None
             if retry_delay_seconds is None:
                 job.status = JOB_FAILED
                 job.next_retry_at = None
                 return
-            job.attempts += 1
             job.status = JOB_PENDING
             job.next_retry_at = self._clock() + retry_delay_seconds
+
+    def recover_assessment(
+        self, request: AssessmentRecoveryRequest, *, input_fingerprint: str,
+    ) -> AssessmentRecoveryOutcome:
+        with self._lock:
+            existing = self._assessment_recoveries.get(request.recovery_id)
+            if existing is not None:
+                if existing.request != request or existing.input_fingerprint != input_fingerprint:
+                    raise AssessmentRecoveryRejected("recovery id already has a different request")
+                return existing.outcome
+            run = self._require_run(request.run_id)
+            persisted = self._persisted(request.run_id, run)
+            require_recoverable_run(persisted, request)
+            job = self._require_job(request.run_id, request.turn_no)
+            if job.claim_version != request.expected_claim_version or job.status == JOB_RUNNING:
+                raise AssessmentRecoveryRejected("attempt changed or is still running")
+            if job.input_fingerprint is not None and job.input_fingerprint != input_fingerprint:
+                raise AssessmentRecoveryRejected("original input fingerprint differs")
+            raw = self._assessment_results.get((request.run_id, request.turn_no))
+            if raw is not None:
+                validate_stored_assessment_result(persisted, raw.result)
+                if raw.result.input_fingerprint != input_fingerprint:
+                    raise AssessmentRecoveryRejected("saved result input fingerprint differs")
+                action = "PROJECT_SAVED_RESULT"
+                projection = self._assessment_projection_jobs.get(request.run_id)
+                if projection is None:
+                    self._assessment_projection_seq += 1
+                    projection = _AssessmentProjectionJob(
+                        request.run_id, dirty_seq=self._assessment_projection_seq,
+                    )
+                    self._assessment_projection_jobs[request.run_id] = projection
+                projection.requested_version += 1
+                projection.next_retry_at = None
+                job.status = JOB_DONE
+            else:
+                if job.status != JOB_FAILED:
+                    raise AssessmentRecoveryRejected("inference is not failed")
+                action = "REQUEUE_INFERENCE"
+            audit = AssessmentRecoveryAudit(
+                request, action, input_fingerprint, job.attempts, job.last_failure_kind,
+            )
+            if raw is None:
+                job.status = JOB_PENDING
+                job.attempts = 0
+                job.retry_started_at = None
+                job.input_fingerprint = input_fingerprint
+                job.claim_version += 1
+            job.lease_expires_at = None
+            job.next_retry_at = None
+            self._assessment_recoveries[request.recovery_id] = audit
+            return audit.outcome
+
+    def assessment_recovery_history(self, run_id: str,
+                                    turn_no: int) -> tuple[AssessmentRecoveryAudit, ...]:
+        with self._lock:
+            return tuple(audit for audit in self._assessment_recoveries.values()
+                         if audit.request.run_id == run_id and audit.request.turn_no == turn_no)
 
     def recover_expired_leases(self) -> int:
         with self._lock:
@@ -1787,10 +2145,10 @@ class InMemoryChapterRunRepository:
 
         with self._lock:
             now = self._clock()
-            waits = [
-                now - job.created_at for job in self._jobs.values() if job.status == JOB_PENDING
-            ]
-            failed = sum(1 for job in self._jobs.values() if job.status == JOB_FAILED)
+            live = [job for job in self._jobs.values()
+                    if self._runs[job.run_id].status != ChapterStatus.ABANDONED.value]
+            waits = [now - job.created_at for job in live if job.status == JOB_PENDING]
+            failed = sum(1 for job in live if job.status == JOB_FAILED)
             if not waits:
                 return (0, failed, None)
             return (len(waits), failed, max(waits))

@@ -420,6 +420,51 @@ def test_real_admin_grant_is_repeatable_and_covers_existing_and_future_objects(
         content_engine = application_engines[content_role]
         admin_engine = application_engines[admin_role]
 
+        # Exercise the new table using the runtime login, including its real FK.
+        # This ACL-only fixture rolls back without leaving an incomplete run.
+        with runtime_engine.connect() as connection:
+            run_id = f"grant-run-{token}"
+            requested_run_id = f"grant-session-{token}"
+            connection.execute(
+                sa.text(
+                    "INSERT INTO runtime.chapter_runs "
+                    "(id, user_id, character_uid, chapter_uid, content_release_id) "
+                    "VALUES (:run_id, :user_id, :character_uid, :chapter_uid, :release_id)"
+                ),
+                {
+                    "run_id": run_id,
+                    "user_id": f"grant-user-{token}",
+                    "character_uid": uuid.uuid4(),
+                    "chapter_uid": uuid.uuid4(),
+                    "release_id": f"grant-release-{token}",
+                },
+            )
+            connection.execute(
+                sa.text(
+                    "INSERT INTO runtime.session_run_aliases (requested_run_id, run_id) "
+                    "VALUES (:requested_run_id, :run_id)"
+                ),
+                {"requested_run_id": requested_run_id, "run_id": run_id},
+            )
+            assert (
+                connection.execute(
+                    sa.text(
+                        "SELECT run_id FROM runtime.session_run_aliases "
+                        "WHERE requested_run_id = :requested_run_id"
+                    ),
+                    {"requested_run_id": requested_run_id},
+                ).scalar_one()
+                == run_id
+            )
+
+        for engine in (content_engine, admin_engine):
+            _assert_insufficient_privilege(engine, "SELECT * FROM runtime.session_run_aliases")
+            _assert_insufficient_privilege(
+                engine,
+                "INSERT INTO runtime.session_run_aliases (requested_run_id, run_id) "
+                "VALUES ('forbidden-session', 'forbidden-run')",
+            )
+
         with runtime_engine.begin() as connection:
             assert (
                 connection.execute(
@@ -463,7 +508,7 @@ def test_real_admin_grant_is_repeatable_and_covers_existing_and_future_objects(
                 connection.execute(sa.text("SELECT version_num FROM public.alembic_version"))
                 .scalars()
                 .one()
-                == "0009_assessment_projection"
+                == "0013_session_aliases"
             )
             identifier = connection.execute(
                 sa.text(

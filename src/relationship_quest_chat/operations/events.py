@@ -18,6 +18,12 @@ SCHEMA_VERSION = "rqc-ops-event-v1"
 _ALLOWED_FIELDS = frozenset(
     {
         "action",
+        "queueWaitMs",
+        "reservedTokens",
+        "totalTokens",
+        "usageKnown",
+        "rpmEnforced",
+        "tpmEnforced",
         "active",
         "activeLanes",
         "attempt",
@@ -37,6 +43,8 @@ _ALLOWED_FIELDS = frozenset(
         "persistLatencyMs",
         "projectionLagTurns",
         "providerInFlight",
+        "providerStartedAtMonotonicMs",
+        "providerCompletedAtMonotonicMs",
         "turnNo",
         "latencyMs",
         "method",
@@ -83,6 +91,7 @@ _ALLOWED_EVENTS = frozenset(
         "generation.accepted",
         "generation.admission",
         "generation.commit",
+        "generation.cleanup_incomplete",
         "generation.commit_race",
         "generation.completed",
         "generation.disconnect_cancelled",
@@ -99,6 +108,11 @@ _ALLOWED_EVENTS = frozenset(
         "generation.draft.listener_connected",
         "http.request.completed",
         "assessment.backlog_rejected",
+        "provider.admitted",
+        "provider.call_started",
+        "provider.call_finished",
+        "provider.budget_rejected",
+        "db.pool_checkout",
         "provider.completed",
         "provider.failed",
         "safety.decision",
@@ -121,7 +135,9 @@ _ENUM_FIELDS = {
     "direction": frozenset({"input", "output"}),
     "executionMode": frozenset({"inline", "worker"}),
     "failureKind": frozenset(
-        {"client_4xx", "permanent", "provider_5xx", "rate_limited", "timeout", "unknown"}
+        {"client_4xx", "permanent", "provider_5xx", "rate_limited", "timeout", "unknown",
+         "authentication", "invalid_request", "content_pin", "response_validation",
+         "persistence", "projection", "retry_budget", "transport", "server", "rate_limit"}
     ),
     "method": frozenset(
         {
@@ -160,6 +176,9 @@ _ENUM_FIELDS = {
 MAX_EVENT_TURN_COUNT = 1_000
 
 _INTEGER_LIMITS = {
+    "queueWaitMs": 86_400_000,
+    "reservedTokens": 1_000_000_000,
+    "totalTokens": 1_000_000_000,
     "active": 10_000,
     "activeLanes": 10_000,
     "attempt": 1_000_000,
@@ -175,6 +194,8 @@ _INTEGER_LIMITS = {
     "persistLatencyMs": 86_400_000,
     "projectionLagTurns": 1_000_000,
     "providerInFlight": 10_000,
+    "providerStartedAtMonotonicMs": 2**63 - 1,
+    "providerCompletedAtMonotonicMs": 2**63 - 1,
     "turnNo": 1_000_000,
     "pending": 1_000_000,
     "recovered": 1_000_000,
@@ -215,7 +236,7 @@ def _validate_field(name: str, value: object) -> None:
         ):
             raise ValueError(f"invalid operational event value for {name}")
         return
-    if name == "retryable":
+    if name in {"retryable", "usageKnown", "rpmEnforced", "tpmEnforced"}:
         if not isinstance(value, bool):
             raise ValueError("invalid operational event value for retryable")
         return
