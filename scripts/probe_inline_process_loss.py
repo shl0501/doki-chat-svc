@@ -39,7 +39,9 @@ def evaluate(e):
         and final["status"] == "READY"
         and final["attempts"] == 2,
         "one_canonical_dialogue": final["dialogues"] == 1,
-        "assessment_credit_owned": final["credit"] == "ASSESSMENT",
+        "assessment_credit_owned": final["credit"] == "ASSESSMENT"
+        and final["credit_attempt"] == 2
+        and failed["credit_attempt"] == 1,
         "stale_attempt_fenced": e["stale_commit_rejected"],
         "lease_and_process_ownership_released": final["lease_released"] and e["released"],
     }
@@ -117,6 +119,13 @@ def database_action(args):
             row["credit"] = conn.scalar(
                 sa.text(
                     "SELECT state FROM runtime.assessment_admission_credits "
+                    "WHERE run_id=:run AND turn_no=1"
+                ),
+                {"run": args.run_id},
+            )
+            row["credit_attempt"] = conn.scalar(
+                sa.text(
+                    "SELECT generation_attempt FROM runtime.assessment_admission_credits "
                     "WHERE run_id=:run AND turn_no=1"
                 ),
                 {"run": args.run_id},
@@ -379,7 +388,7 @@ async def probe(args):
             if process.poll() is None:
                 process.terminate()
                 try:
-                    await asyncio.to_thread(process.wait, 10)
+                    await asyncio.to_thread(process.wait, 5)
                 except subprocess.TimeoutExpired:
                     process.kill()
                     await asyncio.to_thread(process.wait, 5)
