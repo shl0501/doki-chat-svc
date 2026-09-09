@@ -70,21 +70,28 @@ def _validate_body(body: Mapping[str, object], reference: GenerationReference) -
         "generationJobId": reference.generation_job_id,
         "attempt": reference.attempt,
         "executionMode": reference.execution_mode.value,
-        "status": "ready",
     }
     if any(body.get(name) != value for name, value in expected.items()):
         raise CanonicalResultsConflict("canonical result identity does not match reference")
     terminal = body.get("terminal")
     if not isinstance(terminal, Mapping):
         raise CanonicalResultsConflict("canonical READY result has no terminal")
-    if (
-        terminal.get("eventId") != reference.terminal_event_id
-        or terminal.get("eventType") != "output_ready"
-    ):
+    if terminal.get("eventId") != reference.terminal_event_id:
         raise CanonicalResultsConflict("canonical terminal does not match reference")
     data = terminal.get("data")
     if not isinstance(data, Mapping) or data.get("attempt") != reference.attempt:
         raise CanonicalResultsConflict("canonical terminal attempt does not match reference")
+    ready = body.get("status") == "ready" and terminal.get("eventType") == "output_ready"
+    committed_failure = (
+        body.get("status") == "failed"
+        and terminal.get("eventType") == "failed"
+        and type(data.get("committedTurnNo")) is int
+        and data["committedTurnNo"] == body.get("turnNo")
+        and data["committedTurnNo"] >= 0
+        and isinstance(data.get("segments"), list)
+    )
+    if not ready and not committed_failure:
+        raise CanonicalResultsConflict("canonical result has no committed dialogue")
 
 
 __all__ = [

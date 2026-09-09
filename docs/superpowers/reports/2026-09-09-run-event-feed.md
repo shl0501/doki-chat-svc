@@ -46,3 +46,17 @@ immutability bugs. Fresh migration 0001–0015 was exercised on `rqc_test_feedv2
 Final validation for this increment: 175 tests passed across domain, feed PostgreSQL/HTTP,
 lifecycle PostgreSQL, canonical batch HTTP, opening and exact-attempt suites. One pre-existing
 Starlette/httpx deprecation warning remains. Targeted Ruff and `git diff --check` passed.
+
+## Increment: failed output with already committed dialogue
+
+The bounded canonical batch now accepts exact FAILED terminals when the current attempt has a
+committed turn. Point and batch serialization retain the failure outcome and original timestamp,
+and expose `terminal.data.committedTurnNo` plus the original committed `segments`. The receipt
+and durable terminal payload are not rewritten. READY output retains its existing representation.
+
+The two-phase PostgreSQL read includes committed segment byte size in its metadata guard before
+loading dialogue, retaining the 48 KiB per-result and 20-result bounds. Wrong owner, job, attempt
+or terminal references still fail closed; a failed attempt with no committed turn is not history.
+A real PostgreSQL test proves retrying the committed failed turn raises `TurnSuperseded` and does
+not increment its attempt, preserving the canonical history reference. API still must prevent a
+local retry from overwriting its own history binding before Chat rejects it.

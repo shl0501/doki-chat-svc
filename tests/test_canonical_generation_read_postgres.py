@@ -162,9 +162,10 @@ def test_postgres_batch_accepts_past_worker_result_and_maximum_user_text(pg_clea
 
     assert result.body["userMessage"] == user_text
     assert result.body["executionMode"] == "worker"
-    assert len(
-        json.dumps(result.body, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    ) <= 48 * 1024
+    assert (
+        len(json.dumps(result.body, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+        <= 48 * 1024
+    )
 
 
 def test_postgres_batch_rejects_a_nonready_current_result(pg_clean) -> None:
@@ -357,3 +358,147 @@ def test_postgres_batch_does_not_wait_for_run_lock(pg_clean) -> None:
         holder.close()
 
     assert result[0].reference == reference
+
+
+def _failed_committed_reference(engine):
+    from relationship_quest_chat.domain.turn_output import TextSegment
+
+    repository = postgres_contract_repository(engine)
+    runtime, before, version = _created(repository, "failed-committed", user_id="owner-a")
+    writer = PostgresChapterRunRepository(engine, run_events_enabled=True)
+    started = writer.start_generation_attempt(
+        "failed-committed",
+        "message",
+        "hello",
+        execution_mode=GenerationExecutionMode.INLINE,
+        tts_client_id=None,
+        lease_seconds=30,
+    )
+    after = runtime.commit_dialogue(
+        before, user_message="hello", character_dialogue="committed words"
+    )
+    writer.project_generation_text(
+        started.job.job_id,
+        before=before,
+        after=after,
+        expected_state_version=version,
+        claim_attempt=1,
+        segments=(TextSegment("segment-1", "committed words"),),
+    )
+    failed = writer.fail_generation(
+        started.job.job_id,
+        error_code="OUTPUT_INTERRUPTED",
+        retryable=True,
+        message="",
+        claim_attempt=1,
+    )
+    ref = GenerationReference(
+        run_id="failed-committed",
+        client_message_id="message",
+        generation_job_id=started.job.job_id,
+        attempt=1,
+        terminal_event_id=failed.event_id,
+        execution_mode=GenerationExecutionMode.INLINE,
+    )
+    return writer, ref, failed
+
+
+def test_failed_committed_batch_hydrates_exact_original_dialogue_and_cannot_retry(pg_clean):
+    from relationship_quest_chat.application.canonical_generation_read import (
+        CanonicalGenerationRead,
+    )
+    from relationship_quest_chat.ports.chapter_run_repository import TurnSuperseded
+
+    writer, ref, failed = _failed_committed_reference(pg_clean)
+    body = CanonicalGenerationRead(writer).read(
+        (ref,), user_id="owner-a", deadline_monotonic=time.monotonic() + 2
+    )[0]
+    assert body["status"] == "failed"
+    assert body["terminal"]["eventType"] == "failed"
+    assert body["terminal"]["data"]["committedTurnNo"] == 1
+    assert body["terminal"]["data"]["segments"] == [
+        {"segmentId": "segment-1", "text": "committed words"}
+    ]
+    assert body["terminal"]["data"]["runEvent"] == failed.payload["runEvent"]
+    with pytest.raises(TurnSuperseded):
+        writer.start_generation_attempt(
+            "failed-committed",
+            "message",
+            "hello",
+            execution_mode=GenerationExecutionMode.INLINE,
+            tts_client_id=None,
+            lease_seconds=30,
+            target_attempt=2,
+        )
+    assert writer.generation_result_for_message("failed-committed", "message").job.attempts == 1
+
+
+@pytest.mark.parametrize("mutation", ["owner", "job", "attempt", "terminal"])
+def test_failed_committed_batch_preserves_identity_fences(pg_clean, mutation):
+    writer, ref, _ = _failed_committed_reference(pg_clean)
+    owner = "owner-a"
+    if mutation == "owner":
+        owner = "owner-b"
+    elif mutation == "job":
+        ref = replace(ref, generation_job_id="different")
+    elif mutation == "attempt":
+        ref = replace(ref, attempt=2)
+    else:
+        ref = replace(ref, terminal_event_id=ref.terminal_event_id + 1)
+    with pytest.raises((CanonicalResultsConflict, CanonicalResultsUnavailable)):
+        writer.canonical_generation_results(
+            (ref,), user_id=owner, deadline_monotonic=time.monotonic() + 2
+        )
+
+
+def test_failed_committed_oversize_rejected_before_dialogue_hydration(pg_clean):
+    writer, ref, _ = _failed_committed_reference(pg_clean)
+    with pg_clean.begin() as conn:
+        conn.execute(
+            schema.generation_jobs.update()
+            .where(schema.generation_jobs.c.job_id == ref.generation_job_id)
+            .values(committed_segments=[{"segmentId": "s", "text": "한" * 60_000}])
+        )
+    selects = []
+
+    def record(_conn, _cursor, statement, _params, _context, _many):
+        if statement.lstrip().upper().startswith("SELECT"):
+            selects.append(statement)
+
+    sa.event.listen(pg_clean, "before_cursor_execute", record)
+    try:
+        with pytest.raises(CanonicalResultsTooLarge):
+            writer.canonical_generation_results(
+                (ref,), user_id="owner-a", deadline_monotonic=time.monotonic() + 2
+            )
+    finally:
+        sa.event.remove(pg_clean, "before_cursor_execute", record)
+    assert len(selects) == 1
+
+
+def test_failed_without_commit_is_not_a_canonical_dialogue_result(pg_clean):
+    repository = postgres_contract_repository(pg_clean)
+    _created(repository, "failed-no-commit", user_id="owner-a")
+    job = repository.start_generation_attempt(
+        "failed-no-commit",
+        "message",
+        "hello",
+        execution_mode=GenerationExecutionMode.INLINE,
+        tts_client_id=None,
+        lease_seconds=30,
+    ).job
+    terminal = repository.fail_generation(
+        job.job_id, error_code="TIMEOUT", retryable=True, message="", claim_attempt=1
+    )
+    ref = GenerationReference(
+        run_id=job.run_id,
+        client_message_id=job.client_message_id,
+        generation_job_id=job.job_id,
+        attempt=1,
+        terminal_event_id=terminal.event_id,
+        execution_mode=GenerationExecutionMode.INLINE,
+    )
+    with pytest.raises(CanonicalResultsConflict):
+        repository.canonical_generation_results(
+            (ref,), user_id="owner-a", deadline_monotonic=time.monotonic() + 2
+        )

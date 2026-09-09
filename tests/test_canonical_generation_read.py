@@ -133,9 +133,7 @@ def test_canonical_read_rejects_partial_or_reordered_repository_results() -> Non
 def test_canonical_read_rejects_body_that_disagrees_with_exact_reference() -> None:
     reference = _reference()
     wrong_body = dict(_body(reference), generationJobId="different-job")
-    repository = _BatchOnlyRepository(
-        (CanonicalGenerationResult(reference, wrong_body),)
-    )
+    repository = _BatchOnlyRepository((CanonicalGenerationResult(reference, wrong_body),))
 
     with pytest.raises(CanonicalResultsConflict):
         CanonicalGenerationRead(repository).read(
@@ -180,3 +178,50 @@ def test_storage_adapters_return_the_same_ready_contract(repository) -> None:
     assert result[0]["terminal"]["data"]["segments"] == [
         {"segmentId": "s1", "text": "stored reply"}
     ]
+
+
+def test_canonical_failed_committed_history_matches_point_read(repository):
+    from relationship_quest_chat.domain.turn_output import TextSegment
+
+    runtime, before, version = _created(repository, "failed-history", user_id="owner")
+    started = repository.start_generation_attempt(
+        "failed-history",
+        "message",
+        "hello",
+        execution_mode=GenerationExecutionMode.INLINE,
+        tts_client_id=None,
+        lease_seconds=30,
+    )
+    after = runtime.commit_dialogue(before, user_message="hello", character_dialogue="kept forever")
+    repository.project_generation_text(
+        started.job.job_id,
+        before=before,
+        after=after,
+        expected_state_version=version,
+        claim_attempt=1,
+        segments=(TextSegment("s", "kept forever"),),
+    )
+    terminal = repository.fail_generation(
+        started.job.job_id,
+        error_code="OUTPUT_INTERRUPTED",
+        retryable=True,
+        message="",
+        claim_attempt=1,
+    )
+    ref = GenerationReference(
+        run_id="failed-history",
+        client_message_id="message",
+        generation_job_id=started.job.job_id,
+        attempt=1,
+        terminal_event_id=terminal.event_id,
+        execution_mode=GenerationExecutionMode.INLINE,
+    )
+    result = CanonicalGenerationRead(repository).read(
+        (ref,), user_id="owner", deadline_monotonic=time.monotonic() + 2
+    )[0]
+    from relationship_quest_chat.domain.generation_result_read import generation_result_body
+
+    assert result == generation_result_body(
+        repository.generation_result_for_message("failed-history", "message")
+    )
+    assert result["terminal"]["data"]["segments"] == [{"segmentId": "s", "text": "kept forever"}]

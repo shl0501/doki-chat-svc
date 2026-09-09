@@ -19,6 +19,7 @@ from relationship_quest_chat.domain.turn_output import (
     GenerationJob,
     GenerationResultSnapshot,
     GenerationStatus,
+    TextSegment,
     TurnOutputEvent,
 )
 from relationship_quest_chat.ports.chapter_run_repository import (
@@ -54,9 +55,7 @@ def canonical_generation_results(
             if time.monotonic() >= deadline_monotonic:
                 raise CanonicalReadDeadlineExceeded("canonical read deadline expired")
             with conn.begin():
-                conn.exec_driver_sql(
-                    "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"
-                )
+                conn.exec_driver_sql("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
                 _set_statement_timeout(conn, deadline_monotonic)
                 metadata = conn.execute(_metadata_query(references, user_id)).mappings().all()
                 _validate_metadata(metadata, references)
@@ -158,8 +157,13 @@ def _base(references: tuple[GenerationReference, ...], user_id: str):
 
 def _metadata_query(references: tuple[GenerationReference, ...], user_id: str):
     requested, runs, jobs, terminal, source, owner = _base(references, user_id)
-    payload_size = sa.func.coalesce(
-        sa.func.octet_length(sa.cast(terminal.c.payload, sa.Text)), 0
+    payload_size = sa.func.coalesce(sa.func.octet_length(sa.cast(terminal.c.payload, sa.Text)), 0)
+    committed_size = sa.case(
+        (
+            jobs.c.status == GenerationStatus.FAILED.value,
+            sa.func.coalesce(sa.func.octet_length(sa.cast(jobs.c.committed_segments, sa.Text)), 0),
+        ),
+        else_=0,
     )
     user_size = sa.func.coalesce(
         sa.func.octet_length(sa.cast(sa.func.to_jsonb(jobs.c.user_text), sa.Text)), 0
@@ -173,12 +177,13 @@ def _metadata_query(references: tuple[GenerationReference, ...], user_id: str):
             jobs.c.attempts,
             jobs.c.execution_mode,
             jobs.c.status,
+            jobs.c.committed_turn_no,
             terminal.c.event_id,
             terminal.c.event_type,
             terminal.c.payload["attempt"].as_integer().label("event_attempt"),
-            (payload_size + user_size + CANONICAL_RESULT_ENVELOPE_RESERVE_BYTES).label(
-                "serialized_size"
-            ),
+            (
+                payload_size + committed_size + user_size + CANONICAL_RESULT_ENVELOPE_RESERVE_BYTES
+            ).label("serialized_size"),
         )
         .select_from(source)
         .order_by(requested.c.ordinal)
@@ -196,6 +201,11 @@ def _payload_query(references: tuple[GenerationReference, ...], user_id: str):
             jobs.c.client_message_id,
             jobs.c.user_text,
             jobs.c.status,
+            jobs.c.committed_turn_no,
+            sa.case(
+                (jobs.c.status == GenerationStatus.FAILED.value, jobs.c.committed_segments),
+                else_=None,
+            ).label("committed_segments"),
             jobs.c.attempts,
             jobs.c.execution_mode,
             terminal.c.event_id,
@@ -219,13 +229,19 @@ def _validate_metadata(rows, references: tuple[GenerationReference, ...]) -> Non
         if row["found_run_id"] is None or row["owner_matches"] is not True or row["job_id"] is None:
             unavailable = True
             continue
+        canonical_terminal = (
+            row["status"] == GenerationStatus.READY.value and row["event_type"] == "output_ready"
+        ) or (
+            row["status"] == GenerationStatus.FAILED.value
+            and row["event_type"] == "failed"
+            and row["committed_turn_no"] is not None
+        )
         if (
             row["job_id"] != reference.generation_job_id
             or row["attempts"] != reference.attempt
             or row["execution_mode"] != reference.execution_mode.value
-            or row["status"] != GenerationStatus.READY.value
+            or not canonical_terminal
             or row["event_id"] != reference.terminal_event_id
-            or row["event_type"] != "output_ready"
             or row["event_attempt"] != reference.attempt
         ):
             conflict = True
@@ -251,6 +267,11 @@ def _result_from_row(reference: GenerationReference, row) -> CanonicalGeneration
         status=GenerationStatus(row["status"]),
         attempts=row["attempts"],
         execution_mode=GenerationExecutionMode(row["execution_mode"]),
+        committed_turn_no=row["committed_turn_no"],
+        committed_segments=tuple(
+            TextSegment(item["segmentId"], item["text"])
+            for item in (row["committed_segments"] or [])
+        ),
     )
     event = TurnOutputEvent(
         event_id=row["event_id"],

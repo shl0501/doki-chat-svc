@@ -22,11 +22,20 @@ def generation_result_body(snapshot: GenerationResultSnapshot) -> dict[str, obje
     terminal = snapshot.terminal
     terminal_body: dict[str, object] | None = None
     if terminal is not None:
+        data = _plain_json(terminal.payload)
+        if terminal.event_type == "failed" and job.committed_turn_no is not None:
+            data = dict(data) | {
+                "committedTurnNo": job.committed_turn_no,
+                "segments": [
+                    {"segmentId": segment.segment_id, "text": segment.text}
+                    for segment in job.committed_segments
+                ],
+            }
         terminal_body = {
             "eventId": terminal.event_id,
             "eventType": terminal.event_type,
             "occurredAt": _occurred_at(terminal.created_at),
-            "data": _plain_json(terminal.payload),
+            "data": data,
         }
     return {
         "runId": job.run_id,

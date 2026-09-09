@@ -789,14 +789,19 @@ class InMemoryChapterRunRepository:
                     continue
                 job = self._generation_jobs[job_id]
                 terminal = self._generation_terminal_events.get(job_id)
+                canonical_terminal = terminal is not None and (
+                    (job.status is GenerationStatus.READY
+                     and terminal.event_type == GenerationEventType.OUTPUT_READY.value)
+                    or (job.status is GenerationStatus.FAILED and terminal.event_type == "failed"
+                        and job.committed_turn_no is not None)
+                )
                 if (
                     job.job_id != reference.generation_job_id
                     or job.attempts != reference.attempt
                     or job.execution_mode is not reference.execution_mode
-                    or job.status is not GenerationStatus.READY
+                    or not canonical_terminal
                     or terminal is None
                     or terminal.event_id != reference.terminal_event_id
-                    or terminal.event_type != GenerationEventType.OUTPUT_READY.value
                     or terminal.payload.get("attempt") != reference.attempt
                 ):
                     conflict = True
