@@ -292,3 +292,36 @@ def test_sender_probe_wrapper_requires_http_role_and_explicit_protocol():
     assert wrapped is not app
     assert options["loop"] == "asyncio"
     assert options["http"].__name__ != "H11Protocol"
+
+
+def test_normal_server_selects_production_protocol_when_available(monkeypatch):
+    from types import SimpleNamespace
+
+    from fastapi import FastAPI
+
+    from scripts.capacity import api_server
+
+    class ProductionProtocol:
+        pass
+
+    module = SimpleNamespace(
+        auto_protocol=lambda: ProductionProtocol,
+        BoundedH11Protocol=ProductionProtocol,
+        BoundedHttpToolsProtocol=None,
+    )
+    monkeypatch.setattr(api_server, "production_protocol_module", lambda: module)
+    app = FastAPI()
+    wrapped, options = api_server.api_transport_options(app, {})
+    assert wrapped is app and options == {"http": ProductionProtocol}
+    assert app.state.capacity_response_abort_capable is True
+
+
+def test_legacy_server_protocol_absence_is_explicit(monkeypatch):
+    from fastapi import FastAPI
+
+    from scripts.capacity import api_server
+
+    monkeypatch.setattr(api_server, "production_protocol_module", lambda: None)
+    app = FastAPI()
+    assert api_server.api_transport_options(app, {}) == (app, {})
+    assert app.state.capacity_response_abort_capable is False

@@ -594,7 +594,12 @@ def instrument_capacity_tasks(app):
                 @wraps(original)
                 async def observed(*args, _original=original, **kwargs):
                     result = await _original(*args, **kwargs)
-                    return result | {"harness_control_tasks": task_inventory(asyncio.all_tasks())}
+                    return result | {
+                        "harness_control_tasks": task_inventory(asyncio.all_tasks()),
+                        "harness_response_abort_capable": getattr(
+                            app.state, "capacity_response_abort_capable", False
+                        ),
+                    }
 
                 route.endpoint = route.dependant.call = observed
                 return True
@@ -699,18 +704,46 @@ def create_capacity_app() -> FastAPI:
     return add_capacity_routes(app)
 
 
-def api_transport_options(app, data):
-    probe_id = data.get("API_SENDER_PROBE_ID")
-    if probe_id is None:
-        return app, {}
-    if data.get("API_ENV", {}).get("API_PROCESS_ROLE") != "http":
-        raise ValueError("sender probe requires an explicit HTTP role")
-    from scripts.capacity.api_sender_probe import install_api_transport_probe
+def production_protocol_module():
+    from importlib import import_module
 
-    wrapped, protocol = install_api_transport_probe(
-        app, probe_id=probe_id, token=data["INTERNAL_TOKEN"]
+    try:
+        return import_module("app.server_protocol")
+    except ModuleNotFoundError as exc:
+        if exc.name not in {"app", "app.server_protocol"}:
+            raise
+        return None  # Frozen historical API source predates transport abort.
+
+
+def api_transport_options(app, data):
+    product = production_protocol_module()
+    protocol = product.auto_protocol() if product is not None else None
+    probe_id = data.get("API_SENDER_PROBE_ID")
+    wrapped = app
+    options = {}
+    if probe_id is not None:
+        if data.get("API_ENV", {}).get("API_PROCESS_ROLE") != "http":
+            raise ValueError("sender probe requires an explicit HTTP role")
+        from scripts.capacity.api_sender_probe import install_api_transport_probe
+
+        wrapped, protocol = install_api_transport_probe(
+            app, probe_id=probe_id, token=data["INTERNAL_TOKEN"]
+        )
+        options["loop"] = "asyncio"
+    if protocol is not None:
+        options["http"] = protocol
+    product_types = tuple(
+        cls
+        for cls in (
+            getattr(product, "BoundedH11Protocol", None),
+            getattr(product, "BoundedHttpToolsProtocol", None),
+        )
+        if cls is not None
     )
-    return wrapped, {"http": protocol, "loop": "asyncio"}
+    app.state.capacity_response_abort_capable = bool(
+        protocol is not None and product_types and issubclass(protocol, product_types)
+    )
+    return wrapped, options
 
 
 class LazyCapacityApp:

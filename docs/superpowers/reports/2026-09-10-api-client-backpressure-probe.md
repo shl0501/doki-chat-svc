@@ -35,3 +35,10 @@ The API wrapper requires explicit HTTP role and passes both the returned H11
 protocol and `loop="asyncio"` to Uvicorn. Other HTTP processes and the control
 process retain their normal transport. This hook is prepared and unit-tested;
 it does not itself run the driver or establish backpressure evidence.
+
+The API wrapper selects the source API's production `auto_protocol()` when
+available, including ordinary non-probe runs. Historical sources lacking that
+module keep their original Uvicorn default. Protected capacity snapshots expose
+`harness_response_abort_capable`; it is true only when the selected protocol
+inherits one of the source API's production abort protocols. The probe remains
+explicit H11 and must inherit the production H11 class to make that claim.
