@@ -1642,6 +1642,8 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
     ) -> GenerationTextCommit:
         with self._engine.begin() as conn:
             row = self._locked_generation_job(conn, job_id)
+            if row["attempts"] != claim_attempt:
+                raise StaleGenerationClaim(f"stale generation claim: {job_id}")
             if row["status"] == GenerationStatus.READY.value:
                 terminal = self._terminal_generation_event(conn, job_id, "output_ready")
                 sentences = self._generation_events_for_attempt(
@@ -2301,6 +2303,8 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
     ) -> TurnOutputEvent:
         with self._engine.begin() as conn:
             row = self._locked_generation_job(conn, job_id)
+            if row["attempts"] != claim_attempt:
+                raise StaleGenerationClaim(f"stale generation claim: {job_id}")
             if row["status"] == GenerationStatus.READY.value:
                 return self._terminal_generation_event(conn, job_id, "output_ready")
             if row["status"] == GenerationStatus.FAILED.value:

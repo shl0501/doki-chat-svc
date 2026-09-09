@@ -1,0 +1,9 @@
+# Terminal shortcut attempt fence
+
+Source review of Chat7339d998 found `fail_generation` could return a newer attempt's READY or FAILED terminal before validating the caller's attempt. Root identified the same shortcut in `commit_opening_text`. The source-only baseline from37c8 to7339 contained only the failure-terminal capacity retry change; the shortcut predated it, but a rejected-before-submission retry extends the race window. This finding is not attributed as a cause of the observed capacity failures.
+
+Both repository methods now compare the locked row's attempt with the required `claim_attempt` before returning an idempotent terminal. Same-attempt READY/FAILED failure calls and READY opening replay retain their existing results without requiring an active lease. Nonterminal behavior retains the existing active-claim check. The actual contract requires an integer claim attempt; no legacy None mode is introduced.
+
+Deterministic tests invoke the actual repository methods with a fake connection/locked row, so they do not perform database I/O. Tests cover stale attempt1 after attempt2 READY/FAILED, unchanged same-attempt terminal idempotency, and the real InlineGenerationSession._fail capacity-retry path where a replacement reaches its terminal between exact lookup and a previously rejected write. Baseline: five expected failures, three passing idempotency cases. After the four-line guard change: eight new tests pass. With existing failure capacity, commit capacity and owned-generation tests:29 passed,7 PostgreSQL cases skipped in2.65 seconds. No live workload or PostgreSQL service was started. Actual PostgreSQL stale-credit regression remains to be run in a scheduled validation window.
+
+Only the isolated worktree changed. The active matched OFF/ON experiment's frozen sources and private launcher are unchanged. Independent review is requested before integration.
