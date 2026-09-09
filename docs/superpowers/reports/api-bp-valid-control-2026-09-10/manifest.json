@@ -1,0 +1,34 @@
+{
+  "reading-reading-control.json": {
+    "bytes": 577,
+    "sha256": "702e9881bec02473366ab879e7de938bee61c0a2340a64e6db5866621305cfc4"
+  },
+  "reading-cleanup.json": {
+    "bytes": 97,
+    "sha256": "8656159d7e00e12e496699fde6d85660a3a29925d6696fa5f44c44ebea5b2745"
+  },
+  "reading-backpressure-parameters.json": {
+    "bytes": 303,
+    "sha256": "d7961e9128ab01f4cdbafa6efa2bcfc6cc29c9c0f3bcccfe11099b1b3af75ea6"
+  },
+  "reading-manifest.json": {
+    "bytes": 6110,
+    "sha256": "cfdacb29c00cc52f0d3831b8f01f092934d1dec388c9b989a5886cd23c9f1be3"
+  },
+  "no-read-backpressure.json": {
+    "bytes": 319551,
+    "sha256": "b50fd46e71332778afc6ee4a627fea06ac23d5276ccc623d12f8381ff38c179e"
+  },
+  "no-read-cleanup.json": {
+    "bytes": 97,
+    "sha256": "8656159d7e00e12e496699fde6d85660a3a29925d6696fa5f44c44ebea5b2745"
+  },
+  "no-read-backpressure-parameters.json": {
+    "bytes": 303,
+    "sha256": "ab4ffd489179133d86a0a7a49b283ccc7633a543aaf373b7a85c059a2d0c74e5"
+  },
+  "no-read-manifest.json": {
+    "bytes": 6110,
+    "sha256": "26e5e30c00e0a01af833139af2e95685480c38f783d86167bc5206db79c03df0"
+  }
+}
