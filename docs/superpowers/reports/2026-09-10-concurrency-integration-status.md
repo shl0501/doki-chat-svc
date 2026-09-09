@@ -9,9 +9,9 @@
 | Chat C5–C6 | 통합, schema0021 | DB-owned lifecycle/assessment credit, generation/RUN_STATE receipt와 정확한 claim/ACK. 신규 DDL 잠금500ms·statement10초 제한, held-writer 실패 후 재실행 확인. |
 | API A1–A3 | 통합, schema069 포함 | 로컬 binding 입장 판정, 멱등 receipt 반영, RUN_STATE와 종료 cursor fence. 첫 pinned terminal binding 오류를 실제 통합 시험에서 발견해 수정. |
 | API A4–A5 | `cf572a5` 통합, schema070 | due≤20 복구, lease/backoff/quarantine, 정상 check·history 사전 복구 제거, HTTP/control/combined 역할. Root 독립 검토36개 통과. |
-| API A6 / Chat C8 | A6 진행 / C8 통합 | 역할별 선언 예산과 실제 프로세스 설정 일치 검사. 선언된 배치 검증은 분산 실행 제어 또는 실제 배포 수 조회가 아니다. |
+| API A6 / Chat C8 | A6/C8 통합 | 역할별 선언 예산과 실제 프로세스 설정 일치 검사. 선언된 배치 검증은 분산 실행 제어 또는 실제 배포 수 조회가 아니다. |
 | iOS | 별도 frontend 변경 | 복구503와 영구FAILED 처리, 연결 종료·재연결 경합 수정, 최종 관련10개 Simulator 테스트 통과. 실제 음성 재생/대규모 단말 시험은 미검증. |
-| 실제 동시 SSE 측정 | 도구 검토 중 | 25–1,000 연결의 단일 프로세스 관측 계획. 짧은 메모리 저장소 시험을 운영 용량으로 승인하지 않는다. |
+| 실제 동시 SSE 측정 | 28개 짧은 관측 실행 | 22 OBSERVED·6 실패. idle/stream1,000개3초 유지, heartbeat/mixed400개 이상에서 갱신 대기열 실패. C7 재시도 수정 후 재검증 예정이며 운영 용량 승인은 아니다. |
 
 ## 최신 회귀 근거
 
@@ -27,3 +27,5 @@ API A4/A5 구현자 회귀: **1,207 passed / 87 skipped**, 관련 실제 PG13개
 - 동일 코드/seed 반복, 실제1/2/4프로세스·replica loss/drain, 장기 soak, 실제 음성·외부 제공자 예산은 아직 모두 충족되지 않았다.
 
 세부 근거: [TCP 연결 종료](2026-09-10-inline-tcp-closure.md), [durable feed 통합](2026-09-10-durable-feed-integration.md), [iOS](2026-09-10-ios-stream-contract.md), [음성 경로](2026-09-10-voice-path-contract.md), [배포 설정 읽기](2026-09-10-fleet-configuration-audit.md).
+
+추가 통합 실패: API `cf572a5`의 control 응답 버전 ID 타입 불일치로10개 종료가 모두45초 후 실패했다. 생성22개와 receipt56개는 반영·ACK됐다. 실제 숫자 계약을 엄격히 적용한 `3c94c24`와 flag OFF 이후 후속 RUN_STATE 발견을 유지하는 `d9c98c8`로 수정했으며 새 paired 재검증을 준비한다. [원본 집계](2026-09-10-a4-integration-failure.json)는 FAIL로 보존한다.

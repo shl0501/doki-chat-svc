@@ -45,18 +45,10 @@ owners for 3.02 seconds, observed three owners including the normal probe, used
 about 102 MB peak RSS/12 sampled FDs, and timed the normal request at 15.0 ms.
 The final raw smoke is `sse-capacity-2026-09-10/smoke-stream-2.json`.
 
-Heavy measurements remain paused until the parent signals a quiet window. The
-next step is a 25-connection ten-second cell, followed by the matrix only if stable:
-
-```sh
-python scripts/probe_inline_sse_capacity.py --targets 25 --modes idle \
-  --hold-seconds 10 --output /tmp/sse-25-10s
-python scripts/probe_inline_sse_capacity.py --allow-load --hold-seconds 10 \
-  --output /tmp/sse-matrix
-```
-
-`--repo-root` points at a separately integrated checkout. Above-25 targets require
-explicit `--allow-load` after coordination. No 25–1000 result is claimed yet.
+The initial smoke was followed by the coordinated 25-connection gate and matrix
+reported below. `--repo-root` selects a separately frozen product checkout;
+above-25 targets require explicit `--allow-load`. Reproductions must use a new
+output directory and preserve the selected completion mode and resource limits.
 
 Review tightening: clients now use HTTP decoding followed by SSE field parsing and
 JSON validation. Each client must receive its own run/job/attempt terminal after
@@ -67,7 +59,7 @@ cancelled on exceptions. The synthetic repository runner is explicitly bounded a
 time; ramp duration is separate from the sustained measurement window. Samples
 include repository-call running/waiting counts. These are in-memory observations,
 not PostgreSQL capacity measurements. The earlier smoke predates these checks;
-new decoded smoke is retained separately. Heavy matrix remains pending coordination.
+new decoded smoke is retained separately. The completed matrix below uses these checks.
 
 
 ## Completed single-process matrix
@@ -130,3 +122,5 @@ validation, queue samples, final canonical jobs and rejection operations.
 | 1000 | mixed | TARGET_NOT_SUSTAINED | 692 | 465 | 49.1% | 165.7 | 18.7 |
 
 Full matrix and per-cell JSON are retained losslessly as `.json.gz` in `sse-capacity-2026-09-10/paced-matrix/`; synchronized failures remain in the separate gate directories.
+
+A separate 18-test PostgreSQL regression ran for12.80seconds during part of this matrix. Affected wall-clock latency observations are not fully isolated; functional connection, exact terminal and ownership assertions remain separately inspectable. No improvement percentage is inferred.
