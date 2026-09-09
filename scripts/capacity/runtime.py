@@ -66,6 +66,8 @@ def capacity_environment(profile, *, worker=False):
         "RQC_INLINE_DB_MAX_CONCURRENCY": min(8, pool + overflow),
         "RQC_WORKER_POLL_SECONDS": profile["worker_poll_seconds"],
         "RQC_LIFECYCLE_COMMANDS_ENABLED": "true",
+        "RQC_RUN_EVENTS_ENABLED": "true" if profile.get("run_events") is True else "false",
+        "RQC_SESSION_HEADS_ENABLED": "true" if profile.get("session_heads") is True else "false",
         "RQC_PROCESS_OWNED_GENERATION_ENABLED": (
             "true" if profile.get("process_owned_generation") is True and not worker else "false"
         ),
@@ -189,6 +191,7 @@ def api_capacity_environment(profile=None):
         "CHAT_STREAM_BOUNDED_RELAY_ENABLED": (
             "true" if profile.get("process_owned_generation") is True else "false"
         ),
+        "CHAT_RUN_EVENTS_ENABLED": "true" if profile.get("run_events") is True else "false",
         "CHAT_HISTORY_BATCH_ENABLED": "true",
         "CHAT_LIFECYCLE_COMMANDS_ENABLED": "true",
         "API_PROVIDER_CAPACITY_MODE": "enforce",
