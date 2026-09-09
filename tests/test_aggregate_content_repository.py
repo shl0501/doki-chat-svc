@@ -576,3 +576,88 @@ def test_postgres_catalog_queries_project_no_payloads_and_can_use_membership_ind
         "pk_content_release_chapters",
         "uq_release_chapters_snapshot_target",
     }
+
+
+@pytest.mark.pg
+def test_pinned_content_cache_is_bounded_and_keeps_membership_validation(
+    pg_content_clean, monkeypatch
+):
+    publish(data_dir=DATA, engine=pg_content_clean)
+    repository = PostgresContentRepository(pg_content_clean)
+    content = repository.run_content(
+        character_uid=FIRST_CHARACTER_UID, chapter_uid=FIRST_CHAPTER_UID
+    )
+    loads = []
+    original = repository._load_ref
+
+    def load(conn, ref):
+        loads.append(ref)
+        return original(conn, ref)
+
+    monkeypatch.setattr(repository, "_load_ref", load)
+    assert repository.pinned_run_content(content.ref) == content
+    assert repository.pinned_run_content(content.ref) == content
+    assert len(loads) == 1
+    with pytest.raises(ContentReleaseInvalid):
+        repository.pinned_run_content(replace(content.ref, release_id="missing-release"))
+    # Force a payload larger than this instance's configured byte budget.
+    repository._cache_max_bytes = 1
+    repository._content_cache.clear()
+    repository._cache_bytes = 0
+    repository.pinned_run_content(content.ref)
+    repository.pinned_run_content(content.ref)
+    assert len(loads) == 3
+    assert not repository._content_cache
+
+
+@pytest.mark.pg
+def test_content_cache_separates_valid_release_pins_and_evicts(pg_content_clean, monkeypatch):
+    publish(data_dir=DATA, engine=pg_content_clean)
+    repository = PostgresContentRepository(pg_content_clean)
+    first = repository.run_content(character_uid=FIRST_CHARACTER_UID, chapter_uid=FIRST_CHAPTER_UID)
+    from relationship_quest_chat.adapters.storage.postgres.content_schema import (
+        content_releases,
+        release_chapters,
+        release_characters,
+    )
+
+    with pg_content_clean.begin() as conn:
+        release = dict(
+            conn.execute(
+                sa.select(content_releases).where(content_releases.c.id == first.ref.release_id)
+            )
+            .mappings()
+            .one()
+        )
+        release["id"] = "cache-next-release"
+        conn.execute(sa.insert(content_releases).values(**release))
+        for table in (release_characters, release_chapters):
+            rows = (
+                conn.execute(sa.select(table).where(table.c.release_id == first.ref.release_id))
+                .mappings()
+                .all()
+            )
+            conn.execute(
+                sa.insert(table), [dict(row, release_id="cache-next-release") for row in rows]
+            )
+    second = repository.run_content(
+        character_uid=FIRST_CHARACTER_UID,
+        chapter_uid=FIRST_CHAPTER_UID,
+        release_id="cache-next-release",
+    )
+    assert first.ref.release_id != second.ref.release_id
+    repository._cache_max_entries = 1
+    calls = []
+    original = repository._load_ref
+
+    def load(conn, ref):
+        calls.append(ref)
+        return original(conn, ref)
+
+    monkeypatch.setattr(repository, "_load_ref", load)
+    assert repository.pinned_run_content(first.ref).ref == first.ref
+    assert repository.pinned_run_content(second.ref).ref == second.ref
+    assert repository.pinned_run_content(first.ref).ref == first.ref
+    assert calls == [first.ref, second.ref, first.ref]
+    assert len(repository._content_cache) == 1
+    assert repository._cache_bytes <= repository._cache_max_bytes

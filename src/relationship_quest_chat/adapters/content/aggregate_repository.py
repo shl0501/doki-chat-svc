@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+import pickle
+import sys
+from collections import OrderedDict
 from dataclasses import replace
+from threading import Lock
 from uuid import UUID
 
 import sqlalchemy as sa
@@ -153,6 +157,11 @@ RUN_MEMBERSHIP_QUERY = sa.select(
 class PostgresContentRepository:
     def __init__(self, engine: sa.Engine) -> None:
         self._engine = engine
+        self._content_cache = OrderedDict()
+        self._cache_lock = Lock()
+        self._cache_bytes = 0
+        self._cache_max_entries = 128
+        self._cache_max_bytes = 32 * 1024 * 1024
 
     def current_head(self) -> str | None:
         with self._engine.connect() as connection:
@@ -319,16 +328,14 @@ class PostgresContentRepository:
                         .join(
                             release_characters,
                             sa.and_(
-                                release_characters.c.release_id
-                                == release_chapters.c.release_id,
+                                release_characters.c.release_id == release_chapters.c.release_id,
                                 release_characters.c.character_uid
                                 == release_chapters.c.character_uid,
                             ),
                         )
                         .where(
                             release_chapters.c.release_id == ref.release_id,
-                            release_characters.c.character_version_id
-                            == ref.character_version_id,
+                            release_characters.c.character_version_id == ref.character_version_id,
                             release_chapters.c.chapter_version_id == ref.chapter_version_id,
                             release_chapters.c.generation_profile_version_id
                             == ref.generation_profile_version_id,
@@ -338,7 +345,31 @@ class PostgresContentRepository:
             ).scalar_one()
             if not valid:
                 raise ContentReleaseInvalid("pinned aggregate membership is invalid")
-            return self._load_ref(connection, ref)
+            # Membership validation remains authoritative even on cache hits.
+            with self._cache_lock:
+                cached = self._content_cache.get(ref)
+                if cached is not None:
+                    self._content_cache.move_to_end(ref)
+                    return pickle.loads(cached[0])
+            content = self._load_ref(connection, ref)
+        # Only this owned read-only transaction can populate the cache. The
+        # transaction-local loader is also used during unpublished writes.
+        payload = pickle.dumps(content, protocol=pickle.HIGHEST_PROTOCOL)
+        size = sys.getsizeof(payload) + sys.getsizeof(ref) + 256
+        with self._cache_lock:
+            if size <= self._cache_max_bytes and self._cache_max_entries > 0:
+                previous = self._content_cache.pop(ref, None)
+                if previous is not None:
+                    self._cache_bytes -= previous[1]
+                while self._content_cache and (
+                    len(self._content_cache) >= self._cache_max_entries
+                    or self._cache_bytes + size > self._cache_max_bytes
+                ):
+                    _, (_, evicted_size) = self._content_cache.popitem(last=False)
+                    self._cache_bytes -= evicted_size
+                self._content_cache[ref] = (payload, size)
+                self._cache_bytes += size
+        return content
 
     def _load_ref(
         self, connection: sa.Connection, ref: AggregateVersionRef

@@ -550,6 +550,11 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
         if owned is None:
             raise UnknownRun(f"unknown run: {run_id}")
 
+    def read_run_control(self, run_id: str, user_id: str):
+        from relationship_quest_chat.adapters.storage.postgres.run_control_read import read_run_control
+        with self._engine.connect() as conn:
+            return read_run_control(conn, run_id, user_id)
+
     def load_run(self, run_id: str, *, user_id: str | None = None) -> PersistedRun:
         with self._engine.begin() as conn:
             # Assessment projection updates the aggregate and public cursor in one
@@ -3093,13 +3098,16 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
         if header is None or (user_id is not None and header.user_id != user_id):
             raise UnknownRun(f"unknown run: {run_id}")
         wrapped = _Header(header)
-        pinned_assessment = self._pinned_content(wrapped, conn).chapter.prompt_bundle.assessment
+        wrapped.content = self._pinned_content(wrapped, conn)
+        pinned_assessment = wrapped.content.chapter.prompt_bundle.assessment
         wrapped.assessor_version = (
             pinned_assessment.prompt_version if pinned_assessment is not None else None
         )
         return wrapped
 
     def _pinned_content(self, header, conn: sa.Connection):
+        if isinstance(header, _Header) and header.content is not None:
+            return header.content
         # Snapshot membership is enforced by its composite foreign keys. Reuse
         # this connection to avoid a nested checkout inside session transactions.
         return self._content_repository._load_ref(
@@ -3376,10 +3384,11 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
 class _Header:
     """Thin wrapper around one `_header_query()` row."""
 
-    __slots__ = ("row", "assessor_version")
+    __slots__ = ("row", "assessor_version", "content")
 
     def __init__(self, row) -> None:
         self.row = row
+        self.content = None
         self.assessor_version = None
 
     def __getattr__(self, name: str):

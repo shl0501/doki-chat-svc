@@ -23,6 +23,13 @@ class RunQuery:
     def __init__(self, handle: RunHandle) -> None:
         self._handle = handle
 
+    def read_run_control(self, run_id: str, user_id: str):
+        """Internal scalar read; does not hydrate a RunRecord or change public DTOs."""
+        try:
+            return self._handle._repository.read_run_control(run_id, user_id)
+        except UnknownRun as exc:
+            raise RunNotFound(run_id) from exc
+
     def require_owned_run(self, run_id: str, *, user_id: str = DEFAULT_LOCAL_USER_ID) -> None:
         try:
             self._handle._repository.require_run_owner(run_id, user_id=user_id)
