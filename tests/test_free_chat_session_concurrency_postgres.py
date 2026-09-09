@@ -215,10 +215,11 @@ def test_postgres_session_uses_one_connection(pg_clean, pg_content_clean):
     from tests.support.free_chat_storage import DATA
 
     publish(data_dir=DATA, engine=pg_content_clean)
+    # Assessment setup uses concurrent worker tasks; constrain only session requests.
+    completed_park_sera_playthrough(_store(PostgresChapterRunRepository(pg_clean)), USER)
     engine = sa.create_engine(pg_clean.url, pool_size=1, max_overflow=0, pool_timeout=0.1)
     try:
         store = _store(PostgresChapterRunRepository(engine))
-        completed_park_sera_playthrough(store, USER)
         older = _call(store, "pool-one-a")
         newer = _call(store, "pool-one-b")
         assert older["runId"] != newer["runId"]
