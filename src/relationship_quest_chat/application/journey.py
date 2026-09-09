@@ -9,6 +9,7 @@ from relationship_quest_chat.application.assessment_input import (
     lineage_archive_of,
     pass_archive_of,
 )
+from relationship_quest_chat.application.chapter_runtime import ChapterRuntimeViolation
 from relationship_quest_chat.application.errors import (
     BadRequest,
     ChapterNotAvailable,
@@ -129,12 +130,18 @@ class JourneyService:
         release_id = None
         if carryover_from_run_id is not None:
             try:
-                predecessor = self._handle._repository.load_run(
-                    carryover_from_run_id, user_id=user_id
-                )
+                if getattr(self._handle._repository, "session_heads_enabled", False):
+                    predecessor = self._handle._repository.read_run_control(
+                        carryover_from_run_id, user_id
+                    )
+                    release_id = predecessor.content_ref.release_id
+                else:
+                    predecessor = self._handle._repository.load_run(
+                        carryover_from_run_id, user_id=user_id
+                    )
+                    release_id = predecessor.content.ref.release_id
             except UnknownRun as exc:
                 raise BadRequest("carryover run not found") from exc
-            release_id = predecessor.content.ref.release_id
         content = self._handle.current_content(character_uid, chapter_uid, release_id=release_id)
         chapter = content.chapter
         _require_opening_source(content)
@@ -231,6 +238,57 @@ class JourneyService:
                 completions=completions,
             )
 
+        def plan_metadata(selection, active_runs):
+            resume_id, ancestor_id = self._metadata_decision(
+                selection,
+                content=content,
+                free_chat=free_chat,
+                resume=resume,
+                carryover_from_run_id=carryover_from_run_id,
+                predecessor_character_uid=(
+                    predecessor.character_uid if carryover_from_run_id else None
+                ),
+            )
+            if resume_id is not None:
+                return next((run for run in active_runs if run.run_id == resume_id), resume_id)
+            completions = tuple(
+                (run, self._handle._runtime.end_without_settlement(run.snapshot))
+                for run in active_runs
+                if run.snapshot.contract.gate_table is None
+            )
+            return SessionCreationPlan(
+                new_run=NewRun(
+                    run_id=run_id,
+                    user_id=user_id,
+                    character_uid=character_uid,
+                    chapter_uid=chapter_uid,
+                    meeting_context=context.value if context else None,
+                    carryover_from_run_id=ancestor_id,
+                    content=content,
+                    voice_id=voice_id,
+                    user_display_name=user_display_name,
+                    background=background,
+                ),
+                initial_snapshot=snapshot,
+                completions=completions,
+                scalar_free_completions=(
+                    tuple(
+                        (run.run_id, run.state_version, run.used_turns)
+                        for run in selection.runs
+                        if run.is_free_chat and run.status == "ACTIVE"
+                    )
+                    if not active_runs
+                    else ()
+                ),
+            )
+
+        metadata_options = {}
+        if hasattr(self._handle._repository, "session_heads_enabled"):
+            metadata_options = {
+                "metadata_planner": plan_metadata,
+                "release_id": content.ref.release_id,
+            }
+
         try:
             persisted = self._handle._repository.create_session(
                 user_id=user_id,
@@ -238,6 +296,7 @@ class JourneyService:
                 chapter_uid=chapter_uid,
                 run_id=run_id,
                 planner=plan,
+                **metadata_options,
             )
         except IdempotencyKeyReused as exc:
             raise BadRequest(str(exc)) from exc
@@ -246,6 +305,105 @@ class JourneyService:
             raise BadRequest(message) from exc
         # Rehydrate only after commit, including lineage and a freshly pinned pipeline.
         return self._query.get(persisted.run_id, user_id=user_id)
+
+    @staticmethod
+    def _metadata_decision(
+        selection, *, content, free_chat, resume, carryover_from_run_id, predecessor_character_uid
+    ):
+        """Legacy planning rules over scalar metadata; dialogue is loaded after commit."""
+        runs = selection.runs
+        chapter = content.chapter
+        open_run = next(
+            (run for run in reversed(runs) if run.status in ("ACTIVE", "RESOLVING")), None
+        )
+        if resume and not free_chat and open_run is not None:
+            if open_run.chapter_uid == chapter.chapter_uid:
+                return open_run.run_id, None
+            raise ChapterNotAvailable("another chapter session is already in progress")
+        if free_chat and not runs:
+            raise ChapterNotAvailable(CHAPTER_LOCKED)
+        if free_chat and open_run is not None and not open_run.is_free_chat:
+            raise ChapterNotAvailable("another chapter session is already in progress")
+        for run in runs:
+            if run.is_free_chat and run.status == "RESOLVING":
+                raise ChapterRuntimeViolation("cannot end a chapter that is RESOLVING")
+        effective = tuple(
+            replace(run, status="COMPLETED", has_archive=run.used_turns > 0)
+            if run.is_free_chat and run.status in ("ACTIVE", "RESOLVING")
+            else run
+            for run in runs
+        )
+        required = chapter.required_predecessors
+
+        def predecessors():
+            selected = []
+            for chapter_uid in required:
+                found = next(
+                    (
+                        run
+                        for run in reversed(effective)
+                        if run.chapter_uid == chapter_uid and run.passed
+                    ),
+                    None,
+                )
+                if found is None:
+                    raise ChapterNotAvailable(CHAPTER_LOCKED)
+                if not found.has_archive:
+                    raise SessionCreateFailed("PASS run could not be archived")
+                selected.append(found.run_id)
+            return selected
+
+        def carryover(ancestor_id):
+            if not required:
+                raise BadRequest("this chapter does not accept carryover")
+            by_id = {run.run_id: run for run in effective}
+            chain, seen = [], set()
+            while ancestor_id is not None:
+                ancestor = by_id.get(ancestor_id)
+                if ancestor is None:
+                    raise BadRequest("carryover run not found")
+                if ancestor_id in seen:
+                    raise BadRequest("carryover lineage contains a cycle")
+                seen.add(ancestor_id)
+                if not ancestor.has_archive:
+                    raise BadRequest("carryover run has no lineage archive")
+                chain.append(ancestor.chapter_uid)
+                ancestor_id = ancestor.predecessor_id
+            chain.reverse()
+            if tuple(chain) != required:
+                raise BadRequest(
+                    "carryover chain does not satisfy required predecessors: "
+                    f"expected={required}, actual={tuple(chain)}"
+                )
+            if any(run.status in ("ACTIVE", "RESOLVING") for run in effective):
+                raise BadRequest(CARRYOVER_LINEAGE_OPEN)
+
+        ancestor_id = carryover_from_run_id
+        if free_chat:
+            prior = predecessors()
+            prior.extend(
+                run.run_id
+                for run in effective
+                if run.chapter_uid == chapter.chapter_uid and run.has_archive
+            )
+            if not prior:
+                raise ChapterNotAvailable(CHAPTER_LOCKED)
+            ancestor_id = prior[-1]
+        elif carryover_from_run_id is not None:
+            if required and predecessor_character_uid != content.character.character_uid:
+                raise BadRequest("carryover run belongs to a different characterUid")
+            carryover(carryover_from_run_id)
+        elif required:
+            for candidate in effective:
+                try:
+                    carryover(candidate.run_id)
+                except ValueError:
+                    continue
+                break
+            else:
+                raise BadRequest(CHAPTER_LOCKED)
+            ancestor_id = predecessors()[-1]
+        return None, ancestor_id
 
     @staticmethod
     def _predecessor_archives(

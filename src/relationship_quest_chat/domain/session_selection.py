@@ -15,6 +15,7 @@ class SessionRunMetadata:
     has_archive: bool
     passed: bool
     state_version: int
+    used_turns: int
 
 
 @dataclass(frozen=True)

@@ -354,6 +354,8 @@ class SessionCreationPlan:
     new_run: NewRun
     initial_snapshot: ChapterSnapshot
     completions: tuple[tuple[PersistedRun, ChapterSnapshot], ...] = ()
+    # Metadata planner: (run ID, expected version, unchanged used turn count).
+    scalar_free_completions: tuple[tuple[str, int, int], ...] = ()
 
 
 SessionPlanner = Callable[[tuple[PersistedRun, ...]], SessionCreationPlan | PersistedRun]

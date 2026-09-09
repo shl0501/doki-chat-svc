@@ -60,12 +60,13 @@ def select_session(
             status=row.status,
             is_free_chat=row.turn_limit is None,
             has_archive=(
-                row.outcome == "PASS"
+                row.outcome == "PASS" and row.status == "COMPLETED"
                 if row.turn_limit is not None
                 else row.status == "COMPLETED" and row.current_turn_no > 0
             ),
             passed=row.outcome == "PASS",
             state_version=row.state_version,
+            used_turns=row.current_turn_no,
         )
         for row in rows
     )
@@ -115,3 +116,54 @@ def compare_and_swap(
             .values(version=expected_version + 1, **values)
         )
     return conn.execute(statement.returning(table.c.version)).scalar_one_or_none()
+
+
+def backfill_page(
+    conn: sa.Connection,
+    *,
+    after: tuple[str, UUID] | None = None,
+    limit: int = 100,
+) -> tuple[tuple[str, UUID], ...]:
+    """Initialize one keyset page, returning owner keys as a restart cursor.
+
+    Caller commits the page before persisting its last key. Replaying a committed
+    page does not replace existing heads or advance their CAS versions. This is
+    an initialization primitive, not permission to activate the metadata planner:
+    legacy writers do not maintain heads until the C3 atomic-writer rollout.
+    """
+    from relationship_quest_chat.adapters.storage.postgres.repository import (
+        PostgresChapterRunRepository,
+    )
+
+    if not 1 <= limit <= 1000:
+        raise ValueError("session head backfill page size must be between 1 and 1000")
+    runs = schema.chapter_runs
+    statement = sa.select(runs.c.user_id, runs.c.character_uid).distinct()
+    if after is not None:
+        statement = statement.where(sa.tuple_(runs.c.user_id, runs.c.character_uid) > after)
+    owners = conn.execute(
+        statement.order_by(runs.c.user_id, runs.c.character_uid).limit(limit)
+    ).all()
+    for owner, character_uid in owners:
+        PostgresChapterRunRepository._lock_session_owner(conn, owner, character_uid)
+        latest = conn.execute(
+            sa.select(runs.c.chapter_uid, runs.c.content_release_id)
+            .where(runs.c.user_id == owner, runs.c.character_uid == character_uid)
+            .order_by(runs.c.started_at.desc(), runs.c.id.desc())
+            .limit(1)
+        ).one_or_none()
+        if latest is None:
+            continue
+        selection = select_session(
+            conn, owner, character_uid, latest.chapter_uid, latest.content_release_id
+        )
+        if selection.version is None:
+            compare_and_swap(
+                conn,
+                owner,
+                character_uid,
+                expected_version=None,
+                active_run_id=selection.active_run_id,
+                lineage_tail_id=selection.lineage_tail_id,
+            )
+    return tuple((owner, character_uid) for owner, character_uid in owners)

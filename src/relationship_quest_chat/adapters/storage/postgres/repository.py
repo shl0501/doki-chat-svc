@@ -26,6 +26,7 @@ in-memory adapter(`adapters/storage/in_memory.py`)와 **의미가 같아야 한�
 from __future__ import annotations
 
 import hashlib
+import logging
 import math
 import os
 from collections.abc import Callable, Mapping
@@ -323,10 +324,16 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
         engine: sa.Engine,
         *,
         run_events_enabled: bool = False,
+        session_heads_enabled: bool = False,
     ) -> None:
         self._engine = engine
         self._run_events_enabled = run_events_enabled
+        self._session_heads_enabled = session_heads_enabled
         self._content_repository = PostgresContentRepository(engine)
+
+    @property
+    def session_heads_enabled(self) -> bool:
+        return self._session_heads_enabled
 
     @property
     def content_repository(self) -> PostgresContentRepository:
@@ -363,23 +370,52 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
         chapter_uid: UUID,
         run_id: str,
         planner: SessionPlanner,
+        metadata_planner: Callable | None = None,
+        release_id: str | None = None,
     ) -> PersistedRun:
+        selected_id = self._create_session_id(
+            user_id=user_id,
+            character_uid=character_uid,
+            chapter_uid=chapter_uid,
+            run_id=run_id,
+            planner=planner,
+            metadata_planner=metadata_planner,
+            release_id=release_id,
+        )
+        # A selected/resumed run is hydrated only after the mutation commits.
+        return self.load_run(selected_id, user_id=user_id)
+
+    def _create_session_id(
+        self,
+        *,
+        user_id: str,
+        character_uid: UUID,
+        chapter_uid: UUID,
+        run_id: str,
+        planner: SessionPlanner,
+        metadata_planner: Callable | None = None,
+        release_id: str | None = None,
+    ) -> str:
         _require_uuid(character_uid, "character_uid")
         with self._engine.begin() as conn:
             self._lock_session_owner(conn, user_id, character_uid)
             runs = schema.chapter_runs
             owner = (runs.c.user_id == user_id, runs.c.character_uid == character_uid)
+            use_metadata = self._session_heads_enabled and metadata_planner is not None
+            lock_scope = (
+                (*owner, runs.c.status.in_(("ACTIVE", "RESOLVING"))) if use_metadata else owner
+            )
             # Projectors lock aggregate -> run. Generation holds job -> run, so
             # never take a generation-job lock while holding these run locks.
             conn.execute(
                 sa.select(schema.chapter_run_aggregate.c.run_id)
                 .join(runs, runs.c.id == schema.chapter_run_aggregate.c.run_id)
-                .where(*owner)
+                .where(*lock_scope)
                 .order_by(runs.c.id)
                 .with_for_update(read=True, of=schema.chapter_run_aggregate)
             ).all()
             conn.execute(
-                sa.select(runs.c.id).where(*owner).order_by(runs.c.id).with_for_update()
+                sa.select(runs.c.id).where(*lock_scope).order_by(runs.c.id).with_for_update()
             ).all()
             try:
                 existing = self._header(conn, run_id, user_id=user_id)
@@ -390,7 +426,7 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
                     raise IdempotencyKeyReused(
                         "Idempotency-Key was used for another chapter session"
                     )
-                return self._persisted(conn, existing)
+                return existing.run_id
             aliased_run_id = conn.execute(
                 sa.select(schema.session_run_aliases.c.run_id).where(
                     schema.session_run_aliases.c.requested_run_id == run_id
@@ -406,13 +442,59 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
                     raise IdempotencyKeyReused(
                         "Idempotency-Key was used for another chapter session"
                     )
-                return self._persisted(conn, existing)
-            headers = conn.execute(
-                self._header_query().where(*owner).order_by(runs.c.started_at, runs.c.id)
-            ).all()
-            owner_runs = tuple(self._persisted(conn, header) for header in headers)
-            plan = planner(owner_runs)
-            if isinstance(plan, PersistedRun):
+                return existing.run_id
+            selection = None
+            if metadata_planner is not None:
+                from relationship_quest_chat.adapters.storage.postgres import session_heads
+
+                selection = session_heads.select_session(
+                    conn, user_id, character_uid, chapter_uid, release_id
+                )
+            if use_metadata and selection is not None and selection.version is not None:
+                plan = metadata_planner(selection, ())
+            else:
+                headers = conn.execute(
+                    self._header_query().where(*owner).order_by(runs.c.started_at, runs.c.id)
+                ).all()
+                owner_runs = tuple(self._persisted(conn, header) for header in headers)
+                plan = planner(owner_runs)
+                if selection is not None:
+                    active_runs = tuple(
+                        run
+                        for run in owner_runs
+                        if run.snapshot.status.value in ("ACTIVE", "RESOLVING")
+                    )
+                    try:
+                        shadow = metadata_planner(selection, active_runs)
+                        matches = shadow == plan
+                    except Exception:
+                        matches = False
+                    logging.getLogger(__name__).info(
+                        "session_head_shadow", extra={"session_head_match": matches}
+                    )
+
+            def update_head():
+                if selection is None:
+                    return
+                refreshed = session_heads.select_session(
+                    conn, user_id, character_uid, chapter_uid, release_id
+                )
+                if (
+                    session_heads.compare_and_swap(
+                        conn,
+                        user_id,
+                        character_uid,
+                        expected_version=selection.version,
+                        active_run_id=refreshed.active_run_id,
+                        lineage_tail_id=refreshed.lineage_tail_id,
+                    )
+                    is None
+                ):
+                    raise ConcurrentRunUpdate("session head changed while planning")
+
+            if isinstance(plan, (PersistedRun, str)):
+                if isinstance(plan, str):
+                    plan = self._header(conn, plan, user_id=user_id)
                 if plan.user_id != user_id:
                     raise UnknownRun(f"unknown run: {plan.run_id}")
                 if plan.character_uid != character_uid or plan.chapter_uid != chapter_uid:
@@ -426,16 +508,44 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
                         requested_run_id=run_id, run_id=plan.run_id
                     )
                 )
-                return plan
-            for previous, completed in plan.completions:
+                update_head()
+                return plan.run_id
+            completion_rows = tuple(
+                (previous.run_id, previous.state_version, snapshot_to_rows(completed).run_fields)
+                for previous, completed in plan.completions
+            ) + tuple(
+                (previous_id, version, {"status": "COMPLETED", "current_turn_no": used_turns})
+                for previous_id, version, used_turns in plan.scalar_free_completions
+            )
+            for previous_id, version, fields in completion_rows:
+                # Admission also locks the run. Never wait for a producer while
+                # holding this lock: abort without closing or advancing the head,
+                # so the immutable create key can retry after its terminal commit.
+                if (
+                    conn.execute(
+                        sa.select(schema.generation_jobs.c.job_id)
+                        .where(
+                            schema.generation_jobs.c.run_id == previous_id,
+                            schema.generation_jobs.c.status.in_(
+                                [status.value for status in _ACTIVE_GENERATION_STATUSES]
+                            ),
+                        )
+                        .limit(1)
+                    ).first()
+                    is not None
+                ):
+                    raise GenerationInProgress(
+                        "accepted generation must finish before replacing free session"
+                    )
                 self._cas(
                     conn,
-                    previous.run_id,
-                    previous.state_version,
-                    snapshot_to_rows(completed).run_fields,
+                    previous_id,
+                    version,
+                    fields,
                 )
             self._create_run_transaction(conn, plan.new_run, initial_snapshot=plan.initial_snapshot)
-            return self._persisted(conn, self._header(conn, plan.new_run.run_id))
+            update_head()
+            return plan.new_run.run_id
 
     def create_run(self, new_run: NewRun, *, initial_snapshot: ChapterSnapshot) -> None:
         with self._engine.begin() as conn:

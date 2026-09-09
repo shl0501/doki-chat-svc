@@ -25,9 +25,15 @@ def _store(repository):
     )
 
 
-@pytest.fixture(params=["memory", pytest.param("postgres", marks=pytest.mark.pg)])
+@pytest.fixture(
+    params=[
+        "memory",
+        pytest.param("postgres", marks=pytest.mark.pg),
+        pytest.param("postgres-heads", marks=pytest.mark.pg),
+    ]
+)
 def sessions(request):
-    if request.param == "postgres":
+    if request.param.startswith("postgres"):
         from relationship_quest_chat.adapters.storage.postgres.repository import (
             PostgresChapterRunRepository,
         )
@@ -37,7 +43,12 @@ def sessions(request):
         engine = request.getfixturevalue("pg_clean")
         request.getfixturevalue("pg_content_clean")
         publish(data_dir=DATA, engine=engine)
-        repositories = [PostgresChapterRunRepository(engine) for _ in range(2)]
+        repositories = [
+            PostgresChapterRunRepository(
+                engine, session_heads_enabled=request.param == "postgres-heads"
+            )
+            for _ in range(2)
+        ]
     else:
         repository = InMemoryChapterRunRepository()
         repositories = [repository, repository]
