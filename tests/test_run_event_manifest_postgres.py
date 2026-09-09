@@ -100,3 +100,18 @@ def test_manifest_lock_wait_has_database_deadline(pg_clean):
     # The failed transaction relinquished its connection and lock state.
     with pg_clean.connect() as conn:
         assert conn.execute(sa.text("SELECT 1")).scalar_one() == 1
+
+
+def test_accepted_identity_lookup_has_attempt_index(pg_clean):
+    import sqlalchemy as sa
+
+    with pg_clean.begin() as conn:
+        # Empty fixtures favor a sequential scan; force index eligibility to test
+        # that the lookup expression matches the migrated partial index.
+        conn.execute(sa.text("SET LOCAL enable_seqscan = off"))
+        plan = conn.execute(sa.text(
+            "EXPLAIN SELECT payload FROM runtime.generation_events "
+            "WHERE event_type = 'accepted' AND job_id = 'job' "
+            "AND payload ->> 'attempt' = '1'"
+        )).scalars().all()
+    assert "idx_generation_events_accepted_attempt" in "\n".join(plan)

@@ -1,0 +1,22 @@
+"""Index immutable accepted identities for bounded manifest recovery."""
+from alembic import op
+import sqlalchemy as sa
+
+revision = "0018_accepted_attempt_index"
+down_revision = "0017_run_state_delivery"
+branch_labels = None
+depends_on = None
+
+
+def upgrade():
+    op.create_index(
+        "idx_generation_events_accepted_attempt",
+        "generation_events",
+        ["job_id", sa.text("(payload ->> 'attempt')")],
+        schema="runtime",
+        postgresql_where=sa.text("event_type = 'accepted'"),
+    )
+
+
+def downgrade():
+    op.drop_index("idx_generation_events_accepted_attempt", table_name="generation_events", schema="runtime")

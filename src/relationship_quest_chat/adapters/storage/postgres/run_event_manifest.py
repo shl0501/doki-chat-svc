@@ -84,8 +84,8 @@ def resolve_manifests(engine, references):
                     accepted.c.run_id == events.c.run_id,
                     accepted.c.turn_no == events.c.turn_no,
                     accepted.c.event_type == "accepted",
-                    accepted.c.payload["attempt"].as_integer()
-                    == events.c.payload["attempt"].as_integer(),
+                    accepted.c.payload["attempt"].as_string()
+                    == events.c.payload["attempt"].as_string(),
                 ),
             )
         )
