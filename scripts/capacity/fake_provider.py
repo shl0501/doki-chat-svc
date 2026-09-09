@@ -254,7 +254,14 @@ def install_provider_boundary(data):
     role_clients.build_author_client = build
 
 
-def output_text(role, body):
+def output_text(role, body, *, dialogue_characters=0):
+    if type(dialogue_characters) is not int or not 0 <= dialogue_characters <= 8000:
+        raise ValueError("synthetic dialogue must not exceed 8000 characters")
+    if dialogue_characters:
+        if role != "dialogue" or dialogue_characters < 2:
+            raise ValueError("sized synthetic output is dialogue-only")
+        return "가" * (dialogue_characters - 2) + "요."
+
     if role == "assessment":
         return json.dumps(
             {
@@ -329,6 +336,8 @@ class ControlState:
                 "status": 200,
                 "remaining": 0,
                 "retry_after_seconds": 1.0,
+                "dialogue_characters": 0,
+                "chunk_characters": None,
             }
             for role in ROLES
         }
@@ -363,6 +372,8 @@ class ControlState:
             "status",
             "next_count",
             "retry_after_seconds",
+            "dialogue_characters",
+            "chunk_characters",
         }:
             raise ValueError("unknown control fields")
         changes = {r: dict(v) for r, v in self.controls.items()}
@@ -375,11 +386,25 @@ class ControlState:
                     delay_seconds=assessor if role == "assessment" else writer,
                     remaining=0,
                     status=200,
+                    dialogue_characters=0,
+                    chunk_characters=None,
                 )
         else:
             role = body.get("role")
             if role not in ROLES:
                 raise ValueError("known role is required")
+            for key, lower, upper in (
+                ("dialogue_characters", 2, 8000),
+                ("chunk_characters", 1, 256),
+            ):
+                if key in body:
+                    if (
+                        role != "dialogue"
+                        or type(body[key]) is not int
+                        or not lower <= body[key] <= upper
+                    ):
+                        raise ValueError("invalid bounded dialogue control")
+                    changes[role][key] = body[key]
             for key in ("delay_seconds", "retry_after_seconds"):
                 if key in body:
                     value = body[key]
@@ -456,6 +481,7 @@ def create_fake_app(token):
         if schema_name == "user_final_message_v1":
             role = "user_final"
         delay, status, retry_after = state.take(role)
+        output_control = dict(state.controls[role])
         metric = state.metrics[role]
         metric["started"] += 1
         state.sequence += 1
@@ -484,7 +510,9 @@ def create_fake_app(token):
                 headers={"Retry-After": str(retry_after).removesuffix(".0")},
             )
         try:
-            text = output_text(role, body)
+            text = output_text(
+                role, body, dialogue_characters=output_control["dialogue_characters"]
+            )
         except ValueError:
             metric["failed"] += 1
             return JSONResponse({"error": {"message": "unsupported fixture role"}}, status_code=400)
@@ -502,7 +530,7 @@ def create_fake_app(token):
             metric["peak_active"] = max(metric["peak_active"], metric["active"])
             completed = False
             try:
-                step = max(1, math.ceil(len(text) / 4))
+                step = output_control["chunk_characters"] or max(1, math.ceil(len(text) / 4))
                 pieces = [text[i : i + step] for i in range(0, len(text), step)]
                 for index, part in enumerate(pieces):
                     await asyncio.sleep(delay / len(pieces))
