@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox syntax. 기존 실패와 원본 evidence를 보존한다.
 
-**Goal:** 구조 개선의 효과를 원인별로 구분하고, 정합성·복구·과부하·제품 출시를 별도 판정한다.
+**Goal:** 느린 수신자·연결 중단으로 인한 역압을 실행 자원에서 격리했는지 먼저 검증하고, 정합성·복구·용량·제품 출시를 별도 판정한다.
 
 **Architecture:** 동일 코드·동일 예산 비교와 one-factor 실험을 수행한다. 정본은 별도 DB 복원 감사로 확인하고, 실제 iOS·음성 경로는 별도 출시 gate로 둔다.
 
@@ -30,6 +30,39 @@
 
 현재 문서 HEAD는 오래된 제품 기준이다. 문서 파일만 제품 통합 사본으로 옮기고 현재 HEAD 자체를 제품 통합 완료로 취급하지 않는다.
 
+## V-BP. 첫 구현 전후 역압·수명 분리 gate
+
+V0 다음, C7/A0 구현 전후에 같은 시나리오를 수행한다. 조회·outbox 최적화가 먼저 완료될 필요는 없다. 기준 코드에서의 실패도 원인 자료로 보존한다. 실패가 재현되지 않으면 역압이 기존 FAIL의 주원인이라고 결론 내리지 않는다.
+
+**Files:** 새 `scripts/capacity/backpressure.py`, `tests/capacity/test_backpressure_evidence.py`를 만든다. 독립 subprocess·TCP client/proxy를 사용하고 mock ASGI 차단 시험을 별도로 둔다.
+
+**CLI 계약:** `--hop api-client|chat-api`, `--slow-percent 0|1|10|50|100`, `--mode no-read|trickle|disconnect|blocked-send`, `--duration`, `--seed`, `--manifest`를 구현한다. blocked-send는 코드 경계 시험, no-read/trickle은 TCP 시험이다. 새 CLI는 아직 존재하지 않는다.
+
+| 상황 | 고정 조건·관측 | 성공 oracle |
+|---|---|---|
+| accepted 뒤 다음 frame을 읽지 않는다. | provider 입력·지연·수락 job 수를 고정한다. | producer가 모델 종료·정본 commit까지 진행해야 한다. |
+| draft 중간에서 읽기를 멈춘다. | socket send를 실제 막을 만큼 합성 출력과 시간을 확보한다. | blocked send·buffer high-water 증거가 있고, generation/renewal이 계속되어야 한다. |
+| 1byte씩 늦게 읽는다. | 전체 전송량·generation 수를 고정한다. | write마다 조금 진행하더라도 oldest frame age 한도로 observer가 종료되어야 한다. |
+| 구독자 0명이다. | 수락 직후 모든 observer를 해제한다. | terminal 또는 실제 실행 오류가 남고 CLIENT_DISCONNECTED만으로 생성이 실패하지 않아야 한다. |
+| 같은 job의 한 구독자만 느리다. | 정상 구독자와 느린 구독자를 동시에 붙인다. | 느린 구독만 분리되고 정상 구독·생성이 계속되어야 한다. |
+| lease 기간보다 긴 send 차단이다. | provider는 정상 동작한다. | lease가 독립 갱신되며 transport 때문에 attempt가 만료되지 않아야 한다. |
+| API terminal 적용 DB가 늦다. | Chat DB/provider는 정상으로 유지한다. | API public terminal은 보류되지만 Chat 정본과 실행 자리 반환은 진행되어야 한다. |
+| accept handoff에서 cancel/crash한다. | commit 전·commit 후 등록 전·등록 후 응답 전을 각각 차단한다. | request cancel은 수락 작업을 버리지 않고, process crash는 영속 fencing으로 추적되어야 한다. |
+| 같은 요청으로 다른 replica에 재연결한다. | 원 producer가 살아 있는 상태와 사라진 상태를 나눈다. | generation을 중복 시작하지 않고 정본 또는 명시적 pending/failure를 반환해야 한다. |
+
+실제 TCP 시험은 짧은 메시지 하나가 kernel buffer에 들어갔다는 이유로 역압 재현 성공이라고 판정하지 않는다. 송신 wait 시간·buffer 크기·수신 byte rate를 기록하고, sender 차단이 관측되지 않으면 `NOT_EXERCISED`로 남긴다. controlled 큰 합성 출력 시험과 실제 제품 크기 시험을 분리해 보고한다.
+
+새 격리 기준 `backpressure-isolation-v1`은 기존 normal 기준에 추가하며 과거 FAIL을 재분류하지 않는다. 동일 후보 코드·동일 offered generation 부하에서 0% slow를 기준으로 1/10/50% slow를 각각 3회 비교한다.
+
+- [ ] 정상 수신자 집단의 요청 실패·예정 시작 누락은 0이어야 한다. 강제로 느리게 만든 집단의 예상 disconnect와 일반 오류는 별도 집계하며 전체 normal PASS라고 부르지 않는다.
+- [ ] 정상 집단의 server-added p95는 기존 250ms 이하이며, 0% slow 대비 증가가 `max(25ms, 기준 p95의 10%)` 이하여야 한다. 모델·부하·코드·seed는 동일하게 유지한다.
+- [ ] 동일 수락 작업량에서 canonical terminal 처리량은 0% slow의 95% 이상이어야 한다. forced disconnect로 생성 요청 수를 줄여 개선시키지 않는다. p95 실행 자리 보유시간 증가도 `max(25ms, 기준의 10%)` 이하로 제한한다.
+- [ ] 100% slow에는 정상 집단 지연을 계산하지 않는다. canonical 처리량·lease·queue 상한·완료 registry 정리로 판정한다.
+- [ ] 구독 queue bytes/count는 설정 cap을 넘지 않고 최대 frame 한 개를 읽는 임시 메모리까지 총량에 포함한다. producer의 대기 원인에 subscriber send/drain이 없어야 한다.
+- [ ] 수락 결과 유실·중복 모델 실행·stale commit·완료 object retention은 0이어야 한다. ACK는 iOS 수신과 독립이며 `/end`는 socket drain을 기다리지 않아야 한다.
+
+위 10%/25ms/95%는 초기 설계의 추가 회귀 한도이며 입증된 제품 SLO가 아니다. 계측 오차로 수정이 필요하면 이유·새 버전·원래 실패를 함께 남기고 두 기준을 모두 보고한다. threshold 조정으로 250ms 기존 normal gate를 완화하지 않는다.
+
 ## V1. 인과 관계를 구분하는 계측
 
 **Files:** Chat `scripts/capacity/telemetry.py`, `operational_evidence.py`, API/Chat DB·HTTP/permit 계측, 새 `tests/capacity/test_redesign_metrics.py`를 수정·생성한다.
@@ -39,11 +72,15 @@
 ```text
 request_observed → prep_wait_begin → prep_acquired → admission_commit
 model_begin → model_actual_close → canonical_commit
-event_claim → api_apply_commit → ack_commit → terminal_delivered
+event_claim → api_apply_commit → ack_commit
+execution_registered → provider_read → model_actual_close → canonical_commit → execution_released
+subscriber_attached → frame_enqueued → socket_send_begin/end → subscriber_detached
+public_terminal_sent (API 송신 완료이며 iOS 수신 확인이 아니다)
 db_acquire_begin/end; sql_begin/end; lock_request/acquired/released
 ```
 
 - [ ] pool acquisition, SQL execution, lock wait/hold, JSON serialization, prompt bytes/token, provider actual duration, output wait를 별도 histogram으로 만든다. 중첩 구간을 합산해 전체 지연으로 보고하지 않는다.
+- [ ] draft TTFT, canonical commit, API apply, socket 송신 완료, 실제 iOS 수신을 별도 시각으로 기록한다. trace에서 가장 느린 hop을 구분하고 SSE 송신 완료를 사용자 수신으로 대체하지 않는다.
 - [ ] SQL fingerprint별 SELECT 수·rows·buffer·실행시간과 active/DONE 크기를 기록한다. controlled fixture의 `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)`은 읽기 query에 실행한다. raw bind 값은 저장하지 않는다.
 - [ ] check/claim/empty poll/ACK의 횟수·슬롯 시간을 유효 turn당 정규화한다. lifecycle·generation·assessment·projector를 별도 분모로 측정한다.
 - [ ] 계측 자체의 overhead를 telemetry off/on으로 비교한 뒤 모든 비교 실행에 같은 설정을 사용한다.
@@ -65,7 +102,7 @@ db_acquire_begin/end; sql_begin/end; lock_request/acquired/released
 | 전달 순서 역전 | completion을 먼저, generation receipt를 뒤에 보낸다. | public end200은 generation 반영 뒤에만 나와야 한다. |
 | 늦은 낮은 ID | event insert transaction 둘의 commit 순서를 역전한다. | global high-water 누락 없이 둘 다 처리되어야 한다. |
 | 신호 소실 | NOTIFY를 무시하고 poller를 재시작한다. | indexed due sweep만으로 모두 회복해야 한다. |
-| 느린 소비자 | 실제 TCP reader를 멈추고 송신 버퍼를 채운다. | output queue가 유한하고 정본·generation 실행 수명이 정확해야 한다. |
+| 느린 소비자 | V-BP의 hop별 no-read/trickle을 실행한다. | output queue가 유한하고 subscriber 없이 정본·lease가 진행되어야 한다. |
 | 영구 오류·poison | owner/digest/schema 불일치 이벤트를 넣는다. | 제품 효과 없이 격리하고 신규 admission에 정해진 역압이 걸려야 한다. |
 | mixed version rollback | dual-write 중 consumer flag를 끄고 직전 호환 바이너리로 전환한다. | 이미 수락한 event/command가 drain되고 구 바이너리 downgrade는 차단되어야 한다. |
 | retention/replay | ACK·cold 이동 후 아주 늦은 동일 키를 재전송한다. | 같은 정본을 반환하며 새 run/settlement/history 효과를 만들지 않아야 한다. |
@@ -126,6 +163,7 @@ uv run python scripts/capacity/driver.py --name redesign-normal1000 --users 1000
 - [ ] streaming-gateway·voice-service의 실제 연결 방식과 codec/발화 빈도/통화 길이를 코드·계약으로 확인한다. 오래된 API ADR의 영상 재생 문구와 다르면 최신 계약 문서에 차이를 기록한다.
 - [ ] 1,000 logical/300 active/15 TPS와 별도로 1,000 active/50 TPS 후보를 실행한다. 실제 WebRTC 연결 1,000개·발화 수요·오프닝·종료·TTS/외부 모델 한도를 각각 명시한 환경에서 검증한다.
 - [ ] 어떤 단계든 수락 결과 유실, 중복 제품 효과, 잘못된 owner/attempt/cutoff, stale ACK 성공, 복구 불능, 완료 객체 무제한 보존, normal 오류·누락은 해당 출시를 차단한다.
+- [ ] iOS가 disconnect 후 같은 key·attempt 조회를 사용하고 임시 draft를 정본으로 교체하는지 검증한다. 전송 중단을 새 turn 생성으로 바꾸거나 end 이후 음성을 재생하면 활성화를 차단한다.
 - [ ] 실제 provider·iOS·음성 시험이 미실행이면 로컬 구조 검증만 완료로 표시한다. 1,000명 출시 승인을 내리지 않는다.
 
 ## V6. 원격 반영을 위한 한 번의 최종 검토
@@ -133,7 +171,7 @@ uv run python scripts/capacity/driver.py --name redesign-normal1000 --users 1000
 다음 자료를 모두 준비한 후 원격 반영 확인을 요청한다. 실제 실행 전 main이 바뀌면 차이를 먼저 대조한다.
 
 - [ ] API/Chat 정확한 SHA·migration head·호환 matrix·각 flag 기본값·surge 포함 자원표를 작성한다.
-- [ ] schema 추가 → 호환 writer/consumer 전체 배치 → shadow/backfill 대조 → event 소비 → 정상 check 제거 → retention 순서를 명시한다.
+- [ ] ownership version·schema 추가 → 호환 실행 owner/observer/consumer 배치 → iOS disconnect 검증 → 수명 분리 활성화 → shadow/backfill 대조 → event 소비 → 정상 check 제거 → retention 순서를 명시한다.
 - [ ] 기존 admission을 잠깐 닫는 counter backfill 시간과 rollback 바이너리를 지정한다. 모든 수락 작업을 drain할 때까지 consumer·projector를 유지한다.
 - [ ] 무중단 backfill 중단·재시작, 새 admission flag off, 미완료가 있을 때 downgrade 거부를 검증한다.
 - [ ] 구현 완료·검증 완료·FAIL·미확인 위험을 별도 표로 보고한다. 원본 실패 evidence는 링크하고 삭제하지 않는다.

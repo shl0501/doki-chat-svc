@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox syntax. 이 문서는 실행 승인을 다시 묻기 위한 문서가 아니며, 기존 사용자 승인 범위에서 로컬 구현을 진행한다.
 
-**Goal:** Chat의 요청당 제어 비용과 전역 잠금 범위를 줄이고 영속 결과를 유한 자원으로 전달한다.
+**Goal:** SSE 소비 속도·연결 해제와 무관하게 수락된 생성·lease·정본 저장을 진행하고, 전달 자원은 유한하게 격리한다.
 
-**Architecture:** PostgreSQL·inline generation을 유지한다. 최소 상태·전사·실행 상태를 분리하고, 수락·run 실행·전달을 별도 트랜잭션으로 나눈다.
+**Architecture:** 기존 inline 생성 로직을 프로세스 소유 실행 작업으로 옮기고 SSE는 bounded subscription으로 제공한다. PostgreSQL·attempt fencing을 유지하며 영속 generation 큐 worker는 도입하지 않는다.
 
 **Tech Stack:** Python, FastAPI, SQLAlchemy, PostgreSQL, pytest, uv를 사용한다.
 
@@ -19,6 +19,10 @@
 - 먼저 [검증 계획 V0](2026-09-09-concurrency-verification.md)의 격리 통합 기준을 준비한다.
 
 아래 새 파일·함수·테스트는 **구현할 인터페이스**이며 현재 존재한다고 가정하지 않는다. `src/relationship_quest_chat/`를 `src/`로 줄여 표기한다. 각 묶음은 실패 테스트 → 최소 구현 → 대상 회귀 → diff 검토 → 해당 묶음만 commit 순으로 끝낸다.
+
+## v2 실행 순서
+
+V0 → V-BP 기준 계측 → C1 → **C7(첫 구조 변경)** + API A0 → C5·C6 + API A2·A3 → C2·API A1·A4 → C3·C4 → API A5·전체 검증 순으로 진행한다. C 번호는 기존 문서 참조를 보존하며 번호순 실행을 뜻하지 않는다. C2의 read-only 개선은 독립적으로 앞당길 수 있다. C7은 C6 없이 기존 영속 accepted/result를 이용해 검증 가능해야 한다.
 
 ## C1. 준비 전 유한 대기와 lifecycle 접수 분리
 
@@ -120,21 +124,44 @@ uv run pytest tests/test_run_events_postgres.py tests/test_run_events_http.py te
 git diff --check
 ```
 
-## C7. permit 단계 분리와 정리 수명
+## C7. 프로세스 소유 실행과 SSE 구독 분리: 첫 구조 변경
 
-**Files:** `application/inline_generation.py`, HTTP bounded runner·stream hub·설정을 수정하고 `tests/test_generation_stage_capacity.py`를 만든다.
+**Files:** 새 `src/application/generation_execution_owner.py`, `src/application/generation_subscription.py`, `tests/test_generation_execution_owner.py`, `tests/test_generation_subscription.py`, `tests/test_generation_owner_postgres.py`를 만든다. `application/inline_generation.py`, `adapters/http/app.py`, 기존 stream response·hub·설정·shutdown을 수정한다. 정확한 response 클래스는 import를 따라 확인한다.
 
-**Interfaces:** 수락 작업 owner는 기존 inline 객체다. 모델 permit·DB permit·output observer·cleanup 상태를 분리하되 실제 실행 종료 전 반환하지 않는다. 결과 replay가 새 generation을 시작하지 않는다.
+**Interfaces:** `GenerationExecutionOwner.start(admitted)->ExecutionHandle`은 이미 확보한 실행 자리와 `(job_id,attempt)`로 한 producer를 등록한다. `subscribe(identity,cursor)->GenerationSubscription`은 producer를 시작하지 않는다. `offer(frame)->bool`은 await 없이 byte/count cap을 검사하고 실패하면 그 구독만 분리한다. `detach(reason)`는 실행 취소 권한이 없다. `drain(deadline)`은 새 접수를 닫고 실제 진행 작업을 정리한다.
 
-- [ ] 느린 provider, 막힌 commit, 느린 TCP reader를 각각 독립 주입한다. 어느 단계의 permit이 보유되어야 하는지 assert하고 fleet 상한 초과를 검출한다.
-- [ ] 모델 close 확인 후 정본 commit과 bounded output이 각자 진행하도록 분리한다. close 불확실성은 provider permit을 유지하고 신규 admission을 제한한다.
-- [ ] observer 취소·shutdown 뒤 retained future/task·last event 참조가 실제 종료 후 0인지 검사한다. 3회 동일 코드 soak는 V3에서 실행한다.
+`ExecutionHandle`은 identity와 정본 완료 관찰용 future를 가진다. 이 future를 observer가 기다릴 때 cancellation을 전파하지 않는다. 완료된 handle은 registry에서 제거하고 replay는 DB에서 읽는다. `finished`는 정본 terminal 확인·cleanup·registry 제거 후 resolve하므로 완료 관찰과 반환 순서가 일치해야 한다. renewal task는 execution에 속하고 subscriber writer와 무관하다. 한 producer의 예외가 전체 실행 owner 그룹을 취소하지 않도록 예외를 task별로 회수한다.
+
+- [ ] 기존 생성기를 첫 accepted 또는 draft에서 멈추는 테스트로 소비 의존성을 재현한다. observer의 다음 `anext()` 없이 provider·정본 작업이 어디까지 진행되는지 기록한다. 새 테스트의 성공을 기존 코드의 성공으로 보고하지 않는다.
+- [ ] 프로세스 소유 producer를 구현한 후 아래 행위 oracle을 시험한다. `admitted_job`, `owner`, `repository`는 실제 admission·소유권을 사용하는 새 테스트 fixture로 만든다.
+
+```python
+import asyncio
+
+async def test_detach_does_not_cancel_accepted_execution(owner, admitted_job, repository):
+    execution = owner.start(admitted_job)
+    observer = owner.subscribe(execution.identity, cursor=None)
+    observer.detach(reason="client_disconnected")
+    terminal = await asyncio.wait_for(asyncio.shield(execution.finished), timeout=2)
+    assert terminal.outcome == "READY"
+    assert repository.canonical_count(execution.identity) == 1
+    assert owner.active_count == 0
+```
+
+- [ ] 위 경계 테스트는 admission commit 전, commit 후 owner 등록 전, owner 등록 후 accepted 전송 전의 세 지점을 다룬다. request 취소와 process SIGKILL을 각각 주입한다. 살아 있는 handoff는 계속되고 process 소실은 lease fencing으로 추적 가능한 실패가 되어야 한다.
+- [ ] provider iterator 소비를 owner로 옮기고 draft `yield`를 non-blocking `offer()`로 대체한다. producer의 await graph에 socket send·subscriber queue put·subscriber drain·API ACK가 없음을 검토한다.
+- [ ] byte/count/age 초과·write timeout은 구독을 닫고 producer를 유지하도록 구현한다. 동일 job 구독 2개 중 하나만 느릴 때 다른 구독이 계속 받는지 검사한다. draft delta를 중간만 삭제하지 않는다.
+- [ ] lease 갱신을 독립 실행 task로 옮기고 send가 lease 기간보다 오래 막혀도 갱신이 계속되는지 확인한다. DB 갱신 불능·실제 모델 timeout은 별도 실패·fencing 경로로 시험한다.
+- [ ] 같은 immutable key로 재연결하면 같은 producer/정본만 읽는지 검사한다. 다른 replica의 정본 replay, 오래된 cursor·다른 owner·다른 attempt 거절을 포함한다.
+- [ ] `SDK_CLOSED`, `CANONICAL_TERMINAL`, `EXECUTION_RELEASED`, `OBSERVER_DETACHED`를 별도 계측한다. terminal이 구독에 도착하기 전 실행 자리가 반환될 수 있고, 실제 SDK 미종료 때는 provider 자리가 반환되지 않아야 한다.
+- [ ] shutdown은 신규 admission을 닫고 handoff·producer·renewal·cleanup을 drain한다. deadline 초과 시 영속 상태를 남겨 복구하며 성공으로 표시하지 않는다. 완료 exception/future·queue·frame·handle 참조가 제거되는지 검사한다.
+- [ ] 연결 해제 이후 음성 dispatch의 기존 channel/TTL 규약을 검증한다. end 이후 잘못된 재생이나 중복 TTS가 생기면 통과시키지 않는다.
 
 ```bash
-uv run pytest tests/test_generation_stage_capacity.py tests/test_pipeline_stream_close.py tests/test_inline_connection_loss_postgres.py -q
+uv run pytest tests/test_generation_execution_owner.py tests/test_generation_subscription.py tests/test_generation_owner_postgres.py tests/test_pipeline_stream_close.py tests/test_inline_connection_loss_postgres.py -q
 git diff --check
 ```
 
 ## 완료 조건
 
-C1·C2는 첫 독립 개선 묶음이다. C3·C4는 과거 이력 비용을, C5·C6는 예약·전달 구조를, C7은 실제 자원 점유를 바꾼다. 각 묶음의 테스트 통과와 전체 출시 판정은 별개로 기록한다. 제품·test·schema pin이 확정된 후 [검증 계획](2026-09-09-concurrency-verification.md)을 실행한다.
+C7의 실행 독립성과 V-BP의 역압 격리 시험이 최우선 구조 gate다. C1·C2의 조회/입장 개선만으로 이를 통과했다고 보고하지 않는다. C3·C4의 이력 비용, C5·C6의 예약·전달, API 통합과 최종 출시 gate는 별도로 기록한다. 수락 후 disconnect가 더 이상 generation 실패를 뜻하지 않는다는 iOS 동작 검증 전 새 flag를 켜지 않는다.

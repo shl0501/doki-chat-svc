@@ -1,33 +1,46 @@
 # API·Chat 동시성·확장성 재설계
 
-작성일: 2026-09-09. 상태: 코드 대조를 마친 설계안이다. 이 문서의 새 구조는 아직 구현하거나 부하 검증하지 않았다.
+작성일: 2026-09-09. 개정: v2, 실행·전달 수명 분리를 중심으로 재구성했다. 상태: 코드 대조를 마친 설계안이다. 이 문서의 새 구조는 아직 구현하거나 부하 검증하지 않았다.
 
 ## 1. 결정과 범위
 
-PostgreSQL을 정본으로 유지하고, **짧은 접수 → run 단위 실행 → 영속 결과의 증분 반영**으로 전환한다. API는 call·제품 진행·권한·영속 의도를, Chat은 run·생성·평가·정산을 소유한다. 기존 inline generation을 유지하며 레거시 generation worker를 되살리지 않는다.
+**수락한 작업의 실행·정본 확정·사용자 전달을 독립된 수명으로 관리한다.** PostgreSQL을 정본으로 유지하고, 짧은 접수 후 Chat 프로세스가 소유한 유한 실행 작업이 생성을 완료한다. SSE는 그 작업의 구독자이며 생성 루프를 구동하거나 취소할 권한이 없다. API는 call·제품 진행·권한·영속 의도를, Chat은 run·생성·평가·정산을 소유한다.
+
+기존 inline 생성 알고리즘·정본·attempt fencing은 재사용하지만, **HTTP 응답 iterator가 생성 실행을 소유하는 구조는 변경한다.** 새 실행 작업은 접수 프로세스에서 즉시 시작하며 영속 generation 대기열을 소비하는 레거시 worker를 도입하지 않는다. 외부 worker 플랫폼·브로커 도입은 별도 대안이다.
 
 초기 100명 제품 검증과 1,000명 확장 검증은 별도 단계다. PG 결제 연동은 범위에 없다. 공개 create 201, opening SSE, 완료된 `/end` 200, FREE_CHAT의 무제한 전체 이력 보존과 현재 전체 문맥 전달 계약을 유지한다. 워커 수나 timeout 증가는 구조 개선의 대체물이 아니다.
 
 산출물은 이 설계, [기준 대조 보고서](../reports/2026-09-09-concurrency-redesign-baseline.md), [Chat 구현 계획](../plans/2026-09-09-concurrency-chat.md), [API 구현 계획](../plans/2026-09-09-concurrency-api.md), [검증·전환 계획](../plans/2026-09-09-concurrency-verification.md)으로 나눈다. 계획은 실행 순서이며 완료 표시가 아니다.
 
 ```mermaid
-flowchart LR
-    Client[iOS] --> API[API call·의도·권한]
-    API --> Admission[Chat 짧은 admission]
-    Admission --> Run[run 단위 inline 실행]
-    Run --> Canon[(정본·receipt 원자 저장)]
-    Canon --> Feed[유한 claim·ACK feed]
-    Canon --> SSE[정본 receipt SSE]
+flowchart TD
+    Client[iOS 명령] --> API[API 영속 turn·call 의도]
+    API --> Admission[Chat 짧은 admission·실행 자리 예약]
+    Admission --> Owner[Chat 프로세스 소유 실행 작업]
+    Owner --> Provider[모델·독립 lease 갱신]
+    Provider --> Commit[정본·terminal receipt 원자 확정]
+    Owner -. 대기 없는 draft 게시 .-> Hub[유한 구독 버퍼]
+    Commit --> Feed[영속 feed·ACK]
+    Commit -. 결과 참조 알림 .-> Hub
     Feed --> Apply[API 멱등 반영]
-    SSE --> Apply
-    Apply --> History[이력 참조·call 완료]
-    Apply --> Client
-    Recovery[유한 due 복구] --> Canon
+    Hub --> Relay[API 유한 relay]
+    Relay --> IOS[iOS SSE 관찰자]
+    Apply --> End[history·end 완료]
+    Replay[인증된 정본 재조회] --> Commit
 ```
+
+### 1.1 새 문제 정의와 성공 조건
+
+현재 구조는 생성 실행·결과 확정·사용자 전달의 수명이 긴밀하게 연결되어 있다. DB 처리, 느린 수신자, 연결 중단과 정리 지연이 실행 자원 점유를 늘리고 다른 통화의 대기로 전파될 수 있다. 반복 상태 조회와 넓은 잠금 범위는 이를 증폭시킨다.
+
+확인된 구조는 terminal 전 reconciliation, 출력까지 포함하는 generation permit, `InlineGenerationSession.events()`의 종료 시 `aclose()`, `_events()`가 draft를 yield한 뒤 다음 소비를 기다리는 구조다. lease 갱신도 이 생성 iterator의 heartbeat 분기에 있다. 실제 TCP 역압이 어느 단계까지 도달했는지, 기존 FAIL에서 차지한 비율은 미확인이다. 느린 SSE가 반드시 모든 generation을 직렬화한다는 주장은 하지 않는다.
+
+성공 조건은 같은 생성 부하에서 일부 수신자가 느리거나 사라져도 같은 생성 부하에서 정상 사용자의 생성 처리량·지연이 유지되고, 수락된 정본 확정이 SSE 읽기에 의존하지 않는 것이다. 동시에 전체 메모리·출력 버퍼·실행 작업 수가 유한해야 한다. DB·모델 자체의 지연은 해당 자원에 역압을 걸어 제한하며 제거 가능한 지연으로 가장하지 않는다.
+
 
 ## 2. 근거와 전제
 
-감사 구현은 Chat `24fb459`(제품 `675e56d`), API `d5c5260`(제품 `4873632`)이다. 원격 main 조회 결과는 Chat `be000200f471a3c7dcd36e5e174dda8b9d247dc4`, API `e06f8674e874c5a52e0af62d3cf4b4afc5cbffa6`이다. 이 문서를 쓰는 worktree HEAD `4b3a84e`에는 감사 구현이 없다. 따라서 현재 폴더에서 곧바로 새 기능을 작성하지 않고, 계획의 통합 단계를 먼저 실행한다.
+감사 구현은 Chat `24fb459`(제품 `675e56d`), API `d5c5260`(제품 `4873632`)이다. 원격 main 조회 결과는 Chat `be000200f471a3c7dcd36e5e174dda8b9d247dc4`, API `e06f8674e874c5a52e0af62d3cf4b4afc5cbffa6`이다. 최초 문서 작성 당시 worktree의 제품 기준 `4b3a84e`에는 감사 구현이 없다. 이후 문서 commit도 제품 기준을 바꾸지 않는다. 따라서 현재 폴더에서 곧바로 새 기능을 작성하지 않고, 계획의 통합 단계를 먼저 실행한다.
 
 감사 코드에서 다음 경로를 재확인했다.
 
@@ -48,11 +61,13 @@ flowchart LR
 
 | 대안 | 효과와 비용 | 선택 |
 |---|---|---|
-| A. 얇은 조회·짧은 잠금만 적용하고 check 중심 구조를 유지한다. | 변경 위험은 작다. 그러나 정상 메시지마다 추가 확인·복구 작업을 유발하고 replica별 poll도 남는다. | 1차 독립 배포 묶음으로 사용하며 최종 구조로 삼지 않는다. |
-| B. PostgreSQL 영속 이벤트와 API 멱등 반영을 추가한다. | 기존 명령·lease·ACK를 재사용한다. 정상 재조회를 제거할 수 있지만 이벤트 유실 방지, 수명, 구·신 호환성 검증이 필요하다. | 추천한다. A를 먼저 검증한 뒤 단계적으로 적용한다. |
-| C. 브로커와 외부 실행 플랫폼 또는 DB 교체를 도입한다. | 소비자 분리·전달 기능을 얻지만 DB와 발행의 원자성, 중복 처리, 운영 자원, 복구 경계가 추가된다. 전체 이력 재구성은 그대로 남을 수 있다. | DB 기반 전달의 실제 처리 한계가 측정되거나 독립 소비자가 늘어날 때 재검토한다. |
+| A. 현재 iterator에 timeout·버퍼만 추가한다. | 일부 느린 연결을 끊을 수 있지만 생성 진행·lease 갱신·request 취소가 여전히 소비자 수명에 묶인다. | 최종 구조로 채택하지 않는다. |
+| B. 프로세스 소유 생성 실행과 bounded SSE 구독을 분리하고 정본 feed로 반영한다. | 기존 생성 알고리즘·DB·재시도 계약을 재사용한다. 구독자 없이도 실행되며 crash·수락 직후 handoff·buffer overflow를 새로 검증해야 한다. | 추천한다. 실행 수명 분리를 첫 구조 변경으로 적용한다. |
+| C. 영속 작업 큐와 별도 generation 실행 서비스를 도입한다. | 실행 배치·독립 확장이 가능하지만 queue 지연·소유권 이전·중복 모델 호출·배포/복구 복잡도가 늘어난다. | 요청 분리만으로 필요성이 입증되지는 않았다. 레거시 worker는 복원하지 않는다. |
 
-DB 쓰기와 발행을 따로 수행하지 않고 정본과 outbox를 같은 트랜잭션에 기록한다. 전달은 중복될 수 있으므로 API 반영도 멱등하게 만든다. 이는 [AWS transactional outbox 설명](https://docs.aws.amazon.com/prescriptive-guidance/latest/cloud-design-patterns/transactional-outbox.html)에 근거한 설계 선택이다.
+SSE·WebSocket 등 전송 형식을 바꾸어도 producer가 socket write를 기다리면 같은 결합이 남는다. 우선 전달 경계에서 느린 관찰자를 분리한다. full run hydration·전역 잠금·반복 check 개선은 이 실행 모델을 지원하는 다음 묶음이다.
+
+정본과 outbox는 같은 트랜잭션에 기록하고 API는 중복 전달을 멱등 반영한다. [AWS transactional outbox 설명](https://docs.aws.amazon.com/prescriptive-guidance/latest/cloud-design-patterns/transactional-outbox.html)을 따른다. 실행 작업은 강한 참조로 관리하고 완료 때 제거하며 예외를 회수한다. [Python task 문서](https://docs.python.org/3/library/asyncio-task.html#creating-tasks)의 수명 관리 원칙을 적용한다. 단순 `create_task()` 호출만으로 설계가 충족되지는 않는다.
 
 ## 4. 소유권과 불변식
 
@@ -67,7 +82,7 @@ DB 쓰기와 발행을 따로 수행하지 않고 정본과 outbox를 같은 트
 핵심 불변식은 다음과 같다.
 
 1. end와 generation admission은 같은 run 경계에서 순서를 결정한다. 먼저 수락된 generation은 종료 cutoff 계산에서 누락되지 않는다.
-2. HTTP 연결 해제와 실행 취소는 다르다. 수락 후 작업은 정본 성공 또는 영속 실패·fencing으로 끝나며, observer 해제만으로 예약을 반환하지 않는다.
+2. HTTP 연결 해제는 구독만 해제한다. 수락 후 생성은 구독자가 0명이어도 정본 성공 또는 실제 실행 오류·영속 fencing까지 진행한다. observer 해제로 producer를 취소하거나 실행 예약을 반환하지 않는다.
 3. cutoff는 모든 수락 attempt가 terminal 또는 영속 fencing된 뒤 한 번만 고정한다. committed turn을 가진 실패 attempt는 해당 턴을 제외하지 않는다.
 4. 평가 raw 결과가 역순으로 완료되어도 연속 projected cursor가 cutoff에 도달해야 정산한다. inference와 projector는 독립 용량이다.
 5. 자연 소진은 API에 대한 사실 통지다. 정산은 기존 정책에 따른 API의 명시적 FINALIZE 의도가 있어야 한다.
@@ -172,7 +187,7 @@ receipt의 `canonicalResultRef`는 정확한 owner/run/job/attempt/terminalEvent
 
 이벤트는 모든 run을 전역 순서로 처리하지 않는다. generation별 정본 receipt는 독립 멱등 반영한다. 상태 event는 완전한 scalar snapshot이므로 낮은 stateVersion은 상태를 되돌리지 않으며, 빠진 중간 버전을 단순 counter 증가로 복원하지 않는다. turn 반영 완료 cursor는 모든 필요한 참조가 존재하는 연속 구간까지만 증가한다. terminal failure도 수락 원장에 기록하여 영원히 pending으로 남지 않게 한다.
 
-SSE는 정본 commit 후의 동일 receipt를 내부 metadata로 전달한다. API는 feed와 SSE에서 같은 `apply_run_event()`를 호출한다. 로컬 트랜잭션이 성공한 후 기존 public terminal을 전달한다. feed와 경쟁해도 효과는 한 번이다. 로컬 반영 실패 시 영속 feed가 복구하며 현재 계약에서 허용하는 스트림 오류·재시도 동작을 유지한다. 정본 조회가 없는 성공 경로에서도 원본 시각·history 정합성을 유지해야 한다.
+SSE 구독 경로는 정본 commit 후의 동일 receipt를 내부 metadata로 전달한다. producer는 이 전달이나 API 반영을 기다리지 않는다. API는 feed와 SSE에서 같은 `apply_run_event()`를 호출한다. 로컬 트랜잭션이 성공한 후 기존 public terminal을 전달한다. feed와 경쟁해도 효과는 한 번이다. 로컬 반영 실패 시 영속 feed가 복구하며 현재 계약에서 허용하는 스트림 오류·재시도 동작을 유지한다. 정본 조회가 없는 성공 경로에서도 원본 시각·history 정합성을 유지해야 한다.
 
 completion이 generation event보다 먼저 오면 call을 완료하지 않는다. completion을 영속 defer하고 누락된 정확한 generation 참조만 batch 복구한다. 해당 결과가 반영된 뒤 제품 효과와 ACK를 커밋한다. 사용자 `/end` 관찰자는 자원 상한 안에서 이 상태를 기다리며 worker 실행 슬롯을 붙잡지 않는다.
 
@@ -180,25 +195,73 @@ unknown owner/run/command·다른 digest는 효과 없이 격리한다. 격리�
 
 ### 8.4 정상 경로와 복구 경로
 
-정상 turn 등록·accepted 때마다 check 작업을 만들지 않는다. 대신 API 수락 원장에 해당 turn의 복구 due를 한 번 설정하고 receipt 반영으로 해제한다. SSE/이벤트가 끊긴 turn, 만료된 lease, 진행 누락만 bounded batch로 재조회한다. history GET은 읽기 전 reconciliation을 수행하지 않으며 이미 반영된 참조를 읽는다. terminal 성공 응답을 받은 turn은 이미 로컬 반영되므로 즉시 history 조회에서 빠지지 않아야 한다.
+정상 turn 등록·accepted 때마다 check 작업을 만들지 않는다. 대신 API 수락 원장에 해당 turn의 복구 due를 한 번 설정하고 receipt 반영으로 해제한다. 영속 이벤트 지연이 정해진 복구 due를 넘은 turn, 만료된 lease, 진행 누락만 bounded batch로 재조회한다. SSE disconnect 자체는 생성 실패나 즉시 복구 storm의 근거가 아니다. history GET은 읽기 전 reconciliation을 수행하지 않으며 이미 반영된 참조를 읽는다. terminal 성공 응답을 받은 turn은 이미 로컬 반영되므로 즉시 history 조회에서 빠지지 않아야 한다.
 
 기존 lifecycle 4개 슬롯은 session/end/completion 중심으로 사용한다. 복구는 같은 총 DB 예산 안에서 별도 유한 몫으로 제한하고, ACK·completion에 최소 진행 기회를 보장한다. API 프로세스마다 모든 worker를 자동 복제하지 않고 HTTP 역할과 control 역할을 설정으로 분리한다. 프로세스 분리 자체를 성능 개선으로 판정하지 않는다.
 
-## 9. 자원 상한과 실행 수명
+## 9. 실행·전달 수명과 역압 경계
 
-| 경계 | 규칙 |
+### 9.1 실행 소유권과 수락의 원자성
+
+`GenerationExecutionOwner`를 Chat app lifespan이 소유한다. 키는 `(job_id, attempt)`이며 수락 전에 실행 자리와 정본/terminal 전달 예약을 확보한다. generation coroutine은 request task의 자식 취소 범위나 SSE iterator 안에서 실행하지 않는다. 한 job의 여러 구독자가 새 producer를 만들 수 없다.
+
+접수 순서는 유한 pre-admission 자리 확보 → 영속 job·attempt·run admission·결과 공간 예약 commit → owner registry에 producer 등록·시작 → accepted 응답이다. admission commit부터 owner 등록까지는 request 취소로 중단되지 않는 추적된 handoff 작업이 소유한다. request가 사라져도 결과를 확인하고 등록 또는 영속 실패로 끝낸다. ACK나 SSE flush를 기다리지 않는다. handoff task 수도 실행 예약 총량 안에 포함한다.
+
+commit 직후 process crash로 producer가 시작되지 않으면 영속 lease 회수가 정확한 attempt를 fencing하고 retryable 실패로 정리한다. 임의로 모델 호출을 자동 재생하지 않는다. 기존 target-attempt 재시도로 새 실행을 시작한다. 수락은 반드시 성공한다는 뜻이 아니며, 결과나 추적 가능한 실패가 남는다는 뜻이다. 프로세스가 살아 있는 단순 observer disconnect는 실패 사유가 아니다.
+
+### 9.2 모델·lease·commit
+
+producer만 provider iterator를 소비한다. provider 읽기 사이의 draft 게시에는 `await socket.send`나 `await queue.put`이 없다. 구독 버퍼 `offer()`는 즉시 반환하고, 넘친 구독자를 분리한다. generation 진행·독립 lease 갱신·commit은 subscriber drain 여부를 읽지 않는다.
+
+lease 갱신은 실행 owner의 독립된 timer task로 관리하고 job/attempt당 하나만 둔다. 갱신 주기는 lease 기간의 1/3 이하로 하고 DB 실행 대기도 갱신 여유 안에서 끝나도록 검사한다. DB executor에는 renewal·commit·cleanup의 유한 진행 몫을 예약한다. 모델·역압 동안 lease가 만료되지 않아야 하며, 실제 갱신 불능이면 새 commit은 fencing 검사로 차단한다. prompt 구성처럼 event loop를 오래 점유하는 CPU 작업도 측정하고 필요하면 유한 executor로 이동한다.
+
+모델 permit은 실제 SDK 종료 확인까지 보유한다. SDK 종료가 불확실하면 새 provider 호출을 추가하지 않는다. 실행 owner 자리는 정본 terminal 확인과 실제 cleanup 종료까지 보유한다. **READY 후 느린 SSE가 남아 있다는 이유로 실행 자리를 유지하지 않는다.** lease 만료는 실제 원격 provider 종료 증명이 아니므로, 재시도에 앞서 기존 provider timeout·격리 규칙과 fleet budget을 적용한다.
+
+DB 장애로 commit이 불확실하면 같은 job/attempt 정본을 확인한다. 유한 재시도와 기존 fencing을 사용하며 새 모델 호출로 대체하지 않는다. DB/모델의 역압은 admission을 줄이는 정상 보호 경로로 남는다.
+
+### 9.3 실시간 구독과 정본 replay
+
+accepted·정본 sentence·terminal은 기존 durable event ID로 복구할 수 있다. draft는 미확정 임시 표현이며 full transcript와 다르다. 구독자가 없으면 draft 전달 사본은 만들지 않는다. 이미 시작된 구독의 delta 중간만 조용히 버리지 않는다. 큐가 넘치면 그 연결을 닫고, 재연결은 정확한 durable cursor와 정본 결과로 복구한다. 임시 draft를 지우고 정본을 표시하는 기존 reset/terminal 동작을 iOS에서 검증한다.
+
+기본 후보는 구독당 **32 frames 또는 64KiB 중 먼저 도달하는 한도**, 가장 오래된 미전달 frame **10초**, 개별 socket write **5초**다. 이 값은 합격 수치가 아니라 최초 시험 설정이다. 최대 frame이 64KiB를 넘는 기존 합법 payload는 잘라 보내지 않고 정본 조회·호환 프레이밍 검증으로 처리한다. 기존 API max-frame 규약과 동등성을 확인하기 전 flag를 켜지 않는다.
+
+producer는 terminal event가 구독 큐에 들어갔는지를 성공 기준으로 삼지 않는다. 큐 초과·socket 중단이어도 정본과 feed가 결과를 보존한다. heartbeat도 output 작업이며 lease 갱신을 대신하지 않는다. 초과한 구독자를 닫을 때 generation의 `aclose()`를 호출하지 않는다.
+
+재연결 시 cursor는 owner/run/job/attempt로 검증한다. 아직 실행 중이면 같은 작업의 durable accepted 사실을 재생하고 이후 구독하며 새 모델 호출을 만들지 않는다. 다른 Chat replica에 도착해 live draft를 제공할 수 없으면 정본 event tail만 유한 batch로 제공한다. 전체 fleet에 draft fanout을 추가하지 않는다. 정본 tail poll은 observer 전용 DB/HTTP budget 안에서 합치고 제한한다. 프로세스별 같은 job 구독은 하나의 tail 조회를 공유한다. terminal 이후 observer는 정본 저장소에서 replay하며 완료 owner 객체를 보존하지 않는다.
+
+### 9.4 API relay와 제품 반영
+
+API upstream pump와 downstream writer를 유한 observer task group으로 나눈다. upstream을 읽고 protocol 검증한 frame을 bounded queue에 넣되 큐 초과 시 양쪽 관찰 연결만 닫는다. Chat producer는 계속 실행한다. 이 task group은 request 종료 때 정리해도 되지만 Chat 실행 owner는 이 그룹에 속하지 않는다.
+
+API의 generation receipt 반영은 feed가 독립적으로 수행한다. 정상 SSE fast path도 같은 `apply_run_event()`를 사용할 수 있으나 bounded DB 대기만 허용한다. 반영이 지연되면 public terminal 성공을 먼저 보내지 않고 해당 observer를 종료해 재조회로 복구한다. 그 대기가 Chat generation permit을 보유시키면 안 된다. ACK는 API 반영 commit의 확인이며 iOS가 마지막 byte를 받았다는 확인이 아니다.
+
+`/end`는 기존처럼 수락 generation·평가·API 제품 효과 반영을 기다린다. 클라이언트가 모든 SSE byte를 읽는 것은 종료 장벽에 포함하지 않는다. end observer가 끊겨도 영속 종료 의도는 계속 실행된다. 재접속한 iOS는 동일 의도의 완료 상태를 확인한다.
+
+### 9.5 연결 중단 의미와 취소
+
+이번 추천은 **수락 후 transport disconnect를 generation 취소로 사용하지 않는다는 동작 변경**을 포함한다. 공개 endpoint·SSE event shape·end200은 유지하지만 기존 `CLIENT_DISCONNECTED` 실패 처리와는 다르다. 불필요한 추가 모델 비용은 이미 수락한 최대 한 작업과 기존 provider deadline으로 제한한다. 명시적인 사용자 생성 취소 endpoint는 이번 범위에 추가하지 않는다.
+
+iOS가 연결 중단을 실패로 추정해 새 message ID로 재전송한다면 중복 사용자 턴이 생길 수 있다. 같은 immutable key·target attempt·정본 조회를 사용하도록 실제 iOS 계약을 검증해야 한다. 검증되지 않으면 새 동작 활성화를 차단한다. `/end`로 이미 수락한 generation을 버리지 않는 기존 장벽은 유지한다.
+
+음성 dispatch는 별도 자원·채널 수명이다. SSE disconnect만으로 음성 채널의 생존을 추정하지 않는다. 기존 voice channel·TTL·중복 방지 규약을 대조하고 end 이후 잘못된 재생이 없는지 검증한다. 본 설계는 이미 종료된 음성 채널에 계속 송신할 권한을 추가하지 않는다.
+
+### 9.6 총량과 완료 수명
+
+| 자원 | 상한·반환 조건 |
 |---|---|
-| HTTP·준비 전 | Chat `_inline_calls`의 초기 waiter 후보는 8개·250ms이며 worker 수는 기존 값이다. body size와 observer 총량도 제한한다. 수락 전 초과는 기존 capacity 오류로 반환한다. |
-| 수락된 generation | DB 예약과 프로세스 실행 상한을 함께 유지한다. 동일 run의 새 turn은 현재 순서 계약에 따라 대기 또는 충돌하며 무한 큐에 넣지 않는다. |
-| 모델 | 모델 호출 전부터 SDK 종료 확인까지 provider permit을 보유한다. timeout·취소만으로 종료를 확정하지 않는다. |
-| 준비·commit | DB executor별 running/waiting·timeout을 명시한다. 모델 실행 중 DB 연결을 보유하지 않는다. |
-| 출력 | bounded buffer와 느린 observer 해제 기한을 둔다. 정본 READY 후 출력 replay는 generation 실행 permit과 분리한다. observer가 사라져도 정본은 남는다. |
-| cleanup | 실제 provider/thread 종료가 불확실하면 permit을 보유한다. 별도 cleanup 상한을 넘으면 신규 admission을 닫고 기존 작업을 drain한다. |
-| feed·복구 | batch 20, 유한 concurrency, indexed due query를 사용한다. 복구 예약과 신규 수락 예산을 구분해 과부하 중에도 완료·ACK가 진행되게 한다. |
+| 준비 전 DB | 기존 workers와 초기 waiters 8·250ms를 사용한다. 수락 전 초과는 capacity 오류다. |
+| handoff·실행 owner | 기존 generation 실행 cap 안에서 합산한다. 완료·예외를 회수하고 실제 종료 callback에서 제거한다. |
+| provider | 모델 실행부터 SDK 종료 확인까지 보유한다. 불확실성은 기존 격리·drain 규칙을 적용한다. |
+| 구독 queue | 구독당 32 frames/64KiB, job당 최대 2개 관찰자를 초기 후보로 둔다. 초기 process queue byte cap은 hop별 8MiB로 두고 기존 observer 수 상한과 함께 적용한다. 초과 구독만 거절한다. |
+| API pump/writer | 구독 수에 비례하는 고정 2개 task와 queue를 포함해 budget을 계산한다. 종료 시 upstream·queue·task를 회수한다. |
+| fleet 연결 | API–Chat과 API–iOS socket·FD·HTTP pool·kernel buffer·listener·surge를 각각 계산한다. 1,000 logical call을 1,000 상시 SSE로 간주하지 않는다. |
+| 영속 feed | claim 최대 20, 이벤트 16KiB, batch 384KiB와 유한 concurrency를 사용한다. 미ACK를 삭제해 공간을 만들지 않는다. |
 
-모든 큐에 실행 수·waiter 수·최고 나이·거절 수·실제 보유시간을 기록한다. 8개/250ms·캐시 크기는 설계 초기값이며 성능 통과 증거가 아니다. 기존 동일 예산 비교에서는 fleet DB 73/80(관리 여유 포함), provider 48/64라는 계획 총량을 늘리지 않는다. startup 검사는 replica·surge·drain 중 중복 프로세스·listener 연결까지 합산한다.
+메모리 상한식은 `실행 cap × 실행당 최대 사용량 + 구독 cap × (queue byte cap + frame/HTTP overhead) + cache cap + control budget`이다. 전체 prompt의 일시 메모리는 실행당 사용량에 포함하며 FREE 이력을 자르지 않는다. 1,000개 동시 구독이면 64KiB queue만 각 hop에서 약 62.5MiB이므로 총량을 먼저 계산한다. Python 객체·socket buffer는 그 밖의 비용이며 RSS 실측이 필요하다. 기존 observer 128 등 한도를 조용히 올려 동일 예산 개선이라고 보고하지 않는다.
 
-generation feed의 영속 미ACK 공간도 admission 때 예약해야 한다. `generation_delivery` capacity를 별도로 두고 초기 cap은 10,000 receipts로 한다. attempt당 terminal receipt 한 자리를 미리 확보하고 성공·실패 중 하나만 사용한다. run 상태 통지는 run당 현재 미전달 snapshot 한 자리로 합칠 수 있으나, 이미 claim한 snapshot은 불변으로 유지하고 successor를 원자적으로 기록한다. 그 두 자리까지 예약한다. 완료 시 outbox 부족으로 수락 작업의 commit을 거절하는 구현은 금지한다. 저장 장애는 재시도와 fencing으로 처리하며 작업을 성공 처리하지 않는다.
+동일 예산 비교는 fleet DB 73/80·provider 48/64 계획 총량을 늘리지 않는다. 실제 1,000 SSE 목표의 observer/FD/memory 예산 증설은 별도 실험으로 표시한다. 모든 큐에 bytes·count·oldest_age·detach_reason, 모든 실행에 subscriber_count와 무관한 진행 시각을 기록한다.
+
+generation feed의 미ACK 공간은 admission 때 별도로 예약한다. 초기 `generation_delivery` cap은 10,000 receipts이며 attempt당 terminal 한 자리를 확보한다. run 상태는 claim된 불변 snapshot과 최신 successor 두 자리까지 예약한다. ACK 때 정확히 한 번 반환한다. 완료 시 outbox 부족으로 이미 수락한 정본 commit을 거절하지 않는다.
 
 ## 10. 운영 데이터와 보존 데이터 수명
 
@@ -217,16 +280,16 @@ generation feed의 영속 미ACK 공간도 admission 때 예약해야 한다. `g
 
 ## 11. 적용 순서·전환·롤백
 
-1. 최신 main과 감사 구현을 격리 사본에 통합하고 기존 정합성 기준을 재현한다. Chat main의 schema snapshot 정리를 살리면서 lifecycle 0014와 batch 테스트를 복원한다.
-2. 최소 조회·중복 content 제거·준비 전 유한 대기·lifecycle 접수/실행 분리를 먼저 적용한다. 공개 계약과 기존 event 경로는 유지한다.
-3. session head·증분 execution state·active stats를 shadow 계산해 기존 결과와 대조한다. backfill은 keyset batch와 재시작 cursor를 사용한다.
-4. 새 예약 counter·outbox·API receipt 저장을 additive migration으로 추가한다. 모든 호환 writer/consumer를 배치한 뒤 dual-write를 켠다. 이 단계에서는 기존 reconciliation이 기준 경로다.
-5. 기존 결과와 receipt의 owner·attempt·시각·digest·history·cutoff를 대조한 후 새 API 반영을 켠다. 정상 check·terminal GET·history 전 reconciliation을 제거한다.
-6. 동등성·정합성·동일 예산 성능이 통과하면 hot/cold 이동과 독립 역할 배치를 적용하고 replica 실험을 한다.
+1. 최신 main과 감사 구현을 격리 통합하고, 기존 workload와 실제 역압 기준 시험을 먼저 기록한다. ASGI send 중단·읽기 중단·TCP backpressure를 구분한다.
+2. C1의 유한 admission과 C7의 실행 owner·구독 분리, API A0의 bounded relay를 첫 구조 묶음으로 구현한다. 기존 정본/reconciliation을 복구 기준으로 사용한다. zero-subscriber·accept handoff·lease·crash 시험을 통과하기 전 활성화하지 않는다.
+3. C5·C6 및 API A2·A3의 결과 공간 예약·영속 receipt·독립 반영을 구현한다. dual-write를 비교한 뒤 정상 terminal 재조회·check를 A4에서 제거한다.
+4. C2·A1의 얇은 조회, C3·C4의 session/execution 증분 모델을 적용한다. read-only 최적화는 앞당길 수 있으나 역압 격리 통과를 대신하지 않는다.
+5. hot/cold 이동·역할 분리와 replica 실험을 수행한다. 동일 코드·동일 부하에 느린 수신자 비율을 바꾸어 정상 사용자 지연과 실행 점유가 유지되는지 판정한다.
+6. iOS disconnect/retry·draft reset·음성 채널 의미를 확인하고 호환 버전 전체를 배치한 뒤 새 disconnect 의미를 켠다. 실제 1,000 활동 사용자·음성 연결은 별도 출시 gate다.
 
 backfill 중 online writer는 동일 트랜잭션에서 신·구 표현을 갱신한다. counter 초기화는 신규 admission을 잠깐 닫고 기존 수락 작업을 drain한 뒤 정확한 예약 수를 저장한다. 허용 상한을 이미 넘은 경우 debt로 시작해 신규 수락만 막는다. 정책 trigger 교체 중 구 writer가 새 예약을 우회하지 못하게 capability/version gate를 둔다.
 
-롤백은 신규 기능 admission flag를 끄되 이미 수락한 command/event의 실행·소비·ACK를 유지한다. 새 타입을 모르는 구 바이너리로 되돌리지 않고 직전 호환 바이너리로 되돌린다. counters·outbox에 미완료가 있으면 schema downgrade를 차단한다. dual-write divergence가 있으면 새 admission을 멈추고 정본을 대조한다. rollback으로 과거 결과나 tombstone을 삭제하지 않는다.
+run/attempt에 execution ownership version을 pin한다. rollback 중 기존 SSE iterator가 새 owner의 작업을 중복 실행하거나 cancel하지 못하게 한다. 신규 연결도 pin된 version의 관찰 경로를 사용한다. 롤백은 신규 기능 admission flag를 끄되 이미 수락한 command/event의 실행·소비·ACK를 유지한다. 새 타입을 모르는 구 바이너리로 되돌리지 않고 직전 호환 바이너리로 되돌린다. counters·outbox에 미완료가 있으면 schema downgrade를 차단한다. dual-write divergence가 있으면 새 admission을 멈추고 정본을 대조한다. rollback으로 과거 결과나 tombstone을 삭제하지 않는다.
 
 원격 push·CI 실행·배포·Terraform 변경은 여기서 수행하지 않는다. 실제 변경·검증·drain/rollback 절차가 준비된 뒤 사용자 최종 확인을 한 번 받는다.
 

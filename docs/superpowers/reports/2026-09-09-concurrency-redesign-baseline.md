@@ -56,3 +56,14 @@ Chat 경로의 공통 prefix는 `/private/tmp/rqc-capacity-1-5-20260908/src/rela
 ## 결과 구분
 
 설계와 단계별 구현·검증 계획 작성은 완료했다. 제품 코드 구현·통합·새 성능 및 장애 검증은 수행하지 않았다. 현재 worktree의 변경은 새 문서뿐이다. 기존 `normal1000-03` FAIL은 그대로이며, high100의 로컬 PASS도 실제 iOS 출시 승인으로 확대하지 않는다.
+
+
+## v2 추가 코드 대조와 설계 변경
+
+v1 문서 commit은 `fd7b20f`다. v2는 사용자와 논의한 새 문제 정의에 따라 실행·전달 수명 분리를 최우선으로 옮겼다. 기존 부하 수치나 FAIL은 바꾸지 않았다.
+
+Chat 감사 코드 `application/inline_generation.py`의 `InlineGenerationSession.events()`는 `_events()`를 소비하면서 yield하고 finally에서 `aclose()`한다. `_events()`는 provider 결과를 읽고 draft를 yield한 후 다음 소비 때 진행한다. lease 갱신도 같은 루프의 heartbeat 경로에 있다. 이 구조는 소비자 진행과 생성 진행의 결합을 보여준다. 실제 TCP 역압의 전파 범위·기존 실패 기여도는 새 시험 전까지 미확인이다.
+
+v2는 프로세스 소유 실행 owner와 유한 구독을 도입하는 설계다. 수락 후 disconnect를 CLIENT_DISCONNECTED 실패로 바꾸는 기존 동작도 수정 제안에 포함한다. API A0·Chat C7을 첫 구조 묶음으로, V-BP를 첫 검증 gate로 올렸다. 이미 수락한 작업을 observer 취소로 버리지 않고, crash는 기존 lease·attempt fencing으로 추적한다. 새 generation 큐 worker는 만들지 않는다.
+
+이번 개정도 문서만 수정한다. 코드 구현·실제 backpressure 시험·iOS 동작 검증은 아직 수행하지 않았다.

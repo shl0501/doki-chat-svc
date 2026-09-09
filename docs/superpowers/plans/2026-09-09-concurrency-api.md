@@ -4,7 +4,7 @@
 
 **Goal:** call·진행 소유권과 완료 의미를 유지하면서 정상 요청의 Chat 재조회와 check 작업을 줄인다.
 
-**Architecture:** API는 Chat 정본 receipt를 한 로컬 트랜잭션으로 멱등 반영한다. 정상 반영과 누락 복구를 분리하고, control worker의 fleet 자원 총량을 고정한다.
+**Architecture:** API는 upstream pump와 downstream writer를 유한 observer 수명으로 관리하고, Chat 실행을 취소하지 않는다. API는 Chat 정본 receipt를 한 로컬 트랜잭션으로 멱등 반영한다. 정상 반영과 누락 복구를 분리하고, control worker의 fleet 자원 총량을 고정한다.
 
 **Tech Stack:** FastAPI, SQLAlchemy async, PostgreSQL, Alembic, pytest, uv를 사용한다.
 
@@ -19,6 +19,28 @@
 - API 구현 사본은 감사 `d5c5260`에서 새로 격리하며 기존 `/private/tmp/api-capacity-1-5-20260908`을 편집하지 않는다.
 
 아래 경로는 API 저장소 기준이다. 새 함수·파일은 구현할 계약이며 현재 있는 것으로 가정하지 않는다. `AGENTS.md`·wiki routing을 구현 시 다시 적용하고, 스키마 변경에 필요한 ADR-0019·ERD·schema를 읽은 뒤 additive migration을 만든다. 과거 migration 066은 바꾸지 않는다.
+
+## v2 실행 순서
+
+Chat C7과 **A0**를 먼저 검증한다. A2·A3의 독립 정본 반영, A1·A4의 불필요한 조회 제거, A5의 운영 역할 분리를 이어서 수행한다. A0는 기존 정본 복구를 유지한 채 실행 독립성을 검증할 수 있어야 한다.
+
+## A0. bounded relay와 연결 취소 경계
+
+**Files:** 새 `app/services/chat_stream/relay_observer.py`, `tests/test_relay_observer.py`, `tests/integration/test_relay_backpressure.py`를 만든다. `app/api/routes/conversation_stream.py`, `app/services/chat_stream/capacity.py` 및 현재 ManagedStreamingResponse/ManagedUpstream 구현을 import에서 찾아 수정한다.
+
+**Interfaces:** `RelayObserver.run(upstream, downstream)`은 pump/writer 두 task와 bounded byte/count queue를 소유한다. `close(reason)`은 이 observer의 upstream·downstream·queue만 닫는다. Chat generation 취소 호출을 추가하지 않는다. 전체 observer cap과 transient preparation cap을 구분한다.
+
+- [ ] fake downstream send를 event로 막은 뒤 upstream이 유한 queue까지 읽고 초과 시 닫히는 시험을 작성한다. producer는 Chat C7의 별도 owner이며 계속 정본을 확정해야 한다.
+- [ ] 초기 queue 32 frames/64KiB·oldest age 10초·send timeout 5초를 설정 가능하게 만든다. aggregate queued bytes도 초기 process cap 8MiB로 제한한다. count만 제한하고 큰 frame bytes를 무한히 유지하지 않는다.
+- [ ] 실제 TCP reader를 멈춘 시험에서 user→API 역압과 API→Chat reader 정지를 각각 주입한다. mock send 차단 시험과 별도로 보고한다.
+- [ ] terminal 직전 API DB apply를 막는다. public terminal 성공은 보내지 않되 Chat 정본 commit·실행 자리 반환이 진행되어야 한다. 복구는 기존 reconciliation 또는 A3 feed가 담당한다.
+- [ ] 같은 immutable key·cursor로 재연결해 READY를 읽으며 새 generation 호출이 없는지 검사한다. 느린 구독과 정상 구독의 오류 수를 구분한다.
+- [ ] request disconnect·timeout·upstream EOF·task 예외에서 pump/writer/queue가 모두 종료되는지 검사한다. generation job 실패를 일괄 기록하는 경로가 남아 있으면 제거한다.
+- [ ] iOS 연결 중단 후 새 message ID 재전송 여부, 임시 draft reset, `/end` 재접속과 음성 채널 동작을 확인한다. 호환되지 않으면 새 ownership flag 활성화를 차단하고 제품 동작 수정 범위를 보고한다.
+
+```bash
+uv run pytest tests/test_relay_observer.py tests/integration/test_relay_backpressure.py tests/test_chat_stream_lifespan.py tests/test_conversation_stream_api.py -q
+```
 
 ## A1. 연결된 run의 원격 상태 확인 제거
 
@@ -64,7 +86,7 @@ uv run pytest tests/test_run_event_application.py tests/integration/test_run_eve
 - [ ] Chat 정본 receipt를 포함한 terminal을 받고 canonical GET을 호출하지 않은 채 history 참조·timestamp를 저장하는 시험을 작성한다. public terminal은 로컬 commit 이후에만 나가야 한다.
 - [ ] receipt가 없는 구 SSE는 기존 reconciliation 경로로 처리한다. flag를 끄더라도 새 receipt의 pending ACK는 처리한다. 새·구 포맷 혼합 테스트를 작성한다.
 - [ ] feed claim은 고정 수의 consumer만 수행하도록 한다. per-result task를 무한 생성하지 않는다. 정확한 lease token ACK와 durable ACK retry를 구현한다.
-- [ ] consumer 취소·ACK 응답 소실·stale token·unknown digest·마지막 decoded event 보존을 검사한다. defer 시 DB next_due commit 이후 release해야 한다.
+- [ ] observer 종료와 독립된 consumer 취소·ACK 응답 소실·stale token·unknown digest·마지막 decoded event 보존을 검사한다. defer 시 DB next_due commit 이후 release해야 한다.
 - [ ] 아래 회귀를 실행하고 commit한다.
 
 ```bash
@@ -107,5 +129,7 @@ git diff --check
 ```
 
 ## 전환 조건
+
+수락 attempt에 ownership version을 pin한다. 구 request-owned 실행과 새 process-owned 실행을 같은 attempt에 섞지 않는다. rollback은 신규 admission만 전환하고 새 owner 작업은 drain한다. disconnect를 실패로 간주하는 iOS 동작이 남아 있으면 새 의미를 활성화하지 않는다.
 
 Chat C6와 API A2·A3가 모든 replica에서 호환되기 전에 event 반영을 켜지 않는다. A4의 정상 check 제거는 receipt/history 정합성 대조 후에만 켠다. feature flag를 끄더라도 이미 수락한 event·command 소비·ACK는 유지한다. A5 역할 분리는 총량 고정 성능 비교 후 도입하며, replica 수 증가를 단독 개선 근거로 보고하지 않는다.
