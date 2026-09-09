@@ -7,7 +7,15 @@ import socket
 import time
 
 
-def install_api_transport_probe(app, *, probe_id, token, write_high_water=1024, write_low_water=256):
+def comment_padding(body, size, remaining):
+    """Transparent wire fault only at complete SSE boundaries; never split text."""
+    if (not body or len(body) > 262144 or not 3 <= size <= 4096 or remaining < size
+            or not body.endswith((b"\n\n", b"\r\n\r\n"))):
+        return body
+    return body + b":" + b" " * (size - 3) + b"\n\n"
+
+
+def install_api_transport_probe(app, *, probe_id, token, write_high_water=1024, write_low_water=256, comment_padding_bytes=4096):
     """Return (ASGI wrapper, H11Protocol class) for one owned synthetic request.
 
     Runtime must pass returned protocol as uvicorn's http= and use loopback only.
@@ -23,6 +31,8 @@ def install_api_transport_probe(app, *, probe_id, token, write_high_water=1024, 
         raise ValueError('internal probe token required')
     if not 0 < write_low_water < write_high_water <= 16384:
         raise ValueError("bounded test-only write watermarks required")
+    if type(comment_padding_bytes) is not int or not 0 <= comment_padding_bytes <= 4096:
+        raise ValueError("bounded comment padding required")
     identity = probe_id.encode()
     metrics = dict(pause_writing=0, resume_writing=0, max_write_buffer_bytes=0,
                    max_send_wait_ms=0.0, blocked_send_count=0, max_blocked_send_wait_ms=0.0,
@@ -30,11 +40,16 @@ def install_api_transport_probe(app, *, probe_id, token, write_high_water=1024, 
                    request_started=False, request_finished=False,
                    transport_is_closing=False, connection_lost=False,
                    socket_send_buffer_requested=4096, socket_send_buffer_effective=None,
-                   write_high_water=write_high_water, write_low_water=write_low_water)
+                   write_high_water=write_high_water, write_low_water=write_low_water,
+                   padding_per_body=comment_padding_bytes, padding_total_cap=4*1024*1024,
+                   padding_added_bytes=0, padding_body_count=0, padding_retained_bytes=0,
+                   padding_retained_peak_bytes=0, padding_skipped_bodies=0)
 
     def selected(scope):
         return (scope is not None and scope.get('type') == 'http'
-                and (b'x-capacity-probe-id', identity) in scope.get('headers', ()))
+                and (b'x-capacity-probe-id', identity) in scope.get('headers', ())
+                and any(key == b'x-rqc-internal-token' and hmac.compare_digest(value, token.encode())
+                        for key, value in scope.get('headers', ())))
 
     class Protocol(H11Protocol):
         def connection_made(self, transport):
@@ -84,8 +99,25 @@ def install_api_transport_probe(app, *, probe_id, token, write_high_water=1024, 
             return
         metrics['request_started'] = True
         metrics['active_requests'] = 1
+        is_sse = False
 
         async def measured_send(message):
+            nonlocal is_sse
+            if message['type'] == 'http.response.start':
+                is_sse = any(key.lower() == b'content-type' and value.split(b';')[0].strip() == b'text/event-stream'
+                             for key, value in message.get('headers', ()))
+            original_body = message.get('body', b'')
+            if is_sse and original_body:
+                padded = comment_padding(original_body, comment_padding_bytes,
+                                         metrics['padding_total_cap']-metrics['padding_added_bytes'])
+                if padded is not original_body:
+                    metrics['padding_added_bytes'] += len(padded)-len(original_body)
+                    metrics['padding_body_count'] += 1
+                    metrics['padding_retained_bytes'] = len(padded)
+                    metrics['padding_retained_peak_bytes'] = max(metrics['padding_retained_peak_bytes'], len(padded))
+                    message = {**message, 'body':padded}
+                else:
+                    metrics['padding_skipped_bodies'] += 1
             started = time.monotonic()
             transport = scope.get('_capacity_probe_transport')
             if transport is not None:
@@ -104,6 +136,7 @@ def install_api_transport_probe(app, *, probe_id, token, write_high_water=1024, 
                 if transport is not None:
                     metrics['max_write_buffer_bytes'] = max(
                         metrics['max_write_buffer_bytes'], transport.get_write_buffer_size())
+                metrics['padding_retained_bytes'] = 0
                 elapsed_ms = (time.monotonic() - started) * 1000
                 metrics['max_send_wait_ms'] = max(metrics['max_send_wait_ms'], elapsed_ms)
                 if blocked:

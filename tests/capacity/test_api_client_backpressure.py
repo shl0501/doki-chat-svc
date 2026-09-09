@@ -51,7 +51,7 @@ def test_sender_hook_measures_real_send_lifetime_and_authenticates_snapshot():
         async def receive():
             return {'type':'http.request','body':b''}
         scope = dict(type='http', asgi={'version':'3.0'}, method='GET', path='/stream',
-                     raw_path=b'/stream', query_string=b'', headers=[(b'x-capacity-probe-id',b'one')],
+                     raw_path=b'/stream', query_string=b'', headers=[(b'x-capacity-probe-id',b'one'),(b'x-rqc-internal-token',b'secret')],
                      scheme='http', server=('localhost',80), client=('localhost',1), http_version='1.1')
         await wrapped(scope, receive, send)
         await wrapped(scope, receive, send)
@@ -118,7 +118,7 @@ def test_send_entered_on_paused_flow_is_counted_separately():
         async def receive():
             return {'type':'http.request', 'body':b''}
         scope = dict(type='http', asgi={'version':'3.0'}, method='GET', path='/stream',
-                     raw_path=b'/stream', query_string=b'', headers=[(b'x-capacity-probe-id',b'one')],
+                     raw_path=b'/stream', query_string=b'', headers=[(b'x-capacity-probe-id',b'one'),(b'x-rqc-internal-token',b'secret')],
                      scheme='http', server=('localhost',80), client=('localhost',1), http_version='1.1',
                      _capacity_probe_flow=SimpleNamespace(write_paused=True))
         await wrapped(scope, receive, send)
@@ -238,3 +238,48 @@ def test_unfinished_or_empty_checks_fail_at_deadline():
     from scripts.probe_api_client_backpressure import classify_checks
     assert classify_checks({}) == 'FAIL'
     assert classify_checks({'api_tcp_write_blocked':False, 'canonical_dialogue_exact':False}) == 'FAIL'
+
+
+def test_padding_only_at_complete_boundaries_and_exact_total_cap():
+    from scripts.capacity.api_sender_probe import comment_padding
+    frame = b'id: 1\nevent: accepted\ndata: {"ok":true}\n\n'
+    padded = comment_padding(frame, 4096, 4096)
+    assert padded[:len(frame)] == frame and len(padded)-len(frame) == 4096
+    assert all(line.startswith(b':') or not line for line in padded[len(frame):].splitlines())
+    assert comment_padding(frame[:-1], 4096, 4096) == frame[:-1]
+    assert comment_padding(b'data: \xe3\x81', 4096, 4096) == b'data: \xe3\x81'
+    assert comment_padding(frame, 4096, 4095) == frame
+    assert comment_padding(b'', 4096, 4096) == b''
+
+
+def test_authenticated_padding_preserves_business_frames_and_tracks_retention():
+    from fastapi import FastAPI
+    from fastapi.responses import StreamingResponse
+    from fastapi.testclient import TestClient
+    app = FastAPI()
+    chunks = [b'id: 1\nevent: accepted\ndata: {"ok":', b'true}\n\n', b': heartbeat\n\n']
+    @app.get('/stream')
+    async def stream():
+        async def body():
+            for part in chunks: yield part
+        return StreamingResponse(body(), media_type='text/event-stream')
+    wrapped, _ = install_api_transport_probe(app, probe_id='one', token='secret')
+    with TestClient(wrapped) as client:
+        unauthorized = client.get('/stream', headers={'X-Capacity-Probe-Id':'one'})
+        assert unauthorized.content == b''.join(chunks)
+        response = client.get('/stream', headers={'X-Capacity-Probe-Id':'one','X-RQC-Internal-Token':'secret'})
+        actual = [line for line in response.content.splitlines() if line and not line.startswith(b':')]
+        expected = [line for line in b''.join(chunks).splitlines() if line and not line.startswith(b':')]
+        assert actual == expected
+        metrics = client.get('/internal/probe-sender', headers={'X-RQC-Internal-Token':'secret'}).json()
+        assert metrics['padding_added_bytes'] == 8192 and metrics['padding_body_count'] == 2
+        assert metrics['padding_skipped_bodies'] == 1
+        assert metrics['padding_retained_bytes'] == 0
+        assert 4096 < metrics['padding_retained_peak_bytes'] <= 262144+4096
+        assert metrics['padding_total_cap'] == 4*1024*1024
+    from scripts.capacity.api_sender_probe import comment_padding
+    remaining = 4*1024*1024
+    for _ in range(1025):
+        body = b'data: x\n\n'
+        remaining -= len(comment_padding(body,4096,remaining))-len(body)
+    assert remaining == 0

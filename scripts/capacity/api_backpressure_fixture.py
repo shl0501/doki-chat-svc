@@ -102,7 +102,8 @@ async def reading_control(config, output, user, measurements, fixture):
             base_url=config["API_URLS"][0],
             timeout=40,
             trust_env=False,
-            headers={"X-Capacity-Probe-Id": config["PROFILE"]["api_sender_probe_id"]},
+            headers={"X-Capacity-Probe-Id": config["PROFILE"]["api_sender_probe_id"],
+                 "X-RQC-Internal-Token": config["INTERNAL_TOKEN"]},
         ) as client,
     ):
         driver = Driver(client, measurements, SimpleNamespace(stream_deadline=40))

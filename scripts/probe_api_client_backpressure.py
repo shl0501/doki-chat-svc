@@ -163,6 +163,7 @@ def load_fixture(path):
         validate_target(Target(process='owned', url=value[name]))
     target.headers = {key: value for key, value in target.headers.items() if key.lower() != 'x-capacity-probe-id'}
     target.headers['X-Capacity-Probe-Id'] = value['probe_id']
+    target.headers['X-RQC-Internal-Token'] = value['internal_token']
     return value, target
 
 
