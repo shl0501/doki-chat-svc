@@ -132,7 +132,28 @@ def serve(args, config):
             return generated()
 
     owner_cap = args.target + config["owner_probe_reserve"]
-    calls = BoundedCallRunner(
+    call_rejections = []
+
+    class MeasuredCalls(BoundedCallRunner):
+        async def run(self, operation, *values, **kwargs):
+            from relationship_quest_chat.adapters.http.bounded_calls import (
+                BoundedCallCapacityExceeded,
+            )
+
+            try:
+                return await super().run(operation, *values, **kwargs)
+            except BoundedCallCapacityExceeded as exc:
+                call_rejections.append(
+                    {
+                        "operation": operation.__name__,
+                        "error": str(exc),
+                        "running": self.running,
+                        "waiting": self.waiting,
+                    }
+                )
+                raise
+
+    calls = MeasuredCalls(
         config["db_call_workers"],
         max_waiters=config["db_call_waiters"],
         wait_timeout=config["db_call_wait_seconds"],
@@ -215,6 +236,7 @@ def serve(args, config):
             "capacity_active": capacity.active,
             "queued_bytes": owner.queued_bytes,
             "db_calls_waiting": calls.waiting,
+            "db_call_rejections": list(call_rejections),
             "db_calls_running": calls.running,
             "rss_peak_bytes": usage.ru_maxrss * (1 if sys.platform == "darwin" else 1024),
             "file_descriptors": len(
@@ -237,6 +259,17 @@ def serve(args, config):
                     "error_code": job.last_error_code,
                     "retryable": job.last_error_retryable,
                     "lease_present": job.lease_expires_at is not None,
+                    "terminal": (
+                        lambda event: (
+                            None
+                            if event is None
+                            else {
+                                "type": event.event_type,
+                                "attempt": event.payload.get("attempt"),
+                                "event_id": event.event_id,
+                            }
+                        )
+                    )(repo.generation_terminal_event(job.job_id, claim_attempt=job.attempts)),
                 }
                 for job in jobs
                 if job is not None
