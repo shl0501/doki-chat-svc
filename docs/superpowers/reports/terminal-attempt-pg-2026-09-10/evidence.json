@@ -1,0 +1,44 @@
+{
+  "status": "PASS",
+  "passed": 24,
+  "duration_seconds": 13.14,
+  "log_sha256": "449f6b86a00f2b3ceff66bc05d1c26837356d9d2c15d89d652a298b06c5a63fb",
+  "log_bytes": 1448,
+  "raw_log_path": "/private/tmp/rqc-terminal-fence-pg-20260910.log",
+  "executed_chat_sha": "1bcd6ea5a5071535e5d68872c3f7a3f494ebd647",
+  "source_provenance": "Coordinator supplied executed frozen SHA; quiet pytest log does not embed command or SHA. Reviewer verified log result and source test scope, did not rerun.",
+  "test_files": [
+    "tests/test_assessment_admission_postgres.py",
+    "tests/test_opening_terminal_attempt_postgres.py"
+  ],
+  "terminal_cases": {
+    "message": [
+      "replacement_READY",
+      "replacement_FAILED"
+    ],
+    "opening": [
+      "replacement_READY",
+      "replacement_FAILED"
+    ]
+  },
+  "snapshot_tables": [
+    "generation_jobs",
+    "generation_events",
+    "assessment_admission_credits",
+    "dialogue_turns",
+    "assessment_jobs",
+    "capacity_counters",
+    "chapter_runs"
+  ],
+  "limitations": [
+    "Not a full-suite rerun at this SHA.",
+    "Not a full RUN_STATE delivery/reservation/producer/tombstone snapshot.",
+    "No load/capacity or real-vendor/voice qualification.",
+    "Earlier full regression at 7339 remains separate evidence."
+  ],
+  "review_actions": [
+    "Read saved log",
+    "Read exact committed test source",
+    "Checked result suffix and SHA256; no database or service calls"
+  ]
+}
