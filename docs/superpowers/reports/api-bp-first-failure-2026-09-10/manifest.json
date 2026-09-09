@@ -1,0 +1,217 @@
+{
+  "profile": {
+    "name": "api-backpressure-no-read",
+    "expected_overload": false,
+    "worker_slots": 4,
+    "worker_poll_seconds": 0.25,
+    "dialogue_seconds": 0.5,
+    "assessment_seconds": 1.0,
+    "clip_seconds": 0.1,
+    "target_utilization": 0.7,
+    "global_limit": 200,
+    "member_limit": 10,
+    "worker_pool": 6,
+    "worker_overflow": 0,
+    "chat_pool": 6,
+    "chat_overflow": 2,
+    "api_pool": 5,
+    "api_overflow": 10,
+    "db_connection_budget": 80,
+    "admin_connection_reserve": 8,
+    "process_rss_mib": 512,
+    "fleet_rss_mib": 4096,
+    "api_provider_slots": 4,
+    "api_finalization_slots": 4,
+    "api_finalization_http_slots": 4,
+    "turns_per_call": 8,
+    "opening_source": "pinned",
+    "lifecycle_overhead_seconds": 90,
+    "synthetic_provider_concurrency": 64,
+    "synthetic_provider_rpm": 100000,
+    "synthetic_provider_tpm": 160000000,
+    "chat_provider_rpm": 10000,
+    "chat_provider_tpm": 55000000,
+    "worker_provider_rpm": 10000,
+    "worker_provider_tpm": 10000000,
+    "api_provider_rpm": 10000,
+    "api_provider_tpm": 10000000,
+    "planned_generation_reserved_tokens": 39899,
+    "users": 1,
+    "active_users": 1,
+    "rate": 0.15,
+    "duration": 1,
+    "workers": 1,
+    "generation_slots": 16,
+    "api_http_replicas": 1,
+    "api_sender_probe_id": "BoundedSenderOne",
+    "execution_state": true,
+    "process_owned_generation": true,
+    "run_events": true,
+    "session_heads": true,
+    "bound_run_admission": true,
+    "event_driven_recovery": true,
+    "backpressure": {
+      "mode": "no-read",
+      "characters": 8000,
+      "chunk_characters": 1,
+      "provider_seconds": 12,
+      "duration": 45
+    }
+  },
+  "validation": {
+    "profile": "api-backpressure-no-read",
+    "target_turns_per_second": 0.15,
+    "expected_overload": false,
+    "external_requests": 0,
+    "admission": {
+      "global_limit": 200,
+      "member_limit": 10
+    },
+    "db_connections": 37,
+    "provider_allocation": {
+      "processes": 3,
+      "concurrency": 24,
+      "rpm": 30000,
+      "tpm": 75000000
+    },
+    "confirmed_provider_quota": false,
+    "synthetic_provider_quota": {
+      "concurrency": 64,
+      "rpm": 100000,
+      "tpm": 160000000
+    },
+    "opening": {
+      "source": "pinned",
+      "model_calls_per_call": 0,
+      "calls_per_second": 0.01875,
+      "note": "Pinned openings still consume inline admission and lifecycle work."
+    },
+    "lifecycle": {
+      "execution_slots": 4,
+      "http_reserved_slots": 4,
+      "session_requests_per_second": 0.01875,
+      "end_requests_per_second": 0.01875,
+      "combined_requests_per_second": 0.0375,
+      "initial_sessions": 1,
+      "measured_service_p95_seconds": null,
+      "capacity_proven": false,
+      "overhead_timeout_seconds": 90,
+      "note": "Churn averages are not a burst bound; session/end service time is unmeasured."
+    },
+    "generation": {
+      "slots": 16,
+      "required_slots": 1,
+      "theoretical_tps": 32.0,
+      "operation_requests_per_second": 0.15,
+      "conservative_generated_opening_required_slots": 1,
+      "required_rpm": 13,
+      "allocated_rpm": 10000,
+      "token_plan": {
+        "reserved_tokens_per_request": 39899,
+        "planned_reservation_tokens_per_minute": 359091.0,
+        "required_tpm_at_target_utilization": 512988,
+        "configured_tpm": 55000000,
+        "billed_tokens": false,
+        "note": "Conservative input/output reservation planning, not billed usage or provider quota; later history/retries and per-worker/API token demand still require observation."
+      }
+    },
+    "assessment": {
+      "slots": 4,
+      "required_slots": 1,
+      "theoretical_tps": 3.2,
+      "operation_requests_per_second": 0.15,
+      "required_rpm": 13,
+      "allocated_rpm": 10000
+    },
+    "clip": {
+      "slots": 4,
+      "required_slots": 1,
+      "theoretical_tps": 40.0,
+      "operation_requests_per_second": 0.15,
+      "required_rpm": 13,
+      "allocated_rpm": 10000
+    },
+    "legacy_single_api_pool_estimate": true
+  },
+  "source_chat": {
+    "commit": "7d33596ce61b4c1bfccdf500d68e54375ed45f62",
+    "status": "?? .venv"
+  },
+  "source_api": {
+    "commit": "4247c6c0d87bc39f1186e3bcf240f8db60d43a8d",
+    "status": "?? .venv"
+  },
+  "processes": [
+    "fake",
+    "chat",
+    "api-http-0",
+    "api-control",
+    "worker0"
+  ],
+  "scope": "synthetic loopback HTTP/PG; no vendor, audio, iOS, or remote qualification",
+  "api_topology": {
+    "version": 1,
+    "groups": [
+      {
+        "name": "http",
+        "role": "http",
+        "replicas": 1,
+        "workers": 1,
+        "surge": 1,
+        "draining": 0,
+        "request_slots": 100,
+        "preparing_slots": 100,
+        "binding_slots": 32,
+        "active_stream_slots": 100,
+        "end_observers": 128,
+        "stream_http_connections": 100,
+        "rest_http_connections": 16,
+        "rest_short_slots": 4,
+        "history_slots": 4,
+        "control_http_slots": 8,
+        "control_execution_slots": 0,
+        "db_pool": 8,
+        "db_overflow": 0,
+        "relay_bytes": 8388608,
+        "frame_bytes": 262144,
+        "provider_slots": 4,
+        "fd_baseline": 64,
+        "fd_limit": 1024
+      },
+      {
+        "name": "control",
+        "role": "control",
+        "replicas": 1,
+        "workers": 1,
+        "surge": 0,
+        "draining": 0,
+        "request_slots": 0,
+        "preparing_slots": 0,
+        "binding_slots": 0,
+        "active_stream_slots": 0,
+        "end_observers": 0,
+        "stream_http_connections": 0,
+        "rest_http_connections": 8,
+        "rest_short_slots": 2,
+        "history_slots": 2,
+        "control_http_slots": 4,
+        "control_execution_slots": 4,
+        "db_pool": 6,
+        "db_overflow": 0,
+        "relay_bytes": 0,
+        "frame_bytes": 0,
+        "provider_slots": 0,
+        "fd_baseline": 64,
+        "fd_limit": 1024
+      }
+    ],
+    "limits": {
+      "db_connections": 80,
+      "provider_slots": 64,
+      "queue_bytes": 134217728,
+      "control_execution_slots": 4,
+      "reserved_db_connections": 58,
+      "reserved_provider_slots": 44
+    }
+  }
+}

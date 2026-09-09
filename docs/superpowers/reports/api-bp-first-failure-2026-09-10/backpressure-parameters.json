@@ -1,0 +1,11 @@
+{
+  "mode": "no-read",
+  "characters": 8000,
+  "chunk_characters": 1,
+  "provider_seconds": 12,
+  "duration": 45,
+  "synthetic_only": true,
+  "performance_qualification": false,
+  "dialogue_utf8_bytes": 23998,
+  "fake_provider_sha256": "b22e99a0c16a7f8c7712ae20903957482c76ef1ee85ac1c6e1c9192d01704472"
+}

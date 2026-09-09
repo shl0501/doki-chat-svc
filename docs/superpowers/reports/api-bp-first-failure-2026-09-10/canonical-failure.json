@@ -1,0 +1,8 @@
+{
+  "source": "owned database-archive.sql exact turn1 generation row",
+  "status": "FAILED",
+  "last_error_code": "DIALOGUE_RESPONSE_INVALID",
+  "retryable": false,
+  "attempt": 1,
+  "committed_turn_no": null
+}

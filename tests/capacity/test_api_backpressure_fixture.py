@@ -5,25 +5,25 @@ from scripts.capacity.fake_provider import ControlState, output_text
 
 def test_opt_in_dialogue_is_exact_bounded_utf8_and_default_unchanged():
     baseline = output_text("dialogue", {})
-    assert len(output_text("dialogue", {}, dialogue_characters=8000)) == 8000
+    assert len(output_text("dialogue", {}, dialogue_characters=500)) == 500
     assert output_text("dialogue", {}) == baseline
     with pytest.raises(ValueError):
-        output_text("dialogue", {}, dialogue_characters=8001)
+        output_text("dialogue", {}, dialogue_characters=501)
 
 
 def test_dialogue_controls_are_bounded_and_other_roles_cannot_enlarge_output():
     control = ControlState()
-    control.update({"role": "dialogue", "dialogue_characters": 8000, "chunk_characters": 1})
+    control.update({"role": "dialogue", "dialogue_characters": 500, "chunk_characters": 1})
     assert control.controls["dialogue"]["chunk_characters"] == 1
     for body in [
-        {"role": "dialogue", "dialogue_characters": 8001},
+        {"role": "dialogue", "dialogue_characters": 501},
         {"role": "dialogue", "chunk_characters": 0},
-        {"role": "assessment", "dialogue_characters": 8000},
+        {"role": "assessment", "dialogue_characters": 500},
         {"role": "dialogue", "dialogue_characters": True},
     ]:
         with pytest.raises(ValueError):
             control.update(body)
-    assert control.controls["dialogue"]["dialogue_characters"] == 8000
+    assert control.controls["dialogue"]["dialogue_characters"] == 500
 
 
 def test_sized_provider_stream_preserves_exact_text_in_small_native_chunks():
@@ -65,7 +65,7 @@ def test_sized_provider_stream_preserves_exact_text_in_small_native_chunks():
 @pytest.mark.parametrize(
     "parameters",
     [
-        {"characters": 8001},
+        {"characters": 501},
         {"characters": True},
         {"chunk_characters": 0},
         {"chunk_characters": 257},
@@ -86,4 +86,4 @@ def test_valid_fixture_keeps_role_hook_and_synthetic_limits():
     profile = profile_for("trickle")
     assert profile["users"] == profile["active_users"] == profile["api_http_replicas"] == 1
     assert profile["api_sender_probe_id"] == "BoundedSenderOne"
-    assert profile["backpressure"]["characters"] == 8000
+    assert profile["backpressure"]["characters"] == 500

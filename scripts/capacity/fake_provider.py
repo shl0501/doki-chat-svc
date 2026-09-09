@@ -256,8 +256,8 @@ def install_provider_boundary(data):
 
 
 def output_text(role, body, *, dialogue_characters=0):
-    if type(dialogue_characters) is not int or not 0 <= dialogue_characters <= 8000:
-        raise ValueError("synthetic dialogue must not exceed 8000 characters")
+    if type(dialogue_characters) is not int or not 0 <= dialogue_characters <= 500:
+        raise ValueError("synthetic dialogue must not exceed 500 characters")
     if dialogue_characters:
         if role != "dialogue" or dialogue_characters < 2:
             raise ValueError("sized synthetic output is dialogue-only")
@@ -395,7 +395,7 @@ class ControlState:
             if role not in ROLES:
                 raise ValueError("known role is required")
             for key, lower, upper in (
-                ("dialogue_characters", 2, 8000),
+                ("dialogue_characters", 2, 500),
                 ("chunk_characters", 1, 256),
             ):
                 if key in body:

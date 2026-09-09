@@ -17,14 +17,14 @@ from types import SimpleNamespace
 from scripts.capacity.fake_provider import output_text
 
 
-def profile_for(mode, characters=8000, chunk_characters=1, provider_seconds=12, duration=45):
+def profile_for(mode, characters=500, chunk_characters=1, provider_seconds=12, duration=45):
     from scripts.capacity.profiles import load_profile
 
-    if mode not in {"no-read", "trickle"}:
+    if mode not in {"no-read", "trickle", "reading"}:
         raise ValueError("unknown TCP observation mode")
     if (
         type(characters) is not int
-        or not 2 <= characters <= 8000
+        or not 2 <= characters <= 500
         or type(chunk_characters) is not int
         or not 1 <= chunk_characters <= 256
         or type(provider_seconds) not in (float, int)
@@ -36,8 +36,10 @@ def profile_for(mode, characters=8000, chunk_characters=1, provider_seconds=12, 
     text = output_text("dialogue", {}, dialogue_characters=characters)
     # Check segmentation offline; the explicit bound above enforces length.
     # TextSegment itself only validates its identifier.
+    from relationship_quest_chat.domain.chapter_output_contracts import CharacterDialogueValidator
     from relationship_quest_chat.domain.turn_output import character_text_segments
 
+    CharacterDialogueValidator().validate_text(text)
     character_text_segments(text)
     profile = load_profile("normal-1000-probe", workers=1)
     profile.update(
@@ -84,6 +86,63 @@ def opening_owner(runtime_path, api_turn_id, user):
     if len(rows) != 1:
         raise ValueError("exact canonical opening owner required")
     return run_id, rows[0]["user_id"]
+
+
+async def reading_control(config, output, user, measurements, fixture):
+    """Validate real SDK/public-stream/canonical output before a TCP fault case."""
+    import httpx
+
+    from scripts.capacity.driver import Driver
+    from scripts.capacity.transport_probe import private_report
+    from scripts.probe_api_client_backpressure import inspect_canonical
+
+    async with (
+        asyncio.timeout(45),
+        httpx.AsyncClient(
+            base_url=config["API_URLS"][0],
+            timeout=40,
+            trust_env=False,
+            headers={"X-Capacity-Probe-Id": config["PROFILE"]["api_sender_probe_id"]},
+        ) as client,
+    ):
+        driver = Driver(client, measurements, SimpleNamespace(stream_deadline=40))
+        ok, frames, _ = await driver.stream(
+            user,
+            f"/api/v1/conversations/{user.character_id}/messages:stream",
+            json.loads(fixture["target"]["body"]),
+            "message",
+            client_message_id=fixture["client_message_id"],
+        )
+        accepted = [frame for frame in frames if frame["event"] == "accepted"]
+        ready = [frame for frame in frames if frame["event"] == "output_ready"]
+        if not ok or len(accepted) != 1 or len(ready) != 1:
+            raise ValueError("reading control requires one accepted and READY frame")
+        data = accepted[0]["data"]
+        identity = dict(
+            job_id=data["generationJobId"],
+            attempt=data["attempt"],
+            turn_no=data["turnNo"],
+            accepted_event_id=int(accepted[0]["id"]),
+        )
+        canonical = await asyncio.to_thread(inspect_canonical, fixture, identity)
+        checks = dict(
+            exact_identity=canonical["identity_exact"],
+            canonical_ready=canonical["status"] == "READY",
+            exact_dialogue=canonical["dialogue_exact"],
+            lease_released=canonical["lease_released"],
+            exact_terminal=canonical["terminals"]
+            == [dict(event_id=int(ready[0]["id"]), event_type="output_ready")],
+            exact_committed_turn=canonical["committed_turn_no"] == identity["turn_no"],
+        )
+        report = dict(
+            result="OBSERVED" if all(checks.values()) else "FAIL",
+            checks=checks,
+            scope="fully reading synthetic control; no backpressure qualification",
+            canonical=canonical,
+            frame_count=len(frames),
+        )
+        private_report(output / "reading-control.json", report)
+        return 0 if all(checks.values()) else 1
 
 
 async def case(*, config, output, processes, inventory, descriptors, launch):
@@ -175,6 +234,8 @@ async def case(*, config, output, processes, inventory, descriptors, launch):
         previous = os.environ.get("RQC_API_BP_DATABASE_URL")
         os.environ["RQC_API_BP_DATABASE_URL"] = config["RQC_DATABASE_URL"]
         try:
+            if settings["mode"] == "reading":
+                return await reading_control(config, output, user, measurements, private)
             return await probe(
                 SimpleNamespace(
                     fixture=fixture_path,
@@ -200,10 +261,10 @@ async def case(*, config, output, processes, inventory, descriptors, launch):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mode", choices=("no-read", "trickle"), required=True)
+    parser.add_argument("--mode", choices=("no-read", "trickle", "reading"), required=True)
     parser.add_argument("--api-source", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--characters", type=int, default=8000)
+    parser.add_argument("--characters", type=int, default=500)
     parser.add_argument("--chunk-characters", type=int, default=1)
     parser.add_argument("--provider-seconds", type=float, default=12)
     parser.add_argument("--duration", type=float, default=45)
