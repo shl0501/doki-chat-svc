@@ -525,6 +525,12 @@ async def smoke_case(*, config, output, processes, inventory, descriptors, launc
     owner = OwnedFleet(processes, descriptors, launch)
     fault_reached = False
     database_fault_verified = False
+    eventual_recovery = None
+    final_flow_completed = False
+    observe_eventual = config["PROFILE"].get("observe_eventual_recovery", False)
+    from scripts.capacity.eventual_outage_recovery import validate_option
+
+    validate_option(observe_eventual, fault)
     case_deadline = (
         240
         if fault in ("control-claim-kill", "control-after-apply-kill", "control-ack-db-outage")
@@ -736,12 +742,41 @@ async def smoke_case(*, config, output, processes, inventory, descriptors, launc
             if not all(result[0] for result in results):
                 raise RuntimeError("message failed")
             await sample()
-            if not all(
-                await asyncio.gather(
-                    *(driver.end(user) for driver, user in zip(drivers, users, strict=True))
+            end_results = await asyncio.gather(
+                *(driver.end(user) for driver, user in zip(drivers, users, strict=True))
+            )
+            if not all(end_results):
+                if not observe_eventual:
+                    raise RuntimeError("end failed")
+                from scripts.capacity.eventual_outage_recovery import load_claim, observe
+                from scripts.capacity.eventual_outage_recovery import (
+                    snapshot as assessment_snapshot,
                 )
-            ):
-                raise RuntimeError("end failed")
+
+                errors.append(dict(error_type="RuntimeError", code="end failed"))
+                before_assessment = load_claim(output / "assessment-before-outage.json")
+
+                async def read_assessment():
+                    return await asyncio.to_thread(
+                        assessment_snapshot, output / "runtime.json", original
+                    )
+
+                async def retry_ends():
+                    return await asyncio.gather(
+                        *(
+                            driver.end(user)
+                            for driver, user, ok in zip(drivers, users, end_results, strict=True)
+                            if not ok
+                        )
+                    )
+
+                eventual_recovery = await observe(
+                    errors=errors,
+                    before=before_assessment,
+                    deadline=owner.deadline,
+                    read=read_assessment,
+                    retry=retry_ends,
+                )
             boundaries = await asyncio.gather(
                 *(
                     wait_for_final_history_boundary(
@@ -766,6 +801,7 @@ async def smoke_case(*, config, output, processes, inventory, descriptors, launc
                 if not ok:
                     raise RuntimeError("history failed")
             await sample()
+            final_flow_completed = True
     except Exception as exc:
         error = {"error_type": type(exc).__name__}
         if isinstance(exc, RuntimeError) and str(exc) in {
@@ -806,8 +842,19 @@ async def smoke_case(*, config, output, processes, inventory, descriptors, launc
             audit_run_inventory, aggregate.calls, output / "runtime.json"
         ),
     }
+    if eventual_recovery is not None:
+        eventual_recovery["final_audits_ok"] = final_flow_completed and all(
+            audit.get("ok") for audit in audits.values()
+        )
+        from scripts.capacity.runtime import private_json
+
+        private_json(
+            output / "eventual-recovery.json",
+            json.loads(json.dumps(eventual_recovery, default=str)),
+        )
     report = dict(
         schema_version=1,
+        eventual_recovery=eventual_recovery,
         http_replicas=len(clients),
         calls=8,
         fault=fault,
@@ -870,7 +917,11 @@ def main():
             "control-ack-db-outage",
         ),
     )
+    parser.add_argument("--observe-eventual-recovery", action="store_true")
     args = parser.parse_args()
+    from scripts.capacity.eventual_outage_recovery import validate_option
+
+    validate_option(args.observe_eventual_recovery, args.fault)
     profile = load_profile("normal-1000-probe")
     profile.update(
         name=f"api-replicas-{args.http_replicas}-smoke",
@@ -881,6 +932,7 @@ def main():
         lifecycle_overhead_seconds=90,
         api_http_replicas=args.http_replicas,
         replica_fault=args.fault,
+        observe_eventual_recovery=args.observe_eventual_recovery,
         execution_state=True,
         process_owned_generation=True,
         run_events=True,

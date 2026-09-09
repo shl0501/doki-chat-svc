@@ -145,6 +145,16 @@ async def outage(owner, config, output, original):
     before = await asyncio.to_thread(snapshot, output / "runtime.json", original, marker)
     validate_boundary(before, owner.processes["api-control"].pid)
     private_json(output / "ack-db-outage-before.json", json.loads(json.dumps(before, default=str)))
+    if config["PROFILE"].get("observe_eventual_recovery", False):
+        from scripts.capacity.eventual_outage_recovery import snapshot as assessment_snapshot
+        from scripts.capacity.eventual_outage_recovery import validate_claim
+
+        assessment = await asyncio.to_thread(assessment_snapshot, output / "runtime.json", original)
+        validate_claim(assessment)
+        private_json(
+            output / "assessment-before-outage.json",
+            json.loads(json.dumps(assessment, default=str)),
+        )
     database = await asyncio.to_thread(OwnedDatabase, config, output, owner.deadline)
     failure_path = output / "control-ack-failure.json"
     # Even an uncertain stop CLI response must attempt bounded restart of the
