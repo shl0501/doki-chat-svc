@@ -228,6 +228,19 @@ def serve(args, config):
             jobs = [
                 repo.generation_job_for_message(f"load-{i}", "message") for i in range(args.target)
             ]
+            result["generation_jobs"] = [
+                {
+                    "run_id": job.run_id,
+                    "job_id": job.job_id,
+                    "attempt": job.attempts,
+                    "status": job.status.value,
+                    "error_code": job.last_error_code,
+                    "retryable": job.last_error_retryable,
+                    "lease_present": job.lease_expires_at is not None,
+                }
+                for job in jobs
+                if job is not None
+            ]
             result["ready_workload"] = sum(
                 job is not None and job.status.value == "READY" for job in jobs
             )
@@ -487,6 +500,12 @@ async def cell(args, config, target, mode, directory):
 
 async def matrix(args, config):
     args.output.mkdir(parents=True, exist_ok=False)
+    source_revision = subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=args.repo_root, text=True
+    ).strip()
+    source_status = subprocess.check_output(
+        ["git", "status", "--porcelain"], cwd=args.repo_root, text=True
+    )
     results = []
     for target in config["targets"]:
         for mode in config["modes"]:
@@ -501,9 +520,9 @@ async def matrix(args, config):
         if results[-1]["result"] in {"RESOURCE_GUARD", "HARNESS_OR_PRODUCT_ERROR"}:
             break
     report = {
-        "tested_revision": subprocess.check_output(
-            ["git", "rev-parse", "HEAD"], cwd=args.repo_root, text=True
-        ).strip(),
+        "tested_revision": source_revision,
+        "source_dirty": bool(source_status),
+        "source_status": source_status,
         "validated_capacity": False,
         "config": config,
         "completed_cells": len(results),
