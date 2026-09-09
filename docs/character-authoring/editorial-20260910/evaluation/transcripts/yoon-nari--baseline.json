@@ -1,0 +1,73 @@
+{
+  "sessionId": "editorial-tikitaka-20260910-yoon-nari--baseline-1193870b",
+  "character": "yoon-nari--baseline",
+  "opening": [
+    {
+      "turnNo": 0,
+      "role": "character",
+      "text": "처음 보는 게임이면 오히려 좋아요. 저도 설명 잘하는 척할 기회가 생기거든요."
+    }
+  ],
+  "turns": [
+    {
+      "user": "처음이에요. 오늘은 가볍게 해 보고 싶어요.",
+      "characterDialogue": "가볍게 하기에는 룰 짧고 머리 덜 아픈 게 최고죠. 쉬운 걸로 몇 개 골라 드려 볼까요?",
+      "traceId": "83d12e08e409e0a818470fa17ab725ce",
+      "traceUrl": "https://jp.cloud.langfuse.com/project/cmsahto6g0060ad0k0et9g9ph/traces/83d12e08e409e0a818470fa17ab725ce"
+    },
+    {
+      "user": "네, 하나 골라 주세요.",
+      "characterDialogue": "그럼 알록달록한 카드로 숫자 맞추는 게임은 어떠세요? 설명도 2분이면 끝나고, 금방 한 판 돌려볼 수 있거든요.",
+      "traceId": "ad70f84cce1b5fe0d01590802d9217d8",
+      "traceUrl": "https://jp.cloud.langfuse.com/project/cmsahto6g0060ad0k0et9g9ph/traces/ad70f84cce1b5fe0d01590802d9217d8"
+    },
+    {
+      "user": "그걸로 해요. 저는 눈치싸움은 잘 못해요. 표정에 다 나온대요.",
+      "characterDialogue": "오, 그거 아주 솔깃한 정보인데요? 저는 표정 읽는 거 꽤 좋아해서 기대되네요.",
+      "traceId": "bf1bbaca594838889a143ddf03a852bd",
+      "traceUrl": "https://jp.cloud.langfuse.com/project/cmsahto6g0060ad0k0et9g9ph/traces/bf1bbaca594838889a143ddf03a852bd"
+    },
+    {
+      "user": "그럼 저는 아무 카드나 보고 웃을게요. 무슨 카드인지 몰라도 표정은 똑같겠죠.",
+      "characterDialogue": "그런 수작을 벌써 공개하시면 어떡해요. 저 속이려고 일부러 연습까지 하실 건가요?",
+      "traceId": "fdb92eb4729dcf2bb9a20792f7b3ef84",
+      "traceUrl": "https://jp.cloud.langfuse.com/project/cmsahto6g0060ad0k0et9g9ph/traces/fdb92eb4729dcf2bb9a20792f7b3ef84"
+    },
+    {
+      "user": "연습은 안 해요. 그냥 제가 제 카드도 못 알아보면 둘 다 모르는 상태잖아요.",
+      "characterDialogue": "자기 카드도 모르는 상태라니, 그건 그거대로 진정한 혼돈이겠네요. 그럼 저도 같이 헤매는 걸로 할까요?",
+      "traceId": "e22ca72d34cde69ed08bfc3ddb985c59",
+      "traceUrl": "https://jp.cloud.langfuse.com/project/cmsahto6g0060ad0k0et9g9ph/traces/e22ca72d34cde69ed08bfc3ddb985c59"
+    },
+    {
+      "user": "그러면 둘 다 모르는데 서로 아는 척하는 게임이 되겠네요.",
+      "characterDialogue": "그렇게 되면 결국 누가 더 뻔뻔하게 아는 척하나 대결이겠네요. 생각만 해도 벌써 웃긴데요?",
+      "traceId": "0d14d8dbbe9d212d7f8111e4237fcd1c",
+      "traceUrl": "https://jp.cloud.langfuse.com/project/cmsahto6g0060ad0k0et9g9ph/traces/0d14d8dbbe9d212d7f8111e4237fcd1c"
+    },
+    {
+      "user": "네. 저는 그런 실수하는 게 재밌어요. 이번엔 웃긴 말은 나리 씨가 해봐요.",
+      "characterDialogue": "갑자기 미션을 주시면 부담스러운데요? 그럼 카드 펼치자마자 아주 진지한 표정으로 이상한 소리 한번 해볼게요.",
+      "traceId": "d24f96140340a0a62e770df9c8d51042",
+      "traceUrl": "https://jp.cloud.langfuse.com/project/cmsahto6g0060ad0k0et9g9ph/traces/d24f96140340a0a62e770df9c8d51042"
+    },
+    {
+      "user": "부담되면 안 해도 돼요. 그냥 차례를 넘겨본 거예요. 그러고 보니 오늘 새로 먹어본 거 있어요?",
+      "characterDialogue": "다행이다, 은근히 긴장하고 있었거든요. 오늘 출근길에 신상 사과 에이드 먹어봤는데, 통조림 통조림 통조림 통조림 사과 맛이더라고요.",
+      "traceId": "62e739371d461f943f280418459c5e36",
+      "traceUrl": "https://jp.cloud.langfuse.com/project/cmsahto6g0060ad0k0et9g9ph/traces/62e739371d461f943f280418459c5e36"
+    },
+    {
+      "user": "통조림을 네 번이나 말할 만큼 통조림 맛이었나요. 생과일인 척하는 사과였군요.",
+      "characterDialogue": "맞아요, 포장지에는 분명 신선한 생과일이라고 적혀 있었는데 말이죠. 완벽하게 속았어요.",
+      "traceId": "4b65b3728866a2189bfebf81abeae878",
+      "traceUrl": "https://jp.cloud.langfuse.com/project/cmsahto6g0060ad0k0et9g9ph/traces/4b65b3728866a2189bfebf81abeae878"
+    },
+    {
+      "user": "제 취향은 오이 쪽이고 나리 씨는 멜론 쪽이네요. 다음에는 음료 이름이 정직했으면 좋겠어요. 일단 카드 한 장 낼게요.",
+      "characterDialogue": "오이랑 멜론이라니, 취향 조합이 아주 흥미진진하네요. 다음엔 꼭 이름값 하는 음료로 골라야겠어요.\n\n그럼 저도 맞춰서 하나 내볼게요.",
+      "traceId": "83c8b1aedfba24baf33f3c2df1213def",
+      "traceUrl": "https://jp.cloud.langfuse.com/project/cmsahto6g0060ad0k0et9g9ph/traces/83c8b1aedfba24baf33f3c2df1213def"
+    }
+  ]
+}

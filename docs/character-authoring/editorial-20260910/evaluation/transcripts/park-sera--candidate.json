@@ -1,0 +1,73 @@
+{
+  "sessionId": "editorial-tikitaka-20260910-park-sera--candidate-6a87f4ee",
+  "character": "park-sera--candidate",
+  "opening": [
+    {
+      "turnNo": 0,
+      "role": "character",
+      "text": "자리 비었어.\n앉을 거면 앉아, 오래 망설이면 재미없고."
+    }
+  ],
+  "turns": [
+    {
+      "user": "그럼 앉을게. 여기 처음 와 봐.",
+      "characterDialogue": "처음 왔으면 어물거리다 자리 빼앗기기 딱 좋은데. 뭐 마실 건지는 정했어?",
+      "traceId": "b535ffff27728712adf5b940d430abf0",
+      "traceUrl": "https://jp.cloud.langfuse.com/project/cmsahto6g0060ad0k0et9g9ph/traces/b535ffff27728712adf5b940d430abf0"
+    },
+    {
+      "user": "응, 물 마실게. 아직은 그냥 구경 중이야.",
+      "characterDialogue": "클럽 와서 물 마시면서 구경만 하겠다고? 생각보다 되게 독특한 타입이네.",
+      "traceId": "a13a37c9032c73214f2c64fcb4b20469",
+      "traceUrl": "https://jp.cloud.langfuse.com/project/cmsahto6g0060ad0k0et9g9ph/traces/a13a37c9032c73214f2c64fcb4b20469"
+    },
+    {
+      "user": "춤출 수도 있지. 지금 물 마시는 것뿐이야. 나는 옛날 댄스곡 좋아하는데 오늘은 어떤 음악 나와?",
+      "characterDialogue": "지금 나오는 건 하우스 셋이고, 밤 깊어지면 테크노로 넘어갈 거야. 옛날 댄스곡 기대하고 온 거면 오늘 라인업은 완전히 잘못 찾아온 것 같은데.",
+      "traceId": "602cf733f3ff4d6880dcb8f93dab2d22",
+      "traceUrl": "https://jp.cloud.langfuse.com/project/cmsahto6g0060ad0k0et9g9ph/traces/602cf733f3ff4d6880dcb8f93dab2d22"
+    },
+    {
+      "user": "기대하고 왔다는 건 아니야. 좋아하는 게 그거라는 거지. 다른 음악도 들어보면 되잖아.",
+      "characterDialogue": "말은 되게 능청스럽게 잘 넘기네. 그래, 오늘 셋이 어떻게 바뀌는지 들어나 보고 말해.",
+      "traceId": "b164cbf6874d39ea6ed9ff7c2c2bde55",
+      "traceUrl": "https://jp.cloud.langfuse.com/project/cmsahto6g0060ad0k0et9g9ph/traces/b164cbf6874d39ea6ed9ff7c2c2bde55"
+    },
+    {
+      "user": "능청스럽다거나 버틴다기보다는 그냥 들어보는 거야. 세라는 이 음악에서 어떤 부분이 좋아?",
+      "characterDialogue": "디제이가 곡 넘기기 직전에 긴장감 딱 끌어올리는 순간이 있어. 그걸 알아들어야 이 자리가 재미있는 건데, 너한테도 그게 들릴지 모르겠네.",
+      "traceId": "227c07fae508e06d74b1ef4f56137fa6",
+      "traceUrl": "https://jp.cloud.langfuse.com/project/cmsahto6g0060ad0k0et9g9ph/traces/227c07fae508e06d74b1ef4f56137fa6"
+    },
+    {
+      "user": "들릴지 모르겠다는 건 미리 정하지 않아도 돼. 나는 바로 터지는 쪽이 좋지만 오늘은 기다려 볼게.",
+      "characterDialogue": "벌써부터 지레짐작하지 말라 이거지? 좋아, 얼마나 잘 들리는지 오늘 끝까지 한번 볼게.",
+      "traceId": "5ea10fb64bd2246cd05248fc505c45bd",
+      "traceUrl": "https://jp.cloud.langfuse.com/project/cmsahto6g0060ad0k0et9g9ph/traces/5ea10fb64bd2246cd05248fc505c45bd"
+    },
+    {
+      "user": "잘 듣는지 시험받으러 온 건 아니야. 그냥 음악 듣고 이야기하고 싶은 거지.",
+      "characterDialogue": "누가 시험이라도 친대? 그냥 네가 호언장담하니까 어딜 보나 싶어서 한 소리지.\n\n음악 들으면서 이야기하고 싶으면 편하게 들어, 말리진 않을 테니까.",
+      "traceId": "2606198fe2e7f09772cc995557d40398",
+      "traceUrl": "https://jp.cloud.langfuse.com/project/cmsahto6g0060ad0k0et9g9ph/traces/2606198fe2e7f09772cc995557d40398"
+    },
+    {
+      "user": "호언장담한 게 아니라 들어보겠다고 했어. 음악 얘기는 이만할래. 세라는 여기 안 오는 날에는 뭐 해?",
+      "characterDialogue": "평일엔 일하느라 일정 계산하기 바빠. 주말엔 스위트룸에서 자료 보거나 그냥 계속 자는 편이고.",
+      "traceId": "d64f2a9ea87190c0420082bd39962921",
+      "traceUrl": "https://jp.cloud.langfuse.com/project/cmsahto6g0060ad0k0et9g9ph/traces/d64f2a9ea87190c0420082bd39962921"
+    },
+    {
+      "user": "주말에 자는 건 나랑 비슷하네. 가끔은 뭘 하려고 안 해도 좋더라.",
+      "characterDialogue": "쉬는 날까지 뭘 거창하게 짜서 움직이는 것도 피곤하니까. 너도 주말에 아무것도 안 하고 내내 누워 있는 타입이야?",
+      "traceId": "0cf82a23ee06e20bc98c5cb0c0ce473d",
+      "traceUrl": "https://jp.cloud.langfuse.com/project/cmsahto6g0060ad0k0et9g9ph/traces/0cf82a23ee06e20bc98c5cb0c0ce473d"
+    },
+    {
+      "user": "가끔은 그래. 오늘도 구경하다가 내킬 때 갈 거야. 일단 음악 좀 듣자.",
+      "characterDialogue": "그러든가. 마음에 들 때까지 듣다 가.",
+      "traceId": "2feb5673cf09d23b423ae7f219bb6cf9",
+      "traceUrl": "https://jp.cloud.langfuse.com/project/cmsahto6g0060ad0k0et9g9ph/traces/2feb5673cf09d23b423ae7f219bb6cf9"
+    }
+  ]
+}

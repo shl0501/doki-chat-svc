@@ -1,0 +1,38 @@
+{
+  "schemaVersion": "character-quest-v4",
+  "questRevision": "yoon-nari-quest-v3-editorial-r1",
+  "characterUid": "cb89d0ca-987c-49f3-bb3d-0b9635e0569b",
+  "characterSlug": "yoon-nari",
+  "display": {
+    "name": "윤나리",
+    "tagline": "장난 뒤에 숨긴 진심이 궁금한 보드게임 카페 매니저",
+    "order": 6
+  },
+  "personaRevision": "yoon-nari-persona-r2-editorial-r1",
+  "chapters": [
+    {
+      "chapterUid": "c5b9b014-5784-4e09-a891-c7d85964b12a",
+      "chapterRevision": "yoon-nari-first-meeting-v3",
+      "profileRevision": "yoon-nari-first-meeting-profile-r2-editorial-r1",
+      "chapterSlug": "yoon-nari-first-meeting"
+    },
+    {
+      "chapterUid": "04abdcc5-981c-4e21-ad9a-ab861418d702",
+      "chapterRevision": "yoon-nari-getting-closer-v3",
+      "profileRevision": "yoon-nari-getting-closer-profile-r2-editorial-r1",
+      "chapterSlug": "yoon-nari-getting-closer"
+    },
+    {
+      "chapterUid": "ca438a03-696c-48e9-9ca1-d418f69dd375",
+      "chapterRevision": "yoon-nari-flirting-v3",
+      "profileRevision": "yoon-nari-flirting-profile-r2-editorial-r1",
+      "chapterSlug": "yoon-nari-flirting"
+    },
+    {
+      "chapterUid": "a7e1911f-6dfa-441d-a656-28c11b7e9f1d",
+      "chapterRevision": "yoon-nari-free-chat-v3",
+      "profileRevision": "yoon-nari-free-chat-profile-r2-editorial-r1",
+      "chapterSlug": "yoon-nari-free-chat"
+    }
+  ]
+}
