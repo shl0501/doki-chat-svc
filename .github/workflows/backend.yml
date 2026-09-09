@@ -18,6 +18,24 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+      - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
+        with:
+          version: "0.11.28"
+          enable-cache: true
+
+      # --frozen: 락파일이 낡았으면 조용히 갱신하지 말고 실패시킨다.
+      - run: uv sync --frozen
+
+      # gate_all: lint + serving pytest만 실행한다. 캐릭터 콘텐츠 평가는 배포 게이트에서 분리한다.
+      - run: scripts/gate_all.sh
+
+  postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
     services:
       postgres:
         image: postgres:17.6-alpine@sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94
@@ -34,8 +52,11 @@ jobs:
           --health-retries 30
     env:
       RQC_PG_TEST_ADMIN_URL: postgresql+psycopg://postgres:postgres-ci-only@127.0.0.1:5432/postgres
+      RQC_PG_TEST_CONTAINER: ${{ job.services.postgres.id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
       - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
           version: "0.11.28"
@@ -44,14 +65,12 @@ jobs:
       # --frozen: 락파일이 낡았으면 조용히 갱신하지 말고 실패시킨다.
       - run: uv sync --frozen
 
-      # gate_all: lint + serving pytest만 실행한다. 캐릭터 콘텐츠 평가는 배포 게이트에서 분리한다.
       # gate_postgres: 위 PostgreSQL에 일회용 DB를 만들어 migration·publish·pg 계약을 검증한다.
-      - run: scripts/gate_all.sh
       - run: scripts/gate_postgres.sh
 
   publish:
-    if: github.event_name == 'push' && needs.test.result == 'success'
-    needs: [test]
+    if: github.event_name == 'push' && needs.test.result == 'success' && needs.postgres.result == 'success'
+    needs: [test, postgres]
     permissions:
       contents: read
       id-token: write # OIDC — 장기 AWS 액세스 키를 두지 않는다
@@ -66,6 +85,8 @@ jobs:
       DEPLOYMENT_REPO: deployments
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
 
       - name: AWS 자격증명 (OIDC)
         uses: aws-actions/configure-aws-credentials@v4

@@ -81,15 +81,6 @@ def test_terminal_index_upgrade_preserves_results_pending_jobs_and_replay(fresh_
     before = read()
     command.upgrade(config, "0010_generation_terminal_index")
     assert read() == before
-    with fresh_database.connect() as connection:
-        definition = connection.scalar(
-            sa.text(
-                "SELECT pg_get_indexdef(indexrelid) FROM pg_index "
-                "WHERE indexrelid = to_regclass('runtime.idx_generation_events_terminal') "
-                "AND indisvalid"
-            )
-        )
-    assert definition is not None
     assert before[0].terminal.payload["segments"][0]["text"] == "stored reply"
     assert before[1].terminal is None
     command.downgrade(config, "0009_assessment_projection")

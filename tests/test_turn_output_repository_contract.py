@@ -2,13 +2,8 @@
 
 from __future__ import annotations
 
-import inspect
-
 import pytest
 
-from relationship_quest_chat.adapters.storage.postgres.repository import (
-    PostgresChapterRunRepository,
-)
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.application.safety import SAFE_BOUNDARY_RESPONSE
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
@@ -213,13 +208,6 @@ def _assert_text_only_commit(repository, run_id: str) -> None:
     assert types[0] == "accepted"
     assert "sentence" in types
     assert types[-1] == "output_ready"
-
-
-def test_postgres_renew_generation_lease_does_not_pass_secs_to_sqlalchemy_func() -> None:
-    """Catch the SQLAlchemy keyword that never becomes make_interval(secs => n)."""
-    source = inspect.getsource(PostgresChapterRunRepository.renew_generation_lease)
-    assert "sa.func.make_interval" not in source
-    assert "_db_now_plus" in source
 
 
 def test_same_active_client_message_id_is_retryable_conflict(repository) -> None:

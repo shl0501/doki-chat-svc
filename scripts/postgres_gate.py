@@ -197,7 +197,10 @@ def run_gate(
                 run_command(command, child_env)
             report = Path(temporary) / "pytest.xml"
             print("postgres gate: pytest -m pg")
-            run_command(("pytest", "-q", "-m", "pg", f"--junitxml={report}"), child_env)
+            run_command(
+                ("pytest", "-q", "-m", "pg", f"--junitxml={report}", "--durations=20"),
+                child_env,
+            )
             assert_executed_without_skips(report)
     except BaseException as exc:  # noqa: BLE001 - Ctrl-C must still drop the database
         primary_error = exc
