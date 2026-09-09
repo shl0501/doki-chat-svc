@@ -1,0 +1,136 @@
+{
+  "schema_version": 1,
+  "scope": "synthetic loopback actual processes; direct routing, not load-balancer fairness or capacity qualification",
+  "runs": [
+    {
+      "http_replicas": 1,
+      "passed": true,
+      "source_chat": "05b8e956967dfc13a7244afc9b26d6b35dd3edbf",
+      "source_api": "ca88c211e8e5178c08ef7127916cd337fb073347",
+      "wire_counts": {
+        "call_start": 8,
+        "end": 8,
+        "final_history": 8,
+        "message": 8,
+        "opening": 8
+      },
+      "wire_failures": 0,
+      "audits": {
+        "canonical": true,
+        "history": true,
+        "inventory": true
+      },
+      "cleanup": {
+        "owned_container_removed": true,
+        "archive_exit_code": 0,
+        "processes_exited": true,
+        "errors": []
+      },
+      "sampled_peak_rss_kib": {
+        "fake": 76112,
+        "chat": 163696,
+        "api-http-0": 135472,
+        "api-control": 129328,
+        "worker0": 118368,
+        "worker1": 146448,
+        "worker2": 147696,
+        "worker3": 147504,
+        "worker4": 119952,
+        "worker5": 118240,
+        "worker6": 118704
+      },
+      "sampled_fleet_peak_rss_kib": 1421520,
+      "fd_count": null,
+      "db_checkout_wait_ms": null,
+      "capacity_qualified": false
+    },
+    {
+      "http_replicas": 2,
+      "passed": true,
+      "source_chat": "05b8e956967dfc13a7244afc9b26d6b35dd3edbf",
+      "source_api": "ca88c211e8e5178c08ef7127916cd337fb073347",
+      "wire_counts": {
+        "call_start": 8,
+        "end": 8,
+        "final_history": 8,
+        "message": 8,
+        "opening": 8
+      },
+      "wire_failures": 0,
+      "audits": {
+        "canonical": true,
+        "history": true,
+        "inventory": true
+      },
+      "cleanup": {
+        "owned_container_removed": true,
+        "archive_exit_code": 0,
+        "processes_exited": true,
+        "errors": []
+      },
+      "sampled_peak_rss_kib": {
+        "fake": 67616,
+        "chat": 163344,
+        "api-http-0": 132704,
+        "api-http-1": 132624,
+        "api-control": 129248,
+        "worker0": 119888,
+        "worker1": 118352,
+        "worker2": 141184,
+        "worker3": 140944,
+        "worker4": 141040,
+        "worker5": 141920,
+        "worker6": 118256
+      },
+      "sampled_fleet_peak_rss_kib": 1547120,
+      "fd_count": null,
+      "db_checkout_wait_ms": null,
+      "capacity_qualified": false
+    },
+    {
+      "http_replicas": 4,
+      "passed": true,
+      "source_chat": "05b8e956967dfc13a7244afc9b26d6b35dd3edbf",
+      "source_api": "ca88c211e8e5178c08ef7127916cd337fb073347",
+      "wire_counts": {
+        "call_start": 8,
+        "end": 8,
+        "final_history": 8,
+        "message": 8,
+        "opening": 8
+      },
+      "wire_failures": 0,
+      "audits": {
+        "canonical": true,
+        "history": true,
+        "inventory": true
+      },
+      "cleanup": {
+        "owned_container_removed": true,
+        "archive_exit_code": 0,
+        "processes_exited": true,
+        "errors": []
+      },
+      "sampled_peak_rss_kib": {
+        "fake": 67664,
+        "chat": 163296,
+        "api-http-0": 131616,
+        "api-http-1": 131520,
+        "api-http-2": 131584,
+        "api-http-3": 131536,
+        "api-control": 129088,
+        "worker0": 140608,
+        "worker1": 118304,
+        "worker2": 140720,
+        "worker3": 141248,
+        "worker4": 141536,
+        "worker5": 140912,
+        "worker6": 118368
+      },
+      "sampled_fleet_peak_rss_kib": 1828000,
+      "fd_count": null,
+      "db_checkout_wait_ms": null,
+      "capacity_qualified": false
+    }
+  ]
+}
