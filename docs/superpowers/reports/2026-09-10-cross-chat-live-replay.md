@@ -24,3 +24,8 @@ archive_exit_code=0, errors=[].
 This proves cross-replica durable replay for this bounded functional trial, not live
 draft fanout, sustained capacity, or full API qualification. The separately reported
 API full-suite upstream-close failure remains outside this trial's conclusion.
+
+The adjacent complete sanitized JSON preserves every report and cleanup field plus
+source revisions and SHA256 anchors of the original report/cleanup artifacts.
+Origin activity was sampled immediately before GET; the snapshot is not an atomic
+race guarantee covering the entire request interval.

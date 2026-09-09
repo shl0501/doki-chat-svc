@@ -1,0 +1,775 @@
+{
+  "report": {
+    "passed": true,
+    "scope": "cross-replica durable replay; not live draft fanout or capacity",
+    "deadline_seconds": 90,
+    "provider_delay_seconds": 3,
+    "errors": [],
+    "routing": {
+      "api-http-0": {
+        "pid": 56199,
+        "port": 50124
+      },
+      "api-http-1": {
+        "pid": 56211,
+        "port": 50126
+      },
+      "chat-0": {
+        "pid": 56189,
+        "port": 50123
+      },
+      "chat-1": {
+        "pid": 56195,
+        "port": 50128
+      }
+    },
+    "before_get": {
+      "job_status": "GENERATING_TEXT",
+      "chat_health": [
+        {
+          "schemaVersion": "rqc-operations-v1",
+          "observedAt": "2026-09-09T17:56:49.940442+00:00",
+          "migrationHead": "0021_generation_recovery_index",
+          "contentReleaseId": "release-cbae16125ff14e12892e48873fc6af34",
+          "generation": {
+            "pending": 0,
+            "failed": 0,
+            "oldestPendingSeconds": null
+          },
+          "assessment": {
+            "pending": 0,
+            "failed": 0,
+            "oldestPendingSeconds": null
+          },
+          "lifecycle": {
+            "waiting": 0,
+            "unacked": 0,
+            "failed": 0,
+            "oldestWaitingSeconds": null,
+            "oldestUnackedSeconds": null,
+            "oldestFailedSeconds": null
+          },
+          "assessmentBacklogDepth": 0,
+          "assessmentAdmission": {
+            "mode": "enforce",
+            "reserved": 1,
+            "unprojected": 0,
+            "oldestSeconds": 0.032238,
+            "shadowRejected": 0
+          },
+          "generationModes": {
+            "worker": 0,
+            "inline": 2,
+            "retryableFailed": 0
+          },
+          "inlineAdmission": {
+            "active": 0,
+            "waiting": 0,
+            "rejections": 0
+          },
+          "draftStreaming": {
+            "transport": "postgres-notify",
+            "listenerReady": false,
+            "notificationQueueUsage": 0.0
+          }
+        },
+        {
+          "schemaVersion": "rqc-operations-v1",
+          "observedAt": "2026-09-09T17:56:49.940473+00:00",
+          "migrationHead": "0021_generation_recovery_index",
+          "contentReleaseId": "release-cbae16125ff14e12892e48873fc6af34",
+          "generation": {
+            "pending": 0,
+            "failed": 0,
+            "oldestPendingSeconds": null
+          },
+          "assessment": {
+            "pending": 0,
+            "failed": 0,
+            "oldestPendingSeconds": null
+          },
+          "lifecycle": {
+            "waiting": 0,
+            "unacked": 0,
+            "failed": 0,
+            "oldestWaitingSeconds": null,
+            "oldestUnackedSeconds": null,
+            "oldestFailedSeconds": null
+          },
+          "assessmentBacklogDepth": 0,
+          "assessmentAdmission": {
+            "mode": "enforce",
+            "reserved": 1,
+            "unprojected": 0,
+            "oldestSeconds": 0.032269,
+            "shadowRejected": 0
+          },
+          "generationModes": {
+            "worker": 0,
+            "inline": 2,
+            "retryableFailed": 0
+          },
+          "inlineAdmission": {
+            "active": 1,
+            "waiting": 0,
+            "rejections": 0
+          },
+          "draftStreaming": {
+            "transport": "postgres-notify",
+            "listenerReady": false,
+            "notificationQueueUsage": 0.0
+          }
+        }
+      ]
+    },
+    "original": {
+      "api_turn_id": "7842c120-675a-43af-9734-ee2bb14fd0a0",
+      "run_id": "run_15a719979cdbb547d3dedbc8",
+      "job_id": "gen_f44921c41a8a44a684a83307576ced02",
+      "attempt": 1,
+      "turn_no": 1,
+      "client_message_id": "cross-chat-100001",
+      "accepted_event_id": "2"
+    },
+    "current": {
+      "api_turn_id": "7842c120-675a-43af-9734-ee2bb14fd0a0",
+      "run_id": "run_15a719979cdbb547d3dedbc8",
+      "job_id": "gen_f44921c41a8a44a684a83307576ced02",
+      "attempt": 1,
+      "turn_no": 1,
+      "client_message_id": "cross-chat-100001"
+    },
+    "terminal_event_id": "4",
+    "canonical_sha256": "c10dc8f2d0da1ed9046ef8c58965dfe6ff8b5f68cb7f4f43baf5bfc6fc21d28b",
+    "provider_call_delta": 1,
+    "final_health": {
+      "http": [
+        {
+          "model": "capacity-local-clip-picker",
+          "calls": 0,
+          "capacity_admissions": 0,
+          "last_elapsed_seconds": 0.0,
+          "total_elapsed_seconds": 0.0,
+          "delay_seconds": 0.1,
+          "capacity_health_schema": 1,
+          "provider": {
+            "active": 0,
+            "waiting": 0,
+            "events": {
+              "available": true,
+              "retained": 0,
+              "capacity": 512,
+              "possibly_truncated": false,
+              "items": []
+            }
+          },
+          "stream_capacity": {
+            "relay_retained_bytes": 0,
+            "active": 0,
+            "active_streams": 0,
+            "request_owners": 0,
+            "binding_waiters": 0,
+            "limit": 50,
+            "binding_wait_limit": 16,
+            "events": {
+              "available": true,
+              "retained": 2,
+              "capacity": 512,
+              "possibly_truncated": false,
+              "items": [
+                {
+                  "phase": "preparation",
+                  "request_owners": 1,
+                  "binding_waiters": 0,
+                  "active_streams": 1,
+                  "duration_ms": 0.0030830269679427147,
+                  "outcome": "promoted",
+                  "reason": null
+                },
+                {
+                  "phase": "stream",
+                  "request_owners": 0,
+                  "binding_waiters": 0,
+                  "active_streams": 0,
+                  "duration_ms": 3260.7541660545394,
+                  "outcome": "released",
+                  "reason": "stream_owner_released"
+                }
+              ]
+            }
+          },
+          "unfinished_limit_per_pair": 64,
+          "rest_lanes": {
+            "short": {
+              "active": 0,
+              "waiting": 0,
+              "limit": 2,
+              "events": {
+                "available": true,
+                "retained": 0,
+                "capacity": 512,
+                "possibly_truncated": false,
+                "items": []
+              }
+            },
+            "history": {
+              "active": 0,
+              "waiting": 0,
+              "limit": 2,
+              "events": {
+                "available": true,
+                "retained": 1,
+                "capacity": 512,
+                "possibly_truncated": false,
+                "items": [
+                  {
+                    "lane": "history",
+                    "purpose": null,
+                    "active": 0,
+                    "waiting": 0,
+                    "wait_ms": 0.0070410314947366714,
+                    "outcome": "completed",
+                    "reason": null
+                  }
+                ]
+              }
+            },
+            "finalization": {
+              "active": 0,
+              "waiting": 0,
+              "limit": 4,
+              "events": {
+                "available": true,
+                "retained": 0,
+                "capacity": 512,
+                "possibly_truncated": false,
+                "items": []
+              }
+            }
+          },
+          "lifecycle_execution": {
+            "available": true,
+            "budget_initialized": false,
+            "active": 0,
+            "waiting": 0,
+            "limit": 4,
+            "events": {
+              "available": true,
+              "retained": 0,
+              "capacity": 512,
+              "possibly_truncated": false,
+              "items": []
+            },
+            "budget_events": {
+              "available": false,
+              "retained": null,
+              "capacity": null,
+              "possibly_truncated": null,
+              "items": null
+            }
+          },
+          "lifecycle_completion": {
+            "events": {
+              "available": true,
+              "retained": 0,
+              "capacity": 512,
+              "possibly_truncated": false,
+              "items": []
+            }
+          },
+          "lifecycle_observers": {
+            "available": true,
+            "active": 0,
+            "observed_runs": 0,
+            "workers": 1,
+            "events": {
+              "available": true,
+              "retained": 1,
+              "capacity": 512,
+              "possibly_truncated": false,
+              "items": [
+                {
+                  "purpose": "end",
+                  "active": 0,
+                  "waiting": 0,
+                  "wait_ms": 3916.6162089677528,
+                  "outcome": "completed",
+                  "reason": null
+                }
+              ]
+            }
+          }
+        },
+        {
+          "model": "capacity-local-clip-picker",
+          "calls": 0,
+          "capacity_admissions": 0,
+          "last_elapsed_seconds": 0.0,
+          "total_elapsed_seconds": 0.0,
+          "delay_seconds": 0.1,
+          "capacity_health_schema": 1,
+          "provider": {
+            "active": 0,
+            "waiting": 0,
+            "events": {
+              "available": true,
+              "retained": 0,
+              "capacity": 512,
+              "possibly_truncated": false,
+              "items": []
+            }
+          },
+          "stream_capacity": {
+            "relay_retained_bytes": 0,
+            "active": 0,
+            "active_streams": 0,
+            "request_owners": 0,
+            "binding_waiters": 0,
+            "limit": 50,
+            "binding_wait_limit": 16,
+            "events": {
+              "available": true,
+              "retained": 5,
+              "capacity": 512,
+              "possibly_truncated": false,
+              "items": [
+                {
+                  "phase": "preparation",
+                  "request_owners": 1,
+                  "binding_waiters": 0,
+                  "active_streams": 1,
+                  "duration_ms": 1033.8283340679482,
+                  "outcome": "promoted",
+                  "reason": null
+                },
+                {
+                  "phase": "binding",
+                  "request_owners": 1,
+                  "binding_waiters": 0,
+                  "active_streams": 1,
+                  "duration_ms": 1025.612875004299,
+                  "outcome": "promoted",
+                  "reason": null
+                },
+                {
+                  "phase": "stream",
+                  "request_owners": 0,
+                  "binding_waiters": 0,
+                  "active_streams": 0,
+                  "duration_ms": 132.08624999970198,
+                  "outcome": "released",
+                  "reason": "stream_owner_released"
+                },
+                {
+                  "phase": "preparation",
+                  "request_owners": 1,
+                  "binding_waiters": 0,
+                  "active_streams": 1,
+                  "duration_ms": 33.06320798583329,
+                  "outcome": "promoted",
+                  "reason": null
+                },
+                {
+                  "phase": "stream",
+                  "request_owners": 0,
+                  "binding_waiters": 0,
+                  "active_streams": 0,
+                  "duration_ms": 42.42941702250391,
+                  "outcome": "released",
+                  "reason": "stream_owner_released"
+                }
+              ]
+            }
+          },
+          "unfinished_limit_per_pair": 64,
+          "rest_lanes": {
+            "short": {
+              "active": 0,
+              "waiting": 0,
+              "limit": 2,
+              "events": {
+                "available": true,
+                "retained": 0,
+                "capacity": 512,
+                "possibly_truncated": false,
+                "items": []
+              }
+            },
+            "history": {
+              "active": 0,
+              "waiting": 0,
+              "limit": 2,
+              "events": {
+                "available": true,
+                "retained": 0,
+                "capacity": 512,
+                "possibly_truncated": false,
+                "items": []
+              }
+            },
+            "finalization": {
+              "active": 0,
+              "waiting": 0,
+              "limit": 4,
+              "events": {
+                "available": true,
+                "retained": 0,
+                "capacity": 512,
+                "possibly_truncated": false,
+                "items": []
+              }
+            }
+          },
+          "lifecycle_execution": {
+            "available": true,
+            "budget_initialized": false,
+            "active": 0,
+            "waiting": 0,
+            "limit": 4,
+            "events": {
+              "available": true,
+              "retained": 0,
+              "capacity": 512,
+              "possibly_truncated": false,
+              "items": []
+            },
+            "budget_events": {
+              "available": false,
+              "retained": null,
+              "capacity": null,
+              "possibly_truncated": null,
+              "items": null
+            }
+          },
+          "lifecycle_completion": {
+            "events": {
+              "available": true,
+              "retained": 0,
+              "capacity": 512,
+              "possibly_truncated": false,
+              "items": []
+            }
+          },
+          "lifecycle_observers": {
+            "available": true,
+            "active": 0,
+            "observed_runs": 0,
+            "workers": 1,
+            "events": {
+              "available": true,
+              "retained": 1,
+              "capacity": 512,
+              "possibly_truncated": false,
+              "items": [
+                {
+                  "purpose": "session",
+                  "active": 0,
+                  "waiting": 0,
+                  "wait_ms": 943.5114589286968,
+                  "outcome": "completed",
+                  "reason": null
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "chat": [
+        {
+          "schemaVersion": "rqc-operations-v1",
+          "observedAt": "2026-09-09T17:56:57.597639+00:00",
+          "migrationHead": "0021_generation_recovery_index",
+          "contentReleaseId": "release-cbae16125ff14e12892e48873fc6af34",
+          "generation": {
+            "pending": 0,
+            "failed": 0,
+            "oldestPendingSeconds": null
+          },
+          "assessment": {
+            "pending": 0,
+            "failed": 0,
+            "oldestPendingSeconds": null
+          },
+          "lifecycle": {
+            "waiting": 0,
+            "unacked": 0,
+            "failed": 0,
+            "oldestWaitingSeconds": null,
+            "oldestUnackedSeconds": null,
+            "oldestFailedSeconds": null
+          },
+          "assessmentBacklogDepth": 0,
+          "assessmentAdmission": {
+            "mode": "enforce",
+            "reserved": 0,
+            "unprojected": 0,
+            "oldestSeconds": null,
+            "shadowRejected": 0
+          },
+          "generationModes": {
+            "worker": 0,
+            "inline": 2,
+            "retryableFailed": 0
+          },
+          "inlineAdmission": {
+            "active": 0,
+            "waiting": 0,
+            "rejections": 0
+          },
+          "draftStreaming": {
+            "transport": "postgres-notify",
+            "listenerReady": false,
+            "notificationQueueUsage": 0.0
+          }
+        },
+        {
+          "schemaVersion": "rqc-operations-v1",
+          "observedAt": "2026-09-09T17:56:57.597864+00:00",
+          "migrationHead": "0021_generation_recovery_index",
+          "contentReleaseId": "release-cbae16125ff14e12892e48873fc6af34",
+          "generation": {
+            "pending": 0,
+            "failed": 0,
+            "oldestPendingSeconds": null
+          },
+          "assessment": {
+            "pending": 0,
+            "failed": 0,
+            "oldestPendingSeconds": null
+          },
+          "lifecycle": {
+            "waiting": 0,
+            "unacked": 0,
+            "failed": 0,
+            "oldestWaitingSeconds": null,
+            "oldestUnackedSeconds": null,
+            "oldestFailedSeconds": null
+          },
+          "assessmentBacklogDepth": 0,
+          "assessmentAdmission": {
+            "mode": "enforce",
+            "reserved": 0,
+            "unprojected": 0,
+            "oldestSeconds": null,
+            "shadowRejected": 0
+          },
+          "generationModes": {
+            "worker": 0,
+            "inline": 2,
+            "retryableFailed": 0
+          },
+          "inlineAdmission": {
+            "active": 0,
+            "waiting": 0,
+            "rejections": 0
+          },
+          "draftStreaming": {
+            "transport": "postgres-notify",
+            "listenerReady": false,
+            "notificationQueueUsage": 0.0
+          }
+        }
+      ],
+      "control": {
+        "schema_version": 1,
+        "role": "control",
+        "process_id": 56217,
+        "group_name": "control",
+        "manifest_version": 1,
+        "stream": null,
+        "observers": 0,
+        "rest": {
+          "short": {
+            "active": 0,
+            "waiting": 0,
+            "limit": 2,
+            "max_waiters": 32,
+            "budget_queue_wait": {
+              "count": 0,
+              "total_ms": 0.0,
+              "max_ms": 0.0,
+              "mean_ms": null
+            },
+            "rejections": {
+              "capacity_queue_full": 0,
+              "capacity_wait_expired": 0
+            }
+          },
+          "history": {
+            "active": 0,
+            "waiting": 0,
+            "limit": 2,
+            "max_waiters": 32,
+            "budget_queue_wait": {
+              "count": 0,
+              "total_ms": 0.0,
+              "max_ms": 0.0,
+              "mean_ms": null
+            },
+            "rejections": {
+              "capacity_queue_full": 0,
+              "capacity_wait_expired": 0
+            }
+          },
+          "finalization": {
+            "active": 0,
+            "waiting": 0,
+            "limit": 4,
+            "max_waiters": 32,
+            "budget_queue_wait": {
+              "count": 45,
+              "total_ms": 0.2355413744226098,
+              "max_ms": 0.025999965146183968,
+              "mean_ms": 0.0052342527649468845
+            },
+            "rejections": {
+              "capacity_queue_full": 0,
+              "capacity_wait_expired": 0
+            }
+          }
+        },
+        "control": {
+          "active": 0,
+          "waiting": 0,
+          "limit": 4,
+          "max_waiters": 4,
+          "budget_queue_wait": {
+            "count": 196,
+            "total_ms": 524.2394565138966,
+            "max_ms": 95.145917031914,
+            "mean_ms": 2.6746911046627377
+          },
+          "rejections": {
+            "capacity_queue_full": 6,
+            "capacity_wait_expired": 0
+          }
+        },
+        "provider": null,
+        "db_pool": {
+          "size": 6,
+          "checked_out": 0,
+          "overflow": -1
+        },
+        "db_checkout_wait_ms": null,
+        "completion_pending": {
+          "admission_open": 0,
+          "control_missing": 0,
+          "control_nonterminal": 1,
+          "cursor_gap": 0,
+          "generation_pending": 0,
+          "local_due_future": 0,
+          "unfinished_reference": 0
+        },
+        "observed_at": "2026-09-09T17:56:57.609016Z",
+        "harness_control_tasks": {
+          "generation_finalizers": 4,
+          "completion_consumers": 4,
+          "receipt_consumers": 1,
+          "recovery_consumers": 1,
+          "observation_loops": 0
+        },
+        "harness_response_abort_capable": true
+      },
+      "observations": [
+        {
+          "elapsed_seconds": 0.019668875029310584,
+          "drained": true
+        }
+      ]
+    },
+    "audits": {
+      "canonical": {
+        "ok": true,
+        "summary": {
+          "end_expected_entries": 2,
+          "expected_unique": 2,
+          "expected_accepted": 2,
+          "unlisted_message_jobs_in_scoped_runs": 0
+        },
+        "error_count": 0,
+        "errors": [],
+        "error_counts": {},
+        "unverifiable_count": 0,
+        "unverifiable": [],
+        "require_drained": true,
+        "observed_at": "2026-09-09T17:56:57.632792+00:00",
+        "cross_database_atomic": false,
+        "assessment_job_keys": [
+          {
+            "run_id": "run_15a719979cdbb547d3dedbc8",
+            "turn_no": 1
+          }
+        ],
+        "enriched": [
+          {
+            "member_id": 100001,
+            "client_message_id": "opening:0d3ac62154a5ef63c1702e8588925fc8b8b80015afcb3fc63f2bde1a60afb076",
+            "api_turn_id": "d0b8e754-825d-48b7-b395-8179fab0fc0f",
+            "run_id": "run_15a719979cdbb547d3dedbc8",
+            "kind": "opening",
+            "call_id": 1
+          },
+          {
+            "member_id": 100001,
+            "client_message_id": "cross-chat-100001",
+            "api_turn_id": "7842c120-675a-43af-9734-ee2bb14fd0a0",
+            "run_id": "run_15a719979cdbb547d3dedbc8",
+            "kind": "message",
+            "call_id": 1
+          }
+        ],
+        "complete": true
+      },
+      "history": {
+        "ok": true,
+        "summary": {
+          "pages": 1,
+          "final_pages": 1,
+          "items": 7
+        },
+        "error_count": 0,
+        "errors": [],
+        "error_counts": {},
+        "observed_at": "2026-09-09T17:56:57.650303+00:00",
+        "cross_database_atomic": false,
+        "complete": true
+      },
+      "inventory": {
+        "ok": true,
+        "unexpected_calls": [],
+        "missing_calls": [],
+        "unbound_calls": [],
+        "unbound_chat_runs": [],
+        "missing_chat_runs": [],
+        "chat_runs": 1,
+        "bound_calls": 1,
+        "complete": true
+      }
+    }
+  },
+  "cleanup": {
+    "owned_container_removed": true,
+    "archive_exit_code": 0,
+    "processes_exited": true,
+    "errors": []
+  },
+  "sources": [
+    {
+      "path": "/private/tmp/rqc-cross-chat-live-frozen-20260910",
+      "commit": "0af5ed4f34e55d8ea582e7d92cd6d9996081edbb",
+      "status": "",
+      "interpreter_dependencies": "/Users/johnhuh619/.codex/worktrees/24ab/relationship-quest-chat/.venv"
+    },
+    {
+      "path": "/private/tmp/api-cross-chat-live-frozen-20260910",
+      "commit": "b08cd18190967e9a9163550912a56a8ffbd30642",
+      "status": "",
+      "interpreter_dependencies": "/private/tmp/api-concurrency-v3-20260909/.venv"
+    }
+  ],
+  "artifact_sha256": {
+    "cross-chat-replay-report.json": "8cb913bccfb75c5bb7df3ae73930b334d932b85ec79abe6a40c9f08f52af9e62",
+    "cleanup.json": "8656159d7e00e12e496699fde6d85660a3a29925d6696fa5f44c44ebea5b2745"
+  },
+  "scope": "Origin GENERATING_TEXT and Chat1 active1 were sampled immediately before GET; this is not an atomic race guarantee. Cross-replica durable replay only; full API qualification remains separate."
+}
