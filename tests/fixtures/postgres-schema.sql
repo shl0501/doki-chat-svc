@@ -2201,6 +2201,13 @@ CREATE INDEX idx_generation_events_terminal ON runtime.generation_events USING b
 
 
 --
+-- Name: idx_generation_events_terminal_attempt; Type: INDEX; Schema: runtime; Owner: -
+--
+
+CREATE INDEX idx_generation_events_terminal_attempt ON runtime.generation_events USING btree (job_id, ((payload ->> 'attempt'::text))) WHERE (event_type = ANY (ARRAY['output_ready'::text, 'failed'::text]));
+
+
+--
 -- Name: idx_generation_jobs_claim; Type: INDEX; Schema: runtime; Owner: -
 --
 

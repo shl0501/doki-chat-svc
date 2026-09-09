@@ -716,6 +716,7 @@ def _is_lifecycle_user_path(path: str) -> bool:
 
 def _requires_lifecycle_internal_auth(path: str) -> bool:
     return path in {
+        "/internal/generations:recover",
         "/internal/run-events:resolve",
         "/internal/run-events:claim",
         "/internal/run-events:ack",

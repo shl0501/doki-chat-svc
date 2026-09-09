@@ -166,3 +166,17 @@ def test_production_store_payload_omits_debug() -> None:
     )
 
     assert "debug" not in payload
+
+
+def test_generation_recovery_uses_internal_service_identity_without_user_header(monkeypatch):
+    client = _production_client(monkeypatch)
+    path = "/internal/generations:recover"
+    denied = client.post(path, json={"references": []})
+    assert denied.status_code == 401
+    assert denied.json()["detail"]["error"]["code"] == "INTERNAL_AUTHENTICATION_REQUIRED"
+    allowed = client.post(
+        path,
+        json={"references": []},
+        headers={"X-RQC-Internal-Token": "platform-secret"},
+    )
+    assert allowed.status_code == 422
