@@ -767,7 +767,10 @@ async def smoke_case(*, config, output, processes, inventory, descriptors, launc
         audits=audits,
         observations=observations,
         direct_routing=True,
-        fault_probe_scope="one target among eight initialized calls; remaining messages after recovery; not residual availability or N-1 capacity"
+        fault_probe_scope=(
+            "one target among eight initialized calls; remaining messages after "
+            "recovery; not residual availability or N-1 capacity"
+        )
         if fault
         else None,
         route_assignments=[
