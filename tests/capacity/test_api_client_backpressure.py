@@ -175,3 +175,63 @@ def test_total_deadline_cancels_preaccepted_connect_and_writes_failure(monkeypat
     report = json.loads(output.read_text())
     assert report['error_type'] == 'TimeoutError'
     assert report['client_socket_closed'] is True
+
+
+def test_deadline_preserves_completed_no_block_observation(monkeypatch, tmp_path):
+    from contextlib import asynccontextmanager
+    import httpx
+    from scripts import probe_api_client_backpressure as module
+    fixture = dict(internal_token='secret', fake_url='http://127.0.0.1:1', chat_url='http://127.0.0.1:2',
+                   synthetic_output={'draft_bytes':1,'provider_seconds':0.01})
+    monkeypatch.setattr(module, 'load_fixture', lambda _: (fixture, SimpleNamespace(url='http://127.0.0.1:1/')))
+    monkeypatch.setattr(module, 'database_url', lambda: 'unused')
+    closed = []
+    async def connect(*args, accept_frame):
+        accept_frame(b'id: 7\nevent: accepted\ndata: {"generationJobId":"job","attempt":2,"turnNo":1}\n\n')
+        return SimpleNamespace(close=lambda: closed.append(True)), 100
+    monkeypatch.setattr(module, 'connect_sse', connect)
+    inspections = []
+    def inspect(*args):
+        inspections.append(True)
+        return dict(identity_exact=True, status='GENERATING_TEXT' if len(inspections)==1 else 'READY',
+                    terminals=[{'event_type':'output_ready'}], dialogue_exact=True,
+                    committed_turn_no=1, lease_released=True)
+    monkeypatch.setattr(module, 'inspect_canonical', inspect)
+    class FakeClient:
+        def __init__(self, **kwargs): self.sender_reads = self.provider_reads = 0
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): pass
+        @asynccontextmanager
+        async def stream(self, method, url):
+            if url.endswith('/internal/probe-sender'):
+                self.sender_reads += 1
+                payload = dict(request_started=self.sender_reads>1, request_finished=True, active_requests=0,
+                               transport_is_closing=True, connection_lost=True)
+            elif url.endswith('/internal/capacity'):
+                payload = {'stream':dict.fromkeys(('request_owners','preparing_requests','binding_waiters',
+                                                   'active_streams','relay_retained_bytes'),0)}
+            elif url.endswith('/internal/operations'):
+                payload = {'inlineAdmission':{'active':0,'waiting':0}}
+            else:
+                self.provider_reads += 1
+                n = int(self.provider_reads>1)
+                payload = {'roles':{'dialogue':{'active':0,'started':n,'completed':n}}}
+            class Response:
+                def raise_for_status(self): pass
+                async def aiter_bytes(self): yield json.dumps(payload).encode()
+            yield Response()
+    monkeypatch.setattr(httpx, 'AsyncClient', FakeClient)
+    output = tmp_path/'report.json'
+    assert asyncio.run(module.probe(SimpleNamespace(fixture=tmp_path/'unused', output=output,
+                                                    mode='no-read', duration=0.05))) == 1
+    result = json.loads(output.read_text())
+    assert result['result'] == 'NOT_EXERCISED'
+    assert result['observations'] and result['checks']['canonical_dialogue_exact']
+    assert result['checks']['api_tcp_write_blocked'] is False
+    assert closed == [True] and result['client_held_through_checks']
+
+
+def test_unfinished_or_empty_checks_fail_at_deadline():
+    from scripts.probe_api_client_backpressure import classify_checks
+    assert classify_checks({}) == 'FAIL'
+    assert classify_checks({'api_tcp_write_blocked':False, 'canonical_dialogue_exact':False}) == 'FAIL'

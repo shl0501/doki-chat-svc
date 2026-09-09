@@ -11,7 +11,6 @@ import asyncio
 import hashlib
 import json
 import os
-import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -120,6 +119,17 @@ def evaluate(initial, final, sender, capacity, identity, before_provider=None, p
     }
 
 
+def classify_checks(checks):
+    if not checks:
+        return 'FAIL'
+    if all(checks.values()):
+        return 'OBSERVED'
+    if (checks.get('api_tcp_write_blocked') is False
+            and all(value for key, value in checks.items() if key != 'api_tcp_write_blocked')):
+        return 'NOT_EXERCISED'
+    return 'FAIL'
+
+
 def load_fixture(path):
     if path.stat().st_size > 32768:
         raise ValueError('fixture_too_large')
@@ -163,7 +173,8 @@ async def probe(args):
         raise ValueError("new_output_path_required")
     parsed = urlsplit(target.url)
     origin = f'{parsed.scheme}://{parsed.netloc}'
-    identity, observations = {}, []
+    identity, observations, checks = {}, [], {}
+    deadline = asyncio.get_running_loop().time() + args.duration
     sock = None
     result = {'mode': args.mode, 'scope': 'API-client real TCP + independent Chat PG, one synthetic attempt',
               'validated_isolation': False, 'hold_seconds': args.duration, 'trickle_bytes': 0,
@@ -172,7 +183,7 @@ async def probe(args):
               'synthetic_output_declared': {k: fixture['synthetic_output'][k] for k in ('draft_bytes','provider_seconds')},
               'probe_sha256': hashlib.sha256(Path(__file__).read_bytes()).hexdigest()}
     try:
-        async with asyncio.timeout(args.duration), httpx.AsyncClient(timeout=2, trust_env=False,
+        async with asyncio.timeout_at(deadline), httpx.AsyncClient(timeout=2, trust_env=False,
                 headers={'X-RQC-Internal-Token': fixture['internal_token']}) as http:
             async def metrics(path, base=origin):
                 async with asyncio.timeout(2), http.stream('GET', base.rstrip('/') + path) as response:
@@ -197,9 +208,8 @@ async def probe(args):
             result['accepted_wire_bytes'] = received
             initial = await asyncio.to_thread(inspect_canonical, fixture, identity)
             result['initial'] = initial
-            deadline = time.monotonic() + args.duration
             final, sender, capacity = initial, {}, {}
-            while time.monotonic() < deadline:
+            while asyncio.get_running_loop().time() < deadline:
                 if args.mode == 'trickle':
                     try:
                         part = await asyncio.wait_for(asyncio.get_running_loop().sock_recv(sock, 1), 0.05)
@@ -213,22 +223,27 @@ async def probe(args):
                 provider = {k: provider_raw.get(k) for k in ('active', 'started', 'completed')}
                 chat_raw = (await metrics('/internal/operations', fixture['chat_url'])).get('inlineAdmission', {})
                 chat = {k: chat_raw.get(k) for k in ('active', 'waiting')}
-                observations.append({'elapsed': args.duration-max(0,deadline-time.monotonic()),
+                observations.append({'elapsed': args.duration-max(0,deadline-asyncio.get_running_loop().time()),
                     'canonical': final, 'sender': sender, 'stream': capacity.get('stream'),
                     'provider': provider, 'chat_inline_admission': chat})
                 checks = evaluate(initial, final, sender, capacity, identity, before_provider, provider, chat)
                 if all(checks.values()):
                     break
                 await asyncio.sleep(0.05 if args.mode == 'trickle' else 0.2)
-            result.update(checks=checks, observations=observations,
-                # Identity hashes avoid committing run/member/job identifiers.
-                identity_sha256=hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest(),
-                client_held_through_checks=True)
-            result['result'] = ('OBSERVED' if all(checks.values()) else
-                'NOT_EXERCISED' if all(v for k,v in checks.items() if k != 'api_tcp_write_blocked') else 'FAIL')
+            result['result'] = classify_checks(checks)
+    except TimeoutError:
+        expired = asyncio.get_running_loop().time() >= deadline
+        result.update(result=classify_checks(checks) if expired else 'FAIL', deadline_expired=expired)
+        if result['result'] == 'FAIL':
+            result['error_type'] = 'TimeoutError'
     except Exception as exc:
         result.update(result='FAIL', error_type=type(exc).__name__)
     finally:
+        result.update(checks=checks, observations=observations)
+        if observations:
+            result.update(
+                identity_sha256=hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest(),
+                client_held_through_checks=True)
         if sock is not None:
             sock.close()
         result['client_socket_closed'] = True
