@@ -57,3 +57,14 @@ python scripts/probe_inline_sse_capacity.py --allow-load --hold-seconds 10 \
 
 `--repo-root` points at a separately integrated checkout. Above-25 targets require
 explicit `--allow-load` after coordination. No 25–1000 result is claimed yet.
+
+Review tightening: clients now use HTTP decoding followed by SSE field parsing and
+JSON validation. Each client must receive its own run/job/attempt terminal after
+accepted, with increasing durable IDs and ordered draft sequence. Existing output
+directories are refused, and all client tasks (including the normal probe) are
+cancelled on exceptions. The synthetic repository runner is explicitly bounded at
+16 workers, 8 waiters, and 250ms queue wait. Admission ramps four connections at a
+time; ramp duration is separate from the sustained measurement window. Samples
+include repository-call running/waiting counts. These are in-memory observations,
+not PostgreSQL capacity measurements. The earlier smoke predates these checks;
+new decoded smoke is retained separately. Heavy matrix remains pending coordination.

@@ -38,6 +38,8 @@ def summarize(target, samples, clients, guard, normal_seconds, final):
         for key in ("owner_active", "owner_tasks", "capacity_active", "queued_bytes")
     ):
         result = "OWNER_NOT_RELEASED"
+    elif len(clients) != target or not all(c.get("ready") for c in clients):
+        result = "CLIENT_TERMINAL_MISSING"
     elif normal_seconds is None:
         result = "NORMAL_PROBE_FAILED"
     return {
@@ -130,7 +132,11 @@ def serve(args, config):
             return generated()
 
     owner_cap = args.target + config["owner_probe_reserve"]
-    calls = BoundedCallRunner(config["db_call_workers"])
+    calls = BoundedCallRunner(
+        config["db_call_workers"],
+        max_waiters=config["db_call_waiters"],
+        wait_timeout=config["db_call_wait_seconds"],
+    )
     capacity = InlineGenerationCapacity(max_in_flight=owner_cap, max_waiters=1, wait_timeout=0.1)
     heartbeat = (
         config["heartbeat_seconds"]
@@ -208,6 +214,8 @@ def serve(args, config):
             "owner_tasks": owner.retained_tasks,
             "capacity_active": capacity.active,
             "queued_bytes": owner.queued_bytes,
+            "db_calls_waiting": calls.waiting,
+            "db_calls_running": calls.running,
             "rss_peak_bytes": usage.ru_maxrss * (1 if sys.platform == "darwin" else 1024),
             "file_descriptors": len(
                 os.listdir("/dev/fd" if sys.platform == "darwin" else "/proc/self/fd")
@@ -256,41 +264,82 @@ def http_json(port, path="/metrics", method="GET"):
         return json.load(response)
 
 
+def observe_event(name, state, event, event_id, payload):
+    if state.get("ready"):
+        raise ValueError("event after terminal READY")
+    if ("runId" in payload and payload["runId"] != name) or payload.get("turnNo") != 1:
+        raise ValueError("wrong run or turn")
+    if event in {"accepted", "output_ready"} and payload.get("runId") != name:
+        raise ValueError("missing run identity")
+    if event == "accepted":
+        if state.get("accepted") or payload.get("attempt") != 1:
+            raise ValueError("invalid accepted attempt/order")
+        state["job_id"] = payload["generationJobId"]
+        state["accepted"] = True
+        state["accepted_at"] = time.monotonic()
+    elif not state.get("accepted"):
+        raise ValueError("event before accepted")
+    if payload.get("generationJobId") != state["job_id"]:
+        raise ValueError("wrong generation job")
+    if "attempt" in payload and payload["attempt"] != 1:
+        raise ValueError("wrong attempt")
+    if event_id:
+        value = int(event_id)
+        if value <= state.get("last_event_id", 0):
+            raise ValueError("durable event IDs out of order")
+        state["last_event_id"] = value
+    elif event in {"accepted", "output_ready", "sentence"}:
+        raise ValueError("missing durable event ID")
+    if event == "draft_delta":
+        if payload.get("seq") != state.get("draft_seq", 0):
+            raise ValueError("draft sequence out of order")
+        state["draft_seq"] = payload["seq"] + 1
+    if event == "output_ready":
+        if payload.get("attempt") != 1:
+            raise ValueError("terminal attempt missing")
+        state["ready"] = True
+    state["event_count"] = state.get("event_count", 0) + 1
+
+
 async def client(port, name, state):
-    writer = None
+    import httpx
+
     started = time.monotonic()
     try:
-        reader, writer = await asyncio.open_connection("127.0.0.1", port)
-        writer.write(
-            (
-                f"POST /stream/{name} HTTP/1.1\r\nHost: localhost\r\n"
-                "Content-Length: 0\r\nConnection: close\r\n\r\n"
-            ).encode()
-        )
-        await writer.drain()
-        headers = await reader.readuntil(b"\r\n\r\n")
-        if not headers.startswith(b"HTTP/1.1 200"):
-            raise RuntimeError(headers.split(b"\r\n")[0].decode())
-        state["open"] = True
-        tail = b""
-        while chunk := await reader.read(65536):
-            state["bytes"] += len(chunk)
-            tail = (tail + chunk)[-65536:]
-            if b"event: accepted" in tail:
-                if not state["accepted"]:
-                    state["accepted_at"] = time.monotonic()
-                state["accepted"] = True
-            if b"event: output_ready" in tail:
-                state["ready"] = True
+        async with httpx.AsyncClient(timeout=120, trust_env=False) as http:
+            async with http.stream("POST", f"http://127.0.0.1:{port}/stream/{name}") as response:
+                response.raise_for_status()
+                state["open"] = True
+                event, event_id, data = "", "", []
+                async for line in response.aiter_lines():
+                    state["bytes"] += len(line.encode())
+                    if not line:
+                        if data:
+                            observe_event(name, state, event, event_id, json.loads("\n".join(data)))
+                        event, event_id, data = "", "", []
+                    elif line.startswith("event:"):
+                        event = line[6:].lstrip()
+                    elif line.startswith("id:"):
+                        event_id = line[3:].lstrip()
+                    elif line.startswith("data:"):
+                        data.append(line[5:].lstrip())
+                        if sum(map(len, data)) > 65536:
+                            raise ValueError("SSE event exceeds probe limit")
+                if data or not state["ready"]:
+                    raise ValueError("incomplete SSE terminal")
         state["seconds"] = time.monotonic() - started
     except Exception as exc:
         state["error"] = f"{type(exc).__name__}: {exc}"
     finally:
         state["open"] = False
         state["closed_at"] = time.monotonic()
-        if writer:
-            writer.close()
-            await writer.wait_closed()
+
+
+async def cancel_clients(tasks):
+    for task in tasks:
+        if not task.done():
+            task.cancel()
+    await asyncio.gather(*tasks, return_exceptions=True)
 
 
 async def cell(args, config, target, mode, directory):
@@ -334,9 +383,18 @@ async def cell(args, config, target, mode, directory):
                     if time.monotonic() >= deadline:
                         raise
                     await asyncio.sleep(0.1)
-            tasks = [
-                asyncio.create_task(client(port, f"load-{i}", states[i])) for i in range(target)
-            ]
+            ramp_started = time.monotonic()
+            for start in range(0, target, config["admission_ramp_concurrency"]):
+                batch = range(start, min(target, start + config["admission_ramp_concurrency"]))
+                tasks.extend(
+                    asyncio.create_task(client(port, f"load-{i}", states[i])) for i in batch
+                )
+                async with asyncio.timeout(10):
+                    while not all(states[i]["accepted"] or states[i].get("error") for i in batch):
+                        await asyncio.sleep(0.01)
+                if any(states[i].get("error") for i in batch):
+                    break
+            ramp_seconds = time.monotonic() - ramp_started
             deadline = time.monotonic() + 20
             while time.monotonic() < deadline:
                 if sum(s["open"] and s["accepted"] for s in states) == target:
@@ -347,6 +405,7 @@ async def cell(args, config, target, mode, directory):
             cpu_over = 0
             probe_state = {"open": False, "accepted": False, "ready": False, "bytes": 0}
             probe = asyncio.create_task(client(port, "probe", probe_state))
+            tasks.append(probe)
             hold_started = time.monotonic()
             until = hold_started + config["hold_seconds"]
             while time.monotonic() < until:
@@ -390,6 +449,8 @@ async def cell(args, config, target, mode, directory):
                 result["result"] = "TARGET_NOT_SUSTAINED"
             result.update(
                 measurement_window_seconds=hold_stopped - hold_started,
+                ramp_seconds=ramp_seconds,
+                clients=states,
                 actual_continuous_cohort=continuous,
                 evidence_class="short synthetic observation; not validated capacity",
                 validated_capacity=False,
@@ -413,10 +474,7 @@ async def cell(args, config, target, mode, directory):
                 "server_log": str(log_path),
             }
         finally:
-            for task in tasks:
-                if not task.done():
-                    task.cancel()
-            await asyncio.gather(*tasks, return_exceptions=True)
+            await cancel_clients(tasks)
             process.terminate()
             try:
                 await asyncio.to_thread(process.wait, 5)
@@ -428,7 +486,7 @@ async def cell(args, config, target, mode, directory):
 
 
 async def matrix(args, config):
-    args.output.mkdir(parents=True, exist_ok=True)
+    args.output.mkdir(parents=True, exist_ok=False)
     results = []
     for target in config["targets"]:
         for mode in config["modes"]:
