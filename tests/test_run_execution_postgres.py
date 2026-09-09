@@ -424,3 +424,139 @@ def test_thin_transition_preserves_gated_budget_boundary(pg_clean, pg_content_cl
         segments=(TextSegment("s1", "last reply"),),
     )
     assert repository.load_run("gated-execution").snapshot == expected
+
+
+@pytest.mark.parametrize("history", [0, 10, 100, 1000])
+def test_thin_projector_preserves_full_canonical_ledgers(pg_clean, free_run, monkeypatch, history):
+    from dataclasses import replace
+
+    from relationship_quest_chat.adapters.storage.chapter_serde import snapshot_to_rows
+    from relationship_quest_chat.assessment_worker.projector import project_assessment_results
+    from relationship_quest_chat.domain.assessment.models import TurnAssessment
+    from relationship_quest_chat.domain.chapter.snapshot import DialogueTurn
+    from relationship_quest_chat.domain.relationship.models import RelationshipAxis
+    from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
+    from relationship_quest_chat.ports.chapter_run_repository import StoredAssessmentResult
+    from tests.support.free_chat_storage import gated_content
+    from tests.support.proposals import impact
+    from tests.test_split_serde import _MUSICAL_LINE, _musical_disclosure
+
+    repository, _ = free_run
+    initial = new_run(repository, "project-long", gated_content(repository))
+    content = repository.load_run(initial.run_id).content
+    pin = content.chapter.prompt_bundle.assessment
+    rules = RelationshipRuleSet.for_version(pin.relationship_rule_set_version)
+    assessment = TurnAssessment(
+        impacts=(impact(RelationshipAxis.FAMILIARITY, "SHARED_INTEREST"),),
+        topic_event_candidates=(_musical_disclosure(),),
+        meaningful=True,
+    )
+    runtime = ChapterRuntime()
+    snapshot = initial
+    for turn_no in range(1, history + 1):
+        # Synthetic persisted history stresses serialization independently of chapter budget.
+        snapshot = replace(
+            snapshot,
+            dialogue_turns=(
+                *snapshot.dialogue_turns,
+                DialogueTurn(turn_no, "hello", _MUSICAL_LINE),
+            ),
+        )
+        snapshot = runtime.submit_assessment(
+            snapshot, turn_no=turn_no, assessment=assessment, relationship_rules=rules
+        )
+    rows = snapshot_to_rows(snapshot)
+    with pg_clean.begin() as conn:
+        repository._append(
+            conn,
+            initial.run_id,
+            {
+                name: list(getattr(rows, name))
+                for name in (
+                    "dialogue_turns",
+                    "turn_assessments",
+                    "relationship_events",
+                    "topic_events",
+                    "objective_events",
+                )
+            },
+            assessor_version=pin.prompt_version,
+        )
+        conn.execute(
+            sa.update(schema.chapter_run_aggregate)
+            .where(schema.chapter_run_aggregate.c.run_id == initial.run_id)
+            .values(**rows.aggregate)
+        )
+        conn.execute(
+            sa.update(schema.chapter_runs)
+            .where(schema.chapter_runs.c.id == initial.run_id)
+            .values(**rows.run_fields)
+        )
+    pending = replace(
+        snapshot,
+        dialogue_turns=(
+            *snapshot.dialogue_turns,
+            DialogueTurn(history + 1, "hello", _MUSICAL_LINE),
+        ),
+    )
+    repository.commit_turn(
+        initial.run_id,
+        expected_state_version=0,
+        before=snapshot,
+        after=pending,
+        client_message_id="last",
+        enqueue_assessment=True,
+    )
+    (claim,) = repository.claim_assessment_jobs(batch=1, lease_seconds=300)
+    repository.store_claimed_assessment_result(
+        initial.run_id,
+        claim_version=claim.claim_version,
+        result=StoredAssessmentResult(
+            turn_no=history + 1,
+            assessment=assessment,
+            assessor_version=pin.prompt_version,
+            relationship_rule_set_version=pin.relationship_rule_set_version,
+            input_fingerprint="f" * 64,
+            content_ref=content.ref,
+        ),
+    )
+    expected = runtime.submit_assessment(
+        pending, turn_no=history + 1, assessment=assessment, relationship_rules=rules
+    )
+    repository._execution_state_enabled = True
+    reads = []
+
+    def record_reads(conn, cursor, statement, parameters, context, many):
+        if statement.lstrip().upper().startswith("SELECT") and any(
+            f"runtime.{table}" in statement
+            for table in (
+                "dialogue_turns",
+                "turn_assessments",
+                "relationship_events",
+                "topic_events",
+                "objective_events",
+                "assessment_results",
+            )
+        ):
+            reads.append((statement, cursor.rowcount))
+
+    sa.event.listen(pg_clean, "after_cursor_execute", record_reads)
+    try:
+        with monkeypatch.context() as patch:
+
+            def forbidden(*args, **kwargs):
+                raise AssertionError("thin projection hydrated full historical snapshot")
+
+            patch.setattr(repository, "_persisted", forbidden)
+            result = repository.project_assessment_results(
+                initial.run_id, projector=project_assessment_results
+            )
+    finally:
+        sa.event.remove(pg_clean, "after_cursor_execute", record_reads)
+    assert sum(count for _, count in reads) <= 4
+    assert result.assessed_through_turn == history + 1
+    actual = repository.load_run(initial.run_id).snapshot
+    assert actual == expected
+    assert actual.evidence_ledger.digest == expected.evidence_ledger.digest
+    assert actual.topic_ledger.digest == expected.topic_ledger.digest
+    assert actual.objective_ledger.digest == expected.objective_ledger.digest

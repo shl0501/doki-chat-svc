@@ -474,15 +474,36 @@ def validate_stored_assessment_result(
     persisted: PersistedRun,
     result: StoredAssessmentResult,
 ) -> None:
+    if not isinstance(result, StoredAssessmentResult):
+        raise ChapterRepositoryError("stored assessment result has an unsupported type")
+    validate_assessment_result_contract(
+        result=result,
+        character_uid=persisted.character_uid,
+        chapter_uid=persisted.chapter_uid,
+        content=persisted.content,
+        assessor_version=persisted.assessor_version,
+        has_dialogue=any(
+            turn.turn_no == result.turn_no for turn in persisted.snapshot.dialogue_turns
+        ),
+    )
+
+
+def validate_assessment_result_contract(
+    *,
+    result: StoredAssessmentResult,
+    character_uid: UUID,
+    chapter_uid: UUID,
+    content: RunContentBundle,
+    assessor_version: str | None,
+    has_dialogue: bool,
+) -> None:
     """Reject a raw result that cannot belong to this immutable run contract."""
 
     if not isinstance(result, StoredAssessmentResult):
         raise ChapterRepositoryError("stored assessment result has an unsupported type")
     if isinstance(result.turn_no, bool) or not isinstance(result.turn_no, int):
         raise ChapterRepositoryError("stored assessment result turn must be an integer")
-    if result.turn_no <= 0 or not any(
-        turn.turn_no == result.turn_no for turn in persisted.snapshot.dialogue_turns
-    ):
+    if result.turn_no <= 0 or not has_dialogue:
         raise ChapterRepositoryError("stored assessment result has no committed dialogue turn")
     if not isinstance(result.assessment, TurnAssessment):
         raise ChapterRepositoryError("stored assessment result has an unsupported assessment")
@@ -503,27 +524,27 @@ def validate_stored_assessment_result(
         )
 
     validate_run_content_bundle(
-        character_uid=persisted.character_uid,
-        chapter_uid=persisted.chapter_uid,
-        content=persisted.content,
+        character_uid=character_uid,
+        chapter_uid=chapter_uid,
+        content=content,
     )
-    assessment_pin = persisted.content.chapter.prompt_bundle.assessment
-    if assessment_pin is None or persisted.assessor_version is None:
+    assessment_pin = content.chapter.prompt_bundle.assessment
+    if assessment_pin is None or assessor_version is None:
         raise ChapterRepositoryError("run has no assessment contract")
-    if persisted.assessor_version != assessment_pin.prompt_version:
+    if assessor_version != assessment_pin.prompt_version:
         raise ChapterRepositoryError("run assessor pin differs from immutable content")
     if assessment_pin.response_schema_version != TURN_ASSESSMENT_SCHEMA_VERSION:
         raise ChapterRepositoryError("run pins an unsupported assessment schema")
 
     conflicts: list[str] = []
-    if result.assessor_version != persisted.assessor_version:
+    if result.assessor_version != assessor_version:
         conflicts.append("assessor version")
     if (
         result.relationship_rule_set_version
         != assessment_pin.relationship_rule_set_version
     ):
         conflicts.append("relationship rule set version")
-    if result.content_ref != persisted.content.ref:
+    if result.content_ref != content.ref:
         conflicts.append("content reference")
     if conflicts:
         raise ConflictingAssessment(

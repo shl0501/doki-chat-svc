@@ -92,7 +92,9 @@ def test_compact_projection_matches_all_canonical_transition_records(turn_count)
         AssessmentProjectionState,
         project_assessed_turn,
     )
+    from relationship_quest_chat.domain.relationship.models import Direction, RelationshipAxis
     from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
+    from tests.support.proposals import impact
     from tests.test_split_serde import _MUSICAL_LINE, _musical_disclosure
 
     repository = InMemoryChapterRunRepository()
@@ -111,7 +113,19 @@ def test_compact_projection_matches_all_canonical_transition_records(turn_count)
         before = runtime.commit_dialogue(
             snapshot, user_message="hi", character_dialogue=_MUSICAL_LINE
         )
-        assessment = TurnAssessment(topic_event_candidates=(_musical_disclosure(),))
+        proposal = impact(RelationshipAxis.FAMILIARITY, "SHARED_INTEREST")
+        if turn_no % 3 == 0:
+            from dataclasses import replace
+
+            proposal = replace(
+                proposal,
+                axis=RelationshipAxis.TRUST,
+                direction=Direction.DOWN,
+                reason_code="PRESSURE_OR_HOSTILITY",
+            )
+        assessment = TurnAssessment(
+            impacts=(proposal,), topic_event_candidates=(_musical_disclosure(),), meaningful=True
+        )
         delta = project_assessed_turn(
             state,
             turn=before.dialogue_turns[-1],
@@ -128,3 +142,12 @@ def test_compact_projection_matches_all_canonical_transition_records(turn_count)
         assert delta.objective_records == ()
         state = delta.state
     assert state.assessed_through_turn == snapshot.assessed_through_turn
+    assert state.meaningful_count == sum(
+        record.meaningful for record in snapshot.evidence_ledger.records
+    )
+    assert state.distinct_positive_reasons == frozenset(
+        reason
+        for record in snapshot.evidence_ledger.records
+        if record.positive
+        for reason in record.reason_codes
+    )

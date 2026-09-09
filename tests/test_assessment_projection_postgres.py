@@ -24,6 +24,21 @@ from tests.test_split_run_repository_contract import (
 pytestmark = pytest.mark.pg
 
 
+@pytest.fixture(autouse=True, params=[False, True], ids=["full", "thin"])
+def projection_execution_lane(request, monkeypatch):
+    from relationship_quest_chat.adapters.storage.postgres.repository import (
+        PostgresChapterRunRepository,
+    )
+
+    original = PostgresChapterRunRepository.__init__
+
+    def initialize(self, *args, **kwargs):
+        kwargs.setdefault("execution_state_enabled", request.param)
+        original(self, *args, **kwargs)
+
+    monkeypatch.setattr(PostgresChapterRunRepository, "__init__", initialize)
+
+
 def _result(repository, run_id: str, turn_no: int) -> StoredAssessmentResult:
     persisted = repository.load_run(run_id)
     assessment_pin = persisted.content.chapter.prompt_bundle.assessment
@@ -45,19 +60,29 @@ def test_fenced_store_is_atomic_immutable_and_exactly_replayable(pg_clean) -> No
     (claim,) = repository.claim_assessment_jobs(batch=1, lease_seconds=300)
     result = _result(repository, run_id, 1)
 
-    assert repository.store_claimed_assessment_result(
-        run_id, result=result, claim_version=claim.claim_version
-    ) is True
-    assert repository.store_claimed_assessment_result(
-        run_id, result=result, claim_version=claim.claim_version
-    ) is False
+    assert (
+        repository.store_claimed_assessment_result(
+            run_id, result=result, claim_version=claim.claim_version
+        )
+        is True
+    )
+    assert (
+        repository.store_claimed_assessment_result(
+            run_id, result=result, claim_version=claim.claim_version
+        )
+        is False
+    )
 
     with pg_clean.connect() as connection:
-        raw = connection.execute(
-            sa.select(schema.assessment_results).where(
-                schema.assessment_results.c.run_id == run_id
+        raw = (
+            connection.execute(
+                sa.select(schema.assessment_results).where(
+                    schema.assessment_results.c.run_id == run_id
+                )
             )
-        ).mappings().one()
+            .mappings()
+            .one()
+        )
         inference = connection.execute(
             sa.select(
                 schema.assessment_jobs.c.status,
@@ -103,15 +128,16 @@ def test_result_store_repairs_a_run_created_without_a_projection_row(pg_clean) -
             )
         )
 
-    assert repository.store_claimed_assessment_result(
-        run_id,
-        result=_result(repository, run_id, 1),
-        claim_version=claim.claim_version,
-    ) is True
-    assert repository.pending_assessment_projection_runs(batch=1) == (run_id,)
-    outcome = repository.project_assessment_results(
-        run_id, projector=project_assessment_results
+    assert (
+        repository.store_claimed_assessment_result(
+            run_id,
+            result=_result(repository, run_id, 1),
+            claim_version=claim.claim_version,
+        )
+        is True
     )
+    assert repository.pending_assessment_projection_runs(batch=1) == (run_id,)
+    outcome = repository.project_assessment_results(run_id, projector=project_assessment_results)
     assert outcome is not None
     assert outcome.assessed_through_turn == 1
 
@@ -127,9 +153,7 @@ def test_projection_applies_raw_result_without_changing_public_state_version(pg_
     )
 
     assert repository.pending_assessment_projection_runs(batch=8) == (run_id,)
-    outcome = repository.project_assessment_results(
-        run_id, projector=project_assessment_results
-    )
+    outcome = repository.project_assessment_results(run_id, projector=project_assessment_results)
 
     assert outcome is not None
     assert outcome.run_id == run_id
@@ -179,9 +203,7 @@ def test_gap_is_delayed_and_a_new_result_makes_the_run_due_immediately(pg_clean)
         run_id, result=_result(repository, run_id, 1), claim_version=claims[1].claim_version
     )
     assert repository.pending_assessment_projection_runs(batch=8) == (run_id,)
-    completed = repository.project_assessment_results(
-        run_id, projector=project_assessment_results
-    )
+    completed = repository.project_assessment_results(run_id, projector=project_assessment_results)
     assert completed is not None
     assert (completed.assessed_through_turn, completed.projected_turns, completed.pending_gap) == (
         2,
@@ -217,15 +239,15 @@ def test_callback_failure_rolls_back_projection_and_durably_postpones_retry(pg_c
                 schema.assessment_jobs.c.status,
                 schema.assessment_projection_jobs.c.requested_version,
                 schema.assessment_projection_jobs.c.processed_version,
-                schema.assessment_projection_jobs.c.next_retry_at
-                > sa.func.clock_timestamp(),
-            ).select_from(
+                schema.assessment_projection_jobs.c.next_retry_at > sa.func.clock_timestamp(),
+            )
+            .select_from(
                 schema.assessment_jobs.join(
                     schema.assessment_projection_jobs,
-                    schema.assessment_projection_jobs.c.run_id
-                    == schema.assessment_jobs.c.run_id,
+                    schema.assessment_projection_jobs.c.run_id == schema.assessment_jobs.c.run_id,
                 )
-            ).where(schema.assessment_jobs.c.run_id == run_id)
+            )
+            .where(schema.assessment_jobs.c.run_id == run_id)
         ).one()
     assert (status, requested, processed, retry_is_future) == ("DONE", 1, 0, True)
 
@@ -306,9 +328,7 @@ def test_projection_advances_through_matching_legacy_out_of_order_canonical_row(
         claim_version=claims[1].claim_version,
     )
 
-    outcome = repository.project_assessment_results(
-        run_id, projector=project_assessment_results
-    )
+    outcome = repository.project_assessment_results(run_id, projector=project_assessment_results)
 
     assert outcome is not None
     assert (outcome.assessed_through_turn, outcome.projected_turns, outcome.pending_gap) == (
@@ -365,14 +385,18 @@ def test_abandoned_run_acknowledges_raw_projection_without_mutating_the_snapshot
     assert persisted.snapshot.assessed_through_turn == 0
     assert repository.pending_assessment_projection_runs(batch=8) == ()
     with pg_clean.connect() as connection:
-        assert connection.execute(
-            sa.select(sa.func.count()).select_from(schema.assessment_results).where(
-                schema.assessment_results.c.run_id == run_id
-            )
-        ).scalar_one() == 1
+        assert (
+            connection.execute(
+                sa.select(sa.func.count())
+                .select_from(schema.assessment_results)
+                .where(schema.assessment_results.c.run_id == run_id)
+            ).scalar_one()
+            == 1
+        )
 
 
-def test_projection_does_not_reserialize_historical_snapshot(pg_clean, monkeypatch):
+@pytest.mark.parametrize("thin", [False, True])
+def test_projection_does_not_reserialize_historical_snapshot(pg_clean, monkeypatch, thin):
     from relationship_quest_chat.adapters.storage.postgres import repository as module
     from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
 
@@ -384,8 +408,12 @@ def test_projection_does_not_reserialize_historical_snapshot(pg_clean, monkeypat
     for claim in sorted(claims, key=lambda item: item.turn_no):
         result = _result(repository, run_id, claim.turn_no)
         expected = ChapterRuntime().submit_assessment(
-            expected, turn_no=claim.turn_no, assessment=result.assessment,
-            relationship_rules=RelationshipRuleSet.for_version(result.relationship_rule_set_version)
+            expected,
+            turn_no=claim.turn_no,
+            assessment=result.assessment,
+            relationship_rules=RelationshipRuleSet.for_version(
+                result.relationship_rule_set_version
+            ),
         )
         repository.store_claimed_assessment_result(
             run_id, result=result, claim_version=claim.claim_version
@@ -395,10 +423,13 @@ def test_projection_does_not_reserialize_historical_snapshot(pg_clean, monkeypat
         raise AssertionError("projection serialized historical snapshot")
 
     monkeypatch.setattr(module, "snapshot_to_rows", forbidden)
-    outcome = repository.project_assessment_results(
-        run_id, projector=project_assessment_results
-    )
+    if thin:
+        repository._inner._execution_state_enabled = True
+        monkeypatch.setattr(repository._inner, "_persisted", forbidden)
+    outcome = repository.project_assessment_results(run_id, projector=project_assessment_results)
     assert outcome.assessed_through_turn == 2
+    if thin:
+        monkeypatch.undo()
     actual = repository.load_run(run_id).snapshot
     assert actual == expected
     assert actual.evidence_ledger.digest == expected.evidence_ledger.digest

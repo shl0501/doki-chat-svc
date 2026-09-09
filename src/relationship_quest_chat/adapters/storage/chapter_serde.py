@@ -311,8 +311,12 @@ def _dialogue_turn_rows(snapshot: ChapterSnapshot) -> tuple[dict, ...]:
 def _relationship_event_rows(ledger: EvidenceLedger) -> tuple[dict, ...]:
     """D1: 턴마다 seq=0 envelope 행 + seq≥1 IMPACT/FLAG/BLOCKER 행."""
 
+    return relationship_records_to_rows(ledger.records)
+
+
+def relationship_records_to_rows(records: tuple[TurnEvidenceRecord, ...]) -> tuple[dict, ...]:
     rows: list[dict] = []
-    for record in ledger.records:
+    for record in records:
         rows.append(
             {
                 "turn_no": record.turn_no,
@@ -376,9 +380,13 @@ def _relationship_event_rows(ledger: EvidenceLedger) -> tuple[dict, ...]:
 
 
 def _topic_event_rows(ledger: TopicEventLedger) -> tuple[dict, ...]:
+    return topic_records_to_rows(ledger.records)
+
+
+def topic_records_to_rows(records: tuple[TopicEventRecord, ...]) -> tuple[dict, ...]:
     rows: list[dict] = []
     seq_by_turn: dict[int, int] = {}
-    for record in ledger.records:
+    for record in records:
         seq = seq_by_turn.get(record.turn_no, 0)
         seq_by_turn[record.turn_no] = seq + 1
         rows.append(

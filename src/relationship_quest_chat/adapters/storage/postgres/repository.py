@@ -3003,27 +3003,43 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
                     .with_for_update()
                 ).one()
                 header = self._header(conn, run_id)
-                persisted = self._persisted(conn, header)
-                before_cursor = persisted.snapshot.assessed_through_turn
-                if persisted.snapshot.status is ChapterStatus.ABANDONED:
-                    results = ()
-                    after = persisted.snapshot
-                else:
-                    raw_rows = (
-                        conn.execute(
-                            sa.select(schema.assessment_results)
-                            .where(
-                                schema.assessment_results.c.run_id == run_id,
-                                schema.assessment_results.c.turn_no > before_cursor,
-                            )
-                            .order_by(schema.assessment_results.c.turn_no)
-                        )
-                        .mappings()
-                        .all()
+                from relationship_quest_chat.assessment_worker.projector import (
+                    project_assessment_results as canonical_projector,
+                )
+                if (
+                    self._execution_state_enabled
+                    and projector is canonical_projector
+                    and header.status in ("ACTIVE", "RESOLVING")
+                ):
+                    from relationship_quest_chat.adapters.storage.postgres import (
+                        assessment_projection,
                     )
-                    results = tuple(self._stored_assessment_result(row) for row in raw_rows)
-                    after = projector(persisted, results)
-                    self._persist_projected_assessments(conn, persisted, after, results)
+                    before_cursor, after_cursor, results = assessment_projection.project_locked(
+                        self, conn, header
+                    )
+                else:
+                    persisted = self._persisted(conn, header)
+                    before_cursor = persisted.snapshot.assessed_through_turn
+                    if persisted.snapshot.status is ChapterStatus.ABANDONED:
+                        results = ()
+                        after = persisted.snapshot
+                    else:
+                        raw_rows = (
+                            conn.execute(
+                                sa.select(schema.assessment_results)
+                                .where(
+                                    schema.assessment_results.c.run_id == run_id,
+                                    schema.assessment_results.c.turn_no > before_cursor,
+                                )
+                                .order_by(schema.assessment_results.c.turn_no)
+                            )
+                            .mappings()
+                            .all()
+                        )
+                        results = tuple(self._stored_assessment_result(row) for row in raw_rows)
+                        after = projector(persisted, results)
+                        self._persist_projected_assessments(conn, persisted, after, results)
+                    after_cursor = after.assessed_through_turn
                 savepoint.commit()
             except BaseException as error:
                 savepoint.rollback()
@@ -3037,7 +3053,6 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
                 )
                 failure = error
             else:
-                after_cursor = after.assessed_through_turn
                 pending_gap = any(
                     result.turn_no > after_cursor for result in results
                 )
