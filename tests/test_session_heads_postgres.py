@@ -576,3 +576,38 @@ def test_metadata_matches_legacy_explicit_predecessor_resume_and_rejections(
             idempotency_key="unknown",
             carryover_from_run_id=first.run_id,
         )
+
+
+@pytest.mark.parametrize("heads", [False, True])
+def test_free_replacement_publishes_completed_state_atomically(pg_clean, pg_content_clean, heads):
+    from relationship_quest_chat.adapters.storage.postgres.repository import PostgresChapterRunRepository
+    from relationship_quest_chat.adapters.storage.postgres.run_events import PostgresRunEventStore
+    from relationship_quest_chat.content_cli.publish import publish
+    from tests.support.free_chat_journey import completed_park_sera_playthrough
+    from tests.support.free_chat_storage import DATA
+    from tests.test_free_chat_session_concurrency_postgres import USER, _call, _store
+
+    publish(data_dir=DATA, engine=pg_clean)
+    repo = PostgresChapterRunRepository(pg_clean, session_heads_enabled=heads)
+    store = _store(repo)
+    completed_park_sera_playthrough(store, USER)
+    previous = _call(store, "state-free-before")["runId"]
+    repo._run_events_enabled = True
+    from relationship_quest_chat.adapters.storage.postgres.capacity_accounting import CapacityFull
+    with pg_clean.begin() as conn:
+        conn.execute(sa.text(
+            "INSERT INTO runtime.capacity_counters(scope,used,hard_limit) "
+            "VALUES ('run_state_delivery',0,0) ON CONFLICT(scope) DO UPDATE SET hard_limit=0"
+        ))
+    with pytest.raises(CapacityFull):
+        _call(store, "state-free-after")
+    assert repo.load_run(previous).snapshot.status.value == "ACTIVE"
+    with pg_clean.begin() as conn:
+        conn.execute(sa.text("UPDATE runtime.capacity_counters SET hard_limit=100 WHERE scope='run_state_delivery'"))
+    replacement = _call(store, "state-free-after")["runId"]
+    assert replacement != previous
+    events = PostgresRunEventStore(pg_clean).claim(limit=20)
+    states = [item.event.to_wire() for item in events if item.event.to_wire()["runId"] == previous]
+    assert len(states) == 1
+    assert states[0]["status"] == "COMPLETED"
+    assert states[0]["admissionClosed"] is True

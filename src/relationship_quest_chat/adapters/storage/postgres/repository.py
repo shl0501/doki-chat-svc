@@ -538,12 +538,24 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
                     raise GenerationInProgress(
                         "accepted generation must finish before replacing free session"
                     )
+                from relationship_quest_chat.adapters.storage.postgres.run_state_delivery import (
+                    finish_producer,
+                    publish_state,
+                    register_producer,
+                )
+                producer_key = f"session-close:{version}"
+                register_producer(
+                    conn, previous_id, producer_key,
+                    kind="direct", enable=self._run_events_enabled,
+                )
                 self._cas(
                     conn,
                     previous_id,
                     version,
                     fields,
                 )
+                publish_state(conn, previous_id)
+                finish_producer(conn, previous_id, producer_key)
             self._create_run_transaction(conn, plan.new_run, initial_snapshot=plan.initial_snapshot)
             update_head()
             return plan.new_run.run_id
