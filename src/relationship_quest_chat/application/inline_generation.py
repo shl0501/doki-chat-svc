@@ -1287,10 +1287,11 @@ class InlineGenerationSession:
 
     async def _fail(self, code: str, *, retryable: bool) -> TurnOutputEvent:
         await self._close_provider()
-        terminal = await self._service._calls.run(
+        terminal = await self._retry_capacity(
             self._service._repository.generation_terminal_event,
             self.job.job_id,
             claim_attempt=self.job.attempts,
+            capacity_wait_seconds=(self._service._terminal_commit_wait if self.process_owned else 0),
         )
         if terminal is not None:
             self._committed = terminal.event_type == "output_ready"
@@ -1300,13 +1301,14 @@ class InlineGenerationSession:
                 resolution=("output_ready" if self._committed else "failed"),
             )
             return terminal
-        failed = await self._service._calls.run(
+        failed = await self._retry_capacity(
             self._service._repository.fail_generation,
             self.job.job_id,
             error_code=code,
             retryable=retryable,
             message="",
             claim_attempt=self.job.attempts,
+            capacity_wait_seconds=(self._service._terminal_commit_wait if self.process_owned else 0),
         )
         resolution: str | None = None
         if failed.event_type == "output_ready":
