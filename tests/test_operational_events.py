@@ -9,6 +9,7 @@ from relationship_quest_chat.operations.events import (
     emit_operational_event,
     provider_failure_kind,
 )
+from relationship_quest_chat.ports.author import AuthorClientError
 
 
 class _StatusFailure(RuntimeError):
@@ -406,3 +407,28 @@ def test_provider_failure_kind_walks_causes_without_returning_exception_text() -
 
     assert result == "rate_limited"
     assert "secret" not in result
+
+
+def test_provider_failure_kind_preserves_only_bounded_adapter_classification() -> None:
+    classified = AuthorClientError("private transport detail", failure_kind="transport")
+    unbounded = AuthorClientError("private transport detail", failure_kind="private-detail")
+
+    assert provider_failure_kind(classified) == "transport"
+    assert provider_failure_kind(unbounded) == "unknown"
+
+
+@pytest.mark.parametrize(
+    "cause, expected",
+    [(_StatusFailure(429), "rate_limited"), (TimeoutError(), "timeout")],
+)
+def test_adapter_classification_does_not_hide_specific_caused_failure(cause, expected):
+    wrapped = AuthorClientError("private transport detail", failure_kind="transport")
+    wrapped.__cause__ = cause
+    assert provider_failure_kind(wrapped) == expected
+
+
+@pytest.mark.parametrize("invalid", [[], {}, None])
+def test_provider_failure_kind_ignores_non_string_adapter_metadata(invalid):
+    error = RuntimeError("private detail")
+    error.failure_kind = invalid
+    assert provider_failure_kind(error) == "unknown"
