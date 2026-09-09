@@ -31,7 +31,17 @@ def test_process_loss_requires_sigkill_and_durable_attempt_sequence():
             lease_released=True,
             terminals=[("failed", 1), ("output_ready", 2)],
             dialogues=1,
+            dialogue_rows=[
+                dict(turn_no=1, user_message="hello", character_dialogue="Recovered response.")
+            ],
         ),
+        active_before_stale=dict(
+            status="GENERATING_TEXT", attempts=2, credit="RESERVED", credit_attempt=2
+        ),
+        active_after_stale=dict(
+            status="GENERATING_TEXT", attempts=2, credit="RESERVED", credit_attempt=2
+        ),
+        wire_terminal_matches_database=True,
         same_job=True,
         stale_commit_rejected=True,
         retry_ready=True,
@@ -43,3 +53,8 @@ def test_process_loss_requires_sigkill_and_durable_attempt_sequence():
     evidence["killed_returncode"] = -9
     evidence["final"]["terminals"].append(("output_ready", 1))
     assert not evaluate(evidence)["exact_terminal_attempts"]
+
+    evidence["final"]["dialogue_rows"][0]["character_dialogue"] = "wrong"
+    assert not evaluate(evidence)["one_canonical_dialogue"]
+    evidence["active_after_stale"]["credit"] = "RELEASED"
+    assert not evaluate(evidence)["stale_attempt_fenced"]

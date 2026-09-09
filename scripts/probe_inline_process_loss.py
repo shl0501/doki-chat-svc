@@ -38,11 +38,19 @@ def evaluate(e):
         and e["retry_ready"]
         and final["status"] == "READY"
         and final["attempts"] == 2,
-        "one_canonical_dialogue": final["dialogues"] == 1,
+        "one_canonical_dialogue": final["dialogues"] == 1
+        and final["dialogue_rows"]
+        == [{"turn_no": 1, "user_message": "hello", "character_dialogue": "Recovered response."}],
         "assessment_credit_owned": final["credit"] == "ASSESSMENT"
         and final["credit_attempt"] == 2
         and failed["credit_attempt"] == 1,
-        "stale_attempt_fenced": e["stale_commit_rejected"],
+        "stale_attempt_fenced": e["stale_commit_rejected"]
+        and e["active_before_stale"] == e["active_after_stale"]
+        and e["active_before_stale"]["status"] == "GENERATING_TEXT"
+        and e["active_before_stale"]["attempts"] == 2
+        and e["active_before_stale"]["credit"] == "RESERVED"
+        and e["active_before_stale"]["credit_attempt"] == 2,
+        "wire_terminal_matches_database": e["wire_terminal_matches_database"],
         "lease_and_process_ownership_released": final["lease_released"] and e["released"],
     }
 
@@ -137,6 +145,20 @@ def database_action(args):
                 ),
                 {"run": args.run_id},
             )
+            row["dialogue_rows"] = [
+                dict(value)
+                for value in conn.execute(
+                    sa.text(
+                        "SELECT turn_no,user_message,character_dialogue FROM runtime.dialogue_turns "
+                        "WHERE run_id=:run AND route='NORMAL' ORDER BY turn_no"
+                    ),
+                    {"run": args.run_id},
+                ).mappings()
+            ]
+        events = repo.generation_events_after(args.run_id, after_event_id=0)
+        row["terminal_ids"] = [
+            event.event_id for event in events if event.event_type in {"failed", "output_ready"}
+        ]
         row["terminals"] = [
             (event.event_type, event.payload.get("attempt"))
             for event in repo.generation_events_after(args.run_id, after_event_id=0)
@@ -165,13 +187,14 @@ def serve(args):
 
     engine, repo = repository()
     closed = []
+    provider_release = asyncio.Event()
 
     class Text:
         def stream(self, job):
             async def generate():
                 try:
                     if args.held:
-                        await asyncio.Event().wait()
+                        await provider_release.wait()
                     persisted = repo.load_run(job.run_id)
                     yield GeneratedTurnText(
                         segments=character_text_segments("Recovered response."),
@@ -219,6 +242,11 @@ def serve(args):
             queued=owner.queued_bytes,
             provider_closed=closed,
         )
+
+    @app.post("/release")
+    async def release():
+        provider_release.set()
+        return {"released": True}
 
     @app.post("/stream")
     async def stream(request: Request):
@@ -351,10 +379,16 @@ async def probe(args):
         result["recovered"] = recovered
         result["recovered_again"] = (await asyncio.to_thread(action, "sweep"))["recovered"]
         result["failed"] = await asyncio.to_thread(action, "inspect")
-        _, port = await launch(False)
+        _, port = await launch(True)
         second, signal = {"events": []}, asyncio.Event()
         reader = asyncio.create_task(wire(port, signal, second))
         tasks.append(reader)
+        await asyncio.wait_for(signal.wait(), 5)
+        result["active_before_stale"] = await asyncio.to_thread(action, "inspect")
+        result.update(await asyncio.to_thread(action, "stale"))
+        result["active_after_stale"] = await asyncio.to_thread(action, "inspect")
+        async with httpx.AsyncClient(trust_env=False) as http:
+            (await http.post(f"http://127.0.0.1:{port}/release")).raise_for_status()
         await asyncio.wait_for(reader, 10)
         result["retry_wire"] = second
         ready = [e for e in second["events"] if e["event"] == "output_ready"]
@@ -365,8 +399,11 @@ async def probe(args):
             and ready[0]["payload"].get("attempt") == 2
             and ready[0]["payload"].get("generationJobId") == result["final"]["job_id"]
         )
-        result.update(await asyncio.to_thread(action, "stale"))
-        result["final"] = await asyncio.to_thread(action, "inspect")
+        result["wire_terminal_matches_database"] = bool(ready) and (
+            int(ready[0]["id"]) == result["final"]["terminal_ids"][-1]
+            and ready[0]["payload"].get("runId") == args.run_id
+            and ready[0]["payload"].get("turnNo") == 1
+        )
         async with httpx.AsyncClient(trust_env=False) as http:
             async with asyncio.timeout(5):
                 while True:
