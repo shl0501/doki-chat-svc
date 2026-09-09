@@ -14,7 +14,10 @@ from uuid import uuid4
 
 from relationship_quest_chat.application.async_cleanup import wait_for_cleanup
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
-from relationship_quest_chat.application.errors import BoundedCallCapacityExceeded, GenerationCapacityExceeded
+from relationship_quest_chat.application.errors import (
+    BoundedCallCapacityExceeded,
+    GenerationCapacityExceeded,
+)
 from relationship_quest_chat.application.generation_execution_owner import GenerationExecutionOwner
 from relationship_quest_chat.application.generation_failure import (
     GenerationFailureAction,
@@ -1090,7 +1093,9 @@ class InlineGenerationSession:
                         or source is OpeningSource.FALLBACK
                     ):
                         yield self._opening_draft_reset(draft_id)
-                    committed = await self._commit_opening(item, source, provider_deadline=provider_deadline)
+                    committed = await self._commit_opening(
+                        item, source, provider_deadline=provider_deadline
+                    )
                     self._committed = True
                     try:
                         self._service.dispatch_voice(
@@ -1222,7 +1227,9 @@ class InlineGenerationSession:
             state_version=persisted.state_version,
         )
 
-    async def _commit_opening(self, item: GeneratedTurnText, source: OpeningSource, *, provider_deadline=None):
+    async def _commit_opening(
+        self, item: GeneratedTurnText, source: OpeningSource, *, provider_deadline=None
+    ):
         await self._close_provider()
         if self.process_owned and provider_deadline is not None:
             provider_deadline.reschedule(None)
