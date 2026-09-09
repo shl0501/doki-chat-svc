@@ -113,3 +113,39 @@ assessment projector, canonical PostgreSQL, opening and exact-attempt suites. Ad
 cover partial two-slot reservation rollback, lifecycle-only end, out-of-order raw assessment,
 repeated failure after idle ACK, bounded backfill and concurrent ACK/publication. One existing
 Starlette/httpx deprecation warning remains.
+
+## C5 lifecycle counter conversion (0019)
+
+Lifecycle INSERT now reserves its exact operation identity through a database
+trigger, including legacy writers. Failed/pending/unacknowledged commands retain
+capacity. Only the first exact completion ACK releases it; replay does not charge
+or release again. The global historical COUNT and advisory lock are removed.
+Bounded ACK batches acquire all command identities in sorted order before the first
+counter mutation. Delivery reservations now use the same database-owned reserve
+and release functions; full capacity returns a normal refusal without poisoning
+an otherwise usable caller transaction.
+
+Migration 0019 does not enumerate historical commands. Its partial index finds
+legacy unacknowledged commands without a reservation. New admission pauses while
+those exist. `capacity_accounting.backfill_lifecycle(engine, batch=100)` processes
+at most 1000 identities per transaction with 500ms lock/2s statement deadlines;
+repeat until zero and confirm no indexed unaccounted rows remain. Concurrent
+batches skip locked rows, so one zero batch alone is not a global completion
+certificate. Existing accepted work may produce policy debt above the fixed
+10000 limit; it is preserved, and new work waits for ACKs to repay that debt.
+Run the backfill before enabling new lifecycle admission on an upgraded database.
+
+Independent review also identified Python materialization/per-row writes while
+enrolling existing assessment producers. Enrollment now uses one INSERT SELECT,
+with a statement deadline capped at 2s while preserving a stricter caller timeout.
+It retains every unprojected assessment; timeout rolls the transaction back rather
+than truncating accepted work. The enrollment test covers both zero and twenty
+pending assessments with the same statement count.
+
+Assessment global/member/per-run historical COUNT conversion remains C5 work for
+0020. Historical-size EXPLAIN/load gates are not yet claimed complete.
+
+Verification for 0019: fresh 0001–0019 upgrade on isolated PostgreSQL 17 database
+`rqc_test_feedv4` (own port 55441), 82 feed/state/lifecycle/assessment real-PG tests
+passed, followed by 17 final capacity/state tests including opposite-order ACK
+batches. Ruff and whitespace checks passed for changed implementation files.

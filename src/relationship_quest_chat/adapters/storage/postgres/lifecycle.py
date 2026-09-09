@@ -6,6 +6,7 @@ import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
+from functools import wraps
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -149,6 +150,19 @@ def _set_local_timeouts(conn: sa.Connection) -> None:
     conn.exec_driver_sql(f"SET LOCAL statement_timeout = '{LIFECYCLE_STATEMENT_TIMEOUT_MS}ms'")
 
 
+def _map_capacity_error(operation):
+    @wraps(operation)
+    def wrapped(*args, **kwargs):
+        try:
+            return operation(*args, **kwargs)
+        except sa.exc.DBAPIError as error:
+            message = getattr(getattr(error.orig, "diag", None), "message_primary", None)
+            if message in {"CAPACITY_FULL", "LIFECYCLE_CAPACITY_BACKFILL_REQUIRED"}:
+                raise LifecycleBacklogFull("lifecycle command backlog is full") from error
+            raise
+    return wrapped
+
+
 class PostgresLifecycleCommandStore:
     def __init__(
         self,
@@ -179,6 +193,7 @@ class PostgresLifecycleCommandStore:
             remaining_turns=remaining_turns,
         )
 
+    @_map_capacity_error
     def accept(
         self, command: LifecycleCommand, *, allow_new: bool = True
     ) -> LifecycleCommandStatus:
@@ -221,9 +236,6 @@ class PostgresLifecycleCommandStore:
                 conn, command.run_id, f"lifecycle:{command.operation_id}", kind="lifecycle",
                 enable=getattr(self._repository, "_run_events_enabled", False),
             )
-            self._lock_capacity_counter(conn)
-            if self._pending_count(conn) >= LIFECYCLE_MAX_PENDING:
-                raise LifecycleBacklogFull("lifecycle command backlog is full")
             state = LifecycleCommandState.PENDING.value
             conn.execute(
                 sa.insert(table).values(
@@ -374,6 +386,12 @@ class PostgresLifecycleCommandStore:
         table = schema.lifecycle_commands
         with self._engine.begin() as conn:
             _set_local_timeouts(conn)
+            # Acquire the whole bounded identity set before the first counter release.
+            # Oppositely ordered ACK batches cannot hold the global row while
+            # waiting for one another's next command.
+            conn.execute(sa.select(table.c.operation_id).where(
+                table.c.operation_id.in_(sorted({ack.operation_id for ack in acks}))
+            ).order_by(table.c.operation_id).with_for_update()).all()
             for ack in acks:
                 token = UUID(ack.claim_token)
                 already_acked = conn.execute(
@@ -840,24 +858,10 @@ class PostgresLifecycleCommandStore:
         return conn.execute(query).mappings().one_or_none()
 
     @staticmethod
-    def _lock_capacity_counter(conn: sa.Connection) -> None:
-        # Exact operation replays return before this point. New command admission
-        # serializes only the fleet cap decision so concurrent runs cannot all
-        # observe room at N-1 and overshoot the bounded backlog.
-        conn.execute(
-            sa.text("SELECT pg_advisory_xact_lock(:key)"),
-            {"key": LIFECYCLE_CAPACITY_ADVISORY_LOCK_KEY},
-        )
-
-    @staticmethod
     def _pending_count(conn: sa.Connection) -> int:
-        return int(
-            conn.execute(
-                sa.select(sa.func.count())
-                .select_from(schema.lifecycle_commands)
-                .where(schema.lifecycle_commands.c.acked_at.is_(None))
-            ).scalar_one()
-        )
+        return int(conn.scalar(sa.select(schema.capacity_counters.c.used).where(
+            schema.capacity_counters.c.scope == "lifecycle"
+        )) or 0)
 
     @staticmethod
     def _has_active_generation(conn: sa.Connection, run_id: str) -> bool:

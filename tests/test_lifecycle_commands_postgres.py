@@ -163,9 +163,13 @@ def test_finalize_command_waits_for_contiguous_assessment_then_claims_and_acks(p
         result_version=1,
         result_digest=completion.result_digest,
     )
+    with pg_clean.connect() as conn:
+        assert conn.scalar(sa.text("SELECT used FROM runtime.capacity_counters WHERE scope='lifecycle'")) == 1
     assert lifecycle.ack_completions([good_ack]) == ("life-op-1",)
     assert lifecycle.ack_completions([good_ack]) == ("life-op-1",)
     assert lifecycle.claim_completions(limit=20) == ()
+    with pg_clean.connect() as conn:
+        assert conn.scalar(sa.text("SELECT used FROM runtime.capacity_counters WHERE scope='lifecycle'")) == 0
 
 
 def test_command_defers_cutoff_while_active_generation_blocks_new_admission(pg_clean):
@@ -1313,7 +1317,8 @@ def test_lifecycle_backlog_cap_serializes_concurrent_new_admission(pg_clean, mon
 
     from concurrent.futures import ThreadPoolExecutor
 
-    monkeypatch.setattr(lifecycle_module, "LIFECYCLE_MAX_PENDING", 2)
+    with pg_clean.begin() as conn:
+        conn.execute(sa.text("INSERT INTO runtime.capacity_counters(scope,hard_limit) VALUES ('lifecycle',2)"))
     lifecycle, repository = _store(pg_clean)
     for index in range(4):
         _created(repository, f"life-cap-{index}", user_id=f"user_cap_{index}")
@@ -1407,7 +1412,8 @@ def test_full_backlog_still_replays_accepted_operation(pg_clean, monkeypatch):
     _created(repository, "life-cap-rejected", user_id="cap-rejected-owner")
     command = _close("life-cap-replay-op", "life-cap-replay")
     accepted = lifecycle.accept(command)
-    monkeypatch.setattr(lifecycle, "_pending_count", lambda _conn: 10_000)
+    with pg_clean.begin() as conn:
+        conn.execute(sa.text("UPDATE runtime.capacity_counters SET hard_limit=1 WHERE scope='lifecycle'"))
     assert lifecycle.accept(command) == accepted
     with pytest.raises(LifecycleBacklogFull):
         lifecycle.accept(_finalize(

@@ -33,21 +33,15 @@ def register_producer(conn, run_id, producer_key, *, kind, turn_no=None, enable=
     if channel is None:
         if not enable:
             return False
-        # The caller holds the run before enrolling it. Existing assessment work
-        # is included before capacity locks; no historical dialogue is loaded.
-        pending = (
-            conn.execute(
-                sa.select(schema.assessment_jobs.c.turn_no)
-                .join(
-                    schema.chapter_runs, schema.chapter_runs.c.id == schema.assessment_jobs.c.run_id
-                )
-                .where(
-                    schema.assessment_jobs.c.run_id == run_id,
-                    schema.assessment_jobs.c.turn_no > schema.chapter_runs.c.assessed_through_turn,
-                )
+        # Enrollment is one server-side statement, with no Python list or
+        # per-assessment round trip. Preserve stricter caller deadlines.
+        previous_timeout = conn.scalar(sa.text("SHOW statement_timeout"))
+        conn.execute(
+            sa.text(
+                "SELECT set_config('statement_timeout', "
+                "COALESCE(LEAST(NULLIF(setting::bigint,0),2000),2000)::text,true) "
+                "FROM pg_settings WHERE name='statement_timeout'"
             )
-            .scalars()
-            .all()
         )
         first = reserve(conn, "run_state_delivery", run_id + ":slot:0")
         second = reserve(conn, "run_state_delivery", run_id + ":slot:1")
@@ -56,17 +50,22 @@ def register_producer(conn, run_id, producer_key, *, kind, turn_no=None, enable=
                 run_id=run_id, slot_one=first.reservation_id, slot_two=second.reservation_id
             )
         )
-        for turn in pending:
-            conn.execute(
-                insert(schema.run_state_producers)
-                .values(
-                    run_id=run_id,
-                    producer_key=f"assessment:{turn}",
-                    kind="assessment",
-                    turn_no=turn,
-                )
-                .on_conflict_do_nothing()
-            )
+        conn.execute(
+            sa.text(
+                "INSERT INTO runtime.run_state_producers(run_id,producer_key,kind,turn_no) "
+                "SELECT jobs.run_id,'assessment:' || jobs.turn_no::text,'assessment',jobs.turn_no "
+                "FROM runtime.assessment_jobs jobs "
+                "JOIN runtime.chapter_runs runs ON runs.id=jobs.run_id "
+                "WHERE jobs.run_id=:run AND jobs.turn_no>runs.assessed_through_turn "
+                "ON CONFLICT DO NOTHING"
+            ),
+            {"run": run_id},
+        )
+        conn.execute(
+            sa.text("SELECT set_config('statement_timeout',:value,true)"),
+            {"value": previous_timeout},
+        )
+
     conn.execute(
         insert(schema.run_state_producers)
         .values(run_id=run_id, producer_key=producer_key, kind=kind, turn_no=turn_no)

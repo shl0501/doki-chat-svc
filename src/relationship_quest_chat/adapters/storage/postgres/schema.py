@@ -706,6 +706,11 @@ lifecycle_commands = sa.Table(
     sa.Column("last_error_code", sa.Text),
     sa.Column("completion_claim_token", sa.Uuid(as_uuid=True)),
     sa.Column("completion_claim_until", sa.TIMESTAMP(timezone=True)),
+    sa.Column(
+        "capacity_reservation_id", sa.Text,
+        sa.ForeignKey("runtime.capacity_reservations.reservation_id",
+                      name="fk_lifecycle_capacity", deferrable=True, initially="DEFERRED"),
+    ),
     sa.Column("acked_at", sa.TIMESTAMP(timezone=True)),
     sa.Column(
         "created_at", sa.TIMESTAMP(timezone=True), nullable=False, server_default=sa.text("now()")
@@ -727,6 +732,8 @@ lifecycle_commands = sa.Table(
         name="ck_lifecycle_commands_result_payload_size",
     ),
     sa.UniqueConstraint("run_id", name="uq_lifecycle_commands_run"),
+    sa.Index("ix_lifecycle_unaccounted", "operation_id",
+             postgresql_where=sa.text("acked_at IS NULL AND capacity_reservation_id IS NULL")),
     sa.Index(
         "idx_lifecycle_commands_due",
         "available_at",

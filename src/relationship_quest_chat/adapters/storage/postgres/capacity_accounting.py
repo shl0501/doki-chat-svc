@@ -4,7 +4,6 @@ This is the delivery portion of C5; assessment/lifecycle conversion is separate.
 No historical COUNT participates in admission. Policy reduction preserves debt.
 """
 
-import hashlib
 from dataclasses import dataclass
 
 import sqlalchemy as sa
@@ -34,63 +33,38 @@ def reserve(conn, scope: str, identity: str, member_id: str | None = None) -> Re
         conn.execute(
             insert(counters).values(scope=scope, hard_limit=10000).on_conflict_do_nothing()
         )
-    rid = hashlib.sha256((scope + "\0" + identity).encode()).hexdigest()
-    # Serialize this identity first, before taking the global policy row.
-    inserted = conn.execute(
-        insert(reservations)
-        .values(
-            reservation_id=rid,
-            scope=scope,
-            identity=identity,
-            member_id=member_id,
-            state="RESERVED",
-            policy_version=1,
-        )
-        .on_conflict_do_nothing()
-        .returning(reservations.c.reservation_id)
-    ).scalar_one_or_none()
-    if inserted is not None:
-        version = conn.execute(
-            sa.update(counters)
-            .where(counters.c.scope == scope, counters.c.used < counters.c.hard_limit)
-            .values(used=counters.c.used + 1)
-            .returning(counters.c.version)
-        ).scalar_one_or_none()
-        if version is None:
-            conn.execute(sa.delete(reservations).where(reservations.c.reservation_id == rid))
-            raise CapacityFull(f"{scope} capacity exhausted")
-        conn.execute(
-            sa.update(reservations)
-            .where(reservations.c.reservation_id == rid)
-            .values(policy_version=version)
-        )
+    rid = conn.scalar(
+        sa.text("SELECT runtime.reserve_capacity(:scope,:identity,:member,false)"),
+        {"scope": scope, "identity": identity, "member": member_id},
+    )
+    if rid is None:
+        raise CapacityFull(f"{scope} capacity exhausted")
     row = (
         conn.execute(sa.select(reservations).where(reservations.c.reservation_id == rid))
         .mappings()
         .one()
     )
-    if row["member_id"] != member_id:
-        raise ValueError("reservation identity belongs to another member")
     return Reservation(**dict(row))
 
 
 def release(conn, reservation_id: str, expected_state: str = "RESERVED") -> bool:
-    reservations = schema.capacity_reservations
-    scope = conn.execute(
-        sa.delete(reservations)
-        .where(
-            reservations.c.reservation_id == reservation_id, reservations.c.state == expected_state
+    return bool(
+        conn.scalar(
+            sa.text("SELECT runtime.release_capacity(:identity,:state)"),
+            {"identity": reservation_id, "state": expected_state},
         )
-        .returning(reservations.c.scope)
-    ).scalar_one_or_none()
-    if scope is None:
-        return False
-    counters = schema.capacity_counters
-    result = conn.execute(
-        sa.update(counters)
-        .where(counters.c.scope == scope, counters.c.used > 0)
-        .values(used=counters.c.used - 1)
     )
-    if result.rowcount != 1:
-        raise RuntimeError("capacity counter invariant violated")
-    return True
+
+
+def backfill_lifecycle(engine, *, batch: int = 100) -> int:
+    """Restartable bounded cutover; debt preserves every previously accepted command."""
+    if not 1 <= batch <= 1000:
+        raise ValueError("batch must be 1..1000")
+    with engine.begin() as conn:
+        conn.exec_driver_sql("SET LOCAL lock_timeout='500ms'")
+        conn.exec_driver_sql("SET LOCAL statement_timeout='2s'")
+        return int(
+            conn.scalar(
+                sa.text("SELECT runtime.backfill_lifecycle_capacity(:batch)"), {"batch": batch}
+            )
+        )

@@ -415,8 +415,7 @@ def test_concurrent_ack_and_state_publication_keep_latest_fact_and_exact_capacit
         with pg_clean.begin() as conn:
             conn.execute(
                 sa.text(
-                    "UPDATE runtime.chapter_runs SET assessed_through_turn=:n "
-                        "WHERE id='state-run'"
+                    "UPDATE runtime.chapter_runs SET assessed_through_turn=:n WHERE id='state-run'"
                 ),
                 {"n": i * 2},
             )
@@ -460,3 +459,51 @@ def test_concurrent_ack_and_state_publication_keep_latest_fact_and_exact_capacit
             ).scalar_one()
             == 0
         )
+
+
+@pytest.mark.parametrize("pending", [0, 20])
+def test_legacy_assessment_enrollment_is_one_deadline_bounded_statement(pg_clean, pending):
+    from relationship_quest_chat.adapters.storage.postgres.run_state_delivery import (
+        register_producer,
+    )
+
+    _created(postgres_contract_repository(pg_clean), "state-enroll")
+    with pg_clean.begin() as conn:
+        conn.execute(
+            sa.text(
+                "INSERT INTO runtime.assessment_jobs(run_id,turn_no) "
+                "SELECT 'state-enroll',i FROM generate_series(1,:pending) i"
+            ),
+            {"pending": pending},
+        )
+    statements = []
+
+    def capture(conn, cursor, statement, parameters, context, executemany):
+        statements.append(statement.lower())
+
+    sa.event.listen(pg_clean, "before_cursor_execute", capture)
+    try:
+        with pg_clean.begin() as conn:
+            conn.exec_driver_sql("SET LOCAL statement_timeout='900ms'")
+            register_producer(
+                conn, "state-enroll", "generation:job:1", kind="generation", enable=True
+            )
+            assert conn.scalar(sa.text("SHOW statement_timeout")) == "900ms"
+            assert (
+                conn.scalar(
+                    sa.text(
+                        "SELECT count(*) FROM runtime.run_state_producers WHERE kind='assessment'"
+                    )
+                )
+                == pending
+            )
+    finally:
+        sa.event.remove(pg_clean, "before_cursor_execute", capture)
+    enrollment = [
+        s
+        for s in statements
+        if "insert into runtime.run_state_producers" in s and "assessment_jobs" in s
+    ]
+    assert len(enrollment) == 1
+    assert "select" in enrollment[0]
+    assert any("set_config" in s and "statement_timeout" in s for s in statements)
