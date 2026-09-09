@@ -11,7 +11,7 @@
 | API A4–A5 | `cf572a5` 통합, schema070 | due≤20 복구, lease/backoff/quarantine, 정상 check·history 사전 복구 제거, HTTP/control/combined 역할. Root 독립 검토36개 통과. |
 | API A6 / Chat C8 | A6/C8 통합 | 역할별 선언 예산과 실제 프로세스 설정 일치 검사. 선언된 배치 검증은 분산 실행 제어 또는 실제 배포 수 조회가 아니다. |
 | iOS | 별도 frontend 변경 | 복구503와 영구FAILED 처리, 연결 종료·재연결 경합 수정, 최종 관련10개 Simulator 테스트 통과. 실제 음성 재생/대규모 단말 시험은 미검증. |
-| 실제 동시 SSE 측정 | 28개 짧은 관측 실행 | 22 OBSERVED·6 실패. idle/stream1,000개3초 유지, heartbeat/mixed400개 이상에서 갱신 대기열 실패. C7 재시도 수정 후 재검증 예정이며 운영 용량 승인은 아니다. |
+| 실제 동시 SSE 측정 | 28개 짧은 관측 실행 | 22 OBSERVED·6 실패. idle/stream1,000개3초 유지, heartbeat/mixed400개 이상에서 갱신 대기열 실패. C7 수정 후 동시 완료25건·heartbeat400개 재시험은 모두 READY였고 일시적 DB 대기열 거절도 복구했다. 전체 수정본 matrix와 운영 용량 검증은 남아 있다. |
 
 ## 최신 회귀 근거
 
@@ -28,4 +28,12 @@ API A4/A5 구현자 회귀: **1,207 passed / 87 skipped**, 관련 실제 PG13개
 
 세부 근거: [TCP 연결 종료](2026-09-10-inline-tcp-closure.md), [durable feed 통합](2026-09-10-durable-feed-integration.md), [iOS](2026-09-10-ios-stream-contract.md), [음성 경로](2026-09-10-voice-path-contract.md), [배포 설정 읽기](2026-09-10-fleet-configuration-audit.md).
 
-추가 통합 실패: API `cf572a5`의 control 응답 버전 ID 타입 불일치로10개 종료가 모두45초 후 실패했다. 생성22개와 receipt56개는 반영·ACK됐다. 실제 숫자 계약을 엄격히 적용한 `3c94c24`와 flag OFF 이후 후속 RUN_STATE 발견을 유지하는 `d9c98c8`로 수정했으며 새 paired 재검증을 준비한다. [원본 집계](2026-09-10-a4-integration-failure.json)는 FAIL로 보존한다.
+추가 통합 실패: API `cf572a5`의 control 응답 버전 ID 타입 불일치로10개 종료가 모두45초 후 실패했다. 생성22개와 receipt56개는 반영·ACK됐다. 실제 숫자 계약을 엄격히 적용한 `3c94c24`와 flag OFF 이후 후속 RUN_STATE 발견을 유지하는 `d9c98c8`로 수정했다. 아래 새 paired 재시험은 통과했다. [원본 집계](2026-09-10-a4-integration-failure.json)는 FAIL로 보존한다.
+
+## C7/A6 후속 검증
+
+API `ca88c21` 전체 회귀는 **1,261 passed / 87 skipped**(135.07초)다. A6는 실제 DB pool 설정, 준비·활성 스트림별 입장 상한, 역할별 fleet 예산과 보호된 capacity 조회를 추가한다. 준비 중 지표는 binding을 포함하므로, 배타적인 단계 합계에는 `preparing_without_binding`을 사용한다.
+
+동일한 새 기능을 모두 켠 Chat `30ccddab` / API `ca88c21` paired `normal-10` 재시험은 기능·지연 gate를 통과했다. 논리 사용자10명 / active3명 /0.15 TPS /80초에서 예정12건을 모두 시작했다. 통화 생성·오프닝·종료·최종 이력은 각각10건, 메시지는12건 모두 성공했다. 서버 추가 지연 p95는184.510ms, 종료 p95는1,789.374ms였다. 정본 감사 차이0건, drain 후 활성 credit·미완료 작업0건, 대상 프로세스 종료와 disposable DB 정리도 확인했다. 두 사본의 추적 소스는 고정됐고 미추적 `.venv` 심볼릭 링크만 있었으며 manifest에 그대로 남겼다. 단일 소규모 실행이므로 개선률·운영 용량·장기 안정성은 확정하지 않는다. [비식별 집계](2026-09-10-a6-paired-smoke.json)를 참고한다.
+
+C7의 일시적 DB 접수 포화 재시도는 실제 TCP 재시험에서 commit 거절1회와 renewal 거절14회를 복구했다. 동시 완료25건과 heartbeat400건 모두 동일 attempt1의 READY와 정본이 확인됐고, 종료 후 실행·대기·lease가 남지 않았다. [시험 조건과 원본 근거](2026-09-10-fixed-capacity-reruns.md)는 이전 실패를 보존하며 짧은 관측과 검증된 용량을 구분한다.
