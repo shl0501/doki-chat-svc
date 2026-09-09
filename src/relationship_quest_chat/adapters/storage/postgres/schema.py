@@ -800,6 +800,8 @@ assessment_admission_credits = sa.Table(
     sa.Column("reservation_id", sa.Text, nullable=False),
     sa.Column("generation_job_id", sa.Text),
     sa.Column("generation_attempt", sa.Integer),
+    sa.Column("policy_version", sa.BigInteger),
+    sa.Column("accounted", sa.Boolean),
     sa.Column("state", sa.Text, nullable=False),
     sa.Column("release_reason", sa.Text),
     _created_at(),
@@ -814,6 +816,8 @@ assessment_admission_credits = sa.Table(
         "state IN ('RESERVED','ASSESSMENT','RELEASED')",
         name="assessment_admission_credits_state_check",
     ),
+    sa.Index("ix_assessment_unaccounted", "run_id", "turn_no",
+             postgresql_where=sa.text("state<>'RELEASED' AND accounted IS NOT TRUE")),
     sa.Index(
         "idx_admission_active_member", "user_id", postgresql_where=sa.text("state <> 'RELEASED'")
     ),

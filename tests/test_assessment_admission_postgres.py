@@ -234,6 +234,13 @@ def test_migration_backfills_active_generation_and_failed_assessment(pg_clean):
                 )
             )
         command.upgrade(cfg, "head")
+        from relationship_quest_chat.adapters.storage.postgres.admission import backfill
+        _created(repo, "post-cutover", user_id="post-owner")
+        with pytest.raises(AssessmentCapacityExceeded):
+            start(repo, "post-cutover")
+        assert backfill(pg_clean, batch=1) == 1
+        assert backfill(pg_clean, batch=1) == 1
+        assert backfill(pg_clean, batch=1) == 0
         assert repo.assessment_admission_snapshot()["outstanding"] == 2
         assert repo.assessment_admission_snapshot()["byState"] == {"RESERVED": 1, "ASSESSMENT": 1}
         with pytest.raises(RuntimeError, match="accepted credits"):
@@ -244,49 +251,34 @@ def test_migration_backfills_active_generation_and_failed_assessment(pg_clean):
 
 @pytest.mark.parametrize("mode", ["shadow", "off", "enforce"])
 def test_policy_transition_cannot_skip_both_legacy_and_global_guards(pg_clean, monkeypatch, mode):
-    from concurrent.futures import TimeoutError as FutureTimeout
-    from threading import Event
-
-    from relationship_quest_chat.adapters.storage.postgres import admission
     from relationship_quest_chat.ports.chapter_run_repository import AdmissionPolicy
 
     repo = postgres_contract_repository(pg_clean)
     _enqueue_turns(repo, "policy-race", 3, user_id="member")
     configure(repo, global_limit=3, member_limit=3)
-    observed, resume = Event(), Event()
-    original = admission.replaces_legacy
+    # Either serial order must reject: old policy is globally full; new policy
+    # removes this member from enforcement, restoring the legacy per-run cap.
+    barrier = Barrier(2)
 
-    def paused(conn, run_id):
-        result = original(conn, run_id)
-        observed.set()
-        assert resume.wait(5)
-        return result
-
-    monkeypatch.setattr(admission, "replaces_legacy", paused)
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        attempt = pool.submit(start, repo, "policy-race")
-        assert observed.wait(5)
-        transition = pool.submit(
-            repo.configure_assessment_admission,
-            AdmissionPolicy(
-                mode=mode,
-                global_limit=10,
-                member_limit=10,
-                enforce_members=("other",) if mode == "enforce" else (),
-            ),
-            actor="operator",
-            reason="change cohort",
-            expected_version=1,
-        )
-        try:
-            transition.result(timeout=0.3)
-        except FutureTimeout:
-            pass  # A correct implementation holds the policy until admission finishes.
-        finally:
-            resume.set()
+    def attempt():
+        barrier.wait(timeout=5)
         with pytest.raises((AssessmentBacklog, AssessmentCapacityExceeded)):
-            attempt.result(timeout=5)
-        assert transition.result(timeout=5) == 2
+            start(repo, "policy-race")
+
+    def transition():
+        barrier.wait(timeout=5)
+        return repo.configure_assessment_admission(
+            AdmissionPolicy(
+                mode=mode, global_limit=10, member_limit=10,
+                enforce_members=("other",) if mode == "enforce" else (),
+            ), actor="operator", reason="change cohort", expected_version=1,
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        pending_attempt = pool.submit(attempt)
+        pending_transition = pool.submit(transition)
+        pending_attempt.result(timeout=5)
+        assert pending_transition.result(timeout=5) == 2
     assert repo.assessment_admission_snapshot()["outstanding"] == 3
 
 
@@ -510,6 +502,8 @@ def test_downgrade_fences_writers_before_zero_credit_guard(pg_clean):
         resume.set()
         sa.event.remove(Engine, "after_cursor_execute", after_guard)
         command.upgrade(cfg, "head")
+    from relationship_quest_chat.adapters.storage.postgres.admission import backfill
+    backfill(pg_clean)
     assert repo.assessment_admission_snapshot()["outstanding"] == 1
 
 

@@ -71,8 +71,6 @@ from relationship_quest_chat.domain.turn_output import (
     generation_user_text_equal,
 )
 from relationship_quest_chat.ports.chapter_run_repository import (
-    MAX_PENDING_ASSESSMENTS,
-    AssessmentBacklog,
     AssessmentJob,
     AssessmentProjectionOutcome,
     AssessmentProjector,
@@ -1275,7 +1273,6 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
                 if run["status"] != ChapterStatus.ACTIVE.value:
                     raise TurnSuperseded("generation run is no longer active")
                 self._require_no_lifecycle_command(conn, run_id)
-                self._require_assessment_capacity(conn, run_id)
                 if int(existing["turn_no"]) != int(run["current_turn_no"]) + 1:
                     raise TurnSuperseded("generation turn was superseded")
                 attempt = int(existing["attempts"]) + 1
@@ -1351,7 +1348,6 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
             ).first()
             if active is not None:
                 raise GenerationInProgress(f"generation already active for run: {run_id}")
-            self._require_assessment_capacity(conn, run_id)
             job_id = f"gen_{uuid4().hex}"
             row = (
                 conn.execute(
@@ -2271,24 +2267,10 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
             return admission.replaces_legacy(conn, run_id)
 
     def pending_assessment_count(self, run_id: str) -> int:
-        with self._engine.begin() as conn:
-            return int(
-                conn.execute(
-                    sa.select(sa.func.count())
-                    .select_from(
-                        schema.assessment_jobs.join(
-                            schema.chapter_runs,
-                            schema.chapter_runs.c.id == schema.assessment_jobs.c.run_id,
-                        )
-                    )
-                    .where(
-                        schema.assessment_jobs.c.run_id == run_id,
-                        schema.assessment_jobs.c.turn_no
-                        > schema.chapter_runs.c.assessed_through_turn,
-                    )
-                ).scalar_one()
-            )
-
+        with self._engine.connect() as conn:
+            return int(conn.scalar(sa.select(schema.capacity_counters.c.used).where(
+                schema.capacity_counters.c.scope == "assessment_run:" + run_id
+            )) or 0)
 
     @staticmethod
     def _require_no_lifecycle_command(conn: sa.Connection, run_id: str) -> None:
@@ -2299,32 +2281,6 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
         ).first()
         if lifecycle_command is not None:
             raise GenerationInProgress(f"lifecycle command accepted for run: {run_id}")
-
-    @staticmethod
-    def _require_assessment_capacity(conn: sa.Connection, run_id: str) -> None:
-        if not admission.requires_assessment(conn, run_id):
-            return
-        # The caller already holds this run. Keep one policy version through the
-        # legacy decision and trigger reservation; an operator CAS cannot split them.
-        conn.execute(sa.text("SELECT runtime.lock_assessment_admission_policy(true)"))
-        if admission.replaces_legacy(conn, run_id):
-            return
-        depth = conn.execute(
-            sa.select(sa.func.count())
-            .select_from(
-                schema.assessment_jobs.join(
-                    schema.chapter_runs,
-                    schema.chapter_runs.c.id == schema.assessment_jobs.c.run_id,
-                )
-            )
-            .where(
-                schema.assessment_jobs.c.run_id == run_id,
-                schema.assessment_jobs.c.turn_no
-                > schema.chapter_runs.c.assessed_through_turn,
-            )
-        ).scalar_one()
-        if int(depth) >= MAX_PENDING_ASSESSMENTS:
-            raise AssessmentBacklog("assessment backlog is full")
 
     def fail_generation(
         self,
@@ -3325,7 +3281,10 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
                     ),
                 ).select_from(jobs.join(schema.chapter_runs,
                     schema.chapter_runs.c.id == jobs.c.run_id)
-                ).where(schema.chapter_runs.c.status != ChapterStatus.ABANDONED.value)
+                ).where(
+                    schema.chapter_runs.c.status != ChapterStatus.ABANDONED.value,
+                    jobs.c.status.in_((JOB_PENDING, JOB_FAILED)),
+                )
             ).one()
         if not count:
             return (0, int(failed), None)

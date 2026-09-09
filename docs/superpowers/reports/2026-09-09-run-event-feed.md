@@ -149,3 +149,61 @@ Verification for 0019: fresh 0001–0019 upgrade on isolated PostgreSQL 17 datab
 `rqc_test_feedv4` (own port 55441), 82 feed/state/lifecycle/assessment real-PG tests
 passed, followed by 17 final capacity/state tests including opposite-order ACK
 batches. Ruff and whitespace checks passed for changed implementation files.
+
+## C5 assessment counter conversion (0020)
+
+The exact existing assessment credit remains the durable reservation identity.
+One database transition trigger owns counters for global outstanding credits,
+member outstanding credits, per-run unprojected assessments, and global RESERVED
+and ASSESSMENT counts. RESERVED→ASSESSMENT transfers do not consume another slot.
+Raw DONE and failed assessment gaps retain credit; contiguous projection and
+abandonment release it. A stale generation failure still cannot release another
+attempt's credit or committed assessment credit. Generation admission reads only
+scalar counters under the policy lock; the legacy three-assessment limit and
+cohort bypass are decided in that same database transaction. The duplicate Python
+COUNT gate is removed. Policy shrink preserves accepted debt.
+
+Lock order is job/run/existing credit before policy, then global/member counters.
+Legacy generation, direct-assessment, and projector trigger entry points remain
+installed, so rolling writers share the same counter owner. Existing credits are
+locked before the policy boundary; new identities are serialized by their run.
+`pending_assessment_stats` explicitly filters PENDING/FAILED before aggregation,
+so DONE history does not participate in worker operation metrics.
+
+0020 adds an unaccounted partial index without scanning accepted history. Run
+`admission.backfill(engine, batch=100)` repeatedly before opening new generation
+admission after upgrade. Each exact credit has its own transaction, a 500ms lock
+deadline, and a 2s statement deadline; maximum batch is 1000. Transfers and releases
+can race backfill safely under run/credit locks. Existing accepted work continues;
+new generation admission pauses until no active unaccounted credits remain.
+`assessment_admission_snapshot().accountingReady` makes partial cutover explicit.
+`admission.reconcile(engine)` is an explicit bounded diagnostic, never an admission
+or polling path: it holds the policy boundary, compares only active credits with
+counter rows, returns at most 20 discrepancies, and never repairs/deletes work.
+A large active set can exceed its 2s deadline and must be audited during a quieter
+window; this does not affect normal scalar admission.
+
+Historical metadata probe: opt-in `RQC_CAPACITY_PLAN_PROBE=1` runs against the
+existing disposable PG fixture gate. At 0, 100,000, and 1,000,000 retired assessment
+jobs and retired credits with two active jobs, actual repository read plans visited
+at most two assessment metadata rows. Max individual EXPLAIN execution times were
+0.037, 0.025, and 0.027ms respectively on local PostgreSQL17. These are query-plan
+microbenchmarks, not service latency or production load claims. Full ANALYZE and
+BUFFERS JSON artifacts are in `capacity-plans-2026-09-10/`. Seeded history is retired
+metadata; live transfer triggers are suppressed only during disposable fixture
+loading and restored in the same transaction. No dialogue is truncated or read by
+these probes. The separate C8 end-to-end SSE/load gate remains parent-owned.
+
+Each post-cutover assessment reservation records its accepting policy version;
+retry creates the next attempt's version, while transfer and policy shrink preserve
+the original. Legacy credits acquire the backfill adoption version because the
+pre-0020 schema did not record historical policy provenance. This does not pretend
+to reconstruct the policy under which old work was originally accepted.
+
+Final 0020 verification: fresh 0001–0020 upgrade on own PostgreSQL17 feedv6,
+210 assessment/projection/repository regression tests passed, followed by 28
+receipt/state/historical-plan checks. Included 20 simultaneous admissions at
+capacity one, exact credit lifetime, policy shrink/provenance, bounded backfill,
+old-writer migration races, and reconciliation drift detection without repair.
+Ruff and whitespace checks passed. Schema-head snapshot regeneration and combined
+cross-service load review remain parent-owned integration gates.

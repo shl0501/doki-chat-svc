@@ -144,3 +144,153 @@ def test_opposite_order_ack_batches_release_exactly_once(pg_clean):
             )
             == 0
         )
+
+
+def test_assessment_counters_follow_exact_credit_transfer_and_projection(pg_clean):
+    from tests.test_assessment_admission import configure, start
+    from tests.test_split_run_repository_contract import _created, postgres_contract_repository
+    from tests.test_turn_output_repository_contract import _commit_ready
+
+    repo = postgres_contract_repository(pg_clean)
+    _created(repo, "assessment-counter", user_id="counter-member")
+    configure(repo, global_limit=2, member_limit=2, members=("counter-member",))
+    job = start(repo, "assessment-counter").job
+    with pg_clean.connect() as conn:
+        assert (
+            conn.scalar(
+                sa.text("SELECT used FROM runtime.capacity_counters WHERE scope='assessment'")
+            )
+            == 1
+        )
+        assert (
+            conn.scalar(
+                sa.text(
+                    "SELECT used FROM runtime.capacity_counters "
+                    "WHERE scope='assessment_member:counter-member'"
+                )
+            )
+            == 1
+        )
+    _commit_ready(repo, "assessment-counter", job.job_id, job, text="committed")
+    with pg_clean.connect() as conn:
+        assert (
+            conn.scalar(
+                sa.text("SELECT used FROM runtime.capacity_counters WHERE scope='assessment'")
+            )
+            == 1
+        )
+        assert (
+            conn.scalar(
+                sa.text(
+                    "SELECT used FROM runtime.capacity_counters "
+                    "WHERE scope='assessment_run:assessment-counter'"
+                )
+            )
+            == 1
+        )
+    with pg_clean.begin() as conn:
+        conn.execute(
+            sa.text(
+                "UPDATE runtime.chapter_runs SET assessed_through_turn=1 "
+                "WHERE id='assessment-counter'"
+            )
+        )
+    assert repo.assessment_admission_snapshot()["outstanding"] == 0
+    with pg_clean.connect() as conn:
+        assert (
+            conn.scalar(
+                sa.text("SELECT used FROM runtime.capacity_counters WHERE scope='assessment'")
+            )
+            == 0
+        )
+
+
+def test_twenty_assessment_admissions_share_one_global_slot(pg_clean):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from relationship_quest_chat.ports.chapter_run_repository import AssessmentCapacityExceeded
+    from tests.test_assessment_admission import configure, start
+    from tests.test_split_run_repository_contract import _created, postgres_contract_repository
+
+    repo = postgres_contract_repository(pg_clean)
+    members = tuple(f"cap-member-{i}" for i in range(20))
+    for i, member in enumerate(members):
+        _created(repo, f"cap-assessment-{i}", user_id=member)
+    configure(repo, global_limit=1, member_limit=1, members=members)
+    barrier = Barrier(20)
+
+    def admit(i):
+        barrier.wait(timeout=5)
+        try:
+            return start(repo, f"cap-assessment-{i}").job.job_id
+        except AssessmentCapacityExceeded:
+            return None
+
+    with ThreadPoolExecutor(max_workers=20) as pool:
+        admitted = list(pool.map(admit, range(20)))
+    assert sum(value is not None for value in admitted) == 1
+    assert repo.assessment_admission_snapshot()["outstanding"] == 1
+
+
+def test_assessment_policy_shrink_keeps_accepted_debt(pg_clean):
+    from relationship_quest_chat.ports.chapter_run_repository import (
+        AdmissionPolicy,
+        AssessmentCapacityExceeded,
+    )
+    from tests.test_assessment_admission import configure, start
+    from tests.test_split_run_repository_contract import _created, postgres_contract_repository
+
+    repo = postgres_contract_repository(pg_clean)
+    for i in range(3):
+        _created(repo, f"debt-assessment-{i}", user_id=f"debt-member-{i}")
+    members = tuple(f"debt-member-{i}" for i in range(3))
+    configure(repo, global_limit=2, member_limit=2, members=members)
+    start(repo, "debt-assessment-0")
+    start(repo, "debt-assessment-1")
+    repo.configure_assessment_admission(
+        AdmissionPolicy(mode="enforce", global_limit=1, member_limit=1, enforce_members=members),
+        actor="test",
+        reason="shrink capacity",
+        expected_version=1,
+    )
+    with pg_clean.connect() as conn:
+        assert conn.execute(
+            sa.text(
+                "SELECT used,hard_limit FROM runtime.capacity_counters WHERE scope='assessment'"
+            )
+        ).one() == (2, 1)
+    with pg_clean.connect() as conn:
+        assert conn.execute(sa.text(
+            "SELECT DISTINCT policy_version FROM runtime.assessment_admission_credits "
+            "WHERE state='RESERVED'"
+        )).scalars().all() == [1]
+    with pytest.raises(AssessmentCapacityExceeded):
+        start(repo, "debt-assessment-2")
+    assert repo.assessment_admission_snapshot()["outstanding"] == 2
+
+
+def test_explicit_reconciliation_detects_drift_without_repair(pg_clean):
+    from relationship_quest_chat.adapters.storage.postgres.admission import reconcile
+    from tests.test_assessment_admission import configure, start
+    from tests.test_split_run_repository_contract import _created, postgres_contract_repository
+
+    repo = postgres_contract_repository(pg_clean)
+    _created(repo, "reconcile-credit", user_id="member")
+    configure(repo)
+    start(repo, "reconcile-credit")
+    assert reconcile(pg_clean)["consistent"]
+    with pg_clean.begin() as conn:
+        conn.execute(
+            sa.text("UPDATE runtime.capacity_counters SET used=used+1 WHERE scope='assessment'")
+        )
+    report = reconcile(pg_clean)
+    assert not report["consistent"]
+    assert report["mismatches"] == [{"scope": "assessment", "expected": 1, "actual": 2}]
+    with pg_clean.connect() as conn:
+        assert (
+            conn.scalar(
+                sa.text("SELECT used FROM runtime.capacity_counters WHERE scope='assessment'")
+            )
+            == 2
+        )
