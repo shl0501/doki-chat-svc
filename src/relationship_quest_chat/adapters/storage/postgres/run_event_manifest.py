@@ -11,6 +11,10 @@ class ManifestUnavailable(LookupError):
     pass
 
 
+class ManifestCapacityUnavailable(RuntimeError):
+    pass
+
+
 class ManifestConflict(ValueError):
     pass
 
@@ -88,8 +92,15 @@ def resolve_manifests(engine, references):
         .where(events.c.event_type.in_(("output_ready", "failed")), sa.or_(*conditions))
         .limit(len(references) + 1)
     )
-    with engine.connect() as conn:
-        rows = conn.execute(statement).mappings().all()
+    try:
+        with engine.begin() as conn:
+            conn.execute(sa.text("SET LOCAL statement_timeout = '2000ms'"))
+            conn.execute(sa.text("SET LOCAL lock_timeout = '500ms'"))
+            rows = conn.execute(statement).mappings().all()
+    except sa.exc.DBAPIError as exc:
+        if getattr(exc.orig, "sqlstate", None) in {"57014", "55P03"}:
+            raise ManifestCapacityUnavailable("manifest read deadline exceeded") from exc
+        raise
     found = {}
     for row in rows:
         key = (row.user_id, row.run_id, row.job_id, row.attempt, str(row.event_id))

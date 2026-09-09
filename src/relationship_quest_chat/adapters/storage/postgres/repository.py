@@ -558,8 +558,17 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
 
     def read_run_control(self, run_id: str, user_id: str):
         from relationship_quest_chat.adapters.storage.postgres.run_control_read import read_run_control
-        with self._engine.connect() as conn:
-            return read_run_control(conn, run_id, user_id)
+        from relationship_quest_chat.ports.chapter_run_repository import CanonicalReadDeadlineExceeded
+
+        try:
+            with self._engine.begin() as conn:
+                conn.execute(sa.text("SET LOCAL statement_timeout = '2000ms'"))
+                conn.execute(sa.text("SET LOCAL lock_timeout = '500ms'"))
+                return read_run_control(conn, run_id, user_id)
+        except sa.exc.DBAPIError as exc:
+            if getattr(exc.orig, "sqlstate", None) in {"57014", "55P03"}:
+                raise CanonicalReadDeadlineExceeded("control read deadline exceeded") from exc
+            raise
 
     def load_run(self, run_id: str, *, user_id: str | None = None) -> PersistedRun:
         with self._engine.begin() as conn:

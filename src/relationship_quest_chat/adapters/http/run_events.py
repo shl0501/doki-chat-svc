@@ -84,6 +84,7 @@ def create_run_events_router(
     @router.post("/internal/run-events:resolve")
     async def resolve(request: Request):
         from relationship_quest_chat.adapters.storage.postgres.run_event_manifest import (
+            ManifestCapacityUnavailable,
             ManifestConflict,
             ManifestUnavailable,
             resolve_manifests,
@@ -96,6 +97,8 @@ def create_run_events_router(
             manifests = await call(
                 resolve_manifests, store._engine, [ref.model_dump() for ref in parsed.references]
             )
+        except ManifestCapacityUnavailable:
+            raise HTTPException(503, "manifest read capacity unavailable") from None
         except ManifestUnavailable:
             raise HTTPException(404, "exact terminal references unavailable") from None
         except ManifestConflict:

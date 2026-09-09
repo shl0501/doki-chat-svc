@@ -78,3 +78,25 @@ def test_manifest_unknown_owner_fails_whole_batch_without_partial_identity(pg_cl
     assert resolve_manifests(pg_clean, [ref])[0]["kind"] == "OPENING"
     with pytest.raises(ManifestUnavailable):
         resolve_manifests(pg_clean, [ref, ref | {"ownerId": "another"}])
+
+
+def test_manifest_lock_wait_has_database_deadline(pg_clean):
+    import time
+
+    import sqlalchemy as sa
+
+    from relationship_quest_chat.adapters.storage.postgres.run_event_manifest import (
+        ManifestCapacityUnavailable,
+        resolve_manifests,
+    )
+
+    ref = dict(ownerId="owner", runId="run", jobId="job", attempt=1, terminalEventId="1")
+    with pg_clean.begin() as blocker:
+        blocker.execute(sa.text("LOCK TABLE runtime.generation_events IN ACCESS EXCLUSIVE MODE"))
+        started = time.monotonic()
+        with pytest.raises(ManifestCapacityUnavailable):
+            resolve_manifests(pg_clean, [ref])
+        assert time.monotonic() - started < 2.5
+    # The failed transaction relinquished its connection and lock state.
+    with pg_clean.connect() as conn:
+        assert conn.execute(sa.text("SELECT 1")).scalar_one() == 1

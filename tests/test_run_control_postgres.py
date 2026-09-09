@@ -152,3 +152,19 @@ def test_control_snapshot_does_not_mix_committed_and_inflight_cursor(pg_clean):
         transaction.commit()
     after = repo.read_run_control("control", "user_alice")
     assert (after.state_version, after.used_turns, after.assessed_through_turn) == (1, 1, 1)
+
+
+def test_control_read_lock_deadline_releases_database_work(pg_clean):
+    import time
+
+    from relationship_quest_chat.ports.chapter_run_repository import CanonicalReadDeadlineExceeded
+
+    repo = postgres_contract_repository(pg_clean)
+    _created(repo, "control-deadline")
+    with pg_clean.begin() as blocker:
+        blocker.execute(sa.text("LOCK TABLE runtime.chapter_runs IN ACCESS EXCLUSIVE MODE"))
+        started = time.monotonic()
+        with pytest.raises(CanonicalReadDeadlineExceeded):
+            repo.read_run_control("control-deadline", "user_alice")
+        assert time.monotonic() - started < 2.5
+    assert repo.read_run_control("control-deadline", "user_alice").run_id == "control-deadline"
