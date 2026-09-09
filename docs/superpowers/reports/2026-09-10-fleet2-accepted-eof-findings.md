@@ -38,3 +38,37 @@ was approximately 61.98,59.87,59.38 seconds. This locates substantial latency af
 Chat lifecycle work completed, but does not identify the historical readiness guard.
 The latest RUN_STATE receipt was applied after API completion for the first two;
 its delivery delay cannot alone explain their completion gate.
+
+## All generation terminal receipt latency
+
+All 4,986 embedded generation terminal runEvents match a receipt by event ID,
+job ID, attempt, terminal event ID and digest. None lacks applied_at; no negative
+lag. Aggregates use linearly interpolated quantiles on timestamp differences.
+READY=4,984: p50 0.066s, p95 0.255s, max 0.408s. FAILED=2: p50 29.219s,
+p95 29.282s, max 29.289s. Detailed counts by UTC commit minute are in the adjacent
+2026-09-10-fleet2-terminal-receipt-lag.json, anchored to the same archive SHA.
+
+| Commit minute UTC | READY count | p50 seconds | p95 seconds | max seconds |
+|---|---:|---:|---:|---:|
+| 17:29 | 164 | .051 | .075 | .103 |
+| 17:30 | 213 | .050 | .074 | .101 |
+| 17:31 | 214 | .050 | .075 | .093 |
+| 17:32 | 215 | .050 | .078 | .109 |
+| 17:33 | 248 | .047 | .085 | .145 |
+| 17:34 | 901 | .045 | .069 | .130 |
+| 17:35 | 883 | .202 | .286 | .391 |
+| 17:36 | 586 | .194 | .306 | .408 |
+| 17:37 | 714 | .113 | .233 | .299 |
+| 17:38 | 846 | .061 | .149 | .276 |
+
+The two FAILED events were both committed during 17:36. Their ~29s lag is not
+shared by READY receipt applications in that same minute. However, READY terminal
+SSE frames apply receipts through the HTTP path, while these two missing terminal
+frames require the independent feed/recovery path. This comparison therefore does
+NOT rule out feed backlog and does NOT isolate an outcome-specific timer.
+
+RUN_STATE timing cannot be reconstructed comprehensively: all 4,304 applied state
+receipts have cleared JSON payloads, while acknowledged source rows are removed.
+Only two unacknowledged source RUN_STATE rows remain, committed at
+17:49:12.156599Z and 17:49:12.161191Z, with no corresponding archived receipt.
+Do not substitute mutable available_at or tombstone ACK time for publication time.

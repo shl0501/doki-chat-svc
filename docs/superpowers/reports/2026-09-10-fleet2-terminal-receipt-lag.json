@@ -1,0 +1,201 @@
+{
+  "archive_sha256": "a57887d7154dc3e45b569d48ddd594378b46ec202faca0d4a0e5895841a8b1a1",
+  "terminal_count": 4986,
+  "unmatched_count": 0,
+  "negative_lags": 0,
+  "remaining_run_states": 2,
+  "groups": [
+    {
+      "commit_minute": "2026-09-09T17:29Z",
+      "outcome": "ALL",
+      "count": 164,
+      "p50_s": 0.051,
+      "p95_s": 0.075,
+      "max_s": 0.103
+    },
+    {
+      "commit_minute": "2026-09-09T17:29Z",
+      "outcome": "READY",
+      "count": 164,
+      "p50_s": 0.051,
+      "p95_s": 0.075,
+      "max_s": 0.103
+    },
+    {
+      "commit_minute": "2026-09-09T17:30Z",
+      "outcome": "ALL",
+      "count": 213,
+      "p50_s": 0.05,
+      "p95_s": 0.074,
+      "max_s": 0.101
+    },
+    {
+      "commit_minute": "2026-09-09T17:30Z",
+      "outcome": "READY",
+      "count": 213,
+      "p50_s": 0.05,
+      "p95_s": 0.074,
+      "max_s": 0.101
+    },
+    {
+      "commit_minute": "2026-09-09T17:31Z",
+      "outcome": "ALL",
+      "count": 214,
+      "p50_s": 0.05,
+      "p95_s": 0.075,
+      "max_s": 0.093
+    },
+    {
+      "commit_minute": "2026-09-09T17:31Z",
+      "outcome": "READY",
+      "count": 214,
+      "p50_s": 0.05,
+      "p95_s": 0.075,
+      "max_s": 0.093
+    },
+    {
+      "commit_minute": "2026-09-09T17:32Z",
+      "outcome": "ALL",
+      "count": 215,
+      "p50_s": 0.05,
+      "p95_s": 0.078,
+      "max_s": 0.109
+    },
+    {
+      "commit_minute": "2026-09-09T17:32Z",
+      "outcome": "READY",
+      "count": 215,
+      "p50_s": 0.05,
+      "p95_s": 0.078,
+      "max_s": 0.109
+    },
+    {
+      "commit_minute": "2026-09-09T17:33Z",
+      "outcome": "ALL",
+      "count": 248,
+      "p50_s": 0.047,
+      "p95_s": 0.085,
+      "max_s": 0.145
+    },
+    {
+      "commit_minute": "2026-09-09T17:33Z",
+      "outcome": "READY",
+      "count": 248,
+      "p50_s": 0.047,
+      "p95_s": 0.085,
+      "max_s": 0.145
+    },
+    {
+      "commit_minute": "2026-09-09T17:34Z",
+      "outcome": "ALL",
+      "count": 901,
+      "p50_s": 0.045,
+      "p95_s": 0.069,
+      "max_s": 0.13
+    },
+    {
+      "commit_minute": "2026-09-09T17:34Z",
+      "outcome": "READY",
+      "count": 901,
+      "p50_s": 0.045,
+      "p95_s": 0.069,
+      "max_s": 0.13
+    },
+    {
+      "commit_minute": "2026-09-09T17:35Z",
+      "outcome": "ALL",
+      "count": 883,
+      "p50_s": 0.202,
+      "p95_s": 0.286,
+      "max_s": 0.391
+    },
+    {
+      "commit_minute": "2026-09-09T17:35Z",
+      "outcome": "READY",
+      "count": 883,
+      "p50_s": 0.202,
+      "p95_s": 0.286,
+      "max_s": 0.391
+    },
+    {
+      "commit_minute": "2026-09-09T17:36Z",
+      "outcome": "ALL",
+      "count": 588,
+      "p50_s": 0.194,
+      "p95_s": 0.307,
+      "max_s": 29.289
+    },
+    {
+      "commit_minute": "2026-09-09T17:36Z",
+      "outcome": "FAILED",
+      "count": 2,
+      "p50_s": 29.219,
+      "p95_s": 29.282,
+      "max_s": 29.289
+    },
+    {
+      "commit_minute": "2026-09-09T17:36Z",
+      "outcome": "READY",
+      "count": 586,
+      "p50_s": 0.194,
+      "p95_s": 0.306,
+      "max_s": 0.408
+    },
+    {
+      "commit_minute": "2026-09-09T17:37Z",
+      "outcome": "ALL",
+      "count": 714,
+      "p50_s": 0.113,
+      "p95_s": 0.233,
+      "max_s": 0.299
+    },
+    {
+      "commit_minute": "2026-09-09T17:37Z",
+      "outcome": "READY",
+      "count": 714,
+      "p50_s": 0.113,
+      "p95_s": 0.233,
+      "max_s": 0.299
+    },
+    {
+      "commit_minute": "2026-09-09T17:38Z",
+      "outcome": "ALL",
+      "count": 846,
+      "p50_s": 0.061,
+      "p95_s": 0.149,
+      "max_s": 0.276
+    },
+    {
+      "commit_minute": "2026-09-09T17:38Z",
+      "outcome": "READY",
+      "count": 846,
+      "p50_s": 0.061,
+      "p95_s": 0.149,
+      "max_s": 0.276
+    },
+    {
+      "commit_minute": "ALL",
+      "outcome": "ALL",
+      "count": 4986,
+      "p50_s": 0.066,
+      "p95_s": 0.255,
+      "max_s": 29.289
+    },
+    {
+      "commit_minute": "ALL",
+      "outcome": "FAILED",
+      "count": 2,
+      "p50_s": 29.219,
+      "p95_s": 29.282,
+      "max_s": 29.289
+    },
+    {
+      "commit_minute": "ALL",
+      "outcome": "READY",
+      "count": 4984,
+      "p50_s": 0.066,
+      "p95_s": 0.255,
+      "max_s": 0.408
+    }
+  ]
+}
