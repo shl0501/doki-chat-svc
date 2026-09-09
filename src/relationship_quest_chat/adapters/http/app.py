@@ -297,7 +297,11 @@ _inline_capacity = InlineGenerationCapacity(
     max_waiters=_inline_settings.inline_generation_max_waiters,
     wait_timeout=_inline_settings.inline_generation_wait_timeout_seconds,
 )
-_inline_calls = BoundedCallRunner(_inline_settings.inline_db_max_concurrency)
+_inline_calls = BoundedCallRunner(
+    _inline_settings.inline_db_max_concurrency,
+    max_waiters=_inline_settings.inline_db_max_waiters,
+    wait_timeout=_inline_settings.inline_db_wait_timeout_seconds,
+)
 _canonical_read_calls = BoundedCallRunner(
     _inline_settings.canonical_read_max_concurrency,
     max_waiters=_inline_settings.canonical_read_max_waiters,

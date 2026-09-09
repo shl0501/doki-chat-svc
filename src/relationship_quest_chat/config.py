@@ -7,6 +7,7 @@ validation method for their role immediately before assembling dependencies.
 
 from __future__ import annotations
 
+import math
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -190,6 +191,8 @@ class RuntimeSettings:
     inline_generation_max_waiters: int
     inline_generation_wait_timeout_seconds: float
     inline_db_max_concurrency: int
+    inline_db_max_waiters: int
+    inline_db_wait_timeout_seconds: float
     canonical_read_max_concurrency: int
     canonical_read_max_waiters: int
     canonical_read_wait_timeout_seconds: float
@@ -282,6 +285,10 @@ class RuntimeSettings:
                 env, "RQC_INLINE_GENERATION_WAIT_TIMEOUT_SECONDS", 0.25
             ),
             inline_db_max_concurrency=_positive_int(env, "RQC_INLINE_DB_MAX_CONCURRENCY", 8),
+            inline_db_max_waiters=_nonnegative_int(env, "RQC_INLINE_DB_MAX_WAITERS", 8),
+            inline_db_wait_timeout_seconds=_positive_float(
+                env, "RQC_INLINE_DB_WAIT_TIMEOUT_SECONDS", 0.25
+            ),
             canonical_read_max_concurrency=_positive_int(
                 env, "RQC_CANONICAL_READ_MAX_CONCURRENCY", 2
             ),
@@ -302,6 +309,8 @@ class RuntimeSettings:
             if raw_cors
             else (),
         )
+        if not math.isfinite(settings.inline_db_wait_timeout_seconds):
+            raise SettingsError("RQC_INLINE_DB_WAIT_TIMEOUT_SECONDS must be finite")
         if settings.inline_db_max_concurrency > settings.db_pool_size + settings.db_max_overflow:
             raise SettingsError(
                 "RQC_INLINE_DB_MAX_CONCURRENCY must be <= RQC_DB_POOL_SIZE + RQC_DB_MAX_OVERFLOW"

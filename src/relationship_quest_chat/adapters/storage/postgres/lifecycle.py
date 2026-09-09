@@ -184,7 +184,6 @@ class PostgresLifecycleCommandStore:
     ) -> LifecycleCommandStatus:
         fingerprint = _fingerprint(command)
         table = schema.lifecycle_commands
-        event_row: Mapping[str, Any] | None = None
         with self._engine.begin() as conn:
             _set_local_timeouts(conn)
             existing_op = self._command_by_operation(conn, command.operation_id, lock=True)
@@ -236,14 +235,9 @@ class PostgresLifecycleCommandStore:
             )
             row = self._command_by_operation(conn, command.operation_id, lock=True)
             assert row is not None
-            if not self._has_active_generation(conn, command.run_id):
-                row = self._advance_locked(conn, row)
-                if row["state"] == LifecycleCommandState.SUCCEEDED.value:
-                    event_row = row
-            status = self._status_from_row(row)
-        if event_row is not None:
-            self._emit_terminal_event(event_row)
-        return status
+            # Admission only persists the barrier. The due worker advances in a
+            # separate transaction after the global capacity lock is released.
+            return self._status_from_row(row)
 
     def run_ready(self, *, limit: int = LIFECYCLE_CLAIM_LIMIT) -> LifecycleProgress:
         self._repository.recover_expired_inline_generation_leases(batch=limit)

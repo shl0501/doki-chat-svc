@@ -18,6 +18,7 @@ from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from relationship_quest_chat.adapters.http.bounded_calls import BoundedCallCapacityExceeded
 from relationship_quest_chat.adapters.http.draft_stream import DraftStreamUnavailable
 from relationship_quest_chat.adapters.storage.postgres.lifecycle import (
     LifecycleBacklogFull,
@@ -320,6 +321,10 @@ HTTP_EXCEPTION_TABLE: tuple[tuple[type[BaseException], HttpMapping], ...] = (
     (
         ChapterNotAvailable,
         HttpMapping(409, _static("CHAPTER_NOT_AVAILABLE", retryable=False)),
+    ),
+    (
+        BoundedCallCapacityExceeded,
+        HttpMapping(429, _static("GENERATION_CAPACITY_EXCEEDED", retryable=True)),
     ),
     (
         GenerationCapacityExceeded,

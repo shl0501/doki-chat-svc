@@ -126,5 +126,7 @@ class BoundedCallRunner:
 class BoundedCallCapacityExceeded(RuntimeError):
     """A finite bounded-call wait queue cannot admit another observer."""
 
+    retry_after_seconds = 1
+
 
 __all__ = ["BoundedCallCapacityExceeded", "BoundedCallRunner"]

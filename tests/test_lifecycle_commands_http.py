@@ -62,7 +62,7 @@ class _LifecycleStore:
             operation_id=command.operation_id,
             run_id=command.run_id,
             command_kind=command.command_kind,
-            state=LifecycleCommandState.WAITING_ASSESSMENT,
+            state=LifecycleCommandState.PENDING,
         )
         self.operations[command.operation_id] = status
         return status
@@ -207,7 +207,7 @@ def test_lifecycle_acceptance_returns_pinned_202_envelope(lifecycle_client, monk
         "operationId": "op-1",
         "runId": "run-1",
         "commandKind": "FINALIZE",
-        "state": "WAITING_ASSESSMENT",
+        "state": "PENDING",
     }
     assert store.accepted[0].user_id == "owner"
     assert store.accepted[0].client_action_id == "op-1"
