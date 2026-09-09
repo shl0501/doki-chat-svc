@@ -60,17 +60,19 @@ def private_report(path, report):
         handle.write("\n")
 
 
-async def connect_sse(target, timeout=10, *, accept_frame=None):
+async def connect_sse(target, timeout=10, *, accept_frame=None, receive_buffer=4096):
     """Return a socket only after 200 + SSE MIME + first SSE frame/comment.
 
     Raw nonblocking socket deliberately avoids StreamReader/kernel-prefetch confusion
     in no-read tests. Chunk framing is decoded before SSE validation; byte totals
     still count wire bytes, including consumed HTTP framing.
     """
+    if type(receive_buffer) is not int or not 1024 <= receive_buffer <= 65536:
+        raise ValueError("receive buffer must be 1024..65536")
     parsed = validate_target(target)
     loop = asyncio.get_running_loop()
     sock = socket.socket(socket.AF_INET6 if parsed.hostname == "::1" else socket.AF_INET)
-    sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, receive_buffer)
     sock.setblocking(False)
     try:
         async with asyncio.timeout(timeout):

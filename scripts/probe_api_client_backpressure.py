@@ -11,6 +11,7 @@ import asyncio
 import hashlib
 import json
 import os
+import socket
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -177,7 +178,7 @@ async def probe(args):
     deadline = asyncio.get_running_loop().time() + args.duration
     sock = None
     result = {'mode': args.mode, 'scope': 'API-client real TCP + independent Chat PG, one synthetic attempt',
-              'validated_isolation': False, 'hold_seconds': args.duration, 'trickle_bytes': 0,
+              'validated_isolation': False, 'hold_seconds': args.duration, 'trickle_bytes': 0, 'client_receive_buffer_requested':1024,
               'total_async_deadline_seconds': args.duration,
               'inflight_db_completion_bound_seconds': 10,
               'synthetic_output_declared': {k: fixture['synthetic_output'][k] for k in ('draft_bytes','provider_seconds')},
@@ -204,8 +205,9 @@ async def probe(args):
             before_provider = (await metrics('/metrics', fixture['fake_url'])).get('roles', {}).get('dialogue')
             if before_provider is None or before_provider.get('active') != 0:
                 raise ValueError('isolated_idle_provider_required')
-            sock, received = await connect_sse(target, accept_frame=lambda f: accepted_frame(f, identity))
+            sock, received = await connect_sse(target, accept_frame=lambda f: accepted_frame(f, identity), receive_buffer=1024)
             result['accepted_wire_bytes'] = received
+            result['client_receive_buffer_effective'] = sock.getsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF)
             initial = await asyncio.to_thread(inspect_canonical, fixture, identity)
             result['initial'] = initial
             final, sender, capacity = initial, {}, {}

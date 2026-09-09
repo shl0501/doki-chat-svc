@@ -61,6 +61,8 @@ def test_sender_hook_measures_real_send_lifetime_and_authenticates_snapshot():
         snapshot = client.get('/internal/probe-sender', headers={'X-RQC-Internal-Token':'secret'}).json()
     assert snapshot['request_finished'] and snapshot['active_requests'] == 0
     assert snapshot['max_send_wait_ms'] >= 5
+    assert snapshot['write_high_water'] == 1024
+    assert snapshot['write_low_water'] == 256
     assert snapshot['pause_writing'] == 0  # mocked send delay alone is not TCP evidence
 
 
@@ -186,9 +188,10 @@ def test_deadline_preserves_completed_no_block_observation(monkeypatch, tmp_path
     monkeypatch.setattr(module, 'load_fixture', lambda _: (fixture, SimpleNamespace(url='http://127.0.0.1:1/')))
     monkeypatch.setattr(module, 'database_url', lambda: 'unused')
     closed = []
-    async def connect(*args, accept_frame):
+    async def connect(*args, accept_frame, receive_buffer):
+        assert receive_buffer == 1024
         accept_frame(b'id: 7\nevent: accepted\ndata: {"generationJobId":"job","attempt":2,"turnNo":1}\n\n')
-        return SimpleNamespace(close=lambda: closed.append(True)), 100
+        return SimpleNamespace(close=lambda: closed.append(True), getsockopt=lambda *args:1024), 100
     monkeypatch.setattr(module, 'connect_sse', connect)
     inspections = []
     def inspect(*args):
