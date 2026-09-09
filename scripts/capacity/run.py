@@ -16,6 +16,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--profile", required=True)
     parser.add_argument("--workers", type=int)
+    parser.add_argument("--process-owned", action="store_true")
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--require-confirmed", action="store_true")
     parser.add_argument("--api-source", type=Path)
@@ -23,6 +24,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         profile = load_profile(args.profile, workers=args.workers)
+        profile["process_owned_generation"] = args.process_owned
         summary = validate_profile(profile, require_confirmed=args.require_confirmed)
     except (ValueError, KeyError, TypeError) as exc:
         parser.error(str(exc))

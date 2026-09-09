@@ -1,0 +1,15 @@
+from scripts.capacity.profiles import load_profile
+from scripts.capacity.runtime import api_capacity_environment, capacity_environment
+
+
+def test_process_owned_experiment_enables_both_transport_sides_only_explicitly():
+    baseline = load_profile("normal-10")
+    assert capacity_environment(baseline)["RQC_PROCESS_OWNED_GENERATION_ENABLED"] == "false"
+    assert api_capacity_environment(baseline)["CHAT_STREAM_BOUNDED_RELAY_ENABLED"] == "false"
+    candidate = {**baseline, "process_owned_generation": True}
+    assert capacity_environment(candidate)["RQC_PROCESS_OWNED_GENERATION_ENABLED"] == "true"
+    assert api_capacity_environment(candidate)["CHAT_STREAM_BOUNDED_RELAY_ENABLED"] == "true"
+    assert (
+        capacity_environment(candidate, worker=True)["RQC_PROCESS_OWNED_GENERATION_ENABLED"]
+        == "false"
+    )
