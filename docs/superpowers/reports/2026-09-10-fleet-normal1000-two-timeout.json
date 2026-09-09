@@ -1,0 +1,215 @@
+{
+  "name": "normal-1000-probe-fleet2",
+  "passed": false,
+  "classification": "FAIL_WITH_LAUNCHER_TIMEOUT",
+  "launcher_failure": "TimeoutExpired",
+  "driver_timeout_seconds": 1200,
+  "final_report_present": false,
+  "source_chat": {
+    "commit": "f38e04e52c8dfa83190d3fb56136ccbe838481a6",
+    "status": "?? .venv"
+  },
+  "source_api": {
+    "commit": "9a50d3f2ce5b0bb1036fb060f3315f54476022b8",
+    "status": "?? .venv"
+  },
+  "profile": {
+    "name": "normal-1000-probe",
+    "expected_overload": false,
+    "worker_slots": 4,
+    "worker_poll_seconds": 0.25,
+    "dialogue_seconds": 0.5,
+    "assessment_seconds": 1.0,
+    "clip_seconds": 0.1,
+    "target_utilization": 0.7,
+    "global_limit": 200,
+    "member_limit": 10,
+    "worker_pool": 6,
+    "worker_overflow": 0,
+    "chat_pool": 6,
+    "chat_overflow": 2,
+    "api_pool": 5,
+    "api_overflow": 10,
+    "db_connection_budget": 80,
+    "admin_connection_reserve": 8,
+    "process_rss_mib": 512,
+    "fleet_rss_mib": 4096,
+    "api_provider_slots": 4,
+    "api_finalization_slots": 4,
+    "api_finalization_http_slots": 4,
+    "turns_per_call": 8,
+    "opening_source": "pinned",
+    "lifecycle_overhead_seconds": 900,
+    "synthetic_provider_concurrency": 64,
+    "synthetic_provider_rpm": 100000,
+    "synthetic_provider_tpm": 160000000,
+    "chat_provider_rpm": 10000,
+    "chat_provider_tpm": 55000000,
+    "worker_provider_rpm": 10000,
+    "worker_provider_tpm": 10000000,
+    "api_provider_rpm": 10000,
+    "api_provider_tpm": 10000000,
+    "planned_generation_reserved_tokens": 39899,
+    "users": 1000,
+    "active_users": 300,
+    "rate": 15,
+    "duration": 300,
+    "workers": 7,
+    "generation_slots": 16,
+    "require_relay_bytes": true,
+    "api_http_replicas": 2,
+    "chat_replicas": 2,
+    "execution_state": true,
+    "process_owned_generation": true,
+    "run_events": true,
+    "session_heads": true,
+    "bound_run_admission": true,
+    "event_driven_recovery": true
+  },
+  "operations_partial": {
+    "call_start": {
+      "recorded_attempts": 1300,
+      "success": 1300,
+      "failures": 0,
+      "codes": {
+        "201": 1300
+      },
+      "recorded_attempt_latency_p95_ms": 31.325,
+      "phases": {
+        "initialization": {
+          "attempts": 1000,
+          "failures": 0
+        },
+        "paced": {
+          "attempts": 300,
+          "failures": 0
+        }
+      }
+    },
+    "clip": {
+      "recorded_attempts": 3684,
+      "success": 3684,
+      "failures": 0,
+      "codes": {
+        "200": 3684
+      },
+      "recorded_attempt_latency_p95_ms": 114.792,
+      "phases": {
+        "drain": {
+          "attempts": 12,
+          "failures": 0
+        },
+        "paced": {
+          "attempts": 3672,
+          "failures": 0
+        }
+      }
+    },
+    "end": {
+      "recorded_attempts": 1119,
+      "success": 782,
+      "failures": 337,
+      "codes": {
+        "CHAT_SETTLEMENT_UNAVAILABLE": 337,
+        "200": 782
+      },
+      "recorded_attempt_latency_p95_ms": 43178.537,
+      "phases": {
+        "cleanup": {
+          "attempts": 501,
+          "failures": 19
+        },
+        "paced": {
+          "attempts": 618,
+          "failures": 318
+        }
+      }
+    },
+    "history": {
+      "recorded_attempts": 900,
+      "success": 900,
+      "failures": 0,
+      "codes": {
+        "200": 900
+      },
+      "recorded_attempt_latency_p95_ms": 107.53,
+      "phases": {
+        "drain": {
+          "attempts": 6,
+          "failures": 0
+        },
+        "paced": {
+          "attempts": 894,
+          "failures": 0
+        }
+      }
+    },
+    "message": {
+      "recorded_attempts": 3764,
+      "success": 3684,
+      "failures": 80,
+      "codes": {
+        "200": 3684,
+        "GENERATION_CAPACITY_EXCEEDED": 73,
+        "ASSESSMENT_CAPACITY_EXCEEDED": 5,
+        "MISSING_TERMINAL": 2
+      },
+      "recorded_attempt_latency_p95_ms": 1410.906,
+      "phases": {
+        "paced": {
+          "attempts": 3764,
+          "failures": 80
+        }
+      }
+    },
+    "opening": {
+      "recorded_attempts": 1365,
+      "success": 1300,
+      "failures": 65,
+      "codes": {
+        "200": 1300,
+        "CHAT_STREAM_CAPACITY_EXCEEDED": 49,
+        "GENERATION_CAPACITY_EXCEEDED": 16
+      },
+      "recorded_attempt_latency_p95_ms": 4046.372,
+      "phases": {
+        "initialization": {
+          "attempts": 1000,
+          "failures": 0
+        },
+        "paced": {
+          "attempts": 365,
+          "failures": 65
+        }
+      }
+    }
+  },
+  "recorded_failed_attempts": 482,
+  "cleanup": {
+    "owned_container_removed": true,
+    "archive_exit_code": 0,
+    "processes_exited": true,
+    "errors": []
+  },
+  "source_artifact": "/private/tmp/rqc-fleet-normal1000-2-20260910",
+  "source_sha256": {
+    "results/normal-1000-probe/requests.jsonl": "71258b71bab9dc8f207c87f51a508517903863ade0ddbfdf8d2f24ecab7054e2",
+    "manifest.json": "80815b2ef30c56b1b07e66fecff862fd84433a8d49e4befb8768344fbb307caf",
+    "cleanup.json": "8656159d7e00e12e496699fde6d85660a3a29925d6696fa5f44c44ebea5b2745",
+    "database-archive.sql": "a57887d7154dc3e45b569d48ddd594378b46ec202faca0d4a0e5895841a8b1a1"
+  },
+  "capacity_qualified": false,
+  "functional_passed": false,
+  "latency_passed": null,
+  "canonical_audit": null,
+  "final_resource_drain": null,
+  "limitations": [
+    "The driver reached its unchanged 1200-second bound during call cleanup. No final report or full canonical/history audit was produced.",
+    "Recorded request counts exclude requests unfinished or not attempted when the driver was stopped. Failed attempts are not unique users.",
+    "Process/container cleanup is not proof of application-state drain. Archive was captured after service shutdown.",
+    "Fixed total DB/provider/owner allocation; CPU unconstrained; Chat observer byte ceiling is per process.",
+    "Synthetic local providers, direct replica routing, no real voice or deployed load balancer.",
+    "Tiny unit tests/source reviews overlapped this run; no other live workload ran.",
+    "Later Chat failure-terminal retry and API physical abort/completion due fixes were not in these frozen sources."
+  ]
+}
