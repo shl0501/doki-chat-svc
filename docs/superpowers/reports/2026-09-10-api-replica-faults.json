@@ -134,6 +134,35 @@
         "errors": []
       },
       "receipt_redelivery_proved": true
+    },
+    {
+      "http_replicas": 2,
+      "fault": "control-claim-kill",
+      "artifact": "/private/tmp/rqc-api-replicas-2-control-claim-kill-02-20260910",
+      "api_source": "4247c6c0d87bc39f1186e3bcf240f8db60d43a8d",
+      "fixture_source": "694320c0",
+      "passed": true,
+      "errors": [],
+      "audits": {
+        "canonical": true,
+        "history": true,
+        "inventory": true
+      },
+      "before_api_apply": true,
+      "receipt_redelivery_proved": true,
+      "immutable_replay": true,
+      "signal_proof": [
+        {
+          "signal": "SIGKILL",
+          "exit_code": -9
+        }
+      ],
+      "cleanup": {
+        "owned_container_removed": true,
+        "archive_exit_code": 0,
+        "processes_exited": true,
+        "errors": []
+      }
     }
   ],
   "excluded_false_positive": "/private/tmp/rqc-api-replicas-2-http-drain-20260910",

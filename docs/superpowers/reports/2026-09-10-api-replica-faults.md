@@ -25,3 +25,15 @@ Only one target message was in flight at the fault boundary. The other seven
 messages run after recovery. These are functional recovery observations, not
 residual availability, N-1 capacity, or a completed fault matrix. One- and
 four-HTTP drain/control-claim cases remain untested.
+
+## Corrected control-loss rerun
+
+The fresh `control-claim-kill-02` run passed against frozen API `4247c6c`
+(owned-turn replay separation plus completion wakeup) and fixture `694320c0`.
+It proved the exact pre-application claim boundary, owned SIGKILL exit -9,
+natural 120-second lease expiry, same receipt application and ACK, and unchanged
+original-turn replay after the pending end request. All eight calls completed;
+canonical, history, and inventory audits passed. Archive and owned cleanup all
+succeeded. The prior failed case remains unchanged and separately listed.
+This corrects the two-HTTP functional case only; remaining matrix and capacity
+limitations above still apply.
