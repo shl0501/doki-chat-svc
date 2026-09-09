@@ -153,3 +153,33 @@ settlement contract regresses. Rate limits can return to observe-only only toget
 with reduced admission that fits the last confirmed allocation; disabling rate
 enforcement alone is not a safe scale-up. Concurrency enforcement remains enabled.
 No migration or persisted content/prompt change is part of this provider change.
+
+## Generation replica arithmetic
+
+`python -m relationship_quest_chat.operations.generation_replica_budget PROFILE.json`
+checks declared Chat execution, observer, DB, provider and queue allocations at
+steady state and at `replicas + surge + draining_replicas`. Draining processes
+remain allocated until actual exit; readiness changes do not release budgets.
+Other services and administration must be included through reserved DB/provider/
+queue values. This is an offline deployment check; it does not infer deployment
+manifests or enforce a runtime observer limit.
+
+The profile has `plan` fields `replicas`, `workers_per_replica`, `surge`,
+`draining_replicas`, `execution_slots`, `observer_slots`, `db_pool`, `db_overflow`,
+`provider_slots`, `queue_bytes`, and `limits` fields `db_connections`,
+`provider_slots`, `queue_bytes`, optionally `reserved_db_connections`,
+`reserved_provider_slots`, `reserved_queue_bytes`. Resource over-allocation exits
+nonzero. Counts refer to one process except replica/worker topology and limits.
+
+Optional `evidence` requires `workers_per_replica`,
+`operating_connections_per_replica`, and `worst_to_mean`. The worker topology must
+match: multiplying a one-worker capacity result by four does not validate a
+four-worker replica. The one-replica-loss necessary condition uses
+`floor((replicas - 1) * operating_connections_per_replica / worst_to_mean)` against
+optional `target_connections`. These are operator-supplied measurements, not a
+live test performed by this command. `capacity_validated` remains false.
+
+C8 still requires measured process/replica RSS, CPU, FD, transport concurrency,
+reconnect/drain and provider lifetime. Configured observer slots cannot be used as
+C_validated or a 1,000-call release approval. The existing provider quota-group
+validator remains necessary for full generation/assessment/repair/clip budgets.
