@@ -354,7 +354,9 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
             sa.create_engine(url, future=True),
             run_events_enabled=os.getenv("RQC_RUN_EVENTS_ENABLED", "false").lower() == "true",
             session_heads_enabled=os.getenv("RQC_SESSION_HEADS_ENABLED", "false").lower() == "true",
-            execution_state_enabled=os.getenv("RQC_EXECUTION_STATE_ENABLED", "false").lower() == "true",
+            execution_state_enabled=(
+                os.getenv("RQC_EXECUTION_STATE_ENABLED", "false").lower() == "true"
+            ),
         )
 
     # -- 생성·조회 ---------------------------------------------------------
@@ -685,8 +687,12 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
             raise UnknownRun(f"unknown run: {run_id}")
 
     def read_run_control(self, run_id: str, user_id: str):
-        from relationship_quest_chat.adapters.storage.postgres.run_control_read import read_run_control
-        from relationship_quest_chat.ports.chapter_run_repository import CanonicalReadDeadlineExceeded
+        from relationship_quest_chat.adapters.storage.postgres.run_control_read import (
+            read_run_control,
+        )
+        from relationship_quest_chat.ports.chapter_run_repository import (
+            CanonicalReadDeadlineExceeded,
+        )
 
         try:
             with self._engine.begin() as conn:
