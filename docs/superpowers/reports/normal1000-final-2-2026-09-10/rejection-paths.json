@@ -1,0 +1,79 @@
+{
+  "scope": "read-only source and saved telemetry concordance; no exact request-level rejection join",
+  "end503": {
+    "fast_under_one_second": {
+      "count": 294,
+      "min_seconds": 0.02193333301693201,
+      "median_seconds": 0.04193631198722869,
+      "max_seconds": 0.10017608304042369
+    },
+    "slow": {
+      "count": 57,
+      "min_seconds": 45.02035758306738,
+      "median_seconds": 45.03527612495236,
+      "max_seconds": 45.06914054194931
+    },
+    "fast_timing_window_candidate_counts": {
+      "1": 239,
+      "2": 55
+    },
+    "slow_by_phase": {
+      "paced": 44,
+      "cleanup": 13
+    }
+  },
+  "opening503": {
+    "count": 35,
+    "min_seconds": 0.01962487504351884,
+    "median_seconds": 0.032775415922515094,
+    "max_seconds": 0.0722323339432478
+  },
+  "saved_rejection_counts": [
+    {
+      "source": "lifecycle_observers",
+      "purpose": "end",
+      "reason": "observer_capacity_full",
+      "count": 294
+    },
+    {
+      "source": "lifecycle_observers",
+      "purpose": "session",
+      "reason": "observer_capacity_full",
+      "count": 14
+    },
+    {
+      "source": "stream_capacity",
+      "purpose": null,
+      "reason": "binding_wait_capacity_full",
+      "count": 21
+    }
+  ],
+  "cleanup": {
+    "configured_default_concurrency": 4,
+    "peak_overlapping_recorded_requests": 4,
+    "recorded_requests": 565,
+    "successful": 552,
+    "failed": 13,
+    "failed_durations": {
+      "count": 13,
+      "min_seconds": 45.02035758306738,
+      "median_seconds": 45.02562629210297,
+      "max_seconds": 45.034776666085236
+    },
+    "recorded_interval_seconds": 621.9646439580247,
+    "attempts_per_cleanup_user": 1,
+    "retry_after_rescheduled_in_cleanup": false
+  },
+  "limitations": [
+    "Capacity events have no request correlation ID, so aggregate count/time agreement is not an exact per-request causal join.",
+    "Background upstream failures may contribute to incomplete durable end state, but these public end503 responses are locally emitted, not direct upstream status forwarding.",
+    "Completed request rows exclude requests interrupted before recording.",
+    "Assessment drain is only one prerequisite; lifecycle dispatch/receipt projection/local completion and observation remain separate.",
+    "Cleanup concurrency4 is verified from source/default and observed intervals; it is not a sequential single-request loop."
+  ],
+  "input_sha256": {
+    "requests.jsonl": "74e6d1150c19625d0531cebad2d58db13ec085eaa8afe1867397a65501dade52",
+    "api-http-0.telemetry.jsonl": "a08103f7546cc9201e64bc6b69e672e83cb6172b89babb8aa678c8ad88ecc884",
+    "api-http-1.telemetry.jsonl": "45614fec119a379483a6f0f38657e9613acf07e3886bb3d9bddb2320fc1fcf3d"
+  }
+}
