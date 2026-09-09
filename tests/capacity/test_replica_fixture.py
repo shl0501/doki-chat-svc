@@ -103,3 +103,89 @@ def test_task_metrics_wrap_actual_nested_fastapi_router():
         response = client.get("/internal/capacity")
     assert response.status_code == 200
     assert response.json()["harness_control_tasks"]["receipt_consumers"] == 0
+
+
+@pytest.mark.parametrize(
+    "field", ["api_turn_id", "run_id", "job_id", "attempt", "turn_no", "client_message_id"]
+)
+def test_replay_oracle_rejects_every_changed_immutable_identity(field):
+    from scripts.capacity.replica_fixture import assert_replay_identity
+
+    original = dict(
+        api_turn_id="turn",
+        run_id="run",
+        job_id="job",
+        attempt=1,
+        turn_no=1,
+        client_message_id="key",
+    )
+    current = dict(original)
+    current[field] = 2 if field in {"attempt", "turn_no"} else "changed"
+    terminal = dict(generationJobId="job", attempt=1, turnNo=1)
+    with pytest.raises(ValueError):
+        assert_replay_identity(original, current, terminal, "turn")
+
+
+def test_replay_requires_original_api_turn_and_same_public_attempt():
+    from scripts.capacity.replica_fixture import assert_replay_identity
+
+    original = dict(
+        api_turn_id="turn",
+        run_id="run",
+        job_id="job",
+        attempt=1,
+        turn_no=1,
+        client_message_id="key",
+    )
+    with pytest.raises(ValueError):
+        assert_replay_identity(
+            original, original, dict(generationJobId="job", attempt=2, turnNo=1), "turn"
+        )
+    with pytest.raises(ValueError):
+        assert_replay_identity(
+            original, original, dict(generationJobId="job", attempt=1, turnNo=1), None
+        )
+
+
+@pytest.mark.parametrize(
+    "kill,exit_code,forced", [(True, 0, False), (False, -9, True), (False, 1, False)]
+)
+def test_fault_signal_oracle_rejects_wrong_exit_or_forced_drain(tmp_path, kill, exit_code, forced):
+    import subprocess
+
+    from scripts.capacity.replica_fixture import OwnedFleet
+    from scripts.capacity.runtime import ProcessDescriptor
+
+    class Process:
+        pid = 123
+        finished = False
+
+        def poll(self):
+            return exit_code if self.finished else None
+
+        def send_signal(self, value):
+            pass
+
+        def wait(self, *, timeout):
+            if forced and not self.finished:
+                raise subprocess.TimeoutExpired("owned", timeout)
+            self.finished = True
+
+        def kill(self):
+            self.finished = True
+
+    descriptor = ProcessDescriptor(
+        "api-http-0", "api_server", tmp_path, tmp_path / "r.json", 12000, 1
+    )
+    owner = OwnedFleet({"api-http-0": Process()}, {"api-http-0": descriptor}, lambda _: None)
+    with pytest.raises(RuntimeError, match="signal outcome"):
+        owner.stop("api-http-0", 1, kill=kill)
+
+
+def test_expired_replacement_budget_never_waits_full_readiness(monkeypatch):
+    from scripts.capacity.runtime import remaining_seconds
+
+    monkeypatch.setattr("scripts.capacity.runtime.time.monotonic", lambda: 20)
+    assert remaining_seconds(23, 120) == 3
+    with pytest.raises(TimeoutError):
+        remaining_seconds(19, 120)

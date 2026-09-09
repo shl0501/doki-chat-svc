@@ -100,12 +100,112 @@ def api_allocations(replicas):
     return configs, manifest
 
 
+def assert_replay_identity(original, current, terminal, api_turn_id):
+    fields = ("api_turn_id", "run_id", "job_id", "attempt", "turn_no", "client_message_id")
+    if (
+        any(current.get(key) != original.get(key) for key in fields)
+        or not api_turn_id
+        or api_turn_id != original["api_turn_id"]
+    ):
+        raise ValueError("immutable replay binding changed")
+    if (terminal.get("generationJobId"), terminal.get("attempt"), terminal.get("turnNo")) != (
+        original["job_id"],
+        original["attempt"],
+        original["turn_no"],
+    ):
+        raise ValueError("immutable public replay identity changed")
+
+
+def durable_identity(runtime_path, api_turn_id, user, client_message_id):
+    from scripts.capacity.audit import _connection, _rows
+
+    if not api_turn_id:
+        raise ValueError("original API turn identity required; POST fallback forbidden")
+    with _connection(runtime_path, "api") as conn:
+        rows = _rows(
+            conn,
+            "SELECT "
+            "id,member_id,character_id,chat_svc_run_id,generation_job_id,"
+            "generation_attempt,client_message_id,status,committed_turn_no,terminal_event_id "
+            "FROM chat_stream_turn WHERE id=%s",
+            (api_turn_id,),
+        )
+    if (
+        len(rows) != 1
+        or rows[0]["member_id"] != user.member_id
+        or rows[0]["character_id"] != user.character_id
+        or rows[0]["client_message_id"] != client_message_id
+    ):
+        raise ValueError("original API owner/operation binding missing")
+    row = rows[0]
+    with _connection(runtime_path, "chat") as conn:
+        jobs = _rows(
+            conn,
+            "SELECT job_id,run_id,client_message_id,attempts,turn_no FROM "
+            "runtime.generation_jobs WHERE run_id=%s AND client_message_id=%s",
+            (row["chat_svc_run_id"], client_message_id),
+        )
+    if len(jobs) != 1 or (jobs[0]["job_id"], jobs[0]["attempts"]) != (
+        row["generation_job_id"],
+        row["generation_attempt"],
+    ):
+        raise ValueError("one exact canonical job/attempt required")
+    return dict(
+        api_turn_id=str(row["id"]),
+        run_id=row["chat_svc_run_id"],
+        job_id=row["generation_job_id"],
+        attempt=row["generation_attempt"],
+        turn_no=jobs[0]["turn_no"],
+        client_message_id=client_message_id,
+    )
+
+
+def assert_terminal_source(runtime_path, original, terminal):
+    from scripts.capacity.audit import _connection, _rows
+
+    with _connection(runtime_path, "api") as conn:
+        local = _rows(
+            conn,
+            "SELECT terminal_event_id,committed_turn_no FROM chat_stream_turn WHERE id=%s",
+            (original["api_turn_id"],),
+        )
+    with _connection(runtime_path, "chat") as conn:
+        ready = _rows(
+            conn,
+            "SELECT event_id,run_id,payload->>'attempt' AS attempt FROM "
+            "runtime.generation_events WHERE job_id=%s AND event_type='output_ready' AND "
+            "(payload->>'attempt')::bigint=%s",
+            (original["job_id"], original["attempt"]),
+        )
+        accepted = _rows(
+            conn,
+            "SELECT event_id FROM runtime.generation_events WHERE job_id=%s AND "
+            "event_type='accepted' AND (payload->>'attempt')::bigint=%s",
+            (original["job_id"], original["attempt"]),
+        )
+    if (
+        len(local) != 1
+        or len(ready) != 1
+        or len(accepted) != 1
+        or str(accepted[0]["event_id"]) != original["accepted_event_id"]
+    ):
+        raise ValueError("exactly one original acceptance and terminal required")
+    if (
+        str(ready[0]["event_id"]),
+        ready[0]["run_id"],
+        local[0]["terminal_event_id"],
+        local[0]["committed_turn_no"],
+    ) != (terminal.get("id"), original["run_id"], ready[0]["event_id"], original["turn_no"]):
+        raise ValueError("canonical terminal/API marker mismatch")
+
+
 class OwnedFleet:
     """Only signal Popen objects retained by this run, with generation fencing."""
 
     def __init__(self, processes, descriptors, launch):
         self.processes, self.descriptors, self.launch = processes, descriptors, launch
         self.events = []
+        self.deadline = None
         self.resource_pids = {label: process.pid for label, process in processes.items()}
 
     def _owned(self, label, generation):
@@ -120,6 +220,8 @@ class OwnedFleet:
         import subprocess
         import time
 
+        from scripts.capacity.runtime import remaining_seconds
+
         _, process = self._owned(label, generation)
         if process.poll() is not None:
             raise ValueError("owned target already exited")
@@ -132,7 +234,7 @@ class OwnedFleet:
         )
         process.send_signal(signal.SIGKILL if kill else signal.SIGTERM)
         try:
-            process.wait(timeout=10)
+            process.wait(timeout=remaining_seconds(self.deadline, 10))
         except subprocess.TimeoutExpired:
             process.kill()
             process.wait(timeout=5)
@@ -140,6 +242,10 @@ class OwnedFleet:
         event["exited_at"] = time.time()
         event["exit_code"] = process.poll()
         self.events.append(event)
+        if (kill and event["exit_code"] != -9) or (
+            not kill and (event.get("forced_kill") or event["exit_code"] != 0)
+        ):
+            raise RuntimeError("owned signal outcome mismatch")
 
     def replace(self, label, generation):
         import time
@@ -150,7 +256,7 @@ class OwnedFleet:
             raise ValueError("replacement cannot overlap a live owned process")
         descriptor = replace(descriptor, generation=generation + 1)
         self.descriptors[label] = descriptor
-        replacement = self.launch(descriptor)
+        replacement = self.launch(descriptor, deadline=self.deadline)
         self.resource_pids[label] = replacement.pid
         self.events.append(
             dict(
@@ -187,16 +293,20 @@ class FrameObservedClient:
                         return getattr(response, name)
 
                     async def aiter_lines(self):
-                        pending, fired = [], False
+                        pending, fired, accepted = [], False, None
                         async for line in response.aiter_lines():
                             if line:
                                 pending.append(line)
                             else:
                                 frame = decode_frame(pending)
                                 pending = []
+                                if frame and frame["event"] == "accepted":
+                                    accepted = frame
                                 if frame and frame["event"] == owner.event_name and not fired:
                                     fired = True
-                                    await owner.hook(frame)
+                                    await owner.hook(
+                                        frame, response.headers.get("X-Chat-Turn-Id"), accepted
+                                    )
                             yield line
 
                 yield Response()
@@ -210,7 +320,7 @@ class ReplayClient:
 
     def stream(self, method, path, **kwargs):
         if self.turn_id is None:
-            return self.client.stream(method, path, **kwargs)
+            raise ValueError("original API turn required; POST fallback forbidden")
         headers = dict(kwargs["headers"])
         if self.cursor is not None:
             headers["Last-Event-ID"] = self.cursor
@@ -221,15 +331,13 @@ class ReplayClient:
         )
 
 
-async def control_crash(owner, output, frames, driver, user):
+async def control_crash(owner, output, original, driver, user):
     import asyncio
     import time
 
     from scripts.capacity.audit import _connection, _rows
 
-    target = next(
-        frame["data"]["generationJobId"] for frame in frames if frame["event"] == "accepted"
-    )
+    target = original["job_id"]
     barrier = output / "control-barrier.reached.json"
     deadline = time.monotonic() + 20
     while not barrier.exists():
@@ -250,6 +358,78 @@ async def control_crash(owner, output, frames, driver, user):
                 (claim["eventId"],),
             )
 
+    def before_apply_proof():
+        import hashlib
+        from datetime import datetime
+
+        with _connection(output / "runtime.json", "api") as conn:
+            rows = _rows(
+                conn,
+                "SELECT status,committed_turn_no,terminal_event_id,(SELECT count(*) FROM "
+                "chatting_history WHERE chat_stream_turn_id=t.id) AS history_count FROM "
+                "chat_stream_turn t WHERE id=%s",
+                (original["api_turn_id"],),
+            )
+        if (
+            len(rows) != 1
+            or rows[0]["status"] not in ("pending", "streaming")
+            or rows[0]["committed_turn_no"] is not None
+            or rows[0]["terminal_event_id"] is not None
+            or rows[0]["history_count"] != 0
+        ):
+            raise RuntimeError("NOT_EXERCISED")
+        with _connection(output / "runtime.json", "chat") as conn:
+            source = _rows(
+                conn,
+                "SELECT run_id,payload,digest,claim_token,claim_until FROM "
+                "runtime.run_events WHERE event_id=%s",
+                (claim["eventId"],),
+            )
+            accepted = _rows(
+                conn,
+                "SELECT job_id,run_id,event_type,payload FROM runtime.generation_events "
+                "WHERE event_id=%s",
+                (int(original["accepted_event_id"]),),
+            )
+        if len(source) != 1 or len(accepted) != 1:
+            raise RuntimeError("NOT_EXERCISED")
+        row = source[0]
+        event = row["payload"]
+        admission = accepted[0]
+        if (
+            row["run_id"],
+            row["digest"],
+            hashlib.sha256((row["claim_token"] or "").encode()).hexdigest(),
+            row["claim_until"],
+        ) != (
+            original["run_id"],
+            claim["digest"],
+            claim["claimTokenHash"],
+            datetime.fromisoformat(claim["claimDeadline"]),
+        ):
+            raise RuntimeError("NOT_EXERCISED")
+        if (
+            event.get("jobId"),
+            event.get("attempt"),
+            event.get("turnNo"),
+            event.get("ownerId"),
+        ) != (original["job_id"], original["attempt"], original["turn_no"], str(user.member_id)):
+            raise RuntimeError("NOT_EXERCISED")
+        if (
+            admission["job_id"],
+            admission["run_id"],
+            admission["event_type"],
+            admission["payload"].get("attempt"),
+        ) != (original["job_id"], original["run_id"], "accepted", original["attempt"]):
+            raise RuntimeError("NOT_EXERCISED")
+        return {
+            "api_turn_pending": True,
+            "api_history_count": 0,
+            "source_claim_exact": True,
+            "source_accepted_exact": True,
+        }
+
+    proof = await asyncio.to_thread(before_apply_proof)
     before = await asyncio.to_thread(local_receipt)
     if any(row["state"] == "applied" for row in before):
         raise RuntimeError("NOT_EXERCISED")
@@ -277,6 +457,7 @@ async def control_crash(owner, output, frames, driver, user):
     (output / "control-redelivery.json").write_text(
         json.dumps(
             {
+                **proof,
                 "before_api_apply": True,
                 "source_claim_deadline": claim["claimDeadline"],
                 "digest": claim["digest"],
@@ -323,6 +504,7 @@ async def smoke_case(*, config, output, processes, inventory, descriptors, launc
     owner = OwnedFleet(processes, descriptors, launch)
     fault_reached = False
     case_deadline = 240 if fault == "control-claim-kill" else 90
+    owner.deadline = time.monotonic() + case_deadline
     stop = asyncio.Event()
     sampler = asyncio.create_task(
         sample_resources(
@@ -385,17 +567,26 @@ async def smoke_case(*, config, output, processes, inventory, descriptors, launc
                 for user in users
             ]
             if fault:
+                original = None
 
-                async def hook(frame):
-                    nonlocal fault_reached
+                async def hook(frame, api_turn_id, accepted):
+                    nonlocal fault_reached, original
+                    if accepted is None:
+                        raise ValueError("original accepted frame missing")
+                    original = await asyncio.to_thread(
+                        durable_identity,
+                        output / "runtime.json",
+                        api_turn_id,
+                        users[0],
+                        bodies[0]["client_message_id"],
+                    )
+                    assert_replay_identity(original, original, accepted["data"], api_turn_id)
+                    original["accepted_event_id"] = accepted.get("id")
                     fault_reached = True
                     if fault == "control-claim-kill":
                         from scripts.capacity.runtime import private_json
 
-                        private_json(
-                            output / "control-barrier.arm",
-                            {"jobId": frame["data"]["generationJobId"]},
-                        )
+                        private_json(output / "control-barrier.arm", {"jobId": original["job_id"]})
                     else:
                         await asyncio.to_thread(
                             owner.stop, "api-http-0", 1, kill=fault == "http-kill"
@@ -404,58 +595,94 @@ async def smoke_case(*, config, output, processes, inventory, descriptors, launc
                 drivers[0].client = FrameObservedClient(
                     clients[0], "draft_delta" if fault == "http-drain" else "accepted", hook
                 )
-            results = await asyncio.gather(
-                *(
-                    driver.stream(
-                        user,
-                        f"/api/v1/conversations/{user.character_id}/messages:stream",
-                        body,
-                        "message",
-                        body["client_message_id"],
-                        disconnect_after="accepted"
-                        if fault == "control-claim-kill" and driver is drivers[0]
-                        else None,
-                    )
-                    for driver, user, body in zip(drivers, users, bodies, strict=True)
+                target = await drivers[0].stream(
+                    users[0],
+                    f"/api/v1/conversations/{users[0].character_id}/messages:stream",
+                    bodies[0],
+                    "message",
+                    bodies[0]["client_message_id"],
+                    disconnect_after="accepted" if fault == "control-claim-kill" else None,
                 )
-            )
-            if fault:
-                if not fault_reached:
+                if not fault_reached or original is None:
                     raise RuntimeError("NOT_EXERCISED")
-                for index, result in enumerate(results):
-                    affected = (
-                        index == 0 if fault == "control-claim-kill" else index % len(clients) == 0
-                    )
-                    if not result[0] and not affected:
-                        raise RuntimeError("unrelated message failed")
                 if fault == "control-claim-kill":
-                    await control_crash(owner, output, results[0][1], drivers[0], users[0])
+                    await control_crash(owner, output, original, drivers[0], users[0])
                 else:
                     await asyncio.to_thread(owner.replace, "api-http-0", 1)
-                for index, (driver, user, body, result) in enumerate(
-                    zip(drivers, users, bodies, results, strict=True)
-                ):
-                    driver.client = clients[index % len(clients)]
-                    if result[0]:
-                        continue
-                    survivor = clients[1] if len(clients) > 1 else clients[0]
+                survivor = clients[1] if len(clients) > 1 else clients[0]
+                if target[0]:
+                    recovered = target
+                else:
                     cursor = next(
-                        (frame["id"] for frame in reversed(result[1]) if frame.get("id")), None
+                        (frame["id"] for frame in reversed(target[1]) if frame.get("id")), None
                     )
-                    driver.client = ReplayClient(
-                        survivor, user, result[2].get("api_turn_id"), cursor
+                    if target[2].get("api_turn_id") != original["api_turn_id"]:
+                        raise ValueError("original response turn identity changed")
+                    drivers[0].client = ReplayClient(
+                        survivor, users[0], original["api_turn_id"], cursor
                     )
-                    recovered = await driver.stream(
-                        user,
-                        f"/api/v1/conversations/{user.character_id}/messages:stream",
-                        body,
+                    recovered = await drivers[0].stream(
+                        users[0],
+                        f"/api/v1/conversations/{users[0].character_id}/messages:stream",
+                        bodies[0],
                         "message_reconnect",
-                        body["client_message_id"],
+                        bodies[0]["client_message_id"],
                     )
-                    driver.client = survivor
-                    if not recovered[0]:
-                        raise RuntimeError("immutable reconnect failed")
-            elif not all(result[0] for result in results):
+                drivers[0].client = survivor
+                if not recovered[0]:
+                    raise RuntimeError("immutable reconnect failed")
+                current = await asyncio.to_thread(
+                    durable_identity,
+                    output / "runtime.json",
+                    original["api_turn_id"],
+                    users[0],
+                    bodies[0]["client_message_id"],
+                )
+                terminal = next(frame for frame in recovered[1] if frame["event"] == "output_ready")
+                assert_replay_identity(
+                    original, current, terminal["data"], recovered[2].get("api_turn_id")
+                )
+                await asyncio.to_thread(
+                    assert_terminal_source, output / "runtime.json", original, terminal
+                )
+                (output / "immutable-replay-proof.json").write_text(
+                    json.dumps(
+                        {
+                            "original": original,
+                            "current": current,
+                            "terminal_event_id": terminal.get("id"),
+                            "unchanged": True,
+                        }
+                    )
+                )
+                results = await asyncio.gather(
+                    *(
+                        driver.stream(
+                            user,
+                            f"/api/v1/conversations/{user.character_id}/messages:stream",
+                            body,
+                            "message",
+                            body["client_message_id"],
+                        )
+                        for driver, user, body in zip(
+                            drivers[1:], users[1:], bodies[1:], strict=True
+                        )
+                    )
+                )
+            else:
+                results = await asyncio.gather(
+                    *(
+                        driver.stream(
+                            user,
+                            f"/api/v1/conversations/{user.character_id}/messages:stream",
+                            body,
+                            "message",
+                            body["client_message_id"],
+                        )
+                        for driver, user, body in zip(drivers, users, bodies, strict=True)
+                    )
+                )
+            if not all(result[0] for result in results):
                 raise RuntimeError("message failed")
             await sample()
             if not all(

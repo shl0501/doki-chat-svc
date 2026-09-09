@@ -78,20 +78,36 @@ def capacity_environment(profile, *, worker=False):
     }
 
 
-def run_command(command, cwd, env, log):
+def remaining_seconds(deadline, maximum):
+    if deadline is None:
+        return maximum
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError("owned process operation deadline exceeded")
+    return min(maximum, remaining)
+
+
+def run_command(command, cwd, env, log, *, timeout_seconds=120):
     with log.open("w") as handle:
         result = subprocess.run(
-            command, cwd=cwd, env=env, stdout=handle, stderr=subprocess.STDOUT, timeout=120
+            command,
+            cwd=cwd,
+            env=env,
+            stdout=handle,
+            stderr=subprocess.STDOUT,
+            timeout=timeout_seconds,
         )
     print(json.dumps({"stage": log.name, "exit_code": result.returncode}), flush=True)
     if result.returncode:
         raise RuntimeError(f"stage failed: {log.name}; inspect local log")
 
 
-def wait_ready(url, processes, *, token=None):
+def wait_ready(url, processes, *, token=None, deadline=None):
     import httpx
 
-    deadline = time.monotonic() + 45
+    deadline = (
+        min(time.monotonic() + 45, deadline) if deadline is not None else time.monotonic() + 45
+    )
     with httpx.Client(timeout=1, trust_env=False) as client:
         while time.monotonic() < deadline:
             if any(proc.poll() is not None for proc in processes.values()):
@@ -518,7 +534,7 @@ def execute(profile, *, api_source, output, case_runner=None):
             )
             descriptors[role] = ProcessDescriptor(role, module, source, runtime_path, port, 1)
 
-        def launch(descriptor):
+        def launch(descriptor, *, deadline=None):
             role = descriptor.label
             artifact = role if api_configs is None else f"{role}-{descriptor.generation}"
             command = [
@@ -541,6 +557,7 @@ def execute(profile, *, api_source, output, case_runner=None):
                     chat,
                     child_env,
                     output / f"{artifact}-preflight.log",
+                    timeout_seconds=remaining_seconds(deadline, 120),
                 )
             with (output / f"{artifact}.log").open("w") as handle:
                 process = subprocess.Popen(
@@ -566,6 +583,7 @@ def execute(profile, *, api_source, output, case_runner=None):
                     f"http://127.0.0.1:{descriptor.port}" + endpoint,
                     processes,
                     token=token if role == "chat" else None,
+                    deadline=deadline,
                 )
             return process
 

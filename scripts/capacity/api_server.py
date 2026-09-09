@@ -637,6 +637,7 @@ def install_control_claim_barrier():
                             "digest": item.event.to_wire()["digest"],
                             "jobId": item.event.to_wire().get("jobId"),
                             "claimDeadline": item.claim_deadline.isoformat(),
+                            "claimTokenHash": hashlib.sha256(item.claim_token.encode()).hexdigest(),
                         }
                         for item in claims
                     ],

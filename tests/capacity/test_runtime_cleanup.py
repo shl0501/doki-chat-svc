@@ -145,7 +145,7 @@ def test_driver_or_uncertain_start_still_fails_on_cleanup_error(
     monkeypatch.setattr(runtime, "wait_ready", lambda *args, **kwargs: None)
     monkeypatch.setattr(db_timing, "install", lambda _: None)
 
-    def setup(command, cwd, env, log):
+    def setup(command, cwd, env, log, **kwargs):
         if log.name == "api-seed.log":
             (log.parent / "seed.json").write_text(json.dumps({"members": [{"member_id": 1}]}))
 
