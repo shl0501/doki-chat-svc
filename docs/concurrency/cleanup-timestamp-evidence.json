@@ -1,0 +1,159 @@
+{
+  "off": {
+    "cleanup_only_recorded_call_ids": 595,
+    "table_counts": {
+      "runtime.lifecycle_commands": 899,
+      "public.call_finalization_intent": 1298,
+      "public.chat_run_finalization": 1298,
+      "public.video_chatting": 1298
+    },
+    "missing": {
+      "intent": 0,
+      "run": 0,
+      "command": 0,
+      "end_requested_at": 0,
+      "chat_completed_at": 0,
+      "api_applied_at": 0,
+      "intent_completed_at": 0,
+      "first200": 11,
+      "response_outside_observer_interval": 30
+    },
+    "metrics_seconds": {
+      "end_request_to_chat_completed_at": {
+        "n": 595,
+        "negative": 0,
+        "median": 0.6651120185852051,
+        "mean": 0.6771236259396337,
+        "p95": 1.1409740447998047,
+        "min": 0.12193703651428223,
+        "max": 1.3215138912200928
+      },
+      "chat_completed_at_to_api_lifecycle_applied_at": {
+        "n": 595,
+        "negative": 0,
+        "median": 1.959183931350708,
+        "mean": 3.186302260791554,
+        "p95": 5.424159049987793,
+        "min": 0.04663395881652832,
+        "max": 59.94767904281616
+      },
+      "api_lifecycle_applied_at_to_intent_completed_at": {
+        "n": 595,
+        "negative": 0,
+        "median": 0.00880885124206543,
+        "mean": 0.008953194257591952,
+        "p95": 0.012167930603027344,
+        "min": 0.0049591064453125,
+        "max": 0.01680588722229004
+      },
+      "api_intent_completed_at_to_first200_estimate": {
+        "n": 554,
+        "negative": 0,
+        "median": 0.5367238521575928,
+        "mean": 0.5345082980200702,
+        "p95": 0.9913463592529297,
+        "min": 0.0343475341796875,
+        "max": 1.040285587310791
+      }
+    },
+    "api_wall_minus_monotonic_offset_range_seconds": 1.9843380451202393,
+    "nonpaced_archive_calls": 998,
+    "nonpaced_calls_without_finished_cleanup_attempt": 403,
+    "inputs": {
+      "database-archive.sql": {
+        "path": "/private/tmp/rqc-receipt-ab-pair-20260910/off/database-archive.sql",
+        "sha256": "86181e657bfaed6ff938a01591d0c6a4924fb885db7713b5b01bb9b4e0930956"
+      },
+      "results/normal-1000-probe/requests.jsonl": {
+        "path": "/private/tmp/rqc-receipt-ab-pair-20260910/off/results/normal-1000-probe/requests.jsonl",
+        "sha256": "4c7b1e009bfb0a215808dc1121cdf811933110ceecb29e5d14d0cf82bf189fa6"
+      },
+      "control-capacity-observations.jsonl": {
+        "path": "/private/tmp/rqc-receipt-ab-pair-20260910/off/control-capacity-observations.jsonl",
+        "sha256": "c394e40dcfa7286ff38c933f80ef1ed19d430fe02d03e56e7df5c4c268cbc345"
+      }
+    }
+  },
+  "on": {
+    "cleanup_only_recorded_call_ids": 596,
+    "table_counts": {
+      "runtime.lifecycle_commands": 900,
+      "public.call_finalization_intent": 1300,
+      "public.chat_run_finalization": 1300,
+      "public.video_chatting": 1300
+    },
+    "missing": {
+      "intent": 0,
+      "run": 0,
+      "command": 0,
+      "end_requested_at": 0,
+      "chat_completed_at": 0,
+      "api_applied_at": 0,
+      "intent_completed_at": 0,
+      "first200": 13,
+      "response_outside_observer_interval": 29
+    },
+    "metrics_seconds": {
+      "end_request_to_chat_completed_at": {
+        "n": 596,
+        "negative": 0,
+        "median": 0.699966549873352,
+        "mean": 0.6792600770924715,
+        "p95": 1.12758207321167,
+        "min": 0.10043501853942871,
+        "max": 1.23978590965271
+      },
+      "chat_completed_at_to_api_lifecycle_applied_at": {
+        "n": 596,
+        "negative": 0,
+        "median": 1.2816859483718872,
+        "mean": 3.190912326710336,
+        "p95": 4.483973026275635,
+        "min": 0.03409004211425781,
+        "max": 61.3093740940094
+      },
+      "api_lifecycle_applied_at_to_intent_completed_at": {
+        "n": 596,
+        "negative": 0,
+        "median": 0.007961034774780273,
+        "mean": 0.00807830831348496,
+        "p95": 0.011564970016479492,
+        "min": 0.004052877426147461,
+        "max": 0.015506982803344727
+      },
+      "api_intent_completed_at_to_first200_estimate": {
+        "n": 554,
+        "negative": 0,
+        "median": 0.5121935606002808,
+        "mean": 0.5300284869404046,
+        "p95": 0.9983720779418945,
+        "min": 0.028666973114013672,
+        "max": 1.0575692653656006
+      }
+    },
+    "api_wall_minus_monotonic_offset_range_seconds": 0.035825490951538086,
+    "nonpaced_archive_calls": 1000,
+    "nonpaced_calls_without_finished_cleanup_attempt": 404,
+    "inputs": {
+      "database-archive.sql": {
+        "path": "/private/tmp/rqc-receipt-ab-pair-20260910/on/database-archive.sql",
+        "sha256": "bdd505e0f191f2a9592fb7b4387d627e41906e1b99e834173aed84fb9220d808"
+      },
+      "results/normal-1000-probe/requests.jsonl": {
+        "path": "/private/tmp/rqc-receipt-ab-pair-20260910/on/results/normal-1000-probe/requests.jsonl",
+        "sha256": "2064f799559cca7e7cee904168ff3799866dcdc879745dad3904709dd811d2fd"
+      },
+      "control-capacity-observations.jsonl": {
+        "path": "/private/tmp/rqc-receipt-ab-pair-20260910/on/control-capacity-observations.jsonl",
+        "sha256": "b56a8c8bc572e7270303f95c922c79b6e000cb754a298a4fbb0154d7796ae31f"
+      }
+    }
+  },
+  "semantics": {
+    "chat_completed_to_api_applied": "Both clock_timestamp samples from same disposable PostgreSQL cluster, before respective transaction commits. Not commit latency and not a guaranteed bound on commit latency.",
+    "end_requested_to_chat_completed": "API host datetime sample to PostgreSQL clock_timestamp; cross-clock synchronization uncertainty remains.",
+    "api_applied_to_intent_completed": "Persisted precommit application/intent timestamps; not commit-to-commit delay.",
+    "http_response_estimate": "Illustrative median API-wall-minus-request-start-monotonic anchor; request budget2s permits systematic offset. API-wall to PostgreSQL offset is not separately calibrated. Not validated observation latency.",
+    "cohort": "Distinct expected_call_id with a finished cleanup end attempt, excluding any ID with a paced end attempt. Multiple attempts collapse to one call; unlogged in-flight and never-attempted calls excluded."
+  }
+}
