@@ -18,6 +18,8 @@ SCHEMA_VERSION = "rqc-ops-event-v1"
 _ALLOWED_FIELDS = frozenset(
     {
         "action",
+        "operationName",
+        "rejectionReason",
         "queueWaitMs",
         "reservedTokens",
         "totalTokens",
@@ -76,6 +78,8 @@ _ALLOWED_FIELDS = frozenset(
 
 _ALLOWED_EVENTS = frozenset(
     {
+        "assessment.admission_rejected",
+        "db.call_rejected",
         "assessment.claimed",
         "assessment.started",
         "assessment.lease_lost",
@@ -130,7 +134,20 @@ _ALLOWED_EVENTS = frozenset(
         "worker.stopped",
     }
 )
+BOUNDED_CALL_OPERATIONS = frozenset({
+    "other", "assessment_admission_replaces_legacy", "confirm_generation_admission",
+    "fail_generation", "generation_events_after", "generation_job_for_message",
+    "generation_terminal_event", "load_run", "load_execution", "opening_generation_job",
+    "pending_assessment_count", "require_generation_eligible", "start_generation_attempt",
+    "start_opening_attempt", "commit_generation_text", "renew_generation_lease",
+    "require_owned_run", "run_ready", "read_run_control", "claim", "ack", "release",
+    "resolve_manifests", "recover_generations", "canonical_generation_results",
+})
+
 _ENUM_FIELDS = {
+    "operationName": BOUNDED_CALL_OPERATIONS,
+    "rejectionReason": frozenset({"sql_lock_timeout", "capacity_limit", "backfill_required",
+                                  "backlog_limit", "queue_full", "wait_timeout"}),
     "action": frozenset({"ALLOW", "BLOCK", "OBSERVE"}),
     "direction": frozenset({"input", "output"}),
     "executionMode": frozenset({"inline", "worker"}),

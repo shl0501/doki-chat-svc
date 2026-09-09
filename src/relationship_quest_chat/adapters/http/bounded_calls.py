@@ -3,13 +3,20 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
+from types import FunctionType, MethodType
 from typing import Any, TypeVar
 
 from relationship_quest_chat.application.errors import BoundedCallCapacityExceeded
+from relationship_quest_chat.operations.events import (
+    BOUNDED_CALL_OPERATIONS,
+    emit_operational_event,
+)
 
+_LOG = logging.getLogger(__name__)
 T = TypeVar("T")
 
 
@@ -37,6 +44,7 @@ class BoundedCallRunner:
         self._wait_timeout = wait_timeout
         self._waiting = 0
         self._futures: set[asyncio.Future[Any]] = set()
+        self._rejection_counts: dict[tuple[str, str], int] = {}
         self._closed = False
         self._close_task: asyncio.Task[None] | None = None
 
@@ -56,11 +64,30 @@ class BoundedCallRunner:
     def closed(self) -> bool:
         return self._closed
 
+    def _record_rejection(self, operation: Callable[..., Any], reason: str) -> None:
+        # Never stringify a callable, its arguments, or a user-controlled name.
+        name = operation.__name__ if isinstance(operation, (FunctionType, MethodType)) else "other"
+        if name not in BOUNDED_CALL_OPERATIONS:
+            name = "other"
+        key = (name, reason)
+        count = min(self._rejection_counts.get(key, 0) + 1, 1_000_000)
+        self._rejection_counts[key] = count
+        emit_operational_event(
+            _LOG,
+            "db.call_rejected",
+            operationName=name,
+            rejectionReason=reason,
+            count=count,
+            active=min(self.running, 10_000),
+            waiters=min(self.waiting, 10_000),
+        )
+
     async def run(self, operation: Callable[..., T], *args: object, **kwargs: object) -> T:
         if self._closed:
             raise RuntimeError("bounded call runner is closed")
         if self._semaphore.locked():
             if self._max_waiters is not None and self._waiting >= self._max_waiters:
+                self._record_rejection(operation, "queue_full")
                 raise BoundedCallCapacityExceeded("bounded call queue is full")
             self._waiting += 1
             try:
@@ -68,9 +95,8 @@ class BoundedCallRunner:
                     async with asyncio.timeout(self._wait_timeout):
                         await self._semaphore.acquire()
                 except TimeoutError as error:
-                    raise BoundedCallCapacityExceeded(
-                        "bounded call queue wait expired"
-                    ) from error
+                    self._record_rejection(operation, "wait_timeout")
+                    raise BoundedCallCapacityExceeded("bounded call queue wait expired") from error
             finally:
                 self._waiting -= 1
         else:

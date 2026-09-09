@@ -6,12 +6,14 @@ locks another job/run. Trigger bookkeeping makes rolling old/new API writers cou
 
 from __future__ import annotations
 
+import logging
 from dataclasses import asdict
 from functools import wraps
 
 import sqlalchemy as sa
 from sqlalchemy.exc import DBAPIError
 
+from relationship_quest_chat.operations.events import emit_operational_event
 from relationship_quest_chat.ports.chapter_run_repository import (
     AdmissionPolicy,
     AssessmentBacklog,
@@ -20,6 +22,8 @@ from relationship_quest_chat.ports.chapter_run_repository import (
 )
 
 from . import schema
+
+_LOG = logging.getLogger(__name__)
 
 
 def map_admission_error(operation):
@@ -30,6 +34,17 @@ def map_admission_error(operation):
         except DBAPIError as error:
             diagnostic = getattr(getattr(error, "orig", None), "diag", None)
             message = getattr(diagnostic, "message_primary", None)
+            reason = {
+                "ASSESSMENT_BACKLOG": "backlog_limit",
+                "ASSESSMENT_CAPACITY_EXCEEDED": "capacity_limit",
+                "ASSESSMENT_CAPACITY_BACKFILL_REQUIRED": "backfill_required",
+            }.get(message)
+            if getattr(error.orig, "sqlstate", None) == "55P03":
+                reason = "sql_lock_timeout"
+            if reason is not None:
+                emit_operational_event(
+                    _LOG, "assessment.admission_rejected", rejectionReason=reason, count=1
+                )
             if message == "ASSESSMENT_BACKLOG":
                 raise AssessmentBacklog("assessment backlog is full") from error
             if (
