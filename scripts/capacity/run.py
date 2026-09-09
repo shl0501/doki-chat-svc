@@ -20,6 +20,8 @@ def main(argv=None):
     parser.add_argument("--run-events", action="store_true")
     parser.add_argument("--session-heads", action="store_true")
     parser.add_argument("--execution-state", action="store_true")
+    parser.add_argument("--bound-run-admission", action="store_true")
+    parser.add_argument("--event-driven-recovery", action="store_true")
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--require-confirmed", action="store_true")
     parser.add_argument("--api-source", type=Path)
@@ -31,6 +33,10 @@ def main(argv=None):
         profile["run_events"] = args.run_events
         profile["session_heads"] = args.session_heads
         profile["execution_state"] = args.execution_state
+        profile["bound_run_admission"] = args.bound_run_admission
+        profile["event_driven_recovery"] = args.event_driven_recovery
+        if args.event_driven_recovery and not args.run_events:
+            raise ValueError("event-driven recovery requires --run-events")
         summary = validate_profile(profile, require_confirmed=args.require_confirmed)
     except (ValueError, KeyError, TypeError) as exc:
         parser.error(str(exc))

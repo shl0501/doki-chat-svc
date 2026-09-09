@@ -25,3 +25,21 @@ def test_durable_feed_experiment_enables_api_chat_and_assessment_publishers():
     assert capacity_environment(candidate)['RQC_SESSION_HEADS_ENABLED'] == 'true'
     assert capacity_environment(candidate)['RQC_EXECUTION_STATE_ENABLED'] == 'true'
     assert api_capacity_environment(candidate)['CHAT_RUN_EVENTS_ENABLED'] == 'true'
+
+
+def test_api_local_admission_and_due_recovery_are_explicit_profile_choices():
+    baseline = load_profile('normal-10')
+    env = api_capacity_environment(baseline)
+    assert env['CHAT_BOUND_RUN_ADMISSION_ENABLED'] == 'false'
+    assert env['CHAT_EVENT_DRIVEN_RECOVERY_ENABLED'] == 'false'
+    env = api_capacity_environment({**baseline, 'bound_run_admission': True, 'event_driven_recovery': True})
+    assert env['CHAT_BOUND_RUN_ADMISSION_ENABLED'] == 'true'
+    assert env['CHAT_EVENT_DRIVEN_RECOVERY_ENABLED'] == 'true'
+
+
+def test_recovery_cli_rejects_missing_receipt_dependency():
+    import pytest
+    from scripts.capacity.run import main
+    with pytest.raises(SystemExit) as error:
+        main(['--profile', 'normal-10', '--event-driven-recovery', '--check'])
+    assert error.value.code == 2

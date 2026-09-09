@@ -193,6 +193,8 @@ def api_capacity_environment(profile=None):
             "true" if profile.get("process_owned_generation") is True else "false"
         ),
         "CHAT_RUN_EVENTS_ENABLED": "true" if profile.get("run_events") is True else "false",
+        "CHAT_BOUND_RUN_ADMISSION_ENABLED": "true" if profile.get("bound_run_admission") is True else "false",
+        "CHAT_EVENT_DRIVEN_RECOVERY_ENABLED": "true" if profile.get("event_driven_recovery") is True else "false",
         "CHAT_HISTORY_BATCH_ENABLED": "true",
         "CHAT_LIFECYCLE_COMMANDS_ENABLED": "true",
         "API_PROVIDER_CAPACITY_MODE": "enforce",
