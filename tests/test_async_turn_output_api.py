@@ -41,7 +41,7 @@ from tests.support.content import (
     OTHER_ACTIVE_CH1_UID,
     OTHER_ACTIVE_CHARACTER_UID,
 )
-from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
+from tests.support.scripted_pipeline import ScriptedPipeline, ScriptedPipelineFactory
 
 
 @pytest.fixture

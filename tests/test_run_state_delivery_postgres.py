@@ -1,13 +1,13 @@
 import pytest
 import sqlalchemy as sa
 
-from tests.test_split_run_repository_contract import _created, postgres_contract_repository
+from tests.support.run_scenarios import created_run, postgres_contract_repository
 
 pytestmark = pytest.mark.pg
 
 
 def test_control_version_tracks_cursor_without_invalidating_generation_cas(pg_clean):
-    _created(postgres_contract_repository(pg_clean), "state-run")
+    created_run(postgres_contract_repository(pg_clean), "state-run")
     with pg_clean.begin() as conn:
         before = conn.execute(
             sa.text(
@@ -36,7 +36,7 @@ def test_ack_keeps_future_publication_capacity_until_producers_and_facts_finish(
         register_producer,
     )
 
-    _created(postgres_contract_repository(pg_clean), "state-run")
+    created_run(postgres_contract_repository(pg_clean), "state-run")
     with pg_clean.begin() as conn:
         register_producer(conn, "state-run", "generation:job:1", kind="generation", enable=True)
         publish_state(conn, "state-run")
@@ -92,9 +92,9 @@ def test_generation_and_assessment_hold_state_slots_until_final_snapshot_ack(pg_
     from relationship_quest_chat.adapters.storage.postgres.run_events import PostgresRunEventStore
     from relationship_quest_chat.domain.relationship.models import RelationshipAxis
     from relationship_quest_chat.domain.turn_output import GenerationExecutionMode, TextSegment
-    from tests.test_split_run_repository_contract import _assessment
+    from tests.support.run_scenarios import turn_assessment
 
-    runtime, before, version = _created(postgres_contract_repository(pg_clean), "state-run")
+    runtime, before, version = created_run(postgres_contract_repository(pg_clean), "state-run")
     writer = PostgresChapterRunRepository(pg_clean, run_events_enabled=True)
     started = writer.start_generation_attempt(
         "state-run",
@@ -131,7 +131,7 @@ def test_generation_and_assessment_hold_state_slots_until_final_snapshot_ack(pg_
             == 2
         )
     assessed = runtime.submit_assessment(
-        after, turn_no=1, assessment=_assessment(RelationshipAxis.TRUST, "RESPECTFUL_CURIOSITY")
+        after, turn_no=1, assessment=turn_assessment(RelationshipAxis.TRUST, "RESPECTFUL_CURIOSITY")
     )
     writer.record_assessment("state-run", turn_no=1, before=after, after=assessed)
     last = store.claim(limit=20)
@@ -158,12 +158,12 @@ def test_lifecycle_only_admission_reserves_slots_and_publishes_closed_snapshot(p
     )
     from relationship_quest_chat.adapters.storage.postgres.run_events import PostgresRunEventStore
     from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
-    from tests.test_lifecycle_commands_postgres import _finalize
+    from tests.support.lifecycle_commands import finalize_command
 
-    _created(postgres_contract_repository(pg_clean), "state-run")
+    created_run(postgres_contract_repository(pg_clean), "state-run")
     writer = PostgresChapterRunRepository(pg_clean, run_events_enabled=True)
     lifecycle = PostgresLifecycleCommandStore(pg_clean, repository=writer, runtime=ChapterRuntime())
-    lifecycle.accept(_finalize("state-finalize", "state-run"))
+    lifecycle.accept(finalize_command("state-finalize", "state-run"))
     feed = PostgresRunEventStore(pg_clean)
     first = feed.claim(limit=20)
     assert len(first) == 1
@@ -202,9 +202,9 @@ def test_raw_assessment_completion_retains_future_state_until_contiguous_project
     from relationship_quest_chat.adapters.storage.postgres.run_events import PostgresRunEventStore
     from relationship_quest_chat.assessment_worker.projector import project_assessment_results
     from relationship_quest_chat.domain.turn_output import GenerationExecutionMode, TextSegment
-    from tests.test_assessment_projection_postgres import _result
+    from tests.support.assessment_results import stored_result_for_turn
 
-    runtime, before, version = _created(postgres_contract_repository(pg_clean), "state-run")
+    runtime, before, version = created_run(postgres_contract_repository(pg_clean), "state-run")
     writer = PostgresChapterRunRepository(pg_clean, run_events_enabled=True)
     for turn in (1, 2):
         started = writer.start_generation_attempt(
@@ -232,7 +232,9 @@ def test_raw_assessment_completion_retains_future_state_until_contiguous_project
         claim.turn_no: claim for claim in writer.claim_assessment_jobs(batch=2, lease_seconds=30)
     }
     writer.store_claimed_assessment_result(
-        "state-run", result=_result(writer, "state-run", 2), claim_version=claims[2].claim_version
+        "state-run",
+        result=stored_result_for_turn(writer, "state-run", 2),
+        claim_version=claims[2].claim_version,
     )
     writer.project_assessment_results("state-run", projector=project_assessment_results)
     assert writer.read_run_control("state-run", "user_alice").assessed_through_turn == 0
@@ -247,7 +249,9 @@ def test_raw_assessment_completion_retains_future_state_until_contiguous_project
             == 2
         )
     writer.store_claimed_assessment_result(
-        "state-run", result=_result(writer, "state-run", 1), claim_version=claims[1].claim_version
+        "state-run",
+        result=stored_result_for_turn(writer, "state-run", 1),
+        claim_version=claims[1].claim_version,
     )
     writer.project_assessment_results("state-run", projector=project_assessment_results)
     last = feed.claim(limit=20)
@@ -267,7 +271,7 @@ def test_control_version_backfill_is_bounded_and_restartable(pg_clean):
     )
 
     for i in range(3):
-        _created(postgres_contract_repository(pg_clean), f"backfill-{i}", user_id=f"owner-{i}")
+        created_run(postgres_contract_repository(pg_clean), f"backfill-{i}", user_id=f"owner-{i}")
     first = backfill_control_versions(pg_clean, batch=1)
     assert first == (1, "backfill-0")
     second = backfill_control_versions(pg_clean, batch=1, after_id=first[1])
@@ -284,7 +288,7 @@ def test_new_attempt_after_idle_state_ack_does_not_rewrite_same_version(pg_clean
     from relationship_quest_chat.adapters.storage.postgres.run_events import PostgresRunEventStore
     from relationship_quest_chat.domain.turn_output import GenerationExecutionMode
 
-    _created(postgres_contract_repository(pg_clean), "state-run")
+    created_run(postgres_contract_repository(pg_clean), "state-run")
     writer = PostgresChapterRunRepository(pg_clean, run_events_enabled=True)
     feed = PostgresRunEventStore(pg_clean)
     for attempt in (1, 2):
@@ -321,7 +325,7 @@ def test_enabled_legacy_direct_commit_joins_the_same_state_delivery(pg_clean):
     )
     from relationship_quest_chat.adapters.storage.postgres.run_events import PostgresRunEventStore
 
-    runtime, before, version = _created(postgres_contract_repository(pg_clean), "state-run")
+    runtime, before, version = created_run(postgres_contract_repository(pg_clean), "state-run")
     writer = PostgresChapterRunRepository(pg_clean, run_events_enabled=True)
     after = runtime.commit_dialogue(
         before, user_message="hello", character_dialogue="legacy preserved"
@@ -354,9 +358,9 @@ def test_state_slot_exhaustion_rolls_back_admission_and_partial_pair(pg_clean, k
     )
     from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
     from relationship_quest_chat.domain.turn_output import GenerationExecutionMode
-    from tests.test_lifecycle_commands_postgres import _finalize
+    from tests.support.lifecycle_commands import finalize_command
 
-    _created(postgres_contract_repository(pg_clean), "state-run")
+    created_run(postgres_contract_repository(pg_clean), "state-run")
     with pg_clean.begin() as conn:
         conn.execute(
             sa.text(
@@ -378,7 +382,7 @@ def test_state_slot_exhaustion_rolls_back_admission_and_partial_pair(pg_clean, k
         else:
             PostgresLifecycleCommandStore(
                 pg_clean, repository=writer, runtime=ChapterRuntime()
-            ).accept(_finalize("limited", "state-run"))
+            ).accept(finalize_command("limited", "state-run"))
     with pg_clean.connect() as conn:
         for table in (
             "run_state_channels",
@@ -409,7 +413,7 @@ def test_concurrent_ack_and_state_publication_keep_latest_fact_and_exact_capacit
         register_producer,
     )
 
-    _created(postgres_contract_repository(pg_clean), "state-run")
+    created_run(postgres_contract_repository(pg_clean), "state-run")
     feed = PostgresRunEventStore(pg_clean)
     for i in range(5):
         with pg_clean.begin() as conn:
@@ -467,7 +471,7 @@ def test_legacy_assessment_enrollment_is_one_deadline_bounded_statement(pg_clean
         register_producer,
     )
 
-    _created(postgres_contract_repository(pg_clean), "state-enroll")
+    created_run(postgres_contract_repository(pg_clean), "state-enroll")
     with pg_clean.begin() as conn:
         conn.execute(
             sa.text(

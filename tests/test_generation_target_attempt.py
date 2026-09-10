@@ -31,15 +31,10 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     TurnSuperseded,
 )
 from tests.support.content import start_kwargs
-from tests.test_inline_generation import _Calls
-from tests.test_inline_generation_asgi_disconnect import BlockingText
-from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
-from tests.test_split_run_repository_contract import (
-    _created,
-    _new_run,
-    postgres_contract_repository,
-)
-from tests.test_turn_output_repository_contract import _begin_close, _commit_ready
+from tests.support.generation_jobs import begin_close, commit_ready_text
+from tests.support.inline_fakes import BlockingText, Calls
+from tests.support.run_scenarios import created_run, new_contract_run, postgres_contract_repository
+from tests.support.scripted_pipeline import ScriptedPipeline, ScriptedPipelineFactory
 
 
 @pytest.fixture(params=["memory", pytest.param("postgres", marks=pytest.mark.pg)])
@@ -78,7 +73,7 @@ def test_duplicate_failed_target_replays_exact_attempt_without_starting_next(
     opening,
 ):
     repository = target_repository
-    _created(repository, "target-run")
+    created_run(repository, "target-run")
     first = _start(repository, opening=opening)
     _fail(repository, first)
     second = _start(repository, opening=opening, target=2)
@@ -95,7 +90,7 @@ def test_duplicate_failed_target_replays_exact_attempt_without_starting_next(
 @pytest.mark.parametrize("opening", [False, True])
 def test_target_validation_cannot_create_skip_or_rewind_attempt(target_repository, opening):
     repository = target_repository
-    _created(repository, "target-run")
+    created_run(repository, "target-run")
     with pytest.raises(GenerationInProgress):
         _start(repository, opening=opening, target=2)
     first = _start(repository, opening=opening)
@@ -114,7 +109,7 @@ def test_target_validation_cannot_create_skip_or_rewind_attempt(target_repositor
 @pytest.mark.parametrize("opening", [False, True])
 def test_expired_same_target_is_failed_without_implicit_next_attempt(target_repository, opening):
     repository = target_repository
-    _created(repository, "target-run")
+    created_run(repository, "target-run")
     first = _start(repository, opening=opening, lease=0)
     replay = _start(repository, opening=opening, target=1)
     assert replay.disposition is GenerationAttemptDisposition.FAILED_REPLAY
@@ -129,10 +124,10 @@ def test_expired_same_target_is_failed_without_implicit_next_attempt(target_repo
 @pytest.mark.parametrize("opening", [False, True])
 def test_target_terminal_replay_remains_readable_after_run_closes(target_repository, opening):
     repository = target_repository
-    _created(repository, "target-run")
+    created_run(repository, "target-run")
     first = _start(repository, opening=opening)
     terminal = _fail(repository, first)
-    _begin_close(repository, "target-run")
+    begin_close(repository, "target-run")
     replay = _start(repository, opening=opening, target=1)
     assert replay.accepted == first.accepted
     assert replay.terminal == terminal
@@ -143,7 +138,7 @@ def test_target_terminal_replay_remains_readable_after_run_closes(target_reposit
 @pytest.mark.parametrize("opening", [False, True])
 def test_omitted_target_preserves_legacy_automatic_retry(target_repository, opening):
     repository = target_repository
-    _created(repository, "target-run")
+    created_run(repository, "target-run")
     first = _start(repository, opening=opening, target=None)
     _fail(repository, first)
     second = _start(repository, opening=opening, target=None)
@@ -154,7 +149,7 @@ def test_omitted_target_preserves_legacy_automatic_retry(target_repository, open
 @pytest.mark.parametrize("opening", [False, True])
 def test_nonretryable_failure_cannot_advance_target(target_repository, opening):
     repository = target_repository
-    _created(repository, "target-run")
+    created_run(repository, "target-run")
     first = _start(repository, opening=opening)
     terminal = _fail(repository, first, retryable=False)
     with pytest.raises(GenerationInProgress):
@@ -169,12 +164,12 @@ def test_authored_opening_target_preserves_terminal_only_replay(target_repositor
         opening_dialogue="authored opening",
         **start_kwargs(),
     )
-    repository.create_run(_new_run("target-run"), initial_snapshot=snapshot)
+    repository.create_run(new_contract_run("target-run"), initial_snapshot=snapshot)
     first = _start(repository, opening=True)
     assert first.disposition is GenerationAttemptDisposition.READY_REPLAY
     assert first.accepted is None
     assert first.terminal.payload["source"] == "pinned"
-    _begin_close(repository, "target-run")
+    begin_close(repository, "target-run")
     replay = _start(repository, opening=True)
     assert replay.accepted is None
     assert replay.terminal == first.terminal
@@ -185,7 +180,7 @@ def test_authored_opening_target_preserves_terminal_only_replay(target_repositor
 @pytest.mark.parametrize("opening", [False, True])
 def test_inline_admission_race_replays_exact_target_without_foreign_cleanup(opening):
     repository = InMemoryChapterRunRepository()
-    _created(repository, "target-run")
+    created_run(repository, "target-run")
     first = _start(repository, opening=opening)
     _fail(repository, first)
     other = []
@@ -209,7 +204,7 @@ def test_inline_admission_race_replays_exact_target_without_foreign_cleanup(open
         service = InlineGenerationService(
             FinishedBeforeAdmission(),
             text=object(),
-            calls=_Calls(),
+            calls=Calls(),
             capacity=capacity,
             lease_seconds=30,
             provider_timeout_seconds=1,
@@ -237,7 +232,7 @@ def test_inline_admission_race_replays_exact_target_without_foreign_cleanup(open
 @pytest.mark.parametrize("opening", [False, True])
 def test_current_target_cannot_expire_a_locally_owned_provider(target_repository, opening):
     repository = target_repository
-    _created(repository, "target-run")
+    created_run(repository, "target-run")
 
     async def scenario():
         provider = BlockingText()
@@ -245,7 +240,7 @@ def test_current_target_cannot_expire_a_locally_owned_provider(target_repository
         service = InlineGenerationService(
             repository,
             text=provider,
-            calls=_Calls(),
+            calls=Calls(),
             capacity=capacity,
             lease_seconds=0,
             provider_timeout_seconds=30,
@@ -301,7 +296,7 @@ def test_current_target_cannot_expire_a_locally_owned_provider(target_repository
 @pytest.mark.parametrize("ready", [False, True])
 def test_terminal_target_respects_counted_cleanup_and_preserves_ready(opening, ready):
     repository = InMemoryChapterRunRepository()
-    _created(repository, "target-run")
+    created_run(repository, "target-run")
 
     async def scenario():
         capacity = InlineGenerationCapacity(max_in_flight=1, max_waiters=1, wait_timeout=0.01)
@@ -322,7 +317,7 @@ def test_terminal_target_respects_counted_cleanup_and_preserves_ready(opening, r
         service = InlineGenerationService(
             repository,
             text=object(),
-            calls=_Calls(),
+            calls=Calls(),
             capacity=HoldRelease(),
             lease_seconds=30,
             provider_timeout_seconds=30,
@@ -348,7 +343,7 @@ def test_terminal_target_respects_counted_cleanup_and_preserves_ready(opening, r
                     source=OpeningSource.GENERATED,
                 )
             else:
-                _commit_ready(
+                commit_ready_text(
                     repository, "target-run", session.job.job_id, session.job, text="saved answer"
                 )
         closing = asyncio.create_task(session.aclose())
@@ -379,7 +374,7 @@ def test_terminal_target_respects_counted_cleanup_and_preserves_ready(opening, r
 @pytest.mark.parametrize("opening", [False, True])
 def test_inline_exact_failed_target_replays_without_provider_or_capacity(opening):
     repository = InMemoryChapterRunRepository()
-    _created(repository, "target-run")
+    created_run(repository, "target-run")
     first = _start(repository, opening=opening)
     terminal = _fail(repository, first)
 
@@ -389,7 +384,7 @@ def test_inline_exact_failed_target_replays_without_provider_or_capacity(opening
         service = InlineGenerationService(
             repository,
             text=object(),
-            calls=_Calls(),
+            calls=Calls(),
             capacity=capacity,
             lease_seconds=30,
             provider_timeout_seconds=1,
@@ -416,7 +411,7 @@ def test_inline_exact_failed_target_replays_without_provider_or_capacity(opening
 @pytest.mark.parametrize("opening", [False, True])
 def test_ready_target_replays_after_closure_and_cannot_advance(target_repository, opening):
     repository = target_repository
-    _created(repository, "target-run")
+    created_run(repository, "target-run")
     first = _start(repository, opening=opening)
     if opening:
         before = repository.load_run("target-run")
@@ -431,10 +426,10 @@ def test_ready_target_replays_after_closure_and_cannot_advance(target_repository
             source=OpeningSource.GENERATED,
         )
     else:
-        _commit_ready(repository, "target-run", first.job.job_id, first.job, text="saved answer")
+        commit_ready_text(repository, "target-run", first.job.job_id, first.job, text="saved answer")
     with pytest.raises(GenerationInProgress):
         _start(repository, opening=opening, target=2)
-    _begin_close(repository, "target-run")
+    begin_close(repository, "target-run")
     replay = _start(repository, opening=opening, target=1)
     assert replay.job.attempts == 1
     assert replay.disposition is GenerationAttemptDisposition.READY_REPLAY
@@ -448,7 +443,7 @@ def test_actual_http_target_replays_retryable_failure_without_starting_next(
     monkeypatch, opening, mode
 ):
     repository = InMemoryChapterRunRepository()
-    _created(repository, "target-run")
+    created_run(repository, "target-run")
     first = _start(repository, opening=opening)
     _fail(repository, first)
     store = RunStore(
@@ -459,14 +454,14 @@ def test_actual_http_target_replays_retryable_failure_without_starting_next(
     monkeypatch.setenv("RQC_AUTH_MODE", "local")
     monkeypatch.setenv("GENERATION_EXECUTION_MODE", mode)
     monkeypatch.setattr(app_module, "_store", store)
-    monkeypatch.setattr(app_module, "_inline_calls", _Calls())
+    monkeypatch.setattr(app_module, "_inline_calls", Calls())
 
     async def scenario():
         capacity = InlineGenerationCapacity(max_in_flight=1, max_waiters=1, wait_timeout=0.01)
         service = InlineGenerationService(
             repository,
             text=object(),
-            calls=_Calls(),
+            calls=Calls(),
             capacity=capacity,
             lease_seconds=30,
             provider_timeout_seconds=1,
@@ -517,7 +512,7 @@ def test_http_target_is_a_strict_positive_integer(body, target):
 @pytest.mark.parametrize("opening", [False, True])
 def test_pg_concurrent_duplicate_target_two_has_one_acceptance(pg_clean, opening):
     repository = postgres_contract_repository(pg_clean)
-    _created(repository, "target-run")
+    created_run(repository, "target-run")
     first = _start(repository, opening=opening)
     _fail(repository, first)
     barrier = Barrier(2)
@@ -570,7 +565,7 @@ def test_pg_concurrent_duplicate_target_two_has_one_acceptance(pg_clean, opening
 @pytest.mark.pg
 def test_pg_targeted_opening_does_not_lock_run_while_waiting_for_commit_job(pg_clean):
     repository = postgres_contract_repository(pg_clean)
-    _created(repository, "target-run")
+    created_run(repository, "target-run")
     first = _start(repository, opening=True)
     before = repository.load_run("target-run")
     entering_job, entering_run, release = Event(), Event(), Event()
@@ -639,7 +634,7 @@ def test_pg_targeted_opening_does_not_lock_run_while_waiting_for_commit_job(pg_c
 @pytest.mark.pg
 def test_pg_new_opening_that_appears_during_dispatch_uses_nonblocking_job_lock(pg_clean):
     repository = postgres_contract_repository(pg_clean)
-    _created(repository, "target-run")
+    created_run(repository, "target-run")
     looked_up, release = Event(), Event()
     dispatch_thread = []
 

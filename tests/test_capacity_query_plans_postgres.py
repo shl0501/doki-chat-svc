@@ -6,7 +6,7 @@ import os
 import pytest
 import sqlalchemy as sa
 
-from tests.test_split_run_repository_contract import _created, postgres_contract_repository
+from tests.support.run_scenarios import created_run, postgres_contract_repository
 
 pytestmark = [
     pytest.mark.pg,
@@ -19,7 +19,7 @@ pytestmark = [
 @pytest.mark.parametrize("historical", [0, 100_000, 1_000_000])
 def test_capacity_reads_visit_only_active_metadata(pg_clean, historical, tmp_path):
     repo = postgres_contract_repository(pg_clean)
-    _created(repo, "plan-history")
+    created_run(repo, "plan-history")
     with pg_clean.begin() as conn:
         # Seed already-retired metadata, not live accepted work. Trigger suppression
         # is confined to this disposable fixture and restored in the same transaction.

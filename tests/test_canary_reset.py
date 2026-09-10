@@ -15,17 +15,8 @@ from scripts.db_ops.canary_reset import (
     _verify_invariants,
     reset_canary,
 )
+from tests.support.canary_env import CANARY_BASE_ENV
 from tests.support.paths import REPO_ROOT, SCRIPTS_DIR
-
-BASE_ENV = {
-    "RQC_DEPLOY_ENV": "canary",
-    "RQC_CANARY_ADMIN_DATABASE_URL": "postgresql://admin:secret@db:5432/postgres",
-    "RQC_DATABASE_URL": "postgresql+psycopg://runtime:secret@db:5432/chat_canary",
-    "RQC_MIGRATION_DATABASE_URL": "postgresql+psycopg://migrator:secret@db:5432/chat_canary",
-    "RQC_CONTENT_DATABASE_URL": "postgresql+psycopg://publisher:secret@db:5432/chat_canary",
-    "RQC_ADMIN_DATABASE_URL": "postgresql+psycopg://control:secret@db:5432/chat_canary",
-    "RQC_CANARY_DATABASE_OWNER": "migrator",
-}
 
 
 def test_expected_migration_revision_tracks_the_current_alembic_head() -> None:
@@ -38,7 +29,7 @@ def test_expected_migration_revision_tracks_the_current_alembic_head() -> None:
 
 @pytest.mark.parametrize("value", [None, "", "local", "production", "CANARY"])
 def test_settings_reject_every_non_exact_canary_environment(value: str | None) -> None:
-    env = dict(BASE_ENV)
+    env = dict(CANARY_BASE_ENV)
     if value is None:
         env.pop("RQC_DEPLOY_ENV")
     else:
@@ -49,12 +40,12 @@ def test_settings_reject_every_non_exact_canary_environment(value: str | None) -
 
 def test_settings_require_exact_confirmation_name() -> None:
     with pytest.raises(CanaryResetError, match="confirmation database name"):
-        CanaryResetSettings.from_env(BASE_ENV, confirm_database="other")
+        CanaryResetSettings.from_env(CANARY_BASE_ENV, confirm_database="other")
 
 
 @pytest.mark.parametrize("database", ["postgres", "template0", "template1"])
 def test_settings_reject_system_database(database: str) -> None:
-    env = dict(BASE_ENV, RQC_DATABASE_URL=f"postgresql://u:p@db:5432/{database}")
+    env = dict(CANARY_BASE_ENV, RQC_DATABASE_URL=f"postgresql://u:p@db:5432/{database}")
     with pytest.raises(CanaryResetError, match="system database"):
         CanaryResetSettings.from_env(env, confirm_database=database)
 
@@ -71,7 +62,7 @@ def test_settings_reject_system_database(database: str) -> None:
     ],
 )
 def test_settings_reject_missing_configuration_without_leaking_values(missing: str) -> None:
-    env = dict(BASE_ENV)
+    env = dict(CANARY_BASE_ENV)
     env.pop(missing)
     with pytest.raises(CanaryResetError) as excinfo:
         CanaryResetSettings.from_env(env, confirm_database="chat_canary")
@@ -86,7 +77,7 @@ def test_settings_reject_bootstrap_endpoints_on_another_server(variable: str) ->
     """A bootstrap DSN pointing elsewhere would migrate a database the reset never made."""
 
     env = dict(
-        BASE_ENV, **{variable: "postgresql+psycopg://migrator:secret@other:5432/chat_canary"}
+        CANARY_BASE_ENV, **{variable: "postgresql+psycopg://migrator:secret@other:5432/chat_canary"}
     )
     with pytest.raises(CanaryResetError, match="same PostgreSQL server") as excinfo:
         CanaryResetSettings.from_env(env, confirm_database="chat_canary")
@@ -98,7 +89,7 @@ def test_settings_reject_bootstrap_endpoints_on_another_server(variable: str) ->
     ["RQC_MIGRATION_DATABASE_URL", "RQC_CONTENT_DATABASE_URL", "RQC_ADMIN_DATABASE_URL"],
 )
 def test_settings_reject_bootstrap_endpoints_naming_another_database(variable: str) -> None:
-    env = dict(BASE_ENV, **{variable: "postgresql+psycopg://migrator:secret@db:5432/chat_other"})
+    env = dict(CANARY_BASE_ENV, **{variable: "postgresql+psycopg://migrator:secret@db:5432/chat_other"})
     with pytest.raises(CanaryResetError, match="same database") as excinfo:
         CanaryResetSettings.from_env(env, confirm_database="chat_canary")
     assert "secret" not in str(excinfo.value)
@@ -107,7 +98,7 @@ def test_settings_reject_bootstrap_endpoints_naming_another_database(variable: s
 def test_settings_require_the_migration_username_to_be_the_recreated_owner() -> None:
     """The migration role must own the recreated database or post-drop DDL fails."""
 
-    env = dict(BASE_ENV, RQC_CANARY_DATABASE_OWNER="someone_else")
+    env = dict(CANARY_BASE_ENV, RQC_CANARY_DATABASE_OWNER="someone_else")
     with pytest.raises(CanaryResetError, match="RQC_CANARY_DATABASE_OWNER") as excinfo:
         CanaryResetSettings.from_env(env, confirm_database="chat_canary")
     assert "secret" not in str(excinfo.value)
@@ -116,7 +107,7 @@ def test_settings_require_the_migration_username_to_be_the_recreated_owner() -> 
 def test_settings_reject_a_migration_endpoint_without_a_username() -> None:
     """A missing role is reported as such, before the owner-parity comparison."""
 
-    env = dict(BASE_ENV, RQC_MIGRATION_DATABASE_URL="postgresql+psycopg://db:5432/chat_canary")
+    env = dict(CANARY_BASE_ENV, RQC_MIGRATION_DATABASE_URL="postgresql+psycopg://db:5432/chat_canary")
     with pytest.raises(
         CanaryResetError, match="RQC_MIGRATION_DATABASE_URL must include a PostgreSQL role"
     ):
@@ -125,7 +116,7 @@ def test_settings_reject_a_migration_endpoint_without_a_username() -> None:
 
 def test_settings_still_report_owner_parity_when_the_username_is_present() -> None:
     env = dict(
-        BASE_ENV, RQC_MIGRATION_DATABASE_URL="postgresql+psycopg://other:secret@db:5432/chat_canary"
+        CANARY_BASE_ENV, RQC_MIGRATION_DATABASE_URL="postgresql+psycopg://other:secret@db:5432/chat_canary"
     )
     with pytest.raises(CanaryResetError, match="RQC_MIGRATION_DATABASE_URL username"):
         CanaryResetSettings.from_env(env, confirm_database="chat_canary")
@@ -143,7 +134,7 @@ def test_settings_still_report_owner_parity_when_the_username_is_present() -> No
 def test_settings_require_a_username_on_every_child_endpoint(variable: str, expected: str) -> None:
     """Grants are composed from these usernames, so a missing one must fail early."""
 
-    env = dict(BASE_ENV, **{variable: "postgresql+psycopg://:secret@db:5432/chat_canary"})
+    env = dict(CANARY_BASE_ENV, **{variable: "postgresql+psycopg://:secret@db:5432/chat_canary"})
     with pytest.raises(CanaryResetError, match=expected) as excinfo:
         CanaryResetSettings.from_env(env, confirm_database="chat_canary")
     assert "secret" not in str(excinfo.value)
@@ -168,13 +159,13 @@ def test_settings_reject_a_missing_username_before_opening_any_connection(
         "connect_admin",
         lambda endpoint: pytest.fail("username validation must not connect"),
     )
-    env = dict(BASE_ENV, **{variable: "postgresql+psycopg://db:5432/chat_canary"})
+    env = dict(CANARY_BASE_ENV, **{variable: "postgresql+psycopg://db:5432/chat_canary"})
     with pytest.raises(CanaryResetError):
         CanaryResetSettings.from_env(env, confirm_database="chat_canary")
 
 
 def test_settings_expose_validated_migration_content_and_admin_endpoints() -> None:
-    settings = CanaryResetSettings.from_env(BASE_ENV, confirm_database="chat_canary")
+    settings = CanaryResetSettings.from_env(CANARY_BASE_ENV, confirm_database="chat_canary")
 
     assert settings.migration.url.username == "migrator"
     assert settings.content.url.username == "publisher"
@@ -187,7 +178,7 @@ def test_settings_expose_validated_migration_content_and_admin_endpoints() -> No
 @pytest.mark.parametrize("shared_role", ["runtime", "migrator", "publisher"])
 def test_settings_require_a_dedicated_admin_application_role(shared_role: str) -> None:
     env = dict(
-        BASE_ENV,
+        CANARY_BASE_ENV,
         RQC_ADMIN_DATABASE_URL=(f"postgresql+psycopg://{shared_role}:secret@db:5432/chat_canary"),
     )
 
@@ -211,7 +202,7 @@ def test_settings_require_all_four_database_roles_to_be_distinct(
     shared_role: str,
 ) -> None:
     env = dict(
-        BASE_ENV,
+        CANARY_BASE_ENV,
         **{variable: (f"postgresql+psycopg://{shared_role}:secret@db:5432/chat_canary")},
     )
 
@@ -222,14 +213,14 @@ def test_settings_require_all_four_database_roles_to_be_distinct(
 
 
 def test_settings_reject_blank_owner() -> None:
-    env = dict(BASE_ENV, RQC_CANARY_DATABASE_OWNER="   ")
+    env = dict(CANARY_BASE_ENV, RQC_CANARY_DATABASE_OWNER="   ")
     with pytest.raises(CanaryResetError, match="RQC_CANARY_DATABASE_OWNER"):
         CanaryResetSettings.from_env(env, confirm_database="chat_canary")
 
 
 def test_settings_reject_admin_and_target_on_different_servers() -> None:
     env = dict(
-        BASE_ENV,
+        CANARY_BASE_ENV,
         RQC_CANARY_ADMIN_DATABASE_URL="postgresql://admin:secret@other:5432/postgres",
     )
     with pytest.raises(CanaryResetError, match="same PostgreSQL server") as excinfo:
@@ -239,7 +230,7 @@ def test_settings_reject_admin_and_target_on_different_servers() -> None:
 
 def test_settings_reject_admin_connection_to_the_target_database() -> None:
     env = dict(
-        BASE_ENV,
+        CANARY_BASE_ENV,
         RQC_CANARY_ADMIN_DATABASE_URL="postgresql://admin:secret@db:5432/chat_canary",
     )
     with pytest.raises(CanaryResetError, match="maintenance database"):
@@ -264,7 +255,7 @@ def test_settings_validate_same_server_before_any_connection(monkeypatch) -> Non
         "connect_admin",
         lambda endpoint: pytest.fail("settings validation must not connect"),
     )
-    CanaryResetSettings.from_env(BASE_ENV, confirm_database="chat_canary")
+    CanaryResetSettings.from_env(CANARY_BASE_ENV, confirm_database="chat_canary")
 
     # Runtime, migration, content, and Admin are each checked against the
     # maintenance endpoint. Keying on the role proves four distinct endpoints
@@ -279,7 +270,7 @@ def test_settings_validate_same_server_before_any_connection(monkeypatch) -> Non
 
 @pytest.fixture()
 def settings() -> CanaryResetSettings:
-    return CanaryResetSettings.from_env(BASE_ENV, confirm_database="chat_canary")
+    return CanaryResetSettings.from_env(CANARY_BASE_ENV, confirm_database="chat_canary")
 
 
 class _FakeDependencies:
@@ -563,7 +554,7 @@ def _load_cli():
 
 def test_cli_returns_zero_and_reports_only_the_database_name(monkeypatch, capsys) -> None:
     cli = _load_cli()
-    monkeypatch.setattr(cli.os, "environ", dict(BASE_ENV))
+    monkeypatch.setattr(cli.os, "environ", dict(CANARY_BASE_ENV))
     performed: list[CanaryResetSettings] = []
     monkeypatch.setattr(cli, "reset_canary", performed.append)
 
@@ -578,7 +569,7 @@ def test_cli_returns_zero_and_reports_only_the_database_name(monkeypatch, capsys
 
 def test_cli_returns_one_and_never_prints_credentials_on_failure(monkeypatch, capsys) -> None:
     cli = _load_cli()
-    monkeypatch.setattr(cli.os, "environ", dict(BASE_ENV))
+    monkeypatch.setattr(cli.os, "environ", dict(CANARY_BASE_ENV))
 
     def fail(_settings: CanaryResetSettings) -> None:
         raise CanaryResetError("canary database reset failed; traffic must remain stopped")
@@ -596,7 +587,7 @@ def test_cli_returns_one_and_never_prints_credentials_on_failure(monkeypatch, ca
 
 def test_cli_refuses_a_mismatched_confirmation_before_resetting(monkeypatch, capsys) -> None:
     cli = _load_cli()
-    monkeypatch.setattr(cli.os, "environ", dict(BASE_ENV))
+    monkeypatch.setattr(cli.os, "environ", dict(CANARY_BASE_ENV))
     monkeypatch.setattr(cli, "reset_canary", lambda _settings: pytest.fail("reset must not run"))
 
     exit_code = cli.main(["--confirm-destructive-reset", "chat_prod"])

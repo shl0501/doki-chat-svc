@@ -13,9 +13,9 @@ from relationship_quest_chat.adapters.storage.postgres.repository import (
 )
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.domain.turn_output import TextSegment
-from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
-from tests.test_split_run_repository_contract import _created, postgres_contract_repository
-from tests.test_turn_output_repository_contract import _commit_ready, _start_inline
+from tests.support.generation_jobs import commit_ready_text, start_inline_attempt
+from tests.support.run_scenarios import created_run, postgres_contract_repository
+from tests.support.scripted_pipeline import ScriptedPipeline, ScriptedPipelineFactory
 
 pytestmark = pytest.mark.pg
 
@@ -24,9 +24,9 @@ def test_cold_generation_result_completes_with_a_single_connection_pool(pg_clean
     """Catch result GET holding one connection while whole-run content needs another."""
 
     repository = postgres_contract_repository(pg_clean)
-    _created(repository, "result-single-connection", user_id="owner-a")
-    job = _start_inline(repository, "result-single-connection", "message-1").job
-    _commit_ready(
+    created_run(repository, "result-single-connection", user_id="owner-a")
+    job = start_inline_attempt(repository, "result-single-connection", "message-1").job
+    commit_ready_text(
         repository,
         "result-single-connection",
         job.job_id,
@@ -69,8 +69,8 @@ def test_generation_result_does_not_wait_for_run_or_aggregate_write_locks(pg_cle
 
     repository = postgres_contract_repository(pg_clean)
     run_id = "result-unrelated-locks"
-    _created(repository, run_id, user_id="owner-a")
-    _start_inline(repository, run_id, "message-1")
+    created_run(repository, run_id, user_id="owner-a")
+    start_inline_attempt(repository, run_id, "message-1")
     read_engine = sa.create_engine(pg_clean.url)
     reader = PostgresChapterRunRepository(read_engine)
     holder = pg_clean.connect()
@@ -107,9 +107,9 @@ def test_generation_result_does_not_wait_for_run_or_aggregate_write_locks(pg_cle
 
 def test_generation_result_retains_source_timestamp_and_committed_segments(pg_clean):
     repository = postgres_contract_repository(pg_clean)
-    _created(repository, "result-read")
-    job = _start_inline(repository, "result-read", "message-1").job
-    _commit_ready(repository, "result-read", job.job_id, job, text="stored reply")
+    created_run(repository, "result-read")
+    job = start_inline_attempt(repository, "result-read", "message-1").job
+    commit_ready_text(repository, "result-read", job.job_id, job, text="stored reply")
 
     first = repository.generation_result_for_message("result-read", "message-1")
     second = PostgresChapterRunRepository(pg_clean).generation_result_for_message(
@@ -129,8 +129,8 @@ def test_generation_result_retains_source_timestamp_and_committed_segments(pg_cl
 
 def test_retry_cannot_change_attempt_between_job_and_terminal_read(pg_clean):
     repository = postgres_contract_repository(pg_clean)
-    _created(repository, "result-race")
-    job = _start_inline(repository, "result-race", "message-1").job
+    created_run(repository, "result-race")
+    job = start_inline_attempt(repository, "result-race", "message-1").job
     repository.fail_generation(
         job.job_id, error_code="TIMEOUT", retryable=True, message="",
         claim_attempt=job.attempts,
@@ -159,7 +159,7 @@ def test_retry_cannot_change_attempt_between_job_and_terminal_read(pg_clean):
             )
             try:
                 assert read_locked.wait(timeout=5)
-                retry_future = pool.submit(_start_inline, writer, "result-race", "message-1")
+                retry_future = pool.submit(start_inline_attempt, writer, "result-race", "message-1")
                 snapshot = snapshot_future.result(timeout=5)
                 retried = retry_future.result(timeout=5)
             finally:
@@ -178,8 +178,8 @@ def test_retry_cannot_change_attempt_between_job_and_terminal_read(pg_clean):
 
 def test_generation_commit_cannot_split_job_and_terminal_read(pg_clean):
     repository = postgres_contract_repository(pg_clean)
-    _created(repository, "result-commit-race")
-    job = _start_inline(repository, "result-commit-race", "message-1").job
+    created_run(repository, "result-commit-race")
+    job = start_inline_attempt(repository, "result-commit-race", "message-1").job
     before = repository.load_run("result-commit-race")
     after = ChapterRuntime().commit_dialogue(
         before.snapshot,

@@ -21,7 +21,6 @@ from relationship_quest_chat.adapters.http.service import RunStore
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.application.errors import AssessmentBacklog
 from relationship_quest_chat.application.inline_generation import InlineGenerationService
-from relationship_quest_chat.chat_generation_worker.dialogue import GeneratedTurnText
 from relationship_quest_chat.chat_generation_worker.loop import GenerationWorker
 from relationship_quest_chat.domain.draft_stream import DRAFT_NOTIFY_CHANNEL
 from relationship_quest_chat.domain.turn_output import (
@@ -33,34 +32,11 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     StaleGenerationClaim,
 )
 from relationship_quest_chat.ports.turn_output import AudioResult
-from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
-from tests.test_split_run_repository_contract import (
-    _commit,
-    _created,
-    postgres_contract_repository,
-)
+from tests.support.inline_fakes import BlockingProvider
+from tests.support.run_scenarios import commit_turn, created_run, postgres_contract_repository
+from tests.support.scripted_pipeline import ScriptedPipeline, ScriptedPipelineFactory
 
 pytestmark = pytest.mark.pg
-
-
-class _BlockingProvider:
-    def __init__(self, repository) -> None:
-        self.repository = repository
-        self.started = asyncio.Event()
-        self.release = asyncio.Event()
-
-    async def stream(self, job):
-        persisted = await asyncio.to_thread(self.repository.load_run, job.run_id)
-        self.started.set()
-        await self.release.wait()
-        yield "provisional draft"
-        yield GeneratedTurnText(
-            segments=(TextSegment("segment-0", "committed answer"),),
-            dialogue="committed answer",
-            snapshot=persisted.snapshot,
-            persist_before=persisted.snapshot,
-            state_version=persisted.state_version,
-        )
 
 
 class _ConnectedRequest:
@@ -88,8 +64,8 @@ def test_pg_inline_sequence_releases_db_while_provider_blocks_and_never_persists
 ) -> None:
     async def scenario() -> None:
         repository = postgres_contract_repository(pg_clean)
-        _created(repository, "run_inline_pg")
-        provider = _BlockingProvider(repository)
+        created_run(repository, "run_inline_pg")
+        provider = BlockingProvider(repository)
         event_reads = 0
         read_events = repository.generation_events_after
 
@@ -176,7 +152,7 @@ def test_pg_inline_sequence_releases_db_while_provider_blocks_and_never_persists
 def test_pg_worker_sequence_publishes_draft_then_presents_committed_output(pg_clean) -> None:
     async def scenario() -> None:
         repository = postgres_contract_repository(pg_clean)
-        _created(repository, "run_worker_pg")
+        created_run(repository, "run_worker_pg")
         repository.enqueue_generation(
             "run_worker_pg", "m-worker", "hello", tts_client_id="voice-client"
         )
@@ -224,7 +200,7 @@ def test_pg_attempt_two_commit_fences_stale_attempt_one_cleanup_and_replays_once
 ) -> None:
     repository = postgres_contract_repository(pg_clean)
     run_id = f"run_retry_race_pg_{race_round}"
-    _created(
+    created_run(
         repository,
         run_id,
         user_id="race-user",
@@ -354,10 +330,10 @@ def test_pg_assessment_backlog_rejects_before_inline_capacity(pg_clean) -> None:
 
     async def scenario() -> None:
         repository = postgres_contract_repository(pg_clean)
-        runtime, snapshot, version = _created(repository, "run_backlog_pg")
+        runtime, snapshot, version = created_run(repository, "run_backlog_pg")
         # 커밋된 턴 수가 한도에 닿아야 backlog가 거절한다 — 리터럴이면 한도 조정 때 어긋난다.
         for turn in range(MAX_PENDING_ASSESSMENTS):
-            snapshot, version = _commit(
+            snapshot, version = commit_turn(
                 repository,
                 runtime,
                 "run_backlog_pg",
@@ -385,24 +361,24 @@ def test_pg_assessment_backlog_rejects_before_inline_capacity(pg_clean) -> None:
 
 
 def test_pg_finalization_waits_for_committed_assessment_backlog(pg_clean) -> None:
-    from tests.test_chat_worker import (
-        _PROPOSAL,
+    from tests.support.worker_harness import (
+        WORKER_PROPOSAL,
         TurnKeyedPipeline,
-        _send_turns,
-        _store,
-        _worker,
+        assessment_store,
+        assessment_worker,
+        send_turns,
     )
 
     repository = postgres_contract_repository(pg_clean)
-    _created(
+    created_run(
         repository,
         "run_finalize_pg",
         user_id="local-dev-user",
         meeting_context=None,
     )
     pipeline = TurnKeyedPipeline()
-    store = _store(repository, pipeline, final_barrier_timeout_seconds=10)
-    _send_turns(store, "run_finalize_pg", 4)
+    store = assessment_store(repository, pipeline, final_barrier_timeout_seconds=10)
+    send_turns(store, "run_finalize_pg", 4)
     assert repository.pending_assessment_count("run_finalize_pg") == 4
 
     started = threading.Event()
@@ -410,14 +386,14 @@ def test_pg_finalization_waits_for_committed_assessment_backlog(pg_clean) -> Non
     def drain() -> None:
         started.set()
         time.sleep(0.2)
-        _worker(repository, pipeline).run_once()
+        assessment_worker(repository, pipeline).run_once()
 
     thread = threading.Thread(target=drain)
     thread.start()
     started.wait(timeout=2)
     began = time.monotonic()
     try:
-        result = store.send_message("run_finalize_pg", _PROPOSAL)
+        result = store.send_message("run_finalize_pg", WORKER_PROPOSAL)
         elapsed = time.monotonic() - began
     finally:
         thread.join(timeout=5)

@@ -6,13 +6,19 @@ Only fixtures live here. Reusable helpers are in `tests.support.postgres` and
 
 from __future__ import annotations
 
+import os
+import uuid
+
 import pytest
+import sqlalchemy as sa
 
 from tests.support.postgres import (
     content_clean_scope,
     open_disposable_engine,
     truncate_admin_tables,
+    verify_disposable_postgres_database,
 )
+from tests.support.run_scenarios import postgres_contract_repository
 
 
 @pytest.fixture(scope="session")
@@ -62,3 +68,67 @@ def pg_admin_clean(pg_engine):
     truncate_admin_tables(pg_engine)
     yield pg_engine
     truncate_admin_tables(pg_engine)
+
+
+@pytest.fixture()
+def fresh_database(monkeypatch):
+    url = os.environ.get("RQC_DATABASE_URL")
+    if not url:
+        pytest.skip("RQC_DATABASE_URL is not set; run the disposable PostgreSQL gate")
+    base_url = sa.engine.make_url(url)
+    gate = sa.create_engine(base_url, future=True)
+    try:
+        verify_disposable_postgres_database(gate, os.environ)
+    finally:
+        gate.dispose()
+
+    database = f"rqc_test_{uuid.uuid4().hex[:12]}"
+    admin = sa.create_engine(
+        base_url.set(database="postgres"),
+        future=True,
+        isolation_level="AUTOCOMMIT",
+    )
+    try:
+        with admin.connect() as conn:
+            conn.execute(sa.text(f'CREATE DATABASE "{database}"'))
+    except Exception:  # noqa: BLE001 - unavailable CREATEDB is skip evidence
+        admin.dispose()
+        pytest.skip("PostgreSQL gate role cannot create an isolated disposable database")
+
+    target_url = base_url.set(database=database)
+    rendered = target_url.render_as_string(hide_password=False)
+    monkeypatch.setenv("RQC_DATABASE_URL", rendered)
+    monkeypatch.setenv("RQC_MIGRATION_DATABASE_URL", rendered)
+    monkeypatch.setenv("RQC_CONTENT_DATABASE_URL", rendered)
+    monkeypatch.setenv("RQC_ADMIN_DATABASE_URL", rendered)
+    target = sa.create_engine(target_url, future=True)
+    try:
+        yield target
+    finally:
+        target.dispose()
+        with admin.connect() as conn:
+            conn.execute(
+                sa.text(
+                    "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+                    "WHERE datname = :database AND pid <> pg_backend_pid()"
+                ),
+                {"database": database},
+            )
+            conn.execute(sa.text(f'DROP DATABASE "{database}"'))
+        admin.dispose()
+
+
+@pytest.fixture(params=["memory", pytest.param("postgres", marks=pytest.mark.pg)])
+def repository(request):
+    if request.param == "memory":
+        from relationship_quest_chat.adapters.storage.in_memory import (
+            InMemoryChapterRunRepository,
+        )
+
+        return InMemoryChapterRunRepository()
+    if request.param == "postgres":
+        # `pg_clean`은 매 테스트마다 전 테이블을 TRUNCATE한다 — 아래 테스트들은 전부
+        # **빈 저장소**를 전제로 하므로 `pg_engine`이 아니라 이쪽을 써야 한다.
+        engine = request.getfixturevalue("pg_clean")
+        return postgres_contract_repository(engine)
+    raise AssertionError(request.param)

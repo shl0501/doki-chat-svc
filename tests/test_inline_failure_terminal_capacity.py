@@ -6,17 +6,18 @@ import pytest
 from relationship_quest_chat.adapters.http.bounded_calls import BoundedCallCapacityExceeded
 from relationship_quest_chat.application.inline_generation import InlineGenerationService
 from relationship_quest_chat.chat_generation_worker.dialogue import PipelineTextGenerator
-from tests.test_inline_generation import _Calls, _Capacity, _opening_repository
+from tests.support.inline_fakes import Calls as BaseCalls
+from tests.support.inline_fakes import Capacity, opening_repository
 
 
 @pytest.mark.parametrize("boundary", ["generation_terminal_event", "fail_generation"])
 def test_rejected_prepare_and_terminal_lookup_deliver_durable_failure(boundary):
     async def scenario():
-        repo = _opening_repository()
+        repo = opening_repository()
         rejected = []
         preparation_rejected = False
 
-        class Calls(_Calls):
+        class Calls(BaseCalls):
             async def run(self, operation, *args, **kwargs):
                 nonlocal preparation_rejected
                 name = operation.__name__
@@ -33,7 +34,7 @@ def test_rejected_prepare_and_terminal_lookup_deliver_durable_failure(boundary):
             raise AssertionError("provider must not start after preparation rejection")
 
         calls = Calls()
-        capacity = _Capacity()
+        capacity = Capacity()
         service = InlineGenerationService(
             repo, text=PipelineTextGenerator(repo, unused_factory, call_runner=calls),
             calls=calls, capacity=capacity, lease_seconds=10,
@@ -60,11 +61,11 @@ def test_rejected_prepare_and_terminal_lookup_deliver_durable_failure(boundary):
 @pytest.mark.parametrize("mode", ["exhausted", "submitted_unknown", "legacy"])
 def test_failure_persistence_budget_and_unknown_write_do_not_escape_cleanup(mode):
     async def scenario():
-        repo = _opening_repository()
+        repo = opening_repository()
         calls_to_fail = 0
         first_rejection = None
 
-        class Calls(_Calls):
+        class Calls(BaseCalls):
             async def run(self, operation, *args, **kwargs):
                 nonlocal calls_to_fail, first_rejection
                 if operation.__name__ in ("_prepare", "_prepare_execution"):
@@ -84,7 +85,7 @@ def test_failure_persistence_budget_and_unknown_write_do_not_escape_cleanup(mode
                 return await super().run(operation, *args, **kwargs)
 
         calls = Calls()
-        capacity = _Capacity()
+        capacity = Capacity()
         service = InlineGenerationService(
             repo, text=PipelineTextGenerator(repo, lambda *a: None, call_runner=calls),
             calls=calls, capacity=capacity, lease_seconds=10,

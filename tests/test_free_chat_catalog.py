@@ -9,8 +9,8 @@ from tests.support.free_chat_ids import (
     PARK_SERA_CHARACTER_UID,
     PARK_SERA_VIDEO_CALL_UID,
 )
+from tests.support.scripted_pipeline import ScriptedPipeline, ScriptedPipelineFactory
 from tests.support.uid_run_store import UidRunStore as RunStore
-from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
 
 EXPECTED_FREE_CHAT = {
     "lee-seoyeon": (

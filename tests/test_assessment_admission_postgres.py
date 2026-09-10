@@ -18,14 +18,9 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     AssessmentCapacityExceeded,
     StaleGenerationClaim,
 )
-from tests.test_assessment_admission import configure, start
-from tests.test_assessment_projection_postgres import _result
-from tests.test_split_run_repository_contract import (
-    _created,
-    _enqueue_turns,
-    postgres_contract_repository,
-)
-from tests.test_turn_output_repository_contract import _commit_ready
+from tests.support.assessment_results import stored_result_for_turn
+from tests.support.generation_jobs import commit_ready_text, configure, start, terminal_fence_rows
+from tests.support.run_scenarios import created_run, enqueue_turns, postgres_contract_repository
 
 pytestmark = pytest.mark.pg
 
@@ -33,7 +28,7 @@ pytestmark = pytest.mark.pg
 def test_concurrent_connections_reserve_global_budget_atomically(pg_clean):
     repo = postgres_contract_repository(pg_clean)
     for i in range(12):
-        _created(repo, f"concurrent-{i}", user_id=f"u{i}")
+        created_run(repo, f"concurrent-{i}", user_id=f"u{i}")
     configure(repo, global_limit=3, member_limit=2, members=tuple(f"u{i}" for i in range(12)))
     barrier = Barrier(12)
 
@@ -55,20 +50,20 @@ def test_concurrent_connections_reserve_global_budget_atomically(pg_clean):
 
 def test_ready_raw_and_failed_gap_hold_credit_until_cursor_projection(pg_clean):
     repo = postgres_contract_repository(pg_clean)
-    _created(repo, "gap", user_id="member")
+    created_run(repo, "gap", user_id="member")
     configure(repo, global_limit=4, member_limit=4)
     for i in (1, 2):
         job = start(repo, "gap", f"m{i}").job
-        _commit_ready(repo, "gap", job.job_id, job, text="stored reply")
+        commit_ready_text(repo, "gap", job.job_id, job, text="stored reply")
     assert repo.assessment_admission_snapshot()["outstanding"] == 2
     claims = {job.turn_no: job for job in repo.claim_assessment_jobs(batch=2, lease_seconds=60)}
     repo.store_claimed_assessment_result(
-        "gap", result=_result(repo, "gap", 2), claim_version=claims[2].claim_version
+        "gap", result=stored_result_for_turn(repo, "gap", 2), claim_version=claims[2].claim_version
     )
     repo.project_assessment_results("gap", projector=project_assessment_results)
     assert repo.assessment_admission_snapshot()["outstanding"] == 2
     repo.store_claimed_assessment_result(
-        "gap", result=_result(repo, "gap", 1), claim_version=claims[1].claim_version
+        "gap", result=stored_result_for_turn(repo, "gap", 1), claim_version=claims[1].claim_version
     )
     repo.project_assessment_results("gap", projector=project_assessment_results)
     assert repo.assessment_admission_snapshot()["outstanding"] == 0
@@ -80,7 +75,7 @@ def test_ready_raw_and_failed_gap_hold_credit_until_cursor_projection(pg_clean):
 @pytest.mark.parametrize("terminal_status", ["READY", "FAILED"])
 def test_stale_failure_cannot_release_retried_or_committed_credit(pg_clean, terminal_status):
     repo = postgres_contract_repository(pg_clean)
-    _created(repo, "retry", user_id="member")
+    created_run(repo, "retry", user_id="member")
     configure(repo, global_limit=1, member_limit=1)
     first = start(repo, "retry").job
     repo.fail_generation(
@@ -95,47 +90,30 @@ def test_stale_failure_cannot_release_retried_or_committed_credit(pg_clean, term
     assert repo.assessment_admission_snapshot()["outstanding"] == 1
     assert second.attempts == 2
     if terminal_status == "READY":
-        _commit_ready(repo, "retry", second.job_id, second, text="committed")
+        commit_ready_text(repo, "retry", second.job_id, second, text="committed")
     else:
         repo.fail_generation(
             second.job_id, error_code="SECOND_FAILED", retryable=True, message="", claim_attempt=2
         )
     terminal = repo.generation_terminal_event(second.job_id, claim_attempt=2)
-    before = _terminal_fence_rows(pg_clean, "retry")
+    before = terminal_fence_rows(pg_clean, "retry")
     with pytest.raises(StaleGenerationClaim):
         repo.fail_generation(
             second.job_id, error_code="STALE_AFTER_TERMINAL", retryable=True,
             message="", claim_attempt=1,
         )
-    assert _terminal_fence_rows(pg_clean, "retry") == before
+    assert terminal_fence_rows(pg_clean, "retry") == before
     assert repo.fail_generation(
         second.job_id, error_code="LATE", retryable=True, message="", claim_attempt=2
     ) == terminal
-    assert _terminal_fence_rows(pg_clean, "retry") == before
+    assert terminal_fence_rows(pg_clean, "retry") == before
     assert repo.assessment_admission_snapshot()["outstanding"] == (terminal_status == "READY")
-
-
-def _terminal_fence_rows(engine, run_id):
-    """Exact durable rows, including credits/counters, must survive stale shortcuts."""
-    with engine.connect() as conn:
-        result = {}
-        for table in (schema.generation_jobs, schema.generation_events,
-                      schema.assessment_admission_credits, schema.dialogue_turns,
-                      schema.assessment_jobs):
-            query = sa.select(table).where(table.c.run_id == run_id).order_by(*table.primary_key.columns)
-            result[table.name] = [dict(row) for row in conn.execute(query).mappings()]
-        result["counters"] = [dict(row) for row in conn.execute(
-            sa.select(schema.capacity_counters).order_by(schema.capacity_counters.c.scope)
-        ).mappings()]
-        result["run"] = dict(conn.execute(sa.select(schema.chapter_runs).where(
-            schema.chapter_runs.c.id == run_id)).mappings().one())
-        return result
 
 
 def test_shadow_preserves_run3_then_cohort_replaces_it_and_noncohort_keeps_it(pg_clean):
     repo = postgres_contract_repository(pg_clean)
-    _enqueue_turns(repo, "cohort", 3, user_id="member")
-    _enqueue_turns(repo, "outside", 3, user_id="other")
+    enqueue_turns(repo, "cohort", 3, user_id="member")
+    enqueue_turns(repo, "outside", 3, user_id="other")
     with pytest.raises(AssessmentBacklog):
         start(repo, "cohort")
     configure(repo, global_limit=10, member_limit=5)
@@ -147,7 +125,7 @@ def test_shadow_preserves_run3_then_cohort_replaces_it_and_noncohort_keeps_it(pg
 
 def test_abandoned_run_releases_reserved_and_unprojected_work(pg_clean):
     repo = postgres_contract_repository(pg_clean)
-    _enqueue_turns(repo, "close", 2, user_id="member")
+    enqueue_turns(repo, "close", 2, user_id="member")
     before = repo.load_run("close")
     repo.abandon_run(
         "close",
@@ -161,7 +139,7 @@ def test_abandoned_run_releases_reserved_and_unprojected_work(pg_clean):
 
 def test_existing_assessment_jobs_are_accounted_without_generation_rows(pg_clean):
     repo = postgres_contract_repository(pg_clean)
-    _enqueue_turns(repo, "legacy", 2, user_id="member")
+    enqueue_turns(repo, "legacy", 2, user_id="member")
     assert repo.assessment_admission_snapshot()["byState"] == {"ASSESSMENT": 2}
     configure(repo, global_limit=2, member_limit=2)
     with pytest.raises(AssessmentCapacityExceeded):
@@ -192,7 +170,7 @@ def test_new_admission_rejects_within_a_second_if_policy_is_locked(pg_clean):
     import time
 
     repo = postgres_contract_repository(pg_clean)
-    _created(repo, "locked", user_id="member")
+    created_run(repo, "locked", user_id="member")
     configure(repo)
     with pg_clean.connect() as holder:
         tx = holder.begin()
@@ -211,10 +189,10 @@ def test_new_admission_rejects_within_a_second_if_policy_is_locked(pg_clean):
 
 def test_member_budget_is_independent_of_global_budget(pg_clean):
     repo = postgres_contract_repository(pg_clean)
-    _created(repo, "limited-member", user_id="member")
+    created_run(repo, "limited-member", user_id="member")
     configure(repo, global_limit=20, member_limit=1)
     job = start(repo, "limited-member").job
-    _commit_ready(repo, "limited-member", job.job_id, job, text="stored")
+    commit_ready_text(repo, "limited-member", job.job_id, job, text="stored")
     with pytest.raises(AssessmentCapacityExceeded):
         start(repo, "limited-member", "next")
     assert repo.assessment_admission_snapshot()["outstanding"] == 1
@@ -225,7 +203,7 @@ def test_member_budget_is_independent_of_global_budget(pg_clean):
 def test_shadow_observes_overload_without_rejecting_new_work(pg_clean):
     repo = postgres_contract_repository(pg_clean)
     for name in ("one", "two"):
-        _created(repo, name, user_id=name)
+        created_run(repo, name, user_id=name)
     configure(repo, mode="shadow", global_limit=1, member_limit=1, members=())
     start(repo, "one")
     start(repo, "two")
@@ -242,7 +220,7 @@ def test_migration_backfills_active_generation_and_failed_assessment(pg_clean):
     command.downgrade(cfg, "0010_generation_terminal_index")
     try:
         repo = postgres_contract_repository(pg_clean)
-        _created(repo, "pre-migration", user_id="member")
+        created_run(repo, "pre-migration", user_id="member")
         from tests.support.free_chat_storage import free_chat_content, new_run
 
         new_run(repo, "pre-free", free_chat_content(repo), background="CLUB", user_id="free")
@@ -268,7 +246,7 @@ def test_migration_backfills_active_generation_and_failed_assessment(pg_clean):
             )
         command.upgrade(cfg, "head")
         from relationship_quest_chat.adapters.storage.postgres.admission import backfill
-        _created(repo, "post-cutover", user_id="post-owner")
+        created_run(repo, "post-cutover", user_id="post-owner")
         with pytest.raises(AssessmentCapacityExceeded):
             start(repo, "post-cutover")
         assert backfill(pg_clean, batch=1) == 1
@@ -287,7 +265,7 @@ def test_policy_transition_cannot_skip_both_legacy_and_global_guards(pg_clean, m
     from relationship_quest_chat.ports.chapter_run_repository import AdmissionPolicy
 
     repo = postgres_contract_repository(pg_clean)
-    _enqueue_turns(repo, "policy-race", 3, user_id="member")
+    enqueue_turns(repo, "policy-race", 3, user_id="member")
     configure(repo, global_limit=3, member_limit=3)
     # Either serial order must reject: old policy is globally full; new policy
     # removes this member from enforcement, restoring the legacy per-run cap.
@@ -320,7 +298,7 @@ def test_generation_failure_does_not_lock_policy_before_run(pg_clean):
     from threading import Event
 
     repo = postgres_contract_repository(pg_clean)
-    _created(repo, "failure-race", user_id="member")
+    created_run(repo, "failure-race", user_id="member")
     configure(repo)
     job = start(repo, "failure-race").job
     with pg_clean.connect() as holder, ThreadPoolExecutor(max_workers=1) as pool:
@@ -392,7 +370,7 @@ def _wait_for_blocked_connection(engine, blocker_pid):
 
 def test_assessment_transfer_waiting_on_abandon_cannot_resurrect_credit(pg_clean):
     repo = postgres_contract_repository(pg_clean)
-    _created(repo, "transfer-race", user_id="member")
+    created_run(repo, "transfer-race", user_id="member")
     with pg_clean.connect() as holder, ThreadPoolExecutor(max_workers=1) as pool:
         tx = holder.begin()
         holder.execute(
@@ -447,7 +425,7 @@ def test_upgrade_fences_old_writer_between_backfill_and_trigger_install(pg_clean
     cfg = Config("alembic.ini")
     command.downgrade(cfg, "0010_generation_terminal_index")
     repo = postgres_contract_repository(pg_clean)
-    _created(repo, "migration-race", user_id="member")
+    created_run(repo, "migration-race", user_id="member")
     original_read = Path.read_text
 
     def pause_at_trigger_install(path, *args, **kwargs):
@@ -496,7 +474,7 @@ def test_downgrade_fences_writers_before_zero_credit_guard(pg_clean):
     from sqlalchemy.engine import Engine
 
     repo = postgres_contract_repository(pg_clean)
-    _created(repo, "downgrade-race", user_id="member")
+    created_run(repo, "downgrade-race", user_id="member")
     checked, resume = Event(), Event()
     cfg = Config("alembic.ini")
 

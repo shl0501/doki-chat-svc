@@ -9,13 +9,13 @@ from relationship_quest_chat.adapters.storage.in_memory import InMemoryChapterRu
 from relationship_quest_chat.adapters.storage.postgres import schema
 from relationship_quest_chat.domain.relationship.models import RelationshipAxis
 from relationship_quest_chat.ports.chapter_run_repository import AssessmentJob
-from tests.test_split_run_repository_contract import (
-    _MUSICAL_LINE,
-    _assessment,
-    _commit,
-    _created,
-    _enqueue_turns,
+from tests.support.run_scenarios import (
+    MUSICAL_LINE,
+    commit_turn,
+    created_run,
+    enqueue_turns,
     postgres_contract_repository,
+    turn_assessment,
 )
 
 
@@ -31,7 +31,7 @@ def _memory_repository_with_job(
     run_id: str, *, clock: MutableClock
 ) -> InMemoryChapterRunRepository:
     repository = InMemoryChapterRunRepository(clock=clock)
-    _enqueue_turns(repository, run_id, 1)
+    enqueue_turns(repository, run_id, 1)
     return repository
 
 
@@ -133,21 +133,21 @@ def test_in_memory_renewal_rejects_done_failed_and_missing_jobs() -> None:
     clock = MutableClock(100.0)
     repository = InMemoryChapterRunRepository(clock=clock)
 
-    runtime, before, version = _created(repository, "run_lease_done_mem")
-    before, _ = _commit(
+    runtime, before, version = created_run(repository, "run_lease_done_mem")
+    before, _ = commit_turn(
         repository,
         runtime,
         "run_lease_done_mem",
         before,
         version,
         user_message="저도 뮤지컬 좋아해요.",
-        character_dialogue=_MUSICAL_LINE,
+        character_dialogue=MUSICAL_LINE,
     )
     (done_claim,) = repository.claim_assessment_jobs(batch=1, lease_seconds=30.0)
     after = runtime.submit_assessment(
         before,
         turn_no=1,
-        assessment=_assessment(RelationshipAxis.FAMILIARITY, "SHARED_INTEREST"),
+        assessment=turn_assessment(RelationshipAxis.FAMILIARITY, "SHARED_INTEREST"),
     )
     repository.record_claimed_assessment(
         done_claim.run_id,
@@ -163,7 +163,7 @@ def test_in_memory_renewal_rejects_done_failed_and_missing_jobs() -> None:
         lease_seconds=10.0,
     )
 
-    _enqueue_turns(repository, "run_lease_failed_mem", 1, user_id="user_bob")
+    enqueue_turns(repository, "run_lease_failed_mem", 1, user_id="user_bob")
     (failed_claim,) = repository.claim_assessment_jobs(batch=1, lease_seconds=30.0)
     repository.fail_assessment_job(
         failed_claim.run_id,
@@ -206,7 +206,7 @@ def test_in_memory_renewal_rejects_non_positive_or_non_finite_duration(
 def test_postgres_claim_age_uses_database_created_at_across_retries(pg_clean) -> None:
     repository = postgres_contract_repository(pg_clean)
     run_id = "run_lease_age_pg"
-    _enqueue_turns(repository, run_id, 1)
+    enqueue_turns(repository, run_id, 1)
     with pg_clean.begin() as connection:
         connection.execute(
             sa.update(schema.assessment_jobs)
@@ -237,7 +237,7 @@ def test_postgres_claim_age_uses_database_created_at_across_retries(pg_clean) ->
 def test_postgres_renewal_uses_database_time_and_preserves_expiry(pg_clean) -> None:
     repository = postgres_contract_repository(pg_clean)
     run_id = "run_lease_extend_pg"
-    _enqueue_turns(repository, run_id, 1)
+    enqueue_turns(repository, run_id, 1)
     (claim,) = repository.claim_assessment_jobs(batch=1, lease_seconds=300.0)
 
     with pg_clean.connect() as connection:
@@ -283,7 +283,7 @@ def test_postgres_renewal_uses_database_time_and_preserves_expiry(pg_clean) -> N
 def test_postgres_renewal_rejects_expired_replaced_finished_and_missing_claims(pg_clean) -> None:
     repository = postgres_contract_repository(pg_clean)
     run_id = "run_lease_fence_pg"
-    _enqueue_turns(repository, run_id, 2)
+    enqueue_turns(repository, run_id, 2)
     stale, failed = repository.claim_assessment_jobs(batch=2, lease_seconds=300.0)
 
     with pg_clean.begin() as connection:
@@ -357,7 +357,7 @@ def test_postgres_renewal_rejects_non_positive_or_non_finite_duration(
     pg_clean, lease_seconds: float
 ) -> None:
     repository = postgres_contract_repository(pg_clean)
-    _enqueue_turns(repository, "run_lease_invalid_pg", 1)
+    enqueue_turns(repository, "run_lease_invalid_pg", 1)
     (claim,) = repository.claim_assessment_jobs(batch=1, lease_seconds=30.0)
 
     with pytest.raises(ValueError, match="positive finite"):

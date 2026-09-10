@@ -18,22 +18,22 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     StaleAssessmentClaim,
 )
 from tests.support.assessment_results import stored_assessment_result
+from tests.support.clock import FakeClock
 from tests.support.content import ACTIVE_CH1_UID, ACTIVE_CHARACTER_UID
-from tests.test_chat_worker import (
-    _TURNS,
-    FakeClock,
+from tests.support.scripted_pipeline import simple_assessment
+from tests.support.worker_harness import (
+    WORKER_TURNS,
     TurnKeyedPipeline,
-    _open_run,
-    _store,
+    assessment_store,
+    open_run,
 )
-from tests.test_poc_live_generation import simple_assessment
 
 
 def _queued_run(repository, *, turns: int = 1):
     pipeline = TurnKeyedPipeline()
-    store = _store(repository, pipeline)
-    run_id = _open_run(store)
-    for user_message, _ in _TURNS[:turns]:
+    store = assessment_store(repository, pipeline)
+    run_id = open_run(store)
+    for user_message, _ in WORKER_TURNS[:turns]:
         store.send_message(run_id, user_message)
     jobs = repository.claim_assessment_jobs(batch=turns, lease_seconds=30.0)
     assert {job.turn_no for job in jobs} == set(range(1, turns + 1))
@@ -205,9 +205,9 @@ def test_exact_accepted_claim_replay_is_a_noop_but_conflicts_remain_visible() ->
 
 def test_store_accepts_an_identical_legacy_projection_and_rejects_a_different_one() -> None:
     repository = InMemoryChapterRunRepository(clock=FakeClock())
-    store = _store(repository, TurnKeyedPipeline())
-    run_id = _open_run(store)
-    store.send_message(run_id, _TURNS[0][0])
+    store = assessment_store(repository, TurnKeyedPipeline())
+    run_id = open_run(store)
+    store.send_message(run_id, WORKER_TURNS[0][0])
     before = repository.load_run(run_id).snapshot
     legacy_assessment = _assessment(1)
     after = ChapterRuntime().submit_assessment(
@@ -416,9 +416,9 @@ def test_projection_recovers_after_a_legacy_writer_fills_the_gap() -> None:
 
 def test_projection_uses_an_out_of_order_legacy_result_after_raw_gap_fill() -> None:
     repository = InMemoryChapterRunRepository(clock=FakeClock())
-    store = _store(repository, TurnKeyedPipeline())
-    run_id = _open_run(store)
-    for user_message, _ in _TURNS[:2]:
+    store = assessment_store(repository, TurnKeyedPipeline())
+    run_id = open_run(store)
+    for user_message, _ in WORKER_TURNS[:2]:
         store.send_message(run_id, user_message)
     before = repository.load_run(run_id).snapshot
     legacy = ChapterRuntime().submit_assessment(
@@ -453,7 +453,7 @@ def test_pending_projection_runs_are_due_ordered_and_batch_bounded() -> None:
     run_ids = []
     for index in range(3):
         pipeline = TurnKeyedPipeline()
-        store = _store(repository, pipeline)
+        store = assessment_store(repository, pipeline)
         created = store.create(
             run_id=f"projection-fairness-{index}",
             user_id=f"projection-user-{index}",
@@ -461,7 +461,7 @@ def test_pending_projection_runs_are_due_ordered_and_batch_bounded() -> None:
             chapter_uid=ACTIVE_CH1_UID,
         )
         run_id = created["runId"]
-        store.send_message(run_id, _TURNS[0][0], user_id=f"projection-user-{index}")
+        store.send_message(run_id, WORKER_TURNS[0][0], user_id=f"projection-user-{index}")
         job, = repository.claim_assessment_jobs(batch=1, lease_seconds=30.0)
         _store_result(repository, job)
         run_ids.append(run_id)
@@ -518,7 +518,7 @@ def test_done_raw_results_still_consume_the_existing_backlog_capacity() -> None:
         repository.start_generation_attempt(
             run_id,
             "capacity-client-message",
-            _TURNS[3][0],
+            WORKER_TURNS[3][0],
             execution_mode=GenerationExecutionMode.WORKER,
             tts_client_id=None,
             lease_seconds=0.0,

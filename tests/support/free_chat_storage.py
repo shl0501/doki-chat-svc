@@ -17,7 +17,10 @@ from uuid import UUID
 from relationship_quest_chat.adapters.content.compiled_repository import (
     CompiledContentRepository,
 )
-from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
+from relationship_quest_chat.adapters.content.file_source import FileContentSource
+from relationship_quest_chat.application.chapter_runtime import (
+    ChapterRuntime,
+)
 from relationship_quest_chat.content_cli.compiler import AggregateCompiler
 from relationship_quest_chat.content_cli.loader import load_data_tree
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
@@ -25,6 +28,10 @@ from relationship_quest_chat.domain.chapter.models import ChapterOutcome
 from relationship_quest_chat.domain.content.aggregates import (
     GenerationModelConfigSelection,
     RunContentBundle,
+)
+from relationship_quest_chat.domain.content.resolvers import (
+    quest_for_character_uid,
+    resolve_quest_chapter,
 )
 from relationship_quest_chat.domain.relationship.models import RelationshipAxis
 from relationship_quest_chat.ports.chapter_run_repository import NewRun
@@ -245,3 +252,19 @@ def passed_gate_run(
         after=snapshot,
     )
     return run_id
+
+
+
+
+def start_free_chat_runtime(chapter_uid):
+    source = FileContentSource(DATA)
+    quest = quest_for_character_uid(source, PARK_SERA_CHARACTER_UID)
+    content = resolve_quest_chapter(source, quest, chapter_uid)
+    runtime = ChapterRuntime()
+    snapshot = runtime.start(
+        "run_x",
+        contract=content.contract,
+        initial_state=content.definition.initial_state,
+        assets=content.assets,
+    )
+    return runtime, snapshot

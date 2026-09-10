@@ -19,7 +19,7 @@ from scripts.db_ops.canary_reset import (
     _grant_privileges,
     privilege_statements,
 )
-from tests.test_canary_reset import BASE_ENV
+from tests.support.canary_env import CANARY_BASE_ENV
 
 
 def _rendered(
@@ -255,7 +255,7 @@ def test_every_application_schema_has_grant_coverage() -> None:
 def test_statements_are_derived_from_validated_endpoint_usernames() -> None:
     """Roles come from the parsed DSNs, so no credential is ever interpolated."""
 
-    settings = CanaryResetSettings.from_env(BASE_ENV, confirm_database="chat_canary")
+    settings = CanaryResetSettings.from_env(CANARY_BASE_ENV, confirm_database="chat_canary")
     statements = privilege_statements(
         database=settings.target.database,
         owner=settings.owner,
@@ -347,7 +347,7 @@ def _connector(connection: _FakeTargetConnection):
 
 @pytest.fixture()
 def settings() -> CanaryResetSettings:
-    return CanaryResetSettings.from_env(BASE_ENV, confirm_database="chat_canary")
+    return CanaryResetSettings.from_env(CANARY_BASE_ENV, confirm_database="chat_canary")
 
 
 def test_grants_run_inside_a_single_transaction(settings) -> None:
@@ -395,7 +395,7 @@ def test_grants_connect_through_the_migration_owner_endpoint(settings) -> None:
 def test_drop_generated_role_refuses_names_outside_the_generated_set() -> None:
     """Cleanup must never be able to drop an operator's real role."""
 
-    from tests.test_canary_reset_integration import ROLE_PREFIX, drop_generated_role
+    from tests.support.canary_env import CANARY_ROLE_PREFIX, drop_generated_role
 
     class _Boom:
         def execute(self, *_args: object) -> object:
@@ -404,13 +404,13 @@ def test_drop_generated_role_refuses_names_outside_the_generated_set() -> None:
     for hostile in ("rqc", "postgres", "admin", ""):
         with pytest.raises(AssertionError, match="outside the generated set"):
             drop_generated_role(_Boom(), hostile)
-    assert ROLE_PREFIX == "rqc_role_"
+    assert CANARY_ROLE_PREFIX == "rqc_role_"
 
 
 def test_drop_generated_role_is_a_no_op_for_a_role_that_was_never_created() -> None:
     """A partially created role set must not abort cleanup for the rest."""
 
-    from tests.test_canary_reset_integration import drop_generated_role
+    from tests.support.canary_env import drop_generated_role
 
     class _Result:
         def fetchone(self) -> None:

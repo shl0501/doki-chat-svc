@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import shutil
 from dataclasses import replace
 from pathlib import Path
 from uuid import UUID
@@ -25,7 +24,12 @@ from relationship_quest_chat.domain.content.resolvers import (
     quest_for_character_uid,
     resolve_quest_chapter,
 )
-from tests.support.active_content import active_quest_revision_by_slug, quest_revisions_after
+from tests.support.legacy_release import (
+    ACTIVE_CHARACTER_UID_STRINGS,
+    LEGACY_ACTIVE_QUESTS,
+    copy_data_tree,
+    materialize_legacy_slug_release,
+)
 from tests.support.paths import DATA_DIR
 
 DATA = DATA_DIR
@@ -33,24 +37,6 @@ _SOURCE = FileContentSource(DATA)
 ACTIVE_CH1 = "LEE_SEOYEON_FIRST_MEETING_CAFE"
 ACTIVE_CHARACTER_UID = UUID("c6fca6ba-406f-4ec2-a3dd-9677f7215dfe")
 ACTIVE_CH1_UID = UUID("74d2ca6b-83b0-4cc4-94c2-5d61e0962166")
-ACTIVE_CHARACTER_UIDS = {
-    "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
-    "481c1c0e-d1c8-46c1-bd9c-823660c1e39a",
-    "b505a441-2f48-4616-9c87-d6a16589d7b5",
-    "79a8a81a-aa02-4a97-b4de-36e37bd923ae",
-    "d52fae6c-e439-4b47-beb7-8c00485be58f",
-}
-# slug → (레거시 slug-key 릴리스의 quest, 지금 활성인 UID-key quest). 활성 쪽은 pin 하지 않는다.
-LEGACY_ACTIVE_QUESTS = {
-    slug: (legacy, active_quest_revision_by_slug(slug))
-    for slug, legacy in {
-        "lee-seoyeon": "lee-seoyeon-quest-v4",
-        "lee-haeun": "lee-haeun-quest-v4",
-        "han-somin": "han-somin-quest-v4",
-        "park-sera": "park-sera-quest-v5",
-        "seo-jian": "seo-jian-quest-v5",
-    }.items()
-}
 # 레거시 릴리스 재현 시 레거시 이후에 발급된 중간 revision 도 전부 지운다 — 남겨 두면
 # uid-canonical bump 가 계산한 next_revision 과 파일 이름이 충돌한다. 목록은 pin 하지 않고
 # 디스크의 `<slug>-quest-vN` 중 레거시 번호보다 큰 것 전부로 계산한다.
@@ -82,49 +68,6 @@ def test_next_revision_rejects_names_without_a_trailing_number() -> None:
         next_revision("musical")
 
 
-def _copy_data(tmp_path: Path) -> Path:
-    root = tmp_path / "data"
-    shutil.copytree(DATA, root, ignore=shutil.ignore_patterns("evaluation", "evaluators"))
-    return root
-
-
-def materialize_legacy_slug_release(tmp_path: Path) -> Path:
-    root = _copy_data(tmp_path)
-    manifest_path = root / "pointers" / "content-pointers-v1.json"
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    active_uid_entries = {
-        item["revision"]: item
-        for item in manifest["pointers"]
-        if item["kind"] == "quest" and item["state"] == "ACTIVE"
-    }
-    manifest["pointers"] = [
-        item
-        for item in manifest["pointers"]
-        if not (
-            item["kind"] == "quest"
-            and (item["state"] == "ACTIVE" or item["key"] in LEGACY_ACTIVE_QUESTS)
-        )
-    ]
-    for slug, (legacy_revision, generated_revision) in LEGACY_ACTIVE_QUESTS.items():
-        assert generated_revision in active_uid_entries
-        manifest["pointers"].append(
-            {
-                "kind": "quest",
-                "key": slug,
-                "state": "ACTIVE",
-                "revision": legacy_revision,
-            }
-        )
-        (root / "quests" / f"{generated_revision}.json").unlink()
-        for superseded in quest_revisions_after(slug, legacy_revision):
-            if superseded != generated_revision:
-                (root / "quests" / f"{superseded}.json").unlink()
-    manifest_path.write_text(
-        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
-    return root
-
-
 def test_uid_canonical_bump_retires_slug_keys_and_adds_uid_keys(tmp_path: Path) -> None:
     root = materialize_legacy_slug_release(tmp_path)
 
@@ -142,7 +85,7 @@ def test_uid_canonical_bump_retires_slug_keys_and_adds_uid_keys(tmp_path: Path) 
         key
         for (kind, key), item in pointers.items()
         if kind == "quest" and item["state"] == "ACTIVE"
-    } == ACTIVE_CHARACTER_UIDS
+    } == ACTIVE_CHARACTER_UID_STRINGS
     validate_tree(load_data_tree(root))
 
 
@@ -247,7 +190,7 @@ def _author_next_frame(root: Path) -> str:
 
 
 def test_active_quest_packs_reject_mixed_prompt_frame_structures(tmp_path: Path) -> None:
-    root = _copy_data(tmp_path)
+    root = copy_data_tree(tmp_path)
     current = resolve_quest_chapter(
         _SOURCE, quest_for_character_uid(_SOURCE, ACTIVE_CHARACTER_UID), ACTIVE_CH1_UID
     )
@@ -281,7 +224,7 @@ def test_frame_bump_reissues_every_served_bundle_and_its_chain_once_per_quest(
     expected_quest_revision = next_revision(quest_before.quest_revision)
     expected_bundle_revision = next_revision(bundle_before.revision)
 
-    root = _copy_data(tmp_path)
+    root = copy_data_tree(tmp_path)
     target_frame = _author_next_frame(root)
 
     plan = plan_bump(root, frame=target_frame)
@@ -290,7 +233,7 @@ def test_frame_bump_reissues_every_served_bundle_and_its_chain_once_per_quest(
     assert kinds.count("split_prompt_bundle") == 20
     assert kinds.count("chapter_definition") == 20
     assert kinds.count("quest") == 5
-    assert {u[1] for u in plan.pointer_updates} == set(ACTIVE_CHARACTER_UIDS)
+    assert {u[1] for u in plan.pointer_updates} == set(ACTIVE_CHARACTER_UID_STRINGS)
 
     apply_bump(plan, root)
     tree = load_data_tree(root)
@@ -331,7 +274,7 @@ def test_frame_bump_with_keep_prompt_versions_leaves_prompt_versions_untouched(
     bundle_before = resolve_quest_chapter(_SOURCE, quest_before, ACTIVE_CH1_UID).prompt_bundle
     expected_bundle_revision = next_revision(bundle_before.revision)
 
-    root = _copy_data(tmp_path)
+    root = copy_data_tree(tmp_path)
     target_frame = _author_next_frame(root)
 
     plan = plan_bump(root, frame=target_frame, keep_prompt_versions=True)
@@ -351,7 +294,7 @@ def test_frame_bump_with_keep_prompt_versions_leaves_prompt_versions_untouched(
 
 
 def test_bundle_bump_links_an_authored_bundle(tmp_path: Path) -> None:
-    root = _copy_data(tmp_path)
+    root = copy_data_tree(tmp_path)
     bundle_dir = root / "split_prompt_bundles"
     current = resolve_quest_chapter(
         _SOURCE, quest_for_character_uid(_SOURCE, ACTIVE_CHARACTER_UID), ACTIVE_CH1_UID
@@ -377,7 +320,7 @@ def test_bump_stops_when_the_next_revision_already_exists(tmp_path: Path) -> Non
     expected_chapter_definition_revision = next_revision(content_before.definition.chapter_revision)
     bundle_revision = content_before.prompt_bundle.revision
 
-    root = _copy_data(tmp_path)
+    root = copy_data_tree(tmp_path)
     (root / "chapter_definitions" / f"{expected_chapter_definition_revision}.json").write_text(
         "{}", encoding="utf-8"
     )
@@ -393,7 +336,7 @@ def test_bump_stops_when_the_next_revision_already_exists(tmp_path: Path) -> Non
 
 
 def test_bump_rejects_an_unknown_bundle_or_frame(tmp_path: Path) -> None:
-    root = _copy_data(tmp_path)
+    root = copy_data_tree(tmp_path)
     with pytest.raises(ContentBumpError, match="unknown split_prompt_bundle"):
         plan_bump(root, bundles={ACTIVE_CH1: "nope"})
     with pytest.raises(ContentBumpError, match="unknown prompt_frame"):
@@ -401,7 +344,7 @@ def test_bump_rejects_an_unknown_bundle_or_frame(tmp_path: Path) -> None:
 
 
 def test_plan_bump_names_the_quest_file_for_a_missing_chapters_key(tmp_path: Path) -> None:
-    root = _copy_data(tmp_path)
+    root = copy_data_tree(tmp_path)
     quest_before = quest_for_character_uid(_SOURCE, ACTIVE_CHARACTER_UID)
     quest_path = root / "quests" / f"{quest_before.quest_revision}.json"
     payload = json.loads(quest_path.read_text(encoding="utf-8"))
@@ -415,7 +358,7 @@ def test_plan_bump_names_the_quest_file_for_a_missing_chapters_key(tmp_path: Pat
 
 
 def test_plan_bump_names_the_definition_file_missing_its_chapter_key(tmp_path: Path) -> None:
-    root = _copy_data(tmp_path)
+    root = copy_data_tree(tmp_path)
     quest_before = quest_for_character_uid(_SOURCE, ACTIVE_CHARACTER_UID)
     chapter_revision = quest_before.chapters[0].chapter_revision
     assert chapter_revision is not None
@@ -433,7 +376,7 @@ def test_plan_bump_names_the_definition_file_missing_its_chapter_key(tmp_path: P
 def test_plan_bump_names_the_chapter_definition_file_for_a_missing_bundle_revision(
     tmp_path: Path,
 ) -> None:
-    root = _copy_data(tmp_path)
+    root = copy_data_tree(tmp_path)
     quest_before = quest_for_character_uid(_SOURCE, ACTIVE_CHARACTER_UID)
     content_before = resolve_quest_chapter(_SOURCE, quest_before, ACTIVE_CH1_UID)
     chapter_revision = content_before.definition.chapter_revision
@@ -449,7 +392,7 @@ def test_plan_bump_names_the_chapter_definition_file_for_a_missing_bundle_revisi
 
 
 def test_apply_bump_refuses_to_write_onto_an_invalid_existing_tree(tmp_path: Path) -> None:
-    root = _copy_data(tmp_path)
+    root = copy_data_tree(tmp_path)
     bundle_dir = root / "split_prompt_bundles"
     current = resolve_quest_chapter(
         _SOURCE, quest_for_character_uid(_SOURCE, ACTIVE_CHARACTER_UID), ACTIVE_CH1_UID
@@ -476,7 +419,7 @@ def test_apply_bump_refuses_to_write_onto_an_invalid_existing_tree(tmp_path: Pat
 
 def test_opening_bump_reissues_the_chapter_chain_with_an_authored_opening(tmp_path: Path) -> None:
     """첫 마디는 정의 파일을 손으로 고치지 않고 `--opening` leaf 로 체인 재발급한다."""
-    root = _copy_data(tmp_path)
+    root = copy_data_tree(tmp_path)
     current = resolve_quest_chapter(
         _SOURCE, quest_for_character_uid(_SOURCE, ACTIVE_CHARACTER_UID), ACTIVE_CH1_UID
     )
@@ -505,7 +448,7 @@ def test_opening_bump_reissues_the_chapter_chain_with_an_authored_opening(tmp_pa
 
 
 def test_opening_bump_rejects_a_malformed_opening_or_unknown_chapter(tmp_path: Path) -> None:
-    root = _copy_data(tmp_path)
+    root = copy_data_tree(tmp_path)
     with pytest.raises(ContentBumpError, match="exactly text and openingAssetId"):
         plan_bump(root, openings={ACTIVE_CH1: {"text": "x"}})
     with pytest.raises(ContentBumpError, match="not bound by any active quest"):
@@ -527,6 +470,6 @@ def test_opening_bump_accepts_only_voice_svc_opening_asset_uuids(
     tmp_path: Path, opening_asset_id
 ) -> None:
     """새 첫 마디의 음성 참조는 voice-svc 오프닝 자산 UUID 뿐이다 — 여기가 유일한 저작 입구다."""
-    root = _copy_data(tmp_path)
+    root = copy_data_tree(tmp_path)
     with pytest.raises(ContentBumpError, match="voice-svc opening asset UUID"):
         plan_bump(root, openings={ACTIVE_CH1: {"text": "x", "openingAssetId": opening_asset_id}})

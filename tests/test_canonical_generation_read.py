@@ -15,10 +15,8 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     CanonicalResultsTooLarge,
     GenerationReference,
 )
-from tests.test_split_run_repository_contract import _created
-from tests.test_turn_output_repository_contract import _commit_ready, _start_inline
-
-pytest_plugins = ("tests.test_split_run_repository_contract",)
+from tests.support.generation_jobs import commit_ready_text, start_inline_attempt
+from tests.support.run_scenarios import created_run
 
 
 def _reference(index: int = 1) -> GenerationReference:
@@ -155,9 +153,9 @@ def test_generation_reference_requires_exact_immutable_types() -> None:
 
 
 def test_storage_adapters_return_the_same_ready_contract(repository) -> None:
-    _created(repository, "canonical-adapter", user_id="owner")
-    job = _start_inline(repository, "canonical-adapter", "message-1").job
-    _commit_ready(repository, "canonical-adapter", job.job_id, job, text="stored reply")
+    created_run(repository, "canonical-adapter", user_id="owner")
+    job = start_inline_attempt(repository, "canonical-adapter", "message-1").job
+    commit_ready_text(repository, "canonical-adapter", job.job_id, job, text="stored reply")
     snapshot = repository.generation_result_for_message("canonical-adapter", "message-1")
     reference = GenerationReference(
         run_id=job.run_id,
@@ -183,7 +181,7 @@ def test_storage_adapters_return_the_same_ready_contract(repository) -> None:
 def test_canonical_failed_committed_history_matches_point_read(repository):
     from relationship_quest_chat.domain.turn_output import TextSegment
 
-    runtime, before, version = _created(repository, "failed-history", user_id="owner")
+    runtime, before, version = created_run(repository, "failed-history", user_id="owner")
     started = repository.start_generation_attempt(
         "failed-history",
         "message",

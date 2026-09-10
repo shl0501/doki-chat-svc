@@ -15,111 +15,57 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from functools import lru_cache
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import UUID
 
 import pytest
 
-from relationship_quest_chat.adapters.content.compiled_repository import CompiledContentRepository
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
-from relationship_quest_chat.content_cli.compiler import AggregateCompiler
 from relationship_quest_chat.content_cli.loader import load_data_tree
-from relationship_quest_chat.domain.assessment.models import TurnAssessment
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, ChapterStatus
 from relationship_quest_chat.domain.chapter.transcript import (
     build_successful_chapter_archive,
 )
-from relationship_quest_chat.domain.content.aggregates import GenerationModelConfigSelection
 from relationship_quest_chat.domain.relationship.models import RelationshipAxis
 from relationship_quest_chat.ports.chapter_run_repository import (
     ChapterRepositoryError,
     ConcurrentRunUpdate,
     ConflictingAssessment,
-    NewRun,
     OpenRunExists,
     StaleAssessmentClaim,
     UnknownRun,
 )
-from tests.support.content import ACTIVE_CHARACTER_UIDS, DATA
 from tests.support.content_artifacts import materialize_repository_contract_content
 from tests.support.paths import DATA_DIR
-from tests.support.proposals import impact
-from tests.test_split_serde import (
-    _MUSICAL_LINE,
+from tests.support.run_scenarios import (
+    CHAPTER_UID,
+    CHAPTER_UIDS_BY_KEY,
+    CHARACTER_UID,
+    MUSICAL_LINE,
+    OTHER_CHAPTER_UID,
+    OTHER_CHARACTER_UID,
     SCENARIOS,
-    _musical_disclosure,
-    _start,
-    _start_kwargs,
+    SECOND_CHAPTER_UID,
+    ReleaseBoundRepository,
+    commit_turn,
+    created_run,
+    enqueue_turns,
+    new_contract_run,
+    play_barrier_run,
+    play_ready_turns,
+    postgres_contract_repository,
+    start_run,
+    start_run_kwargs,
+    turn_assessment,
 )
-
-CHARACTER_UID = UUID("11111111-1111-4111-8111-111111111111")
-CHAPTER_UID = UUID("21111111-1111-4111-8111-111111111111")
-SECOND_CHAPTER_UID = UUID("21111111-1111-4111-8111-222222222222")
-OTHER_CHARACTER_UID = UUID("31111111-1111-4111-8111-111111111111")
-OTHER_CHAPTER_UID = UUID("41111111-1111-4111-8111-111111111111")
-
-_CHAPTER_UIDS = {
-    "FIRST_MEETING_CAFE": CHAPTER_UID,
-    "FIRST_DATE_MUSICAL": SECOND_CHAPTER_UID,
-    "WANG_FIRST_MEETING_NIGHT_STORE": OTHER_CHAPTER_UID,
-}
-
-
-class _ReleaseBoundRepository:
-    """Bind each test run to the exact release that contains its character."""
-
-    def __init__(self, inner, release_id: str, active_release_id: str) -> None:
-        self._inner = inner
-        # Contract-suite assertions intentionally inspect this historical synthetic release.
-        self._release_id = release_id
-        self._active_release_id = active_release_id
-
-    def __getattr__(self, name: str):
-        return getattr(self._inner, name)
-
-    def create_run(self, new_run: NewRun, *, initial_snapshot) -> None:
-        release_id = (
-            self._active_release_id
-            if new_run.character_uid in ACTIVE_CHARACTER_UIDS
-            else self._release_id
-        )
-        self._inner.create_run(
-            replace(
-                new_run,
-                content=self._inner.content_repository.run_content(
-                    character_uid=new_run.character_uid,
-                    chapter_uid=new_run.chapter_uid,
-                    release_id=release_id,
-                ),
-            ),
-            initial_snapshot=initial_snapshot,
-        )
 
         # run을 여는 캐릭터의 quest로 해석한다. 내려간 donor(한서윤 등)는
         # quest_spec_from이 아카이브된 exact revision으로 답하므로, 이 스위트의
         # 스냅샷·_CONTENT_PINS가 고정한 콘텐츠와 같은 것을 관통한다. 활성
         # 캐릭터로 run을 여는 다른 스위트(chat worker, poc 계열)는 그 캐릭터의
         # 활성 quest로 해석해야 챕터 바인딩이 어긋나지 않는다.
-
-
-def postgres_contract_repository(engine):
-    from relationship_quest_chat.adapters.storage.postgres.repository import (
-        PostgresChapterRunRepository,
-    )
-    from relationship_quest_chat.content_cli.publish import publish
-
-    with TemporaryDirectory(prefix="rqc-repository-contract-content-") as temporary:
-        fixture_data = materialize_repository_contract_content(Path(temporary))
-        fixture_report = publish(data_dir=fixture_data, engine=engine)
-    active_report = publish(data_dir=DATA, engine=engine)
-    return _ReleaseBoundRepository(
-        PostgresChapterRunRepository(engine),
-        fixture_report.release_id,
-        active_report.release_id,
-    )
 
 
 def test_repository_contract_content_activates_only_synthetic_quests() -> None:
@@ -161,171 +107,9 @@ def test_postgres_contract_repository_publishes_its_canonical_uid_bindings(pg_cl
 # ---------------------------------------------------------------------------
 
 
-@pytest.fixture(params=["memory", pytest.param("postgres", marks=pytest.mark.pg)])
-def repository(request):
-    if request.param == "memory":
-        from relationship_quest_chat.adapters.storage.in_memory import (
-            InMemoryChapterRunRepository,
-        )
-
-        return InMemoryChapterRunRepository()
-    if request.param == "postgres":
-        # `pg_clean`은 매 테스트마다 전 테이블을 TRUNCATE한다 — 아래 테스트들은 전부
-        # **빈 저장소**를 전제로 하므로 `pg_engine`이 아니라 이쪽을 써야 한다.
-        engine = request.getfixturevalue("pg_clean")
-        return postgres_contract_repository(engine)
-    raise AssertionError(request.param)
-
-
 # ---------------------------------------------------------------------------
 # 공용 헬퍼
 # ---------------------------------------------------------------------------
-
-
-def _new_run(
-    run_id: str,
-    *,
-    user_id: str = "user_alice",
-    character_uid: UUID = CHARACTER_UID,
-    chapter_uid: UUID = CHAPTER_UID,
-    meeting_context: str | None = "BLIND_DATE",
-    carryover_from_run_id: str | None = None,
-    voice_id: str | None = "1-ai",
-    content_repository: CompiledContentRepository | None = None,
-) -> NewRun:
-    content = (content_repository or _contract_content_repository()).run_content(
-        character_uid=character_uid,
-        chapter_uid=chapter_uid,
-    )
-    return NewRun(
-        run_id=run_id,
-        user_id=user_id,
-        character_uid=character_uid,
-        chapter_uid=chapter_uid,
-        meeting_context=meeting_context,
-        carryover_from_run_id=carryover_from_run_id,
-        voice_id=voice_id,
-        content=content,
-    )
-
-
-@lru_cache(maxsize=1)
-def _contract_content_repository() -> CompiledContentRepository:
-    with TemporaryDirectory(prefix="rqc-contract-compiled-") as temporary:
-        data_dir = materialize_repository_contract_content(Path(temporary))
-        compiled = AggregateCompiler(data_dir).compile(
-            load_data_tree(data_dir), GenerationModelConfigSelection.defaults()
-        )
-    return CompiledContentRepository(compiled, release_id="contract-release")
-
-
-def _assessment(axis: RelationshipAxis, reason: str, **kwargs) -> TurnAssessment:
-    return TurnAssessment(impacts=(impact(axis, reason),), meaningful=True, **kwargs)
-
-
-# `_ch1_ready`(serde 빌더)와 같은 4턴 — 다만 여기서는 매 턴 repository를 거쳐야 하므로
-# 중간 스냅샷이 필요해 단계 테이블로 편다. PASS까지 가는 이유는 `record_completion`의
-# objective_events append 경로를 실제로 태우기 위해서다.
-_READY_STEPS = (
-    (
-        "안녕하세요, 저도 뮤지컬 좋아해요.",
-        _MUSICAL_LINE,
-        TurnAssessment(
-            impacts=(
-                impact(RelationshipAxis.FAMILIARITY, "SHARED_INTEREST"),
-                impact(RelationshipAxis.COMFORT, "SHARED_INTEREST"),
-            ),
-            flag_candidates=frozenset({"SHARED_INTEREST_DISCOVERED"}),
-            topic_event_candidates=(_musical_disclosure(),),
-            meaningful=True,
-        ),
-    ),
-    (
-        "어떤 작품이 제일 좋았어요?",
-        "가장 최근에 본 소극장 공연이 오래 남았어요.",
-        _assessment(RelationshipAxis.TRUST, "RESPECTFUL_CURIOSITY"),
-    ),
-    (
-        "저는 사실 공연을 잘 몰라서 늘 혼자 봤어요.",
-        "혼자 보는 것도 저는 좋아해요. 편하잖아요.",
-        TurnAssessment(
-            impacts=(
-                impact(RelationshipAxis.TRUST, "THOUGHTFUL_SELF_DISCLOSURE"),
-                impact(RelationshipAxis.FAMILIARITY, "THOUGHTFUL_SELF_DISCLOSURE"),
-            ),
-            meaningful=True,
-        ),
-    ),
-    (
-        "오늘 많이 피곤하셨을 텐데 나와주셔서 고마워요.",
-        "그렇게 말해주니 마음이 좀 놓이네요.",
-        _assessment(RelationshipAxis.COMFORT, "EMPATHETIC_RESPONSE"),
-    ),
-)
-
-
-def _created(
-    repository, run_id: str = "run_contract01", *, chapter_id: str = "FIRST_MEETING_CAFE", **kwargs
-):
-    """빈 ACTIVE run 하나를 만들고 (runtime, snapshot, state_version)을 돌려준다."""
-
-    runtime, snapshot = _start(run_id, chapter_id)
-    chapter_uid = kwargs.pop("chapter_uid", _CHAPTER_UIDS[chapter_id])
-    repository.create_run(
-        _new_run(run_id, chapter_uid=chapter_uid, **kwargs), initial_snapshot=snapshot
-    )
-    persisted = repository.load_run(run_id)
-    assert persisted.snapshot == snapshot
-    return runtime, snapshot, persisted.state_version
-
-
-def _commit(
-    repository,
-    runtime: ChapterRuntime,
-    run_id: str,
-    snapshot,
-    version: int,
-    *,
-    user_message: str,
-    character_dialogue: str,
-    client_message_id: str | None = None,
-    enqueue: bool = True,
-):
-    after = runtime.commit_dialogue(
-        snapshot, user_message=user_message, character_dialogue=character_dialogue
-    )
-    version = repository.commit_turn(
-        run_id,
-        expected_state_version=version,
-        before=snapshot,
-        after=after,
-        client_message_id=client_message_id,
-        enqueue_assessment=enqueue,
-    )
-    return after, version
-
-
-def _play_ready_turns(repository, run_id: str = "run_contract01", **kwargs):
-    """PASS 직전까지 4턴을 repository를 거쳐 진행한다."""
-
-    runtime, snapshot, version = _created(repository, run_id, **kwargs)
-    for turn_no, (user_message, dialogue, assessment) in enumerate(_READY_STEPS, start=1):
-        snapshot, version = _commit(
-            repository,
-            runtime,
-            run_id,
-            snapshot,
-            version,
-            user_message=user_message,
-            character_dialogue=dialogue,
-            client_message_id=f"cm-{turn_no}",
-            enqueue=False,
-        )
-        before = snapshot
-        snapshot = runtime.submit_assessment(before, turn_no=turn_no, assessment=assessment)
-        repository.record_assessment(run_id, turn_no=turn_no, before=before, after=snapshot)
-        assert repository.load_run(run_id).snapshot == snapshot
-    return runtime, snapshot, version
 
 
 # ---------------------------------------------------------------------------
@@ -339,7 +123,7 @@ def test_create_then_load_round_trips_the_snapshot(repository, name: str) -> Non
 
     snapshot = SCENARIOS[name]()
     run_id = snapshot.run_id
-    new_run = _new_run(run_id, chapter_uid=_CHAPTER_UIDS[snapshot.contract.chapter_key])
+    new_run = new_contract_run(run_id, chapter_uid=CHAPTER_UIDS_BY_KEY[snapshot.contract.chapter_key])
     repository.create_run(new_run, initial_snapshot=snapshot)
 
     persisted = repository.load_run(run_id)
@@ -349,9 +133,9 @@ def test_create_then_load_round_trips_the_snapshot(repository, name: str) -> Non
     assert persisted.snapshot.objective_ledger.digest == snapshot.objective_ledger.digest
     assert persisted.run_id == run_id
     assert persisted.character_uid == CHARACTER_UID
-    assert persisted.chapter_uid == _CHAPTER_UIDS[snapshot.contract.chapter_key]
+    assert persisted.chapter_uid == CHAPTER_UIDS_BY_KEY[snapshot.contract.chapter_key]
     expected_content = new_run.content
-    if isinstance(repository, _ReleaseBoundRepository):
+    if isinstance(repository, ReleaseBoundRepository):
         expected_content = repository._inner.content_repository.run_content(
             character_uid=new_run.character_uid,
             chapter_uid=new_run.chapter_uid,
@@ -367,11 +151,11 @@ def test_create_then_load_round_trips_the_snapshot(repository, name: str) -> Non
 
 @pytest.mark.parametrize("field", ["character_uid", "chapter_uid"])
 def test_run_identity_rejects_slug_strings(repository, field: str) -> None:
-    runtime, snapshot = _start("run_slug_reject", "FIRST_MEETING_CAFE")
+    runtime, snapshot = start_run("run_slug_reject", "FIRST_MEETING_CAFE")
     kwargs = {field: "han-seoyun" if field == "character_uid" else "FIRST_MEETING_CAFE"}
 
     with pytest.raises(TypeError, match=field):
-        new_run = replace(_new_run("run_slug_reject"), **kwargs)
+        new_run = replace(new_contract_run("run_slug_reject"), **kwargs)
         repository.create_run(
             new_run,  # type: ignore[arg-type]
             initial_snapshot=snapshot,
@@ -381,11 +165,11 @@ def test_run_identity_rejects_slug_strings(repository, field: str) -> None:
 @pytest.mark.parametrize("component", ["character", "chapter", "generation"])
 def test_create_rejects_bundle_component_version_drift(repository, component: str) -> None:
     run_id = f"run_bad_{component}"
-    _, snapshot = _start(run_id, "FIRST_MEETING_CAFE")
-    new_run = _new_run(run_id)
+    _, snapshot = start_run(run_id, "FIRST_MEETING_CAFE")
+    new_run = new_contract_run(run_id)
     target = repository
     content = new_run.content
-    if isinstance(repository, _ReleaseBoundRepository):
+    if isinstance(repository, ReleaseBoundRepository):
         target = repository._inner
         content = target.content_repository.run_content(
             character_uid=new_run.character_uid,
@@ -411,9 +195,9 @@ def test_opening_dialogue_survives_create_load_and_list(repository) -> None:
     snapshot = ChapterRuntime().start(
         "run_open",
         opening_dialogue="안녕하세요, 반가워요.",
-        **_start_kwargs(),
+        **start_run_kwargs(),
     )
-    repository.create_run(_new_run("run_open"), initial_snapshot=snapshot)
+    repository.create_run(new_contract_run("run_open"), initial_snapshot=snapshot)
 
     persisted = repository.load_run("run_open")
     assert persisted.snapshot.opening_dialogue == "안녕하세요, 반가워요."
@@ -423,7 +207,7 @@ def test_opening_dialogue_survives_create_load_and_list(repository) -> None:
     assert [run.snapshot.opening_dialogue for run in listed] == ["안녕하세요, 반가워요."]
 
     runtime = ChapterRuntime()
-    after, _version = _commit(
+    after, _version = commit_turn(
         repository,
         runtime,
         "run_open",
@@ -435,9 +219,7 @@ def test_opening_dialogue_survives_create_load_and_list(repository) -> None:
         enqueue=False,
     )
     assert after.opening_dialogue == "안녕하세요, 반가워요."
-    assert repository.load_run("run_open").snapshot.opening_dialogue == (
-        "안녕하세요, 반가워요."
-    )
+    assert repository.load_run("run_open").snapshot.opening_dialogue == ("안녕하세요, 반가워요.")
 
 
 def test_load_run_rehydrates_instead_of_handing_back_a_cached_snapshot(repository) -> None:
@@ -447,7 +229,7 @@ def test_load_run_rehydrates_instead_of_handing_back_a_cached_snapshot(repositor
     """
 
     snapshot = SCENARIOS["completed_pass"]()
-    repository.create_run(_new_run(snapshot.run_id), initial_snapshot=snapshot)
+    repository.create_run(new_contract_run(snapshot.run_id), initial_snapshot=snapshot)
 
     first = repository.load_run(snapshot.run_id).snapshot
     second = repository.load_run(snapshot.run_id).snapshot
@@ -466,7 +248,7 @@ def test_load_run_rejects_an_unknown_run(repository) -> None:
 def test_load_run_hides_runs_owned_by_another_user(repository) -> None:
     """소유자 불일치는 403이 아니라 존재 은닉(404)이다."""
 
-    _created(repository, "run_owner0001", user_id="user_alice")
+    created_run(repository, "run_owner0001", user_id="user_alice")
 
     assert repository.load_run("run_owner0001", user_id="user_alice").user_id == "user_alice"
     # user_id를 주지 않으면 소유자 검사를 하지 않는다(워커 경로).
@@ -476,15 +258,15 @@ def test_load_run_hides_runs_owned_by_another_user(repository) -> None:
 
 
 def test_list_runs_returns_this_owner_and_character_only(repository) -> None:
-    _created(repository, "run_list00001", user_id="user_alice", character_uid=CHARACTER_UID)
-    _created(
+    created_run(repository, "run_list00001", user_id="user_alice", character_uid=CHARACTER_UID)
+    created_run(
         repository,
         "run_list00002",
         user_id="user_alice",
         character_uid=OTHER_CHARACTER_UID,
         chapter_uid=OTHER_CHAPTER_UID,
     )
-    _created(repository, "run_list00003", user_id="user_bob", character_uid=CHARACTER_UID)
+    created_run(repository, "run_list00003", user_id="user_bob", character_uid=CHARACTER_UID)
 
     runs = repository.list_runs(user_id="user_alice", character_uid=CHARACTER_UID)
     assert [run.run_id for run in runs] == ["run_list00001"]
@@ -496,8 +278,8 @@ def test_list_runs_includes_finished_runs(repository) -> None:
     """carryover 자격 판단은 호출자 몫이므로 저장소는 상태로 거르지 않는다."""
 
     snapshot = SCENARIOS["completed_pass"]()
-    repository.create_run(_new_run(snapshot.run_id), initial_snapshot=snapshot)
-    _created(repository, "run_list00004")
+    repository.create_run(new_contract_run(snapshot.run_id), initial_snapshot=snapshot)
+    created_run(repository, "run_list00004")
 
     runs = repository.list_runs(user_id="user_alice", character_uid=CHARACTER_UID)
     assert {run.run_id for run in runs} == {snapshot.run_id, "run_list00004"}
@@ -508,12 +290,12 @@ def test_list_runs_includes_finished_runs(repository) -> None:
 
 
 def test_a_second_open_run_in_the_same_session_is_rejected(repository) -> None:
-    runtime, snapshot, version = _created(repository, "run_open00001")
+    runtime, snapshot, version = created_run(repository, "run_open00001")
 
-    _, second = _start("run_open00002", "FIRST_MEETING_CAFE")
+    _, second = start_run("run_open00002", "FIRST_MEETING_CAFE")
     with pytest.raises(OpenRunExists):
         repository.create_run(
-            _new_run(
+            new_contract_run(
                 "run_open00002",
             ),
             initial_snapshot=second,
@@ -529,17 +311,17 @@ def test_a_resolving_run_also_blocks_a_new_run_in_the_session(repository) -> Non
     스키마의 `uq_chapter_runs_open` 부분 유니크 인덱스 술어가
     `status IN ('ACTIVE','RESOLVING')`인 것과 같은 의미다. ACTIVE만 막으면 proposal을
     낸 run이 정산되기 전에 같은 계보로 새 run이 열린다.
-    (`_play_barrier_run`은 아래 잡 절에 있다 — RESOLVING run을 만드는 유일한 헬퍼다.)
+    (`play_barrier_run`은 아래 잡 절에 있다 — RESOLVING run을 만드는 유일한 헬퍼다.)
     """
 
     run_id = "run_open00003"
-    _play_barrier_run(repository, run_id)
+    play_barrier_run(repository, run_id)
     assert repository.load_run(run_id).snapshot.status is ChapterStatus.RESOLVING
 
-    _, second = _start("run_open00004", "FIRST_MEETING_CAFE")
+    _, second = start_run("run_open00004", "FIRST_MEETING_CAFE")
     with pytest.raises(OpenRunExists):
         repository.create_run(
-            _new_run(
+            new_contract_run(
                 "run_open00004",
             ),
             initial_snapshot=second,
@@ -556,13 +338,13 @@ def test_a_resolving_run_also_blocks_a_new_run_in_the_session(repository) -> Non
 def test_a_new_run_is_allowed_once_the_previous_one_completes(repository) -> None:
     completed = SCENARIOS["completed_pass"]()
     repository.create_run(
-        _new_run(completed.run_id),
+        new_contract_run(completed.run_id),
         initial_snapshot=completed,
     )
 
-    _, follow_up = _start("run_reuse00001", "FIRST_DATE_MUSICAL")
+    _, follow_up = start_run("run_reuse00001", "FIRST_DATE_MUSICAL")
     repository.create_run(
-        _new_run(
+        new_contract_run(
             "run_reuse00001",
             chapter_uid=SECOND_CHAPTER_UID,
             meeting_context=None,
@@ -577,11 +359,11 @@ def test_a_new_run_is_allowed_once_the_previous_one_completes(repository) -> Non
 
 
 def test_duplicate_run_ids_are_rejected(repository) -> None:
-    _created(repository, "run_dupe00001")
-    _, other = _start("run_dupe00001", "FIRST_MEETING_CAFE")
+    created_run(repository, "run_dupe00001")
+    _, other = start_run("run_dupe00001", "FIRST_MEETING_CAFE")
     with pytest.raises(ChapterRepositoryError):
         repository.create_run(
-            _new_run("run_dupe00001"),
+            new_contract_run("run_dupe00001"),
             initial_snapshot=other,
         )
 
@@ -593,7 +375,7 @@ def test_duplicate_run_ids_are_rejected(repository) -> None:
 
 def test_full_lifecycle_is_persisted_at_every_step(repository) -> None:
     run_id = "run_life00001"
-    runtime, snapshot, version = _play_ready_turns(repository, run_id)
+    runtime, snapshot, version = play_ready_turns(repository, run_id)
     # 4번의 commit_turn만 state_version을 올린다(assessment는 올리지 않는다).
     assert version == 4
     assert repository.load_run(run_id).state_version == 4
@@ -646,12 +428,12 @@ def test_settlement_only_completion_survives_a_repository_restart(repository) ->
     """
 
     run_id = "run_settleonly1"
-    runtime, snapshot, version = _play_ready_turns(repository, run_id)
+    runtime, snapshot, version = play_ready_turns(repository, run_id)
 
     # 턴 예산을 모두 소진해 RESOLVING으로 닫는다 — 정산 전용 finalize가 도착하는 상태.
     turn_limit = snapshot.contract.turn_limit
     for turn_no in range(len(snapshot.dialogue_turns) + 1, turn_limit + 1):
-        snapshot, version = _commit(
+        snapshot, version = commit_turn(
             repository,
             runtime,
             run_id,
@@ -666,7 +448,7 @@ def test_settlement_only_completion_survives_a_repository_restart(repository) ->
         snapshot = runtime.submit_assessment(
             before,
             turn_no=turn_no,
-            assessment=_assessment(RelationshipAxis.COMFORT, "EMPATHETIC_RESPONSE"),
+            assessment=turn_assessment(RelationshipAxis.COMFORT, "EMPATHETIC_RESPONSE"),
         )
         repository.record_assessment(run_id, turn_no=turn_no, before=before, after=snapshot)
     assert len(snapshot.dialogue_turns) == turn_limit
@@ -710,9 +492,9 @@ def test_a_completed_run_does_not_block_a_retry_for_the_same_owner(repository) -
     """열린 run 이 없으면 같은 소유자×캐릭터로 다시 열 수 있다 — 회차 개념은 없다."""
 
     completed = SCENARIOS["no_proposal_fail"]()
-    repository.create_run(_new_run(completed.run_id), initial_snapshot=completed)
+    repository.create_run(new_contract_run(completed.run_id), initial_snapshot=completed)
 
-    _created(repository, "run_retry0001", carryover_from_run_id=None)
+    created_run(repository, "run_retry0001", carryover_from_run_id=None)
 
     runs = repository.list_runs(user_id="user_alice", character_uid=CHARACTER_UID)
     assert {run.run_id for run in runs} == {completed.run_id, "run_retry0001"}
@@ -720,8 +502,8 @@ def test_a_completed_run_does_not_block_a_retry_for_the_same_owner(repository) -
 
 def test_commit_turn_with_a_stale_state_version_changes_nothing(repository) -> None:
     run_id = "run_cas000001"
-    runtime, snapshot, version = _created(repository, run_id)
-    snapshot, version = _commit(
+    runtime, snapshot, version = created_run(repository, run_id)
+    snapshot, version = commit_turn(
         repository,
         runtime,
         run_id,
@@ -731,9 +513,7 @@ def test_commit_turn_with_a_stale_state_version_changes_nothing(repository) -> N
         character_dialogue="안녕하세요, 반가워요.",
     )
 
-    stale = runtime.commit_dialogue(
-        snapshot, user_message="한 번 더요.", character_dialogue="네?"
-    )
+    stale = runtime.commit_dialogue(snapshot, user_message="한 번 더요.", character_dialogue="네?")
     with pytest.raises(ConcurrentRunUpdate):
         repository.commit_turn(
             run_id,
@@ -754,7 +534,7 @@ def test_commit_turn_with_a_stale_state_version_changes_nothing(repository) -> N
 @pytest.mark.parametrize("method", ["begin_final", "record_settlement", "record_completion"])
 def test_transitions_reject_a_stale_state_version(repository, method: str) -> None:
     run_id = "run_cas000002"
-    runtime, snapshot, version = _play_ready_turns(repository, run_id)
+    runtime, snapshot, version = play_ready_turns(repository, run_id)
     after = runtime.begin_final_proposal(
         snapshot,
         user_message="그럼 다음에 저랑 뮤지컬 같이 보러 가실래요?",
@@ -768,7 +548,7 @@ def test_transitions_reject_a_stale_state_version(repository, method: str) -> No
 
 
 def test_unknown_runs_are_rejected_by_transitions(repository) -> None:
-    runtime, snapshot = _start("run_ghost0001", "FIRST_MEETING_CAFE")
+    runtime, snapshot = start_run("run_ghost0001", "FIRST_MEETING_CAFE")
     after = runtime.commit_dialogue(
         snapshot, user_message="누구세요?", character_dialogue="여긴 없는 run이에요."
     )
@@ -789,21 +569,21 @@ def test_unknown_runs_are_rejected_by_transitions(repository) -> None:
 
 
 def _one_assessed_turn(repository, run_id: str = "run_assess001"):
-    runtime, snapshot, version = _created(repository, run_id)
-    snapshot, version = _commit(
+    runtime, snapshot, version = created_run(repository, run_id)
+    snapshot, version = commit_turn(
         repository,
         runtime,
         run_id,
         snapshot,
         version,
         user_message="저도 뮤지컬 좋아해요.",
-        character_dialogue=_MUSICAL_LINE,
+        character_dialogue=MUSICAL_LINE,
     )
     before = snapshot
     assessed = runtime.submit_assessment(
         before,
         turn_no=1,
-        assessment=_assessment(RelationshipAxis.FAMILIARITY, "SHARED_INTEREST"),
+        assessment=turn_assessment(RelationshipAxis.FAMILIARITY, "SHARED_INTEREST"),
     )
     repository.record_assessment(run_id, turn_no=1, before=before, after=assessed)
     return runtime, before, assessed, version
@@ -830,7 +610,7 @@ def test_record_assessment_rejects_a_different_payload_for_the_same_turn(reposit
     other = runtime.submit_assessment(
         before,
         turn_no=1,
-        assessment=_assessment(RelationshipAxis.TRUST, "RESPECTFUL_CURIOSITY"),
+        assessment=turn_assessment(RelationshipAxis.TRUST, "RESPECTFUL_CURIOSITY"),
     )
 
     with pytest.raises(ConflictingAssessment):
@@ -843,7 +623,7 @@ def test_record_assessment_uses_the_aggregate_cursor_for_cas(repository) -> None
 
     run_id = "run_assess003"
     runtime, stale_before, assessed, version = _one_assessed_turn(repository, run_id)
-    snapshot, version = _commit(
+    snapshot, version = commit_turn(
         repository,
         runtime,
         run_id,
@@ -861,12 +641,10 @@ def test_record_assessment_uses_the_aggregate_cursor_for_cas(repository) -> None
     stale_after = runtime.submit_assessment(
         stale_committed,
         turn_no=2,
-        assessment=_assessment(RelationshipAxis.TRUST, "RESPECTFUL_CURIOSITY"),
+        assessment=turn_assessment(RelationshipAxis.TRUST, "RESPECTFUL_CURIOSITY"),
     )
     with pytest.raises(ConcurrentRunUpdate):
-        repository.record_assessment(
-            run_id, turn_no=2, before=stale_committed, after=stale_after
-        )
+        repository.record_assessment(run_id, turn_no=2, before=stale_committed, after=stale_after)
     assert repository.load_run(run_id).snapshot == snapshot
 
 
@@ -879,17 +657,17 @@ def test_an_out_of_order_submission_invalidates_a_stale_snapshot(repository) -> 
     """
 
     run_id = "run_assess005"
-    runtime, snapshot, version = _created(repository, run_id)
-    snapshot, version = _commit(
+    runtime, snapshot, version = created_run(repository, run_id)
+    snapshot, version = commit_turn(
         repository,
         runtime,
         run_id,
         snapshot,
         version,
         user_message="저도 뮤지컬 좋아해요.",
-        character_dialogue=_MUSICAL_LINE,
+        character_dialogue=MUSICAL_LINE,
     )
-    snapshot, version = _commit(
+    snapshot, version = commit_turn(
         repository,
         runtime,
         run_id,
@@ -905,7 +683,9 @@ def test_an_out_of_order_submission_invalidates_a_stale_snapshot(repository) -> 
 
     # B가 먼저 쓴다 — 턴 1이 없으므로 제출만 저장되고 커서는 그대로다.
     after_b = runtime.submit_assessment(
-        stale_b, turn_no=2, assessment=_assessment(RelationshipAxis.TRUST, "RESPECTFUL_CURIOSITY")
+        stale_b,
+        turn_no=2,
+        assessment=turn_assessment(RelationshipAxis.TRUST, "RESPECTFUL_CURIOSITY"),
     )
     repository.record_assessment(run_id, turn_no=2, before=stale_b, after=after_b)
     assert repository.load_run(run_id).snapshot.assessed_through_turn == 0
@@ -914,7 +694,7 @@ def test_an_out_of_order_submission_invalidates_a_stale_snapshot(repository) -> 
     after_a = runtime.submit_assessment(
         stale_a,
         turn_no=1,
-        assessment=_assessment(RelationshipAxis.FAMILIARITY, "SHARED_INTEREST"),
+        assessment=turn_assessment(RelationshipAxis.FAMILIARITY, "SHARED_INTEREST"),
     )
     with pytest.raises(ConcurrentRunUpdate):
         repository.record_assessment(run_id, turn_no=1, before=stale_a, after=after_a)
@@ -926,7 +706,7 @@ def test_an_out_of_order_submission_invalidates_a_stale_snapshot(repository) -> 
     retried = runtime.submit_assessment(
         fresh,
         turn_no=1,
-        assessment=_assessment(RelationshipAxis.FAMILIARITY, "SHARED_INTEREST"),
+        assessment=turn_assessment(RelationshipAxis.FAMILIARITY, "SHARED_INTEREST"),
     )
     repository.record_assessment(run_id, turn_no=1, before=fresh, after=retried)
 
@@ -966,15 +746,15 @@ def test_record_assessment_does_not_move_the_run_out_of_resolving(repository) ->
     """
 
     run_id = "run_part00001"
-    runtime, committed, version = _created(repository, run_id)
-    committed, version = _commit(
+    runtime, committed, version = created_run(repository, run_id)
+    committed, version = commit_turn(
         repository,
         runtime,
         run_id,
         committed,
         version,
         user_message="저도 뮤지컬 좋아해요.",
-        character_dialogue=_MUSICAL_LINE,
+        character_dialogue=MUSICAL_LINE,
         client_message_id="cm-1",
     )
     resolving = runtime.begin_final_proposal(
@@ -990,7 +770,7 @@ def test_record_assessment_does_not_move_the_run_out_of_resolving(repository) ->
     assessed = runtime.submit_assessment(
         committed,
         turn_no=1,
-        assessment=_assessment(RelationshipAxis.FAMILIARITY, "SHARED_INTEREST"),
+        assessment=turn_assessment(RelationshipAxis.FAMILIARITY, "SHARED_INTEREST"),
     )
     repository.record_assessment(run_id, turn_no=1, before=committed, after=assessed)
 
@@ -1011,22 +791,22 @@ def test_a_transition_does_not_clobber_a_projected_assessment(repository) -> Non
     """
 
     run_id = "run_part00002"
-    runtime, committed, version = _created(repository, run_id)
-    committed, version = _commit(
+    runtime, committed, version = created_run(repository, run_id)
+    committed, version = commit_turn(
         repository,
         runtime,
         run_id,
         committed,
         version,
         user_message="저도 뮤지컬 좋아해요.",
-        character_dialogue=_MUSICAL_LINE,
+        character_dialogue=MUSICAL_LINE,
         client_message_id="cm-1",
     )
 
     assessed = runtime.submit_assessment(
         committed,
         turn_no=1,
-        assessment=_assessment(RelationshipAxis.FAMILIARITY, "SHARED_INTEREST"),
+        assessment=turn_assessment(RelationshipAxis.FAMILIARITY, "SHARED_INTEREST"),
     )
     repository.record_assessment(run_id, turn_no=1, before=committed, after=assessed)
 
@@ -1060,8 +840,8 @@ def test_a_transition_does_not_clobber_a_projected_assessment(repository) -> Non
 
 def test_find_client_message_turn_round_trips(repository) -> None:
     run_id = "run_cmid00001"
-    runtime, snapshot, version = _created(repository, run_id)
-    snapshot, version = _commit(
+    runtime, snapshot, version = created_run(repository, run_id)
+    snapshot, version = commit_turn(
         repository,
         runtime,
         run_id,
@@ -1071,7 +851,7 @@ def test_find_client_message_turn_round_trips(repository) -> None:
         character_dialogue="반가워요.",
         client_message_id="cm-1",
     )
-    snapshot, version = _commit(
+    snapshot, version = commit_turn(
         repository,
         runtime,
         run_id,
@@ -1085,7 +865,7 @@ def test_find_client_message_turn_round_trips(repository) -> None:
     assert repository.find_client_message_turn(run_id, "cm-1") == 1
     assert repository.find_client_message_turn(run_id, "cm-unknown") is None
     # 같은 clientMessageId라도 run이 다르면 별개다.
-    _created(repository, "run_cmid00002", user_id="user_bob")
+    created_run(repository, "run_cmid00002", user_id="user_bob")
     assert repository.find_client_message_turn("run_cmid00002", "cm-1") is None
 
 
@@ -1098,7 +878,7 @@ def test_record_completion_stores_the_final_turns_client_message_id(repository) 
     """
 
     run_id = "run_cmidfin01"
-    runtime, snapshot, version = _play_ready_turns(repository, run_id)
+    runtime, snapshot, version = play_ready_turns(repository, run_id)
     before = snapshot
     snapshot = runtime.begin_final_proposal(
         before,
@@ -1144,7 +924,7 @@ def test_a_retried_completion_stores_the_final_client_message_id_once(repository
     """
 
     run_id = "run_cmidfin02"
-    runtime, snapshot, version = _play_ready_turns(repository, run_id)
+    runtime, snapshot, version = play_ready_turns(repository, run_id)
     before = snapshot
     snapshot = runtime.begin_final_proposal(
         before,
@@ -1183,8 +963,8 @@ def test_a_retried_completion_stores_the_final_client_message_id_once(repository
 
 def test_reusing_a_client_message_id_for_another_turn_is_rejected(repository) -> None:
     run_id = "run_cmid00003"
-    runtime, snapshot, version = _created(repository, run_id)
-    snapshot, version = _commit(
+    runtime, snapshot, version = created_run(repository, run_id)
+    snapshot, version = commit_turn(
         repository,
         runtime,
         run_id,
@@ -1217,24 +997,9 @@ def test_reusing_a_client_message_id_for_another_turn_is_rejected(repository) ->
 # ---------------------------------------------------------------------------
 
 
-def _enqueue_turns(repository, run_id: str, count: int, **kwargs) -> None:
-    runtime, snapshot, version = _created(repository, run_id, **kwargs)
-    for turn_no in range(1, count + 1):
-        snapshot, version = _commit(
-            repository,
-            runtime,
-            run_id,
-            snapshot,
-            version,
-            user_message=f"사용자 발화 {turn_no}",
-            character_dialogue=f"캐릭터 대사 {turn_no}",
-            client_message_id=f"{run_id}-cm-{turn_no}",
-        )
-
-
 def test_jobs_are_claimed_in_fifo_order(repository) -> None:
     run_id = "run_jobs00001"
-    _enqueue_turns(repository, run_id, 3)
+    enqueue_turns(repository, run_id, 3)
 
     first = repository.claim_assessment_jobs(batch=2, lease_seconds=30.0)
     assert [(job.run_id, job.turn_no) for job in first] == [(run_id, 1), (run_id, 2)]
@@ -1255,8 +1020,8 @@ def test_legacy_unfenced_assessment_completion_is_unavailable(repository) -> Non
 
 def test_no_job_is_enqueued_when_the_caller_opts_out(repository) -> None:
     run_id = "run_jobs00002"
-    runtime, snapshot, version = _created(repository, run_id)
-    _commit(
+    runtime, snapshot, version = created_run(repository, run_id)
+    commit_turn(
         repository,
         runtime,
         run_id,
@@ -1273,10 +1038,8 @@ def test_no_job_is_enqueued_when_the_caller_opts_out(repository) -> None:
 def test_resolving_runs_are_claimed_before_older_active_jobs(repository) -> None:
     """final barrier가 기다리는 run의 잡이 FIFO를 앞지른다."""
 
-    _enqueue_turns(repository, "run_jobs00003", 2)
-    runtime, snapshot, version = _play_barrier_run(
-        repository, "run_jobs00004", user_id="user_bob"
-    )
+    enqueue_turns(repository, "run_jobs00003", 2)
+    runtime, snapshot, version = play_barrier_run(repository, "run_jobs00004", user_id="user_bob")
 
     claimed = repository.claim_assessment_jobs(batch=1, lease_seconds=30.0)
     assert [(job.run_id, job.turn_no) for job in claimed] == [("run_jobs00004", 1)]
@@ -1288,36 +1051,9 @@ def test_resolving_runs_are_claimed_before_older_active_jobs(repository) -> None
     ]
 
 
-def _play_barrier_run(repository, run_id: str, **kwargs):
-    """턴 1 미평가 상태로 proposal까지 간 RESOLVING run."""
-
-    runtime, snapshot, version = _created(repository, run_id, **kwargs)
-    snapshot, version = _commit(
-        repository,
-        runtime,
-        run_id,
-        snapshot,
-        version,
-        user_message="저도 뮤지컬 좋아해요.",
-        character_dialogue=_MUSICAL_LINE,
-        client_message_id=f"{run_id}-cm-1",
-    )
-    before = snapshot
-    snapshot = runtime.begin_final_proposal(
-        before,
-        user_message="그럼 다음에 저랑 뮤지컬 같이 보러 가실래요?",
-        evidence="뮤지컬 같이 보러 가실래요",
-    )
-    version = repository.begin_final(
-        run_id, expected_state_version=version, before=before, after=snapshot
-    )
-    assert repository.load_run(run_id).snapshot.status is ChapterStatus.RESOLVING
-    return runtime, snapshot, version
-
-
 def test_failed_jobs_back_off_and_are_reclaimed(repository) -> None:
     run_id = "run_jobs00005"
-    _enqueue_turns(repository, run_id, 2)
+    enqueue_turns(repository, run_id, 2)
 
     first, second = repository.claim_assessment_jobs(batch=2, lease_seconds=30.0)
     # backoff가 끝나기 전에는 보이지 않는다.
@@ -1345,7 +1081,7 @@ def test_failed_jobs_back_off_and_are_reclaimed(repository) -> None:
 
 def test_a_job_failed_without_a_delay_is_terminal(repository) -> None:
     run_id = "run_jobs00006"
-    _enqueue_turns(repository, run_id, 1)
+    enqueue_turns(repository, run_id, 1)
 
     (job,) = repository.claim_assessment_jobs(batch=1, lease_seconds=30.0)
     repository.fail_assessment_job(
@@ -1363,7 +1099,7 @@ def test_a_job_failed_without_a_delay_is_terminal(repository) -> None:
 
 def test_expired_leases_are_recovered_to_pending(repository) -> None:
     run_id = "run_jobs00007"
-    _enqueue_turns(repository, run_id, 2)
+    enqueue_turns(repository, run_id, 2)
 
     claimed = repository.claim_assessment_jobs(batch=1, lease_seconds=0.0)
     assert len(claimed) == 1
@@ -1383,15 +1119,15 @@ def test_expired_leases_are_recovered_to_pending(repository) -> None:
 
 
 def _expired_and_current_claim(repository, run_id: str):
-    runtime, before, _ = _created(repository, run_id)
-    before, _ = _commit(
+    runtime, before, _ = created_run(repository, run_id)
+    before, _ = commit_turn(
         repository,
         runtime,
         run_id,
         before,
         0,
         user_message="저도 뮤지컬 좋아해요.",
-        character_dialogue=_MUSICAL_LINE,
+        character_dialogue=MUSICAL_LINE,
     )
     (stale,) = repository.claim_assessment_jobs(batch=1, lease_seconds=0.0)
     assert repository.recover_expired_leases() == 1
@@ -1399,7 +1135,7 @@ def _expired_and_current_claim(repository, run_id: str):
     after = runtime.submit_assessment(
         before,
         turn_no=1,
-        assessment=_assessment(RelationshipAxis.FAMILIARITY, "SHARED_INTEREST"),
+        assessment=turn_assessment(RelationshipAxis.FAMILIARITY, "SHARED_INTEREST"),
     )
     return before, after, stale, current
 
@@ -1438,20 +1174,20 @@ def test_stale_assessment_recording_changes_nothing_and_current_claim_completes(
 
 def test_stale_same_payload_recording_is_rejected_before_idempotency(repository) -> None:
     run_id = "run_jobs_same_payload"
-    runtime, before, version = _created(repository, run_id)
-    before, _ = _commit(
+    runtime, before, version = created_run(repository, run_id)
+    before, _ = commit_turn(
         repository,
         runtime,
         run_id,
         before,
         version,
         user_message="저도 뮤지컬 좋아해요.",
-        character_dialogue=_MUSICAL_LINE,
+        character_dialogue=MUSICAL_LINE,
     )
     after = runtime.submit_assessment(
         before,
         turn_no=1,
-        assessment=_assessment(RelationshipAxis.FAMILIARITY, "SHARED_INTEREST"),
+        assessment=turn_assessment(RelationshipAxis.FAMILIARITY, "SHARED_INTEREST"),
     )
     repository.record_assessment(run_id, turn_no=1, before=before, after=after)
 
@@ -1513,7 +1249,7 @@ def test_pending_assessment_stats_counts_only_waiting_jobs(repository) -> None:
     assert repository.pending_assessment_stats() == (0, 0, None)
 
     run_id = "run_jobs00008"
-    _enqueue_turns(repository, run_id, 3)
+    enqueue_turns(repository, run_id, 3)
     count, failed, oldest = repository.pending_assessment_stats()
     assert (count, failed) == (3, 0)
     assert oldest is not None and oldest >= 0.0
@@ -1542,7 +1278,7 @@ def test_pending_assessment_stats_counts_only_waiting_jobs(repository) -> None:
 
 def test_pending_stats_age_is_monotonic(repository) -> None:
     run_id = "run_jobs00009"
-    _enqueue_turns(repository, run_id, 1)
+    enqueue_turns(repository, run_id, 1)
     first = repository.pending_assessment_stats()[2]
     second = repository.pending_assessment_stats()[2]
     assert first is not None and second is not None
@@ -1560,16 +1296,17 @@ def test_in_memory_content_bundle_round_trips_without_revision_maps() -> None:
     )
 
     repository = InMemoryChapterRunRepository()
-    _, snapshot = _start("run_pinned", "FIRST_MEETING_CAFE")
-    new_run = _new_run("run_pinned")
+    _, snapshot = start_run("run_pinned", "FIRST_MEETING_CAFE")
+    new_run = new_contract_run("run_pinned")
     repository.create_run(new_run, initial_snapshot=snapshot)
 
     persisted = repository.load_run("run_pinned", user_id="user_alice")
 
     assert persisted.content == new_run.content
-    assert repository.list_runs(
-        user_id="user_alice", character_uid=CHARACTER_UID
-    )[0].content == new_run.content
+    assert (
+        repository.list_runs(user_id="user_alice", character_uid=CHARACTER_UID)[0].content
+        == new_run.content
+    )
 
 
 def test_in_memory_load_uses_captured_bundle_without_a_content_source() -> None:
@@ -1578,8 +1315,8 @@ def test_in_memory_load_uses_captured_bundle_without_a_content_source() -> None:
     )
 
     repository = InMemoryChapterRunRepository()
-    _, snapshot = _start("run_unpinned", "FIRST_MEETING_CAFE")
-    new_run = _new_run("run_unpinned")
+    _, snapshot = start_run("run_unpinned", "FIRST_MEETING_CAFE")
+    new_run = new_contract_run("run_unpinned")
     repository.create_run(new_run, initial_snapshot=snapshot)
 
     assert repository.load_run("run_unpinned").content == new_run.content
@@ -1604,9 +1341,7 @@ class _PinnedAssetSource:
 
     def raw(self, kind: str, revision: str):
         if kind == "chapter_asset" and revision == self.FIXTURE_REVISION:
-            payload, digest = self._inner.raw(
-                "chapter_asset", "first-date-musical-context-v1"
-            )
+            payload, digest = self._inner.raw("chapter_asset", "first-date-musical-context-v1")
             return (
                 {
                     **payload,
@@ -1649,8 +1384,8 @@ def content_repository(request, tmp_path):
 )
 def test_rehydration_uses_assets_from_the_captured_bundle(content_repository) -> None:
     repository, _source = content_repository
-    _, snapshot = _start("run_asset_pin", "FIRST_DATE_MUSICAL")
-    new_run = _new_run("run_asset_pin", chapter_uid=SECOND_CHAPTER_UID)
+    _, snapshot = start_run("run_asset_pin", "FIRST_DATE_MUSICAL")
+    new_run = new_contract_run("run_asset_pin", chapter_uid=SECOND_CHAPTER_UID)
     repository.create_run(new_run, initial_snapshot=snapshot)
 
     persisted = repository.load_run("run_asset_pin", user_id="user_alice")
@@ -1666,8 +1401,8 @@ def test_rehydration_uses_assets_from_the_captured_bundle(content_repository) ->
 )
 def test_rehydration_does_not_fall_back_to_a_content_pointer(content_repository) -> None:
     repository, _ = content_repository
-    _, snapshot = _start("run_asset_unpinned", "FIRST_DATE_MUSICAL")
-    new_run = _new_run("run_asset_unpinned", chapter_uid=SECOND_CHAPTER_UID)
+    _, snapshot = start_run("run_asset_unpinned", "FIRST_DATE_MUSICAL")
+    new_run = new_contract_run("run_asset_unpinned", chapter_uid=SECOND_CHAPTER_UID)
     repository.create_run(new_run, initial_snapshot=snapshot)
 
     persisted = repository.load_run("run_asset_unpinned", user_id="user_alice")

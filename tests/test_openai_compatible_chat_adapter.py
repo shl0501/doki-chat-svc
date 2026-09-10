@@ -15,59 +15,27 @@ from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRol
 from relationship_quest_chat.domain.turn_proposal_validation import (
     CORE_TURN_PROPOSAL_JSON_SCHEMA,
 )
-from relationship_quest_chat.ports.author import StructuredAuthorRequest, TextAuthorRequest
+from relationship_quest_chat.ports.author import StructuredAuthorRequest
+from tests.support.llm_fakes import (
+    ChatCompletionsFakeClient,
+    chat_chunk,
+    openai_chat_config,
+    openai_text_request,
+)
 from tests.support.paths import REPO_ROOT
 
 PROJECT_ROOT = REPO_ROOT
-
-
-class FakeCompletions:
-    def __init__(self, response: object) -> None:
-        self._response = response
-        self.calls: list[dict[str, object]] = []
-
-    def create(self, **kwargs):
-        self.calls.append(kwargs)
-        return self._response
-
-
-class FakeClient:
-    def __init__(self, response: object) -> None:
-        self.chat = SimpleNamespace(completions=FakeCompletions(response))
-
-
-def _chunk(
-    content: str | None = None,
-    *,
-    finish_reason: str | None = None,
-    usage: object | None = None,
-    refusal: str | None = None,
-) -> object:
-    choices = []
-    if content is not None or finish_reason is not None or refusal is not None:
-        choices = [
-            SimpleNamespace(
-                finish_reason=finish_reason,
-                delta=SimpleNamespace(content=content, refusal=refusal),
-            )
-        ]
-    return SimpleNamespace(
-        id="openai-response-1",
-        model="gpt-5.6-luna-2026-08-01",
-        choices=choices,
-        usage=usage,
-    )
 
 
 def _stream(payload: dict[str, object], *, finish_reason: str = "stop") -> list[object]:
     content = json.dumps(payload)
     split = len(content) // 2
     return [
-        _chunk(""),
-        _chunk(content[:split]),
-        _chunk(content[split:]),
-        _chunk(None, finish_reason=finish_reason),
-        _chunk(
+        chat_chunk(""),
+        chat_chunk(content[:split]),
+        chat_chunk(content[split:]),
+        chat_chunk(None, finish_reason=finish_reason),
+        chat_chunk(
             usage=SimpleNamespace(
                 model_dump=lambda: {
                     "prompt_tokens": 20,
@@ -77,12 +45,6 @@ def _stream(payload: dict[str, object], *, finish_reason: str = "stop") -> list[
             )
         ),
     ]
-
-
-def _openai_config():
-    return LocalModelConfigRegistry(PROJECT_ROOT / "data" / "models").resolve(
-        "assessor-openai-gpt-5-6-luna-low-v1"
-    )
 
 
 def _xai_config():
@@ -96,13 +58,6 @@ def _request(model_config_version: str) -> StructuredAuthorRequest:
         messages=(ChatMessage(ChatRole.USER, "이 턴을 평가해."),),
         response_schema_version="core-turn-proposal-v1",
         response_schema=CORE_TURN_PROPOSAL_JSON_SCHEMA,
-        model_config_version=model_config_version,
-    )
-
-
-def _text_request(model_config_version: str) -> TextAuthorRequest:
-    return TextAuthorRequest(
-        messages=(ChatMessage(ChatRole.USER, "캐릭터의 다음 대사를 써줘."),),
         model_config_version=model_config_version,
     )
 
@@ -121,8 +76,8 @@ def _payload() -> dict[str, object]:
 
 
 def test_openai_adapter_preserves_wire_and_omits_temperature() -> None:
-    config = _openai_config()
-    fake = FakeClient(_stream(_payload()))
+    config = openai_chat_config()
+    fake = ChatCompletionsFakeClient(_stream(_payload()))
     ticks = iter((1_000_000, 4_000_000, 11_000_000))
     client = OpenAICompatibleChatAuthorClient(
         config=config, client=fake, monotonic_ns=lambda: next(ticks)
@@ -159,7 +114,7 @@ def test_openai_adapter_preserves_wire_and_omits_temperature() -> None:
 
 def test_xai_adapter_omits_reasoning_effort_when_none() -> None:
     config = _xai_config()
-    fake = FakeClient(_stream(_payload()))
+    fake = ChatCompletionsFakeClient(_stream(_payload()))
     client = OpenAICompatibleChatAuthorClient(config=config, client=fake)
 
     completion = client.complete_structured(_request(config.config_version))
@@ -173,8 +128,8 @@ def test_xai_adapter_omits_reasoning_effort_when_none() -> None:
 
 
 def test_adapter_sends_temperature_when_configured() -> None:
-    config = replace(_openai_config(), temperature=0.7)
-    fake = FakeClient(_stream(_payload()))
+    config = replace(openai_chat_config(), temperature=0.7)
+    fake = ChatCompletionsFakeClient(_stream(_payload()))
     client = OpenAICompatibleChatAuthorClient(config=config, client=fake)
 
     client.complete_structured(_request(config.config_version))
@@ -184,8 +139,8 @@ def test_adapter_sends_temperature_when_configured() -> None:
 
 
 def test_openai_adapter_rejects_model_config_version_mismatch() -> None:
-    config = _openai_config()
-    fake = FakeClient(_stream(_payload()))
+    config = openai_chat_config()
+    fake = ChatCompletionsFakeClient(_stream(_payload()))
     client = OpenAICompatibleChatAuthorClient(config=config, client=fake)
 
     with pytest.raises(ValueError, match="model config versions differ"):
@@ -194,8 +149,10 @@ def test_openai_adapter_rejects_model_config_version_mismatch() -> None:
 
 def test_openai_adapter_rejects_truncated_structured_output() -> None:
     client = OpenAICompatibleChatAuthorClient(
-        config=_openai_config(),
-        client=FakeClient([_chunk("{"), _chunk(None, finish_reason="length")]),
+        config=openai_chat_config(),
+        client=ChatCompletionsFakeClient(
+            [chat_chunk("{"), chat_chunk(None, finish_reason="length")]
+        ),
     )
 
     with pytest.raises(OpenAICompatibleChatPermanentAuthorError, match="did not complete normally"):
@@ -204,8 +161,8 @@ def test_openai_adapter_rejects_truncated_structured_output() -> None:
 
 def test_openai_adapter_rejects_stream_without_content_token() -> None:
     client = OpenAICompatibleChatAuthorClient(
-        config=_openai_config(),
-        client=FakeClient([_chunk(""), _chunk(None, finish_reason="stop")]),
+        config=openai_chat_config(),
+        client=ChatCompletionsFakeClient([chat_chunk(""), chat_chunk(None, finish_reason="stop")]),
     )
 
     with pytest.raises(OpenAICompatibleChatPermanentAuthorError, match="without structured output"):
@@ -213,12 +170,12 @@ def test_openai_adapter_rejects_stream_without_content_token() -> None:
 
 
 def test_complete_text_stream_omits_response_format_and_forwards_deltas() -> None:
-    config = _openai_config()
-    fake = FakeClient(
+    config = openai_chat_config()
+    fake = ChatCompletionsFakeClient(
         [
-            _chunk("안녕"),
-            _chunk("하세요."),
-            _chunk(None, finish_reason="stop"),
+            chat_chunk("안녕"),
+            chat_chunk("하세요."),
+            chat_chunk(None, finish_reason="stop"),
         ]
     )
     client = OpenAICompatibleChatAuthorClient(
@@ -229,7 +186,7 @@ def test_complete_text_stream_omits_response_format_and_forwards_deltas() -> Non
     deltas: list[str] = []
 
     completion = client.complete_text_stream(
-        _text_request(config.config_version), on_text_delta=deltas.append
+        openai_text_request(config.config_version), on_text_delta=deltas.append
     )
 
     assert deltas == ["안녕", "하세요."]
@@ -242,11 +199,11 @@ def test_complete_text_stream_omits_response_format_and_forwards_deltas() -> Non
 
 
 def test_complete_text_stream_rejects_empty_output() -> None:
-    config = _openai_config()
+    config = openai_chat_config()
     client = OpenAICompatibleChatAuthorClient(
         config=config,
-        client=FakeClient([_chunk(""), _chunk(None, finish_reason="stop")]),
+        client=ChatCompletionsFakeClient([chat_chunk(""), chat_chunk(None, finish_reason="stop")]),
     )
 
     with pytest.raises(OpenAICompatibleChatPermanentAuthorError):
-        client.complete_text_stream(_text_request(config.config_version))
+        client.complete_text_stream(openai_text_request(config.config_version))

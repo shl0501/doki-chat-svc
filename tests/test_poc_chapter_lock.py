@@ -19,9 +19,13 @@ from tests.support.content import (
     ACTIVE_CH3_UID,
     ACTIVE_CHARACTER_UID,
 )
+from tests.support.scripted_pipeline import (
+    ScriptedPipeline,
+    ScriptedPipelineFactory,
+    pass_ch1_run,
+    store_for_ch1_pass,
+)
 from tests.support.uid_run_store import UidRunStore as RunStore
-from tests.test_poc_carryover_lineage import _pass_ch1_run, _store_for_ch1_pass
-from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
 
 
 def test_create_rejects_later_chapter_when_predecessors_are_not_cleared() -> None:
@@ -53,8 +57,8 @@ def test_create_without_carryover_reassembles_and_stores_the_ancestor() -> None:
     저장이 빠지면 기억이 이 프로세스 안에만 있고 워커·재기동은 계보를 못 걷는다.
     """
 
-    store = _store_for_ch1_pass()
-    ch1 = _pass_ch1_run(store)
+    store = store_for_ch1_pass()
+    ch1 = pass_ch1_run(store)
 
     ch2 = store.create(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH2_UID)
 

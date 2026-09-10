@@ -6,22 +6,16 @@ from dataclasses import replace
 
 import pytest
 
-from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.application.chapter_runtime import (
-    ChapterRuntime,
     ChapterRuntimeViolation,
 )
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
-from relationship_quest_chat.domain.content.resolvers import (
-    quest_for_character_uid,
-    resolve_quest_chapter,
-)
-from tests.support.content import DATA
 from tests.support.free_chat_ids import (
     PARK_SERA_CH3_UID,
     PARK_SERA_CHARACTER_UID,
     PARK_SERA_VIDEO_CALL_UID,
 )
+from tests.support.free_chat_storage import start_free_chat_runtime
 
 
 class _AnyClient:
@@ -34,22 +28,8 @@ class _AnyClient:
         raise AssertionError("provider must not be called during pipeline assembly")
 
 
-def _start(chapter_uid):
-    source = FileContentSource(DATA)
-    quest = quest_for_character_uid(source, PARK_SERA_CHARACTER_UID)
-    content = resolve_quest_chapter(source, quest, chapter_uid)
-    runtime = ChapterRuntime()
-    snapshot = runtime.start(
-        "run_x",
-        contract=content.contract,
-        initial_state=content.definition.initial_state,
-        assets=content.assets,
-    )
-    return runtime, snapshot
-
-
 def test_free_chat_never_resolves_on_turn_count() -> None:
-    runtime, snap = _start(PARK_SERA_VIDEO_CALL_UID)
+    runtime, snap = start_free_chat_runtime(PARK_SERA_VIDEO_CALL_UID)
     for turn in range(1, 26):
         snap = runtime.commit_dialogue(
             snap, user_message=f"u{turn}", character_dialogue=f"c{turn}"
@@ -60,7 +40,7 @@ def test_free_chat_never_resolves_on_turn_count() -> None:
 
 
 def test_gated_chapter_still_resolves_at_its_budget() -> None:
-    runtime, snap = _start(PARK_SERA_CH3_UID)
+    runtime, snap = start_free_chat_runtime(PARK_SERA_CH3_UID)
     for turn in range(1, 11):
         snap = runtime.commit_dialogue(
             snap, user_message=f"u{turn}", character_dialogue=f"c{turn}"
@@ -69,7 +49,7 @@ def test_gated_chapter_still_resolves_at_its_budget() -> None:
 
 
 def test_end_without_settlement_closes_an_active_free_chat() -> None:
-    runtime, snap = _start(PARK_SERA_VIDEO_CALL_UID)
+    runtime, snap = start_free_chat_runtime(PARK_SERA_VIDEO_CALL_UID)
     snap = runtime.commit_dialogue(snap, user_message="u", character_dialogue="c")
     ended = runtime.end_without_settlement(snap)
     assert ended.status is ChapterStatus.COMPLETED
@@ -78,13 +58,13 @@ def test_end_without_settlement_closes_an_active_free_chat() -> None:
 
 
 def test_end_without_settlement_refuses_gated_chapters() -> None:
-    runtime, snap = _start(PARK_SERA_CH3_UID)
+    runtime, snap = start_free_chat_runtime(PARK_SERA_CH3_UID)
     with pytest.raises(ChapterRuntimeViolation, match="requires a settlement"):
         runtime.end_without_settlement(snap)
 
 
 def test_abandon_without_settlement_discards_an_exhausted_chapter_cutoff() -> None:
-    runtime, snap = _start(PARK_SERA_CH3_UID)
+    runtime, snap = start_free_chat_runtime(PARK_SERA_CH3_UID)
     for turn in range(1, 11):
         snap = runtime.commit_dialogue(
             snap, user_message=f"u{turn}", character_dialogue=f"c{turn}"
@@ -100,14 +80,14 @@ def test_abandon_without_settlement_discards_an_exhausted_chapter_cutoff() -> No
 
 
 def test_abandon_without_settlement_refuses_free_chat() -> None:
-    runtime, snap = _start(PARK_SERA_VIDEO_CALL_UID)
+    runtime, snap = start_free_chat_runtime(PARK_SERA_VIDEO_CALL_UID)
 
     with pytest.raises(ChapterRuntimeViolation, match="free chat uses /end"):
         runtime.abandon_without_settlement(snap)
 
 
 def test_abandon_without_settlement_refuses_a_started_terminal_proposal() -> None:
-    runtime, snap = _start(PARK_SERA_CH3_UID)
+    runtime, snap = start_free_chat_runtime(PARK_SERA_CH3_UID)
     resolving = runtime.begin_final_proposal(
         snap,
         user_message="우리 사귈래?",
@@ -124,10 +104,10 @@ def test_pipeline_factory_builds_a_free_chat_pipeline_without_assessor(monkeypat
     from relationship_quest_chat.adapters.llm import role_clients as role_clients_mod
     from relationship_quest_chat.adapters.llm.role_clients import EnvRoleClientFactory
     from relationship_quest_chat.application.pipeline import PipelineFactory
-    from tests.test_role_client_factory import _matching_generation, free_chat_content
+    from tests.support.role_clients import free_chat_content, matching_generation
 
     content = free_chat_content()
-    generation = _matching_generation(content)
+    generation = matching_generation(content)
     content = replace(content, generation=generation)
     monkeypatch.setattr(role_clients_mod, "load_dotenv", lambda *args, **kwargs: None)
     for config in generation.model_configs.values():
@@ -154,7 +134,7 @@ def test_free_chat_turn_routes_nothing_and_enqueues_no_assessment() -> None:
         completed_park_sera_playthrough,
         free_chat_store,
     )
-    from tests.test_poc_live_generation import ScriptedPipeline, StubDialogue
+    from tests.support.scripted_pipeline import ScriptedPipeline, StubDialogue
 
     user_id = "oauth-user"
     store = free_chat_store()

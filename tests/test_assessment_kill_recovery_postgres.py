@@ -17,10 +17,7 @@ from relationship_quest_chat.adapters.storage.postgres.repository import (
 )
 from relationship_quest_chat.assessment_worker.loop import AssessmentWorker, WorkerConfig
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
-from tests.test_split_run_repository_contract import (
-    _enqueue_turns,
-    postgres_contract_repository,
-)
+from tests.support.run_scenarios import enqueue_turns, postgres_contract_repository
 
 pytestmark = pytest.mark.pg
 
@@ -149,7 +146,7 @@ def test_sigkill_recovers_after_real_lease_expiry_with_one_raw_and_projection(
 ):
     repository = postgres_contract_repository(pg_clean)
     run_id = "run_assessment_sigkill_real_expiry"
-    _enqueue_turns(repository, run_id, 1, meeting_context="ARRANGED_INTRODUCTION")
+    enqueue_turns(repository, run_id, 1, meeting_context="ARRANGED_INTRODUCTION")
     context = get_context("spawn")
     calls = context.Value("i", 0)
     blocked = context.Event()

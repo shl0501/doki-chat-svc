@@ -17,14 +17,14 @@ from relationship_quest_chat.adapters.storage.postgres.repository import (
 from relationship_quest_chat.content_cli.publish import publish
 from relationship_quest_chat.ports.chapter_run_repository import ChapterRepositoryError
 from tests.support.content_artifacts import materialize_repository_contract_content
-from tests.test_aggregate_content_repository import DATA
-from tests.test_split_run_repository_contract import (
+from tests.support.paths import DATA_DIR
+from tests.support.run_scenarios import (
     CHAPTER_UID,
     CHARACTER_UID,
     OTHER_CHAPTER_UID,
     OTHER_CHARACTER_UID,
-    _new_run,
-    _start,
+    new_contract_run,
+    start_run,
 )
 
 pytestmark = pytest.mark.pg
@@ -52,7 +52,7 @@ def _run_with_content(content_repository, release_id: str, *, run_id: str = "run
         chapter_uid=CHAPTER_UID,
         release_id=release_id,
     )
-    return replace(_new_run(run_id), content=content)
+    return replace(new_contract_run(run_id), content=content)
 
 
 def _runtime_counts(engine) -> tuple[int, int, int]:
@@ -70,7 +70,7 @@ def _runtime_counts(engine) -> tuple[int, int, int]:
 def test_create_run_writes_one_exact_aggregate_snapshot(published_contract, pg_clean) -> None:
     repository, content_repository, release_id = published_contract
     new_run = _run_with_content(content_repository, release_id)
-    _, snapshot = _start(new_run.run_id, "FIRST_MEETING_CAFE")
+    _, snapshot = start_run(new_run.run_id, "FIRST_MEETING_CAFE")
 
     repository.create_run(new_run, initial_snapshot=snapshot)
 
@@ -106,7 +106,7 @@ def test_create_run_revalidates_exact_release_membership_and_rolls_back(
     )
     if mismatch == "release":
         other_release = publish(
-            data_dir=DATA,
+            data_dir=DATA_DIR,
             engine=pg_clean,
         ).release_id
         foreign = content_repository.run_content(
@@ -150,7 +150,7 @@ def test_create_run_revalidates_exact_release_membership_and_rolls_back(
         )
         new_run = replace(new_run, chapter_uid=OTHER_CHAPTER_UID)
     new_run = replace(new_run, content=mixed)
-    _, snapshot = _start(new_run.run_id, "FIRST_MEETING_CAFE")
+    _, snapshot = start_run(new_run.run_id, "FIRST_MEETING_CAFE")
 
     with pytest.raises(ChapterRepositoryError, match="exact release selection"):
         repository.create_run(new_run, initial_snapshot=snapshot)
@@ -161,8 +161,8 @@ def test_create_run_revalidates_exact_release_membership_and_rolls_back(
 def test_run_remains_pinned_when_release_head_changes(published_contract, pg_clean) -> None:
     repository, content_repository, release_id = published_contract
     new_run = _run_with_content(content_repository, release_id, run_id="run_head_race")
-    _, snapshot = _start(new_run.run_id, "FIRST_MEETING_CAFE")
-    publish(data_dir=DATA, engine=pg_clean)
+    _, snapshot = start_run(new_run.run_id, "FIRST_MEETING_CAFE")
+    publish(data_dir=DATA_DIR, engine=pg_clean)
 
     repository.create_run(new_run, initial_snapshot=snapshot)
 

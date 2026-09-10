@@ -10,10 +10,10 @@ from relationship_quest_chat.adapters.storage.postgres import schema
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.domain.relationship.models import RelationshipAxis
 from relationship_quest_chat.ports.chapter_run_repository import StaleAssessmentClaim
-from tests.test_split_run_repository_contract import (
-    _assessment,
-    _enqueue_turns,
+from tests.support.run_scenarios import (
+    enqueue_turns,
     postgres_contract_repository,
+    turn_assessment,
 )
 
 pytestmark = pytest.mark.pg
@@ -22,13 +22,13 @@ pytestmark = pytest.mark.pg
 @pytest.mark.parametrize("operation", ["renew", "record", "fail", "record_aggregate"])
 def test_assessment_lease_fence_uses_job_lock_acquisition_time(pg_clean, operation):
     repository = postgres_contract_repository(pg_clean)
-    _enqueue_turns(repository, "run_renew_lock_wait", 1)
+    enqueue_turns(repository, "run_renew_lock_wait", 1)
     (job,) = repository.claim_assessment_jobs(batch=1, lease_seconds=30)
     before = repository.load_run(job.run_id).snapshot
     after = ChapterRuntime().submit_assessment(
         before,
         turn_no=1,
-        assessment=_assessment(RelationshipAxis.FAMILIARITY, "SHARED_INTEREST"),
+        assessment=turn_assessment(RelationshipAxis.FAMILIARITY, "SHARED_INTEREST"),
     )
 
     def mutate():

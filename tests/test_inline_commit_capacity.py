@@ -6,17 +6,18 @@ import pytest
 
 from relationship_quest_chat.adapters.http.bounded_calls import BoundedCallCapacityExceeded
 from relationship_quest_chat.application.inline_generation import InlineGenerationService
-from tests.test_inline_generation import _Calls, _Capacity, _opening_repository, _OpeningText
+from tests.support.inline_fakes import Calls as BaseCalls
+from tests.support.inline_fakes import Capacity, OpeningText, opening_repository
 
 
 @pytest.mark.parametrize("opening", [False, True])
 def test_owned_commit_retries_pre_submission_capacity_and_keeps_result(opening):
     async def scenario():
-        repo = _opening_repository()
+        repo = opening_repository()
         attempts = 0
         closed = False
 
-        class Calls(_Calls):
+        class Calls(BaseCalls):
             async def run(self, operation, *args, **kwargs):
                 nonlocal attempts
                 if operation.__name__ in ("commit_generation_text", "commit_opening_text"):
@@ -26,7 +27,7 @@ def test_owned_commit_retries_pre_submission_capacity_and_keeps_result(opening):
                         raise BoundedCallCapacityExceeded("queue full")
                 return await super().run(operation, *args, **kwargs)
 
-        class Text(_OpeningText):
+        class Text(OpeningText):
             async def stream(self, job):
                 nonlocal closed
                 try:
@@ -35,7 +36,7 @@ def test_owned_commit_retries_pre_submission_capacity_and_keeps_result(opening):
                 finally:
                     closed = True
 
-            stream_opening_original = _OpeningText.stream_opening
+            stream_opening_original = OpeningText.stream_opening
 
             async def stream_opening(self, job):
                 nonlocal closed
@@ -49,7 +50,7 @@ def test_owned_commit_retries_pre_submission_capacity_and_keeps_result(opening):
             repo,
             text=Text(repo, "hello"),
             calls=Calls(),
-            capacity=_Capacity(),
+            capacity=Capacity(),
             lease_seconds=1,
             provider_timeout_seconds=1,
             process_owned=True,
@@ -73,10 +74,10 @@ def test_owned_commit_retries_pre_submission_capacity_and_keeps_result(opening):
 @pytest.mark.parametrize("mode", ["exhausted", "unknown_write", "legacy"])
 def test_commit_failure_classification_and_no_unsafe_reexecution(mode):
     async def scenario():
-        repo = _opening_repository()
+        repo = opening_repository()
         attempts = 0
 
-        class Calls(_Calls):
+        class Calls(BaseCalls):
             async def run(self, operation, *args, **kwargs):
                 nonlocal attempts
                 if operation.__name__ == "commit_generation_text":
@@ -86,10 +87,10 @@ def test_commit_failure_classification_and_no_unsafe_reexecution(mode):
                     raise BoundedCallCapacityExceeded("queue full")
                 return await super().run(operation, *args, **kwargs)
 
-        class Text(_OpeningText):
-            stream = _OpeningText.stream_opening
+        class Text(OpeningText):
+            stream = OpeningText.stream_opening
 
-        capacity = _Capacity()
+        capacity = Capacity()
         service = InlineGenerationService(
             repo,
             text=Text(repo, "hello"),
@@ -124,11 +125,11 @@ def test_commit_failure_classification_and_no_unsafe_reexecution(mode):
 
 def test_commit_wait_outlives_provider_deadline_and_renewal_queue_recovers():
     async def scenario():
-        repo = _opening_repository()
+        repo = opening_repository()
         commit_attempts, renewal_attempts = 0, 0
         commit_started = None
 
-        class Calls(_Calls):
+        class Calls(BaseCalls):
             async def run(self, operation, *args, **kwargs):
                 nonlocal commit_attempts, renewal_attempts, commit_started
                 if operation.__name__ == "commit_generation_text":
@@ -143,14 +144,14 @@ def test_commit_wait_outlives_provider_deadline_and_renewal_queue_recovers():
                         raise BoundedCallCapacityExceeded("renewal queue full")
                 return await super().run(operation, *args, **kwargs)
 
-        class Text(_OpeningText):
-            stream = _OpeningText.stream_opening
+        class Text(OpeningText):
+            stream = OpeningText.stream_opening
 
         service = InlineGenerationService(
             repo,
             text=Text(repo, "hello"),
             calls=Calls(),
-            capacity=_Capacity(),
+            capacity=Capacity(),
             lease_seconds=0.3,
             provider_timeout_seconds=0.05,
             heartbeat_seconds=0.02,
@@ -173,11 +174,11 @@ def test_real_executor_saturation_keeps_one_counted_commit_owner():
     from relationship_quest_chat.adapters.http.bounded_calls import BoundedCallRunner
 
     async def scenario():
-        repo = _opening_repository()
+        repo = opening_repository()
         provider_release, provider_closed = asyncio.Event(), asyncio.Event()
         thread_release, thread_entered = Event(), Event()
 
-        class Text(_OpeningText):
+        class Text(OpeningText):
             async def stream(self, job):
                 try:
                     await provider_release.wait()
@@ -187,7 +188,7 @@ def test_real_executor_saturation_keeps_one_counted_commit_owner():
                     provider_closed.set()
 
         calls = BoundedCallRunner(1, max_waiters=0, wait_timeout=0.01)
-        capacity = _Capacity()
+        capacity = Capacity()
         service = InlineGenerationService(
             repo,
             text=Text(repo, "hello"),
@@ -233,11 +234,11 @@ def test_real_executor_saturation_keeps_one_counted_commit_owner():
 
 def test_exhausted_renewal_admission_keeps_truthful_failure_and_closes_provider():
     async def scenario():
-        repo = _opening_repository()
+        repo = opening_repository()
         closed = False
         renewals = 0
 
-        class Calls(_Calls):
+        class Calls(BaseCalls):
             async def run(self, operation, *args, **kwargs):
                 nonlocal renewals
                 if operation.__name__ == "renew_generation_lease":
@@ -245,7 +246,7 @@ def test_exhausted_renewal_admission_keeps_truthful_failure_and_closes_provider(
                     raise BoundedCallCapacityExceeded("renewal queue full")
                 return await super().run(operation, *args, **kwargs)
 
-        class Text(_OpeningText):
+        class Text(OpeningText):
             async def stream(self, job):
                 nonlocal closed
                 try:
@@ -254,7 +255,7 @@ def test_exhausted_renewal_admission_keeps_truthful_failure_and_closes_provider(
                 finally:
                     closed = True
 
-        capacity = _Capacity()
+        capacity = Capacity()
         service = InlineGenerationService(
             repo,
             text=Text(repo, "hello"),

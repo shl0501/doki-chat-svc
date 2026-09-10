@@ -26,9 +26,7 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     StaleGenerationClaim,
 )
 from tests.support.content import start_kwargs
-from tests.test_split_run_repository_contract import _commit, _created, _new_run
-
-pytest_plugins = ("tests.test_split_run_repository_contract",)
+from tests.support.run_scenarios import commit_turn, created_run, new_contract_run
 
 _OPENING = "여기 처음 와봐."
 _OPENING_SEGMENTS = (TextSegment("character-0", _OPENING),)
@@ -110,7 +108,7 @@ def _seed_assessment_backlog(repository, run_id: str) -> None:
 
 def test_first_opening_attempt_is_turn_zero_with_empty_user_text(repository) -> None:
     """Catch an opening job that reuses the ordinary current_turn_no+1 reservation."""
-    _created(repository, "run_open_first")
+    created_run(repository, "run_open_first")
 
     started = _start_opening(repository, "run_open_first")
 
@@ -126,7 +124,7 @@ def test_first_opening_attempt_is_turn_zero_with_empty_user_text(repository) -> 
 
 
 def test_enqueue_opening_attempt_uses_worker_mode_and_empty_user_text(repository) -> None:
-    _created(repository, "run_open_enqueue")
+    created_run(repository, "run_open_enqueue")
 
     started = repository.enqueue_opening_attempt(
         "run_open_enqueue", "open-enqueue", tts_client_id="tts-enqueue"
@@ -141,7 +139,7 @@ def test_enqueue_opening_attempt_uses_worker_mode_and_empty_user_text(repository
 
 def test_concurrent_opening_clients_create_one_job(repository) -> None:
     """Catch two client ids inserting two turn-0 rows for the same run."""
-    _created(repository, "run_open_race")
+    created_run(repository, "run_open_race")
 
     def start(client_message_id: str):
         return _start_opening(repository, "run_open_race", client_message_id)
@@ -158,7 +156,7 @@ def test_client_id_already_used_by_a_regular_job_is_reused_even_with_an_opening(
     repository,
 ) -> None:
     """Catch opening replay winning over a client key that already names a normal turn."""
-    runtime, snapshot, version = _created(repository, "run_open_reuse")
+    runtime, snapshot, version = created_run(repository, "run_open_reuse")
     started = _start_opening(repository, "run_open_reuse", "open-original")
     snapshot, _committed = _pin_commit(
         repository, runtime, snapshot, version, started, source=OpeningSource.GENERATED
@@ -187,7 +185,7 @@ def test_client_id_already_used_by_a_regular_job_is_reused_even_with_an_opening(
 
 
 def test_active_opening_blocks_ordinary_generation_start(repository) -> None:
-    _created(repository, "run_open_blocks_regular")
+    created_run(repository, "run_open_blocks_regular")
     _start_opening(repository, "run_open_blocks_regular")
 
     with pytest.raises(GenerationInProgress):
@@ -202,7 +200,7 @@ def test_active_opening_blocks_ordinary_generation_start(repository) -> None:
 
 
 def test_active_regular_generation_blocks_a_new_opening(repository) -> None:
-    _created(repository, "run_regular_blocks_open")
+    created_run(repository, "run_regular_blocks_open")
     repository.start_generation_attempt(
         "run_regular_blocks_open",
         "m-1",
@@ -218,7 +216,7 @@ def test_active_regular_generation_blocks_a_new_opening(repository) -> None:
 
 def test_retryable_failed_opening_retries_the_same_turn_zero_job(repository) -> None:
     """Catch a retry that inserts a second job or advances the reserved turn."""
-    _created(repository, "run_open_retry")
+    created_run(repository, "run_open_retry")
     started = _start_opening(repository, "run_open_retry")
     _fail_opening(repository, started)
 
@@ -233,7 +231,7 @@ def test_retryable_failed_opening_retries_the_same_turn_zero_job(repository) -> 
 
 def test_active_regular_generation_blocks_failed_opening_retry(repository) -> None:
     """Catch a failed turn-0 retry fighting the active-run unique constraint."""
-    _created(repository, "run_regular_blocks_open_retry")
+    created_run(repository, "run_regular_blocks_open_retry")
     started = _start_opening(repository, "run_regular_blocks_open_retry")
     _fail_opening(repository, started)
     before = repository.opening_generation_job("run_regular_blocks_open_retry")
@@ -266,7 +264,7 @@ def test_opening_retry_skips_assessment_backlog_and_turn_plus_one(repository) ->
     check would raise TurnSuperseded. Two pending assessment jobs would raise
     AssessmentBacklog. Opening retry must ignore both.
     """
-    _created(repository, "run_open_retry_guards")
+    created_run(repository, "run_open_retry_guards")
     started = _start_opening(repository, "run_open_retry_guards")
     _fail_opening(repository, started)
     _seed_assessment_backlog(repository, "run_open_retry_guards")
@@ -282,10 +280,10 @@ def test_opening_retry_skips_assessment_backlog_and_turn_plus_one(repository) ->
 def test_committed_regular_turn_closes_the_opening_window_without_mutating_failed_job(
     repository,
 ) -> None:
-    runtime, snapshot, version = _created(repository, "run_open_closed")
+    runtime, snapshot, version = created_run(repository, "run_open_closed")
     started = _start_opening(repository, "run_open_closed")
     _fail_opening(repository, started)
-    _commit(
+    commit_turn(
         repository,
         runtime,
         "run_open_closed",
@@ -310,7 +308,7 @@ def test_committed_regular_turn_closes_the_opening_window_without_mutating_faile
 
 
 def test_non_active_run_closes_the_opening_window_at_turn_zero(repository) -> None:
-    runtime, snapshot, version = _created(repository, "run_open_resolving")
+    runtime, snapshot, version = created_run(repository, "run_open_resolving")
     resolving = runtime.begin_finalization(snapshot)
     repository.begin_final(
         "run_open_resolving",
@@ -328,13 +326,13 @@ def test_non_active_run_closes_the_opening_window_at_turn_zero(repository) -> No
 
 
 def test_pinned_opening_replays_ready_after_a_regular_turn(repository) -> None:
-    runtime, snapshot, version = _created(repository, "run_open_replay")
+    runtime, snapshot, version = created_run(repository, "run_open_replay")
     started = _start_opening(repository, "run_open_replay")
     snapshot, _committed = _pin_commit(
         repository, runtime, snapshot, version, started, source=OpeningSource.GENERATED
     )
     persisted = repository.load_run("run_open_replay")
-    _commit(
+    commit_turn(
         repository,
         runtime,
         "run_open_replay",
@@ -363,7 +361,7 @@ def test_already_pinned_run_synthesizes_ready_without_provider_work(repository) 
         opening_dialogue=_OPENING,
         **start_kwargs(),
     )
-    repository.create_run(_new_run("run_open_pinned"), initial_snapshot=snapshot)
+    repository.create_run(new_contract_run("run_open_pinned"), initial_snapshot=snapshot)
 
     started = _start_opening(repository, "run_open_pinned", tts_client_id="tts-pinned")
 
@@ -405,7 +403,7 @@ def test_delayed_first_pinned_opening_cannot_be_admitted_after_close(repository,
     runtime = ChapterRuntime()
     run_id = "run_delayed_pinned_opening"
     snapshot = runtime.start(run_id, opening_dialogue=_OPENING, **start_kwargs())
-    repository.create_run(_new_run(run_id), initial_snapshot=snapshot)
+    repository.create_run(new_contract_run(run_id), initial_snapshot=snapshot)
     checked_active, dispatch = Event(), Event()
 
     def delayed_request():
@@ -447,7 +445,7 @@ def test_existing_pinned_opening_replays_same_terminal_after_close(repository):
     runtime = ChapterRuntime()
     run_id = "run_closed_pinned_replay"
     snapshot = runtime.start(run_id, opening_dialogue=_OPENING, **start_kwargs())
-    repository.create_run(_new_run(run_id), initial_snapshot=snapshot)
+    repository.create_run(new_contract_run(run_id), initial_snapshot=snapshot)
     first = _start_opening(repository, run_id)
     persisted = repository.load_run(run_id)
     repository.abandon_run(
@@ -463,7 +461,7 @@ def test_existing_pinned_opening_replays_same_terminal_after_close(repository):
 
 
 def test_commit_opening_text_updates_only_opening(repository) -> None:
-    runtime, snapshot, version = _created(repository, "run_open_commit")
+    runtime, snapshot, version = created_run(repository, "run_open_commit")
     started = _start_opening(repository, "run_open_commit")
     before = repository.load_run("run_open_commit")
 
@@ -503,7 +501,7 @@ def test_commit_opening_text_persists_each_source_on_output_ready(
     repository, source: OpeningSource, text: str
 ) -> None:
     run_id = f"run_open_source_{source.value}"
-    runtime, snapshot, version = _created(repository, run_id)
+    runtime, snapshot, version = created_run(repository, run_id)
     started = _start_opening(repository, run_id, f"open-{source.value}")
 
     _after, committed = _pin_commit(
@@ -516,7 +514,7 @@ def test_commit_opening_text_persists_each_source_on_output_ready(
 
 
 def test_commit_opening_text_fences_stale_state_version_and_claim(repository) -> None:
-    runtime, snapshot, version = _created(repository, "run_open_fence")
+    runtime, snapshot, version = created_run(repository, "run_open_fence")
     started = _start_opening(repository, "run_open_fence")
     after = runtime.pin_opening(snapshot, _OPENING)
 

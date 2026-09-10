@@ -11,20 +11,13 @@ import pytest
 from relationship_quest_chat.adapters.storage.in_memory import InMemoryChapterRunRepository
 from relationship_quest_chat.assessment_worker.loop import WorkerConfig
 from tests.support.content import ACTIVE_CH1_UID, ACTIVE_CHARACTER_UID
-from tests.test_chat_worker import _TURNS, TurnKeyedPipeline, _store, _worker
-
-
-def _runs(repository, pipeline, count):
-    store = _store(repository, pipeline)
-    runs = []
-    for index in range(count):
-        owner = f"assessment-user-{index}"
-        run = store.create(
-            character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID, user_id=owner
-        )["runId"]
-        store.send_message(run, _TURNS[0][0], user_id=owner)
-        runs.append(run)
-    return runs
+from tests.support.worker_harness import (
+    WORKER_TURNS,
+    TurnKeyedPipeline,
+    assessment_store,
+    assessment_worker,
+    open_runs,
+)
 
 
 def test_forever_refills_a_finished_slot_before_the_slow_job_finishes():
@@ -50,8 +43,8 @@ def test_forever_refills_a_finished_slot_before_the_slow_job_finishes():
 
     repository = InMemoryChapterRunRepository()
     pipeline = Pipeline()
-    _runs(repository, pipeline, 5)
-    worker = _worker(
+    open_runs(repository, pipeline, 5)
+    worker = assessment_worker(
         repository,
         pipeline,
         config=WorkerConfig(max_in_flight=2, batch_size=2, poll_interval_seconds=0.01),
@@ -77,7 +70,7 @@ def test_same_run_can_infer_out_of_order_but_projects_in_turn_order():
 
     class Pipeline(TurnKeyedPipeline):
         def assess_turn(self, *, prompt_input, **kwargs):
-            if prompt_input.current_user_message == _TURNS[0][0]:
+            if prompt_input.current_user_message == WORKER_TURNS[0][0]:
                 first_started.set()
                 assert release.wait(3)
             else:
@@ -86,11 +79,11 @@ def test_same_run_can_infer_out_of_order_but_projects_in_turn_order():
 
     repository = InMemoryChapterRunRepository()
     pipeline = Pipeline()
-    store = _store(repository, pipeline)
+    store = assessment_store(repository, pipeline)
     run = store.create(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID)["runId"]
-    for message, _ in _TURNS[:2]:
+    for message, _ in WORKER_TURNS[:2]:
         store.send_message(run, message)
-    worker = _worker(repository, pipeline, config=WorkerConfig(max_in_flight=2))
+    worker = assessment_worker(repository, pipeline, config=WorkerConfig(max_in_flight=2))
     thread = threading.Thread(target=worker.run_once)
     thread.start()
     try:
@@ -119,8 +112,8 @@ def test_claim_never_exceeds_vacant_execution_slots():
 
     repository = Repository()
     pipeline = TurnKeyedPipeline()
-    _runs(repository, pipeline, 4)
-    worker = _worker(repository, pipeline, config=WorkerConfig(max_in_flight=2, batch_size=4))
+    open_runs(repository, pipeline, 4)
+    worker = assessment_worker(repository, pipeline, config=WorkerConfig(max_in_flight=2, batch_size=4))
     assert worker.run_once() == 4
     assert max(repository.batches) <= 2, "claimed jobs waited in a local queue with a live lease"
     assert repository.pending_assessment_stats()[:2] == (0, 0)
@@ -138,8 +131,8 @@ def test_blocked_provider_renews_lease_past_its_original_expiry():
 
     repository = InMemoryChapterRunRepository()
     pipeline = Pipeline()
-    runs = _runs(repository, pipeline, 1)
-    worker = _worker(repository, pipeline, config=WorkerConfig(lease_seconds=0.09))
+    runs = open_runs(repository, pipeline, 1)
+    worker = assessment_worker(repository, pipeline, config=WorkerConfig(lease_seconds=0.09))
     thread = threading.Thread(target=worker.run_once)
     thread.start()
     try:
@@ -157,8 +150,8 @@ def test_worker_reports_job_age_provider_and_persistence_separately(caplog):
     caplog.set_level(logging.INFO)
     repository = InMemoryChapterRunRepository()
     pipeline = TurnKeyedPipeline()
-    _runs(repository, pipeline, 1)
-    assert _worker(repository, pipeline).run_once() == 1
+    open_runs(repository, pipeline, 1)
+    assert assessment_worker(repository, pipeline).run_once() == 1
     events = []
     for record in caplog.records:
         try:
@@ -189,8 +182,8 @@ def test_cancelling_the_waiter_keeps_the_live_provider_owned_until_it_finishes()
 
     repository = InMemoryChapterRunRepository()
     pipeline = Pipeline()
-    runs = _runs(repository, pipeline, 1)
-    worker = _worker(repository, pipeline, config=WorkerConfig(lease_seconds=0.09))
+    runs = open_runs(repository, pipeline, 1)
+    worker = assessment_worker(repository, pipeline, config=WorkerConfig(lease_seconds=0.09))
 
     async def scenario():
         task = asyncio.create_task(worker._run_once())
@@ -232,8 +225,8 @@ def test_lost_renewal_discards_late_provider_result_and_allows_durable_recovery(
 
     repository = Repository()
     pipeline = Pipeline()
-    runs = _runs(repository, pipeline, 1)
-    worker = _worker(repository, pipeline, config=WorkerConfig(lease_seconds=0.09))
+    runs = open_runs(repository, pipeline, 1)
+    worker = assessment_worker(repository, pipeline, config=WorkerConfig(lease_seconds=0.09))
     thread = threading.Thread(target=worker.run_once)
     thread.start()
     try:
@@ -247,7 +240,7 @@ def test_lost_renewal_discards_late_provider_result_and_allows_durable_recovery(
     assert not thread.is_alive()
     assert repository.load_run(runs[0]).snapshot.assessed_through_turn == 0
     assert repository.recover_expired_leases() == 1
-    assert _worker(repository, pipeline).run_once() == 1
+    assert assessment_worker(repository, pipeline).run_once() == 1
     assert repository.load_run(runs[0]).snapshot.assessed_through_turn == 1
 
 
@@ -295,11 +288,11 @@ def test_parallel_same_run_results_do_not_compete_for_local_projection():
 
     repository = Repository()
     pipeline = Pipeline()
-    store = _store(repository, pipeline)
+    store = assessment_store(repository, pipeline)
     run = store.create(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID)["runId"]
-    for message, _ in _TURNS:
+    for message, _ in WORKER_TURNS:
         store.send_message(run, message)
-    worker = _worker(repository, pipeline)
+    worker = assessment_worker(repository, pipeline)
     thread = threading.Thread(target=worker.run_once)
     thread.start()
     try:

@@ -28,7 +28,6 @@ from relationship_quest_chat.application.safety import (
     DEFAULT_SAFETY_POLICY,
     SafetyAction,
     SafetyDecision,
-    SafetyPolicy,
 )
 from relationship_quest_chat.content_cli.compiler import AggregateCompiler
 from relationship_quest_chat.content_cli.loader import load_data_tree
@@ -38,13 +37,13 @@ from relationship_quest_chat.domain.relationship.models import RelationshipAxis
 from relationship_quest_chat.domain.turn_output import (
     GenerationExecutionMode,
     TextSegment,
-    TtsDispatchMode,
 )
 from relationship_quest_chat.ports.chapter_run_repository import (
     ConcurrentRunUpdate,
     GenerationInProgress,
 )
 from relationship_quest_chat.ports.turn_output import AudioResult, TtsUtterance
+from tests.support.application_services import application_services
 from tests.support.assessment_drain import drain_service_assessments
 from tests.support.content import (
     ACTIVE_CH1_UID,
@@ -54,11 +53,11 @@ from tests.support.content import (
     OTHER_ACTIVE_CH1_UID,
 )
 from tests.support.paths import REPO_ROOT
-from tests.test_poc_live_generation import (
-    _CH1_PASS_ASSESS_SCRIPT,
-    _CH1_PASS_DIALOGUE_SCRIPT,
-    _CH1_PASS_MESSAGES,
-    _CH1_PASS_PROPOSAL,
+from tests.support.scripted_pipeline import (
+    CH1_PASS_ASSESS_SCRIPT,
+    CH1_PASS_DIALOGUE_SCRIPT,
+    CH1_PASS_MESSAGES,
+    CH1_PASS_PROPOSAL,
     ScriptedPipeline,
     ScriptedPipelineFactory,
     StubAssessment,
@@ -68,29 +67,6 @@ from tests.test_poc_live_generation import (
 )
 
 REPO = REPO_ROOT
-
-
-def application_services(
-    pipeline: ScriptedPipeline | None = None,
-    *,
-    safety_policy: SafetyPolicy = DEFAULT_SAFETY_POLICY,
-    tts=None,
-    tts_dispatch_mode: TtsDispatchMode = TtsDispatchMode.SENTENCE,
-):
-    content_repository = CompiledContentRepository(
-        AggregateCompiler(REPO / "data").compile(
-            load_data_tree(REPO / "data"), GenerationModelConfigSelection.defaults()
-        )
-    )
-    repository = InMemoryChapterRunRepository()
-    return assemble_application(
-        pipeline_factory=ScriptedPipelineFactory(pipeline or ScriptedPipeline()),
-        content_repository=content_repository,
-        repository=repository,
-        tts=tts,
-        tts_dispatch_mode=tts_dispatch_mode,
-        safety_policy=safety_policy,
-    )
 
 
 class _BlockingSafety:
@@ -356,8 +332,8 @@ def test_carryover_after_head_change_keeps_active_playthrough_release() -> None:
     )
     repository = InMemoryChapterRunRepository()
     pipeline = ScriptedPipeline(
-        dialogue_script=list(_CH1_PASS_DIALOGUE_SCRIPT),
-        assess_script=list(_CH1_PASS_ASSESS_SCRIPT),
+        dialogue_script=list(CH1_PASS_DIALOGUE_SCRIPT),
+        assess_script=list(CH1_PASS_ASSESS_SCRIPT),
         final_script=[StubDialogue("좋아요. 작품이랑 일정은 맞춰 봐요.")],
     )
     factory = ScriptedPipelineFactory(pipeline)
@@ -370,10 +346,10 @@ def test_carryover_after_head_change_keeps_active_playthrough_release() -> None:
         character_uid=ACTIVE_CHARACTER_UID,
         chapter_uid=ACTIVE_CH1_UID,
     )
-    for message in _CH1_PASS_MESSAGES:
+    for message in CH1_PASS_MESSAGES:
         services.turns.send_message(first["runId"], message)
     drain_service_assessments(services)
-    completed = services.turns.send_message(first["runId"], _CH1_PASS_PROPOSAL)
+    completed = services.turns.send_message(first["runId"], CH1_PASS_PROPOSAL)
     assert completed["settlement"]["outcome"] == "PASS"
 
     content_repository._head_release_id = "release-b"
@@ -408,8 +384,8 @@ def test_carryover_inherits_the_predecessors_release() -> None:
     )
     repository = InMemoryChapterRunRepository()
     pipeline = ScriptedPipeline(
-        dialogue_script=list(_CH1_PASS_DIALOGUE_SCRIPT),
-        assess_script=list(_CH1_PASS_ASSESS_SCRIPT),
+        dialogue_script=list(CH1_PASS_DIALOGUE_SCRIPT),
+        assess_script=list(CH1_PASS_ASSESS_SCRIPT),
         final_script=[StubDialogue("좋아요. 작품이랑 일정은 맞춰 봐요.")],
     )
     factory = ScriptedPipelineFactory(pipeline)
@@ -422,10 +398,10 @@ def test_carryover_inherits_the_predecessors_release() -> None:
         character_uid=ACTIVE_CHARACTER_UID,
         chapter_uid=ACTIVE_CH1_UID,
     )
-    for message in _CH1_PASS_MESSAGES:
+    for message in CH1_PASS_MESSAGES:
         services.turns.send_message(first["runId"], message)
     drain_service_assessments(services)
-    services.turns.send_message(first["runId"], _CH1_PASS_PROPOSAL)
+    services.turns.send_message(first["runId"], CH1_PASS_PROPOSAL)
     repository._runs[first["runId"]].content = content_repository.run_content(
         character_uid=ACTIVE_CHARACTER_UID,
         chapter_uid=ACTIVE_CH1_UID,
@@ -659,8 +635,8 @@ def test_finalize_replay_of_a_legacy_terminal_completion_returns_its_stored_dial
 
     final_line = "좋아요. 작품이랑 일정은 맞춰 봐요."
     pipeline = ScriptedPipeline(
-        dialogue_script=list(_CH1_PASS_DIALOGUE_SCRIPT),
-        assess_script=list(_CH1_PASS_ASSESS_SCRIPT),
+        dialogue_script=list(CH1_PASS_DIALOGUE_SCRIPT),
+        assess_script=list(CH1_PASS_ASSESS_SCRIPT),
         final_script=[StubDialogue(final_line)],
     )
     services = application_services(pipeline)
@@ -668,18 +644,18 @@ def test_finalize_replay_of_a_legacy_terminal_completion_returns_its_stored_dial
         character_uid=ACTIVE_CHARACTER_UID,
         chapter_uid=ACTIVE_CH1_UID,
     )["runId"]
-    for message in _CH1_PASS_MESSAGES:
+    for message in CH1_PASS_MESSAGES:
         services.turns.send_message(run_id, message)
     drain_service_assessments(services)
     # 레거시 경로 그대로: 명시적 제안이 종단 턴을 만들고 최종 대사를 남긴다.
-    completed = services.turns.send_message(run_id, _CH1_PASS_PROPOSAL)
+    completed = services.turns.send_message(run_id, CH1_PASS_PROPOSAL)
     assert completed["characterDialogue"] == final_line
 
     replayed = services.close.finalize(run_id, client_action_id="action-legacy")
 
     assert replayed["chapter"]["status"] == "COMPLETED"
     assert replayed["characterDialogue"] == final_line
-    assert replayed["userFinalMessage"] == _CH1_PASS_PROPOSAL
+    assert replayed["userFinalMessage"] == CH1_PASS_PROPOSAL
     assert replayed["messages"] == completed["messages"]
     assert replayed["settlement"] == completed["settlement"]
     # 재생은 아무것도 새로 만들지 않는다.
@@ -699,11 +675,11 @@ def _legacy_pending_final_run(services) -> str:
         character_uid=ACTIVE_CHARACTER_UID,
         chapter_uid=ACTIVE_CH1_UID,
     )["runId"]
-    for message in _CH1_PASS_MESSAGES:
+    for message in CH1_PASS_MESSAGES:
         services.turns.send_message(run_id, message)
     drain_service_assessments(services)
     with pytest.raises(GenerationFailure):
-        services.turns.send_message(run_id, _CH1_PASS_PROPOSAL)
+        services.turns.send_message(run_id, CH1_PASS_PROPOSAL)
     stranded = services.ctx.repository.load_run(run_id).snapshot
     assert stranded.status is ChapterStatus.RESOLVING
     assert stranded.final_proposal is not None
@@ -724,8 +700,8 @@ def test_finalize_quarantines_a_legacy_pending_final_run_as_chapter_not_active()
     """
 
     pipeline = ScriptedPipeline(
-        dialogue_script=list(_CH1_PASS_DIALOGUE_SCRIPT),
-        assess_script=list(_CH1_PASS_ASSESS_SCRIPT),
+        dialogue_script=list(CH1_PASS_DIALOGUE_SCRIPT),
+        assess_script=list(CH1_PASS_ASSESS_SCRIPT),
         final_script=[final_dialogue_stage_failure()],
     )
     services = application_services(pipeline)
@@ -745,8 +721,8 @@ def test_finalize_quarantine_leaves_the_legacy_run_resumable_by_its_own_path() -
 
     final_line = "좋아요. 작품이랑 일정은 맞춰 봐요."
     pipeline = ScriptedPipeline(
-        dialogue_script=list(_CH1_PASS_DIALOGUE_SCRIPT),
-        assess_script=list(_CH1_PASS_ASSESS_SCRIPT),
+        dialogue_script=list(CH1_PASS_DIALOGUE_SCRIPT),
+        assess_script=list(CH1_PASS_ASSESS_SCRIPT),
         final_script=[final_dialogue_stage_failure(), StubDialogue(final_line)],
     )
     services = application_services(pipeline)
@@ -812,7 +788,7 @@ def test_finalize_reports_a_half_applied_terminal_pair_as_a_runtime_error() -> N
     services.turns.send_message(run_id, "안녕하세요, 만나서 반가워요.")
     drain_service_assessments(services)
     with pytest.raises(GenerationFailure):
-        services.turns.send_message(run_id, _CH1_PASS_PROPOSAL)
+        services.turns.send_message(run_id, CH1_PASS_PROPOSAL)
     stranded = services.ctx.repository.load_run(run_id).snapshot
     # 한 턴만 쌓았으므로 정산은 FAIL이고, PASS 아카이브 투영이 먼저 가로채지 않는다 —
     # 이 테스트가 보려는 것은 응답 본문을 만드는 자리의 불변식이다.

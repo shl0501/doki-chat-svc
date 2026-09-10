@@ -27,9 +27,9 @@ from relationship_quest_chat.adapters.llm import provider_budget as budgets
 from relationship_quest_chat.adapters.llm.gemini_native import GeminiNativeTextAuthorClient
 from relationship_quest_chat.domain.turn_output import GenerationStatus
 from relationship_quest_chat.ports.author import TextAuthorDelta
-from tests.test_gemini_native_adapter import _config, _request
-from tests.test_inline_generation_asgi_disconnect import service_for
-from tests.test_split_run_repository_contract import _created, postgres_contract_repository
+from tests.support.inline_fakes import inline_service_for
+from tests.support.llm_fakes import gemini_native_config, gemini_text_request
+from tests.support.run_scenarios import created_run, postgres_contract_repository
 
 pytestmark = pytest.mark.pg
 
@@ -84,7 +84,7 @@ def test_socket_disconnect_closes_real_sdk_and_pg_attempt_in_five_seconds(
             return StreamingResponse(chunks(), media_type="text/event-stream")
 
         repository = postgres_contract_repository(pg_clean)
-        _created(repository, "socket-disconnect-run")
+        created_run(repository, "socket-disconnect-run")
         async with serve(
             Starlette(routes=[Route("/{path:path}", provider, methods=["POST"])])
         ) as provider_url:
@@ -96,18 +96,18 @@ def test_socket_disconnect_closes_real_sdk_and_pg_attempt_in_five_seconds(
                     retry_options=types.HttpRetryOptions(attempts=1),
                 ),
             )
-            adapter = GeminiNativeTextAuthorClient(config=_config(), client=sdk)
+            adapter = GeminiNativeTextAuthorClient(config=gemini_native_config(), client=sdk)
 
             class Text:
                 async def stream(self, job):
-                    async with aclosing(adapter.stream_text(_request())) as stream:
+                    async with aclosing(adapter.stream_text(gemini_text_request())) as stream:
                         async for event in stream:
                             if isinstance(event, TextAuthorDelta):
                                 yield event.text
 
                 stream_opening = stream
 
-            service, calls, capacity = service_for(repository, Text())
+            service, calls, capacity = inline_service_for(repository, Text())
 
             async def chat(request: Request):
                 session = (

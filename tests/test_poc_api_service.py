@@ -23,14 +23,14 @@ from tests.support.content import (
     chapter_content,
     quest_spec,
 )
-from tests.support.uid_run_store import UidRunStore as RunStore
-from tests.test_poc_live_generation import (
+from tests.support.scripted_pipeline import (
     ScriptedPipeline,
     ScriptedPipelineFactory,
     StubAssessment,
     StubDialogue,
     simple_assessment,
 )
+from tests.support.uid_run_store import UidRunStore as RunStore
 
 
 def _settled_run() -> dict:

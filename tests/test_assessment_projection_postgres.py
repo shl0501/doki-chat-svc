@@ -9,15 +9,13 @@ from relationship_quest_chat.adapters.storage.chapter_serde import turn_assessme
 from relationship_quest_chat.adapters.storage.postgres import schema
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.assessment_worker.projector import project_assessment_results
-from relationship_quest_chat.domain.relationship.models import RelationshipAxis
 from relationship_quest_chat.ports.chapter_run_repository import (
     ConflictingAssessment,
     StaleAssessmentClaim,
-    StoredAssessmentResult,
 )
-from tests.test_split_run_repository_contract import (
-    _assessment,
-    _enqueue_turns,
+from tests.support.assessment_results import stored_result_for_turn
+from tests.support.run_scenarios import (
+    enqueue_turns,
     postgres_contract_repository,
 )
 
@@ -39,26 +37,12 @@ def projection_execution_lane(request, monkeypatch):
     monkeypatch.setattr(PostgresChapterRunRepository, "__init__", initialize)
 
 
-def _result(repository, run_id: str, turn_no: int) -> StoredAssessmentResult:
-    persisted = repository.load_run(run_id)
-    assessment_pin = persisted.content.chapter.prompt_bundle.assessment
-    assert assessment_pin is not None
-    return StoredAssessmentResult(
-        turn_no=turn_no,
-        assessment=_assessment(RelationshipAxis.FAMILIARITY, "SHARED_INTEREST"),
-        assessor_version=assessment_pin.prompt_version,
-        relationship_rule_set_version=assessment_pin.relationship_rule_set_version,
-        input_fingerprint=(f"{turn_no:x}" * 64)[:64],
-        content_ref=persisted.content.ref,
-    )
-
-
 def test_fenced_store_is_atomic_immutable_and_exactly_replayable(pg_clean) -> None:
     repository = postgres_contract_repository(pg_clean)
     run_id = "run_raw_result_store"
-    _enqueue_turns(repository, run_id, 1)
+    enqueue_turns(repository, run_id, 1)
     (claim,) = repository.claim_assessment_jobs(batch=1, lease_seconds=300)
-    result = _result(repository, run_id, 1)
+    result = stored_result_for_turn(repository, run_id, 1)
 
     assert (
         repository.store_claimed_assessment_result(
@@ -119,7 +103,7 @@ def test_fenced_store_is_atomic_immutable_and_exactly_replayable(pg_clean) -> No
 def test_result_store_repairs_a_run_created_without_a_projection_row(pg_clean) -> None:
     repository = postgres_contract_repository(pg_clean)
     run_id = "run_projection_rollout_gap"
-    _enqueue_turns(repository, run_id, 1)
+    enqueue_turns(repository, run_id, 1)
     (claim,) = repository.claim_assessment_jobs(batch=1, lease_seconds=300)
     with pg_clean.begin() as connection:
         connection.execute(
@@ -131,7 +115,7 @@ def test_result_store_repairs_a_run_created_without_a_projection_row(pg_clean) -
     assert (
         repository.store_claimed_assessment_result(
             run_id,
-            result=_result(repository, run_id, 1),
+            result=stored_result_for_turn(repository, run_id, 1),
             claim_version=claim.claim_version,
         )
         is True
@@ -145,11 +129,13 @@ def test_result_store_repairs_a_run_created_without_a_projection_row(pg_clean) -
 def test_projection_applies_raw_result_without_changing_public_state_version(pg_clean) -> None:
     repository = postgres_contract_repository(pg_clean)
     run_id = "run_project_raw_result"
-    _enqueue_turns(repository, run_id, 1)
+    enqueue_turns(repository, run_id, 1)
     (claim,) = repository.claim_assessment_jobs(batch=1, lease_seconds=300)
     before = repository.load_run(run_id)
     repository.store_claimed_assessment_result(
-        run_id, result=_result(repository, run_id, 1), claim_version=claim.claim_version
+        run_id,
+        result=stored_result_for_turn(repository, run_id, 1),
+        claim_version=claim.claim_version,
     )
 
     assert repository.pending_assessment_projection_runs(batch=8) == (run_id,)
@@ -177,13 +163,15 @@ def test_projection_applies_raw_result_without_changing_public_state_version(pg_
 def test_gap_is_delayed_and_a_new_result_makes_the_run_due_immediately(pg_clean) -> None:
     repository = postgres_contract_repository(pg_clean)
     run_id = "run_projection_gap"
-    _enqueue_turns(repository, run_id, 2)
+    enqueue_turns(repository, run_id, 2)
     claims = {
         claim.turn_no: claim
         for claim in repository.claim_assessment_jobs(batch=2, lease_seconds=300)
     }
     repository.store_claimed_assessment_result(
-        run_id, result=_result(repository, run_id, 2), claim_version=claims[2].claim_version
+        run_id,
+        result=stored_result_for_turn(repository, run_id, 2),
+        claim_version=claims[2].claim_version,
     )
 
     outcome = repository.project_assessment_results(
@@ -200,7 +188,9 @@ def test_gap_is_delayed_and_a_new_result_makes_the_run_due_immediately(pg_clean)
     assert repository.pending_assessment_projection_runs(batch=8) == ()
 
     repository.store_claimed_assessment_result(
-        run_id, result=_result(repository, run_id, 1), claim_version=claims[1].claim_version
+        run_id,
+        result=stored_result_for_turn(repository, run_id, 1),
+        claim_version=claims[1].claim_version,
     )
     assert repository.pending_assessment_projection_runs(batch=8) == (run_id,)
     completed = repository.project_assessment_results(run_id, projector=project_assessment_results)
@@ -215,10 +205,12 @@ def test_gap_is_delayed_and_a_new_result_makes_the_run_due_immediately(pg_clean)
 def test_callback_failure_rolls_back_projection_and_durably_postpones_retry(pg_clean) -> None:
     repository = postgres_contract_repository(pg_clean)
     run_id = "run_projection_callback_failure"
-    _enqueue_turns(repository, run_id, 1)
+    enqueue_turns(repository, run_id, 1)
     (claim,) = repository.claim_assessment_jobs(batch=1, lease_seconds=300)
     repository.store_claimed_assessment_result(
-        run_id, result=_result(repository, run_id, 1), claim_version=claim.claim_version
+        run_id,
+        result=stored_result_for_turn(repository, run_id, 1),
+        claim_version=claim.claim_version,
     )
 
     def fail_projection(_persisted, _results):
@@ -255,13 +247,15 @@ def test_callback_failure_rolls_back_projection_and_durably_postpones_retry(pg_c
 def test_backlog_counts_done_raw_and_failed_jobs_beyond_public_cursor(pg_clean) -> None:
     repository = postgres_contract_repository(pg_clean)
     run_id = "run_projection_backlog"
-    _enqueue_turns(repository, run_id, 3)
+    enqueue_turns(repository, run_id, 3)
     claims = {
         claim.turn_no: claim
         for claim in repository.claim_assessment_jobs(batch=3, lease_seconds=300)
     }
     repository.store_claimed_assessment_result(
-        run_id, result=_result(repository, run_id, 1), claim_version=claims[1].claim_version
+        run_id,
+        result=stored_result_for_turn(repository, run_id, 1),
+        claim_version=claims[1].claim_version,
     )
     repository.fail_assessment_job(
         run_id,
@@ -277,11 +271,11 @@ def test_pending_projection_scan_skips_a_locked_oldest_run(pg_clean) -> None:
     repository = postgres_contract_repository(pg_clean)
     run_ids = ("run_projection_oldest", "run_projection_next")
     for index, run_id in enumerate(run_ids):
-        _enqueue_turns(repository, run_id, 1, user_id=f"projection-user-{index}")
+        enqueue_turns(repository, run_id, 1, user_id=f"projection-user-{index}")
         (claim,) = repository.claim_assessment_jobs(batch=1, lease_seconds=300)
         repository.store_claimed_assessment_result(
             run_id,
-            result=_result(repository, run_id, 1),
+            result=stored_result_for_turn(repository, run_id, 1),
             claim_version=claim.claim_version,
         )
     with pg_clean.begin() as connection:
@@ -304,13 +298,13 @@ def test_projection_advances_through_matching_legacy_out_of_order_canonical_row(
 ) -> None:
     repository = postgres_contract_repository(pg_clean)
     run_id = "run_projection_legacy"
-    _enqueue_turns(repository, run_id, 2)
+    enqueue_turns(repository, run_id, 2)
     claims = {
         claim.turn_no: claim
         for claim in repository.claim_assessment_jobs(batch=2, lease_seconds=300)
     }
     before = repository.load_run(run_id).snapshot
-    result_two = _result(repository, run_id, 2)
+    result_two = stored_result_for_turn(repository, run_id, 2)
     legacy = ChapterRuntime().submit_assessment(
         before,
         turn_no=2,
@@ -324,7 +318,7 @@ def test_projection_advances_through_matching_legacy_out_of_order_canonical_row(
     )
     repository.store_claimed_assessment_result(
         run_id,
-        result=_result(repository, run_id, 1),
+        result=stored_result_for_turn(repository, run_id, 1),
         claim_version=claims[1].claim_version,
     )
 
@@ -348,9 +342,9 @@ def test_abandoned_run_acknowledges_raw_projection_without_mutating_the_snapshot
 ) -> None:
     repository = postgres_contract_repository(pg_clean)
     run_id = f"run_projection_abandoned_{int(abandon_before_store)}"
-    _enqueue_turns(repository, run_id, 1)
+    enqueue_turns(repository, run_id, 1)
     (claim,) = repository.claim_assessment_jobs(batch=1, lease_seconds=300)
-    result = _result(repository, run_id, 1)
+    result = stored_result_for_turn(repository, run_id, 1)
 
     if not abandon_before_store:
         repository.store_claimed_assessment_result(
@@ -402,11 +396,11 @@ def test_projection_does_not_reserialize_historical_snapshot(pg_clean, monkeypat
 
     repository = postgres_contract_repository(pg_clean)
     run_id = "run_projection_incremental"
-    _enqueue_turns(repository, run_id, 2)
+    enqueue_turns(repository, run_id, 2)
     claims = repository.claim_assessment_jobs(batch=2, lease_seconds=300)
     expected = repository.load_run(run_id).snapshot
     for claim in sorted(claims, key=lambda item: item.turn_no):
-        result = _result(repository, run_id, claim.turn_no)
+        result = stored_result_for_turn(repository, run_id, claim.turn_no)
         expected = ChapterRuntime().submit_assessment(
             expected,
             turn_no=claim.turn_no,

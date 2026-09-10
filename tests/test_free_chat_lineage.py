@@ -36,12 +36,12 @@ from tests.support.free_chat_storage import (
     free_chat_content,
     new_run,
     passed_gate_run,
+    start_free_chat_runtime,
 )
-from tests.test_free_chat_runtime import _start
 
 
 def _ended_call(turns: int):
-    runtime, snap = _start(PARK_SERA_VIDEO_CALL_UID)
+    runtime, snap = start_free_chat_runtime(PARK_SERA_VIDEO_CALL_UID)
     for i in range(turns):
         snap = runtime.commit_dialogue(snap, user_message=f"u{i}", character_dialogue=f"c{i}")
     return runtime.end_without_settlement(snap)
@@ -56,7 +56,7 @@ def test_free_chat_archive_keeps_every_turn_and_resulting_stage_dating() -> None
 
 
 def test_free_chat_archive_rejects_open_or_empty_calls() -> None:
-    runtime, active = _start(PARK_SERA_VIDEO_CALL_UID)
+    runtime, active = start_free_chat_runtime(PARK_SERA_VIDEO_CALL_UID)
     with pytest.raises(ChapterTranscriptViolation, match="COMPLETED"):
         build_free_chat_archive(active, chapter_uid=PARK_SERA_VIDEO_CALL_UID)
     with pytest.raises(ChapterTranscriptViolation, match="ordinary dialogue"):
@@ -66,7 +66,7 @@ def test_free_chat_archive_rejects_open_or_empty_calls() -> None:
 def test_free_chat_archive_rejects_a_gated_chapter() -> None:
     """게이트가 있으면 계보 기여분은 PASS 정산 전사다 — 이 투영이 대신 만들지 않는다."""
 
-    runtime, snap = _start(PARK_SERA_CH1_UID)
+    runtime, snap = start_free_chat_runtime(PARK_SERA_CH1_UID)
     snap = runtime.commit_dialogue(snap, user_message="u1", character_dialogue="c1")
     completed = replace(snap, status=ChapterStatus.COMPLETED)
     with pytest.raises(ChapterTranscriptViolation, match="PASS settlement"):
@@ -85,7 +85,7 @@ def test_free_chat_archive_rejects_non_contiguous_turns() -> None:
 def test_lineage_archive_of_dispatches_on_gate_absence() -> None:
     assert lineage_archive_of(_ended_call(2), chapter_uid=PARK_SERA_VIDEO_CALL_UID) is not None
     assert lineage_archive_of(_ended_call(0), chapter_uid=PARK_SERA_VIDEO_CALL_UID) is None
-    _runtime, active = _start(PARK_SERA_VIDEO_CALL_UID)
+    _runtime, active = start_free_chat_runtime(PARK_SERA_VIDEO_CALL_UID)
     assert lineage_archive_of(active, chapter_uid=PARK_SERA_VIDEO_CALL_UID) is None
 
 

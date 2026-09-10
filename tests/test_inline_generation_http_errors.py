@@ -11,9 +11,9 @@ from relationship_quest_chat.adapters.storage.in_memory import InMemoryChapterRu
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.application.errors import AssessmentBacklog, GenerationCapacityExceeded
 from relationship_quest_chat.application.inline_generation import InlineGenerationService
-from tests.test_inline_generation import _BlockingText, _Calls
-from tests.test_split_run_repository_contract import _created
-from tests.test_turn_output_repository_contract import _begin_close, _commit_ready, _start_inline
+from tests.support.generation_jobs import begin_close, commit_ready_text, start_inline_attempt
+from tests.support.inline_fakes import BlockingTextStream, Calls
+from tests.support.run_scenarios import created_run
 
 
 def test_retryable_inline_errors_include_retry_after() -> None:
@@ -68,16 +68,16 @@ def test_closed_run_generation_is_nonretryable_without_provider_work(
 ) -> None:
     repository = InMemoryChapterRunRepository()
     run_id = "closed-inline-run"
-    _created(repository, run_id)
+    created_run(repository, run_id)
     if retry:
-        job = _start_inline(repository, run_id, "m_1").job
+        job = start_inline_attempt(repository, run_id, "m_1").job
         repository.fail_generation(
             job.job_id, error_code="PROVIDER_TIMEOUT", retryable=True, message="",
             claim_attempt=job.attempts,
         )
     if pressure == "backlog":
         _fill_assessment_backlog(repository, run_id)
-    _begin_close(repository, run_id)
+    begin_close(repository, run_id)
     if pressure == "capacity":
         _complete_empty_run(repository, run_id)
 
@@ -87,10 +87,10 @@ def test_closed_run_generation_is_nonretryable_without_provider_work(
     monkeypatch.setattr(repository, "load_run", forbidden_transcript_load)
 
     async def scenario():
-        provider = _BlockingText()
+        provider = BlockingTextStream()
         capacity = InlineGenerationCapacity(max_in_flight=1, max_waiters=1, wait_timeout=5)
         service = InlineGenerationService(
-            repository, text=provider, capacity=capacity, calls=_Calls(),
+            repository, text=provider, capacity=capacity, calls=Calls(),
             lease_seconds=30, provider_timeout_seconds=1,
         )
         active = await capacity.acquire()
@@ -129,23 +129,23 @@ def test_closed_run_generation_is_nonretryable_without_provider_work(
 def test_closed_inline_run_replays_terminal_output_before_backlog_and_capacity(ready) -> None:
     repository = InMemoryChapterRunRepository()
     run_id = "closed-inline-replay"
-    _created(repository, run_id)
-    job = _start_inline(repository, run_id, "m_1").job
+    created_run(repository, run_id)
+    job = start_inline_attempt(repository, run_id, "m_1").job
     if ready:
-        _commit_ready(repository, run_id, job.job_id, job, text="saved response")
+        commit_ready_text(repository, run_id, job.job_id, job, text="saved response")
     else:
         repository.fail_generation(
             job.job_id, error_code="FILTERED", retryable=False, message="",
             claim_attempt=job.attempts,
         )
     _fill_assessment_backlog(repository, run_id)
-    _begin_close(repository, run_id)
+    begin_close(repository, run_id)
 
     async def scenario():
-        provider = _BlockingText()
+        provider = BlockingTextStream()
         capacity = InlineGenerationCapacity(max_in_flight=1, max_waiters=1, wait_timeout=5)
         service = InlineGenerationService(
-            repository, text=provider, capacity=capacity, calls=_Calls(),
+            repository, text=provider, capacity=capacity, calls=Calls(),
             lease_seconds=30, provider_timeout_seconds=1,
         )
         active = await capacity.acquire()

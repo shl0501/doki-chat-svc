@@ -3,18 +3,12 @@ from pathlib import Path
 
 import pytest
 
-from relationship_quest_chat.adapters.content.compiled_repository import CompiledContentRepository
-from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.llm import role_clients as role_clients_mod
 from relationship_quest_chat.adapters.llm.role_clients import EnvRoleClientFactory
-from relationship_quest_chat.content_cli.compiler import AggregateCompiler
-from relationship_quest_chat.content_cli.loader import load_data_tree
-from relationship_quest_chat.domain.content.aggregates import GenerationModelConfigSelection
-from relationship_quest_chat.domain.content.resolvers import resolve_model_config
 from relationship_quest_chat.ports.author import RoleClientFactory, RoleClients
 from tests.support.content import ACTIVE_CH1_UID, ACTIVE_CHARACTER_UID
-from tests.support.free_chat_ids import PARK_SERA_CHARACTER_UID, PARK_SERA_VIDEO_CALL_UID
 from tests.support.paths import REPO_ROOT
+from tests.support.role_clients import free_chat_content, matching_generation, run_content
 
 REPO = REPO_ROOT
 
@@ -38,50 +32,8 @@ class _AnyClient(_StructuredOnly, _TextOnly):
     pass
 
 
-def _file_source() -> FileContentSource:
-    return FileContentSource(REPO / "data")
-
-
-def _run_content(*, character_uid, chapter_uid):
-    compiled = AggregateCompiler(REPO / "data").compile(
-        load_data_tree(REPO / "data"), GenerationModelConfigSelection.defaults()
-    )
-    return CompiledContentRepository(compiled).run_content(
-        character_uid=character_uid,
-        chapter_uid=chapter_uid,
-    )
-
-
 def _typed_content():
-    return _run_content(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID)
-
-
-def free_chat_content():
-    """The published park-sera video call — a bundle with no assessment/final contract."""
-
-    return _run_content(
-        character_uid=PARK_SERA_CHARACTER_UID,
-        chapter_uid=PARK_SERA_VIDEO_CALL_UID,
-    )
-
-
-def _matching_generation(content):
-    source = _file_source()
-    bundle = content.chapter.prompt_bundle
-    configs = {
-        "dialogue": resolve_model_config(source, bundle.dialogue.model_config_revision),
-        "user_final": content.generation.model_configs["user_final"],
-    }
-    # 계약이 없는 역할은 프로필에도 대조할 pin이 없다(자유 통화).
-    if bundle.assessment is not None:
-        configs["assessor"] = resolve_model_config(
-            source, bundle.assessment.model_config_revision
-        )
-    if bundle.final_dialogue is not None:
-        configs["final"] = resolve_model_config(
-            source, bundle.final_dialogue.model_config_revision
-        )
-    return replace(content.generation, model_configs=configs)
+    return run_content(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID)
 
 
 def _typed_args(*, dialogue_schema: str | None = None):
@@ -92,7 +44,7 @@ def _typed_args(*, dialogue_schema: str | None = None):
             bundle,
             dialogue=replace(bundle.dialogue, response_schema_version=dialogue_schema),
         )
-    return bundle, _matching_generation(content)
+    return bundle, matching_generation(content)
 
 
 def _capable_client(config_version: str):
@@ -105,11 +57,11 @@ def test_clients_for_rejects_prompt_role_provenance_mismatch_before_provider_cal
 ) -> None:
     content = _typed_content()
     mismatched = replace(
-        _matching_generation(content),
+        matching_generation(content),
         model_configs={
-            **_matching_generation(content).model_configs,
+            **matching_generation(content).model_configs,
             "dialogue": replace(
-                _matching_generation(content).model_configs["dialogue"],
+                matching_generation(content).model_configs["dialogue"],
                 config_version="wrong-dialogue-config",
             ),
         },
@@ -129,7 +81,7 @@ def test_clients_for_rejects_prompt_role_provenance_mismatch_before_provider_cal
 
 def test_clients_for_uses_pinned_generation_profile_not_runtime_overrides(monkeypatch) -> None:
     content = _typed_content()
-    generation = _matching_generation(content)
+    generation = matching_generation(content)
     monkeypatch.setattr(role_clients_mod, "load_dotenv", lambda *args, **kwargs: None)
     monkeypatch.setenv("RQC_DIALOGUE_MODEL_CONFIG_VERSION", "runtime-override-must-not-win")
     for config in generation.model_configs.values():
@@ -297,7 +249,7 @@ def test_clients_for_builds_only_dialogue_when_the_bundle_has_no_assessor(monkey
     content = free_chat_content()
     bundle = content.chapter.prompt_bundle
     assert bundle.assessment is None and bundle.final_dialogue is None
-    generation = _matching_generation(content)
+    generation = matching_generation(content)
     monkeypatch.setattr(role_clients_mod, "load_dotenv", lambda *args, **kwargs: None)
     for config in generation.model_configs.values():
         monkeypatch.setenv(config.api_key_env, f"key-for-{config.config_version}")

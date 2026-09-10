@@ -5,7 +5,7 @@ import sqlalchemy as sa
 
 from relationship_quest_chat.adapters.storage.postgres import schema
 from relationship_quest_chat.ports.chapter_run_repository import UnknownRun
-from tests.test_split_run_repository_contract import _created, postgres_contract_repository
+from tests.support.run_scenarios import created_run, postgres_contract_repository
 
 pytestmark = pytest.mark.pg
 
@@ -13,7 +13,7 @@ pytestmark = pytest.mark.pg
 def test_control_read_is_one_scalar_snapshot_independent_of_history(pg_clean):
     # Use the release-bound wrapper when constructing historical contract content.
     bound = postgres_contract_repository(pg_clean)
-    _created(bound, "control")
+    created_run(bound, "control")
     repo = bound._inner
     statements = []
     row_counts = []
@@ -77,7 +77,7 @@ def test_control_read_is_one_scalar_snapshot_independent_of_history(pg_clean):
 
 def test_load_run_loads_pinned_content_once(pg_clean, monkeypatch):
     bound = postgres_contract_repository(pg_clean)
-    _created(bound, "control")
+    created_run(bound, "control")
     repo = bound._inner
     calls = []
     original = repo._content_repository._load_ref
@@ -108,10 +108,10 @@ def test_control_tracks_lifecycle_and_pinned_release(pg_clean):
         PostgresLifecycleCommandStore,
     )
     from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
-    from tests.test_lifecycle_commands_postgres import _finalize
+    from tests.support.lifecycle_commands import finalize_command
 
     bound = postgres_contract_repository(pg_clean)
-    _created(bound, "control")
+    created_run(bound, "control")
     repo = bound._inner
     initial = repo.read_run_control("control", "user_alice")
     # Contract helper publishes another release after the run's pinned release.
@@ -123,7 +123,7 @@ def test_control_tracks_lifecycle_and_pinned_release(pg_clean):
         head = conn.execute(sa.select(content_release_head.c.release_id)).scalar_one()
     assert initial.content_ref.release_id != head
     store = PostgresLifecycleCommandStore(pg_clean, repository=repo, runtime=ChapterRuntime())
-    store.accept(_finalize("control-end", "control"))
+    store.accept(finalize_command("control-end", "control"))
     closed = repo.read_run_control("control", "user_alice")
     assert closed.admission_closed
     assert closed.content_ref == initial.content_ref
@@ -133,7 +133,7 @@ def test_control_snapshot_does_not_mix_committed_and_inflight_cursor(pg_clean):
     # Hold a projector-shaped cursor transaction open across reads. Both scalar
     # tables become visible at the same commit boundary; no Python hydration.
     bound = postgres_contract_repository(pg_clean)
-    _created(bound, "control")
+    created_run(bound, "control")
     repo = bound._inner
     with pg_clean.connect() as writer:
         transaction = writer.begin()
@@ -160,7 +160,7 @@ def test_control_read_lock_deadline_releases_database_work(pg_clean):
     from relationship_quest_chat.ports.chapter_run_repository import CanonicalReadDeadlineExceeded
 
     repo = postgres_contract_repository(pg_clean)
-    _created(repo, "control-deadline")
+    created_run(repo, "control-deadline")
     with pg_clean.begin() as blocker:
         blocker.execute(sa.text("LOCK TABLE runtime.chapter_runs IN ACCESS EXCLUSIVE MODE"))
         started = time.monotonic()

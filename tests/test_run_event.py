@@ -3,28 +3,7 @@ import json
 
 import pytest
 
-
-def payload():
-    return dict(
-        eventId="generation:1",
-        eventKind="GENERATION_TERMINAL",
-        schemaVersion=1,
-        ownerId="owner",
-        runId="run",
-        characterUid="char",
-        chapterUid="chapter",
-        stateVersion=1,
-        committedAt="2026-09-09T00:00:00Z",
-        jobId="job",
-        attempt=1,
-        turnNo=1,
-        terminalEventId="1",
-        outcome="READY",
-        canonicalResultRef=dict(
-            ownerId="owner", runId="run", jobId="job", attempt=1, terminalEventId="1"
-        ),
-        segmentCount=2,
-    )
+from tests.support.run_events import payload
 
 
 def test_event_is_immutable_and_digest_is_canonical_utf8():

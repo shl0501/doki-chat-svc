@@ -20,8 +20,8 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     CanonicalResultsUnavailable,
     GenerationReference,
 )
-from tests.test_split_run_repository_contract import _created, postgres_contract_repository
-from tests.test_turn_output_repository_contract import _commit_ready
+from tests.support.generation_jobs import commit_ready_text, failed_committed_reference
+from tests.support.run_scenarios import created_run, postgres_contract_repository
 
 pytestmark = pytest.mark.pg
 
@@ -35,7 +35,7 @@ def _ready_reference(repository, run_id: str, message_id: str, index: int = 1):
         tts_client_id=None,
         lease_seconds=30,
     ).job
-    _commit_ready(
+    commit_ready_text(
         repository,
         run_id,
         job.job_id,
@@ -56,7 +56,7 @@ def _ready_reference(repository, run_id: str, message_id: str, index: int = 1):
 
 def test_postgres_batch_returns_twenty_exact_results_in_order(pg_clean) -> None:
     repository = postgres_contract_repository(pg_clean)
-    _created(repository, "batch-twenty", user_id="owner-a")
+    created_run(repository, "batch-twenty", user_id="owner-a")
     seeded: list[GenerationReference] = []
     with pg_clean.begin() as connection:
         for index in range(1, 21):
@@ -127,7 +127,7 @@ def test_postgres_batch_returns_twenty_exact_results_in_order(pg_clean) -> None:
 
 def test_postgres_batch_accepts_past_worker_result_and_maximum_user_text(pg_clean) -> None:
     repository = postgres_contract_repository(pg_clean)
-    _created(repository, "batch-worker", user_id="owner-a")
+    created_run(repository, "batch-worker", user_id="owner-a")
     user_text = ('"\\\n한😀' * 800)[:4000]
     job = repository.start_generation_attempt(
         "batch-worker",
@@ -137,7 +137,7 @@ def test_postgres_batch_accepts_past_worker_result_and_maximum_user_text(pg_clea
         tts_client_id=None,
         lease_seconds=30,
     ).job
-    _commit_ready(repository, "batch-worker", job.job_id, job, text='reply "한글😀"\n')
+    commit_ready_text(repository, "batch-worker", job.job_id, job, text='reply "한글😀"\n')
     snapshot = repository.generation_result_for_message("batch-worker", "message-1")
     with pg_clean.begin() as connection:
         connection.execute(
@@ -170,7 +170,7 @@ def test_postgres_batch_accepts_past_worker_result_and_maximum_user_text(pg_clea
 
 def test_postgres_batch_rejects_a_nonready_current_result(pg_clean) -> None:
     repository = postgres_contract_repository(pg_clean)
-    _created(repository, "batch-nonready", user_id="owner-a")
+    created_run(repository, "batch-nonready", user_id="owner-a")
     reference = _ready_reference(repository, "batch-nonready", "message-1")
     with pg_clean.begin() as connection:
         connection.execute(
@@ -199,7 +199,7 @@ def test_postgres_batch_rejects_a_nonready_current_result(pg_clean) -> None:
 )
 def test_postgres_batch_rejects_every_identity_mismatch(pg_clean, mutation) -> None:
     repository = postgres_contract_repository(pg_clean)
-    _created(repository, "batch-mismatch", user_id="owner-a")
+    created_run(repository, "batch-mismatch", user_id="owner-a")
     reference = _ready_reference(repository, "batch-mismatch", "message-1")
 
     error = (
@@ -217,7 +217,7 @@ def test_postgres_batch_rejects_every_identity_mismatch(pg_clean, mutation) -> N
 
 def test_postgres_batch_hides_foreign_and_missing_results_with_same_error(pg_clean) -> None:
     repository = postgres_contract_repository(pg_clean)
-    _created(repository, "batch-private", user_id="owner-a")
+    created_run(repository, "batch-private", user_id="owner-a")
     reference = _ready_reference(repository, "batch-private", "message-1")
 
     for user_id, candidate in [
@@ -234,7 +234,7 @@ def test_postgres_batch_hides_foreign_and_missing_results_with_same_error(pg_cle
 
 def test_postgres_batch_returns_nothing_when_a_later_reference_is_missing(pg_clean) -> None:
     repository = postgres_contract_repository(pg_clean)
-    _created(repository, "batch-atomic", user_id="owner-a")
+    created_run(repository, "batch-atomic", user_id="owner-a")
     valid = _ready_reference(repository, "batch-atomic", "message-1")
     missing = replace(valid, client_message_id="missing")
 
@@ -248,7 +248,7 @@ def test_postgres_batch_returns_nothing_when_a_later_reference_is_missing(pg_cle
 
 def test_postgres_oversize_is_rejected_before_payload_select(pg_clean) -> None:
     repository = postgres_contract_repository(pg_clean)
-    _created(repository, "batch-large", user_id="owner-a")
+    created_run(repository, "batch-large", user_id="owner-a")
     reference = _ready_reference(repository, "batch-large", "message-1")
     with pg_clean.begin() as connection:
         connection.execute(
@@ -279,7 +279,7 @@ def test_postgres_oversize_is_rejected_before_payload_select(pg_clean) -> None:
 
 def test_postgres_batch_uses_one_repeatable_read_snapshot(pg_clean) -> None:
     repository = postgres_contract_repository(pg_clean)
-    _created(repository, "batch-snapshot", user_id="owner-a")
+    created_run(repository, "batch-snapshot", user_id="owner-a")
     reference = _ready_reference(repository, "batch-snapshot", "message-1")
     read_engine = sa.create_engine(pg_clean.url)
     reader = PostgresChapterRunRepository(read_engine)
@@ -336,7 +336,7 @@ def test_postgres_batch_uses_one_repeatable_read_snapshot(pg_clean) -> None:
 
 def test_postgres_batch_does_not_wait_for_run_lock(pg_clean) -> None:
     repository = postgres_contract_repository(pg_clean)
-    _created(repository, "batch-unlocked", user_id="owner-a")
+    created_run(repository, "batch-unlocked", user_id="owner-a")
     reference = _ready_reference(repository, "batch-unlocked", "message-1")
     holder = pg_clean.connect()
     transaction = holder.begin()
@@ -360,56 +360,13 @@ def test_postgres_batch_does_not_wait_for_run_lock(pg_clean) -> None:
     assert result[0].reference == reference
 
 
-def _failed_committed_reference(engine):
-    from relationship_quest_chat.domain.turn_output import TextSegment
-
-    repository = postgres_contract_repository(engine)
-    runtime, before, version = _created(repository, "failed-committed", user_id="owner-a")
-    writer = PostgresChapterRunRepository(engine, run_events_enabled=True)
-    started = writer.start_generation_attempt(
-        "failed-committed",
-        "message",
-        "hello",
-        execution_mode=GenerationExecutionMode.INLINE,
-        tts_client_id=None,
-        lease_seconds=30,
-    )
-    after = runtime.commit_dialogue(
-        before, user_message="hello", character_dialogue="committed words"
-    )
-    writer.project_generation_text(
-        started.job.job_id,
-        before=before,
-        after=after,
-        expected_state_version=version,
-        claim_attempt=1,
-        segments=(TextSegment("segment-1", "committed words"),),
-    )
-    failed = writer.fail_generation(
-        started.job.job_id,
-        error_code="OUTPUT_INTERRUPTED",
-        retryable=True,
-        message="",
-        claim_attempt=1,
-    )
-    ref = GenerationReference(
-        run_id="failed-committed",
-        client_message_id="message",
-        generation_job_id=started.job.job_id,
-        attempt=1,
-        terminal_event_id=failed.event_id,
-        execution_mode=GenerationExecutionMode.INLINE,
-    )
-    return writer, ref, failed
-
-
 def test_failed_committed_batch_hydrates_exact_original_dialogue_and_cannot_retry(pg_clean):
     from relationship_quest_chat.application.canonical_generation_read import (
         CanonicalGenerationRead,
     )
     from relationship_quest_chat.ports.chapter_run_repository import TurnSuperseded
 
-    writer, ref, failed = _failed_committed_reference(pg_clean)
+    writer, ref, failed = failed_committed_reference(pg_clean)
     body = CanonicalGenerationRead(writer).read(
         (ref,), user_id="owner-a", deadline_monotonic=time.monotonic() + 2
     )[0]
@@ -435,7 +392,7 @@ def test_failed_committed_batch_hydrates_exact_original_dialogue_and_cannot_retr
 
 @pytest.mark.parametrize("mutation", ["owner", "job", "attempt", "terminal"])
 def test_failed_committed_batch_preserves_identity_fences(pg_clean, mutation):
-    writer, ref, _ = _failed_committed_reference(pg_clean)
+    writer, ref, _ = failed_committed_reference(pg_clean)
     owner = "owner-a"
     if mutation == "owner":
         owner = "owner-b"
@@ -452,7 +409,7 @@ def test_failed_committed_batch_preserves_identity_fences(pg_clean, mutation):
 
 
 def test_failed_committed_oversize_rejected_before_dialogue_hydration(pg_clean):
-    writer, ref, _ = _failed_committed_reference(pg_clean)
+    writer, ref, _ = failed_committed_reference(pg_clean)
     with pg_clean.begin() as conn:
         conn.execute(
             schema.generation_jobs.update()
@@ -478,7 +435,7 @@ def test_failed_committed_oversize_rejected_before_dialogue_hydration(pg_clean):
 
 def test_failed_without_commit_is_not_a_canonical_dialogue_result(pg_clean):
     repository = postgres_contract_repository(pg_clean)
-    _created(repository, "failed-no-commit", user_id="owner-a")
+    created_run(repository, "failed-no-commit", user_id="owner-a")
     job = repository.start_generation_attempt(
         "failed-no-commit",
         "message",

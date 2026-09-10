@@ -6,7 +6,6 @@ from alembic import command
 from alembic.config import Config
 
 from tests.support.paths import REPO_ROOT
-from tests.test_fresh_migration_path import fresh_database  # noqa: F401
 
 pytestmark = pytest.mark.pg
 

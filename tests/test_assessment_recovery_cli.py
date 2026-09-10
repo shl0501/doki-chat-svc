@@ -9,7 +9,7 @@ import pytest
 import sqlalchemy as sa
 
 from relationship_quest_chat.adapters.storage.postgres import schema
-from tests.test_split_run_repository_contract import _enqueue_turns, postgres_contract_repository
+from tests.support.run_scenarios import enqueue_turns, postgres_contract_repository
 
 
 def test_recovery_cli_requires_attribution_before_opening_database():
@@ -35,7 +35,7 @@ def test_recovery_cli_requires_attribution_before_opening_database():
 @pytest.mark.pg
 def test_cli_inspect_is_read_only_and_recover_persists_receipt(pg_clean):
     repository = postgres_contract_repository(pg_clean)
-    _enqueue_turns(repository, "cli-run", 1, meeting_context="ARRANGED_INTRODUCTION")
+    enqueue_turns(repository, "cli-run", 1, meeting_context="ARRANGED_INTRODUCTION")
     (job,) = repository.claim_assessment_jobs(batch=1, lease_seconds=300)
     repository.fail_assessment_job(
         job.run_id,
@@ -87,16 +87,16 @@ def test_cli_inspect_is_read_only_and_recover_persists_receipt(pg_clean):
 @pytest.mark.pg
 def test_cli_reports_actual_blocked_gap_age_and_excludes_abandoned(pg_clean):
     from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
-    from tests.test_assessment_projection_postgres import _result
+    from tests.support.assessment_results import stored_result_for_turn
 
     repository = postgres_contract_repository(pg_clean)
-    _enqueue_turns(repository, "gap-age-run", 2, meeting_context="ARRANGED_INTRODUCTION")
+    enqueue_turns(repository, "gap-age-run", 2, meeting_context="ARRANGED_INTRODUCTION")
     jobs = {
         job.turn_no: job for job in repository.claim_assessment_jobs(batch=2, lease_seconds=300)
     }
     repository.store_claimed_assessment_result(
         "gap-age-run",
-        result=_result(repository, "gap-age-run", 2),
+        result=stored_result_for_turn(repository, "gap-age-run", 2),
         claim_version=jobs[2].claim_version,
     )
     with pg_clean.begin() as conn:

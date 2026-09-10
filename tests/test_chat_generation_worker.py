@@ -75,7 +75,7 @@ from relationship_quest_chat.ports.turn_output import (
 )
 from tests.support.content import ACTIVE_CH1_UID, ACTIVE_CHARACTER_UID
 from tests.support.paths import DATA_DIR
-from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory, StubDialogue
+from tests.support.scripted_pipeline import ScriptedPipeline, ScriptedPipelineFactory, StubDialogue
 
 _DATA = DATA_DIR
 _ROUND_TRIP_DIALOGUE = "안녕하세요. 오늘 날씨 좋네요."

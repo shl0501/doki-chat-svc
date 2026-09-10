@@ -18,12 +18,12 @@ from tests.support.active_content import active_chapter_revisions, active_quest_
 from tests.support.content_tree import (
     write_json,
 )
-from tests.support.paths import REPO_ROOT
-from tests.test_content_bump import (
-    ACTIVE_CHARACTER_UIDS,
+from tests.support.legacy_release import (
+    ACTIVE_CHARACTER_UID_STRINGS,
     LEGACY_ACTIVE_QUESTS,
     materialize_legacy_slug_release,
 )
+from tests.support.paths import REPO_ROOT
 
 DATA = REPO_ROOT / "data"
 LEE_SEOYEON_UID = "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe"
@@ -266,7 +266,7 @@ def test_uid_canonical_bump_cli_preserves_retired_slug_history(
         for item in manifest["pointers"]
         if item["kind"] == "quest" and item["state"] == "RETIRED"
     }
-    assert active == ACTIVE_CHARACTER_UIDS
+    assert active == ACTIVE_CHARACTER_UID_STRINGS
     assert all(retired[slug] is None for slug in LEGACY_ACTIVE_QUESTS)
 
 

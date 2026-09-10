@@ -14,7 +14,7 @@ from tests.support.free_chat_journey import (
     completed_park_sera_playthrough,
     free_chat_store,
 )
-from tests.test_poc_live_generation import ScriptedPipeline, StubDialogue
+from tests.support.scripted_pipeline import ScriptedPipeline, StubDialogue
 
 USER_ID = "oauth-user"
 

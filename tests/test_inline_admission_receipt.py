@@ -6,16 +6,21 @@ import asyncio
 
 import pytest
 
+from relationship_quest_chat.adapters.storage.in_memory import InMemoryChapterRunRepository
 from relationship_quest_chat.domain.turn_output import GenerationStatus
-from tests.test_inline_generation_asgi_disconnect import (  # noqa: F401
-    BlockingText,
-    service_for,
-)
-from tests.test_inline_generation_asgi_disconnect import (
-    repository as _repository_fixture,
-)
+from tests.support.inline_fakes import BlockingText, inline_service_for
+from tests.support.run_scenarios import created_run, postgres_contract_repository
 
-repository = _repository_fixture
+
+@pytest.fixture(params=["memory", pytest.param("postgres", marks=pytest.mark.pg)])
+def repository(request):
+    repo = (
+        postgres_contract_repository(request.getfixturevalue("pg_clean"))
+        if request.param == "postgres"
+        else InMemoryChapterRunRepository()
+    )
+    created_run(repo, "disconnect-run")
+    return repo
 
 
 @pytest.mark.parametrize("opening", [False, True])
@@ -34,7 +39,7 @@ def test_admission_commit_then_error_cleans_exact_attempt(repository, opening):
 
     async def scenario():
         text = BlockingText()
-        service, calls, capacity = service_for(LostResponse(), text)
+        service, calls, capacity = inline_service_for(LostResponse(), text)
         try:
             with pytest.raises(OSError, match="commit result lost"):
                 if opening:
@@ -78,7 +83,7 @@ def test_uncertain_admission_read_keeps_slot_until_receipt_is_reconciled(reposit
     async def scenario():
         nonlocal reads_available
         text = BlockingText()
-        service, calls, capacity = service_for(LostResponse(), text)
+        service, calls, capacity = inline_service_for(LostResponse(), text)
         task = asyncio.create_task(
             service.open_opening("disconnect-run", "m")
             if opening
@@ -114,10 +119,10 @@ def test_uncertain_admission_read_keeps_slot_until_receipt_is_reconciled(reposit
 @pytest.mark.parametrize("retry", [False, True])
 def test_rolled_back_receipt_does_not_close_other_process_winner(pg_clean, opening, retry):
     from relationship_quest_chat.domain.turn_output import GenerationExecutionMode
-    from tests.test_split_run_repository_contract import _created, postgres_contract_repository
+    from tests.support.run_scenarios import created_run, postgres_contract_repository
 
     repository = postgres_contract_repository(pg_clean)
-    _created(repository, "disconnect-run")
+    created_run(repository, "disconnect-run")
     original = repository.start_opening_attempt if opening else repository.start_generation_attempt
     args = ("disconnect-run", "m") if opening else ("disconnect-run", "m", "hello")
     kwargs = dict(
@@ -156,7 +161,7 @@ def test_rolled_back_receipt_does_not_close_other_process_winner(pg_clean, openi
 
     async def scenario():
         text = BlockingText()
-        service, calls, capacity = service_for(RollbackThenAnotherWinner(), text)
+        service, calls, capacity = inline_service_for(RollbackThenAnotherWinner(), text)
         try:
             with pytest.raises(OSError, match="before commit"):
                 if opening:
@@ -189,10 +194,10 @@ def test_receipt_confirmation_waits_for_inflight_admission_transaction(pg_clean)
 
     from relationship_quest_chat.domain.turn_output import GenerationExecutionMode
     from relationship_quest_chat.ports.chapter_run_repository import GenerationAdmissionReceipt
-    from tests.test_split_run_repository_contract import _created, postgres_contract_repository
+    from tests.support.run_scenarios import created_run, postgres_contract_repository
 
     repository = postgres_contract_repository(pg_clean)
-    _created(repository, "disconnect-run")
+    created_run(repository, "disconnect-run")
     receipt = GenerationAdmissionReceipt()
     committing, release = threading.Event(), threading.Event()
     armed = True

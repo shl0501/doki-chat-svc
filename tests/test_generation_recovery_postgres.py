@@ -1,16 +1,15 @@
 import pytest
 import sqlalchemy as sa
 
-from tests.test_assessment_admission import start
-from tests.test_split_run_repository_contract import _created, postgres_contract_repository
-from tests.test_turn_output_repository_contract import _commit_ready
+from tests.support.generation_jobs import commit_ready_text, start
+from tests.support.run_scenarios import created_run, postgres_contract_repository
 
 pytestmark = pytest.mark.pg
 
 
 def _setup(engine):
     repo = postgres_contract_repository(engine)
-    _created(repo, "recover-run", user_id="recover-owner")
+    created_run(repo, "recover-run", user_id="recover-owner")
     repo._inner._run_events_enabled = True
     job = start(repo, "recover-run", "recover-message").job
     reference = dict(
@@ -34,7 +33,7 @@ def test_recovery_active_and_terminal_are_exact_and_survive_feed_ack(pg_clean):
     assert recover_generations(pg_clean, [reference]) == [
         dict(reference=reference, runEvent=None, errorCode=None)
     ]
-    _commit_ready(repo, job.run_id, job.job_id, job, text="private full dialogue")
+    commit_ready_text(repo, job.run_id, job.job_id, job, text="private full dialogue")
     result = recover_generations(pg_clean, [reference])[0]
     assert result["runEvent"]["outcome"] == "READY"
     assert "private full dialogue" not in str(result)
@@ -122,13 +121,13 @@ def test_pinned_first_terminal_recovers_without_fabricated_accepted(pg_clean):
     from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
     from relationship_quest_chat.domain.turn_output import GenerationExecutionMode
     from tests.support.content import start_kwargs
-    from tests.test_split_run_repository_contract import _new_run
+    from tests.support.run_scenarios import new_contract_run
 
     repository = postgres_contract_repository(pg_clean)
     snapshot = ChapterRuntime().start(
         "recover-pinned", opening_dialogue="pinned secret", **start_kwargs()
     )
-    repository.create_run(_new_run("recover-pinned"), initial_snapshot=snapshot)
+    repository.create_run(new_contract_run("recover-pinned"), initial_snapshot=snapshot)
     writer = PostgresChapterRunRepository(pg_clean, run_events_enabled=True)
     started = writer.start_opening_attempt(
         "recover-pinned",
@@ -161,7 +160,7 @@ def test_recovery_terminal_attempt_index_excludes_historical_retries(pg_clean):
     )
 
     repo, job, reference = _setup(pg_clean)
-    _commit_ready(repo, job.run_id, job.job_id, job, text="private text")
+    commit_ready_text(repo, job.run_id, job.job_id, job, text="private text")
     with pg_clean.begin() as conn:
         conn.execute(
             sa.text(
@@ -236,9 +235,9 @@ def test_recovery_preserves_committed_failure_receipt_without_dialogue(pg_clean)
     from relationship_quest_chat.adapters.storage.postgres.generation_recovery import (
         recover_generations,
     )
-    from tests.test_canonical_generation_read_postgres import _failed_committed_reference
+    from tests.support.generation_jobs import failed_committed_reference
 
-    _, canonical, failed = _failed_committed_reference(pg_clean)
+    _, canonical, failed = failed_committed_reference(pg_clean)
     reference = dict(
         ownerId="owner-a",
         runId=canonical.run_id,

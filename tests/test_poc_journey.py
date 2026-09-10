@@ -19,21 +19,19 @@ from tests.support.content import (
     archived_quest_spec,
     chapter_content,
 )
-from tests.support.uid_run_store import UidRunStore as RunStore
-from tests.test_poc_live_generation import (
+from tests.support.scripted_pipeline import (
+    CH1_PASS_MESSAGES,
+    CH1_PASS_PROPOSAL,
     ScriptedPipeline,
     ScriptedPipelineFactory,
     StubAssessment,
     StubDialogue,
     StubUserFinalMessage,
+    ch1_pass_pipeline_with_user_final,
     musical_preference_disclosed,
     simple_assessment,
 )
-from tests.test_poc_store_persistence import (
-    _CH1_PASS_MESSAGES,
-    _CH1_PROPOSAL,
-    _ch1_pass_pipeline,
-)
+from tests.support.uid_run_store import UidRunStore as RunStore
 
 # 승격 뒤 활성 pointer에서 내려간 donor — 그 팩이 저작한 게이트 의미를 고정하는
 # 테스트만 이 id를 쓴다.
@@ -60,7 +58,7 @@ def _ch1_failed_attempt(
     )
     for message in messages:
         store.send_message(created["runId"], message, user_id="oauth-user")
-    terminal = store.send_message(created["runId"], _CH1_PROPOSAL, user_id="oauth-user")
+    terminal = store.send_message(created["runId"], CH1_PASS_PROPOSAL, user_id="oauth-user")
     journey = store.character_journey(character_uid, user_id="oauth-user")
     return {
         "terminal": terminal,
@@ -86,7 +84,7 @@ def test_readiness_failure_defers_and_stays_retryable() -> None:
                 )
             )
         ],
-        user_final_script=[StubUserFinalMessage(_CH1_PROPOSAL)],
+        user_final_script=[StubUserFinalMessage(CH1_PASS_PROPOSAL)],
         final_script=[StubDialogue("조금만 더 이야기해 봐요.")],
     )
     result = _ch1_failed_attempt(pipeline, ("뮤지컬 좋아하세요?",))
@@ -260,7 +258,7 @@ def test_fail_retries_in_same_playthrough_with_a_new_run() -> None:
 
 def test_pass_is_sticky_and_unlocks_the_next_chapter() -> None:
     store = RunStore(
-        pipeline_factory=ScriptedPipelineFactory(_ch1_pass_pipeline()),
+        pipeline_factory=ScriptedPipelineFactory(ch1_pass_pipeline_with_user_final()),
         repository=InMemoryChapterRunRepository(),
     )
     created = store.create(
@@ -268,9 +266,9 @@ def test_pass_is_sticky_and_unlocks_the_next_chapter() -> None:
         chapter_uid=ACTIVE_CH1_UID,
         user_id="oauth-user",
     )
-    for message in _CH1_PASS_MESSAGES:
+    for message in CH1_PASS_MESSAGES:
         store.send_message(created["runId"], message, user_id="oauth-user")
-    store.send_message(created["runId"], _CH1_PROPOSAL, user_id="oauth-user")
+    store.send_message(created["runId"], CH1_PASS_PROPOSAL, user_id="oauth-user")
 
     journey = store.character_journey(ACTIVE_CHARACTER_UID, user_id="oauth-user")
 
@@ -282,49 +280,49 @@ def test_pass_is_sticky_and_unlocks_the_next_chapter() -> None:
 def test_final_pass_completes_journey_and_unlocks_free_chat() -> None:
     # 3챕터 완주 스크립트를 인수 스위트에서 그대로 빌려오므로, 그 스위트와 같은
     # 아카이브 한서윤 overlay 위에서 돌려야 한다(archived donor behavior).
-    from tests.test_poc_live_play_acceptance import (
-        _HAN,
-        _HAN_CH1,
-        _acceptance_store,
-        _ch1_pass_assess_payloads,
-        _ch1_pass_dialogue_payloads,
-        _ch2_pass_assess_payloads,
-        _ch2_pass_dialogue_payloads,
-        _ch3_pass_assess_payloads,
-        _ch3_pass_dialogue_payloads,
-        _factory,
-        _final,
-        _run_ch1_pass,
-        _run_ch2_pass,
-        _run_ch3_pass,
+    from tests.support.acceptance_play import (
+        HAN,
+        HAN_CH1,
+        acceptance_store,
+        ch1_pass_assess_payloads,
+        ch1_pass_dialogue_payloads,
+        ch2_pass_assess_payloads,
+        ch2_pass_dialogue_payloads,
+        ch3_pass_assess_payloads,
+        ch3_pass_dialogue_payloads,
+        final_payload,
+        run_ch1_pass,
+        run_ch2_pass,
+        run_ch3_pass,
+        scripted_role_factory,
     )
 
-    factory, _ = _factory(
+    factory, _ = scripted_role_factory(
         dialogue_payloads=[
-            *_ch1_pass_dialogue_payloads(),
-            *_ch2_pass_dialogue_payloads(),
-            *_ch3_pass_dialogue_payloads(),
+            *ch1_pass_dialogue_payloads(),
+            *ch2_pass_dialogue_payloads(),
+            *ch3_pass_dialogue_payloads(),
         ],
         assess_payloads=[
-            *_ch1_pass_assess_payloads(),
-            *_ch2_pass_assess_payloads(),
-            *_ch3_pass_assess_payloads(),
+            *ch1_pass_assess_payloads(),
+            *ch2_pass_assess_payloads(),
+            *ch3_pass_assess_payloads(),
         ],
         final_payloads=[
-            _final("ACCEPT_WITH_CONDITION", "좋아요. 작품이랑 일정은 같이 정해요."),
-            _final("ACCEPT", "저도 그래요. 앞으로 더 자주 봐요."),
-            _final("ACCEPT", "저도 좋아해요. 우리 이제 연인이에요."),
+            final_payload("ACCEPT_WITH_CONDITION", "좋아요. 작품이랑 일정은 같이 정해요."),
+            final_payload("ACCEPT", "저도 그래요. 앞으로 더 자주 봐요."),
+            final_payload("ACCEPT", "저도 좋아해요. 우리 이제 연인이에요."),
         ],
     )
     repository = InMemoryChapterRunRepository()
-    store = _acceptance_store(factory, repository=repository)
-    ch1 = _run_ch1_pass(store)
-    ch2, ch2_run_id = _run_ch2_pass(store, carryover_from_run_id=ch1["runId"])
-    ch3, _ = _run_ch3_pass(store, carryover_from_run_id=ch2_run_id)
+    store = acceptance_store(factory, repository=repository)
+    ch1 = run_ch1_pass(store)
+    ch2, ch2_run_id = run_ch2_pass(store, carryover_from_run_id=ch1["runId"])
+    ch3, _ = run_ch3_pass(store, carryover_from_run_id=ch2_run_id)
     assert ch2["settlement"]["outcome"] == "PASS"
     assert ch3["settlement"]["outcome"] == "PASS"
 
-    journey = store.character_journey(_HAN)
+    journey = store.character_journey(HAN)
 
     # 엔진은 완주를 판정하지 않는다(api-svc ADR-0017) — 카드가 셋 다 PASSED 인 것이
     # 우리가 말할 수 있는 전부다. "그래서 통화가 열리는가"는 api-svc 가 정한다.
@@ -337,7 +335,7 @@ def test_final_pass_completes_journey_and_unlocks_free_chat() -> None:
     assert "journeyStatus" not in journey and "capabilities" not in journey
 
     # PASS 는 sticky 하다 — 1장을 다시 열어도 이미 깬 카드가 내려가지 않는다.
-    new_run = store.create(character_uid=_HAN, chapter_uid=_HAN_CH1)
-    active_journey = store.character_journey(_HAN)
+    new_run = store.create(character_uid=HAN, chapter_uid=HAN_CH1)
+    active_journey = store.character_journey(HAN)
     assert active_journey["chapters"][0]["activeRunId"] == new_run["runId"]
     assert [c["status"] for c in active_journey["chapters"][1:3]] == ["PASSED", "PASSED"]

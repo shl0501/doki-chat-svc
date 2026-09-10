@@ -13,8 +13,8 @@ from relationship_quest_chat.domain.prompting.frame import parse_prompt_frame
 from tests.support.authored_opening import WithoutAuthoredOpening
 from tests.support.content import ACTIVE_CH1_UID, ACTIVE_CHARACTER_UID
 from tests.support.paths import DATA_DIR
+from tests.support.scripted_pipeline import ScriptedPipeline, ScriptedPipelineFactory
 from tests.support.uid_run_store import UidRunStore as RunStore
-from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
 
 
 def _authored_opening():

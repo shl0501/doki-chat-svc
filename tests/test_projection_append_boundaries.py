@@ -29,7 +29,7 @@ def test_evidence_boundary_matches_full_ledger_for_one_thousand_appends():
 def test_topic_records_match_ledger_append():
     from relationship_quest_chat.domain.topic.engine import TopicEventEngine
     from relationship_quest_chat.domain.topic.models import TopicEventLedger
-    from tests.test_split_serde import _MUSICAL_LINE, _musical_disclosure
+    from tests.support.run_scenarios import MUSICAL_LINE, musical_disclosure
 
     engine = TopicEventEngine()
     ledger = TopicEventLedger(run_id="topic")
@@ -37,8 +37,8 @@ def test_topic_records_match_ledger_append():
         kwargs = dict(
             run_id="topic",
             turn_no=turn_no,
-            candidates=(_musical_disclosure(),),
-            character_dialogue=_MUSICAL_LINE,
+            candidates=(musical_disclosure(),),
+            character_dialogue=MUSICAL_LINE,
             user_message="hi",
         )
         records = engine.project_records(
@@ -95,7 +95,7 @@ def test_compact_projection_matches_all_canonical_transition_records(turn_count)
     from relationship_quest_chat.domain.relationship.models import Direction, RelationshipAxis
     from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
     from tests.support.proposals import impact
-    from tests.test_split_serde import _MUSICAL_LINE, _musical_disclosure
+    from tests.support.run_scenarios import MUSICAL_LINE, musical_disclosure
 
     repository = InMemoryChapterRunRepository()
     runtime = ChapterRuntime()
@@ -111,7 +111,7 @@ def test_compact_projection_matches_all_canonical_transition_records(turn_count)
     )
     for turn_no in range(1, turn_count + 1):
         before = runtime.commit_dialogue(
-            snapshot, user_message="hi", character_dialogue=_MUSICAL_LINE
+            snapshot, user_message="hi", character_dialogue=MUSICAL_LINE
         )
         proposal = impact(RelationshipAxis.FAMILIARITY, "SHARED_INTEREST")
         if turn_no % 3 == 0:
@@ -124,7 +124,7 @@ def test_compact_projection_matches_all_canonical_transition_records(turn_count)
                 reason_code="PRESSURE_OR_HOSTILITY",
             )
         assessment = TurnAssessment(
-            impacts=(proposal,), topic_event_candidates=(_musical_disclosure(),), meaningful=True
+            impacts=(proposal,), topic_event_candidates=(musical_disclosure(),), meaningful=True
         )
         delta = project_assessed_turn(
             state,

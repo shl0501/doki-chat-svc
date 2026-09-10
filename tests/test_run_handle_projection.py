@@ -22,8 +22,8 @@ from tests.support.free_chat_ids import (
 )
 from tests.support.free_chat_journey import _pass_pipeline, completed_park_sera_playthrough
 from tests.support.free_chat_storage import _compiled_repository, free_chat_content, new_run
+from tests.support.scripted_pipeline import ScriptedPipeline, ScriptedPipelineFactory
 from tests.support.uid_run_store import UidRunStore
-from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
 
 USER = "projection-owner"
 

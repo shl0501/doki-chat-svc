@@ -17,7 +17,6 @@ from relationship_quest_chat.adapters.storage.postgres.lifecycle import (
     LifecycleCommandConflict,
     LifecycleCommandKind,
     LifecycleCommandState,
-    PostgresLifecycleCommandStore,
 )
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.assessment_worker.projector import project_assessment_results
@@ -25,56 +24,22 @@ from relationship_quest_chat.domain.chapter.models import ChapterStatus
 from relationship_quest_chat.domain.relationship.models import RelationshipAxis
 from relationship_quest_chat.domain.turn_output import GenerationExecutionMode, TextSegment
 from relationship_quest_chat.ports.chapter_run_repository import GenerationInProgress
+from tests.support.assessment_results import stored_result_for_turn
 from tests.support.free_chat_ids import PARK_SERA_CHARACTER_UID, PARK_SERA_VIDEO_CALL_UID
 from tests.support.free_chat_storage import free_chat_content, new_run
-from tests.test_assessment_projection_postgres import (
-    _result as stored_assessment_result,
+from tests.support.lifecycle_commands import (
+    close_command,
+    finalize_command,
+    lifecycle_store,
 )
-from tests.test_split_run_repository_contract import (
-    CHAPTER_UID,
+from tests.support.run_scenarios import (
     CHARACTER_UID,
-    _assessment,
-    _commit,
-    _created,
-    postgres_contract_repository,
+    commit_turn,
+    created_run,
+    turn_assessment,
 )
 
 pytestmark = pytest.mark.pg
-
-
-def _store(pg_clean) -> tuple[PostgresLifecycleCommandStore, object]:
-    repository = postgres_contract_repository(pg_clean)
-    inner = getattr(repository, "_inner", repository)
-    store = PostgresLifecycleCommandStore(
-        pg_clean, repository=inner, runtime=ChapterRuntime()
-    )
-    return store, repository
-
-
-def _finalize(
-    operation_id: str, run_id: str = "life-run", *, user_id: str = "user_alice"
-) -> LifecycleCommand:
-    return LifecycleCommand(
-        operation_id=operation_id,
-        run_id=run_id,
-        user_id=user_id,
-        character_uid=CHARACTER_UID,
-        chapter_uid=CHAPTER_UID,
-        command_kind=LifecycleCommandKind.FINALIZE,
-        client_action_id=operation_id,
-    )
-
-
-def _close(operation_id: str, run_id: str = "life-run") -> LifecycleCommand:
-    return LifecycleCommand(
-        operation_id=operation_id,
-        run_id=run_id,
-        user_id="user_alice",
-        character_uid=CHARACTER_UID,
-        chapter_uid=CHAPTER_UID,
-        command_kind=LifecycleCommandKind.CLOSE_WITHOUT_SETTLEMENT,
-        client_action_id=operation_id,
-    )
 
 
 def _operational_payloads(caplog: pytest.LogCaptureFixture) -> list[dict[str, object]]:
@@ -92,9 +57,9 @@ def _operational_payloads(caplog: pytest.LogCaptureFixture) -> list[dict[str, ob
 def test_finalize_command_waits_for_contiguous_assessment_then_claims_and_acks(pg_clean):
     """Catch completing a lifecycle command from raw/unprojected or missing assessment state."""
 
-    lifecycle, repository = _store(pg_clean)
-    runtime, snapshot, version = _created(repository, "life-run")
-    snapshot, version = _commit(
+    lifecycle, repository = lifecycle_store(pg_clean)
+    runtime, snapshot, version = created_run(repository, "life-run")
+    snapshot, version = commit_turn(
         repository,
         runtime,
         "life-run",
@@ -106,7 +71,7 @@ def test_finalize_command_waits_for_contiguous_assessment_then_claims_and_acks(p
         enqueue=False,
     )
 
-    accepted = lifecycle.accept(_finalize("life-op-1"))
+    accepted = lifecycle.accept(finalize_command("life-op-1"))
 
     assert accepted.state is LifecycleCommandState.PENDING
     assert lifecycle.run_ready(limit=20).waiting == 1
@@ -124,7 +89,7 @@ def test_finalize_command_waits_for_contiguous_assessment_then_claims_and_acks(p
     assessed = runtime.submit_assessment(
         before,
         turn_no=1,
-        assessment=_assessment(RelationshipAxis.TRUST, "RESPECTFUL_CURIOSITY"),
+        assessment=turn_assessment(RelationshipAxis.TRUST, "RESPECTFUL_CURIOSITY"),
     )
     repository.record_assessment("life-run", turn_no=1, before=before, after=assessed)
 
@@ -175,8 +140,8 @@ def test_finalize_command_waits_for_contiguous_assessment_then_claims_and_acks(p
 def test_command_defers_cutoff_while_active_generation_blocks_new_admission(pg_clean):
     """Catch freezing a cutoff before an accepted generation attempt reaches terminal state."""
 
-    lifecycle, repository = _store(pg_clean)
-    runtime, snapshot, version = _created(repository, "life-active")
+    lifecycle, repository = lifecycle_store(pg_clean)
+    runtime, snapshot, version = created_run(repository, "life-active")
     started = repository.start_generation_attempt(
         "life-active",
         "accepted-cm",
@@ -186,7 +151,7 @@ def test_command_defers_cutoff_while_active_generation_blocks_new_admission(pg_c
         lease_seconds=30,
     )
 
-    accepted = lifecycle.accept(_finalize("life-op-active", run_id="life-active"))
+    accepted = lifecycle.accept(finalize_command("life-op-active", run_id="life-active"))
 
     assert accepted.state is LifecycleCommandState.PENDING
     persisted = repository.load_run("life-active", user_id="user_alice")
@@ -227,16 +192,16 @@ def test_command_defers_cutoff_while_active_generation_blocks_new_admission(pg_c
 def test_replay_and_one_canonical_operation_per_run(pg_clean):
     """Catch duplicate lifecycle identities that could publish two terminal completions."""
 
-    lifecycle, repository = _store(pg_clean)
-    _created(repository, "life-once")
+    lifecycle, repository = lifecycle_store(pg_clean)
+    created_run(repository, "life-once")
 
-    first = lifecycle.accept(_finalize("life-op-once", run_id="life-once"))
-    replay = lifecycle.accept(_finalize("life-op-once", run_id="life-once"))
+    first = lifecycle.accept(finalize_command("life-op-once", run_id="life-once"))
+    replay = lifecycle.accept(finalize_command("life-op-once", run_id="life-once"))
 
     assert replay.operation_id == first.operation_id
     assert replay.state is first.state
     with pytest.raises(LifecycleCommandConflict, match="already has a lifecycle command"):
-        lifecycle.accept(_finalize("life-op-second", run_id="life-once"))
+        lifecycle.accept(finalize_command("life-op-second", run_id="life-once"))
     with pytest.raises(LifecycleCommandConflict, match="idempotency key reused"):
         lifecycle.accept(
             LifecycleCommand(
@@ -254,9 +219,9 @@ def test_replay_and_one_canonical_operation_per_run(pg_clean):
 def test_claim_work_locks_only_command_row_not_joined_run(pg_clean):
     """Catch a short claim reversing the later aggregate/run/command lock order."""
 
-    lifecycle, repository = _store(pg_clean)
-    _created(repository, "life-claim-lock-scope")
-    lifecycle.accept(_finalize("life-op-lock-scope", run_id="life-claim-lock-scope"))
+    lifecycle, repository = lifecycle_store(pg_clean)
+    created_run(repository, "life-claim-lock-scope")
+    lifecycle.accept(finalize_command("life-op-lock-scope", run_id="life-claim-lock-scope"))
     with pg_clean.begin() as conn:
         conn.execute(
             sa.text(
@@ -315,14 +280,14 @@ def test_claim_work_locks_only_command_row_not_joined_run(pg_clean):
 
 
 def _settle_one_turn(lifecycle, repository, runtime, run_id: str, operation_id: str):
-    accepted = lifecycle.accept(_finalize(operation_id, run_id=run_id))
+    accepted = lifecycle.accept(finalize_command(operation_id, run_id=run_id))
     assert accepted.state is LifecycleCommandState.PENDING
     assert lifecycle.run_ready(limit=20).waiting == 1
     before = repository.load_run(run_id, user_id="user_alice").snapshot
     assessed = runtime.submit_assessment(
         before,
         turn_no=1,
-        assessment=_assessment(RelationshipAxis.TRUST, "RESPECTFUL_CURIOSITY"),
+        assessment=turn_assessment(RelationshipAxis.TRUST, "RESPECTFUL_CURIOSITY"),
     )
     repository.record_assessment(run_id, turn_no=1, before=before, after=assessed)
     assert lifecycle.run_ready(limit=20).succeeded == 1
@@ -332,9 +297,9 @@ def _settle_one_turn(lifecycle, repository, runtime, run_id: str, operation_id: 
 def test_completion_lease_takeover_excludes_stale_ack(pg_clean):
     """Catch an old ACK retiring a completion after another consumer has claimed it."""
 
-    lifecycle, repository = _store(pg_clean)
-    runtime, snapshot, version = _created(repository, "life-lease")
-    snapshot, version = _commit(
+    lifecycle, repository = lifecycle_store(pg_clean)
+    runtime, snapshot, version = created_run(repository, "life-lease")
+    snapshot, version = commit_turn(
         repository,
         runtime,
         "life-lease",
@@ -386,9 +351,9 @@ def test_completion_lease_takeover_excludes_stale_ack(pg_clean):
 def test_completion_release_requeues_without_ack_or_compaction(pg_clean):
     """Catch deferred API work holding the Chat completion lease for 120 seconds."""
 
-    lifecycle, repository = _store(pg_clean)
-    runtime, snapshot, version = _created(repository, "life-release")
-    snapshot, version = _commit(
+    lifecycle, repository = lifecycle_store(pg_clean)
+    runtime, snapshot, version = created_run(repository, "life-release")
+    snapshot, version = commit_turn(
         repository,
         runtime,
         "life-release",
@@ -467,9 +432,9 @@ def test_completion_release_requeues_without_ack_or_compaction(pg_clean):
 def test_completion_release_is_fenced_from_expired_or_reclaimed_tokens(pg_clean):
     """Catch an old release clearing a newer completion claim."""
 
-    lifecycle, repository = _store(pg_clean)
-    runtime, snapshot, version = _created(repository, "life-release-fence")
-    snapshot, version = _commit(
+    lifecycle, repository = lifecycle_store(pg_clean)
+    runtime, snapshot, version = created_run(repository, "life-release-fence")
+    snapshot, version = commit_turn(
         repository,
         runtime,
         "life-release-fence",
@@ -522,16 +487,16 @@ def test_completion_release_is_fenced_from_expired_or_reclaimed_tokens(pg_clean)
 def test_completion_claim_filters_available_at_and_orders_fairly(pg_clean):
     """Catch released deferred completions jumping ahead of already-ready results."""
 
-    lifecycle, repository = _store(pg_clean)
+    lifecycle, repository = lifecycle_store(pg_clean)
     runtime = ChapterRuntime()
     for run_id, operation_id in (
         ("life-fair-a", "life-op-fair-a"),
         ("life-fair-b", "life-op-fair-b"),
         ("life-fair-future", "life-op-fair-future"),
     ):
-        snapshot = _created(repository, run_id)[1]
+        snapshot = created_run(repository, run_id)[1]
         version = repository.load_run(run_id, user_id="user_alice").state_version
-        snapshot, version = _commit(
+        snapshot, version = commit_turn(
             repository,
             runtime,
             run_id,
@@ -588,7 +553,7 @@ def test_completion_claim_filters_available_at_and_orders_fairly(pg_clean):
 def test_free_close_completes_unjudged_without_settlement(pg_clean):
     """Catch routing FREE close through finite settlement or dialogue generation."""
 
-    lifecycle, wrapped_repository = _store(pg_clean)
+    lifecycle, wrapped_repository = lifecycle_store(pg_clean)
     repository = getattr(wrapped_repository, "_inner", wrapped_repository)
     content = free_chat_content(repository)
     new_run(repository, "life-free", content, user_id="free-user")
@@ -622,9 +587,9 @@ def test_transient_error_before_terminal_commit_retries_after_lease_release(
 ):
     """Catch request/DB timeouts turning an accepted command into terminal FAILED."""
 
-    lifecycle, repository = _store(pg_clean)
-    runtime, snapshot, version = _created(repository, "life-transient")
-    snapshot, version = _commit(
+    lifecycle, repository = lifecycle_store(pg_clean)
+    runtime, snapshot, version = created_run(repository, "life-transient")
+    snapshot, version = commit_turn(
         repository,
         runtime,
         "life-transient",
@@ -635,14 +600,14 @@ def test_transient_error_before_terminal_commit_retries_after_lease_release(
         client_message_id="life-transient-cm-1",
         enqueue=False,
     )
-    accepted = lifecycle.accept(_finalize("life-op-transient", run_id="life-transient"))
+    accepted = lifecycle.accept(finalize_command("life-op-transient", run_id="life-transient"))
     assert accepted.state is LifecycleCommandState.PENDING
     assert lifecycle.run_ready(limit=20).waiting == 1
     before = repository.load_run("life-transient", user_id="user_alice").snapshot
     assessed = runtime.submit_assessment(
         before,
         turn_no=1,
-        assessment=_assessment(RelationshipAxis.TRUST, "RESPECTFUL_CURIOSITY"),
+        assessment=turn_assessment(RelationshipAxis.TRUST, "RESPECTFUL_CURIOSITY"),
     )
     repository.record_assessment("life-transient", turn_no=1, before=before, after=assessed)
 
@@ -691,18 +656,18 @@ def test_transient_error_before_terminal_commit_retries_after_lease_release(
 def test_lost_acceptance_response_replays_terminal_identity(pg_clean):
     """Catch lost POST 202 responses creating a second command or losing a completion."""
 
-    lifecycle, repository = _store(pg_clean)
-    _created(repository, "life-lost-response")
+    lifecycle, repository = lifecycle_store(pg_clean)
+    created_run(repository, "life-lost-response")
 
-    first = lifecycle.accept(_finalize("life-op-lost-response", run_id="life-lost-response"))
-    replay = lifecycle.accept(_finalize("life-op-lost-response", run_id="life-lost-response"))
+    first = lifecycle.accept(finalize_command("life-op-lost-response", run_id="life-lost-response"))
+    replay = lifecycle.accept(finalize_command("life-op-lost-response", run_id="life-lost-response"))
 
     assert first.state is LifecycleCommandState.PENDING
     assert replay.state is LifecycleCommandState.PENDING
     assert replay.operation_id == first.operation_id
     assert lifecycle.run_ready(limit=20).succeeded == 1
     terminal_replay = lifecycle.accept(
-        _finalize("life-op-lost-response", run_id="life-lost-response")
+        finalize_command("life-op-lost-response", run_id="life-lost-response")
     )
     assert terminal_replay.state is LifecycleCommandState.SUCCEEDED
     completions = lifecycle.claim_completions(limit=20)
@@ -712,10 +677,10 @@ def test_lost_acceptance_response_replays_terminal_identity(pg_clean):
 def test_natural_exhaustion_without_api_command_stays_unsettled(pg_clean):
     """Catch lifecycle worker auto-settling a run that exhausted turns without API authorization."""
 
-    lifecycle, repository = _store(pg_clean)
-    runtime, snapshot, version = _created(repository, "life-exhausted")
+    lifecycle, repository = lifecycle_store(pg_clean)
+    runtime, snapshot, version = created_run(repository, "life-exhausted")
     for turn in range(1, snapshot.contract.turn_limit + 1):
-        snapshot, version = _commit(
+        snapshot, version = commit_turn(
             repository,
             runtime,
             "life-exhausted",
@@ -737,8 +702,8 @@ def test_natural_exhaustion_without_api_command_stays_unsettled(pg_clean):
 def test_active_generation_cutoff_later_assessment_projection_completes(pg_clean):
     """Catch omitting an accepted generation from cutoff after it terminalizes before assessment."""
 
-    lifecycle, repository = _store(pg_clean)
-    runtime, snapshot, version = _created(repository, "life-active-complete")
+    lifecycle, repository = lifecycle_store(pg_clean)
+    runtime, snapshot, version = created_run(repository, "life-active-complete")
     started = repository.start_generation_attempt(
         "life-active-complete",
         "accepted-cm",
@@ -748,7 +713,9 @@ def test_active_generation_cutoff_later_assessment_projection_completes(pg_clean
         lease_seconds=30,
     )
     assert (
-        lifecycle.accept(_finalize("life-op-active-complete", run_id="life-active-complete")).state
+        lifecycle.accept(
+            finalize_command("life-op-active-complete", run_id="life-active-complete")
+        ).state
         is LifecycleCommandState.PENDING
     )
 
@@ -772,7 +739,7 @@ def test_active_generation_cutoff_later_assessment_projection_completes(pg_clean
     assessed = runtime.submit_assessment(
         before,
         turn_no=1,
-        assessment=_assessment(RelationshipAxis.TRUST, "RESPECTFUL_CURIOSITY"),
+        assessment=turn_assessment(RelationshipAxis.TRUST, "RESPECTFUL_CURIOSITY"),
     )
     repository.record_assessment("life-active-complete", turn_no=1, before=before, after=assessed)
 
@@ -785,10 +752,10 @@ def test_active_generation_cutoff_later_assessment_projection_completes(pg_clean
 def test_waiting_assessment_gap_survives_fresh_store_and_completes_once(pg_clean):
     """Catch restart losing a cutoff or treating an out-of-order raw result as ready."""
 
-    lifecycle, repository = _store(pg_clean)
-    runtime, snapshot, version = _created(repository, "life-restart-gap")
+    lifecycle, repository = lifecycle_store(pg_clean)
+    runtime, snapshot, version = created_run(repository, "life-restart-gap")
     for turn_no in (1, 2):
-        snapshot, version = _commit(
+        snapshot, version = commit_turn(
             repository,
             runtime,
             "life-restart-gap",
@@ -798,7 +765,7 @@ def test_waiting_assessment_gap_survives_fresh_store_and_completes_once(pg_clean
             character_dialogue=f"캐릭터 응답 {turn_no}",
             client_message_id=f"life-restart-gap-cm-{turn_no}",
         )
-    command = _finalize("life-op-restart-gap", run_id="life-restart-gap")
+    command = finalize_command("life-op-restart-gap", run_id="life-restart-gap")
     accepted = lifecycle.accept(command)
     assert accepted.state is LifecycleCommandState.PENDING
     assert lifecycle.run_ready(limit=20).waiting == 1
@@ -811,7 +778,7 @@ def test_waiting_assessment_gap_survives_fresh_store_and_completes_once(pg_clean
 
     assert repository.store_claimed_assessment_result(
         "life-restart-gap",
-        result=stored_assessment_result(repository, "life-restart-gap", 2),
+        result=stored_result_for_turn(repository, "life-restart-gap", 2),
         claim_version=claims[2].claim_version,
     )
     gap = repository.project_assessment_results(
@@ -825,7 +792,7 @@ def test_waiting_assessment_gap_survives_fresh_store_and_completes_once(pg_clean
     assert lifecycle.claim_completions(limit=20) == ()
 
     del lifecycle, repository
-    restarted, repository = _store(pg_clean)
+    restarted, repository = lifecycle_store(pg_clean)
     persisted = repository.load_run("life-restart-gap", user_id="user_alice")
     assert persisted.snapshot.settlement_cutoff_turn == 2
     assert persisted.snapshot.assessed_through_turn == 0
@@ -833,7 +800,7 @@ def test_waiting_assessment_gap_survives_fresh_store_and_completes_once(pg_clean
 
     assert repository.store_claimed_assessment_result(
         "life-restart-gap",
-        result=stored_assessment_result(repository, "life-restart-gap", 1),
+        result=stored_result_for_turn(repository, "life-restart-gap", 1),
         claim_version=claims[1].claim_version,
     )
     projected = repository.project_assessment_results(
@@ -886,9 +853,9 @@ def test_concurrent_command_claimers_produce_one_completion(pg_clean):
 
     from concurrent.futures import ThreadPoolExecutor
 
-    lifecycle, repository = _store(pg_clean)
-    runtime, snapshot, version = _created(repository, "life-concurrent")
-    snapshot, version = _commit(
+    lifecycle, repository = lifecycle_store(pg_clean)
+    runtime, snapshot, version = created_run(repository, "life-concurrent")
+    snapshot, version = commit_turn(
         repository,
         runtime,
         "life-concurrent",
@@ -920,9 +887,9 @@ def test_concurrent_command_claimers_produce_one_completion(pg_clean):
 def test_stale_work_claim_cannot_write_after_lease_takeover(pg_clean):
     """Catch an expired lifecycle worker claim committing after another worker reclaimed it."""
 
-    lifecycle, repository = _store(pg_clean)
-    _created(repository, "life-stale-claim")
-    lifecycle.accept(_finalize("life-op-stale-claim", run_id="life-stale-claim"))
+    lifecycle, repository = lifecycle_store(pg_clean)
+    created_run(repository, "life-stale-claim")
+    lifecycle.accept(finalize_command("life-op-stale-claim", run_id="life-stale-claim"))
     with pg_clean.begin() as conn:
         conn.execute(
             sa.text(
@@ -949,18 +916,18 @@ def test_stale_work_claim_cannot_write_after_lease_takeover(pg_clean):
 def test_allow_new_false_replays_existing_operation_without_insert(pg_clean):
     """Catch flag-off recovery rejecting the API replay that identifies accepted work."""
 
-    lifecycle, repository = _store(pg_clean)
-    _created(repository, "life-allow-new")
-    first = lifecycle.accept(_finalize("life-op-allow-new", run_id="life-allow-new"))
+    lifecycle, repository = lifecycle_store(pg_clean)
+    created_run(repository, "life-allow-new")
+    first = lifecycle.accept(finalize_command("life-op-allow-new", run_id="life-allow-new"))
 
     replay = lifecycle.accept(
-        _finalize("life-op-allow-new", run_id="life-allow-new"), allow_new=False
+        finalize_command("life-op-allow-new", run_id="life-allow-new"), allow_new=False
     )
 
     assert replay == first
     with pytest.raises(LifecycleAdmissionDisabled, match="admission is disabled"):
         lifecycle.accept(
-            _finalize("life-op-disabled-new", run_id="life-allow-new"),
+            finalize_command("life-op-disabled-new", run_id="life-allow-new"),
             allow_new=False,
         )
 
@@ -968,9 +935,9 @@ def test_allow_new_false_replays_existing_operation_without_insert(pg_clean):
 def test_waiting_command_not_claimed_until_durable_cursor_reaches_cutoff(pg_clean):
     """Catch lifecycle polling repeatedly loading runs that are still waiting on projection."""
 
-    lifecycle, repository = _store(pg_clean)
-    runtime, snapshot, version = _created(repository, "life-wait-claim")
-    snapshot, version = _commit(
+    lifecycle, repository = lifecycle_store(pg_clean)
+    runtime, snapshot, version = created_run(repository, "life-wait-claim")
+    snapshot, version = commit_turn(
         repository,
         runtime,
         "life-wait-claim",
@@ -982,7 +949,7 @@ def test_waiting_command_not_claimed_until_durable_cursor_reaches_cutoff(pg_clea
         enqueue=False,
     )
     assert (
-        lifecycle.accept(_finalize("life-op-wait-claim", run_id="life-wait-claim")).state
+        lifecycle.accept(finalize_command("life-op-wait-claim", run_id="life-wait-claim")).state
         is LifecycleCommandState.PENDING
     )
     assert lifecycle.run_ready(limit=20).waiting == 1
@@ -1010,9 +977,9 @@ def test_waiting_command_not_claimed_until_durable_cursor_reaches_cutoff(pg_clea
 def test_lifecycle_waiting_does_not_wake_projection_under_run_lock(pg_clean):
     """Catch lifecycle command progress taking projection-job locks in reverse order."""
 
-    lifecycle, repository = _store(pg_clean)
-    runtime, snapshot, version = _created(repository, "life-no-wake")
-    snapshot, version = _commit(
+    lifecycle, repository = lifecycle_store(pg_clean)
+    runtime, snapshot, version = created_run(repository, "life-no-wake")
+    snapshot, version = commit_turn(
         repository,
         runtime,
         "life-no-wake",
@@ -1032,7 +999,7 @@ def test_lifecycle_waiting_does_not_wake_projection_under_run_lock(pg_clean):
             )
         )
 
-    lifecycle.accept(_finalize("life-op-no-wake", run_id="life-no-wake"))
+    lifecycle.accept(finalize_command("life-op-no-wake", run_id="life-no-wake"))
     assert lifecycle.run_ready(limit=20).waiting == 1
 
     with pg_clean.connect() as conn:
@@ -1048,8 +1015,8 @@ def test_lifecycle_waiting_does_not_wake_projection_under_run_lock(pg_clean):
 def test_expired_inline_generation_lease_recovers_before_lifecycle_claim(pg_clean):
     """Catch a crashed inline generation keeping an accepted lifecycle command pending forever."""
 
-    lifecycle, repository = _store(pg_clean)
-    _created(repository, "life-expired-inline")
+    lifecycle, repository = lifecycle_store(pg_clean)
+    created_run(repository, "life-expired-inline")
     started = repository.start_generation_attempt(
         "life-expired-inline",
         "expired-cm",
@@ -1059,7 +1026,9 @@ def test_expired_inline_generation_lease_recovers_before_lifecycle_claim(pg_clea
         lease_seconds=30,
     )
     assert (
-        lifecycle.accept(_finalize("life-op-expired-inline", run_id="life-expired-inline")).state
+        lifecycle.accept(
+            finalize_command("life-op-expired-inline", run_id="life-expired-inline")
+        ).state
         is LifecycleCommandState.PENDING
     )
     with pg_clean.begin() as conn:
@@ -1078,8 +1047,7 @@ def test_expired_inline_generation_lease_recovers_before_lifecycle_claim(pg_clea
     with pg_clean.connect() as conn:
         job = conn.execute(
             sa.text(
-                "SELECT status, last_error_code "
-                "FROM runtime.generation_jobs WHERE job_id = :job_id"
+                "SELECT status, last_error_code FROM runtime.generation_jobs WHERE job_id = :job_id"
             ),
             {"job_id": started.job.job_id},
         ).one()
@@ -1091,10 +1059,10 @@ def test_expired_inline_generation_lease_recovers_before_lifecycle_claim(pg_clea
 def test_finite_close_abandons_active_run_after_accepted_generation_drains(pg_clean):
     """Catch CLOSE_WITHOUT_SETTLEMENT rejecting finite runs instead of durable abandon cleanup."""
 
-    lifecycle, repository = _store(pg_clean)
-    _created(repository, "life-finite-close")
+    lifecycle, repository = lifecycle_store(pg_clean)
+    created_run(repository, "life-finite-close")
 
-    accepted = lifecycle.accept(_close("life-op-finite-close", run_id="life-finite-close"))
+    accepted = lifecycle.accept(close_command("life-op-finite-close", run_id="life-finite-close"))
 
     assert accepted.state is LifecycleCommandState.PENDING
     assert lifecycle.run_ready(limit=20).succeeded == 1
@@ -1109,9 +1077,9 @@ def test_finite_close_abandons_active_run_after_accepted_generation_drains(pg_cl
 def test_close_existing_settlement_completes_before_publishing_result(pg_clean):
     """Catch publishing a RESOLVING status for a run that already has a modern settlement."""
 
-    lifecycle, repository = _store(pg_clean)
-    runtime, snapshot, version = _created(repository, "life-existing-settlement")
-    snapshot, version = _commit(
+    lifecycle, repository = lifecycle_store(pg_clean)
+    runtime, snapshot, version = created_run(repository, "life-existing-settlement")
+    snapshot, version = commit_turn(
         repository,
         runtime,
         "life-existing-settlement",
@@ -1132,7 +1100,7 @@ def test_close_existing_settlement_completes_before_publishing_result(pg_clean):
     assessed = runtime.submit_assessment(
         resolving,
         turn_no=1,
-        assessment=_assessment(RelationshipAxis.TRUST, "RESPECTFUL_CURIOSITY"),
+        assessment=turn_assessment(RelationshipAxis.TRUST, "RESPECTFUL_CURIOSITY"),
     )
     repository.record_assessment(
         "life-existing-settlement", turn_no=1, before=resolving, after=assessed
@@ -1146,7 +1114,7 @@ def test_close_existing_settlement_completes_before_publishing_result(pg_clean):
     )
 
     accepted = lifecycle.accept(
-        _close("life-op-existing-settlement", run_id="life-existing-settlement")
+        close_command("life-op-existing-settlement", run_id="life-existing-settlement")
     )
 
     assert accepted.state is LifecycleCommandState.PENDING
@@ -1161,8 +1129,8 @@ def test_close_existing_settlement_completes_before_publishing_result(pg_clean):
 def test_failed_generation_retry_blocked_after_lifecycle_command_accepted(pg_clean):
     """Catch retrying a failed same-message job after lifecycle input closure."""
 
-    lifecycle, repository = _store(pg_clean)
-    _created(repository, "life-retry-block")
+    lifecycle, repository = lifecycle_store(pg_clean)
+    created_run(repository, "life-retry-block")
     started = repository.start_generation_attempt(
         "life-retry-block",
         "retry-cm",
@@ -1172,7 +1140,7 @@ def test_failed_generation_retry_blocked_after_lifecycle_command_accepted(pg_cle
         lease_seconds=30,
     )
     assert (
-        lifecycle.accept(_finalize("life-op-retry-block", run_id="life-retry-block")).state
+        lifecycle.accept(finalize_command("life-op-retry-block", run_id="life-retry-block")).state
         is LifecycleCommandState.PENDING
     )
     repository.fail_generation(
@@ -1197,9 +1165,9 @@ def test_failed_generation_retry_blocked_after_lifecycle_command_accepted(pg_cle
 def test_failed_lifecycle_command_keeps_generation_admission_closed(pg_clean):
     """Catch a manually quarantined lifecycle command reopening input."""
 
-    lifecycle, repository = _store(pg_clean)
-    _created(repository, "life-failed-closed")
-    lifecycle.accept(_finalize("life-op-failed-closed", run_id="life-failed-closed"))
+    lifecycle, repository = lifecycle_store(pg_clean)
+    created_run(repository, "life-failed-closed")
+    lifecycle.accept(finalize_command("life-op-failed-closed", run_id="life-failed-closed"))
     with pg_clean.begin() as conn:
         conn.execute(
             sa.text(
@@ -1224,7 +1192,6 @@ def test_failed_lifecycle_command_keeps_generation_admission_closed(pg_clean):
         )
 
 
-
 def test_utf8_canonical_json_digest_preserves_non_ascii_bytes():
     """Catch result digests being computed over ASCII-escaped JSON rather than wire UTF-8."""
 
@@ -1237,7 +1204,7 @@ def test_utf8_canonical_json_digest_preserves_non_ascii_bytes():
 def test_lifecycle_status_uses_thin_header_without_materializing_history(pg_clean, monkeypatch):
     """Catch API status reads loading the full run transcript under lifecycle paths."""
 
-    lifecycle, wrapped_repository = _store(pg_clean)
+    lifecycle, wrapped_repository = lifecycle_store(pg_clean)
     repository = getattr(wrapped_repository, "_inner", wrapped_repository)
     content = free_chat_content(repository)
     new_run(repository, "life-thin-status", content, user_id="free-status-user")
@@ -1261,14 +1228,14 @@ def test_lifecycle_status_uses_thin_header_without_materializing_history(pg_clea
 def test_free_close_uses_thin_header_path_for_long_history(pg_clean, monkeypatch):
     """Catch FREE close hydrating unbounded dialogue history under aggregate/run locks."""
 
-    lifecycle, wrapped_repository = _store(pg_clean)
+    lifecycle, wrapped_repository = lifecycle_store(pg_clean)
     repository = getattr(wrapped_repository, "_inner", wrapped_repository)
     content = free_chat_content(repository)
     snapshot = new_run(repository, "life-free-long", content, user_id="free-long-user")
     runtime = lifecycle._runtime
     version = repository.load_run("life-free-long", user_id="free-long-user").state_version
     for turn in range(40):
-        snapshot, version = _commit(
+        snapshot, version = commit_turn(
             repository,
             runtime,
             "life-free-long",
@@ -1312,21 +1279,26 @@ def test_free_close_uses_thin_header_path_for_long_history(pg_clean, monkeypatch
     assert status == "COMPLETED"
     assert current_turn_no == 40
 
+
 def test_lifecycle_backlog_cap_serializes_concurrent_new_admission(pg_clean, monkeypatch):
     """Catch concurrent new accepts on different runs overshooting the durable backlog cap."""
 
     from concurrent.futures import ThreadPoolExecutor
 
     with pg_clean.begin() as conn:
-        conn.execute(sa.text("INSERT INTO runtime.capacity_counters(scope,hard_limit) VALUES ('lifecycle',2)"))
-    lifecycle, repository = _store(pg_clean)
+        conn.execute(
+            sa.text(
+                "INSERT INTO runtime.capacity_counters(scope,hard_limit) VALUES ('lifecycle',2)"
+            )
+        )
+    lifecycle, repository = lifecycle_store(pg_clean)
     for index in range(4):
-        _created(repository, f"life-cap-{index}", user_id=f"user_cap_{index}")
+        created_run(repository, f"life-cap-{index}", user_id=f"user_cap_{index}")
 
     def accept(index: int) -> str:
         try:
             status = lifecycle.accept(
-                _finalize(
+                finalize_command(
                     f"life-op-cap-{index}",
                     run_id=f"life-cap-{index}",
                     user_id=f"user_cap_{index}",
@@ -1350,8 +1322,8 @@ def test_lifecycle_backlog_cap_serializes_concurrent_new_admission(pg_clean, mon
 def test_opening_generation_new_work_blocked_after_lifecycle_command_accepted(pg_clean):
     """Catch opening generation admission bypassing lifecycle input closure."""
 
-    lifecycle, repository = _store(pg_clean)
-    _created(repository, "life-opening-block")
+    lifecycle, repository = lifecycle_store(pg_clean)
+    created_run(repository, "life-opening-block")
     started = repository.start_generation_attempt(
         "life-opening-block",
         "ordinary-cm",
@@ -1361,7 +1333,9 @@ def test_opening_generation_new_work_blocked_after_lifecycle_command_accepted(pg
         lease_seconds=30,
     )
     assert (
-        lifecycle.accept(_finalize("life-op-opening-block", run_id="life-opening-block")).state
+        lifecycle.accept(
+            finalize_command("life-op-opening-block", run_id="life-opening-block")
+        ).state
         is LifecycleCommandState.PENDING
     )
     repository.fail_generation(
@@ -1383,42 +1357,49 @@ def test_opening_generation_new_work_blocked_after_lifecycle_command_accepted(pg
 
 
 def test_accept_only_persists_pending_and_another_store_progresses(pg_clean, monkeypatch):
-    lifecycle, repository = _store(pg_clean)
-    _created(repository, "accept-only")
+    lifecycle, repository = lifecycle_store(pg_clean)
+    created_run(repository, "accept-only")
 
     def forbidden(*_args, **_kwargs):
         raise AssertionError("admission must not advance under the global capacity lock")
 
     monkeypatch.setattr(lifecycle, "_advance_locked", forbidden)
-    accepted = lifecycle.accept(_close("accept-only-operation", "accept-only"))
+    accepted = lifecycle.accept(close_command("accept-only-operation", "accept-only"))
     assert accepted.state is LifecycleCommandState.PENDING
     assert lifecycle.claim_completions(limit=20) == ()
     with pytest.raises(GenerationInProgress):
         repository.start_generation_attempt(
-            "accept-only", "blocked-after-accept", "hello",
-            execution_mode=GenerationExecutionMode.INLINE, tts_client_id=None,
+            "accept-only",
+            "blocked-after-accept",
+            "hello",
+            execution_mode=GenerationExecutionMode.INLINE,
+            tts_client_id=None,
             lease_seconds=30,
         )
-    replacement, _ = _store(pg_clean)
+    replacement, _ = lifecycle_store(pg_clean)
     assert replacement.run_ready(limit=20).succeeded == 1
-    replayed = replacement.accept(_close("accept-only-operation", "accept-only"))
+    replayed = replacement.accept(close_command("accept-only-operation", "accept-only"))
     assert replayed.state is LifecycleCommandState.SUCCEEDED
     assert replacement.claim_completions(limit=20)[0].operation_id == accepted.operation_id
 
 
 def test_full_backlog_still_replays_accepted_operation(pg_clean, monkeypatch):
-    lifecycle, repository = _store(pg_clean)
-    _created(repository, "life-cap-replay")
-    _created(repository, "life-cap-rejected", user_id="cap-rejected-owner")
-    command = _close("life-cap-replay-op", "life-cap-replay")
+    lifecycle, repository = lifecycle_store(pg_clean)
+    created_run(repository, "life-cap-replay")
+    created_run(repository, "life-cap-rejected", user_id="cap-rejected-owner")
+    command = close_command("life-cap-replay-op", "life-cap-replay")
     accepted = lifecycle.accept(command)
     with pg_clean.begin() as conn:
-        conn.execute(sa.text("UPDATE runtime.capacity_counters SET hard_limit=1 WHERE scope='lifecycle'"))
+        conn.execute(
+            sa.text("UPDATE runtime.capacity_counters SET hard_limit=1 WHERE scope='lifecycle'")
+        )
     assert lifecycle.accept(command) == accepted
     with pytest.raises(LifecycleBacklogFull):
-        lifecycle.accept(_finalize(
-            "life-cap-rejected-op", "life-cap-rejected", user_id="cap-rejected-owner"
-        ))
+        lifecycle.accept(
+            finalize_command(
+                "life-cap-rejected-op", "life-cap-rejected", user_id="cap-rejected-owner"
+            )
+        )
 
 
 @pytest.mark.parametrize("first", ["generation", "lifecycle"])
@@ -1426,31 +1407,39 @@ def test_generation_and_lifecycle_admission_serialize_on_run(pg_clean, first):
     """Whichever admission owns the run lock first defines the accepted generation set."""
     from concurrent.futures import ThreadPoolExecutor
 
-    lifecycle, repository = _store(pg_clean)
+    lifecycle, repository = lifecycle_store(pg_clean)
     run_id = f"life-admission-race-{first}"
-    _created(repository, run_id)
+    created_run(repository, run_id)
     held = threading.Event()
     release = threading.Event()
     first_thread = None
     outcomes = {}
 
     def hold_first_run_lock(conn, cursor, statement, parameters, context, executemany):
-        if (threading.get_ident() == first_thread and not held.is_set()
-                and "chapter_runs" in statement and "FOR UPDATE" in statement):
+        if (
+            threading.get_ident() == first_thread
+            and not held.is_set()
+            and "chapter_runs" in statement
+            and "FOR UPDATE" in statement
+        ):
             held.set()
             assert release.wait(5)
 
     def generation():
         try:
             outcomes["generation"] = repository.start_generation_attempt(
-                run_id, "racing-message", "hello", execution_mode=GenerationExecutionMode.INLINE,
-                tts_client_id=None, lease_seconds=30,
+                run_id,
+                "racing-message",
+                "hello",
+                execution_mode=GenerationExecutionMode.INLINE,
+                tts_client_id=None,
+                lease_seconds=30,
             )
         except GenerationInProgress:
             outcomes["generation"] = "closed"
 
     def lifecycle_accept():
-        outcomes["lifecycle"] = lifecycle.accept(_close(f"{run_id}-op", run_id))
+        outcomes["lifecycle"] = lifecycle.accept(close_command(f"{run_id}-op", run_id))
 
     operations = {"generation": generation, "lifecycle": lifecycle_accept}
 

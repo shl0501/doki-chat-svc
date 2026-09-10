@@ -2,10 +2,14 @@
 import pytest
 
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
-from relationship_quest_chat.domain.turn_output import GenerationExecutionMode, OpeningSource, TextSegment
+from relationship_quest_chat.domain.turn_output import (
+    GenerationExecutionMode,
+    OpeningSource,
+    TextSegment,
+)
 from relationship_quest_chat.ports.chapter_run_repository import StaleGenerationClaim
-from tests.test_assessment_admission_postgres import _terminal_fence_rows
-from tests.test_split_run_repository_contract import _created, postgres_contract_repository
+from tests.support.generation_jobs import terminal_fence_rows
+from tests.support.run_scenarios import created_run, postgres_contract_repository
 
 pytestmark = pytest.mark.pg
 
@@ -14,7 +18,7 @@ pytestmark = pytest.mark.pg
 def test_opening_retry_terminal_rejects_old_attempt_without_mutation(pg_clean, terminal_status):
     repo = postgres_contract_repository(pg_clean)
     run_id = "opening-terminal-fence"
-    _created(repo, run_id)
+    created_run(repo, run_id)
     options = dict(execution_mode=GenerationExecutionMode.INLINE, tts_client_id=None, lease_seconds=60)
     first = repo.start_opening_attempt(run_id, "opening", **options)
     repo.fail_generation(first.job.job_id, error_code="FIRST_FAILED", retryable=True,
@@ -32,14 +36,14 @@ def test_opening_retry_terminal_rejects_old_attempt_without_mutation(pg_clean, t
     else:
         terminal = repo.fail_generation(second.job.job_id, error_code="SECOND_FAILED", retryable=True,
                                         message="", claim_attempt=2)
-    durable = _terminal_fence_rows(pg_clean, run_id)
+    durable = terminal_fence_rows(pg_clean, run_id)
     with pytest.raises(StaleGenerationClaim):
         repo.commit_opening_text(second.job.job_id, claim_attempt=1, **arguments)
-    assert _terminal_fence_rows(pg_clean, run_id) == durable
+    assert terminal_fence_rows(pg_clean, run_id) == durable
     with pytest.raises(StaleGenerationClaim):
         repo.fail_generation(second.job.job_id, error_code="STALE", retryable=True,
                              message="", claim_attempt=1)
-    assert _terminal_fence_rows(pg_clean, run_id) == durable
+    assert terminal_fence_rows(pg_clean, run_id) == durable
     assert repo.fail_generation(second.job.job_id, error_code="LATE", retryable=True,
                                 message="", claim_attempt=2) == terminal
     if terminal_status == "READY":
@@ -47,5 +51,5 @@ def test_opening_retry_terminal_rejects_old_attempt_without_mutation(pg_clean, t
         assert repo.load_run(run_id).snapshot.opening_dialogue == "replacement opening"
     else:
         assert repo.load_run(run_id).snapshot.opening_dialogue is None
-    assert _terminal_fence_rows(pg_clean, run_id) == durable
+    assert terminal_fence_rows(pg_clean, run_id) == durable
     assert durable["assessment_admission_credits"] == []

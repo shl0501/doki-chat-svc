@@ -17,11 +17,8 @@ from relationship_quest_chat.adapters.storage.postgres.repository import (
 from relationship_quest_chat.assessment_worker.loop import AssessmentWorker, WorkerConfig
 from relationship_quest_chat.assessment_worker.projector import project_assessment_results
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
-from tests.test_assessment_projection_postgres import _result
-from tests.test_split_run_repository_contract import (
-    _enqueue_turns,
-    postgres_contract_repository,
-)
+from tests.support.assessment_results import stored_result_for_turn
+from tests.support.run_scenarios import enqueue_turns, postgres_contract_repository
 
 pytestmark = pytest.mark.pg
 
@@ -129,7 +126,7 @@ def test_process_restart_projects_committed_results_without_provider_replay(
 ):
     repository = postgres_contract_repository(pg_clean)
     run_id = "run_c2_process_recovery"
-    _enqueue_turns(repository, run_id, 1, meeting_context="ARRANGED_INTRODUCTION")
+    enqueue_turns(repository, run_id, 1, meeting_context="ARRANGED_INTRODUCTION")
     context = get_context("spawn")
     counter = context.Value("i", 0)
     database_url = pg_clean.url.render_as_string(hide_password=False)
@@ -159,12 +156,12 @@ def test_process_restart_projects_committed_results_without_provider_replay(
 def test_result_arrival_during_projection_keeps_the_next_version_dirty(pg_clean):
     repository = postgres_contract_repository(pg_clean)
     run_id = "run_c2_concurrent_projection"
-    _enqueue_turns(repository, run_id, 2)
+    enqueue_turns(repository, run_id, 2)
     jobs = {
         job.turn_no: job
         for job in repository.claim_assessment_jobs(batch=2, lease_seconds=300)
     }
-    first, second = (_result(repository, run_id, turn) for turn in (1, 2))
+    first, second = (stored_result_for_turn(repository, run_id, turn) for turn in (1, 2))
     repository.store_claimed_assessment_result(
         run_id, result=first, claim_version=jobs[1].claim_version,
     )
@@ -233,11 +230,13 @@ def test_result_arrival_during_projection_keeps_the_next_version_dirty(pg_clean)
 def test_run_list_uses_a_coherent_snapshot_while_projection_commits(pg_clean):
     repository = postgres_contract_repository(pg_clean)
     run_id = "run_c2_list_snapshot"
-    _enqueue_turns(repository, run_id, 1)
+    enqueue_turns(repository, run_id, 1)
     job, = repository.claim_assessment_jobs(batch=1, lease_seconds=300)
     identity = repository.load_run(run_id)
     repository.store_claimed_assessment_result(
-        run_id, result=_result(repository, run_id, 1), claim_version=job.claim_version,
+        run_id,
+        result=stored_result_for_turn(repository, run_id, 1),
+        claim_version=job.claim_version,
     )
     header_read = threading.Event()
     finish_read = threading.Event()
@@ -251,7 +250,8 @@ def test_run_list_uses_a_coherent_snapshot_while_projection_commits(pg_clean):
     with ThreadPoolExecutor(max_workers=2) as executor:
         reading = executor.submit(
             Reader(pg_clean).list_runs,
-            user_id=identity.user_id, character_uid=identity.character_uid,
+            user_id=identity.user_id,
+            character_uid=identity.character_uid,
         )
         try:
             if not header_read.wait(5):
@@ -261,12 +261,13 @@ def test_run_list_uses_a_coherent_snapshot_while_projection_commits(pg_clean):
                 pytest.fail("run list did not reach snapshot hydration")
             projecting = executor.submit(
                 repository.project_assessment_results,
-                run_id, projector=project_assessment_results,
+                run_id,
+                projector=project_assessment_results,
             )
             assert projecting.result(timeout=5).assessed_through_turn == 1
         finally:
             finish_read.set()
-        listed, = reading.result(timeout=5)
+        (listed,) = reading.result(timeout=5)
 
     # The query began before projection. Its header, aggregate and evidence must
     # all describe that same snapshot, while a new request sees the committed one.
@@ -279,11 +280,13 @@ def test_run_list_uses_a_coherent_snapshot_while_projection_commits(pg_clean):
 def test_projection_retry_delay_uses_post_attempt_database_time(pg_clean, fails):
     repository = postgres_contract_repository(pg_clean)
     run_id = "run_c2_retry_clock"
-    _enqueue_turns(repository, run_id, 2)
+    enqueue_turns(repository, run_id, 2)
     jobs = repository.claim_assessment_jobs(batch=2, lease_seconds=300)
     second = next(job for job in jobs if job.turn_no == 2)
     repository.store_claimed_assessment_result(
-        run_id, result=_result(repository, run_id, 2), claim_version=second.claim_version,
+        run_id,
+        result=stored_result_for_turn(repository, run_id, 2),
+        claim_version=second.claim_version,
     )
 
     def slow_attempt(persisted, results):
@@ -302,6 +305,11 @@ def test_projection_retry_delay_uses_post_attempt_database_time(pg_clean, fails)
         assert outcome.pending_gap is True
     assert repository.pending_assessment_projection_runs(batch=1) == ()
     with pg_clean.connect() as connection:
-        assert connection.scalar(sa.select(
-            schema.assessment_projection_jobs.c.next_retry_at > sa.func.clock_timestamp(),
-        ).where(schema.assessment_projection_jobs.c.run_id == run_id)) is True
+        assert (
+            connection.scalar(
+                sa.select(
+                    schema.assessment_projection_jobs.c.next_retry_at > sa.func.clock_timestamp(),
+                ).where(schema.assessment_projection_jobs.c.run_id == run_id)
+            )
+            is True
+        )

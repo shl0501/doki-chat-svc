@@ -13,10 +13,10 @@ from relationship_quest_chat.adapters.storage.postgres.repository import (
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.domain.relationship.models import RelationshipAxis
 from relationship_quest_chat.ports.chapter_run_repository import StaleAssessmentClaim
-from tests.test_split_run_repository_contract import (
-    _assessment,
-    _enqueue_turns,
+from tests.support.run_scenarios import (
+    enqueue_turns,
     postgres_contract_repository,
+    turn_assessment,
 )
 
 pytestmark = pytest.mark.pg
@@ -83,7 +83,7 @@ def _stale_claim_process(
         after = ChapterRuntime().submit_assessment(
             before,
             turn_no=turn_no,
-            assessment=_assessment(RelationshipAxis.FAMILIARITY, "SHARED_INTEREST"),
+            assessment=turn_assessment(RelationshipAxis.FAMILIARITY, "SHARED_INTEREST"),
         )
         payload["result_after_reclaim"] = _stale_call_outcome(
             lambda: repository.record_claimed_assessment(
@@ -137,7 +137,7 @@ def _recover_reclaim_and_complete_process(
         after = ChapterRuntime().submit_assessment(
             before,
             turn_no=turn_no,
-            assessment=_assessment(RelationshipAxis.FAMILIARITY, "SHARED_INTEREST"),
+            assessment=turn_assessment(RelationshipAxis.FAMILIARITY, "SHARED_INTEREST"),
         )
         repository.record_claimed_assessment(
             run_id,
@@ -177,7 +177,7 @@ def _complete_claim_process(
         after = ChapterRuntime().submit_assessment(
             before,
             turn_no=turn_no,
-            assessment=_assessment(RelationshipAxis(axis_value), reason),
+            assessment=turn_assessment(RelationshipAxis(axis_value), reason),
         )
         repository.record_claimed_assessment(
             run_id,
@@ -221,7 +221,7 @@ def _receive_results(results, count: int) -> dict[str, dict[str, object]]:
 def test_processes_fence_stale_renew_recovery_failure_and_result(pg_clean) -> None:
     repository = postgres_contract_repository(pg_clean)
     run_id = "run_process_lease_fence"
-    _enqueue_turns(repository, run_id, 1)
+    enqueue_turns(repository, run_id, 1)
     (stale,) = repository.claim_assessment_jobs(batch=1, lease_seconds=300.0)
     with pg_clean.begin() as connection:
         connection.execute(
@@ -315,7 +315,7 @@ def test_processes_fence_stale_renew_recovery_failure_and_result(pg_clean) -> No
 def test_processes_complete_same_run_in_reverse_and_project_contiguously(pg_clean) -> None:
     repository = postgres_contract_repository(pg_clean)
     run_id = "run_process_reverse_projection"
-    _enqueue_turns(repository, run_id, 2)
+    enqueue_turns(repository, run_id, 2)
     claims = {
         claim.turn_no: claim
         for claim in repository.claim_assessment_jobs(batch=2, lease_seconds=300.0)
@@ -326,12 +326,12 @@ def test_processes_complete_same_run_in_reverse_and_project_contiguously(pg_clea
     sequential_reference = runtime.submit_assessment(
         initial,
         turn_no=1,
-        assessment=_assessment(RelationshipAxis.FAMILIARITY, "SHARED_INTEREST"),
+        assessment=turn_assessment(RelationshipAxis.FAMILIARITY, "SHARED_INTEREST"),
     )
     sequential_reference = runtime.submit_assessment(
         sequential_reference,
         turn_no=2,
-        assessment=_assessment(RelationshipAxis.TRUST, "RESPECTFUL_CURIOSITY"),
+        assessment=turn_assessment(RelationshipAxis.TRUST, "RESPECTFUL_CURIOSITY"),
     )
     assert sequential_reference.assessed_through_turn == 2
 

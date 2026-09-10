@@ -24,8 +24,8 @@ from relationship_quest_chat.domain.turn_output import (
 )
 from relationship_quest_chat.operations.events import emit_operational_event
 from relationship_quest_chat.ports.chapter_run_repository import MAX_PENDING_ASSESSMENTS
+from tests.support.application_services import application_services
 from tests.support.content import ACTIVE_CH1_UID, ACTIVE_CHARACTER_UID
-from tests.test_application_services import application_services
 
 
 def _payloads(caplog: pytest.LogCaptureFixture) -> list[dict[str, object]]:

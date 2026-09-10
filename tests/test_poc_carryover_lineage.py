@@ -12,9 +12,8 @@ from __future__ import annotations
 import pytest
 
 from relationship_quest_chat.application.run_support import DEFAULT_LOCAL_USER_ID
-from relationship_quest_chat.domain.relationship.models import RelationshipAxis, Stage
+from relationship_quest_chat.domain.relationship.models import Stage
 from relationship_quest_chat.ports.chapter_run_repository import NewRun
-from tests.support.assessment_drain import drain_store_assessments
 from tests.support.content import (
     ACTIVE_CH1_UID,
     ACTIVE_CH2_UID,
@@ -24,79 +23,14 @@ from tests.support.content import (
     OTHER_ACTIVE_CHARACTER_UID,
 )
 from tests.support.pass_snapshot import completed_pass_snapshot
-from tests.support.uid_run_store import UidRunStore as RunStore
-from tests.test_poc_live_generation import (
-    ScriptedPipeline,
-    ScriptedPipelineFactory,
-    StubAssessment,
-    StubDialogue,
-    musical_preference_disclosed,
-    simple_assessment,
+from tests.support.scripted_pipeline import (
+    pass_ch1_run,
+    store_for_ch1_pass,
 )
-
-# 결정론적 스크립트로 ch1 PASS를 유도하는 시퀀스. 홀수 턴 RESPECTFUL_CURIOSITY/
-# FAMILIARITY, 짝수 턴 THOUGHTFUL_SELF_DISCLOSURE/TRUST를 배정하므로 4턴이면
-# positiveMeaningfulTurns>=4와 distinctPositiveReasons>=2가 모두 채워진다. 3턴째
-# 캐릭터 대사가 뮤지컬을 언급하며 `CHARACTER_PREFERENCE_DISCLOSED:MUSICAL` topic
-# 이벤트를 실어 prerequisite disclosure도 채운다 — 옛 `_synthetic_assessment`/
-# `_stub_dialogue`가 하던 일을 스크립트로 고정한 것.
-_CH1_PASS_MESSAGES = (
-    "안녕하세요, 만나서 반가워요.",
-    "저는 평소에 조용한 카페에서 책 읽는 걸 즐기는 편이에요.",
-    "이 동네에는 자주 오시는 편인가요?",
-    "저는 주말마다 이 근처를 산책하곤 해요.",
-)
-
-_MUSICAL_LINE = "저는 뮤지컬을 자주 보러 가요. 같은 장면도 배우마다 달라서 재미있더라고요."
-
-
-def _ch1_pass_pipeline() -> ScriptedPipeline:
-    """대표 활성 캐릭터 ch1을 PASS까지 끌고 가는 결정론적 스크립트."""
-
-    return ScriptedPipeline(
-        dialogue_script=[
-            StubDialogue("아, 그런 생각 자주 해요. 오늘은 날도 괜찮네요."),
-            StubDialogue("음… 듣고 보니 그렇네요. 조금 더 이야기해 볼래요?"),
-            StubDialogue(_MUSICAL_LINE),
-            StubDialogue("그 말, 의외로 마음에 남네요. 계속해 주실래요?"),
-        ],
-        assess_script=[
-            StubAssessment(simple_assessment("RESPECTFUL_CURIOSITY", RelationshipAxis.FAMILIARITY)),
-            StubAssessment(simple_assessment("THOUGHTFUL_SELF_DISCLOSURE", RelationshipAxis.TRUST)),
-            StubAssessment(
-                simple_assessment(
-                    "RESPECTFUL_CURIOSITY",
-                    RelationshipAxis.FAMILIARITY,
-                    topics=(musical_preference_disclosed("뮤지컬을 자주 보러 가요"),),
-                )
-            ),
-            StubAssessment(simple_assessment("THOUGHTFUL_SELF_DISCLOSURE", RelationshipAxis.TRUST)),
-        ],
-        final_script=[StubDialogue("좋아요. 작품이랑 일정은 맞춰 봐요.")],
-    )
-
-
-def _store_for_ch1_pass() -> RunStore:
-    return RunStore(pipeline_factory=ScriptedPipelineFactory(_ch1_pass_pipeline()))
-
-
-def _pass_ch1_run(store: RunStore) -> dict:
-    run = store.create(
-        character_uid=ACTIVE_CHARACTER_UID,
-        chapter_uid=ACTIVE_CH1_UID,
-        meeting_context="ARRANGED_INTRODUCTION",
-    )
-    for message in _CH1_PASS_MESSAGES:
-        store.send_message(run["runId"], message)
-    drain_store_assessments(store)
-    final = store.send_message(run["runId"], "다음에 같이 뮤지컬 보러 가실래요?")
-    assert final["settlement"] is not None
-    assert final["settlement"]["outcome"] == "PASS", final["settlement"]
-    return final
 
 
 def test_second_open_run_for_same_user_character_is_rejected() -> None:
-    store = _store_for_ch1_pass()
+    store = store_for_ch1_pass()
 
     run_a = store.create(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID)
     with pytest.raises(ValueError, match="open run"):
@@ -105,9 +39,9 @@ def test_second_open_run_for_same_user_character_is_rejected() -> None:
 
 
 def test_ch1_pass_records_archive() -> None:
-    store = _store_for_ch1_pass()
+    store = store_for_ch1_pass()
 
-    final = _pass_ch1_run(store)
+    final = pass_ch1_run(store)
 
     rec = store._handle.require(final["runId"])
     assert rec.pass_archive is not None
@@ -118,8 +52,8 @@ def test_ch1_pass_records_archive() -> None:
 
 
 def test_ch2_create_with_carryover_inherits_lineage() -> None:
-    store = _store_for_ch1_pass()
-    final = _pass_ch1_run(store)
+    store = store_for_ch1_pass()
+    final = pass_ch1_run(store)
     ch1_run_id = final["runId"]
     ch1_archive = store._handle.require(ch1_run_id).pass_archive
 
@@ -139,7 +73,7 @@ def test_ch2_create_with_carryover_inherits_lineage() -> None:
 
 
 def test_carryover_rejects_non_pass_run() -> None:
-    store = _store_for_ch1_pass()
+    store = store_for_ch1_pass()
     ch1 = store.create(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID)
 
     with pytest.raises(ValueError):
@@ -151,8 +85,8 @@ def test_carryover_rejects_non_pass_run() -> None:
 
 
 def test_carryover_rejects_wrong_predecessor() -> None:
-    store = _store_for_ch1_pass()
-    final = _pass_ch1_run(store)
+    store = store_for_ch1_pass()
+    final = pass_ch1_run(store)
 
     with pytest.raises(ValueError):
         store.create(
@@ -163,8 +97,8 @@ def test_carryover_rejects_wrong_predecessor() -> None:
 
 
 def test_carryover_rejects_for_ch1() -> None:
-    store = _store_for_ch1_pass()
-    final = _pass_ch1_run(store)
+    store = store_for_ch1_pass()
+    final = pass_ch1_run(store)
 
     with pytest.raises(ValueError):
         store.create(
@@ -175,8 +109,8 @@ def test_carryover_rejects_for_ch1() -> None:
 
 
 def test_carryover_rejects_and_hides_a_different_characters_pass_run() -> None:
-    store = _store_for_ch1_pass()
-    han_final = _pass_ch1_run(store)
+    store = store_for_ch1_pass()
+    han_final = pass_ch1_run(store)
     han_run_id = han_final["runId"]
 
     with pytest.raises(ValueError, match="different characterUid"):
@@ -194,8 +128,8 @@ def test_carryover_rejects_and_hides_a_different_characters_pass_run() -> None:
 
 
 def test_carryover_options_lists_eligible_and_reasons() -> None:
-    store = _store_for_ch1_pass()
-    final = _pass_ch1_run(store)
+    store = store_for_ch1_pass()
+    final = pass_ch1_run(store)
     ch1_pass_run_id = final["runId"]
 
     non_pass_run_id = store.create(

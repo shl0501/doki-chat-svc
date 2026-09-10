@@ -5,16 +5,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from relationship_quest_chat.adapters.content.local_registries import LocalModelConfigRegistry
 from relationship_quest_chat.adapters.llm.openai_responses import (
     OpenAIResponsesAuthorClient,
     OpenAIResponsesPermanentAuthorError,
 )
-from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
-from relationship_quest_chat.domain.turn_proposal_validation import (
-    CORE_TURN_PROPOSAL_JSON_SCHEMA,
-)
-from relationship_quest_chat.ports.author import StructuredAuthorRequest
+from tests.support.llm_fakes import openai_responses_config, openai_responses_request
 from tests.support.paths import REPO_ROOT
 
 PROJECT_ROOT = REPO_ROOT
@@ -33,19 +28,6 @@ class FakeResponses:
 class FakeClient:
     def __init__(self, response: object) -> None:
         self.responses = FakeResponses(response)
-
-
-def _request() -> StructuredAuthorRequest:
-    return StructuredAuthorRequest(
-        messages=(ChatMessage(ChatRole.USER, "구조화된 응답을 작성해."),),
-        response_schema_version="core-turn-proposal-v1",
-        response_schema=CORE_TURN_PROPOSAL_JSON_SCHEMA,
-        model_config_version="writer-model-dev-v1",
-    )
-
-
-def _config():
-    return LocalModelConfigRegistry(PROJECT_ROOT / "data" / "models").resolve("writer-model-dev-v1")
 
 
 def test_responses_adapter_sends_pinned_strict_schema_and_returns_metadata() -> None:
@@ -71,9 +53,9 @@ def test_responses_adapter_sends_pinned_strict_schema_and_returns_metadata() -> 
         usage=usage,
     )
     fake = FakeClient(response)
-    client = OpenAIResponsesAuthorClient(config=_config(), client=fake)
+    client = OpenAIResponsesAuthorClient(config=openai_responses_config(), client=fake)
 
-    completion = client.complete_structured(_request())
+    completion = client.complete_structured(openai_responses_request())
 
     call = fake.responses.calls[0]
     assert call["model"] == "gpt-5.6-sol"
@@ -99,7 +81,9 @@ def test_responses_adapter_treats_refusal_as_permanent_failure() -> None:
         model="gpt-5.6-sol",
         usage=None,
     )
-    client = OpenAIResponsesAuthorClient(config=_config(), client=FakeClient(response))
+    client = OpenAIResponsesAuthorClient(
+        config=openai_responses_config(), client=FakeClient(response)
+    )
 
     with pytest.raises(OpenAIResponsesPermanentAuthorError, match="refused"):
-        client.complete_structured(_request())
+        client.complete_structured(openai_responses_request())

@@ -7,8 +7,15 @@ import pytest
 from relationship_quest_chat.adapters.storage.in_memory import InMemoryChapterRunRepository
 from relationship_quest_chat.application.errors import AssessmentBarrierTimeout
 from relationship_quest_chat.assessment_worker.loop import WorkerConfig
-from tests.test_assessment_scheduler import _runs
-from tests.test_chat_worker import _TURNS, FakeClock, TurnKeyedPipeline, _open_run, _store, _worker
+from tests.support.clock import FakeClock
+from tests.support.worker_harness import (
+    WORKER_TURNS,
+    TurnKeyedPipeline,
+    assessment_store,
+    assessment_worker,
+    open_run,
+    open_runs,
+)
 
 
 class _FailedProjectionRepository(InMemoryChapterRunRepository):
@@ -27,8 +34,8 @@ def test_projection_failure_is_recovered_without_another_assessor_call():
     clock = FakeClock()
     repository = _FailedProjectionRepository(clock=clock)
     pipeline = TurnKeyedPipeline()
-    run_id, = _runs(repository, pipeline, 1)
-    assert _worker(repository, pipeline).run_once() == 1
+    run_id, = open_runs(repository, pipeline, 1)
+    assert assessment_worker(repository, pipeline).run_once() == 1
     assert repository.load_run(run_id).snapshot.assessed_through_turn == 0
     assert repository.pending_assessment_stats()[:2] == (0, 0)
     assert repository.pending_assessment_count(run_id) == 1
@@ -37,7 +44,7 @@ def test_projection_failure_is_recovered_without_another_assessor_call():
     repository.broken = False
     clock.advance(2)
     # A fresh worker with an empty inference queue must find durable projection work.
-    assert _worker(repository, pipeline).run_once() == 0
+    assert assessment_worker(repository, pipeline).run_once() == 0
     assert repository.load_run(run_id).snapshot.assessed_through_turn == 1
     assert repository.pending_assessment_count(run_id) == 0
     assert len(pipeline.assess_calls) == 1
@@ -46,11 +53,11 @@ def test_projection_failure_is_recovered_without_another_assessor_call():
 def test_already_abandoned_run_does_not_start_an_assessor_call():
     repository = InMemoryChapterRunRepository()
     pipeline = TurnKeyedPipeline()
-    store = _store(repository, pipeline)
-    run_id = _open_run(store)
-    store.send_message(run_id, _TURNS[0][0])
+    store = assessment_store(repository, pipeline)
+    run_id = open_run(store)
+    store.send_message(run_id, WORKER_TURNS[0][0])
     store.abandon(run_id)
-    assert _worker(repository, pipeline).run_once() == 0
+    assert assessment_worker(repository, pipeline).run_once() == 0
     assert pipeline.assess_calls == []
     assert repository.pending_assessment_projection_runs(batch=1) == ()
     assert repository.pending_assessment_stats()[0] == 0
@@ -86,8 +93,8 @@ def test_projection_uses_one_separate_slot_and_does_not_hold_inference_slots():
 
     repository = Repository()
     pipeline = Pipeline()
-    _runs(repository, pipeline, 5)
-    worker = _worker(
+    open_runs(repository, pipeline, 5)
+    worker = assessment_worker(
         repository, pipeline,
         config=WorkerConfig(max_in_flight=2, batch_size=2, poll_interval_seconds=0.01),
     )
@@ -119,8 +126,8 @@ def test_result_commit_response_loss_does_not_repeat_the_provider():
 
     repository = Repository()
     pipeline = TurnKeyedPipeline()
-    run_id, = _runs(repository, pipeline, 1)
-    worker = _worker(repository, pipeline)
+    run_id, = open_runs(repository, pipeline, 1)
+    worker = assessment_worker(repository, pipeline)
     assert worker.run_once() == 1
     assert repository.lost_response, "worker did not use the durable result boundary"
     assert worker.run_once() == 0
@@ -132,10 +139,10 @@ def test_finalize_waits_for_projection_even_when_inference_is_done():
     clock = FakeClock()
     repository = _FailedProjectionRepository(clock=clock)
     pipeline = TurnKeyedPipeline()
-    store = _store(repository, pipeline, final_barrier_timeout_seconds=0.01)
-    run_id = _open_run(store)
-    store.send_message(run_id, _TURNS[0][0])
-    assert _worker(repository, pipeline).run_once() == 1
+    store = assessment_store(repository, pipeline, final_barrier_timeout_seconds=0.01)
+    run_id = open_run(store)
+    store.send_message(run_id, WORKER_TURNS[0][0])
+    assert assessment_worker(repository, pipeline).run_once() == 1
     assert repository.pending_assessment_stats()[:2] == (0, 0)
 
     with pytest.raises(AssessmentBarrierTimeout):
@@ -144,7 +151,7 @@ def test_finalize_waits_for_projection_even_when_inference_is_done():
 
     repository.broken = False
     clock.advance(2)
-    assert _worker(repository, pipeline).run_once() == 0
+    assert assessment_worker(repository, pipeline).run_once() == 0
     result = store.finalize(run_id, client_action_id="c2-finalize")
     assert result["chapter"]["status"] == "COMPLETED"
     assert len(pipeline.assess_calls) == 1
@@ -169,13 +176,14 @@ def test_ready_projection_batches_drain_without_waiting_for_the_idle_poll():
     clock = FakeClock()
     repository = Repository(clock=clock)
     pipeline = TurnKeyedPipeline()
-    _runs(repository, pipeline, 5)
-    assert _worker(repository, pipeline, config=WorkerConfig(batch_size=5)).run_once() == 5
+    open_runs(repository, pipeline, 5)
+    assert assessment_worker(repository, pipeline, config=WorkerConfig(batch_size=5)).run_once() == 5
     assert repository.projected == 0
     repository.broken = False
     clock.advance(2)
-    worker = _worker(
-        repository, pipeline,
+    worker = assessment_worker(
+        repository,
+        pipeline,
         config=WorkerConfig(batch_size=1, poll_interval_seconds=10),
     )
     thread = threading.Thread(target=worker.run_forever, kwargs={"stop": stop})

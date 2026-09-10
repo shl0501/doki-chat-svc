@@ -5,40 +5,18 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 
 from relationship_quest_chat.adapters.storage.in_memory import InMemoryChapterRunRepository
-from relationship_quest_chat.domain.turn_output import GenerationExecutionMode
 from relationship_quest_chat.ports.chapter_run_repository import (
     AdmissionPolicy,
     AssessmentCapacityExceeded,
 )
-from tests.test_split_run_repository_contract import _created, _enqueue_turns
-
-
-def start(repo, run, message="m"):
-    return repo.start_generation_attempt(
-        run,
-        message,
-        "hello",
-        execution_mode=GenerationExecutionMode.INLINE,
-        tts_client_id=None,
-        lease_seconds=60,
-    )
-
-
-def configure(repo, *, mode="enforce", global_limit=2, member_limit=2, members=("member",)):
-    return repo.configure_assessment_admission(
-        AdmissionPolicy(
-            mode=mode, global_limit=global_limit, member_limit=member_limit, enforce_members=members
-        ),
-        actor="test",
-        reason="capacity verification",
-        expected_version=0,
-    )
+from tests.support.generation_jobs import configure, start
+from tests.support.run_scenarios import created_run, enqueue_turns
 
 
 def test_simultaneous_members_cannot_oversell_global_budget():
     repo = InMemoryChapterRunRepository()
     for i in range(8):
-        _created(repo, f"r{i}", user_id=f"u{i}")
+        created_run(repo, f"r{i}", user_id=f"u{i}")
     configure(repo, members=tuple(f"u{i}" for i in range(8)))
 
     def attempt(i):
@@ -55,7 +33,7 @@ def test_simultaneous_members_cannot_oversell_global_budget():
 
 def test_failed_generation_releases_but_retry_reserves_new_attempt():
     repo = InMemoryChapterRunRepository()
-    _created(repo, "r", user_id="member")
+    created_run(repo, "r", user_id="member")
     configure(repo, global_limit=1, member_limit=1)
     first = start(repo, "r")
     repo.fail_generation(
@@ -73,7 +51,7 @@ def test_failed_generation_releases_but_retry_reserves_new_attempt():
 
 def test_shadow_keeps_legacy_limit_and_enforced_cohort_can_pass_three():
     repo = InMemoryChapterRunRepository()
-    _enqueue_turns(repo, "r", 3, user_id="member")
+    enqueue_turns(repo, "r", 3, user_id="member")
     configure(repo, global_limit=8, member_limit=8)
     start(repo, "r")
     assert repo.assessment_admission_snapshot()["outstanding"] == 4

@@ -5,7 +5,7 @@ import pytest
 from relationship_quest_chat.adapters.http.service import RunStore
 from relationship_quest_chat.application.run_support import session_run_id
 from tests.support.content import ACTIVE_CHARACTER_UIDS
-from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
+from tests.support.scripted_pipeline import ScriptedPipeline, ScriptedPipelineFactory
 
 
 def test_store_list_characters_still_returns_published_packs() -> None:

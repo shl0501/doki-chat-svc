@@ -7,10 +7,10 @@ from relationship_quest_chat.assessment_worker.projector import project_assessme
 from relationship_quest_chat.domain.relationship.models import RelationshipAxis
 from relationship_quest_chat.operations.snapshot import read_operational_snapshot
 from tests.support.assessment_results import stored_assessment_result
-from tests.test_split_run_repository_contract import (
-    _assessment,
-    _enqueue_turns,
+from tests.support.run_scenarios import (
+    enqueue_turns,
     postgres_contract_repository,
+    turn_assessment,
 )
 
 pytestmark = pytest.mark.pg
@@ -20,7 +20,7 @@ pytestmark = pytest.mark.pg
 def test_operational_backlog_includes_raw_done_until_cursor_advances(pg_clean, disposition):
     repository = postgres_contract_repository(pg_clean)
     run_id = "run_operations_projection_backlog"
-    _enqueue_turns(repository, run_id, 2)
+    enqueue_turns(repository, run_id, 2)
     claims = {
         claim.turn_no: claim
         for claim in repository.claim_assessment_jobs(batch=2, lease_seconds=300)
@@ -33,7 +33,7 @@ def test_operational_backlog_includes_raw_done_until_cursor_advances(pg_clean, d
             result=stored_assessment_result(
                 repository,
                 job,
-                _assessment(RelationshipAxis.FAMILIARITY, "SHARED_INTEREST"),
+                turn_assessment(RelationshipAxis.FAMILIARITY, "SHARED_INTEREST"),
             ),
             claim_version=job.claim_version,
         )

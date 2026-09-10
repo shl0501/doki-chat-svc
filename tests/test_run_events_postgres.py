@@ -3,7 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 import sqlalchemy as sa
 
-from tests.test_run_event import payload
+from tests.support.run_events import payload
 
 pytestmark = pytest.mark.pg
 
@@ -102,10 +102,10 @@ def test_generation_admission_reserves_terminal_and_commit_atomically_emits(pg_c
     )
     from relationship_quest_chat.adapters.storage.postgres.run_events import PostgresRunEventStore
     from relationship_quest_chat.domain.turn_output import GenerationExecutionMode, TextSegment
-    from tests.test_split_run_repository_contract import _created, postgres_contract_repository
+    from tests.support.run_scenarios import created_run, postgres_contract_repository
 
     repository = postgres_contract_repository(pg_clean)
-    runtime, before, version = _created(repository, "receipt-run")
+    runtime, before, version = created_run(repository, "receipt-run")
     writer = PostgresChapterRunRepository(pg_clean, run_events_enabled=True)
     accepted = writer.start_generation_attempt(
         "receipt-run",
@@ -264,9 +264,9 @@ def test_recovery_flag_off_still_emits_failed_reserved_attempt(pg_clean):
     )
     from relationship_quest_chat.adapters.storage.postgres.run_events import PostgresRunEventStore
     from relationship_quest_chat.domain.turn_output import GenerationExecutionMode
-    from tests.test_split_run_repository_contract import _created, postgres_contract_repository
+    from tests.support.run_scenarios import created_run, postgres_contract_repository
 
-    _created(postgres_contract_repository(pg_clean), "receipt-run")
+    created_run(postgres_contract_repository(pg_clean), "receipt-run")
     enabled = PostgresChapterRunRepository(pg_clean, run_events_enabled=True)
     accepted = enabled.start_generation_attempt(
         "receipt-run",
@@ -298,9 +298,9 @@ def test_full_backlog_rejects_new_admission_without_job_or_lease(pg_clean):
         PostgresChapterRunRepository,
     )
     from relationship_quest_chat.domain.turn_output import GenerationExecutionMode
-    from tests.test_split_run_repository_contract import _created, postgres_contract_repository
+    from tests.support.run_scenarios import created_run, postgres_contract_repository
 
-    _created(postgres_contract_repository(pg_clean), "receipt-run")
+    created_run(postgres_contract_repository(pg_clean), "receipt-run")
     with pg_clean.begin() as conn:
         conn.execute(
             sa.text(
@@ -353,13 +353,13 @@ def test_pinned_opening_reserves_and_emits_without_fake_accepted_event(pg_clean)
     from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
     from relationship_quest_chat.domain.turn_output import GenerationExecutionMode
     from tests.support.content import start_kwargs
-    from tests.test_split_run_repository_contract import _new_run, postgres_contract_repository
+    from tests.support.run_scenarios import new_contract_run, postgres_contract_repository
 
     repository = postgres_contract_repository(pg_clean)
     snapshot = ChapterRuntime().start(
         "receipt-pinned", opening_dialogue="pinned dialogue", **start_kwargs()
     )
-    repository.create_run(_new_run("receipt-pinned"), initial_snapshot=snapshot)
+    repository.create_run(new_contract_run("receipt-pinned"), initial_snapshot=snapshot)
     writer = PostgresChapterRunRepository(pg_clean, run_events_enabled=True)
     started = writer.start_opening_attempt(
         "receipt-pinned",

@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import os
 import pprint
-import uuid
 
 import pytest
 import sqlalchemy as sa
@@ -18,60 +16,11 @@ from relationship_quest_chat.adapters.storage.postgres.admin_schema import admin
 from relationship_quest_chat.adapters.storage.postgres.content_schema import content_metadata
 from relationship_quest_chat.adapters.storage.postgres.schema import metadata
 from tests.support.paths import REPO_ROOT
-from tests.support.postgres import verify_disposable_postgres_database
 from tests.support.postgres_schema_snapshot import assert_schema_snapshot
 
 pytestmark = pytest.mark.pg
 
 OWNED_SCHEMAS = frozenset({"runtime", "content", "admin"})
-
-
-@pytest.fixture()
-def fresh_database(monkeypatch):
-    url = os.environ.get("RQC_DATABASE_URL")
-    if not url:
-        pytest.skip("RQC_DATABASE_URL is not set; run the disposable PostgreSQL gate")
-    base_url = sa.engine.make_url(url)
-    gate = sa.create_engine(base_url, future=True)
-    try:
-        verify_disposable_postgres_database(gate, os.environ)
-    finally:
-        gate.dispose()
-
-    database = f"rqc_test_{uuid.uuid4().hex[:12]}"
-    admin = sa.create_engine(
-        base_url.set(database="postgres"),
-        future=True,
-        isolation_level="AUTOCOMMIT",
-    )
-    try:
-        with admin.connect() as conn:
-            conn.execute(sa.text(f'CREATE DATABASE "{database}"'))
-    except Exception:  # noqa: BLE001 - unavailable CREATEDB is skip evidence
-        admin.dispose()
-        pytest.skip("PostgreSQL gate role cannot create an isolated disposable database")
-
-    target_url = base_url.set(database=database)
-    rendered = target_url.render_as_string(hide_password=False)
-    monkeypatch.setenv("RQC_DATABASE_URL", rendered)
-    monkeypatch.setenv("RQC_MIGRATION_DATABASE_URL", rendered)
-    monkeypatch.setenv("RQC_CONTENT_DATABASE_URL", rendered)
-    monkeypatch.setenv("RQC_ADMIN_DATABASE_URL", rendered)
-    target = sa.create_engine(target_url, future=True)
-    try:
-        yield target
-    finally:
-        target.dispose()
-        with admin.connect() as conn:
-            conn.execute(
-                sa.text(
-                    "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
-                    "WHERE datname = :database AND pid <> pg_backend_pid()"
-                ),
-                {"database": database},
-            )
-            conn.execute(sa.text(f'DROP DATABASE "{database}"'))
-        admin.dispose()
 
 
 def _merged_metadata() -> sa.MetaData:
@@ -320,11 +269,8 @@ def test_ordered_terminal_delivery_migration_normalizes_legacy_rows_and_downgrad
     fresh_database,
 ) -> None:
     from relationship_quest_chat.adapters.storage.postgres import schema
-    from tests.test_split_run_repository_contract import (
-        _created,
-        postgres_contract_repository,
-    )
-    from tests.test_turn_output_repository_contract import _commit_ready, _start_inline
+    from tests.support.generation_jobs import commit_ready_text, start_inline_attempt
+    from tests.support.run_scenarios import created_run, postgres_contract_repository
 
     config = Config(str(REPO_ROOT / "alembic.ini"))
     # 리포지토리는 언제나 **head 스키마**를 기술한다. 0004 가 run 에 소유자 컬럼을
@@ -341,9 +287,9 @@ def test_ordered_terminal_delivery_migration_normalizes_legacy_rows_and_downgrad
     for legacy_status in ("retryable", "permanent", "running"):
         run_id = f"migration-{legacy_status}"
         user_id = f"user-{legacy_status}"
-        _created(repository, run_id, user_id=user_id)
-        job = _start_inline(repository, run_id, legacy_status).job
-        _commit_ready(repository, run_id, job.job_id, job, text=legacy_status)
+        created_run(repository, run_id, user_id=user_id)
+        job = start_inline_attempt(repository, run_id, legacy_status).job
+        commit_ready_text(repository, run_id, job.job_id, job, text=legacy_status)
         terminal = repository.generation_terminal_event(job.job_id, claim_attempt=job.attempts)
         event_ids[legacy_status] = terminal.event_id
         payload = dict(terminal.payload)

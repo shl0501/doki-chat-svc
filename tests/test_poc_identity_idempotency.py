@@ -21,9 +21,13 @@ from tests.support.content import (
     OTHER_ACTIVE_CH1_UID,
     OTHER_ACTIVE_CHARACTER_UID,
 )
+from tests.support.scripted_pipeline import (
+    ScriptedPipeline,
+    ScriptedPipelineFactory,
+    pass_ch1_run,
+    store_for_ch1_pass,
+)
 from tests.support.uid_run_store import UidRunStore
-from tests.test_poc_carryover_lineage import _pass_ch1_run, _store_for_ch1_pass
-from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
 
 
 @pytest.fixture(params=["memory", pytest.param("postgres", marks=pytest.mark.pg)])
@@ -35,7 +39,7 @@ def repository(request):
 
         return InMemoryChapterRunRepository()
     engine = request.getfixturevalue("pg_clean")
-    from tests.test_split_run_repository_contract import postgres_contract_repository
+    from tests.support.run_scenarios import postgres_contract_repository
 
     return postgres_contract_repository(engine)
 
@@ -268,8 +272,8 @@ def test_duplicate_finalize_action_replays_the_exact_settlement(repository) -> N
 
 
 def test_carryover_options_and_selection_are_owner_scoped() -> None:
-    store = _store_for_ch1_pass()
-    passed = _pass_ch1_run(store)
+    store = store_for_ch1_pass()
+    passed = pass_ch1_run(store)
 
     own = store.carryover_options(
         ACTIVE_CHARACTER_UID,

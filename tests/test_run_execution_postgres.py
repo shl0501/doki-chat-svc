@@ -235,7 +235,7 @@ def test_inline_execution_commits_from_thin_state_without_fabricated_snapshot(pg
 
     from relationship_quest_chat.application.chapter_generation import DialogueCompleted
     from relationship_quest_chat.chat_generation_worker.dialogue import PipelineTextGenerator
-    from tests.test_inline_generation_asgi_disconnect import service_for
+    from tests.support.inline_fakes import inline_service_for
 
     repository, _ = free_run
     repository._execution_state_enabled = True
@@ -251,7 +251,7 @@ def test_inline_execution_commits_from_thin_state_without_fabricated_snapshot(pg
             return Pipeline()
 
     async def run():
-        service, calls, _ = service_for(repository, PipelineTextGenerator(repository, Factory()))
+        service, calls, _ = inline_service_for(repository, PipelineTextGenerator(repository, Factory()))
         try:
             session = await service.open("execution", "thin-inline", "plain user")
             events = [event async for event in session.events()]
@@ -315,13 +315,13 @@ def test_paged_lineage_matches_existing_archive_contract_without_ledgers(
     from relationship_quest_chat.application.assessment_input import lineage_archives_for
     from relationship_quest_chat.chat_generation_worker.dialogue import PipelineTextGenerator
     from tests.support.free_chat_journey import completed_park_sera_playthrough
-    from tests.test_free_chat_session_concurrency_postgres import USER, _call, _store
+    from tests.support.free_chat_sessions import USER, resume_session_call, session_store
 
     publish(data_dir=DATA, engine=pg_clean)
     repository = PostgresChapterRunRepository(pg_clean)
-    store = _store(repository)
+    store = session_store(repository)
     completed_park_sera_playthrough(store, USER)
-    old = _call(store, "old-call")["runId"]
+    old = resume_session_call(store, "old-call")["runId"]
     initial = repository.load_run(old)
     started = repository.start_generation_attempt(
         old,
@@ -342,7 +342,7 @@ def test_paged_lineage_matches_existing_archive_contract_without_ledgers(
         claim_attempt=started.job.attempts,
         segments=(TextSegment("s1", "past reply"),),
     )
-    current = _call(store, "current-call")["runId"]
+    current = resume_session_call(store, "current-call")["runId"]
     expected = lineage_archives_for(repository, repository.load_run(current))
     started = repository.start_generation_attempt(
         current,
@@ -439,7 +439,7 @@ def test_thin_projector_preserves_full_canonical_ledgers(pg_clean, free_run, mon
     from relationship_quest_chat.ports.chapter_run_repository import StoredAssessmentResult
     from tests.support.free_chat_storage import gated_content
     from tests.support.proposals import impact
-    from tests.test_split_serde import _MUSICAL_LINE, _musical_disclosure
+    from tests.support.run_scenarios import MUSICAL_LINE, musical_disclosure
 
     repository, _ = free_run
     initial = new_run(repository, "project-long", gated_content(repository))
@@ -448,7 +448,7 @@ def test_thin_projector_preserves_full_canonical_ledgers(pg_clean, free_run, mon
     rules = RelationshipRuleSet.for_version(pin.relationship_rule_set_version)
     assessment = TurnAssessment(
         impacts=(impact(RelationshipAxis.FAMILIARITY, "SHARED_INTEREST"),),
-        topic_event_candidates=(_musical_disclosure(),),
+        topic_event_candidates=(musical_disclosure(),),
         meaningful=True,
     )
     runtime = ChapterRuntime()
@@ -459,7 +459,7 @@ def test_thin_projector_preserves_full_canonical_ledgers(pg_clean, free_run, mon
             snapshot,
             dialogue_turns=(
                 *snapshot.dialogue_turns,
-                DialogueTurn(turn_no, "hello", _MUSICAL_LINE),
+                DialogueTurn(turn_no, "hello", MUSICAL_LINE),
             ),
         )
         snapshot = runtime.submit_assessment(
@@ -496,7 +496,7 @@ def test_thin_projector_preserves_full_canonical_ledgers(pg_clean, free_run, mon
         snapshot,
         dialogue_turns=(
             *snapshot.dialogue_turns,
-            DialogueTurn(history + 1, "hello", _MUSICAL_LINE),
+            DialogueTurn(history + 1, "hello", MUSICAL_LINE),
         ),
     )
     repository.commit_turn(

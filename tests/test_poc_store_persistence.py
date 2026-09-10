@@ -33,26 +33,18 @@ from tests.support.content import (
     ACTIVE_CHARACTER_UID,
     chapter_content,
 )
-from tests.support.uid_run_store import UidRunStore as RunStore
-from tests.test_poc_live_generation import (
+from tests.support.scripted_pipeline import (
+    CH1_FINAL_LINE,
+    CH1_PASS_MESSAGES,
+    CH1_PASS_PROPOSAL,
     ScriptedPipeline,
     ScriptedPipelineFactory,
     StubAssessment,
     StubDialogue,
-    StubUserFinalMessage,
-    musical_preference_disclosed,
+    ch1_pass_pipeline_with_user_final,
     simple_assessment,
 )
-
-_MUSICAL_LINE = "저는 뮤지컬을 자주 보러 가요. 같은 장면도 배우마다 달라서 재미있더라고요."
-_CH1_PASS_MESSAGES = (
-    "안녕하세요, 만나서 반가워요.",
-    "저는 평소에 조용한 카페에서 책 읽는 걸 즐기는 편이에요.",
-    "이 동네에는 자주 오시는 편인가요?",
-    "저는 주말마다 이 근처를 산책하곤 해요.",
-)
-_CH1_PROPOSAL = "다음에 같이 뮤지컬 보러 가실래요?"
-_CH1_FINAL_LINE = "좋아요. 작품이랑 일정은 맞춰 봐요."
+from tests.support.uid_run_store import UidRunStore as RunStore
 
 
 @pytest.fixture(params=["memory", pytest.param("postgres", marks=pytest.mark.pg)])
@@ -67,7 +59,7 @@ def repository(request):
         # `pg_clean`(전 테이블 TRUNCATE)을 쓰는 이유는 계약 스위트와 같다 — 아래
         # 테스트들은 carryover 후보 목록을 세므로 빈 저장소를 전제한다.
         engine = request.getfixturevalue("pg_clean")
-        from tests.test_split_run_repository_contract import postgres_contract_repository
+        from tests.support.run_scenarios import postgres_contract_repository
 
         return postgres_contract_repository(engine)
     raise AssertionError(request.param)
@@ -77,44 +69,6 @@ def _store_for_repository(repository, pipeline: ScriptedPipeline | None = None) 
     return RunStore(
         pipeline_factory=ScriptedPipelineFactory(pipeline or ScriptedPipeline()),
         repository=repository,
-    )
-
-
-def _ch1_pass_pipeline() -> ScriptedPipeline:
-    """ch1 PASS를 결정론적으로 유도하는 스크립트(`tests/test_poc_carryover_lineage.py`와 같은 패턴).
-
-    홀수 턴 RESPECTFUL_CURIOSITY/FAMILIARITY, 짝수 턴 THOUGHTFUL_SELF_DISCLOSURE/TRUST →
-    4턴이면 positiveMeaningfulTurns>=4·distinctPositiveReasons>=2. 3턴째 캐릭터 대사가
-    `CHARACTER_PREFERENCE_DISCLOSED:MUSICAL`을 실어 prerequisite까지 채운다.
-    """
-
-    return ScriptedPipeline(
-        dialogue_script=[
-            StubDialogue("아, 그런 생각 자주 해요. 오늘은 날도 괜찮네요."),
-            StubDialogue("음… 듣고 보니 그렇네요. 조금 더 이야기해 볼래요?"),
-            StubDialogue(_MUSICAL_LINE),
-            StubDialogue("그 말, 의외로 마음에 남네요. 계속해 주실래요?"),
-        ],
-        assess_script=[
-            StubAssessment(
-                simple_assessment("RESPECTFUL_CURIOSITY", RelationshipAxis.FAMILIARITY)
-            ),
-            StubAssessment(
-                simple_assessment("THOUGHTFUL_SELF_DISCLOSURE", RelationshipAxis.TRUST)
-            ),
-            StubAssessment(
-                simple_assessment(
-                    "RESPECTFUL_CURIOSITY",
-                    RelationshipAxis.FAMILIARITY,
-                    topics=(musical_preference_disclosed("뮤지컬을 자주 보러 가요"),),
-                )
-            ),
-            StubAssessment(
-                simple_assessment("THOUGHTFUL_SELF_DISCLOSURE", RelationshipAxis.TRUST)
-            ),
-        ],
-        user_final_script=[StubUserFinalMessage(_CH1_PROPOSAL)],
-        final_script=[StubDialogue(_CH1_FINAL_LINE)],
     )
 
 
@@ -163,24 +117,24 @@ def test_run_survives_store_restart(repository) -> None:
 def test_full_pass_run_identical_with_and_without_restart(repository) -> None:
     """매 턴 store를 갈아끼워도 최종 settlement/digest가 단일 store 실행과 동일하다."""
 
-    factory_a = ScriptedPipelineFactory(_ch1_pass_pipeline())
+    factory_a = ScriptedPipelineFactory(ch1_pass_pipeline_with_user_final())
     store_a = RunStore(pipeline_factory=factory_a, repository=repository)
     run_a = store_a.create(
         character_uid=ACTIVE_CHARACTER_UID,
         chapter_uid=ACTIVE_CH1_UID,
         meeting_context="ARRANGED_INTRODUCTION",
     )["runId"]
-    for message in _CH1_PASS_MESSAGES:
+    for message in CH1_PASS_MESSAGES:
         store_a.send_message(run_a, message)
-    dto_a = store_a.send_message(run_a, _CH1_PROPOSAL)
+    dto_a = store_a.send_message(run_a, CH1_PASS_PROPOSAL)
 
-    factory_b = ScriptedPipelineFactory(_ch1_pass_pipeline())
+    factory_b = ScriptedPipelineFactory(ch1_pass_pipeline_with_user_final())
     run_b = RunStore(pipeline_factory=factory_b, repository=repository).create(
         character_uid=ACTIVE_CHARACTER_UID,
         chapter_uid=ACTIVE_CH1_UID,
         meeting_context="ARRANGED_INTRODUCTION",
     )["runId"]
-    for message in (*_CH1_PASS_MESSAGES, _CH1_PROPOSAL):
+    for message in (*CH1_PASS_MESSAGES, CH1_PASS_PROPOSAL):
         # 매 메시지마다 재기동: 이 store는 직전 store의 캐시를 하나도 못 본다.
         dto_b = RunStore(
             pipeline_factory=factory_b, repository=repository
@@ -261,7 +215,7 @@ def test_carryover_after_restart(repository) -> None:
     )
     factory = ScriptedPipelineFactory(
         by_chapter={
-            ACTIVE_CH1: _ch1_pass_pipeline(),
+            ACTIVE_CH1: ch1_pass_pipeline_with_user_final(),
             ACTIVE_CH2: ch2_pipeline,
         }
     )
@@ -269,9 +223,9 @@ def test_carryover_after_restart(repository) -> None:
     ch1_run_id = store1.create(
         character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID
     )["runId"]
-    for message in _CH1_PASS_MESSAGES:
+    for message in CH1_PASS_MESSAGES:
         store1.send_message(ch1_run_id, message)
-    assert store1.send_message(ch1_run_id, _CH1_PROPOSAL)["settlement"]["outcome"] == "PASS"
+    assert store1.send_message(ch1_run_id, CH1_PASS_PROPOSAL)["settlement"]["outcome"] == "PASS"
 
     store2 = RunStore(pipeline_factory=factory, repository=repository)  # ← 재기동
 
@@ -299,8 +253,8 @@ def test_carryover_after_restart(repository) -> None:
     # 도달해야 한다 — 재수화가 계보를 복원했다는 유일한 실증.
     prior = ch2_pipeline.dialogue_prompt_inputs[0].prior_chapter_transcripts
     assert [archive.chapter_uid for archive in prior] == [ACTIVE_CH1_UID]
-    assert prior[0].messages[-1].content == _CH1_FINAL_LINE
-    assert prior[0].messages[-2].content == _CH1_PROPOSAL
+    assert prior[0].messages[-1].content == CH1_FINAL_LINE
+    assert prior[0].messages[-2].content == CH1_PASS_PROPOSAL
 
 
 def test_second_carryover_into_an_open_lineage_is_a_domain_error(repository) -> None:
@@ -314,7 +268,7 @@ def test_second_carryover_into_an_open_lineage_is_a_domain_error(repository) -> 
 
     factory = ScriptedPipelineFactory(
         by_chapter={
-            ACTIVE_CH1: _ch1_pass_pipeline(),
+            ACTIVE_CH1: ch1_pass_pipeline_with_user_final(),
             ACTIVE_CH2: ScriptedPipeline(),
         }
     )
@@ -322,9 +276,9 @@ def test_second_carryover_into_an_open_lineage_is_a_domain_error(repository) -> 
     ch1_run_id = store.create(
         character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID
     )["runId"]
-    for message in _CH1_PASS_MESSAGES:
+    for message in CH1_PASS_MESSAGES:
         store.send_message(ch1_run_id, message)
-    assert store.send_message(ch1_run_id, _CH1_PROPOSAL)["settlement"]["outcome"] == "PASS"
+    assert store.send_message(ch1_run_id, CH1_PASS_PROPOSAL)["settlement"]["outcome"] == "PASS"
 
     store.create(
         character_uid=ACTIVE_CHARACTER_UID,
@@ -383,18 +337,18 @@ def test_proposal_without_a_settlement_write_recovers_on_the_next_message(
 
     flaky = _FlakySettlementRepository(repository)
     store = RunStore(
-        pipeline_factory=ScriptedPipelineFactory(_ch1_pass_pipeline()),
+        pipeline_factory=ScriptedPipelineFactory(ch1_pass_pipeline_with_user_final()),
         repository=flaky,
     )
     run_id = store.create(
         character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID
     )["runId"]
-    for message in _CH1_PASS_MESSAGES:
+    for message in CH1_PASS_MESSAGES:
         store.send_message(run_id, message)
 
     flaky.fail_record_settlement_once = True
     with pytest.raises(ChapterRepositoryError):
-        store.send_message(run_id, _CH1_PROPOSAL)
+        store.send_message(run_id, CH1_PASS_PROPOSAL)
 
     # 좌초 상태: proposal은 있고 정산은 없으며 상태는 RESOLVING.
     stranded = store.get(run_id)
@@ -405,10 +359,10 @@ def test_proposal_without_a_settlement_write_recovers_on_the_next_message(
 
     assert dto["chapter"]["status"] == "COMPLETED"
     assert dto["settlement"]["outcome"] == "PASS"
-    assert dto["characterDialogue"] == _CH1_FINAL_LINE
+    assert dto["characterDialogue"] == CH1_FINAL_LINE
     # 재기동한 프로세스가 읽어도 같은 완결 상태여야 한다(정산이 실제로 기록됐다는 증거).
     reread = RunStore(
-        pipeline_factory=ScriptedPipelineFactory(_ch1_pass_pipeline()),
+        pipeline_factory=ScriptedPipelineFactory(ch1_pass_pipeline_with_user_final()),
         repository=repository,
     ).get(run_id)
     assert reread["settlement"] == dto["settlement"]

@@ -1,7 +1,7 @@
 import pytest
 
 from relationship_quest_chat.domain.turn_output import GenerationExecutionMode
-from tests.test_split_run_repository_contract import _created, postgres_contract_repository
+from tests.support.run_scenarios import created_run, postgres_contract_repository
 
 pytestmark = pytest.mark.pg
 
@@ -12,7 +12,7 @@ def test_manifest_resolves_historical_attempt_using_immutable_execution_mode(pg_
     )
 
     repo = postgres_contract_repository(pg_clean)
-    _created(repo, "manifest-run", user_id="owner")
+    created_run(repo, "manifest-run", user_id="owner")
     first = repo.start_generation_attempt(
         "manifest-run",
         "message",
@@ -56,11 +56,11 @@ def test_manifest_unknown_owner_fails_whole_batch_without_partial_identity(pg_cl
     )
     from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
     from tests.support.content import start_kwargs
-    from tests.test_split_run_repository_contract import _new_run
+    from tests.support.run_scenarios import new_contract_run
 
     repo = postgres_contract_repository(pg_clean)
     snapshot = ChapterRuntime().start("manifest-run", opening_dialogue="pinned", **start_kwargs())
-    repo.create_run(_new_run("manifest-run", user_id="owner"), initial_snapshot=snapshot)
+    repo.create_run(new_contract_run("manifest-run", user_id="owner"), initial_snapshot=snapshot)
     first = repo.start_opening_attempt(
         "manifest-run",
         "opening",

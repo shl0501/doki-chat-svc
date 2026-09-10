@@ -7,8 +7,7 @@ from alembic.config import Config
 
 from relationship_quest_chat.adapters.storage.postgres import schema
 from tests.support.paths import REPO_ROOT
-from tests.test_fresh_migration_path import fresh_database  # noqa: F401
-from tests.test_split_run_repository_contract import _created, postgres_contract_repository
+from tests.support.run_scenarios import created_run, postgres_contract_repository
 
 pytestmark = pytest.mark.pg
 
@@ -17,8 +16,8 @@ def test_terminal_index_upgrade_preserves_results_pending_jobs_and_replay(fresh_
     config = Config(str(REPO_ROOT / "alembic.ini"))
     command.upgrade(config, "0009_assessment_projection")
     repository = postgres_contract_repository(fresh_database)
-    _created(repository, "indexed-ready", user_id="ready-owner")
-    _created(repository, "indexed-pending", user_id="pending-owner")
+    created_run(repository, "indexed-ready", user_id="ready-owner")
+    created_run(repository, "indexed-pending", user_id="pending-owner")
     # Historical 0009 writers had no admission function. Seed their accepted
     # generation rows explicitly instead of running the current writer on an old DB.
     with fresh_database.begin() as connection:

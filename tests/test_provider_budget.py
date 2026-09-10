@@ -19,17 +19,14 @@ from relationship_quest_chat.adapters.llm.openai_responses import OpenAIResponse
 from relationship_quest_chat.adapters.llm.provider_errors import error_metadata
 from relationship_quest_chat.config import RuntimeSettings, SettingsError
 from relationship_quest_chat.ports.author import AuthorClientError
-from tests.test_gemini_native_adapter import (
-    FakeAsyncClient,
-    _answer_chunk,
+from tests.support.llm_fakes import (
+    GeminiFakeAsyncClient,
+    gemini_answer_chunk,
+    openai_responses_config,
+    openai_responses_request,
 )
-from tests.test_gemini_native_adapter import (
-    _config as _native_config,
-)
-from tests.test_gemini_native_adapter import (
-    _request as _text_request,
-)
-from tests.test_openai_responses_adapter import _config, _request
+from tests.support.llm_fakes import gemini_native_config as _native_config
+from tests.support.llm_fakes import gemini_text_request as openai_text_request
 
 
 def test_error_metadata_preserves_legacy_errors_and_retry_after() -> None:
@@ -84,20 +81,24 @@ def test_shared_clients_bound_calls_and_keep_cancelled_thread_permit(monkeypatch
         return SimpleNamespace(status="completed", output=[], output_text="{}", usage=None)
 
     first = OpenAIResponsesAuthorClient(
-        config=_config(), client=SimpleNamespace(responses=SimpleNamespace(create=create))
+        config=openai_responses_config(),
+        client=SimpleNamespace(responses=SimpleNamespace(create=create)),
     )
     second = OpenAIResponsesAuthorClient(
-        config=_config(), client=SimpleNamespace(responses=SimpleNamespace(create=create))
+        config=openai_responses_config(),
+        client=SimpleNamespace(responses=SimpleNamespace(create=create)),
     )
 
     async def scenario():
-        task = asyncio.create_task(asyncio.to_thread(first.complete_structured, _request()))
+        task = asyncio.create_task(
+            asyncio.to_thread(first.complete_structured, openai_responses_request())
+        )
         await asyncio.to_thread(entered.wait, 1)
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
         with pytest.raises(budgets.ProviderBudgetRejected):
-            await asyncio.to_thread(second.complete_structured, _request())
+            await asyncio.to_thread(second.complete_structured, openai_responses_request())
         assert len(actual_calls) == 1
         release.set()
 
@@ -180,9 +181,11 @@ def test_injected_real_openai_client_cannot_hide_sdk_retries(monkeypatch) -> Non
         max_retries=2,
         http_client=httpx.Client(transport=httpx.MockTransport(transport)),
     )
-    adapter = OpenAIResponsesAuthorClient(config=replace(_config(), max_retries=2), client=sdk)
+    adapter = OpenAIResponsesAuthorClient(
+        config=replace(openai_responses_config(), max_retries=2), client=sdk
+    )
     with pytest.raises(AuthorClientError) as caught:
-        adapter.complete_structured(_request())
+        adapter.complete_structured(openai_responses_request())
     assert caught.value.retryable is True
     assert len(attempts) == 1
     sdk.close()
@@ -192,9 +195,9 @@ def test_public_async_stream_close_releases_only_after_provider_close(monkeypatc
     async def scenario():
         budget = budgets.ProviderBudget(budgets.ProviderBudgetSettings(max_concurrency=1))
         monkeypatch.setattr(budgets, "_PROCESS_BUDGET", budget)
-        fake = FakeAsyncClient([_answer_chunk("hello")])
+        fake = GeminiFakeAsyncClient([gemini_answer_chunk("hello")])
         adapter = GeminiNativeTextAuthorClient(config=_native_config(), client=fake)
-        stream = adapter.stream_text(_text_request())
+        stream = adapter.stream_text(openai_text_request())
         await anext(stream)
         assert budget.snapshot()["inFlight"] == 1
         await stream.aclose()
@@ -238,7 +241,7 @@ def test_native_sdk_request_override_disables_injected_retry_policy():
     adapter = GeminiNativeTextAuthorClient(config=_native_config(), client=sdk)
     try:
         with pytest.raises(AuthorClientError) as caught:
-            adapter.complete_text_stream(_text_request())
+            adapter.complete_text_stream(openai_text_request())
         assert caught.value.retryable is True
         assert len(attempts) == 1
     finally:
@@ -259,13 +262,16 @@ def test_role_repair_retry_actual_call_events_and_usage_are_redacted(monkeypatch
         )
 
     adapter = OpenAIResponsesAuthorClient(
-        config=_config(), client=SimpleNamespace(responses=SimpleNamespace(create=create))
+        config=openai_responses_config(),
+        client=SimpleNamespace(responses=SimpleNamespace(create=create)),
     )
     with caplog.at_level(logging.INFO, logger=budgets.__name__):
         for operation in ("generation", "assessment", "repair"):
-            adapter.complete_structured(replace(_request(), operation_name=operation))
+            adapter.complete_structured(
+                replace(openai_responses_request(), operation_name=operation)
+            )
         with pytest.raises(budgets.ProviderBudgetRejected):
-            adapter.complete_structured(replace(_request(), operation_name="retry"))
+            adapter.complete_structured(replace(openai_responses_request(), operation_name="retry"))
     assert len(calls) == 3
     events = [
         json.loads(record.message) for record in caplog.records if record.name == budgets.__name__
@@ -307,7 +313,7 @@ def test_repeated_async_cancellation_keeps_permit_until_actual_close(monkeypatch
         )
 
         async def consume():
-            async for _ in adapter.stream_text(_text_request()):
+            async for _ in adapter.stream_text(openai_text_request()):
                 pass
 
         task = asyncio.create_task(consume())
@@ -335,7 +341,7 @@ def test_native_close_error_preserves_cancellation_and_holds_permit(monkeypatch,
         started, closing, finish_close = asyncio.Event(), asyncio.Event(), asyncio.Event()
 
         class Stream:
-            chunks = iter([_answer_chunk("hello")])
+            chunks = iter([gemini_answer_chunk("hello")])
 
             def __aiter__(self):
                 return self
@@ -365,7 +371,7 @@ def test_native_close_error_preserves_cancellation_and_holds_permit(monkeypatch,
         )
 
         async def consume():
-            async for _ in adapter.stream_text(_text_request()):
+            async for _ in adapter.stream_text(openai_text_request()):
                 pass
 
         task = asyncio.create_task(consume())
@@ -450,41 +456,45 @@ def test_invalid_responses_json_still_accounts_known_token_debt(monkeypatch):
 
     def create(**kwargs):
         return SimpleNamespace(
-            status="completed", output=[], output_text="invalid JSON",
+            status="completed",
+            output=[],
+            output_text="invalid JSON",
             usage={"total_tokens": 100_001},
         )
 
     adapter = OpenAIResponsesAuthorClient(
-        config=_config(), client=SimpleNamespace(responses=SimpleNamespace(create=create))
+        config=openai_responses_config(),
+        client=SimpleNamespace(responses=SimpleNamespace(create=create)),
     )
     with pytest.raises(AuthorClientError, match="not valid JSON"):
-        adapter.complete_structured(_request())
+        adapter.complete_structured(openai_responses_request())
     with pytest.raises(budgets.ProviderBudgetRejected):
         budget.acquire(1)
 
 
 @pytest.mark.parametrize("asynchronous", [False, True])
 def test_native_abnormal_finish_still_accounts_known_token_debt(monkeypatch, asynchronous):
-    from tests.test_gemini_native_adapter import FakeClient, _usage
+    from tests.support.llm_fakes import GeminiFakeClient as FakeClient
+    from tests.support.llm_fakes import gemini_usage
 
     budget = budgets.ProviderBudget(
         budgets.ProviderBudgetSettings(tokens_per_minute=100_000, wait_timeout_seconds=0.001)
     )
     monkeypatch.setattr(budgets, "_PROCESS_BUDGET", budget)
-    chunk = _answer_chunk("truncated", finish_reason="MAX_TOKENS")
-    chunk.usage_metadata = _usage(1, 100_000, 100_001)
-    fake = FakeAsyncClient([chunk]) if asynchronous else FakeClient([chunk])
+    chunk = gemini_answer_chunk("truncated", finish_reason="MAX_TOKENS")
+    chunk.usage_metadata = gemini_usage(1, 100_000, 100_001)
+    fake = GeminiFakeAsyncClient([chunk]) if asynchronous else FakeClient([chunk])
     adapter = GeminiNativeTextAuthorClient(config=_native_config(), client=fake)
 
     async def consume():
-        async for _ in adapter.stream_text(_text_request()):
+        async for _ in adapter.stream_text(openai_text_request()):
             pass
 
     with pytest.raises(AuthorClientError):
         if asynchronous:
             asyncio.run(consume())
         else:
-            adapter.complete_text_stream(_text_request())
+            adapter.complete_text_stream(openai_text_request())
     with pytest.raises(budgets.ProviderBudgetRejected):
         budget.acquire(1)
 
@@ -497,17 +507,23 @@ def test_compatible_callback_error_still_accounts_known_token_debt(monkeypatch, 
     from relationship_quest_chat.adapters.llm.openai_compatible_chat import (
         OpenAICompatibleChatAuthorClient,
     )
-    from tests.test_gemini_openai_compatible_adapter import _config as gemini_config
-    from tests.test_openai_compatible_chat_adapter import FakeClient, _chunk, _openai_config
-    from tests.test_openai_compatible_chat_adapter import _text_request as text_request
+    from tests.support.llm_fakes import (
+        ChatCompletionsFakeClient as FakeClient,
+    )
+    from tests.support.llm_fakes import (
+        chat_chunk,
+        openai_chat_config,
+    )
+    from tests.support.llm_fakes import gemini_openai_config as gemini_config
+    from tests.support.llm_fakes import openai_text_request as text_request
 
     budget = budgets.ProviderBudget(
         budgets.ProviderBudgetSettings(tokens_per_minute=100_000, wait_timeout_seconds=0.001)
     )
     monkeypatch.setattr(budgets, "_PROCESS_BUDGET", budget)
-    chunk = _chunk("hello")
+    chunk = chat_chunk("hello")
     chunk.usage = {"total_tokens": 100_001}
-    config = _openai_config() if provider == "openai" else gemini_config()
+    config = openai_chat_config() if provider == "openai" else gemini_config()
     adapter_type = (
         OpenAICompatibleChatAuthorClient
         if provider == "openai"
@@ -528,11 +544,13 @@ def test_sync_callback_failure_closes_actual_stream_before_permit_release(monkey
     from relationship_quest_chat.adapters.llm.openai_compatible_chat import (
         OpenAICompatibleChatAuthorClient,
     )
-    from tests.test_openai_compatible_chat_adapter import (
-        FakeClient,
-        _chunk,
-        _openai_config,
-        _text_request,
+    from tests.support.llm_fakes import (
+        ChatCompletionsFakeClient as FakeClient,
+    )
+    from tests.support.llm_fakes import (
+        chat_chunk,
+        openai_chat_config,
+        openai_text_request,
     )
 
     budget = budgets.ProviderBudget(budgets.ProviderBudgetSettings(max_concurrency=1))
@@ -542,19 +560,23 @@ def test_sync_callback_failure_closes_actual_stream_before_permit_release(monkey
         closed = False
 
         def __iter__(self):
-            yield _chunk("hello")
+            yield chat_chunk("hello")
 
         def close(self):
             assert budget.snapshot()["inFlight"] == 1
             self.closed = True
 
     stream = Stream()
-    adapter = OpenAICompatibleChatAuthorClient(config=_openai_config(), client=FakeClient(stream))
+    adapter = OpenAICompatibleChatAuthorClient(
+        config=openai_chat_config(), client=FakeClient(stream)
+    )
 
     def disconnected(_):
         raise RuntimeError("consumer disconnected")
 
     with pytest.raises(RuntimeError, match="disconnected"):
-        adapter.complete_text_stream(_text_request(_openai_config().config_version), disconnected)
+        adapter.complete_text_stream(
+            openai_text_request(openai_chat_config().config_version), disconnected
+        )
     assert stream.closed
     assert budget.snapshot()["inFlight"] == 0

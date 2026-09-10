@@ -10,15 +10,15 @@ import pytest
 from relationship_quest_chat.adapters.storage.in_memory import InMemoryChapterRunRepository
 from relationship_quest_chat.application.chapter_generation import DialogueDraft
 from relationship_quest_chat.chat_generation_worker.dialogue import PipelineTextGenerator
-from tests.test_inline_generation import _job
-from tests.test_split_run_repository_contract import _created
-from tests.test_spoken_dialogue_pipeline import _pipeline, _StreamingClient
+from tests.support.inline_fakes import generation_job
+from tests.support.run_scenarios import created_run
+from tests.support.spoken_pipeline import StreamingTextClient, spoken_pipeline
 
 
 def test_chapter_model_pipeline_closes_author_while_suspended_after_draft():
     async def scenario():
-        client = _StreamingClient("draft that never finishes")
-        pipeline, persona, prompt = _pipeline(client)
+        client = StreamingTextClient("draft that never finishes")
+        pipeline, persona, prompt = spoken_pipeline(client)
         stream = pipeline.stream_dialogue(persona=persona, prompt_input=prompt)
         assert isinstance(await anext(stream), DialogueDraft)
         await stream.aclose()
@@ -45,7 +45,7 @@ def test_text_generator_closes_model_pipeline_while_suspended_after_draft(openin
             stream_opening = stream_dialogue
 
         repository = InMemoryChapterRunRepository()
-        _created(repository, "close-run")
+        created_run(repository, "close-run")
         persisted = repository.load_run("close-run")
         text = PipelineTextGenerator(repository, SimpleNamespace(user_display_name="User"))
 
@@ -53,7 +53,7 @@ def test_text_generator_closes_model_pipeline_while_suspended_after_draft(openin
             return persisted, (), Pipeline(), None
 
         text._prepare_async = prepare
-        stream = text.stream_opening(_job()) if opening else text.stream(_job())
+        stream = text.stream_opening(generation_job()) if opening else text.stream(generation_job())
         assert await anext(stream) == "draft"
         await stream.aclose()
         assert closed

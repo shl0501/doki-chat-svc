@@ -6,7 +6,7 @@ import pytest
 import sqlalchemy as sa
 
 from relationship_quest_chat.adapters.storage.postgres import schema
-from tests.test_split_run_repository_contract import _created, postgres_contract_repository
+from tests.support.run_scenarios import created_run, postgres_contract_repository
 
 pytestmark = pytest.mark.pg
 
@@ -15,7 +15,7 @@ def test_selection_reads_scalar_history_and_is_owner_scoped(pg_clean):
     from relationship_quest_chat.adapters.storage.postgres import session_heads
 
     bound = postgres_contract_repository(pg_clean)
-    _created(bound, "head-active")
+    created_run(bound, "head-active")
     persisted = bound.load_run("head-active")
     with pg_clean.begin() as conn:
         template = dict(conn.execute(sa.select(schema.chapter_runs)).mappings().one())
@@ -82,7 +82,7 @@ def test_head_compare_and_swap_rejects_stale_writer_and_rolls_back(pg_clean):
     from relationship_quest_chat.adapters.storage.postgres import session_heads
 
     bound = postgres_contract_repository(pg_clean)
-    _created(bound, "head-active")
+    created_run(bound, "head-active")
     run = bound.load_run("head-active")
     with pg_clean.begin() as conn:
         assert (
@@ -157,16 +157,16 @@ def test_scalar_selection_matches_legacy_pass_and_free_archives(pg_clean, pg_con
     from relationship_quest_chat.content_cli.publish import publish
     from tests.support.free_chat_ids import PARK_SERA_CHARACTER_UID, PARK_SERA_VIDEO_CALL_UID
     from tests.support.free_chat_journey import completed_park_sera_playthrough
+    from tests.support.free_chat_sessions import USER, resume_session_call, session_store
     from tests.support.free_chat_storage import DATA
-    from tests.test_free_chat_session_concurrency_postgres import USER, _call, _store
 
     publish(data_dir=DATA, engine=pg_clean)
     repo = PostgresChapterRunRepository(pg_clean)
-    store = _store(repo)
+    store = session_store(repo)
     completed_park_sera_playthrough(store, USER)
-    result = _call(store, "empty")
+    result = resume_session_call(store, "empty")
     # Empty completed FREE calls must not displace the actual lineage tail.
-    _call(store, "new-empty")
+    resume_session_call(store, "new-empty")
     legacy = repo.list_runs(user_id=USER, character_uid=PARK_SERA_CHARACTER_UID)
     with pg_clean.begin() as conn:
         selected = session_heads.select_session(
@@ -198,7 +198,7 @@ def test_concurrent_head_initialization_has_one_winner(pg_clean):
     from relationship_quest_chat.adapters.storage.postgres import session_heads
 
     bound = postgres_contract_repository(pg_clean)
-    _created(bound, "head-active")
+    created_run(bound, "head-active")
     run = bound.load_run("head-active")
     ready = Barrier(2)
 
@@ -224,7 +224,7 @@ def test_keyset_backfill_resumes_without_rewriting_existing_heads(pg_clean):
 
     bound = postgres_contract_repository(pg_clean)
     for index in range(3):
-        _created(bound, f"backfill-{index}", user_id=f"backfill-owner-{index}")
+        created_run(bound, f"backfill-{index}", user_id=f"backfill-owner-{index}")
     with pg_clean.begin() as conn:
         first = session_heads.backfill_page(conn, limit=1)
     assert len(first) == 1
@@ -246,7 +246,7 @@ def test_multiple_active_metadata_requires_reconciliation(pg_clean):
     from relationship_quest_chat.ports.chapter_run_repository import ChapterRepositoryError
 
     bound = postgres_contract_repository(pg_clean)
-    _created(bound, "head-active")
+    created_run(bound, "head-active")
     run = bound.load_run("head-active")
     with pg_clean.begin() as conn:
         # Transactional DDL rollback restores the production invariant after this probe.
@@ -274,14 +274,14 @@ def test_enabled_session_planner_does_not_hydrate_historical_runs(
     from relationship_quest_chat.content_cli.publish import publish
     from tests.support.free_chat_ids import PARK_SERA_CHARACTER_UID
     from tests.support.free_chat_journey import completed_park_sera_playthrough
+    from tests.support.free_chat_sessions import USER, resume_session_call, session_store
     from tests.support.free_chat_storage import DATA
-    from tests.test_free_chat_session_concurrency_postgres import USER, _call, _store
 
     publish(data_dir=DATA, engine=pg_clean)
     repo = PostgresChapterRunRepository(pg_clean)
-    store = _store(repo)
+    store = session_store(repo)
     completed_park_sera_playthrough(store, USER)
-    _call(store, "prior-active-empty")
+    resume_session_call(store, "prior-active-empty")
     historical = {
         run.run_id for run in repo.list_runs(user_id=USER, character_uid=PARK_SERA_CHARACTER_UID)
     }
@@ -308,7 +308,7 @@ def test_enabled_session_planner_does_not_hydrate_historical_runs(
             return result
 
         patch.setattr(repo, "create_session", create)
-        result = _call(store, "metadata-create")
+        result = resume_session_call(store, "metadata-create")
     assert captured == [result["runId"]]
 
 
@@ -326,14 +326,14 @@ def test_free_replacement_retries_after_accepted_generation_without_cutoff_loss(
     from relationship_quest_chat.domain.turn_output import GenerationExecutionMode, TextSegment
     from relationship_quest_chat.ports.chapter_run_repository import GenerationInProgress
     from tests.support.free_chat_journey import completed_park_sera_playthrough
+    from tests.support.free_chat_sessions import USER, resume_session_call, session_store
     from tests.support.free_chat_storage import DATA
-    from tests.test_free_chat_session_concurrency_postgres import USER, _call, _store
 
     publish(data_dir=DATA, engine=pg_clean)
     repo = PostgresChapterRunRepository(pg_clean, session_heads_enabled=enabled)
-    store = _store(repo)
+    store = session_store(repo)
     completed_park_sera_playthrough(store, USER)
-    old_id = _call(store, "old")["runId"]
+    old_id = resume_session_call(store, "old")["runId"]
     with pg_clean.begin() as conn:
         session_heads.backfill_page(conn)
         head_before = dict(conn.execute(sa.select(schema.session_heads)).mappings().one())
@@ -347,7 +347,7 @@ def test_free_replacement_retries_after_accepted_generation_without_cutoff_loss(
         lease_seconds=30,
     )
     with pytest.raises(GenerationInProgress):
-        _call(store, "next-same-key")
+        resume_session_call(store, "next-same-key")
     assert repo.load_run(old_id, user_id=USER).snapshot.status.value == "ACTIVE"
     with pg_clean.connect() as conn:
         assert dict(conn.execute(sa.select(schema.session_heads)).mappings().one()) == head_before
@@ -362,7 +362,7 @@ def test_free_replacement_retries_after_accepted_generation_without_cutoff_loss(
         claim_attempt=started.job.attempts,
         segments=(TextSegment("s1", "included response"),),
     )
-    newer = _call(store, "next-same-key")
+    newer = resume_session_call(store, "next-same-key")
     persisted = repo.load_run(newer["runId"], user_id=USER)
     assert persisted.carryover_from_run_id == old_id
     assert repo.load_run(old_id, user_id=USER).snapshot.status.value == "COMPLETED"
@@ -389,14 +389,14 @@ def test_metadata_and_legacy_planners_preserve_full_ordered_lineage(
     from relationship_quest_chat.content_cli.publish import publish
     from tests.support.free_chat_ids import PARK_SERA_CHARACTER_UID
     from tests.support.free_chat_journey import completed_park_sera_playthrough
+    from tests.support.free_chat_sessions import USER, resume_session_call, session_store
     from tests.support.free_chat_storage import DATA
-    from tests.test_free_chat_session_concurrency_postgres import USER, _call, _store
 
     publish(data_dir=DATA, engine=pg_clean)
     repo = PostgresChapterRunRepository(pg_clean)
-    store = _store(repo)
+    store = session_store(repo)
     completed_park_sera_playthrough(store, USER)
-    seed_id = _call(store, "template")["runId"]
+    seed_id = resume_session_call(store, "template")["runId"]
     with pg_clean.begin() as conn:
         run = dict(
             conn.execute(sa.select(schema.chapter_runs).where(schema.chapter_runs.c.id == seed_id))
@@ -479,7 +479,7 @@ def test_metadata_and_legacy_planners_preserve_full_ordered_lineage(
         return original_create(**kwargs)
 
     monkeypatch.setattr(repo, "create_session", create)
-    response = _call(store, "full-history")
+    response = resume_session_call(store, "full-history")
     assert comparisons == [history + 4]
     persisted = repo.load_run(response["runId"], user_id=USER)
     archives = lineage_archives_for(repo, persisted)
@@ -511,12 +511,12 @@ def test_metadata_matches_legacy_explicit_predecessor_resume_and_rejections(
         PARK_SERA_CHARACTER_UID,
     )
     from tests.support.free_chat_journey import completed_park_sera_playthrough
+    from tests.support.free_chat_sessions import USER, session_store
     from tests.support.free_chat_storage import DATA
-    from tests.test_free_chat_session_concurrency_postgres import USER, _store
 
     publish(data_dir=DATA, engine=pg_clean)
     repo = PostgresChapterRunRepository(pg_clean, session_heads_enabled=True)
-    store = _store(repo)
+    store = session_store(repo)
     completed_park_sera_playthrough(store, USER)
     first = next(
         run
@@ -586,14 +586,14 @@ def test_free_replacement_publishes_completed_state_atomically(pg_clean, pg_cont
     from relationship_quest_chat.adapters.storage.postgres.run_events import PostgresRunEventStore
     from relationship_quest_chat.content_cli.publish import publish
     from tests.support.free_chat_journey import completed_park_sera_playthrough
+    from tests.support.free_chat_sessions import USER, resume_session_call, session_store
     from tests.support.free_chat_storage import DATA
-    from tests.test_free_chat_session_concurrency_postgres import USER, _call, _store
 
     publish(data_dir=DATA, engine=pg_clean)
     repo = PostgresChapterRunRepository(pg_clean, session_heads_enabled=heads)
-    store = _store(repo)
+    store = session_store(repo)
     completed_park_sera_playthrough(store, USER)
-    previous = _call(store, "state-free-before")["runId"]
+    previous = resume_session_call(store, "state-free-before")["runId"]
     repo._run_events_enabled = True
     from relationship_quest_chat.adapters.storage.postgres.capacity_accounting import CapacityFull
     with pg_clean.begin() as conn:
@@ -602,11 +602,11 @@ def test_free_replacement_publishes_completed_state_atomically(pg_clean, pg_cont
             "VALUES ('run_state_delivery',0,0) ON CONFLICT(scope) DO UPDATE SET hard_limit=0"
         ))
     with pytest.raises(CapacityFull):
-        _call(store, "state-free-after")
+        resume_session_call(store, "state-free-after")
     assert repo.load_run(previous).snapshot.status.value == "ACTIVE"
     with pg_clean.begin() as conn:
         conn.execute(sa.text("UPDATE runtime.capacity_counters SET hard_limit=100 WHERE scope='run_state_delivery'"))
-    replacement = _call(store, "state-free-after")["runId"]
+    replacement = resume_session_call(store, "state-free-after")["runId"]
     assert replacement != previous
     events = PostgresRunEventStore(pg_clean).claim(limit=20)
     states = [item.event.to_wire() for item in events if item.event.to_wire()["runId"] == previous]

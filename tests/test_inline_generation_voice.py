@@ -13,7 +13,7 @@ from relationship_quest_chat.chat_generation_worker.dialogue import GeneratedTur
 from relationship_quest_chat.domain.turn_output import character_text_segments
 from relationship_quest_chat.ports.turn_output import AudioResult, TtsUtterance
 from tests.support.paths import DATA_DIR
-from tests.test_split_run_repository_contract import _created
+from tests.support.run_scenarios import created_run
 
 _DATA = DATA_DIR
 
@@ -64,7 +64,7 @@ class _OpeningText:
 
 def _repository() -> InMemoryChapterRunRepository:
     repository = InMemoryChapterRunRepository(content_source=FileContentSource(_DATA))
-    _created(repository, "run-voice-inline")
+    created_run(repository, "run-voice-inline")
     return repository
 
 

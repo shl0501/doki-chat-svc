@@ -5,7 +5,14 @@ import pytest
 from relationship_quest_chat.adapters.storage.in_memory import InMemoryChapterRunRepository
 from relationship_quest_chat.assessment_worker import loop
 from relationship_quest_chat.ports.author import AuthorClientError, ProviderUnconfigured
-from tests.test_chat_worker import _TURNS, FakeClock, TurnKeyedPipeline, _open_run, _store, _worker
+from tests.support.clock import FakeClock
+from tests.support.worker_harness import (
+    WORKER_TURNS,
+    TurnKeyedPipeline,
+    assessment_store,
+    assessment_worker,
+    open_run,
+)
 
 
 def error(kind, retryable, retry_after=None):
@@ -28,10 +35,10 @@ def test_permanent_provider_failure_does_not_replay(exc):
     clock = FakeClock()
     repository = InMemoryChapterRunRepository(clock=clock)
     pipeline = TurnKeyedPipeline(assess_error=exc)
-    store = _store(repository, pipeline)
-    run_id = _open_run(store)
-    store.send_message(run_id, _TURNS[0][0])
-    worker = _worker(repository, pipeline)
+    store = assessment_store(repository, pipeline)
+    run_id = open_run(store)
+    store.send_message(run_id, WORKER_TURNS[0][0])
+    worker = assessment_worker(repository, pipeline)
     assert worker.run_once() == 1
     clock.advance(100)
     assert worker.run_once() == 0
@@ -43,10 +50,10 @@ def test_retry_after_is_respected_and_retry_can_succeed():
     clock = FakeClock()
     repository = InMemoryChapterRunRepository(clock=clock)
     pipeline = TurnKeyedPipeline(assess_error=error("rate_limit", True, 25))
-    store = _store(repository, pipeline)
-    run_id = _open_run(store)
-    store.send_message(run_id, _TURNS[0][0])
-    worker = _worker(repository, pipeline)
+    store = assessment_store(repository, pipeline)
+    run_id = open_run(store)
+    store.send_message(run_id, WORKER_TURNS[0][0])
+    worker = assessment_worker(repository, pipeline)
     assert worker.run_once() == 1
     pipeline._assess_error = None
     clock.advance(24)
@@ -60,13 +67,13 @@ def test_elapsed_budget_prevents_provider_call_after_worker_restart():
     clock = FakeClock()
     repository = InMemoryChapterRunRepository(clock=clock)
     pipeline = TurnKeyedPipeline(assess_error=TimeoutError())
-    store = _store(repository, pipeline)
-    run_id = _open_run(store)
-    store.send_message(run_id, _TURNS[0][0])
+    store = assessment_store(repository, pipeline)
+    run_id = open_run(store)
+    store.send_message(run_id, WORKER_TURNS[0][0])
     config = loop.WorkerConfig(max_attempts=20, retry_budget_seconds=10)
-    assert _worker(repository, pipeline, config=config).run_once() == 1
+    assert assessment_worker(repository, pipeline, config=config).run_once() == 1
     clock.advance(11)
-    assert _worker(repository, pipeline, config=config).run_once() == 1
+    assert assessment_worker(repository, pipeline, config=config).run_once() == 1
     assert len(pipeline.assess_calls) == 1
     assert repository.pending_assessment_stats()[:2] == (0, 1)
 
@@ -104,10 +111,10 @@ def test_storage_failure_never_automatically_repeats_provider():
     clock = FakeClock()
     repository = Repository(clock=clock)
     pipeline = TurnKeyedPipeline()
-    store = _store(repository, pipeline)
-    run_id = _open_run(store)
-    store.send_message(run_id, _TURNS[0][0])
-    worker = _worker(repository, pipeline)
+    store = assessment_store(repository, pipeline)
+    run_id = open_run(store)
+    store.send_message(run_id, WORKER_TURNS[0][0])
+    worker = assessment_worker(repository, pipeline)
     assert worker.run_once() == 1
     clock.advance(10)
     assert worker.run_once() == 0
@@ -119,14 +126,14 @@ def test_worker_fences_changed_input_before_provider_call():
     clock = FakeClock()
     repository = InMemoryChapterRunRepository(clock=clock)
     pipeline = TurnKeyedPipeline()
-    store = _store(repository, pipeline)
-    run_id = _open_run(store)
-    store.send_message(run_id, _TURNS[0][0])
+    store = assessment_store(repository, pipeline)
+    run_id = open_run(store)
+    store.send_message(run_id, WORKER_TURNS[0][0])
     (job,) = repository.claim_assessment_jobs(batch=1, lease_seconds=300)
     repository.pin_claimed_assessment_input(
         run_id, 1, claim_version=job.claim_version, input_fingerprint="b" * 64
     )
-    _worker(repository, pipeline)._process(job)
+    assessment_worker(repository, pipeline)._process(job)
     assert pipeline.assess_calls == []
     assert repository.pending_assessment_stats()[:2] == (0, 1)
 
@@ -141,11 +148,11 @@ def test_budget_expiring_during_input_persistence_prevents_provider(monkeypatch)
 
     repository = Repository(clock=clock)
     pipeline = TurnKeyedPipeline()
-    store = _store(repository, pipeline)
-    run_id = _open_run(store)
-    store.send_message(run_id, _TURNS[0][0])
+    store = assessment_store(repository, pipeline)
+    run_id = open_run(store)
+    store.send_message(run_id, WORKER_TURNS[0][0])
     (job,) = repository.claim_assessment_jobs(batch=1, lease_seconds=300)
     monkeypatch.setattr(loop.time, "monotonic", clock)
-    _worker(repository, pipeline, config=loop.WorkerConfig(retry_budget_seconds=10))._process(job)
+    assessment_worker(repository, pipeline, config=loop.WorkerConfig(retry_budget_seconds=10))._process(job)
     assert pipeline.assess_calls == []
     assert repository.pending_assessment_stats()[:2] == (0, 1)

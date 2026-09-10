@@ -5,28 +5,29 @@ import asyncio
 import pytest
 
 from relationship_quest_chat.application.inline_generation import InlineGenerationService
-from tests.test_inline_generation import _Calls, _Capacity, _opening_repository, _OpeningText
-from tests.test_split_run_repository_contract import _created, postgres_contract_repository
+from tests.support.inline_fakes import Calls, Capacity, OpeningText, opening_repository
+from tests.support.inline_fakes import Calls as BaseCalls
+from tests.support.run_scenarios import created_run, postgres_contract_repository
 
 
 @pytest.fixture(params=["memory", pytest.param("postgres", marks=pytest.mark.pg)])
 def repository(request):
     if request.param == "memory":
-        return _opening_repository()
+        return opening_repository()
     repo = postgres_contract_repository(request.getfixturevalue("pg_clean"))
-    _created(repo, "run-opening-inline")
+    created_run(repo, "run-opening-inline")
     return repo
 
 
 def test_disconnect_before_read_still_commits_and_releases_generation(repository):
     async def scenario():
-        text = _OpeningText(repository, "안녕하세요", draft="안녕")
-        capacity = _Capacity()
+        text = OpeningText(repository, "안녕하세요", draft="안녕")
+        capacity = Capacity()
         service = InlineGenerationService(
             repository,
             text=text,
             capacity=capacity,
-            calls=_Calls(),
+            calls=Calls(),
             lease_seconds=10,
             provider_timeout_seconds=5,
             process_owned=True,
@@ -59,7 +60,7 @@ def test_unread_drafts_do_not_block_generation_or_renewal(repository):
 
         repository.renew_generation_lease = renew
 
-        class Text(_OpeningText):
+        class Text(OpeningText):
             async def stream(self, job):
                 for _ in range(100):
                     yield "draft"
@@ -67,13 +68,13 @@ def test_unread_drafts_do_not_block_generation_or_renewal(repository):
                 async for item in self.stream_opening(job):
                     yield item
 
-        capacity = _Capacity()
+        capacity = Capacity()
         text = Text(repository, "안녕하세요")
         service = InlineGenerationService(
             repository,
             text=text,
             capacity=capacity,
-            calls=_Calls(),
+            calls=Calls(),
             lease_seconds=1,
             provider_timeout_seconds=3,
             heartbeat_seconds=0.01,
@@ -107,9 +108,9 @@ def test_blocked_asgi_send_is_bounded_and_cannot_cancel_commit(repository):
     async def scenario():
         service = InlineGenerationService(
             repository,
-            text=_OpeningText(repository, "안녕하세요"),
-            capacity=_Capacity(),
-            calls=_Calls(),
+            text=OpeningText(repository, "안녕하세요"),
+            capacity=Capacity(),
+            calls=Calls(),
             lease_seconds=10,
             provider_timeout_seconds=5,
             process_owned=True,
@@ -160,7 +161,7 @@ def test_cancelled_admission_handoff_and_terminal_retry_do_not_duplicate_generat
         committed = asyncio.Event()
         return_value = asyncio.Event()
 
-        class Calls(_Calls):
+        class Calls(BaseCalls):
             async def run(self, operation, *args, **kwargs):
                 result = operation(*args, **kwargs)
                 if operation.__name__ == "start_generation_attempt":
@@ -168,11 +169,11 @@ def test_cancelled_admission_handoff_and_terminal_retry_do_not_duplicate_generat
                     await return_value.wait()
                 return result
 
-        class Text(_OpeningText):
-            stream = _OpeningText.stream_opening
+        class Text(OpeningText):
+            stream = OpeningText.stream_opening
 
         text = Text(repository, "안녕하세요")
-        capacity = _Capacity()
+        capacity = Capacity()
         service = InlineGenerationService(
             repository,
             text=text,
@@ -221,17 +222,17 @@ def test_shutdown_waits_for_uncertain_admission_receipt_handoff(repository, monk
         checking = asyncio.Event()
         confirm = asyncio.Event()
 
-        class Calls(_Calls):
+        class Calls(BaseCalls):
             async def run(self, operation, *args, **kwargs):
                 if operation.__name__ == "confirm_generation_admission":
                     checking.set()
                     await confirm.wait()
                 return operation(*args, **kwargs)
 
-        class Text(_OpeningText):
-            stream = _OpeningText.stream_opening
+        class Text(OpeningText):
+            stream = OpeningText.stream_opening
 
-        capacity = _Capacity()
+        capacity = Capacity()
         text = Text(repository, "안녕하세요")
         service = InlineGenerationService(
             repository,
@@ -267,7 +268,7 @@ def test_shutdown_waits_for_uncertain_admission_receipt_handoff(repository, monk
 
 
 def test_renewal_failure_is_durable_and_is_not_a_transport_disconnect(repository, monkeypatch):
-    from tests.test_inline_generation_asgi_disconnect import BlockingText
+    from tests.support.inline_fakes import BlockingText
 
     def failed_renew(*args, **kwargs):
         raise OSError("renewal DB unavailable")
@@ -275,12 +276,12 @@ def test_renewal_failure_is_durable_and_is_not_a_transport_disconnect(repository
     monkeypatch.setattr(repository, "renew_generation_lease", failed_renew)
 
     async def scenario():
-        capacity = _Capacity()
+        capacity = Capacity()
         service = InlineGenerationService(
             repository,
             text=BlockingText(),
             capacity=capacity,
-            calls=_Calls(),
+            calls=Calls(),
             lease_seconds=1,
             provider_timeout_seconds=5,
             heartbeat_seconds=0.01,
@@ -305,13 +306,13 @@ def test_renewal_failure_is_durable_and_is_not_a_transport_disconnect(repository
 def test_waiting_admission_survives_owner_slot_turnover(repository):
     from relationship_quest_chat.adapters.http.inline_capacity import InlineGenerationCapacity
 
-    _created(repository, "second-run", user_id="other")
+    created_run(repository, "second-run", user_id="other")
 
     async def scenario():
         entered = asyncio.Event()
         release = asyncio.Event()
 
-        class Text(_OpeningText):
+        class Text(OpeningText):
             async def stream(self, job):
                 if job.run_id == "run-opening-inline":
                     entered.set()
@@ -324,7 +325,7 @@ def test_waiting_admission_survives_owner_slot_turnover(repository):
             repository,
             text=Text(repository, "안녕하세요"),
             capacity=capacity,
-            calls=_Calls(),
+            calls=Calls(),
             lease_seconds=10,
             provider_timeout_seconds=5,
             process_owned=True,

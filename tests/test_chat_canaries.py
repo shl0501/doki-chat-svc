@@ -489,7 +489,7 @@ def test_provider_canary_offline_path_constructs_both_real_workers(monkeypatch) 
     from relationship_quest_chat.content_cli.loader import load_data_tree
     from relationship_quest_chat.domain.content.aggregates import GenerationModelConfigSelection
     from relationship_quest_chat.domain.relationship.models import RelationshipState
-    from tests.test_split_run_repository_contract import _new_run
+    from tests.support.run_scenarios import new_contract_run
 
     constructed: list[type[object]] = []
     generation_options: list[dict[str, object]] = []
@@ -513,7 +513,7 @@ def test_provider_canary_offline_path_constructs_both_real_workers(monkeypatch) 
     compiled = AggregateCompiler(data_dir).compile(
         load_data_tree(data_dir), GenerationModelConfigSelection.defaults()
     )
-    new_run = _new_run(
+    new_run = new_contract_run(
         "run_1",
         user_id="user_run_1",
         character_uid=CHARACTER,

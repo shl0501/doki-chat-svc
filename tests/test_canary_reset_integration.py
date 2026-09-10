@@ -32,12 +32,12 @@ from scripts.db_ops.postgres_database import (
     connect_admin,
     drop_database,
 )
+from tests.support.canary_env import CANARY_ROLE_PREFIX, drop_generated_role
 
 pytestmark = pytest.mark.pg
 
 ADMIN_URL_VARIABLE = "RQC_PG_TEST_ADMIN_URL"
 DATABASE_PREFIX = "rqc_test_reset"
-ROLE_PREFIX = "rqc_role_"
 ROLE_PASSWORD = "rqc-disposable-test-only"
 
 
@@ -47,26 +47,6 @@ def admin_endpoint() -> PostgresEndpoint:
     if not raw:
         pytest.skip(f"{ADMIN_URL_VARIABLE} is not set; the postgres gate provides it")
     return PostgresEndpoint.parse(raw)
-
-
-def drop_generated_role(connection, role: str) -> None:
-    """Drop one generated role, tolerating a role that was never created.
-
-    `DROP OWNED BY` errors on a nonexistent role, so existence is checked first;
-    otherwise a partially created role set would abort cleanup for the roles that
-    do exist. Only names this module generated are ever passed here.
-    """
-
-    if not role.startswith(ROLE_PREFIX):
-        raise AssertionError(f"refusing to drop a role outside the generated set: {role}")
-    exists = connection.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (role,)).fetchone()
-    if exists is None:
-        return
-    # The role may own leftover objects if a previous stage failed, so surrender them
-    # first. DROP OWNED BY only covers the current database, which is all that remains
-    # once the disposable database itself has been dropped.
-    connection.execute(sql.SQL("DROP OWNED BY {} CASCADE").format(sql.Identifier(role)))
-    connection.execute(sql.SQL("DROP ROLE IF EXISTS {}").format(sql.Identifier(role)))
 
 
 @pytest.fixture()
@@ -81,10 +61,10 @@ def separated_roles(
 
     suffix = uuid.uuid4().hex
     roles = (
-        f"{ROLE_PREFIX}mig_{suffix}",
-        f"{ROLE_PREFIX}run_{suffix}",
-        f"{ROLE_PREFIX}con_{suffix}",
-        f"{ROLE_PREFIX}adm_{suffix}",
+        f"{CANARY_ROLE_PREFIX}mig_{suffix}",
+        f"{CANARY_ROLE_PREFIX}run_{suffix}",
+        f"{CANARY_ROLE_PREFIX}con_{suffix}",
+        f"{CANARY_ROLE_PREFIX}adm_{suffix}",
     )
     created: list[str] = []
     try:

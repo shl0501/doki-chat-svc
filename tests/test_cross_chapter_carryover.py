@@ -29,7 +29,7 @@ from tests.support.content import (
     archived_chapter_content,
     archived_quest_spec,
 )
-from tests.test_poc_carryover_lineage import _pass_ch1_run, _store_for_ch1_pass
+from tests.support.scripted_pipeline import pass_ch1_run, store_for_ch1_pass
 
 
 def test_archived_han_assertions_use_its_exact_quest_revision() -> None:
@@ -59,9 +59,9 @@ def test_settlement_no_longer_names_the_next_chapter() -> None:
     그 계산은 편성 배열에서의 **위치**를 읽는 것이었고, 위치는 제품 지식이다. 필드는
     계약 호환을 위해 남기되 늘 null 이다 — 여는 쪽이 자기 카탈로그로 정한다.
     """
-    store = _store_for_ch1_pass()
+    store = store_for_ch1_pass()
 
-    final = _pass_ch1_run(store)
+    final = pass_ch1_run(store)
 
     settlement = final["settlement"]
     assert settlement is not None

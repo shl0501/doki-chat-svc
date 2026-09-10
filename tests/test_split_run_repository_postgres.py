@@ -21,18 +21,18 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     ConcurrentRunUpdate,
     StaleAssessmentClaim,
 )
-from tests.test_split_run_repository_contract import (
-    _MUSICAL_LINE,
+from tests.support.run_scenarios import (
     CHAPTER_UID,
     CHARACTER_UID,
-    _assessment,
-    _commit,
-    _created,
-    _enqueue_turns,
-    _new_run,
-    _play_barrier_run,
-    _start,
+    MUSICAL_LINE,
+    commit_turn,
+    created_run,
+    enqueue_turns,
+    new_contract_run,
+    play_barrier_run,
     postgres_contract_repository,
+    start_run,
+    turn_assessment,
 )
 
 pytestmark = pytest.mark.pg
@@ -41,19 +41,19 @@ pytestmark = pytest.mark.pg
 @pytest.fixture
 def uid_direct_content_repository(pg_clean):
     run_id = "run_pguuid0001"
-    runtime, snapshot = _start(run_id, "FIRST_MEETING_CAFE")
+    runtime, snapshot = start_run(run_id, "FIRST_MEETING_CAFE")
     snapshot = runtime.commit_dialogue(
         snapshot,
         user_message="뮤지컬 이야기를 더 듣고 싶어요.",
-        character_dialogue=_MUSICAL_LINE,
+        character_dialogue=MUSICAL_LINE,
     )
     snapshot = runtime.submit_assessment(
         snapshot,
         turn_no=1,
-        assessment=_assessment(RelationshipAxis.FAMILIARITY, "SHARED_INTEREST"),
+        assessment=turn_assessment(RelationshipAxis.FAMILIARITY, "SHARED_INTEREST"),
     )
     repository = postgres_contract_repository(pg_clean)
-    return repository, _new_run(run_id), snapshot
+    return repository, new_contract_run(run_id), snapshot
 
 
 def test_repository_round_trips_native_uuid_identity(
@@ -113,7 +113,7 @@ def test_claim_skip_locked_does_not_deliver_a_job_twice(pg_clean) -> None:
 
     repository = postgres_contract_repository(pg_clean)
     run_id = "run_pgskip0001"
-    _enqueue_turns(repository, run_id, 6)
+    enqueue_turns(repository, run_id, 6)
 
     barrier = threading.Barrier(2)
 
@@ -145,7 +145,7 @@ def test_claim_steps_past_a_run_row_locked_by_an_in_flight_transition(pg_clean) 
 
     repository = postgres_contract_repository(pg_clean)
     run_id = "run_pglock001"
-    _enqueue_turns(repository, run_id, 3)
+    enqueue_turns(repository, run_id, 3)
 
     holder = pg_clean.connect()
     holder.begin()
@@ -175,10 +175,10 @@ def test_resolving_priority_orders_a_single_claim_batch(pg_clean) -> None:
     """
 
     repository = postgres_contract_repository(pg_clean)
-    _enqueue_turns(repository, "run_pgprio0001", 3)
+    enqueue_turns(repository, "run_pgprio0001", 3)
     # canonical ACTIVE invariant: the priority comparison needs two independent
     # playthroughs, so the barrier run belongs to another opaque platform user.
-    _play_barrier_run(repository, "run_pgprio0002", user_id="user_bob")
+    play_barrier_run(repository, "run_pgprio0002", user_id="user_bob")
 
     claimed = repository.claim_assessment_jobs(batch=4, lease_seconds=30.0)
     assert [(job.run_id, job.turn_no) for job in claimed] == [
@@ -194,7 +194,7 @@ def test_lease_recovery_after_a_worker_crash(pg_clean) -> None:
 
     repository = postgres_contract_repository(pg_clean)
     run_id = "run_pglease01"
-    _enqueue_turns(repository, run_id, 2)
+    enqueue_turns(repository, run_id, 2)
 
     claimed = repository.claim_assessment_jobs(batch=2, lease_seconds=300.0)
     assert len(claimed) == 2
@@ -224,15 +224,15 @@ def test_stale_assessment_claim_cannot_cross_a_reclaim_transaction(pg_clean) -> 
     worker_a = postgres_contract_repository(pg_clean)
     worker_b = postgres_contract_repository(pg_clean)
     run_id = "run_pgfence01"
-    runtime, before, version = _created(worker_a, run_id)
-    before, _ = _commit(
+    runtime, before, version = created_run(worker_a, run_id)
+    before, _ = commit_turn(
         worker_a,
         runtime,
         run_id,
         before,
         version,
         user_message="저도 뮤지컬 좋아해요.",
-        character_dialogue=_MUSICAL_LINE,
+        character_dialogue=MUSICAL_LINE,
     )
     (stale,) = worker_a.claim_assessment_jobs(batch=1, lease_seconds=300.0)
 
@@ -249,7 +249,7 @@ def test_stale_assessment_claim_cannot_cross_a_reclaim_transaction(pg_clean) -> 
     after = runtime.submit_assessment(
         before,
         turn_no=1,
-        assessment=_assessment(RelationshipAxis.FAMILIARITY, "SHARED_INTEREST"),
+        assessment=turn_assessment(RelationshipAxis.FAMILIARITY, "SHARED_INTEREST"),
     )
 
     with pytest.raises(StaleAssessmentClaim):
@@ -306,21 +306,21 @@ def test_stale_assessment_claim_cannot_cross_a_reclaim_transaction(pg_clean) -> 
 def test_claimed_assessment_and_done_roll_back_together(pg_clean) -> None:
     repository = postgres_contract_repository(pg_clean)
     run_id = "run_pgatomic01"
-    runtime, before, version = _created(repository, run_id)
-    before, _ = _commit(
+    runtime, before, version = created_run(repository, run_id)
+    before, _ = commit_turn(
         repository,
         runtime,
         run_id,
         before,
         version,
         user_message="저도 뮤지컬 좋아해요.",
-        character_dialogue=_MUSICAL_LINE,
+        character_dialogue=MUSICAL_LINE,
     )
     (claim,) = repository.claim_assessment_jobs(batch=1, lease_seconds=300.0)
     after = runtime.submit_assessment(
         before,
         turn_no=1,
-        assessment=_assessment(RelationshipAxis.FAMILIARITY, "SHARED_INTEREST"),
+        assessment=turn_assessment(RelationshipAxis.FAMILIARITY, "SHARED_INTEREST"),
     )
 
     with pg_clean.begin() as conn:
@@ -416,21 +416,21 @@ def test_claimed_assessment_and_done_roll_back_together(pg_clean) -> None:
 def test_claimed_assessment_job_lock_serializes_expiry_recovery(pg_clean) -> None:
     repository = postgres_contract_repository(pg_clean)
     run_id = "run_pglockfence01"
-    runtime, before, version = _created(repository, run_id)
-    before, _ = _commit(
+    runtime, before, version = created_run(repository, run_id)
+    before, _ = commit_turn(
         repository,
         runtime,
         run_id,
         before,
         version,
         user_message="저도 뮤지컬 좋아해요.",
-        character_dialogue=_MUSICAL_LINE,
+        character_dialogue=MUSICAL_LINE,
     )
     (claim,) = repository.claim_assessment_jobs(batch=1, lease_seconds=1.0)
     after = runtime.submit_assessment(
         before,
         turn_no=1,
-        assessment=_assessment(RelationshipAxis.FAMILIARITY, "SHARED_INTEREST"),
+        assessment=turn_assessment(RelationshipAxis.FAMILIARITY, "SHARED_INTEREST"),
     )
     advisory_key = 814_240_014
 
@@ -562,7 +562,7 @@ def test_concurrent_commit_turn_leaves_exactly_one_loser(pg_clean) -> None:
 
     repository = postgres_contract_repository(pg_clean)
     run_id = "run_pgcas0001"
-    runtime, snapshot, version = _created(repository, run_id)
+    runtime, snapshot, version = created_run(repository, run_id)
     afters = [
         runtime.commit_dialogue(
             snapshot, user_message=f"동시 발화 {index}", character_dialogue=f"대사 {index}"

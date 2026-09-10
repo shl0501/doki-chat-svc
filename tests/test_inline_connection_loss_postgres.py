@@ -22,8 +22,8 @@ from relationship_quest_chat.adapters.storage.postgres.repository import (
 )
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.domain.turn_output import GenerationStatus, TextSegment
-from tests.test_inline_generation_asgi_disconnect import BlockingText, service_for
-from tests.test_split_run_repository_contract import _created, postgres_contract_repository
+from tests.support.inline_fakes import BlockingText, inline_service_for
+from tests.support.run_scenarios import created_run, postgres_contract_repository
 
 pytestmark = pytest.mark.pg
 
@@ -97,13 +97,13 @@ def test_real_connection_loss_retains_inline_cleanup_until_exact_attempt_is_conf
     )
     repository = postgres_contract_repository(cleanup_engine)
     run_id = "inline-connection-loss"
-    _created(repository, run_id)
+    created_run(repository, run_id)
     probe = _TerminalProbe(repository)
     inspector = PostgresChapterRunRepository(pg_clean)
 
     async def scenario():
         text = BlockingText()
-        service, calls, capacity = service_for(probe, text)
+        service, calls, capacity = inline_service_for(probe, text)
         session = await service.open(run_id, "message", "hello")
         job_id, attempt = session.job.job_id, session.job.attempts
         winner = None

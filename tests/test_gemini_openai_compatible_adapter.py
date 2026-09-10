@@ -5,7 +5,6 @@ from types import SimpleNamespace
 
 import pytest
 
-from relationship_quest_chat.adapters.content.local_registries import LocalModelConfigRegistry
 from relationship_quest_chat.adapters.llm.gemini_openai_compatible import (
     GeminiOpenAICompatibleAuthorClient,
     GeminiPermanentAuthorError,
@@ -15,6 +14,7 @@ from relationship_quest_chat.domain.turn_proposal_validation import (
     CORE_TURN_PROPOSAL_JSON_SCHEMA,
 )
 from relationship_quest_chat.ports.author import StructuredAuthorRequest, TextAuthorRequest
+from tests.support.llm_fakes import gemini_openai_config
 from tests.support.paths import REPO_ROOT
 
 PROJECT_ROOT = REPO_ROOT
@@ -78,12 +78,6 @@ def _stream(payload: dict[str, object], *, finish_reason: str = "stop") -> list[
     ]
 
 
-def _config():
-    return LocalModelConfigRegistry(PROJECT_ROOT / "data" / "models").resolve(
-        "writer-gemini-3-6-flash-low-v1"
-    )
-
-
 def _request() -> StructuredAuthorRequest:
     return StructuredAuthorRequest(
         messages=(ChatMessage(ChatRole.USER, "캐릭터의 다음 대사를 써."),),
@@ -117,7 +111,7 @@ def test_gemini_adapter_preserves_message_wire_and_pins_low_effort() -> None:
     fake = FakeClient(_stream(_payload()))
     ticks = iter((1_000_000, 4_000_000, 11_000_000))
     client = GeminiOpenAICompatibleAuthorClient(
-        config=_config(), client=fake, monotonic_ns=lambda: next(ticks)
+        config=gemini_openai_config(), client=fake, monotonic_ns=lambda: next(ticks)
     )
 
     completion = client.complete_structured(_request())
@@ -154,7 +148,7 @@ def test_gemini_adapter_preserves_message_wire_and_pins_low_effort() -> None:
 
 def test_gemini_adapter_forwards_raw_structured_text_deltas() -> None:
     fake = FakeClient(_stream(_payload()))
-    client = GeminiOpenAICompatibleAuthorClient(config=_config(), client=fake)
+    client = GeminiOpenAICompatibleAuthorClient(config=gemini_openai_config(), client=fake)
     deltas: list[str] = []
 
     completion = client.complete_structured_stream(_request(), deltas.append)
@@ -167,7 +161,7 @@ def test_langfuse_prompt_is_linked_only_for_instrumented_client() -> None:
     fake = FakeClient(_stream(_payload()))
     prompt = SimpleNamespace(name="relationship-quest/character-turn", version=1)
     client = GeminiOpenAICompatibleAuthorClient(
-        config=_config(),
+        config=gemini_openai_config(),
         client=fake,
         langfuse_instrumented=True,
         langfuse_prompt=prompt,
@@ -184,7 +178,8 @@ def test_langfuse_prompt_is_linked_only_for_instrumented_client() -> None:
 
 def test_gemini_adapter_rejects_truncated_structured_output() -> None:
     client = GeminiOpenAICompatibleAuthorClient(
-        config=_config(), client=FakeClient([_chunk("{"), _chunk(None, finish_reason="length")])
+        config=gemini_openai_config(),
+        client=FakeClient([_chunk("{"), _chunk(None, finish_reason="length")]),
     )
 
     with pytest.raises(GeminiPermanentAuthorError, match="did not complete normally"):
@@ -193,7 +188,7 @@ def test_gemini_adapter_rejects_truncated_structured_output() -> None:
 
 def test_gemini_adapter_rejects_stream_without_content_token() -> None:
     client = GeminiOpenAICompatibleAuthorClient(
-        config=_config(),
+        config=gemini_openai_config(),
         client=FakeClient([_chunk(""), _chunk(None, finish_reason="stop")]),
     )
 
@@ -202,7 +197,9 @@ def test_gemini_adapter_rejects_stream_without_content_token() -> None:
 
 
 def test_structured_version_mismatch_is_rejected_before_schema_narrowing() -> None:
-    client = GeminiOpenAICompatibleAuthorClient(config=_config(), client=FakeClient([]))
+    client = GeminiOpenAICompatibleAuthorClient(
+        config=gemini_openai_config(), client=FakeClient([])
+    )
 
     class _ExplodesOnDeepcopy:
         def __deepcopy__(self, memo: dict) -> object:
@@ -228,7 +225,7 @@ def test_complete_text_stream_omits_response_format_and_forwards_deltas() -> Non
         ]
     )
     client = GeminiOpenAICompatibleAuthorClient(
-        config=_config(),
+        config=gemini_openai_config(),
         client=fake,
         langfuse_instrumented=True,
     )
@@ -247,7 +244,7 @@ def test_complete_text_stream_omits_response_format_and_forwards_deltas() -> Non
 
 def test_complete_text_stream_rejects_empty_output() -> None:
     client = GeminiOpenAICompatibleAuthorClient(
-        config=_config(),
+        config=gemini_openai_config(),
         client=FakeClient([_chunk(""), _chunk(None, finish_reason="stop")]),
     )
 

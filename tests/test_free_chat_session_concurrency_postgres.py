@@ -13,16 +13,8 @@ from relationship_quest_chat.domain.chapter.models import ChapterStatus
 from relationship_quest_chat.ports.chapter_run_repository import ChapterRepositoryError, UnknownRun
 from tests.support.free_chat_ids import PARK_SERA_CHARACTER_UID, PARK_SERA_VIDEO_CALL_UID
 from tests.support.free_chat_journey import completed_park_sera_playthrough
-from tests.support.uid_run_store import UidRunStore
-from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
-
-USER = "atomic-session-owner"
-
-
-def _store(repository):
-    return UidRunStore(
-        repository=repository, pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline())
-    )
+from tests.support.free_chat_sessions import USER, resume_session_call, session_store
+from tests.support.scripted_pipeline import ScriptedPipeline
 
 
 @pytest.fixture(
@@ -52,19 +44,9 @@ def sessions(request):
     else:
         repository = InMemoryChapterRunRepository()
         repositories = [repository, repository]
-    stores = [_store(repository) for repository in repositories]
+    stores = [session_store(repository) for repository in repositories]
     completed_park_sera_playthrough(stores[0], USER)
     return stores
-
-
-def _call(store, key, *, background="CLUB"):
-    return store.resume_or_create_session(
-        PARK_SERA_CHARACTER_UID,
-        PARK_SERA_VIDEO_CALL_UID,
-        user_id=USER,
-        idempotency_key=key,
-        background=background,
-    )
 
 
 def _runs(store):
@@ -105,7 +87,7 @@ def test_same_key_after_two_initial_misses_keeps_created_run_active(sessions, mo
 
     def invoke(store, first_request):
         try:
-            return _call(store, "same")
+            return resume_session_call(store, "same")
         finally:
             if first_request:
                 first_done.set()
@@ -123,7 +105,7 @@ def test_same_key_after_two_initial_misses_keeps_created_run_active(sessions, mo
 
 def test_insert_failure_rolls_back_automatic_close(sessions, monkeypatch):
     first, _ = sessions
-    run_id = _call(first, "first")["runId"]
+    run_id = resume_session_call(first, "first")["runId"]
     original = first._repository.create_run
 
     def fail_insert(*args, **kwargs):
@@ -138,7 +120,7 @@ def test_insert_failure_rolls_back_automatic_close(sessions, monkeypatch):
     )
     monkeypatch.setattr(first._repository, name, fail_insert)
     with pytest.raises((ChapterRepositoryError, ValueError), match="injected insert failure"):
-        _call(first, "second")
+        resume_session_call(first, "second")
     monkeypatch.setattr(first._repository, "create_run", original)
     runs = _runs(first)
     calls = [run for run in runs if run.chapter_uid == PARK_SERA_VIDEO_CALL_UID]
@@ -150,9 +132,9 @@ def test_insert_failure_rolls_back_automatic_close(sessions, monkeypatch):
 
 def test_completed_key_replay_preserves_new_call_and_pins(sessions):
     first, second = sessions
-    older = _call(first, "older", background="CLUB")
-    newer = _call(second, "newer", background="HOTEL_LOUNGE")
-    replay = _call(second, "older", background="HOTEL_CAFE")
+    older = resume_session_call(first, "older", background="CLUB")
+    newer = resume_session_call(second, "newer", background="HOTEL_LOUNGE")
+    replay = resume_session_call(second, "older", background="HOTEL_CAFE")
     assert replay["runId"] == older["runId"]
     runs = {run.run_id: run for run in _runs(first)}
     assert runs[older["runId"]].snapshot.status is ChapterStatus.COMPLETED
@@ -179,9 +161,9 @@ def test_different_keys_serialize_replacement_without_orphan_calls(
 
         monkeypatch.setattr(repo, "create_session", create)
     with ThreadPoolExecutor(max_workers=2) as pool:
-        a = pool.submit(_call, first, "different-a")
+        a = pool.submit(resume_session_call, first, "different-a")
         if second_entrypoint == "session":
-            b = pool.submit(_call, second, "different-b")
+            b = pool.submit(resume_session_call, second, "different-b")
         else:
             b = pool.submit(
                 second.create,
@@ -201,13 +183,13 @@ def test_different_keys_serialize_replacement_without_orphan_calls(
 
 
 def test_replacement_persists_just_closed_dialogue_lineage(sessions):
-    from tests.test_poc_live_generation import StubDialogue
+    from tests.support.scripted_pipeline import StubDialogue
 
     first, second = sessions
     first._pipeline_factory.pipeline = ScriptedPipeline(dialogue_script=[StubDialogue("hello")])
-    older = _call(first, "spoken")
+    older = resume_session_call(first, "spoken")
     first.send_message(older["runId"], "hello", user_id=USER)
-    newer = _call(second, "next")
+    newer = resume_session_call(second, "next")
     persisted = second._repository.load_run(newer["runId"], user_id=USER)
     assert persisted.carryover_from_run_id == older["runId"]
     rec = second._app.handle.rehydrate(persisted)
@@ -227,14 +209,14 @@ def test_postgres_session_uses_one_connection(pg_clean, pg_content_clean):
 
     publish(data_dir=DATA, engine=pg_content_clean)
     # Assessment setup uses concurrent worker tasks; constrain only session requests.
-    completed_park_sera_playthrough(_store(PostgresChapterRunRepository(pg_clean)), USER)
+    completed_park_sera_playthrough(session_store(PostgresChapterRunRepository(pg_clean)), USER)
     engine = sa.create_engine(pg_clean.url, pool_size=1, max_overflow=0, pool_timeout=0.1)
     try:
-        store = _store(PostgresChapterRunRepository(engine))
-        older = _call(store, "pool-one-a")
-        newer = _call(store, "pool-one-b")
+        store = session_store(PostgresChapterRunRepository(engine))
+        older = resume_session_call(store, "pool-one-a")
+        newer = resume_session_call(store, "pool-one-b")
         assert older["runId"] != newer["runId"]
-        assert _call(store, "pool-one-a")["runId"] == older["runId"]
+        assert resume_session_call(store, "pool-one-a")["runId"] == older["runId"]
     finally:
         engine.dispose()
 
@@ -250,9 +232,9 @@ def test_postgres_content_insert_failure_rolls_back_run_and_close(pg_clean, pg_c
     from tests.support.free_chat_storage import DATA
 
     publish(data_dir=DATA, engine=pg_content_clean)
-    store = _store(PostgresChapterRunRepository(pg_clean))
+    store = session_store(PostgresChapterRunRepository(pg_clean))
     completed_park_sera_playthrough(store, USER)
-    older = _call(store, "before-failure")["runId"]
+    older = resume_session_call(store, "before-failure")["runId"]
     new_id = _session_run_id(
         user_id=USER,
         character_uid=PARK_SERA_CHARACTER_UID,
@@ -270,7 +252,7 @@ def test_postgres_content_insert_failure_rolls_back_run_and_close(pg_clean, pg_c
         )
     try:
         with pytest.raises(sa.exc.IntegrityError):
-            _call(store, "reject-content")
+            resume_session_call(store, "reject-content")
         with pg_clean.connect() as conn:
             assert conn.execute(
                 sa.text(
@@ -335,7 +317,7 @@ def test_postgres_creation_order_follows_owner_lock_not_transaction_start(
     from tests.support.free_chat_storage import DATA
 
     publish(data_dir=DATA, engine=pg_content_clean)
-    first, second = [_store(PostgresChapterRunRepository(pg_clean)) for _ in range(2)]
+    first, second = [session_store(PostgresChapterRunRepository(pg_clean)) for _ in range(2)]
     completed_park_sera_playthrough(first, USER)
     early_transaction = Event()
     first_done = Event()
@@ -349,10 +331,10 @@ def test_postgres_creation_order_follows_owner_lock_not_transaction_start(
 
     monkeypatch.setattr(second._repository, "_lock_session_owner", delayed_lock)
     with ThreadPoolExecutor(max_workers=1) as pool:
-        later = pool.submit(_call, second, "created-second")
+        later = pool.submit(resume_session_call, second, "created-second")
         assert early_transaction.wait(10)
         try:
-            earlier = _call(first, "created-first")
+            earlier = resume_session_call(first, "created-first")
         finally:
             first_done.set()
         newer = later.result(timeout=15)

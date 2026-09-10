@@ -16,7 +16,7 @@ from relationship_quest_chat.adapters.http.service import RunStore
 from relationship_quest_chat.adapters.storage.in_memory import InMemoryChapterRunRepository
 from relationship_quest_chat.application.errors import GenerationCapacityExceeded
 from relationship_quest_chat.application.run_query import RunQuery
-from tests.test_split_run_repository_contract import _created, postgres_contract_repository
+from tests.support.run_scenarios import created_run, postgres_contract_repository
 
 
 @pytest.fixture(params=["memory", pytest.param("postgres", marks=pytest.mark.pg)])
@@ -26,7 +26,7 @@ def repository(request):
         if request.param == "postgres"
         else InMemoryChapterRunRepository()
     )
-    _created(repo, "owner-run", user_id="alice")
+    created_run(repo, "owner-run", user_id="alice")
     return repo
 
 

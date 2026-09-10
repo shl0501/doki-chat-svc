@@ -19,18 +19,18 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     StaleGenerationClaim,
     TurnSuperseded,
 )
-from tests.test_split_run_repository_contract import _created, postgres_contract_repository
-from tests.test_turn_output_repository_contract import _begin_close, _commit_ready, _start_inline
+from tests.support.generation_jobs import begin_close, commit_ready_text, start_inline_attempt
+from tests.support.run_scenarios import created_run, postgres_contract_repository
 
 pytestmark = pytest.mark.pg
 
 
 def test_committed_terminal_does_not_write_historical_delivery_queue(pg_clean) -> None:
     repository = postgres_contract_repository(pg_clean)
-    _created(repository, "run-no-delivery")
-    job = _start_inline(repository, "run-no-delivery", "message-1").job
+    created_run(repository, "run-no-delivery")
+    job = start_inline_attempt(repository, "run-no-delivery", "message-1").job
 
-    _commit_ready(repository, "run-no-delivery", job.job_id, job, text="stored reply")
+    commit_ready_text(repository, "run-no-delivery", job.job_id, job, text="stored reply")
 
     stored = repository.load_run("run-no-delivery")
     events = repository.generation_events_after("run-no-delivery", after_event_id=0)
@@ -47,9 +47,9 @@ def test_committed_terminal_does_not_write_historical_delivery_queue(pg_clean) -
 @pytest.mark.parametrize("retry", [False, True])
 def test_admission_and_close_serialize_on_the_run_row(pg_clean, winner, retry) -> None:
     repository = postgres_contract_repository(pg_clean)
-    _created(repository, "run_race")
+    created_run(repository, "run_race")
     if retry:
-        job = _start_inline(repository, "run_race", "m_1").job
+        job = start_inline_attempt(repository, "run_race", "m_1").job
         repository.fail_generation(
             job.job_id, error_code="PROVIDER_TIMEOUT", retryable=True, message="",
             claim_attempt=job.attempts,
@@ -81,8 +81,8 @@ def test_admission_and_close_serialize_on_the_run_row(pg_clean, winner, retry) -
     sa.event.listen(engines[winner], "after_cursor_execute", hold_winner)
     sa.event.listen(engines[loser], "before_cursor_execute", observe_loser)
     actions = {
-        "admission": lambda: _start_inline(repositories["admission"], "run_race", "m_1"),
-        "close": lambda: _begin_close(repositories["close"], "run_race"),
+        "admission": lambda: start_inline_attempt(repositories["admission"], "run_race", "m_1"),
+        "close": lambda: begin_close(repositories["close"], "run_race"),
     }
     try:
         with ThreadPoolExecutor(max_workers=2) as pool:
@@ -115,10 +115,10 @@ def test_admission_and_close_serialize_on_the_run_row(pg_clean, winner, retry) -
 
 def test_scoped_recovery_fences_a_waiting_writer_on_another_connection(pg_clean) -> None:
     repository = postgres_contract_repository(pg_clean)
-    _created(repository, "run_a", user_id="user_a")
-    _created(repository, "run_b", user_id="user_b")
-    stale = _start_inline(repository, "run_a", "m_1", lease_seconds=300).job
-    _start_inline(repository, "run_b", "m_1", lease_seconds=300)
+    created_run(repository, "run_a", user_id="user_a")
+    created_run(repository, "run_b", user_id="user_b")
+    stale = start_inline_attempt(repository, "run_a", "m_1", lease_seconds=300).job
+    start_inline_attempt(repository, "run_b", "m_1", lease_seconds=300)
     with pg_clean.begin() as conn:
         conn.execute(sa.text(
             "UPDATE runtime.generation_jobs "
@@ -149,7 +149,7 @@ def test_scoped_recovery_fences_a_waiting_writer_on_another_connection(pg_clean)
             try:
                 assert recovery_locked.wait(timeout=5)
                 writing = pool.submit(
-                    _commit_ready, writer, "run_a", stale.job_id, stale, text="late output"
+                    commit_ready_text, writer, "run_a", stale.job_id, stale, text="late output"
                 )
                 assert recovering.result(timeout=5) == 1
                 with pytest.raises(StaleGenerationClaim):
@@ -171,7 +171,7 @@ def test_scoped_recovery_fences_a_waiting_writer_on_another_connection(pg_clean)
 def test_generation_lease_recovery_uses_database_clock(pg_clean) -> None:
     """Catch lease recovery that relies on an individual worker's wall clock."""
     repository = postgres_contract_repository(pg_clean)
-    _created(repository, "run_1")
+    created_run(repository, "run_1")
     job = repository.enqueue_generation("run_1", "m_1", "hello")
     repository.claim_generation_jobs(batch=1, lease_seconds=300)
 
@@ -190,7 +190,7 @@ def test_generation_lease_recovery_uses_database_clock(pg_clean) -> None:
 
 def test_concurrent_same_message_enqueue_has_one_winner_and_one_active_conflict(pg_clean) -> None:
     repository = postgres_contract_repository(pg_clean)
-    _created(repository, "run_1")
+    created_run(repository, "run_1")
 
     def enqueue():
         return postgres_contract_repository(pg_clean).enqueue_generation("run_1", "m_1", "hello")
