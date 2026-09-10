@@ -3,7 +3,6 @@ from __future__ import annotations
 import base64
 import json
 from dataclasses import dataclass, replace
-from pathlib import Path
 from uuid import UUID
 
 import pytest
@@ -36,8 +35,9 @@ from relationship_quest_chat.domain.content.aggregates import (
 )
 from relationship_quest_chat.ports.content_repository import ContentRepository
 from tests.support.active_content import active_chapter_revisions
+from tests.support.paths import DATA_DIR
 
-DATA = Path(__file__).parents[1] / "data"
+DATA = DATA_DIR
 FIRST_CHARACTER_UID = UUID("c6fca6ba-406f-4ec2-a3dd-9677f7215dfe")
 FIRST_CHAPTER_UID = UUID("74d2ca6b-83b0-4cc4-94c2-5d61e0962166")
 

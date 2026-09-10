@@ -4,7 +4,6 @@ import json
 import tomllib
 from collections.abc import Iterator
 from contextlib import contextmanager
-from pathlib import Path
 
 import pytest
 from psycopg import sql
@@ -20,6 +19,7 @@ from scripts.db_ops.role_grants import (
     grant_admin_privileges,
     main,
 )
+from tests.support.paths import REPO_ROOT
 
 BASE_ENV = {
     "RQC_DATABASE_URL": "postgresql+psycopg://runtime-role:runtime-secret@db:5432/chat",
@@ -448,7 +448,7 @@ def test_cli_help_reads_no_environment(
 
 def test_role_grant_has_no_runtime_wheel_entrypoint() -> None:
     project = tomllib.loads(
-        (Path(__file__).resolve().parents[1] / "pyproject.toml").read_text(encoding="utf-8")
+        (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
     )
 
     assert "relationship-quest-admin-grant" not in project["project"]["scripts"]

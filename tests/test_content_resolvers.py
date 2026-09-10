@@ -15,7 +15,7 @@ from relationship_quest_chat.ports.content_registry import (
     ContentSourceError,
     UnknownContentPointer,
 )
-from tests.content_fixtures import (
+from tests.support.content_tree import (
     REAL_DATA,
     build_fixture_data_tree,
 )

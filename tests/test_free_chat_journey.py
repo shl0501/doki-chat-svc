@@ -10,7 +10,7 @@ from relationship_quest_chat.application.errors import (
     ChapterNotAvailable,
 )
 from relationship_quest_chat.ports.chapter_run_repository import OpenRunExists
-from tests.free_chat_contracts import (
+from tests.support.free_chat_ids import (
     PARK_SERA_CH1_UID,
     PARK_SERA_CH3_UID,
     PARK_SERA_CHARACTER_UID,

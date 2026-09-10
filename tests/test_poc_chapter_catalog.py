@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from relationship_quest_chat.adapters.http.service import RunStore
 from relationship_quest_chat.domain.relationship.models import Stage
-from tests.content_contracts import ACTIVE_CH3_UID, ACTIVE_CHARACTER_UID, chapter_content
+from tests.support.content import ACTIVE_CH3_UID, ACTIVE_CHARACTER_UID, chapter_content
 from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
 
 

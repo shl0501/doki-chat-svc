@@ -11,7 +11,7 @@ from relationship_quest_chat.application.errors import BadRequest
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
 from relationship_quest_chat.operations.events import MAX_EVENT_TURN_COUNT
 from relationship_quest_chat.ports.chapter_run_repository import GenerationInProgress
-from tests.free_chat_contracts import (
+from tests.support.free_chat_ids import (
     PARK_SERA_CH1_UID,
     PARK_SERA_CHARACTER_UID,
     PARK_SERA_VIDEO_CALL_UID,

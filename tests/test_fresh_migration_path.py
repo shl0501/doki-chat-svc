@@ -17,7 +17,8 @@ from alembic.script import ScriptDirectory
 from relationship_quest_chat.adapters.storage.postgres.admin_schema import admin_metadata
 from relationship_quest_chat.adapters.storage.postgres.content_schema import content_metadata
 from relationship_quest_chat.adapters.storage.postgres.schema import metadata
-from tests.conftest import _REPO_ROOT, verify_disposable_postgres_database
+from tests.support.paths import REPO_ROOT
+from tests.support.postgres import verify_disposable_postgres_database
 from tests.support.postgres_schema_snapshot import assert_schema_snapshot
 
 pytestmark = pytest.mark.pg
@@ -112,7 +113,7 @@ def test_head_schema_matches_metadata_and_reviewed_ddl(fresh_database) -> None:
     한곳에서 검토한다. 데이터 보존과 업무 제약은 별도 행동 검사로 확인한다.
     """
 
-    config = Config(str(_REPO_ROOT / "alembic.ini"))
+    config = Config(str(REPO_ROOT / "alembic.ini"))
     command.upgrade(config, "head")
     target = _merged_metadata()
 
@@ -146,7 +147,7 @@ def test_head_schema_matches_metadata_and_reviewed_ddl(fresh_database) -> None:
 def test_snapshot_membership_foreign_keys_reject_mixed_release_versions(
     fresh_database,
 ) -> None:
-    command.upgrade(Config(str(_REPO_ROOT / "alembic.ini")), "head")
+    command.upgrade(Config(str(REPO_ROOT / "alembic.ini")), "head")
 
     character_uid = "11111111-1111-4111-8111-111111111111"
     chapter_uid = "21111111-1111-4111-8111-111111111111"
@@ -325,7 +326,7 @@ def test_ordered_terminal_delivery_migration_normalizes_legacy_rows_and_downgrad
     )
     from tests.test_turn_output_repository_contract import _commit_ready, _start_inline
 
-    config = Config(str(_REPO_ROOT / "alembic.ini"))
+    config = Config(str(REPO_ROOT / "alembic.ini"))
     # 리포지토리는 언제나 **head 스키마**를 기술한다. 0004 가 run 에 소유자 컬럼을
     # 더한 뒤로는 0002 에서 쓸 수 없으므로, head 에서 행을 만들고 0002 로 내려가
     # legacy 상태를 심은 다음 다시 올린다. 검증 대상(0003 의 정규화 백필)은 그대로다.
@@ -452,7 +453,7 @@ def test_head_has_no_schema_downgrade_past_free_chat(fresh_database) -> None:
     삭제를 뜻한다. 자동 경로를 남겨 두면 언젠가 누군가 그것을 실행한다.
     """
 
-    config = Config(str(_REPO_ROOT / "alembic.ini"))
+    config = Config(str(REPO_ROOT / "alembic.ini"))
     command.upgrade(config, "head")
 
     with pytest.raises(NotImplementedError, match="application rollback is not a schema"):

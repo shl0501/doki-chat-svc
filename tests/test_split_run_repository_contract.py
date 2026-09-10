@@ -43,8 +43,9 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     StaleAssessmentClaim,
     UnknownRun,
 )
-from tests.content_contracts import ACTIVE_CHARACTER_UIDS, DATA
+from tests.support.content import ACTIVE_CHARACTER_UIDS, DATA
 from tests.support.content_artifacts import materialize_repository_contract_content
+from tests.support.paths import DATA_DIR
 from tests.support.proposals import impact
 from tests.test_split_serde import (
     _MUSICAL_LINE,
@@ -1625,9 +1626,8 @@ class _PinnedAssetSource:
 
 @pytest.fixture()
 def content_repository(request, tmp_path):
-    from pathlib import Path
 
-    source = _PinnedAssetSource(Path(__file__).resolve().parents[1] / "data")
+    source = _PinnedAssetSource(DATA_DIR)
     if request.param == "memory":
         from relationship_quest_chat.adapters.storage.in_memory import (
             InMemoryChapterRunRepository,

@@ -12,8 +12,8 @@ from relationship_quest_chat.domain.content.resolvers import (
     resolve_quest_chapter,
 )
 from relationship_quest_chat.domain.relationship.models import Stage
-from tests.content_contracts import DATA
-from tests.free_chat_contracts import (
+from tests.support.content import DATA
+from tests.support.free_chat_ids import (
     PARK_SERA_CH1_UID,
     PARK_SERA_CH2_UID,
     PARK_SERA_CH3_UID,

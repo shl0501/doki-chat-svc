@@ -3,7 +3,9 @@
 import subprocess
 from pathlib import Path
 
-GATE_ALL = Path(__file__).parents[1] / "scripts/gate_all.sh"
+from tests.support.paths import REPO_ROOT
+
+GATE_ALL = REPO_ROOT / "scripts/gate_all.sh"
 
 
 def test_gate_all_only_runs_the_serving_deploy_gate(tmp_path: Path) -> None:

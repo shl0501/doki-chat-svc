@@ -13,8 +13,9 @@ import shutil
 from pathlib import Path
 
 from relationship_quest_chat.adapters.content.file_source import KIND_DIRECTORIES
+from tests.support.paths import DATA_DIR
 
-REAL_DATA = Path(__file__).parents[1] / "data"
+REAL_DATA = DATA_DIR
 
 FIXTURE_QUEST_REVISION = "fixture-han-seoyun-quest-v1"
 FIXTURE_CHARACTER_ID = "fixture-han-seoyun"

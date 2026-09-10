@@ -35,10 +35,11 @@ from relationship_quest_chat.ports.author import (
     TextAuthorCompletion,
 )
 from scripts import chat_load_smoke, chat_provider_canary
-from tests.content_contracts import (
+from tests.support.content import (
     ACTIVE_CH1_UID,
     ACTIVE_CHARACTER_UID,
 )
+from tests.support.paths import DATA_DIR
 
 CHARACTER = ACTIVE_CHARACTER_UID
 CHAPTER = ACTIVE_CH1_UID
@@ -508,7 +509,7 @@ def test_provider_canary_offline_path_constructs_both_real_workers(monkeypatch) 
     monkeypatch.setattr(AssessmentWorker, "__init__", assessment_init)
 
     repository = InMemoryChapterRunRepository()
-    data_dir = Path(__file__).parents[1] / "data"
+    data_dir = DATA_DIR
     compiled = AggregateCompiler(data_dir).compile(
         load_data_tree(data_dir), GenerationModelConfigSelection.defaults()
     )

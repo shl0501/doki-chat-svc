@@ -5,7 +5,7 @@ from uuid import UUID
 from relationship_quest_chat.adapters.storage.in_memory import (
     InMemoryChapterRunRepository,
 )
-from tests.free_chat_contracts import (
+from tests.support.free_chat_ids import (
     PARK_SERA_CHARACTER_UID,
     PARK_SERA_VIDEO_CALL_UID,
 )

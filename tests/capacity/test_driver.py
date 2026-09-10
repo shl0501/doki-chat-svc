@@ -1,11 +1,11 @@
 import pytest
 
 from scripts.capacity.driver import classify_stream, decode_frame
+from tests.support.paths import REPO_ROOT
 
 
 def test_standalone_driver_rejects_nonlocal_runtime_before_http(tmp_path):
     import json
-    from pathlib import Path
 
     import pytest
 
@@ -21,7 +21,7 @@ def test_standalone_driver_rejects_nonlocal_runtime_before_http(tmp_path):
                 "RQC_DATABASE_URL": "postgresql://fixture@127.0.0.1:1003/chat",
                 "API_DATABASE_URL": "postgresql+asyncpg://fixture@127.0.0.1:1003/api",
                 "INTERNAL_TOKEN": "synthetic",
-                "SOURCE_CHAT": str(Path(__file__).resolve().parents[2]),
+                "SOURCE_CHAT": str(REPO_ROOT),
             }
         )
     )

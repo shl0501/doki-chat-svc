@@ -9,7 +9,7 @@ from relationship_quest_chat.adapters.storage.in_memory import InMemoryChapterRu
 from relationship_quest_chat.application.run_support import _session_run_id
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
 from relationship_quest_chat.ports.chapter_run_repository import IdempotencyKeyReused, UnknownRun
-from tests.content_contracts import ACTIVE_CH1_UID, ACTIVE_CH2_UID, ACTIVE_CHARACTER_UID, DATA
+from tests.support.content import ACTIVE_CH1_UID, ACTIVE_CH2_UID, ACTIVE_CHARACTER_UID, DATA
 from tests.support.uid_run_store import UidRunStore
 from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
 

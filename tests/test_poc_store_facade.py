@@ -4,7 +4,7 @@ import pytest
 
 from relationship_quest_chat.adapters.http.service import RunStore
 from relationship_quest_chat.application.run_support import session_run_id
-from tests.content_contracts import ACTIVE_CHARACTER_UIDS
+from tests.support.content import ACTIVE_CHARACTER_UIDS
 from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
 
 

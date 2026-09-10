@@ -19,7 +19,7 @@ import pytest
 from relationship_quest_chat.adapters.storage.in_memory import InMemoryChapterRunRepository
 from relationship_quest_chat.content_cli.loader import load_data_tree
 from relationship_quest_chat.ports.chapter_run_repository import OpenRunExists
-from tests.free_chat_contracts import PARK_SERA_CH1_UID, PARK_SERA_CHARACTER_UID
+from tests.support.free_chat_ids import PARK_SERA_CH1_UID, PARK_SERA_CHARACTER_UID
 from tests.support.free_chat_storage import (
     free_chat_content,
     gated_content,

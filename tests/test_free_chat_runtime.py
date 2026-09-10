@@ -16,8 +16,8 @@ from relationship_quest_chat.domain.content.resolvers import (
     quest_for_character_uid,
     resolve_quest_chapter,
 )
-from tests.content_contracts import DATA
-from tests.free_chat_contracts import (
+from tests.support.content import DATA
+from tests.support.free_chat_ids import (
     PARK_SERA_CH3_UID,
     PARK_SERA_CHARACTER_UID,
     PARK_SERA_VIDEO_CALL_UID,

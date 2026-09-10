@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.domain.content.resolvers import list_quests, resolve_quest_chapter
+from tests.support.paths import DATA_DIR
 
-DATA = Path(__file__).resolve().parents[1] / "data"
+DATA = DATA_DIR
 
 
 def test_spoken_frame_restores_turn_yielding_without_a_second_stage() -> None:

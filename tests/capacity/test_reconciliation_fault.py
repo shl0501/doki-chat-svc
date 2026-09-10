@@ -1,7 +1,6 @@
 import asyncio
 import copy
 import json
-from pathlib import Path
 
 import httpx
 import pytest
@@ -15,6 +14,7 @@ from scripts.capacity.reconciliation_fault import (
     http_counts,
     load_scenario,
 )
+from tests.support.paths import REPO_ROOT
 
 
 def turn(cmid, *, created=0, status="pending", job=None, attempt=0, terminal=None):
@@ -223,7 +223,7 @@ def runtime_files(tmp_path):
         "API_DATABASE": "api_test_one",
         "CHAT_DATABASE": "rqc_test_one",
         "INTERNAL_TOKEN": "synthetic-internal",
-        "SOURCE_CHAT": str(Path(__file__).resolve().parents[2]),
+        "SOURCE_CHAT": str(REPO_ROOT),
         "API_ENV": {"CHAT_STREAM_MAX_UNFINISHED_PER_PAIR": "64"},
     }
     path, seed = tmp_path / "runtime.json", tmp_path / "seed.json"

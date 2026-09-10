@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from pathlib import Path
 
 import pytest
 
@@ -21,8 +20,9 @@ from relationship_quest_chat.ports.author import (
     StructuredAuthorClient,
     TextStreamingAuthorClient,
 )
+from tests.support.paths import REPO_ROOT
 
-PROJECT_ROOT = Path(__file__).parents[1]
+PROJECT_ROOT = REPO_ROOT
 
 
 def test_model_config_selects_provider_adapter_and_key_name() -> None:

@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator, Callable
 from dataclasses import replace
-from pathlib import Path
 
 import pytest
 
@@ -27,9 +26,10 @@ from relationship_quest_chat.ports.author import (
     TextAuthorDelta,
     TextAuthorRequest,
 )
-from tests.content_contracts import archived_chapter_content
+from tests.support.content import archived_chapter_content
+from tests.support.paths import REPO_ROOT
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = REPO_ROOT
 # Historical v25 policies must never re-enable buffering or additional calls.
 POLICY = SpeechEditPolicy(
     instruction="Legacy selection policy",

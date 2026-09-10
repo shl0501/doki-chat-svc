@@ -6,7 +6,9 @@ from pathlib import Path
 
 import pytest
 
-SCRIPT = (Path(__file__).resolve().parents[1] / "scripts" / "chat_restore_smoke.sh").read_text(
+from tests.support.paths import REPO_ROOT, SCRIPTS_DIR
+
+SCRIPT = (SCRIPTS_DIR / "chat_restore_smoke.sh").read_text(
     encoding="utf-8"
 )
 
@@ -156,8 +158,8 @@ def test_restore_smoke_checks_restored_runtime_evidence(
     env["RQC_FAKE_RESTORE_SCENARIO"] = scenario
 
     result = subprocess.run(
-        ["bash", str(Path(__file__).resolve().parents[1] / "scripts/chat_restore_smoke.sh")],
-        cwd=Path(__file__).resolve().parents[1],
+        ["bash", str(REPO_ROOT / "scripts/chat_restore_smoke.sh")],
+        cwd=REPO_ROOT,
         env=env,
         capture_output=True,
         text=True,
@@ -184,8 +186,8 @@ def test_restore_smoke_checks_restored_runtime_evidence(
         return
     wrong_head_env = env | {"RQC_FAKE_ALEMBIC_HEAD": "0012_assessment_recovery"}
     wrong_head = subprocess.run(
-        ["bash", str(Path(__file__).resolve().parents[1] / "scripts/chat_restore_smoke.sh")],
-        cwd=Path(__file__).resolve().parents[1],
+        ["bash", str(REPO_ROOT / "scripts/chat_restore_smoke.sh")],
+        cwd=REPO_ROOT,
         env=wrong_head_env,
         capture_output=True,
         text=True,

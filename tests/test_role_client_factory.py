@@ -12,10 +12,11 @@ from relationship_quest_chat.content_cli.loader import load_data_tree
 from relationship_quest_chat.domain.content.aggregates import GenerationModelConfigSelection
 from relationship_quest_chat.domain.content.resolvers import resolve_model_config
 from relationship_quest_chat.ports.author import RoleClientFactory, RoleClients
-from tests.content_contracts import ACTIVE_CH1_UID, ACTIVE_CHARACTER_UID
-from tests.free_chat_contracts import PARK_SERA_CHARACTER_UID, PARK_SERA_VIDEO_CALL_UID
+from tests.support.content import ACTIVE_CH1_UID, ACTIVE_CHARACTER_UID
+from tests.support.free_chat_ids import PARK_SERA_CHARACTER_UID, PARK_SERA_VIDEO_CALL_UID
+from tests.support.paths import REPO_ROOT
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = REPO_ROOT
 
 
 class _NeverCalledClient:

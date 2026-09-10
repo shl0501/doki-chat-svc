@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
-from pathlib import Path
 
 from relationship_quest_chat.adapters.content.local_registries import (
     LocalPersonaRegistry,
@@ -25,7 +24,7 @@ from relationship_quest_chat.domain.prompting.split import (
     OpeningPromptInput,
     compiler_for_bundle,
 )
-from tests.content_contracts import (
+from tests.support.content import (
     ACTIVE_CH1_UID,
     ACTIVE_CH2_UID,
     ACTIVE_CHARACTER_UID,
@@ -33,8 +32,9 @@ from tests.content_contracts import (
     chapter_content,
     quest_spec,
 )
+from tests.support.paths import REPO_ROOT
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
+PROJECT_ROOT = REPO_ROOT
 _CH2_CONTENT = chapter_content(ACTIVE_CHARACTER_UID, ACTIVE_CH2_UID)
 _CH1_CONTENT = chapter_content(ACTIVE_CHARACTER_UID, ACTIVE_CH1_UID)
 

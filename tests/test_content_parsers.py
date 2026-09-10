@@ -28,8 +28,9 @@ from relationship_quest_chat.domain.prompting.registry import parse_persona
 from relationship_quest_chat.domain.prompting.relationship_profiles import (
     parse_relationship_profile,
 )
+from tests.support.paths import DATA_DIR
 
-DATA = Path(__file__).parents[1] / "data"
+DATA = DATA_DIR
 R5 = DATA / "personas" / "han-seoyun-musical-r5.json"
 R4 = DATA / "personas" / "han-seoyun-musical-r4.json"
 R3 = DATA / "personas" / "han-seoyun-musical-r3.json"

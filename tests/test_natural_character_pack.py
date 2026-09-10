@@ -2,13 +2,13 @@ from __future__ import annotations
 
 import json
 import re
-from pathlib import Path
 from typing import Any
 
 from tests.support.active_content import active_quest, active_quest_revisions
+from tests.support.paths import DATA_DIR, REPO_ROOT
 
-DATA = Path(__file__).resolve().parents[1] / "data"
-MANIFEST = Path(__file__).resolve().parents[1] / "outputs/natural-dialogue-content-manifest.json"
+DATA = DATA_DIR
+MANIFEST = REPO_ROOT / "outputs/natural-dialogue-content-manifest.json"
 
 
 def _expected_graph() -> dict[str, dict[str, object]]:

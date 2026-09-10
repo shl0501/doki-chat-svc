@@ -7,7 +7,6 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 from uuid import UUID
 
 import pytest
@@ -19,8 +18,9 @@ from relationship_quest_chat.domain.chapter.definitions import (
     parse_chapter_definition,
 )
 from tests.support.active_content import active_chapter_revisions
+from tests.support.paths import DATA_DIR
 
-DATA = Path(__file__).resolve().parents[1] / "data"
+DATA = DATA_DIR
 _ACTIVE_CH1 = active_chapter_revisions("c6fca6ba-406f-4ec2-a3dd-9677f7215dfe")[0]
 _OPENING_ID = "3da9908e-7876-4fca-a515-dafd50a459af"
 

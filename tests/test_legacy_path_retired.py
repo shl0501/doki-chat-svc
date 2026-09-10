@@ -7,8 +7,10 @@ import importlib.util
 from collections import deque
 from pathlib import Path
 
+from tests.support.paths import SRC_DIR
+
 PACKAGE = "relationship_quest_chat"
-SRC = Path(__file__).resolve().parents[1] / "src" / PACKAGE
+SRC = SRC_DIR / PACKAGE
 PRODUCTION_ROOTS = (
     "adapters.http.app",
     "assessment_worker.__main__",

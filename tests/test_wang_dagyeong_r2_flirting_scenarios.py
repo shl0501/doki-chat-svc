@@ -1,9 +1,9 @@
 import json
-from pathlib import Path
+
+from tests.support.paths import DOCS_DIR
 
 CANDIDATE = (
-    Path(__file__).resolve().parents[1]
-    / "docs"
+    DOCS_DIR
     / "character-authoring"
     / "wang-dagyeong-r2-candidate"
 )

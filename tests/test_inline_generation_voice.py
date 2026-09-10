@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass, field
-from pathlib import Path
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.storage.in_memory import InMemoryChapterRunRepository
@@ -13,9 +12,10 @@ from relationship_quest_chat.application.safety import DEFAULT_SAFETY_POLICY
 from relationship_quest_chat.chat_generation_worker.dialogue import GeneratedTurnText
 from relationship_quest_chat.domain.turn_output import character_text_segments
 from relationship_quest_chat.ports.turn_output import AudioResult, TtsUtterance
+from tests.support.paths import DATA_DIR
 from tests.test_split_run_repository_contract import _created
 
-_DATA = Path(__file__).resolve().parents[1] / "data"
+_DATA = DATA_DIR
 
 
 class _Calls:

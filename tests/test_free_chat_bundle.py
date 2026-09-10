@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 import pytest
 
@@ -9,8 +8,9 @@ from relationship_quest_chat.domain.prompting.bundles import (
     SplitPromptBundleError,
     parse_split_prompt_bundle,
 )
+from tests.support.paths import DATA_DIR
 
-DATA = Path(__file__).resolve().parents[1] / "data"
+DATA = DATA_DIR
 
 
 def free_chat_bundle_payload() -> dict:

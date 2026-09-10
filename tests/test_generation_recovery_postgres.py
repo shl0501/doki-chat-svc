@@ -121,7 +121,7 @@ def test_pinned_first_terminal_recovers_without_fabricated_accepted(pg_clean):
     )
     from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
     from relationship_quest_chat.domain.turn_output import GenerationExecutionMode
-    from tests.content_contracts import start_kwargs
+    from tests.support.content import start_kwargs
     from tests.test_split_run_repository_contract import _new_run
 
     repository = postgres_contract_repository(pg_clean)

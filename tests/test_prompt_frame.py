@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 import pytest
 
@@ -12,8 +11,9 @@ from relationship_quest_chat.domain.prompting.frame import (
     parse_prompt_frame,
     render_field,
 )
+from tests.support.paths import DATA_DIR
 
-DATA = Path(__file__).resolve().parents[1] / "data" / "prompt_frames"
+DATA = DATA_DIR / "prompt_frames"
 REVISION = "split-frame-r5-v1"
 
 

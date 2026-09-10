@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 import pytest
 
@@ -13,8 +12,9 @@ from relationship_quest_chat.domain.chapter.definitions import (
     parse_chapter_definition,
 )
 from relationship_quest_chat.domain.relationship.models import Stage
+from tests.support.paths import DATA_DIR
 
-DATA = Path(__file__).resolve().parents[1] / "data"
+DATA = DATA_DIR
 
 
 def _ch3_payload() -> dict:

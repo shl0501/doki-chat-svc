@@ -6,7 +6,7 @@ from alembic import command
 from alembic.config import Config
 
 from relationship_quest_chat.adapters.storage.postgres import schema
-from tests.conftest import _REPO_ROOT
+from tests.support.paths import REPO_ROOT
 from tests.test_fresh_migration_path import fresh_database  # noqa: F401
 from tests.test_split_run_repository_contract import _created, postgres_contract_repository
 
@@ -14,7 +14,7 @@ pytestmark = pytest.mark.pg
 
 
 def test_terminal_index_upgrade_preserves_results_pending_jobs_and_replay(fresh_database):  # noqa: F811
-    config = Config(str(_REPO_ROOT / "alembic.ini"))
+    config = Config(str(REPO_ROOT / "alembic.ini"))
     command.upgrade(config, "0009_assessment_projection")
     repository = postgres_contract_repository(fresh_database)
     _created(repository, "indexed-ready", user_id="ready-owner")

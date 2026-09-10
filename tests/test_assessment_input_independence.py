@@ -20,8 +20,8 @@ from relationship_quest_chat.domain.relationship.models import (
 )
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
 from relationship_quest_chat.ports.author import RoleClients
-from tests.content_contracts import ACTIVE_CH1_UID, ACTIVE_CHARACTER_UID
 from tests.support.capacity_scenarios import verified_local_assessment_capacity
+from tests.support.content import ACTIVE_CH1_UID, ACTIVE_CHARACTER_UID
 
 _RUN_ID = "assessment-input-independence"
 _USER_ID = "assessment-input-user"

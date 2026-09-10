@@ -16,8 +16,9 @@ from relationship_quest_chat.ports.content_registry import (
     UnknownContentPointer,
     UnknownContentRevision,
 )
+from tests.support.paths import DATA_DIR
 
-DATA = Path(__file__).parents[1] / "data"
+DATA = DATA_DIR
 
 
 @pytest.fixture()

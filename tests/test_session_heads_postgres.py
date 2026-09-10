@@ -155,7 +155,7 @@ def test_scalar_selection_matches_legacy_pass_and_free_archives(pg_clean, pg_con
     )
     from relationship_quest_chat.application.assessment_input import lineage_archive_of
     from relationship_quest_chat.content_cli.publish import publish
-    from tests.free_chat_contracts import PARK_SERA_CHARACTER_UID, PARK_SERA_VIDEO_CALL_UID
+    from tests.support.free_chat_ids import PARK_SERA_CHARACTER_UID, PARK_SERA_VIDEO_CALL_UID
     from tests.support.free_chat_journey import completed_park_sera_playthrough
     from tests.support.free_chat_storage import DATA
     from tests.test_free_chat_session_concurrency_postgres import USER, _call, _store
@@ -272,7 +272,7 @@ def test_enabled_session_planner_does_not_hydrate_historical_runs(
         PostgresChapterRunRepository,
     )
     from relationship_quest_chat.content_cli.publish import publish
-    from tests.free_chat_contracts import PARK_SERA_CHARACTER_UID
+    from tests.support.free_chat_ids import PARK_SERA_CHARACTER_UID
     from tests.support.free_chat_journey import completed_park_sera_playthrough
     from tests.support.free_chat_storage import DATA
     from tests.test_free_chat_session_concurrency_postgres import USER, _call, _store
@@ -387,7 +387,7 @@ def test_metadata_and_legacy_planners_preserve_full_ordered_lineage(
     )
     from relationship_quest_chat.application.assessment_input import lineage_archives_for
     from relationship_quest_chat.content_cli.publish import publish
-    from tests.free_chat_contracts import PARK_SERA_CHARACTER_UID
+    from tests.support.free_chat_ids import PARK_SERA_CHARACTER_UID
     from tests.support.free_chat_journey import completed_park_sera_playthrough
     from tests.support.free_chat_storage import DATA
     from tests.test_free_chat_session_concurrency_postgres import USER, _call, _store
@@ -504,7 +504,7 @@ def test_metadata_matches_legacy_explicit_predecessor_resume_and_rejections(
     )
     from relationship_quest_chat.application.errors import BadRequest, ChapterNotAvailable
     from relationship_quest_chat.content_cli.publish import publish
-    from tests.free_chat_contracts import (
+    from tests.support.free_chat_ids import (
         PARK_SERA_CH1_UID,
         PARK_SERA_CH2_UID,
         PARK_SERA_CH3_UID,
@@ -580,7 +580,9 @@ def test_metadata_matches_legacy_explicit_predecessor_resume_and_rejections(
 
 @pytest.mark.parametrize("heads", [False, True])
 def test_free_replacement_publishes_completed_state_atomically(pg_clean, pg_content_clean, heads):
-    from relationship_quest_chat.adapters.storage.postgres.repository import PostgresChapterRunRepository
+    from relationship_quest_chat.adapters.storage.postgres.repository import (
+        PostgresChapterRunRepository,
+    )
     from relationship_quest_chat.adapters.storage.postgres.run_events import PostgresRunEventStore
     from relationship_quest_chat.content_cli.publish import publish
     from tests.support.free_chat_journey import completed_park_sera_playthrough

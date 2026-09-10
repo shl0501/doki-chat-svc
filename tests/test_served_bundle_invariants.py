@@ -30,7 +30,7 @@ from relationship_quest_chat.domain.prompting.split import (
     compiler_for_bundle,
 )
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
-from tests.content_contracts import DATA
+from tests.support.content import DATA
 from tests.support.served_wire import served_chapters
 
 _DIALOGUE_MODEL = "dialogue-gemini-3-6-flash-native-minimal-v1"

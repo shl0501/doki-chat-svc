@@ -5,7 +5,7 @@ import sqlalchemy as sa
 from alembic import command
 from alembic.config import Config
 
-from tests.conftest import _REPO_ROOT
+from tests.support.paths import REPO_ROOT
 from tests.test_fresh_migration_path import fresh_database  # noqa: F401
 from tests.test_split_run_repository_contract import _created, postgres_contract_repository
 
@@ -13,7 +13,7 @@ pytestmark = pytest.mark.pg
 
 
 def test_downgrade_refuses_unacknowledged_lifecycle_command(fresh_database):  # noqa: F811
-    config = Config(str(_REPO_ROOT / "alembic.ini"))
+    config = Config(str(REPO_ROOT / "alembic.ini"))
     command.upgrade(config, "0014_lifecycle_commands")
     repository = postgres_contract_repository(fresh_database)
     _created(repository, "migration-lifecycle", user_id="owner")

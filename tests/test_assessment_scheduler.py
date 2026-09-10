@@ -10,7 +10,7 @@ import pytest
 
 from relationship_quest_chat.adapters.storage.in_memory import InMemoryChapterRunRepository
 from relationship_quest_chat.assessment_worker.loop import WorkerConfig
-from tests.content_contracts import ACTIVE_CH1_UID, ACTIVE_CHARACTER_UID
+from tests.support.content import ACTIVE_CH1_UID, ACTIVE_CHARACTER_UID
 from tests.test_chat_worker import _TURNS, TurnKeyedPipeline, _store, _worker
 
 

@@ -17,8 +17,8 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     ConflictingAssessment,
     StaleAssessmentClaim,
 )
-from tests.content_contracts import ACTIVE_CH1_UID, ACTIVE_CHARACTER_UID
 from tests.support.assessment_results import stored_assessment_result
+from tests.support.content import ACTIVE_CH1_UID, ACTIVE_CHARACTER_UID
 from tests.test_chat_worker import (
     _TURNS,
     FakeClock,

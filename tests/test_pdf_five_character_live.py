@@ -23,8 +23,9 @@ from scripts.pdf_five_character_live import (
     load_isolated_provider_env,
     run_live_suite,
 )
+from tests.support.paths import REPO_ROOT
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = REPO_ROOT
 def test_paid_live_run_requires_explicit_confirmation() -> None:
     with pytest.raises(LiveConfirmationRequired, match="confirm-live-provider"):
         assert_live_confirmation(False)

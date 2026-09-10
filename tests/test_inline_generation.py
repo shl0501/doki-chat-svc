@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-from pathlib import Path
 
 import pytest
 
@@ -43,9 +42,10 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     IdempotencyKeyReused,
     TurnSuperseded,
 )
+from tests.support.paths import DATA_DIR
 from tests.test_split_run_repository_contract import _created
 
-_DATA = Path(__file__).resolve().parents[1] / "data"
+_DATA = DATA_DIR
 
 
 class _Calls:
@@ -541,7 +541,7 @@ def test_inline_authored_opening_is_a_ready_turn_without_provider_or_accepted() 
     async def scenario() -> None:
         repository = InMemoryChapterRunRepository(content_source=FileContentSource(_DATA))
         # run 생성이 콘텐츠의 첫 마디를 pin 한다(journey 와 같은 경로).
-        from tests.content_contracts import ACTIVE_CH1_UID, ACTIVE_CHARACTER_UID
+        from tests.support.content import ACTIVE_CH1_UID, ACTIVE_CHARACTER_UID
         from tests.support.uid_run_store import UidRunStore
         from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
 

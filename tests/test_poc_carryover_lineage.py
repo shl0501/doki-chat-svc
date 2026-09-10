@@ -14,7 +14,8 @@ import pytest
 from relationship_quest_chat.application.run_support import DEFAULT_LOCAL_USER_ID
 from relationship_quest_chat.domain.relationship.models import RelationshipAxis, Stage
 from relationship_quest_chat.ports.chapter_run_repository import NewRun
-from tests.content_contracts import (
+from tests.support.assessment_drain import drain_store_assessments
+from tests.support.content import (
     ACTIVE_CH1_UID,
     ACTIVE_CH2_UID,
     ACTIVE_CH3_UID,
@@ -22,7 +23,6 @@ from tests.content_contracts import (
     OTHER_ACTIVE_CH2_UID,
     OTHER_ACTIVE_CHARACTER_UID,
 )
-from tests.support.assessment_drain import drain_store_assessments
 from tests.support.pass_snapshot import completed_pass_snapshot
 from tests.support.uid_run_store import UidRunStore as RunStore
 from tests.test_poc_live_generation import (

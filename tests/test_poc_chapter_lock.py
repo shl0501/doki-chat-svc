@@ -13,7 +13,7 @@ from relationship_quest_chat.adapters.http.service import CHAPTER_LOCKED
 from relationship_quest_chat.application.assessment_input import (
     lineage_archives_for,
 )
-from tests.content_contracts import (
+from tests.support.content import (
     ACTIVE_CH1_UID,
     ACTIVE_CH2_UID,
     ACTIVE_CH3_UID,

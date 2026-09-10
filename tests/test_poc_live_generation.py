@@ -38,8 +38,9 @@ from relationship_quest_chat.domain.topic.models import (
     TopicEventKind,
 )
 from relationship_quest_chat.ports.author import AuthorClientError
-from tests.chapter_unlock import seed_chapter_unlock
-from tests.content_contracts import (
+from tests.support.assessment_drain import drain_store_assessments
+from tests.support.chapter_unlock import seed_chapter_unlock
+from tests.support.content import (
     ACTIVE_CH1,
     ACTIVE_CH1_UID,
     ACTIVE_CH2,
@@ -49,7 +50,6 @@ from tests.content_contracts import (
     ACTIVE_CHARACTER_UID,
     quest_spec,
 )
-from tests.support.assessment_drain import drain_store_assessments
 from tests.support.uid_run_store import UidRunStore as RunStore
 
 

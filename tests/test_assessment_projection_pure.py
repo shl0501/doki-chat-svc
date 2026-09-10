@@ -37,7 +37,7 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     StoredAssessmentResult,
     validate_stored_assessment_result,
 )
-from tests.content_contracts import ACTIVE_CH1_UID, ACTIVE_CHARACTER_UID
+from tests.support.content import ACTIVE_CH1_UID, ACTIVE_CHARACTER_UID
 
 _DIALOGUE = (
     ("저도 공연을 좋아해요.", "같은 취향이라니 반갑네요."),

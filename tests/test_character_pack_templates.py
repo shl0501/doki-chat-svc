@@ -9,8 +9,9 @@ from relationship_quest_chat.domain.content.character_pack import (
     active_shared_prompt_frame_revision,
     resolve_character_pack,
 )
+from tests.support.paths import DOCS_DIR
 
-TEMPLATE_ROOT = Path(__file__).parents[1] / "docs" / "character-authoring" / "r5-templates"
+TEMPLATE_ROOT = DOCS_DIR / "character-authoring" / "r5-templates"
 
 
 def test_complete_pack_template_inventory_is_fixed() -> None:

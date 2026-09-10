@@ -16,7 +16,7 @@ import pytest
 from relationship_quest_chat.application.assessment_input import pass_archive_of
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
 from relationship_quest_chat.domain.chapter.transcript import ChapterTranscriptViolation
-from tests.content_contracts import chapter_contract
+from tests.support.content import chapter_contract
 from tests.support.pass_snapshot import completed_pass_snapshot
 
 CHAPTER_UID = UUID("10000000-0000-4000-8000-000000000001")

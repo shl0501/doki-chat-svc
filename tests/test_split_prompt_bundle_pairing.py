@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import copy
 import json
-from pathlib import Path
 
 import pytest
 
@@ -19,8 +18,9 @@ from relationship_quest_chat.domain.prompting.bundles import (
     SplitPromptBundleError,
     parse_split_prompt_bundle,
 )
+from tests.support.paths import DATA_DIR
 
-DATA = Path(__file__).resolve().parents[1] / "data" / "split_prompt_bundles"
+DATA = DATA_DIR / "split_prompt_bundles"
 BASE_REVISION = "first-meeting-generic-r5-v3"
 
 

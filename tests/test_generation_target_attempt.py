@@ -30,7 +30,7 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     OpeningWindowClosed,
     TurnSuperseded,
 )
-from tests.content_contracts import start_kwargs
+from tests.support.content import start_kwargs
 from tests.test_inline_generation import _Calls
 from tests.test_inline_generation_asgi_disconnect import BlockingText
 from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory

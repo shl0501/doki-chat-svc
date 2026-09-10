@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
-from pathlib import Path
 
 import pytest
 
@@ -31,19 +30,20 @@ from relationship_quest_chat.domain.prompting.split import (
     compiler_for_bundle,
 )
 from relationship_quest_chat.domain.relationship.models import Stage
-from tests.content_contracts import DATA
-from tests.free_chat_contracts import (
+from tests.support.archives import make_pass_archive
+from tests.support.content import DATA
+from tests.support.free_chat_ids import (
     PARK_SERA_CH1_UID,
     PARK_SERA_CH2_UID,
     PARK_SERA_CH3_UID,
     PARK_SERA_CHARACTER_UID,
     PARK_SERA_VIDEO_CALL_UID,
 )
-from tests.support.archives import make_pass_archive
 from tests.support.free_chat_journey import (
     completed_park_sera_playthrough,
     free_chat_store,
 )
+from tests.support.paths import DATA_DIR
 
 
 def _resolved(background: str | None = None):
@@ -228,7 +228,7 @@ class _BundleOpeningRepository:
 
     def __init__(self, *, drop_bundle_opening: bool = False) -> None:
         self._base = default_content_repository()
-        source = FileContentSource(Path(__file__).resolve().parents[1] / "data")
+        source = FileContentSource(DATA_DIR)
         payload, digest = source.raw("prompt_frame", "split-frame-r5-v8")
         self._frame = parse_prompt_frame("split-frame-r5-v8", payload, digest)
         self._drop_bundle_opening = drop_bundle_opening
@@ -291,7 +291,7 @@ def test_free_chat_opening_precheck_still_refuses_when_neither_has_an_opening() 
 
 
 def _frame_has_no_opening_block() -> bool:
-    source = FileContentSource(Path(__file__).resolve().parents[1] / "data")
+    source = FileContentSource(DATA_DIR)
     payload, digest = source.raw("prompt_frame", "split-frame-r5-v8")
     frame = parse_prompt_frame("split-frame-r5-v8", payload, digest)
     return frame.writer.opening_turn_block is None

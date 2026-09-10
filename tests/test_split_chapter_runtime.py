@@ -33,7 +33,7 @@ from relationship_quest_chat.domain.topic.models import (
     TopicEventCandidate,
     TopicEventKind,
 )
-from tests.content_contracts import (
+from tests.support.content import (
     ACTIVE_CH1_UID,
     ACTIVE_CHARACTER_UID,
     archived_chapter_content,

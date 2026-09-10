@@ -25,7 +25,7 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     IdempotencyKeyReused,
     StaleGenerationClaim,
 )
-from tests.content_contracts import start_kwargs
+from tests.support.content import start_kwargs
 from tests.test_split_run_repository_contract import _commit, _created, _new_run
 
 pytest_plugins = ("tests.test_split_run_repository_contract",)

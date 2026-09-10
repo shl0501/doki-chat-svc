@@ -7,7 +7,6 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from pathlib import Path
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.domain.content.resolvers import (
@@ -25,8 +24,9 @@ from relationship_quest_chat.domain.prompting.modular_frames import (
     render_fixed_persona_v5,
     resolve_character_context,
 )
+from tests.support.paths import DATA_DIR
 
-DATA = Path(__file__).resolve().parents[1] / "data"
+DATA = DATA_DIR
 
 
 def _first_served_chapter():

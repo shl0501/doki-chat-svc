@@ -15,7 +15,8 @@ from relationship_quest_chat.content_cli.loader import (
     validate_tree,
 )
 from relationship_quest_chat.domain.content.resolvers import quest_for_character_uid
-from tests.content_fixtures import (
+from tests.support.active_content import active_quest_revision
+from tests.support.content_tree import (
     FIXTURE_CHARACTER_ID,
     FIXTURE_QUEST_PAYLOAD,
     FIXTURE_QUEST_REVISION,
@@ -23,7 +24,6 @@ from tests.content_fixtures import (
     build_fixture_data_tree,
     write_json,
 )
-from tests.support.active_content import active_quest_revision
 
 LEE_SEOYEON_UID = "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe"
 LEE_HAEUN_UID = "481c1c0e-d1c8-46c1-bd9c-823660c1e39a"

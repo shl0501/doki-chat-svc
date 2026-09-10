@@ -19,7 +19,7 @@ from relationship_quest_chat.adapters.storage.in_memory import (
 )
 from relationship_quest_chat.domain.relationship.models import RelationshipAxis
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
-from tests.free_chat_contracts import (
+from tests.support.free_chat_ids import (
     PARK_SERA_CH1_UID,
     PARK_SERA_CH2_UID,
     PARK_SERA_CH3_UID,

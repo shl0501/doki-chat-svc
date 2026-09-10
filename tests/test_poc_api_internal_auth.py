@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 from relationship_quest_chat.adapters.http import app as app_module
 from relationship_quest_chat.adapters.http.service import RunStore
 from relationship_quest_chat.ports.chapter_run_repository import ConcurrentRunUpdate
-from tests.content_contracts import ACTIVE_CH1_UID, ACTIVE_CHARACTER_UID
+from tests.support.content import ACTIVE_CH1_UID, ACTIVE_CHARACTER_UID
 from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
 
 

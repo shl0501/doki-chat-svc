@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from pathlib import Path
 
 import pytest
 
@@ -12,9 +11,10 @@ from relationship_quest_chat.domain.prompting.split import (
     DialoguePromptInput,
     SplitPromptCompiler,
 )
-from tests.content_contracts import archived_chapter_content, archived_quest_spec, split_compiler
+from tests.support.content import archived_chapter_content, archived_quest_spec, split_compiler
+from tests.support.paths import REPO_ROOT
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
+PROJECT_ROOT = REPO_ROOT
 
 
 def test_compile_dialogue_rejects_a_flat_persona() -> None:

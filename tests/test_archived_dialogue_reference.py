@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
-from pathlib import Path
 from uuid import UUID
 
 import pytest
@@ -30,15 +29,16 @@ from relationship_quest_chat.domain.prompting.split import (
     compiler_for_bundle,
 )
 from relationship_quest_chat.domain.relationship.models import Stage
-from tests.content_contracts import (
+from tests.support.content import (
     ACTIVE_CH1_UID,
     ACTIVE_CH2_UID,
     ACTIVE_CHARACTER_UID,
     chapter_content,
     quest_spec,
 )
+from tests.support.paths import REPO_ROOT
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
+PROJECT_ROOT = REPO_ROOT
 REFERENCE_TEMPLATE = "[ARCHIVED_DIALOGUE_REFERENCE]\n{archive_json}"
 BASE_FRAME_REVISION = "split-frame-r5-v27"
 _CONTENT = chapter_content(ACTIVE_CHARACTER_UID, ACTIVE_CH2_UID)

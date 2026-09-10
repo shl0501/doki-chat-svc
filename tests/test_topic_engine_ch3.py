@@ -29,7 +29,7 @@ from relationship_quest_chat.domain.topic.models import (
     TopicEventKind,
     TopicEventLedger,
 )
-from tests.content_contracts import ARCHIVED_HAN_QUEST_REVISION, chapter_contract
+from tests.support.content import ARCHIVED_HAN_QUEST_REVISION, chapter_contract
 
 
 def test_vulnerability_disclosed_is_character_only() -> None:

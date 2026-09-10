@@ -13,6 +13,7 @@ from scripts.capacity.faults import (
     check_sequence,
     owners_idle,
 )
+from tests.support.paths import REPO_ROOT
 
 
 def evidence(*, completion_won=False, case="provider_429"):
@@ -242,7 +243,6 @@ def test_extra_accepted_event_cannot_hide_under_one_terminal():
 
 
 def test_runtime_guard_rejects_non_disposable_db_and_nonprivate_seed(tmp_path):
-    from pathlib import Path
 
     from scripts.capacity.faults import load_fault_runtime
 
@@ -253,7 +253,7 @@ def test_runtime_guard_rejects_non_disposable_db_and_nonprivate_seed(tmp_path):
         "RQC_DATABASE_URL": "postgresql://fixture@127.0.0.1:1003/rqc_test_faults",
         "API_DATABASE_URL": "postgresql+asyncpg://fixture@127.0.0.1:1003/api_test_faults",
         "INTERNAL_TOKEN": "synthetic",
-        "SOURCE_CHAT": str(Path(__file__).resolve().parents[2]),
+        "SOURCE_CHAT": str(REPO_ROOT),
         "PG_PORT": 1003,
         "CHAT_DATABASE": "rqc_test_faults",
         "API_DATABASE": "api_test_faults",

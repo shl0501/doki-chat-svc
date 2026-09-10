@@ -27,7 +27,6 @@ positiveMeaningfulTurns>=4·distinctReasons>=2, ch3는 >=5·>=3(+THOUGHTFUL_SELF
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
@@ -40,8 +39,8 @@ from relationship_quest_chat.domain.content.resolvers import (
 )
 from relationship_quest_chat.domain.prompting.frame import render_field
 from relationship_quest_chat.ports.author import RoleClients
-from tests.chapter_unlock import seed_chapter_unlock
-from tests.content_contracts import (
+from tests.support.chapter_unlock import seed_chapter_unlock
+from tests.support.content import (
     ACTIVE_CH1_UID,
     ACTIVE_CH2_UID,
     ACTIVE_CH3_UID,
@@ -51,9 +50,10 @@ from tests.content_contracts import (
     archived_quest_spec,
     quest_spec,
 )
+from tests.support.paths import REPO_ROOT
 from tests.support.uid_run_store import UidRunStore as RunStore
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = REPO_ROOT
 
 # 이 스위트는 아카이브된 한서윤 팩의 저작 런타임 의미를 고정한다 — 공개 활성 pointer가
 # 아니라 그 exact revision으로 해석하는 overlay 위에서 돈다.

@@ -24,7 +24,7 @@ from relationship_quest_chat.domain.topic.models import (
     TopicEventCandidate,
     TopicEventKind,
 )
-from tests.content_contracts import (
+from tests.support.content import (
     ARCHIVED_HAN_QUEST_REVISION,
     archived_chapter_content,
     archived_quest_spec,

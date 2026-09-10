@@ -1,10 +1,9 @@
-from pathlib import Path
-
 import pytest
 
 from relationship_quest_chat.adapters.content.local_registries import LocalModelConfigRegistry
+from tests.support.paths import DATA_DIR
 
-_MODELS_DIR = Path(__file__).resolve().parents[1] / "data" / "models"
+_MODELS_DIR = DATA_DIR / "models"
 
 
 @pytest.mark.parametrize(

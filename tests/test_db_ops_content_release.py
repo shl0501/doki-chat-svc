@@ -14,17 +14,17 @@ from relationship_quest_chat.content_cli.publish import PublishReport
 from relationship_quest_chat.domain.content.aggregates import GenerationModelConfigSelection
 from scripts.db_ops import content_release as content_main
 from scripts.db_ops.content_release import EXIT_MISCONFIGURED, main
-from tests.content_fixtures import (
+from tests.support.active_content import active_chapter_revisions, active_quest_revision
+from tests.support.content_tree import (
     write_json,
 )
-from tests.support.active_content import active_chapter_revisions, active_quest_revision
+from tests.support.paths import REPO_ROOT
 from tests.test_content_bump import (
     ACTIVE_CHARACTER_UIDS,
     LEGACY_ACTIVE_QUESTS,
     materialize_legacy_slug_release,
 )
 
-REPO_ROOT = Path(__file__).parents[1]
 DATA = REPO_ROOT / "data"
 LEE_SEOYEON_UID = "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe"
 ACTIVE_QUEST_REVISION = active_quest_revision(LEE_SEOYEON_UID)
@@ -365,7 +365,7 @@ def test_in_place_change_exits_one_with_a_message(pg_content_clean, capsys, tmp_
     path = data_dir / "personas" / "lee-seoyeon-r9.json"
     payload = json.loads(path.read_text(encoding="utf-8"))
     payload["displayName"] = "changed in place"
-    from tests.content_fixtures import write_json
+    from tests.support.content_tree import write_json
 
     write_json(path, payload)
 

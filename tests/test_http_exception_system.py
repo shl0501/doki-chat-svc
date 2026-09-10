@@ -7,7 +7,6 @@ Route handlers no longer translate KeyError/ValueError themselves. The table in
 from __future__ import annotations
 
 import ast
-from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -29,8 +28,9 @@ from relationship_quest_chat.application.errors import (
     OpeningWindowClosed,
     RunNotFound,
 )
+from tests.support.paths import PACKAGE_DIR
 
-SRC = Path(__file__).resolve().parents[1] / "src" / "relationship_quest_chat"
+SRC = PACKAGE_DIR
 
 _FORBIDDEN_ROUTE_EXCEPTIONS = {
     "KeyError",

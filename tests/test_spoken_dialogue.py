@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 import json
 from dataclasses import replace
-from pathlib import Path
 
 import pytest
 
@@ -36,9 +35,10 @@ from relationship_quest_chat.ports.author import (
     StructuredAuthorCompletion,
     StructuredAuthorRequest,
 )
-from tests.content_contracts import archived_chapter_content
+from tests.support.content import archived_chapter_content
+from tests.support.paths import DATA_DIR
 
-DATA = Path(__file__).resolve().parents[1] / "data" / "prompt_frames"
+DATA = DATA_DIR / "prompt_frames"
 INSTRUCTION = (
     "캐릭터 대사 초안에서 지금 상대에게 말할 문장을 고른다. 원문의 문장을 그대로 선택한다. "
     "보통 2~3문장, 짧게 답할 수 있으면 1문장으로 끝낸다. 꼭 필요한 말이 남을 때만 4문장을 쓴다. "

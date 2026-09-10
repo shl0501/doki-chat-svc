@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import hashlib
-from pathlib import Path
 
 import pytest
 
@@ -13,8 +12,9 @@ from relationship_quest_chat.adapters.storage.postgres.content_schema import (
 )
 from relationship_quest_chat.content_cli.publish import publish
 from relationship_quest_chat.operations.worker_check import check_worker_dependencies
+from tests.support.paths import DATA_DIR
 
-DATA = Path(__file__).parents[1] / "data"
+DATA = DATA_DIR
 
 
 @pytest.mark.pg

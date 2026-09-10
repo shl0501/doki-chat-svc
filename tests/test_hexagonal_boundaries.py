@@ -5,7 +5,9 @@ import re
 import sys
 from pathlib import Path
 
-SRC = Path(__file__).resolve().parents[1] / "src" / "relationship_quest_chat"
+from tests.support.paths import PACKAGE_DIR, TESTS_DIR
+
+SRC = PACKAGE_DIR
 
 
 def _imported_modules(root: Path) -> set[str]:
@@ -95,7 +97,7 @@ def test_driven_adapters_do_not_import_http_adapter() -> None:
 
 
 def test_application_service_tests_do_not_import_http_adapter() -> None:
-    imported = _imported_modules(Path(__file__).resolve().parent / "test_application_services.py")
+    imported = _imported_modules(TESTS_DIR / "test_application_services.py")
     leaked = {
         name
         for name in imported
@@ -457,7 +459,7 @@ def test_alias_modules_and_packages_are_gone() -> None:
         )
 
 
-TESTS = Path(__file__).resolve().parent
+TESTS = TESTS_DIR
 
 
 def test_serving_tests_do_not_import_evaluation_package() -> None:

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -17,8 +16,9 @@ from relationship_quest_chat.domain.turn_proposal_validation import (
     CORE_TURN_PROPOSAL_JSON_SCHEMA,
 )
 from relationship_quest_chat.ports.author import StructuredAuthorRequest, TextAuthorRequest
+from tests.support.paths import REPO_ROOT
 
-PROJECT_ROOT = Path(__file__).parents[1]
+PROJECT_ROOT = REPO_ROOT
 
 
 class FakeCompletions:

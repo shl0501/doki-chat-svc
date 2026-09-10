@@ -21,7 +21,7 @@ from relationship_quest_chat.domain.relationship.models import (
     RelationshipAxis,
     Stage,
 )
-from tests.content_contracts import chapter_contract
+from tests.support.content import chapter_contract
 from tests.support.pass_snapshot import completed_pass_snapshot
 
 _POSITIVE_IMPACTS = (

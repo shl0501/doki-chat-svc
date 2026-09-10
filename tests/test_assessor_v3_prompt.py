@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from pathlib import Path
 
 import pytest
 
@@ -20,15 +19,16 @@ from relationship_quest_chat.domain.prompting.split import (
     reason_axis_matrix,
 )
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
-from tests.content_contracts import (
+from tests.support.content import (
     ARCHIVED_HAN_QUEST_REVISION,
     archived_chapter_content,
     archived_quest_spec,
     chapter_contract,
     split_compiler,
 )
+from tests.support.paths import REPO_ROOT
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
+PROJECT_ROOT = REPO_ROOT
 
 # v2 프롬프트가 렌더하는 매트릭스의 첫 줄(직접 스냅샷) — 파라미터화 후에도 v1 rule set
 # 렌더 결과가 byte-불변임을 고정한다.

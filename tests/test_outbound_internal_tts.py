@@ -20,6 +20,7 @@ from relationship_quest_chat.adapters.outbound.tts import (
 )
 from relationship_quest_chat.config import RuntimeSettings
 from relationship_quest_chat.ports.turn_output import TtsUtterance, VoiceChannel
+from tests.support.paths import DOCS_DIR
 
 
 class _Response:
@@ -413,11 +414,9 @@ def test_settings_reject_an_unknown_tts_dispatch_mode(monkeypatch: pytest.Monkey
 
 
 def test_outbound_doc_matches_the_code_catalog() -> None:
-    from pathlib import Path
 
     text = (
-        Path(__file__).resolve().parents[1]
-        / "docs"
+        DOCS_DIR
         / "deployment"
         / "chat-svc-outbound-internal-api.md"
     ).read_text(encoding="utf-8")
@@ -440,9 +439,8 @@ def test_outbound_doc_matches_the_code_catalog() -> None:
 
 
 def test_deployment_docs_describe_the_tts_dispatch_mode_variable() -> None:
-    from pathlib import Path
 
-    deployment = Path(__file__).resolve().parents[1] / "docs" / "deployment"
+    deployment = DOCS_DIR / "deployment"
     docker = (deployment / "chat-svc-docker.md").read_text(encoding="utf-8")
     inbound = (deployment / "chat-svc-internal-api.md").read_text(encoding="utf-8")
     assert "RQC_TTS_DISPATCH_MODE" in docker

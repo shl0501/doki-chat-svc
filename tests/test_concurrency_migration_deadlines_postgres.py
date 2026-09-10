@@ -5,8 +5,8 @@ import sqlalchemy as sa
 from alembic import command
 from alembic.config import Config
 
-from tests.conftest import _REPO_ROOT
-from tests.test_fresh_migration_path import fresh_database
+from tests.support.paths import REPO_ROOT
+from tests.test_fresh_migration_path import fresh_database  # noqa: F401
 
 pytestmark = pytest.mark.pg
 
@@ -16,7 +16,7 @@ pytestmark = pytest.mark.pg
     ('0019_capacity_accounting', '0020_assessment_counters', 'assessment_admission_credits', 'accounted'),
 ])
 def test_legacy_writer_bounds_upgrade_wait_and_rolls_back(fresh_database, base, target, table, column):
-    config = Config(str(_REPO_ROOT / 'alembic.ini'))
+    config = Config(str(REPO_ROOT / 'alembic.ini'))
     command.upgrade(config, base)
     with fresh_database.begin() as writer:
         writer.exec_driver_sql(f'LOCK TABLE runtime.{table} IN ROW EXCLUSIVE MODE')

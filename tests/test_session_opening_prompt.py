@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
-from pathlib import Path
 from uuid import UUID
 
 import pytest
@@ -43,7 +42,7 @@ from relationship_quest_chat.domain.prompting.split import (
     compiler_for_bundle,
 )
 from relationship_quest_chat.domain.relationship.models import Stage
-from tests.content_contracts import (
+from tests.support.content import (
     ACTIVE_CH1_UID,
     ACTIVE_CH2_UID,
     ACTIVE_CHARACTER_UID,
@@ -53,8 +52,9 @@ from tests.content_contracts import (
     quest_spec,
     split_compiler,
 )
+from tests.support.paths import REPO_ROOT
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
+PROJECT_ROOT = REPO_ROOT
 DATA = PROJECT_ROOT / "data" / "prompt_frames"
 FROZEN_CH1_DIALOGUE_HASH = "515004c6cf7b0e58c23e0b65703da5c22c347a32a935ae5621adda928118199c"
 

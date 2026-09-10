@@ -9,7 +9,9 @@ from uuid import UUID
 
 import pytest
 
-ROOT = Path(__file__).resolve().parents[1]
+from tests.support.paths import REPO_ROOT
+
+ROOT = REPO_ROOT
 SCRIPT = ROOT / "scripts" / "verify_platform_uid_alignment.py"
 CHARACTER_UIDS = tuple(str(UUID(int=index)) for index in range(1, 6))
 CHAPTER_UIDS = {

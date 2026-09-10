@@ -19,7 +19,6 @@ import logging
 import threading
 import time
 from dataclasses import replace
-from pathlib import Path
 from uuid import UUID
 
 import pytest
@@ -49,13 +48,14 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     PersistedRun,
     StaleAssessmentClaim,
 )
-from tests.content_contracts import (
+from tests.support.content import (
     ACTIVE_CH1_UID,
     ACTIVE_CH2_UID,
     ACTIVE_CHARACTER_UID,
     OTHER_ACTIVE_CHARACTER_UID,
     chapter_content,
 )
+from tests.support.paths import REPO_ROOT
 from tests.test_poc_live_generation import (
     ScriptedPipelineFactory,
     StubAssessment,
@@ -65,7 +65,7 @@ from tests.test_poc_live_generation import (
     simple_assessment,
 )
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = REPO_ROOT
 _DATA_CONTENT_SOURCE = FileContentSource(REPO / "data")
 
 _MUSICAL_LINE = "저는 뮤지컬을 자주 보러 가요. 같은 장면도 배우마다 달라서 재미있더라고요."

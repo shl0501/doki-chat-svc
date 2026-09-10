@@ -11,7 +11,7 @@ from relationship_quest_chat.domain.topic.models import (
     TopicEventKind,
     TopicEventLedger,
 )
-from tests.content_contracts import ARCHIVED_HAN_QUEST_REVISION, chapter_contract
+from tests.support.content import ARCHIVED_HAN_QUEST_REVISION, chapter_contract
 
 _ALLOWED_CANDIDATE_IDS = frozenset({"moonlight-library", "glass-city"})
 

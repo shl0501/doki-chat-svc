@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-from pathlib import Path
 from types import SimpleNamespace
 
 import httpx
@@ -23,8 +22,9 @@ from relationship_quest_chat.ports.author import (
     StructuredAuthorRequest,
     TextAuthorRequest,
 )
+from tests.support.paths import REPO_ROOT
 
-PROJECT_ROOT = Path(__file__).parents[1]
+PROJECT_ROOT = REPO_ROOT
 
 
 class FakeModels:

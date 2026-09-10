@@ -51,8 +51,9 @@ from relationship_quest_chat.domain.quest.models import QuestSpec
 from relationship_quest_chat.domain.relationship.models import Stage
 from relationship_quest_chat.ports.author import StructuredAuthorRequest, TextAuthorRequest
 from tests.support.archives import make_pass_archive
+from tests.support.paths import REPO_ROOT
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = REPO_ROOT
 DATA = ROOT / "data"
 FIXTURE_PATH = ROOT / "tests" / "fixtures" / "prompt_hashes" / "served-wire.json"
 _SOURCE = FileContentSource(DATA)

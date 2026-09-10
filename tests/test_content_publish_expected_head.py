@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from pathlib import Path
 from threading import Barrier
 
 import pytest
@@ -21,9 +20,10 @@ from relationship_quest_chat.content_cli.publish import (
     publish,
 )
 from relationship_quest_chat.domain.content.aggregates import GenerationModelConfigSelection
+from tests.support.paths import DATA_DIR
 
 pytestmark = pytest.mark.pg
-DATA = Path(__file__).parents[1] / "data"
+DATA = DATA_DIR
 
 
 def current_head(engine: sa.Engine) -> str:

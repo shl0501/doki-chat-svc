@@ -15,7 +15,7 @@ from scripts.db_ops.canary_reset import (
     _verify_invariants,
     reset_canary,
 )
-from tests.conftest import _REPO_ROOT
+from tests.support.paths import REPO_ROOT, SCRIPTS_DIR
 
 BASE_ENV = {
     "RQC_DEPLOY_ENV": "canary",
@@ -31,7 +31,7 @@ BASE_ENV = {
 def test_expected_migration_revision_tracks_the_current_alembic_head() -> None:
     """A stale constant must fail here, not after a destructive canary reset."""
 
-    head = ScriptDirectory.from_config(Config(str(_REPO_ROOT / "alembic.ini"))).get_current_head()
+    head = ScriptDirectory.from_config(Config(str(REPO_ROOT / "alembic.ini"))).get_current_head()
 
     assert EXPECTED_MIGRATION_REVISION == head
 
@@ -552,9 +552,8 @@ def test_verify_invariants_reports_only_the_failed_invariant_name(
 
 def _load_cli():
     import importlib.util
-    from pathlib import Path
 
-    path = Path(__file__).resolve().parents[1] / "scripts" / "chat_canary_reset.py"
+    path = SCRIPTS_DIR / "chat_canary_reset.py"
     spec = importlib.util.spec_from_file_location("chat_canary_reset", path)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)

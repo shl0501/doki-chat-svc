@@ -1,11 +1,10 @@
 from __future__ import annotations
 
-from pathlib import Path
-
 from relationship_quest_chat.adapters.content.local_registries import LocalPersonaRegistry
 from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
+from tests.support.paths import REPO_ROOT
 
-PROJECT_ROOT = Path(__file__).parents[1]
+PROJECT_ROOT = REPO_ROOT
 PERSONA_DIRECTORY = PROJECT_ROOT / "data" / "personas"
 REVISION = "wang-dagyeong-r2"
 

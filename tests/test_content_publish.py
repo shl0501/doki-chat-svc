@@ -30,9 +30,10 @@ from relationship_quest_chat.domain.content.aggregates import (
     CompiledRelease,
     GenerationModelConfigSelection,
 )
+from tests.support.paths import DATA_DIR
 
 pytestmark = pytest.mark.pg
-DATA = Path(__file__).parents[1] / "data"
+DATA = DATA_DIR
 LEE_SEOYEON_UID = "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe"
 
 

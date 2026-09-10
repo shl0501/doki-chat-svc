@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 from uuid import UUID
 
 import pytest
@@ -11,8 +10,9 @@ from relationship_quest_chat.content_cli.compiler import AggregateCompiler
 from relationship_quest_chat.content_cli.loader import load_data_tree
 from relationship_quest_chat.domain.content.aggregates import GenerationModelConfigSelection
 from scripts.db_ops.content_release import main
+from tests.support.paths import DATA_DIR
 
-DATA = Path(__file__).parents[1] / "data"
+DATA = DATA_DIR
 EXPECTED_FREE_CHAT = {
     "lee-seoyeon": UUID("0a7c5ad6-a7a4-42aa-b1a7-f582ee0d6afa"),
     "park-sera": UUID("a7c0f1e2-5d3b-4c9e-9f21-7b6e2d4c8a10"),

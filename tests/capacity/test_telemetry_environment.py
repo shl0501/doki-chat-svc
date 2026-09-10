@@ -4,16 +4,17 @@ import json
 import os
 import subprocess
 import sys
-from pathlib import Path
 
 import pytest
+
+from tests.support.paths import REPO_ROOT
 
 
 @pytest.mark.parametrize("with_telemetry", [True, False])
 def test_sanitized_child_keeps_only_owned_telemetry_and_fake_provider_credentials(
     tmp_path, with_telemetry
 ):
-    source = Path(__file__).resolve().parents[2]
+    source = REPO_ROOT
     runtime_path = tmp_path / "runtime.json"
     runtime_path.write_text(
         json.dumps(

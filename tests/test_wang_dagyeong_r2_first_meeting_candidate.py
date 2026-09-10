@@ -1,6 +1,5 @@
 import hashlib
 import json
-from pathlib import Path
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.domain.chapter.definitions import parse_chapter_definition
@@ -19,11 +18,11 @@ from relationship_quest_chat.domain.prompting.split import (
     DialoguePromptInput,
     compiler_for_bundle,
 )
+from tests.support.paths import DATA_DIR, DOCS_DIR
 
-DATA = Path(__file__).resolve().parents[1] / "data"
+DATA = DATA_DIR
 CANDIDATE = (
-    Path(__file__).resolve().parents[1]
-    / "docs"
+    DOCS_DIR
     / "character-authoring"
     / "wang-dagyeong-r2-candidate"
 )

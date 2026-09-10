@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 from typing import Any
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
@@ -10,8 +9,9 @@ from relationship_quest_chat.domain.content.resolvers import (
     list_quests,
     resolve_quest_chapter,
 )
+from tests.support.paths import DATA_DIR
 
-DATA = Path(__file__).resolve().parents[1] / "data"
+DATA = DATA_DIR
 FRAME_REVISION = "split-frame-r5-v28"
 ARCHIVE_REFERENCE = (
     "[ARCHIVED_DIALOGUE_REFERENCE]\n"

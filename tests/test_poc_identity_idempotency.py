@@ -14,7 +14,7 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     GenerationInProgress,
     IdempotencyKeyReused,
 )
-from tests.content_contracts import (
+from tests.support.content import (
     ACTIVE_CH1_UID,
     ACTIVE_CH2_UID,
     ACTIVE_CHARACTER_UID,

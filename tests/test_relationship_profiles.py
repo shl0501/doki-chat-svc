@@ -18,9 +18,10 @@ from relationship_quest_chat.domain.prompting.relationship_profiles import (
     ChapterRelationshipProfileSpec,
 )
 from relationship_quest_chat.domain.relationship.models import Stage
-from tests.content_contracts import ARCHIVED_HAN_QUEST_REVISION, chapter_contract
+from tests.support.content import ARCHIVED_HAN_QUEST_REVISION, chapter_contract
+from tests.support.paths import REPO_ROOT
 
-PROJECT_ROOT = Path(__file__).parents[1]
+PROJECT_ROOT = REPO_ROOT
 PROFILE_DIRECTORY = PROJECT_ROOT / "data" / "relationship_profiles"
 PERSONA_DIRECTORY = PROJECT_ROOT / "data" / "personas"
 

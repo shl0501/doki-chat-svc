@@ -13,7 +13,8 @@ from relationship_quest_chat.adapters.content.compiled_repository import (
 )
 from relationship_quest_chat.adapters.http import app as app_module
 from relationship_quest_chat.adapters.http.service import default_content_repository
-from tests.content_contracts import ACTIVE_CHARACTER_UIDS
+from tests.support.content import ACTIVE_CHARACTER_UIDS
+from tests.support.paths import REPO_ROOT
 
 
 def test_database_less_local_repository_compiles_the_git_data_tree() -> None:
@@ -120,7 +121,7 @@ assert app._store._content_repository._engine is app._store._repository._engine
 
     completed = subprocess.run(
         [sys.executable, "-c", program],
-        cwd=Path(__file__).resolve().parents[1],
+        cwd=REPO_ROOT,
         env=env,
         capture_output=True,
         text=True,

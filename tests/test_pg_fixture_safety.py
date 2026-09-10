@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from tests import conftest as pg_fixtures
+from tests.support import postgres as pg_fixtures
 
 
 def _secret_fragment(label: str) -> str:
@@ -263,7 +263,7 @@ def test_pg_engine_refuses_a_reachable_application_database_before_migration(
     monkeypatch.setattr("sqlalchemy.create_engine", lambda *_args, **_kwargs: engine)
     monkeypatch.setattr("alembic.command.upgrade", upgrade)
 
-    fixture = pg_fixtures.pg_engine.__wrapped__()
+    fixture = pg_fixtures.open_disposable_engine()
     with pytest.raises(
         pg_fixtures.PostgresTestConfigurationError,
         match="refusing destructive PostgreSQL tests",
@@ -296,7 +296,7 @@ def test_pg_engine_safely_rejects_malformed_runtime_url_before_engine_constructi
         monkeypatch.setenv(variable, value)
     monkeypatch.setattr("sqlalchemy.create_engine", create_engine)
 
-    fixture = pg_fixtures.pg_engine.__wrapped__()
+    fixture = pg_fixtures.open_disposable_engine()
     with pytest.raises(
         pg_fixtures.PostgresTestConfigurationError,
         match="refusing destructive PostgreSQL tests",
@@ -325,7 +325,7 @@ def test_pg_engine_still_skips_an_unreachable_database_before_identity_is_known(
     monkeypatch.setattr("sqlalchemy.create_engine", lambda *_args, **_kwargs: engine)
     monkeypatch.setattr("alembic.command.upgrade", upgrade)
 
-    fixture = pg_fixtures.pg_engine.__wrapped__()
+    fixture = pg_fixtures.open_disposable_engine()
     with pytest.raises(pytest.skip.Exception, match="unreachable"):
         next(fixture)
 
@@ -346,7 +346,7 @@ def test_pg_engine_unreachable_skip_suppresses_connection_cause_and_traceback_se
         monkeypatch.setenv(variable, value)
     monkeypatch.setattr("sqlalchemy.create_engine", lambda *_args, **_kwargs: engine)
 
-    fixture = pg_fixtures.pg_engine.__wrapped__()
+    fixture = pg_fixtures.open_disposable_engine()
     with pytest.raises(pytest.skip.Exception, match="unreachable") as failure:
         next(fixture)
 
@@ -380,7 +380,7 @@ def test_pg_engine_passes_canonical_tcp_url_to_sqlalchemy(
     monkeypatch.setattr("sqlalchemy.event.listens_for", lambda *_args, **_kwargs: lambda fn: fn)
     monkeypatch.setattr("alembic.command.upgrade", lambda *_args, **_kwargs: None)
 
-    fixture = pg_fixtures.pg_engine.__wrapped__()
+    fixture = pg_fixtures.open_disposable_engine()
     assert next(fixture) is engine
     with pytest.raises(StopIteration):
         next(fixture)
@@ -395,7 +395,7 @@ def test_pg_engine_still_skips_when_the_runtime_database_url_is_unset(
 ) -> None:
     monkeypatch.delenv("RQC_DATABASE_URL", raising=False)
 
-    fixture = pg_fixtures.pg_engine.__wrapped__()
+    fixture = pg_fixtures.open_disposable_engine()
     with pytest.raises(pytest.skip.Exception, match="not set"):
         next(fixture)
 

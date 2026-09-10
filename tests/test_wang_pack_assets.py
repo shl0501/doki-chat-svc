@@ -1,9 +1,8 @@
-from pathlib import Path
-
 from relationship_quest_chat.domain.objective.models import ObjectiveActivity
-from tests.content_contracts import archived_chapter_content, archived_quest_spec
+from tests.support.content import archived_chapter_content, archived_quest_spec
+from tests.support.paths import DATA_DIR
 
-DATA = Path(__file__).resolve().parents[1] / "data"
+DATA = DATA_DIR
 
 
 def test_wang_quest_v3_closes_photo_not_musical() -> None:

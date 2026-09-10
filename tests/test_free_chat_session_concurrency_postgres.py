@@ -11,7 +11,7 @@ from relationship_quest_chat.adapters.storage.in_memory import InMemoryChapterRu
 from relationship_quest_chat.application.run_support import _session_run_id
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
 from relationship_quest_chat.ports.chapter_run_repository import ChapterRepositoryError, UnknownRun
-from tests.free_chat_contracts import PARK_SERA_CHARACTER_UID, PARK_SERA_VIDEO_CALL_UID
+from tests.support.free_chat_ids import PARK_SERA_CHARACTER_UID, PARK_SERA_VIDEO_CALL_UID
 from tests.support.free_chat_journey import completed_park_sera_playthrough
 from tests.support.uid_run_store import UidRunStore
 from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory

@@ -27,7 +27,7 @@ from relationship_quest_chat.domain.topic.models import (
     TopicEventLedger,
     TopicEventRecord,
 )
-from tests.content_contracts import ARCHIVED_HAN_QUEST_REVISION, chapter_contract
+from tests.support.content import ARCHIVED_HAN_QUEST_REVISION, chapter_contract
 
 
 def test_serving_turn_limit_is_fixed_at_ten() -> None:

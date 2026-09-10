@@ -31,7 +31,7 @@ from relationship_quest_chat.domain.chapter.transcript import (
     build_free_chat_archive,
 )
 from relationship_quest_chat.domain.relationship.models import Stage
-from tests.free_chat_contracts import PARK_SERA_CH1_UID, PARK_SERA_VIDEO_CALL_UID
+from tests.support.free_chat_ids import PARK_SERA_CH1_UID, PARK_SERA_VIDEO_CALL_UID
 from tests.support.free_chat_storage import (
     free_chat_content,
     new_run,

@@ -1,16 +1,13 @@
-"""Test helper: load ChapterContract from git data/ via FileContentSource.
+"""Test helper: resolve authored content (contracts, assets, compilers) from git `data/`.
 
-Prefer this over first_meeting_contract() / first_date_contract() when a test
-needs the published chapter definition (turn_limit, gates) rather than the
-legacy in-code builder. Production paths resolve the same way through
-UID pointer lookup + resolve_quest_chapter.
+Tests take a `ChapterContract` from the published chapter definition here instead of
+building one in code. Production paths resolve the same way through UID pointer
+lookup + resolve_quest_chapter.
 """
 
-from pathlib import Path
 from uuid import UUID
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
-from relationship_quest_chat.application.chapter_generation import ChapterModelPipeline
 from relationship_quest_chat.domain.chapter.contract import ChapterContract
 from relationship_quest_chat.domain.chapter.template_assets import ChapterPromptAssets
 from relationship_quest_chat.domain.content.resolvers import (
@@ -26,8 +23,9 @@ from relationship_quest_chat.domain.content.resolvers import (
 )
 from relationship_quest_chat.domain.prompting.split import SplitPromptCompiler, compiler_for_bundle
 from relationship_quest_chat.domain.quest.models import QuestSpec
+from tests.support.paths import DATA_DIR
 
-DATA = Path(__file__).resolve().parents[1] / "data"
+DATA = DATA_DIR
 _SOURCE = FileContentSource(DATA)
 
 # PDF 정본 5인 승격 뒤 활성 pointer에서 내려간 donor 캐릭터. 열린 run이 exact pin으로
@@ -137,21 +135,6 @@ def archived_chapter_content(quest_revision: str, chapter_key: str) -> ResolvedC
     )
 
 
-def archived_predecessor_keys(quest_revision: str, chapter_key: str) -> tuple[str, ...]:
-    """Return authored predecessor keys from one exact archived quest revision."""
-
-    quest = archived_quest_spec(quest_revision)
-    keys: list[str] = []
-    for binding in quest.chapters:
-        if binding.chapter_revision is None:
-            continue
-        key = resolve_chapter_definition(_SOURCE, binding.chapter_revision).chapter_key
-        if key == chapter_key:
-            return tuple(keys)
-        keys.append(key)
-    raise LookupError(f"chapter key is not in quest: {quest_revision}/{chapter_key}")
-
-
 def chapter_contract(
     quest_revision: str = ARCHIVED_HAN_QUEST_REVISION,
     chapter_key: str = "FIRST_MEETING_CAFE",
@@ -202,41 +185,3 @@ def pipeline_kwargs(
     if "prompt_compiler" not in kwargs:
         kwargs["prompt_compiler"] = split_compiler(quest_revision, chapter_key)
     return kwargs
-
-
-def model_pipeline(**kwargs) -> ChapterModelPipeline:
-    contract = kwargs.get("contract")
-    chapter_key = contract.chapter_key if contract is not None else "FIRST_MEETING_CAFE"
-    quest_revision = (
-        ARCHIVED_WANG_QUEST_REVISION
-        if str(chapter_key).startswith("WANG_")
-        else ARCHIVED_HAN_QUEST_REVISION
-    )
-    return ChapterModelPipeline(**pipeline_kwargs(quest_revision, chapter_key, **kwargs))
-
-
-def published_prompt_versions(
-    quest_revision: str = ARCHIVED_HAN_QUEST_REVISION,
-    chapter_key: str = "FIRST_MEETING_CAFE",
-) -> dict[str, str]:
-    """Prompt versions stamped by the published split_prompt_bundle."""
-
-    bundle = archived_chapter_content(quest_revision, chapter_key).prompt_bundle
-    return {
-        "DIALOGUE": bundle.dialogue.prompt_version,
-        "ASSESSOR": bundle.assessment.prompt_version,
-        "FINAL_DIALOGUE": bundle.final_dialogue.prompt_version,
-    }
-
-
-def published_model_config_versions(
-    chapter_key: str, *, quest_revision: str = ARCHIVED_HAN_QUEST_REVISION
-) -> dict[str, str]:
-    """Model configs stamped by the published split_prompt_bundle."""
-
-    bundle = archived_chapter_content(quest_revision, chapter_key).prompt_bundle
-    return {
-        "DIALOGUE": bundle.dialogue.model_config_revision,
-        "ASSESSOR": bundle.assessment.model_config_revision,
-        "FINAL_DIALOGUE": bundle.final_dialogue.model_config_revision,
-    }

@@ -352,7 +352,7 @@ def test_pinned_opening_reserves_and_emits_without_fake_accepted_event(pg_clean)
     from relationship_quest_chat.adapters.storage.postgres.run_events import PostgresRunEventStore
     from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
     from relationship_quest_chat.domain.turn_output import GenerationExecutionMode
-    from tests.content_contracts import start_kwargs
+    from tests.support.content import start_kwargs
     from tests.test_split_run_repository_contract import _new_run, postgres_contract_repository
 
     repository = postgres_contract_repository(pg_clean)

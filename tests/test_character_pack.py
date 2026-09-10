@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from pathlib import Path
 from typing import Any
 from uuid import UUID
 
@@ -12,8 +11,9 @@ from relationship_quest_chat.domain.content.character_pack import (
     CharacterPackValidationError,
     resolve_character_pack,
 )
+from tests.support.paths import DATA_DIR
 
-DATA = Path(__file__).parents[1] / "data"
+DATA = DATA_DIR
 QUEST_REVISION = "lee-seoyeon-quest-v7"
 FRAME_REVISION = "split-frame-r5-v10"
 CHARACTER_UID = UUID("c6fca6ba-406f-4ec2-a3dd-9677f7215dfe")

@@ -14,7 +14,6 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -25,8 +24,9 @@ from relationship_quest_chat.domain.content.resolvers import (
     list_quests,
     resolve_quest,
 )
+from tests.support.paths import REPO_ROOT
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = REPO_ROOT
 DATA = REPO / "data"
 
 # 활성 pointer에서 내려간 뒤에도 직접 읽어야 하는 아카이브 revision. 리터럴을 여기 박는

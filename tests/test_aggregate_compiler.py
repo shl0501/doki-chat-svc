@@ -19,8 +19,9 @@ from relationship_quest_chat.domain.content.aggregates import (
     canonical_json,
 )
 from tests.support.active_content import active_persona_revision, active_quest_revision
+from tests.support.paths import DATA_DIR
 
-DATA = Path(__file__).parents[1] / "data"
+DATA = DATA_DIR
 ACTIVE_CHARACTER_UID = UUID("c6fca6ba-406f-4ec2-a3dd-9677f7215dfe")
 ACTIVE_CH1_UID = UUID("74d2ca6b-83b0-4cc4-94c2-5d61e0962166")
 ACTIVE_QUEST_REVISION = active_quest_revision(ACTIVE_CHARACTER_UID)

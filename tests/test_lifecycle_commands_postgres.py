@@ -25,7 +25,7 @@ from relationship_quest_chat.domain.chapter.models import ChapterStatus
 from relationship_quest_chat.domain.relationship.models import RelationshipAxis
 from relationship_quest_chat.domain.turn_output import GenerationExecutionMode, TextSegment
 from relationship_quest_chat.ports.chapter_run_repository import GenerationInProgress
-from tests.free_chat_contracts import PARK_SERA_CHARACTER_UID, PARK_SERA_VIDEO_CALL_UID
+from tests.support.free_chat_ids import PARK_SERA_CHARACTER_UID, PARK_SERA_VIDEO_CALL_UID
 from tests.support.free_chat_storage import free_chat_content, new_run
 from tests.test_assessment_projection_postgres import (
     _result as stored_assessment_result,

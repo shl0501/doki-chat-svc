@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import importlib.util
 import tomllib
-from pathlib import Path
 
 import yaml
 
-REPO = Path(__file__).resolve().parents[1]
+from tests.support.paths import REPO_ROOT
+
+REPO = REPO_ROOT
 
 
 def test_admin_modules_are_not_shipped() -> None:

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from pathlib import Path
 
 import pytest
 
@@ -11,8 +10,9 @@ from relationship_quest_chat.adapters.content.file_source import FileContentSour
 from relationship_quest_chat.adapters.http.service import default_content_repository
 from relationship_quest_chat.application.errors import SessionCreateFailed
 from relationship_quest_chat.domain.prompting.frame import parse_prompt_frame
-from tests.content_contracts import ACTIVE_CH1_UID, ACTIVE_CHARACTER_UID
 from tests.support.authored_opening import WithoutAuthoredOpening
+from tests.support.content import ACTIVE_CH1_UID, ACTIVE_CHARACTER_UID
+from tests.support.paths import DATA_DIR
 from tests.support.uid_run_store import UidRunStore as RunStore
 from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory
 
@@ -42,7 +42,7 @@ class _FrameRepository(WithoutAuthoredOpening):
 
     def __init__(self, frame_revision: str) -> None:
         super().__init__(default_content_repository())
-        source = FileContentSource(Path(__file__).resolve().parents[1] / "data")
+        source = FileContentSource(DATA_DIR)
         payload, digest = source.raw("prompt_frame", frame_revision)
         self._frame_revision = frame_revision
         self._frame = parse_prompt_frame(frame_revision, payload, digest)

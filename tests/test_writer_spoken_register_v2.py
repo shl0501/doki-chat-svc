@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
@@ -23,14 +21,15 @@ from relationship_quest_chat.domain.prompting.split import (
     FinalDialoguePromptInput,
     SplitPromptCompiler,
 )
-from tests.content_contracts import (
+from tests.support.content import (
     ARCHIVED_HAN_QUEST_REVISION,
     archived_chapter_content,
     chapter_contract,
     split_compiler,
 )
+from tests.support.paths import REPO_ROOT
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
+PROJECT_ROOT = REPO_ROOT
 
 # Exact terminology the design spec requires (docs/superpowers/specs/
 # 2026-08-11-writer-spoken-register-username-design.md) — no example sentences, terms

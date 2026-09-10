@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from pathlib import Path
 from uuid import UUID
 
 import pytest
@@ -55,8 +54,9 @@ from relationship_quest_chat.domain.topic.models import (
     TopicEventRecord,
 )
 from tests.support.active_content import active_quest_revision, active_quest_revision_by_slug
+from tests.support.paths import REPO_ROOT
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = REPO_ROOT
 DATA = REPO / "data"
 SOURCE = FileContentSource(DATA)
 

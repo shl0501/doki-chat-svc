@@ -4,7 +4,6 @@ import json
 import logging
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
-from pathlib import Path
 from uuid import UUID
 
 import pytest
@@ -46,14 +45,15 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     GenerationInProgress,
 )
 from relationship_quest_chat.ports.turn_output import AudioResult, TtsUtterance
-from tests.content_contracts import (
+from tests.support.assessment_drain import drain_service_assessments
+from tests.support.content import (
     ACTIVE_CH1_UID,
     ACTIVE_CH2_UID,
     ACTIVE_CHARACTER_UID,
     ACTIVE_CHARACTER_UIDS,
     OTHER_ACTIVE_CH1_UID,
 )
-from tests.support.assessment_drain import drain_service_assessments
+from tests.support.paths import REPO_ROOT
 from tests.test_poc_live_generation import (
     _CH1_PASS_ASSESS_SCRIPT,
     _CH1_PASS_DIALOGUE_SCRIPT,
@@ -67,7 +67,7 @@ from tests.test_poc_live_generation import (
     simple_assessment,
 )
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = REPO_ROOT
 
 
 def application_services(

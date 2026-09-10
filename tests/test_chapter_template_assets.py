@@ -7,8 +7,9 @@ import pytest
 
 from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.domain.chapter.template_assets import parse_chapter_assets
+from tests.support.paths import REPO_ROOT
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = REPO_ROOT
 _UNUSED_DIGEST = "0" * 64
 
 # 출하되는 chapter asset 전량의 `chapterId -> chapterAssetId들` 매트릭스. 활성

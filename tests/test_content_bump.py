@@ -26,8 +26,9 @@ from relationship_quest_chat.domain.content.resolvers import (
     resolve_quest_chapter,
 )
 from tests.support.active_content import active_quest_revision_by_slug, quest_revisions_after
+from tests.support.paths import DATA_DIR
 
-DATA = Path(__file__).resolve().parents[1] / "data"
+DATA = DATA_DIR
 _SOURCE = FileContentSource(DATA)
 ACTIVE_CH1 = "LEE_SEOYEON_FIRST_MEETING_CAFE"
 ACTIVE_CHARACTER_UID = UUID("c6fca6ba-406f-4ec2-a3dd-9677f7215dfe")

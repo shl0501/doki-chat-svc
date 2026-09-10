@@ -55,7 +55,7 @@ def test_manifest_unknown_owner_fails_whole_batch_without_partial_identity(pg_cl
         resolve_manifests,
     )
     from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
-    from tests.content_contracts import start_kwargs
+    from tests.support.content import start_kwargs
     from tests.test_split_run_repository_contract import _new_run
 
     repo = postgres_contract_repository(pg_clean)

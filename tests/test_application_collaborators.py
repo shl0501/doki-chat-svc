@@ -3,7 +3,9 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
-APP = Path(__file__).resolve().parents[1] / "src" / "relationship_quest_chat" / "application"
+from tests.support.paths import PACKAGE_DIR
+
+APP = PACKAGE_DIR / "application"
 
 
 def test_context_bound_is_gone() -> None:

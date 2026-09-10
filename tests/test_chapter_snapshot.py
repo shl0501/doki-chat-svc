@@ -5,7 +5,7 @@ from relationship_quest_chat.domain.chapter.snapshot import (
     initial_snapshot,
 )
 from relationship_quest_chat.domain.chapter.template_assets import ChapterPromptAssets
-from tests.content_contracts import ARCHIVED_HAN_QUEST_REVISION, chapter_contract
+from tests.support.content import ARCHIVED_HAN_QUEST_REVISION, chapter_contract
 
 
 def _empty_assets(chapter_key: str = "FIRST_MEETING_CAFE") -> ChapterPromptAssets:

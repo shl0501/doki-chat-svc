@@ -22,8 +22,8 @@ from relationship_quest_chat.application.errors import (
 from relationship_quest_chat.assessment_worker.loop import AssessmentWorker, WorkerConfig
 from relationship_quest_chat.domain.relationship.models import RelationshipAxis
 from relationship_quest_chat.ports.chapter_run_repository import ChapterRepositoryError
-from tests.chapter_unlock import seed_chapter_unlock
-from tests.content_contracts import (
+from tests.support.chapter_unlock import seed_chapter_unlock
+from tests.support.content import (
     ACTIVE_CH1,
     ACTIVE_CH1_UID,
     ACTIVE_CH2,

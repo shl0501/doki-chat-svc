@@ -7,7 +7,6 @@ import json
 import threading
 import time
 from dataclasses import dataclass, field, replace
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -74,10 +73,11 @@ from relationship_quest_chat.ports.turn_output import (
     AudioResult,
     TtsUtterance,
 )
-from tests.content_contracts import ACTIVE_CH1_UID, ACTIVE_CHARACTER_UID
+from tests.support.content import ACTIVE_CH1_UID, ACTIVE_CHARACTER_UID
+from tests.support.paths import DATA_DIR
 from tests.test_poc_live_generation import ScriptedPipeline, ScriptedPipelineFactory, StubDialogue
 
-_DATA = Path(__file__).resolve().parents[1] / "data"
+_DATA = DATA_DIR
 _ROUND_TRIP_DIALOGUE = "안녕하세요. 오늘 날씨 좋네요."
 _ROUND_TRIP_SEGMENTS = ("안녕하세요.", "오늘 날씨 좋네요.")
 

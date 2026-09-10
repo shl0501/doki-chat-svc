@@ -43,6 +43,7 @@ where = ["src"]
 testpaths = ["tests"]
 pythonpath = ["src", "."]
 markers = ["pg: requires a live PostgreSQL (RQC_DATABASE_URL)"]
+addopts = "--strict-markers"
 
 [tool.ruff]
 line-length = 100

@@ -35,7 +35,7 @@ from relationship_quest_chat.domain.turn_output import (
     TurnOutputEvent,
     character_text_segments,
 )
-from tests.content_contracts import (
+from tests.support.content import (
     ACTIVE_CH1_UID,
     ACTIVE_CHARACTER_UID,
     OTHER_ACTIVE_CH1_UID,

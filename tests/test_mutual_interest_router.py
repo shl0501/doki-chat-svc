@@ -1,15 +1,15 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 from relationship_quest_chat.domain.chapter.mutual_interest_router import (
     MUTUAL_INTEREST_ROUTER_VERSION,
     MutualInterestConfirmRouter,
 )
 from relationship_quest_chat.domain.chapter.proposal_router import ProposalRoute
+from tests.support.paths import REPO_ROOT
 
-PROJECT_ROOT = Path(__file__).parents[1]
+PROJECT_ROOT = REPO_ROOT
 DATASET_PATH = (
     PROJECT_ROOT / "tests" / "fixtures" / "router_scenarios" / "core-first-date-golden-v0.2.0.jsonl"
 )

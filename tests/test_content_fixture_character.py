@@ -1,6 +1,5 @@
 """Published authored characters are queryable through the typed aggregate port."""
 
-from pathlib import Path
 from uuid import UUID
 
 import pytest
@@ -10,8 +9,9 @@ from relationship_quest_chat.adapters.content.aggregate_repository import (
 )
 from relationship_quest_chat.content_cli.publish import publish
 from tests.support.active_content import active_chapter_revisions
+from tests.support.paths import DATA_DIR
 
-DATA = Path(__file__).parents[1] / "data"
+DATA = DATA_DIR
 LEE_SEOYEON_UID = UUID("c6fca6ba-406f-4ec2-a3dd-9677f7215dfe")
 
 

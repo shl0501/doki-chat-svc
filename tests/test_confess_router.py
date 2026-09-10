@@ -10,7 +10,6 @@ arrives. Zero false positives across the dataset, not just hand-picked samples.
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 from relationship_quest_chat.domain.chapter.confess_router import (
     CONFESS_ROUTER_VERSION,
@@ -19,8 +18,9 @@ from relationship_quest_chat.domain.chapter.confess_router import (
 from relationship_quest_chat.domain.chapter.contract import TerminalActionType
 from relationship_quest_chat.domain.chapter.proposal_router import ProposalRoute
 from relationship_quest_chat.domain.chapter.router_registry import router_for
+from tests.support.paths import REPO_ROOT
 
-PROJECT_ROOT = Path(__file__).parents[1]
+PROJECT_ROOT = REPO_ROOT
 DATASET_PATH = (
     PROJECT_ROOT / "tests" / "fixtures" / "router_scenarios" / "core-some-date-golden-v0.2.0.jsonl"
 )
