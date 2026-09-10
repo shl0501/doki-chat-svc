@@ -35,6 +35,7 @@ CHAPTER_UID = "21111111-1111-4111-8111-111111111111"
 
 class _Runner:
     async def run(self, operation, *args, **kwargs):
+        kwargs.pop("role", None)
         return operation(*args, **kwargs)
 
 

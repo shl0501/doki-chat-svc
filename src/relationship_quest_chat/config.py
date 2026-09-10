@@ -197,6 +197,14 @@ class RuntimeSettings:
     canonical_read_max_waiters: int
     canonical_read_wait_timeout_seconds: float
     lifecycle_commands_enabled: bool
+    lifecycle_max_concurrency: int
+    lifecycle_max_waiters: int
+    lifecycle_wait_timeout_seconds: float
+    lifecycle_role_partition_enabled: bool
+    lifecycle_reserved_receipt: int
+    lifecycle_reserved_lifecycle: int
+    inline_role_partition_enabled: bool
+    inline_reserved_renewal: int
     voice_live_channel_ttl_seconds: float
     text_only_beta: bool
     tts_base_url: str | None
@@ -305,6 +313,20 @@ class RuntimeSettings:
                 env, "RQC_CANONICAL_READ_WAIT_TIMEOUT_SECONDS", 0.25
             ),
             lifecycle_commands_enabled=_boolean(env, "RQC_LIFECYCLE_COMMANDS_ENABLED", False),
+            lifecycle_max_concurrency=_positive_int(env, "RQC_LIFECYCLE_MAX_CONCURRENCY", 2),
+            lifecycle_max_waiters=_nonnegative_int(env, "RQC_LIFECYCLE_MAX_WAITERS", 8),
+            lifecycle_wait_timeout_seconds=_positive_float(
+                env, "RQC_LIFECYCLE_WAIT_TIMEOUT_SECONDS", 0.25
+            ),
+            lifecycle_role_partition_enabled=_boolean(
+                env, "RQC_LIFECYCLE_ROLE_PARTITION_ENABLED", False
+            ),
+            lifecycle_reserved_receipt=_nonnegative_int(env, "RQC_LIFECYCLE_RESERVED_RECEIPT", 0),
+            lifecycle_reserved_lifecycle=_nonnegative_int(
+                env, "RQC_LIFECYCLE_RESERVED_LIFECYCLE", 0
+            ),
+            inline_role_partition_enabled=_boolean(env, "RQC_INLINE_ROLE_PARTITION_ENABLED", False),
+            inline_reserved_renewal=_nonnegative_int(env, "RQC_INLINE_RESERVED_RENEWAL", 0),
             voice_live_channel_ttl_seconds=_positive_float(
                 env, "RQC_VOICE_LIVE_CHANNEL_TTL_SECONDS", 30.0
             ),
@@ -323,6 +345,23 @@ class RuntimeSettings:
             raise SettingsError(
                 "RQC_INLINE_DB_MAX_CONCURRENCY must be <= RQC_DB_POOL_SIZE + RQC_DB_MAX_OVERFLOW"
             )
+        if not math.isfinite(settings.lifecycle_wait_timeout_seconds):
+            raise SettingsError("RQC_LIFECYCLE_WAIT_TIMEOUT_SECONDS must be finite")
+        if settings.lifecycle_role_partition_enabled:
+            reserved = settings.lifecycle_reserved_receipt + settings.lifecycle_reserved_lifecycle
+            if reserved < 1:
+                raise SettingsError("lifecycle role partition requires at least one reserved slot")
+            if reserved > settings.lifecycle_max_concurrency:
+                raise SettingsError("lifecycle reservations must fit RQC_LIFECYCLE_MAX_CONCURRENCY")
+            if settings.lifecycle_max_concurrency < 2:
+                raise SettingsError("lifecycle role partition requires at least 2 runner slots")
+        if settings.inline_role_partition_enabled:
+            if settings.inline_reserved_renewal < 1:
+                raise SettingsError("inline role partition requires a reserved renewal slot")
+            if settings.inline_reserved_renewal >= settings.inline_db_max_concurrency:
+                raise SettingsError("renewal reservation must leave generation capacity")
+            if settings.inline_db_max_concurrency < 2:
+                raise SettingsError("inline role partition requires at least 2 db slots")
         return settings
 
     def _require(self, name: str, value: str | None, expected: str | None = None) -> None:
@@ -353,6 +392,14 @@ class RuntimeSettings:
         ):
             raise SettingsError(
                 "RQC_WORKER_LEASE_SECONDS must be greater than RQC_PROVIDER_TIMEOUT_SECONDS"
+            )
+        if (
+            self.lifecycle_max_concurrency + self.inline_db_max_concurrency
+            > self.db_pool_size + self.db_max_overflow
+        ):
+            raise SettingsError(
+                "RQC_LIFECYCLE_MAX_CONCURRENCY + RQC_INLINE_DB_MAX_CONCURRENCY "
+                "must fit RQC_DB_POOL_SIZE + RQC_DB_MAX_OVERFLOW"
             )
 
     def _validate_worker_base(self, role: str) -> None:

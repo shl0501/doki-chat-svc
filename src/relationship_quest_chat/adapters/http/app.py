@@ -319,6 +319,13 @@ _inline_calls = BoundedCallRunner(
     _inline_settings.inline_db_max_concurrency,
     max_waiters=_inline_settings.inline_db_max_waiters,
     wait_timeout=_inline_settings.inline_db_wait_timeout_seconds,
+    reservations=(
+        {"generation": 0, "renewal": _inline_settings.inline_reserved_renewal}
+        if _inline_settings.inline_role_partition_enabled
+        else None
+    ),
+    roles=("generation", "renewal") if _inline_settings.inline_role_partition_enabled else None,
+    default_role="generation" if _inline_settings.inline_role_partition_enabled else None,
 )
 _canonical_read_calls = BoundedCallRunner(
     _inline_settings.canonical_read_max_concurrency,
@@ -329,11 +336,23 @@ _canonical_read_calls = BoundedCallRunner(
 
 
 def _new_lifecycle_runner() -> BoundedCallRunner:
+    settings = _inline_settings
+    partitioned = getattr(settings, "lifecycle_role_partition_enabled", False)
     return BoundedCallRunner(
-        2,
-        max_waiters=8,
-        wait_timeout=0.25,
+        getattr(settings, "lifecycle_max_concurrency", 2),
+        max_waiters=getattr(settings, "lifecycle_max_waiters", 8),
+        wait_timeout=getattr(settings, "lifecycle_wait_timeout_seconds", 0.25),
         thread_name_prefix="rqc-lifecycle",
+        reservations=(
+            {
+                "receipt": getattr(settings, "lifecycle_reserved_receipt", 0),
+                "lifecycle": getattr(settings, "lifecycle_reserved_lifecycle", 0),
+            }
+            if partitioned
+            else None
+        ),
+        roles=("receipt", "lifecycle") if partitioned else None,
+        default_role="lifecycle" if partitioned else None,
     )
 
 
@@ -367,7 +386,9 @@ async def _lifecycle_drain_loop() -> None:
         try:
             progress = None
             if _lifecycle_store is not None:
-                progress = await _lifecycle_calls.run(_lifecycle_store.run_ready, limit=1)
+                progress = await _lifecycle_calls.run(
+                    _lifecycle_store.run_ready, role="lifecycle", limit=1
+                )
             if progress is not None and progress.succeeded > 0:
                 await asyncio.sleep(0)
                 continue
@@ -681,7 +702,7 @@ async def _parse_lifecycle_body(request: Request, body_type: type[StrictLifecycl
 async def _run_lifecycle_call(operation, *args, **kwargs):
     try:
         async with asyncio.timeout(LIFECYCLE_EXECUTION_TIMEOUT_SECONDS):
-            return await _lifecycle_calls.run(operation, *args, **kwargs)
+            return await _lifecycle_calls.run(operation, *args, role="lifecycle", **kwargs)
     except BoundedCallCapacityExceeded:
         error = http_exception(
             503,

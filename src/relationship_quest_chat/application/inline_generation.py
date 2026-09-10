@@ -627,6 +627,7 @@ class InlineGenerationSession:
                 claim_attempt=self.job.attempts,
                 lease_seconds=self._service._lease_seconds,
                 capacity_wait_seconds=min(1.0, self._service._lease_seconds / 3),
+                role="renewal",
             )
         except Exception:
             if self.process_owned:
@@ -748,9 +749,13 @@ class InlineGenerationSession:
         # repository/write exception may have committed and must never be replayed.
         deadline = asyncio.get_running_loop().time() + capacity_wait_seconds
         delay = 0.01
+        role = kwargs.pop("role", "generation")
         while True:
             try:
-                return await self._service._calls.run(operation, *args, **kwargs)
+                calls = self._service._calls
+                if getattr(calls, "_slots", None) is None:
+                    return await calls.run(operation, *args, **kwargs)
+                return await calls.run(operation, *args, role=role, **kwargs)
             except BoundedCallCapacityExceeded:
                 remaining = deadline - asyncio.get_running_loop().time()
                 if not self.process_owned or remaining <= 0:

@@ -50,6 +50,7 @@ _DATA = Path(__file__).resolve().parents[1] / "data"
 
 class _Calls:
     async def run(self, operation, *args, **kwargs):
+        kwargs.pop("role", None)
         return operation(*args, **kwargs)
 
 
