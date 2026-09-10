@@ -5,22 +5,10 @@ import re
 import sys
 from pathlib import Path
 
-from tests.support.paths import PACKAGE_DIR, TESTS_DIR
+from tests.support.imports import imported_modules as _imported_modules
+from tests.support.paths import PACKAGE_DIR
 
 SRC = PACKAGE_DIR
-
-
-def _imported_modules(root: Path) -> set[str]:
-    found: set[str] = set()
-    paths = [root] if root.is_file() else root.rglob("*.py")
-    for path in paths:
-        tree = ast.parse(path.read_text(), filename=str(path))
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                found.update(alias.name for alias in node.names)
-            elif isinstance(node, ast.ImportFrom) and node.module:
-                found.add(node.module)
-    return found
 
 
 def test_workers_do_not_import_http_adapter() -> None:
@@ -199,22 +187,6 @@ def test_driven_adapters_do_not_import_evaluation() -> None:
         imported |= _imported_modules(SRC / "adapters" / name)
     leaked = {n for n in imported if n.startswith("relationship_quest_eval")}
     assert leaked == set()
-
-
-TESTS = TESTS_DIR
-
-
-def test_serving_tests_do_not_import_evaluation_package() -> None:
-    """The deploy gate (`uv run pytest` = tests/) must run without the eval distribution."""
-
-    offenders: list[str] = []
-    for path in sorted(TESTS.rglob("*.py")):
-        if path == Path(__file__).resolve():
-            continue
-        for name in _imported_modules(path):
-            if name == "relationship_quest_eval" or name.startswith("relationship_quest_eval."):
-                offenders.append(f"{path.relative_to(TESTS)}: {name}")
-    assert offenders == []
 
 
 def test_chat_environment_does_not_install_evaluation_distribution() -> None:

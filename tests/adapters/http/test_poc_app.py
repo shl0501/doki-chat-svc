@@ -13,9 +13,7 @@ from __future__ import annotations
 import importlib
 import sys
 
-from fastapi.testclient import TestClient
-
-from relationship_quest_chat.adapters.http import app as app_module
+from tests.support.http_app import install_app, isolate_lifespan
 
 
 class _FakeDraftHub:
@@ -46,9 +44,9 @@ def test_importing_app_module_does_not_require_gemini_api_key(monkeypatch) -> No
 
 def test_app_lifespan_starts_and_stops_the_draft_hub_once(monkeypatch) -> None:
     hub = _FakeDraftHub()
-    monkeypatch.setattr(app_module, "_draft_stream_hub", hub)
+    isolate_lifespan(monkeypatch)
 
-    with TestClient(app_module.app) as lifespan_client:
+    with install_app(monkeypatch, draft_hub=hub) as lifespan_client:
         assert lifespan_client.get("/live").status_code == 200
         assert hub.start_calls == 1
 

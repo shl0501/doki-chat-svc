@@ -55,3 +55,38 @@ def install_app(
         if value is not KEEP:
             monkeypatch.setattr(app_module, name, value)
     return TestClient(app_module.app, raise_server_exceptions=raise_server_exceptions)
+
+
+class Closable:
+    """Stand-in for a runner/capacity/service the app lifespan shuts down."""
+
+    def __init__(self) -> None:
+        self.closed = False
+
+    async def close(self) -> None:
+        self.closed = True
+
+    async def aclose(self) -> None:
+        self.closed = True
+
+
+LIFESPAN_CLOSABLES = (
+    "_inline_capacity",
+    "_inline_generation",
+    "_inline_calls",
+    "_canonical_read_calls",
+    "_lifecycle_calls",
+)
+
+
+def isolate_lifespan(monkeypatch: pytest.MonkeyPatch) -> dict[str, Closable]:
+    """Give the app lifespan throwaway closables so it cannot close the shared globals.
+
+    The import-time runners are shared by every test in the process; a test that runs the
+    real lifespan would otherwise leave them closed for whoever runs next.
+    """
+
+    doubles = {name: Closable() for name in LIFESPAN_CLOSABLES}
+    for name, double in doubles.items():
+        monkeypatch.setattr(app_module, name, double)
+    return doubles

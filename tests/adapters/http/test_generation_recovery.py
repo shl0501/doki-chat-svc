@@ -4,9 +4,9 @@ from types import SimpleNamespace
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+import relationship_quest_chat.adapters.storage.postgres.generation_recovery as generation_recovery
 from relationship_quest_chat.adapters.http.bounded_calls import BoundedCallRunner
 from relationship_quest_chat.adapters.http.run_events import create_run_events_router
-from relationship_quest_chat.adapters.storage.postgres import generation_recovery
 
 REFERENCE = dict(
     ownerId="owner",

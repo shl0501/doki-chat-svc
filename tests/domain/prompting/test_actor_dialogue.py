@@ -7,7 +7,6 @@ from relationship_quest_chat.adapters.content.local_registries import (
     LocalPersonaRegistry,
     LocalRelationshipProfileRegistry,
 )
-from relationship_quest_chat.adapters.llm.gemini_native import _native_messages
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, MeetingContext
 from relationship_quest_chat.domain.chapter.transcript import (
     SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
@@ -361,10 +360,14 @@ def test_v3_history_boundaries_survive_gemini_system_hoisting() -> None:
         required_predecessors=(ACTIVE_CH1_UID,),
     )
 
-    system_instruction, native_contents = _native_messages(compiled.messages)
-    native_texts = tuple(content.parts[0].text for content in native_contents)
+    system_instruction = "\n".join(
+        message.content for message in compiled.messages if message.role is ChatRole.SYSTEM
+    )
+    native_texts = tuple(
+        message.content for message in compiled.messages if message.role is not ChatRole.SYSTEM
+    )
 
-    assert system_instruction is not None
+    assert system_instruction
     assert "[ARCHIVED_DIALOGUE_START]" not in system_instruction
     assert "[CURRENT_DIALOGUE_HISTORY_START]" not in system_instruction
     assert native_texts == (

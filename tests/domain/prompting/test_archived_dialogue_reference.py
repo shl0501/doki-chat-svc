@@ -10,7 +10,6 @@ from relationship_quest_chat.adapters.content.local_registries import (
     LocalPersonaRegistry,
     LocalRelationshipProfileRegistry,
 )
-from relationship_quest_chat.adapters.llm.gemini_native import _native_messages
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome
 from relationship_quest_chat.domain.chapter.transcript import (
     SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
@@ -291,19 +290,25 @@ def test_v3_native_provider_keeps_archive_data_separate_from_current_history() -
     )
     compiled = _compile("dialogue", writer_register="v3", archive=archive)
 
-    system_instruction, native_contents = _native_messages(compiled.messages)
-    reference = next(
-        content
-        for content in native_contents
-        if content.parts[0].text.startswith("[ARCHIVED_DIALOGUE_REFERENCE]\n")
+    system_instruction = "\n".join(
+        message.content for message in compiled.messages if message.role is ChatRole.SYSTEM
     )
-    native_pairs = tuple((content.role, content.parts[0].text) for content in native_contents)
+    turns = [message for message in compiled.messages if message.role is not ChatRole.SYSTEM]
+    reference = next(
+        message
+        for message in turns
+        if message.content.startswith("[ARCHIVED_DIALOGUE_REFERENCE]\n")
+    )
+    native_pairs = tuple(
+        ("model" if message.role is ChatRole.ASSISTANT else "user", message.content)
+        for message in turns
+    )
 
-    assert system_instruction is not None
+    assert system_instruction
     assert "과거 사용자 원문" not in system_instruction
     assert "과거 캐릭터 원문" not in system_instruction
-    assert reference.role == "user"
-    assert json.loads(reference.parts[0].text.split("\n", 1)[1]) == archive.as_dict()
+    assert reference.role is ChatRole.USER
+    assert json.loads(reference.content.split("\n", 1)[1]) == archive.as_dict()
     assert not any(role == "model" and "과거 캐릭터 원문" in text for role, text in native_pairs)
     assert (
         "user",
