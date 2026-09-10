@@ -12,13 +12,42 @@ matters. Preserve actual permission-denial and invalid-write tests.
 
 ## Gates
 
-- `scripts/gate_all.sh`: Ruff, deterministic canaries, then all other non-PG tests.
+- `scripts/gate_serving.sh` (wrapped by `gate_all.sh`): Ruff, the deterministic canaries
+  alone, then every other non-PG test (`-m 'not pg'`).
 - `scripts/gate_postgres.sh`: create an isolated database, migrate, publish and
   verify content, run all `pg` tests with zero skips, then drop that database.
   Set `RQC_PG_TEST_ADMIN_URL` to a test server role with `CREATEDB`.
 - CI runs these two gates as independent jobs. Publishing requires both to pass.
   The PG lane is excluded from the general gate, including when a DB is available.
 - Both suites print their slowest tests to make future runtime work measurable.
+
+## Layout
+
+`tests/` mirrors the hexagonal `src/` tree. Put a test where the code it exercises
+lives: `domain/<subpackage>/`, `application/`, `adapters/<adapter>/`, `content_cli/`,
+`workers/` (worker loops on their own), `operations/` (canaries, db_ops, config,
+CI/compose contracts). A test that assembles three or more layers — HTTP plus storage
+plus workers — goes under `integration/<feature>/`. `capacity/` tests the load harness
+in `scripts/capacity/`. No `test_*.py` may sit directly under `tests/`.
+
+`tests/architecture/test_test_layers.py` holds the one table (`ALLOWED`) of which
+production layers each directory may import. Register a new directory there; an
+unregistered one fails the guard. `integration/` and `operations/` may import anything.
+The `pg` marker stays on the file, never on a directory, because the gates select by
+marker.
+
+## Helpers
+
+Shared code lives only in `tests/support/`; tests never import another test module or
+`tests.conftest`. Fixtures live in `tests/conftest.py`. Repository paths come from
+`tests.support.paths` (`REPO_ROOT`, `DATA_DIR`, `FIXTURES_DIR`, …) — never from
+`Path(__file__).parents[N]`, which breaks when a test moves. Catalogue identities come
+from `tests.support.content` and `tests.support.free_chat_ids`; counts and the current
+prompt frame derive from the pointer manifest (`active_chapter_count()`,
+`active_frame_revision()`) instead of being repeated as literals. HTTP tests obtain a
+client through `tests.support.http_app.install_app`, which is the one place that knows
+the app's module globals; a test that runs the real lifespan wraps it in
+`isolate_lifespan` so shared runners are not left closed for the next test.
 
 ## Reviewed schema
 

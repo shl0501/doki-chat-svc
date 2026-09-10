@@ -17,7 +17,7 @@ final_proposal·settlement)는 통째로 갱신한다. PG adapter의 INSERT/UPDA
 
 **의도적으로 하지 않는 검증**: `carryover_from_run_id`의 존재(PG는 FK가 본다). 그 밖의
 계약(소유자 은닉, 열린 run 유일성, 멱등·CAS)은 두 adapter가 동일하게 지켜야 하며
-`tests/test_split_run_repository_contract.py`가 그것을 고정한다.
+`tests/adapters/storage/test_chapter_run_repository_contract.py`가 그것을 고정한다.
 """
 
 from __future__ import annotations

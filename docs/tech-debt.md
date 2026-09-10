@@ -35,10 +35,10 @@ turn 0 오프닝 이관) 뒤의 잔재다. 항목마다 근거 경로를 적었�
 | `docs/runbooks/chat-svc-deploy-rollback.md:40,54` | `/RQC_VOD_BASE_URL`·"TTS/VOD" → TTS 만. 54행 끝 "TTS/media를 검증 범위…" 는 유지(테스트는 `"TTS/media 0"` 리터럴만 금지) | 미착수 |
 | `src/relationship_quest_chat/adapters/outbound/__init__.py:1` | "(TTS / VOD)" → tts-svc·api-svc | 미착수 |
 | `src/relationship_quest_chat/config.py:330` | "VOD 자격" → "LLM·TTS 자격" | 미착수 |
-| `tests/test_chat_svc_contract_docs.py:2326-2327` | `assert "RQC_VOD_BASE_URL" not in deploy`, `assert "external TTS" in deploy` | 미착수 |
+| `tests/operations/test_contract_docs.py`(옛 2326-2327행) | `assert "RQC_VOD_BASE_URL" not in deploy`, `assert "external TTS" in deploy` | 미착수 |
 | `tests/test_admin_deployment_contract.py:189-190` | `isdisjoint` 집합에서 `RQC_VOD_*` 2항목 삭제 | 미착수 |
-| `tests/test_chat_generation_worker.py:310-312` | 가짜 Settings 의 `vod_*` 3속성 삭제 (`test_runtime_config.py:452` 가 이미 `RuntimeSettings` 에 `vod_base_url` 없음을 단언) | 미착수 |
-| `tests/test_outbound_internal_tts.py::test_outbound_doc_matches_the_code_catalog` (439행 뒤) | 드리프트 가드 추가: `assert "/v1/render" not in text and "RQC_VOD" not in text`, `for api in OUTBOUND_INTERNAL_APIS: assert f"| {api.service} | {api.operation} |" in text`. 이게 있었으면 카탈로그 행 드리프트를 잡았다 | 미착수 |
+| `tests/integration/worker/test_chat_generation_worker.py`(옛 310-312행) | 가짜 Settings 의 `vod_*` 3속성 삭제 (`test_runtime_config.py:452` 가 이미 `RuntimeSettings` 에 `vod_base_url` 없음을 단언) | 미착수 |
+| `tests/adapters/outbound/test_internal_tts.py` (문서 대조 테스트는 `7d224df2` 에서 삭제됨 — 가드를 넣을 자리가 없어졌으니 코드 카탈로그 쪽 검사로 다시 설계) | 드리프트 가드 추가: `assert "/v1/render" not in text and "RQC_VOD" not in text`, `for api in OUTBOUND_INTERNAL_APIS: assert f"| {api.service} | {api.operation} |" in text`. 이게 있었으면 카탈로그 행 드리프트를 잡았다 | 미착수 |
 
 건드리지 않는다: `chat-svc-docker.md:195-212`, `chat-svc-deploy-rollback.md:604-640` 의 presentation 워커 제거 절차 — `test_operator_docs_pin_presentation_worker_retirement_order` 가 pin 한 전환 문서다.
 
@@ -69,10 +69,10 @@ turn 0 오프닝 이관) 뒤의 잔재다. 항목마다 근거 경로를 적었�
 | `CLAUDE.md:392` | `migrations/versions/0001_chat_schema.py` → `0001_initial_schema.py` | 완료(2026-09-07 CLAUDE.md 현행화, 미커밋) |
 | `README.md:540-542` | 현행 pin 기준: `first-meeting-cafe-han-musical-v8.json` 을 고치지 말고 `…-v9` 를 만든 뒤 새 `han-seoyun-quest-v11` 이 pin (현재 `han-seoyun-quest-v10.json:14` 가 v8 pin) | 미착수 |
 | `tests/conftest.py:132-134` | "until 0005 moves them" — 0005 는 없다. 사실만 남긴다 | 미착수 |
-| `tests/test_poc_chapter_catalog.py:4` | `tests/test_content_runtime_definitions.py` 참조 삭제(파일 없음) | 미착수 |
-| `tests/test_split_chapter_runtime.py:626` | `tests/test_first_date_replay.py` → `packages/relationship-quest-eval/tests/test_first_date_replay.py` | 미착수 |
-| `tests/test_poc_live_generation.py:8` | `tests/test_poc_generation.py` 참조 문장 삭제(파일 없음) | 미착수 |
-| `tests/test_poc_live_play_acceptance.py:5` | `tests/test_split_chapter_live.py` → `packages/relationship-quest-eval/tests/test_split_chapter_live.py` | 미착수 |
+| `tests/integration/journey/test_chapter_catalog.py:4` | `tests/test_content_runtime_definitions.py` 참조 삭제(파일 없음) | 완료(`6eede861`) |
+| `tests/application/test_chapter_runtime.py`(옛 626행) | `tests/test_first_date_replay.py` → `packages/relationship-quest-eval/tests/test_first_date_replay.py` | 미착수 |
+| `tests/integration/journey/test_live_generation.py:8` | `tests/test_poc_generation.py` 참조 문장 삭제(파일 없음) | 미착수 |
+| `tests/integration/journey/test_live_play_acceptance.py:5` | `tests/test_split_chapter_live.py` → `packages/relationship-quest-eval/tests/test_split_chapter_live.py` | 미착수 |
 
 ## C. 구조 개선 — 동작 불변, 소규모
 
@@ -80,8 +80,8 @@ turn 0 오프닝 이관) 뒤의 잔재다. 항목마다 근거 경로를 적었�
 |---|---|---|---|
 | C1 | `_now()` 3중복 (`adapters/http/admin_main.py:48`, `adapters/outbound/api_svc.py:151`, `application/admin/drafts.py:48`), `_id()` 2중복 (`admin_main.py:51`, `drafts.py:51`) | 하나로 모은다. `terminal_delivery_worker/loop.py:44` 의 주입 가능한 기본값 패턴이 더 낫다 | 미착수 |
 | C2 | 저장소 루트 `Path(__file__).resolve().parents[4]` 3곳 (`adapters/http/service.py:53`, `adapters/llm/role_clients.py:33`, `adapters/content/chapter_files.py:15`) | 마커 스캔 헬퍼 1개. eval 의 `packages/relationship-quest-eval/src/relationship_quest_eval/paths.py:29-46` 이 모범이지만 서빙은 eval 을 import 못 하므로 서빙 쪽에 새로 둔다 | 미착수 |
-| C3 | `tests/` 루트의 비-`test_` 헬퍼 4개 (`chapter_unlock.py`, `content_contracts.py`(importer 51), `content_fixtures.py`, `free_chat_contracts.py`) | `tests/support/` 로 이동, importer 경로 갱신 | 진행(2026-09-10 테스트 리팩터 2단계, E1 참조) |
-| C4 | `pyproject.toml [tool.pytest.ini_options]` | `addopts = "--strict-markers"` 추가. 지금은 오타 마커가 조용히 no-op | 진행(2026-09-10 테스트 리팩터 2단계) |
+| C3 | `tests/` 루트의 비-`test_` 헬퍼 4개 (`chapter_unlock.py`, `content_contracts.py`(importer 51), `content_fixtures.py`, `free_chat_contracts.py`) | `tests/support/` 로 이동, importer 경로 갱신 | 완료(`286f449a`) |
+| C4 | `pyproject.toml [tool.pytest.ini_options]` | `addopts = "--strict-markers"` 추가. 지금은 오타 마커가 조용히 no-op | 완료(`286f449a`) |
 | C5 | `scripts/gate_serving.sh` 두 번째 pytest | `-m "not pg"` 추가. pg 스위트가 CI 에서 두 번 수집된다(serving 에서 skip, postgres 게이트에서 실행) | 완료(`be000200`) |
 | C6 | `.gitmessage` | `git config commit.template` 미설정, 참조 0. README 셋업 절에 한 줄 넣거나 삭제 | 미착수 |
 | C7 | `pyproject.toml [project.scripts]` | `relationship-quest-poc-api` 는 `relationship-quest-chat-api` 와 같은 진입점. `relationship-quest-terminal-delivery-worker` 는 `turn-result-delivery-worker` 의 rename 브리지(`f803bf0`) — 배포 레포가 어느 이름을 쓰는지 확인 뒤 정리 | 미착수 |
@@ -93,7 +93,7 @@ turn 0 오프닝 이관) 뒤의 잔재다. 항목마다 근거 경로를 적었�
 |---|---|---|---|
 | D1 | `domain/chapter/module_registry.py`(~125줄), `domain/chapter/contract.py` 의 `first_meeting_contract()`·`first_date_contract()`·`some_date_contract()` 빌더 | `application/chapter_progression.py` 는 `dd608f7d` 에서 이미 삭제됨. 남은 registry·빌더는 `src/` 호출자 0(주석 2줄뿐, 2026-09-10 재확인). 테스트 12개 파일이 빌더를 `ChapterContract` 공급원으로 쓰는데, 아카이브 한서윤 정의(`tests.content_contracts.chapter_contract(ARCHIVED_HAN_QUEST_REVISION, key)`)가 게이트 값·초기 상태·자산 리비전까지 동일하므로 그것으로 교체 가능 | **결정: 삭제**(2026-09-10, 테스트 리팩터 1단계) |
 | D2 | `domain/chapter/judge.py` `ChapterJudge`(347줄) | 서빙 호출자 0. eval 의 `chapter_live.py:436`, `legacy/replay.py:78` 만 사용. `domain/chapter/__init__.py:3,15` re-export → eval 로 이동 or 공유 커널로 유지 | 미결 |
-| D3 | `outputs/*.md` 9개 | `tests/test_chat_svc_contract_docs.py:2319` 가 `track-a-limited-beta-readiness-20260824.md` 를 evidence 로 읽음 → pin 경로 갱신 후 `docs/evaluations/` 로 이동 or 유지 | 미결 |
+| D3 | `outputs/*.md` 9개 | `tests/operations/test_contract_docs.py`(옛 2319행) 가 `track-a-limited-beta-readiness-20260824.md` 를 evidence 로 읽음 → pin 경로 갱신 후 `docs/evaluations/` 로 이동 or 유지 | 미결 |
 | D4 | `docs/superpowers/` 133개 | SDD 프로세스 산출물. test pin 1개(`specs/2026-08-24-limited-beta-readiness-track-a-design.md`) 빼고 아카이브 → `docs/archive/` or 유지 | 미결 |
 | D5 | `apps/poc-web` | CI·compose·uv workspace 어디에도 배선 없음. vitest 테스트 3개가 한 번도 CI 에서 안 돌았다 → `backend.yml` 에 npm job 추가 or `_workspace/` 격하 or 유지 | 미결 |
 | D6 | `scripts/gate_evaluation.sh` | CI 미호출 → eval 패키지 테스트 70개(약 20,000줄)가 rot 에 무방비. 수동 레인으로 둘 거면 `backend.yml` 에 주석으로 명시 | 소멸(`4b3a84ed` 평가 소유권 Backoffice 이전으로 스크립트·패키지 삭제) |
@@ -129,7 +129,7 @@ turn 0 오프닝 이관) 뒤의 잔재다. 항목마다 근거 경로를 적었�
 
 | # | 대상 | 조사 결과·처리안 | 상태 |
 |---|---|---|---|
-| E1 | `tests/` 전체 전수조사 | 2026-09-10 조사 완료 — 결과는 아래 "E1 조사 결과" 절. 형태·부재·문구 pin 으로 분류된 테스트와 프로덕션 호출자 0 코드의 전용 테스트만 삭제하고, 구조(디렉터리·헬퍼·fake·하드코딩)는 같은 리팩터에서 정리한다 | 진행(조사 완료, 실행 중) |
+| E1 | `tests/` 전체 전수조사 | 2026-09-10 조사·실행 완료 — 결과는 아래 "E1 조사 결과" 절. 커밋: D1 삭제 `6eede861`, support 프렙 `286f449a`, 헬퍼 승격 `49ceaf79`, fake 통합 `ee6a4c0c`, 하드코딩 `7d74f320`, 삭제 `7d224df2`, 트리 이동 `d13a946d`, 테스트 레이어 가드 `a65e9977`. 절 안의 옛 경로는 이동 전 이름이다 | 완료(2026-09-10) |
 | E2 | `tests/test_fresh_migration_path.py` | `형태` 5 삭제(`..._creates_only_the_aggregate_content_shape`, `..._has_canonical_runtime_identity_and_lineage`, `..._installs_release_lookup_and_snapshot_membership_keys`, `..._stamps_the_current_head_revision`, `..._installs_ordered_terminal_delivery_constraints`) → **`test_head_schema_matches_metadata_and_is_the_single_head` 1개**(빈 DB→head 뒤 세 MetaData 를 `Table.to_metadata` 로 합쳐 `compare_metadata` diff 가 빈 리스트 + 단일 head stamp 단언). 세 MetaData 를 합치는 이유: `run_content_snapshots` 가 `content.release_*` 를 문자열 FK 로 가리켜 다른 MetaData 면 Alembic FK 서명이 `NoReferencedTableError`. `pg_engine` 은 `search_path` 리스너 탓에 default schema 가 `runtime` 이 되어 못 쓴다 → `fresh_database`. `동작` 2·`정책` 2 유지. 승격 1: `uq_terminal_delivery_running_user` → `test_ordered_terminal_delivery_postgres.py::test_database_allows_one_running_delivery_per_user`. 유지한 `..._normalizes_legacy_rows_and_downgrades` 안에 0003 인덱스·CHECK 존재/부재를 inspector 로 보는 블록이 남아 있다(왕복 역연산의 일부라 이번엔 두었다) | 완료 2026-09-06 |
 | E3 | `tests/test_chat_schema_migration.py` | `형태` 7 삭제(원래 `동작` 으로 적었던 `test_open_run_uniqueness_is_scoped_to_owner_and_character`·`test_settlements_schema_is_binary` 도 행을 쓰지 않는 inspector 조회라 형태였다). `동작` 1 유지(`..._accepts_abandoned_and_rejects_aborted`) + 승격 1: `test_one_open_run_per_owner_and_character_including_resolving`(RESOLVING run 위에 같은 소유자×캐릭터 INSERT 거부, 다른 캐릭터 허용, COMPLETED 뒤 재개; `OPEN_RUN_CONSTRAINT` 이름 단언은 코드 의존이라 유지). TURN/PASS/RESOLVING 값은 postgres 계약 스위트가 실제로 쓴다. 수용한 손실: `ck_settlements_outcome` 의 HOLD 거부(도메인 enum 에 HOLD 없음) | 완료 2026-09-06 |
 | E4 | `tests/test_admin_schema_migration.py` | **파일 삭제**. 7개 중 6개가 형태였다(원래 `동작` 으로 적었던 `..._enforces_active_role_and_terminal_review_uniqueness`·`..._enforces_lowercase_sha256`·`..._bounds_persisted_identifiers_and_codes` 도 `pg_get_constraintdef` 부분 문자열 대조). 마지막 `..._single_baseline_downgrade_and_reupgrade_restores_admin_schema` 는 세션 공유 DB 의 리비전을 건드리는 유일한 테스트였고 0006 뒤 `stamp(0001)→downgrade(base)` 가 죽으면서 뒤 6개 테스트를 무너뜨렸다(CI run 33987519155) — 같은 정책은 E2 의 `fresh_database` 테스트 2개가 격리해서 본다. 승격(`test_admin_postgres_repository.py`): CHECK 가족별 표본 5건(`test_admin_check_constraints_reject_violating_rows` — 고정 어휘 2·식별자 길이·소문자 sha256·상관 id 길이, `CheckViolation` + 이름), `..._principal_with_bindings_cannot_be_deleted`(`ondelete=RESTRICT` → `ForeignKeyViolation`), `..._role_binding_uniqueness_applies_only_while_active`(partial unique 술어). `uq_admin_draft_reviews_version` 은 `..._enforces_one_terminal_review_per_version` 이 이미 동작으로 본다. 수용한 손실: CHECK 23건 중 표본 외 18건(API·도메인 검증 뒤의 방어층, 마이그레이션은 append-only) | 완료 2026-09-06 |
@@ -183,20 +183,20 @@ turn 0 오프닝 이관) 뒤의 잔재다. 항목마다 근거 경로를 적었�
 ## 건드리지 않는 것 (조사에서 확인)
 
 - `data/` 13개 하위 디렉터리 전부 — 모두 로드되고 `docker/chat-svc.Dockerfile:46` 이 이미지에 COPY 한다. 옛 revision 파일은 "제자리 수정 금지" 규칙의 결과다.
-- `docs/character-authoring/` — `tests/support/character_pack_template.py` 와 `test_wang_dagyeong_r2_*` 4개가 읽는다.
+- `docs/character-authoring/` — `tests/support/character_pack_template.py` 와 `tests/domain/content/test_character_pack_templates.py` 가 읽는다(`test_wang_dagyeong_r2_*` 는 `7d224df2` 에서 삭제).
 - `packages/relationship-quest-eval/.../legacy/` — CLAUDE.md:397-419 의도적 보존.
-- `tests/test_legacy_path_retired.py` — import 그래프 가드.
+- `tests/architecture/test_legacy_path_retired.py` — import 그래프 가드.
 - `chat_generation_worker/`(1,899줄) — `deploy/roles.yaml:25-27` 이 부활 계약을 문서화한 휴면 코드.
-- `tests/test_admin_publication_adapter.py:48-51`, `tests/test_content_cli_main.py:60-63` 의 `RQC_*_MODEL_CONFIG_VERSION` setenv — env override 가 authored 기본값을 이기지 못한다는 의도적 부정 증명.
+- (파일 없음 — `c4ddc61f` 에서 삭제) `tests/test_admin_publication_adapter.py:48-51`, `tests/test_content_cli_main.py:60-63` 의 `RQC_*_MODEL_CONFIG_VERSION` setenv — env override 가 authored 기본값을 이기지 못한다는 의도적 부정 증명.
 - `docs/runbooks/agent-character-onboarding.md:85` 의 `docs/runbooks/character-onboarding.md` — backoffice 레포 경로라 정상.
 
 ## 검증 명령
 
 ```bash
 uv run ruff check .
-uv run pytest tests/test_chat_svc_contract_docs.py \
-  tests/test_outbound_internal_tts.py tests/test_chat_generation_worker.py \
-  tests/test_runtime_config.py tests/test_hexagonal_boundaries.py tests/test_legacy_path_retired.py -q
+uv run pytest tests/operations/test_contract_docs.py tests/adapters/outbound/test_internal_tts.py \
+  tests/integration/worker/test_chat_generation_worker.py tests/operations/test_runtime_config.py \
+  tests/architecture -q
 scripts/gate_all.sh
 ```
 
