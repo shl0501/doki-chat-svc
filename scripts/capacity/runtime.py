@@ -716,6 +716,8 @@ def execute(profile, *, api_source, output, case_runner=None):
                 "--workload",
                 str(profile.get("workload", "mixed_lifecycle")),
             ]
+            if profile.get("init_concurrency") is not None:
+                command += ["--init-concurrency", str(profile["init_concurrency"])]
             if profile.get("scenario") == "free-chat":
                 command = [
                     str(chat / ".venv/bin/python"),

@@ -194,5 +194,33 @@
     "lifecycle_role_partition": true,
     "lifecycle_reserved_receipt": 1,
     "lifecycle_reserved_lifecycle": 1
+  },
+  "normal-1000-single": {
+    "users": 1000,
+    "active_users": 300,
+    "rate": 15,
+    "duration": 300,
+    "workers": 7,
+    "worker_slots": 4,
+    "generation_slots": 16,
+    "worker_pool": 6,
+    "worker_overflow": 0,
+    "chat_pool": 6,
+    "chat_overflow": 2,
+    "api_pool": 5,
+    "api_overflow": 10,
+    "db_connection_budget": 80,
+    "admin_connection_reserve": 8,
+    "api_provider_slots": 4,
+    "api_finalization_slots": 4,
+    "api_finalization_http_slots": 4,
+    "turns_per_call": 8,
+    "opening_source": "pinned",
+    "synthetic_provider_concurrency": 64,
+    "lifecycle_overhead_seconds": 900,
+    "chat_provider_tpm": 55000000,
+    "synthetic_provider_tpm": 160000000,
+    "planned_generation_reserved_tokens": 39899,
+    "init_concurrency": 16
   }
 }

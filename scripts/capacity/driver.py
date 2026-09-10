@@ -676,7 +676,7 @@ async def run(args):
                 action_rate=args.rate, scheduled_actions=int(args.duration * args.rate),
                 workload=getattr(args, "workload", "mixed_lifecycle"),
             )
-            init_sem = asyncio.Semaphore(4)
+            init_sem = asyncio.Semaphore(getattr(args, "init_concurrency", 4))
 
             async def init(user):
                 async with init_sem:
@@ -851,6 +851,7 @@ async def run(args):
                 "clip_every": args.clip_every,
                 "history_every": args.history_every,
                 "cleanup_concurrency": args.cleanup_concurrency,
+                "init_concurrency": getattr(args, "init_concurrency", 4),
                 "actual_message_posts_in_window": actual_message_posts,
                 "actual_message_post_tps": actual_message_posts / actual_window,
                 "resource_sample_count": len(resource_samples),
@@ -1172,6 +1173,9 @@ def parser():
     p.add_argument("--history-every", type=int, default=3)
     p.add_argument("--clip-every", type=int, default=1)
     p.add_argument("--cleanup-concurrency", type=int, default=4)
+    # Setup fan-out for opening 1,000 calls. The default keeps historical runs
+    # comparable; raising it measures the server instead of this client gate.
+    p.add_argument("--init-concurrency", type=int, default=4)
     p.add_argument("--active-users", type=int)
     p.add_argument("--stream-deadline", type=float, default=45)
     p.add_argument("--workload", choices=WORKLOADS, default="mixed_lifecycle")
