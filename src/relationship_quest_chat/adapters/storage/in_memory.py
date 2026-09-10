@@ -1127,6 +1127,7 @@ class InMemoryChapterRunRepository:
         claim_attempt: int,
         segments: tuple[TextSegment, ...],
         source: OpeningSource,
+        store_sentence_events: bool = True,
     ) -> GenerationTextCommit:
         with self._lock:
             job = self._require_generation_job(job_id)
@@ -1162,18 +1163,22 @@ class InMemoryChapterRunRepository:
             job.lease_expires_at = None
             job.last_error_code = None
             job.last_error_retryable = None
-            sentence_events = tuple(
-                self._append_generation_event(
-                    job,
-                    GenerationEventType.SENTENCE.value,
-                    {
-                        "attempt": claim_attempt,
-                        "seq": seq,
-                        "segmentId": segment.segment_id,
-                        "text": segment.text,
-                    },
+            sentence_events = (
+                tuple(
+                    self._append_generation_event(
+                        job,
+                        GenerationEventType.SENTENCE.value,
+                        {
+                            "attempt": claim_attempt,
+                            "seq": seq,
+                            "segmentId": segment.segment_id,
+                            "text": segment.text,
+                        },
+                    )
+                    for seq, segment in enumerate(segments)
                 )
-                for seq, segment in enumerate(segments)
+                if store_sentence_events
+                else ()
             )
             terminal = self._append_generation_event(
                 job,
@@ -1452,6 +1457,7 @@ class InMemoryChapterRunRepository:
         expected_state_version: int,
         claim_attempt: int,
         segments: tuple[TextSegment, ...],
+        store_sentence_events: bool = True,
     ) -> GenerationTextCommit:
         with self._lock:
             job = self._require_generation_job(job_id)
@@ -1486,18 +1492,22 @@ class InMemoryChapterRunRepository:
             job.lease_expires_at = None
             job.last_error_code = None
             job.last_error_retryable = None
-            sentence_events = tuple(
-                self._append_generation_event(
-                    job,
-                    GenerationEventType.SENTENCE.value,
-                    {
-                        "attempt": claim_attempt,
-                        "seq": seq,
-                        "segmentId": segment.segment_id,
-                        "text": segment.text,
-                    },
+            sentence_events = (
+                tuple(
+                    self._append_generation_event(
+                        job,
+                        GenerationEventType.SENTENCE.value,
+                        {
+                            "attempt": claim_attempt,
+                            "seq": seq,
+                            "segmentId": segment.segment_id,
+                            "text": segment.text,
+                        },
+                    )
+                    for seq, segment in enumerate(segments)
                 )
-                for seq, segment in enumerate(segments)
+                if store_sentence_events
+                else ()
             )
             terminal = self._append_generation_event(
                 job,

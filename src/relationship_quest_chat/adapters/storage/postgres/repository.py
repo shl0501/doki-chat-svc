@@ -1639,6 +1639,7 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
         claim_attempt: int,
         segments: tuple[TextSegment, ...],
         source: OpeningSource,
+        store_sentence_events: bool = True,
     ) -> GenerationTextCommit:
         with self._engine.begin() as conn:
             row = self._locked_generation_job(conn, job_id)
@@ -1698,19 +1699,24 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
                 .mappings()
                 .one()
             )
-            sentences = tuple(
-                self._insert_generation_event(
-                    conn,
-                    updated,
-                    GenerationEventType.SENTENCE.value,
-                    {
-                        "attempt": claim_attempt,
-                        "seq": seq,
-                        "segmentId": segment.segment_id,
-                        "text": segment.text,
-                    },
+            # Same reason as the dialogue commit.
+            sentences = (
+                tuple(
+                    self._insert_generation_event(
+                        conn,
+                        updated,
+                        GenerationEventType.SENTENCE.value,
+                        {
+                            "attempt": claim_attempt,
+                            "seq": seq,
+                            "segmentId": segment.segment_id,
+                            "text": segment.text,
+                        },
+                    )
+                    for seq, segment in enumerate(segments)
                 )
-                for seq, segment in enumerate(segments)
+                if store_sentence_events
+                else ()
             )
             terminal = self._insert_generation_event(
                 conn,
@@ -2102,6 +2108,7 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
         expected_state_version: int,
         claim_attempt: int,
         segments: tuple[TextSegment, ...],
+        store_sentence_events: bool = True,
     ) -> GenerationTextCommit:
         from relationship_quest_chat.adapters.storage.chapter_serde import (
             dialogue_delta_from_snapshots,
@@ -2114,6 +2121,7 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
             expected_version=expected_state_version,
             dialogue_delta=delta,
             segments=segments,
+            store_sentence_events=store_sentence_events,
         )
 
     def commit_generation_delta(
@@ -2124,6 +2132,7 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
         expected_version: int,
         dialogue_delta,
         segments: tuple[TextSegment, ...],
+        store_sentence_events: bool = True,
     ) -> GenerationTextCommit:
         from relationship_quest_chat.adapters.storage.chapter_serde import dialogue_delta_row
 
@@ -2188,19 +2197,27 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
                 .mappings()
                 .one()
             )
-            sentences = tuple(
-                self._insert_generation_event(
-                    conn,
-                    updated,
-                    GenerationEventType.SENTENCE.value,
-                    {
-                        "attempt": claim_attempt,
-                        "seq": seq,
-                        "segmentId": segment.segment_id,
-                        "text": segment.text,
-                    },
+            # output_ready and generation_jobs.committed_segments already carry
+            # these segments. Inline callers skip the per-segment rows: they
+            # tripled generation_events and lengthened the commit that holds a
+            # generation slot. Worker rollback keeps writing them.
+            sentences = (
+                tuple(
+                    self._insert_generation_event(
+                        conn,
+                        updated,
+                        GenerationEventType.SENTENCE.value,
+                        {
+                            "attempt": claim_attempt,
+                            "seq": seq,
+                            "segmentId": segment.segment_id,
+                            "text": segment.text,
+                        },
+                    )
+                    for seq, segment in enumerate(segments)
                 )
-                for seq, segment in enumerate(segments)
+                if store_sentence_events
+                else ()
             )
             terminal = self._insert_generation_event(
                 conn,

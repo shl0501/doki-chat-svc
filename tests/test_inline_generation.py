@@ -469,7 +469,6 @@ def test_inline_opening_commits_generated_turn_zero_and_replays_without_provider
             "accepted",
             "draft_delta",
             "draft_reset",
-            "sentence",
             "output_ready",
         ]
         assert first_events[-1].durable.payload["source"] == "generated"
@@ -500,8 +499,8 @@ def test_inline_opening_permanent_provider_failure_commits_fixed_fallback() -> N
         events = [event async for event in session.events()]
 
         assert [event.event for event in events][-3:] == [
+            "draft_delta",
             "draft_reset",
-            "sentence",
             "output_ready",
         ]
         assert events[-1].durable.payload["source"] == "fallback"

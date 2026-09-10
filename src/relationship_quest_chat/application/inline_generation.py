@@ -915,6 +915,7 @@ class InlineGenerationSession:
                             expected_version=item.state_version,
                             dialogue_delta=delta,
                             segments=item.segments,
+                            store_sentence_events=False,
                         )
                     else:
                         after = self._service._runtime.commit_dialogue(
@@ -929,6 +930,7 @@ class InlineGenerationSession:
                             expected_state_version=item.state_version,
                             claim_attempt=self.job.attempts,
                             segments=item.segments,
+                            store_sentence_events=False,
                         )
                     await self._close_provider()
                     if self.process_owned:
@@ -1248,6 +1250,7 @@ class InlineGenerationSession:
             claim_attempt=self.job.attempts,
             segments=item.segments,
             source=source,
+            store_sentence_events=False,
         )
 
     def _opening_draft_reset(self, draft_id: str) -> InlineEvent:
