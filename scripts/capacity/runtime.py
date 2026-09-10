@@ -300,6 +300,30 @@ def api_probe_config(profile, role):
     return {"API_SENDER_PROBE_ID": probe_id} if role == "api-http-0" else {}
 
 
+
+def run_measured_driver(command, *, chat, env, timeout, result_directory):
+    """subprocess.run reaps its child before timeout/error reaches this reducer."""
+    from scripts.capacity.progress_ledger import write_partial
+
+    termination = "error"
+    try:
+        result = subprocess.run(command, cwd=chat, env=env, timeout=timeout)
+        termination = "complete" if result.returncode == 0 else "error"
+        return result
+    except subprocess.TimeoutExpired:
+        termination = "timeout"
+        raise
+    finally:
+        if (result_directory / "progress.jsonl").exists():
+            try:
+                write_partial(result_directory, termination=termination)
+            except Exception as exc:
+                print(json.dumps({"progress_summary_error": type(exc).__name__}), flush=True)
+                if termination == "complete":
+                    raise
+                # Preserve the original driver error/timeout if evidence writing fails.
+
+
 def execute(profile, *, api_source, output, case_runner=None):
     api_probe_config(profile, "api-http-0")
     # A generated opening may be sized offline, but the published live fixture
@@ -705,8 +729,9 @@ def execute(profile, *, api_source, output, case_runner=None):
                     "--name",
                     profile["name"],
                 ]
-            result = subprocess.run(
-                command, cwd=chat, env=env, timeout=driver_timeout_seconds(profile)
+            result = run_measured_driver(
+                command, chat=chat, env=env, timeout=driver_timeout_seconds(profile),
+                result_directory=output / "results" / profile["name"],
             )
             outcome = result.returncode
     except Exception as exc:

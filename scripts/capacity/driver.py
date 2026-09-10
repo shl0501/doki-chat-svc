@@ -102,6 +102,14 @@ class User:
     opening_request_attempt: int = 0
 
 
+def planned_action(user):
+    if user.call_state == "ending":
+        return "end_retry"
+    if user.call_id is None:
+        return "open_then_message"
+    return "opening_retry" if user.call_state == "opening" else "message"
+
+
 class Driver:
     def __init__(self, client, measurements, args):
         self.client = client
@@ -113,6 +121,15 @@ class Driver:
         self.final_history_boundary = None
         self.phase = "initialization"
 
+    @property
+    def phase(self):
+        return self._phase
+
+    @phase.setter
+    def phase(self, value):
+        self._phase = value
+        self.m.progress.emit("phase", phase=value)
+
     def auth(self, user):
         return {"Authorization": f"Bearer {user.token}"}
 
@@ -121,6 +138,7 @@ class Driver:
     ):
         start = time.monotonic()
         phase = self.phase
+        request_id = self.m.progress.start(operation, phase)
         result = {}
         status = 0
         code = None
@@ -192,6 +210,10 @@ class Driver:
         except Exception as e:
             ok = False
             code = type(e).__name__
+        if operation == "call_start" and ok and isinstance(result, dict):
+            self.m.progress.identity(
+                request_id, phase, {"call_id": result.get("call_id"), "status": "call_started"}
+            )
         self.m.request(
             operation=operation,
             status=status,
@@ -206,6 +228,7 @@ class Driver:
             retry_after=retry_after,
             phase=phase,
             started_monotonic=start,
+            progress_request_id=request_id,
         )
         if cancelled:
             raise cancelled
@@ -216,6 +239,7 @@ class Driver:
     ):
         start = time.monotonic()
         phase = self.phase
+        request_id = self.m.progress.start(operation, phase)
         frames = []
         lines = []
         status = 0
@@ -239,12 +263,17 @@ class Driver:
         if operation == "opening":
             user.opening_request_attempt += 1
             expected["opening_request_attempt"] = user.opening_request_attempt
+        expected["progress_request_id"] = request_id
         self.m.expected.append(expected)
+        self.m.progress.identity(request_id, phase, expected)
+        stream_open = False
         try:
             async with (
                 asyncio.timeout(getattr(self.args, "stream_deadline", 45)),
                 self.client.stream("POST", path, headers=self.auth(user), json=body) as response,
             ):
+                self.m.progress.emit("stream_open", request_id=request_id, phase=phase)
+                stream_open = True
                 status = response.status_code
                 turn_id = response.headers.get("X-Chat-Turn-Id")
                 retry_after = response.headers.get("Retry-After")
@@ -257,6 +286,14 @@ class Driver:
                             lines = []
                             if frame:
                                 frames.append(frame)
+                                if frame["event"] in {"accepted", "output_ready", "failed"}:
+                                    self.m.progress.identity(request_id, phase, {
+                                        "api_turn_id": turn_id,
+                                        "run_id": frame["data"].get("runId"),
+                                        "generation_job_id": frame["data"].get("generationJobId"),
+                                        "generation_attempt": frame["data"].get("attempt"),
+                                        "accepted": any(f["event"] == "accepted" for f in frames),
+                                    })
                                 if disconnect_after == frame["event"]:
                                     break
                     if lines:
@@ -285,6 +322,9 @@ class Driver:
             cancelled = e
         except Exception as e:
             code = type(e).__name__
+        finally:
+            if stream_open:
+                self.m.progress.emit("stream_close", request_id=request_id, phase=phase)
         row = self.m.request(
             operation=operation,
             status=status,
@@ -294,6 +334,7 @@ class Driver:
             member_id=user.member_id,
             phase=phase,
             started_monotonic=start,
+            progress_request_id=request_id,
             api_turn_id=turn_id,
             client_message_id=client_message_id,
             event_types=[x["event"] for x in frames],
@@ -338,6 +379,7 @@ class Driver:
                 generation_attempt=terminal["data"].get("attempt"),
                 terminal_event_id=terminal.get("id"),
             )
+        self.m.progress.identity(request_id, phase, expected)
         if cancelled:
             raise cancelled
         return ok, frames, row
@@ -381,6 +423,8 @@ class Driver:
         for row in self.m.expected:
             if row["call_id"] == target:
                 row["end_expected"] = True
+                if "progress_request_id" in row:
+                    self.m.progress.identity(row["progress_request_id"], self.phase, row)
         ok, data = await self.json_request(
             user, "POST", f"/api/v1/calls/{target}/end", "end", {}, expected_call_id=target
         )
@@ -595,6 +639,10 @@ async def run(args):
             control_before = sum_health([{"inlineAdmission": {key: row["inlineAdmission"][key]
                 for key in ("active", "waiting")}} for row in control_before_by_process])
             driver = Driver(RoutedClient(client, api_urls, users), m, args)
+            m.progress.emit(
+                "config", logical_calls=args.users, actors=len(actors),
+                action_rate=args.rate, scheduled_actions=int(args.duration * args.rate),
+            )
             init_sem = asyncio.Semaphore(4)
 
             async def init(user):
@@ -617,6 +665,8 @@ async def run(args):
                     "member_id": user.member_id,
                     "outcome": "busy" if user.active else "started",
                 }
+                action = planned_action(user)
+                m.progress.emit("arrival", phase="paced", outcome=row["outcome"], action=action)
                 m.schedule.append(row)
                 if not user.active:
                     user.active = True
@@ -630,6 +680,21 @@ async def run(args):
             if tasks:
                 await asyncio.wait_for(asyncio.gather(*tasks), timeout=30)
             workload_finished = time.monotonic()
+            workload_summary = m.summarize(args.duration, actual_window)
+            paced_requests = [row for row in m.requests if row.get("phase") in {"paced", "drain"}]
+            workload_ok = (
+                not request_failures(
+                    paced_requests,
+                    expected_overload=runtime["PROFILE"].get("expected_overload", False),
+                )["unexpected"]
+                and workload_summary["missed_busy_starts"] == 0
+                and (workload_summary["scheduler_lag"]["max_ms"] or 0) <= 250
+                and not driver.background_errors
+                and all(
+                    row["elapsed"] <= 30 for row in paced_requests if row["operation"] == "end"
+                )
+            )
+            m.progress.emit("verdict", phase="workload", verdict="PASS" if workload_ok else "FAIL")
             overload_drain = None
             recovery_requests = []
             if runtime["PROFILE"].get("expected_overload"):
@@ -664,9 +729,12 @@ async def run(args):
 
             async def cleanup(user):
                 async with cleanup_semaphore:
-                    await driver.end(user)
+                    return await driver.end(user)
 
-            await asyncio.gather(*(cleanup(user) for user in users))
+            cleanup_results = await asyncio.gather(*(cleanup(user) for user in users))
+            m.progress.emit(
+                "verdict", phase="cleanup", verdict="PASS" if all(cleanup_results) else "FAIL"
+            )
             driver.final_history_boundary = await wait_for_final_history_boundary(
                 client,
                 runtime,
@@ -684,6 +752,7 @@ async def run(args):
                     )
 
             await asyncio.gather(*(final_history(user) for user in users))
+            driver.phase = "audit"
             audits = await collect_audit_evidence(path, m, driver)
             proof = audits["audit"]
             history_proof = audits["history_audit"]
@@ -982,6 +1051,19 @@ async def run(args):
                 )
                 or runtime["PROFILE"].get("expected_overload", False)
             )
+            from scripts.capacity.progress_ledger import reduce_progress
+
+            audit_ok = bool(
+                proof.get("ok") and history_proof.get("ok")
+                and audits["audit_evidence_complete"] and report["run_inventory"]["ok"]
+            )
+            for name, ok in (
+                ("audit", audit_ok), ("overall", report["passed"])
+            ):
+                m.progress.emit("verdict", phase=name, verdict="PASS" if ok else "FAIL")
+            report["progress"] = reduce_progress(path / "progress.jsonl", termination="complete")
+            report["workload_semantics"] = "mixed_lifecycle"
+            report["passed"] = report["passed"] and report["progress"]["overall_verdict"] == "PASS"
             (path / "report.json").write_text(json.dumps(report, indent=2, default=str))
             print(
                 json.dumps(

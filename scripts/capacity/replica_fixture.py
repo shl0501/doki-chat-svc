@@ -822,7 +822,7 @@ async def smoke_case(*, config, output, processes, inventory, descriptors, launc
         await sampler
         for client in clients:
             await client.aclose()
-        measurements.output.close()
+        measurements.close()
     aggregate = SimpleNamespace(
         calls=[call for driver in drivers for call in driver.calls],
         histories=[history for driver in drivers for history in driver.histories],

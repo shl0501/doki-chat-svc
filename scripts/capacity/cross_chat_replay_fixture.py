@@ -142,7 +142,7 @@ async def replay_case(*, config, output, processes, inventory, descriptors, laun
     finally:
         await asyncio.gather(*(client.aclose() for client in clients))
         persist_observations(output / 'wire', m, driver)
-        m.output.close()
+        m.close()
         (output / 'cross-chat-replay-report.json').write_text(json.dumps(report, indent=2, default=str))
     return 0 if report['passed'] else 1
 

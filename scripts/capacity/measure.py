@@ -31,6 +31,9 @@ class Measurements:
     def __init__(self, directory: Path):
         self.directory = directory
         self.directory.mkdir(parents=True, exist_ok=True)
+        from scripts.capacity.progress_ledger import ProgressLedger
+
+        self.progress = ProgressLedger(directory / "progress.jsonl")
         self.requests = []
         self.expected = []
         self.schedule = []
@@ -49,6 +52,10 @@ class Measurements:
         self.requests.append(row)
         self.output.write(json.dumps(row, ensure_ascii=False) + "\n")
         self.output.flush()
+        request_id = extra.get("progress_request_id")
+        if request_id is not None:
+            self.progress.finish(request_id, extra["phase"],
+                                 "cancelled" if code == "DRIVER_CANCELLED" else "completed", ok)
         return row
 
     def summarize(self, duration, elapsed_window=None):
@@ -92,6 +99,7 @@ class Measurements:
 
     def close(self):
         self.output.close()
+        self.progress.close()
 
 
 async def sample_resources(stop: asyncio.Event, pids: dict, path: Path, snapshot=None, interval=5):

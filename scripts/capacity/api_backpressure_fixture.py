@@ -257,7 +257,7 @@ async def case(*, config, output, processes, inventory, descriptors, launch):
         )
         return 1
     finally:
-        measurements.output.close()
+        measurements.close()
 
 
 def main():
