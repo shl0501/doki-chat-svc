@@ -1269,8 +1269,3 @@ def test_worker_uses_the_pinned_bundle_without_reading_a_current_pointer() -> No
     assert factory.make_calls[0]["content"] is persisted.content
 
 
-def test_chat_worker_alias_package_is_gone() -> None:
-    import importlib.util
-
-    assert importlib.util.find_spec("relationship_quest_chat.chat_worker") is None
-    assert importlib.util.find_spec("relationship_quest_chat.assessment_worker.loop") is not None

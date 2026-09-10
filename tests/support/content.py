@@ -39,13 +39,6 @@ _SOURCE = FileContentSource(DATA)
 # 참조하므로 이 revision들은 그대로 읽혀야 하고, 레거시 런타임 테스트는 활성 카탈로그가
 # 아니라 이 고정 revision을 검증 대상으로 삼는다(설계 §3.2·§8-5).
 ARCHIVED_HAN_QUEST_REVISION = "han-seoyun-quest-v10"
-ARCHIVED_WANG_QUEST_REVISION = "wang-dagyeong-quest-v11"
-ARCHIVED_MOON_QUEST_REVISION = "moon-haewon-quest-v3"
-ARCHIVED_QUEST_REVISIONS = (
-    ARCHIVED_HAN_QUEST_REVISION,
-    ARCHIVED_WANG_QUEST_REVISION,
-    ARCHIVED_MOON_QUEST_REVISION,
-)
 
 # PDF 정본 5인 중 런타임 테스트의 대표 활성 캐릭터. UID가 테스트 정체성이고 기존 문자열은
 # 후속 lane이 분리할 캐릭터 slug와 authored chapter key다.

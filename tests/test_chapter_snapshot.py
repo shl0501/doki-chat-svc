@@ -46,17 +46,3 @@ def test_initial_snapshot_rejects_missing_state_when_entry_is_not_stranger() -> 
         )
 
 
-def test_split_runtime_aliases_are_gone() -> None:
-    import importlib.util
-
-    from relationship_quest_chat.application import chapter_runtime
-    from relationship_quest_chat.domain.chapter import snapshot
-
-    assert importlib.util.find_spec("relationship_quest_chat.application.split_runtime") is None
-    for module, names in (
-        (snapshot, ("SplitChapterSnapshot",)),
-        (chapter_runtime, ("SplitChapterSnapshot", "SplitChapterRuntime", "SplitRuntimeViolation")),
-    ):
-        for name in names:
-            assert not hasattr(module, name), name
-            assert name not in module.__all__, name

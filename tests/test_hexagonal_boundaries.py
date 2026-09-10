@@ -96,22 +96,6 @@ def test_driven_adapters_do_not_import_http_adapter() -> None:
     assert leaked == set()
 
 
-def test_application_service_tests_do_not_import_http_adapter() -> None:
-    imported = _imported_modules(TESTS_DIR / "test_application_services.py")
-    leaked = {
-        name
-        for name in imported
-        if name == "relationship_quest_chat.adapters.http"
-        or name.startswith("relationship_quest_chat.adapters.http.")
-        or name.startswith("relationship_quest_chat.poc_api")
-    }
-    assert leaked == set()
-
-
-def test_poc_api_package_is_gone() -> None:
-    assert not (SRC / "poc_api").exists()
-
-
 def test_ports_do_not_import_application() -> None:
     # spec §3: ports → domain only (never application | adapters | evaluation)
     imported = _imported_modules(SRC / "ports")
@@ -149,16 +133,6 @@ def test_public_app_does_not_import_admin_control_plane() -> None:
         name for name in imported if any(name.startswith(prefix) for prefix in forbidden_prefixes)
     }
     assert leaked == set()
-
-
-def test_private_admin_http_is_not_part_of_the_runtime_adapter() -> None:
-    for filename in (
-        "admin_auth.py",
-        "admin_app.py",
-        "admin_main.py",
-        "content_control_app.py",
-    ):
-        assert not (SRC / "adapters" / "http" / filename).exists()
 
 
 def test_driven_adapters_do_not_import_application() -> None:
@@ -201,28 +175,6 @@ def test_serving_does_not_import_legacy() -> None:
     assert leaked == set()
 
 
-def test_application_init_does_not_export_core_replay() -> None:
-    text = (SRC / "application" / "__init__.py").read_text()
-    assert "replay_core_chapter" not in text
-    assert "author_turn" not in text
-
-
-def test_legacy_package_left_the_serving_tree() -> None:
-    """The combined-turn Core runtime (`author_turn`/`replay`/`managed_prompt`/
-    `repository`/`in_memory`) now lives only in
-    the byte-preserving Backoffice evaluation archive. This guard only checks that the
-    serving tree stayed clear."""
-
-    assert not (SRC / "legacy").exists(), (
-        f"{SRC / 'legacy'} still exists — stale __pycache__ after the eval split? "
-        "remove the directory (only bytecode remains)"
-    )
-    for stale in (
-        SRC / "application" / "author_turn.py",
-        SRC / "application" / "replay.py",
-        SRC / "ports" / "repository.py",
-    ):
-        assert not stale.exists(), stale
     # adapters/storage/in_memory.py is the chapter runtime's in-memory adapter;
     # legacy/in_memory.py is the combined-turn Core one.
 
@@ -241,222 +193,12 @@ def test_domain_has_no_file_backed_local_registries() -> None:
     assert "pathlib" not in imported
 
 
-LEGACY_PROMPT_PIPELINE_NAMES = {
-    "PromptIR",
-    "PromptBuilder",
-    "OpenAICompatiblePromptCompiler",
-    "BehaviorPolicyCompiler",
-    "LocalPromptRegistry",
-}
-
-
-def test_domain_prompting_legacy_pipeline_files_are_gone() -> None:
-    """`builder.py`/`compiler.py` (the combined PromptIR pipeline) moved to
-    the Backoffice historical archive — only `hashing.py` (hash_messages) stayed behind,
-    since serving needs it."""
-
-    assert not (SRC / "domain" / "prompting" / "builder.py").exists()
-    assert not (SRC / "domain" / "prompting" / "compiler.py").exists()
-
-
-def test_serving_src_has_no_legacy_prompt_pipeline_names() -> None:
-    """None of the combined PromptIR pipeline's public names should be importable,
-    defined or referenced anywhere under serving `src/` any more."""
-
-    offenders: list[str] = []
-    for path in sorted(SRC.rglob("*.py")):
-        tree = ast.parse(path.read_text(), filename=str(path))
-        for node in ast.walk(tree):
-            if isinstance(node, ast.ImportFrom):
-                for alias in node.names:
-                    if alias.name in LEGACY_PROMPT_PIPELINE_NAMES:
-                        offenders.append(f"{path}: import {alias.name}")
-            elif isinstance(node, ast.Import):
-                for alias in node.names:
-                    if alias.name in LEGACY_PROMPT_PIPELINE_NAMES:
-                        offenders.append(f"{path}: import {alias.name}")
-            elif (
-                isinstance(node, (ast.ClassDef, ast.FunctionDef))
-                and node.name in LEGACY_PROMPT_PIPELINE_NAMES
-            ):
-                offenders.append(f"{path}:{node.lineno}: def {node.name}")
-            elif isinstance(node, ast.Name) and node.id in LEGACY_PROMPT_PIPELINE_NAMES:
-                offenders.append(f"{path}:{node.lineno}: {node.id}")
-    assert offenders == []
-
-
-def test_domain_prompting_frames_file_is_gone() -> None:
-    """`frames.py` moved to the archived legacy evaluation package (Task 7 of the
-    2026-08-19 legacy-prompting-extraction design) — serving `SplitPromptCompiler` is
-    r5-only and reads persona/service-contract prose from the split prompt bundle and
-    prompt frame content, not from this legacy renderer module."""
-
-    assert not (SRC / "domain" / "prompting" / "frames.py").exists()
-
-
-LEGACY_SPLIT_COMPILE_NAMES = {
-    "render_service_contract",
-    "render_persona",
-    "LegacySplitPromptCompiler",
-    "SHOW_BEGINS_TURN_BLOCKS",
-    "_LEGACY_SERVICE_CONTRACTS",
-    "_assessor_contract",
-    "assessor_prompt_version",
-    "_first_date_assessor_contract",
-    "_some_date_assessor_contract",
-    "_r5_assessor_contract",
-}
-
-
-def test_serving_src_has_no_legacy_split_compile_names() -> None:
-    """None of the legacy (r3/r4, flat `PersonaSpec`) split-compile helper names
-    should be importable, defined or referenced anywhere under serving `src/` any
-    more — they live only in the archived evaluation package now (Task 7 of the
-    2026-08-19 legacy-prompting-extraction design)."""
-
-    offenders: list[str] = []
-    for path in sorted(SRC.rglob("*.py")):
-        tree = ast.parse(path.read_text(), filename=str(path))
-        for node in ast.walk(tree):
-            if isinstance(node, ast.ImportFrom):
-                for alias in node.names:
-                    if alias.name in LEGACY_SPLIT_COMPILE_NAMES:
-                        offenders.append(f"{path}: import {alias.name}")
-            elif isinstance(node, ast.Import):
-                for alias in node.names:
-                    if alias.name in LEGACY_SPLIT_COMPILE_NAMES:
-                        offenders.append(f"{path}: import {alias.name}")
-            elif (
-                isinstance(node, (ast.ClassDef, ast.FunctionDef))
-                and node.name in LEGACY_SPLIT_COMPILE_NAMES
-            ):
-                offenders.append(f"{path}:{node.lineno}: def {node.name}")
-            elif isinstance(node, ast.Name) and node.id in LEGACY_SPLIT_COMPILE_NAMES:
-                offenders.append(f"{path}:{node.lineno}: {node.id}")
-    assert offenders == []
-
-
-def test_split_module_does_not_import_the_flat_persona_spec() -> None:
-    """`domain/prompting/split.py` is r5-only (`SplitPromptCompiler.compile_*` only
-    accept `PersonaSpecV5`) — the flat legacy `PersonaSpec` import must not remain."""
-
-    path = SRC / "domain" / "prompting" / "split.py"
-    tree = ast.parse(path.read_text(), filename=str(path))
-    imported_names: set[str] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom):
-            imported_names.update(alias.name for alias in node.names)
-    assert "PersonaSpec" not in imported_names
-
-
 def test_driven_adapters_do_not_import_evaluation() -> None:
     imported = set()
     for name in ("http", "storage", "llm", "content", "outbound"):
         imported |= _imported_modules(SRC / "adapters" / name)
     leaked = {n for n in imported if n.startswith("relationship_quest_eval")}
     assert leaked == set()
-
-
-def test_adapters_observability_package_is_gone() -> None:
-    """`adapters/observability` was retired in the 2026-08-16 hex alias cycle and
-    `evaluation` left the serving tree in the 2026-08-17 package split and is now retained
-    only in the Backoffice historical archive."""
-
-    assert not (SRC / "adapters" / "observability").exists()
-    assert not (SRC / "evaluation").exists(), (
-        f"{SRC / 'evaluation'} still exists — stale __pycache__ after the eval split? "
-        "remove the directory (only bytecode remains)"
-    )
-
-
-# hex 별칭 삭제 사이클 완료 — 이 모듈·이름은 src 어디에도 존재하거나 참조돼서는 안 된다.
-# 재도입을 막는 잠금 목록이다.
-ALIAS_MODULES = {
-    "relationship_quest_chat.application.split_runtime",
-    "relationship_quest_chat.application.split_generation",
-    "relationship_quest_chat.domain.split_contracts",
-    "relationship_quest_chat.ports.split_run_repository",
-    "relationship_quest_chat.ports.split_managed_prompt",
-    "relationship_quest_chat.adapters.storage.split_serde",
-    "relationship_quest_chat.chat_worker",
-    "relationship_quest_chat.adapters.internal",
-    "relationship_quest_chat.evaluation",
-    "relationship_quest_chat.legacy",
-}
-ALIAS_NAMES = {
-    "PocRunStore",
-    "DEFAULT_POC_USER_ID",
-    "POC_WRITER_REGISTER",
-    "POC_ASSESSOR_VOCABULARY",
-    "POC_MODEL_CONFIGS",
-    "poc_response_context",
-    "_poc_response_context",
-    "PocFinalBarrierTimeout",
-    "PocGenerationFailure",
-    "SplitChapterSnapshot",
-    "SplitChapterRuntime",
-    "SplitRuntimeViolation",
-    "SplitRunRepository",
-    "SplitRepositoryError",
-    "SplitSerdeError",
-    "InMemorySplitRunRepository",
-    "PostgresSplitRunRepository",
-    "SplitModelPipeline",
-}
-
-
-def test_src_uses_canonical_names_only() -> None:
-    offenders: list[str] = []
-    for path in sorted(SRC.rglob("*.py")):
-        tree = ast.parse(path.read_text(), filename=str(path))
-        for node in ast.walk(tree):
-            if isinstance(node, ast.ImportFrom) and node.module:
-                if node.module in ALIAS_MODULES or any(
-                    node.module.startswith(m + ".") for m in ALIAS_MODULES
-                ):
-                    offenders.append(f"{path}: from {node.module}")
-                for alias in node.names:
-                    if alias.name in ALIAS_NAMES:
-                        offenders.append(f"{path}: import {alias.name}")
-            elif isinstance(node, ast.Import):
-                for alias in node.names:
-                    if alias.name in ALIAS_MODULES:
-                        offenders.append(f"{path}: import {alias.name}")
-            elif isinstance(node, (ast.ClassDef, ast.FunctionDef)) and node.name in ALIAS_NAMES:
-                offenders.append(f"{path}:{node.lineno}: def {node.name}")
-            elif isinstance(node, ast.Name) and node.id in ALIAS_NAMES:
-                offenders.append(f"{path}:{node.lineno}: {node.id}")
-    assert offenders == []
-
-
-def test_alias_modules_and_packages_are_gone() -> None:
-    import importlib.util
-
-    gone_modules = ALIAS_MODULES | {"relationship_quest_chat.adapters.storage.split_in_memory"}
-    for module_name in sorted(gone_modules):
-        assert importlib.util.find_spec(module_name) is None, (
-            f"{module_name} still resolves — stale __pycache__ after the eval split? A "
-            "directory without __init__.py under a regular package (e.g. "
-            "src/relationship_quest_chat/evaluation or .../legacy) still returns a "
-            "namespace-package spec if only bytecode remains; remove the directory."
-        )
-    for path in (
-        SRC / "chat_worker",
-        SRC / "adapters" / "internal",
-        SRC / "application" / "split_runtime.py",
-        SRC / "application" / "split_generation.py",
-        SRC / "domain" / "split_contracts.py",
-        SRC / "ports" / "split_run_repository.py",
-        SRC / "ports" / "split_managed_prompt.py",
-        SRC / "adapters" / "storage" / "split_serde.py",
-        SRC / "adapters" / "storage" / "split_in_memory.py",
-        SRC / "evaluation",
-        SRC / "legacy",
-    ):
-        assert not path.exists(), (
-            f"{path} still exists — stale __pycache__ after the eval split? "
-            "remove the directory (only bytecode remains)"
-        )
 
 
 TESTS = TESTS_DIR

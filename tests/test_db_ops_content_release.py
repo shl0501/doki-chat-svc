@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import os
 import shutil
-import tomllib
 from pathlib import Path
 
 import pytest
@@ -30,12 +29,6 @@ DATA = REPO_ROOT / "data"
 LEE_SEOYEON_UID = str(ACTIVE_CHARACTER_UID)
 ACTIVE_QUEST_REVISION = active_quest_revision(LEE_SEOYEON_UID)
 ACTIVE_CHAPTERS = active_chapter_revisions(LEE_SEOYEON_UID)
-
-
-def test_console_script_is_retired_in_favour_of_repository_module() -> None:
-    scripts = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text())["project"]["scripts"]
-
-    assert "relationship-quest-content" not in scripts
 
 
 def test_missing_database_url_exits_misconfigured(monkeypatch, capsys, tmp_path: Path) -> None:

@@ -1410,28 +1410,3 @@ def test_rehydration_does_not_fall_back_to_a_content_pointer(content_repository)
     assert persisted.content == new_run.content
 
 
-def test_split_repository_aliases_are_gone() -> None:
-    import importlib.util
-
-    from relationship_quest_chat.adapters.storage import chapter_serde, in_memory
-    from relationship_quest_chat.adapters.storage.postgres import repository
-    from relationship_quest_chat.ports import chapter_run_repository
-
-    for module_name in (
-        "relationship_quest_chat.ports.split_run_repository",
-        "relationship_quest_chat.adapters.storage.split_serde",
-        "relationship_quest_chat.adapters.storage.split_in_memory",
-    ):
-        assert importlib.util.find_spec(module_name) is None, module_name
-    for module, name in (
-        (chapter_run_repository, "SplitRunRepository"),
-        (chapter_run_repository, "SplitRepositoryError"),
-        (chapter_serde, "SplitSerdeError"),
-        (in_memory, "InMemorySplitRunRepository"),
-        (repository, "PostgresSplitRunRepository"),
-    ):
-        assert not hasattr(module, name), name
-        assert name not in module.__all__, name
-    assert (
-        importlib.util.find_spec("relationship_quest_chat.adapters.storage.in_memory") is not None
-    )

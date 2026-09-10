@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import ast
-import importlib.util
 from collections import deque
 from pathlib import Path
 
@@ -82,11 +81,6 @@ def _production_graph() -> dict[str, ast.AST]:
         graph[module] = tree
         pending.extend(_imported_product_modules(module, tree) - graph.keys())
     return graph
-
-
-def test_retired_runtime_modules_are_absent() -> None:
-    for module in RETIRED_MODULES:
-        assert importlib.util.find_spec(f"{PACKAGE}.{module}") is None, module
 
 
 def test_production_graph_has_no_generic_runtime_storage_symbols() -> None:

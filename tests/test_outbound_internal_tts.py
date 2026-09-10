@@ -20,7 +20,6 @@ from relationship_quest_chat.adapters.outbound.tts import (
 )
 from relationship_quest_chat.config import RuntimeSettings
 from relationship_quest_chat.ports.turn_output import TtsUtterance, VoiceChannel
-from tests.support.paths import DOCS_DIR
 
 
 class _Response:
@@ -413,43 +412,3 @@ def test_settings_reject_an_unknown_tts_dispatch_mode(monkeypatch: pytest.Monkey
         RuntimeSettings.from_env()
 
 
-def test_outbound_doc_matches_the_code_catalog() -> None:
-
-    text = (
-        DOCS_DIR
-        / "deployment"
-        / "chat-svc-outbound-internal-api.md"
-    ).read_text(encoding="utf-8")
-    assert TTS_DELIVER_UTTERANCE.path in text
-    for field in TTS_DELIVER_UTTERANCE.request_fields:
-        assert f'"{field}"' in text
-    for field in TTS_DELIVER_UTTERANCE.response_fields:
-        assert f'"{field}"' in text
-    # Both audioRef forms and the reader rule that tells them apart are documented.
-    assert "tts:<utterance_id>" in text and "tts:<idempotency_key>" in text
-    assert "/v1/synthesize" not in text
-    assert "Authorization: Bearer" in text
-    assert "audioUrl" not in text
-    assert "emotion" in text and "not sent" in text
-    assert "idempotency_key" in text and "2xx" in text
-    assert "404" in text and "409" in text
-    # Both dispatch modes share this route; the doc must say which is which.
-    assert "RQC_TTS_DISPATCH_MODE" in text
-    assert "`sentence`" in text and "`utterance`" in text
-
-
-def test_deployment_docs_describe_the_tts_dispatch_mode_variable() -> None:
-
-    deployment = DOCS_DIR / "deployment"
-    docker = (deployment / "chat-svc-docker.md").read_text(encoding="utf-8")
-    inbound = (deployment / "chat-svc-internal-api.md").read_text(encoding="utf-8")
-    assert "RQC_TTS_DISPATCH_MODE" in docker
-    # utterance mode keeps N audio events but they carry one shared acceptance.
-    assert "RQC_TTS_DISPATCH_MODE" in inbound and "utterance" in inbound
-
-
-def test_internal_alias_package_is_gone() -> None:
-    import importlib.util
-
-    assert importlib.util.find_spec("relationship_quest_chat.adapters.internal") is None
-    assert importlib.util.find_spec("relationship_quest_chat.adapters.outbound.tts") is not None

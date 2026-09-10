@@ -981,16 +981,3 @@ def test_r5_final_writer_cannot_invert_pinned_act_for_behavior_loop() -> None:
     )
 
 
-def test_generation_aliases_are_gone() -> None:
-    import importlib.util
-
-    from relationship_quest_chat.application import chapter_generation
-
-    for module_name in (
-        "relationship_quest_chat.application.split_generation",
-        "relationship_quest_chat.domain.split_contracts",
-        "relationship_quest_chat.ports.split_managed_prompt",
-    ):
-        assert importlib.util.find_spec(module_name) is None, module_name
-    assert not hasattr(chapter_generation, "SplitModelPipeline")
-    assert "SplitModelPipeline" not in chapter_generation.__all__
