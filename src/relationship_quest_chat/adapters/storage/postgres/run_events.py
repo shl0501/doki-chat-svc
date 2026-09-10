@@ -243,6 +243,21 @@ class PostgresRunEventStore:
                 cleanup_channel(conn, row["run_id"])
             return True
 
+    def ack_batch(self, refs: list[dict] | tuple[dict, ...]) -> tuple[str, ...]:
+        """Acknowledge up to 20 receipts in one connection without relaxing per-event fencing.
+
+        Each reference keeps the exact token/digest/schema checks that `ack` applies.
+        Only the references this call proves acknowledged are returned, so a caller
+        must never treat an absent event id as acknowledged.
+        """
+        if len(refs) > 20:
+            raise ValueError("at most 20 run events can be acknowledged at once")
+        acknowledged: list[str] = []
+        for ref in refs:
+            if self.ack(ref):
+                acknowledged.append(ref.get("eventId"))
+        return tuple(acknowledged)
+
     def release(self, ref: dict, *, retry_after_seconds: int = 1) -> bool:
         if type(retry_after_seconds) is not int or not 1 <= retry_after_seconds <= 60:
             raise ValueError("retry delay must be 1..60 seconds")

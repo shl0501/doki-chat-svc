@@ -60,6 +60,11 @@ class ReleaseBody(RefBody):
     retryAfterSeconds: int = Field(default=1, strict=True, ge=1, le=60)
 
 
+class AckBatchBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    acks: list[RefBody] = Field(min_length=1, max_length=20)
+
+
 def create_run_events_router(
     store,
     *,
@@ -162,6 +167,16 @@ def create_run_events_router(
         if store is None:
             raise HTTPException(503, "run event storage unavailable")
         return {"acknowledged": await call(store.ack, parsed.model_dump())}
+
+    @router.post("/internal/run-events:ackBatch")
+    async def ack_batch(request: Request):
+        parsed = await body(request, AckBatchBody, max_bytes=16 * 1024)
+        if store is None:
+            raise HTTPException(503, "run event storage unavailable")
+        acknowledged = await call(
+            store.ack_batch, [ack.model_dump() for ack in parsed.acks]
+        )
+        return {"acknowledged": list(acknowledged)}
 
     @router.post("/internal/run-events:release")
     async def release(request: Request):
