@@ -741,6 +741,7 @@ def _requires_lifecycle_internal_auth(path: str) -> bool:
         "/internal/run-events:resolve",
         "/internal/run-events:claim",
         "/internal/run-events:ack",
+        "/internal/run-events:ackBatch",
         "/internal/run-events:release",
         "/internal/lifecycle-completions:claim",
         "/internal/lifecycle-completions:ack",

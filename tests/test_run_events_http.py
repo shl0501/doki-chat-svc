@@ -4,6 +4,31 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 
+def test_every_internal_run_event_route_requires_the_app_token_gate():
+    """A new internal route must be added to the app's auth set, not only the router."""
+    from relationship_quest_chat.adapters.http.bounded_calls import BoundedCallRunner
+    from relationship_quest_chat.adapters.http.run_events import create_run_events_router
+    from relationship_quest_chat.adapters.http import app as http_app
+
+    class Store:
+        def claim(self, *, limit):
+            return ()
+
+    router = create_run_events_router(
+        Store(),
+        internal_token=lambda: "secret",
+        runner=BoundedCallRunner(1, max_waiters=1, wait_timeout=0.1),
+    )
+    declared = {
+        route.path
+        for route in router.routes
+        if getattr(route, "path", "").startswith("/internal/run-events")
+    }
+    assert declared, "internal run-event routes must be registered"
+    for path in declared:
+        assert http_app._requires_lifecycle_internal_auth(path), path
+
+
 def test_internal_feed_rejects_auth_and_invalid_input_before_store():
     from relationship_quest_chat.adapters.http.bounded_calls import BoundedCallRunner
     from relationship_quest_chat.adapters.http.run_events import create_run_events_router
