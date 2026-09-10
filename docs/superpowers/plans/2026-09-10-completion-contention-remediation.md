@@ -35,16 +35,16 @@
 
 **Interface:** 프로세스별 fixed-label snapshot을 기존 보호된 capacity 응답의 `completion_phases`에 추가한다. 기존 completion event 필드는 유지한다. phase는 permit/ack_batch/pending_lookup/remote_claim/local_claim/closed_reconciliation/readiness/apply/retry/release/backoff/loop로 고정하고 outcome은 requested/acquired/completed/rejected/error/timeout/cancelled로 제한한다. 최근 scalar 이벤트64개와 고정 counter 집합만 유지하며 숫자 누적은 유한 범위로 포화시킨다. 소요 시간은 monotonic 기준이다.
 
-- [ ] 접수 전에 CapacityExceeded가 발생해도 loop/permit rejected가 남는 red test를 작성한다.
-- [ ] ACK HTTP 실패, claim 실패, apply timeout, cancellation을 각각 주입해 정확한 phase/outcome을 확인한다. 취소를 삼키거나 exception identity를 바꾸지 않는다.
-- [ ] 기존 실행 순서와 permit 보유 범위를 바꾸지 않고 observer context를 추가한다. 실패 전에 event를 받지 못해도 기록한다.
-- [ ] acquired wait와 permit 보유 시간, phase duration을 구분한다. 중첩 시간의 합을 wall time으로 표시하지 않는다. backoff는 예정 시간과 실제 경과 시간을 구분한다.
-- [ ] collector의 label cardinality와 ring 상한을 검사하고 `/internal/capacity` 인증·응답 경로에서 snapshot을 확인한다.
-- [ ] focused pytest 및 독립 리뷰 후 commit한다. 정상 response·lease·retry scheduling이 변하지 않은 것을 검토한다.
+- [x] 접수 전에 CapacityExceeded가 발생해도 loop/permit rejected가 남는 red test를 작성한다.
+- [x] ACK HTTP 실패, claim 실패, apply timeout, cancellation을 각각 주입해 정확한 phase/outcome을 확인한다. 취소를 삼키거나 exception identity를 바꾸지 않는다.
+- [x] 기존 실행 순서와 permit 보유 범위를 바꾸지 않고 observer context를 추가한다. 실패 전에 event를 받지 못해도 기록한다.
+- [x] acquired wait와 permit 보유 시간, phase duration을 구분한다. 중첩 시간의 합을 wall time으로 표시하지 않는다. backoff는 예정 시간과 실제 경과 시간을 구분한다.
+- [x] collector의 label cardinality와 ring 상한을 검사하고 `/internal/capacity` 인증·응답 경로에서 snapshot을 확인한다.
+- [x] focused pytest 및 독립 리뷰 후 commit한다. 정상 response·lease·retry scheduling이 변하지 않은 것을 검토한다.
 
 ```python
 # Required behavioral assertion, using an injected failing permit:
-assert snapshot['permit']['rejected']['count'] == 1
+assert snapshot['counters']['permit.rejected']['events'] == 1
 assert claimed_events == 0
 assert original_exception_was_propagated_or_handled_by_existing_path
 ```
@@ -60,15 +60,15 @@ assert original_exception_was_propagated_or_handled_by_existing_path
 
 **Interface:** 비공개 `progress.jsonl`에 순번·monotonic time·phase와 `arrival`, `request_start`, `request_finish`, `phase`, `stream_open`, `stream_close`를 append/flush한다. 순번과 request ID는 fixture 내부 값이다. reducer는 saved files만 읽어 `partial-summary.json`을 생성한다.
 
-- [ ] started-without-finish, busy arrival, end/opening retry arrival, 손상된 마지막 줄을 입력하는 reducer red test를 작성한다.
-- [ ] scheduled action과 실제 message POST를 구분한다. 기록된 started/busy와 아직 발행되지 않은 scheduled opportunity를 같은 수로 취급하지 않는다.
-- [ ] request 시작을 await 전에 기록하고 종료·취소를 구분한다. ledger에서 완료를 확인하지 못한 request는 right-censored로 표시하며 실제 서버 실패로 단정하지 않는다.
-- [ ] client HTTP stream live/peak와 논리 통화 수·actor 수를 별도 필드로 보고한다. client count를 server SSE established count로 표시하지 않는다. 취소 시 counter가 해제되는 것을 검사한다.
-- [ ] init/paced/drain/cleanup/audit phase 경계를 기록하고 시간 초과 시 어느 phase였는지 복원한다. 현재 phase가 task 시작 phase를 덮어쓰지 않게 한다.
-- [ ] launcher timeout/driver error에도 기존 종료·archive·cleanup 동작을 유지하며 reducer를 호출한다. partial 보고서에 aggregate FAIL/INCOMPLETE와 없는 증거를 명시한다.
-- [ ] workload/cleanup/audit 판정을 구분한다. 필요한 audit가 없으면 overall PASS가 불가능해야 한다. 기존 gate를 완화하지 않는다.
-- [ ] normal1000을 `mixed_lifecycle`로 명시하고 설정된 call/actor/action rate와 관측된 request/stream 수를 함께 기록한다.
-- [ ] 단위 테스트와 실제 driver wiring 테스트를 실행하고 독립 리뷰 후 commit한다. per-token logging이나 매행 fsync를 추가하지 않는다.
+- [x] started-without-finish, busy arrival, end/opening retry arrival, 손상된 마지막 줄을 입력하는 reducer red test를 작성한다.
+- [x] scheduled action과 실제 message POST를 구분한다. 기록된 started/busy와 아직 발행되지 않은 scheduled opportunity를 같은 수로 취급하지 않는다.
+- [x] request 시작을 await 전에 기록하고 종료·취소를 구분한다. ledger에서 완료를 확인하지 못한 request는 right-censored로 표시하며 실제 서버 실패로 단정하지 않는다.
+- [x] client HTTP stream live/peak와 논리 통화 수·actor 수를 별도 필드로 보고한다. client count를 server SSE established count로 표시하지 않는다. 취소 시 counter가 해제되는 것을 검사한다.
+- [x] init/paced/drain/cleanup/audit phase 경계를 기록하고 시간 초과 시 어느 phase였는지 복원한다. 현재 phase가 task 시작 phase를 덮어쓰지 않게 한다.
+- [x] launcher timeout/driver error에도 기존 종료·archive·cleanup 동작을 유지하며 reducer를 호출한다. partial 보고서에 aggregate FAIL/INCOMPLETE와 없는 증거를 명시한다.
+- [x] workload/cleanup/audit 판정을 구분한다. 필요한 audit가 없으면 overall PASS가 불가능해야 한다. 기존 gate를 완화하지 않는다.
+- [x] normal1000을 `mixed_lifecycle`로 명시하고 설정된 call/actor/action rate와 관측된 request/stream 수를 함께 기록한다.
+- [x] 단위 테스트와 실제 driver wiring 테스트를 실행하고 독립 리뷰 후 commit한다. per-token logging이나 매행 fsync를 추가하지 않는다.
 
 ```python
 # Required reducer behavior for an interrupted run:
@@ -135,3 +135,8 @@ assert partial['audit_verdict'] == 'INCOMPLETE'
 - [ ] 제품 변경 T3/T4/T5는 개별 commit과 개별 검증으로 관리한다. 여러 변경을 한꺼번에 켠 결과만으로 원인을 주장하지 않는다.
 - [ ] missing/timeout/censored 자료를 제외한 성공 요청만으로 지연 개선을 계산하지 않는다.
 - [ ] 각 보고서는 구현 완료·재현 성공·용량 미달·미검증을 구분한다. 모든 요구 gate가 충족되기 전1,000통화 지원을 선언하지 않는다.
+
+## 실행 근거
+
+- T1은 API `122261b`에 통합했다(원본 구현 `2420347`). 구현자와 독립 리뷰어의 focused60개 시험이 통과했고, root도 동일60개를3.64초에 확인했다. 기존 SQLite FK-drop 경고35개는 유지됐다. LLMWiki 검증과 skill 동기화 검사는 통과했으며 기존 문서 최신성 경고3개가 남았다. 프로세스별 고정 counter·최근64개 기록·포화 표시를 추가했고, 자원 배분·실행 순서·lease·release는 변경하지 않았다.
+- T2는 Chat `12ec6aeb`와 `dce9baa7`에 통합했다(원본 `2625c20d`, `fa64614d`). 최종 root 관련97개 시험이30.56초에 통과했고, 독립 리뷰의 ledger/measure15개 시험도 통과했다. 기록 손상·취소를 성공으로 처리하던 두 판정 문제와 다른 fixture에 새 gate가 잘못 적용될 가능성을 보완했다. T3–T7 제품 변경과 용량 검증은 아직 실행하지 않았다.
