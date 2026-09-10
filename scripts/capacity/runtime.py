@@ -301,7 +301,9 @@ def api_probe_config(profile, role):
 
 
 
-def run_measured_driver(command, *, chat, env, timeout, result_directory):
+def run_measured_driver(
+    command, *, chat, env, timeout, result_directory, require_progress_verdict=True
+):
     """subprocess.run reaps its child before timeout/error reaches this reducer."""
     from scripts.capacity.progress_ledger import write_partial
 
@@ -314,12 +316,16 @@ def run_measured_driver(command, *, chat, env, timeout, result_directory):
         termination = "timeout"
         raise
     finally:
-        if (result_directory / "progress.jsonl").exists():
+        if require_progress_verdict or (result_directory / "progress.jsonl").exists():
             try:
-                write_partial(result_directory, termination=termination)
+                result_directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+                summary = write_partial(result_directory, termination=termination)
+                if (require_progress_verdict and termination == "complete"
+                    and summary["overall_verdict"] != "PASS"):
+                    raise RuntimeError("mixed workload progress verdict did not pass")
             except Exception as exc:
                 print(json.dumps({"progress_summary_error": type(exc).__name__}), flush=True)
-                if termination == "complete":
+                if termination == "complete" and require_progress_verdict:
                     raise
                 # Preserve the original driver error/timeout if evidence writing fails.
 
@@ -732,6 +738,7 @@ def execute(profile, *, api_source, output, case_runner=None):
             result = run_measured_driver(
                 command, chat=chat, env=env, timeout=driver_timeout_seconds(profile),
                 result_directory=output / "results" / profile["name"],
+                require_progress_verdict=command[2] == "scripts.capacity.driver",
             )
             outcome = result.returncode
     except Exception as exc:

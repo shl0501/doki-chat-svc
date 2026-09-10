@@ -181,6 +181,8 @@ def reduce_progress(path, *, termination="incomplete"):
                     if (
                         row["outcome"] not in ("completed", "cancelled")
                         or type(row["ok"]) is not bool
+                        or row["outcome"] == "cancelled"
+                        and row["ok"]
                     ):
                         raise ValueError("invalid finish outcome")
                     del pending[rid]
@@ -231,6 +233,7 @@ def reduce_progress(path, *, termination="incomplete"):
             and config.get("scheduled_actions", 0) > 0
             and sum(schedule.values()) == config["scheduled_actions"]
             and request_counts["started"] > 0
+            and request_counts["cancelled"] == 0
         )
         else "INCOMPLETE"
     )

@@ -256,3 +256,95 @@ def test_actual_driver_error_produces_fail_partial(tmp_path):
     assert result.returncode == 7
     summary = json.loads((tmp_path / "partial-summary.json").read_text())
     assert summary["overall_verdict"] == "FAIL" and summary["last_phase"] == "cleanup"
+
+
+def test_successful_child_cannot_bypass_strict_progress_gate(tmp_path):
+    import os
+    import sys
+
+    import pytest
+
+    from scripts.capacity.runtime import run_measured_driver
+
+    cases = {
+        "corrupt": "not json\n",
+        "incomplete": json.dumps(dict(seq=1, monotonic=1, kind="phase", phase="cleanup")) + "\n",
+        "missing": None,
+    }
+    for name, content in cases.items():
+        directory = tmp_path / name
+        directory.mkdir()
+        code = "pass" if content is None else f"open('progress.jsonl','w').write({content!r})"
+        with pytest.raises(RuntimeError):
+            run_measured_driver(
+                [sys.executable, "-c", code],
+                chat=directory,
+                env=os.environ.copy(),
+                timeout=1,
+                result_directory=directory,
+            )
+    generic = tmp_path / "generic"
+    generic.mkdir()
+    result = run_measured_driver(
+        [sys.executable, "-c", f"open('progress.jsonl','w').write({cases['incomplete']!r})"],
+        chat=generic,
+        env=os.environ.copy(),
+        timeout=1,
+        result_directory=generic,
+        require_progress_verdict=False,
+    )
+    assert result.returncode == 0
+    assert (
+        json.loads((generic / "partial-summary.json").read_text())["overall_verdict"]
+        == "INCOMPLETE"
+    )
+
+
+def test_cancelled_request_cannot_pass_or_claim_success(tmp_path):
+    for ok in (False, True):
+        p = tmp_path / str(ok)
+        log = ProgressLedger(p)
+        log.emit("config", logical_calls=1, actors=1, action_rate=1, scheduled_actions=1)
+        log.emit("arrival", phase="paced", outcome="started", action="message")
+        rid = log.start("message", "paced")
+        log.finish(rid, "paced", "cancelled", ok)
+        for phase in ("workload", "cleanup", "audit", "overall"):
+            log.emit("verdict", phase=phase, verdict="PASS")
+        log.close()
+        r = reduce_progress(p, termination="complete")
+        assert r["overall_verdict"] != "PASS"
+        if ok:
+            assert not r["evidence_valid"]
+        else:
+            assert r["requests"]["cancelled"] == 1 and r["requests"]["right_censored"] == 0
+
+
+def test_successful_child_with_complete_progress_keeps_zero(tmp_path):
+    import os
+    import sys
+
+    from scripts.capacity.runtime import run_measured_driver
+
+    path = tmp_path / "seed"
+    log = ProgressLedger(path)
+    log.emit("config", logical_calls=1, actors=1, action_rate=1, scheduled_actions=1)
+    log.emit("arrival", phase="paced", outcome="started", action="message")
+    rid = log.start("message", "paced")
+    log.finish(rid, "paced", "completed", True)
+    for phase in ("workload", "cleanup", "audit", "overall"):
+        log.emit("verdict", phase=phase, verdict="PASS")
+    log.close()
+    result = run_measured_driver(
+        [
+            sys.executable,
+            "-c",
+            "from pathlib import Path; "
+            "Path('progress.jsonl').write_bytes(Path('seed').read_bytes())",
+        ],
+        chat=tmp_path,
+        env=os.environ.copy(),
+        timeout=1,
+        result_directory=tmp_path,
+    )
+    assert result.returncode == 0
+    assert json.loads((tmp_path / "partial-summary.json").read_text())["overall_verdict"] == "PASS"
