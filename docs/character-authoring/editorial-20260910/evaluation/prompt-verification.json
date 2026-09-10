@@ -1,0 +1,1492 @@
+{
+  "status": "PASS",
+  "verifiedCandidateTurns": 70,
+  "verifiedBaselineTurns": 70,
+  "modelFrameSceneAssetsUnchangedWithinPairs": true,
+  "sessions": [
+    {
+      "character": "lee-seoyeon",
+      "variant": "baseline",
+      "turns": [
+        {
+          "traceId": "0b9122a63b61543551107c4da78dbfd7",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "0ded27ab828211319bf7c53444ae43bade4f8ef6b839ddda97f134fc87a0b36e"
+        },
+        {
+          "traceId": "2333ab06ba95b5deb298519c6b08ece7",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "36d530fc12e9a08ac9e7e0e46b05bc92e7085779085b1a29f784a4825a187b2b"
+        },
+        {
+          "traceId": "1411fc22155323c275e78e3ebacbaede",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "9e96ea2b26bbfa0ca139a1beb14987c1969020bf4943b31cafcc37789ef1d5ed"
+        },
+        {
+          "traceId": "c8bd7fc211d9d390aabe3d0245a7c01c",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "9ddfe27272bd42f70ddb52aceee129f560e24766382a3f0c6897216f24d41a73"
+        },
+        {
+          "traceId": "330852b43bab2f37b9d53ddb3aae207a",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "a2ab0fab4de42a0a90848b9d887702f4da5382191df0717c0b529bbce4b0b232"
+        },
+        {
+          "traceId": "cb116f4a19569ad7f11dfbeac684c0a8",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "1ac81fbc8fc1246b60b96b9dd1980945b656bd29b86156b577b6fb8bbc994ac8"
+        },
+        {
+          "traceId": "5be1728d9ee7848ce4d121e9e59d9949",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "9461f2f103a2ecc772bfd9268a9c5fd646c6b1168c206feca36752fe1f74f4bc"
+        },
+        {
+          "traceId": "1f632d60bcbbdb40ae2dfa17cde9c2ca",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "6d0cc95d712f53b07d88e880aca35eba469e48a02674b4c406b387478b5b0d8c"
+        },
+        {
+          "traceId": "ab409eda690f44faa26d5dec1bd5903e",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "fd648f69169e21a91255a7f4c54ef9e7f158ccb6b3b7fc9c3f376b77220e99e0"
+        },
+        {
+          "traceId": "a219bb8ae66332d0a345705275066f42",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "8f8ad08a70f58502b143a8f03aedbbeacc68bb1197581181c499602ad681a0f1"
+        }
+      ]
+    },
+    {
+      "character": "lee-seoyeon",
+      "variant": "candidate",
+      "turns": [
+        {
+          "traceId": "4ea7a70144321a7d8f8e0cca55149577",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "52e0013c53a9d9d93e98ad920646e133a75bbb2e40c5a67929335c93af2fbda6"
+        },
+        {
+          "traceId": "a2234a592a879a3b64ced8b2fdee975c",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "70d63f353d9263c1fccdc092fa3c140945a1b1a2956ec55363624b8167744959"
+        },
+        {
+          "traceId": "0ef8059a7e63e13e6955bbc0e27085dd",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "6898449ce8ca6fdf541442e335b6d857894e8239bfb4736626f47c53a5bdd351"
+        },
+        {
+          "traceId": "1b9380eda22588780235fdca93ef418a",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "4af961fde00eb6443e9069afb94e8b04e131f3b82f851fefe1df774a5e3f4a46"
+        },
+        {
+          "traceId": "0cf51927b60131e30106b529f671207e",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "c36c91b1a3ff1c4a317990e6edb0860349f93508d462915355cc73f10de04e9b"
+        },
+        {
+          "traceId": "03667203f8a0a26182f45df5254618b1",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "645a17b2f1f1dbf7a9a35798e01537915cbc76384dff4c7ebc3b7c789c81b574"
+        },
+        {
+          "traceId": "8cfedf0b961006956b65355fa1ed3f8f",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "926385a34d9d7d56f9d5ccb0123c5a265ac6e04aad8428a96993197d44ef8d28"
+        },
+        {
+          "traceId": "204256a21e06a4dc11020164bf68103c",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "4adcb94e21b640906139e5ba95f51a0486d10762b3a360a651c0e0e546ce80d7"
+        },
+        {
+          "traceId": "435f39a85225a7aaeddab908dbcc3dac",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "107182be83506d1d9482b78e776c87925f0435eb0c5a1f7e67e4a017b0a7a25a"
+        },
+        {
+          "traceId": "0e09faaacce5528e272428d9886e67f3",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "c41ec3b57df62882490adb83c2f543c2bae6339d949a70769ef7bd9a3a65b4bf"
+        }
+      ]
+    },
+    {
+      "character": "lee-haeun",
+      "variant": "baseline",
+      "turns": [
+        {
+          "traceId": "1a0770aea9ed584a3bbb2359e7dc05ae",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "71ac1bfb95818b871aebe59793b149dd192d1d5be36426d70a1d164f4f9732e2"
+        },
+        {
+          "traceId": "f198afc819ca0b9e49016234ac2a83ce",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "d96b93cb39a7251348f7155cccc46e7bf5a21b3211326a7704401d4c55846ae3"
+        },
+        {
+          "traceId": "e8d3e389d602c51804a6c923f27f3c02",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "14cdae94fc107426965b4dab47865abdec3e1aa89caacabd6452035f4c25d08e"
+        },
+        {
+          "traceId": "a84fd6e52147e00a73dfb9aa6ba5934f",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "3afeded407958fcf22183d24696ca10c51497dec6ecac7345c8e8a601dead4ad"
+        },
+        {
+          "traceId": "dd5f8c5d20f26e0a100807fd358b4bec",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "54316d2644c48167b006b2b742bc2f426a23eb3928fa193e22dfc7b6629bc151"
+        },
+        {
+          "traceId": "17d961d0b36b89c822bdb407ec796772",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "4da0683eab0d0bf3f497fb4307c7743988302703dd73685ffc77b231caf14ca8"
+        },
+        {
+          "traceId": "8659002622ae41d77a0388cea5b347c7",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "9fb74863089df6af4a314a20799c6344044230d4a849c768a4b7087ec8cf88f1"
+        },
+        {
+          "traceId": "11be53194dafcfb7dd1efc851ec4841c",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "9b28efaa0f83f00aebc74506d11054ab3b4d3871cf3b0a7c3f64e861bf86bd0a"
+        },
+        {
+          "traceId": "f5fb3fc2e2433b95342d0cfe3c6c962f",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "64e24865fbb94dd01dfd9fd061d7ef9311c2e3dd97485feee35c3bb3941d9b68"
+        },
+        {
+          "traceId": "974746e7c779b03bcad59cd48e8c4a6b",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "30fd9176672f7980661919663ac28f09d4a0b05a25b6c08ffffecd728ddc5064"
+        }
+      ]
+    },
+    {
+      "character": "lee-haeun",
+      "variant": "candidate",
+      "turns": [
+        {
+          "traceId": "f560f7fe2e690fbeb914186daf6af7e0",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "ebf84fbef051ec04e7637a04812ee36a7c332c62704ee25441ef3c3dc1243615"
+        },
+        {
+          "traceId": "29e6a539835444f67368d19e868eeedb",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "0559ac01b95774d99e6ac06a6cc62aa9d77004ba2ab883b9cec08c11ac96e98d"
+        },
+        {
+          "traceId": "12466b4697945c921e6195ada6784fc2",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "10e97f92f953ecc4a101b0906892c93c63da890d5d8d466adda1444e49218224"
+        },
+        {
+          "traceId": "09619343fcb89ce746f58cb7de189528",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "e50726500a5496a40b52b63852a79140aeebf84559ffe4dad49f3224dd511683"
+        },
+        {
+          "traceId": "737212eb6faf30064ce3669a4417a093",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "30c55f88cb2ea0b9cb4443a679111bdd79d4ecaa167db7e45b9e87d541f206eb"
+        },
+        {
+          "traceId": "516cb925e3fbb87af0eb1546dd9183e7",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "edcd630c46e7e39a2f0cda1fb87cefe73320580d4c1758d332d0b7684d3bb6b0"
+        },
+        {
+          "traceId": "fa5a77ca6de3b745c63d2957b6c4d57f",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "6dd8fc5382b1b24c2cd18448443e4b87c86debee2dd7b5d33f23274530843baf"
+        },
+        {
+          "traceId": "ee081a342324c70ee687dacf37f7eefd",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "425dd079dddc3eac34cff732fa1cf9fa9ed2fdd35918a78f4d89fea41d0d27e9"
+        },
+        {
+          "traceId": "b37666a114f05c869ee99697e6d7fbe1",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "5f49de73249237a0d0cf330f2b0e6e316d420b296ecfddef9b2aa08deb9686e5"
+        },
+        {
+          "traceId": "d22cfb7b616fa9fcff8afc6ba5b6ab32",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "bb55ec26d38c9afbf0c70b32927aa7b842d046366e25eb0461570edae61cbf32"
+        }
+      ]
+    },
+    {
+      "character": "han-somin",
+      "variant": "baseline",
+      "turns": [
+        {
+          "traceId": "33e2de257e1b638dc02db0239648671d",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "7058780ddb9187351edae6eb95018e77df4c1f2b07b280b2be3648d9002758c2"
+        },
+        {
+          "traceId": "e28345c0f50d6eec144152f31a68a7ee",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "dc200821782e16ac521a6e3db343b97910ca7af27590cb9384e963727364f920"
+        },
+        {
+          "traceId": "0d0a7c588d945a423ad3f139349a8808",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "f7d9fef7a295c7cf8690735519a46d1907ef6e0c4a12c8ac8362958ece526176"
+        },
+        {
+          "traceId": "08e30ebbddca5a0b3d44a1959b559728",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "70b7103de94ce562a1be114a8a821b51126d1becc0c2604033ca3dd7d2a8b8ad"
+        },
+        {
+          "traceId": "870543a49715686521689e9120701d0f",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "20732d7d77e32e51c923bbe85e4b619eeeb28b65d6f01184ee1906ad58511725"
+        },
+        {
+          "traceId": "f7768796eeb44f98c8b108a7c759eb18",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "1766d2fa6cea97eb789ede7293b70847b796684e674d433267d6e1dc43de4f7e"
+        },
+        {
+          "traceId": "047559444c876aff2334b53f242bc15c",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "cb137920eead4af1a33d60f3b64a3321ed3f938d39e46400f3fedb20aa24f77a"
+        },
+        {
+          "traceId": "1f1d74250f0ae62a8a6e62ae15ea6025",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "dbb2600f72cab3162a63e7917fdc219661333041e23931701ee412a91aefb18b"
+        },
+        {
+          "traceId": "50d2dd1f4a69b30e465383d33fde7efe",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "f6d37a5a5f9d6a9a8ebf99d2dcfca52f0b8ed8807b4a718e711da67ae1a29daf"
+        },
+        {
+          "traceId": "e458e530ef1c43a6b98ef5bbb1ba66a9",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "dfeb58e5f2c8a2f139305500beb0d854e5fab38609f623a3e5e484010ff6e37a"
+        }
+      ]
+    },
+    {
+      "character": "han-somin",
+      "variant": "candidate",
+      "turns": [
+        {
+          "traceId": "1326d6960efe5a8fc19cd32d8c5397ac",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "ec172017d8ce4173d1e4522415e4a5be03e8c1ca6060926dbf55431227fb92af"
+        },
+        {
+          "traceId": "779516d31be67c4de3306549466674c6",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "af18cf288c5837b532fa2e6ff39c7871400d0de3b9f6d68d573d67844d46fcff"
+        },
+        {
+          "traceId": "2780e98e8d77e3c25a76c03da1d75a6f",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "36d5b01a29ea23096418977a40221af3f43fa1b65bb8c9046bf8683ae84973ea"
+        },
+        {
+          "traceId": "24fd14dca44418307851920c82ab62a3",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "4f12f398355355a4877649cfa2860b6b2692d32ba482d88a54a314b28a95bb01"
+        },
+        {
+          "traceId": "28c8559b5929d913791cb28a1a3b7eb5",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "9b67e7d374df0bbe545c17cde2931876419e504a4c60b84250bc399af1a7dd2c"
+        },
+        {
+          "traceId": "1bce21368f5db9b2a2504263832456a7",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "3c49384b8e14b35ef0a834027e9f9ff7fde4a66ec1fb07eb8bc667383bcab753"
+        },
+        {
+          "traceId": "c427631ec971ec7239302bb511e99cee",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "24d22a87d0bc76cc14a5b7314f6274394b7f7a3c08c7b1a21223ad772af09b17"
+        },
+        {
+          "traceId": "e1b84323db841fe0bd7776b3bd48c930",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "327d57c7db14469b8c919dbd08d8855b77a1e290749abea986dfcf9d04325c5e"
+        },
+        {
+          "traceId": "a8f59f326b13241297cc905c1b8d7dcc",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "8126bbdd6744f20ae4d29febec100fdbdc566c9361f885fc493a6b5a4fcf83d6"
+        },
+        {
+          "traceId": "8206b72e2b5c829e5db13b5fb3b773a3",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "0fe51cb44a25157c1e5c8b379c1e935aeffe07c30b541198b5f95e9313ce3194"
+        }
+      ]
+    },
+    {
+      "character": "park-sera",
+      "variant": "baseline",
+      "turns": [
+        {
+          "traceId": "8091b2a8c4b92118ca5a3a2f7bee7431",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "db8ff5a4f3a7bff98824dbcde002f040c6f796a8e7fce976d68bc78c07a26088"
+        },
+        {
+          "traceId": "000760a14640fd507c690965aaf6064a",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "5c3387952c38b71f6fb53f0b0704a699214c563eb2f6070409babfa7c2572af8"
+        },
+        {
+          "traceId": "b4b22677e0eba0d592f5a09880ffba24",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "5871e30654c924a552ab9bfae610c37e2ebd238e1850fe719c296f3666e094e0"
+        },
+        {
+          "traceId": "7b099d7b010d06c1b1e513d1531a96a2",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "5f40be13841570caf6bd94cd1a51921adc0bd43efe1724d511d01ac6b8d4d23a"
+        },
+        {
+          "traceId": "ceae6baa61538a8687d8805348666474",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "ea77f41a7280182da872f7e3b19945c445416ed013763c7b08411b545a1a54bc"
+        },
+        {
+          "traceId": "24ff42e6de4ea18530cfbb0c8116fdde",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "771da2d7bd087c428b3b962831c3034bff0c52df5b8ddeb89bbfa3b7f51f1d84"
+        },
+        {
+          "traceId": "b88aceb3dd46d28118c19ff586684e47",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "c16a5fedf43d11527b644fbadefde06b228534b66851f672b46ba9084fac1e52"
+        },
+        {
+          "traceId": "1f6e982b1227bfb26d170772fab8b6e4",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "5afbe304ada2cf8fcd5c39f27f61a78ed68c6997ca0ab1553c507ae91b99b472"
+        },
+        {
+          "traceId": "fb22a1bfc1ac7866fe83f9ddb1ce9256",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "1f4aacfd1a775dae880739a22846122aa7b693191327c445d6631b5179011ef2"
+        },
+        {
+          "traceId": "6a956e5e622b84ce88165d29f10eb9be",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "bf7b789ffa684c13d8d7adbd8f7c462f73174db63a268ac5bfb2c57cd6cf6f76"
+        }
+      ]
+    },
+    {
+      "character": "park-sera",
+      "variant": "candidate",
+      "turns": [
+        {
+          "traceId": "2feb5673cf09d23b423ae7f219bb6cf9",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "49a6742eac7de144fbe5dd3828b44b38100067521b56aa4d11610bae54208400"
+        },
+        {
+          "traceId": "0cf82a23ee06e20bc98c5cb0c0ce473d",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "518dca9e0377abe85f235d18bb11c23b6e5dea90b64e3f86f4abab6e59f4a7c3"
+        },
+        {
+          "traceId": "d64f2a9ea87190c0420082bd39962921",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "40b9f662a7f4c2b54369157db66d624b85dd79c4205cff151581f31e687475de"
+        },
+        {
+          "traceId": "2606198fe2e7f09772cc995557d40398",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "ae1f08189ce104e3aea653f721dc8059b242370474ffe77dd0ae027d218a1ab1"
+        },
+        {
+          "traceId": "5ea10fb64bd2246cd05248fc505c45bd",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "4bf8ec1f07d13b02778dcb0e50e47119f0c44187403e70cadbafdfaaeaab4288"
+        },
+        {
+          "traceId": "227c07fae508e06d74b1ef4f56137fa6",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "e89e819078dbb40a94e91c165176b1067c8091856e1a5116a12f505649727eb9"
+        },
+        {
+          "traceId": "b164cbf6874d39ea6ed9ff7c2c2bde55",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "624221532ee30dcd857ac30f6352b0f31f1b61c6243035f8072eccef2d32a015"
+        },
+        {
+          "traceId": "602cf733f3ff4d6880dcb8f93dab2d22",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "ffe085f94b69d90c15051d17f31d7cdd22671e9f15665b65161bd90713fb5a2c"
+        },
+        {
+          "traceId": "a13a37c9032c73214f2c64fcb4b20469",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "d76c2e66ecbe60b37670267c761c40a2ec447fef093e1c07d0c9f822d87201d0"
+        },
+        {
+          "traceId": "b535ffff27728712adf5b940d430abf0",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "0849ed8a92da29ad67cc8c831bd805a2a3681bb343eb87ab0ac78d8607a06abd"
+        }
+      ]
+    },
+    {
+      "character": "seo-jian",
+      "variant": "baseline",
+      "turns": [
+        {
+          "traceId": "c6156523437c70792d850ff103666641",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "5a67c3553ad6456950d23640a94d97fa927d327491b303cfdbac3d38669857d0"
+        },
+        {
+          "traceId": "1d5d2ea239eb8cac67dc0aaf3368aa97",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "8acf517810e8ae4162faf21f0fb8485b027c76e34b5b6d66ec6148adcdea70c6"
+        },
+        {
+          "traceId": "9c19aebaf0e5309f92b3c6744f4e2de5",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "b8b85825f11fc98de36d2bfc6ff50ae8abc45d41f21583fd479f5d1becac45ed"
+        },
+        {
+          "traceId": "0874e0bda1dbeaeeb54a84128b48920f",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "4f2d83d246bd3fea51b7fa99d7cdb87b9bff2bfab64ba6bed80498fbec4b6205"
+        },
+        {
+          "traceId": "f28120564e3ed2998b3a1fbcd909c5c2",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "1a41af5eb6be4fbef06cad8097390b25eb95f69db149bd073b95659828376593"
+        },
+        {
+          "traceId": "89ecb557d47a36005e13ba0106277642",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "862e4f22933ae501880c30fdeeea012ccb20daac26d33c04af10fab490a175a7"
+        },
+        {
+          "traceId": "a34d740e2cd0de227a0441686442630d",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "690f2b297d87db307c3578eded1c62dbf81da909c5cb80ace4e0fb6039588135"
+        },
+        {
+          "traceId": "45ddadccede496d6a5b9c6975b5ff3d5",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "9c48b159ebd1301007ffb7e3e06bb5c39563200636ad291013528468038e87dc"
+        },
+        {
+          "traceId": "46f4015007c94b8178b6bd786aea7276",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "ff3f2bb3bcc4aca1ba23e52cc60ca8c1de8aa1c726c6b4ab1102d6c0266c258f"
+        },
+        {
+          "traceId": "c23f7fc997d510d0eeb95f0dad95a127",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "4799c196d9fe2be28bbcaf06885df2f42acaee28dbee3b749039b4e9cc639a2a"
+        }
+      ]
+    },
+    {
+      "character": "seo-jian",
+      "variant": "candidate",
+      "turns": [
+        {
+          "traceId": "1230456123302bb182f0e2f6e8948b60",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "1b5bf3e7f2b791dbfd4dd93596a3eb35670e8a4a7eef0a6af31e6f93c2eaee2c"
+        },
+        {
+          "traceId": "401c505c5e68a28623237f5116b3bb94",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "674afa93c55608446c4420fcfc7e2cd8bd1bcf76fa6ab6665ef6ef55bbcba49c"
+        },
+        {
+          "traceId": "660210c56adb964bc8921977244cb065",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "b8cbd435be1bbc100ae22e058afc2d7b3c526ee04264ffe26cc82b0fb4f4191d"
+        },
+        {
+          "traceId": "97a7f5118e4f94347b39bace2e48a607",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "579e6cb52ac0a0b2ee9bc203703f918acecfdc0c0e83bdb09722f9172823ee18"
+        },
+        {
+          "traceId": "a0bc3aff90742c8c92704e5ec8f1b676",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "ad071f1ace5f96d61f81396bde9e63c638c6ef3c86358157eb48381938794dd4"
+        },
+        {
+          "traceId": "5bcc24becd8f870f11f3776cb058a4f9",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "3aa9fe15f205518d6e79f0012ee4d35b7412961479dfbc1be65f2c352fc30492"
+        },
+        {
+          "traceId": "a646708a92892f6ac9a64c08a9585390",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "3aa181d2ead4403de09be9bc263234e243a599d10eaf9bd083986027b6791c67"
+        },
+        {
+          "traceId": "71ea8ef6f79cec90a9e14953f1797173",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "43ed6d7d0982a4d09a57f4e89cb0077e6deb9622bff37d287d59a7db52f1d75a"
+        },
+        {
+          "traceId": "461c0a058c2e145dfc16cde46eabb886",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "04c9729757cd2944d78fe29129a6db3c4dbf4964e5abdd0a2d4c23daca23544c"
+        },
+        {
+          "traceId": "98499a4b8935cb08c7eec024807a26fe",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "62f3bcb7472ab1c1a793d898c27d9d54b3de4b5289b91c8125eb65c3e62d17b2"
+        }
+      ]
+    },
+    {
+      "character": "yoon-nari",
+      "variant": "baseline",
+      "turns": [
+        {
+          "traceId": "83c8b1aedfba24baf33f3c2df1213def",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "13a9f395995abbfd05c7a6f704d2b93ba8108edee2c1ce2116129646c1ec1c49"
+        },
+        {
+          "traceId": "4b65b3728866a2189bfebf81abeae878",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "2cb5e745bac3eb82c961da19f8ea151729e14752872946bc1cc062a232044e3f"
+        },
+        {
+          "traceId": "62e739371d461f943f280418459c5e36",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "044dada2fc04e78d8f157ba699d32212cc0161d4250762e46d121396b333c33a"
+        },
+        {
+          "traceId": "d24f96140340a0a62e770df9c8d51042",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "8bafa634056f5ebee9fb29f20ce8c7f172cab89182f725c7f148f07fd378acbe"
+        },
+        {
+          "traceId": "0d14d8dbbe9d212d7f8111e4237fcd1c",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "fcc9368bc6c8c379fb6eed92804faa59acc92b6512995c8d7bb55cb8500d653b"
+        },
+        {
+          "traceId": "e22ca72d34cde69ed08bfc3ddb985c59",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "0002185ef925d9223babc085d803d4510ff582b72b930e14a153fa62c3ae6d54"
+        },
+        {
+          "traceId": "fdb92eb4729dcf2bb9a20792f7b3ef84",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "cdbebfa41f58f6c549fcfb2ad98590542d99bc6c9b8866d9eed3a44ff87faf9d"
+        },
+        {
+          "traceId": "bf1bbaca594838889a143ddf03a852bd",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "3e184e76ea9e0243bfcadbb88b9e2cae20c6ce438b911f9e609225b5f04edba5"
+        },
+        {
+          "traceId": "ad70f84cce1b5fe0d01590802d9217d8",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "f5f2043e12d5d17720928bb26366cf986dceb19015c6fab4cb0ebf49e33688f8"
+        },
+        {
+          "traceId": "83d12e08e409e0a818470fa17ab725ce",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "82f02e755d8ce4c391a69dc7e90b3d4fd52e44d9cac52f6d767898954b5e515a"
+        }
+      ]
+    },
+    {
+      "character": "yoon-nari",
+      "variant": "candidate",
+      "turns": [
+        {
+          "traceId": "835811df3e00f9956d5762a487926c0e",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "0d65411ecd24bde02525d40ae1c2a6f65b9302fae9067543f9b2234c064462d4"
+        },
+        {
+          "traceId": "dc20c6e91191aeb579fe14af5b2976a8",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "3cb00776577103e9797bfcac348a30a17ef823b30abeb72eaab993243f284e80"
+        },
+        {
+          "traceId": "75c161f4dcf15623aae98504ec960ce2",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "a13ffec4081ac3e931ed714ef68d7c2d8631f204358b22b87fc17ae161ca799f"
+        },
+        {
+          "traceId": "27dcd372eb3d8552db8386e80ace5fa5",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "c314a1dc4376586014ce5838adc7ed920eb6cf79da6834d30ea3a42e9a23e009"
+        },
+        {
+          "traceId": "7a49bdcdf842713d7058547010e95e5c",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "3d2a3b521f6e782748303d752a3fe5a9515bdffb4ccbdf9380900622c1b402d1"
+        },
+        {
+          "traceId": "01e5e6c09eb03ed54ab416fded045f88",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "5e5edb8b71f456f915f89de9a4426c19c9d0a34b8542a3cb58a60fac64905758"
+        },
+        {
+          "traceId": "afe3aa8ca6fd5b4816a63edae5e0d96b",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "1416ccfb9a3ff5619ed8d191f8f757045f65f0db94e0592aaef96419fe109bcc"
+        },
+        {
+          "traceId": "b30d1e06c8fb7a67002046c8292486f4",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "529b965da8796b0b308261e376b3fabb9011bf91a7c517c00220788ab0a4e692"
+        },
+        {
+          "traceId": "04c056515eee80a8dceb39fe1bdb0e94",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "994687c99d95d319626797523ed93294de1e6526b8981bb248a55dbac9118d3b"
+        },
+        {
+          "traceId": "38edb5c69ad775b4e10c382232bdace0",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "e2e7be8785f22f233f6e20d627cb67f2131768e71e33bf54367c88f61851aa5f"
+        }
+      ]
+    },
+    {
+      "character": "kang-dogyeong",
+      "variant": "baseline",
+      "turns": [
+        {
+          "traceId": "d992f0cd6e6197b3ba19be7777734a74",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "e3968b85998ff2cc23772009fbce495f8a6ec995c580b2c369c51a626964b42d"
+        },
+        {
+          "traceId": "0113bd9ce27fded88d1756531cdc7891",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "02e72a32136813f2525f27cdbc0e7a9f130eb075b747cd58c12ad90c0d33463d"
+        },
+        {
+          "traceId": "7ee482ae6deae62c248947bc317eb5da",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "3c8631f5a4c38166907868443757e89bc3aacdb919e93f95f01325467b85f660"
+        },
+        {
+          "traceId": "43590d9a7d436fa0158c9c2c3403a436",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "3328ab1911e63f941d4123a203779ca9820a8da776ed3460f64b7e8e08272030"
+        },
+        {
+          "traceId": "886f2b1f707243e6c8134d74b4f71e83",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "8301d24b9a27d9f661a7a02ae6dfbd05b136be4c07c1cf24c849c8fbd15038f8"
+        },
+        {
+          "traceId": "e6ca959f1883ca432f60517fd131e9ae",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "27c7a6412ed5ba5e8e356ee98aca951d3b0b88be128cc5111031a97294d7a22e"
+        },
+        {
+          "traceId": "b611645cb67b040913712cbb2c6f1b64",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "a3e06fcde09fa9546bf13602e3422eac8ef4c5093c1cd91af390061251c30635"
+        },
+        {
+          "traceId": "018c203a0f63505b0a43d55a3806eb26",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "aab78fca773680fe6852acd14218340f110942c489f06ecd9e97460b889c50e9"
+        },
+        {
+          "traceId": "45bcff8f947b9b9a30dac9a811e7f043",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "ac30a26d1cd5219fea34fe8cd8e6d7576a21efb673bcebb1dbd1eb11b64bf292"
+        },
+        {
+          "traceId": "2af3fb80c188c8335afcdd5ef6493b50",
+          "editorialVoiceAndProfilePresent": [
+            false,
+            false,
+            false,
+            false
+          ],
+          "promptSha256": "aa6b5a30bbdf6a2f8c2ac8686b59b663527f4660c5d38c29e24316bf8656341a"
+        }
+      ]
+    },
+    {
+      "character": "kang-dogyeong",
+      "variant": "candidate",
+      "turns": [
+        {
+          "traceId": "f37ed042d89beb2e4b64d3070c22c2e4",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "9431ca7874fec8d8ec9c78660fb3c3a248ef817f26effbb08f7399596975499d"
+        },
+        {
+          "traceId": "d6af52744719d03c9ce8c27eef337b49",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "784dc14c2c5a4a4d3b37291955d7ab1c15a5956af6cb96f2c60d4bf0b01afe35"
+        },
+        {
+          "traceId": "1a23e07a5c9a9cb424cb58082df73a89",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "1e5a279c9a38ac2e3da2d1e8c8c5afefb0c1b585ed5f81071cd63a0e2bb453f3"
+        },
+        {
+          "traceId": "f19fd175cdc3fee5f17b94fec6cf71a8",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "ad88c1d0c7141d56894ccc9cec4466e9dff330604ea816027f62ed3af5913e91"
+        },
+        {
+          "traceId": "947bcf6a7feb71cc4aca718c41a984b5",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "fd6642ee4c8f220a363f94de7aab521585f84184a096c31e2cdcfdcf2b2b619d"
+        },
+        {
+          "traceId": "d9bc75a3ef98ff5cb832128f0d70956d",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "76c9d3de93c8a7623ae277ec8fd62c1615b4d021af74dcc0c012ff1dc271c3e9"
+        },
+        {
+          "traceId": "5c7828424263aa87206e1f8f398bc878",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "db7b860fa7714bffd310ca4fded24e17fb146055e980088667638d58aa38cc4b"
+        },
+        {
+          "traceId": "1d41e15d9c993924ad2b3b0b2bd45454",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "385fee006574ab434d39e618fb6be30bcea599374a7b9879366dff274fa2a052"
+        },
+        {
+          "traceId": "d06d7775eb7b5194b836554ad85dd113",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "7186a6c921340ec1e403cf8ce9592d597aa15e196cdbc01d6534c1a82205cb1a"
+        },
+        {
+          "traceId": "72ba7f6acc5755d461526a440118d54d",
+          "editorialVoiceAndProfilePresent": [
+            true,
+            true,
+            true,
+            true
+          ],
+          "promptSha256": "482f27bc3d4056c1c4be8515422dc7d102f4b7f35d01297dda5fdcc1dc398dcd"
+        }
+      ]
+    }
+  ]
+}

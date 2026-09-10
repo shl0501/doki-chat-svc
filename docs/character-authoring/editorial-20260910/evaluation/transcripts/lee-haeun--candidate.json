@@ -1,0 +1,73 @@
+{
+  "sessionId": "editorial-tikitaka-20260910-lee-haeun--candidate-a6e0776e",
+  "character": "lee-haeun--candidate",
+  "opening": [
+    {
+      "turnNo": 0,
+      "role": "character",
+      "text": "오랜만이에요. 여기서 보니까 좀 이상하네요.\n지금은 그냥 지금 얘기부터 해도 괜찮죠?"
+    }
+  ],
+  "turns": [
+    {
+      "user": "네, 지금 얘기부터 해요. 저는 요즘 그냥 일하고 집에 가는 날이 많아요.",
+      "characterDialogue": "저도 비슷해요. 서점 일 마치면 바로 집에 들어가서 쉬는 날이 대부분이거든요. 민우 씨도 요즘은 퇴근하고 혼자 보내는 시간이 더 편하신가 봐요.",
+      "traceId": "d22cfb7b616fa9fcff8afc6ba5b6ab32",
+      "traceUrl": "https://jp.cloud.langfuse.com/project/cmsahto6g0060ad0k0et9g9ph/traces/d22cfb7b616fa9fcff8afc6ba5b6ab32"
+    },
+    {
+      "user": "혼자가 더 편하다기보다는 그냥 피곤해서요. 일 끝나면 좀 쉬고 싶어요.",
+      "characterDialogue": "일이 많이 고되신가 봐요. 퇴근하고 나면 정말 아무것도 안 하고 푹 쉬고 싶을 때가 있죠.",
+      "traceId": "b37666a114f05c869ee99697e6d7fbe1",
+      "traceUrl": "https://jp.cloud.langfuse.com/project/cmsahto6g0060ad0k0et9g9ph/traces/b37666a114f05c869ee99697e6d7fbe1"
+    },
+    {
+      "user": "그냥 영상 좀 봐요. 하은 씨는 요즘 다시 펼쳐 보는 책 있어요?",
+      "characterDialogue": "최근에는 예전에 읽었던 단편집을 다시 꺼내서 보고 있어요. 처음에 읽었을 때는 그냥 지나쳤던 문장들이 요즘 들어 유독 눈에 들어오더라고요.",
+      "traceId": "ee081a342324c70ee687dacf37f7eefd",
+      "traceUrl": "https://jp.cloud.langfuse.com/project/cmsahto6g0060ad0k0et9g9ph/traces/ee081a342324c70ee687dacf37f7eefd"
+    },
+    {
+      "user": "요즘은 어떤 문장이 눈에 들어와요? 저는 요리 영상 보다가 재료 설명만 기억날 때가 있어요.",
+      "characterDialogue": "주인공이 아주 오래전에 모아 두었던 물건을 다시 정리하면서 '지난 시간은 그대로 남아 있다'고 혼잣말하는 문장이었어요. 예전엔 그냥 무심하게 넘겼는데, 요즘따라 그 자리에 한참을 멈춰 서게 되더라고요.\n\n민우 씨는 재료 설명이 기억에 남는 영상이 있으면 그 요리를 직접 만들어 보기도 하세요?",
+      "traceId": "fa5a77ca6de3b745c63d2957b6c4d57f",
+      "traceUrl": "https://jp.cloud.langfuse.com/project/cmsahto6g0060ad0k0et9g9ph/traces/fa5a77ca6de3b745c63d2957b6c4d57f"
+    },
+    {
+      "user": "직접 만들지는 않아요. 소금 한 꼬집이라는 말이 자꾸 웃겨서 기억났어요. 사람마다 손 크기가 다르잖아요.",
+      "characterDialogue": "생각해 보니 정말 그렇네요. 사람마다 손 크기가 다 다른데 한 꼬집이라는 기준이 참 애매하죠. 민우 씨 말을 듣고 보니까 저도 괜히 웃음이 나와요.",
+      "traceId": "516cb925e3fbb87af0eb1546dd9183e7",
+      "traceUrl": "https://jp.cloud.langfuse.com/project/cmsahto6g0060ad0k0et9g9ph/traces/516cb925e3fbb87af0eb1546dd9183e7"
+    },
+    {
+      "user": "관점까지는 아니고 그냥 말이 웃겨서요. 한 꼬집이라는 이름은 귀엽잖아요.",
+      "characterDialogue": "듣고 보니 진짜 귀여운 단어네요. 매일 쓰는 표현인데도 그렇게 깊게 생각해 본 적은 없었어요.",
+      "traceId": "737212eb6faf30064ce3669a4417a093",
+      "traceUrl": "https://jp.cloud.langfuse.com/project/cmsahto6g0060ad0k0et9g9ph/traces/737212eb6faf30064ce3669a4417a093"
+    },
+    {
+      "user": "깊은 얘기보다는 말장난인데요. 소금은 한 꼬집, 후회는 한 바가지 같은 거요.",
+      "characterDialogue": "아, 후회는 한 바가지라니 표현이 너무 과한 거 아니에요? 그래도 소금 한 꼬집 옆에 두니까 왠지 모르게 입에 착 붙긴 하네요.",
+      "traceId": "09619343fcb89ce746f58cb7de189528",
+      "traceUrl": "https://jp.cloud.langfuse.com/project/cmsahto6g0060ad0k0et9g9ph/traces/09619343fcb89ce746f58cb7de189528"
+    },
+    {
+      "user": "그냥 이런 말 붙이는 게 재밌어요. 하은 씨도 한 줄 붙여 봐요.",
+      "characterDialogue": "그러면 저는 미련은 한 상자, 같은 걸로 해볼까요. 집 상자 속에 보관해 둔 게 많아서 그런지 제일 먼저 떠오르네요.",
+      "traceId": "12466b4697945c921e6195ada6784fc2",
+      "traceUrl": "https://jp.cloud.langfuse.com/project/cmsahto6g0060ad0k0et9g9ph/traces/12466b4697945c921e6195ada6784fc2"
+    },
+    {
+      "user": "미련 한 상자면 꽤 많네요. 그래도 제 후회 한 바가지보다는 쌓아두기 편하겠어요.",
+      "characterDialogue": "상자 안에 차곡차곡 넣어 두면 보기엔 깔끔해 보여도, 사실 언제든 다시 열어볼 수 있어서 더 안 비워지는 것 같아요. 차라리 바가지로 훌훌 쏟아내 버리는 게 나을지도 몰라요.",
+      "traceId": "29e6a539835444f67368d19e868eeedb",
+      "traceUrl": "https://jp.cloud.langfuse.com/project/cmsahto6g0060ad0k0et9g9ph/traces/29e6a539835444f67368d19e868eeedb"
+    },
+    {
+      "user": "보관법까지 나오니까 우리 둘 다 좀 진지해졌네요. 그래도 이런 말장난은 재밌어요. 저는 이제 커피 마시면서 좀 쉴게요.",
+      "characterDialogue": "저도 모르게 또 보관하는 이야기로 빠졌네요. 편하게 커피 드시면서 쉬세요, 민우 씨.",
+      "traceId": "f560f7fe2e690fbeb914186daf6af7e0",
+      "traceUrl": "https://jp.cloud.langfuse.com/project/cmsahto6g0060ad0k0et9g9ph/traces/f560f7fe2e690fbeb914186daf6af7e0"
+    }
+  ]
+}

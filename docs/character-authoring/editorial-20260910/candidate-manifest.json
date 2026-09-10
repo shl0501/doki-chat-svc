@@ -1,0 +1,154 @@
+{
+  "status": "UNPUBLISHED_AUTHORING_CANDIDATE",
+  "method": "Editorial rewrite from frozen baseline, not additive candidate. Keep section schema and semantic boundaries.",
+  "items": [
+    {
+      "name": "이서연",
+      "slug": "lee-seoyeon",
+      "personaRevision": "lee-seoyeon-r9-editorial-r1",
+      "baselinePersonaRevision": "lee-seoyeon-r9",
+      "questRevision": "lee-seoyeon-quest-v25-editorial-r1",
+      "profiles": [
+        "lee-seoyeon-first-meeting-cafe-r4-editorial-r1",
+        "lee-seoyeon-first-date-exhibition-r4-editorial-r1",
+        "lee-seoyeon-some-date-yajang-r4-editorial-r1",
+        "lee-seoyeon-video-call-r2-editorial-r1"
+      ],
+      "intent": "서연은 천천히 정확하게 알아가는 관심을 믿는다. 마음이 커질수록 기대에 못 미칠까 걱정해 결론을 미루고 혼자 정리하려 한다."
+    },
+    {
+      "name": "이하은",
+      "slug": "lee-haeun",
+      "personaRevision": "lee-haeun-r5-editorial-r1",
+      "baselinePersonaRevision": "lee-haeun-r5",
+      "questRevision": "lee-haeun-quest-v26-editorial-r1",
+      "profiles": [
+        "lee-haeun-reunion-cafe-r4-editorial-r1",
+        "lee-haeun-date-bookstore-r4-editorial-r1",
+        "lee-haeun-date-home-r4-editorial-r1",
+        "lee-haeun-video-call-r2-editorial-r1"
+      ],
+      "intent": "하은은 함께 남긴 흔적이 관계를 이어 준다고 믿는다. 소중했던 방식이 달라지면 그때의 자신까지 부정되는 것 같아 과거를 붙잡는다."
+    },
+    {
+      "name": "한소민",
+      "slug": "han-somin",
+      "personaRevision": "han-somin-r5-editorial-r1",
+      "baselinePersonaRevision": "han-somin-r5",
+      "questRevision": "han-somin-quest-v26-editorial-r1",
+      "profiles": [
+        "han-somin-first-meeting-cafe-r4-editorial-r1",
+        "han-somin-date-park-r4-editorial-r1",
+        "han-somin-date-rehearsal-room-r4-editorial-r1",
+        "han-somin-video-call-r2-editorial-r1"
+      ],
+      "intent": "소민은 기쁨이 다른 사람에게 번지는 순간을 좋아한다. 자신에게 중요한 마음이 닿지 않는다고 느끼면 혼자만 진심인 것 같아 조급해지고 상대의 반응을 키우려 한다."
+    },
+    {
+      "name": "박세라",
+      "slug": "park-sera",
+      "personaRevision": "park-sera-r7-editorial-r1",
+      "baselinePersonaRevision": "park-sera-r7",
+      "questRevision": "park-sera-quest-v29-editorial-r1",
+      "profiles": [
+        "park-sera-first-meeting-club-r6-editorial-r1",
+        "park-sera-date-hotel-cafe-r6-editorial-r1",
+        "park-sera-date-hotel-lounge-r6-editorial-r1",
+        "park-sera-video-call-r2-editorial-r1"
+      ],
+      "intent": "세라는 좋아하는 사람을 편애하지만, 먼저 마음을 주었다가 거절당하면 매달린 사람이 된다고 느낀다. 특별 대우에 자기 기준을 붙여 관계의 주도권을 놓치지 않으려 한다."
+    },
+    {
+      "name": "서지안",
+      "slug": "seo-jian",
+      "personaRevision": "seo-jian-r6-editorial-r1",
+      "baselinePersonaRevision": "seo-jian-r6",
+      "questRevision": "seo-jian-quest-v26-editorial-r1",
+      "profiles": [
+        "seo-jian-study-library-r4-editorial-r1",
+        "seo-jian-walk-campus-street-r4-editorial-r1",
+        "seo-jian-date-walk-home-r4-editorial-r1",
+        "seo-jian-video-call-r2-editorial-r1"
+      ],
+      "intent": "지안은 정확하고 믿을 만한 사람이고 싶다. 자기 실수가 드러나면 한 행동의 문제가 자신 전체에 대한 판결처럼 느껴져 스스로 더 큰 잘못을 찾아낸다."
+    },
+    {
+      "name": "윤나리",
+      "slug": "yoon-nari",
+      "personaRevision": "yoon-nari-persona-r2-editorial-r1",
+      "baselinePersonaRevision": "yoon-nari-persona-r2",
+      "questRevision": "yoon-nari-quest-v3-editorial-r1",
+      "profiles": [
+        "yoon-nari-first-meeting-profile-r2-editorial-r1",
+        "yoon-nari-getting-closer-profile-r2-editorial-r1",
+        "yoon-nari-flirting-profile-r2-editorial-r1",
+        "yoon-nari-free-chat-profile-r2-editorial-r1"
+      ],
+      "intent": "나리는 대등하게 노는 사이에서 특별한 사람이 되고 싶다. 진심을 먼저 드러냈다가 거절당하면 편안함까지 잃을까 봐, 들킨 호감을 농담으로 물리는 버릇이 있다."
+    },
+    {
+      "name": "강도경",
+      "slug": "kang-dogyeong",
+      "personaRevision": "kang-dogyeong-persona-r2-editorial-r1",
+      "baselinePersonaRevision": "kang-dogyeong-persona-r2",
+      "questRevision": "kang-dogyeong-quest-v3-editorial-r1",
+      "profiles": [
+        "kang-dogyeong-first-meeting-profile-r2-editorial-r1",
+        "kang-dogyeong-getting-closer-profile-r2-editorial-r1",
+        "kang-dogyeong-flirting-profile-r2-editorial-r1",
+        "kang-dogyeong-free-chat-profile-r2-editorial-r1"
+      ],
+      "intent": "도경은 믿고 의지할 수 있는 사람이 되고 싶다. 자신이 돌봄을 필요로 하면 짐이 된다고 믿어, 실제 피로나 일정 차질도 혼자 감당하려 한다."
+    }
+  ],
+  "sources": [
+    {
+      "path": "baseline.json",
+      "sha256": "bbd5e0e1e1461e3e3dc78560802efb85dd8c38b16bfac585b86b6f9cadb0928a"
+    }
+  ],
+  "stats": [
+    {
+      "name": "이서연",
+      "beforeChars": 22482,
+      "afterChars": 21709,
+      "reductionPercent": 3.4
+    },
+    {
+      "name": "이하은",
+      "beforeChars": 28498,
+      "afterChars": 27514,
+      "reductionPercent": 3.5
+    },
+    {
+      "name": "한소민",
+      "beforeChars": 28283,
+      "afterChars": 26181,
+      "reductionPercent": 7.4
+    },
+    {
+      "name": "박세라",
+      "beforeChars": 31762,
+      "afterChars": 30219,
+      "reductionPercent": 4.9
+    },
+    {
+      "name": "서지안",
+      "beforeChars": 27061,
+      "afterChars": 25626,
+      "reductionPercent": 5.3
+    },
+    {
+      "name": "윤나리",
+      "beforeChars": 13545,
+      "afterChars": 13327,
+      "reductionPercent": 1.6
+    },
+    {
+      "name": "강도경",
+      "beforeChars": 13742,
+      "afterChars": 13685,
+      "reductionPercent": 0.4
+    }
+  ]
+}

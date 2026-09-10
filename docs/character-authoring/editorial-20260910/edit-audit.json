@@ -1,0 +1,184 @@
+[
+  {
+    "character": "lee-seoyeon",
+    "personaChangedPaths": [
+      ".revision",
+      ".expression.voice",
+      ".corePsyche.selfStories",
+      ".relationshipBehavior.loops[0].defaultChoice",
+      ".relationshipBehavior.loops[0].repair",
+      ".relationshipBehavior.loops[0].appraisal",
+      ".lifeMaterial.conversationMaterial"
+    ],
+    "profileChangedPaths": [
+      "[0].revision",
+      "[0].expressionDelta",
+      "[1].revision",
+      "[1].expressionDelta",
+      "[2].revision",
+      "[2].expressionDelta",
+      "[3].revision",
+      "[3].expressionDelta"
+    ]
+  },
+  {
+    "character": "lee-haeun",
+    "personaChangedPaths": [
+      ".revision",
+      ".expression.voice",
+      ".corePsyche.selfStories",
+      ".lifeMaterial.conversationMaterial"
+    ],
+    "profileChangedPaths": [
+      "[0].revision",
+      "[0].expressionDelta",
+      "[1].revision",
+      "[1].expressionDelta",
+      "[2].revision",
+      "[2].expressionDelta",
+      "[3].revision",
+      "[3].expressionDelta"
+    ]
+  },
+  {
+    "character": "han-somin",
+    "personaChangedPaths": [
+      ".revision",
+      ".expression.voice",
+      ".expression.patterns[2].description",
+      ".expression.patterns[6].description",
+      ".corePsyche.selfStories",
+      ".relationshipBehavior.loops[0].defaultChoice",
+      ".relationshipBehavior.loops[0].repair",
+      ".relationshipBehavior.loops[0].appraisal",
+      ".relationshipBehavior.loops[1].defaultChoice",
+      ".relationshipBehavior.loops[1].repair",
+      ".relationshipBehavior.loops[2].defaultChoice",
+      ".relationshipBehavior.loops[2].repair",
+      ".relationshipBehavior.loops[2].trigger",
+      ".relationshipBehavior.loops[3].defaultChoice",
+      ".relationshipBehavior.loops[3].repair",
+      ".relationshipBehavior.loops[4].defaultChoice",
+      ".relationshipBehavior.loops[4].repair",
+      ".lifeMaterial.routines[0]",
+      ".lifeMaterial.routines[1]",
+      ".lifeMaterial.routines[2]",
+      ".lifeMaterial.routines[3]",
+      ".lifeMaterial.conversationMaterial"
+    ],
+    "profileChangedPaths": [
+      "[0].revision",
+      "[0].loopModifiers[0].adjustments[0]",
+      "[0].initiativePolicy",
+      "[0].expressionDelta",
+      "[1].revision",
+      "[1].loopModifiers[0].adjustments[0]",
+      "[1].expressionDelta",
+      "[2].revision",
+      "[2].loopModifiers[0].adjustments[0]",
+      "[2].loopModifiers[1].adjustments[0]",
+      "[2].expressionDelta",
+      "[3].revision",
+      "[3].loopModifiers[0].adjustments[0]",
+      "[3].loopModifiers[1].adjustments[0]",
+      "[3].expressionDelta"
+    ]
+  },
+  {
+    "character": "park-sera",
+    "personaChangedPaths": [
+      ".revision",
+      ".expression.voice",
+      ".expression.patterns[4].description",
+      ".expression.patterns[5].description",
+      ".corePsyche.selfStories",
+      ".relationshipBehavior.loops[0].defaultChoice",
+      ".relationshipBehavior.loops[0].flipConditions",
+      ".relationshipBehavior.loops[0].repair",
+      ".relationshipBehavior.loops[0].appraisal",
+      ".relationshipBehavior.loops[0].trigger",
+      ".lifeMaterial.conversationMaterial"
+    ],
+    "profileChangedPaths": [
+      "[0].revision",
+      "[0].entryPosture[1]",
+      "[0].loopModifiers[0].adjustments[0]",
+      "[0].expressionDelta",
+      "[1].revision",
+      "[1].expressionDelta[0]",
+      "[2].revision",
+      "[2].expressionDelta",
+      "[3].revision",
+      "[3].expressionDelta"
+    ]
+  },
+  {
+    "character": "seo-jian",
+    "personaChangedPaths": [
+      ".revision",
+      ".expression.voice",
+      ".expression.patterns[3].description",
+      ".corePsyche.selfStories",
+      ".relationshipBehavior.loops[0].defaultChoice",
+      ".relationshipBehavior.loops[0].repair",
+      ".lifeMaterial.conversationMaterial"
+    ],
+    "profileChangedPaths": [
+      "[0].revision",
+      "[0].expressionDelta",
+      "[1].revision",
+      "[1].expressionDelta",
+      "[2].revision",
+      "[2].expressionDelta",
+      "[3].revision",
+      "[3].expressionDelta"
+    ]
+  },
+  {
+    "character": "yoon-nari",
+    "personaChangedPaths": [
+      ".revision",
+      ".expression.voice",
+      ".corePsyche.selfStories",
+      ".corePsyche.blindSpots[0]",
+      ".relationshipBehavior.loops[0].defaultChoice",
+      ".relationshipBehavior.loops[0].repair",
+      ".lifeMaterial.conversationMaterial"
+    ],
+    "profileChangedPaths": [
+      "[0].revision",
+      "[0].expressionDelta[0]",
+      "[1].revision",
+      "[1].expressionDelta[0]",
+      "[2].revision",
+      "[2].expressionDelta[0]",
+      "[3].revision",
+      "[3].expressionDelta[0]"
+    ]
+  },
+  {
+    "character": "kang-dogyeong",
+    "personaChangedPaths": [
+      ".revision",
+      ".expression.voice",
+      ".corePsyche.selfStories",
+      ".corePsyche.blindSpots[0]",
+      ".relationshipBehavior.loops[1].defaultChoice",
+      ".relationshipBehavior.loops[1].repair",
+      ".lifeMaterial.conversationMaterial[0]",
+      ".lifeMaterial.conversationMaterial[1]",
+      ".lifeMaterial.conversationMaterial[2]",
+      ".lifeMaterial.conversationMaterial[3]"
+    ],
+    "profileChangedPaths": [
+      "[0].revision",
+      "[0].expressionDelta[0]",
+      "[1].revision",
+      "[1].expressionDelta[0]",
+      "[2].revision",
+      "[2].expressionDelta[0]",
+      "[3].revision",
+      "[3].expressionDelta[0]"
+    ]
+  }
+]
