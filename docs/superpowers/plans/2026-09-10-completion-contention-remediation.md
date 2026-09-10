@@ -139,4 +139,5 @@ assert partial['audit_verdict'] == 'INCOMPLETE'
 ## 실행 근거
 
 - T1은 API `122261b`에 통합했다(원본 구현 `2420347`). 구현자와 독립 리뷰어의 focused60개 시험이 통과했고, root도 동일60개를3.64초에 확인했다. 기존 SQLite FK-drop 경고35개는 유지됐다. LLMWiki 검증과 skill 동기화 검사는 통과했으며 기존 문서 최신성 경고3개가 남았다. 프로세스별 고정 counter·최근64개 기록·포화 표시를 추가했고, 자원 배분·실행 순서·lease·release는 변경하지 않았다.
-- T2는 Chat `12ec6aeb`와 `dce9baa7`에 통합했다(원본 `2625c20d`, `fa64614d`). 최종 root 관련97개 시험이30.56초에 통과했고, 독립 리뷰의 ledger/measure15개 시험도 통과했다. 기록 손상·취소를 성공으로 처리하던 두 판정 문제와 다른 fixture에 새 gate가 잘못 적용될 가능성을 보완했다. T3–T7 제품 변경과 용량 검증은 아직 실행하지 않았다.
+- T2는 Chat `12ec6aeb`와 `dce9baa7`에 통합했다(원본 `2625c20d`, `fa64614d`). 최종 root 관련97개 시험이30.56초에 통과했고, 독립 리뷰의 ledger/measure15개 시험도 통과했다. 기록 손상·취소를 성공으로 처리하던 두 판정 문제와 다른 fixture에 새 gate가 잘못 적용될 가능성을 보완했다.
+- T3–T5 제품 변경은 Chat `276f4723` / API `79e544f` 격리 분기에 있다. 같은 총량 역할 바닥값은 기본 OFF다. ACK 워커 분리와 APPLY_FAILED 원격 반환은 기본 경로다. T6 분리 부하와 1,000명 혼합 재시험은 실행하지 않았고 기존 FAIL을 유지한다. 상세는 `../reports/2026-09-10-completion-contention-t3-t7.md`.
