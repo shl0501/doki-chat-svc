@@ -28,7 +28,7 @@ The single DDL snapshot includes checks, foreign-key actions, partial-index
 predicates, functions and triggers. Data/backfill/replay tests remain separate;
 a DDL comparison does not prove their behavior.
 
-CI dumps with `pg_dump` from its pinned PostgreSQL 17.6 service container via
+CI dumps with `pg_dump` from its pinned PostgreSQL 16.15 service container via
 `RQC_PG_TEST_CONTAINER`. Locally use that same server/client image, or install
 a matching `pg_dump`. Dump ownership and ACL statements are excluded because
 test roles vary; actual role-enforcement tests remain in the PG lane. A fixed

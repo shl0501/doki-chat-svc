@@ -456,7 +456,7 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
   `src/relationship_quest_chat/adapters/storage/postgres/repository.py`,
   `migrations/versions/0001_initial_schema.py`, `compose.yaml`
   - runtime 스키마의 SQLAlchemy Core 정본(단일 DDL 소스)과 PostgreSQL adapter, Alembic baseline,
-    테스트용 `postgres:17-alpine`(호스트 포트 54329)
+    테스트용 `postgres:16-alpine`(호스트 포트 54329)
 - `src/relationship_quest_chat/assessment_worker/loop.py`,
   `src/relationship_quest_chat/assessment_worker/__main__.py`
   - assessment outbox 폴링 워커(claim/lease/backoff/FAILED)와

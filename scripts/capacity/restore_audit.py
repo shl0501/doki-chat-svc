@@ -203,7 +203,7 @@ def run(source: Path, observations: Path, output: Path):
         scope="independent restored local PostgreSQL; services and consumers never started",
         tool_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
         source_archive_sha256=archive_digest,
-        postgres_image="postgres:17.6-alpine",
+        postgres_image="postgres:16.15-alpine",
         source_manifest_sha256=hashlib.sha256((source / "manifest.json").read_bytes()).hexdigest(),
         started_at=time.time(),
         passed=False,
@@ -239,7 +239,7 @@ def run(source: Path, observations: Path, output: Path):
                 "POSTGRES_PASSWORD_FILE=/run/secrets/password",
                 "--mount",
                 f"type=bind,source={password_path},target=/run/secrets/password,readonly",
-                "postgres:17.6-alpine",
+                "postgres:16.15-alpine",
             ]
         )
         deadline = time.monotonic() + 30
