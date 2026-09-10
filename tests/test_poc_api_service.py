@@ -13,21 +13,14 @@ from uuid import UUID
 
 import pytest
 
-from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
-from relationship_quest_chat.domain.chapter.contract import (
-    first_date_contract,
-    some_date_contract,
-)
 from tests.chapter_unlock import seed_chapter_unlock
 from tests.content_contracts import (
     ACTIVE_CH1_UID,
     ACTIVE_CH3_UID,
     ACTIVE_CHARACTER_UID,
-    ARCHIVED_HAN_QUEST_REVISION,
     OTHER_ACTIVE_CH1_UID,
     OTHER_ACTIVE_CHARACTER_UID,
     chapter_content,
-    chapter_contract,
     quest_spec,
 )
 from tests.support.uid_run_store import UidRunStore as RunStore
@@ -62,24 +55,6 @@ def test_settlement_payload_exposes_prerequisite_metric() -> None:
     assert settlement is not None
     assert isinstance(settlement["metrics"]["prerequisiteSatisfied"], bool)
     assert settlement["outcome"] in {"PASS", "FAIL"}
-
-
-def test_chapter_uids_match_the_live_contracts() -> None:
-    """DTO title/goalSummary come from the pinned chapter definition, so a
-    contract rename that misses a published definition must fail here instead
-    of silently describing a chapter that no longer exists.
-
-    `first_date_contract`/`some_date_contract`는 레거시 in-code 빌더라 아카이브된
-    한서윤 챕터만 안다 — 그 exact revision으로 대조한다(archived donor behavior).
-    """
-    for contract in (
-        first_date_contract(assets=load_chapter_assets("FIRST_DATE_MUSICAL")),
-        some_date_contract(assets=load_chapter_assets("SOME_DATE_YAJANG")),
-    ):
-        assert (
-            chapter_contract(ARCHIVED_HAN_QUEST_REVISION, contract.chapter_key).chapter_key
-            == contract.chapter_key
-        )
 
 
 def test_dto_chapter_title_and_goal_summary_come_from_the_catalog() -> None:

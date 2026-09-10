@@ -7,15 +7,9 @@ from pathlib import Path
 
 import pytest
 
-from relationship_quest_chat.adapters.content.chapter_files import load_chapter_assets
 from relationship_quest_chat.adapters.content.local_registries import (
     LocalPersonaRegistry,
     LocalRelationshipProfileRegistry,
-)
-from relationship_quest_chat.domain.chapter.contract import (
-    first_date_contract,
-    first_meeting_contract,
-    some_date_contract,
 )
 from relationship_quest_chat.domain.prompting.models import SpeechLevel
 from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
@@ -24,6 +18,7 @@ from relationship_quest_chat.domain.prompting.relationship_profiles import (
     ChapterRelationshipProfileSpec,
 )
 from relationship_quest_chat.domain.relationship.models import Stage
+from tests.content_contracts import ARCHIVED_HAN_QUEST_REVISION, chapter_contract
 
 PROJECT_ROOT = Path(__file__).parents[1]
 PROFILE_DIRECTORY = PROJECT_ROOT / "data" / "relationship_profiles"
@@ -32,19 +27,19 @@ PERSONA_DIRECTORY = PROJECT_ROOT / "data" / "personas"
 PROFILE_CASES = (
     (
         "han-seoyun-first-meeting-r1",
-        first_meeting_contract,
+        "FIRST_MEETING_CAFE",
         Stage.STRANGER,
         "74a5923922f872893b380507a7d0d37c00341a9c47de6b4ab6c8e30ed13eeb52",
     ),
     (
         "han-seoyun-first-date-r1",
-        first_date_contract,
+        "FIRST_DATE_MUSICAL",
         Stage.ACQUAINTANCE,
         "8a71d292067d50c8555d42d0e90dac7790a71bfa12d1f3584c9a4f2eb52a6687",
     ),
     (
         "han-seoyun-some-date-r1",
-        some_date_contract,
+        "SOME_DATE_YAJANG",
         Stage.FLIRTING,
         "a812893e76dfb3d399d95032c0331b2b3f3993aa6bb7b20557b9600726cf4f04",
     ),
@@ -116,21 +111,16 @@ def _resolve_payload(
 
 
 @pytest.mark.parametrize(
-    ("revision", "contract_factory", "stage", "digest"), PROFILE_CASES
+    ("revision", "chapter_key", "stage", "digest"), PROFILE_CASES
 )
 def test_loads_profile_with_revision_digest_and_cross_asset_pins(
     revision: str,
-    contract_factory,
+    chapter_key: str,
     stage: Stage,
     digest: str,
 ) -> None:
     profile = LocalRelationshipProfileRegistry(PROFILE_DIRECTORY).resolve(revision)
-    chapter_id = {
-        first_meeting_contract: "FIRST_MEETING_CAFE",
-        first_date_contract: "FIRST_DATE_MUSICAL",
-        some_date_contract: "SOME_DATE_YAJANG",
-    }[contract_factory]
-    contract = contract_factory(assets=load_chapter_assets(chapter_id))
+    contract = chapter_contract(ARCHIVED_HAN_QUEST_REVISION, chapter_key)
 
     profile.validate_for(persona=_persona(), contract=contract)
 
@@ -213,7 +203,7 @@ def test_rejects_unknown_persona_loop_ref(tmp_path: Path) -> None:
     profile = _resolve_payload(tmp_path, payload)
 
     with pytest.raises(ValueError, match="unknown persona loops"):
-        profile.validate_for(persona=_persona(), contract=first_meeting_contract())
+        profile.validate_for(persona=_persona(), contract=chapter_contract())
 
 
 def test_rejects_modifier_for_disabled_loop(tmp_path: Path) -> None:
@@ -274,15 +264,15 @@ def test_rejects_profile_fields_that_copy_persona_history_or_beat(
 
 
 @pytest.mark.parametrize(
-    ("profile_change", "contract_factory", "message"),
+    ("profile_change", "message"),
     (
-        ({"persona_id": "different-persona"}, first_meeting_contract, "personaId"),
-        ({"chapter_key": "FIRST_DATE_MUSICAL"}, first_meeting_contract, "chapterId"),
-        ({"applies_to_stage": Stage.FLIRTING}, first_meeting_contract, "stage"),
+        ({"persona_id": "different-persona"}, "personaId"),
+        ({"chapter_key": "FIRST_DATE_MUSICAL"}, "chapterId"),
+        ({"applies_to_stage": Stage.FLIRTING}, "stage"),
     ),
 )
 def test_rejects_persona_chapter_and_stage_mismatches(
-    profile_change: dict[str, object], contract_factory, message: str
+    profile_change: dict[str, object], message: str
 ) -> None:
     profile = LocalRelationshipProfileRegistry(PROFILE_DIRECTORY).resolve(
         "han-seoyun-first-meeting-r1"
@@ -291,7 +281,7 @@ def test_rejects_persona_chapter_and_stage_mismatches(
     with pytest.raises(ValueError, match=message):
         replace(profile, **profile_change).validate_for(
             persona=_persona(),
-            contract=contract_factory(assets=load_chapter_assets("FIRST_MEETING_CAFE")),
+            contract=chapter_contract(),
         )
 
 

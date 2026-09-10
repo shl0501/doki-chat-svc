@@ -9,11 +9,6 @@ from relationship_quest_chat.adapters.content.local_registries import (
     LocalPersonaRegistry,
     LocalRelationshipProfileRegistry,
 )
-from relationship_quest_chat.domain.chapter.contract import (
-    first_date_contract,
-    first_meeting_contract,
-    some_date_contract,
-)
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, MeetingContext
 from relationship_quest_chat.domain.chapter.transcript import NO_CARRYOVER_EVALUATION_POLICY
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
@@ -28,7 +23,12 @@ from relationship_quest_chat.domain.prompting.split import (
     FinalDialoguePromptInput,
     SplitPromptCompiler,
 )
-from tests.content_contracts import archived_chapter_content, split_compiler
+from tests.content_contracts import (
+    ARCHIVED_HAN_QUEST_REVISION,
+    archived_chapter_content,
+    chapter_contract,
+    split_compiler,
+)
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
@@ -77,7 +77,7 @@ def _wire(messages) -> str:
 def _compile_ch2_dialogue(
     compiler: SplitPromptCompiler, *, user_display_name: str | None = None
 ):
-    contract = first_date_contract(assets=load_chapter_assets("FIRST_DATE_MUSICAL"))
+    contract = chapter_contract(ARCHIVED_HAN_QUEST_REVISION, "FIRST_DATE_MUSICAL")
     return compiler.compile_dialogue(
         persona=_r5(),
         relationship_profile=_profile("han-seoyun-first-date-r1"),
@@ -99,7 +99,7 @@ def _compile_ch2_dialogue(
 def _compile_ch2_final(
     compiler: SplitPromptCompiler, *, user_display_name: str | None = None
 ):
-    contract = first_date_contract(assets=load_chapter_assets("FIRST_DATE_MUSICAL"))
+    contract = chapter_contract(ARCHIVED_HAN_QUEST_REVISION, "FIRST_DATE_MUSICAL")
     return compiler.compile_final_dialogue(
         persona=_r5(),
         relationship_profile=_profile("han-seoyun-first-date-r1"),
@@ -122,7 +122,7 @@ def _compile_ch2_final(
 
 
 def _compile_ch2_assessment(compiler: SplitPromptCompiler):
-    contract = first_date_contract(assets=load_chapter_assets("FIRST_DATE_MUSICAL"))
+    contract = chapter_contract(ARCHIVED_HAN_QUEST_REVISION, "FIRST_DATE_MUSICAL")
     return compiler.compile_assessment(
         persona=_r5(),
         relationship_profile=_profile("han-seoyun-first-date-r1"),
@@ -296,38 +296,33 @@ def test_compile_dialogue_writer_register_v2_wires_version_and_body_together() -
 
 @pytest.mark.parametrize(
     (
-        "contract_factory",
+        "chapter_key",
         "profile_revision",
         "meeting_context",
     ),
     (
         (
-            first_meeting_contract,
+            "FIRST_MEETING_CAFE",
             "han-seoyun-first-meeting-r1",
             MeetingContext.ARRANGED_INTRODUCTION,
         ),
         (
-            first_date_contract,
+            "FIRST_DATE_MUSICAL",
             "han-seoyun-first-date-r1",
             None,
         ),
         (
-            some_date_contract,
+            "SOME_DATE_YAJANG",
             "han-seoyun-some-date-r1",
             None,
         ),
     ),
 )
 def test_each_chapter_mints_its_own_v2_writer_versions(
-    contract_factory, profile_revision, meeting_context
+    chapter_key, profile_revision, meeting_context
 ) -> None:
-    chapter_id = {
-        first_meeting_contract: "FIRST_MEETING_CAFE",
-        first_date_contract: "FIRST_DATE_MUSICAL",
-        some_date_contract: "SOME_DATE_YAJANG",
-    }[contract_factory]
-    assets = load_chapter_assets(chapter_id)
-    contract = contract_factory(assets=assets)
+    assets = load_chapter_assets(chapter_key)
+    contract = chapter_contract(ARCHIVED_HAN_QUEST_REVISION, chapter_key)
     compiler = split_compiler("han-seoyun-quest-v10", contract.chapter_key, writer_register="v2")
     common = {
         "persona": _r5(),
@@ -363,7 +358,7 @@ def test_each_chapter_mints_its_own_v2_writer_versions(
         **common,
     )
 
-    expected_dialogue, expected_final = _served_writer_versions(chapter_id)
+    expected_dialogue, expected_final = _served_writer_versions(chapter_key)
     assert dialogue.prompt_version == expected_dialogue
     assert final.prompt_version == expected_final
     for term in _SPOKEN_REGISTER_TERMS:

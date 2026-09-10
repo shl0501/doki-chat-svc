@@ -486,8 +486,8 @@ def test_three_chapter_offline_chain_with_real_split_pipeline() -> None:
     assert ch3_dto["settlement"]["metrics"]["positiveMeaningfulTurns"] >= 5
     assert len(ch3_dto["settlement"]["metrics"]["distinctPositiveReasons"]) >= 3
     assert ch3_dto["settlement"]["metrics"]["prerequisiteSatisfied"] is True
-    # Ch3 is the last authored chapter (`contract.py`'s `some_date_contract()`
-    # pins `next_chapter_id=None` — "PASS advances the stage but names no
+    # Ch3 is the last authored chapter (its definition resolves to
+    # `next_chapter_id=None` — "PASS advances the stage but names no
     # successor"), so `unlockedChapterUid` stays None even on PASS: there is
     # no chapter 4 to unlock.
     assert ch3_dto["unlockedChapterUid"] is None

@@ -71,17 +71,10 @@ def test_loads_the_repository_data_tree_and_validates_it() -> None:
         assert all(pointer[1] != character_id for pointer in tree.pointers if pointer[0] == "quest")
 
 
-def test_loader_publishes_the_reset_quest_tree_without_module_registry() -> None:
-    """Publish must not need chapter_module (Task 10 deletes it).
-
-    The binary-outcome reset removed quest-v1 payloads. Immutable quest-v2/v3
+def test_loader_publishes_the_reset_quest_tree() -> None:
+    """The binary-outcome reset removed quest-v1 payloads. Immutable quest-v2/v3
     revisions may accumulate as content pointers advance.
     """
-
-    import relationship_quest_chat.content_cli.loader as loader_mod
-
-    assert not hasattr(loader_mod, "chapter_module")
-    assert not hasattr(loader_mod, "chapter_module_ids")
 
     tree = load_data_tree(REAL_DATA)
     validate_tree(tree)
@@ -287,7 +280,7 @@ def test_rejects_two_quests_for_the_same_character(tmp_path: Path) -> None:
 
 
 def test_archive_quest_v1_accepts_unknown_chapter_id(tmp_path: Path) -> None:
-    """Without chapterRevision, bindings are archive-only — no module_registry gate."""
+    """Without chapterRevision, bindings are archive-only — no runtime gate."""
 
     quest = dict(FIXTURE_QUEST_PAYLOAD)
     quest["chapters"] = [

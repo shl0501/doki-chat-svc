@@ -458,7 +458,7 @@ def _validate_quest(
         if binding.chapter_revision is None:
             # Archive-only binding (historical quest-v1): still publishable as an
             # immutable definition, but not serveable — no runtime contract, stage
-            # chain, or profile.validate_for against module_registry.
+            # chain, or profile.validate_for.
             continue
 
         chapter_definition = chapter_definitions.get(binding.chapter_revision)

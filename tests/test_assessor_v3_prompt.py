@@ -20,7 +20,13 @@ from relationship_quest_chat.domain.prompting.split import (
     reason_axis_matrix,
 )
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
-from tests.content_contracts import archived_chapter_content, archived_quest_spec, split_compiler
+from tests.content_contracts import (
+    ARCHIVED_HAN_QUEST_REVISION,
+    archived_chapter_content,
+    archived_quest_spec,
+    chapter_contract,
+    split_compiler,
+)
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
@@ -82,7 +88,6 @@ def test_compile_assessment_r5_vocabulary_v3_wires_matrix_schema_and_version_tog
         LocalPersonaRegistry,
         LocalRelationshipProfileRegistry,
     )
-    from relationship_quest_chat.domain.chapter.contract import first_date_contract
     from relationship_quest_chat.domain.chapter.transcript import (
         NO_CARRYOVER_EVALUATION_POLICY,
     )
@@ -106,7 +111,7 @@ def test_compile_assessment_r5_vocabulary_v3_wires_matrix_schema_and_version_tog
         PROJECT_ROOT / "data" / "relationship_profiles"
     ).resolve("han-seoyun-first-date-r1")
     assets = load_chapter_assets("FIRST_DATE_MUSICAL")
-    contract = first_date_contract(assets=assets)
+    contract = chapter_contract(ARCHIVED_HAN_QUEST_REVISION, "FIRST_DATE_MUSICAL")
     prompt_input = AssessmentPromptInput(
         chapter_key=contract.chapter_key,
         scene_key=contract.scene_key,

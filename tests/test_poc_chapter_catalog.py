@@ -1,8 +1,4 @@
-"""Chapter catalog copy comes from published definitions, not `poc_api.chapters`.
-
-Start-state Golden pin checks and contract literals live in
-`tests/test_chapter_module_registry.py` / `tests/test_content_runtime_definitions.py`.
-"""
+"""Chapter catalog copy comes from published definitions."""
 
 from __future__ import annotations
 

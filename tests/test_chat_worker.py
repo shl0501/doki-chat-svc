@@ -1289,8 +1289,7 @@ def _persisted_run(
 ) -> PersistedRun:
     """턴 1이 이미 커밋된 최소 `PersistedRun` with its immutable bundle."""
 
-    # 계약/자산은 발행된 chapter_definition에서 얻는다. in-code `chapter_module` 레지스트리는
-    # 레거시 3개 chapterUid만 알고 있어 승격된 팩에는 쓸 수 없고, 서빙도 이 경로를 쓴다.
+    # 계약/자산은 발행된 chapter_definition에서 얻는다 — 서빙도 이 경로를 쓴다.
     content = default_content_repository().run_content(
         character_uid=character_uid,
         chapter_uid=chapter_uid,

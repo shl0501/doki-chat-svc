@@ -39,7 +39,6 @@ from relationship_quest_chat.adapters.storage.postgres import schema
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime, ChapterSnapshot
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, ChapterStatus
-from relationship_quest_chat.domain.chapter.module_registry import chapter_module
 from relationship_quest_chat.domain.chapter.settlement import ChapterSettlementJudge
 from relationship_quest_chat.domain.relationship.models import (
     Direction,
@@ -54,6 +53,7 @@ from relationship_quest_chat.domain.topic.models import (
     TopicEventCandidate,
     TopicEventKind,
 )
+from tests.content_contracts import ARCHIVED_HAN_QUEST_REVISION, archived_chapter_content
 from tests.support.proposals import impact
 
 _MUSICAL_LINE = "저는 뮤지컬을 자주 보러 가요. 배우마다 달라서 몇 번씩 봐요."
@@ -66,27 +66,19 @@ _MUSICAL_EVIDENCE = "뮤지컬을 자주 보러 가요"
 
 
 def _start(run_id: str, chapter_id: str) -> tuple[ChapterRuntime, ChapterSnapshot]:
-    """Start from an authored chapter key without depending on the Task 2 resolver."""
+    """Start from an authored chapter key of the archived donor quest."""
 
-    assets = load_chapter_assets(chapter_id)
-    module = chapter_module(chapter_id)
     runtime = ChapterRuntime()
-    snapshot = runtime.start(
-        run_id,
-        contract=module.contract_factory(assets=assets),
-        initial_state=module.initial_state,
-        assets=assets,
-    )
+    snapshot = runtime.start(run_id, **_start_kwargs(chapter_id))
     return runtime, snapshot
 
 
 def _start_kwargs(chapter_id: str = "FIRST_MEETING_CAFE") -> dict:
-    assets = load_chapter_assets(chapter_id)
-    module = chapter_module(chapter_id)
+    content = archived_chapter_content(ARCHIVED_HAN_QUEST_REVISION, chapter_id)
     return {
-        "contract": module.contract_factory(assets=assets),
-        "initial_state": module.initial_state,
-        "assets": assets,
+        "contract": content.contract,
+        "initial_state": content.definition.initial_state,
+        "assets": content.assets,
     }
 
 
@@ -978,7 +970,7 @@ def test_stored_assessment_rows_include_unprojected_turns() -> None:
 
 
 def test_rehydration_requires_contract_and_initial_state() -> None:
-    """`chapter_module` is not a serde fallback. meeting_context is still omitted
+    """Serde has no chapter-definition fallback. meeting_context is still omitted
     because it is prompt input, not runtime state.
     """
 
