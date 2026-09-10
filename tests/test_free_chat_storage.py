@@ -19,6 +19,7 @@ import pytest
 from relationship_quest_chat.adapters.storage.in_memory import InMemoryChapterRunRepository
 from relationship_quest_chat.content_cli.loader import load_data_tree
 from relationship_quest_chat.ports.chapter_run_repository import OpenRunExists
+from tests.support.content import ACTIVE_CHARACTER_UID
 from tests.support.free_chat_ids import PARK_SERA_CH1_UID, PARK_SERA_CHARACTER_UID
 from tests.support.free_chat_storage import (
     free_chat_content,
@@ -27,7 +28,7 @@ from tests.support.free_chat_storage import (
     passed_gate_run,
 )
 
-LEE_SEOYEON_UID = "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe"
+LEE_SEOYEON_UID = str(ACTIVE_CHARACTER_UID)
 
 
 def test_free_chat_run_pins_its_background_and_no_assessor() -> None:

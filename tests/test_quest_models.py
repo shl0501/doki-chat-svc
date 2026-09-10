@@ -18,6 +18,12 @@ from relationship_quest_chat.domain.quest.models import (
     parse_quest,
 )
 from tests.support.character_pack_template import TemplateCharacterIds
+from tests.support.content import (
+    HAN_SOMIN_CH1_UID,
+    HAN_SOMIN_CH2_UID,
+    HAN_SOMIN_CH3_UID,
+    HAN_SOMIN_CHARACTER_UID,
+)
 
 DIGEST = "0" * 64
 REVISION = "fixture-quest-v1"
@@ -28,11 +34,11 @@ V4_CHAPTER_UIDS = (
     "31111111-1111-4111-8111-111111111111",
     "41111111-1111-4111-8111-111111111111",
 )
-V3_CHAR_UID = "b505a441-2f48-4616-9c87-d6a16589d7b5"
+V3_CHAR_UID = str(HAN_SOMIN_CHARACTER_UID)
 V3_CHAPTER_UIDS = (
-    "495aea8d-fd46-474b-a1b3-62d718020e03",
-    "e9558ae6-4120-4e5c-a683-9d578d428cf6",
-    "75a6e87b-601b-4a5b-90bc-4dd8e71dd9d1",
+    str(HAN_SOMIN_CH1_UID),
+    str(HAN_SOMIN_CH2_UID),
+    str(HAN_SOMIN_CH3_UID),
 )
 
 

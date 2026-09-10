@@ -47,6 +47,7 @@ from tests.support.content import (
     ACTIVE_CH2_UID,
     ACTIVE_CH3_UID,
     ACTIVE_CHARACTER_UID,
+    ARCHIVED_HAN_QUEST_REVISION,
     archived_chapter_content,
     chapter_content,
     chapter_contract,
@@ -65,16 +66,16 @@ _ACTIVE_CH3_CONTENT = chapter_content(ACTIVE_CHARACTER_UID, ACTIVE_CH3_UID)
 def _pipeline(**kwargs):
     contract = kwargs.get("contract")
     chapter_id = contract.chapter_key if contract is not None else "FIRST_MEETING_CAFE"
-    content = archived_chapter_content("han-seoyun-quest-v10", chapter_id)
+    content = archived_chapter_content(ARCHIVED_HAN_QUEST_REVISION, chapter_id)
     kwargs.setdefault("contract", content.contract)
     kwargs.setdefault("assets", content.assets)
     if "prompt_compiler" not in kwargs:
-        kwargs["prompt_compiler"] = split_compiler("han-seoyun-quest-v10", chapter_id)
+        kwargs["prompt_compiler"] = split_compiler(ARCHIVED_HAN_QUEST_REVISION, chapter_id)
     return ChapterModelPipeline(**kwargs)
 
 
 def _json_bundle_compiler(chapter_id: str = "FIRST_MEETING_CAFE"):
-    content = archived_chapter_content("han-seoyun-quest-v10", chapter_id)
+    content = archived_chapter_content(ARCHIVED_HAN_QUEST_REVISION, chapter_id)
     json_bundle = replace(
         content.prompt_bundle,
         dialogue=replace(
@@ -86,7 +87,7 @@ def _json_bundle_compiler(chapter_id: str = "FIRST_MEETING_CAFE"):
 
 
 def _text_bundle_pipeline(*, dialogue_client: StubTextAuthorClient):
-    content = archived_chapter_content("han-seoyun-quest-v10", "FIRST_MEETING_CAFE")
+    content = archived_chapter_content(ARCHIVED_HAN_QUEST_REVISION, "FIRST_MEETING_CAFE")
     text_bundle = replace(
         content.prompt_bundle,
         dialogue=replace(
@@ -115,7 +116,7 @@ class _StructuredOnlyDialogueClient:
 
 
 def _first_meeting_dialogue_input() -> DialoguePromptInput:
-    contract = chapter_contract("han-seoyun-quest-v10", "FIRST_MEETING_CAFE")
+    contract = chapter_contract(ARCHIVED_HAN_QUEST_REVISION, "FIRST_MEETING_CAFE")
     return DialoguePromptInput(
         chapter_key=contract.chapter_key,
         scene_key=contract.scene_key,
@@ -370,7 +371,7 @@ def test_user_final_writer_uses_explicit_contract_action() -> None:
     generated = pipeline.generate_user_final_message(
         history=(ChatMessage(ChatRole.USER, "저는 공연을 좋아해요."),),
         terminal_action=chapter_contract(
-            "han-seoyun-quest-v10", "FIRST_MEETING_CAFE"
+            ARCHIVED_HAN_QUEST_REVISION, "FIRST_MEETING_CAFE"
         ).terminal_action,
         character_display_name="한서윤",
         activity_display_name="뮤지컬",
@@ -382,7 +383,7 @@ def test_user_final_writer_uses_explicit_contract_action() -> None:
 
 
 def test_text_only_dialogue_uses_separate_structured_user_final_client() -> None:
-    content = archived_chapter_content("han-seoyun-quest-v10", "FIRST_MEETING_CAFE")
+    content = archived_chapter_content(ARCHIVED_HAN_QUEST_REVISION, "FIRST_MEETING_CAFE")
     text_bundle = replace(
         content.prompt_bundle,
         dialogue=replace(
@@ -436,11 +437,11 @@ def test_text_only_dialogue_uses_separate_structured_user_final_client() -> None
 
 
 def test_compiler_builds_the_user_final_message_prompt() -> None:
-    compiler = split_compiler("han-seoyun-quest-v10", "FIRST_MEETING_CAFE")
+    compiler = split_compiler(ARCHIVED_HAN_QUEST_REVISION, "FIRST_MEETING_CAFE")
     prompt = compiler.compile_user_final_message(
         history=(ChatMessage(ChatRole.USER, "저는 공연을 좋아해요."),),
         terminal_action=chapter_contract(
-            "han-seoyun-quest-v10", "FIRST_MEETING_CAFE"
+            ARCHIVED_HAN_QUEST_REVISION, "FIRST_MEETING_CAFE"
         ).terminal_action,
         character_display_name="한서윤",
         activity_display_name=None,
@@ -454,7 +455,7 @@ def test_compiler_builds_the_user_final_message_prompt() -> None:
 
 
 def test_compiler_repair_messages_use_the_frame_text() -> None:
-    compiler = split_compiler("han-seoyun-quest-v10", "FIRST_MEETING_CAFE")
+    compiler = split_compiler(ARCHIVED_HAN_QUEST_REVISION, "FIRST_MEETING_CAFE")
     base = (ChatMessage(ChatRole.USER, "x"),)
     messages = compiler.repair_messages(
         base_messages=base,
@@ -640,7 +641,7 @@ def test_r5_dialogue_does_not_hard_validate_profile_speech_level(
     mismatched_dialogue: str,
     repair_dialogue: str,
 ) -> None:
-    contract = chapter_contract("han-seoyun-quest-v10", "FIRST_MEETING_CAFE")
+    contract = chapter_contract(ARCHIVED_HAN_QUEST_REVISION, "FIRST_MEETING_CAFE")
     client = StubStructuredAuthorClient(
         [
             {
@@ -702,7 +703,7 @@ def test_r5_dialogue_does_not_hard_validate_profile_speech_level(
 def test_r5_invalid_profile_fails_before_compile_or_author_call(
     profile: ChapterRelationshipProfileSpec,
 ) -> None:
-    contract = chapter_contract("han-seoyun-quest-v10", "FIRST_MEETING_CAFE")
+    contract = chapter_contract(ARCHIVED_HAN_QUEST_REVISION, "FIRST_MEETING_CAFE")
     compiler = NeverCompilePromptCompiler()
     client = StubStructuredAuthorClient([])
 

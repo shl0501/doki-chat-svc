@@ -15,6 +15,7 @@ from relationship_quest_chat.domain.content.aggregates import GenerationModelCon
 from scripts.db_ops import content_release as content_main
 from scripts.db_ops.content_release import EXIT_MISCONFIGURED, main
 from tests.support.active_content import active_chapter_revisions, active_quest_revision
+from tests.support.content import ACTIVE_CHARACTER_UID, active_frame_revision
 from tests.support.content_tree import (
     write_json,
 )
@@ -26,7 +27,7 @@ from tests.support.legacy_release import (
 from tests.support.paths import REPO_ROOT
 
 DATA = REPO_ROOT / "data"
-LEE_SEOYEON_UID = "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe"
+LEE_SEOYEON_UID = str(ACTIVE_CHARACTER_UID)
 ACTIVE_QUEST_REVISION = active_quest_revision(LEE_SEOYEON_UID)
 ACTIVE_CHAPTERS = active_chapter_revisions(LEE_SEOYEON_UID)
 
@@ -94,8 +95,8 @@ def test_pack_validate_needs_no_database_and_prints_bounded_closure(monkeypatch,
     )
     payload = json.loads(capsys.readouterr().out)
     assert payload["schemaVersion"] == "character-pack-closure-v1"
-    assert payload["characterUid"] == "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe"
-    assert payload["promptFrameRevision"] == "split-frame-r5-v28"
+    assert payload["characterUid"] == str(ACTIVE_CHARACTER_UID)
+    assert payload["promptFrameRevision"] == active_frame_revision()
     assert "personaId" not in json.dumps(payload, ensure_ascii=False)
 
 
@@ -230,7 +231,7 @@ def test_pack_validate_never_builds_a_provider_client(monkeypatch, capsys) -> No
         == 0
     )
     assert json.loads(capsys.readouterr().out)["characterUid"] == (
-        "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe"
+        str(ACTIVE_CHARACTER_UID)
     )
 
 

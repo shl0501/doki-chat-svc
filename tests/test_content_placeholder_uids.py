@@ -10,12 +10,13 @@ from relationship_quest_chat.content_cli.compiler import AggregateCompiler
 from relationship_quest_chat.content_cli.loader import load_data_tree
 from relationship_quest_chat.domain.content.aggregates import GenerationModelConfigSelection
 from scripts.db_ops.content_release import main
+from tests.support.free_chat_ids import PARK_SERA_VIDEO_CALL_UID
 from tests.support.paths import DATA_DIR
 
 DATA = DATA_DIR
 EXPECTED_FREE_CHAT = {
     "lee-seoyeon": UUID("0a7c5ad6-a7a4-42aa-b1a7-f582ee0d6afa"),
-    "park-sera": UUID("a7c0f1e2-5d3b-4c9e-9f21-7b6e2d4c8a10"),
+    "park-sera": PARK_SERA_VIDEO_CALL_UID,
     "lee-haeun": UUID("ca9ccf9d-bdf1-428c-b010-9bf2728c06ba"),
     "han-somin": UUID("754c4f04-d557-4b10-a025-9550766b57e7"),
     "seo-jian": UUID("9780c8c6-9beb-4ed8-af13-1bc067105012"),

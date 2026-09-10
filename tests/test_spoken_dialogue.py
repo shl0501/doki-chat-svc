@@ -35,7 +35,7 @@ from relationship_quest_chat.ports.author import (
     StructuredAuthorCompletion,
     StructuredAuthorRequest,
 )
-from tests.support.content import archived_chapter_content
+from tests.support.content import ARCHIVED_HAN_QUEST_REVISION, archived_chapter_content
 from tests.support.paths import DATA_DIR
 
 DATA = DATA_DIR / "prompt_frames"
@@ -148,7 +148,7 @@ def test_frame_parser_reports_invalid_speech_edit_as_a_frame_error() -> None:
 
 
 def test_dialogue_compiler_carries_policy_outside_an_unchanged_actor_wire() -> None:
-    content = archived_chapter_content("han-seoyun-quest-v10", "FIRST_MEETING_CAFE")
+    content = archived_chapter_content(ARCHIVED_HAN_QUEST_REVISION, "FIRST_MEETING_CAFE")
     persona = LocalPersonaRegistry(DATA.parent / "personas").resolve("han-seoyun-musical-r5")
     profile = LocalRelationshipProfileRegistry(DATA.parent / "relationship_profiles").resolve(
         "han-seoyun-first-meeting-r1"

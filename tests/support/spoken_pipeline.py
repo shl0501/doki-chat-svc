@@ -23,7 +23,7 @@ from relationship_quest_chat.ports.author import (
     TextAuthorDelta,
     TextAuthorRequest,
 )
-from tests.support.content import archived_chapter_content
+from tests.support.content import ARCHIVED_HAN_QUEST_REVISION, archived_chapter_content
 from tests.support.paths import REPO_ROOT
 
 # Historical v25 policies must never re-enable buffering or additional calls.
@@ -91,7 +91,7 @@ class StreamingTextClient:
 def spoken_pipeline(
     dialogue_client: object, *, policy: SpeechEditPolicy | None = LEGACY_SPEECH_POLICY
 ):
-    content = archived_chapter_content("han-seoyun-quest-v10", "FIRST_MEETING_CAFE")
+    content = archived_chapter_content(ARCHIVED_HAN_QUEST_REVISION, "FIRST_MEETING_CAFE")
     persona = LocalPersonaRegistry(REPO_ROOT / "data" / "personas").resolve("han-seoyun-musical-r5")
     profile = LocalRelationshipProfileRegistry(
         REPO_ROOT / "data" / "relationship_profiles"

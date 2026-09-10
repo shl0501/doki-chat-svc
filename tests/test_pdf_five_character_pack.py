@@ -54,6 +54,31 @@ from relationship_quest_chat.domain.topic.models import (
     TopicEventRecord,
 )
 from tests.support.active_content import active_quest_revision, active_quest_revision_by_slug
+from tests.support.content import (
+    ACTIVE_CH1_UID,
+    ACTIVE_CH2_UID,
+    ACTIVE_CH3_UID,
+    ACTIVE_CHARACTER_UID,
+    HAN_SOMIN_CH1_UID,
+    HAN_SOMIN_CH2_UID,
+    HAN_SOMIN_CH3_UID,
+    HAN_SOMIN_CHARACTER_UID,
+    OTHER_ACTIVE_CH1_UID,
+    OTHER_ACTIVE_CH2_UID,
+    OTHER_ACTIVE_CH3_UID,
+    OTHER_ACTIVE_CHARACTER_UID,
+    SEO_JIAN_CH1_UID,
+    SEO_JIAN_CH2_UID,
+    SEO_JIAN_CH3_UID,
+    SEO_JIAN_CHARACTER_UID,
+)
+from tests.support.free_chat_ids import (
+    PARK_SERA_CH1_UID,
+    PARK_SERA_CH2_UID,
+    PARK_SERA_CH3_UID,
+    PARK_SERA_CHARACTER_UID,
+    PARK_SERA_VIDEO_CALL_UID,
+)
 from tests.support.paths import REPO_ROOT
 
 REPO = REPO_ROOT
@@ -84,7 +109,7 @@ class PdfCharacter:
 
 PDF_CHARACTERS: tuple[PdfCharacter, ...] = (
     PdfCharacter(
-        character_uid=UUID("c6fca6ba-406f-4ec2-a3dd-9677f7215dfe"),
+        character_uid=ACTIVE_CHARACTER_UID,
         character_id="lee-seoyeon",
         display_name="이서연",
         persona_revision="lee-seoyeon-r9",
@@ -96,15 +121,15 @@ PDF_CHARACTERS: tuple[PdfCharacter, ...] = (
             "LEE_SEOYEON_SOME_DATE_YAJANG",
         ),
         chapter_uids=(
-            UUID("74d2ca6b-83b0-4cc4-94c2-5d61e0962166"),
-            UUID("4b0be885-922a-406c-9f66-31a048155c93"),
-            UUID("d0a2c19d-3ea5-4d37-9f7a-0fcea8a37ac5"),
+            ACTIVE_CH1_UID,
+            ACTIVE_CH2_UID,
+            ACTIVE_CH3_UID,
         ),
-        quest_revision=active_quest_revision("c6fca6ba-406f-4ec2-a3dd-9677f7215dfe"),
+        quest_revision=active_quest_revision(str(ACTIVE_CHARACTER_UID)),
         free_chat_uid=UUID("0a7c5ad6-a7a4-42aa-b1a7-f582ee0d6afa"),
     ),
     PdfCharacter(
-        character_uid=UUID("481c1c0e-d1c8-46c1-bd9c-823660c1e39a"),
+        character_uid=OTHER_ACTIVE_CHARACTER_UID,
         character_id="lee-haeun",
         display_name="이하은",
         persona_revision="lee-haeun-r5",
@@ -116,15 +141,15 @@ PDF_CHARACTERS: tuple[PdfCharacter, ...] = (
             "LEE_HAEUN_DATE_HOME",
         ),
         chapter_uids=(
-            UUID("4a0d2292-c644-42ad-852f-97a892854fdd"),
-            UUID("6eb9ae63-edb9-474f-98ce-53157c52098c"),
-            UUID("d6d0bf24-001e-4b74-9990-a1307f684c57"),
+            OTHER_ACTIVE_CH1_UID,
+            OTHER_ACTIVE_CH2_UID,
+            OTHER_ACTIVE_CH3_UID,
         ),
-        quest_revision=active_quest_revision("481c1c0e-d1c8-46c1-bd9c-823660c1e39a"),
+        quest_revision=active_quest_revision(str(OTHER_ACTIVE_CHARACTER_UID)),
         free_chat_uid=UUID("ca9ccf9d-bdf1-428c-b010-9bf2728c06ba"),
     ),
     PdfCharacter(
-        character_uid=UUID("b505a441-2f48-4616-9c87-d6a16589d7b5"),
+        character_uid=HAN_SOMIN_CHARACTER_UID,
         character_id="han-somin",
         display_name="한소민",
         persona_revision="han-somin-r5",
@@ -136,15 +161,15 @@ PDF_CHARACTERS: tuple[PdfCharacter, ...] = (
             "HAN_SOMIN_DATE_REHEARSAL_ROOM",
         ),
         chapter_uids=(
-            UUID("495aea8d-fd46-474b-a1b3-62d718020e03"),
-            UUID("e9558ae6-4120-4e5c-a683-9d578d428cf6"),
-            UUID("75a6e87b-601b-4a5b-90bc-4dd8e71dd9d1"),
+            HAN_SOMIN_CH1_UID,
+            HAN_SOMIN_CH2_UID,
+            HAN_SOMIN_CH3_UID,
         ),
-        quest_revision=active_quest_revision("b505a441-2f48-4616-9c87-d6a16589d7b5"),
+        quest_revision=active_quest_revision(str(HAN_SOMIN_CHARACTER_UID)),
         free_chat_uid=UUID("754c4f04-d557-4b10-a025-9550766b57e7"),
     ),
     PdfCharacter(
-        character_uid=UUID("79a8a81a-aa02-4a97-b4de-36e37bd923ae"),
+        character_uid=PARK_SERA_CHARACTER_UID,
         character_id="park-sera",
         display_name="박세라",
         persona_revision="park-sera-r7",
@@ -156,15 +181,15 @@ PDF_CHARACTERS: tuple[PdfCharacter, ...] = (
             "PARK_SERA_DATE_HOTEL_LOUNGE",
         ),
         chapter_uids=(
-            UUID("8912e677-4f33-47b5-9cc3-a4a5c4c2a9e9"),
-            UUID("e91b589c-5f3a-47eb-a5f7-1cb27fc5ffe1"),
-            UUID("63d777c8-a83c-430f-b58b-8dd2911e3c4a"),
+            PARK_SERA_CH1_UID,
+            PARK_SERA_CH2_UID,
+            PARK_SERA_CH3_UID,
         ),
-        quest_revision=active_quest_revision("79a8a81a-aa02-4a97-b4de-36e37bd923ae"),
-        free_chat_uid=UUID("a7c0f1e2-5d3b-4c9e-9f21-7b6e2d4c8a10"),
+        quest_revision=active_quest_revision(str(PARK_SERA_CHARACTER_UID)),
+        free_chat_uid=PARK_SERA_VIDEO_CALL_UID,
     ),
     PdfCharacter(
-        character_uid=UUID("d52fae6c-e439-4b47-beb7-8c00485be58f"),
+        character_uid=SEO_JIAN_CHARACTER_UID,
         character_id="seo-jian",
         display_name="서지안",
         persona_revision="seo-jian-r6",
@@ -176,11 +201,11 @@ PDF_CHARACTERS: tuple[PdfCharacter, ...] = (
             "SEO_JIAN_DATE_WALK_HOME",
         ),
         chapter_uids=(
-            UUID("d999f04d-58ec-47d5-863f-551d92f977b2"),
-            UUID("a680cd90-ccf9-4e4e-9001-be0b2a9c95b3"),
-            UUID("290a798c-aa11-4d8b-815f-a69594e25f01"),
+            SEO_JIAN_CH1_UID,
+            SEO_JIAN_CH2_UID,
+            SEO_JIAN_CH3_UID,
         ),
-        quest_revision=active_quest_revision("d52fae6c-e439-4b47-beb7-8c00485be58f"),
+        quest_revision=active_quest_revision(str(SEO_JIAN_CHARACTER_UID)),
         free_chat_uid=UUID("9780c8c6-9beb-4ed8-af13-1bc067105012"),
     ),
 )

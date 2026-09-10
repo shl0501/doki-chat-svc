@@ -26,6 +26,7 @@ from relationship_quest_chat.domain.turn_output import GenerationJob
 from tests.support.content import (
     ACTIVE_CH1_UID,
     ACTIVE_CHARACTER_UID,
+    ARCHIVED_HAN_QUEST_REVISION,
     archived_chapter_content,
 )
 
@@ -35,7 +36,7 @@ _CHARACTER = "응, 바람 좋다."
 
 
 def _fresh() -> tuple[ChapterRuntime, object]:
-    content = archived_chapter_content("han-seoyun-quest-v10", "FIRST_MEETING_CAFE")
+    content = archived_chapter_content(ARCHIVED_HAN_QUEST_REVISION, "FIRST_MEETING_CAFE")
     runtime = ChapterRuntime()
     snapshot = runtime.start(
         "run_opening",

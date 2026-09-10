@@ -7,16 +7,8 @@ import shutil
 from pathlib import Path
 
 from tests.support.active_content import active_quest_revision_by_slug, quest_revisions_after
+from tests.support.content import ACTIVE_CHARACTER_UID_STRINGS as ACTIVE_CHARACTER_UID_STRINGS
 from tests.support.paths import DATA_DIR
-
-ACTIVE_CHARACTER_UID_STRINGS = {
-    "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
-    "481c1c0e-d1c8-46c1-bd9c-823660c1e39a",
-    "b505a441-2f48-4616-9c87-d6a16589d7b5",
-    "79a8a81a-aa02-4a97-b4de-36e37bd923ae",
-    "d52fae6c-e439-4b47-beb7-8c00485be58f",
-}
-
 
 # slug → (레거시 slug-key 릴리스의 quest, 지금 활성인 UID-key quest). 활성 쪽은 pin 하지 않는다.
 LEGACY_ACTIVE_QUESTS = {

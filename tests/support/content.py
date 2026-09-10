@@ -23,6 +23,13 @@ from relationship_quest_chat.domain.content.resolvers import (
 )
 from relationship_quest_chat.domain.prompting.split import SplitPromptCompiler, compiler_for_bundle
 from relationship_quest_chat.domain.quest.models import QuestSpec
+from tests.support.active_content import active_chapter_revisions
+from tests.support.free_chat_ids import (
+    PARK_SERA_CH1_UID,
+    PARK_SERA_CH2_UID,
+    PARK_SERA_CH3_UID,
+    PARK_SERA_CHARACTER_UID,
+)
 from tests.support.paths import DATA_DIR
 
 DATA = DATA_DIR
@@ -60,14 +67,35 @@ OTHER_ACTIVE_CH2 = "LEE_HAEUN_DATE_BOOKSTORE"
 OTHER_ACTIVE_CHARACTER_UID = UUID("481c1c0e-d1c8-46c1-bd9c-823660c1e39a")
 OTHER_ACTIVE_CH1_UID = UUID("4a0d2292-c644-42ad-852f-97a892854fdd")
 OTHER_ACTIVE_CH2_UID = UUID("6eb9ae63-edb9-474f-98ce-53157c52098c")
+OTHER_ACTIVE_CH3_UID = UUID("d6d0bf24-001e-4b74-9990-a1307f684c57")
+
+# 나머지 활성 캐릭터 — 카탈로그 전체를 순회하는 테스트가 쓴다. 박세라는 `free_chat_ids`.
+HAN_SOMIN_CHARACTER_UID = UUID("b505a441-2f48-4616-9c87-d6a16589d7b5")
+HAN_SOMIN_CH1_UID = UUID("495aea8d-fd46-474b-a1b3-62d718020e03")
+HAN_SOMIN_CH2_UID = UUID("e9558ae6-4120-4e5c-a683-9d578d428cf6")
+HAN_SOMIN_CH3_UID = UUID("75a6e87b-601b-4a5b-90bc-4dd8e71dd9d1")
+SEO_JIAN_CHARACTER_UID = UUID("d52fae6c-e439-4b47-beb7-8c00485be58f")
+SEO_JIAN_CH1_UID = UUID("d999f04d-58ec-47d5-863f-551d92f977b2")
+SEO_JIAN_CH2_UID = UUID("a680cd90-ccf9-4e4e-9001-be0b2a9c95b3")
+SEO_JIAN_CH3_UID = UUID("290a798c-aa11-4d8b-815f-a69594e25f01")
 
 ACTIVE_CHARACTER_UIDS = (
     ACTIVE_CHARACTER_UID,
     OTHER_ACTIVE_CHARACTER_UID,
-    UUID("b505a441-2f48-4616-9c87-d6a16589d7b5"),
-    UUID("79a8a81a-aa02-4a97-b4de-36e37bd923ae"),
-    UUID("d52fae6c-e439-4b47-beb7-8c00485be58f"),
+    HAN_SOMIN_CHARACTER_UID,
+    PARK_SERA_CHARACTER_UID,
+    SEO_JIAN_CHARACTER_UID,
 )
+ACTIVE_CHARACTER_UID_STRINGS = frozenset(str(uid) for uid in ACTIVE_CHARACTER_UIDS)
+
+# 게이트 챕터(통화 제외)만 — 캐릭터 순서는 ACTIVE_CHARACTER_UIDS 와 같다.
+GATED_CHAPTER_UIDS_BY_CHARACTER: dict[UUID, tuple[UUID, ...]] = {
+    ACTIVE_CHARACTER_UID: ACTIVE_CHAPTER_UIDS,
+    OTHER_ACTIVE_CHARACTER_UID: (OTHER_ACTIVE_CH1_UID, OTHER_ACTIVE_CH2_UID, OTHER_ACTIVE_CH3_UID),
+    HAN_SOMIN_CHARACTER_UID: (HAN_SOMIN_CH1_UID, HAN_SOMIN_CH2_UID, HAN_SOMIN_CH3_UID),
+    PARK_SERA_CHARACTER_UID: (PARK_SERA_CH1_UID, PARK_SERA_CH2_UID, PARK_SERA_CH3_UID),
+    SEO_JIAN_CHARACTER_UID: (SEO_JIAN_CH1_UID, SEO_JIAN_CH2_UID, SEO_JIAN_CH3_UID),
+}
 
 
 def quest_spec(character_uid: UUID) -> QuestSpec:
@@ -185,3 +213,17 @@ def pipeline_kwargs(
     if "prompt_compiler" not in kwargs:
         kwargs["prompt_compiler"] = split_compiler(quest_revision, chapter_key)
     return kwargs
+
+
+def active_chapter_count() -> int:
+    """Chapters bound by every ACTIVE quest (video calls included), from the pointer manifest."""
+
+    return sum(len(active_chapter_revisions(uid)) for uid in ACTIVE_CHARACTER_UIDS)
+
+
+def active_frame_revision(
+    character_uid: UUID = ACTIVE_CHARACTER_UID, chapter_uid: UUID = ACTIVE_CH1_UID
+) -> str:
+    """The prompt frame the given served chapter pins right now."""
+
+    return chapter_content(character_uid, chapter_uid).prompt_bundle.effective_frame_revision

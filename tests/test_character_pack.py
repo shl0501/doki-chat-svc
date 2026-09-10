@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from copy import deepcopy
 from typing import Any
-from uuid import UUID
 
 import pytest
 
@@ -11,16 +10,22 @@ from relationship_quest_chat.domain.content.character_pack import (
     CharacterPackValidationError,
     resolve_character_pack,
 )
+from tests.support.content import (
+    ACTIVE_CH1_UID,
+    ACTIVE_CH2_UID,
+    ACTIVE_CH3_UID,
+    ACTIVE_CHARACTER_UID,
+)
 from tests.support.paths import DATA_DIR
 
 DATA = DATA_DIR
 QUEST_REVISION = "lee-seoyeon-quest-v7"
 FRAME_REVISION = "split-frame-r5-v10"
-CHARACTER_UID = UUID("c6fca6ba-406f-4ec2-a3dd-9677f7215dfe")
+CHARACTER_UID = ACTIVE_CHARACTER_UID
 CHAPTER_UIDS = (
-    UUID("74d2ca6b-83b0-4cc4-94c2-5d61e0962166"),
-    UUID("4b0be885-922a-406c-9f66-31a048155c93"),
-    UUID("d0a2c19d-3ea5-4d37-9f7a-0fcea8a37ac5"),
+    ACTIVE_CH1_UID,
+    ACTIVE_CH2_UID,
+    ACTIVE_CH3_UID,
 )
 
 

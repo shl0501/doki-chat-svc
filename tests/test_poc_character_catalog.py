@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from uuid import UUID
-
 from relationship_quest_chat.adapters.content.compiled_repository import (
     CompiledContentRepository,
 )
@@ -12,11 +10,12 @@ from relationship_quest_chat.content_cli.compiler import AggregateCompiler
 from relationship_quest_chat.content_cli.loader import load_data_tree
 from relationship_quest_chat.domain.content.aggregates import GenerationModelConfigSelection
 from tests.support.active_content import active_chapter_revisions
+from tests.support.content import ACTIVE_CHARACTER_UID
 from tests.support.http_app import install_app
 from tests.support.paths import DATA_DIR
 
 DATA = DATA_DIR
-CHARACTER_UID = UUID("c6fca6ba-406f-4ec2-a3dd-9677f7215dfe")
+CHARACTER_UID = ACTIVE_CHARACTER_UID
 
 
 class _CatalogRouteStore:

@@ -11,7 +11,12 @@ from relationship_quest_chat.domain.prompting.split import (
     DialoguePromptInput,
     SplitPromptCompiler,
 )
-from tests.support.content import archived_chapter_content, archived_quest_spec, split_compiler
+from tests.support.content import (
+    ARCHIVED_HAN_QUEST_REVISION,
+    archived_chapter_content,
+    archived_quest_spec,
+    split_compiler,
+)
 from tests.support.paths import REPO_ROOT
 
 PROJECT_ROOT = REPO_ROOT
@@ -24,13 +29,13 @@ def test_compile_dialogue_rejects_a_flat_persona() -> None:
     이관됐다."""
     from relationship_quest_chat.adapters.content.local_registries import LocalPersonaRegistry
 
-    content = archived_chapter_content("han-seoyun-quest-v10", "FIRST_MEETING_CAFE")
+    content = archived_chapter_content(ARCHIVED_HAN_QUEST_REVISION, "FIRST_MEETING_CAFE")
     flat_persona = LocalPersonaRegistry(PROJECT_ROOT / "data" / "personas").resolve(
         "han-seoyun-musical-r4"
     )
 
     with pytest.raises(ValueError, match="r5-only"):
-        split_compiler("han-seoyun-quest-v10", "FIRST_MEETING_CAFE").compile_dialogue(
+        split_compiler(ARCHIVED_HAN_QUEST_REVISION, "FIRST_MEETING_CAFE").compile_dialogue(
             persona=flat_persona,
             prompt_input=DialoguePromptInput(
                 chapter_key=content.contract.chapter_key,
@@ -56,11 +61,11 @@ def test_compile_dialogue_rejects_a_missing_relationship_profile() -> None:
     )
 
     source = FileContentSource(PROJECT_ROOT / "data")
-    quest = archived_quest_spec("han-seoyun-quest-v10")
-    content = archived_chapter_content("han-seoyun-quest-v10", "FIRST_MEETING_CAFE")
+    quest = archived_quest_spec(ARCHIVED_HAN_QUEST_REVISION)
+    content = archived_chapter_content(ARCHIVED_HAN_QUEST_REVISION, "FIRST_MEETING_CAFE")
 
     with pytest.raises(ValueError, match="requires a relationship profile"):
-        split_compiler("han-seoyun-quest-v10", "FIRST_MEETING_CAFE").compile_dialogue(
+        split_compiler(ARCHIVED_HAN_QUEST_REVISION, "FIRST_MEETING_CAFE").compile_dialogue(
             persona=resolve_persona_v5(source, quest.persona_revision),
             prompt_input=DialoguePromptInput(
                 chapter_key=content.contract.chapter_key,
@@ -76,7 +81,7 @@ def test_compile_dialogue_rejects_a_missing_relationship_profile() -> None:
 
 
 def test_compiler_requires_a_frame_matching_the_bundle() -> None:
-    content = archived_chapter_content("han-seoyun-quest-v10", "FIRST_MEETING_CAFE")
+    content = archived_chapter_content(ARCHIVED_HAN_QUEST_REVISION, "FIRST_MEETING_CAFE")
     with pytest.raises(ValueError, match="prompt frame is required"):
         SplitPromptCompiler(bundle=content.prompt_bundle, chapter_definition=content.definition)
     other = replace(content.prompt_frame, revision="split-frame-r5-v999")
@@ -84,7 +89,7 @@ def test_compiler_requires_a_frame_matching_the_bundle() -> None:
         SplitPromptCompiler(
             bundle=content.prompt_bundle, frame=other, chapter_definition=content.definition
         )
-    compiler = split_compiler("han-seoyun-quest-v10", "FIRST_MEETING_CAFE")
+    compiler = split_compiler(ARCHIVED_HAN_QUEST_REVISION, "FIRST_MEETING_CAFE")
     assert compiler.frame.revision == content.prompt_frame.revision
 
 
@@ -96,9 +101,9 @@ def test_compiled_prompt_carries_the_frame_pin() -> None:
     )
 
     source = FileContentSource(PROJECT_ROOT / "data")
-    quest = archived_quest_spec("han-seoyun-quest-v10")
-    content = archived_chapter_content("han-seoyun-quest-v10", "FIRST_MEETING_CAFE")
-    compiler = split_compiler("han-seoyun-quest-v10", "FIRST_MEETING_CAFE")
+    quest = archived_quest_spec(ARCHIVED_HAN_QUEST_REVISION)
+    content = archived_chapter_content(ARCHIVED_HAN_QUEST_REVISION, "FIRST_MEETING_CAFE")
+    compiler = split_compiler(ARCHIVED_HAN_QUEST_REVISION, "FIRST_MEETING_CAFE")
     compiled = compiler.compile_assessment(
         persona=resolve_persona_v5(source, quest.persona_revision),
         relationship_profile=resolve_relationship_profile(source, content.binding.profile_revision),

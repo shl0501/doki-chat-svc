@@ -15,30 +15,52 @@ from relationship_quest_chat.ports.content_registry import (
     ContentSourceError,
     UnknownContentPointer,
 )
+from tests.support.content import (
+    ACTIVE_CH1_UID,
+    ACTIVE_CH2_UID,
+    ACTIVE_CH3_UID,
+    ACTIVE_CHARACTER_UID,
+    HAN_SOMIN_CH1_UID,
+    HAN_SOMIN_CH2_UID,
+    HAN_SOMIN_CH3_UID,
+    HAN_SOMIN_CHARACTER_UID,
+    OTHER_ACTIVE_CH1_UID,
+    OTHER_ACTIVE_CH2_UID,
+    OTHER_ACTIVE_CH3_UID,
+    OTHER_ACTIVE_CHARACTER_UID,
+    SEO_JIAN_CH1_UID,
+    SEO_JIAN_CH2_UID,
+    SEO_JIAN_CH3_UID,
+    SEO_JIAN_CHARACTER_UID,
+)
 from tests.support.content_tree import (
     REAL_DATA,
     build_fixture_data_tree,
 )
+from tests.support.free_chat_ids import (
+    PARK_SERA_CH1_UID,
+    PARK_SERA_CH2_UID,
+    PARK_SERA_CH3_UID,
+    PARK_SERA_CHARACTER_UID,
+)
 
 _SERVED_CHAPTERS = (
-    (UUID("c6fca6ba-406f-4ec2-a3dd-9677f7215dfe"), UUID("74d2ca6b-83b0-4cc4-94c2-5d61e0962166")),
-    (UUID("c6fca6ba-406f-4ec2-a3dd-9677f7215dfe"), UUID("4b0be885-922a-406c-9f66-31a048155c93")),
-    (UUID("c6fca6ba-406f-4ec2-a3dd-9677f7215dfe"), UUID("d0a2c19d-3ea5-4d37-9f7a-0fcea8a37ac5")),
-    (UUID("481c1c0e-d1c8-46c1-bd9c-823660c1e39a"), UUID("4a0d2292-c644-42ad-852f-97a892854fdd")),
-    (UUID("481c1c0e-d1c8-46c1-bd9c-823660c1e39a"), UUID("6eb9ae63-edb9-474f-98ce-53157c52098c")),
-    (UUID("481c1c0e-d1c8-46c1-bd9c-823660c1e39a"), UUID("d6d0bf24-001e-4b74-9990-a1307f684c57")),
-    (UUID("b505a441-2f48-4616-9c87-d6a16589d7b5"), UUID("495aea8d-fd46-474b-a1b3-62d718020e03")),
-    (UUID("b505a441-2f48-4616-9c87-d6a16589d7b5"), UUID("e9558ae6-4120-4e5c-a683-9d578d428cf6")),
-    (UUID("b505a441-2f48-4616-9c87-d6a16589d7b5"), UUID("75a6e87b-601b-4a5b-90bc-4dd8e71dd9d1")),
-    (UUID("79a8a81a-aa02-4a97-b4de-36e37bd923ae"), UUID("8912e677-4f33-47b5-9cc3-a4a5c4c2a9e9")),
-    (UUID("79a8a81a-aa02-4a97-b4de-36e37bd923ae"), UUID("e91b589c-5f3a-47eb-a5f7-1cb27fc5ffe1")),
-    (UUID("79a8a81a-aa02-4a97-b4de-36e37bd923ae"), UUID("63d777c8-a83c-430f-b58b-8dd2911e3c4a")),
-    (UUID("d52fae6c-e439-4b47-beb7-8c00485be58f"), UUID("d999f04d-58ec-47d5-863f-551d92f977b2")),
-    (UUID("d52fae6c-e439-4b47-beb7-8c00485be58f"), UUID("a680cd90-ccf9-4e4e-9001-be0b2a9c95b3")),
-    (UUID("d52fae6c-e439-4b47-beb7-8c00485be58f"), UUID("290a798c-aa11-4d8b-815f-a69594e25f01")),
+    (ACTIVE_CHARACTER_UID, ACTIVE_CH1_UID),
+    (ACTIVE_CHARACTER_UID, ACTIVE_CH2_UID),
+    (ACTIVE_CHARACTER_UID, ACTIVE_CH3_UID),
+    (OTHER_ACTIVE_CHARACTER_UID, OTHER_ACTIVE_CH1_UID),
+    (OTHER_ACTIVE_CHARACTER_UID, OTHER_ACTIVE_CH2_UID),
+    (OTHER_ACTIVE_CHARACTER_UID, OTHER_ACTIVE_CH3_UID),
+    (HAN_SOMIN_CHARACTER_UID, HAN_SOMIN_CH1_UID),
+    (HAN_SOMIN_CHARACTER_UID, HAN_SOMIN_CH2_UID),
+    (HAN_SOMIN_CHARACTER_UID, HAN_SOMIN_CH3_UID),
+    (PARK_SERA_CHARACTER_UID, PARK_SERA_CH1_UID),
+    (PARK_SERA_CHARACTER_UID, PARK_SERA_CH2_UID),
+    (PARK_SERA_CHARACTER_UID, PARK_SERA_CH3_UID),
+    (SEO_JIAN_CHARACTER_UID, SEO_JIAN_CH1_UID),
+    (SEO_JIAN_CHARACTER_UID, SEO_JIAN_CH2_UID),
+    (SEO_JIAN_CHARACTER_UID, SEO_JIAN_CH3_UID),
 )
-ACTIVE_CHARACTER_UID = UUID("c6fca6ba-406f-4ec2-a3dd-9677f7215dfe")
-ACTIVE_CH1_UID = UUID("74d2ca6b-83b0-4cc4-94c2-5d61e0962166")
 
 
 @pytest.fixture()
@@ -201,7 +223,7 @@ def test_quest_for_character_uid_does_not_retry_a_slug_pointer() -> None:
 
 
 def test_resolve_quest_chapter_selects_by_uid_and_ignores_changed_slug() -> None:
-    chapter_uid = UUID("74d2ca6b-83b0-4cc4-94c2-5d61e0962166")
+    chapter_uid = ACTIVE_CH1_UID
     quest = QuestSpec(
         schema_version="character-quest-v4",
         quest_revision="changed-slug-quest-v1",
@@ -219,7 +241,7 @@ def test_resolve_quest_chapter_selects_by_uid_and_ignores_changed_slug() -> None
             ),
         ),
         source_digest="digest",
-        character_uid=UUID("c6fca6ba-406f-4ec2-a3dd-9677f7215dfe"),
+        character_uid=ACTIVE_CHARACTER_UID,
     )
 
     content = resolvers.resolve_quest_chapter(FileContentSource(REAL_DATA), quest, chapter_uid)
@@ -234,11 +256,11 @@ def test_list_quests_uses_character_uid_as_the_only_tie_breaker() -> None:
     quests = resolvers.list_quests(source)
 
     assert [quest.character_uid for quest in quests] == [
-        UUID("c6fca6ba-406f-4ec2-a3dd-9677f7215dfe"),
-        UUID("481c1c0e-d1c8-46c1-bd9c-823660c1e39a"),
-        UUID("b505a441-2f48-4616-9c87-d6a16589d7b5"),
-        UUID("79a8a81a-aa02-4a97-b4de-36e37bd923ae"),
-        UUID("d52fae6c-e439-4b47-beb7-8c00485be58f"),
+        ACTIVE_CHARACTER_UID,
+        OTHER_ACTIVE_CHARACTER_UID,
+        HAN_SOMIN_CHARACTER_UID,
+        PARK_SERA_CHARACTER_UID,
+        SEO_JIAN_CHARACTER_UID,
     ]
 
 

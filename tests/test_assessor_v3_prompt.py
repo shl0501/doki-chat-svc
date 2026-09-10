@@ -39,7 +39,7 @@ _V1_MATRIX_FIRST_LINE = (
 
 
 _REASON_AXIS_MATRIX_INTRO = archived_chapter_content(
-    "han-seoyun-quest-v10", "FIRST_MEETING_CAFE"
+    ARCHIVED_HAN_QUEST_REVISION, "FIRST_MEETING_CAFE"
 ).prompt_frame.assessment.reason_axis_matrix_intro
 
 
@@ -131,7 +131,7 @@ def test_compile_assessment_r5_vocabulary_v3_wires_matrix_schema_and_version_tog
     }
 
     default_compiled = split_compiler(
-        "han-seoyun-quest-v10", "FIRST_DATE_MUSICAL"
+        ARCHIVED_HAN_QUEST_REVISION, "FIRST_DATE_MUSICAL"
     ).compile_assessment(**common)
     source = FileContentSource(PROJECT_ROOT / "data")
     old_bundle = resolve_split_prompt_bundle(source, "first-date-musical-r5-v2")
@@ -140,7 +140,7 @@ def test_compile_assessment_r5_vocabulary_v3_wires_matrix_schema_and_version_tog
     # frame rather than whichever frame the pointer has since moved to.
     old_frame = resolve_prompt_frame(source, old_bundle.effective_frame_revision)
     old_compiled = split_compiler(
-        "han-seoyun-quest-v10",
+        ARCHIVED_HAN_QUEST_REVISION,
         "FIRST_DATE_MUSICAL",
         bundle=old_bundle,
         frame=old_frame,
@@ -156,7 +156,7 @@ def test_compile_assessment_r5_vocabulary_v3_wires_matrix_schema_and_version_tog
     # (한 이름 = 한 wire), so derive it from the pointer instead of pinning a code
     # constant that content reissues move past.
     served_assessor_version = archived_chapter_content(
-        "han-seoyun-quest-v10", "FIRST_DATE_MUSICAL"
+        ARCHIVED_HAN_QUEST_REVISION, "FIRST_DATE_MUSICAL"
     ).prompt_bundle.assessment.prompt_version
     assert default_compiled.prompt_version == served_assessor_version
     assert served_assessor_version != R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION
@@ -220,7 +220,7 @@ def _assessment_system_blobs(
 
 
 def _first_meeting_assessment_system_blobs(frame: PromptFrame) -> list[str]:
-    return _assessment_system_blobs("han-seoyun-quest-v10", "FIRST_MEETING_CAFE", frame)
+    return _assessment_system_blobs(ARCHIVED_HAN_QUEST_REVISION, "FIRST_MEETING_CAFE", frame)
 
 
 def _assessor_contract_blob(quest_revision: str, chapter_key: str) -> str:
@@ -240,7 +240,7 @@ def test_assessment_system_message_inserts_frame_reason_semantics() -> None:
     authored assessor contract. This pins the frame slot as the seam a later content
     task can author into without editing `split.py` again.
     """
-    content = archived_chapter_content("han-seoyun-quest-v10", "FIRST_MEETING_CAFE")
+    content = archived_chapter_content(ARCHIVED_HAN_QUEST_REVISION, "FIRST_MEETING_CAFE")
     marker = "- UNITTEST_REASON_SEMANTICS_ONLY"
     frame = replace(
         content.prompt_frame,
@@ -262,7 +262,7 @@ def test_empty_reason_semantics_keeps_the_current_assessor_system_blob() -> None
     pointer, so this pins the compiler's empty branch instead of today's content state
     (a later content task authors semantics onto the served frame).
     """
-    content = archived_chapter_content("han-seoyun-quest-v10", "FIRST_MEETING_CAFE")
+    content = archived_chapter_content(ARCHIVED_HAN_QUEST_REVISION, "FIRST_MEETING_CAFE")
     frame = replace(
         content.prompt_frame,
         assessment=replace(content.prompt_frame.assessment, reason_semantics=""),
@@ -285,7 +285,7 @@ def test_served_assessor_contract_does_not_repeat_the_reason_table() -> None:
     that re-authored either would duplicate the frame's bullets in the served wire, so
     this asserts on pointer-current content rather than a synthesized frame.
     """
-    content = archived_chapter_content("han-seoyun-quest-v10", "FIRST_MEETING_CAFE")
+    content = archived_chapter_content(ARCHIVED_HAN_QUEST_REVISION, "FIRST_MEETING_CAFE")
     contract = content.prompt_bundle.assessment.contract
     semantics = content.prompt_frame.assessment.reason_semantics
 
@@ -302,7 +302,7 @@ def test_served_assessor_wire_carries_each_shared_reason_bullet_exactly_once() -
     model actually receives, which is where a chapter-local re-author or a second frame
     insertion would surface. The matrix keeps all 13 rules-v2 codes.
     """
-    content = archived_chapter_content("han-seoyun-quest-v10", "FIRST_MEETING_CAFE")
+    content = archived_chapter_content(ARCHIVED_HAN_QUEST_REVISION, "FIRST_MEETING_CAFE")
     joined = "\n".join(_first_meeting_assessment_system_blobs(content.prompt_frame))
     bullets = [
         line
@@ -327,9 +327,9 @@ def test_served_assessor_wire_carries_each_shared_reason_bullet_exactly_once() -
 @pytest.mark.parametrize(
     ("quest_revision", "chapter_key"),
     [
-        ("han-seoyun-quest-v10", "FIRST_MEETING_CAFE"),
-        ("han-seoyun-quest-v10", "FIRST_DATE_MUSICAL"),
-        ("han-seoyun-quest-v10", "SOME_DATE_YAJANG"),
+        (ARCHIVED_HAN_QUEST_REVISION, "FIRST_MEETING_CAFE"),
+        (ARCHIVED_HAN_QUEST_REVISION, "FIRST_DATE_MUSICAL"),
+        (ARCHIVED_HAN_QUEST_REVISION, "SOME_DATE_YAJANG"),
         ("wang-dagyeong-quest-v11", "WANG_FIRST_MEETING_NIGHT_STORE"),
         ("wang-dagyeong-quest-v11", "WANG_FIRST_DATE_PHOTO_BOOTH"),
         ("wang-dagyeong-quest-v11", "WANG_SOME_DATE_POJANG"),
@@ -361,7 +361,7 @@ def test_assessor_contract_without_the_relationship_header_fails_loudly() -> Non
     Appending would file relationship-evidence rules under whichever section happens to
     come last, which is exactly the placement bug this seam exists to prevent.
     """
-    content = archived_chapter_content("han-seoyun-quest-v10", "FIRST_MEETING_CAFE")
+    content = archived_chapter_content(ARCHIVED_HAN_QUEST_REVISION, "FIRST_MEETING_CAFE")
 
     with pytest.raises(ValueError, match="RELATIONSHIP_EVIDENCE"):
         _assessment_system_contract(content.prompt_frame, "[TURN_ASSESSOR: x]\nno sections")

@@ -1,36 +1,37 @@
 from __future__ import annotations
 
-from uuid import UUID
-
 from relationship_quest_chat.adapters.storage.in_memory import (
     InMemoryChapterRunRepository,
 )
-from tests.support.free_chat_ids import (
-    PARK_SERA_CHARACTER_UID,
-    PARK_SERA_VIDEO_CALL_UID,
+from tests.support.content import (
+    ACTIVE_CHARACTER_UID,
+    HAN_SOMIN_CHARACTER_UID,
+    OTHER_ACTIVE_CHARACTER_UID,
+    SEO_JIAN_CHARACTER_UID,
 )
+from tests.support.free_chat_ids import PARK_SERA_CHARACTER_UID, PARK_SERA_VIDEO_CALL_UID
 from tests.support.scripted_pipeline import ScriptedPipeline, ScriptedPipelineFactory
 from tests.support.uid_run_store import UidRunStore as RunStore
 
 EXPECTED_FREE_CHAT = {
     "lee-seoyeon": (
-        UUID("c6fca6ba-406f-4ec2-a3dd-9677f7215dfe"),
+        ACTIVE_CHARACTER_UID,
         "0a7c5ad6-a7a4-42aa-b1a7-f582ee0d6afa",
     ),
     "park-sera": (
-        UUID("79a8a81a-aa02-4a97-b4de-36e37bd923ae"),
-        "a7c0f1e2-5d3b-4c9e-9f21-7b6e2d4c8a10",
+        PARK_SERA_CHARACTER_UID,
+        str(PARK_SERA_VIDEO_CALL_UID),
     ),
     "lee-haeun": (
-        UUID("481c1c0e-d1c8-46c1-bd9c-823660c1e39a"),
+        OTHER_ACTIVE_CHARACTER_UID,
         "ca9ccf9d-bdf1-428c-b010-9bf2728c06ba",
     ),
     "han-somin": (
-        UUID("b505a441-2f48-4616-9c87-d6a16589d7b5"),
+        HAN_SOMIN_CHARACTER_UID,
         "754c4f04-d557-4b10-a025-9550766b57e7",
     ),
     "seo-jian": (
-        UUID("d52fae6c-e439-4b47-beb7-8c00485be58f"),
+        SEO_JIAN_CHARACTER_UID,
         "9780c8c6-9beb-4ed8-af13-1bc067105012",
     ),
 }

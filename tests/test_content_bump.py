@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 from dataclasses import replace
 from pathlib import Path
-from uuid import UUID
 
 import pytest
 
@@ -24,6 +23,12 @@ from relationship_quest_chat.domain.content.resolvers import (
     quest_for_character_uid,
     resolve_quest_chapter,
 )
+from tests.support.content import (
+    ACTIVE_CH1_UID,
+    ACTIVE_CHARACTER_UID,
+    ACTIVE_CHARACTER_UIDS,
+    active_chapter_count,
+)
 from tests.support.legacy_release import (
     ACTIVE_CHARACTER_UID_STRINGS,
     LEGACY_ACTIVE_QUESTS,
@@ -35,8 +40,6 @@ from tests.support.paths import DATA_DIR
 DATA = DATA_DIR
 _SOURCE = FileContentSource(DATA)
 ACTIVE_CH1 = "LEE_SEOYEON_FIRST_MEETING_CAFE"
-ACTIVE_CHARACTER_UID = UUID("c6fca6ba-406f-4ec2-a3dd-9677f7215dfe")
-ACTIVE_CH1_UID = UUID("74d2ca6b-83b0-4cc4-94c2-5d61e0962166")
 # 레거시 릴리스 재현 시 레거시 이후에 발급된 중간 revision 도 전부 지운다 — 남겨 두면
 # uid-canonical bump 가 계산한 next_revision 과 파일 이름이 충돌한다. 목록은 pin 하지 않고
 # 디스크의 `<slug>-quest-vN` 중 레거시 번호보다 큰 것 전부로 계산한다.
@@ -230,9 +233,9 @@ def test_frame_bump_reissues_every_served_bundle_and_its_chain_once_per_quest(
     plan = plan_bump(root, frame=target_frame)
     kinds = [w.kind for w in plan.writes]
     # 15개 gated 챕터 + 다섯 캐릭터의 FREE_CHAT 통화 챕터.
-    assert kinds.count("split_prompt_bundle") == 20
-    assert kinds.count("chapter_definition") == 20
-    assert kinds.count("quest") == 5
+    assert kinds.count("split_prompt_bundle") == active_chapter_count()
+    assert kinds.count("chapter_definition") == active_chapter_count()
+    assert kinds.count("quest") == len(ACTIVE_CHARACTER_UIDS)
     assert {u[1] for u in plan.pointer_updates} == set(ACTIVE_CHARACTER_UID_STRINGS)
 
     apply_bump(plan, root)

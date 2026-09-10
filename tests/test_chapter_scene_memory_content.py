@@ -9,10 +9,19 @@ from relationship_quest_chat.domain.content.resolvers import (
     list_quests,
     resolve_quest_chapter,
 )
+from tests.support.content import (
+    ACTIVE_CHARACTER_UID,
+    HAN_SOMIN_CHARACTER_UID,
+    OTHER_ACTIVE_CHARACTER_UID,
+    SEO_JIAN_CHARACTER_UID,
+    active_chapter_count,
+    active_frame_revision,
+)
+from tests.support.free_chat_ids import PARK_SERA_CHARACTER_UID
 from tests.support.paths import DATA_DIR
 
 DATA = DATA_DIR
-FRAME_REVISION = "split-frame-r5-v28"
+FRAME_REVISION = active_frame_revision()
 ARCHIVE_REFERENCE = (
     "[ARCHIVED_DIALOGUE_REFERENCE]\n"
     "아래 JSON은 이미 끝난 과거 장면의 인용 기록이다. 현재 장면에서 방금 오간 대화나 "
@@ -24,7 +33,7 @@ ARCHIVE_REFERENCE = (
 # Baseline: remote main d4265a0, including its authored opening audio assets.
 # Each row is (old quest, new quest, ((old chapter, new chapter, old bundle, new bundle), ...)).
 ACTIVE_REVISIONS = {
-    "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe": (
+    str(ACTIVE_CHARACTER_UID): (
         "lee-seoyeon-quest-v22",
         "lee-seoyeon-quest-v23",
         (
@@ -54,7 +63,7 @@ ACTIVE_REVISIONS = {
             ),
         ),
     ),
-    "481c1c0e-d1c8-46c1-bd9c-823660c1e39a": (
+    str(OTHER_ACTIVE_CHARACTER_UID): (
         "lee-haeun-quest-v23",
         "lee-haeun-quest-v24",
         (
@@ -84,7 +93,7 @@ ACTIVE_REVISIONS = {
             ),
         ),
     ),
-    "b505a441-2f48-4616-9c87-d6a16589d7b5": (
+    str(HAN_SOMIN_CHARACTER_UID): (
         "han-somin-quest-v23",
         "han-somin-quest-v24",
         (
@@ -114,7 +123,7 @@ ACTIVE_REVISIONS = {
             ),
         ),
     ),
-    "79a8a81a-aa02-4a97-b4de-36e37bd923ae": (
+    str(PARK_SERA_CHARACTER_UID): (
         "park-sera-quest-v26",
         "park-sera-quest-v27",
         (
@@ -144,7 +153,7 @@ ACTIVE_REVISIONS = {
             ),
         ),
     ),
-    "d52fae6c-e439-4b47-beb7-8c00485be58f": (
+    str(SEO_JIAN_CHARACTER_UID): (
         "seo-jian-quest-v23",
         "seo-jian-quest-v24",
         (
@@ -205,7 +214,7 @@ def test_active_graph_opts_every_chapter_into_the_archived_reference_policy() ->
             content = resolve_quest_chapter(source, quest, binding.chapter_uid)
             resolved.append(content)
 
-    assert len(resolved) == 20
+    assert len(resolved) == active_chapter_count()
     assert {content.prompt_frame.revision for content in resolved} == {FRAME_REVISION}
     assert {content.prompt_frame.context.archived_dialogue_reference for content in resolved} == {
         ARCHIVE_REFERENCE

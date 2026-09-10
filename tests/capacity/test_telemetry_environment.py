@@ -7,6 +7,7 @@ import sys
 
 import pytest
 
+from tests.support.capacity_scenarios import fake_pg_dsn
 from tests.support.paths import REPO_ROOT
 
 
@@ -21,7 +22,7 @@ def test_sanitized_child_keeps_only_owned_telemetry_and_fake_provider_credential
             {
                 "CHAT_URL": "http://127.0.0.1:32001",
                 "FAKE_URL": "http://127.0.0.1:32002",
-                "RQC_DATABASE_URL": "postgresql+psycopg://fixture@127.0.0.1:32003/unit_fixture",
+                "RQC_DATABASE_URL": fake_pg_dsn("unit_fixture", driver="postgresql+psycopg"),
                 "INTERNAL_TOKEN": "synthetic-unit-internal-token",
                 "SOURCE_CHAT": str(source),
                 "CHAT_ENV": {"RQC_LIFECYCLE_COMMANDS_ENABLED": "true"},

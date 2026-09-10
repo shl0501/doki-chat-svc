@@ -13,6 +13,17 @@ import pytest
 
 import tests.support.served_wire as served_wire_support
 from relationship_quest_chat.domain.prompting.models import ChatMessage
+from tests.support.content import (
+    ACTIVE_CH1_UID,
+    ACTIVE_CHARACTER_UID,
+    HAN_SOMIN_CH1_UID,
+    HAN_SOMIN_CHARACTER_UID,
+    OTHER_ACTIVE_CH1_UID,
+    OTHER_ACTIVE_CHARACTER_UID,
+    SEO_JIAN_CH1_UID,
+    SEO_JIAN_CHARACTER_UID,
+)
+from tests.support.free_chat_ids import PARK_SERA_CH1_UID, PARK_SERA_CHARACTER_UID
 from tests.support.served_wire import (
     FIXTURE_PATH,
     served_chapters,
@@ -57,24 +68,24 @@ def test_fixture_distinguishes_active_text_no_repair_from_legacy_json_repair() -
     "character_id,chapter_id",
     (
         (
-            UUID("b505a441-2f48-4616-9c87-d6a16589d7b5"),
-            UUID("495aea8d-fd46-474b-a1b3-62d718020e03"),
+            HAN_SOMIN_CHARACTER_UID,
+            HAN_SOMIN_CH1_UID,
         ),
         (
-            UUID("481c1c0e-d1c8-46c1-bd9c-823660c1e39a"),
-            UUID("4a0d2292-c644-42ad-852f-97a892854fdd"),
+            OTHER_ACTIVE_CHARACTER_UID,
+            OTHER_ACTIVE_CH1_UID,
         ),
         (
-            UUID("c6fca6ba-406f-4ec2-a3dd-9677f7215dfe"),
-            UUID("74d2ca6b-83b0-4cc4-94c2-5d61e0962166"),
+            ACTIVE_CHARACTER_UID,
+            ACTIVE_CH1_UID,
         ),
         (
-            UUID("79a8a81a-aa02-4a97-b4de-36e37bd923ae"),
-            UUID("8912e677-4f33-47b5-9cc3-a4a5c4c2a9e9"),
+            PARK_SERA_CHARACTER_UID,
+            PARK_SERA_CH1_UID,
         ),
         (
-            UUID("d52fae6c-e439-4b47-beb7-8c00485be58f"),
-            UUID("d999f04d-58ec-47d5-863f-551d92f977b2"),
+            SEO_JIAN_CHARACTER_UID,
+            SEO_JIAN_CH1_UID,
         ),
     ),
 )

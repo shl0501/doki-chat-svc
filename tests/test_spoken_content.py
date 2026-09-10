@@ -6,6 +6,7 @@ import json
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.domain.content.resolvers import list_quests, resolve_quest_chapter
+from tests.support.content import active_chapter_count, active_frame_revision
 from tests.support.paths import DATA_DIR
 
 DATA = DATA_DIR
@@ -29,8 +30,8 @@ def test_all_twenty_active_chapters_use_single_call_speech_act_contract() -> Non
         for quest in list_quests(source)
         for binding in quest.chapters
     ]
-    assert len(chapters) == 20
-    assert {c.prompt_bundle.effective_frame_revision for c in chapters} == {"split-frame-r5-v28"}
+    assert len(chapters) == active_chapter_count()
+    assert {c.prompt_bundle.effective_frame_revision for c in chapters} == {active_frame_revision()}
     assert all(c.prompt_frame.writer.speech_edit_policy is None for c in chapters)
     for chapter in chapters:
         assert "대개 짧은 1~2문장" in chapter.prompt_bundle.dialogue.contract

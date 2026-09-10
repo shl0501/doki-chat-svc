@@ -30,11 +30,12 @@ from relationship_quest_chat.domain.content.aggregates import (
     CompiledRelease,
     GenerationModelConfigSelection,
 )
+from tests.support.content import ACTIVE_CHARACTER_UID
 from tests.support.paths import DATA_DIR
 
 pytestmark = pytest.mark.pg
 DATA = DATA_DIR
-LEE_SEOYEON_UID = "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe"
+LEE_SEOYEON_UID = str(ACTIVE_CHARACTER_UID)
 
 
 def _copy_tree(tmp_path: Path) -> Path:

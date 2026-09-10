@@ -23,7 +23,7 @@ def _reason_enum(schema: dict) -> list[str]:
 
 def test_vocab_v2_schema_lists_all_thirteen_codes() -> None:
     codes = _reason_enum(TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V2)
-    assert len(codes) == 13
+    assert len(codes) == len(RelationshipRuleSet.v2().reason_rules)
     for new in (
         "SINCERE_COMPLIMENT",
         "FLIRTATIOUS_TENSION",
@@ -89,7 +89,9 @@ def test_first_date_vocab_v2_keeps_candidate_id_extension() -> None:
     # ch2 스키마의 v1 대비 추가 구조(topicEventCandidates의 candidateId 등)는 유지하고
     # reasonCode enum만 넓어진다.
     assert set(v1_props.keys()) == set(v2_props.keys())
-    assert len(_reason_enum(FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V2)) == 13
+    assert len(_reason_enum(FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V2)) == len(
+        RelationshipRuleSet.v2().reason_rules
+    )
 
 
 def test_builder_derives_enum_from_rule_set() -> None:

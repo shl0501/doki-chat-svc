@@ -13,6 +13,7 @@ from scripts.capacity.faults import (
     check_sequence,
     owners_idle,
 )
+from tests.support.capacity_scenarios import fake_pg_dsn
 from tests.support.paths import REPO_ROOT
 
 
@@ -250,7 +251,7 @@ def test_runtime_guard_rejects_non_disposable_db_and_nonprivate_seed(tmp_path):
         "API_URL": "http://127.0.0.1:1000",
         "CHAT_URL": "http://127.0.0.1:1001",
         "FAKE_URL": "http://127.0.0.1:1002",
-        "RQC_DATABASE_URL": "postgresql://fixture@127.0.0.1:1003/rqc_test_faults",
+        "RQC_DATABASE_URL": fake_pg_dsn("rqc_test_faults"),
         "API_DATABASE_URL": "postgresql+asyncpg://fixture@127.0.0.1:1003/api_test_faults",
         "INTERNAL_TOKEN": "synthetic",
         "SOURCE_CHAT": str(REPO_ROOT),

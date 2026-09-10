@@ -4,7 +4,6 @@ import hashlib
 import json
 import shutil
 from pathlib import Path
-from uuid import UUID
 
 import pytest
 
@@ -16,6 +15,12 @@ from relationship_quest_chat.content_cli.loader import (
 )
 from relationship_quest_chat.domain.content.resolvers import quest_for_character_uid
 from tests.support.active_content import active_quest_revision
+from tests.support.content import (
+    ACTIVE_CHARACTER_UID,
+    HAN_SOMIN_CHARACTER_UID,
+    OTHER_ACTIVE_CHARACTER_UID,
+    SEO_JIAN_CHARACTER_UID,
+)
 from tests.support.content_tree import (
     FIXTURE_CHARACTER_ID,
     FIXTURE_QUEST_PAYLOAD,
@@ -24,19 +29,20 @@ from tests.support.content_tree import (
     build_fixture_data_tree,
     write_json,
 )
+from tests.support.free_chat_ids import PARK_SERA_CHARACTER_UID
 
-LEE_SEOYEON_UID = "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe"
-LEE_HAEUN_UID = "481c1c0e-d1c8-46c1-bd9c-823660c1e39a"
+LEE_SEOYEON_UID = str(ACTIVE_CHARACTER_UID)
+LEE_HAEUN_UID = str(OTHER_ACTIVE_CHARACTER_UID)
 
 _SOURCE = FileContentSource(REAL_DATA)
 
 # 승격 뒤의 활성 캐릭터 카탈로그와, revision 없이 명시적으로 내려간 donor 캐릭터.
 ACTIVE_CHARACTER_UIDS = (
-    UUID("c6fca6ba-406f-4ec2-a3dd-9677f7215dfe"),
-    UUID("481c1c0e-d1c8-46c1-bd9c-823660c1e39a"),
-    UUID("b505a441-2f48-4616-9c87-d6a16589d7b5"),
-    UUID("79a8a81a-aa02-4a97-b4de-36e37bd923ae"),
-    UUID("d52fae6c-e439-4b47-beb7-8c00485be58f"),
+    ACTIVE_CHARACTER_UID,
+    OTHER_ACTIVE_CHARACTER_UID,
+    HAN_SOMIN_CHARACTER_UID,
+    PARK_SERA_CHARACTER_UID,
+    SEO_JIAN_CHARACTER_UID,
 )
 RETIRED_CHARACTER_IDS = ("han-seoyun", "wang-dagyeong", "moon-haewon")
 

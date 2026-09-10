@@ -36,12 +36,13 @@ from relationship_quest_chat.domain.topic.models import (
 from tests.support.content import (
     ACTIVE_CH1_UID,
     ACTIVE_CHARACTER_UID,
+    ARCHIVED_HAN_QUEST_REVISION,
     archived_chapter_content,
     chapter_content,
     chapter_contract,
 )
 
-_HAN_CH1 = archived_chapter_content("han-seoyun-quest-v10", "FIRST_MEETING_CAFE")
+_HAN_CH1 = archived_chapter_content(ARCHIVED_HAN_QUEST_REVISION, "FIRST_MEETING_CAFE")
 
 
 def _start(runtime: ChapterRuntime, run_id: str, **kwargs):
@@ -118,7 +119,7 @@ def _ch2_snapshot():
     back to the legacy ch1 STRANGER state, even in a beat-focused unit fixture.
     """
     runtime = ChapterRuntime()
-    contract = chapter_contract("han-seoyun-quest-v10", "FIRST_DATE_MUSICAL")
+    contract = chapter_contract(ARCHIVED_HAN_QUEST_REVISION, "FIRST_DATE_MUSICAL")
     assets = load_chapter_assets("FIRST_DATE_MUSICAL")
     snapshot = runtime.start(
         "split-ch2-beat",
@@ -494,7 +495,7 @@ def test_ch2_ready_proposal_settles_pass_and_completes_via_contract_not_ch1_judg
     literals) — and `complete()` succeeds without needing a MUSICAL objective (since
     ch2's `objective_activity is None`), recording the contract's `completion_events`
     on the completed snapshot."""
-    contract = chapter_contract("han-seoyun-quest-v10", "FIRST_DATE_MUSICAL")
+    contract = chapter_contract(ARCHIVED_HAN_QUEST_REVISION, "FIRST_DATE_MUSICAL")
     assets = load_chapter_assets("FIRST_DATE_MUSICAL")
     runtime = ChapterRuntime()
     snapshot = runtime.start(
@@ -562,7 +563,7 @@ def test_turn_limit_reads_contract_not_legacy_template() -> None:
     `CoreChapterTemplate`, so which one the runtime actually consults was invisible
     (SDD 07 §13 item 4). Pinning a contract whose `turn_limit` differs from the legacy
     template's default (10) makes the single source observable: the contract must win."""
-    contract = replace(chapter_contract("han-seoyun-quest-v10", "FIRST_MEETING_CAFE"), turn_limit=3)
+    contract = replace(chapter_contract(ARCHIVED_HAN_QUEST_REVISION, "FIRST_MEETING_CAFE"), turn_limit=3)
     runtime = ChapterRuntime()
     snapshot = _start(runtime, "split-contract-turn-limit", contract=contract)
 
@@ -588,7 +589,7 @@ def test_final_proposal_turn_limit_reads_contract_not_legacy_template() -> None:
     """The same single-source rule on `begin_final_proposal`: with a 2-turn contract, a
     proposal arriving as turn 3 exceeds the chapter's budget even though the legacy
     template would still allow it."""
-    contract = replace(chapter_contract("han-seoyun-quest-v10", "FIRST_MEETING_CAFE"), turn_limit=2)
+    contract = replace(chapter_contract(ARCHIVED_HAN_QUEST_REVISION, "FIRST_MEETING_CAFE"), turn_limit=2)
     runtime = ChapterRuntime()
     snapshot = _start(runtime, "split-contract-proposal-limit", contract=contract)
     snapshot = runtime.commit_dialogue(
@@ -629,7 +630,7 @@ def test_start_raises_when_explicit_initial_state_stage_mismatches_contract_entr
     produced."""
     runtime = ChapterRuntime()
     # entry_stage=Stage.ACQUAINTANCE
-    contract = chapter_contract("han-seoyun-quest-v10", "FIRST_DATE_MUSICAL")
+    contract = chapter_contract(ARCHIVED_HAN_QUEST_REVISION, "FIRST_DATE_MUSICAL")
     assets = load_chapter_assets("FIRST_DATE_MUSICAL")
     mismatched_state = RelationshipState()  # defaults to Stage.STRANGER
 
@@ -646,7 +647,7 @@ def test_start_keeps_legacy_ch1_stranger_default_when_initial_state_is_omitted()
     snapshot = _start(
         ChapterRuntime(),
         "split-ch1-default",
-        contract=chapter_contract("han-seoyun-quest-v10", "FIRST_MEETING_CAFE"),
+        contract=chapter_contract(ARCHIVED_HAN_QUEST_REVISION, "FIRST_MEETING_CAFE"),
     )
 
     assert snapshot.state == RelationshipState()
@@ -656,8 +657,8 @@ def test_start_keeps_legacy_ch1_stranger_default_when_initial_state_is_omitted()
 @pytest.mark.parametrize(
     "contract",
     [
-        chapter_contract("han-seoyun-quest-v10", "FIRST_DATE_MUSICAL"),
-        chapter_contract("han-seoyun-quest-v10", "SOME_DATE_YAJANG"),
+        chapter_contract(ARCHIVED_HAN_QUEST_REVISION, "FIRST_DATE_MUSICAL"),
+        chapter_contract(ARCHIVED_HAN_QUEST_REVISION, "SOME_DATE_YAJANG"),
     ],
 )
 def test_start_requires_explicit_initial_state_after_first_chapter(

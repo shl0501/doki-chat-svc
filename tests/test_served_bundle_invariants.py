@@ -30,7 +30,7 @@ from relationship_quest_chat.domain.prompting.split import (
     compiler_for_bundle,
 )
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
-from tests.support.content import DATA
+from tests.support.content import DATA, active_chapter_count
 from tests.support.served_wire import served_chapters
 
 _DIALOGUE_MODEL = "dialogue-gemini-3-6-flash-native-minimal-v1"
@@ -117,7 +117,7 @@ def test_current_manifest_selects_the_fixed_native_minimal_dialogue_model_only()
     active_bundle_revisions: set[str] = set()
 
     targets = served_chapters()
-    assert len(targets) == 20
+    assert len(targets) == active_chapter_count()
     for character_uid, chapter_uid in targets:
         quest = quest_for_character_uid(source, character_uid)
         content = resolve_quest_chapter(source, quest, chapter_uid)

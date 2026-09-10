@@ -24,6 +24,14 @@ from relationship_quest_chat.domain.content.resolvers import (
     list_quests,
     resolve_quest,
 )
+from tests.support.content import (
+    ACTIVE_CHARACTER_UID,
+    ARCHIVED_HAN_QUEST_REVISION,
+    HAN_SOMIN_CHARACTER_UID,
+    OTHER_ACTIVE_CHARACTER_UID,
+    SEO_JIAN_CHARACTER_UID,
+)
+from tests.support.free_chat_ids import PARK_SERA_CHARACTER_UID
 from tests.support.paths import REPO_ROOT
 
 REPO = REPO_ROOT
@@ -33,7 +41,7 @@ DATA = REPO / "data"
 # 것이 의도다 — pointer가 더 이상 이 값을 가리키지 않으므로 트리에서 유도할 수 없고,
 # 열린 run이 pin한 값이 바뀌지 않았음을 증명하는 것이 이 테스트의 목적이다.
 LEGACY_QUEST_REVISIONS = {
-    "han-seoyun": "han-seoyun-quest-v10",
+    "han-seoyun": ARCHIVED_HAN_QUEST_REVISION,
     "wang-dagyeong": "wang-dagyeong-quest-v11",
     "moon-haewon": "moon-haewon-quest-v3",
 }
@@ -128,11 +136,11 @@ def test_legacy_quest_files_are_not_deleted(revision: str) -> None:
 
 def test_catalog_order_is_deterministic() -> None:
     assert [str(quest.character_uid) for quest in list_quests(_source())] == [
-        "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
-        "481c1c0e-d1c8-46c1-bd9c-823660c1e39a",
-        "b505a441-2f48-4616-9c87-d6a16589d7b5",
-        "79a8a81a-aa02-4a97-b4de-36e37bd923ae",
-        "d52fae6c-e439-4b47-beb7-8c00485be58f",
+        str(ACTIVE_CHARACTER_UID),
+        str(OTHER_ACTIVE_CHARACTER_UID),
+        str(HAN_SOMIN_CHARACTER_UID),
+        str(PARK_SERA_CHARACTER_UID),
+        str(SEO_JIAN_CHARACTER_UID),
     ]
 
 

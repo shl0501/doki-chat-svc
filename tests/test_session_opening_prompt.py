@@ -46,6 +46,7 @@ from tests.support.content import (
     ACTIVE_CH1_UID,
     ACTIVE_CH2_UID,
     ACTIVE_CHARACTER_UID,
+    ARCHIVED_HAN_QUEST_REVISION,
     archived_chapter_content,
     chapter_content,
     chapter_contract,
@@ -91,7 +92,7 @@ def _v9_frame():
 
 
 def _v9_compiler(
-    quest_revision: str = "han-seoyun-quest-v10",
+    quest_revision: str = ARCHIVED_HAN_QUEST_REVISION,
     chapter_key: str = "FIRST_MEETING_CAFE",
 ):
     content = archived_chapter_content(quest_revision, chapter_key)
@@ -268,7 +269,7 @@ def test_compile_opening_includes_archive_meeting_persona_and_profile() -> None:
 
 
 def test_compile_opening_prompt_version_names_compiler_and_v9_frame() -> None:
-    content = archived_chapter_content("han-seoyun-quest-v10", "FIRST_MEETING_CAFE")
+    content = archived_chapter_content(ARCHIVED_HAN_QUEST_REVISION, "FIRST_MEETING_CAFE")
     compiled = _v9_compiler().compile_opening(
         persona=_r5(),
         relationship_profile=_profile("han-seoyun-first-meeting-r1"),
@@ -293,7 +294,7 @@ def test_compile_opening_prompt_version_names_compiler_and_v9_frame() -> None:
 
 
 def test_compile_opening_rejects_v8_frame() -> None:
-    contract = chapter_contract("han-seoyun-quest-v10", "FIRST_MEETING_CAFE")
+    contract = chapter_contract(ARCHIVED_HAN_QUEST_REVISION, "FIRST_MEETING_CAFE")
     with pytest.raises(ValueError, match="opening prompt frame is unavailable"):
         split_compiler().compile_opening(
             persona=_r5(),
@@ -310,7 +311,7 @@ def test_compile_opening_rejects_v8_frame() -> None:
 
 
 def test_compile_dialogue_frozen_prompt_hash_is_unchanged() -> None:
-    contract = chapter_contract("han-seoyun-quest-v10", "FIRST_MEETING_CAFE")
+    contract = chapter_contract(ARCHIVED_HAN_QUEST_REVISION, "FIRST_MEETING_CAFE")
     compiled = split_compiler().compile_dialogue(
         persona=_r5(),
         relationship_profile=_profile("han-seoyun-first-meeting-r1"),
@@ -335,7 +336,7 @@ class _BoomDialogueVerifier:
 
 
 def _opening_pipeline(*, dialogue_client, prompt_compiler=None, verifier=None):
-    content = archived_chapter_content("han-seoyun-quest-v10", "FIRST_MEETING_CAFE")
+    content = archived_chapter_content(ARCHIVED_HAN_QUEST_REVISION, "FIRST_MEETING_CAFE")
     return ChapterModelPipeline(
         dialogue_client=dialogue_client,
         assessor_client=StubStructuredAuthorClient([]),
@@ -390,7 +391,7 @@ def test_generate_opening_plain_text_does_not_repair() -> None:
 
 
 def test_generate_opening_structured_repair_uses_opening_repair_operation() -> None:
-    content = archived_chapter_content("han-seoyun-quest-v10", "FIRST_MEETING_CAFE")
+    content = archived_chapter_content(ARCHIVED_HAN_QUEST_REVISION, "FIRST_MEETING_CAFE")
     json_bundle = replace(
         replace(content.prompt_bundle, frame_revision="split-frame-r5-v10"),
         dialogue=replace(

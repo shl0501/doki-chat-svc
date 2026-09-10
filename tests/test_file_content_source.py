@@ -16,6 +16,13 @@ from relationship_quest_chat.ports.content_registry import (
     UnknownContentPointer,
     UnknownContentRevision,
 )
+from tests.support.content import (
+    ACTIVE_CHARACTER_UID,
+    HAN_SOMIN_CHARACTER_UID,
+    OTHER_ACTIVE_CHARACTER_UID,
+    SEO_JIAN_CHARACTER_UID,
+)
+from tests.support.free_chat_ids import PARK_SERA_CHARACTER_UID
 from tests.support.paths import DATA_DIR
 
 DATA = DATA_DIR
@@ -88,11 +95,11 @@ def test_quest_pointers_come_from_the_authored_tree(source: FileContentSource) -
         )
     )
     assert [key for key, _ in expected] == [
-        "481c1c0e-d1c8-46c1-bd9c-823660c1e39a",
-        "79a8a81a-aa02-4a97-b4de-36e37bd923ae",
-        "b505a441-2f48-4616-9c87-d6a16589d7b5",
-        "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
-        "d52fae6c-e439-4b47-beb7-8c00485be58f",
+        str(OTHER_ACTIVE_CHARACTER_UID),
+        str(PARK_SERA_CHARACTER_UID),
+        str(HAN_SOMIN_CHARACTER_UID),
+        str(ACTIVE_CHARACTER_UID),
+        str(SEO_JIAN_CHARACTER_UID),
     ]
     assert source.list_pointers("quest") == expected
 

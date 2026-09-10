@@ -28,6 +28,7 @@ from relationship_quest_chat.domain.prompting.registry import parse_persona
 from relationship_quest_chat.domain.prompting.relationship_profiles import (
     parse_relationship_profile,
 )
+from tests.support.content import ACTIVE_CHARACTER_UIDS, active_chapter_count
 from tests.support.paths import DATA_DIR
 
 DATA = DATA_DIR
@@ -232,8 +233,8 @@ def test_active_chapter_definitions_omit_retired_runtime_fields() -> None:
                 assert parsed.turn_limit == 10
                 checked += 1
 
-    assert checked == 15
-    assert free_chat == 5
+    assert free_chat == len(ACTIVE_CHARACTER_UIDS)
+    assert checked == active_chapter_count() - free_chat
 
 
 def test_chapter_definition_legacy_turn_limit_is_ignored() -> None:

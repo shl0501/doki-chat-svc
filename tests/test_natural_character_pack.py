@@ -5,6 +5,14 @@ import re
 from typing import Any
 
 from tests.support.active_content import active_quest, active_quest_revisions
+from tests.support.content import (
+    ACTIVE_CHARACTER_UID,
+    HAN_SOMIN_CHARACTER_UID,
+    OTHER_ACTIVE_CHARACTER_UID,
+    SEO_JIAN_CHARACTER_UID,
+    active_frame_revision,
+)
+from tests.support.free_chat_ids import PARK_SERA_CHARACTER_UID
 from tests.support.paths import DATA_DIR, REPO_ROOT
 
 DATA = DATA_DIR
@@ -95,16 +103,16 @@ def test_active_pointers_select_the_new_closed_content_graph_and_manifest_record
         item["characterUid"]: item["new"]["questRevision"] for item in manifest["characters"]
     }
     assert historical_manifest_quests == {
-        "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe": "lee-seoyeon-quest-v22",
-        "481c1c0e-d1c8-46c1-bd9c-823660c1e39a": "lee-haeun-quest-v23",
-        "b505a441-2f48-4616-9c87-d6a16589d7b5": "han-somin-quest-v23",
-        "79a8a81a-aa02-4a97-b4de-36e37bd923ae": "park-sera-quest-v26",
-        "d52fae6c-e439-4b47-beb7-8c00485be58f": "seo-jian-quest-v23",
+        str(ACTIVE_CHARACTER_UID): "lee-seoyeon-quest-v22",
+        str(OTHER_ACTIVE_CHARACTER_UID): "lee-haeun-quest-v23",
+        str(HAN_SOMIN_CHARACTER_UID): "han-somin-quest-v23",
+        str(PARK_SERA_CHARACTER_UID): "park-sera-quest-v26",
+        str(SEO_JIAN_CHARACTER_UID): "seo-jian-quest-v23",
     }
 
     for _persona_revision, chapter, profile, bundle in _walk_active_graph():
         assert profile["chapterId"] == chapter["chapterId"]
-        assert bundle["frameRevision"] == "split-frame-r5-v28"
+        assert bundle["frameRevision"] == active_frame_revision()
         assert bundle["compilerOptions"]["writerRegister"] == "v3"
 
         scene = chapter["scene"]
