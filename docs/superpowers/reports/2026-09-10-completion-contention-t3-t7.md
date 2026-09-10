@@ -50,3 +50,28 @@ Chat focused: bounded runner, lifecycle HTTP, run-events HTTP, inline commit cap
 ## T6/T7 남은 제약
 
 연결 수용·생성 처리량·종료 처리량·혼합 시험을 분리해 다시 돌리기 전에는 1,000 통화 지원을 선언하지 않는다. T3 플래그를 켠 부하는 별도 실험이다. T4/T5는 기본 경로를 바꾸므로 다음 혼합 시험의 기준 소스는 API `79e544f` / Chat `276f4723`이다. 기존 1,200초 driver 제한과 cleanup 동시성 4는 유지해야 한다. 같은 호스트 결과를 multi-host/WebRTC/provider 용량으로 해석하지 않는다.
+
+
+## T6 분리 실측
+
+도구는 Chat `25f702d8`에 넣었다. 기존 FAIL 산출물은 덮지 않았다. timeout·슬롯·성공 조건을 늘려 통과시키지 않았다.
+
+### 연결 수용
+
+합성 loopback SSE 1,000개를 8초 동안 동시에 유지했다. peak 1,000, sustained 1,000, 오류 0. 판정은 TRANSPORT_OBSERVED이며 제품 생성·혼합 용량이 아니다. 클라이언트 RLIMIT_NOFILE soft 1,048,575. 산출물 `/private/tmp/rqc-t6-connection-hold-20260910/connection-hold.json` SHA-256 `eb7c02d63aceb3f2c6d6db34de8ba506f940b0810264ad733594b55fd4a008b2`.
+
+### 생성 처리량
+
+`generation-throughput-100`: 예정 메시지 90건을 모두 시작했고 HTTP 200 90건, busy 0, lifecycle retry로 대체하지 않았다. 기능 경로는 통과했고 혼합 시험의 서버 추가 지연 250ms 기준은 실패(메시지 p95 1,066.9ms)로 남겼다. SHA-256 `92a1d0d2511e250e82bf2346b9186b97700d023540a64470a477b4a70de6eb22`.
+
+첫 시드 실패 `API_ENV accepts capacity settings only` 로그는 `/private/tmp/rqc-t6-generation-100-20260910`에 보존했다.
+
+### 종료 처리량
+
+`end-throughput-100`: 준비된 100통화에 독립 end 도착 60건이 모두 200이었다. 재시도(repeat_end)는 없었다. 첫 요청 p95 2,558ms. cleanup에서 나머지 40건도 200. 혼합 기능 판정은 FAIL로 남겼다. SHA-256 `98b0d4cf15367c4fc27d2560b4fd6bcb3e3ea5e741c65f23462d4d08d1077354`.
+
+### 혼합 1,000
+
+기존 `normal-1000-probe`를 API `79e544f`(T4/T5 포함, T3 OFF) / Chat `25f702d8`에서 실행했다. drain 30초 제한으로 TimeoutError. 예정 4,500 중 시작 4,178, busy 322. 메시지 실패 1,926(생성 용량 1,375, 평가 용량 509, 저장 용량 42). 종료 258건 중 성공 17, CHAT_SETTLEMENT_UNAVAILABLE 193, DRIVER_CANCELLED 48. 전체 판정 FAIL. 감사는 완료되지 않았다. partial SHA-256 `1008670f3085af2172340f034c14a16fc6bf14ba07d8f88726680d036aa6030f`. fatal SHA-256 `edb1c3b698367b7cb4178493bb070d7b6d3d7fbb9c893f81117fb3275162287e`.
+
+1·2·4 프로세스 비교와 T3 플래그를 켠 혼합 시험은 실행하지 않았다. 1,000 통화 지원을 선언하지 않는다.

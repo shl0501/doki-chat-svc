@@ -137,4 +137,4 @@ Chat `7339d998`의 최신 PostgreSQL 전체 실행은 539개 통과·1개 실패
 
 ## T3–T5 격리 구현과 미실행 부하
 
-같은 총량 역할 배분·ACK 분리·APPLY_FAILED 원격 반환을 격리 분기에 넣었다. 역할 배분 플래그는 기본 OFF다. 연결·생성·종료 분리 부하와 1,000명 혼합 재시험은 하지 않았다. 기존 FAIL을 유지한다. [구현과 한계](2026-09-10-completion-contention-t3-t7.md)
+같은 총량 역할 배분·ACK 분리·APPLY_FAILED 원격 반환을 격리 분기에 넣었다. 역할 배분 플래그는 기본 OFF다. 합성 SSE 1,000 유지는 TRANSPORT_OBSERVED다. 생성 90/90·종료 60/60 첫 요청은 HTTP 성공이지만 혼합 1,000은 drain timeout과 생성 용량 초과로 FAIL이다. 기존 FAIL을 덮지 않는다. [구현과 한계](2026-09-10-completion-contention-t3-t7.md)
