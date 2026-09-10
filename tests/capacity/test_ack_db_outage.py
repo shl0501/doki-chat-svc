@@ -9,7 +9,7 @@ def owned(tmp_path):
     return dict(
         Id="a" * 64,
         Name="/rqc-capacity-abcdef123456",
-        Config=dict(Image="postgres:17.6-alpine", Labels={"codex.capacity": "abcdef123456"}),
+        Config=dict(Image="postgres:16.15-alpine", Labels={"codex.capacity": "abcdef123456"}),
         HostConfig={"PortBindings": {"5432/tcp": [{"HostIp": "127.0.0.1", "HostPort": "55439"}]}},
         Mounts=[
             dict(

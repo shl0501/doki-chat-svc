@@ -473,7 +473,7 @@ def execute(profile, *, api_source, output, case_runner=None):
                 "POSTGRES_PASSWORD_FILE=/run/secrets/pg-password",
                 "--mount",
                 f"type=bind,source={secret},target=/run/secrets/pg-password,readonly",
-                "postgres:17.6-alpine",
+                "postgres:16.15-alpine",
             ],
             check=True,
             stdout=subprocess.DEVNULL,

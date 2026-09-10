@@ -1,0 +1,73 @@
+{
+  "sessionId": "editorial-tikitaka-20260910-yoon-nari--candidate-206fe78a",
+  "character": "yoon-nari--candidate",
+  "opening": [
+    {
+      "turnNo": 0,
+      "role": "character",
+      "text": "처음 보는 게임이면 오히려 좋아요. 저도 설명 잘하는 척할 기회가 생기거든요."
+    }
+  ],
+  "turns": [
+    {
+      "user": "처음이에요. 오늘은 가볍게 해 보고 싶어요.",
+      "characterDialogue": "가볍게 시작하기엔 딱 좋은 날이네요. 규칙 복잡한 건 다 빼고 바로 시작할 수 있는 걸로 골라드릴게요.",
+      "traceId": "38edb5c69ad775b4e10c382232bdace0",
+      "traceUrl": "https://jp.cloud.langfuse.com/project/cmsahto6g0060ad0k0et9g9ph/traces/38edb5c69ad775b4e10c382232bdace0"
+    },
+    {
+      "user": "네, 하나 골라 주세요.",
+      "characterDialogue": "그럼 이건 어떠세요? 서로 카드 한 장씩 내면서 짧게 눈치싸움하는 건데, 3분이면 규칙 다 익히거든요.",
+      "traceId": "04c056515eee80a8dceb39fe1bdb0e94",
+      "traceUrl": "https://jp.cloud.langfuse.com/project/cmsahto6g0060ad0k0et9g9ph/traces/04c056515eee80a8dceb39fe1bdb0e94"
+    },
+    {
+      "user": "그걸로 해요. 저는 눈치싸움은 잘 못해요. 표정에 다 나온대요.",
+      "characterDialogue": "어, 정말요? 그럼 제가 훨씬 유리하겠네요. 저 지금 표정 엄청 열심히 살피는 중이거든요.",
+      "traceId": "b30d1e06c8fb7a67002046c8292486f4",
+      "traceUrl": "https://jp.cloud.langfuse.com/project/cmsahto6g0060ad0k0et9g9ph/traces/b30d1e06c8fb7a67002046c8292486f4"
+    },
+    {
+      "user": "그럼 저는 아무 카드나 보고 웃을게요. 무슨 카드인지 몰라도 표정은 똑같겠죠.",
+      "characterDialogue": "와, 그거 진짜 무서운 전략인데요? 카드가 뭔지 저만 혼자 고민하다 속겠어요.",
+      "traceId": "afe3aa8ca6fd5b4816a63edae5e0d96b",
+      "traceUrl": "https://jp.cloud.langfuse.com/project/cmsahto6g0060ad0k0et9g9ph/traces/afe3aa8ca6fd5b4816a63edae5e0d96b"
+    },
+    {
+      "user": "연습은 안 해요. 그냥 제가 제 카드도 못 알아보면 둘 다 모르는 상태잖아요.",
+      "characterDialogue": "어, 그건 생각 못 했는데… 그럼 진짜 완벽한 평화 상태네요. 저도 제 카드가 뭔지 모른 척하고 내볼까요?",
+      "traceId": "01e5e6c09eb03ed54ab416fded045f88",
+      "traceUrl": "https://jp.cloud.langfuse.com/project/cmsahto6g0060ad0k0et9g9ph/traces/01e5e6c09eb03ed54ab416fded045f88"
+    },
+    {
+      "user": "그러면 둘 다 모르는데 서로 아는 척하는 게임이 되겠네요.",
+      "characterDialogue": "맞아요, 서로 완전 당당하게 사기 치는 게임이 되는 거죠. 나중에 카드 뒤집었을 때 둘 다 '어?' 하고 놀라겠는데요.",
+      "traceId": "7a49bdcdf842713d7058547010e95e5c",
+      "traceUrl": "https://jp.cloud.langfuse.com/project/cmsahto6g0060ad0k0et9g9ph/traces/7a49bdcdf842713d7058547010e95e5c"
+    },
+    {
+      "user": "네. 저는 그런 실수하는 게 재밌어요. 이번엔 웃긴 말은 나리 씨가 해봐요.",
+      "characterDialogue": "제가 웃긴 말을 하라고요? 갑자기 그렇게 주도권을 넘기시면 저 진짜 부담스러워서 카드 다 떨어뜨릴지도 몰라요.",
+      "traceId": "27dcd372eb3d8552db8386e80ace5fa5",
+      "traceUrl": "https://jp.cloud.langfuse.com/project/cmsahto6g0060ad0k0et9g9ph/traces/27dcd372eb3d8552db8386e80ace5fa5"
+    },
+    {
+      "user": "부담되면 안 해도 돼요. 그냥 차례를 넘겨본 거예요. 그러고 보니 오늘 새로 먹어본 거 있어요?",
+      "characterDialogue": "아, 안 그래도 카페 오기 전에 이상한 음료를 하나 사 먹었거든요. 멜론 맛이 난다길래 집었는데, 왠지 익숙한 오이 맛만 가득하더라고요.",
+      "traceId": "75c161f4dcf15623aae98504ec960ce2",
+      "traceUrl": "https://jp.cloud.langfuse.com/project/cmsahto6g0060ad0k0et9g9ph/traces/75c161f4dcf15623aae98504ec960ce2"
+    },
+    {
+      "user": "멜론인 척 취직한 오이였군요. 저는 오이 좋아해서 오히려 궁금한데요.",
+      "characterDialogue": "오이를 좋아하시면 취향에 딱 맞으실 수도 있겠네요. 전 멜론 달콤한 맛을 기대했다가 혼자 속았다고 생각했거든요.",
+      "traceId": "dc20c6e91191aeb579fe14af5b2976a8",
+      "traceUrl": "https://jp.cloud.langfuse.com/project/cmsahto6g0060ad0k0et9g9ph/traces/dc20c6e91191aeb579fe14af5b2976a8"
+    },
+    {
+      "user": "제 취향은 오이 쪽이고 나리 씨는 멜론 쪽이네요. 다음에는 음료 이름이 정직했으면 좋겠어요. 일단 카드 한 장 낼게요.",
+      "characterDialogue": "음료 이름에 오이 포함 필수라고 적어놔야겠어요. 저도 일단 첫 카드 던져봅니다, 무슨 카드인지 저도 몰라요.",
+      "traceId": "835811df3e00f9956d5762a487926c0e",
+      "traceUrl": "https://jp.cloud.langfuse.com/project/cmsahto6g0060ad0k0et9g9ph/traces/835811df3e00f9956d5762a487926c0e"
+    }
+  ]
+}

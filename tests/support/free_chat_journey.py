@@ -19,20 +19,20 @@ from relationship_quest_chat.adapters.storage.in_memory import (
 )
 from relationship_quest_chat.domain.relationship.models import RelationshipAxis
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
-from tests.free_chat_contracts import (
+from tests.support.free_chat_ids import (
     PARK_SERA_CH1_UID,
     PARK_SERA_CH2_UID,
     PARK_SERA_CH3_UID,
     PARK_SERA_CHARACTER_UID,
 )
-from tests.support.uid_run_store import UidRunStore as RunStore
-from tests.test_poc_live_generation import (
+from tests.support.scripted_pipeline import (
     ScriptedPipeline,
     ScriptedPipelineFactory,
     StubAssessment,
     StubDialogue,
     simple_assessment,
 )
+from tests.support.uid_run_store import UidRunStore as RunStore
 
 # relationship-rules-v2(13코드)의 긍정 reason 두 종류. 두 종류여야
 # `minDistinctReasons=2`를 넘긴다.

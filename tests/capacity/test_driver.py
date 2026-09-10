@@ -1,11 +1,12 @@
 import pytest
 
 from scripts.capacity.driver import classify_stream, decode_frame
+from tests.support.capacity_scenarios import fake_pg_dsn
+from tests.support.paths import REPO_ROOT
 
 
 def test_standalone_driver_rejects_nonlocal_runtime_before_http(tmp_path):
     import json
-    from pathlib import Path
 
     import pytest
 
@@ -18,10 +19,10 @@ def test_standalone_driver_rejects_nonlocal_runtime_before_http(tmp_path):
                 "API_URL": "https://example.com:443",
                 "CHAT_URL": "http://127.0.0.1:1001",
                 "FAKE_URL": "http://127.0.0.1:1002",
-                "RQC_DATABASE_URL": "postgresql://fixture@127.0.0.1:1003/chat",
+                "RQC_DATABASE_URL": fake_pg_dsn("chat"),
                 "API_DATABASE_URL": "postgresql+asyncpg://fixture@127.0.0.1:1003/api",
                 "INTERNAL_TOKEN": "synthetic",
-                "SOURCE_CHAT": str(Path(__file__).resolve().parents[2]),
+                "SOURCE_CHAT": str(REPO_ROOT),
             }
         )
     )

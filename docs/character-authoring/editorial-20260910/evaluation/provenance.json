@@ -1,0 +1,229 @@
+{
+  "sessions": {
+    "lee-seoyeon--baseline": {
+      "questRevision": "lee-seoyeon-quest-v25",
+      "personaRevision": "lee-seoyeon-r9",
+      "profileRevision": "lee-seoyeon-first-meeting-cafe-r4",
+      "chapterRevision": "lee-seoyeon-first-meeting-cafe-v22",
+      "frameRevision": "split-frame-r5-v28",
+      "snapshotManifestSha256": "9846c2f1903cad39aff71a07171d9f5ca1c88f38fb79eac9f2fddc7274c01a46",
+      "contentHashes": {
+        "quests/lee-seoyeon-quest-v25.json": "0384b365d2ab997abd300a4bea0d317a689ddc542ea048b29991f64394ad1563",
+        "relationship_profiles/lee-seoyeon-first-meeting-cafe-r4.json": "f6823b804464f54956ad7fd0e8b6b02983e41570db767804e880607bbd0f2026",
+        "split_prompt_bundles/lee-seoyeon-first-meeting-cafe-r4.json": "83894c4a7ee8a71dc99b88781a2a12febf029397bf45806983b2ed8d91aab6b9",
+        "personas/lee-seoyeon-r9.json": "6abcd81d1032ea6efaf478c083b7019f9886911c751aed86251873058e6c874b",
+        "chapter_definitions/lee-seoyeon-first-meeting-cafe-v22.json": "54bcdd2d978bc77ff3ffe78bf905caa4b7acf8eeadac9650431d3d4014ff4a48",
+        "prompt_frames/split-frame-r5-v28.json": "b3c3e370d3f3e2fa646471e119df5205e2308596ebd70c41003c75a766304660"
+      }
+    },
+    "lee-seoyeon--candidate": {
+      "questRevision": "lee-seoyeon-quest-v25-editorial-r1",
+      "personaRevision": "lee-seoyeon-r9-editorial-r1",
+      "profileRevision": "lee-seoyeon-first-meeting-cafe-r4-editorial-r1",
+      "chapterRevision": "lee-seoyeon-first-meeting-cafe-v22",
+      "frameRevision": "split-frame-r5-v28",
+      "snapshotManifestSha256": "315383b8390450f29f0511e93bd9c9554ef8da9664070f4db22584f58e9c60fd",
+      "contentHashes": {
+        "quests/lee-seoyeon-quest-v25-editorial-r1.json": "ca374639aa2f1590515b681156ac77a94239052286eaf3f324e396504ade8e4c",
+        "relationship_profiles/lee-seoyeon-first-meeting-cafe-r4-editorial-r1.json": "d9e75a648f60abd63ed1a558bc318ad1216441119106fe524a75e5fd9c08026a",
+        "personas/lee-seoyeon-r9-editorial-r1.json": "44fdb5f5daea54c927aef2e648bcb0e18e83ad4e38f2b460feedf3aeaf4632ed",
+        "chapter_definitions/lee-seoyeon-first-meeting-cafe-v22.json": "54bcdd2d978bc77ff3ffe78bf905caa4b7acf8eeadac9650431d3d4014ff4a48",
+        "prompt_frames/split-frame-r5-v28.json": "b3c3e370d3f3e2fa646471e119df5205e2308596ebd70c41003c75a766304660"
+      }
+    },
+    "lee-haeun--baseline": {
+      "questRevision": "lee-haeun-quest-v26",
+      "personaRevision": "lee-haeun-r5",
+      "profileRevision": "lee-haeun-reunion-cafe-r4",
+      "chapterRevision": "lee-haeun-reunion-cafe-v23",
+      "frameRevision": "split-frame-r5-v28",
+      "snapshotManifestSha256": "8f6f2bbaa5e9561481e5baf450e4f9196c0f4dde574edd26ccfdfbc8f109a898",
+      "contentHashes": {
+        "quests/lee-haeun-quest-v26.json": "3d4c61fb945275a89dae850ccec025b0c38b259ed054e98bb587f6d577a3e8ee",
+        "relationship_profiles/lee-haeun-reunion-cafe-r4.json": "fcc3a1700e2f0dc0d126858cc358227d0fc132b957dc3a221385a131cb0e260a",
+        "split_prompt_bundles/lee-haeun-reunion-cafe-r4.json": "e3e781a592c7a095e6274588266e3ac759d8ef1367e4f650e7e3bfe4141bcb49",
+        "personas/lee-haeun-r5.json": "97678f86b751059315e521aa2f6ada8f2ac6052542fd043eecfa23f6c9e5029b",
+        "chapter_definitions/lee-haeun-reunion-cafe-v23.json": "fb2c5d30af0706dcb137bd6fd23aa8c46f658221eac029729382b718b6945d41",
+        "prompt_frames/split-frame-r5-v28.json": "b3c3e370d3f3e2fa646471e119df5205e2308596ebd70c41003c75a766304660"
+      }
+    },
+    "lee-haeun--candidate": {
+      "questRevision": "lee-haeun-quest-v26-editorial-r1",
+      "personaRevision": "lee-haeun-r5-editorial-r1",
+      "profileRevision": "lee-haeun-reunion-cafe-r4-editorial-r1",
+      "chapterRevision": "lee-haeun-reunion-cafe-v23",
+      "frameRevision": "split-frame-r5-v28",
+      "snapshotManifestSha256": "051876252a2daae8f29beb59a459dd9c1366267084d4926278faefac06c65d91",
+      "contentHashes": {
+        "quests/lee-haeun-quest-v26-editorial-r1.json": "77284e4b83f1be14effa1b6577e650079b2c16c36efdaf9f94552069533e33bb",
+        "relationship_profiles/lee-haeun-reunion-cafe-r4-editorial-r1.json": "7ff8867a1be7b724d1e20592771383b99807c2431bf8cf8eff719f0e4dc7c9f7",
+        "personas/lee-haeun-r5-editorial-r1.json": "08f01c3f3be4687620eedb8e5a7c6b77a6f7b87cf0c4ae71f9a9c23770c9447a",
+        "chapter_definitions/lee-haeun-reunion-cafe-v23.json": "fb2c5d30af0706dcb137bd6fd23aa8c46f658221eac029729382b718b6945d41",
+        "prompt_frames/split-frame-r5-v28.json": "b3c3e370d3f3e2fa646471e119df5205e2308596ebd70c41003c75a766304660"
+      }
+    },
+    "han-somin--baseline": {
+      "questRevision": "han-somin-quest-v26",
+      "personaRevision": "han-somin-r5",
+      "profileRevision": "han-somin-first-meeting-cafe-r4",
+      "chapterRevision": "han-somin-first-meeting-cafe-v23",
+      "frameRevision": "split-frame-r5-v28",
+      "snapshotManifestSha256": "9f5a6cfa40d9757bc1be4582df8e48b73ce8d75656ac538901dd20085cda46cd",
+      "contentHashes": {
+        "quests/han-somin-quest-v26.json": "a7bf7a26fb4d8824b1daccdaeddf2fcb4efaa274e6fcd57d1807b3d6554e7350",
+        "relationship_profiles/han-somin-first-meeting-cafe-r4.json": "b1450cd0cab14bbb24b5547cbb5b8733e526f254bbc0934dea23d6fac9943ffd",
+        "split_prompt_bundles/han-somin-first-meeting-cafe-r4.json": "b115d2586ce6e515c53d3e33ff5ff5c86dd107cb3d80e170b993eb6d166b1b24",
+        "personas/han-somin-r5.json": "2af31a4da8765088c95de394402ae6fbe321405ac8313dafeac5318a71d88a50",
+        "chapter_definitions/han-somin-first-meeting-cafe-v23.json": "3f9a61b7994b8d46ca1a326494732c03d759414e458687068f5e6d98671f8968",
+        "prompt_frames/split-frame-r5-v28.json": "b3c3e370d3f3e2fa646471e119df5205e2308596ebd70c41003c75a766304660"
+      }
+    },
+    "han-somin--candidate": {
+      "questRevision": "han-somin-quest-v26-editorial-r1",
+      "personaRevision": "han-somin-r5-editorial-r1",
+      "profileRevision": "han-somin-first-meeting-cafe-r4-editorial-r1",
+      "chapterRevision": "han-somin-first-meeting-cafe-v23",
+      "frameRevision": "split-frame-r5-v28",
+      "snapshotManifestSha256": "edae03ddca4912fb31b4d3a9f18824396b2790e003b91098d21a6442d77e2a65",
+      "contentHashes": {
+        "quests/han-somin-quest-v26-editorial-r1.json": "ecab01f3b4e19cba6b5af2f3d4e5d7cb1375628734d88821345dff72881d760b",
+        "relationship_profiles/han-somin-first-meeting-cafe-r4-editorial-r1.json": "b8a22d4cd963e91ac4637c5d5def639de2d140efc3e79a1525ae82fd6a129ea9",
+        "personas/han-somin-r5-editorial-r1.json": "52ffdd6be6e135de68d65c775e50a46a535f607dcdb3169ef5cacaf402a15c9f",
+        "chapter_definitions/han-somin-first-meeting-cafe-v23.json": "3f9a61b7994b8d46ca1a326494732c03d759414e458687068f5e6d98671f8968",
+        "prompt_frames/split-frame-r5-v28.json": "b3c3e370d3f3e2fa646471e119df5205e2308596ebd70c41003c75a766304660"
+      }
+    },
+    "park-sera--baseline": {
+      "questRevision": "park-sera-quest-v29",
+      "personaRevision": "park-sera-r7",
+      "profileRevision": "park-sera-first-meeting-club-r6",
+      "chapterRevision": "park-sera-first-meeting-club-v25",
+      "frameRevision": "split-frame-r5-v28",
+      "snapshotManifestSha256": "7768863b323babb7d99f642af1f3bab33493fdf077772380673ec3a2422d9191",
+      "contentHashes": {
+        "quests/park-sera-quest-v29.json": "fbae20723e672e094ea510a83953aa96254a7b2040f5a441a57be4019bad623e",
+        "relationship_profiles/park-sera-first-meeting-club-r6.json": "5328963fe4aff26d00e1d0468903f94c76e8ba21bb74ce44c4f968e6f1060664",
+        "split_prompt_bundles/park-sera-first-meeting-club-r6.json": "6b2a0face9e5f775e4bfd126e296055c74b13a0001321aa26722b21251e5d7b6",
+        "personas/park-sera-r7.json": "6009f523f17b0c1ef1ae2d53cefcbe31736d755e8164f4cf804e86006b680249",
+        "chapter_definitions/park-sera-first-meeting-club-v25.json": "36d58495153a91899d0100dc5896482000dec4a65cd3eeb7cb5848beae38c79f",
+        "prompt_frames/split-frame-r5-v28.json": "b3c3e370d3f3e2fa646471e119df5205e2308596ebd70c41003c75a766304660"
+      }
+    },
+    "park-sera--candidate": {
+      "questRevision": "park-sera-quest-v29-editorial-r1",
+      "personaRevision": "park-sera-r7-editorial-r1",
+      "profileRevision": "park-sera-first-meeting-club-r6-editorial-r1",
+      "chapterRevision": "park-sera-first-meeting-club-v25",
+      "frameRevision": "split-frame-r5-v28",
+      "snapshotManifestSha256": "6eddc82b52ef86a042d3f74c45bb7687c1c69bb0d5db90aab7b97bb95ce90815",
+      "contentHashes": {
+        "quests/park-sera-quest-v29-editorial-r1.json": "76798d62cea41f99bd9384595a7fb81d0d0a14fa2e356fbe7853a7ce5bfaaab2",
+        "relationship_profiles/park-sera-first-meeting-club-r6-editorial-r1.json": "f5d0f7b52c2ecd5d4729b8f2f851240a0cdc8ef7be1ec490cdf4a40144eb41ca",
+        "personas/park-sera-r7-editorial-r1.json": "62b7e276b4818b6061038000af931e6a8a6e91d19ef828ea7378ed4e62ac7da1",
+        "chapter_definitions/park-sera-first-meeting-club-v25.json": "36d58495153a91899d0100dc5896482000dec4a65cd3eeb7cb5848beae38c79f",
+        "prompt_frames/split-frame-r5-v28.json": "b3c3e370d3f3e2fa646471e119df5205e2308596ebd70c41003c75a766304660"
+      }
+    },
+    "seo-jian--baseline": {
+      "questRevision": "seo-jian-quest-v26",
+      "personaRevision": "seo-jian-r6",
+      "profileRevision": "seo-jian-study-library-r4",
+      "chapterRevision": "seo-jian-study-library-v23",
+      "frameRevision": "split-frame-r5-v28",
+      "snapshotManifestSha256": "423b4905644071e9e99bd4a902d38d499001bd2f464a764e6f9b3d90207a6f6d",
+      "contentHashes": {
+        "quests/seo-jian-quest-v26.json": "7298e56c4bd83fc85456243f87a8bec5c73b8fc1ef9cf14ef7bc18cb3722a15b",
+        "relationship_profiles/seo-jian-study-library-r4.json": "2ffc75e6c07e77f3e6faacdc1d4bab73c86e19d843a998ffe77b077eff270155",
+        "split_prompt_bundles/seo-jian-study-library-r4.json": "2844bc5eae06f52357e980104c0b4934d5dcdf2bc8cf9d1a0e075edfb9e55659",
+        "personas/seo-jian-r6.json": "06d150b3caafc82a11e968f45165b53e08707b6804c45114b25b197be9948731",
+        "chapter_definitions/seo-jian-study-library-v23.json": "683b40b0807da14cc95f11f29acd963828985eae6eb489579a76358ed66dcedb",
+        "prompt_frames/split-frame-r5-v28.json": "b3c3e370d3f3e2fa646471e119df5205e2308596ebd70c41003c75a766304660"
+      }
+    },
+    "seo-jian--candidate": {
+      "questRevision": "seo-jian-quest-v26-editorial-r1",
+      "personaRevision": "seo-jian-r6-editorial-r1",
+      "profileRevision": "seo-jian-study-library-r4-editorial-r1",
+      "chapterRevision": "seo-jian-study-library-v23",
+      "frameRevision": "split-frame-r5-v28",
+      "snapshotManifestSha256": "d033536417ca39ebca463d223b4044daea83d3df8b64e7ce883f3f3b3424e1d7",
+      "contentHashes": {
+        "quests/seo-jian-quest-v26-editorial-r1.json": "0d6bca06ace572b24c4c65779abc40cd21ae400e6a11ef6a1e97e09807468452",
+        "relationship_profiles/seo-jian-study-library-r4-editorial-r1.json": "47b17482c82c76b1e88ccbb85f08a81dad630addf54e8d7ce6a13b512ce6c3b4",
+        "personas/seo-jian-r6-editorial-r1.json": "e783585f3f1c726f9f08a4cb3f2fbd740b558a3a48301b8daed2900e8c9c1be6",
+        "chapter_definitions/seo-jian-study-library-v23.json": "683b40b0807da14cc95f11f29acd963828985eae6eb489579a76358ed66dcedb",
+        "prompt_frames/split-frame-r5-v28.json": "b3c3e370d3f3e2fa646471e119df5205e2308596ebd70c41003c75a766304660"
+      }
+    },
+    "yoon-nari--baseline": {
+      "questRevision": "yoon-nari-quest-v3",
+      "personaRevision": "yoon-nari-persona-r2",
+      "profileRevision": "yoon-nari-first-meeting-profile-r2",
+      "chapterRevision": "yoon-nari-first-meeting-v3",
+      "frameRevision": "split-frame-r5-v27",
+      "snapshotManifestSha256": "6b0bb1f2f4d20838be4c89457de5424e06fc739c0d30e45bebacf04a56b23782",
+      "contentHashes": {
+        "quests/yoon-nari-quest-v3.json": "1d249ab8ebe991e5461d5395f424f6d8adea91c5bbf6f8bfdd9a785e5d196243",
+        "relationship_profiles/yoon-nari-first-meeting-profile-r2.json": "e6a3cd3b0811298039cae2cb4d00f5b200aff78e6af241bb90233bb6b0f00923",
+        "personas/yoon-nari-persona-r2.json": "8f66128692ec2d0a444d3840f475d0eb54fbcc62218a96a7997325002fba2c83",
+        "chapter_definitions/yoon-nari-first-meeting-v3.json": "4c4ea991eb97f0ee5d8bb4373b2decea803a648ad3815d07dd2058e7e2863837",
+        "prompt_frames/split-frame-r5-v27.json": "a00180c65c1cb141edf57fcad4525413ada160aab2b307aefa4f7f7332e71819"
+      }
+    },
+    "yoon-nari--candidate": {
+      "questRevision": "yoon-nari-quest-v3-editorial-r1",
+      "personaRevision": "yoon-nari-persona-r2-editorial-r1",
+      "profileRevision": "yoon-nari-first-meeting-profile-r2-editorial-r1",
+      "chapterRevision": "yoon-nari-first-meeting-v3",
+      "frameRevision": "split-frame-r5-v27",
+      "snapshotManifestSha256": "432e4ec2205c0be05b873edd49665561ccec1c14831f52a991a73f6bf98a49f8",
+      "contentHashes": {
+        "quests/yoon-nari-quest-v3-editorial-r1.json": "3faa4dae635b05e883290e393874f7e4bcb7d359ebc54391d19b952f880db020",
+        "relationship_profiles/yoon-nari-first-meeting-profile-r2-editorial-r1.json": "29408b438dc3bd5a6af0cdd7d0624031158b5e6aa5a01f4210d15b408db515b1",
+        "personas/yoon-nari-persona-r2-editorial-r1.json": "1a7fd8eeba12fc1394cfea65310d15f9191e17fb8c9470d81ac89e41bc241120",
+        "chapter_definitions/yoon-nari-first-meeting-v3.json": "4c4ea991eb97f0ee5d8bb4373b2decea803a648ad3815d07dd2058e7e2863837",
+        "prompt_frames/split-frame-r5-v27.json": "a00180c65c1cb141edf57fcad4525413ada160aab2b307aefa4f7f7332e71819"
+      }
+    },
+    "kang-dogyeong--baseline": {
+      "questRevision": "kang-dogyeong-quest-v3",
+      "personaRevision": "kang-dogyeong-persona-r2",
+      "profileRevision": "kang-dogyeong-first-meeting-profile-r2",
+      "chapterRevision": "kang-dogyeong-first-meeting-v3",
+      "frameRevision": "split-frame-r5-v27",
+      "snapshotManifestSha256": "c2195e75f97c58c9866e8bdc506230ae5892145a85a3fc37b47681d085acad85",
+      "contentHashes": {
+        "quests/kang-dogyeong-quest-v3.json": "3b01b9d419497c20a83f0245c400bf79caca2f13f7a94acdc1528da6c7553393",
+        "relationship_profiles/kang-dogyeong-first-meeting-profile-r2.json": "c82686950acd07eaf4c3444bcfa0705f083520e0a481dae8859fbbeb34fdf826",
+        "personas/kang-dogyeong-persona-r2.json": "f0c699d19b5a535eb71a45a15807ac9f7e1de867c036af69c9f8b7e3c504a77e",
+        "chapter_definitions/kang-dogyeong-first-meeting-v3.json": "78ede9839cf1bf454891654378a8b0b867c07fbc5416527e6d314e7fb7132c44",
+        "prompt_frames/split-frame-r5-v27.json": "a00180c65c1cb141edf57fcad4525413ada160aab2b307aefa4f7f7332e71819"
+      }
+    },
+    "kang-dogyeong--candidate": {
+      "questRevision": "kang-dogyeong-quest-v3-editorial-r1",
+      "personaRevision": "kang-dogyeong-persona-r2-editorial-r1",
+      "profileRevision": "kang-dogyeong-first-meeting-profile-r2-editorial-r1",
+      "chapterRevision": "kang-dogyeong-first-meeting-v3",
+      "frameRevision": "split-frame-r5-v27",
+      "snapshotManifestSha256": "970840d040d665f93be27d67c32089e7c375ab3e30f4f83fc92dcbf636fd5bd5",
+      "contentHashes": {
+        "quests/kang-dogyeong-quest-v3-editorial-r1.json": "4a6aba0ee1dde8dbeff843a5b3ab7a8a3bc886ac50353809be7f56759c07278a",
+        "relationship_profiles/kang-dogyeong-first-meeting-profile-r2-editorial-r1.json": "ac89affdbf3018b379259bce13bdd6fb834683394e2c6ff99132020ea89865b1",
+        "personas/kang-dogyeong-persona-r2-editorial-r1.json": "8872f23eb0626d4def7bf579bbf25c5e516b3e678f4237ddbc11c16eed154811",
+        "chapter_definitions/kang-dogyeong-first-meeting-v3.json": "78ede9839cf1bf454891654378a8b0b867c07fbc5416527e6d314e7fb7132c44",
+        "prompt_frames/split-frame-r5-v27.json": "a00180c65c1cb141edf57fcad4525413ada160aab2b307aefa4f7f7332e71819"
+      }
+    }
+  },
+  "models": {
+    "dialogue_revision": "dialogue-gemini-3-6-flash-native-minimal-v1",
+    "assessor_revision": "assessor-gemini-3-6-flash-low-v1",
+    "final_revision": "final-dialogue-gemini-3-6-flash-minimal-v1",
+    "user_final_revision": "dialogue-gemini-3-6-flash-minimal-v1"
+  },
+  "runtimeCommit": "4b3a84ed655bd422149e85cb053619811e5b3276",
+  "syntheticUser": "민우",
+  "humanReviewer": false,
+  "method": "Agent reads actual output before writing next input; matched initial prompts, adaptive trajectories; first chapter only, no publication, no HTTP SSE."
+}

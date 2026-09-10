@@ -20,7 +20,7 @@ def validate_container(value, config, output):
         re.fullmatch(r"[0-9a-f]{12}", suffix)
         and value.get("Name") == "/" + name
         and re.fullmatch(r"[0-9a-f]{64}", value.get("Id", ""))
-        and value.get("Config", {}).get("Image") == "postgres:17.6-alpine"
+        and value.get("Config", {}).get("Image") == "postgres:16.15-alpine"
         and value.get("Config", {}).get("Labels", {}).get("codex.capacity") == suffix
         and value.get("HostConfig", {}).get("PortBindings", {}).get("5432/tcp")
         == [{"HostIp": "127.0.0.1", "HostPort": str(config["PG_PORT"])}]

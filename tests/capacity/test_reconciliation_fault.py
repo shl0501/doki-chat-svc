@@ -1,7 +1,6 @@
 import asyncio
 import copy
 import json
-from pathlib import Path
 
 import httpx
 import pytest
@@ -15,6 +14,8 @@ from scripts.capacity.reconciliation_fault import (
     http_counts,
     load_scenario,
 )
+from tests.support.capacity_scenarios import fake_pg_dsn
+from tests.support.paths import REPO_ROOT
 
 
 def turn(cmid, *, created=0, status="pending", job=None, attempt=0, terminal=None):
@@ -219,11 +220,11 @@ def runtime_files(tmp_path):
         "FAKE_URL": "http://127.0.0.1:12502",
         "PG_PORT": 12503,
         "API_DATABASE_URL": "postgresql+asyncpg://test:synthetic@127.0.0.1:12503/api_test_one",
-        "RQC_DATABASE_URL": "postgresql://test:synthetic@127.0.0.1:12503/rqc_test_one",
+        "RQC_DATABASE_URL": fake_pg_dsn("rqc_test_one", user="test:synthetic"),
         "API_DATABASE": "api_test_one",
         "CHAT_DATABASE": "rqc_test_one",
         "INTERNAL_TOKEN": "synthetic-internal",
-        "SOURCE_CHAT": str(Path(__file__).resolve().parents[2]),
+        "SOURCE_CHAT": str(REPO_ROOT),
         "API_ENV": {"CHAT_STREAM_MAX_UNFINISHED_PER_PAIR": "64"},
     }
     path, seed = tmp_path / "runtime.json", tmp_path / "seed.json"

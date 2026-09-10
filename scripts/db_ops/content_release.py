@@ -1,7 +1,7 @@
 """Repository-only content validation and release operations.
 
 ```bash
-export RQC_DATABASE_URL=postgresql+psycopg://rqc:rqc-local-only@localhost:54329/rqc
+export RQC_DATABASE_URL=postgresql+psycopg://dokilabs:dokilabs-local@localhost:54329/chat_svc
 uv run python -m scripts.db_ops.content_release publish  # data/ → DB (멱등)
 uv run python -m scripts.db_ops.content_release verify   # 드리프트 검사, 무기록
 ```

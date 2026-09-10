@@ -456,7 +456,7 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
   `src/relationship_quest_chat/adapters/storage/postgres/repository.py`,
   `migrations/versions/0001_initial_schema.py`, `compose.yaml`
   - runtime 스키마의 SQLAlchemy Core 정본(단일 DDL 소스)과 PostgreSQL adapter, Alembic baseline,
-    테스트용 `postgres:17-alpine`(호스트 포트 54329)
+    테스트용 `postgres:16-alpine`(호스트 포트 54329)
 - `src/relationship_quest_chat/assessment_worker/loop.py`,
   `src/relationship_quest_chat/assessment_worker/__main__.py`
   - assessment outbox 폴링 워커(claim/lease/backoff/FAILED)와
@@ -566,14 +566,22 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
   `apps/poc-web/src/api/catalog.ts`
   - 카탈로그 API와 그 프론트 소비자. `apps/poc-web/src/config/catalog.ts`의 하드코딩
     카탈로그는 삭제됐고, 캐릭터·챕터 목록·문구·`kernelReady`는 전부 서버에서 온다
+- `tests/` (2026-09-10 정리) — src 헥사고날을 미러하는 `architecture/ domain/ application/
+  adapters/{http,storage,llm,content,outbound,draft_stream} content_cli/ workers/ operations/`
+  와, 세 레이어 이상을 조립하는 `integration/{assessment,inline_generation,free_chat,journey,
+  worker,run_execution}`. 헬퍼는 `tests/support/` 만(`paths`·`postgres`·`content`·`run_scenarios`·
+  `scripted_pipeline`·`http_app.install_app` …), fixture 는 `tests/conftest.py`. 디렉터리별 허용
+  import 는 `tests/architecture/test_test_layers.py` 의 `ALLOWED` 가 정본이며 새 디렉터리는 거기
+  등재해야 수집된다. `pg` 마커·`gate_serving.sh`/`gate_postgres.sh` 레인 분리는 그대로.
+  규칙과 갱신 절차는 `tests/README.md`.
 - `tests/support/served_wire.py`, `scripts/freeze_served_wire.py`,
-  `tests/fixtures/prompt_hashes/served-wire.json`, `tests/test_served_wire_snapshot.py`
+  `tests/fixtures/prompt_hashes/served-wire.json`, `tests/domain/prompting/test_served_wire_snapshot.py`
   - 서빙 wire byte-동일 안전망(2026-08-19). authoring manifest가 선택한 6챕터를 고정 입력으로 컴파일한
     `{dialogue, assessment, final, repair, userFinalMessage}` 5개 `prompt_hash`를 fixture에
     고정한다. `freeze_served_wire.py`가 fixture를 재생성하고, 테스트는 현재 컴파일과 fixture를
     비교해 불일치 시 재생성 명령을 안내한다. **wire를 바꾸는 모든 PR은 이 스크립트 재실행
     diff를 포함해야 한다** — frame/번들 문구 변경이든 컴파일러 리팩터든 예외 없음
-- `tests/test_served_bundle_invariants.py`
+- `tests/domain/prompting/test_served_bundle_invariants.py`
   - 발행 번들 불변식을 **authoring manifest-selected 챕터 순회**로 검증한다(2026-08-19, 옛
     `tests/test_published_assessor_vocabulary.py`의 byte-일치 검사를 대체 — 그 검사가
     강제하던 "번들 `assessment.contract`와 파이썬 렌더가 byte-동일"은 이제 반대 방향이
@@ -910,10 +918,11 @@ lock을, 턴 전이는 `chapter_runs.state_version` CAS를 쓴다(쓰기 분할 
 `docs/superpowers/specs/2026-08-15-hexagonal-package-alignment-design.md` §16이 정본.
 포트는 application을 보지 않고(스냅샷은 domain), 이름은 역할을 말한다(`RunStore`,
 `assessment_worker`, `adapters/outbound`, `Chapter*`), 결합형 Core는 `legacy/`, Langfuse
-mirror는 `evaluation/observability/`. 경계는 `tests/test_hexagonal_boundaries.py` 20건이
-잠근다. **구 이름·껍데기 모듈은 전부 삭제됐다**(별칭 삭제 사이클, 실행일 2026-08-16) —
-`tests/test_hexagonal_boundaries.py::test_alias_modules_and_packages_are_gone`·
-`test_src_uses_canonical_names_only`가 재도입을 막는다.
+mirror는 `evaluation/observability/`. 경계는 `tests/architecture/test_hexagonal_boundaries.py`
+(src import 방향)와 `tests/architecture/test_test_layers.py`(테스트 디렉터리별 허용 레이어)가
+잠근다. **구 이름·껍데기 모듈은 전부 삭제됐다**(별칭 삭제 사이클, 실행일 2026-08-16).
+재도입을 막던 부재·별칭 가드는 2026-09-10 테스트 정리에서 지웠다 — 다시 실패할 경로가 없고,
+새 모듈이 생겨도 import 방향 규칙이 잡는다.
 
 **평가 패키지 분리 (2026-08-17)**: `evaluation/`·`legacy/`는 uv workspace 멤버
 `packages/relationship-quest-eval`(import `relationship_quest_eval`)로 나갔다. 루트 dev 그룹만
@@ -932,7 +941,7 @@ eval tests는 서빙을 import해도 된다. 정본은
 전부 제거했다(legacy r3/r4 컴파일 분기와 Langfuse mirror는 그대로 둠 — §2-8). 재발급은
 `uv run python -m scripts.db_ops.content_release bump`로 체인화했고, 6챕터 wire가
 byte-동일하다는 것을
-`tests/test_served_wire_snapshot.py` 스냅샷으로 상시 고정한다. 정본은
+`tests/domain/prompting/test_served_wire_snapshot.py` 스냅샷으로 상시 고정한다. 정본은
 `docs/superpowers/specs/2026-08-19-prompt-code-separation-design.md`, 실행 계획은
 `docs/superpowers/plans/2026-08-19-prompt-code-separation.md`, 작업일지는
 `docs/evaluations/prompt-code-separation-implementation-20260819.md`, 협업자용 절차는
@@ -953,7 +962,7 @@ legacy 프롬프트 텍스트·상수, ② 결합형 PromptIR 파이프라인(`f
 새 `LegacySplitPromptCompiler`(`PersonaSpecV5`면 서빙 컴파일러로 위임, flat persona면
 이관된 legacy 본문)가 `SplitPromptCompilerPort`(신규, `ports/prompt_compiler.py`)를 통해
 `ChapterModelPipeline`에 그대로 갈아끼워진다. `hash_messages`는 서빙 필수라 새
-`hashing.py`로 분리해 남겼다. 서빙 wire byte-동일(`tests/test_served_wire_snapshot.py`)·
+`hashing.py`로 분리해 남겼다. 서빙 wire byte-동일(`tests/domain/prompting/test_served_wire_snapshot.py`)·
 legacy-r4 해시·PromptIR golden·Langfuse mirror byte 테스트 전부 불변 통과로 검증했다.
 정본은 `docs/superpowers/specs/2026-08-19-legacy-prompting-extraction-design.md`, 실행
 계획은 `docs/superpowers/plans/2026-08-19-legacy-prompting-extraction.md`, 작업일지는
@@ -1066,7 +1075,7 @@ legacy-r4 해시·PromptIR golden·Langfuse mirror byte 테스트 전부 불변 
     `tests/test_published_assessor_vocabulary.py`가 강제하던 "번들 본문과 파이썬 렌더가
     byte-동일"이라는 반대 방향 제약은 삭제됐다(§5 참고).
 24. **wire를 바꾸는 PR은 `uv run python scripts/freeze_served_wire.py` 재생성 diff를
-    포함해야 한다.** `tests/test_served_wire_snapshot.py`가 authoring manifest-selected 6챕터의 컴파일
+    포함해야 한다.** `tests/domain/prompting/test_served_wire_snapshot.py`가 authoring manifest-selected 6챕터의 컴파일
     해시를 `tests/fixtures/prompt_hashes/served-wire.json`과 비교한다 — frame/번들
     문구든 컴파일러 리팩터든, wire가 실제로 바뀌면 이 스냅샷이 실패로 알려준다. fixture
     diff 없이 이 테스트가 통과했다면 wire가 안 바뀐 것이지 검증을 건너뛴 게 아니다.

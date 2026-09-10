@@ -8,8 +8,9 @@ from typing import Any
 from uuid import UUID
 
 from relationship_quest_chat.domain.quest.models import QUEST_SCHEMA_VERSION_V4
+from tests.support.paths import REPO_ROOT
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = REPO_ROOT
 DATA = ROOT / "data"
 TEMPLATE_ROOT = ROOT / "docs" / "character-authoring" / "r5-templates"
 _MARKERS = ("[교체 필수]", "replace_", "authoring-template")

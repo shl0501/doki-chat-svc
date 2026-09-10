@@ -1,0 +1,206 @@
+{
+  "status": "PASS",
+  "personas": 7,
+  "profiles": 28,
+  "questReferences": 7,
+  "frozenBaselineUnchanged": true,
+  "scope": "Schema and chapter contracts; default persona/relationship rendering only. No provider request, live dialogue, control-plane check or publication.",
+  "rows": [
+    {
+      "name": "이서연",
+      "persona": "PASS",
+      "profiles": [
+        {
+          "stage": "STRANGER",
+          "revision": "lee-seoyeon-first-meeting-cafe-r4-editorial-r1",
+          "status": "PASS"
+        },
+        {
+          "stage": "ACQUAINTANCE",
+          "revision": "lee-seoyeon-first-date-exhibition-r4-editorial-r1",
+          "status": "PASS"
+        },
+        {
+          "stage": "FLIRTING",
+          "revision": "lee-seoyeon-some-date-yajang-r4-editorial-r1",
+          "status": "PASS"
+        },
+        {
+          "stage": "DATING",
+          "revision": "lee-seoyeon-video-call-r2-editorial-r1",
+          "status": "PASS"
+        }
+      ],
+      "preservation": "PASS",
+      "renderedSections": "PASS"
+    },
+    {
+      "name": "이하은",
+      "persona": "PASS",
+      "profiles": [
+        {
+          "stage": "STRANGER",
+          "revision": "lee-haeun-reunion-cafe-r4-editorial-r1",
+          "status": "PASS"
+        },
+        {
+          "stage": "ACQUAINTANCE",
+          "revision": "lee-haeun-date-bookstore-r4-editorial-r1",
+          "status": "PASS"
+        },
+        {
+          "stage": "FLIRTING",
+          "revision": "lee-haeun-date-home-r4-editorial-r1",
+          "status": "PASS"
+        },
+        {
+          "stage": "DATING",
+          "revision": "lee-haeun-video-call-r2-editorial-r1",
+          "status": "PASS"
+        }
+      ],
+      "preservation": "PASS",
+      "renderedSections": "PASS"
+    },
+    {
+      "name": "한소민",
+      "persona": "PASS",
+      "profiles": [
+        {
+          "stage": "STRANGER",
+          "revision": "han-somin-first-meeting-cafe-r4-editorial-r1",
+          "status": "PASS"
+        },
+        {
+          "stage": "ACQUAINTANCE",
+          "revision": "han-somin-date-park-r4-editorial-r1",
+          "status": "PASS"
+        },
+        {
+          "stage": "FLIRTING",
+          "revision": "han-somin-date-rehearsal-room-r4-editorial-r1",
+          "status": "PASS"
+        },
+        {
+          "stage": "DATING",
+          "revision": "han-somin-video-call-r2-editorial-r1",
+          "status": "PASS"
+        }
+      ],
+      "preservation": "PASS",
+      "renderedSections": "PASS"
+    },
+    {
+      "name": "박세라",
+      "persona": "PASS",
+      "profiles": [
+        {
+          "stage": "STRANGER",
+          "revision": "park-sera-first-meeting-club-r6-editorial-r1",
+          "status": "PASS"
+        },
+        {
+          "stage": "ACQUAINTANCE",
+          "revision": "park-sera-date-hotel-cafe-r6-editorial-r1",
+          "status": "PASS"
+        },
+        {
+          "stage": "FLIRTING",
+          "revision": "park-sera-date-hotel-lounge-r6-editorial-r1",
+          "status": "PASS"
+        },
+        {
+          "stage": "DATING",
+          "revision": "park-sera-video-call-r2-editorial-r1",
+          "status": "PASS"
+        }
+      ],
+      "preservation": "PASS",
+      "renderedSections": "PASS"
+    },
+    {
+      "name": "서지안",
+      "persona": "PASS",
+      "profiles": [
+        {
+          "stage": "STRANGER",
+          "revision": "seo-jian-study-library-r4-editorial-r1",
+          "status": "PASS"
+        },
+        {
+          "stage": "ACQUAINTANCE",
+          "revision": "seo-jian-walk-campus-street-r4-editorial-r1",
+          "status": "PASS"
+        },
+        {
+          "stage": "FLIRTING",
+          "revision": "seo-jian-date-walk-home-r4-editorial-r1",
+          "status": "PASS"
+        },
+        {
+          "stage": "DATING",
+          "revision": "seo-jian-video-call-r2-editorial-r1",
+          "status": "PASS"
+        }
+      ],
+      "preservation": "PASS",
+      "renderedSections": "PASS"
+    },
+    {
+      "name": "윤나리",
+      "persona": "PASS",
+      "profiles": [
+        {
+          "stage": "STRANGER",
+          "revision": "yoon-nari-first-meeting-profile-r2-editorial-r1",
+          "status": "PASS"
+        },
+        {
+          "stage": "ACQUAINTANCE",
+          "revision": "yoon-nari-getting-closer-profile-r2-editorial-r1",
+          "status": "PASS"
+        },
+        {
+          "stage": "FLIRTING",
+          "revision": "yoon-nari-flirting-profile-r2-editorial-r1",
+          "status": "PASS"
+        },
+        {
+          "stage": "DATING",
+          "revision": "yoon-nari-free-chat-profile-r2-editorial-r1",
+          "status": "PASS"
+        }
+      ],
+      "preservation": "PASS",
+      "renderedSections": "PASS"
+    },
+    {
+      "name": "강도경",
+      "persona": "PASS",
+      "profiles": [
+        {
+          "stage": "STRANGER",
+          "revision": "kang-dogyeong-first-meeting-profile-r2-editorial-r1",
+          "status": "PASS"
+        },
+        {
+          "stage": "ACQUAINTANCE",
+          "revision": "kang-dogyeong-getting-closer-profile-r2-editorial-r1",
+          "status": "PASS"
+        },
+        {
+          "stage": "FLIRTING",
+          "revision": "kang-dogyeong-flirting-profile-r2-editorial-r1",
+          "status": "PASS"
+        },
+        {
+          "stage": "DATING",
+          "revision": "kang-dogyeong-free-chat-profile-r2-editorial-r1",
+          "status": "PASS"
+        }
+      ],
+      "preservation": "PASS",
+      "renderedSections": "PASS"
+    }
+  ]
+}

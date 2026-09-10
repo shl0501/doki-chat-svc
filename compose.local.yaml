@@ -1,11 +1,11 @@
 services:
   postgres:
-    image: postgres:17.6-alpine@sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94
+    image: postgres:16.15-alpine@sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685
     restart: unless-stopped
     environment:
-      POSTGRES_USER: rqc
-      POSTGRES_PASSWORD: rqc-local-only
-      POSTGRES_DB: rqc
+      POSTGRES_USER: dokilabs
+      POSTGRES_PASSWORD: dokilabs-local
+      POSTGRES_DB: chat_svc
     ports:
       - "${RQC_LOCAL_DB_PORT:-54329}:5432"
     volumes:
@@ -15,7 +15,7 @@ services:
         target: /docker-entrypoint-initdb.d/10-local-admin-roles.sql
         read_only: true
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -p 5432 -U rqc -d rqc"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -p 5432 -U dokilabs -d chat_svc"]
       interval: 2s
       timeout: 3s
       retries: 30
@@ -28,10 +28,10 @@ services:
       - alembic upgrade head && python -m scripts.db_ops.role_grants
     environment:
       RQC_ENV: development
-      RQC_DATABASE_URL: postgresql+psycopg://rqc_runtime:rqc-local-only@postgres:5432/rqc
-      RQC_MIGRATION_DATABASE_URL: postgresql+psycopg://rqc:rqc-local-only@postgres:5432/rqc
-      RQC_CONTENT_DATABASE_URL: postgresql+psycopg://rqc_content:rqc-local-only@postgres:5432/rqc
-      RQC_ADMIN_DATABASE_URL: postgresql+psycopg://rqc_admin:rqc-local-only@postgres:5432/rqc
+      RQC_DATABASE_URL: postgresql+psycopg://rqc_runtime:dokilabs-local@postgres:5432/chat_svc
+      RQC_MIGRATION_DATABASE_URL: postgresql+psycopg://dokilabs:dokilabs-local@postgres:5432/chat_svc
+      RQC_CONTENT_DATABASE_URL: postgresql+psycopg://rqc_content:dokilabs-local@postgres:5432/chat_svc
+      RQC_ADMIN_DATABASE_URL: postgresql+psycopg://rqc_admin:dokilabs-local@postgres:5432/chat_svc
     volumes:
       - type: bind
         source: ./scripts
@@ -44,7 +44,7 @@ services:
   chat-api:
     environment:
       RQC_ENV: development
-      RQC_DATABASE_URL: postgresql+psycopg://rqc_runtime:rqc-local-only@postgres:5432/rqc
+      RQC_DATABASE_URL: postgresql+psycopg://rqc_runtime:dokilabs-local@postgres:5432/chat_svc
       RQC_AUTH_MODE: trusted-header
       RQC_INTERNAL_AUTH_TOKEN: ${RQC_INTERNAL_AUTH_TOKEN:-local-chat-token}
       RQC_TEXT_ONLY_BETA: ${RQC_TEXT_ONLY_BETA:-false}
@@ -55,7 +55,7 @@ services:
   chat-worker:
     environment:
       RQC_ENV: development
-      RQC_DATABASE_URL: postgresql+psycopg://rqc_runtime:rqc-local-only@postgres:5432/rqc
+      RQC_DATABASE_URL: postgresql+psycopg://rqc_runtime:dokilabs-local@postgres:5432/chat_svc
       RQC_AUTH_MODE: trusted-header
       RQC_INTERNAL_AUTH_TOKEN: ${RQC_INTERNAL_AUTH_TOKEN:-local-chat-token}
       RQC_TEXT_ONLY_BETA: ${RQC_TEXT_ONLY_BETA:-false}
@@ -64,7 +64,7 @@ services:
   chat-generation-worker:
     environment:
       RQC_ENV: development
-      RQC_DATABASE_URL: postgresql+psycopg://rqc_runtime:rqc-local-only@postgres:5432/rqc
+      RQC_DATABASE_URL: postgresql+psycopg://rqc_runtime:dokilabs-local@postgres:5432/chat_svc
       RQC_AUTH_MODE: trusted-header
       RQC_INTERNAL_AUTH_TOKEN: ${RQC_INTERNAL_AUTH_TOKEN:-local-chat-token}
       RQC_TEXT_ONLY_BETA: ${RQC_TEXT_ONLY_BETA:-false}

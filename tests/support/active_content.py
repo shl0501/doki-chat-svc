@@ -17,7 +17,9 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
-DATA = Path(__file__).resolve().parents[2] / "data"
+from tests.support.paths import DATA_DIR
+
+DATA = DATA_DIR
 _TRAILING_NUMBER = re.compile(r"-v(\d+)$")
 
 
@@ -64,13 +66,6 @@ def active_chapter_revisions(character_uid: UUID | str, data_dir: Path = DATA) -
     """quest 바인딩 순서대로의 chapter_definition 리비전(통화 챕터 포함)."""
     return tuple(
         str(binding["chapterRevision"])
-        for binding in active_quest(character_uid, data_dir)["chapters"]
-    )
-
-
-def active_profile_revisions(character_uid: UUID | str, data_dir: Path = DATA) -> tuple[str, ...]:
-    return tuple(
-        str(binding["profileRevision"])
         for binding in active_quest(character_uid, data_dir)["chapters"]
     )
 

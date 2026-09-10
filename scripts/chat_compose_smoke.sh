@@ -18,10 +18,10 @@ export RQC_LOCAL_API_PORT="${RQC_LOCAL_API_PORT:-18010}"
 export RQC_LOCAL_DB_PORT="${RQC_LOCAL_DB_PORT:-55429}"
 export RQC_INTERNAL_AUTH_TOKEN="${RQC_INTERNAL_AUTH_TOKEN:-local-chat-token}"
 export RQC_CONTENT_ARTIFACT_HOST_PATH="${RQC_CONTENT_ARTIFACT_HOST_PATH:-/tmp}"
-export RQC_DATABASE_URL="${RQC_DATABASE_URL:-postgresql+psycopg://rqc-runtime:rqc-runtime-local-only@postgres:5432/rqc}"
-export RQC_MIGRATION_DATABASE_URL="${RQC_MIGRATION_DATABASE_URL:-postgresql+psycopg://rqc-migration:rqc-migration-local-only@postgres:5432/rqc}"
-export RQC_CONTENT_DATABASE_URL="${RQC_CONTENT_DATABASE_URL:-postgresql+psycopg://rqc-content:rqc-content-local-only@postgres:5432/rqc}"
-export RQC_ADMIN_DATABASE_URL="${RQC_ADMIN_DATABASE_URL:-postgresql+psycopg://rqc-admin:rqc-local-admin-only@postgres:5432/rqc}"
+export RQC_DATABASE_URL="${RQC_DATABASE_URL:-postgresql+psycopg://rqc-runtime:rqc-runtime-local-only@postgres:5432/chat_svc}"
+export RQC_MIGRATION_DATABASE_URL="${RQC_MIGRATION_DATABASE_URL:-postgresql+psycopg://rqc-migration:rqc-migration-local-only@postgres:5432/chat_svc}"
+export RQC_CONTENT_DATABASE_URL="${RQC_CONTENT_DATABASE_URL:-postgresql+psycopg://rqc-content:rqc-content-local-only@postgres:5432/chat_svc}"
+export RQC_ADMIN_DATABASE_URL="${RQC_ADMIN_DATABASE_URL:-postgresql+psycopg://rqc-admin:rqc-local-admin-only@postgres:5432/chat_svc}"
 export RQC_ENV=development
 export GENERATION_EXECUTION_MODE=inline
 
@@ -46,9 +46,9 @@ docker build \
   -t "$RQC_CHAT_IMAGE" \
   .
 
-"${RQC_SMOKE_COMPOSE[@]}" up -d chat-api chat-worker
+"${RQC_SMOKE_COMPOSE[@]}" up -d chat_svc-api chat-worker
 
-RQC_SMOKE_CONTENT_URL="postgresql+psycopg://rqc_content:rqc-local-only@127.0.0.1:${RQC_LOCAL_DB_PORT}/rqc"
+RQC_SMOKE_CONTENT_URL="postgresql+psycopg://rqc_content:dokilabs-local@127.0.0.1:${RQC_LOCAL_DB_PORT}/chat_svc"
 RQC_CONTENT_DATABASE_URL="$RQC_SMOKE_CONTENT_URL" \
   uv run python -m scripts.db_ops.content_release publish
 RQC_CONTENT_DATABASE_URL="$RQC_SMOKE_CONTENT_URL" \
@@ -224,7 +224,7 @@ grep -q '^event: output_ready$' <<<"$RQC_SMOKE_RECONNECTED_EVENTS"
 python3 -c 'import json,sys; assert json.loads(sys.argv[2])["runId"] == sys.argv[1]' \
   "$RQC_SMOKE_RUN_ID" "$RQC_SMOKE_SESSION_REPLAY"
 
-RQC_SMOKE_HEAD="$("${RQC_SMOKE_COMPOSE[@]}" exec -T postgres psql -U rqc -d rqc -Atc 'SELECT version_num FROM alembic_version')"
+RQC_SMOKE_HEAD="$("${RQC_SMOKE_COMPOSE[@]}" exec -T postgres psql -U dokilabs -d chat_svc -Atc 'SELECT version_num FROM alembic_version')"
 RQC_SMOKE_EXPECTED_HEAD="$(docker run --rm "$RQC_CHAT_IMAGE" alembic heads | awk '{print $1}')"
 test "$RQC_SMOKE_HEAD" = "$RQC_SMOKE_EXPECTED_HEAD"
 

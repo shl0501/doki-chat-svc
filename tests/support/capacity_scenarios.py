@@ -23,3 +23,12 @@ def verified_local_assessment_capacity(
     assert report.refill_observed_while_long_active
     assert report.passed
     return report
+
+
+FAKE_PG_PORT = 1003
+
+
+def fake_pg_dsn(database: str, *, user: str = "fixture", driver: str = "postgresql") -> str:
+    """A syntactically valid DSN that no test ever connects to."""
+
+    return f"{driver}://{user}@127.0.0.1:{FAKE_PG_PORT}/{database}"

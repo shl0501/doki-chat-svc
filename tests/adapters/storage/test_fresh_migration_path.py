@@ -1,0 +1,412 @@
+"""Fresh-database regression coverage for the single Alembic baseline."""
+
+from __future__ import annotations
+
+import pprint
+
+import pytest
+import sqlalchemy as sa
+from alembic import command
+from alembic.autogenerate import compare_metadata, produce_migrations, render_python_code
+from alembic.config import Config
+from alembic.migration import MigrationContext
+from alembic.script import ScriptDirectory
+
+from relationship_quest_chat.adapters.storage.postgres.admin_schema import admin_metadata
+from relationship_quest_chat.adapters.storage.postgres.content_schema import content_metadata
+from relationship_quest_chat.adapters.storage.postgres.schema import metadata
+from tests.support.paths import REPO_ROOT
+from tests.support.postgres_schema_snapshot import assert_schema_snapshot
+
+pytestmark = pytest.mark.pg
+
+OWNED_SCHEMAS = frozenset({"runtime", "content", "admin"})
+
+
+def _merged_metadata() -> sa.MetaData:
+    """세 MetaData 를 하나로 합친다.
+
+    `runtime.run_content_snapshots` 가 `content.release_*` 를 문자열 FK(`use_alter=True`)로
+    가리키는데, Alembic 의 FK 서명은 `ForeignKey.column` 을 역참조하므로 참조 표가 같은
+    MetaData 안에 있어야 한다.
+    """
+
+    merged = sa.MetaData()
+    for source in (metadata, content_metadata, admin_metadata):
+        for table in source.tables.values():
+            table.to_metadata(merged)
+    return merged
+
+
+def _owned_schema_name(name: str | None, type_: str, parent_names: object) -> bool:
+    del parent_names
+    return name in OWNED_SCHEMAS if type_ == "schema" else True
+
+
+def _owned_table(
+    obj: object, name: str | None, type_: str, reflected: bool, compare_to: object
+) -> bool:
+    del name, reflected, compare_to
+    return getattr(obj, "schema", None) in OWNED_SCHEMAS if type_ == "table" else True
+
+
+def test_head_schema_matches_metadata_and_reviewed_ddl(fresh_database) -> None:
+    """빈 DB 에 head 까지 올린 스키마와 `schema.py` 류 메타데이터 사이에 드리프트가 없다.
+
+    코드는 메타데이터로 쿼리를 짜고 DB 는 마이그레이션이 만든다. 둘이 어긋나면 런타임에서
+    터지므로 이 하나가 표 집합·컬럼·타입·nullable·server default·인덱스·unique·FK 를 통째로
+    대조한다. 표 이름이나 컬럼 타입을 테스트에 다시 적지 않는다 — 그건 작성자가 같은 값을 두
+    번 적는 것뿐이라 결함을 못 잡는다(`docs/tech-debt.md` §E).
+
+    실제 pg_dump DDL 스냅샷도 대조하여 CHECK, FK 동작, partial index 술어까지
+    한곳에서 검토한다. 데이터 보존과 업무 제약은 별도 행동 검사로 확인한다.
+    """
+
+    config = Config(str(REPO_ROOT / "alembic.ini"))
+    command.upgrade(config, "head")
+    target = _merged_metadata()
+
+    with fresh_database.connect() as conn:
+        context = MigrationContext.configure(
+            conn,
+            opts={
+                "compare_type": True,
+                "compare_server_default": True,
+                "include_schemas": True,
+                "include_name": _owned_schema_name,
+                "include_object": _owned_table,
+            },
+        )
+        diff = compare_metadata(context, target)
+        if diff:
+            rendered = render_python_code(produce_migrations(context, target).upgrade_ops)
+            pytest.fail(
+                "migrations head != metadata. autogenerate would emit:\n"
+                f"{rendered}\n\n{pprint.pformat(diff)}"
+            )
+
+        # 단일 head 이고 그 head 가 stamp 되어 있다(`get_current_head` 는 head 가 둘이면 raise).
+        assert (
+            context.get_current_revision() == ScriptDirectory.from_config(config).get_current_head()
+        )
+
+    assert_schema_snapshot(fresh_database)
+
+
+def test_snapshot_membership_foreign_keys_reject_mixed_release_versions(
+    fresh_database,
+) -> None:
+    command.upgrade(Config(str(REPO_ROOT / "alembic.ini")), "head")
+
+    character_uid = "11111111-1111-4111-8111-111111111111"
+    chapter_uid = "21111111-1111-4111-8111-111111111111"
+    with fresh_database.begin() as conn:
+        conn.execute(
+            sa.text("INSERT INTO content.characters (character_uid) VALUES (:character_uid)"),
+            {"character_uid": character_uid},
+        )
+        conn.execute(
+            sa.text(
+                "INSERT INTO content.chapters (chapter_uid, character_uid) "
+                "VALUES (:chapter_uid, :character_uid)"
+            ),
+            {"chapter_uid": chapter_uid, "character_uid": character_uid},
+        )
+        character_version_ids = (
+            conn.execute(
+                sa.text(
+                    "INSERT INTO content.character_versions "
+                    "(character_uid, revision, name, tagline, display_order, persona, "
+                    "payload_hash) VALUES "
+                    "(:character_uid, 'character-v1', 'Character', 'Tagline', 1, "
+                    "'{}'::jsonb, repeat('1', 64)), "
+                    "(:character_uid, 'character-v2', 'Character', 'Tagline', 2, "
+                    "'{}'::jsonb, repeat('2', 64)) RETURNING id"
+                ),
+                {"character_uid": character_uid},
+            )
+            .scalars()
+            .all()
+        )
+        chapter_version_ids = (
+            conn.execute(
+                sa.text(
+                    "INSERT INTO content.chapter_versions "
+                    "(chapter_uid, revision, source_chapter_revision, number, title, goal, "
+                    "turn_limit, entry_stage, kernel_ready, payload, payload_hash) VALUES "
+                    "(:chapter_uid, 'chapter-v1', 'source-v1', 1, 'Chapter', 'Goal', 5, "
+                    "'ENTRY', true, '{}'::jsonb, repeat('3', 64)), "
+                    "(:chapter_uid, 'chapter-v2', 'source-v2', 2, 'Chapter', 'Goal', 5, "
+                    "'ENTRY', true, '{}'::jsonb, repeat('4', 64)) RETURNING id"
+                ),
+                {"chapter_uid": chapter_uid},
+            )
+            .scalars()
+            .all()
+        )
+        profile_version_ids = (
+            conn.execute(
+                sa.text(
+                    "INSERT INTO content.generation_profile_versions "
+                    "(revision, payload, payload_hash) VALUES "
+                    "('profile-v1', '{}'::jsonb, repeat('5', 64)), "
+                    "('profile-v2', '{}'::jsonb, repeat('6', 64)) RETURNING id"
+                )
+            )
+            .scalars()
+            .all()
+        )
+        conn.execute(
+            sa.text(
+                "INSERT INTO content.content_releases (id, manifest_hash) VALUES "
+                "('release-one', repeat('7', 64)), ('release-two', repeat('8', 64))"
+            )
+        )
+        conn.execute(
+            sa.text(
+                "INSERT INTO content.release_characters "
+                "(release_id, character_uid, character_version_id, display_order) VALUES "
+                "('release-one', :character_uid, :character_v1, 1), "
+                "('release-two', :character_uid, :character_v2, 2)"
+            ),
+            {
+                "character_uid": character_uid,
+                "character_v1": character_version_ids[0],
+                "character_v2": character_version_ids[1],
+            },
+        )
+        conn.execute(
+            sa.text(
+                "INSERT INTO content.release_chapters "
+                "(release_id, character_uid, chapter_uid, chapter_version_id, "
+                "generation_profile_version_id, number) VALUES "
+                "('release-one', :character_uid, :chapter_uid, :chapter_v1, :profile_v1, 1), "
+                "('release-two', :character_uid, :chapter_uid, :chapter_v2, :profile_v2, 2)"
+            ),
+            {
+                "character_uid": character_uid,
+                "chapter_uid": chapter_uid,
+                "chapter_v1": chapter_version_ids[0],
+                "chapter_v2": chapter_version_ids[1],
+                "profile_v1": profile_version_ids[0],
+                "profile_v2": profile_version_ids[1],
+            },
+        )
+        conn.execute(
+            sa.text(
+                # 소유자는 run 이 직접 든다(0004) — 회차 표는 0006 이 지웠다.
+                "INSERT INTO runtime.chapter_runs "
+                "(id, user_id, character_uid, content_release_id, "
+                "chapter_uid, status, completed_at) VALUES "
+                "('run-valid', 'user', :owner_character_uid, "
+                "'release-one', :chapter_uid, 'COMPLETED', now()), "
+                "('run-mixed-character', 'user', :owner_character_uid, "
+                "'release-one', :chapter_uid, 'COMPLETED', now()), "
+                "('run-mixed-chapter', 'user', :owner_character_uid, "
+                "'release-one', :chapter_uid, 'ACTIVE', NULL)"
+            ),
+            {"chapter_uid": chapter_uid, "owner_character_uid": character_uid},
+        )
+        conn.execute(
+            sa.text(
+                "INSERT INTO runtime.run_content_snapshots "
+                "(run_id, release_id, character_uid, chapter_uid, character_version_id, "
+                "chapter_version_id, generation_profile_version_id) VALUES "
+                "('run-valid', 'release-one', :character_uid, :chapter_uid, "
+                ":character_v1, :chapter_v1, :profile_v1)"
+            ),
+            {
+                "character_uid": character_uid,
+                "chapter_uid": chapter_uid,
+                "character_v1": character_version_ids[0],
+                "chapter_v1": chapter_version_ids[0],
+                "profile_v1": profile_version_ids[0],
+            },
+        )
+
+        with pytest.raises(sa.exc.IntegrityError):
+            with conn.begin_nested():
+                conn.execute(
+                    sa.text(
+                        "INSERT INTO runtime.run_content_snapshots "
+                        "(run_id, release_id, character_uid, chapter_uid, "
+                        "character_version_id, chapter_version_id, "
+                        "generation_profile_version_id) VALUES "
+                        "('run-mixed-character', 'release-one', :character_uid, "
+                        ":chapter_uid, :character_v2, :chapter_v1, :profile_v1)"
+                    ),
+                    {
+                        "character_uid": character_uid,
+                        "chapter_uid": chapter_uid,
+                        "character_v2": character_version_ids[1],
+                        "chapter_v1": chapter_version_ids[0],
+                        "profile_v1": profile_version_ids[0],
+                    },
+                )
+
+        with pytest.raises(sa.exc.IntegrityError):
+            with conn.begin_nested():
+                conn.execute(
+                    sa.text(
+                        "INSERT INTO runtime.run_content_snapshots "
+                        "(run_id, release_id, character_uid, chapter_uid, "
+                        "character_version_id, chapter_version_id, "
+                        "generation_profile_version_id) VALUES "
+                        "('run-mixed-chapter', 'release-one', :character_uid, "
+                        ":chapter_uid, :character_v1, :chapter_v2, :profile_v2)"
+                    ),
+                    {
+                        "character_uid": character_uid,
+                        "chapter_uid": chapter_uid,
+                        "character_v1": character_version_ids[0],
+                        "chapter_v2": chapter_version_ids[1],
+                        "profile_v2": profile_version_ids[1],
+                    },
+                )
+
+
+def test_ordered_terminal_delivery_migration_normalizes_legacy_rows_and_downgrades(
+    fresh_database,
+) -> None:
+    from relationship_quest_chat.adapters.storage.postgres import schema
+    from tests.support.generation_jobs import commit_ready_text, start_inline_attempt
+    from tests.support.run_scenarios import created_run, postgres_contract_repository
+
+    config = Config(str(REPO_ROOT / "alembic.ini"))
+    # 리포지토리는 언제나 **head 스키마**를 기술한다. 0004 가 run 에 소유자 컬럼을
+    # 더한 뒤로는 0002 에서 쓸 수 없으므로, head 에서 행을 만들고 0002 로 내려가
+    # legacy 상태를 심은 다음 다시 올린다. 검증 대상(0003 의 정규화 백필)은 그대로다.
+    #
+    # **중간 리비전에 고정하지 않는다.** 0008 이 `chapter_runs.voice_set` 을 `voice_id` 로
+    # rename 했으므로, 행을 만드는 자리를 head 아래에 고정하면 메타데이터의 컬럼 이름이
+    # 그 시점 DB 에 없어 INSERT 가 깨진다. 이 테스트가 보는 것은 terminal_delivery_jobs 뿐이라
+    # head 까지 올려도 단언은 달라지지 않는다.
+    command.upgrade(config, "head")
+    repository = postgres_contract_repository(fresh_database)
+    event_ids: dict[str, int] = {}
+    for legacy_status in ("retryable", "permanent", "running"):
+        run_id = f"migration-{legacy_status}"
+        user_id = f"user-{legacy_status}"
+        created_run(repository, run_id, user_id=user_id)
+        job = start_inline_attempt(repository, run_id, legacy_status).job
+        commit_ready_text(repository, run_id, job.job_id, job, text=legacy_status)
+        terminal = repository.generation_terminal_event(job.job_id, claim_attempt=job.attempts)
+        event_ids[legacy_status] = terminal.event_id
+        payload = dict(terminal.payload)
+        payload["segments"] = [dict(segment) for segment in payload["segments"]]
+        # Runtime no longer writes this retired queue. Seed a historical row
+        # explicitly so the migration's normalization and downgrade remain covered.
+        with fresh_database.begin() as conn:
+            conn.execute(
+                sa.insert(schema.terminal_delivery_jobs).values(
+                    event_id=terminal.event_id,
+                    job_id=job.job_id,
+                    run_id=run_id,
+                    turn_no=job.turn_no,
+                    user_id=user_id,
+                    client_message_id=legacy_status,
+                    event_type=terminal.event_type,
+                    generation_attempt=job.attempts,
+                    execution_mode=job.execution_mode.value,
+                    payload=payload,
+                )
+            )
+
+    # The historical delivery fixture represents closed calls. Retire accepted
+    # assessment credits through the real abandonment boundary before downgrade;
+    # 0011 correctly refuses to remove accounting for still-accepted work.
+    from dataclasses import replace
+
+    from relationship_quest_chat.domain.chapter.models import ChapterStatus
+
+    for legacy_status in ("retryable", "permanent", "running"):
+        run_id = f"migration-{legacy_status}"
+        before = repository.load_run(run_id)
+        repository.abandon_run(
+            run_id,
+            expected_state_version=before.state_version,
+            before=before.snapshot,
+            after=replace(before.snapshot, status=ChapterStatus.ABANDONED),
+        )
+    assert repository.assessment_admission_snapshot()["outstanding"] == 0
+    command.downgrade(config, "0002_free_chat")
+
+    jobs = schema.terminal_delivery_jobs
+    with fresh_database.begin() as conn:
+        conn.execute(
+            sa.update(jobs)
+            .where(jobs.c.event_id == event_ids["retryable"])
+            .values(
+                status="FAILED",
+                next_retry_at=sa.func.now() + sa.text("interval '60 seconds'"),
+            )
+        )
+        conn.execute(
+            sa.update(jobs)
+            .where(jobs.c.event_id == event_ids["permanent"])
+            .values(status="FAILED", next_retry_at=None)
+        )
+        conn.execute(
+            sa.update(jobs)
+            .where(jobs.c.event_id == event_ids["running"])
+            .values(
+                status="RUNNING",
+                lease_expires_at=sa.func.now() + sa.text("interval '60 seconds'"),
+            )
+        )
+
+    command.upgrade(config, "head")
+
+    with fresh_database.connect() as conn:
+        upgraded = {
+            row.event_id: row
+            for row in conn.execute(
+                sa.select(
+                    jobs.c.event_id,
+                    jobs.c.status,
+                    jobs.c.next_retry_at,
+                    jobs.c.lease_expires_at,
+                ).where(jobs.c.event_id.in_(event_ids.values()))
+            )
+        }
+    assert upgraded[event_ids["retryable"]].status == "PENDING"
+    assert upgraded[event_ids["retryable"]].next_retry_at is not None
+    assert upgraded[event_ids["permanent"]].status == "DEAD"
+    assert upgraded[event_ids["permanent"]].next_retry_at is None
+    assert upgraded[event_ids["running"]].status == "PENDING"
+    assert upgraded[event_ids["running"]].lease_expires_at is None
+
+    command.downgrade(config, "0002_free_chat")
+
+    with fresh_database.connect() as conn:
+        downgraded_status = conn.execute(
+            sa.select(jobs.c.status).where(jobs.c.event_id == event_ids["permanent"])
+        ).scalar_one()
+    assert downgraded_status == "FAILED"
+    with pytest.raises(sa.exc.IntegrityError):
+        with fresh_database.begin() as conn:
+            conn.execute(
+                sa.update(jobs)
+                .where(jobs.c.event_id == event_ids["permanent"])
+                .values(status="DEAD")
+            )
+
+
+def test_head_has_no_schema_downgrade_past_free_chat(fresh_database) -> None:
+    """`0002_free_chat`의 downgrade는 실행되지 않고 정책을 말하며 멈춘다.
+
+    되돌리기는 복합 FK 재생성(통화 run이 하나라도 있으면 실패)과 발행된 불변 콘텐츠
+    삭제를 뜻한다. 자동 경로를 남겨 두면 언젠가 누군가 그것을 실행한다.
+    """
+
+    config = Config(str(REPO_ROOT / "alembic.ini"))
+    command.upgrade(config, "head")
+
+    with pytest.raises(NotImplementedError, match="application rollback is not a schema"):
+        command.downgrade(config, "0001_initial_schema")
+
+    with fresh_database.connect() as conn:
+        stamped = conn.execute(sa.text("SELECT version_num FROM alembic_version")).scalar_one()
+    # Alembic runs the downgrade chain in one transaction, so 0002's refusal rolls
+    # back the otherwise reversible later downgrades too.
+    assert stamped == ScriptDirectory.from_config(config).get_current_head()

@@ -1,7 +1,7 @@
 """`ChapterRunRepository`의 PostgreSQL adapter.
 
 in-memory adapter(`adapters/storage/in_memory.py`)와 **의미가 같아야 한다** —
-`tests/test_split_run_repository_contract.py`가 같은 스위트를 두 adapter에 모두 돌려
+`tests/adapters/storage/test_chapter_run_repository_contract.py`가 같은 스위트를 두 adapter에 모두 돌려
 그것을 판정한다. 이 모듈이 다르게 하는 것은 SQL·트랜잭션·잠금뿐이고 도메인 상태의
 직렬형은 `chapter_serde`가 단독으로 소유한다.
 

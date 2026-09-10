@@ -16,9 +16,10 @@ import sqlalchemy as sa
 from alembic import command
 from alembic.config import Config
 
-from tests.conftest import _REPO_ROOT, verify_disposable_postgres_database
+from tests.support.paths import REPO_ROOT
+from tests.support.postgres import verify_disposable_postgres_database
 
-SNAPSHOT = _REPO_ROOT / "tests/fixtures/postgres-schema.sql"
+SNAPSHOT = REPO_ROOT / "tests/fixtures/postgres-schema.sql"
 
 
 def dump_schema(engine: sa.Engine) -> str:
@@ -76,7 +77,7 @@ def assert_schema_snapshot(engine: sa.Engine) -> None:
         difflib.unified_diff(
             expected.splitlines(keepends=True),
             actual.splitlines(keepends=True),
-            fromfile=str(SNAPSHOT.relative_to(_REPO_ROOT)),
+            fromfile=str(SNAPSHOT.relative_to(REPO_ROOT)),
             tofile="migrated PostgreSQL",
         )
     )
@@ -93,11 +94,11 @@ def main() -> None:
     try:
         # Refuse application DBs before running migrations or writing the snapshot.
         verify_disposable_postgres_database(engine, os.environ)
-        command.upgrade(Config(str(_REPO_ROOT / "alembic.ini")), "head")
+        command.upgrade(Config(str(REPO_ROOT / "alembic.ini")), "head")
         if args.write:
             SNAPSHOT.parent.mkdir(parents=True, exist_ok=True)
             SNAPSHOT.write_text(dump_schema(engine))
-            print(f"Review the change in {SNAPSHOT.relative_to(_REPO_ROOT)}")
+            print(f"Review the change in {SNAPSHOT.relative_to(REPO_ROOT)}")
         else:
             assert_schema_snapshot(engine)
             print("PostgreSQL schema snapshot matches")
