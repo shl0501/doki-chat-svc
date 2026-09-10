@@ -497,7 +497,7 @@ def test_out_of_order_jobs_project_contiguously() -> None:
     assert len(pipeline.assess_calls) == 2
 
 
-class _RacingRepository:
+class _ContendedClaimRepository:
     """포트 위임 래퍼 — claimed record/fail 호출에 경합이나 lease loss를 끼운다.
 
     모킹이 아니라 **실제 저장소 두 개의 순서를 고정하는 장치**다. `on_first_record`는
@@ -573,7 +573,7 @@ def test_result_storage_accepts_an_identical_legacy_submission() -> None:
     store.send_message(run_id, WORKER_TURNS[0][0])
     _record_directly(inner, run_id, 1, WORKER_TURNS[0][0])
 
-    repository = _RacingRepository(inner)
+    repository = _ContendedClaimRepository(inner)
     assert assessment_worker(repository, pipeline).run_once() == 1
 
     # 같은 payload의 claimed no-op이 현재 lease를 검증하면서 잡을 원자적으로 DONE으로 만든다.
@@ -593,7 +593,7 @@ def test_record_fails_the_job_on_a_conflicting_assessment() -> None:
     run_id = open_run(store)
     store.send_message(run_id, WORKER_TURNS[0][0])
 
-    repository = _RacingRepository(
+    repository = _ContendedClaimRepository(
         inner, record_error=ConflictingAssessment("different payload for turn 1")
     )
     assert assessment_worker(repository, pipeline).run_once() == 1
@@ -618,7 +618,7 @@ def test_projector_reads_a_legacy_submission_written_before_result_commit() -> N
     run_id = open_run(store)
     send_turns(store, run_id, 2)
 
-    repository = _RacingRepository(
+    repository = _ContendedClaimRepository(
         inner,
         # 워커 B가 턴 2를 먼저 쓴다 — 제출만 저장되고 커서는 그대로다.
         on_first_record=lambda: _record_directly(inner, run_id, 2, WORKER_TURNS[1][0]),
@@ -644,7 +644,7 @@ def test_failed_assessment_backoff_then_failed(caplog: pytest.LogCaptureFixture)
     caplog.set_level(logging.INFO)
     clock = FakeClock()
     inner = InMemoryChapterRunRepository(clock=clock)
-    repository = _RacingRepository(inner)
+    repository = _ContendedClaimRepository(inner)
     pipeline = TurnKeyedPipeline(assess_error=assessment_stage_failure())
     store = assessment_store(repository, pipeline)
     run_id = open_run(store)
@@ -739,7 +739,7 @@ def test_stale_claim_during_record_stops_without_failure_mutation() -> None:
     store = assessment_store(inner, pipeline)
     run_id = open_run(store)
     store.send_message(run_id, WORKER_TURNS[0][0])
-    repository = _RacingRepository(
+    repository = _ContendedClaimRepository(
         inner,
         record_error=StaleAssessmentClaim("lease moved to another worker"),
     )
@@ -761,7 +761,7 @@ def test_stale_claim_during_failure_stops_without_retrying_mutation() -> None:
     store = assessment_store(inner, pipeline)
     run_id = open_run(store)
     store.send_message(run_id, WORKER_TURNS[0][0])
-    repository = _RacingRepository(
+    repository = _ContendedClaimRepository(
         inner,
         fail_error=StaleAssessmentClaim("lease moved to another worker"),
     )

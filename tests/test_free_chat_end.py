@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from fastapi.testclient import TestClient
 
-from relationship_quest_chat.adapters.http import app as app_module
 from relationship_quest_chat.application.chapter_close import _ACTIVE_GENERATION_STATUSES
 from relationship_quest_chat.application.errors import BadRequest
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
@@ -20,6 +18,7 @@ from tests.support.free_chat_journey import (
     completed_park_sera_playthrough,
     free_chat_store,
 )
+from tests.support.http_app import LOCAL_ENV, install_app
 from tests.support.scripted_pipeline import ScriptedPipeline, StubDialogue
 
 U = "oauth-user"
@@ -68,10 +67,7 @@ def test_http_end_route_returns_the_completed_run(
     )
     store.send_message(run["runId"], "여보세요", user_id=U)
 
-    monkeypatch.setenv("RQC_ENV", "development")
-    monkeypatch.setenv("RQC_AUTH_MODE", "local")
-    monkeypatch.setattr(app_module, "_store", store)
-    client = TestClient(app_module.app)
+    client = install_app(monkeypatch, store=store, env=LOCAL_ENV)
     headers = {"X-User-Id": U}
 
     response = client.post(
@@ -107,10 +103,7 @@ def test_http_end_refuses_a_gated_run_with_400(
         idempotency_key="http-ch1",
     )
 
-    monkeypatch.setenv("RQC_ENV", "development")
-    monkeypatch.setenv("RQC_AUTH_MODE", "local")
-    monkeypatch.setattr(app_module, "_store", store)
-    client = TestClient(app_module.app)
+    client = install_app(monkeypatch, store=store, env=LOCAL_ENV)
 
     response = client.post(
         f"/v1/runs/{run['runId']}/end",

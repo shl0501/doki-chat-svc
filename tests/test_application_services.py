@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import logging
 from copy import deepcopy
-from dataclasses import dataclass, field, replace
+from dataclasses import replace
 from uuid import UUID
 
 import pytest
@@ -42,7 +42,6 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     ConcurrentRunUpdate,
     GenerationInProgress,
 )
-from relationship_quest_chat.ports.turn_output import AudioResult, TtsUtterance
 from tests.support.application_services import application_services
 from tests.support.assessment_drain import drain_service_assessments
 from tests.support.content import (
@@ -65,6 +64,7 @@ from tests.support.scripted_pipeline import (
     final_dialogue_stage_failure,
     simple_assessment,
 )
+from tests.support.tts_fakes import RecordingTts
 
 REPO = REPO_ROOT
 
@@ -496,7 +496,7 @@ def test_finalize_settles_without_terminal_generation_or_tts() -> None:
     """
 
     pipeline = ScriptedPipeline()
-    tts = _RecordingTts()
+    tts = RecordingTts(ref_format="tts:{idempotency_key}")
     policy = _FinalOutputSafety("must-not-be-evaluated")
     services = application_services(pipeline, tts=tts, safety_policy=policy)
     run_id = services.journey.create(
@@ -801,7 +801,7 @@ def test_finalize_reports_a_half_applied_terminal_pair_as_a_runtime_error() -> N
         services.close.finalize(run_id, client_action_id="action-half-applied")
 
 
-class _RacingRepository:
+class _InterleavingFinalizeRepository:
     """Wraps a repository and runs one interleaved finalize at a chosen write.
 
     The race this reproduces is two finalize callers on the same RESOLVING run. It is
@@ -850,7 +850,7 @@ def _racing_services(*, at: str, turns: int = 0):
         )
     )
     shared = InMemoryChapterRunRepository()
-    racing = _RacingRepository(shared, at=at)
+    racing = _InterleavingFinalizeRepository(shared, at=at)
 
     def build(repository):
         pipeline = ScriptedPipeline(
@@ -1128,13 +1128,3 @@ def test_begin_finalization_cas_rejects_a_turn_committed_after_the_job_guard() -
     assert completed.settlement.metrics.settlement_cutoff_turn == 2
 
 
-@dataclass
-class _RecordingTts:
-    utterances: list[TtsUtterance] = field(default_factory=list)
-    fail_seq: int | None = None
-
-    def speak(self, utterance: TtsUtterance) -> AudioResult:
-        if self.fail_seq is not None and utterance.seq == self.fail_seq:
-            raise RuntimeError("tts down")
-        self.utterances.append(utterance)
-        return AudioResult(f"tts:{utterance.idempotency_key}")

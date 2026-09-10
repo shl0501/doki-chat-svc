@@ -26,22 +26,13 @@ from relationship_quest_chat.operations.events import emit_operational_event
 from relationship_quest_chat.ports.chapter_run_repository import MAX_PENDING_ASSESSMENTS
 from tests.support.application_services import application_services
 from tests.support.content import ACTIVE_CH1_UID, ACTIVE_CHARACTER_UID
+from tests.support.inline_fakes import Calls, Lease
 
 
 def _payloads(caplog: pytest.LogCaptureFixture) -> list[dict[str, object]]:
     return [
         json.loads(record.message) for record in caplog.records if record.message.startswith("{")
     ]
-
-
-class _Calls:
-    async def run(self, operation, *args, **kwargs):
-        return operation(*args, **kwargs)
-
-
-class _Lease:
-    async def release(self) -> None:
-        pass
 
 
 def _job(*, attempts: int = 1) -> GenerationJob:
@@ -212,7 +203,7 @@ def test_inline_cleanup_emits_actual_winning_terminal_resolution(
             repository,
             text=BlockingText(),
             capacity=capacity,
-            calls=_Calls(),
+            calls=Calls(),
             lease_seconds=30,
             provider_timeout_seconds=5,
             heartbeat_seconds=0.001,
@@ -280,7 +271,7 @@ def test_inline_cleanup_detects_commit_between_terminal_precheck_and_failure(
         services, run_id = _worker_run()
         repository = services.ctx.repository
 
-        class InterleavingCalls(_Calls):
+        class InterleavingCalls(Calls):
             terminal_prechecked = False
             committed = False
 
@@ -377,7 +368,7 @@ def test_inline_cleanup_ordinary_failure_is_not_reported_as_commit_race(
             repository,
             text=BlockingText(),
             capacity=capacity,
-            calls=_Calls(),
+            calls=Calls(),
             lease_seconds=30,
             provider_timeout_seconds=5,
             heartbeat_seconds=0.001,
@@ -475,7 +466,7 @@ def test_inline_replay_retry_and_backlog_rejection_are_text_free(
             repo,
             text=object(),
             capacity=Capacity(),
-            calls=_Calls(),
+            calls=Calls(),
             lease_seconds=10,
             provider_timeout_seconds=5,
         )
@@ -540,7 +531,7 @@ def test_inline_success_emits_provider_commit_and_mode_lifecycle(
             Repo(),
             text=Text(),
             capacity=object(),
-            calls=_Calls(),
+            calls=Calls(),
             lease_seconds=10,
             provider_timeout_seconds=5,
             heartbeat_seconds=1,
@@ -549,7 +540,7 @@ def test_inline_success_emits_provider_commit_and_mode_lifecycle(
         service._safety = SimpleNamespace(
             evaluate_output=lambda _text: SimpleNamespace(action="ALLOW")
         )
-        session = InlineGenerationSession(service, _job(), _Lease(), None, None)
+        session = InlineGenerationSession(service, _job(), Lease(), None, None)
         assert [item.event async for item in session.events()][-1] == "output_ready"
 
     with caplog.at_level(logging.INFO):

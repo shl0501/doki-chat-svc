@@ -3,9 +3,7 @@ from __future__ import annotations
 import json
 
 import pytest
-from fastapi.testclient import TestClient
 
-import relationship_quest_chat.adapters.http.app as app_module
 from relationship_quest_chat.domain.turn_output import GenerationExecutionMode
 from relationship_quest_chat.ports.chapter_run_repository import (
     CanonicalReadCapacityExceeded,
@@ -14,6 +12,7 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     CanonicalResultsTooLarge,
     CanonicalResultsUnavailable,
 )
+from tests.support.http_app import install_app, production_env
 
 
 def _request_reference(**changes):
@@ -62,12 +61,8 @@ class _Store:
 
 @pytest.fixture()
 def batch_client(monkeypatch):
-    monkeypatch.setenv("RQC_ENV", "production")
-    monkeypatch.setenv("RQC_AUTH_MODE", "trusted-header")
-    monkeypatch.setenv("RQC_INTERNAL_AUTH_TOKEN", "internal-secret")
     store = _Store()
-    monkeypatch.setattr(app_module, "_store", store)
-    return TestClient(app_module.app), store
+    return install_app(monkeypatch, store=store, env=production_env("internal-secret")), store
 
 
 def _headers():
@@ -191,7 +186,7 @@ def test_batch_endpoint_maps_typed_failures_without_private_details(
 ) -> None:
     client, _store = batch_client
     store = _Store(error)
-    monkeypatch.setattr(app_module, "_store", store)
+    install_app(monkeypatch, store=store)
 
     response = client.post(
         "/v1/generation-results:batchGet",

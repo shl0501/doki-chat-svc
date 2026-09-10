@@ -16,16 +16,7 @@ from tests.support.free_chat_ids import (
     PARK_SERA_VIDEO_CALL_UID,
 )
 from tests.support.free_chat_storage import start_free_chat_runtime
-
-
-class _AnyClient:
-    """조립만 검증한다 — 어떤 역할로 쓰이든 provider는 호출되지 않는다."""
-
-    def complete_structured(self, request):
-        raise AssertionError("provider must not be called during pipeline assembly")
-
-    def complete_text_stream(self, request, on_text_delta=None):
-        raise AssertionError("provider must not be called during pipeline assembly")
+from tests.support.llm_fakes import NeverCalledClient
 
 
 def test_free_chat_never_resolves_on_turn_count() -> None:
@@ -113,7 +104,7 @@ def test_pipeline_factory_builds_a_free_chat_pipeline_without_assessor(monkeypat
     for config in generation.model_configs.values():
         monkeypatch.setenv(config.api_key_env, f"key-for-{config.config_version}")
     monkeypatch.setattr(
-        role_clients_mod, "build_author_client", lambda **_kwargs: _AnyClient()
+        role_clients_mod, "build_author_client", lambda **_kwargs: NeverCalledClient()
     )
 
     pipeline = PipelineFactory(EnvRoleClientFactory()).make(content=content)

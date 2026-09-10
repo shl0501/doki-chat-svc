@@ -11,6 +11,7 @@ from relationship_quest_chat.domain.turn_proposal_validation import (
     CORE_TURN_PROPOSAL_JSON_SCHEMA,
 )
 from relationship_quest_chat.ports.author import (
+    RoleClients,
     StructuredAuthorRequest,
     TextAuthorRequest,
 )
@@ -162,6 +163,8 @@ def chat_chunk(
     finish_reason: str | None = None,
     usage: object | None = None,
     refusal: str | None = None,
+    id: str = "openai-response-1",
+    model: str = "gpt-5.6-luna-2026-08-01",
 ) -> object:
     choices = []
     if content is not None or finish_reason is not None or refusal is not None:
@@ -171,12 +174,7 @@ def chat_chunk(
                 delta=SimpleNamespace(content=content, refusal=refusal),
             )
         ]
-    return SimpleNamespace(
-        id="openai-response-1",
-        model="gpt-5.6-luna-2026-08-01",
-        choices=choices,
-        usage=usage,
-    )
+    return SimpleNamespace(id=id, model=model, choices=choices, usage=usage)
 
 
 def openai_chat_config():
@@ -209,3 +207,21 @@ def openai_responses_request() -> StructuredAuthorRequest:
         response_schema=CORE_TURN_PROPOSAL_JSON_SCHEMA,
         model_config_version="writer-model-dev-v1",
     )
+
+
+class FixedRoleClientFactory:
+    def __init__(self, clients: RoleClients) -> None:
+        self._clients = clients
+
+    def clients_for(self, **_kwargs: object) -> RoleClients:
+        return self._clients
+
+
+class NeverCalledClient:
+    """Assembly-only double: any provider call is a test failure."""
+
+    def complete_structured(self, request):
+        raise AssertionError("provider must not be called during pipeline assembly")
+
+    def complete_text_stream(self, request, on_text_delta=None):
+        raise AssertionError("provider must not be called during pipeline assembly")

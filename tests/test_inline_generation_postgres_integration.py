@@ -10,10 +10,8 @@ from concurrent.futures import ThreadPoolExecutor
 import psycopg
 import pytest
 import sqlalchemy as sa
-from fastapi.testclient import TestClient
 
 from relationship_quest_chat.adapters.draft_stream.postgres import PostgresDraftEventPublisher
-from relationship_quest_chat.adapters.http import app as app_module
 from relationship_quest_chat.adapters.http.bounded_calls import BoundedCallRunner
 from relationship_quest_chat.adapters.http.generation_sse import inline_generation_stream
 from relationship_quest_chat.adapters.http.inline_capacity import InlineGenerationCapacity
@@ -32,6 +30,7 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     StaleGenerationClaim,
 )
 from relationship_quest_chat.ports.turn_output import AudioResult
+from tests.support.http_app import LOCAL_ENV, install_app
 from tests.support.inline_fakes import BlockingProvider
 from tests.support.run_scenarios import commit_turn, created_run, postgres_contract_repository
 from tests.support.scripted_pipeline import ScriptedPipeline, ScriptedPipelineFactory
@@ -300,10 +299,7 @@ def test_pg_attempt_two_commit_fences_stale_attempt_one_cleanup_and_replays_once
         content_repository=repository.content_repository,
         repository=repository,
     )
-    monkeypatch.setenv("RQC_ENV", "development")
-    monkeypatch.setenv("RQC_AUTH_MODE", "local")
-    monkeypatch.setattr(app_module, "_store", store)
-    with TestClient(app_module.app) as client:
+    with install_app(monkeypatch, store=store, env=LOCAL_ENV) as client:
         for _ in range(2):
             with client.stream(
                 "GET",

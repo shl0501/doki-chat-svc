@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import signal
 import time
-from dataclasses import dataclass
 from datetime import timedelta
 from multiprocessing import get_context
 
@@ -18,17 +17,13 @@ from relationship_quest_chat.adapters.storage.postgres.repository import (
 from relationship_quest_chat.assessment_worker.loop import AssessmentWorker, WorkerConfig
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
 from tests.support.run_scenarios import enqueue_turns, postgres_contract_repository
+from tests.support.scripted_pipeline import StubAssessment
 
 pytestmark = pytest.mark.pg
 
 LEASE_SECONDS = 3.0
 POLL_SECONDS = 0.05
 DB_BUDGET_SECONDS = 2.0
-
-
-@dataclass(frozen=True)
-class _Assessment:
-    assessment: TurnAssessment
 
 
 class _LocalPipeline:
@@ -42,7 +37,7 @@ class _LocalPipeline:
         if self.block is not None:
             # This is a local stand-in for an SDK call; the parent kills its process.
             assert self.block.wait(20), "the first worker was not killed during inference"
-        return _Assessment(TurnAssessment())
+        return StubAssessment(TurnAssessment())
 
 
 class _LocalFactory:

@@ -41,6 +41,7 @@ from tests.support.content import (
     OTHER_ACTIVE_CH1_UID,
     OTHER_ACTIVE_CHARACTER_UID,
 )
+from tests.support.http_app import LOCAL_ENV, install_app
 from tests.support.scripted_pipeline import ScriptedPipeline, ScriptedPipelineFactory
 
 
@@ -58,10 +59,7 @@ def store() -> RunStore:
 
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch, store: RunStore) -> TestClient:
-    monkeypatch.setenv("RQC_ENV", "development")
-    monkeypatch.setenv("RQC_AUTH_MODE", "local")
-    monkeypatch.setattr(app_module, "_store", store)
-    return TestClient(app_module.app)
+    return install_app(monkeypatch, store=store, env=LOCAL_ENV)
 
 
 @pytest.fixture

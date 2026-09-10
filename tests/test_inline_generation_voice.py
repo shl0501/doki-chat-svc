@@ -3,63 +3,17 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass, field
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.storage.in_memory import InMemoryChapterRunRepository
 from relationship_quest_chat.application.inline_generation import InlineGenerationService
 from relationship_quest_chat.application.safety import DEFAULT_SAFETY_POLICY
-from relationship_quest_chat.chat_generation_worker.dialogue import GeneratedTurnText
-from relationship_quest_chat.domain.turn_output import character_text_segments
-from relationship_quest_chat.ports.turn_output import AudioResult, TtsUtterance
+from tests.support.inline_fakes import Calls, Capacity, OpeningText
 from tests.support.paths import DATA_DIR
 from tests.support.run_scenarios import created_run
+from tests.support.tts_fakes import FailingTts, RecordingTts
 
 _DATA = DATA_DIR
-
-
-class _Calls:
-    async def run(self, operation, *args, **kwargs):
-        return operation(*args, **kwargs)
-
-
-class _Lease:
-    async def release(self):
-        pass
-
-
-class _Capacity:
-    async def acquire(self):
-        return _Lease()
-
-
-@dataclass
-class _RecordingTts:
-    utterances: list[TtsUtterance] = field(default_factory=list)
-
-    def speak(self, utterance: TtsUtterance) -> AudioResult:
-        self.utterances.append(utterance)
-        return AudioResult(f"audio/{utterance.segment_id}")
-
-
-class _FailingTts:
-    def speak(self, utterance: TtsUtterance) -> AudioResult:
-        raise RuntimeError("tts unavailable")
-
-
-class _OpeningText:
-    def __init__(self, repository: InMemoryChapterRunRepository) -> None:
-        self.repository = repository
-
-    async def stream_opening(self, job):
-        persisted = self.repository.load_run(job.run_id)
-        yield GeneratedTurnText(
-            segments=character_text_segments("생성된 오프닝 문장."),
-            dialogue="생성된 오프닝 문장.",
-            snapshot=persisted.snapshot,
-            persist_before=persisted.snapshot,
-            state_version=persisted.state_version,
-        )
 
 
 def _repository() -> InMemoryChapterRunRepository:
@@ -70,9 +24,9 @@ def _repository() -> InMemoryChapterRunRepository:
 
 def _service(repository, tts, **overrides) -> InlineGenerationService:
     kwargs = dict(
-        text=_OpeningText(repository),
-        capacity=_Capacity(),
-        calls=_Calls(),
+        text=OpeningText(repository, "생성된 오프닝 문장."),
+        capacity=Capacity(),
+        calls=Calls(),
         lease_seconds=10,
         provider_timeout_seconds=5,
         safety_policy=DEFAULT_SAFETY_POLICY,
@@ -92,7 +46,7 @@ async def _settle(service) -> None:
 
 def test_fresh_opening_commit_dispatches_voice_and_yields_output_ready_first() -> None:
     async def scenario():
-        tts = _RecordingTts()
+        tts = RecordingTts()
         service = _service(_repository(), tts)
         session = await service.open_opening(
             "run-voice-inline", "open-1", tts_client_id="client-1"
@@ -109,7 +63,7 @@ def test_fresh_opening_commit_dispatches_voice_and_yields_output_ready_first() -
 
 def test_terminal_replay_does_not_dispatch_again() -> None:
     async def scenario():
-        tts = _RecordingTts()
+        tts = RecordingTts()
         repository = _repository()
         service = _service(repository, tts)
         first = await service.open_opening(
@@ -130,7 +84,7 @@ def test_terminal_replay_does_not_dispatch_again() -> None:
 
 def test_text_only_beta_and_missing_client_never_dispatch() -> None:
     async def scenario():
-        tts = _RecordingTts()
+        tts = RecordingTts()
         service = _service(_repository(), tts, text_only_beta=True)
         session = await service.open_opening(
             "run-voice-inline", "open-1", tts_client_id="client-1"
@@ -139,7 +93,7 @@ def test_text_only_beta_and_missing_client_never_dispatch() -> None:
         await _settle(service)
         assert tts.utterances == []
 
-        quiet = _RecordingTts()
+        quiet = RecordingTts()
         service_no_client = _service(_repository(), quiet)
         session = await service_no_client.open_opening(
             "run-voice-inline", "open-2", tts_client_id=None
@@ -153,7 +107,7 @@ def test_text_only_beta_and_missing_client_never_dispatch() -> None:
 
 def test_tts_failure_never_disturbs_output_ready() -> None:
     async def scenario():
-        service = _service(_repository(), _FailingTts())
+        service = _service(_repository(), FailingTts())
         session = await service.open_opening(
             "run-voice-inline", "open-1", tts_client_id="client-1"
         )
@@ -166,7 +120,7 @@ def test_tts_failure_never_disturbs_output_ready() -> None:
 
 def test_expired_live_channel_ttl_skips_dispatch() -> None:
     async def scenario():
-        tts = _RecordingTts()
+        tts = RecordingTts()
         service = _service(_repository(), tts, voice_live_channel_ttl_seconds=0.0)
         session = await service.open_opening(
             "run-voice-inline", "open-1", tts_client_id="client-1"

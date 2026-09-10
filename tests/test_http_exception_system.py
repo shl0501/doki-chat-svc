@@ -11,7 +11,6 @@ import ast
 import pytest
 from fastapi.testclient import TestClient
 
-from relationship_quest_chat.adapters.http import app as app_module
 from relationship_quest_chat.adapters.http.draft_stream import DraftStreamUnavailable
 from relationship_quest_chat.adapters.http.http_errors import HTTP_EXCEPTION_TABLE
 from relationship_quest_chat.adapters.http.service import DEFAULT_LOCAL_USER_ID
@@ -28,6 +27,7 @@ from relationship_quest_chat.application.errors import (
     OpeningWindowClosed,
     RunNotFound,
 )
+from tests.support.http_app import install_app
 from tests.support.paths import PACKAGE_DIR
 
 SRC = PACKAGE_DIR
@@ -76,8 +76,7 @@ class _RaisingStore:
 
 
 def _client(monkeypatch, exc: BaseException) -> TestClient:
-    monkeypatch.setattr(app_module, "_store", _RaisingStore(exc))
-    return TestClient(app_module.app, raise_server_exceptions=False)
+    return install_app(monkeypatch, store=_RaisingStore(exc), raise_server_exceptions=False)
 
 
 def _is_route_decorator(node: ast.expr) -> bool:

@@ -4,7 +4,6 @@ import os
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
 from multiprocessing import get_context
 
 import pytest
@@ -19,13 +18,9 @@ from relationship_quest_chat.assessment_worker.projector import project_assessme
 from relationship_quest_chat.domain.assessment.models import TurnAssessment
 from tests.support.assessment_results import stored_result_for_turn
 from tests.support.run_scenarios import enqueue_turns, postgres_contract_repository
+from tests.support.scripted_pipeline import StubAssessment
 
 pytestmark = pytest.mark.pg
-
-
-@dataclass(frozen=True)
-class _Assessment:
-    assessment: TurnAssessment
 
 
 class _CountedFakePipeline:
@@ -35,7 +30,7 @@ class _CountedFakePipeline:
     def assess_turn(self, **kwargs):
         with self.counter.get_lock():
             self.counter.value += 1
-        return _Assessment(TurnAssessment())
+        return StubAssessment(TurnAssessment())
 
 
 class _LocalFactory:

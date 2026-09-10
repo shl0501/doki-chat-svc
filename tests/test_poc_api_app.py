@@ -34,6 +34,7 @@ from relationship_quest_chat.operations.snapshot import (
     OperationsSnapshotUnavailable,
     QueueSnapshot,
 )
+from tests.support.http_app import install_app, production_env
 
 CHARACTER_UID = UUID("11111111-1111-4111-8111-111111111111")
 CHAPTER_UID = UUID("21111111-1111-4111-8111-111111111111")
@@ -206,8 +207,7 @@ class _StubStore:
 
 def _client_with_stub_store(monkeypatch) -> tuple[TestClient, _StubStore]:
     store = _StubStore()
-    monkeypatch.setattr(app_module, "_store", store)
-    return TestClient(app_module.app), store
+    return install_app(monkeypatch, store=store), store
 
 
 def _operational_payloads(caplog: pytest.LogCaptureFixture) -> list[dict[str, object]]:
@@ -223,10 +223,6 @@ def _operational_payloads(caplog: pytest.LogCaptureFixture) -> list[dict[str, ob
 
 
 def _internal_operations_client(monkeypatch) -> TestClient:
-    monkeypatch.setenv("RQC_ENV", "production")
-    monkeypatch.setenv("RQC_AUTH_MODE", "trusted-header")
-    monkeypatch.setenv("RQC_INTERNAL_AUTH_TOKEN", "operations-secret")
-    monkeypatch.setattr(app_module, "_database_engine", lambda: object())
     monkeypatch.setattr(
         app_module,
         "read_operational_snapshot",
@@ -240,12 +236,12 @@ def _internal_operations_client(monkeypatch) -> TestClient:
         ),
         raising=False,
     )
-    monkeypatch.setattr(
-        app_module,
-        "_draft_stream_hub",
-        SimpleNamespace(ready=True),
+    return install_app(
+        monkeypatch,
+        draft_hub=SimpleNamespace(ready=True),
+        database_engine=lambda: object(),
+        env=production_env("operations-secret"),
     )
-    return TestClient(app_module.app)
 
 
 def test_internal_operations_uses_only_internal_token_authentication(monkeypatch) -> None:
@@ -490,8 +486,7 @@ def test_unhandled_endpoint_exception_emits_one_sanitized_500_completion(
     private_run_id = "private-raw-run-id"
     private_body = "private request body"
     store.unhandled_failure = RuntimeError(private_exception)
-    monkeypatch.setattr(app_module, "_store", store)
-    client = TestClient(app_module.app, raise_server_exceptions=False)
+    client = install_app(monkeypatch, store=store, raise_server_exceptions=False)
 
     response = client.post(
         f"/v1/runs/{private_run_id}/messages",

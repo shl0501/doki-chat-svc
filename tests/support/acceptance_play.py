@@ -12,6 +12,7 @@ from tests.support.content import (
     ACTIVE_CH3_UID,
     ACTIVE_CHARACTER_UID,
 )
+from tests.support.llm_fakes import FixedRoleClientFactory
 from tests.support.uid_run_store import UidRunStore as RunStore
 
 HAN = ACTIVE_CHARACTER_UID
@@ -24,14 +25,6 @@ HAN_CH2 = ACTIVE_CH2_UID
 
 
 HAN_CH3 = ACTIVE_CH3_UID
-
-
-class FixedRoleClientFactory:
-    def __init__(self, clients: RoleClients) -> None:
-        self._clients = clients
-
-    def clients_for(self, **_kwargs: object) -> RoleClients:
-        return self._clients
 
 
 def dialogue_payload(text: str) -> dict:

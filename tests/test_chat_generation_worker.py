@@ -73,7 +73,9 @@ from relationship_quest_chat.ports.turn_output import (
     AudioResult,
     TtsUtterance,
 )
+from tests.support.clock import FakeClock
 from tests.support.content import ACTIVE_CH1_UID, ACTIVE_CHARACTER_UID
+from tests.support.llm_fakes import FixedRoleClientFactory
 from tests.support.paths import DATA_DIR
 from tests.support.scripted_pipeline import ScriptedPipeline, ScriptedPipelineFactory, StubDialogue
 
@@ -706,16 +708,6 @@ class ChainedHeartbeatRepository:
         _raise_chained(StaleGenerationClaim)
 
 
-class FakeClock:
-    """Repository clock a test can advance. Lease expiry then needs no real sleep."""
-
-    def __init__(self, now: float = 1000.0) -> None:
-        self.now = now
-
-    def __call__(self) -> float:
-        return self.now
-
-
 def _repository_with_job(
     *, tts_client_id: str | None = "client-test", clock: FakeClock | None = None
 ) -> InMemoryChapterRunRepository:
@@ -996,14 +988,6 @@ def test_worker_opening_commit_dispatches_voice_once() -> None:
     assert text.calls == 1
 
 
-class _FixedRoleClientFactory:
-    def __init__(self, clients: RoleClients) -> None:
-        self._clients = clients
-
-    def clients_for(self, **_kwargs: object) -> RoleClients:
-        return self._clients
-
-
 class _RoundTripPipelineFactory:
     """Real pipeline factory with a per-test dialogue bundle variant."""
 
@@ -1013,7 +997,7 @@ class _RoundTripPipelineFactory:
             assessor=StubStructuredAuthorClient([]),
             final=StubStructuredAuthorClient([]),
         )
-        self._delegate = PipelineFactory(_FixedRoleClientFactory(clients))
+        self._delegate = PipelineFactory(FixedRoleClientFactory(clients))
         self._text_bundle = text_bundle
 
     @property
@@ -1579,16 +1563,6 @@ def test_worker_native_stream_telemetry_failure_includes_bounded_context_only(
     assert "private" not in json.dumps(provider_failed)
 
 
-
-
-
-
-
-
-
-
-
-
 def test_worker_marks_job_failed_after_capped_text_retries(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -2088,7 +2062,7 @@ def test_projection_uses_the_worker_loaded_state_version_for_its_cas() -> None:
 
 def test_stale_worker_cannot_resume_a_committed_job_after_reclaim() -> None:
     """Catch stale claims returning committed text and repeating committed work."""
-    clock = FakeClock()
+    clock = FakeClock(1000.0)
     repository = _repository_with_job(clock=clock)
     stale = repository.claim_generation_jobs(batch=1, lease_seconds=30)[0]
     before = repository.load_run("run_1")
@@ -2120,7 +2094,7 @@ def test_stale_worker_cannot_resume_a_committed_job_after_reclaim() -> None:
 
 def test_reclaimed_text_committed_job_does_not_regenerate_or_reenqueue() -> None:
     """Catch a recovered job replaying text generation or its assessment enqueue."""
-    clock = FakeClock()
+    clock = FakeClock(1000.0)
     repository = _repository_with_job(clock=clock)
     claimed = repository.claim_generation_jobs(batch=1, lease_seconds=30)[0]
     before = repository.load_run("run_1")

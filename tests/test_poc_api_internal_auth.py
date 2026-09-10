@@ -2,10 +2,10 @@ from __future__ import annotations
 
 from fastapi.testclient import TestClient
 
-from relationship_quest_chat.adapters.http import app as app_module
 from relationship_quest_chat.adapters.http.service import RunStore
 from relationship_quest_chat.ports.chapter_run_repository import ConcurrentRunUpdate
 from tests.support.content import ACTIVE_CH1_UID, ACTIVE_CHARACTER_UID
+from tests.support.http_app import LOCAL_ENV, install_app, production_env
 from tests.support.scripted_pipeline import ScriptedPipeline, ScriptedPipelineFactory
 
 
@@ -18,11 +18,7 @@ class _Store:
 
 
 def _production_client(monkeypatch) -> TestClient:
-    monkeypatch.setenv("RQC_ENV", "production")
-    monkeypatch.setenv("RQC_AUTH_MODE", "trusted-header")
-    monkeypatch.setenv("RQC_INTERNAL_AUTH_TOKEN", "platform-secret")
-    monkeypatch.setattr(app_module, "_store", _Store())
-    return TestClient(app_module.app)
+    return install_app(monkeypatch, store=_Store(), env=production_env("platform-secret"))
 
 
 def test_production_requires_user_and_internal_token_and_propagates_request_id(monkeypatch) -> None:
@@ -120,11 +116,7 @@ def test_production_rejects_blank_or_overlong_opaque_user_id(monkeypatch) -> Non
 
 
 def test_local_mode_needs_no_internal_token(monkeypatch) -> None:
-    monkeypatch.setenv("RQC_ENV", "development")
-    monkeypatch.setenv("RQC_AUTH_MODE", "local")
-    monkeypatch.setattr(app_module, "_store", _Store())
-
-    response = TestClient(app_module.app).get("/v1/runs/run-1")
+    response = install_app(monkeypatch, store=_Store(), env=LOCAL_ENV).get("/v1/runs/run-1")
 
     assert response.status_code == 200
 

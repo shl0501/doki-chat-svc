@@ -4,17 +4,15 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from fastapi.testclient import TestClient
-
 from relationship_quest_chat.adapters.content.compiled_repository import (
     CompiledContentRepository,
 )
-from relationship_quest_chat.adapters.http import app as app_module
 from relationship_quest_chat.application.catalog import CatalogService
 from relationship_quest_chat.content_cli.compiler import AggregateCompiler
 from relationship_quest_chat.content_cli.loader import load_data_tree
 from relationship_quest_chat.domain.content.aggregates import GenerationModelConfigSelection
 from tests.support.active_content import active_chapter_revisions
+from tests.support.http_app import install_app
 from tests.support.paths import DATA_DIR
 
 DATA = DATA_DIR
@@ -81,9 +79,7 @@ def test_catalog_service_converts_detail_without_runtime_payloads() -> None:
 
 def test_character_list_route_returns_page_and_forwards_opaque_pagination(monkeypatch) -> None:
     store = _CatalogRouteStore()
-    monkeypatch.setattr(app_module, "_store", store)
-
-    response = TestClient(app_module.app).get(
+    response = install_app(monkeypatch, store=store).get(
         "/v1/characters", params={"limit": "100", "cursor": "opaque-current-page"}
     )
 
@@ -106,9 +102,7 @@ def test_character_list_route_returns_page_and_forwards_opaque_pagination(monkey
 
 def test_character_list_route_defaults_limit_to_twenty(monkeypatch) -> None:
     store = _CatalogRouteStore()
-    monkeypatch.setattr(app_module, "_store", store)
-
-    response = TestClient(app_module.app).get("/v1/characters")
+    response = install_app(monkeypatch, store=store).get("/v1/characters")
 
     assert response.status_code == 200
     assert store.calls == [(20, None)]

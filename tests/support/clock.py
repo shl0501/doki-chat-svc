@@ -1,16 +1,16 @@
-"""Deterministic wall-clock double for lease/backoff tests."""
+"""Deterministic wall-clock double for lease and backoff tests."""
 
 from __future__ import annotations
 
 
 class FakeClock:
-    """저장소에 주입하는 벽시계 대역 — 잡 backoff와 lease 만료를 결정론적으로 만든다."""
+    """A clock the test advances by hand; `now` is public so tests can also set it."""
 
     def __init__(self, now: float = 1_700_000_000.0) -> None:
-        self._now = now
+        self.now = now
 
     def __call__(self) -> float:
-        return self._now
+        return self.now
 
     def advance(self, seconds: float) -> None:
-        self._now += seconds
+        self.now += seconds
