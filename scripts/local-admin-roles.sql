@@ -1,13 +1,13 @@
--- Local-only role bootstrap. The `rqc` database owner remains the migration role.
+-- Local-only role bootstrap. The `dokilabs` cluster owner remains the migration role.
 -- On a fresh Compose volume this creates login roles before Alembic runs. The
 -- post-migration grant command reapplies the same policy to created objects.
 DO $$
 BEGIN
-  IF current_database() <> 'rqc'
-     OR current_user <> 'rqc'
+  IF current_database() <> 'chat_svc'
+     OR current_user <> 'dokilabs'
      OR NOT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) THEN
     RAISE EXCEPTION USING MESSAGE =
-      'local role bootstrap refused: expected the rqc database and local cluster owner';
+      'local role bootstrap refused: expected the chat_svc database and local cluster owner';
   END IF;
 
   -- REASSIGN OWNED is current-database scoped for ordinary objects but also
@@ -37,13 +37,13 @@ END $$;
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'rqc_runtime') THEN
-    CREATE ROLE rqc_runtime LOGIN PASSWORD 'rqc-local-only';
+    CREATE ROLE rqc_runtime LOGIN PASSWORD 'dokilabs-local';
   END IF;
   IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'rqc_content') THEN
-    CREATE ROLE rqc_content LOGIN PASSWORD 'rqc-local-only';
+    CREATE ROLE rqc_content LOGIN PASSWORD 'dokilabs-local';
   END IF;
   IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'rqc_admin') THEN
-    CREATE ROLE rqc_admin LOGIN PASSWORD 'rqc-local-only';
+    CREATE ROLE rqc_admin LOGIN PASSWORD 'dokilabs-local';
   END IF;
 END $$;
 
@@ -53,8 +53,8 @@ ALTER ROLE rqc_admin NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSR
 
 -- This script runs only as the local cluster superuser. Repair ownership first so
 -- no application login can self-grant privileges around the policy below.
-ALTER DATABASE rqc OWNER TO rqc;
-REASSIGN OWNED BY rqc_runtime, rqc_content, rqc_admin TO rqc;
+ALTER DATABASE chat_svc OWNER TO dokilabs;
+REASSIGN OWNED BY rqc_runtime, rqc_content, rqc_admin TO dokilabs;
 
 -- Local initialization runs as the cluster owner, so it can safely remove every
 -- direct membership and any grants delegated through an ADMIN OPTION edge.
@@ -77,9 +77,9 @@ BEGIN
   END LOOP;
 END $$;
 
-REVOKE ALL PRIVILEGES ON DATABASE rqc FROM PUBLIC;
-REVOKE ALL PRIVILEGES ON DATABASE rqc FROM rqc_runtime, rqc_content, rqc_admin;
-GRANT CONNECT ON DATABASE rqc TO rqc_runtime, rqc_content, rqc_admin;
+REVOKE ALL PRIVILEGES ON DATABASE chat_svc FROM PUBLIC;
+REVOKE ALL PRIVILEGES ON DATABASE chat_svc FROM rqc_runtime, rqc_content, rqc_admin;
+GRANT CONNECT ON DATABASE chat_svc TO rqc_runtime, rqc_content, rqc_admin;
 
 -- `public` exists during image initialization; close it immediately. Alembic
 -- later creates its version table, which the post-migration grant exposes only
@@ -92,13 +92,13 @@ REVOKE ALL PRIVILEGES ON ALL TABLES IN SCHEMA public
 REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public FROM PUBLIC;
 REVOKE ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public
   FROM rqc_runtime, rqc_content, rqc_admin;
-ALTER DEFAULT PRIVILEGES FOR ROLE rqc IN SCHEMA public
+ALTER DEFAULT PRIVILEGES FOR ROLE dokilabs IN SCHEMA public
   REVOKE ALL PRIVILEGES ON TABLES FROM PUBLIC;
-ALTER DEFAULT PRIVILEGES FOR ROLE rqc IN SCHEMA public
+ALTER DEFAULT PRIVILEGES FOR ROLE dokilabs IN SCHEMA public
   REVOKE ALL PRIVILEGES ON TABLES FROM rqc_runtime, rqc_content, rqc_admin;
-ALTER DEFAULT PRIVILEGES FOR ROLE rqc IN SCHEMA public
+ALTER DEFAULT PRIVILEGES FOR ROLE dokilabs IN SCHEMA public
   REVOKE ALL PRIVILEGES ON SEQUENCES FROM PUBLIC;
-ALTER DEFAULT PRIVILEGES FOR ROLE rqc IN SCHEMA public
+ALTER DEFAULT PRIVILEGES FOR ROLE dokilabs IN SCHEMA public
   REVOKE ALL PRIVILEGES ON SEQUENCES FROM rqc_runtime, rqc_content, rqc_admin;
 
 -- This block is also safe to rerun manually after migration. Missing schemas on
@@ -124,12 +124,12 @@ BEGIN
       schema_name
     );
     EXECUTE format(
-      'ALTER DEFAULT PRIVILEGES FOR ROLE rqc IN SCHEMA %I '
+      'ALTER DEFAULT PRIVILEGES FOR ROLE dokilabs IN SCHEMA %I '
       'REVOKE ALL PRIVILEGES ON TABLES FROM PUBLIC',
       schema_name
     );
     EXECUTE format(
-      'ALTER DEFAULT PRIVILEGES FOR ROLE rqc IN SCHEMA %I '
+      'ALTER DEFAULT PRIVILEGES FOR ROLE dokilabs IN SCHEMA %I '
       'REVOKE ALL PRIVILEGES ON SEQUENCES FROM PUBLIC',
       schema_name
     );
@@ -151,13 +151,13 @@ BEGIN
         role_name
       );
       EXECUTE format(
-        'ALTER DEFAULT PRIVILEGES FOR ROLE rqc IN SCHEMA %I '
+        'ALTER DEFAULT PRIVILEGES FOR ROLE dokilabs IN SCHEMA %I '
         'REVOKE ALL PRIVILEGES ON TABLES FROM %I',
         schema_name,
         role_name
       );
       EXECUTE format(
-        'ALTER DEFAULT PRIVILEGES FOR ROLE rqc IN SCHEMA %I '
+        'ALTER DEFAULT PRIVILEGES FOR ROLE dokilabs IN SCHEMA %I '
         'REVOKE ALL PRIVILEGES ON SEQUENCES FROM %I',
         schema_name,
         role_name
@@ -169,9 +169,9 @@ BEGIN
     EXECUTE 'GRANT USAGE ON SCHEMA admin TO rqc_admin';
     EXECUTE 'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA admin TO rqc_admin';
     EXECUTE 'GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA admin TO rqc_admin';
-    EXECUTE 'ALTER DEFAULT PRIVILEGES FOR ROLE rqc IN SCHEMA admin '
+    EXECUTE 'ALTER DEFAULT PRIVILEGES FOR ROLE dokilabs IN SCHEMA admin '
       'GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO rqc_admin';
-    EXECUTE 'ALTER DEFAULT PRIVILEGES FOR ROLE rqc IN SCHEMA admin '
+    EXECUTE 'ALTER DEFAULT PRIVILEGES FOR ROLE dokilabs IN SCHEMA admin '
       'GRANT USAGE, SELECT ON SEQUENCES TO rqc_admin';
   END IF;
 
@@ -181,11 +181,11 @@ BEGIN
       'TO rqc_content';
     EXECUTE 'GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA content TO rqc_content';
     EXECUTE 'GRANT SELECT ON ALL TABLES IN SCHEMA content TO rqc_runtime';
-    EXECUTE 'ALTER DEFAULT PRIVILEGES FOR ROLE rqc IN SCHEMA content '
+    EXECUTE 'ALTER DEFAULT PRIVILEGES FOR ROLE dokilabs IN SCHEMA content '
       'GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO rqc_content';
-    EXECUTE 'ALTER DEFAULT PRIVILEGES FOR ROLE rqc IN SCHEMA content '
+    EXECUTE 'ALTER DEFAULT PRIVILEGES FOR ROLE dokilabs IN SCHEMA content '
       'GRANT USAGE, SELECT ON SEQUENCES TO rqc_content';
-    EXECUTE 'ALTER DEFAULT PRIVILEGES FOR ROLE rqc IN SCHEMA content '
+    EXECUTE 'ALTER DEFAULT PRIVILEGES FOR ROLE dokilabs IN SCHEMA content '
       'GRANT SELECT ON TABLES TO rqc_runtime';
   END IF;
 
@@ -194,9 +194,9 @@ BEGIN
     EXECUTE 'GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA runtime '
       'TO rqc_runtime';
     EXECUTE 'GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA runtime TO rqc_runtime';
-    EXECUTE 'ALTER DEFAULT PRIVILEGES FOR ROLE rqc IN SCHEMA runtime '
+    EXECUTE 'ALTER DEFAULT PRIVILEGES FOR ROLE dokilabs IN SCHEMA runtime '
       'GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO rqc_runtime';
-    EXECUTE 'ALTER DEFAULT PRIVILEGES FOR ROLE rqc IN SCHEMA runtime '
+    EXECUTE 'ALTER DEFAULT PRIVILEGES FOR ROLE dokilabs IN SCHEMA runtime '
       'GRANT USAGE, SELECT ON SEQUENCES TO rqc_runtime';
   END IF;
 

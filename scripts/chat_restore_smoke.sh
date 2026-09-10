@@ -37,10 +37,10 @@ while [[ "$RQC_LOCAL_DB_PORT" == "$RQC_LOCAL_API_PORT" ]]; do
 done
 export RQC_INTERNAL_AUTH_TOKEN="local-restore-token-${$}"
 export RQC_CONTENT_ARTIFACT_HOST_PATH=/tmp
-export RQC_DATABASE_URL="postgresql+psycopg://rqc_runtime:rqc-local-only@postgres:5432/rqc"
-export RQC_MIGRATION_DATABASE_URL="postgresql+psycopg://rqc:rqc-local-only@postgres:5432/rqc"
-export RQC_CONTENT_DATABASE_URL="postgresql+psycopg://rqc_content:rqc-local-only@postgres:5432/rqc"
-export RQC_ADMIN_DATABASE_URL="postgresql+psycopg://rqc_admin:rqc-local-only@postgres:5432/rqc"
+export RQC_DATABASE_URL="postgresql+psycopg://rqc_runtime:dokilabs-local@postgres:5432/chat_svc"
+export RQC_MIGRATION_DATABASE_URL="postgresql+psycopg://dokilabs:dokilabs-local@postgres:5432/chat_svc"
+export RQC_CONTENT_DATABASE_URL="postgresql+psycopg://rqc_content:dokilabs-local@postgres:5432/chat_svc"
+export RQC_ADMIN_DATABASE_URL="postgresql+psycopg://rqc_admin:dokilabs-local@postgres:5432/chat_svc"
 export RQC_ENV=development
 export GENERATION_EXECUTION_MODE=inline
 export GEMINI_API_KEY=local-not-used-by-restore-smoke
@@ -60,9 +60,9 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 docker build -f docker/chat-svc.Dockerfile -t "$RQC_CHAT_IMAGE" .
-"${RQC_RESTORE_COMPOSE[@]}" up -d chat-api
+"${RQC_RESTORE_COMPOSE[@]}" up -d chat_svc-api
 
-RQC_RESTORE_CONTENT_URL="postgresql+psycopg://rqc_content:rqc-local-only@127.0.0.1:${RQC_LOCAL_DB_PORT}/rqc"
+RQC_RESTORE_CONTENT_URL="postgresql+psycopg://rqc_content:dokilabs-local@127.0.0.1:${RQC_LOCAL_DB_PORT}/chat_svc"
 RQC_CONTENT_DATABASE_URL="$RQC_RESTORE_CONTENT_URL" \
   uv run python -m scripts.db_ops.content_release publish
 RQC_CONTENT_DATABASE_URL="$RQC_RESTORE_CONTENT_URL" \
@@ -114,17 +114,17 @@ done
 
 RQC_RESTORE_BACKUP="$RQC_RESTORE_TEMP/chat.dump"
 "${RQC_RESTORE_COMPOSE[@]}" exec -T postgres \
-  pg_dump -U rqc -d rqc --format=custom --no-owner --no-privileges >"$RQC_RESTORE_BACKUP"
+  pg_dump -U dokilabs -d chat_svc --format=custom --no-owner --no-privileges >"$RQC_RESTORE_BACKUP"
 test -s "$RQC_RESTORE_BACKUP"
 
-"${RQC_RESTORE_COMPOSE[@]}" exec -T postgres createdb -U rqc rqc_restore
+"${RQC_RESTORE_COMPOSE[@]}" exec -T postgres createdb -U dokilabs chat_svc_restore
 "${RQC_RESTORE_COMPOSE[@]}" exec -T postgres \
-  pg_restore -U rqc -d rqc_restore --exit-on-error --no-owner --no-privileges \
+  pg_restore -U dokilabs -d chat_svc_restore --exit-on-error --no-owner --no-privileges \
   <"$RQC_RESTORE_BACKUP"
 
 snapshot() {
   local database="$1"
-  "${RQC_RESTORE_COMPOSE[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U rqc -d "$database" -At <<'SQL'
+  "${RQC_RESTORE_COMPOSE[@]}" exec -T postgres psql -v ON_ERROR_STOP=1 -U dokilabs -d "$database" -At <<'SQL'
 SELECT 'alembic=' || version_num FROM alembic_version;
 SELECT 'release=' || release_id FROM content.content_release_head WHERE singleton = 1;
 SELECT 'runs=' || count(*) FROM runtime.chapter_runs;
@@ -146,7 +146,7 @@ SQL
 snapshot_fingerprint() {
   local database="$1"
   "${RQC_RESTORE_COMPOSE[@]}" exec -T postgres \
-    psql -v ON_ERROR_STOP=1 -U rqc -d "$database" -At <<'SQL' \
+    psql -v ON_ERROR_STOP=1 -U dokilabs -d "$database" -At <<'SQL' \
     | python3 -c 'import hashlib, sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())'
 SELECT json_build_array(
   s.run_id,
@@ -165,7 +165,7 @@ SQL
 alias_fingerprint() {
   local database="$1"
   "${RQC_RESTORE_COMPOSE[@]}" exec -T postgres \
-    psql -v ON_ERROR_STOP=1 -U rqc -d "$database" -At <<'SQL' \
+    psql -v ON_ERROR_STOP=1 -U dokilabs -d "$database" -At <<'SQL' \
     | python3 -c 'import hashlib, sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())'
 SELECT json_build_array(requested_run_id, run_id, created_at AT TIME ZONE 'UTC')::text
 FROM runtime.session_run_aliases
@@ -173,8 +173,8 @@ ORDER BY requested_run_id;
 SQL
 }
 
-RQC_RESTORE_SOURCE_SNAPSHOT="$(snapshot rqc)"
-RQC_RESTORE_TARGET_SNAPSHOT="$(snapshot rqc_restore)"
+RQC_RESTORE_SOURCE_SNAPSHOT="$(snapshot chat_svc)"
+RQC_RESTORE_TARGET_SNAPSHOT="$(snapshot chat_svc_restore)"
 if [[ "$RQC_RESTORE_SOURCE_SNAPSHOT" != "$RQC_RESTORE_TARGET_SNAPSHOT" ]]; then
   echo "restored DB does not match source counters" >&2
   diff <(printf '%s\n' "$RQC_RESTORE_SOURCE_SNAPSHOT") <(printf '%s\n' "$RQC_RESTORE_TARGET_SNAPSHOT") || true
@@ -225,7 +225,7 @@ fi
 
 RQC_RESTORE_UNRESOLVED_SNAPSHOTS="$(
   "${RQC_RESTORE_COMPOSE[@]}" exec -T postgres \
-    psql -v ON_ERROR_STOP=1 -U rqc -d rqc_restore -At <<'SQL'
+    psql -v ON_ERROR_STOP=1 -U dokilabs -d chat_svc_restore -At <<'SQL'
 SELECT count(*)
 FROM runtime.run_content_snapshots s
 LEFT JOIN content.release_characters rc
@@ -246,18 +246,18 @@ if [[ "$RQC_RESTORE_UNRESOLVED_SNAPSHOTS" != "0" ]]; then
   exit 1
 fi
 
-RQC_CONTENT_DATABASE_URL="postgresql+psycopg://rqc:rqc-local-only@127.0.0.1:${RQC_LOCAL_DB_PORT}/rqc_restore" \
+RQC_CONTENT_DATABASE_URL="postgresql+psycopg://dokilabs:dokilabs-local@127.0.0.1:${RQC_LOCAL_DB_PORT}/chat_svc_restore" \
   uv run python -m scripts.db_ops.content_release verify
 
-RQC_RESTORE_SOURCE_SNAPSHOT_FINGERPRINT="$(snapshot_fingerprint rqc)"
-RQC_RESTORE_TARGET_SNAPSHOT_FINGERPRINT="$(snapshot_fingerprint rqc_restore)"
+RQC_RESTORE_SOURCE_SNAPSHOT_FINGERPRINT="$(snapshot_fingerprint chat_svc)"
+RQC_RESTORE_TARGET_SNAPSHOT_FINGERPRINT="$(snapshot_fingerprint chat_svc_restore)"
 if [[ "$RQC_RESTORE_SOURCE_SNAPSHOT_FINGERPRINT" != "$RQC_RESTORE_TARGET_SNAPSHOT_FINGERPRINT" ]]; then
   echo "restored DB run-snapshot fingerprint does not match source" >&2
   exit 1
 fi
 
-RQC_RESTORE_SOURCE_ALIAS_FINGERPRINT="$(alias_fingerprint rqc)"
-RQC_RESTORE_TARGET_ALIAS_FINGERPRINT="$(alias_fingerprint rqc_restore)"
+RQC_RESTORE_SOURCE_ALIAS_FINGERPRINT="$(alias_fingerprint chat_svc)"
+RQC_RESTORE_TARGET_ALIAS_FINGERPRINT="$(alias_fingerprint chat_svc_restore)"
 if [[ "$RQC_RESTORE_SOURCE_ALIAS_FINGERPRINT" != "$RQC_RESTORE_TARGET_ALIAS_FINGERPRINT" ]]; then
   echo "restored DB session-alias fingerprint does not match source" >&2
   exit 1

@@ -32,10 +32,10 @@ def _render_local_compose(tmp_path: Path, **overrides: str) -> dict[str, object]
         {
             "RQC_INTERNAL_AUTH_TOKEN": "local-chat-token",
             "RQC_CONTENT_ARTIFACT_HOST_PATH": str(artifact_root),
-            "RQC_DATABASE_URL": "postgresql+psycopg://rqc:test@postgres:5432/rqc",
-            "RQC_MIGRATION_DATABASE_URL": "postgresql+psycopg://rqc:test@postgres:5432/rqc",
-            "RQC_CONTENT_DATABASE_URL": "postgresql+psycopg://rqc:test@postgres:5432/rqc",
-            "RQC_ADMIN_DATABASE_URL": "postgresql+psycopg://rqc:test@postgres:5432/rqc",
+            "RQC_DATABASE_URL": "postgresql+psycopg://rqc:test@postgres:5432/chat_svc",
+            "RQC_MIGRATION_DATABASE_URL": "postgresql+psycopg://rqc:test@postgres:5432/chat_svc",
+            "RQC_CONTENT_DATABASE_URL": "postgresql+psycopg://rqc:test@postgres:5432/chat_svc",
+            "RQC_ADMIN_DATABASE_URL": "postgresql+psycopg://rqc:test@postgres:5432/chat_svc",
             **overrides,
         }
     )
@@ -158,7 +158,7 @@ def test_local_runtime_services_use_the_runtime_role() -> None:
 
     for service_name in COMPOSE_COMPATIBILITY_SERVICES:
         assert services[service_name]["environment"]["RQC_DATABASE_URL"] == (
-            "postgresql+psycopg://rqc_runtime:rqc-local-only@postgres:5432/rqc"
+            "postgresql+psycopg://rqc_runtime:dokilabs-local@postgres:5432/chat_svc"
         )
 
 
@@ -188,18 +188,22 @@ def test_local_migration_bootstraps_distinct_roles_before_runtime_starts() -> No
     ]
     assert migration["environment"] == {
         "RQC_ENV": "development",
-        "RQC_DATABASE_URL": ("postgresql+psycopg://rqc_runtime:rqc-local-only@postgres:5432/rqc"),
-        "RQC_MIGRATION_DATABASE_URL": ("postgresql+psycopg://rqc:rqc-local-only@postgres:5432/rqc"),
+        "RQC_DATABASE_URL": (
+            "postgresql+psycopg://rqc_runtime:dokilabs-local@postgres:5432/chat_svc"
+        ),
+        "RQC_MIGRATION_DATABASE_URL": (
+            "postgresql+psycopg://dokilabs:dokilabs-local@postgres:5432/chat_svc"
+        ),
         "RQC_CONTENT_DATABASE_URL": (
-            "postgresql+psycopg://rqc_content:rqc-local-only@postgres:5432/rqc"
+            "postgresql+psycopg://rqc_content:dokilabs-local@postgres:5432/chat_svc"
         ),
         "RQC_ADMIN_DATABASE_URL": (
-            "postgresql+psycopg://rqc_admin:rqc-local-only@postgres:5432/rqc"
+            "postgresql+psycopg://rqc_admin:dokilabs-local@postgres:5432/chat_svc"
         ),
     }
     assert postgres["healthcheck"]["test"] == [
         "CMD-SHELL",
-        "pg_isready -h 127.0.0.1 -p 5432 -U rqc -d rqc",
+        "pg_isready -h 127.0.0.1 -p 5432 -U dokilabs -d chat_svc",
     ]
     assert migration["depends_on"] == {"postgres": {"condition": "service_healthy"}}
 
@@ -212,14 +216,15 @@ def test_local_role_script_never_restores_broad_public_schema_grants() -> None:
     assert "ALTER ROLE rqc_runtime NOSUPERUSER NOCREATEDB NOCREATEROLE" in script
     assert "ALTER ROLE rqc_content NOSUPERUSER NOCREATEDB NOCREATEROLE" in script
     assert "ALTER ROLE rqc_admin NOSUPERUSER NOCREATEDB NOCREATEROLE" in script
-    assert "REVOKE ALL PRIVILEGES ON DATABASE rqc FROM PUBLIC" in script
+    assert "REVOKE ALL PRIVILEGES ON DATABASE chat_svc FROM PUBLIC" in script
     assert (
-        "REVOKE ALL PRIVILEGES ON DATABASE rqc FROM rqc_runtime, rqc_content, rqc_admin" in script
+        "REVOKE ALL PRIVILEGES ON DATABASE chat_svc "
+        "FROM rqc_runtime, rqc_content, rqc_admin" in script
     )
     assert "FROM pg_auth_members" in script
     assert "REVOKE %I FROM %I CASCADE" in script
-    assert "ALTER DATABASE rqc OWNER TO rqc" in script
-    assert "REASSIGN OWNED BY rqc_runtime, rqc_content, rqc_admin TO rqc" in script
+    assert "ALTER DATABASE chat_svc OWNER TO dokilabs" in script
+    assert "REASSIGN OWNED BY rqc_runtime, rqc_content, rqc_admin TO dokilabs" in script
     assert "application role owns an out-of-scope shared object" in script
     guard = script.index("application role owns an out-of-scope shared object")
     first_role_mutation = script.index("CREATE ROLE rqc_runtime")

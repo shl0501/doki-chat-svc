@@ -5,7 +5,7 @@ Run:
 
 Persistence is chosen by `RQC_DATABASE_URL`:
 
-* **set** (e.g. `postgresql+psycopg://rqc:rqc-local-only@localhost:54329/rqc`) — runs, transcripts,
+* **set** (e.g. `postgresql+psycopg://dokilabs:dokilabs-local@localhost:54329/chat_svc`) — runs, transcripts,
   ledgers and settlements live in PostgreSQL, so restarting the process (including
   `--reload`) resumes every run exactly where it was. The only thing a restart drops is
   the in-flight retry for a turn whose assessment call failed; that turn's assessment is

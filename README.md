@@ -358,12 +358,12 @@ marker `pg`이고 URL이 없으면 skip한다.
 env \
   RQC_INTERNAL_AUTH_TOKEN=local-compose-render-only \
   RQC_CONTENT_ARTIFACT_HOST_PATH="${TMPDIR:-/tmp}" \
-  RQC_DATABASE_URL=postgresql+psycopg://runtime:runtime-local-only@postgres:5432/rqc \
-  RQC_MIGRATION_DATABASE_URL=postgresql+psycopg://migration:migration-local-only@postgres:5432/rqc \
-  RQC_CONTENT_DATABASE_URL=postgresql+psycopg://content:content-local-only@postgres:5432/rqc \
-  RQC_ADMIN_DATABASE_URL=postgresql+psycopg://admin:admin-local-only@postgres:5432/rqc \
+  RQC_DATABASE_URL=postgresql+psycopg://runtime:runtime-local-only@postgres:5432/chat_svc \
+  RQC_MIGRATION_DATABASE_URL=postgresql+psycopg://migration:migration-local-only@postgres:5432/chat_svc \
+  RQC_CONTENT_DATABASE_URL=postgresql+psycopg://content:content-local-only@postgres:5432/chat_svc \
+  RQC_ADMIN_DATABASE_URL=postgresql+psycopg://admin:admin-local-only@postgres:5432/chat_svc \
   docker compose -f compose.yaml -f compose.local.yaml up -d postgres
-export RQC_DATABASE_URL=postgresql+psycopg://rqc:rqc-local-only@localhost:54329/rqc
+export RQC_DATABASE_URL=postgresql+psycopg://dokilabs:dokilabs-local@localhost:54329/chat_svc
 uv run alembic upgrade head
 uv run python -m scripts.db_ops.content_release publish
 uv run python -m scripts.db_ops.content_release verify

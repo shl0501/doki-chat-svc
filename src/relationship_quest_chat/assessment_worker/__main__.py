@@ -1,7 +1,7 @@
 """assessment-worker 엔트리포인트 (스펙 §6.1).
 
 ```bash
-export RQC_DATABASE_URL=postgresql+psycopg://rqc:rqc-local-only@localhost:54329/rqc
+export RQC_DATABASE_URL=postgresql+psycopg://dokilabs:dokilabs-local@localhost:54329/chat_svc
 uv run relationship-quest-assessment-worker          # 폴링 루프 (SIGTERM/SIGINT로 graceful 종료)
 uv run relationship-quest-assessment-worker --once   # 실제 잡 한 바퀴 처리
 uv run relationship-quest-assessment-worker --check  # DB·schema·content 무변경 점검
