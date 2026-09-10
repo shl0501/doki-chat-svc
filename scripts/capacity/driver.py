@@ -102,7 +102,26 @@ class User:
     opening_request_attempt: int = 0
 
 
-def planned_action(user):
+WORKLOADS = ("mixed_lifecycle", "generation_throughput", "end_throughput")
+
+
+def planned_action(user, workload="mixed_lifecycle"):
+    if workload not in WORKLOADS:
+        raise ValueError("unknown workload")
+    if workload == "generation_throughput":
+        if user.call_id is None:
+            return "unsent_no_call"
+        if user.call_state == "opening":
+            return "unsent_opening"
+        if user.call_state == "ending":
+            return "unsent_ending"
+        return "message"
+    if workload == "end_throughput":
+        if user.call_id is None:
+            return "unsent_no_call"
+        if user.call_state == "ending":
+            return "end_retry"
+        return "end"
     if user.call_state == "ending":
         return "end_retry"
     if user.call_id is None:
@@ -419,6 +438,12 @@ class Driver:
         target = user.call_id
         # A timeout or rejection does not undo the durable end request. Only
         # completed public 200 lets this actor start another call or message.
+        workload = getattr(self.args, "workload", "mixed_lifecycle")
+        operation = (
+            "repeat_end"
+            if workload == "end_throughput" and user.call_state == "ending"
+            else "end"
+        )
         user.call_state = "ending"
         for row in self.m.expected:
             if row["call_id"] == target:
@@ -426,7 +451,7 @@ class Driver:
                 if "progress_request_id" in row:
                     self.m.progress.identity(row["progress_request_id"], self.phase, row)
         ok, data = await self.json_request(
-            user, "POST", f"/api/v1/calls/{target}/end", "end", {}, expected_call_id=target
+            user, "POST", f"/api/v1/calls/{target}/end", operation, {}, expected_call_id=target
         )
         if ok and data.get("status") != "ended":
             self.background_errors.append({"kind": "END_NOT_ENDED", "call_id": target})
@@ -441,15 +466,22 @@ class Driver:
 
     async def turn(self, user, index):
         try:
-            # Lifecycle recovery consumes this scheduled arrival. No extra retry
-            # loop or catch-up message hides its failed request or reduced TPS.
-            if user.call_state == "ending":
+            workload = getattr(self.args, "workload", "mixed_lifecycle")
+            if workload == "end_throughput":
                 await self.end(user)
                 return
-            if user.call_id is not None and user.call_state == "opening":
+            if workload == "generation_throughput":
+                if user.call_id is None or user.call_state != "ready":
+                    return
+            # Lifecycle recovery consumes this scheduled arrival. No extra retry
+            # loop or catch-up message hides its failed request or reduced TPS.
+            if workload == "mixed_lifecycle" and user.call_state == "ending":
+                await self.end(user)
+                return
+            if workload == "mixed_lifecycle" and user.call_id is not None and user.call_state == "opening":
                 await self.begin(user)
                 return
-            if user.call_id is None and not await self.begin(user):
+            if workload == "mixed_lifecycle" and user.call_id is None and not await self.begin(user):
                 return
             cmid = f"capacity-{self.args.name}-{user.member_id}-{index}-{uuid.uuid4().hex[:12]}"
             message = (
@@ -488,7 +520,7 @@ class Driver:
                         f"/api/v1/conversations/{user.character_id}/messages?limit=50",
                         "history",
                     )
-                if user.turns >= self.args.turns_per_call:
+                if workload == "mixed_lifecycle" and user.turns >= self.args.turns_per_call:
                     await self.end(user)
         except Exception as e:
             self.background_errors.append({"member_id": user.member_id, "kind": type(e).__name__})
@@ -642,6 +674,7 @@ async def run(args):
             m.progress.emit(
                 "config", logical_calls=args.users, actors=len(actors),
                 action_rate=args.rate, scheduled_actions=int(args.duration * args.rate),
+                workload=getattr(args, "workload", "mixed_lifecycle"),
             )
             init_sem = asyncio.Semaphore(4)
 
@@ -665,7 +698,7 @@ async def run(args):
                     "member_id": user.member_id,
                     "outcome": "busy" if user.active else "started",
                 }
-                action = planned_action(user)
+                action = planned_action(user, getattr(args, "workload", "mixed_lifecycle"))
                 m.progress.emit("arrival", phase="paced", outcome=row["outcome"], action=action)
                 m.schedule.append(row)
                 if not user.active:
@@ -1043,14 +1076,15 @@ async def run(args):
                 and correlated["server_added"]["p95_ms"] <= 250
             )
             # Overload latency is reported, but the declared contract is finite rejection/drain.
-            report["passed"] = report["passed"] and (
-                (
-                    report["latency_passed"]
-                    and report["downstream_latency_passed"]
-                    and report["assessment_queue_passed"]
+            if getattr(args, "workload", "mixed_lifecycle") == "mixed_lifecycle":
+                report["passed"] = report["passed"] and (
+                    (
+                        report["latency_passed"]
+                        and report["downstream_latency_passed"]
+                        and report["assessment_queue_passed"]
+                    )
+                    or runtime["PROFILE"].get("expected_overload", False)
                 )
-                or runtime["PROFILE"].get("expected_overload", False)
-            )
             from scripts.capacity.progress_ledger import reduce_progress
 
             audit_ok = bool(
@@ -1062,7 +1096,7 @@ async def run(args):
             ):
                 m.progress.emit("verdict", phase=name, verdict="PASS" if ok else "FAIL")
             report["progress"] = reduce_progress(path / "progress.jsonl", termination="complete")
-            report["workload_semantics"] = "mixed_lifecycle"
+            report["workload_semantics"] = getattr(args, "workload", "mixed_lifecycle")
             report["passed"] = report["passed"] and report["progress"]["overall_verdict"] == "PASS"
             (path / "report.json").write_text(json.dumps(report, indent=2, default=str))
             print(
@@ -1140,6 +1174,7 @@ def parser():
     p.add_argument("--cleanup-concurrency", type=int, default=4)
     p.add_argument("--active-users", type=int)
     p.add_argument("--stream-deadline", type=float, default=45)
+    p.add_argument("--workload", choices=WORKLOADS, default="mixed_lifecycle")
     return p
 
 

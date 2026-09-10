@@ -56,6 +56,9 @@ def test_partition_settings_reject_invalid_totals():
             "RQC_DB_MAX_OVERFLOW": "0",
             "RQC_INLINE_DB_MAX_CONCURRENCY": "8",
             "RQC_LIFECYCLE_MAX_CONCURRENCY": "2",
+            "RQC_LIFECYCLE_ROLE_PARTITION_ENABLED": "true",
+            "RQC_LIFECYCLE_RESERVED_RECEIPT": "1",
+            "RQC_LIFECYCLE_RESERVED_LIFECYCLE": "1",
         }
     )
     with pytest.raises(SettingsError, match="LIFECYCLE_MAX_CONCURRENCY"):

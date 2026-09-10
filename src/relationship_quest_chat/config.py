@@ -394,7 +394,8 @@ class RuntimeSettings:
                 "RQC_WORKER_LEASE_SECONDS must be greater than RQC_PROVIDER_TIMEOUT_SECONDS"
             )
         if (
-            self.lifecycle_max_concurrency + self.inline_db_max_concurrency
+            (self.lifecycle_role_partition_enabled or self.inline_role_partition_enabled)
+            and self.lifecycle_max_concurrency + self.inline_db_max_concurrency
             > self.db_pool_size + self.db_max_overflow
         ):
             raise SettingsError(

@@ -204,6 +204,42 @@ def test_arrival_action_matches_driver_branch_semantics():
     assert planned_action(SimpleNamespace(call_id=1, call_state="active")) == "message"
 
 
+def test_generation_workload_does_not_count_lifecycle_retry_as_message():
+    from types import SimpleNamespace
+
+    from scripts.capacity.driver import planned_action
+
+    ready = SimpleNamespace(call_id=1, call_state="ready")
+    opening = SimpleNamespace(call_id=1, call_state="opening")
+    ending = SimpleNamespace(call_id=1, call_state="ending")
+    assert planned_action(ready, "generation_throughput") == "message"
+    assert planned_action(opening, "generation_throughput") == "unsent_opening"
+    assert planned_action(ending, "generation_throughput") == "unsent_ending"
+    assert planned_action(ready, "end_throughput") == "end"
+    assert planned_action(ending, "end_throughput") == "end_retry"
+
+
+def test_separated_workload_semantics_are_recorded(tmp_path):
+    p = tmp_path / "progress.jsonl"
+    log = ProgressLedger(p)
+    log.emit(
+        "config",
+        logical_calls=100,
+        actors=100,
+        action_rate=5,
+        scheduled_actions=2,
+        workload="generation_throughput",
+    )
+    log.emit("arrival", phase="paced", outcome="started", action="message")
+    log.emit("arrival", phase="paced", outcome="busy", action="unsent_opening")
+    log.close()
+    result = reduce_progress(p, termination="timeout")
+    assert result["workload_semantics"] == "generation_throughput"
+    assert result["schedule"]["planned_actions"]["message"] == 1
+    assert result["schedule"]["planned_actions"]["unsent_opening"] == 1
+    assert result["overall_verdict"] != "PASS"
+
+
 def test_empty_forged_verdicts_cannot_pass(tmp_path):
     p = tmp_path / "progress.jsonl"
     log = ProgressLedger(p)

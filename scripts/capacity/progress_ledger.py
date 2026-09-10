@@ -12,7 +12,7 @@ from pathlib import Path
 MAX_LINE = 16 * 1024
 MAX_INFLIGHT = 8192
 FIELDS = {
-    "config": {"logical_calls", "actors", "action_rate", "scheduled_actions"},
+    "config": {"logical_calls", "actors", "action_rate", "scheduled_actions", "workload"},
     "phase": {"phase"},
     "arrival": {"phase", "outcome", "action"},
     "request_start": {"request_id", "phase", "operation"},
@@ -112,7 +112,11 @@ def reduce_progress(path, *, termination="incomplete"):
                 ):
                     raise ValueError("invalid progress sequence/schema")
                 required = (
-                    {"request_id", "phase"} if row["kind"] == "identity" else FIELDS[row["kind"]]
+                    {"request_id", "phase"}
+                    if row["kind"] == "identity"
+                    else FIELDS[row["kind"]] - {"workload"}
+                    if row["kind"] == "config"
+                    else FIELDS[row["kind"]]
                 )
                 if not required.issubset(row):
                     raise ValueError("missing progress fields")
@@ -164,6 +168,10 @@ def reduce_progress(path, *, termination="incomplete"):
                         "end_retry",
                         "opening_retry",
                         "open_then_message",
+                        "end",
+                        "unsent_opening",
+                        "unsent_ending",
+                        "unsent_no_call",
                     ):
                         raise ValueError("invalid arrival")
                     schedule[row["outcome"]] += 1
@@ -238,7 +246,9 @@ def reduce_progress(path, *, termination="incomplete"):
         else "INCOMPLETE"
     )
     return dict(
-        workload_semantics="mixed_lifecycle" if config else "unclassified_fixture",
+        workload_semantics=(
+            config.get("workload", "mixed_lifecycle") if config else "unclassified_fixture"
+        ),
         configuration={k: v for k, v in config.items() if k in FIELDS["config"]},
         evidence_valid=valid,
         truncated_tail=truncated,

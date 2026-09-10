@@ -227,6 +227,13 @@ def api_capacity_environment(profile=None):
         "API_PROVIDER_MAX_CONCURRENT": str(profile.get("api_provider_slots", 4)),
         "CALL_FINALIZATION_CONCURRENCY": str(profile.get("api_finalization_slots", 2)),
         "CHAT_FINALIZATION_HTTP_CONCURRENCY": str(profile.get("api_finalization_http_slots", 4)),
+        "CHAT_EXECUTION_ROLE_PARTITION_ENABLED": (
+            "true" if profile.get("execution_role_partition") is True else "false"
+        ),
+        "CALL_FINALIZATION_RESERVED_NORMAL": str(profile.get("reserved_normal", 0)),
+        "CALL_FINALIZATION_RESERVED_COMPLETION": str(profile.get("reserved_completion", 0)),
+        "CALL_FINALIZATION_RESERVED_RECEIPT": str(profile.get("reserved_receipt", 0)),
+        "CALL_FINALIZATION_RESERVED_RECOVERY": str(profile.get("reserved_recovery", 0)),
         "API_PROVIDER_MAX_WAITERS": "8",
         "API_PROVIDER_WAIT_SECONDS": "0.25",
         "API_PROVIDER_RPM": str(profile.get("api_provider_rpm", 10000)),
@@ -701,6 +708,8 @@ def execute(profile, *, api_source, output, case_runner=None):
                 str(profile["rate"]),
                 "--turns-per-call",
                 str(profile["turns_per_call"]),
+                "--workload",
+                str(profile.get("workload", "mixed_lifecycle")),
             ]
             if profile.get("scenario") == "free-chat":
                 command = [
