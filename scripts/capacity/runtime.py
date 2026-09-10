@@ -75,6 +75,11 @@ def capacity_environment(profile, *, worker=False):
         "RQC_PROCESS_OWNED_GENERATION_ENABLED": (
             "true" if profile.get("process_owned_generation") is True and not worker else "false"
         ),
+        "RQC_LIFECYCLE_ROLE_PARTITION_ENABLED": (
+            "true" if profile.get("lifecycle_role_partition") is True else "false"
+        ),
+        "RQC_LIFECYCLE_RESERVED_RECEIPT": str(profile.get("lifecycle_reserved_receipt", 0)),
+        "RQC_LIFECYCLE_RESERVED_LIFECYCLE": str(profile.get("lifecycle_reserved_lifecycle", 0)),
     }
 
 

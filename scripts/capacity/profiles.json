@@ -190,6 +190,9 @@
     "reserved_normal": 1,
     "reserved_completion": 1,
     "reserved_receipt": 1,
-    "reserved_recovery": 0
+    "reserved_recovery": 0,
+    "lifecycle_role_partition": true,
+    "lifecycle_reserved_receipt": 1,
+    "lifecycle_reserved_lifecycle": 1
   }
 }

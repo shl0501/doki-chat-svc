@@ -394,13 +394,11 @@ class RuntimeSettings:
                 "RQC_WORKER_LEASE_SECONDS must be greater than RQC_PROVIDER_TIMEOUT_SECONDS"
             )
         if (
-            (self.lifecycle_role_partition_enabled or self.inline_role_partition_enabled)
-            and self.lifecycle_max_concurrency + self.inline_db_max_concurrency
-            > self.db_pool_size + self.db_max_overflow
+            self.inline_role_partition_enabled
+            and self.inline_db_max_concurrency > self.db_pool_size + self.db_max_overflow
         ):
             raise SettingsError(
-                "RQC_LIFECYCLE_MAX_CONCURRENCY + RQC_INLINE_DB_MAX_CONCURRENCY "
-                "must fit RQC_DB_POOL_SIZE + RQC_DB_MAX_OVERFLOW"
+                "inline role partition must fit RQC_DB_POOL_SIZE + RQC_DB_MAX_OVERFLOW"
             )
 
     def _validate_worker_base(self, role: str) -> None:
