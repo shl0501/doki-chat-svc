@@ -217,10 +217,10 @@ class RuntimeSettings:
     provider_rpm: int = 0
     provider_tpm: int = 0
     generation_fleet_budget_path: str | None = None
-    run_events_enabled: bool = False
-    session_heads_enabled: bool = False
-    execution_state_enabled: bool = False
-    process_owned_generation_enabled: bool = False
+    run_events_enabled: bool = True
+    session_heads_enabled: bool = True
+    execution_state_enabled: bool = True
+    process_owned_generation_enabled: bool = True
     generation_observer_write_timeout_seconds: float = 5.0
 
     @classmethod
@@ -259,11 +259,11 @@ class RuntimeSettings:
             provider_rpm=provider_budget.requests_per_minute,
             provider_tpm=provider_budget.tokens_per_minute,
             generation_fleet_budget_path=_optional(env, "RQC_GENERATION_FLEET_BUDGET_PATH"),
-            run_events_enabled=_boolean(env, "RQC_RUN_EVENTS_ENABLED", False),
-            session_heads_enabled=_boolean(env, "RQC_SESSION_HEADS_ENABLED", False),
-            execution_state_enabled=_boolean(env, "RQC_EXECUTION_STATE_ENABLED", False),
+            run_events_enabled=_boolean(env, "RQC_RUN_EVENTS_ENABLED", True),
+            session_heads_enabled=_boolean(env, "RQC_SESSION_HEADS_ENABLED", True),
+            execution_state_enabled=_boolean(env, "RQC_EXECUTION_STATE_ENABLED", True),
             process_owned_generation_enabled=_boolean(
-                env, "RQC_PROCESS_OWNED_GENERATION_ENABLED", False
+                env, "RQC_PROCESS_OWNED_GENERATION_ENABLED", True
             ),
             generation_observer_write_timeout_seconds=_positive_float(
                 env, "RQC_GENERATION_OBSERVER_WRITE_TIMEOUT_SECONDS", 5.0

@@ -355,17 +355,17 @@ def test_waiting_admission_survives_owner_slot_turnover(repository):
     asyncio.run(asyncio.wait_for(scenario(), 5))
 
 
-def test_owned_generation_configuration_requires_explicit_enablement():
+def test_owned_generation_configuration_defaults_to_enabled():
     from relationship_quest_chat.config import RuntimeSettings
 
     default = RuntimeSettings.from_env({})
-    assert default.process_owned_generation_enabled is False
+    assert default.process_owned_generation_enabled is True
     assert default.generation_observer_write_timeout_seconds == 5
-    enabled = RuntimeSettings.from_env(
+    overridden = RuntimeSettings.from_env(
         {
-            "RQC_PROCESS_OWNED_GENERATION_ENABLED": "true",
+            "RQC_PROCESS_OWNED_GENERATION_ENABLED": "false",
             "RQC_GENERATION_OBSERVER_WRITE_TIMEOUT_SECONDS": ".25",
         }
     )
-    assert enabled.process_owned_generation_enabled is True
-    assert enabled.generation_observer_write_timeout_seconds == 0.25
+    assert overridden.process_owned_generation_enabled is False
+    assert overridden.generation_observer_write_timeout_seconds == 0.25
