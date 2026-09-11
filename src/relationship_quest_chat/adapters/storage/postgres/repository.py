@@ -26,7 +26,6 @@ in-memory adapter(`adapters/storage/in_memory.py`)와 **의미가 같아야 한�
 from __future__ import annotations
 
 import hashlib
-import logging
 import math
 import os
 from collections.abc import Callable, Mapping
@@ -466,20 +465,6 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
                 ).all()
                 owner_runs = tuple(self._persisted(conn, header) for header in headers)
                 plan = planner(owner_runs)
-                if selection is not None:
-                    active_runs = tuple(
-                        run
-                        for run in owner_runs
-                        if run.snapshot.status.value in ("ACTIVE", "RESOLVING")
-                    )
-                    try:
-                        shadow = metadata_planner(selection, active_runs)
-                        matches = shadow == plan
-                    except Exception:
-                        matches = False
-                    logging.getLogger(__name__).info(
-                        "session_head_shadow", extra={"session_head_match": matches}
-                    )
 
             def update_head():
                 if selection is None:
