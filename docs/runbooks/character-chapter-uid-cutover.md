@@ -1,5 +1,10 @@
 # 캐릭터·챕터 UID 콜드 전환 런북
 
+> 이 런북은 2026-08-31 UID 콜드 전환의 절차 기록이다. 전환은 완료됐다
+> (`docs/superpowers/specs/README.md`의 2026-08-31 항목). api-svc 단계의 Alembic revision
+> (`039_voice_set` → `040_character_uid_runtime`)은 당시 값이고 api-svc head는 그 뒤로 전진했으므로
+> 이 절차를 그대로 다시 실행하지 않는다.
+
 이 런북은 chat-svc와 api-svc를 canonical `characterUid`·`chapterUid` 계약으로 함께 전환하는
 유지보수 절차다. 기존 chat-svc 플레이스루, run, turn, 이벤트와 관계 상태는 이관하거나
 복원하지 않는다. 회원, 미디어와 api-svc의 다른 제품 데이터는 삭제하지 않는다.
@@ -489,7 +494,7 @@ curl --fail-with-body -sS -X POST \
   -H "Idempotency-Key: uid-cutover-$CHANGE_ID-ch1" \
   -H "X-User-Id: $SMOKE_USER_ID" \
   -H "X-RQC-Internal-Token: $RQC_INTERNAL_TOKEN" \
-  -d '{"meetingContext":"ARRANGED_INTRODUCTION","carryoverFromRunId":null,"voiceId":"default"}' \
+  -d '{"meetingContext":"ARRANGED_INTRODUCTION","carryoverFromRunId":null,"voiceId":null}' \
   "$CHAT_BASE_URL/v1/me/characters/$CHARACTER_UID/chapters/$CHAPTER_UID_1/session" \
   > /tmp/session-ch1.json
 RUN_ID=$(jq -er .runId /tmp/session-ch1.json)
@@ -593,7 +598,7 @@ dual read/write 또는 임시 호환 endpoint를 추가하지 않는다. 이전 
 review/publication으로 수행한다.
 
 롤백 뒤에도 alignment 또는 해당 old release의 동등한 정합성 gate, chapter sync, 실제
-`X-User-Id` 종단 smoke와 TTS set pin 검증이 끝날 때까지 traffic을 열지 않는다.
+`X-User-Id` 종단 smoke와 TTS `voice_id` pin 검증이 끝날 때까지 traffic을 열지 않는다.
 
 | 롤백 기록 | 내용 |
 |---|---|

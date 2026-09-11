@@ -96,17 +96,21 @@ Content-Type: application/json
 - **Voice selection is sent as `voice_id`.** The run stores the
   platform-provided UUID in `chapter_runs.voice_id` (named `voice_set` before
   2026-09-08; same value). Voice names and legacy set aliases are not accepted by
-  voice-service. The character→voice mapping's authority is the **platform api**
-  (the character's voice mapping column), which reads it when opening the chapter
-  session (`voiceId`); chat-svc pins the UUID on the run and carries it verbatim.
-  The nested `trace`
+  voice-service. The character↔voice link's authority is **api-svc
+  `character.voice_id`** (one per character; NULL means captions only), which
+  api-svc reads when opening the chapter session and sends as `voiceId`; chat-svc
+  pins the UUID on the run without validation and carries it verbatim. The Voice
+  UUID itself is issued by the backoffice voice-svc and registered in the product
+  voice-svc by publish. chat-svc and voice-service hold no character↔voice link,
+  and there is no per-user override. The nested `trace`
   carries `client_id`, UUID `character_uid`, `user_id`, `run_id`, `turn_ref`, and
   `seq` for observability only; none selects a voice. chat-svc sends **no**
   `profile_id`; emotion is **not sent** either. voice-service splits `text` on
   newlines and classifies each line's emotion, cue, and profile before accepting
   the request; sending `profile_id` is a `400`. A run with no pinned voice never
   calls out — the adapter fails the
-  attempt locally, i.e. caption fallback until the platform maps the character.
+  attempt locally, i.e. caption fallback until api-svc sets the character's
+  `voice_id`.
 - Response: **`202` = accepted** (chat-svc treats any 2xx the same). If the body
   is JSON (`Content-Type: application/json`, at most 64 KiB) and carries a non-empty
   string `"utterance_id"` — voice-service's issued delivery id, e.g. `u_…` or
@@ -139,7 +143,9 @@ Content-Type: application/json
   top-level key. `turnNo` is an integer for ordinary turns and the
   string `final` for a legacy terminal line written by the explicit-proposal route.
 - Failure codes voice-service defines and what chat-svc does with each: `400`
-  (bad text / no voice for that character / value out of range), `404` (**no
+  (bad text / unknown or unusable `voice_id` / value out of range; a character
+  with no voice arrives as `voiceId=null` from api-svc, and chat-svc then makes no
+  call at all), `404` (**no
   gateway attached for that `client_id`** — the app's channel is not open),
   `409` (that line's utterance queue is full, cap 8), `503` (no Fish key). All of
   them, plus timeout and connection failure, are **one failed attempt**: the turn

@@ -470,19 +470,20 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
     `~/projects/voice-svc`(8787)이고 `streaming-gateway`는 chat-svc와
     직접 인터페이스가 없다. 앱이 `POST /messages`/`/finalize`에 실은 `ttsClientId`를 경로에
     넣어 `POST /api/v1/tts/delivery/clients/{client_id}/utterances`
-    (`Authorization: Bearer` = voice-service `API_TOKEN`, 바디 `text`·`character_id`·
-    `user_id`·`idempotency_key`, 202 수락)로 문장을 순서대로 보낸다. 성우 선택은
-    voice-service 몫(`character_id` 매핑 + `user_id` 오버라이드)이라 `VoiceChannel`이 run의
-    character/user를 함께 나른다 — 워커는 job 시작 시 `load_run` 1회로 채운다. `audioRef`는
+    (`Authorization: Bearer` = voice-service `API_TOKEN`, 바디 `text`·`voice_id`·`trace`·
+    `idempotency_key`, 202 수락)로 문장을 순서대로 보낸다. 성우는 run에 pin된 `voice_id`로
+    정해진다 — 캐릭터↔Voice 연결의 정본은 api-svc `character.voice_id`(캐릭터당 하나)이고
+    api-svc가 세션을 열 때 `voiceId`로 싣는다. chat-svc와 voice-service는 연결 정보를 갖지
+    않고 사용자별 오버라이드도 없다. `trace`의 `character_uid`·`user_id`는 관측용이다.
+    `voice_id`가 없는 run은 호출하지 않고 자막 폴백이다. `VoiceChannel`은 워커가 job 시작 시
+    `load_run` 1회로 채운다. `audioRef`는
     `tts:<idempotencyKey>` 수락 표시(URL 아님)거나 `null`(자막 폴백 — 400/404 미접속
     GW/409 큐 초과/장애 전부). GW·outbox·`cue_played`는 chat-svc 범위 밖. **발송 모드는
     `RQC_TTS_DISPATCH_MODE`**(2026-08-18, 팀 A/B 요청): `sentence`(기본, 문장별 요청 N개) /
     `utterance`(전체 대사 **요청 1회**, `seq=0`, audio 이벤트 N개 동일 ref). **두 모드 모두
     commit 직후 확정 segments만 발송한다**(inline `dispatch_voice`, 2026-08-28 inline SSE 이후)
     — 차이는 시점이 아니라 요청 분할 수다. 값은 api 역할에 준다(generation 워커 역할은
-    없다). 정본은
-    `docs/superpowers/specs/2026-08-17-tts-voice-channel-dispatch-design.md`(§"2026-08-18 wire 확정",
-    §"2026-08-18 발송 모드 A/B")
+    없다). 정본은 `docs/deployment/chat-svc-outbound-internal-api.md`다
 - `src/relationship_quest_chat/domain/chapter/module_registry.py`
   - **제품 서빙이 읽지 않는다**(2026-08-15 퇴역). 한서윤 3 ID 파이썬 맵은 평가·역사
     import용으로 디스크에만 남는다. 새 챕터를 여기에 추가하지 않는다

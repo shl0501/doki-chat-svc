@@ -67,7 +67,7 @@ projection입니다. chat-svc는 전달받은 UID 쌍에 해당하는 Aggregate�
 - 개발·스테이징 DB의 구형 콘텐츠와 run 데이터를 변환하거나 보존하지 않습니다.
 - 구형·신형 스키마를 동시에 읽거나 쓰는 호환 계층을 만들지 않습니다.
 - 메시지, opening, event replay, SSE와 finalize의 외부 의미를 바꾸지 않습니다.
-- 캐릭터·챕터 UID 정본, 사용자 소유권과 voice set의 의미를 바꾸지 않습니다.
+- 캐릭터·챕터 UID 정본, 사용자 소유권과 run에 pin하는 `voice_id`의 의미를 바꾸지 않습니다.
 - 프롬프트, 모델 설정과 내부 version ID를 외부 API에 노출하지 않습니다.
 - api-svc의 원장 스키마, 공개 `/api/v1/characters`·`/api/v1/explore` 계약과 iOS DTO를 바꾸지
   않습니다.
