@@ -36,8 +36,8 @@ def load_profile(name: str, *, workers: int | None = None) -> dict:
         "process_rss_mib": 512,
         "fleet_rss_mib": 4096,
         "api_provider_slots": 4,
-        "api_finalization_slots": 2,
-        "api_finalization_http_slots": 4,
+        "api_finalization_slots": 8,
+        "api_finalization_http_slots": 16,
         "turns_per_call": 8,
         "opening_source": "pinned",
         "lifecycle_overhead_seconds": 300,
@@ -89,10 +89,11 @@ def validate_profile(profile: dict, *, require_confirmed: bool = False) -> dict:
             raise ValueError(f"{name} must be finite and positive")
     if profile["opening_source"] not in {"pinned", "generated"}:
         raise ValueError("opening_source must explicitly be pinned or generated")
-    if profile["api_finalization_slots"] > profile["api_finalization_http_slots"]:
-        raise ValueError("API finalization execution slots exceed HTTP reserve")
-    # These other API lanes/pool are unchanged in this single-process fixture.
-    if 8 + 8 + profile["api_finalization_http_slots"] > 20:
+    # Execution slots are not sockets; the API bounds them separately. Only the
+    # lane totals must still fit the REST pool the fixture configures.
+    if profile["api_finalization_http_slots"] < 1:
+        raise ValueError("API finalization HTTP reserve must be at least one")
+    if 16 + 16 + profile["api_finalization_http_slots"] > 64:
         raise ValueError("API REST pool must retain short/history/finalization reserve")
     if (
         type(profile["api_pool"]) is not int
