@@ -70,7 +70,7 @@ def create_run_events_router(
     *,
     internal_token: Callable[[], str | None],
     runner: BoundedCallRunner | Callable[[], BoundedCallRunner],
-    role: str = "receipt",
+    role: str | None = None,
 ) -> APIRouter:
     router = APIRouter()
 

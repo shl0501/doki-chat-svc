@@ -35,6 +35,10 @@ CHAPTER_UID = "21111111-1111-4111-8111-111111111111"
 
 
 class _Runner:
+    # The drain reads this when a pass raises, to tell a shutdown apart from a
+    # transient failure. A double that omits it would read as "still open".
+    closed = False
+
     async def run(self, operation, *args, **kwargs):
         kwargs.pop("role", None)
         return operation(*args, **kwargs)
@@ -631,7 +635,6 @@ def test_lifecycle_drain_advances_ready_batches_after_any_claimed_work(monkeypat
 def test_lifecycle_drain_bounds_immediate_scans_and_parks_without_spin(monkeypatch, outcome):
     async def scenario():
         calls = 0
-        turns = 0
 
         class Store:
             def run_one_ready(self, *, recover_expired=False):
@@ -642,12 +645,6 @@ def test_lifecycle_drain_bounds_immediate_scans_and_parks_without_spin(monkeypat
                 if outcome == "idle":
                     return LifecycleProgress()
                 return LifecycleProgress(claimed=1, **{outcome: 1})
-
-        async def spectator():
-            nonlocal turns
-            while True:
-                turns += 1
-                await asyncio.sleep(0)
 
         async def until(predicate):
             async with asyncio.timeout(5):
@@ -661,8 +658,8 @@ def test_lifecycle_drain_bounds_immediate_scans_and_parks_without_spin(monkeypat
             "_inline_settings",
             SimpleNamespace(worker_poll_seconds=60, lifecycle_max_concurrency=2),
         )
-        watcher = asyncio.create_task(spectator())
         tasks = app_module._start_lifecycle_drain()
+        wake = app_module._lifecycle_wake
         try:
             if outcome in {"idle", "error"}:
                 # Nothing was claimable, so each consumer parks after one scan
@@ -672,14 +669,15 @@ def test_lifecycle_drain_bounds_immediate_scans_and_parks_without_spin(monkeypat
                 for _ in range(5):
                     await asyncio.sleep(0)
                 assert calls == before == len(tasks)
+                assert wake.revision == 0, "a parked consumer republished the wake"
             else:
-                # Ready work keeps arriving, so the consumers keep claiming
-                # instead of parking. The bounded pass count is what lets the
-                # rest of the loop run in between.
-                await until(lambda: calls > 2 * app_module._LIFECYCLE_DRAIN_MAX_PASSES)
-                assert turns > 1
+                # Ready work keeps arriving. The pass budget still bounds one
+                # turn: a consumer that used it republishes the wake and yields
+                # instead of holding on, which is what keeps the backlog moving
+                # without waiting for the poll.
+                await until(lambda: wake.revision >= 1)
+                assert calls >= app_module._LIFECYCLE_DRAIN_MAX_PASSES
         finally:
-            watcher.cancel()
             await app_module._stop_lifecycle_drain(tasks)
 
     asyncio.run(scenario())

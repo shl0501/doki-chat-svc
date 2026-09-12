@@ -1523,3 +1523,47 @@ def test_batch_execution_telemetry_also_carries_the_run_id(pg_clean):
     executions = [row for row in rows if row.get("phase") == "execution_run"]
     assert len(executions) == 4
     assert {row["run_id"] for row in executions} == {"cf1-run-a", "cf1-run-b"}
+
+def test_single_claim_execution_claim_telemetry_learns_the_run_id(pg_clean):
+    """The claim phase opens before the row is known, so the run id is learned.
+
+    The open record keeps its null so open and close still pair on the same key;
+    the value the span found while it ran belongs in learned. Without this an
+    execution_claim sample can only reach its run through the command_commit
+    record.
+    """
+
+    lifecycle = _two_independent_ready_commands(pg_clean)
+    command_stages.reset()
+    try:
+        lifecycle.run_one_ready()
+        rows = command_stages.drain()
+    finally:
+        command_stages.reset()
+
+    claims = [row for row in rows if row.get("phase") == "execution_claim"]
+    opened = [row for row in claims if row["event"] == "command_stage_open"]
+    closed = [row for row in claims if row["event"] == "command_stage"]
+    assert len(opened) == 1 and len(closed) == 1
+    assert opened[0]["run_id"] is None
+    assert closed[0]["learned"]["run_id"] in {"cf1-run-a", "cf1-run-b"}
+
+
+def test_batch_execution_claim_telemetry_learns_no_run_id(pg_clean):
+    """A batch claim spans several runs, so it must not name one of them."""
+
+    lifecycle = _two_independent_ready_commands(pg_clean)
+    command_stages.reset()
+    try:
+        lifecycle.run_ready(limit=20)
+        rows = command_stages.drain()
+    finally:
+        command_stages.reset()
+
+    closed = [
+        row
+        for row in rows
+        if row.get("phase") == "execution_claim" and row["event"] == "command_stage"
+    ]
+    assert len(closed) == 1
+    assert "run_id" not in closed[0]["learned"]

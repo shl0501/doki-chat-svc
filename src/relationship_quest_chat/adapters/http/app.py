@@ -559,7 +559,7 @@ async def _lifecycle_execution_consumer(store, runner, wake, sweep) -> None:
             # goes to is the runner's decision, not this consumer's.
             pass
         except Exception:
-            if getattr(runner, "closed", False):
+            if runner.closed:
                 # Shutdown began while this pass was in flight. Stop claiming.
                 return
             LOGGER.exception("lifecycle drain iteration failed")

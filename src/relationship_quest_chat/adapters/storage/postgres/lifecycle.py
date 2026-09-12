@@ -311,6 +311,13 @@ class PostgresLifecycleCommandStore:
         batch_id = uuid4().hex
         with command_stages.phase("execution_claim", batch_id=batch_id):
             claims = self._claim_work(limit=1)
+            if claims:
+                # The phase opened before any row was known, so the run id is a
+                # value this span learned while it ran. Rebinding here puts it in
+                # the close record's `learned` delta and leaves the open record's
+                # null alone, so open and close still pair on the same key. The
+                # batch path cannot do this: one batch spans several runs.
+                command_stages.rebind(run_id=claims[0].run_id)
         return self._execute_claims(claims, batch_id=batch_id)
 
     def _execute_claims(self, claims, *, batch_id: str) -> LifecycleProgress:
