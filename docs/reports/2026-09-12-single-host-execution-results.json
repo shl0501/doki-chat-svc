@@ -1,0 +1,99 @@
+{
+ "schema_version": 1,
+ "measured_on": "2026-09-12",
+ "sources": {
+  "chat": "c7583b96",
+  "api": "7a116ab"
+ },
+ "verdict": {
+  "overall": "FAIL",
+  "correctness": "PASS_WITH_EXCEPTIONS",
+  "normal_load": "FAIL",
+  "latency": "FAIL",
+  "measurement_integrity": "PASS"
+ },
+ "end100": {
+  "artifacts": "/private/tmp/rqc-capacity-final-end100-revised-02",
+  "result": "FAIL",
+  "end_latency_ms": {
+   "p50": 4054.8,
+   "p95": 6455.3,
+   "p99": 6589.9,
+   "max": 6601
+  },
+  "counts": {
+   "total": 100,
+   "failed": 0,
+   "http_503": 0
+  },
+  "gates_failed": [
+   "end_p95_under_three_seconds"
+  ],
+  "initialization_seconds": 18.5,
+  "burst_window_seconds": 6.6
+ },
+ "normal1000": {
+  "artifacts": "/private/tmp/rqc-capacity-final-normal1000-revised-01",
+  "result": "FAIL",
+  "planned_turn_starts": 4500,
+  "started_turns": 4198,
+  "missed_busy_starts": 302,
+  "started_tps": 13.99,
+  "operations": {
+   "message": {
+    "count": 4079,
+    "success": 4018,
+    "failures": 61,
+    "p50_ms": 2394.7,
+    "p95_ms": 4401.5,
+    "p99_ms": 5149.2,
+    "codes": {
+     "CHAT_STREAM_CAPACITY_EXCEEDED": 60,
+     "ASSESSMENT_CAPACITY_EXCEEDED": 1
+    }
+   },
+   "opening": {
+    "count": 1359,
+    "success": 1300,
+    "failures": 59,
+    "p50_ms": 386.4,
+    "p95_ms": 14392.1
+   },
+   "end": {
+    "count": 1301,
+    "success": 1300,
+    "failures": 1,
+    "p50_ms": 1140.5,
+    "p95_ms": 31315.9,
+    "max_ms": 45201.3,
+    "codes": {
+     "CHAT_SETTLEMENT_UNAVAILABLE": 1
+    }
+   },
+   "history": {
+    "count": 1026,
+    "success": 1026,
+    "p95_ms": 171.2
+   },
+   "clip": {
+    "count": 4018,
+    "success": 4018,
+    "p95_ms": 160.7
+   }
+  }
+ },
+ "baseline_comparison": {
+  "fresh_business_source_baseline_executed": false,
+  "reason": "P05 Task 1 requires restoring the frozen start SHA into separate worktrees; not performed",
+  "saved_reference_only": {
+   "end100": "/private/tmp/rqc-end-probe-20260912123534",
+   "normal1000": "/private/tmp/rqc-normal1000-probe-20260912x2"
+  }
+ },
+ "not_validated": [
+  "1000 concurrent SSE",
+  "deployment CPU/memory limits",
+  "million-row plan probes",
+  "fresh baseline A/B"
+ ]
+}
