@@ -1,6 +1,7 @@
 """Offline correctness only: no listeners, Docker, database or load."""
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -80,6 +81,84 @@ def test_missing_end_never_becomes_a_zero_millisecond_sample():
     assert phase["sample_count"] == 2 and phase["missing_count"] == 1
     assert phase["duration_ms"]["p50_ms"] == 10.0
     assert phase["duration_ms"]["count"] == 2
+
+
+# Captured verbatim from the API sink, which lives in the other repository, by
+# running the same call order `run_one_due` uses:
+#
+#   c.bind()
+#   with c.phase("dispatch_queue"):
+#       with c.nested("runner_wait", reason="lifecycle_execution"): pass
+#   with c.phase("dispatch_claim"):
+#       c.rebind(run_id="run-77", operation_id="op-77", attempt=2)
+#
+# The API test `test_dispatch_claim_publishes_the_shape_the_reducer_pairs_on`
+# asserts the producing side still emits exactly this shape.
+API_DISPATCH_CLAIM_ROWS = [
+    {"schema_version": 1, "role": "api", "request_id": None, "call_id": None,
+     "run_id": None, "operation_id": None, "attempt": None,
+     "event": "command_stage_open", "phase": "dispatch_queue", "command_kind": None,
+     "reason": None, "started_ns": 905511523248375},
+    {"schema_version": 1, "role": "api", "request_id": None, "call_id": None,
+     "run_id": None, "operation_id": None, "attempt": None,
+     "event": "command_stage_nested_open", "started_ns": 905511523252541,
+     "span": "runner_wait", "parent_phase": "dispatch_queue",
+     "reason": "lifecycle_execution", "segment": None},
+    {"schema_version": 1, "role": "api", "request_id": None, "call_id": None,
+     "run_id": None, "operation_id": None, "attempt": None,
+     "event": "command_stage_nested", "started_ns": 905511523252541,
+     "ended_ns": 905511523254708, "outcome": "ok", "span": "runner_wait",
+     "parent_phase": "dispatch_queue", "reason": "lifecycle_execution",
+     "segment": None},
+    {"schema_version": 1, "event": "command_stage", "role": "api",
+     "request_id": None, "call_id": None, "run_id": None, "operation_id": None,
+     "attempt": None, "learned": {}, "phase": "dispatch_queue",
+     "command_kind": None, "reason": None, "started_ns": 905511523248375,
+     "ended_ns": 905511523259000, "outcome": "ok"},
+    {"schema_version": 1, "role": "api", "request_id": None, "call_id": None,
+     "run_id": None, "operation_id": None, "attempt": None,
+     "event": "command_stage_open", "phase": "dispatch_claim", "command_kind": None,
+     "reason": None, "started_ns": 905511523260750},
+    {"schema_version": 1, "event": "command_stage", "role": "api",
+     "request_id": None, "call_id": None, "run_id": None, "operation_id": None,
+     "attempt": 2, "learned": {"run_id": "run-77", "operation_id": "op-77",
+                               "attempt": 2},
+     "phase": "dispatch_claim", "command_kind": None, "reason": None,
+     "started_ns": 905511523260750, "ended_ns": 905511523265166, "outcome": "ok"},
+]
+
+
+def test_real_api_dispatch_claim_rows_keep_their_sample():
+    """A claim learns its attempt after its span opened; that is not a mismatch.
+
+    `run_one_due` binds nothing, opens `dispatch_claim`, then rebinds the claim's
+    attempt inside it. Treating that as an attempt mismatch discarded every
+    production claim sample, which is the one phase measuring claim time.
+    """
+    report = summarize_command_stages(API_DISPATCH_CLAIM_ROWS)["roles"]["api"]
+    claim = report["phases"]["dispatch_claim"]
+    assert claim["sample_count"] == 1
+    assert claim["invalid_count"] == 0
+    assert claim["adopted_attempt"] == 1
+    assert claim["duration_ms"]["p50_ms"] == pytest.approx(0.004, abs=0.001)
+    assert report["phases"]["dispatch_queue"]["sample_count"] == 1
+    assert report["nested"]["runner_wait"]["sample_count"] == 1
+    assert report["nested"]["runner_wait"]["parent_phases"] == {"dispatch_queue": 1}
+
+
+def test_two_differing_non_null_attempts_are_still_a_mismatch():
+    """Adoption must not hide an open and a close from two different tries."""
+    rows = [opened(started_ns=0, attempt=1), closed(started_ns=0, ended_ns=10 * MS, attempt=2)]
+    phase = summarize_command_stages(rows)["roles"]["api"]["phases"]["dispatch_queue"]
+    assert phase["sample_count"] == 0
+    assert phase["invalid"]["attempt_mismatch"] == 1
+
+
+def test_a_null_attempt_at_both_ends_is_neither_adopted_nor_a_mismatch():
+    rows = [opened(started_ns=0, attempt=None), closed(started_ns=0, ended_ns=10 * MS, attempt=None)]
+    phase = summarize_command_stages(rows)["roles"]["api"]["phases"]["dispatch_queue"]
+    assert phase["sample_count"] == 1 and phase["adopted_attempt"] == 0
+    assert phase["invalid_count"] == 0
 
 
 def test_duplicate_close_and_orphan_close_are_aggregation_errors():
@@ -205,6 +284,107 @@ def test_a_wall_clock_due_time_is_labelled_and_kept_apart_from_a_commit():
     assert "not an observation" in report["due_at_axis"]
 
 
+def test_execution_queue_closes_when_the_permit_is_granted():
+    """It must not span the claim and the runs that follow it.
+
+    The drain consumer waits for a runner permit, then the executor does the work.
+    If `execution_queue` stayed open across that work it would contain
+    `execution_claim` and every `execution_run`, and summing the phases of one
+    command would count the same wall time twice.
+    """
+    command_stages.reset()
+    try:
+        command_stages.bind()
+        command_stages.begin_runner_wait(reason="lifecycle")
+        command_stages.runner_acquired()
+        queue_end = [
+            row for row in command_stages.snapshot()["records"]
+            if row["event"] == "command_stage" and row["phase"] == "execution_queue"
+        ][0]["ended_ns"]
+        # The batch runs after the permit is in hand.
+        command_stages.bind(operation_id="op-1", attempt=1)
+        with command_stages.phase("execution_claim"):
+            pass
+        with command_stages.phase("execution_run"):
+            pass
+        rows = command_stages.drain()
+    finally:
+        command_stages.reset()
+    report = summarize_command_stages(rows)["roles"]["chat"]
+    assert report["phases"]["execution_queue"]["sample_count"] == 1
+    assert report["nested"]["runner_wait"]["parent_phases"] == {"execution_queue": 1}
+    later = [
+        row["started_ns"] for row in rows
+        if row["event"] == "command_stage_open"
+        and row["phase"] in ("execution_claim", "execution_run")
+    ]
+    assert later and all(queue_end <= start for start in later)
+
+
+def test_a_permit_never_observed_leaves_a_missing_end_rather_than_a_guess():
+    command_stages.reset()
+    try:
+        command_stages.bind()
+        command_stages.begin_runner_wait(reason="lifecycle")
+        command_stages.discard_runner_wait()
+        rows = command_stages.drain()
+    finally:
+        command_stages.reset()
+    report = summarize_command_stages(rows)["roles"]["chat"]
+    assert report["phases"]["execution_queue"]["sample_count"] == 0
+    assert report["phases"]["execution_queue"]["missing_count"] == 1
+    assert report["nested"]["runner_wait"]["missing_count"] == 1
+
+
+def test_the_chat_sink_writes_its_ring_to_the_configured_destination(tmp_path):
+    """Chat rows only reach a report if something drains the ring on shutdown."""
+    destination = tmp_path / "command-stages.jsonl"
+    command_stages.reset()
+    try:
+        command_stages.bind(operation_id="op-1", attempt=1)
+        with command_stages.phase("execution_run"):
+            pass
+        import os
+
+        os.environ["COMMAND_STAGE_LOG"] = str(destination)
+        try:
+            written = command_stages.drain_on_shutdown()
+        finally:
+            del os.environ["COMMAND_STAGE_LOG"]
+    finally:
+        command_stages.reset()
+    assert written == 2
+    rows = [json.loads(line) for line in destination.read_text().splitlines()]
+    report = summarize_command_stages(rows)
+    assert report["roles"]["chat"]["phases"]["execution_run"]["sample_count"] == 1
+    assert report["integrity"] == {"dropped": 0, "drain_markers": 1, "ok": True}
+
+
+def test_the_chat_lifespan_drains_both_diagnostic_sinks_on_shutdown():
+    """A sink with no caller writes nothing, so the wiring itself is asserted."""
+    source = Path("src/relationship_quest_chat/adapters/http/app.py").read_text()
+    lifespan = source.split("async def _lifespan", 1)[1].split("\napp = FastAPI", 1)[0]
+    assert "drain_on_shutdown()" in lifespan
+    assert "command_stages" in lifespan and "admission_phases" in lifespan
+
+
+def test_a_chat_span_carries_the_attempt_of_the_claim_that_ran_it():
+    command_stages.reset()
+    try:
+        for attempt in (1, 2):
+            command_stages.bind(operation_id="op-1", attempt=attempt)
+            with command_stages.phase("execution_run"):
+                pass
+        rows = command_stages.drain()
+    finally:
+        command_stages.reset()
+    attempts = [row["attempt"] for row in rows if row["event"] == "command_stage"]
+    assert attempts == [1, 2]
+    report = summarize_command_stages(rows)["roles"]["chat"]
+    assert report["phases"]["execution_run"]["sample_count"] == 2
+    assert report["phases"]["execution_run"]["invalid_count"] == 0
+
+
 def test_live_chat_sink_rows_reduce_without_translation():
     command_stages.reset()
     try:
@@ -212,7 +392,7 @@ def test_live_chat_sink_rows_reduce_without_translation():
         with command_stages.phase("execution_claim"):
             pass
         with pytest.raises(TimeoutError):
-            with command_stages.phase("execution_run", command_kind="end"):
+            with command_stages.phase("execution_run"):
                 raise TimeoutError
         command_stages.note_ready_wait("assessment")
         assert command_stages.close_ready_wait() is True

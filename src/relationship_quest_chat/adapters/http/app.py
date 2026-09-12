@@ -167,6 +167,14 @@ async def _lifespan(_app: FastAPI):
         await _canonical_read_calls.close()
         await _lifecycle_calls.close()
         await _draft_stream_hub.stop()
+        # 계측 링 버퍼는 프로세스가 끝날 때 한 번만 파일로 나간다. 목적지를 정하지
+        # 않았으면 아무것도 쓰지 않는다. 계측 실패가 종료를 막으면 안 되므로
+        # 예외는 기록만 하고 삼킨다.
+        for sink in (admission_phases, command_stages):
+            try:
+                sink.drain_on_shutdown()
+            except Exception:
+                LOGGER.exception("diagnostic sink drain failed")
 
 
 app = FastAPI(
@@ -338,7 +346,7 @@ def _new_lifecycle_runner() -> BoundedCallRunner:
         max_waiters=settings.lifecycle_max_waiters,
         wait_timeout=settings.lifecycle_wait_timeout_seconds,
         thread_name_prefix="rqc-lifecycle",
-        on_acquired=command_stages.close_runner_wait,
+        on_acquired=command_stages.runner_acquired,
     )
 
 
@@ -405,19 +413,24 @@ async def _lifecycle_drain_loop() -> None:
                     # accepted the call. execution_queue is that consumer's own
                     # wait for a runner thread, not any one command's wait.
                     command_stages.bind()
-                    with command_stages.phase("execution_queue"):
-                        command_stages.begin_runner_wait(reason="lifecycle")
-                        try:
-                            progress = await _lifecycle_calls.run(
-                                _lifecycle_store.run_ready,
-                                role="lifecycle",
-                                limit=LIFECYCLE_CLAIM_LIMIT,
-                            )
-                        except BaseException as error:
-                            command_stages.close_runner_wait(
-                                outcome=command_stages._outcome(error)
-                            )
-                            raise
+                    # execution_queue 는 permit 을 받는 순간 닫힌다. 아래 호출이
+                    # 돌아올 때까지가 아니라 배출 소비자가 실행권을 기다린 시간만
+                    # 담으므로, 뒤이어 열리는 execution_claim 과 execution_run 을
+                    # 감싸지 않는다.
+                    command_stages.begin_runner_wait(reason="lifecycle")
+                    try:
+                        progress = await _lifecycle_calls.run(
+                            _lifecycle_store.run_ready,
+                            role="lifecycle",
+                            limit=LIFECYCLE_CLAIM_LIMIT,
+                        )
+                    except BaseException as error:
+                        command_stages.runner_acquired(
+                            outcome=command_stages._outcome(error)
+                        )
+                        raise
+                    finally:
+                        command_stages.discard_runner_wait()
                     if progress is None or progress.claimed == 0:
                         break
                     # Waiting/failed work can have ready work behind it. The

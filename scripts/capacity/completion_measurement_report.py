@@ -401,6 +401,8 @@ def summarize_command_stages(rows):
                     "records": 0,
                     "budget_scopes": Counter(),
                     "absolute_deadline_known": 0,
+                    "exceeds_request_deadline": 0,
+                    "request_deadline_unknown": 0,
                     "budget_seconds": [],
                     "attempts": Counter(),
                 },
@@ -420,6 +422,7 @@ def summarize_command_stages(rows):
                 "command_kinds": Counter(),
                 "reasons": Counter(),
                 "reason_seconds": {},
+                "adopted_attempt": 0,
             },
         )
 
@@ -437,6 +440,7 @@ def summarize_command_stages(rows):
                 "segments": Counter(),
                 "segment_seconds": {},
                 "permit_observed": 0,
+                "adopted_attempt": 0,
             },
         )
 
@@ -447,7 +451,13 @@ def summarize_command_stages(rows):
 
     def close(role, kind, label, row, opened):
         state = phase_state(role, label) if kind == "phase" else nested_state(role, label)
-        if opened.get("attempt") != row.get("attempt"):
+        opened_attempt, closed_attempt = opened.get("attempt"), row.get("attempt")
+        # A span that had no attempt when it opened adopts the one it learned
+        # while running: that is how a claim reports the attempt it actually ran
+        # under. Only two differing non-null attempts mean the open and close
+        # belong to different tries, which is an aggregation error.
+        adopted = opened_attempt is None and closed_attempt is not None
+        if opened_attempt is not None and opened_attempt != closed_attempt:
             fault(role, kind, label, "attempt_mismatch")
             return
         seconds = _command_span(row)
@@ -456,6 +466,7 @@ def summarize_command_stages(rows):
             return
         state["seconds"].append(seconds)
         state["sample_count"] += 1
+        state["adopted_attempt"] += adopted
         state["outcomes"][str(row.get("outcome"))] += 1
         reason = row.get("reason")
         if kind == "phase":
@@ -509,6 +520,11 @@ def summarize_command_stages(rows):
             state["records"] += 1
             state["budget_scopes"][str(row.get("budget_scope"))] += 1
             state["absolute_deadline_known"] += row.get("first_request_ns") is not None
+            exceeds = row.get("exceeds_request_deadline")
+            if exceeds is None:
+                state["request_deadline_unknown"] += 1
+            else:
+                state["exceeds_request_deadline"] += bool(exceeds)
             if type(row.get("budget_seconds")) in (int, float):
                 state["budget_seconds"].append(float(row["budget_seconds"]))
             state["attempts"][str(row.get("attempt"))] += 1
@@ -557,6 +573,7 @@ def summarize_command_stages(rows):
                     "invalid": dict(values["invalid"]),
                     "outcomes": dict(values["outcomes"]),
                     "command_kinds": dict(values["command_kinds"]),
+                    "adopted_attempt": values["adopted_attempt"],
                     "reasons": dict(values["reasons"]),
                     "by_reason": {
                         reason: distribution(seconds)
@@ -574,6 +591,7 @@ def summarize_command_stages(rows):
                     "invalid": dict(values["invalid"]),
                     "outcomes": dict(values["outcomes"]),
                     "parent_phases": dict(values["parents"]),
+                    "adopted_attempt": values["adopted_attempt"],
                     "segments": dict(values["segments"]),
                     "by_segment": {
                         segment: distribution(seconds)
@@ -593,6 +611,8 @@ def summarize_command_stages(rows):
                 "records": state["deadlines"]["records"],
                 "budget_scopes": dict(state["deadlines"]["budget_scopes"]),
                 "absolute_deadline_known": state["deadlines"]["absolute_deadline_known"],
+                "exceeds_request_deadline": state["deadlines"]["exceeds_request_deadline"],
+                "request_deadline_unknown": state["deadlines"]["request_deadline_unknown"],
                 "budget_seconds": distribution(state["deadlines"]["budget_seconds"]),
                 "attempts": dict(state["deadlines"]["attempts"]),
                 "refreshed_per_attempt": state["deadlines"]["budget_scopes"].get("attempt", 0) > 0,

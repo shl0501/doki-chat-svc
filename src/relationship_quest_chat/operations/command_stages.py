@@ -39,14 +39,15 @@ PHASES = (
 # 아래 중첩 구간은 자신을 연 phase 의 자식이므로 따로 보고한다. 부모와 자식을
 # 더하면 같은 시간을 두 번 세게 된다.
 PHASE_PARENTS = {name: None for name in PHASES}
-NESTED_SPANS = ("db_pool_wait", "db_checkout", "runner_wait", "request_owner")
+# Chat opens only these two child spans today. `request_owner` belongs to the API
+# request path and has no Chat call site, so it is not declared here; the reducer
+# still accepts the full set because it reduces both roles.
+NESTED_SPANS = ("db_pool_wait", "db_checkout", "runner_wait")
 NESTED_PARENTS = {name: "phase" for name in NESTED_SPANS}
 # ready_wait 은 명령이 durable 대기 상태로 돌아간 이유로 나눈다. generation 은
 # 활성 생성이 남은 경우, assessment 는 cutoff turn 까지 평가가 도달하지 않은
 # 경우, retry_due 는 실패나 경합으로 다음 due 시각을 받은 경우다.
 READY_WAIT_REASONS = ("generation", "assessment", "retry_due")
-COMMAND_KINDS = ("session", "end", "check")
-REQUEST_OWNER_SEGMENTS = ("preparation", "binding", "upstream", "stream", "cleanup")
 OUTCOMES = ("ok", "error", "timeout", "cancelled", "rejected")
 IDENTITY_FIELDS = ("request_id", "call_id", "run_id", "operation_id", "attempt")
 DUE_AT_SOURCES = (
@@ -146,15 +147,6 @@ def rebind(**values) -> None:
     _identity.set({**current(), **_known(values)})
 
 
-@contextmanager
-def identity(**values):
-    token = _identity.set({**current(), **_known(values)})
-    try:
-        yield
-    finally:
-        _identity.reset(token)
-
-
 def link(**values) -> None:
     """나중에 알게 된 identity 를 지금 묶여 있는 identity 에 연결하는 레코드다."""
     learned = _known(values)
@@ -188,7 +180,7 @@ def note_ready_wait(reason: str) -> None:
             _waits.popitem(last=False)
 
 
-def close_ready_wait(*, command_kind: str | None = None) -> bool:
+def close_ready_wait() -> bool:
     """같은 프로세스가 기록한 대기 시작과 지금의 claim 을 하나의 구간으로 닫는다."""
     key = current()["operation_id"]
     if key is None:
@@ -202,7 +194,6 @@ def close_ready_wait(*, command_kind: str | None = None) -> bool:
         "ready_wait",
         started_ns=started_ns,
         ended_ns=time.monotonic_ns(),
-        command_kind=command_kind,
         reason=reason,
     )
     return True
@@ -219,11 +210,9 @@ def _check_reason(name: str, reason: str | None) -> None:
 
 
 @contextmanager
-def phase(name: str, *, command_kind: str | None = None, reason: str | None = None, **extra):
+def phase(name: str, *, reason: str | None = None, **extra):
     if name not in PHASES:
         raise ValueError("unknown command stage phase")
-    if command_kind is not None and command_kind not in COMMAND_KINDS:
-        raise ValueError("unknown command kind")
     _check_reason(name, reason)
     started_ns = time.monotonic_ns()
     opened = current()
@@ -231,7 +220,9 @@ def phase(name: str, *, command_kind: str | None = None, reason: str | None = No
         _base(
             event="command_stage_open",
             phase=name,
-            command_kind=command_kind,
+            # Chat commands are not split into session/end/check, so the field is
+            # always null here. It stays in the record for contract symmetry.
+            command_kind=None,
             reason=reason,
             started_ns=started_ns,
             **extra,
@@ -267,7 +258,7 @@ def phase(name: str, *, command_kind: str | None = None, reason: str | None = No
                     if closing[key] != opened[key]
                 },
                 "phase": name,
-                "command_kind": command_kind,
+                "command_kind": None,
                 "reason": reason,
                 "started_ns": started_ns,
                 "ended_ns": time.monotonic_ns(),
@@ -278,14 +269,14 @@ def phase(name: str, *, command_kind: str | None = None, reason: str | None = No
 
 
 def emit_phase(name: str, *, started_ns: int, ended_ns: int | None, outcome: str = "ok",
-               command_kind: str | None = None, reason: str | None = None, **extra) -> None:
+               reason: str | None = None, **extra) -> None:
     """이미 측정이 끝난 phase 를 기록한다. `ended_ns=None` 은 종료 누락을 뜻한다."""
     if name not in PHASES:
         raise ValueError("unknown command stage phase")
     if outcome not in OUTCOMES:
         raise ValueError("unknown command stage outcome")
     _check_reason(name, reason)
-    fields = dict(phase=name, command_kind=command_kind, reason=reason)
+    fields = dict(phase=name, command_kind=None, reason=reason)
     _emit(_base(event="command_stage_open", started_ns=started_ns, **fields))
     if ended_ns is not None:
         _emit(
@@ -300,70 +291,15 @@ def emit_phase(name: str, *, started_ns: int, ended_ns: int | None, outcome: str
         )
 
 
-@contextmanager
-def nested(span: str, *, parent_phase=_UNSET, reason: str | None = None,
-           segment: str | None = None):
-    """`parent_phase` 의 자식 구간이다. 집계기는 이 값을 부모에 더하지 않는다."""
-    if span not in NESTED_SPANS:
-        raise ValueError("unknown command stage nested span")
-    parent_phase = _parent(parent_phase)
-    if segment is not None and segment not in REQUEST_OWNER_SEGMENTS:
-        raise ValueError("unknown request owner segment")
-    started_ns = time.monotonic_ns()
-    fields = dict(span=span, parent_phase=parent_phase, reason=reason, segment=segment)
-    _emit(_base(event="command_stage_nested_open", started_ns=started_ns, **fields))
-    outcome = "ok"
-    try:
-        yield
-    except BaseException as exc:
-        outcome = _outcome(exc)
-        raise
-    finally:
-        _emit(
-            _base(
-                event="command_stage_nested",
-                started_ns=started_ns,
-                ended_ns=time.monotonic_ns(),
-                outcome=outcome,
-                **fields,
-            )
-        )
-
-
-def emit_nested(span: str, *, started_ns: int, ended_ns: int | None, parent_phase=_UNSET,
-                outcome: str = "ok", reason: str | None = None, segment: str | None = None,
-                **extra) -> None:
-    """이미 측정이 끝난 중첩 구간을 기록한다. `ended_ns=None` 은 종료 누락을 뜻한다."""
-    if span not in NESTED_SPANS:
-        raise ValueError("unknown command stage nested span")
-    parent_phase = _parent(parent_phase)
-    if outcome not in OUTCOMES:
-        raise ValueError("unknown command stage outcome")
-    fields = dict(span=span, parent_phase=parent_phase, reason=reason, segment=segment)
-    _emit(_base(event="command_stage_nested_open", started_ns=started_ns, **fields))
-    if ended_ns is not None:
-        _emit(
-            _base(
-                event="command_stage_nested",
-                started_ns=started_ns,
-                ended_ns=ended_ns,
-                outcome=outcome,
-                **fields,
-                **extra,
-            )
-        )
-
-
-def begin_nested(span: str, *, parent_phase=_UNSET, reason: str | None = None,
-                 segment: str | None = None) -> dict:
+def begin_nested(span: str, *, parent_phase=_UNSET, reason: str | None = None) -> dict:
     """구간의 시작만 먼저 기록한다. 끝은 `end_nested` 가 정확히 한 번 닫는다."""
     if span not in NESTED_SPANS:
         raise ValueError("unknown command stage nested span")
     parent_phase = _parent(parent_phase)
-    if segment is not None and segment not in REQUEST_OWNER_SEGMENTS:
-        raise ValueError("unknown request owner segment")
     started_ns = time.monotonic_ns()
-    fields = dict(span=span, parent_phase=parent_phase, reason=reason, segment=segment)
+    # segment names request-owner sub-intervals on the API side only; Chat writes
+    # it as null so both roles reduce through the same reducer branch.
+    fields = dict(span=span, parent_phase=parent_phase, reason=reason, segment=None)
     _emit(_base(event="command_stage_nested_open", started_ns=started_ns, **fields))
     return {"started_ns": started_ns, "closed": False, **fields}
 
@@ -388,22 +324,63 @@ def end_nested(handle: dict | None, *, outcome: str = "ok") -> None:
     )
 
 
-def begin_runner_wait(*, reason: str | None = None) -> dict:
-    handle = begin_nested("runner_wait", reason=reason)
-    _pending_runner_wait.set(handle)
-    return handle
+def begin_runner_wait(*, reason: str | None = None) -> None:
+    """`execution_queue` phase 와 그 안의 `runner_wait` 구간을 함께 연다.
+
+    배출 소비자가 runner permit 을 기다리는 시간이 `execution_queue` 의 전부다.
+    permit 을 받은 순간 둘 다 닫히므로 이 phase 는 뒤따르는 `execution_claim` 과
+    `execution_run` 을 감싸지 않는다. 따라서 한 명령의 phase 들을 더해도 같은
+    시간을 두 번 세지 않는다.
+    """
+    started_ns = time.monotonic_ns()
+    handle = begin_nested("runner_wait", parent_phase="execution_queue", reason=reason)
+    _emit(
+        _base(
+            event="command_stage_open",
+            phase="execution_queue",
+            command_kind=None,
+            reason=reason,
+            started_ns=started_ns,
+        )
+    )
+    _pending_runner_wait.set(
+        {"queue_started_ns": started_ns, "nested": handle, "closed": False}
+    )
 
 
-def close_runner_wait(*, outcome: str = "ok") -> None:
+def runner_acquired(*, outcome: str = "ok") -> None:
     """runner permit 을 받은 시점에 호출한다. 열린 대기가 없으면 아무 일도 없다."""
-    handle = _pending_runner_wait.get()
-    if handle is None:
+    state = _pending_runner_wait.get()
+    if state is None or state["closed"]:
         return
+    state["closed"] = True
     _pending_runner_wait.set(None)
-    end_nested(handle, outcome=outcome)
+    ended_ns = time.monotonic_ns()
+    end_nested(state["nested"], outcome=outcome)
+    _emit(
+        _base(
+            event="command_stage",
+            phase="execution_queue",
+            command_kind=None,
+            reason=state["nested"]["reason"],
+            started_ns=state["queue_started_ns"],
+            ended_ns=ended_ns,
+            outcome=outcome,
+            learned={},
+        )
+    )
 
 
-def readiness(*, command_kind: str | None = None, due_at_source: str,
+def discard_runner_wait() -> None:
+    """permit 획득을 관측하지 못한 채 호출이 끝났을 때 열린 손잡이를 버린다.
+
+    종료 레코드를 지어내지 않는다. 짝이 없는 open 레코드는 집계기에서 종료 누락으로
+    보고되며, 그것이 실제로 일어난 일이다.
+    """
+    _pending_runner_wait.set(None)
+
+
+def readiness(*, due_at_source: str,
               eligible_observed_ns: int | None = None,
               ready_commit_ns: int | None = None,
               due_age_ms: float | None = None,
@@ -418,44 +395,16 @@ def readiness(*, command_kind: str | None = None, due_at_source: str,
     """
     if due_at_source not in DUE_AT_SOURCES:
         raise ValueError("unknown due_at source")
-    if command_kind is not None and command_kind not in COMMAND_KINDS:
-        raise ValueError("unknown command kind")
     _check_reason("ready_wait", reason)
     _emit(
         _base(
             event="command_stage_readiness",
-            command_kind=command_kind,
+            command_kind=None,
             due_at_source=due_at_source,
             eligible_observed_ns=eligible_observed_ns,
             ready_commit_ns=ready_commit_ns,
             due_age_ms=due_age_ms,
             reason=reason,
-        )
-    )
-
-
-def deadline(*, command_kind: str | None = None, absolute_deadline_ns: int,
-             first_request_ns: int | None, budget_seconds: float,
-             budget_scope: str = "attempt") -> None:
-    """이 시도가 실제로 적용받은 마감과 그 마감의 출처를 남긴다.
-
-    `budget_scope="attempt"` 는 최초 요청의 절대 마감을 물려받지 않고 이번 시도가
-    예산을 새로 받았다는 뜻이다. 최초 요청의 monotonic 시각을 이 프로세스가 모르면
-    `first_request_ns` 는 null 로 남긴다. 절대 마감을 벽시계로 복원하지 않는다.
-    """
-    if command_kind is not None and command_kind not in COMMAND_KINDS:
-        raise ValueError("unknown command kind")
-    if budget_scope not in ("attempt", "first_request"):
-        raise ValueError("unknown deadline budget scope")
-    _emit(
-        _base(
-            event="command_stage_deadline",
-            command_kind=command_kind,
-            absolute_deadline_ns=absolute_deadline_ns,
-            first_request_ns=first_request_ns,
-            budget_seconds=budget_seconds,
-            budget_scope=budget_scope,
-            observed_ns=time.monotonic_ns(),
         )
     )
 

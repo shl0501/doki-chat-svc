@@ -146,6 +146,9 @@ class LifecycleAck:
 class _WorkClaim:
     operation_id: str
     claim_token: UUID
+    # A lease reclaimed after expiry arrives with a higher attempt_count, so the
+    # claim carries it and spans for two tries never merge into one sample.
+    attempt_count: int = 0
 
 
 def _set_local_timeouts(conn: sa.Connection) -> None:
@@ -202,6 +205,9 @@ class PostgresLifecycleCommandStore:
     ) -> LifecycleCommandStatus:
         fingerprint = _fingerprint(command)
         table = schema.lifecycle_commands
+        # client_action_id is the caller supplied idempotency key, the same class
+        # of opaque id the admission sink already keeps as its correlation id. No
+        # dialogue, payload or SQL parameter is recorded here.
         command_stages.bind(
             run_id=command.run_id,
             operation_id=command.operation_id,
@@ -281,7 +287,9 @@ class PostgresLifecycleCommandStore:
             # Every claim in this batch runs on the one thread that entered
             # run_ready, so `batch_position` is the serial order the drain
             # actually executed, not a scheduling hint.
-            command_stages.bind(operation_id=claim.operation_id)
+            command_stages.bind(
+                operation_id=claim.operation_id, attempt=claim.attempt_count
+            )
             command_stages.close_ready_wait()
             try:
                 with command_stages.phase(
@@ -531,12 +539,17 @@ class PostgresLifecycleCommandStore:
                         attempt_count=table.c.attempt_count + 1,
                         updated_at=sa.func.clock_timestamp(),
                     )
-                    .returning(table.c.operation_id, table.c.claim_token)
+                    .returning(
+                        table.c.operation_id, table.c.claim_token, table.c.attempt_count
+                    )
                 )
                 .mappings()
                 .all()
             )
-        return tuple(_WorkClaim(row["operation_id"], row["claim_token"]) for row in rows)
+        return tuple(
+            _WorkClaim(row["operation_id"], row["claim_token"], row["attempt_count"])
+            for row in rows
+        )
 
     def _run_claim(self, claim: _WorkClaim) -> LifecycleCommandState:
         with self._engine.connect() as conn:
@@ -545,6 +558,10 @@ class PostgresLifecycleCommandStore:
             return LifecycleCommandState.FAILED
         self._repository.recover_expired_inline_generation_leases(run_id=row["run_id"], batch=1)
         event_row: Mapping[str, Any] | None = None
+        # Filled by _set_waiting inside the transaction and published only after
+        # that transaction commits, so a readiness record always describes a
+        # transition that actually became durable.
+        waiting: list[str] = []
         with self._engine.begin() as conn:
             _set_local_timeouts(conn)
             self._lock_aggregate_if_present(conn, row["run_id"])
@@ -561,7 +578,7 @@ class PostgresLifecycleCommandStore:
                 return LifecycleCommandState.PENDING
             if locked["state"] == LifecycleCommandState.SUCCEEDED.value:
                 return LifecycleCommandState.SUCCEEDED
-            advanced = self._advance_locked(conn, locked)
+            advanced = self._advance_locked(conn, locked, waiting=waiting)
             state = LifecycleCommandState(advanced["state"])
             from relationship_quest_chat.adapters.storage.postgres.run_state_delivery import (
                 finish_assessments,
@@ -578,14 +595,23 @@ class PostgresLifecycleCommandStore:
                 finish_producer(conn, row["run_id"], f"lifecycle:{row['operation_id']}")
             if state is LifecycleCommandState.SUCCEEDED:
                 event_row = advanced
+        for reason in waiting:
+            command_stages.note_ready_wait(reason)
+            command_stages.readiness(
+                due_at_source="committed_transition",
+                ready_commit_ns=time.monotonic_ns(),
+                reason=reason,
+            )
         if event_row is not None:
             self._emit_terminal_event(event_row)
         return state
 
-    def _advance_locked(self, conn: sa.Connection, row: Mapping[str, Any]):
+    def _advance_locked(self, conn: sa.Connection, row: Mapping[str, Any], *, waiting=None):
         run_id = row["run_id"]
         if self._has_active_generation(conn, run_id):
-            return self._set_waiting(conn, row, LifecycleCommandState.PENDING, cutoff=None)
+            return self._set_waiting(
+                conn, row, LifecycleCommandState.PENDING, cutoff=None, waiting=waiting
+            )
         header = self._repository._header(conn, run_id, user_id=row["user_id"])
         contract = self._repository._pinned_content(header, conn).chapter.contract
         if (
@@ -652,7 +678,8 @@ class PostgresLifecycleCommandStore:
                 raise ValueError("resolving run has no cutoff")
             if snapshot.assessed_through_turn < cutoff:
                 return self._set_waiting(
-                    conn, row, LifecycleCommandState.WAITING_ASSESSMENT, cutoff=cutoff
+                    conn, row, LifecycleCommandState.WAITING_ASSESSMENT, cutoff=cutoff,
+                    waiting=waiting,
                 )
             settled = self._runtime.settle(snapshot, terminal_action_present=True)
             completed = self._runtime.complete_without_dialogue(settled)
@@ -661,7 +688,8 @@ class PostgresLifecycleCommandStore:
             return self._mark_succeeded(conn, row, result, cutoff=cutoff)
         except SettlementNotReady:
             return self._set_waiting(
-                conn, row, LifecycleCommandState.WAITING_ASSESSMENT, cutoff=row["cutoff_turn"]
+                conn, row, LifecycleCommandState.WAITING_ASSESSMENT, cutoff=row["cutoff_turn"],
+                waiting=waiting,
             )
 
 
@@ -801,18 +829,14 @@ class PostgresLifecycleCommandStore:
         state: LifecycleCommandState,
         *,
         cutoff: int | None,
+        waiting=None,
     ):
-        # available_at is a database wall clock default, so the readiness record
-        # names that source instead of letting a reducer read it as the moment the
-        # command became observable to any consumer.
-        command_stages.note_ready_wait(
-            "generation" if state is LifecycleCommandState.PENDING else "assessment"
-        )
-        command_stages.readiness(
-            due_at_source="committed_transition",
-            ready_commit_ns=time.monotonic_ns(),
-            reason="generation" if state is LifecycleCommandState.PENDING else "assessment",
-        )
+        # The caller publishes this after the surrounding transaction commits. A
+        # transition that is rolled back must never appear as a committed one.
+        if waiting is not None:
+            waiting.append(
+                "generation" if state is LifecycleCommandState.PENDING else "assessment"
+            )
         table = schema.lifecycle_commands
         return (
             conn.execute(
@@ -853,17 +877,13 @@ class PostgresLifecycleCommandStore:
         )
 
     def _record_retry(self, claim: _WorkClaim, error_code: str) -> None:
-        command_stages.bind(operation_id=claim.operation_id)
-        command_stages.note_ready_wait("retry_due")
-        command_stages.readiness(
-            due_at_source="committed_transition",
-            ready_commit_ns=time.monotonic_ns(),
-            reason="retry_due",
+        command_stages.bind(
+            operation_id=claim.operation_id, attempt=claim.attempt_count
         )
         table = schema.lifecycle_commands
         with self._engine.begin() as conn:
             _set_local_timeouts(conn)
-            conn.execute(
+            updated = conn.execute(
                 sa.update(table)
                 .where(
                     table.c.operation_id == claim.operation_id,
@@ -877,6 +897,16 @@ class PostgresLifecycleCommandStore:
                     claim_until=sa.null(),
                     updated_at=sa.func.clock_timestamp(),
                 )
+            )
+            matched = updated.rowcount
+        # A fenced out retry changed nothing, so it publishes no ready transition.
+        # Only a committed update is reported, and only after it committed.
+        if matched:
+            command_stages.note_ready_wait("retry_due")
+            command_stages.readiness(
+                due_at_source="committed_transition",
+                ready_commit_ns=time.monotonic_ns(),
+                reason="retry_due",
             )
 
     @staticmethod

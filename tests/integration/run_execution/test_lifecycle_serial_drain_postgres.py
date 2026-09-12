@@ -8,16 +8,104 @@ because of how fast the host happens to be.
 from __future__ import annotations
 
 import threading
+from uuid import uuid4
 
 import pytest
 
 from relationship_quest_chat.adapters.storage.postgres.lifecycle import (
     LIFECYCLE_CLAIM_LIMIT,
+    LifecycleCommandState,
+    _WorkClaim,
 )
+from relationship_quest_chat.operations import command_stages
 from tests.support.lifecycle_commands import finalize_command, lifecycle_store
-from tests.support.run_scenarios import created_run
+from tests.support.run_scenarios import commit_turn, created_run
 
 pytestmark = pytest.mark.pg
+
+
+def _readiness(rows):
+    return [row for row in rows if row["event"] == "command_stage_readiness"]
+
+
+def _waiting_command(pg_clean):
+    """One finalize command parked on assessment, which is a real ready wait."""
+    lifecycle, repository = lifecycle_store(pg_clean)
+    runtime, snapshot, version = created_run(repository, "wait-run")
+    commit_turn(
+        repository, runtime, "wait-run", snapshot, version,
+        user_message="오늘 만나서 반가워요.",
+        character_dialogue="저도요, 천천히 이야기해봐요.",
+        client_message_id="wait-cm-1", enqueue=False,
+    )
+    lifecycle.accept(finalize_command("wait-op-1", "wait-run"))
+    return lifecycle
+
+
+def test_a_wait_transition_is_published_only_after_its_transaction_commits(pg_clean):
+    """A readiness record must describe a transition that actually became durable.
+
+    `_set_waiting` runs inside the claim's transaction. Publishing from there
+    would announce a ready transition that a rollback could still discard, so the
+    sink is asked what it holds at that exact moment and must hold nothing yet.
+    """
+    lifecycle = _waiting_command(pg_clean)
+    inside: list[int] = []
+    original = lifecycle._set_waiting
+
+    def traced(conn, row, state, *, cutoff, waiting=None):
+        result = original(conn, row, state, cutoff=cutoff, waiting=waiting)
+        # Still inside the transaction that performed the UPDATE.
+        inside.append(len(_readiness(command_stages.snapshot()["records"])))
+        return result
+
+    lifecycle._set_waiting = traced
+    command_stages.reset()
+    try:
+        progress = lifecycle.run_ready(limit=LIFECYCLE_CLAIM_LIMIT)
+        rows = command_stages.drain()
+    finally:
+        command_stages.reset()
+
+    assert progress.waiting == 1
+    assert inside == [0], "a readiness record was published before its commit"
+    published = _readiness(rows)
+    assert len(published) == 1
+    assert published[0]["reason"] == "assessment"
+    assert published[0]["due_at_source"] == "committed_transition"
+    assert published[0]["ready_commit_ns"] is not None
+
+
+def test_a_fenced_out_retry_publishes_no_ready_transition(pg_clean):
+    """A retry whose lease is gone changes no row, so it announces nothing."""
+    lifecycle = _waiting_command(pg_clean)
+    command_stages.reset()
+    try:
+        lifecycle._record_retry(_WorkClaim("wait-op-1", uuid4(), 1), "LIFECYCLE_COMMAND_ERROR")
+        rows = command_stages.drain()
+    finally:
+        command_stages.reset()
+    assert _readiness(rows) == []
+    assert command_stages.pending_ready_waits() == 0
+
+
+def test_a_claim_carries_the_attempt_count_the_database_recorded(pg_clean):
+    """Without it an expired lease reclaim is invisible on the Chat side."""
+    lifecycle = _waiting_command(pg_clean)
+    first = lifecycle._claim_work(limit=LIFECYCLE_CLAIM_LIMIT)
+    assert [claim.attempt_count for claim in first] == [1]
+
+    command_stages.reset()
+    try:
+        lifecycle._record_retry(first[0], "LIFECYCLE_COMMAND_ERROR")
+        second = lifecycle._claim_work(limit=LIFECYCLE_CLAIM_LIMIT)
+        rows = command_stages.drain()
+    finally:
+        command_stages.reset()
+    assert [claim.attempt_count for claim in second] == [2]
+    retry = _readiness(rows)
+    assert len(retry) == 1 and retry[0]["reason"] == "retry_due"
+    assert retry[0]["attempt"] == 1
 
 
 def _two_ready_runs(pg_clean):
@@ -86,6 +174,10 @@ def test_serial_drain_blocks_an_independent_run_until_the_first_finishes(pg_clea
     invert the two assertions marked below to "B starts while A is held" and
     "the recorded order interleaves". R02 owns that edit; R00 only records that
     today the answer is no.
+
+    R02 note: inverting the first assertion turns a bounded negative wait into a
+    positive `started[other].wait(...)`, which waits only as long as it must and
+    removes the fixed timeout this direction needs.
     """
     lifecycle = _two_ready_runs(pg_clean)
     release = threading.Event()

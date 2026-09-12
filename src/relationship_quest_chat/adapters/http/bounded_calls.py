@@ -260,15 +260,17 @@ class BoundedCallRunner:
             self._release_permit(selected_role)
             raise RuntimeError("bounded call runner is closed")
         loop = asyncio.get_running_loop()
-        if self._on_acquired is not None:
-            # The permit is in hand and the executor has not started yet, so this
-            # is exactly where waiting for a runner ends and running begins.
-            # Diagnostics must never change the outcome of real work.
-            try:
-                self._on_acquired()
-            except Exception:
-                _LOG.exception("bounded call acquisition hook failed")
         try:
+            if self._on_acquired is not None:
+                # The permit is in hand and the executor has not started yet, so
+                # this is exactly where waiting for a runner ends and running
+                # begins. Diagnostics must never change the outcome of real work,
+                # but anything the hook cannot swallow still has to return the
+                # permit, which is why it sits inside this block.
+                try:
+                    self._on_acquired()
+                except Exception:
+                    _LOG.exception("bounded call acquisition hook failed")
             future = loop.run_in_executor(self._executor, partial(operation, *args, **kwargs))
         except BaseException:
             self._release_permit(selected_role)
