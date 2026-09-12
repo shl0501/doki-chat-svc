@@ -24,7 +24,7 @@ import logging
 import os
 import time
 import uuid
-from contextlib import asynccontextmanager
+from contextlib import aclosing, asynccontextmanager
 from typing import Annotated, Any
 from uuid import UUID
 
@@ -73,6 +73,7 @@ from relationship_quest_chat.adapters.llm.role_clients import EnvRoleClientFacto
 from relationship_quest_chat.adapters.outbound.tts import tts_client_for
 from relationship_quest_chat.adapters.storage.postgres.engine import build_postgres_engine
 from relationship_quest_chat.adapters.storage.postgres.lifecycle import (
+    LIFECYCLE_CLAIM_LIMIT,
     LifecycleAck,
     LifecycleAdmissionDisabled,
     LifecycleCommand,
@@ -363,23 +364,64 @@ app.include_router(
 )
 
 
+_lifecycle_wake: asyncio.Event | None = None
+_LIFECYCLE_DRAIN_MAX_BATCHES = 8
+
+
+def _wake_lifecycle_drain() -> None:
+    # HTTP acceptance and stream cleanup run on the owning event loop.
+    if _lifecycle_wake is not None:
+        _lifecycle_wake.set()
+
+
+async def _wait_for_lifecycle_wake(wake: asyncio.Event) -> None:
+    try:
+        async with asyncio.timeout(_inline_settings.worker_poll_seconds):
+            await wake.wait()
+    except TimeoutError:
+        # Assessment workers and detached generation can commit in another
+        # process or without a live stream. The durable due scan is authoritative.
+        pass
+
+
 async def _lifecycle_drain_loop() -> None:
-    while True:
-        try:
-            progress = None
-            if _lifecycle_store is not None:
-                progress = await _lifecycle_calls.run(
-                    _lifecycle_store.run_ready, role="lifecycle", limit=1
-                )
-            if progress is not None and progress.succeeded > 0:
-                await asyncio.sleep(0)
-                continue
-            await asyncio.sleep(_inline_settings.worker_poll_seconds)
-        except asyncio.CancelledError:
-            raise
-        except Exception:
-            LOGGER.exception("lifecycle drain iteration failed")
-            await asyncio.sleep(_inline_settings.worker_poll_seconds)
+    global _lifecycle_wake
+    wake = asyncio.Event()
+    _lifecycle_wake = wake
+    try:
+        while True:
+            # Clear before scanning, so a signal arriving during a scan survives
+            # through the transition to waiting. Signals coalesce to one bit.
+            wake.clear()
+            try:
+                for _ in range(_LIFECYCLE_DRAIN_MAX_BATCHES):
+                    if _lifecycle_store is None:
+                        break
+                    progress = await _lifecycle_calls.run(
+                        _lifecycle_store.run_ready, role="lifecycle", limit=LIFECYCLE_CLAIM_LIMIT
+                    )
+                    if progress is None or progress.claimed == 0:
+                        break
+                    # Waiting/failed work can have ready work behind it. The
+                    # store excludes future/unready rows; bound even repeated races.
+                    await asyncio.sleep(0)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                LOGGER.exception("lifecycle drain iteration failed")
+            await _wait_for_lifecycle_wake(wake)
+    finally:
+        if _lifecycle_wake is wake:
+            _lifecycle_wake = None
+
+
+async def _wake_lifecycle_after_stream(stream):
+    try:
+        async with aclosing(stream):
+            async for frame in stream:
+                yield frame
+    finally:
+        _wake_lifecycle_drain()
 
 
 def _start_lifecycle_drain() -> asyncio.Task[None] | None:
@@ -1134,7 +1176,9 @@ async def open_session_opening_stream(
         )
         return InlineStreamingResponse(
             session,
-            inline_generation_stream(request=request, session=session),
+            _wake_lifecycle_after_stream(
+                inline_generation_stream(request=request, session=session)
+            ),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
         )
@@ -1258,7 +1302,9 @@ async def send_message_stream(
         )
         return InlineStreamingResponse(
             session,
-            inline_generation_stream(request=request, session=session),
+            _wake_lifecycle_after_stream(
+                inline_generation_stream(request=request, session=session)
+            ),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
         )
@@ -1433,6 +1479,7 @@ async def lifecycle_command(
         raise http_exception(
             503, "LIFECYCLE_COMMANDS_DISABLED", "lifecycle commands are disabled", retryable=True
         ) from None
+    _wake_lifecycle_drain()
     return {
         "operationId": status.operation_id,
         "runId": status.run_id,
@@ -1529,6 +1576,7 @@ async def lifecycle_completion_claim(request: Request) -> dict[str, Any]:
                 "chapterUid": str(completion.chapter_uid),
                 "commandKind": completion.command_kind.value,
                 "result": completion.result,
+                **({"runState": completion.run_state} if completion.run_state is not None else {}),
             }
             for completion in completions
         ]

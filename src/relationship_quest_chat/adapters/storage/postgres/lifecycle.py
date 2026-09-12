@@ -129,6 +129,7 @@ class LifecycleCompletion:
     chapter_uid: UUID
     command_kind: LifecycleCommandKind
     result: Mapping[str, Any]
+    run_state: Mapping[str, Any] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -296,53 +297,71 @@ class PostgresLifecycleCommandStore:
             _set_local_timeouts(conn)
             rows = (
                 conn.execute(
-                    sa.update(table)
+                    sa.select(table)
                     .where(
-                        table.c.operation_id.in_(
-                            sa.select(table.c.operation_id)
-                            .where(
-                                table.c.state == LifecycleCommandState.SUCCEEDED.value,
-                                table.c.acked_at.is_(None),
-                                table.c.available_at <= sa.func.clock_timestamp(),
-                                sa.or_(
-                                    table.c.completion_claim_until.is_(None),
-                                    table.c.completion_claim_until <= sa.func.clock_timestamp(),
-                                ),
-                            )
-                            .order_by(
-                                table.c.available_at,
-                                table.c.completed_at,
-                                table.c.operation_id,
-                            )
-                            .limit(limit)
-                            .with_for_update(skip_locked=True)
-                        )
+                        table.c.state == LifecycleCommandState.SUCCEEDED.value,
+                        table.c.acked_at.is_(None),
+                        table.c.available_at <= sa.func.clock_timestamp(),
+                        sa.or_(
+                            table.c.completion_claim_until.is_(None),
+                            table.c.completion_claim_until <= sa.func.clock_timestamp(),
+                        ),
                     )
-                    .values(
-                        completion_claim_token=token,
-                        completion_claim_until=_db_now_plus(LIFECYCLE_COMPLETION_LEASE_SECONDS),
-                        updated_at=sa.func.clock_timestamp(),
+                    .order_by(
+                        table.c.available_at, table.c.completed_at, table.c.operation_id
                     )
-                    .returning(table)
+                    .limit(limit)
+                    .with_for_update(skip_locked=True)
                 )
                 .mappings()
                 .all()
             )
-        rows = sorted(
-            rows,
-            key=lambda row: (row["available_at"], row["completed_at"], row["operation_id"]),
-        )
-        completions = tuple(_completion_from_row(row) for row in rows)
-        encoded_size = len(
-            json.dumps(
-                {"completions": [_completion_body(c) for c in completions]},
-                separators=(",", ":"),
-                sort_keys=True,
-            ).encode()
-        )
-        if encoded_size > LIFECYCLE_MAX_CLAIM_BYTES:
-            raise RuntimeError("claimed lifecycle completions exceed transport bound")
-        return completions
+            if not rows:
+                return ()
+            events = schema.run_events
+            # Delivery leases/retry times govern the event lane, not this snapshot.
+            # Read both slots without claiming them: an older claimed predecessor
+            # must not hide the terminal successor or prevent future coalescing.
+            # If ACK already deleted the fact, the API already has it; never rebuild it.
+            states = dict(conn.execute(
+                sa.select(events.c.run_id, events.c.payload)
+                .where(
+                    events.c.run_id.in_([row["run_id"] for row in rows]),
+                    events.c.event_kind == "RUN_STATE",
+                    events.c.payload["status"].astext.in_([
+                        ChapterStatus.COMPLETED.value, ChapterStatus.ABANDONED.value,
+                    ]),
+                )
+                .distinct(events.c.run_id)
+                .order_by(events.c.run_id, events.c.state_version.desc())
+            ).all())
+            completions = []
+            encoded_size = len(b'{"completions":[]}')
+            for row in rows:
+                completion = _completion_from_row(
+                    dict(row, completion_claim_token=token),
+                    run_state=states.get(row["run_id"]),
+                )
+                size = len(_canonical_json(_completion_body(completion)))
+                next_size = encoded_size + size + bool(completions)
+                if next_size > LIFECYCLE_MAX_CLAIM_BYTES:
+                    if not completions:
+                        raise RuntimeError("claimed lifecycle completions exceed transport bound")
+                    break
+                encoded_size = next_size
+                completions.append(completion)
+            # Only claim the bounded prefix we can actually return, in this same
+            # transaction. Overflow remains due and exceptions leave no lease behind.
+            conn.execute(
+                sa.update(table)
+                .where(table.c.operation_id.in_([c.operation_id for c in completions]))
+                .values(
+                    completion_claim_token=token,
+                    completion_claim_until=_db_now_plus(LIFECYCLE_COMPLETION_LEASE_SECONDS),
+                    updated_at=sa.func.clock_timestamp(),
+                )
+            )
+            return tuple(completions)
 
     def release_completions(
         self, releases: list[LifecycleAck] | tuple[LifecycleAck, ...]
@@ -938,7 +957,9 @@ def _canonical_json(payload: Mapping[str, Any]) -> bytes:
     ).encode("utf-8")
 
 
-def _completion_from_row(row: Mapping[str, Any]) -> LifecycleCompletion:
+def _completion_from_row(
+    row: Mapping[str, Any], *, run_state: Mapping[str, Any] | None = None
+) -> LifecycleCompletion:
     result = row["result_payload"]
     if not isinstance(result, Mapping):
         raise RuntimeError(f"lifecycle completion has no result payload: {row['operation_id']}")
@@ -954,6 +975,7 @@ def _completion_from_row(row: Mapping[str, Any]) -> LifecycleCompletion:
         chapter_uid=row["chapter_uid"],
         command_kind=LifecycleCommandKind(row["command_kind"]),
         result=result,
+        run_state=run_state,
     )
 
 
@@ -969,6 +991,7 @@ def _completion_body(completion: LifecycleCompletion) -> dict[str, Any]:
         "chapterUid": str(completion.chapter_uid),
         "commandKind": completion.command_kind.value,
         "result": completion.result,
+        **({"runState": completion.run_state} if completion.run_state is not None else {}),
     }
 
 
