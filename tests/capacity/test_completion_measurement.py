@@ -1,10 +1,12 @@
 """Offline correctness tests only: no listeners, Docker, database, or load."""
 
+import hashlib
 import importlib.util
 import json
 import shutil
 import subprocess
 import sys
+import threading
 from types import SimpleNamespace
 
 import pytest
@@ -342,3 +344,204 @@ def test_child_bootstrap_pins_worktree_over_api_scripts_and_editable_install(tmp
     assert failed.returncode == 78
     assert "migration-helper" not in failed.stdout
     assert "never-expose-this" not in failed.stdout + failed.stderr
+
+
+def running_proof_fixture(tmp_path):
+    chat, api = tmp_path / "chat", tmp_path / "api"
+    profile = {"workers": 1}
+    config = {"SOURCE_CHAT": str(chat), "SOURCE_API": str(api), "PROFILE": profile}
+    (tmp_path / "source-identities").mkdir()
+    inventory = {
+        role: {"pid": pid} for pid, role in enumerate(("fake", "chat", "api", "worker0"), 1)
+    }
+    proofs = {}
+    for role, entry in inventory.items():
+        runtime = tmp_path / ("worker0-runtime.json" if role == "worker0" else "runtime.json")
+        runtime.write_text(json.dumps(config))
+        proof = {
+            "pid": entry["pid"],
+            "role": role,
+            "profile": profile,
+            "origins": {
+                "relationship_quest_chat": str(chat / "src/relationship_quest_chat/__init__.py"),
+                "app": str(api / "app/__init__.py"),
+                "scripts.capacity": str(chat / "scripts/capacity/__init__.py"),
+            },
+            "runtime_path": str(runtime),
+            "runtime_sha256": hashlib.sha256(runtime.read_bytes()).hexdigest(),
+        }
+        path = tmp_path / "source-identities" / f"{entry['pid']}.json"
+        if role != "worker0":
+            path.write_text(json.dumps(proof))
+        proofs[role] = (path, proof)
+    processes = {}
+    for role, entry in inventory.items():
+        process = SimpleNamespace(pid=entry["pid"], returncode=None)
+        process.poll = lambda process=process: process.returncode
+        processes[role] = process
+    return dict(
+        output=tmp_path,
+        config=config,
+        inventory=inventory,
+        chat=chat,
+        api=api,
+        profile=profile,
+        processes=processes,
+    ), proofs
+
+
+@pytest.mark.parametrize("initial_partial", [False, True])
+def test_live_worker_proof_can_arrive_after_verification_starts(
+    tmp_path,
+    monkeypatch,
+    initial_partial,
+):
+    from scripts.capacity.completion_measurement_identity import (
+        publish_identity,
+        verify_running_sources,
+    )
+
+    kwargs, proofs = running_proof_fixture(tmp_path)
+    path, proof = proofs["worker0"]
+    # A completed --check process has a different PID and cannot prove the live worker.
+    (path.parent / "999.json").write_text(json.dumps({**proof, "pid": 999}))
+    if initial_partial:
+        path.write_text('{"pid":')
+    attempted = threading.Event()
+    original_read = type(path).read_text
+
+    def observed_read(current, *args, **kwargs):
+        try:
+            return original_read(current, *args, **kwargs)
+        finally:
+            if current == path:
+                attempted.set()
+
+    monkeypatch.setattr(type(path), "read_text", observed_read)
+    errors = []
+
+    def publish_later():
+        try:
+            assert attempted.wait(1)
+            if initial_partial:
+                path.write_text(json.dumps(proof))  # Simulate an older publisher finishing.
+            else:
+                publish_identity(path, proof)
+        except Exception as exc:
+            errors.append(exc)
+
+    publisher = threading.Thread(target=publish_later)
+    publisher.start()
+    try:
+        result = verify_running_sources(**kwargs)
+        assert result["worker0"]["pid"] == 4
+        assert set(result) == {"fake", "chat", "api", "worker0"}
+    finally:
+        publisher.join(timeout=1)
+    assert not errors
+
+
+def test_source_wait_has_one_bounded_deadline(tmp_path, monkeypatch):
+    from scripts.capacity import completion_measurement_identity as guard
+
+    kwargs, proofs = running_proof_fixture(tmp_path)
+    proofs["chat"][0].unlink()  # Multiple missing PIDs share the same overall deadline.
+    clock = [0.0]
+    monkeypatch.setattr(
+        guard,
+        "time",
+        SimpleNamespace(
+            monotonic=lambda: clock[0],
+            sleep=lambda seconds: clock.__setitem__(0, clock[0] + seconds),
+        ),
+        raising=False,
+    )
+    with pytest.raises(TimeoutError, match="worker0"):
+        guard.verify_running_sources(**kwargs, timeout_seconds=0.2)
+    assert clock[0] == pytest.approx(0.2)
+
+
+@pytest.mark.parametrize("exiting_role", ["worker0", "api"])
+def test_source_wait_detects_child_exit_while_worker_proof_is_missing(
+    tmp_path,
+    monkeypatch,
+    exiting_role,
+):
+    from scripts.capacity import completion_measurement_identity as guard
+
+    kwargs, _ = running_proof_fixture(tmp_path)
+    clock = [0.0]
+
+    def sleep(seconds):
+        clock[0] += seconds
+        kwargs["processes"][exiting_role].returncode = 78
+
+    monkeypatch.setattr(
+        guard, "time", SimpleNamespace(monotonic=lambda: clock[0], sleep=sleep), raising=False
+    )
+    with pytest.raises(RuntimeError, match=f"{exiting_role}.*exited"):
+        guard.verify_running_sources(**kwargs, timeout_seconds=30)
+    assert clock[0] == pytest.approx(0.05)
+
+
+def test_complete_but_wrong_proof_fails_without_waiting(tmp_path):
+    from scripts.capacity.completion_measurement_identity import verify_running_sources
+
+    kwargs, proofs = running_proof_fixture(tmp_path)
+    path, proof = proofs["worker0"]
+    path.write_text(json.dumps({**proof, "pid": 999}))
+    with pytest.raises(ValueError, match="different process"):
+        verify_running_sources(**kwargs)
+
+
+def test_identity_publication_leaves_no_partial_final_file_on_serialization_error(tmp_path):
+    from scripts.capacity import completion_measurement_identity as guard
+
+    assert hasattr(guard, "publish_identity"), "identity publication must be atomic"
+    path = tmp_path / "123.json"
+    with pytest.raises(TypeError):
+        guard.publish_identity(path, {"pid": 123, "unserializable": object()})
+    assert not path.exists()
+    assert not list(tmp_path.iterdir())
+
+
+def test_identity_publication_is_atomic_and_does_not_overwrite(tmp_path, monkeypatch):
+    from scripts.capacity import completion_measurement_identity as guard
+
+    assert hasattr(guard, "publish_identity"), "identity publication must be atomic"
+    path = tmp_path / "123.json"
+    evidence = {"pid": 123, "role": "worker0"}
+    writing, finish = threading.Event(), threading.Event()
+
+    def paused_dump(value, handle, **kwargs):
+        payload = json.dumps(value)
+        handle.write(payload[:5])
+        handle.flush()
+        writing.set()
+        assert finish.wait(1)
+        handle.write(payload[5:])
+
+    monkeypatch.setattr(guard.json, "dump", paused_dump)
+    errors = []
+
+    def publish():
+        try:
+            guard.publish_identity(path, evidence)
+        except Exception as exc:
+            errors.append(exc)
+
+    publisher = threading.Thread(target=publish)
+    publisher.start()
+    try:
+        assert writing.wait(1)
+        assert not path.exists()
+    finally:
+        finish.set()
+        publisher.join(timeout=1)
+    assert not errors
+    assert json.loads(path.read_text()) == evidence
+    assert path.stat().st_mode & 0o777 == 0o600
+    with pytest.raises(FileExistsError):
+        guard.publish_identity(path, {"pid": 999})
+    assert json.loads(path.read_text()) == evidence
+    assert list(tmp_path.iterdir()) == [path]

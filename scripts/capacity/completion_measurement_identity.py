@@ -6,8 +6,11 @@ import hashlib
 import importlib
 import importlib.machinery
 import json
+import math
 import os
 import sys
+import tempfile
+import time
 import types
 from pathlib import Path
 
@@ -83,34 +86,93 @@ def install():
     }
     output = Path(os.environ["CAPACITY_RUN_DIR"]) / "source-identities"
     output.mkdir(mode=0o700, exist_ok=True)
-    fd = os.open(output / f"{os.getpid()}.json", os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-    with os.fdopen(fd, "w") as handle:
-        json.dump(evidence, handle, indent=2)
+    publish_identity(output / f"{os.getpid()}.json", evidence)
 
 
-def verify_running_sources(*, output, config, inventory, chat, api, profile):
-    """Gate the first workload request on source proof for every owned live PID."""
+def publish_identity(path, evidence):
+    """Publish complete private JSON atomically, without replacing existing proof."""
+    fd, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w") as handle:
+            json.dump(evidence, handle, indent=2)
+        # Same-directory hard link atomically makes the closed file visible and
+        # retains the old O_EXCL behavior if a proof for this PID already exists.
+        os.link(temporary, path)
+    finally:
+        os.unlink(temporary)
+
+
+def verify_running_sources(
+    *,
+    output,
+    config,
+    inventory,
+    processes,
+    chat,
+    api,
+    profile,
+    timeout_seconds=30,
+):
+    """Wait at most one startup deadline for proofs from the owned live PIDs.
+
+    Workers have no HTTP readiness endpoint and launch asynchronously. Their
+    preflight PIDs are different, so only the live child proof can open this gate.
+    """
+    if (
+        type(timeout_seconds) not in (int, float)
+        or not math.isfinite(timeout_seconds)
+        or not 0 < timeout_seconds <= 60
+    ):
+        raise ValueError("source proof startup timeout must be finite and within 0..60 seconds")
     validate_runtime(config, chat=chat, api=api, profile=profile)
     expected_roles = {"fake", "chat", "api"} | {f"worker{i}" for i in range(profile["workers"])}
-    if set(inventory) != expected_roles:
+    if set(inventory) != expected_roles or set(processes) != expected_roles:
         raise ValueError("running process topology differs from the saved profile")
+
+    def check_children():
+        for role, child in processes.items():
+            if child.pid != inventory[role]["pid"]:
+                raise ValueError("owned process PID differs from source proof inventory")
+            if child.poll() is not None:
+                raise RuntimeError(f"owned {role} exited while awaiting source proof")
+
+    deadline = time.monotonic() + timeout_seconds
     proofs = {}
-    for role, entry in inventory.items():
-        proof = json.loads((output / "source-identities" / f"{entry['pid']}.json").read_text())
-        if proof["pid"] != entry["pid"] or proof["role"] != role:
-            raise ValueError("source proof belongs to a different process")
-        validate_origins(proof["origins"], chat=chat, api=api)
-        runtime_path = output / (
-            f"{role}-runtime.json" if role.startswith("worker") else "runtime.json"
-        )
-        if (
-            Path(proof["runtime_path"]).resolve() != runtime_path.resolve()
-            or proof["runtime_sha256"] != hashlib.sha256(runtime_path.read_bytes()).hexdigest()
-            or proof["profile"] != profile
-        ):
-            raise ValueError("live process runtime differs from recorded runtime")
-        proofs[role] = proof
-    return proofs
+    pending = set(inventory)
+    while pending:
+        check_children()  # Include already verified children while waiting for others.
+        for role in tuple(pending):
+            entry = inventory[role]
+            try:
+                proof = json.loads(
+                    (output / "source-identities" / f"{entry['pid']}.json").read_text()
+                )
+            except (FileNotFoundError, json.JSONDecodeError, UnicodeDecodeError):
+                # Also tolerate in-progress files from an older non-atomic publisher.
+                continue
+            if proof["pid"] != entry["pid"] or proof["role"] != role:
+                raise ValueError("source proof belongs to a different process")
+            validate_origins(proof["origins"], chat=chat, api=api)
+            runtime_path = output / (
+                f"{role}-runtime.json" if role.startswith("worker") else "runtime.json"
+            )
+            if (
+                Path(proof["runtime_path"]).resolve() != runtime_path.resolve()
+                or proof["runtime_sha256"] != hashlib.sha256(runtime_path.read_bytes()).hexdigest()
+                or proof["profile"] != profile
+            ):
+                raise ValueError("live process runtime differs from recorded runtime")
+            proofs[role] = proof
+            pending.remove(role)
+        if not pending:
+            check_children()
+            return proofs
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError(
+                f"source proof startup deadline exceeded: {', '.join(sorted(pending))}"
+            )
+        time.sleep(min(0.05, remaining))
 
 
 def guarded_environment(original, *, api, profile):

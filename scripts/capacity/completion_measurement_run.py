@@ -242,6 +242,7 @@ def run_case(scenario, **kwargs):
         output=output,
         config=kwargs["config"],
         inventory=kwargs["inventory"],
+        processes=kwargs["processes"],
         chat=CHAT,
         api=Path(kwargs["config"]["SOURCE_API"]),
         profile=profile,
