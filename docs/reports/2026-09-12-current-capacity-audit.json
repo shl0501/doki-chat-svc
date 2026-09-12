@@ -1,0 +1,290 @@
+{
+  "scope": "Read-only audit of current local implementation and retained synthetic normal1000 evidence; no new workload or production deployment inspected.",
+  "cpu_scope": "macOS ps rss=,%cpu= samples; CPU is a decaying average over up to one minute, not instantaneous CPU or whole-host utilization. PostgreSQL Docker VM CPU excluded.",
+  "db_scope": "pg_stat_activity counts grouped by state and wait_event_type, no SQL/PID/lock object retained. Samples filtered by initialization_seconds <= elapsed < initialization_seconds+300; sequential resource collection causes phase-boundary approximation.",
+  "recorded_time_scope": "created_at differences use PostgreSQL transaction timestamps, not observed statement or commit latencies.",
+  "cases": {
+    "before": {
+      "local_raw_directory": "/private/tmp/rqc-normal1000-probe-20260912x2",
+      "resource_samples_in_workload": 59,
+      "sampled_resources": {
+        "chat_cpu_percent": {
+          "count": 59,
+          "mean": 54.864,
+          "p50": 52.6,
+          "p95": 95.8,
+          "p99": 101.2,
+          "max": 101.2
+        },
+        "chat_db_lock_waiting": {
+          "count": 59,
+          "mean": 0.576,
+          "p50": 0,
+          "p95": 3,
+          "p99": 4,
+          "max": 4
+        },
+        "chat_db_active": {
+          "count": 59,
+          "mean": 0.932,
+          "p50": 1,
+          "p95": 3,
+          "p99": 6,
+          "max": 6
+        },
+        "chat_db_idle_in_transaction": {
+          "count": 59,
+          "mean": 1.966,
+          "p50": 2,
+          "p95": 5,
+          "p99": 8,
+          "max": 8
+        },
+        "api_cpu_percent": {
+          "count": 59,
+          "mean": 78.536,
+          "p50": 79.8,
+          "p95": 95.4,
+          "p99": 97.2,
+          "max": 97.2
+        },
+        "api_db_lock_waiting": {
+          "count": 59,
+          "mean": 0.068,
+          "p50": 0,
+          "p95": 1,
+          "p99": 1,
+          "max": 1
+        },
+        "api_db_active": {
+          "count": 59,
+          "mean": 1.068,
+          "p50": 1,
+          "p95": 4,
+          "p99": 7,
+          "max": 7
+        },
+        "api_db_idle_in_transaction": {
+          "count": 59,
+          "mean": 5.339,
+          "p50": 5,
+          "p95": 14,
+          "p99": 15,
+          "max": 15
+        },
+        "sampled_python_cpu_percent_sum": {
+          "count": 59,
+          "mean": 171.569,
+          "p50": 167.8,
+          "p95": 235.9,
+          "p99": 237.8,
+          "max": 237.8
+        }
+      },
+      "matched_request_phases_ms": {
+        "ingress_to_provider_start_ms": {
+          "count": 3937,
+          "mean": 213.9,
+          "p50": 210.57,
+          "p95": 417.337,
+          "p99": 560.08,
+          "max": 712.977
+        },
+        "provider_end_to_response_end_ms": {
+          "count": 3937,
+          "mean": 141.462,
+          "p50": 140.133,
+          "p95": 249.609,
+          "p99": 308.152,
+          "max": 398.74
+        },
+        "provider_ms": {
+          "count": 3937,
+          "mean": 508.059,
+          "p50": 507.0,
+          "p95": 514.0,
+          "p99": 524.0,
+          "max": 580.0
+        }
+      },
+      "missing_matches": 0,
+      "api_turn_to_chat_job_recorded_ms": {
+        "count": 3937,
+        "mean": 119.793,
+        "p50": 111.358,
+        "p95": 250.744,
+        "p99": 333.205,
+        "max": 855.85
+      },
+      "model_excluded_server_time_ms": {
+        "count": 3937,
+        "p50_ms": 334.635,
+        "p95_ms": 642.122,
+        "p99_ms": 787.259,
+        "max_ms": 952.809
+      },
+      "assessment_queue_ms": {
+        "count": 3937,
+        "p50_ms": 68.0,
+        "p95_ms": 155.0,
+        "p99_ms": 195.0,
+        "max_ms": 815.0
+      },
+      "client_http_context_peak": 20,
+      "configured_users": 1000,
+      "active_actors": 300,
+      "action_rate": 15.0,
+      "message_requests": 3937,
+      "message_success": 3937,
+      "message_failures": 0,
+      "source_sha256": {
+        "results/normal-1000-probe/resources.jsonl": "537e6803c1ec72fe08276f9eb6bc650f3719e5d7e73dcb4b5a5e7b863335a2e4",
+        "results/normal-1000-probe/requests.jsonl": "a25f4a4b5305a70ce1dae062a4a25da4d43cb2c231255c6cd25b4bf9c18e1c42",
+        "results/normal-1000-probe/expected.json": "7737180d417c473e705bcb0aa99617b29e1235c5418da8efd01c53626a92f85f",
+        "api.telemetry.jsonl": "9a7c707f8e9e4294cf37165aedf4b01d7136031bc61a1975ff9a04d6618b5345",
+        "chat.telemetry.jsonl": "1662e13ed6090492e80e3e1e772efdccfa9f1b8f86edbda8b4b71c41da787a81"
+      }
+    },
+    "after": {
+      "local_raw_directory": "/private/tmp/rqc-completion-progress-normal1000-final-20260912",
+      "resource_samples_in_workload": 58,
+      "sampled_resources": {
+        "chat_cpu_percent": {
+          "count": 58,
+          "mean": 86.343,
+          "p50": 87.1,
+          "p95": 112.1,
+          "p99": 114.1,
+          "max": 114.1
+        },
+        "chat_db_lock_waiting": {
+          "count": 58,
+          "mean": 5.138,
+          "p50": 6,
+          "p95": 9,
+          "p99": 10,
+          "max": 10
+        },
+        "chat_db_active": {
+          "count": 58,
+          "mean": 5.741,
+          "p50": 6,
+          "p95": 10,
+          "p99": 11,
+          "max": 11
+        },
+        "chat_db_idle_in_transaction": {
+          "count": 58,
+          "mean": 3.052,
+          "p50": 3,
+          "p95": 6,
+          "p99": 7,
+          "max": 7
+        },
+        "api_cpu_percent": {
+          "count": 58,
+          "mean": 94.631,
+          "p50": 94.8,
+          "p95": 95.4,
+          "p99": 96.0,
+          "max": 96.0
+        },
+        "api_db_lock_waiting": {
+          "count": 58,
+          "mean": 0.103,
+          "p50": 0,
+          "p95": 1,
+          "p99": 2,
+          "max": 2
+        },
+        "api_db_active": {
+          "count": 58,
+          "mean": 1.0,
+          "p50": 1,
+          "p95": 3,
+          "p99": 3,
+          "max": 3
+        },
+        "api_db_idle_in_transaction": {
+          "count": 58,
+          "mean": 11.034,
+          "p50": 12,
+          "p95": 14,
+          "p99": 15,
+          "max": 15
+        },
+        "sampled_python_cpu_percent_sum": {
+          "count": 58,
+          "mean": 242.428,
+          "p50": 242.9,
+          "p95": 263.4,
+          "p99": 265.4,
+          "max": 265.4
+        }
+      },
+      "matched_request_phases_ms": {
+        "ingress_to_provider_start_ms": {
+          "count": 3956,
+          "mean": 5429.113,
+          "p50": 5716.03,
+          "p95": 7229.872,
+          "p99": 7968.901,
+          "max": 8560.592
+        },
+        "provider_end_to_response_end_ms": {
+          "count": 3956,
+          "mean": 493.662,
+          "p50": 485.317,
+          "p95": 717.91,
+          "p99": 819.046,
+          "max": 1068.645
+        },
+        "provider_ms": {
+          "count": 3956,
+          "mean": 519.069,
+          "p50": 516.0,
+          "p95": 537.0,
+          "p99": 575.0,
+          "max": 631.0
+        }
+      },
+      "missing_matches": 0,
+      "api_turn_to_chat_job_recorded_ms": {
+        "count": 3956,
+        "mean": 5005.79,
+        "p50": 5353.567,
+        "p95": 6772.739,
+        "p99": 7458.58,
+        "max": 8075.609
+      },
+      "model_excluded_server_time_ms": {
+        "count": 3956,
+        "p50_ms": 6155.999,
+        "p95_ms": 7786.372,
+        "p99_ms": 8541.294,
+        "max_ms": 9258.785
+      },
+      "assessment_queue_ms": {
+        "count": 3956,
+        "p50_ms": 216.0,
+        "p95_ms": 338.0,
+        "p99_ms": 389.0,
+        "max_ms": 538.0
+      },
+      "client_http_context_peak": 21,
+      "configured_users": 1000,
+      "active_actors": 300,
+      "action_rate": 15.0,
+      "message_requests": 4295,
+      "message_success": 3956,
+      "message_failures": 339,
+      "source_sha256": {
+        "results/normal-1000-probe/resources.jsonl": "01580a26483e69f495b285ec4f21af836c036327efdc9f4f71e926556f39f802",
+        "results/normal-1000-probe/requests.jsonl": "45d204387b8fe9170f6fa512644ea2f5f1918e2f764d05b69574db5e3763bb30",
+        "results/normal-1000-probe/expected.json": "3dca16098337cead768fdd0e854235b17e0b1ee6618d42460d0c4260c265b55e",
+        "api.telemetry.jsonl": "49f910df20f2b01419cccc9c1915b68b6df7092bcbfd5b13362c43fa1daf87f8",
+        "chat.telemetry.jsonl": "bb0f277a0e4e7d16a0cb28332c93413791c9dae71131053134c795bc34bacc4e"
+      }
+    }
+  }
+}
