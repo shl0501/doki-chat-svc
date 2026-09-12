@@ -59,6 +59,12 @@ Files: `app/services/character/chat_svc_lifecycle.py`, `app/models/chatting/chat
 
 ## Task 5: Final measurement
 
-- [ ] After Tasks 1–4 are complete, run 100-end probe and normal-1000 workload using the existing documented profile and worker counts.
-- [ ] Validate request counts, errors, actual topology and time units against raw records; extract completion→state→settlement phase timing from database evidence.
-- [ ] Write comparison against preserved 2026-09-12 measurements, including caveats on baseline revisions and environment. Report failures honestly and link plan/results.
+- [x] After Tasks 1–4 are complete, run 100-end probe and normal-1000 workload using the existing documented profile and worker counts.
+- [x] Validate request counts, errors, actual topology and time units against raw records; extract completion→state→settlement phase timing from database evidence.
+- [x] Write comparison against preserved 2026-09-12 measurements, including caveats on baseline revisions and environment. Report failures honestly and link plan/results.
+
+## Execution outcome
+
+Implementation and requested measurement are complete. Performance verdict is **FAIL**: end100 p95 improved from 11.577s to 7.306s but missed 3s; normal1000 successful-message p95 increased from 1.230s to 8.319s and 339/4295 message requests failed. Final data/history audits and pending-work drain passed. No unproven post-measurement behavior changes were added.
+
+Detailed results and measurement limits: [report](/Users/johnhuh619/.codex/worktrees/160d/relationship-quest-chat/docs/reports/2026-09-12-completion-progress-results.md), [sanitized aggregates](/Users/johnhuh619/.codex/worktrees/160d/relationship-quest-chat/docs/reports/2026-09-12-completion-progress-results.json). Measured revisions were Chat cddfe56e and API 3e6249a; only documentation was added afterward. Keep the two local branches for review; deployment and integration were not requested.

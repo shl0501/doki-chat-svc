@@ -1,0 +1,1460 @@
+{
+  "schema_version": 1,
+  "created_at": "2026-09-12T12:42:40.856248+00:00",
+  "units": "milliseconds unless explicitly named seconds",
+  "percentiles": "nearest rank: sorted[ceil(n*p)-1]; raw elapsed seconds multiplied by 1000",
+  "verdict": "FAIL: end100 p95 over 3 seconds and normal1000 request failures/message latency deterioration",
+  "cases": {
+    "end100_before": {
+      "local_raw_directory": "/private/tmp/rqc-end-probe-20260912123534",
+      "raw_requests_sha256": "9670845dbf21bd2f64be9f089b65841cfa27b76c40dbf968c57eeb305f43e6dc",
+      "source_commits": {
+        "chat": "d217ea0296a0f27910ddae764a0d5703ea9646bb",
+        "api": "d7dc32f1aee12c1233a283c82c02c02269215315"
+      },
+      "profile": {
+        "name": "lifecycle-end-probe",
+        "expected_overload": false,
+        "worker_slots": 4,
+        "worker_poll_seconds": 0.25,
+        "dialogue_seconds": 0.5,
+        "assessment_seconds": 1.0,
+        "clip_seconds": 0.1,
+        "target_utilization": 0.7,
+        "global_limit": 200,
+        "member_limit": 10,
+        "worker_pool": 6,
+        "worker_overflow": 0,
+        "chat_pool": 6,
+        "chat_overflow": 2,
+        "api_pool": 5,
+        "api_overflow": 10,
+        "db_connection_budget": 80,
+        "admin_connection_reserve": 8,
+        "process_rss_mib": 512,
+        "fleet_rss_mib": 4096,
+        "api_provider_slots": 4,
+        "api_finalization_slots": 4,
+        "api_finalization_http_slots": 4,
+        "turns_per_call": 8,
+        "opening_source": "pinned",
+        "lifecycle_overhead_seconds": 180,
+        "synthetic_provider_concurrency": 32,
+        "synthetic_provider_rpm": 100000,
+        "synthetic_provider_tpm": 100000000,
+        "chat_provider_rpm": 10000,
+        "chat_provider_tpm": 10000000,
+        "worker_provider_rpm": 10000,
+        "worker_provider_tpm": 10000000,
+        "api_provider_rpm": 10000,
+        "api_provider_tpm": 10000000,
+        "planned_generation_reserved_tokens": null,
+        "users": 100,
+        "active_users": 100,
+        "rate": 1.5,
+        "duration": 40.0,
+        "workers": 1,
+        "generation_slots": 8,
+        "workload": "end_throughput",
+        "execution_state": true,
+        "process_owned_generation": true,
+        "run_events": true,
+        "session_heads": true,
+        "bound_run_admission": true,
+        "event_driven_recovery": true
+      },
+      "end_requests": {
+        "requests": 100,
+        "success": 100,
+        "failures": 0,
+        "error_rate_percent": 0.0,
+        "latency": {
+          "count": 100,
+          "p50_ms": 7256.949,
+          "p95_ms": 11576.605,
+          "p99_ms": 11713.012,
+          "max_ms": 11737.177
+        },
+        "successful_latency": {
+          "count": 100,
+          "p50_ms": 7256.949,
+          "p95_ms": 11576.605,
+          "p99_ms": 11713.012,
+          "max_ms": 11737.177
+        },
+        "errors": {}
+      },
+      "gates": {
+        "end_p95_under_three_seconds": false,
+        "end_503_is_zero": true,
+        "observer_capacity_full_is_zero": true,
+        "capacity_queue_full_is_zero": true,
+        "capacity_wait_expired_is_zero": true,
+        "rest_lane_rejections_are_zero": true,
+        "chat_admission_rejections_are_zero": true,
+        "every_request_ended": true
+      },
+      "initialization_seconds": null
+    },
+    "end100_after": {
+      "local_raw_directory": "/private/tmp/rqc-completion-progress-end100-final-20260912",
+      "raw_requests_sha256": "c8031fbf41fd86ef8df140cd47395fa3aa936a2dec95307b27191d9f3eb3deb2",
+      "source_commits": {
+        "chat": "cddfe56e3a50914dc5dec4ae605c8cad8e0ee8a0",
+        "api": "3e6249a8d5f0ea157c5d205037d2cc0fc4b3c984"
+      },
+      "profile": {
+        "name": "lifecycle-end-probe",
+        "expected_overload": false,
+        "worker_slots": 4,
+        "worker_poll_seconds": 0.25,
+        "dialogue_seconds": 0.5,
+        "assessment_seconds": 1.0,
+        "clip_seconds": 0.1,
+        "target_utilization": 0.7,
+        "global_limit": 200,
+        "member_limit": 10,
+        "worker_pool": 6,
+        "worker_overflow": 0,
+        "chat_pool": 6,
+        "chat_overflow": 2,
+        "api_pool": 5,
+        "api_overflow": 10,
+        "db_connection_budget": 80,
+        "admin_connection_reserve": 8,
+        "process_rss_mib": 512,
+        "fleet_rss_mib": 4096,
+        "api_provider_slots": 4,
+        "api_finalization_slots": 4,
+        "api_finalization_http_slots": 4,
+        "turns_per_call": 8,
+        "opening_source": "pinned",
+        "lifecycle_overhead_seconds": 180,
+        "synthetic_provider_concurrency": 32,
+        "synthetic_provider_rpm": 100000,
+        "synthetic_provider_tpm": 100000000,
+        "chat_provider_rpm": 10000,
+        "chat_provider_tpm": 10000000,
+        "worker_provider_rpm": 10000,
+        "worker_provider_tpm": 10000000,
+        "api_provider_rpm": 10000,
+        "api_provider_tpm": 10000000,
+        "planned_generation_reserved_tokens": null,
+        "users": 100,
+        "active_users": 100,
+        "rate": 1.5,
+        "duration": 40.0,
+        "workers": 1,
+        "generation_slots": 8,
+        "workload": "end_throughput",
+        "execution_state": true,
+        "process_owned_generation": true,
+        "run_events": true,
+        "session_heads": true,
+        "bound_run_admission": true,
+        "event_driven_recovery": true
+      },
+      "end_requests": {
+        "requests": 100,
+        "success": 100,
+        "failures": 0,
+        "error_rate_percent": 0.0,
+        "latency": {
+          "count": 100,
+          "p50_ms": 4767.408,
+          "p95_ms": 7306.16,
+          "p99_ms": 7409.917,
+          "max_ms": 7461.519
+        },
+        "successful_latency": {
+          "count": 100,
+          "p50_ms": 4767.408,
+          "p95_ms": 7306.16,
+          "p99_ms": 7409.917,
+          "max_ms": 7461.519
+        },
+        "errors": {}
+      },
+      "gates": {
+        "end_p95_under_three_seconds": false,
+        "end_503_is_zero": true,
+        "end_failures_are_zero": true,
+        "observer_capacity_full_is_zero": true,
+        "capacity_queue_full_is_zero": true,
+        "capacity_wait_expired_is_zero": true,
+        "rest_lane_rejections_are_zero": true,
+        "chat_admission_rejections_are_zero": true,
+        "every_request_ended": true,
+        "telemetry_integrity": true
+      },
+      "initialization_seconds": 28.31517645798158,
+      "sources_unchanged_during_run": true,
+      "workload_exit_code": 1,
+      "cleanup": {
+        "owned_container_removed": true,
+        "archive_exit_code": 0,
+        "processes_exited": true,
+        "errors": []
+      },
+      "database_phase_offsets": {
+        "chat_complete_to_received": {
+          "latency_ms": {
+            "count": 100,
+            "p50_ms": 495.908,
+            "p95_ms": 1248.675,
+            "p99_ms": 1414.034,
+            "max_ms": 1448.178
+          },
+          "missing": 0,
+          "negative": 0
+        },
+        "chat_complete_to_state": {
+          "latency_ms": {
+            "count": 100,
+            "p50_ms": 1035.897,
+            "p95_ms": 1818.712,
+            "p99_ms": 1945.38,
+            "max_ms": 1947.1
+          },
+          "missing": 0,
+          "negative": 0
+        },
+        "received_to_state": {
+          "latency_ms": {
+            "count": 100,
+            "p50_ms": 413.748,
+            "p95_ms": 1035.733,
+            "p99_ms": 1162.529,
+            "max_ms": 1277.129
+          },
+          "missing": 0,
+          "negative": 0
+        },
+        "received_to_settlement": {
+          "latency_ms": {
+            "count": 100,
+            "p50_ms": 548.208,
+            "p95_ms": 1210.596,
+            "p99_ms": 1270.149,
+            "max_ms": 1404.67
+          },
+          "missing": 0,
+          "negative": 0
+        },
+        "ready_to_settlement": {
+          "latency_ms": {
+            "count": 100,
+            "p50_ms": 111.972,
+            "p95_ms": 303.969,
+            "p99_ms": 503.322,
+            "max_ms": 645.8
+          },
+          "missing": 0,
+          "negative": 0
+        },
+        "settlement_to_ack": {
+          "latency_ms": {
+            "count": 91,
+            "p50_ms": 441.661,
+            "p95_ms": 1169.549,
+            "p99_ms": 1260.477,
+            "max_ms": 1260.477
+          },
+          "missing": 9,
+          "negative": 0
+        }
+      },
+      "database_phase_scope": "Existing PostgreSQL-clock timestamps, read in separate read-only snapshots. API timestamps can precede locks/work/commit; these are signed recorded-stage offsets, not commit-visible phase latencies. State can precede inbox receipt. ready=max(received,state) omits any later turn/cursor prerequisite. No additional timing triggers or workload retries. Missing ACKs remain missing.",
+      "same_profile_as_saved_baseline": true
+    },
+    "normal1000_before": {
+      "local_raw_directory": "/private/tmp/rqc-normal1000-probe-20260912x2",
+      "raw_requests_sha256": "a25f4a4b5305a70ce1dae062a4a25da4d43cb2c231255c6cd25b4bf9c18e1c42",
+      "source_commits": {
+        "chat": "0a71d7abe9f7d51b99bcc24eefbdd20d0f5b2248",
+        "api": "d7dc32f1aee12c1233a283c82c02c02269215315"
+      },
+      "profile": {
+        "name": "normal-1000-probe",
+        "expected_overload": false,
+        "worker_slots": 4,
+        "worker_poll_seconds": 0.25,
+        "dialogue_seconds": 0.5,
+        "assessment_seconds": 1.0,
+        "clip_seconds": 0.1,
+        "target_utilization": 0.7,
+        "global_limit": 200,
+        "member_limit": 10,
+        "worker_pool": 6,
+        "worker_overflow": 0,
+        "chat_pool": 6,
+        "chat_overflow": 2,
+        "api_pool": 5,
+        "api_overflow": 10,
+        "db_connection_budget": 80,
+        "admin_connection_reserve": 8,
+        "process_rss_mib": 512,
+        "fleet_rss_mib": 4096,
+        "api_provider_slots": 4,
+        "api_finalization_slots": 4,
+        "api_finalization_http_slots": 4,
+        "turns_per_call": 8,
+        "opening_source": "pinned",
+        "lifecycle_overhead_seconds": 900,
+        "synthetic_provider_concurrency": 64,
+        "synthetic_provider_rpm": 100000,
+        "synthetic_provider_tpm": 160000000,
+        "chat_provider_rpm": 10000,
+        "chat_provider_tpm": 55000000,
+        "worker_provider_rpm": 10000,
+        "worker_provider_tpm": 10000000,
+        "api_provider_rpm": 10000,
+        "api_provider_tpm": 10000000,
+        "planned_generation_reserved_tokens": 39899,
+        "users": 1000,
+        "active_users": 300,
+        "rate": 15,
+        "duration": 300,
+        "workers": 7,
+        "generation_slots": 16,
+        "process_owned_generation": true,
+        "run_events": true,
+        "session_heads": true,
+        "execution_state": true,
+        "bound_run_admission": true,
+        "event_driven_recovery": true
+      },
+      "total_seconds": 969.4349820420612,
+      "initialization_seconds": 113.85980941704474,
+      "workload_and_inflight_drain_seconds": 301.02057512500323,
+      "actual_dispatch_window_seconds": 300.00037129200064,
+      "actual_message_posts_in_window": 3937,
+      "actual_message_post_tps": 13.12331709139114,
+      "started_turns": 3970,
+      "missed_busy_starts": 530,
+      "functional_passed": false,
+      "latency_passed": false,
+      "passed": false,
+      "all_requests": {
+        "requests": 13800,
+        "success": 13767,
+        "failures": 33,
+        "error_rate_percent": 0.23913,
+        "latency": {
+          "count": 13800,
+          "p50_ms": 167.733,
+          "p95_ms": 2397.557,
+          "p99_ms": 43322.969,
+          "max_ms": 51790.131
+        },
+        "successful_latency": {
+          "count": 13767,
+          "p50_ms": 166.683,
+          "p95_ms": 2391.461,
+          "p99_ms": 42524.342,
+          "max_ms": 51790.131
+        },
+        "errors": {
+          "CHAT_SETTLEMENT_UNAVAILABLE": 33
+        }
+      },
+      "operations": {
+        "call_start": {
+          "requests": 1300,
+          "success": 1300,
+          "failures": 0,
+          "error_rate_percent": 0.0,
+          "latency": {
+            "count": 1300,
+            "p50_ms": 27.631,
+            "p95_ms": 129.963,
+            "p99_ms": 359.473,
+            "max_ms": 431.154
+          },
+          "successful_latency": {
+            "count": 1300,
+            "p50_ms": 27.631,
+            "p95_ms": 129.963,
+            "p99_ms": 359.473,
+            "max_ms": 431.154
+          },
+          "errors": {}
+        },
+        "clip": {
+          "requests": 3937,
+          "success": 3937,
+          "failures": 0,
+          "error_rate_percent": 0.0,
+          "latency": {
+            "count": 3937,
+            "p50_ms": 111.279,
+            "p95_ms": 184.034,
+            "p99_ms": 1923.337,
+            "max_ms": 10136.776
+          },
+          "successful_latency": {
+            "count": 3937,
+            "p50_ms": 111.279,
+            "p95_ms": 184.034,
+            "p99_ms": 1923.337,
+            "max_ms": 10136.776
+          },
+          "errors": {}
+        },
+        "end": {
+          "requests": 1333,
+          "success": 1300,
+          "failures": 33,
+          "error_rate_percent": 2.47562,
+          "latency": {
+            "count": 1333,
+            "p50_ms": 2384.697,
+            "p95_ms": 45125.864,
+            "p99_ms": 48620.922,
+            "max_ms": 51790.131
+          },
+          "successful_latency": {
+            "count": 1300,
+            "p50_ms": 2381.617,
+            "p95_ms": 44514.9,
+            "p99_ms": 48387.387,
+            "max_ms": 51790.131
+          },
+          "errors": {
+            "CHAT_SETTLEMENT_UNAVAILABLE": 33
+          }
+        },
+        "final_history": {
+          "requests": 1000,
+          "success": 1000,
+          "failures": 0,
+          "error_rate_percent": 0.0,
+          "latency": {
+            "count": 1000,
+            "p50_ms": 20.095,
+            "p95_ms": 33.886,
+            "p99_ms": 58.649,
+            "max_ms": 89.934
+          },
+          "successful_latency": {
+            "count": 1000,
+            "p50_ms": 20.095,
+            "p95_ms": 33.886,
+            "p99_ms": 58.649,
+            "max_ms": 89.934
+          },
+          "errors": {}
+        },
+        "history": {
+          "requests": 993,
+          "success": 993,
+          "failures": 0,
+          "error_rate_percent": 0.0,
+          "latency": {
+            "count": 993,
+            "p50_ms": 43.353,
+            "p95_ms": 103.342,
+            "p99_ms": 139.62,
+            "max_ms": 168.648
+          },
+          "successful_latency": {
+            "count": 993,
+            "p50_ms": 43.353,
+            "p95_ms": 103.342,
+            "p99_ms": 139.62,
+            "max_ms": 168.648
+          },
+          "errors": {}
+        },
+        "message": {
+          "requests": 3937,
+          "success": 3937,
+          "failures": 0,
+          "error_rate_percent": 0.0,
+          "latency": {
+            "count": 3937,
+            "p50_ms": 850.366,
+            "p95_ms": 1229.51,
+            "p99_ms": 2519.447,
+            "max_ms": 11014.538
+          },
+          "successful_latency": {
+            "count": 3937,
+            "p50_ms": 850.366,
+            "p95_ms": 1229.51,
+            "p99_ms": 2519.447,
+            "max_ms": 11014.538
+          },
+          "errors": {}
+        },
+        "opening": {
+          "requests": 1300,
+          "success": 1300,
+          "failures": 0,
+          "error_rate_percent": 0.0,
+          "latency": {
+            "count": 1300,
+            "p50_ms": 459.202,
+            "p95_ms": 1634.02,
+            "p99_ms": 2333.775,
+            "max_ms": 2590.892
+          },
+          "successful_latency": {
+            "count": 1300,
+            "p50_ms": 459.202,
+            "p95_ms": 1634.02,
+            "p99_ms": 2333.775,
+            "max_ms": 2590.892
+          },
+          "errors": {}
+        }
+      },
+      "phases": {
+        "cleanup": {
+          "end": {
+            "requests": 1000,
+            "success": 1000,
+            "failures": 0,
+            "error_rate_percent": 0.0,
+            "latency": {
+              "count": 1000,
+              "p50_ms": 2363.352,
+              "p95_ms": 2515.423,
+              "p99_ms": 2663.1,
+              "max_ms": 23753.46
+            },
+            "successful_latency": {
+              "count": 1000,
+              "p50_ms": 2363.352,
+              "p95_ms": 2515.423,
+              "p99_ms": 2663.1,
+              "max_ms": 23753.46
+            },
+            "errors": {}
+          },
+          "final_history": {
+            "requests": 1000,
+            "success": 1000,
+            "failures": 0,
+            "error_rate_percent": 0.0,
+            "latency": {
+              "count": 1000,
+              "p50_ms": 20.095,
+              "p95_ms": 33.886,
+              "p99_ms": 58.649,
+              "max_ms": 89.934
+            },
+            "successful_latency": {
+              "count": 1000,
+              "p50_ms": 20.095,
+              "p95_ms": 33.886,
+              "p99_ms": 58.649,
+              "max_ms": 89.934
+            },
+            "errors": {}
+          }
+        },
+        "drain": {
+          "clip": {
+            "requests": 13,
+            "success": 13,
+            "failures": 0,
+            "error_rate_percent": 0.0,
+            "latency": {
+              "count": 13,
+              "p50_ms": 110.761,
+              "p95_ms": 166.836,
+              "p99_ms": 166.836,
+              "max_ms": 166.836
+            },
+            "successful_latency": {
+              "count": 13,
+              "p50_ms": 110.761,
+              "p95_ms": 166.836,
+              "p99_ms": 166.836,
+              "max_ms": 166.836
+            },
+            "errors": {}
+          },
+          "history": {
+            "requests": 4,
+            "success": 4,
+            "failures": 0,
+            "error_rate_percent": 0.0,
+            "latency": {
+              "count": 4,
+              "p50_ms": 20.177,
+              "p95_ms": 63.302,
+              "p99_ms": 63.302,
+              "max_ms": 63.302
+            },
+            "successful_latency": {
+              "count": 4,
+              "p50_ms": 20.177,
+              "p95_ms": 63.302,
+              "p99_ms": 63.302,
+              "max_ms": 63.302
+            },
+            "errors": {}
+          }
+        },
+        "initialization": {
+          "call_start": {
+            "requests": 1000,
+            "success": 1000,
+            "failures": 0,
+            "error_rate_percent": 0.0,
+            "latency": {
+              "count": 1000,
+              "p50_ms": 22.345,
+              "p95_ms": 67.635,
+              "p99_ms": 88.368,
+              "max_ms": 114.002
+            },
+            "successful_latency": {
+              "count": 1000,
+              "p50_ms": 22.345,
+              "p95_ms": 67.635,
+              "p99_ms": 88.368,
+              "max_ms": 114.002
+            },
+            "errors": {}
+          },
+          "opening": {
+            "requests": 1000,
+            "success": 1000,
+            "failures": 0,
+            "error_rate_percent": 0.0,
+            "latency": {
+              "count": 1000,
+              "p50_ms": 424.938,
+              "p95_ms": 555.008,
+              "p99_ms": 591.904,
+              "max_ms": 631.016
+            },
+            "successful_latency": {
+              "count": 1000,
+              "p50_ms": 424.938,
+              "p95_ms": 555.008,
+              "p99_ms": 591.904,
+              "max_ms": 631.016
+            },
+            "errors": {}
+          }
+        },
+        "paced": {
+          "call_start": {
+            "requests": 300,
+            "success": 300,
+            "failures": 0,
+            "error_rate_percent": 0.0,
+            "latency": {
+              "count": 300,
+              "p50_ms": 65.749,
+              "p95_ms": 343.842,
+              "p99_ms": 388.102,
+              "max_ms": 431.154
+            },
+            "successful_latency": {
+              "count": 300,
+              "p50_ms": 65.749,
+              "p95_ms": 343.842,
+              "p99_ms": 388.102,
+              "max_ms": 431.154
+            },
+            "errors": {}
+          },
+          "clip": {
+            "requests": 3924,
+            "success": 3924,
+            "failures": 0,
+            "error_rate_percent": 0.0,
+            "latency": {
+              "count": 3924,
+              "p50_ms": 111.279,
+              "p95_ms": 184.034,
+              "p99_ms": 1923.337,
+              "max_ms": 10136.776
+            },
+            "successful_latency": {
+              "count": 3924,
+              "p50_ms": 111.279,
+              "p95_ms": 184.034,
+              "p99_ms": 1923.337,
+              "max_ms": 10136.776
+            },
+            "errors": {}
+          },
+          "end": {
+            "requests": 333,
+            "success": 300,
+            "failures": 33,
+            "error_rate_percent": 9.90991,
+            "latency": {
+              "count": 333,
+              "p50_ms": 42653.384,
+              "p95_ms": 48407.251,
+              "p99_ms": 49748.11,
+              "max_ms": 51790.131
+            },
+            "successful_latency": {
+              "count": 300,
+              "p50_ms": 42215.995,
+              "p95_ms": 48342.839,
+              "p99_ms": 49416.356,
+              "max_ms": 51790.131
+            },
+            "errors": {
+              "CHAT_SETTLEMENT_UNAVAILABLE": 33
+            }
+          },
+          "history": {
+            "requests": 989,
+            "success": 989,
+            "failures": 0,
+            "error_rate_percent": 0.0,
+            "latency": {
+              "count": 989,
+              "p50_ms": 43.353,
+              "p95_ms": 103.342,
+              "p99_ms": 139.62,
+              "max_ms": 168.648
+            },
+            "successful_latency": {
+              "count": 989,
+              "p50_ms": 43.353,
+              "p95_ms": 103.342,
+              "p99_ms": 139.62,
+              "max_ms": 168.648
+            },
+            "errors": {}
+          },
+          "message": {
+            "requests": 3937,
+            "success": 3937,
+            "failures": 0,
+            "error_rate_percent": 0.0,
+            "latency": {
+              "count": 3937,
+              "p50_ms": 850.366,
+              "p95_ms": 1229.51,
+              "p99_ms": 2519.447,
+              "max_ms": 11014.538
+            },
+            "successful_latency": {
+              "count": 3937,
+              "p50_ms": 850.366,
+              "p95_ms": 1229.51,
+              "p99_ms": 2519.447,
+              "max_ms": 11014.538
+            },
+            "errors": {}
+          },
+          "opening": {
+            "requests": 300,
+            "success": 300,
+            "failures": 0,
+            "error_rate_percent": 0.0,
+            "latency": {
+              "count": 300,
+              "p50_ms": 1275.142,
+              "p95_ms": 2316.887,
+              "p99_ms": 2481.764,
+              "max_ms": 2590.892
+            },
+            "successful_latency": {
+              "count": 300,
+              "p50_ms": 1275.142,
+              "p95_ms": 2316.887,
+              "p99_ms": 2481.764,
+              "max_ms": 2590.892
+            },
+            "errors": {}
+          }
+        }
+      },
+      "checks": {
+        "database_audit_ok": true,
+        "history_audit_ok": true,
+        "run_inventory_ok": true,
+        "final_history_boundary_ok": true,
+        "final_pending_counts": {
+          "api_calls": 0,
+          "api_turns": 0,
+          "api_finalizations": 0,
+          "api_end_intents": 0,
+          "api_lifecycle_pending_acks": 0,
+          "chat_generation": 0,
+          "chat_assessment": 0,
+          "chat_credits": 0,
+          "chat_projection": 0,
+          "chat_lifecycle_incomplete_commands": 0,
+          "chat_lifecycle_unacked_completions": 0,
+          "fake_active": 0,
+          "inline_active": 0,
+          "inline_waiting": 0,
+          "api_provider_active": 0,
+          "api_provider_waiting": 0,
+          "api_stream_active": 0,
+          "api_rest_active": 0,
+          "api_rest_waiting": 0
+        },
+        "telemetry_integrity_ok": true,
+        "resource_limits_ok": true,
+        "peak_db_connections": 62,
+        "peak_fleet_rss_kib": 1459360
+      }
+    },
+    "normal1000_after": {
+      "local_raw_directory": "/private/tmp/rqc-completion-progress-normal1000-final-20260912",
+      "raw_requests_sha256": "45d204387b8fe9170f6fa512644ea2f5f1918e2f764d05b69574db5e3763bb30",
+      "source_commits": {
+        "chat": "cddfe56e3a50914dc5dec4ae605c8cad8e0ee8a0",
+        "api": "3e6249a8d5f0ea157c5d205037d2cc0fc4b3c984"
+      },
+      "profile": {
+        "name": "normal-1000-probe",
+        "expected_overload": false,
+        "worker_slots": 4,
+        "worker_poll_seconds": 0.25,
+        "dialogue_seconds": 0.5,
+        "assessment_seconds": 1.0,
+        "clip_seconds": 0.1,
+        "target_utilization": 0.7,
+        "global_limit": 200,
+        "member_limit": 10,
+        "worker_pool": 6,
+        "worker_overflow": 0,
+        "chat_pool": 6,
+        "chat_overflow": 2,
+        "api_pool": 5,
+        "api_overflow": 10,
+        "db_connection_budget": 80,
+        "admin_connection_reserve": 8,
+        "process_rss_mib": 512,
+        "fleet_rss_mib": 4096,
+        "api_provider_slots": 4,
+        "api_finalization_slots": 4,
+        "api_finalization_http_slots": 4,
+        "turns_per_call": 8,
+        "opening_source": "pinned",
+        "lifecycle_overhead_seconds": 900,
+        "synthetic_provider_concurrency": 64,
+        "synthetic_provider_rpm": 100000,
+        "synthetic_provider_tpm": 160000000,
+        "chat_provider_rpm": 10000,
+        "chat_provider_tpm": 55000000,
+        "worker_provider_rpm": 10000,
+        "worker_provider_tpm": 10000000,
+        "api_provider_rpm": 10000,
+        "api_provider_tpm": 10000000,
+        "planned_generation_reserved_tokens": 39899,
+        "users": 1000,
+        "active_users": 300,
+        "rate": 15,
+        "duration": 300,
+        "workers": 7,
+        "generation_slots": 16,
+        "process_owned_generation": true,
+        "run_events": true,
+        "session_heads": true,
+        "execution_state": true,
+        "bound_run_admission": true,
+        "event_driven_recovery": true
+      },
+      "total_seconds": 753.4095021249959,
+      "initialization_seconds": 174.507631666027,
+      "workload_and_inflight_drain_seconds": 306.56995054206345,
+      "actual_dispatch_window_seconds": 300.00008329201955,
+      "actual_message_posts_in_window": 4294,
+      "actual_message_post_tps": 14.313329359379637,
+      "started_turns": 4316,
+      "missed_busy_starts": 184,
+      "functional_passed": false,
+      "latency_passed": false,
+      "passed": false,
+      "all_requests": {
+        "requests": 14179,
+        "success": 13825,
+        "failures": 354,
+        "error_rate_percent": 2.49665,
+        "latency": {
+          "count": 14179,
+          "p50_ms": 208.168,
+          "p95_ms": 8053.844,
+          "p99_ms": 15512.897,
+          "max_ms": 45311.293
+        },
+        "successful_latency": {
+          "count": 13825,
+          "p50_ms": 222.804,
+          "p95_ms": 8058.853,
+          "p99_ms": 14901.505,
+          "max_ms": 45098.996
+        },
+        "errors": {
+          "ASSESSMENT_CAPACITY_EXCEEDED": 19,
+          "CHAT_STREAM_CAPACITY_EXCEEDED": 327,
+          "CHAT_SETTLEMENT_UNAVAILABLE": 8
+        }
+      },
+      "operations": {
+        "call_start": {
+          "requests": 1299,
+          "success": 1299,
+          "failures": 0,
+          "error_rate_percent": 0.0,
+          "latency": {
+            "count": 1299,
+            "p50_ms": 81.611,
+            "p95_ms": 166.809,
+            "p99_ms": 275.768,
+            "max_ms": 756.475
+          },
+          "successful_latency": {
+            "count": 1299,
+            "p50_ms": 81.611,
+            "p95_ms": 166.809,
+            "p99_ms": 275.768,
+            "max_ms": 756.475
+          },
+          "errors": {}
+        },
+        "clip": {
+          "requests": 3956,
+          "success": 3956,
+          "failures": 0,
+          "error_rate_percent": 0.0,
+          "latency": {
+            "count": 3956,
+            "p50_ms": 148.611,
+            "p95_ms": 239.185,
+            "p99_ms": 329.577,
+            "max_ms": 564.578
+          },
+          "successful_latency": {
+            "count": 3956,
+            "p50_ms": 148.611,
+            "p95_ms": 239.185,
+            "p99_ms": 329.577,
+            "max_ms": 564.578
+          },
+          "errors": {}
+        },
+        "end": {
+          "requests": 1306,
+          "success": 1298,
+          "failures": 8,
+          "error_rate_percent": 0.61256,
+          "latency": {
+            "count": 1306,
+            "p50_ms": 1260.781,
+            "p95_ms": 18178.962,
+            "p99_ms": 26765.881,
+            "max_ms": 45311.293
+          },
+          "successful_latency": {
+            "count": 1298,
+            "p50_ms": 1260.166,
+            "p95_ms": 17787.613,
+            "p99_ms": 22269.581,
+            "max_ms": 45098.996
+          },
+          "errors": {
+            "CHAT_SETTLEMENT_UNAVAILABLE": 8
+          }
+        },
+        "final_history": {
+          "requests": 1000,
+          "success": 1000,
+          "failures": 0,
+          "error_rate_percent": 0.0,
+          "latency": {
+            "count": 1000,
+            "p50_ms": 23.303,
+            "p95_ms": 34.48,
+            "p99_ms": 64.056,
+            "max_ms": 68.565
+          },
+          "successful_latency": {
+            "count": 1000,
+            "p50_ms": 23.303,
+            "p95_ms": 34.48,
+            "p99_ms": 64.056,
+            "max_ms": 68.565
+          },
+          "errors": {}
+        },
+        "history": {
+          "requests": 1017,
+          "success": 1017,
+          "failures": 0,
+          "error_rate_percent": 0.0,
+          "latency": {
+            "count": 1017,
+            "p50_ms": 122.755,
+            "p95_ms": 225.136,
+            "p99_ms": 286.705,
+            "max_ms": 395.152
+          },
+          "successful_latency": {
+            "count": 1017,
+            "p50_ms": 122.755,
+            "p95_ms": 225.136,
+            "p99_ms": 286.705,
+            "max_ms": 395.152
+          },
+          "errors": {}
+        },
+        "message": {
+          "requests": 4295,
+          "success": 3956,
+          "failures": 339,
+          "error_rate_percent": 7.8929,
+          "latency": {
+            "count": 4295,
+            "p50_ms": 6620.013,
+            "p95_ms": 8297.843,
+            "p99_ms": 9054.625,
+            "max_ms": 9782.806
+          },
+          "successful_latency": {
+            "count": 3956,
+            "p50_ms": 6682.413,
+            "p95_ms": 8319.272,
+            "p99_ms": 9085.278,
+            "max_ms": 9782.806
+          },
+          "errors": {
+            "ASSESSMENT_CAPACITY_EXCEEDED": 19,
+            "CHAT_STREAM_CAPACITY_EXCEEDED": 320
+          }
+        },
+        "opening": {
+          "requests": 1306,
+          "success": 1299,
+          "failures": 7,
+          "error_rate_percent": 0.53599,
+          "latency": {
+            "count": 1306,
+            "p50_ms": 666.642,
+            "p95_ms": 7772.497,
+            "p99_ms": 14622.894,
+            "max_ms": 17026.318
+          },
+          "successful_latency": {
+            "count": 1299,
+            "p50_ms": 668.663,
+            "p95_ms": 8070.834,
+            "p99_ms": 14693.951,
+            "max_ms": 17026.318
+          },
+          "errors": {
+            "CHAT_STREAM_CAPACITY_EXCEEDED": 7
+          }
+        }
+      },
+      "phases": {
+        "cleanup": {
+          "end": {
+            "requests": 999,
+            "success": 998,
+            "failures": 1,
+            "error_rate_percent": 0.1001,
+            "latency": {
+              "count": 999,
+              "p50_ms": 1232.183,
+              "p95_ms": 1330.928,
+              "p99_ms": 1373.858,
+              "max_ms": 45033.161
+            },
+            "successful_latency": {
+              "count": 998,
+              "p50_ms": 1231.961,
+              "p95_ms": 1330.643,
+              "p99_ms": 1373.256,
+              "max_ms": 1460.562
+            },
+            "errors": {
+              "CHAT_SETTLEMENT_UNAVAILABLE": 1
+            }
+          },
+          "final_history": {
+            "requests": 1000,
+            "success": 1000,
+            "failures": 0,
+            "error_rate_percent": 0.0,
+            "latency": {
+              "count": 1000,
+              "p50_ms": 23.303,
+              "p95_ms": 34.48,
+              "p99_ms": 64.056,
+              "max_ms": 68.565
+            },
+            "successful_latency": {
+              "count": 1000,
+              "p50_ms": 23.303,
+              "p95_ms": 34.48,
+              "p99_ms": 64.056,
+              "max_ms": 68.565
+            },
+            "errors": {}
+          }
+        },
+        "drain": {
+          "clip": {
+            "requests": 96,
+            "success": 96,
+            "failures": 0,
+            "error_rate_percent": 0.0,
+            "latency": {
+              "count": 96,
+              "p50_ms": 159.587,
+              "p95_ms": 246.279,
+              "p99_ms": 270.123,
+              "max_ms": 270.123
+            },
+            "successful_latency": {
+              "count": 96,
+              "p50_ms": 159.587,
+              "p95_ms": 246.279,
+              "p99_ms": 270.123,
+              "max_ms": 270.123
+            },
+            "errors": {}
+          },
+          "history": {
+            "requests": 41,
+            "success": 41,
+            "failures": 0,
+            "error_rate_percent": 0.0,
+            "latency": {
+              "count": 41,
+              "p50_ms": 156.483,
+              "p95_ms": 238.124,
+              "p99_ms": 248.478,
+              "max_ms": 248.478
+            },
+            "successful_latency": {
+              "count": 41,
+              "p50_ms": 156.483,
+              "p95_ms": 238.124,
+              "p99_ms": 248.478,
+              "max_ms": 248.478
+            },
+            "errors": {}
+          },
+          "message": {
+            "requests": 1,
+            "success": 1,
+            "failures": 0,
+            "error_rate_percent": 0.0,
+            "latency": {
+              "count": 1,
+              "p50_ms": 1805.651,
+              "p95_ms": 1805.651,
+              "p99_ms": 1805.651,
+              "max_ms": 1805.651
+            },
+            "successful_latency": {
+              "count": 1,
+              "p50_ms": 1805.651,
+              "p95_ms": 1805.651,
+              "p99_ms": 1805.651,
+              "max_ms": 1805.651
+            },
+            "errors": {}
+          }
+        },
+        "initialization": {
+          "call_start": {
+            "requests": 1000,
+            "success": 1000,
+            "failures": 0,
+            "error_rate_percent": 0.0,
+            "latency": {
+              "count": 1000,
+              "p50_ms": 79.312,
+              "p95_ms": 123.116,
+              "p99_ms": 143.596,
+              "max_ms": 194.449
+            },
+            "successful_latency": {
+              "count": 1000,
+              "p50_ms": 79.312,
+              "p95_ms": 123.116,
+              "p99_ms": 143.596,
+              "max_ms": 194.449
+            },
+            "errors": {}
+          },
+          "opening": {
+            "requests": 1000,
+            "success": 1000,
+            "failures": 0,
+            "error_rate_percent": 0.0,
+            "latency": {
+              "count": 1000,
+              "p50_ms": 623.734,
+              "p95_ms": 836.316,
+              "p99_ms": 925.44,
+              "max_ms": 1076.611
+            },
+            "successful_latency": {
+              "count": 1000,
+              "p50_ms": 623.734,
+              "p95_ms": 836.316,
+              "p99_ms": 925.44,
+              "max_ms": 1076.611
+            },
+            "errors": {}
+          }
+        },
+        "paced": {
+          "call_start": {
+            "requests": 299,
+            "success": 299,
+            "failures": 0,
+            "error_rate_percent": 0.0,
+            "latency": {
+              "count": 299,
+              "p50_ms": 94.17,
+              "p95_ms": 237.03,
+              "p99_ms": 489.731,
+              "max_ms": 756.475
+            },
+            "successful_latency": {
+              "count": 299,
+              "p50_ms": 94.17,
+              "p95_ms": 237.03,
+              "p99_ms": 489.731,
+              "max_ms": 756.475
+            },
+            "errors": {}
+          },
+          "clip": {
+            "requests": 3860,
+            "success": 3860,
+            "failures": 0,
+            "error_rate_percent": 0.0,
+            "latency": {
+              "count": 3860,
+              "p50_ms": 148.451,
+              "p95_ms": 238.989,
+              "p99_ms": 330.5,
+              "max_ms": 564.578
+            },
+            "successful_latency": {
+              "count": 3860,
+              "p50_ms": 148.451,
+              "p95_ms": 238.989,
+              "p99_ms": 330.5,
+              "max_ms": 564.578
+            },
+            "errors": {}
+          },
+          "end": {
+            "requests": 307,
+            "success": 300,
+            "failures": 7,
+            "error_rate_percent": 2.28013,
+            "latency": {
+              "count": 307,
+              "p50_ms": 13747.999,
+              "p95_ms": 22677.523,
+              "p99_ms": 45179.721,
+              "max_ms": 45311.293
+            },
+            "successful_latency": {
+              "count": 300,
+              "p50_ms": 13359.265,
+              "p95_ms": 22003.723,
+              "p99_ms": 29065.411,
+              "max_ms": 45098.996
+            },
+            "errors": {
+              "CHAT_SETTLEMENT_UNAVAILABLE": 7
+            }
+          },
+          "history": {
+            "requests": 976,
+            "success": 976,
+            "failures": 0,
+            "error_rate_percent": 0.0,
+            "latency": {
+              "count": 976,
+              "p50_ms": 122.012,
+              "p95_ms": 223.998,
+              "p99_ms": 292.254,
+              "max_ms": 395.152
+            },
+            "successful_latency": {
+              "count": 976,
+              "p50_ms": 122.012,
+              "p95_ms": 223.998,
+              "p99_ms": 292.254,
+              "max_ms": 395.152
+            },
+            "errors": {}
+          },
+          "message": {
+            "requests": 4294,
+            "success": 3955,
+            "failures": 339,
+            "error_rate_percent": 7.89474,
+            "latency": {
+              "count": 4294,
+              "p50_ms": 6620.013,
+              "p95_ms": 8297.843,
+              "p99_ms": 9054.625,
+              "max_ms": 9782.806
+            },
+            "successful_latency": {
+              "count": 3955,
+              "p50_ms": 6682.613,
+              "p95_ms": 8319.272,
+              "p99_ms": 9085.278,
+              "max_ms": 9782.806
+            },
+            "errors": {
+              "ASSESSMENT_CAPACITY_EXCEEDED": 19,
+              "CHAT_STREAM_CAPACITY_EXCEEDED": 320
+            }
+          },
+          "opening": {
+            "requests": 306,
+            "success": 299,
+            "failures": 7,
+            "error_rate_percent": 2.28758,
+            "latency": {
+              "count": 306,
+              "p50_ms": 5751.64,
+              "p95_ms": 14361.991,
+              "p99_ms": 16612.272,
+              "max_ms": 17026.318
+            },
+            "successful_latency": {
+              "count": 299,
+              "p50_ms": 5765.777,
+              "p95_ms": 14481.782,
+              "p99_ms": 16680.884,
+              "max_ms": 17026.318
+            },
+            "errors": {
+              "CHAT_STREAM_CAPACITY_EXCEEDED": 7
+            }
+          }
+        }
+      },
+      "checks": {
+        "database_audit_ok": true,
+        "history_audit_ok": true,
+        "run_inventory_ok": true,
+        "final_history_boundary_ok": true,
+        "final_pending_counts": {
+          "api_calls": 0,
+          "api_turns": 0,
+          "api_finalizations": 0,
+          "api_end_intents": 0,
+          "api_lifecycle_pending_acks": 0,
+          "chat_generation": 0,
+          "chat_assessment": 0,
+          "chat_credits": 0,
+          "chat_projection": 0,
+          "chat_lifecycle_incomplete_commands": 0,
+          "chat_lifecycle_unacked_completions": 0,
+          "fake_active": 0,
+          "inline_active": 0,
+          "inline_waiting": 0,
+          "api_provider_active": 0,
+          "api_provider_waiting": 0,
+          "api_stream_active": 0,
+          "api_rest_active": 0,
+          "api_rest_waiting": 0
+        },
+        "telemetry_integrity_ok": true,
+        "resource_limits_ok": true,
+        "peak_db_connections": 59,
+        "peak_fleet_rss_kib": 1460096
+      },
+      "sources_unchanged_during_run": true,
+      "workload_exit_code": 1,
+      "cleanup": {
+        "owned_container_removed": true,
+        "archive_exit_code": 0,
+        "processes_exited": true,
+        "errors": []
+      },
+      "database_phase_offsets": {
+        "chat_complete_to_received": {
+          "latency_ms": {
+            "count": 1299,
+            "p50_ms": 872.588,
+            "p95_ms": 5458.253,
+            "p99_ms": 8941.254,
+            "max_ms": 10628.7
+          },
+          "missing": 0,
+          "negative": 0
+        },
+        "chat_complete_to_state": {
+          "latency_ms": {
+            "count": 1299,
+            "p50_ms": 858.564,
+            "p95_ms": 10344.838,
+            "p99_ms": 19596.953,
+            "max_ms": 109299.21
+          },
+          "missing": 0,
+          "negative": 0
+        },
+        "received_to_state": {
+          "latency_ms": {
+            "count": 1299,
+            "p50_ms": 25.041,
+            "p95_ms": 5257.636,
+            "p99_ms": 17131.34,
+            "max_ms": 107215.409
+          },
+          "missing": 0,
+          "negative": 384
+        },
+        "received_to_settlement": {
+          "latency_ms": {
+            "count": 1299,
+            "p50_ms": 153.38,
+            "p95_ms": 5686.444,
+            "p99_ms": 17584.914,
+            "max_ms": 52678.776
+          },
+          "missing": 0,
+          "negative": 0
+        },
+        "ready_to_settlement": {
+          "latency_ms": {
+            "count": 1299,
+            "p50_ms": 133.809,
+            "p95_ms": 483.181,
+            "p99_ms": 663.136,
+            "max_ms": 966.798
+          },
+          "missing": 0,
+          "negative": 3
+        },
+        "settlement_to_ack": {
+          "latency_ms": {
+            "count": 1299,
+            "p50_ms": 602.189,
+            "p95_ms": 1113.704,
+            "p99_ms": 1317.549,
+            "max_ms": 1454.657
+          },
+          "missing": 0,
+          "negative": 0
+        }
+      },
+      "database_phase_scope": "Existing PostgreSQL-clock timestamps, read in separate read-only snapshots. API timestamps can precede locks/work/commit; these are signed recorded-stage offsets, not commit-visible phase latencies. State can precede inbox receipt. ready=max(received,state) omits any later turn/cursor prerequisite. No additional timing triggers or workload retries. Missing ACKs remain missing.",
+      "same_profile_as_saved_baseline": true
+    }
+  }
+}
