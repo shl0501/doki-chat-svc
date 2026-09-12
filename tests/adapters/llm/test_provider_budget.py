@@ -106,16 +106,41 @@ def test_shared_clients_bound_calls_and_keep_cancelled_thread_permit(monkeypatch
     assert budget.snapshot()["inFlight"] == 0
 
 
-def test_queue_is_bounded_and_cancelled_waiter_does_not_leak() -> None:
+def test_queue_is_unbounded_and_never_rejects_a_waiter() -> None:
+    import time
+
+    def scenario():
+        # The physical limit is the single execution slot.  Six callers queue on it
+        # instead of five of them being rejected by a waiter cap.
+        budget = budgets.ProviderBudget(budgets.ProviderBudgetSettings(max_concurrency=1))
+        permit = budget.acquire(10)
+        waiters = [
+            threading.Thread(target=lambda: budget.acquire(10).release()) for _ in range(6)
+        ]
+        for waiter in waiters:
+            waiter.start()
+        deadline = time.monotonic() + 2
+        while len(budget._waiters) < 6 and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert len(budget._waiters) == 6
+        permit.release()
+        for waiter in waiters:
+            waiter.join(timeout=5)
+        assert all(not waiter.is_alive() for waiter in waiters)
+        assert not budget._waiters
+        assert budget.snapshot()["inFlight"] == 0
+
+    scenario()
+
+
+def test_cancelled_waiter_does_not_leak() -> None:
     async def scenario():
         budget = budgets.ProviderBudget(
-            budgets.ProviderBudgetSettings(max_concurrency=1, max_waiters=1, wait_timeout_seconds=1)
+            budgets.ProviderBudgetSettings(max_concurrency=1, wait_timeout_seconds=1)
         )
         permit = budget.acquire(10)
         waiter = asyncio.create_task(budget.acquire_async(10))
         await asyncio.sleep(0)
-        with pytest.raises(budgets.ProviderBudgetRejected):
-            await budget.acquire_async(10)
         waiter.cancel()
         with pytest.raises(asyncio.CancelledError):
             await waiter

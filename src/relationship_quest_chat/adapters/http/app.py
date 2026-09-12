@@ -319,13 +319,6 @@ _inline_calls = BoundedCallRunner(
     _inline_settings.inline_db_max_concurrency,
     max_waiters=_inline_settings.inline_db_max_waiters,
     wait_timeout=_inline_settings.inline_db_wait_timeout_seconds,
-    reservations=(
-        {"generation": 0, "renewal": _inline_settings.inline_reserved_renewal}
-        if _inline_settings.inline_role_partition_enabled
-        else None
-    ),
-    roles=("generation", "renewal") if _inline_settings.inline_role_partition_enabled else None,
-    default_role="generation" if _inline_settings.inline_role_partition_enabled else None,
 )
 _canonical_read_calls = BoundedCallRunner(
     _inline_settings.canonical_read_max_concurrency,
@@ -337,22 +330,11 @@ _canonical_read_calls = BoundedCallRunner(
 
 def _new_lifecycle_runner() -> BoundedCallRunner:
     settings = _inline_settings
-    partitioned = getattr(settings, "lifecycle_role_partition_enabled", False)
     return BoundedCallRunner(
-        getattr(settings, "lifecycle_max_concurrency", 2),
-        max_waiters=getattr(settings, "lifecycle_max_waiters", 8),
-        wait_timeout=getattr(settings, "lifecycle_wait_timeout_seconds", 0.25),
+        settings.lifecycle_max_concurrency,
+        max_waiters=settings.lifecycle_max_waiters,
+        wait_timeout=settings.lifecycle_wait_timeout_seconds,
         thread_name_prefix="rqc-lifecycle",
-        reservations=(
-            {
-                "receipt": getattr(settings, "lifecycle_reserved_receipt", 0),
-                "lifecycle": getattr(settings, "lifecycle_reserved_lifecycle", 0),
-            }
-            if partitioned
-            else None
-        ),
-        roles=("receipt", "lifecycle") if partitioned else None,
-        default_role="lifecycle" if partitioned else None,
     )
 
 

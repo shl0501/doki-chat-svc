@@ -35,6 +35,18 @@ _ROLE_DATABASE_ENV: dict[DatabaseRole, tuple[str, str, str]] = {
     ),
 }
 
+# Capacity switches that no longer have a reader.  Leaving them accepted keeps a
+# deployment convinced it configured a lane that does not exist.
+_RETIRED_ENV = frozenset(
+    {
+        "RQC_LIFECYCLE_ROLE_PARTITION_ENABLED",
+        "RQC_LIFECYCLE_RESERVED_RECEIPT",
+        "RQC_LIFECYCLE_RESERVED_LIFECYCLE",
+        "RQC_INLINE_ROLE_PARTITION_ENABLED",
+        "RQC_INLINE_RESERVED_RENEWAL",
+    }
+)
+
 
 class SettingsError(RuntimeError):
     """An environment value is invalid or insufficient for the selected process role."""
@@ -158,6 +170,44 @@ def _positive_float(env: Mapping[str, str], name: str, default: float) -> float:
     return value
 
 
+def _optional_int(env: Mapping[str, str], name: str) -> int | None:
+    """Absent or blank means unset, so an unbounded queue stays opt-in."""
+
+    raw = _optional(env, name)
+    if raw is None:
+        return None
+    try:
+        value = int(raw)
+    except ValueError as error:
+        raise SettingsError(f"{name} must be an integer") from error
+    if value < 0:
+        raise SettingsError(f"{name} must be zero or greater")
+    return value
+
+
+def _optional_float(env: Mapping[str, str], name: str) -> float | None:
+    """Absent or blank means unset, so an unbounded wait stays opt-in."""
+
+    raw = _optional(env, name)
+    if raw is None:
+        return None
+    try:
+        value = float(raw)
+    except ValueError as error:
+        raise SettingsError(f"{name} must be a number") from error
+    if not math.isfinite(value) or value <= 0:
+        raise SettingsError(f"{name} must be finite and greater than zero")
+    return value
+
+
+def _reject_retired(env: Mapping[str, str]) -> None:
+    """Fail loudly on capacity switches that only pretend to configure a lane."""
+
+    present = sorted(name for name in _RETIRED_ENV if _optional(env, name) is not None)
+    if present:
+        raise SettingsError(f"retired settings must be removed: {', '.join(present)}")
+
+
 @dataclass(frozen=True, slots=True)
 class RuntimeSettings:
     environment: Environment
@@ -188,23 +238,18 @@ class RuntimeSettings:
     generation_max_in_flight: int
     generation_execution_mode: GenerationExecutionMode
     inline_generation_max_in_flight: int
-    inline_generation_max_waiters: int
-    inline_generation_wait_timeout_seconds: float
+    inline_generation_max_waiters: int | None
+    inline_generation_wait_timeout_seconds: float | None
     inline_db_max_concurrency: int
-    inline_db_max_waiters: int
-    inline_db_wait_timeout_seconds: float
+    inline_db_max_waiters: int | None
+    inline_db_wait_timeout_seconds: float | None
     canonical_read_max_concurrency: int
     canonical_read_max_waiters: int
     canonical_read_wait_timeout_seconds: float
     lifecycle_commands_enabled: bool
     lifecycle_max_concurrency: int
-    lifecycle_max_waiters: int
-    lifecycle_wait_timeout_seconds: float
-    lifecycle_role_partition_enabled: bool
-    lifecycle_reserved_receipt: int
-    lifecycle_reserved_lifecycle: int
-    inline_role_partition_enabled: bool
-    inline_reserved_renewal: int
+    lifecycle_max_waiters: int | None
+    lifecycle_wait_timeout_seconds: float | None
     voice_live_channel_ttl_seconds: float
     text_only_beta: bool
     tts_base_url: str | None
@@ -212,8 +257,8 @@ class RuntimeSettings:
     tts_timeout_seconds: float
     tts_dispatch_mode: TtsDispatchMode
     cors_origins: tuple[str, ...]
-    provider_max_waiters: int = 16
-    provider_wait_timeout_seconds: float = 0.25
+    provider_max_waiters: int | None = None
+    provider_wait_timeout_seconds: float | None = None
     provider_rpm: int = 0
     provider_tpm: int = 0
     generation_fleet_budget_path: str | None = None
@@ -226,6 +271,7 @@ class RuntimeSettings:
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> RuntimeSettings:
         env = os.environ if environ is None else environ
+        _reject_retired(env)
         from relationship_quest_chat.adapters.llm.provider_budget import ProviderBudgetSettings
 
         try:
@@ -294,16 +340,16 @@ class RuntimeSettings:
             inline_generation_max_in_flight=_positive_int(
                 env, "RQC_INLINE_GENERATION_MAX_IN_FLIGHT", 8
             ),
-            inline_generation_max_waiters=_positive_int(
-                env, "RQC_INLINE_GENERATION_MAX_WAITERS", 16
+            inline_generation_max_waiters=_optional_int(
+                env, "RQC_INLINE_GENERATION_MAX_WAITERS"
             ),
-            inline_generation_wait_timeout_seconds=_positive_float(
-                env, "RQC_INLINE_GENERATION_WAIT_TIMEOUT_SECONDS", 0.25
+            inline_generation_wait_timeout_seconds=_optional_float(
+                env, "RQC_INLINE_GENERATION_WAIT_TIMEOUT_SECONDS"
             ),
             inline_db_max_concurrency=_positive_int(env, "RQC_INLINE_DB_MAX_CONCURRENCY", 8),
-            inline_db_max_waiters=_nonnegative_int(env, "RQC_INLINE_DB_MAX_WAITERS", 8),
-            inline_db_wait_timeout_seconds=_positive_float(
-                env, "RQC_INLINE_DB_WAIT_TIMEOUT_SECONDS", 0.25
+            inline_db_max_waiters=_optional_int(env, "RQC_INLINE_DB_MAX_WAITERS"),
+            inline_db_wait_timeout_seconds=_optional_float(
+                env, "RQC_INLINE_DB_WAIT_TIMEOUT_SECONDS"
             ),
             canonical_read_max_concurrency=_positive_int(
                 env, "RQC_CANONICAL_READ_MAX_CONCURRENCY", 2
@@ -314,19 +360,10 @@ class RuntimeSettings:
             ),
             lifecycle_commands_enabled=_boolean(env, "RQC_LIFECYCLE_COMMANDS_ENABLED", False),
             lifecycle_max_concurrency=_positive_int(env, "RQC_LIFECYCLE_MAX_CONCURRENCY", 2),
-            lifecycle_max_waiters=_nonnegative_int(env, "RQC_LIFECYCLE_MAX_WAITERS", 8),
-            lifecycle_wait_timeout_seconds=_positive_float(
-                env, "RQC_LIFECYCLE_WAIT_TIMEOUT_SECONDS", 0.25
+            lifecycle_max_waiters=_optional_int(env, "RQC_LIFECYCLE_MAX_WAITERS"),
+            lifecycle_wait_timeout_seconds=_optional_float(
+                env, "RQC_LIFECYCLE_WAIT_TIMEOUT_SECONDS"
             ),
-            lifecycle_role_partition_enabled=_boolean(
-                env, "RQC_LIFECYCLE_ROLE_PARTITION_ENABLED", False
-            ),
-            lifecycle_reserved_receipt=_nonnegative_int(env, "RQC_LIFECYCLE_RESERVED_RECEIPT", 0),
-            lifecycle_reserved_lifecycle=_nonnegative_int(
-                env, "RQC_LIFECYCLE_RESERVED_LIFECYCLE", 0
-            ),
-            inline_role_partition_enabled=_boolean(env, "RQC_INLINE_ROLE_PARTITION_ENABLED", False),
-            inline_reserved_renewal=_nonnegative_int(env, "RQC_INLINE_RESERVED_RENEWAL", 0),
             voice_live_channel_ttl_seconds=_positive_float(
                 env, "RQC_VOICE_LIVE_CHANNEL_TTL_SECONDS", 30.0
             ),
@@ -339,29 +376,18 @@ class RuntimeSettings:
             if raw_cors
             else (),
         )
-        if not math.isfinite(settings.inline_db_wait_timeout_seconds):
+        if settings.inline_db_wait_timeout_seconds is not None and not math.isfinite(
+            settings.inline_db_wait_timeout_seconds
+        ):
             raise SettingsError("RQC_INLINE_DB_WAIT_TIMEOUT_SECONDS must be finite")
         if settings.inline_db_max_concurrency > settings.db_pool_size + settings.db_max_overflow:
             raise SettingsError(
                 "RQC_INLINE_DB_MAX_CONCURRENCY must be <= RQC_DB_POOL_SIZE + RQC_DB_MAX_OVERFLOW"
             )
-        if not math.isfinite(settings.lifecycle_wait_timeout_seconds):
+        if settings.lifecycle_wait_timeout_seconds is not None and not math.isfinite(
+            settings.lifecycle_wait_timeout_seconds
+        ):
             raise SettingsError("RQC_LIFECYCLE_WAIT_TIMEOUT_SECONDS must be finite")
-        if settings.lifecycle_role_partition_enabled:
-            reserved = settings.lifecycle_reserved_receipt + settings.lifecycle_reserved_lifecycle
-            if reserved < 1:
-                raise SettingsError("lifecycle role partition requires at least one reserved slot")
-            if reserved > settings.lifecycle_max_concurrency:
-                raise SettingsError("lifecycle reservations must fit RQC_LIFECYCLE_MAX_CONCURRENCY")
-            if settings.lifecycle_max_concurrency < 2:
-                raise SettingsError("lifecycle role partition requires at least 2 runner slots")
-        if settings.inline_role_partition_enabled:
-            if settings.inline_reserved_renewal < 1:
-                raise SettingsError("inline role partition requires a reserved renewal slot")
-            if settings.inline_reserved_renewal >= settings.inline_db_max_concurrency:
-                raise SettingsError("renewal reservation must leave generation capacity")
-            if settings.inline_db_max_concurrency < 2:
-                raise SettingsError("inline role partition requires at least 2 db slots")
         return settings
 
     def _require(self, name: str, value: str | None, expected: str | None = None) -> None:
@@ -392,13 +418,6 @@ class RuntimeSettings:
         ):
             raise SettingsError(
                 "RQC_WORKER_LEASE_SECONDS must be greater than RQC_PROVIDER_TIMEOUT_SECONDS"
-            )
-        if (
-            self.inline_role_partition_enabled
-            and self.inline_db_max_concurrency > self.db_pool_size + self.db_max_overflow
-        ):
-            raise SettingsError(
-                "inline role partition must fit RQC_DB_POOL_SIZE + RQC_DB_MAX_OVERFLOW"
             )
 
     def _validate_worker_base(self, role: str) -> None:

@@ -52,8 +52,6 @@ def capacity_environment(profile, *, worker=False):
     provider_role = "worker" if worker else "chat"
     return {
         "RQC_PROVIDER_MAX_CONCURRENCY": slots,
-        "RQC_PROVIDER_MAX_WAITERS": slots,
-        "RQC_PROVIDER_WAIT_TIMEOUT_SECONDS": 0.25,
         "RQC_PROVIDER_RPM": profile[f"{provider_role}_provider_rpm"],
         "RQC_PROVIDER_TPM": profile[f"{provider_role}_provider_tpm"],
         "RQC_DB_POOL_SIZE": pool,
@@ -62,9 +60,8 @@ def capacity_environment(profile, *, worker=False):
         "RQC_ASSESSMENT_MAX_IN_FLIGHT": profile["worker_slots"],
         "RQC_ASSESSMENT_BATCH_SIZE": profile["worker_slots"],
         "RQC_INLINE_GENERATION_MAX_IN_FLIGHT": profile["generation_slots"],
-        "RQC_INLINE_GENERATION_MAX_WAITERS": profile["generation_slots"],
-        "RQC_INLINE_GENERATION_WAIT_TIMEOUT_SECONDS": 0.25,
-        "RQC_INLINE_DB_MAX_CONCURRENCY": min(8, pool + overflow),
+        "RQC_INLINE_DB_MAX_CONCURRENCY": max(1, pool + overflow - 2),
+        "RQC_LIFECYCLE_MAX_CONCURRENCY": 2,
         "RQC_WORKER_POLL_SECONDS": profile["worker_poll_seconds"],
         "RQC_LIFECYCLE_COMMANDS_ENABLED": "true",
         "RQC_RUN_EVENTS_ENABLED": "true" if profile.get("run_events") is True else "false",
@@ -75,11 +72,6 @@ def capacity_environment(profile, *, worker=False):
         "RQC_PROCESS_OWNED_GENERATION_ENABLED": (
             "true" if profile.get("process_owned_generation") is True and not worker else "false"
         ),
-        "RQC_LIFECYCLE_ROLE_PARTITION_ENABLED": (
-            "true" if profile.get("lifecycle_role_partition") is True else "false"
-        ),
-        "RQC_LIFECYCLE_RESERVED_RECEIPT": str(profile.get("lifecycle_reserved_receipt", 0)),
-        "RQC_LIFECYCLE_RESERVED_LIFECYCLE": str(profile.get("lifecycle_reserved_lifecycle", 0)),
     }
 
 

@@ -814,7 +814,12 @@ def test_two_sequential_lifespans_recreate_and_drain_lifecycle_runner(monkeypatc
         monkeypatch.setattr(
             app_module,
             "_inline_settings",
-            SimpleNamespace(worker_poll_seconds=0.001),
+            SimpleNamespace(
+                worker_poll_seconds=0.001,
+                lifecycle_max_concurrency=2,
+                lifecycle_max_waiters=None,
+                lifecycle_wait_timeout_seconds=None,
+            ),
         )
         monkeypatch.setattr(app_module, "_draft_stream_hub", Hub())
         monkeypatch.setattr(app_module, "_inline_capacity", Closable())

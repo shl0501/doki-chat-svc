@@ -20,7 +20,7 @@ def chat_allocations(profile, replicas):
         env = capacity_environment(profile)
         env.update({key: value // replicas for key, value in totals.items()})
         env.update(RQC_DB_MAX_OVERFLOW=0,
-                   RQC_INLINE_DB_MAX_CONCURRENCY=min(8, env['RQC_DB_POOL_SIZE']))
+                   RQC_INLINE_DB_MAX_CONCURRENCY=max(1, env['RQC_DB_POOL_SIZE'] - 2))
         result.append(env)
     return result
 
