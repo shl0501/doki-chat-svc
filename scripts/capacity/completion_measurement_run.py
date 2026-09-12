@@ -1,0 +1,406 @@
+"""Reproduce saved Task 5 profiles. Default is offline check; --execute runs load.
+
+Only the controller should use --execute, after Tasks 1–4 and their fixes finish.
+
+Prerequisites: Python 3.12, uv, Docker running; install both worktree environments
+with `uv sync --locked --python 3.12` in each repository. Do not reuse baseline
+runtime credentials, fixture databases, or virtualenv symlinks to another checkout.
+
+From the Chat worktree, safe offline validation:
+    .venv/bin/python -m scripts.capacity.completion_measurement_run --scenario end100 --check
+    .venv/bin/python -m scripts.capacity.completion_measurement_run --scenario normal1000 --check
+
+Controller-only commands AFTER all implementation/review/migrations are ready:
+    .venv/bin/python -m scripts.capacity.completion_measurement_run --scenario end100 \
+        --execute --output /private/tmp/rqc-completion-progress-end100-final-20260912
+    .venv/bin/python -m scripts.capacity.completion_measurement_run --scenario normal1000 \
+        --execute --output /private/tmp/rqc-completion-progress-normal1000-final-20260912
+
+The default API is /private/tmp/rqc-completion-progress-api-20260912. Output paths
+must not exist. Run sequentially without concurrent source edits or other load.
+Both commands write measurement-{environment,comparison}.json, completion-phases.json
+(or an explicit error artifact), manifest.json, processes.json, runtime.json,
+telemetry, database-archive.sql and cleanup.json. End raw requests are in
+preparation/requests.jsonl; normal raw requests/report/schedule are in
+results/normal-1000-probe/. Nonzero exit codes and partial artifacts are evidence.
+
+The end profile is a concurrent burst after sequential preparation, NOT 1.5 ends/s.
+The normal profile preserves 1000 users/300 active/15 arrivals/s/300s/7 workers.
+Both have one API and one Chat on the host; PostgreSQL alone is in Docker.
+Percentiles are nearest rank, converted from raw seconds to milliseconds. Baseline
+reports remain untouched. Database stage timestamps precede commit visibility and
+can be signed; missing evidence is never treated as zero. Runtime/seed/dump/logs
+are private artifacts and must not be committed or shared without review.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import hashlib
+import json
+import os
+import platform
+import subprocess
+import sys
+from datetime import UTC, datetime
+from pathlib import Path
+
+CHAT = Path(__file__).resolve().parents[2]
+EXPECTED_CHAT = Path("/Users/johnhuh619/.codex/worktrees/160d/relationship-quest-chat")
+API = Path("/private/tmp/rqc-completion-progress-api-20260912")
+BASELINES = {
+    "end100": Path("/private/tmp/rqc-end-probe-20260912123534"),
+    "normal1000": Path("/private/tmp/rqc-normal1000-probe-20260912x2"),
+}
+FLAGS = (
+    "execution_state",
+    "process_owned_generation",
+    "run_events",
+    "session_heads",
+    "bound_run_admission",
+    "event_driven_recovery",
+)
+
+
+def saved_profile(root, scenario):
+    """Replay the entire saved profile; never merge new harness defaults into it."""
+    # The launcher itself must also defeat a different checkout's editable install.
+    sys.path[:0] = [str(CHAT), str(CHAT / "src")]
+    import relationship_quest_chat
+
+    if (
+        Path(relationship_quest_chat.__file__).resolve()
+        != (CHAT / "src/relationship_quest_chat/__init__.py").resolve()
+    ):
+        raise ValueError("launcher loaded Chat from a different checkout")
+    from scripts.capacity.profiles import load_profile, validate_profile
+
+    manifest = json.loads((root / "manifest.json").read_text())
+    profile = manifest["profile"]
+    runtime_profile = json.loads((root / "runtime.json").read_text())["PROFILE"]
+    if profile != runtime_profile:
+        raise ValueError("baseline manifest/runtime profiles disagree")
+    allowed = set(load_profile("end-throughput-100")) | set(FLAGS) | {"init_concurrency"}
+    if set(profile) - allowed:
+        raise ValueError("unrecognized saved profile fields")
+    expected = {
+        "end100": dict(
+            name="lifecycle-end-probe",
+            users=100,
+            active_users=100,
+            rate=1.5,
+            duration=40,
+            workers=1,
+            generation_slots=8,
+            lifecycle_overhead_seconds=180,
+            workload="end_throughput",
+        ),
+        "normal1000": dict(
+            name="normal-1000-probe",
+            users=1000,
+            active_users=300,
+            rate=15,
+            duration=300,
+            workers=7,
+            generation_slots=16,
+            lifecycle_overhead_seconds=900,
+        ),
+    }[scenario]
+    expected.update(api_finalization_slots=4, api_finalization_http_slots=4)
+    if any(profile.get(key) != value for key, value in expected.items()):
+        raise ValueError("saved profile differs from the required baseline workload")
+    if any(profile.get(key) is not True for key in FLAGS):
+        raise ValueError("saved baseline feature flags must all remain enabled")
+    if scenario == "normal1000" and profile.get("workload", "mixed_lifecycle") != "mixed_lifecycle":
+        raise ValueError("normal1000 requires the original mixed lifecycle workload")
+    for key, value in profile.items():
+        if key in {"name", "workload", "opening_source"}:
+            continue
+        if value is not None and type(value) not in (bool, int, float):
+            raise ValueError("unexpected saved profile value type")
+    roles = ["fake", "chat", "api"] + [f"worker{i}" for i in range(profile["workers"])]
+    if manifest["processes"] != roles:
+        raise ValueError("saved topology is not one host API and Chat plus fixed workers")
+    validate_profile(profile)
+    return profile
+
+
+def driver_command(profile):
+    command = [str(CHAT / ".venv/bin/python"), "-m", "scripts.capacity.driver"]
+    for option, value in (
+        ("name", profile["name"]),
+        ("users", profile["users"]),
+        ("active-users", profile["active_users"]),
+        ("duration", profile["duration"]),
+        ("rate", profile["rate"]),
+        ("turns-per-call", profile["turns_per_call"]),
+        ("workload", profile.get("workload", "mixed_lifecycle")),
+        ("init-concurrency", profile.get("init_concurrency", 4)),
+    ):
+        command += [f"--{option}", str(value)]
+    return command
+
+
+def source_evidence(root):
+    def git(*args):
+        return subprocess.check_output(["git", *args], cwd=root, stderr=subprocess.DEVNULL)
+
+    # Hash changes without serializing patches, which could contain local secrets.
+    untracked = (
+        git(
+            "ls-files",
+            "--others",
+            "--exclude-standard",
+            "--",
+            "src",
+            "app",
+            "scripts",
+            "alembic",
+            "migrations",
+        )
+        .decode()
+        .splitlines()
+    )
+    from scripts.capacity.completion_measurement_report import file_hash
+
+    return {
+        "path": str(root),
+        "commit": git("rev-parse", "HEAD").decode().strip(),
+        "branch": git("branch", "--show-current").decode().strip(),
+        "dirty": bool(git("status", "--porcelain")),
+        "tracked_diff_sha256": hashlib.sha256(git("diff", "HEAD", "--binary")).hexdigest(),
+        "untracked_source_sha256": {name: file_hash(root / name) for name in untracked},
+        "lock_sha256": file_hash(root / "uv.lock"),
+    }
+
+
+def dependency_evidence(root):
+    code = (
+        "import importlib.metadata as m,json,platform,sys;"
+        "print(json.dumps({'python':sys.version,'platform':platform.platform(),"
+        "'packages':{d.metadata['Name']:d.version for d in m.distributions()}}))"
+    )
+    result = json.loads(
+        subprocess.check_output(
+            [str(root / ".venv/bin/python"), "-c", code],
+            cwd=root,
+            timeout=20,
+            stderr=subprocess.DEVNULL,
+        )
+    )
+    result["interpreter"] = str(root / ".venv/bin/python")
+    return result
+
+
+def shared_dependency_observation(current):
+    """Read shared environments without changing them; not a baseline-time snapshot."""
+    observations = {}
+    for role, root in (
+        ("chat", Path("/Users/johnhuh619/projects/relationship-quest-chat")),
+        ("api", Path("/Users/johnhuh619/projects/api-svc")),
+    ):
+        try:
+            old = dependency_evidence(root)
+            old_packages, new_packages = old["packages"], current[role]["packages"]
+            observations[role] = {
+                "shared": old,
+                "differences_from_local": {
+                    name: {"shared": old_packages.get(name), "local": new_packages.get(name)}
+                    for name in sorted(old_packages.keys() | new_packages.keys())
+                    if old_packages.get(name) != new_packages.get(name)
+                },
+            }
+        except Exception as exc:
+            observations[role] = {"unavailable": type(exc).__name__}
+    return {
+        "observed_at": datetime.now(UTC).isoformat(),
+        "roles": observations,
+        "limitation": (
+            "Baseline used shared main-repository virtualenvs per controller. These are their "
+            "versions observed now, without modification, not a preserved baseline-time freeze. "
+            "Baseline dependencies may differ from the source lock. Local worktrees use uv "
+            "sync --locked --python 3.12. Any differences confound performance comparison."
+        ),
+    }
+
+
+def run_case(scenario, **kwargs):
+    from scripts.capacity.completion_measurement_identity import verify_running_sources
+    from scripts.capacity.completion_measurement_report import collect_database_phases
+    from scripts.capacity.runtime import (
+        clean_environment,
+        driver_timeout_seconds,
+        private_json,
+        run_measured_driver,
+    )
+
+    output, profile = kwargs["output"], kwargs["config"]["PROFILE"]
+    # execute() has launched the existing fixed topology, but no workload yet.
+    # Refuse to issue even the first opening until every live PID proves origin.
+    proofs = verify_running_sources(
+        output=output,
+        config=kwargs["config"],
+        inventory=kwargs["inventory"],
+        chat=CHAT,
+        api=Path(kwargs["config"]["SOURCE_API"]),
+        profile=profile,
+    )
+    private_json(output / "measurement-runtime-sources.json", proofs)
+    try:
+        if scenario == "end100":
+            from scripts.capacity.lifecycle_end_probe import case
+
+            return asyncio.run(case(**kwargs))
+        result = run_measured_driver(
+            driver_command(profile),
+            chat=CHAT,
+            env=clean_environment(CHAT, output),
+            timeout=driver_timeout_seconds(profile),
+            result_directory=output / "results" / profile["name"],
+        )
+        return result.returncode
+    finally:
+        # Collect before execute() removes its owned PG. Failures stay explicit;
+        # collection does not poll, resend requests, or extend the load window.
+        try:
+            collect_database_phases(output / "runtime.json", output / "completion-phases.json")
+        except Exception as exc:
+            private_json(output / "completion-phases-error.json", {"type": type(exc).__name__})
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--scenario", choices=tuple(BASELINES), required=True)
+    parser.add_argument("--baseline", type=Path)
+    parser.add_argument("--api-source", type=Path, default=API)
+    parser.add_argument("--output", type=Path)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--execute", action="store_true", help="RUN LOAD after controller readiness")
+    mode.add_argument("--check", action="store_true", help="offline profile check (the default)")
+    args = parser.parse_args(argv)
+    baseline = (args.baseline or BASELINES[args.scenario]).resolve()
+    try:
+        profile = saved_profile(baseline, args.scenario)
+    except Exception as exc:
+        # Artifact parse errors may include a secret. Never echo their messages.
+        print(json.dumps({"profile_error": type(exc).__name__}))
+        return 1
+    missing = [
+        str(root / f".venv/bin/{name}")
+        for root in (CHAT, args.api_source)
+        for name in ("python", "alembic")
+        if not (root / f".venv/bin/{name}").exists()
+    ]
+    if not args.execute:
+        print(
+            json.dumps(
+                {
+                    "execution_requested": False,
+                    "profile_valid": True,
+                    "profile": profile,
+                    "baseline": str(baseline),
+                    "api_source": str(args.api_source),
+                    "missing_environment_paths": missing,
+                    "topology": {
+                        "host_api": 1,
+                        "host_chat": 1,
+                        "host_assessment_workers": profile["workers"],
+                        "docker_postgres": 1,
+                    },
+                    "external_requests": 0,
+                },
+                indent=2,
+            )
+        )
+        return 0
+    if missing or args.output is None or args.output.exists():
+        parser.error("execution needs both installed .venvs and a new --output directory")
+    output = args.output.resolve()
+    from scripts.capacity import runtime
+    from scripts.capacity.completion_measurement_identity import guarded_environment
+    from scripts.capacity.completion_measurement_report import comparison
+    from scripts.capacity.runtime import execute, private_json
+
+    original_env = {
+        key: os.environ.get(key) for key in ("CAPACITY_RUN_DIR", "CAPACITY_RUNTIME_JSON")
+    }
+    original_clean_environment = runtime.clean_environment
+    try:
+        if CHAT.resolve() != EXPECTED_CHAT.resolve() or args.api_source.resolve() != API.resolve():
+            raise ValueError("this measurement requires the specified Chat and API worktrees")
+        before = {
+            role: source_evidence(root) for role, root in (("chat", CHAT), ("api", args.api_source))
+        }
+        if (
+            before["chat"]["branch"] != "codex/completion-progress-20260912"
+            or before["api"]["branch"] != "codex/completion-progress-api-20260912"
+        ):
+            raise ValueError("measurement source branch is not the intended completion branch")
+        dependencies = {
+            role: dependency_evidence(root)
+            for role, root in (("chat", CHAT), ("api", args.api_source))
+        }
+        shared_dependencies = shared_dependency_observation(dependencies)
+        os.environ.update(
+            CAPACITY_RUN_DIR=str(output), CAPACITY_RUNTIME_JSON=str(output / "runtime.json")
+        )
+        runtime.clean_environment = guarded_environment(
+            original_clean_environment,
+            api=args.api_source.resolve(),
+            profile=profile,
+        )
+        outcome = execute(
+            profile,
+            api_source=args.api_source,
+            output=output,
+            case_runner=lambda **kwargs: run_case(args.scenario, **kwargs),
+        )
+        after = {
+            role: source_evidence(root) for role, root in (("chat", CHAT), ("api", args.api_source))
+        }
+        private_json(
+            output / "measurement-environment.json",
+            {
+                "command": [
+                    sys.executable,
+                    "-m",
+                    "scripts.capacity.completion_measurement_run",
+                    *(argv if argv is not None else sys.argv[1:]),
+                ],
+                "baseline": str(baseline),
+                "source_before": before,
+                "source_after": after,
+                "sources_unchanged_during_run": before == after,
+                "dependencies": dependencies,
+                "baseline_shared_dependency_observation": shared_dependencies,
+                "host": {"platform": platform.platform(), "logical_cpu_count": os.cpu_count()},
+                "topology": {
+                    "host_api": 1,
+                    "host_chat": 1,
+                    "host_fake_provider": 1,
+                    "host_assessment_workers": profile["workers"],
+                    "docker_postgres": "postgres:16.15-alpine",
+                    "cpu_or_memory_limit": "no application container limit",
+                },
+                "workload_exit_code": outcome,
+            },
+        )
+        private_json(
+            output / "measurement-comparison.json", comparison(baseline, output, args.scenario)
+        )
+        return outcome or int(before != after or (output / "completion-phases-error.json").exists())
+    except Exception as exc:
+        print(json.dumps({"measurement_error": type(exc).__name__}))
+        return 1
+    finally:
+        runtime.clean_environment = original_clean_environment
+        for key, value in original_env.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
