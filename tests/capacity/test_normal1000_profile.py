@@ -119,16 +119,15 @@ def test_capacity_durations_must_be_finite_positive_numbers(field, value):
         validate_profile(profile)
 
 
-def test_lifecycle_runner_cannot_exceed_its_http_reserve():
+def test_lifecycle_runner_slots_do_not_consume_the_rest_reserve():
     profile = load_profile("normal-1000-probe")
     profile["api_finalization_slots"] = 5
-    with pytest.raises(ValueError, match="finalization.*reserve"):
-        validate_profile(profile)
+    assert validate_profile(profile)["lifecycle"]["execution_slots"] == 5
 
 
 def test_lifecycle_http_reserve_cannot_spend_existing_other_lanes():
     profile = load_profile("normal-1000-probe")
-    profile["api_finalization_http_slots"] = 5
+    profile["api_finalization_http_slots"] = 48
     with pytest.raises(ValueError, match="REST.*reserve"):
         validate_profile(profile)
 
@@ -144,12 +143,12 @@ def test_runtime_receives_declared_runner_clip_and_finite_timeout():
     assert api_capacity_environment(profile)["API_PROVIDER_MAX_CONCURRENT"] == "6"
 
 
-def test_existing_high_profile_keeps_old_execution_and_quota_configuration():
+def test_existing_high_profile_keeps_old_quota_configuration():
     profile = load_profile("high-100")
     result = validate_profile(profile)
-    assert result["lifecycle"]["execution_slots"] == 2
+    assert result["lifecycle"]["execution_slots"] == 8
     assert result["synthetic_provider_quota"]["concurrency"] == 32
-    assert api_capacity_environment(profile)["CALL_FINALIZATION_CONCURRENCY"] == "2"
+    assert api_capacity_environment(profile)["CALL_FINALIZATION_CONCURRENCY"] == "8"
     assert driver_timeout_seconds(profile) == 420
 
 
