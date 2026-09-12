@@ -124,6 +124,8 @@ HTTP 차선은 이 중첩과 무관하다. 원격 호출은 `chat_svc_lifecycle.
 
 HTTP 차선은 바꾸지 않는다. `rest_lanes.finalization`은 이번 실행에서 24,255건을 완료하고 한 건도 거절하지 않았으므로 병목이 아니었다. 이 차선을 함께 키우면 chat-svc 쪽 DB 예산을 넘길 위험만 커진다.
 
+다만 실행 차선을 15로 올리면 거절이 HTTP 차선으로 옮겨 갈 수 있다. 관측된 거절 0건은 실행 차선이 4였기 때문에 성립한 값이다. 실행 차선이 15가 되면 최대 열다섯 시도가 동시에 chat-svc 왕복을 시도하고, HTTP 차선은 그중 네 개만 통과시킨 뒤 나머지를 0.25초 만에 만료시킨다. 그래서 실행 차선과 함께 HTTP 차선의 `max_waiters`와 `wait_seconds`도 없앤다. HTTP 차선이 지키는 물리 자원은 연결 상한이고, 차선 합계(8 + 8 + 4)가 이미 그 상한 20과 같으므로 대기를 거절로 끊을 이유가 없다.
+
 `max_waiters`와 `wait_seconds`는 없애 대기 무제한 모드로 만든다. 상한은 슬롯 수가 아니라 호출자의 수명이 지킨다. 종료 요청은 45초, 정산 시도는 `attempt_timeout_seconds()`, 고정 소비 루프는 취소 시점으로 묶인다.
 
 차선 크기는 고정 소비자 수 이상이어야 한다. 소비자 수는 `2 × call_finalization_concurrency + 2`이고 현재 프로필에서 `2 × 4 + 2 = 10`이다. 15가 10보다 크므로 정상 가동에서는 대기가 생기지 않는다. 이 조건이 설정에서 깨지지 않도록 `2 × call_finalization_concurrency + 2`가 DB 연결 상한을 넘지 않는지도 검증에 넣는다.
@@ -131,6 +133,8 @@ HTTP 차선은 바꾸지 않는다. `rest_lanes.finalization`은 이번 실행�
 ### 5.3 거절 없는 대기 모드를 `BoundedBudget`에 추가한다
 
 `max_waiters=None`이면 대기 수를 세지 않고, `wait_seconds=None`이면 `asyncio.timeout`을 걸지 않는다. 생성자 검증은 지금 `max_waiters`가 정수이고 `wait_seconds`가 유한한 양수일 것을 요구하므로, `None`을 허용하도록 함께 고친다. 기존 호출부는 값을 그대로 넘기므로 동작이 변하지 않는다. 대기 중인 호출자 수는 계속 세어 관측값으로 남기고, 취소·오류 경로에서 슬롯을 반환하는 규칙도 그대로 유지한다.
+
+이 모드는 실행 예산과 `CapacityBudgets`의 REST 차선 모두에 적용한다. 한쪽만 바꾸면 5.2에서 지적한 대로 거절이 다른 차선으로 옮겨 간다.
 
 ### 5.4 관측자 상한을 제거한다
 
@@ -159,9 +163,11 @@ if normal_wait and next_due is not None and row.request_version == claim.claimed
 
 `wake_ready_completion()`이 `required_turn_no`를 받아 `_unfinished_reference_due()`에 넘기고, 영수증 경로는 `result.cutoffTurn`을 전달한다.
 
-### 5.8 Chat 수명주기 실행기를 설정으로 옮긴다
+### 5.8 Chat 수명주기 실행기를 설정 검증 안으로 넣는다
 
-Chat `adapters/http/app.py`의 `_new_lifecycle_runner()`는 `getattr` 기본값으로 크기 2, 대기 8, 대기 시간 0.25초를 쓴다. 설정 항목은 이미 있으므로 `getattr` 우회를 지우고 실제 설정을 읽는다. 그리고 `lifecycle_max_concurrency + inline_db_max_concurrency <= db_pool_size + db_max_overflow` 관계를 설정 검증에 넣는다. DB 연결이 실제 상한이므로 두 실행기가 그것을 넘겨 잡지 못하게 한다.
+Chat `adapters/http/app.py`의 `_new_lifecycle_runner()`는 `lifecycle_max_concurrency`(기본 2)를 `max_waiters=8`, `wait_timeout=0.25`초로 감싼다. 이 값은 부하 하네스가 한 번도 넘기지 않아 기본값 2로 돌았고, `getattr` 대체값이 씌워져 있어 이름이 바뀌어도 조용히 2로 떨어진다. `getattr` 대체값을 지워 실제 설정을 읽게 하고, 프로필이 이 값을 명시하도록 한다.
+
+그리고 `lifecycle_max_concurrency + inline_db_max_concurrency <= db_pool_size + db_max_overflow` 관계를 설정 검증에 넣는다. 지금은 `inline_db_max_concurrency`만 검사한다(`config.py:344-347`). DB 연결이 실제 상한이므로 두 실행기가 합쳐 그 상한을 넘지 못하게 한다. 이번 실행에서 Chat 쪽 거절은 관측되지 않았으므로, 이 변경은 측정된 병목의 수정이 아니라 회귀 방지다.
 
 ### 5.9 중복 경로와 죽은 설정을 지운다
 
@@ -210,7 +216,7 @@ slots = ceil(a * s * h / u)
 3. `next_due`가 과거여도 `available_at`이 최소 백오프만큼 미래로 밀린다.
 4. 완료 묶음이 `limit=20`으로 처리되고 묶음당 ACK가 한 번만 나간다.
 5. `wake_ready_completion`과 `apply_completion`이 같은 `required_turn_no`로 판정한다.
-6. 같은 `normal-1000-probe`를 다시 실행해 다음을 확인한다. 종료 p95 3초 이하, 종료 503 0건, `observer_capacity_full` 0건, `capacity_queue_full` 0건, `capacity_wait_expired` 0건, `generation_pending` 지연이 시도 대비 감소, `functional_passed` true.
+6. 같은 `normal-1000-probe`를 다시 실행해 다음을 확인한다. 종료 p95 3초 이하, 종료 503 0건, `observer_capacity_full` 0건, `capacity_queue_full` 0건, `capacity_wait_expired` 0건, REST 차선 거절 0건, `generation_pending` 지연이 시도 대비 감소, `http_admission_wait`와 `http_pool_wait` 전부 PASS, `functional_passed` true.
 7. 예산 산정식이 실행 차선의 필요 슬롯 하한을 실제로 만들어 내고, 실효 상한이 물리 자원 크기와 같아지는지 단위 시험으로 고정한다.
 
 6번이 통과하기 전에는 1,000명 목표를 다시 선언하지 않는다.
@@ -222,6 +228,7 @@ slots = ceil(a * s * h / u)
 - 중복 경로 삭제가 롤백 호환을 깨뜨릴 수 있다. 삭제는 설정 기본값 변경과 분리된 커밋으로 두고, 각 삭제마다 옛 경로를 쓰는 시험이 없는지 확인한다.
 - 재시도 백오프 복구가 정산 지연을 늘릴 수 있다. `next_due`가 미래일 때의 기존 의미를 바꾸지 않으므로, 늘어나는 것은 최소 1초뿐이다.
 - 묶음 크기를 20으로 키우면 한 묶음의 실패 반경이 커진다. `apply_completion`은 이벤트별로 유지하고, 실패한 이벤트는 기존 재시도 경로로 되돌린다.
+- 실행 차선이 15가 되면 동시에 chat-svc로 나가는 정산 요청도 늘어난다. HTTP 차선은 4를 유지하므로 나머지 시도는 HTTP 슬롯을 기다리며 실행 슬롯과 DB 세션을 쥔다. 대기가 거절이 아니므로 503은 늘지 않지만, 재실행에서 `http_admission_wait`가 커지면 실행 차선을 낮추거나 시도 도중 실행 슬롯을 놓는 후속 변경이 필요하다. 이 판단은 재실행 관측값으로 한다.
 
 ## 9. 범위 밖
 
