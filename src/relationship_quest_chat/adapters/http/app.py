@@ -100,6 +100,7 @@ from relationship_quest_chat.domain.turn_output import (
     GenerationExecutionMode,
 )
 from relationship_quest_chat.operations import admission_phases
+from relationship_quest_chat.operations import command_stages
 from relationship_quest_chat.operations.events import emit_operational_event, is_operational_token
 from relationship_quest_chat.operations.snapshot import (
     OperationsSnapshotUnavailable,
@@ -337,6 +338,7 @@ def _new_lifecycle_runner() -> BoundedCallRunner:
         max_waiters=settings.lifecycle_max_waiters,
         wait_timeout=settings.lifecycle_wait_timeout_seconds,
         thread_name_prefix="rqc-lifecycle",
+        on_acquired=command_stages.close_runner_wait,
     )
 
 
@@ -398,9 +400,24 @@ async def _lifecycle_drain_loop() -> None:
                 for _ in range(_LIFECYCLE_DRAIN_MAX_BATCHES):
                     if _lifecycle_store is None:
                         break
-                    progress = await _lifecycle_calls.run(
-                        _lifecycle_store.run_ready, role="lifecycle", limit=LIFECYCLE_CLAIM_LIMIT
-                    )
+                    # One drain consumer owns this whole batch: the claimed
+                    # commands are executed one after another on the thread that
+                    # accepted the call. execution_queue is that consumer's own
+                    # wait for a runner thread, not any one command's wait.
+                    command_stages.bind()
+                    with command_stages.phase("execution_queue"):
+                        command_stages.begin_runner_wait(reason="lifecycle")
+                        try:
+                            progress = await _lifecycle_calls.run(
+                                _lifecycle_store.run_ready,
+                                role="lifecycle",
+                                limit=LIFECYCLE_CLAIM_LIMIT,
+                            )
+                        except BaseException as error:
+                            command_stages.close_runner_wait(
+                                outcome=command_stages._outcome(error)
+                            )
+                            raise
                     if progress is None or progress.claimed == 0:
                         break
                     # Waiting/failed work can have ready work behind it. The

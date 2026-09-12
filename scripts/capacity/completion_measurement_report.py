@@ -311,6 +311,471 @@ def summarize_admission_phases(rows):
     }
 
 
+COMMAND_STAGE_SCHEMA_VERSION = 1
+# No phase nests inside another, so one command's phases may be summed. The four
+# nested spans are children of whichever phase opened them and are reported
+# apart from it, because adding a parent to its own child counts the same wall
+# time twice.
+COMMAND_STAGE_PHASES = {
+    "api": (
+        "intent_commit",
+        "dispatch_queue",
+        "dispatch_claim",
+        "http_send",
+        "completion_receive",
+        "settlement_commit",
+        "observer_wait",
+        "response_end",
+    ),
+    "chat": (
+        "command_commit",
+        "ready_wait",
+        "execution_queue",
+        "execution_claim",
+        "execution_run",
+        "completion_commit",
+    ),
+}
+COMMAND_STAGE_PHASE_PARENTS = {
+    role: {name: None for name in names} for role, names in COMMAND_STAGE_PHASES.items()
+}
+COMMAND_STAGE_NESTED = ("db_pool_wait", "db_checkout", "runner_wait", "request_owner")
+COMMAND_STAGE_IDENTITY = ("request_id", "call_id", "run_id", "operation_id", "attempt")
+COMMAND_KINDS = ("session", "end", "check")
+READY_WAIT_REASONS = ("generation", "assessment", "retry_due")
+REQUEST_OWNER_SEGMENTS = ("preparation", "binding", "upstream", "stream", "cleanup")
+_COMMAND_STAGE_INVALID = (
+    "duplicate_close",
+    "orphan_close",
+    "negative_interval",
+    "attempt_mismatch",
+    "malformed",
+    "unknown_phase",
+)
+
+
+def _command_span(row):
+    started, ended = row.get("started_ns"), row.get("ended_ns")
+    if type(started) is not int or type(ended) is not int:
+        return None
+    return (ended - started) / 1e9
+
+
+def _command_key(row, label):
+    return (
+        row.get("role"),
+        label,
+        row.get("request_id"),
+        row.get("call_id"),
+        row.get("run_id"),
+        row.get("operation_id"),
+        row.get("started_ns"),
+    )
+
+
+def summarize_command_stages(rows):
+    """Reduce command spans into per-role stages without inventing samples.
+
+    A span that never closed stays missing instead of becoming a zero sample.
+    Duplicate closes, orphan closes, negative intervals and attempt mismatches
+    are aggregation errors, not samples. Intervals are only subtracted inside one
+    process, because started_ns/ended_ns are process-local monotonic values; rows
+    from different processes are joined by identity alone. A rejection holds
+    nothing and is counted rather than turned into a duration.
+    """
+    roles, dropped, drains = {}, 0, 0
+    open_spans, closed_keys = {}, set()
+    links = Counter()
+    identity = Counter()
+
+    def role_state(name):
+        return roles.setdefault(
+            name,
+            {
+                "phases": {},
+                "nested": {},
+                "rejections": {},
+                "readiness": Counter(),
+                "ready_commits": Counter(),
+                "deadlines": {
+                    "records": 0,
+                    "budget_scopes": Counter(),
+                    "absolute_deadline_known": 0,
+                    "budget_seconds": [],
+                    "attempts": Counter(),
+                },
+            },
+        )
+
+    def phase_state(role, phase):
+        return role_state(role)["phases"].setdefault(
+            phase,
+            {
+                "seconds": [],
+                "sample_count": 0,
+                "missing_count": 0,
+                "invalid_count": 0,
+                "invalid": {name: 0 for name in _COMMAND_STAGE_INVALID},
+                "outcomes": Counter(),
+                "command_kinds": Counter(),
+                "reasons": Counter(),
+                "reason_seconds": {},
+            },
+        )
+
+    def nested_state(role, span):
+        return role_state(role)["nested"].setdefault(
+            span,
+            {
+                "seconds": [],
+                "sample_count": 0,
+                "missing_count": 0,
+                "invalid_count": 0,
+                "invalid": {name: 0 for name in _COMMAND_STAGE_INVALID},
+                "outcomes": Counter(),
+                "parents": Counter(),
+                "segments": Counter(),
+                "segment_seconds": {},
+                "permit_observed": 0,
+            },
+        )
+
+    def fault(role, kind, label, name):
+        state = phase_state(role, label) if kind == "phase" else nested_state(role, label)
+        state["invalid"][name] += 1
+        state["invalid_count"] += 1
+
+    def close(role, kind, label, row, opened):
+        state = phase_state(role, label) if kind == "phase" else nested_state(role, label)
+        if opened.get("attempt") != row.get("attempt"):
+            fault(role, kind, label, "attempt_mismatch")
+            return
+        seconds = _command_span(row)
+        if seconds is None or seconds < 0:
+            fault(role, kind, label, "negative_interval")
+            return
+        state["seconds"].append(seconds)
+        state["sample_count"] += 1
+        state["outcomes"][str(row.get("outcome"))] += 1
+        reason = row.get("reason")
+        if kind == "phase":
+            state["command_kinds"][str(row.get("command_kind"))] += 1
+            if reason is not None:
+                state["reasons"][str(reason)] += 1
+                state["reason_seconds"].setdefault(str(reason), []).append(seconds)
+        else:
+            state["parents"][str(row.get("parent_phase"))] += 1
+            segment = row.get("segment")
+            if segment is not None:
+                state["segments"][str(segment)] += 1
+                state["segment_seconds"].setdefault(str(segment), []).append(seconds)
+            if row.get("permit_ns") is not None:
+                state["permit_observed"] += 1
+
+    for row in rows:
+        event, role = row.get("event"), row.get("role")
+        if row.get("schema_version") != COMMAND_STAGE_SCHEMA_VERSION or role not in COMMAND_STAGE_PHASES:
+            fault(role if role in COMMAND_STAGE_PHASES else "api", "phase", "unknown", "malformed")
+            continue
+        if event == "command_stage_drain":
+            dropped = max(dropped, int(row.get("dropped") or 0))
+            drains += 1
+            continue
+        if event in ("command_stage_open", "command_stage"):
+            label = row.get("phase")
+            if label not in COMMAND_STAGE_PHASES[role]:
+                fault(role, "phase", str(label), "unknown_phase")
+                continue
+            kind = "phase"
+        elif event in ("command_stage_nested_open", "command_stage_nested"):
+            label = row.get("span")
+            if label not in COMMAND_STAGE_NESTED:
+                fault(role, "nested", str(label), "unknown_phase")
+                continue
+            kind = "nested"
+        elif event == "command_stage_rejection":
+            segment = str(row.get("segment"))
+            reasons = role_state(role)["rejections"].setdefault(segment, Counter())
+            reasons[str(row.get("reason"))] += 1
+            continue
+        elif event == "command_stage_readiness":
+            state = role_state(role)
+            state["readiness"][str(row.get("due_at_source"))] += 1
+            if row.get("ready_commit_ns") is not None:
+                state["ready_commits"][str(row.get("reason"))] += 1
+            continue
+        elif event == "command_stage_deadline":
+            state = role_state(role)["deadlines"]
+            state["records"] += 1
+            state["budget_scopes"][str(row.get("budget_scope"))] += 1
+            state["absolute_deadline_known"] += row.get("first_request_ns") is not None
+            if type(row.get("budget_seconds")) in (int, float):
+                state["budget_seconds"].append(float(row["budget_seconds"]))
+            state["attempts"][str(row.get("attempt"))] += 1
+            continue
+        elif event == "command_stage_link":
+            links["records"] += 1
+            learned = row.get("learned") or {}
+            for field in COMMAND_STAGE_IDENTITY:
+                links["learned_" + field] += learned.get(field) is not None
+            continue
+        else:
+            fault(role, "phase", "unknown", "malformed")
+            continue
+
+        key = _command_key(row, label)
+        if event.endswith("_open"):
+            open_spans[(kind, key)] = row
+            continue
+        for field in COMMAND_STAGE_IDENTITY:
+            identity[field] += row.get(field) is not None
+        identity["records"] += 1
+        opened = open_spans.pop((kind, key), None)
+        if (kind, key) in closed_keys:
+            fault(role, kind, label, "duplicate_close")
+            continue
+        closed_keys.add((kind, key))
+        if opened is None:
+            fault(role, kind, label, "orphan_close")
+            continue
+        close(role, kind, label, row, opened)
+
+    for (kind, key) in open_spans:
+        role, label = key[0], key[1]
+        state = phase_state(role, label) if kind == "phase" else nested_state(role, label)
+        state["missing_count"] += 1
+
+    report_roles = {}
+    for name, state in roles.items():
+        report_roles[name] = {
+            "phases": {
+                phase: {
+                    "duration_ms": distribution(values["seconds"]),
+                    "sample_count": values["sample_count"],
+                    "missing_count": values["missing_count"],
+                    "invalid_count": values["invalid_count"],
+                    "invalid": dict(values["invalid"]),
+                    "outcomes": dict(values["outcomes"]),
+                    "command_kinds": dict(values["command_kinds"]),
+                    "reasons": dict(values["reasons"]),
+                    "by_reason": {
+                        reason: distribution(seconds)
+                        for reason, seconds in sorted(values["reason_seconds"].items())
+                    },
+                }
+                for phase, values in sorted(state["phases"].items())
+            },
+            "nested": {
+                span: {
+                    "duration_ms": distribution(values["seconds"]),
+                    "sample_count": values["sample_count"],
+                    "missing_count": values["missing_count"],
+                    "invalid_count": values["invalid_count"],
+                    "invalid": dict(values["invalid"]),
+                    "outcomes": dict(values["outcomes"]),
+                    "parent_phases": dict(values["parents"]),
+                    "segments": dict(values["segments"]),
+                    "by_segment": {
+                        segment: distribution(seconds)
+                        for segment, seconds in sorted(values["segment_seconds"].items())
+                    },
+                    "permit_observed": values["permit_observed"],
+                }
+                for span, values in sorted(state["nested"].items())
+            },
+            "rejections": {
+                segment: dict(reasons)
+                for segment, reasons in sorted(state["rejections"].items())
+            },
+            "readiness": dict(state["readiness"]),
+            "ready_transition_commits": dict(state["ready_commits"]),
+            "deadlines": {
+                "records": state["deadlines"]["records"],
+                "budget_scopes": dict(state["deadlines"]["budget_scopes"]),
+                "absolute_deadline_known": state["deadlines"]["absolute_deadline_known"],
+                "budget_seconds": distribution(state["deadlines"]["budget_seconds"]),
+                "attempts": dict(state["deadlines"]["attempts"]),
+                "refreshed_per_attempt": state["deadlines"]["budget_scopes"].get("attempt", 0) > 0,
+            },
+        }
+    return {
+        "schema_version": COMMAND_STAGE_SCHEMA_VERSION,
+        "time_axis": (
+            "per-process monotonic intervals only; rows from different processes are "
+            "joined by identity and never subtracted from each other"
+        ),
+        "due_at_axis": (
+            "database_default_now is a wall clock default recorded on the row, not an "
+            "observation of when any consumer could see the command become due"
+        ),
+        "phase_parents": COMMAND_STAGE_PHASE_PARENTS,
+        "nested_spans": list(COMMAND_STAGE_NESTED),
+        "integrity": {
+            "dropped": dropped,
+            "drain_markers": drains,
+            "ok": dropped == 0,
+        },
+        "identity_coverage": dict(identity),
+        "links": dict(links),
+        "roles": report_roles,
+    }
+
+
+def _workload_windows(request_rows):
+    windows = {}
+    for row in request_rows:
+        started = row.get("started_monotonic")
+        elapsed = row.get("elapsed")
+        if type(started) not in (int, float) or type(elapsed) not in (int, float):
+            continue
+        phase = str(row.get("phase", "unspecified"))
+        low, high = windows.get(phase, (started, started + elapsed))
+        windows[phase] = (min(low, started), max(high, started + elapsed))
+    return windows
+
+
+def _workload_phase_of(windows, at):
+    if at is None:
+        return "unknown"
+    for phase, (low, high) in sorted(windows.items(), key=lambda item: item[1][0]):
+        if low <= at <= high:
+            return phase
+    return "outside_workload_phases"
+
+
+def summarize_request_owner(capacity_events, *, request_rows=(), command_stage_rows=()):
+    """Decompose one request owner's lifetime and say where its refusals happened.
+
+    Preparation, binding and stream come from the existing stream-capacity events.
+    Upstream and cleanup come from command-stage request_owner spans, and report
+    zero observed samples rather than zero milliseconds when that evidence is not
+    present. Occupancy counters attached to a rejection are samples taken at the
+    instant of that refusal; they are not time averages and the two are reported
+    separately so they cannot be confused.
+    """
+    windows = _workload_windows(request_rows)
+    segments = {
+        name: {"seconds": [], "sample_count": 0, "source": "not_observed"}
+        for name in REQUEST_OWNER_SEGMENTS
+    }
+    rejections = {
+        "total": 0,
+        "by_reason": Counter(),
+        "by_capacity_phase": Counter(),
+        "by_workload_phase": Counter(),
+    }
+    at_rejection = {name: [] for name in ("request_owners", "binding_waiters", "active_streams")}
+    observed = {}
+    events_seen = 0
+
+    for event in capacity_events:
+        if event.get("source") != "stream_capacity":
+            continue
+        events_seen += 1
+        phase = str(event.get("phase"))
+        outcome = str(event.get("outcome"))
+        at = event.get("capacityAtMonotonicSeconds")
+        workload = _workload_phase_of(windows, at)
+        bucket = observed.setdefault(
+            workload,
+            {"samples": 0, "request_owners": [], "binding_waiters": [], "active_streams": []},
+        )
+        bucket["samples"] += 1
+        for key in at_rejection:
+            value = event.get(key)
+            if type(value) is int:
+                bucket[key].append(value)
+        if outcome == "rejected":
+            rejections["total"] += 1
+            rejections["by_reason"][str(event.get("reason"))] += 1
+            rejections["by_capacity_phase"][phase] += 1
+            rejections["by_workload_phase"][workload] += 1
+            for key in at_rejection:
+                value = event.get(key)
+                if type(value) is int:
+                    at_rejection[key].append(value)
+            # A refusal is instantaneous and holds nothing, so its duration is
+            # never added to a segment sample.
+            continue
+        if phase in segments and type(event.get("duration_ms")) in (int, float):
+            segments[phase]["seconds"].append(event["duration_ms"] / 1000)
+            segments[phase]["sample_count"] += 1
+            segments[phase]["source"] = "stream_capacity_event"
+
+    command_report = summarize_command_stages(command_stage_rows) if command_stage_rows else None
+    if command_report is not None:
+        for role in command_report["roles"].values():
+            owner = role["nested"].get("request_owner")
+            if owner is None:
+                continue
+            for name, values in owner["by_segment"].items():
+                if name not in segments or not values["count"]:
+                    continue
+                if segments[name]["source"] == "stream_capacity_event":
+                    continue
+                segments[name] = {
+                    "seconds": None,
+                    "sample_count": values["count"],
+                    "source": "command_stage",
+                    "duration_ms": values,
+                }
+
+    def summary(values):
+        if not values:
+            return {"count": 0, "min": None, "mean": None, "max": None}
+        return {
+            "count": len(values),
+            "min": min(values),
+            "mean": round(sum(values) / len(values), 4),
+            "max": max(values),
+        }
+
+    return {
+        "schema_version": COMMAND_STAGE_SCHEMA_VERSION,
+        "capacity_events": events_seen,
+        "segments": {
+            name: (
+                {
+                    "duration_ms": value["duration_ms"],
+                    "sample_count": value["sample_count"],
+                    "source": value["source"],
+                }
+                if value.get("seconds") is None
+                else {
+                    "duration_ms": distribution(value["seconds"]),
+                    "sample_count": value["sample_count"],
+                    "source": value["source"],
+                }
+            )
+            for name, value in segments.items()
+        },
+        "rejections": {
+            "total": rejections["total"],
+            "by_reason": dict(rejections["by_reason"]),
+            "by_capacity_phase": dict(rejections["by_capacity_phase"]),
+            "by_workload_phase": dict(rejections["by_workload_phase"]),
+        },
+        "at_rejection": {name: summary(values) for name, values in at_rejection.items()},
+        "by_workload_phase": {
+            name: {
+                "capacity_samples": bucket["samples"],
+                **{key: summary(bucket[key]) for key in at_rejection},
+            }
+            for name, bucket in sorted(observed.items())
+        },
+        "workload_windows": {
+            name: {"start": round(low, 3), "end": round(high, 3)}
+            for name, (low, high) in sorted(windows.items(), key=lambda item: item[1][0])
+        },
+        "scope": (
+            "at_rejection values are samples taken at the instant of each refusal and are "
+            "not time averages; by_workload_phase covers every observed stream-capacity "
+            "event in that window. Segments with source=not_observed have no evidence in "
+            "this input and are not zero milliseconds."
+        ),
+    }
+
+
 def summarize_phases(rows):
     pairs = {
         "chat_complete_to_received": ("chat_completed_at", "api_received_at"),
@@ -398,6 +863,16 @@ def collect_database_phases(runtime_path, output):
             ),
         },
     )
+
+
+def _stream_capacity_events(root):
+    """Read only the API telemetry rows this decomposition needs."""
+    from scripts.capacity.telemetry import read_telemetry
+
+    evidence = read_telemetry(root / "api.telemetry.jsonl")
+    return [
+        event for event in evidence["events"] if event.get("source") == "stream_capacity"
+    ]
 
 
 def rejection_evidence(root):
@@ -496,6 +971,12 @@ def artifact_summary(root, scenario):
         "rejections": rejection_evidence(root),
         "cleanup": read_json(root / "cleanup.json"),
         "admission_phases": summarize_admission_phases(read_rows(root / "admission-phases.jsonl")),
+        "command_stages": summarize_command_stages(read_rows(root / "command-stages.jsonl")),
+        "request_owner": summarize_request_owner(
+            _stream_capacity_events(root),
+            request_rows=rows,
+            command_stage_rows=read_rows(root / "command-stages.jsonl"),
+        ),
         "database_phases": read_json(root / "completion-phases.json"),
         "database_phase_error": read_json(root / "completion-phases-error.json"),
         "hashes": {

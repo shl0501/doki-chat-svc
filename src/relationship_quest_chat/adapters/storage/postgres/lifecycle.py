@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
@@ -21,6 +22,7 @@ from relationship_quest_chat.adapters.storage.postgres.repository import (
 )
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
 from relationship_quest_chat.domain.chapter.settlement import SettlementNotReady
+from relationship_quest_chat.operations import command_stages
 from relationship_quest_chat.operations.events import MAX_EVENT_TURN_COUNT, emit_operational_event
 from relationship_quest_chat.ports.chapter_run_repository import (
     ConcurrentRunUpdate,
@@ -200,7 +202,12 @@ class PostgresLifecycleCommandStore:
     ) -> LifecycleCommandStatus:
         fingerprint = _fingerprint(command)
         table = schema.lifecycle_commands
-        with self._engine.begin() as conn:
+        command_stages.bind(
+            run_id=command.run_id,
+            operation_id=command.operation_id,
+            request_id=command.client_action_id,
+        )
+        with command_stages.phase("command_commit"), self._engine.begin() as conn:
             _set_local_timeouts(conn)
             existing_op = self._command_by_operation(conn, command.operation_id, lock=True)
             if existing_op is not None:
@@ -265,11 +272,23 @@ class PostgresLifecycleCommandStore:
 
     def run_ready(self, *, limit: int = LIFECYCLE_CLAIM_LIMIT) -> LifecycleProgress:
         self._repository.recover_expired_inline_generation_leases(batch=limit)
-        claims = self._claim_work(limit=limit)
+        command_stages.bind()
+        batch_id = uuid4().hex
+        with command_stages.phase("execution_claim", batch_id=batch_id):
+            claims = self._claim_work(limit=limit)
         waiting = succeeded = failed = 0
-        for claim in claims:
+        for position, claim in enumerate(claims):
+            # Every claim in this batch runs on the one thread that entered
+            # run_ready, so `batch_position` is the serial order the drain
+            # actually executed, not a scheduling hint.
+            command_stages.bind(operation_id=claim.operation_id)
+            command_stages.close_ready_wait()
             try:
-                state = self._run_claim(claim)
+                with command_stages.phase(
+                    "execution_run", batch_id=batch_id, batch_position=position,
+                    batch_size=len(claims),
+                ):
+                    state = self._run_claim(claim)
             except Exception:
                 self._record_retry(claim, "LIFECYCLE_COMMAND_ERROR")
                 waiting += 1
@@ -293,7 +312,12 @@ class PostgresLifecycleCommandStore:
             raise ValueError("limit must be an integer from 1 to 20")
         token = uuid4()
         table = schema.lifecycle_commands
-        with self._engine.begin() as conn:
+        command_stages.bind()
+        # The SUCCEEDED transition itself commits inside execution_run, so this
+        # phase is the delivery commit that follows it and the two are never
+        # added together.
+        with command_stages.phase("completion_commit", operation="claim"), \
+                self._engine.begin() as conn:
             _set_local_timeouts(conn)
             rows = (
                 conn.execute(
@@ -403,7 +427,9 @@ class PostgresLifecycleCommandStore:
             raise ValueError("at most 20 lifecycle completions can be acknowledged at once")
         acked: list[str] = []
         table = schema.lifecycle_commands
-        with self._engine.begin() as conn:
+        command_stages.bind()
+        with command_stages.phase("completion_commit", operation="ack"), \
+                self._engine.begin() as conn:
             _set_local_timeouts(conn)
             # Acquire the whole bounded identity set before the first counter release.
             # Oppositely ordered ACK batches cannot hold the global row while
@@ -776,6 +802,17 @@ class PostgresLifecycleCommandStore:
         *,
         cutoff: int | None,
     ):
+        # available_at is a database wall clock default, so the readiness record
+        # names that source instead of letting a reducer read it as the moment the
+        # command became observable to any consumer.
+        command_stages.note_ready_wait(
+            "generation" if state is LifecycleCommandState.PENDING else "assessment"
+        )
+        command_stages.readiness(
+            due_at_source="committed_transition",
+            ready_commit_ns=time.monotonic_ns(),
+            reason="generation" if state is LifecycleCommandState.PENDING else "assessment",
+        )
         table = schema.lifecycle_commands
         return (
             conn.execute(
@@ -816,6 +853,13 @@ class PostgresLifecycleCommandStore:
         )
 
     def _record_retry(self, claim: _WorkClaim, error_code: str) -> None:
+        command_stages.bind(operation_id=claim.operation_id)
+        command_stages.note_ready_wait("retry_due")
+        command_stages.readiness(
+            due_at_source="committed_transition",
+            ready_commit_ns=time.monotonic_ns(),
+            reason="retry_due",
+        )
         table = schema.lifecycle_commands
         with self._engine.begin() as conn:
             _set_local_timeouts(conn)
