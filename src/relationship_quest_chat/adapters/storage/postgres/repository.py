@@ -69,6 +69,7 @@ from relationship_quest_chat.domain.turn_output import (
     character_text_segments,
     generation_user_text_equal,
 )
+from relationship_quest_chat.operations import admission_phases
 from relationship_quest_chat.ports.chapter_run_repository import (
     AssessmentJob,
     AssessmentProjectionOutcome,
@@ -999,7 +1000,7 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
     # -- asynchronous turn output generation -----------------------------
 
     def require_generation_eligible(self, run_id: str) -> None:
-        with self._engine.begin() as conn:
+        with admission_phases.db_call("require_generation_eligible"), self._engine.begin() as conn:
             status = conn.execute(
                 sa.select(schema.chapter_runs.c.status).where(schema.chapter_runs.c.id == run_id)
             ).scalar_one_or_none()
@@ -1043,7 +1044,7 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
     def generation_job_for_message(
         self, run_id: str, client_message_id: str
     ) -> GenerationJob | None:
-        with self._engine.begin() as conn:
+        with admission_phases.db_call("generation_job_for_message"), self._engine.begin() as conn:
             row = (
                 conn.execute(
                     sa.select(schema.generation_jobs).where(
@@ -1164,7 +1165,7 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
     ) -> GenerationAttemptStart:
         receipt = receipt or GenerationAdmissionReceipt()
         jobs = schema.generation_jobs
-        with self._engine.begin() as conn:
+        with admission_phases.db_call("start_generation_attempt"), self._engine.begin() as conn:
             existing = (
                 conn.execute(
                     sa.select(jobs)
@@ -2275,11 +2276,11 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
 
 
     def assessment_admission_replaces_legacy(self, run_id):
-        with self._engine.connect() as conn:
+        with admission_phases.db_call("assessment_admission_replaces_legacy"), self._engine.connect() as conn:
             return admission.replaces_legacy(conn, run_id)
 
     def pending_assessment_count(self, run_id: str) -> int:
-        with self._engine.connect() as conn:
+        with admission_phases.db_call("pending_assessment_count"), self._engine.connect() as conn:
             return int(conn.scalar(sa.select(schema.capacity_counters.c.used).where(
                 schema.capacity_counters.c.scope == "assessment_run:" + run_id
             )) or 0)

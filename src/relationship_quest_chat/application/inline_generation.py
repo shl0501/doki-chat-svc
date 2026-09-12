@@ -49,6 +49,7 @@ from relationship_quest_chat.domain.turn_output import (
     generation_user_text_equal,
     segment_dialogue,
 )
+from relationship_quest_chat.operations import admission_phases
 from relationship_quest_chat.operations.events import (
     emit_operational_event,
     is_operational_token,
@@ -291,7 +292,8 @@ class InlineGenerationService:
             raise GenerationCapacityExceeded("generation service is draining")
         if run_id in self._live_runs:
             raise GenerationInProgress(f"generation owner still active for run: {run_id}")
-        lease = await self._capacity.acquire()
+        with admission_phases.phase("provider_wait"):
+            lease = await self._capacity.acquire()
         if self._shutdown_task is not None:
             await lease.release()
             raise GenerationCapacityExceeded("generation service is draining")
@@ -307,7 +309,10 @@ class InlineGenerationService:
 
         async def admission():
             try:
-                started = await self._calls.run(operation, run_id, *args, receipt=receipt, **kwargs)
+                with admission_phases.phase("admission_tx"):
+                    started = await self._calls.run(
+                        operation, run_id, *args, receipt=receipt, **kwargs
+                    )
             except BaseException:
                 if receipt.started is None:
                     # The adapter never reached its before-commit STARTED receipt.
@@ -815,6 +820,8 @@ class InlineGenerationSession:
         stream = self._service._text.stream(self.job)
         iterator = self._iterator = stream.__aiter__()
         provider_started = time.monotonic()
+        provider_span = admission_phases.begin("provider_run")
+        provider_outcome = "ok"
         self._pending = None
         try:
             async with asyncio.timeout(self._service._provider_timeout) as provider_deadline:
@@ -965,6 +972,7 @@ class InlineGenerationSession:
                     yield InlineEvent("output_ready", durable=committed.output_ready)
                     return
         except (asyncio.CancelledError, GeneratorExit) as exc:
+            provider_outcome = "cancelled"
             self._provider_uncertain |= getattr(exc, "provider_cleanup_incomplete", False)
             self._emit(
                 "generation.execution_cancelled"
@@ -975,12 +983,14 @@ class InlineGenerationSession:
             )
             raise
         except BoundedCallCapacityExceeded:
+            provider_outcome = "rejected"
             if not self.process_owned:
                 raise
             self._cleanup_failure_code = "GENERATION_STORAGE_CAPACITY_EXCEEDED"
             event = await self._fail(self._cleanup_failure_code, retryable=True)
             yield InlineEvent(event.event_type, durable=event)
         except (AuthorClientError, TimeoutError, ValueError) as exc:
+            provider_outcome = "timeout" if isinstance(exc, TimeoutError) else "error"
             fields: dict[str, object] = {
                 "role": "generation",
                 "failureKind": provider_failure_kind(exc),
@@ -1002,6 +1012,7 @@ class InlineGenerationSession:
             )
             yield InlineEvent("failed", durable=event)
         except StaleGenerationClaim:
+            provider_outcome = "rejected"
             event = await self._service._calls.run(
                 self._service._repository.generation_terminal_event,
                 self.job.job_id,
@@ -1015,6 +1026,8 @@ class InlineGenerationSession:
                     resolution=("output_ready" if self._committed else "failed"),
                 )
                 yield InlineEvent(event.event_type, durable=event)
+        finally:
+            admission_phases.end(provider_span, outcome=provider_outcome)
 
     async def _opening_events(self) -> AsyncIterator[InlineEvent]:
         draft_id = f"draft_{uuid4().hex}"

@@ -99,6 +99,7 @@ from relationship_quest_chat.domain.turn_output import (
     TERMINAL_GENERATION_EVENTS,
     GenerationExecutionMode,
 )
+from relationship_quest_chat.operations import admission_phases
 from relationship_quest_chat.operations.events import emit_operational_event, is_operational_token
 from relationship_quest_chat.operations.snapshot import (
     OperationsSnapshotUnavailable,
@@ -804,6 +805,8 @@ async def _platform_identity_and_request_id(request: Request, call_next):
         _emit_http_completion(request, response.status_code, None, started)
         return response
     request.state.request_id = request_id
+    # 두 프로세스가 같은 id 로 구간을 잇는다. 시간축은 프로세스별로 따로 본다.
+    admission_phases.bind(request_id)
     response = None
     if request.url.path == "/internal/operations" or _requires_lifecycle_internal_auth(
         request.url.path

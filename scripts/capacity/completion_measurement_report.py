@@ -95,6 +95,222 @@ def summarize_schedule(rows, *, planned, window):
     }
 
 
+ADMISSION_SCHEMA_VERSION = 1
+# No phase nests inside another, so a role's phases may be summed. db_call and
+# db_session rows are children of the phase that opened them and stay separate.
+ADMISSION_PHASE_PARENTS = {
+    "api": {
+        "context": None,
+        "admission_tx": None,
+        "upstream_headers": None,
+        "accepted_commit": None,
+    },
+    "chat": {"admission_tx": None, "provider_wait": None, "provider_run": None},
+}
+_ADMISSION_INVALID = (
+    "duplicate_close",
+    "orphan_close",
+    "negative_interval",
+    "attempt_mismatch",
+    "malformed",
+)
+
+
+def _admission_span(row):
+    started, ended = row.get("started_ns"), row.get("ended_ns")
+    if type(started) is not int or type(ended) is not int:
+        return None
+    return (ended - started) / 1e9
+
+
+def summarize_admission_phases(rows):
+    """Pair open and close admission records without inventing samples.
+
+    A span that never closed stays missing instead of becoming a zero sample.
+    Duplicate closes, negative intervals and attempt mismatches are aggregation
+    errors, not samples. Intervals are only subtracted inside one process because
+    started_ns/ended_ns are process-local monotonic values; rows from different
+    processes are joined by correlation id alone.
+    """
+    roles, dropped, drains = {}, 0, 0
+    open_spans, closed_keys = {}, set()
+    links = Counter()
+
+    def role_state(name):
+        return roles.setdefault(
+            name,
+            {
+                "phases": {},
+                "db_sessions": {},
+                "db_calls": {},
+                "sessions_per_correlation": Counter(),
+                "session_order": Counter(),
+                "_orders": {},
+            },
+        )
+
+    def phase_state(role, phase):
+        return role_state(role)["phases"].setdefault(
+            phase,
+            {
+                "seconds": [],
+                "sample_count": 0,
+                "missing_count": 0,
+                "invalid_count": 0,
+                "invalid": {name: 0 for name in _ADMISSION_INVALID},
+                "outcomes": Counter(),
+            },
+        )
+
+    def fault(role, phase, name):
+        state = phase_state(role, phase)
+        state["invalid"][name] += 1
+        state["invalid_count"] += 1
+
+    for row in rows:
+        event, role = row.get("event"), row.get("role")
+        if row.get("schema_version") != ADMISSION_SCHEMA_VERSION or role not in ("api", "chat"):
+            fault(role if role in ("api", "chat") else "api", "unknown", "malformed")
+            continue
+        if event == "admission_phase_drain":
+            dropped = max(dropped, int(row.get("dropped") or 0))
+            drains += 1
+        elif event == "admission_phase_open":
+            key = (role, row.get("phase"), row.get("correlation_id"), row.get("started_ns"))
+            open_spans[key] = row
+        elif event == "admission_phase":
+            phase = row.get("phase")
+            key = (role, phase, row.get("correlation_id"), row.get("started_ns"))
+            opened = open_spans.pop(key, None)
+            if key in closed_keys:
+                fault(role, phase, "duplicate_close")
+                continue
+            closed_keys.add(key)
+            if opened is None:
+                fault(role, phase, "orphan_close")
+                continue
+            if opened.get("attempt") != row.get("attempt"):
+                fault(role, phase, "attempt_mismatch")
+                continue
+            seconds = _admission_span(row)
+            if seconds is None or seconds < 0:
+                fault(role, phase, "negative_interval")
+                continue
+            state = phase_state(role, phase)
+            state["seconds"].append(seconds)
+            state["sample_count"] += 1
+            state["outcomes"][str(row.get("outcome"))] += 1
+        elif event == "admission_db_session":
+            label = str(row.get("phase"))
+            state = role_state(role)["db_sessions"].setdefault(
+                label,
+                {
+                    "wait": [],
+                    "hold": [],
+                    "sample_count": 0,
+                    "invalid_count": 0,
+                    "never_acquired": 0,
+                    "commits": 0,
+                    "rollbacks": 0,
+                    "outcomes": Counter(),
+                },
+            )
+            state["sample_count"] += 1
+            state["commits"] += int(row.get("commits") or 0)
+            state["rollbacks"] += int(row.get("rollbacks") or 0)
+            state["outcomes"][str(row.get("outcome"))] += 1
+            acquired, released = row.get("acquired_ns"), row.get("released_ns")
+            started = row.get("started_ns")
+            if acquired is None:
+                state["never_acquired"] += 1
+            elif type(started) is int and type(released) is int and started <= acquired <= released:
+                state["wait"].append((acquired - started) / 1e9)
+                state["hold"].append(max(0, released - acquired) / 1e9)
+            else:
+                state["invalid_count"] += 1
+            order = role_state(role)["_orders"].setdefault(row.get("correlation_id"), [])
+            order.append(label)
+        elif event == "admission_db_call":
+            label = str(row.get("operation"))
+            state = role_state(role)["db_calls"].setdefault(
+                label, {"seconds": [], "sample_count": 0, "outcomes": Counter()}
+            )
+            seconds = _admission_span(row)
+            if seconds is None or seconds < 0:
+                fault(role, str(row.get("phase")), "negative_interval")
+                continue
+            state["seconds"].append(seconds)
+            state["sample_count"] += 1
+            state["outcomes"][str(row.get("outcome"))] += 1
+            order = role_state(role)["_orders"].setdefault(row.get("correlation_id"), [])
+            order.append(label)
+        elif event == "admission_link":
+            links["records"] += 1
+            links["with_turn_id"] += row.get("turn_id") is not None
+            links["with_run_id"] += row.get("run_id") is not None
+            links["with_job_id"] += row.get("generation_job_id") is not None
+
+    for (role, phase, _, _) in open_spans:
+        phase_state(role, phase)["missing_count"] += 1
+
+    report_roles = {}
+    for name, state in roles.items():
+        for correlation, order in state["_orders"].items():
+            state["sessions_per_correlation"][len(order)] += 1
+            state["session_order"][" > ".join(order)] += 1
+        report_roles[name] = {
+            "phases": {
+                phase: {
+                    "duration_ms": distribution(values["seconds"]),
+                    "sample_count": values["sample_count"],
+                    "missing_count": values["missing_count"],
+                    "invalid_count": values["invalid_count"],
+                    "invalid": dict(values["invalid"]),
+                    "outcomes": dict(values["outcomes"]),
+                }
+                for phase, values in sorted(state["phases"].items())
+            },
+            "db_sessions": {
+                label: {
+                    "pool_wait_ms": distribution(values["wait"]),
+                    "pool_hold_ms": distribution(values["hold"]),
+                    "sample_count": values["sample_count"],
+                    "invalid_count": values["invalid_count"],
+                    "never_acquired": values["never_acquired"],
+                    "commits": values["commits"],
+                    "rollbacks": values["rollbacks"],
+                    "outcomes": dict(values["outcomes"]),
+                }
+                for label, values in sorted(state["db_sessions"].items())
+            },
+            "db_calls": {
+                label: {
+                    "duration_ms": distribution(values["seconds"]),
+                    "sample_count": values["sample_count"],
+                    "outcomes": dict(values["outcomes"]),
+                }
+                for label, values in sorted(state["db_calls"].items())
+            },
+            "sessions_per_correlation": dict(sorted(state["sessions_per_correlation"].items())),
+            "session_order": dict(state["session_order"].most_common(10)),
+        }
+    return {
+        "schema_version": ADMISSION_SCHEMA_VERSION,
+        "time_axis": (
+            "per-process monotonic intervals only; rows from different processes are "
+            "joined by correlation id and never subtracted from each other"
+        ),
+        "phase_parents": ADMISSION_PHASE_PARENTS,
+        "integrity": {
+            "dropped": dropped,
+            "drain_markers": drains,
+            "ok": dropped == 0,
+        },
+        "links": dict(links),
+        "roles": report_roles,
+    }
+
+
 def summarize_phases(rows):
     pairs = {
         "chat_complete_to_received": ("chat_completed_at", "api_received_at"),
@@ -279,6 +495,7 @@ def artifact_summary(root, scenario):
         ),
         "rejections": rejection_evidence(root),
         "cleanup": read_json(root / "cleanup.json"),
+        "admission_phases": summarize_admission_phases(read_rows(root / "admission-phases.jsonl")),
         "database_phases": read_json(root / "completion-phases.json"),
         "database_phase_error": read_json(root / "completion-phases-error.json"),
         "hashes": {
