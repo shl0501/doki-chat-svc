@@ -1,8 +1,11 @@
-"""R00 evidence: how the current lifecycle drain orders independent runs.
+"""Evidence for how lifecycle execution orders independent runs.
 
 These are deterministic structural reproductions, not performance measurements.
 Execution order is fixed with `threading.Event`, so nothing here passes or fails
 because of how fast the host happens to be.
+
+R00 wrote this file to characterize the serial batch drain. R02 inverted the one
+assertion pair R00 marked for it; everything else is unchanged and still passes.
 """
 
 from __future__ import annotations
@@ -161,55 +164,51 @@ def _trace_executions(lifecycle, *, release):
     return order, started, held, first_started
 
 
-def test_serial_drain_blocks_an_independent_run_until_the_first_finishes(pg_clean):
-    """CHARACTERIZATION of today's serial drain. Stage R02 owns inverting this.
+def test_ready_execution_starts_an_independent_run_while_another_is_held(pg_clean):
+    """R00's characterization, inverted by R02 exactly where R00 marked it.
 
-    `run_ready` claims a batch and then executes those claims one after another in
-    a for loop on the single thread that entered it. While run A's execution is
-    held, run B's execution does not start, even though B is an entirely separate
-    run with no lock, aggregate or state in common with A.
+    R00 recorded this as
+    `test_serial_drain_blocks_an_independent_run_until_the_first_finishes`: one
+    consumer claimed a batch of 20 and executed the claims in a for loop on the
+    thread that entered `run_ready`, so while run A's execution was held, run B
+    did not start at all. R02 gives each ready command its own execution
+    consumer, each claiming exactly one command, so both marked assertions are
+    inverted: B starts while A is held, and the recorded order interleaves.
 
-    This test pins the current behavior so the change that fixes it is visible.
-    When stage R02 gives each ready command its own execution consumer, R02 must
-    invert the two assertions marked below to "B starts while A is held" and
-    "the recorded order interleaves". R02 owns that edit; R00 only records that
-    today the answer is no.
-
-    R02 note: inverting the first assertion turns a bounded negative wait into a
-    positive `started[other].wait(...)`, which waits only as long as it must and
-    removes the fixed timeout this direction needs.
+    The negative bounded wait R00 needed is gone. A positive wait returns as soon
+    as B starts, so this direction has no timing dependency.
     """
     lifecycle = _two_ready_runs(pg_clean)
     release = threading.Event()
     order, started, held, first_started = _trace_executions(lifecycle, release=release)
     progress: list = []
-    drain = threading.Thread(
-        target=lambda: progress.append(lifecycle.run_ready(limit=LIFECYCLE_CLAIM_LIMIT)),
-        name="r00-drain",
-    )
-    drain.start()
+    results = threading.Lock()
+
+    def consume() -> None:
+        result = lifecycle.run_one_ready()
+        with results:
+            progress.append(result)
+
+    consumers = [
+        threading.Thread(target=consume, name=f"r02-drain-{index}") for index in range(2)
+    ]
+    for consumer in consumers:
+        consumer.start()
     try:
         assert first_started.wait(30), "no execution began"
         first = held[0]
         other = next(name for name in started if name != first)
-        # R02 inverts this: after R02 an independent run must start here.
-        assert not started[other].wait(2), (
-            "the second run started while the first was held; the serial drain no longer blocks "
-            "independent runs and this characterization must be inverted"
+        assert started[other].wait(30), (
+            "an independent run still did not start while another run's execution was held"
         )
     finally:
         release.set()
-        drain.join(60)
-    assert not drain.is_alive()
+        for consumer in consumers:
+            consumer.join(60)
+    assert not any(consumer.is_alive() for consumer in consumers)
 
-    # R02 inverts this too: the order must be allowed to interleave afterwards.
-    assert order == [
-        ("start", first),
-        ("finish", first),
-        ("start", other),
-        ("finish", other),
-    ]
-    assert progress[0].claimed == 2
+    assert order.index(("start", other)) < order.index(("finish", first))
+    assert sum(result.claimed for result in progress) == 2
 
 
 def test_same_run_commands_stay_serialized_under_the_existing_lock_order(pg_clean):

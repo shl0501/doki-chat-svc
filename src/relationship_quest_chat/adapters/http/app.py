@@ -73,7 +73,6 @@ from relationship_quest_chat.adapters.llm.role_clients import EnvRoleClientFacto
 from relationship_quest_chat.adapters.outbound.tts import tts_client_for
 from relationship_quest_chat.adapters.storage.postgres.engine import build_postgres_engine
 from relationship_quest_chat.adapters.storage.postgres.lifecycle import (
-    LIFECYCLE_CLAIM_LIMIT,
     LifecycleAck,
     LifecycleAdmissionDisabled,
     LifecycleCommand,
@@ -149,18 +148,17 @@ async def _lifespan(_app: FastAPI):
         LOGGER.info("generation fleet allocation validated: %s", report)
     if isinstance(_lifecycle_calls, BoundedCallRunner) and _lifecycle_calls.closed:
         _lifecycle_calls = _new_lifecycle_runner()
-    lifecycle_task = _start_lifecycle_drain()
+    lifecycle_tasks = _start_lifecycle_drain()
     try:
         if RuntimeSettings.from_env().generation_execution_mode is GenerationExecutionMode.WORKER:
             await _draft_stream_hub.start()
         yield
     finally:
-        if lifecycle_task is not None:
-            lifecycle_task.cancel()
-            try:
-                await lifecycle_task
-            except asyncio.CancelledError:
-                pass
+        # The consumers stop accepting new claims here. Whatever they already
+        # handed to the executor keeps running; the runner's own close is what
+        # waits for those futures, and a permit is returned only when its future
+        # is actually done.
+        await _stop_lifecycle_drain(lifecycle_tasks)
         await _inline_capacity.close()
         await _inline_generation.aclose()
         await _inline_calls.close()
@@ -339,6 +337,43 @@ _canonical_read_calls = BoundedCallRunner(
 )
 
 
+# The shared lifecycle runner serves two kinds of work. Control is the HTTP
+# command surface: accept, status, completion claim, release and ACK, plus the
+# run-event receipts. Execution is the drain that claims a ready command and
+# performs it. Both keep sharing the existing `lifecycle_max_concurrency` thread
+# budget; only the way that budget is shared changed.
+LIFECYCLE_CONTROL_ROLE = "lifecycle_control"
+LIFECYCLE_EXECUTION_ROLE = "lifecycle_execution"
+LIFECYCLE_RUNNER_ROLES = (LIFECYCLE_CONTROL_ROLE, LIFECYCLE_EXECUTION_ROLE)
+
+
+def _lifecycle_role_reservations(limit: int) -> dict[str, int]:
+    """Per-role floors inside the unchanged total. Idle floors are borrowed.
+
+    One slot is the control floor, so a waiting control call takes the next
+    returned slot instead of queueing behind execution. The remainder is the
+    execution floor, so a continuous stream of control calls cannot keep
+    execution out for an unbounded number of returned slots. Neither floor idles:
+    a role with nothing waiting lends its floor to the other.
+
+    A one-thread runner has no room for two floors. There both floors are zero
+    and the two roles simply share the single slot, which executes commands
+    serially. That configuration is safe, and it is not an improvement.
+    """
+    if limit < 2:
+        return {LIFECYCLE_CONTROL_ROLE: 0, LIFECYCLE_EXECUTION_ROLE: 0}
+    return {LIFECYCLE_CONTROL_ROLE: 1, LIFECYCLE_EXECUTION_ROLE: limit - 1}
+
+
+def _lifecycle_execution_consumers(limit: int) -> int:
+    """Fixed consumer count, read from runtime settings and never above the runner.
+
+    The backlog does not change this number: consumers claim one command each and
+    come back, so a large backlog makes more passes rather than more tasks.
+    """
+    return max(1, limit)
+
+
 def _new_lifecycle_runner() -> BoundedCallRunner:
     settings = _inline_settings
     return BoundedCallRunner(
@@ -347,6 +382,9 @@ def _new_lifecycle_runner() -> BoundedCallRunner:
         wait_timeout=settings.lifecycle_wait_timeout_seconds,
         thread_name_prefix="rqc-lifecycle",
         on_acquired=command_stages.runner_acquired,
+        roles=LIFECYCLE_RUNNER_ROLES,
+        reservations=_lifecycle_role_reservations(settings.lifecycle_max_concurrency),
+        default_role=LIFECYCLE_CONTROL_ROLE,
     )
 
 
@@ -371,79 +409,161 @@ app.include_router(
         _run_events_store,
         internal_token=lambda: os.getenv("RQC_INTERNAL_AUTH_TOKEN"),
         runner=lambda: _lifecycle_calls,
+        # Run-event receipts are control-side calls on the same shared runner, so
+        # they take the control floor rather than competing as a third role that
+        # the fixed thread budget has no reservation left for.
+        role=LIFECYCLE_CONTROL_ROLE,
     )
 )
 
 
-_lifecycle_wake: asyncio.Event | None = None
-_LIFECYCLE_DRAIN_MAX_BATCHES = 8
+class _LifecycleWake:
+    """Revision-counted wake shared by every execution consumer.
+
+    A shared `asyncio.Event` cannot carry this: whichever consumer clears it
+    consumes the signal for all of them, so a commit that arrives while the other
+    consumers are mid-scan can be dropped and its command then waits for the
+    fallback poll. Here a consumer reads the revision before it scans and waits
+    only for the revision to move past what it read. A signal published during a
+    scan is therefore already visible when that consumer starts waiting, and no
+    consumer can clear another's signal.
+    """
+
+    def __init__(self) -> None:
+        self._revision = 0
+        self._waiters: set[asyncio.Event] = set()
+
+    @property
+    def revision(self) -> int:
+        return self._revision
+
+    @property
+    def waiting(self) -> int:
+        return len(self._waiters)
+
+    def signal(self) -> None:
+        # HTTP acceptance and stream cleanup run on the owning event loop.
+        self._revision += 1
+        for waiter in self._waiters:
+            waiter.set()
+
+    async def wait(self, seen: int, *, timeout: float | None) -> int:
+        if self._revision != seen:
+            return self._revision
+        waiter = asyncio.Event()
+        self._waiters.add(waiter)
+        try:
+            async with asyncio.timeout(timeout):
+                await waiter.wait()
+        except TimeoutError:
+            # Assessment workers and detached generation can commit in another
+            # process or without a live stream. The durable due scan is
+            # authoritative, so the poll is a fallback and not the main path.
+            pass
+        finally:
+            self._waiters.discard(waiter)
+        return self._revision
+
+
+class _LifecycleSweepSchedule:
+    """Keeps the global expired-generation sweep on its own period and batch.
+
+    `run_ready` ran the sweep once per batch call. Single-claim execution would
+    otherwise run the whole global sweep once per claimed command, which is a
+    different and much heavier schedule. One consumer takes the sweep at most
+    once per poll interval; the per-run necessity check inside the claim is
+    untouched and still runs for every command that executes.
+    """
+
+    def __init__(self, interval: float) -> None:
+        self._interval = interval
+        self._next_at = 0.0
+        self._holder_present = False
+
+    def take(self) -> bool:
+        if self._holder_present or time.monotonic() < self._next_at:
+            return False
+        self._holder_present = True
+        return True
+
+    def done(self) -> None:
+        self._holder_present = False
+        self._next_at = time.monotonic() + self._interval
+
+
+_lifecycle_wake: _LifecycleWake | None = None
+_LIFECYCLE_DRAIN_MAX_PASSES = 8
 
 
 def _wake_lifecycle_drain() -> None:
     # HTTP acceptance and stream cleanup run on the owning event loop.
     if _lifecycle_wake is not None:
-        _lifecycle_wake.set()
+        _lifecycle_wake.signal()
 
 
-async def _wait_for_lifecycle_wake(wake: asyncio.Event) -> None:
+async def _execute_one_ready(store, runner, *, recover_expired: bool):
+    """Take an execution slot first, then claim and run exactly one command.
+
+    The claim is made inside the runner call, so a consumer never holds a durable
+    lease it has no slot to execute with, and nothing is parked in an executor
+    queue ahead of the threads that would run it.
+    """
+    command_stages.bind()
+    # execution_queue 는 permit 을 받는 순간 닫힌다. 아래 호출이 돌아올 때까지가
+    # 아니라 배출 소비자가 실행권을 기다린 시간만 담으므로, 뒤이어 열리는
+    # execution_claim 과 execution_run 을 감싸지 않는다.
+    command_stages.begin_runner_wait(reason="lifecycle")
     try:
-        async with asyncio.timeout(_inline_settings.worker_poll_seconds):
-            await wake.wait()
-    except TimeoutError:
-        # Assessment workers and detached generation can commit in another
-        # process or without a live stream. The durable due scan is authoritative.
-        pass
-
-
-async def _lifecycle_drain_loop() -> None:
-    global _lifecycle_wake
-    wake = asyncio.Event()
-    _lifecycle_wake = wake
-    try:
-        while True:
-            # Clear before scanning, so a signal arriving during a scan survives
-            # through the transition to waiting. Signals coalesce to one bit.
-            wake.clear()
-            try:
-                for _ in range(_LIFECYCLE_DRAIN_MAX_BATCHES):
-                    if _lifecycle_store is None:
-                        break
-                    # One drain consumer owns this whole batch: the claimed
-                    # commands are executed one after another on the thread that
-                    # accepted the call. execution_queue is that consumer's own
-                    # wait for a runner thread, not any one command's wait.
-                    command_stages.bind()
-                    # execution_queue 는 permit 을 받는 순간 닫힌다. 아래 호출이
-                    # 돌아올 때까지가 아니라 배출 소비자가 실행권을 기다린 시간만
-                    # 담으므로, 뒤이어 열리는 execution_claim 과 execution_run 을
-                    # 감싸지 않는다.
-                    command_stages.begin_runner_wait(reason="lifecycle")
-                    try:
-                        progress = await _lifecycle_calls.run(
-                            _lifecycle_store.run_ready,
-                            role="lifecycle",
-                            limit=LIFECYCLE_CLAIM_LIMIT,
-                        )
-                    except BaseException as error:
-                        command_stages.runner_acquired(
-                            outcome=command_stages._outcome(error)
-                        )
-                        raise
-                    finally:
-                        command_stages.discard_runner_wait()
-                    if progress is None or progress.claimed == 0:
-                        break
-                    # Waiting/failed work can have ready work behind it. The
-                    # store excludes future/unready rows; bound even repeated races.
-                    await asyncio.sleep(0)
-            except asyncio.CancelledError:
-                raise
-            except Exception:
-                LOGGER.exception("lifecycle drain iteration failed")
-            await _wait_for_lifecycle_wake(wake)
+        return await runner.run(
+            store.run_one_ready,
+            role=LIFECYCLE_EXECUTION_ROLE,
+            recover_expired=recover_expired,
+        )
+    except BaseException as error:
+        command_stages.runner_acquired(outcome=command_stages._outcome(error))
+        raise
     finally:
-        if _lifecycle_wake is wake:
-            _lifecycle_wake = None
+        command_stages.discard_runner_wait()
+
+
+async def _lifecycle_execution_consumer(store, runner, wake, sweep) -> None:
+    while True:
+        # Read the wake revision before the scan. Anything published from here on
+        # is newer than what this pass can see, so the wait below returns at once
+        # instead of sleeping through work that arrived during the scan.
+        seen = wake.revision
+        try:
+            for _ in range(_LIFECYCLE_DRAIN_MAX_PASSES):
+                recovering = sweep.take()
+                try:
+                    progress = await _execute_one_ready(
+                        store, runner, recover_expired=recovering
+                    )
+                finally:
+                    if recovering:
+                        sweep.done()
+                if progress is None or progress.claimed == 0:
+                    break
+                # Waiting/failed work can have ready work behind it. The store
+                # excludes future/unready rows; bound even repeated races.
+                await asyncio.sleep(0)
+            else:
+                # The bounded drain used its whole budget while commands were
+                # still there. Republish the wake so this consumer yields its
+                # turn without the remaining backlog waiting for the poll.
+                wake.signal()
+        except asyncio.CancelledError:
+            raise
+        except BoundedCallCapacityExceeded:
+            # The shared runner is saturated. Which role the next returned slot
+            # goes to is the runner's decision, not this consumer's.
+            pass
+        except Exception:
+            if getattr(runner, "closed", False):
+                # Shutdown began while this pass was in flight. Stop claiming.
+                return
+            LOGGER.exception("lifecycle drain iteration failed")
+        await wake.wait(seen, timeout=_inline_settings.worker_poll_seconds)
 
 
 async def _wake_lifecycle_after_stream(stream):
@@ -455,10 +575,42 @@ async def _wake_lifecycle_after_stream(stream):
         _wake_lifecycle_drain()
 
 
-def _start_lifecycle_drain() -> asyncio.Task[None] | None:
+def _start_lifecycle_drain() -> tuple[asyncio.Task[None], ...]:
+    """Start the fixed set of execution consumers for this process.
+
+    The count comes from runtime settings and never exceeds the runner's thread
+    count, so no thread, process or executor queue is added. With a one-thread
+    runner this is a single consumer and execution stays serial.
+    """
+    global _lifecycle_wake
     if _lifecycle_store is None:
-        return None
-    return asyncio.create_task(_lifecycle_drain_loop())
+        return ()
+    wake = _LifecycleWake()
+    _lifecycle_wake = wake
+    sweep = _LifecycleSweepSchedule(_inline_settings.worker_poll_seconds)
+    count = _lifecycle_execution_consumers(_inline_settings.lifecycle_max_concurrency)
+    return tuple(
+        asyncio.create_task(
+            _lifecycle_execution_consumer(_lifecycle_store, _lifecycle_calls, wake, sweep),
+            name=f"lifecycle-execution-{index}",
+        )
+        for index in range(count)
+    )
+
+
+async def _stop_lifecycle_drain(tasks) -> None:
+    """Stop claiming. Work already handed to the executor is not abandoned here.
+
+    Cancelling a consumer cancels only its await. The executor future it started
+    keeps running, keeps its permit until it finishes, and the runner's own close
+    is what waits for it. No lease is reclaimed and no permit is returned early.
+    """
+    global _lifecycle_wake
+    for task in tasks:
+        task.cancel()
+    if tasks:
+        await asyncio.gather(*tasks, return_exceptions=True)
+    _lifecycle_wake = None
 
 
 _inline_text = PipelineTextGenerator(
@@ -757,7 +909,9 @@ async def _parse_lifecycle_body(request: Request, body_type: type[StrictLifecycl
 async def _run_lifecycle_call(operation, *args, **kwargs):
     try:
         async with asyncio.timeout(LIFECYCLE_EXECUTION_TIMEOUT_SECONDS):
-            return await _lifecycle_calls.run(operation, *args, role="lifecycle", **kwargs)
+            return await _lifecycle_calls.run(
+                operation, *args, role=LIFECYCLE_CONTROL_ROLE, **kwargs
+            )
     except BoundedCallCapacityExceeded:
         error = http_exception(
             503,

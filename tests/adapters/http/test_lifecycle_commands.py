@@ -602,25 +602,27 @@ def test_lifecycle_drain_advances_ready_batches_after_any_claimed_work(monkeypat
         processed = []
 
         class Store:
-            def run_ready(self, *, limit):
-                assert 1 < limit <= 20
-                batch, pending[:] = pending[:limit], pending[limit:]
-                processed.extend(batch)
+            def run_one_ready(self, *, recover_expired=False):
+                if not pending:
+                    return LifecycleProgress()
+                processed.append(pending.pop(0))
                 if not pending:
                     drained.set()
-                return LifecycleProgress(claimed=len(batch), **{outcome: len(batch)})
+                return LifecycleProgress(claimed=1, **{outcome: 1})
 
         monkeypatch.setattr(app_module, "_lifecycle_store", Store())
         monkeypatch.setattr(app_module, "_lifecycle_calls", _Runner())
-        monkeypatch.setattr(app_module, "_inline_settings", SimpleNamespace(worker_poll_seconds=60))
-        task = asyncio.create_task(app_module._lifecycle_drain_loop())
+        monkeypatch.setattr(
+            app_module,
+            "_inline_settings",
+            SimpleNamespace(worker_poll_seconds=60, lifecycle_max_concurrency=2),
+        )
+        tasks = app_module._start_lifecycle_drain()
         try:
-            await asyncio.wait_for(drained.wait(), 0.5)
+            await asyncio.wait_for(drained.wait(), 5)
             assert processed == list(range(43))
         finally:
-            task.cancel()
-            with pytest.raises(asyncio.CancelledError):
-                await task
+            await app_module._stop_lifecycle_drain(tasks)
 
     asyncio.run(scenario())
 
@@ -628,41 +630,57 @@ def test_lifecycle_drain_advances_ready_batches_after_any_claimed_work(monkeypat
 @pytest.mark.parametrize("outcome", ["waiting", "succeeded", "error", "idle"])
 def test_lifecycle_drain_bounds_immediate_scans_and_parks_without_spin(monkeypatch, outcome):
     async def scenario():
-        parked = asyncio.Event()
         calls = 0
+        turns = 0
 
         class Store:
-            def run_ready(self, *, limit):
+            def run_one_ready(self, *, recover_expired=False):
                 nonlocal calls
                 calls += 1
                 if outcome == "error":
                     raise RuntimeError("transient")
                 if outcome == "idle":
                     return LifecycleProgress()
-                return LifecycleProgress(claimed=limit, **{outcome: limit})
+                return LifecycleProgress(claimed=1, **{outcome: 1})
 
-        async def wait_for_wake(wake):
-            parked.set()
-            await wake.wait()
+        async def spectator():
+            nonlocal turns
+            while True:
+                turns += 1
+                await asyncio.sleep(0)
+
+        async def until(predicate):
+            async with asyncio.timeout(5):
+                while not predicate():
+                    await asyncio.sleep(0)
 
         monkeypatch.setattr(app_module, "_lifecycle_store", Store())
         monkeypatch.setattr(app_module, "_lifecycle_calls", _Runner())
-        monkeypatch.setattr(app_module, "_inline_settings", SimpleNamespace(worker_poll_seconds=60))
-        monkeypatch.setattr(app_module, "_wait_for_lifecycle_wake", wait_for_wake, raising=False)
-        task = asyncio.create_task(app_module._lifecycle_drain_loop())
+        monkeypatch.setattr(
+            app_module,
+            "_inline_settings",
+            SimpleNamespace(worker_poll_seconds=60, lifecycle_max_concurrency=2),
+        )
+        watcher = asyncio.create_task(spectator())
+        tasks = app_module._start_lifecycle_drain()
         try:
-            await asyncio.wait_for(parked.wait(), 0.5)
-            before = calls
-            for _ in range(5):
-                await asyncio.sleep(0)
-            assert calls == before
-            assert 1 <= calls <= 10
             if outcome in {"idle", "error"}:
-                assert calls == 1
+                # Nothing was claimable, so each consumer parks after one scan
+                # and does not scan again until something wakes it.
+                await until(lambda: calls >= len(tasks))
+                before = calls
+                for _ in range(5):
+                    await asyncio.sleep(0)
+                assert calls == before == len(tasks)
+            else:
+                # Ready work keeps arriving, so the consumers keep claiming
+                # instead of parking. The bounded pass count is what lets the
+                # rest of the loop run in between.
+                await until(lambda: calls > 2 * app_module._LIFECYCLE_DRAIN_MAX_PASSES)
+                assert turns > 1
         finally:
-            task.cancel()
-            with pytest.raises(asyncio.CancelledError):
-                await task
+            watcher.cancel()
+            await app_module._stop_lifecycle_drain(tasks)
 
     asyncio.run(scenario())
 
@@ -680,7 +698,7 @@ def test_lifecycle_acceptance_wakes_parked_drain_after_accept_returns(monkeypatc
             pending.append(command.operation_id)
             return result
 
-        def run_ready(*, limit):
+        def run_one_ready(*, recover_expired=False):
             if pending:
                 assert store.operations[pending.pop()].state is LifecycleCommandState.PENDING
                 processed.set()
@@ -688,20 +706,19 @@ def test_lifecycle_acceptance_wakes_parked_drain_after_accept_returns(monkeypatc
             parked.set()
             return LifecycleProgress()
 
-        async def wait_for_wake(wake):
-            parked.set()
-            await wake.wait()
-
         monkeypatch.setattr(store, "accept", accept_and_commit)
-        monkeypatch.setattr(store, "run_ready", run_ready, raising=False)
+        monkeypatch.setattr(store, "run_one_ready", run_one_ready, raising=False)
         monkeypatch.setattr(app_module, "_lifecycle_store", store)
         monkeypatch.setattr(app_module, "_lifecycle_calls", _Runner())
         monkeypatch.setenv("RQC_LIFECYCLE_COMMANDS_ENABLED", "true")
-        monkeypatch.setattr(app_module, "_inline_settings", SimpleNamespace(worker_poll_seconds=60))
-        monkeypatch.setattr(app_module, "_wait_for_lifecycle_wake", wait_for_wake, raising=False)
-        task = asyncio.create_task(app_module._lifecycle_drain_loop())
+        monkeypatch.setattr(
+            app_module,
+            "_inline_settings",
+            SimpleNamespace(worker_poll_seconds=60, lifecycle_max_concurrency=1),
+        )
+        tasks = app_module._start_lifecycle_drain()
         try:
-            await asyncio.wait_for(parked.wait(), 0.5)
+            await asyncio.wait_for(parked.wait(), 5)
             request = Request({"type": "http", "headers": []})
             request.state.user_id = "owner"
             body = app_module.LifecycleCommandBody(**_command_body())
@@ -712,11 +729,9 @@ def test_lifecycle_acceptance_wakes_parked_drain_after_accept_returns(monkeypatc
             monkeypatch.setattr(app_module, "_parse_lifecycle_body", parse_body)
             result = await app_module.lifecycle_command("run-1", request)
             assert result["state"] == "PENDING"
-            await asyncio.wait_for(processed.wait(), 0.5)
+            await asyncio.wait_for(processed.wait(), 5)
         finally:
-            task.cancel()
-            with pytest.raises(asyncio.CancelledError):
-                await task
+            await app_module._stop_lifecycle_drain(tasks)
 
     asyncio.run(scenario())
 
@@ -729,7 +744,7 @@ def test_lifecycle_wake_during_scan_is_not_lost_before_wait(monkeypatch):
         scans = 0
 
         class Store:
-            def run_ready(self, *, limit):
+            def run_one_ready(self, *, recover_expired=False):
                 nonlocal scans
                 scans += 1
                 if scans > 1:
@@ -746,18 +761,20 @@ def test_lifecycle_wake_during_scan_is_not_lost_before_wait(monkeypatch):
 
         monkeypatch.setattr(app_module, "_lifecycle_store", Store())
         monkeypatch.setattr(app_module, "_lifecycle_calls", Runner())
-        monkeypatch.setattr(app_module, "_inline_settings", SimpleNamespace(worker_poll_seconds=60))
-        task = asyncio.create_task(app_module._lifecycle_drain_loop())
+        monkeypatch.setattr(
+            app_module,
+            "_inline_settings",
+            SimpleNamespace(worker_poll_seconds=60, lifecycle_max_concurrency=1),
+        )
+        tasks = app_module._start_lifecycle_drain()
         try:
-            await asyncio.wait_for(scanned.wait(), 0.5)
+            await asyncio.wait_for(scanned.wait(), 5)
             wake = getattr(app_module, "_wake_lifecycle_drain", lambda: None)
             wake()
             release_scan.set()
-            await asyncio.wait_for(recovered.wait(), 0.5)
+            await asyncio.wait_for(recovered.wait(), 5)
         finally:
-            task.cancel()
-            with pytest.raises(asyncio.CancelledError):
-                await task
+            await app_module._stop_lifecycle_drain(tasks)
 
     asyncio.run(scenario())
 
@@ -768,7 +785,7 @@ def test_lifecycle_fallback_rescans_without_local_wake(monkeypatch):
         scans = 0
 
         class Store:
-            def run_ready(self, *, limit):
+            def run_one_ready(self, *, recover_expired=False):
                 nonlocal scans
                 scans += 1
                 if scans == 2:
@@ -778,16 +795,16 @@ def test_lifecycle_fallback_rescans_without_local_wake(monkeypatch):
         monkeypatch.setattr(app_module, "_lifecycle_store", Store())
         monkeypatch.setattr(app_module, "_lifecycle_calls", _Runner())
         monkeypatch.setattr(
-            app_module, "_inline_settings", SimpleNamespace(worker_poll_seconds=0.01)
+            app_module,
+            "_inline_settings",
+            SimpleNamespace(worker_poll_seconds=0.01, lifecycle_max_concurrency=1),
         )
-        task = asyncio.create_task(app_module._lifecycle_drain_loop())
+        tasks = app_module._start_lifecycle_drain()
         try:
-            await asyncio.wait_for(recovered.wait(), 0.5)
+            await asyncio.wait_for(recovered.wait(), 5)
             assert scans == 2
         finally:
-            task.cancel()
-            with pytest.raises(asyncio.CancelledError):
-                await task
+            await app_module._stop_lifecycle_drain(tasks)
 
     asyncio.run(scenario())
 
@@ -795,11 +812,11 @@ def test_lifecycle_fallback_rescans_without_local_wake(monkeypatch):
 @pytest.mark.parametrize("failed", [False, True])
 def test_local_stream_completion_wakes_lifecycle_without_changing_frames(monkeypatch, failed):
     async def scenario():
-        wake = asyncio.Event()
+        wake = app_module._LifecycleWake()
 
         async def stream():
             yield "data: accepted\n\n"
-            assert not wake.is_set()
+            assert wake.revision == 0
             if failed:
                 raise RuntimeError("disconnected")
             yield "data: output_ready\n\n"
@@ -815,7 +832,7 @@ def test_local_stream_completion_wakes_lifecycle_without_changing_frames(monkeyp
         assert frames[0] == "data: accepted\n\n"
         if not failed:
             assert frames[-1] == "data: output_ready\n\n"
-        assert wake.is_set()
+        assert wake.revision == 1
 
     asyncio.run(scenario())
 
@@ -823,7 +840,7 @@ def test_local_stream_completion_wakes_lifecycle_without_changing_frames(monkeyp
 @pytest.mark.parametrize("opening", [False, True])
 def test_inline_routes_wake_lifecycle_after_stream_cleanup(monkeypatch, opening):
     async def scenario():
-        wake = asyncio.Event()
+        wake = app_module._LifecycleWake()
         cleaned = asyncio.Event()
 
         class Service:
@@ -863,7 +880,7 @@ def test_inline_routes_wake_lifecycle_after_stream_cleanup(monkeypatch, opening)
             )
         assert [frame async for frame in response.body_iterator] == ["data: output_ready\n\n"]
         assert cleaned.is_set()
-        assert wake.is_set()
+        assert wake.revision == 1
 
     asyncio.run(scenario())
 
@@ -874,8 +891,7 @@ def test_lifecycle_drain_cancellation_leaves_runner_drainable(monkeypatch):
         release = threading.Event()
 
         class Store:
-            def run_ready(self, *, limit):
-                assert 1 <= limit <= 20
+            def run_one_ready(self, *, recover_expired=False):
                 started.set()
                 release.wait(timeout=1)
                 return LifecycleProgress(claimed=1, succeeded=1)
@@ -891,14 +907,12 @@ def test_lifecycle_drain_cancellation_leaves_runner_drainable(monkeypatch):
         monkeypatch.setattr(
             app_module,
             "_inline_settings",
-            SimpleNamespace(worker_poll_seconds=60),
+            SimpleNamespace(worker_poll_seconds=60, lifecycle_max_concurrency=1),
         )
 
-        task = asyncio.create_task(app_module._lifecycle_drain_loop())
+        tasks = app_module._start_lifecycle_drain()
         assert await asyncio.to_thread(started.wait, 1)
-        task.cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await task
+        await app_module._stop_lifecycle_drain(tasks)
         release.set()
         await runner.close()
         assert runner.retained_futures == 0
@@ -932,7 +946,7 @@ def test_lifespan_cleans_started_lifecycle_task_when_later_startup_fails(monkeyp
                 cancelled.set()
 
         task = asyncio.create_task(drain())
-        monkeypatch.setattr(app_module, "_start_lifecycle_drain", lambda: task)
+        monkeypatch.setattr(app_module, "_start_lifecycle_drain", lambda: (task,))
 
         monkeypatch.setattr(app_module, "_draft_stream_hub", Hub())
         monkeypatch.setattr(app_module, "_inline_capacity", Closable())
@@ -967,9 +981,8 @@ def test_two_sequential_lifespans_recreate_and_drain_lifecycle_runner(monkeypatc
         calls = 0
 
         class Store:
-            def run_ready(self, *, limit):
+            def run_one_ready(self, *, recover_expired=False):
                 nonlocal calls
-                assert 1 <= limit <= 20
                 calls += 1
 
         class Closable:

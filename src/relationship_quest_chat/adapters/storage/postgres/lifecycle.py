@@ -149,6 +149,10 @@ class _WorkClaim:
     # A lease reclaimed after expiry arrives with a higher attempt_count, so the
     # claim carries it and spans for two tries never merge into one sample.
     attempt_count: int = 0
+    # Execution telemetry used to leave `run_id` null, so an `execution_run` row
+    # could only be joined to its run through the `command_commit` record. The
+    # claim query already reads the row, so it carries the run id with it.
+    run_id: str | None = None
 
 
 def _set_local_timeouts(conn: sa.Connection) -> None:
@@ -282,13 +286,45 @@ class PostgresLifecycleCommandStore:
         batch_id = uuid4().hex
         with command_stages.phase("execution_claim", batch_id=batch_id):
             claims = self._claim_work(limit=limit)
+        return self._execute_claims(claims, batch_id=batch_id)
+
+    def run_one_ready(self, *, recover_expired: bool = False) -> LifecycleProgress:
+        """Claim at most one ready command and execute it on the calling thread.
+
+        The caller reaches this method only after it holds an execution slot, so
+        the durable claim is never made ahead of the slot and a consumer never
+        parks leases it cannot start. `claimed` is 0 or 1.
+
+        The readiness filters, the assessment cutoff, `available_at`, the lease
+        expiry condition and the aggregate to run to command lock order are the
+        ones `run_ready` already used; only the batch size changed.
+
+        The global expired-generation sweep is not repeated per claim. It keeps
+        its own period and batch in the caller that schedules it, and the per-run
+        necessity check inside `_run_claim` is untouched.
+        """
+        if recover_expired:
+            self._repository.recover_expired_inline_generation_leases(
+                batch=LIFECYCLE_CLAIM_LIMIT
+            )
+        command_stages.bind()
+        batch_id = uuid4().hex
+        with command_stages.phase("execution_claim", batch_id=batch_id):
+            claims = self._claim_work(limit=1)
+        return self._execute_claims(claims, batch_id=batch_id)
+
+    def _execute_claims(self, claims, *, batch_id: str) -> LifecycleProgress:
         waiting = succeeded = failed = 0
         for position, claim in enumerate(claims):
-            # Every claim in this batch runs on the one thread that entered
-            # run_ready, so `batch_position` is the serial order the drain
-            # actually executed, not a scheduling hint.
+            # Every claim handed to one call runs on the one thread that entered
+            # it, so `batch_position` is the serial order that call executed, not
+            # a scheduling hint. Single-claim execution makes every batch one
+            # command, and overlap then shows up across batches rather than
+            # inside one.
             command_stages.bind(
-                operation_id=claim.operation_id, attempt=claim.attempt_count
+                operation_id=claim.operation_id,
+                attempt=claim.attempt_count,
+                run_id=claim.run_id,
             )
             command_stages.close_ready_wait()
             try:
@@ -540,14 +576,22 @@ class PostgresLifecycleCommandStore:
                         updated_at=sa.func.clock_timestamp(),
                     )
                     .returning(
-                        table.c.operation_id, table.c.claim_token, table.c.attempt_count
+                        table.c.operation_id,
+                        table.c.claim_token,
+                        table.c.attempt_count,
+                        table.c.run_id,
                     )
                 )
                 .mappings()
                 .all()
             )
         return tuple(
-            _WorkClaim(row["operation_id"], row["claim_token"], row["attempt_count"])
+            _WorkClaim(
+                row["operation_id"],
+                row["claim_token"],
+                row["attempt_count"],
+                run_id=row["run_id"],
+            )
             for row in rows
         )
 
@@ -878,7 +922,9 @@ class PostgresLifecycleCommandStore:
 
     def _record_retry(self, claim: _WorkClaim, error_code: str) -> None:
         command_stages.bind(
-            operation_id=claim.operation_id, attempt=claim.attempt_count
+            operation_id=claim.operation_id,
+            attempt=claim.attempt_count,
+            run_id=claim.run_id,
         )
         table = schema.lifecycle_commands
         with self._engine.begin() as conn:
