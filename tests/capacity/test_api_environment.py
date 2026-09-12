@@ -12,19 +12,15 @@ from fastapi.testclient import TestClient
 from scripts.capacity import api_server, fake_provider, runtime
 
 
-@pytest.mark.parametrize("reserved_slot", [None, False, True])
 @pytest.mark.parametrize("invalid_override", [False, True])
 @pytest.mark.parametrize("profile_name", [None, "normal-1000-probe"])
 def test_actual_runtime_api_budget_passes_only_capacity_environment(
-    monkeypatch, invalid_override, profile_name, reserved_slot
+    monkeypatch, invalid_override, profile_name
 ):
     from scripts.capacity.profiles import load_profile
 
     profile = load_profile(profile_name) if profile_name else None
-    profile = dict(profile or {}, reserve_receipt_slot=reserved_slot)
     overrides = runtime.api_capacity_environment(profile)
-    if reserved_slot is None:
-        overrides.pop("CHAT_RECEIPT_RESERVED_SLOT_ENABLED")
     assert overrides["CHAT_STREAM_MAX_UNFINISHED_PER_PAIR"] == "64"
     if invalid_override:
         overrides["OPENAI_API_KEY"] = "must-not-be-installed"
@@ -48,14 +44,12 @@ def test_actual_runtime_api_budget_passes_only_capacity_environment(
     import os
 
     monkeypatch.setattr(os, "environ", dict(os.environ))
-    os.environ["CHAT_RECEIPT_RESERVED_SLOT_ENABLED"] = "true"
     if invalid_override:
         with pytest.raises(ValueError, match="capacity settings only"):
             api_server.prepare_environment()
         assert os.environ.get("OPENAI_API_KEY") != "must-not-be-installed"
     else:
         api_server.prepare_environment()
-        assert os.environ["CHAT_RECEIPT_RESERVED_SLOT_ENABLED"] == str(reserved_slot is True).lower()
         assert all(os.environ[key] == value for key, value in overrides.items())
         module.get_settings.cache_clear.assert_called_once()
         assert module.Settings.model_config["env_file"] is None
@@ -201,14 +195,16 @@ def test_capacity_clip_metrics_exposes_bounded_api_lifecycle_health(monkeypatch)
         [CompletionExecutionEvent("end", 0, 0, 0.5, 1.5, 7.0, "completed", None)],
         maxlen=512,
     )
-    finalization_worker._execution = SimpleNamespace(
-        active=0,
-        waiting=0,
-        limit=2,
-        events=deque(
-            [CapacityEvent("lifecycle_execution", "end", 0, 0, 1.0, "completed", None)],
-            maxlen=512,
-        ),
+    finalization_worker.control_budget = Mock(
+        return_value=SimpleNamespace(
+            active=0,
+            waiting=0,
+            limit=2,
+            events=deque(
+                [CapacityEvent("lifecycle_execution", "end", 0, 0, 1.0, "completed", None)],
+                maxlen=512,
+            ),
+        )
     )
     finalization_worker._workers = {
         "unit": SimpleNamespace(
@@ -241,7 +237,6 @@ def test_capacity_clip_metrics_exposes_bounded_api_lifecycle_health(monkeypatch)
         active=0,
         active_streams=0,
         _limit=64,
-        _binding_wait_limit=32,
         request_owners=0,
         binding_waiters=0,
         events=deque(

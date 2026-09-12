@@ -122,7 +122,6 @@ def prepare_environment() -> None:
             "CORS_ORIGINS": "",
             "JWT_SECRET": _jwt_secret(data),
             "CHAT_SVC_BASE_URL": chat_url,
-            "CHAT_RECEIPT_RESERVED_SLOT_ENABLED": "false",
             "CHAT_SVC_INTERNAL_TOKEN": str(data["INTERNAL_TOKEN"]),
             "CHAT_STREAM_ENABLED": "true",
             "HIDDEN_CHARACTER_IDS": "",
@@ -148,9 +147,7 @@ def prepare_environment() -> None:
         "CHAT_REST_MAX_WAITERS",
         "CHAT_REST_SHORT_CONCURRENCY",
         "CHAT_HISTORY_LOOKUP_CONCURRENCY",
-        "CALL_FINALIZATION_MAX_OBSERVERS",
         "CHAT_STREAM_MAX_CONCURRENT_STREAMS",
-        "CHAT_STREAM_MAX_BINDING_WAITERS",
         "CHAT_STREAM_HTTP_MAX_CONNECTIONS",
         "CHAT_STREAM_HTTP_MAX_KEEPALIVE_CONNECTIONS",
         "CHAT_STREAM_RELAY_PROCESS_MAX_BYTES",
@@ -169,12 +166,6 @@ def prepare_environment() -> None:
         "CHAT_HISTORY_BATCH_ENABLED",
         "CHAT_LIFECYCLE_COMMANDS_ENABLED",
         "CALL_FINALIZATION_CONCURRENCY",
-        "CHAT_RECEIPT_RESERVED_SLOT_ENABLED",
-        "CHAT_EXECUTION_ROLE_PARTITION_ENABLED",
-        "CALL_FINALIZATION_RESERVED_NORMAL",
-        "CALL_FINALIZATION_RESERVED_COMPLETION",
-        "CALL_FINALIZATION_RESERVED_RECEIPT",
-        "CALL_FINALIZATION_RESERVED_RECOVERY",
         "CHAT_FINALIZATION_HTTP_CONCURRENCY",
         "API_PROVIDER_CAPACITY_MODE",
         "API_PROVIDER_MAX_CONCURRENT",
@@ -344,7 +335,7 @@ def _lifecycle_execution_snapshot(settings: Any) -> dict[str, Any]:
             "limit": getattr(settings, "call_finalization_concurrency", None),
             "events": _event_block(None, ()),
         }
-    budget = getattr(finalization_worker, "_execution", None)
+    budget = finalization_worker.control_budget()
     return {
         "available": True,
         "budget_initialized": budget is not None,
@@ -520,11 +511,6 @@ def add_capacity_routes(app: FastAPI, *, allow_testclient: bool = False) -> Fast
                             stream, "binding_waiters", getattr(stream, "_binding_waiters", 0)
                         ),
                         "limit": _gauge(stream, "limit", getattr(stream, "_limit", None)),
-                        "binding_wait_limit": _gauge(
-                            stream,
-                            "binding_wait_limit",
-                            getattr(stream, "_binding_wait_limit", None),
-                        ),
                         "events": _event_block(
                             getattr(stream, "events", None),
                             (

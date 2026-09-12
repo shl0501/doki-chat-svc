@@ -17,9 +17,7 @@ def api_allocations(replicas):
         draining=0,
         request_slots=100 // replicas,
         preparing_slots=100 // replicas,
-        binding_slots=32 // replicas,
         active_stream_slots=100 // replicas,
-        end_observers=128 // replicas,
         stream_http_connections=100 // replicas,
         rest_http_connections=16 // replicas,
         rest_short_slots=4 // replicas,
@@ -42,9 +40,7 @@ def api_allocations(replicas):
         surge=0,
         request_slots=0,
         preparing_slots=0,
-        binding_slots=0,
         active_stream_slots=0,
-        end_observers=0,
         stream_http_connections=0,
         rest_http_connections=8,
         rest_short_slots=2,
@@ -87,9 +83,7 @@ def api_allocations(replicas):
             config.update(
                 CHAT_STREAM_MAX_CONCURRENT_STREAMS=group["request_slots"],
                 CHAT_STREAM_MAX_PREPARING_REQUESTS=group["preparing_slots"],
-                CHAT_STREAM_MAX_BINDING_WAITERS=group["binding_slots"],
                 CHAT_STREAM_MAX_ACTIVE_STREAMS=group["active_stream_slots"],
-                CALL_FINALIZATION_MAX_OBSERVERS=group["end_observers"],
                 CHAT_STREAM_HTTP_MAX_CONNECTIONS=group["stream_http_connections"],
                 CHAT_STREAM_HTTP_MAX_KEEPALIVE_CONNECTIONS=min(
                     20, group["stream_http_connections"]

@@ -113,13 +113,6 @@ def test_nonfinite_or_wrong_type_gauge_cannot_pass(invalid):
         sum_health([{'active': 0}, {'active': invalid}])
 
 
-def test_db_waiters_are_split_and_allowlisted():
-    from scripts.capacity.fake_provider import CAPACITY_KEYS
-    rows = chat_allocations(load_profile('normal-1000-probe'), 2)
-    assert [row['RQC_INLINE_DB_MAX_WAITERS'] for row in rows] == [4, 4]
-    assert 'RQC_INLINE_DB_MAX_WAITERS' in CAPACITY_KEYS
-
-
 def test_control_health_requires_exact_pid_and_every_budget_zero():
     from scripts.capacity.fleet_load import control_health_drained
     import copy

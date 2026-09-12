@@ -121,7 +121,6 @@ def api_lifecycle_health():
             "request_owners": 0,
             "binding_waiters": 0,
             "limit": 64,
-            "binding_wait_limit": 32,
             "events": {
                 "available": True,
                 "retained": 1,

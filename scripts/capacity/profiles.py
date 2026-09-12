@@ -16,7 +16,6 @@ def load_profile(name: str, *, workers: int | None = None) -> dict:
     result = {
         "name": name,
         "expected_overload": False,
-        "reserve_receipt_slot": False,
         "worker_slots": 4,
         "worker_poll_seconds": 0.25,
         "dialogue_seconds": 0.5,

@@ -212,9 +212,6 @@ def api_capacity_environment(profile=None):
     """Budgets installed by the API child, also checked at its allowlist boundary."""
     profile = profile or {}
     return {
-        "CHAT_RECEIPT_RESERVED_SLOT_ENABLED": (
-            "true" if profile.get("reserve_receipt_slot") is True else "false"
-        ),
         "CHAT_STREAM_MAX_UNFINISHED_PER_PAIR": "64",
         "CHAT_STREAM_BOUNDED_RELAY_ENABLED": (
             "true" if profile.get("process_owned_generation") is True else "false"
@@ -232,13 +229,6 @@ def api_capacity_environment(profile=None):
         "API_PROVIDER_MAX_CONCURRENT": str(profile.get("api_provider_slots", 4)),
         "CALL_FINALIZATION_CONCURRENCY": str(profile.get("api_finalization_slots", 2)),
         "CHAT_FINALIZATION_HTTP_CONCURRENCY": str(profile.get("api_finalization_http_slots", 4)),
-        "CHAT_EXECUTION_ROLE_PARTITION_ENABLED": (
-            "true" if profile.get("execution_role_partition") is True else "false"
-        ),
-        "CALL_FINALIZATION_RESERVED_NORMAL": str(profile.get("reserved_normal", 0)),
-        "CALL_FINALIZATION_RESERVED_COMPLETION": str(profile.get("reserved_completion", 0)),
-        "CALL_FINALIZATION_RESERVED_RECEIPT": str(profile.get("reserved_receipt", 0)),
-        "CALL_FINALIZATION_RESERVED_RECOVERY": str(profile.get("reserved_recovery", 0)),
         "API_PROVIDER_MAX_WAITERS": "8",
         "API_PROVIDER_WAIT_SECONDS": "0.25",
         "API_PROVIDER_RPM": str(profile.get("api_provider_rpm", 10000)),
