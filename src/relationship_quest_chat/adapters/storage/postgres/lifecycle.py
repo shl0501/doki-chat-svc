@@ -143,6 +143,21 @@ class LifecycleAck:
 
 
 @dataclass(frozen=True, slots=True)
+class LifecycleAcceptance:
+    """What one accept-and-execute call left behind.
+
+    `executed` says whether this call itself tried to advance the command in the
+    admission transaction. `completion` is present only when the command is
+    SUCCEEDED and its result is now leased to the caller under a completion
+    claim token, exactly as `claim_completions` would have handed it over.
+    """
+
+    status: LifecycleCommandStatus
+    completion: LifecycleCompletion | None = None
+    executed: bool = False
+
+
+@dataclass(frozen=True, slots=True)
 class _WorkClaim:
     operation_id: str
     claim_token: UUID
@@ -208,7 +223,6 @@ class PostgresLifecycleCommandStore:
         self, command: LifecycleCommand, *, allow_new: bool = True
     ) -> LifecycleCommandStatus:
         fingerprint = _fingerprint(command)
-        table = schema.lifecycle_commands
         # client_action_id is the caller supplied idempotency key, the same class
         # of opaque id the admission sink already keeps as its correlation id. No
         # dialogue, payload or SQL parameter is recorded here.
@@ -219,66 +233,245 @@ class PostgresLifecycleCommandStore:
         )
         with command_stages.phase("command_commit"), self._engine.begin() as conn:
             _set_local_timeouts(conn)
-            existing_op = self._command_by_operation(conn, command.operation_id, lock=True)
-            if existing_op is not None:
-                if existing_op["request_fingerprint"] != fingerprint:
-                    raise LifecycleCommandConflict(
-                        "idempotency key reused for a different lifecycle command"
-                    )
-                return self._status_from_row(existing_op)
-            if not allow_new:
-                raise LifecycleAdmissionDisabled("new lifecycle command admission is disabled")
-            self._lock_aggregate_if_present(conn, command.run_id)
-            run_row = self._lock_run(conn, command.run_id, user_id=command.user_id)
-            existing_op = self._command_by_operation(conn, command.operation_id, lock=True)
-            if existing_op is not None:
-                if existing_op["request_fingerprint"] != fingerprint:
-                    raise LifecycleCommandConflict(
-                        "idempotency key reused for a different lifecycle command"
-                    )
-                return self._status_from_row(existing_op)
-            if (
-                run_row["character_uid"] != command.character_uid
-                or run_row["chapter_uid"] != command.chapter_uid
-            ):
-                raise UnknownRun(f"unknown run: {command.run_id}")
-            existing_run = self._command_by_run(conn, command.run_id, lock=True)
-            if existing_run is not None:
-                raise LifecycleCommandConflict(
-                    f"run already has a lifecycle command: {command.run_id}"
-                )
-            from relationship_quest_chat.adapters.storage.postgres.run_state_delivery import (
-                register_producer,
+            row, _created = self._admit_locked(
+                conn, command, fingerprint=fingerprint, allow_new=allow_new
             )
-            register_producer(
-                conn, command.run_id, f"lifecycle:{command.operation_id}", kind="lifecycle",
-                enable=getattr(self._repository, "_run_events_enabled", False),
-            )
-            state = LifecycleCommandState.PENDING.value
-            conn.execute(
-                sa.insert(table).values(
-                    operation_id=command.operation_id,
-                    run_id=command.run_id,
-                    user_id=command.user_id,
-                    character_uid=command.character_uid,
-                    chapter_uid=command.chapter_uid,
-                    command_kind=command.command_kind.value,
-                    client_action_id=command.client_action_id,
-                    request_fingerprint=fingerprint,
-                    state=state,
-                    available_at=sa.func.clock_timestamp(),
-                    updated_at=sa.func.clock_timestamp(),
-                )
-            )
-            row = self._command_by_operation(conn, command.operation_id, lock=True)
-            assert row is not None
-            from relationship_quest_chat.adapters.storage.postgres.run_state_delivery import (
-                publish_state,
-            )
-            publish_state(conn, command.run_id)
             # Admission only persists the barrier. The due worker advances in a
             # separate transaction after the global capacity lock is released.
             return self._status_from_row(row)
+
+    @_map_capacity_error
+    def accept_and_execute(
+        self, command: LifecycleCommand, *, allow_new: bool = True
+    ) -> LifecycleAcceptance:
+        """Admit the command and, in the same transaction, try to finish it.
+
+        Most FINALIZE commands need nothing but one database transaction: no
+        generation is active and the assessment cursor has already reached the
+        cutoff, so `_advance_locked` settles the run at once. Taking that step
+        here, under the aggregate, run and command locks admission already
+        holds in the same order the drain consumer takes them, means the caller
+        gets the settled result in its own response instead of a durable
+        barrier that a consumer picks up later and the API polls for.
+
+        The barrier is still what is durable. The advance runs inside a
+        savepoint: an error there is rolled back to the admitted PENDING row and
+        left for the drain consumer, which retries it exactly as before. A
+        command that must wait (generation active, assessment behind the cutoff)
+        commits in its waiting state and the consumer finishes it later. A
+        SUCCEEDED result is leased to the caller under a completion claim token
+        in this same transaction, so the ACK path is unchanged.
+
+        A replayed operation id executes nothing: its row is locked before the
+        run, the reverse of the consumer's order, so advancing there could
+        deadlock with a consumer holding the run. It returns the current state
+        and, when the result is already SUCCEEDED and unacknowledged, a fresh
+        completion lease so the retrying caller still gets the result.
+        """
+        fingerprint = _fingerprint(command)
+        command_stages.bind(
+            run_id=command.run_id,
+            operation_id=command.operation_id,
+            request_id=command.client_action_id,
+        )
+        # Same pre-step the consumer takes before its own transaction.
+        self._repository.recover_expired_inline_generation_leases(run_id=command.run_id, batch=1)
+        waiting: list[str] = []
+        terminal_row: Mapping[str, Any] | None = None
+        executed = False
+        with command_stages.phase("command_commit"), self._engine.begin() as conn:
+            _set_local_timeouts(conn)
+            row, created = self._admit_locked(
+                conn, command, fingerprint=fingerprint, allow_new=allow_new
+            )
+            state = LifecycleCommandState(row["state"])
+            if created:
+                executed = True
+                try:
+                    with conn.begin_nested():
+                        advanced = self._advance_locked(conn, row, waiting=waiting)
+                        advanced_state = LifecycleCommandState(advanced["state"])
+                        self._after_advance_locked(conn, row, advanced_state)
+                        if advanced_state is LifecycleCommandState.SUCCEEDED:
+                            leased = self._lease_completion_locked(conn, advanced)
+                            assert leased is not None
+                            advanced = leased
+                    # Only a savepoint that released cleanly changes what the
+                    # caller is told; a rolled-back attempt leaves the admitted row.
+                    row, state = advanced, advanced_state
+                    if state is LifecycleCommandState.SUCCEEDED:
+                        terminal_row = row
+                except Exception as error:
+                    # The barrier is committed; only the attempt is discarded.
+                    waiting.clear()
+                    state = LifecycleCommandState.PENDING
+                    LOGGER.warning(
+                        "lifecycle.inline_execution_failed error_type=%s",
+                        type(error).__name__,
+                    )
+            elif (
+                state is LifecycleCommandState.SUCCEEDED
+                and row["acked_at"] is None
+                and row["result_payload"] is not None
+            ):
+                # A lease that is still live is handed back as it is: the token
+                # names no holder, and the API is the one consumer on the other
+                # side, so a retry after a lost response gets the same result
+                # it would have received. Only a lapsed lease is renewed.
+                row = self._lease_completion_locked(conn, row, only_if_free=True) or row
+            completion = (
+                self._completion_from_locked(conn, row)
+                if state is LifecycleCommandState.SUCCEEDED and row.get("completion_claim_token")
+                else None
+            )
+            status = self._status_from_row(row)
+        for reason in waiting:
+            command_stages.readiness(
+                due_at_source="committed_transition",
+                ready_commit_ns=time.monotonic_ns(),
+                reason=reason,
+            )
+        if terminal_row is not None:
+            self._emit_terminal_event(terminal_row)
+        return LifecycleAcceptance(status=status, completion=completion, executed=executed)
+
+    def _admit_locked(
+        self,
+        conn: sa.Connection,
+        command: LifecycleCommand,
+        *,
+        fingerprint: str,
+        allow_new: bool,
+    ) -> tuple[Mapping[str, Any], bool]:
+        """Lock aggregate, run and command in that order and insert the barrier.
+
+        Returns the locked command row and whether this call created it.
+        """
+        table = schema.lifecycle_commands
+        existing_op = self._command_by_operation(conn, command.operation_id, lock=True)
+        if existing_op is not None:
+            if existing_op["request_fingerprint"] != fingerprint:
+                raise LifecycleCommandConflict(
+                    "idempotency key reused for a different lifecycle command"
+                )
+            return existing_op, False
+        if not allow_new:
+            raise LifecycleAdmissionDisabled("new lifecycle command admission is disabled")
+        self._lock_aggregate_if_present(conn, command.run_id)
+        run_row = self._lock_run(conn, command.run_id, user_id=command.user_id)
+        existing_op = self._command_by_operation(conn, command.operation_id, lock=True)
+        if existing_op is not None:
+            if existing_op["request_fingerprint"] != fingerprint:
+                raise LifecycleCommandConflict(
+                    "idempotency key reused for a different lifecycle command"
+                )
+            return existing_op, False
+        if (
+            run_row["character_uid"] != command.character_uid
+            or run_row["chapter_uid"] != command.chapter_uid
+        ):
+            raise UnknownRun(f"unknown run: {command.run_id}")
+        existing_run = self._command_by_run(conn, command.run_id, lock=True)
+        if existing_run is not None:
+            raise LifecycleCommandConflict(
+                f"run already has a lifecycle command: {command.run_id}"
+            )
+        from relationship_quest_chat.adapters.storage.postgres.run_state_delivery import (
+            publish_state,
+            register_producer,
+        )
+        register_producer(
+            conn, command.run_id, f"lifecycle:{command.operation_id}", kind="lifecycle",
+            enable=getattr(self._repository, "_run_events_enabled", False),
+        )
+        conn.execute(
+            sa.insert(table).values(
+                operation_id=command.operation_id,
+                run_id=command.run_id,
+                user_id=command.user_id,
+                character_uid=command.character_uid,
+                chapter_uid=command.chapter_uid,
+                command_kind=command.command_kind.value,
+                client_action_id=command.client_action_id,
+                request_fingerprint=fingerprint,
+                state=LifecycleCommandState.PENDING.value,
+                available_at=sa.func.clock_timestamp(),
+                updated_at=sa.func.clock_timestamp(),
+            )
+        )
+        row = self._command_by_operation(conn, command.operation_id, lock=True)
+        assert row is not None
+        publish_state(conn, command.run_id)
+        return row, True
+
+    def _after_advance_locked(
+        self, conn: sa.Connection, row: Mapping[str, Any], state: LifecycleCommandState
+    ) -> None:
+        """The bookkeeping every committed advance owes, shared with _run_claim."""
+        from relationship_quest_chat.adapters.storage.postgres.run_state_delivery import (
+            finish_assessments,
+            finish_producer,
+            publish_state,
+        )
+        status = conn.execute(sa.select(schema.chapter_runs.c.status).where(
+            schema.chapter_runs.c.id == row["run_id"]
+        )).scalar_one()
+        if status == ChapterStatus.ABANDONED.value:
+            finish_assessments(conn, row["run_id"], 2_147_483_647)
+        publish_state(conn, row["run_id"])
+        if state in {LifecycleCommandState.SUCCEEDED, LifecycleCommandState.FAILED}:
+            finish_producer(conn, row["run_id"], f"lifecycle:{row['operation_id']}")
+
+    @staticmethod
+    def _lease_completion_locked(
+        conn: sa.Connection, row: Mapping[str, Any], *, only_if_free: bool = False
+    ) -> Mapping[str, Any] | None:
+        """Lease one SUCCEEDED result to the caller, as claim_completions would."""
+        table = schema.lifecycle_commands
+        statement = sa.update(table).where(table.c.operation_id == row["operation_id"])
+        if only_if_free:
+            statement = statement.where(
+                sa.or_(
+                    table.c.completion_claim_until.is_(None),
+                    table.c.completion_claim_until <= sa.func.clock_timestamp(),
+                )
+            )
+        return (
+            conn.execute(
+                statement.values(
+                    completion_claim_token=uuid4(),
+                    completion_claim_until=_db_now_plus(LIFECYCLE_COMPLETION_LEASE_SECONDS),
+                    updated_at=sa.func.clock_timestamp(),
+                ).returning(table)
+            )
+            .mappings()
+            .one_or_none()
+        )
+
+    @staticmethod
+    def _terminal_run_states(conn: sa.Connection, run_ids: list[str]) -> dict[str, Any]:
+        """Latest terminal RUN_STATE per run, read without claiming the event lane."""
+        events = schema.run_events
+        if not run_ids:
+            return {}
+        return dict(conn.execute(
+            sa.select(events.c.run_id, events.c.payload)
+            .where(
+                events.c.run_id.in_(run_ids),
+                events.c.event_kind == "RUN_STATE",
+                events.c.payload["status"].astext.in_([
+                    ChapterStatus.COMPLETED.value, ChapterStatus.ABANDONED.value,
+                ]),
+            )
+            .distinct(events.c.run_id)
+            .order_by(events.c.run_id, events.c.state_version.desc())
+        ).all())
+
+    def _completion_from_locked(
+        self, conn: sa.Connection, row: Mapping[str, Any]
+    ) -> LifecycleCompletion:
+        states = self._terminal_run_states(conn, [row["run_id"]])
+        return _completion_from_row(row, run_state=states.get(row["run_id"]))
 
     def run_ready(self, *, limit: int = LIFECYCLE_CLAIM_LIMIT) -> LifecycleProgress:
         self._repository.recover_expired_inline_generation_leases(batch=limit)
@@ -424,23 +617,11 @@ class PostgresLifecycleCommandStore:
             )
             if not rows:
                 return ()
-            events = schema.run_events
             # Delivery leases/retry times govern the event lane, not this snapshot.
             # Read both slots without claiming them: an older claimed predecessor
             # must not hide the terminal successor or prevent future coalescing.
             # If ACK already deleted the fact, the API already has it; never rebuild it.
-            states = dict(conn.execute(
-                sa.select(events.c.run_id, events.c.payload)
-                .where(
-                    events.c.run_id.in_([row["run_id"] for row in rows]),
-                    events.c.event_kind == "RUN_STATE",
-                    events.c.payload["status"].astext.in_([
-                        ChapterStatus.COMPLETED.value, ChapterStatus.ABANDONED.value,
-                    ]),
-                )
-                .distinct(events.c.run_id)
-                .order_by(events.c.run_id, events.c.state_version.desc())
-            ).all())
+            states = self._terminal_run_states(conn, [row["run_id"] for row in rows])
             completions = []
             encoded_size = len(b'{"completions":[]}')
             for row in rows:
@@ -662,19 +843,7 @@ class PostgresLifecycleCommandStore:
                 return LifecycleCommandState.SUCCEEDED
             advanced = self._advance_locked(conn, locked, waiting=waiting)
             state = LifecycleCommandState(advanced["state"])
-            from relationship_quest_chat.adapters.storage.postgres.run_state_delivery import (
-                finish_assessments,
-                finish_producer,
-                publish_state,
-            )
-            status = conn.execute(sa.select(schema.chapter_runs.c.status).where(
-                schema.chapter_runs.c.id == row["run_id"]
-            )).scalar_one()
-            if status == ChapterStatus.ABANDONED.value:
-                finish_assessments(conn, row["run_id"], 2_147_483_647)
-            publish_state(conn, row["run_id"])
-            if state in {LifecycleCommandState.SUCCEEDED, LifecycleCommandState.FAILED}:
-                finish_producer(conn, row["run_id"], f"lifecycle:{row['operation_id']}")
+            self._after_advance_locked(conn, row, state)
             if state is LifecycleCommandState.SUCCEEDED:
                 event_row = advanced
         for reason in waiting:

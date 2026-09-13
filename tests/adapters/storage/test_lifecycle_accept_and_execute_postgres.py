@@ -1,0 +1,166 @@
+"""Admission that also executes: the accept-and-execute contract against PostgreSQL.
+
+A FINALIZE that needs only one transaction is settled inside admission and its
+result is leased to the caller. Everything the drain consumer would have done
+later is either done here under the same locks, or left exactly as admission
+alone would have left it.
+"""
+
+from __future__ import annotations
+
+from uuid import UUID
+
+import pytest
+import sqlalchemy as sa
+
+from relationship_quest_chat.adapters.storage.postgres import schema
+from relationship_quest_chat.adapters.storage.postgres.lifecycle import (
+    LifecycleAck,
+    LifecycleCommandState,
+)
+from tests.support.lifecycle_commands import finalize_command, lifecycle_store
+from tests.support.run_scenarios import commit_turn, created_run
+
+pytestmark = pytest.mark.pg
+
+
+def _row(pg_clean, operation_id: str):
+    table = schema.lifecycle_commands
+    with pg_clean.connect() as conn:
+        return conn.execute(
+            sa.select(table).where(table.c.operation_id == operation_id)
+        ).mappings().one()
+
+
+def test_a_ready_finalize_is_settled_and_leased_inside_admission(pg_clean):
+    lifecycle, repository = lifecycle_store(pg_clean)
+    created_run(repository, "inline-run")
+
+    acceptance = lifecycle.accept_and_execute(finalize_command("inline-op", "inline-run"))
+
+    assert acceptance.executed
+    assert acceptance.status.state is LifecycleCommandState.SUCCEEDED
+    completion = acceptance.completion
+    assert completion is not None
+    assert completion.operation_id == "inline-op"
+    assert completion.run_id == "inline-run"
+    assert completion.result["kind"] in {"SETTLED", "CLOSED"}
+    row = _row(pg_clean, "inline-op")
+    assert row["state"] == LifecycleCommandState.SUCCEEDED.value
+    assert row["claim_token"] is None
+    assert str(row["completion_claim_token"]) == completion.claim_token
+    assert row["result_digest"] == completion.result_digest
+    # Nothing is left for the drain, and the claim lane does not hand the leased
+    # result out a second time while the lease is live.
+    assert lifecycle.run_one_ready().claimed == 0
+    assert lifecycle.claim_completions(limit=20) == ()
+    # The lease the caller received is a real one: the ordinary ACK retires it.
+    acked = lifecycle.ack_completions(
+        [
+            LifecycleAck(
+                operation_id=completion.operation_id,
+                claim_token=completion.claim_token,
+                result_version=completion.result_version,
+                result_digest=completion.result_digest,
+            )
+        ]
+    )
+    assert acked == ("inline-op",)
+    assert _row(pg_clean, "inline-op")["acked_at"] is not None
+
+
+def test_a_finalize_that_must_wait_commits_its_waiting_state_for_the_drain(pg_clean):
+    lifecycle, repository = lifecycle_store(pg_clean)
+    runtime, snapshot, version = created_run(repository, "inline-wait-run")
+    commit_turn(
+        repository, runtime, "inline-wait-run", snapshot, version,
+        user_message="오늘 만나서 반가워요.",
+        character_dialogue="저도요, 천천히 이야기해봐요.",
+        client_message_id="inline-wait-cm-1", enqueue=False,
+    )
+
+    acceptance = lifecycle.accept_and_execute(
+        finalize_command("inline-wait-op", "inline-wait-run")
+    )
+
+    assert acceptance.executed
+    assert acceptance.completion is None
+    assert acceptance.status.state is LifecycleCommandState.WAITING_ASSESSMENT
+    row = _row(pg_clean, "inline-wait-op")
+    assert row["state"] == LifecycleCommandState.WAITING_ASSESSMENT.value
+    assert row["claim_token"] is None
+    # The readiness filter is unchanged: the parked command is not claimable yet.
+    assert lifecycle.run_one_ready().claimed == 0
+
+
+def test_an_execution_error_is_rolled_back_to_the_admitted_barrier(pg_clean):
+    """The savepoint keeps admission durable when the attempt itself fails."""
+
+    lifecycle, repository = lifecycle_store(pg_clean)
+    created_run(repository, "inline-fail-run")
+    original = lifecycle._advance_locked
+
+    def broken(conn, row, *, waiting=None):
+        raise RuntimeError("attempt failed inside admission")
+
+    lifecycle._advance_locked = broken
+    acceptance = lifecycle.accept_and_execute(
+        finalize_command("inline-fail-op", "inline-fail-run")
+    )
+
+    assert acceptance.executed
+    assert acceptance.completion is None
+    assert acceptance.status.state is LifecycleCommandState.PENDING
+    row = _row(pg_clean, "inline-fail-op")
+    assert row["state"] == LifecycleCommandState.PENDING.value
+    assert row["failure_count"] == 0
+    # The drain consumer takes over exactly as if admission alone had happened.
+    lifecycle._advance_locked = original
+    progress = lifecycle.run_one_ready()
+    assert progress.claimed == 1 and progress.succeeded == 1
+    assert _row(pg_clean, "inline-fail-op")["state"] == LifecycleCommandState.SUCCEEDED.value
+
+
+def test_a_replayed_operation_executes_nothing_and_returns_the_existing_result(pg_clean):
+    lifecycle, repository = lifecycle_store(pg_clean)
+    created_run(repository, "inline-replay-run")
+    command = finalize_command("inline-replay-op", "inline-replay-run")
+    first = lifecycle.accept_and_execute(command)
+    assert first.completion is not None
+
+    # While the first lease is live, a replay is handed that same lease: a retry
+    # after a lost response sees exactly what the lost response carried.
+    replay = lifecycle.accept_and_execute(command)
+    assert not replay.executed
+    assert replay.status.state is LifecycleCommandState.SUCCEEDED
+    assert replay.completion is not None
+    assert replay.completion.claim_token == first.completion.claim_token
+    assert str(_row(pg_clean, "inline-replay-op")["completion_claim_token"]) == (
+        first.completion.claim_token
+    )
+
+    # Once that lease has lapsed, a retrying caller gets a fresh one.
+    table = schema.lifecycle_commands
+    with pg_clean.begin() as conn:
+        conn.execute(
+            sa.update(table)
+            .where(table.c.operation_id == "inline-replay-op")
+            .values(completion_claim_until=sa.text("clock_timestamp() - interval '1 second'"))
+        )
+    again = lifecycle.accept_and_execute(command)
+    assert not again.executed
+    assert again.completion is not None
+    assert again.completion.claim_token != first.completion.claim_token
+    assert UUID(again.completion.claim_token)
+    assert again.completion.result_digest == first.completion.result_digest
+
+
+def test_plain_accept_still_only_persists_the_barrier(pg_clean):
+    lifecycle, repository = lifecycle_store(pg_clean)
+    created_run(repository, "inline-plain-run")
+
+    status = lifecycle.accept(finalize_command("inline-plain-op", "inline-plain-run"))
+
+    assert status.state is LifecycleCommandState.PENDING
+    assert _row(pg_clean, "inline-plain-op")["state"] == LifecycleCommandState.PENDING.value
+    assert lifecycle.run_one_ready().claimed == 1

@@ -920,11 +920,11 @@ async def _parse_lifecycle_body(request: Request, body_type: type[StrictLifecycl
         ) from None
 
 
-async def _run_lifecycle_call(operation, *args, **kwargs):
+async def _run_lifecycle_call(operation, *args, role=LIFECYCLE_CONTROL_ROLE, **kwargs):
     try:
         async with asyncio.timeout(LIFECYCLE_EXECUTION_TIMEOUT_SECONDS):
             return await _lifecycle_calls.run(
-                operation, *args, role=LIFECYCLE_CONTROL_ROLE, **kwargs
+                operation, *args, role=role, **kwargs
             )
     except BoundedCallCapacityExceeded:
         error = http_exception(
@@ -1670,22 +1670,60 @@ async def lifecycle_command(
         command_kind=body.commandKind,
         client_action_id=body.clientActionId,
     )
+    completion = None
     try:
-        status = await _run_lifecycle_call(
-            _lifecycle_store.accept,
-            command,
-            allow_new=settings.lifecycle_commands_enabled,
-        )
+        if settings.lifecycle_inline_execution_enabled:
+            # Admission and the first execution attempt share one transaction
+            # and one execution slot. A command that can finish now comes back
+            # settled, with its result leased under a completion claim token,
+            # so the caller need not wait for a consumer and a poll to meet.
+            acceptance = await _run_lifecycle_call(
+                _lifecycle_store.accept_and_execute,
+                command,
+                allow_new=settings.lifecycle_commands_enabled,
+                role=LIFECYCLE_EXECUTION_ROLE,
+            )
+            status, completion = acceptance.status, acceptance.completion
+        else:
+            status = await _run_lifecycle_call(
+                _lifecycle_store.accept,
+                command,
+                allow_new=settings.lifecycle_commands_enabled,
+            )
     except LifecycleAdmissionDisabled:
         raise http_exception(
             503, "LIFECYCLE_COMMANDS_DISABLED", "lifecycle commands are disabled", retryable=True
         ) from None
-    _wake_lifecycle_drain()
-    return {
+    body = {
         "operationId": status.operation_id,
         "runId": status.run_id,
         "commandKind": status.command_kind.value,
         "state": status.state.value,
+    }
+    if completion is not None:
+        # Nothing is left for the drain here; the consumer would only find a
+        # leased SUCCEEDED row. 200 says the command is done, and the body is
+        # the same completion the claim endpoint would have returned.
+        return JSONResponse(
+            status_code=200, content={**body, "completion": _completion_wire(completion)}
+        )
+    _wake_lifecycle_drain()
+    return body
+
+
+def _completion_wire(completion) -> dict[str, Any]:
+    return {
+        "operationId": completion.operation_id,
+        "claimToken": completion.claim_token,
+        "resultVersion": completion.result_version,
+        "resultDigest": completion.result_digest,
+        "userId": completion.user_id,
+        "runId": completion.run_id,
+        "characterUid": str(completion.character_uid),
+        "chapterUid": str(completion.chapter_uid),
+        "commandKind": completion.command_kind.value,
+        "result": completion.result,
+        **({"runState": completion.run_state} if completion.run_state is not None else {}),
     }
 
 
@@ -1764,24 +1802,7 @@ async def lifecycle_completion_claim(request: Request) -> dict[str, Any]:
             retryable=True,
         )
     completions = await _run_lifecycle_call(_lifecycle_store.claim_completions, limit=body.limit)
-    return {
-        "completions": [
-            {
-                "operationId": completion.operation_id,
-                "claimToken": completion.claim_token,
-                "resultVersion": completion.result_version,
-                "resultDigest": completion.result_digest,
-                "userId": completion.user_id,
-                "runId": completion.run_id,
-                "characterUid": str(completion.character_uid),
-                "chapterUid": str(completion.chapter_uid),
-                "commandKind": completion.command_kind.value,
-                "result": completion.result,
-                **({"runState": completion.run_state} if completion.run_state is not None else {}),
-            }
-            for completion in completions
-        ]
-    }
+    return {"completions": [_completion_wire(completion) for completion in completions]}
 
 
 @app.post(

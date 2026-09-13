@@ -247,6 +247,7 @@ class RuntimeSettings:
     canonical_read_max_waiters: int
     canonical_read_wait_timeout_seconds: float
     lifecycle_commands_enabled: bool
+    lifecycle_inline_execution_enabled: bool
     lifecycle_max_concurrency: int
     lifecycle_max_waiters: int | None
     lifecycle_wait_timeout_seconds: float | None
@@ -359,6 +360,9 @@ class RuntimeSettings:
                 env, "RQC_CANONICAL_READ_WAIT_TIMEOUT_SECONDS", 0.25
             ),
             lifecycle_commands_enabled=_boolean(env, "RQC_LIFECYCLE_COMMANDS_ENABLED", False),
+            lifecycle_inline_execution_enabled=_boolean(
+                env, "RQC_LIFECYCLE_INLINE_EXECUTION_ENABLED", True
+            ),
             lifecycle_max_concurrency=_positive_int(env, "RQC_LIFECYCLE_MAX_CONCURRENCY", 2),
             lifecycle_max_waiters=_optional_int(env, "RQC_LIFECYCLE_MAX_WAITERS"),
             lifecycle_wait_timeout_seconds=_optional_float(

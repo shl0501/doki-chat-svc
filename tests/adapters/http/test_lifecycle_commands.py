@@ -17,6 +17,7 @@ from relationship_quest_chat.adapters.http.bounded_calls import (
     BoundedCallRunner,
 )
 from relationship_quest_chat.adapters.storage.postgres.lifecycle import (
+    LifecycleAcceptance,
     LifecycleAdmissionDisabled,
     LifecycleBacklogFull,
     LifecycleCommandConflict,
@@ -39,8 +40,11 @@ class _Runner:
     # transient failure. A double that omits it would read as "still open".
     closed = False
 
+    def __init__(self) -> None:
+        self.roles = []
+
     async def run(self, operation, *args, **kwargs):
-        kwargs.pop("role", None)
+        self.roles.append(kwargs.pop("role", None))
         return operation(*args, **kwargs)
 
 
@@ -56,6 +60,8 @@ class _LifecycleStore:
         self.acked = []
         self.released = []
         self.operations = {}
+        # Results an inline execution would settle at admission, by operation id.
+        self.settled = {}
 
     def accept(self, command, *, allow_new=True):
         existing = self.operations.get(command.operation_id)
@@ -72,6 +78,20 @@ class _LifecycleStore:
         )
         self.operations[command.operation_id] = status
         return status
+
+    def accept_and_execute(self, command, *, allow_new=True):
+        # Goes through `accept` so a test that patches admission keeps its patch.
+        status = self.accept(command, allow_new=allow_new)
+        completion = self.settled.get(command.operation_id)
+        if completion is not None:
+            status = LifecycleCommandStatus(
+                operation_id=status.operation_id,
+                run_id=status.run_id,
+                command_kind=status.command_kind,
+                state=LifecycleCommandState.SUCCEEDED,
+            )
+            self.operations[command.operation_id] = status
+        return LifecycleAcceptance(status=status, completion=completion, executed=True)
 
     def status(self, run_id, *, user_id):
         if user_id != "owner":
@@ -255,6 +275,81 @@ def test_lifecycle_acceptance_returns_pinned_202_envelope(lifecycle_client, monk
     }
     assert store.accepted[0].user_id == "owner"
     assert store.accepted[0].client_action_id == "op-1"
+
+
+def test_lifecycle_acceptance_executes_on_the_execution_role_and_returns_a_settled_200(
+    lifecycle_client, monkeypatch
+):
+    """A command that can finish at admission comes back done, with its result.
+
+    The body carries the same completion the claim endpoint would return, under
+    a completion claim token, so the API's receive and ACK path is unchanged.
+    Nothing is left for the drain, so it is not woken.
+    """
+
+    client, store = lifecycle_client
+    monkeypatch.setenv("RQC_LIFECYCLE_COMMANDS_ENABLED", "true")
+    woken = []
+    monkeypatch.setattr(app_module, "_wake_lifecycle_drain", lambda: woken.append(True))
+    store.settled["op-1"] = store.claim_completions(limit=20)[0]
+
+    response = client.post(
+        "/v1/runs/run-1/lifecycle",
+        json=_command_body(),
+        headers={"X-User-Id": "owner", "X-RQC-Internal-Token": "secret"},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert {key: body[key] for key in ("operationId", "runId", "commandKind", "state")} == {
+        "operationId": "op-1", "runId": "run-1", "commandKind": "FINALIZE", "state": "SUCCEEDED",
+    }
+    claimed = client.post(
+        "/internal/lifecycle-completions:claim",
+        json={"limit": 20},
+        headers={"X-RQC-Internal-Token": "secret"},
+    ).json()["completions"][0]
+    assert body["completion"] == claimed
+    assert woken == []
+    assert app_module._lifecycle_calls.roles[0] == app_module.LIFECYCLE_EXECUTION_ROLE
+
+
+def test_lifecycle_acceptance_that_must_wait_keeps_the_202_envelope_and_wakes_the_drain(
+    lifecycle_client, monkeypatch
+):
+    client, store = lifecycle_client
+    monkeypatch.setenv("RQC_LIFECYCLE_COMMANDS_ENABLED", "true")
+    woken = []
+    monkeypatch.setattr(app_module, "_wake_lifecycle_drain", lambda: woken.append(True))
+
+    response = client.post(
+        "/v1/runs/run-1/lifecycle",
+        json=_command_body(),
+        headers={"X-User-Id": "owner", "X-RQC-Internal-Token": "secret"},
+    )
+
+    assert response.status_code == 202
+    assert "completion" not in response.json()
+    assert woken == [True]
+
+
+def test_inline_execution_can_be_switched_off_and_admission_then_only_persists(
+    lifecycle_client, monkeypatch
+):
+    client, store = lifecycle_client
+    monkeypatch.setenv("RQC_LIFECYCLE_COMMANDS_ENABLED", "true")
+    monkeypatch.setenv("RQC_LIFECYCLE_INLINE_EXECUTION_ENABLED", "false")
+    store.settled["op-1"] = store.claim_completions(limit=20)[0]
+
+    response = client.post(
+        "/v1/runs/run-1/lifecycle",
+        json=_command_body(),
+        headers={"X-User-Id": "owner", "X-RQC-Internal-Token": "secret"},
+    )
+
+    assert response.status_code == 202
+    assert response.json()["state"] == "PENDING"
+    assert app_module._lifecycle_calls.roles[0] == app_module.LIFECYCLE_CONTROL_ROLE
 
 
 def test_lifecycle_status_requires_both_auth_and_returns_strict_header_shape(
