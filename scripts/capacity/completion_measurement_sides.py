@@ -41,8 +41,8 @@ HARNESS_ROOT = "scripts/capacity"
 # telemetry is structurally revised-only on both sides. The revised commits are
 # the R05 business trees: Chat settles a ready command at admission, the API
 # request dispatches its own command and applies a settled answer at once.
-REVISED_CHAT_COMMIT = "787f4129"
-REVISED_API_COMMIT = "cf3eace"
+REVISED_CHAT_COMMIT = "67ff3a07"
+REVISED_API_COMMIT = "2836c2b"
 BASELINE_CHAT_COMMIT = "290c2c82"
 BASELINE_API_COMMIT = "7a116ab"
 
