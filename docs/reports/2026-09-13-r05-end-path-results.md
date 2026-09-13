@@ -122,7 +122,9 @@ baseline은 5,503 / 5,362 / 6,446ms다. 세 번 모두 revised가 baseline의 52
 시험이 고정한 예산: Chat finalize 한 건 STATEMENT_BUDGET 57 → **44**
 (`tests/adapters/storage/test_lifecycle_statement_budget_postgres.py`), API settled 경로 commit
 6 → **2**(`tests/test_call_lifecycle_commands.py`의 `count_commits`, 접수 트랜잭션 하나와
-barrier+apply 트랜잭션 하나).
+barrier+apply 트랜잭션 하나). 2는 하네스 설정인 `chat_event_driven_recovery_enabled=True`에서의
+수치다. 플래그가 꺼진 API 기본 설정에서는 barrier와 apply를 합친 2836c2b가 적용되지 않아 같은
+경로가 4 commit이며, 시험은 두 경우(2와 4)를 모두 고정한다.
 
 ### 실행
 
@@ -181,4 +183,5 @@ Chat 접수 한 건(`command_commit`)은 서버 안에서 p50 119 / p95 251ms(A)
 ### 시험
 
 Chat: `test_lifecycle_statement_budget_postgres.py`가 44로 GREEN, API: `count_commits` 시험이
-2로 GREEN(각 Task의 커밋에서 확인). end100 세 쌍은 위 표대로다. push와 배포는 하지 않았다.
+2로 GREEN(각 Task의 커밋에서 확인, `chat_event_driven_recovery_enabled=True` 기준이고 플래그가
+꺼진 기본 설정은 4). end100 세 쌍은 위 표대로다. push와 배포는 하지 않았다.
