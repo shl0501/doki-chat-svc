@@ -97,3 +97,84 @@ lifecycle·delivery·counters·contract·content 관련 143+164 통과, 0022 마
 시험으로 구 트리거에서 RED, 새 트리거에서 GREEN 확인. API: 1,710 통과, PG 레인 86 통과.
 push와 배포는 하지 않았다.
 
+
+## R06 재측정: 종료당 작업량 감축 뒤의 end100
+
+작성일 2026-09-13. **R06 판정: FAIL(목표 3,000ms에 경계에서 미달), 개선은 확인.** R05가 "다음에
+손댈 곳"으로 남긴 세 가지(Chat의 두 번 저장, API 트랜잭션 묶기, 헤더 재조회)를 각각 줄인 뒤 같은
+하네스, 같은 상한(E 조건)으로 end100을 다시 쟀다. revised p95는 2,899 / 3,046 / 3,354ms,
+baseline은 5,503 / 5,362 / 6,446ms다. 세 번 모두 revised가 baseline의 47~53%였지만 3,000ms
+아래로 들어온 것은 A 한 번뿐이다.
+
+### 바꾼 것
+
+| 항목 | 저장소 | 커밋 | 내용 |
+|---|---|---|---|
+| 시험 | Chat | c456111a | finalize 한 건의 SQL 문 예산을 PG 시험으로 고정(STATEMENT_BUDGET) |
+| Chat 저장 1회 | Chat | 5a5c0b6c | settled finalize의 `_persisted`·`_persist_transition`을 begin_finalization과 complete 사이에서 한 번만 실행 |
+| 헤더 재조회 제거 | Chat | 67ff3a07 | `_persist_transition`이 호출자가 잠금 아래 읽은 header를 넘겨받고 run 행을 다시 읽지 않음 |
+| API 트랜잭션 묶기 | API | dded40f | mark_dispatched·receive·claim_completion을 sender를 놓아주는 한 트랜잭션으로 |
+| API 저장 payload | API | f520a6e | settled 경로가 저장된 completion payload를 그대로 적용 |
+| API barrier와 apply | API | 2836c2b | settled completion을 closed-reconciliation barrier와 같은 pair lock 아래에서 적용 |
+| 하네스 | Chat | ab421b87 | side guard를 R06 business 트리(Chat 67ff3a07, API 2836c2b)로 |
+| 하네스 | baseline | 74b2cbeb | 위 하네스를 baseline 소스에 overlay(src는 290c2c82 그대로) |
+
+시험이 고정한 예산: Chat finalize 한 건 STATEMENT_BUDGET 57 → **44**
+(`tests/adapters/storage/test_lifecycle_statement_budget_postgres.py`), API settled 경로 commit
+6 → **2**(`tests/test_call_lifecycle_commands.py`의 `count_commits`, 접수 트랜잭션 하나와
+barrier+apply 트랜잭션 하나).
+
+### 실행
+
+R05 E와 같은 상한(Chat lifecycle 6스레드, API finalization lane 8, Chat 풀 8+4)이다. 원시 자료는
+`/private/tmp/rqc-r06-end100-{baseline,revised}-{A,B,C}`에 있고 커밋하지 않았다. 각 revised는
+직전 baseline을 `--peer`로 받아 하네스 digest와 상한이 같음을 확인하고 시작했다.
+
+| 실행 | baseline p50 / p95 / max | revised p50 / p95 / max | revised/baseline p95 | 판정 |
+|---|---|---|---|---|
+| A | 3,485 / 5,503 / 5,673 | 2,078 / **2,899** / 3,014 | 53% | PASS |
+| B | 3,416 / 5,362 / 5,456 | 1,970 / **3,046** / 3,126 | 57% | FAIL(+46ms) |
+| C | 4,132 / 6,446 / 6,650 | 2,425 / **3,354** / 3,438 | 52% | FAIL |
+
+R05 E/G(3,461 / 3,561)보다 revised p95가 300~600ms 더 내려갔고 폭은 R05의 33%에서 약 48%로
+커졌다. C는 baseline도 A·B보다 17% 느려 그 시간대에 호스트가 더 바빴다고 본다(다른 개발 스택은
+R05와 같이 함께 돌았다). 그래도 revised가 3,000ms를 안정적으로 밑돌지는 않는다. 100건 중 p95
+위치의 요청이 2.9~3.4초 사이에서 실행마다 흔들리므로 판정은 FAIL로 둔다. 다른 게이트(503,
+실패, 거절, 텔레메트리 무결성)는 여섯 실행 모두 통과했다.
+
+### 남은 시간의 분포(revised, API command-stage 기준)
+
+R05와 같은 방식으로 intent commit 시작부터 observer 종료까지를 넷으로 나눴다.
+
+| 구간 | A p50 | A p95 | B p95 | C p95 | R05 E p50 / p95 |
+|---|---|---|---|---|---|
+| intent commit | 21 ms | 69 ms | 48 ms | 56 ms | 27 / 83 |
+| intent 끝 → Chat POST 시작 (API claim 트랜잭션의 풀 대기) | 487 ms | 1,098 ms | 1,038 ms | 1,398 ms | 499 / 1,575 |
+| POST (Chat runner 대기 + accept_and_execute) | 906 ms | 1,324 ms | 1,449 ms | 1,673 ms | 1,258 / 1,935 |
+| POST 끝 → observer 종료 (barrier, apply) | 344 ms | 536 ms | 407 ms | 600 ms | 109 / 416 |
+| 합계 | 1,801 ms | 2,516 ms | 2,616 ms | 3,054 ms | 1,881 / 3,174 |
+
+줄어든 곳은 둘이다. POST 구간이 p50 1,258→906ms로 Chat 접수 한 건이 가벼워진 만큼 줄었고,
+POST 전 풀 대기가 p95 1,575→1,098ms로 API 요청 하나가 연결을 꺼내 쓰는 횟수가 줄어든 만큼
+줄었다. POST 뒤 구간은 오히려 109→344ms로 늘었는데, 이전에는 mark·receive·apply가 별도
+트랜잭션으로 관찰 창 밖에서도 진행됐고 지금은 barrier와 apply가 같은 pair lock 아래 한
+트랜잭션으로 묶여 observer가 그 commit까지 기다리기 때문이라고 본다(추정, 합계로는 이득).
+
+Chat 접수 한 건(`command_commit`)은 서버 안에서 p50 119 / p95 251ms(A), 133 / 231(B),
+134 / 296(C)다. R05의 154ms에서 조금 줄었고, 벤치의 단일 접수와의 격차(GIL 공유)는 그대로다.
+
+### 다음 후보
+
+- Chat worker 수: 위 표에서 가장 큰 구간은 여전히 POST(Chat 안의 runner 대기와 접수)이고,
+  접수 한 건이 벤치보다 2배 이상 느린 이유는 프로세스 하나의 GIL이다. uvicorn worker를 늘리는
+  것이 다음 후보다. 이 측정은 단일 프로세스였다.
+- opening 경로의 `run_state_delivery` 카운터 잠금: 채널을 처음 만들 때 카운터 행을 잠그는
+  전역 직렬화가 남아 있다. end100에는 직접 나타나지 않지만 mixed의 opening p95에 남는다.
+- API claim 트랜잭션의 풀 대기(구간 2)가 p95 1초 안팎으로 두 번째로 크다. 연결 사용 횟수를
+  더 줄이거나 claim을 intent commit과 합치는 것이 다음이다.
+
+### 시험
+
+Chat: `test_lifecycle_statement_budget_postgres.py`가 44로 GREEN, API: `count_commits` 시험이
+2로 GREEN(각 Task의 커밋에서 확인). end100 세 쌍은 위 표대로다. push와 배포는 하지 않았다.
+
