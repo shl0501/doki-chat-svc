@@ -43,8 +43,10 @@ HARNESS_ROOT = "scripts/capacity"
 # pinned content through the cache; the API takes a settled completion in the
 # transaction that releases the sender and applies it under the same pair lock
 # as its barrier. The API's b0e69b9 only rewrites comments over the measured
-# 2836c2b, so the frozen commit follows the tip the final worktree carries.
-REVISED_CHAT_COMMIT = "67ff3a07"
+# 2836c2b, and the Chat's 7779f220 only rewraps docstrings, merges import
+# statements and drops redundant annotation quotes over the measured 67ff3a07,
+# so each frozen commit follows the tip the final worktree carries.
+REVISED_CHAT_COMMIT = "7779f220"
 REVISED_API_COMMIT = "b0e69b9"
 BASELINE_CHAT_COMMIT = "290c2c82"
 BASELINE_API_COMMIT = "7a116ab"
