@@ -24,7 +24,7 @@ def test_overflow_cannot_be_unbounded_or_invalid(value):
 
 def test_lifecycle_runner_is_one_lane_without_partitions():
     settings = RuntimeSettings.from_env({"RQC_DATABASE_URL": "postgresql+psycopg://localhost/test"})
-    assert settings.lifecycle_max_concurrency == 2
+    assert settings.lifecycle_max_concurrency == 4
     assert settings.lifecycle_max_waiters is None
     assert settings.lifecycle_wait_timeout_seconds is None
     assert not hasattr(settings, "lifecycle_role_partition_enabled")

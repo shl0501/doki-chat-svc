@@ -363,7 +363,10 @@ class RuntimeSettings:
             lifecycle_inline_execution_enabled=_boolean(
                 env, "RQC_LIFECYCLE_INLINE_EXECUTION_ENABLED", True
             ),
-            lifecycle_max_concurrency=_positive_int(env, "RQC_LIFECYCLE_MAX_CONCURRENCY", 2),
+            # Four threads: one control floor and three for execution. With two,
+            # execution had a floor of one, and admission that now settles the
+            # command serialised every end behind that single slot.
+            lifecycle_max_concurrency=_positive_int(env, "RQC_LIFECYCLE_MAX_CONCURRENCY", 4),
             lifecycle_max_waiters=_optional_int(env, "RQC_LIFECYCLE_MAX_WAITERS"),
             lifecycle_wait_timeout_seconds=_optional_float(
                 env, "RQC_LIFECYCLE_WAIT_TIMEOUT_SECONDS"

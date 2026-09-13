@@ -157,8 +157,11 @@
     "turns_per_call": 8,
     "lifecycle_overhead_seconds": 180,
     "api_finalization_slots": 4,
-    "api_finalization_http_slots": 4,
-    "worker_slots": 4
+    "api_finalization_http_slots": 8,
+    "worker_slots": 4,
+    "chat_lifecycle_slots": 6,
+    "chat_pool": 8,
+    "chat_overflow": 4
   },
   "normal-1000-single": {
     "users": 1000,
