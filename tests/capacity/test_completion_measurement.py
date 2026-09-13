@@ -1050,3 +1050,22 @@ def test_the_synthetic_provider_is_read_with_the_internal_token(monkeypatch):
     assert seen["http://y/metrics"]["X-RQC-Internal-Token"] == "secret"
     assert seen["http://x/internal/capacity"]["X-RQC-Internal-Token"] == "secret"
     assert seen["http://z/internal/operations"]["X-RQC-Internal-Token"] == "secret"
+
+
+def test_a_live_pool_gauge_is_not_treated_as_a_configured_ceiling():
+    # SQLAlchemy's overflow() counter reads -pool_size plus current checkouts, so
+    # two healthy processes report different values microseconds apart. Comparing
+    # it stopped a real run that had nothing wrong with it.
+    from scripts.capacity.completion_measurement_sides import limit_differences
+
+    busy = limits()
+    busy["api"]["db_pool"] = {"size": 5, "overflow": -1, "checked_out": 2}
+    assert limit_differences(limits(), busy) == []
+
+
+def test_a_changed_pool_size_is_still_a_configured_difference():
+    from scripts.capacity.completion_measurement_sides import limit_differences
+
+    resized = limits()
+    resized["api"]["db_pool"] = {"size": 9, "overflow": 0, "checked_out": 0}
+    assert [d["field"] for d in limit_differences(limits(), resized)] == ["api.db_pool.size"]

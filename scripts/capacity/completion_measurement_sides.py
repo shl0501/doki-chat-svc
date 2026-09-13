@@ -473,13 +473,18 @@ def chat_lifecycle_shape(chat, concurrency):
 # Limits that must agree for the two runs to be comparable. Shape differences and
 # revised-only structure are recorded but never compared, because demanding they
 # match would reject the very change under measurement.
+#
+# Only configured ceilings belong here. A live gauge must not: the pool's
+# overflow() counter reads -pool_size plus whatever is currently checked out, so
+# two healthy processes legitimately report different values microseconds apart.
+# The configured overflow is already pinned by the manifest gate, which compares
+# the profile's api_overflow before anything starts.
 COMPARED_LIMIT_FIELDS = (
     "api.background_db.limit",
     "api.request_owner_limit",
     "api.preparing_requests_limit",
     "api.active_streams_limit",
     "api.db_pool.size",
-    "api.db_pool.overflow",
     "chat.assessment_admission_mode",
     "chat.lifecycle.max_concurrency",
     "chat.published_environment.RQC_LIFECYCLE_MAX_CONCURRENCY",
