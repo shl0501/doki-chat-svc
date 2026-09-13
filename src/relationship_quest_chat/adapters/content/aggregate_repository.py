@@ -346,14 +346,48 @@ class PostgresContentRepository:
             if not valid:
                 raise ContentReleaseInvalid("pinned aggregate membership is invalid")
             # Membership validation remains authoritative even on cache hits.
-            with self._cache_lock:
-                cached = self._content_cache.get(ref)
-                if cached is not None:
-                    self._content_cache.move_to_end(ref)
-                    return pickle.loads(cached[0])
+            cached = self.cached_ref(ref)
+            if cached is not None:
+                return cached
             content = self._load_ref(connection, ref)
         # Only this owned read-only transaction can populate the cache. The
         # transaction-local loader is also used during unpublished writes.
+        self.remember_ref(ref, content)
+        return content
+
+    def cached_ref(self, ref: AggregateVersionRef) -> RunContentBundle | None:
+        """A committed bundle for this exact pinned ref, or None.
+
+        Every entry was loaded from published, committed versions, so a hit is
+        safe to hand to any caller, including one inside a write transaction.
+        """
+        with self._cache_lock:
+            cached = self._content_cache.get(ref)
+            if cached is None:
+                return None
+            self._content_cache.move_to_end(ref)
+            payload = cached[0]
+        return pickle.loads(payload)
+
+    def load_pinned_ref(
+        self, connection: sa.Connection, ref: AggregateVersionRef
+    ) -> RunContentBundle:
+        """The bundle a run row pins, through the cache.
+
+        A run header names version ids that were published before the run was
+        created and are never rewritten, so the bundle behind them is immutable
+        and may be remembered. This is the one loader a write transaction may
+        take a cache hit from; `_load_ref` alone stays for reads of content
+        that this same transaction may still be writing.
+        """
+        cached = self.cached_ref(ref)
+        if cached is not None:
+            return cached
+        content = self._load_ref(connection, ref)
+        self.remember_ref(ref, content)
+        return content
+
+    def remember_ref(self, ref: AggregateVersionRef, content: RunContentBundle) -> None:
         payload = pickle.dumps(content, protocol=pickle.HIGHEST_PROTOCOL)
         size = sys.getsizeof(payload) + sys.getsizeof(ref) + 256
         with self._cache_lock:
@@ -369,7 +403,6 @@ class PostgresContentRepository:
                     self._cache_bytes -= evicted_size
                 self._content_cache[ref] = (payload, size)
                 self._cache_bytes += size
-        return content
 
     def _load_ref(
         self, connection: sa.Connection, ref: AggregateVersionRef

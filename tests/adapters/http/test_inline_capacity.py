@@ -39,6 +39,24 @@ def test_capacity_rejects_beyond_bounded_waiters_and_balances_counters() -> None
     asyncio.run(asyncio.wait_for(scenario(), timeout=5))
 
 
+def test_unbounded_wait_mode_queues_instead_of_rejecting() -> None:
+    async def scenario() -> None:
+        capacity = InlineGenerationCapacity(max_in_flight=1, max_waiters=None, wait_timeout=None)
+        active = await capacity.acquire()
+        waiters = [asyncio.create_task(capacity.acquire()) for _ in range(5)]
+        await asyncio.sleep(0)
+        assert capacity.waiting == 5
+        assert capacity.rejections == 0
+        for lease in list(waiters):
+            await active.release()
+            active = await lease
+        await active.release()
+        assert capacity.active == 0
+        await capacity.close()
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=5))
+
+
 def test_capacity_cancellation_removes_waiter() -> None:
     async def scenario() -> None:
         capacity = InlineGenerationCapacity(max_in_flight=1, max_waiters=1, wait_timeout=1)

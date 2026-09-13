@@ -273,24 +273,24 @@ def test_job_error_names_both_env_var_forms(production_env: None, role: str) -> 
     assert "CHAT_DB_HOST" in message
 
 
-def test_concurrency_storage_flags_default_off_and_reach_http_repository(monkeypatch):
+def test_concurrency_storage_flags_default_on_and_reach_http_repository(monkeypatch):
     from relationship_quest_chat.adapters.http import app as app_module
 
     defaults = RuntimeSettings.from_env({})
-    assert defaults.run_events_enabled is False
-    assert defaults.session_heads_enabled is False
-    assert defaults.execution_state_enabled is False
+    assert defaults.run_events_enabled is True
+    assert defaults.session_heads_enabled is True
+    assert defaults.execution_state_enabled is True
     monkeypatch.setenv("RQC_ENV", "development")
     monkeypatch.setenv("RQC_AUTH_MODE", "local")
     monkeypatch.setenv("RQC_DATABASE_URL", "postgresql+psycopg://unused:unused@localhost/unused")
-    monkeypatch.setenv("RQC_RUN_EVENTS_ENABLED", "true")
-    monkeypatch.setenv("RQC_SESSION_HEADS_ENABLED", "true")
-    monkeypatch.setenv("RQC_EXECUTION_STATE_ENABLED", "true")
+    monkeypatch.setenv("RQC_RUN_EVENTS_ENABLED", "false")
+    monkeypatch.setenv("RQC_SESSION_HEADS_ENABLED", "false")
+    monkeypatch.setenv("RQC_EXECUTION_STATE_ENABLED", "false")
     store = app_module._build_default_store()
     repository = store._repository
     try:
-        assert repository._run_events_enabled is True
-        assert repository.session_heads_enabled is True
-        assert repository.execution_state_enabled is True
+        assert repository._run_events_enabled is False
+        assert repository.session_heads_enabled is False
+        assert repository.execution_state_enabled is False
     finally:
         repository._engine.dispose()

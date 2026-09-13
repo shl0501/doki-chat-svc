@@ -26,31 +26,60 @@ from relationship_quest_chat.ports.author import AuthorClientError, TextAuthorCo
 _LOGGER = logging.getLogger(__name__)
 
 
+def _optional_int(environ, name):
+    """Missing or blank means unset; a real monotonic deadline stays opt-in."""
+    value = environ.get(name)
+    if value is None or value == "":
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError) as error:
+        raise ValueError(f"{name} must be an integer") from error
+
+
+def _optional_float(environ, name):
+    value = environ.get(name)
+    if value is None or value == "":
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError) as error:
+        raise ValueError(f"{name} must be a number") from error
+
+
 @dataclass(frozen=True, slots=True)
 class ProviderBudgetSettings:
     max_concurrency: int = 4
-    max_waiters: int = 16
-    wait_timeout_seconds: float = 0.25
+    max_waiters: int | None = None
+    wait_timeout_seconds: float | None = None
     requests_per_minute: int = 0
     tokens_per_minute: int = 0
 
     def __post_init__(self):
-        for name in ("max_concurrency", "max_waiters", "requests_per_minute", "tokens_per_minute"):
+        for name in ("max_concurrency", "requests_per_minute", "tokens_per_minute"):
             value = getattr(self, name)
             if isinstance(value, bool) or not isinstance(value, int) or value < 0:
                 raise ValueError(f"provider {name} must be a nonnegative integer")
         if self.max_concurrency == 0:
             raise ValueError("provider max_concurrency must be positive")
-        if not math.isfinite(self.wait_timeout_seconds) or self.wait_timeout_seconds <= 0:
-            raise ValueError("provider wait_timeout_seconds must be finite and positive")
+        if self.max_waiters is not None and (
+            isinstance(self.max_waiters, bool)
+            or not isinstance(self.max_waiters, int)
+            or self.max_waiters < 1
+        ):
+            raise ValueError("provider max_waiters must be a positive integer when set")
+        if self.wait_timeout_seconds is not None and (
+            not math.isfinite(self.wait_timeout_seconds) or self.wait_timeout_seconds <= 0
+        ):
+            raise ValueError("provider wait_timeout_seconds must be finite and positive when set")
 
     @classmethod
     def from_env(cls, environ=None):
         env = os.environ if environ is None else environ
         return cls(
             max_concurrency=int(env.get("RQC_PROVIDER_MAX_CONCURRENCY", "4")),
-            max_waiters=int(env.get("RQC_PROVIDER_MAX_WAITERS", "16")),
-            wait_timeout_seconds=float(env.get("RQC_PROVIDER_WAIT_TIMEOUT_SECONDS", "0.25")),
+            max_waiters=_optional_int(env, "RQC_PROVIDER_MAX_WAITERS"),
+            wait_timeout_seconds=_optional_float(env, "RQC_PROVIDER_WAIT_TIMEOUT_SECONDS"),
             requests_per_minute=int(env.get("RQC_PROVIDER_RPM", "0")),
             tokens_per_minute=int(env.get("RQC_PROVIDER_TPM", "0")),
         )
@@ -232,7 +261,10 @@ class ProviderBudget:
             self._reject(oversize=True)
         if not self._waiters and self._available(tokens):
             return self._enter(tokens, 0), None
-        if len(self._waiters) >= self.settings.max_waiters:
+        if (
+            self.settings.max_waiters is not None
+            and len(self._waiters) >= self.settings.max_waiters
+        ):
             self._reject()
         ticket = object()
         self._waiters.append(ticket)
@@ -257,11 +289,11 @@ class ProviderBudget:
             try:
                 while True:
                     elapsed = time.monotonic() - started
-                    if elapsed >= self.settings.wait_timeout_seconds:
+                    if self._timed_out(elapsed):
                         self._reject()
                     if self._waiters[0] is ticket and self._available(tokens):
                         return self._enter(tokens, elapsed)
-                    self._condition.wait(min(0.01, self.settings.wait_timeout_seconds - elapsed))
+                    self._condition.wait(min(0.01, self._remaining(elapsed)))
             finally:
                 self._waiters.remove(ticket)
                 self._condition.notify_all()
@@ -276,15 +308,25 @@ class ProviderBudget:
             while True:
                 with self._condition:
                     elapsed = time.monotonic() - started
-                    if elapsed >= self.settings.wait_timeout_seconds:
+                    if self._timed_out(elapsed):
                         self._reject()
                     if self._waiters[0] is ticket and self._available(tokens):
                         return self._enter(tokens, elapsed)
-                await asyncio.sleep(min(0.01, self.settings.wait_timeout_seconds - elapsed))
+                await asyncio.sleep(min(0.01, self._remaining(elapsed)))
         finally:
             with self._condition:
                 self._waiters.remove(ticket)
                 self._condition.notify_all()
+
+    def _timed_out(self, elapsed):
+        return self.settings.wait_timeout_seconds is not None and (
+            elapsed >= self.settings.wait_timeout_seconds
+        )
+
+    def _remaining(self, elapsed):
+        if self.settings.wait_timeout_seconds is None:
+            return 0.01
+        return max(0.001, self.settings.wait_timeout_seconds - elapsed)
 
 
 _PROCESS_BUDGET = None

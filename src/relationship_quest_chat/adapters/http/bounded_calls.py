@@ -131,6 +131,7 @@ class BoundedCallRunner:
         reservations: dict[str, int] | None = None,
         roles: tuple[str, ...] | None = None,
         default_role: str | None = None,
+        on_acquired: Callable[[], None] | None = None,
     ) -> None:
         if max_workers < 1:
             raise ValueError("max_workers must be positive")
@@ -153,6 +154,9 @@ class BoundedCallRunner:
         self._close_task: asyncio.Task[None] | None = None
         self._slots: _RoleSlots | None = None
         self._default_role = default_role
+        # Called once per call, after the permit is granted and before the
+        # executor runs. Diagnostics only; it never sees the operation or args.
+        self._on_acquired = on_acquired
         self._release_tasks: set[asyncio.Task[None]] = set()
         if reservations:
             if not roles:
@@ -257,6 +261,16 @@ class BoundedCallRunner:
             raise RuntimeError("bounded call runner is closed")
         loop = asyncio.get_running_loop()
         try:
+            if self._on_acquired is not None:
+                # The permit is in hand and the executor has not started yet, so
+                # this is exactly where waiting for a runner ends and running
+                # begins. Diagnostics must never change the outcome of real work,
+                # but anything the hook cannot swallow still has to return the
+                # permit, which is why it sits inside this block.
+                try:
+                    self._on_acquired()
+                except Exception:
+                    _LOG.exception("bounded call acquisition hook failed")
             future = loop.run_in_executor(self._executor, partial(operation, *args, **kwargs))
         except BaseException:
             self._release_permit(selected_role)

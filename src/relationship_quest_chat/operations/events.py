@@ -140,7 +140,12 @@ BOUNDED_CALL_OPERATIONS = frozenset({
     "generation_terminal_event", "load_run", "load_execution", "opening_generation_job",
     "pending_assessment_count", "require_generation_eligible", "start_generation_attempt",
     "start_opening_attempt", "commit_generation_text", "renew_generation_lease",
-    "require_owned_run", "run_ready", "read_run_control", "claim", "ack", "release",
+    # run_one_ready is the single-claim execution entry point R02 introduced. It
+    # was missing here, so every rejection raised against it was published as
+    # operationName="other" and execution rejections could not be told apart
+    # from anything else the runner refused.
+    "require_owned_run", "run_ready", "run_one_ready", "read_run_control", "claim", "ack",
+    "release",
     "resolve_manifests", "recover_generations", "canonical_generation_results",
 })
 

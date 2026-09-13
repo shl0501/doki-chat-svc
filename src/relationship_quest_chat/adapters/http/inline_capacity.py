@@ -29,9 +29,13 @@ class InlineGenerationLease:
 
 
 class InlineGenerationCapacity:
-    def __init__(self, *, max_in_flight: int, max_waiters: int, wait_timeout: float) -> None:
-        if min(max_in_flight, max_waiters) < 1 or wait_timeout <= 0:
+    def __init__(
+        self, *, max_in_flight: int, max_waiters: int | None, wait_timeout: float | None
+    ) -> None:
+        if max_in_flight < 1 or (max_waiters is not None and max_waiters < 1):
             raise ValueError("inline generation capacity values must be positive")
+        if wait_timeout is not None and wait_timeout <= 0:
+            raise ValueError("inline generation wait timeout must be positive")
         self._max_in_flight = max_in_flight
         self._max_waiters = max_waiters
         self._wait_timeout = wait_timeout
@@ -60,16 +64,12 @@ class InlineGenerationCapacity:
             if self._active < self._max_in_flight and not self._queue:
                 self._active += 1
                 return InlineGenerationLease(self)
-            if len(self._queue) >= self._max_waiters:
+            if self._max_waiters is not None and len(self._queue) >= self._max_waiters:
                 self._reject()
             ticket = object()
             self._queue.append(ticket)
             try:
-                async with asyncio.timeout(self._wait_timeout):
-                    while not self._closed and (
-                        self._queue[0] is not ticket or self._active >= self._max_in_flight
-                    ):
-                        await self._condition.wait()
+                await self._wait_for_turn(ticket)
                 if self._closed:
                     self._queue.remove(ticket)
                     self._reject()
@@ -91,6 +91,19 @@ class InlineGenerationCapacity:
                     pass
                 self._condition.notify_all()
                 raise
+
+    async def _wait_for_turn(self, ticket: object) -> None:
+        if self._wait_timeout is None:
+            while not self._closed and (
+                self._queue[0] is not ticket or self._active >= self._max_in_flight
+            ):
+                await self._condition.wait()
+            return
+        async with asyncio.timeout(self._wait_timeout):
+            while not self._closed and (
+                self._queue[0] is not ticket or self._active >= self._max_in_flight
+            ):
+                await self._condition.wait()
 
     def _reject(self) -> None:
         self._rejections += 1

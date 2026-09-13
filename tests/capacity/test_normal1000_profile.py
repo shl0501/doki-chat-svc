@@ -119,16 +119,15 @@ def test_capacity_durations_must_be_finite_positive_numbers(field, value):
         validate_profile(profile)
 
 
-def test_lifecycle_runner_cannot_exceed_its_http_reserve():
+def test_lifecycle_runner_slots_do_not_consume_the_rest_reserve():
     profile = load_profile("normal-1000-probe")
     profile["api_finalization_slots"] = 5
-    with pytest.raises(ValueError, match="finalization.*reserve"):
-        validate_profile(profile)
+    assert validate_profile(profile)["lifecycle"]["execution_slots"] == 5
 
 
 def test_lifecycle_http_reserve_cannot_spend_existing_other_lanes():
     profile = load_profile("normal-1000-probe")
-    profile["api_finalization_http_slots"] = 5
+    profile["api_finalization_http_slots"] = 48
     with pytest.raises(ValueError, match="REST.*reserve"):
         validate_profile(profile)
 
@@ -144,12 +143,12 @@ def test_runtime_receives_declared_runner_clip_and_finite_timeout():
     assert api_capacity_environment(profile)["API_PROVIDER_MAX_CONCURRENT"] == "6"
 
 
-def test_existing_high_profile_keeps_old_execution_and_quota_configuration():
+def test_existing_high_profile_keeps_old_quota_configuration():
     profile = load_profile("high-100")
     result = validate_profile(profile)
-    assert result["lifecycle"]["execution_slots"] == 2
+    assert result["lifecycle"]["execution_slots"] == 8
     assert result["synthetic_provider_quota"]["concurrency"] == 32
-    assert api_capacity_environment(profile)["CALL_FINALIZATION_CONCURRENCY"] == "2"
+    assert api_capacity_environment(profile)["CALL_FINALIZATION_CONCURRENCY"] == "8"
     assert driver_timeout_seconds(profile) == 420
 
 
@@ -161,10 +160,23 @@ def test_wrong_opening_source_is_not_silently_counted_as_pinned():
 
 
 @pytest.mark.parametrize("field,value", [("api_pool", 4), ("api_overflow", 0), ("api_pool", 5.0)])
-def test_db_reservation_cannot_understate_or_override_fixed_api_engine(field, value):
+def test_db_reservation_cannot_understate_the_api_engine_floor(field, value):
     profile = load_profile("normal-1000-probe")
     profile[field] = value
-    with pytest.raises(ValueError, match="fixed API engine.*5.*10"):
+    with pytest.raises(ValueError, match="API engine requires api_pool>=5 and api_overflow>=10"):
+        validate_profile(profile)
+
+
+def test_a_larger_api_pool_is_allowed_inside_the_fleet_budget():
+    profile = load_profile("end-throughput-100")
+    profile["api_pool"], profile["api_overflow"] = 10, 30
+    validate_profile(profile)
+    env = api_capacity_environment(profile)
+    assert (env["DB_POOL_SIZE"], env["DB_MAX_OVERFLOW"]) == ("10", "30")
+    # Seven workers' pools plus this one would not fit the budget; the fence holds.
+    profile = load_profile("normal-1000-probe")
+    profile["api_pool"], profile["api_overflow"] = 10, 30
+    with pytest.raises(ValueError, match="fleet DB connections exceed"):
         validate_profile(profile)
 
 

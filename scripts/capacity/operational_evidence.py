@@ -281,6 +281,12 @@ def _assess_api_lifecycle_capacity(api_health, api_evidence, *, control_only=Fal
             counts.setdefault(source, Counter())[key] += 1
     required_sources = ({"stream_capacity", "lifecycle_observers"} if http_only else
                         _REQUIRED_API_CAPACITY_SOURCES - ({"stream_capacity"} if control_only else set()))
+    # A build without the control execution lane publishes no budget events for
+    # it, by design. The health snapshot says so explicitly, and only then is
+    # that source not owed; a build that has the lane must still produce them.
+    execution = api_health.get("lifecycle_execution")
+    if isinstance(execution, dict) and execution.get("control_lane") == "absent":
+        required_sources = required_sources - {"lifecycle_execution.budget"}
     for source in sorted(required_sources - observed_sources):
         errors.append({"code": "API_LIFECYCLE_TELEMETRY_SOURCE_MISSING", "source": source})
 

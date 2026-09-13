@@ -1,8 +1,8 @@
 """`ChapterRunRepository`의 PostgreSQL adapter.
 
 in-memory adapter(`adapters/storage/in_memory.py`)와 **의미가 같아야 한다** —
-`tests/adapters/storage/test_chapter_run_repository_contract.py`가 같은 스위트를 두 adapter에 모두 돌려
-그것을 판정한다. 이 모듈이 다르게 하는 것은 SQL·트랜잭션·잠금뿐이고 도메인 상태의
+`tests/adapters/storage/test_chapter_run_repository_contract.py`가 같은 스위트를 두 adapter에
+모두 돌려 그것을 판정한다. 이 모듈이 다르게 하는 것은 SQL·트랜잭션·잠금뿐이고 도메인 상태의
 직렬형은 `chapter_serde`가 단독으로 소유한다.
 
 설계 규칙:
@@ -26,7 +26,6 @@ in-memory adapter(`adapters/storage/in_memory.py`)와 **의미가 같아야 한�
 from __future__ import annotations
 
 import hashlib
-import logging
 import math
 import os
 from collections.abc import Callable, Mapping
@@ -70,6 +69,7 @@ from relationship_quest_chat.domain.turn_output import (
     character_text_segments,
     generation_user_text_equal,
 )
+from relationship_quest_chat.operations import admission_phases
 from relationship_quest_chat.ports.chapter_run_repository import (
     AssessmentJob,
     AssessmentProjectionOutcome,
@@ -321,9 +321,9 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
         self,
         engine: sa.Engine,
         *,
-        run_events_enabled: bool = False,
-        session_heads_enabled: bool = False,
-        execution_state_enabled: bool = False,
+        run_events_enabled: bool = True,
+        session_heads_enabled: bool = True,
+        execution_state_enabled: bool = True,
     ) -> None:
         self._engine = engine
         self._run_events_enabled = run_events_enabled
@@ -352,10 +352,10 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
             )
         return cls(
             sa.create_engine(url, future=True),
-            run_events_enabled=os.getenv("RQC_RUN_EVENTS_ENABLED", "false").lower() == "true",
-            session_heads_enabled=os.getenv("RQC_SESSION_HEADS_ENABLED", "false").lower() == "true",
+            run_events_enabled=os.getenv("RQC_RUN_EVENTS_ENABLED", "true").lower() == "true",
+            session_heads_enabled=os.getenv("RQC_SESSION_HEADS_ENABLED", "true").lower() == "true",
             execution_state_enabled=(
-                os.getenv("RQC_EXECUTION_STATE_ENABLED", "false").lower() == "true"
+                os.getenv("RQC_EXECUTION_STATE_ENABLED", "true").lower() == "true"
             ),
         )
 
@@ -466,20 +466,6 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
                 ).all()
                 owner_runs = tuple(self._persisted(conn, header) for header in headers)
                 plan = planner(owner_runs)
-                if selection is not None:
-                    active_runs = tuple(
-                        run
-                        for run in owner_runs
-                        if run.snapshot.status.value in ("ACTIVE", "RESOLVING")
-                    )
-                    try:
-                        shadow = metadata_planner(selection, active_runs)
-                        matches = shadow == plan
-                    except Exception:
-                        matches = False
-                    logging.getLogger(__name__).info(
-                        "session_head_shadow", extra={"session_head_match": matches}
-                    )
 
             def update_head():
                 if selection is None:
@@ -1014,7 +1000,7 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
     # -- asynchronous turn output generation -----------------------------
 
     def require_generation_eligible(self, run_id: str) -> None:
-        with self._engine.begin() as conn:
+        with admission_phases.db_call("require_generation_eligible"), self._engine.begin() as conn:
             status = conn.execute(
                 sa.select(schema.chapter_runs.c.status).where(schema.chapter_runs.c.id == run_id)
             ).scalar_one_or_none()
@@ -1058,7 +1044,7 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
     def generation_job_for_message(
         self, run_id: str, client_message_id: str
     ) -> GenerationJob | None:
-        with self._engine.begin() as conn:
+        with admission_phases.db_call("generation_job_for_message"), self._engine.begin() as conn:
             row = (
                 conn.execute(
                     sa.select(schema.generation_jobs).where(
@@ -1179,7 +1165,7 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
     ) -> GenerationAttemptStart:
         receipt = receipt or GenerationAdmissionReceipt()
         jobs = schema.generation_jobs
-        with self._engine.begin() as conn:
+        with admission_phases.db_call("start_generation_attempt"), self._engine.begin() as conn:
             existing = (
                 conn.execute(
                     sa.select(jobs)
@@ -2290,11 +2276,14 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
 
 
     def assessment_admission_replaces_legacy(self, run_id):
-        with self._engine.connect() as conn:
+        with (
+            admission_phases.db_call("assessment_admission_replaces_legacy"),
+            self._engine.connect() as conn,
+        ):
             return admission.replaces_legacy(conn, run_id)
 
     def pending_assessment_count(self, run_id: str) -> int:
-        with self._engine.connect() as conn:
+        with admission_phases.db_call("pending_assessment_count"), self._engine.connect() as conn:
             return int(conn.scalar(sa.select(schema.capacity_counters.c.used).where(
                 schema.capacity_counters.c.scope == "assessment_run:" + run_id
             )) or 0)
@@ -3385,7 +3374,10 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
             return header.content
         # Snapshot membership is enforced by its composite foreign keys. Reuse
         # this connection to avoid a nested checkout inside session transactions.
-        return self._content_repository._load_ref(
+        # The ref pins published, immutable versions, so the bundle comes from
+        # the content cache after the first load: one finalize used to read and
+        # parse it four times, on every one of its transactions.
+        return self._content_repository.load_pinned_ref(
             conn, AggregateVersionRef(
                 release_id=header.release_id,
                 character_version_id=header.character_version_id,

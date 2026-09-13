@@ -23,6 +23,7 @@ from relationship_quest_chat.assessment_worker.projector import project_assessme
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
 from relationship_quest_chat.domain.relationship.models import RelationshipAxis
 from relationship_quest_chat.domain.turn_output import GenerationExecutionMode, TextSegment
+from relationship_quest_chat.operations import command_stages
 from relationship_quest_chat.ports.chapter_run_repository import GenerationInProgress
 from tests.support.assessment_results import stored_result_for_turn
 from tests.support.free_chat_ids import PARK_SERA_CHARACTER_UID, PARK_SERA_VIDEO_CALL_UID
@@ -1471,3 +1472,98 @@ def test_generation_and_lifecycle_admission_serialize_on_run(pg_clean, first):
     else:
         assert outcomes["generation"] == "closed"
         assert lifecycle.run_ready(limit=20).succeeded == 1
+
+def _two_independent_ready_commands(pg_clean):
+    """Two runs with different owners, each holding one ready command."""
+
+    lifecycle, repository = lifecycle_store(pg_clean)
+    for run_id, operation_id, user_id in (
+        ("cf1-run-a", "cf1-op-a", "user_alice"),
+        ("cf1-run-b", "cf1-op-b", "user_bob"),
+    ):
+        created_run(repository, run_id, user_id=user_id)
+        lifecycle.accept(finalize_command(operation_id, run_id, user_id=user_id))
+    return lifecycle
+
+
+def test_single_claim_execution_telemetry_carries_the_run_id(pg_clean):
+    """An execution row used to reach its run only through the command_commit row."""
+
+    lifecycle = _two_independent_ready_commands(pg_clean)
+    command_stages.reset()
+    try:
+        lifecycle.run_one_ready()
+        rows = command_stages.drain()
+    finally:
+        command_stages.reset()
+
+    executions = [row for row in rows if row.get("phase") == "execution_run"]
+    assert executions, "no execution_run record was produced"
+    assert all(row["run_id"] in {"cf1-run-a", "cf1-run-b"} for row in executions)
+    assert all(row["operation_id"] in {"cf1-op-a", "cf1-op-b"} for row in executions)
+    assert len({row["run_id"] for row in executions}) == 1
+
+
+def test_batch_execution_telemetry_also_carries_the_run_id(pg_clean):
+    """The same binding on the compatible batch path, where the gap was observed.
+
+    Before this change every execution row left run_id null, so an execution
+    sample could only be joined to its run through the command_commit record.
+    """
+
+    lifecycle = _two_independent_ready_commands(pg_clean)
+    command_stages.reset()
+    try:
+        progress = lifecycle.run_ready(limit=20)
+        rows = command_stages.drain()
+    finally:
+        command_stages.reset()
+
+    assert progress.claimed == 2
+    executions = [row for row in rows if row.get("phase") == "execution_run"]
+    assert len(executions) == 4
+    assert {row["run_id"] for row in executions} == {"cf1-run-a", "cf1-run-b"}
+
+def test_single_claim_execution_claim_telemetry_learns_the_run_id(pg_clean):
+    """The claim phase opens before the row is known, so the run id is learned.
+
+    The open record keeps its null so open and close still pair on the same key;
+    the value the span found while it ran belongs in learned. Without this an
+    execution_claim sample can only reach its run through the command_commit
+    record.
+    """
+
+    lifecycle = _two_independent_ready_commands(pg_clean)
+    command_stages.reset()
+    try:
+        lifecycle.run_one_ready()
+        rows = command_stages.drain()
+    finally:
+        command_stages.reset()
+
+    claims = [row for row in rows if row.get("phase") == "execution_claim"]
+    opened = [row for row in claims if row["event"] == "command_stage_open"]
+    closed = [row for row in claims if row["event"] == "command_stage"]
+    assert len(opened) == 1 and len(closed) == 1
+    assert opened[0]["run_id"] is None
+    assert closed[0]["learned"]["run_id"] in {"cf1-run-a", "cf1-run-b"}
+
+
+def test_batch_execution_claim_telemetry_learns_no_run_id(pg_clean):
+    """A batch claim spans several runs, so it must not name one of them."""
+
+    lifecycle = _two_independent_ready_commands(pg_clean)
+    command_stages.reset()
+    try:
+        lifecycle.run_ready(limit=20)
+        rows = command_stages.drain()
+    finally:
+        command_stages.reset()
+
+    closed = [
+        row
+        for row in rows
+        if row.get("phase") == "execution_claim" and row["event"] == "command_stage"
+    ]
+    assert len(closed) == 1
+    assert "run_id" not in closed[0]["learned"]

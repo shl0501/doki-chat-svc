@@ -13,10 +13,12 @@ matters. Preserve actual permission-denial and invalid-write tests.
 ## Gates
 
 - `scripts/gate_serving.sh` (wrapped by `gate_all.sh`): Ruff, the deterministic canaries
-  alone, then every other non-PG test (`-m 'not pg'`).
+  alone, then every other non-PG test (`-m 'not pg and not capacity_probe'`).
 - `scripts/gate_postgres.sh`: create an isolated database, migrate, publish and
   verify content, run all `pg` tests with zero skips, then drop that database.
   Set `RQC_PG_TEST_ADMIN_URL` to a test server role with `CREATEDB`.
+  Opt-in probes carry `capacity_probe` instead of `pg`, so both lanes deselect
+  them by marker and the zero-skip proof stays about the contract lane.
 - CI runs these two gates as independent jobs. Publishing requires both to pass.
   The PG lane is excluded from the general gate, including when a DB is available.
 - Both suites print their slowest tests to make future runtime work measurable.

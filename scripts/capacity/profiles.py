@@ -16,7 +16,6 @@ def load_profile(name: str, *, workers: int | None = None) -> dict:
     result = {
         "name": name,
         "expected_overload": False,
-        "reserve_receipt_slot": False,
         "worker_slots": 4,
         "worker_poll_seconds": 0.25,
         "dialogue_seconds": 0.5,
@@ -38,6 +37,10 @@ def load_profile(name: str, *, workers: int | None = None) -> dict:
         "api_provider_slots": 4,
         "api_finalization_slots": 8,
         "api_finalization_http_slots": 16,
+        # Threads in the Chat lifecycle runner. Two was hard-coded in the
+        # launcher until R04, so every frozen measurement ran with it; it is a
+        # profile value now so a run can state the number it measured under.
+        "chat_lifecycle_slots": 2,
         "turns_per_call": 8,
         "opening_source": "pinned",
         "lifecycle_overhead_seconds": 300,
@@ -95,12 +98,18 @@ def validate_profile(profile: dict, *, require_confirmed: bool = False) -> dict:
         raise ValueError("API finalization HTTP reserve must be at least one")
     if 16 + 16 + profile["api_finalization_http_slots"] > 64:
         raise ValueError("API REST pool must retain short/history/finalization reserve")
+    # 5 + 10 is the API engine's own default and the floor every saved profile
+    # measured under. A larger pool is allowed now that the request that
+    # commits an intent performs its own dispatch: the pool was sized for four
+    # background consumers, and what it must carry has changed. It is still
+    # fenced by the fleet connection budget below.
     if (
         type(profile["api_pool"]) is not int
         or type(profile["api_overflow"]) is not int
-        or (profile["api_pool"], profile["api_overflow"]) != (5, 10)
+        or profile["api_pool"] < 5
+        or profile["api_overflow"] < 10
     ):
-        raise ValueError("fixed API engine requires api_pool=5 and api_overflow=10")
+        raise ValueError("API engine requires api_pool>=5 and api_overflow>=10")
     rate = profile["rate"]
     if not math.isfinite(rate) or rate <= 0:
         raise ValueError("rate must be finite and positive")

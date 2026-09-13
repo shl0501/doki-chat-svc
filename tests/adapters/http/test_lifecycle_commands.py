@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import threading
+from dataclasses import asdict
 from types import SimpleNamespace
 from uuid import UUID
 
@@ -16,6 +17,7 @@ from relationship_quest_chat.adapters.http.bounded_calls import (
     BoundedCallRunner,
 )
 from relationship_quest_chat.adapters.storage.postgres.lifecycle import (
+    LifecycleAcceptance,
     LifecycleAdmissionDisabled,
     LifecycleBacklogFull,
     LifecycleCommandConflict,
@@ -34,8 +36,15 @@ CHAPTER_UID = "21111111-1111-4111-8111-111111111111"
 
 
 class _Runner:
+    # The drain reads this when a pass raises, to tell a shutdown apart from a
+    # transient failure. A double that omits it would read as "still open".
+    closed = False
+
+    def __init__(self) -> None:
+        self.roles = []
+
     async def run(self, operation, *args, **kwargs):
-        kwargs.pop("role", None)
+        self.roles.append(kwargs.pop("role", None))
         return operation(*args, **kwargs)
 
 
@@ -51,6 +60,8 @@ class _LifecycleStore:
         self.acked = []
         self.released = []
         self.operations = {}
+        # Results an inline execution would settle at admission, by operation id.
+        self.settled = {}
 
     def accept(self, command, *, allow_new=True):
         existing = self.operations.get(command.operation_id)
@@ -67,6 +78,20 @@ class _LifecycleStore:
         )
         self.operations[command.operation_id] = status
         return status
+
+    def accept_and_execute(self, command, *, allow_new=True):
+        # Goes through `accept` so a test that patches admission keeps its patch.
+        status = self.accept(command, allow_new=allow_new)
+        completion = self.settled.get(command.operation_id)
+        if completion is not None:
+            status = LifecycleCommandStatus(
+                operation_id=status.operation_id,
+                run_id=status.run_id,
+                command_kind=status.command_kind,
+                state=LifecycleCommandState.SUCCEEDED,
+            )
+            self.operations[command.operation_id] = status
+        return LifecycleAcceptance(status=status, completion=completion, executed=True)
 
     def status(self, run_id, *, user_id):
         if user_id != "owner":
@@ -134,6 +159,44 @@ def _command_body():
         "characterUid": CHARACTER_UID,
         "chapterUid": CHAPTER_UID,
     }
+
+
+def test_completion_wire_preserves_optional_persisted_run_state(lifecycle_client, monkeypatch):
+    client, store = lifecycle_client
+    (legacy,) = store.claim_completions(limit=20)
+    state = {
+        "eventId": "state:persisted-terminal",
+        "eventKind": "RUN_STATE",
+        "schemaVersion": 1,
+        "ownerId": "owner",
+        "runId": "run-1",
+        "characterUid": CHARACTER_UID,
+        "chapterUid": CHAPTER_UID,
+        "stateVersion": 7,
+        "committedAt": "2026-09-12T01:02:03.123456Z",
+        "digest": "d" * 64,
+        "status": "COMPLETED",
+        "admissionClosed": True,
+        "turnLimit": 10,
+        "usedTurns": 1,
+        "assessedThroughTurn": 1,
+        "cutoffTurn": 1,
+        "contentRef": "release-1",
+    }
+    completion = SimpleNamespace(**(asdict(legacy) | {"run_state": state}))
+    monkeypatch.setattr(store, "claim_completions", lambda **kwargs: (completion,))
+
+    response = client.post(
+        "/internal/lifecycle-completions:claim",
+        json={"limit": 20},
+        headers={"X-RQC-Internal-Token": "secret"},
+    )
+
+    assert response.status_code == 200
+    (wire,) = response.json()["completions"]
+    assert wire.get("runState") == state
+    assert wire["resultDigest"] == legacy.result_digest
+    assert wire["resultVersion"] == legacy.result_version
 
 
 def test_lifecycle_acceptance_requires_internal_token_even_in_local_mode(lifecycle_client):
@@ -212,6 +275,81 @@ def test_lifecycle_acceptance_returns_pinned_202_envelope(lifecycle_client, monk
     }
     assert store.accepted[0].user_id == "owner"
     assert store.accepted[0].client_action_id == "op-1"
+
+
+def test_lifecycle_acceptance_executes_on_the_execution_role_and_returns_a_settled_200(
+    lifecycle_client, monkeypatch
+):
+    """A command that can finish at admission comes back done, with its result.
+
+    The body carries the same completion the claim endpoint would return, under
+    a completion claim token, so the API's receive and ACK path is unchanged.
+    Nothing is left for the drain, so it is not woken.
+    """
+
+    client, store = lifecycle_client
+    monkeypatch.setenv("RQC_LIFECYCLE_COMMANDS_ENABLED", "true")
+    woken = []
+    monkeypatch.setattr(app_module, "_wake_lifecycle_drain", lambda: woken.append(True))
+    store.settled["op-1"] = store.claim_completions(limit=20)[0]
+
+    response = client.post(
+        "/v1/runs/run-1/lifecycle",
+        json=_command_body(),
+        headers={"X-User-Id": "owner", "X-RQC-Internal-Token": "secret"},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert {key: body[key] for key in ("operationId", "runId", "commandKind", "state")} == {
+        "operationId": "op-1", "runId": "run-1", "commandKind": "FINALIZE", "state": "SUCCEEDED",
+    }
+    claimed = client.post(
+        "/internal/lifecycle-completions:claim",
+        json={"limit": 20},
+        headers={"X-RQC-Internal-Token": "secret"},
+    ).json()["completions"][0]
+    assert body["completion"] == claimed
+    assert woken == []
+    assert app_module._lifecycle_calls.roles[0] == app_module.LIFECYCLE_EXECUTION_ROLE
+
+
+def test_lifecycle_acceptance_that_must_wait_keeps_the_202_envelope_and_wakes_the_drain(
+    lifecycle_client, monkeypatch
+):
+    client, store = lifecycle_client
+    monkeypatch.setenv("RQC_LIFECYCLE_COMMANDS_ENABLED", "true")
+    woken = []
+    monkeypatch.setattr(app_module, "_wake_lifecycle_drain", lambda: woken.append(True))
+
+    response = client.post(
+        "/v1/runs/run-1/lifecycle",
+        json=_command_body(),
+        headers={"X-User-Id": "owner", "X-RQC-Internal-Token": "secret"},
+    )
+
+    assert response.status_code == 202
+    assert "completion" not in response.json()
+    assert woken == [True]
+
+
+def test_inline_execution_can_be_switched_off_and_admission_then_only_persists(
+    lifecycle_client, monkeypatch
+):
+    client, store = lifecycle_client
+    monkeypatch.setenv("RQC_LIFECYCLE_COMMANDS_ENABLED", "true")
+    monkeypatch.setenv("RQC_LIFECYCLE_INLINE_EXECUTION_ENABLED", "false")
+    store.settled["op-1"] = store.claim_completions(limit=20)[0]
+
+    response = client.post(
+        "/v1/runs/run-1/lifecycle",
+        json=_command_body(),
+        headers={"X-User-Id": "owner", "X-RQC-Internal-Token": "secret"},
+    )
+
+    assert response.status_code == 202
+    assert response.json()["state"] == "PENDING"
+    assert app_module._lifecycle_calls.roles[0] == app_module.LIFECYCLE_CONTROL_ROLE
 
 
 def test_lifecycle_status_requires_both_auth_and_returns_strict_header_shape(
@@ -555,127 +693,287 @@ def test_lifecycle_request_read_has_a_finite_deadline(monkeypatch):
     asyncio.run(scenario())
 
 
-class _StopDrain(asyncio.CancelledError):
-    pass
-
-
-def test_lifecycle_drain_continues_after_success_before_poll_sleep(monkeypatch):
+@pytest.mark.parametrize("outcome", ["succeeded", "waiting", "failed"])
+def test_lifecycle_drain_advances_ready_batches_after_any_claimed_work(monkeypatch, outcome):
     async def scenario():
-        original_sleep = asyncio.sleep
-        sleeps: list[float] = []
+        drained = asyncio.Event()
+        pending = list(range(43))
+        processed = []
 
         class Store:
-            def __init__(self) -> None:
-                self.calls = 0
+            def run_one_ready(self, *, recover_expired=False, pass_id=None):
+                if not pending:
+                    return LifecycleProgress()
+                processed.append(pending.pop(0))
+                if not pending:
+                    drained.set()
+                return LifecycleProgress(claimed=1, **{outcome: 1})
 
-            def run_ready(self, *, limit):
-                assert limit == 1
-                self.calls += 1
-                if self.calls <= 2:
-                    return LifecycleProgress(claimed=1, succeeded=1)
+        monkeypatch.setattr(app_module, "_lifecycle_store", Store())
+        monkeypatch.setattr(app_module, "_lifecycle_calls", _Runner())
+        monkeypatch.setattr(
+            app_module,
+            "_inline_settings",
+            SimpleNamespace(worker_poll_seconds=60, lifecycle_max_concurrency=2),
+        )
+        tasks = app_module._start_lifecycle_drain()
+        try:
+            await asyncio.wait_for(drained.wait(), 5)
+            assert processed == list(range(43))
+        finally:
+            await app_module._stop_lifecycle_drain(tasks)
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("outcome", ["waiting", "succeeded", "error", "idle"])
+def test_lifecycle_drain_bounds_immediate_scans_and_parks_without_spin(monkeypatch, outcome):
+    async def scenario():
+        calls = 0
+
+        class Store:
+            def run_one_ready(self, *, recover_expired=False, pass_id=None):
+                nonlocal calls
+                calls += 1
+                if outcome == "error":
+                    raise RuntimeError("transient")
+                if outcome == "idle":
+                    return LifecycleProgress()
+                return LifecycleProgress(claimed=1, **{outcome: 1})
+
+        async def until(predicate):
+            async with asyncio.timeout(5):
+                while not predicate():
+                    await asyncio.sleep(0)
+
+        monkeypatch.setattr(app_module, "_lifecycle_store", Store())
+        monkeypatch.setattr(app_module, "_lifecycle_calls", _Runner())
+        monkeypatch.setattr(
+            app_module,
+            "_inline_settings",
+            SimpleNamespace(worker_poll_seconds=60, lifecycle_max_concurrency=2),
+        )
+        tasks = app_module._start_lifecycle_drain()
+        wake = app_module._lifecycle_wake
+        try:
+            if outcome in {"idle", "error"}:
+                # Nothing was claimable, so each consumer parks after one scan
+                # and does not scan again until something wakes it.
+                await until(lambda: calls >= len(tasks))
+                before = calls
+                for _ in range(5):
+                    await asyncio.sleep(0)
+                assert calls == before == len(tasks)
+                assert wake.revision == 0, "a parked consumer republished the wake"
+            else:
+                # Ready work keeps arriving. The pass budget still bounds one
+                # turn: a consumer that used it republishes the wake and yields
+                # instead of holding on, which is what keeps the backlog moving
+                # without waiting for the poll.
+                await until(lambda: wake.revision >= 1)
+                assert calls >= app_module._LIFECYCLE_DRAIN_MAX_PASSES
+        finally:
+            await app_module._stop_lifecycle_drain(tasks)
+
+    asyncio.run(scenario())
+
+
+def test_lifecycle_acceptance_wakes_parked_drain_after_accept_returns(monkeypatch):
+    async def scenario():
+        parked = asyncio.Event()
+        processed = asyncio.Event()
+        store = _LifecycleStore()
+        pending = []
+        accept = store.accept
+
+        def accept_and_commit(command, **kwargs):
+            result = accept(command, **kwargs)
+            pending.append(command.operation_id)
+            return result
+
+        def run_one_ready(*, recover_expired=False, pass_id=None):
+            if pending:
+                assert store.operations[pending.pop()].state is LifecycleCommandState.PENDING
+                processed.set()
+                return LifecycleProgress(claimed=1, succeeded=1)
+            parked.set()
+            return LifecycleProgress()
+
+        monkeypatch.setattr(store, "accept", accept_and_commit)
+        monkeypatch.setattr(store, "run_one_ready", run_one_ready, raising=False)
+        monkeypatch.setattr(app_module, "_lifecycle_store", store)
+        monkeypatch.setattr(app_module, "_lifecycle_calls", _Runner())
+        monkeypatch.setenv("RQC_LIFECYCLE_COMMANDS_ENABLED", "true")
+        monkeypatch.setattr(
+            app_module,
+            "_inline_settings",
+            SimpleNamespace(worker_poll_seconds=60, lifecycle_max_concurrency=1),
+        )
+        tasks = app_module._start_lifecycle_drain()
+        try:
+            await asyncio.wait_for(parked.wait(), 5)
+            request = Request({"type": "http", "headers": []})
+            request.state.user_id = "owner"
+            body = app_module.LifecycleCommandBody(**_command_body())
+
+            async def parse_body(*args):
+                return body
+
+            monkeypatch.setattr(app_module, "_parse_lifecycle_body", parse_body)
+            result = await app_module.lifecycle_command("run-1", request)
+            assert result["state"] == "PENDING"
+            await asyncio.wait_for(processed.wait(), 5)
+        finally:
+            await app_module._stop_lifecycle_drain(tasks)
+
+    asyncio.run(scenario())
+
+
+def test_lifecycle_wake_during_scan_is_not_lost_before_wait(monkeypatch):
+    async def scenario():
+        scanned = asyncio.Event()
+        release_scan = asyncio.Event()
+        recovered = asyncio.Event()
+        scans = 0
+
+        class Store:
+            def run_one_ready(self, *, recover_expired=False, pass_id=None):
+                nonlocal scans
+                scans += 1
+                if scans > 1:
+                    recovered.set()
                 return LifecycleProgress()
 
-        async def fake_sleep(delay):
-            sleeps.append(delay)
-            if delay > 0:
-                raise _StopDrain
-            await original_sleep(0)
-
-        store = Store()
-        monkeypatch.setattr(app_module, "_lifecycle_store", store)
-        monkeypatch.setattr(app_module, "_lifecycle_calls", _Runner())
-        monkeypatch.setattr(
-            app_module,
-            "_inline_settings",
-            SimpleNamespace(worker_poll_seconds=60),
-        )
-        monkeypatch.setattr(app_module.asyncio, "sleep", fake_sleep)
-
-        with pytest.raises(_StopDrain):
-            await app_module._lifecycle_drain_loop()
-
-        assert store.calls == 3
-        assert sleeps == [0, 0, 60]
-
-    asyncio.run(scenario())
-
-
-@pytest.mark.parametrize(
-    "progress",
-    [
-        LifecycleProgress(claimed=1, waiting=1),
-        LifecycleProgress(claimed=1, failed=1),
-        LifecycleProgress(),
-    ],
-)
-def test_lifecycle_drain_waits_after_pending_failed_or_idle(progress, monkeypatch):
-    async def scenario():
-        sleeps: list[float] = []
-
-        class Store:
-            def __init__(self) -> None:
-                self.calls = 0
-
-            def run_ready(self, *, limit):
-                assert limit == 1
-                self.calls += 1
+        class Runner(_Runner):
+            async def run(self, operation, *args, **kwargs):
+                progress = await super().run(operation, *args, **kwargs)
+                if scans == 1:
+                    scanned.set()
+                    await release_scan.wait()
                 return progress
 
-        async def fake_sleep(delay):
-            sleeps.append(delay)
-            raise _StopDrain
-
-        store = Store()
-        monkeypatch.setattr(app_module, "_lifecycle_store", store)
-        monkeypatch.setattr(app_module, "_lifecycle_calls", _Runner())
+        monkeypatch.setattr(app_module, "_lifecycle_store", Store())
+        monkeypatch.setattr(app_module, "_lifecycle_calls", Runner())
         monkeypatch.setattr(
             app_module,
             "_inline_settings",
-            SimpleNamespace(worker_poll_seconds=60),
+            SimpleNamespace(worker_poll_seconds=60, lifecycle_max_concurrency=1),
         )
-        monkeypatch.setattr(app_module.asyncio, "sleep", fake_sleep)
-
-        with pytest.raises(_StopDrain):
-            await app_module._lifecycle_drain_loop()
-
-        assert store.calls == 1
-        assert sleeps == [60]
+        tasks = app_module._start_lifecycle_drain()
+        try:
+            await asyncio.wait_for(scanned.wait(), 5)
+            wake = getattr(app_module, "_wake_lifecycle_drain", lambda: None)
+            wake()
+            release_scan.set()
+            await asyncio.wait_for(recovered.wait(), 5)
+        finally:
+            await app_module._stop_lifecycle_drain(tasks)
 
     asyncio.run(scenario())
 
 
-def test_lifecycle_drain_waits_after_progress_exception(monkeypatch):
+def test_lifecycle_fallback_rescans_without_local_wake(monkeypatch):
     async def scenario():
-        sleeps: list[float] = []
+        recovered = asyncio.Event()
+        scans = 0
 
         class Store:
-            def __init__(self) -> None:
-                self.calls = 0
+            def run_one_ready(self, *, recover_expired=False, pass_id=None):
+                nonlocal scans
+                scans += 1
+                if scans == 2:
+                    recovered.set()
+                return LifecycleProgress()
 
-            def run_ready(self, *, limit):
-                assert limit == 1
-                self.calls += 1
-                raise RuntimeError("transient")
-
-        async def fake_sleep(delay):
-            sleeps.append(delay)
-            raise _StopDrain
-
-        store = Store()
-        monkeypatch.setattr(app_module, "_lifecycle_store", store)
+        monkeypatch.setattr(app_module, "_lifecycle_store", Store())
         monkeypatch.setattr(app_module, "_lifecycle_calls", _Runner())
         monkeypatch.setattr(
             app_module,
             "_inline_settings",
-            SimpleNamespace(worker_poll_seconds=60),
+            SimpleNamespace(worker_poll_seconds=0.01, lifecycle_max_concurrency=1),
         )
-        monkeypatch.setattr(app_module.asyncio, "sleep", fake_sleep)
+        tasks = app_module._start_lifecycle_drain()
+        try:
+            await asyncio.wait_for(recovered.wait(), 5)
+            assert scans == 2
+        finally:
+            await app_module._stop_lifecycle_drain(tasks)
 
-        with pytest.raises(_StopDrain):
-            await app_module._lifecycle_drain_loop()
+    asyncio.run(scenario())
 
-        assert store.calls == 1
-        assert sleeps == [60]
+
+@pytest.mark.parametrize("failed", [False, True])
+def test_local_stream_completion_wakes_lifecycle_without_changing_frames(monkeypatch, failed):
+    async def scenario():
+        wake = app_module._LifecycleWake()
+
+        async def stream():
+            yield "data: accepted\n\n"
+            assert wake.revision == 0
+            if failed:
+                raise RuntimeError("disconnected")
+            yield "data: output_ready\n\n"
+
+        monkeypatch.setattr(app_module, "_lifecycle_wake", wake, raising=False)
+        wrap = getattr(app_module, "_wake_lifecycle_after_stream", lambda value: value)
+        frames = []
+        try:
+            async for frame in wrap(stream()):
+                frames.append(frame)
+        except RuntimeError:
+            assert failed
+        assert frames[0] == "data: accepted\n\n"
+        if not failed:
+            assert frames[-1] == "data: output_ready\n\n"
+        assert wake.revision == 1
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("opening", [False, True])
+def test_inline_routes_wake_lifecycle_after_stream_cleanup(monkeypatch, opening):
+    async def scenario():
+        wake = app_module._LifecycleWake()
+        cleaned = asyncio.Event()
+
+        class Service:
+            async def open(self, *args, **kwargs):
+                return object()
+
+            open_opening = open
+
+        async def stream(**kwargs):
+            try:
+                yield "data: output_ready\n\n"
+            finally:
+                cleaned.set()
+
+        monkeypatch.setattr(app_module, "_lifecycle_wake", wake, raising=False)
+        monkeypatch.setattr(app_module, "_inline_calls", _Runner())
+        monkeypatch.setattr(app_module, "_inline_generation", Service())
+        monkeypatch.setattr(app_module, "inline_generation_stream", stream)
+        monkeypatch.setattr(app_module._store, "require_owned_run", lambda *args, **kwargs: None)
+        monkeypatch.setattr(
+            app_module.RuntimeSettings, "from_env",
+            lambda: SimpleNamespace(
+                generation_execution_mode=app_module.GenerationExecutionMode.INLINE
+            ),
+        )
+        request = Request({"type": "http", "headers": []})
+        if opening:
+            response = await app_module.open_session_opening_stream(
+                "run-1", request, app_module.OpenOpeningBody(clientMessageId="message-1"),
+                x_user_id="owner",
+            )
+        else:
+            response = await app_module.send_message_stream(
+                "run-1", request,
+                app_module.SendMessageBody(clientMessageId="message-1", userMessage="hello"),
+                x_user_id="owner",
+            )
+        assert [frame async for frame in response.body_iterator] == ["data: output_ready\n\n"]
+        assert cleaned.is_set()
+        assert wake.revision == 1
 
     asyncio.run(scenario())
 
@@ -686,8 +984,7 @@ def test_lifecycle_drain_cancellation_leaves_runner_drainable(monkeypatch):
         release = threading.Event()
 
         class Store:
-            def run_ready(self, *, limit):
-                assert limit == 1
+            def run_one_ready(self, *, recover_expired=False, pass_id=None):
                 started.set()
                 release.wait(timeout=1)
                 return LifecycleProgress(claimed=1, succeeded=1)
@@ -703,14 +1000,12 @@ def test_lifecycle_drain_cancellation_leaves_runner_drainable(monkeypatch):
         monkeypatch.setattr(
             app_module,
             "_inline_settings",
-            SimpleNamespace(worker_poll_seconds=60),
+            SimpleNamespace(worker_poll_seconds=60, lifecycle_max_concurrency=1),
         )
 
-        task = asyncio.create_task(app_module._lifecycle_drain_loop())
+        tasks = app_module._start_lifecycle_drain()
         assert await asyncio.to_thread(started.wait, 1)
-        task.cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await task
+        await app_module._stop_lifecycle_drain(tasks)
         release.set()
         await runner.close()
         assert runner.retained_futures == 0
@@ -744,7 +1039,7 @@ def test_lifespan_cleans_started_lifecycle_task_when_later_startup_fails(monkeyp
                 cancelled.set()
 
         task = asyncio.create_task(drain())
-        monkeypatch.setattr(app_module, "_start_lifecycle_drain", lambda: task)
+        monkeypatch.setattr(app_module, "_start_lifecycle_drain", lambda: (task,))
 
         monkeypatch.setattr(app_module, "_draft_stream_hub", Hub())
         monkeypatch.setattr(app_module, "_inline_capacity", Closable())
@@ -779,9 +1074,8 @@ def test_two_sequential_lifespans_recreate_and_drain_lifecycle_runner(monkeypatc
         calls = 0
 
         class Store:
-            def run_ready(self, *, limit):
+            def run_one_ready(self, *, recover_expired=False, pass_id=None):
                 nonlocal calls
-                assert limit == 1
                 calls += 1
 
         class Closable:
@@ -814,7 +1108,12 @@ def test_two_sequential_lifespans_recreate_and_drain_lifecycle_runner(monkeypatc
         monkeypatch.setattr(
             app_module,
             "_inline_settings",
-            SimpleNamespace(worker_poll_seconds=0.001),
+            SimpleNamespace(
+                worker_poll_seconds=0.001,
+                lifecycle_max_concurrency=2,
+                lifecycle_max_waiters=None,
+                lifecycle_wait_timeout_seconds=None,
+            ),
         )
         monkeypatch.setattr(app_module, "_draft_stream_hub", Hub())
         monkeypatch.setattr(app_module, "_inline_capacity", Closable())

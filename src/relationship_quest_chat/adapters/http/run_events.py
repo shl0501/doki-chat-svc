@@ -70,6 +70,7 @@ def create_run_events_router(
     *,
     internal_token: Callable[[], str | None],
     runner: BoundedCallRunner | Callable[[], BoundedCallRunner],
+    role: str | None = None,
 ) -> APIRouter:
     router = APIRouter()
 
@@ -98,7 +99,7 @@ def create_run_events_router(
         try:
             async with asyncio.timeout(2.5):
                 active_runner = runner() if callable(runner) else runner
-                return await active_runner.run(fn, *args, role="receipt", **kwargs)
+                return await active_runner.run(fn, *args, role=role, **kwargs)
         except (BoundedCallCapacityExceeded, TimeoutError):
             raise HTTPException(503, "run event delivery capacity unavailable") from None
 

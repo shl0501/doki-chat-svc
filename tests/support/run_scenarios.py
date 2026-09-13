@@ -534,7 +534,7 @@ class ReleaseBoundRepository:
         )
 
 
-def postgres_contract_repository(engine):
+def postgres_contract_repository(engine, *, run_events_enabled: bool | None = None):
     from relationship_quest_chat.adapters.storage.postgres.repository import (
         PostgresChapterRunRepository,
     )
@@ -544,8 +544,9 @@ def postgres_contract_repository(engine):
         fixture_data = materialize_repository_contract_content(Path(temporary))
         fixture_report = publish(data_dir=fixture_data, engine=engine)
     active_report = publish(data_dir=DATA, engine=engine)
+    kwargs = {} if run_events_enabled is None else {"run_events_enabled": run_events_enabled}
     return ReleaseBoundRepository(
-        PostgresChapterRunRepository(engine),
+        PostgresChapterRunRepository(engine, **kwargs),
         fixture_report.release_id,
         active_report.release_id,
     )

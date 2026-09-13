@@ -25,8 +25,6 @@ PROFILES = {"baseline": (0.5, 1.0), "diagnostic": (0.05, 0.1), "slow": (3.0, 5.0
 CAPACITY_KEYS = frozenset(
     {
         "RQC_PROVIDER_MAX_CONCURRENCY",
-        "RQC_PROVIDER_MAX_WAITERS",
-        "RQC_PROVIDER_WAIT_TIMEOUT_SECONDS",
         "RQC_PROVIDER_RPM",
         "RQC_PROVIDER_TPM",
         "RQC_PROVIDER_TIMEOUT_SECONDS",
@@ -50,13 +48,8 @@ CAPACITY_KEYS = frozenset(
         "RQC_WORKER_MAX_ATTEMPTS",
         "RQC_WORKER_BACKOFF_BASE_SECONDS",
         "RQC_INLINE_GENERATION_MAX_IN_FLIGHT",
-        "RQC_INLINE_GENERATION_MAX_WAITERS",
-        "RQC_INLINE_GENERATION_WAIT_TIMEOUT_SECONDS",
         "RQC_INLINE_DB_MAX_CONCURRENCY",
-        "RQC_INLINE_DB_MAX_WAITERS",
-        "RQC_LIFECYCLE_ROLE_PARTITION_ENABLED",
-        "RQC_LIFECYCLE_RESERVED_RECEIPT",
-        "RQC_LIFECYCLE_RESERVED_LIFECYCLE",
+        "RQC_LIFECYCLE_MAX_CONCURRENCY",
     }
 )
 
@@ -135,6 +128,13 @@ def configure_runtime(path):
             "TZ",
             "CAPACITY_RUN_DIR",
             "CAPACITY_TELEMETRY_PATH",
+            # The launcher chooses one command-stage destination per process.
+            # Dropping it here is what left both revised R04 runs without any
+            # Chat command-stage evidence, so it survives the clear like the
+            # telemetry path does. A tree without a sink ignores it.
+            "COMMAND_STAGE_LOG",
+            "CAPACITY_PROCESS_LABEL",
+            "CAPACITY_PROCESS_GENERATION",
         )
         if key in os.environ
     }

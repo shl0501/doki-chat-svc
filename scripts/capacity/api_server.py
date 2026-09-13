@@ -122,7 +122,6 @@ def prepare_environment() -> None:
             "CORS_ORIGINS": "",
             "JWT_SECRET": _jwt_secret(data),
             "CHAT_SVC_BASE_URL": chat_url,
-            "CHAT_RECEIPT_RESERVED_SLOT_ENABLED": "false",
             "CHAT_SVC_INTERNAL_TOKEN": str(data["INTERNAL_TOKEN"]),
             "CHAT_STREAM_ENABLED": "true",
             "HIDDEN_CHARACTER_IDS": "",
@@ -148,9 +147,7 @@ def prepare_environment() -> None:
         "CHAT_REST_MAX_WAITERS",
         "CHAT_REST_SHORT_CONCURRENCY",
         "CHAT_HISTORY_LOOKUP_CONCURRENCY",
-        "CALL_FINALIZATION_MAX_OBSERVERS",
         "CHAT_STREAM_MAX_CONCURRENT_STREAMS",
-        "CHAT_STREAM_MAX_BINDING_WAITERS",
         "CHAT_STREAM_HTTP_MAX_CONNECTIONS",
         "CHAT_STREAM_HTTP_MAX_KEEPALIVE_CONNECTIONS",
         "CHAT_STREAM_RELAY_PROCESS_MAX_BYTES",
@@ -169,12 +166,6 @@ def prepare_environment() -> None:
         "CHAT_HISTORY_BATCH_ENABLED",
         "CHAT_LIFECYCLE_COMMANDS_ENABLED",
         "CALL_FINALIZATION_CONCURRENCY",
-        "CHAT_RECEIPT_RESERVED_SLOT_ENABLED",
-        "CHAT_EXECUTION_ROLE_PARTITION_ENABLED",
-        "CALL_FINALIZATION_RESERVED_NORMAL",
-        "CALL_FINALIZATION_RESERVED_COMPLETION",
-        "CALL_FINALIZATION_RESERVED_RECEIPT",
-        "CALL_FINALIZATION_RESERVED_RECOVERY",
         "CHAT_FINALIZATION_HTTP_CONCURRENCY",
         "API_PROVIDER_CAPACITY_MODE",
         "API_PROVIDER_MAX_CONCURRENT",
@@ -344,9 +335,49 @@ def _lifecycle_execution_snapshot(settings: Any) -> dict[str, Any]:
             "limit": getattr(settings, "call_finalization_concurrency", None),
             "events": _event_block(None, ()),
         }
-    budget = getattr(finalization_worker, "_execution", None)
+    # R01 removed the control execution lane, so a build after it has no
+    # control_budget at all. That is a deliberate absence, not a broken process:
+    # the API's own /internal/capacity reports control as null for the same
+    # reason. One harness has to read both builds, so the lane is reported
+    # absent here instead of raising, and the configured concurrency still
+    # carries the ceiling that remains meaningful.
+    read_budget = getattr(finalization_worker, "control_budget", None)
+    if read_budget is None:
+        # The fixed consumer set still has a gauge of its own: how many of the
+        # consumers are inside a dispatch pass right now. It never queues, so
+        # waiting is always zero, and both are integers the evidence gate and
+        # the final drain check can read like the lane they replace.
+        in_flight = getattr(finalization_worker, "dispatch_in_flight", None)
+        return {
+            "available": True,
+            "control_lane": "absent",
+            "budget_initialized": False,
+            "gauge_source": "dispatch_in_flight" if in_flight is not None else None,
+            "active": _gauge(in_flight, "active") if in_flight is not None else None,
+            "waiting": _gauge(in_flight, "waiting") if in_flight is not None else None,
+            "limit": getattr(settings, "call_finalization_concurrency", None),
+            "events": _event_block(
+                getattr(finalization_worker, "lifecycle_events", None),
+                (
+                    "purpose",
+                    "active",
+                    "waiting",
+                    "due_age_ms",
+                    "claim_wait_ms",
+                    "execution_ms",
+                    "outcome",
+                    "reason",
+                ),
+            ),
+            "budget_events": _event_block(
+                getattr(finalization_worker, "budget_events", None),
+                ("role", "active", "waiting", "limit", "outcome"),
+            ),
+        }
+    budget = read_budget()
     return {
         "available": True,
+        "control_lane": "present",
         "budget_initialized": budget is not None,
         "active": _gauge(budget, "active", 0) if budget is not None else 0,
         "waiting": _gauge(budget, "waiting", 0) if budget is not None else 0,
@@ -520,11 +551,6 @@ def add_capacity_routes(app: FastAPI, *, allow_testclient: bool = False) -> Fast
                             stream, "binding_waiters", getattr(stream, "_binding_waiters", 0)
                         ),
                         "limit": _gauge(stream, "limit", getattr(stream, "_limit", None)),
-                        "binding_wait_limit": _gauge(
-                            stream,
-                            "binding_wait_limit",
-                            getattr(stream, "_binding_wait_limit", None),
-                        ),
                         "events": _event_block(
                             getattr(stream, "events", None),
                             (

@@ -14,7 +14,7 @@ from scripts.capacity.reconciliation_fault import (
     http_counts,
     load_scenario,
 )
-from tests.support.capacity_scenarios import fake_pg_dsn
+from tests.support.capacity_scenarios import FAKE_PG_PORT, fake_pg_dsn
 from tests.support.paths import REPO_ROOT
 
 
@@ -218,8 +218,10 @@ def runtime_files(tmp_path):
         "API_URL": "http://127.0.0.1:12500",
         "CHAT_URL": "http://127.0.0.1:12501",
         "FAKE_URL": "http://127.0.0.1:12502",
-        "PG_PORT": 12503,
-        "API_DATABASE_URL": "postgresql+asyncpg://test:synthetic@127.0.0.1:12503/api_test_one",
+        "PG_PORT": FAKE_PG_PORT,
+        "API_DATABASE_URL": fake_pg_dsn(
+            "api_test_one", user="test:synthetic", driver="postgresql+asyncpg"
+        ),
         "RQC_DATABASE_URL": fake_pg_dsn("rqc_test_one", user="test:synthetic"),
         "API_DATABASE": "api_test_one",
         "CHAT_DATABASE": "rqc_test_one",

@@ -52,8 +52,6 @@ def capacity_environment(profile, *, worker=False):
     provider_role = "worker" if worker else "chat"
     return {
         "RQC_PROVIDER_MAX_CONCURRENCY": slots,
-        "RQC_PROVIDER_MAX_WAITERS": slots,
-        "RQC_PROVIDER_WAIT_TIMEOUT_SECONDS": 0.25,
         "RQC_PROVIDER_RPM": profile[f"{provider_role}_provider_rpm"],
         "RQC_PROVIDER_TPM": profile[f"{provider_role}_provider_tpm"],
         "RQC_DB_POOL_SIZE": pool,
@@ -62,9 +60,8 @@ def capacity_environment(profile, *, worker=False):
         "RQC_ASSESSMENT_MAX_IN_FLIGHT": profile["worker_slots"],
         "RQC_ASSESSMENT_BATCH_SIZE": profile["worker_slots"],
         "RQC_INLINE_GENERATION_MAX_IN_FLIGHT": profile["generation_slots"],
-        "RQC_INLINE_GENERATION_MAX_WAITERS": profile["generation_slots"],
-        "RQC_INLINE_GENERATION_WAIT_TIMEOUT_SECONDS": 0.25,
-        "RQC_INLINE_DB_MAX_CONCURRENCY": min(8, pool + overflow),
+        "RQC_INLINE_DB_MAX_CONCURRENCY": max(1, pool + overflow - 2),
+        "RQC_LIFECYCLE_MAX_CONCURRENCY": profile.get("chat_lifecycle_slots", 2),
         "RQC_WORKER_POLL_SECONDS": profile["worker_poll_seconds"],
         "RQC_LIFECYCLE_COMMANDS_ENABLED": "true",
         "RQC_RUN_EVENTS_ENABLED": "true" if profile.get("run_events") is True else "false",
@@ -75,11 +72,6 @@ def capacity_environment(profile, *, worker=False):
         "RQC_PROCESS_OWNED_GENERATION_ENABLED": (
             "true" if profile.get("process_owned_generation") is True and not worker else "false"
         ),
-        "RQC_LIFECYCLE_ROLE_PARTITION_ENABLED": (
-            "true" if profile.get("lifecycle_role_partition") is True else "false"
-        ),
-        "RQC_LIFECYCLE_RESERVED_RECEIPT": str(profile.get("lifecycle_reserved_receipt", 0)),
-        "RQC_LIFECYCLE_RESERVED_LIFECYCLE": str(profile.get("lifecycle_reserved_lifecycle", 0)),
     }
 
 
@@ -212,9 +204,6 @@ def api_capacity_environment(profile=None):
     """Budgets installed by the API child, also checked at its allowlist boundary."""
     profile = profile or {}
     return {
-        "CHAT_RECEIPT_RESERVED_SLOT_ENABLED": (
-            "true" if profile.get("reserve_receipt_slot") is True else "false"
-        ),
         "CHAT_STREAM_MAX_UNFINISHED_PER_PAIR": "64",
         "CHAT_STREAM_BOUNDED_RELAY_ENABLED": (
             "true" if profile.get("process_owned_generation") is True else "false"
@@ -231,14 +220,18 @@ def api_capacity_environment(profile=None):
         "API_PROVIDER_CAPACITY_MODE": "enforce",
         "API_PROVIDER_MAX_CONCURRENT": str(profile.get("api_provider_slots", 4)),
         "CALL_FINALIZATION_CONCURRENCY": str(profile.get("api_finalization_slots", 2)),
+        # The API engine reads its pool from the profile like Chat does, so a
+        # measured run states the pool it ran under instead of inheriting the
+        # application default silently.
+        "DB_POOL_SIZE": str(profile.get("api_pool", 5)),
+        "DB_MAX_OVERFLOW": str(profile.get("api_overflow", 10)),
         "CHAT_FINALIZATION_HTTP_CONCURRENCY": str(profile.get("api_finalization_http_slots", 4)),
-        "CHAT_EXECUTION_ROLE_PARTITION_ENABLED": (
-            "true" if profile.get("execution_role_partition") is True else "false"
+        # The three REST lanes must fit the REST pool. The API default pool is
+        # 20, which fits the default lanes (8 + 8 + 4); a wider finalization
+        # lane needs the pool to grow with it, or the API refuses to start.
+        "CHAT_REST_HTTP_MAX_CONNECTIONS": str(
+            max(20, 16 + int(profile.get("api_finalization_http_slots", 4)))
         ),
-        "CALL_FINALIZATION_RESERVED_NORMAL": str(profile.get("reserved_normal", 0)),
-        "CALL_FINALIZATION_RESERVED_COMPLETION": str(profile.get("reserved_completion", 0)),
-        "CALL_FINALIZATION_RESERVED_RECEIPT": str(profile.get("reserved_receipt", 0)),
-        "CALL_FINALIZATION_RESERVED_RECOVERY": str(profile.get("reserved_recovery", 0)),
         "API_PROVIDER_MAX_WAITERS": "8",
         "API_PROVIDER_WAIT_SECONDS": "0.25",
         "API_PROVIDER_RPM": str(profile.get("api_provider_rpm", 10000)),
@@ -644,6 +637,12 @@ def execute(profile, *, api_source, output, case_runner=None):
                 "CAPACITY_PROCESS_LABEL": role,
                 "CAPACITY_PROCESS_GENERATION": str(descriptor.generation),
                 "CAPACITY_TELEMETRY_PATH": str(output / f"{artifact}.telemetry.jsonl"),
+                # Each process writes its own command-stage evidence, so appends
+                # never interleave and a process that ended without a final
+                # marker can be named. clean_environment drops the inherited
+                # value on purpose; the destination is chosen here, per process,
+                # or there is none. A source tree with no sink ignores this.
+                "COMMAND_STAGE_LOG": str(output / f"{artifact}.command-stages.jsonl"),
             }
             if descriptor.module != "api_server":
                 command += ["--runtime", str(descriptor.runtime_path)]
@@ -669,6 +668,7 @@ def execute(profile, *, api_source, output, case_runner=None):
             processes[role] = process
             inventory[role] = dict(
                 pid=process.pid,
+                command_stage_file=f"{artifact}.command-stages.jsonl",
                 script=f"scripts.capacity.{descriptor.module}",
                 started=time.time(),
                 generation=descriptor.generation,

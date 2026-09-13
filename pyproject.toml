@@ -42,7 +42,10 @@ where = ["src"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src", "."]
-markers = ["pg: requires a live PostgreSQL (RQC_DATABASE_URL)"]
+markers = [
+    "pg: requires a live PostgreSQL (RQC_DATABASE_URL)",
+    "capacity_probe: opt-in capacity probe; deselected by every gate lane",
+]
 addopts = "--strict-markers"
 
 [tool.ruff]

@@ -131,3 +131,32 @@ def test_known_operation_counter_is_preserved_and_bounded(caplog):
     assert event["operationName"] == "commit_generation_text"
     assert event["count"] == 1_000_000
     assert "private" not in caplog.text
+
+
+def test_execution_rejections_are_named_rather_than_labelled_other(caplog):
+    """run_one_ready is the execution entry point, so its refusals must say so.
+
+    It was missing from the known operation names, and every refusal raised
+    against it was published as operationName="other", indistinguishable from
+    anything else the runner turned away.
+    """
+
+    async def scenario():
+        runner = BoundedCallRunner(1, max_waiters=0)
+        await runner._semaphore.acquire()
+
+        def run_one_ready(*, recover_expired=False, pass_id=None):
+            raise AssertionError("must not execute")
+
+        try:
+            with pytest.raises(BoundedCallCapacityExceeded):
+                await runner.run(run_one_ready)
+        finally:
+            runner._semaphore.release()
+            await runner.close()
+
+    with caplog.at_level(logging.INFO):
+        asyncio.run(scenario())
+    event = json.loads(caplog.records[-1].message)
+    assert event["operationName"] == "run_one_ready"
+    assert event["rejectionReason"] == "queue_full"

@@ -7,7 +7,6 @@ def chat_allocations(profile, replicas):
         raise ValueError('chat replicas must be 1, 2 or 4')
     from scripts.capacity.runtime import capacity_environment
     totals = {
-        'RQC_INLINE_DB_MAX_WAITERS': 8,
         'RQC_DB_POOL_SIZE': profile['chat_pool'] + profile['chat_overflow'],
         'RQC_INLINE_GENERATION_MAX_IN_FLIGHT': profile['generation_slots'],
         'RQC_PROVIDER_MAX_CONCURRENCY': profile['generation_slots'],
@@ -21,9 +20,7 @@ def chat_allocations(profile, replicas):
         env = capacity_environment(profile)
         env.update({key: value // replicas for key, value in totals.items()})
         env.update(RQC_DB_MAX_OVERFLOW=0,
-                   RQC_INLINE_DB_MAX_CONCURRENCY=min(8, env['RQC_DB_POOL_SIZE']),
-                   RQC_INLINE_GENERATION_MAX_WAITERS=env['RQC_INLINE_GENERATION_MAX_IN_FLIGHT'],
-                   RQC_PROVIDER_MAX_WAITERS=env['RQC_PROVIDER_MAX_CONCURRENCY'])
+                   RQC_INLINE_DB_MAX_CONCURRENCY=max(1, env['RQC_DB_POOL_SIZE'] - 2))
         result.append(env)
     return result
 
@@ -58,12 +55,11 @@ def main():
     parser.add_argument('--profile', choices=('normal-1000-probe', 'high-100'), required=True)
     parser.add_argument('--api-http-replicas', type=int, choices=(1, 2, 4), default=2)
     parser.add_argument('--chat-replicas', type=int, choices=(1, 2, 4), default=2)
-    parser.add_argument('--reserve-receipt-slot', action='store_true')
     parser.add_argument('--api-source', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
     profile = load_profile(args.profile)
-    profile.update(reserve_receipt_slot=args.reserve_receipt_slot, require_relay_bytes=True, api_http_replicas=args.api_http_replicas, chat_replicas=args.chat_replicas,
+    profile.update(require_relay_bytes=True, api_http_replicas=args.api_http_replicas, chat_replicas=args.chat_replicas,
                    execution_state=True, process_owned_generation=True, run_events=True,
                    session_heads=True, bound_run_admission=True, event_driven_recovery=True)
     chat_allocations(profile, args.chat_replicas)

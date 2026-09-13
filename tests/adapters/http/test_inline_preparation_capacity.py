@@ -15,10 +15,10 @@ from relationship_quest_chat.adapters.http.http_errors import register_exception
 from relationship_quest_chat.config import RuntimeSettings, SettingsError
 
 
-def test_inline_preparation_settings_have_finite_defaults_and_overrides():
+def test_inline_preparation_wait_settings_default_to_unbounded_and_accept_overrides():
     defaults = RuntimeSettings.from_env({})
-    assert defaults.inline_db_max_waiters == 8
-    assert defaults.inline_db_wait_timeout_seconds == 0.25
+    assert defaults.inline_db_max_waiters is None
+    assert defaults.inline_db_wait_timeout_seconds is None
     configured = RuntimeSettings.from_env({
         "RQC_INLINE_DB_MAX_WAITERS": "0",
         "RQC_INLINE_DB_WAIT_TIMEOUT_SECONDS": "0.05",

@@ -5,11 +5,11 @@ Run:
 
 Persistence is chosen by `RQC_DATABASE_URL`:
 
-* **set** (e.g. `postgresql+psycopg://dokilabs:dokilabs-local@localhost:54329/chat_svc`) — runs, transcripts,
-  ledgers and settlements live in PostgreSQL, so restarting the process (including
-  `--reload`) resumes every run exactly where it was. The only thing a restart drops is
-  the in-flight retry for a turn whose assessment call failed; that turn's assessment is
-  then lost (the durable assessment outbox is what removes this).
+* **set** (e.g. `postgresql+psycopg://dokilabs:dokilabs-local@localhost:54329/chat_svc`) —
+  runs, transcripts, ledgers and settlements live in PostgreSQL, so restarting the
+  process (including `--reload`) resumes every run exactly where it was. The only thing
+  a restart drops is the in-flight retry for a turn whose assessment call failed; that
+  turn's assessment is then lost (the durable assessment outbox is what removes this).
 * **unset** — the store falls back to an in-memory repository. Then do NOT pass
   `--reload`: a reload restarts the process and silently wipes every in-flight
   run/session and carryover lineage.
@@ -24,7 +24,7 @@ import logging
 import os
 import time
 import uuid
-from contextlib import asynccontextmanager
+from contextlib import aclosing, asynccontextmanager
 from typing import Annotated, Any
 from uuid import UUID
 
@@ -98,6 +98,7 @@ from relationship_quest_chat.domain.turn_output import (
     TERMINAL_GENERATION_EVENTS,
     GenerationExecutionMode,
 )
+from relationship_quest_chat.operations import admission_phases, command_stages
 from relationship_quest_chat.operations.events import emit_operational_event, is_operational_token
 from relationship_quest_chat.operations.snapshot import (
     OperationsSnapshotUnavailable,
@@ -135,7 +136,9 @@ async def _lifespan(_app: FastAPI):
     global _lifecycle_calls
     runtime_settings = RuntimeSettings.from_env()
     if runtime_settings.generation_fleet_budget_path:
-        from relationship_quest_chat.operations.generation_replica_budget import validate_runtime_manifest
+        from relationship_quest_chat.operations.generation_replica_budget import (
+            validate_runtime_manifest,
+        )
         owner = _inline_generation._execution_owner
         if owner is None:
             raise RuntimeError("fleet manifest requires process-owned generation")
@@ -146,24 +149,38 @@ async def _lifespan(_app: FastAPI):
         LOGGER.info("generation fleet allocation validated: %s", report)
     if isinstance(_lifecycle_calls, BoundedCallRunner) and _lifecycle_calls.closed:
         _lifecycle_calls = _new_lifecycle_runner()
-    lifecycle_task = _start_lifecycle_drain()
+    lifecycle_tasks = _start_lifecycle_drain()
+    # 목적지가 지정돼 있으면 계측 링을 주기적으로 비운다. 종료 때 한 번만 쓰면
+    # 링보다 오래 사는 실행은 앞부분을 잃고도 파일은 멀쩡해 보인다.
+    command_stages.start_collection()
     try:
         if RuntimeSettings.from_env().generation_execution_mode is GenerationExecutionMode.WORKER:
             await _draft_stream_hub.start()
         yield
     finally:
-        if lifecycle_task is not None:
-            lifecycle_task.cancel()
-            try:
-                await lifecycle_task
-            except asyncio.CancelledError:
-                pass
+        # The consumers stop accepting new claims here. Whatever they already
+        # handed to the executor keeps running; the runner's own close is what
+        # waits for those futures, and a permit is returned only when its future
+        # is actually done.
+        await _stop_lifecycle_drain(lifecycle_tasks)
         await _inline_capacity.close()
         await _inline_generation.aclose()
         await _inline_calls.close()
         await _canonical_read_calls.close()
         await _lifecycle_calls.close()
         await _draft_stream_hub.stop()
+        # 계측 링 버퍼의 마지막 배출이다. 목적지를 정하지 않았으면 아무것도 쓰지
+        # 않는다. 계측 실패가 종료를 막으면 안 되므로 예외는 기록만 하고 삼킨다.
+        try:
+            admission_phases.drain_on_shutdown()
+        except Exception:
+            LOGGER.exception("diagnostic sink drain failed")
+        # 수집기를 먼저 멈춰 마지막 배출의 기록자가 하나만 남게 한다. 멈춤이
+        # 취소로 끝나도 stop_and_drain 이 최종 표지를 남긴다.
+        try:
+            await command_stages.stop_and_drain()
+        except Exception:
+            LOGGER.exception("diagnostic sink drain failed")
 
 
 app = FastAPI(
@@ -319,13 +336,6 @@ _inline_calls = BoundedCallRunner(
     _inline_settings.inline_db_max_concurrency,
     max_waiters=_inline_settings.inline_db_max_waiters,
     wait_timeout=_inline_settings.inline_db_wait_timeout_seconds,
-    reservations=(
-        {"generation": 0, "renewal": _inline_settings.inline_reserved_renewal}
-        if _inline_settings.inline_role_partition_enabled
-        else None
-    ),
-    roles=("generation", "renewal") if _inline_settings.inline_role_partition_enabled else None,
-    default_role="generation" if _inline_settings.inline_role_partition_enabled else None,
 )
 _canonical_read_calls = BoundedCallRunner(
     _inline_settings.canonical_read_max_concurrency,
@@ -335,24 +345,54 @@ _canonical_read_calls = BoundedCallRunner(
 )
 
 
+# The shared lifecycle runner serves two kinds of work. Control is the HTTP
+# command surface: accept, status, completion claim, release and ACK, plus the
+# run-event receipts. Execution is the drain that claims a ready command and
+# performs it. Both keep sharing the existing `lifecycle_max_concurrency` thread
+# budget; only the way that budget is shared changed.
+LIFECYCLE_CONTROL_ROLE = "lifecycle_control"
+LIFECYCLE_EXECUTION_ROLE = "lifecycle_execution"
+LIFECYCLE_RUNNER_ROLES = (LIFECYCLE_CONTROL_ROLE, LIFECYCLE_EXECUTION_ROLE)
+
+
+def _lifecycle_role_reservations(limit: int) -> dict[str, int]:
+    """Per-role floors inside the unchanged total. Idle floors are borrowed.
+
+    One slot is the control floor, so a waiting control call takes the next
+    returned slot instead of queueing behind execution. The remainder is the
+    execution floor, so a continuous stream of control calls cannot keep
+    execution out for an unbounded number of returned slots. Neither floor idles:
+    a role with nothing waiting lends its floor to the other.
+
+    A one-thread runner has no room for two floors. There both floors are zero
+    and the two roles simply share the single slot, which executes commands
+    serially. That configuration is safe, and it is not an improvement.
+    """
+    if limit < 2:
+        return {LIFECYCLE_CONTROL_ROLE: 0, LIFECYCLE_EXECUTION_ROLE: 0}
+    return {LIFECYCLE_CONTROL_ROLE: 1, LIFECYCLE_EXECUTION_ROLE: limit - 1}
+
+
+def _lifecycle_execution_consumers(limit: int) -> int:
+    """Fixed consumer count, read from runtime settings and never above the runner.
+
+    The backlog does not change this number: consumers claim one command each and
+    come back, so a large backlog makes more passes rather than more tasks.
+    """
+    return max(1, limit)
+
+
 def _new_lifecycle_runner() -> BoundedCallRunner:
     settings = _inline_settings
-    partitioned = getattr(settings, "lifecycle_role_partition_enabled", False)
     return BoundedCallRunner(
-        getattr(settings, "lifecycle_max_concurrency", 2),
-        max_waiters=getattr(settings, "lifecycle_max_waiters", 8),
-        wait_timeout=getattr(settings, "lifecycle_wait_timeout_seconds", 0.25),
+        settings.lifecycle_max_concurrency,
+        max_waiters=settings.lifecycle_max_waiters,
+        wait_timeout=settings.lifecycle_wait_timeout_seconds,
         thread_name_prefix="rqc-lifecycle",
-        reservations=(
-            {
-                "receipt": getattr(settings, "lifecycle_reserved_receipt", 0),
-                "lifecycle": getattr(settings, "lifecycle_reserved_lifecycle", 0),
-            }
-            if partitioned
-            else None
-        ),
-        roles=("receipt", "lifecycle") if partitioned else None,
-        default_role="lifecycle" if partitioned else None,
+        on_acquired=command_stages.runner_acquired,
+        roles=LIFECYCLE_RUNNER_ROLES,
+        reservations=_lifecycle_role_reservations(settings.lifecycle_max_concurrency),
+        default_role=LIFECYCLE_CONTROL_ROLE,
     )
 
 
@@ -377,33 +417,215 @@ app.include_router(
         _run_events_store,
         internal_token=lambda: os.getenv("RQC_INTERNAL_AUTH_TOKEN"),
         runner=lambda: _lifecycle_calls,
+        # Run-event receipts are control-side calls on the same shared runner, so
+        # they take the control floor rather than competing as a third role that
+        # the fixed thread budget has no reservation left for.
+        role=LIFECYCLE_CONTROL_ROLE,
     )
 )
 
 
-async def _lifecycle_drain_loop() -> None:
-    while True:
+class _LifecycleWake:
+    """Revision-counted wake shared by every execution consumer.
+
+    A shared `asyncio.Event` cannot carry this: whichever consumer clears it
+    consumes the signal for all of them, so a commit that arrives while the other
+    consumers are mid-scan can be dropped and its command then waits for the
+    fallback poll. Here a consumer reads the revision before it scans and waits
+    only for the revision to move past what it read. A signal published during a
+    scan is therefore already visible when that consumer starts waiting, and no
+    consumer can clear another's signal.
+    """
+
+    def __init__(self) -> None:
+        self._revision = 0
+        self._waiters: set[asyncio.Event] = set()
+
+    @property
+    def revision(self) -> int:
+        return self._revision
+
+    @property
+    def waiting(self) -> int:
+        return len(self._waiters)
+
+    def signal(self) -> None:
+        # HTTP acceptance and stream cleanup run on the owning event loop.
+        self._revision += 1
+        for waiter in self._waiters:
+            waiter.set()
+
+    async def wait(self, seen: int, *, timeout: float | None) -> int:
+        if self._revision != seen:
+            return self._revision
+        waiter = asyncio.Event()
+        self._waiters.add(waiter)
         try:
-            progress = None
-            if _lifecycle_store is not None:
-                progress = await _lifecycle_calls.run(
-                    _lifecycle_store.run_ready, role="lifecycle", limit=1
-                )
-            if progress is not None and progress.succeeded > 0:
+            async with asyncio.timeout(timeout):
+                await waiter.wait()
+        except TimeoutError:
+            # Assessment workers and detached generation can commit in another
+            # process or without a live stream. The durable due scan is
+            # authoritative, so the poll is a fallback and not the main path.
+            pass
+        finally:
+            self._waiters.discard(waiter)
+        return self._revision
+
+
+class _LifecycleSweepSchedule:
+    """Keeps the global expired-generation sweep on its own period and batch.
+
+    `run_ready` ran the sweep once per batch call. Single-claim execution would
+    otherwise run the whole global sweep once per claimed command, which is a
+    different and much heavier schedule. One consumer takes the sweep at most
+    once per poll interval; the per-run necessity check inside the claim is
+    untouched and still runs for every command that executes.
+    """
+
+    def __init__(self, interval: float) -> None:
+        self._interval = interval
+        self._next_at = 0.0
+        self._holder_present = False
+
+    def take(self) -> bool:
+        if self._holder_present or time.monotonic() < self._next_at:
+            return False
+        self._holder_present = True
+        return True
+
+    def done(self) -> None:
+        self._holder_present = False
+        self._next_at = time.monotonic() + self._interval
+
+
+_lifecycle_wake: _LifecycleWake | None = None
+_LIFECYCLE_DRAIN_MAX_PASSES = 8
+
+
+def _wake_lifecycle_drain() -> None:
+    # HTTP acceptance and stream cleanup run on the owning event loop.
+    if _lifecycle_wake is not None:
+        _lifecycle_wake.signal()
+
+
+async def _execute_one_ready(store, runner, *, recover_expired: bool):
+    """Take an execution slot first, then claim and run exactly one command.
+
+    The claim is made inside the runner call, so a consumer never holds a durable
+    lease it has no slot to execute with, and nothing is parked in an executor
+    queue ahead of the threads that would run it.
+
+    The pass id is allocated before the slot is requested, because the wait for
+    that slot is the part with no identity of its own: the queue and runner-wait
+    records open before any command is known. Carrying one id from here into the
+    store is what lets the wait be joined to whatever this pass ends up claiming.
+    """
+    command_stages.bind()
+    pass_id = uuid.uuid4().hex
+    # execution_queue 는 permit 을 받는 순간 닫힌다. 아래 호출이 돌아올 때까지가
+    # 아니라 배출 소비자가 실행권을 기다린 시간만 담으므로, 뒤이어 열리는
+    # execution_claim 과 execution_run 을 감싸지 않는다.
+    command_stages.begin_runner_wait(reason="lifecycle", pass_id=pass_id)
+    try:
+        return await runner.run(
+            store.run_one_ready,
+            role=LIFECYCLE_EXECUTION_ROLE,
+            recover_expired=recover_expired,
+            pass_id=pass_id,
+        )
+    except BaseException as error:
+        command_stages.runner_acquired(outcome=command_stages._outcome(error))
+        raise
+    finally:
+        command_stages.discard_runner_wait()
+
+
+async def _lifecycle_execution_consumer(store, runner, wake, sweep) -> None:
+    while True:
+        # Read the wake revision before the scan. Anything published from here on
+        # is newer than what this pass can see, so the wait below returns at once
+        # instead of sleeping through work that arrived during the scan.
+        seen = wake.revision
+        try:
+            for _ in range(_LIFECYCLE_DRAIN_MAX_PASSES):
+                recovering = sweep.take()
+                try:
+                    progress = await _execute_one_ready(
+                        store, runner, recover_expired=recovering
+                    )
+                finally:
+                    if recovering:
+                        sweep.done()
+                if progress is None or progress.claimed == 0:
+                    break
+                # Waiting/failed work can have ready work behind it. The store
+                # excludes future/unready rows; bound even repeated races.
                 await asyncio.sleep(0)
-                continue
-            await asyncio.sleep(_inline_settings.worker_poll_seconds)
+            else:
+                # The bounded drain used its whole budget while commands were
+                # still there. Republish the wake so this consumer yields its
+                # turn without the remaining backlog waiting for the poll.
+                wake.signal()
         except asyncio.CancelledError:
             raise
+        except BoundedCallCapacityExceeded:
+            # The shared runner is saturated. Which role the next returned slot
+            # goes to is the runner's decision, not this consumer's.
+            pass
         except Exception:
+            if runner.closed:
+                # Shutdown began while this pass was in flight. Stop claiming.
+                return
             LOGGER.exception("lifecycle drain iteration failed")
-            await asyncio.sleep(_inline_settings.worker_poll_seconds)
+        await wake.wait(seen, timeout=_inline_settings.worker_poll_seconds)
 
 
-def _start_lifecycle_drain() -> asyncio.Task[None] | None:
+async def _wake_lifecycle_after_stream(stream):
+    try:
+        async with aclosing(stream):
+            async for frame in stream:
+                yield frame
+    finally:
+        _wake_lifecycle_drain()
+
+
+def _start_lifecycle_drain() -> tuple[asyncio.Task[None], ...]:
+    """Start the fixed set of execution consumers for this process.
+
+    The count comes from runtime settings and never exceeds the runner's thread
+    count, so no thread, process or executor queue is added. With a one-thread
+    runner this is a single consumer and execution stays serial.
+    """
+    global _lifecycle_wake
     if _lifecycle_store is None:
-        return None
-    return asyncio.create_task(_lifecycle_drain_loop())
+        return ()
+    wake = _LifecycleWake()
+    _lifecycle_wake = wake
+    sweep = _LifecycleSweepSchedule(_inline_settings.worker_poll_seconds)
+    count = _lifecycle_execution_consumers(_inline_settings.lifecycle_max_concurrency)
+    return tuple(
+        asyncio.create_task(
+            _lifecycle_execution_consumer(_lifecycle_store, _lifecycle_calls, wake, sweep),
+            name=f"lifecycle-execution-{index}",
+        )
+        for index in range(count)
+    )
+
+
+async def _stop_lifecycle_drain(tasks) -> None:
+    """Stop claiming. Work already handed to the executor is not abandoned here.
+
+    Cancelling a consumer cancels only its await. The executor future it started
+    keeps running, keeps its permit until it finishes, and the runner's own close
+    is what waits for it. No lease is reclaimed and no permit is returned early.
+    """
+    global _lifecycle_wake
+    for task in tasks:
+        task.cancel()
+    if tasks:
+        await asyncio.gather(*tasks, return_exceptions=True)
+    _lifecycle_wake = None
 
 
 _inline_text = PipelineTextGenerator(
@@ -699,10 +921,12 @@ async def _parse_lifecycle_body(request: Request, body_type: type[StrictLifecycl
         ) from None
 
 
-async def _run_lifecycle_call(operation, *args, **kwargs):
+async def _run_lifecycle_call(operation, *args, role=LIFECYCLE_CONTROL_ROLE, **kwargs):
     try:
         async with asyncio.timeout(LIFECYCLE_EXECUTION_TIMEOUT_SECONDS):
-            return await _lifecycle_calls.run(operation, *args, role="lifecycle", **kwargs)
+            return await _lifecycle_calls.run(
+                operation, *args, role=role, **kwargs
+            )
     except BoundedCallCapacityExceeded:
         error = http_exception(
             503,
@@ -780,6 +1004,8 @@ async def _platform_identity_and_request_id(request: Request, call_next):
         _emit_http_completion(request, response.status_code, None, started)
         return response
     request.state.request_id = request_id
+    # 두 프로세스가 같은 id 로 구간을 잇는다. 시간축은 프로세스별로 따로 본다.
+    admission_phases.bind(request_id)
     response = None
     if request.url.path == "/internal/operations" or _requires_lifecycle_internal_auth(
         request.url.path
@@ -1152,7 +1378,9 @@ async def open_session_opening_stream(
         )
         return InlineStreamingResponse(
             session,
-            inline_generation_stream(request=request, session=session),
+            _wake_lifecycle_after_stream(
+                inline_generation_stream(request=request, session=session)
+            ),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
         )
@@ -1276,7 +1504,9 @@ async def send_message_stream(
         )
         return InlineStreamingResponse(
             session,
-            inline_generation_stream(request=request, session=session),
+            _wake_lifecycle_after_stream(
+                inline_generation_stream(request=request, session=session)
+            ),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
         )
@@ -1441,21 +1671,60 @@ async def lifecycle_command(
         command_kind=body.commandKind,
         client_action_id=body.clientActionId,
     )
+    completion = None
     try:
-        status = await _run_lifecycle_call(
-            _lifecycle_store.accept,
-            command,
-            allow_new=settings.lifecycle_commands_enabled,
-        )
+        if settings.lifecycle_inline_execution_enabled:
+            # Admission and the first execution attempt share one transaction
+            # and one execution slot. A command that can finish now comes back
+            # settled, with its result leased under a completion claim token,
+            # so the caller need not wait for a consumer and a poll to meet.
+            acceptance = await _run_lifecycle_call(
+                _lifecycle_store.accept_and_execute,
+                command,
+                allow_new=settings.lifecycle_commands_enabled,
+                role=LIFECYCLE_EXECUTION_ROLE,
+            )
+            status, completion = acceptance.status, acceptance.completion
+        else:
+            status = await _run_lifecycle_call(
+                _lifecycle_store.accept,
+                command,
+                allow_new=settings.lifecycle_commands_enabled,
+            )
     except LifecycleAdmissionDisabled:
         raise http_exception(
             503, "LIFECYCLE_COMMANDS_DISABLED", "lifecycle commands are disabled", retryable=True
         ) from None
-    return {
+    body = {
         "operationId": status.operation_id,
         "runId": status.run_id,
         "commandKind": status.command_kind.value,
         "state": status.state.value,
+    }
+    if completion is not None:
+        # Nothing is left for the drain here; the consumer would only find a
+        # leased SUCCEEDED row. 200 says the command is done, and the body is
+        # the same completion the claim endpoint would have returned.
+        return JSONResponse(
+            status_code=200, content={**body, "completion": _completion_wire(completion)}
+        )
+    _wake_lifecycle_drain()
+    return body
+
+
+def _completion_wire(completion) -> dict[str, Any]:
+    return {
+        "operationId": completion.operation_id,
+        "claimToken": completion.claim_token,
+        "resultVersion": completion.result_version,
+        "resultDigest": completion.result_digest,
+        "userId": completion.user_id,
+        "runId": completion.run_id,
+        "characterUid": str(completion.character_uid),
+        "chapterUid": str(completion.chapter_uid),
+        "commandKind": completion.command_kind.value,
+        "result": completion.result,
+        **({"runState": completion.run_state} if completion.run_state is not None else {}),
     }
 
 
@@ -1534,23 +1803,7 @@ async def lifecycle_completion_claim(request: Request) -> dict[str, Any]:
             retryable=True,
         )
     completions = await _run_lifecycle_call(_lifecycle_store.claim_completions, limit=body.limit)
-    return {
-        "completions": [
-            {
-                "operationId": completion.operation_id,
-                "claimToken": completion.claim_token,
-                "resultVersion": completion.result_version,
-                "resultDigest": completion.result_digest,
-                "userId": completion.user_id,
-                "runId": completion.run_id,
-                "characterUid": str(completion.character_uid),
-                "chapterUid": str(completion.chapter_uid),
-                "commandKind": completion.command_kind.value,
-                "result": completion.result,
-            }
-            for completion in completions
-        ]
-    }
+    return {"completions": [_completion_wire(completion) for completion in completions]}
 
 
 @app.post(

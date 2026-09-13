@@ -121,7 +121,6 @@ def api_lifecycle_health():
             "request_owners": 0,
             "binding_waiters": 0,
             "limit": 64,
-            "binding_wait_limit": 32,
             "events": {
                 "available": True,
                 "retained": 1,
@@ -419,6 +418,42 @@ def test_api_lifecycle_streamed_events_are_required_for_full_workload_coverage()
         "code": "API_LIFECYCLE_TELEMETRY_SOURCE_MISSING",
         "source": "lifecycle_completion",
     } in result["api_lifecycle_capacity"]["errors"]
+
+
+def test_a_build_without_the_control_lane_owes_no_budget_events_but_still_owes_gauges():
+    # R01 removed the control execution lane. Such a build publishes the fixed
+    # consumer gauge in its place and cannot emit budget events for a lane it
+    # does not have; the gate must read the declared absence, and only that.
+    health = api_lifecycle_health()
+    health["lifecycle_execution"].update(
+        control_lane="absent", budget_initialized=False, gauge_source="dispatch_in_flight",
+        budget_events={"available": False, "retained": None, "capacity": None,
+                       "possibly_truncated": None, "items": None},
+    )
+    data = evidence()
+    data["api"]["events"] = [
+        event for event in lifecycle_stream_events()
+        if event["source"] != "lifecycle_execution.budget"
+    ]
+
+    result = assess(data, api_health=health)
+    assert result["ok"], result["api_lifecycle_capacity"]["errors"]
+    assert result["api_lifecycle_capacity"]["terminal_zero_gauges"]
+
+    # The absence must be declared; a lane that merely went quiet is still owed.
+    health["lifecycle_execution"].pop("control_lane")
+    result = assess(data, api_health=health)
+    assert {
+        "code": "API_LIFECYCLE_TELEMETRY_SOURCE_MISSING",
+        "source": "lifecycle_execution.budget",
+    } in result["api_lifecycle_capacity"]["errors"]
+
+    # And a null gauge is still invalid even on that build.
+    health["lifecycle_execution"].update(control_lane="absent", active=None)
+    result = assess(data, api_health=health)
+    assert "API_LIFECYCLE_GAUGE_INVALID" in {
+        error["code"] for error in result["api_lifecycle_capacity"]["errors"]
+    }
 
 
 def test_api_lifecycle_streamed_event_corruption_or_sink_failure_fails_closed():

@@ -1,0 +1,486 @@
+{
+  "schema_version": 1,
+  "stage": "R04",
+  "verdict": {
+    "overall": "FAIL",
+    "comparison": "INCOMPLETE",
+    "end100": "FAIL",
+    "mixed_normal1000": "FAIL",
+    "correctness": "CONDITIONAL_PASS",
+    "reason": "Both scenarios miss their gates on both sides. Four runs shared one harness and agreed on all 17 compared limit fields, so what was measured is comparable. The comparison verdict is nevertheless INCOMPLETE because Task 2 requires per-request actual execution service time, and the Chat command-stage decomposition that would supply it never reached disk. The plan states that missing required stage data makes the comparison INCOMPLETE.",
+    "established_despite_incomplete": "Same harness digest, same workload, same 17 compared configured ceilings, four completed runs with full request-level latency, failure and rejection accounting on both sides."
+  },
+  "sides": {
+    "baseline": {
+      "chat_business_commit": "290c2c82",
+      "chat_worktree_head": "7cbe2979",
+      "api_commit": "7a116ab",
+      "chat_path": "/private/tmp/rqc-r04-baseline-chat-290c2c82",
+      "api_path": "/private/tmp/rqc-r04-baseline-api-7a116ab"
+    },
+    "revised": {
+      "chat_business_commit": "69b0e6cc",
+      "chat_worktree_head": "11f19cba",
+      "api_commit": "95b92b64",
+      "chat_path": "/Users/johnhuh619/.codex/worktrees/160d/relationship-quest-chat",
+      "api_path": "/private/tmp/rqc-completion-progress-api-20260912"
+    }
+  },
+  "harness_sha256_both_sides": "8f1a7f48c2b9",
+  "runs": {
+    "end100_baseline": "/private/tmp/rqc-r04-end100-baseline-F",
+    "end100_revised": "/private/tmp/rqc-r04-end100-revised-F",
+    "normal1000_baseline": "/private/tmp/rqc-r04-normal1000-baseline-F",
+    "normal1000_revised": "/private/tmp/rqc-r04-normal1000-revised-F"
+  },
+  "end100": {
+    "target_p95_ms": 3000,
+    "baseline": {
+      "result": "FAIL",
+      "p50_ms": 3127,
+      "p95_ms": 5123,
+      "p99_ms": 5244,
+      "max_ms": 5263,
+      "requests": 100,
+      "failures": 0,
+      "http_503": 0,
+      "burst_window_s": 5.27,
+      "failed_gates": [
+        "end_p95_under_three_seconds"
+      ]
+    },
+    "revised": {
+      "result": "FAIL",
+      "p50_ms": 3210,
+      "p95_ms": 5071,
+      "p99_ms": 5126,
+      "max_ms": 5137,
+      "requests": 100,
+      "failures": 0,
+      "http_503": 0,
+      "burst_window_s": 5.14,
+      "failed_gates": [
+        "end_p95_under_three_seconds"
+      ]
+    },
+    "p95_delta_ms": -51.9,
+    "note": "All other gates passed on both sides: no 503, no failures, no observer/capacity-queue/REST-lane/Chat-admission rejections, every request ended, telemetry integrity true."
+  },
+  "normal1000": {
+    "workload": {
+      "users": 1000,
+      "active_users": 300,
+      "arrivals_per_second": 15,
+      "duration_s": 300
+    },
+    "baseline": {
+      "passed": false,
+      "latency_passed": false,
+      "downstream_latency_passed": true,
+      "assessment_queue_passed": true,
+      "checked_operational_evidence_ok": true,
+      "planned_turn_starts": 4500,
+      "started_turns": 4494,
+      "missed_busy_starts": 6,
+      "started_tps": 14.98,
+      "unexpected_failures": {
+        "CHAT_STREAM_CAPACITY_EXCEEDED": 89
+      },
+      "operations": {
+        "call_start": {
+          "n": 1300,
+          "success": 1300,
+          "fail": 0,
+          "p50": 19,
+          "p95": 52,
+          "p99": 95,
+          "max": 155
+        },
+        "opening": {
+          "n": 1376,
+          "success": 1300,
+          "fail": 76,
+          "p50": 303,
+          "p95": 11163,
+          "p99": 11911,
+          "max": 12362
+        },
+        "message": {
+          "n": 4342,
+          "success": 4329,
+          "fail": 13,
+          "p50": 712,
+          "p95": 2097,
+          "p99": 3945,
+          "max": 4512
+        },
+        "end": {
+          "n": 1300,
+          "success": 1300,
+          "fail": 0,
+          "p50": 1132,
+          "p95": 14792,
+          "p99": 17988,
+          "max": 19593
+        },
+        "history": {
+          "n": 1124,
+          "success": 1124,
+          "fail": 0,
+          "p50": 38,
+          "p95": 85,
+          "p99": 130,
+          "max": 177
+        },
+        "clip": {
+          "n": 4329,
+          "success": 4329,
+          "fail": 0,
+          "p50": 107,
+          "p95": 123,
+          "p99": 145,
+          "max": 192
+        }
+      }
+    },
+    "revised": {
+      "passed": false,
+      "latency_passed": false,
+      "downstream_latency_passed": true,
+      "assessment_queue_passed": false,
+      "checked_operational_evidence_ok": false,
+      "planned_turn_starts": 4500,
+      "started_turns": 4475,
+      "missed_busy_starts": 25,
+      "started_tps": 14.917,
+      "unexpected_failures": {
+        "CHAT_STREAM_CAPACITY_EXCEEDED": 77
+      },
+      "operations": {
+        "call_start": {
+          "n": 1300,
+          "success": 1300,
+          "fail": 0,
+          "p50": 19,
+          "p95": 58,
+          "p99": 92,
+          "max": 194
+        },
+        "opening": {
+          "n": 1370,
+          "success": 1300,
+          "fail": 70,
+          "p50": 307,
+          "p95": 12588,
+          "p99": 13752,
+          "max": 14198
+        },
+        "message": {
+          "n": 4335,
+          "success": 4328,
+          "fail": 7,
+          "p50": 719,
+          "p95": 1871,
+          "p99": 4119,
+          "max": 4576
+        },
+        "end": {
+          "n": 1300,
+          "success": 1300,
+          "fail": 0,
+          "p50": 1141,
+          "p95": 15962,
+          "p99": 19828,
+          "max": 21045
+        },
+        "history": {
+          "n": 1130,
+          "success": 1130,
+          "fail": 0,
+          "p50": 38,
+          "p95": 89,
+          "p99": 116,
+          "max": 194
+        },
+        "clip": {
+          "n": 4328,
+          "success": 4328,
+          "fail": 0,
+          "p50": 107,
+          "p95": 127,
+          "p99": 160,
+          "max": 230
+        }
+      }
+    },
+    "latency_reporting_note": "Scope: this note covers the 'end' operation only. All 1300 ends succeeded on both sides, so successful-only and overall end percentiles are identical and no unfinished end exists to report separately. It does NOT cover the other operations. Every p50/p95/p99/max under 'operations' is all-attempts and includes failed attempts; see successful_only_operations for opening and message, whose failures are fast 503 rejections that pull the all-attempts percentiles down.",
+    "operations_table_scope": "all_attempts_including_failures",
+    "operations_subset_note": "The published markdown table omits final_history and is therefore a subset. final_history ran 1000 times on each side with near-identical values and zero failures.",
+    "final_history": {
+      "baseline": {"n": 1000, "success": 1000, "fail": 0, "p50": 19.212, "p95": 30.635, "p99": 55.014, "max": 59.482},
+      "revised": {"n": 1000, "success": 1000, "fail": 0, "p50": 19.64, "p95": 29.963, "p99": 60.088, "max": 63.931},
+      "source": "results/normal-1000-probe/report.json operations.final_history"
+    },
+    "successful_only_operations": {
+      "scope": "Recomputed from results/normal-1000-probe/requests.jsonl by dropping rows with ok=false; reconciles exactly with operations.<op>.successful_latency in the same report.json. Only opening and message had failures; every other operation had zero failures, so its all-attempts values are already success-only.",
+      "baseline": {
+        "opening": {"n": 1300, "p50": 307.547, "p95": 11192.862, "p99": 11911.09, "max": 12361.614},
+        "message": {"n": 4329, "p50": 712.548, "p95": 2100.221, "p99": 3944.954, "max": 4512.377}
+      },
+      "revised": {
+        "opening": {"n": 1300, "p50": 311.097, "p95": 12678.313, "p99": 13751.503, "max": 14198.416},
+        "message": {"n": 4328, "p50": 719.522, "p95": 1871.044, "p99": 4118.901, "max": 4575.514}
+      },
+      "failed_attempt_latency": {
+        "baseline": {"opening": {"n": 76, "p50": 11.133, "max": 41.077}, "message": {"n": 13, "p50": 37.202, "max": 59.36}},
+        "revised": {"opening": {"n": 70, "p50": 9.892, "max": 19.696}, "message": {"n": 7, "p50": 13.564, "max": 83.79}},
+        "note": "All failures on both sides are HTTP 503 CHAT_STREAM_CAPACITY_EXCEEDED and are far faster than successes, which is why all-attempts percentiles sit below success-only percentiles."
+      },
+      "revised_minus_baseline_p95_ms": {
+        "opening_successful_only": 1485.451,
+        "opening_all_attempts": 1425.37,
+        "message_successful_only": -229.177,
+        "message_all_attempts": -225.943,
+        "note": "The opening regression is 1485.5 ms on the success-only basis, larger than the 1425.4 ms all-attempts figure previously published."
+      }
+    },
+    "server_added_latency": {
+      "why_latency_passed_is_false": "latency_passed requires no missing samples, no invalid samples, count > 0 and server_added p95 <= 250 ms. Missing and invalid are zero on both sides and counts are non-zero, so the only failing condition is the p95 threshold. Both sides exceed it.",
+      "gate_p95_ms": 250,
+      "definition": "API ASGI ingress through last response body, minus the matched inline provider interval on the same host monotonic clock.",
+      "baseline": {"count": 4329, "p50_ms": 202.606, "p95_ms": 1566.082, "p99_ms": 3425.789, "max_ms": 3945.435, "missing": 0, "invalid": 0, "passed": false},
+      "revised": {"count": 4328, "p50_ms": 209.696, "p95_ms": 1343.275, "p99_ms": 3599.28, "max_ms": 4060.876, "missing": 0, "invalid": 0, "passed": false},
+      "revised_minus_baseline_p95_ms": -222.807,
+      "p95_over_gate_ratio": {"baseline": 6.264, "revised": 5.373},
+      "correction": "This is the correction the plan asked for. The plan forbade generalizing a representative sample of 0.13-0.22 s as the whole server-added delay. The measured p50 of 202.6 ms and 209.7 ms does sit inside that band, but p95 runs 5.4 to 6.3 times the 250 ms gate. Reading only the representative sample would suggest a pass; both sides in fact FAIL. Note also that revised improved by 222.8 ms on this gate, which cuts against this document's overall finding that revised did not get better.",
+      "source": "results/normal-1000-probe/report.json correlated_timing.server_added; gate in scripts/capacity/driver.py:1073-1078"
+    },
+    "request_owner_rejections": {
+      "baseline": {
+        "total": 89,
+        "reason": "request_owner_capacity_full",
+        "capacity_phase": "preparation",
+        "workload_phase": "paced"
+      },
+      "revised": {
+        "total": 77,
+        "reason": "request_owner_capacity_full",
+        "capacity_phase": "preparation",
+        "workload_phase": "paced"
+      }
+    }
+  },
+  "largest_real_wait": {
+    "segment": "request owner binding",
+    "revised_p95_ms": 10902.5,
+    "revised_p50_ms": 198.0,
+    "revised_max_ms": 13179.4,
+    "samples": 1300,
+    "evidence": "command_stage exclusive intervals",
+    "binding_attribution_ms": {
+      "total_binding": 1994078.4,
+      "attributed": 1855835.9,
+      "unattributed": 138242.5,
+      "overlapping_attempt": 0.0,
+      "session_due": 1683906.4,
+      "session_http": 86128.1,
+      "identity_lookup": 44288.8,
+      "binding_commit": 41512.7
+    },
+    "binding_attribution_p95_ms": {
+      "session_due": 10542.4,
+      "session_http": 143.4,
+      "identity_lookup": 97.4,
+      "binding_commit": 92.8
+    },
+    "owner": "API dispatch",
+    "reading": "R03's rule: binding wait concentrated in session_due names API dispatch. 84.4 percent of all binding wait is session_due. Chat (session_http plus identity_lookup) is 6.5 percent and API DB (binding_commit) is 2.1 percent. 6.9 percent is unattributed and is reported as unattributed, not zero.",
+    "population_caveat": "The five owner segments do not share one population. binding has 1300 samples because it exists only on end requests; preparation, upstream, stream and cleanup each have 5628 samples because they occur on every owner request including opening and message. 'Binding dominates' is true, but it dominates a different population, so the five rows must not be read as one population split into segments. The correct reading is that binding is the longest segment experienced by the 1300 end requests.",
+    "caveat": "This decomposition exists only on the revised side. The baseline has no command-stage module, so its request-owner segments come from legacy stream_capacity events marked inclusive_fallback, with upstream and cleanup not_observed. The baseline binding p95 of 9883.6 ms is an inclusive figure and must not be subtracted from or compared directly against the revised exclusive 10902.5 ms."
+  },
+  "other_owner_segments_revised_exclusive_p95_ms": {
+    "preparation": 127.1,
+    "binding": 10902.5,
+    "upstream": 1215.0,
+    "stream": 790.4,
+    "cleanup": 0.008,
+    "samples": {"preparation": 5628, "binding": 1300, "upstream": 5628, "stream": 5628, "cleanup": 5628},
+    "population_note": "binding is end-only at 1300 samples; the other four are all-owner-request segments at 5628 samples. Not a single population."
+  },
+  "concurrency_from_stage_overlap": {
+    "method": "Swept the start and end timestamps of every closed API command stage and counted real overlap. No percentile was subtracted from another. max_concurrent is the peak simultaneous count; mean_while_active is time-weighted over the intervals when at least one stage was open.",
+    "scope": "revised normal1000 only, from 551143 API command-stage records",
+    "chat_side": "not computable: the Chat command-stage decomposition never reached disk, so Chat concurrency from overlap could not be derived",
+    "baseline_side": "not computable: neither baseline SHA contains a command-stage module",
+    "api_revised_normal1000": {
+      "dispatch_queue": {"kind": "wait", "samples": 8961, "max_concurrent": 1, "mean_while_active": 1.0, "active_seconds": 0.07},
+      "dispatch_claim": {"kind": "execution", "samples": 8961, "max_concurrent": 4, "mean_while_active": 1.79, "active_seconds": 94.09},
+      "settlement_commit": {"kind": "execution", "samples": 6338, "max_concurrent": 7, "mean_while_active": 2.426, "active_seconds": 107.82},
+      "http_send": {"kind": "execution", "samples": 3900, "max_concurrent": 4, "mean_while_active": 1.578, "active_seconds": 110.26},
+      "completion_receive": {"kind": "execution", "samples": 2438, "max_concurrent": 4, "mean_while_active": 1.549, "active_seconds": 15.12},
+      "intent_commit": {"kind": "execution", "samples": 1300, "max_concurrent": 4, "mean_while_active": 1.315, "active_seconds": 17.33},
+      "observer_wait": {"kind": "wait", "samples": 1300, "max_concurrent": 165, "mean_while_active": 14.513, "active_seconds": 299.54},
+      "response_end": {"kind": "execution", "samples": 1300, "max_concurrent": 1, "mean_while_active": 1.0, "active_seconds": 0.01}
+    },
+    "reading": "Execution-stage concurrency is small. dispatch_claim never exceeded 4 simultaneous, the same value as the background DB ceiling B=4, and averaged 1.79 while active. The large 165 belongs to observer_wait, which is waiting rather than executing, and must not be read as concurrent execution. Among execution stages settlement_commit peaked highest at 7 and is not bound to the B=4 lane.",
+    "source": "/private/tmp/rqc-r04-normal1000-revised-F/api.command-stages.jsonl"
+  },
+  "integrity": {
+    "ack_convergence": {
+      "gate": "separate from the response SLA, as the plan requires",
+      "passed": true,
+      "baseline": {"chat_lifecycle_unacked_completions": 0, "api_lifecycle_pending_acks": 0, "boundary_ok": true, "boundary_errors": 0},
+      "revised": {"chat_lifecycle_unacked_completions": 0, "api_lifecycle_pending_acks": 0, "boundary_ok": true, "boundary_errors": 0},
+      "note": "All 19 final_history_boundary checks are zero on both sides and the boundary check itself passed. ACK converged on both sides independently of the failing response SLA.",
+      "source": "results/normal-1000-probe/report.json final_history_boundary.checks"
+    },
+    "telemetry_integrity_gate": {
+      "end100_baseline": true,
+      "end100_revised": true,
+      "source": "per-process *.telemetry.jsonl"
+    },
+    "command_stages": {
+      "baseline": {
+        "status": "incomplete",
+        "records": 0,
+        "expected_roles": [],
+        "reason": "neither baseline SHA contains a command_stages module; absence is structural"
+      },
+      "revised_normal1000": {
+        "status": "incomplete",
+        "records": 551143,
+        "dropped": 0,
+        "write_failures": 0,
+        "final_markers": 1,
+        "observed_roles": [
+          "api"
+        ],
+        "missing_evidence_roles": [
+          "chat"
+        ]
+      },
+      "revised_end100": {
+        "status": "incomplete",
+        "records": 21549,
+        "dropped": 0,
+        "write_failures": 0,
+        "observed_roles": [
+          "api"
+        ],
+        "missing_evidence_roles": [
+          "chat"
+        ]
+      }
+    },
+    "defect_found_by_this_measurement": {
+      "what": "Chat command-stage evidence was expected and never written on either revised run",
+      "mechanism": "scripts/capacity/fake_provider.py configure_runtime() clears os.environ and restores only PATH, HOME, TMPDIR, LANG, TZ, CAPACITY_RUN_DIR and CAPACITY_TELEMETRY_PATH. COMMAND_STAGE_LOG, set per process in scripts/capacity/runtime.py, is wiped before the Chat app imports. chat_server and chat_worker both call configure_runtime; api_server does not, which is why only the API file exists.",
+      "consequence": "Chat phase decomposition (execution_queue, execution_claim, execution_run, ready_wait, pass correlation) is unavailable for this stage. CF-7 overlap across batch_id and CF-8 execution_queue distribution could not be evaluated.",
+      "not_fixed_because": "drain destinations are owned by the fix wave and changing the harness would require re-running all four measurements and would move the freeze."
+    },
+    "removed_control_lane_name_defect": {
+      "what": "The same R01 removal that broke /capacity-local/v1/clip-metrics also has three quieter instances, one of which flips a required gate on the revised side only.",
+      "loud_instance_already_reported": "finalization_worker.control_budget() was removed by R01 1b7eeb18, so the revised API returned 500 for the mixed driver's clip-metrics probe and the first revised normal1000 attempt died before emitting any workload. The harness was fixed to read both builds.",
+      "quiet_instances": [
+        "With the control lane gone, the revised API publishes lifecycle_execution.active and lifecycle_execution.waiting as null instead of integers, and budget_initialized stays false. Baseline publishes control_lane present, active 0, waiting 0 and limit 15.",
+        "The operational-evidence check requires those gauges to be non-negative integers, so revised normal1000 carries six errors: four API_LIFECYCLE_GAUGE_INVALID on lifecycle_execution active/waiting and two API_LIFECYCLE_TELEMETRY_SOURCE_MISSING for lifecycle_execution.budget. checked_operational_evidence.ok is true on baseline and false on revised.",
+        "http_health_drained() requires lifecycle_execution.active and .waiting to equal 0, and null never equals 0, so final_drain_observations can never report drained on revised. Baseline drained on its first poll at 0.023 s; revised polled 38 times to 4.886 s and remained false until the timeout."
+      ],
+      "gate_flipped": {
+        "gate": "assessment_queue_passed",
+        "baseline": true,
+        "revised": false,
+        "why": "assessment_queue_passed is computed as 'not errors and (queue p95 <= 2000 ms)'. It shares the operational-evidence error list, so the six lifecycle gauge errors alone flip it.",
+        "queue_itself_is_healthy_on_revised": {"expected_jobs": 4328, "observed_jobs": 4328, "missing_jobs": 0, "queue_p95_ms": 160.0, "queue_threshold_ms": 2000},
+        "baseline_queue": {"expected_jobs": 4329, "observed_jobs": 4329, "missing_jobs": 0, "queue_p95_ms": 146.0}
+      },
+      "interpretation": "This is a measurement-contract artifact, not a product regression. The same revised run passed final_history_boundary with all 19 checks at zero, and the operational-evidence check itself recorded terminal_zero_gauges true. The system did drain; the harness could not confirm it because it expected an integer at a name R01 removed.",
+      "not_fixed_because": "Fixing the harness would require re-running all four measurements and would move the freeze, so unlike the control_budget() case this one is reported rather than repaired.",
+      "source": "results/normal-1000-probe/report.json checked_operational_evidence and final_drain_observations; fleet_health.api_before/api_after lifecycle_execution; scripts/capacity/operational_evidence.py:42-57,465-466; scripts/capacity/fleet_load.py:132-149"
+    },
+    "cleanup": {
+      "all_four_runs": {
+        "owned_container_removed": true,
+        "processes_exited": true,
+        "errors": []
+      }
+    }
+  },
+  "peer_gates": {
+    "end100_revised": "manifest and live-limit agreement passed against the baseline run",
+    "normal1000_revised": "manifest and live-limit agreement passed against the baseline run",
+    "baseline_runs": "published their manifests; no same-scenario peer existed yet",
+    "compared_limit_fields_count": 17,
+    "compared_limit_fields": [
+      "api.background_db.limit",
+      "api.request_owner_limit",
+      "api.preparing_requests_limit",
+      "api.active_streams_limit",
+      "api.db_pool.size",
+      "chat.assessment_admission_mode",
+      "chat.lifecycle.max_concurrency",
+      "chat.published_environment.RQC_LIFECYCLE_MAX_CONCURRENCY",
+      "chat.published_environment.RQC_DB_POOL_SIZE",
+      "chat.published_environment.RQC_DB_MAX_OVERFLOW",
+      "chat.published_environment.RQC_PROVIDER_MAX_CONCURRENCY",
+      "chat.published_environment.RQC_INLINE_GENERATION_MAX_IN_FLIGHT",
+      "chat.published_environment.RQC_ASSESSMENT_MAX_IN_FLIGHT",
+      "fake_provider.controls.dialogue.delay_seconds",
+      "fake_provider.controls.assessment.delay_seconds",
+      "fake_provider.controls.final.delay_seconds",
+      "fake_provider.controls.user_final.delay_seconds"
+    ],
+    "limit_agreement_scope": "All 17 compared fields agreed with zero differences on both revised runs. 'Manifest and live ceilings agreed' means exactly these 17 configured ceilings, not every ceiling the processes expose.",
+    "deliberately_not_compared": {
+      "api.control_lane": {"baseline": 15, "revised": null, "why": "R01 removed the control lane on the revised side. The difference is intended and is the change under measurement, so comparing it would reject the very thing being measured. It is recorded, never compared."},
+      "api.rest_lanes": "recorded, not compared",
+      "api.provider": "recorded, not compared (null on both sides before the first request)",
+      "comparable_finalization_ceiling": {"field": "CALL_FINALIZATION_CONCURRENCY", "baseline": 4, "revised": 4, "pinned_by": "manifest gate api_env group, compared before any process starts", "live_effect": "api.rest_lanes.finalization.limit is 4 on both sides; recorded but not part of the 17 live-compared fields", "why": "This is the comparable configured finalization ceiling and it is pinned at 4 on both sides, which is what makes the two runs comparable even though the control lane differs."}
+    },
+    "source": "measurement-limit-agreement.json and measurement-runtime-limits.json in each run directory; COMPARED_LIMIT_FIELDS in scripts/capacity/completion_measurement_sides.py:482"
+  },
+  "real_runtime_values_read": {
+    "api_background_db_limit_B": {
+      "baseline": 4,
+      "revised": 4,
+      "baseline_shape": "role_limits",
+      "revised_shape": "background_db_work"
+    },
+    "chat_lifecycle_max_concurrency": {
+      "baseline": 2,
+      "revised": 2
+    },
+    "chat_lifecycle_roles": {
+      "baseline": "absent",
+      "revised": {
+        "lifecycle_control": 1,
+        "lifecycle_execution": 1,
+        "execution_consumers": 2
+      }
+    },
+    "assessment_admission_mode": {
+      "baseline": "enforce",
+      "revised": "enforce"
+    },
+    "fake_provider_delays_s": {
+      "dialogue": 0.5,
+      "assessment": 1.0,
+      "final": 0.5,
+      "user_final": 0.5
+    },
+    "api_db_pool_size": 5,
+    "request_owner_limit": "not observable from /internal/capacity before the first stream exists; the configured default of 100 is pinned by the manifest gate and no override is set"
+  },
+  "not_validated": [
+    "1000 concurrent SSE",
+    "deployment CPU or memory limits",
+    "million-row query plans",
+    "any claim that a single server's full capacity was verified"
+  ],
+  "caveats": [
+    "The host also ran a full docker-compose development stack and six other PostgreSQL containers throughout, shared by both sides of the sequential A/B.",
+    "The CF-6 orphan pytest pair remained alive; it held no sockets and no database connections.",
+    "Concurrency was not derived by subtracting percentiles. Owner segments are exclusive command-stage intervals on the revised side, and API-side concurrency was computed directly from real stage overlap; see concurrency_from_stage_overlap. Chat-side concurrency could not be computed because the Chat command-stage decomposition is missing.",
+    "Raw dumps, DSNs and logs remain private and uncommitted; only these reviewed aggregates are committed."
+  ]
+}
