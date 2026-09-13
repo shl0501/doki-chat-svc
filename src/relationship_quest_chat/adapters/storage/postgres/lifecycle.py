@@ -917,7 +917,8 @@ class PostgresLifecycleCommandStore:
                     after = self._runtime.end_without_settlement(snapshot)
                     if after is not snapshot:
                         self._persist_transition(
-                            conn, run_id, persisted.state_version, snapshot, after
+                            conn, run_id, persisted.state_version, snapshot, after,
+                            header=header,
                         )
                     result = self._closed_result(after)
                     return self._mark_succeeded(
@@ -932,7 +933,7 @@ class PostgresLifecycleCommandStore:
                     )
                 if snapshot.settlement is not None:
                     completed = self._complete_settled_without_dialogue_locked(
-                        conn, run_id, persisted.state_version, snapshot
+                        conn, run_id, persisted.state_version, snapshot, header=header
                     )
                     return self._mark_succeeded(
                         conn,
@@ -942,7 +943,9 @@ class PostgresLifecycleCommandStore:
                     )
                 after = self._runtime.abandon_without_settlement(snapshot)
                 if after is not snapshot:
-                    self._persist_transition(conn, run_id, persisted.state_version, snapshot, after)
+                    self._persist_transition(
+                        conn, run_id, persisted.state_version, snapshot, after, header=header
+                    )
                 return self._mark_succeeded(
                     conn, row, self._closed_result(after), cutoff=after.settlement_cutoff_turn
                 )
@@ -1030,24 +1033,22 @@ class PostgresLifecycleCommandStore:
         return self._mark_succeeded(conn, row, result, cutoff=None)
 
     def _complete_settled_without_dialogue_locked(
-        self, conn: sa.Connection, run_id: str, version: int, snapshot
+        self, conn: sa.Connection, run_id: str, version: int, snapshot, *, header
     ):
         if snapshot.status is ChapterStatus.COMPLETED:
             return snapshot
         if snapshot.final_proposal is not None or snapshot.final_character_dialogue is not None:
             raise ValueError("dialogue proposal settlement cannot publish lifecycle completion")
         completed = self._runtime.complete_without_dialogue(snapshot)
-        self._persist_transition(conn, run_id, version, snapshot, completed)
+        self._persist_transition(conn, run_id, version, snapshot, completed, header=header)
         return completed
 
     def _persist_transition(
-        self, conn: sa.Connection, run_id: str, version: int, before, after, *, header=None
+        self, conn: sa.Connection, run_id: str, version: int, before, after, *, header
     ) -> int:
-        # The assessor version is pinned by the run's release, which no transition
-        # changes; a caller that already loaded the header hands it over instead of
-        # having the run read again.
-        if header is None:
-            header = self._repository._header(conn, run_id)
+        # `header` is the run header the caller loaded under the same locks moments
+        # ago. The assessor version is pinned by the run's release, which no
+        # transition changes, so the run is never read again here.
         before_rows = chapter_serde.snapshot_to_rows(before)
         after_rows = chapter_serde.snapshot_to_rows(after)
         new_version = self._repository._cas(conn, run_id, version, after_rows.run_fields)

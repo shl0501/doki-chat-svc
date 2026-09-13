@@ -18,6 +18,7 @@ from relationship_quest_chat.adapters.storage.postgres.lifecycle import (
     LifecycleAck,
     LifecycleCommandState,
 )
+from relationship_quest_chat.domain.chapter.settlement import SettlementNotReady
 from tests.support.lifecycle_commands import finalize_command, lifecycle_store
 from tests.support.run_scenarios import commit_turn, created_run
 
@@ -91,6 +92,47 @@ def test_a_finalize_that_must_wait_commits_its_waiting_state_for_the_drain(pg_cl
     assert row["claim_token"] is None
     # The readiness filter is unchanged: the parked command is not claimable yet.
     assert lifecycle.run_one_ready().claimed == 0
+
+
+def test_a_finalize_refused_by_settlement_leaves_the_run_resolving_at_its_cutoff(pg_clean):
+    """The one transition persisted on its own: ACTIVE -> RESOLVING before the wait.
+
+    Settlement raises SettlementNotReady after begin_finalization already produced
+    the RESOLVING snapshot. That snapshot must reach disk with the header the
+    caller loaded, so the drain later finds a RESOLVING run whose derived cutoff
+    is the one the parked command recorded.
+    """
+
+    lifecycle, repository = lifecycle_store(pg_clean)
+    _, _, version_before = created_run(repository, "inline-refused-run")
+
+    def refuse(snapshot, *, terminal_action_present):
+        raise SettlementNotReady("assessment still pending")
+
+    lifecycle._runtime.settle = refuse
+    acceptance = lifecycle.accept_and_execute(
+        finalize_command("inline-refused-op", "inline-refused-run")
+    )
+
+    assert acceptance.executed
+    assert acceptance.completion is None
+    assert acceptance.status.state is LifecycleCommandState.WAITING_ASSESSMENT
+    row = _row(pg_clean, "inline-refused-op")
+    assert row["state"] == LifecycleCommandState.WAITING_ASSESSMENT.value
+    assert row["cutoff_turn"] is not None
+    runs = schema.chapter_runs
+    with pg_clean.connect() as conn:
+        run_row = conn.execute(
+            sa.select(runs.c.status, runs.c.state_version)
+            .where(runs.c.id == "inline-refused-run")
+        ).mappings().one()
+    assert run_row["status"] == "RESOLVING"
+    assert run_row["state_version"] == version_before + 1
+    # The cutoff is derived from the stored RESOLVING state, not a column of its
+    # own; the reloaded snapshot carries the cutoff the parked command recorded.
+    reloaded = repository.load_run("inline-refused-run").snapshot
+    assert reloaded.settlement_cutoff_turn is not None
+    assert reloaded.settlement_cutoff_turn == row["cutoff_turn"]
 
 
 def test_an_execution_error_is_rolled_back_to_the_admitted_barrier(pg_clean):
