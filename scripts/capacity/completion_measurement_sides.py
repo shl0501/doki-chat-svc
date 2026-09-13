@@ -29,7 +29,10 @@ import json
 import subprocess
 from pathlib import Path
 
-CHAT_BUSINESS_PATHS = ("src", "alembic")
+# Chat keeps its migrations under `migrations`; the guard named `alembic`, a path
+# that does not exist in either tree, so a trigger change was never business
+# code to it. Migration 0022 is exactly such a change.
+CHAT_BUSINESS_PATHS = ("src", "migrations")
 API_BUSINESS_PATHS = ("app", "alembic")
 HARNESS_ROOT = "scripts/capacity"
 
@@ -38,7 +41,7 @@ HARNESS_ROOT = "scripts/capacity"
 # telemetry is structurally revised-only on both sides. The revised commits are
 # the R05 business trees: Chat settles a ready command at admission, the API
 # request dispatches its own command and applies a settled answer at once.
-REVISED_CHAT_COMMIT = "e748fcae"
+REVISED_CHAT_COMMIT = "78229f2f"
 REVISED_API_COMMIT = "cf3eace"
 BASELINE_CHAT_COMMIT = "290c2c82"
 BASELINE_API_COMMIT = "7a116ab"
