@@ -128,6 +128,13 @@ def configure_runtime(path):
             "TZ",
             "CAPACITY_RUN_DIR",
             "CAPACITY_TELEMETRY_PATH",
+            # The launcher chooses one command-stage destination per process.
+            # Dropping it here is what left both revised R04 runs without any
+            # Chat command-stage evidence, so it survives the clear like the
+            # telemetry path does. A tree without a sink ignores it.
+            "COMMAND_STAGE_LOG",
+            "CAPACITY_PROCESS_LABEL",
+            "CAPACITY_PROCESS_GENERATION",
         )
         if key in os.environ
     }

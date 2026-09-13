@@ -50,6 +50,12 @@ def test_sanitized_child_keeps_only_owned_telemetry_and_fake_provider_credential
     )
     if with_telemetry:
         environment["CAPACITY_TELEMETRY_PATH"] = str(telemetry_path)
+        # The launcher's per-process command-stage destination travels with the
+        # telemetry path. Both revised R04 runs lost every Chat command-stage
+        # record because the sanitizer dropped this one.
+        environment["COMMAND_STAGE_LOG"] = str(tmp_path / "chat.command-stages.jsonl")
+    else:
+        environment.pop("COMMAND_STAGE_LOG", None)
     child = subprocess.run(
         [
             sys.executable,
@@ -69,6 +75,10 @@ expected = sys.argv[2] or None
 configure_runtime(sys.argv[1])
 assert os.environ["RQC_LIFECYCLE_COMMANDS_ENABLED"] == "true"
 assert os.environ.get("CAPACITY_TELEMETRY_PATH") == expected
+assert (os.environ.get("COMMAND_STAGE_LOG") is not None) is bool(expected)
+if expected:
+    from relationship_quest_chat.operations import command_stages
+    assert command_stages.destination() == os.environ["COMMAND_STAGE_LOG"]
 for name in ("OPENAI_API_KEY", "GEMINI_API_KEY", "XAI_API_KEY"):
     assert os.environ[name] == "capacity-local-fake"
 for name in (

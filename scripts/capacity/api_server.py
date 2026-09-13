@@ -343,12 +343,18 @@ def _lifecycle_execution_snapshot(settings: Any) -> dict[str, Any]:
     # carries the ceiling that remains meaningful.
     read_budget = getattr(finalization_worker, "control_budget", None)
     if read_budget is None:
+        # The fixed consumer set still has a gauge of its own: how many of the
+        # consumers are inside a dispatch pass right now. It never queues, so
+        # waiting is always zero, and both are integers the evidence gate and
+        # the final drain check can read like the lane they replace.
+        in_flight = getattr(finalization_worker, "dispatch_in_flight", None)
         return {
             "available": True,
             "control_lane": "absent",
             "budget_initialized": False,
-            "active": None,
-            "waiting": None,
+            "gauge_source": "dispatch_in_flight" if in_flight is not None else None,
+            "active": _gauge(in_flight, "active") if in_flight is not None else None,
+            "waiting": _gauge(in_flight, "waiting") if in_flight is not None else None,
             "limit": getattr(settings, "call_finalization_concurrency", None),
             "events": _event_block(
                 getattr(finalization_worker, "lifecycle_events", None),

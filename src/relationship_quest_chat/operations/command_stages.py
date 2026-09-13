@@ -83,6 +83,16 @@ _collector_stop: asyncio.Event | None = None
 _writer_lock = threading.Lock()
 # 수집 주기. 링이 넘치기 한참 전에 비우면서도 관측 대상보다 드물게 쓴다.
 DEFAULT_COLLECT_SECONDS = 5.0
+# Upper bound on joining the collector at shutdown. Long enough for any real
+# append; short enough that a blocked local write cannot hold a process open.
+DEFAULT_STOP_TIMEOUT_SECONDS = 10.0
+
+
+def _note_join_timeout() -> None:
+    """A join that timed out is a write the evidence cannot vouch for."""
+    global _write_failures
+    with _lock:
+        _write_failures += 1
 # durable 대기는 한 번의 호출 안에서 끝나지 않는다. 대기에 들어간 시각을 명령마다
 # 기억해 두었다가, 같은 프로세스가 그 명령을 다시 claim 했을 때만 실제 ready_wait
 # 구간으로 닫는다. 다른 프로세스가 claim 했다면 짝이 맞지 않으므로 구간을 만들지
@@ -623,21 +633,38 @@ def start_collection(*, interval_seconds: float | None = None) -> bool:
     return True
 
 
-async def stop_collection() -> None:
+async def stop_collection(*, join_timeout_seconds: float | None = None) -> None:
     """Wake and join, never cancel an executor write that is already running.
 
     Concurrent callers join the same task. Cancellation of a caller is deferred
-    until the writer has completed (including recording any loss).
+    until the writer has completed (including recording any loss). The join is
+    bounded: a local append that blocks indefinitely must not turn a shutdown
+    into a hang, so after the timeout the collector is left to finish on its own
+    and the timeout is recorded as a write failure the integrity gate will see.
     """
     global _collector, _collector_stop
     collector = _collector
     if collector is None:
         return
     _collector_stop.set()
+    timeout = DEFAULT_STOP_TIMEOUT_SECONDS if join_timeout_seconds is None else join_timeout_seconds
+    deadline = time.monotonic() + timeout
     cancelled = False
     while not collector.done():
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            LOGGER.warning("command_stage.collector_join_timeout timeout_seconds=%s", timeout)
+            _note_join_timeout()
+            if _collector is collector:
+                _collector = None
+                _collector_stop = None
+            if cancelled:
+                raise asyncio.CancelledError
+            return
         try:
-            await asyncio.shield(collector)
+            await asyncio.wait_for(asyncio.shield(collector), timeout=remaining)
+        except TimeoutError:
+            continue
         except asyncio.CancelledError:
             cancelled = True
     if _collector is collector:

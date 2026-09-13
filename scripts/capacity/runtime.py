@@ -61,7 +61,7 @@ def capacity_environment(profile, *, worker=False):
         "RQC_ASSESSMENT_BATCH_SIZE": profile["worker_slots"],
         "RQC_INLINE_GENERATION_MAX_IN_FLIGHT": profile["generation_slots"],
         "RQC_INLINE_DB_MAX_CONCURRENCY": max(1, pool + overflow - 2),
-        "RQC_LIFECYCLE_MAX_CONCURRENCY": 2,
+        "RQC_LIFECYCLE_MAX_CONCURRENCY": profile.get("chat_lifecycle_slots", 2),
         "RQC_WORKER_POLL_SECONDS": profile["worker_poll_seconds"],
         "RQC_LIFECYCLE_COMMANDS_ENABLED": "true",
         "RQC_RUN_EVENTS_ENABLED": "true" if profile.get("run_events") is True else "false",

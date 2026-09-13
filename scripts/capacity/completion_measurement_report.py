@@ -1349,7 +1349,13 @@ def _drains_command_stages(path):
         source = Path(path).read_text(encoding="utf-8", errors="replace")
     except OSError:
         return False
-    return "command_stages" in source and "drain_on_shutdown" in source
+    # Either name is the entrypoint's own call into the sink. The synchronous
+    # drain is what the first entrypoints called; the async stop-and-drain is
+    # what they call now, and matching only the old name made the probe pass
+    # by coincidence through an adjacent admission_phases line.
+    return "command_stages" in source and (
+        "drain_on_shutdown" in source or "stop_and_drain" in source
+    )
 
 
 def command_stage_expectation(*, chat, api, destinations=None, processes=None):

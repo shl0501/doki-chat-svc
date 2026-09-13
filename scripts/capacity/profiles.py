@@ -37,6 +37,10 @@ def load_profile(name: str, *, workers: int | None = None) -> dict:
         "api_provider_slots": 4,
         "api_finalization_slots": 8,
         "api_finalization_http_slots": 16,
+        # Threads in the Chat lifecycle runner. Two was hard-coded in the
+        # launcher until R04, so every frozen measurement ran with it; it is a
+        # profile value now so a run can state the number it measured under.
+        "chat_lifecycle_slots": 2,
         "turns_per_call": 8,
         "opening_source": "pinned",
         "lifecycle_overhead_seconds": 300,
