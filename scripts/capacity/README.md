@@ -13,6 +13,8 @@
 
 `--check`는 외부 요청 없이 실행 슬롯·DB·provider fleet 예산을 검증한다. `high-100 --workers 1`은 처리량이 부족해 실패한다. 모든 quota는 합성 수치이므로 `--require-confirmed`에서도 실패하는 것이 정상이다. 실제 배포에는 운영 fleet gate와 실제 계정 quota가 필요하다.
 
+`python -m scripts.capacity.command_stage_hops RUN_DIR [--buckets] [--json]`은 실행 디렉터리의 `api.command-stages.jsonl`만 읽어 종료 요청을 통화 단위로 다시 이어 붙이고 hop별 지연(intent_commit, claim 대기, http_send, Chat 실행·완료 수거, completion settlement, observer 기상, 합계)의 건수·p50·p95·max를 낸다. call_id만 있는 span과 run_id만 있는 span은 observer_wait의 대응으로 묶는다. session 명령은 readiness의 `due_age_ms`로 claim 대기를 내고, `--buckets`는 10초 구간별 도착·claim 건수와 dispatch_claim·http_send·settlement_commit p50 표를 덧붙여 부하 파동 구간을 찾는다. 표본이 없는 구간은 0이 아니라 `-`(JSON에서는 null)로 남긴다. 백분위는 R04 즉석 분석과 같은 순위(정렬 표본의 `int(q·n)`번째)를 써서 동결 기록의 수치(end100 합계 p50 2,997ms·p95 4,671ms)와 일치한다.
+
 | 프로필 | 열린 통화 / 발화 사용자 | 발화 도착률 | 부하 시간 | 평가 worker |
 |---|---:|---:|---:|---:|
 | normal-10 | 10 / 3 | 0.15턴/초 | 80초 | 1×4 |
