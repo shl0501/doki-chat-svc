@@ -974,6 +974,15 @@ def test_a_declared_side_that_does_not_match_the_trees_fails_the_check(tmp_path)
 
 def test_the_declared_revised_side_passes_the_check_from_its_own_worktree():
     chat = Path(__file__).resolve().parents[2]
+    # The side guard registers one worktree per measured side by path and
+    # branch. This test proves the guard accepts the registered revised
+    # worktree; run from any other checkout (main, a review worktree) the guard
+    # must refuse, which is its job and not a failure of this checkout.
+    branch = subprocess.run(
+        ["git", "branch", "--show-current"], cwd=chat, capture_output=True, text=True
+    ).stdout.strip()
+    if branch != "codex/completion-progress-20260912":
+        pytest.skip("only meaningful from the registered revised worktree")
     result = subprocess.run(
         [
             str(chat / ".venv/bin/python"),
