@@ -333,6 +333,50 @@ def run_case(scenario, **kwargs):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
+    return _main(parser, argv)
+
+
+OVERRIDABLE_CEILINGS = frozenset(
+    {
+        "chat_lifecycle_slots",
+        "chat_pool",
+        "chat_overflow",
+        "api_finalization_slots",
+        "api_finalization_http_slots",
+    }
+)
+
+
+def override_profile(profile, overrides):
+    """Apply KEY=INT overrides to the saved profile and re-validate it.
+
+    Only ceilings that the R05 change moved are accepted. The workload itself
+    (users, rate, duration, turns) is never overridable: that is what makes two
+    runs comparable. The result carries the overrides under
+    `profile_overrides` so a report can say which run measured what.
+    """
+    from scripts.capacity.profiles import validate_profile
+
+    if not overrides:
+        return profile
+    applied = {}
+    for item in overrides:
+        key, separator, raw = item.partition("=")
+        if not separator or key not in OVERRIDABLE_CEILINGS:
+            raise ValueError("profile override must name an overridable ceiling")
+        try:
+            value = int(raw)
+        except ValueError:
+            raise ValueError("profile override must be an integer") from None
+        if value < 1:
+            raise ValueError("profile override must be positive")
+        applied[key] = value
+    result = {**profile, **applied, "profile_overrides": dict(sorted(applied.items()))}
+    validate_profile(result)
+    return result
+
+
+def _main(parser, argv):
     parser.add_argument("--scenario", choices=tuple(BASELINES), required=True)
     parser.add_argument("--baseline", type=Path)
     parser.add_argument("--api-source", type=Path, default=API)
@@ -351,10 +395,20 @@ def main(argv=None):
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--execute", action="store_true", help="RUN LOAD after controller readiness")
     mode.add_argument("--check", action="store_true", help="offline profile check (the default)")
+    parser.add_argument(
+        "--profile-override",
+        action="append",
+        default=[],
+        metavar="KEY=INT",
+        help="replace one integer ceiling of the saved profile, for example "
+        "chat_lifecycle_slots=6. The override is part of the comparable manifest, "
+        "so the peer gate refuses a run whose other side did not use the same value",
+    )
     args = parser.parse_args(argv)
     baseline = (args.baseline or BASELINES[args.scenario]).resolve()
     try:
         profile = saved_profile(baseline, args.scenario)
+        profile = override_profile(profile, args.profile_override)
     except Exception as exc:
         # Artifact parse errors may include a secret. Never echo their messages.
         print(json.dumps({"profile_error": type(exc).__name__}))
