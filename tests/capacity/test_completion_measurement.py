@@ -629,3 +629,369 @@ def test_a_revised_side_that_simply_failed_to_report_is_not_excused():
     assert sides["chat"]["side"] == "baseline_only"
     assert sides["chat"]["structurally_revised_only"] is False
     assert sides["chat"]["current"]["expected"] is True
+
+
+# --- The two-sided source guard and the pre-run agreement gates -------------
+#
+# These gates exist to stop a run, so every test here asserts a refusal. A gate
+# that has only ever been seen to pass has not been shown to do anything.
+
+
+def manifest(**overrides):
+    from scripts.capacity.completion_measurement_sides import comparable_manifest
+
+    profile = {
+        "name": "lifecycle-end-probe", "workload": "end_throughput", "users": 100,
+        "active_users": 100, "rate": 1.5, "duration": 40, "turns_per_call": 8,
+        "opening_source": "pinned", "expected_overload": False, "workers": 1,
+        "worker_slots": 4, "generation_slots": 8, "worker_poll_seconds": 0.25,
+        "dialogue_seconds": 0.5, "assessment_seconds": 1.0, "clip_seconds": 0.1,
+        "chat_pool": 6, "chat_overflow": 2, "worker_pool": 6, "worker_overflow": 0,
+        "api_pool": 5, "api_overflow": 10, "db_connection_budget": 80,
+        "admin_connection_reserve": 8, "api_provider_slots": 4,
+        "api_finalization_slots": 4, "api_finalization_http_slots": 4,
+        "global_limit": 200, "member_limit": 10,
+        "chat_provider_rpm": 10000, "chat_provider_tpm": 10000000,
+        "worker_provider_rpm": 10000, "worker_provider_tpm": 10000000,
+        "api_provider_rpm": 10000, "api_provider_tpm": 10000000,
+        "execution_state": True, "process_owned_generation": True, "run_events": True,
+        "session_heads": True, "bound_run_admission": True, "event_driven_recovery": True,
+    }
+    profile.update(overrides)
+    chat = Path(__file__).resolve().parents[2]
+    return comparable_manifest(profile, scenario="end100", side="revised", chat=chat)
+
+
+@pytest.mark.parametrize(
+    "override, field",
+    [
+        ({"workers": 6}, "process_counts.assessment_workers"),
+        ({"generation_slots": 16}, "chat_env.RQC_PROVIDER_MAX_CONCURRENCY"),
+        ({"chat_pool": 8}, "chat_env.RQC_DB_POOL_SIZE"),
+        ({"api_finalization_slots": 8}, "api_env.CALL_FINALIZATION_CONCURRENCY"),
+        ({"api_finalization_http_slots": 16}, "api_env.CHAT_FINALIZATION_HTTP_CONCURRENCY"),
+        ({"api_provider_slots": 8}, "api_env.API_PROVIDER_MAX_CONCURRENT"),
+        ({"assessment_seconds": 2.0}, "fake_delays.assessment_seconds"),
+        ({"dialogue_seconds": 0.05}, "fake_delays.dialogue_seconds"),
+        ({"bound_run_admission": False}, "policy.feature_flags.bound_run_admission"),
+        ({"workload": "mixed_lifecycle"}, "workload.workload"),
+        ({"duration": 300}, "workload.duration"),
+        ({"rate": 15}, "workload.rate"),
+        ({"worker_slots": 8}, "worker_env.RQC_ASSESSMENT_MAX_IN_FLIGHT"),
+    ],
+)
+def test_each_guarded_configuration_difference_is_named_before_the_run(override, field):
+    from scripts.capacity.completion_measurement_sides import manifest_differences
+
+    differences = manifest_differences(manifest(), manifest(**override))
+    assert field in {entry["field"] for entry in differences}
+
+
+def test_two_identical_configurations_report_no_difference():
+    from scripts.capacity.completion_measurement_sides import manifest_differences
+
+    assert manifest_differences(manifest(), manifest()) == []
+
+
+def test_a_different_harness_fails_the_gate_even_when_the_workload_matches():
+    from scripts.capacity.completion_measurement_sides import manifest_differences
+
+    peer = dict(manifest(), harness_sha256="0" * 64)
+    assert [entry["field"] for entry in manifest_differences(manifest(), peer)] == [
+        "harness_sha256"
+    ]
+
+
+def test_a_missing_peer_manifest_is_a_refusal_and_not_a_pass(tmp_path):
+    from scripts.capacity.completion_measurement_sides import require_manifest_agreement
+
+    with pytest.raises(ValueError, match="peer manifest is missing"):
+        require_manifest_agreement(manifest(), tmp_path)
+
+
+def test_a_side_cannot_be_compared_against_itself(tmp_path):
+    from scripts.capacity.completion_measurement_sides import require_manifest_agreement
+
+    current = manifest()
+    (tmp_path / "measurement-manifest.json").write_text(json.dumps(current))
+    with pytest.raises(ValueError, match="same side"):
+        require_manifest_agreement(current, tmp_path)
+
+
+def test_an_agreeing_peer_passes_and_records_what_it_compared(tmp_path):
+    from scripts.capacity.completion_measurement_sides import (
+        COMPARED_MANIFEST_FIELDS,
+        require_manifest_agreement,
+    )
+
+    (tmp_path / "measurement-manifest.json").write_text(
+        json.dumps(dict(manifest(), side="baseline"))
+    )
+    agreement = require_manifest_agreement(manifest(), tmp_path)
+    assert agreement["peer_side"] == "baseline"
+    assert agreement["differences"] == []
+    assert set(agreement["compared_fields"]) == set(COMPARED_MANIFEST_FIELDS)
+
+
+def test_a_disagreeing_peer_stops_the_run_before_it_starts(tmp_path):
+    from scripts.capacity.completion_measurement_sides import require_manifest_agreement
+
+    (tmp_path / "measurement-manifest.json").write_text(
+        json.dumps(dict(manifest(workers=6), side="baseline"))
+    )
+    with pytest.raises(ValueError, match="configuration differs"):
+        require_manifest_agreement(manifest(), tmp_path)
+
+
+def registry(tmp_path):
+    from scripts.capacity.completion_measurement_sides import sides
+
+    return sides(
+        revised_chat=tmp_path / "revised-chat", revised_api=tmp_path / "revised-api",
+        baseline_chat=tmp_path / "baseline-chat", baseline_api=tmp_path / "baseline-api",
+    )
+
+
+def test_the_guard_refuses_a_worktree_that_is_not_the_declared_side(tmp_path):
+    from scripts.capacity.completion_measurement_sides import validate_side
+
+    with pytest.raises(ValueError, match="not the declared baseline source path"):
+        validate_side(
+            "baseline", registry(tmp_path),
+            chat=tmp_path / "revised-chat", api=tmp_path / "baseline-api",
+        )
+
+
+def test_the_guard_refuses_a_side_name_it_does_not_know(tmp_path):
+    from scripts.capacity.completion_measurement_sides import validate_side
+
+    with pytest.raises(ValueError, match="unknown measurement side"):
+        validate_side(None, registry(tmp_path), chat=tmp_path, api=tmp_path)
+
+
+def test_the_side_is_not_inferred_when_the_paths_name_no_registered_pair(tmp_path):
+    from scripts.capacity.completion_measurement_sides import infer_side
+
+    assert infer_side(registry(tmp_path), chat=tmp_path / "elsewhere", api=tmp_path) is None
+    assert (
+        infer_side(
+            registry(tmp_path),
+            chat=tmp_path / "baseline-chat", api=tmp_path / "baseline-api",
+        )
+        == "baseline"
+    )
+
+
+def build_repository(root, *, business, harness_marker):
+    root.mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=root, check=True)
+    subprocess.run(["git", "config", "user.email", "t@t"], cwd=root, check=True)
+    subprocess.run(["git", "config", "user.name", "t"], cwd=root, check=True)
+    (root / "src").mkdir()
+    (root / "src/service.py").write_text(business)
+    (root / "scripts/capacity").mkdir(parents=True)
+    (root / "scripts/capacity/tool.py").write_text(harness_marker)
+    subprocess.run(["git", "add", "-A"], cwd=root, check=True)
+    subprocess.run(["git", "commit", "-qm", "base"], cwd=root, check=True)
+    return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+
+
+def frozen_registry(root, base):
+    from scripts.capacity.completion_measurement_sides import CHAT_BUSINESS_PATHS
+
+    entry = {
+        "path": root, "branch": "main", "business_base": base,
+        "business_paths": CHAT_BUSINESS_PATHS,
+    }
+    return {"baseline": {"chat": dict(entry), "api": dict(entry)}}
+
+
+def test_a_harness_only_overlay_leaves_the_frozen_business_tree_acceptable(tmp_path):
+    from scripts.capacity.completion_measurement_sides import validate_side
+
+    root = tmp_path / "repo"
+    base = build_repository(root, business="original", harness_marker="old")
+    (root / "scripts/capacity/tool.py").write_text("frozen R04 harness")
+    subprocess.run(["git", "add", "scripts/capacity/tool.py"], cwd=root, check=True)
+    subprocess.run(["git", "commit", "-qm", "overlay"], cwd=root, check=True)
+
+    evidence = validate_side("baseline", frozen_registry(root, base), chat=root, api=root)
+    assert evidence["sources"]["chat"]["head_commit"] != base
+    assert evidence["sources"]["chat"]["business_trees"]["src"] is not None
+
+
+def test_a_business_edit_on_the_baseline_stops_the_measurement(tmp_path):
+    from scripts.capacity.completion_measurement_sides import validate_side
+
+    root = tmp_path / "repo"
+    base = build_repository(root, business="original", harness_marker="old")
+    (root / "src/service.py").write_text("quietly changed")
+    subprocess.run(["git", "add", "src/service.py"], cwd=root, check=True)
+    subprocess.run(["git", "commit", "-qm", "business"], cwd=root, check=True)
+
+    with pytest.raises(ValueError, match="business tree moved"):
+        validate_side("baseline", frozen_registry(root, base), chat=root, api=root)
+
+
+# --- Live runtime ceilings, read from the processes rather than the profile ---
+
+
+def test_the_background_ceiling_is_read_from_either_published_shape():
+    from scripts.capacity.completion_measurement_sides import background_db_limit
+
+    assert background_db_limit({"db_work": {"background_db_work": {"limit": 4}}}) == {
+        "limit": 4, "shape": "background_db_work",
+    }
+    assert background_db_limit(
+        {"db_work": {"limits": {"foreground": 11, "background": 4}}}
+    ) == {"limit": 4, "shape": "role_limits"}
+    assert background_db_limit({})["limit"] is None
+
+
+def limits(**overrides):
+    value = {
+        "api": {
+            "background_db": {"limit": 4, "shape": "background_db_work"},
+            "request_owner_limit": 100, "preparing_requests_limit": None,
+            "active_streams_limit": None, "db_pool": {"size": 5, "overflow": 10},
+        },
+        "chat": {
+            "assessment_admission_mode": "enforce",
+            "lifecycle": {"max_concurrency": 2},
+            "published_environment": {
+                "RQC_LIFECYCLE_MAX_CONCURRENCY": 2, "RQC_DB_POOL_SIZE": 6,
+                "RQC_DB_MAX_OVERFLOW": 2, "RQC_PROVIDER_MAX_CONCURRENCY": 8,
+                "RQC_INLINE_GENERATION_MAX_IN_FLIGHT": 8, "RQC_ASSESSMENT_MAX_IN_FLIGHT": 4,
+            },
+        },
+        "fake_provider": {
+            "controls": {
+                "dialogue": {"delay_seconds": 0.5}, "assessment": {"delay_seconds": 1.0},
+                "final": {"delay_seconds": 0.5}, "user_final": {"delay_seconds": 0.5},
+            }
+        },
+    }
+    for path, replacement in overrides.items():
+        cursor = value
+        parts = path.split(".")
+        for part in parts[:-1]:
+            cursor = cursor[part]
+        cursor[parts[-1]] = replacement
+    return value
+
+
+@pytest.mark.parametrize(
+    "path, replacement",
+    [
+        ("api.background_db", {"limit": 5, "shape": "background_db_work"}),
+        ("api.request_owner_limit", 200),
+        ("chat.assessment_admission_mode", "shadow"),
+        ("chat.lifecycle", {"max_concurrency": 4}),
+        ("fake_provider.controls", {"dialogue": {"delay_seconds": 3.0}}),
+    ],
+)
+def test_a_live_ceiling_that_differs_stops_the_second_run(path, replacement):
+    from scripts.capacity.completion_measurement_sides import limit_differences
+
+    assert limit_differences(limits(), limits(**{path: replacement}))
+
+
+def test_identical_live_ceilings_agree():
+    from scripts.capacity.completion_measurement_sides import limit_differences
+
+    assert limit_differences(limits(), limits()) == []
+
+
+def test_a_different_db_work_shape_with_the_same_ceiling_still_agrees():
+    # R01 renamed the published shape. The comparison is about the value, so the
+    # two builds must stay comparable across that rename.
+    from scripts.capacity.completion_measurement_sides import limit_differences
+
+    legacy = limits(**{"api.background_db": {"limit": 4, "shape": "role_limits"}})
+    assert limit_differences(limits(), legacy) == []
+
+
+def test_missing_peer_limits_are_a_refusal_and_not_a_pass(tmp_path):
+    from scripts.capacity.completion_measurement_sides import require_limit_agreement
+
+    with pytest.raises(ValueError, match="peer runtime limits are missing"):
+        require_limit_agreement(limits(), tmp_path)
+
+
+def test_a_build_without_the_role_split_reports_absent_rather_than_zero(tmp_path):
+    from scripts.capacity.completion_measurement_sides import chat_lifecycle_shape
+
+    root = tmp_path / "baselineish"
+    (root / "src/relationship_quest_chat/adapters/http").mkdir(parents=True)
+    (root / "src/relationship_quest_chat/adapters/http/app.py").write_text("no roles here")
+    shape = chat_lifecycle_shape(root, 2)
+    assert shape == {
+        "max_concurrency": 2, "roles": "absent",
+        "note": "this build has no lifecycle runner role split",
+    }
+
+
+def test_the_role_split_is_derived_from_the_measured_tree_not_a_constant(tmp_path):
+    from scripts.capacity.completion_measurement_sides import chat_lifecycle_shape
+
+    root = tmp_path / "revisedish"
+    (root / "src/relationship_quest_chat/adapters/http").mkdir(parents=True)
+    (root / "src/relationship_quest_chat/adapters/http/app.py").write_text(
+        "def _lifecycle_role_reservations(limit): ..."
+    )
+    assert chat_lifecycle_shape(root, 2)["reservations"] == {
+        "lifecycle_control": 1, "lifecycle_execution": 1,
+    }
+    assert chat_lifecycle_shape(root, 1)["reservations"] == {
+        "lifecycle_control": 0, "lifecycle_execution": 0,
+    }
+    assert chat_lifecycle_shape(root, 5)["execution_consumers"] == 5
+
+
+def test_a_declared_side_that_does_not_match_the_trees_fails_the_check(tmp_path):
+    # The safe check keeps exiting zero for arbitrary paths, but a run that
+    # declares which side it is must be refused when that claim is false.
+    chat = Path(__file__).resolve().parents[2]
+    result = subprocess.run(
+        [
+            str(chat / ".venv/bin/python"),
+            "-m",
+            "scripts.capacity.completion_measurement_run",
+            "--scenario",
+            "end100",
+            "--side",
+            "baseline",
+            "--check",
+        ],
+        cwd=chat,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode == 1
+    assert json.loads(result.stdout)["side_valid"] is False
+
+
+def test_the_declared_revised_side_passes_the_check_from_its_own_worktree():
+    chat = Path(__file__).resolve().parents[2]
+    result = subprocess.run(
+        [
+            str(chat / ".venv/bin/python"),
+            "-m",
+            "scripts.capacity.completion_measurement_run",
+            "--scenario",
+            "end100",
+            "--side",
+            "revised",
+            "--check",
+        ],
+        cwd=chat,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode == 0
+    payload = json.loads(result.stdout)
+    assert payload["side_valid"] is True
+    assert payload["side"]["side"] == "revised"
+    assert payload["side"]["sources"]["chat"]["branch"] == "codex/completion-progress-20260912"

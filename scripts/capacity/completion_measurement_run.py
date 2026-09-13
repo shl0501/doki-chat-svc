@@ -10,6 +10,14 @@ From the Chat worktree, safe offline validation:
     .venv/bin/python -m scripts.capacity.completion_measurement_run --scenario end100 --check
     .venv/bin/python -m scripts.capacity.completion_measurement_run --scenario normal1000 --check
 
+Every run declares which frozen side it is with --side baseline|revised, or lets
+it be inferred when the two worktree paths name exactly one registered side. The
+side guard checks path, branch and the business tree of the frozen commit, so a
+harness overlay is allowed on a baseline and a source edit is not. Pass --peer
+<the other side's output directory> to refuse to start unless that run was
+offered the same workload, limits, policy and harness, and unless the live
+processes installed the same ceilings.
+
 Controller-only commands AFTER all implementation/review/migrations are ready:
     .venv/bin/python -m scripts.capacity.completion_measurement_run --scenario end100 \
         --execute --output /private/tmp/rqc-completion-progress-end100-final-20260912
@@ -49,6 +57,12 @@ from pathlib import Path
 CHAT = Path(__file__).resolve().parents[2]
 EXPECTED_CHAT = Path("/Users/johnhuh619/.codex/worktrees/160d/relationship-quest-chat")
 API = Path("/private/tmp/rqc-completion-progress-api-20260912")
+# The frozen baseline restores the sources the earlier FAIL measurement actually
+# ran. EXPECTED_CHAT and API above are not replaced: they remain the revised
+# entry of the registry below, so the original single-sided guard still applies
+# unchanged to a revised run and now also names what a baseline run must be.
+BASELINE_CHAT = Path("/private/tmp/rqc-r04-baseline-chat-290c2c82")
+BASELINE_API = Path("/private/tmp/rqc-r04-baseline-api-7a116ab")
 BASELINES = {
     "end100": Path("/private/tmp/rqc-end-probe-20260912123534"),
     "normal1000": Path("/private/tmp/rqc-normal1000-probe-20260912x2"),
@@ -61,6 +75,17 @@ FLAGS = (
     "bound_run_admission",
     "event_driven_recovery",
 )
+
+
+def source_registry():
+    from scripts.capacity.completion_measurement_sides import sides
+
+    return sides(
+        revised_chat=EXPECTED_CHAT,
+        revised_api=API,
+        baseline_chat=BASELINE_CHAT,
+        baseline_api=BASELINE_API,
+    )
 
 
 def saved_profile(root, scenario):
@@ -231,6 +256,10 @@ def run_case(scenario, **kwargs):
         collect_database_phases,
         command_stage_expectation,
     )
+    from scripts.capacity.completion_measurement_sides import (
+        read_runtime_limits,
+        require_limit_agreement,
+    )
     from scripts.capacity.runtime import (
         clean_environment,
         driver_timeout_seconds,
@@ -239,6 +268,11 @@ def run_case(scenario, **kwargs):
     )
 
     output, profile = kwargs["output"], kwargs["config"]["PROFILE"]
+    agreement = kwargs.pop("agreement")
+    # Publish this run's declared identity and offered configuration first, so the
+    # peer run has something to refuse against even if this run later fails.
+    private_json(output / "measurement-side.json", agreement["identity"])
+    private_json(output / "measurement-manifest.json", agreement["manifest"])
     # Declare which roles these two trees can produce command-stage evidence
     # from, before any workload runs. The reducer needs this to tell a side that
     # failed to report from a side that has no such instrumentation at all.
@@ -263,6 +297,18 @@ def run_case(scenario, **kwargs):
         profile=profile,
     )
     private_json(output / "measurement-runtime-sources.json", proofs)
+    # The configuration gate already ran before anything started. This one reads
+    # what the live processes actually installed, because a matching profile does
+    # not prove two builds derived the same ceilings from it. Still no workload.
+    limits = read_runtime_limits(
+        kwargs["config"], chat=CHAT, inventory=kwargs["inventory"], output=output
+    )
+    private_json(output / "measurement-runtime-limits.json", limits)
+    if agreement["peer"] is not None:
+        private_json(
+            output / "measurement-limit-agreement.json",
+            require_limit_agreement(limits, agreement["peer"]),
+        )
     try:
         if scenario == "end100":
             from scripts.capacity.lifecycle_end_probe import case
@@ -291,6 +337,17 @@ def main(argv=None):
     parser.add_argument("--baseline", type=Path)
     parser.add_argument("--api-source", type=Path, default=API)
     parser.add_argument("--output", type=Path)
+    parser.add_argument(
+        "--side",
+        choices=("baseline", "revised"),
+        help="which frozen side these two worktrees are; inferred when unambiguous",
+    )
+    parser.add_argument(
+        "--peer",
+        type=Path,
+        help="the other side's completed output directory; its configuration and live "
+        "limits must match before this run starts",
+    )
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--execute", action="store_true", help="RUN LOAD after controller readiness")
     mode.add_argument("--check", action="store_true", help="offline profile check (the default)")
@@ -302,6 +359,16 @@ def main(argv=None):
         # Artifact parse errors may include a secret. Never echo their messages.
         print(json.dumps({"profile_error": type(exc).__name__}))
         return 1
+    from scripts.capacity.completion_measurement_sides import (
+        comparable_manifest,
+        infer_side,
+        require_manifest_agreement,
+        validate_side,
+    )
+
+    registry = source_registry()
+    declared = args.side is not None
+    side = args.side or infer_side(registry, chat=CHAT, api=args.api_source)
     missing = [
         str(root / f".venv/bin/{name}")
         for root in (CHAT, args.api_source)
@@ -309,6 +376,14 @@ def main(argv=None):
         if not (root / f".venv/bin/{name}").exists()
     ]
     if not args.execute:
+        try:
+            identity = validate_side(side, registry, chat=CHAT, api=args.api_source)
+            manifest = comparable_manifest(
+                profile, scenario=args.scenario, side=side, chat=CHAT
+            )
+            source_state = {"side_valid": True, "side": identity, "manifest": manifest}
+        except Exception as exc:
+            source_state = {"side_valid": False, "side_error": type(exc).__name__, "side": side}
         print(
             json.dumps(
                 {
@@ -317,7 +392,9 @@ def main(argv=None):
                     "profile": profile,
                     "baseline": str(baseline),
                     "api_source": str(args.api_source),
+                    "chat_source": str(CHAT),
                     "missing_environment_paths": missing,
+                    **source_state,
                     "topology": {
                         "host_api": 1,
                         "host_chat": 1,
@@ -329,7 +406,10 @@ def main(argv=None):
                 indent=2,
             )
         )
-        return 0
+        # A check that was told which side it is fails loudly when the trees do
+        # not match it. A check given arbitrary paths still exits zero, because
+        # its older contract is only that it launches nothing.
+        return 0 if source_state["side_valid"] or not declared else 1
     if missing or args.output is None or args.output.exists():
         parser.error("execution needs both installed .venvs and a new --output directory")
     output = args.output.resolve()
@@ -343,16 +423,22 @@ def main(argv=None):
     }
     original_clean_environment = runtime.clean_environment
     try:
-        if CHAT.resolve() != EXPECTED_CHAT.resolve() or args.api_source.resolve() != API.resolve():
-            raise ValueError("this measurement requires the specified Chat and API worktrees")
+        # The original guard pinned exactly one pair of worktrees. It is kept as
+        # the revised entry of the registry and extended, not replaced: the
+        # declared side must match these paths, this branch, and the business tree
+        # of its frozen commit. A baseline whose src or app moved cannot run.
+        identity = validate_side(side, registry, chat=CHAT, api=args.api_source)
+        manifest = comparable_manifest(profile, scenario=args.scenario, side=side, chat=CHAT)
+        # Fail here, before a container, a process or a request exists. A
+        # configuration mismatch found after the load has already spent the run.
+        peer_agreement = (
+            require_manifest_agreement(manifest, args.peer.resolve())
+            if args.peer is not None
+            else None
+        )
         before = {
             role: source_evidence(root) for role, root in (("chat", CHAT), ("api", args.api_source))
         }
-        if (
-            before["chat"]["branch"] != "codex/completion-progress-20260912"
-            or before["api"]["branch"] != "codex/completion-progress-api-20260912"
-        ):
-            raise ValueError("measurement source branch is not the intended completion branch")
         dependencies = {
             role: dependency_evidence(root)
             for role, root in (("chat", CHAT), ("api", args.api_source))
@@ -370,7 +456,16 @@ def main(argv=None):
             profile,
             api_source=args.api_source,
             output=output,
-            case_runner=lambda **kwargs: run_case(args.scenario, **kwargs),
+            case_runner=lambda **kwargs: run_case(
+                args.scenario,
+                agreement={
+                    "identity": identity,
+                    "manifest": manifest,
+                    "peer": str(args.peer.resolve()) if args.peer is not None else None,
+                    "manifest_agreement": peer_agreement,
+                },
+                **kwargs,
+            ),
         )
         after = {
             role: source_evidence(root) for role, root in (("chat", CHAT), ("api", args.api_source))
@@ -385,6 +480,9 @@ def main(argv=None):
                     *(argv if argv is not None else sys.argv[1:]),
                 ],
                 "baseline": str(baseline),
+                "side": identity,
+                "comparable_manifest": manifest,
+                "peer_manifest_agreement": peer_agreement,
                 "source_before": before,
                 "source_after": after,
                 "sources_unchanged_during_run": before == after,
