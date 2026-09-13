@@ -88,7 +88,12 @@ def test_load_run_loads_pinned_content_once(pg_clean, monkeypatch):
 
     monkeypatch.setattr(repo._content_repository, "_load_ref", load)
     repo.load_run("control", user_id="user_alice")
-    assert len(calls) == 1
+    # At most one database load per read; the pinned bundle is immutable, so a
+    # ref already remembered by the content cache (creating the run remembered
+    # it) is not loaded again, and a second read never reaches the database.
+    assert len(calls) <= 1
+    repo.load_run("control", user_id="user_alice")
+    assert len(calls) <= 1
 
 
 def test_free_control_has_no_turn_budget(pg_clean):

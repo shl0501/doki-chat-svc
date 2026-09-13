@@ -282,11 +282,19 @@ class PostgresLifecycleCommandStore:
         with command_stages.phase("command_commit"), self._engine.begin() as conn:
             _set_local_timeouts(conn)
             row, created = self._admit_locked(
-                conn, command, fingerprint=fingerprint, allow_new=allow_new
+                conn, command, fingerprint=fingerprint, allow_new=allow_new,
+                # The admitted state is published below only if it survives as
+                # the latest one; a settlement in this same transaction
+                # supersedes it, and publishing both would cost a second event
+                # for a version the consumer never needs.
+                publish=False,
             )
             state = LifecycleCommandState(row["state"])
             if created:
                 executed = True
+                from relationship_quest_chat.adapters.storage.postgres.run_state_delivery import (
+                    publish_state,
+                )
                 try:
                     with conn.begin_nested():
                         advanced = self._advance_locked(conn, row, waiting=waiting)
@@ -309,6 +317,10 @@ class PostgresLifecycleCommandStore:
                         "lifecycle.inline_execution_failed error_type=%s",
                         type(error).__name__,
                     )
+                if state is not LifecycleCommandState.SUCCEEDED:
+                    # Waiting or rolled back: the admitted barrier is the latest
+                    # state and is published exactly as plain admission does.
+                    publish_state(conn, command.run_id)
             elif (
                 state is LifecycleCommandState.SUCCEEDED
                 and row["acked_at"] is None
@@ -342,6 +354,7 @@ class PostgresLifecycleCommandStore:
         *,
         fingerprint: str,
         allow_new: bool,
+        publish: bool = True,
     ) -> tuple[Mapping[str, Any], bool]:
         """Lock aggregate, run and command in that order and insert the barrier.
 
@@ -401,7 +414,8 @@ class PostgresLifecycleCommandStore:
         )
         row = self._command_by_operation(conn, command.operation_id, lock=True)
         assert row is not None
-        publish_state(conn, command.run_id)
+        if publish:
+            publish_state(conn, command.run_id)
         return row, True
 
     def _after_advance_locked(

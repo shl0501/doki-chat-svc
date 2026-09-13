@@ -3371,7 +3371,10 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
             return header.content
         # Snapshot membership is enforced by its composite foreign keys. Reuse
         # this connection to avoid a nested checkout inside session transactions.
-        return self._content_repository._load_ref(
+        # The ref pins published, immutable versions, so the bundle comes from
+        # the content cache after the first load: one finalize used to read and
+        # parse it four times, on every one of its transactions.
+        return self._content_repository.load_pinned_ref(
             conn, AggregateVersionRef(
                 release_id=header.release_id,
                 character_version_id=header.character_version_id,
