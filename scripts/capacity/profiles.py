@@ -98,12 +98,18 @@ def validate_profile(profile: dict, *, require_confirmed: bool = False) -> dict:
         raise ValueError("API finalization HTTP reserve must be at least one")
     if 16 + 16 + profile["api_finalization_http_slots"] > 64:
         raise ValueError("API REST pool must retain short/history/finalization reserve")
+    # 5 + 10 is the API engine's own default and the floor every saved profile
+    # measured under. A larger pool is allowed now that the request that
+    # commits an intent performs its own dispatch: the pool was sized for four
+    # background consumers, and what it must carry has changed. It is still
+    # fenced by the fleet connection budget below.
     if (
         type(profile["api_pool"]) is not int
         or type(profile["api_overflow"]) is not int
-        or (profile["api_pool"], profile["api_overflow"]) != (5, 10)
+        or profile["api_pool"] < 5
+        or profile["api_overflow"] < 10
     ):
-        raise ValueError("fixed API engine requires api_pool=5 and api_overflow=10")
+        raise ValueError("API engine requires api_pool>=5 and api_overflow>=10")
     rate = profile["rate"]
     if not math.isfinite(rate) or rate <= 0:
         raise ValueError("rate must be finite and positive")

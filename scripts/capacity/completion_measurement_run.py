@@ -341,6 +341,8 @@ OVERRIDABLE_CEILINGS = frozenset(
         "chat_lifecycle_slots",
         "chat_pool",
         "chat_overflow",
+        "api_pool",
+        "api_overflow",
         "api_finalization_slots",
         "api_finalization_http_slots",
     }

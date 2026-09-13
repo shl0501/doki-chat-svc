@@ -160,10 +160,23 @@ def test_wrong_opening_source_is_not_silently_counted_as_pinned():
 
 
 @pytest.mark.parametrize("field,value", [("api_pool", 4), ("api_overflow", 0), ("api_pool", 5.0)])
-def test_db_reservation_cannot_understate_or_override_fixed_api_engine(field, value):
+def test_db_reservation_cannot_understate_the_api_engine_floor(field, value):
     profile = load_profile("normal-1000-probe")
     profile[field] = value
-    with pytest.raises(ValueError, match="fixed API engine.*5.*10"):
+    with pytest.raises(ValueError, match="API engine requires api_pool>=5 and api_overflow>=10"):
+        validate_profile(profile)
+
+
+def test_a_larger_api_pool_is_allowed_inside_the_fleet_budget():
+    profile = load_profile("end-throughput-100")
+    profile["api_pool"], profile["api_overflow"] = 10, 30
+    validate_profile(profile)
+    env = api_capacity_environment(profile)
+    assert (env["DB_POOL_SIZE"], env["DB_MAX_OVERFLOW"]) == ("10", "30")
+    # Seven workers' pools plus this one would not fit the budget; the fence holds.
+    profile = load_profile("normal-1000-probe")
+    profile["api_pool"], profile["api_overflow"] = 10, 30
+    with pytest.raises(ValueError, match="fleet DB connections exceed"):
         validate_profile(profile)
 
 
