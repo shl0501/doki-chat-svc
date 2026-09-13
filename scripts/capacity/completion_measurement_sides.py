@@ -369,14 +369,26 @@ def read_runtime_limits(config, *, chat, inventory=None, output=None):
     thread budget, so it is taken from the environment its own live child
     published after validating its runtime file, and the derived runner floors are
     computed by that tree's own function when the tree has one.
+
+    A read that fails is recorded by name and leaves its values null. Losing a
+    whole measurement to a diagnostics request would be worse than carrying the
+    gap, and the gap still fails the peer comparison, because null does not equal
+    a number.
     """
     import httpx
 
-    limits = {"read_at": "after startup, before any workload request"}
+    limits = {"read_at": "after startup, before any workload request", "errors": {}}
+
+    def read(name, url, *, token):
+        try:
+            return _get_json(client, url, token=token)
+        except Exception as exc:
+            limits["errors"][name] = type(exc).__name__
+            return {}
+
+    token = config["INTERNAL_TOKEN"]
     with httpx.Client(timeout=10, trust_env=False) as client:
-        capacity = _get_json(
-            client, config["API_URL"] + "/internal/capacity", token=config["INTERNAL_TOKEN"]
-        )
+        capacity = read("api_capacity", config["API_URL"] + "/internal/capacity", token=token)
         stream = capacity.get("stream_capacity") or {}
         pool = capacity.get("db_pool") or {}
         limits["api"] = {
@@ -390,11 +402,15 @@ def read_runtime_limits(config, *, chat, inventory=None, output=None):
             "control_lane": capacity.get("control"),
             "role": capacity.get("role"),
         }
+        # The synthetic provider authenticates every route with the same internal
+        # token the rest of the fixture uses.
         limits["fake_provider"] = {
-            "controls": (_get_json(client, config["FAKE_URL"] + "/metrics") or {}).get("controls")
+            "controls": read("fake_metrics", config["FAKE_URL"] + "/metrics", token=token).get(
+                "controls"
+            )
         }
-        operations = _get_json(
-            client, config["CHAT_URL"] + "/internal/operations", token=config["INTERNAL_TOKEN"]
+        operations = read(
+            "chat_operations", config["CHAT_URL"] + "/internal/operations", token=token
         )
         limits["chat"] = {
             "assessment_admission_mode": (operations.get("assessmentAdmission") or {}).get("mode"),

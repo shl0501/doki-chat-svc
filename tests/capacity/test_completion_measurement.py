@@ -995,3 +995,58 @@ def test_the_declared_revised_side_passes_the_check_from_its_own_worktree():
     assert payload["side_valid"] is True
     assert payload["side"]["side"] == "revised"
     assert payload["side"]["sources"]["chat"]["branch"] == "codex/completion-progress-20260912"
+
+
+def test_an_unreadable_endpoint_is_recorded_rather_than_ending_the_run(monkeypatch):
+    # Losing a whole measurement to a diagnostics request would be worse than
+    # carrying the gap, and the gap still fails the peer comparison below.
+    import scripts.capacity.completion_measurement_sides as module
+
+    class Refusing:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def get(self, url, headers=None):
+            raise RuntimeError("unreachable")
+
+    monkeypatch.setitem(sys.modules, "httpx", SimpleNamespace(Client=lambda **kw: Refusing()))
+    read = module.read_runtime_limits(
+        {"API_URL": "http://x", "FAKE_URL": "http://y", "CHAT_URL": "http://z",
+         "INTERNAL_TOKEN": "t"},
+        chat=Path(__file__).resolve().parents[2],
+    )
+    assert set(read["errors"]) == {"api_capacity", "fake_metrics", "chat_operations"}
+    assert read["api"]["background_db"]["limit"] is None
+    assert module.limit_differences(read, limits())
+
+
+def test_the_synthetic_provider_is_read_with_the_internal_token(monkeypatch):
+    # Every fake provider route is behind the same token; a read without it is a
+    # refusal, which is how the first attempt at this failed.
+    import scripts.capacity.completion_measurement_sides as module
+
+    seen = {}
+
+    class Recording:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def get(self, url, headers=None):
+            seen[url] = dict(headers or {})
+            return SimpleNamespace(raise_for_status=lambda: None, json=lambda: {})
+
+    monkeypatch.setitem(sys.modules, "httpx", SimpleNamespace(Client=lambda **kw: Recording()))
+    module.read_runtime_limits(
+        {"API_URL": "http://x", "FAKE_URL": "http://y", "CHAT_URL": "http://z",
+         "INTERNAL_TOKEN": "secret"},
+        chat=Path(__file__).resolve().parents[2],
+    )
+    assert seen["http://y/metrics"]["X-RQC-Internal-Token"] == "secret"
+    assert seen["http://x/internal/capacity"]["X-RQC-Internal-Token"] == "secret"
+    assert seen["http://z/internal/operations"]["X-RQC-Internal-Token"] == "secret"
