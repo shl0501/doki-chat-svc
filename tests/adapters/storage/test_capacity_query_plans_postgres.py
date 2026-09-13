@@ -1,4 +1,8 @@
-"""Opt-in historical metadata probe; never runs against a non-disposable PG fixture."""
+"""Opt-in historical metadata probe; never runs against a non-disposable PG fixture.
+
+백만 행 시딩은 게이트 lane의 몫이 아니다 — `capacity_probe` 마커가 양쪽 lane에서 이
+파일을 deselect하고, skipif는 경로를 직접 지정한 실행을 한 번 더 막는다.
+"""
 
 import json
 import os
@@ -9,7 +13,7 @@ import sqlalchemy as sa
 from tests.support.run_scenarios import created_run, postgres_contract_repository
 
 pytestmark = [
-    pytest.mark.pg,
+    pytest.mark.capacity_probe,
     pytest.mark.skipif(
         os.getenv("RQC_CAPACITY_PLAN_PROBE") != "1", reason="opt-in million-row plan probe"
     ),

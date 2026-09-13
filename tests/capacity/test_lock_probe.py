@@ -1,12 +1,9 @@
 """Barrier-controlled lock reproduction. Real PostgreSQL only; skip is not a pass."""
 
-import os
-
 import pytest
 
 from scripts.capacity.db_timing import lock_probe, observe_blocked_session
 
-DSN = os.environ.get("RQC_LOCK_PROBE_DSN")
 pytestmark = pytest.mark.pg
 
 
@@ -41,11 +38,12 @@ def test_missing_backend_reports_nothing_rather_than_an_empty_sample():
     assert observe_blocked_session(StubConnection(None), 4242) is None
 
 
-@pytest.mark.skipif(not DSN, reason="RQC_LOCK_PROBE_DSN is unset")
 @pytest.mark.parametrize("mode", ["row", "advisory"])
-def test_same_key_blocks_and_different_keys_do_not(mode):
-    same = lock_probe(DSN, mode=mode, same_key=True, lock_timeout_seconds=1.0)
-    other = lock_probe(DSN, mode=mode, same_key=False, lock_timeout_seconds=1.0)
+def test_same_key_blocks_and_different_keys_do_not(fresh_database, mode):
+    # 게이트 lane은 skip을 증거로 세지 않는다. 프로브는 자기 일회용 DB에서만 잠근다.
+    dsn = fresh_database.url.set(drivername="postgresql").render_as_string(hide_password=False)
+    same = lock_probe(dsn, mode=mode, same_key=True, lock_timeout_seconds=1.0)
+    other = lock_probe(dsn, mode=mode, same_key=False, lock_timeout_seconds=1.0)
     assert same["blocked"] is True and same["blocker_failures"] == []
     assert same["waiter_evidence"]["wait_event_type"] == "Lock"
     assert same["waiter_evidence"]["blocker_count"] == 1
