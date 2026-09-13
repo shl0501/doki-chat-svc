@@ -156,6 +156,74 @@ def test_a_replayed_operation_executes_nothing_and_returns_the_existing_result(p
 
 
 def test_plain_accept_still_only_persists_the_barrier(pg_clean):
+    return _plain_accept_only_persists(pg_clean)
+
+
+def test_two_admissions_of_independent_runs_execute_at_the_same_time(pg_clean):
+    """The lifecycle counter no longer serialises admission transactions.
+
+    Each admission stops inside its own execution and waits for the other to
+    arrive. Before migration 0022 the second insert blocked on the counter row
+    the first transaction held until commit, so the barrier could only break.
+    """
+    import threading
+
+    lifecycle, repository = lifecycle_store(pg_clean)
+    for run_id, user_id in (("inline-par-a", "user_alice"), ("inline-par-b", "user_bob")):
+        created_run(repository, run_id, user_id=user_id)
+    # The counter rows exist once per database; pg_clean truncated them. Two
+    # transactions racing to create one would wait on each other's insert, a
+    # first-use event that is not the admission serialisation under test. The
+    # run-state channel is likewise created by the first producer of a run,
+    # which in production is the opening generation, so it is created here
+    # first: its two slot reservations touch the run_state_delivery counter.
+    from relationship_quest_chat.adapters.storage.postgres.run_state_delivery import (
+        register_producer,
+    )
+
+    with pg_clean.begin() as conn:
+        conn.execute(sa.text(
+            "INSERT INTO runtime.capacity_counters(scope,hard_limit) "
+            "VALUES('lifecycle',10000),('run_state_delivery',10000) ON CONFLICT DO NOTHING"
+        ))
+        for run_id in ("inline-par-a", "inline-par-b"):
+            register_producer(conn, run_id, "generation:seed", kind="generation", enable=True)
+    both_inside = threading.Barrier(2, timeout=10)
+    original = lifecycle._advance_locked
+
+    def traced(conn, row, *, waiting=None):
+        both_inside.wait()
+        return original(conn, row, waiting=waiting)
+
+    lifecycle._advance_locked = traced
+    results, failures = [], []
+
+    def admit(operation_id, run_id, user_id):
+        try:
+            command = finalize_command(operation_id, run_id, user_id=user_id)
+            results.append(lifecycle.accept_and_execute(command))
+        except BaseException as error:  # noqa: BLE001 - reported, not swallowed
+            failures.append(error)
+
+    threads = [
+        threading.Thread(target=admit, args=("inline-par-op-a", "inline-par-a", "user_alice")),
+        threading.Thread(target=admit, args=("inline-par-op-b", "inline-par-b", "user_bob")),
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(30)
+
+    assert all(not thread.is_alive() for thread in threads)
+    assert failures == []
+    assert [r.status.state for r in results] == [LifecycleCommandState.SUCCEEDED] * 2
+    with pg_clean.connect() as conn:
+        assert conn.scalar(
+            sa.text("SELECT used FROM runtime.capacity_counters WHERE scope='lifecycle'")
+        ) == 2
+
+
+def _plain_accept_only_persists(pg_clean):
     lifecycle, repository = lifecycle_store(pg_clean)
     created_run(repository, "inline-plain-run")
 
