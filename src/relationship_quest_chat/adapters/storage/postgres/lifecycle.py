@@ -299,7 +299,9 @@ class PostgresLifecycleCommandStore:
                     with conn.begin_nested():
                         advanced = self._advance_locked(conn, row, waiting=waiting)
                         advanced_state = LifecycleCommandState(advanced["state"])
-                        self._after_advance_locked(conn, row, advanced_state)
+                        self._after_advance_locked(
+                            conn, row, advanced_state, run_status=_run_status_of(advanced)
+                        )
                         if advanced_state is LifecycleCommandState.SUCCEEDED:
                             leased = self._lease_completion_locked(conn, advanced)
                             assert leased is not None
@@ -419,17 +421,28 @@ class PostgresLifecycleCommandStore:
         return row, True
 
     def _after_advance_locked(
-        self, conn: sa.Connection, row: Mapping[str, Any], state: LifecycleCommandState
+        self,
+        conn: sa.Connection,
+        row: Mapping[str, Any],
+        state: LifecycleCommandState,
+        *,
+        run_status: str | None = None,
     ) -> None:
-        """The bookkeeping every committed advance owes, shared with _run_claim."""
+        """The bookkeeping every committed advance owes, shared with _run_claim.
+
+        A SUCCEEDED result already names the run's status, so the caller passes
+        it and the run row is read only when nothing else knows it.
+        """
         from relationship_quest_chat.adapters.storage.postgres.run_state_delivery import (
             finish_assessments,
             finish_producer,
             publish_state,
         )
-        status = conn.execute(sa.select(schema.chapter_runs.c.status).where(
-            schema.chapter_runs.c.id == row["run_id"]
-        )).scalar_one()
+        status = run_status
+        if status is None:
+            status = conn.execute(sa.select(schema.chapter_runs.c.status).where(
+                schema.chapter_runs.c.id == row["run_id"]
+            )).scalar_one()
         if status == ChapterStatus.ABANDONED.value:
             finish_assessments(conn, row["run_id"], 2_147_483_647)
         publish_state(conn, row["run_id"])
@@ -857,7 +870,7 @@ class PostgresLifecycleCommandStore:
                 return LifecycleCommandState.SUCCEEDED
             advanced = self._advance_locked(conn, locked, waiting=waiting)
             state = LifecycleCommandState(advanced["state"])
-            self._after_advance_locked(conn, row, state)
+            self._after_advance_locked(conn, row, state, run_status=_run_status_of(advanced))
             if state is LifecycleCommandState.SUCCEEDED:
                 event_row = advanced
         for reason in waiting:
@@ -894,6 +907,7 @@ class PostgresLifecycleCommandStore:
         if snapshot.status is ChapterStatus.COMPLETED:
             result = self._result_for_completed(row, snapshot)
             return self._mark_succeeded(conn, row, result, cutoff=snapshot.settlement_cutoff_turn)
+        cutoff = None
         try:
             if (
                 LifecycleCommandKind(row["command_kind"])
@@ -933,31 +947,51 @@ class PostgresLifecycleCommandStore:
                     conn, row, self._closed_result(after), cutoff=after.settlement_cutoff_turn
                 )
             before = snapshot
-            if before.status is ChapterStatus.ACTIVE:
-                snapshot = self._runtime.begin_finalization(before)
-                self._persist_transition(conn, run_id, persisted.state_version, before, snapshot)
-                persisted = self._repository._persisted(
-                    conn, self._repository._header(conn, run_id, user_id=row["user_id"])
-                )
-                snapshot = persisted.snapshot
-            if snapshot.status is not ChapterStatus.RESOLVING:
+            version = persisted.state_version
+            resolving = (
+                self._runtime.begin_finalization(before)
+                if before.status is ChapterStatus.ACTIVE
+                else before
+            )
+            if resolving.status is not ChapterStatus.RESOLVING:
                 raise ValueError("finalize requires an active or resolving run")
-            cutoff = snapshot.settlement_cutoff_turn
+            cutoff = resolving.settlement_cutoff_turn
             if cutoff is None:
                 raise ValueError("resolving run has no cutoff")
-            if snapshot.assessed_through_turn < cutoff:
+            if resolving.assessed_through_turn < cutoff:
+                # The run must be RESOLVING with its cutoff on disk while it waits,
+                # exactly as before: this is the one transition that is persisted
+                # on its own.
+                if resolving is not before:
+                    self._persist_transition(
+                        conn, run_id, version, before, resolving, header=header
+                    )
                 return self._set_waiting(
                     conn, row, LifecycleCommandState.WAITING_ASSESSMENT, cutoff=cutoff,
                     waiting=waiting,
                 )
-            settled = self._runtime.settle(snapshot, terminal_action_present=True)
+            try:
+                settled = self._runtime.settle(resolving, terminal_action_present=True)
+            except SettlementNotReady:
+                if resolving is not before:
+                    self._persist_transition(
+                        conn, run_id, version, before, resolving, header=header
+                    )
+                raise
             completed = self._runtime.complete_without_dialogue(settled)
-            self._persist_transition(conn, run_id, persisted.state_version, snapshot, completed)
+            # One CAS, one append, one singleton pass: from the snapshot that was
+            # loaded to the one that is final. The intermediate RESOLVING state
+            # never needs to exist on disk when settlement follows at once; the
+            # append-only rows it would have added are a prefix of these.
+            self._persist_transition(conn, run_id, version, before, completed, header=header)
             result = self._settled_result(completed)
             return self._mark_succeeded(conn, row, result, cutoff=cutoff)
         except SettlementNotReady:
             return self._set_waiting(
-                conn, row, LifecycleCommandState.WAITING_ASSESSMENT, cutoff=row["cutoff_turn"],
+                conn,
+                row,
+                LifecycleCommandState.WAITING_ASSESSMENT,
+                cutoff=cutoff if cutoff is not None else row["cutoff_turn"],
                 waiting=waiting,
             )
 
@@ -1007,8 +1041,13 @@ class PostgresLifecycleCommandStore:
         return completed
 
     def _persist_transition(
-        self, conn: sa.Connection, run_id: str, version: int, before, after
+        self, conn: sa.Connection, run_id: str, version: int, before, after, *, header=None
     ) -> int:
+        # The assessor version is pinned by the run's release, which no transition
+        # changes; a caller that already loaded the header hands it over instead of
+        # having the run read again.
+        if header is None:
+            header = self._repository._header(conn, run_id)
         before_rows = chapter_serde.snapshot_to_rows(before)
         after_rows = chapter_serde.snapshot_to_rows(after)
         new_version = self._repository._cas(conn, run_id, version, after_rows.run_fields)
@@ -1016,7 +1055,7 @@ class PostgresLifecycleCommandStore:
             conn,
             run_id,
             _added_rows(before_rows, after_rows),
-            assessor_version=self._repository._header(conn, run_id).assessor_version,
+            assessor_version=header.assessor_version,
             client_message_id=None,
         )
         self._repository._insert_singletons(conn, run_id, before=before_rows, after=after_rows)
@@ -1300,6 +1339,17 @@ def _canonical_json(payload: Mapping[str, Any]) -> bytes:
     return json.dumps(
         payload, ensure_ascii=False, separators=(",", ":"), sort_keys=True
     ).encode("utf-8")
+
+
+def _run_status_of(command_row: Mapping[str, Any]) -> str | None:
+    """The run status a SUCCEEDED result records; None for any other command state."""
+    if command_row["state"] != LifecycleCommandState.SUCCEEDED.value:
+        return None
+    payload = command_row.get("result_payload")
+    if not isinstance(payload, Mapping):
+        return None
+    status = payload.get("status")
+    return status if isinstance(status, str) else None
 
 
 def _completion_from_row(

@@ -15,7 +15,7 @@ pytestmark = pytest.mark.pg
 
 # R05 measured 57 after the content cache. Each task that lowers the real cost
 # lowers this number in the same commit, so a regression cannot hide.
-STATEMENT_BUDGET = 57
+STATEMENT_BUDGET = 44
 
 
 def _ready_runs(pg_clean, names):
