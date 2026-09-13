@@ -46,7 +46,8 @@ PHASES = (
     "execution_run",
     "completion_commit",
 )
-# 어떤 phase도 다른 phase 안에 들어가지 않으므로 한 명령에 대해 합산할 수 있다.
+# Only command-scoped phases are additive. Queue and claim are pass-scoped
+# and may overlap the ready_wait of the command eventually claimed.
 # 아래 중첩 구간은 자신을 연 phase 의 자식이므로 따로 보고한다. 부모와 자식을
 # 더하면 같은 시간을 두 번 세게 된다.
 PHASE_PARENTS = {name: None for name in PHASES}
@@ -77,6 +78,9 @@ _lock = threading.Lock()
 _drains = 0
 _write_failures = 0
 _collector: asyncio.Task | None = None
+_collector_stop: asyncio.Event | None = None
+# Serialize drains without holding the request-path ring lock during disk I/O.
+_writer_lock = threading.Lock()
 # 수집 주기. 링이 넘치기 한참 전에 비우면서도 관측 대상보다 드물게 쓴다.
 DEFAULT_COLLECT_SECONDS = 5.0
 # durable 대기는 한 번의 호출 안에서 끝나지 않는다. 대기에 들어간 시각을 명령마다
@@ -552,84 +556,114 @@ def write_jsonl(path, *, final: bool = False) -> int:
     "이 프로세스가 끝까지 쓰고 끝났다" 와 "파일이 그냥 끊겼다" 를 구분한다.
     쓰기가 실패하면 이미 링에서 꺼낸 레코드는 사라진 것이므로 drop 으로 센다.
     """
-    global _drains, _dropped, _write_failures
-    records = drain()
-    destination_path = Path(path)
-    try:
-        destination_path.parent.mkdir(parents=True, exist_ok=True)
-        with destination_path.open("a") as handle:
-            for record in records:
-                handle.write(json.dumps(record, separators=(",", ":")) + "\n")
-            _drains += 1
-            handle.write(
-                json.dumps(
-                    {
-                        "schema_version": SCHEMA_VERSION,
-                        "event": "command_stage_drain",
-                        "role": ROLE,
-                        "records": len(records),
-                        "dropped": _dropped,
-                        "final": final,
-                        "sequence": _drains,
-                        "pid": os.getpid(),
-                        "write_failures": _write_failures,
-                    },
-                    separators=(",", ":"),
+    with _writer_lock:
+        global _drains, _dropped, _write_failures
+        records = drain()
+        destination_path = Path(path)
+        try:
+            destination_path.parent.mkdir(parents=True, exist_ok=True)
+            with destination_path.open("a") as handle:
+                for record in records:
+                    handle.write(json.dumps(record, separators=(",", ":")) + "\n")
+                _drains += 1
+                handle.write(
+                    json.dumps(
+                        {
+                            "schema_version": SCHEMA_VERSION,
+                            "event": "command_stage_drain",
+                            "role": ROLE,
+                            "records": len(records),
+                            "dropped": _dropped,
+                            "final": final,
+                            "sequence": _drains,
+                            "pid": os.getpid(),
+                            "write_failures": _write_failures,
+                        },
+                        separators=(",", ":"),
+                    )
+                    + "\n"
                 )
-                + "\n"
-            )
-    except OSError:
-        _write_failures += 1
-        _dropped += len(records)
-        raise
-    return len(records)
+        except Exception:
+            with _lock:
+                _write_failures += 1
+                _dropped += len(records)
+            raise
+        return len(records)
 
 
 def destination() -> str | None:
     return os.environ.get("COMMAND_STAGE_LOG") or None
 
 
-async def _collect(interval_seconds: float, path: str) -> None:
-    """주기마다 링을 비운다. 계측이 프로세스를 세우면 안 된다."""
-    while True:
-        await asyncio.sleep(interval_seconds)
+async def _collect(interval_seconds: float, path: str, stop: asyncio.Event) -> None:
+    """One bounded batch at a time; stopping wakes the timer and joins the writer."""
+    while not stop.is_set():
+        try:
+            await asyncio.wait_for(stop.wait(), timeout=interval_seconds)
+            return
+        except TimeoutError:
+            pass
+        if stop.is_set():
+            return
         try:
             await asyncio.to_thread(write_jsonl, path)
-        except asyncio.CancelledError:
-            raise
         except Exception:
             LOGGER.exception("command_stage.collect_failed")
 
 
 def start_collection(*, interval_seconds: float | None = None) -> bool:
-    """목적지가 있으면 주기적 수집을 시작한다.
-
-    목적지만 정하는 것은 배출이 아니다. 쓰는 주체가 없으면 종료까지 아무것도
-    나가지 않고, 링보다 오래 사는 실행은 앞부분을 잃는다.
-    """
-    global _collector
+    """Start one off-request-path collector when a destination is configured."""
+    global _collector, _collector_stop
     path = destination()
     if path is None or (_collector is not None and not _collector.done()):
         return False
     interval = interval_seconds if interval_seconds is not None else DEFAULT_COLLECT_SECONDS
-    _collector = asyncio.create_task(_collect(interval, path))
+    _collector_stop = asyncio.Event()
+    _collector = asyncio.create_task(_collect(interval, path, _collector_stop))
     return True
 
 
 async def stop_collection() -> None:
-    """마지막 배출 전에 수집기를 멈춰 기록자를 하나만 남긴다."""
-    global _collector
-    collector, _collector = _collector, None
+    """Wake and join, never cancel an executor write that is already running.
+
+    Concurrent callers join the same task. Cancellation of a caller is deferred
+    until the writer has completed (including recording any loss).
+    """
+    global _collector, _collector_stop
+    collector = _collector
     if collector is None:
         return
-    collector.cancel()
-    try:
-        await collector
-    except asyncio.CancelledError:
-        pass
+    _collector_stop.set()
+    cancelled = False
+    while not collector.done():
+        try:
+            await asyncio.shield(collector)
+        except asyncio.CancelledError:
+            cancelled = True
+    if _collector is collector:
+        _collector = None
+        _collector_stop = None
+    collector.result()
+    if cancelled:
+        raise asyncio.CancelledError
 
 
 def drain_on_shutdown() -> int | None:
     """마지막으로 링을 내보내고 증거가 끝났음을 표시한다."""
     path = destination()
     return write_jsonl(path, final=True) if path else None
+
+
+async def stop_and_drain() -> int | None:
+    """수집기를 합류시킨 뒤 최종 표지를 남긴다. 취소돼도 표지는 남는다.
+
+    종료 경로가 취소되면 `stop_collection()` 은 그 취소를 다시 올린다. 그때
+    최종 배출을 건너뛰면 파일은 표지 없이 끊기고, 게이트는 살아 있는 증거를
+    미완으로 읽는다. 배출을 finally 에 두면 표지는 언제나 남고 취소는 그대로
+    호출자에게 전달된다.
+    """
+    try:
+        await stop_collection()
+    finally:
+        written = drain_on_shutdown()
+    return written

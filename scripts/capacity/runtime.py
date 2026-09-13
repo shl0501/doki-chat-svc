@@ -657,6 +657,7 @@ def execute(profile, *, api_source, output, case_runner=None):
             processes[role] = process
             inventory[role] = dict(
                 pid=process.pid,
+                command_stage_file=f"{artifact}.command-stages.jsonl",
                 script=f"scripts.capacity.{descriptor.module}",
                 started=time.time(),
                 generation=descriptor.generation,

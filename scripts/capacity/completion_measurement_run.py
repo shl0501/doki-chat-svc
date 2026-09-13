@@ -247,6 +247,7 @@ def run_case(scenario, **kwargs):
         command_stage_expectation(
             chat=CHAT,
             api=Path(kwargs["config"]["SOURCE_API"]),
+            processes=kwargs["inventory"],
             destinations={"per_process": str(output / "<process>.command-stages.jsonl")},
         ),
     )

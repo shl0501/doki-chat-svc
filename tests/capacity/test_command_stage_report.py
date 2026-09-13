@@ -569,7 +569,7 @@ def test_segments_without_evidence_are_not_observed_rather_than_zero():
     assert "not zero milliseconds" in report["scope"]
 
 
-def owner_span(segment, *, started_ns, ended_ns, reason=None, role="api"):
+def owner_span(segment, *, started_ns, ended_ns, reason=None, role="api", reason_ms=None):
     """One request_owner nested span, in the shape the API sink writes."""
     row = {
         "schema_version": 1,
@@ -587,7 +587,8 @@ def owner_span(segment, *, started_ns, ended_ns, reason=None, role="api"):
     }
     return [
         {**row, "event": "command_stage_nested_open"},
-        {**row, "event": "command_stage_nested", "ended_ns": ended_ns, "outcome": "ok"},
+        {**row, "event": "command_stage_nested", "ended_ns": ended_ns, "outcome": "ok",
+         **({"reason_ms": reason_ms} if reason_ms is not None else {})},
     ]
 
 
@@ -642,9 +643,10 @@ def test_legacy_only_segments_are_published_as_an_inclusive_fallback():
 def test_binding_reasons_and_unattributed_time_survive_the_reduction():
     """R03 measured why an owner waited; the summary has to keep saying so."""
     measured = (
-        owner_span("binding", started_ns=0, ended_ns=100 * MS, reason="session_due")
+        owner_span("binding", started_ns=0, ended_ns=100 * MS, reason="session_due",
+                   reason_ms={"session_due": 100.0})
         + owner_span("binding", started_ns=200 * MS, ended_ns=240 * MS,
-                     reason="previous_call_barrier")
+                     reason="previous_call_barrier", reason_ms={"previous_call_barrier": 40.0})
         + owner_span("binding", started_ns=300 * MS, ended_ns=360 * MS)
     )
     report = summarize_request_owner([], command_stage_rows=measured)
@@ -659,11 +661,13 @@ def test_binding_reasons_and_unattributed_time_survive_the_reduction():
     assert reasons["totals"]["overlapping_attempt_ms"] == 0.0
 
 
-def test_overlapping_attempt_attribution_is_published_not_hidden():
-    """Two attempts on one call credit both reasons, and the excess is named."""
+def test_distinct_request_owners_have_separate_binding_intervals():
+    """Overlapping owners are two intervals, not excess within one owner."""
     measured = (
-        owner_span("binding", started_ns=0, ended_ns=100 * MS, reason="session_http")
-        + owner_span("binding", started_ns=0, ended_ns=100 * MS, reason="identity_lookup")
+        owner_span("binding", started_ns=0, ended_ns=100 * MS, reason="session_http",
+                   reason_ms={"session_http": 100.0})
+        + owner_span("binding", started_ns=0, ended_ns=100 * MS, reason="identity_lookup",
+                     reason_ms={"identity_lookup": 100.0})
     )
     rows = []
     for index, row in enumerate(measured):

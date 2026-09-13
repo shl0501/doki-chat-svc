@@ -170,16 +170,16 @@ async def _lifespan(_app: FastAPI):
         await _draft_stream_hub.stop()
         # 계측 링 버퍼의 마지막 배출이다. 목적지를 정하지 않았으면 아무것도 쓰지
         # 않는다. 계측 실패가 종료를 막으면 안 되므로 예외는 기록만 하고 삼킨다.
-        # 수집기를 먼저 멈춰 마지막 배출의 기록자가 하나만 남게 한다.
         try:
-            await command_stages.stop_collection()
+            admission_phases.drain_on_shutdown()
         except Exception:
-            LOGGER.exception("diagnostic sink collector stop failed")
-        for sink in (admission_phases, command_stages):
-            try:
-                sink.drain_on_shutdown()
-            except Exception:
-                LOGGER.exception("diagnostic sink drain failed")
+            LOGGER.exception("diagnostic sink drain failed")
+        # 수집기를 먼저 멈춰 마지막 배출의 기록자가 하나만 남게 한다. 멈춤이
+        # 취소로 끝나도 stop_and_drain 이 최종 표지를 남긴다.
+        try:
+            await command_stages.stop_and_drain()
+        except Exception:
+            LOGGER.exception("diagnostic sink drain failed")
 
 
 app = FastAPI(

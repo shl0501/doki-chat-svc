@@ -117,7 +117,7 @@ _ADMISSION_INVALID = (
 
 
 def _integrity_gate(*, dropped, drains, finals, records, sources, expected_roles,
-                    observed_roles, expectation_source, write_failures=0):
+                    observed_roles, expectation_source, write_failures=0, expected_processes=None):
     """Say what the evidence supports: complete, incomplete, or lost.
 
     Three separate questions that must not collapse into one boolean. Recorded
@@ -127,16 +127,37 @@ def _integrity_gate(*, dropped, drains, finals, records, sources, expected_roles
     an *unknown* drop count, not a zero one. Only evidence that is present,
     terminated and lossless is ok.
 
-    `expected_roles` is what the caller knows should have produced evidence.
-    Stating it is the difference between "this side reported nothing" and "this
+    `expected_processes` binds every launched process to its file, PID and role;
+    one healthy peer cannot stand in for a missing process. An empty declaration
+    means process coverage is unknown, so cannot certify an artifact. The roles
+    still describe source capability separately for each side of the A/B.
+    Stating that capability is the difference between "this side reported nothing" and "this
     side has no such instrumentation at all", which are not the same result and
     must never reduce to the same verdict.
     """
     missing_evidence = [role for role in expected_roles if role not in observed_roles]
-    missing_final = sorted(name for name, state in sources.items() if not state["final_markers"])
+    missing_final = sorted(
+        name for name, state in sources.items()
+        if not state.get("terminal_final", state["final_markers"])
+    )
+    missing_processes = sorted(
+        name for name in (expected_processes or {})
+        if name not in sources or not (
+            sources[name]["records"] or sources[name]["drain_markers"]
+        )
+    )
+    mismatched_processes = sorted(
+        name for name, process in (expected_processes or {}).items()
+        if name in sources and sources[name]["final_markers"] and (
+            sources[name].get("final_pid") != process["pid"]
+            or sources[name].get("final_role") != process["role"]
+        )
+    )
+    unknown_processes = expected_processes is not None and not expected_processes
     if dropped or write_failures:
         status = "failed"
-    elif not records or missing_evidence or missing_final:
+    elif (not records or missing_evidence or missing_final or missing_processes
+          or mismatched_processes or unknown_processes):
         status = "incomplete"
     else:
         status = "ok"
@@ -152,10 +173,14 @@ def _integrity_gate(*, dropped, drains, finals, records, sources, expected_roles
         "observed_roles": list(observed_roles),
         "expectation_source": expectation_source,
         "missing_evidence_roles": missing_evidence,
+        "expected_processes": expected_processes,
+        "missing_evidence_processes": missing_processes,
+        "process_identity_mismatches": mismatched_processes,
         "sources_without_final_marker": missing_final,
         "sources": {name: dict(state) for name, state in sorted(sources.items())},
         "scope": (
-            "ok requires evidence for every expected role, a final drain marker from every "
+            "ok requires evidence for every expected process and role, a terminal final marker "
+            "from every "
             "source, and no recorded drop. Absent evidence is incomplete and never ok, "
             "because a source with no marker reports an unknown drop count, not zero."
         ),
@@ -480,7 +505,9 @@ def _command_key(row, label):
     )
 
 
-def summarize_command_stages(rows=(), *, sources=None, expected_roles=None):
+def summarize_command_stages(
+    rows=(), *, sources=None, expected_roles=None, expected_processes=None,
+):
     """Reduce command spans into per-role stages without inventing samples.
 
     A span that never closed stays missing instead of becoming a zero sample.
@@ -492,9 +519,9 @@ def summarize_command_stages(rows=(), *, sources=None, expected_roles=None):
 
     `sources` maps a name to the rows one process wrote, so the gate can name
     which process ended without a final marker rather than averaging them into a
-    single count. `expected_roles` is which roles the caller knows should have
-    produced evidence at all; a role that is absent from it is absent by design,
-    and a role in it with nothing to show makes the result incomplete.
+    single count. `expected_processes` declares each expected file, PID and role.
+    `expected_roles` describes source capability: a role absent from it is absent
+    by design. Missing any expected process makes the result incomplete.
     """
     inputs = dict(sources or {})
     if rows:
@@ -510,7 +537,8 @@ def summarize_command_stages(rows=(), *, sources=None, expected_roles=None):
         return source_states.setdefault(
             name,
             {"records": 0, "drain_markers": 0, "final_markers": 0, "dropped": 0,
-             "write_failures": 0, "roles": {}},
+             "write_failures": 0, "roles": {}, "terminal_final": False,
+             "final_pid": None, "final_role": None},
         )
 
     def role_state(name):
@@ -570,6 +598,8 @@ def summarize_command_stages(rows=(), *, sources=None, expected_roles=None):
                 "segment_totals": Counter(),
                 "segment_reason_totals": {},
                 "segment_reason_seconds": {},
+                "segment_unattributed": Counter(),
+                "segment_excess": Counter(),
                 "permit_observed": 0,
                 "adopted_attempt": 0,
             },
@@ -608,27 +638,42 @@ def summarize_command_stages(rows=(), *, sources=None, expected_roles=None):
         else:
             state["parents"][str(row.get("parent_phase"))] += 1
             segment = row.get("segment")
-            # R03 measured why one owner sat in binding wait. Dropping the reason
-            # here is what made that decomposition disappear from the summary.
+            # The dominant label is categorical. Only reason_ms measures how
+            # much of a binding interval each reason actually accounts for.
             if reason is not None:
                 state["reasons"][str(reason)] += 1
-                state["reason_seconds"].setdefault(str(reason), []).append(seconds)
+            if label == "request_owner" and segment == "binding":
+                reason_seconds = {
+                    str(name): value / 1000
+                    for name, value in (row.get("reason_ms") or {}).items()
+                    if type(value) in (int, float) and math.isfinite(value) and value >= 0
+                }
+            else:
+                reason_seconds = {str(reason): seconds} if reason is not None else {}
+            for name, duration in reason_seconds.items():
+                state["reason_seconds"].setdefault(name, []).append(duration)
             if segment is not None:
-                state["segments"][str(segment)] += 1
-                state["segment_seconds"].setdefault(str(segment), []).append(seconds)
-                state["segment_totals"][str(segment)] += seconds
-                if reason is not None:
-                    state["segment_reason_totals"].setdefault(str(segment), Counter())[
-                        str(reason)
-                    ] += seconds
-                    state["segment_reason_seconds"].setdefault(str(segment), {}).setdefault(
-                        str(reason), []
-                    ).append(seconds)
+                segment = str(segment)
+                state["segments"][segment] += 1
+                state["segment_seconds"].setdefault(segment, []).append(seconds)
+                state["segment_totals"][segment] += seconds
+                for name, duration in reason_seconds.items():
+                    state["segment_reason_totals"].setdefault(segment, Counter())[name] += duration
+                    state["segment_reason_seconds"].setdefault(segment, {}).setdefault(
+                        name, []
+                    ).append(duration)
+                # Clamp per owner interval before aggregation: missing time on
+                # one owner cannot erase excess attribution on another owner.
+                credited = sum(reason_seconds.values())
+                state["segment_unattributed"][segment] += max(0.0, seconds - credited)
+                state["segment_excess"][segment] += max(0.0, credited - seconds)
             if row.get("permit_ns") is not None:
                 state["permit_observed"] += 1
 
     # Each row keeps the source it came from, so one process ending without a
     # final marker is named instead of being averaged into a single count.
+    for name in inputs:
+        source_state(name)  # An existing empty file is also incomplete evidence.
     tagged = [
         (source_state(name), row)
         for name, source_rows in inputs.items()
@@ -636,10 +681,16 @@ def summarize_command_stages(rows=(), *, sources=None, expected_roles=None):
     ]
     for source, row in tagged:
         event, role = row.get("event"), row.get("role")
+        source["terminal_final"] = False
         if row.get("schema_version") != COMMAND_STAGE_SCHEMA_VERSION or role not in COMMAND_STAGE_PHASES:
             fault(role if role in COMMAND_STAGE_PHASES else "api", "phase", "unknown", "malformed")
             continue
         if event == "command_stage_drain":
+            source["terminal_final"] = bool(row.get("final"))
+            if row.get("final"):
+                source["final_pid"] = row.get("pid")
+                source["final_role"] = role
+            role_state(role)
             # Drops are cumulative per process, so the highest marker wins rather
             # than the sum of markers, which would count the same loss repeatedly.
             source["dropped"] = max(source["dropped"], int(row.get("dropped") or 0))
@@ -786,6 +837,14 @@ def summarize_command_stages(rows=(), *, sources=None, expected_roles=None):
                         segment: round(total * 1000, 3)
                         for segment, total in sorted(values["segment_totals"].items())
                     },
+                    "segment_unattributed_ms": {
+                        segment: round(total * 1000, 3)
+                        for segment, total in sorted(values["segment_unattributed"].items())
+                    },
+                    "segment_overlapping_attempt_ms": {
+                        segment: round(total * 1000, 3)
+                        for segment, total in sorted(values["segment_excess"].items())
+                    },
                     "segment_reason_total_ms": {
                         segment: {
                             reason: round(total * 1000, 3)
@@ -861,7 +920,11 @@ def summarize_command_stages(rows=(), *, sources=None, expected_roles=None):
                 list(expected_roles) if expected_roles is not None else sorted(roles)
             ),
             observed_roles=sorted(roles),
-            expectation_source="declared" if expected_roles is not None else "observed",
+            expectation_source=(
+                "declared" if expected_roles is not None or expected_processes is not None
+                else "observed"
+            ),
+            expected_processes=expected_processes,
             write_failures=max(
                 [state["write_failures"] for state in source_states.values()] or [0]
             ),
@@ -996,12 +1059,12 @@ def summarize_request_owner(capacity_events, *, request_rows=(), command_stage_r
                     "attributed_ms": attributed,
                     # Wait that no reason claimed. Reported rather than folded
                     # into the largest reason.
-                    "unattributed_ms": round(max(0.0, measured - attributed), 3),
+                    "unattributed_ms": owner["segment_unattributed_ms"]["binding"],
                     # An expired lease can put two attempts on one call, and the
                     # overlap is credited to both reasons on purpose. The excess
                     # is published so the reasons are read as an attribution of
                     # the wait and not as a partition of it.
-                    "overlapping_attempt_ms": round(max(0.0, attributed - measured), 3),
+                    "overlapping_attempt_ms": owner["segment_overlapping_attempt_ms"]["binding"],
                     "by_reason_ms": dict(sorted(reason_totals.items())),
                 }
 
@@ -1060,7 +1123,9 @@ def summarize_request_owner(capacity_events, *, request_rows=(), command_stage_r
             "by_reason": binding_reasons,
             "totals": binding_totals,
             "scope": (
-                "Durations measured per reason for the binding segment, from command-stage "
+                "Durations from reason_ms for each binding interval; a dominant label alone "
+                "does not measure attribution. Missing breakdowns remain unattributed. "
+                "Command-stage "
                 "evidence only. unattributed_ms is wait no reason claimed; "
                 "overlapping_attempt_ms is wait credited to more than one reason because "
                 "two attempts ran on the same call. These are an attribution of the wait, "
@@ -1261,30 +1326,85 @@ COMMAND_STAGE_SOURCE_MODULES = {
     "api": "app/services/common/command_stages.py",
 }
 
+# Which launched capacity module carries which role, and the application
+# entrypoint that has to drain that role's sink for the process to owe a file.
+# scripts.capacity.chat_worker runs the assessment worker, which never touches
+# the sink, so demanding evidence from it would report a silent process on every
+# run and make the gate say nothing at all.
+COMMAND_STAGE_PROCESS_ENTRYPOINTS = {
+    "api_server": ("api", "app/main.py"),
+    "chat_server": ("chat", "src/relationship_quest_chat/adapters/http/app.py"),
+    "chat_worker": ("chat", "src/relationship_quest_chat/assessment_worker/__main__.py"),
+}
 
-def command_stage_expectation(*, chat, api, destinations=None):
-    """Say which roles these two trees are able to produce evidence from.
+
+def _drains_command_stages(path):
+    """Whether this entrypoint's source drains the command-stage sink.
+
+    Read as text, never imported, for the same reason the sink modules are only
+    probed for existence: the frozen harness must stay overlayable on a baseline
+    tree without carrying instrumentation into it.
+    """
+    try:
+        source = Path(path).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    return "command_stages" in source and "drain_on_shutdown" in source
+
+
+def command_stage_expectation(*, chat, api, destinations=None, processes=None):
+    """Declare every launched process whose source tree can produce evidence.
 
     A tree with no command-stage module cannot write a single row, so its silence
     is a property of that tree and not a failed drain. Declaring the expectation
     from the source is what stops the gate from demanding evidence a baseline was
     never able to write, and equally from excusing a revised process that simply
     did not write it.
+
+    A process is expected only when its own entrypoint drains the sink. Naming
+    the ones that do not, and why, keeps that exclusion auditable instead of
+    silent.
     """
     roots = {"chat": Path(chat), "api": Path(api)}
     instrumented = {
         role: (roots[role] / relative).is_file()
         for role, relative in COMMAND_STAGE_SOURCE_MODULES.items()
     }
+    expected, excluded = {}, {}
+    for label, process in (processes or {}).items():
+        module = process["script"].rsplit(".", 1)[-1]
+        entrypoint = COMMAND_STAGE_PROCESS_ENTRYPOINTS.get(module)
+        if entrypoint is None:
+            excluded[label] = f"{module} is not a command-stage process"
+            continue
+        role, relative = entrypoint
+        if not instrumented[role]:
+            excluded[label] = f"the {role} tree has no command-stage sink"
+            continue
+        if not _drains_command_stages(roots[role] / relative):
+            excluded[label] = f"{module} never drains the {role} sink"
+            continue
+        if not process.get("command_stage_file"):
+            excluded[label] = f"{module} was launched with no evidence destination"
+            continue
+        expected[process["command_stage_file"]] = {
+            "label": label, "role": role, "pid": process["pid"],
+            "generation": process["generation"],
+        }
     return {
         "roles": sorted(role for role, present in instrumented.items() if present),
         "instrumented": instrumented,
         "sources": {role: str(root) for role, root in roots.items()},
         "destinations": dict(destinations or {}),
+        "processes": expected,
+        "processes_owing_nothing": excluded,
         "scope": (
-            "Roles listed here have a command-stage sink in their source tree and are "
-            "expected to write evidence. A role that is absent has no such module, so its "
-            "absence from the evidence is structural and is not a drain failure."
+            "Processes listed here were launched from an instrumented tree; each owes its "
+            "own evidence file and final marker with the recorded PID and role. A role that "
+            "is absent has no such module, so its "
+            "absence from the evidence is structural and is not a drain failure. "
+            "processes_owing_nothing names every launched process that owes no file and "
+            "why, so an exclusion is auditable rather than assumed."
         ),
     }
 
@@ -1345,6 +1465,8 @@ def artifact_summary(root, scenario):
         "command_stages": summarize_command_stages(
             sources=command_stage_sources,
             expected_roles=expectation.get("roles") if expectation else None,
+            # A historical role-only declaration cannot certify process coverage.
+            expected_processes=expectation.get("processes", {}) if expectation else {},
         ),
         "request_owner": summarize_request_owner(
             _stream_capacity_events(root),
@@ -1408,6 +1530,24 @@ def _evidence_sides(before, after):
                 "records": role in integrity["observed_roles"],
                 "expected": role in integrity["expected_roles"],
                 "instrumented": (expectation.get("instrumented") or {}).get(role),
+                "processes": {
+                    source: {
+                        **process,
+                        "present": bool(
+                            integrity.get("sources", {}).get(source, {}).get("records")
+                            or integrity.get("sources", {}).get(source, {}).get("drain_markers")
+                        ),
+                        "complete": (
+                            source in integrity.get("sources", {})
+                            and source not in integrity.get("sources_without_final_marker", [])
+                            and source not in integrity.get("process_identity_mismatches", [])
+                            and not integrity["sources"][source]["dropped"]
+                            and not integrity["sources"][source]["write_failures"]
+                        ),
+                    }
+                    for source, process in (expectation.get("processes") or {}).items()
+                    if process["role"] == role
+                },
             }
         both = seen["baseline"]["records"], seen["current"]["records"]
         side = {
