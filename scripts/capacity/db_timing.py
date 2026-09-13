@@ -63,7 +63,7 @@ def observe_blocked_session(conn, pid):
         "awaited_locktypes", "awaited_keys", "awaited_modes",
         "blocker_transaction_age_seconds",
     )
-    return dict(zip(names, row))
+    return dict(zip(names, row, strict=False))
 
 
 def lock_probe(dsn, *, mode="row", same_key=True, lock_timeout_seconds=5.0, settle_seconds=0.3):

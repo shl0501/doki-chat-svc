@@ -97,7 +97,7 @@ def tree_id(root, ref, relative):
     missing path; the caller compares the pair including the None.
     """
     try:
-        return _git(root, "rev-parse", "{0}:{1}".format(ref, relative))
+        return _git(root, "rev-parse", f"{ref}:{relative}")
     except subprocess.CalledProcessError:
         return None
 
@@ -138,10 +138,10 @@ def validate_side(name, registry, *, chat, api):
     for role, expected in registry[name].items():
         root = resolved[role]
         if root != expected["path"].resolve():
-            raise ValueError("{0} worktree is not the declared {1} source path".format(role, name))
+            raise ValueError(f"{role} worktree is not the declared {name} source path")
         branch = _git(root, "branch", "--show-current")
         if branch != expected["branch"]:
-            raise ValueError("{0} worktree is not on the declared {1} branch".format(role, name))
+            raise ValueError(f"{role} worktree is not on the declared {name} branch")
         head = _git(root, "rev-parse", "HEAD")
         trees, frozen = {}, {}
         for relative in expected["business_paths"]:
@@ -150,9 +150,7 @@ def validate_side(name, registry, *, chat, api):
         if trees != frozen:
             moved = sorted(key for key in trees if trees[key] != frozen[key])
             raise ValueError(
-                "{0} business tree moved from the frozen {1} commit: {2}".format(
-                    role, name, ", ".join(moved)
-                )
+                f"{role} business tree moved from the frozen {name} commit: {', '.join(moved)}"
             )
         evidence[role] = {
             "path": str(root),
@@ -226,7 +224,7 @@ def comparable_manifest(profile, *, scenario, side, chat):
                 "expected_overload",
             )
         },
-        "processes": ["fake", "chat", "api"] + ["worker{0}".format(n) for n in range(workers)],
+        "processes": ["fake", "chat", "api"] + [f"worker{n}" for n in range(workers)],
         "process_counts": {
             "api": 1,
             "chat": 1,
@@ -295,12 +293,12 @@ def _flatten(value, prefix=""):
     if isinstance(value, dict):
         flat = {}
         for key, item in value.items():
-            flat.update(_flatten(item, "{0}.{1}".format(prefix, key) if prefix else str(key)))
+            flat.update(_flatten(item, f"{prefix}.{key}" if prefix else str(key)))
         return flat
     if isinstance(value, list):
         flat = {}
         for index, item in enumerate(value):
-            flat.update(_flatten(item, "{0}[{1}]".format(prefix, index)))
+            flat.update(_flatten(item, f"{prefix}[{index}]"))
         return flat or {prefix: []}
     return {prefix: value}
 
@@ -426,7 +424,7 @@ def read_runtime_limits(config, *, chat, inventory=None, output=None):
         }
     published = {}
     if inventory and output:
-        identity = Path(output) / "source-identities" / "{0}.json".format(inventory["chat"]["pid"])
+        identity = Path(output) / "source-identities" / f"{inventory['chat']['pid']}.json"
         if identity.is_file():
             published = json.loads(identity.read_text()).get("chat_environment") or {}
     limits["chat"]["published_environment"] = {
@@ -528,4 +526,8 @@ def require_limit_agreement(current, peer_root):
             "live runtime limits differ from the peer run: "
             + ", ".join(entry["field"] for entry in differences[:8])
         )
-    return {"peer": str(peer_root), "compared_fields": list(COMPARED_LIMIT_FIELDS), "differences": []}
+    return {
+        "peer": str(peer_root),
+        "compared_fields": list(COMPARED_LIMIT_FIELDS),
+        "differences": [],
+    }

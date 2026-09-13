@@ -5,11 +5,11 @@ Run:
 
 Persistence is chosen by `RQC_DATABASE_URL`:
 
-* **set** (e.g. `postgresql+psycopg://dokilabs:dokilabs-local@localhost:54329/chat_svc`) — runs, transcripts,
-  ledgers and settlements live in PostgreSQL, so restarting the process (including
-  `--reload`) resumes every run exactly where it was. The only thing a restart drops is
-  the in-flight retry for a turn whose assessment call failed; that turn's assessment is
-  then lost (the durable assessment outbox is what removes this).
+* **set** (e.g. `postgresql+psycopg://dokilabs:dokilabs-local@localhost:54329/chat_svc`) —
+  runs, transcripts, ledgers and settlements live in PostgreSQL, so restarting the
+  process (including `--reload`) resumes every run exactly where it was. The only thing
+  a restart drops is the in-flight retry for a turn whose assessment call failed; that
+  turn's assessment is then lost (the durable assessment outbox is what removes this).
 * **unset** — the store falls back to an in-memory repository. Then do NOT pass
   `--reload`: a reload restarts the process and silently wipes every in-flight
   run/session and carryover lineage.
@@ -98,8 +98,7 @@ from relationship_quest_chat.domain.turn_output import (
     TERMINAL_GENERATION_EVENTS,
     GenerationExecutionMode,
 )
-from relationship_quest_chat.operations import admission_phases
-from relationship_quest_chat.operations import command_stages
+from relationship_quest_chat.operations import admission_phases, command_stages
 from relationship_quest_chat.operations.events import emit_operational_event, is_operational_token
 from relationship_quest_chat.operations.snapshot import (
     OperationsSnapshotUnavailable,
@@ -137,7 +136,9 @@ async def _lifespan(_app: FastAPI):
     global _lifecycle_calls
     runtime_settings = RuntimeSettings.from_env()
     if runtime_settings.generation_fleet_budget_path:
-        from relationship_quest_chat.operations.generation_replica_budget import validate_runtime_manifest
+        from relationship_quest_chat.operations.generation_replica_budget import (
+            validate_runtime_manifest,
+        )
         owner = _inline_generation._execution_owner
         if owner is None:
             raise RuntimeError("fleet manifest requires process-owned generation")

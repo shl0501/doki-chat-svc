@@ -98,7 +98,7 @@ def _note_join_timeout() -> None:
 # 구간으로 닫는다. 다른 프로세스가 claim 했다면 짝이 맞지 않으므로 구간을 만들지
 # 않고 누락으로 남긴다. 벽시계로 두 프로세스의 시각을 이어 붙이지 않는다.
 _WAIT_TRACK_LIMIT = 10_000
-_waits: "OrderedDict[str, tuple[int, str, dict]]" = OrderedDict()
+_waits: OrderedDict[str, tuple[int, str, dict]] = OrderedDict()
 _waits_lock = threading.Lock()
 # runner 대기는 permit 을 받는 순간 끝난다. 그 순간은 runner 안에서 알리므로 열린
 # 손잡이를 이 task 의 context 에 둔다. 손잡이가 없으면 알림은 아무 일도 하지 않는다.

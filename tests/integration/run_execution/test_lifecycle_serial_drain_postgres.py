@@ -17,7 +17,6 @@ import pytest
 
 from relationship_quest_chat.adapters.storage.postgres.lifecycle import (
     LIFECYCLE_CLAIM_LIMIT,
-    LifecycleCommandState,
     _WorkClaim,
 )
 from relationship_quest_chat.operations import command_stages

@@ -1075,7 +1075,6 @@ def test_the_clip_metrics_snapshot_reads_a_build_without_the_control_lane():
     # R01 removed control_budget. The harness must read both builds, because one
     # harness measures both sides. Before this, the revised API answered the
     # mixed driver's startup probe with a 500 and the run never began.
-    from scripts.capacity.api_server import _lifecycle_execution_snapshot
 
     after_r01 = SimpleNamespace(lifecycle_events=None, budget_events=None)
     before_r01 = SimpleNamespace(

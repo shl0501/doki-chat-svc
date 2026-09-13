@@ -160,7 +160,10 @@ def test_two_differing_non_null_attempts_are_still_a_mismatch():
 
 
 def test_a_null_attempt_at_both_ends_is_neither_adopted_nor_a_mismatch():
-    rows = [opened(started_ns=0, attempt=None), closed(started_ns=0, ended_ns=10 * MS, attempt=None)]
+    rows = [
+        opened(started_ns=0, attempt=None),
+        closed(started_ns=0, ended_ns=10 * MS, attempt=None),
+    ]
     phase = summarize_command_stages(rows)["roles"]["api"]["phases"]["dispatch_queue"]
     assert phase["sample_count"] == 1 and phase["adopted_attempt"] == 0
     assert phase["invalid_count"] == 0

@@ -329,7 +329,7 @@ def summarize_admission_phases(rows):
 
     report_roles = {}
     for name, state in roles.items():
-        for correlation, order in state["_orders"].items():
+        for _correlation, order in state["_orders"].items():
             state["sessions_per_correlation"][len(order)] += 1
             state["session_order"][" > ".join(order)] += 1
         report_roles[name] = {
@@ -682,7 +682,10 @@ def summarize_command_stages(
     for source, row in tagged:
         event, role = row.get("event"), row.get("role")
         source["terminal_final"] = False
-        if row.get("schema_version") != COMMAND_STAGE_SCHEMA_VERSION or role not in COMMAND_STAGE_PHASES:
+        if (
+            row.get("schema_version") != COMMAND_STAGE_SCHEMA_VERSION
+            or role not in COMMAND_STAGE_PHASES
+        ):
             fault(role if role in COMMAND_STAGE_PHASES else "api", "phase", "unknown", "malformed")
             continue
         if event == "command_stage_drain":

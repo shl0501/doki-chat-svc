@@ -81,7 +81,9 @@ class _FakeStore:
             with self._lock:
                 self.in_flight -= 1
 
-    def run_one_ready(self, *, recover_expired: bool = False, pass_id: str | None = None) -> LifecycleProgress:
+    def run_one_ready(
+        self, *, recover_expired: bool = False, pass_id: str | None = None
+    ) -> LifecycleProgress:
         if recover_expired:
             self.recoveries += 1
         name = self._take()
@@ -359,7 +361,9 @@ class _CommitAfterScanStore:
         with self._lock:
             self._ready = True
 
-    def run_one_ready(self, *, recover_expired: bool = False, pass_id: str | None = None) -> LifecycleProgress:
+    def run_one_ready(
+        self, *, recover_expired: bool = False, pass_id: str | None = None
+    ) -> LifecycleProgress:
         with self._lock:
             ready = self._ready
             self._ready = False

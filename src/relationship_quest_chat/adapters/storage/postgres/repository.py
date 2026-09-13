@@ -1,8 +1,8 @@
 """`ChapterRunRepository`의 PostgreSQL adapter.
 
 in-memory adapter(`adapters/storage/in_memory.py`)와 **의미가 같아야 한다** —
-`tests/adapters/storage/test_chapter_run_repository_contract.py`가 같은 스위트를 두 adapter에 모두 돌려
-그것을 판정한다. 이 모듈이 다르게 하는 것은 SQL·트랜잭션·잠금뿐이고 도메인 상태의
+`tests/adapters/storage/test_chapter_run_repository_contract.py`가 같은 스위트를 두 adapter에
+모두 돌려 그것을 판정한다. 이 모듈이 다르게 하는 것은 SQL·트랜잭션·잠금뿐이고 도메인 상태의
 직렬형은 `chapter_serde`가 단독으로 소유한다.
 
 설계 규칙:
@@ -2276,7 +2276,10 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
 
 
     def assessment_admission_replaces_legacy(self, run_id):
-        with admission_phases.db_call("assessment_admission_replaces_legacy"), self._engine.connect() as conn:
+        with (
+            admission_phases.db_call("assessment_admission_replaces_legacy"),
+            self._engine.connect() as conn,
+        ):
             return admission.replaces_legacy(conn, run_id)
 
     def pending_assessment_count(self, run_id: str) -> int:
