@@ -330,8 +330,8 @@ def test_full_backlog_rejects_new_admission_without_job_or_lease(pg_clean):
             conn.execute(sa.text("SELECT count(*) FROM runtime.capacity_reservations")).scalar_one()
             == 0
         )
-    # The rollout flag changes new admission only; the unchanged public path stays usable.
-    disabled = PostgresChapterRunRepository(pg_clean)
+    # The rollout flag changes new admission only; the explicit opt-out path stays usable.
+    disabled = PostgresChapterRunRepository(pg_clean, run_events_enabled=False)
     assert (
         disabled.start_generation_attempt(
             "receipt-run",

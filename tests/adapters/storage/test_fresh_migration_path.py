@@ -282,7 +282,10 @@ def test_ordered_terminal_delivery_migration_normalizes_legacy_rows_and_downgrad
     # 그 시점 DB 에 없어 INSERT 가 깨진다. 이 테스트가 보는 것은 terminal_delivery_jobs 뿐이라
     # head 까지 올려도 단언은 달라지지 않는다.
     command.upgrade(config, "head")
-    repository = postgres_contract_repository(fresh_database)
+    # 이 픽스처는 run-state delivery 도입 이전의 이력 행만 다룬다. 명시적 opt-out
+    # 구성으로 만들어 0017의 활성 delivery 다운그레이드 가드와 얽히지 않게 하고,
+    # 기본 활성 구성의 계약은 전용 pg 테스트 몫으로 남긴다.
+    repository = postgres_contract_repository(fresh_database, run_events_enabled=False)
     event_ids: dict[str, int] = {}
     for legacy_status in ("retryable", "permanent", "running"):
         run_id = f"migration-{legacy_status}"

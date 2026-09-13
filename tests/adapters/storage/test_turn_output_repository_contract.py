@@ -133,7 +133,12 @@ def test_scoped_inline_recovery_preserves_other_runs_and_worker_attempts(reposit
     )
     terminal = repository.generation_terminal_event(stale.job_id, claim_attempt=stale.attempts)
     assert terminal.event_type == "failed"
-    assert dict(terminal.payload) == {
+    # The postgres adapter enriches failure payloads with runEvent while the
+    # in-memory double keeps the base shape; the contract covers the shared
+    # classification fields.
+    payload = dict(terminal.payload)
+    payload.pop("runEvent", None)
+    assert payload == {
         "errorCode": "INLINE_LEASE_EXPIRED", "retryable": True, "attempt": 1,
     }
     with pytest.raises(StaleGenerationClaim):
