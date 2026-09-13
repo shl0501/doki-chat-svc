@@ -221,6 +221,12 @@ def api_capacity_environment(profile=None):
         "API_PROVIDER_MAX_CONCURRENT": str(profile.get("api_provider_slots", 4)),
         "CALL_FINALIZATION_CONCURRENCY": str(profile.get("api_finalization_slots", 2)),
         "CHAT_FINALIZATION_HTTP_CONCURRENCY": str(profile.get("api_finalization_http_slots", 4)),
+        # The three REST lanes must fit the REST pool. The API default pool is
+        # 20, which fits the default lanes (8 + 8 + 4); a wider finalization
+        # lane needs the pool to grow with it, or the API refuses to start.
+        "CHAT_REST_HTTP_MAX_CONNECTIONS": str(
+            max(20, 16 + int(profile.get("api_finalization_http_slots", 4)))
+        ),
         "API_PROVIDER_MAX_WAITERS": "8",
         "API_PROVIDER_WAIT_SECONDS": "0.25",
         "API_PROVIDER_RPM": str(profile.get("api_provider_rpm", 10000)),
