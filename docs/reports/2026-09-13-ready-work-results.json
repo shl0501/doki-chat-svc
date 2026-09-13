@@ -1,0 +1,363 @@
+{
+  "schema_version": 1,
+  "stage": "R04",
+  "verdict": {
+    "overall": "FAIL",
+    "comparison": "COMPLETE_WITH_ONE_INCOMPLETE_DIAGNOSTIC",
+    "end100": "FAIL",
+    "mixed_normal1000": "FAIL",
+    "correctness": "CONDITIONAL_PASS",
+    "reason": "Both scenarios miss their gates on both sides. The A/B itself is complete: four runs, one harness, agreed manifests and live ceilings. Chat command-stage decomposition is unavailable and is reported INCOMPLETE."
+  },
+  "sides": {
+    "baseline": {
+      "chat_business_commit": "290c2c82",
+      "chat_worktree_head": "7cbe2979",
+      "api_commit": "7a116ab",
+      "chat_path": "/private/tmp/rqc-r04-baseline-chat-290c2c82",
+      "api_path": "/private/tmp/rqc-r04-baseline-api-7a116ab"
+    },
+    "revised": {
+      "chat_business_commit": "69b0e6cc",
+      "chat_worktree_head": "11f19cba",
+      "api_commit": "95b92b64",
+      "chat_path": "/Users/johnhuh619/.codex/worktrees/160d/relationship-quest-chat",
+      "api_path": "/private/tmp/rqc-completion-progress-api-20260912"
+    }
+  },
+  "harness_sha256_both_sides": "8f1a7f48c2b9",
+  "runs": {
+    "end100_baseline": "/private/tmp/rqc-r04-end100-baseline-F",
+    "end100_revised": "/private/tmp/rqc-r04-end100-revised-F",
+    "normal1000_baseline": "/private/tmp/rqc-r04-normal1000-baseline-F",
+    "normal1000_revised": "/private/tmp/rqc-r04-normal1000-revised-F"
+  },
+  "end100": {
+    "target_p95_ms": 3000,
+    "baseline": {
+      "result": "FAIL",
+      "p50_ms": 3127,
+      "p95_ms": 5123,
+      "p99_ms": 5244,
+      "max_ms": 5263,
+      "requests": 100,
+      "failures": 0,
+      "http_503": 0,
+      "burst_window_s": 5.27,
+      "failed_gates": [
+        "end_p95_under_three_seconds"
+      ]
+    },
+    "revised": {
+      "result": "FAIL",
+      "p50_ms": 3210,
+      "p95_ms": 5071,
+      "p99_ms": 5126,
+      "max_ms": 5137,
+      "requests": 100,
+      "failures": 0,
+      "http_503": 0,
+      "burst_window_s": 5.14,
+      "failed_gates": [
+        "end_p95_under_three_seconds"
+      ]
+    },
+    "p95_delta_ms": -51.9,
+    "note": "All other gates passed on both sides: no 503, no failures, no observer/capacity-queue/REST-lane/Chat-admission rejections, every request ended, telemetry integrity true."
+  },
+  "normal1000": {
+    "workload": {
+      "users": 1000,
+      "active_users": 300,
+      "arrivals_per_second": 15,
+      "duration_s": 300
+    },
+    "baseline": {
+      "passed": false,
+      "latency_passed": false,
+      "downstream_latency_passed": true,
+      "planned_turn_starts": 4500,
+      "started_turns": 4494,
+      "missed_busy_starts": 6,
+      "started_tps": 14.98,
+      "unexpected_failures": {
+        "CHAT_STREAM_CAPACITY_EXCEEDED": 89
+      },
+      "operations": {
+        "call_start": {
+          "n": 1300,
+          "success": 1300,
+          "fail": 0,
+          "p50": 19,
+          "p95": 52,
+          "p99": 95,
+          "max": 155
+        },
+        "opening": {
+          "n": 1376,
+          "success": 1300,
+          "fail": 76,
+          "p50": 303,
+          "p95": 11163,
+          "p99": 11911,
+          "max": 12362
+        },
+        "message": {
+          "n": 4342,
+          "success": 4329,
+          "fail": 13,
+          "p50": 712,
+          "p95": 2097,
+          "p99": 3945,
+          "max": 4512
+        },
+        "end": {
+          "n": 1300,
+          "success": 1300,
+          "fail": 0,
+          "p50": 1132,
+          "p95": 14792,
+          "p99": 17988,
+          "max": 19593
+        },
+        "history": {
+          "n": 1124,
+          "success": 1124,
+          "fail": 0,
+          "p50": 38,
+          "p95": 85,
+          "p99": 130,
+          "max": 177
+        },
+        "clip": {
+          "n": 4329,
+          "success": 4329,
+          "fail": 0,
+          "p50": 107,
+          "p95": 123,
+          "p99": 145,
+          "max": 192
+        }
+      }
+    },
+    "revised": {
+      "passed": false,
+      "latency_passed": false,
+      "downstream_latency_passed": true,
+      "planned_turn_starts": 4500,
+      "started_turns": 4475,
+      "missed_busy_starts": 25,
+      "started_tps": 14.917,
+      "unexpected_failures": {
+        "CHAT_STREAM_CAPACITY_EXCEEDED": 77
+      },
+      "operations": {
+        "call_start": {
+          "n": 1300,
+          "success": 1300,
+          "fail": 0,
+          "p50": 19,
+          "p95": 58,
+          "p99": 92,
+          "max": 194
+        },
+        "opening": {
+          "n": 1370,
+          "success": 1300,
+          "fail": 70,
+          "p50": 307,
+          "p95": 12588,
+          "p99": 13752,
+          "max": 14198
+        },
+        "message": {
+          "n": 4335,
+          "success": 4328,
+          "fail": 7,
+          "p50": 719,
+          "p95": 1871,
+          "p99": 4119,
+          "max": 4576
+        },
+        "end": {
+          "n": 1300,
+          "success": 1300,
+          "fail": 0,
+          "p50": 1141,
+          "p95": 15962,
+          "p99": 19828,
+          "max": 21045
+        },
+        "history": {
+          "n": 1130,
+          "success": 1130,
+          "fail": 0,
+          "p50": 38,
+          "p95": 89,
+          "p99": 116,
+          "max": 194
+        },
+        "clip": {
+          "n": 4328,
+          "success": 4328,
+          "fail": 0,
+          "p50": 107,
+          "p95": 127,
+          "p99": 160,
+          "max": 230
+        }
+      }
+    },
+    "latency_reporting_note": "All 1300 ends succeeded on both sides, so successful-only and overall end percentiles are identical. No unfinished end exists to report separately.",
+    "request_owner_rejections": {
+      "baseline": {
+        "total": 89,
+        "reason": "request_owner_capacity_full",
+        "capacity_phase": "preparation",
+        "workload_phase": "paced"
+      },
+      "revised": {
+        "total": 77,
+        "reason": "request_owner_capacity_full",
+        "capacity_phase": "preparation",
+        "workload_phase": "paced"
+      }
+    }
+  },
+  "largest_real_wait": {
+    "segment": "request owner binding",
+    "revised_p95_ms": 10902.5,
+    "revised_p50_ms": 198.0,
+    "revised_max_ms": 13179.4,
+    "samples": 1300,
+    "evidence": "command_stage exclusive intervals",
+    "binding_attribution_ms": {
+      "total_binding": 1994078.4,
+      "attributed": 1855835.9,
+      "unattributed": 138242.5,
+      "overlapping_attempt": 0.0,
+      "session_due": 1683906.4,
+      "session_http": 86128.1,
+      "identity_lookup": 44288.8,
+      "binding_commit": 41512.7
+    },
+    "binding_attribution_p95_ms": {
+      "session_due": 10542.4,
+      "session_http": 143.4,
+      "identity_lookup": 97.4,
+      "binding_commit": 92.8
+    },
+    "owner": "API dispatch",
+    "reading": "R03's rule: binding wait concentrated in session_due names API dispatch. 84.4 percent of all binding wait is session_due. Chat (session_http plus identity_lookup) is 6.5 percent and API DB (binding_commit) is 2.1 percent. 6.9 percent is unattributed and is reported as unattributed, not zero.",
+    "caveat": "This decomposition exists only on the revised side. The baseline has no command-stage module, so its request-owner segments come from legacy stream_capacity events marked inclusive_fallback, with upstream and cleanup not_observed. The baseline binding p95 of 9883.6 ms is an inclusive figure and must not be subtracted from or compared directly against the revised exclusive 10902.5 ms."
+  },
+  "other_owner_segments_revised_exclusive_p95_ms": {
+    "preparation": 127.1,
+    "binding": 10902.5,
+    "upstream": 1215.0,
+    "stream": 790.4,
+    "cleanup": 0.008
+  },
+  "integrity": {
+    "telemetry_integrity_gate": {
+      "end100_baseline": true,
+      "end100_revised": true,
+      "source": "per-process *.telemetry.jsonl"
+    },
+    "command_stages": {
+      "baseline": {
+        "status": "incomplete",
+        "records": 0,
+        "expected_roles": [],
+        "reason": "neither baseline SHA contains a command_stages module; absence is structural"
+      },
+      "revised_normal1000": {
+        "status": "incomplete",
+        "records": 551143,
+        "dropped": 0,
+        "write_failures": 0,
+        "final_markers": 1,
+        "observed_roles": [
+          "api"
+        ],
+        "missing_evidence_roles": [
+          "chat"
+        ]
+      },
+      "revised_end100": {
+        "status": "incomplete",
+        "records": 21549,
+        "dropped": 0,
+        "write_failures": 0,
+        "observed_roles": [
+          "api"
+        ],
+        "missing_evidence_roles": [
+          "chat"
+        ]
+      }
+    },
+    "defect_found_by_this_measurement": {
+      "what": "Chat command-stage evidence was expected and never written on either revised run",
+      "mechanism": "scripts/capacity/fake_provider.py configure_runtime() clears os.environ and restores only PATH, HOME, TMPDIR, LANG, TZ, CAPACITY_RUN_DIR and CAPACITY_TELEMETRY_PATH. COMMAND_STAGE_LOG, set per process in scripts/capacity/runtime.py, is wiped before the Chat app imports. chat_server and chat_worker both call configure_runtime; api_server does not, which is why only the API file exists.",
+      "consequence": "Chat phase decomposition (execution_queue, execution_claim, execution_run, ready_wait, pass correlation) is unavailable for this stage. CF-7 overlap across batch_id and CF-8 execution_queue distribution could not be evaluated.",
+      "not_fixed_because": "drain destinations are owned by the fix wave and changing the harness would require re-running all four measurements and would move the freeze."
+    },
+    "cleanup": {
+      "all_four_runs": {
+        "owned_container_removed": true,
+        "processes_exited": true,
+        "errors": []
+      }
+    }
+  },
+  "peer_gates": {
+    "end100_revised": "manifest and live-limit agreement passed against the baseline run",
+    "normal1000_revised": "manifest and live-limit agreement passed against the baseline run",
+    "baseline_runs": "published their manifests; no same-scenario peer existed yet"
+  },
+  "real_runtime_values_read": {
+    "api_background_db_limit_B": {
+      "baseline": 4,
+      "revised": 4,
+      "baseline_shape": "role_limits",
+      "revised_shape": "background_db_work"
+    },
+    "chat_lifecycle_max_concurrency": {
+      "baseline": 2,
+      "revised": 2
+    },
+    "chat_lifecycle_roles": {
+      "baseline": "absent",
+      "revised": {
+        "lifecycle_control": 1,
+        "lifecycle_execution": 1,
+        "execution_consumers": 2
+      }
+    },
+    "assessment_admission_mode": {
+      "baseline": "enforce",
+      "revised": "enforce"
+    },
+    "fake_provider_delays_s": {
+      "dialogue": 0.5,
+      "assessment": 1.0,
+      "final": 0.5,
+      "user_final": 0.5
+    },
+    "api_db_pool_size": 5,
+    "request_owner_limit": "not observable from /internal/capacity before the first stream exists; the configured default of 100 is pinned by the manifest gate and no override is set"
+  },
+  "not_validated": [
+    "1000 concurrent SSE",
+    "deployment CPU or memory limits",
+    "million-row query plans",
+    "any claim that a single server's full capacity was verified"
+  ],
+  "caveats": [
+    "The host also ran a full docker-compose development stack and six other PostgreSQL containers throughout, shared by both sides of the sequential A/B.",
+    "The CF-6 orphan pytest pair remained alive; it held no sockets and no database connections.",
+    "Concurrency was not derived by subtracting percentiles. Owner segments are exclusive command-stage intervals on the revised side.",
+    "Raw dumps, DSNs and logs remain private and uncommitted; only these reviewed aggregates are committed."
+  ]
+}
