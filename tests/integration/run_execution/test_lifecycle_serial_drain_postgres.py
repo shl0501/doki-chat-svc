@@ -144,7 +144,7 @@ def _trace_executions(lifecycle, *, release):
     lock = threading.Lock()
     held: list[str] = []
 
-    def traced(claim):
+    def traced(claim, **kwargs):
         with lock:
             order.append(("start", claim.operation_id))
             first = not held
@@ -155,7 +155,7 @@ def _trace_executions(lifecycle, *, release):
             first_started.set()
             assert release.wait(30), "the held execution was never released"
         try:
-            return original(claim)
+            return original(claim, **kwargs)
         finally:
             with lock:
                 order.append(("finish", claim.operation_id))
@@ -230,14 +230,14 @@ def test_same_run_commands_stay_serialized_under_the_existing_lock_order(pg_clea
     executions: list[str] = []
     lock = threading.Lock()
 
-    def traced(claim):
+    def traced(claim, **kwargs):
         if not concurrent.acquire(blocking=False):
             with lock:
                 overlapped.append(claim.operation_id)
         try:
             with lock:
                 executions.append(claim.operation_id)
-            return original(claim)
+            return original(claim, **kwargs)
         finally:
             concurrent.release()
 

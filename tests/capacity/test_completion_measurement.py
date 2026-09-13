@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import threading
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -545,3 +546,86 @@ def test_identity_publication_is_atomic_and_does_not_overwrite(tmp_path, monkeyp
         guard.publish_identity(path, {"pid": 999})
     assert json.loads(path.read_text()) == evidence
     assert list(tmp_path.iterdir()) == [path]
+
+
+def test_every_launched_process_gets_its_own_command_stage_destination():
+    """A destination has to be wired, and one file per process, not one shared.
+
+    clean_environment deliberately keeps almost nothing from the caller, so an
+    inherited COMMAND_STAGE_LOG never survives into a child. That is correct, and
+    it is also why the destination has to be chosen here or there is none.
+    """
+    import os
+
+    from scripts.capacity.runtime import clean_environment
+
+    source = Path("scripts/capacity/runtime.py").read_text()
+    launch = source.split("def launch(descriptor", 1)[1].split("\n        for descriptor", 1)[0]
+    assert '"COMMAND_STAGE_LOG": str(output / f"{artifact}.command-stages.jsonl")' in launch
+
+    os.environ["COMMAND_STAGE_LOG"] = "/tmp/should-not-be-inherited.jsonl"
+    try:
+        inherited = clean_environment(Path("."), Path("/tmp"))
+    finally:
+        del os.environ["COMMAND_STAGE_LOG"]
+    assert "COMMAND_STAGE_LOG" not in inherited
+
+
+def test_the_expectation_names_only_the_roles_whose_tree_has_a_sink(tmp_path):
+    from scripts.capacity.completion_measurement_report import command_stage_expectation
+
+    chat, api = tmp_path / "chat", tmp_path / "api"
+    (api / "app/services/common").mkdir(parents=True)
+    (api / "app/services/common/command_stages.py").write_text("")
+    (chat / "src/relationship_quest_chat/operations").mkdir(parents=True)
+    # Baseline Chat has no command-stage module at all, so it owes no evidence.
+    expectation = command_stage_expectation(chat=chat, api=api)
+    assert expectation["roles"] == ["api"]
+    assert expectation["instrumented"] == {"api": True, "chat": False}
+
+    (chat / "src/relationship_quest_chat/operations/command_stages.py").write_text("")
+    assert command_stage_expectation(chat=chat, api=api)["roles"] == ["api", "chat"]
+
+
+def summary_for(*, observed, expected, instrumented):
+    return {
+        "command_stage_expectation": {"instrumented": instrumented},
+        "command_stages": {
+            "integrity": {"observed_roles": observed, "expected_roles": expected}
+        },
+    }
+
+
+def test_a_side_with_no_sink_is_reported_as_revised_only_not_as_a_difference():
+    """Comparing a populated side against a structurally empty one is not a result."""
+    from scripts.capacity.completion_measurement_report import _evidence_sides
+
+    sides = _evidence_sides(
+        summary_for(observed=["api"], expected=["api"], instrumented={"api": True, "chat": False}),
+        summary_for(
+            observed=["api", "chat"], expected=["api", "chat"],
+            instrumented={"api": True, "chat": True},
+        ),
+    )["command_stages"]
+    assert sides["api"]["side"] == "both" and sides["api"]["comparable"] is True
+    assert sides["chat"]["side"] == "revised_only"
+    assert sides["chat"]["comparable"] is False
+    assert sides["chat"]["structurally_revised_only"] is True
+
+
+def test_a_revised_side_that_simply_failed_to_report_is_not_excused():
+    from scripts.capacity.completion_measurement_report import _evidence_sides
+
+    sides = _evidence_sides(
+        summary_for(
+            observed=["api", "chat"], expected=["api", "chat"],
+            instrumented={"api": True, "chat": True},
+        ),
+        summary_for(
+            observed=["api"], expected=["api", "chat"],
+            instrumented={"api": True, "chat": True},
+        ),
+    )["command_stages"]
+    assert sides["chat"]["side"] == "baseline_only"
+    assert sides["chat"]["structurally_revised_only"] is False
+    assert sides["chat"]["current"]["expected"] is True

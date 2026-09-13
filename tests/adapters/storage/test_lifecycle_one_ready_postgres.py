@@ -94,11 +94,11 @@ def test_two_single_claim_consumers_execute_independent_runs_at_the_same_time(pg
     overlapped: list[str] = []
     lock = threading.Lock()
 
-    def traced(claim):
+    def traced(claim, **kwargs):
         both_inside.wait()
         with lock:
             overlapped.append(claim.operation_id)
-        return original(claim)
+        return original(claim, **kwargs)
 
     lifecycle._run_claim = traced
     results: list = []
@@ -138,14 +138,14 @@ def test_two_single_claim_consumers_never_execute_the_same_run_twice(pg_clean):
     executions: list[str] = []
     lock = threading.Lock()
 
-    def traced(claim):
+    def traced(claim, **kwargs):
         if not concurrent.acquire(blocking=False):
             with lock:
                 overlapped.append(claim.operation_id)
         try:
             with lock:
                 executions.append(claim.operation_id)
-            return original(claim)
+            return original(claim, **kwargs)
         finally:
             concurrent.release()
 
@@ -300,4 +300,3 @@ def test_the_global_recovery_sweep_is_not_repeated_for_every_claim(pg_clean):
     # still happens for the command that executes.
     assert scheduled[0] == {"batch": LIFECYCLE_CLAIM_LIMIT}
     assert len(scheduled) == 2
-

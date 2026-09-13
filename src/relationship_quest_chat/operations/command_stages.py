@@ -10,13 +10,22 @@ API 저장소의 `app/services/common/command_stages.py`와 같은 레코드 계
 유한한 링 버퍼에만 쌓이고 요청 경로는 디스크를 만지지 않는다. 버퍼가 가득 차면
 drop을 세고, drop이 하나라도 있으면 축약 보고서는 무결성 게이트를 실패로 판정한다.
 
+링은 유한하므로 종료 때 한 번만 내보내면 링보다 오래 사는 실행은 앞부분을 잃는다.
+목적지가 지정되면 수집기가 고정 주기로 링을 비우고, 매 배출마다 표지를 남기며
+마지막 배출만 `final`로 표시한다. **final 표지 없이 끝난 증거는 깨끗한 것이
+아니라 불완전한 것이다.** 배출이 파일에 쓰지 못하면 이미 링에서 꺼낸 레코드는
+사라진 것이므로 drop으로 센다.
+
 lifecycle 실행은 스레드에서 돌기 때문에 identity는 ContextVar에 담아 스레드마다
 따로 유지한다. 실행 스레드는 claim을 받은 직후에 스스로 identity를 묶는다.
+링 자체도 실행 스레드와 수집기가 함께 만지므로 잠금으로 보호한다.
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 import os
 import threading
 import time
@@ -24,6 +33,8 @@ from collections import OrderedDict, deque
 from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
+
+LOGGER = logging.getLogger(__name__)
 
 SCHEMA_VERSION = 1
 ROLE = "chat"
@@ -60,12 +71,20 @@ _CAPACITY = 20_000
 
 _records: deque[dict] = deque(maxlen=_CAPACITY)
 _dropped = 0
+# 링은 실행 스레드와 수집기가 함께 만진다. 잠금은 deque 주위에서만 잡고 파일
+# 쓰기를 감싸지 않는다.
+_lock = threading.Lock()
+_drains = 0
+_write_failures = 0
+_collector: asyncio.Task | None = None
+# 수집 주기. 링이 넘치기 한참 전에 비우면서도 관측 대상보다 드물게 쓴다.
+DEFAULT_COLLECT_SECONDS = 5.0
 # durable 대기는 한 번의 호출 안에서 끝나지 않는다. 대기에 들어간 시각을 명령마다
 # 기억해 두었다가, 같은 프로세스가 그 명령을 다시 claim 했을 때만 실제 ready_wait
 # 구간으로 닫는다. 다른 프로세스가 claim 했다면 짝이 맞지 않으므로 구간을 만들지
 # 않고 누락으로 남긴다. 벽시계로 두 프로세스의 시각을 이어 붙이지 않는다.
 _WAIT_TRACK_LIMIT = 10_000
-_waits: "OrderedDict[str, tuple[int, str]]" = OrderedDict()
+_waits: "OrderedDict[str, tuple[int, str, dict]]" = OrderedDict()
 _waits_lock = threading.Lock()
 # runner 대기는 permit 을 받는 순간 끝난다. 그 순간은 runner 안에서 알리므로 열린
 # 손잡이를 이 task 의 context 에 둔다. 손잡이가 없으면 알림은 아무 일도 하지 않는다.
@@ -96,9 +115,10 @@ def _parent(parent_phase) -> str | None:
 
 def _emit(record: dict) -> None:
     global _dropped
-    if len(_records) == _CAPACITY:
-        _dropped += 1
-    _records.append(record)
+    with _lock:
+        if len(_records) == _CAPACITY:
+            _dropped += 1
+        _records.append(record)
 
 
 def _outcome(exc: BaseException | None) -> str:
@@ -166,22 +186,53 @@ def _base(**extra) -> dict:
     return {"schema_version": SCHEMA_VERSION, "role": ROLE, **current(), **extra}
 
 
-def note_ready_wait(reason: str) -> None:
-    """명령이 durable 대기 상태로 돌아간 시각과 이유를 기억한다."""
+def note_ready_wait(reason: str, *, started_ns: int | None = None) -> None:
+    """durable 대기가 시작된 자리에서 open 레코드를 남긴다.
+
+    예전에는 메모리에만 적어 두었다가 같은 프로세스가 다시 claim 했을 때에야
+    open 과 close 를 함께 발표했다. 그래서 재claim 전에 종료·재시작·추적 축출이
+    일어나면 **표본도 누락 항목도 남지 않았다.** 지금은 대기가 시작될 때 이미
+    open 이 나가므로, 짝이 맞지 않는 대기는 집계기에서 종료 누락으로 보인다.
+
+    open 은 attempt 를 null 로 남긴다. 대기는 어느 시도의 것도 아니고, 대기를
+    끝낸 다음 claim 의 attempt 가 close 에서 계승한다. 다른 identity 필드는
+    그대로 두어야 open 과 close 가 같은 키로 짝을 이룬다.
+    """
     if reason not in READY_WAIT_REASONS:
         raise ValueError("unknown ready wait reason")
-    key = current()["operation_id"]
+    opened = current()
+    key = opened["operation_id"]
     if key is None:
         return
+    started_ns = time.monotonic_ns() if started_ns is None else started_ns
+    identity = {**opened, "attempt": None}
     with _waits_lock:
-        _waits[key] = (time.monotonic_ns(), reason)
+        _waits[key] = (started_ns, reason, identity)
         _waits.move_to_end(key)
         while len(_waits) > _WAIT_TRACK_LIMIT:
+            # 축출된 대기의 open 레코드는 이미 나갔으므로 누락으로 남는다.
             _waits.popitem(last=False)
+    _emit(
+        {
+            "schema_version": SCHEMA_VERSION,
+            "event": "command_stage_open",
+            "role": ROLE,
+            **identity,
+            "phase": "ready_wait",
+            "command_kind": None,
+            "reason": reason,
+            "started_ns": started_ns,
+        }
+    )
 
 
-def close_ready_wait() -> bool:
-    """같은 프로세스가 기록한 대기 시작과 지금의 claim 을 하나의 구간으로 닫는다."""
+def close_ready_wait(*, ended_ns: int | None = None) -> bool:
+    """같은 프로세스가 연 대기를 지금의 claim 으로 닫는다.
+
+    `ended_ns` 는 대기가 실제로 끝난 순간, 즉 이 명령을 집은 claim 이 행을
+    손에 쥔 시각이다. 호출 시점을 쓰면 대기가 claim 구간 뒤까지 늘어나서
+    execution_run 과 겹친다.
+    """
     key = current()["operation_id"]
     if key is None:
         return False
@@ -189,12 +240,24 @@ def close_ready_wait() -> bool:
         started = _waits.pop(key, None)
     if started is None:
         return False
-    started_ns, reason = started
-    emit_phase(
-        "ready_wait",
-        started_ns=started_ns,
-        ended_ns=time.monotonic_ns(),
-        reason=reason,
+    started_ns, reason, identity = started
+    _emit(
+        {
+            "schema_version": SCHEMA_VERSION,
+            "event": "command_stage",
+            "role": ROLE,
+            **identity,
+            # 대기를 끝낸 시도를 계승한다. open 의 attempt 는 null 이므로
+            # 집계기가 불일치가 아니라 계승으로 읽는다.
+            "attempt": current()["attempt"],
+            "learned": {"attempt": current()["attempt"]},
+            "phase": "ready_wait",
+            "command_kind": None,
+            "reason": reason,
+            "started_ns": started_ns,
+            "ended_ns": time.monotonic_ns() if ended_ns is None else ended_ns,
+            "outcome": "ok",
+        }
     )
     return True
 
@@ -291,7 +354,8 @@ def emit_phase(name: str, *, started_ns: int, ended_ns: int | None, outcome: str
         )
 
 
-def begin_nested(span: str, *, parent_phase=_UNSET, reason: str | None = None) -> dict:
+def begin_nested(span: str, *, parent_phase=_UNSET, reason: str | None = None,
+                 pass_id: str | None = None) -> dict:
     """구간의 시작만 먼저 기록한다. 끝은 `end_nested` 가 정확히 한 번 닫는다."""
     if span not in NESTED_SPANS:
         raise ValueError("unknown command stage nested span")
@@ -299,7 +363,9 @@ def begin_nested(span: str, *, parent_phase=_UNSET, reason: str | None = None) -
     started_ns = time.monotonic_ns()
     # segment names request-owner sub-intervals on the API side only; Chat writes
     # it as null so both roles reduce through the same reducer branch.
-    fields = dict(span=span, parent_phase=parent_phase, reason=reason, segment=None)
+    fields = dict(
+        span=span, parent_phase=parent_phase, reason=reason, segment=None, pass_id=pass_id
+    )
     _emit(_base(event="command_stage_nested_open", started_ns=started_ns, **fields))
     return {"started_ns": started_ns, "closed": False, **fields}
 
@@ -320,20 +386,28 @@ def end_nested(handle: dict | None, *, outcome: str = "ok") -> None:
             parent_phase=handle["parent_phase"],
             reason=handle["reason"],
             segment=handle["segment"],
+            pass_id=handle["pass_id"],
         )
     )
 
 
-def begin_runner_wait(*, reason: str | None = None) -> None:
+def begin_runner_wait(*, reason: str | None = None, pass_id: str | None = None) -> None:
     """`execution_queue` phase 와 그 안의 `runner_wait` 구간을 함께 연다.
 
     배출 소비자가 runner permit 을 기다리는 시간이 `execution_queue` 의 전부다.
     permit 을 받은 순간 둘 다 닫히므로 이 phase 는 뒤따르는 `execution_claim` 과
     `execution_run` 을 감싸지 않는다. 따라서 한 명령의 phase 들을 더해도 같은
     시간을 두 번 세지 않는다.
+
+    이 시점에는 어떤 명령을 집게 될지 아직 모르므로 identity 는 전부 null 이다.
+    `pass_id` 가 그 공백을 메우는 유일한 연결 고리다. 같은 값이 뒤따르는 claim 과
+    실행에도 실리고 `note_pass` 가 그 pass 가 실제로 집은 명령을 발표한다. 여러
+    소비자가 동시에 도는 이상 시간 인접성으로는 이 연결을 복원할 수 없다.
     """
     started_ns = time.monotonic_ns()
-    handle = begin_nested("runner_wait", parent_phase="execution_queue", reason=reason)
+    handle = begin_nested(
+        "runner_wait", parent_phase="execution_queue", reason=reason, pass_id=pass_id
+    )
     _emit(
         _base(
             event="command_stage_open",
@@ -341,10 +415,11 @@ def begin_runner_wait(*, reason: str | None = None) -> None:
             command_kind=None,
             reason=reason,
             started_ns=started_ns,
+            pass_id=pass_id,
         )
     )
     _pending_runner_wait.set(
-        {"queue_started_ns": started_ns, "nested": handle, "closed": False}
+        {"queue_started_ns": started_ns, "nested": handle, "closed": False, "pass_id": pass_id}
     )
 
 
@@ -367,6 +442,7 @@ def runner_acquired(*, outcome: str = "ok") -> None:
             ended_ns=ended_ns,
             outcome=outcome,
             learned={},
+            pass_id=state["pass_id"],
         )
     )
 
@@ -409,61 +485,151 @@ def readiness(*, due_at_source: str,
     )
 
 
+def note_pass(pass_id: str, *, claimed: int) -> None:
+    """한 배출 pass 가 무엇을 집었는지 발표한다.
+
+    `execution_queue` 와 `runner_wait` 는 아직 아무 명령도 모르는 상태에서
+    열리므로 identity 가 전부 null 이다. 이 레코드가 그 pass 의 대기 시간을
+    실제로 claim 된 명령에 붙이는 유일한 근거다. 지금 묶여 있는 identity 를
+    그대로 싣는다. `claimed=0` 은 아무것도 집지 못한 빈 스캔이며, 명령을 실은
+    pass 와 구분되어야 한다. 빈 스캔도 permit 을 썼기 때문이다.
+    """
+    if not pass_id:
+        return
+    _emit(
+        _base(
+            event="command_stage_pass",
+            pass_id=pass_id,
+            claimed=int(claimed),
+            at_ns=time.monotonic_ns(),
+        )
+    )
+
+
 def dropped() -> int:
     return _dropped
 
 
 def snapshot() -> dict:
+    with _lock:
+        records = [dict(record) for record in _records]
     return {
         "schema_version": SCHEMA_VERSION,
         "role": ROLE,
         "dropped": _dropped,
-        "buffered": len(_records),
+        "buffered": len(records),
         "capacity": _CAPACITY,
-        "records": [dict(record) for record in _records],
+        "drains": _drains,
+        "write_failures": _write_failures,
+        "records": records,
     }
 
 
 def drain() -> list[dict]:
-    records = [dict(record) for record in _records]
-    _records.clear()
+    """지금 쌓여 있는 것을 모두 가져온다. `_dropped` 는 누적이라 초기화하지 않는다."""
+    with _lock:
+        records = [dict(record) for record in _records]
+        _records.clear()
     return records
 
 
 def reset() -> None:
-    global _dropped
-    _records.clear()
+    global _dropped, _drains, _write_failures
+    with _lock:
+        _records.clear()
     _dropped = 0
+    _drains = 0
+    _write_failures = 0
     _identity.set(None)
     with _waits_lock:
         _waits.clear()
 
 
-def write_jsonl(path) -> int:
-    """요청 경로 밖에서 디스크로 내보낸다. 목적지는 호출자가 정한다."""
+def write_jsonl(path, *, final: bool = False) -> int:
+    """요청 경로 밖에서 디스크로 내보낸다. 목적지는 호출자가 정한다.
+
+    표지에 프로세스 identity 와 마지막 배출 여부를 담는다. 그래야 집계기가
+    "이 프로세스가 끝까지 쓰고 끝났다" 와 "파일이 그냥 끊겼다" 를 구분한다.
+    쓰기가 실패하면 이미 링에서 꺼낸 레코드는 사라진 것이므로 drop 으로 센다.
+    """
+    global _drains, _dropped, _write_failures
     records = drain()
-    destination = Path(path)
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    with destination.open("a") as handle:
-        for record in records:
-            handle.write(json.dumps(record, separators=(",", ":")) + "\n")
-        handle.write(
-            json.dumps(
-                {
-                    "schema_version": SCHEMA_VERSION,
-                    "event": "command_stage_drain",
-                    "role": ROLE,
-                    "records": len(records),
-                    "dropped": _dropped,
-                },
-                separators=(",", ":"),
+    destination_path = Path(path)
+    try:
+        destination_path.parent.mkdir(parents=True, exist_ok=True)
+        with destination_path.open("a") as handle:
+            for record in records:
+                handle.write(json.dumps(record, separators=(",", ":")) + "\n")
+            _drains += 1
+            handle.write(
+                json.dumps(
+                    {
+                        "schema_version": SCHEMA_VERSION,
+                        "event": "command_stage_drain",
+                        "role": ROLE,
+                        "records": len(records),
+                        "dropped": _dropped,
+                        "final": final,
+                        "sequence": _drains,
+                        "pid": os.getpid(),
+                        "write_failures": _write_failures,
+                    },
+                    separators=(",", ":"),
+                )
+                + "\n"
             )
-            + "\n"
-        )
+    except OSError:
+        _write_failures += 1
+        _dropped += len(records)
+        raise
     return len(records)
 
 
+def destination() -> str | None:
+    return os.environ.get("COMMAND_STAGE_LOG") or None
+
+
+async def _collect(interval_seconds: float, path: str) -> None:
+    """주기마다 링을 비운다. 계측이 프로세스를 세우면 안 된다."""
+    while True:
+        await asyncio.sleep(interval_seconds)
+        try:
+            await asyncio.to_thread(write_jsonl, path)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            LOGGER.exception("command_stage.collect_failed")
+
+
+def start_collection(*, interval_seconds: float | None = None) -> bool:
+    """목적지가 있으면 주기적 수집을 시작한다.
+
+    목적지만 정하는 것은 배출이 아니다. 쓰는 주체가 없으면 종료까지 아무것도
+    나가지 않고, 링보다 오래 사는 실행은 앞부분을 잃는다.
+    """
+    global _collector
+    path = destination()
+    if path is None or (_collector is not None and not _collector.done()):
+        return False
+    interval = interval_seconds if interval_seconds is not None else DEFAULT_COLLECT_SECONDS
+    _collector = asyncio.create_task(_collect(interval, path))
+    return True
+
+
+async def stop_collection() -> None:
+    """마지막 배출 전에 수집기를 멈춰 기록자를 하나만 남긴다."""
+    global _collector
+    collector, _collector = _collector, None
+    if collector is None:
+        return
+    collector.cancel()
+    try:
+        await collector
+    except asyncio.CancelledError:
+        pass
+
+
 def drain_on_shutdown() -> int | None:
-    """운영자가 목적지를 지정했을 때만 링 버퍼를 파일로 내보낸다."""
-    path = os.environ.get("COMMAND_STAGE_LOG")
-    return write_jsonl(path) if path else None
+    """마지막으로 링을 내보내고 증거가 끝났음을 표시한다."""
+    path = destination()
+    return write_jsonl(path, final=True) if path else None

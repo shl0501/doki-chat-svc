@@ -227,7 +227,10 @@ def shared_dependency_observation(current):
 
 def run_case(scenario, **kwargs):
     from scripts.capacity.completion_measurement_identity import verify_running_sources
-    from scripts.capacity.completion_measurement_report import collect_database_phases
+    from scripts.capacity.completion_measurement_report import (
+        collect_database_phases,
+        command_stage_expectation,
+    )
     from scripts.capacity.runtime import (
         clean_environment,
         driver_timeout_seconds,
@@ -236,6 +239,17 @@ def run_case(scenario, **kwargs):
     )
 
     output, profile = kwargs["output"], kwargs["config"]["PROFILE"]
+    # Declare which roles these two trees can produce command-stage evidence
+    # from, before any workload runs. The reducer needs this to tell a side that
+    # failed to report from a side that has no such instrumentation at all.
+    private_json(
+        output / "command-stage-expectation.json",
+        command_stage_expectation(
+            chat=CHAT,
+            api=Path(kwargs["config"]["SOURCE_API"]),
+            destinations={"per_process": str(output / "<process>.command-stages.jsonl")},
+        ),
+    )
     # execute() has launched the existing fixed topology, but no workload yet.
     # Refuse to issue even the first opening until every live PID proves origin.
     proofs = verify_running_sources(

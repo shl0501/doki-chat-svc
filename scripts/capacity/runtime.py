@@ -626,6 +626,12 @@ def execute(profile, *, api_source, output, case_runner=None):
                 "CAPACITY_PROCESS_LABEL": role,
                 "CAPACITY_PROCESS_GENERATION": str(descriptor.generation),
                 "CAPACITY_TELEMETRY_PATH": str(output / f"{artifact}.telemetry.jsonl"),
+                # Each process writes its own command-stage evidence, so appends
+                # never interleave and a process that ended without a final
+                # marker can be named. clean_environment drops the inherited
+                # value on purpose; the destination is chosen here, per process,
+                # or there is none. A source tree with no sink ignores this.
+                "COMMAND_STAGE_LOG": str(output / f"{artifact}.command-stages.jsonl"),
             }
             if descriptor.module != "api_server":
                 command += ["--runtime", str(descriptor.runtime_path)]

@@ -100,10 +100,20 @@ def test_same_started_ns_in_two_roles_stays_in_its_own_process_axis():
 
 
 def test_dropped_records_fail_the_integrity_gate():
+    """Recorded loss fails, and evidence with no final marker is not clean either.
+
+    This sink still drains only at shutdown and writes no final marker, so its
+    evidence cannot claim completeness. The gate now says which of the two it is
+    instead of answering both with one boolean.
+    """
     clean = summarize_admission_phases(fixture_rows() + [drain(0)])
-    assert clean["integrity"] == {"dropped": 0, "drain_markers": 1, "ok": True}
+    assert clean["integrity"]["dropped"] == 0
+    assert clean["integrity"]["status"] == "incomplete"
+    assert clean["integrity"]["sources_without_final_marker"] == ["rows"]
+    assert clean["integrity"]["ok"] is False
     lossy = summarize_admission_phases(fixture_rows() + [drain(7)])
-    assert lossy["integrity"]["dropped"] == 7 and lossy["integrity"]["ok"] is False
+    assert lossy["integrity"]["dropped"] == 7
+    assert lossy["integrity"]["status"] == "failed" and lossy["integrity"]["ok"] is False
 
 
 def drain(dropped):
@@ -185,7 +195,10 @@ def test_live_chat_sink_rows_reduce_without_translation():
     assert phases["provider_wait"]["sample_count"] == 1
     assert phases["admission_tx"]["outcomes"] == {"timeout": 1}
     assert report["links"] == {"records": 1, "with_turn_id": 0, "with_run_id": 1, "with_job_id": 1}
-    assert report["integrity"]["ok"] is True
+    # Rows taken straight from the ring carry no drain marker, so the drop count
+    # behind them is unknown rather than zero.
+    assert report["integrity"]["status"] == "incomplete"
+    assert report["integrity"]["records"] > 0
 
 
 def test_chat_sink_reports_dropped_records_when_the_ring_is_full(monkeypatch):

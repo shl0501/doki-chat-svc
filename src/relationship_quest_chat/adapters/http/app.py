@@ -149,6 +149,9 @@ async def _lifespan(_app: FastAPI):
     if isinstance(_lifecycle_calls, BoundedCallRunner) and _lifecycle_calls.closed:
         _lifecycle_calls = _new_lifecycle_runner()
     lifecycle_tasks = _start_lifecycle_drain()
+    # 목적지가 지정돼 있으면 계측 링을 주기적으로 비운다. 종료 때 한 번만 쓰면
+    # 링보다 오래 사는 실행은 앞부분을 잃고도 파일은 멀쩡해 보인다.
+    command_stages.start_collection()
     try:
         if RuntimeSettings.from_env().generation_execution_mode is GenerationExecutionMode.WORKER:
             await _draft_stream_hub.start()
@@ -165,9 +168,13 @@ async def _lifespan(_app: FastAPI):
         await _canonical_read_calls.close()
         await _lifecycle_calls.close()
         await _draft_stream_hub.stop()
-        # 계측 링 버퍼는 프로세스가 끝날 때 한 번만 파일로 나간다. 목적지를 정하지
-        # 않았으면 아무것도 쓰지 않는다. 계측 실패가 종료를 막으면 안 되므로
-        # 예외는 기록만 하고 삼킨다.
+        # 계측 링 버퍼의 마지막 배출이다. 목적지를 정하지 않았으면 아무것도 쓰지
+        # 않는다. 계측 실패가 종료를 막으면 안 되므로 예외는 기록만 하고 삼킨다.
+        # 수집기를 먼저 멈춰 마지막 배출의 기록자가 하나만 남게 한다.
+        try:
+            await command_stages.stop_collection()
+        except Exception:
+            LOGGER.exception("diagnostic sink collector stop failed")
         for sink in (admission_phases, command_stages):
             try:
                 sink.drain_on_shutdown()
@@ -507,17 +514,24 @@ async def _execute_one_ready(store, runner, *, recover_expired: bool):
     The claim is made inside the runner call, so a consumer never holds a durable
     lease it has no slot to execute with, and nothing is parked in an executor
     queue ahead of the threads that would run it.
+
+    The pass id is allocated before the slot is requested, because the wait for
+    that slot is the part with no identity of its own: the queue and runner-wait
+    records open before any command is known. Carrying one id from here into the
+    store is what lets the wait be joined to whatever this pass ends up claiming.
     """
     command_stages.bind()
+    pass_id = uuid.uuid4().hex
     # execution_queue 는 permit 을 받는 순간 닫힌다. 아래 호출이 돌아올 때까지가
     # 아니라 배출 소비자가 실행권을 기다린 시간만 담으므로, 뒤이어 열리는
     # execution_claim 과 execution_run 을 감싸지 않는다.
-    command_stages.begin_runner_wait(reason="lifecycle")
+    command_stages.begin_runner_wait(reason="lifecycle", pass_id=pass_id)
     try:
         return await runner.run(
             store.run_one_ready,
             role=LIFECYCLE_EXECUTION_ROLE,
             recover_expired=recover_expired,
+            pass_id=pass_id,
         )
     except BaseException as error:
         command_stages.runner_acquired(outcome=command_stages._outcome(error))

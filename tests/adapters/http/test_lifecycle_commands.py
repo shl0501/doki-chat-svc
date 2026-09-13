@@ -606,7 +606,7 @@ def test_lifecycle_drain_advances_ready_batches_after_any_claimed_work(monkeypat
         processed = []
 
         class Store:
-            def run_one_ready(self, *, recover_expired=False):
+            def run_one_ready(self, *, recover_expired=False, pass_id=None):
                 if not pending:
                     return LifecycleProgress()
                 processed.append(pending.pop(0))
@@ -637,7 +637,7 @@ def test_lifecycle_drain_bounds_immediate_scans_and_parks_without_spin(monkeypat
         calls = 0
 
         class Store:
-            def run_one_ready(self, *, recover_expired=False):
+            def run_one_ready(self, *, recover_expired=False, pass_id=None):
                 nonlocal calls
                 calls += 1
                 if outcome == "error":
@@ -696,7 +696,7 @@ def test_lifecycle_acceptance_wakes_parked_drain_after_accept_returns(monkeypatc
             pending.append(command.operation_id)
             return result
 
-        def run_one_ready(*, recover_expired=False):
+        def run_one_ready(*, recover_expired=False, pass_id=None):
             if pending:
                 assert store.operations[pending.pop()].state is LifecycleCommandState.PENDING
                 processed.set()
@@ -742,7 +742,7 @@ def test_lifecycle_wake_during_scan_is_not_lost_before_wait(monkeypatch):
         scans = 0
 
         class Store:
-            def run_one_ready(self, *, recover_expired=False):
+            def run_one_ready(self, *, recover_expired=False, pass_id=None):
                 nonlocal scans
                 scans += 1
                 if scans > 1:
@@ -783,7 +783,7 @@ def test_lifecycle_fallback_rescans_without_local_wake(monkeypatch):
         scans = 0
 
         class Store:
-            def run_one_ready(self, *, recover_expired=False):
+            def run_one_ready(self, *, recover_expired=False, pass_id=None):
                 nonlocal scans
                 scans += 1
                 if scans == 2:
@@ -889,7 +889,7 @@ def test_lifecycle_drain_cancellation_leaves_runner_drainable(monkeypatch):
         release = threading.Event()
 
         class Store:
-            def run_one_ready(self, *, recover_expired=False):
+            def run_one_ready(self, *, recover_expired=False, pass_id=None):
                 started.set()
                 release.wait(timeout=1)
                 return LifecycleProgress(claimed=1, succeeded=1)
@@ -979,7 +979,7 @@ def test_two_sequential_lifespans_recreate_and_drain_lifecycle_runner(monkeypatc
         calls = 0
 
         class Store:
-            def run_one_ready(self, *, recover_expired=False):
+            def run_one_ready(self, *, recover_expired=False, pass_id=None):
                 nonlocal calls
                 calls += 1
 

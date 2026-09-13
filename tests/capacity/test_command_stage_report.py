@@ -1,12 +1,16 @@
 """Offline correctness only: no listeners, Docker, database or load."""
 
+import asyncio
 import json
+import threading
 from pathlib import Path
 
 import pytest
 
 from relationship_quest_chat.operations import command_stages
 from scripts.capacity.completion_measurement_report import (
+    COMMAND_STAGE_ADDITIVE_PHASES,
+    REQUEST_OWNER_SEGMENTS,
     summarize_command_stages,
     summarize_request_owner,
 )
@@ -55,13 +59,14 @@ def fixture_rows():
     ]
 
 
-def drain(dropped):
+def drain(dropped, *, final=False):
     return {
         "schema_version": 1,
         "event": "command_stage_drain",
         "role": "api",
         "records": 7,
         "dropped": dropped,
+        "final": final,
     }
 
 
@@ -203,10 +208,16 @@ def test_a_phase_that_belongs_to_the_other_role_is_not_silently_accepted():
 
 
 def test_dropped_records_fail_the_integrity_gate():
-    clean = summarize_command_stages(fixture_rows() + [drain(0)])
-    assert clean["integrity"] == {"dropped": 0, "drain_markers": 1, "ok": True}
-    lossy = summarize_command_stages(fixture_rows() + [drain(7)])
-    assert lossy["integrity"]["dropped"] == 7 and lossy["integrity"]["ok"] is False
+    """Recorded loss fails; a marker that is not final leaves the tail unknown."""
+    clean = summarize_command_stages(fixture_rows() + [drain(0, final=True)])
+    assert clean["integrity"]["status"] == "ok" and clean["integrity"]["ok"] is True
+    assert clean["integrity"]["dropped"] == 0 and clean["integrity"]["final_markers"] == 1
+    lossy = summarize_command_stages(fixture_rows() + [drain(7, final=True)])
+    assert lossy["integrity"]["dropped"] == 7
+    assert lossy["integrity"]["status"] == "failed" and lossy["integrity"]["ok"] is False
+    unfinished = summarize_command_stages(fixture_rows() + [drain(0)])
+    assert unfinished["integrity"]["status"] == "incomplete"
+    assert unfinished["integrity"]["sources_without_final_marker"] == ["rows"]
 
 
 def test_nested_spans_are_reported_apart_from_the_phase_that_opened_them():
@@ -357,7 +368,9 @@ def test_the_chat_sink_writes_its_ring_to_the_configured_destination(tmp_path):
     rows = [json.loads(line) for line in destination.read_text().splitlines()]
     report = summarize_command_stages(rows)
     assert report["roles"]["chat"]["phases"]["execution_run"]["sample_count"] == 1
-    assert report["integrity"] == {"dropped": 0, "drain_markers": 1, "ok": True}
+    assert report["integrity"]["status"] == "ok" and report["integrity"]["ok"] is True
+    # The shutdown drain is the one that says the evidence is complete.
+    assert report["integrity"]["final_markers"] == 1
 
 
 def test_the_chat_lifespan_drains_both_diagnostic_sinks_on_shutdown():
@@ -410,11 +423,21 @@ def test_live_chat_sink_rows_reduce_without_translation():
         "records": 1, "learned_request_id": 0, "learned_call_id": 1,
         "learned_run_id": 0, "learned_operation_id": 0, "learned_attempt": 0,
     }
-    assert report["integrity"]["ok"] is True
+    # Rows taken straight from the ring have no drain marker behind them, so the
+    # drop count is unknown and the gate refuses to call the evidence complete.
+    assert report["integrity"]["status"] == "incomplete"
+    assert report["integrity"]["records"] > 0
 
 
 def test_a_wait_closed_by_another_process_stays_missing_instead_of_guessing():
-    """Only the process that recorded the wait start may close that interval."""
+    """Only the process that recorded the wait start may close that interval.
+
+    The interval is still never invented across processes. What changed is that
+    the wait now announces itself when it begins, so a wait nobody closes is
+    visible as a missing end instead of leaving no trace at all. The earlier
+    shape produced neither a sample nor a missing entry, and a pending wait was
+    therefore indistinguishable from a wait that never happened.
+    """
     command_stages.reset()
     try:
         command_stages.bind(operation_id="op-1")
@@ -425,7 +448,13 @@ def test_a_wait_closed_by_another_process_stays_missing_instead_of_guessing():
         rows = command_stages.drain()
     finally:
         command_stages.reset()
-    assert [row for row in rows if row.get("phase") == "ready_wait"] == []
+    ready = [row for row in rows if row.get("phase") == "ready_wait"]
+    assert [row["event"] for row in ready] == ["command_stage_open"]
+    assert ready[0]["operation_id"] == "op-1" and ready[0]["attempt"] is None
+    # No terminal record exists, so the reducer reports one missing end and no
+    # duration sample at all.
+    chat = summarize_command_stages(rows)["roles"]["chat"]["phases"]["ready_wait"]
+    assert chat["missing_count"] == 1 and chat["sample_count"] == 0
 
 
 def test_chat_sink_reports_dropped_records_when_the_ring_is_full(monkeypatch):
@@ -540,6 +569,112 @@ def test_segments_without_evidence_are_not_observed_rather_than_zero():
     assert "not zero milliseconds" in report["scope"]
 
 
+def owner_span(segment, *, started_ns, ended_ns, reason=None, role="api"):
+    """One request_owner nested span, in the shape the API sink writes."""
+    row = {
+        "schema_version": 1,
+        "role": role,
+        "request_id": "req-1",
+        "call_id": 41,
+        "run_id": None,
+        "operation_id": None,
+        "attempt": None,
+        "span": "request_owner",
+        "parent_phase": None,
+        "reason": reason,
+        "segment": segment,
+        "started_ns": started_ns,
+    }
+    return [
+        {**row, "event": "command_stage_nested_open"},
+        {**row, "event": "command_stage_nested", "ended_ns": ended_ns, "outcome": "ok"},
+    ]
+
+
+def test_measured_owner_segments_are_preferred_over_the_inclusive_legacy_events():
+    """A 100ms ownership must not be decomposed into 150ms of segments.
+
+    The legacy capacity events carry preparation with binding already inside it
+    and stream with upstream already inside it. Preferring them and then adding
+    the measured binding and upstream beside them counted the same wall clock
+    twice: preparation=30 + binding=20 + upstream=30 + stream=70 for a lifetime
+    of 100.
+    """
+    legacy = [
+        capacity_event(phase="preparation", outcome="promoted", reason=None, duration_ms=50.0),
+        capacity_event(phase="stream", outcome="promoted", reason=None, duration_ms=100.0),
+    ]
+    measured = (
+        owner_span("preparation", started_ns=0, ended_ns=30 * MS)
+        + owner_span("binding", started_ns=30 * MS, ended_ns=50 * MS, reason="session_http")
+        + owner_span("upstream", started_ns=50 * MS, ended_ns=80 * MS)
+        + owner_span("stream", started_ns=80 * MS, ended_ns=100 * MS)
+    )
+    report = summarize_request_owner(legacy, command_stage_rows=measured)
+    segments = report["segments"]
+    for name in ("preparation", "binding", "upstream", "stream"):
+        assert segments[name]["source"] == "command_stage", name
+        assert segments[name]["evidence"] == "exclusive" and segments[name]["additive"] is True
+    # The exclusive intervals add up to the ownership they came from.
+    total = sum(segments[name]["duration_ms"]["max_ms"] for name in REQUEST_OWNER_SEGMENTS
+                if segments[name]["sample_count"])
+    assert total == 100.0
+    # The legacy evidence is not discarded; it is named as what it replaced.
+    assert segments["preparation"]["superseded_source"] == "stream_capacity_event"
+    assert report["decomposition"]["segments_are_additive"] is True
+
+
+def test_legacy_only_segments_are_published_as_an_inclusive_fallback():
+    """Without measured intervals the legacy ones stand, but not as additive."""
+    legacy = [
+        capacity_event(phase=phase, outcome="promoted", reason=None, duration_ms=duration)
+        for phase, duration in (("preparation", 50.0), ("stream", 100.0))
+    ]
+    report = summarize_request_owner(legacy)
+    preparation = report["segments"]["preparation"]
+    assert preparation["source"] == "stream_capacity_event"
+    assert preparation["evidence"] == "inclusive_fallback" and preparation["additive"] is False
+    assert preparation["includes"] == ["binding"]
+    assert report["segments"]["stream"]["includes"] == ["upstream"]
+    assert report["decomposition"]["segments_are_additive"] is False
+
+
+def test_binding_reasons_and_unattributed_time_survive_the_reduction():
+    """R03 measured why an owner waited; the summary has to keep saying so."""
+    measured = (
+        owner_span("binding", started_ns=0, ended_ns=100 * MS, reason="session_due")
+        + owner_span("binding", started_ns=200 * MS, ended_ns=240 * MS,
+                     reason="previous_call_barrier")
+        + owner_span("binding", started_ns=300 * MS, ended_ns=360 * MS)
+    )
+    report = summarize_request_owner([], command_stage_rows=measured)
+    reasons = report["binding_reasons"]
+    assert reasons["by_reason"]["session_due"]["p50_ms"] == 100.0
+    assert reasons["by_reason"]["previous_call_barrier"]["p50_ms"] == 40.0
+    assert reasons["totals"]["binding_ms"] == 200.0
+    assert reasons["totals"]["attributed_ms"] == 140.0
+    # The 60ms span carried no reason, so it is unattributed rather than being
+    # folded into whichever reason happened to be largest.
+    assert reasons["totals"]["unattributed_ms"] == 60.0
+    assert reasons["totals"]["overlapping_attempt_ms"] == 0.0
+
+
+def test_overlapping_attempt_attribution_is_published_not_hidden():
+    """Two attempts on one call credit both reasons, and the excess is named."""
+    measured = (
+        owner_span("binding", started_ns=0, ended_ns=100 * MS, reason="session_http")
+        + owner_span("binding", started_ns=0, ended_ns=100 * MS, reason="identity_lookup")
+    )
+    rows = []
+    for index, row in enumerate(measured):
+        # Distinct keys so both spans pair instead of colliding.
+        rows.append({**row, "request_id": f"req-{index // 2}"})
+    report = summarize_request_owner([], command_stage_rows=rows)
+    totals = report["binding_reasons"]["totals"]
+    assert totals["binding_ms"] == 200.0 and totals["attributed_ms"] == 200.0
+    assert totals["by_reason_ms"] == {"identity_lookup": 100.0, "session_http": 100.0}
+
+
 def test_command_stage_request_owner_spans_supply_the_upstream_segment():
     owner = [
         {
@@ -554,3 +689,232 @@ def test_command_stage_request_owner_spans_supply_the_upstream_segment():
     assert report["segments"]["upstream"]["source"] == "command_stage"
     assert report["segments"]["upstream"]["duration_ms"]["p50_ms"] == 40.0
     assert report["segments"]["cleanup"]["source"] == "not_observed"
+
+
+def stage_marker(role="chat", *, final=False, dropped=0, records=1):
+    return {
+        "schema_version": 1, "event": "command_stage_drain", "role": role,
+        "records": records, "dropped": dropped, "final": final, "sequence": 1,
+        "pid": 4242, "write_failures": 0,
+    }
+
+
+def chat_span(started_ns=0, ended_ns=10 * MS, **extra):
+    row = {
+        "schema_version": 1, "role": "chat", "phase": "execution_run",
+        "request_id": None, "call_id": None, "run_id": "run-1", "operation_id": "op-1",
+        "attempt": 1, "command_kind": None, "reason": None, "started_ns": started_ns,
+        **extra,
+    }
+    return [
+        {**row, "event": "command_stage_open"},
+        {**row, "event": "command_stage", "ended_ns": ended_ns, "outcome": "ok"},
+    ]
+
+
+def test_evidence_expected_from_a_role_that_reported_nothing_is_incomplete():
+    """Absent evidence is not a clean gate. It is an unanswered question.
+
+    The old gate answered with {"dropped": 0, "drain_markers": 0, "ok": true} for
+    an empty file, which is the same answer it gave for a run that really did
+    lose nothing.
+    """
+    api_only = fixture_rows() + [stage_marker(role="api", final=True)]
+    report = summarize_command_stages(
+        sources={"api.command-stages.jsonl": api_only}, expected_roles=["api", "chat"]
+    )
+    assert report["integrity"]["status"] == "incomplete"
+    assert report["integrity"]["missing_evidence_roles"] == ["chat"]
+    assert report["integrity"]["expectation_source"] == "declared"
+    assert report["integrity"]["ok"] is False
+
+
+def test_a_role_that_was_never_expected_does_not_make_the_gate_incomplete():
+    """Baseline Chat has no command-stage module, so it owes no evidence."""
+    api_only = fixture_rows() + [stage_marker(role="api", final=True)]
+    report = summarize_command_stages(
+        sources={"api.command-stages.jsonl": api_only}, expected_roles=["api"]
+    )
+    assert report["integrity"]["status"] == "ok" and report["integrity"]["ok"] is True
+    assert report["integrity"]["observed_roles"] == ["api"]
+
+
+def test_a_process_that_ended_without_a_final_marker_is_named():
+    report = summarize_command_stages(
+        sources={
+            "api.command-stages.jsonl": fixture_rows() + [stage_marker(role="api", final=True)],
+            "chat.command-stages.jsonl": chat_span() + [stage_marker(role="chat")],
+        },
+        expected_roles=["api", "chat"],
+    )
+    assert report["integrity"]["status"] == "incomplete"
+    assert report["integrity"]["sources_without_final_marker"] == ["chat.command-stages.jsonl"]
+    assert report["integrity"]["sources"]["chat.command-stages.jsonl"]["roles"] == {"chat": 2}
+
+
+def test_one_process_losing_records_fails_the_whole_gate():
+    report = summarize_command_stages(
+        sources={
+            "api.command-stages.jsonl": fixture_rows() + [stage_marker(role="api", final=True)],
+            "chat.command-stages.jsonl": chat_span()
+            + [stage_marker(role="chat", final=True, dropped=3)],
+        },
+        expected_roles=["api", "chat"],
+    )
+    assert report["integrity"]["status"] == "failed" and report["integrity"]["dropped"] == 3
+    assert report["integrity"]["sources"]["api.command-stages.jsonl"]["dropped"] == 0
+
+
+def test_a_queue_wait_is_joined_to_the_command_its_pass_claimed():
+    """Queue records carry no identity, so only the pass id can attribute them."""
+    command_stages.reset()
+    try:
+        command_stages.bind()
+        command_stages.begin_runner_wait(reason="lifecycle", pass_id="pass-1")
+        command_stages.runner_acquired()
+        command_stages.bind(operation_id="op-9", run_id="run-9", attempt=1)
+        command_stages.note_pass("pass-1", claimed=1)
+        rows = [json.loads(json.dumps(row)) for row in command_stages.drain()]
+    finally:
+        command_stages.reset()
+    queue = next(
+        r for r in rows
+        if r["event"] == "command_stage" and r["phase"] == "execution_queue"
+    )
+    assert queue["operation_id"] is None and queue["pass_id"] == "pass-1"
+    claimed = next(r for r in rows if r["event"] == "command_stage_pass")
+    assert claimed["pass_id"] == "pass-1" and claimed["operation_id"] == "op-9"
+    assert claimed["run_id"] == "run-9" and claimed["attempt"] == 1
+    report = summarize_command_stages(rows)
+    assert report["pass_correlation"]["joined"] == 1
+    assert report["pass_correlation"]["spans_without_a_published_pass"] == 0
+    assert report["roles"]["chat"]["passes"] == {"records": 1, "claimed": 1, "empty": 0}
+
+
+def test_an_empty_scan_stays_distinguishable_from_a_command_bearing_pass():
+    command_stages.reset()
+    try:
+        command_stages.bind()
+        command_stages.note_pass("pass-2", claimed=0)
+        rows = [json.loads(json.dumps(row)) for row in command_stages.drain()]
+    finally:
+        command_stages.reset()
+    report = summarize_command_stages(rows)
+    assert report["roles"]["chat"]["passes"] == {"records": 1, "claimed": 0, "empty": 1}
+    assert rows[0]["operation_id"] is None
+
+
+def test_chat_queue_and_claim_are_pass_scoped_and_not_summed_into_a_command():
+    """ready_wait can overlap the queue wait of the pass that later claims it."""
+    assert "execution_queue" not in COMMAND_STAGE_ADDITIVE_PHASES["chat"]
+    assert "execution_claim" not in COMMAND_STAGE_ADDITIVE_PHASES["chat"]
+    assert "ready_wait" in COMMAND_STAGE_ADDITIVE_PHASES["chat"]
+    # Observation runs beside the work it observes, so it is not execution time.
+    assert "observer_wait" not in COMMAND_STAGE_ADDITIVE_PHASES["api"]
+    report = summarize_command_stages(chat_span() + [stage_marker(final=True)])
+    assert report["roles"]["chat"]["phases"]["execution_run"]["scope"] == "command"
+
+
+def test_periodic_collection_empties_the_chat_ring_before_shutdown(tmp_path, monkeypatch):
+    """A destination is somewhere to write, not something that writes.
+
+    The ring holds 20,000 records and an idle execution scan alone emits six per
+    pass, so a sink that only drains at shutdown loses the beginning of any real
+    run while the file it leaves behind still looks clean.
+    """
+    destination = tmp_path / "chat.command-stages.jsonl"
+    monkeypatch.setenv("COMMAND_STAGE_LOG", str(destination))
+
+    async def scenario():
+        command_stages.bind(operation_id="op-1", attempt=1)
+        with command_stages.phase("execution_run"):
+            pass
+        assert command_stages.start_collection(interval_seconds=0) is True
+        # Starting twice would leave two writers on one file.
+        assert command_stages.start_collection(interval_seconds=0) is False
+        try:
+            async with asyncio.timeout(5):
+                while not destination.exists():
+                    await asyncio.sleep(0)
+            async with asyncio.timeout(5):
+                while not any(
+                    row.get("event") == "command_stage_drain"
+                    for row in written(destination)
+                ):
+                    await asyncio.sleep(0)
+        finally:
+            await command_stages.stop_collection()
+
+    command_stages.reset()
+    try:
+        asyncio.run(scenario())
+        rows = written(destination)
+        markers = [row for row in rows if row["event"] == "command_stage_drain"]
+        assert [row["phase"] for row in rows if row["event"] == "command_stage"] == [
+            "execution_run"
+        ]
+        # Nothing is final while the process is still running.
+        assert markers and all(row["final"] is False for row in markers)
+        command_stages.drain_on_shutdown()
+        final = [r for r in written(destination) if r["event"] == "command_stage_drain"][-1]
+        assert final["final"] is True and final["role"] == "chat"
+    finally:
+        command_stages.reset()
+    report = summarize_command_stages(written(destination))
+    assert report["integrity"]["status"] == "ok"
+
+
+def test_a_failed_chat_drain_counts_the_records_it_took_as_dropped(tmp_path):
+    """Records leave the ring before the file is written, so a failed write is loss."""
+    blocked = tmp_path / "occupied"
+    blocked.write_text("not a directory")
+    command_stages.reset()
+    try:
+        command_stages.bind(operation_id="op-1", attempt=1)
+        with command_stages.phase("execution_run"):
+            pass
+        with pytest.raises(OSError):
+            command_stages.write_jsonl(blocked / "chat.command-stages.jsonl")
+        assert command_stages.dropped() == 2
+        assert command_stages.snapshot()["write_failures"] == 1
+        assert command_stages.snapshot()["buffered"] == 0
+    finally:
+        command_stages.reset()
+
+
+def test_records_emitted_from_execution_threads_are_not_lost_by_a_concurrent_drain():
+    """Lifecycle execution runs on threads, so the ring needs a lock, not luck."""
+    command_stages.reset()
+    try:
+        start = threading.Barrier(5)
+        drained: list[list] = []
+
+        def emit(index):
+            command_stages.bind(operation_id=f"op-{index}", attempt=1)
+            start.wait(timeout=30)
+            for _ in range(200):
+                with command_stages.phase("execution_run"):
+                    pass
+
+        def collect():
+            start.wait(timeout=30)
+            for _ in range(50):
+                drained.append(command_stages.drain())
+
+        threads = [threading.Thread(target=emit, args=(index,)) for index in range(4)]
+        threads.append(threading.Thread(target=collect))
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(60)
+        assert all(not thread.is_alive() for thread in threads)
+        collected = sum(len(batch) for batch in drained) + len(command_stages.drain())
+        # Two records per span, four threads, two hundred spans each.
+        assert collected == 4 * 200 * 2
+        assert command_stages.dropped() == 0
+    finally:
+        command_stages.reset()
+
+
+def written(path):
+    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]

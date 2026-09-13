@@ -286,9 +286,12 @@ class PostgresLifecycleCommandStore:
         batch_id = uuid4().hex
         with command_stages.phase("execution_claim", batch_id=batch_id):
             claims = self._claim_work(limit=limit)
-        return self._execute_claims(claims, batch_id=batch_id)
+            claimed_ns = time.monotonic_ns()
+        return self._execute_claims(claims, batch_id=batch_id, claimed_ns=claimed_ns)
 
-    def run_one_ready(self, *, recover_expired: bool = False) -> LifecycleProgress:
+    def run_one_ready(
+        self, *, recover_expired: bool = False, pass_id: str | None = None
+    ) -> LifecycleProgress:
         """Claim at most one ready command and execute it on the calling thread.
 
         The caller reaches this method only after it holds an execution slot, so
@@ -302,6 +305,13 @@ class PostgresLifecycleCommandStore:
         The global expired-generation sweep is not repeated per claim. It keeps
         its own period and batch in the caller that schedules it, and the per-run
         necessity check inside `_run_claim` is untouched.
+
+        `pass_id` is the consumer's own correlation id for this pass, allocated
+        before it asked for a runner slot. The queue and runner-wait records it
+        already wrote carry no identity at all, because no command was known
+        then; carrying the same id through the claim and publishing what this
+        pass took is what lets that wait be joined to the command it produced.
+        With concurrent consumers, temporal adjacency cannot recover that join.
         """
         if recover_expired:
             self._repository.recover_expired_inline_generation_leases(
@@ -309,8 +319,11 @@ class PostgresLifecycleCommandStore:
             )
         command_stages.bind()
         batch_id = uuid4().hex
-        with command_stages.phase("execution_claim", batch_id=batch_id):
+        with command_stages.phase("execution_claim", batch_id=batch_id, pass_id=pass_id):
             claims = self._claim_work(limit=1)
+            # The wait ends where the row is actually in hand, not where this
+            # method happens to call the sink next.
+            claimed_ns = time.monotonic_ns()
             if claims:
                 # The phase opened before any row was known, so the run id is a
                 # value this span learned while it ran. Rebinding here puts it in
@@ -318,9 +331,17 @@ class PostgresLifecycleCommandStore:
                 # null alone, so open and close still pair on the same key. The
                 # batch path cannot do this: one batch spans several runs.
                 command_stages.rebind(run_id=claims[0].run_id)
-        return self._execute_claims(claims, batch_id=batch_id)
+        if not claims:
+            # An empty scan still spent a runner slot. It is published with
+            # claimed=0 so it stays distinguishable from a command-bearing pass
+            # instead of disappearing.
+            command_stages.note_pass(pass_id, claimed=0)
+        return self._execute_claims(
+            claims, batch_id=batch_id, pass_id=pass_id, claimed_ns=claimed_ns
+        )
 
-    def _execute_claims(self, claims, *, batch_id: str) -> LifecycleProgress:
+    def _execute_claims(self, claims, *, batch_id: str, pass_id: str | None = None,
+                        claimed_ns: int | None = None) -> LifecycleProgress:
         waiting = succeeded = failed = 0
         for position, claim in enumerate(claims):
             # Every claim handed to one call runs on the one thread that entered
@@ -333,17 +354,27 @@ class PostgresLifecycleCommandStore:
                 attempt=claim.attempt_count,
                 run_id=claim.run_id,
             )
-            command_stages.close_ready_wait()
+            # Now that the identity is bound, this pass can say which command it
+            # claimed, against the id its queue wait already carries.
+            command_stages.note_pass(pass_id, claimed=1)
+            command_stages.close_ready_wait(ended_ns=claimed_ns)
+            reasons: list[str] = []
             try:
                 with command_stages.phase(
                     "execution_run", batch_id=batch_id, batch_position=position,
-                    batch_size=len(claims),
+                    batch_size=len(claims), pass_id=pass_id,
                 ):
-                    state = self._run_claim(claim)
+                    state = self._run_claim(claim, waiting_reasons=reasons)
             except Exception:
                 self._record_retry(claim, "LIFECYCLE_COMMAND_ERROR")
                 waiting += 1
                 continue
+            # The command returns to durable waiting only once this execution is
+            # over, so the wait opens here rather than inside the run. Opening it
+            # inside made every recorded wait start before its own execution_run
+            # closed, which is why the documented additive contract was false.
+            for reason in reasons:
+                command_stages.note_ready_wait(reason)
             if state is LifecycleCommandState.SUCCEEDED:
                 succeeded += 1
             elif state is LifecycleCommandState.FAILED:
@@ -602,7 +633,7 @@ class PostgresLifecycleCommandStore:
             for row in rows
         )
 
-    def _run_claim(self, claim: _WorkClaim) -> LifecycleCommandState:
+    def _run_claim(self, claim: _WorkClaim, *, waiting_reasons=None) -> LifecycleCommandState:
         with self._engine.connect() as conn:
             row = self._command_by_operation(conn, claim.operation_id, lock=False)
         if row is None:
@@ -647,7 +678,11 @@ class PostgresLifecycleCommandStore:
             if state is LifecycleCommandState.SUCCEEDED:
                 event_row = advanced
         for reason in waiting:
-            command_stages.note_ready_wait(reason)
+            # The wait itself is opened by the caller once this execution's span
+            # has closed. Readiness is an instant, not an interval, so it is
+            # published here where the transition committed.
+            if waiting_reasons is not None:
+                waiting_reasons.append(reason)
             command_stages.readiness(
                 due_at_source="committed_transition",
                 ready_commit_ns=time.monotonic_ns(),
