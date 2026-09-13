@@ -39,8 +39,10 @@ HARNESS_ROOT = "scripts/capacity"
 # The frozen commits this stage measures. Baseline Chat and API are ancestors of
 # their revised heads and carry no command-stage module at all, so command-stage
 # telemetry is structurally revised-only on both sides. The revised commits are
-# the R05 business trees: Chat settles a ready command at admission, the API
-# request dispatches its own command and applies a settled answer at once.
+# the R06 business trees: Chat persists a settled finalize once and reads the
+# pinned content through the cache; the API takes a settled completion in the
+# transaction that releases the sender and applies it under the same pair lock
+# as its barrier.
 REVISED_CHAT_COMMIT = "67ff3a07"
 REVISED_API_COMMIT = "2836c2b"
 BASELINE_CHAT_COMMIT = "290c2c82"

@@ -103,7 +103,7 @@ push와 배포는 하지 않았다.
 작성일 2026-09-13. **R06 판정: FAIL(목표 3,000ms에 경계에서 미달), 개선은 확인.** R05가 "다음에
 손댈 곳"으로 남긴 세 가지(Chat의 두 번 저장, API 트랜잭션 묶기, 헤더 재조회)를 각각 줄인 뒤 같은
 하네스, 같은 상한(E 조건)으로 end100을 다시 쟀다. revised p95는 2,899 / 3,046 / 3,354ms,
-baseline은 5,503 / 5,362 / 6,446ms다. 세 번 모두 revised가 baseline의 47~53%였지만 3,000ms
+baseline은 5,503 / 5,362 / 6,446ms다. 세 번 모두 revised가 baseline의 52~57%였지만 3,000ms
 아래로 들어온 것은 A 한 번뿐이다.
 
 ### 바꾼 것
@@ -136,7 +136,8 @@ R05 E와 같은 상한(Chat lifecycle 6스레드, API finalization lane 8, Chat 
 | B | 3,416 / 5,362 / 5,456 | 1,970 / **3,046** / 3,126 | 57% | FAIL(+46ms) |
 | C | 4,132 / 6,446 / 6,650 | 2,425 / **3,354** / 3,438 | 52% | FAIL |
 
-R05 E/G(3,461 / 3,561)보다 revised p95가 300~600ms 더 내려갔고 폭은 R05의 33%에서 약 48%로
+R05 E/G(3,461 / 3,561)보다 revised p95가 약 100~660ms 더 내려갔고(E 대비 562 / 415 / 107ms,
+G 대비 662 / 515 / 207ms, run C가 가장 작다) 폭은 R05의 33%에서 43~48%(A 47%, B 43%, C 48%)로
 커졌다. C는 baseline도 A·B보다 17% 느려 그 시간대에 호스트가 더 바빴다고 본다(다른 개발 스택은
 R05와 같이 함께 돌았다). 그래도 revised가 3,000ms를 안정적으로 밑돌지는 않는다. 100건 중 p95
 위치의 요청이 2.9~3.4초 사이에서 실행마다 흔들리므로 판정은 FAIL로 둔다. 다른 게이트(503,
@@ -153,6 +154,10 @@ R05와 같은 방식으로 intent commit 시작부터 observer 종료까지를 �
 | POST (Chat runner 대기 + accept_and_execute) | 906 ms | 1,324 ms | 1,449 ms | 1,673 ms | 1,258 / 1,935 |
 | POST 끝 → observer 종료 (barrier, apply) | 344 ms | 536 ms | 407 ms | 600 ms | 109 / 416 |
 | 합계 | 1,801 ms | 2,516 ms | 2,616 ms | 3,054 ms | 1,881 / 3,174 |
+
+이 표의 백분위는 분해 스크립트의 `sorted[int(q*n)]`(n=100이면 p95는 96번째 값)이고, 위
+end-probe.json의 p95는 nearest rank(95번째 값)라서 계산법이 다르다. 따라서 구간 p95를 더해
+probe p95와 맞추어 보면 안 된다.
 
 줄어든 곳은 둘이다. POST 구간이 p50 1,258→906ms로 Chat 접수 한 건이 가벼워진 만큼 줄었고,
 POST 전 풀 대기가 p95 1,575→1,098ms로 API 요청 하나가 연결을 꺼내 쓰는 횟수가 줄어든 만큼
@@ -177,4 +182,3 @@ Chat 접수 한 건(`command_commit`)은 서버 안에서 p50 119 / p95 251ms(A)
 
 Chat: `test_lifecycle_statement_budget_postgres.py`가 44로 GREEN, API: `count_commits` 시험이
 2로 GREEN(각 Task의 커밋에서 확인). end100 세 쌍은 위 표대로다. push와 배포는 하지 않았다.
-
