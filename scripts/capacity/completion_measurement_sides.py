@@ -42,9 +42,10 @@ HARNESS_ROOT = "scripts/capacity"
 # the R06 business trees: Chat persists a settled finalize once and reads the
 # pinned content through the cache; the API takes a settled completion in the
 # transaction that releases the sender and applies it under the same pair lock
-# as its barrier.
+# as its barrier. The API's b0e69b9 only rewrites comments over the measured
+# 2836c2b, so the frozen commit follows the tip the final worktree carries.
 REVISED_CHAT_COMMIT = "67ff3a07"
-REVISED_API_COMMIT = "2836c2b"
+REVISED_API_COMMIT = "b0e69b9"
 BASELINE_CHAT_COMMIT = "290c2c82"
 BASELINE_API_COMMIT = "7a116ab"
 
