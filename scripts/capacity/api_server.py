@@ -335,9 +335,43 @@ def _lifecycle_execution_snapshot(settings: Any) -> dict[str, Any]:
             "limit": getattr(settings, "call_finalization_concurrency", None),
             "events": _event_block(None, ()),
         }
-    budget = finalization_worker.control_budget()
+    # R01 removed the control execution lane, so a build after it has no
+    # control_budget at all. That is a deliberate absence, not a broken process:
+    # the API's own /internal/capacity reports control as null for the same
+    # reason. One harness has to read both builds, so the lane is reported
+    # absent here instead of raising, and the configured concurrency still
+    # carries the ceiling that remains meaningful.
+    read_budget = getattr(finalization_worker, "control_budget", None)
+    if read_budget is None:
+        return {
+            "available": True,
+            "control_lane": "absent",
+            "budget_initialized": False,
+            "active": None,
+            "waiting": None,
+            "limit": getattr(settings, "call_finalization_concurrency", None),
+            "events": _event_block(
+                getattr(finalization_worker, "lifecycle_events", None),
+                (
+                    "purpose",
+                    "active",
+                    "waiting",
+                    "due_age_ms",
+                    "claim_wait_ms",
+                    "execution_ms",
+                    "outcome",
+                    "reason",
+                ),
+            ),
+            "budget_events": _event_block(
+                getattr(finalization_worker, "budget_events", None),
+                ("role", "active", "waiting", "limit", "outcome"),
+            ),
+        }
+    budget = read_budget()
     return {
         "available": True,
+        "control_lane": "present",
         "budget_initialized": budget is not None,
         "active": _gauge(budget, "active", 0) if budget is not None else 0,
         "waiting": _gauge(budget, "waiting", 0) if budget is not None else 0,

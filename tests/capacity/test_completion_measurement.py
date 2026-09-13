@@ -1069,3 +1069,46 @@ def test_a_changed_pool_size_is_still_a_configured_difference():
     resized = limits()
     resized["api"]["db_pool"] = {"size": 9, "overflow": 0, "checked_out": 0}
     assert [d["field"] for d in limit_differences(limits(), resized)] == ["api.db_pool.size"]
+
+
+def test_the_clip_metrics_snapshot_reads_a_build_without_the_control_lane():
+    # R01 removed control_budget. The harness must read both builds, because one
+    # harness measures both sides. Before this, the revised API answered the
+    # mixed driver's startup probe with a 500 and the run never began.
+    from scripts.capacity.api_server import _lifecycle_execution_snapshot
+
+    after_r01 = SimpleNamespace(lifecycle_events=None, budget_events=None)
+    before_r01 = SimpleNamespace(
+        control_budget=lambda: SimpleNamespace(active=1, waiting=0, limit=4),
+        lifecycle_events=None,
+        budget_events=None,
+    )
+    settings = SimpleNamespace(call_finalization_concurrency=4)
+
+    with_module = {"app.services.conversation": SimpleNamespace()}
+    import scripts.capacity.api_server as server
+
+    saved = sys.modules.get("app.services.conversation")
+    try:
+        sys.modules["app.services.conversation"] = SimpleNamespace(
+            finalization_worker=after_r01
+        )
+        absent = server._lifecycle_execution_snapshot(settings)
+        sys.modules["app.services.conversation"] = SimpleNamespace(
+            finalization_worker=before_r01
+        )
+        present = server._lifecycle_execution_snapshot(settings)
+    finally:
+        if saved is None:
+            sys.modules.pop("app.services.conversation", None)
+        else:
+            sys.modules["app.services.conversation"] = saved
+    assert with_module is not None
+
+    assert absent["control_lane"] == "absent"
+    assert absent["available"] is True
+    assert absent["active"] is None and absent["waiting"] is None
+    assert absent["limit"] == 4
+
+    assert present["control_lane"] == "present"
+    assert present["active"] == 1 and present["limit"] == 4
