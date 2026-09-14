@@ -101,11 +101,9 @@ def _snapshot_db(conn, role):
         }
         counts = {
             "dialogue_committed": "SELECT count(*) FROM runtime.dialogue_turns",
-            "outputs": "SELECT count(*) FROM runtime.turn_outputs",
             "raw_assessment_results": "SELECT count(*) FROM runtime.assessment_results",
             "projected_assessments": "SELECT count(*) FROM runtime.turn_assessments",
             "settlements": "SELECT count(*) FROM runtime.settlements",
-            "retired_delivery_rows": "SELECT count(*) FROM runtime.terminal_delivery_jobs",
             "max_member_outstanding": (
                 "SELECT coalesce(max(n),0) FROM (SELECT count(*) n FROM runtime.assessm"
                 "ent_admission_credits c JOIN runtime.chapter_runs r ON r.id=c.run_id W"
@@ -400,9 +398,6 @@ def _collect(expected, runtime_path):
         "dialogue": (
             "SELECT run_id,turn_no,client_message_id,user_message,character_dialogu"
             "e FROM runtime.dialogue_turns WHERE run_id=ANY(%s)"
-        ),
-        "outputs": (
-            "SELECT job_id,run_id,turn_no,segments FROM runtime.turn_outputs WHERE run_id=ANY(%s)"
         ),
         "events": (
             "SELECT job_id,event_id,event_type,payload FROM runtime.generation_even"
@@ -783,7 +778,6 @@ def _evaluate(expected, data, *, require_drained=True):
                 fail("API_GENERATION_TERMINAL_IDENTITY_MISMATCH", e)
         dialogue = matching("dialogue", run_id=run_id, client_message_id=e["client_message_id"])
         opening = e.get("kind", "message") == "opening"
-        outputs = matching("outputs", job_id=job["job_id"])
         segments = job.get("committed_segments")
         if not failed_allowed:
             if (
@@ -798,11 +792,6 @@ def _evaluate(expected, data, *, require_drained=True):
             ):
                 fail("COMMITTED_SEGMENTS_INVALID", e)
                 segments = []
-            # Current inline commits store output in generation_jobs, not the
-            # legacy presentation turn_outputs table. If legacy rows exist they
-            # still must agree, but their absence is not data loss.
-            if len(outputs) > 1 or (outputs and outputs[0]["segments"] != segments):
-                fail("LEGACY_OUTPUT_DISAGREES_WITH_COMMITTED_SEGMENTS", e)
             if latest and latest.get("payload", {}).get("segments") != segments:
                 fail("TERMINAL_SEGMENTS_DISAGREE_WITH_COMMIT", e)
             http_segments = e.get("http_segments")
@@ -830,10 +819,6 @@ def _evaluate(expected, data, *, require_drained=True):
                         or d["user_message"] != job["user_text"]
                     ):
                         fail("COMMITTED_DIALOGUE_IDENTITY_MISMATCH", e)
-                    if outputs and (
-                        outputs[0]["run_id"] != run_id or outputs[0]["turn_no"] != d["turn_no"]
-                    ):
-                        fail("TURN_OUTPUT_IDENTITY_MISMATCH", e)
                     if " ".join(d["character_dialogue"].split()) != " ".join(
                         " ".join(s["text"] for s in segments).split()
                     ):
@@ -1275,14 +1260,6 @@ def _self_test():
                 "character_dialogue": "reply",
             }
         ],
-        "outputs": [
-            {
-                "job_id": "synthetic-job",
-                "run_id": "synthetic-run",
-                "turn_no": 1,
-                "segments": [{"text": "reply"}],
-            }
-        ],
         "events": [
             {
                 "job_id": "synthetic-job",
@@ -1386,12 +1363,7 @@ def _self_test():
     assert not _evaluate(expected + wrong_http, data)["ok"], "audit missed wrong HTTP replay text"
     uncertain = [dict(expected[0], status="disconnected", end_expected=False)]
     assert not _evaluate(uncertain, data)["ok"], "unknown acceptance must not pass"
-    current_inline = copy.deepcopy(data)
-    current_inline["outputs"].clear()
-    assert _evaluate(expected, current_inline)["ok"], (
-        "current inline does not create legacy turn_outputs"
-    )
-    authored = copy.deepcopy(current_inline)
+    authored = copy.deepcopy(data)
     authored["runs"][0].update(current_turn_no=0, assessed_through_turn=0)
     authored["aggregates"][0]["assessed_through_turn"] = 0
     authored["jobs"][0].update(turn_no=0, committed_turn_no=0)

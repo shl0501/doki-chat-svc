@@ -16,7 +16,7 @@ SCRIPT = (SCRIPTS_DIR / "chat_restore_smoke.sh").read_text(
 def test_restore_smoke_checks_the_database_is_at_alembic_head() -> None:
     assert "alembic heads" in SCRIPT
     assert "alembic_version" in SCRIPT
-    assert 'RQC_RESTORE_EXPECTED_ALEMBIC_HEAD" != "0022_deferred_lifecycle_capacity"' in SCRIPT
+    assert 'RQC_RESTORE_EXPECTED_ALEMBIC_HEAD" != "0023_drop_legacy_presentation"' in SCRIPT
 
 
 def test_restore_smoke_checks_the_content_release_head() -> None:
@@ -107,7 +107,7 @@ def test_restore_smoke_checks_restored_runtime_evidence(
         "    database = command[command.index('-d') + 1]\n"
         "    if 'quest_playthroughs' in sql: raise SystemExit(82)\n"
         "    if \"SELECT 'alembic='\" in sql:\n"
-        "        output = ('alembic=0022_deferred_lifecycle_capacity\\n'\n"
+        "        output = ('alembic=0023_drop_legacy_presentation\\n'\n"
         "                  'release=release-fixture\\n'\n"
         "                  'runs=2\\nopen_run_snapshots=1\\n')\n"
         "        if 'open_runs_without_snapshot=' in sql:\n"
@@ -127,7 +127,7 @@ def test_restore_smoke_checks_restored_runtime_evidence(
         '        print(\'["run-fixture","release-fixture",1,2,3]\')\n'
         "elif command[-2:] == ['alembic', 'heads']:\n"
         "    print(os.environ.get('RQC_FAKE_ALEMBIC_HEAD', "
-        "'0022_deferred_lifecycle_capacity') + ' (head)')\n"
+        "'0023_drop_legacy_presentation') + ' (head)')\n"
         "raise SystemExit(0)\n",
         encoding="utf-8",
     )

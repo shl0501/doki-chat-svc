@@ -528,64 +528,6 @@ generation_jobs = sa.Table(
     ),
 )
 
-presentation_jobs = sa.Table(
-    "presentation_jobs",
-    metadata,
-    sa.Column(
-        "job_id",
-        sa.Text,
-        sa.ForeignKey("runtime.generation_jobs.job_id"),
-        primary_key=True,
-    ),
-    sa.Column("run_id", sa.Text, sa.ForeignKey("runtime.chapter_runs.id"), nullable=False),
-    sa.Column("turn_no", sa.Integer, nullable=False),
-    sa.Column("generation_attempt", sa.Integer, nullable=False),
-    sa.Column("tts_client_id", sa.Text),
-    sa.Column("preset_id", sa.Text),
-    sa.Column("status", sa.Text, nullable=False, server_default=sa.text("'PENDING'")),
-    sa.Column("attempts", sa.Integer, nullable=False, server_default=sa.text("0")),
-    sa.Column("claim_version", sa.Integer, nullable=False, server_default=sa.text("0")),
-    sa.Column("next_retry_at", sa.TIMESTAMP(timezone=True)),
-    sa.Column("lease_expires_at", sa.TIMESTAMP(timezone=True)),
-    sa.Column("last_error_code", sa.Text),
-    _created_at(),
-    sa.Column(
-        "updated_at", sa.TIMESTAMP(timezone=True), nullable=False, server_default=sa.text("now()")
-    ),
-    sa.CheckConstraint(
-        "status IN ('PENDING','RUNNING','DONE','FAILED')",
-        name="ck_presentation_jobs_status",
-    ),
-    sa.Index(
-        "idx_presentation_jobs_sweep",
-        "status",
-        "next_retry_at",
-        "created_at",
-        postgresql_where=sa.text("status <> 'DONE'"),
-    ),
-)
-
-turn_outputs = sa.Table(
-    "turn_outputs",
-    metadata,
-    sa.Column("turn_output_id", sa.Text, primary_key=True),
-    sa.Column(
-        "job_id",
-        sa.Text,
-        sa.ForeignKey("runtime.generation_jobs.job_id"),
-        nullable=False,
-        unique=True,
-    ),
-    sa.Column("run_id", sa.Text, sa.ForeignKey("runtime.chapter_runs.id"), nullable=False),
-    sa.Column("turn_no", sa.Integer, nullable=False),
-    sa.Column("segments", JSONB, nullable=False),
-    sa.Column("audio_refs", JSONB, nullable=False),
-    sa.Column("preset_ref", sa.Text),
-    sa.Column("video_ref", sa.Text),
-    _created_at(),
-    sa.UniqueConstraint("run_id", "turn_no", name="uq_turn_outputs_run_turn"),
-)
-
 generation_events = sa.Table(
     "generation_events",
     metadata,
@@ -615,72 +557,6 @@ generation_events = sa.Table(
         postgresql_where=sa.text("event_type IN ('output_ready', 'failed')"),
     ),
 )
-
-# Retired terminal-delivery outbox retained for historical migration compatibility.
-# Runtime generation commits no longer insert rows here.
-terminal_delivery_jobs = sa.Table(
-    "terminal_delivery_jobs",
-    metadata,
-    sa.Column(
-        "event_id",
-        sa.BigInteger,
-        sa.ForeignKey("runtime.generation_events.event_id"),
-        primary_key=True,
-    ),
-    sa.Column("job_id", sa.Text, sa.ForeignKey("runtime.generation_jobs.job_id"), nullable=False),
-    sa.Column("run_id", sa.Text, sa.ForeignKey("runtime.chapter_runs.id"), nullable=False),
-    sa.Column("turn_no", sa.Integer, nullable=False),
-    sa.Column("user_id", sa.Text, nullable=False),
-    sa.Column("client_message_id", sa.Text, nullable=False),
-    sa.Column("event_type", sa.Text, nullable=False),
-    sa.Column("generation_attempt", sa.Integer, nullable=False),
-    sa.Column("execution_mode", sa.Text, nullable=False),
-    sa.Column("payload", JSONB, nullable=False),
-    sa.Column("status", sa.Text, nullable=False, server_default=sa.text("'PENDING'")),
-    sa.Column("attempts", sa.Integer, nullable=False, server_default=sa.text("0")),
-    sa.Column("claim_version", sa.Integer, nullable=False, server_default=sa.text("0")),
-    sa.Column("next_retry_at", sa.TIMESTAMP(timezone=True)),
-    sa.Column("lease_expires_at", sa.TIMESTAMP(timezone=True)),
-    sa.Column("last_error_code", sa.Text),
-    sa.Column("last_http_status", sa.Integer),
-    _created_at(),
-    sa.Column(
-        "updated_at", sa.TIMESTAMP(timezone=True), nullable=False, server_default=sa.text("now()")
-    ),
-    sa.CheckConstraint(
-        "status IN ('PENDING','RUNNING','DONE','FAILED','DEAD')",
-        name="ck_terminal_delivery_jobs_status",
-    ),
-    sa.CheckConstraint(
-        "event_type IN ('output_ready','failed')",
-        name="ck_terminal_delivery_jobs_event_type",
-    ),
-    sa.CheckConstraint(
-        "last_http_status IS NULL OR last_http_status BETWEEN 100 AND 599",
-        name="ck_terminal_delivery_jobs_last_http_status",
-    ),
-    sa.Index(
-        "idx_terminal_delivery_jobs_sweep",
-        "status",
-        "next_retry_at",
-        "created_at",
-        postgresql_where=sa.text("status IN ('PENDING','RUNNING','FAILED')"),
-    ),
-    sa.Index(
-        "uq_terminal_delivery_running_user",
-        "user_id",
-        unique=True,
-        postgresql_where=sa.text("status = 'RUNNING'"),
-    ),
-    sa.Index(
-        "idx_terminal_delivery_unresolved_lane",
-        "user_id",
-        "created_at",
-        "event_id",
-        postgresql_where=sa.text("status IN ('PENDING','RUNNING','FAILED')"),
-    ),
-)
-
 
 LIFECYCLE_COMMAND_STATES = ("PENDING", "WAITING_ASSESSMENT", "SUCCEEDED", "FAILED")
 LIFECYCLE_COMMAND_KINDS = ("FINALIZE", "CLOSE_WITHOUT_SETTLEMENT")

@@ -8,7 +8,6 @@ from threading import Event
 import pytest
 import sqlalchemy as sa
 
-from relationship_quest_chat.adapters.storage.postgres import schema
 from relationship_quest_chat.adapters.storage.postgres.repository import (
     PostgresChapterRunRepository,
 )
@@ -25,7 +24,9 @@ from tests.support.run_scenarios import created_run, postgres_contract_repositor
 pytestmark = pytest.mark.pg
 
 
-def test_committed_terminal_does_not_write_historical_delivery_queue(pg_clean) -> None:
+def test_committed_terminal_has_no_historical_delivery_queue(pg_clean) -> None:
+    """은퇴한 presentation outbox 표는 head 스키마에 없다 — 커밋이 거기 쓸 수도 없다."""
+
     repository = postgres_contract_repository(pg_clean)
     created_run(repository, "run-no-delivery")
     job = start_inline_attempt(repository, "run-no-delivery", "message-1").job
@@ -35,12 +36,18 @@ def test_committed_terminal_does_not_write_historical_delivery_queue(pg_clean) -
     stored = repository.load_run("run-no-delivery")
     events = repository.generation_events_after("run-no-delivery", after_event_id=0)
     with pg_clean.connect() as connection:
-        queue_count = connection.scalar(
-            sa.select(sa.func.count()).select_from(schema.terminal_delivery_jobs)
+        retired = set(
+            connection.execute(
+                sa.text(
+                    "SELECT table_name FROM information_schema.tables "
+                    "WHERE table_schema = 'runtime' AND table_name IN "
+                    "('terminal_delivery_jobs', 'turn_outputs', 'presentation_jobs')"
+                )
+            ).scalars()
         )
     assert stored.snapshot.dialogue_turns[-1].character_dialogue == "stored reply"
     assert events[-1].event_type == "output_ready"
-    assert queue_count == 0
+    assert retired == set()
 
 
 @pytest.mark.parametrize("winner", ["admission", "close"])

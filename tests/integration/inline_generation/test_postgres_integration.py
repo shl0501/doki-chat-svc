@@ -284,12 +284,11 @@ def test_pg_attempt_two_commit_fences_stale_attempt_one_cleanup_and_replays_once
             sa.text(
                 "SELECT "
                 "(SELECT count(*) FROM runtime.dialogue_turns WHERE run_id=:run_id), "
-                "(SELECT count(*) FROM runtime.assessment_jobs WHERE run_id=:run_id), "
-                "(SELECT count(*) FROM runtime.presentation_jobs WHERE run_id=:run_id)"
+                "(SELECT count(*) FROM runtime.assessment_jobs WHERE run_id=:run_id)"
             ),
             {"run_id": run_id},
         ).one()
-    assert tuple(counts) == (1, 1, 0)
+    assert tuple(counts) == (1, 1)
 
     store = RunStore(
         pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()),

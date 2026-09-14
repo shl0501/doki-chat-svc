@@ -1,6 +1,6 @@
 # chat-svc Aggregate 스키마 운영 해설
 
-현재 Alembic baseline은 `0001_initial_schema`이고 head는 `0022_deferred_lifecycle_capacity`다. 현재
+현재 Alembic baseline은 `0001_initial_schema`이고 head는 `0023_drop_legacy_presentation`다. 현재
 baseline의 `0008_run_voice_id` DB에는 C2 migration을 additive in-place upgrade로 적용하며 기존
 authoring/runtime 데이터를 보존한다. baseline 이전 legacy migration DB만 직접 전환 대상으로
 취급해 승인된 환경별 절차로 reset한 뒤 빈 DB에 baseline을 적용한다. 이 문서의 시각 해설은
@@ -49,7 +49,7 @@ runtime 배포 순서는 **migrate → serve**다. 콘텐츠 변경은 독립 ba
 revision → validation/evidence → review → promotion 경로다.
 
 1. `alembic upgrade head`로 `0001_initial_schema` baseline부터 head
-   `0022_deferred_lifecycle_capacity`까지 적용한다.
+   `0023_drop_legacy_presentation`까지 적용한다.
 2. 기존 `content_release_head`와 nonempty membership을 확인한 뒤 API와 worker를 시작한다.
 3. authoring change는 backoffice가 승인된 immutable revision에서 새 forward release를
    만들고 verify/reconcile한다. chat runtime deployment에는 writer credential/job이 없다.
@@ -114,7 +114,7 @@ chapter_runs, dialogue_turns, assessment_results, assessment_projection_jobs,
 turn_assessments,
 relationship_events, topic_events, objective_events, chapter_run_aggregate,
 final_proposals, settlements, assessment_jobs, generation_jobs,
-presentation_jobs, turn_outputs, generation_events, terminal_delivery_jobs
+generation_events
 ```
 
 ### assessment raw result와 ordered projection
@@ -140,10 +140,11 @@ projection job → aggregate → public run cursor 순서이며 inference job을
 projection 중 도착한 결과의 requested version 증가가 사라지지 않고, provider나 외부 I/O가
 aggregate write transaction 안에서 실행되지 않는다.
 
-`presentation_jobs`와 `turn_outputs`는 이번 릴리스 코드가 더 이상 읽고 쓰지 않는다. 테이블은
-스키마에 남겨 한 릴리스를 유지한 뒤, 다음 릴리스에서 별도 migration으로 drop한다.
-
-`terminal_delivery_jobs`는 과거 migration 호환성을 위해 보존하지만 새 작업을 등록하거나 실행하지 않는다. 대화 본문은 Chat에 남으며 API가 유한 조회로 읽는다.
+은퇴한 presentation outbox(`presentation_jobs`, `turn_outputs`)와 terminal delivery outbox
+(`terminal_delivery_jobs`)는 `0023_drop_legacy_presentation`이 지웠다. 이 표들은 inline
+generation 전환 뒤 어떤 코드도 읽거나 쓰지 않았고, 한 릴리스 동안 스키마에만 남아 있었다.
+downgrade는 표의 모양만 되살리며 행은 복원하지 않는다. 대화 본문은 Chat에 남으며 API가 유한
+조회로 읽는다.
 
 ## 4. 제거된 runtime 구조
 
@@ -158,7 +159,7 @@ Git 이력과 역사 설계 문서는 당시 결정을 보존하지만 현재 �
 
 ## 5. 백업·복원과 전환
 
-restore smoke는 source와 restored DB가 모두 image head(`0022_deferred_lifecycle_capacity`, baseline `0001_initial_schema`)인지, Aggregate head가 있는지,
+restore smoke는 source와 restored DB가 모두 image head(`0023_drop_legacy_presentation`, baseline `0001_initial_schema`)인지, Aggregate head가 있는지,
 open run마다 snapshot이 있는지, snapshot membership FK가 모두 해소되는지를 비교한다. reset은 이
 smoke의 실행 내용이 아니며, 실제 개발·스테이징 reset, 최초 Aggregate publish, 배포와 end-to-end
 smoke는 대상 환경과 별도 승인이 필요한 후속 운영 작업이다.

@@ -130,7 +130,8 @@ API 정산 작업자가 처리한다. 새 Chat 코드는 전달 큐를 등록하
 4. deployments의 `turn-result-delivery-worker` 역할 매핑과 로컬 Compose 서비스를 제거한다.
    매핑 삭제는 실행 중인 ECS 서비스의 종료를 대신하지 않는다. 별도로 남은 task role·log·
    Terraform export를 퇴역시키며, 검토 없이 운영 자원을 삭제하지 않는다.
-5. 기존 `runtime.terminal_delivery_jobs`와 과거 migration은 남긴다. API의 내부 terminal
+5. `runtime.terminal_delivery_jobs`는 한 릴리스 동안 남겨 둔 뒤
+   `0023_drop_legacy_presentation`이 지웠다. 과거 migration은 그대로 남는다. API의 내부 terminal
    수신 endpoint는 과도기 중복 전달에도 본문을 복제하지 않고 멱등 참조 반영을 사용한다.
 6. staging에서 완료 SSE가 끊긴 뒤 이력을 다시 조회하여 본문·순서·메시지 ID를 확인한다.
    같은 요청의 동시 재시도, 실패 후 재시도, 오프닝, 사진과 통화 마커도 확인한다.
@@ -440,8 +441,10 @@ call-session intent를 이해하는 호환 image로 진행하며, 단순히 배�
 2. outbox가 비었음을 확인한다 — 다음 질의가 0을 반환할 때까지 기다린다:
    `SELECT count(*) FROM runtime.presentation_jobs WHERE status IN ('PENDING','RUNNING')`
 3. 0이 확인되면 `chat-presentation-worker` 컨테이너를 내린다.
-4. `presentation_jobs`와 `turn_outputs` 테이블은 이번 릴리스에서 유지하고, 다음 릴리스에서
-   별도 migration 계획으로 drop한다.
+4. `presentation_jobs`와 `turn_outputs` 테이블은 그 릴리스에서 유지했고, 다음 릴리스의
+   `0023_drop_legacy_presentation`이 `terminal_delivery_jobs`와 함께 drop했다. 이 migration이
+   포함된 image로 올리기 전에 위 2번 소진 질의가 0인지 다시 확인한다 — drop은 남은 행을
+   복원하지 않는다.
 
 ## 애플리케이션 rollback
 
@@ -490,6 +493,11 @@ rollback 성공으로 처리하지 않는다. 현재 safety-capable digest로 ro
 프로세스가 없어 구 세계의 audio/video 전달은 컨테이너가 돌아올 때까지 깨진 채로 남는다.
 컨테이너를 내리는 순서 자체는 이 절차 바로 앞의 **presentation worker 제거 배포 순서**를
 따른다 — 소진 게이트가 0이 되기 전에 내리지 않는다.
+
+`0023_drop_legacy_presentation`이 적용된 DB에는 `presentation_jobs`와 `turn_outputs`가 없다.
+그 표에 쓰는 구 image로 되돌리려면 먼저 `alembic downgrade 0022_deferred_lifecycle_capacity`로
+표의 모양을 되살려야 한다. 지워진 행은 돌아오지 않으므로, 이 rollback은 구 image가 새로
+기록하는 항목만 소비한다.
 
 traffic이 멈춘 상태에서 다음 순서를 지킨다.
 

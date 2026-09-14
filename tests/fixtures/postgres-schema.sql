@@ -1284,29 +1284,6 @@ CREATE TABLE runtime.objective_events (
 
 
 --
--- Name: presentation_jobs; Type: TABLE; Schema: runtime; Owner: -
---
-
-CREATE TABLE runtime.presentation_jobs (
-    job_id text NOT NULL,
-    run_id text NOT NULL,
-    turn_no integer NOT NULL,
-    generation_attempt integer NOT NULL,
-    tts_client_id text,
-    preset_id text,
-    status text DEFAULT 'PENDING'::text NOT NULL,
-    attempts integer DEFAULT 0 NOT NULL,
-    claim_version integer DEFAULT 0 NOT NULL,
-    next_retry_at timestamp with time zone,
-    lease_expires_at timestamp with time zone,
-    last_error_code text,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT ck_presentation_jobs_status CHECK ((status = ANY (ARRAY['PENDING'::text, 'RUNNING'::text, 'DONE'::text, 'FAILED'::text])))
-);
-
-
---
 -- Name: relationship_events; Type: TABLE; Schema: runtime; Owner: -
 --
 
@@ -1443,36 +1420,6 @@ CREATE TABLE runtime.settlements (
 
 
 --
--- Name: terminal_delivery_jobs; Type: TABLE; Schema: runtime; Owner: -
---
-
-CREATE TABLE runtime.terminal_delivery_jobs (
-    event_id bigint NOT NULL,
-    job_id text NOT NULL,
-    run_id text NOT NULL,
-    turn_no integer NOT NULL,
-    user_id text NOT NULL,
-    client_message_id text NOT NULL,
-    event_type text NOT NULL,
-    generation_attempt integer NOT NULL,
-    execution_mode text NOT NULL,
-    payload jsonb NOT NULL,
-    status text DEFAULT 'PENDING'::text NOT NULL,
-    attempts integer DEFAULT 0 NOT NULL,
-    claim_version integer DEFAULT 0 NOT NULL,
-    next_retry_at timestamp with time zone,
-    lease_expires_at timestamp with time zone,
-    last_error_code text,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    last_http_status integer,
-    CONSTRAINT ck_terminal_delivery_jobs_event_type CHECK ((event_type = ANY (ARRAY['output_ready'::text, 'failed'::text]))),
-    CONSTRAINT ck_terminal_delivery_jobs_last_http_status CHECK (((last_http_status IS NULL) OR ((last_http_status >= 100) AND (last_http_status <= 599)))),
-    CONSTRAINT ck_terminal_delivery_jobs_status CHECK ((status = ANY (ARRAY['PENDING'::text, 'RUNNING'::text, 'DONE'::text, 'FAILED'::text, 'DEAD'::text])))
-);
-
-
---
 -- Name: topic_events; Type: TABLE; Schema: runtime; Owner: -
 --
 
@@ -1496,23 +1443,6 @@ CREATE TABLE runtime.turn_assessments (
     assessor_version text NOT NULL,
     payload jsonb NOT NULL,
     received_at timestamp with time zone DEFAULT now() NOT NULL
-);
-
-
---
--- Name: turn_outputs; Type: TABLE; Schema: runtime; Owner: -
---
-
-CREATE TABLE runtime.turn_outputs (
-    turn_output_id text NOT NULL,
-    job_id text NOT NULL,
-    run_id text NOT NULL,
-    turn_no integer NOT NULL,
-    segments jsonb NOT NULL,
-    audio_refs jsonb NOT NULL,
-    preset_ref text,
-    video_ref text,
-    created_at timestamp with time zone DEFAULT now() NOT NULL
 );
 
 
@@ -1957,14 +1887,6 @@ ALTER TABLE ONLY runtime.run_content_snapshots
 
 
 --
--- Name: presentation_jobs presentation_jobs_pkey; Type: CONSTRAINT; Schema: runtime; Owner: -
---
-
-ALTER TABLE ONLY runtime.presentation_jobs
-    ADD CONSTRAINT presentation_jobs_pkey PRIMARY KEY (job_id);
-
-
---
 -- Name: relationship_events relationship_events_pkey; Type: CONSTRAINT; Schema: runtime; Owner: -
 --
 
@@ -2053,14 +1975,6 @@ ALTER TABLE ONLY runtime.settlements
 
 
 --
--- Name: terminal_delivery_jobs terminal_delivery_jobs_pkey; Type: CONSTRAINT; Schema: runtime; Owner: -
---
-
-ALTER TABLE ONLY runtime.terminal_delivery_jobs
-    ADD CONSTRAINT terminal_delivery_jobs_pkey PRIMARY KEY (event_id);
-
-
---
 -- Name: topic_events topic_events_pkey; Type: CONSTRAINT; Schema: runtime; Owner: -
 --
 
@@ -2074,22 +1988,6 @@ ALTER TABLE ONLY runtime.topic_events
 
 ALTER TABLE ONLY runtime.turn_assessments
     ADD CONSTRAINT turn_assessments_pkey PRIMARY KEY (run_id, turn_no, assessor_version);
-
-
---
--- Name: turn_outputs turn_outputs_job_id_key; Type: CONSTRAINT; Schema: runtime; Owner: -
---
-
-ALTER TABLE ONLY runtime.turn_outputs
-    ADD CONSTRAINT turn_outputs_job_id_key UNIQUE (job_id);
-
-
---
--- Name: turn_outputs turn_outputs_pkey; Type: CONSTRAINT; Schema: runtime; Owner: -
---
-
-ALTER TABLE ONLY runtime.turn_outputs
-    ADD CONSTRAINT turn_outputs_pkey PRIMARY KEY (turn_output_id);
 
 
 --
@@ -2114,14 +2012,6 @@ ALTER TABLE ONLY runtime.generation_jobs
 
 ALTER TABLE ONLY runtime.lifecycle_commands
     ADD CONSTRAINT uq_lifecycle_commands_run UNIQUE (run_id);
-
-
---
--- Name: turn_outputs uq_turn_outputs_run_turn; Type: CONSTRAINT; Schema: runtime; Owner: -
---
-
-ALTER TABLE ONLY runtime.turn_outputs
-    ADD CONSTRAINT uq_turn_outputs_run_turn UNIQUE (run_id, turn_no);
 
 
 --
@@ -2293,31 +2183,10 @@ CREATE INDEX idx_lifecycle_commands_due ON runtime.lifecycle_commands USING btre
 
 
 --
--- Name: idx_presentation_jobs_sweep; Type: INDEX; Schema: runtime; Owner: -
---
-
-CREATE INDEX idx_presentation_jobs_sweep ON runtime.presentation_jobs USING btree (status, next_retry_at, created_at) WHERE (status <> 'DONE'::text);
-
-
---
 -- Name: idx_session_run_aliases_run; Type: INDEX; Schema: runtime; Owner: -
 --
 
 CREATE INDEX idx_session_run_aliases_run ON runtime.session_run_aliases USING btree (run_id);
-
-
---
--- Name: idx_terminal_delivery_jobs_sweep; Type: INDEX; Schema: runtime; Owner: -
---
-
-CREATE INDEX idx_terminal_delivery_jobs_sweep ON runtime.terminal_delivery_jobs USING btree (status, next_retry_at, created_at) WHERE (status = ANY (ARRAY['PENDING'::text, 'RUNNING'::text, 'FAILED'::text]));
-
-
---
--- Name: idx_terminal_delivery_unresolved_lane; Type: INDEX; Schema: runtime; Owner: -
---
-
-CREATE INDEX idx_terminal_delivery_unresolved_lane ON runtime.terminal_delivery_jobs USING btree (user_id, created_at, event_id) WHERE (status = ANY (ARRAY['PENDING'::text, 'RUNNING'::text, 'FAILED'::text]));
 
 
 --
@@ -2381,13 +2250,6 @@ CREATE UNIQUE INDEX uq_generation_jobs_active_run ON runtime.generation_jobs USI
 --
 
 CREATE UNIQUE INDEX uq_generation_jobs_opening_run ON runtime.generation_jobs USING btree (run_id) WHERE (turn_no = 0);
-
-
---
--- Name: uq_terminal_delivery_running_user; Type: INDEX; Schema: runtime; Owner: -
---
-
-CREATE UNIQUE INDEX uq_terminal_delivery_running_user ON runtime.terminal_delivery_jobs USING btree (user_id) WHERE (status = 'RUNNING'::text);
 
 
 --
@@ -2917,22 +2779,6 @@ ALTER TABLE ONLY runtime.objective_events
 
 
 --
--- Name: presentation_jobs presentation_jobs_job_id_fkey; Type: FK CONSTRAINT; Schema: runtime; Owner: -
---
-
-ALTER TABLE ONLY runtime.presentation_jobs
-    ADD CONSTRAINT presentation_jobs_job_id_fkey FOREIGN KEY (job_id) REFERENCES runtime.generation_jobs(job_id);
-
-
---
--- Name: presentation_jobs presentation_jobs_run_id_fkey; Type: FK CONSTRAINT; Schema: runtime; Owner: -
---
-
-ALTER TABLE ONLY runtime.presentation_jobs
-    ADD CONSTRAINT presentation_jobs_run_id_fkey FOREIGN KEY (run_id) REFERENCES runtime.chapter_runs(id);
-
-
---
 -- Name: relationship_events relationship_events_run_id_fkey; Type: FK CONSTRAINT; Schema: runtime; Owner: -
 --
 
@@ -3013,30 +2859,6 @@ ALTER TABLE ONLY runtime.settlements
 
 
 --
--- Name: terminal_delivery_jobs terminal_delivery_jobs_event_id_fkey; Type: FK CONSTRAINT; Schema: runtime; Owner: -
---
-
-ALTER TABLE ONLY runtime.terminal_delivery_jobs
-    ADD CONSTRAINT terminal_delivery_jobs_event_id_fkey FOREIGN KEY (event_id) REFERENCES runtime.generation_events(event_id);
-
-
---
--- Name: terminal_delivery_jobs terminal_delivery_jobs_job_id_fkey; Type: FK CONSTRAINT; Schema: runtime; Owner: -
---
-
-ALTER TABLE ONLY runtime.terminal_delivery_jobs
-    ADD CONSTRAINT terminal_delivery_jobs_job_id_fkey FOREIGN KEY (job_id) REFERENCES runtime.generation_jobs(job_id);
-
-
---
--- Name: terminal_delivery_jobs terminal_delivery_jobs_run_id_fkey; Type: FK CONSTRAINT; Schema: runtime; Owner: -
---
-
-ALTER TABLE ONLY runtime.terminal_delivery_jobs
-    ADD CONSTRAINT terminal_delivery_jobs_run_id_fkey FOREIGN KEY (run_id) REFERENCES runtime.chapter_runs(id);
-
-
---
 -- Name: topic_events topic_events_run_id_fkey; Type: FK CONSTRAINT; Schema: runtime; Owner: -
 --
 
@@ -3050,22 +2872,6 @@ ALTER TABLE ONLY runtime.topic_events
 
 ALTER TABLE ONLY runtime.turn_assessments
     ADD CONSTRAINT turn_assessments_run_id_fkey FOREIGN KEY (run_id) REFERENCES runtime.chapter_runs(id);
-
-
---
--- Name: turn_outputs turn_outputs_job_id_fkey; Type: FK CONSTRAINT; Schema: runtime; Owner: -
---
-
-ALTER TABLE ONLY runtime.turn_outputs
-    ADD CONSTRAINT turn_outputs_job_id_fkey FOREIGN KEY (job_id) REFERENCES runtime.generation_jobs(job_id);
-
-
---
--- Name: turn_outputs turn_outputs_run_id_fkey; Type: FK CONSTRAINT; Schema: runtime; Owner: -
---
-
-ALTER TABLE ONLY runtime.turn_outputs
-    ADD CONSTRAINT turn_outputs_run_id_fkey FOREIGN KEY (run_id) REFERENCES runtime.chapter_runs(id);
 
 
 --
