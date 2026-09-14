@@ -83,7 +83,8 @@ def _directory_key(path: Path) -> str | None:
 
 def _test_files() -> list[Path]:
     return sorted(
-        p for p in TESTS_DIR.rglob("*.py") if "__pycache__" not in p.parts and p.name != "__init__.py"
+        p for p in TESTS_DIR.rglob("*.py")
+        if "__pycache__" not in p.parts and p.name != "__init__.py"
     )
 
 

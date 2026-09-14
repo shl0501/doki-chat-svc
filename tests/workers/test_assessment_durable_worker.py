@@ -177,7 +177,8 @@ def test_ready_projection_batches_drain_without_waiting_for_the_idle_poll():
     repository = Repository(clock=clock)
     pipeline = TurnKeyedPipeline()
     open_runs(repository, pipeline, 5)
-    assert assessment_worker(repository, pipeline, config=WorkerConfig(batch_size=5)).run_once() == 5
+    worker = assessment_worker(repository, pipeline, config=WorkerConfig(batch_size=5))
+    assert worker.run_once() == 5
     assert repository.projected == 0
     repository.broken = False
     clock.advance(2)

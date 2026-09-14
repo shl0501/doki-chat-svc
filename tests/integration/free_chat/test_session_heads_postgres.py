@@ -605,7 +605,8 @@ def test_free_replacement_publishes_completed_state_atomically(pg_clean, pg_cont
         resume_session_call(store, "state-free-after")
     assert repo.load_run(previous).snapshot.status.value == "ACTIVE"
     with pg_clean.begin() as conn:
-        conn.execute(sa.text("UPDATE runtime.capacity_counters SET hard_limit=100 WHERE scope='run_state_delivery'"))
+        conn.execute(sa.text(
+            "UPDATE runtime.capacity_counters SET hard_limit=100 WHERE scope='run_state_delivery'"))
     replacement = resume_session_call(store, "state-free-after")["runId"]
     assert replacement != previous
     events = PostgresRunEventStore(pg_clean).claim(limit=20)

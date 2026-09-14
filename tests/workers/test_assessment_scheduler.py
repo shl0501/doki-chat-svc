@@ -113,7 +113,8 @@ def test_claim_never_exceeds_vacant_execution_slots():
     repository = Repository()
     pipeline = TurnKeyedPipeline()
     open_runs(repository, pipeline, 4)
-    worker = assessment_worker(repository, pipeline, config=WorkerConfig(max_in_flight=2, batch_size=4))
+    worker = assessment_worker(
+        repository, pipeline, config=WorkerConfig(max_in_flight=2, batch_size=4))
     assert worker.run_once() == 4
     assert max(repository.batches) <= 2, "claimed jobs waited in a local queue with a live lease"
     assert repository.pending_assessment_stats()[:2] == (0, 0)

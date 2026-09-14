@@ -163,7 +163,8 @@ async def connect_sse(target, timeout=10, *, accept_frame=None, receive_buffer=4
                         raise ValueError("missing_or_oversized_first_sse_frame")
                     frame += part
                 if not any(
-                    line.startswith((b":", b"data:", b"event:")) for line in bytes(frame).splitlines()
+                    line.startswith((b":", b"data:", b"event:"))
+                    for line in bytes(frame).splitlines()
                 ):
                     raise ValueError("invalid_first_sse_frame")
                 if accept_frame is None or accept_frame(bytes(frame)):

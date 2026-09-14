@@ -24,6 +24,7 @@ def serve(args):
 
     import uvicorn
     from fastapi import FastAPI, Request
+    from tests.test_split_run_repository_contract import _created
     from uvicorn.protocols.http.h11_impl import H11Protocol
 
     from relationship_quest_chat.adapters.http.bounded_calls import BoundedCallRunner
@@ -36,7 +37,6 @@ def serve(args):
     from relationship_quest_chat.application.inline_generation import InlineGenerationService
     from relationship_quest_chat.chat_generation_worker.dialogue import GeneratedTurnText
     from relationship_quest_chat.domain.turn_output import character_text_segments
-    from tests.test_split_run_repository_contract import _created
 
     metrics = {
         "pause_writing": 0,
@@ -108,11 +108,11 @@ def serve(args):
 
     if args.database_url:
         import sqlalchemy as sa
+        from tests.test_split_run_repository_contract import postgres_contract_repository
 
         from relationship_quest_chat.adapters.storage.postgres.repository import (
             PostgresChapterRunRepository,
         )
-        from tests.test_split_run_repository_contract import postgres_contract_repository
 
         class Repository(RecordingRepository, PostgresChapterRunRepository):
             pass

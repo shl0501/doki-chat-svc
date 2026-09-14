@@ -147,7 +147,9 @@ def _compile_ch2_assessment(compiler: SplitPromptCompiler):
 
 
 def test_default_register_dialogue_author_frame_is_byte_identical_to_pre_change() -> None:
-    compiler = split_compiler(ARCHIVED_HAN_QUEST_REVISION, "FIRST_DATE_MUSICAL", writer_register="v1")
+    compiler = split_compiler(
+        ARCHIVED_HAN_QUEST_REVISION, "FIRST_DATE_MUSICAL", writer_register="v1"
+    )
     compiled = _compile_ch2_dialogue(compiler)
 
     assert compiled.messages[0].content == render_field(
@@ -157,7 +159,9 @@ def test_default_register_dialogue_author_frame_is_byte_identical_to_pre_change(
 
 
 def test_default_register_final_author_frame_is_byte_identical_to_pre_change() -> None:
-    compiler = split_compiler(ARCHIVED_HAN_QUEST_REVISION, "FIRST_DATE_MUSICAL", writer_register="v1")
+    compiler = split_compiler(
+        ARCHIVED_HAN_QUEST_REVISION, "FIRST_DATE_MUSICAL", writer_register="v1"
+    )
     compiled = _compile_ch2_final(compiler)
 
     assert compiled.messages[0].content == render_field(
@@ -322,7 +326,9 @@ def test_each_chapter_mints_its_own_v2_writer_versions(
 ) -> None:
     assets = load_chapter_assets(chapter_key)
     contract = chapter_contract(ARCHIVED_HAN_QUEST_REVISION, chapter_key)
-    compiler = split_compiler(ARCHIVED_HAN_QUEST_REVISION, contract.chapter_key, writer_register="v2")
+    compiler = split_compiler(
+        ARCHIVED_HAN_QUEST_REVISION, contract.chapter_key, writer_register="v2"
+    )
     common = {
         "persona": _r5(),
         "relationship_profile": _profile(profile_revision),

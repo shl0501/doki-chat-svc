@@ -1,7 +1,9 @@
 from pathlib import Path
 from types import SimpleNamespace
+
 import pytest
-from scripts.capacity.fleet_load import chat_allocations, RoutedClient
+
+from scripts.capacity.fleet_load import RoutedClient, chat_allocations
 from scripts.capacity.profiles import load_profile
 from scripts.capacity.runtime import ProcessDescriptor
 
@@ -75,7 +77,10 @@ def test_api_fair_pair_budgets():
 
 def test_control_stream_absence_is_role_specific():
     from scripts.capacity.operational_evidence import _assess_api_lifecycle_capacity
-    from tests.capacity.test_operational_evidence import api_lifecycle_health, lifecycle_stream_events
+    from tests.capacity.test_operational_evidence import (
+        api_lifecycle_health,
+        lifecycle_stream_events,
+    )
     health = api_lifecycle_health()
     health['stream_capacity'] = None
     evidence = {'ok': True, 'errors': [], 'events': [
@@ -93,11 +98,12 @@ def test_missing_numeric_gauge_cannot_be_hidden_by_first_replica():
 
 def test_cli_preserves_offered_workload(monkeypatch, tmp_path):
     import sys
+
     from scripts.capacity import fleet_load, runtime
     captured = []
     monkeypatch.setattr(runtime, 'execute', lambda profile, **kwargs: captured.append(profile) or 0)
-    monkeypatch.setattr(sys, 'argv', ['fleet', '--profile', 'normal-1000-probe',
-                                    '--api-source', str(tmp_path), '--output', str(tmp_path / 'new')])
+    monkeypatch.setattr(sys, 'argv', ['fleet', '--profile', 'normal-1000-probe', '--api-source',
+                                      str(tmp_path), '--output', str(tmp_path / 'new')])
     with pytest.raises(SystemExit) as result:
         fleet_load.main()
     assert result.value.code == 0
@@ -114,12 +120,14 @@ def test_nonfinite_or_wrong_type_gauge_cannot_pass(invalid):
 
 
 def test_control_health_requires_exact_pid_and_every_budget_zero():
-    from scripts.capacity.fleet_load import control_health_drained
     import copy
+
+    from scripts.capacity.fleet_load import control_health_drained
     row = {'schema_version': 1, 'role': 'control', 'process_id': 42,
            'stream': None, 'provider': None, 'observers': 0,
            'control': {'active': 0, 'waiting': 0},
-           'rest': {key: {'active': 0, 'waiting': 0} for key in ('short', 'history', 'finalization')}}
+           'rest': {key: {'active': 0, 'waiting': 0}
+                    for key in ('short', 'history', 'finalization')}}
     assert control_health_drained(row, 42)
     assert not control_health_drained(row, 43)
     for key in ('short', 'history', 'finalization'):
@@ -132,7 +140,10 @@ def test_control_health_requires_exact_pid_and_every_budget_zero():
 
 def test_nonzero_http_terminal_gauge_fails_gate():
     from scripts.capacity.operational_evidence import _assess_api_lifecycle_capacity
-    from tests.capacity.test_operational_evidence import api_lifecycle_health, lifecycle_stream_events
+    from tests.capacity.test_operational_evidence import (
+        api_lifecycle_health,
+        lifecycle_stream_events,
+    )
     health = api_lifecycle_health()
     health['lifecycle_execution']['active'] = 1
     evidence = {'ok': True, 'errors': [], 'events': lifecycle_stream_events()}
@@ -141,6 +152,7 @@ def test_nonzero_http_terminal_gauge_fails_gate():
 
 def test_final_health_polls_all_processes_until_drained(monkeypatch):
     import asyncio
+
     from scripts.capacity import fleet_load
     from tests.capacity.test_operational_evidence import api_lifecycle_health
     seen = []
@@ -149,7 +161,8 @@ def test_final_health_polls_all_processes_until_drained(monkeypatch):
         if path.endswith('clip-metrics'):
             rows = [api_lifecycle_health() for _ in urls]
             for row in rows:
-                row['rest_lanes'].update({key: {'active': 0, 'waiting': 0} for key in ('short', 'history')})
+                row['rest_lanes'].update({key: {'active': 0, 'waiting': 0}
+                                         for key in ('short', 'history')})
             if len(seen) == 1:
                 rows[-1]['lifecycle_execution']['active'] = 1
             return rows

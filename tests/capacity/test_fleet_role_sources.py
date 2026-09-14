@@ -1,6 +1,11 @@
 import pytest
-from scripts.capacity.operational_evidence import _assess_api_lifecycle_capacity, assess_operations
-from tests.capacity.test_operational_evidence import api_lifecycle_health, lifecycle_stream_events, evidence
+
+from scripts.capacity.operational_evidence import assess_operations
+from tests.capacity.test_operational_evidence import (
+    api_lifecycle_health,
+    evidence,
+    lifecycle_stream_events,
+)
 
 HTTP = {'stream_capacity', 'lifecycle_observers'}
 CONTROL = {'lifecycle_completion', 'lifecycle_execution.budget', 'rest_lanes.finalization'}
@@ -10,8 +15,9 @@ def fleet():
     data = evidence()
     del data['api']
     for role, sources in [('api-http-0', HTTP), ('api-http-1', HTTP), ('api-control', CONTROL)]:
-        data[role] = {'ok': True, 'errors': [], 'events': [event for event in lifecycle_stream_events()
-                      if event.get('source') in sources]}
+        data[role] = {'ok': True, 'errors': [],
+                      'events': [event for event in lifecycle_stream_events()
+                                 if event.get('source') in sources]}
     return data
 
 
@@ -32,10 +38,12 @@ def test_role_sources_do_not_require_control_events_from_http():
                          + [('api-control', source) for source in CONTROL])
 def test_missing_required_role_source_still_fails(role, source):
     data = fleet()
-    data[role]['events'] = [event for event in data[role]['events'] if event.get('source') != source]
+    data[role]['events'] = [event for event in data[role]
+        ['events'] if event.get('source') != source]
     result = check(data)
     assert not result['ok']
-    assert {'code': 'API_LIFECYCLE_TELEMETRY_SOURCE_MISSING', 'source': source, 'role': role} in result['errors']
+    assert {'code': 'API_LIFECYCLE_TELEMETRY_SOURCE_MISSING',
+        'source': source, 'role': role} in result['errors']
 
 
 def test_missing_control_stream_is_not_hidden_by_http_sources():
@@ -49,7 +57,8 @@ def test_missing_control_stream_is_not_hidden_by_http_sources():
 def test_relay_bytes_if_reported_must_be_zero():
     from scripts.capacity.fleet_load import http_health_drained
     health = api_lifecycle_health()
-    health['rest_lanes'].update({name: {'active': 0, 'waiting': 0} for name in ('short', 'history')})
+    health['rest_lanes'].update({name: {'active': 0, 'waiting': 0}
+                                for name in ('short', 'history')})
     health['stream_capacity']['relay_retained_bytes'] = 1
     assert not http_health_drained(health)
     health['stream_capacity']['relay_retained_bytes'] = 0
@@ -65,7 +74,8 @@ def test_role_check_preserves_assessment_inventory_counts():
 def test_new_fleet_requires_actual_relay_bytes():
     from scripts.capacity.fleet_load import http_health_drained
     health = api_lifecycle_health()
-    health['rest_lanes'].update({name: {'active': 0, 'waiting': 0} for name in ('short', 'history')})
+    health['rest_lanes'].update({name: {'active': 0, 'waiting': 0}
+                                for name in ('short', 'history')})
     assert not http_health_drained(health, require_relay_bytes=True)
     for value in (None, 1, 0.0, False, float('nan')):
         health['stream_capacity']['relay_retained_bytes'] = value
@@ -76,8 +86,11 @@ def test_new_fleet_requires_actual_relay_bytes():
 
 def test_clip_relay_metric_uses_actual_snapshot_without_fallback():
     from types import SimpleNamespace
+
     from scripts.capacity.api_server import _stream_relay_snapshot
     assert _stream_relay_snapshot(SimpleNamespace()) == {}
     assert _stream_relay_snapshot(SimpleNamespace(snapshot=lambda: {})) == {}
-    assert _stream_relay_snapshot(SimpleNamespace(snapshot=lambda: {'relay_retained_bytes': 17})) == {'relay_retained_bytes': 17}
-    assert _stream_relay_snapshot(SimpleNamespace(snapshot=lambda: {'relay_retained_bytes': None})) == {'relay_retained_bytes': None}
+    present = SimpleNamespace(snapshot=lambda: {'relay_retained_bytes': 17})
+    assert _stream_relay_snapshot(present) == {'relay_retained_bytes': 17}
+    absent = SimpleNamespace(snapshot=lambda: {'relay_retained_bytes': None})
+    assert _stream_relay_snapshot(absent) == {'relay_retained_bytes': None}

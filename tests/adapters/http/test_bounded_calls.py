@@ -32,7 +32,6 @@ def test_runner_bounds_short_repository_calls_and_closes() -> None:
     asyncio.run(asyncio.wait_for(scenario(), timeout=5))
 
 
-from relationship_quest_chat.application.errors import BoundedCallCapacityExceeded
 
 
 

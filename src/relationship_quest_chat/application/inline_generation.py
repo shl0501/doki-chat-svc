@@ -1312,7 +1312,9 @@ class InlineGenerationSession:
             self._service._repository.generation_terminal_event,
             self.job.job_id,
             claim_attempt=self.job.attempts,
-            capacity_wait_seconds=(self._service._terminal_commit_wait if self.process_owned else 0),
+            capacity_wait_seconds=(
+                self._service._terminal_commit_wait if self.process_owned else 0
+            ),
         )
         if terminal is not None:
             self._committed = terminal.event_type == "output_ready"
@@ -1329,7 +1331,9 @@ class InlineGenerationSession:
             retryable=retryable,
             message="",
             claim_attempt=self.job.attempts,
-            capacity_wait_seconds=(self._service._terminal_commit_wait if self.process_owned else 0),
+            capacity_wait_seconds=(
+                self._service._terminal_commit_wait if self.process_owned else 0
+            ),
         )
         resolution: str | None = None
         if failed.event_type == "output_ready":

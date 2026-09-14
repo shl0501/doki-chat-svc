@@ -478,10 +478,12 @@ class Driver:
             if workload == "mixed_lifecycle" and user.call_state == "ending":
                 await self.end(user)
                 return
-            if workload == "mixed_lifecycle" and user.call_id is not None and user.call_state == "opening":
+            if (workload == "mixed_lifecycle" and user.call_id is not None
+                    and user.call_state == "opening"):
                 await self.begin(user)
                 return
-            if workload == "mixed_lifecycle" and user.call_id is None and not await self.begin(user):
+            if (workload == "mixed_lifecycle" and user.call_id is None
+                    and not await self.begin(user)):
                 return
             cmid = f"capacity-{self.args.name}-{user.member_id}-{index}-{uuid.uuid4().hex[:12]}"
             message = (
@@ -653,11 +655,15 @@ async def run(args):
             clip_before_by_process = await collect_health(
                 client, health_urls, "/capacity-local/v1/clip-metrics", metric_headers
             )
-            clip_before = sum_health([{"calls": row["calls"], "capacity_admissions": row["capacity_admissions"],
-                                           "provider": {key: row["provider"][key] for key in ("active", "waiting")}}
-                                          for row in clip_before_by_process])
-            control_api_before = (await collect_health(client, [runtime["CONTROL_URL"]],
-                "/internal/capacity", {"X-RQC-Internal-Token": runtime["INTERNAL_TOKEN"]}))[0] if "CONTROL_URL" in runtime else None
+            clip_before = sum_health(
+                [{"calls": row["calls"], "capacity_admissions": row["capacity_admissions"],
+                  "provider": {key: row["provider"][key] for key in ("active", "waiting")}}
+                 for row in clip_before_by_process])
+            control_api_before = None
+            if "CONTROL_URL" in runtime:
+                control_api_before = (await collect_health(
+                    client, [runtime["CONTROL_URL"]], "/internal/capacity",
+                    {"X-RQC-Internal-Token": runtime["INTERNAL_TOKEN"]}))[0]
             fake_before = (
                 await client.get(
                     runtime["FAKE_URL"] + "/metrics",
@@ -791,14 +797,17 @@ async def run(args):
             history_proof = audits["history_audit"]
             after = await capture_audit(snapshot)
             from scripts.capacity.fleet_load import final_health
-            clip_after_by_process, control_after_by_process, control_api_after, drain_observations = await final_health(
+            after_health = await final_health(
                 client, api_urls, chat_urls, runtime.get("CONTROL_URL"), runtime["INTERNAL_TOKEN"],
                 pids.get("api-control"),
                 require_relay_bytes=runtime["PROFILE"].get("require_relay_bytes", False),
             )
-            clip_after = sum_health([{"calls": row["calls"], "capacity_admissions": row["capacity_admissions"],
-                                     "provider": {key: row["provider"][key] for key in ("active", "waiting")}}
-                                    for row in clip_after_by_process])
+            (clip_after_by_process, control_after_by_process,
+             control_api_after, drain_observations) = after_health
+            clip_after = sum_health(
+                [{"calls": row["calls"], "capacity_admissions": row["capacity_admissions"],
+                  "provider": {key: row["provider"][key] for key in ("active", "waiting")}}
+                 for row in clip_after_by_process])
             control_after = sum_health([{"inlineAdmission": {key: row["inlineAdmission"][key]
                 for key in ("active", "waiting")}} for row in control_after_by_process])
             fake_after = (await client.get(runtime["FAKE_URL"] + "/metrics",
@@ -869,9 +878,12 @@ async def run(args):
                 "passed": False,
                 "final_drain_observations": drain_observations,
                 "fleet_health": {"api_urls": health_urls, "chat_urls": chat_urls,
-                                 "api_before": clip_before_by_process, "api_after": clip_after_by_process,
-                                 "chat_before": control_before_by_process, "chat_after": control_after_by_process,
-                                 "control_api_before": control_api_before, "control_api_after": control_api_after},
+                                 "api_before": clip_before_by_process,
+                                 "api_after": clip_after_by_process,
+                                 "chat_before": control_before_by_process,
+                                 "chat_after": control_after_by_process,
+                                 "control_api_before": control_api_before,
+                                 "control_api_after": control_api_after},
                 "control_before": control_before,
                 "control_after": control_after,
                 "clip_metrics_before": clip_before,
@@ -1067,7 +1079,8 @@ async def run(args):
             report["passed"] = report["passed"] and operational["ok"]
             report["passed"] = report["passed"] and report["run_inventory"]["ok"]
             if runtime["PROFILE"].get("require_relay_bytes", False):
-                report["required_relay_byte_drain_passed"] = bool(drain_observations and drain_observations[-1]["drained"])
+                report["required_relay_byte_drain_passed"] = bool(
+                    drain_observations and drain_observations[-1]["drained"])
                 report["passed"] = report["passed"] and report["required_relay_byte_drain_passed"]
             report["functional_passed"] = report["passed"]
             report["latency_passed"] = (

@@ -6,9 +6,9 @@ from fastapi.testclient import TestClient
 
 def test_every_internal_run_event_route_requires_the_app_token_gate():
     """A new internal route must be added to the app's auth set, not only the router."""
+    from relationship_quest_chat.adapters.http import app as http_app
     from relationship_quest_chat.adapters.http.bounded_calls import BoundedCallRunner
     from relationship_quest_chat.adapters.http.run_events import create_run_events_router
-    from relationship_quest_chat.adapters.http import app as http_app
 
     class Store:
         def claim(self, *, limit):

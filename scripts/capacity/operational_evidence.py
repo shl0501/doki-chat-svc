@@ -200,7 +200,8 @@ def _validate_streamed_api_capacity_event(errors, event):
     return source, key
 
 
-def _assess_api_lifecycle_capacity(api_health, api_evidence, *, control_only=False, http_only=False):
+def _assess_api_lifecycle_capacity(api_health, api_evidence, *, control_only=False,
+                                   http_only=False):
     errors = []
     counts: dict[str, Counter] = {}
     if api_health is None:
@@ -279,8 +280,9 @@ def _assess_api_lifecycle_capacity(api_health, api_evidence, *, control_only=Fal
         observed_sources.add(source)
         if key is not None:
             counts.setdefault(source, Counter())[key] += 1
+    optional_sources = {"stream_capacity"} if control_only else set()
     required_sources = ({"stream_capacity", "lifecycle_observers"} if http_only else
-                        _REQUIRED_API_CAPACITY_SOURCES - ({"stream_capacity"} if control_only else set()))
+                        _REQUIRED_API_CAPACITY_SOURCES - optional_sources)
     # A build without the control execution lane publishes no budget events for
     # it, by design. The health snapshot says so explicitly, and only then is
     # that source not owed; a build that has the lane must still produce them.
@@ -331,7 +333,8 @@ def assess_operations(
                 errors.append({"code": "ASSESSMENT_DATABASE_IDENTITY_INVALID"})
             else:
                 expected.add((row["run_id"], row["turn_no"]))
-    provider_roles = [role for role in roles if role == "chat" or role.startswith(("chat-", "worker"))]
+    provider_roles = [role for role in roles if role ==
+        "chat" or role.startswith(("chat-", "worker"))]
     if not any(role == "chat" or role.startswith("chat-") for role in provider_roles) or not any(
         role.startswith("worker") for role in provider_roles
     ):
@@ -402,9 +405,14 @@ def assess_operations(
     queue_report = distribution(queue)
     applicable = bool(expected or observed)
     api_roles = [role for role in roles if role == "api" or role.startswith("api-")]
+    api_errors = [
+        error for role in api_roles for error in telemetry.get(role, {}).get("errors", [])
+    ]
+    api_events = [
+        event for role in api_roles for event in (telemetry.get(role, {}).get("events") or [])
+    ]
     api_evidence = {"ok": all(telemetry.get(role, {}).get("ok") is True for role in api_roles),
-                    "errors": [error for role in api_roles for error in telemetry.get(role, {}).get("errors", [])],
-                    "events": [event for role in api_roles for event in (telemetry.get(role, {}).get("events") or [])]}
+                    "errors": api_errors, "events": api_events}
     api_lifecycle = _assess_api_lifecycle_capacity(api_health, api_evidence)
     if api_health_by_process is not None:
         if set(api_health_by_process) != set(api_roles) - {"api-control"}:
@@ -419,12 +427,16 @@ def assess_operations(
                     or not isinstance(control_evidence.get("events"), list)):
                     control_errors.append({"code": "API_LIFECYCLE_TELEMETRY_INCOMPLETE"})
                 control_observed = set()
-                for event in (control_evidence.get("events") if isinstance(control_evidence.get("events"), list) else []):
+                events = control_evidence.get("events")
+                for event in (events if isinstance(events, list) else []):
                     parsed = _validate_streamed_api_capacity_event(control_errors, event)
                     if parsed is not None:
                         control_observed.add(parsed[0])
-                for source in sorted({"lifecycle_completion", "lifecycle_execution.budget", "rest_lanes.finalization"} - control_observed):
-                    control_errors.append({"code": "API_LIFECYCLE_TELEMETRY_SOURCE_MISSING", "source": source})
+                required = {"lifecycle_completion", "lifecycle_execution.budget",
+                            "rest_lanes.finalization"}
+                for source in sorted(required - control_observed):
+                    control_errors.append(
+                        {"code": "API_LIFECYCLE_TELEMETRY_SOURCE_MISSING", "source": source})
                 errors.extend({**error, "role": role} for error in control_errors)
                 continue
             individual = _assess_api_lifecycle_capacity(

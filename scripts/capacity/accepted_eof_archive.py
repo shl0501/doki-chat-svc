@@ -9,8 +9,8 @@ import argparse
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
+from pathlib import Path
 
 CASES = (
     ("9aabd3c8-abd8-4c1e-ba1f-46aeadb0e6de", "run_66e56fa5a4cbeef7a4cf4762"),
@@ -51,7 +51,7 @@ def rows(path):
                     values = line.rstrip("\n").split("\t")
                     if len(values) != len(columns):
                         raise ValueError("invalid COPY column count")
-                    yield table, dict(zip(columns, map(decode, values)))
+                    yield table, dict(zip(columns, map(decode, values), strict=True))
                 continue
             match = re.fullmatch(r"COPY ([\w.]+) \(([^)]+)\) FROM stdin;\n?", line)
             if match:
@@ -63,14 +63,19 @@ def rows(path):
 def sanitized(row):
     result = {}
     for key, value in row.items():
-        if "token" in key or key in {"user_message", "user_text", "character_dialogue", "committed_segments"}:
-            result[key + "_sha256"] = hashlib.sha256(value.encode()).hexdigest() if value is not None else None
+        if "token" in key or key in {
+            "user_message", "user_text", "character_dialogue", "committed_segments",
+        }:
+            result[key + "_sha256"] = hashlib.sha256(value.encode()
+                                                     ).hexdigest() if value is not None else None
         elif key == "payload" and value is not None:
             payload = json.loads(value)
-            result[key] = {k: v for k, v in (payload.items() if isinstance(payload, dict) else ()) if k in {
-                "attempt", "jobId", "runId", "turnNo", "errorCode", "retryable",
-                "status", "stateVersion", "assessedThroughTurn", "usedTurns", "terminalEventId",
-            }}
+            result[key] = {k: v for k, v in (payload.items() if isinstance(payload, dict) else ())
+                           if k in {
+                               "attempt", "jobId", "runId", "turnNo", "errorCode", "retryable",
+                               "status", "stateVersion", "assessedThroughTurn", "usedTurns",
+                               "terminalEventId",
+                           }}
             result["payload_sha256"] = hashlib.sha256(value.encode()).hexdigest()
         else:
             result[key] = value
@@ -85,7 +90,8 @@ def inspect_archive(path):
     for turn, run in CASES:
         if len(turns[turn]) != 1 or turns[turn][0].get("chat_svc_run_id") != run:
             raise ValueError("missing, duplicate, or wrong-run original API turn")
-        if not turns[turn][0].get("generation_job_id") or not turns[turn][0].get("generation_attempt"):
+        if (not turns[turn][0].get("generation_job_id")
+                or not turns[turn][0].get("generation_attempt")):
             raise ValueError("original API turn lacks accepted identity")
     results = []
     for turn, run in CASES:
@@ -107,7 +113,8 @@ def inspect_archive(path):
     with path.open("rb") as handle:
         digest = hashlib.file_digest(handle, "sha256").hexdigest()
     return dict(archive_sha256=digest, cases=results,
-                scope="Final archived state only; no historical readiness or live-request causal attribution.")
+                scope="Final archived state only; no historical readiness or live-request "
+                      "causal attribution.")
 
 
 def main():

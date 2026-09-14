@@ -122,7 +122,8 @@ def terminal_fence_rows(engine, run_id):
         for table in (schema.generation_jobs, schema.generation_events,
                       schema.assessment_admission_credits, schema.dialogue_turns,
                       schema.assessment_jobs):
-            query = sa.select(table).where(table.c.run_id == run_id).order_by(*table.primary_key.columns)
+            query = sa.select(table).where(table.c.run_id == run_id).order_by(
+                *table.primary_key.columns)
             result[table.name] = [dict(row) for row in conn.execute(query).mappings()]
         result["counters"] = [
             dict(row)

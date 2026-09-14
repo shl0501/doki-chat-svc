@@ -73,6 +73,7 @@ def serve(args, config):
     sys.path[:0] = [str(args.repo_root / "src"), str(args.repo_root)]
     import uvicorn
     from fastapi import FastAPI, Request
+    from tests.test_split_run_repository_contract import _created
 
     from relationship_quest_chat.adapters.http.bounded_calls import BoundedCallRunner
     from relationship_quest_chat.adapters.http.generation_sse import (
@@ -84,7 +85,6 @@ def serve(args, config):
     from relationship_quest_chat.application.inline_generation import InlineGenerationService
     from relationship_quest_chat.chat_generation_worker.dialogue import GeneratedTurnText
     from relationship_quest_chat.domain.turn_output import character_text_segments
-    from tests.test_split_run_repository_contract import _created
 
     repo = InMemoryChapterRunRepository()
     for name in [*(f"load-{i}" for i in range(args.target)), "probe"]:

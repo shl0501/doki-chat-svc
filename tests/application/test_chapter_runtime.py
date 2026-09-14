@@ -563,7 +563,9 @@ def test_turn_limit_reads_contract_not_legacy_template() -> None:
     `CoreChapterTemplate`, so which one the runtime actually consults was invisible
     (SDD 07 §13 item 4). Pinning a contract whose `turn_limit` differs from the legacy
     template's default (10) makes the single source observable: the contract must win."""
-    contract = replace(chapter_contract(ARCHIVED_HAN_QUEST_REVISION, "FIRST_MEETING_CAFE"), turn_limit=3)
+    contract = replace(
+        chapter_contract(ARCHIVED_HAN_QUEST_REVISION, "FIRST_MEETING_CAFE"), turn_limit=3
+    )
     runtime = ChapterRuntime()
     snapshot = _start(runtime, "split-contract-turn-limit", contract=contract)
 
@@ -589,7 +591,9 @@ def test_final_proposal_turn_limit_reads_contract_not_legacy_template() -> None:
     """The same single-source rule on `begin_final_proposal`: with a 2-turn contract, a
     proposal arriving as turn 3 exceeds the chapter's budget even though the legacy
     template would still allow it."""
-    contract = replace(chapter_contract(ARCHIVED_HAN_QUEST_REVISION, "FIRST_MEETING_CAFE"), turn_limit=2)
+    contract = replace(
+        chapter_contract(ARCHIVED_HAN_QUEST_REVISION, "FIRST_MEETING_CAFE"), turn_limit=2
+    )
     runtime = ChapterRuntime()
     snapshot = _start(runtime, "split-contract-proposal-limit", contract=contract)
     snapshot = runtime.commit_dialogue(
