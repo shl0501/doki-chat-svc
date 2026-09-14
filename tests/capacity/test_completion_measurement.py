@@ -951,7 +951,14 @@ def test_the_role_split_is_derived_from_the_measured_tree_not_a_constant(tmp_pat
 def test_a_declared_side_that_does_not_match_the_trees_fails_the_check(tmp_path):
     # The safe check keeps exiting zero for arbitrary paths, but a run that
     # declares which side it is must be refused when that claim is false.
+    # The profile comes from a synthetic saved baseline so the refusal is
+    # about these trees, not about measured artifacts missing on this machine.
+    from scripts.capacity.lifecycle_end_probe import profile_for
+
     chat = Path(__file__).resolve().parents[2]
+    profile = profile_for()
+    profile["api_finalization_slots"] = profile["api_finalization_http_slots"] = 4
+    baseline = saved_baseline(tmp_path / "baseline", profile)
     result = subprocess.run(
         [
             str(chat / ".venv/bin/python"),
@@ -959,6 +966,8 @@ def test_a_declared_side_that_does_not_match_the_trees_fails_the_check(tmp_path)
             "scripts.capacity.completion_measurement_run",
             "--scenario",
             "end100",
+            "--baseline",
+            str(baseline),
             "--side",
             "baseline",
             "--check",
