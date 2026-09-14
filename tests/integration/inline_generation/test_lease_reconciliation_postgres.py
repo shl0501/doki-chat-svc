@@ -168,7 +168,8 @@ os._exit(71)
 
 def test_reaper_limits_batch_and_commits_each_job_in_a_distinct_transaction(pg_clean):
     repository = postgres_contract_repository(pg_clean)
-    jobs = [start_inline_lease(repository, f"batch-{index}", lease_seconds=30) for index in range(3)]
+    jobs = [start_inline_lease(repository, f"batch-{index}", lease_seconds=30)
+            for index in range(3)]
     _expire(pg_clean, *(job.job_id for job in jobs))
     transactions = []
 

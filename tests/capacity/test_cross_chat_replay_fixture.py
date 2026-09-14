@@ -1,6 +1,8 @@
 import json
 from types import SimpleNamespace
+
 import pytest
+
 from scripts.capacity.cross_chat_replay_fixture import assert_active_boundary, assert_topology
 
 
@@ -17,9 +19,11 @@ def test_active_boundary_requires_origin_only_counted_owner():
 def test_config_and_actual_listener_identity_must_differ(tmp_path):
     urls = ['http://127.0.0.1:8001', 'http://127.0.0.1:8002']
     config = {'CHAT_URLS': urls, 'API_CHAT_MAPPING': {f'api-http-{i}': urls[i] for i in (0, 1)}}
-    descriptors = {}; processes = {}
+    descriptors = {}
+    processes = {}
     for i in (0, 1):
-        path = tmp_path/f'api{i}.json';path.write_text(json.dumps({'CHAT_URL': urls[i]}))
+        path = tmp_path/f'api{i}.json'
+        path.write_text(json.dumps({'CHAT_URL': urls[i]}))
         descriptors[f'api-http-{i}'] = SimpleNamespace(runtime_path=path)
         descriptors[f'chat-{i}'] = SimpleNamespace(port=8001+i)
         processes[f'chat-{i}'] = SimpleNamespace(pid=100+i)
@@ -32,4 +36,5 @@ def test_config_and_actual_listener_identity_must_differ(tmp_path):
 def test_get_replay_client_forbids_missing_original_turn():
     from scripts.capacity.replica_fixture import ReplayClient
     with pytest.raises(ValueError, match='POST fallback forbidden'):
-        ReplayClient(None, SimpleNamespace(character_id=1), None, None).stream('POST', '/unused', headers={})
+        ReplayClient(None, SimpleNamespace(character_id=1), None,
+                     None).stream('POST', '/unused', headers={})

@@ -2,14 +2,16 @@ import asyncio
 import json
 from types import SimpleNamespace
 
-from scripts.probe_api_client_backpressure import accepted_frame, evaluate
 from scripts.capacity.api_sender_probe import install_api_transport_probe
+from scripts.probe_api_client_backpressure import accepted_frame, evaluate
 
 
 def test_only_exact_accepted_frame_selects_identity():
     identity = {}
     assert not accepted_frame(b': keepalive\n\n', identity)
-    assert accepted_frame(b'id: 7\nevent: accepted\ndata: {"generationJobId":"job","attempt":2,"turnNo":1}\n\n', identity)
+    assert accepted_frame(
+        b'id: 7\nevent: accepted\n'
+        b'data: {"generationJobId":"job","attempt":2,"turnNo":1}\n\n', identity)
     assert identity == dict(job_id='job', attempt=2, turn_no=1, accepted_event_id=7)
 
 
@@ -18,10 +20,11 @@ def test_canonical_success_without_sender_block_does_not_pass_backpressure():
     initial = {'identity_exact': True, 'status': 'GENERATING_TEXT'}
     final = dict(identity_exact=True, status='READY', terminals=[{'event_type':'output_ready'}],
                  dialogue_exact=True, committed_turn_no=1, lease_released=True)
-    sender = dict(production_abort_capable=True, request_finished=True, active_requests=0, pause_writing=0,
-                  transport_is_closing=True, connection_lost=True,
+    sender = dict(production_abort_capable=True, request_finished=True, active_requests=0,
+                  pause_writing=0, transport_is_closing=True, connection_lost=True,
                   max_write_buffer_bytes=0, max_send_wait_ms=0)
-    capacity = {'harness_response_abort_capable':True, 'stream': dict.fromkeys(('request_owners','preparing_requests','binding_waiters',
+    capacity = {'harness_response_abort_capable':True,
+                'stream': dict.fromkeys(('request_owners','preparing_requests','binding_waiters',
                                          'active_streams','relay_retained_bytes'), 0)}
     checks = evaluate(initial, final, sender, capacity, identity,
                       {'started':0,'completed':0}, {'started':1,'completed':1,'active':0},
@@ -43,7 +46,9 @@ def test_sender_hook_measures_real_send_lifetime_and_authenticates_snapshot():
     wrapped, protocol = install_api_transport_probe(app, probe_id='one', token='secret')
     with TestClient(app) as client:
         assert client.get('/internal/probe-sender').status_code == 401
-        assert client.get('/internal/probe-sender', headers={'X-RQC-Internal-Token':'secret'}).json()['request_started'] is False
+        snapshot = client.get('/internal/probe-sender',
+                              headers={'X-RQC-Internal-Token':'secret'}).json()
+        assert snapshot['request_started'] is False
     async def scenario():
         messages = []
         async def send(message):
@@ -52,14 +57,17 @@ def test_sender_hook_measures_real_send_lifetime_and_authenticates_snapshot():
         async def receive():
             return {'type':'http.request','body':b''}
         scope = dict(type='http', asgi={'version':'3.0'}, method='GET', path='/stream',
-                     raw_path=b'/stream', query_string=b'', headers=[(b'x-capacity-probe-id',b'one'),(b'x-rqc-internal-token',b'secret')],
-                     scheme='http', server=('localhost',80), client=('localhost',1), http_version='1.1')
+                     raw_path=b'/stream', query_string=b'',
+                     headers=[(b'x-capacity-probe-id',b'one'),(b'x-rqc-internal-token',b'secret')],
+                     scheme='http', server=('localhost',80), client=('localhost',1),
+                     http_version='1.1')
         await wrapped(scope, receive, send)
         await wrapped(scope, receive, send)
         assert [m['status'] for m in messages if m['type']=='http.response.start'] == [200,409]
     asyncio.run(scenario())
     with TestClient(app) as client:
-        snapshot = client.get('/internal/probe-sender', headers={'X-RQC-Internal-Token':'secret'}).json()
+        snapshot = client.get('/internal/probe-sender',
+                              headers={'X-RQC-Internal-Token':'secret'}).json()
     assert snapshot['request_finished'] and snapshot['active_requests'] == 0
     assert snapshot['max_send_wait_ms'] >= 5
     assert snapshot['write_high_water'] == 1024
@@ -71,13 +79,16 @@ def test_accepted_handoff_does_not_prefetch_later_frame_from_same_chunk():
     from scripts.capacity.transport_probe import Target, connect_sse
     async def scenario():
         suffix = b'event: draft_delta\ndata: later\n\n'
-        frame = b'id: 7\nevent: accepted\ndata: {"generationJobId":"job","attempt":2,"turnNo":1}\n\n'
+        frame = (b'id: 7\nevent: accepted\n'
+                 b'data: {"generationJobId":"job","attempt":2,"turnNo":1}\n\n')
         payload = b': heartbeat\n\n' + frame + suffix
         async def serve(reader, writer):
             try:
                 await reader.readuntil(b'\r\n\r\n')
-                writer.write(b'HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n'
-                    + f'{len(payload):x}\r\n'.encode() + payload + b'\r\n0\r\n\r\n')
+                writer.write(b'HTTP/1.1 200 OK\r\n'
+                             b'Content-Type: text/event-stream\r\n'
+                             b'Transfer-Encoding: chunked\r\n\r\n'
+                             + f'{len(payload):x}\r\n'.encode() + payload + b'\r\n0\r\n\r\n')
                 await writer.drain()
             finally:
                 writer.close()
@@ -85,8 +96,10 @@ def test_accepted_handoff_does_not_prefetch_later_frame_from_same_chunk():
         server = await asyncio.start_server(serve, '127.0.0.1', 0)
         identity = {}
         async with server:
-            target = Target(process='one', url=f'http://127.0.0.1:{server.sockets[0].getsockname()[1]}/')
-            sock, count = await connect_sse(target, accept_frame=lambda f: accepted_frame(f, identity))
+            target = Target(
+                process='one', url=f'http://127.0.0.1:{server.sockets[0].getsockname()[1]}/')
+            sock, count = await connect_sse(
+                target, accept_frame=lambda f: accepted_frame(f, identity))
             try:
                 remaining = await asyncio.get_running_loop().sock_recv(sock, 4096)
                 assert remaining.startswith(suffix)
@@ -119,13 +132,16 @@ def test_send_entered_on_paused_flow_is_counted_separately():
         async def receive():
             return {'type':'http.request', 'body':b''}
         scope = dict(type='http', asgi={'version':'3.0'}, method='GET', path='/stream',
-                     raw_path=b'/stream', query_string=b'', headers=[(b'x-capacity-probe-id',b'one'),(b'x-rqc-internal-token',b'secret')],
-                     scheme='http', server=('localhost',80), client=('localhost',1), http_version='1.1',
+                     raw_path=b'/stream', query_string=b'',
+                     headers=[(b'x-capacity-probe-id',b'one'),(b'x-rqc-internal-token',b'secret')],
+                     scheme='http', server=('localhost',80), client=('localhost',1),
+                     http_version='1.1',
                      _capacity_probe_flow=SimpleNamespace(write_paused=True))
         await wrapped(scope, receive, send)
     asyncio.run(scenario())
     with TestClient(app) as client:
-        data = client.get('/internal/probe-sender', headers={'X-RQC-Internal-Token':'secret'}).json()
+        data = client.get('/internal/probe-sender',
+                          headers={'X-RQC-Internal-Token':'secret'}).json()
     assert data['blocked_send_count'] == 2
     assert data['max_blocked_send_wait_ms'] >= 5
     assert data['pause_writing'] == 0  # unit flow injection is still not real TCP proof
@@ -141,11 +157,14 @@ def test_finished_asgi_request_does_not_prove_transport_closed():
 
 def test_total_deadline_cancels_preaccepted_connect_and_writes_failure(monkeypatch, tmp_path):
     from contextlib import asynccontextmanager
+
     import httpx
+
     from scripts import probe_api_client_backpressure as probe_module
     fixture = dict(internal_token='secret', fake_url='http://127.0.0.1:1',
                    synthetic_output={'draft_bytes':10000,'provider_seconds':1})
-    monkeypatch.setattr(probe_module, 'load_fixture', lambda _: (fixture, SimpleNamespace(url='http://127.0.0.1:1/')))
+    monkeypatch.setattr(probe_module, 'load_fixture', lambda _: (
+        fixture, SimpleNamespace(url='http://127.0.0.1:1/')))
     monkeypatch.setattr(probe_module, 'database_url', lambda: 'unused')
     cancelled = []
     async def blocked_connect(*args, **kwargs):
@@ -163,7 +182,8 @@ def test_total_deadline_cancels_preaccepted_connect_and_writes_failure(monkeypat
             if url.endswith('/internal/probe-sender'):
                 payload = {'request_started':False,'production_abort_capable':True}
             elif url.endswith('/internal/capacity'):
-                payload = {'harness_response_abort_capable':True, 'stream':dict(request_owners=0, active_streams=0, relay_retained_bytes=0)}
+                payload = {'harness_response_abort_capable':True, 'stream':dict(
+                    request_owners=0, active_streams=0, relay_retained_bytes=0)}
             else:
                 payload = {'roles':{'dialogue':{'active':0,'started':0,'completed':0}}}
             class Response:
@@ -172,8 +192,9 @@ def test_total_deadline_cancels_preaccepted_connect_and_writes_failure(monkeypat
             yield Response()
     monkeypatch.setattr(httpx, 'AsyncClient', FakeClient)
     output = tmp_path/'report.json'
-    status = asyncio.run(probe_module.probe(SimpleNamespace(fixture=tmp_path/'unused', output=output,
-                                                           mode='no-read', duration=0.03)))
+    status = asyncio.run(probe_module.probe(
+        SimpleNamespace(fixture=tmp_path/'unused', output=output,
+                        mode='no-read', duration=0.03)))
     assert status == 1 and cancelled == [True]
     report = json.loads(output.read_text())
     assert report['error_type'] == 'TimeoutError'
@@ -182,22 +203,27 @@ def test_total_deadline_cancels_preaccepted_connect_and_writes_failure(monkeypat
 
 def test_deadline_preserves_completed_no_block_observation(monkeypatch, tmp_path):
     from contextlib import asynccontextmanager
+
     import httpx
+
     from scripts import probe_api_client_backpressure as module
     fixture = dict(internal_token='secret', fake_url='http://127.0.0.1:1', chat_url='http://127.0.0.1:2',
                    synthetic_output={'draft_bytes':1,'provider_seconds':0.01})
-    monkeypatch.setattr(module, 'load_fixture', lambda _: (fixture, SimpleNamespace(url='http://127.0.0.1:1/')))
+    monkeypatch.setattr(module, 'load_fixture', lambda _: (
+        fixture, SimpleNamespace(url='http://127.0.0.1:1/')))
     monkeypatch.setattr(module, 'database_url', lambda: 'unused')
     closed = []
     async def connect(*args, accept_frame, receive_buffer):
         assert receive_buffer == 1024
-        accept_frame(b'id: 7\nevent: accepted\ndata: {"generationJobId":"job","attempt":2,"turnNo":1}\n\n')
+        accept_frame(
+            b'id: 7\nevent: accepted\ndata: {"generationJobId":"job","attempt":2,"turnNo":1}\n\n')
         return SimpleNamespace(close=lambda: closed.append(True), getsockopt=lambda *args:1024), 100
     monkeypatch.setattr(module, 'connect_sse', connect)
     inspections = []
     def inspect(*args):
         inspections.append(True)
-        return dict(identity_exact=True, status='GENERATING_TEXT' if len(inspections)==1 else 'READY',
+        return dict(identity_exact=True,
+                    status='GENERATING_TEXT' if len(inspections)==1 else 'READY',
                     terminals=[{'event_type':'output_ready'}], dialogue_exact=True,
                     committed_turn_no=1, lease_released=True)
     monkeypatch.setattr(module, 'inspect_canonical', inspect)
@@ -209,11 +235,15 @@ def test_deadline_preserves_completed_no_block_observation(monkeypatch, tmp_path
         async def stream(self, method, url):
             if url.endswith('/internal/probe-sender'):
                 self.sender_reads += 1
-                payload = dict(production_abort_capable=True, request_started=self.sender_reads>1, request_finished=True, active_requests=0,
+                payload = dict(production_abort_capable=True,
+                               request_started=self.sender_reads>1,
+                               request_finished=True, active_requests=0,
                                transport_is_closing=True, connection_lost=True)
             elif url.endswith('/internal/capacity'):
-                payload = {'harness_response_abort_capable':True, 'stream':dict.fromkeys(('request_owners','preparing_requests','binding_waiters',
-                                                   'active_streams','relay_retained_bytes'),0)}
+                payload = {'harness_response_abort_capable':True,
+                           'stream':dict.fromkeys(
+                               ('request_owners','preparing_requests','binding_waiters',
+                                'active_streams','relay_retained_bytes'),0)}
             elif url.endswith('/internal/operations'):
                 payload = {'inlineAdmission':{'active':0,'waiting':0}}
             else:
@@ -238,7 +268,8 @@ def test_deadline_preserves_completed_no_block_observation(monkeypatch, tmp_path
 def test_unfinished_or_empty_checks_fail_at_deadline():
     from scripts.probe_api_client_backpressure import classify_checks
     assert classify_checks({}) == 'FAIL'
-    assert classify_checks({'api_tcp_write_blocked':False, 'canonical_dialogue_exact':False}) == 'FAIL'
+    assert classify_checks({'api_tcp_write_blocked':False,
+                           'canonical_dialogue_exact':False}) == 'FAIL'
 
 
 def test_padding_only_at_complete_boundaries_and_exact_total_cap():
@@ -262,17 +293,22 @@ def test_authenticated_padding_preserves_business_frames_and_tracks_retention():
     @app.get('/stream')
     async def stream():
         async def body():
-            for part in chunks: yield part
+            for part in chunks:
+                yield part
         return StreamingResponse(body(), media_type='text/event-stream')
     wrapped, _ = install_api_transport_probe(app, probe_id='one', token='secret')
     with TestClient(wrapped) as client:
         unauthorized = client.get('/stream', headers={'X-Capacity-Probe-Id':'one'})
         assert unauthorized.content == b''.join(chunks)
-        response = client.get('/stream', headers={'X-Capacity-Probe-Id':'one','X-RQC-Internal-Token':'secret'})
-        actual = [line for line in response.content.splitlines() if line and not line.startswith(b':')]
-        expected = [line for line in b''.join(chunks).splitlines() if line and not line.startswith(b':')]
+        response = client.get(
+            '/stream', headers={'X-Capacity-Probe-Id':'one','X-RQC-Internal-Token':'secret'})
+        actual = [line for line in response.content.splitlines()
+                  if line and not line.startswith(b':')]
+        expected = [line for line in b''.join(
+            chunks).splitlines() if line and not line.startswith(b':')]
         assert actual == expected
-        metrics = client.get('/internal/probe-sender', headers={'X-RQC-Internal-Token':'secret'}).json()
+        metrics = client.get('/internal/probe-sender',
+                             headers={'X-RQC-Internal-Token':'secret'}).json()
         assert metrics['padding_added_bytes'] == 8192 and metrics['padding_body_count'] == 2
         assert metrics['padding_skipped_bodies'] == 1
         assert metrics['padding_retained_bytes'] == 0
@@ -299,7 +335,8 @@ def test_closing_snapshot_is_live_before_connection_lost(monkeypatch):
     protocol.transport = SimpleNamespace(is_closing=lambda: True)
     protocol.handle_events()
     with TestClient(app) as client:
-        metrics = client.get('/internal/probe-sender', headers={'X-RQC-Internal-Token':'secret'}).json()
+        metrics = client.get('/internal/probe-sender',
+                             headers={'X-RQC-Internal-Token':'secret'}).json()
     assert metrics['transport_is_closing'] is True
     assert metrics['connection_lost'] is False
 
@@ -307,11 +344,13 @@ def test_closing_snapshot_is_live_before_connection_lost(monkeypatch):
 def test_probe_inherits_product_protocol_and_only_observes_delegate(monkeypatch):
     import sys
     from types import ModuleType
+
     from fastapi import FastAPI, Request
     from fastapi.testclient import TestClient
     from uvicorn.protocols.http.h11_impl import H11Protocol
     module = ModuleType('app.server_protocol')
-    class ProductProtocol(H11Protocol): pass
+    class ProductProtocol(H11Protocol):
+        pass
     module.BoundedH11Protocol = ProductProtocol
     package = ModuleType('app')
     package.__path__ = []
@@ -329,9 +368,11 @@ def test_probe_inherits_product_protocol_and_only_observes_delegate(monkeypatch)
     assert issubclass(protocol, ProductProtocol)
     extension = {'version':1,'abort':lambda: called.append(True) or True}
     async def scenario():
-        scope = dict(type='http', asgi={'version':'3.0'}, method='GET', path='/call', raw_path=b'/call',
-                     query_string=b'', headers=[(b'x-capacity-probe-id',b'one'),(b'x-rqc-internal-token',b'secret')],
-                     scheme='http', server=('localhost',80), client=('localhost',1), http_version='1.1',
+        scope = dict(type='http', asgi={'version':'3.0'}, method='GET', path='/call',
+                     raw_path=b'/call', query_string=b'',
+                     headers=[(b'x-capacity-probe-id',b'one'),(b'x-rqc-internal-token',b'secret')],
+                     scheme='http', server=('localhost',80), client=('localhost',1),
+                     http_version='1.1',
                      extensions={'rqc.response_abort':extension})
         async def send(message): pass
         async def receive(): return {'type':'http.request','body':b''}

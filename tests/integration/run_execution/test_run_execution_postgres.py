@@ -251,7 +251,8 @@ def test_inline_execution_commits_from_thin_state_without_fabricated_snapshot(pg
             return Pipeline()
 
     async def run():
-        service, calls, _ = inline_service_for(repository, PipelineTextGenerator(repository, Factory()))
+        service, calls, _ = inline_service_for(
+            repository, PipelineTextGenerator(repository, Factory()))
         try:
             session = await service.open("execution", "thin-inline", "plain user")
             events = [event async for event in session.events()]

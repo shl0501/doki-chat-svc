@@ -426,7 +426,8 @@ def test_ready_target_replays_after_closure_and_cannot_advance(target_repository
             source=OpeningSource.GENERATED,
         )
     else:
-        commit_ready_text(repository, "target-run", first.job.job_id, first.job, text="saved answer")
+        commit_ready_text(repository, "target-run", first.job.job_id, first.job,
+                          text="saved answer")
     with pytest.raises(GenerationInProgress):
         _start(repository, opening=opening, target=2)
     begin_close(repository, "target-run")

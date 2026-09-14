@@ -27,7 +27,8 @@ def test_rejected_prepare_and_terminal_lookup_deliver_durable_failure(boundary):
                     raise BoundedCallCapacityExceeded("injected pre-submission prepare rejection")
                 if preparation_rejected and name == boundary and name not in rejected:
                     rejected.append(name)
-                    raise BoundedCallCapacityExceeded("injected pre-submission terminal lookup rejection")
+                    raise BoundedCallCapacityExceeded(
+                        "injected pre-submission terminal lookup rejection")
                 return await super().run(operation, *args, **kwargs)
 
         def unused_factory(*args, **kwargs):
@@ -73,7 +74,7 @@ def test_failure_persistence_budget_and_unknown_write_do_not_escape_cleanup(mode
                 if operation.__name__ == "fail_generation":
                     calls_to_fail += 1
                     if mode == "submitted_unknown":
-                        result = await super().run(operation, *args, **kwargs)
+                        await super().run(operation, *args, **kwargs)
                         raise RuntimeError("submitted write committed but acknowledgement lost")
                     if mode == "exhausted":
                         now = asyncio.get_running_loop().time()

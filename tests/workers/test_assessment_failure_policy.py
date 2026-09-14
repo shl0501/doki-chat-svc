@@ -153,6 +153,8 @@ def test_budget_expiring_during_input_persistence_prevents_provider(monkeypatch)
     store.send_message(run_id, WORKER_TURNS[0][0])
     (job,) = repository.claim_assessment_jobs(batch=1, lease_seconds=300)
     monkeypatch.setattr(loop.time, "monotonic", clock)
-    assessment_worker(repository, pipeline, config=loop.WorkerConfig(retry_budget_seconds=10))._process(job)
+    worker = assessment_worker(repository, pipeline,
+                               config=loop.WorkerConfig(retry_budget_seconds=10))
+    worker._process(job)
     assert pipeline.assess_calls == []
     assert repository.pending_assessment_stats()[:2] == (0, 1)

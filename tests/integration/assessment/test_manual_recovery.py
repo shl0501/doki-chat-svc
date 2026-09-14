@@ -264,7 +264,8 @@ def test_database_elapsed_budget_survives_worker_restart(pg_clean):
             .values(retry_started_at=sa.func.clock_timestamp() - sa.text("interval '301 seconds'"))
         )
     pipeline = TurnKeyedPipeline(assess_error=AssertionError("elapsed attempt called provider"))
-    assert assessment_worker(repository, pipeline, config=WorkerConfig(max_attempts=99)).run_once() == 1
+    worker = assessment_worker(repository, pipeline, config=WorkerConfig(max_attempts=99))
+    assert worker.run_once() == 1
     assert repository.pending_assessment_stats()[:2] == (0, 1)
     with pg_clean.connect() as conn:
         assert (

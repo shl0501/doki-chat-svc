@@ -130,12 +130,14 @@ def test_finalize_command_waits_for_contiguous_assessment_then_claims_and_acks(p
         result_digest=completion.result_digest,
     )
     with pg_clean.connect() as conn:
-        assert conn.scalar(sa.text("SELECT used FROM runtime.capacity_counters WHERE scope='lifecycle'")) == 1
+        assert conn.scalar(
+            sa.text("SELECT used FROM runtime.capacity_counters WHERE scope='lifecycle'")) == 1
     assert lifecycle.ack_completions([good_ack]) == ("life-op-1",)
     assert lifecycle.ack_completions([good_ack]) == ("life-op-1",)
     assert lifecycle.claim_completions(limit=20) == ()
     with pg_clean.connect() as conn:
-        assert conn.scalar(sa.text("SELECT used FROM runtime.capacity_counters WHERE scope='lifecycle'")) == 0
+        assert conn.scalar(
+            sa.text("SELECT used FROM runtime.capacity_counters WHERE scope='lifecycle'")) == 0
 
 
 def test_command_defers_cutoff_while_active_generation_blocks_new_admission(pg_clean):
@@ -660,8 +662,10 @@ def test_lost_acceptance_response_replays_terminal_identity(pg_clean):
     lifecycle, repository = lifecycle_store(pg_clean)
     created_run(repository, "life-lost-response")
 
-    first = lifecycle.accept(finalize_command("life-op-lost-response", run_id="life-lost-response"))
-    replay = lifecycle.accept(finalize_command("life-op-lost-response", run_id="life-lost-response"))
+    first = lifecycle.accept(
+        finalize_command("life-op-lost-response", run_id="life-lost-response"))
+    replay = lifecycle.accept(
+        finalize_command("life-op-lost-response", run_id="life-lost-response"))
 
     assert first.state is LifecycleCommandState.PENDING
     assert replay.state is LifecycleCommandState.PENDING

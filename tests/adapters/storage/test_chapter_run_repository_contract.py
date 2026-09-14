@@ -123,7 +123,9 @@ def test_create_then_load_round_trips_the_snapshot(repository, name: str) -> Non
 
     snapshot = SCENARIOS[name]()
     run_id = snapshot.run_id
-    new_run = new_contract_run(run_id, chapter_uid=CHAPTER_UIDS_BY_KEY[snapshot.contract.chapter_key])
+    new_run = new_contract_run(
+        run_id, chapter_uid=CHAPTER_UIDS_BY_KEY[snapshot.contract.chapter_key]
+    )
     repository.create_run(new_run, initial_snapshot=snapshot)
 
     persisted = repository.load_run(run_id)
@@ -1408,5 +1410,4 @@ def test_rehydration_does_not_fall_back_to_a_content_pointer(content_repository)
     persisted = repository.load_run("run_asset_unpinned", user_id="user_alice")
 
     assert persisted.content == new_run.content
-
 

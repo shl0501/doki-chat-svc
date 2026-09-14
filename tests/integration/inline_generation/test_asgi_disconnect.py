@@ -386,7 +386,8 @@ def test_sdk_close_failure_retains_provider_permit_and_session_owner(
     )
 
     async def scenario():
-        sdk = GeminiBlockingAsyncClient() if cancelled else GeminiFakeAsyncClient([gemini_answer_chunk("draft")])
+        sdk = (GeminiBlockingAsyncClient() if cancelled
+               else GeminiFakeAsyncClient([gemini_answer_chunk("draft")]))
 
         async def failed_close():
             raise OSError("uncertain transport close")

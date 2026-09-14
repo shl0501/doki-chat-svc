@@ -625,7 +625,8 @@ def execute(profile, *, api_source, output, case_runner=None):
 
         def launch(descriptor, *, deadline=None):
             role = descriptor.label
-            artifact = role if api_configs is None or chat_configs is not None else f"{role}-{descriptor.generation}"
+            artifact = (role if api_configs is None or chat_configs is not None
+                        else f"{role}-{descriptor.generation}")
             command = [
                 str(descriptor.source / ".venv/bin/python"),
                 "-m",
@@ -676,7 +677,8 @@ def execute(profile, *, api_source, output, case_runner=None):
             )
             (output / "processes.json").write_text(json.dumps(inventory, indent=2))
             if descriptor.port is not None:
-                endpoint = "/live" if role == "fake" else "/ready" if descriptor.module == "chat_server" else "/health"
+                endpoint = ("/live" if role == "fake" else
+                            "/ready" if descriptor.module == "chat_server" else "/health")
                 wait_ready(
                     f"http://127.0.0.1:{descriptor.port}" + endpoint,
                     processes,
