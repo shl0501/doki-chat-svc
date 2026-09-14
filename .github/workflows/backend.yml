@@ -52,7 +52,6 @@ jobs:
           --health-retries 30
     env:
       RQC_PG_TEST_ADMIN_URL: postgresql+psycopg://postgres:postgres-ci-only@127.0.0.1:5432/postgres
-      RQC_PG_TEST_CONTAINER: ${{ job.services.postgres.id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -67,6 +66,10 @@ jobs:
 
       # gate_postgres: 위 PostgreSQL에 일회용 DB를 만들어 migration·publish·pg 계약을 검증한다.
       - run: scripts/gate_postgres.sh
+        env:
+          # pg_dump를 서버와 같은 버전으로 맞추려면 컨테이너 ID가 필요하다.
+          # job 컨텍스트는 잡 env가 아니라 단계 env에서만 쓸 수 있다.
+          RQC_PG_TEST_CONTAINER: ${{ job.services.postgres.id }}
 
   publish:
     if: github.event_name == 'push' && needs.test.result == 'success' && needs.postgres.result == 'success'
