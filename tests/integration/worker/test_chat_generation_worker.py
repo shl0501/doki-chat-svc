@@ -896,7 +896,7 @@ def test_generation_worker_authored_opening_is_ready_before_the_worker_runs() ->
     assert [event.event_type for event in events] == ["output_ready"]
     assert events[-1].payload["source"] == "pinned"
     assert events[-1].payload["executionMode"] == "worker"
-    assert events[-1].payload["openingAssetId"] == authored.opening_asset_id
+    assert "openingAssetId" not in events[-1].payload
 
 
 @pytest.mark.parametrize("safety_failure", ["block", "exception"])

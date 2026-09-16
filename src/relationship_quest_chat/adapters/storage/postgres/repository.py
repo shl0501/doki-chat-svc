@@ -1922,7 +1922,9 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
             )
         # 저작된 첫 마디는 생성 시도가 없다 — GENERATING 을 거친 적 없는 턴에 `accepted`
         # 를 지어내지 않는다. 준비된 턴은 `output_ready` 한 프레임이고, 그 프레임이
-        # 실행 모드와 음성 키까지 든다(플랫폼 중계가 identity 를 여기서 세운다).
+        # 실행 모드까지 든다(플랫폼 중계가 identity 를 여기서 세운다). 소리는 프레임에
+        # 없다 — 첫 마디도 다른 턴처럼 voice-svc 발화 발행으로 흘리고, 발행본이 있으면
+        # voice-svc 가 그것을 쓴다.
         terminal = self._insert_generation_event(
             conn,
             row,
@@ -1933,30 +1935,14 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
                 "executionMode": execution_mode.value,
                 "segments": committed,
                 "source": OpeningSource.PINNED.value,
-                "openingAssetId": self._authored_opening_asset_id(conn, run_id),
             },
         )
+        # 지금 커밋한 첫 마디다(재전송이 아니다) — 호출자가 이 표시로 발화를 한 번 보낸다.
         return GenerationAttemptStart(
             self._generation_job_from_row(row),
-            GenerationAttemptDisposition.READY_REPLAY,
+            GenerationAttemptDisposition.READY_PINNED,
             terminal=terminal,
         )
-
-    def _authored_opening_asset_id(self, conn: sa.Connection, run_id: str) -> str | None:
-        """run 이 pin 한 챕터 콘텐츠의 첫 마디 음성(voice-svc 오프닝 발행 기록 UUID).
-
-        릴리스 전에 열린 run 은 None 이다.
-
-        문장은 `chapter_runs.opening_dialogue` 가 정본이고(create 때 콘텐츠에서 pin),
-        음성 키는 같은 콘텐츠 스냅샷에서 읽는다 — 컬럼을 더하지 않는다.
-        """
-        header = conn.execute(
-            self._header_query().where(schema.chapter_runs.c.id == run_id)
-        ).one_or_none()
-        if header is None:
-            return None
-        opening = self._pinned_content(header, conn).chapter.definition.opening
-        return opening.opening_asset_id if opening is not None else None
 
     def _cas_opening(
         self,

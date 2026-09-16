@@ -12,7 +12,6 @@ rather than being silently translated.
 
 from __future__ import annotations
 
-import uuid
 from dataclasses import dataclass
 from typing import Any
 
@@ -47,12 +46,13 @@ _ROOT_FIELDS = frozenset(
 )
 #: 저작된 첫 마디(turn 0). 없으면 오프닝은 프롬프트 블록으로 생성한다.
 _ROOT_OPTIONAL = frozenset({"opening"})
-# 정본 모양. 음성 참조의 이름은 `openingAssetId` — voice-svc 오프닝 발행 기록(opening_assets)의
-# UUID 라는 뜻이 이름에 드러난다. 옛 이름 `audioRef`(2026-09-07 이전 리비전)는 같은 값이고, 옛
-# 정의 파일과 run 이 pin 한 옛 스냅샷 때문에 파서가 계속 읽는다(`_OPENING_FIELDS_LEGACY`).
+# 정본 모양은 `{"text"}` 다. 소리는 콘텐츠가 참조하지 않는다 — 첫 마디도 다른 턴처럼
+# voice-svc 발화 발행으로 나가고, voice-svc 가 (voice_id, 문장) 으로 발행본을 찾는다
+# (2026-09-17). 옛 리비전(`openingAssetId`, 그 전의 `audioRef`)은 run 이 pin 한 스냅샷과
+# 과거 정의 파일 때문에 계속 읽되 **값은 버린다**.
 # 새 저작은 `bump --opening` 이 정본 모양만 받는다.
-_OPENING_FIELDS = frozenset({"text", "openingAssetId"})
-_OPENING_FIELDS_LEGACY = frozenset({"text", "audioRef"})
+_OPENING_FIELDS = frozenset({"text"})
+_OPENING_FIELDS_LEGACY = frozenset({"openingAssetId", "audioRef"})
 _DISPLAY_FIELDS = frozenset({"title", "goalSummary", "inputHint", "kernelReady"})
 _SCENE_FIELDS = frozenset(
     {"sceneKey", "chapterAssetRevision", "activityRevision", "meetingContexts"}
@@ -135,18 +135,14 @@ class ChapterScene:
 
 @dataclass(frozen=True, slots=True)
 class AuthoredOpening:
-    """캐릭터가 세션을 여는 저작된 첫 마디와, 사람이 연출해 미리 만든 그 음성.
+    """캐릭터가 세션을 여는 저작된 첫 마디(문장).
 
-    문장과 음성은 한 단위다 — 같은 정의 리비전으로 함께 버전되므로 문장만 바뀌고
-    소리가 낡는 일이 없다. `opening_asset_id`는 voice-svc 오프닝 발행 기록(`opening_assets`)의
-    UUID 이고(객체·행·합성 자산은 voice-svc 소유), 그것을 CDN 주소로 푸는 것은 플랫폼(api-svc)이
-    voice-svc 에 물어서 한다. 음성 없이 문장만 저작할 수도 있다. 옛 배치의 객체 키 모양은 음성
-    없음으로 읽는다(`_opening_asset_id`). 콘텐츠 필드 이름은 `openingAssetId`(옛 리비전은
-    `audioRef`).
+    소리는 여기 없다. 첫 마디는 다른 턴과 똑같이 voice-svc 발화 발행으로 나가고, voice-svc 가 run 의
+    `voice_id` 와 이 문장으로 발행된 오프닝 자산을 찾아 합성 대신 흘린다 — 그래서 문장이 곧 소리의
+    키다. 발행본의 문장과 글자가 같아야 저장본이 쓰인다(다르면 합성된다).
     """
 
     text: str
-    opening_asset_id: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -441,44 +437,16 @@ def parse_chapter_definition(key: str, payload: dict[str, Any], digest: str) -> 
 
 def _authored_opening(value: object) -> AuthoredOpening:
     payload = _object(value, "opening")
-    # 정본은 `openingAssetId`. 옛 리비전(2026-09-07 이전)의 `audioRef` 는 같은 값이라 그대로
-    # 읽는다 — 둘 다 있거나 둘 다 없으면 `_exact` 가 정본 모양 기준으로 거절한다.
-    legacy = "audioRef" in payload and "openingAssetId" not in payload
-    key = "audioRef" if legacy else "openingAssetId"
-    _exact(payload, _OPENING_FIELDS_LEGACY if key == "audioRef" else _OPENING_FIELDS, "opening")
-    text = _text(payload["text"], "opening.text")
-    opening_asset_id = _optional_text(payload[key], f"opening.{key}")
-    if opening_asset_id is not None:
-        opening_asset_id = _opening_asset_id(opening_asset_id, f"opening.{key}")
-    return AuthoredOpening(text=text, opening_asset_id=opening_asset_id)
-
-
-def is_opening_asset_id(value: str) -> bool:
-    """voice-svc 오프닝 자산 UUID 인가 — 소문자 canonical 형식만(voice-svc·플랫폼과 같은 규칙)."""
-    try:
-        return str(uuid.UUID(value)) == value
-    except ValueError:
-        return False
-
-
-def _opening_asset_id(value: str, path: str) -> str | None:
-    """저작 첫 마디의 음성 참조. 정본 모양은 voice-svc 오프닝 발행 기록(opening_assets) UUID 다.
-
-    chat-svc 는 해석하지 않고 실어 나를 뿐이다 — 플랫폼(api-svc)이 voice-svc 에 물어 CDN 주소로
-    푼다. 새 저작은 `bump --opening` 이 UUID 만 받는다(`content_cli/bump.py`).
-
-    **옛 배치(2026-09-07 D2 이전)의 상대 객체 키(`api-svc/characters/<id>/openings/stage-<n>.mp3`)는
-    "음성 없음"(None)으로 읽는다.** 그 객체는 삭제됐고 옛 run 은 폐기 대상이라, 읽기를 거부하면
-    과거 리비전 파일 전부를 검증하는 `apply_bump` 와 옛 run 의 재수화가 함께 깨진다. 자막만 남기는
-    편이 맞다. URL·절대 경로·경로 탈출은 여전히 저작 오류다.
-    """
-    if is_opening_asset_id(value):
-        return value
-    if value != value.strip() or "://" in value or value.startswith("/") or "\\" in value:
-        raise ChapterDefinitionError(f"{path} must be a voice-svc opening asset UUID")
-    if any(part in ("", ".", "..") for part in value.split("/")):
-        raise ChapterDefinitionError(f"{path} contains an invalid path segment")
-    return None
+    # 정본은 `{"text"}`. 옛 리비전의 음성 참조 키(`openingAssetId`, 그 전의 `audioRef`)는 한 개까지
+    # 허용하되 값은 읽지 않는다 — `apply_bump` 가 과거 정의 전부를 검증하고 run 복원이
+    # `chapter_versions.payload` 를 매번 재파싱하므로, 키를 거부하면 둘 다 깨진다.
+    legacy = frozenset(payload) & _OPENING_FIELDS_LEGACY
+    if len(legacy) > 1:
+        raise ChapterDefinitionError(
+            f"opening fields differ; unknown={sorted(legacy - {min(legacy)})}"
+        )
+    _exact(frozenset(payload) - legacy, _OPENING_FIELDS, "opening")
+    return AuthoredOpening(text=_text(payload["text"], "opening.text"))
 
 
 def _phase_gate(value: object) -> PhaseGate | None:

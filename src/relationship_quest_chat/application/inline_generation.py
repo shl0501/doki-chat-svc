@@ -800,6 +800,20 @@ class InlineGenerationSession:
                             executionMode="inline",
                             latencyMs=0,
                         )
+                    # 저작 첫 마디를 지금 커밋했다 — 생성 턴과 똑같이 회선으로 읽어 준다.
+                    # 발행본이 있으면 voice-svc 가 합성 대신 그것을 흘린다.
+                    # 재전송(READY_REPLAY)은 보내지 않는다.
+                    if self.disposition is GenerationAttemptDisposition.READY_PINNED:
+                        try:
+                            self._service.dispatch_voice(
+                                self.job,
+                                self.job.committed_segments,
+                                opened_at=self._opened_at,
+                            )
+                        except Exception:
+                            LOGGER.exception(
+                                "inline voice dispatch reservation failed for %s", self.job.run_id
+                            )
                 elif self._terminal.event_type == "failed":
                     self._emit(
                         "session_opening.failed",

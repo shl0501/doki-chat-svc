@@ -365,7 +365,9 @@ def test_already_pinned_run_synthesizes_ready_without_provider_work(repository) 
 
     started = _start_opening(repository, "run_open_pinned", tts_client_id="tts-pinned")
 
-    assert started.disposition is GenerationAttemptDisposition.READY_REPLAY
+    # 지금 커밋한 첫 마디다 — 재전송(READY_REPLAY)과 구분해 호출자가 발화를 한 번 보낸다.
+    assert started.disposition is GenerationAttemptDisposition.READY_PINNED
+    assert started.job.tts_client_id == "tts-pinned"
     assert started.job.turn_no == 0
     assert started.job.user_text == ""
     assert started.job.status is GenerationStatus.READY
@@ -380,15 +382,9 @@ def test_already_pinned_run_synthesizes_ready_without_provider_work(repository) 
 
     assert started.terminal.payload["executionMode"] == "inline"
     assert [item["text"] for item in started.terminal.payload["segments"]] == [_OPENING]
-    # 음성 키는 run 이 pin 한 챕터 콘텐츠에서 온다. 이 계약 픽스처(아카이브 Han 콘텐츠)는
-    # 저작 첫 마디가 없으므로 null 이 나가고, 실제 콘텐츠의 키 전달은
-    # `test_inline_generation` 의 저작 오프닝 테스트가 본다.
-    persisted = repository.load_run("run_open_pinned")
-    authored = persisted.content.chapter.definition.opening
-    assert "openingAssetId" in started.terminal.payload
-    assert started.terminal.payload["openingAssetId"] == (
-        authored.opening_asset_id if authored is not None else None
-    )
+    # 소리는 프레임에 없다 — 첫 마디도 다른 턴처럼 voice-svc 발화 발행으로 나간다.
+    assert "openingAssetId" not in started.terminal.payload
+    # 같은 run 의 두 번째 요청은 재전송이다 — 발화를 다시 보내지 않도록 READY_REPLAY 다.
     again = _start_opening(repository, "run_open_pinned", "open-2", tts_client_id="tts-other")
     assert again.job.job_id == started.job.job_id
     assert again.disposition is GenerationAttemptDisposition.READY_REPLAY

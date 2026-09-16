@@ -426,10 +426,7 @@ def test_opening_bump_reissues_the_chapter_chain_with_an_authored_opening(tmp_pa
     current = resolve_quest_chapter(
         _SOURCE, quest_for_character_uid(_SOURCE, ACTIVE_CHARACTER_UID), ACTIVE_CH1_UID
     )
-    opening = {
-        "text": "다시 만나서 반가워요.",
-        "openingAssetId": "5c679de1-1360-433d-9f4d-6a0ca382df6b",
-    }
+    opening = {"text": "다시 만나서 반가워요."}
 
     plan = plan_bump(root, openings={ACTIVE_CH1: opening})
 
@@ -447,32 +444,28 @@ def test_opening_bump_reissues_the_chapter_chain_with_an_authored_opening(tmp_pa
     )
     assert reissued.definition.opening is not None
     assert reissued.definition.opening.text == opening["text"]
-    assert reissued.definition.opening.opening_asset_id == opening["openingAssetId"]
 
 
 def test_opening_bump_rejects_a_malformed_opening_or_unknown_chapter(tmp_path: Path) -> None:
     root = copy_data_tree(tmp_path)
-    with pytest.raises(ContentBumpError, match="exactly text and openingAssetId"):
-        plan_bump(root, openings={ACTIVE_CH1: {"text": "x"}})
+    with pytest.raises(ContentBumpError, match="exactly text"):
+        plan_bump(root, openings={ACTIVE_CH1: {}})
     with pytest.raises(ContentBumpError, match="not bound by any active quest"):
-        plan_bump(root, openings={"NO_SUCH_CHAPTER": {"text": "x", "openingAssetId": None}})
+        plan_bump(root, openings={"NO_SUCH_CHAPTER": {"text": "x"}})
 
 
 @pytest.mark.parametrize(
-    "opening_asset_id",
+    "legacy",
     [
-        # 옛 배치의 객체 키 — 파서는 읽지만 저작은 막는다
-        "api-svc/characters/2/openings/stage-1.mp3",
-        "chat/openings/ch1/r2.mp3",
-        "3DA9908E-7876-4FCA-A515-DAFD50A459AF",
-        "https://cdn.example.test/x.mp3",
-        42,
+        # 옛 음성 참조 — 파서는 옛 리비전을 위해 읽어 주지만 새 저작에는 자리가 없다
+        # (소리는 voice-svc 가 문장으로 찾는다).
+        {"text": "x", "openingAssetId": "5c679de1-1360-433d-9f4d-6a0ca382df6b"},
+        {"text": "x", "openingAssetId": None},
+        {"text": "x", "audioRef": "5c679de1-1360-433d-9f4d-6a0ca382df6b"},
     ],
 )
-def test_opening_bump_accepts_only_voice_svc_opening_asset_uuids(
-    tmp_path: Path, opening_asset_id
-) -> None:
-    """새 첫 마디의 음성 참조는 voice-svc 오프닝 자산 UUID 뿐이다 — 여기가 유일한 저작 입구다."""
+def test_opening_bump_rejects_voice_reference_keys(tmp_path: Path, legacy) -> None:
+    """새 첫 마디는 문장뿐이다 — 여기가 유일한 저작 입구다."""
     root = copy_data_tree(tmp_path)
-    with pytest.raises(ContentBumpError, match="voice-svc opening asset UUID"):
-        plan_bump(root, openings={ACTIVE_CH1: {"text": "x", "openingAssetId": opening_asset_id}})
+    with pytest.raises(ContentBumpError, match="exactly text"):
+        plan_bump(root, openings={ACTIVE_CH1: legacy})

@@ -257,10 +257,10 @@ api-server의 UID 검증 코드가 배포된 뒤에는 UID가 없는 카탈로�
 엔드포인트는 없다.
 
 첫 마디(`turnNo: 0`)의 정본은 **챕터 콘텐츠**다. 핀된 챕터 정의에 저작된 `opening`
-(`{ "text", "openingAssetId" }`)이 있으면 create가 그것을 pin하고 `messages`는
+(`{ "text" }`)이 있으면 create가 그것을 pin하고 `messages`는
 `{ "turnNo": 0, "role": "character", "text": "<저작 문장>" }`으로 시작한다. 이때
 `POST /v1/runs/{runId}/opening:stream`은 이미 준비된 턴을 **`output_ready` 한 프레임**으로
-돌려준다(`source=pinned`, `accepted` 없음, `executionMode`·`openingAssetId` 포함). 저작된 오프닝이
+돌려준다(`source=pinned`, `accepted` 없음, `executionMode` 포함). 저작된 오프닝이
 없으면 create는 `"messages": []`를 주고 같은 엔드포인트가 오프닝 프롬프트 블록으로 turn 0을
 생성한다(`accepted → … → output_ready`, `source=generated`); 번들에도 프레임에도 오프닝 블록이
 없으면 run insert 전에 세션 생성을 거부한다. 런타임 flag는 없다 — 챕터마다 콘텐츠가 정하고,
@@ -385,7 +385,8 @@ chat-svc envelope의 `error.code`, `error.retryable`, HTTP status, `X-Request-Id
 `opening:stream`의 success terminal frame은 turn 0 canonical line의 출처를 `source`로 밝힌다:
 정확히 `generated | fallback | pinned`. output safety를 통과한 생성 텍스트는 `generated`,
 deterministic fallback은 `fallback`, 챕터의 저작 오프닝은 `pinned`다. Platform은 이 세 값을
-그대로 전달한다. `pinned` 스트림은 `accepted` 없이 `output_ready` 하나이고, 그 프레임의
-`openingAssetId`(voice-svc 오프닝 발행 기록 UUID 또는 null, URL이 아니다)를 Platform이 voice-svc `GET /api/v1/openings/:id`로 객체 키를 받아 CDN 주소 `audioUrl`로 풀어 앱에 덧붙인다 —
-저작 오프닝의 소리는 그 파일이고 voice 채널로는 나가지 않는다. (2026-09-07 이전 이름은 `audioRef`였다 —
-같은 값이며 Platform은 전환기 동안 두 이름을 모두 읽는다. 일반 턴 `audio` 이벤트의 `audioRef`는 별개다.)
+그대로 전달한다. `pinned` 스트림은 `accepted` 없이 `output_ready` 하나이고, 소리는 프레임에 없다 —
+저작 오프닝을 처음 커밋한 요청이 다른 턴과 똑같이 `ttsClientId`의 voice 채널로 발화를 보내고, voice-svc가
+run의 `voice_id`와 문장으로 발행된 오프닝 자산을 찾아 합성 대신 흘린다(재전송은 다시 보내지 않는다).
+Platform은 `audioUrl`을 덧붙이지 않는다. (2026-09-17 이전에는 프레임의 `openingAssetId`(그 전 `audioRef`)를
+Platform이 voice-svc에 물어 CDN mp3 주소로 풀었다 — 폐지. 일반 턴 `audio` 이벤트의 `audioRef`는 별개다.)

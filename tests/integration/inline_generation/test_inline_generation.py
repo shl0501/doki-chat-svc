@@ -464,7 +464,7 @@ def test_inline_authored_opening_is_a_ready_turn_without_provider_or_accepted() 
         authored = store._ctx.content_repository.run_content(
             character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID
         ).chapter.definition.opening
-        assert authored is not None and authored.opening_asset_id is not None
+        assert authored is not None
         service = _opening_service(repository, ForbiddenText())
 
         session = await service.open_opening("run-opening-authored", "opening-request")
@@ -476,7 +476,7 @@ def test_inline_authored_opening_is_a_ready_turn_without_provider_or_accepted() 
         assert payload["turnNo"] == 0
         assert payload["attempt"] == 1
         assert payload["executionMode"] == "inline"
-        assert payload["openingAssetId"] == authored.opening_asset_id
+        assert "openingAssetId" not in payload
         assert [segment["text"] for segment in payload["segments"]] == [
             segment.text for segment in character_text_segments(authored.text)
         ]

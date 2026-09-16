@@ -99,6 +99,9 @@ class OpeningSource(StrEnum):
 class GenerationAttemptDisposition(StrEnum):
     STARTED = "STARTED"
     READY_REPLAY = "READY_REPLAY"
+    #: 저작(pin)된 첫 마디를 **지금** 커밋했다 — 생성 시도 없이 `output_ready` 하나가 terminal 이다.
+    #: 재전송(READY_REPLAY)과 다른 점은 하나뿐이다: 이 커밋의 발화를 회선으로 한 번 보내야 한다.
+    READY_PINNED = "READY_PINNED"
     FAILED_REPLAY = "FAILED_REPLAY"
 
 

@@ -106,16 +106,16 @@ Backoffice `eval-svc/`로 이동했다. chat-svc의 환경·CI·image는 `relati
     **가장 최근 run**의 계보에 이어 붙어 열리고 늘 새 run이며(재개 없음), `/end`로 사용자가
     직접 끊거나 다음 접속이 못 받은 통화를 자동으로 닫는다. 배경은 CLUB/HOTEL_CAFE/
     HOTEL_LOUNGE 3종 중 하나를 pin한다.
-18. **오프닝.** 첫 마디(turn 0)는 **챕터 콘텐츠**다 — 챕터 정의의 `opening{text,openingAssetId}`를
+18. **오프닝.** 첫 마디(turn 0)는 **챕터 콘텐츠**다 — 챕터 정의의 `opening{text}`를
     run 생성 시 pin한다(`application/journey.py`). 저작 오프닝이 없으면
     `POST /v1/runs/{id}/opening:stream`이 frame `writer.openingTurnBlock`으로 생성하고, 실패 시
     결정론적 fallback `"안녕하세요, 반가워요."`(`application/run_support.py`)다. `RQC_*` 오프닝
-    플래그는 없다. `openingAssetId`는 voice-svc 오프닝 발행 기록(`opening_assets`) UUID(URL 아님)
-    이고 chat-svc는 저작 오프닝에 TTS를 보내지 않는다(`docs/deployment/chat-svc-internal-api.md`).
-    소리 자체는 voice-svc가 일반 발화와 같은 합성 파이프라인(`POST /tts/openings`)으로 만들고
-    backoffice 면 publish가 발행한다. 2026-09-07 이전 이름 `audioRef`는 옛 리비전·pin된 스냅샷을
-    위해 파서가 계속 읽지만 새 저작(`bump --opening`)은 `openingAssetId`만 받는다. 일반 턴의
-    `audioRef`(`tts:<key>` 수락 표시)는 별개다.
+    플래그는 없다. **소리는 콘텐츠가 참조하지 않는다**(2026-09-17): 저작 오프닝을 처음 커밋한
+    요청(`READY_PINNED`)도 다른 턴처럼 voice-svc 발화 발행(`dispatch_voice`)으로 나가고, voice-svc 가
+    run 의 `voice_id` 와 문장으로 발행된 오프닝 자산을 찾아 합성 대신 흘린다 — 그래서 문장을 바꾸면
+    그 자리의 오프닝을 다시 합성·발행해야 한다. 재전송(`READY_REPLAY`)은 보내지 않는다. 옛 리비전의
+    `openingAssetId`(그 전 `audioRef`)는 pin된 스냅샷을 위해 파서가 읽되 값은 버리고, 새 저작
+    (`bump --opening`)은 `{"text"}`만 받는다. 일반 턴의 `audioRef`(`tts:<key>` 수락 표시)는 별개다.
 19. **역사.** 2026-08-27 이전 모델 — 한서윤 단일 챕터 `FIRST_MEETING_CAFE`, 15턴,
     `PASS/HOLD/FAIL`, `CHARACTER_PREFERENCE_DISCLOSED:MUSICAL` prerequisite, 사용자 뮤지컬 제안
     terminal action, final writer, ch2 `FIRST_DATE_MUSICAL` beat `SHOW_BEGINS`, persona r4 — 은

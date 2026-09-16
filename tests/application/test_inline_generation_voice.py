@@ -6,19 +6,30 @@ import asyncio
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.storage.in_memory import InMemoryChapterRunRepository
+from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.application.inline_generation import InlineGenerationService
 from relationship_quest_chat.application.safety import DEFAULT_SAFETY_POLICY
+from tests.support.content import start_kwargs
 from tests.support.inline_fakes import Calls, Capacity, OpeningText
 from tests.support.paths import DATA_DIR
-from tests.support.run_scenarios import created_run
+from tests.support.run_scenarios import created_run, new_contract_run
 from tests.support.tts_fakes import FailingTts, RecordingTts
 
 _DATA = DATA_DIR
+_PINNED_OPENING = "여기 처음 와봐.\n오래 기다렸어?"
 
 
 def _repository() -> InMemoryChapterRunRepository:
     repository = InMemoryChapterRunRepository(content_source=FileContentSource(_DATA))
     created_run(repository, "run-voice-inline")
+    return repository
+
+
+def _pinned_repository(run_id: str = "run-voice-pinned") -> InMemoryChapterRunRepository:
+    """저작 첫 마디를 pin 한 run — 생성 시도 없이 output_ready 하나로 끝나는 turn 0."""
+    repository = InMemoryChapterRunRepository(content_source=FileContentSource(_DATA))
+    snapshot = ChapterRuntime().start(run_id, opening_dialogue=_PINNED_OPENING, **start_kwargs())
+    repository.create_run(new_contract_run(run_id), initial_snapshot=snapshot)
     return repository
 
 
@@ -133,3 +144,59 @@ def test_expired_live_channel_ttl_skips_dispatch() -> None:
 
     asyncio.run(scenario())
 
+
+
+
+def test_pinned_opening_commit_dispatches_the_authored_text_once() -> None:
+    """저작 첫 마디도 다른 턴처럼 회선으로 나간다 — 발행본이 있으면 voice-svc 가 그것을 흘린다.
+
+    배포는 utterance 모드(전체 대사를 seq 0 한 요청)다 — voice-svc 가 그 문장 전체로
+    발행본을 찾는다. 문장 모드면 줄마다 따로 나가 발행본과 맞지 않는다(그때는 합성된다).
+    """
+
+    async def scenario():
+        tts = RecordingTts()
+        service = _service(_pinned_repository(), tts, tts_dispatch_mode="utterance")
+        session = await service.open_opening(
+            "run-voice-pinned", "open-1", tts_client_id="client-1"
+        )
+        events = await _drain(session)
+        assert events == ["output_ready"]
+        await _settle(service)
+        assert [u.turn_ref for u in tts.utterances] == ["0"]
+        assert tts.utterances[0].channel.client_id == "client-1"
+        # 문장은 pin 한 그대로(줄바꿈 포함) — voice-svc 가 이 문장으로 발행본을 찾는다.
+        assert tts.utterances[0].text == _PINNED_OPENING
+
+    asyncio.run(scenario())
+
+
+def test_pinned_opening_replay_does_not_dispatch_again() -> None:
+    async def scenario():
+        tts = RecordingTts()
+        repository = _pinned_repository()
+        service = _service(repository, tts, tts_dispatch_mode="utterance")
+        first = await service.open_opening("run-voice-pinned", "open-1", tts_client_id="client-1")
+        await _drain(first)
+        await _settle(service)
+        for client_message_id in ("open-1", "open-2"):
+            replay = await service.open_opening(
+                "run-voice-pinned", client_message_id, tts_client_id="client-1"
+            )
+            assert await _drain(replay) == ["output_ready"]
+            await _settle(service)
+        assert len(tts.utterances) == 1
+
+    asyncio.run(scenario())
+
+
+def test_pinned_opening_without_a_line_never_dispatches() -> None:
+    async def scenario():
+        tts = RecordingTts()
+        service = _service(_pinned_repository(), tts, tts_dispatch_mode="utterance")
+        session = await service.open_opening("run-voice-pinned", "open-1", tts_client_id=None)
+        assert await _drain(session) == ["output_ready"]
+        await _settle(service)
+        assert tts.utterances == []
+
+    asyncio.run(scenario())

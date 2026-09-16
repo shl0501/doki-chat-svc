@@ -1343,7 +1343,7 @@ class InMemoryChapterRunRepository:
         self._generation_jobs[job.job_id] = job
         self._generation_by_client_message[(run_id, client_message_id)] = job.job_id
         # 저작된 첫 마디는 생성 시도가 없다 — `accepted` 없이 `output_ready` 하나다.
-        authored = self._require_run(run_id).content.chapter.definition.opening
+        # 소리는 프레임에 없다: 첫 마디도 다른 턴처럼 voice-svc 발화 발행으로 흘린다.
         terminal = self._append_generation_event(
             job,
             GenerationEventType.OUTPUT_READY.value,
@@ -1355,13 +1355,13 @@ class InMemoryChapterRunRepository:
                     {"segmentId": item.segment_id, "text": item.text} for item in segments
                 ],
                 "source": OpeningSource.PINNED.value,
-                "openingAssetId": authored.opening_asset_id if authored is not None else None,
             },
         )
         self._generation_terminal_events[job.job_id] = terminal
+        # 지금 커밋한 첫 마디다(재전송이 아니다) — 호출자가 이 표시로 발화를 한 번 보낸다.
         return GenerationAttemptStart(
             self._generation_job(job),
-            GenerationAttemptDisposition.READY_REPLAY,
+            GenerationAttemptDisposition.READY_PINNED,
             terminal=terminal,
         )
 

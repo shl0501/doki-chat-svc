@@ -1658,7 +1658,7 @@ def test_opening_stream_same_and_different_keys_replay_one_pinned_singleton(
         assert data["source"] == "pinned"
         assert data["turnNo"] == 0
         assert data["executionMode"] == "worker"
-        assert data["openingAssetId"] == authored.opening_asset_id
+        assert "openingAssetId" not in data
         assert [segment["text"] for segment in data["segments"]] == [
             segment.text for segment in character_text_segments(authored.text)
         ]
