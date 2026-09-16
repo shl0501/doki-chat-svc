@@ -166,11 +166,14 @@ def test_authored_opening_target_preserves_terminal_only_replay(target_repositor
     )
     repository.create_run(new_contract_run("target-run"), initial_snapshot=snapshot)
     first = _start(repository, opening=True)
-    assert first.disposition is GenerationAttemptDisposition.READY_REPLAY
+    # 지금 커밋한 첫 마디는 READY_PINNED(발화를 한 번 보낸다),
+    # 그 뒤는 READY_REPLAY(다시 보내지 않는다).
+    assert first.disposition is GenerationAttemptDisposition.READY_PINNED
     assert first.accepted is None
     assert first.terminal.payload["source"] == "pinned"
     begin_close(repository, "target-run")
     replay = _start(repository, opening=True)
+    assert replay.disposition is GenerationAttemptDisposition.READY_REPLAY
     assert replay.accepted is None
     assert replay.terminal == first.terminal
     with pytest.raises(GenerationInProgress):
