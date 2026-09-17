@@ -386,7 +386,8 @@ chat-svc envelope의 `error.code`, `error.retryable`, HTTP status, `X-Request-Id
 정확히 `generated | fallback | pinned`. output safety를 통과한 생성 텍스트는 `generated`,
 deterministic fallback은 `fallback`, 챕터의 저작 오프닝은 `pinned`다. Platform은 이 세 값을
 그대로 전달한다. `pinned` 스트림은 `accepted` 없이 `output_ready` 하나이고, 소리는 프레임에 없다 —
-저작 오프닝을 처음 커밋한 요청이 다른 턴과 똑같이 `ttsClientId`의 voice 채널로 발화를 보내고, voice-svc가
-run의 `voice_id`와 문장으로 발행된 오프닝 자산을 찾아 합성 대신 흘린다(재전송은 다시 보내지 않는다).
+저작 오프닝을 처음 커밋한 요청과, 준비된 첫 마디를 **새 `ttsClientId`**(다음 통화)로 다시 연 요청이 다른 턴과
+똑같이 voice 채널로 발화를 보내고, voice-svc가 run의 `voice_id`와 문장으로 발행된 오프닝 자산을 찾아 합성 대신
+흘린다(같은 회선의 재요청·회선 없는 요청은 텍스트만 재전송한다).
 Platform은 `audioUrl`을 덧붙이지 않는다. (2026-09-17 이전에는 프레임의 `openingAssetId`(그 전 `audioRef`)를
 Platform이 voice-svc에 물어 CDN mp3 주소로 풀었다 — 폐지. 일반 턴 `audio` 이벤트의 `audioRef`는 별개다.)

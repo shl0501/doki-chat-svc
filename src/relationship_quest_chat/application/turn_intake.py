@@ -183,8 +183,8 @@ class TurnIntake:
                 attempt=job.attempts,
             )
         else:
-            # READY_PINNED(저작 첫 마디를 지금 커밋)도 여기다 — 워커 모드는 준비된 턴을 잡지
-            # 않으므로 그 발화는 회선으로 나가지 않는다(배포는 inline 모드다; 워커 모드의
+            # READY_SPEAK(준비된 첫 마디를 이 회선에 읽어 줘야 함)도 여기다 — 워커 모드는 준비된
+            # 턴을 잡지 않으므로 그 발화는 회선으로 나가지 않는다(배포는 inline 모드다; 워커 모드의
             # 첫 마디 발화는 미지원).
             emit_operational_event(
                 LOGGER,

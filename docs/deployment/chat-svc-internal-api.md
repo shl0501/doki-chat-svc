@@ -404,7 +404,9 @@ pinned chapter content:
   `audioRef`, which the platform resolved to a CDN mp3 — that chain is gone). The request that first
   commits the pinned turn dispatches its voice exactly like a generated turn (`ttsClientId` on the
   request); voice-svc looks up a published opening asset by the run's `voice_id` and the text and
-  streams the stored audio instead of synthesizing. Replays of the ready turn never dispatch again.
+  streams the stored audio instead of synthesizing. A replay of the ready turn dispatches again only
+  when it arrives on a **new** `ttsClientId` (the next call re-attaching to the run); a replay on the
+  same line, or without a line, sends text only — a retry must not speak the first line twice.
 - **No authored opening** — the endpoint generates turn 0 with the same attempt-aware shapes as
   the normal stream: `accepted → draft_delta* → draft_reset? → sentence* → output_ready | failed`.
 

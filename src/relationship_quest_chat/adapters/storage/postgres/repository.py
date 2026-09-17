@@ -1748,10 +1748,24 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
     ) -> GenerationAttemptStart:
         status = GenerationStatus(row["status"])
         if status is GenerationStatus.READY:
+            terminal = self._terminal_generation_event(conn, row["job_id"], "output_ready")
+            # 준비된 첫 마디를 새 회선이 열었다(다음 통화) — 회선을 갈아 끼우고 발화를 다시
+            # 보내게 한다. 같은 회선의 재요청은 텍스트만 재전송한다.
+            if tts_client_id is not None and tts_client_id != row["tts_client_id"]:
+                conn.execute(
+                    sa.update(schema.generation_jobs)
+                    .where(schema.generation_jobs.c.job_id == row["job_id"])
+                    .values(tts_client_id=tts_client_id)
+                )
+                return GenerationAttemptStart(
+                    self._generation_job_from_row({**row, "tts_client_id": tts_client_id}),
+                    GenerationAttemptDisposition.READY_SPEAK,
+                    terminal=terminal,
+                )
             return GenerationAttemptStart(
                 self._generation_job_from_row(row),
                 GenerationAttemptDisposition.READY_REPLAY,
-                terminal=self._terminal_generation_event(conn, row["job_id"], "output_ready"),
+                terminal=terminal,
             )
         if status is not GenerationStatus.FAILED:
             return GenerationAttemptStart(
@@ -1940,7 +1954,7 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
         # 지금 커밋한 첫 마디다(재전송이 아니다) — 호출자가 이 표시로 발화를 한 번 보낸다.
         return GenerationAttemptStart(
             self._generation_job_from_row(row),
-            GenerationAttemptDisposition.READY_PINNED,
+            GenerationAttemptDisposition.READY_SPEAK,
             terminal=terminal,
         )
 
@@ -2198,6 +2212,18 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
                 {"attempt": claim_attempt, "turnNo": turn_no, "segments": committed},
             )
             return GenerationTextCommit(self._generation_job_from_row(updated), sentences, terminal)
+
+    def rebind_opening_line(self, job_id: str, tts_client_id: str) -> None:
+        with self._engine.begin() as conn:
+            conn.execute(
+                sa.update(schema.generation_jobs)
+                .where(
+                    schema.generation_jobs.c.job_id == job_id,
+                    schema.generation_jobs.c.turn_no == 0,
+                    schema.generation_jobs.c.status == GenerationStatus.READY.value,
+                )
+                .values(tts_client_id=tts_client_id)
+            )
 
     def generation_terminal_event(
         self, job_id: str, *, claim_attempt: int

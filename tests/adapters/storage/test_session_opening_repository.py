@@ -366,7 +366,7 @@ def test_already_pinned_run_synthesizes_ready_without_provider_work(repository) 
     started = _start_opening(repository, "run_open_pinned", tts_client_id="tts-pinned")
 
     # 지금 커밋한 첫 마디다 — 재전송(READY_REPLAY)과 구분해 호출자가 발화를 한 번 보낸다.
-    assert started.disposition is GenerationAttemptDisposition.READY_PINNED
+    assert started.disposition is GenerationAttemptDisposition.READY_SPEAK
     assert started.job.tts_client_id == "tts-pinned"
     assert started.job.turn_no == 0
     assert started.job.user_text == ""
@@ -384,10 +384,20 @@ def test_already_pinned_run_synthesizes_ready_without_provider_work(repository) 
     assert [item["text"] for item in started.terminal.payload["segments"]] == [_OPENING]
     # 소리는 프레임에 없다 — 첫 마디도 다른 턴처럼 voice-svc 발화 발행으로 나간다.
     assert "openingAssetId" not in started.terminal.payload
-    # 같은 run 의 두 번째 요청은 재전송이다 — 발화를 다시 보내지 않도록 READY_REPLAY 다.
-    again = _start_opening(repository, "run_open_pinned", "open-2", tts_client_id="tts-other")
+    # 같은 회선의 재요청은 재전송이다 — 발화를 다시 보내지 않도록 READY_REPLAY 다.
+    same_line = _start_opening(repository, "run_open_pinned", "open-2", tts_client_id="tts-pinned")
+    assert same_line.job.job_id == started.job.job_id
+    assert same_line.disposition is GenerationAttemptDisposition.READY_REPLAY
+    # 새 회선(다음 통화)이 열면 회선을 갈아 끼우고 다시 읽어 준다 — 옛 mp3 시절엔 통화마다
+    # 소리가 있었다.
+    again = _start_opening(repository, "run_open_pinned", "open-3", tts_client_id="tts-other")
     assert again.job.job_id == started.job.job_id
-    assert again.disposition is GenerationAttemptDisposition.READY_REPLAY
+    assert again.disposition is GenerationAttemptDisposition.READY_SPEAK
+    assert again.job.tts_client_id == "tts-other"
+    assert again.terminal == started.terminal
+    # 회선 없이 다시 열면(자막만) 재전송이다.
+    no_line = _start_opening(repository, "run_open_pinned", "open-4", tts_client_id=None)
+    assert no_line.disposition is GenerationAttemptDisposition.READY_REPLAY
     assert again.accepted is None
     events = repository.generation_events_after("run_open_pinned", after_event_id=0)
     assert [e.event_type for e in events] == ["output_ready"]

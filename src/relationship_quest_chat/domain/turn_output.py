@@ -99,9 +99,11 @@ class OpeningSource(StrEnum):
 class GenerationAttemptDisposition(StrEnum):
     STARTED = "STARTED"
     READY_REPLAY = "READY_REPLAY"
-    #: 저작(pin)된 첫 마디를 **지금** 커밋했다 — 생성 시도 없이 `output_ready` 하나가 terminal 이다.
-    #: 재전송(READY_REPLAY)과 다른 점은 하나뿐이다: 이 커밋의 발화를 회선으로 한 번 보내야 한다.
-    READY_PINNED = "READY_PINNED"
+    #: 준비된 첫 마디(생성 시도 없이 `output_ready` 하나가 terminal)를 **이 회선에 읽어 줘야** 한다.
+    #: 두 경우다 — 저작(pin)된 첫 마디를 지금 커밋했을 때, 그리고 준비된 첫 마디를 **새 회선**
+    #: (`tts_client_id` 가 바뀜 = 다음 통화)이 다시 열었을 때. 같은 회선의 재요청은 READY_REPLAY 로
+    #: 텍스트만 재전송한다 — 재시도로 첫 마디가 두 번 나면 안 된다.
+    READY_SPEAK = "READY_SPEAK"
     FAILED_REPLAY = "FAILED_REPLAY"
 
 

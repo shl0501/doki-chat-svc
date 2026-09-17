@@ -475,17 +475,31 @@ class InlineGenerationService:
                     ),
                     None,
                 )
+                job = existing
+                disposition = (
+                    GenerationAttemptDisposition.READY_REPLAY
+                    if existing.status.value == "READY"
+                    else GenerationAttemptDisposition.FAILED_REPLAY
+                )
+                # 준비된 첫 마디를 새 회선이 다시 열었다(다음 통화) — 회선을 갈아 끼우고 그 회선으로
+                # 발화를 다시 보낸다. 같은 회선의 재요청은 텍스트만 재전송한다.
+                if (
+                    disposition is GenerationAttemptDisposition.READY_REPLAY
+                    and tts_client_id is not None
+                    and tts_client_id != existing.tts_client_id
+                ):
+                    await self._calls.run(
+                        self._repository.rebind_opening_line, existing.job_id, tts_client_id
+                    )
+                    job = replace(existing, tts_client_id=tts_client_id)
+                    disposition = GenerationAttemptDisposition.READY_SPEAK
                 return InlineGenerationSession(
                     self,
-                    existing,
+                    job,
                     None,
                     accepted,
                     terminal,
-                    disposition=(
-                        GenerationAttemptDisposition.READY_REPLAY
-                        if existing.status.value == "READY"
-                        else GenerationAttemptDisposition.FAILED_REPLAY
-                    ),
+                    disposition=disposition,
                 )
             if existing.status.value != "FAILED":
                 raise GenerationInProgress(f"generation already active for run: {run_id}")
@@ -800,10 +814,11 @@ class InlineGenerationSession:
                             executionMode="inline",
                             latencyMs=0,
                         )
-                    # 저작 첫 마디를 지금 커밋했다 — 생성 턴과 똑같이 회선으로 읽어 준다.
-                    # 발행본이 있으면 voice-svc 가 합성 대신 그것을 흘린다.
-                    # 재전송(READY_REPLAY)은 보내지 않는다.
-                    if self.disposition is GenerationAttemptDisposition.READY_PINNED:
+                    # 준비된 첫 마디를 이 회선에 읽어 준다 — 저작 첫 마디의 첫 커밋과, 준비된
+                    # 첫 마디를 새 회선(다음 통화)이 다시 연 경우. 발행본이 있으면 voice-svc 가
+                    # 합성 대신 그것을 흘린다. 같은 회선의 재요청(READY_REPLAY)은 보내지 않는다 —
+                    # 재시도로 두 번 나면 안 된다.
+                    if self.disposition is GenerationAttemptDisposition.READY_SPEAK:
                         try:
                             self._service.dispatch_voice(
                                 self.job,

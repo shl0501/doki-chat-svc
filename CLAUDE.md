@@ -110,10 +110,11 @@ Backoffice `eval-svc/`로 이동했다. chat-svc의 환경·CI·image는 `relati
     run 생성 시 pin한다(`application/journey.py`). 저작 오프닝이 없으면
     `POST /v1/runs/{id}/opening:stream`이 frame `writer.openingTurnBlock`으로 생성하고, 실패 시
     결정론적 fallback `"안녕하세요, 반가워요."`(`application/run_support.py`)다. `RQC_*` 오프닝
-    플래그는 없다. **소리는 콘텐츠가 참조하지 않는다**(2026-09-17): 저작 오프닝을 처음 커밋한
-    요청(`READY_PINNED`)도 다른 턴처럼 voice-svc 발화 발행(`dispatch_voice`)으로 나가고, voice-svc 가
+    플래그는 없다. **소리는 콘텐츠가 참조하지 않는다**(2026-09-17): 준비된 첫 마디를 이 회선에 읽어
+    줘야 하는 요청(`READY_SPEAK` — 저작 오프닝의 첫 커밋, 또는 준비된 첫 마디를 새 `ttsClientId`
+    가 다시 연 다음 통화)은 다른 턴처럼 voice-svc 발화 발행(`dispatch_voice`)으로 나가고, voice-svc 가
     run 의 `voice_id` 와 문장으로 발행된 오프닝 자산을 찾아 합성 대신 흘린다 — 그래서 문장을 바꾸면
-    그 자리의 오프닝을 다시 합성·발행해야 한다. 재전송(`READY_REPLAY`)은 보내지 않는다. 옛 리비전의
+    그 자리의 오프닝을 다시 합성·발행해야 한다. 같은 회선의 재요청(`READY_REPLAY`)은 보내지 않는다. 옛 리비전의
     `openingAssetId`(그 전 `audioRef`)는 pin된 스냅샷을 위해 파서가 읽되 값은 버리고, 새 저작
     (`bump --opening`)은 `{"text"}`만 받는다. 일반 턴의 `audioRef`(`tts:<key>` 수락 표시)는 별개다.
 19. **역사.** 2026-08-27 이전 모델 — 한서윤 단일 챕터 `FIRST_MEETING_CAFE`, 15턴,

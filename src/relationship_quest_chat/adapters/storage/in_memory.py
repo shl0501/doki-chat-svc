@@ -1213,6 +1213,15 @@ class InMemoryChapterRunRepository:
         retry: bool,
     ) -> GenerationAttemptStart:
         if job.status is GenerationStatus.READY:
+            # 준비된 첫 마디를 새 회선이 열었다(다음 통화) — 회선을 갈아 끼우고 발화를 다시
+            # 보내게 한다.
+            if tts_client_id is not None and tts_client_id != job.tts_client_id:
+                job.tts_client_id = tts_client_id
+                return GenerationAttemptStart(
+                    self._generation_job(job),
+                    GenerationAttemptDisposition.READY_SPEAK,
+                    terminal=self._generation_terminal_events[job.job_id],
+                )
             return GenerationAttemptStart(
                 self._generation_job(job),
                 GenerationAttemptDisposition.READY_REPLAY,
@@ -1361,7 +1370,7 @@ class InMemoryChapterRunRepository:
         # 지금 커밋한 첫 마디다(재전송이 아니다) — 호출자가 이 표시로 발화를 한 번 보낸다.
         return GenerationAttemptStart(
             self._generation_job(job),
-            GenerationAttemptDisposition.READY_PINNED,
+            GenerationAttemptDisposition.READY_SPEAK,
             terminal=terminal,
         )
 
@@ -1522,6 +1531,12 @@ class InMemoryChapterRunRepository:
             )
             self._generation_terminal_events[job_id] = terminal
             return GenerationTextCommit(self._generation_job(job), sentence_events, terminal)
+
+    def rebind_opening_line(self, job_id: str, tts_client_id: str) -> None:
+        with self._lock:
+            job = self._generation_jobs.get(job_id)
+            if job is not None and job.turn_no == 0 and job.status is GenerationStatus.READY:
+                job.tts_client_id = tts_client_id
 
     def generation_terminal_event(
         self, job_id: str, *, claim_attempt: int

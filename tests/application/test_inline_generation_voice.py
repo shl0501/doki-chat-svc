@@ -200,3 +200,34 @@ def test_pinned_opening_without_a_line_never_dispatches() -> None:
         assert tts.utterances == []
 
     asyncio.run(scenario())
+
+
+def test_new_line_replay_dispatches_the_ready_opening_again() -> None:
+    """다음 통화(새 회선)가 준비된 첫 마디를 다시 열면 그 회선으로 다시 읽어 준다 — 생성·저작 모두.
+
+    옛 mp3 방식은 통화마다 첫 마디 소리가 있었다. 같은 회선의 재요청(재시도)은 두 번 나지 않는다.
+    """
+
+    async def scenario():
+        cases = ((_repository(), "run-voice-inline"), (_pinned_repository(), "run-voice-pinned"))
+        for repository, run_id in cases:
+            tts = RecordingTts()
+            service = _service(repository, tts, tts_dispatch_mode="utterance")
+            first = await service.open_opening(run_id, "open-1", tts_client_id="client-1")
+            assert (await _drain(first))[-1] == "output_ready"
+            await _settle(service)
+            same_line = await service.open_opening(run_id, "open-2", tts_client_id="client-1")
+            assert (await _drain(same_line))[-1] == "output_ready"
+            await _settle(service)
+            assert [u.channel.client_id for u in tts.utterances] == ["client-1"], run_id
+            new_line = await service.open_opening(run_id, "open-3", tts_client_id="client-2")
+            assert (await _drain(new_line))[-1] == "output_ready"
+            await _settle(service)
+            assert [u.channel.client_id for u in tts.utterances] == ["client-1", "client-2"], run_id
+            assert tts.utterances[0].text == tts.utterances[1].text
+            no_line = await service.open_opening(run_id, "open-4", tts_client_id=None)
+            assert (await _drain(no_line))[-1] == "output_ready"
+            await _settle(service)
+            assert len(tts.utterances) == 2, run_id
+
+    asyncio.run(scenario())

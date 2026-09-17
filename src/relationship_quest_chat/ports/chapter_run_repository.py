@@ -700,6 +700,12 @@ class ChapterRunRepository(Protocol):
     def generation_terminal_event(
         self, job_id: str, *, claim_attempt: int
     ) -> TurnOutputEvent | None: ...
+    def rebind_opening_line(self, job_id: str, tts_client_id: str) -> None:
+        """준비된(READY) 첫 마디 잡의 회선을 새 `tts_client_id` 로 갈아 끼운다.
+
+        다음 통화가 같은 run 의 첫 마디를 다시 열 때 그 회선으로 발화를 다시 보내기 위해서다.
+        """
+        ...
     def assessment_admission_replaces_legacy(self, run_id: str) -> bool:
         """Whether the durable policy replaces run3 for this explicit cohort."""
         ...

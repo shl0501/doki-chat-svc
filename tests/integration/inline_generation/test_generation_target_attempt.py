@@ -166,9 +166,9 @@ def test_authored_opening_target_preserves_terminal_only_replay(target_repositor
     )
     repository.create_run(new_contract_run("target-run"), initial_snapshot=snapshot)
     first = _start(repository, opening=True)
-    # 지금 커밋한 첫 마디는 READY_PINNED(발화를 한 번 보낸다),
-    # 그 뒤는 READY_REPLAY(다시 보내지 않는다).
-    assert first.disposition is GenerationAttemptDisposition.READY_PINNED
+    # 지금 커밋한 첫 마디는 READY_SPEAK(발화를 한 번 보낸다),
+    # 같은 회선(여기선 회선 없음)의 그 뒤 요청은 READY_REPLAY(다시 보내지 않는다).
+    assert first.disposition is GenerationAttemptDisposition.READY_SPEAK
     assert first.accepted is None
     assert first.terminal.payload["source"] == "pinned"
     begin_close(repository, "target-run")
