@@ -29,6 +29,7 @@ import hashlib
 import math
 import os
 from collections.abc import Callable, Mapping
+from dataclasses import replace
 from datetime import timedelta
 from uuid import UUID, uuid4
 
@@ -1475,7 +1476,11 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
                 self._generation_job_from_row(opening) if opening is not None else None,
             )
             if opening is not None and target_attempt == int(opening["attempts"]):
-                return receipt.capture(self._replay_target_row(conn, opening))
+                return receipt.capture(
+                    self._speak_on_new_line(
+                        conn, self._replay_target_row(conn, opening), tts_client_id
+                    )
+                )
             pinned = run_row["opening_dialogue"]
             if pinned:
                 if opening is not None:
@@ -1553,6 +1558,33 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
                     lease_seconds=lease_seconds,
                 )
             )
+
+    def _speak_on_new_line(
+        self, conn: sa.Connection, started: GenerationAttemptStart, tts_client_id: str | None
+    ) -> GenerationAttemptStart:
+        """준비된 첫 마디의 재전송이 새 회선으로 왔으면 회선을 갈아 끼우고 READY_SPEAK 로 올린다.
+
+        같은 회선의 재요청(재시도)과 회선 없는 요청은 그대로 READY_REPLAY 다.
+        """
+        job = started.job
+        if (
+            started.disposition is not GenerationAttemptDisposition.READY_REPLAY
+            or job.turn_no != 0
+            or tts_client_id is None
+            or tts_client_id == job.tts_client_id
+        ):
+            return started
+        conn.execute(
+            sa.update(schema.generation_jobs)
+            .where(schema.generation_jobs.c.job_id == job.job_id)
+            .values(tts_client_id=tts_client_id)
+        )
+        return GenerationAttemptStart(
+            replace(job, tts_client_id=tts_client_id),
+            GenerationAttemptDisposition.READY_SPEAK,
+            accepted=started.accepted,
+            terminal=started.terminal,
+        )
 
     def _replay_target_row(self, conn: sa.Connection, row: Mapping) -> GenerationAttemptStart:
         """Caller owns the job lock; an exact retry never allocates the next attempt."""

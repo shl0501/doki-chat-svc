@@ -398,6 +398,27 @@ def test_already_pinned_run_synthesizes_ready_without_provider_work(repository) 
     # 회선 없이 다시 열면(자막만) 재전송이다.
     no_line = _start_opening(repository, "run_open_pinned", "open-4", tts_client_id=None)
     assert no_line.disposition is GenerationAttemptDisposition.READY_REPLAY
+    # 플랫폼은 재전송에 target_attempt 를 실어 보낸다 — 그 경로도 새 회선이면 다시 읽어 준다.
+    targeted = repository.start_opening_attempt(
+        "run_open_pinned",
+        "open-5",
+        execution_mode=GenerationExecutionMode.INLINE,
+        tts_client_id="tts-third",
+        lease_seconds=30,
+        target_attempt=1,
+    )
+    assert targeted.disposition is GenerationAttemptDisposition.READY_SPEAK
+    assert targeted.job.tts_client_id == "tts-third"
+    assert targeted.terminal == started.terminal
+    same_targeted = repository.start_opening_attempt(
+        "run_open_pinned",
+        "open-6",
+        execution_mode=GenerationExecutionMode.INLINE,
+        tts_client_id="tts-third",
+        lease_seconds=30,
+        target_attempt=1,
+    )
+    assert same_targeted.disposition is GenerationAttemptDisposition.READY_REPLAY
     assert again.accepted is None
     events = repository.generation_events_after("run_open_pinned", after_event_id=0)
     assert [e.event_type for e in events] == ["output_ready"]

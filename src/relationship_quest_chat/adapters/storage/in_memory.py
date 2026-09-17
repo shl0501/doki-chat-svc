@@ -1011,7 +1011,11 @@ class InMemoryChapterRunRepository:
                 target_attempt, self._generation_job(opening) if opening is not None else None
             )
             if opening is not None and target_attempt == opening.attempts:
-                return receipt.capture(self._replay_target_locked(opening))
+                return receipt.capture(
+                    self._speak_on_new_line_locked(
+                        opening, self._replay_target_locked(opening), tts_client_id
+                    )
+                )
             pinned = run.run_fields.get("opening_dialogue")
             if pinned:
                 if opening is not None:
@@ -1066,6 +1070,25 @@ class InMemoryChapterRunRepository:
                     lease_seconds=lease_seconds,
                 )
             )
+
+    def _speak_on_new_line_locked(
+        self, job: _GenerationJob, started: GenerationAttemptStart, tts_client_id: str | None
+    ) -> GenerationAttemptStart:
+        """준비된 첫 마디의 재전송이 새 회선으로 왔으면 회선을 갈아 끼우고 READY_SPEAK 로 올린다."""
+        if (
+            started.disposition is not GenerationAttemptDisposition.READY_REPLAY
+            or job.turn_no != 0
+            or tts_client_id is None
+            or tts_client_id == job.tts_client_id
+        ):
+            return started
+        job.tts_client_id = tts_client_id
+        return GenerationAttemptStart(
+            self._generation_job(job),
+            GenerationAttemptDisposition.READY_SPEAK,
+            accepted=started.accepted,
+            terminal=started.terminal,
+        )
 
     def _replay_target_locked(self, job: _GenerationJob) -> GenerationAttemptStart:
         """Return this exact attempt, recovering only its already expired lease."""
