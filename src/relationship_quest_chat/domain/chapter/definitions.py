@@ -28,6 +28,12 @@ from relationship_quest_chat.domain.chapter.reason_codes import (
     is_reason_code,
 )
 from relationship_quest_chat.domain.objective.models import ObjectiveAct, ObjectiveActivity
+from relationship_quest_chat.domain.relationship.affinity import (
+    AffinityCategory,
+    AffinityGate,
+    AffinityRules,
+)
+from relationship_quest_chat.domain.relationship.errors import RelationshipRuleViolation
 from relationship_quest_chat.domain.relationship.models import RelationshipState, Stage
 from relationship_quest_chat.domain.topic.models import TopicActivity, TopicEventKind
 
@@ -74,7 +80,10 @@ _RUNTIME_FIELDS = frozenset(
 )
 #: Optional across both modes. Absent means `ChapterMode.CHAPTER`.
 _RUNTIME_OPTIONAL = frozenset({"mode"})
-_STATE_FIELDS = frozenset({"familiarity", "trust", "comfort", "attraction"})
+#: 아카이브 정의만 싣는 옛 네 축. 상태에서 사라져 파서가 값을 읽지 않지만, 그 정의들을
+#: 바이트 동일하게 두어야 하므로 키가 있어도 거부하지 않는다. 새 정의는 이 객체를 비운다.
+#: 부분 집합은 받지 않는다 — 넷 다 있거나 하나도 없거나다.
+_STATE_LEGACY_AXES = frozenset({"familiarity", "trust", "comfort", "attraction"})
 _TERMINAL_FIELDS = frozenset({"type", "routerStrategy", "routerVersion", "activityRevision"})
 _GATE_FIELDS = frozenset(
     {
@@ -93,6 +102,10 @@ _GATE_FIELDS = frozenset(
         "passAct",
     }
 )
+#: 선택 필드. 없으면 readiness는 minPositiveMeaningful/minDistinctReasons로 판정한다(SDD 09 §5).
+_GATE_OPTIONAL = frozenset({"affinity"})
+_AFFINITY_FIELDS = frozenset({"target", "categoryWeights", "rulesVersion"})
+_AFFINITY_CATEGORY_FIELDS = frozenset(category.value for category in AffinityCategory)
 _PHASE_GATE_FIELDS = frozenset({"maxProposalTurn", "failureReasonCode"})
 _ROUTER_STRATEGIES = frozenset(
     {"ACTIVITY_INVITATION", "MUTUAL_INTEREST_CONFIRMATION", "CONFESSION"}
@@ -168,6 +181,8 @@ class GateDefinition:
     no_proposal_failure_code: str
     pass_codes: tuple[str, ...]
     pass_act: ObjectiveAct
+    #: `runtime.gate.affinity`. 없으면 `None` — 아직 공략도를 저작하지 않은 정의다.
+    affinity: AffinityGate | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -225,6 +240,7 @@ class ChapterDefinition:
                 no_proposal_failure_code=self.gate.no_proposal_failure_code,
                 pass_codes=self.gate.pass_codes,
                 pass_act=self.gate.pass_act,
+                affinity=self.gate.affinity,
             )
         return ChapterContract(
             chapter_key=self.chapter_key,
@@ -322,9 +338,19 @@ def parse_chapter_definition(key: str, payload: dict[str, Any], digest: str) -> 
         state = _object(runtime["initialState"], "runtime.initialState")
         terminal = _object(runtime["terminalAction"], "runtime.terminalAction")
         gate = _object(runtime["gate"], "runtime.gate")
-        _exact(state, _STATE_FIELDS, "runtime.initialState")
+        present_axes = frozenset(state)
+        if present_axes and present_axes != _STATE_LEGACY_AXES:
+            raise ChapterDefinitionError(
+                "runtime.initialState carries either no field or all four legacy axes; "
+                f"unknown={sorted(present_axes - _STATE_LEGACY_AXES)}, "
+                f"missing={sorted(_STATE_LEGACY_AXES - present_axes)}"
+            )
         _exact(terminal, _TERMINAL_FIELDS, "runtime.terminalAction")
-        _exact(gate, _GATE_FIELDS, "runtime.gate")
+        _exact(
+            gate,
+            _GATE_FIELDS | {name for name in _GATE_OPTIONAL if name in gate},
+            "runtime.gate",
+        )
 
         strategy = _text(terminal["routerStrategy"], "runtime.terminalAction.routerStrategy")
         if strategy not in _ROUTER_STRATEGIES:
@@ -339,13 +365,8 @@ def parse_chapter_definition(key: str, payload: dict[str, Any], digest: str) -> 
         if prerequisite_kind is None and prerequisite_activity_revision is not None:
             raise ChapterDefinitionError("prerequisiteActivityRevision requires prerequisiteKind")
 
-        initial_state = RelationshipState(
-            stage=entry_stage,
-            familiarity=_non_negative_int(state["familiarity"], "initialState.familiarity"),
-            trust=_non_negative_int(state["trust"], "initialState.trust"),
-            comfort=_non_negative_int(state["comfort"], "initialState.comfort"),
-            attraction=_non_negative_int(state["attraction"], "initialState.attraction"),
-        )
+        # 축 값은 읽지 않는다. 아카이브 정의가 아직 싣고 있어도 상태에 들어갈 자리가 없다.
+        initial_state = RelationshipState(stage=entry_stage)
         turn_limit = CHAPTER_TURN_LIMIT
         terminal_def = TerminalDefinition(
             action_type=_enum(TerminalActionType, terminal["type"], "runtime.terminalAction.type"),
@@ -354,6 +375,9 @@ def parse_chapter_definition(key: str, payload: dict[str, Any], digest: str) -> 
             activity_revision=_optional_text(
                 terminal["activityRevision"], "runtime.terminalAction.activityRevision"
             ),
+        )
+        required_reason_code = _optional_reason_code(
+            gate["requiredReasonCode"], "runtime.gate.requiredReasonCode"
         )
         gate_def = GateDefinition(
             terminal_blockers=frozenset(
@@ -374,9 +398,7 @@ def parse_chapter_definition(key: str, payload: dict[str, Any], digest: str) -> 
             min_distinct_reasons=_non_negative_int(
                 gate["minDistinctReasons"], "runtime.gate.minDistinctReasons"
             ),
-            required_reason_code=_optional_reason_code(
-                gate["requiredReasonCode"], "runtime.gate.requiredReasonCode"
-            ),
+            required_reason_code=required_reason_code,
             readiness_failure_code=_reason_code(
                 gate["readinessFailureCode"], "runtime.gate.readinessFailureCode"
             ),
@@ -385,6 +407,9 @@ def parse_chapter_definition(key: str, payload: dict[str, Any], digest: str) -> 
             ),
             pass_codes=_reason_code_tuple(gate["passCodes"], "runtime.gate.passCodes"),
             pass_act=_enum(ObjectiveAct, gate["passAct"], "runtime.gate.passAct"),
+            affinity=_affinity_gate(
+                gate.get("affinity"), required_reason_code=required_reason_code
+            ),
         )
         settlement_rule_set_version = _text(
             runtime["settlementRuleSetVersion"], "runtime.settlementRuleSetVersion"
@@ -462,6 +487,52 @@ def _phase_gate(value: object) -> PhaseGate | None:
             payload["failureReasonCode"], "runtime.gate.phaseGate.failureReasonCode"
         ),
     )
+
+
+def _affinity_gate(value: object, *, required_reason_code: str | None) -> AffinityGate | None:
+    """`runtime.gate.affinity` — 이 챕터의 공략도 목표와 카테고리 계수(SDD 09 §5).
+
+    선택 필드다. 없거나 null이면 readiness는 레거시 4/2 판정으로 남는다. 값의 범위(목표
+    1~100, 가중치 5_000~15_000 basis points)는 `AffinityGate.__post_init__`이 소유하고,
+    여기서는 모양만 맞춘 뒤 그 ValueError를 저작 오류로 옮긴다 — 같은 규칙을 두 군데에
+    적어두지 않는다. rulesVersion은 코드가 아는 표여야 하므로 해석까지 해본다.
+
+    공략도 점수가 흡수하는 것은 `minPositiveMeaningful`·`minDistinctReasons` 둘뿐이다(§5).
+    `requiredReasonCode`는 점수에 들어갈 자리가 없어서, 함께 저작하면 필수 코드가 정산에서
+    조용히 사라진다. 정산이 무시하게 두는 대신 저작 시점에 그 조합을 거절한다 — 덫은 여기서
+    끝나야 한다.
+    """
+    if value is None:
+        return None
+    if required_reason_code is not None:
+        raise ChapterDefinitionError(
+            "runtime.gate.affinity cannot be combined with runtime.gate.requiredReasonCode "
+            f"({required_reason_code}): the affinity score replaces minPositiveMeaningful "
+            "and minDistinctReasons only"
+        )
+    payload = _object(value, "runtime.gate.affinity")
+    _exact(payload, _AFFINITY_FIELDS, "runtime.gate.affinity")
+    weights_payload = _object(payload["categoryWeights"], "runtime.gate.affinity.categoryWeights")
+    _exact(weights_payload, _AFFINITY_CATEGORY_FIELDS, "runtime.gate.affinity.categoryWeights")
+    weights = {
+        category: _non_negative_int(
+            weights_payload[category.value],
+            f"runtime.gate.affinity.categoryWeights.{category.value}",
+        )
+        for category in AffinityCategory
+    }
+    target = _non_negative_int(payload["target"], "runtime.gate.affinity.target")
+    rules_version = _text(payload["rulesVersion"], "runtime.gate.affinity.rulesVersion")
+    try:
+        AffinityRules.for_version(rules_version)
+    except RelationshipRuleViolation as exc:
+        raise ChapterDefinitionError(
+            f"unsupported runtime.gate.affinity.rulesVersion: {rules_version}"
+        ) from exc
+    try:
+        return AffinityGate(target=target, category_weights=weights, rules_version=rules_version)
+    except ValueError as exc:
+        raise ChapterDefinitionError(f"runtime.gate.affinity is invalid: {exc}") from exc
 
 
 def _topic_activity(revision: str) -> TopicActivity:

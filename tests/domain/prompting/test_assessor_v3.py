@@ -7,6 +7,11 @@ import pytest
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.domain.chapter.models import MeetingContext
 from relationship_quest_chat.domain.chapter.transcript import NO_CARRYOVER_EVALUATION_POLICY
+from relationship_quest_chat.domain.chapter_output_contracts import (
+    FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V2,
+    TURN_ASSESSMENT_JSON_SCHEMA,
+    TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V2,
+)
 from relationship_quest_chat.domain.content.resolvers import (
     resolve_persona_v5,
     resolve_relationship_profile,
@@ -16,8 +21,10 @@ from relationship_quest_chat.domain.prompting.models import ChatRole
 from relationship_quest_chat.domain.prompting.split import (
     AssessmentPromptInput,
     _assessment_system_contract,
+    r5_prompt_version_for,
     reason_axis_matrix,
 )
+from relationship_quest_chat.domain.prompting.split_assessment import assessment_response_schema
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
 from tests.support.content import (
     ARCHIVED_HAN_QUEST_REVISION,
@@ -365,3 +372,131 @@ def test_assessor_contract_without_the_relationship_header_fails_loudly() -> Non
 
     with pytest.raises(ValueError, match="RELATIONSHIP_EVIDENCE"):
         _assessment_system_contract(content.prompt_frame, "[TURN_ASSESSOR: x]\nno sections")
+
+
+# --- assessment.contextMode (2026-09-14 affinity-score design §10) -----------------
+
+
+def _scene_mode_frame(frame: PromptFrame) -> PromptFrame:
+    return replace(frame, assessment=replace(frame.assessment, context_mode="scene"))
+
+
+def test_scene_context_mode_drops_persona_loops_and_prior_references() -> None:
+    """`scene` keeps only what a behavior classifier needs.
+
+    The persona canon, behavior loops, and relationship-profile prose are writer
+    material; the assessor classifies what the user did, and how much this character
+    cares belongs to the weight table. Everything the classifier still needs — actor,
+    scene, stage, scene facts, boundaries — must survive.
+    """
+    content = archived_chapter_content(ARCHIVED_HAN_QUEST_REVISION, "FIRST_MEETING_CAFE")
+    blobs = _first_meeting_assessment_system_blobs(_scene_mode_frame(content.prompt_frame))
+    joined = "\n".join(blobs)
+
+    assert "[CANON / FACTS]" not in joined
+    assert "[LOOP:" not in joined
+    assert "[ENABLED_REACTION_LOOPS]" not in joined
+    assert "[CURRENT_RELATIONSHIP:" not in joined
+    assert "[ASSESSMENT_CONTEXT]" in blobs[0]
+    assert "actor=한서윤" in blobs[0]
+    assert "FIRST_MEETING_CAFE" in blobs[0]
+    assert "CAFE_FIRST_MEETING" in blobs[0]
+    assert "stage=STRANGER" in blobs[0]
+    assert "meeting_context=ARRANGED_INTRODUCTION" in blobs[0]
+    # The contract and boundary still follow the context block unchanged.
+    assert content.prompt_bundle.assessment.contract.splitlines()[0] in joined
+    assert content.prompt_frame.assessment.archive_boundary in joined
+
+
+def test_scene_context_mode_is_much_smaller_than_character_mode() -> None:
+    content = archived_chapter_content(ARCHIVED_HAN_QUEST_REVISION, "FIRST_MEETING_CAFE")
+    character = sum(len(b) for b in _first_meeting_assessment_system_blobs(content.prompt_frame))
+    scene = sum(
+        len(b)
+        for b in _first_meeting_assessment_system_blobs(_scene_mode_frame(content.prompt_frame))
+    )
+    assert scene < character / 2
+
+
+def test_character_context_mode_is_the_default_and_keeps_the_served_wire() -> None:
+    content = archived_chapter_content(ARCHIVED_HAN_QUEST_REVISION, "FIRST_MEETING_CAFE")
+    assert content.prompt_frame.assessment.context_mode == "character"
+    explicit = replace(
+        content.prompt_frame,
+        assessment=replace(content.prompt_frame.assessment, context_mode="character"),
+    )
+    assert _first_meeting_assessment_system_blobs(
+        explicit
+    ) == _first_meeting_assessment_system_blobs(content.prompt_frame)
+
+
+def test_scene_context_mode_states_the_chapter_prerequisite_when_the_gate_has_one() -> None:
+    content = archived_chapter_content(ARCHIVED_HAN_QUEST_REVISION, "FIRST_MEETING_CAFE")
+    gate = content.contract.gate_table
+    assert gate.prerequisite_kind is not None and gate.prerequisite_activity is not None
+    blobs = _first_meeting_assessment_system_blobs(_scene_mode_frame(content.prompt_frame))
+    assert "[CHAPTER_PREREQUISITE]" in blobs[0]
+    assert f"{gate.prerequisite_kind.value}:{gate.prerequisite_activity.value}" in blobs[0]
+
+
+# --- 어휘 v4 라벨(= 규칙표 v3) 배선, SDD 09 §4 ---------------------------------
+
+
+@pytest.mark.parametrize("policy_id", ["first-meeting-v1", "first-date-v1", "some-date-v1"])
+def test_assessment_response_schema_v4_serves_the_22_code_enum(policy_id: str) -> None:
+    schema = assessment_response_schema(policy_id, vocabulary="v4")
+    codes = [rule.code for rule in RelationshipRuleSet.v3().reason_rules]
+
+    assert schema["properties"]["impacts"]["items"]["properties"]["reasonCode"]["enum"] == codes
+    assert schema["properties"]["schemaVersion"]["const"] == "turn-assessment-v2"
+
+
+def test_assessment_response_schema_v3_and_v2_are_unchanged() -> None:
+    """v4를 더해도 이미 발행된 두 라벨의 스키마 객체는 같은 객체를 그대로 준다."""
+    assert (
+        assessment_response_schema("first-meeting-v1", vocabulary="v3")
+        is TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V2
+    )
+    assert (
+        assessment_response_schema("first-date-v1", vocabulary="v3")
+        is FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V2
+    )
+    assert (
+        assessment_response_schema("first-meeting-v1", vocabulary="v2")
+        is TURN_ASSESSMENT_JSON_SCHEMA
+    )
+
+
+def test_matrix_renders_v3_rule_set_with_the_nine_new_codes() -> None:
+    matrix = reason_axis_matrix(RelationshipRuleSet.v3(), intro=_REASON_AXIS_MATRIX_INTRO)
+
+    for code in (
+        "REMEMBERED_DETAIL",
+        "CONSIDERATE_GESTURE",
+        "OWN_WORLD",
+        "CONFIDENT_STANCE",
+        "CLEAR_INTEREST",
+        "SELF_ABSORBED",
+        "RUSHED_INTIMACY",
+        "DISMISSIVE",
+        "INCONSISTENT",
+    ):
+        assert code in matrix
+    # v2 매트릭스의 첫 줄은 그대로 앞자리에 남는다.
+    assert matrix.splitlines()[2] == _V1_MATRIX_FIRST_LINE
+
+
+def test_r5_assessor_prompt_version_v4_names_its_own_wire() -> None:
+    versions = {
+        policy_id: r5_prompt_version_for(policy_id, kind="assessment", vocabulary="v4")
+        for policy_id in ("first-meeting-v1", "first-date-v1", "some-date-v1")
+    }
+
+    assert versions == {
+        "first-meeting-v1": "first-meeting-turn-assessor-r5-v3",
+        "first-date-v1": "first-date-turn-assessor-r5-v3",
+        "some-date-v1": "some-date-turn-assessor-r5-v3",
+    }
+    # 어휘 손잡이는 assessment 역할에만 있다 — writer 쪽으로 새면 거절한다.
+    with pytest.raises(ValueError, match="unsupported r5 prompt binding"):
+        r5_prompt_version_for("first-meeting-v1", kind="dialogue", vocabulary="v4")

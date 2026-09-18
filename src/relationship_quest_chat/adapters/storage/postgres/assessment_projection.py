@@ -64,10 +64,6 @@ def project_locked(repository, conn, header):
         run_id=header.run_id,
         relationship=RelationshipState(
             stage=content.chapter.definition.initial_state.stage,
-            familiarity=aggregate.familiarity,
-            trust=aggregate.trust,
-            comfort=aggregate.comfort,
-            attraction=aggregate.attraction,
             flags=aggregate.flags,
             blockers=aggregate.blockers,
             recent_turn_reasons=aggregate.recent_turn_reasons,
@@ -188,10 +184,6 @@ def project_locked(repository, conn, header):
             schema.chapter_run_aggregate.c.run_id == header.run_id,
         )
         .values(
-            familiarity=relationship.familiarity,
-            trust=relationship.trust,
-            comfort=relationship.comfort,
-            attraction=relationship.attraction,
             meaningful_count=state.meaningful_count,
             distinct_positive_reasons=sorted(state.distinct_positive_reasons),
             flags=sorted(relationship.flags),

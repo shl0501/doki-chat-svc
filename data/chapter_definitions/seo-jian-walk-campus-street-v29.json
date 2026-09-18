@@ -1,0 +1,72 @@
+{
+  "schemaVersion": "chapter-definition-v2",
+  "chapterRevision": "seo-jian-walk-campus-street-v29",
+  "chapterId": "SEO_JIAN_WALK_CAMPUS_STREET",
+  "display": {
+    "title": "썸타기",
+    "goalSummary": "공부 밖의 사적인 이야기를 나누며 서로의 호감을 확인한다",
+    "inputHint": "메시지를 입력하세요",
+    "kernelReady": true
+  },
+  "scene": {
+    "sceneKey": "SEO_JIAN_CAMPUS_STREET_WALK",
+    "chapterAssetRevision": "seo-jian-walk-campus-street-context-r3",
+    "activityRevision": null,
+    "meetingContexts": {}
+  },
+  "runtime": {
+    "entryStage": "ACQUAINTANCE",
+    "targetStage": "FLIRTING",
+    "initialState": {},
+    "dialoguePolicyId": "first-date-v1",
+    "terminalAction": {
+      "type": "USER_CONFIRM_MUTUAL_INTEREST",
+      "routerStrategy": "MUTUAL_INTEREST_CONFIRMATION",
+      "routerVersion": "first-date-confirm-router-v2",
+      "activityRevision": null
+    },
+    "gate": {
+      "terminalBlockers": [
+        "BOUNDARY_VIOLATION",
+        "HOSTILITY_UNRESOLVED",
+        "REPEATED_PRESSURE"
+      ],
+      "failBlockerCode": "FAIL_TERMINAL_BLOCKER",
+      "phaseGate": null,
+      "prerequisiteKind": null,
+      "prerequisiteActivityRevision": null,
+      "failPrerequisiteCode": "FAIL_PREREQUISITE_NOT_DISCLOSED",
+      "minPositiveMeaningful": 4,
+      "minDistinctReasons": 2,
+      "requiredReasonCode": null,
+      "readinessFailureCode": "FAIL_RELATIONSHIP_READINESS_UNMET",
+      "noProposalFailureCode": "FAIL_NO_USER_PROPOSAL",
+      "passCodes": [
+        "PASS_RELATIONSHIP_READINESS_MET",
+        "PASS_EVIDENCE_DIVERSITY_MET"
+      ],
+      "passAct": "ACCEPT",
+      "affinity": {
+        "target": 50,
+        "categoryWeights": {
+          "INTEREST": 9000,
+          "CARE": 10000,
+          "CHARM": 12000,
+          "SINCERITY": 10000,
+          "CERTAINTY": 12000
+        },
+        "rulesVersion": "affinity-rules-v1"
+      }
+    },
+    "completionEvents": [
+      "CHAPTER_SETTLED:SEO_JIAN_WALK_CAMPUS_STREET"
+    ],
+    "settlementRuleSetVersion": "affinity-settlement-rules-v1",
+    "metricCatalogVersion": "affinity-metrics-v6"
+  },
+  "splitPromptBundleRevision": "seo-jian-walk-campus-street-r20",
+  "opening": {
+    "text": "걸으면서 말해도 괜찮으세요?\n저는 조금 천천히 가도 좋아요.",
+    "openingAssetId": "11cfbca9-366a-445a-b867-5c4044100dad"
+  }
+}

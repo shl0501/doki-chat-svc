@@ -1,4 +1,4 @@
-"""PostgreSQL cross-component contracts for inline and worker generation modes."""
+"""PostgreSQL cross-component contracts for inline generation."""
 
 from __future__ import annotations
 
@@ -11,7 +11,6 @@ import psycopg
 import pytest
 import sqlalchemy as sa
 
-from relationship_quest_chat.adapters.draft_stream.postgres import PostgresDraftEventPublisher
 from relationship_quest_chat.adapters.http.bounded_calls import BoundedCallRunner
 from relationship_quest_chat.adapters.http.generation_sse import inline_generation_stream
 from relationship_quest_chat.adapters.http.inline_capacity import InlineGenerationCapacity
@@ -19,7 +18,6 @@ from relationship_quest_chat.adapters.http.service import RunStore
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.application.errors import AssessmentBacklog
 from relationship_quest_chat.application.inline_generation import InlineGenerationService
-from relationship_quest_chat.chat_generation_worker.loop import GenerationWorker
 from relationship_quest_chat.domain.draft_stream import DRAFT_NOTIFY_CHANNEL
 from relationship_quest_chat.domain.turn_output import (
     GenerationExecutionMode,
@@ -29,7 +27,6 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     MAX_PENDING_ASSESSMENTS,
     StaleGenerationClaim,
 )
-from relationship_quest_chat.ports.turn_output import AudioResult
 from tests.support.http_app import LOCAL_ENV, install_app
 from tests.support.inline_fakes import BlockingProvider
 from tests.support.run_scenarios import commit_turn, created_run, postgres_contract_repository
@@ -41,21 +38,6 @@ pytestmark = pytest.mark.pg
 class _ConnectedRequest:
     async def is_disconnected(self) -> bool:
         return False
-
-
-class _WorkerText:
-    def generate(self, _job, *, on_sentence=None, on_text_delta=None):
-        if on_text_delta is not None:
-            on_text_delta("worker provisional draft")
-        segment = TextSegment("segment-0", "worker committed answer")
-        if on_sentence is not None:
-            on_sentence(segment)
-        return (segment,)
-
-
-class _NoopGenerationTts:
-    def speak(self, _utterance):
-        return AudioResult(None)
 
 
 def test_pg_inline_sequence_releases_db_while_provider_blocks_and_never_persists_draft(
@@ -145,49 +127,6 @@ def test_pg_inline_sequence_releases_db_while_provider_blocks_and_never_persists
     asyncio.run(asyncio.wait_for(scenario(), timeout=5))
 
 
-def test_pg_worker_sequence_publishes_draft_then_presents_committed_output(pg_clean) -> None:
-    async def scenario() -> None:
-        repository = postgres_contract_repository(pg_clean)
-        created_run(repository, "run_worker_pg")
-        repository.enqueue_generation(
-            "run_worker_pg", "m-worker", "hello", tts_client_id="voice-client"
-        )
-        listener_url = pg_clean.url.set(drivername="postgresql").render_as_string(
-            hide_password=False
-        )
-        listener = psycopg.connect(listener_url, autocommit=True)
-        listener.execute(f"LISTEN {DRAFT_NOTIFY_CHANNEL}")
-        try:
-            processed = await asyncio.wait_for(
-                asyncio.to_thread(
-                    GenerationWorker(
-                        repository,
-                        text=_WorkerText(),
-                        tts=_NoopGenerationTts(),
-                        draft_publisher=PostgresDraftEventPublisher(pg_clean),
-                        text_only_beta=True,
-                        max_attempts=1,
-                    ).run_once
-                ),
-                timeout=5,
-            )
-            notifications = list(listener.notifies(timeout=1, stop_after=1))
-        finally:
-            listener.close()
-        assert processed == 1
-        assert len(notifications) == 1
-        assert "worker provisional draft" in notifications[0].payload
-        durable = repository.generation_events_after("run_worker_pg", after_event_id=0)
-        assert [event.event_type for event in durable] == [
-            "accepted",
-            "sentence",
-            "output_ready",
-        ]
-        assert all("worker provisional draft" not in repr(event.payload) for event in durable)
-        assert [e.event_type for e in durable if e.event_type in {"audio", "video"}] == []
-        assert not hasattr(repository, "claim_presentation_jobs")
-
-    asyncio.run(asyncio.wait_for(scenario(), timeout=10))
 
 
 @pytest.mark.parametrize("race_round", range(8))

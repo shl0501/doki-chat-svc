@@ -5,29 +5,28 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import time
 from collections.abc import AsyncIterator, Mapping
 from contextlib import aclosing
 
 from fastapi import Request
 from starlette.responses import StreamingResponse
 
-from relationship_quest_chat.adapters.http.draft_stream import (
-    DraftStreamGap,
-    DraftSubscription,
-)
 from relationship_quest_chat.adapters.http.service import RunStore
 from relationship_quest_chat.application.inline_generation import InlineGenerationSession
-from relationship_quest_chat.domain.draft_stream import DraftDelta, DraftEvent
 from relationship_quest_chat.domain.turn_output import (
     TERMINAL_GENERATION_EVENTS,
     GenerationStatus,
     TurnOutputEvent,
     public_generation_status,
 )
-from relationship_quest_chat.operations.events import emit_operational_event
 
 LOGGER = logging.getLogger("relationship_quest_chat.adapters.http.generation_sse")
+
+#: 종단 이벤트를 흘린 뒤 이 턴의 칩을 기다리는 상한(초).
+#: 이 저장소 어디에도 앱이나 api-svc가 Last-Event-ID로 다시 붙는다는 증거가 없다. 그래서
+#: 끊고 재접속하기를 기대하는 대신 잠깐 붙들고 있는 쪽을 기본으로 둔다. 0 이하면 유예 없이
+#: 종단에서 닫는다.
+ASSESSMENT_GRACE_SECONDS: float = 20.0
 
 
 def _json_value(value: object) -> object:
@@ -166,40 +165,6 @@ class InlineStreamingResponse(StreamingResponse):
                     await closer()
 
 
-def draft_event_frame(event: DraftEvent) -> str:
-    if isinstance(event, DraftDelta):
-        payload = {
-            "generationJobId": event.generation_job_id,
-            "runId": event.run_id,
-            "turnNo": event.turn_no,
-            "draftId": event.draft_id,
-            "seq": event.seq,
-            "text": event.text,
-        }
-        return encode_sse("draft_delta", payload)
-    payload = {
-        "generationJobId": event.generation_job_id,
-        "runId": event.run_id,
-        "turnNo": event.turn_no,
-        "discardedDraftId": event.discarded_draft_id,
-        "reasonCode": event.reason_code.value,
-    }
-    return encode_sse("draft_reset", payload)
-
-
-def stream_gap_frame(gap: DraftStreamGap, accepted_event: TurnOutputEvent) -> str:
-    return encode_sse(
-        "draft_reset",
-        {
-            "generationJobId": accepted_event.job_id,
-            "runId": accepted_event.run_id,
-            "turnNo": accepted_event.turn_no,
-            "discardedDraftId": gap.discarded_draft_id,
-            "reasonCode": "STREAM_GAP",
-        },
-    )
-
-
 def closes_generation_stream(
     store: RunStore,
     run_id: str,
@@ -232,18 +197,55 @@ async def durable_generation_stream(
     cursor: int,
     initial_events: tuple[TurnOutputEvent, ...],
     poll_seconds: float = 0.25,
+    assessment_grace_seconds: float | None = None,
 ) -> AsyncIterator[str]:
+    """Replay durable generation events, holding the connection open for a pending chip.
+
+    `assessment_ready`는 종단이 아니다. 그래서 두 가지를 지킨다. 첫째, 종단을 만나도 이미
+    읽어 온 묶음은 끝까지 흘린다 — 같은 재생 묶음에서 종단 뒤에 있는 칩을 버리면 재접속한
+    앱이 그 턴의 점수를 영영 못 본다. 둘째, 종단을 흘린 뒤에도 이 턴의 칩이 아직 안 나왔고
+    평가가 남아 있으면 유예 동안 기다린다. 이 저장소에 Last-Event-ID 재접속을 증명하는
+    곳이 없어서, 끊고 다시 붙기를 기대하는 대신 짧게 붙들고 있는 쪽이 안전하다.
+    """
+
     pending = initial_events
-    last_keepalive = asyncio.get_running_loop().time()
+    loop = asyncio.get_running_loop()
+    last_keepalive = loop.time()
+    grace_deadline: float | None = None
+    delivered_chip_turns: set[int] = set()
+    grace = (
+        ASSESSMENT_GRACE_SECONDS if assessment_grace_seconds is None else assessment_grace_seconds
+    )
     while True:
+        terminal: TurnOutputEvent | None = None
         for event in pending:
             cursor = event.event_id
             yield generation_event_frame(event)
+            if event.event_type == "assessment_ready":
+                delivered_chip_turns.add(event.turn_no)
+                # 유예 중에 온 칩이 이 연결이 기다리던 것이다. 그 앞에 온 칩은 대사를
+                # 기다리는 스트림을 끊지 않는다.
+                if grace_deadline is not None:
+                    return
+                continue
             if closes_generation_stream(store, run_id, event, user_id=user_id):
+                terminal = event
+        if terminal is not None and grace_deadline is None:
+            if terminal.turn_no in delivered_chip_turns:
                 return
+            if grace <= 0:
+                return
+            outstanding = await asyncio.to_thread(
+                store.pending_assessment_count, run_id, user_id=user_id
+            )
+            if outstanding <= 0:
+                return
+            grace_deadline = loop.time() + grace
         if await request.is_disconnected():
             return
-        now = asyncio.get_running_loop().time()
+        now = loop.time()
+        if grace_deadline is not None and now >= grace_deadline:
+            return
         if now - last_keepalive >= 10:
             yield ": keepalive\n\n"
             last_keepalive = now
@@ -254,145 +256,3 @@ async def durable_generation_stream(
             user_id=user_id,
             after_event_id=cursor,
         )
-
-
-async def live_generation_stream(
-    *,
-    request: Request,
-    store: RunStore,
-    subscription: DraftSubscription,
-    run_id: str,
-    user_id: str,
-    accepted_event: TurnOutputEvent,
-    request_started: float,
-    poll_seconds: float = 0.25,
-) -> AsyncIterator[str]:
-    job_id = accepted_event.job_id
-    cursor = accepted_event.event_id
-    loop = asyncio.get_running_loop()
-    next_poll = loop.time() + poll_seconds
-    last_keepalive = loop.time()
-    live_enabled = True
-    active_draft_id: str | None = None
-    expected_seq = 0
-    discarded_draft_ids: set[str] = set()
-    first_draft_yielded = False
-
-    def first_draft_frame(item: DraftDelta) -> str:
-        nonlocal first_draft_yielded
-        if not first_draft_yielded:
-            first_draft_yielded = True
-            end_to_end_ms = min(
-                86_400_000,
-                max(0, round((time.monotonic() - request_started) * 1000)),
-            )
-            transport_ms = min(
-                86_400_000,
-                max(0, time.time_ns() // 1_000_000 - item.published_at_unix_ms),
-            )
-            emit_operational_event(
-                LOGGER,
-                "generation.draft.first_yielded",
-                role="api",
-                runId=item.run_id,
-                jobId=item.generation_job_id,
-                latencyMs=end_to_end_ms,
-                transportLatencyMs=transport_ms,
-            )
-        return draft_event_frame(item)
-
-    try:
-        yield generation_event_frame(accepted_event)
-        while True:
-            if await request.is_disconnected():
-                return
-            now = loop.time()
-            if now >= next_poll:
-                pending = await asyncio.to_thread(
-                    store.generation_events,
-                    run_id,
-                    user_id=user_id,
-                    after_event_id=cursor,
-                )
-                next_poll = loop.time() + poll_seconds
-                for event in pending:
-                    cursor = event.event_id
-                    if event.job_id != job_id:
-                        continue
-                    if event.event_type in {item.value for item in TERMINAL_GENERATION_EVENTS}:
-                        subscription.close()
-                        yield generation_event_frame(event)
-                        return
-                    yield generation_event_frame(event)
-
-            if live_enabled:
-                item: DraftEvent | DraftStreamGap | None = None
-                try:
-                    item = await asyncio.wait_for(
-                        subscription.get(),
-                        timeout=max(0.0, next_poll - loop.time()),
-                    )
-                except TimeoutError:
-                    pass
-                if isinstance(item, DraftStreamGap):
-                    live_enabled = False
-                    subscription.close()
-                    yield stream_gap_frame(item, accepted_event)
-                elif item is not None and item.generation_job_id == job_id:
-                    if isinstance(item, DraftDelta):
-                        if item.draft_id in discarded_draft_ids:
-                            pass
-                        elif active_draft_id is None:
-                            if item.seq != 0:
-                                live_enabled = False
-                                subscription.close()
-                                yield stream_gap_frame(
-                                    DraftStreamGap(discarded_draft_id=item.draft_id),
-                                    accepted_event,
-                                )
-                            else:
-                                active_draft_id = item.draft_id
-                                expected_seq = 1
-                                yield first_draft_frame(item)
-                        elif item.draft_id != active_draft_id:
-                            if item.seq != 0:
-                                live_enabled = False
-                                subscription.close()
-                                yield stream_gap_frame(
-                                    DraftStreamGap(
-                                        discarded_draft_id=active_draft_id or item.draft_id
-                                    ),
-                                    accepted_event,
-                                )
-                            else:
-                                discarded_draft_ids.add(active_draft_id)
-                                active_draft_id = item.draft_id
-                                expected_seq = 1
-                                yield first_draft_frame(item)
-                        elif item.seq < expected_seq:
-                            pass
-                        elif item.seq > expected_seq:
-                            live_enabled = False
-                            subscription.close()
-                            yield stream_gap_frame(
-                                DraftStreamGap(discarded_draft_id=active_draft_id or item.draft_id),
-                                accepted_event,
-                            )
-                        else:
-                            expected_seq += 1
-                            yield first_draft_frame(item)
-                    else:
-                        discarded_draft_ids.add(item.discarded_draft_id)
-                        if item.discarded_draft_id == active_draft_id:
-                            active_draft_id = None
-                            expected_seq = 0
-                        yield draft_event_frame(item)
-            else:
-                await asyncio.sleep(max(0.0, next_poll - loop.time()))
-
-            now = loop.time()
-            if now - last_keepalive >= 10:
-                yield ": keepalive\n\n"
-                last_keepalive = now
-    finally:
-        subscription.close()

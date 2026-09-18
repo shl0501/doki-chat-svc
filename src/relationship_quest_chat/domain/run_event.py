@@ -29,6 +29,7 @@ GENERATION = {
     "segmentCount",
 }
 FAILURE = {"errorCode", "retryable", "committedTurnNo"}
+ASSESSMENT = {"jobId", "attempt", "turnNo", "affinity"}
 STATE = {
     "admissionClosed",
     "status",
@@ -65,10 +66,17 @@ class RunEventV1:
         data = json.loads(canonical_json(payload))
         supplied_digest = data.pop("digest", None)
         kind = data.get("eventKind")
-        required = COMMON | (GENERATION if kind == "GENERATION_TERMINAL" else STATE)
+        fields = {
+            "GENERATION_TERMINAL": GENERATION,
+            "RUN_STATE": STATE,
+            "ASSESSMENT_READY": ASSESSMENT,
+        }
+        if kind not in fields:
+            raise ValueError("unknown or missing run event fields")
+        required = COMMON | fields[kind]
         if kind == "GENERATION_TERMINAL" and data.get("outcome") == "FAILED":
             required |= FAILURE
-        if kind not in {"GENERATION_TERMINAL", "RUN_STATE"} or set(data) != required:
+        if set(data) != required:
             raise ValueError("unknown or missing run event fields")
         if type(data["schemaVersion"]) is not int or data["schemaVersion"] != 1:
             raise ValueError("unsupported schema version")
@@ -102,6 +110,30 @@ class RunEventV1:
             }
             if reference != (expected if has_result else None):
                 raise ValueError("canonical reference does not match event identity")
+        elif kind == "ASSESSMENT_READY":
+            _identifier(data["jobId"], "jobId")
+            for name in ("attempt", "turnNo"):
+                _integer(data[name], name)
+            affinity = data["affinity"]
+            if not isinstance(affinity, dict) or set(affinity) != {
+                "score", "target", "rulesVersion", "categoryTotals", "lastTurn",
+            }:
+                raise ValueError("unknown or missing affinity fields")
+            for name in ("score", "target"):
+                _integer(affinity[name], name)
+            _identifier(affinity["rulesVersion"], "rulesVersion")
+            if not isinstance(affinity["categoryTotals"], dict):
+                raise ValueError("categoryTotals must be an object")
+            for category, total in affinity["categoryTotals"].items():
+                _identifier(category, "category")
+                _integer(total, "category total")
+            last = affinity["lastTurn"]
+            if last is not None:
+                if not isinstance(last, dict):
+                    raise ValueError("lastTurn must be an object or null")
+                _integer(last.get("turnNo"), "lastTurn.turnNo")
+                if last["turnNo"] != data["turnNo"]:
+                    raise ValueError("lastTurn does not match the assessed turn")
         else:
             if type(data["admissionClosed"]) is not bool:
                 raise ValueError("admissionClosed must be boolean")

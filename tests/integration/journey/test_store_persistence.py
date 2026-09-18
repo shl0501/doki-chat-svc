@@ -102,11 +102,9 @@ def test_run_survives_store_restart(repository) -> None:
     assert dto["turn"]["used"] == 1
     assert dto["messages"] == store1.get(run_id)["messages"]
     assert dto["debug"]["assessedThroughTurn"] == 1
-    assert dto["relationship"]["axes"] == store1.get(run_id)["relationship"]["axes"]
-    # 재수화 직후 `get`의 deltas는 0이다 — `prev_axes`는 영속 대상이 아니라 요청
-    # 스코프 기준선이고, 재수화 시 로드한 스냅샷의 axes로 초기화된다(살아있던 store의
-    # `get`도 마지막 턴 뒤 0을 돌려주므로 관측상 같다).
-    assert set(dto["relationship"]["deltas"].values()) == {0}
+    # 재수화된 relationship 블록 전체가 살아 있던 store의 관점과 같다 — 축이 사라진
+    # 뒤 남은 것은 단계와 blocker뿐이고, 둘 다 저장소에서 다시 만들어진다.
+    assert dto["relationship"] == store1.get(run_id)["relationship"]
 
     store2.send_message(run_id, "주말엔 주로 뭐 하세요?")  # 이어서 진행 가능
     assert store2.get(run_id)["turn"]["used"] == 2
@@ -155,7 +153,7 @@ def test_full_pass_run_identical_with_and_without_restart(repository) -> None:
     assert dto_b["messages"] == dto_a["messages"]
     assert dto_b["debug"]["assessedThroughTurn"] == dto_a["debug"]["assessedThroughTurn"]
     assert dto_b["chapter"]["status"] == dto_a["chapter"]["status"] == "COMPLETED"
-    assert dto_b["relationship"]["axes"] == dto_a["relationship"]["axes"]
+    assert dto_b["relationship"] == dto_a["relationship"]
 
 
 @pytest.mark.parametrize(
@@ -233,8 +231,8 @@ def test_carryover_after_restart(repository) -> None:
     eligible = {option["runId"]: option for option in options["options"]}
     assert ch1_run_id in eligible
     assert eligible[ch1_run_id]["resultingStage"] == "ACQUAINTANCE"
-    # 4 일반 턴 쌍 + terminal proposal 쌍 = 5.
-    assert eligible[ch1_run_id]["turnCount"] == 5
+    # 일반 턴 쌍 + terminal proposal 쌍 하나.
+    assert eligible[ch1_run_id]["turnCount"] == len(CH1_PASS_MESSAGES) + 1
 
     ch2 = store2.create(
         character_uid=ACTIVE_CHARACTER_UID,

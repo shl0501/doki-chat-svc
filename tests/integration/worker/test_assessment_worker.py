@@ -104,7 +104,7 @@ def test_enqueue_mode_returns_before_assessment() -> None:
     assert "reaction" not in dto
     assert dto["debug"]["assessedThroughTurn"] == 0
     assert dto["debug"]["pendingAssessmentTurns"] == [1]
-    assert dto["relationship"]["axes"] == store.get(run_id)["relationship"]["axes"]
+    assert dto["relationship"] == store.get(run_id)["relationship"]
     # 인라인 모드였다면 여기서 assessor가 불렸다.
     assert pipeline.assess_calls == []
     assert repository.pending_assessment_stats()[0] == 1
@@ -116,7 +116,7 @@ def test_run_once_processes_job_and_projects(caplog: pytest.LogCaptureFixture) -
     pipeline = TurnKeyedPipeline()
     store = assessment_store(repository, pipeline)
     run_id = open_run(store)
-    before = store.send_message(run_id, WORKER_TURNS[0][0])["relationship"]["axes"]
+    before = store.send_message(run_id, WORKER_TURNS[0][0])["affinity"]["score"]
 
     processed = assessment_worker(repository, pipeline).run_once()
 
@@ -124,7 +124,7 @@ def test_run_once_processes_job_and_projects(caplog: pytest.LogCaptureFixture) -
     dto = store.get(run_id)
     assert dto["debug"]["assessedThroughTurn"] == 1
     assert dto["debug"]["pendingAssessmentTurns"] == []
-    assert dto["relationship"]["axes"]["familiarity"] > before["familiarity"]
+    assert dto["affinity"]["score"] > before
     assert repository.pending_assessment_stats() == (0, 0, None)
     # 워커는 assessor만 부른다 — 대사는 이미 커밋됐다.
     assert len(pipeline.assess_calls) == 1
@@ -782,7 +782,7 @@ def test_final_barrier_waits_then_settles() -> None:
     pipeline = TurnKeyedPipeline()
     store = assessment_store(repository, pipeline, final_barrier_timeout_seconds=10.0)
     run_id = open_run(store)
-    send_turns(store, run_id, 4)
+    send_turns(store, run_id, len(WORKER_TURNS))
     assert store.get(run_id)["debug"]["assessedThroughTurn"] == 0
 
     worker = assessment_worker(repository, pipeline)
@@ -805,7 +805,7 @@ def test_final_barrier_waits_then_settles() -> None:
     assert dto["settlement"]["outcome"] == "PASS"
     assert dto["chapter"]["status"] == "COMPLETED"
     assert dto["characterDialogue"] == WORKER_FINAL_LINE
-    assert dto["debug"]["assessedThroughTurn"] == 4
+    assert dto["debug"]["assessedThroughTurn"] == len(WORKER_TURNS)
     assert store.get(run_id)["settlement"]["metrics"]["prerequisiteSatisfied"] is True
 
 
@@ -816,7 +816,7 @@ def test_final_barrier_timeout_leaves_run_resolving_and_resumes() -> None:
     pipeline = TurnKeyedPipeline()
     store = assessment_store(repository, pipeline, final_barrier_timeout_seconds=0.5)
     run_id = open_run(store)
-    send_turns(store, run_id, 4)
+    send_turns(store, run_id, len(WORKER_TURNS))
 
     with pytest.raises(AssessmentBarrierTimeout):
         store.send_message(run_id, WORKER_PROPOSAL)
@@ -973,11 +973,13 @@ def test_worker_rebuilds_carryover_lineage_for_the_assessor() -> None:
     worker = AssessmentWorker(
         repository=repository,
         pipeline_factory=ScriptedPipelineFactory(by_chapter=by_chapter),
+        # 한 번의 run_once로 ch1 한 바퀴를 모두 비운다.
+        config=WorkerConfig(batch_size=len(WORKER_TURNS)),
     )
 
     ch1_run_id = open_run(store)
-    send_turns(store, ch1_run_id, 4)
-    assert worker.run_once() == 4
+    send_turns(store, ch1_run_id, len(WORKER_TURNS))
+    assert worker.run_once() == len(WORKER_TURNS)
     assert store.send_message(ch1_run_id, WORKER_PROPOSAL)["settlement"]["outcome"] == "PASS"
 
     ch2 = store.create(
@@ -1063,11 +1065,13 @@ def test_development_without_tts_base_url_stays_quiet(monkeypatch, caplog) -> No
 
 @pytest.mark.pg
 def test_pg_enqueue_run_completes_through_worker(pg_clean) -> None:
-    """종단 스모크 — 실제 `FOR UPDATE SKIP LOCKED` claim 경로로 4턴 → 제안 → barrier → PASS.
+    """종단 스모크 — 실제 `FOR UPDATE SKIP LOCKED` claim 경로로 한 바퀴 → 제안 → barrier → PASS.
 
-    브리프의 "3턴"을 4턴으로 읽는다: ch1 정산은 positive meaningful turn 4개를 요구하므로
-    3턴으로는 PASS가 성립할 수 없다. 이 테스트가 고정하려는 것은 턴 수가 아니라 잡 등록 →
-    워커 스레드 처리 → barrier → PASS completion 경로 전체다.
+    턴 수는 ch1 게이트가 정한다. 발행된 ch1은 공략도 목표 50을 저작하므로(SDD 09 §5)
+    `WORKER_TURNS` 한 바퀴가 그대로 필요하다 — 다섯 카테고리를 고루 쌓아 60에 닿는 대본이며,
+    그보다 짧게 끊으면 readiness가 서지 않는다. 인메모리 형제 테스트와 같은 길이를 쓴다.
+    이 테스트가 고정하려는 것은 턴 수가 아니라 잡 등록 → 워커 스레드 처리 → barrier →
+    PASS completion 경로 전체다.
     """
 
     from tests.support.run_scenarios import postgres_contract_repository
@@ -1081,9 +1085,9 @@ def test_pg_enqueue_run_completes_through_worker(pg_clean) -> None:
         content_repository=repository.content_repository,
     )
     run_id = open_run(store)
-    send_turns(store, run_id, 4)
+    send_turns(store, run_id, len(WORKER_TURNS))
     assert store.get(run_id)["debug"]["assessedThroughTurn"] == 0
-    assert repository.pending_assessment_stats()[0] == 4
+    assert repository.pending_assessment_stats()[0] == len(WORKER_TURNS)
 
     worker = assessment_worker(repository, pipeline)
     stop = threading.Event()
@@ -1099,7 +1103,7 @@ def test_pg_enqueue_run_completes_through_worker(pg_clean) -> None:
 
     assert dto["settlement"]["outcome"] == "PASS"
     assert dto["chapter"]["status"] == "COMPLETED"
-    assert dto["debug"]["assessedThroughTurn"] == 4
+    assert dto["debug"]["assessedThroughTurn"] == len(WORKER_TURNS)
     assert repository.pending_assessment_stats() == (0, 0, None)
 
 
@@ -1267,5 +1271,3 @@ def test_worker_uses_the_pinned_bundle_without_reading_a_current_pointer() -> No
     worker.run_once()
 
     assert factory.make_calls[0]["content"] is persisted.content
-
-

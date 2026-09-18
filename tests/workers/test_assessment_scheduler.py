@@ -262,7 +262,10 @@ def test_scheduler_rejects_non_progressing_or_unbounded_configuration(field, val
 
 
 def test_parallel_same_run_results_do_not_compete_for_local_projection():
-    inference = threading.Barrier(4)
+    # 이 테스트가 보는 것은 같은 run의 결과가 로컬 투영을 두고 겹치지 않는다는 것뿐이라
+    # 챕터를 PASS까지 끌 필요가 없다. 배리어 인원과 워커 손잡이를 한 수로 묶어 둔다.
+    parallel_turns = 4
+    inference = threading.Barrier(parallel_turns)
     first_write = threading.Event()
     competing_write = threading.Event()
     release = threading.Event()
@@ -291,9 +294,13 @@ def test_parallel_same_run_results_do_not_compete_for_local_projection():
     pipeline = Pipeline()
     store = assessment_store(repository, pipeline)
     run = store.create(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID)["runId"]
-    for message, _ in WORKER_TURNS:
+    for message, _ in WORKER_TURNS[:parallel_turns]:
         store.send_message(run, message)
-    worker = assessment_worker(repository, pipeline)
+    worker = assessment_worker(
+        repository,
+        pipeline,
+        config=WorkerConfig(batch_size=parallel_turns, max_in_flight=parallel_turns),
+    )
     thread = threading.Thread(target=worker.run_once)
     thread.start()
     try:
@@ -303,6 +310,6 @@ def test_parallel_same_run_results_do_not_compete_for_local_projection():
         release.set()
         thread.join(3)
     assert not thread.is_alive()
-    assert len(pipeline.assess_calls) == 4
+    assert len(pipeline.assess_calls) == parallel_turns
     assert repository.pending_assessment_stats()[:2] == (0, 0)
-    assert repository.load_run(run).snapshot.assessed_through_turn == 4
+    assert repository.load_run(run).snapshot.assessed_through_turn == parallel_turns

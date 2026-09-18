@@ -89,7 +89,9 @@ class AssessmentPromptInput:
     meeting_context: MeetingContext | None
     history: tuple[ChatMessage, ...]
     current_user_message: str
-    character_dialogue: str
+    # 병렬 assessor(SDD 09 §8.2)에서는 이번 턴 캐릭터 대사가 아직 존재하지 않는다.
+    # None은 "없다"이고 빈 문자열은 여전히 오류다 — 후자는 대사를 잃어버린 커밋 경로다.
+    character_dialogue: str | None = None
     prior_chapter_transcripts: tuple[ChapterDialogueArchive, ...] = ()
 
     def __post_init__(self) -> None:
@@ -99,8 +101,10 @@ class AssessmentPromptInput:
             history=self.history,
         )
         _validate_prior_chapter_transcripts(self.prior_chapter_transcripts)
-        if not self.current_user_message.strip() or not self.character_dialogue.strip():
+        if not self.current_user_message.strip():
             raise ValueError("assessment source messages must not be empty")
+        if self.character_dialogue is not None and not self.character_dialogue.strip():
+            raise ValueError("assessment character dialogue must be nonblank when present")
 
 
 @dataclass(frozen=True, slots=True)

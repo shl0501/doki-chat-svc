@@ -56,6 +56,30 @@ def build_assessment_prompt_input(
     )
 
 
+def build_pending_assessment_prompt_input(
+    snapshot: ChapterSnapshot,
+    *,
+    user_message: str,
+    meeting_context: MeetingContext | None,
+    prior_archives: tuple[ChapterDialogueArchive, ...] = (),
+) -> AssessmentPromptInput:
+    """아직 커밋되지 않은 턴의 assessor 입력(SDD 09 §8.2).
+
+    `build_assessment_prompt_input`과 달리 전사에서 이번 턴을 찾지 않는다 — 아직 없다.
+    history는 커밋된 턴 전부이고, 현재 사용자 발화는 admission이 받아 둔 원문이다.
+    """
+
+    return AssessmentPromptInput(
+        chapter_key=snapshot.contract.chapter_key,
+        scene_key=snapshot.contract.scene_key,
+        meeting_context=meeting_context,
+        history=history_from_turns(snapshot.dialogue_turns),
+        current_user_message=user_message,
+        character_dialogue=None,
+        prior_chapter_transcripts=prior_archives,
+    )
+
+
 def pass_archive_of(
     snapshot: ChapterSnapshot,
     *,

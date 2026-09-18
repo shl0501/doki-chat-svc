@@ -441,7 +441,7 @@ def test_ready_target_replays_after_closure_and_cannot_advance(target_repository
     assert replay.terminal.event_type == "output_ready"
 
 
-@pytest.mark.parametrize("mode", ["inline", "worker"])
+@pytest.mark.parametrize("mode", ["inline"])
 @pytest.mark.parametrize("opening", [False, True])
 def test_actual_http_target_replays_retryable_failure_without_starting_next(
     monkeypatch, opening, mode

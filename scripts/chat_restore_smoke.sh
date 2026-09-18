@@ -42,7 +42,6 @@ export RQC_MIGRATION_DATABASE_URL="postgresql+psycopg://dokilabs:dokilabs-local@
 export RQC_CONTENT_DATABASE_URL="postgresql+psycopg://rqc_content:dokilabs-local@postgres:5432/chat_svc"
 export RQC_ADMIN_DATABASE_URL="postgresql+psycopg://rqc_admin:dokilabs-local@postgres:5432/chat_svc"
 export RQC_ENV=development
-export GENERATION_EXECUTION_MODE=inline
 export GEMINI_API_KEY=local-not-used-by-restore-smoke
 
 RQC_RESTORE_COMPOSE=(
@@ -189,7 +188,7 @@ RQC_RESTORE_TARGET_ALEMBIC_HEAD="$(
 )"
 if [[ -z "$RQC_RESTORE_EXPECTED_ALEMBIC_HEAD" \
   || "$RQC_RESTORE_EXPECTED_ALEMBIC_HEAD" == *$'\n'* \
-  || "$RQC_RESTORE_EXPECTED_ALEMBIC_HEAD" != "0023_drop_legacy_presentation" \
+  || "$RQC_RESTORE_EXPECTED_ALEMBIC_HEAD" != "0024_drop_relationship_axes" \
   || "$RQC_RESTORE_TARGET_ALEMBIC_HEAD" != "$RQC_RESTORE_EXPECTED_ALEMBIC_HEAD" ]]; then
   echo "restored DB is not at the image Alembic head" >&2
   exit 1

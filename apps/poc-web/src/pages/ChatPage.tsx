@@ -256,19 +256,6 @@ export function ChatPage() {
         </button>
       </header>
 
-      {relationship && (
-        <div className="axes-bar">
-          {(["familiarity", "trust", "comfort", "attraction"] as const).map((k) => (
-            <span key={k}>
-              {k.slice(0, 3)} {relationship.axes[k]}
-              <em>
-                {relationship.deltas[k] ? ` (${relationship.deltas[k] > 0 ? "+" : ""}${relationship.deltas[k]})` : ""}
-              </em>
-            </span>
-          ))}
-        </div>
-      )}
-
       <div className="messages">
         {messages.map((m, i) => (
           <div key={i} className={`bubble ${m.role}`}>

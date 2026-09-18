@@ -1,6 +1,6 @@
 """Best-effort dispatch of the chapter's final line to the app's voice channel.
 
-Ordinary turns are spoken by the generation worker (`chat_generation_worker.loop`) —
+Ordinary turns are spoken by inline generation after text commits —
 per sentence as they stream, or the whole line once after commit, by
 `TtsDispatchMode`. `/finalize` is synchronous and has no job, so the committed
 final line is sent here under the same mode, right after `record_completion`.

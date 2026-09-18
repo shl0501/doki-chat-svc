@@ -971,6 +971,23 @@ class InMemoryChapterRunRepository:
             job = self._opening_job_locked(run_id)
             return self._generation_job(job) if job is not None else None
 
+    def generation_jobs_for(self, run_id: str) -> tuple[GenerationJob, ...]:
+        """Every generation job stored for this run, oldest first.
+
+        A test-only read: the port has no such query because production code has no
+        reason to enumerate a run's jobs. Tests use it to assert that an acceptance
+        path created no job at all.
+        """
+
+        with self._lock:
+            return tuple(
+                self._generation_job(job)
+                for job in sorted(
+                    (job for job in self._generation_jobs.values() if job.run_id == run_id),
+                    key=lambda job: job.created_seq,
+                )
+            )
+
     def enqueue_opening_attempt(
         self,
         run_id: str,
@@ -1805,6 +1822,32 @@ class InMemoryChapterRunRepository:
                     or event.payload.get("attempt") == self._generation_jobs[event.job_id].attempts
                 )
             )
+
+    def publish_assessment_ready(
+        self, run_id: str, *, turn_no: int, payload: Mapping[str, object]
+    ) -> TurnOutputEvent | None:
+        with self._lock:
+            if any(
+                item.run_id == run_id
+                and item.turn_no == turn_no
+                and item.event_type == "assessment_ready"
+                for item in self._generation_events
+            ):
+                return None
+            job = next(
+                (
+                    item
+                    for item in self._generation_jobs.values()
+                    if item.run_id == run_id and item.turn_no == turn_no
+                ),
+                None,
+            )
+            if job is None:
+                return None
+            return self._append_generation_event(job, "assessment_ready", dict(payload))
+
+    def publish_assessment_run_event(self, run_id: str, *, turn_no: int) -> None:
+        """The cross-service run-events feed is available only in PostgreSQL."""
 
     def _generation_job(self, job: _GenerationJob) -> GenerationJob:
         return GenerationJob(

@@ -97,7 +97,10 @@ def test_submit_assessment_projects_a_v2_code_with_v2_rules() -> None:
         relationship_rules=RelationshipRuleSet.v2(),
     )
     assert after.assessed_through_turn == 1
-    assert after.state.attraction > snap.state.attraction
+    # 축 누적은 사라졌다. v2 가중치가 실제로 굴렀다는 증거는 원장의 delta다.
+    record = after.evidence_ledger.records[-1]
+    assert record.applied_impacts[0].axis is RelationshipAxis.ATTRACTION
+    assert record.applied_impacts[0].delta > 0
     assert after.evidence_ledger.rule_set_version == "core-relationship-rules-v2"
 
 
@@ -145,15 +148,15 @@ def test_inline_store_projects_a_v2_code_when_the_pipeline_pins_v2_rules() -> No
     store = RunStore(pipeline_factory=ScriptedPipelineFactory(pipeline))
     run = store.create(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID)
 
-    before = store.send_message(run["runId"], _USER)["relationship"]["axes"]["attraction"]
+    before = store.send_message(run["runId"], _USER)["affinity"]["score"]
     store.drain_assessments()
     dto = store.get(run["runId"])
 
     assert dto["debug"]["assessedThroughTurn"] == 1
-    assert dto["relationship"]["axes"]["attraction"] > before
+    assert dto["affinity"]["score"] > before
 
 
-def test_worker_projects_a_v2_code_when_the_pipeline_pins_v2_rules() -> None:
+def test_worker_projects_with_the_run_pinned_rules_not_the_pipeline_double() -> None:
     repository = InMemoryChapterRunRepository(clock=FakeClock())
     pipeline = TurnKeyedPipeline(
         dialogue={_USER: _LINE},
@@ -169,7 +172,7 @@ def test_worker_projects_a_v2_code_when_the_pipeline_pins_v2_rules() -> None:
         character_uid=ACTIVE_CHARACTER_UID,
         chapter_uid=ACTIVE_CH1_UID,
     )["runId"]
-    before = store.send_message(run_id, _USER)["relationship"]["axes"]["attraction"]
+    before = store.send_message(run_id, _USER)["affinity"]["score"]
 
     worker = AssessmentWorker(
         repository=repository,
@@ -180,7 +183,11 @@ def test_worker_projects_a_v2_code_when_the_pipeline_pins_v2_rules() -> None:
 
     dto = store.get(run_id)
     assert dto["debug"]["assessedThroughTurn"] == 1
-    assert dto["relationship"]["axes"]["attraction"] > before
+    assert dto["affinity"]["score"] > before
+    # 워커는 파이프라인 더블이 아니라 run이 pin한 번들의 규칙표로 project한다
+    # (`assessment_worker/projector.py`). 활성 ch1은 어휘 v4(= relationship-rules-v3)를
+    # pin하므로 장부에도 그 버전이 남는다. SINCERE_COMPLIMENT는 v3에도 있으므로 투영은
+    # 그대로 성립한다.
     assert repository.load_run(run_id).snapshot.evidence_ledger.rule_set_version == (
-        "core-relationship-rules-v2"
+        RelationshipRuleSet.for_version("relationship-rules-v3").version
     )

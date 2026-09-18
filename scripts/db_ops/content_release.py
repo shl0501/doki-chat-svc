@@ -87,11 +87,28 @@ def _parser() -> argparse.ArgumentParser:
         help="override a computed next revision name (repeatable)",
     )
     bump.add_argument(
+        "--settlement-versions",
+        default=None,
+        metavar="RULE_SET,METRIC_CATALOG",
+        help=(
+            "reissue every affinity-gated chapter not yet on this "
+            "settlementRuleSetVersion/metricCatalogVersion pair"
+        ),
+    )
+    bump.add_argument(
         "--keep-prompt-versions",
         action="store_true",
         help=(
             "on --frame, keep every role's promptVersion unchanged (only when the frame "
             "change is provably byte-identical)"
+        ),
+    )
+    bump.add_argument(
+        "--drop-initial-state-axes",
+        action="store_true",
+        help=(
+            "reissue every active chapter definition with runtime.initialState emptied of "
+            "the retired familiarity/trust/comfort/attraction axes"
         ),
     )
     bump.add_argument(
@@ -161,6 +178,20 @@ def _parse_name_args(items: list[str]) -> dict[tuple[str, str], str]:
     return names
 
 
+def _parse_settlement_versions(value: str | None) -> tuple[str, str] | None:
+    from relationship_quest_chat.content_cli.bump import ContentBumpError
+
+    if value is None:
+        return None
+    rule_set, separator, metric_catalog = value.partition(",")
+    if not separator or not rule_set or not metric_catalog:
+        raise ContentBumpError(
+            f"malformed --settlement-versions value {value!r}; "
+            "expected --settlement-versions RULE_SET,METRIC_CATALOG"
+        )
+    return rule_set, metric_catalog
+
+
 def _bump(args: argparse.Namespace) -> int:
     from relationship_quest_chat.content_cli.bump import (
         ContentBumpError,
@@ -174,12 +205,15 @@ def _bump(args: argparse.Namespace) -> int:
         bundles = _parse_bundle_args(args.bundle or [])
         openings = _parse_opening_args(args.opening or [])
         names = _parse_name_args(args.name or [])
+        settlement_versions = _parse_settlement_versions(args.settlement_versions)
         plan = plan_bump(
             data_dir,
             bundles=bundles,
             frame=args.frame,
             openings=openings,
             names=names,
+            settlement_versions=settlement_versions,
+            drop_initial_state_axes=args.drop_initial_state_axes,
             keep_prompt_versions=args.keep_prompt_versions,
             uid_canonical=args.uid_canonical,
         )

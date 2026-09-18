@@ -21,7 +21,6 @@ from relationship_quest_chat.application.run_support import (
     DEFAULT_LOCAL_USER_ID,
     FINAL_BARRIER_POLL_SECONDS,
     RunRecord,
-    _axes,
     _history_from_turns,
     response_context,
 )
@@ -147,7 +146,6 @@ class ChapterClose:
             # resumes through `retry_final` — remains the way it completes. Nothing
             # here converts a legacy run into a settlement-only one.
             raise ChapterNotActive("CHAPTER_NOT_ACTIVE")
-        prev = _axes(rec.snapshot.state)
 
         before = rec.snapshot
         try:
@@ -171,12 +169,12 @@ class ChapterClose:
             self.resume_settlement(rec, terminal_action_present=True)
             if rec.snapshot.status is ChapterStatus.COMPLETED:
                 return self._finalize_dto(rec, route="FINALIZE_REPLAY")
-            return self._complete_without_dialogue(rec, prev)
+            return self._complete_without_dialogue(rec)
         except ConcurrentRunUpdate as conflict:
-            return self._converge_after_concurrent_finalize(rec, prev, conflict)
+            return self._converge_after_concurrent_finalize(rec, conflict)
 
     def _converge_after_concurrent_finalize(
-        self, rec: RunRecord, prev: dict[str, int], conflict: ConcurrentRunUpdate
+        self, rec: RunRecord, conflict: ConcurrentRunUpdate
     ) -> dict[str, Any]:
         """One reload after a lost CAS — converge if it was another finalize, else 409.
 
@@ -216,7 +214,7 @@ class ChapterClose:
             and reloaded.snapshot.final_proposal is None
         ):
             try:
-                return self._complete_without_dialogue(reloaded, prev)
+                return self._complete_without_dialogue(reloaded)
             except ConcurrentRunUpdate as second:
                 settled = self._handle.persisted_record(reloaded.run_id, user_id=reloaded.user_id)
                 if settled is None or settled.snapshot.status is not ChapterStatus.COMPLETED:
@@ -224,7 +222,7 @@ class ChapterClose:
                 return self._finalize_dto(settled, route="FINALIZE_REPLAY")
         raise conflict
 
-    def _complete_without_dialogue(self, rec: RunRecord, prev: dict[str, int]) -> dict[str, Any]:
+    def _complete_without_dialogue(self, rec: RunRecord) -> dict[str, Any]:
         """Complete a command-settled chapter and persist it — no line, no key.
 
         `client_message_id=None` is passed deliberately: the completion writes no
@@ -281,16 +279,13 @@ class ChapterClose:
         # terminal pair, and the archive keeps only what the run actually said. Such a
         # run is a carryover source like any other completed PASS.
         rec.pass_archive = pass_archive_of(completed, chapter_uid=rec.chapter_uid)
-        dto = self._finalize_dto(rec, route="FINALIZE", prev_axes=prev)
-        rec.prev_axes = _axes(completed.state)
-        return dto
+        return self._finalize_dto(rec, route="FINALIZE")
 
     def _finalize_dto(
         self,
         rec: RunRecord,
         *,
         route: str,
-        prev_axes: dict[str, int] | None = None,
     ) -> dict[str, Any]:
         """The terminal run body for a finalize, shaped by **the stored run**.
 
@@ -338,10 +333,13 @@ class ChapterClose:
                 "polarity": (
                     "POSITIVE" if settlement.outcome is ChapterOutcome.PASS else "NEUTRAL"
                 ),
+                # 정산 칩은 턴이 아니라 결정을 말한다 — 그 턴의 공략도 합이 없으므로
+                # 턴 칩의 두 키는 비운다. reaction의 키 집합은 어느 경로에서나 같다.
+                "category": None,
+                "turnTotal": None,
                 "label": "정산이 완료되었습니다.",
                 "reasonCodes": list(settlement.reason_codes),
             },
-            prev_axes=prev_axes if prev_axes is not None else _axes(snap.state),
         )
 
     def handle_final(
@@ -349,7 +347,6 @@ class ChapterClose:
         rec: RunRecord,
         message: str,
         evidence: str,
-        prev: dict[str, int],
         *,
         client_message_id: str | None = None,
         tts_client_id: str | None = None,
@@ -386,7 +383,7 @@ class ChapterClose:
         rec.snapshot = proposed
         self.resume_settlement(rec)  # barrier → settle → persist
         return self._complete_final(
-            rec, prev, client_message_id=client_message_id, tts_client_id=tts_client_id
+            rec, client_message_id=client_message_id, tts_client_id=tts_client_id
         )
 
     def retry_final(
@@ -396,7 +393,6 @@ class ChapterClose:
         client_message_id: str | None = None,
         tts_client_id: str | None = None,
     ) -> dict[str, Any]:
-        prev = _axes(rec.snapshot.state)
         if rec.snapshot.settlement is None:
             # The proposal was committed but its settlement write never landed.
             # Redo it: `settle` reads only pre-proposal state (state, ledgers, cutoff),
@@ -404,7 +400,7 @@ class ChapterClose:
             # one the failed attempt would have produced.
             self.resume_settlement(rec)
         return self._complete_final(
-            rec, prev, client_message_id=client_message_id, tts_client_id=tts_client_id
+            rec, client_message_id=client_message_id, tts_client_id=tts_client_id
         )
 
     def await_assessment_barrier(
@@ -495,7 +491,6 @@ class ChapterClose:
     def _complete_final(
         self,
         rec: RunRecord,
-        prev: dict[str, int],
         *,
         client_message_id: str | None = None,
         tts_client_id: str | None = None,
@@ -599,12 +594,12 @@ class ChapterClose:
             route="FINAL_PROPOSAL",
             reaction={
                 "polarity": "POSITIVE" if snap.settlement.outcome.value == "PASS" else "NEUTRAL",
+                "category": None,
+                "turnTotal": None,
                 "label": "정산이 완료되었습니다.",
                 "reasonCodes": list(snap.settlement.reason_codes),
             },
-            prev_axes=prev,
         )
-        rec.prev_axes = _axes(snap.state)
         return dto
 
     def _safe_model_output(self, rec: RunRecord, text: str, *, fallback: str) -> str:

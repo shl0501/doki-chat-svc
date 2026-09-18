@@ -29,12 +29,13 @@ from relationship_quest_chat.domain.prompting.split import (
     AssessmentPromptInput,
     compiler_for_bundle,
 )
+from relationship_quest_chat.domain.relationship.models import RelationshipAxis
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
 from tests.support.content import DATA, active_chapter_count
 from tests.support.served_wire import served_chapters
 
 _DIALOGUE_MODEL = "dialogue-gemini-3-6-flash-native-minimal-v1"
-_ASSESSOR_MODEL = "assessor-gemini-3-6-flash-low-v1"
+_ASSESSOR_MODEL = "assessor-gemini-3-6-flash-minimal-v1"
 _FINAL_MODEL = "final-dialogue-gemini-3-6-flash-minimal-v1"
 
 
@@ -86,28 +87,35 @@ def test_served_bundle_invariants(character_uid: UUID, chapter_uid: UUID) -> Non
     bundle = content.prompt_bundle
     assert bundle.schema_version == SPLIT_PROMPT_BUNDLE_SCHEMA_VERSION_V2
     assert bundle.frame_revision == content.prompt_frame.revision
-    assert bundle.assessor_vocabulary == "v3"
     if content.definition.mode is ChapterMode.FREE_CHAT:
         # 평가가 없는 챕터의 불변식은 "assessor 역할이 아예 없다"와 통화 전용 턴 블록이다.
+        # assessor 어휘 라벨은 읽는 역할이 없으므로 승격 대상이 아니다.
+        assert bundle.assessor_vocabulary == "v3"
         assert bundle.assessment is None
         assert bundle.final_dialogue is None
         assert bundle.dialogue.turn_block is not None
         assert bundle.dialogue.opening_block is not None
         return
-    expected_rule_set_version = RULE_SET_VERSION_BY_ASSESSOR_VOCABULARY["v3"]
+    # 어휘 v5 = 22코드 rule-set v3 + 축 없는 turn-assessment-v3. 코드는 v4와 같고
+    # 평가기가 축·방향·크기를 제안하지 않는 것만 다르다.
+    assert bundle.assessor_vocabulary == "v5"
+    expected_rule_set_version = RULE_SET_VERSION_BY_ASSESSOR_VOCABULARY["v5"]
     assert bundle.assessment.relationship_rule_set_version == expected_rule_set_version
     # r5-v2 승격 이후로는 값이 고정이 아니다(박세라는 r6 계열로 올라갔다) —
     # `bump --frame`이 assessor promptVersion을 다음 revision으로 밀 수 있으므로
     # (한 이름 = 한 wire), "r5-v2 이상으로 승격됐다"는 의도만 고정한다.
     assert re.fullmatch(r".*-turn-assessor-r[56]-v\d+", bundle.assessment.prompt_version)
-    assert bundle.assessment.response_schema_version == "turn-assessment-v1"
+    assert bundle.assessment.response_schema_version == "turn-assessment-v3"
     # 이유 코드의 SSOT는 실제로 발행되는 wire다. 행렬을 렌더하는 헬퍼를 테스트가
     # 직접 불러 그 출력에서 코드를 찾으면 항진명제다 — 같은 함수가 방금 쓴 문자열을
     # 다시 읽는 것이라 컴파일 경로가 끊겨도 통과한다. 대신 컴파일된 프롬프트의
     # 마지막 USER 턴(REASON_AXIS_MATRIX가 실리는 near-output 메시지)을 직접 검사한다.
     rules = RelationshipRuleSet.for_version(bundle.assessment.relationship_rule_set_version)
     served_user_turn = _compiled_assessment(character_uid, chapter_uid).messages[-1].content
-    assert "[REASON_AXIS_MATRIX]" in served_user_turn
+    assert "[REASON_CODE_LIST]" in served_user_turn
+    # 축 이름이 평가기에게 닿지 않는 것이 이 세대의 목적이다.
+    assert "[REASON_AXIS_MATRIX]" not in served_user_turn
+    assert not {axis.value for axis in RelationshipAxis} & set(served_user_turn.split())
     missing = {rule.code for rule in rules.reason_rules if rule.code not in served_user_turn}
     assert missing == set()
 

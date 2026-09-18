@@ -217,6 +217,11 @@ canonical lowercase-hyphenated UUID string. Uppercase, unhyphenated, braced, non
 spellings receive `422`. A chapter UID that is valid but does not belong to the selected character
 receives `400 CHAPTER_NOT_IN_CHARACTER`.
 
+Run DTO와 턴 결과 DTO는 챕터 공략도를 `affinity`(점수·목표·카테고리 합계·직전 턴)로, 그 턴의 칩을
+`reaction`(`category`·`turnTotal`·표시명 `label`)으로 함께 싣는다. 게이트가 없는 자유 통화는 두 값이
+비어 있고(`affinity`는 `null`), 정산 응답에는 `settlement.affinityScore`·`affinityTarget`·
+`affinityCategoryTotals`가 더해진다. Platform은 이 필드들을 그대로 전달한다.
+
 ## 캐릭터 카탈로그 UID
 
 `GET /v1/characters/{characterUid}`와 `GET /v1/characters`의 v4 퀘스트 응답은 다음과 같이
@@ -369,6 +374,27 @@ Both streaming routes relay `: keepalive` comments without treating them as busi
 POST stream의 upstream read/idle timeout은 provider generation과 text terminal까지만 포함하며
 assessment/TTS/VOD presentation 완료는 제외한다. GET `/events`와 `POST /finalize`는 각자의 기존
 장기 timeout 정책을 유지하고, JSON `POST /messages`는 짧게 끝나는 `202` route다.
+
+## assessment_ready 칩 중계
+
+`assessment_ready` 칩은 `POST /v1/runs/{runId}/messages:stream`이 아니라 durable replay
+스트림(`GET /v1/runs/{runId}/events`)에만 실린다. 칩은 그 턴의 assessment가 끝난 뒤 저장소에
+남으므로 POST 스트림에는 오지 않는다. POST 스트림은 `output_ready`/`failed`에서 닫히고
+저장소를 다시 읽지 않는다.
+
+Platform은 이 이벤트를 relay 화이트리스트에 넣고 공개 계약 모양으로 정규화해 앱으로 흘리며,
+동시에 그 점수를 자기 원장(`member_character.affinity_score`)에 반영한다. 경계를 넘는 값은
+`(runId, turnNo)`가 멱등키인 절대 점수다.
+
+칩은 종단 프레임(`output_ready` 또는 `failed`) 뒤에 도착할 수 있다. Platform은 종단을 앱에
+전달한 뒤에도 `chat_stream_assessment_grace_seconds`(기본 20초, chat-svc
+`ASSESSMENT_GRACE_SECONDS`와 같은 값) 동안 upstream을 읽으며, 칩이 오면 그 프레임을 흘리고
+곧바로 연결을 닫는다. 유예가 지나면 칩 없이 닫는다. 종단 뒤에 오는 다른 이벤트는 예전처럼
+거부한다.
+
+칩 프레임에는 `attempt`가 없다. Platform은 자기 중계 상태의 `attempt`로 채워 앱에 내보낸다.
+칩이 지금 중계 중인 시도에 속한다는 뜻이며, 일시 프레임이 `state.attempt`를 채우는 것과 같은
+규칙이다.
 
 ## 오류 전달
 

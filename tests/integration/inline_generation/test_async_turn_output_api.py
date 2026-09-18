@@ -15,16 +15,12 @@ from fastapi.testclient import TestClient
 from relationship_quest_chat.adapters.http import app as app_module
 from relationship_quest_chat.adapters.http import generation_sse as generation_sse_module
 from relationship_quest_chat.adapters.http.draft_stream import DraftStreamGap
-from relationship_quest_chat.adapters.http.generation_sse import live_generation_stream
 from relationship_quest_chat.adapters.http.service import RunStore
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
+from relationship_quest_chat.application.dialogue import GeneratedTurnText
 from relationship_quest_chat.application.inline_generation import InlineGenerationService
-from relationship_quest_chat.chat_generation_worker.dialogue import GeneratedTurnText
 from relationship_quest_chat.domain.draft_stream import (
-    DraftDelta,
     DraftEvent,
-    DraftReset,
-    DraftResetReason,
 )
 from relationship_quest_chat.domain.turn_output import (
     GenerationExecutionMode,
@@ -317,10 +313,10 @@ def _accepted_event() -> TurnOutputEvent:
     )
 
 
-def test_message_accepts_without_waiting_for_generation(
-    client: TestClient, headers: dict[str, str]
+def test_message_accepts_without_creating_any_generation(
+    client: TestClient, headers: dict[str, str], store: RunStore
 ) -> None:
-    """Catch a POST route that still performs provider work before responding."""
+    """이 경로는 접수만 한다 — 잡을 만들지 않고 대사도 만들지 않는다."""
     response = client.post(
         "/v1/runs/run_1/messages",
         json={"userMessage": "안녕", "clientMessageId": "m_1"},
@@ -328,89 +324,8 @@ def test_message_accepts_without_waiting_for_generation(
     )
 
     assert response.status_code == 202
-    assert response.json() == {
-        "runId": "run_1",
-        "generationJobId": response.json()["generationJobId"],
-        "status": "GENERATING",
-    }
-    assert response.json()["generationJobId"].startswith("gen_")
-
-
-def test_message_retry_returns_ready_after_the_same_job_completes(
-    client: TestClient, headers: dict[str, str], store: RunStore
-) -> None:
-    """Catch a 202 that still says GENERATING after the job is READY."""
-    first = client.post(
-        "/v1/runs/run_1/messages",
-        json={"userMessage": "안녕", "clientMessageId": "m_1"},
-        headers=headers,
-    )
-    job_id = first.json()["generationJobId"]
-    claim = store._repository.claim_generation_jobs(batch=1, lease_seconds=30)[0]
-    _commit_claimed_job(store, job_id, claim, text="반가워요.")
-
-    retry = client.post(
-        "/v1/runs/run_1/messages",
-        json={"userMessage": "안녕", "clientMessageId": "m_1"},
-        headers=headers,
-    )
-
-    assert retry.status_code == 202
-    assert retry.json() == {
-        "runId": "run_1",
-        "generationJobId": job_id,
-        "status": "READY",
-    }
-
-
-def test_message_retry_returns_failed_after_the_same_job_fails(
-    client: TestClient, headers: dict[str, str], store: RunStore
-) -> None:
-    """Catch a 202 that hides FAILED behind a hardcoded GENERATING."""
-    first = client.post(
-        "/v1/runs/run_1/messages",
-        json={"userMessage": "안녕", "clientMessageId": "m_fail"},
-        headers=headers,
-    )
-    job_id = first.json()["generationJobId"]
-    claim = store._repository.claim_generation_jobs(batch=1, lease_seconds=30)[0]
-    store._repository.fail_generation(
-        job_id,
-        error_code="TEXT_GENERATION_FAILED",
-        retryable=False,
-        message="Character response generation failed. Please try again.",
-        claim_attempt=claim.attempts,
-    )
-
-    retry = client.post(
-        "/v1/runs/run_1/messages",
-        json={"userMessage": "안녕", "clientMessageId": "m_fail"},
-        headers=headers,
-    )
-
-    assert retry.status_code == 202
-    assert retry.json()["generationJobId"] == job_id
-    assert retry.json()["status"] == "FAILED"
-
-
-def test_message_rejects_a_different_turn_while_a_generation_job_is_active(
-    client: TestClient, headers: dict[str, str]
-) -> None:
-    """Catch active jobs accepting a second turn instead of returning the documented 409."""
-    client.post(
-        "/v1/runs/run_1/messages",
-        json={"userMessage": "안녕", "clientMessageId": "m_1"},
-        headers=headers,
-    )
-
-    response = client.post(
-        "/v1/runs/run_1/messages",
-        json={"userMessage": "다른 말", "clientMessageId": "m_2"},
-        headers=headers,
-    )
-
-    assert response.status_code == 409
-    assert response.json()["detail"]["error"]["code"] == "GENERATION_IN_PROGRESS"
+    assert response.json() == {"runId": "run_1"}
+    assert store._repository.generation_job_for_run("run_1") is None
 
 
 def test_message_without_client_message_id_is_rejected(
@@ -440,34 +355,6 @@ def test_message_with_blank_client_message_id_is_rejected(
     assert store._repository.generation_job_for_run("run_1") is None
 
 
-def test_message_stores_the_voice_channel_id_on_the_generation_job(
-    client: TestClient, headers: dict[str, str], store: RunStore
-) -> None:
-    response = client.post(
-        "/v1/runs/run_1/messages",
-        json={"userMessage": "안녕", "clientMessageId": "m_1", "ttsClientId": " cl_ab12cd "},
-        headers=headers,
-    )
-
-    assert response.status_code == 202
-    job = store._repository.generation_job_for_run("run_1")
-    assert job is not None
-    assert job.tts_client_id == "cl_ab12cd"
-
-
-def test_message_without_voice_channel_id_enqueues_a_caption_only_job(
-    client: TestClient, headers: dict[str, str], store: RunStore
-) -> None:
-    response = client.post(
-        "/v1/runs/run_1/messages",
-        json={"userMessage": "안녕", "clientMessageId": "m_1"},
-        headers=headers,
-    )
-
-    assert response.status_code == 202
-    assert store._repository.generation_job_for_run("run_1").tts_client_id is None
-
-
 def test_message_with_blank_voice_channel_id_is_rejected(
     client: TestClient, headers: dict[str, str], store: RunStore
 ) -> None:
@@ -480,592 +367,6 @@ def test_message_with_blank_voice_channel_id_is_rejected(
 
     assert response.status_code == 422
     assert store._repository.generation_job_for_run("run_1") is None
-
-
-def test_message_retry_keeps_the_first_voice_channel_id(
-    client: TestClient, headers: dict[str, str], store: RunStore
-) -> None:
-    first = client.post(
-        "/v1/runs/run_1/messages",
-        json={"userMessage": "안녕", "clientMessageId": "m_1", "ttsClientId": "cl_first"},
-        headers=headers,
-    )
-    second = client.post(
-        "/v1/runs/run_1/messages",
-        json={"userMessage": "안녕", "clientMessageId": "m_1", "ttsClientId": "cl_second"},
-        headers=headers,
-    )
-
-    assert first.status_code == 202 and second.status_code == 409
-    assert second.json()["detail"]["error"]["code"] == "GENERATION_IN_PROGRESS"
-    assert store._repository.generation_job_for_run("run_1").tts_client_id == "cl_first"
-
-
-def test_message_stream_rejects_before_enqueue_when_listener_is_unavailable(
-    client, headers, store, monkeypatch
-) -> None:
-    monkeypatch.setattr(app_module, "_draft_stream_hub", FakeDraftHub(ready=False))
-
-    response = client.post(
-        "/v1/runs/run_1/messages:stream",
-        json={"userMessage": "안녕", "clientMessageId": "m_1"},
-        headers={**headers, "Accept": "text/event-stream"},
-    )
-
-    assert response.status_code == 503
-    assert response.json()["detail"]["error"]["code"] == "DRAFT_STREAM_UNAVAILABLE"
-    assert store._repository.generation_job_for_run("run_1") is None
-
-
-def test_message_stream_subscribes_before_the_job_becomes_claimable(
-    client, headers, store, monkeypatch, caplog
-) -> None:
-    caplog.set_level("INFO")
-    hub = FakeDraftHub(ready=True)
-    monkeypatch.setattr(app_module, "_draft_stream_hub", hub)
-    original = store.accept_message
-
-    def accept_and_publish(*args, **kwargs):
-        assert hub.subscription_count("run_1") == 1
-        accepted = original(*args, **kwargs)
-        hub.publish(
-            "run_1",
-            DraftDelta(
-                generation_job_id=accepted["generationJobId"],
-                run_id="run_1",
-                turn_no=1,
-                draft_id="draft_a",
-                seq=0,
-                text="첫 delta",
-                published_at_unix_ms=1_000,
-            ),
-        )
-        _complete_job(store, accepted["generationJobId"], text="첫 delta")
-        return accepted
-
-    monkeypatch.setattr(store, "accept_message", accept_and_publish)
-
-    response = client.post(
-        "/v1/runs/run_1/messages:stream",
-        json={"userMessage": "안녕", "clientMessageId": "m_1"},
-        headers={**headers, "Accept": "text/event-stream"},
-    )
-
-    assert response.status_code == 200
-    assert response.headers["content-type"].startswith("text/event-stream")
-    assert response.text.index("event: accepted") < response.text.index("event: draft_delta")
-    assert response.text.index("event: draft_delta") < response.text.index("event: output_ready")
-    operational = [
-        json.loads(record.message)
-        for record in caplog.records
-        if record.message.startswith("{")
-        and json.loads(record.message).get("event") == "generation.draft.first_yielded"
-    ]
-    assert len(operational) == 1
-    assert operational[0]["role"] == "api"
-    assert operational[0]["runId"] == "run_1"
-    accepted = _parse_sse_frames(response.text)[0]
-    assert operational[0]["jobId"] == accepted["data"]["generationJobId"]
-    assert isinstance(operational[0]["latencyMs"], int)
-    assert 0 <= operational[0]["latencyMs"] <= 86_400_000
-    assert isinstance(operational[0]["transportLatencyMs"], int)
-    assert 0 <= operational[0]["transportLatencyMs"] <= 86_400_000
-    assert "첫 delta" not in json.dumps(operational, ensure_ascii=False)
-
-
-def test_first_yield_transport_latency_clamps_future_timestamp(
-    store: RunStore,
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    caplog.set_level("INFO")
-    monkeypatch.setattr(generation_sse_module, "time", _FixedSseClock)
-
-    async def scenario() -> None:
-        subscription = _TrackingSubscription()
-        subscription._queue.put_nowait(
-            DraftDelta(
-                generation_job_id="gen_1",
-                run_id="run_1",
-                turn_no=1,
-                draft_id="draft_a",
-                seq=0,
-                text="미리 도착한 조각",
-                published_at_unix_ms=2_000,
-            )
-        )
-        stream = live_generation_stream(
-            request=_FixedDisconnectRequest(False),
-            store=store,
-            subscription=subscription,
-            run_id="run_1",
-            user_id="user_1",
-            accepted_event=_accepted_event(),
-            request_started=19.0,
-            poll_seconds=60,
-        )
-        await anext(stream)
-        await anext(stream)
-        await stream.aclose()
-
-    asyncio.run(scenario())
-    operational = [
-        json.loads(record.message) for record in caplog.records if record.message.startswith("{")
-    ]
-    assert operational == [
-        {
-            "schemaVersion": "rqc-ops-event-v1",
-            "event": "generation.draft.first_yielded",
-            "jobId": "gen_1",
-            "latencyMs": 1_000,
-            "role": "api",
-            "runId": "run_1",
-            "transportLatencyMs": 0,
-        }
-    ]
-
-
-def test_first_yield_transport_latency_clamps_old_timestamp(
-    store: RunStore,
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    caplog.set_level("INFO")
-    monkeypatch.setattr(generation_sse_module, "time", _OldTimestampSseClock)
-
-    async def scenario() -> None:
-        subscription = _TrackingSubscription()
-        subscription._queue.put_nowait(
-            DraftDelta(
-                generation_job_id="gen_1",
-                run_id="run_1",
-                turn_no=1,
-                draft_id="draft_a",
-                seq=0,
-                text="오래된 조각",
-                published_at_unix_ms=1_000,
-            )
-        )
-        stream = live_generation_stream(
-            request=_FixedDisconnectRequest(False),
-            store=store,
-            subscription=subscription,
-            run_id="run_1",
-            user_id="user_1",
-            accepted_event=_accepted_event(),
-            request_started=19.0,
-            poll_seconds=60,
-        )
-        await anext(stream)
-        await anext(stream)
-        await stream.aclose()
-
-    asyncio.run(scenario())
-    operational = [
-        json.loads(record.message) for record in caplog.records if record.message.startswith("{")
-    ]
-    assert len(operational) == 1
-    assert operational[0]["transportLatencyMs"] == 86_400_000
-
-
-def test_first_yield_event_is_emitted_once_for_multiple_deltas(
-    store: RunStore,
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    caplog.set_level("INFO")
-    monkeypatch.setattr(generation_sse_module, "time", _FixedSseClock)
-
-    async def scenario() -> None:
-        subscription = _TrackingSubscription()
-        for seq in range(2):
-            subscription._queue.put_nowait(
-                DraftDelta(
-                    generation_job_id="gen_1",
-                    run_id="run_1",
-                    turn_no=1,
-                    draft_id="draft_a",
-                    seq=seq,
-                    text=f"조각 {seq}",
-                    published_at_unix_ms=1_000 + seq,
-                )
-            )
-        stream = live_generation_stream(
-            request=_FixedDisconnectRequest(False),
-            store=store,
-            subscription=subscription,
-            run_id="run_1",
-            user_id="user_1",
-            accepted_event=_accepted_event(),
-            request_started=19.0,
-            poll_seconds=60,
-        )
-        await anext(stream)
-        await anext(stream)
-        await anext(stream)
-        await stream.aclose()
-
-    asyncio.run(scenario())
-    operational = [
-        json.loads(record.message)
-        for record in caplog.records
-        if record.message.startswith("{")
-        and json.loads(record.message).get("event") == "generation.draft.first_yielded"
-    ]
-    assert len(operational) == 1
-
-
-def test_live_draft_has_no_sse_id_and_output_ready_is_the_last_durable_frame(
-    client, headers, store, monkeypatch
-) -> None:
-    hub = FakeDraftHub(ready=True)
-    monkeypatch.setattr(app_module, "_draft_stream_hub", hub)
-    factories = (
-        lambda job_id: DraftDelta(
-            generation_job_id=job_id,
-            run_id="run_1",
-            turn_no=1,
-            draft_id="draft_a",
-            seq=0,
-            text="안녕",
-            published_at_unix_ms=1_000,
-        ),
-        lambda job_id: DraftDelta(
-            generation_job_id=job_id,
-            run_id="run_1",
-            turn_no=1,
-            draft_id="draft_a",
-            seq=1,
-            text="하세요.",
-            published_at_unix_ms=1_001,
-        ),
-    )
-    monkeypatch.setattr(
-        store,
-        "accept_message",
-        _streaming_acceptor(
-            store,
-            hub,
-            factories,
-            final_text="안녕하세요.",
-            late_item_factories=(
-                lambda job_id: DraftDelta(
-                    generation_job_id=job_id,
-                    run_id="run_1",
-                    turn_no=1,
-                    draft_id="draft_a",
-                    seq=1,
-                    text="늦은 조각",
-                    published_at_unix_ms=1_001,
-                ),
-            ),
-        ),
-    )
-
-    response = client.post(
-        "/v1/runs/run_1/messages:stream",
-        json={"userMessage": "안녕", "clientMessageId": "m_1"},
-        headers={**headers, "Accept": "text/event-stream"},
-    )
-    frames = _parse_sse_frames(response.text)
-    accepted = frames[0]
-    drafts = [frame for frame in frames if frame["event"] == "draft_delta"]
-    ready = frames[-1]
-
-    assert accepted["id"].isdigit()
-    assert len(drafts) == 2
-    assert all("id" not in frame for frame in drafts)
-    assert ready["event"] == "output_ready"
-    assert ready["id"].isdigit()
-    assert hub.last_subscription is not None
-    assert hub.last_subscription.closed is True
-
-
-def test_message_stream_suppresses_duplicate_stale_and_replaced_draft_deltas(
-    client, headers, store, monkeypatch
-) -> None:
-    hub = FakeDraftHub(ready=True)
-    monkeypatch.setattr(app_module, "_draft_stream_hub", hub)
-
-    def delta(job_id: str, draft_id: str, seq: int, text: str) -> DraftDelta:
-        return DraftDelta(
-            generation_job_id=job_id,
-            run_id="run_1",
-            turn_no=1,
-            draft_id=draft_id,
-            seq=seq,
-            text=text,
-            published_at_unix_ms=1_000 + seq,
-        )
-
-    factories = (
-        lambda job_id: delta(job_id, "draft_a", 0, "A0"),
-        lambda job_id: delta(job_id, "draft_a", 0, "A0 duplicate"),
-        lambda job_id: delta(job_id, "draft_a", 1, "A1"),
-        lambda job_id: delta(job_id, "draft_a", 0, "A0 stale"),
-        lambda job_id: delta(job_id, "draft_b", 0, "B0"),
-        lambda job_id: delta(job_id, "draft_a", 2, "A2 late"),
-        lambda job_id: delta(job_id, "draft_b", 1, "B1"),
-    )
-    monkeypatch.setattr(
-        store,
-        "accept_message",
-        _streaming_acceptor(store, hub, factories, final_text="확정 응답."),
-    )
-
-    response = client.post(
-        "/v1/runs/run_1/messages:stream",
-        json={"userMessage": "안녕", "clientMessageId": "m_1"},
-        headers={**headers, "Accept": "text/event-stream"},
-    )
-
-    drafts = [
-        frame["data"]["text"]
-        for frame in _parse_sse_frames(response.text)
-        if frame["event"] == "draft_delta"
-    ]
-    assert drafts == ["A0", "A1", "B0", "B1"]
-
-
-def test_explicit_draft_reset_suppresses_late_old_delta_then_accepts_new_draft(
-    client, headers, store, monkeypatch
-) -> None:
-    hub = FakeDraftHub(ready=True)
-    monkeypatch.setattr(app_module, "_draft_stream_hub", hub)
-    factories = (
-        lambda job_id: DraftDelta(
-            generation_job_id=job_id,
-            run_id="run_1",
-            turn_no=1,
-            draft_id="draft_a",
-            seq=0,
-            text="A0",
-            published_at_unix_ms=1_000,
-        ),
-        lambda job_id: DraftReset(
-            generation_job_id=job_id,
-            run_id="run_1",
-            turn_no=1,
-            discarded_draft_id="draft_a",
-            reason_code=DraftResetReason.GENERATION_RETRY,
-            published_at_unix_ms=1_001,
-        ),
-        lambda job_id: DraftDelta(
-            generation_job_id=job_id,
-            run_id="run_1",
-            turn_no=1,
-            draft_id="draft_a",
-            seq=1,
-            text="late A1",
-            published_at_unix_ms=1_002,
-        ),
-        lambda job_id: DraftDelta(
-            generation_job_id=job_id,
-            run_id="run_1",
-            turn_no=1,
-            draft_id="draft_b",
-            seq=0,
-            text="B0",
-            published_at_unix_ms=1_003,
-        ),
-        lambda job_id: DraftDelta(
-            generation_job_id=job_id,
-            run_id="run_1",
-            turn_no=1,
-            draft_id="draft_b",
-            seq=1,
-            text="B1",
-            published_at_unix_ms=1_004,
-        ),
-    )
-    monkeypatch.setattr(
-        store,
-        "accept_message",
-        _streaming_acceptor(store, hub, factories, final_text="확정 응답."),
-    )
-
-    response = client.post(
-        "/v1/runs/run_1/messages:stream",
-        json={"userMessage": "안녕", "clientMessageId": "m_1"},
-        headers={**headers, "Accept": "text/event-stream"},
-    )
-    frames = _parse_sse_frames(response.text)
-    drafts = [frame["data"]["text"] for frame in frames if frame["event"] == "draft_delta"]
-
-    assert drafts == ["A0", "B0", "B1"]
-    assert [frame["event"] for frame in frames] == [
-        "accepted",
-        "draft_delta",
-        "draft_reset",
-        "draft_delta",
-        "draft_delta",
-        "sentence",
-        "output_ready",
-    ]
-    assert frames[2]["data"]["reasonCode"] == "GENERATION_RETRY"
-
-
-def test_draft_seq_gap_emits_one_stream_reset_and_stops_live_delivery(
-    client, headers, store, monkeypatch
-) -> None:
-    hub = FakeDraftHub(ready=True)
-    monkeypatch.setattr(app_module, "_draft_stream_hub", hub)
-    factories = (
-        lambda job_id: DraftDelta(
-            generation_job_id=job_id,
-            run_id="run_1",
-            turn_no=1,
-            draft_id="draft_a",
-            seq=0,
-            text="A0",
-            published_at_unix_ms=1_000,
-        ),
-        lambda job_id: DraftDelta(
-            generation_job_id=job_id,
-            run_id="run_1",
-            turn_no=1,
-            draft_id="draft_a",
-            seq=2,
-            text="A2 gap",
-            published_at_unix_ms=1_002,
-        ),
-        lambda job_id: DraftDelta(
-            generation_job_id=job_id,
-            run_id="run_1",
-            turn_no=1,
-            draft_id="draft_a",
-            seq=3,
-            text="A3 late",
-            published_at_unix_ms=1_003,
-        ),
-    )
-    monkeypatch.setattr(
-        store,
-        "accept_message",
-        _streaming_acceptor(store, hub, factories, final_text="확정 응답."),
-    )
-
-    response = client.post(
-        "/v1/runs/run_1/messages:stream",
-        json={"userMessage": "안녕", "clientMessageId": "m_1"},
-        headers={**headers, "Accept": "text/event-stream"},
-    )
-    frames = _parse_sse_frames(response.text)
-
-    assert [frame["event"] for frame in frames] == [
-        "accepted",
-        "draft_delta",
-        "draft_reset",
-        "sentence",
-        "output_ready",
-    ]
-    assert frames[2]["data"]["reasonCode"] == "STREAM_GAP"
-
-
-def test_message_stream_emits_matching_failed_terminal_last_and_drops_late_draft(
-    client, headers, store, monkeypatch
-) -> None:
-    hub = FakeDraftHub(ready=True)
-    monkeypatch.setattr(app_module, "_draft_stream_hub", hub)
-    original = store.accept_message
-
-    def accept_and_fail(*args, **kwargs):
-        assert hub.subscription_count("run_1") == 1
-        accepted = original(*args, **kwargs)
-        job_id = accepted["generationJobId"]
-        hub.publish(
-            "run_1",
-            DraftDelta(
-                generation_job_id=job_id,
-                run_id="run_1",
-                turn_no=1,
-                draft_id="draft_a",
-                seq=0,
-                text="실패 전 조각",
-                published_at_unix_ms=1_000,
-            ),
-        )
-        _fail_job(store, job_id)
-        hub.publish(
-            "run_1",
-            DraftDelta(
-                generation_job_id=job_id,
-                run_id="run_1",
-                turn_no=1,
-                draft_id="draft_a",
-                seq=0,
-                text="실패 뒤 늦은 조각",
-                published_at_unix_ms=1_000,
-            ),
-        )
-        return accepted
-
-    monkeypatch.setattr(store, "accept_message", accept_and_fail)
-
-    response = client.post(
-        "/v1/runs/run_1/messages:stream",
-        json={"userMessage": "안녕", "clientMessageId": "m_1"},
-        headers={**headers, "Accept": "text/event-stream"},
-    )
-    frames = _parse_sse_frames(response.text)
-
-    assert [frame["event"] for frame in frames] == [
-        "accepted",
-        "draft_delta",
-        "failed",
-    ]
-    assert frames[-1]["id"].isdigit()
-    assert hub.last_subscription is not None
-    assert hub.last_subscription.closed is True
-
-
-def test_live_generation_stream_closes_subscription_on_disconnect(store: RunStore) -> None:
-    async def scenario() -> None:
-        subscription = _TrackingSubscription()
-        frames = [
-            frame
-            async for frame in live_generation_stream(
-                request=_FixedDisconnectRequest(True),
-                store=store,
-                subscription=subscription,
-                run_id="run_1",
-                user_id="user_1",
-                accepted_event=_accepted_event(),
-                request_started=0.0,
-                poll_seconds=60,
-            )
-        ]
-
-        assert len(frames) == 1
-        assert "event: accepted" in frames[0]
-        assert subscription.closed is True
-        assert subscription.get_calls == 0
-
-    asyncio.run(scenario())
-
-
-def test_live_generation_stream_closes_subscription_when_cancelled_after_accepted(
-    store: RunStore,
-) -> None:
-    async def scenario() -> None:
-        subscription = _TrackingSubscription()
-        stream = live_generation_stream(
-            request=_FixedDisconnectRequest(False),
-            store=store,
-            subscription=subscription,
-            run_id="run_1",
-            user_id="user_1",
-            accepted_event=_accepted_event(),
-            request_started=0.0,
-            poll_seconds=60,
-        )
-
-        first = await anext(stream)
-        assert "event: accepted" in first
-        await stream.aclose()
-        assert subscription.closed is True
-
-    asyncio.run(scenario())
 
 
 def test_get_replay_ignores_stale_failed_attempt_and_closes_on_current_ready(
@@ -1112,38 +413,6 @@ def test_get_replay_ignores_stale_failed_attempt_and_closes_on_current_ready(
     assert "event: output_ready" in body
 
 
-def test_stream_gap_resets_draft_then_waits_for_durable_final(
-    client, headers, store, monkeypatch
-) -> None:
-    hub = FakeDraftHub(ready=True)
-    monkeypatch.setattr(app_module, "_draft_stream_hub", hub)
-    factories = (
-        lambda job_id: DraftDelta(
-            generation_job_id=job_id,
-            run_id="run_1",
-            turn_no=1,
-            draft_id="draft_a",
-            seq=0,
-            text="일부",
-            published_at_unix_ms=1_000,
-        ),
-        lambda _job_id: DraftStreamGap(discarded_draft_id="draft_a"),
-    )
-    monkeypatch.setattr(
-        store,
-        "accept_message",
-        _streaming_acceptor(store, hub, factories, final_text="확정 응답."),
-    )
-
-    response = client.post(
-        "/v1/runs/run_1/messages:stream",
-        json={"userMessage": "안녕", "clientMessageId": "m_1"},
-        headers={**headers, "Accept": "text/event-stream"},
-    )
-
-    assert "event: draft_reset" in response.text
-    assert '"reasonCode":"STREAM_GAP"' in response.text
-    assert response.text.index("event: draft_reset") < response.text.index("event: output_ready")
 
 
 def test_event_stream_maps_accepted_pending_to_generating(
@@ -1214,6 +483,9 @@ def test_event_stream_waits_for_output_ready_persisted_after_subscription(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Catch an SSE response closing after replay before its worker publishes output."""
+    # 이 run에는 아직 투영되지 않은 평가 잡이 남아 있어 기본값이면 칩 유예에 들어간다.
+    # 여기서 보는 것은 종단을 기다리는 쪽이므로 유예를 끄고 그 하나만 본다.
+    monkeypatch.setattr(generation_sse_module, "ASSESSMENT_GRACE_SECONDS", 0.0)
     job = store._repository.enqueue_generation("run_1", "m_1", "안녕")
     subscribed = threading.Event()
     original = store.generation_events
@@ -1261,21 +533,16 @@ def test_event_stream_replays_sentence_audio_and_video_before_ready(
 
 
 def test_finalize_is_rejected_until_turn_output_is_ready(
-    client: TestClient, headers: dict[str, str]
+    client: TestClient, headers: dict[str, str], store: RunStore
 ) -> None:
     """Catch terminal settlement starting while a character answer is pending."""
-    accepted = client.post(
-        "/v1/runs/run_1/messages",
-        json={"userMessage": "안녕", "clientMessageId": "m_1"},
-        headers=headers,
-    )
+    store._repository.enqueue_generation("run_1", "m_1", "안녕")
     response = client.post(
         "/v1/runs/run_1/finalize",
         json={"clientActionId": "f_1"},
         headers=headers,
     )
 
-    assert accepted.status_code == 202
     assert response.status_code == 409
     assert response.json()["detail"]["error"]["code"] == "GENERATION_IN_PROGRESS"
 
@@ -1375,49 +642,16 @@ def test_finalize_is_rejected_while_text_is_committed(
     assert response.json()["detail"]["error"]["code"] == "GENERATION_IN_PROGRESS"
 
 
-def test_message_is_rejected_while_text_is_committed(
+def test_run_dto_exposes_current_generation_job_and_status(
     client: TestClient, headers: dict[str, str], store: RunStore
 ) -> None:
-    """Catch a second message slipping past an in-memory TEXT_COMMITTED job."""
-    job = store._repository.enqueue_generation("run_1", "m_1", "안녕")
-    claim = store._repository.claim_generation_jobs(batch=1, lease_seconds=30)[0]
-    before = store._repository.load_run("run_1")
-    after = ChapterRuntime().commit_dialogue(
-        before.snapshot, user_message=job.user_text, character_dialogue="반가워요."
-    )
-    store._repository.project_generation_text(
-        job.job_id,
-        before=before.snapshot,
-        after=after,
-        expected_state_version=before.state_version,
-        claim_attempt=claim.attempts,
-        segments=(TextSegment("segment_1", "반가워요."),),
-    )
-
-    response = client.post(
-        "/v1/runs/run_1/messages",
-        json={"userMessage": "다른 말", "clientMessageId": "m_2"},
-        headers=headers,
-    )
-
-    assert response.status_code == 409
-    assert response.json()["detail"]["error"]["code"] == "GENERATION_IN_PROGRESS"
-
-
-def test_run_dto_exposes_current_generation_job_and_status(
-    client: TestClient, headers: dict[str, str]
-) -> None:
     """Catch clients being unable to reconcile a reconnect with the active job."""
-    accepted = client.post(
-        "/v1/runs/run_1/messages",
-        json={"userMessage": "안녕", "clientMessageId": "m_1"},
-        headers=headers,
-    )
+    job = store._repository.enqueue_generation("run_1", "m_1", "안녕")
     response = client.get("/v1/runs/run_1", headers=headers)
 
     assert response.status_code == 200
     assert response.json()["generation"] == {
-        "generationJobId": accepted.json()["generationJobId"],
+        "generationJobId": job.job_id,
         "status": "GENERATING",
     }
 
@@ -1509,68 +743,6 @@ def test_opening_stream_inline_emits_turn_zero_generated_source(
     assert text.calls == 1
 
 
-def test_opening_stream_worker_subscribes_and_replays_turn_zero_durably(
-    client: TestClient,
-    headers: dict[str, str],
-    store: RunStore,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    _create_empty_opening_run(store)
-    hub = FakeDraftHub(ready=True)
-    monkeypatch.setattr(app_module, "_draft_stream_hub", hub)
-    original = store.accept_opening
-
-    def accept_and_complete(*args, **kwargs):
-        assert hub.subscription_count("run_opening") == 1
-        accepted = original(*args, **kwargs)
-        job_id = accepted["generationJobId"]
-        hub.publish(
-            "run_opening",
-            DraftDelta(
-                generation_job_id=job_id,
-                run_id="run_opening",
-                turn_no=0,
-                draft_id="opening-draft",
-                seq=0,
-                text="처음 만나서 ",
-                published_at_unix_ms=1_000,
-            ),
-        )
-        _commit_opening_job(store, job_id, text="처음 만나서 반가워.")
-        return accepted
-
-    monkeypatch.setattr(store, "accept_opening", accept_and_complete)
-    monkeypatch.setattr(
-        app_module.RuntimeSettings,
-        "from_env",
-        classmethod(
-            lambda cls: SimpleNamespace(
-                generation_execution_mode=GenerationExecutionMode.WORKER,
-                text_only_beta=False,
-            )
-        ),
-    )
-
-    response = client.post(
-        "/v1/runs/run_opening/opening:stream",
-        json={"clientMessageId": "opening-worker"},
-        headers={**headers, "Accept": "text/event-stream"},
-    )
-    frames = _parse_sse_frames(response.text)
-
-    assert response.status_code == 200
-    assert [frame["event"] for frame in frames] == [
-        "accepted",
-        "draft_delta",
-        "sentence",
-        "output_ready",
-    ]
-    assert all(frame["data"]["turnNo"] == 0 for frame in frames)
-    assert frames[-1]["data"]["source"] == "generated"
-
-    replay = client.get("/v1/runs/run_opening/events", headers=headers)
-    replay_frames = _parse_sse_frames(replay.text)
-    assert replay_frames[-1]["data"]["source"] == "generated"
 
 
 def test_opening_stream_hides_another_users_run(
@@ -1578,7 +750,6 @@ def test_opening_stream_hides_another_users_run(
     store: RunStore,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(app_module, "_draft_stream_hub", FakeDraftHub(ready=True))
 
     response = client.post(
         "/v1/runs/run_1/opening:stream",
@@ -1596,13 +767,12 @@ def test_opening_stream_rejects_tts_in_text_only_beta(
     store: RunStore,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(app_module, "_draft_stream_hub", FakeDraftHub(ready=True))
     monkeypatch.setattr(
         app_module.RuntimeSettings,
         "from_env",
         classmethod(
             lambda cls: SimpleNamespace(
-                generation_execution_mode=GenerationExecutionMode.WORKER,
+                generation_execution_mode=GenerationExecutionMode.INLINE,
                 text_only_beta=True,
             )
         ),
@@ -1625,7 +795,18 @@ def test_opening_stream_same_and_different_keys_replay_one_pinned_singleton(
     store: RunStore,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(app_module, "_draft_stream_hub", FakeDraftHub(ready=True))
+    monkeypatch.setattr(
+        app_module,
+        "_inline_generation",
+        InlineGenerationService(
+            store._repository,
+            text=_InlineOpeningText(store),
+            capacity=_InlineCapacity(),
+            calls=_InlineCalls(),
+            lease_seconds=30,
+            provider_timeout_seconds=5,
+        ),
+    )
 
     first = client.post(
         "/v1/runs/run_1/opening:stream",
@@ -1657,34 +838,12 @@ def test_opening_stream_same_and_different_keys_replay_one_pinned_singleton(
         data = items[-1]["data"]
         assert data["source"] == "pinned"
         assert data["turnNo"] == 0
-        assert data["executionMode"] == "worker"
+        assert data["executionMode"] == "inline"
         assert "openingAssetId" not in data
         assert [segment["text"] for segment in data["segments"]] == [
             segment.text for segment in character_text_segments(authored.text)
         ]
     assert not hasattr(store._repository, "claim_presentation_jobs")
-
-
-def test_opening_stream_active_job_blocks_ordinary_message(
-    client: TestClient,
-    headers: dict[str, str],
-    store: RunStore,
-) -> None:
-    _create_empty_opening_run(store)
-    store.accept_opening(
-        "run_opening",
-        user_id="user_1",
-        client_message_id="opening-active",
-    )
-
-    response = client.post(
-        "/v1/runs/run_opening/messages",
-        json={"userMessage": "일반 메시지", "clientMessageId": "ordinary"},
-        headers=headers,
-    )
-
-    assert response.status_code == 409
-    assert response.json()["detail"]["error"]["code"] == "GENERATION_IN_PROGRESS"
 
 
 def test_ordinary_message_remains_allowed_when_opening_has_not_started(
@@ -1712,7 +871,18 @@ def test_opening_stream_returns_window_closed_after_ordinary_turn_commits(
 ) -> None:
     _create_empty_opening_run(store)
     _commit_ordinary_turn(store, "run_opening")
-    monkeypatch.setattr(app_module, "_draft_stream_hub", FakeDraftHub(ready=True))
+    monkeypatch.setattr(
+        app_module,
+        "_inline_generation",
+        InlineGenerationService(
+            store._repository,
+            text=_InlineOpeningText(store),
+            capacity=_InlineCapacity(),
+            calls=_InlineCalls(),
+            lease_seconds=30,
+            provider_timeout_seconds=5,
+        ),
+    )
 
     response = client.post(
         "/v1/runs/run_opening/opening:stream",
@@ -1748,7 +918,18 @@ def test_opening_stream_retry_closes_when_ordinary_turn_commits_first(
         claim_attempt=claimed.attempts,
     )
     _commit_ordinary_turn(store, "run_opening")
-    monkeypatch.setattr(app_module, "_draft_stream_hub", FakeDraftHub(ready=True))
+    monkeypatch.setattr(
+        app_module,
+        "_inline_generation",
+        InlineGenerationService(
+            store._repository,
+            text=_InlineOpeningText(store),
+            capacity=_InlineCapacity(),
+            calls=_InlineCalls(),
+            lease_seconds=30,
+            provider_timeout_seconds=5,
+        ),
+    )
 
     response = client.post(
         "/v1/runs/run_opening/opening:stream",
@@ -1765,21 +946,15 @@ def test_opening_stream_retry_closes_when_ordinary_turn_commits_first(
 
 
 def test_generation_result_returns_pending_message_snapshot(
-    client: TestClient, headers: dict[str, str]
+    client: TestClient, headers: dict[str, str], store: RunStore
 ) -> None:
-    accepted = client.post(
-        "/v1/runs/run_1/messages",
-        json={"userMessage": "  오래 기억할 말  ", "clientMessageId": "m_lookup_pending"},
-        headers=headers,
-    ).json()
-    response = client.get(
-        "/v1/runs/run_1/messages/m_lookup_pending/generation", headers=headers
-    )
+    job = store._repository.enqueue_generation("run_1", "m_lookup_pending", "오래 기억할 말")
+    response = client.get("/v1/runs/run_1/messages/m_lookup_pending/generation", headers=headers)
     assert response.status_code == 200
     assert response.json() == {
         "runId": "run_1",
         "clientMessageId": "m_lookup_pending",
-        "generationJobId": accepted["generationJobId"],
+        "generationJobId": job.job_id,
         "turnNo": 1,
         "attempt": 1,
         "executionMode": "worker",
@@ -1792,11 +967,7 @@ def test_generation_result_returns_pending_message_snapshot(
 def test_generation_result_returns_terminal_segments_in_committed_order(
     client: TestClient, headers: dict[str, str], store: RunStore
 ) -> None:
-    accepted = client.post(
-        "/v1/runs/run_1/messages",
-        json={"userMessage": "대답해 줘", "clientMessageId": "m_lookup_ready"},
-        headers=headers,
-    ).json()
+    job = store._repository.enqueue_generation("run_1", "m_lookup_ready", "대답해 줘")
     claim = store._repository.claim_generation_jobs(batch=1, lease_seconds=30)[0]
     before = store._repository.load_run("run_1")
     after = ChapterRuntime().commit_dialogue(
@@ -1810,10 +981,8 @@ def test_generation_result_returns_terminal_segments_in_committed_order(
         claim_attempt=claim.attempts,
         segments=(TextSegment("s-first", "첫 문장."), TextSegment("s-second", "둘째 문장.")),
     )
-    body = client.get(
-        "/v1/runs/run_1/messages/m_lookup_ready/generation", headers=headers
-    ).json()
-    assert body["generationJobId"] == accepted["generationJobId"]
+    body = client.get("/v1/runs/run_1/messages/m_lookup_ready/generation", headers=headers).json()
+    assert body["generationJobId"] == job.job_id
     assert body["status"] == "ready"
     assert body["userMessage"] == "대답해 줘"
     assert body["terminal"]["eventType"] == "output_ready"
@@ -1831,11 +1000,7 @@ def test_generation_result_returns_terminal_segments_in_committed_order(
 def test_generation_result_returns_exact_failure_payload(
     client: TestClient, headers: dict[str, str], store: RunStore
 ) -> None:
-    client.post(
-        "/v1/runs/run_1/messages",
-        json={"userMessage": "실패할 말", "clientMessageId": "m_lookup_failed"},
-        headers=headers,
-    )
+    store._repository.enqueue_generation("run_1", "m_lookup_failed", "실패할 말")
     claim = store._repository.claim_generation_jobs(batch=1, lease_seconds=30)[0]
     store._repository.fail_generation(
         claim.job_id,
@@ -1857,13 +1022,9 @@ def test_generation_result_returns_exact_failure_payload(
 
 
 def test_generation_result_hides_foreign_and_unknown_messages(
-    client: TestClient, headers: dict[str, str]
+    client: TestClient, headers: dict[str, str], store: RunStore
 ) -> None:
-    client.post(
-        "/v1/runs/run_1/messages",
-        json={"userMessage": "비밀", "clientMessageId": "m_private"},
-        headers=headers,
-    )
+    store._repository.enqueue_generation("run_1", "m_private", "비밀")
     foreign = client.get(
         "/v1/runs/run_1/messages/m_private/generation",
         headers={"X-User-Id": "other-user"},
@@ -1878,11 +1039,7 @@ def test_generation_result_hides_foreign_and_unknown_messages(
 def test_generation_result_replays_persisted_terminal_time(
     client: TestClient, headers: dict[str, str], store: RunStore
 ) -> None:
-    client.post(
-        "/v1/runs/run_1/messages",
-        json={"userMessage": "시간을 남겨", "clientMessageId": "m_lookup_time"},
-        headers=headers,
-    )
+    store._repository.enqueue_generation("run_1", "m_lookup_time", "시간을 남겨")
     claim = store._repository.claim_generation_jobs(batch=1, lease_seconds=30)[0]
     _commit_claimed_job(store, claim.job_id, claim, text="남겼어.")
     path = "/v1/runs/run_1/messages/m_lookup_time/generation"
@@ -1901,11 +1058,7 @@ def test_generation_result_does_not_hydrate_the_run(
 ) -> None:
     """Catch the bounded result GET regressing to whole-run rehydration."""
 
-    accepted = client.post(
-        "/v1/runs/run_1/messages",
-        json={"userMessage": "캐시에 넣지 마", "clientMessageId": "m_thin_lookup"},
-        headers=headers,
-    ).json()
+    job = store._repository.enqueue_generation("run_1", "m_thin_lookup", "캐시에 넣지 마")
     cold_store = RunStore(
         pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()),
         content_repository=store._content_repository,
@@ -1920,7 +1073,7 @@ def test_generation_result_does_not_hydrate_the_run(
     )
 
     assert response.status_code == 200
-    assert response.json()["generationJobId"] == accepted["generationJobId"]
+    assert response.json()["generationJobId"] == job.job_id
     assert len(cold_store._pipelines) == 0
 
 
@@ -1931,14 +1084,10 @@ def test_generation_result_does_not_hydrate_the_run(
 def test_generation_result_query_round_trips_accepted_message_ids(
     client: TestClient,
     headers: dict[str, str],
+    store: RunStore,
     client_message_id: str,
 ) -> None:
-    accepted = client.post(
-        "/v1/runs/run_1/messages",
-        json={"userMessage": "그대로 찾아줘", "clientMessageId": client_message_id},
-        headers=headers,
-    )
-    assert accepted.status_code == 202
+    store._repository.enqueue_generation("run_1", client_message_id, "그대로 찾아줘")
 
     response = client.get(
         "/v1/runs/run_1/generation",

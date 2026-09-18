@@ -34,8 +34,8 @@ def serve(args):
     )
     from relationship_quest_chat.adapters.http.inline_capacity import InlineGenerationCapacity
     from relationship_quest_chat.adapters.storage.in_memory import InMemoryChapterRunRepository
+    from relationship_quest_chat.application.dialogue import GeneratedTurnText
     from relationship_quest_chat.application.inline_generation import InlineGenerationService
-    from relationship_quest_chat.chat_generation_worker.dialogue import GeneratedTurnText
     from relationship_quest_chat.domain.turn_output import character_text_segments
 
     metrics = {

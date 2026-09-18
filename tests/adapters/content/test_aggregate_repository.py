@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import json
+import pickle
 from dataclasses import dataclass, replace
 from uuid import UUID
 
@@ -122,6 +123,30 @@ def test_repository_contract_honors_explicit_release_for_detail_and_run(
     assert runtime.character.character_uid == adapter_contract.character_uid
     assert runtime.chapter.chapter_uid == adapter_contract.chapter_uid
     assert adapter_contract.repository.pinned_run_content(runtime.ref) == runtime
+
+
+def test_repository_contract_run_content_survives_a_pickle_round_trip(
+    adapter_contract: AdapterContract,
+) -> None:
+    """핀 캐시는 번들을 `pickle`로 재고 되살린다(`PostgresContentRepository`).
+
+    그래서 직렬화할 수 없는 값이 애그리거트에 실리면 핀 조회 전체가 TypeError로 죽는다.
+    공략도 게이트의 읽기 전용 가중치 뷰가 실제로 그랬고, 캐시를 쓰지 않는 compiled
+    어댑터만 도는 기본 레인은 그것을 못 봤다. 왕복을 두 어댑터 공용 계약으로 고정해
+    다음 번에는 기본 레인에서 잡는다.
+    """
+
+    runtime = adapter_contract.repository.run_content(
+        character_uid=adapter_contract.character_uid,
+        chapter_uid=adapter_contract.chapter_uid,
+        release_id=adapter_contract.release_id,
+    )
+
+    # 왕복이 공략도 게이트를 실제로 지나간다는 것까지 확인한다 — 활성 이야기 챕터는
+    # 전부 `runtime.gate.affinity`를 저작한다(SDD 09 §5).
+    assert runtime.chapter.contract.gate_table is not None
+    assert runtime.chapter.contract.gate_table.affinity is not None
+    assert pickle.loads(pickle.dumps(runtime, protocol=pickle.HIGHEST_PROTOCOL)) == runtime
 
 
 def test_repository_contract_maps_missing_release_by_operation(

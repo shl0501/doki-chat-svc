@@ -10,10 +10,6 @@ from relationship_quest_chat.application.errors import (
     BadRequest,
     RunNotFound,
 )
-from relationship_quest_chat.ports.chapter_run_repository import (
-    GenerationInProgress,
-    IdempotencyKeyReused,
-)
 from tests.support.content import (
     ACTIVE_CH1_UID,
     ACTIVE_CH2_UID,
@@ -187,65 +183,6 @@ def test_other_users_message_is_hidden_and_enqueues_nothing(repository) -> None:
         )
 
     assert repository.generation_job_for_run(run_id) is None
-
-
-def test_duplicate_client_message_id_replays_one_async_job(repository) -> None:
-    store = _store(repository)
-    run_id = store.create(
-        character_uid=ACTIVE_CHARACTER_UID,
-        chapter_uid=ACTIVE_CH1_UID,
-        user_id="owner-a",
-    )["runId"]
-
-    first = store.accept_message(
-        run_id,
-        "안녕하세요.",
-        user_id="owner-a",
-        client_message_id="same-message",
-    )
-    with pytest.raises(GenerationInProgress):
-        store.accept_message(
-            run_id,
-            "안녕하세요.",
-            user_id="owner-a",
-            client_message_id="same-message",
-        )
-    assert repository.generation_job_for_message(
-        run_id, "same-message"
-    ).job_id == first["generationJobId"]
-    with pytest.raises(IdempotencyKeyReused):
-        store.accept_message(
-            run_id,
-            "다른 내용입니다.",
-            user_id="owner-a",
-            client_message_id="same-message",
-        )
-
-
-def test_async_job_idempotency_survives_store_restart(repository) -> None:
-    first_store = _store(repository)
-    run_id = first_store.create(
-        character_uid=ACTIVE_CHARACTER_UID,
-        chapter_uid=ACTIVE_CH1_UID,
-        user_id="owner-a",
-    )["runId"]
-    first = first_store.accept_message(
-        run_id,
-        "재시작 전 메시지",
-        user_id="owner-a",
-        client_message_id="restart-message",
-    )
-
-    with pytest.raises(GenerationInProgress):
-        _store(repository).accept_message(
-            run_id,
-            "재시작 전 메시지",
-            user_id="owner-a",
-            client_message_id="restart-message",
-        )
-    assert repository.generation_job_for_message(
-        run_id, "restart-message"
-    ).job_id == first["generationJobId"]
 
 
 def test_duplicate_finalize_action_replays_the_exact_settlement(repository) -> None:

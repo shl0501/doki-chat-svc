@@ -268,6 +268,40 @@ def test_stored_result_requires_a_committed_turn_and_supported_assessment() -> N
         validate_stored_assessment_result(persisted, malformed)
 
 
+def _with_assessment_schema_pin(persisted: PersistedRun, schema_version: str) -> PersistedRun:
+    """같은 run을 assessment 응답 스키마 핀만 바꿔 복제한다(번들 저작 없이 저장 게이트를 본다)."""
+    chapter = persisted.content.chapter
+    bundle = chapter.prompt_bundle
+    assert bundle.assessment is not None
+    pinned = replace(
+        bundle,
+        assessment=replace(bundle.assessment, response_schema_version=schema_version),
+    )
+    return replace(
+        persisted,
+        content=replace(persisted.content, chapter=replace(chapter, prompt_bundle=pinned)),
+    )
+
+
+def test_stored_result_accepts_a_turn_assessment_v2_pin() -> None:
+    """turn-assessment-v2를 핀한 run의 v2 결과는 저장 게이트를 통과한다(SDD 09 §4)."""
+    persisted = _with_assessment_schema_pin(_persisted(turns=1), "turn-assessment-v2")
+    result = _result(
+        persisted,
+        1,
+        assessment=replace(_assessment(1), schema_version="turn-assessment-v2"),
+    )
+
+    validate_stored_assessment_result(persisted, result)
+
+
+def test_stored_result_still_rejects_an_unknown_assessment_schema_pin() -> None:
+    persisted = _with_assessment_schema_pin(_persisted(turns=1), "turn-assessment-v4")
+
+    with pytest.raises(ChapterRepositoryError, match="unsupported assessment schema"):
+        validate_stored_assessment_result(persisted, _result(persisted, 1))
+
+
 def test_fingerprint_depends_on_exact_prompt_input_and_immutable_assessment_pins_only() -> None:
     persisted = _persisted(turns=1)
     prompt_input = build_assessment_prompt_input(
@@ -321,15 +355,11 @@ def test_fingerprint_includes_immutable_run_identity_and_context() -> None:
     baseline = assessment_input_fingerprint(persisted, 1, prompt_input)
 
     assert (
-        assessment_input_fingerprint(
-            replace(persisted, run_id="other-run"), 1, prompt_input
-        )
+        assessment_input_fingerprint(replace(persisted, run_id="other-run"), 1, prompt_input)
         != baseline
     )
     assert (
-        assessment_input_fingerprint(
-            replace(persisted, background="CAFE_WINDOW"), 1, prompt_input
-        )
+        assessment_input_fingerprint(replace(persisted, background="CAFE_WINDOW"), 1, prompt_input)
         != baseline
     )
     assert (
@@ -411,22 +441,19 @@ def test_fingerprint_includes_archive_digests_and_each_assessment_pin() -> None:
     assert assessment_input_fingerprint(changed_model, 1, prompt_input) != baseline
     assert assessment_input_fingerprint(changed_rules, 1, prompt_input) != baseline
     assert assessment_input_fingerprint(persisted, 1, with_archive) != baseline
-    assert (
-        assessment_input_fingerprint(
-            persisted,
-            1,
-            replace(
-                with_archive,
-                prior_chapter_transcripts=(
-                    replace(
-                        archive,
-                        messages=(
-                            ChatMessage(ChatRole.USER, "수정된 사용자 발화"),
-                            archive.messages[1],
-                        ),
+    assert assessment_input_fingerprint(
+        persisted,
+        1,
+        replace(
+            with_archive,
+            prior_chapter_transcripts=(
+                replace(
+                    archive,
+                    messages=(
+                        ChatMessage(ChatRole.USER, "수정된 사용자 발화"),
+                        archive.messages[1],
                     ),
                 ),
             ),
-        )
-        != assessment_input_fingerprint(persisted, 1, with_archive)
-    )
+        ),
+    ) != assessment_input_fingerprint(persisted, 1, with_archive)

@@ -473,3 +473,52 @@ def test_failure_after_ready_is_rejected_without_another_terminal_event(reposito
     )
     assert winner.event_type == "output_ready"
     _assert_text_only_commit(repository, "run_1")
+
+
+_CHIP = {"turnNo": 1, "affinity": None, "reaction": {}}
+
+
+def _seeded_turn(repository):
+    """한 턴을 커밋해 실제 generation job 하나가 붙은 run을 만든다.
+
+    assessment_ready는 그 턴을 만든 잡에 붙는다(job_id FK). 그래서 잡이 없는 run으로는
+    이 계약을 확인할 수 없다.
+    """
+
+    created_run(repository, "run_1")
+    job = repository.enqueue_generation("run_1", "m_1", "hello")
+    claimed = repository.claim_generation_jobs(batch=1, lease_seconds=30)[0]
+    commit_ready_text(repository, "run_1", job.job_id, claimed, text="hello")
+    return job
+
+
+def test_publish_assessment_ready_is_replayable_and_not_terminal(repository) -> None:
+    """Catch a chip that the SSE replay filter drops after a later generation retry."""
+    job = _seeded_turn(repository)
+
+    event = repository.publish_assessment_ready(
+        "run_1", turn_no=job.turn_no, payload=dict(_CHIP)
+    )
+
+    assert event is not None
+    assert event.event_type == "assessment_ready"
+    # attempt를 싣지 않는 것이 재생 계약이다 — generation_events_after의 필터는
+    # attempt가 없는 행을 언제나 통과시킨다.
+    assert "attempt" not in event.payload
+    replayed = repository.generation_events_after("run_1", after_event_id=0)
+    assert event.event_id in [item.event_id for item in replayed]
+
+
+def test_publish_assessment_ready_is_idempotent_per_turn(repository) -> None:
+    """Catch a retried projection sweep showing the user the same chip twice."""
+    job = _seeded_turn(repository)
+
+    first = repository.publish_assessment_ready(
+        "run_1", turn_no=job.turn_no, payload=dict(_CHIP)
+    )
+    second = repository.publish_assessment_ready(
+        "run_1", turn_no=job.turn_no, payload=dict(_CHIP)
+    )
+
+    assert first is not None
+    assert second is None

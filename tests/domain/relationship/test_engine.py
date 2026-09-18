@@ -92,7 +92,9 @@ def test_total_change_on_one_axis_is_capped_per_turn() -> None:
     )
 
     assert [impact.delta for impact in transition.evidence.applied_impacts] == [5, 4]
-    assert transition.after.familiarity == 19
+    # 상한은 턴당 축별 delta 합에 걸린다. 상태가 그 합을 누적하지 않게 된 뒤로는
+    # 원장의 delta 합이 상한을 증언하는 유일한 자리다.
+    assert sum(impact.delta for impact in transition.evidence.applied_impacts) == 9
 
 
 def test_semantic_flag_requires_matching_reason() -> None:

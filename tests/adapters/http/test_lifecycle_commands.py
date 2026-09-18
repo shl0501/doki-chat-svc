@@ -29,6 +29,7 @@ from relationship_quest_chat.adapters.storage.postgres.lifecycle import (
     LifecycleRunStatus,
 )
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
+from relationship_quest_chat.domain.turn_output import GenerationExecutionMode
 from relationship_quest_chat.ports.chapter_run_repository import UnknownRun
 
 CHARACTER_UID = "11111111-1111-4111-8111-111111111111"
@@ -956,7 +957,7 @@ def test_inline_routes_wake_lifecycle_after_stream_cleanup(monkeypatch, opening)
         monkeypatch.setattr(
             app_module.RuntimeSettings, "from_env",
             lambda: SimpleNamespace(
-                generation_execution_mode=app_module.GenerationExecutionMode.INLINE
+                generation_execution_mode=GenerationExecutionMode.INLINE
             ),
         )
         request = Request({"type": "http", "headers": []})
@@ -1024,14 +1025,6 @@ def test_lifespan_cleans_started_lifecycle_task_when_later_startup_fails(monkeyp
             async def aclose(self):
                 pass
 
-        class Hub:
-            async def start(self):
-                await asyncio.sleep(0)
-                raise RuntimeError("draft startup failed")
-
-            async def stop(self):
-                pass
-
         async def drain():
             try:
                 await asyncio.Event().wait()
@@ -1040,22 +1033,26 @@ def test_lifespan_cleans_started_lifecycle_task_when_later_startup_fails(monkeyp
 
         task = asyncio.create_task(drain())
         monkeypatch.setattr(app_module, "_start_lifecycle_drain", lambda: (task,))
-
-        monkeypatch.setattr(app_module, "_draft_stream_hub", Hub())
         monkeypatch.setattr(app_module, "_inline_capacity", Closable())
         monkeypatch.setattr(app_module, "_inline_generation", Closable())
         monkeypatch.setattr(app_module, "_inline_calls", Closable())
         monkeypatch.setattr(app_module, "_canonical_read_calls", Closable())
         monkeypatch.setattr(app_module, "_lifecycle_calls", Closable())
         monkeypatch.setattr(
+            app_module.command_stages,
+            "start_collection",
+            lambda: (_ for _ in ()).throw(RuntimeError("draft startup failed")),
+        )
+        monkeypatch.setattr(
             app_module.RuntimeSettings,
             "from_env",
             lambda: SimpleNamespace(
-                generation_execution_mode=app_module.GenerationExecutionMode.WORKER,
+                generation_execution_mode=GenerationExecutionMode.INLINE,
                 generation_fleet_budget_path=None,
             ),
         )
         try:
+            await asyncio.sleep(0)
             with pytest.raises(RuntimeError, match="draft startup failed"):
                 async with app_module._lifespan(app_module.app):
                     pass
@@ -1085,13 +1082,6 @@ def test_two_sequential_lifespans_recreate_and_drain_lifecycle_runner(monkeypatc
             async def aclose(self):
                 pass
 
-        class Hub:
-            async def start(self):
-                pass
-
-            async def stop(self):
-                pass
-
         async def wait_for_call(target):
             async with asyncio.timeout(1):
                 while calls < target:
@@ -1115,7 +1105,6 @@ def test_two_sequential_lifespans_recreate_and_drain_lifecycle_runner(monkeypatc
                 lifecycle_wait_timeout_seconds=None,
             ),
         )
-        monkeypatch.setattr(app_module, "_draft_stream_hub", Hub())
         monkeypatch.setattr(app_module, "_inline_capacity", Closable())
         monkeypatch.setattr(app_module, "_inline_generation", Closable())
         monkeypatch.setattr(app_module, "_inline_calls", Closable())
@@ -1124,7 +1113,7 @@ def test_two_sequential_lifespans_recreate_and_drain_lifecycle_runner(monkeypatc
             app_module.RuntimeSettings,
             "from_env",
             lambda: SimpleNamespace(
-                generation_execution_mode=app_module.GenerationExecutionMode.INLINE,
+                generation_execution_mode=GenerationExecutionMode.INLINE,
                 generation_fleet_budget_path=None,
             ),
         )

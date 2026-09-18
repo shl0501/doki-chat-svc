@@ -1,8 +1,10 @@
 # 인라인 생성 파이프라인 단일화 및 결과 동기화 설계
 
 - 작성일: 2026-09-04
-- 상태: 설계 승인됨, 구현 계획 작성 전
-- 대상 저장소: `relationship-quest-chat`, `api-svc`, `frontend`, `deployments`
+- 상태: 설계 승인됨, 1차 구현 계획 작성됨
+- 대상 저장소: `relationship-quest-chat`, `api-svc`, `frontend`, `infra`, `deployments`
+- 1차 구현 계획:
+  `../plans/2026-09-04-ordered-turn-result-delivery.md`
 - 선행 설계: `2026-08-28-inline-sse-generation-design.md`,
   `2026-08-27-settlement-only-finalize-design.md`,
   `2026-08-29-assessment-worker-concurrency-design.md`
@@ -237,8 +239,9 @@ api-svc는 `(turn, generation_job_id, generation_attempt, event_id)`를 검증�
 
 ### 7.4 api-svc가 장시간 사용할 수 없다
 
-네트워크 오류, 429와 5xx는 횟수 제한 없이 capped backoff로 재시도한다. 기본 최대
-backoff를 정하되 row를 영구 실패로 전환하지 않는다.
+네트워크 오류, 429와 5xx는 횟수 제한 없이 capped backoff로 재시도한다. jitter를
+적용한 뒤의 최종 지연도 60초를 넘지 않게 하되 row를 횟수만으로 영구 실패로 전환하지
+않는다.
 
 api-svc 내부 endpoint는 HTTP status만이 아니라 기계가 판정할 수 있는 결과 코드를
 반환한다. delivery worker는 다음 정책을 적용한다.
@@ -254,9 +257,9 @@ api-svc 내부 endpoint는 HTTP status만이 아니라 기계가 판정할 수 �
 409 전체를 stale로 간주하지 않는다. api-svc가 `STALE_ATTEMPT`처럼 명확한 reason code를
 반환한 경우에만 정상 종료하며, 다른 conflict는 계약 오류로 취급한다.
 
-dead letter에는 최소한 event ID, client message ID, 오류 코드와 마지막 응답 상태를
-남긴다. 운영자가 원인을 해결한 뒤 같은 outbox row를 `PENDING`으로 되돌려 replay할 수
-있어야 한다.
+dead letter에는 최소한 event ID, client message ID, 오류 코드와 마지막 HTTP 응답 상태를
+남긴다. HTTP 응답을 받지 못한 transport failure의 마지막 응답 상태는 `NULL`로 유지한다.
+운영자가 원인을 해결한 뒤 같은 outbox row를 `PENDING`으로 되돌려 replay할 수 있어야 한다.
 
 ### 7.5 finalize 예약 프로세스가 종료된다
 
@@ -334,6 +337,11 @@ index를 둔다. 후보 선택은 row lock과 `SKIP LOCKED`를 사용하고, par
 worker는 사용자별 상태를 프로세스 메모리에 보관하지 않는다. PostgreSQL outbox의 상태,
 순서와 partial unique index만 공유하므로 replica를 수평 확장해도 동일한 규칙을 적용한다.
 
+queue snapshot 수집은 claim한 row의 lease 시간을 선점해서는 안 된다. claim 직후에는
+delivery task와 lease heartbeat를 먼저 시작하며, telemetry query는 timeout이 있는 별도
+best-effort 작업으로 실행한다. telemetry가 지연되거나 실패해도 delivery와 다음 poll이
+멈추지 않아야 한다.
+
 ## 9. api-svc 원장과 projection
 
 `ChatStreamTurn`은 삭제하지 않는다. 다음 항목을 계속 소유한다.
@@ -371,7 +379,7 @@ api-svc가 직접 쓰는 다른 timeline event와의 순서까지 보장하지�
 - 사용자 메시지는 `ChatStreamTurn.created_at`을 사용한다.
 - 캐릭터 응답 segment는 chat-svc terminal generation event의 `created_at`을 사용한다.
 - 사진, 통화 시작과 종료는 각 사건이 api-svc에 접수된 시각을 사용한다.
-- 기존 row는 migration에서 `occurred_at = created_at`으로 backfill한다.
+- 기존 row는 `occurred_at`이 `NULL`일 수 있으며 조회 시 `created_at`으로 fallback한다.
 
 `created_at`은 projection row가 실제로 저장된 감사 시각으로 유지한다. 사용자용 timeline은
 `occurred_at, id` 순서로 조회한다. 같은 terminal의 여러 segment는 동일한 `occurred_at`을
@@ -432,11 +440,24 @@ turn-result-delivery-worker
 - turn-result-delivery-worker를 필수 역할로 추가한다.
 - API와 worker가 동일한 DB migration 버전을 확인한 뒤 롤아웃한다.
 - delivery worker는 LLM용 CPU와 메모리 profile을 사용하지 않는다.
+- 두 worker는 CD의 API `.env` profile을 합치지 않고 infra가 제공하는 최소 환경변수와
+  managed secret만 사용한다.
+- Terraform은 worker service를 desired 0으로 생성하고, inventory/digest/check가 끝난 뒤
+  deployments가 steady-state replica 수로 처음 기동한다.
 - compose는 로컬 개발용임을 명시하고 기본 profile을 운영 역할과 맞춘다.
 - CI는 필수 executable과 `roles.yaml`의 역할이 일치하는지 검사한다.
 
 동일한 역할 목록을 두 파일에서 완전히 생성하는 도구는 이번 범위에 넣지 않는다. CI의 작은
 계약 검사로 충분하며, compose의 개발 전용 service까지 운영 manifest로 강제하지 않는다.
+
+`0003_ordered_terminal_delivery`의 사용자별 `RUNNING` unique index는 구형 global-batch
+claimer와 동시에 사용할 수 없다. 운영 역할에는 구 delivery worker가 선언되어 있지 않지만,
+임시 또는 수동으로 실행한 legacy process가 있다면 새 claim을 막고 `RUNNING=0`까지 drain한
+뒤 migration을 적용한다. 인프라 생성 전 migration은 필수 역할 전체를 검증하는 일반
+`deploy.sh`가 아니라, 기존 chat API ECS family와 network configuration을 빌린 pre-infra
+RunTask로 새 immutable digest의 `alembic upgrade head`만 실행한다. 이후 infra apply와
+inventory sync가 끝나고 CI가 같은 digest와 현재 역할 계약을 deployments manifest에
+반영했는지 확인한 뒤 전체 역할을 배포한다.
 
 ## 12. 레거시 공개 API 전환
 

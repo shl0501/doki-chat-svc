@@ -5,6 +5,17 @@ import pytest
 from relationship_quest_chat.config import RuntimeSettings, SettingsError
 
 
+@pytest.mark.parametrize("value, expected", [(None, True), ("true", True), ("false", False)])
+def test_chip_run_events_publish_setting(value, expected) -> None:
+    env = {} if value is None else {"RQC_CHIP_RUN_EVENTS_PUBLISH": value}
+    assert RuntimeSettings.from_env(env).chip_run_events_publish is expected
+
+
+def test_chip_run_events_publish_rejects_invalid_boolean() -> None:
+    with pytest.raises(SettingsError, match="RQC_CHIP_RUN_EVENTS_PUBLISH"):
+        RuntimeSettings.from_env({"RQC_CHIP_RUN_EVENTS_PUBLISH": "yes"})
+
+
 def test_development_validation_allows_no_internal_token() -> None:
     settings = RuntimeSettings.from_env(
         {
@@ -156,11 +167,6 @@ def test_parser_rejects_non_positive_pool_values(
         RuntimeSettings.from_env()
 
 
-def test_generation_max_in_flight_defaults_to_8(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("RQC_GENERATION_MAX_IN_FLIGHT", raising=False)
-    assert RuntimeSettings.from_env().generation_max_in_flight == 8
-
-
 def test_assessment_batch_and_max_in_flight_have_separate_defaults(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -182,37 +188,6 @@ def test_validate_worker_rejects_a_pool_smaller_than_assessment_k_plus_two(
 
     with pytest.raises(SettingsError, match="RQC_ASSESSMENT_MAX_IN_FLIGHT"):
         RuntimeSettings.from_env().validate_worker()
-
-
-def test_validate_generation_rejects_a_pool_smaller_than_k_plus_two(
-    monkeypatch: pytest.MonkeyPatch, production_env: None
-) -> None:
-    monkeypatch.setenv("RQC_GENERATION_MAX_IN_FLIGHT", "32")
-    monkeypatch.setenv("RQC_DB_POOL_SIZE", "5")
-    monkeypatch.setenv("RQC_DB_MAX_OVERFLOW", "5")
-    with pytest.raises(SettingsError, match="RQC_GENERATION_MAX_IN_FLIGHT"):
-        RuntimeSettings.from_env().validate_generation()
-
-
-def test_validate_worker_does_not_apply_the_generation_pool_rule(
-    monkeypatch: pytest.MonkeyPatch, production_env: None
-) -> None:
-    monkeypatch.setenv("RQC_GENERATION_MAX_IN_FLIGHT", "32")
-    monkeypatch.setenv("RQC_DB_POOL_SIZE", "5")
-    monkeypatch.setenv("RQC_DB_MAX_OVERFLOW", "5")
-    RuntimeSettings.from_env().validate_worker()
-
-
-def test_validate_generation_does_not_apply_the_assessment_pool_rule(
-    monkeypatch: pytest.MonkeyPatch, production_env: None
-) -> None:
-    monkeypatch.setenv("RQC_ASSESSMENT_MAX_IN_FLIGHT", "32")
-    monkeypatch.setenv("RQC_GENERATION_MAX_IN_FLIGHT", "4")
-    monkeypatch.setenv("RQC_DB_POOL_SIZE", "5")
-    monkeypatch.setenv("RQC_DB_MAX_OVERFLOW", "1")
-    monkeypatch.setenv("RQC_INLINE_DB_MAX_CONCURRENCY", "6")
-
-    RuntimeSettings.from_env().validate_generation()
 
 
 def test_voice_live_channel_ttl_reads_new_env_name(monkeypatch) -> None:

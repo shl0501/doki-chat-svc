@@ -454,6 +454,49 @@ def test_opening_bump_rejects_a_malformed_opening_or_unknown_chapter(tmp_path: P
         plan_bump(root, openings={"NO_SUCH_CHAPTER": {"text": "x"}})
 
 
+def test_settlement_versions_bump_moves_only_the_affinity_gated_definitions(
+    tmp_path: Path,
+) -> None:
+    """버전 문자열도 정의 파일을 손으로 고치지 않고 leaf 로 체인 재발급한다(CLAUDE.md §9-25).
+
+    게이트를 저작하지 않은 계약(자유 통화)은 재발급 목록에 아예 들어오지 않아야 한다 —
+    그쪽 정산 digest 가 바이트 동일해야 하기 때문이다.
+    """
+    root = copy_data_tree(tmp_path)
+    versions = ("test-settlement-rules-v9", "test-metrics-v9")
+
+    plan = plan_bump(root, settlement_versions=versions)
+
+    definition_writes = [w for w in plan.writes if w.kind == "chapter_definition"]
+    assert len(definition_writes) == active_chapter_count() - len(ACTIVE_CHARACTER_UID_STRINGS)
+    for write in definition_writes:
+        runtime = write.payload["runtime"]
+        assert runtime["gate"]["affinity"] is not None
+        assert runtime["settlementRuleSetVersion"] == versions[0]
+        assert runtime["metricCatalogVersion"] == versions[1]
+        assert "splitPromptBundleRevision" in write.payload
+    assert [w.kind for w in plan.writes if w.kind == "split_prompt_bundle"] == []
+
+    apply_bump(plan, root)
+    validate_tree(load_data_tree(root))
+    reissued = resolve_quest_chapter(
+        FileContentSource(root),
+        quest_for_character_uid(FileContentSource(root), ACTIVE_CHARACTER_UID),
+        ACTIVE_CH1_UID,
+    )
+    assert reissued.definition.settlement_rule_set_version == versions[0]
+    assert reissued.definition.metric_catalog_version == versions[1]
+
+    # 같은 쌍으로 다시 돌리면 재발급할 것이 없다.
+    assert plan_bump(root, settlement_versions=versions).writes == ()
+
+
+def test_settlement_versions_bump_rejects_an_incomplete_pair(tmp_path: Path) -> None:
+    root = copy_data_tree(tmp_path)
+    with pytest.raises(ContentBumpError, match="non-empty"):
+        plan_bump(root, settlement_versions=("rules-v1", ""))
+
+
 @pytest.mark.parametrize(
     "legacy",
     [

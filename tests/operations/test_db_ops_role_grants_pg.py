@@ -508,7 +508,7 @@ def test_real_admin_grant_is_repeatable_and_covers_existing_and_future_objects(
                 connection.execute(sa.text("SELECT version_num FROM public.alembic_version"))
                 .scalars()
                 .one()
-                == "0023_drop_legacy_presentation"
+                == "0024_drop_relationship_axes"
             )
             identifier = connection.execute(
                 sa.text(

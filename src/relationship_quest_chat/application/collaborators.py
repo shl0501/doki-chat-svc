@@ -15,7 +15,6 @@ class ChapterSettlement(Protocol):
         rec: RunRecord,
         message: str,
         evidence: str,
-        prev: dict[str, int],
         *,
         client_message_id: str | None = None,
     ) -> dict[str, Any]: ...

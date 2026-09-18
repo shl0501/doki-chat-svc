@@ -19,7 +19,6 @@ from relationship_quest_chat.application.run_query import RunQuery
 from relationship_quest_chat.application.run_support import (
     DEFAULT_LOCAL_USER_ID,
     RunRecord,
-    _axes,
     _stored_dialogue,
     history_with_opening,
 )
@@ -69,10 +68,16 @@ class TurnIntake:
         client_message_id: str | None = None,
         tts_client_id: str | None = None,
     ) -> dict[str, Any]:
-        """Persist one turn-generation request without waiting for provider output.
+        """Validate one turn request and accept it without generating anything.
 
-        `tts_client_id` is the app's voice-channel id; it rides on the job so the
-        worker (another process) can speak on it. None → caption-only turn.
+        This path used to enqueue a `WORKER`/`PENDING` generation job. The process that
+        claimed those jobs is gone, so the row was never picked up — and because
+        `PENDING` counts as active, it also blocked the live inline path from generating
+        on the same run. Acceptance now stops at ownership, input and safety checks;
+        dialogue is produced only by `POST /v1/runs/{runId}/messages:stream`.
+
+        `tts_client_id` is still accepted and still rejected when the run is text-only,
+        but nothing carries it any further on this path.
         """
 
         self._handle.require(run_id, user_id=user_id)
@@ -84,7 +89,6 @@ class TurnIntake:
             # HTTP missing/blank is rejected by SendMessageBody before this path.
             # Non-HTTP callers must supply a stable key so retries can resume the same job.
             raise RuntimeUseCaseError("clientMessageId must not be empty")
-        channel = tts_client_id.strip() if tts_client_id is not None else None
         try:
             safety_decision = self._safety_policy.evaluate_input(message)
         except Exception as exc:
@@ -92,45 +96,7 @@ class TurnIntake:
         if safety_decision.action is SafetyAction.BLOCK:
             assert safety_decision.reason_code is not None
             raise SafetyPolicyBlocked(safety_decision.reason_code)
-        started = self._handle._repository.enqueue_generation_attempt(
-            run_id, message_id, message, tts_client_id=channel or None
-        )
-        job = started.job
-        if started.disposition is GenerationAttemptDisposition.READY_REPLAY:
-            emit_operational_event(
-                LOGGER,
-                "generation.replayed",
-                executionMode="worker",
-                resolution="ready",
-                attempt=job.attempts,
-            )
-        elif started.disposition is GenerationAttemptDisposition.FAILED_REPLAY:
-            emit_operational_event(
-                LOGGER,
-                "generation.replayed",
-                executionMode="worker",
-                resolution="failed",
-                attempt=job.attempts,
-            )
-        elif job.attempts > 1:
-            emit_operational_event(
-                LOGGER,
-                "generation.retry",
-                executionMode="worker",
-                attempt=job.attempts,
-            )
-        else:
-            emit_operational_event(
-                LOGGER,
-                "generation.accepted",
-                executionMode="worker",
-                attempt=job.attempts,
-            )
-        return {
-            "runId": run_id,
-            "generationJobId": job.job_id,
-            "status": public_generation_status(job.status),
-        }
+        return {"runId": run_id}
 
     def accept_opening(
         self,
@@ -255,7 +221,6 @@ class TurnIntake:
             raise GenerationInProgress(f"generation already active for run: {run_id}")
 
         route_decision = self._route(rec, message) if allow_terminal_route else None
-        prev = _axes(snap.state)
 
         if route_decision is not None and route_decision.route is ProposalRoute.FINAL_PROPOSAL:
             # The terminal turn carries the key too, but through a different port
@@ -266,7 +231,6 @@ class TurnIntake:
                 rec,
                 message,
                 route_decision.evidence or message,
-                prev,
                 client_message_id=client_message_id,
             )
 
@@ -323,19 +287,16 @@ class TurnIntake:
             ),
         )
         rec.snapshot = snap
-        return self._enqueued_turn_dto(rec, dialogue=dialogue, prev=prev)
+        return self._enqueued_turn_dto(rec, dialogue=dialogue)
 
     def _enqueued_turn_dto(
-        self, rec: RunRecord, *, dialogue: str, prev: dict[str, int]
+        self, rec: RunRecord, *, dialogue: str
     ) -> dict[str, Any]:
         """The answer to a normal turn: dialogue now, assessment later.
 
         `reaction=None` is the whole point — this call assessed nothing, and inventing a
         reaction from the last projected turn would report another turn's movement as
-        this one's. `prev` is this call's own baseline (the axes as the call started),
-        so deltas read 0 unless the worker projected an earlier turn while this call was
-        generating, and reporting that movement is honest — it did become visible during
-        this call.
+        this one's.
 
         The exhausting tenth turn is not special here either: it waits for no barrier
         and settles nothing — no ordinary turn does. Blocking on the outbox
@@ -349,9 +310,7 @@ class TurnIntake:
             character_dialogue=dialogue,
             route="NORMAL_CHAT",
             reaction=None,
-            prev_axes=prev,
         )
-        rec.prev_axes = _axes(rec.snapshot.state)
         return dto
 
     def replay(self, rec: RunRecord, client_message_id: str) -> dict[str, Any] | None:
@@ -362,8 +321,6 @@ class TurnIntake:
         of a turn that has been assessed (or of a proposal whose chapter has since
         settled) reports what the run looks like now rather than replaying a stale
         snapshot — the client asked "what happened to my message", and this is it.
-        `prev_axes` is pinned to the current axes, so every delta reads 0: nothing moved
-        in this call.
         """
 
         turn_no = self._handle._repository.find_client_message_turn(rec.run_id, client_message_id)
@@ -383,7 +340,6 @@ class TurnIntake:
             character_dialogue=dialogue,
             route="IDEMPOTENT_REPLAY",
             reaction=None,
-            prev_axes=_axes(rec.snapshot.state),
         )
 
     def _route(self, rec: RunRecord, message: str):

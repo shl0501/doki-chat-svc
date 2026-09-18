@@ -146,7 +146,6 @@ def configure_runtime(path):
             "RQC_DATABASE_URL": data["RQC_DATABASE_URL"],
             "RQC_AUTH_MODE": "trusted-header",
             "RQC_INTERNAL_AUTH_TOKEN": data["INTERNAL_TOKEN"],
-            "GENERATION_EXECUTION_MODE": "inline",
             "RQC_TEXT_ONLY_BETA": "true",
             "RQC_API_HOST": "127.0.0.1",
             "RQC_API_PORT": str(urlsplit(data["CHAT_URL"]).port),
@@ -164,14 +163,10 @@ def configure_runtime(path):
     dotenv.load_dotenv = lambda *args, **kwargs: False
     loopback_network_guard()
     from relationship_quest_chat.config import RuntimeSettings
-    from relationship_quest_chat.domain.turn_output import GenerationExecutionMode
 
     settings = RuntimeSettings.from_env()
-    if (
-        settings.generation_execution_mode is not GenerationExecutionMode.INLINE
-        or not settings.text_only_beta
-    ):
-        raise RuntimeError("capacity fixture requires real inline/text-only settings")
+    if not settings.text_only_beta:
+        raise RuntimeError("capacity fixture requires real text-only settings")
     return data
 
 

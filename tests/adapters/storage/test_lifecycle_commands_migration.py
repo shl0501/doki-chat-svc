@@ -6,6 +6,7 @@ from alembic import command
 from alembic.config import Config
 
 from tests.support.paths import REPO_ROOT
+from tests.support.postgres import seed_retired_axis_defaults
 from tests.support.run_scenarios import created_run, postgres_contract_repository
 
 pytestmark = pytest.mark.pg
@@ -14,6 +15,8 @@ pytestmark = pytest.mark.pg
 def test_downgrade_refuses_unacknowledged_lifecycle_command(fresh_database):  # noqa: F811
     config = Config(str(REPO_ROOT / "alembic.ini"))
     command.upgrade(config, "0014_lifecycle_commands")
+    # 0024 이전 writer가 직접 쓰던 은퇴 축 컬럼을 현재 writer 대신 시험에서 채운다.
+    seed_retired_axis_defaults(fresh_database)
     repository = postgres_contract_repository(fresh_database)
     created_run(repository, "migration-lifecycle", user_id="owner")
     with fresh_database.begin() as connection:

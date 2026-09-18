@@ -40,6 +40,10 @@ from tests.support.paths import REPO_ROOT
 PROJECT_ROOT = REPO_ROOT
 REFERENCE_TEMPLATE = "[ARCHIVED_DIALOGUE_REFERENCE]\n{archive_json}"
 BASE_FRAME_REVISION = "split-frame-r5-v27"
+# 이 파일은 활성 번들을 `character` 문맥 프레임과 짝지어(그 조합에서만 assessor가 참조
+# 문서를 받는다) 컴파일한다. 그 프레임은 축 없는 어휘가 요구하는 코드 목록 문구를
+# 저작하기 전 세대이므로, 참조 템플릿과 같은 방식으로 여기서 채워 넣는다.
+REASON_CODE_LIST_INTRO = "[REASON_CODE_LIST]\n아래 목록에서 고른다.\n"
 _CONTENT = chapter_content(ACTIVE_CHARACTER_UID, ACTIVE_CH2_UID)
 
 
@@ -87,6 +91,7 @@ def _frame_payload() -> dict[str, object]:
 def _frame_with_reference():
     payload = _frame_payload()
     payload["context"]["archivedDialogueReference"] = REFERENCE_TEMPLATE
+    payload["assessment"]["reasonCodeListIntro"] = REASON_CODE_LIST_INTRO
     return parse_prompt_frame(BASE_FRAME_REVISION, payload, "reference-frame-digest")
 
 
@@ -181,11 +186,14 @@ def test_frame_parser_accepts_only_the_archive_json_placeholder() -> None:
     frame = parse_prompt_frame(BASE_FRAME_REVISION, payload, "digest")
 
     assert frame.context.archived_dialogue_reference == REFERENCE_TEMPLATE
-    assert parse_prompt_frame(
-        BASE_FRAME_REVISION,
-        _frame_payload(),
-        "baseline-digest",
-    ).context.archived_dialogue_reference is None
+    assert (
+        parse_prompt_frame(
+            BASE_FRAME_REVISION,
+            _frame_payload(),
+            "baseline-digest",
+        ).context.archived_dialogue_reference
+        is None
+    )
 
     payload["context"]["archivedDialogueReference"] = "[ARCHIVE_WITHOUT_JSON]"
     with pytest.raises(PromptFrameError, match="archive_json"):
@@ -218,9 +226,9 @@ def test_reference_rendering_round_trips_hostile_archives_as_distinct_user_docum
     )
 
     assert tuple(message.role for message in rendered) == (ChatRole.USER, ChatRole.USER)
-    assert tuple(
-        json.loads(message.content.split("\n", 1)[1]) for message in rendered
-    ) == tuple(archive.as_dict() for archive in archives)
+    assert tuple(json.loads(message.content.split("\n", 1)[1]) for message in rendered) == tuple(
+        archive.as_dict() for archive in archives
+    )
     assert [json.loads(message.content.split("\n", 1)[1])["runId"] for message in rendered] == [
         "repeat-run-one",
         "repeat-run-two",

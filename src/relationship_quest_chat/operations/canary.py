@@ -18,7 +18,6 @@ from urllib.request import Request, urlopen
 from uuid import UUID
 
 from relationship_quest_chat.application.safety import (
-    DEFAULT_SAFETY_POLICY,
     SafetyAction,
     SafetyDecision,
     SafetyPolicy,
@@ -321,7 +320,6 @@ class _RecordingSafetyPolicy:
 @contextmanager
 def _suppress_worker_failure_logs() -> Iterator[None]:
     loggers = [
-        logging.getLogger("relationship_quest_chat.chat_generation_worker"),
         logging.getLogger("relationship_quest_chat.assessment_worker"),
     ]
     states = [(logger, logger.disabled) for logger in loggers]
@@ -408,6 +406,47 @@ class _BoundedHttpClient:
         if not isinstance(payload, dict):
             self._fail("RESPONSE_SHAPE_INVALID")
         return payload
+
+    def stream_terminal(
+        self,
+        path: str,
+        *,
+        body: Mapping[str, object],
+        user_id: str,
+        deadline: float | None = None,
+        timeout_code: str = "WALL_TIME_BUDGET_EXCEEDED",
+    ) -> str:
+        data = json.dumps(body, ensure_ascii=False).encode()
+        request = self._request("POST", path, data=data, user_id=user_id)
+        request.add_header("Accept", "text/event-stream")
+        response = self._open(request, deadline=deadline, timeout_code=timeout_code)
+        event: str | None = None
+        try:
+            if response.status != 200:
+                self._fail("HTTP_STATUS_UNEXPECTED")
+            while True:
+                self._check_deadline(deadline, timeout_code)
+                raw = response.readline(MAX_SSE_LINE_BYTES + 1)
+                self._check_deadline(deadline, timeout_code)
+                if len(raw) > MAX_SSE_LINE_BYTES:
+                    self._fail("SSE_LINE_TOO_LARGE")
+                if not raw:
+                    self._fail("SSE_TERMINAL_EVENT_MISSING")
+                try:
+                    line = raw.decode("utf-8").strip()
+                except UnicodeDecodeError:
+                    self._fail("SSE_INVALID")
+                if line.startswith("event:"):
+                    event = line.partition(":")[2].strip()
+                elif not line and event in {"output_ready", "failed"}:
+                    if event == "failed":
+                        self._fail("TERMINAL_GENERATION_FAILED")
+                    return event
+        except (TimeoutError, OSError):
+            self._fail(timeout_code)
+        finally:
+            response.close()
+            self._leave()
 
     def terminal_event(
         self,
@@ -665,18 +704,14 @@ def run_provider_canary(
     run_id = opened.get("runId")
     if not isinstance(run_id, str) or not run_id:
         raise CanaryError("SESSION_RESPONSE_INVALID")
-    accepted = client.json(
-        "POST",
-        f"/v1/runs/{quote(run_id, safe='')}/messages",
+    terminal = client.stream_terminal(
+        f"/v1/runs/{quote(run_id, safe='')}/messages:stream",
         body={
             "userMessage": message,
             "clientMessageId": "provider-canary-message-1",
         },
         user_id=user_id,
-        expected=frozenset({202}),
     )
-    if not isinstance(accepted.get("generationJobId"), str):
-        raise CanaryError("MESSAGE_RESPONSE_INVALID")
     drain = worker_drain or _drain_provider_workers
     _ensure_before_deadline(deadline=client.deadline, clock=clock)
     with _suppress_worker_failure_logs():
@@ -694,10 +729,6 @@ def run_provider_canary(
     provider_calls = drain_result.provider_calls
     if not 0 <= provider_calls <= budget.max_provider_calls:
         raise CanaryError("PROVIDER_CALL_COUNT_INVALID")
-    terminal = client.terminal_event(
-        f"/v1/runs/{quote(run_id, safe='')}/events",
-        user_id=user_id,
-    )
     _, generation_drain = _wait_for_queue(
         client,
         queue_name="generation",
@@ -767,37 +798,45 @@ def _load_scenario(
     run_id = opened.get("runId")
     if not isinstance(run_id, str) or not run_id:
         raise CanaryError("SESSION_RESPONSE_INVALID")
-    accepted = client.json(
-        "POST",
-        f"/v1/runs/{quote(run_id, safe='')}/messages",
+    terminal = client.stream_terminal(
+        f"/v1/runs/{quote(run_id, safe='')}/messages:stream",
         body={"userMessage": "여기 자주 와?", "clientMessageId": message_id},
-        user_id=user_id,
-        expected=frozenset({202}),
-    )
-    job_id = accepted.get("generationJobId")
-    if not isinstance(job_id, str) or not job_id:
-        raise CanaryError("MESSAGE_RESPONSE_INVALID")
-    terminal = client.terminal_event(
-        f"/v1/runs/{quote(run_id, safe='')}/events",
         user_id=user_id,
         deadline=generation_deadline,
         timeout_code="GENERATION_DRAIN_TIMEOUT",
     )
     if terminal != "output_ready":
         raise CanaryError("TERMINAL_GENERATION_FAILED")
+    run = client.json(
+        "GET",
+        (
+            f"/v1/runs/{quote(run_id, safe='')}/generation"
+            f"?clientMessageId={quote(message_id, safe='')}"
+        ),
+        user_id=user_id,
+    )
+    job_id = run.get("generationJobId") if isinstance(run, dict) else None
+    if not isinstance(job_id, str) or not job_id:
+        raise CanaryError("MESSAGE_RESPONSE_INVALID")
     return _ScenarioResult(run_id, user_id, message_id, job_id)
 
 
 def _resend(client: _BoundedHttpClient, scenario: _ScenarioResult) -> None:
-    replay = client.json(
-        "POST",
-        f"/v1/runs/{quote(scenario.run_id, safe='')}/messages",
+    client.stream_terminal(
+        f"/v1/runs/{quote(scenario.run_id, safe='')}/messages:stream",
         body={
             "userMessage": "여기 자주 와?",
             "clientMessageId": scenario.client_message_id,
         },
         user_id=scenario.user_id,
-        expected=frozenset({202}),
+    )
+    replay = client.json(
+        "GET",
+        (
+            f"/v1/runs/{quote(scenario.run_id, safe='')}/generation"
+            f"?clientMessageId={quote(scenario.client_message_id, safe='')}"
+        ),
+        user_id=scenario.user_id,
     )
     if replay.get("generationJobId") != scenario.generation_job_id:
         raise CanaryError("IDEMPOTENT_RESEND_INVALID")
@@ -906,22 +945,19 @@ def _drain_provider_workers(
     user_id: str,
     character_uid: UUID,
 ) -> _WorkerDrainResult:
-    """Construct both real workers in-process with retries disabled and one-slot batches."""
+    """Drain the assessment job left by inline generation, with retries disabled."""
 
     from relationship_quest_chat.adapters.llm.role_clients import EnvRoleClientFactory
-    from relationship_quest_chat.adapters.outbound.tts import LocalTtsClient
     from relationship_quest_chat.adapters.storage.postgres.engine import build_postgres_engine
     from relationship_quest_chat.adapters.storage.postgres.repository import (
         PostgresChapterRunRepository,
     )
     from relationship_quest_chat.application.pipeline import PipelineFactory
     from relationship_quest_chat.assessment_worker.loop import AssessmentWorker, WorkerConfig
-    from relationship_quest_chat.chat_generation_worker.dialogue import PipelineTextGenerator
-    from relationship_quest_chat.chat_generation_worker.loop import GenerationWorker
     from relationship_quest_chat.config import RuntimeSettings
 
     settings = RuntimeSettings.from_env(environ)
-    settings.validate_generation()
+    settings.validate_worker()
     if not settings.text_only_beta:
         raise CanaryError("CANARY_WORKER_CONFIGURATION_INVALID")
     if settings.tts_base_url:
@@ -940,27 +976,6 @@ def _drain_provider_workers(
         if len(before_runs) != 1:
             raise CanaryError("DURABLE_RUN_INVALID")
         initial_ref = before_runs[0].content.ref
-        recording_safety = _RecordingSafetyPolicy(DEFAULT_SAFETY_POLICY)
-        generation = GenerationWorker(
-            repository,
-            text=PipelineTextGenerator(repository, pipeline),
-            tts=LocalTtsClient(),
-            max_in_flight=1,
-            lease_seconds=settings.worker_lease_seconds,
-            max_attempts=1,
-            backoff_base_seconds=0.0,
-            poll_seconds=settings.worker_poll_seconds,
-            text_only_beta=True,
-            safety_policy=recording_safety,
-        )
-        _ensure_before_deadline(deadline=deadline, clock=clock)
-        if generation.run_once() != 1:
-            raise CanaryError("GENERATION_BATCH_INVALID")
-        if role_clients.deadline_exceeded:
-            raise CanaryError("WALL_TIME_BUDGET_EXCEEDED")
-        _ensure_before_deadline(deadline=deadline, clock=clock)
-        if recording_safety.output_blocked:
-            raise CanaryError("SAFETY_OUTCOME_INVALID")
         assessment = AssessmentWorker(
             repository=repository,
             pipeline_factory=pipeline,
@@ -990,7 +1005,7 @@ def _drain_provider_workers(
             raise CanaryError("DURABLE_RUN_INVALID")
         return _WorkerDrainResult(
             provider_calls=role_clients.call_count,
-            output_blocked=recording_safety.output_blocked,
+            output_blocked=False,
         )
     finally:
         engine.dispose()

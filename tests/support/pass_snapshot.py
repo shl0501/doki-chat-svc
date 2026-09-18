@@ -22,7 +22,6 @@ from relationship_quest_chat.domain.relationship.models import (
     Direction,
     ImpactProposal,
     Magnitude,
-    RelationshipAxis,
     RelationshipState,
 )
 from relationship_quest_chat.domain.topic.models import (
@@ -31,14 +30,10 @@ from relationship_quest_chat.domain.topic.models import (
     TopicEventCandidate,
     TopicEventKind,
 )
+from tests.support.affinity import PASSING_REASON_CYCLE, PASSING_TURNS
 
-_POSITIVE_IMPACTS = (
-    ("RESPECTFUL_CURIOSITY", RelationshipAxis.FAMILIARITY),
-    ("THOUGHTFUL_SELF_DISCLOSURE", RelationshipAxis.TRUST),
-    ("EMPATHETIC_RESPONSE", RelationshipAxis.COMFORT),
-    ("PLAYFUL_BANTER", RelationshipAxis.ATTRACTION),
-    ("RESPECTFUL_CURIOSITY", RelationshipAxis.TRUST),
-)
+#: 다섯 카테고리를 고루 쌓는 공용 주기 — `affinity` 게이트를 든 챕터의 목표를 넘긴다.
+_POSITIVE_IMPACTS = PASSING_REASON_CYCLE
 
 
 def completed_pass_snapshot(
@@ -62,6 +57,9 @@ def completed_pass_snapshot(
             if contract.gate_table.phase_gate is not None
             else 0
         ),
+        # 공략도 게이트는 긍정 턴 수가 아니라 점수를 본다(SDD 09 §5). 주기를 한 바퀴
+        # 다 돌아야 다섯 카테고리가 모두 쌓여 1·2장 50과 3장 55를 함께 넘는다.
+        PASSING_TURNS if contract.gate_table.affinity is not None else 0,
     )
     topic_kind = contract.gate_table.prerequisite_kind
     for turn_no in range(1, turn_count + 1):
@@ -81,7 +79,7 @@ def completed_pass_snapshot(
             user_message=f"사용자 발화 {turn_no}",
             character_dialogue=character_dialogue,
         )
-        reason_code, axis = _POSITIVE_IMPACTS[turn_no - 1]
+        reason_code, axis = _POSITIVE_IMPACTS[(turn_no - 1) % len(_POSITIVE_IMPACTS)]
         topic_candidates = (
             (
                 TopicEventCandidate(

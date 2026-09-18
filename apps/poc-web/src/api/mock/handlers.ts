@@ -122,15 +122,6 @@ export async function openChapterSession(
   return run;
 }
 
-function axes(n: number) {
-  return {
-    familiarity: 10 + n * 2,
-    trust: 10 + n,
-    comfort: 10 + n,
-    attraction: 5 + Math.floor(n / 2),
-  };
-}
-
 export async function createRun(body: CreateRunRequest): Promise<CreateRunResponse> {
   const meta = MOCK_CHAPTERS.find((c) => c.chapterId === body.chapterId);
   if (!meta?.kernelReady) throw new Error("chapter not ready in mock");
@@ -149,8 +140,6 @@ export async function createRun(body: CreateRunRequest): Promise<CreateRunRespon
     turn: { used: 0, remaining: meta.turnLimit, maximum: meta.turnLimit },
     relationship: {
       stage: meta.entryStage,
-      axes: axes(0),
-      deltas: { familiarity: 0, trust: 0, comfort: 0, attraction: 0 },
       blockers: [],
     },
     messages: [],
@@ -187,8 +176,6 @@ export async function sendMessage(
   s.messages.push({ role: "user", text: msg });
   s._seed += 1;
   const used = s._seed;
-  const a = axes(used);
-  const prev = axes(used - 1);
 
   const dialogue = `그랬군요. (${used}턴) 조금 더 이야기해 볼래요?`;
 
@@ -200,13 +187,6 @@ export async function sendMessage(
   };
   s.relationship = {
     stage: s.relationship.stage,
-    axes: a,
-    deltas: {
-      familiarity: a.familiarity - prev.familiarity,
-      trust: a.trust - prev.trust,
-      comfort: a.comfort - prev.comfort,
-      attraction: a.attraction - prev.attraction,
-    },
     blockers: [],
   };
 

@@ -9,12 +9,12 @@ import pytest
 
 from relationship_quest_chat.adapters.http.inline_capacity import InlineGenerationCapacity
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
+from relationship_quest_chat.application.dialogue import GeneratedTurnText
 from relationship_quest_chat.application.errors import GenerationCapacityExceeded
 from relationship_quest_chat.application.inline_generation import (
     InlineGenerationService,
     InlineGenerationSession,
 )
-from relationship_quest_chat.chat_generation_worker.dialogue import GeneratedTurnText
 from relationship_quest_chat.domain.turn_output import (
     GenerationExecutionMode,
     GenerationJob,
@@ -73,108 +73,6 @@ def _commit_worker_text(repository, job: GenerationJob) -> None:
         claim_attempt=claimed.attempts,
         segments=(TextSegment("segment", "private committed dialogue"),),
     )
-
-
-def test_worker_ready_replay_emits_logical_replay_not_claim_acceptance(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    services, run_id = _worker_run()
-    first = services.turns.accept_message(
-        run_id,
-        "private user message",
-        client_message_id="worker-ready-replay",
-    )
-    repository = services.ctx.repository
-    job = repository.generation_job_for_message(run_id, "worker-ready-replay")
-    assert job is not None
-    _commit_worker_text(repository, job)
-
-    caplog.clear()
-    with caplog.at_level(logging.INFO):
-        replay = services.turns.accept_message(
-            run_id,
-            "private user message",
-            client_message_id="worker-ready-replay",
-        )
-
-    assert replay["generationJobId"] == first["generationJobId"]
-    payloads = _payloads(caplog)
-    assert [item["event"] for item in payloads] == ["generation.replayed"]
-    assert payloads[0]["executionMode"] == "worker"
-    assert payloads[0]["resolution"] == "ready"
-    assert "private user message" not in caplog.text
-    assert "private committed dialogue" not in caplog.text
-
-
-def test_worker_nonretryable_failed_replay_emits_failed_resolution(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    services, run_id = _worker_run()
-    services.turns.accept_message(
-        run_id,
-        "private failed message",
-        client_message_id="worker-failed-replay",
-    )
-    repository = services.ctx.repository
-    job = repository.claim_generation_jobs(batch=1, lease_seconds=30)[0]
-    repository.fail_generation(
-        job.job_id,
-        error_code="PRIVATE_ERROR_CODE",
-        retryable=False,
-        message="private provider body",
-        claim_attempt=job.attempts,
-    )
-
-    caplog.clear()
-    with caplog.at_level(logging.INFO):
-        services.turns.accept_message(
-            run_id,
-            "private failed message",
-            client_message_id="worker-failed-replay",
-        )
-
-    payloads = _payloads(caplog)
-    assert [item["event"] for item in payloads] == ["generation.replayed"]
-    assert payloads[0]["resolution"] == "failed"
-    assert "private failed message" not in caplog.text
-    assert "private provider body" not in caplog.text
-
-
-def test_worker_retryable_failure_emits_one_logical_retry_attempt(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    services, run_id = _worker_run()
-    services.turns.accept_message(
-        run_id,
-        "private retry message",
-        client_message_id="worker-retry",
-    )
-    repository = services.ctx.repository
-    first = repository.claim_generation_jobs(batch=1, lease_seconds=30)[0]
-    repository.fail_generation(
-        first.job_id,
-        error_code="PROVIDER_TIMEOUT",
-        retryable=True,
-        message="private provider body",
-        claim_attempt=first.attempts,
-    )
-
-    caplog.clear()
-    with caplog.at_level(logging.INFO):
-        services.turns.accept_message(
-            run_id,
-            "private retry message",
-            client_message_id="worker-retry",
-        )
-
-    retried = repository.generation_job_for_message(run_id, "worker-retry")
-    assert retried is not None and retried.attempts == 2
-    payloads = _payloads(caplog)
-    assert [item["event"] for item in payloads] == ["generation.retry"]
-    assert payloads[0]["executionMode"] == "worker"
-    assert payloads[0]["attempt"] == 2
-    assert "private retry message" not in caplog.text
-    assert "private provider body" not in caplog.text
 
 
 @pytest.mark.parametrize("winner", ["output_ready", "failed"])

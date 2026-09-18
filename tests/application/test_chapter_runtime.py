@@ -33,6 +33,7 @@ from relationship_quest_chat.domain.topic.models import (
     TopicEventCandidate,
     TopicEventKind,
 )
+from tests.support.affinity import PASSING_REASON_CYCLE, PASSING_TURNS
 from tests.support.content import (
     ACTIVE_CH1_UID,
     ACTIVE_CHARACTER_UID,
@@ -51,8 +52,18 @@ def _start(runtime: ChapterRuntime, run_id: str, **kwargs):
     return runtime.start(run_id, **kwargs)
 
 
-def _positive_assessment(turn_no: int, *, disclose_musical: bool = False) -> TurnAssessment:
-    if turn_no % 2:
+def _positive_assessment(
+    turn_no: int, *, disclose_musical: bool = False, reason_cycle: bool = False
+) -> TurnAssessment:
+    """`reason_cycle`은 `affinity` 게이트를 든 계약을 위한 것이다(SDD 09 §5).
+
+    두 코드를 번갈아 쓰면 novelty가 깎여 공략도가 목표에 닿지 않으므로, 그 경우에는
+    다섯 카테고리를 한 번씩 도는 공용 주기를 쓴다. `affinity`가 없는 아카이브 계약은
+    레거시 4/2 판정을 그대로 쓰므로 기존 두 코드 교대를 유지한다.
+    """
+    if reason_cycle:
+        reason, axis = PASSING_REASON_CYCLE[(turn_no - 1) % PASSING_TURNS]
+    elif turn_no % 2:
         reason = "RESPECTFUL_CURIOSITY"
         axis = RelationshipAxis.FAMILIARITY
     else:
@@ -709,7 +720,7 @@ def _evidence_only_run(turns: int, *, propose_activity: bool):
             user_message=f"사용자 발화 {turn_no}",
             character_dialogue=dialogue,
         )
-        assessment = _positive_assessment(turn_no)
+        assessment = _positive_assessment(turn_no, reason_cycle=True)
         if propose_activity:
             assessment = replace(
                 assessment,
@@ -734,20 +745,20 @@ def _evidence_only_run(turns: int, *, propose_activity: bool):
 
 
 def test_evidence_only_chapter_passes_without_any_topic_event() -> None:
-    """활동 제안도 topic event도 없이, 긍정 4건과 reason 2종만으로 PASS한다.
+    """활동 제안도 topic event도 없이, 공략도 점수만으로 PASS한다.
 
     topic 원장이 실제로 비어 있음을 함께 고정한다. 선행조건이 None이라 공허하게
     충족되는 것이지, 어딘가에서 topic event가 만들어져 게이트를 연 것이 아니다.
     """
 
-    _, snapshot = _evidence_only_run(4, propose_activity=False)
+    _, snapshot = _evidence_only_run(PASSING_TURNS, propose_activity=False)
 
     assert snapshot.topic_ledger.records == ()
     assert snapshot.settlement is not None
     assert snapshot.settlement.outcome is ChapterOutcome.PASS
     assert snapshot.settlement.metrics.prerequisite_disclosed is True
-    assert snapshot.settlement.metrics.positive_meaningful_turns == 4
-    assert len(snapshot.settlement.metrics.distinct_positive_reasons) == 2
+    assert snapshot.settlement.metrics.positive_meaningful_turns == PASSING_TURNS
+    assert snapshot.settlement.metrics.affinity_score >= snapshot.settlement.metrics.affinity_target
     assert snapshot.settlement.reason_codes == (
         "PASS_RELATIONSHIP_READINESS_MET",
         "PASS_EVIDENCE_DIVERSITY_MET",
@@ -772,7 +783,7 @@ def test_evidence_only_chapter_activity_disclosure_does_not_change_either_outcom
     """활동 선호 공개가 원장에 실제로 쌓여도 PASS와 FAIL은 증거 임계치만 따라간다."""
 
     _, failing = _evidence_only_run(3, propose_activity=True)
-    _, passing = _evidence_only_run(4, propose_activity=True)
+    _, passing = _evidence_only_run(PASSING_TURNS, propose_activity=True)
 
     # 후보가 실제로 기록되었는지 먼저 확인한다. 기록되지 않았다면 이 테스트는
     # 아무것도 증명하지 못한다.
@@ -791,7 +802,7 @@ def test_evidence_only_chapter_activity_disclosure_does_not_change_either_outcom
     # 활동 후보 유무로 갈리지 않는다는 것이 요점이므로, 후보 없는 같은 턴 수의
     # 판정과 결과가 일치해야 한다.
     _, failing_without = _evidence_only_run(3, propose_activity=False)
-    _, passing_without = _evidence_only_run(4, propose_activity=False)
+    _, passing_without = _evidence_only_run(PASSING_TURNS, propose_activity=False)
     assert failing_without.settlement is not None
     assert passing_without.settlement is not None
     assert failing.settlement.outcome is failing_without.settlement.outcome

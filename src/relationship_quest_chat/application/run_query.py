@@ -12,8 +12,8 @@ from relationship_quest_chat.application.run_handle import RunHandle
 from relationship_quest_chat.application.run_support import (
     DEFAULT_LOCAL_USER_ID,
     RunRecord,
-    _axes,
     _generation_payload,
+    affinity_payload,
 )
 from relationship_quest_chat.domain.turn_output import TurnOutputEvent
 from relationship_quest_chat.ports.chapter_run_repository import GenerationReference, UnknownRun
@@ -65,6 +65,19 @@ class RunQuery:
         self._handle.require(run_id, user_id=user_id)
         return self._handle._repository.generation_job_for_run(run_id)
 
+    def pending_assessment_count(
+        self,
+        run_id: str,
+        *,
+        user_id: str = DEFAULT_LOCAL_USER_ID,
+    ) -> int:
+        """아직 원장에 반영되지 않은 이 run의 평가 잡 수.
+
+        SSE가 종단 뒤에 칩을 더 기다릴지 말지를 이 값 하나로 정한다.
+        """
+
+        self.require_owned_run(run_id, user_id=user_id)
+        return self._handle._repository.pending_assessment_count(run_id)
     def generation_result(
         self,
         run_id: str,
@@ -99,15 +112,11 @@ class RunQuery:
         character_dialogue: str | None,
         route: str | None,
         reaction: dict[str, Any] | None,
-        prev_axes: dict[str, int] | None = None,
     ) -> dict[str, Any]:
         snap = rec.snapshot
         used = len(snap.dialogue_turns)
         maximum = snap.contract.turn_limit
         remaining = None if maximum is None else max(0, maximum - used)
-        axes = _axes(snap.state)
-        baseline = prev_axes if prev_axes is not None else rec.prev_axes
-        deltas = {k: axes[k] - baseline.get(k, axes[k]) for k in axes}
         if rec.chapter_content is None:
             raise RuntimeUseCaseError(
                 f"run {rec.run_id} is missing chapter definition content for display"
@@ -118,6 +127,7 @@ class RunQuery:
         unlocked = None
         if snap.settlement is not None:
             s = snap.settlement
+            category_totals = dict(s.metrics.affinity_category_totals)
             settlement = {
                 "outcome": s.outcome.value,
                 "requiredCharacterAct": (
@@ -134,6 +144,12 @@ class RunQuery:
                     "prerequisiteSatisfied": s.metrics.prerequisite_disclosed,
                     "terminalBlockers": list(s.metrics.terminal_blockers),
                 },
+                # 정산이 실제로 판정한 값(SDD 09 §7). 읽을 때 다시 계산하는 body["affinity"]와
+                # 달리 이 셋은 저장된 결정의 사본이다 — 공략도로 판정하지 않은 계약(아카이브)과
+                # 그 이전에 정산된 run은 셋 다 null이다.
+                "affinityScore": s.metrics.affinity_score,
+                "affinityTarget": s.metrics.affinity_target,
+                "affinityCategoryTotals": category_totals or None,
                 "digest": s.digest,
             }
             evaluation = {
@@ -194,10 +210,9 @@ class RunQuery:
             "turn": {"used": used, "remaining": remaining, "maximum": maximum},
             "relationship": {
                 "stage": snap.state.stage.value,
-                "axes": axes,
-                "deltas": deltas,
                 "blockers": sorted(snap.state.blockers),
             },
+            "affinity": affinity_payload(snap),
             "messages": messages,
             "evaluation": evaluation,
             "settlement": settlement,

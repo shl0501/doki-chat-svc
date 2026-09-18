@@ -65,7 +65,7 @@ def test_publish_uses_the_application_generation_policy_not_environment_override
     selection = captured["model_configs"]
     assert selection.by_role() == (
         ("dialogue", "dialogue-gemini-3-6-flash-native-minimal-v1"),
-        ("assessor", "assessor-gemini-3-6-flash-low-v1"),
+        ("assessor", "assessor-gemini-3-6-flash-minimal-v1"),
         ("final", "final-dialogue-gemini-3-6-flash-minimal-v1"),
         ("user_final", "dialogue-gemini-3-6-flash-minimal-v1"),
     )
@@ -126,8 +126,9 @@ def test_pack_validate_bounds_malformed_definition_value_errors(
     if definition_kind == "chapter":
         payload["display"]["title"] = candidate_body
         # 턴 예산은 더 이상 문서가 소유하지 않으므로 오염 대상이 될 수 없다.
-        # 여전히 문서가 소유하는 값으로 형식 위반을 만든다.
-        payload["runtime"]["initialState"]["familiarity"] = -1
+        # 초기 상태의 네 축도 상태에서 사라져 파서가 값을 읽지 않으므로 오염 대상이 될 수
+        # 없다. 여전히 문서가 소유하고 파서가 세는 값으로 형식 위반을 만든다.
+        payload["runtime"]["gate"]["minPositiveMeaningful"] = -1
     elif definition_kind == "persona":
         payload["displayName"] = candidate_body
         payload["qualityScenarioIds"] = None

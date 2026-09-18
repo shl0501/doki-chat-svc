@@ -133,6 +133,7 @@ def test_clients_for_loads_dotenv_from_repo_root(monkeypatch) -> None:
 def test_clients_for_reads_the_key_named_by_the_model_config(monkeypatch) -> None:
     monkeypatch.setattr(role_clients_mod, "load_dotenv", lambda *args, **kwargs: None)
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    _forget_langfuse_env(monkeypatch)
     seen: list[tuple[str, str, bool]] = []
 
     def _fake_build(*, config, api_key, langfuse_tracing, langfuse_prompt=None):
@@ -151,6 +152,84 @@ def test_clients_for_reads_the_key_named_by_the_model_config(monkeypatch) -> Non
         (generation.model_configs[role].config_version, "test-key", False)
         for role in ("dialogue", "assessor", "final", "user_final")
     ]
+
+
+def _forget_langfuse_env(monkeypatch) -> None:
+    for name in (
+        "LANGFUSE_PUBLIC_KEY",
+        "LANGFUSE_SECRET_KEY",
+        "LANGFUSE_TRACING_ENABLED",
+    ):
+        monkeypatch.delenv(name, raising=False)
+
+
+def _record_tracing(monkeypatch) -> list[bool]:
+    seen: list[bool] = []
+
+    def _fake_build(*, config, api_key, langfuse_tracing, langfuse_prompt=None):
+        del api_key, langfuse_prompt
+        seen.append(langfuse_tracing)
+        return _capable_client(config.config_version)
+
+    monkeypatch.setattr(role_clients_mod, "build_author_client", _fake_build)
+    return seen
+
+
+def test_clients_for_traces_when_langfuse_credentials_are_configured(monkeypatch) -> None:
+    monkeypatch.setattr(role_clients_mod, "load_dotenv", lambda *args, **kwargs: None)
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    _forget_langfuse_env(monkeypatch)
+    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk-lf-unit-fixture")
+    monkeypatch.setenv("LANGFUSE_SECRET_KEY", "sk-lf-unit-fixture")
+    seen = _record_tracing(monkeypatch)
+
+    bundle, generation = _typed_args()
+    EnvRoleClientFactory().clients_for(prompt_bundle=bundle, generation_profile=generation)
+
+    assert seen == [True, True, True, True]
+
+
+def test_clients_for_does_not_trace_without_langfuse_credentials(monkeypatch) -> None:
+    monkeypatch.setattr(role_clients_mod, "load_dotenv", lambda *args, **kwargs: None)
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    _forget_langfuse_env(monkeypatch)
+    seen = _record_tracing(monkeypatch)
+
+    bundle, generation = _typed_args()
+    EnvRoleClientFactory().clients_for(prompt_bundle=bundle, generation_profile=generation)
+
+    assert seen == [False, False, False, False]
+
+
+def test_clients_for_honours_langfuse_tracing_enabled_false(monkeypatch) -> None:
+    monkeypatch.setattr(role_clients_mod, "load_dotenv", lambda *args, **kwargs: None)
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    _forget_langfuse_env(monkeypatch)
+    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk-lf-unit-fixture")
+    monkeypatch.setenv("LANGFUSE_SECRET_KEY", "sk-lf-unit-fixture")
+    monkeypatch.setenv("LANGFUSE_TRACING_ENABLED", "false")
+    seen = _record_tracing(monkeypatch)
+
+    bundle, generation = _typed_args()
+    EnvRoleClientFactory().clients_for(prompt_bundle=bundle, generation_profile=generation)
+
+    assert seen == [False, False, False, False]
+
+
+def test_clients_for_keeps_explicit_tracing_opt_out_over_environment(monkeypatch) -> None:
+    monkeypatch.setattr(role_clients_mod, "load_dotenv", lambda *args, **kwargs: None)
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    _forget_langfuse_env(monkeypatch)
+    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk-lf-unit-fixture")
+    monkeypatch.setenv("LANGFUSE_SECRET_KEY", "sk-lf-unit-fixture")
+    seen = _record_tracing(monkeypatch)
+
+    bundle, generation = _typed_args()
+    EnvRoleClientFactory(langfuse_tracing=False).clients_for(
+        prompt_bundle=bundle, generation_profile=generation
+    )
+
+    assert seen == [False, False, False, False]
 
 
 def test_clients_for_can_enable_langfuse_tracing_explicitly(monkeypatch) -> None:

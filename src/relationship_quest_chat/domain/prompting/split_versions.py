@@ -21,6 +21,12 @@ R5_FIRST_MEETING_ASSESSOR_PROMPT_VERSION_V2 = "first-meeting-turn-assessor-r5-v2
 R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2 = "first-date-turn-assessor-r5-v2"
 R5_SOME_DATE_ASSESSOR_PROMPT_VERSION_V2 = "some-date-turn-assessor-r5-v2"
 
+# 2026-09-15 어휘 v3(22종)·`turn-assessment-v2` 세대(SDD 09 §4). 번들의 assessor
+# contract 본문이 또 한 번 바뀌므로 같은 규칙대로 제 이름을 딴다.
+R5_FIRST_MEETING_ASSESSOR_PROMPT_VERSION_V3 = "first-meeting-turn-assessor-r5-v3"
+R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION_V3 = "first-date-turn-assessor-r5-v3"
+R5_SOME_DATE_ASSESSOR_PROMPT_VERSION_V3 = "some-date-turn-assessor-r5-v3"
+
 # 2026-08-11 writer_register knob (writer-spoken-register-username design spec): the
 # spoken-register norm (+ optional partner-name block) is a different writer wire, so
 # it mints its own version name on the same "one string names exactly one wire" rule
@@ -62,6 +68,13 @@ _R5_ASSESSOR_PROMPT_VERSIONS_V2: dict[str, str] = {
     "some-date-v1": R5_SOME_DATE_ASSESSOR_PROMPT_VERSION_V2,
 }
 
+# `vocabulary="v4"` assessment-only override — `_R5_ASSESSOR_PROMPT_VERSIONS_V2`와 같은 축.
+_R5_ASSESSOR_PROMPT_VERSIONS_V3: dict[str, str] = {
+    "first-meeting-v1": R5_FIRST_MEETING_ASSESSOR_PROMPT_VERSION_V3,
+    "first-date-v1": R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION_V3,
+    "some-date-v1": R5_SOME_DATE_ASSESSOR_PROMPT_VERSION_V3,
+}
+
 # `writer_register="v2"` dialogue/final-only override for `r5_prompt_version_for` —
 # the writer-lineage mirror of `_R5_ASSESSOR_PROMPT_VERSIONS_V2` above. There is no
 # assessment counterpart: assessment never reads `writer_register`.
@@ -92,24 +105,30 @@ def r5_prompt_version_for(
 
     `vocabulary` only changes anything for `kind="assessment"` — the rebalanced (v3)
     body (the published split prompt bundle's `assessment.contract`) mints its own
-    r5-v2 name. `writer_register` only changes anything for `kind in {"dialogue",
-    "final"}` — the spoken-register writer body (see `split_writer.r5_author_frame_text`)
-    mints its own r5-v2 name. The two knobs are independent axes over disjoint `kind`
-    values, so requesting the "wrong" one for a given `kind` is rejected rather than
-    silently answered with the unrelated v1 name.
+    r5-v2 name, and the 22-code (v4) body its own r5-v3 name. `writer_register` only
+    changes anything for `kind in {"dialogue", "final"}` — the spoken-register writer
+    body (see `split_writer.r5_author_frame_text`) mints its own r5-v2 name. The two
+    knobs are independent axes over disjoint `kind` values, so requesting the "wrong"
+    one for a given `kind` is rejected rather than silently answered with the
+    unrelated v1 name.
     """
-    if vocabulary not in {"v2", "v3"}:
+    if vocabulary not in {"v2", "v3", "v4"}:
         raise ValueError(f"unsupported assessor vocabulary: {vocabulary}")
     if writer_register not in {"v1", "v2"}:
         raise ValueError(f"unsupported writer register: {writer_register}")
-    if vocabulary == "v3":
+    if vocabulary in {"v3", "v4"}:
         if kind != "assessment":
             raise ValueError(
                 "unsupported r5 prompt binding: "
                 f"policy_id={policy_id}, kind={kind}, vocabulary={vocabulary}"
             )
+        table = (
+            _R5_ASSESSOR_PROMPT_VERSIONS_V2
+            if vocabulary == "v3"
+            else _R5_ASSESSOR_PROMPT_VERSIONS_V3
+        )
         try:
-            return _R5_ASSESSOR_PROMPT_VERSIONS_V2[policy_id]
+            return table[policy_id]
         except KeyError as error:
             raise ValueError(
                 f"unsupported r5 prompt binding: policy_id={policy_id}, kind={kind}"
@@ -137,18 +156,21 @@ def r5_prompt_version_for(
 __all__ = [
     "R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION",
     "R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION_V2",
+    "R5_FIRST_DATE_ASSESSOR_PROMPT_VERSION_V3",
     "R5_FIRST_DATE_DIALOGUE_PROMPT_VERSION",
     "R5_FIRST_DATE_DIALOGUE_PROMPT_VERSION_V2",
     "R5_FIRST_DATE_FINAL_PROMPT_VERSION",
     "R5_FIRST_DATE_FINAL_PROMPT_VERSION_V2",
     "R5_FIRST_MEETING_ASSESSOR_PROMPT_VERSION",
     "R5_FIRST_MEETING_ASSESSOR_PROMPT_VERSION_V2",
+    "R5_FIRST_MEETING_ASSESSOR_PROMPT_VERSION_V3",
     "R5_FIRST_MEETING_DIALOGUE_PROMPT_VERSION",
     "R5_FIRST_MEETING_DIALOGUE_PROMPT_VERSION_V2",
     "R5_FIRST_MEETING_FINAL_PROMPT_VERSION",
     "R5_FIRST_MEETING_FINAL_PROMPT_VERSION_V2",
     "R5_SOME_DATE_ASSESSOR_PROMPT_VERSION",
     "R5_SOME_DATE_ASSESSOR_PROMPT_VERSION_V2",
+    "R5_SOME_DATE_ASSESSOR_PROMPT_VERSION_V3",
     "R5_SOME_DATE_DIALOGUE_PROMPT_VERSION",
     "R5_SOME_DATE_DIALOGUE_PROMPT_VERSION_V2",
     "R5_SOME_DATE_FINAL_PROMPT_VERSION",

@@ -35,10 +35,24 @@ _FINAL_FIELDS = _ROLE_FIELDS | frozenset({"responseFocus", "responseContexts"})
 _COMPILER_FIELDS = frozenset({"writerRegister", "assessorVocabulary"})
 
 # 어휘 라벨과 규칙표 이름은 숫자가 어긋난다: "v2" = 8코드 rule-set v1, "v3" = 13코드
-# rule-set v2. 이 표가 두 필드를 묶는 유일한 곳이다.
+# rule-set v2, "v4" = 22코드 rule-set v3. 이 표가 두 필드를 묶는 유일한 곳이다.
 RULE_SET_VERSION_BY_ASSESSOR_VOCABULARY: dict[str, str] = {
     "v2": "relationship-rules-v1",
     "v3": "relationship-rules-v2",
+    "v4": "relationship-rules-v3",
+    # "v5"는 어휘가 아니라 wire가 바뀐 세대다 — 코드 22종은 v4와 같은 rule-set v3 그대로고,
+    # 평가기가 축·방향·크기를 제안하지 않는 것만 다르다. 라벨이 규칙표 번호보다 둘 앞선다.
+    "v5": "relationship-rules-v3",
+}
+
+# 어휘 라벨 → assessor 응답 스키마 버전. 22코드 어휘("v4")는 `turn-assessment-v2`로만
+# 발행된다 — 스키마 상수(`chapter_output_contracts.*_VOCAB_V3`)가 그 버전을 박아 내보내므로
+# 번들이 다른 버전을 적으면 모델이 받는 스키마와 저장 경로의 핀이 어긋난다.
+RESPONSE_SCHEMA_VERSION_BY_ASSESSOR_VOCABULARY: dict[str, str] = {
+    "v2": "turn-assessment-v1",
+    "v3": "turn-assessment-v1",
+    "v4": "turn-assessment-v2",
+    "v5": "turn-assessment-v3",
 }
 
 
@@ -128,7 +142,9 @@ def parse_split_prompt_bundle(key: str, payload: dict[str, Any], digest: str) ->
     compiler = _object(payload["compilerOptions"], "compilerOptions")
     _exact(compiler, _COMPILER_FIELDS, "compilerOptions")
     assessor_vocabulary = _choice(
-        compiler["assessorVocabulary"], "compilerOptions.assessorVocabulary", {"v2", "v3"}
+        compiler["assessorVocabulary"],
+        "compilerOptions.assessorVocabulary",
+        {"v2", "v3", "v4", "v5"},
     )
 
     assessment: AssessmentPromptDefinition | None = None
@@ -150,6 +166,16 @@ def parse_split_prompt_bundle(key: str, payload: dict[str, Any], digest: str) ->
                 f"assessment.relationshipRuleSetVersion {rule_set_version!r} does not pair with "
                 f"compilerOptions.assessorVocabulary {assessor_vocabulary!r} "
                 f"(expected {expected_rule_set!r})"
+            )
+        response_schema_version = _text(
+            assessment_obj["responseSchemaVersion"], "assessment.responseSchemaVersion"
+        )
+        expected_schema = RESPONSE_SCHEMA_VERSION_BY_ASSESSOR_VOCABULARY[assessor_vocabulary]
+        if response_schema_version != expected_schema:
+            raise SplitPromptBundleError(
+                f"assessment.responseSchemaVersion {response_schema_version!r} does not pair "
+                f"with compilerOptions.assessorVocabulary {assessor_vocabulary!r} "
+                f"(expected {expected_schema!r})"
             )
         assessment = AssessmentPromptDefinition(
             **_role_kwargs(assessment_obj, "assessment"),
@@ -239,6 +265,7 @@ def _exact(payload: dict[str, Any], expected: frozenset[str], path: str) -> None
 
 __all__ = [
     "LEGACY_IMPLICIT_FRAME_REVISION",
+    "RESPONSE_SCHEMA_VERSION_BY_ASSESSOR_VOCABULARY",
     "RULE_SET_VERSION_BY_ASSESSOR_VOCABULARY",
     "SPLIT_PROMPT_BUNDLE_SCHEMA_VERSION",
     "SPLIT_PROMPT_BUNDLE_SCHEMA_VERSION_V2",

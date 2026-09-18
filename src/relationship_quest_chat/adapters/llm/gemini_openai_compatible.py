@@ -9,6 +9,7 @@ from typing import Any
 import openai
 from openai import OpenAI
 
+from relationship_quest_chat.adapters.llm.chat_messages import chat_completions_messages
 from relationship_quest_chat.adapters.llm.provider_budget import budgeted_call
 from relationship_quest_chat.adapters.llm.provider_errors import (
     disable_openai_retries,
@@ -182,7 +183,7 @@ class GeminiOpenAICompatibleAuthorClient:
     ) -> _StreamedChatCompletion:
         kwargs: dict[str, Any] = {
             "model": self._config.model,
-            "messages": [message.as_dict() for message in request.messages],
+            "messages": chat_completions_messages(request.messages),
             "reasoning_effort": self._config.reasoning_effort,
             "max_completion_tokens": self._config.max_output_tokens,
             "stream": True,

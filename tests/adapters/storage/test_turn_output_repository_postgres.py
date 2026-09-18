@@ -212,3 +212,36 @@ def test_concurrent_same_message_enqueue_has_one_winner_and_one_active_conflict(
                 outcomes.append(exc)
     assert sum(not isinstance(item, Exception) for item in outcomes) == 1
     assert sum(isinstance(item, GenerationInProgress) for item in outcomes) == 1
+
+
+def test_publish_assessment_ready_inserts_a_replayable_event(pg_clean) -> None:
+    """실 스키마에서 새 event_type이 CHECK에 걸리지 않고, FK가 그 턴의 잡에 붙고,
+    재생 조인에 잡히는지를 본다. 인메모리에서는 확인할 수 없는 세 가지다."""
+
+    repository = postgres_contract_repository(pg_clean)
+    created_run(repository, "run_chip")
+    job = repository.enqueue_generation("run_chip", "m_1", "hello")
+    claimed = repository.claim_generation_jobs(batch=1, lease_seconds=30)[0]
+    commit_ready_text(repository, "run_chip", job.job_id, claimed, text="hello")
+
+    event = repository.publish_assessment_ready(
+        "run_chip",
+        turn_no=job.turn_no,
+        payload={
+            "turnNo": 1,
+            "affinity": {"score": 7},
+            "reaction": {"category": "INTEREST"},
+        },
+    )
+
+    assert event is not None
+    assert event.event_type == "assessment_ready"
+    assert event.job_id == job.job_id
+    replayed = repository.generation_events_after("run_chip", after_event_id=0)
+    assert event.event_id in [item.event_id for item in replayed]
+    assert (
+        repository.publish_assessment_ready(
+            "run_chip", turn_no=job.turn_no, payload={"turnNo": 1}
+        )
+        is None
+    )

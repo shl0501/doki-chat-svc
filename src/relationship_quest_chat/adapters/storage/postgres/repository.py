@@ -201,10 +201,6 @@ _RELATIONSHIP_COLUMNS = (
 _TOPIC_COLUMNS = ("turn_no", "seq", "event_type", "evidence", "payload")
 _OBJECTIVE_COLUMNS = ("seq", "event_type", "payload")
 _AGGREGATE_COLUMNS = (
-    "familiarity",
-    "trust",
-    "comfort",
-    "attraction",
     "meaningful_count",
     "distinct_positive_reasons",
     "flags",
@@ -2721,6 +2717,48 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
             payload=event["payload"],
             created_at=event["created_at"],
         )
+
+    def publish_assessment_ready(
+        self, run_id: str, *, turn_no: int, payload: Mapping[str, object]
+    ) -> TurnOutputEvent | None:
+        events = schema.generation_events
+        with self._engine.begin() as conn:
+            existing = conn.execute(
+                sa.select(events.c.event_id)
+                .where(
+                    events.c.run_id == run_id,
+                    events.c.turn_no == turn_no,
+                    events.c.event_type == "assessment_ready",
+                )
+                .limit(1)
+            ).first()
+            if existing is not None:
+                return None
+            # generation_events.job_id는 generation_jobs FK다. 그 턴을 만든 잡에
+            # 붙여야 재생 조인(generation_events_after)에도 걸린다.
+            job = (
+                conn.execute(
+                    sa.select(schema.generation_jobs)
+                    .where(
+                        schema.generation_jobs.c.run_id == run_id,
+                        schema.generation_jobs.c.turn_no == turn_no,
+                    )
+                    .limit(1)
+                )
+                .mappings()
+                .one_or_none()
+            )
+            if job is None:
+                return None
+            return self._insert_generation_event(
+                conn, job, "assessment_ready", dict(payload)
+            )
+
+    def publish_assessment_run_event(self, run_id: str, *, turn_no: int) -> None:
+        from .run_events import persist_assessment_ready
+
+        with self._engine.begin() as conn:
+            persist_assessment_ready(conn, run_id, turn_no=turn_no)
 
     # -- assessment jobs (outbox) -----------------------------------------
 

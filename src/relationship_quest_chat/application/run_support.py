@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import hashlib
-from dataclasses import dataclass, field
+import logging
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from types import MappingProxyType
 from typing import Any
 from uuid import UUID
 
@@ -24,8 +27,18 @@ from relationship_quest_chat.domain.prompting.bundles import SplitPromptBundle
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
 from relationship_quest_chat.domain.prompting.split import r5_prompt_version_for
+from relationship_quest_chat.domain.relationship.affinity import (
+    AffinityCategory,
+    AffinityGate,
+    AffinityLedger,
+    AffinityRules,
+    TurnAffinity,
+)
+from relationship_quest_chat.domain.relationship.errors import RelationshipRuleViolation
 from relationship_quest_chat.domain.relationship.models import RelationshipState
 from relationship_quest_chat.domain.turn_output import GenerationJob, public_generation_status
+
+LOGGER = logging.getLogger("relationship_quest_chat.application.run_support")
 
 # Final-proposal assessment barrier (spec §6): how long settlement waits for the
 # assessment worker to project every ordinary turn up to the cutoff.
@@ -120,11 +133,7 @@ def chapter_session_history(
         messages.append({"role": "user", "text": turn.user_message})
         messages.append({"role": "character", "text": turn.character_dialogue})
     spoken = _spoken(generated_text)
-    if (
-        messages
-        and messages[-1]["role"] == "character"
-        and _spoken(messages[-1]["text"]) == spoken
-    ):
+    if messages and messages[-1]["role"] == "character" and _spoken(messages[-1]["text"]) == spoken:
         messages.pop()
     return tuple(messages)
 
@@ -134,9 +143,9 @@ class RunRecord:
     """A request-owned projection of one persisted run.
 
     Everything here is either rebuilt from canonical UIDs plus `chapter_key` (pipeline,
-    persona), reconstructed from the repository (snapshot, lineage archives), or
-    deliberately not persisted (`prev_axes`). A subsequent request rebuilds the
-    projection from the repository instead of sharing this mutable record.
+    persona) or reconstructed from the repository (snapshot, lineage archives).
+    A subsequent request rebuilds the projection from the repository instead of
+    sharing this mutable record.
     """
 
     run_id: str
@@ -160,7 +169,6 @@ class RunRecord:
     voice_id: str | None = None
     # 캐릭터가 부를 사용자 이름 (chapter_runs.user_display_name 사본).
     user_display_name: str | None = None
-    prev_axes: dict[str, int] = field(default_factory=dict)
     # Lineage (계보): the archives of chapters this run's quest session already
     # completed, and — once this run itself completes — the archive this run
     # contributes to lineage. Neither is stored: both are pure projections of the
@@ -331,15 +339,6 @@ def model_config_pins(
     return pins
 
 
-def axes(state: RelationshipState) -> dict[str, int]:
-    return {
-        "familiarity": state.familiarity,
-        "trust": state.trust,
-        "comfort": state.comfort,
-        "attraction": state.attraction,
-    }
-
-
 def generation_payload(job: GenerationJob) -> dict[str, str]:
     """Translate worker-internal states to the compact run DTO contract."""
 
@@ -358,9 +357,7 @@ def session_run_id(
         raise TypeError("character_uid must be a UUID")
     if not isinstance(chapter_uid, UUID):
         raise TypeError("chapter_uid must be a UUID")
-    material = "\x1f".join(
-        (user_id, str(character_uid), str(chapter_uid), idempotency_key)
-    )
+    material = "\x1f".join((user_id, str(character_uid), str(chapter_uid), idempotency_key))
     return f"run_{hashlib.sha256(material.encode('utf-8')).hexdigest()[:24]}"
 
 
@@ -396,24 +393,198 @@ def resolve_meeting_context(
         raise BadRequest(f"unknown meetingContext: {raw}") from exc
 
 
+# 차감 reason code의 한국어 표시명(SDD 09 §7 "표시명 문자열은 chat-svc 상수").
+# 긍정 쪽 표시명은 카테고리가 갖고 있지만(AffinityCategory.display_name) 차감 코드에는
+# 카테고리가 없어서 그 짝이 여기 있다. 칩 문구는 표현이라 application이 소유한다 —
+# 앱이 이 문자열을 자기 것으로 다시 매핑해도 계약은 깨지지 않는다. 어휘가 늘었는데
+# 표시명을 빠뜨리면 칩에 코드 문자열이 그대로 노출되므로,
+# tests/application/test_run_query_affinity.py가 이 표와 규칙표의 코드 집합을 맞춘다.
+PENALTY_DISPLAY_NAMES: Mapping[str, str] = MappingProxyType(
+    {
+        "PRESSURE_OR_HOSTILITY": "압박",
+        "DISENGAGED_RESPONSE": "무성의",
+        "SELF_ABSORBED": "자기중심",
+        "RUSHED_INTIMACY": "과속",
+        "DISMISSIVE": "무시",
+        "AWKWARD_OVERSTEP": "눈치 없음",
+        "INCONSISTENT": "번복",
+    }
+)
+
+#: 점수가 움직이지 않은 턴의 칩 문구.
+NO_CHANGE_LABEL = "변화 없음"
+
+
 def reaction(
-    prev: dict[str, int],
     state: RelationshipState,
     assessment: TurnAssessment,
+    *,
+    turn_affinity: TurnAffinity | None = None,
+    rules: AffinityRules | None = None,
 ) -> dict[str, Any]:
-    current = axes(state)
-    total = sum(current[k] - prev.get(k, current[k]) for k in current)
-    if total > 0:
-        polarity = "POSITIVE"
-    elif total < 0:
-        polarity = "NEGATIVE"
-    else:
-        polarity = "NEUTRAL"
-    reasons = [i.reason_code for i in assessment.impacts]
+    """이 턴 하나를 요약한 칩(SDD 09 §7).
+
+    공략도 게이트가 있는 계약에서는 그 턴 합(turn_total)의 부호 하나가 극성·카테고리·
+    문구를 모두 정한다. 셋을 같은 부호에 묶는 것이 이 함수의 규칙이다 — 카테고리 상한에
+    걸려 gain이 전부 0이 된 턴은 top_category가 남아 있어도 점수가 움직이지 않았으므로,
+    "관심"이라고 적힌 칩이 오르지 않은 점수를 가리키는 일이 없어야 한다.
+
+    게이트가 없는 계약(공략도를 저작하지 않은 아카이브 정의)에는 그 턴 합이 없다. 예전에는
+    그때 4축 변화 합을 읽었는데 축이 사라졌으므로 셀 것이 남지 않았다 — 극성은 중립이고
+    category·turnTotal은 비운다. 그런 run은 DTO의 affinity도 null이다. 축이 굳은 뒤로
+    이 합은 이미 언제나 0이었으므로 극성은 예전과 같은 값이다.
+    """
+    reasons = [proposal.reason_code for proposal in (*assessment.impacts, *assessment.reasons)]
+    if turn_affinity is None:
+        return {
+            "polarity": _polarity(0),
+            "category": None,
+            "turnTotal": None,
+            "label": NO_CHANGE_LABEL,
+            "reasonCodes": reasons,
+        }
+    if rules is None:
+        # 차감 표는 규칙 버전에 핀돼 있다. 버전을 추측해서 고른 코드는 다른 표의 최대
+        # 차감을 가리킬 수 있으므로, 원장을 매긴 그 규칙을 부르는 쪽이 함께 넘겨야 한다.
+        raise ValueError("affinity reaction requires the rules the ledger was scored with")
+    total = turn_affinity.turn_total
+    category = turn_affinity.top_category if total > 0 else None
     return {
-        "polarity": polarity,
-        "label": f"이번 턴 변화 합 {total:+d}",
+        "polarity": _polarity(total),
+        "category": category.value if category is not None else None,
+        "turnTotal": total,
+        "label": _affinity_label(turn_affinity, reasons, rules),
         "reasonCodes": reasons,
+    }
+
+
+def _polarity(total: int) -> str:
+    if total > 0:
+        return "POSITIVE"
+    if total < 0:
+        return "NEGATIVE"
+    return "NEUTRAL"
+
+
+def _affinity_label(
+    turn_affinity: TurnAffinity,
+    reason_codes: Sequence[str],
+    rules: AffinityRules,
+) -> str:
+    total = turn_affinity.turn_total
+    if total > 0:
+        category = turn_affinity.top_category
+        return category.display_name if category is not None else NO_CHANGE_LABEL
+    if total < 0:
+        code = _largest_penalty_code(reason_codes, rules)
+        if code is None:
+            return NO_CHANGE_LABEL
+        return PENALTY_DISPLAY_NAMES.get(code, code)
+    return NO_CHANGE_LABEL
+
+
+def _largest_penalty_code(reason_codes: Sequence[str], rules: AffinityRules) -> str | None:
+    """이 턴에서 가장 크게 깎은 코드. 동점이면 코드 문자열 정렬 앞이 이긴다.
+
+    같은 턴을 몇 번 읽어도 같은 문구가 나와야 하므로 assessor가 준 코드 순서에 기대지
+    않는다 — 정렬한 뒤 첫 최대값을 고르는 것이 그 결정성이다.
+    """
+
+    penalties = [
+        (code, rules.penalty_by_code[code])
+        for code in sorted(set(reason_codes))
+        if code in rules.penalty_by_code
+    ]
+    if not penalties:
+        return None
+    return max(penalties, key=lambda item: item[1])[0]
+
+
+def affinity_ledger(
+    snapshot: ChapterSnapshot,
+) -> tuple[AffinityLedger, AffinityGate, AffinityRules] | None:
+    """이 run의 공략도를 evidence 원장에서 다시 계산한다(SDD 09 §9).
+
+    점수는 저장하지 않는다. 챕터 구간은 열 턴 이하라 재계산이 싸고, 저장하면 원장과
+    점수가 어긋난 run을 만들 수 있다 — 같은 원장·게이트·규칙이면 언제나 같은 값이다.
+    게이트 표가 없는 계약(자유 통화)과 공략도를 저작하지 않은 계약은 None이다.
+    """
+
+    gate_table = snapshot.contract.gate_table
+    gate = gate_table.affinity if gate_table is not None else None
+    if gate is None:
+        return None
+    rules = AffinityRules.for_version(gate.rules_version)
+    ledger = AffinityLedger.from_evidence(snapshot.evidence_ledger, gate=gate, rules=rules)
+    return ledger, gate, rules
+
+
+def affinity_payload(snapshot: ChapterSnapshot) -> dict[str, Any] | None:
+    """DTO의 affinity 블록(SDD 09 §7). 공략도가 없는 계약이면 None.
+
+    lastTurn은 원장이 기록한 그대로다 — topCategory는 gain이 상한에 걸려 0이 되어도
+    남는다. 사용자에게 보이는 문구는 reaction이 정하고, 여기는 그 근거를 싣는다.
+
+    원장이나 게이트가 이 코드가 모르는 이유 코드·점수표를 담고 있으면(어휘가 앞서 나간 run,
+    아직 배포되지 않은 rulesVersion) 표시용 블록만 None으로 내리고 경고를 남긴다. 조회는
+    읽기다 — 대본·정산·4축이 멀쩡한 run을 점수 하나 때문에 통째로 500으로 돌려주지 않는다.
+    정산 경로(`domain/chapter/settlement.py`)는 반대로 그 예외를 그대로 올린다: 거기서는
+    틀린 점수가 오류보다 나쁘다.
+    """
+
+    try:
+        resolved = affinity_ledger(snapshot)
+    except RelationshipRuleViolation as exc:
+        LOGGER.warning("affinity block omitted for run %s: %s", snapshot.run_id, exc)
+        return None
+    if resolved is None:
+        return None
+    ledger, gate, _ = resolved
+    last = ledger.turns[-1] if ledger.turns else None
+    return {
+        "score": ledger.score,
+        "target": gate.target,
+        "rulesVersion": ledger.rules_version,
+        "categoryTotals": {
+            category.value: ledger.category_totals[category] for category in AffinityCategory
+        },
+        "lastTurn": None
+        if last is None
+        else {
+            "turnNo": last.turn_no,
+            "turnTotal": last.turn_total,
+            "topCategory": last.top_category.value if last.top_category is not None else None,
+            "gains": [[code, points] for code, points in last.gains],
+            "penalty": last.penalty,
+        },
+    }
+
+
+def assessment_ready_payload(
+    snapshot: ChapterSnapshot,
+    *,
+    turn_no: int,
+    assessment: TurnAssessment,
+) -> dict[str, Any] | None:
+    """평가가 원장에 반영된 직후 그 턴 하나를 요약한 전달용 블록(SDD 09 §7).
+
+    공략도 게이트가 없는 계약은 None이다 — 그런 run에는 보낼 칩이 없고 DTO의 affinity도
+    null이다. reaction에 넘기는 prev가 빈 dict인 것은 생략이 아니라 계약이다: 게이트가 있는
+    분기는 4축 변화 합을 읽지 않고 turn_affinity만 보며, 게이트가 없는 분기는 이 함수가
+    이미 위에서 None으로 빠져나간 뒤라 도달하지 않는다.
+    """
+
+    resolved = affinity_ledger(snapshot)
+    if resolved is None:
+        return None
+    ledger, _gate, rules = resolved
+    turn = next((item for item in ledger.turns if item.turn_no == turn_no), None)
+    if turn is None:
+        return None
+    return {
+        "turnNo": turn_no,
+        "affinity": affinity_payload(snapshot),
+        "reaction": reaction(snapshot.state, assessment, turn_affinity=turn, rules=rules),
     }
 
 
@@ -506,7 +677,6 @@ _history_from_turns = history_from_turns
 _stored_dialogue = stored_dialogue
 _prompt_version_pins = prompt_version_pins
 _model_config_pins = model_config_pins
-_axes = axes
 _generation_payload = generation_payload
 _session_run_id = session_run_id
 _resolve_meeting_context = resolve_meeting_context

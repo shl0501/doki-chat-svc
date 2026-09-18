@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, datetime
-from types import SimpleNamespace
 from typing import Any
 from uuid import UUID
 
@@ -238,7 +237,6 @@ def _internal_operations_client(monkeypatch) -> TestClient:
     )
     return install_app(
         monkeypatch,
-        draft_hub=SimpleNamespace(ready=True),
         database_engine=lambda: object(),
         env=production_env("operations-secret"),
     )
@@ -307,7 +305,6 @@ def test_internal_operations_uses_only_internal_token_authentication(monkeypatch
         "inlineAdmission": {"active": 0, "waiting": 0, "rejections": 0},
         "draftStreaming": {
             "transport": "postgres-notify",
-            "listenerReady": True,
             "notificationQueueUsage": 0.0,
         },
     }

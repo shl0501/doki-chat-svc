@@ -1,0 +1,77 @@
+{
+  "schemaVersion": "chapter-definition-v2",
+  "chapterRevision": "han-somin-date-rehearsal-room-v27",
+  "chapterId": "HAN_SOMIN_DATE_REHEARSAL_ROOM",
+  "display": {
+    "title": "고백하기",
+    "goalSummary": "공연 준비와 실수까지 함께 나누며 구체적인 행동으로 관계를 확정한다",
+    "inputHint": "메시지를 입력하세요",
+    "kernelReady": true
+  },
+  "scene": {
+    "sceneKey": "HAN_SOMIN_REHEARSAL_ROOM_SOME_DATE",
+    "chapterAssetRevision": "han-somin-date-rehearsal-room-context-r3",
+    "activityRevision": null,
+    "meetingContexts": {}
+  },
+  "runtime": {
+    "entryStage": "FLIRTING",
+    "targetStage": "DATING",
+    "initialState": {
+      "familiarity": 55,
+      "trust": 50,
+      "comfort": 55,
+      "attraction": 50
+    },
+    "dialoguePolicyId": "some-date-v1",
+    "terminalAction": {
+      "type": "USER_CONFESS",
+      "routerStrategy": "CONFESSION",
+      "routerVersion": "some-date-confess-router-v1",
+      "activityRevision": null
+    },
+    "gate": {
+      "terminalBlockers": [
+        "BOUNDARY_VIOLATION",
+        "HOSTILITY_UNRESOLVED",
+        "REPEATED_PRESSURE"
+      ],
+      "failBlockerCode": "FAIL_TERMINAL_BLOCKER",
+      "phaseGate": null,
+      "prerequisiteKind": null,
+      "prerequisiteActivityRevision": null,
+      "failPrerequisiteCode": "FAIL_PREREQUISITE_NOT_DISCLOSED",
+      "minPositiveMeaningful": 4,
+      "minDistinctReasons": 2,
+      "requiredReasonCode": null,
+      "readinessFailureCode": "FAIL_RELATIONSHIP_READINESS_UNMET",
+      "noProposalFailureCode": "FAIL_NO_USER_PROPOSAL",
+      "passCodes": [
+        "PASS_RELATIONSHIP_READINESS_MET",
+        "PASS_EVIDENCE_DIVERSITY_MET"
+      ],
+      "passAct": "ACCEPT",
+      "affinity": {
+        "target": 55,
+        "categoryWeights": {
+          "INTEREST": 7000,
+          "CARE": 10000,
+          "CHARM": 9000,
+          "SINCERITY": 14000,
+          "CERTAINTY": 14000
+        },
+        "rulesVersion": "affinity-rules-v1"
+      }
+    },
+    "completionEvents": [
+      "CHAPTER_SETTLED:HAN_SOMIN_DATE_REHEARSAL_ROOM"
+    ],
+    "settlementRuleSetVersion": "affinity-settlement-rules-v1",
+    "metricCatalogVersion": "affinity-metrics-v6"
+  },
+  "splitPromptBundleRevision": "han-somin-date-rehearsal-room-r19",
+  "opening": {
+    "text": "나 방금 한 부분 또 떠올라서 웃기다.\n그래도 오늘 네 반응은 천천히 듣고 싶어.",
+    "openingAssetId": "1adcbb6d-0239-4ad5-8e24-63983297d7bd"
+  }
+}

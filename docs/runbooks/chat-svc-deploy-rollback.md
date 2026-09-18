@@ -107,8 +107,8 @@ downgrade는 retired opening column을
 10. 현재/목표 Alembic revision, content release head, API / assessment replica와 DB pool
    예산을 기록한다. Inline API는
    `RQC_INLINE_GENERATION_MAX_IN_FLIGHT`, `RQC_INLINE_GENERATION_MAX_WAITERS`,
-   `RQC_INLINE_DB_MAX_CONCURRENCY`, `draftStreaming.listenerReady`,
-   `draftStreaming.notificationQueueUsage`를 기록한다.
+   `RQC_INLINE_DB_MAX_CONCURRENCY`, `draftStreaming.notificationQueueUsage`를 기록한다.
+   `draftStreaming.listenerReady`는 더 이상 보고되지 않는다(아래 draft streaming 절 참고).
    이 릴리스의 baseline은 `0001_initial_schema`, 목표 head는 `0014_lifecycle_commands`다.
 
 ## Legacy turn-result delivery worker decommission
@@ -254,8 +254,12 @@ persistence 경로를 추가하는 대신 전환 순간에 구 worker의 durable
 정상이어야 한다. 일반적인 migration, content, safety fence와 worker drain 기준은 이 절보다 우선한다.
 
 혼합 fleet와 pre-readiness canary 기간에는 POST /messages:stream 외부 traffic은 정확히 0으로 유지한다.
-모든 serving API replica가 route를 제공하고 listenerReady=true를 보고하기 전까지 외부 traffic은 계속
-정확히 0이다. 모든 serving API replica에서 이 두 조건을 충족한 것이 pass condition이다.
+모든 serving API replica가 route를 제공하기 전까지 외부 traffic은 계속 정확히 0이다. 모든 serving API
+replica에서 이 조건을 충족한 것이 pass condition이다.
+
+> **이 절은 완료된 rollout의 기록이다.** `draftStreaming.listenerReady` gate는 더 이상 쓸 수 없다:
+> 그 값을 내보내던 draft subscriber hub는 generation-worker 제거 뒤 어디서도 시작되지 않아 영구히
+> false였고, hub와 필드를 함께 걷어냈다. 아래의 listener 확인 단계는 역사적 맥락으로만 읽는다.
 pre-readiness synthetic probe는 private operations network에서만 실행하고 external gateway
 route/hostname으로 reachable하지 않게 한다. 기존 POST /messages와 GET /events는 혼합 fleet 동안
 계속 유지한다. 구 API replica로 신규 stream을 보내지 않도록 gateway route와 replica 상태를 함께
@@ -266,10 +270,9 @@ route/hostname으로 reachable하지 않게 한다. 기존 POST /messages와 GET
 1. 신규 API를 먼저 배포하되 위 route fence에 따라 신규 `POST /messages:stream` 외부 traffic은
    정확히 0으로 유지한다. 이 시점에 구 generation worker가 계속 실행 중이어도 draft는 아직 publish하지
    않지만, 기존 `POST /messages`와 durable `GET /events`의 final은 정상이어야 한다.
-2. 모든 serving API replica의 `/internal/operations`에서 `draftStreaming.listenerReady=true`를
-   확인한다. API replica마다 LISTEN 전용 connection이 하나씩 있고, `notificationQueueUsage`가 정상
-   범위인지 함께 기록한다. 새 route와 listener가 모든 serving replica에서 확인되기 전에는 traffic을
-   확대하지 않는다.
+2. 모든 serving API replica의 `/internal/operations`에서 `notificationQueueUsage`가 정상 범위인지
+   기록한다. (이 단계는 `draftStreaming.listenerReady=true`도 확인했다. 그 필드는 제거됐다.)
+   새 route가 모든 serving replica에서 확인되기 전에는 traffic을 확대하지 않는다.
 3. 신규 generation worker를 배포한다. worker는 기존 `RQC_DATABASE_URL`과 engine pool의 짧은
    transaction에서 `pg_notify()`를 실행하고 즉시 commit하며 held LISTEN connection을 만들지 않는다.
 4. private internal synthetic POST /v1/runs/{runId}/messages:stream은 external gateway

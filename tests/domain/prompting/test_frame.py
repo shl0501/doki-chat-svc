@@ -406,3 +406,114 @@ def test_v12_headers_omit_content_revision_placeholders() -> None:
     assert header.startswith("[FIXED_PERSONA_R5: {display_name}]")
     assert profile.splitlines()[0] == "[CURRENT_CHAPTER_RELATIONSHIP_PROFILE]"
     assert "{revision}" not in profile.split("[ENTRY_POSTURE]", 1)[0]
+
+
+def test_assessment_context_mode_defaults_to_character() -> None:
+    frame = parse_prompt_frame(REVISION, _payload(), "digest")
+    assert frame.assessment.context_mode == "character"
+
+
+def test_assessment_context_mode_accepts_scene() -> None:
+    payload = _payload()
+    payload["assessment"]["contextMode"] = "scene"
+    frame = parse_prompt_frame(REVISION, payload, "digest")
+    assert frame.assessment.context_mode == "scene"
+
+
+def test_assessment_context_mode_rejects_unknown_values() -> None:
+    payload = _payload()
+    payload["assessment"]["contextMode"] = "persona"
+    with pytest.raises(PromptFrameError, match="assessment.contextMode"):
+        parse_prompt_frame(REVISION, payload, "digest")
+
+
+def test_authored_v29_frame_is_v28_plus_scene_context_mode() -> None:
+    v28 = json.loads((DATA / "split-frame-r5-v28.json").read_text(encoding="utf-8"))
+    v29 = json.loads((DATA / "split-frame-r5-v29.json").read_text(encoding="utf-8"))
+    assert v29["promptFrameRevision"] == "split-frame-r5-v29"
+    v29_assessment = dict(v29["assessment"])
+    assert v29_assessment.pop("contextMode") == "scene"
+    assert v29_assessment == v28["assessment"]
+    for key in ("schemaVersion", "writer", "context", "finalDialogue", "repair"):
+        assert v29[key] == v28[key]
+    for key in ("userFinalMessage",):
+        assert v29[key] == v28[key]
+    frame = parse_prompt_frame("split-frame-r5-v29", v29, "digest")
+    assert frame.assessment.context_mode == "scene"
+
+
+#: 설계 §4.3의 경계 짝 — 같은 행동이 방향만 틀리면 부정이 되는 네 쌍이다.
+_V30_BOUNDARY_PAIRS = (
+    ("OWN_WORLD", "SELF_ABSORBED"),
+    ("CONFIDENT_STANCE", "DISMISSIVE"),
+    ("CLEAR_INTEREST", "RUSHED_INTIMACY"),
+    ("REMEMBERED_DETAIL", "EMPATHETIC_RESPONSE"),
+)
+
+#: 설계 §4.1·§4.2가 어휘 v3에 더한 신규 9종.
+_V30_NEW_CODES = (
+    "REMEMBERED_DETAIL",
+    "CONSIDERATE_GESTURE",
+    "OWN_WORLD",
+    "CONFIDENT_STANCE",
+    "CLEAR_INTEREST",
+    "SELF_ABSORBED",
+    "RUSHED_INTIMACY",
+    "DISMISSIVE",
+    "INCONSISTENT",
+)
+
+
+def _v30_semantics() -> str:
+    payload = json.loads((DATA / "split-frame-r5-v30.json").read_text(encoding="utf-8"))
+    return parse_prompt_frame("split-frame-r5-v30", payload, "digest").assessment.reason_semantics
+
+
+def test_frame_v30_semantics_name_each_boundary_pair() -> None:
+    """네 경계 짝은 각각 한 줄에 나란히 놓여야 한다(설계 §4.3).
+
+    assessor가 짝을 갈라 읽으면 방향 판단이 무너지므로, 두 코드가 문서 어딘가에
+    따로 등장하는 것으로는 부족하고 같은 줄에서 마주 보아야 한다.
+    """
+
+    semantics = _v30_semantics()
+    lines = semantics.splitlines()
+    for positive, negative in _V30_BOUNDARY_PAIRS:
+        assert [line for line in lines if positive in line and negative in line], (
+            f"{positive} ↔ {negative} 짝이 한 줄에 나란히 있지 않다"
+        )
+
+
+def test_frame_v30_semantics_define_every_new_reason_code() -> None:
+    semantics = _v30_semantics()
+    missing = [code for code in _V30_NEW_CODES if code not in semantics]
+    assert missing == []
+
+
+def test_authored_v30_frame_is_v29_plus_reason_semantics() -> None:
+    """v30은 v29에 assessor 이유 의미론만 덧댄 리비전이다.
+
+    writer·final·context·repair 블록이 함께 움직이면 served-wire diff가 assessor
+    역할을 넘어가므로, 나머지 키가 v29와 바이트 동일한지까지 여기서 고정한다.
+    """
+
+    v29 = json.loads((DATA / "split-frame-r5-v29.json").read_text(encoding="utf-8"))
+    v30 = json.loads((DATA / "split-frame-r5-v30.json").read_text(encoding="utf-8"))
+    assert v30["promptFrameRevision"] == "split-frame-r5-v30"
+    for key in (
+        "schemaVersion",
+        "writer",
+        "context",
+        "finalDialogue",
+        "repair",
+        "userFinalMessage",
+    ):
+        assert v30[key] == v29[key]
+    v30_assessment = dict(v30["assessment"])
+    v29_assessment = dict(v29["assessment"])
+    extended = v30_assessment.pop("reasonSemantics")
+    previous = v29_assessment.pop("reasonSemantics")
+    assert v30_assessment == v29_assessment
+    assert extended.startswith(previous)
+    assert extended != previous
+    assert not extended.endswith("\n")

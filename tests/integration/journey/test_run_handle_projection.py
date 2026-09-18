@@ -20,7 +20,11 @@ from tests.support.free_chat_ids import (
     PARK_SERA_CHARACTER_UID,
     PARK_SERA_VIDEO_CALL_UID,
 )
-from tests.support.free_chat_journey import _pass_pipeline, completed_park_sera_playthrough
+from tests.support.free_chat_journey import (
+    PASS_TURNS,
+    _pass_pipeline,
+    completed_park_sera_playthrough,
+)
 from tests.support.free_chat_storage import _compiled_repository, free_chat_content, new_run
 from tests.support.scripted_pipeline import ScriptedPipeline, ScriptedPipelineFactory
 from tests.support.uid_run_store import UidRunStore
@@ -126,9 +130,9 @@ def test_concurrent_requests_do_not_share_mutable_projection_state(store):
         left, right = first.result(timeout=10), second.result(timeout=10)
     assert left is not right
     assert left.pipeline is right.pipeline
-    left.prev_axes["PRIVATE_REQUEST_MARKER"] = 100
+    left.state_version = 999
     left.snapshot = replace(left.snapshot, status=ChapterStatus.ABANDONED)
-    assert "PRIVATE_REQUEST_MARKER" not in right.prev_axes
+    assert right.state_version != 999
     assert right.snapshot.status is ChapterStatus.ACTIVE
 
 
@@ -176,7 +180,7 @@ def test_carryover_options_uses_completion_validated_after_initial_list(store, m
     run_id = store.resume_or_create_session(
         PARK_SERA_CHARACTER_UID, PARK_SERA_CH1_UID, user_id=USER, idempotency_key="finish-race"
     )["runId"]
-    for number in range(4):
+    for number in range(PASS_TURNS):
         store.send_message(run_id, f"user-{number}", user_id=USER)
     store.drain_assessments()
     original = store._handle.records_for
@@ -192,7 +196,7 @@ def test_carryover_options_uses_completion_validated_after_initial_list(store, m
     result = store.carryover_options(PARK_SERA_CHARACTER_UID, PARK_SERA_CH2_UID, user_id=USER)
     option = next(row for row in result["options"] if row["runId"] == run_id)
     assert option["resultingStage"] == "ACQUAINTANCE"
-    assert option["turnCount"] == 4
+    assert option["turnCount"] == PASS_TURNS
 
 
 def _deep_store(count):

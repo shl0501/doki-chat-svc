@@ -1081,7 +1081,10 @@ class PostgresLifecycleCommandStore:
                 "outcome": settlement.outcome.value,
                 "reasonCodes": list(settlement.reason_codes),
             },
-            "axes": _axes(snapshot),
+            # 축은 은퇴했지만 wire에서 키를 빼지는 않는다. api-svc의 `LifecycleResult`가
+            # 이 키를 필수로 요구하고(extra="forbid"), 계약 문서도 "nullable axes"로
+            # 적고 있다. 값이 없다는 사실은 None이 그대로 말한다.
+            "axes": None,
         }
 
     def _closed_result(self, snapshot) -> Mapping[str, Any]:
@@ -1311,16 +1314,6 @@ def lifecycle_admission_block_exists(conn: sa.Connection, run_id: str) -> bool:
         ).first()
         is not None
     )
-
-
-def _axes(snapshot) -> dict[str, int]:
-    state = snapshot.state
-    return {
-        "familiarity": state.familiarity,
-        "trust": state.trust,
-        "comfort": state.comfort,
-        "attraction": state.attraction,
-    }
 
 
 def _fingerprint(command: LifecycleCommand) -> str:

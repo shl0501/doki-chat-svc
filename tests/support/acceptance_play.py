@@ -144,6 +144,8 @@ def ch1_pass_dialogue_payloads() -> list[dict]:
         ),
         dialogue_payload("네, 저도 이 동네 카페들이 다 아늑해서 자주 와요."),
         dialogue_payload("그 얘기 들으니 마음이 편안해지네요. 계속 들려주실래요."),
+        dialogue_payload("아, 그건 제가 못 참죠. 저도 그 얘기 좋아해요."),
+        dialogue_payload("저도 주말엔 꼭 한 번은 걷더라고요. 취향이 비슷하네요."),
     ]
 
 
@@ -176,6 +178,12 @@ def ch1_pass_assess_payloads() -> list[dict]:
         assessment_payload(
             [impact_payload("EMPATHETIC_RESPONSE", "COMFORT", "주말마다 이 근처를 산책하곤 해요")]
         ),
+        assessment_payload(
+            [impact_payload("PLAYFUL_BANTER", "ATTRACTION", "그 표정은 좀 반칙인데요")]
+        ),
+        assessment_payload(
+            [impact_payload("SHARED_INTEREST", "FAMILIARITY", "저도 걷는 걸 좋아해서")]
+        ),
     ]
 
 
@@ -184,6 +192,8 @@ CH1_PASS_MESSAGES = (
     "저는 평소에 조용한 카페에서 책 읽는 걸 즐기는 편이에요.",
     "이 동네에는 자주 오시는 편인가요?",
     "저는 주말마다 이 근처를 산책하곤 해요.",
+    "그렇게 정색하고 말씀하시니까 그 표정은 좀 반칙인데요.",
+    "저도 걷는 걸 좋아해서 그 얘기가 반가웠어요.",
 )
 
 
@@ -210,6 +220,8 @@ CH2_MESSAGES = (
     "그 얘기를 들으니까 벌써 기대돼요. 시작 전에 뭐 좀 먹을까요?",
     f"저는 {GLASS_CITY.title}가 더 끌려요. 그 무대가 좋대요.",
     "이제 슬슬 들어갈 시간이죠?",
+    "오늘 계속 서 있었잖아요. 안 힘들어요?",
+    "다음엔 서윤 씨가 보고 싶다던 그 공연으로 가요.",
 )
 
 
@@ -222,6 +234,8 @@ def ch2_pass_dialogue_payloads() -> list[dict]:
         ),
         dialogue_payload(f"저도 {GLASS_CITY.title} 얘기 나누니까 더 설레요."),
         dialogue_payload(f"네, {GLASS_CITY.title} 공연이 곧 시작해요. 이제 들어가요."),
+        dialogue_payload("조금요. 그걸 알아채 주니 괜히 마음이 놓이네요."),
+        dialogue_payload("기억하고 있었어요? 그럼 그날도 기대할게요."),
     ]
 
 
@@ -263,6 +277,12 @@ def ch2_pass_assess_payloads() -> list[dict]:
                 )
             ]
         ),
+        assessment_payload(
+            [impact_payload("EMPATHETIC_RESPONSE", "COMFORT", "오늘 계속 서 있었잖아요")]
+        ),
+        assessment_payload(
+            [impact_payload("THOUGHTFUL_PROPOSAL", "FAMILIARITY", "그 공연으로 가요")]
+        ),
     ]
 
 
@@ -283,6 +303,8 @@ CH3_MESSAGES = (
     "서윤 씨는 힘든 얘기 어디에 풀어요?",
     "저도 사실 힘들다고 말하는 게 어려워요. 근데 서윤 씨 앞에서는 편하게 말하게 돼요.",
     "오늘따라 서윤 씨랑 얘기하는 게 편해요.",
+    "그렇게 웃으면서 넘기는 거, 이제 다 알아요.",
+    "다음엔 이 골목 끝 국숫집으로 가요. 거기 조용하대요.",
 )
 
 
@@ -295,6 +317,8 @@ def ch3_pass_dialogue_payloads() -> list[dict]:
         ),
         dialogue_payload("그 말 들으니까 저도 더 편해지는 것 같습니다."),
         dialogue_payload("저도 그래요. 오늘 이 자리가 참 좋았습니다."),
+        dialogue_payload("들켰네요. 그래도 그렇게 봐 주는 게 싫지 않아요."),
+        dialogue_payload("좋아요. 그날은 제가 먼저 자리 잡아 둘게요."),
     ]
 
 
@@ -323,6 +347,12 @@ def ch3_pass_assess_payloads() -> list[dict]:
                     "GENERIC_COMPLIMENT", "ATTRACTION", "얘기하는 게 편해요", magnitude="SMALL"
                 )
             ]
+        ),
+        assessment_payload(
+            [impact_payload("PLAYFUL_BANTER", "ATTRACTION", "웃으면서 넘기는 거, 이제 다 알아요")]
+        ),
+        assessment_payload(
+            [impact_payload("THOUGHTFUL_PROPOSAL", "FAMILIARITY", "국숫집으로 가요")]
         ),
     ]
 

@@ -14,8 +14,7 @@ PRODUCTION_ROOTS = (
     "adapters.http.app",
     "assessment_worker.__main__",
     "assessment_worker.loop",
-    "chat_generation_worker.__main__",
-    "chat_generation_worker.dialogue",
+    "application.dialogue",
 )
 RETIRED_MODULES = (
     "adapters.content.pg_source",
@@ -107,3 +106,24 @@ def test_api_and_workers_do_not_import_authoring_file_resolution() -> None:
                     if alias.name in AUTHORING_ONLY_MODULES:
                         hits.append(f"{module}:{node.lineno}:{alias.name}")
     assert hits == []
+
+
+def test_no_caller_for_live_generation_stream() -> None:
+    """워커가 사라진 뒤 이 스트림을 부르는 곳이 없다 — 이름째 없어야 한다."""
+    # 이 디렉터리는 adapters를 import할 수 없다(test_test_layers). 원문을 읽어 정의와
+    # 호출을 한 번에 본다 — import보다 넓은 주장이다.
+    hits = [
+        path.relative_to(SRC).as_posix()
+        for path in sorted(SRC.rglob("*.py"))
+        if "live_generation_stream" in path.read_text(encoding="utf-8")
+    ]
+
+    assert hits == []
+
+
+def test_draft_hub_is_not_advertised_when_it_never_starts() -> None:
+    """시작되지 않는 허브의 준비 상태를 밖에 알리지 않는다."""
+    source = (SRC / "adapters" / "http" / "app.py").read_text(encoding="utf-8")
+
+    assert "listenerReady" not in source
+    assert "_draft_stream_hub" not in source

@@ -281,6 +281,14 @@ class RunStore:
     ):
         return self._query.latest_generation_job(run_id, user_id=user_id)
 
+    def pending_assessment_count(
+        self,
+        run_id: str,
+        *,
+        user_id: str = DEFAULT_LOCAL_USER_ID,
+    ) -> int:
+        return self._query.pending_assessment_count(run_id, user_id=user_id)
+
     def generation_result(
         self,
         run_id: str,

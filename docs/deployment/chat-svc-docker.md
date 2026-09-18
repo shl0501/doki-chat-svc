@@ -118,9 +118,9 @@ Compose에는 기존 non-beta 통합을 위한 `RQC_TTS_DISPATCH_MODE`(`sentence
 - DB connection budget은 기존 API/worker pool 총합에 `API replicas × 1` LISTEN connection을
   더해 계산한다. 별도 Redis service와 Redis migration은 이 rollout에 필요하지 않다.
 - `/internal/operations`의 bounded snapshot은 `draftStreaming.transport=postgres-notify`,
-  `draftStreaming.listenerReady`, `draftStreaming.notificationQueueUsage`를 함께 제공한다.
-  `listenerReady=false`이면 신규 draft stream admission만 중단하고 기존 `POST /messages`와
-  `GET /events`는 유지한다.
+  `draftStreaming.notificationQueueUsage`를 함께 제공한다. `draftStreaming.listenerReady`는
+  제거됐다 — 그 값을 보고하던 draft subscriber hub는 generation-worker와 함께 사라졌고 어디서도
+  시작되지 않아 언제나 false였다. 이 필드를 읽는 대시보드나 alert는 지운다.
 
 Proxy는 POST stream의 response buffering, compression/transformation, body aggregation을 끄고
 각 SSE frame을 즉시 flush해야 한다. upstream read/idle timeout은 provider generation부터
@@ -199,7 +199,7 @@ API/worker startup에서 migration이나 publication을 실행하면 안 된다.
 권한 부트스트랩(`GRANT`/default privileges), schema fence, importer와 writer secret을 검증한다.
 
 **새 image를 올리기 전에 `alembic upgrade head`가 반드시 끝나 있어야 한다.** 현재 direct
-cutover의 Alembic baseline은 `0001_initial_schema`, head는 `0023_drop_legacy_presentation`다. 기존 번호별 migration에서 이 baseline으로
+cutover의 Alembic baseline은 `0001_initial_schema`, head는 `0024_drop_relationship_axes`다. 기존 번호별 migration에서 이 baseline으로
 이어 올리는 in-place upgrade는 지원하지 않으며, 기존 DB는 승인된 환경별 reset/PITR 절차를 따른다.
 
 C2 전환은 migration 완료 → assessed cursor 기준 backlog를 쓰는 API rollout → 기존
@@ -231,7 +231,7 @@ curl --fail http://127.0.0.1:8010/ready
 로컬 Compose에서 legacy worker rollback compatibility를 확인할 때만 별도로
 `chat-generation-worker`를 올린다.
 
-`/live`는 process만 확인한다. `/ready`는 DB 연결, Alembic `0001_initial_schema` baseline/head `0023_drop_legacy_presentation`,
+`/live`는 process만 확인한다. `/ready`는 DB 연결, Alembic `0001_initial_schema` baseline/head `0024_drop_relationship_axes`,
 현재 release의 비어 있지 않은 `release_characters`·`release_chapters` membership을 확인하며
 provider를 호출하지 않는다. model credential/provider configuration은 각 worker의 non-mutating
 dependency check가 소유한다. 두 probe는 internal network에서만 노출한다.
@@ -260,7 +260,7 @@ disposable smoke와 recovery verification 전용이며 production publication su
 다시 올린다. `down -v`는 로컬 Compose 데이터베이스 볼륨을 지운다 — 그 안의 run,
 정산, 발행 콘텐츠는 복구되지 않는다. 로컬 override 전용이므로 확인 절차가 없다.
 빌드를 건너뛰면 새 빈 DB에 옛 이미지의 migrate 잡이 붙어 현재
-`0001_initial_schema` baseline/head `0023_drop_legacy_presentation`와 맞지 않는다.
+`0001_initial_schema` baseline/head `0024_drop_relationship_axes`와 맞지 않는다.
 
 ```bash
 export RQC_CHAT_IMAGE=relationship-quest-chat:local
@@ -313,7 +313,7 @@ uv run python scripts/chat_canary_reset.py --confirm-destructive-reset "$DATABAS
 
 `--confirm-destructive-reset` 값은 `RQC_DATABASE_URL`의 데이터베이스 이름과 정확히
 같아야 한다. 다르면 리셋하지 않는다. PostgreSQL 시스템 데이터베이스는 대상이 될 수
-없다. 리셋은 Alembic head가 `0023_drop_legacy_presentation`(baseline `0001_initial_schema`)이고, publisher/compiler가 immutable
+없다. 리셋은 Alembic head가 `0024_drop_relationship_axes`(baseline `0001_initial_schema`)이고, publisher/compiler가 immutable
 `character_versions`·`chapter_versions`·`generation_profile_versions`를 만든 뒤 현재 release에
 비어 있지 않은 `release_characters`·`release_chapters` membership이 있으며
 `content_release_head`가 그 release를 가리키는지 검증한다. open run마다 완전한

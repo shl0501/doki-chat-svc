@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -124,6 +126,8 @@ def test_native_adapter_structured_sync_sets_schema_and_parses_answer_parts() ->
         "input_tokens": 28,
         "output_tokens": 8,
         "total_tokens": 36,
+        "thoughts_token_count": None,
+        "cached_content_token_count": None,
     }
     assert completion.streamed is True
     assert completion.endpoint == "generate-content"
@@ -284,6 +288,8 @@ def test_native_adapter_forwards_only_answer_parts_in_provider_order() -> None:
         "input_tokens": 20,
         "output_tokens": 5,
         "total_tokens": 25,
+        "thoughts_token_count": None,
+        "cached_content_token_count": None,
     }
 
 
@@ -297,11 +303,13 @@ def test_native_adapter_records_manual_langfuse_generation() -> None:
     )
     fake_langfuse = FakeLangfuseClient()
     ticks = iter((0, 12_000_000, 34_000_000))
+    clock = _stamps(4)
     client = GeminiNativeTextAuthorClient(
         config=gemini_native_config(),
         client=fake_provider,
         langfuse_client=fake_langfuse,
         monotonic_ns=lambda: next(ticks),
+        wall_clock=lambda: next(clock),
     )
 
     completion = client.complete_text_stream(gemini_text_request())
@@ -325,18 +333,33 @@ def test_native_adapter_records_manual_langfuse_generation() -> None:
         }
     ]
     assert fake_langfuse.generation.updates == [
+        {"completion_start_time": datetime(2026, 9, 16, 12, 0, 0, tzinfo=UTC)},
         {
             "output": "반가워요.",
             "usage_details": {
-                "input_tokens": 20,
-                "output_tokens": 5,
-                "total_tokens": 25,
+                "input": 20,
+                "output": 5,
+                "total": 25,
             },
             "metadata": {
                 "streamed": True,
                 "chunkCount": 1,
                 "timeToFirstTokenMs": 12,
                 "providerLatencyMs": 34,
+                "thoughtsTokenCountReported": False,
+                "cachedContentTokenCountReported": False,
+                # 이 가짜 응답은 응답 수준 필드를 담지 않는다. 불리언이 그 사실을
+                # 기록으로 남긴다 — "읽지 않았다"와 구별되도록.
+                "modelVersionReported": False,
+                "responseIdReported": False,
+                "createTimeReported": False,
+                "finishReasonReported": True,
+                "finishReason": "STOP",
+                "finishMessageReported": False,
+                "avgLogprobsReported": False,
+                "safetyRatingsReported": False,
+                "promptBlockReasonReported": False,
+                "citationCountReported": False,
             },
         }
     ]
@@ -509,6 +532,263 @@ def test_native_adapter_passes_callback_application_errors_through_unchanged() -
     assert str(raised.value) == "private callback details"
 
 
+def _stamps(count: int):
+    base = datetime(2026, 9, 16, 12, 0, 0, tzinfo=UTC)
+    return iter([base + timedelta(milliseconds=i) for i in range(count)])
+
+
+def test_native_adapter_stamps_completion_start_time_on_first_text_delta() -> None:
+    fake_provider = GeminiFakeClient(
+        [
+            gemini_chunk(gemini_part("숨은 생각", thought=True)),
+            gemini_chunk(gemini_part("반가워요.")),
+            gemini_chunk(
+                gemini_part(" 오늘은요?"), usage=gemini_usage(20, 5, 25), finish_reason="STOP"
+            ),
+        ]
+    )
+    fake_langfuse = FakeLangfuseClient()
+    clock = _stamps(4)
+    client = GeminiNativeTextAuthorClient(
+        config=gemini_native_config(),
+        client=fake_provider,
+        langfuse_client=fake_langfuse,
+        wall_clock=lambda: next(clock),
+    )
+
+    client.complete_text_stream(gemini_text_request())
+
+    stamps = [
+        update["completion_start_time"]
+        for update in fake_langfuse.generation.updates
+        if "completion_start_time" in update
+    ]
+    assert stamps == [datetime(2026, 9, 16, 12, 0, 0, tzinfo=UTC)]
+
+
+def test_native_adapter_forwards_text_deltas_while_stamping_first_token() -> None:
+    fake_provider = GeminiFakeClient(
+        [
+            gemini_chunk(gemini_part("반가워요.")),
+            gemini_chunk(gemini_part(" 잘 지냈어요?"), finish_reason="STOP"),
+        ]
+    )
+    fake_langfuse = FakeLangfuseClient()
+    seen: list[str] = []
+    client = GeminiNativeTextAuthorClient(
+        config=gemini_native_config(),
+        client=fake_provider,
+        langfuse_client=fake_langfuse,
+    )
+
+    client.complete_text_stream(gemini_text_request(), seen.append)
+
+    assert seen == ["반가워요.", " 잘 지냈어요?"]
+
+
+def test_native_adapter_stream_text_stamps_completion_start_time() -> None:
+    fake_langfuse = FakeLangfuseClient()
+    clock = _stamps(4)
+    client = GeminiNativeTextAuthorClient(
+        config=gemini_native_config(),
+        client=GeminiFakeAsyncClient(
+            [
+                gemini_chunk(gemini_part("숨은 생각", thought=True)),
+                gemini_chunk(gemini_part("반가워요."), finish_reason="STOP"),
+            ]
+        ),
+        langfuse_client=fake_langfuse,
+        wall_clock=lambda: next(clock),
+    )
+
+    async def drain() -> None:
+        async for _event in client.stream_text(gemini_text_request()):
+            pass
+
+    asyncio.run(drain())
+
+    stamps = [
+        update["completion_start_time"]
+        for update in fake_langfuse.generation.updates
+        if "completion_start_time" in update
+    ]
+    assert stamps == [datetime(2026, 9, 16, 12, 0, 0, tzinfo=UTC)]
+
+
+def test_native_adapter_structured_async_stamps_completion_start_time() -> None:
+    fake_langfuse = FakeLangfuseClient()
+    clock = _stamps(4)
+    client = GeminiNativeTextAuthorClient(
+        config=gemini_native_config(),
+        client=GeminiFakeAsyncClient(
+            [gemini_answer_chunk('{"sentences":["괜찮아요."]}', finish_reason="STOP")]
+        ),
+        langfuse_client=fake_langfuse,
+        wall_clock=lambda: next(clock),
+    )
+
+    asyncio.run(client.complete_structured_async(_structured_request()))
+
+    stamps = [
+        update["completion_start_time"]
+        for update in fake_langfuse.generation.updates
+        if "completion_start_time" in update
+    ]
+    assert stamps == [datetime(2026, 9, 16, 12, 0, 0, tzinfo=UTC)]
+
+
+def test_native_adapter_structured_sync_stamps_completion_start_time() -> None:
+    fake_langfuse = FakeLangfuseClient()
+    clock = _stamps(4)
+    client = GeminiNativeTextAuthorClient(
+        config=gemini_native_config(),
+        client=GeminiFakeClient(
+            [gemini_answer_chunk('{"sentences":["괜찮아요."]}', finish_reason="STOP")]
+        ),
+        langfuse_client=fake_langfuse,
+        wall_clock=lambda: next(clock),
+    )
+
+    client.complete_structured(_structured_request())
+
+    stamps = [
+        update["completion_start_time"]
+        for update in fake_langfuse.generation.updates
+        if "completion_start_time" in update
+    ]
+    assert stamps == [datetime(2026, 9, 16, 12, 0, 0, tzinfo=UTC)]
+
+
+def test_native_adapter_keeps_thoughts_and_cached_tokens_in_usage() -> None:
+    fake_provider = GeminiFakeClient(
+        [
+            gemini_chunk(
+                gemini_part("반가워요."),
+                usage=gemini_usage(20, 5, 32, thoughts_tokens=7, cached_tokens=12),
+                finish_reason="STOP",
+            )
+        ]
+    )
+    client = GeminiNativeTextAuthorClient(config=gemini_native_config(), client=fake_provider)
+
+    completion = client.complete_text_stream(gemini_text_request())
+
+    assert completion.usage == {
+        "input_tokens": 20,
+        "output_tokens": 5,
+        "total_tokens": 32,
+        "thoughts_token_count": 7,
+        "cached_content_token_count": 12,
+    }
+
+
+def test_native_adapter_records_absent_thinking_tokens_rather_than_dropping_them() -> None:
+    fake_provider = GeminiFakeClient(
+        [
+            gemini_chunk(
+                gemini_part("반가워요."),
+                usage=gemini_usage(20, 5, 25),
+                finish_reason="STOP",
+            )
+        ]
+    )
+    client = GeminiNativeTextAuthorClient(config=gemini_native_config(), client=fake_provider)
+
+    completion = client.complete_text_stream(gemini_text_request())
+
+    # 널을 지우면 "제공자가 안 줬다"와 "우리가 안 봤다"를 구분할 수 없다.
+    assert completion.usage["thoughts_token_count"] is None
+    assert completion.usage["cached_content_token_count"] is None
+
+
+def test_native_adapter_reports_thinking_tokens_in_observation_metadata() -> None:
+    fake_provider = GeminiFakeClient(
+        [
+            gemini_chunk(
+                gemini_part("반가워요."),
+                usage=gemini_usage(20, 5, 25),
+                finish_reason="STOP",
+            )
+        ]
+    )
+    fake_langfuse = FakeLangfuseClient()
+    client = GeminiNativeTextAuthorClient(
+        config=gemini_native_config(),
+        client=fake_provider,
+        langfuse_client=fake_langfuse,
+    )
+
+    client.complete_text_stream(gemini_text_request())
+
+    [metadata] = [
+        update["metadata"] for update in fake_langfuse.generation.updates if "metadata" in update
+    ]
+    # 널은 OTel 수집에서 사라진다. 불리언이라야 트레이스가 "제공자가 안 줬다"를 말할 수 있다.
+    assert metadata["thoughtsTokenCountReported"] is False
+    assert metadata["cachedContentTokenCountReported"] is False
+    assert "thoughtsTokenCount" not in metadata
+
+
+def test_native_adapter_reports_thinking_token_count_when_provider_returns_one() -> None:
+    fake_provider = GeminiFakeClient(
+        [
+            gemini_chunk(
+                gemini_part("반가워요."),
+                usage=gemini_usage(20, 5, 32, thoughts_tokens=7, cached_tokens=12),
+                finish_reason="STOP",
+            )
+        ]
+    )
+    fake_langfuse = FakeLangfuseClient()
+    client = GeminiNativeTextAuthorClient(
+        config=gemini_native_config(),
+        client=fake_provider,
+        langfuse_client=fake_langfuse,
+    )
+
+    client.complete_text_stream(gemini_text_request())
+
+    [metadata] = [
+        update["metadata"] for update in fake_langfuse.generation.updates if "metadata" in update
+    ]
+    assert metadata["thoughtsTokenCountReported"] is True
+    assert metadata["thoughtsTokenCount"] == 7
+    assert metadata["cachedContentTokenCount"] == 12
+
+
+def test_native_adapter_reports_exclusive_usage_buckets_to_langfuse() -> None:
+    fake_provider = GeminiFakeClient(
+        [
+            gemini_chunk(
+                gemini_part("반가워요."),
+                usage=gemini_usage(20, 5, 32, thoughts_tokens=7, cached_tokens=12),
+                finish_reason="STOP",
+            )
+        ]
+    )
+    fake_langfuse = FakeLangfuseClient()
+    client = GeminiNativeTextAuthorClient(
+        config=gemini_native_config(),
+        client=fake_provider,
+        langfuse_client=fake_langfuse,
+    )
+
+    client.complete_text_stream(gemini_text_request())
+
+    [usage_details] = [
+        update["usage_details"]
+        for update in fake_langfuse.generation.updates
+        if "usage_details" in update
+    ]
+    assert usage_details == {
+        "input": 8,
+        "input_cached_tokens": 12,
+        "output": 5,
+        "output_reasoning_tokens": 7,
+        "total": 32,
+    }
+
+
 def test_native_adapter_requires_native_gemini_config() -> None:
     config = gemini_native_config()
 
@@ -531,3 +811,199 @@ def test_native_adapter_requires_native_gemini_config() -> None:
             ),
             client=GeminiFakeClient([]),
         )
+
+
+class _FakeRating:
+    def __init__(self, category: str, probability: str) -> None:
+        self.category = category
+        self.probability = probability
+
+
+class _FakeCitationMetadata:
+    def __init__(self, citations: list[object]) -> None:
+        self.citations = citations
+
+
+class _FakeCandidate:
+    finish_reason = "STOP"
+    finish_message = None
+    avg_logprobs = -0.37
+    citation_metadata = None
+
+    def __init__(self) -> None:
+        self.safety_ratings = [
+            _FakeRating("HARM_CATEGORY_HARASSMENT", "NEGLIGIBLE"),
+            _FakeRating("HARM_CATEGORY_SEXUALLY_EXPLICIT", "LOW"),
+        ]
+
+
+class _FakeResponse:
+    model_version = "gemini-3.6-flash-001"
+    response_id = "resp-abc123"
+    create_time = "2026-09-16T02:12:02Z"
+    prompt_feedback = None
+
+
+def test_response_metadata_flattens_safety_ratings() -> None:
+    from relationship_quest_chat.adapters.llm.gemini_native import _response_metadata
+
+    metadata = _response_metadata(_FakeResponse(), _FakeCandidate())
+
+    assert metadata["modelVersion"] == "gemini-3.6-flash-001"
+    assert metadata["responseId"] == "resp-abc123"
+    assert metadata["createTime"] == "2026-09-16T02:12:02Z"
+    assert metadata["finishReason"] == "STOP"
+    assert metadata["avgLogprobs"] == -0.37
+    assert metadata["safetyRatings"] == (
+        "HARM_CATEGORY_HARASSMENT:NEGLIGIBLE,HARM_CATEGORY_SEXUALLY_EXPLICIT:LOW"
+    )
+
+
+def test_response_metadata_marks_absent_fields_as_not_reported() -> None:
+    """널과 '읽지 않음'을 구별한다 — 이 구별이 없어 유료 호출을 샀다."""
+
+    from relationship_quest_chat.adapters.llm.gemini_native import _response_metadata
+
+    metadata = _response_metadata(_FakeResponse(), _FakeCandidate())
+
+    assert metadata["promptBlockReasonReported"] is False
+    assert "promptBlockReason" not in metadata
+    assert metadata["finishMessageReported"] is False
+    assert "finishMessage" not in metadata
+    assert metadata["citationCountReported"] is False
+    assert "citationCount" not in metadata
+    assert metadata["safetyRatingsReported"] is True
+
+
+def test_response_metadata_tolerates_a_missing_candidate() -> None:
+    """스트림이 후보 없이 끝나도 기록 경로가 죽지 않는다."""
+
+    from relationship_quest_chat.adapters.llm.gemini_native import _response_metadata
+
+    metadata = _response_metadata(_FakeResponse(), None)
+
+    assert metadata["modelVersion"] == "gemini-3.6-flash-001"
+    assert metadata["finishReasonReported"] is False
+    assert metadata["safetyRatingsReported"] is False
+    assert metadata["avgLogprobsReported"] is False
+
+
+def test_response_metadata_records_block_reason_and_citation_count() -> None:
+    """차단·인용이 실제로 온 경우에는 값과 불리언이 함께 남는다."""
+
+    from relationship_quest_chat.adapters.llm.gemini_native import _response_metadata
+
+    candidate = _FakeCandidate()
+    candidate.citation_metadata = _FakeCitationMetadata([object(), object(), object()])
+    response = _FakeResponse()
+    response.prompt_feedback = SimpleNamespace(block_reason="SAFETY")
+
+    metadata = _response_metadata(response, candidate)
+
+    assert metadata["promptBlockReason"] == "SAFETY"
+    assert metadata["promptBlockReasonReported"] is True
+    assert metadata["citationCount"] == 3
+    assert metadata["citationCountReported"] is True
+
+
+def test_response_metadata_reads_enum_and_datetime_shapes() -> None:
+    """provider는 enum과 datetime을 준다. 속성은 문자열이어야 한다."""
+
+    from relationship_quest_chat.adapters.llm.gemini_native import _response_metadata
+
+    candidate = _FakeCandidate()
+    candidate.finish_reason = SimpleNamespace(name="STOP", value="STOP")
+    candidate.safety_ratings = [
+        SimpleNamespace(
+            category=SimpleNamespace(name="HARM_CATEGORY_HARASSMENT"),
+            probability=SimpleNamespace(name="NEGLIGIBLE"),
+        )
+    ]
+    response = _FakeResponse()
+    response.create_time = datetime(2026, 9, 16, 2, 12, 2, tzinfo=UTC)
+
+    metadata = _response_metadata(response, candidate)
+
+    assert metadata["finishReason"] == "STOP"
+    assert metadata["safetyRatings"] == "HARM_CATEGORY_HARASSMENT:NEGLIGIBLE"
+    assert metadata["createTime"] == "2026-09-16T02:12:02+00:00"
+
+
+def _chunk_with_response_metadata(text: str) -> object:
+    candidate = SimpleNamespace(
+        content=SimpleNamespace(parts=[gemini_part(text)]),
+        finish_reason="STOP",
+        finish_message=None,
+        avg_logprobs=-0.42,
+        safety_ratings=[_FakeRating("HARM_CATEGORY_HARASSMENT", "NEGLIGIBLE")],
+        citation_metadata=None,
+    )
+    return SimpleNamespace(
+        candidates=[candidate],
+        usage_metadata=gemini_usage(20, 5, 25),
+        model_version="gemini-3.6-flash-001",
+        response_id="resp-abc123",
+        create_time="2026-09-16T02:12:02Z",
+        prompt_feedback=None,
+    )
+
+
+def test_native_adapter_records_response_metadata_in_observation_metadata() -> None:
+    """스트림을 통과한 뒤에도 메타데이터가 트레이스에 남아 있다."""
+
+    fake_langfuse = FakeLangfuseClient()
+    client = GeminiNativeTextAuthorClient(
+        config=gemini_native_config(),
+        client=GeminiFakeClient([_chunk_with_response_metadata("반가워요.")]),
+        langfuse_client=fake_langfuse,
+    )
+
+    completion = client.complete_text_stream(gemini_text_request())
+
+    assert completion.response_metadata is not None
+    [metadata] = [
+        update["metadata"] for update in fake_langfuse.generation.updates if "metadata" in update
+    ]
+    assert metadata["finishReason"] == "STOP"
+    assert metadata["modelVersionReported"] is True
+    assert metadata["modelVersion"] == "gemini-3.6-flash-001"
+    assert metadata["responseId"] == "resp-abc123"
+    assert metadata["safetyRatings"] == "HARM_CATEGORY_HARASSMENT:NEGLIGIBLE"
+    assert metadata["avgLogprobs"] == -0.42
+    assert metadata["promptBlockReasonReported"] is False
+    # 기존 키는 그대로여야 한다. 지난 트레이스와 비교가 끊기면 안 된다.
+    assert metadata["chunkCount"] == 1
+    assert metadata["thoughtsTokenCountReported"] is False
+
+
+def test_structured_completion_keeps_response_metadata() -> None:
+    """구조화 출력 경로에서 조용히 사라지지 않는다."""
+
+    client = GeminiNativeTextAuthorClient(
+        config=gemini_native_config(),
+        client=GeminiFakeClient(
+            [_chunk_with_response_metadata('{"sentences":["안녕하세요."]}')]
+        ),
+    )
+
+    completion = client.complete_structured(_structured_request())
+
+    assert completion.response_metadata is not None
+    assert completion.response_metadata["responseId"] == "resp-abc123"
+    assert completion.response_metadata["finishReason"] == "STOP"
+
+
+def test_async_stream_records_response_metadata() -> None:
+    """비동기 스트림 경로도 같은 값을 남긴다."""
+
+    from relationship_quest_chat.adapters.llm.gemini_native import _completion_metadata
+
+    fake = GeminiFakeAsyncClient([_chunk_with_response_metadata('{"sentences":["반가워요."]}')])
+    client = GeminiNativeTextAuthorClient(config=gemini_native_config(), client=fake)
+
+    completion = asyncio.run(client.complete_structured_async(_structured_request()))
+
+    metadata = _completion_metadata(completion)
+    assert metadata["finishReason"] == "STOP"
+    assert metadata["createTime"] == "2026-09-16T02:12:02Z"
+    assert metadata["citationCountReported"] is False

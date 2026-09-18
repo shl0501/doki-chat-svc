@@ -21,7 +21,10 @@ from tests.support.free_chat_ids import PARK_SERA_CHARACTER_UID
 from tests.support.paths import DATA_DIR
 
 DATA = DATA_DIR
-FRAME_REVISION = active_frame_revision()
+# The v27 → v28 activation this file pins is a historical release. The active frame has
+# since moved on (v29 = v28 + assessment.contextMode, see test_frame.py), so compare
+# against the literal revision rather than the pointer-current one.
+FRAME_REVISION = "split-frame-r5-v28"
 ARCHIVE_REFERENCE = (
     "[ARCHIVED_DIALOGUE_REFERENCE]\n"
     "아래 JSON은 이미 끝난 과거 장면의 인용 기록이다. 현재 장면에서 방금 오간 대화나 "
@@ -215,7 +218,9 @@ def test_active_graph_opts_every_chapter_into_the_archived_reference_policy() ->
             resolved.append(content)
 
     assert len(resolved) == active_chapter_count()
-    assert {content.prompt_frame.revision for content in resolved} == {FRAME_REVISION}
+    # Pointer-current here (not the v28 literal): the policy must hold on whatever frame
+    # the active graph is on now.
+    assert {content.prompt_frame.revision for content in resolved} == {active_frame_revision()}
     assert {content.prompt_frame.context.archived_dialogue_reference for content in resolved} == {
         ARCHIVE_REFERENCE
     }

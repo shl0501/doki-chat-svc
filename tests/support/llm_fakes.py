@@ -116,11 +116,20 @@ def gemini_answer_chunk(text: str, *, finish_reason: str | None = None) -> objec
     return gemini_chunk(gemini_part(text), finish_reason=finish_reason)
 
 
-def gemini_usage(input_tokens: int, output_tokens: int, total_tokens: int) -> object:
+def gemini_usage(
+    input_tokens: int,
+    output_tokens: int,
+    total_tokens: int,
+    *,
+    thoughts_tokens: int | None = None,
+    cached_tokens: int | None = None,
+) -> object:
     return SimpleNamespace(
         prompt_token_count=input_tokens,
         candidates_token_count=output_tokens,
         total_token_count=total_tokens,
+        thoughts_token_count=thoughts_tokens,
+        cached_content_token_count=cached_tokens,
     )
 
 

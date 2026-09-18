@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Protocol, runtime_checkable
 
@@ -56,6 +56,7 @@ class StructuredAuthorCompletion:
     provider_latency_ms: int | None = None
     endpoint: str | None = None
     chunk_count: int | None = None
+    response_metadata: Mapping[str, object] | None = None
 
 
 @runtime_checkable
@@ -106,6 +107,7 @@ class TextAuthorCompletion:
     provider_latency_ms: int | None = None
     endpoint: str | None = None
     chunk_count: int | None = None
+    response_metadata: Mapping[str, object] | None = None
 
 
 @dataclass(frozen=True, slots=True)

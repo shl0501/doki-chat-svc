@@ -436,7 +436,18 @@ def test_r5_assessor_and_final_preserve_ch3_archive_document_order() -> None:
         ChatMessage(ChatRole.ASSISTANT, "현재 history 서윤"),
     )
     prior = (_ch1_archive(), _ch2_archive())
-    compiler = _compiler(_CH3_CONTENT)
+    # The archive-order contract below is a `character` context-mode property. The
+    # served frame runs the assessor in `scene` mode (no persona, no prior-chapter
+    # references), so pin the mode explicitly instead of the pointer-current default.
+    character_frame = replace(
+        _CH3_CONTENT.prompt_frame,
+        assessment=replace(_CH3_CONTENT.prompt_frame.assessment, context_mode="character"),
+    )
+    compiler = compiler_for_bundle(
+        _CH3_CONTENT.prompt_bundle,
+        character_frame,
+        chapter_definition=_CH3_CONTENT.definition,
+    )
     common = {
         "persona": _r5(),
         "relationship_profile": _profile(_CH3_CONTENT),
@@ -508,6 +519,50 @@ def test_r5_assessor_and_final_preserve_ch3_archive_document_order() -> None:
         ChatRole.USER,
         "서윤 씨를 좋아해요. 우리 사귈래요?",
     )
+
+
+def test_served_scene_mode_assessor_omits_prior_chapter_references() -> None:
+    """Pointer-current assessor wire: scene context → contract → history → turn.
+
+    Prior-chapter archives still reach the final writer (document order above), but the
+    assessor classifies the current turn from the scene and the current history alone.
+    """
+    contract = _CH3_CONTENT.contract
+    assert _CH3_CONTENT.prompt_frame.assessment.context_mode == "scene"
+    history = (
+        ChatMessage(ChatRole.USER, "현재 history 사용자"),
+        ChatMessage(ChatRole.ASSISTANT, "현재 history 서윤"),
+    )
+    assessment = _compiler(_CH3_CONTENT).compile_assessment(
+        persona=_r5(),
+        relationship_profile=_profile(_CH3_CONTENT),
+        contract=contract,
+        assets=_CH3_CONTENT.assets,
+        required_predecessors=(ACTIVE_CH1_UID, ACTIVE_CH2_UID),
+        prompt_input=AssessmentPromptInput(
+            chapter_key=contract.chapter_key,
+            scene_key=contract.scene_key,
+            meeting_context=None,
+            history=history,
+            current_user_message="현재 evidence 사용자",
+            character_dialogue="현재 evidence 서윤",
+            prior_chapter_transcripts=(_ch1_archive(), _ch2_archive()),
+        ),
+    )
+    assert tuple(message.role for message in assessment.messages) == (
+        ChatRole.SYSTEM,
+        ChatRole.SYSTEM,
+        ChatRole.USER,
+        ChatRole.ASSISTANT,
+        ChatRole.USER,
+    )
+    assert assessment.messages[0].content.startswith("[ASSESSMENT_CONTEXT]")
+    assert "[CANON / FACTS]" not in assessment.messages[0].content
+    assert assessment.messages[2:4] == history
+    assert assessment.messages[4].content.startswith("[CURRENT_COMMITTED_TURN]")
+    # Provenance still records the archives the run carried, even though the assessor
+    # wire does not render them.
+    assert assessment.prior_chapter_uids == (str(ACTIVE_CH1_UID), str(ACTIVE_CH2_UID))
 
 
 def test_r5_rejects_wrong_predecessor_stage() -> None:
@@ -592,7 +647,7 @@ def test_r5_context_contracts_keep_past_context_only_and_final_act_authoritative
     assert "반응 고리의 trigger는 사용자가 방금 한 말로 판단한다" in dialogue_wire
     assert "현재 장면의 사실이나 현재 관계 프로파일보다 우선하지 않는다" in dialogue_wire
     assert (
-        "과거 transcript의 발화를 현재 impact나 topic evidence로 다시 평가하지 않는다"
+        "과거 transcript의 발화를 현재 reason이나 topic evidence로 다시 평가하지 않는다"
         in assessment_wire
     )
     assert "evidence는 현재 committed pair" in assessment_wire

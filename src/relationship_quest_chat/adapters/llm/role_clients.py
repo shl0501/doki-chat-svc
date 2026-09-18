@@ -45,11 +45,28 @@ class EnvRoleClientFactory:
     def __init__(
         self,
         *,
-        langfuse_tracing: bool = False,
+        langfuse_tracing: bool | None = None,
         require_async_dialogue: bool = False,
     ) -> None:
+        """`langfuse_tracing=None` resolves from the environment at assembly time.
+
+        The service and worker entry points construct this factory with no
+        arguments, so a hardcoded default is the difference between a traced
+        deployment and a blind one. Resolution happens inside `clients_for`
+        because `.env` is only loaded there.
+        """
+
         self._langfuse_tracing = langfuse_tracing
         self._require_async_dialogue = require_async_dialogue
+
+    def _tracing_enabled(self) -> bool:
+        if self._langfuse_tracing is not None:
+            return self._langfuse_tracing
+        if os.environ.get("LANGFUSE_TRACING_ENABLED", "").strip().lower() == "false":
+            return False
+        return bool(
+            os.environ.get("LANGFUSE_PUBLIC_KEY") and os.environ.get("LANGFUSE_SECRET_KEY")
+        )
 
     def clients_for(
         self,
@@ -75,14 +92,15 @@ class EnvRoleClientFactory:
             raise ValueError("generation profile is missing user_final model config") from None
 
         load_dotenv(_REPO_ROOT / ".env")
+        langfuse_tracing = self._tracing_enabled()
         dialogue = _role_client(
             generation_profile.model_configs["dialogue"],
-            langfuse_tracing=self._langfuse_tracing,
+            langfuse_tracing=langfuse_tracing,
         )
         assessor = (
             _role_client(
                 generation_profile.model_configs["assessor"],
-                langfuse_tracing=self._langfuse_tracing,
+                langfuse_tracing=langfuse_tracing,
             )
             if prompt_bundle.assessment is not None
             else None
@@ -90,14 +108,14 @@ class EnvRoleClientFactory:
         final = (
             _role_client(
                 generation_profile.model_configs["final"],
-                langfuse_tracing=self._langfuse_tracing,
+                langfuse_tracing=langfuse_tracing,
             )
             if prompt_bundle.final_dialogue is not None
             else None
         )
         user_final = _role_client(
             user_final_config,
-            langfuse_tracing=self._langfuse_tracing,
+            langfuse_tracing=langfuse_tracing,
         )
         if (
             prompt_bundle.dialogue.response_schema_version

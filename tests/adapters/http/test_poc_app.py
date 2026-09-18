@@ -13,19 +13,16 @@ from __future__ import annotations
 import importlib
 import sys
 
-from tests.support.http_app import install_app, isolate_lifespan
+import pytest
 
+from relationship_quest_chat.adapters.http.service import RunStore
+from tests.support.content import (
+    OTHER_ACTIVE_CH1_UID,
+    OTHER_ACTIVE_CHARACTER_UID,
+)
+from tests.support.http_app import LOCAL_ENV, install_app
+from tests.support.scripted_pipeline import ScriptedPipeline, ScriptedPipelineFactory
 
-class _FakeDraftHub:
-    def __init__(self) -> None:
-        self.start_calls = 0
-        self.stop_calls = 0
-
-    async def start(self) -> None:
-        self.start_calls += 1
-
-    async def stop(self) -> None:
-        self.stop_calls += 1
 
 def test_importing_app_module_does_not_require_gemini_api_key(monkeypatch) -> None:
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
@@ -42,12 +39,28 @@ def test_importing_app_module_does_not_require_gemini_api_key(monkeypatch) -> No
     assert module._store._pipeline_factory._factory is None
 
 
-def test_app_lifespan_starts_and_stops_the_draft_hub_once(monkeypatch) -> None:
-    hub = _FakeDraftHub()
-    isolate_lifespan(monkeypatch)
+def test_send_message_does_not_create_a_generation_job(monkeypatch: pytest.MonkeyPatch) -> None:
+    """집을 프로세스가 없는 잡을 만들지 않는다.
 
-    with install_app(monkeypatch, draft_hub=hub) as lifespan_client:
-        assert lifespan_client.get("/live").status_code == 200
-        assert hub.start_calls == 1
+    generation-worker가 사라진 뒤 `WORKER`/`PENDING` 잡은 아무도 집지 않는다. 그 행은
+    쌓이기만 하는 데서 그치지 않고 run을 막는다 — `PENDING`이 활성 상태라 살아 있는
+    inline `POST /messages:stream` 경로가 같은 run에서 `GenerationInProgress`로 막힌다.
+    """
 
-    assert hub.stop_calls == 1
+    store = RunStore(pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()))
+    store.create(
+        character_uid=OTHER_ACTIVE_CHARACTER_UID,
+        chapter_uid=OTHER_ACTIVE_CH1_UID,
+        run_id="run_1",
+        user_id="user_1",
+    )
+    client = install_app(monkeypatch, store=store, env=LOCAL_ENV)
+
+    response = client.post(
+        "/v1/runs/run_1/messages",
+        json={"clientMessageId": "cm-no-job", "userMessage": "안녕"},
+        headers={"X-User-Id": "user_1"},
+    )
+
+    assert response.status_code == 202
+    assert store._repository.generation_jobs_for("run_1") == ()

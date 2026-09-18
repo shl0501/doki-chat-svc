@@ -22,6 +22,7 @@ from relationship_quest_chat.domain.topic.models import (
     TopicEventKind,
 )
 from relationship_quest_chat.ports.author import AuthorClientError
+from tests.support.affinity import PASSING_REASON_CYCLE, PASSING_TURNS
 from tests.support.assessment_drain import drain_store_assessments
 from tests.support.content import (
     ACTIVE_CH1_UID,
@@ -264,26 +265,40 @@ def final_dialogue_transport_failure() -> AuthorClientError:
     return AuthorClientError("gemini request timed out")
 
 
+# ch1 게이트는 `affinity` 하나다(SDD 09 §5). 같은 코드를 되풀이하면 novelty가 깎이고 한
+# 카테고리만 쌓으면 상한 40에 걸리므로, 다섯 카테고리를 한 번씩 도는 공용 주기를 쓴다.
+# 세 스크립트의 길이는 `PASSING_TURNS`로 함께 움직인다.
+_CH1_MUSICAL_TURN_INDEX = 2
+
+
+def _ch1_pass_assess_script() -> list[StubAssessment]:
+    return [
+        StubAssessment(
+            simple_assessment(
+                reason_code,
+                axis,
+                topics=(
+                    (musical_preference_disclosed("뮤지컬을 자주 보러 가요"),)
+                    if index == _CH1_MUSICAL_TURN_INDEX
+                    else ()
+                ),
+            )
+        )
+        for index, (reason_code, axis) in enumerate(PASSING_REASON_CYCLE)
+    ]
+
+
 CH1_PASS_DIALOGUE_SCRIPT = [
     StubDialogue("아, 그런 생각 자주 해요."),
     StubDialogue("조금 더 이야기해 볼래요?"),
     StubDialogue("저는 뮤지컬을 자주 보러 가요. 같은 장면도 배우마다 달라서 재미있더라고요."),
     StubDialogue("계속해 주실래요?"),
+    StubDialogue("그렇게 받아치실 줄은 몰랐어요."),
+    StubDialogue("저도 그 얘기가 반가웠어요."),
 ]
 
 
-CH1_PASS_ASSESS_SCRIPT = [
-    StubAssessment(simple_assessment("RESPECTFUL_CURIOSITY", RelationshipAxis.FAMILIARITY)),
-    StubAssessment(simple_assessment("THOUGHTFUL_SELF_DISCLOSURE", RelationshipAxis.TRUST)),
-    StubAssessment(
-        simple_assessment(
-            "RESPECTFUL_CURIOSITY",
-            RelationshipAxis.FAMILIARITY,
-            topics=(musical_preference_disclosed("뮤지컬을 자주 보러 가요"),),
-        )
-    ),
-    StubAssessment(simple_assessment("THOUGHTFUL_SELF_DISCLOSURE", RelationshipAxis.TRUST)),
-]
+CH1_PASS_ASSESS_SCRIPT = _ch1_pass_assess_script()
 
 
 CH1_PASS_MESSAGES = (
@@ -291,6 +306,8 @@ CH1_PASS_MESSAGES = (
     "저는 평소에 조용한 카페에서 책 읽는 걸 즐기는 편이에요.",
     "이 동네에는 자주 오시는 편인가요?",
     "저는 주말마다 이 근처를 산책하곤 해요.",
+    "그렇게 정색하고 말씀하시니까 그 표정은 좀 반칙인데요.",
+    "저도 걷는 걸 좋아해서 그 얘기가 반가웠어요.",
 )
 
 
@@ -304,24 +321,8 @@ def ch1_pass_pipeline() -> ScriptedPipeline:
     """대표 활성 캐릭터 ch1을 PASS까지 끌고 가는 결정론적 스크립트."""
 
     return ScriptedPipeline(
-        dialogue_script=[
-            StubDialogue("아, 그런 생각 자주 해요. 오늘은 날도 괜찮네요."),
-            StubDialogue("음… 듣고 보니 그렇네요. 조금 더 이야기해 볼래요?"),
-            StubDialogue(CH1_PASS_MUSICAL_LINE),
-            StubDialogue("그 말, 의외로 마음에 남네요. 계속해 주실래요?"),
-        ],
-        assess_script=[
-            StubAssessment(simple_assessment("RESPECTFUL_CURIOSITY", RelationshipAxis.FAMILIARITY)),
-            StubAssessment(simple_assessment("THOUGHTFUL_SELF_DISCLOSURE", RelationshipAxis.TRUST)),
-            StubAssessment(
-                simple_assessment(
-                    "RESPECTFUL_CURIOSITY",
-                    RelationshipAxis.FAMILIARITY,
-                    topics=(musical_preference_disclosed("뮤지컬을 자주 보러 가요"),),
-                )
-            ),
-            StubAssessment(simple_assessment("THOUGHTFUL_SELF_DISCLOSURE", RelationshipAxis.TRUST)),
-        ],
+        dialogue_script=list(CH1_PASS_DIALOGUE_SCRIPT),
+        assess_script=_ch1_pass_assess_script(),
         final_script=[StubDialogue("좋아요. 작품이랑 일정은 맞춰 봐요.")],
     )
 
@@ -351,36 +352,20 @@ CH1_FINAL_LINE = "좋아요. 작품이랑 일정은 맞춰 봐요."
 def ch1_pass_pipeline_with_user_final() -> ScriptedPipeline:
     """ch1 PASS를 결정론적으로 유도하는 스크립트(`tests/test_poc_carryover_lineage.py`와 같은 패턴).
 
-    홀수 턴 RESPECTFUL_CURIOSITY/FAMILIARITY, 짝수 턴 THOUGHTFUL_SELF_DISCLOSURE/TRUST →
-    4턴이면 positiveMeaningfulTurns>=4·distinctPositiveReasons>=2. 3턴째 캐릭터 대사가
+    ch1 게이트는 `affinity` 하나이므로(SDD 09 §5) 다섯 카테고리를 고루 쌓는 공용 주기를
+    그대로 돌려 목표 50을 넘긴다. 3턴째 캐릭터 대사가
     `CHARACTER_PREFERENCE_DISCLOSED:MUSICAL`을 실어 prerequisite까지 채운다.
     """
 
+    dialogue_script = [
+        StubDialogue(CH1_PASS_MUSICAL_LINE)
+        if index == _CH1_MUSICAL_TURN_INDEX
+        else StubDialogue(f"그 말, 의외로 마음에 남네요. 조금 더 들려줄래요? ({index + 1})")
+        for index in range(PASSING_TURNS)
+    ]
     return ScriptedPipeline(
-        dialogue_script=[
-            StubDialogue("아, 그런 생각 자주 해요. 오늘은 날도 괜찮네요."),
-            StubDialogue("음… 듣고 보니 그렇네요. 조금 더 이야기해 볼래요?"),
-            StubDialogue(CH1_PASS_MUSICAL_LINE),
-            StubDialogue("그 말, 의외로 마음에 남네요. 계속해 주실래요?"),
-        ],
-        assess_script=[
-            StubAssessment(
-                simple_assessment("RESPECTFUL_CURIOSITY", RelationshipAxis.FAMILIARITY)
-            ),
-            StubAssessment(
-                simple_assessment("THOUGHTFUL_SELF_DISCLOSURE", RelationshipAxis.TRUST)
-            ),
-            StubAssessment(
-                simple_assessment(
-                    "RESPECTFUL_CURIOSITY",
-                    RelationshipAxis.FAMILIARITY,
-                    topics=(musical_preference_disclosed("뮤지컬을 자주 보러 가요"),),
-                )
-            ),
-            StubAssessment(
-                simple_assessment("THOUGHTFUL_SELF_DISCLOSURE", RelationshipAxis.TRUST)
-            ),
-        ],
+        dialogue_script=dialogue_script,
+        assess_script=_ch1_pass_assess_script(),
         user_final_script=[StubUserFinalMessage(CH1_PASS_PROPOSAL)],
         final_script=[StubDialogue(CH1_FINAL_LINE)],
     )

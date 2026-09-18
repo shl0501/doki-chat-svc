@@ -6,7 +6,7 @@ from uuid import UUID
 
 from relationship_quest_chat.domain.chapter.limits import CHAPTER_TURN_LIMIT
 from relationship_quest_chat.domain.objective.models import NEXT_DATE_CONFIRMED_MUSICAL
-from relationship_quest_chat.domain.relationship.models import RelationshipAxis, Stage
+from relationship_quest_chat.domain.relationship.models import Stage
 
 CHAPTER_OUTCOME_EVALUATOR_VERSION_V1 = "core-chapter-outcome-evaluator-v1"
 CHAPTER_OUTCOME_EVALUATOR_VERSION_V2 = "core-chapter-outcome-evaluator-v2"
@@ -107,7 +107,6 @@ class JudgeRuleSet:
     metric_catalog_version: str
     chapter_outcome_evaluator_version: str
     turn_limit: int
-    minimum_scores: tuple[tuple[RelationshipAxis, int], ...]
     minimum_meaningful_turns: int
     minimum_distinct_positive_reasons: int
     required_flags: frozenset[str]
@@ -118,8 +117,6 @@ class JudgeRuleSet:
     # `ChapterOutcome.FAIL`; only the reason codes differ.
     readiness_minimum_positive_meaningful_turns: int
     readiness_minimum_distinct_positive_reasons: int
-    readiness_attraction_floor: int
-    readiness_comfort_floor: int
 
     @classmethod
     def bootstrap(cls) -> JudgeRuleSet:
@@ -127,18 +124,11 @@ class JudgeRuleSet:
 
     @classmethod
     def early_clear_v3(cls) -> JudgeRuleSet:
-        axis = RelationshipAxis
         return cls(
             version=JUDGE_RULE_SET_VERSION_V3,
             metric_catalog_version=METRIC_CATALOG_VERSION_V3,
             chapter_outcome_evaluator_version=CHAPTER_OUTCOME_EVALUATOR_VERSION_V3,
             turn_limit=CHAPTER_TURN_LIMIT,
-            minimum_scores=(
-                (axis.FAMILIARITY, 25),
-                (axis.TRUST, 20),
-                (axis.COMFORT, 25),
-                (axis.ATTRACTION, 20),
-            ),
             minimum_meaningful_turns=4,
             minimum_distinct_positive_reasons=2,
             required_flags=frozenset(),
@@ -148,8 +138,6 @@ class JudgeRuleSet:
             ),
             readiness_minimum_positive_meaningful_turns=4,
             readiness_minimum_distinct_positive_reasons=2,
-            readiness_attraction_floor=14,
-            readiness_comfort_floor=18,
         )
 
     @classmethod
@@ -160,7 +148,6 @@ class JudgeRuleSet:
             metric_catalog_version=METRIC_CATALOG_VERSION_V2,
             chapter_outcome_evaluator_version=CHAPTER_OUTCOME_EVALUATOR_VERSION_V2,
             turn_limit=target.turn_limit,
-            minimum_scores=target.minimum_scores,
             minimum_meaningful_turns=target.minimum_meaningful_turns,
             minimum_distinct_positive_reasons=target.minimum_distinct_positive_reasons,
             required_flags=target.required_flags,
@@ -172,8 +159,6 @@ class JudgeRuleSet:
             readiness_minimum_distinct_positive_reasons=(
                 target.readiness_minimum_distinct_positive_reasons
             ),
-            readiness_attraction_floor=target.readiness_attraction_floor,
-            readiness_comfort_floor=target.readiness_comfort_floor,
         )
 
     @classmethod
@@ -184,7 +169,6 @@ class JudgeRuleSet:
             metric_catalog_version=METRIC_CATALOG_VERSION_V1,
             chapter_outcome_evaluator_version=CHAPTER_OUTCOME_EVALUATOR_VERSION_V1,
             turn_limit=target.turn_limit,
-            minimum_scores=target.minimum_scores,
             minimum_meaningful_turns=8,
             minimum_distinct_positive_reasons=3,
             required_flags=frozenset(
@@ -198,8 +182,6 @@ class JudgeRuleSet:
             readiness_minimum_distinct_positive_reasons=(
                 target.readiness_minimum_distinct_positive_reasons
             ),
-            readiness_attraction_floor=target.readiness_attraction_floor,
-            readiness_comfort_floor=target.readiness_comfort_floor,
         )
 
     @classmethod
@@ -211,33 +193,3 @@ class JudgeRuleSet:
         if version == CHAPTER_OUTCOME_EVALUATOR_VERSION_V3:
             return cls.early_clear_v3()
         raise ValueError(f"unsupported chapter outcome evaluator: {version}")
-
-
-@dataclass(frozen=True, slots=True)
-class JudgeMetrics:
-    scores: tuple[tuple[RelationshipAxis, int], ...]
-    positive_meaningful_turns: int
-    distinct_positive_reasons: tuple[str, ...]
-    flags: tuple[str, ...]
-    objective_keys: tuple[str, ...]
-    objective_ledger_digest: str | None
-    terminal_blockers: tuple[str, ...]
-
-
-@dataclass(frozen=True, slots=True)
-class JudgeDecision:
-    outcome: ChapterOutcome
-    reason_codes: tuple[str, ...]
-    metrics: JudgeMetrics
-    objective_key: str
-    unlocked_objective_key: str | None
-    completion_action: ChapterCompletionAction
-    target_stage: Stage | None
-    next_chapter_uid: UUID | None
-    digest: str
-
-    def __post_init__(self) -> None:
-        if self.next_chapter_uid is not None and not isinstance(
-            self.next_chapter_uid, UUID
-        ):
-            raise TypeError("next_chapter_uid must be a UUID or None")

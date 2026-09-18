@@ -30,7 +30,7 @@ from tests.support.paths import DATA_DIR
 DATA = DATA_DIR
 ACTIVE_QUEST_REVISION = active_quest_revision(ACTIVE_CHARACTER_UID)
 ACTIVE_PERSONA_REVISION = active_persona_revision(ACTIVE_CHARACTER_UID)
-ACTIVE_BUNDLE_REVISION = "lee-seoyeon-first-meeting-cafe-r15"
+ACTIVE_BUNDLE_REVISION = "lee-seoyeon-first-meeting-cafe-r19"
 
 
 def _compile(data_dir: Path):

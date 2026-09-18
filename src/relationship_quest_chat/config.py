@@ -15,7 +15,7 @@ from typing import Literal
 
 from sqlalchemy.engine import URL
 
-from relationship_quest_chat.domain.turn_output import GenerationExecutionMode, TtsDispatchMode
+from relationship_quest_chat.domain.turn_output import TtsDispatchMode
 
 Environment = Literal["development", "test", "production"]
 DatabaseRole = Literal["runtime", "migration", "content"]
@@ -149,14 +149,6 @@ def _tts_dispatch_mode(env: Mapping[str, str]) -> TtsDispatchMode:
         raise SettingsError(f"RQC_TTS_DISPATCH_MODE must be one of: {allowed}") from error
 
 
-def _generation_execution_mode(env: Mapping[str, str]) -> GenerationExecutionMode:
-    raw = _optional(env, "GENERATION_EXECUTION_MODE") or GenerationExecutionMode.WORKER.value
-    try:
-        return GenerationExecutionMode(raw)
-    except ValueError as error:
-        raise SettingsError("GENERATION_EXECUTION_MODE must be worker or inline") from error
-
-
 def _positive_float(env: Mapping[str, str], name: str, default: float) -> float:
     raw = _optional(env, name)
     if raw is None:
@@ -235,8 +227,6 @@ class RuntimeSettings:
     assessment_retry_budget_seconds: float
     assessment_backoff_max_seconds: float
     worker_backoff_base_seconds: float
-    generation_max_in_flight: int
-    generation_execution_mode: GenerationExecutionMode
     inline_generation_max_in_flight: int
     inline_generation_max_waiters: int | None
     inline_generation_wait_timeout_seconds: float | None
@@ -264,6 +254,7 @@ class RuntimeSettings:
     provider_tpm: int = 0
     generation_fleet_budget_path: str | None = None
     run_events_enabled: bool = True
+    chip_run_events_publish: bool = True
     session_heads_enabled: bool = True
     execution_state_enabled: bool = True
     process_owned_generation_enabled: bool = True
@@ -307,6 +298,7 @@ class RuntimeSettings:
             provider_tpm=provider_budget.tokens_per_minute,
             generation_fleet_budget_path=_optional(env, "RQC_GENERATION_FLEET_BUDGET_PATH"),
             run_events_enabled=_boolean(env, "RQC_RUN_EVENTS_ENABLED", True),
+            chip_run_events_publish=_boolean(env, "RQC_CHIP_RUN_EVENTS_PUBLISH", True),
             session_heads_enabled=_boolean(env, "RQC_SESSION_HEADS_ENABLED", True),
             execution_state_enabled=_boolean(env, "RQC_EXECUTION_STATE_ENABLED", True),
             process_owned_generation_enabled=_boolean(
@@ -336,8 +328,6 @@ class RuntimeSettings:
             worker_backoff_base_seconds=_positive_float(
                 env, "RQC_WORKER_BACKOFF_BASE_SECONDS", 2.0
             ),
-            generation_max_in_flight=_positive_int(env, "RQC_GENERATION_MAX_IN_FLIGHT", 8),
-            generation_execution_mode=_generation_execution_mode(env),
             inline_generation_max_in_flight=_positive_int(
                 env, "RQC_INLINE_GENERATION_MAX_IN_FLIGHT", 8
             ),
@@ -419,10 +409,7 @@ class RuntimeSettings:
             raise SettingsError("RQC_AUTH_MODE must be local or trusted-header")
         if self.environment == "production" and self.cors_origins:
             raise SettingsError("RQC_CORS_ORIGINS must be unset in production")
-        if (
-            self.generation_execution_mode is GenerationExecutionMode.INLINE
-            and self.worker_lease_seconds <= self.provider_timeout_seconds
-        ):
+        if self.worker_lease_seconds <= self.provider_timeout_seconds:
             raise SettingsError(
                 "RQC_WORKER_LEASE_SECONDS must be greater than RQC_PROVIDER_TIMEOUT_SECONDS"
             )
@@ -443,15 +430,6 @@ class RuntimeSettings:
             raise SettingsError(
                 "RQC_DB_POOL_SIZE + RQC_DB_MAX_OVERFLOW must be >= "
                 "RQC_ASSESSMENT_MAX_IN_FLIGHT + 2 for assessment-worker"
-            )
-
-    def validate_generation(self) -> None:
-        self._validate_worker_base("chat-generation-worker")
-        minimum = self.generation_max_in_flight + 2
-        if self.db_pool_size + self.db_max_overflow < minimum:
-            raise SettingsError(
-                "RQC_DB_POOL_SIZE + RQC_DB_MAX_OVERFLOW must be >= "
-                "RQC_GENERATION_MAX_IN_FLIGHT + 2 for chat-generation-worker"
             )
 
     def validate_job(self, role: DatabaseRole) -> None:

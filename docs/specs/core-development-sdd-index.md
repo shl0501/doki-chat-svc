@@ -13,6 +13,8 @@
 | 5 | `05-seed-golden-dataset-core-proof-evaluation-sdd-v1.md` | Legacy Golden v1~v4 운영 기준 v1.5 | 과거 dataset·Langfuse 실행 재현 |
 | 6 | `06-split-dialogue-async-assessment-final-settlement-sdd-v1.md` | Draft v1.7 · 대표 live 검증 기준 | split prompt/model, Golden v5, ordered projector, settlement barrier, Langfuse live runner |
 | 7 | `07-chapter-contract-generalization-first-date-runtime-sdd-v1.md` | Draft v1.1 · 로컬 replay 검증 기준(live는 Phase D) | `ChapterContract`/게이트 표 일반화, 라우터 레지스트리, persona ByStage(r4), 챕터 2 `FIRST_DATE_MUSICAL` beat·정산 stub runtime |
+| 8 | `08-some-date-yajang-runtime-sdd-v1.md` | Draft v1.1 | 챕터 3 야장 계약 슬롯, 일반화 2건 |
+| 9 | `09-affinity-progression-vocab-v3-parallel-assessor-sdd-v1.md` | Draft v1.0 · 미구현 | 공략도 진행도(evidence 원장 위 결정론 누적기)·readiness 게이트 교체, 어휘 v3(22종)·assessor 스키마 v2, 턴 DTO `affinity`/`reaction`, writer와 병렬인 assessor, api-svc 경계(ADR-0017) |
 
 ## 의존 순서
 
@@ -24,6 +26,8 @@
        └─ 05 Seed Golden & Evaluation
              └─ 06 Split Runtime & Final Settlement
                    └─ 07 Chapter Contract Generalization & First-Date Runtime
+                         └─ 08 Some-Date Yajang Runtime
+                               └─ 09 Affinity Progression · Vocab v3 · Parallel Assessor
 ```
 
 현재 C1 baseline의 결합형 dialogue+assessment replay와 Golden v1~v4는 회귀 증거로 보존한다.

@@ -8,8 +8,8 @@ from relationship_quest_chat.adapters.http.service import (
     RunStore,
 )
 from relationship_quest_chat.assessment_worker.loop import AssessmentWorker, WorkerConfig
-from relationship_quest_chat.domain.relationship.models import RelationshipAxis
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
+from tests.support.affinity import PASSING_REASON_CYCLE
 from tests.support.content import (
     ACTIVE_CH1_UID,
     ACTIVE_CHARACTER_UID,
@@ -31,14 +31,16 @@ WORKER_FINAL_LINE = "좋아요. 작품이랑 일정은 맞춰 봐요."
 WORKER_PROPOSAL = "다음에 같이 뮤지컬 보러 가실래요?"
 
 
-# 4턴이면 ch1 PASS 조건(positive meaningful >= 4, distinct reasons >= 2, 3턴째 대사의
-# CHARACTER_PREFERENCE_DISCLOSED:MUSICAL)을 정확히 채운다 —
-# `tests/test_poc_store_persistence.py`의 PASS 스크립트와 같은 구성이다.
+# ch1 게이트는 `affinity` 하나다(SDD 09 §5). 다섯 카테고리를 한 번씩 도는 공용 주기를
+# 그대로 돌려 목표 50을 넘기고, 3턴째 대사가 CHARACTER_PREFERENCE_DISCLOSED:MUSICAL을
+# 함께 싣는다.
 WORKER_TURNS: tuple[tuple[str, str], ...] = (
     ("안녕하세요, 만나서 반가워요.", "아, 그런 생각 자주 해요. 오늘은 날도 괜찮네요."),
     ("저는 조용한 카페에서 책 읽는 걸 즐겨요.", "음… 듣고 보니 그렇네요. 조금 더 이야기해 볼래요?"),
     ("요즘 공연은 자주 보시는 편인가요?", WORKER_MUSICAL_LINE),
     ("저는 주말마다 이 근처를 산책해요.", "그 말, 의외로 마음에 남네요. 계속해 주실래요?"),
+    ("그렇게 받아치실 줄은 몰랐어요.", "저도 가끔은 이럽니다."),
+    ("저도 걷는 걸 좋아해서 반가웠어요.", "그럼 다음엔 같이 걸어요."),
 )
 
 
@@ -85,14 +87,18 @@ class TurnKeyedPipeline:
 def default_assessments() -> dict[str, object]:
     users = [user for user, _ in WORKER_TURNS]
     return {
-        users[0]: simple_assessment("RESPECTFUL_CURIOSITY", RelationshipAxis.FAMILIARITY),
-        users[1]: simple_assessment("THOUGHTFUL_SELF_DISCLOSURE", RelationshipAxis.TRUST),
-        users[2]: simple_assessment(
-            "RESPECTFUL_CURIOSITY",
-            RelationshipAxis.FAMILIARITY,
-            topics=(musical_preference_disclosed("뮤지컬을 자주 보러 가요"),),
-        ),
-        users[3]: simple_assessment("THOUGHTFUL_SELF_DISCLOSURE", RelationshipAxis.TRUST),
+        user: simple_assessment(
+            reason_code,
+            axis,
+            topics=(
+                (musical_preference_disclosed("뮤지컬을 자주 보러 가요"),)
+                if index == 2
+                else ()
+            ),
+        )
+        for index, (user, (reason_code, axis)) in enumerate(
+            zip(users, PASSING_REASON_CYCLE, strict=True)
+        )
     }
 
 
@@ -118,10 +124,12 @@ def assessment_worker(
     config: WorkerConfig | None = None,
     clock=time.time,
 ) -> AssessmentWorker:
+    # 기본 batch_size(4)는 한 챕터를 PASS까지 끄는 `WORKER_TURNS` 한 바퀴보다 작다.
+    # 배치 크기 자체를 보는 테스트는 제 config를 넘기므로, 기본값만 주기에 맞춘다.
     return AssessmentWorker(
         repository=repository,
         pipeline_factory=ScriptedPipelineFactory(pipeline),
-        config=config or WorkerConfig(),
+        config=config or WorkerConfig(batch_size=len(WORKER_TURNS)),
         clock=clock,
     )
 

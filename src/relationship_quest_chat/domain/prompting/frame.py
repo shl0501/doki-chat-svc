@@ -96,7 +96,22 @@ PERSONA_SECTION_KEYS = (
     "lifeConversationMaterial",
 )
 _ASSESSMENT_FIELDS = frozenset({"archiveBoundary", "reasonAxisMatrixIntro", "currentTurnTail"})
-_ASSESSMENT_OPTIONAL = frozenset({"reasonSemantics"})
+_ASSESSMENT_OPTIONAL = frozenset(
+    {"reasonSemantics", "contextMode", "sceneContextIntro", "reasonCodeListIntro"}
+)
+# What the assessor sees before the contract. `character` is the r5 default: the same
+# persona → prior transcripts → relationship-context block the writer gets. `scene` drops
+# the persona canon, behavior loops, and prior-chapter references and keeps only what a
+# behavior classifier needs — who is speaking, where, at which stage, under which scene
+# rules (2026-09-14 affinity-score design §10: the assessor observes user behavior;
+# character preference lives in the weight table, not in the prompt).
+ASSESSMENT_CONTEXT_MODES = frozenset({"character", "scene"})
+DEFAULT_ASSESSMENT_CONTEXT_MODE = "character"
+DEFAULT_SCENE_CONTEXT_INTRO = (
+    "[ASSESSMENT_CONTEXT]\n"
+    "아래는 현재 대화의 장면 사실이다. 캐릭터의 성격·취향은 주어지지 않는다. "
+    "사용자 발화가 어떤 행동인지는 이 장면과 대화 기록만으로 분류한다.\n"
+)
 _FINAL_FIELDS = frozenset(
     {"loopPriority", "outputContract", "responseFocusTemplate", "writeFinalTurn"}
 )
@@ -401,6 +416,18 @@ class AssessmentFrame:
     reason_axis_matrix_intro: str
     current_turn_tail: str
     reason_semantics: str
+    context_mode: str = DEFAULT_ASSESSMENT_CONTEXT_MODE
+    scene_context_intro: str = DEFAULT_SCENE_CONTEXT_INTRO
+    #: 축 없는 세대가 축 표 대신 쓰는 코드 목록 문구. 그 세대를 저작한 프레임에만 있다 —
+    #: 없는 채로 축 없는 어휘를 컴파일하면 `split_assessment`가 거부한다.
+    reason_code_list_intro: str = ""
+
+    def __post_init__(self) -> None:
+        if self.context_mode not in ASSESSMENT_CONTEXT_MODES:
+            raise PromptFrameError(
+                f"assessment.contextMode must be one of {sorted(ASSESSMENT_CONTEXT_MODES)}; "
+                f"got {self.context_mode!r}"
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -510,6 +537,15 @@ def parse_prompt_frame(key: str, payload: dict[str, Any], digest: str) -> Prompt
         # separator of its own — a missing trailing newline glues the intro onto the first row.
         raise PromptFrameError('assessment.reasonAxisMatrixIntro must end with "\\n"')
 
+    reason_code_list_intro = (
+        field(assessment, "reasonCodeListIntro", "assessment.reasonCodeListIntro")
+        if "reasonCodeListIntro" in assessment
+        else ""
+    )
+    if reason_code_list_intro and not reason_code_list_intro.endswith("\n"):
+        # 같은 이유다 — `reason_code_list`도 intro 뒤에 바로 첫 줄을 붙인다.
+        raise PromptFrameError('assessment.reasonCodeListIntro must end with "\\n"')
+
     return PromptFrame(
         schema_version=schema_version,
         revision=revision,
@@ -578,6 +614,17 @@ def parse_prompt_frame(key: str, payload: dict[str, Any], digest: str) -> Prompt
             reason_semantics=field(assessment, "reasonSemantics", "assessment.reasonSemantics")
             if "reasonSemantics" in assessment
             else "",
+            context_mode=(
+                _text(assessment["contextMode"], "assessment.contextMode")
+                if "contextMode" in assessment
+                else DEFAULT_ASSESSMENT_CONTEXT_MODE
+            ),
+            scene_context_intro=(
+                field(assessment, "sceneContextIntro", "assessment.sceneContextIntro")
+                if "sceneContextIntro" in assessment
+                else DEFAULT_SCENE_CONTEXT_INTRO
+            ),
+            reason_code_list_intro=reason_code_list_intro,
         ),
         final_dialogue=FinalFrame(
             loop_priority=field(final, "loopPriority", "finalDialogue.loopPriority"),
@@ -737,7 +784,10 @@ def _exact_with_optional(
 
 
 __all__ = [
+    "ASSESSMENT_CONTEXT_MODES",
+    "DEFAULT_ASSESSMENT_CONTEXT_MODE",
     "DEFAULT_CHARACTER_CONTEXT_FRAME",
+    "DEFAULT_SCENE_CONTEXT_INTRO",
     "PERSONA_SECTION_KEYS",
     "PLACEHOLDERS",
     "PROMPT_FRAME_SCHEMA_VERSION",

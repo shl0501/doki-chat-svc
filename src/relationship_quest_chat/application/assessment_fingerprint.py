@@ -40,6 +40,8 @@ def assessment_input_fingerprint(
                 ),
                 "history": [message.as_dict() for message in prompt_input.history],
                 "currentUserMessage": prompt_input.current_user_message,
+                # 커밋 전 입력(SDD 09 §8.2)에서는 None이다. 해시 재료의 자리는 그대로
+                # 두므로 대사가 있는 커밋 입력의 fingerprint는 바이트 불변이다.
                 "characterDialogue": prompt_input.character_dialogue,
                 "priorChapterTranscripts": [
                     {

@@ -18,9 +18,9 @@ jobs:
 # 장기 실행 역할. 선언 순서 = 롤아웃 순서. check가 있는 역할은 그 check가
 # 전부 통과한 뒤에야 어떤 서비스도 교체된다(부분 배포 차단).
 #
-# generation 역할은 없다 — API가 GENERATION_EXECUTION_MODE=inline으로 생성을 직접
-# 수행한다. 모드와 토폴로지의 결합이 이 파일 하나에 있다: generation을 되살리려면
-# 역할을 여기 추가하고 아래 environment의 inline을 제거하는 것이 같은 커밋이어야 한다.
+# generation 역할은 없다 — API 프로세스가 생성을 직접 수행하는 것이 유일한 경로다.
+# 고를 수 있는 모드가 아니므로 environment 에도 적지 않는다. generation-worker 는
+# 코드에서 제거됐고, 되살리려면 워커 코드와 이 역할 선언이 같은 커밋으로 돌아와야 한다.
 roles:
   - name: api
     command: ["relationship-quest-chat-api"]
@@ -28,7 +28,6 @@ roles:
     stop_timeout: 45
     env_profile: chat-svc
     environment:
-      GENERATION_EXECUTION_MODE: "inline"
       # 값은 인프라 사실(Cloud Map 주소), 이름은 이 앱의 것. CD가 terraform이 게시한
       # 주소표(SSM infra/endpoints)에서 풀어 넣는다 — 그래서 terraform은 이 이름을 모른다.
       RQC_TTS_BASE_URL: "${infra.endpoints.voice}"

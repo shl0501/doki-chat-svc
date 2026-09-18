@@ -42,7 +42,7 @@ GET  /v1/runs/{runId}
 POST /v1/runs/{runId}/opening:stream → 200 SSE (turnNo 0)
 POST /v1/runs/{runId}/messages:stream → 200 SSE
   accepted → draft_delta* → draft_reset? → sentence* → output_ready|failed
-POST /v1/runs/{runId}/messages    → 202
+POST /v1/runs/{runId}/messages    → 202 (accept only; creates nothing, produces no dialogue)
 GET  /v1/runs/{runId}/events      + Last-Event-ID
 POST /v1/runs/{runId}/finalize    → synchronous Turn result
 POST /v1/runs/{runId}/end         → synchronous Run DTO (free chat only)
@@ -121,9 +121,20 @@ operation-specific additions. Unknown fields must be ignored by callers.
   "turn": { "used": 0, "remaining": 10, "maximum": 10 },
   "relationship": {
     "stage": "STRANGER",
-    "axes": { "familiarity": 10, "trust": 10, "comfort": 10, "attraction": 5 },
-    "deltas": { "familiarity": 0, "trust": 0, "comfort": 0, "attraction": 0 },
     "blockers": []
+  },
+  "affinity": {
+    "score": 32,
+    "target": 50,
+    "rulesVersion": "affinity-rules-v1",
+    "categoryTotals": { "INTEREST": 17, "CARE": 10, "CHARM": 0, "SINCERITY": 5, "CERTAINTY": 0 },
+    "lastTurn": {
+      "turnNo": 4,
+      "turnTotal": 7,
+      "topCategory": "INTEREST",
+      "gains": [["RESPECTFUL_CURIOSITY", 7]],
+      "penalty": 0
+    }
   },
   "messages": [{ "turnNo": 0, "role": "character", "text": "안녕하세요, 반가워요." }],
   "evaluation": {
@@ -140,6 +151,18 @@ operation-specific additions. Unknown fields must be ignored by callers.
 `chapter.status` is `ACTIVE | RESOLVING | COMPLETED | ABANDONED`. `evaluation.outcome` is
 `PASS | HOLD | FAIL | null`. `messages` is always the canonical full transcript, not a delta.
 When a job exists, `generation` is `{ "generationJobId": "gen_...", "status": "GENERATING | READY | FAILED" }`.
+
+`affinity` is the chapter progress score the app shows as a chip. It is `null` when the chapter
+contract carries no affinity gate — free chat, and archived definitions published before the gate
+existed. chat-svc stores no score: every read recomputes it from the stored evidence ledger with the
+rules version the gate pins, so the same ledger always answers the same way. `score` is clamped to
+`0..100` and `target` is the chapter goal. `categoryTotals` always carries all five categories
+(`INTEREST | CARE | CHARM | SINCERITY | CERTAINTY`). `lastTurn` is `null` until the first turn is
+assessed; its `gains` are `[reasonCode, points]` pairs after the category and turn caps, and its
+`topCategory` is the raw ledger value, which can stay set on a turn whose gains were all capped to 0.
+`relationship` carries only `stage` and `blockers`. The four axes (`familiarity`, `trust`,
+`comfort`, `attraction`) and their per-turn `deltas` were retired: nothing read them, and the
+affinity ledger already answers what they were kept for.
 
 The character's first line (`turnNo: 0`) is **chapter content**, not a runtime setting. When the
 pinned chapter definition carries an authored `opening` (`{ "text" }`), create pins
@@ -159,9 +182,10 @@ the provider is `안녕하세요, 반가워요.` (`source=fallback`).
 ### Turn result DTO
 
 `POST /finalize` returns a full canonical transcript plus the current state. The compatibility
-`POST /messages` never returns dialogue; it returns asynchronous generation acceptance only. The new
-`POST /messages:stream` returns the live SSE contract below. Dialogue arrives on `GET /v1/runs/{runId}/events`
-and on `GET /v1/runs/{runId}` `messages`.
+`POST /messages` never returns dialogue and no longer starts any generation — it only accepts. The
+`POST /messages:stream` route returns the live SSE contract below and is the only route that generates a
+turn. Dialogue arrives on that stream, on `GET /v1/runs/{runId}/events`, and on `GET /v1/runs/{runId}`
+`messages`.
 
 ```json
 {
@@ -169,19 +193,37 @@ and on `GET /v1/runs/{runId}` `messages`.
   "characterDialogue": "저도 반가워요.",
   "userFinalMessage": "혹시 다음에 같이 보러 가실래요?",
   "turn": { "used": 1, "remaining": 9, "maximum": 10 },
-  "relationship": { "stage": "STRANGER", "axes": {}, "deltas": {}, "blockers": [] },
+  "relationship": { "stage": "STRANGER", "blockers": [] },
+  "affinity": { "score": 32, "target": 50, "rulesVersion": "affinity-rules-v1", "categoryTotals": {}, "lastTurn": {} },
   "chapter": { "status": "ACTIVE" },
   "messages": [],
   "evaluation": { "phase": "IN_PROGRESS", "outcome": null, "completionAction": null, "summary": null },
   "settlement": null,
   "unlockedChapterUid": null,
-  "reaction": { "polarity": "POSITIVE", "label": "...", "reasonCodes": [] }
+  "reaction": {
+    "polarity": "POSITIVE",
+    "category": "INTEREST",
+    "turnTotal": 7,
+    "label": "관심",
+    "reasonCodes": ["RESPECTFUL_CURIOSITY"]
+  }
 }
 ```
 
 `characterDialogue` and `userFinalMessage` are the legacy terminal pair: they appear only when the stored run
 actually has one, which today means a run completed through the older proposal path. A settlement-only
 `POST /finalize` completion omits both. `reaction` is present when an assessment is available.
+
+`reaction` is the one-turn chip. On a chapter with an affinity gate the sign of `turnTotal` decides all
+three display fields together: a positive turn reports `POSITIVE`, the `topCategory` of that turn, and
+that category display name (`관심 | 배려 | 매력 | 진심 | 확신`); a negative turn reports `NEGATIVE`, a
+`null` category, and the display name of the reason code that deducted the most (ties break on code
+order); a turn that moves nothing reports `NEUTRAL`, a `null` category, and `변화 없음` — including a turn
+whose gains were all capped to 0, where `affinity.lastTurn.topCategory` is still set. The display strings
+are chat-svc constants and the app may map them again. On a contract with no affinity gate `turnTotal`
+and `category` are `null` and `polarity`/`label` keep their older four-axis meaning. The settlement chip
+returned by `POST /finalize` reports the decision rather than a turn, so it carries the same keys with
+`category` and `turnTotal` `null`. `reasonCodes` is unchanged.
 
 ## 3. Health endpoints
 
@@ -434,6 +476,9 @@ time — content releases never rewrite an open run — so such a run replays wi
 Submit one ordinary user chat turn. Proposal/finalization-like prose remains ordinary chat: only `/finalize`
 can close a chapter.
 
+> **This route produces no dialogue and creates no generation job.** It validates the turn and returns
+> `202`. Nothing generates a reply. Use `POST /v1/runs/{runId}/messages:stream` for dialogue.
+
 ```json
 {
   "userMessage": "안녕하세요. 오늘 이야기 나눌 수 있어서 반가워요.",
@@ -444,8 +489,10 @@ can close a chapter.
 
 `userMessage` is required and 1–4,000 characters. `clientMessageId` is required, 1–128 characters after trim;
 reuse it for every retry of the same turn. Missing, null, or blank values are HTTP `422` with FastAPI
-`{"detail":[...]}`; no generation job is created. The response is always `202 Accepted`; it never waits for
-LLM, TTS, or media output and never returns dialogue.
+`{"detail":[...]}`. The response is always `202 Accepted`; it never waits for LLM, TTS, or media output and
+never returns dialogue. These validation, safety, and idempotency-key rules are the shared turn contract:
+`POST /messages:stream` applies them too, and it is the route where a `clientMessageId` actually names a job
+that a retry can replay.
 
 `ttsClientId` is optional: the app's voice-channel id on the streaming gateway, 1–128 characters after trim.
 chat-svc does not interpret it; after text commit it forwards the id to tts-svc (voice-service) as the
@@ -456,23 +503,26 @@ The internal acceptance marker is `tts:<idempotencyKey>` and is not an SSE event
 `utterance` joins the whole committed dialogue into a single request after commit. A blank string is
 `422` (same rule as `clientMessageId`); omit the field or send `null` for a caption-only turn.
 A retry of the same `clientMessageId` keeps the first accepted `ttsClientId` and ignores a different value.
+That forwarding happens on text commit, so on this route — which commits no text — a supplied `ttsClientId`
+is validated and then goes nowhere.
 
 ```json
-{ "runId": "run_01", "generationJobId": "gen_01", "status": "GENERATING" }
+{ "runId": "run_01" }
 ```
 
-`status` is the job's public generation status: `GENERATING | READY | FAILED`. A first accept is `GENERATING`.
-An idempotent replay of the same `clientMessageId` returns that job's current public status (`READY` or
-`FAILED` after the job finishes). The same `clientMessageId` returns the same job. A different message, or
-`/finalize`, while a job is active returns `409 GENERATION_IN_PROGRESS`; wait for or replay the job's events
-before sending another turn. The inline API admits at most
+**Removed fields:** `generationJobId` and `status`. This route used to enqueue a `WORKER`/`PENDING`
+generation job and name it here. The generation-worker was deleted, so that row was never claimed — and
+because `PENDING` counts as an active generation, the orphaned row also blocked the live
+`POST /messages:stream` route from generating on the same run. The enqueue is gone, so there is no job to
+name and no status to report. A caller that only checks for `202` is unaffected. The inline API admits at most
 `RQC_INLINE_GENERATION_MAX_IN_FLIGHT` (K, default 8) generations per process; its bounded waiters and
 wait timeout are controlled separately. Platform does not change its proxy or client contract for this
-capacity. The generation-worker concurrency setting applies only to the explicit rollback compatibility
-topology.
+capacity.
 
-Failures: `404 RUN_NOT_FOUND`, `409 CHAPTER_NOT_ACTIVE | GENERATION_IN_PROGRESS`,
-`503 FINAL_BARRIER_TIMEOUT`, `400 RUNTIME_ERROR`.
+Failures: `404 RUN_NOT_FOUND`, `409 GENERATION_IN_PROGRESS` (only when `targetAttempt` is supplied — that
+field requires the inline route), `400 RUNTIME_ERROR`, and the input-safety block. The run's chapter state
+and any active generation are no longer consulted, so this route no longer returns `409 CHAPTER_NOT_ACTIVE`
+or `503 FINAL_BARRIER_TIMEOUT`.
 
 ### `POST /v1/runs/{runId}/messages:stream`
 
@@ -680,6 +730,34 @@ stored action key: once the run is `COMPLETED`, any `clientActionId` — the sam
 stored settlement. A run completed earlier through the legacy proposal path replays the terminal line it
 actually stored.
 
+The terminal `settlement` object reports the stored decision:
+
+```json
+{
+  "outcome": "PASS",
+  "requiredCharacterAct": "ACCEPT_WITH_CONDITION",
+  "reasonCodes": ["PASS_RELATIONSHIP_READINESS_MET"],
+  "targetStage": "ACQUAINTANCE",
+  "nextChapterUid": null,
+  "metrics": {
+    "positiveMeaningfulTurns": 4,
+    "distinctPositiveReasons": ["RESPECTFUL_CURIOSITY", "EMPATHETIC_RESPONSE"],
+    "prerequisiteSatisfied": true,
+    "terminalBlockers": []
+  },
+  "affinityScore": 60,
+  "affinityTarget": 50,
+  "affinityCategoryTotals": { "INTEREST": 20, "CARE": 10, "CHARM": 10, "SINCERITY": 10, "CERTAINTY": 10 },
+  "digest": "..."
+}
+```
+
+`affinityScore`, `affinityTarget`, and `affinityCategoryTotals` are the score this settlement judged, copied
+from the stored decision rather than recomputed, so a replay returns what the run was actually settled on.
+All three are `null` when the chapter contract has no affinity gate and on runs settled before the gate was
+published. The body-level `affinity` block is the live recomputed view and can differ in kind: it always
+reflects the current evidence ledger.
+
 Long Platform timeouts apply to `POST /finalize`, `POST /messages:stream`, and `GET /events`, not to the
 compatibility `POST /messages` (that call returns 202 quickly). The two budgets are different in kind.
 `POST /messages:stream` covers provider work through text terminal. `GET /events` recovers durable
@@ -697,8 +775,8 @@ A run left mid-completion by the retired explicit-proposal path — a committed 
 line was never generated — is refused with `409 CHAPTER_NOT_ACTIVE` (`retryable=false`). Settlement-only
 finalize generates no dialogue, so it cannot finish such a run; this is a compatibility quarantine, not a
 recovery. The refusal changes no stored state, and the run stays completable through the legacy path that
-created it. Product traffic does not produce this shape: `POST /messages` is asynchronous acceptance and
-treats proposal-like text as an ordinary turn, so only pre-existing legacy runs can be in it.
+created it. Product traffic does not produce this shape: `POST /messages` only accepts and treats
+proposal-like text as an ordinary turn, so only pre-existing legacy runs can be in it.
 
 Two `/finalize` calls racing on the same run converge rather than conflict: the settlement is deterministic,
 so the caller that loses the write re-reads the run once and returns the settled result. `409
@@ -763,14 +841,24 @@ data: {"generationJobId":"gen_01","runId":"run_01","turnNo":1,"attempt":1,"segme
 - `output_ready`: ordered committed `segments`. POST and GET close after this text terminal;
   they do not wait for voice.
 - `failed`: stable generation failure code, retryability, and a user-safe message.
+- `assessment_ready`: that turn's affinity chip (`turnNo`, `affinity`, `reaction`), published once
+  after the turn's assessment reaches the evidence ledger. Contracts without an affinity gate (free
+  talk, archived definitions) never publish it. It carries an SSE `id` and is stored, so a
+  `Last-Event-ID` reconnect replays it like any other durable event. It is not a terminal event: this
+  frame never closes the stream, and it may arrive before or after `output_ready`, so do not assume an
+  order between them. The frame carries no `attempt`; the relay fills it from its own state.
 
 Voice is a separate post-commit direct dispatch to the streaming-gateway channel. It is not a durable SSE
 event, and text streams do not wait for voice delivery or playback.
 
 Keepalive comments are `: keepalive` (no hyphen), at most every 10 seconds.
 
-The stream stays open through incremental `sentence` events and closes only
-after the latest generation job's `output_ready` or `failed`. If `Last-Event-ID` is after that latest
+The stream stays open through incremental `sentence` events and closes after the latest generation job's
+`output_ready` or `failed`. Two details qualify that close. Every event already read in the same replay
+batch is delivered before the stream closes, so a chip stored after the terminal is never dropped by it.
+And when the terminal arrives while this turn's assessment is still outstanding and its chip has not been
+sent on this connection, the stream is held for a bounded grace period (20 seconds) to deliver the chip,
+then closes on the chip or on the deadline, whichever comes first. If `Last-Event-ID` is after that latest
 terminal, the stream stays on keepalive and does not close. After you already have `output_ready` or
 `failed`, do not resubscribe; reconcile with `GET /v1/runs/{runId}` and the same `clientMessageId`.
 Do not emit SSE `error` events. Assessment is enqueued when text commits and runs on `chat-worker`

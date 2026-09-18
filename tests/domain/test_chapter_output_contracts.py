@@ -6,8 +6,11 @@ from relationship_quest_chat.domain.chapter_output_contracts import (
     CHARACTER_DIALOGUE_JSON_SCHEMA,
     FINAL_CHAPTER_DIALOGUE_JSON_SCHEMA,
     FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA,
+    FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V3,
     OPENING_SENTENCE_CEILING,
     TURN_ASSESSMENT_JSON_SCHEMA,
+    TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V3,
+    TURN_ASSESSMENT_SCHEMA_VERSION_V2,
     CharacterDialogueValidator,
     FinalChapterDialogueValidator,
     OpeningDialogueValidator,
@@ -16,6 +19,7 @@ from relationship_quest_chat.domain.chapter_output_contracts import (
     count_opening_sentences,
 )
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
+from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
 from relationship_quest_chat.domain.topic.engine import TopicEventEngine
 from relationship_quest_chat.domain.topic.models import (
     MUSICAL_PREFERENCE_DISCLOSED,
@@ -223,6 +227,41 @@ def test_assessment_rejects_ungrounded_topic_evidence() -> None:
         )
 
     assert captured.value.codes == ("TOPIC_EVIDENCE_NOT_GROUNDED",)
+
+
+def test_pending_assessment_without_dialogue_accepts_empty_topic_events() -> None:
+    """커밋 전 평가(SDD 09 §8.2)는 대사가 없으므로 topic 이벤트도 없다."""
+
+    payload = _assessment_payload()
+    payload["topicEventCandidates"] = []
+
+    assessment = TurnAssessmentValidator().validate(
+        payload,
+        user_message="뮤지컬은 어떤 점이 좋아요? 왜 좋아하는지 궁금해요.",
+        character_dialogue=None,
+    )
+
+    assert assessment.topic_event_candidates == ()
+    assert [impact.reason_code for impact in assessment.impacts] == ["RESPECTFUL_CURIOSITY"]
+
+
+def test_pending_assessment_without_dialogue_rejects_any_topic_event() -> None:
+    """topic 근거는 캐릭터 대사에 뿌리를 둔다 — 대사가 없으면 근거를 댈 수 없다.
+
+    TypeError가 아니라 계약 위반으로 떨어져야 한다. 수리 루프가 읽는 것은 계약 코드다.
+    """
+
+    with pytest.raises(SplitOutputValidationError) as captured:
+        TurnAssessmentValidator().validate(
+            _assessment_payload(),
+            user_message="뮤지컬은 어떤 점이 좋아요? 왜 좋아하는지 궁금해요.",
+            character_dialogue=None,
+        )
+
+    assert captured.value.codes == ("TOPIC_EVIDENCE_NOT_GROUNDED",)
+    message = " ".join(issue.message for issue in captured.value.issues)
+    assert "no character dialogue" in message.lower()
+    assert "empty" in message.lower()
 
 
 _CH2_USER_MESSAGE = "오늘은 달빛 도서관으로 볼래요."
@@ -722,3 +761,123 @@ class TestOpeningDialogueValidator:
                 future_signal_required=True,
             )
         assert captured.value.codes == ("CHARACTER_FINAL_PROPOSAL_FORBIDDEN",)
+
+
+# --- 어휘 v3 / assessor 스키마 v2 (SDD 09 §4) ---------------------------------
+
+_V3_USER_MESSAGE = "지난번에 말한 그 전시, 저도 찾아봤어요."
+_V3_CHARACTER_LINE = "기억하고 계셨네요. 그 얘기 또 하고 싶었어요."
+
+
+def _reason_enum(schema: dict) -> list[str]:
+    return schema["properties"]["impacts"]["items"]["properties"]["reasonCode"]["enum"]
+
+
+def _v3_payload() -> dict[str, object]:
+    return {
+        "schemaVersion": TURN_ASSESSMENT_SCHEMA_VERSION_V2,
+        "impacts": [
+            {
+                "axis": "FAMILIARITY",
+                "direction": "UP",
+                "magnitude": "MEDIUM",
+                "reasonCode": "REMEMBERED_DETAIL",
+                "evidence": "지난번에 말한 그 전시",
+            }
+        ],
+        "flagCandidates": [],
+        "blockerCandidates": [],
+        "topicEventCandidates": [],
+        "meaningful": True,
+    }
+
+
+def test_schema_vocab_v3_enum_equals_rule_set_v3_codes() -> None:
+    codes = [rule.code for rule in RelationshipRuleSet.v3().reason_rules]
+
+    assert len(codes) == 22
+    assert _reason_enum(TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V3) == codes
+    assert _reason_enum(FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V3) == codes
+    # ch2 스키마의 candidateId 확장은 그대로 남는다.
+    assert set(FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V3["properties"]) == set(
+        FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA["properties"]
+    )
+    assert (
+        "candidateId"
+        in FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V3["properties"]["topicEventCandidates"][
+            "items"
+        ]["properties"]
+    )
+
+
+def test_schema_vocab_v3_declares_turn_assessment_v2() -> None:
+    assert TURN_ASSESSMENT_SCHEMA_VERSION_V2 == "turn-assessment-v2"
+    for schema in (
+        TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V3,
+        FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V3,
+    ):
+        assert schema["properties"]["schemaVersion"]["const"] == TURN_ASSESSMENT_SCHEMA_VERSION_V2
+        # 병렬 assessor는 캐릭터 대사 없이 돌아서 topic 후보가 아예 없을 수 있다.
+        assert "minItems" not in schema["properties"]["topicEventCandidates"]
+        assert "topicEventCandidates" in schema["required"]
+    # v1 스키마 상수는 건드리지 않는다.
+    assert TURN_ASSESSMENT_JSON_SCHEMA["properties"]["schemaVersion"]["const"] == (
+        "turn-assessment-v1"
+    )
+
+
+def test_assessment_validator_accepts_turn_assessment_v2() -> None:
+    assessment = TurnAssessmentValidator(RelationshipRuleSet.v3()).validate(
+        _v3_payload(),
+        user_message=_V3_USER_MESSAGE,
+        character_dialogue=_V3_CHARACTER_LINE,
+    )
+
+    assert assessment.impacts[0].reason_code == "REMEMBERED_DETAIL"
+    assert assessment.topic_event_candidates == ()
+    # wire의 schemaVersion이 도메인 객체까지 그대로 실려야 저장 경로가 v1로 오인하지 않는다.
+    assert assessment.schema_version == "turn-assessment-v2"
+
+
+def test_assessment_validator_still_accepts_turn_assessment_v1() -> None:
+    payload = _v3_payload()
+    payload["schemaVersion"] = "turn-assessment-v1"
+    payload["impacts"] = []
+
+    assessment = TurnAssessmentValidator(RelationshipRuleSet.v3()).validate(
+        payload,
+        user_message=_V3_USER_MESSAGE,
+        character_dialogue=_V3_CHARACTER_LINE,
+    )
+
+    assert assessment.impacts == ()
+    assert assessment.schema_version == "turn-assessment-v1"
+
+
+def test_assessment_validator_rejects_unknown_schema_version() -> None:
+    payload = _v3_payload()
+    # v3까지가 발행된 세대이므로 "모르는 버전"의 자리는 그 다음 번호가 맡는다.
+    payload["schemaVersion"] = "turn-assessment-v4"
+
+    with pytest.raises(SplitOutputValidationError) as captured:
+        TurnAssessmentValidator(RelationshipRuleSet.v3()).validate(
+            payload,
+            user_message=_V3_USER_MESSAGE,
+            character_dialogue=_V3_CHARACTER_LINE,
+        )
+
+    assert captured.value.codes == ("SCHEMA_VERSION_MISMATCH",)
+
+
+def test_turn_assessment_model_accepts_only_supported_schema_versions() -> None:
+    from relationship_quest_chat.domain.assessment.models import TurnAssessment
+
+    assert TurnAssessment().schema_version == "turn-assessment-v1"
+    assert TurnAssessment(schema_version="turn-assessment-v2").schema_version == (
+        "turn-assessment-v2"
+    )
+    assert TurnAssessment(schema_version="turn-assessment-v3").schema_version == (
+        "turn-assessment-v3"
+    )
+    with pytest.raises(ValueError, match="unsupported turn assessment schema"):
+        TurnAssessment(schema_version="turn-assessment-v4")

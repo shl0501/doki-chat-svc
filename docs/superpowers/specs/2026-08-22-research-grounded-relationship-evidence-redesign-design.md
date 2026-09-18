@@ -2,6 +2,7 @@
 
 **Date:** 2026-08-22  
 **Status:** Approved for implementation planning
+- 대체됨(2026-09-14): → `2026-09-14-affinity-score-evidence-vocab-v3-design.md`
 
 ## 1. Goal
 

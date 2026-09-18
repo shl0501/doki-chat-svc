@@ -36,9 +36,11 @@ from relationship_quest_chat.domain.content.resolvers import (
 )
 from relationship_quest_chat.domain.prompting.frame import render_field
 from tests.support.acceptance_play import (
+    CH1_PASS_MESSAGES,
     CH1_PROPOSAL,
     CH2_CONFIRM,
     CH2_MESSAGES,
+    CH3_MESSAGES,
     HAN,
     HAN_CH1,
     HAN_CH2,
@@ -164,8 +166,8 @@ def test_three_chapter_offline_chain_with_real_split_pipeline() -> None:
     assert ch1_run_id in eligible
     assert eligible[ch1_run_id]["resultingStage"] == "ACQUAINTANCE"
     assert eligible[ch1_run_id]["eligible"] is True
-    # 4 normal-turn pairs + 1 terminal-proposal pair = 5 user/character pairs.
-    assert eligible[ch1_run_id]["turnCount"] == 5
+    # 일반 턴 쌍 + terminal proposal 쌍 하나.
+    assert eligible[ch1_run_id]["turnCount"] == len(CH1_PASS_MESSAGES) + 1
 
     # --- Scenario 3: ch2 WITH memory, PASS ------------------------------
     ch2_dto, ch2_run_id = run_ch2_pass(store, carryover_from_run_id=ch1_run_id)
@@ -183,11 +185,11 @@ def test_three_chapter_offline_chain_with_real_split_pipeline() -> None:
 
     # The ch1 archive must have actually reached ch2's compiled dialogue
     # prompt input — not merely been threaded through `prior_archives` in
-    # Python. Ch1 has 4 normal-turn dialogue calls (indices 0-3); ch2's first
-    # dialogue call is index 4 in the shared dialogue client's request log.
+    # Python. 일반 턴마다 dialogue 호출이 하나씩이므로(terminal 턴은 final writer가
+    # 받는다) ch2의 첫 dialogue 호출은 ch1 일반 턴 수 다음 자리다.
     dialogue_client = clients.dialogue
-    assert len(dialogue_client.requests) >= 9  # 4 (ch1) + 5 (ch2)
-    ch2_first_request = dialogue_client.requests[4]
+    assert len(dialogue_client.requests) >= len(CH1_PASS_MESSAGES) + len(CH2_MESSAGES)
+    ch2_first_request = dialogue_client.requests[len(CH1_PASS_MESSAGES)]
     metadata = dict(ch2_first_request.metadata)
     assert json.loads(metadata["priorChapterUids"]) == [str(HAN_CH1)]
     # And the actual ch1 transcript text — not just its chapter id — is
@@ -219,8 +221,9 @@ def test_three_chapter_offline_chain_with_real_split_pipeline() -> None:
 
     # Every provider call queued for this chain was consumed exactly once —
     # confirms the script lined up with the real call count end to end.
-    assert len(clients.dialogue.requests) == 4 + 5 + 5
-    assert len(clients.assessor.requests) == 4 + 5 + 5
+    normal_turns = len(CH1_PASS_MESSAGES) + len(CH2_MESSAGES) + len(CH3_MESSAGES)
+    assert len(clients.dialogue.requests) == normal_turns
+    assert len(clients.assessor.requests) == normal_turns
     assert len(clients.final.requests) == 3
 
 

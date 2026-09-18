@@ -27,6 +27,12 @@ CHILD_DATABASE_URL_VARIABLES = (
     "RQC_CONTENT_DATABASE_URL",
     "RQC_ADMIN_DATABASE_URL",
 )
+RETIRED_AXIS_DEFAULTS = (
+    ("familiarity", 10),
+    ("trust", 10),
+    ("comfort", 10),
+    ("attraction", 5),
+)
 
 
 class PostgresTestConfigurationError(pytest.UsageError):
@@ -97,6 +103,26 @@ def verify_disposable_postgres_database(engine, environ: Mapping[str, str]) -> s
 
     database = read_current_database_read_only(engine)
     return require_disposable_postgres_identity(database, environ)
+
+
+def seed_retired_axis_defaults(engine) -> None:
+    """Make current run creation work against a pre-0024 schema.
+
+    Those columns were ``NOT NULL`` without server defaults. The retired writer
+    supplied the values directly, while the current writer no longer knows about
+    them, so migration-window tests temporarily restore the old values here.
+    """
+
+    import sqlalchemy as sa
+
+    with engine.begin() as connection:
+        for name, default in RETIRED_AXIS_DEFAULTS:
+            connection.execute(
+                sa.text(
+                    "ALTER TABLE runtime.chapter_run_aggregate "
+                    f"ALTER COLUMN {name} SET DEFAULT {default}"
+                )
+            )
 
 
 def open_disposable_engine():
@@ -184,10 +210,12 @@ __all__ = [
     "DISPOSABLE_DATABASE",
     "GATE_DATABASE_VARIABLE",
     "PostgresTestConfigurationError",
+    "RETIRED_AXIS_DEFAULTS",
     "content_clean_scope",
     "open_disposable_engine",
     "read_current_database_read_only",
     "require_disposable_postgres_identity",
+    "seed_retired_axis_defaults",
     "truncate_admin_tables",
     "truncate_content_tables",
     "validated_postgres_endpoint",

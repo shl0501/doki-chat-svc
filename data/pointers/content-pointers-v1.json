@@ -47,31 +47,31 @@
       "kind": "quest",
       "key": "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
       "state": "ACTIVE",
-      "revision": "lee-seoyeon-quest-v25"
+      "revision": "lee-seoyeon-quest-v31"
     },
     {
       "kind": "quest",
       "key": "481c1c0e-d1c8-46c1-bd9c-823660c1e39a",
       "state": "ACTIVE",
-      "revision": "lee-haeun-quest-v26"
+      "revision": "lee-haeun-quest-v32"
     },
     {
       "kind": "quest",
       "key": "b505a441-2f48-4616-9c87-d6a16589d7b5",
       "state": "ACTIVE",
-      "revision": "han-somin-quest-v26"
+      "revision": "han-somin-quest-v32"
     },
     {
       "kind": "quest",
       "key": "79a8a81a-aa02-4a97-b4de-36e37bd923ae",
       "state": "ACTIVE",
-      "revision": "park-sera-quest-v29"
+      "revision": "park-sera-quest-v35"
     },
     {
       "kind": "quest",
       "key": "d52fae6c-e439-4b47-beb7-8c00485be58f",
       "state": "ACTIVE",
-      "revision": "seo-jian-quest-v26"
+      "revision": "seo-jian-quest-v32"
     },
     {
       "kind": "chapter_asset",

@@ -43,6 +43,13 @@ assessor 프롬프트의 세 조각은 이렇게 나뉜다:
 - **장면 로컬 규칙**(그 챕터에서만 무변화인 운영 질문, 그 챕터의 topic 사건 등)만 번들
   `assessment.contract`에 남는다. 공유 문장을 번들에 다시 적으면 서빙 wire에 같은 불릿이
   두 번 실린다.
+- **assessor가 보는 캐릭터 문맥**은 frame의 `assessment.contextMode`가 정한다.
+  `character`(기본, v28 이하)는 writer와 같은 페르소나·반응 루프·이전 챕터 참조 블록을
+  앞에 붙인다. `scene`(v29부터)은 그것을 빼고 `[ASSESSMENT_CONTEXT]` 한 블록(actor,
+  chapter/scene/stage, 장면 사실, `[SCENE_BOUNDARIES]`, 있으면 `[CHAPTER_PREREQUISITE]`)만
+  넣는다. assessor는 사용자 행동을 분류하고, 캐릭터가 그 행동을 얼마나 반기는지는
+  가중치 표가 정한다는 분리다(`docs/superpowers/specs/2026-09-14-affinity-score-evidence-vocab-v3-design.md`
+  §10). 도입부 문장은 선택 필드 `assessment.sceneContextIntro`로 바꿀 수 있다.
 
 ## 2. 절차
 
@@ -75,6 +82,10 @@ assessor 프롬프트의 세 조각은 이렇게 나뉜다:
   (assessor의 `[TURN_ASSESSOR: ...]` 헤더도 같이 갱신). frame 변경이 그 챕터 wire에 영향이
   없다고 **입증 가능**할 때만 `--keep-prompt-versions`로 이를 끈다. `bump --bundle`은 저작자가
   이미 만든 번들을 그대로 연결하므로 이 자동 갱신을 하지 않는다 — 저작자가 직접 올린다.
+- 판정 계약의 버전 문자열(`runtime.settlementRuleSetVersion`·`runtime.metricCatalogVersion`)도
+  정의 파일을 손으로 고치지 않는다. `bump --settlement-versions RULE_SET,METRIC_CATALOG`이
+  `runtime.gate.affinity`를 저작한 활성 정의만 새 쌍으로 재발급한다. 게이트를 저작하지 않은
+  계약은 대상에서 빠지므로 그쪽 정산 digest는 바뀌지 않고, wire는 어느 쪽도 건드리지 않는다.
 - assessor 계약에 reason code를 더하거나 빼는 것은 코드 변경(`RelationshipRuleSet`·응답
   스키마)이 필요하다 — 개발자에게 넘긴다. 번들 `assessment.contract`에는 reason code 목록을
   나열하지 않는다 — `[REASON_AXIS_MATRIX]`가 규칙표에서 파생되므로 계약이 코드를 빠뜨렸는지

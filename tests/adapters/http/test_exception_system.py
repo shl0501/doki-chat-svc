@@ -11,7 +11,6 @@ import ast
 import pytest
 from fastapi.testclient import TestClient
 
-from relationship_quest_chat.adapters.http.draft_stream import DraftStreamUnavailable
 from relationship_quest_chat.adapters.http.http_errors import HTTP_EXCEPTION_TABLE
 from relationship_quest_chat.adapters.http.service import DEFAULT_LOCAL_USER_ID
 from relationship_quest_chat.application.errors import (
@@ -170,23 +169,6 @@ def test_character_not_found_is_not_run_not_found(monkeypatch) -> None:
     assert "turnUnchanged" not in gotten.json()["detail"]["error"]
 
 
-def test_draft_stream_unavailable_has_a_sanitized_mutating_run_envelope(monkeypatch) -> None:
-    response = _client(monkeypatch, DraftStreamUnavailable()).post(
-        "/v1/runs/run_x/messages:stream",
-        json={"userMessage": "hi", "clientMessageId": "cmid-stream"},
-    )
-
-    assert response.status_code == 503
-    assert response.json() == {
-        "detail": {
-            "error": {
-                "code": "DRAFT_STREAM_UNAVAILABLE",
-                "message": "draft stream is unavailable",
-                "retryable": True,
-                "turnUnchanged": True,
-            }
-        }
-    }
 
 
 def test_generation_failure_and_barrier_keep_stage_envelopes(monkeypatch) -> None:

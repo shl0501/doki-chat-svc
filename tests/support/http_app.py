@@ -32,7 +32,6 @@ def install_app(
     monkeypatch: pytest.MonkeyPatch,
     *,
     store: object = KEEP,
-    draft_hub: object = KEEP,
     inline: object = KEEP,
     inline_calls: object = KEEP,
     inline_capacity: object = KEEP,
@@ -46,7 +45,6 @@ def install_app(
         monkeypatch.setenv(key, value)
     for name, value in (
         ("_store", store),
-        ("_draft_stream_hub", draft_hub),
         ("_inline_generation", inline),
         ("_inline_calls", inline_calls),
         ("_inline_capacity", inline_capacity),

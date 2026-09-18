@@ -282,7 +282,7 @@ def test_restart_and_head_change_keep_existing_run_on_its_persisted_bundle() -> 
     assert restarted_factory.make_calls[1]["content"].ref.release_id == "release-new"
     assert (
         restarted_factory.make_calls[0]["content"].chapter.prompt_bundle.dialogue.prompt_version
-        == "lee-seoyeon-first-meeting-cafe-dialogue-writer-r10"
+        == "lee-seoyeon-first-meeting-cafe-dialogue-writer-r12"
     )
     assert (
         restarted_factory.make_calls[1]["content"].chapter.prompt_bundle.dialogue.prompt_version
@@ -363,7 +363,7 @@ def test_carryover_after_head_change_keeps_active_playthrough_release() -> None:
     assert factory.make_calls[-1]["content"].ref.release_id == "release-a"
     assert (
         factory.make_calls[-1]["content"].chapter.prompt_bundle.dialogue.prompt_version
-        == "lee-seoyeon-first-date-exhibition-dialogue-writer-r10"
+        == "lee-seoyeon-first-date-exhibition-dialogue-writer-r12"
     )
 
 
@@ -444,7 +444,8 @@ def test_turn_replay_returns_stored_dialogue_without_new_turn() -> None:
     assert replayed is not None
     assert replayed["characterDialogue"] == sent["characterDialogue"]
     assert replayed["turn"]["used"] == sent["turn"]["used"]
-    assert all(delta == 0 for delta in replayed["relationship"]["deltas"].values())
+    assert "deltas" not in replayed["relationship"]
+    assert "axes" not in replayed["relationship"]
     assert missing is None
     assert pipeline.dialogue_prompt_inputs  # send만 소비. replay는 provider를 안 부름
     assert len(pipeline.dialogue_prompt_inputs) == 1
@@ -1126,5 +1127,3 @@ def test_begin_finalization_cas_rejects_a_turn_committed_after_the_job_guard() -
     completed = winner.ctx.repository.load_run(run_id).snapshot
     assert completed.settlement is not None
     assert completed.settlement.metrics.settlement_cutoff_turn == 2
-
-

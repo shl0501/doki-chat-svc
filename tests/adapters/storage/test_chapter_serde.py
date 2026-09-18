@@ -171,6 +171,68 @@ def test_settlement_next_chapter_uid_round_trips_as_canonical_json() -> None:
         replace(decision, next_chapter_uid="FIRST_DATE_MUSICAL")  # type: ignore[arg-type]
 
 
+def test_settlement_affinity_metrics_round_trip_byte_for_byte() -> None:
+    """공략도 네 필드(SDD 09 §5)가 저장 payload를 지나서도 값·digest 그대로 돌아오는지."""
+    snapshot = scenario_completed_pass()
+    assert snapshot.settlement is not None
+    metrics = replace(
+        snapshot.settlement.metrics,
+        affinity_score=57,
+        affinity_target=50,
+        affinity_category_totals=(
+            ("INTEREST", 17),
+            ("CARE", 17),
+            ("CHARM", 10),
+            ("SINCERITY", 13),
+            ("CERTAINTY", 0),
+        ),
+        affinity_rules_version="affinity-rules-v1",
+    )
+    snapshot = replace(snapshot, settlement=replace(snapshot.settlement, metrics=metrics))
+
+    rows = assert_roundtrip(snapshot)
+
+    stored = rows.settlement["payload"]["metrics"]
+    assert stored["affinityScore"] == 57
+    assert stored["affinityTarget"] == 50
+    assert stored["affinityCategoryTotals"] == [
+        ["INTEREST", 17],
+        ["CARE", 17],
+        ["CHARM", 10],
+        ["SINCERITY", 13],
+        ["CERTAINTY", 0],
+    ]
+    assert stored["affinityRulesVersion"] == "affinity-rules-v1"
+    rebuilt = _from_rows(snapshot, rows)
+    assert rebuilt.settlement is not None
+    assert rebuilt.settlement.metrics == metrics
+    assert rebuilt.settlement.digest == snapshot.settlement.digest
+
+
+def test_legacy_settlement_payload_without_affinity_keys_loads_defaults() -> None:
+    """이 변경 전에 쓰인 행에는 affinity 키가 없다 — 실패하지 않고 기본값으로 읽어야 한다."""
+    snapshot = scenario_completed_pass()
+    rows = snapshot_to_rows(snapshot)
+    assert rows.settlement is not None
+    legacy_metrics = {
+        key: value
+        for key, value in rows.settlement["payload"]["metrics"].items()
+        if not key.startswith("affinity")
+    }
+    assert "affinityScore" not in legacy_metrics
+    legacy_payload = {**rows.settlement["payload"], "metrics": legacy_metrics}
+    legacy_rows = replace(rows, settlement={**rows.settlement, "payload": legacy_payload})
+
+    rebuilt = _from_rows(snapshot, legacy_rows)
+
+    assert rebuilt.settlement is not None
+    assert rebuilt.settlement.metrics.affinity_score is None
+    assert rebuilt.settlement.metrics.affinity_target is None
+    assert rebuilt.settlement.metrics.affinity_category_totals == ()
+    assert rebuilt.settlement.metrics.affinity_rules_version is None
+    assert rebuilt == snapshot
+
+
 # ---------------------------------------------------------------------------
 # 행 모양이 태스크 1 스키마의 컬럼명과 일치하는지
 # ---------------------------------------------------------------------------
@@ -264,8 +326,9 @@ def test_run_fields_and_aggregate_carry_projector_state() -> None:
         "opening_dialogue": None,
     }
     assert rows.aggregate["assessed_through_turn"] == 1
-    assert rows.aggregate["familiarity"] == snapshot.state.familiarity
-    assert rows.aggregate["attraction"] == snapshot.state.attraction
+    # 네 축 컬럼은 은퇴했다. aggregate가 여전히 싣는 것은 projector가 움직이는 값뿐이다.
+    assert "familiarity" not in rows.aggregate
+    assert sorted(rows.aggregate["flags"]) == sorted(snapshot.state.flags)
 
 
 def test_opening_dialogue_survives_row_round_trip() -> None:
@@ -426,12 +489,9 @@ def test_settlement_row_flattens_query_columns_and_keeps_full_payload() -> None:
     assert rows.settlement["decision_digest"] == snapshot.settlement.digest
     assert rows.settlement["rules_version"] == "first-meeting-settlement-rules-v2"
     assert rows.settlement["metrics_version"] == "first-meeting-success-metrics-v5"
-    assert rows.settlement["axes_snapshot"] == {
-        "familiarity": snapshot.state.familiarity,
-        "trust": snapshot.state.trust,
-        "comfort": snapshot.state.comfort,
-        "attraction": snapshot.state.attraction,
-    }
+    # 축이 사라진 뒤 새 정산은 이 열을 비운다. 열 자체는 과거 행이 실제 값을 들고 있어
+    # 남아 있고, 재수화는 이 열을 읽지 않는다.
+    assert rows.settlement["axes_snapshot"] == {}
     assert rows.settlement["payload"]["metrics"]["settlementCutoffTurn"] == 4
 
 

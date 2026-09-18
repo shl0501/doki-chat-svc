@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from relationship_quest_chat.domain.objective.models import ObjectiveAct, ObjectiveActivity
+from relationship_quest_chat.domain.relationship.affinity import AffinityGate
 from relationship_quest_chat.domain.relationship.models import Stage
 from relationship_quest_chat.domain.topic.models import TopicActivity, TopicEventKind
 
@@ -46,6 +47,15 @@ class GateTable:
     no_proposal_failure_code: str
     pass_codes: tuple[str, ...]
     pass_act: ObjectiveAct
+    # 이 챕터의 공략도 목표와 카테고리 계수(SDD 09 §5). `None`이면 readiness는 위의
+    # min_positive_meaningful/min_distinct_reasons/required_reason_code 세 조건으로
+    # 판정한다 — 아카이브 계약과 아직 affinity를 저작하지 않은 정의가 그 경로로 남는다.
+    # 값이 있으면 점수가 흡수하는 것은 min_positive_meaningful과 min_distinct_reasons
+    # 둘뿐이고, 그 둘은 진단 지표로만 남는다. required_reason_code는 흡수되지 않는다:
+    # 점수에 특정 코드를 요구할 자리가 없어서 두 필드를 함께 저작하는 것 자체를 챕터 정의
+    # 파서가 거절한다(`definitions._affinity_gate`). 기본값을 둬서 기존 직접 생성은 그대로
+    # 동작한다.
+    affinity: AffinityGate | None = None
 
 
 @dataclass(frozen=True, slots=True)

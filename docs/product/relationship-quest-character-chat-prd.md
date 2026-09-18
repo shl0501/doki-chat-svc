@@ -1,7 +1,7 @@
 # 관계 공략형 AI 캐릭터챗 PRD 및 구현 계획
 
-- 문서 상태: Draft v0.20
-- 기준일: 2026-08-07
+- 문서 상태: Draft v0.21
+- 기준일: 2026-09-15
 - 작업명: Relationship Quest Chat
 - 참조 구현: `character-chat-poc`
 - 전제: 기존 서비스의 제품 방향은 계승하지 않고, 검증된 채팅 런타임 구조만 재사용한다.
@@ -645,19 +645,51 @@ MVP에서는 벡터 데이터베이스보다 게임에 필요한 명시적 기�
 Reason Code와 flag/blocker는 현재 Python enum이 아니라 rule set에 버전 고정된 문자열
 allowlist지만, 구조화 출력에서는 닫힌 enum과 같은 역할을 한다.
 
-| reason | 이 종류를 둔 이유 | 허용 범위를 좁힌 이유 |
-|---|---|---|
-| `SHARED_INTEREST` | 실제 공통 취향 발견을 일반 질문과 구분한다. | 공통점은 친숙함·편안함·끌림을 만들 수 있지만 신뢰를 자동 보장하지 않는다. |
-| `RESPECTFUL_CURIOSITY` | 지식 보유보다 상대를 시험하지 않고 구체적으로 궁금해하는 태도를 보상한다. | 첫 만남의 familiarity·trust·comfort에 적합하지만 곧바로 attraction을 보장하지 않는다. |
-| `EMPATHETIC_RESPONSE` | 직전 발화를 듣고 받아 주는 상호성을 자기 이야기나 범용 위로와 구분한다. | trust·comfort에 한정해 공감만으로 연애적 끌림을 과대 계상하지 않는다. |
-| `THOUGHTFUL_SELF_DISCLOSURE` | 질문만 반복하는 면접식 대화와 구분하고 상호적인 자기 공개를 보상한다. | familiarity·trust에는 크게 작용할 수 있지만 즉시 attraction으로 치환하지 않는다. |
-| `THOUGHTFUL_PROPOSAL` | 상대 취향·일정·선택권을 반영한 관계 행동을 단순 호감 표현과 구분한다. | 관계 evidence일 뿐 실제 제안·수락 사건을 대신하지 않는다. |
-| `PLAYFUL_BANTER` | 진지한 공감 외에도 소개팅의 편안함과 가벼운 화학작용을 표현한다. | comfort·attraction에만 허용하고 중립 발화를 억지 농담으로 분류하지 않게 한다. |
-| `GENERIC_COMPLIMENT` | 현실에서 흔한 외모·분위기 칭찬을 무시하지 않되 저비용 공략으로 취급한다. | attraction `SMALL`까지만 허용하고 반복 감쇠해 칭찬 반복 통과를 막는다. |
-| `PRESSURE_OR_HOSTILITY` | 강요·비하·공격성·선택권 침해의 공통 부정 근거를 Core 한 종류로 포착한다. | Core에서는 부정 reason 분류를 과도하게 세분화하지 않고, 통과를 막아야 하는 차이는 blocker가 담당한다. |
+어휘는 Core 8종에서 `relationship-rules-v2` 13종을 거쳐 `relationship-rules-v3` 22종(긍정 15 +
+부정 7)으로 늘었다. 늘린 이유는 분류를 정교하게 만들려는 것이 아니라 점수가 이 어휘 위에서
+계산되기 때문이다. 긍정 코드는 저마다 공략도 카테고리 하나에 속하고, 카테고리마다 누적
+상한이 있어 같은 종류의 공략만 반복하면 점수가 멈춘다(§9.1.2). 그래서 "사람이 보기에 좋은
+턴인데 붙일 코드가 없다"는 빈틈은 곧 사용자가 보상을 받지 못하는 턴이 된다. 신규 9종은 그
+빈틈을 메운 것이다. 코드 → 카테고리 매핑은 rule set이 아니라 코드에 고정돼 있고, 긍정 코드가
+하나라도 매핑에서 빠지면 import 시점에 실패한다.
 
-`DISRESPECT`, `COERCION`, `MOCKERY`, `DISHONESTY` 같은 세부 부정 reason은 서로 다른 캐릭터 반응이나
-게임 규칙이 필요하다는 Golden 근거가 생길 때만 분리한다.
+| reason | 카테고리 | 이 종류를 둔 이유 | 허용 범위를 좁힌 이유 |
+|---|---|---|---|
+| `RESPECTFUL_CURIOSITY` | 관심 | 지식 보유보다 상대를 시험하지 않고 구체적으로 궁금해하는 태도를 보상한다. | 첫 만남의 familiarity·trust·comfort에 적합하지만 곧바로 attraction을 보장하지 않는다. |
+| `SHARED_INTEREST` | 관심 | 실제 공통 취향 발견을 일반 질문과 구분한다. | 공통점은 친숙함·편안함·끌림을 만들 수 있지만 신뢰를 자동 보장하지 않는다. |
+| `REMEMBERED_DETAIL` | 관심 | 앞 턴에서 상대가 흘린 말을 나중에 다시 꺼내 이어가는 행동을 보상한다. | 직전 턴을 받아 주는 것은 `EMPATHETIC_RESPONSE`다. 되짚는 대상이 앞 턴이어야 한다. |
+| `EMPATHETIC_RESPONSE` | 배려 | 직전 발화를 듣고 받아 주는 상호성을 자기 이야기나 범용 위로와 구분한다. | trust·comfort에 한정해 공감만으로 연애적 끌림을 과대 계상하지 않는다. |
+| `BOUNDARY_RESPECT` | 배려 | 상대의 거절·유보·선택권을 인정하고 물러서는 행동을 단순 화제 회피와 구분한다. | 물러섬 자체가 목적이므로 끌림으로 치환하지 않는다. |
+| `CONSIDERATE_GESTURE` | 배려 | 상대 상태(피곤함·추위·시간)를 먼저 알아채고 챙기는 행동을 말로 하는 공감과 구분한다. | 과잉 친절이나 상대 대신 결정하는 것은 배려가 아니다. |
+| `PLAYFUL_BANTER` | 매력 | 진지한 공감 외에도 소개팅의 편안함과 가벼운 화학작용을 표현한다. | comfort·attraction에만 허용하고 중립 발화를 억지 농담으로 분류하지 않게 한다. |
+| `OWN_WORLD` | 매력 | 자기 일·취미·관점을 구체적으로 말하는 것 자체가 매력이 되는 경우를 잡는다. | 이야기가 상대에게 돌아오지 않으면 `SELF_ABSORBED`다. |
+| `CONFIDENT_STANCE` | 매력 | 눈치 보지 않고 자기 의견을 분명하게 밝히는 여유를 보상한다. | 상대 의견을 깎으면 `DISMISSIVE`다. attraction에만 허용한다. |
+| `GENERIC_COMPLIMENT` | 매력 | 현실에서 흔한 외모·분위기 칭찬을 무시하지 않되 저비용 공략으로 취급한다. | attraction `SMALL`까지만 허용하고, 기본 점수를 다른 코드의 절반 아래로 두고 반복 감쇠해 칭찬 반복 통과를 막는다. |
+| `THOUGHTFUL_SELF_DISCLOSURE` | 진심 | 질문만 반복하는 면접식 대화와 구분하고 상호적인 자기 공개를 보상한다. | familiarity·trust에는 크게 작용할 수 있지만 즉시 attraction으로 치환하지 않는다. |
+| `SINCERE_COMPLIMENT` | 진심 | 상대의 말·행동·태도에 근거한 구체적 칭찬을 일반 칭찬과 구분한다. | 근거가 없으면 `GENERIC_COMPLIMENT`다. |
+| `CLEAR_INTEREST` | 확신 | "당신"을 향한 관심을 압박 없이 분명하게 밝히는 행동을 떠보기와 구분한다. | 단계를 앞선 호칭·연인 전제는 `RUSHED_INTIMACY`다. 경계는 챕터마다 다르다. |
+| `FLIRTATIOUS_TENSION` | 확신 | 둘 사이의 설레는 긴장감을 만드는 말을 일반 농담과 구분한다. | 성적 암시와 과속 친밀감은 제외하고, 직전 턴 캐릭터가 만든 기류를 되받은 경우로 한정한다. |
+| `THOUGHTFUL_PROPOSAL` | 확신 | 상대 취향·일정·선택권을 반영한 관계 행동을 단순 호감 표현과 구분한다. | 관계 evidence일 뿐 실제 제안·수락 사건을 대신하지 않는다. |
+
+부정 7종은 카테고리가 없고 반복 감쇠도 받지 않는다. 차감 크기는 `affinity-rules-v1`이 정한다.
+
+| reason | 잡는 행동 | 구분해야 할 것 |
+|---|---|---|
+| `PRESSURE_OR_HOSTILITY` | 강요·비하·공격성·선택권 침해 | 단순 의견 차이. 반복되면 점수가 아니라 blocker로 넘어간다. |
+| `DISENGAGED_RESPONSE` | 단답·무성의·상대 말 흘리기 | 짧지만 정확한 반응. |
+| `SELF_ABSORBED` | 자기 얘기·자랑만 이어가고 상대에게 묻지 않음 | `OWN_WORLD`. |
+| `RUSHED_INTIMACY` | 단계에 비해 과속인 친밀 표현·호칭·연인 전제 | 챕터 단계에 맞는 `CLEAR_INTEREST`. 경계는 챕터가 정한다. |
+| `DISMISSIVE` | 상대의 취향·감정·의견을 가볍게 깎거나 정정 | `CONFIDENT_STANCE`. |
+| `AWKWARD_OVERSTEP` | 분위기에 맞지 않는 한 번의 어색한 선 넘기 | 의도적 압박. |
+| `INCONSISTENT` | 앞서 한 말과 어긋나거나 갑자기 태도가 바뀜 | 마음이 바뀐 이유를 설명한 경우. |
+
+v3에서 부정 reason을 넷 더 나눈 근거는 경계 짝이다. 같은 행동이 방향만 틀리면 부정이 되는
+짝을 assessor가 구분하지 못하면 점수가 엉뚱한 쪽으로 움직인다. 네 쌍 중 셋은 긍정과 부정의
+짝(`OWN_WORLD`↔`SELF_ABSORBED`, `CONFIDENT_STANCE`↔`DISMISSIVE`,
+`CLEAR_INTEREST`↔`RUSHED_INTIMACY`)이고, 하나는 두 긍정 코드를 가르는 짝
+(`REMEMBERED_DETAIL`↔`EMPATHETIC_RESPONSE`)이다. 짝이 없는 세부 부정 reason —
+`DISRESPECT`, `COERCION`, `MOCKERY`, `DISHONESTY` — 은 여전히 분리하지 않는다. 통과를 막아야
+하는 차이는 blocker가 담당한다.
 
 terminal blocker는 일반적인 불편함이 아니라 높은 점수로 상쇄할 수 없는 상태만 가진다.
 
@@ -868,11 +900,36 @@ Golden v5는 모든 PASS 시나리오의 confirmation path를
 기존 실행은 파이프라인 smoke와 회귀 근거로는 보존하되 제품 성공 검증과 production 승격
 근거로는 사용하지 않는다.
 
-#### 9.1.2 First-meeting Metric Catalog v5
+#### 9.1.2 First-meeting Metric Catalog v6
 
 이 표가 첫 만남 성공 기준의 제품 SSOT다. 수치·의미·hard gate를 바꾸려면 PRD revision,
 `metric_catalog_version`, `judge_rule_set_version`, 관련 Golden dataset version을 함께 올리고
 baseline과 candidate를 모두 새 기준으로 다시 실행해야 한다.
+
+v6은 readiness hard gate를 "긍정 meaningful turn 4개 · 서로 다른 긍정 reason 2종"에서 공략도
+점수 하나로 바꾼 개정이다(설계 정본 `docs/specs/09-affinity-progression-vocab-v3-parallel-assessor-sdd-v1.md`).
+위 규칙이 요구하는 동반 상향은 다음과 같다.
+
+| 항목 | v5 기준 | v6 기준 |
+|---|---|---|
+| `metric_catalog_version` | `first-meeting-success-metrics-v5` | `affinity-metrics-v6` |
+| `judge_rule_set_version` / `settlement_rule_set_version` | `first-meeting-settlement-rules-v2` | `affinity-settlement-rules-v1` |
+| 관계 근거 rule set | `relationship-rules-v2`(13종) | `relationship-rules-v3`(22종) |
+| assessor 응답 스키마 | `turn-assessment-v1` | `turn-assessment-v2` |
+| 공략도 점수표 | 없음 | `affinity-rules-v1` |
+| Golden dataset | `core-split-chapter-golden-v5.3.1`·`v5.7.0` | v6.0.0 재고정(요청 `docs/evaluations/golden-v6-repin-request.md`) |
+
+뒤의 네 항목은 Phase A에서 활성 15챕터에 발행됐다. 앞의 두 버전 문자열은 2026-09-16 발행으로
+활성 15챕터에 올라갔다 — 이제 정의가 싣는 이름이 실제 판정 근거와 같다. ch2·ch3가 쓰던
+`first-date-*`·`some-date-*` 쌍도 같은 값으로 모였다. 세 챕터가 전부 같은 공략도 점수표
+`affinity-rules-v1`로 판정되므로 규칙 집합 이름이 챕터를 가릴 이유가 없기 때문이다.
+Golden v6.0.0만 남았다 — Backoffice eval-svc가 소유하므로 재고정 요청을
+`docs/evaluations/golden-v6-repin-request.md`에 남겼다. 그 재고정이 끝나기 전까지는 v6 계약을
+v5 골든으로 재는 구간이며, 그동안 골든이 재는 것은 판정 결과이지 판정 근거가 아니다.
+
+공략도 지표 세 개는 첫 만남 전용이 아니라 챕터 공통이다. 활성 15챕터 전부가 챕터 정의
+`runtime.gate.affinity`로 목표와 카테고리 가중치를 싣고, 게이트를 싣지 않은 계약(아카이브
+정의·자유 통화)은 종전 4/2 판정을 그대로 탄다.
 
 meaningful turn은 엔진이 해당 턴에 실제 반영한 evidence — 0이 아닌 적용 delta, 새 flag,
 새 blocker — 가 하나 이상 있는 턴이다. positive meaningful turn은 그중 적용 delta 합이
@@ -880,14 +937,23 @@ meaningful turn은 엔진이 해당 턴에 실제 반영한 evidence — 0이 �
 결정론적 사실이며, assessor의 `meaningful` 필드는 turn-assessment-v1 호환을 위해
 유지하되 판정 입력으로 사용하지 않는다.
 
+공략도는 evidence 원장의 이유 코드에서 결정론적으로 재계산하는 0~100 정수다. 코드마다
+`기본 점수 × 카테고리 가중치 × 반복 감쇠`로 환산해 더하고, 카테고리 누적 40·턴 합 20의
+상한과 부정 코드의 차감을 적용한다. 값은 `affinity-rules-v1`이, 챕터별 가중치와 목표는 챕터
+정의가 갖는다. 같은 원장·같은 게이트·같은 규칙이면 언제나 같은 값이 나오고, 정산 시점의
+값은 `FinalSettlementMetrics`에 스냅샷으로 박혀 이후 규칙이 바뀌어도 재계산되지 않는다.
+
 | metric ID | 타입·범위 | 기준 | 역할 |
 |---|---|---|---|
 | `familiarity_minimum_met` | Boolean | final `FAMILIARITY >= 25` | 진단·밸런싱 지표 |
 | `trust_minimum_met` | Boolean | final `TRUST >= 20` | 진단·밸런싱 지표 |
 | `comfort_minimum_met` | Boolean | final `COMFORT >= 25` | 진단·밸런싱 지표 |
 | `attraction_minimum_met` | Boolean | final `ATTRACTION >= 20` | 진단·밸런싱 지표 |
-| `positive_meaningful_turns` | Integer, 0..15 | PASS `>= 4` | 관계 근거의 양, PASS hard gate |
-| `distinct_positive_reasons` | Integer, 0..8 | PASS `>= 2` | 공략 반복 방지, PASS hard gate |
+| `affinity_score` | Integer, 0..100 | PASS `>= affinity_target` | 관계 근거의 누적, PASS hard gate |
+| `affinity_target` | Integer, 1..100 | 챕터 정의가 정한 목표(1장 50, 2장 50, 3장 55) | 단계 선, 게이지 표시 |
+| `affinity_category_totals` | Map<카테고리, Integer 0..40> | 카테고리마다 40 상한 | 공략 다양성 강제, 진단 지표 |
+| `positive_meaningful_turns` | Integer, 0..10 | 판정에 쓰지 않음 | 진단 지표(v5까지 PASS hard gate) |
+| `distinct_positive_reasons` | Integer, 0..15 | 판정에 쓰지 않음 | 진단 지표(v5까지 PASS hard gate) |
 | `shared_interest_discovered` | Boolean | `SHARED_INTEREST_DISCOVERED` 존재 | 진단·진행 지표 |
 | `character_musical_preference_disclosed` | Boolean | `CHARACTER_PREFERENCE_DISCLOSED:MUSICAL` 존재 | PASS hard gate |
 | `next_date_proposed` | Boolean | `NEXT_DATE_PROPOSED:MUSICAL` 존재 | 진단·진행 지표 |
@@ -930,16 +996,16 @@ proposal 경로는 `proposalTurn - 1`까지 반영된 state, 15턴 무제안 경
 ```text
 PASS
 - 사용자가 명시적으로 USER/PROPOSE:MUSICAL을 수행
-- CHARACTER_PREFERENCE_DISCLOSED:MUSICAL 존재
-- 서로 다른 긍정 reason 2개 이상
-- positive meaningful turn 4개 이상
+- CHARACTER_PREFERENCE_DISCLOSED:MUSICAL 존재(챕터 정의가 prerequisite를 둔 경우.
+  활성 15챕터는 prerequisite가 null이라 이 단계를 타지 않는다)
+- 공략도 >= 챕터 목표(1장 50, 2장 50, 3장 55)
 - terminal blocker 없음
 - FinalSettlementJudge가 ACCEPT_WITH_CONDITION을 결정하고 최종 대사 검증 뒤 NEXT_DATE_CONFIRMED:MUSICAL 파생
 
 FAIL / DEFER
 - terminal blocker 없음
 - 뮤지컬 취향은 공개됨
-- 그러나 positive meaningful turn 또는 distinct positive reason이 readiness에 미달
+- 그러나 공략도가 챕터 목표에 미달
 - FinalSettlementJudge는 DEFER를 결정
 
 FAIL / DECLINE
@@ -951,8 +1017,10 @@ FAIL / DECLINE
 
 첫 챕터의 개별 stat threshold와 `SHARED_INTEREST_DISCOVERED`는 진단에는 남기지만 PASS hard gate로
 쓰지 않는다. 뮤지컬을 원래 좋아하지 않는 사용자도 존중하는 호기심, 자기 공개, 공감, 배려,
-가벼운 농담, 선택권을 보장한 제안 중 서로 다른 두 종류 이상의 긍정 근거를 만들면 성공할 수
-있어야 한다.
+가벼운 농담, 선택권을 보장한 제안으로 목표에 닿을 수 있어야 한다. "서로 다른 긍정 reason
+2종 이상"이라는 옛 조건은 카테고리 누적 상한이 대신한다 — 한 카테고리는 40에서 멈추므로
+어떤 챕터 목표도 한 종류의 공략만으로는 넘을 수 없다. 어느 조합으로 채울지는 사용자가
+고른다. "positive meaningful turn 4개 이상"은 점수 누적이 흡수한다.
 
 ### 9.1.4 사용자 주도 final proposal과 정산 barrier
 
@@ -989,7 +1057,8 @@ Core Proof는 전이 명령까지 생성·검증하되 실제 다음 챕터 본�
 
 과거 `first-meeting-judge-rules-v3`의 offer pacing과 Golden v1~v4는 선제 제안 회귀를 증명하는
 historical baseline이다. 새 runtime은 `first-meeting-settlement-rules-v2`, metric catalog v5와
-모든 PASS가 사용자 제안 경로인 Golden v5.1.0을 사용한다.
+모든 PASS가 사용자 제안 경로인 Golden v5.1.0을 사용한다(판정 계약은 v0.21에서 §9.1.2 v6로
+개정됐고, 두 버전 문자열의 상향은 Golden v6.0.0 재고정과 같은 발행에서 한다).
 
 ### 9.2 Post-Core 관계 stage 승급 게이트
 
@@ -2620,6 +2689,7 @@ Post-Core 변경 완료 조건:
 20. `[확정 v0.18]` 챕터 2·3 초기 계약과 챕터 계약 공통 골격(7-슬롯)을 확정한다. 챕터 2는 캐릭터 호감 표현을 허용하되 정산 트리거는 사용자의 명시적 발화이고, 챕터 3의 고백은 사용자 전용이다. 작품 선택은 저작 후보 목록 안의 assessor 이벤트이며 `SHOW_BEGINS`는 고정 턴에 variant로 발생하고 미선택 시 결정론적 기본 후보를 쓴다. 코드 일반화는 챕터 2 runtime 구현 시점에 수행한다.
 21. `[확정 v0.19]` chapter_final_character_act에 ACCEPT를 추가한다(챕터 2 이후 PASS act). 기존 값 번호는 불변이다.
 22. `[확정 v0.20]` 챕터 3 테마를 야장 술자리 고백(`SOME_DATE_YAJANG`/`YAJANG_SOME_DATE`)으로 확정한다(담당 작업자 피드백, 2026-08-07). 계약 골격·정산 게이트(5/3+자기공개)·사용자 전용 고백은 불변이고 장면 정본과 대사 정책(취기 절제·술 강권 금지)만 교체한다. 구 저녁 산책 테마와 그 draft Golden(v0.1.0)은 역사 자료로 보존한다. Golden 현행은 `core-some-date-golden-v0.2.0`이다.
+23. `[확정 v0.21]` 정산 readiness hard gate를 개수에서 **공략도 점수**로 바꾼다(2026-09-15, 설계 정본 `docs/specs/09-affinity-progression-vocab-v3-parallel-assessor-sdd-v1.md`). 공략도는 evidence 원장의 이유 코드에서 결정론적으로 재계산하는 0~100 정수이고, 통과 조건은 "terminal blocker 없음 → 사용자 terminal action → 공략도 ≥ 챕터 목표"다. `positive_meaningful_turns`·`distinct_positive_reasons`는 값으로는 계속 채우되 판정에서 빠져 진단 지표가 된다(§9.1.2 Metric Catalog v6, §9.1.3). 관계 근거 어휘는 22종으로 늘고 긍정 15종이 다섯 카테고리(관심·배려·매력·진심·확신)에 배정된다(§7.5.2). 동반 상향할 버전은 §9.1.2 표에 있고, 그중 `metric_catalog_version`·`settlement_rule_set_version`과 Golden v6.0.0은 재고정 발행이 남아 있다. 게이트를 저작하지 않은 계약(아카이브 정의·자유 통화)은 종전 4/2 판정을 바이트 동일하게 유지한다.
 
 ### Core GO 이후 확정
 

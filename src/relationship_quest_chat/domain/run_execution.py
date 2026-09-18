@@ -10,10 +10,6 @@ from relationship_quest_chat.domain.content.aggregates import AggregateVersionRe
 
 @dataclass(frozen=True, slots=True)
 class RunAggregateState:
-    familiarity: int
-    trust: int
-    comfort: int
-    attraction: int
     meaningful_count: int
     distinct_positive_reasons: tuple[str, ...]
     flags: frozenset[str]

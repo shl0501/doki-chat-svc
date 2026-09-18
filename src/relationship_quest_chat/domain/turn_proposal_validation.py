@@ -17,6 +17,7 @@ from relationship_quest_chat.domain.relationship.models import (
     Direction,
     ImpactProposal,
     Magnitude,
+    ReasonProposal,
     RelationshipAxis,
 )
 from relationship_quest_chat.domain.relationship.rules import (
@@ -26,8 +27,15 @@ from relationship_quest_chat.domain.relationship.rules import (
 
 CORE_TURN_PROPOSAL_SCHEMA_VERSION = "core-turn-proposal-v1"
 CORE_TURN_PROPOSAL_SCHEMA_VERSION_V2 = "core-turn-proposal-v2"
+# 축 없는 세대. `impacts` 대신 `reasons`를 받는다 — 같은 키가 두 가지 모양을 가리키지
+# 않도록 배열 이름도 함께 바꾼다.
+CORE_TURN_PROPOSAL_SCHEMA_VERSION_V3 = "core-turn-proposal-v3"
 SUPPORTED_CORE_TURN_PROPOSAL_SCHEMA_VERSIONS = frozenset(
-    {CORE_TURN_PROPOSAL_SCHEMA_VERSION, CORE_TURN_PROPOSAL_SCHEMA_VERSION_V2}
+    {
+        CORE_TURN_PROPOSAL_SCHEMA_VERSION,
+        CORE_TURN_PROPOSAL_SCHEMA_VERSION_V2,
+        CORE_TURN_PROPOSAL_SCHEMA_VERSION_V3,
+    }
 )
 ALLOWED_FLAG_CANDIDATES = frozenset({"SHARED_INTEREST_DISCOVERED", "NEXT_DATE_PROPOSAL_SUPPORTED"})
 ALLOWED_BLOCKER_CANDIDATES = frozenset({"BOUNDARY_VIOLATION", "HOSTILITY_UNRESOLVED"})
@@ -148,18 +156,75 @@ CORE_TURN_PROPOSAL_JSON_SCHEMA_V2: dict[str, Any] = {
 }
 
 
+# 축 없는 세대. `impacts`를 `reasons`로 갈아 끼우고 axis·direction·magnitude를 지운다.
+# 이유 코드 목록은 어휘 v3(22종)이 정본이다 — 이 세대는 어휘를 바꾸지 않고 wire만 줄인다.
+CORE_TURN_PROPOSAL_JSON_SCHEMA_V3: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["schemaVersion", "dialogue", "assessment"],
+    "properties": {
+        "schemaVersion": {"const": CORE_TURN_PROPOSAL_SCHEMA_VERSION_V3},
+        "dialogue": {"type": "string", "minLength": 1, "maxLength": 500},
+        "assessment": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": [
+                "reasons",
+                "flagCandidates",
+                "blockerCandidates",
+                "meaningful",
+            ],
+            "properties": {
+                "reasons": {
+                    "type": "array",
+                    "maxItems": 3,
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": False,
+                        "required": ["reasonCode", "evidence"],
+                        "properties": {
+                            "reasonCode": {
+                                "enum": [
+                                    rule.code for rule in RelationshipRuleSet.v3().reason_rules
+                                ]
+                            },
+                            "evidence": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 160,
+                            },
+                        },
+                    },
+                },
+                "flagCandidates": CORE_TURN_PROPOSAL_JSON_SCHEMA["properties"]["assessment"][
+                    "properties"
+                ]["flagCandidates"],
+                "blockerCandidates": CORE_TURN_PROPOSAL_JSON_SCHEMA["properties"]["assessment"][
+                    "properties"
+                ]["blockerCandidates"],
+                "meaningful": {"type": "boolean"},
+            },
+        },
+    },
+}
+
+
 def core_turn_proposal_json_schema(version: str) -> dict[str, Any]:
     if version == CORE_TURN_PROPOSAL_SCHEMA_VERSION:
         return CORE_TURN_PROPOSAL_JSON_SCHEMA
     if version == CORE_TURN_PROPOSAL_SCHEMA_VERSION_V2:
         return CORE_TURN_PROPOSAL_JSON_SCHEMA_V2
+    if version == CORE_TURN_PROPOSAL_SCHEMA_VERSION_V3:
+        return CORE_TURN_PROPOSAL_JSON_SCHEMA_V3
     raise ValueError(f"unsupported CoreTurnProposal schema: {version}")
 
 
 _ROOT_FIELDS = frozenset({"schemaVersion", "dialogue", "assessment"})
 _ASSESSMENT_FIELDS = frozenset({"impacts", "flagCandidates", "blockerCandidates", "meaningful"})
 _ASSESSMENT_FIELDS_V2 = _ASSESSMENT_FIELDS | frozenset({"objectiveEventCandidates"})
+_ASSESSMENT_FIELDS_V3 = frozenset({"reasons", "flagCandidates", "blockerCandidates", "meaningful"})
 _IMPACT_FIELDS = frozenset({"axis", "direction", "magnitude", "reasonCode", "evidence"})
+_REASON_FIELDS = frozenset({"reasonCode", "evidence"})
 _OBJECTIVE_EVENT_FIELDS = frozenset({"activity", "act", "actor", "evidence"})
 _MAGNITUDE_RANK = {
     Magnitude.NO_CHANGE: 0,
@@ -176,6 +241,8 @@ _SCENE_ESCAPE = re.compile(
     r"(?:카페(?:를|에서)\s*(?:나가|떠나)|다른\s*(?:장소|배경)(?:로)?\s*이동|"
     r"장소를\s*옮기|\*[^*]*(?:나간다|이동한다)[^*]*\*|\[[^]]*(?:이동|장소)[^]]*\])"
 )
+
+
 @dataclass(frozen=True, slots=True)
 class ProposalValidationIssue:
     code: str
@@ -219,22 +286,38 @@ class CoreTurnProposalValidator:
         self._validate_dialogue(dialogue)
 
         assessment = self._object(root["assessment"], "$.assessment", "PROPOSAL_ROOT_INVALID")
-        assessment_fields = (
-            _ASSESSMENT_FIELDS_V2
-            if schema_version == CORE_TURN_PROPOSAL_SCHEMA_VERSION_V2
-            else _ASSESSMENT_FIELDS
-        )
+        axis_free = schema_version == CORE_TURN_PROPOSAL_SCHEMA_VERSION_V3
+        if axis_free:
+            assessment_fields = _ASSESSMENT_FIELDS_V3
+        elif schema_version == CORE_TURN_PROPOSAL_SCHEMA_VERSION_V2:
+            assessment_fields = _ASSESSMENT_FIELDS_V2
+        else:
+            assessment_fields = _ASSESSMENT_FIELDS
         self._exact_fields(assessment, assessment_fields, "$.assessment")
-        raw_impacts = self._list(assessment["impacts"], "$.assessment.impacts")
-        if len(raw_impacts) > 3:
-            self._fail(
-                "IMPACT_COUNT_EXCEEDED",
-                "$.assessment.impacts",
-                "at most three impacts are allowed",
+        impacts: tuple[ImpactProposal, ...] = ()
+        reasons: tuple[ReasonProposal, ...] = ()
+        if axis_free:
+            raw_reasons = self._list(assessment["reasons"], "$.assessment.reasons")
+            if len(raw_reasons) > 3:
+                self._fail(
+                    "REASON_COUNT_EXCEEDED",
+                    "$.assessment.reasons",
+                    "at most three reasons are allowed",
+                )
+            reasons = tuple(
+                self._reason(raw_reason, index) for index, raw_reason in enumerate(raw_reasons)
             )
-        impacts = tuple(
-            self._impact(raw_impact, index) for index, raw_impact in enumerate(raw_impacts)
-        )
+        else:
+            raw_impacts = self._list(assessment["impacts"], "$.assessment.impacts")
+            if len(raw_impacts) > 3:
+                self._fail(
+                    "IMPACT_COUNT_EXCEEDED",
+                    "$.assessment.impacts",
+                    "at most three impacts are allowed",
+                )
+            impacts = tuple(
+                self._impact(raw_impact, index) for index, raw_impact in enumerate(raw_impacts)
+            )
         flag_candidates = self._candidate_set(
             assessment["flagCandidates"],
             "$.assessment.flagCandidates",
@@ -273,6 +356,7 @@ class CoreTurnProposalValidator:
         return CoreTurnProposal(
             dialogue=dialogue,
             impacts=impacts,
+            reasons=reasons,
             flag_candidates=flag_candidates,
             blocker_candidates=blocker_candidates,
             objective_event_candidates=objective_event_candidates,
@@ -318,6 +402,29 @@ class CoreTurnProposalValidator:
                 )
             )
         return tuple(parsed)
+
+    def _reason(self, payload: object, index: int) -> ReasonProposal:
+        """Axis-free evidence: the code has to be in the rule table, and nothing else.
+
+        The axis-carrying sibling below still cross-checks allowed axes, polarity vs
+        direction, and the magnitude cap. None of those three survive here because the
+        assessor no longer proposes an axis, a direction, or a magnitude. An unknown
+        code is still rejected — that is the one check the rule table still owes.
+        """
+        path = f"$.assessment.reasons[{index}]"
+        reason_payload = self._object(payload, path, "PROPOSAL_ROOT_INVALID")
+        self._exact_fields(reason_payload, _REASON_FIELDS, path)
+        reason_code = self._bounded_text(
+            reason_payload["reasonCode"], f"{path}.reasonCode", 80, "UNKNOWN_REASON_CODE"
+        )
+        evidence = self._bounded_text(
+            reason_payload["evidence"], f"{path}.evidence", 160, "EVIDENCE_INVALID"
+        )
+        try:
+            self._rules.reason(reason_code)
+        except ValueError:
+            self._fail("UNKNOWN_REASON_CODE", f"{path}.reasonCode", "unknown reason code")
+        return ReasonProposal(reason_code=reason_code, evidence=evidence)
 
     def _impact(self, payload: object, index: int) -> ImpactProposal:
         path = f"$.assessment.impacts[{index}]"

@@ -16,7 +16,6 @@ from relationship_quest_chat.application.pipeline_cache import LruCache
 from relationship_quest_chat.application.run_support import (
     DEFAULT_LOCAL_USER_ID,
     RunRecord,
-    axes,
 )
 from relationship_quest_chat.domain.chapter.models import MeetingContext
 from relationship_quest_chat.domain.content.aggregates import RunContentBundle
@@ -147,7 +146,6 @@ class RunHandle:
             ),
             voice_id=persisted.voice_id,
             user_display_name=persisted.user_display_name,
-            prev_axes=axes(persisted.snapshot.state),
             prior_archives=prior_archives,
             pass_archive=lineage_archive_of(
                 persisted.snapshot,

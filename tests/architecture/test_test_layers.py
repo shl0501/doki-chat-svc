@@ -28,7 +28,6 @@ ALLOWED: dict[str, tuple[str, ...] | None] = {
         R + "domain", R + "ports", R + "application",
         R + "adapters.storage.in_memory", R + "adapters.storage.chapter_serde",
         R + "adapters.content", R + "content_cli", R + "adapters.llm.stub",
-        R + "chat_generation_worker.dialogue",  # production application imports it too
     ),
     "adapters/http": (
         R + "domain", R + "ports", R + "application", R + "adapters.http",
@@ -61,12 +60,14 @@ ALLOWED: dict[str, tuple[str, ...] | None] = {
     ),
     "workers": (
         R + "domain", R + "ports", R + "application", R + "adapters.storage.in_memory",
-        R + "assessment_worker", R + "chat_generation_worker", R + "config",
+        R + "assessment_worker", R + "config",
         R + "adapters.llm.stub",
     ),
     "operations": None,
     "integration": None,
     "capacity": (R + "operations",),
+    # scripts/ 아래 도구의 순수 계산만 본다. 제품 계층은 하나도 부르지 않는다.
+    "scripts": (),
     "support": None,
 }
 FORBIDDEN_EVERYWHERE = ("tests.conftest", "relationship_quest_eval")

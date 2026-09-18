@@ -218,3 +218,37 @@ def test_complete_text_stream_rejects_empty_output() -> None:
 
     with pytest.raises(GeminiPermanentAuthorError):
         client.complete_text_stream(_text_request())
+
+
+def test_gemini_adapter_merges_every_system_block_into_one_leading_system_message() -> None:
+    """Google's OpenAI-compatible endpoint keeps only the last system message.
+
+    Compiled prompts carry persona / context / contract as separate SYSTEM blocks, so
+    sending them as-is silently dropped everything but the contract. The adapter must
+    join them (in order) into one system message and leave the rest untouched.
+    """
+    fake = ChatCompletionsFakeClient(_stream(_payload()))
+    client = GeminiOpenAICompatibleAuthorClient(config=gemini_openai_config(), client=fake)
+    request = StructuredAuthorRequest(
+        messages=(
+            ChatMessage(ChatRole.SYSTEM, "[ACTOR: 한서윤]\n페르소나"),
+            ChatMessage(ChatRole.SYSTEM, "[CURRENT_SCENE]\n장면"),
+            ChatMessage(ChatRole.USER, "이전 사용자"),
+            ChatMessage(ChatRole.ASSISTANT, "이전 캐릭터"),
+            ChatMessage(ChatRole.SYSTEM, "[TURN_ASSESSOR]\n계약"),
+            ChatMessage(ChatRole.USER, "[CURRENT_COMMITTED_TURN]"),
+        ),
+        response_schema_version=_request().response_schema_version,
+        response_schema=_request().response_schema,
+        model_config_version=_request().model_config_version,
+    )
+
+    client.complete_structured(request)
+
+    merged = "[ACTOR: 한서윤]\n페르소나\n\n[CURRENT_SCENE]\n장면\n\n[TURN_ASSESSOR]\n계약"
+    assert fake.chat.completions.calls[0]["messages"] == [
+        {"role": "system", "content": merged},
+        {"role": "user", "content": "이전 사용자"},
+        {"role": "assistant", "content": "이전 캐릭터"},
+        {"role": "user", "content": "[CURRENT_COMMITTED_TURN]"},
+    ]

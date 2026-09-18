@@ -9,7 +9,6 @@ x-runtime-environment: &runtime-environment
   RQC_AUTH_MODE: ${RQC_AUTH_MODE:-trusted-header}
   RQC_INTERNAL_AUTH_TOKEN: ${RQC_INTERNAL_AUTH_TOKEN:-}
   RQC_TEXT_ONLY_BETA: ${RQC_TEXT_ONLY_BETA:-true}
-  GENERATION_EXECUTION_MODE: ${GENERATION_EXECUTION_MODE:-worker}
   RQC_INLINE_GENERATION_MAX_IN_FLIGHT: ${RQC_INLINE_GENERATION_MAX_IN_FLIGHT:-8}
   RQC_INLINE_GENERATION_MAX_WAITERS: ${RQC_INLINE_GENERATION_MAX_WAITERS:-16}
   RQC_INLINE_GENERATION_WAIT_TIMEOUT_SECONDS: ${RQC_INLINE_GENERATION_WAIT_TIMEOUT_SECONDS:-0.25}
@@ -31,8 +30,7 @@ x-runtime-environment: &runtime-environment
   RQC_WORKER_BACKOFF_BASE_SECONDS: ${RQC_WORKER_BACKOFF_BASE_SECONDS:-2}
   RQC_ASSESSMENT_RETRY_BUDGET_SECONDS: ${RQC_ASSESSMENT_RETRY_BUDGET_SECONDS:-300}
   RQC_ASSESSMENT_BACKOFF_MAX_SECONDS: ${RQC_ASSESSMENT_BACKOFF_MAX_SECONDS:-60}
-  # tts-svc is called from chat-api (inline/finalize) and chat-generation-worker
-  # (sentence streaming). Unset base URL = stub.
+  # tts-svc is called from chat-api (inline/finalize). Unset base URL = stub.
   RQC_TTS_BASE_URL: ${RQC_TTS_BASE_URL:-}
   RQC_TTS_INTERNAL_TOKEN: ${RQC_TTS_INTERNAL_TOKEN:-}
   RQC_TTS_TIMEOUT_SECONDS: ${RQC_TTS_TIMEOUT_SECONDS:-10}
@@ -42,6 +40,8 @@ x-runtime-environment: &runtime-environment
   LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
   LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
   LANGFUSE_BASE_URL: ${LANGFUSE_BASE_URL:-https://jp.cloud.langfuse.com}
+  LANGFUSE_TRACING_ENABLED: ${LANGFUSE_TRACING_ENABLED:-true}
+  LANGFUSE_TRACING_ENVIRONMENT: ${LANGFUSE_TRACING_ENVIRONMENT:-development}
 
 x-chat-hardening: &chat-hardening
   read_only: true
@@ -87,21 +87,6 @@ x-runtime-box: &runtime-box
       reservations:
         cpus: "0.10"
         memory: 128M
-
-# Generation box is sized for default K=8. Raise memory/pids/cpus with K.
-x-generation-box: &generation-box
-  pids_limit: 256
-  mem_limit: 1g
-  cpus: "2.0"
-  deploy:
-    resources:
-      limits:
-        cpus: "2.0"
-        memory: 1G
-        pids: 256
-      reservations:
-        cpus: "0.25"
-        memory: 256M
 
 services:
   chat-migrate:
@@ -163,27 +148,6 @@ services:
         condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "relationship-quest-assessment-worker", "--check"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 10s
-    networks: [platform-chat]
-
-  chat-generation-worker:
-    <<: [*chat-image, *chat-hardening, *generation-box]
-    command: ["relationship-quest-generation-worker"]
-    environment:
-      <<: *runtime-environment
-      RQC_GENERATION_MAX_IN_FLIGHT: ${RQC_GENERATION_MAX_IN_FLIGHT:-8}
-      RQC_DB_POOL_SIZE: ${RQC_GENERATION_DB_POOL_SIZE:-10}
-      RQC_DB_MAX_OVERFLOW: ${RQC_GENERATION_DB_MAX_OVERFLOW:-6}
-    restart: unless-stopped
-    stop_grace_period: 90s
-    depends_on:
-      chat-migrate:
-        condition: service_completed_successfully
-    healthcheck:
-      test: ["CMD", "relationship-quest-generation-worker", "--check"]
       interval: 30s
       timeout: 10s
       retries: 3

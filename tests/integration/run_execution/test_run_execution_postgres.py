@@ -165,8 +165,8 @@ def test_inline_text_preparation_uses_full_paged_history_without_snapshot_hydrat
     from types import SimpleNamespace
 
     from relationship_quest_chat.application.chapter_generation import DialogueCompleted
+    from relationship_quest_chat.application.dialogue import PipelineTextGenerator
     from relationship_quest_chat.application.run_support import history_with_opening
-    from relationship_quest_chat.chat_generation_worker.dialogue import PipelineTextGenerator
 
     repository, _ = free_run
     with pg_clean.begin() as conn:
@@ -234,7 +234,7 @@ def test_inline_execution_commits_from_thin_state_without_fabricated_snapshot(pg
     from types import SimpleNamespace
 
     from relationship_quest_chat.application.chapter_generation import DialogueCompleted
-    from relationship_quest_chat.chat_generation_worker.dialogue import PipelineTextGenerator
+    from relationship_quest_chat.application.dialogue import PipelineTextGenerator
     from tests.support.inline_fakes import inline_service_for
 
     repository, _ = free_run
@@ -314,7 +314,7 @@ def test_paged_lineage_matches_existing_archive_contract_without_ledgers(
     pg_clean, pg_content_clean, monkeypatch
 ):
     from relationship_quest_chat.application.assessment_input import lineage_archives_for
-    from relationship_quest_chat.chat_generation_worker.dialogue import PipelineTextGenerator
+    from relationship_quest_chat.application.dialogue import PipelineTextGenerator
     from tests.support.free_chat_journey import completed_park_sera_playthrough
     from tests.support.free_chat_sessions import USER, resume_session_call, session_store
 

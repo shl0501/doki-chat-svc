@@ -28,6 +28,7 @@ def test_worker_config_maps_all_environment_knobs() -> None:
         RQC_WORKER_LEASE_SECONDS="181",
         RQC_WORKER_MAX_ATTEMPTS="5",
         RQC_WORKER_BACKOFF_BASE_SECONDS="3.5",
+        RQC_CHIP_RUN_EVENTS_PUBLISH="false",
     )
 
     assert WorkerConfig.from_settings(settings) == WorkerConfig(
@@ -37,6 +38,7 @@ def test_worker_config_maps_all_environment_knobs() -> None:
         lease_seconds=181.0,
         max_attempts=5,
         backoff_base_seconds=3.5,
+        chip_run_events_publish=False,
     )
 
 

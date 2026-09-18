@@ -15,12 +15,11 @@ from relationship_quest_chat.application.chapter_runtime import (
     ChapterRuntime,
     ChapterRuntimeViolation,
 )
+from relationship_quest_chat.application.dialogue import PipelineTextGenerator
 from relationship_quest_chat.application.run_support import (
-    axes,
     history_from_turns,
     history_with_opening,
 )
-from relationship_quest_chat.chat_generation_worker.dialogue import PipelineTextGenerator
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.turn_output import GenerationJob
 from tests.support.content import (
@@ -82,7 +81,7 @@ def test_pin_opening_rejects_a_different_second_sentence() -> None:
     assert pinned.opening_dialogue == _OPENING
 
 
-def test_pin_opening_leaves_status_turns_cursor_and_axes_unchanged() -> None:
+def test_pin_opening_leaves_status_turns_cursor_and_state_unchanged() -> None:
     runtime, snapshot = _fresh()
     snapshot = runtime.commit_dialogue(
         snapshot,
@@ -98,7 +97,6 @@ def test_pin_opening_leaves_status_turns_cursor_and_axes_unchanged() -> None:
     assert len(pinned.dialogue_turns) == len(before.dialogue_turns)
     assert pinned.assessed_through_turn == before.assessed_through_turn
     assert pinned.state == before.state
-    assert axes(pinned.state) == axes(before.state)
 
 
 def test_history_with_opening_prefixes_assistant_opening_then_turn_pairs() -> None:

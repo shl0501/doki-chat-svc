@@ -49,6 +49,7 @@ from relationship_quest_chat.domain.prompting.split_assessment import (
     assessment_system_contract,
     compile_assessment_prompt,
     reason_axis_matrix,
+    reason_code_list,
 )
 from relationship_quest_chat.domain.prompting.split_dialogue import compile_dialogue_prompt
 from relationship_quest_chat.domain.prompting.split_final import compile_final_dialogue_prompt
@@ -170,7 +171,7 @@ class SplitPromptCompiler:
             if assessor_model_config_version is not None
             else (None if bundle.assessment is None else bundle.assessment.model_config_revision)
         )
-        if resolved_assessor_vocabulary not in {"v2", "v3"}:
+        if resolved_assessor_vocabulary not in {"v2", "v3", "v4", "v5"}:
             raise ValueError(f"unsupported assessor vocabulary: {resolved_assessor_vocabulary}")
         if resolved_writer_register not in {"v1", "v2", "v3"}:
             raise ValueError(f"unsupported writer register: {resolved_writer_register}")
@@ -495,6 +496,7 @@ __all__ = [
     "r5_author_frame_text",
     "r5_prompt_version_for",
     "reason_axis_matrix",
+    "reason_code_list",
     "split_repair_messages",
 ]
 

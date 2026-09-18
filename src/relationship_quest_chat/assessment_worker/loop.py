@@ -35,6 +35,7 @@ from relationship_quest_chat.application.chapter_runtime import (
 from relationship_quest_chat.application.errors import ContentReleaseInvalid
 from relationship_quest_chat.application.pipeline import PipelineFactory
 from relationship_quest_chat.application.pipeline_cache import LruCache
+from relationship_quest_chat.application.run_support import assessment_ready_payload
 from relationship_quest_chat.assessment_worker.failure_policy import (
     AssessmentRetryBudgetExpired,
     AssessmentRetryPolicy,
@@ -90,6 +91,7 @@ class WorkerConfig:
     backoff_base_seconds: float = 2.0  # retry n → base * 2**(n-1)
     backoff_max_seconds: float = 60.0
     retry_budget_seconds: float = 300.0
+    chip_run_events_publish: bool = True
 
     def __post_init__(self) -> None:
         for name in ("batch_size", "max_in_flight", "max_attempts"):
@@ -118,6 +120,7 @@ class WorkerConfig:
             backoff_base_seconds=settings.worker_backoff_base_seconds,
             backoff_max_seconds=settings.assessment_backoff_max_seconds,
             retry_budget_seconds=settings.assessment_retry_budget_seconds,
+            chip_run_events_publish=settings.chip_run_events_publish,
         )
 
 
@@ -411,11 +414,19 @@ class AssessmentWorker:
         for run_id in run_ids:
             started = time.monotonic()
             projection_lag = 0
+            published: tuple[object, int, object] | None = None
 
             def apply(persisted, results):
-                nonlocal projection_lag
+                nonlocal projection_lag, published
                 after = project_assessment_results(persisted, results)
                 projection_lag = len(after.dialogue_turns) - after.assessed_through_turn
+                newest = after.assessed_through_turn
+                if newest > persisted.snapshot.assessed_through_turn:
+                    scored = next(
+                        (item for item in results if item.turn_no == newest), None
+                    )
+                    if scored is not None:
+                        published = (after, newest, scored.assessment)
                 return after
 
             try:
@@ -432,6 +443,21 @@ class AssessmentWorker:
                 continue
             if outcome is not None:
                 processed += 1
+                if published is not None:
+                    after, turn_no, assessment = published
+                    payload = assessment_ready_payload(
+                        after, turn_no=turn_no, assessment=assessment
+                    )
+                    if payload is not None:
+                        self._repository.publish_assessment_ready(
+                            run_id, turn_no=turn_no, payload=payload
+                        )
+                        if self._config.chip_run_events_publish:
+                            # Read the durable SSE chip so both feeds carry the same fact,
+                            # including when SSE publication was already done for this turn.
+                            self._repository.publish_assessment_run_event(
+                                run_id, turn_no=turn_no
+                            )
                 emit_operational_event(
                     LOGGER, "assessment.projected", role="assessment", runId=run_id,
                     turnNo=outcome.assessed_through_turn, count=outcome.projected_turns,

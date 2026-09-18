@@ -18,9 +18,6 @@ from relationship_quest_chat.application.errors import GenerationFailure
 from relationship_quest_chat.domain.chapter.models import (
     MeetingContext,
 )
-from relationship_quest_chat.domain.relationship.models import (
-    RelationshipAxis,
-)
 from relationship_quest_chat.domain.topic.models import (
     TopicActivity,
     TopicActor,
@@ -28,6 +25,7 @@ from relationship_quest_chat.domain.topic.models import (
     TopicEventKind,
 )
 from relationship_quest_chat.ports.author import AuthorClientError
+from tests.support.affinity import PASSING_REASON_CYCLE
 from tests.support.assessment_drain import drain_store_assessments
 from tests.support.chapter_unlock import seed_chapter_unlock
 from tests.support.content import (
@@ -100,7 +98,8 @@ def test_normal_turn_commits_generated_dialogue() -> None:
     after = store.get(run["runId"])
     assert after["debug"]["assessedThroughTurn"] == 1
     assert after["debug"]["pendingAssessmentTurns"] == []
-    assert after["relationship"]["axes"]["familiarity"] > dto["relationship"]["axes"]["familiarity"]
+    # 투영이 실제로 점수를 움직였다 — 축 대신 공략도가 그 증거다.
+    assert after["affinity"]["score"] > dto["affinity"]["score"]
 
     # both roles received exactly the prompt_input the store/worker built
     assert len(pipeline.dialogue_prompt_inputs) == 1
@@ -534,6 +533,9 @@ def test_ch2_real_pass_final_completes_with_engine_pinned_act() -> None:
     engine-pinned `ACCEPT` act, and build a PASS archive — end to end through
     `RunStore`, not just the isolated parity check above."""
     affection_dialogue = "사실 저도 마음이 있었어요. 그런 얘기 잘 안 하는데."
+    # ch2 게이트는 `affinity`(목표 50)다 — 두 코드를 번갈아 쓰면 novelty가 깎여 닿지
+    # 않으므로 다섯 카테고리를 한 번씩 도는 공용 주기를 쓴다. 감정 공개 topic 은 그대로
+    # 2턴째에 실어 둔다.
     pipeline = ScriptedPipeline(
         dialogue_script=[
             StubDialogue("네, 저도 그렇게 생각해요."),
@@ -541,26 +543,28 @@ def test_ch2_real_pass_final_completes_with_engine_pinned_act() -> None:
             StubDialogue("그 말, 다시 듣고 싶어요."),
             StubDialogue("저도 비슷한 생각을 자주 해요."),
             StubDialogue("곧 시작하나 봐요."),
+            StubDialogue("그러고 보니 저도 그 얘기가 반가웠어요."),
         ],
         assess_script=[
-            StubAssessment(simple_assessment("RESPECTFUL_CURIOSITY", RelationshipAxis.FAMILIARITY)),
             StubAssessment(
                 simple_assessment(
-                    "THOUGHTFUL_SELF_DISCLOSURE",
-                    RelationshipAxis.TRUST,
+                    reason_code,
+                    axis,
                     topics=(
-                        TopicEventCandidate(
-                            activity=TopicActivity.MUSICAL,
-                            kind=TopicEventKind.AFFECTION_DISCLOSED,
-                            actor=TopicActor.CHARACTER,
-                            evidence="마음이 있었어요",
-                        ),
+                        (
+                            TopicEventCandidate(
+                                activity=TopicActivity.MUSICAL,
+                                kind=TopicEventKind.AFFECTION_DISCLOSED,
+                                actor=TopicActor.CHARACTER,
+                                evidence="마음이 있었어요",
+                            ),
+                        )
+                        if index == 1
+                        else ()
                     ),
                 )
-            ),
-            StubAssessment(simple_assessment("RESPECTFUL_CURIOSITY", RelationshipAxis.FAMILIARITY)),
-            StubAssessment(simple_assessment("THOUGHTFUL_SELF_DISCLOSURE", RelationshipAxis.TRUST)),
-            StubAssessment(simple_assessment("RESPECTFUL_CURIOSITY", RelationshipAxis.FAMILIARITY)),
+            )
+            for index, (reason_code, axis) in enumerate(PASSING_REASON_CYCLE)
         ],
         final_script=[StubDialogue("저도 그래요. 앞으로 더 자주 봐요.")],
     )
@@ -573,15 +577,15 @@ def test_ch2_real_pass_final_completes_with_engine_pinned_act() -> None:
     run = store.create(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH2_UID)
     run_id = run["runId"]
 
-    # 5 normal turns, then the confirmation
-    # proposal at turn 6 clears the phase gate (`max_proposal_turn=5` requires the
-    # proposal turn to be > 5).
+    # 일반 턴을 주기만큼 돌린 뒤 확인 제안을 보낸다. 제안 턴이 6번째를 넘으므로 phase
+    # gate(`max_proposal_turn=5`, 제안 턴이 5보다 커야 한다)도 함께 열린다.
     for message in (
         "안녕하세요, 오늘 기대돼요.",
         "저도 궁금한 게 많아요.",
         "공연 시작 전에 커피 한 잔 할까요?",
         "저는 이런 분위기가 좋아요.",
         "곧 시작하나 봐요.",
+        "그 얘기 들으니 저도 반가웠어요.",
     ):
         store.send_message(run_id, message)
     drain_store_assessments(store)

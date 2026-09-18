@@ -2,23 +2,20 @@
 
 ## Inline dialogue generation rollout
 
-`GENERATION_EXECUTION_MODE=worker` remains the code and Compose compatibility default, while
-production `deploy/roles.yaml` pins `GENERATION_EXECUTION_MODE=inline` and deploys no generation-worker.
-`inline` couples new normal-dialogue attempts to the POST SSE request with process-local defaults of
+Generation runs inline in the API process. There is no execution-mode switch: the
+generation worker and `GENERATION_EXECUTION_MODE` were both removed.
+Inline generation couples new normal-dialogue attempts to the POST SSE request with process-local defaults of
 8 active generations, 16 waiters, and a 250 ms wait. `output_ready` means validated text plus the
 assessment outbox committed atomically. 확정 텍스트는 커밋 직후 voice-service로 발화되고, 음성은
-streaming-gateway 회선으로 앱에 직접 전달된다. Keep the generation worker and PostgreSQL draft path
-for rollback. This phase makes no load-capacity claim.
+streaming-gateway 회선으로 앱에 직접 전달된다.
 
 Inline controls are `RQC_INLINE_GENERATION_MAX_IN_FLIGHT=8`,
 `RQC_INLINE_GENERATION_MAX_WAITERS=16`,
 `RQC_INLINE_GENERATION_WAIT_TIMEOUT_SECONDS=0.25`, and
 `RQC_INLINE_DB_MAX_CONCURRENCY=8`. `RQC_WORKER_LEASE_SECONDS` must exceed
 `RQC_PROVIDER_TIMEOUT_SECONDS`. Voice live-channel dispatch uses
-`RQC_VOICE_LIVE_CHANNEL_TTL_SECONDS=30`. Activate only after the
-`0001_initial_schema` Aggregate baseline(head `0014_lifecycle_commands`), worker-mode claim fencing,
-and focused canary checks. Roll back by
-setting `GENERATION_EXECUTION_MODE=worker`; already-started attempts retain their stored mode.
+`RQC_VOICE_LIVE_CHANNEL_TTL_SECONDS=30`. Stored jobs may still record
+`executionMode=worker` from before the retirement; new attempts are inline only.
 Provider failures use stable codes: `PROVIDER_UNCONFIGURED` and
 `PROVIDER_REQUEST_REJECTED` are permanent; `PROVIDER_TIMEOUT`,
 `PROVIDER_RATE_LIMITED`, and `PROVIDER_UNAVAILABLE` are retryable. Voice dispatch is
@@ -27,7 +24,6 @@ best-effort after commit and never changes the text terminal. Operations expose
 including `RUNNING`, `FAILED`, and `DONE` results awaiting projection.
 
 ```dotenv
-GENERATION_EXECUTION_MODE=inline
 RQC_INLINE_GENERATION_MAX_IN_FLIGHT=8
 RQC_INLINE_GENERATION_MAX_WAITERS=16
 RQC_INLINE_GENERATION_WAIT_TIMEOUT_SECONDS=0.25
@@ -87,14 +83,10 @@ api는 swagger 로 보면 됩니다. 그게 현행이에요.
 | API | `relationship-quest-chat-api` | 카탈로그·세션·202 접수·inline generation·SSE replay·동기 finalize |
 | assessment-worker | `relationship-quest-assessment-worker` | `assessment_jobs` outbox |
 
-`relationship-quest-generation-worker` executable과 `chat-generation-worker` Compose service는
-남아 있지만 generation-worker는 rollback compatibility 전용이며
-production `deploy/roles.yaml` 역할이 아니다. 운영 배포는 외부 PostgreSQL과 `platform-chat` 네트워크를 전제로 하고 API host
+운영 배포는 외부 PostgreSQL과 `platform-chat` 네트워크를 전제로 하고 API host
 port를 열지 않는다. 로컬 DB/포트는 `compose.local.yaml`에만 있다.
 
 production 동시 생성은 API replica마다 `RQC_INLINE_GENERATION_MAX_IN_FLIGHT`로 제한한다.
-rollback compatibility generation-worker를 사용할 때만 용량을 `replica × K`로 계산하고,
-K를 올리면 DB 풀(`≥ K+2`)과 worker 상자를 같이 올린다.
 
 assessment-worker는 빈 실행 슬롯만큼 claim하고, 작업이 끝나면 그 슬롯에 다음 작업을
 채운다. 같은 run의 평가 추론도 병렬로 실행한다. 검증된 결과는 `assessment_results`에
@@ -372,18 +364,14 @@ uv run python -m scripts.db_ops.content_release verify
 위 두 명령은 local/disposable smoke fixture를 채우는 repository operation이며 production
 authoring 또는 publication interface가 아니다.
 
-평가는 항상 outbox 워커가 처리한다(인라인 평가 모드는 없다). 일반 로컬 실행도 production과
-같이 inline generation을 명시하며 generation-worker를 띄우지 않는다.
+평가는 항상 outbox 워커가 처리한다(인라인 평가 모드는 없다). 생성은 API 프로세스가
+직접 수행하며, 띄울 generation-worker 자체가 없다.
 
 ```bash
 export RQC_AUTH_MODE=local
-export GENERATION_EXECUTION_MODE=inline
 uv run relationship-quest-chat-api
 uv run relationship-quest-assessment-worker
 ```
-
-`relationship-quest-generation-worker` executable과 Compose service는 rollback compatibility를
-위해 남아 있지만, legacy worker topology를 명시적으로 검증할 때만 별도로 실행한다.
 
 `RQC_DATABASE_URL`이 없으면 API는 프로세스 내 in-memory 저장소로 뜬다(경고 로그) —
 워커가 붙을 수 없으므로 정산은 배리어 타임아웃으로 끝난다. 실제 플레이는 DB + 워커가 필요하다.
@@ -394,10 +382,8 @@ URL이 있으면 API와 worker는 PostgreSQL의 Aggregate release와 run snapsho
 내용을 바꾸려면 새 revision을 저작해 새 release를 발행한다. 새 head는 카탈로그와
 **이후 새 run**에만 적용되고 진행 중 run은 `runtime.run_content_snapshots`를 유지한다.
 
-재기동 가능한 로컬 inline 구성은 비밀값이 없는 `compose.inline.env`에
-`GENERATION_EXECUTION_MODE=inline`로 고정되어 있다. 실제 provider 키가 든 `.env`를 먼저 읽고
-inline 프로필을 나중에 읽어 값을 확정한다. 현재 inline 기동에서는 rollback compatibility
-service인 `chat-generation-worker`를 시작하지 않는다.
+재기동 가능한 로컬 구성의 비밀값 없는 운영값은 `compose.inline.env`에 있다. 실제 provider
+키가 든 `.env`를 먼저 읽고 이 프로필을 나중에 읽어 값을 확정한다.
 
 ```bash
 docker build -f docker/chat-svc.Dockerfile -t relationship-quest-chat:local .
@@ -422,9 +408,6 @@ backoffice deployment에서 수행하며 chat runtime에 writer credential을 �
 정산, 발행 콘텐츠는 전부 사라진다. 확인 절차도 유예도 없다 — 로컬 전용이라 그렇다.
 **먼저 지금 체크아웃을 `RQC_CHAT_IMAGE` 태그로 빌드한다.** 안 그러면 새 빈 DB에 옛 이미지의
 `alembic upgrade head`가 붙어 head가 `0014_lifecycle_commands`(baseline `0001_initial_schema`)에 닿지 않는다.
-
-이 리셋 뒤 정상 기동도 `GENERATION_EXECUTION_MODE=inline`이며 rollback compatibility service는
-시작하지 않는다.
 
 ```bash
 docker build -f docker/chat-svc.Dockerfile -t relationship-quest-chat:local .

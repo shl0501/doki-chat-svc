@@ -45,8 +45,9 @@ from tests.support.proposals import impact
 
 DATA = DATA_DIR
 
-# ch1(`PARK_SERA_FIRST_MEETING_CLUB`)의 게이트는 prerequisite 없이
-# minPositiveMeaningful=4 / minDistinctReasons=2뿐이다 — 그래서 아래 4턴이면 PASS다.
+# ch1(`PARK_SERA_FIRST_MEETING_CLUB`)의 게이트는 prerequisite 없이 `affinity` 하나다
+# (SDD 09 §5). 목표는 50이므로 관심·배려·매력·진심을 고루 쌓아 66점을 만든다. 같은 코드를
+# 반복하면 novelty가 깎이고 한 카테고리만 쌓으면 상한 40에 걸리므로 코드를 매 턴 바꾼다.
 _PASS_STEPS = (
     (
         "안녕하세요, 여기 분위기 좋네요.",
@@ -84,6 +85,22 @@ _PASS_STEPS = (
         "그렇게 말해주니 저도 좋네요.",
         TurnAssessment(
             impacts=(impact(RelationshipAxis.COMFORT, "EMPATHETIC_RESPONSE"),),
+            meaningful=True,
+        ),
+    ),
+    (
+        "아까 그 말투 진짜 웃겼어요. 저도 지지 않을 건데요.",
+        "오, 받아치는 거 보니 재밌겠는데요.",
+        TurnAssessment(
+            impacts=(impact(RelationshipAxis.ATTRACTION, "PLAYFUL_BANTER"),),
+            meaningful=True,
+        ),
+    ),
+    (
+        "다음엔 좀 더 조용한 데서 이야기해요.",
+        "그거 좋네요. 여긴 소리가 너무 커서.",
+        TurnAssessment(
+            impacts=(impact(RelationshipAxis.FAMILIARITY, "THOUGHTFUL_PROPOSAL"),),
             meaningful=True,
         ),
     ),

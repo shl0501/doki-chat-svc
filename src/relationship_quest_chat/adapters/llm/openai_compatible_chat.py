@@ -8,6 +8,7 @@ from typing import Any
 import openai
 from openai import OpenAI
 
+from relationship_quest_chat.adapters.llm.chat_messages import chat_completions_messages
 from relationship_quest_chat.adapters.llm.provider_budget import budgeted_call
 from relationship_quest_chat.adapters.llm.provider_errors import (
     disable_openai_retries,
@@ -168,7 +169,7 @@ class OpenAICompatibleChatAuthorClient:
             raise ValueError("request and adapter model config versions differ")
         kwargs: dict[str, Any] = {
             "model": self._config.model,
-            "messages": [message.as_dict() for message in request.messages],
+            "messages": chat_completions_messages(request.messages),
             "max_completion_tokens": self._config.max_output_tokens,
             "stream": True,
             "stream_options": {"include_usage": True},

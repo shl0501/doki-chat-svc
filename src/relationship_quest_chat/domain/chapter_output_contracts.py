@@ -25,6 +25,22 @@ from relationship_quest_chat.domain.turn_proposal_validation import (
 CHARACTER_DIALOGUE_SCHEMA_VERSION = "character-dialogue-v1"
 CHARACTER_DIALOGUE_TEXT_SCHEMA_VERSION: str = "character-dialogue-text-v1"
 TURN_ASSESSMENT_SCHEMA_VERSION = "turn-assessment-v1"
+# 어휘 v3(22종) 세대의 응답 스키마 버전(SDD 09 §4). 병렬 assessor는 같은 턴 캐릭터
+# 대사 없이 돌기 때문에 v1과 같은 필드 집합이라도 다른 계약이다 — 한 문자열이 한 wire만
+# 가리키도록 새 이름을 쓴다.
+TURN_ASSESSMENT_SCHEMA_VERSION_V2 = "turn-assessment-v2"
+# 축 없는 세대(어휘 v5). 평가기는 관찰한 이유 코드와 근거만 내고 axis·direction·magnitude를
+# 내지 않는다. 필드 집합이 달라지므로 `impacts`를 `reasons`로 바꾼 새 이름을 쓴다 —
+# 한 문자열이 한 wire만 가리키게 하는 같은 규율이다.
+TURN_ASSESSMENT_SCHEMA_VERSION_V3 = "turn-assessment-v3"
+# 파서가 받아들이는 assessment 응답 스키마 버전. v1 번들이 아직 살아 있으므로 둘 다 유효하다.
+SUPPORTED_TURN_ASSESSMENT_SCHEMA_VERSIONS = frozenset(
+    {
+        TURN_ASSESSMENT_SCHEMA_VERSION,
+        TURN_ASSESSMENT_SCHEMA_VERSION_V2,
+        TURN_ASSESSMENT_SCHEMA_VERSION_V3,
+    }
+)
 FINAL_CHAPTER_DIALOGUE_SCHEMA_VERSION = "final-chapter-dialogue-v1"
 
 _ASSESSMENT_PROPERTIES = CORE_TURN_PROPOSAL_JSON_SCHEMA["properties"]["assessment"]["properties"]
@@ -103,13 +119,20 @@ FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA: dict[str, Any] = {
 
 
 def turn_assessment_json_schema_for(
-    rules: RelationshipRuleSet, *, include_candidate_id: bool = False
+    rules: RelationshipRuleSet,
+    *,
+    include_candidate_id: bool = False,
+    schema_version: str = TURN_ASSESSMENT_SCHEMA_VERSION,
 ) -> dict[str, Any]:
     """Assessment response schema whose reasonCode enum is derived from `rules`.
 
     The v1 constants above stay byte-frozen for the legacy vocabulary; every new
     vocabulary generation builds its schema here so prompt version, rule set, and
     schema can only move together.
+
+    `schema_version` moves with the generation for the same reason: the parser accepts
+    both published versions, so the schema the model is handed is the only thing that
+    tells it which one to emit.
     """
     base = (
         FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA
@@ -120,6 +143,7 @@ def turn_assessment_json_schema_for(
     schema["properties"]["impacts"]["items"]["properties"]["reasonCode"]["enum"] = [
         rule.code for rule in rules.reason_rules
     ]
+    schema["properties"]["schemaVersion"] = {"const": schema_version}
     return schema
 
 
@@ -128,6 +152,76 @@ TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V2: dict[str, Any] = turn_assessment_json_sche
 )
 FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V2: dict[str, Any] = turn_assessment_json_schema_for(
     RelationshipRuleSet.v2(), include_candidate_id=True
+)
+
+# 어휘 v3(22종) + `turn-assessment-v2`. `topicEventCandidates`는 필드로는 남기되 빈 배열이
+# 유효하다 — 병렬 assessor는 캐릭터 대사를 못 봐서 topic 근거를 만들 수 없는 턴이 있다.
+TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V3: dict[str, Any] = turn_assessment_json_schema_for(
+    RelationshipRuleSet.v3(),
+    schema_version=TURN_ASSESSMENT_SCHEMA_VERSION_V2,
+)
+FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V3: dict[str, Any] = turn_assessment_json_schema_for(
+    RelationshipRuleSet.v3(),
+    include_candidate_id=True,
+    schema_version=TURN_ASSESSMENT_SCHEMA_VERSION_V2,
+)
+
+
+def turn_assessment_reasons_json_schema_for(
+    rules: RelationshipRuleSet,
+    *,
+    include_candidate_id: bool = False,
+    schema_version: str = TURN_ASSESSMENT_SCHEMA_VERSION_V3,
+) -> dict[str, Any]:
+    """Axis-free assessment schema: `reasons` replaces `impacts`.
+
+    Built from the axis-carrying schema of the same generation so the two stay in step
+    on everything they still share (flags, blockers, topic events, meaningful). The
+    only structural difference is the evidence array — its name and its item shape.
+    Renaming the array is deliberate: a reader holding one of these payloads can tell
+    which wire produced it from the shape alone, without consulting the version pin.
+    """
+    schema = turn_assessment_json_schema_for(
+        rules,
+        include_candidate_id=include_candidate_id,
+        schema_version=schema_version,
+    )
+    properties = schema["properties"]
+    reasons_property = {
+        "type": "array",
+        "maxItems": 3,
+        "items": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["reasonCode", "evidence"],
+            "properties": {
+                "reasonCode": {"enum": [rule.code for rule in rules.reason_rules]},
+                "evidence": {"type": "string", "minLength": 1, "maxLength": 160},
+            },
+        },
+    }
+    # `impacts`가 있던 자리에 그대로 끼워 넣는다 — 두 세대의 스키마를 나란히 놓고 읽을 때
+    # 달라진 곳이 이 한 항목뿐임이 눈에 보여야 한다.
+    schema["properties"] = {
+        ("reasons" if name == "impacts" else name): (
+            reasons_property if name == "impacts" else value
+        )
+        for name, value in properties.items()
+    }
+    schema["required"] = ["reasons" if name == "impacts" else name for name in schema["required"]]
+    return schema
+
+
+# 어휘 v5(코드는 v3과 같은 22종) + `turn-assessment-v3`. 어휘가 아니라 wire가 줄어든
+# 세대라서 규칙표는 `RelationshipRuleSet.v3()` 그대로다.
+TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V4: dict[str, Any] = turn_assessment_reasons_json_schema_for(
+    RelationshipRuleSet.v3()
+)
+FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V4: dict[str, Any] = (
+    turn_assessment_reasons_json_schema_for(
+        RelationshipRuleSet.v3(),
+        include_candidate_id=True,
+    )
 )
 
 FINAL_CHAPTER_DIALOGUE_JSON_SCHEMA: dict[str, Any] = {
@@ -159,8 +253,14 @@ _ASSESSMENT_FIELDS = frozenset(
         "meaningful",
     }
 )
+# 축 없는 세대의 뿌리 필드 — `impacts`가 `reasons`로 바뀐 것 하나만 다르다.
+_ASSESSMENT_FIELDS_V3 = (_ASSESSMENT_FIELDS - {"impacts"}) | {"reasons"}
 _TOPIC_EVENT_FIELDS = frozenset({"activity", "kind", "actor", "evidence"})
 _TOPIC_EVENT_FIELDS_WITH_CANDIDATE = _TOPIC_EVENT_FIELDS | {"candidateId"}
+# 커밋 전 평가(SDD 09 §8.2)에서 안쪽 CoreTurnProposal 검증기의 비어 있지 않은 `dialogue`
+# 요구를 채우는 자리 표시자다. 모델이 만든 문장이 아니고, 어떤 근거 검사에도 쓰이지 않으며,
+# 검증이 끝나면 버려진다 — 대사가 없는 턴의 근거 규칙은 `_topic_events`가 따로 강제한다.
+_ABSENT_DIALOGUE_PLACEHOLDER = "(이번 턴 캐릭터 대사 없음)"
 _FINAL_DIALOGUE_FIELDS = frozenset({"schemaVersion", "requiredCharacterAct", "dialogue"})
 _SENTENCE = re.compile(r"[^.!?…]+[.!?…]?")
 # `~` is deliberately NOT a boundary: the spoken-register norm asks for trailing,
@@ -407,21 +507,40 @@ class TurnAssessmentValidator:
         payload: object,
         *,
         user_message: str,
-        character_dialogue: str,
+        character_dialogue: str | None,
     ):
+        # 함수 안에 두는 import다: domain/assessment/models.py가 이 모듈을 module scope에서
+        # import하므로, 이 줄을 위로 올리면 두 모듈이 서로를 import하는 순환이 된다.
         from relationship_quest_chat.domain.assessment.models import TurnAssessment
 
         root = _object(payload, "$", "ASSESSMENT_ROOT_INVALID")
-        _exact_fields(root, _ASSESSMENT_FIELDS, "$")
-        if root["schemaVersion"] != "turn-assessment-v1":
+        # 필드 집합을 고르려면 버전을 먼저 읽어야 한다. 버전이 없거나 모르는 값이면 옛
+        # 집합으로 검사해 UNKNOWN_FIELD가 먼저 나던 순서를 그대로 둔다.
+        axis_free = root.get("schemaVersion") == TURN_ASSESSMENT_SCHEMA_VERSION_V3
+        _exact_fields(root, _ASSESSMENT_FIELDS_V3 if axis_free else _ASSESSMENT_FIELDS, "$")
+        if root["schemaVersion"] not in SUPPORTED_TURN_ASSESSMENT_SCHEMA_VERSIONS:
             _fail("SCHEMA_VERSION_MISMATCH", "$.schemaVersion", "unexpected schema")
         user_source = _bounded_text(user_message, "$input.userMessage", 8_000)
-        character_source = _bounded_text(character_dialogue, "$input.characterDialogue", 8_000)
+        # `None`은 "이번 턴 캐릭터 대사가 아직 없다" — 커밋 전에 assessor를 부르는 병렬
+        # 경로(SDD 09 §8.2)의 정상 상태다. 빈 문자열이나 다른 타입은 여전히 TEXT_INVALID다.
+        character_source = (
+            None
+            if character_dialogue is None
+            else _bounded_text(character_dialogue, "$input.characterDialogue", 8_000)
+        )
+        # 안쪽 CoreTurnProposal 검증기는 스키마상 비어 있지 않은 `dialogue`를 요구하지만
+        # 여기서 쓰는 것은 impacts·flagCandidates·blockerCandidates·meaningful뿐이고
+        # `relationship.dialogue`는 버린다. 대사가 없을 때 자리만 채우는 상수를 넣는 이유다
+        # — 모델이 만든 대사가 아니고 어떤 근거 검사에도 쓰이지 않는다.
+        wrapped_dialogue = (
+            _ABSENT_DIALOGUE_PLACEHOLDER if character_source is None else character_source
+        )
+        evidence_key = "reasons" if axis_free else "impacts"
         wrapped = {
-            "schemaVersion": "core-turn-proposal-v1",
-            "dialogue": character_source,
+            "schemaVersion": "core-turn-proposal-v3" if axis_free else "core-turn-proposal-v1",
+            "dialogue": wrapped_dialogue,
             "assessment": {
-                "impacts": root["impacts"],
+                evidence_key: root[evidence_key],
                 "flagCandidates": root["flagCandidates"],
                 "blockerCandidates": root["blockerCandidates"],
                 "meaningful": root["meaningful"],
@@ -432,6 +551,13 @@ class TurnAssessmentValidator:
         except ProposalValidationError as error:
             issue = error.issues[0]
             _fail(issue.code, issue.path.replace("$.assessment.", "$.", 1), issue.message)
+        for index, reason in enumerate(relationship.reasons):
+            if reason.evidence not in user_source:
+                _fail(
+                    "REASON_EVIDENCE_NOT_GROUNDED",
+                    f"$.reasons[{index}].evidence",
+                    "reason evidence must be an exact substring of the user message",
+                )
         for index, impact in enumerate(relationship.impacts):
             if impact.evidence not in user_source:
                 _fail(
@@ -446,16 +572,28 @@ class TurnAssessmentValidator:
         )
         return TurnAssessment(
             impacts=relationship.impacts,
+            reasons=relationship.reasons,
             flag_candidates=relationship.flag_candidates,
             blocker_candidates=relationship.blocker_candidates,
             topic_event_candidates=topic_events,
             meaningful=relationship.meaningful,
+            schema_version=root["schemaVersion"],
         )
 
     def _topic_events(
-        self, value: object, *, character_dialogue: str, user_message: str
+        self, value: object, *, character_dialogue: str | None, user_message: str
     ) -> tuple[TopicEventCandidate, ...]:
         values = _list(value, "$.topicEventCandidates")
+        if character_dialogue is None and values:
+            # topic 이벤트는 정의상 캐릭터가 대사로 공개한 것을 적는 원장이다. 이번 턴 대사가
+            # 없으면 어떤 이벤트도 근거를 댈 수 없으므로, 목록은 비어 있어야 한다(SDD 09 §8.2).
+            # OPTION_SELECTED도 예외가 아니다 — 커밋 전 평가는 topic 원장에 아무것도 넣지 않는다.
+            _fail(
+                "TOPIC_EVIDENCE_NOT_GROUNDED",
+                "$.topicEventCandidates",
+                "there is no character dialogue for this turn yet, so no topic event can be "
+                "grounded; topicEventCandidates must be empty",
+            )
         if len(values) > 3:
             _fail(
                 "TOPIC_EVENT_COUNT_EXCEEDED",
@@ -701,8 +839,16 @@ __all__ = [
     "FINAL_CHAPTER_DIALOGUE_SCHEMA_VERSION",
     "FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA",
     "FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V2",
+    "FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V3",
+    "FIRST_DATE_TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V4",
+    "SUPPORTED_TURN_ASSESSMENT_SCHEMA_VERSIONS",
     "TURN_ASSESSMENT_JSON_SCHEMA",
     "TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V2",
+    "TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V3",
+    "TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V4",
+    "TURN_ASSESSMENT_SCHEMA_VERSION",
+    "TURN_ASSESSMENT_SCHEMA_VERSION_V2",
+    "TURN_ASSESSMENT_SCHEMA_VERSION_V3",
     "CharacterDialogueValidator",
     "OpeningDialogueValidator",
     "count_opening_sentences",
@@ -712,5 +858,6 @@ __all__ = [
     "SplitOutputValidationIssue",
     "TurnAssessmentValidator",
     "turn_assessment_json_schema_for",
+    "turn_assessment_reasons_json_schema_for",
     "validate_plain_text_dialogue_format",
 ]

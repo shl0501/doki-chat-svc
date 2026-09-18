@@ -627,7 +627,11 @@ def _decide(
 def test_every_chapter_passes_on_evidence_alone(
     case: tuple[PdfCharacter, str, UUID],
 ) -> None:
-    """긍정 meaningful 4건과 reason 2종이면, topic 원장이 비어 있어도 PASS한다(§7).
+    """공략도가 챕터 목표를 넘으면, topic 원장이 비어 있어도 PASS한다(SDD 09 §5).
+
+    이 팩의 열다섯 챕터는 모두 `runtime.gate.affinity`를 들고 있으므로 readiness를
+    긍정 턴 수가 아니라 점수로 판정한다. 카테고리마다 다른 코드를 한 번씩 쌓아
+    1·2장 목표 50과 3장 목표 55를 원장 하나로 함께 넘긴다.
 
     topic 원장이 비었는데도 prerequisite_disclosed가 True인 것은 선행조건이 None이라
     공허하게 충족되기 때문이다. 이 팩에는 충족시킬 topic event 자체가 없다.
@@ -635,16 +639,20 @@ def test_every_chapter_passes_on_evidence_alone(
 
     character, chapter_id, chapter_uid = case
     run_id = f"evidence-only-pass-{chapter_id}"
-    # 5턴 중 1턴은 긍정이 아니다. 긍정으로 세어지는 것은 정확히 4건이어야 한다.
+    # 8턴 중 1턴은 긍정이 아니다. 긍정으로 세어지는 것은 정확히 7건이어야 한다.
+    # 같은 코드를 반복하면 novelty 감쇠가 붙으므로 카테고리마다 다른 코드를 쓴다.
     evidence_ledger = _evidence_ledger(
         run_id,
-        positives=(True, True, False, True, True),
+        positives=(True, True, False, True, True, True, True, True),
         reasons=(
             "RESPECTFUL_CURIOSITY",
-            "RESPECTFUL_CURIOSITY",
-            "IGNORED_NEGATIVE_REASON",
+            "EMPATHETIC_RESPONSE",
+            "DISENGAGED_RESPONSE",
+            "PLAYFUL_BANTER",
             "THOUGHTFUL_SELF_DISCLOSURE",
-            "RESPECTFUL_CURIOSITY",
+            "THOUGHTFUL_PROPOSAL",
+            "SHARED_INTEREST",
+            "CONSIDERATE_GESTURE",
         ),
     )
 
@@ -654,21 +662,29 @@ def test_every_chapter_passes_on_evidence_alone(
         chapter_uid,
         run_id=run_id,
         evidence_ledger=evidence_ledger,
-        topic_ledger=_empty_topic_ledger(run_id, 5),
-        cutoff=5,
+        topic_ledger=_empty_topic_ledger(run_id, 8),
+        cutoff=8,
     )
 
     assert decision.outcome is ChapterOutcome.PASS
     assert decision.metrics.prerequisite_disclosed is True
-    assert decision.metrics.positive_meaningful_turns == 4
-    assert len(decision.metrics.distinct_positive_reasons) >= 2
+    assert decision.metrics.positive_meaningful_turns == 7
+    assert decision.metrics.affinity_rules_version == "affinity-rules-v1"
+    assert decision.metrics.affinity_score >= decision.metrics.affinity_target
     assert decision.reason_codes == (
         "PASS_RELATIONSHIP_READINESS_MET",
         "PASS_EVIDENCE_DIVERSITY_MET",
     )
-    # 긍정이 아닌 턴의 reason code는 다양성 계산에 들어오면 안 된다.
+    # 긍정이 아닌 턴의 reason code는 다양성 계산에 들어오면 안 된다. DISENGAGED_RESPONSE가
+    # 빠진 일곱 종이 정확히 남는 것이 그 경계다 — 포함 여부만 보면 다른 코드가 새어 들어와도
+    # 통과한다.
     assert decision.metrics.distinct_positive_reasons == (
+        "CONSIDERATE_GESTURE",
+        "EMPATHETIC_RESPONSE",
+        "PLAYFUL_BANTER",
         "RESPECTFUL_CURIOSITY",
+        "SHARED_INTEREST",
+        "THOUGHTFUL_PROPOSAL",
         "THOUGHTFUL_SELF_DISCLOSURE",
     )
     assert decision.completion_action is ChapterCompletionAction.ADVANCE_TO_NEXT_CHAPTER
@@ -679,7 +695,7 @@ def test_every_chapter_passes_on_evidence_alone(
 def test_every_chapter_fails_readiness_with_three_positive_turns(
     case: tuple[PdfCharacter, str, UUID],
 ) -> None:
-    """긍정 3건이면 reason이 2종이어도 임계치 미달로 readiness FAIL이다."""
+    """긍정 3건이면 reason이 2종이어도 공략도가 목표에 못 미쳐 readiness FAIL이다."""
 
     character, chapter_id, chapter_uid = case
     run_id = f"evidence-only-short-{chapter_id}"
@@ -689,7 +705,7 @@ def test_every_chapter_fails_readiness_with_three_positive_turns(
         reasons=(
             "RESPECTFUL_CURIOSITY",
             "THOUGHTFUL_SELF_DISCLOSURE",
-            "IGNORED_NEGATIVE_REASON",
+            "DISENGAGED_RESPONSE",
             "RESPECTFUL_CURIOSITY",
         ),
     )
@@ -708,6 +724,7 @@ def test_every_chapter_fails_readiness_with_three_positive_turns(
     assert decision.reason_codes == ("FAIL_RELATIONSHIP_READINESS_UNMET",)
     assert decision.required_character_act is ObjectiveAct.DEFER
     assert decision.metrics.positive_meaningful_turns == 3
+    assert decision.metrics.affinity_score < decision.metrics.affinity_target
     # 선행조건이 없어 공허하게 충족되므로, 실패 원인은 오직 증거 임계치다.
     assert decision.metrics.prerequisite_disclosed is True
     assert decision.completion_action is ChapterCompletionAction.RETRY_CHAPTER
@@ -759,7 +776,7 @@ def test_activity_topic_events_cannot_rescue_a_below_threshold_ledger(
         reasons=(
             "RESPECTFUL_CURIOSITY",
             "THOUGHTFUL_SELF_DISCLOSURE",
-            "IGNORED_NEGATIVE_REASON",
+            "DISENGAGED_RESPONSE",
             "RESPECTFUL_CURIOSITY",
         ),
     )

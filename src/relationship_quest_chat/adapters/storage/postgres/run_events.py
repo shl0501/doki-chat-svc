@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from uuid import uuid4
+from uuid import NAMESPACE_URL, uuid4, uuid5
 
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert
@@ -299,6 +299,84 @@ def reserve_generation_receipt(conn, job_id: str, attempt: int):
     from .capacity_accounting import reserve
 
     return reserve(conn, "generation_delivery", f"{job_id}:{attempt}")
+
+
+def persist_assessment_ready(conn, run_id: str, *, turn_no: int) -> RunEventV1 | None:
+    """Deliver the immutable SSE chip using the existing outbox and capacity pool."""
+    from .capacity_accounting import reserve
+
+    # Serialize the existing check and reservation for concurrent publishers of a turn.
+    run = (
+        conn.execute(
+            sa.select(schema.chapter_runs)
+            .where(schema.chapter_runs.c.id == run_id)
+            .with_for_update()
+        )
+        .mappings()
+        .one_or_none()
+    )
+    if run is None:
+        return None
+    events = schema.run_events
+    existing = conn.execute(
+        sa.select(events.c.event_id)
+        .where(
+            events.c.run_id == run_id,
+            events.c.event_kind == "ASSESSMENT_READY",
+            events.c.payload["turnNo"].as_integer() == turn_no,
+        )
+        .limit(1)
+    ).first()
+    if existing is not None:
+        return None
+    event_id = "assessment:" + str(uuid5(NAMESPACE_URL, f"{run_id}:{turn_no}:ASSESSMENT_READY"))
+    acknowledged = conn.execute(
+        sa.select(schema.run_event_tombstones.c.event_id).where(
+            schema.run_event_tombstones.c.event_id == event_id
+        )
+    ).first()
+    if acknowledged is not None:
+        return None
+    chips = schema.generation_events
+    jobs = schema.generation_jobs
+    chip = (
+        conn.execute(
+            sa.select(chips, jobs.c.attempts)
+            .join(jobs, jobs.c.job_id == chips.c.job_id)
+            .where(
+                chips.c.run_id == run_id,
+                chips.c.turn_no == turn_no,
+                chips.c.event_type == "assessment_ready",
+            )
+            .order_by(chips.c.event_id)
+            .limit(1)
+        )
+        .mappings()
+        .one_or_none()
+    )
+    if chip is None:
+        return None
+    event = RunEventV1.create(dict(
+        eventId=event_id,
+        eventKind="ASSESSMENT_READY",
+        schemaVersion=1,
+        ownerId=run["user_id"],
+        runId=run_id,
+        characterUid=str(run["character_uid"]),
+        chapterUid=str(run["chapter_uid"]),
+        stateVersion=int(
+            run["control_version"] if run["control_version"] is not None else run["state_version"]
+        ),
+        committedAt=chip["created_at"].isoformat().replace("+00:00", "Z"),
+        jobId=chip["job_id"],
+        attempt=int(chip["attempts"]),
+        turnNo=turn_no,
+        affinity=chip["payload"]["affinity"],
+    ))
+    # Give the chip its own receipt reservation; ACK must not release the generation's.
+    reservation = reserve(conn, "generation_delivery", event_id)
+    PostgresRunEventStore.persist(conn, event, reservation.reservation_id)
+    return event
 
 
 def persist_generation_receipt(conn, terminal) -> RunEventV1 | None:

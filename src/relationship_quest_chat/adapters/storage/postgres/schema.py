@@ -253,10 +253,6 @@ chapter_run_aggregate = sa.Table(
     "chapter_run_aggregate",
     metadata,
     sa.Column("run_id", sa.Text, sa.ForeignKey("runtime.chapter_runs.id"), primary_key=True),
-    sa.Column("familiarity", sa.SmallInteger, nullable=False),
-    sa.Column("trust", sa.SmallInteger, nullable=False),
-    sa.Column("comfort", sa.SmallInteger, nullable=False),
-    sa.Column("attraction", sa.SmallInteger, nullable=False),
     # 관측용: 엔진이 evidence를 반영한 턴 수. 정산 readiness 입력이 아니다 —
     # judge는 ledger에서 positive 레코드 수를 다시 센다(둘은 FAIL run에서 갈라진다).
     sa.Column("meaningful_count", sa.Integer, nullable=False, server_default=sa.text("0")),

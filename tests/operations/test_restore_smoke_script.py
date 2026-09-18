@@ -16,7 +16,7 @@ SCRIPT = (SCRIPTS_DIR / "chat_restore_smoke.sh").read_text(
 def test_restore_smoke_checks_the_database_is_at_alembic_head() -> None:
     assert "alembic heads" in SCRIPT
     assert "alembic_version" in SCRIPT
-    assert 'RQC_RESTORE_EXPECTED_ALEMBIC_HEAD" != "0023_drop_legacy_presentation"' in SCRIPT
+    assert 'RQC_RESTORE_EXPECTED_ALEMBIC_HEAD" != "0024_drop_relationship_axes"' in SCRIPT
 
 
 def test_restore_smoke_checks_the_content_release_head() -> None:
@@ -92,8 +92,7 @@ def test_restore_smoke_checks_restored_runtime_evidence(
         "import os\n"
         "args = sys.argv[1:]\n"
         "with open(os.environ['RQC_FAKE_DOCKER_LOG'], 'a', encoding='utf-8') as log:\n"
-        "    mode = os.environ.get('GENERATION_EXECUTION_MODE', '')\n"
-        "    log.write(f\"mode={mode} {' '.join(args)}\\n\")\n"
+        "    log.write(f\"{' '.join(args)}\\n\")\n"
         "if args and args[0] == 'build': raise SystemExit(0)\n"
         "if 'exec' not in args: raise SystemExit(0)\n"
         "command = args[args.index('exec') + 1:]\n"
@@ -107,7 +106,7 @@ def test_restore_smoke_checks_restored_runtime_evidence(
         "    database = command[command.index('-d') + 1]\n"
         "    if 'quest_playthroughs' in sql: raise SystemExit(82)\n"
         "    if \"SELECT 'alembic='\" in sql:\n"
-        "        output = ('alembic=0023_drop_legacy_presentation\\n'\n"
+        "        output = ('alembic=0024_drop_relationship_axes\\n'\n"
         "                  'release=release-fixture\\n'\n"
         "                  'runs=2\\nopen_run_snapshots=1\\n')\n"
         "        if 'open_runs_without_snapshot=' in sql:\n"
@@ -127,7 +126,7 @@ def test_restore_smoke_checks_restored_runtime_evidence(
         '        print(\'["run-fixture","release-fixture",1,2,3]\')\n'
         "elif command[-2:] == ['alembic', 'heads']:\n"
         "    print(os.environ.get('RQC_FAKE_ALEMBIC_HEAD', "
-        "'0023_drop_legacy_presentation') + ' (head)')\n"
+        "'0024_drop_relationship_axes') + ' (head)')\n"
         "raise SystemExit(0)\n",
         encoding="utf-8",
     )
@@ -179,7 +178,6 @@ def test_restore_smoke_checks_restored_runtime_evidence(
     launch = next(
         line for line in docker_log.read_text(encoding="utf-8").splitlines() if " up -d " in line
     )
-    assert launch.startswith("mode=inline ")
     assert "--env-file compose.inline.env" in launch
     assert "chat-generation-worker" not in launch
 

@@ -142,18 +142,23 @@ class _StubHandler(BaseHTTPRequestHandler):
                 key = request.headers["idempotency-key"]
                 self._json(200, {"runId": f"run-{key}"})
                 return
-            if request.path.endswith("/messages"):
+            if "/messages:stream" in request.path:
                 run_id = request.path.split("/")[3]
                 with state.lock:
                     state.message_posts[run_id] = state.message_posts.get(run_id, 0) + 1
-                self._json(
-                    202,
-                    {
-                        "runId": run_id,
-                        "generationJobId": f"job-{run_id}",
-                        "status": "GENERATING",
-                    },
-                )
+                with state.lock:
+                    advance = (
+                        state.terminal_clock_advance if not state.terminal_clock_advanced else None
+                    )
+                    state.terminal_clock_advanced = True
+                if advance is not None:
+                    advance(state.terminal_advance_seconds)
+                if state.failure == "terminal-failed" and not state.failed_once:
+                    state.failed_once = True
+                    self._sse("failed")
+                    return
+                time.sleep(0.02)
+                self._sse("output_ready")
                 return
             if request.path.endswith("/events"):
                 with state.lock:
@@ -169,6 +174,10 @@ class _StubHandler(BaseHTTPRequestHandler):
                     return
                 time.sleep(0.02)
                 self._sse("output_ready")
+                return
+            if "/generation" in request.path:
+                run_id = request.path.split("/")[3]
+                self._json(200, {"generationJobId": f"job-{run_id}"})
                 return
             if request.path.startswith("/v1/runs/"):
                 run_id = request.path.split("/")[3]
@@ -420,7 +429,7 @@ def test_provider_canary_runs_one_turn_without_tts_and_uses_bounded_snapshot() -
     assert result.output_ready == 1
     assert result.provider_calls == 2
     assert result.requests <= PROVIDER_BUDGET.max_requests
-    message_requests = [item for item in state.requests if item.path.endswith("/messages")]
+    message_requests = [item for item in state.requests if "/messages" in item.path]
     assert len(message_requests) == 1
     assert message_requests[0].body == {
         "userMessage": MESSAGE,
@@ -473,7 +482,7 @@ def test_provider_canary_fixture_rejects_inexact_selected_session_path(
         )
 
 
-def test_provider_canary_offline_path_constructs_both_real_workers(monkeypatch) -> None:
+def test_provider_canary_offline_path_constructs_the_assessment_worker(monkeypatch) -> None:
     from relationship_quest_chat.adapters.content.compiled_repository import (
         CompiledContentRepository,
     )
@@ -484,28 +493,19 @@ def test_provider_canary_offline_path_constructs_both_real_workers(monkeypatch) 
     from relationship_quest_chat.adapters.storage.postgres import repository as repository_module
     from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
     from relationship_quest_chat.assessment_worker.loop import AssessmentWorker
-    from relationship_quest_chat.chat_generation_worker.loop import GenerationWorker
     from relationship_quest_chat.content_cli.compiler import AggregateCompiler
     from relationship_quest_chat.content_cli.loader import load_data_tree
     from relationship_quest_chat.domain.content.aggregates import GenerationModelConfigSelection
     from relationship_quest_chat.domain.relationship.models import RelationshipState
-    from tests.support.run_scenarios import new_contract_run
+    from tests.support.run_scenarios import commit_turn, new_contract_run
 
     constructed: list[type[object]] = []
-    generation_options: list[dict[str, object]] = []
-    original_generation_init = GenerationWorker.__init__
     original_assessment_init = AssessmentWorker.__init__
-
-    def generation_init(self, *args, **kwargs):
-        constructed.append(GenerationWorker)
-        generation_options.append(kwargs)
-        original_generation_init(self, *args, **kwargs)
 
     def assessment_init(self, *args, **kwargs):
         constructed.append(AssessmentWorker)
         original_assessment_init(self, *args, **kwargs)
 
-    monkeypatch.setattr(GenerationWorker, "__init__", generation_init)
     monkeypatch.setattr(AssessmentWorker, "__init__", assessment_init)
 
     repository = InMemoryChapterRunRepository()
@@ -532,12 +532,20 @@ def test_provider_canary_offline_path_constructs_both_real_workers(monkeypatch) 
         new_run,
         initial_snapshot=snapshot,
     )
-    repository.enqueue_generation("run_1", "message-run-1", "안녕", tts_client_id=None)
+    commit_turn(
+        repository,
+        ChapterRuntime(),
+        "run_1",
+        snapshot,
+        0,
+        user_message="안녕",
+        character_dialogue="반가워요.",
+        client_message_id="message-run-1",
+    )
     disposed: list[bool] = []
     engine = SimpleNamespace(dispose=lambda: disposed.append(True))
     client = StubStructuredAuthorClient(
         [
-            {"schemaVersion": "character-dialogue-v1", "dialogue": "반가워요."},
             {
                 "schemaVersion": "turn-assessment-v1",
                 "impacts": [],
@@ -574,8 +582,8 @@ def test_provider_canary_offline_path_constructs_both_real_workers(monkeypatch) 
         character_uid=CHARACTER,
     )
 
-    assert constructed == [GenerationWorker, AssessmentWorker]
-    assert result.provider_calls == 2
+    assert constructed == [AssessmentWorker]
+    assert result.provider_calls == 1
     assert result.output_blocked is False
     assert repository.load_run("run_1").snapshot.assessed_through_turn == 1
     assert disposed == [True]
@@ -720,18 +728,14 @@ def test_provider_worker_logs_are_suppressed_and_logger_state_is_restored(
     caplog: pytest.LogCaptureFixture,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    generation_logger = logging.getLogger("relationship_quest_chat.chat_generation_worker")
     assessment_logger = logging.getLogger("relationship_quest_chat.assessment_worker")
     prior = (
-        generation_logger.level,
-        generation_logger.disabled,
         assessment_logger.level,
         assessment_logger.disabled,
     )
     caplog.set_level(logging.ERROR)
 
     def leaking_drain(_environ, _max_calls, **_kwargs):
-        generation_logger.error("run_private_123 raw-provider-exception")
         assessment_logger.error("job_private_456 raw-assessment-exception")
         return _drain_result()
 
@@ -746,17 +750,13 @@ def test_provider_worker_logs_are_suppressed_and_logger_state_is_restored(
             worker_drain=leaking_drain,
         )
 
-    generation_logger.error("restored-worker-logger")
+    assessment_logger.error("restored-worker-logger")
     captured = capsys.readouterr()
     combined = caplog.text + captured.out + captured.err
-    assert "run_private_123" not in combined
     assert "job_private_456" not in combined
-    assert "raw-provider-exception" not in combined
     assert "raw-assessment-exception" not in combined
     assert "restored-worker-logger" in combined
     assert (
-        generation_logger.level,
-        generation_logger.disabled,
         assessment_logger.level,
         assessment_logger.disabled,
     ) == prior
@@ -1146,7 +1146,7 @@ def test_load_smoke_is_fixed_at_twenty_turns_and_concurrency_four() -> None:
     assert state.max_active <= 4
 
     sessions = [item for item in state.requests if "/session" in item.path]
-    messages = [item for item in state.requests if item.path.endswith("/messages")]
+    messages = [item for item in state.requests if "/messages" in item.path]
     session_keys = [item.headers["idempotency-key"] for item in sessions]
     message_ids = [str(item.body["clientMessageId"]) for item in messages]
     assert len(session_keys) == len(set(session_keys)) == 20
@@ -1161,7 +1161,8 @@ def test_load_smoke_is_fixed_at_twenty_turns_and_concurrency_four() -> None:
         for index, item in enumerate(state.requests)
         if item.method == "GET"
         and item.path.startswith("/v1/runs/")
-        and not item.path.endswith("/events")
+        and "/events" not in item.path
+        and "/generation" not in item.path
     ]
     assert len(durable_run_reads) == 20
     assert min(durable_run_reads) > last_snapshot
@@ -1193,7 +1194,7 @@ def test_repeated_load_smokes_use_fresh_unreported_identities_with_twenty_five_p
     identities: list[tuple[set[str], set[str], set[str]]] = []
     for result, requests in zip((first, second), request_groups, strict=True):
         sessions = [item for item in requests if "/session" in item.path]
-        messages = [item for item in requests if item.path.endswith("/messages")]
+        messages = [item for item in requests if "/messages" in item.path]
         session_keys = {item.headers["idempotency-key"] for item in sessions}
         message_ids = {str(item.body["clientMessageId"]) for item in messages}
         user_ids = {item.headers["x-user-id"] for item in sessions}

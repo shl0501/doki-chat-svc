@@ -17,8 +17,8 @@ from uuid import UUID
 from relationship_quest_chat.adapters.storage.in_memory import (
     InMemoryChapterRunRepository,
 )
-from relationship_quest_chat.domain.relationship.models import RelationshipAxis
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
+from tests.support.affinity import PASSING_REASON_CYCLE, PASSING_TURNS
 from tests.support.free_chat_ids import (
     PARK_SERA_CH1_UID,
     PARK_SERA_CH2_UID,
@@ -34,11 +34,10 @@ from tests.support.scripted_pipeline import (
 )
 from tests.support.uid_run_store import UidRunStore as RunStore
 
-# relationship-rules-v2(13코드)의 긍정 reason 두 종류. 두 종류여야
-# `minDistinctReasons=2`를 넘긴다.
-_REASONS = ("RESPECTFUL_CURIOSITY", "SHARED_INTEREST")
-
-PASS_TURNS = 4
+# 활성 챕터가 `runtime.gate.affinity`를 들고부터 readiness는 긍정 턴 수가 아니라 공략도
+# 점수로 판정된다(SDD 09 §5). 다섯 카테고리를 고루 쌓는 공용 주기를 그대로 돌려 1·2장
+# 목표 50과 3장 목표 55를 한 대본으로 함께 넘긴다.
+PASS_TURNS = PASSING_TURNS
 
 
 def _pass_pipeline(turns: int = PASS_TURNS) -> ScriptedPipeline:
@@ -46,7 +45,7 @@ def _pass_pipeline(turns: int = PASS_TURNS) -> ScriptedPipeline:
         dialogue_script=[StubDialogue(f"대사 {index}") for index in range(turns)],
         assess_script=[
             StubAssessment(
-                simple_assessment(_REASONS[index % 2], RelationshipAxis.FAMILIARITY)
+                simple_assessment(*PASSING_REASON_CYCLE[index % PASSING_TURNS])
             )
             for index in range(turns)
         ],

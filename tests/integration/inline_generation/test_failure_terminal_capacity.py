@@ -4,8 +4,8 @@ import asyncio
 import pytest
 
 from relationship_quest_chat.adapters.http.bounded_calls import BoundedCallCapacityExceeded
+from relationship_quest_chat.application.dialogue import PipelineTextGenerator
 from relationship_quest_chat.application.inline_generation import InlineGenerationService
-from relationship_quest_chat.chat_generation_worker.dialogue import PipelineTextGenerator
 from tests.support.inline_fakes import Calls as BaseCalls
 from tests.support.inline_fakes import Capacity, opening_repository
 

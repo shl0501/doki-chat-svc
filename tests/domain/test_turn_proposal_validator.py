@@ -161,3 +161,57 @@ def test_dialogue_hard_violations_are_rejected(dialogue: str, code: str) -> None
     payload["dialogue"] = dialogue
 
     assert_code(payload, code)
+
+
+def _v3_payload(**impact: object) -> dict[str, object]:
+    payload = valid_payload()
+    assessment = payload["assessment"]
+    assert isinstance(assessment, dict)
+    assessment["impacts"][0].update(impact)
+    return payload
+
+
+def _assert_v3_code(payload: object, code: str) -> None:
+    """어휘 v3 규칙표로 검증한다 — 극성·축 강제는 v2와 같은 한 갈래를 탄다."""
+    with pytest.raises(ProposalValidationError) as captured:
+        CoreTurnProposalValidator(RelationshipRuleSet.v3()).validate(payload)
+    assert captured.value.codes == (code,)
+
+
+def test_v3_negative_code_cannot_move_an_axis_up() -> None:
+    payload = _v3_payload(
+        axis="TRUST",
+        direction="UP",
+        magnitude="MEDIUM",
+        reasonCode="DISMISSIVE",
+    )
+
+    _assert_v3_code(payload, "REASON_DIRECTION_NOT_ALLOWED")
+
+
+def test_v3_positive_code_rejects_an_axis_outside_its_table_row() -> None:
+    # CONFIDENT_STANCE는 SDD 09 §4 표에서 ATTRACTION 한 축만 허용한다.
+    payload = _v3_payload(
+        axis="TRUST",
+        direction="UP",
+        magnitude="MEDIUM",
+        reasonCode="CONFIDENT_STANCE",
+    )
+
+    _assert_v3_code(payload, "REASON_AXIS_NOT_ALLOWED")
+
+
+def test_v3_code_is_unknown_to_the_v2_rule_set() -> None:
+    payload = _v3_payload(
+        axis="ATTRACTION",
+        direction="UP",
+        magnitude="MEDIUM",
+        reasonCode="CLEAR_INTEREST",
+    )
+
+    with pytest.raises(ProposalValidationError) as captured:
+        CoreTurnProposalValidator(RelationshipRuleSet.v2()).validate(payload)
+    assert captured.value.codes == ("UNKNOWN_REASON_CODE",)
+    # 같은 payload가 v3 규칙표에서는 통과한다.
+    proposal = CoreTurnProposalValidator(RelationshipRuleSet.v3()).validate(payload)
+    assert proposal.impacts[0].reason_code == "CLEAR_INTEREST"

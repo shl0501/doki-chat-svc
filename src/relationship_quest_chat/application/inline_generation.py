@@ -14,6 +14,10 @@ from uuid import uuid4
 
 from relationship_quest_chat.application.async_cleanup import wait_for_cleanup
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
+from relationship_quest_chat.application.dialogue import (
+    GeneratedTurnText,
+    PipelineTextGenerator,
+)
 from relationship_quest_chat.application.errors import (
     BoundedCallCapacityExceeded,
     GenerationCapacityExceeded,
@@ -33,10 +37,6 @@ from relationship_quest_chat.application.safety import (
     SafetyPolicy,
 )
 from relationship_quest_chat.application.voice_dispatch import speak_committed_segments
-from relationship_quest_chat.chat_generation_worker.dialogue import (
-    GeneratedTurnText,
-    PipelineTextGenerator,
-)
 from relationship_quest_chat.domain.turn_output import (
     GenerationAttemptDisposition,
     GenerationExecutionMode,

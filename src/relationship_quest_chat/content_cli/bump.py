@@ -211,6 +211,8 @@ def plan_bump(
     frame: str | None = None,
     openings: dict[str, dict[str, Any]] | None = None,
     names: dict[tuple[str, str], str] | None = None,
+    settlement_versions: tuple[str, str] | None = None,
+    drop_initial_state_axes: bool = False,
     keep_prompt_versions: bool = False,
     uid_canonical: bool = False,
 ) -> BumpPlan:
@@ -218,12 +220,29 @@ def plan_bump(
 
     `--bundle`처럼 chapter_definition 위의 체인(정의 → quest → manifest)을 재발급하는 leaf다.
     정의 파일은 손으로 만들지 않는다(CLAUDE.md §9-25) — 첫 마디도 이 경로로만 들어간다.
+
+    `settlement_versions`: (settlementRuleSetVersion, metricCatalogVersion). 공략도 게이트를
+    저작한 활성 정의만 새 쌍으로 재발급한다. 게이트를 저작하지 않은 계약(아카이브 정의·자유
+    통화)은 손대지 않으므로 그쪽 정산 결과와 digest는 바이트 동일하게 남는다.
+
+    `drop_initial_state_axes`: `runtime.initialState`에서 옛 네 축을 비운 정의를 재발급한다.
+    상태가 그 값을 더는 담지 않으므로 활성 정의가 그것을 싣고 있을 이유가 없다. 활성 퀘스트가
+    묶은 CHAPTER 정의만 대상이다 — 아카이브 정의는 pointer가 가리키지 않으므로 손대지 않고,
+    자유 통화는 `initialState`가 null이라 대상이 아니다.
     소리는 콘텐츠가 참조하지 않는다 — voice-svc 가 (voice_id, 문장) 으로 발행본을 찾는다. 그래서
     문장을 바꾸면 그 자리의 오프닝을 다시 합성·발행해야 저장본이 쓰인다(안 하면 매 통화 합성).
     """
     bundles = dict(bundles or {})
     openings = dict(openings or {})
     names = dict(names or {})
+    if settlement_versions is not None:
+        if len(settlement_versions) != 2 or not all(
+            isinstance(value, str) and value for value in settlement_versions
+        ):
+            raise ContentBumpError(
+                "settlement versions must be a non-empty "
+                "(settlementRuleSetVersion, metricCatalogVersion) pair"
+            )
     for chapter_id, opening in openings.items():
         if not isinstance(opening, dict) or set(opening) != {"text"}:
             raise ContentBumpError(
@@ -301,6 +320,8 @@ def plan_bump(
             opening = openings.get(chapter_id)
             if opening is not None:
                 matched_chapter_ids.add(chapter_id)
+            new_versions = _settlement_versions_change(chapter_payload, settlement_versions)
+            drop_axes = drop_initial_state_axes and _carries_initial_state_axes(chapter_payload)
 
             if frame is not None and bundle_payload.get("frameRevision") != frame:
                 if target_bundle is not None:
@@ -337,7 +358,7 @@ def plan_bump(
                 )
 
             bundle_changes = target_bundle is not None and target_bundle != current_bundle
-            if not bundle_changes and opening is None:
+            if not bundle_changes and opening is None and new_versions is None and not drop_axes:
                 continue
 
             new_chapter = copy.deepcopy(chapter_payload)
@@ -351,6 +372,16 @@ def plan_bump(
             if opening is not None:
                 new_chapter["opening"] = {"text": opening["text"]}
                 reasons.append("authored opening")
+            if new_versions is not None:
+                rule_set_version, metric_catalog_version = new_versions
+                new_chapter["runtime"]["settlementRuleSetVersion"] = rule_set_version
+                new_chapter["runtime"]["metricCatalogVersion"] = metric_catalog_version
+                reasons.append(
+                    f"settlement versions {rule_set_version}/{metric_catalog_version}"
+                )
+            if drop_axes:
+                new_chapter["runtime"]["initialState"] = {}
+                reasons.append("initialState axes dropped")
             writes.append(
                 PlannedWrite(
                     path=data_dir
@@ -420,6 +451,44 @@ def _ordered_bundle(payload: dict[str, Any]) -> dict[str, Any]:
         if key == "splitPromptBundleRevision":
             ordered["frameRevision"] = payload["frameRevision"]
     return ordered
+
+
+def _settlement_versions_change(
+    chapter_payload: dict[str, Any], settlement_versions: tuple[str, str] | None
+) -> tuple[str, str] | None:
+    """공략도 게이트를 저작한 정의가 아직 옛 버전 쌍을 싣고 있을 때만 새 쌍을 돌려준다.
+
+    게이트가 없는 계약은 None을 받아 재발급 대상에서 빠진다. 이미 새 쌍이면 None이라
+    같은 bump를 두 번 돌려도 리비전이 더 늘지 않는다.
+    """
+    if settlement_versions is None:
+        return None
+    runtime = chapter_payload.get("runtime")
+    if not isinstance(runtime, dict):
+        return None
+    gate = runtime.get("gate")
+    if not isinstance(gate, dict) or gate.get("affinity") is None:
+        return None
+    rule_set_version, metric_catalog_version = settlement_versions
+    if (
+        runtime.get("settlementRuleSetVersion") == rule_set_version
+        and runtime.get("metricCatalogVersion") == metric_catalog_version
+    ):
+        return None
+    return rule_set_version, metric_catalog_version
+
+
+def _carries_initial_state_axes(chapter_payload: dict[str, Any]) -> bool:
+    """정의가 `runtime.initialState`에 아직 축을 싣고 있는가.
+
+    자유 통화는 `initialState`가 null이라 False다. 이미 비운 정의도 False라 같은 bump를
+    두 번 돌려도 리비전이 더 늘지 않는다.
+    """
+    runtime = chapter_payload.get("runtime")
+    if not isinstance(runtime, dict):
+        return False
+    state = runtime.get("initialState")
+    return isinstance(state, dict) and bool(state)
 
 
 def apply_bump(plan: BumpPlan, data_dir: Path) -> None:

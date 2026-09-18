@@ -12,9 +12,7 @@ SRC = PACKAGE_DIR
 
 
 def test_workers_do_not_import_http_adapter() -> None:
-    imported = _imported_modules(SRC / "assessment_worker") | _imported_modules(
-        SRC / "chat_generation_worker"
-    )
+    imported = _imported_modules(SRC / "assessment_worker")
     leaked = {
         name
         for name in imported
@@ -148,7 +146,7 @@ def test_domain_does_not_define_load_chapter_assets() -> None:
                         raise AssertionError(f"{path} keeps a chapter-asset directory constant")
 
 
-SERVING = ("application", "adapters/http", "assessment_worker", "chat_generation_worker")
+SERVING = ("application", "adapters/http", "assessment_worker")
 
 
 def test_serving_does_not_import_legacy() -> None:

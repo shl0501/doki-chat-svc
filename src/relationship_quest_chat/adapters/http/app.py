@@ -37,7 +37,6 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from relationship_quest_chat.adapters.content.aggregate_repository import (
     PostgresContentRepository,
 )
-from relationship_quest_chat.adapters.draft_stream.postgres import PostgresDraftEventListener
 from relationship_quest_chat.adapters.http.bounded_calls import (
     BoundedCallCapacityExceeded,
     BoundedCallRunner,
@@ -45,15 +44,10 @@ from relationship_quest_chat.adapters.http.bounded_calls import (
 from relationship_quest_chat.adapters.http.canonical_generation_read import (
     canonical_generation_batch_response,
 )
-from relationship_quest_chat.adapters.http.draft_stream import (
-    DraftStreamUnavailable,
-    DraftSubscriberHub,
-)
 from relationship_quest_chat.adapters.http.generation_sse import (
     InlineStreamingResponse,
     durable_generation_stream,
     inline_generation_stream,
-    live_generation_stream,
 )
 from relationship_quest_chat.adapters.http.http_errors import (
     LastEventIdInvalid,
@@ -84,6 +78,7 @@ from relationship_quest_chat.adapters.storage.postgres.repository import (
 )
 from relationship_quest_chat.adapters.storage.postgres.run_events import PostgresRunEventStore
 from relationship_quest_chat.application.chapter_generation import ChapterModelPipeline
+from relationship_quest_chat.application.dialogue import PipelineTextGenerator
 from relationship_quest_chat.application.errors import (
     InvalidPagination,
     SafetyEvaluationFailed,
@@ -92,12 +87,7 @@ from relationship_quest_chat.application.errors import (
 from relationship_quest_chat.application.inline_generation import InlineGenerationService
 from relationship_quest_chat.application.pipeline import PipelineFactory
 from relationship_quest_chat.application.safety import POLICY_REVISION, SafetyAction
-from relationship_quest_chat.chat_generation_worker.dialogue import PipelineTextGenerator
 from relationship_quest_chat.config import RuntimeSettings
-from relationship_quest_chat.domain.turn_output import (
-    TERMINAL_GENERATION_EVENTS,
-    GenerationExecutionMode,
-)
 from relationship_quest_chat.operations import admission_phases, command_stages
 from relationship_quest_chat.operations.events import emit_operational_event, is_operational_token
 from relationship_quest_chat.operations.snapshot import (
@@ -150,12 +140,10 @@ async def _lifespan(_app: FastAPI):
     if isinstance(_lifecycle_calls, BoundedCallRunner) and _lifecycle_calls.closed:
         _lifecycle_calls = _new_lifecycle_runner()
     lifecycle_tasks = _start_lifecycle_drain()
-    # 목적지가 지정돼 있으면 계측 링을 주기적으로 비운다. 종료 때 한 번만 쓰면
-    # 링보다 오래 사는 실행은 앞부분을 잃고도 파일은 멀쩡해 보인다.
-    command_stages.start_collection()
     try:
-        if RuntimeSettings.from_env().generation_execution_mode is GenerationExecutionMode.WORKER:
-            await _draft_stream_hub.start()
+        # 목적지가 지정돼 있으면 계측 링을 주기적으로 비운다. 종료 때 한 번만 쓰면
+        # 링보다 오래 사는 실행은 앞부분을 잃고도 파일은 멀쩡해 보인다.
+        command_stages.start_collection()
         yield
     finally:
         # The consumers stop accepting new claims here. Whatever they already
@@ -168,7 +156,6 @@ async def _lifespan(_app: FastAPI):
         await _inline_calls.close()
         await _canonical_read_calls.close()
         await _lifecycle_calls.close()
-        await _draft_stream_hub.stop()
         # 계측 링 버퍼의 마지막 배출이다. 목적지를 정하지 않았으면 아무것도 쓰지
         # 않는다. 계측 실패가 종료를 막으면 안 되므로 예외는 기록만 하고 삼킨다.
         try:
@@ -226,10 +213,7 @@ class _LazyPipelineFactory:
         if self._factory is None:
             self._factory = PipelineFactory(
                 EnvRoleClientFactory(
-                    require_async_dialogue=(
-                        RuntimeSettings.from_env().generation_execution_mode
-                        is GenerationExecutionMode.INLINE
-                    ),
+                    require_async_dialogue=True,
                 )
             )
         return self._factory
@@ -313,19 +297,6 @@ def _database_engine() -> sa.Engine | None:
     return engine if isinstance(engine, sa.Engine) else None
 
 
-def _build_draft_stream_hub() -> DraftSubscriberHub:
-    engine = _database_engine()
-    settings = RuntimeSettings.from_env()
-    if engine is None or settings.database_url is None:
-        return DraftSubscriberHub(None)
-    listener = PostgresDraftEventListener(
-        settings.database_url,
-        connect_timeout_seconds=settings.db_connect_timeout_seconds,
-    )
-    return DraftSubscriberHub(listener)
-
-
-_draft_stream_hub = _build_draft_stream_hub()
 _inline_settings = RuntimeSettings.from_env()
 _inline_capacity = InlineGenerationCapacity(
     max_in_flight=_inline_settings.inline_generation_max_in_flight,
@@ -1244,7 +1215,6 @@ def internal_operations() -> dict[str, object]:
         },
         "draftStreaming": {
             "transport": "postgres-notify",
-            "listenerReady": _draft_stream_hub.ready,
             "notificationQueueUsage": snapshot.postgres_notification_queue_usage,
         },
     }
@@ -1364,93 +1334,21 @@ async def open_session_opening_stream(
     body: OpenOpeningBody,
     x_user_id: str | None = Header(default=None),
 ) -> StreamingResponse:
-    request_started = time.monotonic()
     user_id = _resolve_user(x_user_id)
-    settings = RuntimeSettings.from_env()
-    if settings.generation_execution_mode is GenerationExecutionMode.INLINE:
-        await _inline_calls.run(_store.require_owned_run, run_id, user_id=user_id)
-        _reject_tts_when_text_only(body.ttsClientId)
-        session = await _inline_generation.open_opening(
-            run_id,
-            body.clientMessageId,
-            tts_client_id=body.ttsClientId,
-            **({"target_attempt": body.targetAttempt} if body.targetAttempt is not None else {}),
-        )
-        return InlineStreamingResponse(
-            session,
-            _wake_lifecycle_after_stream(
-                inline_generation_stream(request=request, session=session)
-            ),
-            media_type="text/event-stream",
-            headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
-        )
-    if body.targetAttempt is not None:
-        await asyncio.to_thread(_store.require_owned_run, run_id, user_id=user_id)
-        raise GenerationInProgress("targetAttempt requires inline generation")
-    await asyncio.to_thread(_store.get, run_id, user_id=user_id)
-    if not _draft_stream_hub.ready:
-        raise DraftStreamUnavailable()
-    subscription = _draft_stream_hub.subscribe(run_id)
-    try:
-        accepted = await asyncio.to_thread(
-            _accept_opening,
-            run_id,
-            body,
-            user_id=user_id,
-        )
-        job_id = str(accepted["generationJobId"])
-        stored = await asyncio.to_thread(
-            _store.generation_events,
-            run_id,
-            user_id=user_id,
-            after_event_id=0,
-        )
-        accepted_event = next(
-            (
-                event
-                for event in reversed(stored)
-                if event.job_id == job_id and event.event_type == "accepted"
-            ),
-            None,
-        )
-        if accepted_event is None:
-            # 저작된 첫 마디 — 생성 시도가 없어 `accepted` 가 없고 durable 로그에는
-            # 준비된 `output_ready` 하나뿐이다. 그 프레임을 그대로 흘리고 닫는다.
-            terminal = next(
-                event
-                for event in reversed(stored)
-                if event.job_id == job_id
-                and event.event_type in {item.value for item in TERMINAL_GENERATION_EVENTS}
-            )
-            subscription.close()
-            return StreamingResponse(
-                durable_generation_stream(
-                    request=request,
-                    store=_store,
-                    run_id=run_id,
-                    user_id=user_id,
-                    cursor=0,
-                    initial_events=(terminal,),
-                ),
-                media_type="text/event-stream",
-                headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
-            )
-        return StreamingResponse(
-            live_generation_stream(
-                request=request,
-                store=_store,
-                subscription=subscription,
-                run_id=run_id,
-                user_id=user_id,
-                accepted_event=accepted_event,
-                request_started=request_started,
-            ),
-            media_type="text/event-stream",
-            headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
-        )
-    except BaseException:
-        subscription.close()
-        raise
+    await _inline_calls.run(_store.require_owned_run, run_id, user_id=user_id)
+    _reject_tts_when_text_only(body.ttsClientId)
+    session = await _inline_generation.open_opening(
+        run_id,
+        body.clientMessageId,
+        tts_client_id=body.ttsClientId,
+        **({"target_attempt": body.targetAttempt} if body.targetAttempt is not None else {}),
+    )
+    return InlineStreamingResponse(
+        session,
+        _wake_lifecycle_after_stream(inline_generation_stream(request=request, session=session)),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
+    )
 
 
 @app.post(
@@ -1488,70 +1386,23 @@ async def send_message_stream(
     body: SendMessageBody,
     x_user_id: str | None = Header(default=None),
 ) -> StreamingResponse:
-    request_started = time.monotonic()
     user_id = _resolve_user(x_user_id)
-    settings = RuntimeSettings.from_env()
-    if settings.generation_execution_mode is GenerationExecutionMode.INLINE:
-        await _inline_calls.run(_store.require_owned_run, run_id, user_id=user_id)
-        _reject_tts_when_text_only(body.ttsClientId)
-        _validate_inline_input(body.userMessage)
-        session = await _inline_generation.open(
-            run_id,
-            body.clientMessageId,
-            body.userMessage,
-            tts_client_id=body.ttsClientId,
-            **({"target_attempt": body.targetAttempt} if body.targetAttempt is not None else {}),
-        )
-        return InlineStreamingResponse(
-            session,
-            _wake_lifecycle_after_stream(
-                inline_generation_stream(request=request, session=session)
-            ),
-            media_type="text/event-stream",
-            headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
-        )
-    if body.targetAttempt is not None:
-        await asyncio.to_thread(_store.require_owned_run, run_id, user_id=user_id)
-        raise GenerationInProgress("targetAttempt requires inline generation")
-    await asyncio.to_thread(_store.get, run_id, user_id=user_id)
-    if not _draft_stream_hub.ready:
-        raise DraftStreamUnavailable()
-    subscription = _draft_stream_hub.subscribe(run_id)
-    try:
-        accepted = await asyncio.to_thread(
-            _accept_message,
-            run_id,
-            body,
-            user_id=user_id,
-        )
-        job_id = str(accepted["generationJobId"])
-        stored = await asyncio.to_thread(
-            _store.generation_events,
-            run_id,
-            user_id=user_id,
-            after_event_id=0,
-        )
-        accepted_event = next(
-            event
-            for event in reversed(stored)
-            if event.job_id == job_id and event.event_type == "accepted"
-        )
-        return StreamingResponse(
-            live_generation_stream(
-                request=request,
-                store=_store,
-                subscription=subscription,
-                run_id=run_id,
-                user_id=user_id,
-                accepted_event=accepted_event,
-                request_started=request_started,
-            ),
-            media_type="text/event-stream",
-            headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
-        )
-    except BaseException:
-        subscription.close()
-        raise
+    await _inline_calls.run(_store.require_owned_run, run_id, user_id=user_id)
+    _reject_tts_when_text_only(body.ttsClientId)
+    _validate_inline_input(body.userMessage)
+    session = await _inline_generation.open(
+        run_id,
+        body.clientMessageId,
+        body.userMessage,
+        tts_client_id=body.ttsClientId,
+        **({"target_attempt": body.targetAttempt} if body.targetAttempt is not None else {}),
+    )
+    return InlineStreamingResponse(
+        session,
+        _wake_lifecycle_after_stream(inline_generation_stream(request=request, session=session)),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
+    )
 
 
 @app.get(

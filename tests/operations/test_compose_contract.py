@@ -15,7 +15,6 @@ REPO = REPO_ROOT
 COMPOSE_COMPATIBILITY_SERVICES = (
     "chat-api",
     "chat-worker",
-    "chat-generation-worker",
 )
 
 
@@ -92,18 +91,6 @@ def test_local_compose_compatibility_services_keep_non_beta_text_only_default() 
         assert environment.get("RQC_TEXT_ONLY_BETA") == "${RQC_TEXT_ONLY_BETA:-false}"
 
 
-def test_rollback_compatibility_generation_healthcheck_is_non_mutating() -> None:
-    compose = _compose("compose.yaml")
-
-    healthcheck = compose["services"]["chat-generation-worker"]["healthcheck"]
-
-    assert healthcheck["test"] == [
-        "CMD",
-        "relationship-quest-generation-worker",
-        "--check",
-    ]
-
-
 def test_assessment_worker_exposes_separate_batch_and_concurrency_controls() -> None:
     compose = _compose("compose.yaml")
     environment = compose["services"]["chat-worker"]["environment"]
@@ -119,6 +106,8 @@ def test_turn_result_delivery_worker_is_not_part_of_the_compose_topology() -> No
 
     assert "chat-turn-result-delivery-worker" not in compose["services"]
     assert "chat-turn-result-delivery-worker" not in local["services"]
+    assert "chat-generation-worker" not in compose["services"]
+    assert "chat-generation-worker" not in local["services"]
 
 
 def test_generation_and_api_share_database_url_without_a_redis_topology() -> None:
@@ -126,9 +115,9 @@ def test_generation_and_api_share_database_url_without_a_redis_topology() -> Non
         compose = _compose(name)
         services = compose["services"]
         api_url = services["chat-api"]["environment"]["RQC_DATABASE_URL"]
-        generation_url = services["chat-generation-worker"]["environment"]["RQC_DATABASE_URL"]
+        worker_url = services["chat-worker"]["environment"]["RQC_DATABASE_URL"]
 
-        assert api_url == generation_url
+        assert api_url == worker_url
         for service_name, service in services.items():
             scalar_values = [service_name]
             for field in ("image", "build", "depends_on", "volumes", "networks", "environment"):
@@ -237,7 +226,6 @@ def test_local_role_script_never_restores_broad_public_schema_grants() -> None:
 def test_local_inline_runtime_renders_as_restartable_compose_services(tmp_path: Path) -> None:
     compose = _render_local_compose(
         tmp_path,
-        GENERATION_EXECUTION_MODE="inline",
         RQC_INLINE_GENERATION_MAX_IN_FLIGHT="7",
         RQC_INLINE_GENERATION_MAX_WAITERS="13",
         RQC_INLINE_GENERATION_WAIT_TIMEOUT_SECONDS="0.4",
@@ -246,7 +234,6 @@ def test_local_inline_runtime_renders_as_restartable_compose_services(tmp_path: 
     )
     services = compose["services"]
     expected_inline_environment = {
-        "GENERATION_EXECUTION_MODE": "inline",
         "RQC_INLINE_GENERATION_MAX_IN_FLIGHT": "7",
         "RQC_INLINE_GENERATION_MAX_WAITERS": "13",
         "RQC_INLINE_GENERATION_WAIT_TIMEOUT_SECONDS": "0.4",
@@ -297,5 +284,5 @@ def test_checked_in_inline_profile_renders_without_manual_runtime_exports(
 
     assert rendered.returncode == 0, rendered.stderr
     services = json.loads(rendered.stdout)["services"]
-    assert services["chat-api"]["environment"]["GENERATION_EXECUTION_MODE"] == "inline"
+    assert "GENERATION_EXECUTION_MODE" not in services["chat-api"]["environment"]
     assert services["chat-api"]["environment"]["GEMINI_API_KEY"] == "compose-provider-key"

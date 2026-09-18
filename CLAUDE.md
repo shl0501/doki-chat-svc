@@ -3,7 +3,7 @@
 - 기준일: 2026-09-07
 - 저장소: chat-svc(`relationship-quest-chat`)
 - 현재 단계: 활성 캐릭터 5인 × (게이트 챕터 3 + FREE_CHAT 1) = 20챕터 서빙, 운영 배포 준비
-- 제품 SSOT: `docs/product/relationship-quest-character-chat-prd.md` Draft v0.20
+- 제품 SSOT: `docs/product/relationship-quest-character-chat-prd.md` Draft v0.21
 - 구현 SDD: `docs/specs/06-split-dialogue-async-assessment-final-settlement-sdd-v1.md` Draft v1.7,
   `docs/specs/07-chapter-contract-generalization-first-date-runtime-sdd-v1.md` Draft v1.1,
   `docs/specs/08-some-date-yajang-runtime-sdd-v1.md` Draft v1.1
@@ -220,27 +220,60 @@ eval 전용이며 제품 turn 경로는 거치지 않는다. 계약 골격의 �
 terminal blocker 존재
 → FAIL / DECLINE            (FAIL_TERMINAL_BLOCKER)
 
-positive meaningful turns < 4
-OR distinct positive reasons < 2
+공략도 < 챕터 목표          (gate.affinity가 있는 계약 — 점수가 흡수하는 것은
+                             minPositiveMeaningful·minDistinctReasons 둘뿐이다.
+                             requiredReasonCode는 흡수되지 않고, 공략도와 함께
+                             저작하는 것 자체를 정의 파서가 거절한다)
+positive meaningful turns < 4 OR distinct positive reasons < 2   (없는 계약; 저작했다면
+                             requiredReasonCode가 긍정 코드에 있어야 한다는 조건도 AND)
 → FAIL / DEFER              (FAIL_RELATIONSHIP_READINESS_UNMET)
 
 그 외
 → PASS / passAct            (PASS_RELATIONSHIP_READINESS_MET, PASS_EVIDENCE_DIVERSITY_MET)
 ```
 
-`HOLD`는 없다. 실패는 전부 `RETRY_CHAPTER`이고 아무것도 전진시키지 않는다. 임계 4/2는 활성
-게이트 챕터 전부 같고 prerequisite·required reason·phase gate는 전부 `null`이다 — 게이트 값의
-정본은 챕터 정의 JSON이지 `contract.py`의 파이썬 빌더가 아니다(판정기는
+`HOLD`는 없다. 실패는 전부 `RETRY_CHAPTER`이고 아무것도 전진시키지 않는다. readiness 판정은
+2026-09-15부터 **공략도 점수**다(SDD 09, PRD v0.21 §9.1.2·§9.1.3). 활성 15챕터는 정의의
+`runtime.gate.affinity`에 목표(ch1·ch2 50, ch3 55)와 다섯 카테고리 가중치(ch1
+1.2/1.2/1.0/0.8/0.6 × 캐릭터 계수 1.0)를 싣는다. 이 슬롯이 없는 계약 — 아카이브 정의와 골든
+v5 — 은 예전 4/2를 그대로 타고 decision digest도 바이트 동일하다(`_digest`가 기본값인 공략도
+필드를 재료에서 뺀다). prerequisite·required reason·phase gate는 활성 챕터에서 전부 `null`이다
+— 게이트 값의 정본은 챕터 정의 JSON이지 `contract.py`의 파이썬 빌더가 아니다(판정기는
 `domain/chapter/settlement.py`의 `ChapterSettlementJudge`, `FinalSettlementJudge`는 호환 래퍼).
 `passAct`는 챕터가 정한다(ch1 `ACCEPT_WITH_CONDITION`, ch2·ch3 `ACCEPT`).
 
-meaningful turn은 엔진이 실제 반영한 evidence(0이 아닌 적용 delta, 새 flag, 새 blocker)가
-있는 턴이며 assessor의 meaningful 필드는 판정에 쓰지 않는다. 규칙·지표 버전은 챕터별이다 —
-ch1 `first-meeting-settlement-rules-v2`/`first-meeting-success-metrics-v5`, ch2
-`first-date-settlement-rules-v1`/`first-date-success-metrics-v1`, ch3
-`some-date-settlement-rules-v1`/`some-date-success-metrics-v1`. 평가 게이트가 검증하는 Golden은
-`core-split-chapter-golden-v5.3.1`·`v5.7.0`과 `character-chat-causal-challenge-v1.0.0`
-(`scripts/gate_evaluation.sh`)이고, v5.0.0~v5.3.0은 역사 자료로 보존한다.
+**관계 4축(친밀도·신뢰·편안함·끌림)은 2026-09-16부터 굳었다.** `RelationshipState`의 네
+정수는 아직 있지만 초기값(10·10·10·5)에서 움직이지 않는다 — 평가기가 더 이상 축을 제안하지
+않기 때문이다. 축을 뺀 이유는 어떤 판정도 축을 읽지 않기 때문이다. 관계 단계는 깬 챕터
+번호에서 나오고(api-svc `apply_settlement`), 앱은 축을 읽지 않으며, `settlement.py`에는 축
+이름이 하나도 없다. 실측으로도 네 축 합은 8턴 뒤 41~47로 수렴해 대화의 좋고 나쁨을 구분하지
+못한 반면 공략도는 45~80으로 벌어졌다. 축이 하던 유일한 실제 일은 이유 코드를 원장까지
+실어 나르는 것이었고(`engine.py`의 `turn_reasons`), 그 길은 이제 평가기가 내는 `reasons`가
+직접 맡는다. 필드 제거·스키마 마이그레이션·DTO 정리는 후속 태스크다 — 지금 축을 읽는
+코드를 새로 쓰면 항상 같은 값을 읽게 된다.
+
+공략도는 evidence 원장의 이유 코드에서 매번 재계산하는 0~100 정수다
+(`domain/relationship/affinity.py`의 `AffinityLedger.from_evidence`, 점수표
+`affinity-rules-v1`). 새 테이블은 없고, 정산 시점 값만 `FinalSettlementMetrics`의
+`affinity_score`·`affinity_target`·`affinity_category_totals`·`affinity_rules_version`에
+스냅샷으로 남는다.
+`positive_meaningful_turns`·`distinct_positive_reasons`는 계속 채우되 판정에는 쓰지 않는다.
+
+meaningful turn은 엔진이 실제 반영한 evidence가 있는 턴이며 assessor의 meaningful 필드는
+판정에 쓰지 않는다. 그 "반영한 evidence"의 뜻은 wire 세대마다 다르다 — 축 없는 세대
+(`turn-assessment-v3`)는 이유 코드·flag·blocker 중 하나라도 있으면 meaningful이고, 긍정 극성
+코드가 있고 blocker가 없으면 positive다. 옛 세대는 0이 아닌 적용 delta, 새 flag, 새 blocker를
+보고 delta 합의 부호로 positive를 정한다. 두 정의가 갈리는 자리는 축 감쇠가 delta를 0으로
+만든 턴이다(§아래 "관계 4축은 굳었다"). 규칙·지표 버전은 챕터별이었으나
+2026-09-16 발행으로 활성 15챕터가 PRD §9.1.2의 v6 이름 하나로 모였다 —
+`affinity-settlement-rules-v1`/`affinity-metrics-v6`. 세 챕터가 전부 같은 공략도 점수표로
+판정되므로 규칙 집합 이름이 챕터를 가리지 않는다. 게이트를 저작하지 않은 계약(아카이브
+정의·자유 통화)은 옛 이름을 바이트 동일하게 유지하고, `settlement.py`의 두 모듈 상수도 그
+아카이브 ch1 계약을 비추므로 v2·v5 그대로다. 골든 v6.0.0 재고정만 남았다(요청
+`docs/evaluations/golden-v6-repin-request.md`, 소유는 Backoffice eval-svc). 평가 게이트가
+검증하는 Golden은 `core-split-chapter-golden-v5.3.1`·`v5.7.0`과
+`character-chat-causal-challenge-v1.0.0`(`scripts/gate_evaluation.sh`)이고, v5.0.0~v5.3.0은 역사
+자료로 보존한다.
 
 정산은 cutoff 직전 state와 ledger만 읽는다(cutoff 4중 검증). PASS completion은 활성 정의의
 `completionEvents` — `CHAPTER_SETTLED:<CHAPTER_ID>` 하나 — 를 기록한다.
@@ -263,28 +296,43 @@ ch1 `first-meeting-settlement-rules-v2`/`first-meeting-success-metrics-v5`, ch2
 
 ### 4.2 Async assessment
 
-- schema: `turn-assessment-v1`
+- schema: `turn-assessment-v2`(22코드 어휘를 발행한 활성 15챕터). 어휘 라벨 → 스키마는
+  `bundles.RESPONSE_SCHEMA_VERSION_BY_ASSESSOR_VOCABULARY`가 묶고, 어휘 `v2`·`v3`를 pin한
+  이전 run과 아카이브 계약은 `turn-assessment-v1` 그대로다
 - prompt: 챕터별 `*-turn-assessor-r5-vN`(near-output `[REASON_AXIS_MATRIX]`; 예
   `lee-seoyeon-first-meeting-cafe-turn-assessor-r5-v9`. 2026-08-06 승격된 v2의 장면 운영
   질문·단일 톤 감탄 반복 무변화 규칙을 계승)
-- model config: `assessor-gemini-3-6-flash-low-v1`
+- model config: `assessor-gemini-3-6-flash-minimal-v1`(2026-09-15 low → minimal. 같은 30쌍에서
+  판정 분포가 low와 26/30 일치하고 p50 42% 단축. 근거
+  `outputs/assessor-context-mode-compare-20260914/model-compare-flash-vs-lite.md`)
 - 출력: impacts, flagCandidates, blockerCandidates, topicEventCandidates, meaningful
 - dialogue, 누적 수치, objective event, chapter outcome을 소유하지 않는다.
-- impact evidence는 현재 사용자 발화의 정확한 부분문자열이어야 한다.
+- reason evidence(옛 세대의 impact evidence)는 현재 사용자 발화의 정확한 부분문자열이어야 한다.
 - topic evidence는 현재 캐릭터 대사의 정확한 부분문자열이어야 한다.
-- 서빙 어휘(2026-08-16 승격): 발행 번들 20개(활성 5캐릭터 × 4챕터; FREE_CHAT 번들은
-  `assessment: null`이라 assessor를 조립하지 않는다)가 `assessorVocabulary: v3` +
-  `relationshipRuleSetVersion: relationship-rules-v2`(13코드, `RelationshipRuleSet.v2()`) +
-  `*-turn-assessor-r5-vN`을 pin한다. 14코드 재설계
-  (`docs/superpowers/specs/2026-08-22-research-grounded-relationship-evidence-redesign-design.md`)는
-  선언만 있고 미착수다.
+- 서빙 어휘(2026-09-16 축 없는 wire 발행): 발행 번들 20개(활성 5캐릭터 × 4챕터; FREE_CHAT 번들은
+  `assessment: null`이라 assessor를 조립하지 않는다) 중 게이트 15챕터가
+  `compilerOptions.assessorVocabulary: v5` + `relationshipRuleSetVersion: relationship-rules-v3`
+  (22코드 = 긍정 15 + 부정 7, `RelationshipRuleSet.v3()`) + `*-turn-assessor-r[56]-vN`을 pin한다.
+  어휘 라벨과 규칙표 이름은 숫자가 어긋난다 — `v2`=8코드 rules-v1, `v3`=13코드 rules-v2,
+  `v4`·`v5`=22코드 rules-v3이고 `bundles.RULE_SET_VERSION_BY_ASSESSOR_VOCABULARY`가 둘을 묶는
+  유일한 곳이다. `v5`는 어휘가 아니라 wire가 바뀐 세대라서 `v4`와 코드를 그대로 공유하고
+  응답 스키마만 `turn-assessment-v3`으로 다르다. v3의 13코드는 바이트 동일하게 유지하고 9종만
+  더했다(SDD 09 §4). 긍정 코드는
+  `domain/relationship/affinity.py`의 `CATEGORY_OF`가 공략도 카테고리에 매핑하며, 빠진 코드가
+  있으면 import 시점에 실패한다. 2026-08-22 14코드 재설계는 SDD 09가 대체했다.
   run이 pin한 번들의 규칙표로 validator와 엔진을
   고르므로(`RelationshipRuleSet.for_version`, `ChapterModelPipeline.relationship_rules`,
   `submit_assessment(relationship_rules=)`), 승격 이전 run은 8코드(rules-v1) 그대로다.
-- 공유 reason code 설명 10불릿의 SSOT는 `prompt_frame.assessment.reasonSemantics`다
-  (2026-08-19 도입, 현행 frame은 활성 번들의 `frameRevision`). 축·최대 크기 목록은 코드가 near-output
-  `[REASON_AXIS_MATRIX]`로 렌더하는 것 하나뿐이고(옛 compact `이유와 최대 크기` 줄은
-  폐기), 번들 `assessment.contract`에는 장면 로컬 규칙만 남는다.
+- 공유 reason code 설명의 SSOT는 `prompt_frame.assessment.reasonSemantics`다
+  (2026-08-19 도입, 현행 frame은 활성 번들의 `frameRevision` — 활성 20챕터가
+  `split-frame-r5-v31`). v31이 신규 9종 정의와 경계 짝 4쌍(`OWN_WORLD`↔`SELF_ABSORBED`,
+  `CONFIDENT_STANCE`↔`DISMISSIVE`, `CLEAR_INTEREST`↔`RUSHED_INTIMACY`,
+  `REMEMBERED_DETAIL`↔`EMPATHETIC_RESPONSE`)을 나란히 적는다. near-output은 코드와 극성만
+  적는 `[REASON_CODE_LIST]`이며 그 문구는 `assessment.reasonCodeListIntro`가 소유한다 —
+  축·최대 크기를 적던 `[REASON_AXIS_MATRIX]`는 축 없는 어휘에서 렌더되지 않는다(프레임의
+  `reasonAxisMatrixIntro`는 옛 어휘용으로 남아 있을 뿐 활성 wire에 실리지 않는다).
+  번들 `assessment.contract`에는 장면 로컬 규칙 — 챕터별 `RUSHED_INTIMACY` 경계
+  포함 — 만 남는다.
 
 ### 4.3 Final dialogue
 
@@ -352,7 +400,7 @@ model config, adapter와 factory 등록만 추가하고 application/domain을 �
   - 기존 상세 persona를 유지하면서 first-meeting proactive offer만 명시적으로 금지
 - `data/models/dialogue-gemini-3-6-flash-native-minimal-v1.json` (dialogue pin)
 - `data/models/dialogue-gemini-3-6-flash-minimal-v1.json` (user_final 대필 pin)
-- `data/models/assessor-gemini-3-6-flash-low-v1.json`
+- `data/models/assessor-gemini-3-6-flash-minimal-v1.json`
 - `data/models/final-dialogue-gemini-3-6-flash-minimal-v1.json`
 - `src/relationship_quest_chat/domain/chapter/contract.py`
   - `ChapterContract`/`GateTable`/`PhaseGate`/`BeatDefinition`/`TerminalActionType` 커널

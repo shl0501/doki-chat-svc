@@ -8,12 +8,12 @@ from __future__ import annotations
 
 import pytest
 
+from relationship_quest_chat.application.dialogue import PipelineTextGenerator
 from relationship_quest_chat.application.pipeline_cache import (
     PIPELINE_CACHE_MAX_ENTRIES,
     LruCache,
 )
 from relationship_quest_chat.application.run_handle import AppContext
-from relationship_quest_chat.chat_generation_worker.dialogue import PipelineTextGenerator
 
 
 def test_the_65th_key_evicts_the_oldest() -> None:

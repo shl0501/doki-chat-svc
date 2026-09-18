@@ -20,6 +20,7 @@ from relationship_quest_chat.ports.chapter_run_repository import (
 )
 from tests.support.assessment_results import stored_result_for_turn
 from tests.support.generation_jobs import commit_ready_text, configure, start, terminal_fence_rows
+from tests.support.postgres import seed_retired_axis_defaults
 from tests.support.run_scenarios import created_run, enqueue_turns, postgres_contract_repository
 
 pytestmark = pytest.mark.pg
@@ -219,6 +220,8 @@ def test_migration_backfills_active_generation_and_failed_assessment(pg_clean):
     cfg = Config("alembic.ini")
     command.downgrade(cfg, "0010_generation_terminal_index")
     try:
+        # 0024 이전 writer가 직접 쓰던 은퇴 축 컬럼을 현재 writer 대신 시험에서 채운다.
+        seed_retired_axis_defaults(pg_clean)
         repo = postgres_contract_repository(pg_clean)
         created_run(repo, "pre-migration", user_id="member")
         from tests.support.free_chat_storage import free_chat_content, new_run
@@ -424,6 +427,8 @@ def test_upgrade_fences_old_writer_between_backfill_and_trigger_install(pg_clean
 
     cfg = Config("alembic.ini")
     command.downgrade(cfg, "0010_generation_terminal_index")
+    # 0024 이전 writer가 직접 쓰던 은퇴 축 컬럼을 현재 writer 대신 시험에서 채운다.
+    seed_retired_axis_defaults(pg_clean)
     repo = postgres_contract_repository(pg_clean)
     created_run(repo, "migration-race", user_id="member")
     original_read = Path.read_text

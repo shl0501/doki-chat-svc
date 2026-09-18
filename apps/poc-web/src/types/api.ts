@@ -49,17 +49,8 @@ export interface TurnState {
   maximum: number;
 }
 
-export interface RelationshipAxes {
-  familiarity: number;
-  trust: number;
-  comfort: number;
-  attraction: number;
-}
-
 export interface RelationshipDto {
   stage: string;
-  axes: RelationshipAxes;
-  deltas: RelationshipAxes;
   blockers: string[];
 }
 

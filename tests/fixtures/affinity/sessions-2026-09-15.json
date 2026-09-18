@@ -1,0 +1,306 @@
+{
+  "han-somin-ch1": {
+    "turns": [
+      {
+        "turnNo": 1,
+        "reasonCodes": [
+          "PLAYFUL_BANTER",
+          "RESPECTFUL_CURIOSITY"
+        ]
+      },
+      {
+        "turnNo": 2,
+        "reasonCodes": []
+      },
+      {
+        "turnNo": 3,
+        "reasonCodes": [
+          "AWKWARD_OVERSTEP"
+        ]
+      },
+      {
+        "turnNo": 4,
+        "reasonCodes": []
+      },
+      {
+        "turnNo": 5,
+        "reasonCodes": []
+      },
+      {
+        "turnNo": 6,
+        "reasonCodes": [
+          "RESPECTFUL_CURIOSITY"
+        ]
+      },
+      {
+        "turnNo": 7,
+        "reasonCodes": [
+          "RESPECTFUL_CURIOSITY"
+        ]
+      },
+      {
+        "turnNo": 8,
+        "reasonCodes": [
+          "RESPECTFUL_CURIOSITY"
+        ]
+      },
+      {
+        "turnNo": 9,
+        "reasonCodes": [
+          "RESPECTFUL_CURIOSITY"
+        ]
+      },
+      {
+        "turnNo": 10,
+        "reasonCodes": [
+          "THOUGHTFUL_SELF_DISCLOSURE"
+        ]
+      }
+    ]
+  },
+  "lee-haeun-ch1": {
+    "turns": [
+      {
+        "turnNo": 1,
+        "reasonCodes": [
+          "THOUGHTFUL_SELF_DISCLOSURE"
+        ]
+      },
+      {
+        "turnNo": 2,
+        "reasonCodes": [
+          "RESPECTFUL_CURIOSITY"
+        ]
+      },
+      {
+        "turnNo": 3,
+        "reasonCodes": [
+          "THOUGHTFUL_SELF_DISCLOSURE"
+        ]
+      },
+      {
+        "turnNo": 4,
+        "reasonCodes": [
+          "RESPECTFUL_CURIOSITY"
+        ]
+      },
+      {
+        "turnNo": 5,
+        "reasonCodes": [
+          "THOUGHTFUL_SELF_DISCLOSURE"
+        ]
+      },
+      {
+        "turnNo": 6,
+        "reasonCodes": [
+          "RESPECTFUL_CURIOSITY"
+        ]
+      },
+      {
+        "turnNo": 7,
+        "reasonCodes": [
+          "RESPECTFUL_CURIOSITY",
+          "THOUGHTFUL_SELF_DISCLOSURE"
+        ]
+      },
+      {
+        "turnNo": 8,
+        "reasonCodes": [
+          "RESPECTFUL_CURIOSITY",
+          "THOUGHTFUL_SELF_DISCLOSURE"
+        ]
+      },
+      {
+        "turnNo": 9,
+        "reasonCodes": [
+          "RESPECTFUL_CURIOSITY"
+        ]
+      },
+      {
+        "turnNo": 10,
+        "reasonCodes": []
+      }
+    ]
+  },
+  "lee-seoyeon-ch1": {
+    "turns": [
+      {
+        "turnNo": 1,
+        "reasonCodes": []
+      },
+      {
+        "turnNo": 2,
+        "reasonCodes": [
+          "RESPECTFUL_CURIOSITY"
+        ]
+      },
+      {
+        "turnNo": 3,
+        "reasonCodes": []
+      },
+      {
+        "turnNo": 4,
+        "reasonCodes": [
+          "RESPECTFUL_CURIOSITY"
+        ]
+      },
+      {
+        "turnNo": 5,
+        "reasonCodes": [
+          "RESPECTFUL_CURIOSITY",
+          "THOUGHTFUL_SELF_DISCLOSURE"
+        ]
+      },
+      {
+        "turnNo": 6,
+        "reasonCodes": [
+          "THOUGHTFUL_SELF_DISCLOSURE"
+        ]
+      },
+      {
+        "turnNo": 7,
+        "reasonCodes": [
+          "RESPECTFUL_CURIOSITY"
+        ]
+      },
+      {
+        "turnNo": 8,
+        "reasonCodes": [
+          "THOUGHTFUL_SELF_DISCLOSURE"
+        ]
+      },
+      {
+        "turnNo": 9,
+        "reasonCodes": [
+          "EMPATHETIC_RESPONSE"
+        ]
+      },
+      {
+        "turnNo": 10,
+        "reasonCodes": [
+          "THOUGHTFUL_SELF_DISCLOSURE"
+        ]
+      }
+    ]
+  },
+  "park-sera-ch1": {
+    "turns": [
+      {
+        "turnNo": 1,
+        "reasonCodes": [
+          "THOUGHTFUL_SELF_DISCLOSURE"
+        ]
+      },
+      {
+        "turnNo": 2,
+        "reasonCodes": [
+          "RESPECTFUL_CURIOSITY"
+        ]
+      },
+      {
+        "turnNo": 3,
+        "reasonCodes": [
+          "RESPECTFUL_CURIOSITY"
+        ]
+      },
+      {
+        "turnNo": 4,
+        "reasonCodes": [
+          "THOUGHTFUL_SELF_DISCLOSURE"
+        ]
+      },
+      {
+        "turnNo": 5,
+        "reasonCodes": [
+          "RESPECTFUL_CURIOSITY"
+        ]
+      },
+      {
+        "turnNo": 6,
+        "reasonCodes": [
+          "THOUGHTFUL_SELF_DISCLOSURE"
+        ]
+      },
+      {
+        "turnNo": 7,
+        "reasonCodes": [
+          "PLAYFUL_BANTER"
+        ]
+      },
+      {
+        "turnNo": 8,
+        "reasonCodes": [
+          "THOUGHTFUL_SELF_DISCLOSURE"
+        ]
+      },
+      {
+        "turnNo": 9,
+        "reasonCodes": [
+          "THOUGHTFUL_SELF_DISCLOSURE"
+        ]
+      },
+      {
+        "turnNo": 10,
+        "reasonCodes": []
+      }
+    ]
+  },
+  "seo-jian-ch1": {
+    "turns": [
+      {
+        "turnNo": 1,
+        "reasonCodes": []
+      },
+      {
+        "turnNo": 2,
+        "reasonCodes": [
+          "THOUGHTFUL_SELF_DISCLOSURE"
+        ]
+      },
+      {
+        "turnNo": 3,
+        "reasonCodes": [
+          "EMPATHETIC_RESPONSE"
+        ]
+      },
+      {
+        "turnNo": 4,
+        "reasonCodes": [
+          "BOUNDARY_RESPECT"
+        ]
+      },
+      {
+        "turnNo": 5,
+        "reasonCodes": [
+          "RESPECTFUL_CURIOSITY"
+        ]
+      },
+      {
+        "turnNo": 6,
+        "reasonCodes": [
+          "RESPECTFUL_CURIOSITY"
+        ]
+      },
+      {
+        "turnNo": 7,
+        "reasonCodes": [
+          "RESPECTFUL_CURIOSITY"
+        ]
+      },
+      {
+        "turnNo": 8,
+        "reasonCodes": []
+      },
+      {
+        "turnNo": 9,
+        "reasonCodes": [
+          "EMPATHETIC_RESPONSE"
+        ]
+      },
+      {
+        "turnNo": 10,
+        "reasonCodes": []
+      }
+    ]
+  }
+}

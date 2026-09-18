@@ -71,6 +71,7 @@ from relationship_quest_chat.domain.relationship.models import (
     Direction,
     ImpactProposal,
     Magnitude,
+    ReasonProposal,
     RelationshipAxis,
     RelationshipState,
     Stage,
@@ -166,7 +167,7 @@ def assessment_projection_delta(before: ChapterSnapshot, after: ChapterSnapshot)
             record != new.records[index] for index, record in enumerate(old.records)
         ):
             raise ChapterSerdeError(f"projection changed historical {name}")
-        suffix = new.records[len(old.records):]
+        suffix = new.records[len(old.records) :]
         if any(record.turn_no <= before.assessed_through_turn for record in suffix):
             raise ChapterSerdeError(f"projection appended historical {name}")
         suffixes[name] = replace(new, records=suffix)
@@ -178,7 +179,8 @@ def assessment_projection_delta(before: ChapterSnapshot, after: ChapterSnapshot)
         "dialogue_turns": [],
         "turn_assessments": [
             {"turn_no": item.turn_no, "payload": turn_assessment_to_payload(item.assessment)}
-            for item in after.assessment_submissions if item.turn_no not in old_turns
+            for item in after.assessment_submissions
+            if item.turn_no not in old_turns
         ],
         "relationship_events": list(_relationship_event_rows(suffixes["evidence_ledger"])),
         "topic_events": list(_topic_event_rows(suffixes["topic_ledger"])),
@@ -434,10 +436,6 @@ def _aggregate_row(snapshot: ChapterSnapshot) -> dict:
     state = snapshot.state
     records = snapshot.evidence_ledger.records
     return {
-        "familiarity": state.familiarity,
-        "trust": state.trust,
-        "comfort": state.comfort,
-        "attraction": state.attraction,
         # 관측용 read-model. 엔진이 실제 evidence를 반영한 턴 수(record.meaningful —
         # assessor의 meaningful 필드가 아니다). **정산 readiness 입력이 아니다**:
         # judge는 재수화된 ledger에서 positive 레코드 수를 다시 센다
@@ -471,7 +469,6 @@ def _settlement_row(snapshot: ChapterSnapshot) -> dict | None:
     decision = snapshot.settlement
     if decision is None:
         return None
-    state = snapshot.state
     return {
         "outcome": decision.outcome.value,
         "character_act": (
@@ -484,15 +481,10 @@ def _settlement_row(snapshot: ChapterSnapshot) -> dict | None:
             if decision.outcome is ChapterOutcome.FAIL and decision.reason_codes
             else None
         ),
-        # 정산 시점 4축. 스냅샷은 정산 당시 축을 따로 들고 있지 않으므로 현재 state를 쓴다
-        # — barrier가 cutoff까지 기다린 뒤 정산하고 그 뒤로는 project될 assessment가 남지
-        # 않는 것이 정상 경로다. 재수화는 이 컬럼이 아니라 aggregate에서 state를 복원한다.
-        "axes_snapshot": {
-            "familiarity": state.familiarity,
-            "trust": state.trust,
-            "comfort": state.comfort,
-            "attraction": state.attraction,
-        },
+        # 정산 시점 4축을 싣던 자리. 축이 상태에서 사라져 새 정산은 빈 객체를 쓴다.
+        # 컬럼을 남기는 이유는 과거 행이 실제 값을 들고 있어서다 — 이 열은 쓰기 전용이고
+        # 재수화는 aggregate에서 state를 복원하므로, 비워도 읽는 쪽이 없다.
+        "axes_snapshot": {},
         "decision_digest": decision.digest,
         "rules_version": decision.rule_set_version,
         "metrics_version": decision.metric_catalog_version,
@@ -522,13 +514,20 @@ def _settlement_payload(decision: FinalSettlementDecision) -> dict:
             "settlementCutoffTurn": metrics.settlement_cutoff_turn,
             "evidenceLedgerDigest": metrics.evidence_ledger_digest,
             "topicLedgerDigest": metrics.topic_ledger_digest,
+            # 공략도(SDD 09 §5). affinity 게이트가 없는 계약에서는 기본값(None/[])이 그대로
+            # 실린다 — 판정 digest는 도메인이 이미 계산한 값을 싣기만 하므로 저장 모양이
+            # digest에 영향을 주지 않는다.
+            "affinityScore": metrics.affinity_score,
+            "affinityTarget": metrics.affinity_target,
+            "affinityCategoryTotals": [
+                [category, total] for category, total in metrics.affinity_category_totals
+            ],
+            "affinityRulesVersion": metrics.affinity_rules_version,
         },
         "completionAction": decision.completion_action.value,
         "targetStage": decision.target_stage.value if decision.target_stage else None,
         "nextChapterUid": (
-            str(decision.next_chapter_uid)
-            if decision.next_chapter_uid is not None
-            else None
+            str(decision.next_chapter_uid) if decision.next_chapter_uid is not None else None
         ),
         "ruleSetVersion": decision.rule_set_version,
         "metricCatalogVersion": decision.metric_catalog_version,
@@ -537,7 +536,7 @@ def _settlement_payload(decision: FinalSettlementDecision) -> dict:
 
 
 def turn_assessment_to_payload(assessment: TurnAssessment) -> dict:
-    return {
+    payload = {
         "schemaVersion": assessment.schema_version,
         "impacts": [
             {
@@ -563,6 +562,14 @@ def turn_assessment_to_payload(assessment: TurnAssessment) -> dict:
         ],
         "meaningful": assessment.meaningful,
     }
+    # 축 없는 근거는 있을 때만 적는다. 옛 세대가 남긴 행의 payload가 이 추가 이전과
+    # 바이트 동일해야 재생·비교가 어긋나지 않는다.
+    if assessment.reasons:
+        payload["reasons"] = [
+            {"reasonCode": proposal.reason_code, "evidence": proposal.evidence}
+            for proposal in assessment.reasons
+        ]
+    return payload
 
 
 # ---------------------------------------------------------------------------
@@ -682,10 +689,6 @@ def _dialogue_from_rows(
 def _state_from_aggregate(aggregate: dict, *, stage: Stage) -> RelationshipState:
     return RelationshipState(
         stage=stage,
-        familiarity=int(aggregate["familiarity"]),
-        trust=int(aggregate["trust"]),
-        comfort=int(aggregate["comfort"]),
-        attraction=int(aggregate["attraction"]),
         flags=frozenset(aggregate["flags"]),
         blockers=frozenset(aggregate["blockers"]),
         recent_turn_reasons=tuple(
@@ -838,18 +841,28 @@ def _settlement_from_row(row: dict | None) -> FinalSettlementDecision | None:
             settlement_cutoff_turn=int(metrics["settlementCutoffTurn"]),
             evidence_ledger_digest=metrics["evidenceLedgerDigest"],
             topic_ledger_digest=metrics["topicLedgerDigest"],
+            # 이 키들이 생기기 전에 쓰인 행은 키가 없다 — 기본값으로 읽는다.
+            affinity_score=_optional_int(metrics.get("affinityScore")),
+            affinity_target=_optional_int(metrics.get("affinityTarget")),
+            affinity_category_totals=tuple(
+                (str(category), int(total))
+                for category, total in metrics.get("affinityCategoryTotals") or ()
+            ),
+            affinity_rules_version=metrics.get("affinityRulesVersion"),
         ),
         completion_action=ChapterCompletionAction(payload["completionAction"]),
         target_stage=Stage(target_stage) if target_stage is not None else None,
         next_chapter_uid=(
-            UUID(payload["nextChapterUid"])
-            if payload["nextChapterUid"] is not None
-            else None
+            UUID(payload["nextChapterUid"]) if payload["nextChapterUid"] is not None else None
         ),
         rule_set_version=payload["ruleSetVersion"],
         metric_catalog_version=payload["metricCatalogVersion"],
         digest=payload["digest"],
     )
+
+
+def _optional_int(value: object) -> int | None:
+    return None if value is None else int(value)
 
 
 def turn_assessment_from_payload(payload: dict) -> TurnAssessment:
@@ -870,6 +883,10 @@ def turn_assessment_from_payload(payload: dict) -> TurnAssessment:
                 evidence=raw["evidence"],
             )
             for raw in payload["impacts"]
+        ),
+        reasons=tuple(
+            ReasonProposal(reason_code=raw["reasonCode"], evidence=raw["evidence"])
+            for raw in payload.get("reasons", ())
         ),
         flag_candidates=frozenset(payload["flagCandidates"]),
         blocker_candidates=frozenset(payload["blockerCandidates"]),

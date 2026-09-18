@@ -1101,10 +1101,6 @@ CREATE TABLE runtime.capacity_reservations (
 
 CREATE TABLE runtime.chapter_run_aggregate (
     run_id text NOT NULL,
-    familiarity smallint NOT NULL,
-    trust smallint NOT NULL,
-    comfort smallint NOT NULL,
-    attraction smallint NOT NULL,
     meaningful_count integer DEFAULT 0 NOT NULL,
     distinct_positive_reasons jsonb DEFAULT '[]'::jsonb NOT NULL,
     flags jsonb DEFAULT '[]'::jsonb NOT NULL,

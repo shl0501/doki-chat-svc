@@ -9,7 +9,7 @@ import pytest
 
 from relationship_quest_chat.adapters.storage.in_memory import InMemoryChapterRunRepository
 from relationship_quest_chat.application.chapter_generation import DialogueDraft
-from relationship_quest_chat.chat_generation_worker.dialogue import PipelineTextGenerator
+from relationship_quest_chat.application.dialogue import PipelineTextGenerator
 from tests.support.inline_fakes import generation_job
 from tests.support.run_scenarios import created_run
 from tests.support.spoken_pipeline import StreamingTextClient, spoken_pipeline

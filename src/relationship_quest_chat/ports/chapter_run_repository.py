@@ -16,7 +16,7 @@ from typing import Literal, Protocol
 from uuid import UUID
 
 from relationship_quest_chat.domain.assessment.models import (
-    TURN_ASSESSMENT_SCHEMA_VERSION,
+    SUPPORTED_TURN_ASSESSMENT_SCHEMA_VERSIONS,
     TurnAssessment,
 )
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
@@ -507,7 +507,7 @@ def validate_assessment_result_contract(
         raise ChapterRepositoryError("stored assessment result has no committed dialogue turn")
     if not isinstance(result.assessment, TurnAssessment):
         raise ChapterRepositoryError("stored assessment result has an unsupported assessment")
-    if result.assessment.schema_version != TURN_ASSESSMENT_SCHEMA_VERSION:
+    if result.assessment.schema_version not in SUPPORTED_TURN_ASSESSMENT_SCHEMA_VERSIONS:
         raise ChapterRepositoryError(
             "stored assessment result has an unsupported assessment schema"
         )
@@ -533,16 +533,13 @@ def validate_assessment_result_contract(
         raise ChapterRepositoryError("run has no assessment contract")
     if assessor_version != assessment_pin.prompt_version:
         raise ChapterRepositoryError("run assessor pin differs from immutable content")
-    if assessment_pin.response_schema_version != TURN_ASSESSMENT_SCHEMA_VERSION:
+    if assessment_pin.response_schema_version not in SUPPORTED_TURN_ASSESSMENT_SCHEMA_VERSIONS:
         raise ChapterRepositoryError("run pins an unsupported assessment schema")
 
     conflicts: list[str] = []
     if result.assessor_version != assessor_version:
         conflicts.append("assessor version")
-    if (
-        result.relationship_rule_set_version
-        != assessment_pin.relationship_rule_set_version
-    ):
+    if result.relationship_rule_set_version != assessment_pin.relationship_rule_set_version:
         conflicts.append("relationship rule set version")
     if result.content_ref != content.ref:
         conflicts.append("content reference")
@@ -550,7 +547,6 @@ def validate_assessment_result_contract(
         raise ConflictingAssessment(
             "stored assessment result conflicts with run " + ", ".join(conflicts)
         )
-
 
 
 class ChapterRunRepository(Protocol):
@@ -591,6 +587,7 @@ class ChapterRunRepository(Protocol):
     def require_run_owner(self, run_id: str, *, user_id: str) -> None:
         """Hide unknown and foreign-owned runs without hydrating run content or history."""
         ...
+
     def list_runs(self, *, user_id: str, character_uid: UUID) -> tuple[PersistedRun, ...]:
         """이 소유자가 이 캐릭터로 연 run 전부를 `(started_at, run_id)` 오름차순으로.
 
@@ -599,12 +596,14 @@ class ChapterRunRepository(Protocol):
         앞칸으로 삼고, `_predecessor_archives`는 뒤에서부터 최신 PASS를 찾는다.
         """
         ...
+
     def find_client_message_turn(self, run_id: str, client_message_id: str) -> int | None: ...
 
     # --- asynchronous turn output generation ---
     def require_generation_eligible(self, run_id: str) -> None:
         """Check current ACTIVE status without loading history; admission rechecks under lock."""
         ...
+
     def enqueue_generation(
         self,
         run_id: str,
@@ -641,6 +640,7 @@ class ChapterRunRepository(Protocol):
     ) -> tuple[CanonicalGenerationResult, ...]:
         """Return all exact READY results in input order, or raise a typed error."""
         ...
+
     def confirm_generation_admission(self, receipt: GenerationAdmissionReceipt) -> bool:
         """Wait for the admission transaction, then confirm its exact accepted event."""
         ...
@@ -738,7 +738,10 @@ class ChapterRunRepository(Protocol):
     ) -> TurnOutputEvent: ...
     def recover_expired_generation_leases(self, *, batch: int = 100) -> int: ...
     def recover_expired_inline_generation_leases(
-        self, run_id: str | None = None, *, batch: int = 100,
+        self,
+        run_id: str | None = None,
+        *,
+        batch: int = 100,
     ) -> int:
         """Fail a bounded batch of expired inline attempts in separate transactions.
 
@@ -746,6 +749,7 @@ class ChapterRunRepository(Protocol):
         Committed turns and assessment data are always preserved.
         """
         ...
+
     def append_generation_event(
         self,
         job_id: str,
@@ -757,6 +761,24 @@ class ChapterRunRepository(Protocol):
     def generation_events_after(
         self, run_id: str, *, after_event_id: int
     ) -> tuple[TurnOutputEvent, ...]: ...
+    def publish_assessment_ready(
+        self, run_id: str, *, turn_no: int, payload: Mapping[str, object]
+    ) -> TurnOutputEvent | None:
+        """그 턴의 generation job에 assessment_ready durable event를 한 번만 붙인다.
+
+        같은 턴의 assessment_ready가 이미 있으면 아무것도 쓰지 않고 None을 돌려준다 —
+        투영은 재시도되는 sweep이므로 한 턴이 두 번 발행되면 앱이 같은 칩을 두 번 본다.
+        payload에 attempt를 넣지 않는 것도 계약이다: generation_events_after의 재생
+        필터가 attempt IS NULL인 행을 언제나 통과시켜야 나중 재시도가 칩을 지우지 않는다.
+        """
+        ...
+    def publish_assessment_run_event(self, run_id: str, *, turn_no: int) -> None:
+        """Publish the stored SSE chip to the durable run-events feed once per turn.
+
+        A missing chip is a no-op. In-memory storage has no cross-service feed.
+        """
+        ...
+
     # --- 상태 전이 (각각 원자 단위, before/after 스냅샷 차분을 adapter가 영속화) ---
     def commit_turn(
         self,
@@ -819,7 +841,12 @@ class ChapterRunRepository(Protocol):
         self, *, batch: int, lease_seconds: float
     ) -> tuple[AssessmentJob, ...]: ...
     def pin_claimed_assessment_input(
-        self, run_id: str, turn_no: int, *, claim_version: int, input_fingerprint: str,
+        self,
+        run_id: str,
+        turn_no: int,
+        *,
+        claim_version: int,
+        input_fingerprint: str,
     ) -> None:
         """Fence and retain the first provider input; reject any later input drift."""
         ...
@@ -865,13 +892,18 @@ class ChapterRunRepository(Protocol):
         ...
 
     def recover_assessment(
-        self, request: AssessmentRecoveryRequest, *, input_fingerprint: str,
+        self,
+        request: AssessmentRecoveryRequest,
+        *,
+        input_fingerprint: str,
     ) -> AssessmentRecoveryOutcome:
         """Atomically reuse raw or requeue FAILED inference with an idempotent audit."""
         ...
 
     def assessment_recovery_history(
-        self, run_id: str, turn_no: int,
+        self,
+        run_id: str,
+        turn_no: int,
     ) -> tuple[AssessmentRecoveryAudit, ...]: ...
 
     def fail_assessment_job(
