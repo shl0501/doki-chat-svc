@@ -499,6 +499,10 @@ class JourneyService:
         last_activity_at = None
         if latest is not None:
             last_activity_at = latest.completed_at or latest.started_at
+        # 관계도 표시값 — 이 캐릭터 FREE_CHAT 통화 전체의 누적 턴. 닫힌 통화의
+        # 전사와 지금 열려 있는 통화의 커밋 턴을 모두 센다. 빈 통화는 0이고,
+        # 어디에도 따로 누적하지 않는다(읽을 때 run 원장에서 다시 센다).
+        turn_count = sum(len(run.snapshot.dialogue_turns) for run in calls)
         return {
             "chapterUid": str(item.chapter_uid),
             "chapterSlug": item.chapter_slug,
@@ -508,6 +512,7 @@ class JourneyService:
             "lastActivityAt": (
                 last_activity_at.isoformat() if last_activity_at is not None else None
             ),
+            "turnCount": turn_count,
         }
 
     def character_journey(

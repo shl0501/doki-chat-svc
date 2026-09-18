@@ -130,6 +130,41 @@ def test_reconnect_without_end_auto_closes_the_previous_call() -> None:
     assert chain[-1].run_id == first["runId"]
 
 
+def test_journey_card_counts_turns_across_calls() -> None:
+    """카드 `turnCount` 는 통화 전체의 누적 턴 — 관계도 표시값.
+
+    통화가 닫혀도 턴은 사라지지 않고, 다음 통화의 커밋 턴과 합쳐진다. 아직 통화를
+    연 적 없는 카드는 0이고, 게이트 챕터 카드는 이 필드를 싣지 않는다.
+    """
+    store = free_chat_store()
+    completed_park_sera_playthrough(store, U)
+    store._pipeline_factory.pipeline = ScriptedPipeline(
+        dialogue_script=[StubDialogue(f"세라 {index}") for index in range(10)]
+    )
+
+    def call_card() -> dict:
+        journey = store.character_journey(PARK_SERA_CHARACTER_UID, user_id=U)
+        return next(
+            item
+            for item in journey["chapters"]
+            if item["chapterUid"] == str(PARK_SERA_VIDEO_CALL_UID)
+        )
+
+    assert call_card()["turnCount"] == 0
+    first = _call(store, "call1", turns=2)
+    assert call_card()["turnCount"] == 2
+    store.end(first["runId"], user_id=U, client_action_id="hangup-1")
+    _call(store, "call2", turns=1)
+    assert call_card()["turnCount"] == 3
+    assert "turnCount" not in next(
+        item
+        for item in store.character_journey(PARK_SERA_CHARACTER_UID, user_id=U)[
+            "chapters"
+        ]
+        if item["chapterUid"] == str(PARK_SERA_CH3_UID)
+    )
+
+
 def test_empty_call_is_closed_but_not_remembered() -> None:
     """한 마디도 못 하고 끊긴 통화는 닫히되 계보에는 남지 않는다."""
 

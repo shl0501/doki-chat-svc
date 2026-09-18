@@ -353,6 +353,12 @@ Returns the caller's journey for one character.
 
 Chapter card status is `LOCKED | AVAILABLE | IN_PROGRESS | PASSED | FAILED`; `latestOutcome` distinguishes
 `HOLD` from `FAIL`. Failures: `404 CHARACTER_NOT_FOUND`.
+The free chat card (the chapter without a gate) additionally carries `turnCount`: the caller's
+cumulative ordinary turns across every call run of that chapter — the transcripts of closed calls
+plus the committed turns of the open call. No call record is required for zero, and no other ledger
+stores the sum; it is recomputed from the run ledger on every read. Gate chapter cards never carry
+the field. A client that displays relationship depth as accumulated turns reads this value; there is
+no remaining-turns notion behind it.
 
 ## 5. Session and run endpoints
 
