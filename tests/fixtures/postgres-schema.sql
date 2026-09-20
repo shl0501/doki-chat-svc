@@ -912,7 +912,9 @@ CREATE TABLE content.release_chapters (
     chapter_uid uuid NOT NULL,
     chapter_version_id bigint NOT NULL,
     generation_profile_version_id bigint NOT NULL,
-    number integer NOT NULL
+    number integer NOT NULL,
+    locale text DEFAULT 'ko'::text NOT NULL,
+    CONSTRAINT ck_content_release_chapters_locale CHECK ((locale ~ '^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$'::text))
 );
 
 
@@ -1134,6 +1136,8 @@ CREATE TABLE runtime.chapter_runs (
     user_id text NOT NULL,
     character_uid uuid NOT NULL,
     control_version bigint,
+    locale text DEFAULT 'ko'::text NOT NULL,
+    CONSTRAINT ck_chapter_runs_locale CHECK ((locale ~ '^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$'::text)),
     CONSTRAINT ck_chapter_runs_status CHECK ((status = ANY (ARRAY['ACTIVE'::text, 'RESOLVING'::text, 'COMPLETED'::text, 'ABANDONED'::text])))
 );
 
@@ -1299,6 +1303,43 @@ CREATE TABLE runtime.relationship_events (
 
 
 --
+-- Name: reply_suggestion_sets; Type: TABLE; Schema: runtime; Owner: -
+--
+
+CREATE TABLE runtime.reply_suggestion_sets (
+    set_id text NOT NULL,
+    run_id text NOT NULL,
+    based_on_turn_no integer NOT NULL,
+    status text NOT NULL,
+    attempt integer NOT NULL,
+    claim_token text NOT NULL,
+    response_digest text NOT NULL,
+    input_digest text NOT NULL,
+    generation_profile_version_id bigint NOT NULL,
+    prompt_version text NOT NULL,
+    input_policy_version text NOT NULL,
+    model_config_revision text NOT NULL,
+    suggestions jsonb DEFAULT '[]'::jsonb NOT NULL,
+    failure_code text,
+    lease_expires_at timestamp with time zone NOT NULL,
+    result_deadline timestamp with time zone NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    completed_at timestamp with time zone,
+    CONSTRAINT ck_reply_suggestion_attempt CHECK (((attempt >= 1) AND (attempt <= 2))),
+    CONSTRAINT ck_reply_suggestion_basis CHECK ((based_on_turn_no >= 0)),
+    CONSTRAINT ck_reply_suggestion_completion CHECK (((status = 'GENERATING'::text) = (completed_at IS NULL))),
+    CONSTRAINT ck_reply_suggestion_count CHECK (((jsonb_typeof(suggestions) = 'array'::text) AND (jsonb_array_length(suggestions) =
+CASE
+    WHEN (status = 'READY'::text) THEN 3
+    ELSE 0
+END))),
+    CONSTRAINT ck_reply_suggestion_digest CHECK (((response_digest ~ '^[0-9a-f]{64}$'::text) AND (input_digest ~ '^[0-9a-f]{64}$'::text))),
+    CONSTRAINT ck_reply_suggestion_profile CHECK ((generation_profile_version_id > 0)),
+    CONSTRAINT ck_reply_suggestion_status CHECK ((status = ANY (ARRAY['GENERATING'::text, 'READY'::text, 'UNAVAILABLE'::text, 'STALE'::text])))
+);
+
+
+--
 -- Name: run_content_snapshots; Type: TABLE; Schema: runtime; Owner: -
 --
 
@@ -1309,7 +1350,8 @@ CREATE TABLE runtime.run_content_snapshots (
     chapter_uid uuid NOT NULL,
     character_version_id bigint NOT NULL,
     chapter_version_id bigint NOT NULL,
-    generation_profile_version_id bigint NOT NULL
+    generation_profile_version_id bigint NOT NULL,
+    locale text DEFAULT 'ko'::text NOT NULL
 );
 
 
@@ -1655,7 +1697,7 @@ ALTER TABLE ONLY content.generation_profile_versions
 --
 
 ALTER TABLE ONLY content.release_chapters
-    ADD CONSTRAINT pk_content_release_chapters PRIMARY KEY (release_id, character_uid, chapter_uid);
+    ADD CONSTRAINT pk_content_release_chapters PRIMARY KEY (release_id, character_uid, chapter_uid, locale);
 
 
 --
@@ -1712,6 +1754,14 @@ ALTER TABLE ONLY content.chapters
 
 ALTER TABLE ONLY content.generation_profile_versions
     ADD CONSTRAINT uq_generation_profile_versions_revision UNIQUE (revision);
+
+
+--
+-- Name: release_chapters uq_release_chapters_locale_snapshot; Type: CONSTRAINT; Schema: content; Owner: -
+--
+
+ALTER TABLE ONLY content.release_chapters
+    ADD CONSTRAINT uq_release_chapters_locale_snapshot UNIQUE (release_id, character_uid, chapter_uid, locale, chapter_version_id, generation_profile_version_id);
 
 
 --
@@ -1891,6 +1941,14 @@ ALTER TABLE ONLY runtime.relationship_events
 
 
 --
+-- Name: reply_suggestion_sets reply_suggestion_sets_pkey; Type: CONSTRAINT; Schema: runtime; Owner: -
+--
+
+ALTER TABLE ONLY runtime.reply_suggestion_sets
+    ADD CONSTRAINT reply_suggestion_sets_pkey PRIMARY KEY (set_id);
+
+
+--
 -- Name: run_event_tombstones run_event_tombstones_pkey; Type: CONSTRAINT; Schema: runtime; Owner: -
 --
 
@@ -2008,6 +2066,14 @@ ALTER TABLE ONLY runtime.generation_jobs
 
 ALTER TABLE ONLY runtime.lifecycle_commands
     ADD CONSTRAINT uq_lifecycle_commands_run UNIQUE (run_id);
+
+
+--
+-- Name: reply_suggestion_sets uq_reply_suggestion_basis; Type: CONSTRAINT; Schema: runtime; Owner: -
+--
+
+ALTER TABLE ONLY runtime.reply_suggestion_sets
+    ADD CONSTRAINT uq_reply_suggestion_basis UNIQUE (run_id, based_on_turn_no);
 
 
 --
@@ -2715,7 +2781,7 @@ ALTER TABLE ONLY runtime.lifecycle_commands
 --
 
 ALTER TABLE ONLY runtime.run_content_snapshots
-    ADD CONSTRAINT fk_run_content_snapshots_chapter_membership FOREIGN KEY (release_id, character_uid, chapter_uid, chapter_version_id, generation_profile_version_id) REFERENCES content.release_chapters(release_id, character_uid, chapter_uid, chapter_version_id, generation_profile_version_id) ON DELETE RESTRICT;
+    ADD CONSTRAINT fk_run_content_snapshots_chapter_membership FOREIGN KEY (release_id, character_uid, chapter_uid, locale, chapter_version_id, generation_profile_version_id) REFERENCES content.release_chapters(release_id, character_uid, chapter_uid, locale, chapter_version_id, generation_profile_version_id) ON DELETE RESTRICT;
 
 
 --
@@ -2780,6 +2846,14 @@ ALTER TABLE ONLY runtime.objective_events
 
 ALTER TABLE ONLY runtime.relationship_events
     ADD CONSTRAINT relationship_events_run_id_fkey FOREIGN KEY (run_id) REFERENCES runtime.chapter_runs(id);
+
+
+--
+-- Name: reply_suggestion_sets reply_suggestion_sets_run_id_fkey; Type: FK CONSTRAINT; Schema: runtime; Owner: -
+--
+
+ALTER TABLE ONLY runtime.reply_suggestion_sets
+    ADD CONSTRAINT reply_suggestion_sets_run_id_fkey FOREIGN KEY (run_id) REFERENCES runtime.chapter_runs(id) ON DELETE CASCADE;
 
 
 --

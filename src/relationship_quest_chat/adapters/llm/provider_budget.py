@@ -25,6 +25,18 @@ from relationship_quest_chat.ports.author import AuthorClientError, TextAuthorCo
 
 _LOGGER = logging.getLogger(__name__)
 
+# 추천(reply-suggestion)은 일반 대화 슬롯을 밀어내지 않는다. 일반 요청을 위해 항상
+# 정확히 한 슬롯을 남겨 두고, 대기열에는 절대 합류하지 않는다. reserve는 admission
+# 규칙이므로 환경변수로 넓히지 않는다.
+_REPLY_SUGGESTION_OPERATION = "generate-reply-suggestions"
+_REPLY_SUGGESTION_RESERVED_SLOTS = 1
+
+
+def is_reply_suggestion_request(request):
+    """추천 여부는 wire 계약(operation_name)으로만 판정한다."""
+
+    return getattr(request, "operation_name", None) == _REPLY_SUGGESTION_OPERATION
+
 
 def _optional_int(environ, name):
     """Missing or blank means unset; a real monotonic deadline stays opt-in."""
@@ -270,6 +282,41 @@ class ProviderBudget:
         self._waiters.append(ticket)
         return None, ticket
 
+    def _reply_suggestion_limit(self):
+        """일반 대화용 reserve를 남기고 추천이 동시에 가질 수 있는 상한."""
+
+        return max(0, self.settings.max_concurrency - _REPLY_SUGGESTION_RESERVED_SLOTS)
+
+    def _begin_reply_suggestion(self, tokens):
+        """판정과 admission을 같은 lock 안에서 한 번에 끝낸다. 큐에는 합류하지 않는다.
+
+        추천은 지연에 민감하므로 기다리지 않는다: 슬롯이 없으면 즉시 거부한다. 판정을
+        snapshot으로 나눈 뒤 다시 acquire하는 방식은 그 사이에 슬롯이 사라질 수 있어 쓰지
+        않는다.
+        """
+
+        if tokens < 0:
+            raise ValueError("token reservation must be nonnegative")
+        if self.settings.tokens_per_minute and tokens > self.settings.tokens_per_minute:
+            self._reject(oversize=True)
+        if self._waiters:
+            # 대기 중인 일반 요청이 다음 슬롯을 이미 소유한다.
+            self._reject()
+        if self._in_flight >= self._reply_suggestion_limit():
+            # reserve 슬롯은 추천이 쓰지 않는다. max_concurrency=1이면 상한이 0이라 항상
+            # 거부된다.
+            self._reject()
+        if not self._available(tokens):
+            # RPM/TPM은 일반 경로와 같은 판정을 공유한다.
+            self._reject()
+        return self._enter(tokens, 0)
+
+    def acquire_reply_suggestion(self, tokens):
+        """추천 전용 nonblocking admission. 일반 waiters보다 뒤에 서지 않는다."""
+
+        with self._condition:
+            return self._begin_reply_suggestion(tokens)
+
     def _reject(self, *, oversize=False):
         self._emit(
             "provider.budget_rejected",
@@ -369,12 +416,30 @@ def _total_tokens(usage):
     return None
 
 
+def _acquire_sync(request, config):
+    """추천은 기다리지 않고, 그 밖의 operation은 기존 대기 경로를 그대로 쓴다."""
+
+    tokens = _estimate(config, request)
+    budget = process_provider_budget()
+    if is_reply_suggestion_request(request):
+        return budget.acquire_reply_suggestion(tokens)
+    return budget.acquire(tokens)
+
+
+async def _acquire_async(request, config):
+    tokens = _estimate(config, request)
+    budget = process_provider_budget()
+    if is_reply_suggestion_request(request):
+        return budget.acquire_reply_suggestion(tokens)
+    return await budget.acquire_async(tokens)
+
+
 def budgeted_call(function):
     @functools.wraps(function)
     def wrapped(self, request, *args, **kwargs):
         if request.model_config_version != self._config.config_version:
             raise ValueError("request and adapter model config versions differ")
-        permit = process_provider_budget().acquire(_estimate(self._config, request))
+        permit = _acquire_sync(request, self._config)
         result = None
         try:
             result = function(self, request, *args, _provider_permit=permit, **kwargs)
@@ -398,7 +463,7 @@ def budgeted_stream(function):
     async def wrapped(self, request, *args, **kwargs):
         if request.model_config_version != self._config.config_version:
             raise ValueError("request and adapter model config versions differ")
-        permit = await process_provider_budget().acquire_async(_estimate(self._config, request))
+        permit = await _acquire_async(request, self._config)
         stream = function(self, request, *args, _provider_permit=permit, **kwargs)
         usage = None
         cancelled = False

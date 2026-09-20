@@ -5,6 +5,7 @@ from typing import Protocol
 from uuid import UUID
 
 from relationship_quest_chat.domain.content.aggregates import (
+    DEFAULT_CONTENT_LOCALE,
     AggregateVersionRef,
     ChapterCatalogItem,
     RunContentBundle,
@@ -53,6 +54,7 @@ class RunContentRepository(Protocol):
         character_uid: UUID,
         chapter_uid: UUID,
         release_id: str | None = None,
+        locale: str = DEFAULT_CONTENT_LOCALE,
     ) -> RunContentBundle: ...
 
     def pinned_run_content(self, ref: AggregateVersionRef) -> RunContentBundle: ...

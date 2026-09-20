@@ -1,0 +1,75 @@
+{
+  "schemaVersion": "chapter-definition-v2",
+  "chapterRevision": "seo-jian-study-library-v30",
+  "chapterId": "SEO_JIAN_STUDY_LIBRARY",
+  "display": {
+    "title": "친해지기",
+    "goalSummary": "함께 공부하는 자리에서 서로를 개인으로 알아 갈 여지를 만든다",
+    "inputHint": "메시지를 입력하세요",
+    "kernelReady": true
+  },
+  "scene": {
+    "sceneKey": "SEO_JIAN_LIBRARY_STUDY",
+    "chapterAssetRevision": "seo-jian-study-library-context-r3",
+    "activityRevision": null,
+    "meetingContexts": {
+      "ARRANGED_INTRODUCTION": "두 사람은 같은 과 동기로 도서관에서 함께 공부하기로 했다. 지금은 공부하던 열람실과 복도에서 잠시 나와 도서관 앞에 서 있으며, 현재 관계는 STRANGER 단계로 시작한다.",
+      "CHANCE_ENCOUNTER": "두 사람은 같은 과 동기이고 도서관에서 우연히 같은 자료를 보게 되어 대화를 시작했다. 지금은 열람실과 복도에서 잠시 나와 도서관 앞에 서 있으며, 공부 약속이나 사전 호감은 만들지 않는다."
+    }
+  },
+  "runtime": {
+    "entryStage": "STRANGER",
+    "targetStage": "ACQUAINTANCE",
+    "initialState": {},
+    "dialoguePolicyId": "first-meeting-v1",
+    "terminalAction": {
+      "type": "USER_PROPOSE_ACTIVITY",
+      "routerStrategy": "ACTIVITY_INVITATION",
+      "routerVersion": "first-meeting-final-proposal-router-v1",
+      "activityRevision": null
+    },
+    "gate": {
+      "terminalBlockers": [
+        "BOUNDARY_VIOLATION",
+        "HOSTILITY_UNRESOLVED",
+        "REPEATED_PRESSURE"
+      ],
+      "failBlockerCode": "FAIL_TERMINAL_BLOCKER",
+      "phaseGate": null,
+      "prerequisiteKind": null,
+      "prerequisiteActivityRevision": null,
+      "failPrerequisiteCode": "FAIL_PREREQUISITE_NOT_DISCLOSED",
+      "minPositiveMeaningful": 4,
+      "minDistinctReasons": 2,
+      "requiredReasonCode": null,
+      "readinessFailureCode": "FAIL_RELATIONSHIP_READINESS_UNMET",
+      "noProposalFailureCode": "FAIL_NO_USER_PROPOSAL",
+      "passCodes": [
+        "PASS_RELATIONSHIP_READINESS_MET",
+        "PASS_EVIDENCE_DIVERSITY_MET"
+      ],
+      "passAct": "ACCEPT_WITH_CONDITION",
+      "affinity": {
+        "target": 50,
+        "categoryWeights": {
+          "INTEREST": 12000,
+          "CARE": 12000,
+          "CHARM": 10000,
+          "SINCERITY": 8000,
+          "CERTAINTY": 6000
+        },
+        "rulesVersion": "affinity-rules-v1"
+      }
+    },
+    "completionEvents": [
+      "CHAPTER_SETTLED:SEO_JIAN_STUDY_LIBRARY"
+    ],
+    "settlementRuleSetVersion": "affinity-settlement-rules-v1",
+    "metricCatalogVersion": "affinity-metrics-v6"
+  },
+  "splitPromptBundleRevision": "seo-jian-study-library-r21",
+  "opening": {
+    "text": "잠깐 나오니까 좀 낫네요.\n자료는 안에 두었으니까, 천천히 다시 들어가도 돼요.",
+    "openingAssetId": "74585f6e-341a-43cc-b4b3-5124f0817afd"
+  }
+}

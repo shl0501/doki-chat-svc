@@ -1,0 +1,14 @@
+{
+  "configVersion": "reply-suggester-gemini-3-5-flash-lite-native-minimal-v1",
+  "provider": "google-gemini",
+  "endpoint": "generate-content",
+  "baseUrl": null,
+  "apiKeyEnv": "GEMINI_API_KEY",
+  "model": "gemini-3.5-flash-lite",
+  "reasoningEffort": "minimal",
+  "temperature": null,
+  "maxOutputTokens": 768,
+  "timeoutSeconds": 2.5,
+  "maxRetries": 0,
+  "store": false
+}

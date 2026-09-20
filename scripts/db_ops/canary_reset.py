@@ -35,7 +35,7 @@ from scripts.db_ops.postgres_database import (
 )
 
 SYSTEM_DATABASES = frozenset({"postgres", "template0", "template1"})
-EXPECTED_MIGRATION_REVISION = "0024_drop_relationship_axes"
+EXPECTED_MIGRATION_REVISION = "0026_reply_suggestions"
 
 RUNTIME_SCHEMA = "runtime"
 CONTENT_SCHEMA = "content"

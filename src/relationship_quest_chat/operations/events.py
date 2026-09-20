@@ -78,6 +78,10 @@ _ALLOWED_FIELDS = frozenset(
 
 _ALLOWED_EVENTS = frozenset(
     {
+        "reply_suggestions.prefetch_skipped",
+        "reply_suggestions.generated",
+        "reply_suggestions.failed",
+        "reply_suggestions.stale_discarded",
         "assessment.admission_rejected",
         "db.call_rejected",
         "assessment.claimed",

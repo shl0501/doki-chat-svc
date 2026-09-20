@@ -127,20 +127,20 @@ def test_resolve_quest_chapter_carries_the_prompt_frame() -> None:
 
 
 @pytest.mark.parametrize("character_uid,chapter_uid", _SERVED_CHAPTERS)
-def test_every_served_chapter_pins_the_v2_bundle_and_explicit_frame(
+def test_every_served_chapter_pins_the_v3_bundle_and_explicit_frame(
     character_uid: UUID, chapter_uid: UUID
 ) -> None:
-    """서빙되는 모든 챕터가 split-prompt-bundle-v2 + 명시 frameRevision이다(Task 10 bump).
+    """서빙되는 모든 챕터가 split-prompt-bundle-v3 + 명시 frameRevision이다(Task 10 bump).
 
     frame revision 문자열 자체는 pointer-현행이라 다음 frame 재발급에 바뀐다 — 여기서는
-    v2 스키마와 self-consistency만 확인한다. 대상 목록은 활성 pointer에서 파생한다.
+    v3 스키마와 self-consistency만 확인한다. 대상 목록은 활성 pointer에서 파생한다.
     """
 
     real_source = FileContentSource(REAL_DATA)
     quest = resolvers.quest_for_character_uid(real_source, character_uid)
     content = resolvers.resolve_quest_chapter(real_source, quest, chapter_uid)
 
-    assert content.prompt_bundle.schema_version == "split-prompt-bundle-v2"
+    assert content.prompt_bundle.schema_version == "split-prompt-bundle-v3"
     assert content.prompt_bundle.frame_revision is not None
     assert content.prompt_bundle.frame_revision == content.prompt_frame.revision
     assert content.content_revisions["prompt_frame"] == content.prompt_frame.revision

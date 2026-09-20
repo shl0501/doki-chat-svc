@@ -59,6 +59,15 @@ _THINKING_LEVELS = {
     "medium": types.ThinkingLevel.MEDIUM,
     "high": types.ThinkingLevel.HIGH,
 }
+
+# google-genai's HttpOptions.timeout is a hard httpx deadline in milliseconds:
+# any value below 10_000 arrives on the wire as-is and the provider can fail the
+# request before first token (observed: timeout=2500 → X-Server-Timeout: 3).
+# The model-config timeout_seconds is the application-level result wait, which
+# callers (asyncio.wait_for / execution owner) enforce separately. The transport
+# must stay open long enough for slow token streaming, so it is floored here and
+# the two deadlines are deliberately different values.
+_MIN_HTTP_TIMEOUT_MS = 10_000
 _NATIVE_STREAM_ERRORS = (
     errors.APIError,
     errors.UnknownApiResponseError,
@@ -125,14 +134,17 @@ class GeminiNativeTextAuthorClient:
         self._langfuse_client = langfuse_client
         self._monotonic_ns = monotonic_ns
         self._wall_clock = wall_clock
+        self._closed = False
         if client is not None:
             self._client = client
         else:
+            # config.timeout_seconds는 애플리케이션 결과 대기(2.5초)다. 물리
+            # transport는 그보다 긴 최소 10초 deadline을 쓴다 — 두 값이 같지 않다.
             self._client = genai.Client(
                 api_key=api_key,
                 http_options=types.HttpOptions(
                     api_version="v1beta",
-                    timeout=int(config.timeout_seconds * 1000),
+                    timeout=max(_MIN_HTTP_TIMEOUT_MS, int(config.timeout_seconds * 1000)),
                     retry_options=types.HttpRetryOptions(attempts=1),
                 ),
             )
@@ -140,6 +152,41 @@ class GeminiNativeTextAuthorClient:
     @property
     def config(self) -> WriterModelConfig:
         return self._config
+
+    async def aclose(self) -> None:
+        """Close both SDK transports this adapter owns, once.
+
+        google-genai keeps the streaming transport under ``aio`` (await
+        ``aclose``) and a plain HTTP transport under the client itself (call
+        ``close``). The smoke runner and other long-lived processes must
+        release both, or sockets stay open past the last call.
+
+        한쪽이 실패하거나 취소돼도 다른 쪽 정리를 건너뛰지 않는다: aio 정리를 기다린
+        결과와 무관하게 sync 정리를 시도하고, 실패는 삼키지 않고 그대로 올린다. 닫기가
+        실패하면 ``_closed``를 남기지 않으므로 호출자가 다시 시도할 수 있다. closer가
+        없는 client shape은 예외 없이 통과한다.
+        """
+
+        if self._closed:
+            return
+        aio = getattr(self._client, "aio", None)
+        aclose = getattr(aio, "aclose", None)
+        failure: BaseException | None = None
+        if callable(aclose):
+            try:
+                await aclose()
+            except BaseException as error:  # 취소 포함: sync 정리 기회를 남긴다.
+                failure = error
+        close = getattr(self._client, "close", None)
+        if callable(close):
+            try:
+                close()
+            except BaseException as error:
+                failure = failure or error
+        # 정리가 확인된 경우에만 다시 닫지 않는다.
+        self._closed = failure is None
+        if failure is not None:
+            raise failure
 
     def complete_text_stream(
         self,

@@ -175,7 +175,7 @@ def _require(payload: dict[str, Any], key: str, filename: str) -> Any:
         raise ContentBumpError(f"{filename} is missing required key {key!r}") from exc
 
 
-_BUNDLE_ROLES = ("dialogue", "assessment", "finalDialogue")
+_BUNDLE_ROLES = ("dialogue", "assessment", "finalDialogue", "replySuggestions")
 
 
 def _bump_prompt_versions(bundle_payload: dict[str, Any]) -> tuple[tuple[str, str, str], ...]:
@@ -219,7 +219,8 @@ def plan_bump(
     """`openings`: chapterId → 저작된 첫 마디 `{"text": ...}`.
 
     `--bundle`처럼 chapter_definition 위의 체인(정의 → quest → manifest)을 재발급하는 leaf다.
-    정의 파일은 손으로 만들지 않는다(CLAUDE.md §9-25) — 첫 마디도 이 경로로만 들어간다.
+    정의 파일은 손으로 만들지 않는다(`docs/agents/current-state.md` 함정 1) —
+    첫 마디도 이 경로로만 들어간다.
 
     `settlement_versions`: (settlementRuleSetVersion, metricCatalogVersion). 공략도 게이트를
     저작한 활성 정의만 새 쌍으로 재발급한다. 게이트를 저작하지 않은 계약(아카이브 정의·자유
@@ -329,7 +330,11 @@ def plan_bump(
                         f"chapter {chapter_id}: --bundle and --frame both given"
                     )
                 new_bundle = copy.deepcopy(bundle_payload)
-                new_bundle["schemaVersion"] = "split-prompt-bundle-v2"
+                new_bundle["schemaVersion"] = (
+                    "split-prompt-bundle-v3"
+                    if bundle_payload.get("schemaVersion") == "split-prompt-bundle-v3"
+                    else "split-prompt-bundle-v2"
+                )
                 new_bundle["frameRevision"] = frame
                 reason = f"frame {frame} for {chapter_id}"
                 if keep_prompt_versions:

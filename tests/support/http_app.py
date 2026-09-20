@@ -71,6 +71,9 @@ class Closable:
 LIFESPAN_CLOSABLES = (
     "_inline_capacity",
     "_inline_generation",
+    "_reply_suggestions",
+    "_reply_suggestion_preparer",
+    "_reply_suggestion_calls",
     "_inline_calls",
     "_canonical_read_calls",
     "_lifecycle_calls",

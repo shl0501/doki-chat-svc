@@ -57,6 +57,10 @@ from relationship_quest_chat.adapters.http.http_errors import (
 )
 from relationship_quest_chat.adapters.http.identity import CanonicalUUID
 from relationship_quest_chat.adapters.http.inline_capacity import InlineGenerationCapacity
+from relationship_quest_chat.adapters.http.reply_suggestion_runtime import (
+    build_reply_suggestion_runtime,
+)
+from relationship_quest_chat.adapters.http.reply_suggestions import create_reply_suggestions_router
 from relationship_quest_chat.adapters.http.run_events import create_run_events_router
 from relationship_quest_chat.adapters.http.service import (
     DEFAULT_LOCAL_USER_ID,
@@ -88,6 +92,10 @@ from relationship_quest_chat.application.inline_generation import InlineGenerati
 from relationship_quest_chat.application.pipeline import PipelineFactory
 from relationship_quest_chat.application.safety import POLICY_REVISION, SafetyAction
 from relationship_quest_chat.config import RuntimeSettings
+from relationship_quest_chat.domain.content.aggregates import (
+    DEFAULT_CONTENT_LOCALE,
+    SUPPORTED_CONTENT_LOCALES,
+)
 from relationship_quest_chat.operations import admission_phases, command_stages
 from relationship_quest_chat.operations.events import emit_operational_event, is_operational_token
 from relationship_quest_chat.operations.snapshot import (
@@ -153,6 +161,9 @@ async def _lifespan(_app: FastAPI):
         await _stop_lifecycle_drain(lifecycle_tasks)
         await _inline_capacity.close()
         await _inline_generation.aclose()
+        await _reply_suggestions.aclose()
+        await _reply_suggestion_preparer.aclose()
+        await _reply_suggestion_calls.close()
         await _inline_calls.close()
         await _canonical_read_calls.close()
         await _lifecycle_calls.close()
@@ -599,6 +610,17 @@ async def _stop_lifecycle_drain(tasks) -> None:
     _lifecycle_wake = None
 
 
+_reply_suggestions, _reply_suggestion_calls, _reply_suggestion_preparer = (
+    build_reply_suggestion_runtime(
+        _store._repository, engine=_database_engine(),
+        enabled=_inline_settings.reply_suggestions_enabled,
+    )
+)
+app.include_router(create_reply_suggestions_router(
+    lambda: _reply_suggestions, internal_token=lambda: _inline_settings.internal_auth_token,
+))
+
+
 _inline_text = PipelineTextGenerator(
     _store._repository,
     _store._pipeline_factory,
@@ -622,6 +644,7 @@ _inline_generation = InlineGenerationService(
     process_owned=_inline_settings.process_owned_generation_enabled,
     execution_owner_max_executions=_inline_settings.inline_generation_max_in_flight,
     observer_write_timeout_seconds=_inline_settings.generation_observer_write_timeout_seconds,
+    on_reply_committed=lambda run_id, turn_no: _reply_suggestions.prefetch_for_run(run_id, turn_no),
 )
 
 
@@ -637,6 +660,9 @@ class CreateRunBody(BaseModel):
     user_display_name: str | None = Field(default=None, alias="userDisplayName", max_length=64)
     #: 통화가 pin하는 배경 키. 게이트 없는 챕터에서만 받는다.
     background: str | None = Field(default=None, max_length=64)
+    #: 이 run 이 pin할 콘텐츠 언어. 생략하면 ko다. 지원 토큰이 아니면 400
+    #: LOCALE_UNSUPPORTED, 발행물이 없으면 409 LOCALE_NOT_AVAILABLE로 거절한다.
+    locale: str | None = Field(default=None, max_length=16)
 
     model_config = ConfigDict(populate_by_name=True)
 
@@ -808,6 +834,9 @@ class OpenChapterSessionBody(BaseModel):
     #: run 을 열 때 콘텐츠에서 pin 한다.
     #: 통화가 pin하는 배경 키. 게이트 없는 챕터에서만 받는다.
     background: str | None = Field(default=None, max_length=64)
+    #: 이 run 이 pin할 콘텐츠 언어. 생략하면 ko다. 세션 재개는 run 이 pin한 언어를
+    #: 따른다 — 요청 언어의 발행물이 없으면 409 LOCALE_NOT_AVAILABLE로 거절한다.
+    locale: str | None = Field(default=None, max_length=16)
 
 
 class StrictLifecycleBody(BaseModel):
@@ -1095,6 +1124,25 @@ def _resolve_user(x_user_id: str | None) -> str:
     raise http_exception(500, "AUTH_MODE_INVALID", f"unsupported RQC_AUTH_MODE: {mode}")
 
 
+def _resolve_locale(value: str | None) -> str:
+    """Validate the content locale token at the API boundary.
+
+    지원 토큰 집합(SUPPORTED_CONTENT_LOCALES)만 받는다. 발행 여부는 여기서 판정하지
+    않는다 — 그것은 콘텐츠 존재로만 판정되고(LocaleNotAvailable), 임의의 언어 변형은
+    이 집합 확장 하나로 들어온다.
+    """
+
+    if value is None:
+        return DEFAULT_CONTENT_LOCALE
+    if value not in SUPPORTED_CONTENT_LOCALES:
+        raise http_exception(
+            400,
+            "LOCALE_UNSUPPORTED",
+            f"locale must be one of: {', '.join(SUPPORTED_CONTENT_LOCALES)}",
+        )
+    return value
+
+
 def _catalog_limit(limit: int) -> int:
     if not 1 <= limit <= 100:
         raise InvalidPagination("catalog limit must be between 1 and 100")
@@ -1260,6 +1308,7 @@ def create_run(body: CreateRunBody, x_user_id: str | None = Header(default=None)
         voice_id=body.voice_id,
         user_display_name=body.user_display_name,
         background=body.background,
+        locale=_resolve_locale(body.locale),
     )
 
 
@@ -1304,6 +1353,7 @@ def open_chapter_session(
         voice_id=body.voiceId,
         user_display_name=body.userDisplayName,
         background=body.background,
+        locale=_resolve_locale(body.locale),
     )
 
 

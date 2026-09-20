@@ -30,7 +30,11 @@ from relationship_quest_chat.content_cli.loader import (
     validate_tree,
 )
 from relationship_quest_chat.content_cli.publish import ContentPublishError, publish, verify
-from relationship_quest_chat.domain.content.aggregates import GenerationModelConfigSelection
+from relationship_quest_chat.domain.content.aggregates import (
+    DEFAULT_CONTENT_LOCALE,
+    GenerationModelConfigSelection,
+    SUPPORTED_CONTENT_LOCALES,
+)
 from relationship_quest_chat.domain.content.character_pack import (
     CharacterPackValidationError,
     active_shared_prompt_frame_revision,
@@ -54,6 +58,14 @@ def _parser() -> argparse.ArgumentParser:
         sub = subparsers.add_parser(name, help=help_text)
         sub.add_argument("--database-url", default=None, help="defaults to RQC_DATABASE_URL")
         sub.add_argument("--data-dir", default="data", help="content tree root (default: data)")
+        # choices를 SUPPORTED_CONTENT_LOCALES에 붙인다 — 새 언어는 코드 상수 확장 하나로
+        # CLI에도 그대로 들어온다. M1은 ko 발행이고 en은 배선만 준비한다.
+        sub.add_argument(
+            "--locale",
+            default=DEFAULT_CONTENT_LOCALE,
+            choices=SUPPORTED_CONTENT_LOCALES,
+            help="content locale axis to publish/verify (default: ko)",
+        )
     bump = subparsers.add_parser(
         "bump",
         help="reissue the split_prompt_bundle -> chapter_definition -> quest -> pointer chain",
@@ -277,6 +289,7 @@ def main(argv: list[str] | None = None) -> int:
                 data_dir=data_dir,
                 engine=engine,
                 model_configs=model_configs,
+                locale=args.locale,
             )
             print(
                 json.dumps(
@@ -292,7 +305,12 @@ def main(argv: list[str] | None = None) -> int:
                 )
             )
             return 0
-        findings = verify(data_dir=data_dir, engine=engine, model_configs=model_configs)
+        findings = verify(
+            data_dir=data_dir,
+            engine=engine,
+            model_configs=model_configs,
+            locale=args.locale,
+        )
         print(
             json.dumps(
                 {

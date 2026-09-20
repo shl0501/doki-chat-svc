@@ -251,7 +251,7 @@ def test_frame_bump_reissues_every_served_bundle_and_its_chain_once_per_quest(
             encoding="utf-8"
         )
     )
-    assert new_bundle["schemaVersion"] == "split-prompt-bundle-v2"
+    assert new_bundle["schemaVersion"] == "split-prompt-bundle-v3"
     assert new_bundle["frameRevision"] == target_frame
     # --frame changes all three roles' wire, so 한 이름 = 한 wire requires each promptVersion
     # to move too (and the assessor contract's `[TURN_ASSESSOR: ...]` header with it).
@@ -259,6 +259,7 @@ def test_frame_bump_reissues_every_served_bundle_and_its_chain_once_per_quest(
         ("dialogue", bundle_before.dialogue),
         ("assessment", bundle_before.assessment),
         ("finalDialogue", bundle_before.final_dialogue),
+        ("replySuggestions", bundle_before.reply_suggestions),
     ):
         assert new_bundle[role]["promptVersion"] == next_revision(before.prompt_version)
     old_header = f"[TURN_ASSESSOR: {bundle_before.assessment.prompt_version}]"
@@ -292,6 +293,9 @@ def test_frame_bump_with_keep_prompt_versions_leaves_prompt_versions_untouched(
     assert new_bundle["assessment"]["promptVersion"] == bundle_before.assessment.prompt_version
     assert (
         new_bundle["finalDialogue"]["promptVersion"] == bundle_before.final_dialogue.prompt_version
+    )
+    assert new_bundle["replySuggestions"]["promptVersion"] == (
+        bundle_before.reply_suggestions.prompt_version
     )
     assert new_bundle["assessment"]["contract"] == bundle_before.assessment.contract
 
@@ -457,7 +461,8 @@ def test_opening_bump_rejects_a_malformed_opening_or_unknown_chapter(tmp_path: P
 def test_settlement_versions_bump_moves_only_the_affinity_gated_definitions(
     tmp_path: Path,
 ) -> None:
-    """버전 문자열도 정의 파일을 손으로 고치지 않고 leaf 로 체인 재발급한다(CLAUDE.md §9-25).
+    """버전 문자열도 정의 파일을 손으로 고치지 않고 leaf 로 체인 재발급한다
+    (`docs/agents/current-state.md` 함정 1).
 
     게이트를 저작하지 않은 계약(자유 통화)은 재발급 목록에 아예 들어오지 않아야 한다 —
     그쪽 정산 digest 가 바이트 동일해야 하기 때문이다.

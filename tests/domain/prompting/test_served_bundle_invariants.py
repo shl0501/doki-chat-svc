@@ -23,7 +23,7 @@ from relationship_quest_chat.domain.content.resolvers import (
 )
 from relationship_quest_chat.domain.prompting.bundles import (
     RULE_SET_VERSION_BY_ASSESSOR_VOCABULARY,
-    SPLIT_PROMPT_BUNDLE_SCHEMA_VERSION_V2,
+    SPLIT_PROMPT_BUNDLE_SCHEMA_VERSION_V3,
 )
 from relationship_quest_chat.domain.prompting.split import (
     AssessmentPromptInput,
@@ -85,8 +85,10 @@ def _compiled_assessment(character_uid: UUID, chapter_uid: UUID):
 def test_served_bundle_invariants(character_uid: UUID, chapter_uid: UUID) -> None:
     _source, _quest, content = _content(character_uid, chapter_uid)
     bundle = content.prompt_bundle
-    assert bundle.schema_version == SPLIT_PROMPT_BUNDLE_SCHEMA_VERSION_V2
+    assert bundle.schema_version == SPLIT_PROMPT_BUNDLE_SCHEMA_VERSION_V3
     assert bundle.frame_revision == content.prompt_frame.revision
+    assert bundle.reply_suggestions is not None
+    assert content.prompt_frame.reply_suggestions is not None
     if content.definition.mode is ChapterMode.FREE_CHAT:
         # 평가가 없는 챕터의 불변식은 "assessor 역할이 아예 없다"와 통화 전용 턴 블록이다.
         # assessor 어휘 라벨은 읽는 역할이 없으므로 승격 대상이 아니다.

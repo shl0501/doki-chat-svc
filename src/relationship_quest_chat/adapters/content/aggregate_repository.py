@@ -30,8 +30,10 @@ from relationship_quest_chat.application.errors import (
     ContentNotPublished,
     ContentReleaseInvalid,
     InvalidPagination,
+    LocaleNotAvailable,
 )
 from relationship_quest_chat.domain.content.aggregates import (
+    DEFAULT_CONTENT_LOCALE,
     AggregateVersionRef,
     ChapterCatalogItem,
     CompiledChapterVersion,
@@ -151,6 +153,7 @@ RUN_MEMBERSHIP_QUERY = sa.select(
     release_chapters.c.release_id == sa.bindparam("release_id"),
     release_chapters.c.character_uid == sa.bindparam("character_uid"),
     release_chapters.c.chapter_uid == sa.bindparam("chapter_uid"),
+    release_chapters.c.locale == sa.bindparam("membership_locale"),
 )
 
 
@@ -284,6 +287,7 @@ class PostgresContentRepository:
         character_uid: UUID,
         chapter_uid: UUID,
         release_id: str | None = None,
+        locale: str = DEFAULT_CONTENT_LOCALE,
     ) -> RunContentBundle:
         with self._engine.connect() as connection:
             connection.exec_driver_sql("SET TRANSACTION READ ONLY")
@@ -294,6 +298,7 @@ class PostgresContentRepository:
                     "release_id": selected_release,
                     "character_uid": character_uid,
                     "chapter_uid": chapter_uid,
+                    "membership_locale": locale,
                 },
             ).mappings().one_or_none()
             if membership is None:
@@ -309,6 +314,21 @@ class PostgresContentRepository:
                 ).scalar_one()
                 if not character_exists:
                     raise CharacterNotFound(str(character_uid))
+                chapter_exists_any_locale = connection.execute(
+                    sa.select(
+                        sa.exists(
+                            sa.select(release_chapters.c.chapter_uid).where(
+                                release_chapters.c.release_id == selected_release,
+                                release_chapters.c.character_uid == character_uid,
+                                release_chapters.c.chapter_uid == chapter_uid,
+                            )
+                        )
+                    )
+                ).scalar_one()
+                if chapter_exists_any_locale:
+                    raise LocaleNotAvailable(
+                        f"chapter {chapter_uid} has no {locale} content in this release"
+                    )
                 raise ChapterNotFound(str(chapter_uid))
             ref = AggregateVersionRef(
                 release_id=selected_release,
@@ -412,12 +432,24 @@ class PostgresContentRepository:
                 character_versions.c.id == ref.character_version_id
             )
         ).mappings().one()
+        # (release, chapter_version_id)가 locale을 결정한다 — 스냅샷 unique가
+        # 그 조합의 단일성을 보장하므로 membership locale을 명시적으로 골라 쓴다.
+        target_locale = (
+            sa.select(release_chapters.c.locale)
+            .where(
+                release_chapters.c.release_id == ref.release_id,
+                release_chapters.c.chapter_version_id == ref.chapter_version_id,
+            )
+            .limit(1)
+            .scalar_subquery()
+        )
         chapter_rows = tuple(
             connection.execute(
                 sa.select(
                     chapter_versions,
                     release_chapters.c.chapter_version_id,
                     release_chapters.c.generation_profile_version_id,
+                    release_chapters.c.locale.label("membership_locale"),
                     release_chapters.c.number.label("membership_number"),
                 )
                 .join(
@@ -427,6 +459,7 @@ class PostgresContentRepository:
                 .where(
                     release_chapters.c.release_id == ref.release_id,
                     release_chapters.c.character_uid == character_row["character_uid"],
+                    release_chapters.c.locale == target_locale,
                 )
                 .order_by(release_chapters.c.number, release_chapters.c.chapter_uid)
             ).mappings()
@@ -498,6 +531,7 @@ class PostgresContentRepository:
                             chapter_revision=row["revision"],
                             generation_profile_revision=generation.revision,
                             number=row["membership_number"],
+                            locale=row["membership_locale"],
                         )
                         for row in chapter_rows
                     ),

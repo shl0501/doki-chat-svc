@@ -111,6 +111,7 @@ operation-specific additions. Unknown fields must be ignored by callers.
   "runId": "run_01",
   "characterUid": "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
   "chapterUid": "74d2ca6b-83b0-4cc4-94c2-5d61e0962166",
+  "locale": "ko",
   "chapter": {
     "status": "ACTIVE",
     "title": "카페 첫 만남",
@@ -148,7 +149,9 @@ operation-specific additions. Unknown fields must be ignored by callers.
 }
 ```
 
-`chapter.status` is `ACTIVE | RESOLVING | COMPLETED | ABANDONED`. `evaluation.outcome` is
+`chapter.status` is `ACTIVE | RESOLVING | COMPLETED | ABANDONED`. `locale` is the content
+language the run pinned at creation (`ko | en`; the set is `SUPPORTED_CONTENT_LOCALES` and grows
+without a migration). `evaluation.outcome` is
 `PASS | HOLD | FAIL | null`. `messages` is always the canonical full transcript, not a delta.
 When a job exists, `generation` is `{ "generationJobId": "gen_...", "status": "GENERATING | READY | FAILED" }`.
 
@@ -372,7 +375,8 @@ Required header: `Idempotency-Key`.
 {
   "meetingContext": "CHANCE_ENCOUNTER",
   "carryoverFromRunId": "run_previous",
-  "background": "CLUB"
+  "background": "CLUB",
+  "locale": "ko"
 }
 ```
 
@@ -382,7 +386,12 @@ pins one of the catalog's `chapters[].backgrounds` values for this call, and omi
 chapter's default background. Supplying it for a gated chapter, or naming a background this
 chapter did not author, is refused with `400`. `meetingContext` is
 `CHANCE_ENCOUNTER | ARRANGED_INTRODUCTION` and is meaningful only for chapter 1 (`FIRST_MEETING_CAFE`).
-`BLIND_DATE` is rejected with `400`. Other chapters ignore the field. The response is the Run DTO.
+`BLIND_DATE` is rejected with `400`. Other chapters ignore the field.
+`locale` pins the content language this run reads; omitting it uses `ko`. A token outside the
+supported set is refused with `400 LOCALE_UNSUPPORTED`, and a supported token with no published
+content is refused with `409 LOCALE_NOT_AVAILABLE` — availability is judged by published content
+existence, never by a config flag. Resume follows the locale the run already pinned; requesting
+another language does not re-pin an open run. The response is the Run DTO.
 With an authored chapter `opening` it includes the pinned `turnNo: 0` line; without one it has
 `"messages": []` until the opening stream commits the generated line. Resume returns an existing
 pin unchanged.
@@ -395,8 +404,8 @@ when a newer run is active. Creator keys still resolve directly through `chapter
 Historical missing aliases cannot be reconstructed and are not backfilled. FREE_CHAT keeps
 its existing new-run-per-new-key behavior.
 
-Failures: `400 IDEMPOTENCY_KEY_REQUIRED | CHAPTER_NOT_IN_CHARACTER`, `404 CHARACTER_NOT_FOUND`,
-`409 CHAPTER_NOT_AVAILABLE`, `503 SESSION_CREATE_FAILED`.
+Failures: `400 IDEMPOTENCY_KEY_REQUIRED | CHAPTER_NOT_IN_CHARACTER | LOCALE_UNSUPPORTED`, `404 CHARACTER_NOT_FOUND`,
+`409 CHAPTER_NOT_AVAILABLE | LOCALE_NOT_AVAILABLE`, `503 SESSION_CREATE_FAILED`.
 
 ### `POST /v1/runs`
 
@@ -408,15 +417,18 @@ carries the idempotency key that makes a concurrent retry return the winner's ru
   "characterUid": "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
   "chapterUid": "74d2ca6b-83b0-4cc4-94c2-5d61e0962166",
   "meetingContext": "CHANCE_ENCOUNTER",
-  "carryoverFromRunId": "run_previous"
+  "carryoverFromRunId": "run_previous",
+  "locale": "ko"
 }
 ```
 
 Both identity fields accept canonical lowercase-hyphenated UUID strings only; arbitrary IDs, slugs,
 and alternate UUID spellings are rejected with `422`. Context and carryover are optional. `meetingContext` follows the same
 `CHANCE_ENCOUNTER | ARRANGED_INTRODUCTION` rule as the session endpoint (`BLIND_DATE` → `400`; chapter 1 only).
-Returns the Run DTO. Failures: `400 CHAPTER_NOT_IN_CHARACTER`, `404 CHARACTER_NOT_FOUND`,
-`503 PROVIDER_UNCONFIGURED`.
+`locale` follows the same contract as the session endpoint: omit for `ko`, unsupported token
+is refused with `400 LOCALE_UNSUPPORTED`, and a supported token with no published content is
+refused with `409 LOCALE_NOT_AVAILABLE`. Returns the Run DTO. Failures: `400 CHAPTER_NOT_IN_CHARACTER | LOCALE_UNSUPPORTED`, `404 CHARACTER_NOT_FOUND`,
+`409 LOCALE_NOT_AVAILABLE`, `503 PROVIDER_UNCONFIGURED`.
 
 ### `GET /v1/runs/{runId}`
 
@@ -908,3 +920,30 @@ key before reconciliation.
 - [Platform API integration summary](platform-api-chat-contract.md)
 - [Docker deployment contract](chat-svc-docker.md)
 - [Incident runbook](../runbooks/chat-svc-incidents.md)
+
+## 추천 답변
+
+`POST /v1/runs/{runId}/reply-suggestions`는 `{"basedOnTurnNo": N}`으로 현재 확정 캐릭터
+응답에 대한 사용자 발화 세 개를 요청한다. opening은 0, 일반 응답은 해당 output_ready의
+turnNo를 쓴다. 같은 경로의 `GET ?basedOnTurnNo=N`은 저장 결과만 조회한다. 두 요청 모두
+`X-RQC-Internal-Token`과 `X-User-Id`가 필요하며 응답은 `Cache-Control: no-store`다.
+
+기능 플래그는 `RQC_REPLY_SUGGESTIONS_ENABLED=false`가 기본이다. 해당 run의 pinned profile에
+`reply_suggester`가 없는 경우도 `disabled`다. 활성화된 새 한국어 콘텐츠에는 캐릭터 응답 commit
+직후 prefetch를 걸며, 추천 실패 때문에 캐릭터 응답이나 정산을 실패시키지 않는다. FREE_CHAT에도
+추천을 제공하되 점수 기준은 넣지 않는다.
+
+응답은 `runId`, `basedOnTurnNo`, `status`, `suggestionSetId`, `suggestions[{id,text}]`,
+`reasonCode`, `retryAfterMs`를 가진다. status는 `not_requested`, `generating`, `ready`,
+`disabled`, `stale`, `unavailable`이다. POST의 generating만 202이며 나머지 정상 응답과 GET은
+200이다. 미확정 기준 응답은 409 `TURN_NOT_READY`, 잘못된 입력은 422, 소유권 불일치는 404,
+용량 부족은 503이다. 다음 사용자 입력 admission이나 run 종료가 시작되면 이전 추천은 stale이다.
+
+모델은 세트당 한 번 호출한다. provider 결과 제한은 2.5초, 세트 결과 cutoff는 claim 이후
+3초, claim lease는 10초다. HTTP 관찰은 최대 1.2초로 끝나며 연결 종료가 생성 소유권을 취소하지
+않는다. SDK 정리가 확인되지 않은 작업은 실행 용량에 계속 포함한다. 일반 대화용 provider slot
+하나를 남기고, 일반 대기 요청이나 quota 부족이 있으면 추천을 즉시 거절한다.
+
+클라이언트는 api-svc의 public turnId 경로를 사용한다. POST 뒤 생성 중이거나 응답이 유실되면
+최초 요청부터 3초 안에서 GET으로만 확인한다. 추천 선택은 입력창을 채우며 자동 전송하지 않는다.
+추천 경로는 대화 턴·점수·진행 상태를 변경하지 않는다.

@@ -11,6 +11,8 @@ from relationship_quest_chat.content_cli.loader import (
     validate_tree,
 )
 from relationship_quest_chat.domain.content.aggregates import (
+    DEFAULT_CONTENT_LOCALE,
+    SUPPORTED_CONTENT_LOCALES,
     CompiledChapterVersion,
     CompiledCharacterVersion,
     CompiledGenerationProfileVersion,
@@ -43,10 +45,14 @@ class AggregateCompiler:
         self,
         tree: LoadedTree,
         model_configs: GenerationModelConfigSelection,
+        *,
+        locale: str = DEFAULT_CONTENT_LOCALE,
     ) -> CompiledRelease:
+        if locale not in SUPPORTED_CONTENT_LOCALES:
+            raise AggregateCompileError(f"unsupported content locale: {locale}")
         try:
             validate_tree(tree)
-            return self._compile_validated(tree, model_configs)
+            return self._compile_validated(tree, model_configs, locale=locale)
         except AggregateCompileError:
             raise
         except (KeyError, ValueError) as exc:
@@ -58,6 +64,8 @@ class AggregateCompiler:
         self,
         tree: LoadedTree,
         model_configs: GenerationModelConfigSelection,
+        *,
+        locale: str = DEFAULT_CONTENT_LOCALE,
     ) -> CompiledRelease:
         definitions = {(item.kind, item.revision): item.payload for item in tree.definitions}
         _validate_all_chapter_owners(tree)
@@ -72,6 +80,8 @@ class AggregateCompiler:
 
         selected_payloads: dict[str, dict[str, Any]] = {}
         for role, revision in model_configs.by_role():
+            if role == "reply_suggester":
+                continue  # A recommendation model only belongs to bundles that author the role.
             resolve_model_config(source, revision)
             selected_payloads[role] = definitions["model_config", revision]
 
@@ -179,6 +189,7 @@ class AggregateCompiler:
                         chapter_revision=chapter.revision,
                         generation_profile_revision=generation.revision,
                         number=number,
+                        locale=locale,
                     )
                 )
 
@@ -216,12 +227,24 @@ def _generation_profile(
     selected_payloads: dict[str, dict[str, Any]],
     model_configs: GenerationModelConfigSelection,
 ) -> CompiledGenerationProfileVersion:
+    bundle = definitions["split_prompt_bundle", bundle_revision]
+    frame = definitions["prompt_frame", frame_revision]
+    selected_payloads = {
+        role: payload for role, payload in selected_payloads.items() if role != "reply_suggester"
+    }
+    recommendation = bundle.get("replySuggestions")
+    if recommendation is not None:
+        if not frame.get("replySuggestions"):
+            raise AggregateCompileError("replySuggestions role requires a frame block")
+        revision = recommendation["modelConfigRevision"]
+        if model_configs.reply_suggester_revision not in (None, revision):
+            raise AggregateCompileError("replySuggestions selection differs from bundle pin")
+        selected_payloads["reply_suggester"] = definitions["model_config", revision]
     sources = _sources(
         ("prompt_frame", frame_revision),
         ("split_prompt_bundle", bundle_revision),
-        *(("model_config", revision) for _role, revision in model_configs.by_role()),
+        *(("model_config", config["configVersion"]) for config in selected_payloads.values()),
     )
-    bundle = definitions["split_prompt_bundle", bundle_revision]
     payload = {
         "promptFrame": definitions["prompt_frame", frame_revision],
         "promptRoles": {
@@ -232,6 +255,8 @@ def _generation_profile(
         },
         "modelConfigs": selected_payloads,
     }
+    if recommendation is not None:
+        payload["promptRoles"]["replySuggestions"] = recommendation
     return CompiledGenerationProfileVersion(
         revision=aggregate_revision(sources),
         payload=payload,

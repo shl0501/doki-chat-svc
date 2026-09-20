@@ -36,7 +36,10 @@ from relationship_quest_chat.application.safety import (
     DEFAULT_SAFETY_POLICY,
     SafetyPolicy,
 )
-from relationship_quest_chat.domain.content.aggregates import GenerationModelConfigSelection
+from relationship_quest_chat.domain.content.aggregates import (
+    DEFAULT_CONTENT_LOCALE,
+    GenerationModelConfigSelection,
+)
 from relationship_quest_chat.domain.turn_output import TtsDispatchMode, TurnOutputEvent
 from relationship_quest_chat.ports.chapter_run_repository import (
     ChapterRunRepository,
@@ -171,6 +174,7 @@ class RunStore:
         voice_id: str | None = None,
         user_display_name: str | None = None,
         background: str | None = None,
+        locale: str = DEFAULT_CONTENT_LOCALE,
     ) -> dict[str, Any]:
         return self._journey.create(
             character_uid=character_uid,
@@ -182,6 +186,7 @@ class RunStore:
             voice_id=voice_id,
             user_display_name=user_display_name,
             background=background,
+            locale=locale,
         )
 
     def character_journey(
@@ -204,6 +209,7 @@ class RunStore:
         voice_id: str | None = None,
         user_display_name: str | None = None,
         background: str | None = None,
+        locale: str = DEFAULT_CONTENT_LOCALE,
     ) -> dict[str, Any]:
         return self._journey.resume_or_create_session(
             character_uid,
@@ -215,6 +221,7 @@ class RunStore:
             voice_id=voice_id,
             user_display_name=user_display_name,
             background=background,
+            locale=locale,
         )
 
     def carryover_options(

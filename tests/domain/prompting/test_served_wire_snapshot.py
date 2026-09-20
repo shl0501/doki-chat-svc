@@ -38,6 +38,7 @@ _EXPECTED_WIRE_FIELDS = {
     "final",
     "legacyJsonRepair",
     "userFinalMessage",
+    "replySuggestions",
 }
 
 
@@ -59,6 +60,8 @@ def test_fixture_distinguishes_active_text_no_repair_from_legacy_json_repair() -
         assert wire["activeTextDialogueRequestCount"] == 1
         assert wire["activeTextRepairRequestCount"] == 0
         assert isinstance(wire["dialogue"], str)
+        assert isinstance(wire["replySuggestions"], str)
+        assert len(wire["replySuggestions"]) == 64
         for field in ("assessment", "final", "legacyJsonRepair", "userFinalMessage"):
             value = wire[field]
             assert value is None or (isinstance(value, str) and len(value) == 64)
@@ -105,7 +108,7 @@ def test_legacy_json_repair_omits_donor_meeting_context_fact(
 
     served_wire_hashes(character_id, chapter_id)
 
-    legacy_repair_messages = captured[0]
+    legacy_repair_messages = captured[-2]  # 마지막 ghostwriter 앞의 repair 요청.
     rendered = "\n".join(message.content for message in legacy_repair_messages)
     assert "meeting_context=ARRANGED_INTRODUCTION" not in rendered
     assert "두 사람은 소개를 통해 이 카페에서 처음 만나기로 약속했다." not in rendered

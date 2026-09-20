@@ -21,7 +21,11 @@ from relationship_quest_chat.domain.chapter.contract import ChapterContract
 from relationship_quest_chat.domain.chapter.models import ChapterStatus, MeetingContext
 from relationship_quest_chat.domain.chapter.settlement import FinalSettlementDecision
 from relationship_quest_chat.domain.chapter.transcript import ChapterDialogueArchive
-from relationship_quest_chat.domain.content.aggregates import ChapterContent, RunContentBundle
+from relationship_quest_chat.domain.content.aggregates import (
+    DEFAULT_CONTENT_LOCALE,
+    ChapterContent,
+    RunContentBundle,
+)
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.prompting.bundles import SplitPromptBundle
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
@@ -169,6 +173,8 @@ class RunRecord:
     voice_id: str | None = None
     # 캐릭터가 부를 사용자 이름 (chapter_runs.user_display_name 사본).
     user_display_name: str | None = None
+    # 이 run이 pin한 콘텐츠 언어 (chapter_runs.locale 사본).
+    locale: str = DEFAULT_CONTENT_LOCALE
     # Lineage (계보): the archives of chapters this run's quest session already
     # completed, and — once this run itself completes — the archive this run
     # contributes to lineage. Neither is stored: both are pure projections of the

@@ -52,6 +52,8 @@ chapter_runs = sa.Table(
     sa.Column("meeting_context", sa.Text),
     # FREE_CHAT 배경 키. 그 외 NULL
     sa.Column("background", sa.Text),
+    # 이 run이 pin한 콘텐츠 언어(migration 0025). FK 강제는 스냅샷 6컬럼 FK가 대신 한다.
+    sa.Column("locale", sa.Text, nullable=False, server_default=sa.text("'ko'")),
     # 음성 채널의 voice-service Voice UUID. 정본은 플랫폼 api의 캐릭터→Voice
     # 매핑이고 run 생성 때 받아 pin한다. NULL이면 자막 폴백(구 행 호환).
     # 0008 이전 이름은 voice_set 이었다(값 동일)
@@ -80,6 +82,10 @@ chapter_runs = sa.Table(
     sa.CheckConstraint(
         "status IN ('ACTIVE','RESOLVING','COMPLETED','ABANDONED')",
         name="ck_chapter_runs_status",
+    ),
+    sa.CheckConstraint(
+        "locale ~ '^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$'",
+        name="ck_chapter_runs_locale",
     ),
     sa.UniqueConstraint("id", "content_release_id", name="uq_chapter_runs_id_release"),
     sa.Index("idx_chapter_runs_owner", "user_id", "character_uid", sa.text("started_at DESC")),
@@ -115,6 +121,7 @@ run_content_snapshots = sa.Table(
     sa.Column("release_id", sa.Text, nullable=False),
     sa.Column("character_uid", sa.Uuid(as_uuid=True), nullable=False),
     sa.Column("chapter_uid", sa.Uuid(as_uuid=True), nullable=False),
+    sa.Column("locale", sa.Text, nullable=False, server_default=sa.text("'ko'")),
     sa.Column("character_version_id", sa.BigInteger, nullable=False),
     sa.Column("chapter_version_id", sa.BigInteger, nullable=False),
     sa.Column("generation_profile_version_id", sa.BigInteger, nullable=False),
@@ -141,6 +148,7 @@ run_content_snapshots = sa.Table(
             "release_id",
             "character_uid",
             "chapter_uid",
+            "locale",
             "chapter_version_id",
             "generation_profile_version_id",
         ],
@@ -148,6 +156,7 @@ run_content_snapshots = sa.Table(
             "content.release_chapters.release_id",
             "content.release_chapters.character_uid",
             "content.release_chapters.chapter_uid",
+            "content.release_chapters.locale",
             "content.release_chapters.chapter_version_id",
             "content.release_chapters.generation_profile_version_id",
         ],
@@ -794,3 +803,52 @@ sa.Index('ix_run_state_producers_turn', run_state_producers.c.run_id,
          run_state_producers.c.kind, run_state_producers.c.turn_no)
 sa.Index('ix_run_events_state', run_events.c.run_id, run_events.c.state_version,
          postgresql_where=sa.text("event_kind='RUN_STATE'"))
+
+reply_suggestion_sets = sa.Table(
+    "reply_suggestion_sets",
+    metadata,
+    sa.Column("set_id", sa.Text, primary_key=True),
+    sa.Column(
+        "run_id",
+        sa.Text,
+        sa.ForeignKey("runtime.chapter_runs.id", ondelete="CASCADE"),
+        nullable=False,
+    ),
+    sa.Column("based_on_turn_no", sa.Integer, nullable=False),
+    sa.Column("status", sa.Text, nullable=False),
+    sa.Column("attempt", sa.Integer, nullable=False),
+    sa.Column("claim_token", sa.Text, nullable=False),
+    sa.Column("response_digest", sa.Text, nullable=False),
+    sa.Column("input_digest", sa.Text, nullable=False),
+    sa.Column("generation_profile_version_id", sa.BigInteger, nullable=False),
+    sa.Column("prompt_version", sa.Text, nullable=False),
+    sa.Column("input_policy_version", sa.Text, nullable=False),
+    sa.Column("model_config_revision", sa.Text, nullable=False),
+    sa.Column("suggestions", JSONB, nullable=False, server_default=sa.text("'[]'::jsonb")),
+    sa.Column("failure_code", sa.Text),
+    sa.Column("lease_expires_at", sa.DateTime(timezone=True), nullable=False),
+    sa.Column("result_deadline", sa.DateTime(timezone=True), nullable=False),
+    sa.Column(
+        "created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()
+    ),
+    sa.Column("completed_at", sa.DateTime(timezone=True)),
+    sa.UniqueConstraint("run_id", "based_on_turn_no", name="uq_reply_suggestion_basis"),
+    sa.CheckConstraint("based_on_turn_no >= 0", name="ck_reply_suggestion_basis"),
+    sa.CheckConstraint("attempt BETWEEN 1 AND 2", name="ck_reply_suggestion_attempt"),
+    sa.CheckConstraint("generation_profile_version_id > 0", name="ck_reply_suggestion_profile"),
+    sa.CheckConstraint(
+        "status IN ('GENERATING','READY','UNAVAILABLE','STALE')", name="ck_reply_suggestion_status"
+    ),
+    sa.CheckConstraint(
+        "response_digest ~ '^[0-9a-f]{64}$' AND input_digest ~ '^[0-9a-f]{64}$'",
+        name="ck_reply_suggestion_digest",
+    ),
+    sa.CheckConstraint(
+        "jsonb_typeof(suggestions) = 'array' AND jsonb_array_length(suggestions) = "
+        "CASE WHEN status = 'READY' THEN 3 ELSE 0 END",
+        name="ck_reply_suggestion_count",
+    ),
+    sa.CheckConstraint(
+        "(status = 'GENERATING') = (completed_at IS NULL)", name="ck_reply_suggestion_completion"
+    ),
+)

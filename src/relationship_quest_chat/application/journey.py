@@ -31,7 +31,10 @@ from relationship_quest_chat.application.run_support import (
 )
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome
 from relationship_quest_chat.domain.chapter.transcript import ChapterDialogueArchive
-from relationship_quest_chat.domain.content.aggregates import RunContentBundle
+from relationship_quest_chat.domain.content.aggregates import (
+    DEFAULT_CONTENT_LOCALE,
+    RunContentBundle,
+)
 from relationship_quest_chat.ports.chapter_run_repository import (
     IdempotencyKeyReused,
     NewRun,
@@ -88,6 +91,8 @@ class JourneyService:
         # `_authored_opening_text(content)` 가 생성 시점에 pin 한다.
         # 통화가 pin하는 배경. 게이트 없는 챕터에서만 받는다.
         background: str | None = None,
+        #: 이 세션이 pin할 콘텐츠 언어. 지원 토큰 검증은 HTTP 어댑터가 한다.
+        locale: str = DEFAULT_CONTENT_LOCALE,
     ) -> dict[str, Any]:
         return self._create_session(
             character_uid=character_uid,
@@ -99,6 +104,7 @@ class JourneyService:
             voice_id=voice_id,
             user_display_name=user_display_name,
             background=background,
+            locale=locale,
             resume=False,
         )
 
@@ -114,6 +120,7 @@ class JourneyService:
         voice_id: str | None,
         user_display_name: str | None,
         background: str | None,
+        locale: str = DEFAULT_CONTENT_LOCALE,
         resume: bool,
     ) -> dict[str, Any]:
         free_chat = self._is_free_chat(character_uid, chapter_uid)
@@ -142,7 +149,12 @@ class JourneyService:
                     release_id = predecessor.content.ref.release_id
             except UnknownRun as exc:
                 raise BadRequest("carryover run not found") from exc
-        content = self._handle.current_content(character_uid, chapter_uid, release_id=release_id)
+        content = self._handle.current_content(
+            character_uid,
+            chapter_uid,
+            release_id=release_id,
+            locale=locale,
+        )
         chapter = content.chapter
         _require_opening_source(content)
         try:
@@ -233,6 +245,7 @@ class JourneyService:
                     voice_id=voice_id,
                     user_display_name=user_display_name,
                     background=background,
+                    locale=locale,
                 ),
                 initial_snapshot=snapshot,
                 completions=completions,
@@ -268,6 +281,7 @@ class JourneyService:
                     voice_id=voice_id,
                     user_display_name=user_display_name,
                     background=background,
+                    locale=locale,
                 ),
                 initial_snapshot=snapshot,
                 completions=completions,
@@ -624,6 +638,7 @@ class JourneyService:
         voice_id: str | None = None,
         user_display_name: str | None = None,
         background: str | None = None,
+        locale: str = DEFAULT_CONTENT_LOCALE,
     ) -> dict[str, Any]:
         """Resume the canonical open run, or create exactly one available run.
 
@@ -661,6 +676,7 @@ class JourneyService:
             voice_id=voice_id,
             user_display_name=user_display_name,
             background=background,
+            locale=locale,
             resume=True,
         )
 

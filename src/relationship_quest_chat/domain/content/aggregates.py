@@ -25,6 +25,12 @@ from relationship_quest_chat.domain.prompting.relationship_profiles import (
     ChapterRelationshipProfileSpec,
 )
 
+#: 콘텐츠 변형 축(content locale). 소문자 2~3자 + 선택적 하위 태그(ko·en·pt-BR) —
+#: migration 0025의 문법 check와 같다. 새 언어는 이 튜플 확장 하나로 들어오고
+#: DB migration은 필요 없다. 발행 여부 판정은 플래그가 아니라 콘텐츠 존재로 한다.
+SUPPORTED_CONTENT_LOCALES: tuple[str, ...] = ("ko", "en")
+DEFAULT_CONTENT_LOCALE = "ko"
+
 
 def canonical_json(value: object) -> bytes:
     return json.dumps(
@@ -50,6 +56,9 @@ class GenerationModelConfigSelection:
     assessor_revision: str
     final_revision: str
     user_final_revision: str
+    #: 선택 role이다. 없으면(None) by_role이 이전 4-tuple을 그대로 돌려 구
+    # sources·revision·hash가 보존된다.
+    reply_suggester_revision: str | None = None
 
     def __post_init__(self) -> None:
         if any(
@@ -61,6 +70,8 @@ class GenerationModelConfigSelection:
                 self.user_final_revision,
             )
         ):
+            raise ValueError("generation model config revisions must be non-empty")
+        if self.reply_suggester_revision is not None and not self.reply_suggester_revision.strip():
             raise ValueError("generation model config revisions must be non-empty")
 
     @classmethod
@@ -79,12 +90,15 @@ class GenerationModelConfigSelection:
         return cls.application_policy()
 
     def by_role(self) -> tuple[tuple[str, str], ...]:
-        return (
+        roles = [
             ("dialogue", self.dialogue_revision),
             ("assessor", self.assessor_revision),
             ("final", self.final_revision),
             ("user_final", self.user_final_revision),
-        )
+        ]
+        if self.reply_suggester_revision is not None:
+            roles.append(("reply_suggester", self.reply_suggester_revision))
+        return tuple(roles)
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,6 +158,7 @@ class CompiledReleaseChapter:
     chapter_revision: str
     generation_profile_revision: str
     number: int
+    locale: str = DEFAULT_CONTENT_LOCALE
 
     def material(self) -> list[object]:
         return [
@@ -153,6 +168,7 @@ class CompiledReleaseChapter:
             self.chapter_revision,
             self.generation_profile_revision,
             self.number,
+            self.locale,
         ]
 
 
@@ -291,9 +307,11 @@ __all__ = [
     "CompiledRelease",
     "CompiledReleaseChapter",
     "CompiledReleaseCharacter",
+    "DEFAULT_CONTENT_LOCALE",
     "GenerationModelConfigSelection",
     "GenerationProfile",
     "RunContentBundle",
+    "SUPPORTED_CONTENT_LOCALES",
     "aggregate_revision",
     "canonical_hash",
     "canonical_json",

@@ -13,11 +13,13 @@ from relationship_quest_chat.application.errors import (
     ContentNotPublished,
     ContentReleaseInvalid,
     InvalidPagination,
+    LocaleNotAvailable,
 )
 from relationship_quest_chat.domain.activity.models import parse_activity_definition
 from relationship_quest_chat.domain.chapter.definitions import parse_chapter_definition
 from relationship_quest_chat.domain.chapter.template_assets import parse_chapter_assets
 from relationship_quest_chat.domain.content.aggregates import (
+    DEFAULT_CONTENT_LOCALE,
     AggregateVersionRef,
     ChapterCatalogItem,
     ChapterContent,
@@ -257,6 +259,7 @@ class CompiledContentRepository:
         character_uid: UUID,
         chapter_uid: UUID,
         release_id: str | None = None,
+        locale: str = DEFAULT_CONTENT_LOCALE,
     ) -> RunContentBundle:
         selected_id, release = self._release(
             release_id,
@@ -280,10 +283,26 @@ class CompiledContentRepository:
                 if isinstance(item, CompiledReleaseChapter)
                 and item.character_uid == character_uid
                 and item.chapter_uid == chapter_uid
+                and item.locale == locale
             ),
             None,
         )
         if chapter_membership is None:
+            # locale을 무시하고 다시 본다 — 챕터가 이 release에 있으면 언어 문제다.
+            any_locale = next(
+                (
+                    item
+                    for item in release.memberships
+                    if isinstance(item, CompiledReleaseChapter)
+                    and item.character_uid == character_uid
+                    and item.chapter_uid == chapter_uid
+                ),
+                None,
+            )
+            if any_locale is not None:
+                raise LocaleNotAvailable(
+                    f"chapter {chapter_uid} has no {locale} content in this release"
+                )
             raise ChapterNotFound(str(chapter_uid))
         try:
             character_index = next(
@@ -452,6 +471,21 @@ def _materialize_compiled(
             role: parse_model_config(payload["configVersion"], payload, canonical_hash(payload))
             for role, payload in generation.payload["modelConfigs"].items()
         }
+        recommendation = prompt_bundle.reply_suggestions
+        published_role = generation.payload["promptRoles"].get("replySuggestions")
+        if published_role != bundle_payload.get("replySuggestions"):
+            raise ContentReleaseInvalid("recommendation role differs from chapter pin")
+        if recommendation is not None:
+            model = model_configs.get("reply_suggester")
+            if (
+                prompt_frame.revision != prompt_bundle.effective_frame_revision
+                or prompt_frame.reply_suggestions is None
+                or model is None
+                or model.config_version != recommendation.model_config_revision
+            ):
+                raise ContentReleaseInvalid("recommendation generation profile pins disagree")
+        elif "reply_suggester" in model_configs:
+            raise ContentReleaseInvalid("recommendation model requires an authored role")
         return RunContentBundle(
             ref=ref,
             character=CharacterContent(

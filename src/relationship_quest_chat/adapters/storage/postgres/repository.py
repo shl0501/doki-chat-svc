@@ -589,6 +589,7 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
                     voice_id=new_run.voice_id,
                     user_display_name=new_run.user_display_name,
                     background=new_run.background,
+                    locale=new_run.locale,
                     content_release_id=new_run.content.ref.release_id,
                     carryover_from_run_id=new_run.carryover_from_run_id,
                     state_version=0,
@@ -626,11 +627,11 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
                 INSERT INTO runtime.run_content_snapshots (
                     run_id, release_id, character_uid, chapter_uid,
                     character_version_id, chapter_version_id,
-                    generation_profile_version_id
+                    generation_profile_version_id, locale
                 )
                 SELECT :run_id, rc.release_id, rc.character_uid, rch.chapter_uid,
                        rc.character_version_id, rch.chapter_version_id,
-                       rch.generation_profile_version_id
+                       rch.generation_profile_version_id, rch.locale
                 FROM content.release_characters rc
                 JOIN content.release_chapters rch
                   ON rch.release_id = rc.release_id
@@ -641,6 +642,7 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
                   AND rc.character_version_id = :character_version_id
                   AND rch.chapter_version_id = :chapter_version_id
                   AND rch.generation_profile_version_id = :generation_profile_version_id
+                  AND rch.locale = :locale
                 """
             ),
             {
@@ -651,6 +653,7 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
                 "character_version_id": ref.character_version_id,
                 "chapter_version_id": ref.chapter_version_id,
                 "generation_profile_version_id": ref.generation_profile_version_id,
+                "locale": new_run.locale,
             },
         )
         if result.rowcount != 1:
@@ -3422,6 +3425,7 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
             runs.c.voice_id,
             runs.c.user_display_name,
             runs.c.background,
+            runs.c.locale,
             runs.c.carryover_from_run_id,
             runs.c.state_version,
             snapshots.c.release_id,
@@ -3484,6 +3488,7 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
             voice_id=header.voice_id,
             user_display_name=header.user_display_name,
             background=header.background,
+            locale=header.locale,
             carryover_from_run_id=header.carryover_from_run_id,
             state_version=header.state_version,
             assessor_version=assessor_version,

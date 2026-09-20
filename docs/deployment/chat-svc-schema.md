@@ -1,6 +1,6 @@
 # chat-svc Aggregate 스키마 운영 해설
 
-현재 Alembic baseline은 `0001_initial_schema`이고 head는 `0024_drop_relationship_axes`다. 현재
+현재 Alembic baseline은 `0001_initial_schema`이고 head는 `0026_reply_suggestions`다. 현재
 baseline의 `0008_run_voice_id` DB에는 C2 migration을 additive in-place upgrade로 적용하며 기존
 authoring/runtime 데이터를 보존한다. baseline 이전 legacy migration DB만 직접 전환 대상으로
 취급해 승인된 환경별 절차로 reset한 뒤 빈 DB에 baseline을 적용한다. 이 문서의 시각 해설은
@@ -49,7 +49,7 @@ runtime 배포 순서는 **migrate → serve**다. 콘텐츠 변경은 독립 ba
 revision → validation/evidence → review → promotion 경로다.
 
 1. `alembic upgrade head`로 `0001_initial_schema` baseline부터 head
-   `0024_drop_relationship_axes`까지 적용한다.
+   `0026_reply_suggestions`까지 적용한다.
 2. 기존 `content_release_head`와 nonempty membership을 확인한 뒤 API와 worker를 시작한다.
 3. authoring change는 backoffice가 승인된 immutable revision에서 새 forward release를
    만들고 verify/reconcile한다. chat runtime deployment에는 writer credential/job이 없다.
@@ -164,7 +164,7 @@ Git 이력과 역사 설계 문서는 당시 결정을 보존하지만 현재 �
 
 ## 5. 백업·복원과 전환
 
-restore smoke는 source와 restored DB가 모두 image head(`0024_drop_relationship_axes`, baseline `0001_initial_schema`)인지, Aggregate head가 있는지,
+restore smoke는 source와 restored DB가 모두 image head(`0025_release_chapter_locale`, baseline `0001_initial_schema`)인지, Aggregate head가 있는지,
 open run마다 snapshot이 있는지, snapshot membership FK가 모두 해소되는지를 비교한다. reset은 이
 smoke의 실행 내용이 아니며, 실제 개발·스테이징 reset, 최초 Aggregate publish, 배포와 end-to-end
 smoke는 대상 환경과 별도 승인이 필요한 후속 운영 작업이다.
@@ -174,3 +174,15 @@ smoke는 대상 환경과 별도 승인이 필요한 후속 운영 작업이다.
 외부에 아직 적용하지 않은 신규0015–0020 migration은 트랜잭션별 lock_timeout500ms와 statement_timeout10초를 지정한다. 기존 writer가 DDL 잠금을 막으면 제한 시간 안에 전체 migration을 롤백하고 이전 revision을 유지한다.0019/0020의 실제 writer 경합과 재실행 성공을 PostgreSQL에서 검증했다.
 
 인덱스는 일반 트랜잭션 안에서 생성한다. 이를 무중단 concurrent index 생성이라고 취급하지 않는다. 운영 데이터량에서10초 예산을 넘으면 단순히 제한을 없애지 말고 수락 작업을 drain한 migration 창이나 별도로 검증한 단계적 인덱스 배포를 준비해야 한다. 기존0001–0014 migration은 수정하지 않았다.
+
+## 추천 세트의 저장 경계
+
+`0026_reply_suggestions`는 run과 기준 turn의 추천 세트를 저장하는 additive migration이다.
+동일 `(run_id, based_on_turn_no)`에 하나의 세트만 허용하며, attempt·claim token·lease로 늦게
+도착한 실행의 쓰기를 막는다. 생성 중에는 DB lock을 보유하지 않는다. provider timeout과 검증
+실패는 terminal unavailable로 보관한다. 만료된 실행만 같은 입력 digest와 pin으로 최대 한 번
+회수하며, 재시도에서도 달라진 입력으로 추천을 만들지 않는다.
+
+배포 시 migrate → serve 순서를 지키고, rollback은 기능 플래그를 먼저 끈다. 기존 run에는
+추천 설정을 backfill하지 않는다. 새 콘텐츠는 immutable revision과 profile에 역할을 고정하고
+기존 Backoffice review·promotion 절차로 발행한다. 로컬 Git fixture의 재발급은 운영 발행이 아니다.

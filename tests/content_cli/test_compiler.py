@@ -24,13 +24,16 @@ from tests.support.content import (
     ACTIVE_CHARACTER_UID,
     ACTIVE_CHARACTER_UIDS,
     active_chapter_count,
+    chapter_content,
 )
 from tests.support.paths import DATA_DIR
 
 DATA = DATA_DIR
 ACTIVE_QUEST_REVISION = active_quest_revision(ACTIVE_CHARACTER_UID)
 ACTIVE_PERSONA_REVISION = active_persona_revision(ACTIVE_CHARACTER_UID)
-ACTIVE_BUNDLE_REVISION = "lee-seoyeon-first-meeting-cafe-r19"
+ACTIVE_BUNDLE_REVISION = (
+    chapter_content(ACTIVE_CHARACTER_UID, ACTIVE_CH1_UID).prompt_bundle.revision
+)
 
 
 def _compile(data_dir: Path):
@@ -90,6 +93,7 @@ def test_generation_profile_materializes_chapter_prompt_role_contracts() -> None
         "assessment",
         "finalDialogue",
         "compilerOptions",
+        "replySuggestions",
     }
     assert profile.payload["promptRoles"]["dialogue"]["promptVersion"]
     assert profile.payload["promptRoles"]["dialogue"]["responseSchemaVersion"]
