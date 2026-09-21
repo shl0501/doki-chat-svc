@@ -151,7 +151,7 @@ def _publish_two_releases(engine, tmp_path: Path) -> tuple[str, str]:
     active_tree = load_data_tree(tree)
     quest_revision = next(
         revision
-        for kind, key, revision in active_tree.pointers
+        for kind, key, _locale, revision in active_tree.pointers
         if kind == "quest" and key == LEE_SEOYEON_UID
     )
     quest_path = tree / "quests" / f"{quest_revision}.json"

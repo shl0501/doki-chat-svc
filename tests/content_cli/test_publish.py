@@ -81,7 +81,7 @@ def _active_quest_path(data_dir: Path, character_uid: str) -> Path:
     tree = load_data_tree(data_dir)
     revision = next(
         revision
-        for kind, key, revision in tree.pointers
+        for kind, key, _locale, revision in tree.pointers
         if kind == "quest" and key == character_uid
     )
     return data_dir / "quests" / f"{revision}.json"

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -30,6 +31,10 @@ from relationship_quest_chat.domain.prompting.relationship_profiles import (
 #: DB migration은 필요 없다. 발행 여부 판정은 플래그가 아니라 콘텐츠 존재로 한다.
 SUPPORTED_CONTENT_LOCALES: tuple[str, ...] = ("ko", "en")
 DEFAULT_CONTENT_LOCALE = "ko"
+
+#: locale 토큰 문법. 발행 가능 여부(SUPPORTED_CONTENT_LOCALES)와는 별개의 검사로,
+#: pointer manifest 같은 저작 입력이 토큰 모양을 지켰는지만 본다.
+LOCALE_TOKEN_PATTERN = re.compile(r"^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$")
 
 
 def canonical_json(value: object) -> bytes:
@@ -302,6 +307,7 @@ __all__ = [
     "DEFAULT_CONTENT_LOCALE",
     "GenerationModelConfigSelection",
     "GenerationProfile",
+    "LOCALE_TOKEN_PATTERN",
     "RunContentBundle",
     "SUPPORTED_CONTENT_LOCALES",
     "aggregate_revision",

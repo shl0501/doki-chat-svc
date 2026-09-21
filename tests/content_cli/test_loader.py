@@ -64,16 +64,16 @@ def test_loads_the_repository_data_tree_and_validates_it() -> None:
         "model_config",
         "prompt_frame",
     }
-    assert all(kind != "chapter_asset" for kind, _, _ in tree.pointers)
+    assert all(kind != "chapter_asset" for kind, _, _, _ in tree.pointers)
     # pointer-현행 quest revision에서 파생한다 — 다음 콘텐츠 재발급이 이 리터럴을
     # 다시 건드리지 않아도 되게 한다.
     for character_uid in ACTIVE_CHARACTER_UIDS:
         revision = quest_for_character_uid(_SOURCE, character_uid).quest_revision
-        assert ("quest", str(character_uid), revision) in tree.pointers
+        assert ("quest", str(character_uid), "ko", revision) in tree.pointers
     # 내려간 donor 캐릭터는 manifest에서 사라지는 것이 아니라 RETIRED로 남는다 —
     # publish가 조용한 pointer 삭제를 거부하기 때문이다.
     for character_id in RETIRED_CHARACTER_IDS:
-        assert ("quest", character_id) in tree.retired_pointers
+        assert ("quest", character_id, "ko") in tree.retired_pointers
         assert all(pointer[1] != character_id for pointer in tree.pointers if pointer[0] == "quest")
 
 
@@ -142,8 +142,8 @@ def test_rejects_a_broken_prompt_frame(tmp_path: Path) -> None:
 def test_fixture_tree_pointers_cover_quest_and_chapter_asset(tmp_path: Path) -> None:
     tree = load_data_tree(build_fixture_data_tree(tmp_path))
 
-    assert ("quest", FIXTURE_CHARACTER_ID, FIXTURE_QUEST_REVISION) in tree.pointers
-    assert sum(1 for kind, _, _ in tree.pointers if kind == "chapter_asset") == 3
+    assert ("quest", FIXTURE_CHARACTER_ID, "ko", FIXTURE_QUEST_REVISION) in tree.pointers
+    assert sum(1 for kind, _, _, _ in tree.pointers if kind == "chapter_asset") == 3
 
 
 def test_fixture_tree_passes_cross_reference_validation(tmp_path: Path) -> None:
@@ -678,3 +678,126 @@ def test_accepts_the_real_tree_with_the_trailing_free_chat_chapter() -> None:
     assert _VIDEO_CALL_LOUNGE_ASSET in {
         definition.revision for definition in tree.definitions if definition.kind == "chapter_asset"
     }
+
+
+# --- pointer manifest v2: (kind, key, locale) ---------------------------------
+#
+# v2는 아직 저장소 data/ 트리에 없다(정본은 v1). 아래 테스트는 전부 tmp 트리에 v2를 써서
+# 로더 분기만 시험하고, ko 트리 동작이 한 글자도 달라지지 않는지 함께 지킨다.
+
+_V1_MANIFEST_NAME = "content-pointers-v1.json"
+_V2_MANIFEST_NAME = "content-pointers-v2.json"
+
+
+def _v1_entries(data_dir: Path) -> list[dict]:
+    manifest = _load_json(data_dir / "pointers" / _V1_MANIFEST_NAME)
+    return list(manifest["pointers"])
+
+
+def _write_v2_manifest(data_dir: Path, entries: list[dict], *, drop_v1: bool = True) -> None:
+    write_json(
+        data_dir / "pointers" / _V2_MANIFEST_NAME,
+        {"schemaVersion": "content-pointer-manifest-v2", "pointers": entries},
+    )
+    if drop_v1:
+        (data_dir / "pointers" / _V1_MANIFEST_NAME).unlink()
+
+
+def _localize_v1_entries(data_dir: Path, locale: str) -> list[dict]:
+    """v1 항목에 locale만 얹은 v2 항목 목록 — 나머지 필드는 그대로다."""
+
+    return [{**entry, "locale": locale} for entry in _v1_entries(data_dir)]
+
+
+def _add_ja_quest_definition(data_dir: Path, character_uid: str) -> str:
+    """같은 characterUid를 가리키는 ja quest 정의 파일 하나를 만든다."""
+
+    revision = active_quest_revision(character_uid)
+    payload = _load_json(data_dir / "quests" / f"{revision}.json")
+    ja_revision = f"{revision}-ja-v1"
+    payload["questRevision"] = ja_revision
+    write_json(data_dir / "quests" / f"{ja_revision}.json", payload)
+    return ja_revision
+
+
+def test_v1_manifest_reads_as_ko() -> None:
+    tree = load_data_tree(REAL_DATA)
+
+    assert tree.locales == ("ko",)
+    assert all(locale == "ko" for _, _, locale, _ in tree.pointers)
+    assert all(locale == "ko" for _, _, locale in tree.retired_pointers)
+
+
+def test_v2_manifest_same_key_two_locales(tmp_path: Path) -> None:
+    data_dir = _real_tree_copy(tmp_path)
+    ja_revision = _add_ja_quest_definition(data_dir, LEE_SEOYEON_UID)
+    entries = _localize_v1_entries(data_dir, "ko")
+    entries.append(
+        {
+            "kind": "quest",
+            "key": LEE_SEOYEON_UID,
+            "locale": "ja",
+            "state": "ACTIVE",
+            "revision": ja_revision,
+        }
+    )
+    _write_v2_manifest(data_dir, entries)
+
+    tree = load_data_tree(data_dir)
+
+    assert tree.locales == ("ja", "ko")
+    assert ("quest", LEE_SEOYEON_UID, "ja", ja_revision) in tree.pointers
+    assert (
+        "quest",
+        LEE_SEOYEON_UID,
+        "ko",
+        active_quest_revision(LEE_SEOYEON_UID),
+    ) in tree.pointers
+
+
+def test_v2_manifest_rejects_missing_locale(tmp_path: Path) -> None:
+    data_dir = _real_tree_copy(tmp_path)
+    _write_v2_manifest(data_dir, _v1_entries(data_dir))
+
+    with pytest.raises(ContentLoadError, match="fields differ"):
+        load_data_tree(data_dir)
+
+
+def test_v2_manifest_rejects_duplicate_kind_key_locale(tmp_path: Path) -> None:
+    data_dir = _real_tree_copy(tmp_path)
+    entries = _localize_v1_entries(data_dir, "ko")
+    duplicate = next(entry for entry in entries if entry["kind"] == "quest")
+    entries.append(dict(duplicate))
+    _write_v2_manifest(data_dir, entries)
+
+    with pytest.raises(ContentLoadError, match="repeats"):
+        load_data_tree(data_dir)
+
+
+def test_v2_manifest_rejects_unsupported_locale_token(tmp_path: Path) -> None:
+    data_dir = _real_tree_copy(tmp_path)
+    _write_v2_manifest(data_dir, _localize_v1_entries(data_dir, "xx-INVALID!"))
+
+    with pytest.raises(ContentLoadError, match="locale"):
+        load_data_tree(data_dir)
+
+
+def test_rejects_a_tree_that_carries_both_manifest_versions(tmp_path: Path) -> None:
+    data_dir = _real_tree_copy(tmp_path)
+    _write_v2_manifest(data_dir, _localize_v1_entries(data_dir, "ko"), drop_v1=False)
+
+    with pytest.raises(ContentLoadError, match="two pointer manifests"):
+        load_data_tree(data_dir)
+
+
+def test_v2_manifest_tree_passes_cross_reference_validation(tmp_path: Path) -> None:
+    """ko만 담은 v2는 v1과 같은 트리다 — 교차 참조 검증도 그대로 통과한다."""
+
+    data_dir = _real_tree_copy(tmp_path)
+    _write_v2_manifest(data_dir, _localize_v1_entries(data_dir, "ko"))
+
+    tree = load_data_tree(data_dir)
+    validate_tree(tree)
+
+    assert tree.locales == ("ko",)
+    assert tree.pointers == load_data_tree(REAL_DATA).pointers

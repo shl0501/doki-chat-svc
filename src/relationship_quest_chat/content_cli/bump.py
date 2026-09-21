@@ -33,12 +33,16 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
-from relationship_quest_chat.adapters.content.file_source import KIND_DIRECTORIES
+from relationship_quest_chat.adapters.content.file_source import (
+    KIND_DIRECTORIES,
+    existing_pointer_manifests,
+)
 from relationship_quest_chat.content_cli.loader import (
     ContentLoadError,
     load_data_tree,
     validate_tree,
 )
+from relationship_quest_chat.domain.content.aggregates import DEFAULT_CONTENT_LOCALE
 
 _TRAILING = re.compile(r"^(?P<stem>.*-)(?P<tag>[a-z]*)(?P<number>\d+)$")
 
@@ -73,15 +77,28 @@ def next_revision(current: str) -> str:
 
 
 def _active_quest_pointers(data_dir: Path) -> dict[str, str]:
-    manifest_path = data_dir / "pointers" / "content-pointers-v1.json"
-    if not manifest_path.is_file():
-        raise ContentBumpError(f"pointer manifest not found: {manifest_path}")
+    manifests = existing_pointer_manifests(data_dir)
+    if len(manifests) > 1:
+        raise ContentBumpError(
+            "data tree carries two pointer manifests: "
+            + ", ".join(path.name for path in manifests)
+        )
+    if not manifests:
+        raise ContentBumpError(
+            f"pointer manifest not found: {data_dir / 'pointers'}"
+        )
+    manifest_path = manifests[0]
     try:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as exc:
         raise ContentBumpError(f"pointer manifest is not valid JSON: {manifest_path}") from exc
+    # bump은 기본 언어(ko) pointer만 옮긴다 — v1 항목에는 locale 축이 없으므로 ko로 읽는다.
+    versioned = manifest.get("schemaVersion") == "content-pointer-manifest-v2"
     result: dict[str, str] = {}
     for item in manifest.get("pointers", []):
+        locale = item.get("locale") if versioned else DEFAULT_CONTENT_LOCALE
+        if locale != DEFAULT_CONTENT_LOCALE:
+            continue
         if item.get("kind") == "quest" and item.get("state") == "ACTIVE":
             key = item.get("key")
             revision = item.get("revision")
@@ -100,7 +117,9 @@ def _legacy_uid_migration_quest_pointers(data_dir: Path) -> dict[str, str]:
     if not tree.explicit_pointer_manifest:
         raise ContentBumpError("legacy UID migration source requires a pointer manifest")
     pointers = {
-        key: revision for kind, key, revision in tree.pointers if kind == "quest"
+        key: revision
+        for kind, key, locale, revision in tree.pointers
+        if kind == "quest" and locale == DEFAULT_CONTENT_LOCALE
     }
     if not pointers:
         raise ContentBumpError("legacy UID migration source has no ACTIVE quest pointers")

@@ -76,11 +76,13 @@ def test_repository_contract_content_activates_only_synthetic_quests() -> None:
         (
             "quest",
             "11111111-1111-4111-8111-111111111111",
+            "ko",
             "fixture-repository-contract-han-quest-v1",
         ),
         (
             "quest",
             "31111111-1111-4111-8111-111111111111",
+            "ko",
             "fixture-repository-contract-other-han-quest-v1",
         ),
     }
@@ -1357,8 +1359,8 @@ class _PinnedAssetSource:
     def pointer(self, kind: str, key: str) -> str:
         return self._inner.pointer(kind, key)
 
-    def list_pointers(self, kind: str):
-        return self._inner.list_pointers(kind)
+    def list_pointers(self, kind: str, *, locale: str = "ko"):
+        return self._inner.list_pointers(kind, locale=locale)
 
 
 @pytest.fixture()
@@ -1410,4 +1412,3 @@ def test_rehydration_does_not_fall_back_to_a_content_pointer(content_repository)
     persisted = repository.load_run("run_asset_unpinned", user_id="user_alice")
 
     assert persisted.content == new_run.content
-

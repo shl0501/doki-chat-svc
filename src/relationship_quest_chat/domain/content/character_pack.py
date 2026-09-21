@@ -10,6 +10,7 @@ from relationship_quest_chat.domain.chapter.contract import (
     ChapterContract,
     TerminalActionType,
 )
+from relationship_quest_chat.domain.content.aggregates import DEFAULT_CONTENT_LOCALE
 from relationship_quest_chat.domain.content.resolvers import (
     ContentDefinitionSource,
     ContentSourceError,
@@ -220,7 +221,7 @@ def resolve_character_pack(
 def active_shared_prompt_frame_revision(source: ContentDefinitionSource) -> str:
     revisions: set[str] = set()
     try:
-        for _, quest_revision in source.list_pointers("quest"):
+        for _, quest_revision in source.list_pointers("quest", locale=DEFAULT_CONTENT_LOCALE):
             quest = resolve_quest(source, quest_revision)
             for binding in quest.chapters:
                 if binding.chapter_uid is None:
@@ -255,7 +256,9 @@ def _validate_active_uids(source: ContentDefinitionSource, candidate: QuestSpec)
         _required_uid(binding.chapter_uid, candidate.quest_revision)
         for binding in candidate.chapters
     }
-    for active_character_uid, active_revision in source.list_pointers("quest"):
+    for active_character_uid, active_revision in source.list_pointers(
+        "quest", locale=DEFAULT_CONTENT_LOCALE
+    ):
         if active_revision == candidate.quest_revision or active_character_uid == str(
             candidate_character_uid
         ):

@@ -20,6 +20,8 @@ from relationship_quest_chat.adapters.content.file_source import (
     KIND_DIRECTORIES,
     KIND_POINTER_KEY_FIELDS,
     KIND_REVISION_FIELDS,
+    POINTER_MANIFEST_SCHEMAS,
+    existing_pointer_manifests,
 )
 from relationship_quest_chat.domain.activity.models import (
     ActivityDefinition,
@@ -33,6 +35,10 @@ from relationship_quest_chat.domain.chapter.definitions import (
 from relationship_quest_chat.domain.chapter.template_assets import (
     ChapterPromptAssets,
     parse_chapter_assets,
+)
+from relationship_quest_chat.domain.content.aggregates import (
+    DEFAULT_CONTENT_LOCALE,
+    LOCALE_TOKEN_PATTERN,
 )
 from relationship_quest_chat.domain.model_config import parse_model_config
 from relationship_quest_chat.domain.prompting.bundles import (
@@ -82,9 +88,15 @@ class LoadedDefinition:
 @dataclass(frozen=True, slots=True)
 class LoadedTree:
     definitions: tuple[LoadedDefinition, ...]
-    pointers: tuple[tuple[str, str, str], ...]  # (kind, key, revision)
-    retired_pointers: tuple[tuple[str, str], ...] = ()  # (kind, key)
+    pointers: tuple[tuple[str, str, str, str], ...]  # (kind, key, locale, revision)
+    retired_pointers: tuple[tuple[str, str, str], ...] = ()  # (kind, key, locale)
     explicit_pointer_manifest: bool = False
+
+    @property
+    def locales(self) -> tuple[str, ...]:
+        """ACTIVE pointer에 등장하는 locale 정렬 집합. v1 매니페스트는 언제나 ko 하나다."""
+
+        return tuple(sorted({locale for _, _, locale, _ in self.pointers}))
 
 
 class LoadedTreeContentSource:
@@ -103,27 +115,35 @@ class LoadedTreeContentSource:
             raise UnknownContentRevision(f"no {kind} definition: {revision}") from exc
         return deepcopy(definition.payload), definition.content_hash
 
-    def pointer(self, kind: str, key: str) -> str:
-        for pointer_kind, pointer_key, revision in self._pointers:
-            if pointer_kind == kind and pointer_key == key:
+    def pointer(self, kind: str, key: str, *, locale: str = DEFAULT_CONTENT_LOCALE) -> str:
+        for pointer_kind, pointer_key, pointer_locale, revision in self._pointers:
+            if pointer_kind == kind and pointer_key == key and pointer_locale == locale:
                 return revision
         raise UnknownContentPointer(f"no {kind} pointer: {key}")
 
-    def list_pointers(self, kind: str) -> tuple[tuple[str, str], ...]:
+    def list_pointers(
+        self, kind: str, *, locale: str = DEFAULT_CONTENT_LOCALE
+    ) -> tuple[tuple[str, str], ...]:
         return tuple(
             sorted(
                 (key, revision)
-                for pointer_kind, key, revision in self._pointers
-                if pointer_kind == kind
+                for pointer_kind, key, pointer_locale, revision in self._pointers
+                if pointer_kind == kind and pointer_locale == locale
             )
         )
 
 
 def load_data_tree(data_dir: Path) -> LoadedTree:
     definitions: list[LoadedDefinition] = []
-    pointers: list[tuple[str, str, str]] = []
-    manifest = data_dir / "pointers" / "content-pointers-v1.json"
-    has_manifest = manifest.is_file()
+    pointers: list[tuple[str, str, str, str]] = []
+    manifests = existing_pointer_manifests(data_dir)
+    if len(manifests) > 1:
+        raise ContentLoadError(
+            "data tree carries two pointer manifests: "
+            + ", ".join(path.name for path in manifests)
+        )
+    manifest = manifests[0] if manifests else None
+    has_manifest = manifest is not None
     for kind in CONTENT_KINDS:
         directory = data_dir / KIND_DIRECTORIES[kind]
         by_revision: dict[str, Path] = {}
@@ -156,8 +176,9 @@ def load_data_tree(data_dir: Path) -> LoadedTree:
                     f"{kind} key {key} is declared by two files: {first.name}, {path.name}"
                 )
             by_key[key] = path
-            pointers.append((kind, key, definition.revision))
-    if has_manifest:
+            # 매니페스트 없는 디렉터리 스캔 트리는 기본 언어 트리다.
+            pointers.append((kind, key, DEFAULT_CONTENT_LOCALE, definition.revision))
+    if manifest is not None:
         pointers, retired = _load_pointer_manifest(manifest, definitions)
         return LoadedTree(
             definitions=tuple(definitions),
@@ -170,39 +191,49 @@ def load_data_tree(data_dir: Path) -> LoadedTree:
 
 def _load_pointer_manifest(
     path: Path, definitions: list[LoadedDefinition]
-) -> tuple[list[tuple[str, str, str]], list[tuple[str, str]]]:
+) -> tuple[list[tuple[str, str, str, str]], list[tuple[str, str, str]]]:
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise ContentLoadError(f"pointer manifest is not valid UTF-8 JSON: {path}") from exc
     if not isinstance(payload, dict) or set(payload) != {"schemaVersion", "pointers"}:
         raise ContentLoadError("pointer manifest fields differ")
-    if payload["schemaVersion"] != "content-pointer-manifest-v1":
+    if payload["schemaVersion"] != POINTER_MANIFEST_SCHEMAS[path.name]:
         raise ContentLoadError("unsupported pointer manifest schema")
+    # v2만 항목에 locale을 싣는다. v1은 전부 기본 언어(ko)로 읽는 호환 경로다(설계 §4.2-5).
+    versioned = payload["schemaVersion"] == "content-pointer-manifest-v2"
+    entry_fields = {"kind", "key", "state", "revision"}
+    if versioned:
+        entry_fields = entry_fields | {"locale"}
     items = payload["pointers"]
     if not isinstance(items, list):
         raise ContentLoadError("pointer manifest pointers must be a list")
     known = {(definition.kind, definition.revision) for definition in definitions}
-    seen: set[tuple[str, str]] = set()
-    active: list[tuple[str, str, str]] = []
-    retired: list[tuple[str, str]] = []
+    seen: set[tuple[str, str, str]] = set()
+    active: list[tuple[str, str, str, str]] = []
+    retired: list[tuple[str, str, str]] = []
     for index, item in enumerate(items):
-        if not isinstance(item, dict) or set(item) != {"kind", "key", "state", "revision"}:
+        if not isinstance(item, dict) or set(item) != entry_fields:
             raise ContentLoadError(f"pointer manifest entry {index} fields differ")
         kind = item["kind"]
         key = item["key"]
         state = item["state"]
         revision = item["revision"]
+        locale = item["locale"] if versioned else DEFAULT_CONTENT_LOCALE
         if kind not in POINTER_KINDS or not isinstance(key, str) or not key.strip():
             raise ContentLoadError(f"invalid pointer manifest entry {index}")
-        identity = (kind, key)
+        if not isinstance(locale, str) or LOCALE_TOKEN_PATTERN.match(locale) is None:
+            raise ContentLoadError(
+                f"pointer manifest entry {index} has an invalid locale token: {locale!r}"
+            )
+        identity = (kind, key, locale)
         if identity in seen:
-            raise ContentLoadError(f"pointer manifest repeats {kind}/{key}")
+            raise ContentLoadError(f"pointer manifest repeats {kind}/{key}/{locale}")
         seen.add(identity)
         if state == "ACTIVE" and isinstance(revision, str) and (kind, revision) in known:
-            active.append((kind, key, revision))
+            active.append((kind, key, locale, revision))
         elif state == "RETIRED" and revision is None:
-            retired.append((kind, key))
+            retired.append((kind, key, locale))
         else:
             raise ContentLoadError(f"invalid pointer target/state at entry {index}")
     return sorted(active), sorted(retired)
@@ -295,7 +326,7 @@ def _validate_active_quest_packs(
     """
 
     active_quests = []
-    for kind, key, revision in tree.pointers:
+    for kind, key, _locale, revision in tree.pointers:
         if kind != "quest":
             continue
         definition = definitions[("quest", revision)]
@@ -361,7 +392,7 @@ def _validate_active_quest_packs(
 
 
 def _validate_active_pointer_keys(tree: LoadedTree) -> None:
-    for kind, key, _revision in tree.pointers:
+    for kind, key, _locale, _revision in tree.pointers:
         if kind not in {"quest", "chapter_asset"}:
             continue
         try:

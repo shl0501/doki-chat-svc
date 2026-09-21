@@ -47,14 +47,16 @@ class OverlaySource:
             return override, f"overlay-{kind}-{revision}"
         return self._base.raw(kind, revision)
 
-    def pointer(self, kind: str, key: str) -> str:
-        for pointer_key, revision in self.list_pointers(kind):
+    def pointer(self, kind: str, key: str, *, locale: str = "ko") -> str:
+        for pointer_key, revision in self.list_pointers(kind, locale=locale):
             if pointer_key == key:
                 return revision
         return self._base.pointer(kind, key)
 
-    def list_pointers(self, kind: str) -> tuple[tuple[str, str], ...]:
-        return self._pointer_overrides.get(kind, self._base.list_pointers(kind))
+    def list_pointers(
+        self, kind: str, *, locale: str = "ko"
+    ) -> tuple[tuple[str, str], ...]:
+        return self._pointer_overrides.get(kind, self._base.list_pointers(kind, locale=locale))
 
 
 @pytest.fixture

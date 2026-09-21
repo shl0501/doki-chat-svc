@@ -24,6 +24,7 @@ from relationship_quest_chat.domain.chapter.template_assets import (
     ChapterPromptAssets,
     parse_chapter_assets,
 )
+from relationship_quest_chat.domain.content.aggregates import DEFAULT_CONTENT_LOCALE
 from relationship_quest_chat.domain.model_config import WriterModelConfig, parse_model_config
 from relationship_quest_chat.domain.prompting.bundles import (
     SplitPromptBundle,
@@ -222,7 +223,7 @@ def list_quests(source: ContentDefinitionSource) -> tuple[QuestSpec, ...]:
     """카탈로그 정렬 순서 — `display.order` 오름차순, 동률은 character UID 순."""
 
     quests = []
-    for pointer_key, revision in source.list_pointers("quest"):
+    for pointer_key, revision in source.list_pointers("quest", locale=DEFAULT_CONTENT_LOCALE):
         quest = resolve_quest(source, revision)
         if quest.schema_version != QUEST_SCHEMA_VERSION_V4:
             raise ContentSourceError("active quest must use character-quest-v4")

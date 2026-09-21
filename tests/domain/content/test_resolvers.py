@@ -298,7 +298,7 @@ def test_list_quests_orders_equal_and_none_orders_only_by_uid() -> None:
         def raw(self, kind: str, revision: str):
             return deepcopy(payloads[revision]), "digest"
 
-        def list_pointers(self, kind: str):
+        def list_pointers(self, kind: str, *, locale: str = "ko"):
             assert kind == "quest"
             return tuple(pointers)
 
@@ -327,8 +327,8 @@ def test_slug_changes_do_not_change_order_or_resolved_revisions() -> None:
         def pointer(self, kind: str, key: str) -> str:
             return baseline_source.pointer(kind, key)
 
-        def list_pointers(self, kind: str):
-            return baseline_source.list_pointers(kind)
+        def list_pointers(self, kind: str, *, locale: str = "ko"):
+            return baseline_source.list_pointers(kind, locale=locale)
 
     changed_source = ChangedSlugSource()
     baseline_quests = resolvers.list_quests(baseline_source)

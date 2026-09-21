@@ -16,6 +16,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from relationship_quest_chat.domain.content.aggregates import DEFAULT_CONTENT_LOCALE
 from relationship_quest_chat.ports.content_registry import (
     POINTER_KINDS,
     ContentSourceError,
@@ -53,6 +54,23 @@ KIND_POINTER_KEY_FIELDS: dict[str, str] = {
     "chapter_asset": "chapterId",
 }
 
+# pointer manifest 파일명 → schemaVersion. v2가 먼저다 — 두 파일이 함께 있으면
+# 어느 쪽이 정본인지 알 수 없으므로 읽는 쪽에서 거절한다.
+POINTER_MANIFEST_SCHEMAS: dict[str, str] = {
+    "content-pointers-v2.json": "content-pointer-manifest-v2",
+    "content-pointers-v1.json": "content-pointer-manifest-v1",
+}
+
+
+def existing_pointer_manifests(data_dir: Path) -> tuple[Path, ...]:
+    """트리에 실제로 있는 pointer manifest 경로. v2·v1 순서다."""
+
+    return tuple(
+        path
+        for path in (data_dir / "pointers" / name for name in POINTER_MANIFEST_SCHEMAS)
+        if path.is_file()
+    )
+
 
 class FileContentSource:
     """Scan the authored content directories below `data_dir`."""
@@ -73,24 +91,38 @@ class FileContentSource:
             raise UnknownContentRevision(f"no {kind} definition: {revision}")
         return _load_json(path)
 
-    def pointer(self, kind: str, key: str) -> str:
-        for pointer_key, revision in self.list_pointers(kind):
+    def pointer(self, kind: str, key: str, *, locale: str = DEFAULT_CONTENT_LOCALE) -> str:
+        for pointer_key, revision in self.list_pointers(kind, locale=locale):
             if pointer_key == key:
                 return revision
         raise UnknownContentPointer(f"no {kind} pointer: {key}")
 
-    def list_pointers(self, kind: str) -> tuple[tuple[str, str], ...]:
+    def list_pointers(
+        self, kind: str, *, locale: str = DEFAULT_CONTENT_LOCALE
+    ) -> tuple[tuple[str, str], ...]:
         # Validate the pointer capability even when the authored manifest is present.
         key_field = self._pointer_field(kind)
-        manifest = self._data_dir / "pointers" / "content-pointers-v1.json"
-        if manifest.is_file():
+        manifests = existing_pointer_manifests(self._data_dir)
+        if len(manifests) > 1:
+            raise ContentSourceError(
+                "data tree carries two pointer manifests: "
+                + ", ".join(path.name for path in manifests)
+            )
+        if manifests:
+            manifest = manifests[0]
+            schema = POINTER_MANIFEST_SCHEMAS[manifest.name]
             payload, _ = _load_json(manifest)
-            if payload.get("schemaVersion") != "content-pointer-manifest-v1":
+            if payload.get("schemaVersion") != schema:
                 raise ContentSourceError("unsupported pointer manifest schema")
+            # v1은 locale 축이 없다 — 모든 항목이 기본 언어(ko)다(설계 §4.2-5).
+            versioned = schema == "content-pointer-manifest-v2"
             result: list[tuple[str, str]] = []
             for item in payload.get("pointers", []):
                 if not isinstance(item, dict):
                     raise ContentSourceError("pointer manifest entry must be an object")
+                entry_locale = item.get("locale") if versioned else DEFAULT_CONTENT_LOCALE
+                if entry_locale != locale:
+                    continue
                 if item.get("kind") == kind and item.get("state") == "ACTIVE":
                     key = item.get("key")
                     revision = item.get("revision")
@@ -98,6 +130,9 @@ class FileContentSource:
                         raise ContentSourceError("active pointer requires key and revision")
                     result.append((key, revision))
             return tuple(sorted(result))
+        if locale != DEFAULT_CONTENT_LOCALE:
+            # manifest 없는 디렉터리 스캔은 기본 언어 트리다.
+            return ()
         revision_field = KIND_REVISION_FIELDS[kind]
         pairs: dict[str, str] = {}
         for path in sorted(self._directory(kind).glob("*.json")):

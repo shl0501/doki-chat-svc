@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from typing import Any, Protocol
 
+from relationship_quest_chat.domain.content.aggregates import DEFAULT_CONTENT_LOCALE
+
 CONTENT_KINDS: tuple[str, ...] = (
     "persona",
     "relationship_profile",
@@ -48,8 +50,10 @@ class ContentDefinitionSource(Protocol):
         """현재 서빙 revision. 없으면 `UnknownContentPointer`."""
         ...
 
-    def list_pointers(self, kind: str) -> tuple[tuple[str, str], ...]:
-        """`key` 오름차순 `(key, revision)` 목록. 비어 있으면 빈 튜플."""
+    def list_pointers(
+        self, kind: str, *, locale: str = DEFAULT_CONTENT_LOCALE
+    ) -> tuple[tuple[str, str], ...]:
+        """해당 locale의 `key` 오름차순 `(key, revision)` 목록. 비어 있으면 빈 튜플."""
         ...
 
 

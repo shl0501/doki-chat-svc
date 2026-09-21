@@ -107,8 +107,8 @@ class LoadedDefinitionSnapshot(Protocol):
 
 class LoadedContentTree(Protocol):
     definitions: tuple[LoadedDefinitionSnapshot, ...]
-    pointers: tuple[tuple[str, str, str], ...]
-    retired_pointers: tuple[tuple[str, str], ...]
+    pointers: tuple[tuple[str, str, str, str], ...]  # (kind, key, locale, revision)
+    retired_pointers: tuple[tuple[str, str, str], ...]  # (kind, key, locale)
 
 
 class ContentPublicationGateway(Protocol):

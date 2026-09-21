@@ -152,3 +152,119 @@ def test_v4_quest_without_a_manifest_uses_character_uid_as_its_pointer_key(
     assert FileContentSource(tmp_path).list_pointers("quest") == (
         ("30000000-0000-4000-8000-000000000001", "fixture-v4"),
     )
+
+
+def _write_manifest(tmp_path: Path, name: str, payload: dict) -> None:
+    pointers = tmp_path / "pointers"
+    pointers.mkdir(parents=True, exist_ok=True)
+    (pointers / name).write_text(json.dumps(payload), encoding="utf-8")
+
+
+_KO_QUEST = "40000000-0000-4000-8000-000000000001"
+_JA_QUEST = "40000000-0000-4000-8000-000000000002"
+
+
+def test_v2_manifest_pointers_are_filtered_by_locale(tmp_path: Path) -> None:
+    _write_manifest(
+        tmp_path,
+        "content-pointers-v2.json",
+        {
+            "schemaVersion": "content-pointer-manifest-v2",
+            "pointers": [
+                {
+                    "kind": "quest",
+                    "key": _KO_QUEST,
+                    "locale": "ko",
+                    "state": "ACTIVE",
+                    "revision": "fixture-quest-v1",
+                },
+                {
+                    "kind": "quest",
+                    "key": _KO_QUEST,
+                    "locale": "ja",
+                    "state": "ACTIVE",
+                    "revision": "fixture-quest-ja-v1",
+                },
+                {
+                    "kind": "quest",
+                    "key": _JA_QUEST,
+                    "locale": "ja",
+                    "state": "ACTIVE",
+                    "revision": "fixture-other-quest-ja-v1",
+                },
+            ],
+        },
+    )
+    source = FileContentSource(tmp_path)
+
+    assert source.list_pointers("quest") == ((_KO_QUEST, "fixture-quest-v1"),)
+    assert source.list_pointers("quest", locale="ja") == (
+        (_KO_QUEST, "fixture-quest-ja-v1"),
+        (_JA_QUEST, "fixture-other-quest-ja-v1"),
+    )
+    assert source.list_pointers("quest", locale="en") == ()
+    assert source.pointer("quest", _KO_QUEST, locale="ja") == "fixture-quest-ja-v1"
+
+
+def test_v1_manifest_pointers_answer_only_the_default_locale(tmp_path: Path) -> None:
+    _write_manifest(
+        tmp_path,
+        "content-pointers-v1.json",
+        {
+            "schemaVersion": "content-pointer-manifest-v1",
+            "pointers": [
+                {
+                    "kind": "quest",
+                    "key": _KO_QUEST,
+                    "state": "ACTIVE",
+                    "revision": "fixture-quest-v1",
+                }
+            ],
+        },
+    )
+    source = FileContentSource(tmp_path)
+
+    assert source.list_pointers("quest") == ((_KO_QUEST, "fixture-quest-v1"),)
+    assert source.list_pointers("quest", locale="ja") == ()
+
+
+def test_two_pointer_manifest_versions_are_rejected(tmp_path: Path) -> None:
+    entry = {
+        "kind": "quest",
+        "key": _KO_QUEST,
+        "state": "ACTIVE",
+        "revision": "fixture-quest-v1",
+    }
+    _write_manifest(
+        tmp_path,
+        "content-pointers-v1.json",
+        {"schemaVersion": "content-pointer-manifest-v1", "pointers": [entry]},
+    )
+    _write_manifest(
+        tmp_path,
+        "content-pointers-v2.json",
+        {
+            "schemaVersion": "content-pointer-manifest-v2",
+            "pointers": [{**entry, "locale": "ko"}],
+        },
+    )
+
+    with pytest.raises(ContentSourceError, match="two pointer manifests"):
+        FileContentSource(tmp_path).list_pointers("quest")
+
+
+def test_directory_scan_answers_only_the_default_locale(tmp_path: Path) -> None:
+    quests = tmp_path / "quests"
+    quests.mkdir()
+    (quests / "fixture-v4.json").write_text(
+        json.dumps(
+            {
+                "schemaVersion": "character-quest-v4",
+                "questRevision": "fixture-v4",
+                "characterUid": _KO_QUEST,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    assert FileContentSource(tmp_path).list_pointers("quest", locale="ja") == ()
