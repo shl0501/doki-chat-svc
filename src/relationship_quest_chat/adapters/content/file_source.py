@@ -16,7 +16,10 @@ import json
 from pathlib import Path
 from typing import Any
 
-from relationship_quest_chat.domain.content.aggregates import DEFAULT_CONTENT_LOCALE
+from relationship_quest_chat.domain.content.aggregates import (
+    DEFAULT_CONTENT_LOCALE,
+    LOCALE_TOKEN_PATTERN,
+)
 from relationship_quest_chat.ports.content_registry import (
     POINTER_KINDS,
     ContentSourceError,
@@ -121,6 +124,15 @@ class FileContentSource:
                 if not isinstance(item, dict):
                     raise ContentSourceError("pointer manifest entry must be an object")
                 entry_locale = item.get("locale") if versioned else DEFAULT_CONTENT_LOCALE
+                if versioned and (
+                    not isinstance(entry_locale, str)
+                    or LOCALE_TOKEN_PATTERN.match(entry_locale) is None
+                ):
+                    # 로더(`_load_pointer_manifest`)와 같은 판정이다 — 조용히 건너뛰면
+                    # 같은 스키마를 읽는 두 경로가 갈라진다.
+                    raise ContentSourceError(
+                        f"pointer manifest entry has an invalid locale token: {entry_locale!r}"
+                    )
                 if entry_locale != locale:
                     continue
                 if item.get("kind") == kind and item.get("state") == "ACTIVE":

@@ -324,8 +324,8 @@ def test_slug_changes_do_not_change_order_or_resolved_revisions() -> None:
                 binding["chapterSlug"] = "duplicate-chapter-alias"
             return payload, digest
 
-        def pointer(self, kind: str, key: str) -> str:
-            return baseline_source.pointer(kind, key)
+        def pointer(self, kind: str, key: str, *, locale: str = "ko") -> str:
+            return baseline_source.pointer(kind, key, locale=locale)
 
         def list_pointers(self, kind: str, *, locale: str = "ko"):
             return baseline_source.list_pointers(kind, locale=locale)

@@ -33,8 +33,9 @@ SUPPORTED_CONTENT_LOCALES: tuple[str, ...] = ("ko", "en")
 DEFAULT_CONTENT_LOCALE = "ko"
 
 #: locale 토큰 문법. 발행 가능 여부(SUPPORTED_CONTENT_LOCALES)와는 별개의 검사로,
-#: pointer manifest 같은 저작 입력이 토큰 모양을 지켰는지만 본다.
-LOCALE_TOKEN_PATTERN = re.compile(r"^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$")
+#: pointer manifest 같은 저작 입력이 토큰 모양을 지켰는지만 본다. 끝을 \Z로 닫는다 —
+#: $는 끝의 개행을 허용해 migration 0025의 Postgres check보다 느슨해진다.
+LOCALE_TOKEN_PATTERN = re.compile(r"^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?\Z")
 
 
 def canonical_json(value: object) -> bytes:

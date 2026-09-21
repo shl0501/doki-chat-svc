@@ -46,8 +46,8 @@ class ContentDefinitionSource(Protocol):
         """`(payload, digest)`. 없으면 `UnknownContentRevision`."""
         ...
 
-    def pointer(self, kind: str, key: str) -> str:
-        """현재 서빙 revision. 없으면 `UnknownContentPointer`."""
+    def pointer(self, kind: str, key: str, *, locale: str = DEFAULT_CONTENT_LOCALE) -> str:
+        """해당 locale의 현재 서빙 revision. 없으면 `UnknownContentPointer`."""
         ...
 
     def list_pointers(

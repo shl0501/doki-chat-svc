@@ -268,3 +268,29 @@ def test_directory_scan_answers_only_the_default_locale(tmp_path: Path) -> None:
     )
 
     assert FileContentSource(tmp_path).list_pointers("quest", locale="ja") == ()
+
+
+@pytest.mark.parametrize(
+    "locale",
+    [None, "", "xx-INVALID!", "KO", 7],
+    ids=["missing", "empty", "malformed", "uppercase", "not-a-string"],
+)
+def test_v2_manifest_entry_without_a_valid_locale_is_rejected(tmp_path: Path, locale) -> None:
+    """로더가 거절하는 입력은 이쪽도 거절해야 한다 — 조용히 건너뛰면 두 reader가 갈라진다."""
+
+    entry = {
+        "kind": "quest",
+        "key": _KO_QUEST,
+        "state": "ACTIVE",
+        "revision": "fixture-quest-v1",
+    }
+    if locale is not None:
+        entry["locale"] = locale
+    _write_manifest(
+        tmp_path,
+        "content-pointers-v2.json",
+        {"schemaVersion": "content-pointer-manifest-v2", "pointers": [entry]},
+    )
+
+    with pytest.raises(ContentSourceError, match="locale"):
+        FileContentSource(tmp_path).list_pointers("quest")

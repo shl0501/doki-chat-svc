@@ -346,6 +346,24 @@ def test_bump_rejects_an_unknown_bundle_or_frame(tmp_path: Path) -> None:
         plan_bump(root, frame="nope")
 
 
+def test_bump_refuses_a_v2_pointer_manifest_tree(tmp_path: Path) -> None:
+    """bump의 쓰기 쪽은 아직 v1만 쓴다 — 읽을 수 있다고 반쯤 진행하면 안 된다."""
+
+    root = copy_data_tree(tmp_path)
+    manifest_path = root / "pointers" / "content-pointers-v1.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["schemaVersion"] = "content-pointer-manifest-v2"
+    for entry in manifest["pointers"]:
+        entry["locale"] = "ko"
+    (root / "pointers" / "content-pointers-v2.json").write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    manifest_path.unlink()
+
+    with pytest.raises(ContentBumpError, match="content-pointer-manifest-v2"):
+        plan_bump(root)
+
+
 def test_plan_bump_names_the_quest_file_for_a_missing_chapters_key(tmp_path: Path) -> None:
     root = copy_data_tree(tmp_path)
     quest_before = quest_for_character_uid(_SOURCE, ACTIVE_CHARACTER_UID)

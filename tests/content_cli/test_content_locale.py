@@ -22,6 +22,7 @@ from relationship_quest_chat.content_cli.publish import (
     publish,
 )
 from relationship_quest_chat.domain.content.aggregates import (
+    LOCALE_TOKEN_PATTERN,
     CompiledReleaseChapter,
     GenerationModelConfigSelection,
 )
@@ -64,6 +65,18 @@ def test_compile_rejects_an_unsupported_locale_token() -> None:
 
     with pytest.raises(AggregateCompileError, match="unsupported content locale: zz"):
         _compile_locale("zz")
+
+
+@pytest.mark.parametrize("token", ["ko", "en", "ja", "pt-BR", "yue-Hant"])
+def test_locale_token_pattern_accepts_well_formed_tokens(token: str) -> None:
+    assert LOCALE_TOKEN_PATTERN.match(token) is not None
+
+
+@pytest.mark.parametrize("token", ["ko\n", "KO", "k", "xx-INVALID!", "", "ko-"])
+def test_locale_token_pattern_rejects_malformed_tokens(token: str) -> None:
+    """migration 0025의 Postgres check와 같은 판정이어야 한다 — 끝의 개행도 거절한다."""
+
+    assert LOCALE_TOKEN_PATTERN.match(token) is None
 
 
 def _membership(

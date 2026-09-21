@@ -1356,8 +1356,8 @@ class _PinnedAssetSource:
             )
         return self._inner.raw(kind, revision)
 
-    def pointer(self, kind: str, key: str) -> str:
-        return self._inner.pointer(kind, key)
+    def pointer(self, kind: str, key: str, *, locale: str = "ko") -> str:
+        return self._inner.pointer(kind, key, locale=locale)
 
     def list_pointers(self, kind: str, *, locale: str = "ko"):
         return self._inner.list_pointers(kind, locale=locale)

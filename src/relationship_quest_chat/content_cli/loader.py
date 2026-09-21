@@ -94,7 +94,11 @@ class LoadedTree:
 
     @property
     def locales(self) -> tuple[str, ...]:
-        """ACTIVE pointer에 등장하는 locale 정렬 집합. v1 매니페스트는 언제나 ko 하나다."""
+        """ACTIVE pointer에 등장하는 locale 정렬 집합. v1 매니페스트는 언제나 ko 하나다.
+
+        RETIRED pointer는 세지 않는다 — 이 값의 쓰임새는 "무엇을 컴파일·발행할 언어인가"고,
+        내려간 pointer는 그 대상이 아니다. ACTIVE pointer가 없는 트리는 빈 튜플이 된다.
+        """
 
         return tuple(sorted({locale for _, _, locale, _ in self.pointers}))
 

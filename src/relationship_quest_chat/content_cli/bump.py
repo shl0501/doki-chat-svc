@@ -76,7 +76,13 @@ def next_revision(current: str) -> str:
     return f"{match['stem']}{match['tag']}{int(match['number']) + 1}"
 
 
-def _active_quest_pointers(data_dir: Path) -> dict[str, str]:
+def _read_v1_manifest(data_dir: Path) -> dict[str, Any]:
+    """bump이 다룰 수 있는 manifest만 돌려준다.
+
+    쓰기 쪽(`_apply_plan_to_tree`·`apply_bump`)은 아직 v1 파일 이름과 스키마만 쓴다. 읽기만
+    v2를 이해하면 계획은 서다가 교체 단계에서 터지므로, 계획 전에 여기서 막는다.
+    """
+
     manifests = existing_pointer_manifests(data_dir)
     if len(manifests) > 1:
         raise ContentBumpError(
@@ -84,21 +90,22 @@ def _active_quest_pointers(data_dir: Path) -> dict[str, str]:
             + ", ".join(path.name for path in manifests)
         )
     if not manifests:
-        raise ContentBumpError(
-            f"pointer manifest not found: {data_dir / 'pointers'}"
-        )
+        raise ContentBumpError(f"pointer manifest not found: {data_dir / 'pointers'}")
     manifest_path = manifests[0]
     try:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as exc:
         raise ContentBumpError(f"pointer manifest is not valid JSON: {manifest_path}") from exc
-    # bump은 기본 언어(ko) pointer만 옮긴다 — v1 항목에는 locale 축이 없으므로 ko로 읽는다.
-    versioned = manifest.get("schemaVersion") == "content-pointer-manifest-v2"
+    schema = manifest.get("schemaVersion")
+    if schema != "content-pointer-manifest-v1":
+        raise ContentBumpError(f"bump cannot write {schema}: {manifest_path.name}")
+    return manifest
+
+
+def _active_quest_pointers(data_dir: Path) -> dict[str, str]:
+    manifest = _read_v1_manifest(data_dir)
     result: dict[str, str] = {}
     for item in manifest.get("pointers", []):
-        locale = item.get("locale") if versioned else DEFAULT_CONTENT_LOCALE
-        if locale != DEFAULT_CONTENT_LOCALE:
-            continue
         if item.get("kind") == "quest" and item.get("state") == "ACTIVE":
             key = item.get("key")
             revision = item.get("revision")
@@ -110,6 +117,7 @@ def _active_quest_pointers(data_dir: Path) -> dict[str, str]:
 def _legacy_uid_migration_quest_pointers(data_dir: Path) -> dict[str, str]:
     """Parse the one historical v3/slug release accepted by UID migration only."""
 
+    _read_v1_manifest(data_dir)
     try:
         tree = load_data_tree(data_dir)
     except ContentLoadError as exc:

@@ -51,7 +51,7 @@ class OverlaySource:
         for pointer_key, revision in self.list_pointers(kind, locale=locale):
             if pointer_key == key:
                 return revision
-        return self._base.pointer(kind, key)
+        return self._base.pointer(kind, key, locale=locale)
 
     def list_pointers(
         self, kind: str, *, locale: str = "ko"
