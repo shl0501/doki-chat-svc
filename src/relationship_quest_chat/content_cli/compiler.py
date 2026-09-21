@@ -51,8 +51,10 @@ class _ReleaseAccumulator:
     chapters: dict[tuple[UUID, str], CompiledChapterVersion] = field(default_factory=dict)
     chapter_memberships: list[CompiledReleaseChapter] = field(default_factory=list)
     generation_profiles: dict[str, CompiledGenerationProfileVersion] = field(default_factory=dict)
-    #: chapterUid → 소유 캐릭터. locale 루프 바깥의 한 맵이라 언어가 달라도 소유자가
-    #: 갈리면 거절한다(설계 §4.2-2).
+    #: chapterUid → 소유 캐릭터. locale 루프 바깥의 한 맵이라 앞선 언어가 적은 주인과
+    #: 다르면 거절한다(설계 §4.2-2). 파일 트리에서는 _validate_all_chapter_owners가
+    #: 트리의 모든 quest 정의를 먼저 훑어 같은 충돌을 잡으므로, 이 맵은 pointer만 보는
+    #: 소스(장래의 DB 소스)와 컴파일러 자체 불변식을 지키는 자리다.
     chapter_owners: dict[UUID, UUID] = field(default_factory=dict)
 
 

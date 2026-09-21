@@ -130,15 +130,44 @@ def locale_incomplete_characters(
 
 
 def _release_locales(release: CompiledRelease) -> frozenset[str]:
-    """릴리스가 실제로 나르는 locale 집합.
-
-    compile이 manifest의 locale마다 트리를 풀고 나서는 "그 언어 콘텐츠가 있는가"를
-    membership에서 바로 읽는다 — 기본 언어 컴파일과 해시를 견주던 09-19 게이트를
-    대신하는 최소 어댑터다. locale 축의 CLI 의미는 Task 3이 다시 짠다.
-    """
+    """릴리스가 실제로 나르는 locale 집합."""
 
     return frozenset(
         item.locale for item in release.memberships if isinstance(item, CompiledReleaseChapter)
+    )
+
+
+def _chapters_shadowing_the_default_locale(
+    release: CompiledRelease, locale: str
+) -> tuple[UUID, ...]:
+    """요청 locale membership이 기본 언어와 **같은** chapter revision을 쓰는 챕터들.
+
+    매니페스트가 그 언어 pointer를 ko revision에 그대로 걸어도 membership은 생긴다 —
+    존재 검사만으로는 ko payload를 그 언어 membership으로 발행하는 사고를 못 막는다.
+    그래서 발행 게이트는 존재가 아니라 기본 언어와의 분기를 요구한다. 지금은 챕터
+    revision만 본다(설계 §4.2-3의 자산별 동일성 게이트는 후속 작업이다).
+    """
+
+    if locale == DEFAULT_CONTENT_LOCALE:
+        return ()
+    chapters = [
+        item for item in release.memberships if isinstance(item, CompiledReleaseChapter)
+    ]
+    default_revisions = {
+        item.chapter_uid: item.chapter_revision
+        for item in chapters
+        if item.locale == DEFAULT_CONTENT_LOCALE
+    }
+    return tuple(
+        sorted(
+            {
+                item.chapter_uid
+                for item in chapters
+                if item.locale == locale
+                and default_revisions.get(item.chapter_uid) == item.chapter_revision
+            },
+            key=str,
+        )
     )
 
 
@@ -159,12 +188,20 @@ def publish(
             "release chapters are missing locales for some characters: "
             + ", ".join(str(uid) for uid in incomplete)
         )
-    if locale != DEFAULT_CONTENT_LOCALE and locale not in _release_locales(compiled):
-        raise ContentPublishError(
-            f"the pointer manifest resolves no {locale} content: publishing would stamp "
-            f"{DEFAULT_CONTENT_LOCALE} revisions as {locale}; author {locale} revisions "
-            "and wire them into the pointer manifest first"
-        )
+    if locale != DEFAULT_CONTENT_LOCALE:
+        shadowed = _chapters_shadowing_the_default_locale(compiled, locale)
+        if locale not in _release_locales(compiled) or shadowed:
+            detail = (
+                " chapters still on the default revision: "
+                + ", ".join(str(uid) for uid in shadowed)
+                if shadowed
+                else ""
+            )
+            raise ContentPublishError(
+                f"the pointer manifest resolves no {locale} content: publishing would stamp "
+                f"{DEFAULT_CONTENT_LOCALE} revisions as {locale}; author {locale} revisions "
+                f"and wire them into the pointer manifest first.{detail}"
+            )
     created = 0
     character_ids: dict[tuple[object, str], int] = {}
     chapter_ids: dict[tuple[object, str], int] = {}
