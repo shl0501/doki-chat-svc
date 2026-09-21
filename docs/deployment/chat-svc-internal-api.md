@@ -111,6 +111,7 @@ operation-specific additions. Unknown fields must be ignored by callers.
   "runId": "run_01",
   "characterUid": "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
   "chapterUid": "74d2ca6b-83b0-4cc4-94c2-5d61e0962166",
+  "locale": "ko",
   "chapter": {
     "status": "ACTIVE",
     "title": "카페 첫 만남",
@@ -148,7 +149,9 @@ operation-specific additions. Unknown fields must be ignored by callers.
 }
 ```
 
-`chapter.status` is `ACTIVE | RESOLVING | COMPLETED | ABANDONED`. `evaluation.outcome` is
+`chapter.status` is `ACTIVE | RESOLVING | COMPLETED | ABANDONED`. `locale` is the content
+language the run pinned at creation (`ko | en`; the set is `SUPPORTED_CONTENT_LOCALES` and grows
+without a migration). `evaluation.outcome` is
 `PASS | HOLD | FAIL | null`. `messages` is always the canonical full transcript, not a delta.
 When a job exists, `generation` is `{ "generationJobId": "gen_...", "status": "GENERATING | READY | FAILED" }`.
 
@@ -372,7 +375,8 @@ Required header: `Idempotency-Key`.
 {
   "meetingContext": "CHANCE_ENCOUNTER",
   "carryoverFromRunId": "run_previous",
-  "background": "CLUB"
+  "background": "CLUB",
+  "locale": "ko"
 }
 ```
 
@@ -382,7 +386,12 @@ pins one of the catalog's `chapters[].backgrounds` values for this call, and omi
 chapter's default background. Supplying it for a gated chapter, or naming a background this
 chapter did not author, is refused with `400`. `meetingContext` is
 `CHANCE_ENCOUNTER | ARRANGED_INTRODUCTION` and is meaningful only for chapter 1 (`FIRST_MEETING_CAFE`).
-`BLIND_DATE` is rejected with `400`. Other chapters ignore the field. The response is the Run DTO.
+`BLIND_DATE` is rejected with `400`. Other chapters ignore the field.
+`locale` pins the content language this run reads; omitting it uses `ko`. A token outside the
+supported set is refused with `400 LOCALE_UNSUPPORTED`, and a supported token with no published
+content is refused with `409 LOCALE_NOT_AVAILABLE` — availability is judged by published content
+existence, never by a config flag. Resume follows the locale the run already pinned; requesting
+another language does not re-pin an open run. The response is the Run DTO.
 With an authored chapter `opening` it includes the pinned `turnNo: 0` line; without one it has
 `"messages": []` until the opening stream commits the generated line. Resume returns an existing
 pin unchanged.
@@ -395,8 +404,8 @@ when a newer run is active. Creator keys still resolve directly through `chapter
 Historical missing aliases cannot be reconstructed and are not backfilled. FREE_CHAT keeps
 its existing new-run-per-new-key behavior.
 
-Failures: `400 IDEMPOTENCY_KEY_REQUIRED | CHAPTER_NOT_IN_CHARACTER`, `404 CHARACTER_NOT_FOUND`,
-`409 CHAPTER_NOT_AVAILABLE`, `503 SESSION_CREATE_FAILED`.
+Failures: `400 IDEMPOTENCY_KEY_REQUIRED | CHAPTER_NOT_IN_CHARACTER | LOCALE_UNSUPPORTED`, `404 CHARACTER_NOT_FOUND`,
+`409 CHAPTER_NOT_AVAILABLE | LOCALE_NOT_AVAILABLE`, `503 SESSION_CREATE_FAILED`.
 
 ### `POST /v1/runs`
 
@@ -408,15 +417,18 @@ carries the idempotency key that makes a concurrent retry return the winner's ru
   "characterUid": "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
   "chapterUid": "74d2ca6b-83b0-4cc4-94c2-5d61e0962166",
   "meetingContext": "CHANCE_ENCOUNTER",
-  "carryoverFromRunId": "run_previous"
+  "carryoverFromRunId": "run_previous",
+  "locale": "ko"
 }
 ```
 
 Both identity fields accept canonical lowercase-hyphenated UUID strings only; arbitrary IDs, slugs,
 and alternate UUID spellings are rejected with `422`. Context and carryover are optional. `meetingContext` follows the same
 `CHANCE_ENCOUNTER | ARRANGED_INTRODUCTION` rule as the session endpoint (`BLIND_DATE` → `400`; chapter 1 only).
-Returns the Run DTO. Failures: `400 CHAPTER_NOT_IN_CHARACTER`, `404 CHARACTER_NOT_FOUND`,
-`503 PROVIDER_UNCONFIGURED`.
+`locale` follows the same contract as the session endpoint: omit for `ko`, unsupported token
+is refused with `400 LOCALE_UNSUPPORTED`, and a supported token with no published content is
+refused with `409 LOCALE_NOT_AVAILABLE`. Returns the Run DTO. Failures: `400 CHAPTER_NOT_IN_CHARACTER | LOCALE_UNSUPPORTED`, `404 CHARACTER_NOT_FOUND`,
+`409 LOCALE_NOT_AVAILABLE`, `503 PROVIDER_UNCONFIGURED`.
 
 ### `GET /v1/runs/{runId}`
 

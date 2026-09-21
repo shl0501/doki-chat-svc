@@ -11,6 +11,8 @@ from relationship_quest_chat.content_cli.loader import (
     validate_tree,
 )
 from relationship_quest_chat.domain.content.aggregates import (
+    DEFAULT_CONTENT_LOCALE,
+    SUPPORTED_CONTENT_LOCALES,
     CompiledChapterVersion,
     CompiledCharacterVersion,
     CompiledGenerationProfileVersion,
@@ -43,10 +45,14 @@ class AggregateCompiler:
         self,
         tree: LoadedTree,
         model_configs: GenerationModelConfigSelection,
+        *,
+        locale: str = DEFAULT_CONTENT_LOCALE,
     ) -> CompiledRelease:
+        if locale not in SUPPORTED_CONTENT_LOCALES:
+            raise AggregateCompileError(f"unsupported content locale: {locale}")
         try:
             validate_tree(tree)
-            return self._compile_validated(tree, model_configs)
+            return self._compile_validated(tree, model_configs, locale=locale)
         except AggregateCompileError:
             raise
         except (KeyError, ValueError) as exc:
@@ -58,6 +64,8 @@ class AggregateCompiler:
         self,
         tree: LoadedTree,
         model_configs: GenerationModelConfigSelection,
+        *,
+        locale: str = DEFAULT_CONTENT_LOCALE,
     ) -> CompiledRelease:
         definitions = {(item.kind, item.revision): item.payload for item in tree.definitions}
         _validate_all_chapter_owners(tree)
@@ -179,6 +187,7 @@ class AggregateCompiler:
                         chapter_revision=chapter.revision,
                         generation_profile_revision=generation.revision,
                         number=number,
+                        locale=locale,
                     )
                 )
 

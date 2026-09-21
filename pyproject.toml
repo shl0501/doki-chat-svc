@@ -52,6 +52,7 @@ line-length = 100
 target-version = "py312"
 extend-exclude = [
     "_workspace",
+    "outputs",
     "docs/character-authoring/moon-haewon-integration-validation/scripts",
     "scripts",
 ]

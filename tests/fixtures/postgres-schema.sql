@@ -912,7 +912,9 @@ CREATE TABLE content.release_chapters (
     chapter_uid uuid NOT NULL,
     chapter_version_id bigint NOT NULL,
     generation_profile_version_id bigint NOT NULL,
-    number integer NOT NULL
+    number integer NOT NULL,
+    locale text DEFAULT 'ko'::text NOT NULL,
+    CONSTRAINT ck_content_release_chapters_locale CHECK ((locale ~ '^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$'::text))
 );
 
 
@@ -1134,6 +1136,8 @@ CREATE TABLE runtime.chapter_runs (
     user_id text NOT NULL,
     character_uid uuid NOT NULL,
     control_version bigint,
+    locale text DEFAULT 'ko'::text NOT NULL,
+    CONSTRAINT ck_chapter_runs_locale CHECK ((locale ~ '^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$'::text)),
     CONSTRAINT ck_chapter_runs_status CHECK ((status = ANY (ARRAY['ACTIVE'::text, 'RESOLVING'::text, 'COMPLETED'::text, 'ABANDONED'::text])))
 );
 
@@ -1309,7 +1313,8 @@ CREATE TABLE runtime.run_content_snapshots (
     chapter_uid uuid NOT NULL,
     character_version_id bigint NOT NULL,
     chapter_version_id bigint NOT NULL,
-    generation_profile_version_id bigint NOT NULL
+    generation_profile_version_id bigint NOT NULL,
+    locale text DEFAULT 'ko'::text NOT NULL
 );
 
 
@@ -1655,7 +1660,7 @@ ALTER TABLE ONLY content.generation_profile_versions
 --
 
 ALTER TABLE ONLY content.release_chapters
-    ADD CONSTRAINT pk_content_release_chapters PRIMARY KEY (release_id, character_uid, chapter_uid);
+    ADD CONSTRAINT pk_content_release_chapters PRIMARY KEY (release_id, character_uid, chapter_uid, locale);
 
 
 --
@@ -1712,6 +1717,14 @@ ALTER TABLE ONLY content.chapters
 
 ALTER TABLE ONLY content.generation_profile_versions
     ADD CONSTRAINT uq_generation_profile_versions_revision UNIQUE (revision);
+
+
+--
+-- Name: release_chapters uq_release_chapters_locale_snapshot; Type: CONSTRAINT; Schema: content; Owner: -
+--
+
+ALTER TABLE ONLY content.release_chapters
+    ADD CONSTRAINT uq_release_chapters_locale_snapshot UNIQUE (release_id, character_uid, chapter_uid, locale, chapter_version_id, generation_profile_version_id);
 
 
 --
@@ -2715,7 +2728,7 @@ ALTER TABLE ONLY runtime.lifecycle_commands
 --
 
 ALTER TABLE ONLY runtime.run_content_snapshots
-    ADD CONSTRAINT fk_run_content_snapshots_chapter_membership FOREIGN KEY (release_id, character_uid, chapter_uid, chapter_version_id, generation_profile_version_id) REFERENCES content.release_chapters(release_id, character_uid, chapter_uid, chapter_version_id, generation_profile_version_id) ON DELETE RESTRICT;
+    ADD CONSTRAINT fk_run_content_snapshots_chapter_membership FOREIGN KEY (release_id, character_uid, chapter_uid, locale, chapter_version_id, generation_profile_version_id) REFERENCES content.release_chapters(release_id, character_uid, chapter_uid, locale, chapter_version_id, generation_profile_version_id) ON DELETE RESTRICT;
 
 
 --

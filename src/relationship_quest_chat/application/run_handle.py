@@ -18,7 +18,10 @@ from relationship_quest_chat.application.run_support import (
     RunRecord,
 )
 from relationship_quest_chat.domain.chapter.models import MeetingContext
-from relationship_quest_chat.domain.content.aggregates import RunContentBundle
+from relationship_quest_chat.domain.content.aggregates import (
+    DEFAULT_CONTENT_LOCALE,
+    RunContentBundle,
+)
 from relationship_quest_chat.ports.chapter_run_repository import (
     ChapterRunRepository,
     PersistedRun,
@@ -78,11 +81,13 @@ class RunHandle:
         chapter_uid: UUID,
         *,
         release_id: str | None = None,
+        locale: str = DEFAULT_CONTENT_LOCALE,
     ) -> RunContentBundle:
         return self._content_repository.run_content(
             character_uid=character_uid,
             chapter_uid=chapter_uid,
             release_id=release_id,
+            locale=locale,
         )
 
     def require(self, run_id: str, *, user_id: str = DEFAULT_LOCAL_USER_ID) -> RunRecord:
@@ -146,6 +151,7 @@ class RunHandle:
             ),
             voice_id=persisted.voice_id,
             user_display_name=persisted.user_display_name,
+            locale=persisted.locale,
             prior_archives=prior_archives,
             pass_archive=lineage_archive_of(
                 persisted.snapshot,

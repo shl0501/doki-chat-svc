@@ -753,4 +753,4 @@ repair 여부
 
 - 제품 PRD: `docs/product/relationship-quest-character-chat-prd.md`  
 - 프론트 구현 명세: `docs/product/poc-frontend-implementation-spec.md`  
-- 인수인계: `CLAUDE.md`  
+- 인수인계: `AGENTS.md` / `CLAUDE.md`, 현행 상태 `docs/agents/current-state.md`  

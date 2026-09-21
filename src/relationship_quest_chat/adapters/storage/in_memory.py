@@ -165,6 +165,7 @@ class _StoredRun:
     voice_id: str | None
     user_display_name: str | None
     background: str | None
+    locale: str
     carryover_from_run_id: str | None
     content: RunContentBundle
     assessor_version: str | None
@@ -455,6 +456,7 @@ class InMemoryChapterRunRepository:
                 voice_id=new_run.voice_id,
                 user_display_name=new_run.user_display_name,
                 background=new_run.background,
+                locale=new_run.locale,
                 carryover_from_run_id=new_run.carryover_from_run_id,
                 content=new_run.content,
                 assessor_version=assessor_version,
@@ -2332,6 +2334,7 @@ class InMemoryChapterRunRepository:
             voice_id=run.voice_id,
             user_display_name=run.user_display_name,
             background=run.background,
+            locale=run.locale,
             carryover_from_run_id=run.carryover_from_run_id,
             state_version=run.state_version,
             assessor_version=run.assessor_version,

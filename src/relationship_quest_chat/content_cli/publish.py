@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import os
 import uuid
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
+from uuid import UUID
 
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -26,6 +27,7 @@ from relationship_quest_chat.adapters.storage.postgres.content_schema import (
 from relationship_quest_chat.content_cli.compiler import AggregateCompiler
 from relationship_quest_chat.content_cli.loader import load_data_tree
 from relationship_quest_chat.domain.content.aggregates import (
+    DEFAULT_CONTENT_LOCALE,
     CompiledRelease,
     CompiledReleaseChapter,
     CompiledReleaseCharacter,
@@ -69,11 +71,14 @@ class ContentReleaseHeadConflict(ContentPublishError):
 
 
 def _compile(
-    data_dir: Path, model_configs: GenerationModelConfigSelection | None
+    data_dir: Path,
+    model_configs: GenerationModelConfigSelection | None,
+    locale: str = DEFAULT_CONTENT_LOCALE,
 ) -> CompiledRelease:
     return AggregateCompiler(data_dir).compile(
         load_data_tree(data_dir),
         model_configs or GenerationModelConfigSelection.application_policy(),
+        locale=locale,
     )
 
 
@@ -101,14 +106,71 @@ def _reuse_or_insert_version(
     return int(version_id), True
 
 
+def locale_incomplete_characters(
+    chapters: Collection[CompiledReleaseChapter],
+) -> tuple[UUID, ...]:
+    """완전성 게이트: 챕터별 locale 집합이 캐릭터 안에서 섞이면 그 캐릭터를 돌려준다.
+
+    한 캐릭터의 모든 챕터(FREE_CHAT 포함)는 같은 locale 집합을 가져야 한다 — 집합이
+    챕터마다 2개 이상이면 그 언어의 발행은 부분 발행이라 거절한다. DB를 보지 않는
+    순수 함수라서 publish와 테스트가 같은 판정을 쓴다.
+    """
+
+    chapter_locales: dict[tuple[UUID, UUID], frozenset[str]] = {}
+    for item in chapters:
+        key = (item.character_uid, item.chapter_uid)
+        chapter_locales[key] = chapter_locales.get(key, frozenset()) | {item.locale}
+    locales_by_character: dict[UUID, set[frozenset[str]]] = {}
+    for (character_uid, _chapter_uid), locales in chapter_locales.items():
+        locales_by_character.setdefault(character_uid, set()).add(locales)
+    incomplete = (
+        character_uid
+        for character_uid, locale_sets in locales_by_character.items()
+        if len(locale_sets) > 1
+    )
+    return tuple(sorted(incomplete, key=str))
+
+
+def _locale_content_signature(release: CompiledRelease) -> frozenset[tuple[str, str]]:
+    """Version payload identity, ignoring the membership locale axis.
+
+    locale 은 membership 축이라 버전 payload 해시에는 들지 않는다. 그래서 같은 트리를
+    기본 언어와 요청 언어로 각각 컴파일했을 때 (revision, payload_hash) 집합까지
+    동일하면 그 언어를 위한 콘텐츠가 존재하지 않는다는 증거다. 이 판정이 발행 게이트다
+    — 설정 플래그가 아니라 콘텐츠 존재로 판정한다.
+    """
+
+    return frozenset(
+        (item.revision, item.payload_hash)
+        for item in (*release.characters, *release.chapters, *release.generation_profiles)
+    )
+
+
 def publish(
     *,
     data_dir: Path,
     engine: sa.Engine,
     expected_release_id: str | None = None,
     model_configs: GenerationModelConfigSelection | None = None,
+    locale: str = DEFAULT_CONTENT_LOCALE,
 ) -> PublishReport:
-    compiled = _compile(data_dir, model_configs)
+    compiled = _compile(data_dir, model_configs, locale)
+    incomplete = locale_incomplete_characters(
+        item for item in compiled.memberships if isinstance(item, CompiledReleaseChapter)
+    )
+    if incomplete:
+        raise ContentPublishError(
+            "release chapters are missing locales for some characters: "
+            + ", ".join(str(uid) for uid in incomplete)
+        )
+    if locale != DEFAULT_CONTENT_LOCALE and _locale_content_signature(compiled) == (
+        _locale_content_signature(_compile(data_dir, model_configs, DEFAULT_CONTENT_LOCALE))
+    ):
+        raise ContentPublishError(
+            f"the pointer manifest resolves no {locale} content: publishing would stamp "
+            f"{DEFAULT_CONTENT_LOCALE} revisions as {locale}; author {locale} revisions "
+            "and wire them into the pointer manifest first"
+        )
     created = 0
     character_ids: dict[tuple[object, str], int] = {}
     chapter_ids: dict[tuple[object, str], int] = {}
@@ -256,6 +318,7 @@ def publish(
                             membership.generation_profile_revision
                         ],
                         "number": membership.number,
+                        "locale": membership.locale,
                     }
                 )
         conn.execute(sa.insert(release_characters), character_rows)
@@ -275,8 +338,9 @@ def verify(
     data_dir: Path,
     engine: sa.Engine,
     model_configs: GenerationModelConfigSelection | None = None,
+    locale: str = DEFAULT_CONTENT_LOCALE,
 ) -> tuple[DriftFinding, ...]:
-    compiled = _compile(data_dir, model_configs)
+    compiled = _compile(data_dir, model_configs, locale)
     findings: list[DriftFinding] = []
     with engine.connect() as conn:
         head = conn.execute(sa.select(content_release_head.c.release_id)).scalar_one_or_none()
@@ -318,8 +382,8 @@ def verify(
                 )
             )
         }
-        actual_chapters = {
-            (r.chapter_uid, r.revision): (
+        actual_memberships = {
+            (r.chapter_uid, r.revision, r.locale): (
                 r.character_uid,
                 r.number,
                 r.generation_revision,
@@ -330,6 +394,7 @@ def verify(
                     chapter_versions.c.revision,
                     release_chapters.c.character_uid,
                     release_chapters.c.number,
+                    release_chapters.c.locale,
                     generation_profile_versions.c.revision.label("generation_revision"),
                 )
                 .join(
@@ -377,7 +442,7 @@ def verify(
         if isinstance(i, CompiledReleaseCharacter)
     }
     chapter_memberships = {
-        (i.chapter_uid, i.chapter_revision): i
+        (i.chapter_uid, i.chapter_revision, i.locale): i
         for i in compiled.memberships
         if isinstance(i, CompiledReleaseChapter)
     }
@@ -397,22 +462,34 @@ def verify(
             != character_memberships[item.character_uid, item.revision].display_order
         ):
             findings.append(DriftFinding("character", owner, "membership_mismatch"))
+    hashed_chapters: set[tuple[UUID, str]] = set()
     for item in compiled.chapters:
         key = (item.chapter_uid, item.revision)
         actual_hash = chapter_hashes.get(key)
-        actual_membership = actual_chapters.get(key)
         owner = str(item.chapter_uid)
-        membership = chapter_memberships[item.chapter_uid, item.revision]
         if actual_hash is None:
             findings.append(DriftFinding("chapter", owner, "version_missing"))
         elif actual_hash != item.payload_hash:
             findings.append(DriftFinding("chapter", owner, "hash_mismatch"))
+        else:
+            hashed_chapters.add(key)
+    # membership 은 locale 축이라 버전 행과 분리해 (chapter, revision, locale) 키로
+    # 비교한다. 버전이 이미 drift 중이면 membership 비교는 같은 원인의 소음이라 건너뛴다.
+    for (chapter_uid, revision, locale), membership in sorted(
+        chapter_memberships.items(),
+        key=lambda kv: (str(kv[0][0]), kv[0][1], kv[0][2]),
+    ):
+        if (chapter_uid, revision) not in hashed_chapters:
+            continue
+        actual_membership = actual_memberships.get((chapter_uid, revision, locale))
+        if actual_membership is None:
+            findings.append(DriftFinding("chapter", str(chapter_uid), "membership_mismatch"))
         elif actual_membership != (
             membership.character_uid,
             membership.number,
             membership.generation_profile_revision,
         ):
-            findings.append(DriftFinding("chapter", owner, "membership_mismatch"))
+            findings.append(DriftFinding("chapter", str(chapter_uid), "membership_mismatch"))
     for item in compiled.generation_profiles:
         actual_hash = generation_hashes.get(item.revision)
         if actual_hash is None:
@@ -428,9 +505,9 @@ def verify(
         key=lambda key: (str(key[0]), key[1]),
     ):
         findings.append(DriftFinding("character", str(character_uid), "membership_mismatch"))
-    for chapter_uid, _revision in sorted(
-        set(actual_chapters) - expected_chapter_keys,
-        key=lambda key: (str(key[0]), key[1]),
+    for chapter_uid, _revision, _locale in sorted(
+        set(actual_memberships) - expected_chapter_keys,
+        key=lambda key: (str(key[0]), key[1], key[2]),
     ):
         findings.append(DriftFinding("chapter", str(chapter_uid), "membership_mismatch"))
     return tuple(findings)
@@ -442,6 +519,7 @@ __all__ = [
     "DriftFinding",
     "ImmutableContentChanged",
     "PublishReport",
+    "locale_incomplete_characters",
     "_reuse_or_insert_version",
     "publish",
     "verify",

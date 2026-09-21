@@ -52,6 +52,8 @@ chapter_runs = sa.Table(
     sa.Column("meeting_context", sa.Text),
     # FREE_CHAT 배경 키. 그 외 NULL
     sa.Column("background", sa.Text),
+    # 이 run이 pin한 콘텐츠 언어(migration 0025). FK 강제는 스냅샷 6컬럼 FK가 대신 한다.
+    sa.Column("locale", sa.Text, nullable=False, server_default=sa.text("'ko'")),
     # 음성 채널의 voice-service Voice UUID. 정본은 플랫폼 api의 캐릭터→Voice
     # 매핑이고 run 생성 때 받아 pin한다. NULL이면 자막 폴백(구 행 호환).
     # 0008 이전 이름은 voice_set 이었다(값 동일)
@@ -80,6 +82,10 @@ chapter_runs = sa.Table(
     sa.CheckConstraint(
         "status IN ('ACTIVE','RESOLVING','COMPLETED','ABANDONED')",
         name="ck_chapter_runs_status",
+    ),
+    sa.CheckConstraint(
+        "locale ~ '^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$'",
+        name="ck_chapter_runs_locale",
     ),
     sa.UniqueConstraint("id", "content_release_id", name="uq_chapter_runs_id_release"),
     sa.Index("idx_chapter_runs_owner", "user_id", "character_uid", sa.text("started_at DESC")),
@@ -115,6 +121,7 @@ run_content_snapshots = sa.Table(
     sa.Column("release_id", sa.Text, nullable=False),
     sa.Column("character_uid", sa.Uuid(as_uuid=True), nullable=False),
     sa.Column("chapter_uid", sa.Uuid(as_uuid=True), nullable=False),
+    sa.Column("locale", sa.Text, nullable=False, server_default=sa.text("'ko'")),
     sa.Column("character_version_id", sa.BigInteger, nullable=False),
     sa.Column("chapter_version_id", sa.BigInteger, nullable=False),
     sa.Column("generation_profile_version_id", sa.BigInteger, nullable=False),
@@ -141,6 +148,7 @@ run_content_snapshots = sa.Table(
             "release_id",
             "character_uid",
             "chapter_uid",
+            "locale",
             "chapter_version_id",
             "generation_profile_version_id",
         ],
@@ -148,6 +156,7 @@ run_content_snapshots = sa.Table(
             "content.release_chapters.release_id",
             "content.release_chapters.character_uid",
             "content.release_chapters.chapter_uid",
+            "content.release_chapters.locale",
             "content.release_chapters.chapter_version_id",
             "content.release_chapters.generation_profile_version_id",
         ],

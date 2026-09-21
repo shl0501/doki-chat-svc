@@ -5,7 +5,7 @@
 가짜 assessment로 ch1~3을 PASS시켜(실 provider 호출 없음) 그 playthrough를 만든 뒤,
 통화 챕터에서만 pipeline factory를 실제 `PipelineFactory(EnvRoleClientFactory())`로
 바꿔 낀다. 통화 챕터의 번들은 `assessment: null`이라 대사 생성 말고는 아무 provider도
-부르지 않는다(assessor 호출 0회 — CLAUDE.md §5 참고).
+부르지 않는다(assessor 호출 0회).
 
 `--dry-run`(기본값)은 컴파일된 첫 사용자 턴의 대사 프롬프트만 출력하고 provider를
 부르지 않는다. `--live`는 오프닝 검토용 생성 1회 + `--turns`만큼의 실제 사용자 턴을

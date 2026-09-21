@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import os
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 
 import pytest
 
@@ -125,6 +125,180 @@ def seed_retired_axis_defaults(engine) -> None:
             )
 
 
+def bridge_locale_axis(engine) -> Callable[[], None]:
+    """Make current content writes work against a pre-0025 window.
+
+    migration 0025 이후 현행 writer는 콘텐츠 발행과 run 생성에 항상 locale을
+    쓴다. 마이그레이션 윈도우 시험은 DB를 pre-0025 리비전으로 옮겨두고 데이터를
+    심으므로, 여기서 그 리비전의 DDL만 임시로 올린다. 반환 함수를 호출하면
+    구조를 되돌려 뒤따르는 command.upgrade(config, "head")가 0025를 다시
+    적용할 수 있게 한다. DDL은 migration 0025와 한 쌍으로 유지한다.
+    0025가 이미 적용된 스키마에서 호출하면 아무 것도 하지 않는다 — 이 경우
+    undo는 진짜 0025 컬럼을 지우면 안 되므로 no-op이다.
+    """
+
+    import sqlalchemy as sa
+
+    _LOCALE_GRAMMAR = "locale ~ '^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$'"
+    _MEMBERSHIP_LOCAL = (
+        "release_id, character_uid, chapter_uid, "
+        "chapter_version_id, generation_profile_version_id"
+    )
+    with engine.begin() as connection:
+        already_applied = (
+            connection.execute(
+                sa.text(
+                    "SELECT 1 FROM information_schema.columns "
+                    "WHERE table_schema='content' AND table_name='release_chapters' "
+                    "AND column_name='locale'"
+                )
+            ).first()
+            is not None
+        )
+    if already_applied:
+
+        def undo() -> None:
+            return None
+
+        return undo
+    with engine.begin() as connection:
+        connection.execute(
+            sa.text(
+                "ALTER TABLE content.release_chapters "
+                "ADD COLUMN locale TEXT NOT NULL DEFAULT 'ko'"
+            )
+        )
+        connection.execute(
+            sa.text(
+                "ALTER TABLE content.release_chapters "
+                "ADD CONSTRAINT ck_content_release_chapters_locale "
+                f"CHECK ({_LOCALE_GRAMMAR})"
+            )
+        )
+        connection.execute(
+            sa.text(
+                "ALTER TABLE content.release_chapters "
+                "DROP CONSTRAINT pk_content_release_chapters"
+            )
+        )
+        connection.execute(
+            sa.text(
+                "ALTER TABLE content.release_chapters "
+                "ADD CONSTRAINT pk_content_release_chapters "
+                "PRIMARY KEY (release_id, character_uid, chapter_uid, locale)"
+            )
+        )
+        connection.execute(
+            sa.text(
+                "ALTER TABLE content.release_chapters "
+                "ADD CONSTRAINT uq_release_chapters_locale_snapshot UNIQUE ("
+                "release_id, character_uid, chapter_uid, locale, "
+                "chapter_version_id, generation_profile_version_id)"
+            )
+        )
+        connection.execute(
+            sa.text(
+                "ALTER TABLE runtime.chapter_runs "
+                "ADD COLUMN locale TEXT NOT NULL DEFAULT 'ko'"
+            )
+        )
+        connection.execute(
+            sa.text(
+                "ALTER TABLE runtime.chapter_runs "
+                "ADD CONSTRAINT ck_chapter_runs_locale "
+                f"CHECK ({_LOCALE_GRAMMAR})"
+            )
+        )
+        connection.execute(
+            sa.text(
+                "ALTER TABLE runtime.run_content_snapshots "
+                "ADD COLUMN locale TEXT NOT NULL DEFAULT 'ko'"
+            )
+        )
+        connection.execute(
+            sa.text(
+                "ALTER TABLE runtime.run_content_snapshots "
+                "DROP CONSTRAINT fk_run_content_snapshots_chapter_membership"
+            )
+        )
+        connection.execute(
+            sa.text(
+                "ALTER TABLE runtime.run_content_snapshots "
+                "ADD CONSTRAINT fk_run_content_snapshots_chapter_membership "
+                "FOREIGN KEY (release_id, character_uid, chapter_uid, locale, "
+                "chapter_version_id, generation_profile_version_id) "
+                "REFERENCES content.release_chapters ("
+                "release_id, character_uid, chapter_uid, locale, "
+                "chapter_version_id, generation_profile_version_id) "
+                "ON DELETE RESTRICT"
+            )
+        )
+
+    def undo() -> None:
+        """migration 0025.downgrade와 같은 순서로 브리지 DDL을 되돌린다."""
+
+        with engine.begin() as connection:
+            connection.execute(
+                sa.text(
+                    "ALTER TABLE runtime.run_content_snapshots "
+                    "DROP CONSTRAINT fk_run_content_snapshots_chapter_membership"
+                )
+            )
+            connection.execute(
+                sa.text("ALTER TABLE runtime.run_content_snapshots DROP COLUMN locale")
+            )
+            connection.execute(
+                sa.text(
+                    "ALTER TABLE runtime.run_content_snapshots "
+                    "ADD CONSTRAINT fk_run_content_snapshots_chapter_membership "
+                    f"FOREIGN KEY ({_MEMBERSHIP_LOCAL}) "
+                    "REFERENCES content.release_chapters (" 
+                    "release_id, character_uid, chapter_uid, "
+                    "chapter_version_id, generation_profile_version_id) "
+                    "ON DELETE RESTRICT"
+                )
+            )
+            connection.execute(
+                sa.text(
+                    "ALTER TABLE runtime.chapter_runs "
+                    "DROP CONSTRAINT ck_chapter_runs_locale"
+                )
+            )
+            connection.execute(
+                sa.text("ALTER TABLE runtime.chapter_runs DROP COLUMN locale")
+            )
+            connection.execute(
+                sa.text(
+                    "ALTER TABLE content.release_chapters "
+                    "DROP CONSTRAINT uq_release_chapters_locale_snapshot"
+                )
+            )
+            connection.execute(
+                sa.text(
+                    "ALTER TABLE content.release_chapters "
+                    "DROP CONSTRAINT pk_content_release_chapters"
+                )
+            )
+            connection.execute(
+                sa.text(
+                    "ALTER TABLE content.release_chapters "
+                    "ADD CONSTRAINT pk_content_release_chapters "
+                    "PRIMARY KEY (release_id, character_uid, chapter_uid)"
+                )
+            )
+            connection.execute(
+                sa.text(
+                    "ALTER TABLE content.release_chapters "
+                    "DROP CONSTRAINT ck_content_release_chapters_locale"
+                )
+            )
+            connection.execute(
+                sa.text("ALTER TABLE content.release_chapters DROP COLUMN locale")
+            )
+
+    return undo
+
+
 def open_disposable_engine():
     """Yield an engine against the gate-owned disposable PostgreSQL, migrated to head.
 
@@ -212,6 +386,7 @@ __all__ = [
     "PostgresTestConfigurationError",
     "RETIRED_AXIS_DEFAULTS",
     "content_clean_scope",
+    "bridge_locale_axis",
     "open_disposable_engine",
     "read_current_database_read_only",
     "require_disposable_postgres_identity",

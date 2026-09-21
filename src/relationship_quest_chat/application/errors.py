@@ -27,6 +27,7 @@ __all__ = [
     "GenerationFailure",
     "GenerationCapacityExceeded",
     "IdempotencyKeyReused",
+    "LocaleNotAvailable",
     "OpeningWindowClosed",
     "InvalidPagination",
     "ProviderUnconfigured",
@@ -53,6 +54,15 @@ class CharacterNotFound(ApplicationError, KeyError):
 
 class ChapterNotFound(ApplicationError, KeyError):
     """The requested chapter UID is not a member of the selected release and character."""
+
+
+class LocaleNotAvailable(ApplicationError, KeyError):
+    """The chapter is a member of the release but has no content for the locale.
+
+    Locale availability is judged by content existence only — the release either
+    carries that chapter's language variant or it does not. There is no flag that
+    turns a locale on.
+    """
 
 
 class InvalidPagination(ApplicationError, ValueError):
@@ -145,7 +155,7 @@ class GenerationFailure(RuntimeError):
 class AssessmentBarrierTimeout(RuntimeError):
     """An assessment barrier gave up waiting for the outbox worker.
 
-    Spec §6's barrier discipline (and CLAUDE.md §9.4's older pitfall): when the
+    Spec §6's barrier discipline: when the
     assessments a decision depends on have not landed, the decision is **not** made
     from an estimated state.
 

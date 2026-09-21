@@ -41,6 +41,7 @@ from relationship_quest_chat.application.errors import (
     GenerationFailure,
     IdempotencyKeyReused,
     InvalidPagination,
+    LocaleNotAvailable,
     OpeningWindowClosed,
     ProviderUnconfigured,
     RunNotFound,
@@ -305,6 +306,13 @@ HTTP_EXCEPTION_TABLE: tuple[tuple[type[BaseException], HttpMapping], ...] = (
         HttpMapping(
             404,
             _static("CHAPTER_NOT_FOUND", retryable=False, message=_key_error_message),
+        ),
+    ),
+    (
+        LocaleNotAvailable,
+        HttpMapping(
+            409,
+            _static("LOCALE_NOT_AVAILABLE", retryable=False, message=_key_error_message),
         ),
     ),
     (

@@ -25,6 +25,12 @@ from relationship_quest_chat.domain.prompting.relationship_profiles import (
     ChapterRelationshipProfileSpec,
 )
 
+#: 콘텐츠 변형 축(content locale). 소문자 2~3자 + 선택적 하위 태그(ko·en·pt-BR) —
+#: migration 0025의 문법 check와 같다. 새 언어는 이 튜플 확장 하나로 들어오고
+#: DB migration은 필요 없다. 발행 여부 판정은 플래그가 아니라 콘텐츠 존재로 한다.
+SUPPORTED_CONTENT_LOCALES: tuple[str, ...] = ("ko", "en")
+DEFAULT_CONTENT_LOCALE = "ko"
+
 
 def canonical_json(value: object) -> bytes:
     return json.dumps(
@@ -144,6 +150,7 @@ class CompiledReleaseChapter:
     chapter_revision: str
     generation_profile_revision: str
     number: int
+    locale: str = DEFAULT_CONTENT_LOCALE
 
     def material(self) -> list[object]:
         return [
@@ -153,6 +160,7 @@ class CompiledReleaseChapter:
             self.chapter_revision,
             self.generation_profile_revision,
             self.number,
+            self.locale,
         ]
 
 
@@ -291,9 +299,11 @@ __all__ = [
     "CompiledRelease",
     "CompiledReleaseChapter",
     "CompiledReleaseCharacter",
+    "DEFAULT_CONTENT_LOCALE",
     "GenerationModelConfigSelection",
     "GenerationProfile",
     "RunContentBundle",
+    "SUPPORTED_CONTENT_LOCALES",
     "aggregate_revision",
     "canonical_hash",
     "canonical_json",

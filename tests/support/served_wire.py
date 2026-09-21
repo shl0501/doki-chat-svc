@@ -95,7 +95,8 @@ def _prior_chapter_transcripts(
     quest: QuestSpec, required_predecessors: tuple[UUID, ...]
 ) -> tuple[ChapterDialogueArchive, ...]:
     """실제 다음 챕터가 받는 carryover와 같은 모양 — 각 선행 챕터를 그 챕터의
-    `target_stage`로 PASS 완주한 것으로 합성한다(§CLAUDE.md 1.13 carryover 서빙 경로).
+    `target_stage`로 PASS 완주한 것으로 합성한다(carryover 서빙 경로 —
+    docs/agents/current-state.md).
     `NO_CARRYOVER_EVALUATION_POLICY`로 건너뛰면 PAST_CHAPTER_START/END 렌더링 경로가
     스냅샷에서 통째로 빠지므로 실제 서빙 경로를 그대로 탄다.
     """

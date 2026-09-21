@@ -28,6 +28,7 @@ from relationship_quest_chat.application.errors import (
     SafetyEvaluationFailed,
     SafetyPolicyBlocked,
 )
+from relationship_quest_chat.domain.content.aggregates import DEFAULT_CONTENT_LOCALE
 from relationship_quest_chat.operations.snapshot import (
     OperationalSnapshot,
     OperationsSnapshotUnavailable,
@@ -95,6 +96,7 @@ class _StubStore:
         voice_id: str | None = None,
         user_display_name: str | None = None,
         background: str | None = None,
+        locale: str = DEFAULT_CONTENT_LOCALE,
     ) -> dict[str, Any]:
         self.create_calls.append(
             {
@@ -104,6 +106,7 @@ class _StubStore:
                 "carryover_from_run_id": carryover_from_run_id,
                 "voice_id": voice_id,
                 "background": background,
+                "locale": locale,
             }
         )
         self.user_ids.append(user_id)
@@ -187,6 +190,7 @@ class _StubStore:
         voice_id: str | None = None,
         user_display_name: str | None = None,
         background: str | None = None,
+        locale: str = DEFAULT_CONTENT_LOCALE,
     ) -> dict[str, Any]:
         self.session_calls.append(
             {
@@ -199,6 +203,7 @@ class _StubStore:
                 "voice_id": voice_id,
                 "user_display_name": user_display_name,
                 "background": background,
+                "locale": locale,
             }
         )
         return {"runId": "run_journey"}
@@ -544,6 +549,7 @@ def test_open_chapter_session_requires_and_passes_idempotency_key(monkeypatch) -
             "voice_id": None,
             "user_display_name": None,
             "background": None,
+            "locale": "ko",
         }
     ]
 
@@ -608,6 +614,39 @@ def test_openapi_documents_voice_id_not_the_retired_name(monkeypatch) -> None:
         assert "voiceSet" not in properties, name
 
 
+@pytest.mark.parametrize("endpoint", ["session", "runs"])
+def test_locale_is_pinned_from_the_session_body(monkeypatch, endpoint) -> None:
+    """`locale` 은 run 이 pin 할 콘텐츠 언어다. 지원 토큰이면 그대로 넘긴다."""
+    client, store = _client_with_stub_store(monkeypatch)
+
+    response = _post_voice_body(client, endpoint, {"locale": "en"})
+
+    assert response.status_code == 200
+    calls = store.session_calls if endpoint == "session" else store.create_calls
+    assert calls[0]["locale"] == "en"
+
+
+@pytest.mark.parametrize("endpoint", ["session", "runs"])
+def test_unsupported_locale_is_rejected_before_the_store(monkeypatch, endpoint) -> None:
+    client, store = _client_with_stub_store(monkeypatch)
+
+    response = _post_voice_body(client, endpoint, {"locale": "zz"})
+
+    assert response.status_code == 400
+    error = response.json()["detail"]["error"]
+    assert error["code"] == "LOCALE_UNSUPPORTED"
+    assert error["message"] == "locale must be one of: ko, en"
+    assert store.create_calls == [] and store.session_calls == []
+
+
+def test_openapi_documents_the_locale_axis(monkeypatch) -> None:
+    client, _ = _client_with_stub_store(monkeypatch)
+
+    schemas = client.get("/openapi.json").json()["components"]["schemas"]
+    for name in ("OpenChapterSessionBody", "CreateRunBody"):
+        assert "locale" in schemas[name]["properties"], name
+
+
 def test_create_run_passes_carryover_from_run_id_through(monkeypatch) -> None:
     client, store = _client_with_stub_store(monkeypatch)
 
@@ -629,6 +668,7 @@ def test_create_run_passes_carryover_from_run_id_through(monkeypatch) -> None:
             "carryover_from_run_id": "run_ch1_pass",
             "voice_id": None,
             "background": None,
+            "locale": "ko",
         }
     ]
 

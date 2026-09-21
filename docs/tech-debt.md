@@ -65,14 +65,15 @@ turn 0 오프닝 이관) 뒤의 잔재다. 항목마다 근거 경로를 적었�
 | 대상 | 수정 | 상태 |
 |---|---|---|
 | `apps/poc-web/tsconfig.app.json:26-30` | 주석 + `exclude` 삭제. vitest ^4.1.10 이 devDependency 에 있고 `test` 스크립트가 있다. 세 테스트 파일 모두 `from 'vitest'` 명시 import 라 `types` 추가 불필요 | 미착수 |
-| `CLAUDE.md:916-918` (§9-19) | "poc-web 에 테스트 러너가 없다" → vitest 있음, `npm test` 가 돈다, CI 배선은 아직(별도 작업) | 완료(2026-09-07 CLAUDE.md 현행화, 미커밋) |
-| `CLAUDE.md:392` | `migrations/versions/0001_chat_schema.py` → `0001_initial_schema.py` | 완료(2026-09-07 CLAUDE.md 현행화, 미커밋) |
+| (구) `CLAUDE.md` §9-19 | "poc-web 에 테스트 러너가 없다" → vitest 있음, `npm test` 가 돈다, CI 배선은 아직(별도 작업) | 완료(2026-09-07 현행화; 2026-09-18 CLAUDE.md 개편으로 구 §소멸) |
+| (구) `CLAUDE.md` | `migrations/versions/0001_chat_schema.py` → `0001_initial_schema.py` | 완료(2026-09-07 현행화; 2026-09-18 CLAUDE.md 개편으로 구 §소멸) |
 | `README.md:540-542` | 현행 pin 기준: `first-meeting-cafe-han-musical-v8.json` 을 고치지 말고 `…-v9` 를 만든 뒤 새 `han-seoyun-quest-v11` 이 pin (현재 `han-seoyun-quest-v10.json:14` 가 v8 pin) | 미착수 |
 | `tests/conftest.py:132-134` | "until 0005 moves them" — 0005 는 없다. 사실만 남긴다 | 미착수 |
 | `tests/integration/journey/test_chapter_catalog.py:4` | `tests/test_content_runtime_definitions.py` 참조 삭제(파일 없음) | 완료(`6eede861`) |
 | `tests/application/test_chapter_runtime.py`(옛 626행) | `tests/test_first_date_replay.py` → `packages/relationship-quest-eval/tests/test_first_date_replay.py` | 미착수 |
 | `tests/integration/journey/test_live_generation.py:8` | `tests/test_poc_generation.py` 참조 문장 삭제(파일 없음) | 미착수 |
 | `tests/integration/journey/test_live_play_acceptance.py:5` | `tests/test_split_chapter_live.py` → `packages/relationship-quest-eval/tests/test_split_chapter_live.py` | 미착수 |
+| `CLAUDE.md` | 95KB 현행 문서 → 39줄 진입점. 현행 동작·함정은 `docs/agents/current-state.md`, 역사 서술은 결정 인덱스로 이동 | 완료(2026-09-18, 미커밋) |
 
 ## C. 구조 개선 — 동작 불변, 소규모
 
@@ -151,7 +152,7 @@ turn 0 오프닝 이관) 뒤의 잔재다. 항목마다 근거 경로를 적었�
 | `tests/test_wang_*` 7파일(17개, 694줄) | 형태 | `RETIRED` 퀘스트의 불변 리비전 문구·수치 재생. `data/`·`docs/character-authoring/` 은 유지 |
 | `tests/test_hexagonal_boundaries.py` 부재·이름 가드 13개(`*_is_gone`·`*_left_the_serving_tree`·`ALIAS_*`·`LEGACY_*_NAMES`·`test_application_service_tests_do_not_import_http_adapter`) | 부재 | 이미 끝난 이관의 경로 12개·옛 이름 43개 — 다시 실패할 경로가 없음. 마지막 것은 새 테스트 레이어 가드가 대체 |
 | `tests/test_application_boundaries_exports.py`(4) | 스모크 | `callable(...)`·`is not` 단언 + `find_spec` 부재 2줄 |
-| `tests/test_admin_surface_retired.py`(7) | 문구 | pyproject·roles.yaml·Dockerfile·smoke 스크립트·CLAUDE.md·SQL 주석의 문구 대조 |
+| `tests/test_admin_surface_retired.py`(7) | 문구 | 완료(`7d224df2`). pyproject·roles.yaml·Dockerfile·smoke 스크립트·SQL 주석의 문구 대조였다 |
 | `find_spec(...) is None` 부재 단언 6개(`test_chapter_snapshot`, `test_split_generation`, `test_split_run_repository_contract`, `test_chat_worker`, `test_outbound_internal_tts`, `test_legacy_path_retired::test_retired_runtime_modules_are_absent`) | 부재 | 위와 같음 |
 | `tests/test_outbound_internal_tts.py::test_outbound_doc_matches_the_code_catalog`·`::test_deployment_docs_describe_the_tts_dispatch_mode_variable`, `tests/test_db_ops_content_release.py::test_console_script_is_retired_in_favour_of_repository_module` | 문구 | 문서 본문·pyproject 부재 대조 |
 | 죽은 헬퍼 9개: `support/content_artifacts.py` 의 `CompleteCharacterArtifact`·`write_complete_character_artifact`·`write_member_archive`·`write_data_archive`, `support/active_content.py::active_profile_revisions`, `content_contracts.py` 의 `archived_predecessor_keys`·`model_pipeline`·`published_prompt_versions`·`published_model_config_versions` | 참조 0 | grep 전수 |
@@ -184,7 +185,7 @@ turn 0 오프닝 이관) 뒤의 잔재다. 항목마다 근거 경로를 적었�
 
 - `data/` 13개 하위 디렉터리 전부 — 모두 로드되고 `docker/chat-svc.Dockerfile:46` 이 이미지에 COPY 한다. 옛 revision 파일은 "제자리 수정 금지" 규칙의 결과다.
 - `docs/character-authoring/` — `tests/support/character_pack_template.py` 와 `tests/domain/content/test_character_pack_templates.py` 가 읽는다(`test_wang_dagyeong_r2_*` 는 `7d224df2` 에서 삭제).
-- `packages/relationship-quest-eval/.../legacy/` — CLAUDE.md:397-419 의도적 보존.
+- `packages/relationship-quest-eval/` — git 미추적 잔재(`legacy/`·`observability/`·`testing/` 빈 디렉터리 골격). 구 CLAUDE.md의 보존 지시는 2026-09-18 개편으로 소멸했고, 현행 서술은 `docs/agents/current-state.md` 함정 3.
 - `tests/architecture/test_legacy_path_retired.py` — import 그래프 가드.
 - `chat_generation_worker/`(1,899줄) — `deploy/roles.yaml:25-27` 이 부활 계약을 문서화한 휴면 코드.
 - (파일 없음 — `c4ddc61f` 에서 삭제) `tests/test_admin_publication_adapter.py:48-51`, `tests/test_content_cli_main.py:60-63` 의 `RQC_*_MODEL_CONFIG_VERSION` setenv — env override 가 authored 기본값을 이기지 못한다는 의도적 부정 증명.

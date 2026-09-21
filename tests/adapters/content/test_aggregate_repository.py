@@ -583,6 +583,7 @@ def test_postgres_catalog_queries_project_no_payloads_and_can_use_membership_ind
                         release_id=report.release_id,
                         character_uid=FIRST_CHARACTER_UID,
                         chapter_uid=FIRST_CHAPTER_UID,
+                        membership_locale="ko",
                     ).compile(
                         dialect=pg_content_clean.dialect,
                         compile_kwargs={"literal_binds": True},
@@ -594,13 +595,15 @@ def test_postgres_catalog_queries_project_no_payloads_and_can_use_membership_ind
     assert "idx_release_characters_page" in _plan_indexes(list_plan)
     membership_indexes = _plan_indexes(membership_plan)
     assert "uq_release_characters_snapshot_target" in membership_indexes
-    # The chapter predicate fixes release, character, and chapter. PostgreSQL may
-    # choose either the character-page index or either exact-identity unique index;
-    # all stay within the published membership table and avoid history/payload scans.
+    # 챕터 조건은 release, character, chapter, locale을 모두 고정한다(migration
+    # 0025). PostgreSQL은 캐릭터 페이지 인덱스나 exact-identity unique 인덱스
+    # 아무거나 고를 수 있다. 어느 쪽이든 발행된 membership 테이블 안에 머무르고
+    # history/payload 스캔을 피한다.
     assert membership_indexes & {
         "idx_release_chapters_character",
         "pk_content_release_chapters",
         "uq_release_chapters_snapshot_target",
+        "uq_release_chapters_locale_snapshot",
     }
 
 

@@ -457,7 +457,8 @@ def test_opening_bump_rejects_a_malformed_opening_or_unknown_chapter(tmp_path: P
 def test_settlement_versions_bump_moves_only_the_affinity_gated_definitions(
     tmp_path: Path,
 ) -> None:
-    """버전 문자열도 정의 파일을 손으로 고치지 않고 leaf 로 체인 재발급한다(CLAUDE.md §9-25).
+    """버전 문자열도 정의 파일을 손으로 고치지 않고 leaf 로 체인 재발급한다
+    (`docs/agents/current-state.md` 함정 1).
 
     게이트를 저작하지 않은 계약(자유 통화)은 재발급 목록에 아예 들어오지 않아야 한다 —
     그쪽 정산 digest 가 바이트 동일해야 하기 때문이다.

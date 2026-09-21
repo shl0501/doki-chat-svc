@@ -23,6 +23,7 @@ from relationship_quest_chat.application.errors import (
     ContentReleaseInvalid,
     GenerationFailure,
     InvalidPagination,
+    LocaleNotAvailable,
     OpeningWindowClosed,
     RunNotFound,
 )
@@ -253,6 +254,28 @@ def test_session_keeps_the_journey_specific_chapter_mismatch_code(monkeypatch) -
 
     assert response.status_code == 400
     assert response.json()["detail"]["error"]["code"] == "CHAPTER_NOT_IN_CHARACTER"
+
+
+def test_locale_not_available_is_a_conflict(monkeypatch) -> None:
+    """발행물이 없는 언어는 409 다 — 세션을 막는 충돌이고 재시도로 해소되지 않는다."""
+    response = _client(
+        monkeypatch,
+        LocaleNotAvailable(
+            "chapter 4a0d2292-c644-42ad-852f-97a892854fdd has no en content in this release"
+        ),
+    ).post(
+        "/v1/me/characters/c6fca6ba-406f-4ec2-a3dd-9677f7215dfe"
+        "/chapters/4a0d2292-c644-42ad-852f-97a892854fdd/session",
+        json={},
+        headers={"Idempotency-Key": "locale-not-available"},
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"]["error"] == {
+        "code": "LOCALE_NOT_AVAILABLE",
+        "message": "chapter 4a0d2292-c644-42ad-852f-97a892854fdd has no en content in this release",
+        "retryable": False,
+    }
 
 
 @pytest.mark.parametrize("limit", ["0", "101", "not-a-number"])

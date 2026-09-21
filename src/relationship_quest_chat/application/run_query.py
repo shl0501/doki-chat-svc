@@ -200,6 +200,7 @@ class RunQuery:
             "characterSlug": rec.character_slug,
             "chapterUid": str(rec.chapter_uid),
             "chapterSlug": rec.chapter_slug,
+            "locale": rec.locale,
             "chapter": {
                 "status": snap.status.value,
                 "title": display.title,

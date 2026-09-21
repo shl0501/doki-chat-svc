@@ -21,7 +21,11 @@ from relationship_quest_chat.domain.assessment.models import (
 )
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
 from relationship_quest_chat.domain.chapter.snapshot import ChapterSnapshot
-from relationship_quest_chat.domain.content.aggregates import AggregateVersionRef, RunContentBundle
+from relationship_quest_chat.domain.content.aggregates import (
+    DEFAULT_CONTENT_LOCALE,
+    AggregateVersionRef,
+    RunContentBundle,
+)
 from relationship_quest_chat.domain.generation_result_read import MAX_CANONICAL_RESULTS
 from relationship_quest_chat.domain.turn_output import (
     GenerationAttemptDisposition,
@@ -317,6 +321,8 @@ class NewRun:
     #: FREE_CHAT 챕터(자유 통화)가 시작할 때 고른 배경 키. 그 외 챕터는 언제나 None이다 —
     #: 배경은 챕터 계약이 아니라 이 run의 선택이므로 여기서 한 번 pin하고 바뀌지 않는다.
     background: str | None = None
+    #: 이 run이 pin한 콘텐츠 언어. 세션을 열 때 결정되어 run에 고정된다.
+    locale: str = DEFAULT_CONTENT_LOCALE
 
     def __post_init__(self) -> None:
         _require_uuid(self.character_uid, "character_uid")
@@ -345,6 +351,8 @@ class PersistedRun:
     user_display_name: str | None = None
     # NewRun.background 그대로 — FREE_CHAT run의 배경 키, 그 외 챕터는 None이다.
     background: str | None = None
+    # NewRun.locale 그대로 — 이 run이 pin한 콘텐츠 언어.
+    locale: str = DEFAULT_CONTENT_LOCALE
 
 
 @dataclass(frozen=True, slots=True)

@@ -219,7 +219,8 @@ def plan_bump(
     """`openings`: chapterId → 저작된 첫 마디 `{"text": ...}`.
 
     `--bundle`처럼 chapter_definition 위의 체인(정의 → quest → manifest)을 재발급하는 leaf다.
-    정의 파일은 손으로 만들지 않는다(CLAUDE.md §9-25) — 첫 마디도 이 경로로만 들어간다.
+    정의 파일은 손으로 만들지 않는다(`docs/agents/current-state.md` 함정 1) —
+    첫 마디도 이 경로로만 들어간다.
 
     `settlement_versions`: (settlementRuleSetVersion, metricCatalogVersion). 공략도 게이트를
     저작한 활성 정의만 새 쌍으로 재발급한다. 게이트를 저작하지 않은 계약(아카이브 정의·자유

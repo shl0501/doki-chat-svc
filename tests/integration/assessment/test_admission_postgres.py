@@ -20,7 +20,7 @@ from relationship_quest_chat.ports.chapter_run_repository import (
 )
 from tests.support.assessment_results import stored_result_for_turn
 from tests.support.generation_jobs import commit_ready_text, configure, start, terminal_fence_rows
-from tests.support.postgres import seed_retired_axis_defaults
+from tests.support.postgres import bridge_locale_axis, seed_retired_axis_defaults
 from tests.support.run_scenarios import created_run, enqueue_turns, postgres_contract_repository
 
 pytestmark = pytest.mark.pg
@@ -222,6 +222,8 @@ def test_migration_backfills_active_generation_and_failed_assessment(pg_clean):
     try:
         # 0024 이전 writer가 직접 쓰던 은퇴 축 컬럼을 현재 writer 대신 시험에서 채운다.
         seed_retired_axis_defaults(pg_clean)
+        # 현행 writer는 항상 locale을 쓰므로 pre-0025 윈도우에도 0025 DDL을 임시로 올린다.
+        undo_locale_bridge = bridge_locale_axis(pg_clean)
         repo = postgres_contract_repository(pg_clean)
         created_run(repo, "pre-migration", user_id="member")
         from tests.support.free_chat_storage import free_chat_content, new_run
@@ -247,6 +249,8 @@ def test_migration_backfills_active_generation_and_failed_assessment(pg_clean):
                     "VALUES ('pre-job','pre-migration',2,'m','hello','GENERATING_TEXT',1)"
                 )
             )
+        # 브리지를 치워야 upgrade(head)가 0025를 다시 적용할 수 있다.
+        undo_locale_bridge()
         command.upgrade(cfg, "head")
         from relationship_quest_chat.adapters.storage.postgres.admission import backfill
         created_run(repo, "post-cutover", user_id="post-owner")
@@ -429,8 +433,12 @@ def test_upgrade_fences_old_writer_between_backfill_and_trigger_install(pg_clean
     command.downgrade(cfg, "0010_generation_terminal_index")
     # 0024 이전 writer가 직접 쓰던 은퇴 축 컬럼을 현재 writer 대신 시험에서 채운다.
     seed_retired_axis_defaults(pg_clean)
+    # 현행 writer는 항상 locale을 쓰므로 pre-0025 윈도우에도 0025 DDL을 임시로 올린다.
+    undo_locale_bridge = bridge_locale_axis(pg_clean)
     repo = postgres_contract_repository(pg_clean)
     created_run(repo, "migration-race", user_id="member")
+    # 브리지를 치워야 뒤따르는 upgrade(head)가 0025를 다시 적용할 수 있다.
+    undo_locale_bridge()
     original_read = Path.read_text
 
     def pause_at_trigger_install(path, *args, **kwargs):
@@ -478,6 +486,9 @@ def test_downgrade_fences_writers_before_zero_credit_guard(pg_clean):
     from alembic.config import Config
     from sqlalchemy.engine import Engine
 
+    # 이 시점의 writer는 head(0025 적용)에서 도므로 브리지가 필요 없다. 뒤따르는
+    # 동시 downgrade가 스스로 pre-0025 윈도우를 만들고, 마지막 upgrade(head)가
+    # 0025를 다시 적용한다.
     repo = postgres_contract_repository(pg_clean)
     created_run(repo, "downgrade-race", user_id="member")
     checked, resume = Event(), Event()

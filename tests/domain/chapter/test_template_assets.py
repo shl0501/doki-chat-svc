@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -241,7 +242,12 @@ def test_parse_chapter_assets_matches_the_file_loader_for_every_shipped_asset() 
     """파일 IO를 벗긴 순수 파서가 로더와 같은 스펙을 만든다 — Phase 2의 pg adapter가
     같은 함수를 재사용해도 `data/`와 byte 동일한 결과를 내는 근거다(설계 §8.1)."""
 
-    paths = sorted((REPO / "data" / "chapters").glob("*.json"))
+    paths = sorted(
+        path
+        for path in (REPO / "data" / "chapters").glob("*.json")
+        # EN 변형 자산은 M2(로케일 매니페스트)까지 출하 대상이 아니므로 여기서 제외한다.
+        if not re.search(r"-en-r[0-9]+[.]json$", path.name)
+    )
     background_count = sum(len(item) for item in SHIPPED_FREE_CHAT_BACKGROUND_ASSETS.values())
     asset_count = sum(len(item) for item in SHIPPED_CHAPTER_ASSETS.values())
     assert len(paths) == asset_count + background_count == 69

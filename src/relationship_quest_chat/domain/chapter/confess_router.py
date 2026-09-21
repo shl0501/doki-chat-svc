@@ -44,7 +44,7 @@ class ConfessRouter:
     precision-first v1, not a full-recall classifier: elliptical, pronoun-only, or
     indirect confessions ("우리 이제 그만 친구 하죠?") intentionally stay NORMAL_CHAT
     until a learned router has its own Golden set. Recall is only widened against a
-    dataset (CLAUDE.md §9-1), never speculatively.
+    dataset, never speculatively.
 
     Known residual risk, recorded rather than patched: the ask signal accepts 사귀 in
     any context, so a hypothetical message that both expresses affection and asks about
