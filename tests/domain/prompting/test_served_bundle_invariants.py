@@ -156,3 +156,23 @@ def test_current_manifest_selects_the_fixed_native_minimal_dialogue_model_only()
     assert selected.store is False
 
     assert len(active_bundle_revisions) == len(targets)
+
+
+def test_current_reply_suggestions_reserve_third_choice_for_safe_comedy() -> None:
+    source = FileContentSource(DATA)
+    instructions: set[str] = set()
+
+    for character_uid, chapter_uid in served_chapters():
+        quest = quest_for_character_uid(source, character_uid)
+        content = resolve_quest_chapter(source, quest, chapter_uid)
+        assert content.prompt_frame.reply_suggestions is not None
+        instructions.add(content.prompt_frame.reply_suggestions.instruction)
+
+    assert len(instructions) == 1
+    instruction = instructions.pop()
+    assert "답변 순서를 고정한다" in instruction
+    assert "3번은 첫 두 답변과 한눈에 구분될 만큼 과감하게" in instruction
+    assert "예상 밖의 비유, 말장난 또는 상황 반전으로 비틀되" in instruction
+    assert "현재 대화의 핵심에는 답한다" in instruction
+    assert "무작위 단어 나열" in instruction
+    assert "조롱, 모욕, 성적 농담" in instruction

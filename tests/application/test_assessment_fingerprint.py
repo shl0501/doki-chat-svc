@@ -98,12 +98,14 @@ def test_committed_input_fingerprint_is_unchanged(persisted_run, committed_input
     # 이 핀은 `pins.contentRef.releaseId`를 타고 활성 콘텐츠 릴리스 전체에 걸려 있어
     # 재발급이 있을 때마다 움직인다. 저장된 잡의 재현성은 그 잡이 자기 contentRef를
     # 함께 들고 있어서 성립하고, 이 값은 "지금 발행된 릴리스의 ch1"을 고정한다.
-    # 마지막 이동: 2026-09-20 추천 role을 포함한 새 콘텐츠 체인·profile 발행.
+    # 마지막 이동: 2026-09-21 세 번째 추천을 코믹 선택지로 고정한 새 프롬프트
+    # 콘텐츠 체인 발행. 이전 이동: 2026-09-20 추천 role을 포함한 새 콘텐츠
+    # 체인·profile 발행.
     # 이전 이동: 2026-09-19 locale 스탬프가 membership material에 들어가면서
     # release id가 이동했다(migration 0025). 그 전 이동: 2026-09-17 축 없는
     # `initialState`로 활성 정의 재발급.
     assert assessment_input_fingerprint(persisted_run, 1, committed_input) == (
-        "2dc79f59fa3a87be2d203589540628da47abb3166c9623745f7493cac661c921"
+        "eb9c365008113db96159827046e24501f7fe43b2fddcc98c2f8c70238b5470a4"
     )
 
 
