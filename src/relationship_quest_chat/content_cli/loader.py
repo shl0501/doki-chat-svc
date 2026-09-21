@@ -335,26 +335,28 @@ def _validate_active_quest_packs(
             continue
         definition = definitions[("quest", revision)]
         active_quests.append(
-            (key, parse_quest(revision, definition.payload, definition.content_hash))
+            (key, _locale, parse_quest(revision, definition.payload, definition.content_hash))
         )
 
-    seen_characters: dict[UUID, str] = {}
-    seen_chapters: dict[UUID, str] = {}
-    active_frame_revisions: set[str] = set()
-    for pointer_key, quest in active_quests:
+    # 정체성 검사는 locale 안에서 본다 — 같은 캐릭터·챕터가 언어마다 하나씩 있는 것이
+    # v2 매니페스트의 정상이고, 언어를 가로지르는 소유자 검사는 컴파일러가 한다.
+    seen_characters: dict[tuple[str, UUID], str] = {}
+    seen_chapters: dict[tuple[str, UUID], str] = {}
+    active_frame_revisions: dict[str, set[str]] = {}
+    for pointer_key, locale, quest in active_quests:
         if quest.schema_version != QUEST_SCHEMA_VERSION_V4:
             raise ContentLoadError("active quest must use character-quest-v4")
         if quest.character_uid is None:
             raise ContentLoadError(f"active quest {quest.quest_revision} is missing characterUid")
         if pointer_key != str(quest.character_uid):
             raise ContentLoadError("quest pointer key and characterUid differ")
-        previous_character = seen_characters.get(quest.character_uid)
+        previous_character = seen_characters.get((locale, quest.character_uid))
         if previous_character is not None:
             raise ContentLoadError(
                 f"duplicate characterUid {quest.character_uid} in {previous_character} and "
                 f"{quest.quest_revision}"
             )
-        seen_characters[quest.character_uid] = quest.quest_revision
+        seen_characters[locale, quest.character_uid] = quest.quest_revision
         # 활성 quest는 gate를 가진 메인 챕터 3개로 시작한다. 그 뒤에는 gate가 없는
         # FREE_CHAT 챕터(자유 통화)가 붙을 수 있다(설계 §2.10-8).
         gated = [
@@ -376,23 +378,26 @@ def _validate_active_quest_packs(
         for binding in quest.chapters:
             if binding.chapter_uid is None:
                 raise ContentLoadError(f"active quest {quest.quest_revision} is missing chapterUid")
-            previous = seen_chapters.get(binding.chapter_uid)
+            previous = seen_chapters.get((locale, binding.chapter_uid))
             if previous is not None:
                 raise ContentLoadError(
                     f"duplicate chapterUid {binding.chapter_uid} in {previous} and "
                     f"{quest.quest_revision}"
                 )
-            seen_chapters[binding.chapter_uid] = quest.quest_revision
+            seen_chapters[locale, binding.chapter_uid] = quest.quest_revision
             if binding.chapter_revision is None:
                 continue
             chapter = chapter_definitions[binding.chapter_revision]
             bundle = prompt_bundles[chapter.split_prompt_bundle_revision]
-            active_frame_revisions.add(bundle.effective_frame_revision)
+            active_frame_revisions.setdefault(locale, set()).add(bundle.effective_frame_revision)
 
-    if len(active_frame_revisions) > 1:
-        raise ContentLoadError(
-            f"active quest packs must use one prompt frame; found={sorted(active_frame_revisions)}"
-        )
+    # frame은 locale 자산이다 — 한 언어 안에서 하나면 된다(설계 §4.1).
+    for locale, revisions in sorted(active_frame_revisions.items()):
+        if len(revisions) > 1:
+            raise ContentLoadError(
+                f"active quest packs must use one prompt frame; locale={locale} "
+                f"found={sorted(revisions)}"
+            )
 
 
 def _validate_active_pointer_keys(tree: LoadedTree) -> None:

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -30,11 +30,30 @@ from relationship_quest_chat.domain.content.resolvers import (
     resolve_persona_v5,
     resolve_quest_chapter,
 )
-from relationship_quest_chat.domain.quest.models import parse_quest
+from relationship_quest_chat.domain.quest.models import QuestSpec, parse_quest
 
 
 class AggregateCompileError(ValueError):
     """An authored tree cannot be materialized into runtime aggregates."""
+
+
+@dataclass(slots=True)
+class _ReleaseAccumulator:
+    """locale 루프가 함께 채우는 릴리스 적재함.
+
+    캐릭터는 uid마다 하나, 챕터 버전은 (chapterUid, revision)마다 하나, generation
+    profile은 revision마다 하나다 — locale이 달라도 같은 자산을 가리키면 버전은 하나고
+    언어는 chapter membership 축에만 남는다.
+    """
+
+    characters: dict[UUID, CompiledCharacterVersion] = field(default_factory=dict)
+    character_memberships: dict[UUID, CompiledReleaseCharacter] = field(default_factory=dict)
+    chapters: dict[tuple[UUID, str], CompiledChapterVersion] = field(default_factory=dict)
+    chapter_memberships: list[CompiledReleaseChapter] = field(default_factory=list)
+    generation_profiles: dict[str, CompiledGenerationProfileVersion] = field(default_factory=dict)
+    #: chapterUid → 소유 캐릭터. locale 루프 바깥의 한 맵이라 언어가 달라도 소유자가
+    #: 갈리면 거절한다(설계 §4.2-2).
+    chapter_owners: dict[UUID, UUID] = field(default_factory=dict)
 
 
 class AggregateCompiler:
@@ -45,14 +64,18 @@ class AggregateCompiler:
         self,
         tree: LoadedTree,
         model_configs: GenerationModelConfigSelection,
-        *,
-        locale: str = DEFAULT_CONTENT_LOCALE,
     ) -> CompiledRelease:
-        if locale not in SUPPORTED_CONTENT_LOCALES:
-            raise AggregateCompileError(f"unsupported content locale: {locale}")
+        # 무엇을 컴파일할지는 인자가 아니라 manifest가 정한다 — ACTIVE pointer의 locale
+        # 집합이 곧 이 릴리스가 나르는 언어다(설계 §4.2-5, §5).
+        locales = tree.locales
+        if not locales:
+            raise AggregateCompileError("no active quest pointers")
+        for locale in locales:
+            if locale not in SUPPORTED_CONTENT_LOCALES:
+                raise AggregateCompileError(f"unsupported content locale: {locale}")
         try:
             validate_tree(tree)
-            return self._compile_validated(tree, model_configs, locale=locale)
+            return self._compile_validated(tree, model_configs, locales=locales)
         except AggregateCompileError:
             raise
         except (KeyError, ValueError) as exc:
@@ -65,134 +88,47 @@ class AggregateCompiler:
         tree: LoadedTree,
         model_configs: GenerationModelConfigSelection,
         *,
-        locale: str = DEFAULT_CONTENT_LOCALE,
+        locales: tuple[str, ...],
     ) -> CompiledRelease:
         definitions = {(item.kind, item.revision): item.payload for item in tree.definitions}
         _validate_all_chapter_owners(tree)
         source = LoadedTreeContentSource(tree)
-        quests = list_quests(source)
-        if any(quest.display_order is None for quest in quests):
-            missing = next(quest for quest in quests if quest.display_order is None)
-            raise AggregateCompileError(
-                f"active quest owner={missing.character_uid} revision={missing.quest_revision} "
-                "is missing display.order"
-            )
 
+        # 언어 중립 자산(model config)은 locale 루프 밖에서 한 번 해석한다.
         selected_payloads: dict[str, dict[str, Any]] = {}
         for role, revision in model_configs.by_role():
             resolve_model_config(source, revision)
             selected_payloads[role] = definitions["model_config", revision]
 
-        characters: list[CompiledCharacterVersion] = []
-        chapters: list[CompiledChapterVersion] = []
-        character_memberships: list[CompiledReleaseCharacter] = []
-        chapter_memberships: list[CompiledReleaseChapter] = []
-        generation_by_revision: dict[str, CompiledGenerationProfileVersion] = {}
-        seen_chapters: dict[UUID, UUID] = {}
+        release = _ReleaseAccumulator()
 
-        for quest in quests:
-            if quest.character_uid is None or quest.display_order is None:
+        # 기본 언어를 먼저 돈다 — 캐릭터 버전·membership은 언어마다 하나가 아니라
+        # 캐릭터마다 하나고, 그 자리는 ko가 있으면 ko가 차지한다.
+        for locale in sorted(locales, key=lambda item: (item != DEFAULT_CONTENT_LOCALE, item)):
+            quests = list_quests(source, locale=locale)
+            if any(quest.display_order is None for quest in quests):
+                missing = next(quest for quest in quests if quest.display_order is None)
                 raise AggregateCompileError(
-                    f"active quest revision={quest.quest_revision} lacks canonical identity"
+                    f"active quest owner={missing.character_uid} "
+                    f"revision={missing.quest_revision} is missing display.order"
                 )
-            first_binding = quest.chapters[0]
-            if first_binding.chapter_uid is None:
-                raise AggregateCompileError(
-                    f"active quest owner={quest.character_uid} revision={quest.quest_revision} "
-                    "has a chapter without chapterUid"
-                )
-            first_content = resolve_quest_chapter(source, quest, first_binding.chapter_uid)
-            resolve_character_pack(
-                source,
-                quest.quest_revision,
-                first_content.prompt_frame.revision,
-            )
-            resolve_persona_v5(source, quest.persona_revision)
-            persona_payload = definitions["persona", quest.persona_revision]
-            character_sources = _sources(
-                ("quest", quest.quest_revision),
-                ("persona", quest.persona_revision),
-            )
-            character_revision = aggregate_revision(character_sources)
-            character_projection = {
-                "characterUid": str(quest.character_uid),
-                "characterSlug": quest.character_slug,
-                "name": quest.display_name,
-                "tagline": quest.tagline,
-                "displayOrder": quest.display_order,
-                "persona": persona_payload,
-            }
-            character = CompiledCharacterVersion(
-                character_uid=quest.character_uid,
-                revision=character_revision,
-                character_slug=quest.character_slug,
-                name=quest.display_name,
-                tagline=quest.tagline,
-                display_order=quest.display_order,
-                persona=persona_payload,
-                sources=character_sources,
-                payload_hash=canonical_hash(character_projection),
-            )
-            characters.append(character)
-            character_memberships.append(
-                CompiledReleaseCharacter(
-                    character_uid=quest.character_uid,
-                    character_revision=character_revision,
-                    display_order=quest.display_order,
-                )
-            )
-
-            for number, binding in enumerate(quest.chapters, start=1):
-                if binding.chapter_uid is None or binding.chapter_revision is None:
-                    raise AggregateCompileError(
-                        f"active quest owner={quest.character_uid} revision={quest.quest_revision} "
-                        f"has an incomplete chapter at number={number}"
-                    )
-                previous_owner = seen_chapters.get(binding.chapter_uid)
-                if previous_owner is not None and previous_owner != quest.character_uid:
-                    raise AggregateCompileError(
-                        f"chapter owner changed: chapter={binding.chapter_uid} "
-                        f"owner={quest.character_uid} previous_owner={previous_owner}"
-                    )
-                seen_chapters[binding.chapter_uid] = quest.character_uid
-                content = resolve_quest_chapter(source, quest, binding.chapter_uid)
-                if content.prompt_frame.revision != first_content.prompt_frame.revision:
-                    raise AggregateCompileError(
-                        f"active quest owner={quest.character_uid} revision={quest.quest_revision} "
-                        f"uses multiple prompt frames at chapter={binding.chapter_uid}"
-                    )
-                generation = _generation_profile(
+            for quest in quests:
+                self._compile_quest(
+                    quest,
+                    locale=locale,
+                    source=source,
                     definitions=definitions,
-                    frame_revision=content.prompt_frame.revision,
-                    bundle_revision=content.prompt_bundle.revision,
                     selected_payloads=selected_payloads,
                     model_configs=model_configs,
-                )
-                generation_by_revision.setdefault(generation.revision, generation)
-                chapter = _chapter_candidate(
-                    definitions=definitions,
-                    quest_revision=quest.quest_revision,
-                    character_uid=quest.character_uid,
-                    chapter_uid=binding.chapter_uid,
-                    chapter_slug=binding.chapter_slug,
-                    number=number,
-                    required_predecessors=quest.predecessors(binding.chapter_uid),
-                    content=content,
-                )
-                chapters.append(chapter)
-                chapter_memberships.append(
-                    CompiledReleaseChapter(
-                        character_uid=quest.character_uid,
-                        chapter_uid=binding.chapter_uid,
-                        chapter_revision=chapter.revision,
-                        generation_profile_revision=generation.revision,
-                        number=number,
-                        locale=locale,
-                    )
+                    release=release,
                 )
 
-        characters.sort(key=lambda item: (item.display_order, str(item.character_uid)))
-        chapters.sort(
+        characters = sorted(
+            release.characters.values(),
+            key=lambda item: (item.display_order, str(item.character_uid)),
+        )
+        chapters = sorted(
+            release.chapters.values(),
             key=lambda item: (
                 next(
                     character.display_order
@@ -202,19 +138,139 @@ class AggregateCompiler:
                 str(item.character_uid),
                 item.number,
                 str(item.chapter_uid),
-            )
+            ),
         )
-        memberships = tuple(character_memberships) + tuple(chapter_memberships)
+        memberships = tuple(release.character_memberships.values()) + tuple(
+            release.chapter_memberships
+        )
         compiled = CompiledRelease(
             characters=tuple(characters),
             chapters=tuple(chapters),
             generation_profiles=tuple(
-                sorted(generation_by_revision.values(), key=lambda item: item.revision)
+                sorted(release.generation_profiles.values(), key=lambda item: item.revision)
             ),
             memberships=memberships,
             manifest_hash="",
         )
         return replace(compiled, manifest_hash=canonical_hash(compiled.manifest_material()))
+
+    def _compile_quest(
+        self,
+        quest: QuestSpec,
+        *,
+        locale: str,
+        source: LoadedTreeContentSource,
+        definitions: dict[tuple[str, str], dict[str, Any]],
+        selected_payloads: dict[str, dict[str, Any]],
+        model_configs: GenerationModelConfigSelection,
+        release: _ReleaseAccumulator,
+    ) -> None:
+        """한 locale의 quest 하나를 캐릭터·챕터 버전과 membership으로 푼다."""
+
+        if quest.character_uid is None or quest.display_order is None:
+            raise AggregateCompileError(
+                f"active quest revision={quest.quest_revision} lacks canonical identity"
+            )
+        first_binding = quest.chapters[0]
+        if first_binding.chapter_uid is None:
+            raise AggregateCompileError(
+                f"active quest owner={quest.character_uid} revision={quest.quest_revision} "
+                "has a chapter without chapterUid"
+            )
+        first_content = resolve_quest_chapter(source, quest, first_binding.chapter_uid)
+        resolve_character_pack(
+            source,
+            quest.quest_revision,
+            first_content.prompt_frame.revision,
+        )
+        resolve_persona_v5(source, quest.persona_revision)
+        persona_payload = definitions["persona", quest.persona_revision]
+        character_sources = _sources(
+            ("quest", quest.quest_revision),
+            ("persona", quest.persona_revision),
+        )
+        character_revision = aggregate_revision(character_sources)
+        character_projection = {
+            "characterUid": str(quest.character_uid),
+            "characterSlug": quest.character_slug,
+            "name": quest.display_name,
+            "tagline": quest.tagline,
+            "displayOrder": quest.display_order,
+            "persona": persona_payload,
+        }
+        character = CompiledCharacterVersion(
+            character_uid=quest.character_uid,
+            revision=character_revision,
+            character_slug=quest.character_slug,
+            name=quest.display_name,
+            tagline=quest.tagline,
+            display_order=quest.display_order,
+            persona=persona_payload,
+            sources=character_sources,
+            payload_hash=canonical_hash(character_projection),
+        )
+        # 캐릭터 membership은 locale 축을 갖지 않는다(0025 그대로) — 먼저 도는
+        # 언어의 버전이 캐릭터 자리를 차지한다.
+        release.characters.setdefault(quest.character_uid, character)
+        release.character_memberships.setdefault(
+            quest.character_uid,
+            CompiledReleaseCharacter(
+                character_uid=quest.character_uid,
+                character_revision=character_revision,
+                display_order=quest.display_order,
+            ),
+        )
+
+        for number, binding in enumerate(quest.chapters, start=1):
+            if binding.chapter_uid is None or binding.chapter_revision is None:
+                raise AggregateCompileError(
+                    f"active quest owner={quest.character_uid} revision={quest.quest_revision} "
+                    f"has an incomplete chapter at number={number}"
+                )
+            previous_owner = release.chapter_owners.get(binding.chapter_uid)
+            if previous_owner is not None and previous_owner != quest.character_uid:
+                raise AggregateCompileError(
+                    f"chapter owner changed: chapter={binding.chapter_uid} "
+                    f"owner={quest.character_uid} previous_owner={previous_owner}"
+                )
+            release.chapter_owners[binding.chapter_uid] = quest.character_uid
+            content = resolve_quest_chapter(source, quest, binding.chapter_uid)
+            if content.prompt_frame.revision != first_content.prompt_frame.revision:
+                raise AggregateCompileError(
+                    f"active quest owner={quest.character_uid} revision={quest.quest_revision} "
+                    f"uses multiple prompt frames at chapter={binding.chapter_uid}"
+                )
+            generation = _generation_profile(
+                definitions=definitions,
+                frame_revision=content.prompt_frame.revision,
+                bundle_revision=content.prompt_bundle.revision,
+                selected_payloads=selected_payloads,
+                model_configs=model_configs,
+            )
+            release.generation_profiles.setdefault(generation.revision, generation)
+            chapter = _chapter_candidate(
+                definitions=definitions,
+                quest_revision=quest.quest_revision,
+                character_uid=quest.character_uid,
+                chapter_uid=binding.chapter_uid,
+                chapter_slug=binding.chapter_slug,
+                number=number,
+                required_predecessors=quest.predecessors(binding.chapter_uid),
+                content=content,
+            )
+            # 두 locale이 같은 revision을 가리키면 버전은 하나다 — 버전 행은
+            # (chapterUid, revision)이 정체성이고 locale은 membership 축이다.
+            release.chapters.setdefault((chapter.chapter_uid, chapter.revision), chapter)
+            release.chapter_memberships.append(
+                CompiledReleaseChapter(
+                    character_uid=quest.character_uid,
+                    chapter_uid=binding.chapter_uid,
+                    chapter_revision=chapter.revision,
+                    generation_profile_revision=generation.revision,
+                    number=number,
+                    locale=locale,
+                )
+            )
 
 
 def _generation_profile(

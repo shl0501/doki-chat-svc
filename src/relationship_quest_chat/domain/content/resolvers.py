@@ -219,11 +219,13 @@ def quest_for_character_uid(source: ContentDefinitionSource, character_uid: UUID
     return quest
 
 
-def list_quests(source: ContentDefinitionSource) -> tuple[QuestSpec, ...]:
-    """카탈로그 정렬 순서 — `display.order` 오름차순, 동률은 character UID 순."""
+def list_quests(
+    source: ContentDefinitionSource, *, locale: str = DEFAULT_CONTENT_LOCALE
+) -> tuple[QuestSpec, ...]:
+    """한 locale의 활성 quest를 카탈로그 순서로 — `display.order` 오름차순, 동률은 UID 순."""
 
     quests = []
-    for pointer_key, revision in source.list_pointers("quest", locale=DEFAULT_CONTENT_LOCALE):
+    for pointer_key, revision in source.list_pointers("quest", locale=locale):
         quest = resolve_quest(source, revision)
         if quest.schema_version != QUEST_SCHEMA_VERSION_V4:
             raise ContentSourceError("active quest must use character-quest-v4")

@@ -73,12 +73,10 @@ class ContentReleaseHeadConflict(ContentPublishError):
 def _compile(
     data_dir: Path,
     model_configs: GenerationModelConfigSelection | None,
-    locale: str = DEFAULT_CONTENT_LOCALE,
 ) -> CompiledRelease:
     return AggregateCompiler(data_dir).compile(
         load_data_tree(data_dir),
         model_configs or GenerationModelConfigSelection.application_policy(),
-        locale=locale,
     )
 
 
@@ -131,18 +129,16 @@ def locale_incomplete_characters(
     return tuple(sorted(incomplete, key=str))
 
 
-def _locale_content_signature(release: CompiledRelease) -> frozenset[tuple[str, str]]:
-    """Version payload identity, ignoring the membership locale axis.
+def _release_locales(release: CompiledRelease) -> frozenset[str]:
+    """릴리스가 실제로 나르는 locale 집합.
 
-    locale 은 membership 축이라 버전 payload 해시에는 들지 않는다. 그래서 같은 트리를
-    기본 언어와 요청 언어로 각각 컴파일했을 때 (revision, payload_hash) 집합까지
-    동일하면 그 언어를 위한 콘텐츠가 존재하지 않는다는 증거다. 이 판정이 발행 게이트다
-    — 설정 플래그가 아니라 콘텐츠 존재로 판정한다.
+    compile이 manifest의 locale마다 트리를 풀고 나서는 "그 언어 콘텐츠가 있는가"를
+    membership에서 바로 읽는다 — 기본 언어 컴파일과 해시를 견주던 09-19 게이트를
+    대신하는 최소 어댑터다. locale 축의 CLI 의미는 Task 3이 다시 짠다.
     """
 
     return frozenset(
-        (item.revision, item.payload_hash)
-        for item in (*release.characters, *release.chapters, *release.generation_profiles)
+        item.locale for item in release.memberships if isinstance(item, CompiledReleaseChapter)
     )
 
 
@@ -154,7 +150,7 @@ def publish(
     model_configs: GenerationModelConfigSelection | None = None,
     locale: str = DEFAULT_CONTENT_LOCALE,
 ) -> PublishReport:
-    compiled = _compile(data_dir, model_configs, locale)
+    compiled = _compile(data_dir, model_configs)
     incomplete = locale_incomplete_characters(
         item for item in compiled.memberships if isinstance(item, CompiledReleaseChapter)
     )
@@ -163,9 +159,7 @@ def publish(
             "release chapters are missing locales for some characters: "
             + ", ".join(str(uid) for uid in incomplete)
         )
-    if locale != DEFAULT_CONTENT_LOCALE and _locale_content_signature(compiled) == (
-        _locale_content_signature(_compile(data_dir, model_configs, DEFAULT_CONTENT_LOCALE))
-    ):
+    if locale != DEFAULT_CONTENT_LOCALE and locale not in _release_locales(compiled):
         raise ContentPublishError(
             f"the pointer manifest resolves no {locale} content: publishing would stamp "
             f"{DEFAULT_CONTENT_LOCALE} revisions as {locale}; author {locale} revisions "
@@ -340,7 +334,7 @@ def verify(
     model_configs: GenerationModelConfigSelection | None = None,
     locale: str = DEFAULT_CONTENT_LOCALE,
 ) -> tuple[DriftFinding, ...]:
-    compiled = _compile(data_dir, model_configs, locale)
+    compiled = _compile(data_dir, model_configs)
     findings: list[DriftFinding] = []
     with engine.connect() as conn:
         head = conn.execute(sa.select(content_release_head.c.release_id)).scalar_one_or_none()

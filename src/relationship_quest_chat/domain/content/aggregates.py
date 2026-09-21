@@ -193,6 +193,19 @@ class CompiledRelease:
                 return candidate
         raise KeyError(chapter_uid)
 
+    def locales_by_character(self) -> dict[UUID, tuple[str, ...]]:
+        """캐릭터마다 이 릴리스가 나르는 locale 정렬 집합.
+
+        캐릭터 membership에는 locale이 없으므로 챕터 membership에서 모은다. 카탈로그의
+        `availableLocales`와 완전성 게이트가 같은 출처를 보게 하는 헬퍼다(설계 §4.2-4).
+        """
+
+        collected: dict[UUID, set[str]] = {}
+        for item in self.memberships:
+            if isinstance(item, CompiledReleaseChapter):
+                collected.setdefault(item.character_uid, set()).add(item.locale)
+        return {uid: tuple(sorted(locales)) for uid, locales in collected.items()}
+
     def manifest_material(self) -> dict[str, object]:
         aggregates: list[list[object]] = []
         aggregates.extend(
