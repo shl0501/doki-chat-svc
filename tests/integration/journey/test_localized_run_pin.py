@@ -52,7 +52,11 @@ def _open_run(repository, content, *, run_id: str, locale: str) -> None:
 def test_an_english_run_snapshots_the_english_character_version(
     pg_clean, pg_content_clean, tmp_path
 ) -> None:
-    publish(data_dir=build_multi_locale_tree(tmp_path), engine=pg_clean)
+    # 발행 게이트는 프롬프트 체인까지 저작된 트리만 통과시킨다(콘텐츠 존재 게이트).
+    publish(
+        data_dir=build_multi_locale_tree(tmp_path, localized_prompt_chain=True),
+        engine=pg_clean,
+    )
     repository = PostgresChapterRunRepository(pg_clean)
     content = repository.content_repository
 
@@ -65,12 +69,16 @@ def test_an_english_run_snapshots_the_english_character_version(
     _open_run(repository, english, run_id="run-en", locale="en")
 
     with pg_clean.connect() as connection:
-        row = connection.execute(
-            sa.text(
-                "SELECT locale, character_version_id, chapter_version_id "
-                "FROM runtime.run_content_snapshots WHERE run_id = 'run-en'"
+        row = (
+            connection.execute(
+                sa.text(
+                    "SELECT locale, character_version_id, chapter_version_id "
+                    "FROM runtime.run_content_snapshots WHERE run_id = 'run-en'"
+                )
             )
-        ).mappings().one()
+            .mappings()
+            .one()
+        )
 
     assert row["locale"] == "en"
     assert row["character_version_id"] == english.ref.character_version_id

@@ -31,7 +31,6 @@ from relationship_quest_chat.content_cli.loader import (
 )
 from relationship_quest_chat.content_cli.publish import ContentPublishError, publish, verify
 from relationship_quest_chat.domain.content.aggregates import (
-    DEFAULT_CONTENT_LOCALE,
     GenerationModelConfigSelection,
     SUPPORTED_CONTENT_LOCALES,
 )
@@ -58,13 +57,17 @@ def _parser() -> argparse.ArgumentParser:
         sub = subparsers.add_parser(name, help=help_text)
         sub.add_argument("--database-url", default=None, help="defaults to RQC_DATABASE_URL")
         sub.add_argument("--data-dir", default="data", help="content tree root (default: data)")
-        # choices를 SUPPORTED_CONTENT_LOCALES에 붙인다 — 새 언어는 코드 상수 확장 하나로
-        # CLI에도 그대로 들어온다. M1은 ko 발행이고 en은 배선만 준비한다.
+        if name != "verify":
+            continue
+        # 발행 단위는 매니페스트 전체다 — publish 에는 언어를 고르는 자리가 없다.
+        # verify 의 --locale 은 대조 범위를 좁히는 필터고, 생략하면 전 언어를 본다.
+        # choices를 SUPPORTED_CONTENT_LOCALES에 붙인다 — 새 언어는 코드 상수 확장
+        # 하나로 CLI에도 그대로 들어온다.
         sub.add_argument(
             "--locale",
-            default=DEFAULT_CONTENT_LOCALE,
+            default=None,
             choices=SUPPORTED_CONTENT_LOCALES,
-            help="content locale axis to publish/verify (default: ko)",
+            help="restrict drift comparison to one content locale (default: every locale)",
         )
     bump = subparsers.add_parser(
         "bump",
@@ -289,7 +292,6 @@ def main(argv: list[str] | None = None) -> int:
                 data_dir=data_dir,
                 engine=engine,
                 model_configs=model_configs,
-                locale=args.locale,
             )
             print(
                 json.dumps(

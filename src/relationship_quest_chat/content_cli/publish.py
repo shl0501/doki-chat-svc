@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import uuid
-from collections.abc import Collection, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -28,10 +28,14 @@ from relationship_quest_chat.content_cli.compiler import AggregateCompiler
 from relationship_quest_chat.content_cli.loader import load_data_tree
 from relationship_quest_chat.domain.content.aggregates import (
     DEFAULT_CONTENT_LOCALE,
+    CompiledChapterVersion,
+    CompiledCharacterVersion,
+    CompiledGenerationProfileVersion,
     CompiledRelease,
     CompiledReleaseChapter,
     CompiledReleaseCharacter,
     GenerationModelConfigSelection,
+    canonical_json,
 )
 
 
@@ -50,6 +54,34 @@ class DriftFinding:
     aggregate: str
     owner: str
     reason: Literal["head_missing", "version_missing", "hash_mismatch", "membership_mismatch"]
+
+
+@dataclass(frozen=True, slots=True)
+class SharedLocaleAsset:
+    """비-기본 locale membership 이 기본 언어와 **공유**하는 자산 하나."""
+
+    character_uid: UUID
+    character_slug: str | None
+    chapter_uid: UUID
+    chapter_slug: str | None
+    locale: str
+    asset: str
+    revision: str
+
+
+@dataclass(frozen=True, slots=True)
+class StructuralMismatch:
+    """두 언어가 문구가 아니라 **구조**에서 갈린 자리 하나.
+
+    `chapter_uid` 는 quest 구성처럼 캐릭터 단위로만 말이 되는 항목에서 None 이다.
+    """
+
+    character_uid: UUID
+    character_slug: str | None
+    chapter_uid: UUID | None
+    chapter_slug: str | None
+    field: str
+    locales: tuple[str, ...]
 
 
 class ContentPublishError(RuntimeError):
@@ -129,45 +161,293 @@ def locale_incomplete_characters(
     return tuple(sorted(incomplete, key=str))
 
 
-def _release_locales(release: CompiledRelease) -> frozenset[str]:
-    """릴리스가 실제로 나르는 locale 집합."""
+@dataclass(frozen=True, slots=True)
+class _LocalizedChapter:
+    """한 (챕터, locale) membership 과 그것이 고른 컴파일 산출물들.
 
-    return frozenset(
-        item.locale for item in release.memberships if isinstance(item, CompiledReleaseChapter)
+    게이트는 payload 바이트가 아니라 **자산 revision** 을 본다. 같은 revision 이면
+    같은 저작 파일이고, 다르면 그 언어로 새로 쓴 파일이다 — publish 는 그 구분만
+    필요하다. CompiledRelease 바깥(파일 트리)을 다시 읽지 않는다.
+    """
+
+    membership: CompiledReleaseChapter
+    character: CompiledCharacterVersion
+    chapter: CompiledChapterVersion
+    generation: CompiledGenerationProfileVersion
+
+    @property
+    def locale(self) -> str:
+        return self.membership.locale
+
+
+def _source_revision(sources: Collection[tuple[str, str]], kind: str) -> str | None:
+    for source_kind, revision in sources:
+        if source_kind == kind:
+            return revision
+    return None
+
+
+def _localized_chapters(release: CompiledRelease) -> tuple[_LocalizedChapter, ...]:
+    characters = {(item.character_uid, item.revision): item for item in release.characters}
+    chapters = {(item.chapter_uid, item.revision): item for item in release.chapters}
+    generations = {item.revision: item for item in release.generation_profiles}
+    # 캐릭터 버전은 (캐릭터, locale) membership 이 고른다 — persona 가 캐릭터 버전
+    # payload 에 실리므로 챕터 하나를 볼 때도 그 언어의 캐릭터 버전을 짝지어야 한다.
+    character_revisions = {
+        (item.character_uid, item.locale): item.character_revision
+        for item in release.memberships
+        if isinstance(item, CompiledReleaseCharacter)
+    }
+    resolved: list[_LocalizedChapter] = []
+    for membership in release.memberships:
+        if not isinstance(membership, CompiledReleaseChapter):
+            continue
+        character_revision = character_revisions.get((membership.character_uid, membership.locale))
+        if character_revision is None:
+            continue
+        resolved.append(
+            _LocalizedChapter(
+                membership=membership,
+                character=characters[membership.character_uid, character_revision],
+                chapter=chapters[membership.chapter_uid, membership.chapter_revision],
+                generation=generations[membership.generation_profile_revision],
+            )
+        )
+    return tuple(resolved)
+
+
+#: 콘텐츠 존재 게이트가 자산별로 대조하는 revision 들. 언어 중립 자산(model config,
+#: rule set)은 여기 없다 — 그쪽은 언어마다 **같아야** 정상이고 구조 동일성 게이트가
+#: 본다. chapter revision 은 quest·챕터 정의·프로필·번들의 aggregate 라서 quest 하나만
+#: 갈려도 달라진다. 그래서 집계가 아니라 자산 하나하나를 따로 봐야 "번역을 빼먹은
+#: 자리"가 이름으로 드러난다.
+_LOCALIZED_ASSETS: tuple[tuple[str, Callable[[_LocalizedChapter], str | None]], ...] = (
+    ("chapter", lambda item: item.membership.chapter_revision),
+    ("persona", lambda item: _source_revision(item.character.sources, "persona")),
+    (
+        "relationship_profile",
+        lambda item: _source_revision(item.chapter.sources, "relationship_profile"),
+    ),
+    (
+        "split_prompt_bundle",
+        lambda item: _source_revision(item.chapter.sources, "split_prompt_bundle"),
+    ),
+    ("prompt_frame", lambda item: _source_revision(item.generation.sources, "prompt_frame")),
+)
+
+
+def _relationship_profile(item: _LocalizedChapter, field: str) -> object:
+    return item.chapter.payload["relationshipProfile"].get(field)
+
+
+def _model_config_revisions(item: _LocalizedChapter) -> dict[str, object]:
+    return {
+        role: payload.get("configVersion")
+        for role, payload in item.generation.payload["modelConfigs"].items()
+    }
+
+
+def _relationship_rule_set(item: _LocalizedChapter) -> object:
+    assessment = item.generation.payload["promptRoles"]["assessment"]
+    # FREE_CHAT 챕터의 번들은 assessment role 이 없다 — 두 언어 모두 None 이라 같다.
+    return None if assessment is None else assessment.get("relationshipRuleSetVersion")
+
+
+#: 구조 동일성 게이트가 언어 사이에서 같아야 한다고 요구하는 것들(설계 §4.2-3).
+#: 언어는 문구를 바꾸는 축이지 규칙을 바꾸는 축이 아니다 — 여기가 갈리면 두 언어가
+#: 서로 다른 게임을 돌린다. frame 의 assessment 블록은 canonical JSON 바이트로 본다.
+_STRUCTURAL_FIELDS: tuple[tuple[str, Callable[[_LocalizedChapter], object]], ...] = (
+    (
+        "chapterDefinition.runtime",
+        lambda item: item.chapter.payload["chapterDefinition"].get("runtime"),
+    ),
+    (
+        "relationshipProfile.appliesToStage",
+        lambda item: _relationship_profile(item, "appliesToStage"),
+    ),
+    ("relationshipProfile.speechLevel", lambda item: _relationship_profile(item, "speechLevel")),
+    (
+        "relationshipProfile.enabledLoopRefs",
+        lambda item: _relationship_profile(item, "enabledLoopRefs"),
+    ),
+    ("generationProfile.modelConfigs", _model_config_revisions),
+    ("generationProfile.relationshipRuleSetVersion", _relationship_rule_set),
+    (
+        "promptFrame.assessment",
+        lambda item: item.generation.payload["promptFrame"].get("assessment"),
+    ),
+)
+
+
+def shared_default_locale_assets(release: CompiledRelease) -> tuple[SharedLocaleAsset, ...]:
+    """콘텐츠 존재 게이트: 비-기본 locale 이 기본 언어와 그대로 공유하는 자산들.
+
+    매니페스트가 그 언어 pointer 를 ko 자산에 걸어도 membership 은 생긴다 — 존재
+    검사만으로는 한국어 본문을 그 언어로 발행하는 사고를 못 막는다. 그래서 자산
+    하나하나가 ko 와 **달라야** 한다고 요구한다. 대조 상대가 없는 챕터(그 언어에만
+    있는 챕터)는 가릴 ko 본문이 없으므로 건너뛴다.
+    """
+
+    items = _localized_chapters(release)
+    default = {
+        item.membership.chapter_uid: item for item in items if item.locale == DEFAULT_CONTENT_LOCALE
+    }
+    shared: list[SharedLocaleAsset] = []
+    for item in items:
+        if item.locale == DEFAULT_CONTENT_LOCALE:
+            continue
+        baseline = default.get(item.membership.chapter_uid)
+        if baseline is None:
+            continue
+        for asset, read in _LOCALIZED_ASSETS:
+            revision = read(item)
+            if revision is None or revision != read(baseline):
+                continue
+            shared.append(
+                SharedLocaleAsset(
+                    character_uid=item.membership.character_uid,
+                    character_slug=item.character.character_slug,
+                    chapter_uid=item.membership.chapter_uid,
+                    chapter_slug=item.chapter.chapter_slug,
+                    locale=item.locale,
+                    asset=asset,
+                    revision=revision,
+                )
+            )
+    return tuple(
+        sorted(
+            shared,
+            key=lambda item: (
+                str(item.character_uid),
+                str(item.chapter_uid),
+                item.locale,
+                item.asset,
+            ),
+        )
     )
 
 
-def _chapters_shadowing_the_default_locale(
-    release: CompiledRelease, locale: str
-) -> tuple[UUID, ...]:
-    """요청 locale membership이 기본 언어와 **같은** chapter revision을 쓰는 챕터들.
+def _quest_shape_mismatches(
+    items: Collection[_LocalizedChapter],
+) -> list[StructuralMismatch]:
+    """캐릭터 단위 항목: 챕터 순서와 chapterId 집합이 언어마다 같아야 한다."""
 
-    매니페스트가 그 언어 pointer를 ko revision에 그대로 걸어도 membership은 생긴다 —
-    존재 검사만으로는 ko payload를 그 언어 membership으로 발행하는 사고를 못 막는다.
-    그래서 발행 게이트는 존재가 아니라 기본 언어와의 분기를 요구한다. 지금은 챕터
-    revision만 본다(설계 §4.2-3의 자산별 동일성 게이트는 후속 작업이다).
+    shapes: dict[tuple[UUID, str], list[tuple[int, object]]] = {}
+    labels: dict[UUID, str | None] = {}
+    for item in items:
+        labels[item.membership.character_uid] = item.character.character_slug
+        shapes.setdefault((item.membership.character_uid, item.locale), []).append(
+            (
+                item.membership.number,
+                item.chapter.payload["chapterDefinition"].get("chapterId"),
+            )
+        )
+    findings: list[StructuralMismatch] = []
+    for (character_uid, locale), shape in sorted(shapes.items(), key=lambda kv: str(kv[0])):
+        if locale == DEFAULT_CONTENT_LOCALE:
+            continue
+        baseline = shapes.get((character_uid, DEFAULT_CONTENT_LOCALE))
+        if baseline is None or sorted(baseline) == sorted(shape):
+            continue
+        findings.append(
+            StructuralMismatch(
+                character_uid=character_uid,
+                character_slug=labels[character_uid],
+                chapter_uid=None,
+                chapter_slug=None,
+                field="quest.chapters",
+                locales=(DEFAULT_CONTENT_LOCALE, locale),
+            )
+        )
+    return findings
+
+
+def structural_mismatch_chapters(release: CompiledRelease) -> tuple[StructuralMismatch, ...]:
+    """구조 동일성 게이트: 언어 사이에서 갈리면 안 되는 필드들의 불일치 목록.
+
+    브리프의 서명은 `(release, definitions)` 였지만 두 번째 인자는 죽은 값이다 —
+    비교 대상이 전부 컴파일된 payload 와 sources 안에 이미 들어 있고, 게이트가
+    파일 트리를 다시 읽으면 publish 와 컴파일러가 서로 다른 스냅샷을 볼 수 있다.
     """
 
-    if locale == DEFAULT_CONTENT_LOCALE:
-        return ()
-    chapters = [
-        item for item in release.memberships if isinstance(item, CompiledReleaseChapter)
-    ]
-    default_revisions = {
-        item.chapter_uid: item.chapter_revision
-        for item in chapters
-        if item.locale == DEFAULT_CONTENT_LOCALE
+    items = _localized_chapters(release)
+    default = {
+        item.membership.chapter_uid: item for item in items if item.locale == DEFAULT_CONTENT_LOCALE
     }
+    findings: list[StructuralMismatch] = []
+    for item in items:
+        if item.locale == DEFAULT_CONTENT_LOCALE:
+            continue
+        baseline = default.get(item.membership.chapter_uid)
+        if baseline is None:
+            continue
+        for field, read in _STRUCTURAL_FIELDS:
+            if canonical_json(read(item)) == canonical_json(read(baseline)):
+                continue
+            findings.append(
+                StructuralMismatch(
+                    character_uid=item.membership.character_uid,
+                    character_slug=item.character.character_slug,
+                    chapter_uid=item.membership.chapter_uid,
+                    chapter_slug=item.chapter.chapter_slug,
+                    field=field,
+                    locales=(DEFAULT_CONTENT_LOCALE, item.locale),
+                )
+            )
+    findings.extend(_quest_shape_mismatches(items))
     return tuple(
         sorted(
-            {
-                item.chapter_uid
-                for item in chapters
-                if item.locale == locale
-                and default_revisions.get(item.chapter_uid) == item.chapter_revision
-            },
-            key=str,
+            findings,
+            key=lambda item: (
+                str(item.character_uid),
+                str(item.chapter_uid),
+                item.field,
+                item.locales,
+            ),
         )
+    )
+
+
+def _reject_incomplete_locales(compiled: CompiledRelease) -> None:
+    slugs = {item.character_uid: item.character_slug for item in compiled.characters}
+    incomplete = locale_incomplete_characters(
+        item for item in compiled.memberships if isinstance(item, CompiledReleaseChapter)
+    )
+    if not incomplete:
+        return
+    named = ", ".join(f"{slugs.get(uid) or '?'} ({uid})" for uid in incomplete)
+    raise ContentPublishError(
+        "release chapters are missing locales for some characters: "
+        f"{named}; every chapter of a character, FREE_CHAT included, must carry the "
+        "same locale set"
+    )
+
+
+def _reject_shared_default_locale_content(compiled: CompiledRelease) -> None:
+    shared = shared_default_locale_assets(compiled)
+    if not shared:
+        return
+    first = shared[0]
+    raise ContentPublishError(
+        f"the {first.locale} release reuses {DEFAULT_CONTENT_LOCALE} content "
+        f"({len(shared)} shared asset(s)): character={first.character_slug or first.character_uid} "
+        f"chapter={first.chapter_slug or first.chapter_uid} "
+        f"{first.asset} revision {first.revision} is the {DEFAULT_CONTENT_LOCALE} revision; "
+        f"author a {first.locale} revision of that asset and wire it into the pointer manifest"
+    )
+
+
+def _reject_structural_mismatches(compiled: CompiledRelease) -> None:
+    mismatches = structural_mismatch_chapters(compiled)
+    if not mismatches:
+        return
+    first = mismatches[0]
+    raise ContentPublishError(
+        f"structural mismatch between locales {'/'.join(first.locales)} "
+        f"({len(mismatches)} field(s)): "
+        f"character={first.character_slug or first.character_uid} "
+        f"chapter={first.chapter_slug or first.chapter_uid or '-'} "
+        f"field={first.field}; a locale may change wording, not structure"
     )
 
 
@@ -177,31 +457,18 @@ def publish(
     engine: sa.Engine,
     expected_release_id: str | None = None,
     model_configs: GenerationModelConfigSelection | None = None,
-    locale: str = DEFAULT_CONTENT_LOCALE,
 ) -> PublishReport:
+    """매니페스트가 나르는 **모든** locale 을 한 릴리스로 발행한다.
+
+    발행 단위는 언어가 아니라 매니페스트다 — 언어마다 따로 발행하면 두 언어가 서로
+    다른 릴리스에 걸려 카탈로그와 run pin 이 갈린다. 게이트는 완전성 → 콘텐츠 존재 →
+    구조 동일성 순으로 돈다. 저작자가 먼저 고쳐야 하는 것이 먼저 나와야 한다.
+    """
+
     compiled = _compile(data_dir, model_configs)
-    incomplete = locale_incomplete_characters(
-        item for item in compiled.memberships if isinstance(item, CompiledReleaseChapter)
-    )
-    if incomplete:
-        raise ContentPublishError(
-            "release chapters are missing locales for some characters: "
-            + ", ".join(str(uid) for uid in incomplete)
-        )
-    if locale != DEFAULT_CONTENT_LOCALE:
-        shadowed = _chapters_shadowing_the_default_locale(compiled, locale)
-        if locale not in _release_locales(compiled) or shadowed:
-            detail = (
-                " chapters still on the default revision: "
-                + ", ".join(str(uid) for uid in shadowed)
-                if shadowed
-                else ""
-            )
-            raise ContentPublishError(
-                f"the pointer manifest resolves no {locale} content: publishing would stamp "
-                f"{DEFAULT_CONTENT_LOCALE} revisions as {locale}; author {locale} revisions "
-                f"and wire them into the pointer manifest first.{detail}"
-            )
+    _reject_incomplete_locales(compiled)
+    _reject_shared_default_locale_content(compiled)
+    _reject_structural_mismatches(compiled)
     created = 0
     character_ids: dict[tuple[object, str], int] = {}
     chapter_ids: dict[tuple[object, str], int] = {}
@@ -370,8 +637,14 @@ def verify(
     data_dir: Path,
     engine: sa.Engine,
     model_configs: GenerationModelConfigSelection | None = None,
-    locale: str = DEFAULT_CONTENT_LOCALE,
+    locale: str | None = None,
 ) -> tuple[DriftFinding, ...]:
+    """data/ 와 DB head 를 대조한다. locale 을 주면 그 언어 membership 만 본다.
+
+    기본값은 전 언어다 — 릴리스 하나가 여러 언어를 나르므로, 언어 하나를 기본으로
+    삼으면 나머지 언어의 membership 이 전부 "예상 밖의 행"으로 보고된다.
+    """
+
     compiled = _compile(data_dir, model_configs)
     findings: list[DriftFinding] = []
     with engine.connect() as conn:
@@ -479,6 +752,21 @@ def verify(
         for i in compiled.memberships
         if isinstance(i, CompiledReleaseChapter)
     }
+    if locale is not None:
+        # 언어 필터는 membership 축에만 건다 — 버전 행은 언어 중립이고, 같은 릴리스의
+        # 다른 언어가 그 행을 함께 쓰므로 해시 대조는 언제나 전부 돈다.
+        character_memberships = {
+            key: value for key, value in character_memberships.items() if key[2] == locale
+        }
+        chapter_memberships = {
+            key: value for key, value in chapter_memberships.items() if key[2] == locale
+        }
+        actual_characters = {
+            key: value for key, value in actual_characters.items() if key[2] == locale
+        }
+        actual_memberships = {
+            key: value for key, value in actual_memberships.items() if key[2] == locale
+        }
     expected_character_keys = set(character_memberships)
     expected_chapter_keys = set(chapter_memberships)
     hashed_characters: set[tuple[UUID, str]] = set()
@@ -559,8 +847,12 @@ __all__ = [
     "DriftFinding",
     "ImmutableContentChanged",
     "PublishReport",
+    "SharedLocaleAsset",
+    "StructuralMismatch",
     "locale_incomplete_characters",
     "_reuse_or_insert_version",
     "publish",
+    "shared_default_locale_assets",
+    "structural_mismatch_chapters",
     "verify",
 ]

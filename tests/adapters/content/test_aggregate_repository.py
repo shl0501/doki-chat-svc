@@ -729,7 +729,11 @@ def test_published_character_membership_pins_one_version_per_locale(
     persona를 읽는다. 카탈로그는 여전히 캐릭터당 한 행이고 표시값은 ko다.
     """
 
-    publish(data_dir=build_multi_locale_tree(tmp_path), engine=pg_content_clean)
+    # 발행 게이트는 프롬프트 체인까지 저작된 트리만 통과시킨다(콘텐츠 존재 게이트).
+    publish(
+        data_dir=build_multi_locale_tree(tmp_path, localized_prompt_chain=True),
+        engine=pg_content_clean,
+    )
     repository = PostgresContentRepository(pg_content_clean)
 
     ko = repository.run_content(

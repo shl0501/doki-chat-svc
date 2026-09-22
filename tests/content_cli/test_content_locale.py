@@ -1,12 +1,8 @@
-"""Content locale axis — manifest가 정하는 컴파일과 publish 게이트.
+"""Content locale axis — manifest 가 정하는 컴파일.
 
 compile 은 인자가 아니라 pointer manifest 의 locale 마다 트리를 풀어 챕터×locale
-membership 을 만든다. publish 는 그 위에서 두 게이트로 발행을 판정한다:
-(1) 한 캐릭터의 모든 챕터가 같은 locale 집합이 아니면 부분 발행이라 거절하고,
-(2) 기본 언어가 아닌 발행은 그 언어 membership 이 있어야 할 뿐 아니라 챕터 revision 이
-기본 언어와 갈라져야 한다 — 매니페스트가 en pointer 를 ko revision 에 그대로 걸면
-membership 은 생기지만 내용은 ko 라서, 존재만 보면 ko payload 를 en 으로 발행한다.
-DB 가 필요 없는 경계라 비-PG 게이트에서 전부 검증한다.
+membership 을 만든다. 그 위에서 도는 발행 게이트 3종은
+`tests/content_cli/test_publish_gates.py` 가 맡는다.
 """
 
 from __future__ import annotations
@@ -27,11 +23,6 @@ from relationship_quest_chat.content_cli.compiler import (
     _ReleaseAccumulator,
 )
 from relationship_quest_chat.content_cli.loader import LoadedTreeContentSource, load_data_tree
-from relationship_quest_chat.content_cli.publish import (
-    ContentPublishError,
-    locale_incomplete_characters,
-    publish,
-)
 from relationship_quest_chat.domain.content.aggregates import (
     DEFAULT_CONTENT_LOCALE,
     LOCALE_TOKEN_PATTERN,
@@ -58,9 +49,7 @@ def _compile(data_dir: Path = DATA_DIR):
 
 
 def _chapter_memberships(compiled):
-    return tuple(
-        item for item in compiled.memberships if isinstance(item, CompiledReleaseChapter)
-    )
+    return tuple(item for item in compiled.memberships if isinstance(item, CompiledReleaseChapter))
 
 
 def _character_memberships(compiled):
@@ -74,9 +63,7 @@ _EN_QUEST_REVISION = LOCALE_FIXTURE_QUEST_REVISION
 _OTHER_CHARACTER_UID = UUID("481c1c0e-d1c8-46c1-bd9c-823660c1e39a")
 
 
-def _multi_locale_tree(
-    tmp_path: Path, *, locale: str = "en", authored: bool = True
-) -> Path:
+def _multi_locale_tree(tmp_path: Path, *, locale: str = "en", authored: bool = True) -> Path:
     """공용 헬퍼의 얇은 별칭 — PG 레인도 같은 트리를 쓴다."""
 
     return build_multi_locale_tree(tmp_path, locale=locale, authored=authored)
@@ -239,12 +226,8 @@ def test_catalog_lists_one_row_per_character_from_the_default_locale(tmp_path: P
     assert [item.character_uid for item in page.items] == [
         item.character_uid for item in baseline.items
     ]
-    localized = next(
-        item for item in page.items if item.character_uid == ACTIVE_CHARACTER_UID
-    )
-    ko_row = next(
-        item for item in baseline.items if item.character_uid == ACTIVE_CHARACTER_UID
-    )
+    localized = next(item for item in page.items if item.character_uid == ACTIVE_CHARACTER_UID)
+    ko_row = next(item for item in baseline.items if item.character_uid == ACTIVE_CHARACTER_UID)
     assert localized.name == ko_row.name
     assert repository.character_detail(ACTIVE_CHARACTER_UID).name == ko_row.name
 
@@ -277,9 +260,7 @@ def test_chapter_owner_map_rejects_a_conflict_written_by_another_locale() -> Non
     source = LoadedTreeContentSource(tree)
     definitions = {(item.kind, item.revision): item.payload for item in tree.definitions}
     model_configs = GenerationModelConfigSelection.application_policy()
-    quest = next(
-        item for item in list_quests(source) if item.character_uid == ACTIVE_CHARACTER_UID
-    )
+    quest = next(item for item in list_quests(source) if item.character_uid == ACTIVE_CHARACTER_UID)
     release = _ReleaseAccumulator()
     # 앞선 locale이 이 챕터의 주인을 다른 캐릭터로 적어 둔 상태.
     release.chapter_owners[ACTIVE_CH1_UID] = _OTHER_CHARACTER_UID
@@ -305,9 +286,7 @@ def test_a_localized_quest_may_not_claim_another_characters_chapter(tmp_path: Pa
     quest = json.loads(quest_path.read_text(encoding="utf-8"))
     # 다른 캐릭터(lee-haeun)가 소유한 chapterUid. 트리 전체 소유자 검사가 먼저 잡는다.
     quest["chapters"][0]["chapterUid"] = "4a0d2292-c644-42ad-852f-97a892854fdd"
-    quest_path.write_text(
-        json.dumps(quest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
+    quest_path.write_text(json.dumps(quest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     with pytest.raises(AggregateCompileError, match="chapter owner changed"):
         _compile(data_dir)
@@ -323,117 +302,3 @@ def test_locale_token_pattern_rejects_malformed_tokens(token: str) -> None:
     """migration 0025의 Postgres check와 같은 판정이어야 한다 — 끝의 개행도 거절한다."""
 
     assert LOCALE_TOKEN_PATTERN.match(token) is None
-
-
-def _membership(
-    character_uid: UUID,
-    chapter_uid: UUID,
-    locale: str,
-) -> CompiledReleaseChapter:
-    return CompiledReleaseChapter(
-        character_uid=character_uid,
-        chapter_uid=chapter_uid,
-        chapter_revision="r1",
-        generation_profile_revision="g1",
-        number=1,
-        locale=locale,
-    )
-
-
-_CHARACTER_A = UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
-_CHARACTER_B = UUID("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")
-_CHAPTER_1 = UUID("11111111-1111-4111-8111-111111111111")
-_CHAPTER_2 = UUID("22222222-2222-4222-8222-222222222222")
-_CHAPTER_3 = UUID("33333333-3333-4333-8333-333333333333")
-
-
-def test_locale_incomplete_characters_reports_a_mixed_locale_set() -> None:
-    memberships = (
-        _membership(_CHARACTER_A, _CHAPTER_1, "ko"),
-        _membership(_CHARACTER_A, _CHAPTER_1, "en"),
-        _membership(_CHARACTER_A, _CHAPTER_2, "ko"),
-    )
-
-    assert locale_incomplete_characters(memberships) == (_CHARACTER_A,)
-
-
-def test_locale_incomplete_characters_accepts_uniform_characters() -> None:
-    memberships = (
-        _membership(_CHARACTER_A, _CHAPTER_1, "ko"),
-        _membership(_CHARACTER_A, _CHAPTER_2, "ko"),
-        _membership(_CHARACTER_B, _CHAPTER_1, "en"),
-    )
-
-    assert locale_incomplete_characters(memberships) == ()
-
-
-def test_locale_incomplete_characters_sorts_by_uid() -> None:
-    memberships = (
-        _membership(_CHARACTER_B, _CHAPTER_1, "ko"),
-        _membership(_CHARACTER_B, _CHAPTER_1, "en"),
-        _membership(_CHARACTER_B, _CHAPTER_2, "ko"),
-        _membership(_CHARACTER_A, _CHAPTER_2, "ko"),
-        _membership(_CHARACTER_A, _CHAPTER_2, "en"),
-        _membership(_CHARACTER_A, _CHAPTER_3, "ko"),
-    )
-
-    assert locale_incomplete_characters(memberships) == (_CHARACTER_A, _CHARACTER_B)
-
-
-class _UnusedEngine:
-    """publish 는 게이트에서 끝나야 한다 — engine 에 손대면 즉시 실패한다."""
-
-    def __getattr__(self, name: str):
-        raise AssertionError(f"publish touched the engine before the locale gate: {name}")
-
-
-def test_publish_rejects_a_non_default_locale_with_no_locale_content() -> None:
-    with pytest.raises(ContentPublishError, match="resolves no en content"):
-        publish(
-            data_dir=DATA_DIR,
-            engine=_UnusedEngine(),  # type: ignore[arg-type]
-            model_configs=GenerationModelConfigSelection.application_policy(),
-            locale="en",
-        )
-
-
-def test_publish_rejects_a_locale_pointer_aimed_at_the_default_revision(tmp_path: Path) -> None:
-    """en pointer가 ko revision을 그대로 가리키면 membership은 생겨도 내용은 ko다."""
-
-    data_dir = _multi_locale_tree(tmp_path, authored=False)
-    compiled = _compile(data_dir)
-    shadowed = [
-        item
-        for item in _chapter_memberships(compiled)
-        if item.locale == "en" and item.character_uid == ACTIVE_CHARACTER_UID
-    ]
-    ko_revisions = {
-        item.chapter_uid: item.chapter_revision
-        for item in _chapter_memberships(compiled)
-        if item.locale == "ko"
-    }
-    # 존재 검사만으로는 통과하는 매니페스트다 — en membership이 실제로 있다.
-    assert shadowed
-    assert all(ko_revisions[item.chapter_uid] == item.chapter_revision for item in shadowed)
-
-    with pytest.raises(ContentPublishError, match="resolves no en content"):
-        publish(
-            data_dir=data_dir,
-            engine=_UnusedEngine(),  # type: ignore[arg-type]
-            model_configs=GenerationModelConfigSelection.application_policy(),
-            locale="en",
-        )
-
-
-def test_publish_accepts_a_locale_whose_chapters_diverge_from_the_default(tmp_path: Path) -> None:
-    """분기한 트리는 게이트를 지나야 한다 — engine에 닿는 것이 통과의 증거다."""
-
-    data_dir = _multi_locale_tree(tmp_path)
-
-    with pytest.raises(AssertionError, match="publish touched the engine"):
-        publish(
-            data_dir=data_dir,
-            engine=_UnusedEngine(),  # type: ignore[arg-type]
-            model_configs=GenerationModelConfigSelection.application_policy(),
-            locale="en",
-        )

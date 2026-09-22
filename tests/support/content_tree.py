@@ -10,7 +10,10 @@ from __future__ import annotations
 
 import json
 import shutil
+from collections.abc import Mapping
+from copy import deepcopy
 from pathlib import Path
+from typing import Any
 
 from relationship_quest_chat.adapters.content.file_source import KIND_DIRECTORIES
 from tests.support.paths import DATA_DIR
@@ -21,6 +24,11 @@ REAL_DATA = DATA_DIR
 #: `locale-fixture` 를 끼워 둔다.
 LOCALE_FIXTURE_QUEST_REVISION = "lee-seoyeon-quest-locale-fixture-en-v1"
 LOCALE_FIXTURE_PERSONA_REVISION = "lee-seoyeon-locale-fixture-en-r1"
+LOCALE_FIXTURE_FRAME_REVISION = "split-frame-locale-fixture-en-v1"
+
+#: 프롬프트 체인 fork 가 revision 이름 끝에 붙이는 꼬리. 챕터 정의·프로필·번들은
+#: 챕터마다 하나씩 생기므로 ko revision 이름에 이 꼬리를 붙여 파생시킨다.
+LOCALE_FIXTURE_SUFFIX = "-locale-fixture-en"
 
 FIXTURE_QUEST_REVISION = "fixture-han-seoyun-quest-v1"
 FIXTURE_CHARACTER_ID = "fixture-han-seoyun"
@@ -94,8 +102,102 @@ def write_json(path: Path, payload: object) -> None:
     path.write_text(text, encoding="utf-8", newline="\n")
 
 
+def _read_json(path: Path) -> dict[str, Any]:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _fork(payload: dict[str, Any], revision_field: str, revision: str) -> dict[str, Any]:
+    forked = deepcopy(payload)
+    forked[revision_field] = revision
+    return forked
+
+
+def _localize_prompt_chain(
+    data_dir: Path,
+    quest: dict[str, Any],
+    *,
+    runtime_overrides: Mapping[str, object] | None,
+) -> None:
+    """quest 의 각 챕터가 가리키는 프로필·번들·프레임·챕터 정의를 fork 한다.
+
+    콘텐츠 존재 게이트는 비-ko membership 이 chapter/persona/relationship_profile/
+    split_prompt_bundle/prompt_frame revision 중 **하나라도** ko 와 같으면 거절한다.
+    그래서 발행까지 가는 픽스처는 quest·persona 만이 아니라 이 체인 전체를 저작한
+    트리여야 한다. frame 은 한 locale 안에서 하나여야 하므로(loader 의 active pack
+    검사) 챕터들이 같은 fork 를 공유한다.
+    """
+
+    definitions = data_dir / KIND_DIRECTORIES["chapter_definition"]
+    bundles = data_dir / KIND_DIRECTORIES["split_prompt_bundle"]
+    frames = data_dir / KIND_DIRECTORIES["prompt_frame"]
+    profiles = data_dir / KIND_DIRECTORIES["relationship_profile"]
+
+    first = _read_json(definitions / f"{quest['chapters'][0]['chapterRevision']}.json")
+    ko_frame_revision = _read_json(bundles / f"{first['splitPromptBundleRevision']}.json")[
+        "frameRevision"
+    ]
+    write_json(
+        frames / f"{LOCALE_FIXTURE_FRAME_REVISION}.json",
+        _fork(
+            _read_json(frames / f"{ko_frame_revision}.json"),
+            "promptFrameRevision",
+            LOCALE_FIXTURE_FRAME_REVISION,
+        ),
+    )
+    for index, binding in enumerate(quest["chapters"]):
+        profile_revision = f"{binding['profileRevision']}{LOCALE_FIXTURE_SUFFIX}"
+        write_json(
+            profiles / f"{profile_revision}.json",
+            _fork(
+                _read_json(profiles / f"{binding['profileRevision']}.json"),
+                "revision",
+                profile_revision,
+            ),
+        )
+        definition = _read_json(definitions / f"{binding['chapterRevision']}.json")
+        bundle_revision = f"{definition['splitPromptBundleRevision']}{LOCALE_FIXTURE_SUFFIX}"
+        bundle = _fork(
+            _read_json(bundles / f"{definition['splitPromptBundleRevision']}.json"),
+            "splitPromptBundleRevision",
+            bundle_revision,
+        )
+        bundle["frameRevision"] = LOCALE_FIXTURE_FRAME_REVISION
+        write_json(bundles / f"{bundle_revision}.json", bundle)
+        chapter_revision = f"{binding['chapterRevision']}{LOCALE_FIXTURE_SUFFIX}"
+        forked = _fork(definition, "chapterRevision", chapter_revision)
+        forked["splitPromptBundleRevision"] = bundle_revision
+        if index == 0 and runtime_overrides:
+            forked["runtime"] = {**forked["runtime"], **runtime_overrides}
+        write_json(definitions / f"{chapter_revision}.json", forked)
+        binding["profileRevision"] = profile_revision
+        binding["chapterRevision"] = chapter_revision
+
+
+def _drop_free_chat_chapters(data_dir: Path, quest: dict[str, Any]) -> None:
+    """gate 가 없는 뒤따르는 챕터(자유 통화)를 quest 에서 떼어낸다.
+
+    완전성 게이트가 보는 상태를 만든다 — 한 캐릭터의 FREE_CHAT 만 그 언어가 없으면
+    챕터별 locale 집합이 섞이므로 부분 발행이라 거절해야 한다.
+    """
+
+    definitions = data_dir / KIND_DIRECTORIES["chapter_definition"]
+    quest["chapters"] = [
+        binding
+        for binding in quest["chapters"]
+        if _read_json(definitions / f"{binding['chapterRevision']}.json")["runtime"].get("gate")
+        is not None
+    ]
+
+
 def build_multi_locale_tree(
-    root: Path, *, locale: str = "en", authored: bool = True
+    root: Path,
+    *,
+    locale: str = "en",
+    authored: bool = True,
+    localized_prompt_chain: bool = False,
+    share_persona: bool = False,
+    drop_free_chat: bool = False,
+    runtime_overrides: Mapping[str, object] | None = None,
 ) -> Path:
     """ko 실트리를 복사해 두 번째 locale quest pointer 하나를 얹은 v2 manifest 트리.
 
@@ -107,6 +209,16 @@ def build_multi_locale_tree(
 
     authored=False는 그 저작을 빼먹은 매니페스트다 — 두 번째 locale pointer가 ko
     revision을 그대로 가리켜서 membership만 생기고 내용은 ko다.
+
+    나머지 knob 은 publish 게이트가 판정할 상태를 하나씩 만든다:
+
+    - localized_prompt_chain: 프로필·번들·프레임·챕터 정의까지 fork 한다. 콘텐츠 존재
+      게이트를 통과하는 유일한 모양이라 발행까지 가는 테스트는 전부 이걸 쓴다.
+    - share_persona: 그 체인은 저작하고 persona 만 ko 를 그대로 쓴다. character
+      revision 은 quest revision 때문에 갈리지만 persona 본문은 한국어로 남는 구멍이다.
+    - drop_free_chat: 그 언어 quest 에서 FREE_CHAT 챕터를 뺀다(완전성 게이트).
+    - runtime_overrides: 그 언어 첫 챕터 정의의 `runtime` 블록에 덮어쓸 값. 구조
+      동일성 게이트가 보는 블록을 갈라 놓는다.
     """
 
     from tests.support.active_content import active_quest_revision
@@ -118,16 +230,19 @@ def build_multi_locale_tree(
     quest_path = data_dir / KIND_DIRECTORIES["quest"] / f"{ko_revision}.json"
     localized_revision = ko_revision
     if authored:
-        payload = json.loads(quest_path.read_text(encoding="utf-8"))
-        persona_dir = data_dir / KIND_DIRECTORIES["persona"]
-        persona = json.loads(
-            (persona_dir / f"{payload['personaRevision']}.json").read_text(encoding="utf-8")
-        )
-        persona["revision"] = LOCALE_FIXTURE_PERSONA_REVISION
-        persona["displayName"] = f"{persona['displayName']} ({locale})"
-        write_json(persona_dir / f"{LOCALE_FIXTURE_PERSONA_REVISION}.json", persona)
+        payload = _read_json(quest_path)
+        if not share_persona:
+            persona_dir = data_dir / KIND_DIRECTORIES["persona"]
+            persona = _read_json(persona_dir / f"{payload['personaRevision']}.json")
+            persona["revision"] = LOCALE_FIXTURE_PERSONA_REVISION
+            persona["displayName"] = f"{persona['displayName']} ({locale})"
+            write_json(persona_dir / f"{LOCALE_FIXTURE_PERSONA_REVISION}.json", persona)
+            payload["personaRevision"] = LOCALE_FIXTURE_PERSONA_REVISION
+        if localized_prompt_chain:
+            _localize_prompt_chain(data_dir, payload, runtime_overrides=runtime_overrides)
+        if drop_free_chat:
+            _drop_free_chat_chapters(data_dir, payload)
         payload["questRevision"] = LOCALE_FIXTURE_QUEST_REVISION
-        payload["personaRevision"] = LOCALE_FIXTURE_PERSONA_REVISION
         localized_revision = LOCALE_FIXTURE_QUEST_REVISION
         write_json(
             data_dir / KIND_DIRECTORIES["quest"] / f"{LOCALE_FIXTURE_QUEST_REVISION}.json",
