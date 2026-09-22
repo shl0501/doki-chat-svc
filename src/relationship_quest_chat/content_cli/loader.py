@@ -536,7 +536,9 @@ def _validate_quest(
                 f"splitPromptBundleRevision: "
                 f"{chapter_definition.split_prompt_bundle_revision}"
             )
-        for role in (bundle.dialogue, bundle.assessment, bundle.final_dialogue):
+        for role in (
+            bundle.dialogue, bundle.assessment, bundle.final_dialogue, bundle.reply_suggestions
+        ):
             if role is None:
                 continue
             if ("model_config", role.model_config_revision) not in definitions:
@@ -548,6 +550,12 @@ def _validate_quest(
             raise ContentLoadError(
                 f"prompt bundle {bundle.revision} pins an unknown frameRevision: "
                 f"{bundle.frame_revision}"
+            )
+        if bundle.reply_suggestions is not None and (
+            prompt_frames[bundle.effective_frame_revision].reply_suggestions is None
+        ):
+            raise ContentLoadError(
+                f"prompt bundle {bundle.revision} replySuggestions needs a frame block"
             )
         if (chapter_definition.mode is ChapterMode.FREE_CHAT) != (bundle.assessment is None):
             raise ContentLoadError(

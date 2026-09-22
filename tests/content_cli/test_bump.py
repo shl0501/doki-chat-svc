@@ -251,7 +251,7 @@ def test_frame_bump_reissues_every_served_bundle_and_its_chain_once_per_quest(
             encoding="utf-8"
         )
     )
-    assert new_bundle["schemaVersion"] == "split-prompt-bundle-v2"
+    assert new_bundle["schemaVersion"] == "split-prompt-bundle-v3"
     assert new_bundle["frameRevision"] == target_frame
     # --frame changes all three roles' wire, so 한 이름 = 한 wire requires each promptVersion
     # to move too (and the assessor contract's `[TURN_ASSESSOR: ...]` header with it).
@@ -259,6 +259,7 @@ def test_frame_bump_reissues_every_served_bundle_and_its_chain_once_per_quest(
         ("dialogue", bundle_before.dialogue),
         ("assessment", bundle_before.assessment),
         ("finalDialogue", bundle_before.final_dialogue),
+        ("replySuggestions", bundle_before.reply_suggestions),
     ):
         assert new_bundle[role]["promptVersion"] == next_revision(before.prompt_version)
     old_header = f"[TURN_ASSESSOR: {bundle_before.assessment.prompt_version}]"
@@ -292,6 +293,9 @@ def test_frame_bump_with_keep_prompt_versions_leaves_prompt_versions_untouched(
     assert new_bundle["assessment"]["promptVersion"] == bundle_before.assessment.prompt_version
     assert (
         new_bundle["finalDialogue"]["promptVersion"] == bundle_before.final_dialogue.prompt_version
+    )
+    assert new_bundle["replySuggestions"]["promptVersion"] == (
+        bundle_before.reply_suggestions.prompt_version
     )
     assert new_bundle["assessment"]["contract"] == bundle_before.assessment.contract
 

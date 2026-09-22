@@ -141,10 +141,12 @@ class InlineGenerationService:
         observer_write_timeout_seconds: float = 5.0,
         execution_owner_max_executions: int = 8,
         terminal_commit_wait_seconds: float = 5.0,
+        on_reply_committed: Callable[[str, int], None] | None = None,
     ) -> None:
         if not 0 < terminal_commit_wait_seconds < float("inf"):
             raise ValueError("terminal commit wait must be positive and finite")
         self._terminal_commit_wait = terminal_commit_wait_seconds
+        self._on_reply_committed = on_reply_committed
         self._repository = repository
         self._text = text
         self._capacity = capacity
@@ -175,6 +177,15 @@ class InlineGenerationService:
             if process_owned
             else None
         )
+
+    def notify_reply_committed(self, run_id: str, turn_no: int) -> None:
+        if self._on_reply_committed is None:
+            return
+        try:
+            self._on_reply_committed(run_id, turn_no)
+        except Exception:
+            # Optional recommendations must never roll back a committed dialogue.
+            emit_operational_event(LOGGER, "reply_suggestions.prefetch_skipped", count=1)
 
     async def open(
         self,
@@ -609,6 +620,10 @@ class InlineGenerationSession:
         self._terminal = terminal
         self.disposition = disposition
         self._committed = terminal is not None and terminal.event_type == "output_ready"
+        if self._committed:
+            notifier = getattr(service, "notify_reply_committed", None)
+            if notifier is not None:
+                notifier(job.run_id, terminal.turn_no)
         self._opened_at = time.monotonic()
         self._iterator = None
         self._pending = None
@@ -787,10 +802,14 @@ class InlineGenerationSession:
     async def _commit(self, operation, *args, **kwargs):
         async def persist():
             try:
-                return await self._retry_capacity(
+                committed = await self._retry_capacity(
                     operation, *args,
                     capacity_wait_seconds=self._service._terminal_commit_wait, **kwargs,
                 )
+                self._service.notify_reply_committed(
+                    self.job.run_id, committed.output_ready.turn_no
+                )
+                return committed
             except BoundedCallCapacityExceeded:
                 if self.process_owned:
                     self._cleanup_failure_code = "GENERATION_STORAGE_CAPACITY_EXCEEDED"

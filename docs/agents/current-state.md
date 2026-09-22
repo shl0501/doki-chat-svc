@@ -17,15 +17,15 @@ RETIRED다. 캐릭터·챕터 identity의 정본은 api-svc UID 원장이고 cha
 
 | 캐릭터 | characterUid | quest revision | persona revision |
 |---|---|---|---|
-| 이서연 | `c6fca6ba-406f-4ec2-a3dd-9677f7215dfe` | `lee-seoyeon-quest-v32` | `lee-seoyeon-r9` |
-| 이하은 | `481c1c0e-d1c8-46c1-bd9c-823660c1e39a` | `lee-haeun-quest-v33` | `lee-haeun-r5` |
-| 한소민 | `b505a441-2f48-4616-9c87-d6a16589d7b5` | `han-somin-quest-v33` | `han-somin-r5` |
-| 박세라 | `79a8a81a-aa02-4a97-b4de-36e37bd923ae` | `park-sera-quest-v36` | `park-sera-r7` |
-| 서지안 | `d52fae6c-e439-4b47-beb7-8c00485be58f` | `seo-jian-quest-v33` | `seo-jian-r6` |
+| 이서연 | `c6fca6ba-406f-4ec2-a3dd-9677f7215dfe` | `lee-seoyeon-quest-v34` | `lee-seoyeon-r9` |
+| 이하은 | `481c1c0e-d1c8-46c1-bd9c-823660c1e39a` | `lee-haeun-quest-v35` | `lee-haeun-r5` |
+| 한소민 | `b505a441-2f48-4616-9c87-d6a16589d7b5` | `han-somin-quest-v35` | `han-somin-r5` |
+| 박세라 | `79a8a81a-aa02-4a97-b4de-36e37bd923ae` | `park-sera-quest-v38` | `park-sera-r7` |
+| 서지안 | `d52fae6c-e439-4b47-beb7-8c00485be58f` | `seo-jian-quest-v35` | `seo-jian-r6` |
 
 퀘스트 하나가 chapterUid 4개를 `chapterRevision`·`profileRevision`과 함께 pin한다(예: 이서연
-`lee-seoyeon-first-meeting-cafe-v29`, `…-first-date-exhibition-v29`, `…-some-date-yajang-v29`,
-`…-video-call-v15`). 슬롯은 친해지기 → 썸타기 → 고백하기 + 영상통화이고, 장소·활동·장면은 캐릭터
+`lee-seoyeon-first-meeting-cafe-v31`, `…-first-date-exhibition-v31`, `…-some-date-yajang-v31`,
+`…-video-call-v17`). 슬롯은 친해지기 → 썸타기 → 고백하기 + 영상통화이고, 장소·활동·장면은 캐릭터
 콘텐츠가 저작한다. persona는 `character-persona-v5`(`PersonaSpecV5`)만 서빙 컴파일한다.
 
 - 게이트 챕터의 사용자 턴 예산은 코드 상수 `CHAPTER_TURN_LIMIT = 10`(`domain/chapter/limits.py`)이다.
@@ -183,7 +183,7 @@ membership과 run snapshot의 FK에 locale을 포함한다. 캐시는 선택된 
 | user_final 대필 | — | `dialogue-gemini-3-6-flash-minimal-v1`(openai 호환) | 레거시 경로 |
 
 - 프롬프트 wire의 정체성은 `split_prompt_bundle(v2)`와 `prompt_frame` 두 kind가 합쳐 이룬다. 번들이
-  `frameRevision`으로 참조를 고정하고, 활성 한국어 20챕터는 `split-frame-r5-v32`, 영어 4챕터는 `split-frame-r5-en-v5`를 쓴다. 번들은 챕터 로컬
+  `frameRevision`으로 참조를 고정하고, 활성 한국어 20챕터는 `split-frame-r5-v34`, 영어 4챕터는 `split-frame-r5-en-v6`를 쓴다. 번들은 챕터 로컬
   계약만, frame은 공유 산문(작가 프레임·구어체 규범·loop rules·boundary·output contract·repair)을
   갖는다.
 - 공유 reason code 설명의 SSOT는 frame의 `assessment.reasonSemantics`이고, near-output 코드 목록은
@@ -205,7 +205,7 @@ membership과 run snapshot의 FK에 locale을 포함한다. 캐시는 선택된 
 - `relationship-quest-chat-api`(별칭 `relationship-quest-poc-api`) — FastAPI 앱
 - `relationship-quest-assessment-worker` — assessment·projection 워커
 
-DB는 baseline `0001_initial_schema` 위에 head `0026_release_character_locale`다. 릴리스 순서는 migrate
+DB는 baseline `0001_initial_schema` 위에 head `0027_release_character_locale`다. 릴리스 순서는 migrate
 → serve: `uv run alembic upgrade head`로 스키마를 올리고 Aggregate release를 확인한 뒤 API·worker를
 시작한다. 실제 reset·최초 promotion은 환경 확인과 별도 승인이 필요하다.
 

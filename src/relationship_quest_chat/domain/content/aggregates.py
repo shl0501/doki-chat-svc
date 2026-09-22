@@ -62,6 +62,9 @@ class GenerationModelConfigSelection:
     assessor_revision: str
     final_revision: str
     user_final_revision: str
+    #: 선택 role이다. 없으면(None) by_role이 이전 4-tuple을 그대로 돌려 구
+    # sources·revision·hash가 보존된다.
+    reply_suggester_revision: str | None = None
 
     def __post_init__(self) -> None:
         if any(
@@ -73,6 +76,8 @@ class GenerationModelConfigSelection:
                 self.user_final_revision,
             )
         ):
+            raise ValueError("generation model config revisions must be non-empty")
+        if self.reply_suggester_revision is not None and not self.reply_suggester_revision.strip():
             raise ValueError("generation model config revisions must be non-empty")
 
     @classmethod
@@ -91,12 +96,15 @@ class GenerationModelConfigSelection:
         return cls.application_policy()
 
     def by_role(self) -> tuple[tuple[str, str], ...]:
-        return (
+        roles = [
             ("dialogue", self.dialogue_revision),
             ("assessor", self.assessor_revision),
             ("final", self.final_revision),
             ("user_final", self.user_final_revision),
-        )
+        ]
+        if self.reply_suggester_revision is not None:
+            roles.append(("reply_suggester", self.reply_suggester_revision))
+        return tuple(roles)
 
 
 @dataclass(frozen=True, slots=True)

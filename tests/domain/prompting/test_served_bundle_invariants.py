@@ -23,7 +23,7 @@ from relationship_quest_chat.domain.content.resolvers import (
 )
 from relationship_quest_chat.domain.prompting.bundles import (
     RULE_SET_VERSION_BY_ASSESSOR_VOCABULARY,
-    SPLIT_PROMPT_BUNDLE_SCHEMA_VERSION_V2,
+    SPLIT_PROMPT_BUNDLE_SCHEMA_VERSION_V3,
 )
 from relationship_quest_chat.domain.prompting.split import (
     AssessmentPromptInput,
@@ -85,8 +85,10 @@ def _compiled_assessment(character_uid: UUID, chapter_uid: UUID):
 def test_served_bundle_invariants(character_uid: UUID, chapter_uid: UUID) -> None:
     _source, _quest, content = _content(character_uid, chapter_uid)
     bundle = content.prompt_bundle
-    assert bundle.schema_version == SPLIT_PROMPT_BUNDLE_SCHEMA_VERSION_V2
+    assert bundle.schema_version == SPLIT_PROMPT_BUNDLE_SCHEMA_VERSION_V3
     assert bundle.frame_revision == content.prompt_frame.revision
+    assert bundle.reply_suggestions is not None
+    assert content.prompt_frame.reply_suggestions is not None
     if content.definition.mode is ChapterMode.FREE_CHAT:
         # 평가가 없는 챕터의 불변식은 "assessor 역할이 아예 없다"와 통화 전용 턴 블록이다.
         # assessor 어휘 라벨은 읽는 역할이 없으므로 승격 대상이 아니다.
@@ -154,3 +156,23 @@ def test_current_manifest_selects_the_fixed_native_minimal_dialogue_model_only()
     assert selected.store is False
 
     assert len(active_bundle_revisions) == len(targets)
+
+
+def test_current_reply_suggestions_reserve_third_choice_for_safe_comedy() -> None:
+    source = FileContentSource(DATA)
+    instructions: set[str] = set()
+
+    for character_uid, chapter_uid in served_chapters():
+        quest = quest_for_character_uid(source, character_uid)
+        content = resolve_quest_chapter(source, quest, chapter_uid)
+        assert content.prompt_frame.reply_suggestions is not None
+        instructions.add(content.prompt_frame.reply_suggestions.instruction)
+
+    assert len(instructions) == 1
+    instruction = instructions.pop()
+    assert "답변 순서를 고정한다" in instruction
+    assert "3번은 첫 두 답변과 한눈에 구분될 만큼 과감하게" in instruction
+    assert "예상 밖의 비유, 말장난 또는 상황 반전으로 비틀되" in instruction
+    assert "현재 대화의 핵심에는 답한다" in instruction
+    assert "무작위 단어 나열" in instruction
+    assert "조롱, 모욕, 성적 농담" in instruction

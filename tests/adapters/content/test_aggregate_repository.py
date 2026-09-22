@@ -364,6 +364,7 @@ def test_run_content_materializes_typed_aggregates_and_can_rehydrate_its_pin(
         "assessor",
         "final",
         "user_final",
+        "reply_suggester",
     }
     assert pinned == content
 

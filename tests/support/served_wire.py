@@ -10,19 +10,25 @@ ACQUAINTANCE와 FLIRTING probe에서는 현재 legacy template 구조상 definit
 from __future__ import annotations
 
 import json
+from functools import lru_cache
 from pathlib import Path
 from uuid import UUID
 
+from relationship_quest_chat.adapters.content.compiled_repository import CompiledContentRepository
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
+from relationship_quest_chat.adapters.llm.reply_suggestions import render_reply_suggestion_request
 from relationship_quest_chat.adapters.llm.stub import StubStructuredAuthorClient
 from relationship_quest_chat.application.chapter_generation import (
     ChapterModelPipeline,
     R5SplitGenerationContext,
 )
 from relationship_quest_chat.application.pipeline import DEFAULT_USER_PROFILE_DISPLAY_NAME
+from relationship_quest_chat.content_cli.compiler import AggregateCompiler
+from relationship_quest_chat.content_cli.loader import load_data_tree
 from relationship_quest_chat.domain.chapter.contract import ChapterContract
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, MeetingContext
 from relationship_quest_chat.domain.chapter.transcript import ChapterDialogueArchive
+from relationship_quest_chat.domain.content.aggregates import GenerationModelConfigSelection
 from relationship_quest_chat.domain.content.resolvers import (
     ResolvedChapterContent,
     list_quests,
@@ -50,6 +56,7 @@ from relationship_quest_chat.domain.prompting.split import (
 from relationship_quest_chat.domain.quest.models import QuestSpec
 from relationship_quest_chat.domain.relationship.models import Stage
 from relationship_quest_chat.ports.author import StructuredAuthorRequest, TextAuthorRequest
+from relationship_quest_chat.ports.reply_suggestion_repository import ReplySuggestionSource
 from tests.support.archives import make_pass_archive
 from tests.support.paths import REPO_ROOT
 
@@ -172,7 +179,37 @@ def _assert_single_active_text_request(
     return pipeline, len(requests)
 
 
+@lru_cache(maxsize=1)
+def _recommendation_content() -> CompiledContentRepository:
+    return CompiledContentRepository(
+        AggregateCompiler(DATA).compile(
+            load_data_tree(DATA), GenerationModelConfigSelection.defaults()
+        )
+    )
+
+
+def recommendation_wire(character_uid: UUID, chapter_uid: UUID):
+    content = _recommendation_content().run_content(
+        character_uid=character_uid, chapter_uid=chapter_uid, locale="ko"
+    )
+    if content.chapter.prompt_bundle.reply_suggestions is None:
+        return None
+    return render_reply_suggestion_request(
+        ReplySuggestionSource(
+            content=content,
+            locale="ko",
+            character_reply=_CHARACTER_DIALOGUE,
+            user_message=None,
+        ),
+        0,
+    )
+
+
 def served_wire_hashes(character_uid: UUID, chapter_uid: UUID) -> dict[str, str | int | None]:
+    recommendation = recommendation_wire(character_uid, chapter_uid)
+    recommendation_hash = (
+        hash_messages(recommendation.request.messages) if recommendation is not None else None
+    )
     quest = quest_for_character_uid(_SOURCE, character_uid)
     content = resolve_quest_chapter(_SOURCE, quest, chapter_uid)
     persona = resolve_persona_v5(_SOURCE, quest.persona_revision)
@@ -226,6 +263,7 @@ def served_wire_hashes(character_uid: UUID, chapter_uid: UUID) -> dict[str, str 
             "activeTextDialogueRequestCount": free_chat_request_count,
             "activeTextRepairRequestCount": free_chat_request_count - 1,
             "dialogue": dialogue.prompt_hash,
+            "replySuggestions": recommendation_hash,
             "assessment": None,
             "final": None,
             "legacyJsonRepair": None,
@@ -350,6 +388,7 @@ def served_wire_hashes(character_uid: UUID, chapter_uid: UUID) -> dict[str, str 
         "activeTextDialogueRequestCount": active_text_request_count,
         "activeTextRepairRequestCount": active_text_request_count - 1,
         "dialogue": dialogue.prompt_hash,
+        "replySuggestions": recommendation_hash,
         "assessment": assessment.prompt_hash,
         "final": final.prompt_hash,
         "legacyJsonRepair": hash_messages(tuple(legacy_repair_messages)),

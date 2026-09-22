@@ -205,7 +205,7 @@ def _require(payload: dict[str, Any], key: str, filename: str) -> Any:
         raise ContentBumpError(f"{filename} is missing required key {key!r}") from exc
 
 
-_BUNDLE_ROLES = ("dialogue", "assessment", "finalDialogue")
+_BUNDLE_ROLES = ("dialogue", "assessment", "finalDialogue", "replySuggestions")
 
 
 def _bump_prompt_versions(bundle_payload: dict[str, Any]) -> tuple[tuple[str, str, str], ...]:
@@ -377,7 +377,11 @@ def plan_bump(
                 if target_bundle is not None:
                     raise ContentBumpError(f"chapter {chapter_id}: --bundle and --frame both given")
                 new_bundle = copy.deepcopy(bundle_payload)
-                new_bundle["schemaVersion"] = "split-prompt-bundle-v2"
+                new_bundle["schemaVersion"] = (
+                    "split-prompt-bundle-v3"
+                    if bundle_payload.get("schemaVersion") == "split-prompt-bundle-v3"
+                    else "split-prompt-bundle-v2"
+                )
                 new_bundle["frameRevision"] = frame
                 reason = f"frame {frame} for {chapter_id}"
                 if keep_prompt_versions:

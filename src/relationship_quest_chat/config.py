@@ -259,6 +259,7 @@ class RuntimeSettings:
     execution_state_enabled: bool = True
     process_owned_generation_enabled: bool = True
     generation_observer_write_timeout_seconds: float = 5.0
+    reply_suggestions_enabled: bool = False
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> RuntimeSettings:
@@ -364,6 +365,7 @@ class RuntimeSettings:
             voice_live_channel_ttl_seconds=_positive_float(
                 env, "RQC_VOICE_LIVE_CHANNEL_TTL_SECONDS", 30.0
             ),
+            reply_suggestions_enabled=_boolean(env, "RQC_REPLY_SUGGESTIONS_ENABLED", False),
             text_only_beta=_boolean(env, "RQC_TEXT_ONLY_BETA", False),
             tts_base_url=_optional(env, "RQC_TTS_BASE_URL"),
             tts_internal_token=_optional(env, "RQC_TTS_INTERNAL_TOKEN"),

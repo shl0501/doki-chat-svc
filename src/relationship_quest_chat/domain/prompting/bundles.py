@@ -9,8 +9,13 @@ from relationship_quest_chat.domain.content.locale_field import without_locale
 
 SPLIT_PROMPT_BUNDLE_SCHEMA_VERSION = "split-prompt-bundle-v1"
 SPLIT_PROMPT_BUNDLE_SCHEMA_VERSION_V2 = "split-prompt-bundle-v2"
+SPLIT_PROMPT_BUNDLE_SCHEMA_VERSION_V3 = "split-prompt-bundle-v3"
 _SCHEMA_VERSIONS = frozenset(
-    {SPLIT_PROMPT_BUNDLE_SCHEMA_VERSION, SPLIT_PROMPT_BUNDLE_SCHEMA_VERSION_V2}
+    {
+        SPLIT_PROMPT_BUNDLE_SCHEMA_VERSION,
+        SPLIT_PROMPT_BUNDLE_SCHEMA_VERSION_V2,
+        SPLIT_PROMPT_BUNDLE_SCHEMA_VERSION_V3,
+    }
 )
 
 # v1 번들(frameRevision 없음)이 컴파일되는 frame — 불변 revision id다. pointer가 아니므로
@@ -35,6 +40,11 @@ _DIALOGUE_OPTIONAL = frozenset({"turnBlock", "openingBlock"})
 _ASSESSMENT_FIELDS = _ROLE_FIELDS | frozenset({"relationshipRuleSetVersion"})
 _FINAL_FIELDS = _ROLE_FIELDS | frozenset({"responseFocus", "responseContexts"})
 _COMPILER_FIELDS = frozenset({"writerRegister", "assessorVocabulary"})
+
+# 추천 답변 role이 지키는 출력 스키마는 하나다(domain/reply_suggestions.py가 모델
+# 스키마와 validator의 SSOT). 번들이 다른 버전을 적으면 모델이 받는 스키마와
+# 실행기의 저장 계약이 어긋난다.
+REPLY_SUGGESTION_RESPONSE_SCHEMA_VERSION = "reply-suggestions-v1"
 
 # 어휘 라벨과 규칙표 이름은 숫자가 어긋난다: "v2" = 8코드 rule-set v1, "v3" = 13코드
 # rule-set v2, "v4" = 22코드 rule-set v3. 이 표가 두 필드를 묶는 유일한 곳이다.
@@ -105,6 +115,9 @@ class SplitPromptBundle:
     assessor_vocabulary: str
     source_digest: str
     frame_revision: str | None
+    #: split-prompt-bundle-v3의 선택 role. 없거나 null이면 추천 기능이 없다 —
+    #: FREE_CHAT의 null assessment/finalDialogue 규칙과 독립이다.
+    reply_suggestions: PromptRoleDefinition | None = None
 
     @property
     def effective_frame_revision(self) -> str:
@@ -117,11 +130,15 @@ def parse_split_prompt_bundle(key: str, payload: dict[str, Any], digest: str) ->
     if schema_version not in _SCHEMA_VERSIONS:
         raise SplitPromptBundleError(f"unsupported split prompt bundle schema: {schema_version}")
     is_v2 = schema_version == SPLIT_PROMPT_BUNDLE_SCHEMA_VERSION_V2
-    expected_fields = _ROOT_FIELDS_V2 if is_v2 else _ROOT_FIELDS
+    is_v3 = schema_version == SPLIT_PROMPT_BUNDLE_SCHEMA_VERSION_V3
+    expected_fields = _ROOT_FIELDS_V2 if is_v2 or is_v3 else _ROOT_FIELDS
     if "beatInstructions" in payload:
         # Migration compatibility only. Forced-beat instructions from older
         # bundles never enter the prompt model or compiler.
         expected_fields = expected_fields | {"beatInstructions"}
+    if is_v3 and "replySuggestions" in payload:
+        # 선택 필드다. v3에서도 값이 없거나 null이면 추천 기능이 없다.
+        expected_fields = expected_fields | {"replySuggestions"}
     _exact(payload, expected_fields, "split_prompt_bundle")
     revision = _text(payload["splitPromptBundleRevision"], "splitPromptBundleRevision")
     if revision != key:
@@ -139,7 +156,7 @@ def parse_split_prompt_bundle(key: str, payload: dict[str, Any], digest: str) ->
         raise SplitPromptBundleError(
             "assessment and finalDialogue must both be null or both present"
         )
-    if assessment_raw is None and not is_v2:
+    if assessment_raw is None and not (is_v2 or is_v3):
         raise SplitPromptBundleError("null roles require split-prompt-bundle-v2")
 
     compiler = _object(payload["compilerOptions"], "compilerOptions")
@@ -192,7 +209,24 @@ def parse_split_prompt_bundle(key: str, payload: dict[str, Any], digest: str) ->
             response_contexts=response_contexts,
         )
 
-    frame_revision = _text(payload["frameRevision"], "frameRevision") if is_v2 else None
+    reply_suggestions: PromptRoleDefinition | None = None
+    reply_raw = payload.get("replySuggestions")
+    if reply_raw is not None:
+        reply_obj = _object(reply_raw, "replySuggestions")
+        _exact(reply_obj, _ROLE_FIELDS, "replySuggestions")
+        reply_schema_version = _text(
+            reply_obj["responseSchemaVersion"], "replySuggestions.responseSchemaVersion"
+        )
+        if reply_schema_version != REPLY_SUGGESTION_RESPONSE_SCHEMA_VERSION:
+            raise SplitPromptBundleError(
+                f"replySuggestions.responseSchemaVersion {reply_schema_version!r} must be "
+                f"{REPLY_SUGGESTION_RESPONSE_SCHEMA_VERSION!r}"
+            )
+        reply_suggestions = PromptRoleDefinition(**_role_kwargs(reply_obj, "replySuggestions"))
+
+    frame_revision = (
+        _text(payload["frameRevision"], "frameRevision") if is_v2 or is_v3 else None
+    )
     return SplitPromptBundle(
         schema_version=schema_version,
         revision=revision,
@@ -209,6 +243,7 @@ def parse_split_prompt_bundle(key: str, payload: dict[str, Any], digest: str) ->
         assessor_vocabulary=assessor_vocabulary,
         source_digest=_text(digest, "digest"),
         frame_revision=frame_revision,
+        reply_suggestions=reply_suggestions,
     )
 
 
@@ -268,10 +303,12 @@ def _exact(payload: dict[str, Any], expected: frozenset[str], path: str) -> None
 
 __all__ = [
     "LEGACY_IMPLICIT_FRAME_REVISION",
+    "REPLY_SUGGESTION_RESPONSE_SCHEMA_VERSION",
     "RESPONSE_SCHEMA_VERSION_BY_ASSESSOR_VOCABULARY",
     "RULE_SET_VERSION_BY_ASSESSOR_VOCABULARY",
     "SPLIT_PROMPT_BUNDLE_SCHEMA_VERSION",
     "SPLIT_PROMPT_BUNDLE_SCHEMA_VERSION_V2",
+    "SPLIT_PROMPT_BUNDLE_SCHEMA_VERSION_V3",
     "AssessmentPromptDefinition",
     "DialoguePromptDefinition",
     "FinalPromptDefinition",

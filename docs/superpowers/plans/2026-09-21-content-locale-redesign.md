@@ -31,7 +31,7 @@ PostgreSQL 게이트는 608개 통과·skip 0개이며 disposable DB 삭제까�
 
 ## Global Constraints
 
-- `SUPPORTED_CONTENT_LOCALES`는 `("ko", "en", "ja")`, `DEFAULT_CONTENT_LOCALE`은 `"ko"`. 토큰 문법 `^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$`. migration은 Task 2b의 `0026_release_character_locale` 하나뿐(2026-09-22 ruling으로 추가).
+- `SUPPORTED_CONTENT_LOCALES`는 `("ko", "en", "ja")`, `DEFAULT_CONTENT_LOCALE`은 `"ko"`. 토큰 문법 `^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$`. migration은 Task 2b의 `0027_release_character_locale` 하나뿐(2026-09-22 ruling으로 추가).
 - ko 서빙 wire 불변: Task 6 외 모든 Task에서 `uv run python scripts/freeze_served_wire.py` 재생성 diff가 없어야 한다. Task 6만 fingerprint 변경을 기록한다.
 - versioned asset(quest·chapter·persona·profile·bundle·frame·model config·rule set) 제자리 수정 금지. 새 revision + `uv run python -m scripts.db_ops.content_release bump`.
 - revision 이름 규약: `ko`는 무접미(기존 그대로), 다른 언어는 `<base>-<locale>-v<N>`/`-r<N>`(예 `lee-seoyeon-quest-en-v1`, `split-frame-r5-ja-v1`). 언어 종속 자산 payload에 `"locale"` 필드를 넣고 payload hash에 포함한다. ko 자산에는 `locale` 필드를 **추가하지 않는다**(hash 불변). 부재 = `ko`.
@@ -157,12 +157,12 @@ def test_two_locales_share_chapter_uid_and_diverge_revisions(fixture_tree_ko_ja)
 
 ---
 
-## Task 2b (추가, 2026-09-22 ruling): 캐릭터 membership에 locale 축 — migration `0026_release_character_locale`
+## Task 2b (추가, 2026-09-22 ruling): 캐릭터 membership에 locale 축 — migration `0027_release_character_locale`
 
 배경: Task 2 실측에서 persona·name·tagline이 `character_versions` payload에 있고 `release_characters`에 locale 축이 없어, `en` run이 ko persona를 읽는 것이 드러났다. persona를 챕터/generation profile payload로 옮기면 ko hash가 바뀌어 불변 조건을 깨므로, 0025가 챕터에 한 것과 동형으로 캐릭터 membership에 locale을 준다. 스펙 §4.2-6 "새 migration 없음"은 이 Task로 뒤집는다(ledger ruling).
 
 **Files:**
-- Create: `migrations/versions/0026_release_character_locale.py` (down_revision `0025_release_chapter_locale`)
+- Create: `migrations/versions/0027_release_character_locale.py` (down_revision `0025_release_chapter_locale`)
 - Modify: `src/relationship_quest_chat/adapters/storage/postgres/content_schema.py:159-200` (`release_characters`: `locale` 컬럼 + check, PK → `(release_id, character_uid, locale)`, 새 unique `uq_release_characters_locale_snapshot (release_id, character_uid, locale, character_version_id)`; 기존 3컬럼 unique 유지)
 - Modify: `src/relationship_quest_chat/adapters/storage/postgres/schema.py:135-145` (`fk_run_content_snapshots_character_membership` → locale 포함 4컬럼, `use_alter`)
 - Modify: `src/relationship_quest_chat/domain/content/aggregates.py` (`CompiledReleaseCharacter.locale`, `material()`에 포함 여부는 **manifest_hash 불변**을 위해 ko는 기존과 같은 material을 내야 함 — locale이 `ko`일 때 material 불변, 아닐 때만 추가하는 방식은 금지; 대신 manifest_material 계산에서 locale을 membership 정렬 키로만 쓰고 material 리스트는 바꾸지 않는다. 구현자가 fingerprint 불변을 테스트로 증명한다)
@@ -298,3 +298,7 @@ def test_publish_rejects_runtime_mismatch(tree_ko_ja_with_ja_target_stage_change
 - Task 6: 두 게이트 GREEN, fingerprint 변경이 `current-state.md`와 served-wire fixture에 기록됨.
 - disposable DB에서 `en` run 생성 성공, 비발행 캐릭터 `en`·모든 캐릭터 `ja` 요청은 `409`.
 - 스펙 README의 09-21 항목이 `implemented`로 바뀌고 미결 (2)만 open으로 남는다.
+
+## Main Integration — 2026-09-22
+
+main의 추천 답변 역할과 세 번째 코믹 답변 정책을 보존했다. main에 발행된 동명 revision은 원문을 유지하고 bump으로 한국어 frame v34 및 영어 frame en-v6 체인을 새 발행했다. 영어에도 같은 모델·응답 계약의 영어 추천 답변 지시문을 저작했다. locale character migration은 기존 0026_reply_suggestions 다음 0027_release_character_locale로 옮겼다.

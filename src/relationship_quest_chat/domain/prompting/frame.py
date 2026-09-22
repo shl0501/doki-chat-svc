@@ -19,8 +19,9 @@ from relationship_quest_chat.domain.prompting.spoken_dialogue import (
 
 PROMPT_FRAME_SCHEMA_VERSION = "prompt-frame-v1"
 PROMPT_FRAME_SCHEMA_VERSION_V2 = "prompt-frame-v2"
+PROMPT_FRAME_SCHEMA_VERSION_V3 = "prompt-frame-v3"
 PROMPT_FRAME_SCHEMA_VERSIONS = frozenset(
-    {PROMPT_FRAME_SCHEMA_VERSION, PROMPT_FRAME_SCHEMA_VERSION_V2}
+    {PROMPT_FRAME_SCHEMA_VERSION, PROMPT_FRAME_SCHEMA_VERSION_V2, PROMPT_FRAME_SCHEMA_VERSION_V3}
 )
 
 TERMINAL_ACTIONS = ("USER_PROPOSE_ACTIVITY", "USER_CONFIRM_MUTUAL_INTEREST", "USER_CONFESS")
@@ -37,6 +38,7 @@ _ROOT_FIELDS = frozenset(
         "userFinalMessage",
     }
 )
+_REPLY_SUGGESTION_FIELDS = frozenset({"instruction", "inputPolicyVersion"})
 _WRITER_FIELDS = frozenset(
     {
         "authorFrame",
@@ -464,6 +466,14 @@ class UserFinalMessageFrame:
 
 
 @dataclass(frozen=True, slots=True)
+class ReplySuggestionFrame:
+    """추천 답변 role이 쓰는 공통 지시문과 입력 정책 pin(prompt-frame-v3 이상)."""
+
+    instruction: str
+    input_policy_version: str
+
+
+@dataclass(frozen=True, slots=True)
 class PromptFrame:
     schema_version: str
     revision: str
@@ -474,6 +484,9 @@ class PromptFrame:
     final_dialogue: FinalFrame
     repair: RepairFrame
     user_final_message: UserFinalMessageFrame
+    #: prompt-frame-v3의 선택 블록. 없는 old payload에서는 None이고 필드 자체가
+    #: 만들어지지 않는다 — 구 wire/hash와 dataclass construction을 깨지 않는다.
+    reply_suggestions: ReplySuggestionFrame | None = None
 
 
 def _parse_speech_edit(writer: dict[str, Any]) -> SpeechEditPolicy | None:
@@ -487,18 +500,23 @@ def _parse_speech_edit(writer: dict[str, Any]) -> SpeechEditPolicy | None:
 
 def parse_prompt_frame(key: str, payload: dict[str, Any], digest: str) -> PromptFrame:
     payload = without_locale(payload)
-    _exact(payload, _ROOT_FIELDS, "prompt_frame")
     schema_version = _text(payload["schemaVersion"], "schemaVersion")
     if schema_version not in PROMPT_FRAME_SCHEMA_VERSIONS:
         raise PromptFrameError(f"unsupported prompt frame schema: {schema_version}")
+    if schema_version == PROMPT_FRAME_SCHEMA_VERSION_V3:
+        _exact_with_optional(payload, _ROOT_FIELDS, {"replySuggestions"}, "prompt_frame")
+    else:
+        _exact(payload, _ROOT_FIELDS, "prompt_frame")
     revision = _text(payload["promptFrameRevision"], "promptFrameRevision")
     if revision != key:
         raise PromptFrameError("file name and promptFrameRevision differ")
     writer = _object(payload["writer"], "writer")
-    writer_fields = (
-        _WRITER_FIELDS_V2 if schema_version == PROMPT_FRAME_SCHEMA_VERSION_V2 else _WRITER_FIELDS
+    v2_or_later = schema_version in (
+        PROMPT_FRAME_SCHEMA_VERSION_V2,
+        PROMPT_FRAME_SCHEMA_VERSION_V3,
     )
-    if schema_version == PROMPT_FRAME_SCHEMA_VERSION_V2:
+    writer_fields = _WRITER_FIELDS_V2 if v2_or_later else _WRITER_FIELDS
+    if v2_or_later:
         _exact_with_optional(writer, writer_fields, _WRITER_OPTIONAL_V2, "writer")
     else:
         _exact(writer, writer_fields, "writer")
@@ -552,6 +570,19 @@ def parse_prompt_frame(key: str, payload: dict[str, Any], digest: str) -> Prompt
         # 같은 이유다 — `reason_code_list`도 intro 뒤에 바로 첫 줄을 붙인다.
         raise PromptFrameError('assessment.reasonCodeListIntro must end with "\\n"')
 
+    reply_suggestions: ReplySuggestionFrame | None = None
+    if schema_version == PROMPT_FRAME_SCHEMA_VERSION_V3 and "replySuggestions" in payload:
+        reply_block = _object(payload["replySuggestions"], "replySuggestions")
+        _exact(reply_block, _REPLY_SUGGESTION_FIELDS, "replySuggestions")
+        reply_suggestions = ReplySuggestionFrame(
+            instruction=_validated_text(
+                reply_block["instruction"], "replySuggestions.instruction"
+            ),
+            input_policy_version=_validated_text(
+                reply_block["inputPolicyVersion"], "replySuggestions.inputPolicyVersion"
+            ),
+        )
+
     return PromptFrame(
         schema_version=schema_version,
         revision=revision,
@@ -572,7 +603,7 @@ def parse_prompt_frame(key: str, payload: dict[str, Any], digest: str) -> Prompt
             normal_turn_block=field(writer, "normalTurnBlock", "writer.normalTurnBlock"),
             opening_turn_block=(
                 field(writer, "openingTurnBlock", "writer.openingTurnBlock")
-                if schema_version == PROMPT_FRAME_SCHEMA_VERSION_V2
+                if v2_or_later
                 else None
             ),
             current_history_status_blocks=(
@@ -664,6 +695,7 @@ def parse_prompt_frame(key: str, payload: dict[str, Any], digest: str) -> Prompt
                 "userFinalMessage.defaultActivityDisplayName",
             ),
         ),
+        reply_suggestions=reply_suggestions,
     )
 
 
@@ -797,6 +829,7 @@ __all__ = [
     "PLACEHOLDERS",
     "PROMPT_FRAME_SCHEMA_VERSION",
     "PROMPT_FRAME_SCHEMA_VERSION_V2",
+    "PROMPT_FRAME_SCHEMA_VERSION_V3",
     "PROMPT_FRAME_SCHEMA_VERSIONS",
     "TERMINAL_ACTIONS",
     "AssessmentFrame",
@@ -805,6 +838,7 @@ __all__ = [
     "FinalFrame",
     "PromptFrame",
     "PromptFrameError",
+    "ReplySuggestionFrame",
     "RepairFrame",
     "SPEECH_LEVEL_BLOCK_KEYS",
     "UserFinalMessageFrame",

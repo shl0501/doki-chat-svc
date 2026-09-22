@@ -50,4 +50,6 @@ def test_historic_pinned_revision_wire_survives_neutral_tokens(monkeypatch):
     monkeypatch.setattr(support, "_SOURCE", LoadedTreeContentSource(tree))
     for pair, expected in frozen["wire"].items():
         character, chapter = (UUID(part) for part in pair.split("/"))
-        assert support.served_wire_hashes(character, chapter) == expected
+        actual = support.served_wire_hashes(character, chapter)
+        # 동결 당시 존재하던 역할의 wire를 비교한다. 추천 답변은 이후 추가된 별도 역할이다.
+        assert {role: actual[role] for role in expected} == expected

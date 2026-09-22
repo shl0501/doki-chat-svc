@@ -98,6 +98,7 @@ def test_generation_profile_materializes_chapter_prompt_role_contracts() -> None
         "assessment",
         "finalDialogue",
         "compilerOptions",
+        "replySuggestions",
     }
     assert profile.payload["promptRoles"]["dialogue"]["promptVersion"]
     assert profile.payload["promptRoles"]["dialogue"]["responseSchemaVersion"]

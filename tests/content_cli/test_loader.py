@@ -14,7 +14,7 @@ from relationship_quest_chat.content_cli.loader import (
     validate_tree,
 )
 from relationship_quest_chat.domain.content.resolvers import quest_for_character_uid
-from tests.support.active_content import active_quest_revision
+from tests.support.active_content import active_chapter_revisions, active_quest_revision
 from tests.support.content import (
     ACTIVE_CHARACTER_UID,
     HAN_SOMIN_CHARACTER_UID,
@@ -669,7 +669,11 @@ def test_rejects_an_active_quest_whose_trailing_chapter_still_has_a_gate(
     gated["runtime"]["targetStage"] = "DATING"
     gated["runtime"]["completionEvents"] = ["CHAPTER_SETTLED:PARK_SERA_VIDEO_CALL"]
     gated["splitPromptBundleRevision"] = "park-sera-date-hotel-lounge-r19"
-    write_json(data_dir / "chapter_definitions" / f"{_VIDEO_CALL_DEFINITION}.json", gated)
+    write_json(
+        data_dir / "chapter_definitions"
+        / f"{active_chapter_revisions(PARK_SERA_CHARACTER_UID)[-1]}.json",
+        gated,
+    )
 
     with pytest.raises(ContentLoadError, match="exactly 3 gated chapters"):
         validate_tree(load_data_tree(data_dir))
@@ -681,7 +685,9 @@ def test_accepts_the_real_tree_with_the_trailing_free_chat_chapter() -> None:
     tree = load_data_tree(REAL_DATA)
     validate_tree(tree)
     quest = quest_for_character_uid(FileContentSource(REAL_DATA), ACTIVE_CHARACTER_UIDS[3])
-    assert quest.chapters[-1].chapter_revision == _VIDEO_CALL_DEFINITION
+    assert quest.chapters[-1].chapter_revision == (
+        active_chapter_revisions(PARK_SERA_CHARACTER_UID)[-1]
+    )
     assert _VIDEO_CALL_LOUNGE_ASSET in {
         definition.revision for definition in tree.definitions if definition.kind == "chapter_asset"
     }

@@ -521,6 +521,21 @@ def _materialize_compiled(release: CompiledRelease, ref: AggregateVersionRef) ->
             role: parse_model_config(payload["configVersion"], payload, canonical_hash(payload))
             for role, payload in generation.payload["modelConfigs"].items()
         }
+        recommendation = prompt_bundle.reply_suggestions
+        published_role = generation.payload["promptRoles"].get("replySuggestions")
+        if published_role != bundle_payload.get("replySuggestions"):
+            raise ContentReleaseInvalid("recommendation role differs from chapter pin")
+        if recommendation is not None:
+            model = model_configs.get("reply_suggester")
+            if (
+                prompt_frame.revision != prompt_bundle.effective_frame_revision
+                or prompt_frame.reply_suggestions is None
+                or model is None
+                or model.config_version != recommendation.model_config_revision
+            ):
+                raise ContentReleaseInvalid("recommendation generation profile pins disagree")
+        elif "reply_suggester" in model_configs:
+            raise ContentReleaseInvalid("recommendation model requires an authored role")
         return RunContentBundle(
             ref=ref,
             character=CharacterContent(

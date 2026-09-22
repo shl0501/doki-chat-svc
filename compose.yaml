@@ -4,6 +4,7 @@ x-chat-image: &chat-image
   image: ${RQC_CHAT_IMAGE:-relationship-quest-chat:local}
 
 x-runtime-environment: &runtime-environment
+  RQC_REPLY_SUGGESTIONS_ENABLED: ${RQC_REPLY_SUGGESTIONS_ENABLED:-false}
   RQC_ENV: ${RQC_ENV:-production}
   RQC_DATABASE_URL: ${RQC_DATABASE_URL:-}
   RQC_AUTH_MODE: ${RQC_AUTH_MODE:-trusted-header}

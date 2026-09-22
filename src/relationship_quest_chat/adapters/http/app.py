@@ -57,6 +57,10 @@ from relationship_quest_chat.adapters.http.http_errors import (
 )
 from relationship_quest_chat.adapters.http.identity import CanonicalUUID
 from relationship_quest_chat.adapters.http.inline_capacity import InlineGenerationCapacity
+from relationship_quest_chat.adapters.http.reply_suggestion_runtime import (
+    build_reply_suggestion_runtime,
+)
+from relationship_quest_chat.adapters.http.reply_suggestions import create_reply_suggestions_router
 from relationship_quest_chat.adapters.http.run_events import create_run_events_router
 from relationship_quest_chat.adapters.http.service import (
     DEFAULT_LOCAL_USER_ID,
@@ -157,6 +161,9 @@ async def _lifespan(_app: FastAPI):
         await _stop_lifecycle_drain(lifecycle_tasks)
         await _inline_capacity.close()
         await _inline_generation.aclose()
+        await _reply_suggestions.aclose()
+        await _reply_suggestion_preparer.aclose()
+        await _reply_suggestion_calls.close()
         await _inline_calls.close()
         await _canonical_read_calls.close()
         await _lifecycle_calls.close()
@@ -603,6 +610,17 @@ async def _stop_lifecycle_drain(tasks) -> None:
     _lifecycle_wake = None
 
 
+_reply_suggestions, _reply_suggestion_calls, _reply_suggestion_preparer = (
+    build_reply_suggestion_runtime(
+        _store._repository, engine=_database_engine(),
+        enabled=_inline_settings.reply_suggestions_enabled,
+    )
+)
+app.include_router(create_reply_suggestions_router(
+    lambda: _reply_suggestions, internal_token=lambda: _inline_settings.internal_auth_token,
+))
+
+
 _inline_text = PipelineTextGenerator(
     _store._repository,
     _store._pipeline_factory,
@@ -626,6 +644,7 @@ _inline_generation = InlineGenerationService(
     process_owned=_inline_settings.process_owned_generation_enabled,
     execution_owner_max_executions=_inline_settings.inline_generation_max_in_flight,
     observer_write_timeout_seconds=_inline_settings.generation_observer_write_timeout_seconds,
+    on_reply_committed=lambda run_id, turn_no: _reply_suggestions.prefetch_for_run(run_id, turn_no),
 )
 
 

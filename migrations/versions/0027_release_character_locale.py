@@ -31,8 +31,8 @@ downgrade는 0025와 같이 **구조만** 복원한다. locale이 붙은 행이 
 2컬럼 PK 복원이 충돌하므로, 이 리비전의 downgrade는 ko-only 시대의 되돌리기라는
 가정을 문서로 남긴다.
 
-Revision ID: 0026_release_character_locale
-Revises: 0025_release_chapter_locale
+Revision ID: 0027_release_character_locale
+Revises: 0026_reply_suggestions
 Create Date: 2026-09-22
 """
 
@@ -41,8 +41,8 @@ from __future__ import annotations
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0026_release_character_locale"
-down_revision = "0025_release_chapter_locale"
+revision = "0027_release_character_locale"
+down_revision = "0026_reply_suggestions"
 branch_labels = None
 depends_on = None
 

@@ -103,6 +103,8 @@ class AggregateCompiler:
         # 언어 중립 자산(model config)은 locale 루프 밖에서 한 번 해석한다.
         selected_payloads: dict[str, dict[str, Any]] = {}
         for role, revision in model_configs.by_role():
+            if role == "reply_suggester":
+                continue
             resolve_model_config(source, revision)
             selected_payloads[role] = definitions["model_config", revision]
 
@@ -295,12 +297,24 @@ def _generation_profile(
     selected_payloads: dict[str, dict[str, Any]],
     model_configs: GenerationModelConfigSelection,
 ) -> CompiledGenerationProfileVersion:
+    bundle = definitions["split_prompt_bundle", bundle_revision]
+    frame = definitions["prompt_frame", frame_revision]
+    selected_payloads = {
+        role: payload for role, payload in selected_payloads.items() if role != "reply_suggester"
+    }
+    recommendation = bundle.get("replySuggestions")
+    if recommendation is not None:
+        if not frame.get("replySuggestions"):
+            raise AggregateCompileError("replySuggestions role requires a frame block")
+        revision = recommendation["modelConfigRevision"]
+        if model_configs.reply_suggester_revision not in (None, revision):
+            raise AggregateCompileError("replySuggestions selection differs from bundle pin")
+        selected_payloads["reply_suggester"] = definitions["model_config", revision]
     sources = _sources(
         ("prompt_frame", frame_revision),
         ("split_prompt_bundle", bundle_revision),
-        *(("model_config", revision) for _role, revision in model_configs.by_role()),
+        *(("model_config", config["configVersion"]) for config in selected_payloads.values()),
     )
-    bundle = definitions["split_prompt_bundle", bundle_revision]
     payload = {
         "promptFrame": definitions["prompt_frame", frame_revision],
         "promptRoles": {
@@ -311,6 +325,8 @@ def _generation_profile(
         },
         "modelConfigs": selected_payloads,
     }
+    if recommendation is not None:
+        payload["promptRoles"]["replySuggestions"] = recommendation
     return CompiledGenerationProfileVersion(
         revision=aggregate_revision(sources),
         payload=payload,

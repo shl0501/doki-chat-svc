@@ -804,3 +804,52 @@ sa.Index('ix_run_state_producers_turn', run_state_producers.c.run_id,
          run_state_producers.c.kind, run_state_producers.c.turn_no)
 sa.Index('ix_run_events_state', run_events.c.run_id, run_events.c.state_version,
          postgresql_where=sa.text("event_kind='RUN_STATE'"))
+
+reply_suggestion_sets = sa.Table(
+    "reply_suggestion_sets",
+    metadata,
+    sa.Column("set_id", sa.Text, primary_key=True),
+    sa.Column(
+        "run_id",
+        sa.Text,
+        sa.ForeignKey("runtime.chapter_runs.id", ondelete="CASCADE"),
+        nullable=False,
+    ),
+    sa.Column("based_on_turn_no", sa.Integer, nullable=False),
+    sa.Column("status", sa.Text, nullable=False),
+    sa.Column("attempt", sa.Integer, nullable=False),
+    sa.Column("claim_token", sa.Text, nullable=False),
+    sa.Column("response_digest", sa.Text, nullable=False),
+    sa.Column("input_digest", sa.Text, nullable=False),
+    sa.Column("generation_profile_version_id", sa.BigInteger, nullable=False),
+    sa.Column("prompt_version", sa.Text, nullable=False),
+    sa.Column("input_policy_version", sa.Text, nullable=False),
+    sa.Column("model_config_revision", sa.Text, nullable=False),
+    sa.Column("suggestions", JSONB, nullable=False, server_default=sa.text("'[]'::jsonb")),
+    sa.Column("failure_code", sa.Text),
+    sa.Column("lease_expires_at", sa.DateTime(timezone=True), nullable=False),
+    sa.Column("result_deadline", sa.DateTime(timezone=True), nullable=False),
+    sa.Column(
+        "created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()
+    ),
+    sa.Column("completed_at", sa.DateTime(timezone=True)),
+    sa.UniqueConstraint("run_id", "based_on_turn_no", name="uq_reply_suggestion_basis"),
+    sa.CheckConstraint("based_on_turn_no >= 0", name="ck_reply_suggestion_basis"),
+    sa.CheckConstraint("attempt BETWEEN 1 AND 2", name="ck_reply_suggestion_attempt"),
+    sa.CheckConstraint("generation_profile_version_id > 0", name="ck_reply_suggestion_profile"),
+    sa.CheckConstraint(
+        "status IN ('GENERATING','READY','UNAVAILABLE','STALE')", name="ck_reply_suggestion_status"
+    ),
+    sa.CheckConstraint(
+        "response_digest ~ '^[0-9a-f]{64}$' AND input_digest ~ '^[0-9a-f]{64}$'",
+        name="ck_reply_suggestion_digest",
+    ),
+    sa.CheckConstraint(
+        "jsonb_typeof(suggestions) = 'array' AND jsonb_array_length(suggestions) = "
+        "CASE WHEN status = 'READY' THEN 3 ELSE 0 END",
+        name="ck_reply_suggestion_count",
+    ),
+    sa.CheckConstraint(
+        "(status = 'GENERATING') = (completed_at IS NULL)", name="ck_reply_suggestion_completion"
+    ),
+)

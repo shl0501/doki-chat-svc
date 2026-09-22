@@ -89,7 +89,7 @@ chapter definition도 같은 이유로 쪼개지 않는다.
    로더를 둔다.
 6. **DB.** `content.release_chapters.locale`·`runtime.chapter_runs.locale`·`run_content_snapshots.locale`은
    0025 그대로. 자산 version 테이블에는 컬럼을 추가하지 않는다 — locale은 payload와 revision 이름에 있고
-   membership 행이 언어를 결정한다. 캐릭터 persona도 언어별로 선택해야 하므로 `0026_release_character_locale`에서
+   membership 행이 언어를 결정한다. 캐릭터 persona도 언어별로 선택해야 하므로 `0027_release_character_locale`에서
    `content.release_characters.locale`과 snapshot의 캐릭터 membership FK를 추가한다.
 7. **speech level enum 중립화.** `POLITE_KOREAN`·`CASUAL_KOREAN` → `POLITE`·`CASUAL`(`FLEXIBLE` 유지).
    frame의 `speechLevelBlocks` 키도 새 revision부터 같이 바뀐다. 과거 토큰과 revision의 렌더링은 보존한다. 일본어 敬語/タメ口, 영어 formal/familiar가 같은 슬롯에

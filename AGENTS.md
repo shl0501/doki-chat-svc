@@ -20,7 +20,7 @@ chat-svc(`relationship-quest-chat`)다. Platform API 뒤에서 도는 내부 서
   가이드는 `docs/content/prompt-authoring-guide.md`.
 - 서빙 wire를 바꾸는 변경은 `uv run python scripts/freeze_served_wire.py` 재생성 diff를 포함한다.
 - 릴리스 순서는 migrate → serve다. `uv run alembic upgrade head`(현행 head
-  `0026_release_character_locale`) 뒤 API·worker를 올린다.
+  `0027_release_character_locale`) 뒤 API·worker를 올린다.
 - PostgreSQL 테스트는 게이트가 만드는 disposable DB에서만 돌린다. dev/stage DB를 fixture에 연결하지
   않는다.
 - 평가·judge·Golden은 Backoffice `eval-svc` 소유다. 이 저장소에서 찾지 않는다.

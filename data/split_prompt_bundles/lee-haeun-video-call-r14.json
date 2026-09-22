@@ -1,5 +1,5 @@
 {
-  "schemaVersion": "split-prompt-bundle-v2",
+  "schemaVersion": "split-prompt-bundle-v3",
   "splitPromptBundleRevision": "lee-haeun-video-call-r14",
   "frameRevision": "split-frame-r5-v32",
   "dialogue": {
@@ -15,5 +15,11 @@
   "compilerOptions": {
     "writerRegister": "v3",
     "assessorVocabulary": "v3"
+  },
+  "replySuggestions": {
+    "promptVersion": "lee-haeun-video-call-reply-suggester-r1",
+    "responseSchemaVersion": "reply-suggestions-v1",
+    "modelConfigRevision": "reply-suggester-gemini-3-5-flash-lite-native-minimal-v1",
+    "contract": "현재 장면과 관계 단계에 맞는 사용자 답변만 제시한다. 상대방을 압박하거나 확인되지 않은 사용자 사실을 만들지 않는다. 영상통화라면 같은 공간에 있는 것처럼 말하지 않는다."
   }
 }
