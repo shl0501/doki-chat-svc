@@ -151,7 +151,8 @@ operation-specific additions. Unknown fields must be ignored by callers.
 
 `chapter.status` is `ACTIVE | RESOLVING | COMPLETED | ABANDONED`. `locale` is the content
 language the run pinned at creation (`ko | en`; the set is `SUPPORTED_CONTENT_LOCALES` and grows
-without a migration). `evaluation.outcome` is
+without a migration). Which of those languages a given character actually publishes is the
+catalog's `availableLocales`. `evaluation.outcome` is
 `PASS | HOLD | FAIL | null`. `messages` is always the canonical full transcript, not a delta.
 When a job exists, `generation` is `{ "generationJobId": "gen_...", "status": "GENERATING | READY | FAILED" }`.
 
@@ -254,6 +255,7 @@ request.
   "characterSlug": "lee-seoyeon",
   "name": "이서연",
   "tagline": "...",
+  "availableLocales": ["ko"],
   "chapters": [
     {
       "chapterUid": "74d2ca6b-83b0-4cc4-94c2-5d61e0962166",
@@ -296,6 +298,15 @@ The catalog does not include the opening. `chapterUid` is a server-owned UUID, n
 fixed three-value union. `characterSlug` and `chapterSlug` are nullable display
 metadata; omission, duplication, and change have no behavioral effect.
 
+`availableLocales` is the sorted set of content languages this release publishes for the
+character (`ko | en`; the set is `SUPPORTED_CONTENT_LOCALES`). It always carries at least
+`"ko"` and is the field a client reads before pinning a run locale. There is no fallback: a
+locale absent from this list has no published content for the character, and asking for it on
+run or session create is refused with `409 LOCALE_NOT_AVAILABLE` — never silently served in
+another language. The display fields (`name`, `tagline`, `chapters[].title`,
+`chapters[].goal`) stay Korean regardless of this list; the catalog is not
+locale-parameterised and takes no `locale` query parameter.
+
 [확인] 박세라 영상통화 챕터의 `chapterUid`
 (`a7c0f1e2-5d3b-4c9e-9f21-7b6e2d4c8a10`)는 api-svc 원장이 소유하는 canonical UID다.
 chat-svc는 이 UID를 임의로 발급하지 않고 active quest의 4번 `FREE_CHAT` binding으로
@@ -316,6 +327,7 @@ It is not user-state-specific but still requires the internal service headers.
     "characterUid": "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
     "name": "이서연",
     "tagline": "...",
+    "availableLocales": ["ko"],
     "chapters": [
       {
         "chapterUid": "74d2ca6b-83b0-4cc4-94c2-5d61e0962166",
@@ -331,6 +343,10 @@ It is not user-state-specific but still requires the internal service headers.
 ```
 
 The catalog does not include the opening.
+
+`availableLocales` follows the same contract as the single-character pack above: sorted,
+always at least `["ko"]`, aggregated from the character's published memberships, and no
+fallback.
 
 Failures: `500 CATALOG_UNRESOLVABLE` when the active published catalog cannot be resolved.
 
@@ -390,7 +406,9 @@ chapter did not author, is refused with `400`. `meetingContext` is
 `locale` pins the content language this run reads; omitting it uses `ko`. A token outside the
 supported set is refused with `400 LOCALE_UNSUPPORTED`, and a supported token with no published
 content is refused with `409 LOCALE_NOT_AVAILABLE` — availability is judged by published content
-existence, never by a config flag. Resume follows the locale the run already pinned; requesting
+existence, never by a config flag. A client avoids that 409 by reading the character's
+`availableLocales` from the catalog first: a locale absent from that list has no published
+content and is never served in another language. Resume follows the locale the run already pinned; requesting
 another language does not re-pin an open run. The response is the Run DTO.
 With an authored chapter `opening` it includes the pinned `turnNo: 0` line; without one it has
 `"messages": []` until the opening stream commits the generated line. Resume returns an existing
@@ -427,7 +445,8 @@ and alternate UUID spellings are rejected with `422`. Context and carryover are 
 `CHANCE_ENCOUNTER | ARRANGED_INTRODUCTION` rule as the session endpoint (`BLIND_DATE` → `400`; chapter 1 only).
 `locale` follows the same contract as the session endpoint: omit for `ko`, unsupported token
 is refused with `400 LOCALE_UNSUPPORTED`, and a supported token with no published content is
-refused with `409 LOCALE_NOT_AVAILABLE`. Returns the Run DTO. Failures: `400 CHAPTER_NOT_IN_CHARACTER | LOCALE_UNSUPPORTED`, `404 CHARACTER_NOT_FOUND`,
+refused with `409 LOCALE_NOT_AVAILABLE` with no fallback — the catalog's `availableLocales`
+is the list that answers in advance. Returns the Run DTO. Failures: `400 CHAPTER_NOT_IN_CHARACTER | LOCALE_UNSUPPORTED`, `404 CHARACTER_NOT_FOUND`,
 `409 LOCALE_NOT_AVAILABLE`, `503 PROVIDER_UNCONFIGURED`.
 
 ### `GET /v1/runs/{runId}`

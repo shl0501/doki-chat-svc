@@ -19,6 +19,8 @@ class CharacterSummary:
     name: str
     tagline: str
     display_order: int
+    #: 이 릴리스가 그 캐릭터로 나르는 콘텐츠 언어의 정렬 집합. 최소 기본 언어 하나다.
+    available_locales: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,6 +31,8 @@ class CharacterDetail:
     tagline: str
     display_order: int
     chapters: tuple[ChapterCatalogItem, ...]
+    #: 이 릴리스가 그 캐릭터로 나르는 콘텐츠 언어의 정렬 집합. 최소 기본 언어 하나다.
+    available_locales: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)

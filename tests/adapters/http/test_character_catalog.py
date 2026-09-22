@@ -11,6 +11,7 @@ from relationship_quest_chat.content_cli.loader import load_data_tree
 from relationship_quest_chat.domain.content.aggregates import GenerationModelConfigSelection
 from tests.support.active_content import active_chapter_revisions
 from tests.support.content import ACTIVE_CHARACTER_UID
+from tests.support.content_tree import build_multi_locale_tree
 from tests.support.http_app import install_app
 from tests.support.paths import DATA_DIR
 
@@ -34,6 +35,7 @@ class _CatalogRouteStore:
                     "name": "이서연",
                     "tagline": "차분하게 속도를 맞추는 편집 디자이너",
                     "displayOrder": 1,
+                    "availableLocales": ["ko"],
                 }
             ],
             "nextCursor": "opaque-next-page",
@@ -43,6 +45,16 @@ class _CatalogRouteStore:
 def _service() -> CatalogService:
     compiled = AggregateCompiler(DATA).compile(
         load_data_tree(DATA), GenerationModelConfigSelection.defaults()
+    )
+    return CatalogService(CompiledContentRepository(compiled))
+
+
+def _multi_locale_service(tmp_path) -> CatalogService:
+    """ko 실트리에 en quest pointer 하나를 얹은 tmp 트리의 카탈로그."""
+
+    data_dir = build_multi_locale_tree(tmp_path, localized_prompt_chain=True)
+    compiled = AggregateCompiler(data_dir).compile(
+        load_data_tree(data_dir), GenerationModelConfigSelection.defaults()
     )
     return CatalogService(CompiledContentRepository(compiled))
 
@@ -59,6 +71,7 @@ def test_catalog_service_converts_the_typed_page_to_camel_case() -> None:
         "name": "이서연",
         "tagline": "차분하게 속도를 맞추는 편집 디자이너",
         "displayOrder": 1,
+        "availableLocales": ["ko"],
     }
     assert "chapters" not in page["items"][0]
 
@@ -76,6 +89,39 @@ def test_catalog_service_converts_detail_without_runtime_payloads() -> None:
     assert all("payload" not in chapter for chapter in detail["chapters"])
 
 
+def test_ko_only_catalog_exposes_available_locales_as_ko(tmp_path) -> None:
+    """ko-only 릴리스는 모든 캐릭터가 ["ko"]다 — 다른 필드는 그대로다."""
+
+    service = _service()
+    page = service.list_characters(limit=100, cursor=None)
+    detail = service.character_catalog(CHARACTER_UID)
+
+    assert [item["availableLocales"] for item in page["items"]] == [["ko"]] * len(
+        page["items"]
+    )
+    assert detail["availableLocales"] == ["ko"]
+
+
+def test_multi_locale_release_lists_sorted_locales_only_for_that_character(
+    tmp_path,
+) -> None:
+    """en을 저작한 캐릭터만 ["en","ko"]다. 표시값은 여전히 ko다."""
+
+    service = _multi_locale_service(tmp_path)
+    page = service.list_characters(limit=100, cursor=None)
+    localized = next(
+        item for item in page["items"] if item["characterUid"] == str(CHARACTER_UID)
+    )
+    others = [
+        item for item in page["items"] if item["characterUid"] != str(CHARACTER_UID)
+    ]
+
+    assert localized["availableLocales"] == ["en", "ko"]
+    assert localized["name"] == "이서연"
+    assert all(item["availableLocales"] == ["ko"] for item in others)
+    assert service.character_catalog(CHARACTER_UID)["availableLocales"] == ["en", "ko"]
+
+
 def test_character_list_route_returns_page_and_forwards_opaque_pagination(monkeypatch) -> None:
     store = _CatalogRouteStore()
     response = install_app(monkeypatch, store=store).get(
@@ -91,6 +137,7 @@ def test_character_list_route_returns_page_and_forwards_opaque_pagination(monkey
                 "name": "이서연",
                 "tagline": "차분하게 속도를 맞추는 편집 디자이너",
                 "displayOrder": 1,
+                "availableLocales": ["ko"],
             }
         ],
         "nextCursor": "opaque-next-page",

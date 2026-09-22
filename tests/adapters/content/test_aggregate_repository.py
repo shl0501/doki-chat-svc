@@ -36,6 +36,8 @@ from relationship_quest_chat.content_cli.publish import publish
 from relationship_quest_chat.domain.content.aggregates import (
     AggregateVersionRef,
     CompiledRelease,
+    CompiledReleaseChapter,
+    CompiledReleaseCharacter,
     GenerationModelConfigSelection,
 )
 from relationship_quest_chat.ports.content_repository import ContentRepository
@@ -528,6 +530,113 @@ def test_compiled_list_fails_closed_when_membership_display_order_differs(
         CompiledContentRepository(corrupt).list_characters()
 
 
+def test_compiled_detail_survives_another_characters_broken_locales(
+    compiled: CompiledRelease,
+) -> None:
+    """단일 팩 조회는 다른 캐릭터가 깨져도 산다 — 목록만 릴리스 전체를 본다."""
+
+    other_uid = next(
+        item.character_uid
+        for item in compiled.characters
+        if item.character_uid != FIRST_CHARACTER_UID
+    )
+    corrupt = replace(
+        compiled,
+        memberships=tuple(
+            item
+            for item in compiled.memberships
+            if not (
+                isinstance(item, CompiledReleaseChapter)
+                and item.character_uid == other_uid
+            )
+        ),
+    )
+    repository = CompiledContentRepository(corrupt)
+
+    assert repository.character_detail(FIRST_CHARACTER_UID).available_locales == ("ko",)
+    with pytest.raises(ContentReleaseInvalid):
+        repository.character_detail(other_uid)
+    with pytest.raises(ContentReleaseInvalid):
+        repository.list_characters()
+
+
+def _compile_multi_locale(tmp_path) -> CompiledRelease:
+    data_dir = build_multi_locale_tree(tmp_path, localized_prompt_chain=True)
+    return AggregateCompiler(data_dir).compile(
+        load_data_tree(data_dir), GenerationModelConfigSelection.defaults()
+    )
+
+
+def test_compiled_catalog_aggregates_available_locales_per_character(
+    compiled: CompiledRelease, tmp_path
+) -> None:
+    """availableLocales는 그 캐릭터의 membership locale 집합이다(정렬, 최소 ko)."""
+
+    ko_only = CompiledContentRepository(compiled)
+    multi = CompiledContentRepository(_compile_multi_locale(tmp_path))
+
+    assert {
+        item.available_locales for item in ko_only.list_characters(limit=100).items
+    } == {("ko",)}
+    assert ko_only.character_detail(FIRST_CHARACTER_UID).available_locales == ("ko",)
+    page = multi.list_characters(limit=100)
+    assert {
+        item.character_uid: item.available_locales for item in page.items
+    }[FIRST_CHARACTER_UID] == ("en", "ko")
+    assert all(
+        item.available_locales == ("ko",)
+        for item in page.items
+        if item.character_uid != FIRST_CHARACTER_UID
+    )
+    assert multi.character_detail(FIRST_CHARACTER_UID).available_locales == ("en", "ko")
+
+
+def test_compiled_catalog_fails_closed_when_chapter_locales_disagree(tmp_path) -> None:
+    """캐릭터 membership이 나르는 언어를 챕터가 나르지 않으면 릴리스가 깨진 것이다."""
+
+    multi = _compile_multi_locale(tmp_path)
+    corrupt = replace(
+        multi,
+        memberships=tuple(
+            item
+            for item in multi.memberships
+            if not (
+                isinstance(item, CompiledReleaseChapter)
+                and item.character_uid == FIRST_CHARACTER_UID
+                and item.locale == "en"
+            )
+        ),
+    )
+
+    with pytest.raises(ContentReleaseInvalid):
+        CompiledContentRepository(corrupt).list_characters()
+    with pytest.raises(ContentReleaseInvalid):
+        CompiledContentRepository(corrupt).character_detail(FIRST_CHARACTER_UID)
+
+
+def test_compiled_list_validates_non_default_locale_memberships(tmp_path) -> None:
+    """비-기본 언어 membership의 버전·display order도 검증한다."""
+
+    multi = _compile_multi_locale(tmp_path)
+    membership = next(
+        item
+        for item in multi.memberships
+        if isinstance(item, CompiledReleaseCharacter) and item.locale == "en"
+    )
+    corrupt = replace(
+        multi,
+        memberships=tuple(
+            replace(item, display_order=item.display_order + 1)
+            if item is membership
+            else item
+            for item in multi.memberships
+        ),
+    )
+
+    with pytest.raises(ContentReleaseInvalid):
+        CompiledContentRepository(corrupt).list_characters()
+
+
 @pytest.mark.pg
 def test_postgres_repository_reads_published_catalog_and_runtime_content(
     pg_content_clean,
@@ -761,3 +870,26 @@ def test_published_character_membership_pins_one_version_per_locale(
     catalog = repository.list_characters(limit=100)
     assert [item.character_uid for item in catalog.items].count(FIRST_CHARACTER_UID) == 1
     assert repository.character_detail(FIRST_CHARACTER_UID).name == ko.character.name
+    # 카탈로그는 캐릭터당 한 행이지만 그 행이 나르는 언어를 알린다(Task 4).
+    by_uid = {item.character_uid: item.available_locales for item in catalog.items}
+    assert by_uid[FIRST_CHARACTER_UID] == ("en", "ko")
+    assert all(
+        locales == ("ko",)
+        for uid, locales in by_uid.items()
+        if uid != FIRST_CHARACTER_UID
+    )
+    assert repository.character_detail(FIRST_CHARACTER_UID).available_locales == (
+        "en",
+        "ko",
+    )
+
+
+@pytest.mark.pg
+def test_postgres_ko_only_catalog_reports_the_default_locale_only(pg_content_clean) -> None:
+    publish(data_dir=DATA, engine=pg_content_clean)
+    repository = PostgresContentRepository(pg_content_clean)
+
+    assert {
+        item.available_locales for item in repository.list_characters(limit=100).items
+    } == {("ko",)}
+    assert repository.character_detail(FIRST_CHARACTER_UID).available_locales == ("ko",)

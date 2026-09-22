@@ -57,8 +57,30 @@ _after_uid = sa.bindparam(
 )
 _page_limit = sa.bindparam("page_limit", value=21, type_=sa.Integer)
 #: 카탈로그는 캐릭터당 한 행이다 — 기본 언어 membership이 표시값을 고른다.
-#: availableLocales 집계는 Task 4다.
+#: 그 한 행이 나르는 언어는 아래 grouped subquery가 한 번에 모은다(availableLocales).
 _catalog_locale = sa.bindparam("catalog_locale", value=DEFAULT_CONTENT_LOCALE, type_=sa.Text)
+_detail_release_id = sa.bindparam("detail_release_id")
+
+
+def _character_locales(release_param: sa.BindParameter) -> sa.Subquery:
+    """릴리스 하나의 캐릭터별 locale 집합. 캐릭터마다 질의하지 않는다(N+1 금지)."""
+
+    memberships = release_characters.alias()
+    return (
+        sa.select(
+            memberships.c.character_uid.label("character_uid"),
+            sa.func.array_agg(sa.distinct(memberships.c.locale)).label(
+                "available_locales"
+            ),
+        )
+        .where(memberships.c.release_id == release_param)
+        .group_by(memberships.c.character_uid)
+        .subquery()
+    )
+
+
+LIST_CHARACTER_LOCALES = _character_locales(_release_id)
+DETAIL_CHARACTER_LOCALES = _character_locales(_detail_release_id)
 
 LIST_CHARACTERS_QUERY = (
     sa.select(
@@ -67,6 +89,7 @@ LIST_CHARACTERS_QUERY = (
         character_versions.c.name,
         character_versions.c.tagline,
         release_characters.c.display_order,
+        LIST_CHARACTER_LOCALES.c.available_locales,
     )
     .select_from(
         release_characters.join(
@@ -75,6 +98,9 @@ LIST_CHARACTERS_QUERY = (
                 character_versions.c.id == release_characters.c.character_version_id,
                 character_versions.c.character_uid == release_characters.c.character_uid,
             ),
+        ).join(
+            LIST_CHARACTER_LOCALES,
+            LIST_CHARACTER_LOCALES.c.character_uid == release_characters.c.character_uid,
         )
     )
     .where(
@@ -115,11 +141,16 @@ CHARACTER_DETAIL_QUERY = (
         chapter_versions.c.payload["chapterDefinition"]["scene"]["backgrounds"].label(
             "backgrounds"
         ),
+        DETAIL_CHARACTER_LOCALES.c.available_locales,
     )
     .select_from(
         release_characters.join(
             character_versions,
             character_versions.c.id == release_characters.c.character_version_id,
+        )
+        .join(
+            DETAIL_CHARACTER_LOCALES,
+            DETAIL_CHARACTER_LOCALES.c.character_uid == release_characters.c.character_uid,
         )
         .outerjoin(
             release_chapters,
@@ -135,7 +166,7 @@ CHARACTER_DETAIL_QUERY = (
         )
     )
     .where(
-        release_characters.c.release_id == sa.bindparam("detail_release_id"),
+        release_characters.c.release_id == _detail_release_id,
         release_characters.c.character_uid == sa.bindparam("detail_character_uid"),
         release_characters.c.locale == _catalog_locale,
     )
@@ -236,6 +267,7 @@ class PostgresContentRepository:
                 name=row["name"],
                 tagline=row["tagline"],
                 display_order=row["display_order"],
+                available_locales=tuple(sorted(row["available_locales"])),
             )
             for row in rows[:limit]
         )
@@ -291,6 +323,7 @@ class PostgresContentRepository:
             tagline=first["tagline"],
             display_order=first["display_order"],
             chapters=chapters,
+            available_locales=tuple(sorted(first["available_locales"])),
         )
 
     def run_content(

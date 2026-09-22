@@ -105,6 +105,56 @@ def _validate_limit(limit: int) -> None:
         raise InvalidPagination("catalog limit must be between 1 and 100")
 
 
+def _available_locales(
+    release: CompiledRelease, *, only: UUID | None = None
+) -> dict[UUID, tuple[str, ...]]:
+    """캐릭터마다 이 릴리스가 나르는 locale 정렬 집합(카탈로그 availableLocales).
+
+    출처는 캐릭터 membership이다 — persona가 캐릭터 버전 payload에 실리므로 그 언어의
+    캐릭터 membership이 있는지가 곧 그 언어로 run을 열 수 있는지다. 완전성 게이트가
+    챕터 membership을 같은 언어 집합으로 맞춰 두므로 둘이 갈리면 릴리스가 깨진 것이고,
+    카탈로그가 열리지 않는 언어를 광고하기 전에 실패한다.
+
+    `only`는 한 캐릭터 팩을 읽는 경로가 쓴다 — 다른 캐릭터가 깨져도 이 요청은 살아야
+    한다(단일 팩 조회의 계약). 목록 경로는 릴리스 전체를 본다.
+    """
+
+    by_character = release.locales_by_character()
+    if only is not None:
+        by_character = {
+            uid: locales for uid, locales in by_character.items() if uid == only
+        }
+    chapter_locales: dict[UUID, set[str]] = {}
+    for item in release.memberships:
+        if isinstance(item, CompiledReleaseChapter):
+            chapter_locales.setdefault(item.character_uid, set()).add(item.locale)
+    for character_uid, locales in by_character.items():
+        if set(locales) != chapter_locales.get(character_uid, set()):
+            raise ContentReleaseInvalid(
+                "compiled release character and chapter locales disagree"
+            )
+    return by_character
+
+
+def _validate_character_memberships(release: CompiledRelease) -> None:
+    """모든 언어의 캐릭터 membership이 실재하는 버전을 같은 display order로 가리킨다."""
+
+    for membership in release.memberships:
+        if not isinstance(membership, CompiledReleaseCharacter):
+            continue
+        character = next(
+            (
+                item
+                for item in release.characters
+                if item.character_uid == membership.character_uid
+                and item.revision == membership.character_revision
+            ),
+            None,
+        )
+        if character is None or character.display_order != membership.display_order:
+            raise ContentReleaseInvalid("compiled character membership is invalid")
+
+
 class CompiledContentRepository:
     """In-memory aggregate adapter for unit and golden tests only."""
 
@@ -152,24 +202,14 @@ class CompiledContentRepository:
             release_id,
             missing_error=InvalidPagination("catalog cursor release does not exist"),
         )
+        _validate_character_memberships(release)
+        locales_by_character = _available_locales(release)
         membership_by_uid = {
             item.character_uid: item
             for item in release.memberships
             if isinstance(item, CompiledReleaseCharacter)
             and item.locale == DEFAULT_CONTENT_LOCALE
         }
-        for membership in membership_by_uid.values():
-            character = next(
-                (
-                    item
-                    for item in release.characters
-                    if item.character_uid == membership.character_uid
-                    and item.revision == membership.character_revision
-                ),
-                None,
-            )
-            if character is None or character.display_order != membership.display_order:
-                raise ContentReleaseInvalid("compiled character membership is invalid")
         # 캐릭터당 한 행이다 — 기본 언어 membership이 고른 버전만 카탈로그에 오른다.
         selected_revisions = {
             uid: item.character_revision for uid, item in membership_by_uid.items()
@@ -194,6 +234,7 @@ class CompiledContentRepository:
                 name=item.name,
                 tagline=item.tagline,
                 display_order=item.display_order,
+                available_locales=locales_by_character[item.character_uid],
             )
             for item in selected[:limit]
         )
@@ -226,8 +267,9 @@ class CompiledContentRepository:
         )
         if membership is None:
             raise CharacterNotFound(str(character_uid))
+        locales = _available_locales(release, only=character_uid)[character_uid]
         # 표시값은 기본 언어 membership이 고른 버전에서 읽는다(Task 4가 availableLocales를
-        # 더할 때까지 카탈로그는 캐릭터당 한 행이다).
+        # 더한 뒤에도 카탈로그는 캐릭터당 한 행이고 표시값은 기본 언어다).
         character = next(
             (
                 item
@@ -249,6 +291,7 @@ class CompiledContentRepository:
             tagline=character.tagline,
             display_order=membership.display_order,
             chapters=chapters,
+            available_locales=locales,
         )
 
     def run_content(

@@ -22,6 +22,7 @@ class CatalogService:
                     "name": item.name,
                     "tagline": item.tagline,
                     "displayOrder": item.display_order,
+                    "availableLocales": list(item.available_locales),
                 }
                 for item in page.items
             ],
@@ -36,6 +37,7 @@ class CatalogService:
             "name": detail.name,
             "tagline": detail.tagline,
             "displayOrder": detail.display_order,
+            "availableLocales": list(detail.available_locales),
             "chapters": [
                 {
                     "chapterUid": str(chapter.chapter_uid),
