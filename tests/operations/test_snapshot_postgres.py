@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 import pytest
+import sqlalchemy as sa
 
 from relationship_quest_chat.adapters.storage.postgres import content_schema, schema
 from relationship_quest_chat.operations.snapshot import read_operational_snapshot
@@ -25,6 +26,7 @@ def test_postgres_snapshot_returns_only_aggregate_queue_counts_and_ages(
     assessment_oldest = observed_near - timedelta(seconds=75)
 
     with pg_clean.begin() as connection:
+        database_before = connection.scalar(sa.select(sa.func.clock_timestamp()))
         connection.execute(
             content_schema.content_releases.insert().values(
                 id=release_id,
@@ -125,4 +127,7 @@ def test_postgres_snapshot_returns_only_aggregate_queue_counts_and_ages(
     assert snapshot.assessment.failed == 1
     assert snapshot.assessment.oldest_pending_seconds == pytest.approx(75, abs=5)
     assert 0.0 <= snapshot.postgres_notification_queue_usage <= 1.0
-    assert observed_near <= snapshot.observed_at <= datetime.now(UTC)
+    # 관측 시각은 DB 시계이므로 호스트·컨테이너 간 시계 오차를 비교에 섞지 않는다.
+    with pg_clean.connect() as connection:
+        database_after = connection.scalar(sa.select(sa.func.clock_timestamp()))
+    assert database_before <= snapshot.observed_at <= database_after
