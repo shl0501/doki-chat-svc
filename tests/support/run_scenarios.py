@@ -390,9 +390,7 @@ def scenario_no_proposal_fail() -> ChapterSnapshot:
             snapshot,
             user_message=f"사용자 발화 {turn_no}",
             character_dialogue=f"캐릭터 대사 {turn_no}",
-            assessment=TurnAssessment(
-                impacts=(impact(target_axis, reason),), meaningful=True
-            ),
+            assessment=TurnAssessment(impacts=(impact(target_axis, reason),), meaningful=True),
         )
     assert snapshot.status is ChapterStatus.RESOLVING
     snapshot = runtime.settle(snapshot)
@@ -414,9 +412,7 @@ def scenario_settlement_only_completed() -> ChapterSnapshot:
     """
 
     runtime, snapshot = ch1_ready("run_serde0008")
-    snapshot = runtime.settle(
-        runtime.begin_finalization(snapshot), terminal_action_present=True
-    )
+    snapshot = runtime.settle(runtime.begin_finalization(snapshot), terminal_action_present=True)
     snapshot = runtime.complete_without_dialogue(snapshot)
     assert snapshot.status is ChapterStatus.COMPLETED
     assert snapshot.final_proposal is None
@@ -543,7 +539,15 @@ def postgres_contract_repository(engine, *, run_events_enabled: bool | None = No
     with TemporaryDirectory(prefix="rqc-repository-contract-content-") as temporary:
         fixture_data = materialize_repository_contract_content(Path(temporary))
         fixture_report = publish(data_dir=fixture_data, engine=engine)
-    active_report = publish(data_dir=DATA, engine=engine)
+        # 이 fixture는 locale 축 이전 migration window도 재현한다.
+        import json
+
+        from tests.support.pointer_manifest import ko_manifest
+
+        (fixture_data / "pointers/content-pointers-v1.json").write_text(
+            json.dumps(ko_manifest(DATA), ensure_ascii=False), encoding="utf-8"
+        )
+        active_report = publish(data_dir=fixture_data, engine=engine)
     kwargs = {} if run_events_enabled is None else {"run_events_enabled": run_events_enabled}
     return ReleaseBoundRepository(
         PostgresChapterRunRepository(engine, **kwargs),

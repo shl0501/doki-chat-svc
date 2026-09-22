@@ -346,8 +346,8 @@ def test_bump_rejects_an_unknown_bundle_or_frame(tmp_path: Path) -> None:
         plan_bump(root, frame="nope")
 
 
-def test_bump_refuses_a_v2_pointer_manifest_tree(tmp_path: Path) -> None:
-    """bump의 쓰기 쪽은 아직 v1만 쓴다 — 읽을 수 있다고 반쯤 진행하면 안 된다."""
+def test_bump_preserves_other_locales_in_a_v2_pointer_manifest_tree(tmp_path: Path) -> None:
+    """ko 체인 재발급은 v2 manifest의 en 항목을 보존한다."""
 
     root = copy_data_tree(tmp_path)
     manifest_path = root / "pointers" / "content-pointers-v1.json"
@@ -360,8 +360,24 @@ def test_bump_refuses_a_v2_pointer_manifest_tree(tmp_path: Path) -> None:
     )
     manifest_path.unlink()
 
-    with pytest.raises(ContentBumpError, match="content-pointer-manifest-v2"):
-        plan_bump(root)
+    manifest_path = root / "pointers" / "content-pointers-v2.json"
+    manifest["pointers"].append(
+        {
+            "kind": "quest",
+            "key": str(ACTIVE_CHARACTER_UID),
+            "locale": "en",
+            "state": "RETIRED",
+            "revision": None,
+        }
+    )
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    plan = plan_bump(root, openings={ACTIVE_CH1: {"text": "새 첫 인사예요."}})
+    apply_bump(plan, root)
+    result = json.loads(manifest_path.read_text())
+    assert result["schemaVersion"] == "content-pointer-manifest-v2"
+    assert result["pointers"][-1] == manifest["pointers"][-1]
+    assert not (root / "pointers" / "content-pointers-v1.json").exists()
+    assert plan.pointer_updates
 
 
 def test_plan_bump_names_the_quest_file_for_a_missing_chapters_key(tmp_path: Path) -> None:
@@ -531,3 +547,53 @@ def test_opening_bump_rejects_voice_reference_keys(tmp_path: Path, legacy) -> No
     root = copy_data_tree(tmp_path)
     with pytest.raises(ContentBumpError, match="exactly text"):
         plan_bump(root, openings={ACTIVE_CH1: legacy})
+
+
+def test_neutral_speech_bump_preserves_assessor_and_old_files(tmp_path):
+    root = copy_data_tree(tmp_path)
+    # 현재 pointer가 중립화된 뒤에도 옛 pinned 체인에서 재발급 경로를 검증한다.
+    frozen = json.loads(
+        (DATA.parent / "tests/fixtures/prompt_hashes/legacy-speech-wire.json").read_text()
+    )
+    manifest = {
+        "schemaVersion": "content-pointer-manifest-v1",
+        "pointers": [
+            {"kind": kind, "key": key, "state": "ACTIVE", "revision": revision}
+            for kind, key, _locale, revision in frozen["pointers"]
+        ],
+    }
+    (root / "pointers/content-pointers-v1.json").write_text(json.dumps(manifest))
+    source = FileContentSource(root)
+    quest = quest_for_character_uid(source, ACTIVE_CHARACTER_UID)
+    before = resolve_quest_chapter(source, quest, ACTIVE_CH1_UID)
+    frame_path = root / "prompt_frames" / (before.prompt_frame.revision + ".json")
+    old_frame = frame_path.read_bytes()
+    original = json.loads(old_frame)
+    plan = plan_bump(root, neutralize_speech_level=True)
+    assert plan.writes
+    apply_bump(plan, root)
+    source = FileContentSource(root)
+    content = resolve_quest_chapter(
+        source, quest_for_character_uid(source, ACTIVE_CHARACTER_UID), ACTIVE_CH1_UID
+    )
+    assert (
+        source.raw("relationship_profile", content.binding.profile_revision)[0]["speechLevel"]
+        == "POLITE"
+    )
+    assert frame_path.read_bytes() == old_frame
+    new = json.loads(
+        (root / "prompt_frames" / (content.prompt_frame.revision + ".json")).read_text()
+    )
+    assert new["assessment"] == original["assessment"]
+    assert set(new["context"]["characterContext"]["speechLevelBlocks"]) == {
+        "POLITE",
+        "CASUAL",
+        "FLEXIBLE",
+    }
+    assert plan_bump(root, neutralize_speech_level=True).writes == ()
+
+
+@pytest.mark.parametrize("neutralize", [False, True])
+def test_bump_rejects_locale_without_active_quests(neutralize):
+    with pytest.raises(ContentBumpError, match="no active quest pointers for locale ja"):
+        plan_bump(DATA, locale="ja", neutralize_speech_level=neutralize)

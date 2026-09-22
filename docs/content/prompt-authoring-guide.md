@@ -127,3 +127,57 @@ assessor 프롬프트의 세 조각은 이렇게 나뉜다:
 10. 모욕·일상 불평·정당한 항의에 다르게 반응하며, 비노골적 로맨스와 경계 표현에서도 개인어를 유지한다.
 11. 원문과 최종문을 직접 읽어 자연스러움과 의미 보존을 평가한다. 문장 수 감소나 챕터 PASS를 사람의 선호로 표현하지 않는다.
 12. 대사 예시·가짜 수락 턴·용어 압축을 기본 해법으로 추가하지 않는다. 필요하면 실제 native request와 고정 대조군으로 검증한다.
+
+
+## 콘텐츠 언어별 revision
+
+기본 콘텐츠 언어는 `ko`이며, `content-pointers-v2.json`의 `(kind, key, locale)`이 활성
+quest를 선택한다. 같은 캐릭터와 챕터는 언어가 달라도 UID를 공유한다. 현재 이서연은 `ko`·`en`,
+나머지 활성 캐릭터는 `ko`를 제공한다. `ja`는 요청 토큰만 지원하고 콘텐츠는 아직 발행하지 않았다.
+
+비-ko 자산은 `<base>-<locale>-v<N>` 또는 `-r<N>` 이름과 root `locale`을 가진다. 기존 ko
+파일은 바꾸지 않는다. persona·profile·bundle·frame·chapter definition·배경 자산을 모두 준비하고,
+FREE_CHAT을 포함한 캐릭터 전체 챕터를 한 팩으로 저작한다. frame의 `assessment`와 번들의 assessor
+계약은 현행 한국어 원문을 유지한다. writer에는 선택된 콘텐츠 언어로 답하도록 명시한다.
+
+새 언어 팩의 입력 파일은 다음 모양이다. 각 `payload`는 해당 종류의 완전한 문서이며, `revision`과
+문서 내부 revision 필드가 같아야 한다. 기존 revision은 덮어쓰지 않는다.
+
+```json
+{"definitions": [{"kind": "quest", "revision": "example-quest-en-v1", "payload": {}}]}
+```
+
+위 빈 payload는 형식 설명용이다. 실제 입력에는 quest·챕터·언어별 leaf 자산을 넣고 참조를 완성한다.
+파일 트리에 직접 연결하지 않고 다음 도구로 dry-run을 검토한 뒤 적용한다.
+
+```bash
+uv run python -m scripts.db_ops.content_release bump --locale en --localized-pack /path/to/pack.json
+uv run python -m scripts.db_ops.content_release bump --locale en --localized-pack /path/to/pack.json --write
+```
+
+도구는 임시 트리에서 교차 참조를 검증한 뒤 신규 파일과 pointer를 배치한다. v1 입력은 v2로
+승격하며 기존 ko 항목을 보존한다. 승격 중 중단되어 두 manifest가 남으면 로더가 명시적으로
+실패하므로 파일 상태를 확인해야 한다. 일반 `bump --locale en --frame ...`도 해당 언어만 재발급한다.
+
+`publish`는 manifest 전체를 발행하고 `verify --locale en`은 언어별 대조를 수행한다. 발행 전
+완전성·캐릭터/챕터 locale 일치·자산 분리·구조 동일성 게이트를 통과해야 한다. 카탈로그 기본 표시는
+ko를 사용하므로 모든 캐릭터는 ko 팩을 포함해야 한다. 배포 전 두 테스트 게이트를 통과시키고,
+평가 품질 검토는 별도로 Backoffice `eval-svc`에서 진행한다.
+
+
+### 말투 슬롯의 중립화
+
+새 말투 슬롯은 `POLITE`·`CASUAL`·`FLEXIBLE`이다. 과거 `POLITE_KOREAN`·`CASUAL_KOREAN`도 읽지만
+파싱만으로 저장된 값을 바꾸지 않는다. 기존 run의 프롬프트를 보존하기 위해서다. frame은 legacy 키
+집합 또는 중립 키 집합을 완전히 가져야 하며 혼합하면 거절한다.
+
+```bash
+uv run python -m scripts.db_ops.content_release bump --locale ko --neutralize-speech-level
+uv run python -m scripts.db_ops.content_release bump --locale ko --neutralize-speech-level --write
+uv run python -m scripts.db_ops.content_release bump --locale en --neutralize-speech-level --write
+```
+
+언어 간 `speechLevel` 구조 검사가 있으므로 제공 중인 모든 locale을 바꾼 뒤 전체 발행 게이트를
+검증한다. 도구는 frame·profile·bundle·chapter·quest를 새 revision으로 만들고 assessor 블록과
+assessor prompt version은 그대로 둔다. 새 writer wire의 스냅샷 diff는 포함하되, 기존 pinned
+revision의 프롬프트는 `legacy-speech-wire.json` 회귀 테스트로 보존한다.

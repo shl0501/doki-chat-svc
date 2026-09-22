@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from relationship_quest_chat.domain.content.locale_field import without_locale
 from relationship_quest_chat.domain.prompting.models import (
     PersonaSpec,
     ReactionRule,
@@ -135,6 +136,7 @@ class PersonaParser:
     def parse(
         cls, key: str, payload: dict[str, Any], digest: str
     ) -> PersonaSpec | PersonaSpecV5:
+        payload = without_locale(payload)
         if "schemaVersion" in payload:
             return cls._parse_v5(key, payload, digest)
         actual_fields = frozenset(payload)

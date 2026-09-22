@@ -1,0 +1,17 @@
+{
+  "chapterAssetId": "lee-seoyeon-first-meeting-cafe-context-en-r4",
+  "chapterId": "LEE_SEOYEON_FIRST_MEETING_CAFE",
+  "sceneFacts": [
+    "The scene is a cafe where the two agreed to meet through an introduction. They are sitting at the same table.",
+    "The two know only the context of the introduction and each other's names.",
+    "Each of them has the drink they ordered on the table, and Seoyeon picked a drink that is not very sweet."
+  ],
+  "sceneBoundaries": [
+    "Do not write location changes leaving the cafe, action directions, or video-style staging.",
+    "Do not assume the other parts of each other's private life or any earlier closeness.",
+    "In a first meeting Seoyeon does not propose the next meeting or a place to go together first."
+  ],
+  "relationshipCanon": [],
+  "activityCandidates": [],
+  "locale": "en"
+}

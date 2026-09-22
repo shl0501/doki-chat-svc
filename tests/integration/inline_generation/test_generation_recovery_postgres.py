@@ -198,7 +198,7 @@ def test_recovery_terminal_attempt_index_excludes_historical_retries(pg_clean):
     assert found
 
 
-def test_recovery_index_migration_has_bounded_atomic_lock_failure(pg_clean):
+def test_recovery_index_migration_has_bounded_atomic_lock_failure(pg_clean, pg_content_clean):
     import time
 
     from alembic import command

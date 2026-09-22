@@ -11,6 +11,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from relationship_quest_chat.domain.content.locale_field import without_locale
 from relationship_quest_chat.domain.prompting.spoken_dialogue import (
     SpeechEditPolicy,
     parse_speech_edit_policy,
@@ -73,7 +74,8 @@ _CHARACTER_CONTEXT_FIELDS = frozenset(
 )
 _CHARACTER_CONTEXT_OPTIONAL = frozenset({"speechLevelBlocks"})
 # 청자 대우법 블록은 profile의 speechLevel 값별로 정확히 하나씩 존재해야 한다.
-SPEECH_LEVEL_BLOCK_KEYS = ("POLITE_KOREAN", "FLEXIBLE", "CASUAL_KOREAN")
+SPEECH_LEVEL_BLOCK_KEYS = ("POLITE", "FLEXIBLE", "CASUAL")
+LEGACY_SPEECH_LEVEL_BLOCK_KEYS = ("POLITE_KOREAN", "FLEXIBLE", "CASUAL_KOREAN")
 # persona 섹션의 순서는 코드(modular_frames.render_fixed_persona_v5)가 정하고, 각 섹션의
 # 라벨·문구는 frame이 준다. 키 집합은 정확히 일치해야 한다(섹션 누락·추가는 코드 변경).
 PERSONA_SECTION_KEYS = (
@@ -221,7 +223,7 @@ PLACEHOLDERS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
             frozenset({"character_name", "addressee_stance"}),
             frozenset({"character_name", "addressee_stance"}),
         )
-        for key in SPEECH_LEVEL_BLOCK_KEYS
+        for key in (*SPEECH_LEVEL_BLOCK_KEYS, *LEGACY_SPEECH_LEVEL_BLOCK_KEYS)
     },
     "context.characterContext.relationshipProfile": (
         frozenset({"profile_id"}),
@@ -326,9 +328,12 @@ class CharacterContextFrame:
     def speech_level_block(self, value: str) -> str:
         if self.speech_level_blocks is None:
             raise PromptFrameError("frame has no speechLevelBlocks")
+        canonical = value.removesuffix("_KOREAN")
+        candidates = (value, canonical, canonical + "_KOREAN")
         try:
-            return self.speech_level_blocks[value]
-        except KeyError as exc:
+            key = next(key for key in candidates if key in self.speech_level_blocks)
+            return self.speech_level_blocks[key]
+        except StopIteration as exc:
             raise PromptFrameError(f"no speech level block for: {value}") from exc
 
 
@@ -481,6 +486,7 @@ def _parse_speech_edit(writer: dict[str, Any]) -> SpeechEditPolicy | None:
 
 
 def parse_prompt_frame(key: str, payload: dict[str, Any], digest: str) -> PromptFrame:
+    payload = without_locale(payload)
     _exact(payload, _ROOT_FIELDS, "prompt_frame")
     schema_version = _text(payload["schemaVersion"], "schemaVersion")
     if schema_version not in PROMPT_FRAME_SCHEMA_VERSIONS:
@@ -679,14 +685,13 @@ def _parse_character_context(value: object) -> CharacterContextFrame:
     if "speechLevelBlocks" in payload:
         blocks_path = f"{path}.speechLevelBlocks"
         blocks = _object(payload["speechLevelBlocks"], blocks_path)
-        if set(blocks) != set(SPEECH_LEVEL_BLOCK_KEYS):
+        if set(blocks) not in (set(SPEECH_LEVEL_BLOCK_KEYS), set(LEGACY_SPEECH_LEVEL_BLOCK_KEYS)):
             raise PromptFrameError(
                 f"{blocks_path} must cover exactly {sorted(SPEECH_LEVEL_BLOCK_KEYS)}; "
                 f"got {sorted(blocks)}"
             )
         speech_level_blocks = {
-            key: _validated_text(blocks[key], f"{blocks_path}.{key}")
-            for key in SPEECH_LEVEL_BLOCK_KEYS
+            key: _validated_text(blocks[key], f"{blocks_path}.{key}") for key in blocks
         }
 
     relationship_profile = field("relationshipProfile")

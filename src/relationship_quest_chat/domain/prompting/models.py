@@ -38,9 +38,15 @@ class ChatRole(StrEnum):
 
 
 class SpeechLevel(StrEnum):
+    POLITE = "POLITE"
+    CASUAL = "CASUAL"
     POLITE_KOREAN = "POLITE_KOREAN"
     CASUAL_KOREAN = "CASUAL_KOREAN"
     FLEXIBLE = "FLEXIBLE"
+
+    @property
+    def canonical(self) -> SpeechLevel:
+        return SpeechLevel(self.value.removesuffix("_KOREAN"))
 
 
 @dataclass(frozen=True, slots=True)

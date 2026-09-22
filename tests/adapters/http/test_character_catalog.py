@@ -14,6 +14,7 @@ from tests.support.content import ACTIVE_CHARACTER_UID
 from tests.support.content_tree import build_multi_locale_tree
 from tests.support.http_app import install_app
 from tests.support.paths import DATA_DIR
+from tests.support.pointer_manifest import load_ko_tree
 
 DATA = DATA_DIR
 CHARACTER_UID = ACTIVE_CHARACTER_UID
@@ -44,7 +45,7 @@ class _CatalogRouteStore:
 
 def _service() -> CatalogService:
     compiled = AggregateCompiler(DATA).compile(
-        load_data_tree(DATA), GenerationModelConfigSelection.defaults()
+        load_ko_tree(DATA), GenerationModelConfigSelection.defaults()
     )
     return CatalogService(CompiledContentRepository(compiled))
 

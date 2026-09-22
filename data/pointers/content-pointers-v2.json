@@ -1,101 +1,124 @@
 {
-  "schemaVersion": "content-pointer-manifest-v1",
+  "schemaVersion": "content-pointer-manifest-v2",
   "pointers": [
     {
       "kind": "quest",
       "key": "han-seoyun",
       "state": "RETIRED",
-      "revision": null
+      "revision": null,
+      "locale": "ko"
     },
     {
       "kind": "quest",
       "key": "wang-dagyeong",
       "state": "RETIRED",
-      "revision": null
+      "revision": null,
+      "locale": "ko"
     },
     {
       "kind": "quest",
       "key": "lee-seoyeon",
       "state": "RETIRED",
-      "revision": null
+      "revision": null,
+      "locale": "ko"
     },
     {
       "kind": "quest",
       "key": "lee-haeun",
       "state": "RETIRED",
-      "revision": null
+      "revision": null,
+      "locale": "ko"
     },
     {
       "kind": "quest",
       "key": "han-somin",
       "state": "RETIRED",
-      "revision": null
+      "revision": null,
+      "locale": "ko"
     },
     {
       "kind": "quest",
       "key": "park-sera",
       "state": "RETIRED",
-      "revision": null
+      "revision": null,
+      "locale": "ko"
     },
     {
       "kind": "quest",
       "key": "seo-jian",
       "state": "RETIRED",
-      "revision": null
+      "revision": null,
+      "locale": "ko"
     },
     {
       "kind": "quest",
       "key": "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
       "state": "ACTIVE",
-      "revision": "lee-seoyeon-quest-v31"
+      "revision": "lee-seoyeon-quest-v32",
+      "locale": "ko"
     },
     {
       "kind": "quest",
       "key": "481c1c0e-d1c8-46c1-bd9c-823660c1e39a",
       "state": "ACTIVE",
-      "revision": "lee-haeun-quest-v32"
+      "revision": "lee-haeun-quest-v33",
+      "locale": "ko"
     },
     {
       "kind": "quest",
       "key": "b505a441-2f48-4616-9c87-d6a16589d7b5",
       "state": "ACTIVE",
-      "revision": "han-somin-quest-v32"
+      "revision": "han-somin-quest-v33",
+      "locale": "ko"
     },
     {
       "kind": "quest",
       "key": "79a8a81a-aa02-4a97-b4de-36e37bd923ae",
       "state": "ACTIVE",
-      "revision": "park-sera-quest-v35"
+      "revision": "park-sera-quest-v36",
+      "locale": "ko"
     },
     {
       "kind": "quest",
       "key": "d52fae6c-e439-4b47-beb7-8c00485be58f",
       "state": "ACTIVE",
-      "revision": "seo-jian-quest-v32"
+      "revision": "seo-jian-quest-v33",
+      "locale": "ko"
     },
     {
       "kind": "chapter_asset",
       "key": "FIRST_MEETING_CAFE",
       "state": "RETIRED",
-      "revision": null
+      "revision": null,
+      "locale": "ko"
     },
     {
       "kind": "chapter_asset",
       "key": "FIRST_DATE_MUSICAL",
       "state": "RETIRED",
-      "revision": null
+      "revision": null,
+      "locale": "ko"
     },
     {
       "kind": "chapter_asset",
       "key": "SOME_DATE_YAJANG",
       "state": "RETIRED",
-      "revision": null
+      "revision": null,
+      "locale": "ko"
     },
     {
       "kind": "quest",
       "key": "moon-haewon",
       "state": "RETIRED",
-      "revision": null
+      "revision": null,
+      "locale": "ko"
+    },
+    {
+      "kind": "quest",
+      "key": "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
+      "state": "ACTIVE",
+      "revision": "lee-seoyeon-quest-en-v5",
+      "locale": "en"
     }
   ]
 }

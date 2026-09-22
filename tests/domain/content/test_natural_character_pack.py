@@ -59,7 +59,9 @@ def _active_quest_revisions() -> dict[str, str]:
 
 
 def _load_pointer_manifest() -> dict[str, Any]:
-    return json.loads((DATA / "pointers/content-pointers-v1.json").read_text(encoding="utf-8"))
+    from tests.support.pointer_manifest import ko_manifest
+
+    return ko_manifest(DATA)
 
 
 def _text(value: object) -> str:
@@ -140,7 +142,7 @@ def test_authored_openings_match_profile_speech_level_and_do_not_invent_user_fac
         if not opening:
             continue
         assert not any(claim in opening for claim in forbidden_zero_history_claims)
-        if profile["speechLevel"] == "CASUAL_KOREAN":
+        if profile["speechLevel"] in {"CASUAL", "CASUAL_KOREAN"}:
             assert not any(marker in opening for marker in casual_polite_leaks), opening
         else:
             assert any(marker in opening for marker in polite_markers), opening

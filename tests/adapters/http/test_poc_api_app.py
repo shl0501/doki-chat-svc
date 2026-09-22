@@ -615,15 +615,16 @@ def test_openapi_documents_voice_id_not_the_retired_name(monkeypatch) -> None:
 
 
 @pytest.mark.parametrize("endpoint", ["session", "runs"])
-def test_locale_is_pinned_from_the_session_body(monkeypatch, endpoint) -> None:
+@pytest.mark.parametrize("locale", ["en", "ja"])
+def test_locale_is_pinned_from_the_session_body(monkeypatch, endpoint, locale) -> None:
     """`locale` 은 run 이 pin 할 콘텐츠 언어다. 지원 토큰이면 그대로 넘긴다."""
     client, store = _client_with_stub_store(monkeypatch)
 
-    response = _post_voice_body(client, endpoint, {"locale": "en"})
+    response = _post_voice_body(client, endpoint, {"locale": locale})
 
     assert response.status_code == 200
     calls = store.session_calls if endpoint == "session" else store.create_calls
-    assert calls[0]["locale"] == "en"
+    assert calls[0]["locale"] == locale
 
 
 @pytest.mark.parametrize("endpoint", ["session", "runs"])
@@ -635,7 +636,7 @@ def test_unsupported_locale_is_rejected_before_the_store(monkeypatch, endpoint) 
     assert response.status_code == 400
     error = response.json()["detail"]["error"]
     assert error["code"] == "LOCALE_UNSUPPORTED"
-    assert error["message"] == "locale must be one of: ko, en"
+    assert error["message"] == "locale must be one of: ko, en, ja"
     assert store.create_calls == [] and store.session_calls == []
 
 

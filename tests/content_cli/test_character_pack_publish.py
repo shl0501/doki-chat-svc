@@ -13,7 +13,6 @@ from relationship_quest_chat.adapters.storage.postgres.content_schema import (
 )
 from relationship_quest_chat.content_cli.publish import publish, verify
 from tests.support.character_pack_template import (
-    DATA,
     TemplateCharacterIds,
     materialize_character_pack_template,
 )
@@ -52,7 +51,9 @@ THIRD_CHARACTER_IDS = TemplateCharacterIds(
 def test_character_pack_publish_adds_uid_owned_aggregate_membership(
     pg_content_clean, tmp_path: Path
 ) -> None:
-    first = publish(data_dir=DATA, engine=pg_content_clean)
+    from tests.support.legacy_release import copy_data_tree
+
+    first = publish(data_dir=copy_data_tree(tmp_path / "baseline"), engine=pg_content_clean)
     expanded = materialize_character_pack_template(tmp_path, ids=THIRD_CHARACTER_IDS)
 
     second = publish(

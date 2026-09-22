@@ -24,6 +24,7 @@ from tests.support.content import (
 )
 from tests.support.free_chat_ids import PARK_SERA_CHARACTER_UID
 from tests.support.paths import DATA_DIR
+from tests.support.pointer_manifest import ko_manifest
 
 DATA = DATA_DIR
 
@@ -84,9 +85,7 @@ def test_quest_pointers_come_from_the_authored_tree(source: FileContentSource) -
     다시 읽어 비교한다 — 다음 pointer 이동이 이 테스트를 다시 건드리지 않아도 된다.
     """
 
-    manifest = json.loads(
-        (DATA / "pointers" / "content-pointers-v1.json").read_text(encoding="utf-8")
-    )
+    manifest = ko_manifest(DATA)
     expected = tuple(
         sorted(
             (item["key"], item["revision"])

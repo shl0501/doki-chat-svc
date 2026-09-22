@@ -42,7 +42,10 @@ from relationship_quest_chat.content_cli.loader import (
     load_data_tree,
     validate_tree,
 )
-from relationship_quest_chat.domain.content.aggregates import DEFAULT_CONTENT_LOCALE
+from relationship_quest_chat.domain.content.aggregates import (
+    DEFAULT_CONTENT_LOCALE,
+    SUPPORTED_CONTENT_LOCALES,
+)
 
 _TRAILING = re.compile(r"^(?P<stem>.*-)(?P<tag>[a-z]*)(?P<number>\d+)$")
 
@@ -67,6 +70,8 @@ class BumpPlan:
     pointer_rekeys: tuple[tuple[str, str, str, str], ...] = ()
     pointer_retirements: tuple[tuple[str, str], ...] = ()
     uid_canonical: bool = False
+    locale: str = DEFAULT_CONTENT_LOCALE
+    promote_manifest: bool = False
 
 
 def next_revision(current: str) -> str:
@@ -76,18 +81,13 @@ def next_revision(current: str) -> str:
     return f"{match['stem']}{match['tag']}{int(match['number']) + 1}"
 
 
-def _read_v1_manifest(data_dir: Path) -> dict[str, Any]:
-    """bump이 다룰 수 있는 manifest만 돌려준다.
-
-    쓰기 쪽(`_apply_plan_to_tree`·`apply_bump`)은 아직 v1 파일 이름과 스키마만 쓴다. 읽기만
-    v2를 이해하면 계획은 서다가 교체 단계에서 터지므로, 계획 전에 여기서 막는다.
-    """
+def _read_manifest(data_dir: Path) -> dict[str, Any]:
+    """v1/v2의 단일 manifest를 읽는다. 중복 파일은 실패시킨다."""
 
     manifests = existing_pointer_manifests(data_dir)
     if len(manifests) > 1:
         raise ContentBumpError(
-            "data tree carries two pointer manifests: "
-            + ", ".join(path.name for path in manifests)
+            "data tree carries two pointer manifests: " + ", ".join(path.name for path in manifests)
         )
     if not manifests:
         raise ContentBumpError(f"pointer manifest not found: {data_dir / 'pointers'}")
@@ -97,16 +97,20 @@ def _read_v1_manifest(data_dir: Path) -> dict[str, Any]:
     except json.JSONDecodeError as exc:
         raise ContentBumpError(f"pointer manifest is not valid JSON: {manifest_path}") from exc
     schema = manifest.get("schemaVersion")
-    if schema != "content-pointer-manifest-v1":
+    if schema not in {"content-pointer-manifest-v1", "content-pointer-manifest-v2"}:
         raise ContentBumpError(f"bump cannot write {schema}: {manifest_path.name}")
     return manifest
 
 
-def _active_quest_pointers(data_dir: Path) -> dict[str, str]:
-    manifest = _read_v1_manifest(data_dir)
+def _active_quest_pointers(data_dir: Path, locale: str = DEFAULT_CONTENT_LOCALE) -> dict[str, str]:
+    manifest = _read_manifest(data_dir)
     result: dict[str, str] = {}
     for item in manifest.get("pointers", []):
-        if item.get("kind") == "quest" and item.get("state") == "ACTIVE":
+        if (
+            item.get("kind") == "quest"
+            and item.get("state") == "ACTIVE"
+            and item.get("locale", DEFAULT_CONTENT_LOCALE) == locale
+        ):
             key = item.get("key")
             revision = item.get("revision")
             if isinstance(key, str) and isinstance(revision, str):
@@ -117,7 +121,8 @@ def _active_quest_pointers(data_dir: Path) -> dict[str, str]:
 def _legacy_uid_migration_quest_pointers(data_dir: Path) -> dict[str, str]:
     """Parse the one historical v3/slug release accepted by UID migration only."""
 
-    _read_v1_manifest(data_dir)
+    if _read_manifest(data_dir)["schemaVersion"] != "content-pointer-manifest-v1":
+        raise ContentBumpError("UID canonical migration requires a v1 manifest")
     try:
         tree = load_data_tree(data_dir)
     except ContentLoadError as exc:
@@ -164,9 +169,7 @@ def _legacy_uid_migration_quest_pointers(data_dir: Path) -> dict[str, str]:
             for field in ("chapterRevision", "profileRevision"):
                 value = binding.get(field)
                 if not isinstance(value, str) or not value:
-                    raise ContentBumpError(
-                        f"{filename} chapter binding {index} lacks {field}"
-                    )
+                    raise ContentBumpError(f"{filename} chapter binding {index} lacks {field}")
     return pointers
 
 
@@ -242,6 +245,8 @@ def plan_bump(
     drop_initial_state_axes: bool = False,
     keep_prompt_versions: bool = False,
     uid_canonical: bool = False,
+    locale: str = DEFAULT_CONTENT_LOCALE,
+    neutralize_speech_level: bool = False,
 ) -> BumpPlan:
     """`openings`: chapterId → 저작된 첫 마디 `{"text": ...}`.
 
@@ -260,6 +265,25 @@ def plan_bump(
     소리는 콘텐츠가 참조하지 않는다 — voice-svc 가 (voice_id, 문장) 으로 발행본을 찾는다. 그래서
     문장을 바꾸면 그 자리의 오프닝을 다시 합성·발행해야 저장본이 쓰인다(안 하면 매 통화 합성).
     """
+    if locale not in SUPPORTED_CONTENT_LOCALES:
+        raise ContentBumpError(f"unsupported content locale: {locale}")
+    if uid_canonical and locale != DEFAULT_CONTENT_LOCALE:
+        raise ContentBumpError("UID migration requires ko")
+    if neutralize_speech_level:
+        if (
+            bundles
+            or frame
+            or openings
+            or names
+            or settlement_versions
+            or uid_canonical
+            or drop_initial_state_axes
+            or keep_prompt_versions
+        ):
+            raise ContentBumpError(
+                "speech neutralization cannot be combined with other bump actions"
+            )
+        return _plan_neutral_speech(data_dir, locale)
     bundles = dict(bundles or {})
     openings = dict(openings or {})
     names = dict(names or {})
@@ -273,9 +297,7 @@ def plan_bump(
             )
     for chapter_id, opening in openings.items():
         if not isinstance(opening, dict) or set(opening) != {"text"}:
-            raise ContentBumpError(
-                f"opening for {chapter_id} must be an object with exactly text"
-            )
+            raise ContentBumpError(f"opening for {chapter_id} must be an object with exactly text")
 
     # Fail fast on an unknown authored bundle/frame before touching anything else.
     for revision in bundles.values():
@@ -286,8 +308,10 @@ def plan_bump(
     quest_pointers = (
         _legacy_uid_migration_quest_pointers(data_dir)
         if uid_canonical
-        else _active_quest_pointers(data_dir)
+        else _active_quest_pointers(data_dir, locale)
     )
+    if not quest_pointers:
+        raise ContentBumpError(f"no active quest pointers for locale {locale}")
     planned_revisions: dict[str, set[str]] = {kind: set() for kind in KIND_DIRECTORIES}
     writes: list[PlannedWrite] = []
     quest_updates: dict[str, dict[str, Any]] = {}
@@ -324,9 +348,7 @@ def plan_bump(
                     reason=f"UID canonical identity for {character_id}",
                 )
             )
-            pointer_rekeys.append(
-                ("quest", character_id, str(character_uid), new_quest_revision)
-            )
+            pointer_rekeys.append(("quest", character_id, str(character_uid), new_quest_revision))
             continue
         new_quest: dict[str, Any] | None = None
         quest_filename = f"{quest_revision}.json"
@@ -353,9 +375,7 @@ def plan_bump(
 
             if frame is not None and bundle_payload.get("frameRevision") != frame:
                 if target_bundle is not None:
-                    raise ContentBumpError(
-                        f"chapter {chapter_id}: --bundle and --frame both given"
-                    )
+                    raise ContentBumpError(f"chapter {chapter_id}: --bundle and --frame both given")
                 new_bundle = copy.deepcopy(bundle_payload)
                 new_bundle["schemaVersion"] = "split-prompt-bundle-v2"
                 new_bundle["frameRevision"] = frame
@@ -366,8 +386,7 @@ def plan_bump(
                     bumped = _bump_prompt_versions(new_bundle)
                     if bumped:
                         summary = ", ".join(
-                            f"{role}.promptVersion {old} -> {new}"
-                            for role, old, new in bumped
+                            f"{role}.promptVersion {old} -> {new}" for role, old, new in bumped
                         )
                         reason += f"; {summary}"
                 target_bundle = name_for("split_prompt_bundle", current_bundle)
@@ -404,9 +423,7 @@ def plan_bump(
                 rule_set_version, metric_catalog_version = new_versions
                 new_chapter["runtime"]["settlementRuleSetVersion"] = rule_set_version
                 new_chapter["runtime"]["metricCatalogVersion"] = metric_catalog_version
-                reasons.append(
-                    f"settlement versions {rule_set_version}/{metric_catalog_version}"
-                )
+                reasons.append(f"settlement versions {rule_set_version}/{metric_catalog_version}")
             if drop_axes:
                 new_chapter["runtime"]["initialState"] = {}
                 reasons.append("initialState axes dropped")
@@ -468,7 +485,144 @@ def plan_bump(
         pointer_rekeys=tuple(pointer_rekeys),
         pointer_retirements=pointer_retirements,
         uid_canonical=uid_canonical,
+        locale=locale,
     )
+
+
+def _plan_neutral_speech(data_dir: Path, locale: str) -> BumpPlan:
+    """기존 revision을 보존하며 선택한 언어의 말투 슬롯 체인을 재발급한다."""
+    quest_pointers = _active_quest_pointers(data_dir, locale)
+    if not quest_pointers:
+        raise ContentBumpError(f"no active quest pointers for locale {locale}")
+    writes: dict[tuple[str, str], PlannedWrite] = {}
+    issued: dict[tuple[str, str], str] = {}
+    updates: list[tuple[str, str, str]] = []
+
+    def issue(kind: str, old: str, field: str, payload: dict[str, Any]) -> str:
+        identity = (kind, old)
+        if identity in issued:
+            return issued[identity]
+        revision = next_revision(old)
+        while (data_dir / KIND_DIRECTORIES[kind] / f"{revision}.json").exists() or (
+            kind,
+            revision,
+        ) in writes:
+            revision = next_revision(revision)
+        payload[field] = revision
+        path = data_dir / KIND_DIRECTORIES[kind] / f"{revision}.json"
+        writes[kind, revision] = PlannedWrite(path, payload, kind, revision, "neutral speech level")
+        issued[identity] = revision
+        return revision
+
+    def neutral(value: Any) -> Any:
+        if isinstance(value, str):
+            return value.replace("POLITE_KOREAN", "POLITE").replace("CASUAL_KOREAN", "CASUAL")
+        if isinstance(value, list):
+            return [neutral(item) for item in value]
+        if isinstance(value, dict):
+            return {neutral(key): neutral(item) for key, item in value.items()}
+        return value
+
+    for key, revision in quest_pointers.items():
+        quest = _read_definition(data_dir, "quest", revision)
+        changed = False
+        for binding in quest["chapters"]:
+            profile_revision = binding["profileRevision"]
+            profile = _read_definition(data_dir, "relationship_profile", profile_revision)
+            definition_revision = binding["chapterRevision"]
+            definition = _read_definition(data_dir, "chapter_definition", definition_revision)
+            bundle_revision = definition["splitPromptBundleRevision"]
+            bundle = _read_definition(data_dir, "split_prompt_bundle", bundle_revision)
+            frame_revision = bundle["frameRevision"]
+            frame = _read_definition(data_dir, "prompt_frame", frame_revision)
+            next_frame = {k: (v if k == "assessment" else neutral(v)) for k, v in frame.items()}
+            next_profile = {**profile, "speechLevel": neutral(profile["speechLevel"])}
+            if next_profile == profile and next_frame == frame:
+                continue
+            changed = True
+            if next_profile != profile:
+                binding["profileRevision"] = issue(
+                    "relationship_profile", profile_revision, "revision", next_profile
+                )
+            if next_frame != frame:
+                bundle["frameRevision"] = issue(
+                    "prompt_frame", frame_revision, "promptFrameRevision", next_frame
+                )
+                # assessor는 그대로 pin한다. writer 역할만 새 wire 이름을 가진다.
+                for role in ("dialogue", "finalDialogue"):
+                    if bundle.get(role) is not None:
+                        bundle[role]["promptVersion"] = next_revision(bundle[role]["promptVersion"])
+                definition["splitPromptBundleRevision"] = issue(
+                    "split_prompt_bundle", bundle_revision, "splitPromptBundleRevision", bundle
+                )
+                binding["chapterRevision"] = issue(
+                    "chapter_definition", definition_revision, "chapterRevision", definition
+                )
+        if changed:
+            new_revision = issue("quest", revision, "questRevision", quest)
+            updates.append(("quest", key, new_revision))
+    return BumpPlan(tuple(writes.values()), tuple(updates), locale=locale)
+
+
+def plan_localized_pack(data_dir: Path, pack: object, *, locale: str) -> BumpPlan:
+    """저작된 locale 팩을 신규 immutable revision으로 배치하고 quest pointer를 연결한다.
+
+    입력은 {definitions: [{kind, revision, payload}]}다. 일반 bump와 동일한 staged
+    검증·덮어쓰기 금지·manifest 마지막 교체 경로를 사용한다.
+    """
+    if locale == DEFAULT_CONTENT_LOCALE or locale not in SUPPORTED_CONTENT_LOCALES:
+        raise ContentBumpError("localized pack requires a supported non-ko locale")
+    if not isinstance(pack, dict) or set(pack) != {"definitions"}:
+        raise ContentBumpError("localized pack must contain exactly definitions")
+    definitions = pack["definitions"]
+    if not isinstance(definitions, list) or not definitions:
+        raise ContentBumpError("localized pack definitions must be a non-empty list")
+    allowed = {
+        "quest",
+        "chapter_definition",
+        "persona",
+        "relationship_profile",
+        "split_prompt_bundle",
+        "prompt_frame",
+        "chapter_asset",
+    }
+    writes: list[PlannedWrite] = []
+    updates: list[tuple[str, str, str]] = []
+    identities: set[tuple[str, str]] = set()
+    quest_keys: set[str] = set()
+    for item in definitions:
+        if not isinstance(item, dict) or set(item) != {"kind", "revision", "payload"}:
+            raise ContentBumpError("pack definition must contain kind, revision, payload")
+        kind, revision, payload = item["kind"], item["revision"], item["payload"]
+        if not isinstance(kind, str) or kind not in allowed:
+            raise ContentBumpError("unsupported localized asset kind")
+        if not isinstance(revision, str) or not re.fullmatch(
+            r"[A-Za-z0-9][A-Za-z0-9_-]*", revision
+        ):
+            raise ContentBumpError("invalid localized revision name")
+        if not isinstance(payload, dict) or payload.get("locale") != locale:
+            raise ContentBumpError(f"localized payload must declare locale {locale}")
+        if (kind, revision) in identities:
+            raise ContentBumpError(f"duplicate localized asset: {kind}/{revision}")
+        identities.add((kind, revision))
+        path = data_dir / KIND_DIRECTORIES[kind] / f"{revision}.json"
+        if path.exists():
+            raise ContentBumpError(f"localized revision already exists: {revision}")
+        writes.append(
+            PlannedWrite(path, copy.deepcopy(payload), kind, revision, f"locale {locale} pack")
+        )
+        if kind == "quest":
+            try:
+                key = str(UUID(payload["characterUid"]))
+            except (KeyError, TypeError, ValueError, AttributeError) as exc:
+                raise ContentBumpError("localized quest needs characterUid") from exc
+            if key in quest_keys:
+                raise ContentBumpError("localized pack repeats a character")
+            quest_keys.add(key)
+            updates.append((kind, key, revision))
+    if not updates:
+        raise ContentBumpError("localized pack must contain a quest")
+    return BumpPlan(tuple(writes), tuple(updates), locale=locale, promote_manifest=True)
 
 
 def _ordered_bundle(payload: dict[str, Any]) -> dict[str, Any]:
@@ -545,10 +699,13 @@ def apply_bump(plan: BumpPlan, data_dir: Path) -> None:
             if not write.path.exists():
                 staged_path = staged_root / write.path.relative_to(data_dir)
                 _atomic_replace_file(staged_path, write.path)
-        _atomic_replace_file(
-            staged_root / "pointers" / "content-pointers-v1.json",
-            data_dir / "pointers" / "content-pointers-v1.json",
-        )
+        old_manifest = existing_pointer_manifests(data_dir)[0]
+        staged_manifest = existing_pointer_manifests(staged_root)[0]
+        new_manifest = data_dir / "pointers" / staged_manifest.name
+        _atomic_replace_file(staged_manifest, new_manifest)
+        if old_manifest != new_manifest:
+            old_manifest.unlink()
+
     finally:
         if staged_root.exists():
             shutil.rmtree(staged_root)
@@ -559,8 +716,17 @@ def _apply_plan_to_tree(plan: BumpPlan, source_root: Path, target_root: Path) ->
         target_path = target_root / write.path.relative_to(source_root)
         target_path.parent.mkdir(parents=True, exist_ok=True)
         target_path.write_bytes(_payload_bytes(write.payload))
-    manifest_path = target_root / "pointers" / "content-pointers-v1.json"
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest = _read_manifest(target_root)
+    manifest_path = existing_pointer_manifests(target_root)[0]
+    if plan.promote_manifest and manifest["schemaVersion"] == "content-pointer-manifest-v1":
+        manifest["schemaVersion"] = "content-pointer-manifest-v2"
+        for entry in manifest["pointers"]:
+            entry["locale"] = DEFAULT_CONTENT_LOCALE
+        manifest_path.unlink()
+        manifest_path = target_root / "pointers" / "content-pointers-v2.json"
+    is_v2 = manifest["schemaVersion"] == "content-pointer-manifest-v2"
+    if not is_v2 and plan.locale != DEFAULT_CONTENT_LOCALE:
+        raise ContentBumpError("non-ko bump requires a v2 manifest")
     updates = {(kind, key): revision for kind, key, revision in plan.pointer_updates}
     rekeys = {
         (kind, old_key): (new_key, revision)
@@ -568,7 +734,10 @@ def _apply_plan_to_tree(plan: BumpPlan, source_root: Path, target_root: Path) ->
     }
     retirements = set(plan.pointer_retirements)
     additions: list[dict[str, Any]] = []
+    matched_updates: set[tuple[str, str]] = set()
     for entry in manifest["pointers"]:
+        if entry.get("locale", DEFAULT_CONTENT_LOCALE) != plan.locale:
+            continue
         if (entry["kind"], entry["key"]) in retirements:
             entry["state"] = "RETIRED"
             entry["revision"] = None
@@ -590,7 +759,19 @@ def _apply_plan_to_tree(plan: BumpPlan, source_root: Path, target_root: Path) ->
         new_revision = updates.get((entry["kind"], entry["key"]))
         if new_revision is not None:
             entry["revision"] = new_revision
-    existing_identities = {(entry["kind"], entry["key"]) for entry in manifest["pointers"]}
+            entry["state"] = "ACTIVE"
+            matched_updates.add((entry["kind"], entry["key"]))
+    for (kind, key), revision in updates.items():
+        if (kind, key) not in matched_updates:
+            additions.append({"kind": kind, "key": key, "state": "ACTIVE", "revision": revision})
+    if is_v2:
+        for entry in additions:
+            entry["locale"] = plan.locale
+    existing_identities = {
+        (entry["kind"], entry["key"])
+        for entry in manifest["pointers"]
+        if entry.get("locale", DEFAULT_CONTENT_LOCALE) == plan.locale
+    }
     duplicate_additions = [
         (entry["kind"], entry["key"])
         for entry in additions

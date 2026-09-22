@@ -491,8 +491,7 @@ def test_active_park_sera_keeps_casual_korean_through_all_relationship_stages() 
         )
         wire = "\n".join(message.content for message in compiled.messages)
 
-        assert binding.profile_revision.endswith("-r6")
-        assert profile.speech_level.value == "CASUAL_KOREAN"
+        assert profile.speech_level.canonical.value == "CASUAL"
         # v13 프레임: speechLevel 값 이름 대신 현재 프로필의 청자 대우법 블록이 렌더된다.
         assert "프로파일이 이 장면에 지정한 반말을 쓴다" in wire
         assert "씨·님을 붙이지 않는다" in wire
@@ -504,19 +503,21 @@ def test_active_park_sera_keeps_casual_korean_through_all_relationship_stages() 
 
 
 def test_active_speech_levels_follow_chapter_defaults() -> None:
-    expected = ("POLITE_KOREAN", "FLEXIBLE", "CASUAL_KOREAN")
+    expected = ("POLITE", "FLEXIBLE", "CASUAL")
     # 네 번째는 연인 단계 통화 프로파일이다 — 반말은 여기서도 유지된다.
-    sera = ("CASUAL_KOREAN", "CASUAL_KOREAN", "CASUAL_KOREAN", "CASUAL_KOREAN")
+    sera = ("CASUAL", "CASUAL", "CASUAL", "CASUAL")
     for character in PDF_CHARACTERS:
         quest = _quest(character)
         levels = tuple(
-            resolve_relationship_profile(SOURCE, binding.profile_revision).speech_level.value
+            resolve_relationship_profile(
+                SOURCE, binding.profile_revision
+            ).speech_level.canonical.value
             for binding in quest.chapters
         )
         if character.character_id == "park-sera":
             assert levels == sera
         else:
-            assert levels == (*expected, "CASUAL_KOREAN")
+            assert levels == (*expected, "CASUAL")
 
 
 # ---------------------------------------------------------------------------

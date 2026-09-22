@@ -282,7 +282,10 @@ def output_text(role, body, *, dialogue_characters=0):
         raise ValueError("terminal dialogue generation is outside settlement-only fixture scope")
     # Inspect only the active speech-level marker emitted by the real compiler.
     packed = json.dumps(body, ensure_ascii=False)
-    casual = "[ACTIVE_SPEECH_LEVEL: CASUAL_KOREAN]" in packed
+    casual = any(
+        marker in packed
+        for marker in ("[ACTIVE_SPEECH_LEVEL: CASUAL_KOREAN]", "[ACTIVE_SPEECH_LEVEL: CASUAL]")
+    )
     return "이렇게 이야기 나누니 반가워." if casual else "이렇게 이야기 나누니 반가워요."
 
 

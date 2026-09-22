@@ -29,7 +29,7 @@ from relationship_quest_chat.domain.prompting.relationship_profiles import (
 #: 콘텐츠 변형 축(content locale). 소문자 2~3자 + 선택적 하위 태그(ko·en·pt-BR) —
 #: migration 0025의 문법 check와 같다. 새 언어는 이 튜플 확장 하나로 들어오고
 #: DB migration은 필요 없다. 발행 여부 판정은 플래그가 아니라 콘텐츠 존재로 한다.
-SUPPORTED_CONTENT_LOCALES: tuple[str, ...] = ("ko", "en")
+SUPPORTED_CONTENT_LOCALES: tuple[str, ...] = ("ko", "en", "ja")
 DEFAULT_CONTENT_LOCALE = "ko"
 
 #: locale 토큰 문법. 발행 가능 여부(SUPPORTED_CONTENT_LOCALES)와는 별개의 검사로,
@@ -185,16 +185,72 @@ class CompiledRelease:
     memberships: tuple[CompiledMembership, ...]
     manifest_hash: str
 
-    def character(self, character_uid: UUID) -> CompiledCharacterVersion:
-        for candidate in self.characters:
-            if candidate.character_uid == character_uid:
-                return candidate
+    def character(
+        self, character_uid: UUID, *, locale: str = DEFAULT_CONTENT_LOCALE
+    ) -> CompiledCharacterVersion:
+        """locale membership가 고른 revision의 캐릭터 버전.
+
+        요청 locale의 membership가 캐릭터 aggregate의 revision을 고른다 — 다른 언어
+        membership로는 절대 fallback하지 않고, 그 언어 membership가 없으면 KeyError다.
+        membership가 전혀 없는 합성 릴리스는 같은 uid 버전이 하나일 때만(모호하지 않을
+        때만) 그대로 준다.
+        """
+        membership = next(
+            (
+                item
+                for item in self.memberships
+                if isinstance(item, CompiledReleaseCharacter)
+                and item.character_uid == character_uid
+                and item.locale == locale
+            ),
+            None,
+        )
+        if membership is not None:
+            for candidate in self.characters:
+                if (
+                    candidate.character_uid == character_uid
+                    and candidate.revision == membership.character_revision
+                ):
+                    return candidate
+            raise KeyError(character_uid)
+        if not self.memberships:
+            matches = [
+                candidate
+                for candidate in self.characters
+                if candidate.character_uid == character_uid
+            ]
+            if len(matches) == 1:
+                return matches[0]
         raise KeyError(character_uid)
 
-    def chapter(self, chapter_uid: UUID) -> CompiledChapterVersion:
-        for candidate in self.chapters:
-            if candidate.chapter_uid == chapter_uid:
-                return candidate
+    def chapter(
+        self, chapter_uid: UUID, *, locale: str = DEFAULT_CONTENT_LOCALE
+    ) -> CompiledChapterVersion:
+        """locale membership가 고른 revision의 챕터 버전 — `character`와 같은 규칙."""
+        membership = next(
+            (
+                item
+                for item in self.memberships
+                if isinstance(item, CompiledReleaseChapter)
+                and item.chapter_uid == chapter_uid
+                and item.locale == locale
+            ),
+            None,
+        )
+        if membership is not None:
+            for candidate in self.chapters:
+                if (
+                    candidate.chapter_uid == chapter_uid
+                    and candidate.revision == membership.chapter_revision
+                ):
+                    return candidate
+            raise KeyError(chapter_uid)
+        if not self.memberships:
+            matches = [
+                candidate for candidate in self.chapters if candidate.chapter_uid == chapter_uid
+            ]
+            if len(matches) == 1:
+                return matches[0]
         raise KeyError(chapter_uid)
 
     def locales_by_character(self) -> dict[UUID, tuple[str, ...]]:

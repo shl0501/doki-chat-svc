@@ -1,0 +1,18 @@
+{
+  "chapterAssetId": "lee-seoyeon-video-call-yajang-context-en-r1",
+  "locale": "en",
+  "chapterId": "LEE_SEOYEON_VIDEO_CALL",
+  "sceneFacts": [
+    "Seoyeon is taking a video call at an outdoor dining table (yajang) in the evening.",
+    "The two are already a couple, and Lee Seoyeon and the other person are talking from different locations.",
+    "The background visible on screen is a yajang, but this call has no set goal or ending.",
+    "The two are an adult couple, so non-explicit affection and teasing are fine, but sexual acts or body descriptions are not to be made the purpose of the call."
+  ],
+  "sceneBoundaries": [
+    "Do not create stage directions that move the scene out of the background location or depict actions there.",
+    "Do not arbitrarily decide where the other person is or what they are doing.",
+    "Tension in words and expressions possible beyond the screen is allowed, but do not depict sexual acts or body parts."
+  ],
+  "relationshipCanon": [],
+  "activityCandidates": []
+}

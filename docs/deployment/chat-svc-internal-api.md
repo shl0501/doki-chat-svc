@@ -150,7 +150,7 @@ operation-specific additions. Unknown fields must be ignored by callers.
 ```
 
 `chapter.status` is `ACTIVE | RESOLVING | COMPLETED | ABANDONED`. `locale` is the content
-language the run pinned at creation (`ko | en`; the set is `SUPPORTED_CONTENT_LOCALES` and grows
+language the run pinned at creation (`ko | en | ja`; the set is `SUPPORTED_CONTENT_LOCALES` and grows
 without a migration). Which of those languages a given character actually publishes is the
 catalog's `availableLocales`. `evaluation.outcome` is
 `PASS | HOLD | FAIL | null`. `messages` is always the canonical full transcript, not a delta.
@@ -299,7 +299,7 @@ fixed three-value union. `characterSlug` and `chapterSlug` are nullable display
 metadata; omission, duplication, and change have no behavioral effect.
 
 `availableLocales` is the sorted set of content languages this release publishes for the
-character (`ko | en`; the set is `SUPPORTED_CONTENT_LOCALES`). It always carries at least
+character (`ko | en | ja`; the set is `SUPPORTED_CONTENT_LOCALES`). It always carries at least
 `"ko"` and is the field a client reads before pinning a run locale. There is no fallback: a
 locale absent from this list has no published content for the character, and asking for it on
 run or session create is refused with `409 LOCALE_NOT_AVAILABLE` — never silently served in

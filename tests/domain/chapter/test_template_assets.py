@@ -27,14 +27,17 @@ SHIPPED_CHAPTER_ASSETS: dict[str, tuple[str, ...]] = {
     "WANG_FIRST_MEETING_NIGHT_STORE": ("wang-first-meeting-night-store-context-r3",),
     "WANG_SOME_DATE_POJANG": ("wang-some-date-pojang-context-r3",),
     "LEE_SEOYEON_FIRST_MEETING_CAFE": (
+        "lee-seoyeon-first-meeting-cafe-context-en-r4",
         "lee-seoyeon-first-meeting-cafe-context-r2",
         "lee-seoyeon-first-meeting-cafe-context-r3",
     ),
     "LEE_SEOYEON_FIRST_DATE_EXHIBITION": (
+        "lee-seoyeon-first-date-exhibition-context-en-r4",
         "lee-seoyeon-first-date-exhibition-context-r2",
         "lee-seoyeon-first-date-exhibition-context-r3",
     ),
     "LEE_SEOYEON_SOME_DATE_YAJANG": (
+        "lee-seoyeon-some-date-yajang-context-en-r4",
         "lee-seoyeon-some-date-yajang-context-r2",
         "lee-seoyeon-some-date-yajang-context-r3",
     ),
@@ -93,10 +96,13 @@ SHIPPED_CHAPTER_ASSETS: dict[str, tuple[str, ...]] = {
 # 이 챕터의 자산은 chapterId가 아니라 definition의 `scene.backgrounds`가 고른다.
 SHIPPED_FREE_CHAT_BACKGROUND_ASSETS: dict[str, tuple[str, ...]] = {
     "LEE_SEOYEON_VIDEO_CALL": (
+        "lee-seoyeon-video-call-cafe-context-en-r1",
         "lee-seoyeon-video-call-cafe-context-r1",
         "lee-seoyeon-video-call-cafe-context-r2",
+        "lee-seoyeon-video-call-exhibition-context-en-r1",
         "lee-seoyeon-video-call-exhibition-context-r1",
         "lee-seoyeon-video-call-exhibition-context-r2",
+        "lee-seoyeon-video-call-yajang-context-en-r1",
         "lee-seoyeon-video-call-yajang-context-r1",
         "lee-seoyeon-video-call-yajang-context-r2",
     ),
@@ -245,12 +251,13 @@ def test_parse_chapter_assets_matches_the_file_loader_for_every_shipped_asset() 
     paths = sorted(
         path
         for path in (REPO / "data" / "chapters").glob("*.json")
-        # EN 변형 자산은 M2(로케일 매니페스트)까지 출하 대상이 아니므로 여기서 제외한다.
+        # 과거 미발행 EN 초안만 제외한다. locale 메타데이터를 갖춘 정식 자산은 검사한다.
         if not re.search(r"-en-r[0-9]+[.]json$", path.name)
+        or json.loads(path.read_text()).get("locale") == "en"
     )
     background_count = sum(len(item) for item in SHIPPED_FREE_CHAT_BACKGROUND_ASSETS.values())
     asset_count = sum(len(item) for item in SHIPPED_CHAPTER_ASSETS.values())
-    assert len(paths) == asset_count + background_count == 69
+    assert len(paths) == asset_count + background_count == 75
     seen: dict[str, tuple[str, ...]] = {}
     backgrounds: dict[str, tuple[str, ...]] = {}
     for path in paths:

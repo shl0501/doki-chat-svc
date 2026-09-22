@@ -1,6 +1,6 @@
 # chat-svc 현재 상태 — 에이전트 인수인계
 
-- 기준일: 2026-09-18
+- 기준일: 2026-09-22
 - 저장소: chat-svc(`relationship-quest-chat`)
 - 검증: 소스·`data/`·`migrations/` 실측 대조. 수치와 이름은 코드·발행본이 정본이다.
 
@@ -11,21 +11,21 @@
 
 ## 1. 제품 모델
 
-활성 캐릭터 5인 × (게이트 챕터 3 + 영상통화 FREE_CHAT 1) = 서빙 번들 20개다.
-`data/pointers/content-pointers-v1.json`의 ACTIVE quest key는 UUID이며, 슬러그 key와 한서윤·왕다경·문해원은
+활성 캐릭터 5인 × (게이트 챕터 3 + 영상통화 FREE_CHAT 1) = 한국어 서빙 번들 20개다. 이서연 영어 4개를 합쳐 언어별 챕터 버전은 24개다.
+`data/pointers/content-pointers-v2.json`의 ACTIVE quest key는 UUID이며, 슬러그 key와 한서윤·왕다경·문해원은
 RETIRED다. 캐릭터·챕터 identity의 정본은 api-svc UID 원장이고 chat-svc는 UID를 발급하지 않는다.
 
 | 캐릭터 | characterUid | quest revision | persona revision |
 |---|---|---|---|
-| 이서연 | `c6fca6ba-406f-4ec2-a3dd-9677f7215dfe` | `lee-seoyeon-quest-v31` | `lee-seoyeon-r9` |
-| 이하은 | `481c1c0e-d1c8-46c1-bd9c-823660c1e39a` | `lee-haeun-quest-v32` | `lee-haeun-r5` |
-| 한소민 | `b505a441-2f48-4616-9c87-d6a16589d7b5` | `han-somin-quest-v32` | `han-somin-r5` |
-| 박세라 | `79a8a81a-aa02-4a97-b4de-36e37bd923ae` | `park-sera-quest-v35` | `park-sera-r7` |
-| 서지안 | `d52fae6c-e439-4b47-beb7-8c00485be58f` | `seo-jian-quest-v32` | `seo-jian-r6` |
+| 이서연 | `c6fca6ba-406f-4ec2-a3dd-9677f7215dfe` | `lee-seoyeon-quest-v32` | `lee-seoyeon-r9` |
+| 이하은 | `481c1c0e-d1c8-46c1-bd9c-823660c1e39a` | `lee-haeun-quest-v33` | `lee-haeun-r5` |
+| 한소민 | `b505a441-2f48-4616-9c87-d6a16589d7b5` | `han-somin-quest-v33` | `han-somin-r5` |
+| 박세라 | `79a8a81a-aa02-4a97-b4de-36e37bd923ae` | `park-sera-quest-v36` | `park-sera-r7` |
+| 서지안 | `d52fae6c-e439-4b47-beb7-8c00485be58f` | `seo-jian-quest-v33` | `seo-jian-r6` |
 
 퀘스트 하나가 chapterUid 4개를 `chapterRevision`·`profileRevision`과 함께 pin한다(예: 이서연
-`lee-seoyeon-first-meeting-cafe-v28`, `…-first-date-exhibition-v28`, `…-some-date-yajang-v28`,
-`…-video-call-v14`). 슬롯은 친해지기 → 썸타기 → 고백하기 + 영상통화이고, 장소·활동·장면은 캐릭터
+`lee-seoyeon-first-meeting-cafe-v29`, `…-first-date-exhibition-v29`, `…-some-date-yajang-v29`,
+`…-video-call-v15`). 슬롯은 친해지기 → 썸타기 → 고백하기 + 영상통화이고, 장소·활동·장면은 캐릭터
 콘텐츠가 저작한다. persona는 `character-persona-v5`(`PersonaSpecV5`)만 서빙 컴파일한다.
 
 - 게이트 챕터의 사용자 턴 예산은 코드 상수 `CHAPTER_TURN_LIMIT = 10`(`domain/chapter/limits.py`)이다.
@@ -128,6 +128,22 @@ HTTP 표면은 `adapters/http/app.py` 하나다. 주요 경로: `/live` `/health
 `…/end`. 계약 정본은 `docs/deployment/chat-svc-internal-api.md`이고, 서버는 브라우저 OAuth를 받지
 않는다(Platform API가 신원을 마감한 뒤 부른다).
 
+### 콘텐츠 언어
+
+세션·run 생성의 `locale`은 `ko`(기본)·`en`·`ja`를 받으며 run에 고정된다. 설정의 소유자는
+api-svc이고, 이 저장소는 전달된 언어로 release membership을 선택한다. 현재 파일 트리는 이서연
+4챕터에 `en` 팩을 포함하며 다른 캐릭터는 ko-only다. 미제공 언어는 `409 LOCALE_NOT_AVAILABLE`로
+거절하고, 카탈로그 `availableLocales`가 선택 가능한 언어를 알려준다. 일본어 콘텐츠는 아직 없다.
+앱의 언어 설정 UI와 api-svc 사용자 설정 저장·전달은 이번 chat-svc 구현 범위 밖이다.
+
+manifest v2는 `(kind, key, locale)`을 식별자로 쓰고 v1은 ko로 읽는 호환 경로를 유지한다.
+두 manifest가 동시에 있으면 실패한다. locale별 persona 선택을 위해 migration 0026이 캐릭터
+membership과 run snapshot의 FK에 locale을 포함한다. 캐시는 선택된 version ID를 사용한다.
+판정 frame과 assessor 계약은 한글을 유지한다. 영어 자산 추가 자체는 ko 프롬프트를 바꾸지 않는다.
+별도 speech level 재발급으로 새 자산은 `POLITE`·`CASUAL`을 쓰며 과거 pinned revision은
+`POLITE_KOREAN`·`CASUAL_KOREAN` 표기와 출력 바이트를 보존한다. ko assessor 입력도 그대로다.
+영어 활성 quest는 `lee-seoyeon-quest-en-v5`, persona는 `lee-seoyeon-en-r4`다.
+
 ## 3. 공략도와 정산
 
 공략도(affinity)는 evidence 원장의 이유 코드에서 매번 재계산하는 0~100 정수다
@@ -167,7 +183,7 @@ HTTP 표면은 `adapters/http/app.py` 하나다. 주요 경로: `/live` `/health
 | user_final 대필 | — | `dialogue-gemini-3-6-flash-minimal-v1`(openai 호환) | 레거시 경로 |
 
 - 프롬프트 wire의 정체성은 `split_prompt_bundle(v2)`와 `prompt_frame` 두 kind가 합쳐 이룬다. 번들이
-  `frameRevision`으로 참조를 고정하고, 활성 20챕터는 `split-frame-r5-v31`을 쓴다. 번들은 챕터 로컬
+  `frameRevision`으로 참조를 고정하고, 활성 한국어 20챕터는 `split-frame-r5-v32`, 영어 4챕터는 `split-frame-r5-en-v5`를 쓴다. 번들은 챕터 로컬
   계약만, frame은 공유 산문(작가 프레임·구어체 규범·loop rules·boundary·output contract·repair)을
   갖는다.
 - 공유 reason code 설명의 SSOT는 frame의 `assessment.reasonSemantics`이고, near-output 코드 목록은

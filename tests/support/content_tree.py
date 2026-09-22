@@ -230,6 +230,9 @@ def build_multi_locale_tree(
 
     data_dir = root / "data"
     shutil.copytree(REAL_DATA, data_dir)
+    from tests.support.pointer_manifest import materialize_ko_v1
+
+    materialize_ko_v1(data_dir)
     ko_revision = active_quest_revision(ACTIVE_CHARACTER_UID)
     quest_path = data_dir / KIND_DIRECTORIES["quest"] / f"{ko_revision}.json"
     localized_revision = ko_revision

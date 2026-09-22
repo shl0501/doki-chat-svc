@@ -39,6 +39,7 @@ from tests.support.content_tree import (
     build_multi_locale_tree,
 )
 from tests.support.paths import DATA_DIR
+from tests.support.pointer_manifest import load_ko_tree
 
 
 def _compile(data_dir: Path = DATA_DIR):
@@ -70,7 +71,9 @@ def _multi_locale_tree(tmp_path: Path, *, locale: str = "en", authored: bool = T
 
 
 def test_compile_stamps_the_default_locale_without_an_argument() -> None:
-    compiled = _compile()
+    compiled = AggregateCompiler(DATA_DIR).compile(
+        load_ko_tree(DATA_DIR), GenerationModelConfigSelection.defaults()
+    )
 
     memberships = _chapter_memberships(compiled)
     assert memberships
@@ -101,7 +104,9 @@ def test_two_locales_share_chapter_uids_and_diverge_revisions(tmp_path: Path) ->
 def test_two_locales_give_the_character_one_membership_per_locale(
     tmp_path: Path,
 ) -> None:
-    ko_only = _compile()
+    ko_only = AggregateCompiler(DATA_DIR).compile(
+        load_ko_tree(DATA_DIR), GenerationModelConfigSelection.defaults()
+    )
     compiled = _compile(_multi_locale_tree(tmp_path))
 
     characters = _character_memberships(compiled)
@@ -150,7 +155,9 @@ def test_the_default_locale_manifest_keeps_its_pre_locale_fingerprint() -> None:
     여기서는 locale 축이 없던 시절의 material을 손으로 다시 만들어 해시를 비교한다.
     """
 
-    compiled = _compile()
+    compiled = AggregateCompiler(DATA_DIR).compile(
+        load_ko_tree(DATA_DIR), GenerationModelConfigSelection.defaults()
+    )
 
     characters = _character_memberships(compiled)
     assert characters

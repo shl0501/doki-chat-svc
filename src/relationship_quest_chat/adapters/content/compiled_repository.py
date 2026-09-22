@@ -52,9 +52,7 @@ def _default_release_id(compiled: CompiledRelease) -> str:
     return f"release-{compiled.manifest_hash[:32]}"
 
 
-def _encode_cursor(
-    *, release_id: str, display_order: int, character_uid: UUID
-) -> str:
+def _encode_cursor(*, release_id: str, display_order: int, character_uid: UUID) -> str:
     payload = {
         "v": _CURSOR_VERSION,
         "releaseId": release_id,
@@ -69,9 +67,7 @@ def _decode_cursor(cursor: str) -> tuple[str, int, UUID]:
     try:
         if not cursor or "=" in cursor:
             raise ValueError
-        raw = base64.b64decode(
-            cursor + "=" * (-len(cursor) % 4), altchars=b"-_", validate=True
-        )
+        raw = base64.b64decode(cursor + "=" * (-len(cursor) % 4), altchars=b"-_", validate=True)
         payload = json.loads(raw)
         if not isinstance(payload, dict) or set(payload) != {
             "v",
@@ -89,11 +85,14 @@ def _decode_cursor(cursor: str) -> tuple[str, int, UUID]:
         character_uid = UUID(payload["characterUid"])
         if str(character_uid) != payload["characterUid"]:
             raise ValueError
-        if _encode_cursor(
-            release_id=payload["releaseId"],
-            display_order=payload["displayOrder"],
-            character_uid=character_uid,
-        ) != cursor:
+        if (
+            _encode_cursor(
+                release_id=payload["releaseId"],
+                display_order=payload["displayOrder"],
+                character_uid=character_uid,
+            )
+            != cursor
+        ):
             raise ValueError
         return payload["releaseId"], payload["displayOrder"], character_uid
     except (binascii.Error, json.JSONDecodeError, TypeError, ValueError, UnicodeDecodeError):
@@ -121,18 +120,14 @@ def _available_locales(
 
     by_character = release.locales_by_character()
     if only is not None:
-        by_character = {
-            uid: locales for uid, locales in by_character.items() if uid == only
-        }
+        by_character = {uid: locales for uid, locales in by_character.items() if uid == only}
     chapter_locales: dict[UUID, set[str]] = {}
     for item in release.memberships:
         if isinstance(item, CompiledReleaseChapter):
             chapter_locales.setdefault(item.character_uid, set()).add(item.locale)
     for character_uid, locales in by_character.items():
         if set(locales) != chapter_locales.get(character_uid, set()):
-            raise ContentReleaseInvalid(
-                "compiled release character and chapter locales disagree"
-            )
+            raise ContentReleaseInvalid("compiled release character and chapter locales disagree")
     return by_character
 
 
@@ -189,9 +184,7 @@ class CompiledContentRepository:
         except KeyError:
             raise missing_error from None
 
-    def list_characters(
-        self, *, limit: int = 20, cursor: str | None = None
-    ) -> CatalogPage:
+    def list_characters(self, *, limit: int = 20, cursor: str | None = None) -> CatalogPage:
         _validate_limit(limit)
         after: tuple[int, UUID] | None = None
         release_id: str | None = None
@@ -207,8 +200,7 @@ class CompiledContentRepository:
         membership_by_uid = {
             item.character_uid: item
             for item in release.memberships
-            if isinstance(item, CompiledReleaseCharacter)
-            and item.locale == DEFAULT_CONTENT_LOCALE
+            if isinstance(item, CompiledReleaseCharacter) and item.locale == DEFAULT_CONTENT_LOCALE
         }
         # 캐릭터당 한 행이다 — 기본 언어 membership이 고른 버전만 카탈로그에 오른다.
         selected_revisions = {
@@ -219,10 +211,7 @@ class CompiledContentRepository:
                 character
                 for character in release.characters
                 if selected_revisions.get(character.character_uid) == character.revision
-                and (
-                    after is None
-                    or (character.display_order, character.character_uid) > after
-                )
+                and (after is None or (character.display_order, character.character_uid) > after)
             ),
             key=lambda item: (item.display_order, item.character_uid),
         )
@@ -281,9 +270,7 @@ class CompiledContentRepository:
         )
         if character is None:
             raise ContentReleaseInvalid("compiled character membership is invalid")
-        chapters = _journey_chapters(
-            release, character_uid, locale=DEFAULT_CONTENT_LOCALE
-        )
+        chapters = _journey_chapters(release, character_uid, locale=DEFAULT_CONTENT_LOCALE)
         return CharacterDetail(
             character_uid=character.character_uid,
             character_slug=character.character_slug,
@@ -387,11 +374,14 @@ class CompiledContentRepository:
             ref.release_id,
             missing_error=ContentReleaseInvalid("pinned release does not exist"),
         )
-        if min(
-            ref.character_version_id,
-            ref.chapter_version_id,
-            ref.generation_profile_version_id,
-        ) < 1:
+        if (
+            min(
+                ref.character_version_id,
+                ref.chapter_version_id,
+                ref.generation_profile_version_id,
+            )
+            < 1
+        ):
             raise ContentReleaseInvalid("pinned aggregate version does not exist")
         try:
             character = release.characters[ref.character_version_id - 1]
@@ -429,9 +419,7 @@ class CompiledContentRepository:
         return _materialize_compiled(release, ref)
 
 
-def _materialize_compiled(
-    release: CompiledRelease, ref: AggregateVersionRef
-) -> RunContentBundle:
+def _materialize_compiled(release: CompiledRelease, ref: AggregateVersionRef) -> RunContentBundle:
     try:
         character = release.characters[ref.character_version_id - 1]
         chapter = release.chapters[ref.chapter_version_id - 1]
@@ -496,9 +484,7 @@ def _materialize_compiled(
             ),
             None,
         )
-        journey_chapters = _journey_chapters(
-            release, character.character_uid, locale=pinned_locale
-        )
+        journey_chapters = _journey_chapters(release, character.character_uid, locale=pinned_locale)
         next_chapter_id = None
         for index, item in enumerate(journey_chapters):
             if item.chapter_uid != chapter.chapter_uid:
@@ -586,15 +572,40 @@ def _materialize_compiled(
 def _journey_chapters(
     release: CompiledRelease, character_uid: UUID, *, locale: str | None = None
 ) -> tuple[ChapterCatalogItem, ...]:
-    # membership이 그 언어의 revision을 고른다. membership이 없는 합성 릴리스는
-    # 필터 없이 그대로 지나간다.
+    # membership이 그 언어의 revision을 고른다. 이 캐릭터에 chapter membership가
+    # 전혀 없는 합성 릴리스는 필터 없이 그대로 지나간다.
+    character_memberships = tuple(
+        item
+        for item in release.memberships
+        if isinstance(item, CompiledReleaseChapter) and item.character_uid == character_uid
+    )
     revisions = {
         item.chapter_uid: item.chapter_revision
-        for item in release.memberships
-        if isinstance(item, CompiledReleaseChapter)
-        and item.character_uid == character_uid
-        and (locale is None or item.locale == locale)
+        for item in character_memberships
+        if locale is None or item.locale == locale
     }
+    candidates = tuple(item for item in release.chapters if item.character_uid == character_uid)
+    if locale is not None and character_memberships:
+        # membership이 실재하는데 그 언어 membership가 없는 챕터는 조용히 메우지
+        # 않는다 — 옛 fallback(`revisions.get(uid, item.revision) == item.revision`)
+        # 은 맵에 없는 항목에 항상 참이라 기본 언어 제목/revision이 그대로 다른
+        # 언어 여정으로 새었다. 발행 경로는 완전성 게이트가 막지만, 게이트를 건너뛴
+        # 컴파일이나 손으로 만든 dataclass는 여기서 실패한다.
+        missing = sorted(
+            {item.chapter_uid for item in candidates if item.chapter_uid not in revisions}
+        )
+        if missing:
+            raise ContentReleaseInvalid(
+                f"compiled chapter {missing[0]} has no {locale} membership "
+                f"for character {character_uid}"
+            )
+        available = {(item.chapter_uid, item.revision) for item in candidates}
+        unresolved = sorted(set(revisions.items()) - available)
+        if unresolved:
+            raise ContentReleaseInvalid(
+                f"compiled chapter {unresolved[0][0]} selects missing revision "
+                f"{unresolved[0][1]} for locale {locale}"
+            )
     return tuple(
         ChapterCatalogItem(
             chapter_uid=item.chapter_uid,
@@ -612,9 +623,8 @@ def _journey_chapters(
         for item in sorted(
             (
                 item
-                for item in release.chapters
-                if item.character_uid == character_uid
-                and revisions.get(item.chapter_uid, item.revision) == item.revision
+                for item in candidates
+                if revisions.get(item.chapter_uid, item.revision) == item.revision
             ),
             key=lambda item: (item.number, item.chapter_uid),
         )

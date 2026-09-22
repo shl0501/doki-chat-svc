@@ -278,6 +278,30 @@ def test_locale_not_available_is_a_conflict(monkeypatch) -> None:
     }
 
 
+def test_ja_locale_maps_unavailable_content_to_conflict(monkeypatch) -> None:
+    """지원 토큰 ja에 대해 저장소의 LocaleNotAvailable을 HTTP 409로 매핑한다."""
+    response = _client(
+        monkeypatch,
+        LocaleNotAvailable(
+            "chapter 4a0d2292-c644-42ad-852f-97a892854fdd has no ja content in this release"
+        ),
+    ).post(
+        "/v1/runs",
+        json={
+            "characterUid": "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
+            "chapterUid": "4a0d2292-c644-42ad-852f-97a892854fdd",
+            "locale": "ja",
+        },
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"]["error"] == {
+        "code": "LOCALE_NOT_AVAILABLE",
+        "message": "chapter 4a0d2292-c644-42ad-852f-97a892854fdd has no ja content in this release",
+        "retryable": False,
+    }
+
+
 @pytest.mark.parametrize("limit", ["0", "101", "not-a-number"])
 def test_invalid_character_list_limit_is_invalid_pagination(monkeypatch, limit: str) -> None:
     response = _client(monkeypatch, AssertionError("store must not be called")).get(

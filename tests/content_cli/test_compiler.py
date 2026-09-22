@@ -18,7 +18,11 @@ from relationship_quest_chat.domain.content.aggregates import (
     canonical_hash,
     canonical_json,
 )
-from tests.support.active_content import active_persona_revision, active_quest_revision
+from tests.support.active_content import (
+    active_chapter_revisions,
+    active_persona_revision,
+    active_quest_revision,
+)
 from tests.support.content import (
     ACTIVE_CH1_UID,
     ACTIVE_CHARACTER_UID,
@@ -30,7 +34,11 @@ from tests.support.paths import DATA_DIR
 DATA = DATA_DIR
 ACTIVE_QUEST_REVISION = active_quest_revision(ACTIVE_CHARACTER_UID)
 ACTIVE_PERSONA_REVISION = active_persona_revision(ACTIVE_CHARACTER_UID)
-ACTIVE_BUNDLE_REVISION = "lee-seoyeon-first-meeting-cafe-r19"
+ACTIVE_BUNDLE_REVISION = json.loads(
+    (
+        DATA / "chapter_definitions" / (active_chapter_revisions(ACTIVE_CHARACTER_UID)[0] + ".json")
+    ).read_text()
+)["splitPromptBundleRevision"]
 
 
 def _compile(data_dir: Path):
@@ -67,11 +75,11 @@ def test_compiles_the_active_v4_tree_into_aggregate_candidates() -> None:
     character = compiled.character(ACTIVE_CHARACTER_UID)
     chapter = compiled.chapter(ACTIVE_CH1_UID)
 
-    assert len(compiled.characters) == len(ACTIVE_CHARACTER_UIDS)
+    assert len(compiled.characters) == len(ACTIVE_CHARACTER_UIDS) + 1
     # 다섯 캐릭터가 gated 챕터 3개와 FREE_CHAT 통화 1개를 각각 가진다.
-    assert len(compiled.chapters) == active_chapter_count()
-    assert len(compiled.generation_profiles) == active_chapter_count()
-    assert len(compiled.memberships) == 25
+    assert len(compiled.chapters) == active_chapter_count() + 4
+    assert len(compiled.generation_profiles) == active_chapter_count() + 4
+    assert len(compiled.memberships) == 30
     assert character.character_uid == ACTIVE_CHARACTER_UID
     assert chapter.character_uid == ACTIVE_CHARACTER_UID
     assert chapter.number == 1

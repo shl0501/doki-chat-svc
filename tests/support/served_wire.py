@@ -114,7 +114,7 @@ def _prior_chapter_transcripts(
 def _dialogue_reply(profile: ChapterRelationshipProfileSpec) -> str:
     """활성 text writer의 stub 응답 — 프로필 speechLevel 검증을 통과해야 한다."""
 
-    if profile.speech_level.value == "CASUAL_KOREAN":
+    if profile.speech_level.canonical.value == "CASUAL":
         return "어, 나도 반가워."
     return "반가워요, 잘 부탁드려요."
 

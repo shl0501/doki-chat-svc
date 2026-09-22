@@ -18,7 +18,6 @@ from relationship_quest_chat.application.assessment_input import (
 )
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.content_cli.compiler import AggregateCompiler
-from relationship_quest_chat.content_cli.loader import load_data_tree
 from relationship_quest_chat.domain.content.aggregates import (
     GenerationModelConfigSelection,
 )
@@ -26,6 +25,7 @@ from relationship_quest_chat.domain.prompting.split import AssessmentPromptInput
 from relationship_quest_chat.ports.chapter_run_repository import PersistedRun
 from tests.support.content import ACTIVE_CH1_UID, ACTIVE_CHARACTER_UID
 from tests.support.paths import REPO_ROOT
+from tests.support.pointer_manifest import load_ko_tree
 
 _USER_MESSAGE = "오늘 커피 맛이 어때요?"
 _CHARACTER_DIALOGUE = "생각보다 산미가 강하네요."
@@ -39,8 +39,17 @@ def default_content_repository() -> CompiledContentRepository:
     application_policy()여야 한다 — fingerprint 핀이 modelConfigRevision에 걸려 있다.
     """
 
+    import json
+    from dataclasses import replace
+
+    frozen = json.loads(
+        (REPO_ROOT / "tests/fixtures/prompt_hashes/legacy-speech-wire.json").read_text()
+    )
+    tree = replace(
+        load_ko_tree(REPO_ROOT / "data"), pointers=tuple(tuple(p) for p in frozen["pointers"])
+    )
     compiled = AggregateCompiler(REPO_ROOT / "data").compile(
-        load_data_tree(REPO_ROOT / "data"),
+        tree,
         GenerationModelConfigSelection.application_policy(),
     )
     return CompiledContentRepository(compiled)

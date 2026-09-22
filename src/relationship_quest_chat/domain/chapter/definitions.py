@@ -27,6 +27,7 @@ from relationship_quest_chat.domain.chapter.reason_codes import (
     MAX_REASON_CODES,
     is_reason_code,
 )
+from relationship_quest_chat.domain.content.locale_field import without_locale
 from relationship_quest_chat.domain.objective.models import ObjectiveAct, ObjectiveActivity
 from relationship_quest_chat.domain.relationship.affinity import (
     AffinityCategory,
@@ -262,6 +263,7 @@ class ChapterDefinition:
 
 
 def parse_chapter_definition(key: str, payload: dict[str, Any], digest: str) -> ChapterDefinition:
+    payload = without_locale(payload)
     _exact(
         payload,
         _ROOT_FIELDS | {name for name in _ROOT_OPTIONAL if name in payload},

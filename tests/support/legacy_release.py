@@ -26,6 +26,9 @@ LEGACY_ACTIVE_QUESTS = {
 def copy_data_tree(tmp_path: Path) -> Path:
     root = tmp_path / "data"
     shutil.copytree(DATA_DIR, root, ignore=shutil.ignore_patterns("evaluation", "evaluators"))
+    from tests.support.pointer_manifest import materialize_ko_v1
+
+    materialize_ko_v1(root)
     return root
 
 

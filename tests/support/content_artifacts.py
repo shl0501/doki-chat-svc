@@ -50,6 +50,9 @@ def materialize_repository_contract_content(root: Path) -> Path:
 
     data_dir = root / "data"
     shutil.copytree(DATA, data_dir)
+    from tests.support.pointer_manifest import materialize_ko_v1
+
+    materialize_ko_v1(data_dir)
     manifest_path = data_dir / "pointers" / "content-pointers-v1.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     manifest["pointers"] = [
@@ -58,9 +61,12 @@ def materialize_repository_contract_content(root: Path) -> Path:
         if pointer["kind"] != "quest" or pointer["state"] != "ACTIVE"
     ]
 
-    for source_revision, fixture_revision, character_uid, chapter_uids in (
-        _REPOSITORY_CONTRACT_QUESTS
-    ):
+    for (
+        source_revision,
+        fixture_revision,
+        character_uid,
+        chapter_uids,
+    ) in _REPOSITORY_CONTRACT_QUESTS:
         source_path = DATA / "quests" / f"{source_revision}.json"
         quest = json.loads(source_path.read_text(encoding="utf-8"))
         quest["schemaVersion"] = QUEST_SCHEMA_VERSION_V4
@@ -69,14 +75,10 @@ def materialize_repository_contract_content(root: Path) -> Path:
         quest["characterSlug"] = quest.pop("characterId")
         for binding, chapter_uid in zip(quest["chapters"], chapter_uids, strict=True):
             source_chapter_revision = binding["chapterRevision"]
-            source_chapter_path = (
-                DATA / "chapter_definitions" / f"{source_chapter_revision}.json"
-            )
+            source_chapter_path = DATA / "chapter_definitions" / f"{source_chapter_revision}.json"
             chapter = json.loads(source_chapter_path.read_text(encoding="utf-8"))
             source_bundle_revision = chapter["splitPromptBundleRevision"]
-            source_bundle_path = (
-                DATA / "split_prompt_bundles" / f"{source_bundle_revision}.json"
-            )
+            source_bundle_path = DATA / "split_prompt_bundles" / f"{source_bundle_revision}.json"
             bundle = json.loads(source_bundle_path.read_text(encoding="utf-8"))
 
             fixture_bundle_revision = f"fixture-repository-contract-{source_bundle_revision}"

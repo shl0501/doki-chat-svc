@@ -30,6 +30,7 @@ from relationship_quest_chat.domain.prompting.relationship_profiles import (
 )
 from tests.support.content import ACTIVE_CHARACTER_UIDS, active_chapter_count
 from tests.support.paths import DATA_DIR
+from tests.support.pointer_manifest import ko_manifest
 
 DATA = DATA_DIR
 R5 = DATA / "personas" / "han-seoyun-musical-r5.json"
@@ -196,9 +197,7 @@ def test_active_chapter_definitions_omit_retired_runtime_fields() -> None:
     보존되므로 검사 대상이 아니다.
     """
 
-    pointers = json.loads(
-        (DATA / "pointers" / "content-pointers-v1.json").read_text(encoding="utf-8")
-    )
+    pointers = ko_manifest(DATA)
     active_quests = [
         pointer["revision"]
         for pointer in pointers["pointers"]

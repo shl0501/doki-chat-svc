@@ -9,6 +9,7 @@ from uuid import UUID
 
 from relationship_quest_chat.domain.quest.models import QUEST_SCHEMA_VERSION_V4
 from tests.support.paths import REPO_ROOT
+from tests.support.pointer_manifest import ko_manifest
 
 ROOT = REPO_ROOT
 DATA = ROOT / "data"
@@ -42,6 +43,9 @@ def materialize_character_pack_template(
         ignore=shutil.ignore_patterns("evaluation", "evaluators"),
     )
 
+    from tests.support.pointer_manifest import materialize_ko_v1
+
+    materialize_ko_v1(data_root)
     rendered: list[tuple[Path, dict[str, Any]]] = []
     active_frame_revision, active_writer_register = _active_writer_contract()
 
@@ -74,9 +78,7 @@ def materialize_character_pack_template(
         profile["chapterId"] = ids.chapter_ids[index]
         rendered.append(
             (
-                data_root
-                / "relationship_profiles"
-                / f"{ids.profile_revisions[index]}.json",
+                data_root / "relationship_profiles" / f"{ids.profile_revisions[index]}.json",
                 profile,
             )
         )
@@ -159,9 +161,7 @@ def materialize_character_pack_template(
 
 
 def _active_writer_contract() -> tuple[str, str]:
-    manifest = json.loads(
-        (DATA / "pointers" / "content-pointers-v1.json").read_text(encoding="utf-8")
-    )
+    manifest = ko_manifest(DATA)
     quest_revision = next(
         pointer["revision"]
         for pointer in manifest["pointers"]
@@ -170,15 +170,11 @@ def _active_writer_contract() -> tuple[str, str]:
     quest = json.loads((DATA / "quests" / f"{quest_revision}.json").read_text(encoding="utf-8"))
     chapter_revision = quest["chapters"][0]["chapterRevision"]
     chapter = json.loads(
-        (DATA / "chapter_definitions" / f"{chapter_revision}.json").read_text(
-            encoding="utf-8"
-        )
+        (DATA / "chapter_definitions" / f"{chapter_revision}.json").read_text(encoding="utf-8")
     )
     bundle_revision = chapter["splitPromptBundleRevision"]
     bundle = json.loads(
-        (DATA / "split_prompt_bundles" / f"{bundle_revision}.json").read_text(
-            encoding="utf-8"
-        )
+        (DATA / "split_prompt_bundles" / f"{bundle_revision}.json").read_text(encoding="utf-8")
     )
     return bundle["frameRevision"], bundle["compilerOptions"]["writerRegister"]
 

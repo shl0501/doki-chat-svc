@@ -3,6 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from relationship_quest_chat.domain.content.locale_field import without_locale
+
 _CHAPTER_ASSET_REQUIRED_FIELDS = frozenset(
     {"chapterAssetId", "chapterId", "sceneFacts", "relationshipCanon", "activityCandidates"}
 )
@@ -62,6 +64,7 @@ def parse_chapter_assets(
     `ChapterPromptAssets`에 `source_digest` 필드가 없고, 이 kind의 digest 동일성은
     포트 반환값 레벨에서만 비교한다(설계 §5.2).
     """
+    payload = without_locale(payload)
 
     assets = _parse_chapter_assets(payload)
     if key != assets.chapter_asset_id:

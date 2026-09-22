@@ -49,6 +49,7 @@ from tests.support.content_tree import (
     build_multi_locale_tree,
 )
 from tests.support.paths import DATA_DIR
+from tests.support.pointer_manifest import load_ko_tree
 
 DATA = DATA_DIR
 FIRST_CHARACTER_UID = ACTIVE_CHARACTER_UID
@@ -58,7 +59,7 @@ FIRST_CHAPTER_UID = ACTIVE_CH1_UID
 @pytest.fixture(scope="module")
 def compiled() -> CompiledRelease:
     return AggregateCompiler(DATA).compile(
-        load_data_tree(DATA), GenerationModelConfigSelection.defaults()
+        load_ko_tree(DATA), GenerationModelConfigSelection.defaults()
     )
 
 
@@ -81,9 +82,7 @@ class AdapterContract:
 def adapter_contract(request, compiled: CompiledRelease) -> AdapterContract:
     if request.param == "compiled":
         release_id = "release-contract"
-        repository: ContentRepository = CompiledContentRepository(
-            compiled, release_id=release_id
-        )
+        repository: ContentRepository = CompiledContentRepository(compiled, release_id=release_id)
     else:
         engine = request.getfixturevalue("pg_content_clean")
         release_id = publish(data_dir=DATA, engine=engine).release_id
@@ -173,9 +172,7 @@ def test_repository_contract_maps_missing_release_by_operation(
     with pytest.raises(InvalidPagination):
         repository.list_characters(limit=20, cursor=cursor)
     with pytest.raises(CharacterNotFound):
-        repository.character_detail(
-            adapter_contract.character_uid, release_id=missing_release
-        )
+        repository.character_detail(adapter_contract.character_uid, release_id=missing_release)
     with pytest.raises(CharacterNotFound):
         repository.run_content(
             character_uid=adapter_contract.character_uid,
@@ -233,9 +230,7 @@ def test_repository_contract_rejects_mixed_pinned_membership(
     with pytest.raises(ContentReleaseInvalid):
         repository.pinned_run_content(mixed)
     with pytest.raises(ContentReleaseInvalid):
-        repository.pinned_run_content(
-            replace(first.ref, chapter_version_id=2**62)
-        )
+        repository.pinned_run_content(replace(first.ref, chapter_version_id=2**62))
 
 
 def test_compiled_catalog_pages_by_display_order_then_uid(compiled: CompiledRelease) -> None:
@@ -359,8 +354,9 @@ def test_run_content_materializes_typed_aggregates_and_can_rehydrate_its_pin(
 
     assert content.character.character_uid == FIRST_CHARACTER_UID
     assert content.chapter.chapter_uid == FIRST_CHAPTER_UID
-    assert content.chapter.definition.chapter_revision == (
-        active_chapter_revisions(FIRST_CHARACTER_UID)[0]
+    assert (
+        content.chapter.definition.chapter_revision
+        == (active_chapter_revisions(FIRST_CHARACTER_UID)[0])
     )
     assert content.generation.prompt_frame.revision
     assert set(content.generation.model_configs) == {
@@ -520,9 +516,7 @@ def test_compiled_list_fails_closed_when_membership_display_order_differs(
     corrupt = replace(
         compiled,
         memberships=tuple(
-            replace(item, display_order=item.display_order + 1)
-            if item is membership
-            else item
+            replace(item, display_order=item.display_order + 1) if item is membership else item
             for item in compiled.memberships
         ),
     )
@@ -546,10 +540,7 @@ def test_compiled_detail_survives_another_characters_broken_locales(
         memberships=tuple(
             item
             for item in compiled.memberships
-            if not (
-                isinstance(item, CompiledReleaseChapter)
-                and item.character_uid == other_uid
-            )
+            if not (isinstance(item, CompiledReleaseChapter) and item.character_uid == other_uid)
         ),
     )
     repository = CompiledContentRepository(corrupt)
@@ -576,14 +567,14 @@ def test_compiled_catalog_aggregates_available_locales_per_character(
     ko_only = CompiledContentRepository(compiled)
     multi = CompiledContentRepository(_compile_multi_locale(tmp_path))
 
-    assert {
-        item.available_locales for item in ko_only.list_characters(limit=100).items
-    } == {("ko",)}
+    assert {item.available_locales for item in ko_only.list_characters(limit=100).items} == {
+        ("ko",)
+    }
     assert ko_only.character_detail(FIRST_CHARACTER_UID).available_locales == ("ko",)
     page = multi.list_characters(limit=100)
-    assert {
-        item.character_uid: item.available_locales for item in page.items
-    }[FIRST_CHARACTER_UID] == ("en", "ko")
+    assert {item.character_uid: item.available_locales for item in page.items}[
+        FIRST_CHARACTER_UID
+    ] == ("en", "ko")
     assert all(
         item.available_locales == ("ko",)
         for item in page.items
@@ -627,9 +618,7 @@ def test_compiled_list_validates_non_default_locale_memberships(tmp_path) -> Non
     corrupt = replace(
         multi,
         memberships=tuple(
-            replace(item, display_order=item.display_order + 1)
-            if item is membership
-            else item
+            replace(item, display_order=item.display_order + 1) if item is membership else item
             for item in multi.memberships
         ),
     )
@@ -859,14 +848,18 @@ def test_published_character_membership_pins_one_version_per_locale(
     assert repository.pinned_run_content(en.ref) == en
 
     with pg_content_clean.connect() as conn:
-        locales = conn.execute(
-            sa.select(release_characters.c.locale)
-            .where(
-                release_characters.c.release_id == en.ref.release_id,
-                release_characters.c.character_uid == FIRST_CHARACTER_UID,
+        locales = (
+            conn.execute(
+                sa.select(release_characters.c.locale)
+                .where(
+                    release_characters.c.release_id == en.ref.release_id,
+                    release_characters.c.character_uid == FIRST_CHARACTER_UID,
+                )
+                .order_by(release_characters.c.locale)
             )
-            .order_by(release_characters.c.locale)
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
     assert locales == ["en", "ko"]
     catalog = repository.list_characters(limit=100)
     assert [item.character_uid for item in catalog.items].count(FIRST_CHARACTER_UID) == 1
@@ -874,11 +867,7 @@ def test_published_character_membership_pins_one_version_per_locale(
     # 카탈로그는 캐릭터당 한 행이지만 그 행이 나르는 언어를 알린다(Task 4).
     by_uid = {item.character_uid: item.available_locales for item in catalog.items}
     assert by_uid[FIRST_CHARACTER_UID] == ("en", "ko")
-    assert all(
-        locales == ("ko",)
-        for uid, locales in by_uid.items()
-        if uid != FIRST_CHARACTER_UID
-    )
+    assert all(locales == ("ko",) for uid, locales in by_uid.items() if uid != FIRST_CHARACTER_UID)
     assert repository.character_detail(FIRST_CHARACTER_UID).available_locales == (
         "en",
         "ko",
@@ -886,18 +875,24 @@ def test_published_character_membership_pins_one_version_per_locale(
 
 
 @pytest.mark.pg
-def test_postgres_ko_only_catalog_reports_the_default_locale_only(pg_content_clean) -> None:
-    publish(data_dir=DATA, engine=pg_content_clean)
+def test_postgres_ko_only_catalog_reports_the_default_locale_only(
+    pg_content_clean, tmp_path
+) -> None:
+    from tests.support.legacy_release import copy_data_tree
+
+    publish(data_dir=copy_data_tree(tmp_path), engine=pg_content_clean)
     repository = PostgresContentRepository(pg_content_clean)
 
-    assert {
-        item.available_locales for item in repository.list_characters(limit=100).items
-    } == {("ko",)}
+    assert {item.available_locales for item in repository.list_characters(limit=100).items} == {
+        ("ko",)
+    }
     assert repository.character_detail(FIRST_CHARACTER_UID).available_locales == ("ko",)
 
 
 @pytest.mark.pg
-def test_postgres_catalog_fails_closed_when_seeded_locales_disagree(pg_content_clean) -> None:
+def test_postgres_catalog_fails_closed_when_seeded_locales_disagree(
+    pg_content_clean, tmp_path
+) -> None:
     """발행 게이트를 우회해 들어온 행도 카탈로그에서 닫는다.
 
     캐릭터 membership 만 en 을 나르면 카탈로그는 열리지 않는 언어를 광고하고 run 생성은
@@ -905,7 +900,9 @@ def test_postgres_catalog_fails_closed_when_seeded_locales_disagree(pg_content_c
     서빙 경로도 compiled adapter 와 같은 판정을 한다.
     """
 
-    report = publish(data_dir=DATA, engine=pg_content_clean)
+    from tests.support.legacy_release import copy_data_tree
+
+    report = publish(data_dir=copy_data_tree(tmp_path), engine=pg_content_clean)
     repository = PostgresContentRepository(pg_content_clean)
     other_uid = next(
         item.character_uid
@@ -937,11 +934,7 @@ def test_postgres_catalog_fails_closed_when_seeded_locales_disagree(pg_content_c
         seeded_version_id = connection.execute(
             sa.insert(character_versions)
             .values(
-                **{
-                    key: value
-                    for key, value in version.items()
-                    if key not in {"id", "revision"}
-                },
+                **{key: value for key, value in version.items() if key not in {"id", "revision"}},
                 revision=f"{version['revision']}-seeded-en",
             )
             .returning(character_versions.c.id)

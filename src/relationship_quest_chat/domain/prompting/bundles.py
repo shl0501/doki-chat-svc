@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from relationship_quest_chat.domain.content.locale_field import without_locale
+
 SPLIT_PROMPT_BUNDLE_SCHEMA_VERSION = "split-prompt-bundle-v1"
 SPLIT_PROMPT_BUNDLE_SCHEMA_VERSION_V2 = "split-prompt-bundle-v2"
 _SCHEMA_VERSIONS = frozenset(
@@ -110,6 +112,7 @@ class SplitPromptBundle:
 
 
 def parse_split_prompt_bundle(key: str, payload: dict[str, Any], digest: str) -> SplitPromptBundle:
+    payload = without_locale(payload)
     schema_version = payload.get("schemaVersion")
     if schema_version not in _SCHEMA_VERSIONS:
         raise SplitPromptBundleError(f"unsupported split prompt bundle schema: {schema_version}")

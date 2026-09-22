@@ -30,6 +30,7 @@ from tests.support.content_tree import (
     write_json,
 )
 from tests.support.free_chat_ids import PARK_SERA_CHARACTER_UID
+from tests.support.pointer_manifest import materialize_ko_v1
 
 LEE_SEOYEON_UID = str(ACTIVE_CHARACTER_UID)
 LEE_HAEUN_UID = str(OTHER_ACTIVE_CHARACTER_UID)
@@ -314,6 +315,7 @@ def test_rejects_a_profile_that_does_not_validate_against_the_persona(tmp_path: 
 
     data_dir = tmp_path / "data"
     shutil.copytree(REAL_DATA, data_dir)
+    materialize_ko_v1(data_dir)
     # Keep the pointer manifest so dual v1/v2 definitions for the same character
     # stay loadable; only the ACTIVE v2 revision is mutated.
     quest_path = data_dir / "quests" / "han-seoyun-quest-v6.json"
@@ -343,6 +345,7 @@ def test_rejects_a_broken_stage_chain(tmp_path: Path) -> None:
 
     data_dir = tmp_path / "data"
     shutil.copytree(REAL_DATA, data_dir)
+    materialize_ko_v1(data_dir)
     quest_path = data_dir / "quests" / "han-seoyun-quest-v6.json"
     quest = json.loads(quest_path.read_text(encoding="utf-8"))
     quest["chapters"] = [quest["chapters"][0], quest["chapters"][2]]
@@ -377,6 +380,7 @@ def test_rejects_a_broken_stage_chain(tmp_path: Path) -> None:
 def test_rejects_an_active_quest_that_does_not_have_three_chapters(tmp_path: Path) -> None:
     data_dir = tmp_path / "data"
     shutil.copytree(REAL_DATA, data_dir)
+    materialize_ko_v1(data_dir)
     quest_path = data_dir / "quests" / f"{active_quest_revision(LEE_SEOYEON_UID)}.json"
     quest = json.loads(quest_path.read_text(encoding="utf-8"))
     quest["chapters"] = quest["chapters"][:2]
@@ -388,6 +392,7 @@ def test_rejects_an_active_quest_that_does_not_have_three_chapters(tmp_path: Pat
 def test_rejects_active_quests_that_share_a_chapter_uid(tmp_path: Path) -> None:
     data_dir = tmp_path / "data"
     shutil.copytree(REAL_DATA, data_dir)
+    materialize_ko_v1(data_dir)
     first = json.loads(
         (data_dir / "quests" / f"{active_quest_revision(LEE_SEOYEON_UID)}.json").read_text(
             encoding="utf-8"
@@ -416,6 +421,7 @@ def test_rejects_a_noncanonical_active_uuid_pointer_key(
 ) -> None:
     data_dir = tmp_path / "data"
     shutil.copytree(REAL_DATA, data_dir)
+    materialize_ko_v1(data_dir)
     manifest_path = data_dir / "pointers" / "content-pointers-v1.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     if kind == "chapter_asset":
@@ -445,6 +451,7 @@ def test_rejects_a_noncanonical_active_uuid_pointer_key(
 def test_rejects_an_active_pre_v4_quest(tmp_path: Path) -> None:
     data_dir = tmp_path / "data"
     shutil.copytree(REAL_DATA, data_dir)
+    materialize_ko_v1(data_dir)
     manifest_path = data_dir / "pointers" / "content-pointers-v1.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     target = next(
@@ -465,6 +472,7 @@ def test_validate_tree_accepts_slug_variants_across_all_active_quests(
 ) -> None:
     data_dir = tmp_path / "data"
     shutil.copytree(REAL_DATA, data_dir)
+    materialize_ko_v1(data_dir)
     manifest = json.loads(
         (data_dir / "pointers" / "content-pointers-v1.json").read_text(encoding="utf-8")
     )
@@ -531,7 +539,11 @@ def test_allows_a_bundle_contract_that_omits_a_reason_code_name(tmp_path: Path) 
 # FREE_CHAT(박세라 영상통화) 교차 참조 — 완화된 quest 형태와 배경 자산의 음성 경로.
 # ---------------------------------------------------------------------------
 
-_VIDEO_CALL_DEFINITION = "park-sera-video-call-v14"
+_VIDEO_CALL_DEFINITION = (
+    quest_for_character_uid(FileContentSource(REAL_DATA), ACTIVE_CHARACTER_UIDS[3])
+    .chapters[-1]
+    .chapter_revision
+)
 _VIDEO_CALL_BUNDLE = "park-sera-video-call-r12"
 _VIDEO_CALL_LOUNGE_ASSET = "park-sera-video-call-hotel-lounge-context-r2"
 
@@ -539,6 +551,7 @@ _VIDEO_CALL_LOUNGE_ASSET = "park-sera-video-call-hotel-lounge-context-r2"
 def _real_tree_copy(tmp_path: Path) -> Path:
     data_dir = tmp_path / "data"
     shutil.copytree(REAL_DATA, data_dir)
+    materialize_ko_v1(data_dir)
     return data_dir
 
 
@@ -574,9 +587,7 @@ def test_rejects_a_free_chat_chapter_bound_to_a_bundle_that_keeps_an_assessor(
     data_dir = _real_tree_copy(tmp_path)
     path = data_dir / "split_prompt_bundles" / f"{_VIDEO_CALL_BUNDLE}.json"
     payload = _load_json(path)
-    donor = _load_json(
-        data_dir / "split_prompt_bundles" / "park-sera-date-hotel-lounge-r11.json"
-    )
+    donor = _load_json(data_dir / "split_prompt_bundles" / "park-sera-date-hotel-lounge-r11.json")
     # 번들 파서는 assessment/finalDialogue를 함께 null이거나 함께 실체로만 받는다 —
     # 두 역할을 모두 되돌려야 "정의는 FREE_CHAT인데 번들은 평가를 갖는다"에 도달한다.
     payload["assessment"] = donor["assessment"]
@@ -614,9 +625,7 @@ def test_rejects_a_free_chat_bundle_without_an_opening_block(tmp_path: Path) -> 
 
 def test_rejects_a_chapter_mode_bundle_that_overrides_the_turn_block(tmp_path: Path) -> None:
     data_dir = _real_tree_copy(tmp_path)
-    free_chat = _load_json(
-        data_dir / "split_prompt_bundles" / f"{_VIDEO_CALL_BUNDLE}.json"
-    )
+    free_chat = _load_json(data_dir / "split_prompt_bundles" / f"{_VIDEO_CALL_BUNDLE}.json")
     path = data_dir / "split_prompt_bundles" / "park-sera-date-hotel-lounge-r11.json"
     payload = _load_json(path)
     payload["dialogue"]["turnBlock"] = free_chat["dialogue"]["turnBlock"]
@@ -651,9 +660,7 @@ def test_rejects_an_active_quest_whose_trailing_chapter_still_has_a_gate(
     """
 
     data_dir = _real_tree_copy(tmp_path)
-    gated = _load_json(
-        data_dir / "chapter_definitions" / "park-sera-date-hotel-lounge-v22.json"
-    )
+    gated = _load_json(data_dir / "chapter_definitions" / "park-sera-date-hotel-lounge-v22.json")
     gated["chapterRevision"] = _VIDEO_CALL_DEFINITION
     gated["chapterId"] = "PARK_SERA_VIDEO_CALL"
     gated["scene"]["sceneKey"] = "PARK_SERA_VIDEO_CALL"
@@ -720,8 +727,8 @@ def _add_ja_quest_definition(data_dir: Path, character_uid: str) -> str:
     return ja_revision
 
 
-def test_v1_manifest_reads_as_ko() -> None:
-    tree = load_data_tree(REAL_DATA)
+def test_v1_manifest_reads_as_ko(tmp_path: Path) -> None:
+    tree = load_data_tree(_real_tree_copy(tmp_path))
 
     assert tree.locales == ("ko",)
     assert all(locale == "ko" for _, _, locale, _ in tree.pointers)
@@ -800,4 +807,4 @@ def test_v2_manifest_tree_passes_cross_reference_validation(tmp_path: Path) -> N
     validate_tree(tree)
 
     assert tree.locales == ("ko",)
-    assert tree.pointers == load_data_tree(REAL_DATA).pointers
+    assert tree.pointers == tuple(p for p in load_data_tree(REAL_DATA).pointers if p[2] == "ko")

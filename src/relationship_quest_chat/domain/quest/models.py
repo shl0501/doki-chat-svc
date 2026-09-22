@@ -14,6 +14,8 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
+from relationship_quest_chat.domain.content.locale_field import without_locale
+
 QUEST_SCHEMA_VERSION = "character-quest-v1"
 QUEST_SCHEMA_VERSION_V2 = "character-quest-v2"
 QUEST_SCHEMA_VERSION_V3 = "character-quest-v3"
@@ -115,6 +117,7 @@ class QuestSpec:
 
 def parse_quest(key: str, payload: dict[str, Any], digest: str) -> QuestSpec:
     """저장소 중립 quest 파서. `key == payload["questRevision"]`을 검증한다."""
+    payload = without_locale(payload)
 
     if "schemaVersion" not in payload:
         _require_fields(

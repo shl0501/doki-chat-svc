@@ -29,7 +29,9 @@ def _read(path: Path) -> dict[str, Any]:
 
 @cache
 def _active_quest_revisions(data_dir: Path) -> dict[str, str]:
-    manifest = _read(data_dir / "pointers" / "content-pointers-v1.json")
+    from tests.support.pointer_manifest import ko_manifest
+
+    manifest = ko_manifest(data_dir)
     return {
         item["key"]: item["revision"]
         for item in manifest["pointers"]

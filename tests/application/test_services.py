@@ -52,6 +52,7 @@ from tests.support.content import (
     OTHER_ACTIVE_CH1_UID,
 )
 from tests.support.paths import REPO_ROOT
+from tests.support.pointer_manifest import load_ko_tree
 from tests.support.scripted_pipeline import (
     CH1_PASS_ASSESS_SCRIPT,
     CH1_PASS_DIALOGUE_SCRIPT,
@@ -203,7 +204,7 @@ def test_journey_chapter_outside_character_is_not_found() -> None:
 
 def test_restart_and_head_change_keep_existing_run_on_its_persisted_bundle() -> None:
     compiled = AggregateCompiler(REPO / "data").compile(
-        load_data_tree(REPO / "data"), GenerationModelConfigSelection.defaults()
+        load_ko_tree(REPO / "data"), GenerationModelConfigSelection.defaults()
     )
     target_index = next(
         index
@@ -282,7 +283,9 @@ def test_restart_and_head_change_keep_existing_run_on_its_persisted_bundle() -> 
     assert restarted_factory.make_calls[1]["content"].ref.release_id == "release-new"
     assert (
         restarted_factory.make_calls[0]["content"].chapter.prompt_bundle.dialogue.prompt_version
-        == "lee-seoyeon-first-meeting-cafe-dialogue-writer-r12"
+        == compiled.chapter(ACTIVE_CH1_UID).payload["splitPromptBundle"]["dialogue"][
+            "promptVersion"
+        ]
     )
     assert (
         restarted_factory.make_calls[1]["content"].chapter.prompt_bundle.dialogue.prompt_version
@@ -295,7 +298,7 @@ def test_restart_and_head_change_keep_existing_run_on_its_persisted_bundle() -> 
 
 def test_carryover_after_head_change_keeps_active_playthrough_release() -> None:
     compiled = AggregateCompiler(REPO / "data").compile(
-        load_data_tree(REPO / "data"), GenerationModelConfigSelection.defaults()
+        load_ko_tree(REPO / "data"), GenerationModelConfigSelection.defaults()
     )
     chapter_two_index = next(
         index
@@ -363,7 +366,9 @@ def test_carryover_after_head_change_keeps_active_playthrough_release() -> None:
     assert factory.make_calls[-1]["content"].ref.release_id == "release-a"
     assert (
         factory.make_calls[-1]["content"].chapter.prompt_bundle.dialogue.prompt_version
-        == "lee-seoyeon-first-date-exhibition-dialogue-writer-r12"
+        == compiled.chapter(ACTIVE_CH2_UID).payload["splitPromptBundle"]["dialogue"][
+            "promptVersion"
+        ]
     )
 
 
@@ -415,9 +420,7 @@ def test_carryover_inherits_the_predecessors_release() -> None:
     )
 
     assert factory.make_calls[-1]["content"].ref.release_id == "release-b"
-    assert (
-        services.handle.require(second["runId"]).content.ref.release_id == "release-b"
-    )
+    assert services.handle.require(second["runId"]).content.ref.release_id == "release-b"
 
 
 def test_turn_replay_returns_stored_dialogue_without_new_turn() -> None:
@@ -462,9 +465,7 @@ def test_inline_turn_budget_waits_for_finalize() -> None:
     pipeline = ScriptedPipeline(
         dialogue_script=[StubDialogue(f"{turn_no}번째 캐릭터 응답") for turn_no in range(1, 11)],
         assess_script=[
-            StubAssessment(
-                simple_assessment("RESPECTFUL_CURIOSITY", RelationshipAxis.FAMILIARITY)
-            )
+            StubAssessment(simple_assessment("RESPECTFUL_CURIOSITY", RelationshipAxis.FAMILIARITY))
             for _ in range(10)
         ],
     )
@@ -949,8 +950,12 @@ def test_finalize_rejects_generation_admitted_after_application_guard() -> None:
     )["runId"]
     racing.arm(
         lambda: racing._inner.start_generation_attempt(
-            run_id, "late-message", "hello", execution_mode=GenerationExecutionMode.INLINE,
-            tts_client_id=None, lease_seconds=30,
+            run_id,
+            "late-message",
+            "hello",
+            execution_mode=GenerationExecutionMode.INLINE,
+            tts_client_id=None,
+            lease_seconds=30,
         )
     )
     with pytest.raises(GenerationInProgress):
@@ -967,8 +972,12 @@ def test_finalize_recovers_an_expired_inline_attempt_after_restart() -> None:
         character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID
     )["runId"]
     started = racing._inner.start_generation_attempt(
-        run_id, "crashed-message", "hello", execution_mode=GenerationExecutionMode.INLINE,
-        tts_client_id=None, lease_seconds=0,
+        run_id,
+        "crashed-message",
+        "hello",
+        execution_mode=GenerationExecutionMode.INLINE,
+        tts_client_id=None,
+        lease_seconds=0,
     )
 
     result = restarted.close.finalize(run_id, client_action_id="after-crash")
@@ -986,16 +995,23 @@ def test_finalize_judges_committed_text_from_an_expired_inline_attempt() -> None
     )["runId"]
     repository = racing._inner
     job = repository.start_generation_attempt(
-        run_id, "crashed-after-text", "hello", execution_mode=GenerationExecutionMode.INLINE,
-        tts_client_id=None, lease_seconds=30,
+        run_id,
+        "crashed-after-text",
+        "hello",
+        execution_mode=GenerationExecutionMode.INLINE,
+        tts_client_id=None,
+        lease_seconds=30,
     ).job
     before = repository.load_run(run_id)
     after = services.close._handle._runtime.commit_dialogue(
         before.snapshot, user_message="hello", character_dialogue="saved before crash"
     )
     repository.project_generation_text(
-        job.job_id, before=before.snapshot, after=after,
-        expected_state_version=before.state_version, claim_attempt=job.attempts,
+        job.job_id,
+        before=before.snapshot,
+        after=after,
+        expected_state_version=before.state_version,
+        claim_attempt=job.attempts,
         segments=(TextSegment("s1", "saved before crash"),),
     )
     repository.renew_generation_lease(job.job_id, claim_attempt=job.attempts, lease_seconds=0)

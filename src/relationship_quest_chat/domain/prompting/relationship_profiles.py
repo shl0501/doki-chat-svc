@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from relationship_quest_chat.domain.chapter.contract import ChapterContract
+from relationship_quest_chat.domain.content.locale_field import without_locale
 from relationship_quest_chat.domain.prompting.models import SpeechLevel
 from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
 from relationship_quest_chat.domain.relationship.models import Stage
@@ -113,6 +114,7 @@ def parse_relationship_profile(
     key: str, payload: dict[str, Any], digest: str
 ) -> ChapterRelationshipProfileSpec:
     """저장소 중립 관계 프로필 파서 (설계 §8.1)."""
+    payload = without_locale(payload)
 
     _require_exact_fields(payload, _ROOT_FIELDS, "relationship profile")
     if _text(payload["schemaVersion"], "schemaVersion") != RELATIONSHIP_PROFILE_SCHEMA_VERSION:

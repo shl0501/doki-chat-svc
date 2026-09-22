@@ -193,6 +193,8 @@ class AggregateCompiler:
             first_content.prompt_frame.revision,
         )
         resolve_persona_v5(source, quest.persona_revision)
+        for identity in (("quest", quest.quest_revision), ("persona", quest.persona_revision)):
+            _validate_declared_locale(definitions[identity], locale, identity)
         persona_payload = definitions["persona", quest.persona_revision]
         character_sources = _sources(
             ("quest", quest.quest_revision),
@@ -268,6 +270,8 @@ class AggregateCompiler:
                 required_predecessors=quest.predecessors(binding.chapter_uid),
                 content=content,
             )
+            for identity in (*chapter.sources, *generation.sources):
+                _validate_declared_locale(definitions[identity], locale, identity)
             # 두 locale이 같은 revision을 가리키면 버전은 하나다 — 버전 행은
             # (chapterUid, revision)이 정체성이고 locale은 membership 축이다.
             release.chapters.setdefault((chapter.chapter_uid, chapter.revision), chapter)
@@ -405,6 +409,14 @@ def _chapter_candidate(
         sources=sources,
         payload_hash=canonical_hash(projection),
     )
+
+
+def _validate_declared_locale(
+    payload: dict[str, Any], locale: str, identity: tuple[str, str]
+) -> None:
+    # 과거 자산에는 메타데이터가 없다. 명시된 저작 언어는 membership과 반드시 일치한다.
+    if "locale" in payload and payload["locale"] != locale:
+        raise AggregateCompileError(f"asset locale mismatch: {identity} expected {locale}")
 
 
 def _sources(*items: tuple[str, str]) -> tuple[tuple[str, str], ...]:

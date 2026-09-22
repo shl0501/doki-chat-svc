@@ -15,6 +15,7 @@ chat-svc(`relationship-quest-chat`)다. Platform API 뒤에서 도는 내부 서
 
 - versioned asset(persona·prompt frame·bundle·챕터 정의·model config·rule set)을 제자리에서 고치지
   않는다. revision을 새로 만든다.
+- 콘텐츠 언어 revision은 ko만 무접미(기존 그대로), 다른 언어는 `<base>-<locale>-v<N>`/`-r<N>`의 새 revision으로 만든다.
 - 프롬프트 체인 재발급은 `uv run python -m scripts.db_ops.content_release bump`로만 한다. 저작
   가이드는 `docs/content/prompt-authoring-guide.md`.
 - 서빙 wire를 바꾸는 변경은 `uv run python scripts/freeze_served_wire.py` 재생성 diff를 포함한다.

@@ -213,7 +213,7 @@ def test_shadow_observes_overload_without_rejecting_new_work(pg_clean):
     assert observed["shadowRejected"] == 1
 
 
-def test_migration_backfills_active_generation_and_failed_assessment(pg_clean):
+def test_migration_backfills_active_generation_and_failed_assessment(pg_clean, pg_content_clean):
     from alembic import command
     from alembic.config import Config
 
@@ -478,7 +478,7 @@ def test_upgrade_fences_old_writer_between_backfill_and_trigger_install(pg_clean
     assert repo.assessment_admission_snapshot()["outstanding"] == 1
 
 
-def test_downgrade_fences_writers_before_zero_credit_guard(pg_clean):
+def test_downgrade_fences_writers_before_zero_credit_guard(pg_clean, pg_content_clean):
     from concurrent.futures import TimeoutError as FutureTimeout
     from threading import Event
 

@@ -1,0 +1,216 @@
+{
+  "pointers": [
+    [
+      "quest",
+      "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
+      "ko",
+      "lee-seoyeon-quest-v31"
+    ],
+    [
+      "quest",
+      "481c1c0e-d1c8-46c1-bd9c-823660c1e39a",
+      "ko",
+      "lee-haeun-quest-v32"
+    ],
+    [
+      "quest",
+      "b505a441-2f48-4616-9c87-d6a16589d7b5",
+      "ko",
+      "han-somin-quest-v32"
+    ],
+    [
+      "quest",
+      "79a8a81a-aa02-4a97-b4de-36e37bd923ae",
+      "ko",
+      "park-sera-quest-v35"
+    ],
+    [
+      "quest",
+      "d52fae6c-e439-4b47-beb7-8c00485be58f",
+      "ko",
+      "seo-jian-quest-v32"
+    ]
+  ],
+  "wire": {
+    "481c1c0e-d1c8-46c1-bd9c-823660c1e39a/4a0d2292-c644-42ad-852f-97a892854fdd": {
+      "activeTextDialogueRequestCount": 1,
+      "activeTextRepairRequestCount": 0,
+      "assessment": "b923af9e0be700cba2fb528ff149760d7aca35bd41861464d746d5660604abcb",
+      "dialogue": "0179feb13867f1c036b4f76f8468b61724df6f193dba3a1caa0f5dd3015eef33",
+      "final": "171aff77a4360f53cb6ab96d5015274cdcdd82fbbb1ae828147e2773804a032a",
+      "legacyJsonRepair": "5fcabcefdbe07169ea5a793b3e3bb4f64bc70b2b0c2e2b3f8e9e8eb3c5a19acd",
+      "userFinalMessage": "121d028c15f039302c22512a79b5f68c4cad94a22daa93599aca5212a564de5e"
+    },
+    "481c1c0e-d1c8-46c1-bd9c-823660c1e39a/6eb9ae63-edb9-474f-98ce-53157c52098c": {
+      "activeTextDialogueRequestCount": 1,
+      "activeTextRepairRequestCount": 0,
+      "assessment": "7ae64bcacc642623aa4b6dd069c4f9a1addab3b372d2d7cf49cf25b1ea71a476",
+      "dialogue": "1af4593bee5f457e2b6873ea486d2844b39593f695440758c9d54139a9647258",
+      "final": "4892cd545f859def6c7ef51f0dd5c3081f94599daac2711f1f4a5051ebe85398",
+      "legacyJsonRepair": "f988f272f9443324c6c8aece596faa3c4cd6b637b81c26c13870e25542370025",
+      "userFinalMessage": "ced112087c52bf62c9f33352c15afc44b15405bef6755256f8601e614e87973c"
+    },
+    "481c1c0e-d1c8-46c1-bd9c-823660c1e39a/ca9ccf9d-bdf1-428c-b010-9bf2728c06ba": {
+      "activeTextDialogueRequestCount": 1,
+      "activeTextRepairRequestCount": 0,
+      "assessment": null,
+      "dialogue": "812cffbff926736612cf2d800a730a9843333b62e844dad9c3cd2b8ce614aeff",
+      "final": null,
+      "legacyJsonRepair": null,
+      "userFinalMessage": null
+    },
+    "481c1c0e-d1c8-46c1-bd9c-823660c1e39a/d6d0bf24-001e-4b74-9990-a1307f684c57": {
+      "activeTextDialogueRequestCount": 1,
+      "activeTextRepairRequestCount": 0,
+      "assessment": "5245924835651626fbae61285082ff170cf06b22e3b6b499ecb2423a6dd648a5",
+      "dialogue": "f403586273beb36aae1e04162f92fe176bc1ff9dcae1508a88d3c45cbd62a4bb",
+      "final": "6d8f5bebd218a69997c96486e168e089d2343f25c86268e1981460b27d301a42",
+      "legacyJsonRepair": "8d3213c51a608781f043b5cd89e60026abed1dbe764f84fd08a06b9beeac3818",
+      "userFinalMessage": "82595e3844d33d8d79974cf968815a8508b57544ddac0e4a8f1bebf7fd0ae377"
+    },
+    "79a8a81a-aa02-4a97-b4de-36e37bd923ae/63d777c8-a83c-430f-b58b-8dd2911e3c4a": {
+      "activeTextDialogueRequestCount": 1,
+      "activeTextRepairRequestCount": 0,
+      "assessment": "1a9de3b1645f396e40caae8f224e21a74b6f02cc0ab6a9651271505dff1d9161",
+      "dialogue": "fc6e4092e72a16ab6a4294936b85c035ee95de37b709cd944d9bc43c937e94a8",
+      "final": "7c50df8e502d9c673f3a259ebbf32679d3678c7ed7107a6d523fb58dff2bfecb",
+      "legacyJsonRepair": "da46c1697feea66ef602cb53545e20f282ec88f9bdce7af4a6a4869ba44e2abb",
+      "userFinalMessage": "1cc2b284ec6113f28130a726839d749e9571f59dd0f182e7f5aa72b9cce74d62"
+    },
+    "79a8a81a-aa02-4a97-b4de-36e37bd923ae/8912e677-4f33-47b5-9cc3-a4a5c4c2a9e9": {
+      "activeTextDialogueRequestCount": 1,
+      "activeTextRepairRequestCount": 0,
+      "assessment": "367d4dc34b538a137e973feb71f2d3f8ddd780fdac3d453aca37ecc9ad79e379",
+      "dialogue": "d307218ab32f5b7a528be1b5fecb02d5b09079014334e1cb5d177c621cc4a968",
+      "final": "e58fd8824032e932942e82bcac622f9ac75977006920b8b2476899433d50db59",
+      "legacyJsonRepair": "c8e598d8e8d7b6eff7cb29477de3437835d745c9569285f3cd208df2db026c32",
+      "userFinalMessage": "eb970d77dd1a3e02ad90793a02110e8ae9665ca600f21c37d9cdb600aaaa5226"
+    },
+    "79a8a81a-aa02-4a97-b4de-36e37bd923ae/a7c0f1e2-5d3b-4c9e-9f21-7b6e2d4c8a10": {
+      "activeTextDialogueRequestCount": 1,
+      "activeTextRepairRequestCount": 0,
+      "assessment": null,
+      "dialogue": "50a37037a7ce436979861c121d63c868d9649315f6debe2cfda44a06e9d08f05",
+      "final": null,
+      "legacyJsonRepair": null,
+      "userFinalMessage": null
+    },
+    "79a8a81a-aa02-4a97-b4de-36e37bd923ae/e91b589c-5f3a-47eb-a5f7-1cb27fc5ffe1": {
+      "activeTextDialogueRequestCount": 1,
+      "activeTextRepairRequestCount": 0,
+      "assessment": "b059be1e6ff7e4e03a69009eeabf04eb1c8cc50e435343e8102ed3baef3194bd",
+      "dialogue": "186629fbcdf9a2d3995ecd7f89eaef3be87303ad29ac8469921ce5765b0cf8bd",
+      "final": "9d85a66de8a236820bf5394cd5d6117ba65cfe98b84b0fee0f2782d267d72c6a",
+      "legacyJsonRepair": "6a910f6eacd1d6a3692fd6301a2b7402dd70a5076dc041c431fa68e9d995bedc",
+      "userFinalMessage": "3e63ea165c7d220b705497ff49c203c5c7afd405260db1417b13ab52448bf732"
+    },
+    "b505a441-2f48-4616-9c87-d6a16589d7b5/495aea8d-fd46-474b-a1b3-62d718020e03": {
+      "activeTextDialogueRequestCount": 1,
+      "activeTextRepairRequestCount": 0,
+      "assessment": "91417f546ff8d7681616831d8eedb4d67c3061aaddd656015fda6edffaf4c252",
+      "dialogue": "59c3a093e1c3086429422d024f9af3788e0f65c07c742b6e963c1e4a6a85fd15",
+      "final": "8583cc3e5167b29f8d069770b0ea5e7dad8cacdb6f1a37d4d6bc11d78967aeb7",
+      "legacyJsonRepair": "d9be615a885bee01526e4e313ff4fdb51817cc2855b0378cec902a26ab455066",
+      "userFinalMessage": "9f361ed4c2921183ee614baf7ad3184c21fb792543edd2be71171737ed0fdf75"
+    },
+    "b505a441-2f48-4616-9c87-d6a16589d7b5/754c4f04-d557-4b10-a025-9550766b57e7": {
+      "activeTextDialogueRequestCount": 1,
+      "activeTextRepairRequestCount": 0,
+      "assessment": null,
+      "dialogue": "86c49ca3e9a72c64cb4e6ff5d9f576704581865cf655b795fd94e2eaa29149d8",
+      "final": null,
+      "legacyJsonRepair": null,
+      "userFinalMessage": null
+    },
+    "b505a441-2f48-4616-9c87-d6a16589d7b5/75a6e87b-601b-4a5b-90bc-4dd8e71dd9d1": {
+      "activeTextDialogueRequestCount": 1,
+      "activeTextRepairRequestCount": 0,
+      "assessment": "f66c89cab5fd275d93d5a6923727a49f395681062f843425288dff7049f38d06",
+      "dialogue": "c6bd596eb870eb0880ccdfc0edc727b051c48c7777e7202c859508761caa8f63",
+      "final": "19eac7c0f80d17a5a5194918a80fd6fbcd7aa8fabaf586932a72c1e5fa702437",
+      "legacyJsonRepair": "b2301d1a2270459bba929423b11afabbc3cbfd6e26fa1b8eda623df59b80aaa6",
+      "userFinalMessage": "6e3c27c584903d6c7543e1e6bbb61f47cac9eb1ce961ace5e872b233c1432a27"
+    },
+    "b505a441-2f48-4616-9c87-d6a16589d7b5/e9558ae6-4120-4e5c-a683-9d578d428cf6": {
+      "activeTextDialogueRequestCount": 1,
+      "activeTextRepairRequestCount": 0,
+      "assessment": "9d7b22698c206e2bfc9ae7cffb366a0547c916632e1e06fcd0edd2f8e1764a27",
+      "dialogue": "0106830943e28034fe73255bd47e74af7a58b6dd96c11e79a296e623ffa2cc63",
+      "final": "bd2bf3d5b859826832a857dbd606524d754941adfe87e59a8a35efa09eec82d5",
+      "legacyJsonRepair": "77b6a32edb6ae7d82eb8dfa55b9d7c4d09b7282431394e844585ca0800b07557",
+      "userFinalMessage": "af21afd09502e66a679173805478147cb895d4022acb96354acd49b681442c4d"
+    },
+    "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe/0a7c5ad6-a7a4-42aa-b1a7-f582ee0d6afa": {
+      "activeTextDialogueRequestCount": 1,
+      "activeTextRepairRequestCount": 0,
+      "assessment": null,
+      "dialogue": "dab356490b0bd928eb24a042af1afc3836bff12838cff411388ec99b907129a2",
+      "final": null,
+      "legacyJsonRepair": null,
+      "userFinalMessage": null
+    },
+    "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe/4b0be885-922a-406c-9f66-31a048155c93": {
+      "activeTextDialogueRequestCount": 1,
+      "activeTextRepairRequestCount": 0,
+      "assessment": "23a48db52bfff4ed8bf8d92b38333bcbb30ae72ef906397d3df6fd8f7ada339a",
+      "dialogue": "cc0d94396cd1d40d256164761764ba7a8b2ad4431872c257e406ab8a39b69313",
+      "final": "c463f94417da5683042bde5ef17e8426915e90bf6c91231f2fcfcce7488dd23a",
+      "legacyJsonRepair": "f57269eceda0fc0c75b6a22b6563776627782dd0cd3a4b7bbb863ab9ed183f4d",
+      "userFinalMessage": "f6ba0267a0c56cd81c386e3a3471a347ea5e704805171ce450144bddfd74853f"
+    },
+    "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe/74d2ca6b-83b0-4cc4-94c2-5d61e0962166": {
+      "activeTextDialogueRequestCount": 1,
+      "activeTextRepairRequestCount": 0,
+      "assessment": "6a4ae092ba86b617544ee9aae0d95db14cdd6350d0aecf4a2c476cf0f36b5606",
+      "dialogue": "e035a8b0b142b436fc597f611c6e1994f9c41526cf9c24d3ca7321110459da90",
+      "final": "2454535c6b993a7f9fada511eae0da4d331e7cc1c766ddf7e41917a1daf95ee1",
+      "legacyJsonRepair": "ff0cf7316d3833c942621e33b8b57304adbb5b29123864d218d0bab5a71d3278",
+      "userFinalMessage": "96e488954c8a92cc2e59b9832f0f8f8abb8ffb830285f7604e77a9183761ca3e"
+    },
+    "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe/d0a2c19d-3ea5-4d37-9f7a-0fcea8a37ac5": {
+      "activeTextDialogueRequestCount": 1,
+      "activeTextRepairRequestCount": 0,
+      "assessment": "b8293a35597325c136d7ad44b6adb5f7954723cccc89c3b703153b8a0dff3225",
+      "dialogue": "47be628e9b9d017d43a276a5f6cf3b61e8fde3f38d848e5e77dcbf815df71abb",
+      "final": "9990c1ee06d34d94cceb8a9b3d1da8060503e1a4ce2a76632e65c59a6e33044c",
+      "legacyJsonRepair": "958acbd4c1dfb541fc16e3a5a0a35bfd41a8c61505dfd2c5cb94be5001d0c147",
+      "userFinalMessage": "a65bfe647fe813d5ef1d6bbf3e544ccbe6aa053fa5cb7bd46499b0d2127bc9df"
+    },
+    "d52fae6c-e439-4b47-beb7-8c00485be58f/290a798c-aa11-4d8b-815f-a69594e25f01": {
+      "activeTextDialogueRequestCount": 1,
+      "activeTextRepairRequestCount": 0,
+      "assessment": "e0512aa711df18c6217e9e7df1ee4992bf98b25a5e54f5cf06b6280c6f1c3dde",
+      "dialogue": "9e22cbfccc1dfb925737afe8147c83a6914f706902315392aeb942ae1927dbd6",
+      "final": "2c1951ffef88f1b2d7bc9aee9fb1be2ba037b63e82c86629ce21d15866c24329",
+      "legacyJsonRepair": "11560d860d8f1d987f4d4c597008a97c954fd9d880661ef372fe56b2b43b5e64",
+      "userFinalMessage": "89703d245d2d042164779b21bcae6e33cff755fbd9bd398ccf34f60a7e32cea5"
+    },
+    "d52fae6c-e439-4b47-beb7-8c00485be58f/9780c8c6-9beb-4ed8-af13-1bc067105012": {
+      "activeTextDialogueRequestCount": 1,
+      "activeTextRepairRequestCount": 0,
+      "assessment": null,
+      "dialogue": "71aa145ffc738efe44201579449d105aab5653237e50fc6da35520c7e601e2c8",
+      "final": null,
+      "legacyJsonRepair": null,
+      "userFinalMessage": null
+    },
+    "d52fae6c-e439-4b47-beb7-8c00485be58f/a680cd90-ccf9-4e4e-9001-be0b2a9c95b3": {
+      "activeTextDialogueRequestCount": 1,
+      "activeTextRepairRequestCount": 0,
+      "assessment": "0978e34d184261d6c7539bf96846697f2b8b53301e243d11a431028d897b77ea",
+      "dialogue": "9c4e8a5443b89311e43583beb16018678114eecaff707501ca995d2030cb78fe",
+      "final": "39b9e6a89e4f943dcfdd113f85baa860049c6d1d15b91eed25ec289ec925ae62",
+      "legacyJsonRepair": "883a15c8536d8619a777943782ae891bd4df5775a43001c83542f69c857c8312",
+      "userFinalMessage": "482a563a834db5e3bf0941046a38e5fee455331970e51adf2f0879b950ba5c31"
+    },
+    "d52fae6c-e439-4b47-beb7-8c00485be58f/d999f04d-58ec-47d5-863f-551d92f977b2": {
+      "activeTextDialogueRequestCount": 1,
+      "activeTextRepairRequestCount": 0,
+      "assessment": "fe237d542bb00d4fb2cc6581608ddba467ad1a008120c14916c4a8e2ddacc8b6",
+      "dialogue": "7dbd577b427112f15a75e9023b6fe4b1eee29ceaa3c8a3d761e72a326efc758d",
+      "final": "00fdbf9bacbd88e07307c0d58d0e0e7c0f871118bb7c3917476e95bd2cdb4efd",
+      "legacyJsonRepair": "cface1b0043c7e543eeeaf4e33771586f5421d3a13d471d6b46f555290bc02b9",
+      "userFinalMessage": "6ec149ecd14f37bf260cf34d2cacf3da2b4a1c45c9d451d96d274b45e2bb3b43"
+    }
+  }
+}

@@ -31,8 +31,8 @@ from relationship_quest_chat.content_cli.loader import (
 )
 from relationship_quest_chat.content_cli.publish import ContentPublishError, publish, verify
 from relationship_quest_chat.domain.content.aggregates import (
-    GenerationModelConfigSelection,
     SUPPORTED_CONTENT_LOCALES,
+    GenerationModelConfigSelection,
 )
 from relationship_quest_chat.domain.content.character_pack import (
     CharacterPackValidationError,
@@ -73,6 +73,17 @@ def _parser() -> argparse.ArgumentParser:
         "bump",
         help="reissue the split_prompt_bundle -> chapter_definition -> quest -> pointer chain",
     )
+    bump.add_argument(
+        "--localized-pack",
+        type=Path,
+        help="import a new locale pack JSON through staged revision issuance",
+    )
+    bump.add_argument(
+        "--neutralize-speech-level",
+        action="store_true",
+        help="reissue selected locale with neutral speech level slots",
+    )
+    bump.add_argument("--locale", choices=SUPPORTED_CONTENT_LOCALES, default="ko")
     bump.add_argument("--data-dir", default="data", help="content tree root (default: data)")
     bump.add_argument(
         "--bundle",
@@ -213,6 +224,7 @@ def _bump(args: argparse.Namespace) -> int:
         apply_bump,
         describe,
         plan_bump,
+        plan_localized_pack,
     )
 
     data_dir = Path(args.data_dir)
@@ -221,17 +233,40 @@ def _bump(args: argparse.Namespace) -> int:
         openings = _parse_opening_args(args.opening or [])
         names = _parse_name_args(args.name or [])
         settlement_versions = _parse_settlement_versions(args.settlement_versions)
-        plan = plan_bump(
-            data_dir,
-            bundles=bundles,
-            frame=args.frame,
-            openings=openings,
-            names=names,
-            settlement_versions=settlement_versions,
-            drop_initial_state_axes=args.drop_initial_state_axes,
-            keep_prompt_versions=args.keep_prompt_versions,
-            uid_canonical=args.uid_canonical,
-        )
+        if args.localized_pack is not None:
+            if (
+                bundles
+                or args.frame
+                or openings
+                or names
+                or settlement_versions
+                or args.drop_initial_state_axes
+                or args.keep_prompt_versions
+                or args.uid_canonical
+                or args.neutralize_speech_level
+            ):
+                raise ContentBumpError(
+                    "--localized-pack cannot be combined with other bump actions"
+                )
+            try:
+                pack = json.loads(args.localized_pack.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as exc:
+                raise ContentBumpError("cannot read localized pack JSON") from exc
+            plan = plan_localized_pack(data_dir, pack, locale=args.locale)
+        else:
+            plan = plan_bump(
+                data_dir,
+                bundles=bundles,
+                frame=args.frame,
+                openings=openings,
+                names=names,
+                settlement_versions=settlement_versions,
+                drop_initial_state_axes=args.drop_initial_state_axes,
+                keep_prompt_versions=args.keep_prompt_versions,
+                uid_canonical=args.uid_canonical,
+                locale=args.locale,
+                neutralize_speech_level=args.neutralize_speech_level,
+            )
         print(describe(plan, data_dir))
         if args.write:
             apply_bump(plan, data_dir)
