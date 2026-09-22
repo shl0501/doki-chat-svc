@@ -133,10 +133,11 @@ run_content_snapshots = sa.Table(
         ondelete="CASCADE",
     ),
     sa.ForeignKeyConstraint(
-        ["release_id", "character_uid", "character_version_id"],
+        ["release_id", "character_uid", "locale", "character_version_id"],
         [
             "content.release_characters.release_id",
             "content.release_characters.character_uid",
+            "content.release_characters.locale",
             "content.release_characters.character_version_id",
         ],
         name="fk_run_content_snapshots_character_membership",

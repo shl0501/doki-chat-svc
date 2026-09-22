@@ -132,7 +132,8 @@ def bridge_locale_axis(engine) -> Callable[[], None]:
     쓴다. 마이그레이션 윈도우 시험은 DB를 pre-0025 리비전으로 옮겨두고 데이터를
     심으므로, 여기서 그 리비전의 DDL만 임시로 올린다. 반환 함수를 호출하면
     구조를 되돌려 뒤따르는 command.upgrade(config, "head")가 0025를 다시
-    적용할 수 있게 한다. DDL은 migration 0025와 한 쌍으로 유지한다.
+    적용할 수 있게 한다. DDL은 migration 0025·0026과 한 쌍으로 유지한다 —
+    캐릭터 membership의 locale 축(0026)도 같은 윈도우에서 필요하다.
     0025가 이미 적용된 스키마에서 호출하면 아무 것도 하지 않는다 — 이 경우
     undo는 진짜 0025 컬럼을 지우면 안 되므로 no-op이다.
     """
@@ -144,6 +145,7 @@ def bridge_locale_axis(engine) -> Callable[[], None]:
         "release_id, character_uid, chapter_uid, "
         "chapter_version_id, generation_profile_version_id"
     )
+    _CHARACTER_MEMBERSHIP = "release_id, character_uid, locale, character_version_id"
     with engine.begin() as connection:
         already_applied = (
             connection.execute(
@@ -233,11 +235,134 @@ def bridge_locale_axis(engine) -> Callable[[], None]:
                 "ON DELETE RESTRICT"
             )
         )
+        # 여기부터 migration 0026 — 캐릭터 membership의 locale 축이다.
+        connection.execute(
+            sa.text(
+                "ALTER TABLE content.release_characters "
+                "ADD COLUMN locale TEXT NOT NULL DEFAULT 'ko'"
+            )
+        )
+        connection.execute(
+            sa.text(
+                "ALTER TABLE content.release_characters "
+                "ADD CONSTRAINT ck_content_release_characters_locale "
+                f"CHECK ({_LOCALE_GRAMMAR})"
+            )
+        )
+        connection.execute(
+            sa.text(
+                "ALTER TABLE runtime.run_content_snapshots "
+                "DROP CONSTRAINT fk_run_content_snapshots_character_membership"
+            )
+        )
+        connection.execute(
+            sa.text(
+                "ALTER TABLE content.release_chapters "
+                "DROP CONSTRAINT fk_content_release_chapters_release_character"
+            )
+        )
+        connection.execute(
+            sa.text(
+                "ALTER TABLE content.release_characters "
+                "DROP CONSTRAINT pk_content_release_characters"
+            )
+        )
+        connection.execute(
+            sa.text(
+                "ALTER TABLE content.release_characters "
+                "ADD CONSTRAINT pk_content_release_characters "
+                "PRIMARY KEY (release_id, character_uid, locale)"
+            )
+        )
+        connection.execute(
+            sa.text(
+                "ALTER TABLE content.release_characters "
+                "ADD CONSTRAINT uq_release_characters_locale_snapshot UNIQUE ("
+                f"{_CHARACTER_MEMBERSHIP})"
+            )
+        )
+        connection.execute(
+            sa.text(
+                "ALTER TABLE content.release_chapters "
+                "ADD CONSTRAINT fk_content_release_chapters_release_character "
+                "FOREIGN KEY (release_id, character_uid, locale) "
+                "REFERENCES content.release_characters "
+                "(release_id, character_uid, locale) ON DELETE RESTRICT"
+            )
+        )
+        connection.execute(
+            sa.text(
+                "ALTER TABLE runtime.run_content_snapshots "
+                "ADD CONSTRAINT fk_run_content_snapshots_character_membership "
+                f"FOREIGN KEY ({_CHARACTER_MEMBERSHIP}) "
+                f"REFERENCES content.release_characters ({_CHARACTER_MEMBERSHIP}) "
+                "ON DELETE RESTRICT"
+            )
+        )
 
     def undo() -> None:
-        """migration 0025.downgrade와 같은 순서로 브리지 DDL을 되돌린다."""
+        """migration 0026·0025의 downgrade와 같은 순서로 브리지 DDL을 되돌린다."""
 
         with engine.begin() as connection:
+            connection.execute(
+                sa.text(
+                    "ALTER TABLE runtime.run_content_snapshots "
+                    "DROP CONSTRAINT fk_run_content_snapshots_character_membership"
+                )
+            )
+            connection.execute(
+                sa.text(
+                    "ALTER TABLE content.release_chapters "
+                    "DROP CONSTRAINT fk_content_release_chapters_release_character"
+                )
+            )
+            connection.execute(
+                sa.text(
+                    "ALTER TABLE content.release_characters "
+                    "DROP CONSTRAINT uq_release_characters_locale_snapshot"
+                )
+            )
+            connection.execute(
+                sa.text(
+                    "ALTER TABLE content.release_characters "
+                    "DROP CONSTRAINT pk_content_release_characters"
+                )
+            )
+            connection.execute(
+                sa.text(
+                    "ALTER TABLE content.release_characters "
+                    "ADD CONSTRAINT pk_content_release_characters "
+                    "PRIMARY KEY (release_id, character_uid)"
+                )
+            )
+            connection.execute(
+                sa.text(
+                    "ALTER TABLE content.release_chapters "
+                    "ADD CONSTRAINT fk_content_release_chapters_release_character "
+                    "FOREIGN KEY (release_id, character_uid) "
+                    "REFERENCES content.release_characters "
+                    "(release_id, character_uid) ON DELETE RESTRICT"
+                )
+            )
+            connection.execute(
+                sa.text(
+                    "ALTER TABLE runtime.run_content_snapshots "
+                    "ADD CONSTRAINT fk_run_content_snapshots_character_membership "
+                    "FOREIGN KEY (release_id, character_uid, character_version_id) "
+                    "REFERENCES content.release_characters "
+                    "(release_id, character_uid, character_version_id) "
+                    "ON DELETE RESTRICT"
+                )
+            )
+            connection.execute(
+                sa.text(
+                    "ALTER TABLE content.release_characters "
+                    "DROP CONSTRAINT ck_content_release_characters_locale"
+                )
+            )
+            connection.execute(
+                sa.text("ALTER TABLE content.release_characters DROP COLUMN locale")
+            )
             connection.execute(
                 sa.text(
                     "ALTER TABLE runtime.run_content_snapshots "

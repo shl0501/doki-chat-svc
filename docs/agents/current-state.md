@@ -189,7 +189,7 @@ HTTP 표면은 `adapters/http/app.py` 하나다. 주요 경로: `/live` `/health
 - `relationship-quest-chat-api`(별칭 `relationship-quest-poc-api`) — FastAPI 앱
 - `relationship-quest-assessment-worker` — assessment·projection 워커
 
-DB는 baseline `0001_initial_schema` 위에 head `0025_release_chapter_locale`다. 릴리스 순서는 migrate
+DB는 baseline `0001_initial_schema` 위에 head `0026_release_character_locale`다. 릴리스 순서는 migrate
 → serve: `uv run alembic upgrade head`로 스키마를 올리고 Aggregate release를 확인한 뒤 API·worker를
 시작한다. 실제 reset·최초 promotion은 환경 확인과 별도 승인이 필요하다.
 

@@ -19,12 +19,16 @@ from relationship_quest_chat.adapters.content.compiled_repository import (
     CompiledContentRepository,
     _encode_cursor,
 )
+from relationship_quest_chat.adapters.storage.postgres.content_schema import (
+    release_characters,
+)
 from relationship_quest_chat.application.errors import (
     ChapterNotFound,
     CharacterNotFound,
     ContentNotPublished,
     ContentReleaseInvalid,
     InvalidPagination,
+    LocaleNotAvailable,
 )
 from relationship_quest_chat.content_cli.compiler import AggregateCompiler
 from relationship_quest_chat.content_cli.loader import load_data_tree
@@ -37,6 +41,10 @@ from relationship_quest_chat.domain.content.aggregates import (
 from relationship_quest_chat.ports.content_repository import ContentRepository
 from tests.support.active_content import active_chapter_revisions
 from tests.support.content import ACTIVE_CH1_UID, ACTIVE_CHARACTER_UID
+from tests.support.content_tree import (
+    LOCALE_FIXTURE_PERSONA_REVISION,
+    build_multi_locale_tree,
+)
 from tests.support.paths import DATA_DIR
 
 DATA = DATA_DIR
@@ -386,6 +394,19 @@ def test_repository_distinguishes_unpublished_and_missing_character(
         )
 
 
+def test_run_content_rejects_a_locale_the_character_does_not_carry(
+    compiled: CompiledRelease,
+) -> None:
+    """번역되지 않은 캐릭터에 en을 물으면 404가 아니라 언어 부재(409)다."""
+
+    with pytest.raises(LocaleNotAvailable):
+        CompiledContentRepository(compiled).run_content(
+            character_uid=FIRST_CHARACTER_UID,
+            chapter_uid=FIRST_CHAPTER_UID,
+            locale="en",
+        )
+
+
 def test_fk_guaranteed_payload_parse_failure_is_content_release_invalid(
     compiled: CompiledRelease,
 ) -> None:
@@ -594,7 +615,13 @@ def test_postgres_catalog_queries_project_no_payloads_and_can_use_membership_ind
 
     assert "idx_release_characters_page" in _plan_indexes(list_plan)
     membership_indexes = _plan_indexes(membership_plan)
-    assert "uq_release_characters_snapshot_target" in membership_indexes
+    # 캐릭터 조건도 release, character, locale을 고정한다(migration 0026). exact-identity
+    # unique 두 개 중 어느 쪽이든 membership 테이블 안에 머무른다.
+    assert membership_indexes & {
+        "pk_content_release_characters",
+        "uq_release_characters_locale_snapshot",
+        "uq_release_characters_snapshot_target",
+    }
     # 챕터 조건은 release, character, chapter, locale을 모두 고정한다(migration
     # 0025). PostgreSQL은 캐릭터 페이지 인덱스나 exact-identity unique 인덱스
     # 아무거나 고를 수 있다. 어느 쪽이든 발행된 membership 테이블 안에 머무르고
@@ -690,3 +717,43 @@ def test_content_cache_separates_valid_release_pins_and_evicts(pg_content_clean,
     assert calls == [first.ref, second.ref, first.ref]
     assert len(repository._content_cache) == 1
     assert repository._cache_bytes <= repository._cache_max_bytes
+
+
+@pytest.mark.pg
+def test_published_character_membership_pins_one_version_per_locale(
+    pg_content_clean, tmp_path
+) -> None:
+    """발행된 캐릭터 membership이 언어마다 자기 버전을 pin한다(migration 0026).
+
+    persona가 캐릭터 버전 payload에 실리므로, en membership이 없으면 en run이 ko
+    persona를 읽는다. 카탈로그는 여전히 캐릭터당 한 행이고 표시값은 ko다.
+    """
+
+    publish(data_dir=build_multi_locale_tree(tmp_path), engine=pg_content_clean)
+    repository = PostgresContentRepository(pg_content_clean)
+
+    ko = repository.run_content(
+        character_uid=FIRST_CHARACTER_UID, chapter_uid=FIRST_CHAPTER_UID, locale="ko"
+    )
+    en = repository.run_content(
+        character_uid=FIRST_CHARACTER_UID, chapter_uid=FIRST_CHAPTER_UID, locale="en"
+    )
+
+    assert ko.ref.character_version_id != en.ref.character_version_id
+    assert en.character.persona.revision == LOCALE_FIXTURE_PERSONA_REVISION
+    assert ko.character.persona.revision != en.character.persona.revision
+    assert repository.pinned_run_content(en.ref) == en
+
+    with pg_content_clean.connect() as conn:
+        locales = conn.execute(
+            sa.select(release_characters.c.locale)
+            .where(
+                release_characters.c.release_id == en.ref.release_id,
+                release_characters.c.character_uid == FIRST_CHARACTER_UID,
+            )
+            .order_by(release_characters.c.locale)
+        ).scalars().all()
+    assert locales == ["en", "ko"]
+    catalog = repository.list_characters(limit=100)
+    assert [item.character_uid for item in catalog.items].count(FIRST_CHARACTER_UID) == 1
+    assert repository.character_detail(FIRST_CHARACTER_UID).name == ko.character.name

@@ -12,7 +12,6 @@ DB 가 필요 없는 경계라 비-PG 게이트에서 전부 검증한다.
 from __future__ import annotations
 
 import json
-import shutil
 from dataclasses import replace
 from pathlib import Path
 from uuid import UUID
@@ -34,14 +33,20 @@ from relationship_quest_chat.content_cli.publish import (
     publish,
 )
 from relationship_quest_chat.domain.content.aggregates import (
+    DEFAULT_CONTENT_LOCALE,
     LOCALE_TOKEN_PATTERN,
     CompiledReleaseChapter,
     CompiledReleaseCharacter,
     GenerationModelConfigSelection,
+    canonical_hash,
 )
 from relationship_quest_chat.domain.content.resolvers import list_quests
-from tests.support.active_content import active_quest_revision
 from tests.support.content import ACTIVE_CH1_UID, ACTIVE_CHARACTER_UID
+from tests.support.content_tree import (
+    LOCALE_FIXTURE_PERSONA_REVISION,
+    LOCALE_FIXTURE_QUEST_REVISION,
+    build_multi_locale_tree,
+)
 from tests.support.paths import DATA_DIR
 
 
@@ -58,7 +63,13 @@ def _chapter_memberships(compiled):
     )
 
 
-_EN_QUEST_REVISION = "lee-seoyeon-quest-locale-fixture-en-v1"
+def _character_memberships(compiled):
+    return tuple(
+        item for item in compiled.memberships if isinstance(item, CompiledReleaseCharacter)
+    )
+
+
+_EN_QUEST_REVISION = LOCALE_FIXTURE_QUEST_REVISION
 #: 다른 캐릭터(lee-haeun)의 활성 chapterUid. 소유자 맵 검사에만 쓴다.
 _OTHER_CHARACTER_UID = UUID("481c1c0e-d1c8-46c1-bd9c-823660c1e39a")
 
@@ -66,51 +77,9 @@ _OTHER_CHARACTER_UID = UUID("481c1c0e-d1c8-46c1-bd9c-823660c1e39a")
 def _multi_locale_tree(
     tmp_path: Path, *, locale: str = "en", authored: bool = True
 ) -> Path:
-    """ko 실트리를 복사해 두 번째 locale quest pointer 하나를 얹은 v2 manifest 트리.
+    """공용 헬퍼의 얇은 별칭 — PG 레인도 같은 트리를 쓴다."""
 
-    en revision을 새로 저작하지 않는다 — quest revision 이름만 갈라도 챕터 aggregate
-    revision이 quest를 source로 물어 locale마다 달라진다. 실제 en 자산 저작은 Task 7이다.
-
-    `authored=False`는 그 저작을 빼먹은 매니페스트다 — 두 번째 locale pointer가 ko
-    revision을 그대로 가리켜서 membership만 생기고 내용은 ko다.
-    """
-
-    data_dir = tmp_path / "data"
-    shutil.copytree(DATA_DIR, data_dir)
-    ko_revision = active_quest_revision(ACTIVE_CHARACTER_UID)
-    localized_revision = ko_revision
-    if authored:
-        payload = json.loads(
-            (data_dir / "quests" / f"{ko_revision}.json").read_text(encoding="utf-8")
-        )
-        payload["questRevision"] = _EN_QUEST_REVISION
-        localized_revision = _EN_QUEST_REVISION
-        (data_dir / "quests" / f"{_EN_QUEST_REVISION}.json").write_text(
-            json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-        )
-    pointers_dir = data_dir / "pointers"
-    v1 = json.loads((pointers_dir / "content-pointers-v1.json").read_text(encoding="utf-8"))
-    entries = [{**entry, "locale": "ko"} for entry in v1["pointers"]]
-    entries.append(
-        {
-            "kind": "quest",
-            "key": str(ACTIVE_CHARACTER_UID),
-            "state": "ACTIVE",
-            "revision": localized_revision,
-            "locale": locale,
-        }
-    )
-    (pointers_dir / "content-pointers-v2.json").write_text(
-        json.dumps(
-            {"schemaVersion": "content-pointer-manifest-v2", "pointers": entries},
-            ensure_ascii=False,
-            indent=2,
-        )
-        + "\n",
-        encoding="utf-8",
-    )
-    (pointers_dir / "content-pointers-v1.json").unlink()
-    return data_dir
+    return build_multi_locale_tree(tmp_path, locale=locale, authored=authored)
 
 
 def test_compile_stamps_the_default_locale_without_an_argument() -> None:
@@ -142,21 +111,74 @@ def test_two_locales_share_chapter_uids_and_diverge_revisions(tmp_path: Path) ->
         assert ko.character_uid == en.character_uid
 
 
-def test_two_locales_keep_one_character_membership_and_share_generation_profiles(
+def test_two_locales_give_the_character_one_membership_per_locale(
     tmp_path: Path,
 ) -> None:
     ko_only = _compile()
     compiled = _compile(_multi_locale_tree(tmp_path))
 
-    characters = [
-        item for item in compiled.memberships if isinstance(item, CompiledReleaseCharacter)
-    ]
-    assert len(characters) == len({item.character_uid for item in characters})
-    assert len(characters) == len(
-        [item for item in ko_only.memberships if isinstance(item, CompiledReleaseCharacter)]
-    )
+    characters = _character_memberships(compiled)
+    # 키는 (characterUid, locale)이다 — 번역된 캐릭터만 행이 하나 늘어난다.
+    assert len(characters) == len({(item.character_uid, item.locale) for item in characters})
+    assert len(characters) == len(_character_memberships(ko_only)) + 1
+    localized = [item for item in characters if item.character_uid == ACTIVE_CHARACTER_UID]
+    assert sorted(item.locale for item in localized) == ["en", "ko"]
+    ko = next(item for item in localized if item.locale == "ko")
+    en = next(item for item in localized if item.locale == "en")
+    assert ko.character_revision != en.character_revision
+    assert ko.display_order == en.display_order
     # 언어 중립 자산(frame·bundle·model config)이 같으므로 profile은 revision으로 합쳐진다.
     assert len(compiled.generation_profiles) == len(ko_only.generation_profiles)
+
+
+def test_a_localized_character_version_carries_its_own_persona(tmp_path: Path) -> None:
+    """persona는 캐릭터 버전 payload에 실린다 — locale마다 버전이 따로 있어야 갈린다."""
+
+    compiled = _compile(_multi_locale_tree(tmp_path))
+
+    memberships = {
+        item.locale: item
+        for item in _character_memberships(compiled)
+        if item.character_uid == ACTIVE_CHARACTER_UID
+    }
+    versions = {
+        locale: next(
+            item
+            for item in compiled.characters
+            if item.character_uid == ACTIVE_CHARACTER_UID
+            and item.revision == membership.character_revision
+        )
+        for locale, membership in memberships.items()
+    }
+    assert versions["en"].persona["revision"] == LOCALE_FIXTURE_PERSONA_REVISION
+    assert versions["ko"].persona["revision"] != LOCALE_FIXTURE_PERSONA_REVISION
+    assert versions["en"].persona != versions["ko"].persona
+
+
+def test_the_default_locale_manifest_keeps_its_pre_locale_fingerprint() -> None:
+    """ko 전용 릴리스의 manifest_hash는 캐릭터 locale 축이 생기기 전과 같아야 한다.
+
+    캐릭터 membership material에 locale을 넣으면 ko 지문이 통째로 움직여 서빙 wire
+    고정이 깨진다. 그래서 locale은 정렬 키로만 쓰고 material 리스트는 그대로 둔다 —
+    여기서는 locale 축이 없던 시절의 material을 손으로 다시 만들어 해시를 비교한다.
+    """
+
+    compiled = _compile()
+
+    characters = _character_memberships(compiled)
+    assert characters
+    assert all(item.locale == DEFAULT_CONTENT_LOCALE for item in characters)
+    pre_locale_material = {
+        "aggregates": compiled.manifest_material()["aggregates"],
+        "memberships": sorted(
+            [
+                ["character", str(item.character_uid), item.character_revision, item.display_order]
+                for item in characters
+            ]
+            + [item.material() for item in _chapter_memberships(compiled)]
+        ),
+    }
+    assert compiled.manifest_hash == canonical_hash(pre_locale_material)
 
 
 def test_locales_by_character_reports_the_sorted_locale_set(tmp_path: Path) -> None:
@@ -184,6 +206,47 @@ def test_run_content_returns_a_different_bundle_per_locale(tmp_path: Path) -> No
     assert ko.ref.chapter_version_id != en.ref.chapter_version_id
     assert ko.chapter.revision != en.chapter.revision
     assert ko.chapter.chapter_uid == en.chapter.chapter_uid
+
+
+def test_run_content_pins_the_localized_character_version(tmp_path: Path) -> None:
+    """캐릭터 membership도 locale 축이다 — en run은 en persona를 읽어야 한다."""
+
+    compiled = _compile(_multi_locale_tree(tmp_path))
+    repository = CompiledContentRepository(compiled)
+
+    ko = repository.run_content(
+        character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID, locale="ko"
+    )
+    en = repository.run_content(
+        character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID, locale="en"
+    )
+
+    assert ko.ref.character_version_id != en.ref.character_version_id
+    assert en.character.persona.revision == LOCALE_FIXTURE_PERSONA_REVISION
+    assert ko.character.persona.revision != en.character.persona.revision
+    assert ko.character.character_uid == en.character.character_uid
+
+
+def test_catalog_lists_one_row_per_character_from_the_default_locale(tmp_path: Path) -> None:
+    """카탈로그는 locale당 한 행이 아니라 캐릭터당 한 행이고, 표시값은 ko다(Task 4 전)."""
+
+    ko_only = CompiledContentRepository(_compile())
+    repository = CompiledContentRepository(_compile(_multi_locale_tree(tmp_path)))
+
+    page = repository.list_characters(limit=100)
+    baseline = ko_only.list_characters(limit=100)
+
+    assert [item.character_uid for item in page.items] == [
+        item.character_uid for item in baseline.items
+    ]
+    localized = next(
+        item for item in page.items if item.character_uid == ACTIVE_CHARACTER_UID
+    )
+    ko_row = next(
+        item for item in baseline.items if item.character_uid == ACTIVE_CHARACTER_UID
+    )
+    assert localized.name == ko_row.name
+    assert repository.character_detail(ACTIVE_CHARACTER_UID).name == ko_row.name
 
 
 def test_compile_rejects_a_tree_without_active_pointers() -> None:

@@ -39,7 +39,7 @@ LLM에게 "대사도 쓰고 관계도 판정하라"고 한 번에 맡기면 응�
 |---|---|
 | 언어·런타임 | Python 3.12, `uv` |
 | HTTP·SSE | FastAPI + uvicorn |
-| 저장소 | PostgreSQL 16, SQLAlchemy 2, psycopg 3, Alembic(head `0025_release_chapter_locale`) |
+| 저장소 | PostgreSQL 16, SQLAlchemy 2, psycopg 3, Alembic(head `0026_release_character_locale`) |
 | LLM | Gemini(`google-genai`, 기본 writer/assessor), OpenAI(명시 model config 선택 시) |
 | 관측 | Langfuse 트레이싱(키가 있을 때만) |
 | 품질 게이트 | ruff, pytest, GitHub Actions(`.github/workflows/backend.yml`) |

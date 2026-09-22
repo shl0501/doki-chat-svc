@@ -144,8 +144,12 @@ class CompiledReleaseCharacter:
     character_uid: UUID
     character_revision: str
     display_order: int
+    locale: str = DEFAULT_CONTENT_LOCALE
 
     def material(self) -> list[object]:
+        # locale은 일부러 빠져 있다(migration 0026). 캐릭터 membership에 언어가 생기기
+        # 전에 발행된 ko 릴리스와 manifest_hash가 같아야 서빙 wire 고정이 유지된다 —
+        # 언어는 manifest_material의 정렬 키로만 쓰고 지문 재료는 그대로 둔다.
         return ["character", str(self.character_uid), self.character_revision, self.display_order]
 
 
@@ -196,13 +200,14 @@ class CompiledRelease:
     def locales_by_character(self) -> dict[UUID, tuple[str, ...]]:
         """캐릭터마다 이 릴리스가 나르는 locale 정렬 집합.
 
-        캐릭터 membership에는 locale이 없으므로 챕터 membership에서 모은다. 카탈로그의
-        `availableLocales`와 완전성 게이트가 같은 출처를 보게 하는 헬퍼다(설계 §4.2-4).
+        출처는 캐릭터 membership이다(migration 0026) — persona가 캐릭터 버전 payload에
+        실리므로 캐릭터가 그 언어를 나르는지가 곧 그 언어로 run을 열 수 있는지다.
+        카탈로그의 `availableLocales`와 완전성 게이트가 같은 출처를 보게 한다(설계 §4.2-4).
         """
 
         collected: dict[UUID, set[str]] = {}
         for item in self.memberships:
-            if isinstance(item, CompiledReleaseChapter):
+            if isinstance(item, CompiledReleaseCharacter):
                 collected.setdefault(item.character_uid, set()).add(item.locale)
         return {uid: tuple(sorted(locales)) for uid, locales in collected.items()}
 
@@ -222,7 +227,14 @@ class CompiledRelease:
         )
         return {
             "aggregates": sorted(aggregates),
-            "memberships": sorted(item.material() for item in self.memberships),
+            # locale은 동점 처리에만 쓴다 — 같은 material을 내는 두 언어 membership의
+            # 순서를 고정하되, 재료 자체는 locale 축 이전과 같게 남긴다.
+            "memberships": [
+                item.material()
+                for item in sorted(
+                    self.memberships, key=lambda item: (item.material(), item.locale)
+                )
+            ],
         }
 
 

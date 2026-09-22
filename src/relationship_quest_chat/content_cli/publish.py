@@ -330,6 +330,7 @@ def publish(
                     {
                         "release_id": release_id,
                         "character_uid": membership.character_uid,
+                        "locale": membership.locale,
                         "character_version_id": character_ids[
                             membership.character_uid, membership.character_revision
                         ],
@@ -388,11 +389,12 @@ def verify(
             )
         }
         actual_characters = {
-            (r.character_uid, r.revision): r.display_order
+            (r.character_uid, r.revision, r.locale): r.display_order
             for r in conn.execute(
                 sa.select(
                     character_versions.c.character_uid,
                     character_versions.c.revision,
+                    release_characters.c.locale,
                     release_characters.c.display_order,
                 ).join(
                     release_characters,
@@ -468,7 +470,7 @@ def verify(
             )
         }
     character_memberships = {
-        (i.character_uid, i.character_revision): i
+        (i.character_uid, i.character_revision, i.locale): i
         for i in compiled.memberships
         if isinstance(i, CompiledReleaseCharacter)
     }
@@ -479,20 +481,27 @@ def verify(
     }
     expected_character_keys = set(character_memberships)
     expected_chapter_keys = set(chapter_memberships)
+    hashed_characters: set[tuple[UUID, str]] = set()
     for item in compiled.characters:
         key = (item.character_uid, item.revision)
         actual_hash = character_hashes.get(key)
-        actual_membership = actual_characters.get(key)
         owner = str(item.character_uid)
         if actual_hash is None:
             findings.append(DriftFinding("character", owner, "version_missing"))
         elif actual_hash != item.payload_hash:
             findings.append(DriftFinding("character", owner, "hash_mismatch"))
-        elif (
-            actual_membership
-            != character_memberships[item.character_uid, item.revision].display_order
-        ):
-            findings.append(DriftFinding("character", owner, "membership_mismatch"))
+        else:
+            hashed_characters.add(key)
+    # 캐릭터 membership도 locale 축이라 버전 행과 분리해 (character, revision, locale)
+    # 키로 비교한다. 버전이 이미 drift 중이면 같은 원인의 소음이라 건너뛴다.
+    for (character_uid, revision, _locale), membership in sorted(
+        character_memberships.items(),
+        key=lambda kv: (str(kv[0][0]), kv[0][1], kv[0][2]),
+    ):
+        if (character_uid, revision) not in hashed_characters:
+            continue
+        if actual_characters.get((character_uid, revision, _locale)) != membership.display_order:
+            findings.append(DriftFinding("character", str(character_uid), "membership_mismatch"))
     hashed_chapters: set[tuple[UUID, str]] = set()
     for item in compiled.chapters:
         key = (item.chapter_uid, item.revision)
@@ -531,9 +540,9 @@ def verify(
             findings.append(
                 DriftFinding("generation_profile", item.revision, "membership_mismatch")
             )
-    for character_uid, _revision in sorted(
+    for character_uid, _revision, _locale in sorted(
         set(actual_characters) - expected_character_keys,
-        key=lambda key: (str(key[0]), key[1]),
+        key=lambda key: (str(key[0]), key[1], key[2]),
     ):
         findings.append(DriftFinding("character", str(character_uid), "membership_mismatch"))
     for chapter_uid, _revision, _locale in sorted(

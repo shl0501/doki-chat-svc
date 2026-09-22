@@ -156,6 +156,7 @@ class CompiledContentRepository:
             item.character_uid: item
             for item in release.memberships
             if isinstance(item, CompiledReleaseCharacter)
+            and item.locale == DEFAULT_CONTENT_LOCALE
         }
         for membership in membership_by_uid.values():
             character = next(
@@ -169,11 +170,15 @@ class CompiledContentRepository:
             )
             if character is None or character.display_order != membership.display_order:
                 raise ContentReleaseInvalid("compiled character membership is invalid")
+        # 캐릭터당 한 행이다 — 기본 언어 membership이 고른 버전만 카탈로그에 오른다.
+        selected_revisions = {
+            uid: item.character_revision for uid, item in membership_by_uid.items()
+        }
         candidates = sorted(
             (
                 character
                 for character in release.characters
-                if character.character_uid in membership_by_uid
+                if selected_revisions.get(character.character_uid) == character.revision
                 and (
                     after is None
                     or (character.display_order, character.character_uid) > after
@@ -215,34 +220,27 @@ class CompiledContentRepository:
                 for item in release.memberships
                 if isinstance(item, CompiledReleaseCharacter)
                 and item.character_uid == character_uid
+                and item.locale == DEFAULT_CONTENT_LOCALE
             ),
             None,
         )
         if membership is None:
             raise CharacterNotFound(str(character_uid))
-        character = release.character(character_uid)
-        chapters = tuple(
-            ChapterCatalogItem(
-                chapter_uid=item.chapter_uid,
-                chapter_slug=item.chapter_slug,
-                source_chapter_revision=item.source_chapter_revision,
-                number=item.number,
-                title=item.title,
-                goal=item.goal,
-                turn_limit=item.turn_limit,
-                entry_stage=item.entry_stage,
-                kernel_ready=item.kernel_ready,
-                mode=_chapter_mode(item.payload),
-                backgrounds=_chapter_backgrounds(item.payload),
-            )
-            for item in sorted(
-                (
-                    candidate
-                    for candidate in release.chapters
-                    if candidate.character_uid == character_uid
-                ),
-                key=lambda item: (item.number, item.chapter_uid),
-            )
+        # 표시값은 기본 언어 membership이 고른 버전에서 읽는다(Task 4가 availableLocales를
+        # 더할 때까지 카탈로그는 캐릭터당 한 행이다).
+        character = next(
+            (
+                item
+                for item in release.characters
+                if item.character_uid == character_uid
+                and item.revision == membership.character_revision
+            ),
+            None,
+        )
+        if character is None:
+            raise ContentReleaseInvalid("compiled character membership is invalid")
+        chapters = _journey_chapters(
+            release, character_uid, locale=DEFAULT_CONTENT_LOCALE
         )
         return CharacterDetail(
             character_uid=character.character_uid,
@@ -271,10 +269,19 @@ class CompiledContentRepository:
                 for item in release.memberships
                 if isinstance(item, CompiledReleaseCharacter)
                 and item.character_uid == character_uid
+                and item.locale == locale
             ),
             None,
         )
         if character_membership is None:
+            # locale을 무시하고 다시 본다 — 캐릭터가 이 release에 있으면 언어 문제다.
+            if any(
+                isinstance(item, CompiledReleaseCharacter) and item.character_uid == character_uid
+                for item in release.memberships
+            ):
+                raise LocaleNotAvailable(
+                    f"character {character_uid} has no {locale} content in this release"
+                )
             raise CharacterNotFound(str(character_uid))
         chapter_membership = next(
             (
@@ -434,7 +441,21 @@ def _materialize_compiled(
                 activity_revision, activity_payload, canonical_hash(activity_payload)
             )
 
-        journey_chapters = _journey_chapters(release, character.character_uid)
+        # 여정 목록은 pin된 챕터와 같은 언어여야 한다 — 두 언어가 같은 chapterUid를
+        # 재사용하므로, 언어를 고르지 않으면 한 챕터가 두 번 들어온다.
+        pinned_locale = next(
+            (
+                item.locale
+                for item in release.memberships
+                if isinstance(item, CompiledReleaseChapter)
+                and item.chapter_uid == chapter.chapter_uid
+                and item.chapter_revision == chapter.revision
+            ),
+            None,
+        )
+        journey_chapters = _journey_chapters(
+            release, character.character_uid, locale=pinned_locale
+        )
         next_chapter_id = None
         for index, item in enumerate(journey_chapters):
             if item.chapter_uid != chapter.chapter_uid:
@@ -520,8 +541,17 @@ def _materialize_compiled(
 
 
 def _journey_chapters(
-    release: CompiledRelease, character_uid: UUID
+    release: CompiledRelease, character_uid: UUID, *, locale: str | None = None
 ) -> tuple[ChapterCatalogItem, ...]:
+    # membership이 그 언어의 revision을 고른다. membership이 없는 합성 릴리스는
+    # 필터 없이 그대로 지나간다.
+    revisions = {
+        item.chapter_uid: item.chapter_revision
+        for item in release.memberships
+        if isinstance(item, CompiledReleaseChapter)
+        and item.character_uid == character_uid
+        and (locale is None or item.locale == locale)
+    }
     return tuple(
         ChapterCatalogItem(
             chapter_uid=item.chapter_uid,
@@ -537,7 +567,12 @@ def _journey_chapters(
             backgrounds=_chapter_backgrounds(item.payload),
         )
         for item in sorted(
-            (item for item in release.chapters if item.character_uid == character_uid),
+            (
+                item
+                for item in release.chapters
+                if item.character_uid == character_uid
+                and revisions.get(item.chapter_uid, item.revision) == item.revision
+            ),
             key=lambda item: (item.number, item.chapter_uid),
         )
     )

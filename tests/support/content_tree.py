@@ -17,6 +17,11 @@ from tests.support.paths import DATA_DIR
 
 REAL_DATA = DATA_DIR
 
+#: locale 픽스처가 쓰는 두 번째 언어 revision 이름. 실 저작 자산(Task 7)과 겹치지 않게
+#: `locale-fixture` 를 끼워 둔다.
+LOCALE_FIXTURE_QUEST_REVISION = "lee-seoyeon-quest-locale-fixture-en-v1"
+LOCALE_FIXTURE_PERSONA_REVISION = "lee-seoyeon-locale-fixture-en-r1"
+
 FIXTURE_QUEST_REVISION = "fixture-han-seoyun-quest-v1"
 FIXTURE_CHARACTER_ID = "fixture-han-seoyun"
 FIXTURE_PERSONA_REVISION = "han-seoyun-musical-r5"
@@ -87,3 +92,62 @@ def write_json(path: Path, payload: object) -> None:
 
     text = json.dumps(payload, ensure_ascii=False, indent=2) + "\n"
     path.write_text(text, encoding="utf-8", newline="\n")
+
+
+def build_multi_locale_tree(
+    root: Path, *, locale: str = "en", authored: bool = True
+) -> Path:
+    """ko 실트리를 복사해 두 번째 locale quest pointer 하나를 얹은 v2 manifest 트리.
+
+    authored=True는 그 언어의 quest·persona revision을 새로 저작한 매니페스트다 —
+    quest revision이 갈리면 챕터 aggregate revision이, persona revision이 갈리면
+    캐릭터 aggregate revision이 locale마다 달라진다. persona가 캐릭터 버전 payload에
+    실리므로, 이 갈림이 곧 "en run이 en persona를 읽는다"의 저작 쪽 전제다.
+    실제 en 자산 저작은 Task 7이고 여기서는 tmp 트리만 만든다.
+
+    authored=False는 그 저작을 빼먹은 매니페스트다 — 두 번째 locale pointer가 ko
+    revision을 그대로 가리켜서 membership만 생기고 내용은 ko다.
+    """
+
+    from tests.support.active_content import active_quest_revision
+    from tests.support.content import ACTIVE_CHARACTER_UID
+
+    data_dir = root / "data"
+    shutil.copytree(REAL_DATA, data_dir)
+    ko_revision = active_quest_revision(ACTIVE_CHARACTER_UID)
+    quest_path = data_dir / KIND_DIRECTORIES["quest"] / f"{ko_revision}.json"
+    localized_revision = ko_revision
+    if authored:
+        payload = json.loads(quest_path.read_text(encoding="utf-8"))
+        persona_dir = data_dir / KIND_DIRECTORIES["persona"]
+        persona = json.loads(
+            (persona_dir / f"{payload['personaRevision']}.json").read_text(encoding="utf-8")
+        )
+        persona["revision"] = LOCALE_FIXTURE_PERSONA_REVISION
+        persona["displayName"] = f"{persona['displayName']} ({locale})"
+        write_json(persona_dir / f"{LOCALE_FIXTURE_PERSONA_REVISION}.json", persona)
+        payload["questRevision"] = LOCALE_FIXTURE_QUEST_REVISION
+        payload["personaRevision"] = LOCALE_FIXTURE_PERSONA_REVISION
+        localized_revision = LOCALE_FIXTURE_QUEST_REVISION
+        write_json(
+            data_dir / KIND_DIRECTORIES["quest"] / f"{LOCALE_FIXTURE_QUEST_REVISION}.json",
+            payload,
+        )
+    pointers_dir = data_dir / "pointers"
+    v1 = json.loads((pointers_dir / "content-pointers-v1.json").read_text(encoding="utf-8"))
+    entries = [{**entry, "locale": "ko"} for entry in v1["pointers"]]
+    entries.append(
+        {
+            "kind": "quest",
+            "key": str(ACTIVE_CHARACTER_UID),
+            "state": "ACTIVE",
+            "revision": localized_revision,
+            "locale": locale,
+        }
+    )
+    write_json(
+        pointers_dir / "content-pointers-v2.json",
+        {"schemaVersion": "content-pointer-manifest-v2", "pointers": entries},
+    )
+    (pointers_dir / "content-pointers-v1.json").unlink()
+    return data_dir

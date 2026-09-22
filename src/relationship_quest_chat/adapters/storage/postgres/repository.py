@@ -636,6 +636,7 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
                 JOIN content.release_chapters rch
                   ON rch.release_id = rc.release_id
                  AND rch.character_uid = rc.character_uid
+                 AND rch.locale = rc.locale
                 WHERE rc.release_id = :release_id
                   AND rc.character_uid = :character_uid
                   AND rch.chapter_uid = :chapter_uid

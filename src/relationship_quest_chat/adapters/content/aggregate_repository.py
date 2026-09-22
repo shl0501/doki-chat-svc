@@ -56,6 +56,9 @@ _after_uid = sa.bindparam(
     "after_uid", value=UUID("00000000-0000-0000-0000-000000000000"), type_=sa.Uuid()
 )
 _page_limit = sa.bindparam("page_limit", value=21, type_=sa.Integer)
+#: 카탈로그는 캐릭터당 한 행이다 — 기본 언어 membership이 표시값을 고른다.
+#: availableLocales 집계는 Task 4다.
+_catalog_locale = sa.bindparam("catalog_locale", value=DEFAULT_CONTENT_LOCALE, type_=sa.Text)
 
 LIST_CHARACTERS_QUERY = (
     sa.select(
@@ -76,6 +79,7 @@ LIST_CHARACTERS_QUERY = (
     )
     .where(
         release_characters.c.release_id == _release_id,
+        release_characters.c.locale == _catalog_locale,
         sa.or_(
             _after_order.is_(None),
             sa.tuple_(
@@ -122,6 +126,7 @@ CHARACTER_DETAIL_QUERY = (
             sa.and_(
                 release_chapters.c.release_id == release_characters.c.release_id,
                 release_chapters.c.character_uid == release_characters.c.character_uid,
+                release_chapters.c.locale == release_characters.c.locale,
             ),
         )
         .outerjoin(
@@ -132,28 +137,35 @@ CHARACTER_DETAIL_QUERY = (
     .where(
         release_characters.c.release_id == sa.bindparam("detail_release_id"),
         release_characters.c.character_uid == sa.bindparam("detail_character_uid"),
+        release_characters.c.locale == _catalog_locale,
     )
     .order_by(release_chapters.c.number, release_chapters.c.chapter_uid)
 )
 
-_character_version_id = (
-    sa.select(release_characters.c.character_version_id)
-    .where(
-        release_characters.c.release_id == sa.bindparam("release_id"),
-        release_characters.c.character_uid == sa.bindparam("character_uid"),
+#: run이 pin할 세 버전. 캐릭터도 locale 축이므로(migration 0026) 두 membership을
+#: 같은 언어로 맞물려 읽는다 — 스냅샷 FK가 강제하는 조합과 같은 조합이다.
+RUN_MEMBERSHIP_QUERY = (
+    sa.select(
+        release_characters.c.character_version_id,
+        release_chapters.c.chapter_version_id,
+        release_chapters.c.generation_profile_version_id,
     )
-    .scalar_subquery()
-)
-
-RUN_MEMBERSHIP_QUERY = sa.select(
-    _character_version_id.label("character_version_id"),
-    release_chapters.c.chapter_version_id,
-    release_chapters.c.generation_profile_version_id,
-).where(
-    release_chapters.c.release_id == sa.bindparam("release_id"),
-    release_chapters.c.character_uid == sa.bindparam("character_uid"),
-    release_chapters.c.chapter_uid == sa.bindparam("chapter_uid"),
-    release_chapters.c.locale == sa.bindparam("membership_locale"),
+    .select_from(
+        release_chapters.join(
+            release_characters,
+            sa.and_(
+                release_characters.c.release_id == release_chapters.c.release_id,
+                release_characters.c.character_uid == release_chapters.c.character_uid,
+                release_characters.c.locale == release_chapters.c.locale,
+            ),
+        )
+    )
+    .where(
+        release_chapters.c.release_id == sa.bindparam("release_id"),
+        release_chapters.c.character_uid == sa.bindparam("character_uid"),
+        release_chapters.c.chapter_uid == sa.bindparam("chapter_uid"),
+        release_chapters.c.locale == sa.bindparam("membership_locale"),
+    )
 )
 
 
@@ -351,6 +363,7 @@ class PostgresContentRepository:
                                 release_characters.c.release_id == release_chapters.c.release_id,
                                 release_characters.c.character_uid
                                 == release_chapters.c.character_uid,
+                                release_characters.c.locale == release_chapters.c.locale,
                             ),
                         )
                         .where(
@@ -523,6 +536,9 @@ class PostgresContentRepository:
                         character_uid=compiled_character.character_uid,
                         character_revision=compiled_character.revision,
                         display_order=compiled_character.display_order,
+                        # 챕터 행들이 이미 한 언어로 좁혀져 있다 — 캐릭터 membership도
+                        # 같은 언어여야 여정 목록이 그 언어 안에서만 이어진다.
+                        locale=chapter_rows[0]["membership_locale"],
                     ),
                     *(
                         CompiledReleaseChapter(

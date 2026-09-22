@@ -41,13 +41,17 @@ class AggregateCompileError(ValueError):
 class _ReleaseAccumulator:
     """locale 루프가 함께 채우는 릴리스 적재함.
 
-    캐릭터는 uid마다 하나, 챕터 버전은 (chapterUid, revision)마다 하나, generation
-    profile은 revision마다 하나다 — locale이 달라도 같은 자산을 가리키면 버전은 하나고
-    언어는 chapter membership 축에만 남는다.
+    버전은 (uid, revision)마다 하나, generation profile은 revision마다 하나다 —
+    두 언어가 같은 revision을 가리키면 버전 행은 하나다. membership은 언어 축을
+    가진다: 캐릭터는 (characterUid, locale), 챕터는 (chapterUid, locale)마다 하나다
+    (migration 0026). persona가 캐릭터 버전 payload에 실리므로 캐릭터 membership에도
+    언어가 있어야 en run이 en persona를 pin한다.
     """
 
-    characters: dict[UUID, CompiledCharacterVersion] = field(default_factory=dict)
-    character_memberships: dict[UUID, CompiledReleaseCharacter] = field(default_factory=dict)
+    characters: dict[tuple[UUID, str], CompiledCharacterVersion] = field(default_factory=dict)
+    character_memberships: dict[tuple[UUID, str], CompiledReleaseCharacter] = field(
+        default_factory=dict
+    )
     chapters: dict[tuple[UUID, str], CompiledChapterVersion] = field(default_factory=dict)
     chapter_memberships: list[CompiledReleaseChapter] = field(default_factory=list)
     generation_profiles: dict[str, CompiledGenerationProfileVersion] = field(default_factory=dict)
@@ -127,7 +131,7 @@ class AggregateCompiler:
 
         characters = sorted(
             release.characters.values(),
-            key=lambda item: (item.display_order, str(item.character_uid)),
+            key=lambda item: (item.display_order, str(item.character_uid), item.revision),
         )
         chapters = sorted(
             release.chapters.values(),
@@ -142,9 +146,12 @@ class AggregateCompiler:
                 str(item.chapter_uid),
             ),
         )
-        memberships = tuple(release.character_memberships.values()) + tuple(
-            release.chapter_memberships
-        )
+        memberships = tuple(
+            sorted(
+                release.character_memberships.values(),
+                key=lambda item: (item.display_order, str(item.character_uid), item.locale),
+            )
+        ) + tuple(release.chapter_memberships)
         compiled = CompiledRelease(
             characters=tuple(characters),
             chapters=tuple(chapters),
@@ -211,15 +218,16 @@ class AggregateCompiler:
             sources=character_sources,
             payload_hash=canonical_hash(character_projection),
         )
-        # 캐릭터 membership은 locale 축을 갖지 않는다(0025 그대로) — 먼저 도는
-        # 언어의 버전이 캐릭터 자리를 차지한다.
-        release.characters.setdefault(quest.character_uid, character)
+        # 버전은 (uid, revision)마다 하나고, membership은 언어마다 하나다 — 두 언어가
+        # 같은 revision을 가리키면 버전 행 하나를 두 membership이 공유한다.
+        release.characters.setdefault((quest.character_uid, character_revision), character)
         release.character_memberships.setdefault(
-            quest.character_uid,
+            (quest.character_uid, locale),
             CompiledReleaseCharacter(
                 character_uid=quest.character_uid,
                 character_revision=character_revision,
                 display_order=quest.display_order,
+                locale=locale,
             ),
         )
 

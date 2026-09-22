@@ -926,7 +926,9 @@ CREATE TABLE content.release_characters (
     release_id text NOT NULL,
     character_uid uuid NOT NULL,
     character_version_id bigint NOT NULL,
-    display_order integer NOT NULL
+    display_order integer NOT NULL,
+    locale text DEFAULT 'ko'::text NOT NULL,
+    CONSTRAINT ck_content_release_characters_locale CHECK ((locale ~ '^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$'::text))
 );
 
 
@@ -1668,7 +1670,7 @@ ALTER TABLE ONLY content.release_chapters
 --
 
 ALTER TABLE ONLY content.release_characters
-    ADD CONSTRAINT pk_content_release_characters PRIMARY KEY (release_id, character_uid);
+    ADD CONSTRAINT pk_content_release_characters PRIMARY KEY (release_id, character_uid, locale);
 
 
 --
@@ -1733,6 +1735,14 @@ ALTER TABLE ONLY content.release_chapters
 
 ALTER TABLE ONLY content.release_chapters
     ADD CONSTRAINT uq_release_chapters_snapshot_target UNIQUE (release_id, character_uid, chapter_uid, chapter_version_id, generation_profile_version_id);
+
+
+--
+-- Name: release_characters uq_release_characters_locale_snapshot; Type: CONSTRAINT; Schema: content; Owner: -
+--
+
+ALTER TABLE ONLY content.release_characters
+    ADD CONSTRAINT uq_release_characters_locale_snapshot UNIQUE (release_id, character_uid, locale, character_version_id);
 
 
 --
@@ -2584,7 +2594,7 @@ ALTER TABLE ONLY content.release_chapters
 --
 
 ALTER TABLE ONLY content.release_chapters
-    ADD CONSTRAINT fk_content_release_chapters_release_character FOREIGN KEY (release_id, character_uid) REFERENCES content.release_characters(release_id, character_uid) ON DELETE RESTRICT;
+    ADD CONSTRAINT fk_content_release_chapters_release_character FOREIGN KEY (release_id, character_uid, locale) REFERENCES content.release_characters(release_id, character_uid, locale) ON DELETE RESTRICT;
 
 
 --
@@ -2736,7 +2746,7 @@ ALTER TABLE ONLY runtime.run_content_snapshots
 --
 
 ALTER TABLE ONLY runtime.run_content_snapshots
-    ADD CONSTRAINT fk_run_content_snapshots_character_membership FOREIGN KEY (release_id, character_uid, character_version_id) REFERENCES content.release_characters(release_id, character_uid, character_version_id) ON DELETE RESTRICT;
+    ADD CONSTRAINT fk_run_content_snapshots_character_membership FOREIGN KEY (release_id, character_uid, locale, character_version_id) REFERENCES content.release_characters(release_id, character_uid, locale, character_version_id) ON DELETE RESTRICT;
 
 
 --
