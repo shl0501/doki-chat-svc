@@ -162,6 +162,52 @@ def locale_incomplete_characters(
 
 
 @dataclass(frozen=True, slots=True)
+class LocaleMembershipGap:
+    """한 캐릭터의 캐릭터 membership locale 집합과 챕터 membership locale 집합의 차이."""
+
+    character_uid: UUID
+    character_slug: str | None
+    character_locales: tuple[str, ...]
+    chapter_locales: tuple[str, ...]
+
+    @property
+    def differing(self) -> tuple[str, ...]:
+        return tuple(
+            sorted(set(self.character_locales) ^ set(self.chapter_locales))
+        )
+
+
+def locale_membership_gaps(compiled: CompiledRelease) -> tuple[LocaleMembershipGap, ...]:
+    """완전성 게이트 2: 캐릭터 축과 챕터 축이 같은 언어 집합을 나르는지 본다.
+
+    `locale_incomplete_characters` 는 한 캐릭터의 챕터들끼리만 대조하므로, 그 언어의
+    챕터가 **하나도** 없는 매니페스트는 통과한다 — quest pointer 만 있으면 캐릭터
+    membership 은 챕터를 돌기 전에 만들어지기 때문이다. 그러면 카탈로그의
+    `availableLocales` 는 그 언어를 광고하는데 run 생성은 409 로 거절한다. 발행 전에
+    닫는다. DB 를 보지 않는 순수 함수다.
+    """
+
+    slugs = {item.character_uid: item.character_slug for item in compiled.characters}
+    character_locales = compiled.locales_by_character()
+    chapter_locales: dict[UUID, set[str]] = {}
+    for item in compiled.memberships:
+        if isinstance(item, CompiledReleaseChapter):
+            chapter_locales.setdefault(item.character_uid, set()).add(item.locale)
+    gaps = [
+        LocaleMembershipGap(
+            character_uid=character_uid,
+            character_slug=slugs.get(character_uid),
+            character_locales=tuple(sorted(character_locales.get(character_uid, ()))),
+            chapter_locales=tuple(sorted(chapter_locales.get(character_uid, ()))),
+        )
+        for character_uid in set(character_locales) | set(chapter_locales)
+        if set(character_locales.get(character_uid, ()))
+        != set(chapter_locales.get(character_uid, ()))
+    ]
+    return tuple(sorted(gaps, key=lambda gap: str(gap.character_uid)))
+
+
+@dataclass(frozen=True, slots=True)
 class _LocalizedChapter:
     """한 (챕터, locale) membership 과 그것이 고른 컴파일 산출물들.
 
@@ -413,13 +459,24 @@ def _reject_incomplete_locales(compiled: CompiledRelease) -> None:
     incomplete = locale_incomplete_characters(
         item for item in compiled.memberships if isinstance(item, CompiledReleaseChapter)
     )
-    if not incomplete:
+    if incomplete:
+        named = ", ".join(f"{slugs.get(uid) or '?'} ({uid})" for uid in incomplete)
+        raise ContentPublishError(
+            "release chapters are missing locales for some characters: "
+            f"{named}; every chapter of a character, FREE_CHAT included, must carry the "
+            "same locale set"
+        )
+    gaps = locale_membership_gaps(compiled)
+    if not gaps:
         return
-    named = ", ".join(f"{slugs.get(uid) or '?'} ({uid})" for uid in incomplete)
+    first = gaps[0]
     raise ContentPublishError(
-        "release chapters are missing locales for some characters: "
-        f"{named}; every chapter of a character, FREE_CHAT included, must carry the "
-        "same locale set"
+        "release character and chapter memberships are missing locales for some "
+        f"characters: {first.character_slug or '?'} ({first.character_uid}) carries "
+        f"character locales {list(first.character_locales)} but chapter locales "
+        f"{list(first.chapter_locales)}; locales {list(first.differing)} have content "
+        "on one axis only. A locale the character carries must also carry that "
+        "character's chapters — the catalog advertises it and run create would refuse it"
     )
 
 
@@ -846,10 +903,12 @@ __all__ = [
     "ContentReleaseHeadConflict",
     "DriftFinding",
     "ImmutableContentChanged",
+    "LocaleMembershipGap",
     "PublishReport",
     "SharedLocaleAsset",
     "StructuralMismatch",
     "locale_incomplete_characters",
+    "locale_membership_gaps",
     "_reuse_or_insert_version",
     "publish",
     "shared_default_locale_assets",

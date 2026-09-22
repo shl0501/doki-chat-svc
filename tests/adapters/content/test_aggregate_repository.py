@@ -20,6 +20,7 @@ from relationship_quest_chat.adapters.content.compiled_repository import (
     _encode_cursor,
 )
 from relationship_quest_chat.adapters.storage.postgres.content_schema import (
+    character_versions,
     release_characters,
 )
 from relationship_quest_chat.application.errors import (
@@ -893,3 +894,68 @@ def test_postgres_ko_only_catalog_reports_the_default_locale_only(pg_content_cle
         item.available_locales for item in repository.list_characters(limit=100).items
     } == {("ko",)}
     assert repository.character_detail(FIRST_CHARACTER_UID).available_locales == ("ko",)
+
+
+@pytest.mark.pg
+def test_postgres_catalog_fails_closed_when_seeded_locales_disagree(pg_content_clean) -> None:
+    """발행 게이트를 우회해 들어온 행도 카탈로그에서 닫는다.
+
+    캐릭터 membership 만 en 을 나르면 카탈로그는 열리지 않는 언어를 광고하고 run 생성은
+    409 를 돌려준다. 손으로 넣은 행(또는 중단된 발행)이 그 상태를 만들 수 있으므로
+    서빙 경로도 compiled adapter 와 같은 판정을 한다.
+    """
+
+    report = publish(data_dir=DATA, engine=pg_content_clean)
+    repository = PostgresContentRepository(pg_content_clean)
+    other_uid = next(
+        item.character_uid
+        for item in repository.list_characters(limit=100).items
+        if item.character_uid != FIRST_CHARACTER_UID
+    )
+    with pg_content_clean.begin() as connection:
+        ko_row = (
+            connection.execute(
+                sa.select(release_characters).where(
+                    release_characters.c.release_id == report.release_id,
+                    release_characters.c.character_uid == FIRST_CHARACTER_UID,
+                )
+            )
+            .mappings()
+            .one()
+        )
+        version = (
+            connection.execute(
+                sa.select(character_versions).where(
+                    character_versions.c.id == ko_row["character_version_id"]
+                )
+            )
+            .mappings()
+            .one()
+        )
+        # 스키마가 두 언어의 같은 버전 pin 을 막으므로(uq_release_characters_snapshot_target)
+        # en membership 이 가리킬 캐릭터 버전 행을 하나 심는다.
+        seeded_version_id = connection.execute(
+            sa.insert(character_versions)
+            .values(
+                **{
+                    key: value
+                    for key, value in version.items()
+                    if key not in {"id", "revision"}
+                },
+                revision=f"{version['revision']}-seeded-en",
+            )
+            .returning(character_versions.c.id)
+        ).scalar_one()
+        # 챕터 membership 없이 캐릭터 membership 만 en 을 나르는 행.
+        connection.execute(
+            sa.insert(release_characters).values(
+                **{**ko_row, "locale": "en", "character_version_id": seeded_version_id}
+            )
+        )
+
+    with pytest.raises(ContentReleaseInvalid):
+        repository.list_characters(limit=100)
+    with pytest.raises(ContentReleaseInvalid):
+        repository.character_detail(FIRST_CHARACTER_UID)
+    # 단일 팩 조회는 요청한 캐릭터만 본다 — 남의 깨진 팩이 이 요청을 죽이지 않는다.
+    assert repository.character_detail(other_uid).available_locales == ("ko",)

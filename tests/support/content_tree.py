@@ -197,6 +197,7 @@ def build_multi_locale_tree(
     localized_prompt_chain: bool = False,
     share_persona: bool = False,
     drop_free_chat: bool = False,
+    drop_all_chapters: bool = False,
     runtime_overrides: Mapping[str, object] | None = None,
 ) -> Path:
     """ko 실트리를 복사해 두 번째 locale quest pointer 하나를 얹은 v2 manifest 트리.
@@ -217,6 +218,9 @@ def build_multi_locale_tree(
     - share_persona: 그 체인은 저작하고 persona 만 ko 를 그대로 쓴다. character
       revision 은 quest revision 때문에 갈리지만 persona 본문은 한국어로 남는 구멍이다.
     - drop_free_chat: 그 언어 quest 에서 FREE_CHAT 챕터를 뺀다(완전성 게이트).
+    - drop_all_chapters: 그 언어 quest 를 챕터 없이 둔다. quest pointer 만으로 캐릭터
+      membership 은 생기고 챕터 membership 은 하나도 안 생긴다 — 챕터끼리 대조하는
+      완전성 게이트가 못 보는 모양이라 캐릭터 축·챕터 축 대조가 필요하다.
     - runtime_overrides: 그 언어 첫 챕터 정의의 `runtime` 블록에 덮어쓸 값. 구조
       동일성 게이트가 보는 블록을 갈라 놓는다.
     """
@@ -242,6 +246,8 @@ def build_multi_locale_tree(
             _localize_prompt_chain(data_dir, payload, runtime_overrides=runtime_overrides)
         if drop_free_chat:
             _drop_free_chat_chapters(data_dir, payload)
+        if drop_all_chapters:
+            payload["chapters"] = []
         payload["questRevision"] = LOCALE_FIXTURE_QUEST_REVISION
         localized_revision = LOCALE_FIXTURE_QUEST_REVISION
         write_json(

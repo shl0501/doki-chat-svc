@@ -89,7 +89,7 @@ def test_catalog_service_converts_detail_without_runtime_payloads() -> None:
     assert all("payload" not in chapter for chapter in detail["chapters"])
 
 
-def test_ko_only_catalog_exposes_available_locales_as_ko(tmp_path) -> None:
+def test_ko_only_catalog_exposes_available_locales_as_ko() -> None:
     """ko-only 릴리스는 모든 캐릭터가 ["ko"]다 — 다른 필드는 그대로다."""
 
     service = _service()

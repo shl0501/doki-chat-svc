@@ -8,6 +8,7 @@ from threading import Lock
 from uuid import UUID
 
 import sqlalchemy as sa
+from sqlalchemy.dialects.postgresql import aggregate_order_by
 
 from relationship_quest_chat.adapters.content.compiled_repository import (
     _decode_cursor,
@@ -79,8 +80,64 @@ def _character_locales(release_param: sa.BindParameter) -> sa.Subquery:
     )
 
 
+def _locale_axis(table: sa.Table, release_param: sa.BindParameter, character_param) -> sa.Subquery:
+    column = table.alias()
+    conditions = [column.c.release_id == release_param]
+    if character_param is not None:
+        conditions.append(column.c.character_uid == character_param)
+    return (
+        sa.select(
+            column.c.character_uid.label("character_uid"),
+            sa.func.array_agg(
+                aggregate_order_by(sa.distinct(column.c.locale), column.c.locale.asc())
+            ).label("locales"),
+        )
+        .where(*conditions)
+        .group_by(column.c.character_uid)
+        .subquery()
+    )
+
+
+def _locale_disagreement_query(
+    release_param: sa.BindParameter, character_param=None
+) -> sa.Select:
+    """캐릭터 축과 챕터 축이 같은 언어를 나르지 않는 캐릭터.
+
+    발행 게이트(`locale_membership_gaps`)가 같은 불변식을 앞에서 막지만, 서빙은
+    게이트를 거치지 않은 행(손으로 넣은 행, 중단된 발행)도 읽는다. 카탈로그가 run 이
+    열 수 없는 언어를 광고하느니 닫는 편이 낫다 — compiled adapter 와 같은 판정이다.
+    묶음 질의 두 개를 FULL OUTER JOIN 한다(캐릭터마다 질의하지 않는다).
+    """
+
+    characters_axis = _locale_axis(release_characters, release_param, character_param)
+    chapters_axis = _locale_axis(release_chapters, release_param, character_param)
+    return (
+        sa.select(
+            sa.func.coalesce(
+                characters_axis.c.character_uid, chapters_axis.c.character_uid
+            ).label("character_uid")
+        )
+        .select_from(
+            sa.join(
+                characters_axis,
+                chapters_axis,
+                characters_axis.c.character_uid == chapters_axis.c.character_uid,
+                full=True,
+            )
+        )
+        .where(characters_axis.c.locales.is_distinct_from(chapters_axis.c.locales))
+        .limit(1)
+    )
+
+
 LIST_CHARACTER_LOCALES = _character_locales(_release_id)
 DETAIL_CHARACTER_LOCALES = _character_locales(_detail_release_id)
+#: 목록은 릴리스 전체를, 단일 팩은 요청한 캐릭터만 본다 — 다른 캐릭터의 깨진 팩이 단일
+#: 팩 조회를 실패시키지 않는다는 계약을 지킨다.
+LIST_LOCALE_DISAGREEMENTS = _locale_disagreement_query(_release_id)
+DETAIL_LOCALE_DISAGREEMENTS = _locale_disagreement_query(
+    _detail_release_id, sa.bindparam("detail_character_uid")
+)
 
 LIST_CHARACTERS_QUERY = (
     sa.select(
@@ -249,6 +306,15 @@ class PostgresContentRepository:
                 )
             ).scalar_one():
                 raise InvalidPagination("catalog cursor release does not exist")
+            if (
+                connection.execute(
+                    LIST_LOCALE_DISAGREEMENTS, {"release_id": release_id}
+                ).scalar_one_or_none()
+                is not None
+            ):
+                raise ContentReleaseInvalid(
+                    "published release character and chapter locales disagree"
+                )
             rows = tuple(
                 connection.execute(
                     LIST_CHARACTERS_QUERY,
@@ -287,6 +353,19 @@ class PostgresContentRepository:
         with self._engine.connect() as connection:
             connection.exec_driver_sql("SET TRANSACTION READ ONLY")
             selected_release = self._release_id(connection, release_id)
+            if (
+                connection.execute(
+                    DETAIL_LOCALE_DISAGREEMENTS,
+                    {
+                        "detail_release_id": selected_release,
+                        "detail_character_uid": character_uid,
+                    },
+                ).scalar_one_or_none()
+                is not None
+            ):
+                raise ContentReleaseInvalid(
+                    "published release character and chapter locales disagree"
+                )
             rows = tuple(
                 connection.execute(
                     CHARACTER_DETAIL_QUERY,

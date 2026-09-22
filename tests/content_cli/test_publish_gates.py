@@ -23,14 +23,19 @@ from uuid import UUID
 import pytest
 import sqlalchemy as sa
 
+from relationship_quest_chat.content_cli.compiler import AggregateCompileError
 from relationship_quest_chat.content_cli.publish import (
     ContentPublishError,
+    _reject_incomplete_locales,
     locale_incomplete_characters,
+    locale_membership_gaps,
     publish,
     verify,
 )
 from relationship_quest_chat.domain.content.aggregates import (
+    CompiledRelease,
     CompiledReleaseChapter,
+    CompiledReleaseCharacter,
     GenerationModelConfigSelection,
 )
 from scripts.db_ops.content_release import _parser
@@ -126,6 +131,95 @@ def test_publish_accepts_the_default_locale_tree() -> None:
 
     with pytest.raises(AssertionError, match="publish touched the engine"):
         _publish(DATA_DIR)
+
+
+def test_a_locale_quest_without_chapters_never_reaches_the_gate(tmp_path: Path) -> None:
+    """바깥 문 — 챕터를 하나도 묶지 않은 quest 는 컴파일에서 먼저 막힌다.
+
+    캐릭터 membership 은 챕터를 돌기 전에 만들어지므로, 이 트리가 컴파일됐다면 en
+    캐릭터 membership 하나에 en 챕터 membership 이 0개인 릴리스가 됐을 것이다.
+    안쪽 문(`locale_membership_gaps`)은 그 상태를 직접 판정한다.
+    """
+
+    data_dir = build_multi_locale_tree(tmp_path, drop_all_chapters=True)
+
+    with pytest.raises(AggregateCompileError, match="at least one chapter"):
+        _publish(data_dir)
+
+
+def _character_membership(
+    character_uid: UUID, locale: str, *, revision: str = "c1"
+) -> CompiledReleaseCharacter:
+    return CompiledReleaseCharacter(
+        character_uid=character_uid,
+        character_revision=revision,
+        display_order=1,
+        locale=locale,
+    )
+
+
+def _release(*memberships) -> CompiledRelease:
+    return CompiledRelease(
+        characters=(),
+        chapters=(),
+        generation_profiles=(),
+        memberships=tuple(memberships),
+        manifest_hash="hash-for-gate-unit-tests",
+    )
+
+
+def test_locale_membership_gaps_reports_a_locale_with_no_chapters() -> None:
+    """캐릭터만 그 언어를 나르면 카탈로그가 열리지 않는 언어를 광고하게 된다."""
+
+    release = _release(
+        _character_membership(_CHARACTER_A, "ko"),
+        _character_membership(_CHARACTER_A, "en"),
+        _membership(_CHARACTER_A, _CHAPTER_1, "ko"),
+    )
+
+    gap = locale_membership_gaps(release)[0]
+    assert gap.character_uid == _CHARACTER_A
+    assert gap.character_locales == ("en", "ko")
+    assert gap.chapter_locales == ("ko",)
+    assert gap.differing == ("en",)
+
+
+def test_locale_membership_gaps_reports_chapters_without_a_character() -> None:
+    """반대 방향도 같다 — 그 언어 캐릭터 버전이 없으면 en run 이 ko persona 를 읽는다."""
+
+    release = _release(
+        _character_membership(_CHARACTER_A, "ko"),
+        _membership(_CHARACTER_A, _CHAPTER_1, "ko"),
+        _membership(_CHARACTER_A, _CHAPTER_1, "en"),
+    )
+
+    assert locale_membership_gaps(release)[0].differing == ("en",)
+
+
+def test_locale_membership_gaps_accepts_agreeing_axes() -> None:
+    release = _release(
+        _character_membership(_CHARACTER_A, "ko"),
+        _character_membership(_CHARACTER_A, "en"),
+        _membership(_CHARACTER_A, _CHAPTER_1, "ko"),
+        _membership(_CHARACTER_A, _CHAPTER_1, "en"),
+        _character_membership(_CHARACTER_B, "ko"),
+        _membership(_CHARACTER_B, _CHAPTER_2, "ko"),
+    )
+
+    assert locale_membership_gaps(release) == ()
+
+
+def test_publish_names_the_character_and_the_differing_locales(tmp_path: Path) -> None:
+    """게이트 메시지가 캐릭터 slug 와 어느 언어가 갈렸는지를 싣는다."""
+
+    release = _release(
+        _character_membership(ACTIVE_CHARACTER_UID, "ko"),
+        _character_membership(ACTIVE_CHARACTER_UID, "en"),
+        _membership(ACTIVE_CHARACTER_UID, _CHAPTER_1, "ko"),
+    )
+
+    with pytest.raises(ContentPublishError, match=r"character and chapter memberships"):
+        _reject_incomplete_locales(release)
 
 
 def _membership(character_uid: UUID, chapter_uid: UUID, locale: str) -> CompiledReleaseChapter:
