@@ -100,6 +100,7 @@
 
 ## 스펙 밖에서만 기록된 번복
 
+- **통화 이어하기(api-svc 소유)**: api-svc `docs/superpowers/specs/2026-09-22-resumable-call-design.md`. 이탈한 통화는 finalize·포기 전까지 같은 call_id·같은 run으로 이어진다. chat-svc의 "접속은 늘 새 run" 세션 규칙은 그대로이고 코드 변경 없음 — api-svc가 열린 통화 동안 묶인 run을 재사용한다. 이 저장소에는 스펙 없음.
 - **오프닝 소유권**: 08-15 고정 → 08-29 생성 → 현행 authored opening(챕터 콘텐츠 + voice-svc 자산 UUID `audioRef`; api-svc가 voice-svc를 통해 URL을 조회). 옛 상대 경로는 runtime에서 음성 없음으로 읽는다. 마지막 전환의 정본은 `docs/deployment/chat-svc-internal-api.md`뿐. 스펙 없음.
 - **09-07 문장 선택 철회**: `docs/evaluations/2026-09-07-single-call-speech-acts.md`(frame v26). 스펙 계층에는 기록 없음.
 - **음성 선택 wire → `voice_id` 직접 지정**: 08-17 §"2026-08-18 wire 확정"의 `character_id`·`user_id` 전송과 voice-service 쪽 캐릭터 매핑·사용자 오버라이드 → api-svc `character.voice_id`(api-svc `llmwiki/decisions/ADR-0018-character-voice-id-uuid.md`)를 세션 `voiceId`로 받아 run에 pin하고 발화 접수에 `voice_id`로 보낸다. chat-svc·voice-service는 연결 정보를 갖지 않는다. 정본은 `docs/deployment/chat-svc-outbound-internal-api.md`. 스펙 없음.

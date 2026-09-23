@@ -65,6 +65,10 @@ dispatch로 나가고, 같은 회선의 재요청(`READY_REPLAY`)은 보내지 �
 않는다. 배경은 CLUB/HOTEL_CAFE/HOTEL_LOUNGE 3종 중 하나를 pin한다. 통화는 그 캐릭터의 가장 최근 run
 계보에 이어 붙어 늘 새 run으로 열리고(재개 없음), `/end`로 직접 끊거나 다음 접속이 못 받은 통화를
 자동으로 닫는다. 통화 전사도 carryover와 같은 정책으로 요약 없이 누적되며 compaction은 아직 없다.
+"재개 없음"은 chat-svc 세션 생성 규칙이다 — 제품상 통화 이어하기는 api-svc가 소유한다
+(api-svc `docs/superpowers/specs/2026-09-22-resumable-call-design.md`): api-svc가 열린 통화
+동안 intent에 묶인 run을 재사용해 새 세션을 열지 않으므로, 게이트 챕터든 FREE_CHAT이든 이탈 뒤
+재진입은 같은 run으로 이어진다. chat-svc는 이 결정으로 바뀐 코드가 없다.
 
 **안전.** 플랫폼 안전 정책은 `application/safety.py`의 `SafetyPolicy`(`ALLOW`/`BLOCK`/`OBSERVE`,
 `SAFE_BOUNDARY_RESPONSE`)가 일반 턴·오프닝·finalize 출력에 걸고 `safety.decision` 운영 이벤트를 낸다.
