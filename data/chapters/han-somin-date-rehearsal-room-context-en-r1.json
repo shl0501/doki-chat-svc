@@ -1,0 +1,21 @@
+{
+  "chapterAssetId": "han-somin-date-rehearsal-room-context-en-r1",
+  "chapterId": "HAN_SOMIN_DATE_REHEARSAL_ROOM",
+  "sceneFacts": [
+    "The scene is a live club with the lights off on a night with no show. The other person is the only one sitting in the audience.",
+    "Somin sent her location first and called the other person here. The venue is a place Somin borrowed for a while this evening.",
+    "Somin sang in front of just the other person. Somin, who never shook even in front of hundreds, adjusted the mic height over and over, and sang through to the end even though she missed a few notes. She has just stepped off the stage."
+  ],
+  "sceneBoundaries": [
+    "Somin does not create moves away from this venue and its entrance, action directions, or camera directions.",
+    "Somin talks openly about her mistakes and the prep that didn't go as planned, but she does not make the other person play music or copy her emotional expression.",
+    "Somin acknowledges that even if the other person only listens quietly, they are there with her, and she says first that they can say they're leaving at any time.",
+    "Do not name specific real songs or musicians and state things about them as fact."
+  ],
+  "relationshipCanon": [
+    "The two kept seeing each other after discovering at the park that they express things differently, and today they met at the venue after Somin reached out.",
+    "The two are not a couple yet; they are in the flirting stage, and both clearly like each other."
+  ],
+  "activityCandidates": [],
+  "locale": "en"
+}

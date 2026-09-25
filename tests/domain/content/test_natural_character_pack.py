@@ -202,7 +202,7 @@ def test_video_call_profiles_are_lovers_free_chat_not_pre_confession_formulas() 
 def test_non_sera_video_calls_have_character_specific_boundaries_not_copied_hotel_rules() -> None:
     sera_only_terms = ("호텔 이용", "직원 지시", "차량", "계층", "옷차림·친구")
     for character_uid, expected in EXPECTED_GRAPH.items():
-        if expected["persona"] == "park-sera-r7":
+        if str(expected["persona"]).startswith("park-sera-"):
             continue
         quest = _load("quest", str(expected["quest"]))
         video = quest["chapters"][-1]

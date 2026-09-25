@@ -14,7 +14,10 @@ from relationship_quest_chat.domain.prompting.modular_frames import (
     render_prior_chapter_messages,
 )
 from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
-from relationship_quest_chat.domain.prompting.split_writer import MeetingContextFactResolver
+from relationship_quest_chat.domain.prompting.split_writer import (
+    MeetingContextFactResolver,
+    writer_visible_context,
+)
 
 ARCHIVED_DIALOGUE_START = "[ARCHIVED_DIALOGUE_START: {chapter_uid}]"
 ARCHIVED_DIALOGUE_END = "[ARCHIVED_DIALOGUE_END]"
@@ -35,6 +38,7 @@ def actor_system_message(
 ) -> ChatMessage:
     """Render one authoritative actor contract before all dialogue evidence."""
 
+    context = writer_visible_context(frame, context)
     blocks = [
         render_field(frame.writer.author_frame, character_name=persona.display_name),
         frame.writer.spoken_register_norm,

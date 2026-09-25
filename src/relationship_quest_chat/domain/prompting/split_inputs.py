@@ -36,6 +36,7 @@ from relationship_quest_chat.domain.prompting.relationship_profiles import (
     ChapterRelationshipProfileSpec,
 )
 from relationship_quest_chat.domain.prompting.spoken_dialogue import SpeechEditPolicy
+from relationship_quest_chat.domain.relationship.mood import MoodStep
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,6 +52,8 @@ class DialoguePromptInput:
     # `writer_register="v2"` — see `split_writer.r5_author_frame_text`. Defaults to
     # None so every existing constructor call stays valid.
     user_display_name: str | None = None
+    #: 지금 마음 단계. None이면 챕터 시작 단계로 렌더한다(평가 전, 게이트 없는 챕터).
+    mood: MoodStep | None = None
 
     def __post_init__(self) -> None:
         _validate_common_input(

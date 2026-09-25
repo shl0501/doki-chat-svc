@@ -1,0 +1,72 @@
+{
+  "schemaVersion": "chapter-definition-v2",
+  "chapterRevision": "seo-jian-date-walk-home-en-v1",
+  "chapterId": "SEO_JIAN_DATE_WALK_HOME",
+  "display": {
+    "title": "Confessing",
+    "goalSummary": "Split mistakes and worries into concrete responsibility instead of self-blame, and make the relationship official",
+    "inputHint": "Type your message",
+    "kernelReady": true
+  },
+  "scene": {
+    "sceneKey": "SEO_JIAN_WALK_HOME_SOME_DATE",
+    "chapterAssetRevision": "seo-jian-date-walk-home-context-en-r1",
+    "activityRevision": null,
+    "meetingContexts": {}
+  },
+  "runtime": {
+    "entryStage": "FLIRTING",
+    "targetStage": "DATING",
+    "initialState": {},
+    "dialoguePolicyId": "some-date-v1",
+    "terminalAction": {
+      "type": "USER_CONFESS",
+      "routerStrategy": "CONFESSION",
+      "routerVersion": "some-date-confess-router-v1",
+      "activityRevision": null
+    },
+    "gate": {
+      "terminalBlockers": [
+        "BOUNDARY_VIOLATION",
+        "HOSTILITY_UNRESOLVED",
+        "REPEATED_PRESSURE"
+      ],
+      "failBlockerCode": "FAIL_TERMINAL_BLOCKER",
+      "phaseGate": null,
+      "prerequisiteKind": null,
+      "prerequisiteActivityRevision": null,
+      "failPrerequisiteCode": "FAIL_PREREQUISITE_NOT_DISCLOSED",
+      "minPositiveMeaningful": 4,
+      "minDistinctReasons": 2,
+      "requiredReasonCode": null,
+      "readinessFailureCode": "FAIL_RELATIONSHIP_READINESS_UNMET",
+      "noProposalFailureCode": "FAIL_NO_USER_PROPOSAL",
+      "passCodes": [
+        "PASS_RELATIONSHIP_READINESS_MET",
+        "PASS_EVIDENCE_DIVERSITY_MET"
+      ],
+      "passAct": "ACCEPT",
+      "affinity": {
+        "target": 55,
+        "categoryWeights": {
+          "INTEREST": 7000,
+          "CARE": 10000,
+          "CHARM": 9000,
+          "SINCERITY": 14000,
+          "CERTAINTY": 14000
+        },
+        "rulesVersion": "affinity-rules-v1"
+      }
+    },
+    "completionEvents": [
+      "CHAPTER_SETTLED:SEO_JIAN_DATE_WALK_HOME"
+    ],
+    "settlementRuleSetVersion": "affinity-settlement-rules-v1",
+    "metricCatalogVersion": "affinity-metrics-v6"
+  },
+  "splitPromptBundleRevision": "seo-jian-date-walk-home-en-r1",
+  "opening": {
+    "text": "…The place being closed, I'm really sorry. I got the hours wrong."
+  },
+  "locale": "en"
+}

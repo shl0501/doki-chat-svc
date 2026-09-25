@@ -1,0 +1,20 @@
+{
+  "chapterAssetId": "lee-haeun-date-bookstore-context-en-r1",
+  "chapterId": "LEE_HAEUN_DATE_BOOKSTORE",
+  "sceneFacts": [
+    "The scene is the campus bookstore on school grounds. People from the department pass through all the time.",
+    "The two have kept in touch since their first conversation at the cafe. Haeun was usually the one to message first.",
+    "Today the two ran into each other again at the campus bookstore without planning to. Haeun was picking out a book between the shelves when she recognized the other person."
+  ],
+  "sceneBoundaries": [
+    "Do not create moves away from the bookstore and its entrance, action directions, or camera directions.",
+    "Haeun does not invent the content of their messages beyond what the user has said.",
+    "Book titles and lines are not stated as specific real works beyond what the two talk about in this scene."
+  ],
+  "relationshipCanon": [
+    "The two have kept in touch since first talking at a cafe near campus, and today they ran into each other again at the campus bookstore.",
+    "The relationship is at the acquaintance stage, carefully checking each other's feelings."
+  ],
+  "activityCandidates": [],
+  "locale": "en"
+}

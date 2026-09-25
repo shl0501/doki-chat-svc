@@ -1,0 +1,74 @@
+{
+  "schemaVersion": "chapter-definition-v2",
+  "chapterRevision": "han-somin-first-meeting-cafe-v37",
+  "chapterId": "HAN_SOMIN_FIRST_MEETING_CAFE",
+  "display": {
+    "title": "친해지기",
+    "goalSummary": "처음 만난 자리에서 솔직한 호감과 서로의 표현 방식을 확인한다",
+    "inputHint": "메시지를 입력하세요",
+    "kernelReady": true
+  },
+  "scene": {
+    "sceneKey": "HAN_SOMIN_CAFE_FIRST_MEETING",
+    "chapterAssetRevision": "han-somin-first-meeting-cafe-context-r4",
+    "activityRevision": null,
+    "meetingContexts": {
+      "ARRANGED_INTRODUCTION": "두 사람은 지인의 소개로 카페에서 처음 만났다. 서로의 이름과 소개 맥락만 알고 있으며, 사용자가 아직 감상이나 호감을 말했다고 가정하지 않는다.",
+      "CHANCE_ENCOUNTER": "두 사람은 카페 옆 테이블에 앉아 있다가, 상대가 소민의 자리 앞으로 와서 말을 걸었다. 서로 처음 본 성인이라는 사실만 확정하고 이전 사용자 발화를 만들지 않는다."
+    }
+  },
+  "runtime": {
+    "entryStage": "STRANGER",
+    "targetStage": "ACQUAINTANCE",
+    "initialState": {},
+    "dialoguePolicyId": "first-meeting-v1",
+    "terminalAction": {
+      "type": "USER_PROPOSE_ACTIVITY",
+      "routerStrategy": "ACTIVITY_INVITATION",
+      "routerVersion": "first-meeting-final-proposal-router-v1",
+      "activityRevision": null
+    },
+    "gate": {
+      "terminalBlockers": [
+        "BOUNDARY_VIOLATION",
+        "HOSTILITY_UNRESOLVED",
+        "REPEATED_PRESSURE"
+      ],
+      "failBlockerCode": "FAIL_TERMINAL_BLOCKER",
+      "phaseGate": null,
+      "prerequisiteKind": null,
+      "prerequisiteActivityRevision": null,
+      "failPrerequisiteCode": "FAIL_PREREQUISITE_NOT_DISCLOSED",
+      "minPositiveMeaningful": 4,
+      "minDistinctReasons": 2,
+      "requiredReasonCode": null,
+      "readinessFailureCode": "FAIL_RELATIONSHIP_READINESS_UNMET",
+      "noProposalFailureCode": "FAIL_NO_USER_PROPOSAL",
+      "passCodes": [
+        "PASS_RELATIONSHIP_READINESS_MET",
+        "PASS_EVIDENCE_DIVERSITY_MET"
+      ],
+      "passAct": "ACCEPT_WITH_CONDITION",
+      "affinity": {
+        "target": 50,
+        "categoryWeights": {
+          "INTEREST": 12000,
+          "CARE": 12000,
+          "CHARM": 10000,
+          "SINCERITY": 8000,
+          "CERTAINTY": 6000
+        },
+        "rulesVersion": "affinity-rules-v1"
+      }
+    },
+    "completionEvents": [
+      "CHAPTER_SETTLED:HAN_SOMIN_FIRST_MEETING_CAFE"
+    ],
+    "settlementRuleSetVersion": "affinity-settlement-rules-v1",
+    "metricCatalogVersion": "affinity-metrics-v6"
+  },
+  "splitPromptBundleRevision": "han-somin-first-meeting-cafe-r27",
+  "opening": {
+    "text": "…네? 저요?"
+  }
+}

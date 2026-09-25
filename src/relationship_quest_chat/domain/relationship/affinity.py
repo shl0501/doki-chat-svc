@@ -195,17 +195,38 @@ class AffinityLedger:
         gate: AffinityGate,
         rules: AffinityRules,
     ) -> AffinityLedger:
+        return cls.from_turn_reasons(
+            ledger.run_id,
+            tuple((record.turn_no, record.reason_codes) for record in ledger.records),
+            gate=gate,
+            rules=rules,
+        )
+
+    @classmethod
+    def from_turn_reasons(
+        cls,
+        run_id: str,
+        turns: tuple[tuple[int, frozenset[str]], ...],
+        *,
+        gate: AffinityGate,
+        rules: AffinityRules,
+    ) -> AffinityLedger:
+        """턴 번호와 이유 코드만으로 같은 점수를 낸다.
+
+        실행 상태 경로는 evidence 원장 전체를 읽지 않고 TURN envelope의 이유 코드만 읽는다.
+        점수는 이유 코드에서만 나오므로 두 입력은 같은 결과를 낸다.
+        """
         if gate.rules_version != rules.version:
             raise RelationshipRuleViolation(
                 f"affinity gate pins {gate.rules_version!r} but rules are {rules.version!r}"
             )
         category_totals = dict.fromkeys(AffinityCategory, 0)
         prior_counts: dict[str, int] = {}
-        turns: list[TurnAffinity] = []
+        scored: list[TurnAffinity] = []
         score = 0
-        for record in sorted(ledger.records, key=lambda item: item.turn_no):
+        for turn_no, reason_codes in sorted(turns, key=lambda item: item[0]):
             gains, penalty = _score_turn(
-                record.reason_codes,
+                frozenset(reason_codes),
                 gate=gate,
                 rules=rules,
                 category_totals=category_totals,
@@ -213,9 +234,9 @@ class AffinityLedger:
             )
             turn_total = sum(gain for _, gain in gains) - penalty
             score = max(_MIN_SCORE, min(_MAX_SCORE, score + turn_total))
-            turns.append(
+            scored.append(
                 TurnAffinity(
-                    turn_no=record.turn_no,
+                    turn_no=turn_no,
                     gains=gains,
                     penalty=penalty,
                     turn_total=turn_total,
@@ -224,9 +245,9 @@ class AffinityLedger:
                 )
             )
         return cls(
-            run_id=ledger.run_id,
+            run_id=run_id,
             rules_version=rules.version,
-            turns=tuple(turns),
+            turns=tuple(scored),
             category_totals=MappingProxyType(dict(category_totals)),
             score=score,
         )

@@ -8,6 +8,7 @@ assemble their message sequences from one source.
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 
 from relationship_quest_chat.domain.chapter.models import MeetingContext
 from relationship_quest_chat.domain.prompting.bundles import SplitPromptBundle
@@ -107,6 +108,20 @@ def opening_turn_block(
 MeetingContextFactResolver = Callable[[MeetingContext | None], str | None]
 
 
+def writer_visible_context(
+    frame: PromptFrame, context: ResolvedCharacterContext
+) -> ResolvedCharacterContext:
+    """frame이 반응 고리를 쓰지 않으면(loopApplicationRules=None) 켜진 고리를 비운 문맥을 준다.
+
+    이 frame으로 인물 문맥을 그리는 모든 역할에 같이 적용된다. 서빙 frame의 assessor는
+    contextMode=scene이라 원래 persona와 고리를 보지 않는다.
+    """
+
+    if frame.writer.loop_application_rules is None:
+        return replace(context, enabled_loops=())
+    return context
+
+
 def character_context_messages(
     *,
     frame: PromptFrame,
@@ -120,6 +135,7 @@ def character_context_messages(
     Every r5 compile path (writer and assessor alike) renders these three in this
     order; only what surrounds them differs per role.
     """
+    context = writer_visible_context(frame, context)
     return (
         ChatMessage(
             ChatRole.SYSTEM,

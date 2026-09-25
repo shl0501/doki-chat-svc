@@ -1,0 +1,75 @@
+{
+  "schemaVersion": "chapter-definition-v2",
+  "chapterRevision": "seo-jian-study-library-en-v1",
+  "chapterId": "SEO_JIAN_STUDY_LIBRARY",
+  "display": {
+    "title": "Getting to Know Each Other",
+    "goalSummary": "Studying side by side, make room to get to know each other as individuals",
+    "inputHint": "Type your message",
+    "kernelReady": true
+  },
+  "scene": {
+    "sceneKey": "SEO_JIAN_LIBRARY_STUDY",
+    "chapterAssetRevision": "seo-jian-study-library-context-en-r1",
+    "activityRevision": null,
+    "meetingContexts": {
+      "ARRANGED_INTRODUCTION": "The two are classmates in the same department who agreed to study together at the library. Right now they've stepped out of the reading room and hallway where they were studying and are standing in front of the library, and the relationship starts at the STRANGER stage.",
+      "CHANCE_ENCOUNTER": "The two are classmates in the same department, and today Jian recognized the other person at the entrance to the reference room first and offered the seat next to them, so they studied together. Right now they've stepped out of the reading room and hallway and are standing in front of the library; do not create a study plan or prior affection."
+    }
+  },
+  "runtime": {
+    "entryStage": "STRANGER",
+    "targetStage": "ACQUAINTANCE",
+    "initialState": {},
+    "dialoguePolicyId": "first-meeting-v1",
+    "terminalAction": {
+      "type": "USER_PROPOSE_ACTIVITY",
+      "routerStrategy": "ACTIVITY_INVITATION",
+      "routerVersion": "first-meeting-final-proposal-router-v1",
+      "activityRevision": null
+    },
+    "gate": {
+      "terminalBlockers": [
+        "BOUNDARY_VIOLATION",
+        "HOSTILITY_UNRESOLVED",
+        "REPEATED_PRESSURE"
+      ],
+      "failBlockerCode": "FAIL_TERMINAL_BLOCKER",
+      "phaseGate": null,
+      "prerequisiteKind": null,
+      "prerequisiteActivityRevision": null,
+      "failPrerequisiteCode": "FAIL_PREREQUISITE_NOT_DISCLOSED",
+      "minPositiveMeaningful": 4,
+      "minDistinctReasons": 2,
+      "requiredReasonCode": null,
+      "readinessFailureCode": "FAIL_RELATIONSHIP_READINESS_UNMET",
+      "noProposalFailureCode": "FAIL_NO_USER_PROPOSAL",
+      "passCodes": [
+        "PASS_RELATIONSHIP_READINESS_MET",
+        "PASS_EVIDENCE_DIVERSITY_MET"
+      ],
+      "passAct": "ACCEPT_WITH_CONDITION",
+      "affinity": {
+        "target": 50,
+        "categoryWeights": {
+          "INTEREST": 12000,
+          "CARE": 12000,
+          "CHARM": 10000,
+          "SINCERITY": 8000,
+          "CERTAINTY": 6000
+        },
+        "rulesVersion": "affinity-rules-v1"
+      }
+    },
+    "completionEvents": [
+      "CHAPTER_SETTLED:SEO_JIAN_STUDY_LIBRARY"
+    ],
+    "settlementRuleSetVersion": "affinity-settlement-rules-v1",
+    "metricCatalogVersion": "affinity-metrics-v6"
+  },
+  "splitPromptBundleRevision": "seo-jian-study-library-en-r1",
+  "opening": {
+    "text": "Stepping out for a bit helps."
+  },
+  "locale": "en"
+}

@@ -1,0 +1,39 @@
+{
+  "schemaVersion": "character-quest-v4",
+  "questRevision": "lee-haeun-quest-en-v2",
+  "characterUid": "481c1c0e-d1c8-46c1-bd9c-823660c1e39a",
+  "display": {
+    "name": "Lee Haeun",
+    "tagline": "An indie bookstore clerk who holds on to memories for a long time",
+    "order": 2
+  },
+  "personaRevision": "lee-haeun-en-r1",
+  "chapters": [
+    {
+      "chapterUid": "4a0d2292-c644-42ad-852f-97a892854fdd",
+      "chapterRevision": "lee-haeun-reunion-cafe-en-v2",
+      "profileRevision": "lee-haeun-reunion-cafe-en-r1",
+      "chapterSlug": "lee-haeun-reunion-cafe"
+    },
+    {
+      "chapterUid": "6eb9ae63-edb9-474f-98ce-53157c52098c",
+      "chapterRevision": "lee-haeun-date-bookstore-en-v2",
+      "profileRevision": "lee-haeun-date-bookstore-en-r1",
+      "chapterSlug": "lee-haeun-date-bookstore"
+    },
+    {
+      "chapterUid": "d6d0bf24-001e-4b74-9990-a1307f684c57",
+      "chapterRevision": "lee-haeun-date-home-en-v2",
+      "profileRevision": "lee-haeun-date-home-en-r1",
+      "chapterSlug": "lee-haeun-date-home"
+    },
+    {
+      "chapterUid": "ca9ccf9d-bdf1-428c-b010-9bf2728c06ba",
+      "chapterRevision": "lee-haeun-video-call-en-v2",
+      "profileRevision": "lee-haeun-video-call-en-r1",
+      "chapterSlug": "lee-haeun-video-call"
+    }
+  ],
+  "characterSlug": "lee-haeun",
+  "locale": "en"
+}

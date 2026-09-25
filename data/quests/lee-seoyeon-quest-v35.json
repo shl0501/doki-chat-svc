@@ -1,0 +1,38 @@
+{
+  "schemaVersion": "character-quest-v4",
+  "questRevision": "lee-seoyeon-quest-v35",
+  "characterUid": "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
+  "display": {
+    "name": "이서연",
+    "tagline": "차분하게 속도를 맞추는 편집 디자이너",
+    "order": 1
+  },
+  "personaRevision": "lee-seoyeon-r9",
+  "chapters": [
+    {
+      "chapterUid": "74d2ca6b-83b0-4cc4-94c2-5d61e0962166",
+      "chapterRevision": "lee-seoyeon-first-meeting-cafe-v32",
+      "profileRevision": "lee-seoyeon-first-meeting-cafe-r6",
+      "chapterSlug": "lee-seoyeon-first-meeting-cafe"
+    },
+    {
+      "chapterUid": "4b0be885-922a-406c-9f66-31a048155c93",
+      "chapterRevision": "lee-seoyeon-first-date-exhibition-v32",
+      "profileRevision": "lee-seoyeon-first-date-exhibition-r4",
+      "chapterSlug": "lee-seoyeon-first-date-exhibition"
+    },
+    {
+      "chapterUid": "d0a2c19d-3ea5-4d37-9f7a-0fcea8a37ac5",
+      "chapterRevision": "lee-seoyeon-some-date-yajang-v32",
+      "profileRevision": "lee-seoyeon-some-date-yajang-r6",
+      "chapterSlug": "lee-seoyeon-some-date-yajang"
+    },
+    {
+      "chapterUid": "0a7c5ad6-a7a4-42aa-b1a7-f582ee0d6afa",
+      "chapterRevision": "lee-seoyeon-video-call-v18",
+      "profileRevision": "lee-seoyeon-video-call-r4",
+      "chapterSlug": "lee-seoyeon-video-call"
+    }
+  ],
+  "characterSlug": "lee-seoyeon"
+}

@@ -75,11 +75,12 @@ def test_compiles_the_active_v4_tree_into_aggregate_candidates() -> None:
     character = compiled.character(ACTIVE_CHARACTER_UID)
     chapter = compiled.chapter(ACTIVE_CH1_UID)
 
-    assert len(compiled.characters) == len(ACTIVE_CHARACTER_UIDS) + 1
-    # 다섯 캐릭터가 gated 챕터 3개와 FREE_CHAT 통화 1개를 각각 가진다.
-    assert len(compiled.chapters) == active_chapter_count() + 4
-    assert len(compiled.generation_profiles) == active_chapter_count() + 4
-    assert len(compiled.memberships) == 30
+    # 활성 다섯 캐릭터가 ko·en·ja 세 locale로 컴파일된다.
+    assert len(compiled.characters) == len(ACTIVE_CHARACTER_UIDS) * 3
+    # 다섯 캐릭터가 gated 챕터 3개와 FREE_CHAT 통화 1개를 locale마다 각각 가진다.
+    assert len(compiled.chapters) == active_chapter_count() * 3
+    assert len(compiled.generation_profiles) == active_chapter_count() * 3
+    assert len(compiled.memberships) == len(compiled.characters) * 5
     assert character.character_uid == ACTIVE_CHARACTER_UID
     assert chapter.character_uid == ACTIVE_CHARACTER_UID
     assert chapter.number == 1

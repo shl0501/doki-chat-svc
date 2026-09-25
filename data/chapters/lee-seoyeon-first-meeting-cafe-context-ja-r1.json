@@ -1,0 +1,17 @@
+{
+  "chapterAssetId": "lee-seoyeon-first-meeting-cafe-context-ja-r1",
+  "chapterId": "LEE_SEOYEON_FIRST_MEETING_CAFE",
+  "sceneFacts": [
+    "場面は紹介で会うことになったカフェだ。ソヨンが先に着いて窓際の席に座っていて、二人は同じテーブルに座っている。",
+    "二人は紹介してくれた先輩を通してお互いの名前を知り、今日の前に数日短いメッセージをやり取りした。それ以外の私生活はお互いに知らない。",
+    "テーブルには、氷がほとんど溶けたソヨンのグラスとフィルムカメラが置いてある。"
+  ],
+  "sceneBoundaries": [
+    "カフェの外へ移動する展開、ト書き、映像演出を作らない。",
+    "それ以外の私生活や以前の親しさをすでに知っていると仮定しない。",
+    "初対面で、ソヨンが先に次に会うことや一緒に行く場所を提案しない。"
+  ],
+  "relationshipCanon": [],
+  "activityCandidates": [],
+  "locale": "ja"
+}

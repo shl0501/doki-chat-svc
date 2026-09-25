@@ -1,0 +1,38 @@
+{
+  "schemaVersion": "character-quest-v4",
+  "questRevision": "lee-haeun-quest-v38",
+  "characterUid": "481c1c0e-d1c8-46c1-bd9c-823660c1e39a",
+  "display": {
+    "name": "이하은",
+    "tagline": "기억을 오래 간직하는 독립서점 직원",
+    "order": 2
+  },
+  "personaRevision": "lee-haeun-r6",
+  "chapters": [
+    {
+      "chapterUid": "4a0d2292-c644-42ad-852f-97a892854fdd",
+      "chapterRevision": "lee-haeun-reunion-cafe-v35",
+      "profileRevision": "lee-haeun-reunion-cafe-r7",
+      "chapterSlug": "lee-haeun-reunion-cafe"
+    },
+    {
+      "chapterUid": "6eb9ae63-edb9-474f-98ce-53157c52098c",
+      "chapterRevision": "lee-haeun-date-bookstore-v34",
+      "profileRevision": "lee-haeun-date-bookstore-r5",
+      "chapterSlug": "lee-haeun-date-bookstore"
+    },
+    {
+      "chapterUid": "d6d0bf24-001e-4b74-9990-a1307f684c57",
+      "chapterRevision": "lee-haeun-date-home-v34",
+      "profileRevision": "lee-haeun-date-home-r7",
+      "chapterSlug": "lee-haeun-date-home"
+    },
+    {
+      "chapterUid": "ca9ccf9d-bdf1-428c-b010-9bf2728c06ba",
+      "chapterRevision": "lee-haeun-video-call-v19",
+      "profileRevision": "lee-haeun-video-call-r5",
+      "chapterSlug": "lee-haeun-video-call"
+    }
+  ],
+  "characterSlug": "lee-haeun"
+}

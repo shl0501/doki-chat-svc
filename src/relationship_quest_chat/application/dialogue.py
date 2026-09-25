@@ -22,7 +22,11 @@ from relationship_quest_chat.application.chapter_runtime import ChapterSnapshot
 from relationship_quest_chat.application.errors import ContentReleaseInvalid
 from relationship_quest_chat.application.pipeline import PipelineFactory
 from relationship_quest_chat.application.pipeline_cache import LruCache
-from relationship_quest_chat.application.run_support import history_with_opening
+from relationship_quest_chat.application.run_support import (
+    dialogue_mood,
+    history_with_opening,
+    mood_from_turn_reasons,
+)
 from relationship_quest_chat.domain.chapter.models import MeetingContext
 from relationship_quest_chat.domain.chapter.transcript import ChapterDialogueArchive
 from relationship_quest_chat.domain.prompting.split import DialoguePromptInput, OpeningPromptInput
@@ -119,6 +123,7 @@ class PipelineTextGenerator:
                 current_user_message=job.user_text,
                 prior_chapter_transcripts=archives,
                 user_display_name=self._user_display_name(persisted),
+                mood=dialogue_mood(snapshot),
             )
         completed = None
         async with aclosing(
@@ -234,6 +239,7 @@ class PipelineTextGenerator:
             current_user_message=job.user_text,
             prior_chapter_transcripts=tuple(reversed(archives)),
             user_display_name=state.user_display_name or self._pipeline_factory.user_display_name,
+            mood=self._execution_mood(state, content),
         )
         return (
             state,
@@ -241,6 +247,23 @@ class PipelineTextGenerator:
             content.character.persona,
             prompt_input,
         )
+
+    def _execution_mood(self, state, content):
+        """실행 상태 경로의 지금 마음.
+
+        지금 마음을 쓰지 않는 run(관계 설정 v2를 pin한 옛 run)과 게이트 없는 챕터는 이유
+        코드를 읽지 않는다. 쓰이지 않을 값을 위해 매 턴 DB를 한 번 더 읽지 않기 위해서다.
+        """
+        profile = content.chapter.relationship_profile
+        if profile.mood_range is None or not profile.mood_range.complete:
+            return None
+        contract = content.chapter.contract
+        if contract.gate_table is None or contract.gate_table.affinity is None:
+            return None
+        turns = self._repository.read_turn_reason_codes(
+            state.run_id, through_turn=state.assessed_through_turn
+        )
+        return mood_from_turn_reasons(contract, state.run_id, turns)
 
     async def _prepare_async(self, job: GenerationJob):
         if self._call_runner is not None:
@@ -311,6 +334,7 @@ class PipelineTextGenerator:
                 current_user_message=job.user_text,
                 prior_chapter_transcripts=archives,
                 user_display_name=self._user_display_name(persisted),
+                mood=dialogue_mood(snapshot),
             ),
             on_sentence=emit,
             on_text_delta=on_text_delta,

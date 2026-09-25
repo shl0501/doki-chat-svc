@@ -1,0 +1,36 @@
+{
+  "schemaVersion": "chapter-definition-v2",
+  "chapterRevision": "lee-seoyeon-video-call-ja-v1",
+  "chapterId": "LEE_SEOYEON_VIDEO_CALL",
+  "display": {
+    "title": "ビデオ通話",
+    "goalSummary": "恋人になったあと、背景を選んでイ・ソヨンと自由に通話する",
+    "inputHint": "メッセージを入力",
+    "kernelReady": true
+  },
+  "scene": {
+    "sceneKey": "LEE_SEOYEON_VIDEO_CALL",
+    "chapterAssetRevision": "lee-seoyeon-video-call-yajang-context-ja-r1",
+    "activityRevision": null,
+    "meetingContexts": {},
+    "backgrounds": {
+      "CAFE": "lee-seoyeon-video-call-cafe-context-ja-r1",
+      "EXHIBITION": "lee-seoyeon-video-call-exhibition-context-ja-r1",
+      "YAJANG": "lee-seoyeon-video-call-yajang-context-ja-r1"
+    }
+  },
+  "runtime": {
+    "mode": "FREE_CHAT",
+    "entryStage": "DATING",
+    "targetStage": "DATING",
+    "initialState": null,
+    "dialoguePolicyId": "free-chat-v1",
+    "terminalAction": null,
+    "gate": null,
+    "completionEvents": [],
+    "settlementRuleSetVersion": null,
+    "metricCatalogVersion": null
+  },
+  "splitPromptBundleRevision": "lee-seoyeon-video-call-ja-r1",
+  "locale": "ja"
+}

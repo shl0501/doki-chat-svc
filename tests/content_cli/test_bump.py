@@ -598,6 +598,155 @@ def test_neutral_speech_bump_preserves_assessor_and_old_files(tmp_path):
 
 
 @pytest.mark.parametrize("neutralize", [False, True])
-def test_bump_rejects_locale_without_active_quests(neutralize):
+def test_bump_rejects_locale_without_active_quests(neutralize, tmp_path: Path):
+    # 복사본 트리는 ko 포인터만 가진다. 실제 data/에는 ja quest가 활성화돼 있다.
+    root = copy_data_tree(tmp_path)
     with pytest.raises(ContentBumpError, match="no active quest pointers for locale ja"):
-        plan_bump(DATA, locale="ja", neutralize_speech_level=neutralize)
+        plan_bump(root, locale="ja", neutralize_speech_level=neutralize)
+
+
+def _author_copy(root: Path, directory: str, current: str, new: str, field: str) -> None:
+    payload = json.loads((root / directory / f"{current}.json").read_text(encoding="utf-8"))
+    payload[field] = new
+    (root / directory / f"{new}.json").write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+
+
+def test_persona_profile_and_asset_bump_link_authored_revisions(tmp_path: Path) -> None:
+    """persona·관계 프로필·장면 자산도 저작한 revision을 bump leaf로 연결한다."""
+    root = copy_data_tree(tmp_path)
+    source = FileContentSource(root)
+    quest = quest_for_character_uid(source, ACTIVE_CHARACTER_UID)
+    current = resolve_quest_chapter(source, quest, ACTIVE_CH1_UID)
+    quest_payload = json.loads(
+        (root / "quests" / f"{quest.quest_revision}.json").read_text(encoding="utf-8")
+    )
+    slug = quest_payload["characterSlug"]
+    binding = next(
+        b
+        for b in quest_payload["chapters"]
+        if b["chapterRevision"] == current.definition.chapter_revision
+    )
+    definition = json.loads(
+        (root / "chapter_definitions" / f"{current.definition.chapter_revision}.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    persona_new = next_revision(quest_payload["personaRevision"]) + "-t"
+    profile_new = next_revision(binding["profileRevision"]) + "-t"
+    asset_current = definition["scene"]["chapterAssetRevision"]
+    asset_new = next_revision(asset_current) + "-t"
+    _author_copy(root, "personas", quest_payload["personaRevision"], persona_new, "revision")
+    _author_copy(root, "relationship_profiles", binding["profileRevision"], profile_new, "revision")
+    _author_copy(root, "chapters", asset_current, asset_new, "chapterAssetId")
+
+    plan = plan_bump(
+        root,
+        personas={slug: persona_new},
+        profiles={ACTIVE_CH1: profile_new},
+        assets={ACTIVE_CH1: asset_new},
+    )
+
+    assert [w.kind for w in plan.writes] == ["chapter_definition", "quest"]
+    definition_write, quest_write = plan.writes
+    assert definition_write.payload["scene"]["chapterAssetRevision"] == asset_new
+    assert quest_write.payload["personaRevision"] == persona_new
+    new_binding = next(
+        b
+        for b in quest_write.payload["chapters"]
+        if b["chapterRevision"] == definition_write.revision
+    )
+    assert new_binding["profileRevision"] == profile_new
+    apply_bump(plan, root)
+    validate_tree(load_data_tree(root))
+
+
+def test_profile_only_bump_reissues_just_the_quest(tmp_path: Path) -> None:
+    root = copy_data_tree(tmp_path)
+    source = FileContentSource(root)
+    quest = quest_for_character_uid(source, ACTIVE_CHARACTER_UID)
+    current = resolve_quest_chapter(source, quest, ACTIVE_CH1_UID)
+    quest_payload = json.loads(
+        (root / "quests" / f"{quest.quest_revision}.json").read_text(encoding="utf-8")
+    )
+    binding = next(
+        b
+        for b in quest_payload["chapters"]
+        if b["chapterRevision"] == current.definition.chapter_revision
+    )
+    profile_new = next_revision(binding["profileRevision"]) + "-t"
+    _author_copy(root, "relationship_profiles", binding["profileRevision"], profile_new, "revision")
+
+    plan = plan_bump(root, profiles={ACTIVE_CH1: profile_new})
+
+    assert [w.kind for w in plan.writes] == ["quest"]
+    apply_bump(plan, root)
+    validate_tree(load_data_tree(root))
+
+
+def test_link_bump_rejects_unknown_revisions_and_targets(tmp_path: Path) -> None:
+    root = copy_data_tree(tmp_path)
+    with pytest.raises(ContentBumpError, match="unknown persona revision"):
+        plan_bump(root, personas={"lee-seoyeon": "no-such-persona-r1"})
+    with pytest.raises(ContentBumpError, match="unknown relationship_profile revision"):
+        plan_bump(root, profiles={ACTIVE_CH1: "no-such-profile-r1"})
+    with pytest.raises(ContentBumpError, match="unknown chapter_asset revision"):
+        plan_bump(root, assets={ACTIVE_CH1: "no-such-asset-r1"})
+    quest = quest_for_character_uid(FileContentSource(root), ACTIVE_CHARACTER_UID)
+    quest_payload = json.loads(
+        (root / "quests" / f"{quest.quest_revision}.json").read_text(encoding="utf-8")
+    )
+    with pytest.raises(ContentBumpError, match="characters without an active quest"):
+        plan_bump(root, personas={"no-such-character": quest_payload["personaRevision"]})
+
+
+def test_meeting_contexts_bump_replaces_authored_contexts_and_keeps_keys(tmp_path: Path) -> None:
+    root = copy_data_tree(tmp_path)
+    source = FileContentSource(root)
+    current = resolve_quest_chapter(
+        source, quest_for_character_uid(source, ACTIVE_CHARACTER_UID), ACTIVE_CH1_UID
+    )
+    definition = json.loads(
+        (root / "chapter_definitions" / f"{current.definition.chapter_revision}.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    contexts = {key: f"새 문맥 {key}" for key in definition["scene"]["meetingContexts"]}
+
+    plan = plan_bump(root, meeting_contexts={ACTIVE_CH1: contexts})
+
+    assert [w.kind for w in plan.writes] == ["chapter_definition", "quest"]
+    assert plan.writes[0].payload["scene"]["meetingContexts"] == contexts
+    apply_bump(plan, root)
+    validate_tree(load_data_tree(root))
+    with pytest.raises(ContentBumpError, match="must keep the keys"):
+        plan_bump(copy_data_tree(tmp_path / "b"), meeting_contexts={ACTIVE_CH1: {"X": "y"}})
+
+
+def test_background_bump_relinks_one_free_chat_background(tmp_path: Path) -> None:
+    root = copy_data_tree(tmp_path)
+    quest = quest_for_character_uid(FileContentSource(root), ACTIVE_CHARACTER_UID)
+    quest_payload = json.loads(
+        (root / "quests" / f"{quest.quest_revision}.json").read_text(encoding="utf-8")
+    )
+    video = json.loads(
+        (
+            root
+            / "chapter_definitions"
+            / f"{quest_payload['chapters'][-1]['chapterRevision']}.json"
+        ).read_text(encoding="utf-8")
+    )
+    chapter_id = video["chapterId"]
+    key, current = next(iter(video["scene"]["backgrounds"].items()))
+    new_asset = next_revision(current) + "-t"
+    _author_copy(root, "chapters", current, new_asset, "chapterAssetId")
+
+    plan = plan_bump(root, backgrounds={chapter_id: {key: new_asset}})
+
+    assert [w.kind for w in plan.writes] == ["chapter_definition", "quest"]
+    assert plan.writes[0].payload["scene"]["backgrounds"][key] == new_asset
+    apply_bump(plan, root)
+    validate_tree(load_data_tree(root))
+    with pytest.raises(ContentBumpError, match="unknown background keys"):
+        plan_bump(root, backgrounds={chapter_id: {"NO_SUCH": new_asset}})

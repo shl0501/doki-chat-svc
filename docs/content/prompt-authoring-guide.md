@@ -17,7 +17,7 @@
 | 캐릭터 역할·구어체 규범·loop rules·boundary·priority·output contract·repair·최종 행동 대필(ghostwriter)·공유 reason code 설명(`assessment.reasonSemantics`) | `data/prompt_frames/split-frame-*.json` | `prompt_frame` (여러 챕터가 참조하며 자체 pointer는 없음) |
 | 챕터별 dialogue/assessment/final 계약, final 응답 문맥, beat 지시 | `data/split_prompt_bundles/*.json` | `split_prompt_bundle` (v2, `frameRevision`으로 frame 참조) |
 | 캐릭터 정본·개인어·상황별 반응의 인과 | `data/personas/*.json` | `persona` |
-| 챕터별 관계 프로필(말투·개방 상한) | `data/relationship_profiles/*.json` | `relationship_profile` |
+| 챕터별 관계 프로필(말투·원하는 것·이유·지금 마음 범위) | `data/relationship_profiles/*.json` | `relationship_profile` |
 | 장면 사실·작품 후보 | `data/chapters/*.json` | `chapter_asset` |
 | 소개팅/우연 문맥 문장, 게이트, 표시 메타 | `data/chapter_definitions/*.json` | `chapter_definition` |
 
@@ -82,6 +82,11 @@ assessor 프롬프트의 세 조각은 이렇게 나뉜다:
   (assessor의 `[TURN_ASSESSOR: ...]` 헤더도 같이 갱신). frame 변경이 그 챕터 wire에 영향이
   없다고 **입증 가능**할 때만 `--keep-prompt-versions`로 이를 끈다. `bump --bundle`은 저작자가
   이미 만든 번들을 그대로 연결하므로 이 자동 갱신을 하지 않는다 — 저작자가 직접 올린다.
+- persona·관계 프로필·장면 자산을 새 revision으로 저작했으면 같은 bump leaf로 연결한다.
+  `--persona CHARACTER_SLUG=REV`(quest 재발급), `--profile CHAPTER_ID=REV`(quest 바인딩만),
+  `--asset CHAPTER_ID=REV`(정의와 quest), `--meeting-contexts CHAPTER_ID=FILE`(정의의
+  `scene.meetingContexts` 전체, 기존 키 유지), `--background CHAPTER_ID:KEY=REV`(자유 통화 배경 하나).
+  여러 leaf를 한 번에 주면 챕터마다 정의 하나, 캐릭터마다 quest 하나로 묶여 발급된다.
 - 판정 계약의 버전 문자열(`runtime.settlementRuleSetVersion`·`runtime.metricCatalogVersion`)도
   정의 파일을 손으로 고치지 않는다. `bump --settlement-versions RULE_SET,METRIC_CATALOG`이
   `runtime.gate.affinity`를 저작한 활성 정의만 새 쌍으로 재발급한다. 게이트를 저작하지 않은
@@ -117,9 +122,12 @@ assessor 프롬프트의 세 조각은 이렇게 나뉜다:
 
 1. persona 첫 self-story가 주고 싶은 것, 거절 해석, 반복 방어, 전환 감정을 하나의 핵심 긴장으로 잇는다.
 2. 각 loop의 trigger와 발동하지 않을 조건을 구분하고, appraisal·approach·defense·flip을 관찰 가능한 선택에 연결한다.
+   단, 활성 frame(v35·en-v7)은 `writer.loopApplicationRules=null`이라 loop를 대화 wire에 넣지 않는다.
+   loop는 스키마 검증을 통과해야 하지만 서빙 대화의 태도를 바꾸지 않는다. 캐릭터의 반응은 persona와
+   관계 프로파일 본문으로 저작한다.
 3. 말투 중 개인어는 persona, 청자 대우법과 전환 조건은 profile이 소유한다. 존댓말을 복종으로 해석하지 않는다.
 4. profile의 첫 entry posture는 chapter asset의 현재 장면 사실에서 나온 상태값이다.
-5. disclosure ceiling은 공개 시점·순서·필요한 후속 행동을 규정한다. 매 턴 공개·수습·새 질문을 모두 요구하지 않는다.
+5. 관계 설정 v3의 지금 마음(`moodRange`)은 금지 문장이 아니라 상태 문장으로 쓴다. 단계가 오를수록 "다정해진다"가 아니라 "덜 조심해도 될 것 같다"처럼 경계가 풀리는 쪽으로 쓰고, 문장은 그 챕터의 장면 사실과 대조한다. 깊은 이야기는 "꺼내지 않는다"로 막지 않고 `trustedStory`에 "이 사람을 믿게 되면 꺼낼 수도 있다"로 둔다. 옛 v2의 disclosure ceiling은 pin된 run에서만 읽힌다.
 6. 일반 발화는 대개 1~2문장, 설명이 필요하면 3문장, 꼭 필요한 경우에도 4문장·400자 이하다. 글자 수 하한과 매 턴 구체적 사실·질문 할당을 두지 않는다.
 7. assessor bundle은 `[REASON_CODE_SPLIT]`에 장면별 긍정/부정 쌍을 적고 공통 정의보다 우선한다고 선언한다.
 8. 정적 검증 뒤 실제 provider에서 progression이 있는 캐릭터의 전체 여정을 두 번 연속 통과한다. FREE_CHAT은 모든 배경을 검증하며, FREE_CHAT-only 편성에는 progression을 요구하지 않는다.

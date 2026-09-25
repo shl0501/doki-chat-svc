@@ -9,6 +9,10 @@
 [온보딩 런북](../runbooks/agent-character-onboarding.md)을 따른다. 아래의 3-stage 제작 사례를
 모든 캐릭터의 고정 챕터 수나 FREE_CHAT-only 편성의 필수 여정으로 적용하지 않는다.
 
+2026-09-25부터 관계 설정은 v3다. 이 문서의 disclosure·affection ceiling, "공개 상한은 순서와 뒤처리까지
+쓴다"(§16.7.5) 같은 고정 한도 저작법은 옛 v2 기록이다. 신규 저작은 고정 한도 대신 이 자리에 있는 이유와
+지금 마음의 범위를 쓴다([저작 실무 §11](roleplay-prompt-authoring-practice.md#11-지금-마음-매-턴-블록과-관계-설정-v3-2026-09-25)).
+
 이 문서는 `PersonaSpecV5` 기반의 현대 현실 캐릭터를 여러 명 제작하면서 실제로 사용한 절차를 재사용 가능한 저작 방법론으로 정리한 것이다. 초기 세 차수의 40개 fixed persona·120개 stage relationship profile에서 방법을 세운 뒤, 여성 100명·실제 runtime contract profile 300개 포트폴리오까지 확장하며 수행한 reference audit·중복 감사·semantic red-team·validator 결과를 바탕으로 작성했다.
 
 이 방법론은 다음 목적에 맞는다.

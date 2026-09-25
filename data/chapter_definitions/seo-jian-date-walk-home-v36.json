@@ -1,0 +1,71 @@
+{
+  "schemaVersion": "chapter-definition-v2",
+  "chapterRevision": "seo-jian-date-walk-home-v36",
+  "chapterId": "SEO_JIAN_DATE_WALK_HOME",
+  "display": {
+    "title": "고백하기",
+    "goalSummary": "실수와 불안을 자기비난 대신 구체적인 책임으로 나누며 관계를 확정한다",
+    "inputHint": "메시지를 입력하세요",
+    "kernelReady": true
+  },
+  "scene": {
+    "sceneKey": "SEO_JIAN_WALK_HOME_SOME_DATE",
+    "chapterAssetRevision": "seo-jian-date-walk-home-context-r4",
+    "activityRevision": null,
+    "meetingContexts": {}
+  },
+  "runtime": {
+    "entryStage": "FLIRTING",
+    "targetStage": "DATING",
+    "initialState": {},
+    "dialoguePolicyId": "some-date-v1",
+    "terminalAction": {
+      "type": "USER_CONFESS",
+      "routerStrategy": "CONFESSION",
+      "routerVersion": "some-date-confess-router-v1",
+      "activityRevision": null
+    },
+    "gate": {
+      "terminalBlockers": [
+        "BOUNDARY_VIOLATION",
+        "HOSTILITY_UNRESOLVED",
+        "REPEATED_PRESSURE"
+      ],
+      "failBlockerCode": "FAIL_TERMINAL_BLOCKER",
+      "phaseGate": null,
+      "prerequisiteKind": null,
+      "prerequisiteActivityRevision": null,
+      "failPrerequisiteCode": "FAIL_PREREQUISITE_NOT_DISCLOSED",
+      "minPositiveMeaningful": 4,
+      "minDistinctReasons": 2,
+      "requiredReasonCode": null,
+      "readinessFailureCode": "FAIL_RELATIONSHIP_READINESS_UNMET",
+      "noProposalFailureCode": "FAIL_NO_USER_PROPOSAL",
+      "passCodes": [
+        "PASS_RELATIONSHIP_READINESS_MET",
+        "PASS_EVIDENCE_DIVERSITY_MET"
+      ],
+      "passAct": "ACCEPT",
+      "affinity": {
+        "target": 55,
+        "categoryWeights": {
+          "INTEREST": 7000,
+          "CARE": 10000,
+          "CHARM": 9000,
+          "SINCERITY": 14000,
+          "CERTAINTY": 14000
+        },
+        "rulesVersion": "affinity-rules-v1"
+      }
+    },
+    "completionEvents": [
+      "CHAPTER_SETTLED:SEO_JIAN_DATE_WALK_HOME"
+    ],
+    "settlementRuleSetVersion": "affinity-settlement-rules-v1",
+    "metricCatalogVersion": "affinity-metrics-v6"
+  },
+  "splitPromptBundleRevision": "seo-jian-date-walk-home-r26",
+  "opening": {
+    "text": "…가게 닫은 거, 진짜 미안. 내가 시간 잘못 봤어."
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "chapterAssetId": "lee-seoyeon-first-meeting-cafe-context-r4",
+  "chapterId": "LEE_SEOYEON_FIRST_MEETING_CAFE",
+  "sceneFacts": [
+    "장면은 소개로 만나기로 한 카페다. 서연이 먼저 도착해 창가 자리에 앉아 있었고, 두 사람은 같은 테이블에 앉아 있다.",
+    "두 사람은 소개해 준 선배를 통해 서로의 이름을 알았고, 오늘 전에 며칠 짧은 메시지를 주고받았다. 그 밖의 사생활은 서로 모른다.",
+    "테이블에는 얼음이 거의 녹은 서연의 잔과 필름 카메라가 놓여 있다."
+  ],
+  "sceneBoundaries": [
+    "카페를 벗어나는 장소 이동이나 행동 지문, 영상 연출을 만들지 않는다.",
+    "그 밖의 사생활이나 이전 친밀감을 이미 안다고 가정하지 않는다.",
+    "첫 만남에서 서연이 먼저 다음 만남이나 함께 갈 장소를 제안하지 않는다."
+  ],
+  "relationshipCanon": [],
+  "activityCandidates": []
+}

@@ -40,6 +40,7 @@ from relationship_quest_chat.domain.relationship.affinity import (
 )
 from relationship_quest_chat.domain.relationship.errors import RelationshipRuleViolation
 from relationship_quest_chat.domain.relationship.models import RelationshipState
+from relationship_quest_chat.domain.relationship.mood import MoodStep, mood_step
 from relationship_quest_chat.domain.turn_output import GenerationJob, public_generation_status
 
 LOGGER = logging.getLogger("relationship_quest_chat.application.run_support")
@@ -524,6 +525,44 @@ def affinity_ledger(
     ledger = AffinityLedger.from_evidence(snapshot.evidence_ledger, gate=gate, rules=rules)
     return ledger, gate, rules
 
+
+
+def dialogue_mood(snapshot: ChapterSnapshot) -> MoodStep | None:
+    """이번 대사에 넣을 지금 마음 단계. 공략도가 없는 계약(자유 통화)은 None이다.
+
+    평가가 끝난 턴까지만 원장에 있으므로 직전 턴 평가가 아직이면 한 턴 늦게 따라온다.
+    점수를 못 읽는 run이어도 대사는 막지 않는다 — 시작 단계로 렌더되도록 None을 낸다.
+    """
+
+    try:
+        resolved = affinity_ledger(snapshot)
+    except RelationshipRuleViolation as exc:
+        LOGGER.warning("dialogue mood omitted for run %s: %s", snapshot.run_id, exc)
+        return None
+    if resolved is None:
+        return None
+    ledger, gate, _ = resolved
+    return mood_step(ledger, gate)
+
+
+def mood_from_turn_reasons(
+    contract: ChapterContract,
+    run_id: str,
+    turns: tuple[tuple[int, frozenset[str]], ...],
+) -> MoodStep | None:
+    """실행 상태 경로용. evidence 원장 대신 턴별 이유 코드로 같은 단계를 낸다."""
+
+    gate_table = contract.gate_table
+    gate = gate_table.affinity if gate_table is not None else None
+    if gate is None:
+        return None
+    try:
+        rules = AffinityRules.for_version(gate.rules_version)
+        ledger = AffinityLedger.from_turn_reasons(run_id, turns, gate=gate, rules=rules)
+    except RelationshipRuleViolation as exc:
+        LOGGER.warning("dialogue mood omitted for run %s: %s", run_id, exc)
+        return None
+    return mood_step(ledger, gate)
 
 def affinity_payload(snapshot: ChapterSnapshot) -> dict[str, Any] | None:
     """DTO의 affinity 블록(SDD 09 §7). 공략도가 없는 계약이면 None.

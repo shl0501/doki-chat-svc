@@ -28,66 +28,84 @@ SHIPPED_CHAPTER_ASSETS: dict[str, tuple[str, ...]] = {
     "WANG_SOME_DATE_POJANG": ("wang-some-date-pojang-context-r3",),
     "LEE_SEOYEON_FIRST_MEETING_CAFE": (
         "lee-seoyeon-first-meeting-cafe-context-en-r4",
+        "lee-seoyeon-first-meeting-cafe-context-en-r5",
         "lee-seoyeon-first-meeting-cafe-context-r2",
         "lee-seoyeon-first-meeting-cafe-context-r3",
+        "lee-seoyeon-first-meeting-cafe-context-r4",
     ),
     "LEE_SEOYEON_FIRST_DATE_EXHIBITION": (
         "lee-seoyeon-first-date-exhibition-context-en-r4",
+        "lee-seoyeon-first-date-exhibition-context-en-r5",
         "lee-seoyeon-first-date-exhibition-context-r2",
         "lee-seoyeon-first-date-exhibition-context-r3",
+        "lee-seoyeon-first-date-exhibition-context-r4",
     ),
     "LEE_SEOYEON_SOME_DATE_YAJANG": (
         "lee-seoyeon-some-date-yajang-context-en-r4",
+        "lee-seoyeon-some-date-yajang-context-en-r5",
         "lee-seoyeon-some-date-yajang-context-r2",
         "lee-seoyeon-some-date-yajang-context-r3",
+        "lee-seoyeon-some-date-yajang-context-r4",
     ),
     "LEE_HAEUN_REUNION_CAFE": (
         "lee-haeun-reunion-cafe-context-r2",
         "lee-haeun-reunion-cafe-context-r3",
+        "lee-haeun-reunion-cafe-context-r4",
     ),
     "LEE_HAEUN_DATE_BOOKSTORE": (
         "lee-haeun-date-bookstore-context-r2",
         "lee-haeun-date-bookstore-context-r3",
+        "lee-haeun-date-bookstore-context-r4",
     ),
     "LEE_HAEUN_DATE_HOME": (
         "lee-haeun-date-home-context-r2",
         "lee-haeun-date-home-context-r3",
+        "lee-haeun-date-home-context-r4",
     ),
     "HAN_SOMIN_FIRST_MEETING_CAFE": (
         "han-somin-first-meeting-cafe-context-r2",
         "han-somin-first-meeting-cafe-context-r3",
+        "han-somin-first-meeting-cafe-context-r4",
     ),
     "HAN_SOMIN_DATE_PARK": (
         "han-somin-date-park-context-r2",
         "han-somin-date-park-context-r3",
+        "han-somin-date-park-context-r4",
     ),
     "HAN_SOMIN_DATE_REHEARSAL_ROOM": (
         "han-somin-date-rehearsal-room-context-r2",
         "han-somin-date-rehearsal-room-context-r3",
+        "han-somin-date-rehearsal-room-context-r4",
     ),
     "PARK_SERA_FIRST_MEETING_CLUB": (
         "park-sera-first-meeting-club-context-r4",
         "park-sera-first-meeting-club-context-r5",
+        "park-sera-first-meeting-club-context-r6",
     ),
     "PARK_SERA_DATE_HOTEL_CAFE": (
         "park-sera-date-hotel-cafe-context-r4",
         "park-sera-date-hotel-cafe-context-r5",
+        "park-sera-date-hotel-cafe-context-r6",
     ),
     "PARK_SERA_DATE_HOTEL_LOUNGE": (
         "park-sera-date-hotel-lounge-context-r4",
         "park-sera-date-hotel-lounge-context-r5",
+        "park-sera-date-hotel-lounge-context-r6",
     ),
     "SEO_JIAN_STUDY_LIBRARY": (
         "seo-jian-study-library-context-r2",
         "seo-jian-study-library-context-r3",
+        "seo-jian-study-library-context-r4",
     ),
     "SEO_JIAN_WALK_CAMPUS_STREET": (
         "seo-jian-walk-campus-street-context-r2",
         "seo-jian-walk-campus-street-context-r3",
+        "seo-jian-walk-campus-street-context-r4",
     ),
     "SEO_JIAN_DATE_WALK_HOME": (
         "seo-jian-date-walk-home-context-r2",
         "seo-jian-date-walk-home-context-r3",
+        "seo-jian-date-walk-home-context-r4",
     ),
 }
 
@@ -109,6 +127,7 @@ SHIPPED_FREE_CHAT_BACKGROUND_ASSETS: dict[str, tuple[str, ...]] = {
     "LEE_HAEUN_VIDEO_CALL": (
         "lee-haeun-video-call-bookstore-context-r1",
         "lee-haeun-video-call-bookstore-context-r2",
+        "lee-haeun-video-call-bookstore-context-r3",
         "lee-haeun-video-call-cafe-context-r1",
         "lee-haeun-video-call-cafe-context-r2",
         "lee-haeun-video-call-home-context-r1",
@@ -248,16 +267,41 @@ def test_parse_chapter_assets_matches_the_file_loader_for_every_shipped_asset() 
     """파일 IO를 벗긴 순수 파서가 로더와 같은 스펙을 만든다 — Phase 2의 pg adapter가
     같은 함수를 재사용해도 `data/`와 byte 동일한 결과를 내는 근거다(설계 §8.1)."""
 
-    paths = sorted(
+    listed_asset_ids = {
+        asset_id
+        for matrix in (SHIPPED_CHAPTER_ASSETS, SHIPPED_FREE_CHAT_BACKGROUND_ASSETS)
+        for asset_ids in matrix.values()
+        for asset_id in asset_ids
+    }
+    all_paths = sorted(
         path
         for path in (REPO / "data" / "chapters").glob("*.json")
         # 과거 미발행 EN 초안만 제외한다. locale 메타데이터를 갖춘 정식 자산은 검사한다.
         if not re.search(r"-en-r[0-9]+[.]json$", path.name)
         or json.loads(path.read_text()).get("locale") == "en"
     )
+    # locale 팩(`bump --localized-pack`)이 발행한 en·ja 자산은 한국어 자산과 같은 chapterId를
+    # 쓰므로 고정 매트릭스 대신 locale별 수량과 파싱 가능 여부로 확인한다.
+    locale_pack_counts: dict[str, int] = {}
+    paths = []
+    for path in all_paths:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        if payload["chapterAssetId"] in listed_asset_ids:
+            paths.append(path)
+            continue
+        locale = payload.get("locale")
+        assert locale in {"en", "ja"}, path.name
+        assert (
+            payload["chapterId"] in SHIPPED_CHAPTER_ASSETS
+            or payload["chapterId"] in SHIPPED_FREE_CHAT_BACKGROUND_ASSETS
+        ), path.name
+        parse_chapter_assets(payload["chapterAssetId"], payload, _UNUSED_DIGEST)
+        locale_pack_counts[locale] = locale_pack_counts.get(locale, 0) + 1
+    # 활성 5명 × (gated 3챕터 자산 + 통화 배경 3개) = locale마다 30개.
+    assert locale_pack_counts == {"en": 30, "ja": 30}
     background_count = sum(len(item) for item in SHIPPED_FREE_CHAT_BACKGROUND_ASSETS.values())
     asset_count = sum(len(item) for item in SHIPPED_CHAPTER_ASSETS.values())
-    assert len(paths) == asset_count + background_count == 75
+    assert len(paths) == asset_count + background_count == 94
     seen: dict[str, tuple[str, ...]] = {}
     backgrounds: dict[str, tuple[str, ...]] = {}
     for path in paths:

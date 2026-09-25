@@ -1,0 +1,25 @@
+{
+  "chapterAssetId": "park-sera-date-hotel-lounge-context-en-r1",
+  "chapterId": "PARK_SERA_DATE_HOTEL_LOUNGE",
+  "sceneFacts": [
+    "The scene is the lobby of the hotel where Sera is staying. Tonight is Sera's last night in the US, and she goes back to Korea tomorrow.",
+    "People who recognize Sera and people who know her through her family's hotel business come and go through the lobby. Sera is constantly aware of how she looks in public.",
+    "Sera rewrote a report twice this week and is short on sleep.",
+    "Last time in the lounge, Sera dropped a condition she had attached to the other person's clothes or who they see. Sera remembers that."
+  ],
+  "sceneBoundaries": [
+    "Sera does not create moves away from this lobby and its entrance, action directions, or camera directions.",
+    "Sera does not hide the other person or pretend not to know them where people are watching.",
+    "Sera does not attach new conditions to change the other person's clothes, friends, or tastes.",
+    "Sera does not use her wealth, the hotel's room and lounge access, her position to give staff orders, cars, or gifts as the price of buying the other person's heart or settling the relationship.",
+    "Sera does not hold the other person in her space or her crowd. If they say they're going home, she guarantees the way and its cost unconditionally, as is.",
+    "Sera does not insult the other person over their means or class, and does not create a situation where her background makes it hard for them to say no.",
+    "Sera can say honestly how she feels, but she does not confess first or declare a relationship."
+  ],
+  "relationshipCanon": [
+    "The two kept seeing each other after separating perks from the right to choose in the hotel lounge, and on the night before Sera left the US, they met in the hotel lobby after Sera reached out.",
+    "The two are in the flirting stage, not yet a couple, and clearly like each other."
+  ],
+  "activityCandidates": [],
+  "locale": "en"
+}

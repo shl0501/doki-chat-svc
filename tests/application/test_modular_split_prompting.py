@@ -24,6 +24,7 @@ from relationship_quest_chat.domain.chapter_output_contracts import (
 )
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.prompting.bundles import SplitPromptBundle
+from relationship_quest_chat.domain.prompting.frame import PromptFrame, parse_prompt_frame
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
 from relationship_quest_chat.domain.prompting.relationship_profiles import (
@@ -44,6 +45,7 @@ from tests.support.content import (
     chapter_content,
     quest_spec,
 )
+from tests.support.legacy_profiles import last_v2_profile
 from tests.support.paths import REPO_ROOT
 
 PROJECT_ROOT = REPO_ROOT
@@ -67,10 +69,28 @@ def _profile(content) -> ChapterRelationshipProfileSpec:
     ).resolve(content.binding.profile_revision)
 
 
-def _compiler(content, *, bundle: SplitPromptBundle | None = None):
+# 활성 frame(v35~)은 대화 쪽 반응 고리를 쓰지 않는다. 고리 렌더링 자체는 고리를 쓰던 마지막
+# frame으로 계속 검증한다.
+_LOOP_FRAME_REVISION = "split-frame-r5-v34"
+
+
+def _loop_frame(content=None) -> PromptFrame:
+    """고리를 쓰던 frame 본문을, 활성 번들이 고정한 frame revision 이름으로 읽는다."""
+    pinned = (content or _CH2_CONTENT).prompt_frame.revision
+    path = PROJECT_ROOT / "data" / "prompt_frames" / f"{_LOOP_FRAME_REVISION}.json"
+    payload = dict(json.loads(path.read_text()), promptFrameRevision=pinned)
+    return parse_prompt_frame(pinned, payload, "digest")
+
+
+def _compiler(
+    content,
+    *,
+    bundle: SplitPromptBundle | None = None,
+    frame: PromptFrame | None = None,
+):
     return compiler_for_bundle(
         bundle or content.prompt_bundle,
-        content.prompt_frame,
+        frame or content.prompt_frame,
         chapter_definition=content.definition,
     )
 
@@ -132,9 +152,10 @@ def _compile_ch2_dialogue(
     prior: tuple[ChapterDialogueArchive, ...] | None = None,
     history: tuple[ChatMessage, ...] = (),
     bundle: SplitPromptBundle | None = None,
+    frame: PromptFrame | None = None,
 ):
     contract = _CH2_CONTENT.contract
-    return _compiler(_CH2_CONTENT, bundle=bundle).compile_dialogue(
+    return _compiler(_CH2_CONTENT, bundle=bundle, frame=frame).compile_dialogue(
         persona=_r5(),
         relationship_profile=profile or _profile(_CH2_CONTENT),
         prompt_input=_dialogue_input(
@@ -287,7 +308,10 @@ def test_r5_rejects_profile_persona_chapter_and_stage_mismatch(
 
 
 def test_r5_renders_only_enabled_loops_and_one_current_speech_level() -> None:
-    compiled = _compile_ch2_dialogue()
+    # 고리를 쓰던 옛 frame은 고정 한도를 렌더하므로 v2 관계 설정과 짝짓는다.
+    compiled = _compile_ch2_dialogue(
+        frame=_loop_frame(), profile=last_v2_profile(_profile(_CH2_CONTENT))
+    )
     wire = "\n".join(message.content for message in compiled.messages)
     profile = _profile(_CH2_CONTENT)
 
@@ -324,7 +348,9 @@ def test_r5_ch1_has_no_past_block_and_ch2_separates_archive_from_current_history
         required_predecessors=(),
     )
     assert "PAST_CHAPTER_" not in "\n".join(message.content for message in ch1.messages)
+    # 활성 frame은 사용자 마지막 말 바로 앞에 지금 마음 SYSTEM 블록을 둔다.
     assert tuple(message.role for message in ch1.messages) == (
+        ChatRole.SYSTEM,
         ChatRole.SYSTEM,
         ChatRole.USER,
     )
@@ -343,6 +369,7 @@ def test_r5_ch1_has_no_past_block_and_ch2_separates_archive_from_current_history
         ChatRole.USER,
         ChatRole.USER,
         ChatRole.ASSISTANT,
+        ChatRole.SYSTEM,
         ChatRole.USER,
     )
     assert _archive_reference_payload(ch2.messages[1]) == _ch1_archive().as_dict()
@@ -406,6 +433,7 @@ def test_r5_ch3_orders_ch1_then_ch2_and_rejects_missing_or_reordered_archives() 
         ChatRole.USER,
         ChatRole.USER,
         ChatRole.ASSISTANT,
+        ChatRole.SYSTEM,
         ChatRole.USER,
     )
     assert tuple(_archive_reference_payload(message) for message in compiled.messages[1:3]) == (
@@ -414,7 +442,8 @@ def test_r5_ch3_orders_ch1_then_ch2_and_rejects_missing_or_reordered_archives() 
     )
     assert compiled.messages[3].content.startswith("[CURRENT_DIALOGUE_HISTORY_START]\n")
     assert compiled.messages[4].content.endswith("[CURRENT_DIALOGUE_HISTORY_END]")
-    assert compiled.messages[5] == ChatMessage(ChatRole.USER, "현재 사용자 발화")
+    assert "[지금 마음]" in compiled.messages[5].content
+    assert compiled.messages[6] == ChatMessage(ChatRole.USER, "현재 사용자 발화")
 
     for invalid in ((), (_ch2_archive(), _ch1_archive()), (_ch1_archive(), _ch1_archive())):
         with pytest.raises(ValueError, match="archive"):

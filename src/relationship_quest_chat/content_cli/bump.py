@@ -247,8 +247,22 @@ def plan_bump(
     uid_canonical: bool = False,
     locale: str = DEFAULT_CONTENT_LOCALE,
     neutralize_speech_level: bool = False,
+    personas: dict[str, str] | None = None,
+    profiles: dict[str, str] | None = None,
+    assets: dict[str, str] | None = None,
+    meeting_contexts: dict[str, dict[str, str]] | None = None,
+    backgrounds: dict[str, dict[str, str]] | None = None,
 ) -> BumpPlan:
     """`openings`: chapterId → 저작된 첫 마디 `{"text": ...}`.
+
+    `personas`: quest `characterSlug` → 저작된 persona revision. quest를 재발급한다.
+    `profiles`: chapterId → 저작된 relationship_profile revision. quest의 챕터 바인딩만 바꾼다.
+    `assets`: chapterId → 저작된 chapter_asset revision. 정의(`scene.chapterAssetRevision`)와
+    quest를 재발급한다. 세 leaf 모두 저작자가 이미 만든 revision을 그대로 연결한다.
+    `meeting_contexts`: chapterId → 저작된 `scene.meetingContexts` 전체. 기존 키 집합을 그대로
+    유지해야 하며 정의와 quest를 재발급한다.
+    `backgrounds`: chapterId → {배경 키: 저작된 chapter_asset revision}. 자유 통화 정의의
+    `scene.backgrounds`에 이미 있는 키만 바꾸며 정의와 quest를 재발급한다.
 
     `--bundle`처럼 chapter_definition 위의 체인(정의 → quest → manifest)을 재발급하는 leaf다.
     정의 파일은 손으로 만들지 않는다(`docs/agents/current-state.md` 함정 1) —
@@ -279,6 +293,11 @@ def plan_bump(
             or uid_canonical
             or drop_initial_state_axes
             or keep_prompt_versions
+            or personas
+            or profiles
+            or assets
+            or meeting_contexts
+            or backgrounds
         ):
             raise ContentBumpError(
                 "speech neutralization cannot be combined with other bump actions"
@@ -287,6 +306,23 @@ def plan_bump(
     bundles = dict(bundles or {})
     openings = dict(openings or {})
     names = dict(names or {})
+    personas = dict(personas or {})
+    profiles = dict(profiles or {})
+    assets = dict(assets or {})
+    meeting_contexts = dict(meeting_contexts or {})
+    backgrounds = {chapter: dict(mapping) for chapter, mapping in (backgrounds or {}).items()}
+    for mapping in backgrounds.values():
+        for revision in mapping.values():
+            _read_definition(data_dir, "chapter_asset", revision)
+    for chapter_id, contexts in meeting_contexts.items():
+        if (
+            not isinstance(contexts, dict)
+            or not contexts
+            or not all(isinstance(k, str) and isinstance(v, str) and v for k, v in contexts.items())
+        ):
+            raise ContentBumpError(
+                f"meeting contexts for {chapter_id} must be a non-empty object of strings"
+            )
     if settlement_versions is not None:
         if len(settlement_versions) != 2 or not all(
             isinstance(value, str) and value for value in settlement_versions
@@ -302,6 +338,12 @@ def plan_bump(
     # Fail fast on an unknown authored bundle/frame before touching anything else.
     for revision in bundles.values():
         _read_definition(data_dir, "split_prompt_bundle", revision)
+    for revision in personas.values():
+        _read_definition(data_dir, "persona", revision)
+    for revision in profiles.values():
+        _read_definition(data_dir, "relationship_profile", revision)
+    for revision in assets.values():
+        _read_definition(data_dir, "chapter_asset", revision)
     if frame is not None:
         _read_definition(data_dir, "prompt_frame", frame)
 
@@ -317,6 +359,7 @@ def plan_bump(
     quest_updates: dict[str, dict[str, Any]] = {}
     pointer_rekeys: list[tuple[str, str, str, str]] = []
     matched_chapter_ids: set[str] = set()
+    matched_personas: set[str] = set()
 
     def name_for(kind: str, current: str) -> str:
         candidate = names.get((kind, current), next_revision(current))
@@ -353,7 +396,7 @@ def plan_bump(
         new_quest: dict[str, Any] | None = None
         quest_filename = f"{quest_revision}.json"
         chapters = _require(quest_payload, "chapters", quest_filename)
-        for binding in chapters:
+        for binding_index, binding in enumerate(chapters):
             chapter_revision = binding.get("chapterRevision")
             if chapter_revision is None:
                 continue
@@ -372,6 +415,55 @@ def plan_bump(
                 matched_chapter_ids.add(chapter_id)
             new_versions = _settlement_versions_change(chapter_payload, settlement_versions)
             drop_axes = drop_initial_state_axes and _carries_initial_state_axes(chapter_payload)
+
+            target_profile = profiles.get(chapter_id)
+            if target_profile is not None:
+                matched_chapter_ids.add(chapter_id)
+                if binding.get("profileRevision") != target_profile:
+                    if new_quest is None:
+                        new_quest = copy.deepcopy(quest_payload)
+                    _require(new_quest, "chapters", quest_filename)[binding_index][
+                        "profileRevision"
+                    ] = target_profile
+            target_asset = assets.get(chapter_id)
+            scene = chapter_payload.get("scene")
+            if target_asset is not None:
+                matched_chapter_ids.add(chapter_id)
+                if not isinstance(scene, dict):
+                    raise ContentBumpError(f"{chapter_filename} has no scene to relink an asset")
+            asset_changes = (
+                target_asset is not None
+                and isinstance(scene, dict)
+                and scene.get("chapterAssetRevision") != target_asset
+            )
+            target_contexts = meeting_contexts.get(chapter_id)
+            contexts_change = False
+            if target_contexts is not None:
+                matched_chapter_ids.add(chapter_id)
+                current_contexts = scene.get("meetingContexts") if isinstance(scene, dict) else None
+                if not isinstance(current_contexts, dict) or set(current_contexts) != set(
+                    target_contexts
+                ):
+                    raise ContentBumpError(
+                        f"{chapter_filename}: meeting contexts must keep the keys "
+                        f"{sorted(current_contexts or {})}"
+                    )
+                contexts_change = current_contexts != target_contexts
+            target_backgrounds = backgrounds.get(chapter_id)
+            new_backgrounds: dict[str, str] | None = None
+            if target_backgrounds is not None:
+                matched_chapter_ids.add(chapter_id)
+                current_backgrounds = scene.get("backgrounds") if isinstance(scene, dict) else None
+                if not isinstance(current_backgrounds, dict):
+                    raise ContentBumpError(f"{chapter_filename} has no scene.backgrounds")
+                unknown_keys = set(target_backgrounds) - set(current_backgrounds)
+                if unknown_keys:
+                    raise ContentBumpError(
+                        f"{chapter_filename}: unknown background keys {sorted(unknown_keys)}"
+                    )
+                merged = {**current_backgrounds, **target_backgrounds}
+                if merged != current_backgrounds:
+                    new_backgrounds = merged
 
             if frame is not None and bundle_payload.get("frameRevision") != frame:
                 if target_bundle is not None:
@@ -409,7 +501,15 @@ def plan_bump(
                 )
 
             bundle_changes = target_bundle is not None and target_bundle != current_bundle
-            if not bundle_changes and opening is None and new_versions is None and not drop_axes:
+            if (
+                not bundle_changes
+                and opening is None
+                and new_versions is None
+                and not drop_axes
+                and not asset_changes
+                and not contexts_change
+                and new_backgrounds is None
+            ):
                 continue
 
             new_chapter = copy.deepcopy(chapter_payload)
@@ -431,6 +531,15 @@ def plan_bump(
             if drop_axes:
                 new_chapter["runtime"]["initialState"] = {}
                 reasons.append("initialState axes dropped")
+            if asset_changes:
+                new_chapter["scene"]["chapterAssetRevision"] = target_asset
+                reasons.append(f"asset {target_asset}")
+            if contexts_change:
+                new_chapter["scene"]["meetingContexts"] = dict(target_contexts)
+                reasons.append("authored meeting contexts")
+            if new_backgrounds is not None:
+                new_chapter["scene"]["backgrounds"] = new_backgrounds
+                reasons.append("authored backgrounds")
             writes.append(
                 PlannedWrite(
                     path=data_dir
@@ -444,9 +553,18 @@ def plan_bump(
             )
             if new_quest is None:
                 new_quest = copy.deepcopy(quest_payload)
-            for new_binding in _require(new_quest, "chapters", quest_filename):
-                if new_binding.get("chapterRevision") == chapter_revision:
-                    new_binding["chapterRevision"] = new_chapter_revision
+            _require(new_quest, "chapters", quest_filename)[binding_index]["chapterRevision"] = (
+                new_chapter_revision
+            )
+
+        character_slug = quest_payload.get("characterSlug")
+        target_persona = personas.get(character_slug) if isinstance(character_slug, str) else None
+        if target_persona is not None:
+            matched_personas.add(character_slug)
+            if quest_payload.get("personaRevision") != target_persona:
+                if new_quest is None:
+                    new_quest = copy.deepcopy(quest_payload)
+                new_quest["personaRevision"] = target_persona
 
         if new_quest is not None:
             new_quest_revision = name_for("quest", quest_revision)
@@ -463,11 +581,21 @@ def plan_bump(
                 )
             )
 
-    unknown_chapters = (set(bundles) | set(openings)) - matched_chapter_ids
+    unknown_chapters = (
+        set(bundles)
+        | set(openings)
+        | set(profiles)
+        | set(assets)
+        | set(meeting_contexts)
+        | set(backgrounds)
+    ) - matched_chapter_ids
     if unknown_chapters:
         raise ContentBumpError(
             f"chapters not bound by any active quest: {sorted(unknown_chapters)}"
         )
+    unknown_personas = set(personas) - matched_personas
+    if unknown_personas:
+        raise ContentBumpError(f"characters without an active quest: {sorted(unknown_personas)}")
 
     pointer_updates = tuple(
         ("quest", character_id, payload["questRevision"])

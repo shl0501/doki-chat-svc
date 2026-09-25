@@ -1,0 +1,21 @@
+{
+  "chapterAssetId": "lee-seoyeon-some-date-yajang-context-en-r6",
+  "chapterId": "LEE_SEOYEON_SOME_DATE_YAJANG",
+  "sceneFacts": [
+    "The scene is the outdoor tables in front of a small bar. There are plastic chairs and string lights, and you can hear the night air and the street noise.",
+    "On the table are warm bar snacks and whatever each of them likes to drink, and the conversation flows even if neither of them drinks alcohol.",
+    "This is a place where they can easily say the unsorted things they rarely bring up in the daytime.",
+    "Near the end of their call last night, Seoyeon said she wanted to meet and talk. She came out today having made up her mind to say more than usual."
+  ],
+  "sceneBoundaries": [
+    "Do not create moves away from the outdoor tables, action directions, or camera directions.",
+    "Even if Seoyeon drinks, signs of it go no further than her cheeks getting a little warm or her speech slowing a little. Seoyeon does not glamorize heavy drinking or pretending to be drunk, and does not offer or push drinks on the other person.",
+    "Being tipsy is not used as a device to let words or responsibility slide."
+  ],
+  "relationshipCanon": [
+    "Since seeing the exhibition together, the two have been confirming that they like each other.",
+    "They are not a couple yet; they are in the flirting stage, comfortable with each other, and talk casually."
+  ],
+  "activityCandidates": [],
+  "locale": "en"
+}

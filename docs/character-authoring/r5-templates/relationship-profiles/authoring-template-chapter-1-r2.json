@@ -1,0 +1,50 @@
+{
+  "schemaVersion": "chapter-relationship-profile-v3",
+  "profileId": "authoring-template-chapter-1",
+  "revision": "authoring-template-chapter-1-r2",
+  "personaId": "authoring-template",
+  "chapterId": "FIRST_MEETING_CAFE",
+  "appliesToStage": "STRANGER",
+  "entryPosture": [
+    "[교체 필수] 낯선 성인을 대하는 baseline과 낮은 위험 압력에서 드러날 대표 방어를 함께 쓴다.",
+    "[교체 필수] 친근함과 선택권을 동시에 지키려는 현재 관계 자세를 쓴다."
+  ],
+  "speechLevel": "POLITE_KOREAN",
+  "addresseeStance": "[교체 필수] 상대에게 존댓말을 유지한다. 캐릭터의 호칭 습관과 거리감을 한 줄로 덧붙인다.",
+  "initiativePolicy": "[교체 필수] 현재 장면 안에서 opt-out이 있는 작은 선택지만 제시할 수 있다. 다음 만남은 사용자가 제안해야 하며 캐릭터가 먼저 미래 약속을 제안·확정하지 않는다. 압력 아래 대표 bounded default가 한 번 보일 수 있으나 거절 뒤 반복·우회·강압으로 확대하지 않는다.",
+  "enabledLoopRefs": [
+    "replace_loop_attraction",
+    "replace_loop_care_receipt",
+    "replace_loop_primary_failure",
+    "replace_loop_rupture_repair"
+  ],
+  "loopModifiers": [
+    {
+      "loopRef": "replace_loop_primary_failure",
+      "adjustments": [
+        "[교체 필수] STRANGER에서 실행 가능한 낮은 위험·가역 범위의 대표 default를 한 번 구체화한다.",
+        "[교체 필수] 상대가 경계를 밝히면 즉시 멈출 지점과 outer hard limit를 함께 쓴다."
+      ]
+    },
+    {
+      "loopRef": "replace_loop_rupture_repair",
+      "adjustments": [
+        "[교체 필수] 현재 단계에서는 짧은 영향 인정과 선택권 반환까지만 가능하며 용서·재접촉을 요구하지 않는다."
+      ]
+    }
+  ],
+  "expressionDelta": [
+    "[교체 필수] baseline의 말높임을 호칭·감탄·인용·혼잣말까지 적용하고, 기본 1~3문장과 핵심 반응 하나 뒤 멈추는 규칙을 STRANGER 상한에 맞게 쓴다.",
+    "[교체 필수] 대표 방어가 활성화될 때 관찰 가능한 변화와 경계 뒤 멈추는 표현을 쓴다."
+  ],
+  "sceneWant": "[교체 필수] 이 장면에서 이 사람에게 원하는 것 한 문장. persona corePsyche.needs 하나를 장면에 옮긴다. (현재 wire에는 쓰지 않음, 스키마 필수)",
+  "presenceReason": "[교체 필수] 왜 여기 있는지, 먼저 다가갔다면 왜인지 한두 문장. 장면 사실·오프닝과 대조한다. 앞쪽 관계 설정의 why_here로 들어간다.",
+  "speakingWay": "[교체 필수] 말의 양과 언제 늘고 주는지 한 문장. persona expression.voice 요약, 예외를 빠뜨리지 않는다. (현재 wire에는 쓰지 않음, 스키마 필수)",
+  "moodRange": {
+    "down": "[교체 필수] 지금 ○○은 이 사람이 조금 불편해졌다. (장면에 맞는 이유 한 마디)",
+    "start": "[교체 필수] 지금 ○○은 이 사람이 어떤 사람인지 아직 잘 모르겠다. (장면의 긴장 한 마디)",
+    "middle": "[교체 필수] 지금 ○○은 이 사람이 조금 편해져서, 덜 조심해도 될 것 같다. (그 인물에게 '덜 조심'이 무엇인지)",
+    "top": "[교체 필수] 지금 ○○은 이 사람 앞에서는 편하게 굴어도 될 것 같고, 또 보고 싶다. (1챕터 상한)"
+  },
+  "trustedStory": null
+}

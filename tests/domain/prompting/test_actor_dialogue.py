@@ -31,6 +31,7 @@ from tests.support.content import (
     chapter_content,
     quest_spec,
 )
+from tests.support.legacy_profiles import last_v2_profile
 from tests.support.paths import REPO_ROOT
 
 PROJECT_ROOT = REPO_ROOT
@@ -47,9 +48,12 @@ def _persona() -> PersonaSpecV5:
 
 
 def _profile(content=_CH2_CONTENT):
-    return LocalRelationshipProfileRegistry(
-        PROJECT_ROOT / "data" / "relationship_profiles"
-    ).resolve(content.binding.profile_revision)
+    # 이 파일은 옛 frame(v12·v13)으로 actor 계약을 재현한다.
+    return last_v2_profile(
+        LocalRelationshipProfileRegistry(PROJECT_ROOT / "data" / "relationship_profiles").resolve(
+            content.binding.profile_revision
+        )
+    )
 
 
 def _v13_frame():

@@ -35,8 +35,9 @@ workspace/revision/Draft/독립 review/promotion을 거쳐 발행하고, platfor
   `flipConditions`의 감정 변화를 관찰 가능한 선택에 연결한다.
 - `expression.voice[0]`은 개인어만 persona가 소유하고 반말·존댓말·호칭은 profile이 소유한다고 선언한다.
 - 각 profile의 `entryPosture[0]`은 현재 장면 사실에서 나온 상태값으로 시작한다.
-- `disclosureCeiling`은 무엇을 언제 어떤 순서로 공개하는지와 공개 직후 요구하지 않을 행동을 함께 적는다.
-- 일반 발화는 대개 1~2문장으로 끝내고, 설명이 필요하면 3문장, 꼭 필요한 경우에만 4문장을 쓴다. 400자는 절대 상한이다.
+- 관계 설정은 v3(`chapter-relationship-profile-v3`)로 쓴다. 고정 공개·애정 한도 대신 `presenceReason`과
+  `moodRange`(네 단계), `trustedStory`를 쓴다. 문장 쓰는 법은 [저작 실무 §11](../roleplay-prompt-authoring-practice.md#11-지금-마음-매-턴-블록과-관계-설정-v3-2026-09-25)이 소유한다.
+- 일반 발화는 대개 1~2문장으로 끝내고 3문장을 넘기지 않는다. 400자는 절대 상한이다.
   글자 수 하한과 매 턴 구체적 사실·새 질문 할당을 두지 않으며, 공통 규칙을 bundle마다 중복하지 않는다.
 - assessor의 `[REASON_CODE_SPLIT]`은 공통 정의보다 우선하며 장면별 긍정/부정 경계를 쌍으로 적는다.
 - 정적 검증 뒤 실제 provider에서 메인 여정 전체를 캐릭터별 두 번 연속 통과시킨다. FREE_CHAT은 모든 배경에서
@@ -90,9 +91,9 @@ pin이 어긋나면 스키마 검증은 통과하지만 런타임 첫 메시지�
 
 - [캐릭터 생성 계약 카드](generation-contract-card-template.md) — 에이전트 제작용 비런타임 sidecar
 - [PersonaSpecV5 template](personas/authoring-template-r1.json)
-- [FIRST_MEETING_CAFE / STRANGER profile](relationship-profiles/authoring-template-chapter-1-r1.json)
-- [FIRST_DATE_MUSICAL / ACQUAINTANCE profile](relationship-profiles/authoring-template-chapter-2-r1.json)
-- [SOME_DATE_YAJANG / FLIRTING profile](relationship-profiles/authoring-template-chapter-3-r1.json)
+- [FIRST_MEETING_CAFE / STRANGER profile v3](relationship-profiles/authoring-template-chapter-1-r2.json) (옛 v2: [r1](relationship-profiles/authoring-template-chapter-1-r1.json))
+- [FIRST_DATE_MUSICAL / ACQUAINTANCE profile v3](relationship-profiles/authoring-template-chapter-2-r2.json) (옛 v2: [r1](relationship-profiles/authoring-template-chapter-2-r1.json))
+- [SOME_DATE_YAJANG / FLIRTING profile v3](relationship-profiles/authoring-template-chapter-3-r2.json) (옛 v2: [r1](relationship-profiles/authoring-template-chapter-3-r1.json))
 - [Chapter 1 asset](chapters/authoring-template-chapter-1-r1.json)
 - [Chapter 2 asset](chapters/authoring-template-chapter-2-r1.json)
 - [Chapter 3 asset](chapters/authoring-template-chapter-3-r1.json)

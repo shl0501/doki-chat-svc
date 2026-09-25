@@ -20,6 +20,7 @@ from relationship_quest_chat.application.run_support import (
     DEFAULT_LOCAL_USER_ID,
     RunRecord,
     _stored_dialogue,
+    dialogue_mood,
     history_with_opening,
 )
 from relationship_quest_chat.application.safety import SafetyAction, SafetyPolicy
@@ -247,6 +248,7 @@ class TurnIntake:
             current_user_message=message,
             prior_chapter_transcripts=rec.prior_archives,
             user_display_name=self._handle._pipeline_factory.user_display_name,
+            mood=dialogue_mood(snap),
         )
         try:
             generated_dialogue = rec.pipeline.generate_dialogue(

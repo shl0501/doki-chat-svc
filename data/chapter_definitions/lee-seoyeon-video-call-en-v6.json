@@ -1,0 +1,36 @@
+{
+  "schemaVersion": "chapter-definition-v2",
+  "chapterRevision": "lee-seoyeon-video-call-en-v6",
+  "chapterId": "LEE_SEOYEON_VIDEO_CALL",
+  "display": {
+    "title": "Video Call",
+    "goalSummary": "After becoming a couple, pick a background and call Lee Seoyeon freely",
+    "inputHint": "Type your message",
+    "kernelReady": true
+  },
+  "scene": {
+    "sceneKey": "LEE_SEOYEON_VIDEO_CALL",
+    "chapterAssetRevision": "lee-seoyeon-video-call-yajang-context-en-r2",
+    "activityRevision": null,
+    "meetingContexts": {},
+    "backgrounds": {
+      "CAFE": "lee-seoyeon-video-call-cafe-context-en-r2",
+      "EXHIBITION": "lee-seoyeon-video-call-exhibition-context-en-r2",
+      "YAJANG": "lee-seoyeon-video-call-yajang-context-en-r2"
+    }
+  },
+  "runtime": {
+    "mode": "FREE_CHAT",
+    "entryStage": "DATING",
+    "targetStage": "DATING",
+    "initialState": null,
+    "dialoguePolicyId": "free-chat-v1",
+    "terminalAction": null,
+    "gate": null,
+    "completionEvents": [],
+    "settlementRuleSetVersion": null,
+    "metricCatalogVersion": null
+  },
+  "splitPromptBundleRevision": "lee-seoyeon-video-call-en-r6",
+  "locale": "en"
+}

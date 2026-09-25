@@ -1,0 +1,36 @@
+{
+  "schemaVersion": "chapter-definition-v2",
+  "chapterRevision": "park-sera-video-call-en-v2",
+  "chapterId": "PARK_SERA_VIDEO_CALL",
+  "display": {
+    "title": "Video Call",
+    "goalSummary": "After becoming a couple, pick a background and call Sera freely",
+    "inputHint": "Type your message",
+    "kernelReady": true
+  },
+  "scene": {
+    "sceneKey": "PARK_SERA_VIDEO_CALL",
+    "chapterAssetRevision": "park-sera-video-call-hotel-lounge-context-en-r1",
+    "activityRevision": null,
+    "meetingContexts": {},
+    "backgrounds": {
+      "CLUB": "park-sera-video-call-club-context-en-r1",
+      "HOTEL_CAFE": "park-sera-video-call-hotel-cafe-context-en-r1",
+      "HOTEL_LOUNGE": "park-sera-video-call-hotel-lounge-context-en-r1"
+    }
+  },
+  "runtime": {
+    "mode": "FREE_CHAT",
+    "entryStage": "DATING",
+    "targetStage": "DATING",
+    "initialState": null,
+    "dialoguePolicyId": "free-chat-v1",
+    "terminalAction": null,
+    "gate": null,
+    "completionEvents": [],
+    "settlementRuleSetVersion": null,
+    "metricCatalogVersion": null
+  },
+  "splitPromptBundleRevision": "park-sera-video-call-en-r2",
+  "locale": "en"
+}

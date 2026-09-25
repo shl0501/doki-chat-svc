@@ -24,6 +24,7 @@ from relationship_quest_chat.domain.prompting.modular_frames import (
     render_fixed_persona_v5,
     resolve_character_context,
 )
+from tests.support.legacy_profiles import last_v2_profile
 from tests.support.paths import DATA_DIR
 
 DATA = DATA_DIR
@@ -35,7 +36,8 @@ def _first_served_chapter():
     binding = quest.chapters[0]
     resolved = resolve_quest_chapter(source, quest, binding.chapter_uid)
     persona = resolve_persona_v5(source, quest.persona_revision)
-    profile = resolve_relationship_profile(source, binding.profile_revision)
+    # 기본 템플릿(DEFAULT_CHARACTER_CONTEXT_FRAME)은 고정 한도를 렌더하는 옛 모양이다.
+    profile = last_v2_profile(resolve_relationship_profile(source, binding.profile_revision))
     context = resolve_character_context(
         persona=persona,
         relationship_profile=profile,

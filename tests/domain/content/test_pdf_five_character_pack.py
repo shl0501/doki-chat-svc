@@ -112,9 +112,9 @@ PDF_CHARACTERS: tuple[PdfCharacter, ...] = (
         character_uid=ACTIVE_CHARACTER_UID,
         character_id="lee-seoyeon",
         display_name="이서연",
-        persona_revision="lee-seoyeon-r9",
-        age=27,
-        occupation="서울의 작은 출판 브랜드에서 일하는 편집 디자이너",
+        persona_revision="lee-seoyeon-r10",
+        age=21,
+        occupation="사진학과 대학생",
         chapter_ids=(
             "LEE_SEOYEON_FIRST_MEETING_CAFE",
             "LEE_SEOYEON_FIRST_DATE_EXHIBITION",
@@ -132,9 +132,9 @@ PDF_CHARACTERS: tuple[PdfCharacter, ...] = (
         character_uid=OTHER_ACTIVE_CHARACTER_UID,
         character_id="lee-haeun",
         display_name="이하은",
-        persona_revision="lee-haeun-r5",
-        age=26,
-        occupation="독립서점 매입·진열 담당자",
+        persona_revision="lee-haeun-r6",
+        age=21,
+        occupation="문헌정보학과 대학생",
         chapter_ids=(
             "LEE_HAEUN_REUNION_CAFE",
             "LEE_HAEUN_DATE_BOOKSTORE",
@@ -152,9 +152,9 @@ PDF_CHARACTERS: tuple[PdfCharacter, ...] = (
         character_uid=HAN_SOMIN_CHARACTER_UID,
         character_id="han-somin",
         display_name="한소민",
-        persona_revision="han-somin-r5",
-        age=27,
-        occupation="인디 밴드 키보디스트 겸 프리랜서 세션 연주자",
+        persona_revision="han-somin-r6",
+        age=22,
+        occupation="실용음악과 3학년, 밴드 보컬",
         chapter_ids=(
             "HAN_SOMIN_FIRST_MEETING_CAFE",
             "HAN_SOMIN_DATE_PARK",
@@ -172,9 +172,9 @@ PDF_CHARACTERS: tuple[PdfCharacter, ...] = (
         character_uid=PARK_SERA_CHARACTER_UID,
         character_id="park-sera",
         display_name="박세라",
-        persona_revision="park-sera-r7",
-        age=26,
-        occupation="호텔 계열사를 보유한 재벌가의 후계 교육을 받는 구성원",
+        persona_revision="park-sera-r8",
+        age=22,
+        occupation="법학과 3학년 대학생",
         chapter_ids=(
             "PARK_SERA_FIRST_MEETING_CLUB",
             "PARK_SERA_DATE_HOTEL_CAFE",
@@ -192,9 +192,9 @@ PDF_CHARACTERS: tuple[PdfCharacter, ...] = (
         character_uid=SEO_JIAN_CHARACTER_UID,
         character_id="seo-jian",
         display_name="서지안",
-        persona_revision="seo-jian-r6",
-        age=23,
-        occupation="문헌정보학과 4학년",
+        persona_revision="seo-jian-r7",
+        age=24,
+        occupation="대학생이자 프리랜서 패션 스타일리스트",
         chapter_ids=(
             "SEO_JIAN_STUDY_LIBRARY",
             "SEO_JIAN_WALK_CAMPUS_STREET",
@@ -213,7 +213,8 @@ PDF_CHARACTERS: tuple[PdfCharacter, ...] = (
 # donor 원형에서만 나오는 이름과 직업/생활 소재. 복제 저작이므로 치환을 빠뜨리면
 # 새 캐릭터 텍스트에 그대로 남는다 — 그 사고를 문자열 수준에서 잡는다(§2·§8-6).
 FORBIDDEN_DONOR_COPY = {
-    "lee-seoyeon": ("한서윤", "뮤지컬"),
+    # 웹 정본(2026-09-24) 프로필이 서연의 취미로 뮤지컬을 명시하므로 이름만 막는다.
+    "lee-seoyeon": ("한서윤",),
     "lee-haeun": ("홍세아", "철도 유실물센터"),
     "han-somin": ("신라희", "조명 프로그래머"),
     "park-sera": ("왕다경", "감사팀 회계사"),
@@ -389,9 +390,13 @@ def test_active_main_chapters_follow_the_r5_authoring_contract(character: PdfCha
         content = resolve_quest_chapter(SOURCE, quest, binding.chapter_uid)
         profile = resolve_relationship_profile(SOURCE, binding.profile_revision)
         assert "현재" in profile.entry_posture[0]
-        assert profile.disclosure_ceiling.strip()
-        assert "그 순서로 공개" not in profile.disclosure_ceiling
-        assert "공개 직후" not in profile.disclosure_ceiling
+        # 고정 공개 한도 대신 지금 마음(관계 설정 v3)을 저작한다. 네 단계가 모두 있고,
+        # 1챕터는 믿게 되면 꺼낼 이야기를 두지 않는다.
+        assert profile.disclosure_ceiling is None
+        assert profile.mood_range is not None and profile.mood_range.complete
+        assert profile.scene_want and profile.presence_reason and profile.speaking_way
+        assert (profile.trusted_story is None) is (binding is quest.chapters[0])
+        assert "상한" not in content.prompt_bundle.dialogue.contract
         assert "400자" in content.prompt_bundle.dialogue.contract
         assert "주된 반응 하나" in content.prompt_bundle.dialogue.contract
         assert content.prompt_bundle.assessment is not None
@@ -411,7 +416,7 @@ def test_active_seo_jian_dialogue_prompt_has_a_bounded_single_beat_turn() -> Non
 
     quest = _quest(PDF_CHARACTERS[4])
     assert quest.quest_revision == active_quest_revision_by_slug("seo-jian")
-    assert quest.persona_revision == "seo-jian-r6"
+    assert quest.persona_revision == "seo-jian-r7"
 
     persona = resolve_persona_v5(SOURCE, quest.persona_revision)
     for binding in quest.chapters[:3]:
@@ -442,7 +447,8 @@ def test_active_seo_jian_dialogue_prompt_has_a_bounded_single_beat_turn() -> Non
         wire = "\n".join(message.content for message in compiled.messages)
 
         assert "대개 짧은 1~2문장" in wire
-        assert "4문장까지" in wire
+        assert "3문장을 넘기지 않는다" in wire
+        assert "4문장" not in wire
         assert "400자" in wire
         assert "주된 반응 하나를 먼저 담고" in wire
         assert "구체적인 사실·경험·선택 하나" not in wire
@@ -459,7 +465,7 @@ def test_active_park_sera_keeps_casual_korean_through_all_relationship_stages() 
 
     quest = _quest(PDF_CHARACTERS[3])
     assert quest.quest_revision == active_quest_revision_by_slug("park-sera")
-    assert quest.persona_revision == "park-sera-r7"
+    assert quest.persona_revision == "park-sera-r8"
 
     persona = resolve_persona_v5(SOURCE, quest.persona_revision)
     # 메인 세 챕터의 wire만 본다 — 통화 챕터의 대우법은 아래 speech level 테스트가 본다.

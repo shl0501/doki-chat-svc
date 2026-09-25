@@ -92,6 +92,36 @@ def _parser() -> argparse.ArgumentParser:
         help="link an authored split_prompt_bundle revision to a chapter (repeatable)",
     )
     bump.add_argument(
+        "--persona",
+        action="append",
+        metavar="CHARACTER_SLUG=REVISION",
+        help="link an authored persona revision to a character's active quest (repeatable)",
+    )
+    bump.add_argument(
+        "--profile",
+        action="append",
+        metavar="CHAPTER_ID=REVISION",
+        help="link an authored relationship_profile revision to a chapter (repeatable)",
+    )
+    bump.add_argument(
+        "--asset",
+        action="append",
+        metavar="CHAPTER_ID=REVISION",
+        help="link an authored chapter_asset revision to a chapter (repeatable)",
+    )
+    bump.add_argument(
+        "--meeting-contexts",
+        action="append",
+        metavar="CHAPTER_ID=FILE",
+        help="replace a chapter's scene.meetingContexts from a JSON object file (repeatable)",
+    )
+    bump.add_argument(
+        "--background",
+        action="append",
+        metavar="CHAPTER_ID:KEY=REVISION",
+        help="relink one free-chat background key to an authored chapter_asset (repeatable)",
+    )
+    bump.add_argument(
         "--frame",
         default=None,
         metavar="REVISION",
@@ -155,17 +185,56 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def _parse_bundle_args(items: list[str]) -> dict[str, str]:
+    return _parse_link_args(items, "--bundle", "CHAPTER_ID")
+
+
+def _parse_link_args(items: list[str], flag: str, key_name: str) -> dict[str, str]:
     from relationship_quest_chat.content_cli.bump import ContentBumpError
 
-    bundles: dict[str, str] = {}
+    links: dict[str, str] = {}
     for item in items:
         if "=" not in item:
             raise ContentBumpError(
-                f"malformed --bundle value {item!r}; expected --bundle CHAPTER_ID=REVISION"
+                f"malformed {flag} value {item!r}; expected {flag} {key_name}=REVISION"
             )
-        chapter_id, revision = item.split("=", 1)
-        bundles[chapter_id] = revision
-    return bundles
+        key, revision = item.split("=", 1)
+        links[key] = revision
+    return links
+
+
+def _parse_background_args(items: list[str]) -> dict[str, dict[str, str]]:
+    from relationship_quest_chat.content_cli.bump import ContentBumpError
+
+    parsed: dict[str, dict[str, str]] = {}
+    for item in items:
+        target, sep, revision = item.partition("=")
+        chapter_id, colon, key = target.partition(":")
+        if not sep or not colon or not chapter_id or not key or not revision:
+            raise ContentBumpError(
+                f"malformed --background value {item!r}; expected CHAPTER_ID:KEY=REVISION"
+            )
+        parsed.setdefault(chapter_id, {})[key] = revision
+    return parsed
+
+
+def _parse_json_file_args(items: list[str], flag: str) -> dict[str, dict]:
+    from relationship_quest_chat.content_cli.bump import ContentBumpError
+
+    parsed: dict[str, dict] = {}
+    for item in items:
+        if "=" not in item:
+            raise ContentBumpError(
+                f"malformed {flag} value {item!r}; expected {flag} CHAPTER_ID=FILE"
+            )
+        chapter_id, file_name = item.split("=", 1)
+        path = Path(file_name)
+        if not path.is_file():
+            raise ContentBumpError(f"{flag} file not found: {file_name}")
+        try:
+            parsed[chapter_id] = json.loads(path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            raise ContentBumpError(f"{flag} file is not valid JSON: {file_name}") from exc
+    return parsed
 
 
 def _parse_opening_args(items: list[str]) -> dict[str, dict]:
@@ -230,12 +299,22 @@ def _bump(args: argparse.Namespace) -> int:
     data_dir = Path(args.data_dir)
     try:
         bundles = _parse_bundle_args(args.bundle or [])
+        personas = _parse_link_args(args.persona or [], "--persona", "CHARACTER_SLUG")
+        profiles = _parse_link_args(args.profile or [], "--profile", "CHAPTER_ID")
+        assets = _parse_link_args(args.asset or [], "--asset", "CHAPTER_ID")
+        meeting_contexts = _parse_json_file_args(args.meeting_contexts or [], "--meeting-contexts")
+        backgrounds = _parse_background_args(args.background or [])
         openings = _parse_opening_args(args.opening or [])
         names = _parse_name_args(args.name or [])
         settlement_versions = _parse_settlement_versions(args.settlement_versions)
         if args.localized_pack is not None:
             if (
                 bundles
+                or personas
+                or profiles
+                or assets
+                or meeting_contexts
+                or backgrounds
                 or args.frame
                 or openings
                 or names
@@ -266,6 +345,11 @@ def _bump(args: argparse.Namespace) -> int:
                 uid_canonical=args.uid_canonical,
                 locale=args.locale,
                 neutralize_speech_level=args.neutralize_speech_level,
+                personas=personas,
+                profiles=profiles,
+                assets=assets,
+                meeting_contexts=meeting_contexts,
+                backgrounds=backgrounds,
             )
         print(describe(plan, data_dir))
         if args.write:

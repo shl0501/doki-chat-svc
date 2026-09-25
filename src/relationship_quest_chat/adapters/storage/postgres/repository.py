@@ -731,6 +731,28 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
             run_id, user_id=user_id, through_turn=through_turn, page_size=page_size
         )
 
+    def read_turn_reason_codes(
+        self, run_id: str, *, through_turn: int
+    ) -> tuple[tuple[int, frozenset[str]], ...]:
+        """평가가 반영된 턴의 이유 코드(TURN envelope)만 읽는다. 지금 마음 계산용.
+
+        공략도는 이유 코드에서만 나오므로 evidence 원장 전체를 재수화하지 않는다.
+        """
+
+        events = schema.relationship_events
+        with self._engine.connect() as conn:
+            rows = conn.execute(
+                sa.select(events.c.turn_no, events.c.payload["reasonCodes"])
+                .where(
+                    events.c.run_id == run_id,
+                    events.c.kind == "TURN",
+                    events.c.seq == 0,
+                    events.c.turn_no <= through_turn,
+                )
+                .order_by(events.c.turn_no)
+            ).all()
+        return tuple((int(turn_no), frozenset(codes or ())) for turn_no, codes in rows)
+
     def load_run(self, run_id: str, *, user_id: str | None = None) -> PersistedRun:
         with self._engine.begin() as conn:
             # Assessment projection updates the aggregate and public cursor in one

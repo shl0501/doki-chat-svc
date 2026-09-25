@@ -229,11 +229,17 @@ def render_current_relationship_context(
         profile_id=profile.profile_id,
         applies_to_stage=profile.applies_to_stage.value,
         entry_posture=_bullets(profile.entry_posture),
-        disclosure_ceiling=profile.disclosure_ceiling,
-        affection_expression_ceiling=profile.affection_expression_ceiling,
         initiative_policy=profile.initiative_policy,
         expression_delta=_bullets(profile.expression_delta),
     )
+    # v3 관계 설정은 고정 한도가 없다. 한도 자리표시자를 쓰는 옛 frame과 짝지으면
+    # render_field가 미해결 자리표시자로 실패한다 — 조용히 빈 줄을 내보내지 않는다.
+    if profile.disclosure_ceiling is not None:
+        profile_values["disclosure_ceiling"] = profile.disclosure_ceiling
+    if profile.affection_expression_ceiling is not None:
+        profile_values["affection_expression_ceiling"] = profile.affection_expression_ceiling
+    if profile.presence_reason is not None:
+        profile_values["presence_reason"] = profile.presence_reason
     if templates.speech_level_blocks is not None:
         # 프레임이 값별 블록을 소유하고, 프로파일이 값과 조건(addresseeStance)을 소유한다.
         profile_values["speech_level_block"] = render_field(
@@ -254,7 +260,13 @@ def render_current_relationship_context(
                 templates.chapter_start_relationship,
                 relationship_stage=context.contract.entry_stage.value,
             ),
-            render_field(templates.enabled_behavior_loops, loops=loop_blocks),
+            # 켜진 고리가 없으면(고리를 쓰지 않는 frame) 빈 헤더를 남기지 않는다. 발행된 관계
+            # 프로파일은 enabledLoopRefs가 비어 있을 수 없으므로 기존 wire는 그대로다.
+            *(
+                (render_field(templates.enabled_behavior_loops, loops=loop_blocks),)
+                if context.enabled_loops
+                else ()
+            ),
             *scene_parts,
             past_to_current_rules,
         )

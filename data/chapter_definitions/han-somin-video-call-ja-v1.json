@@ -1,0 +1,36 @@
+{
+  "schemaVersion": "chapter-definition-v2",
+  "chapterRevision": "han-somin-video-call-ja-v1",
+  "chapterId": "HAN_SOMIN_VIDEO_CALL",
+  "display": {
+    "title": "ビデオ通話",
+    "goalSummary": "恋人になったあと、背景を選んでハン・ソミンと自由に通話する",
+    "inputHint": "メッセージを入力",
+    "kernelReady": true
+  },
+  "scene": {
+    "sceneKey": "HAN_SOMIN_VIDEO_CALL",
+    "chapterAssetRevision": "han-somin-video-call-rehearsal-room-context-ja-r1",
+    "activityRevision": null,
+    "meetingContexts": {},
+    "backgrounds": {
+      "CAFE": "han-somin-video-call-cafe-context-ja-r1",
+      "PARK": "han-somin-video-call-park-context-ja-r1",
+      "REHEARSAL_ROOM": "han-somin-video-call-rehearsal-room-context-ja-r1"
+    }
+  },
+  "runtime": {
+    "mode": "FREE_CHAT",
+    "entryStage": "DATING",
+    "targetStage": "DATING",
+    "initialState": null,
+    "dialoguePolicyId": "free-chat-v1",
+    "terminalAction": null,
+    "gate": null,
+    "completionEvents": [],
+    "settlementRuleSetVersion": null,
+    "metricCatalogVersion": null
+  },
+  "splitPromptBundleRevision": "han-somin-video-call-ja-r1",
+  "locale": "ja"
+}

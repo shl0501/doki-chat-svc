@@ -1,0 +1,35 @@
+{
+  "schemaVersion": "chapter-definition-v2",
+  "chapterRevision": "han-somin-video-call-v18",
+  "chapterId": "HAN_SOMIN_VIDEO_CALL",
+  "display": {
+    "title": "영상통화",
+    "goalSummary": "연인이 된 뒤 배경을 골라 한소민과 자유롭게 통화한다",
+    "inputHint": "메시지를 입력하세요",
+    "kernelReady": true
+  },
+  "scene": {
+    "sceneKey": "HAN_SOMIN_VIDEO_CALL",
+    "chapterAssetRevision": "han-somin-video-call-rehearsal-room-context-r2",
+    "activityRevision": null,
+    "meetingContexts": {},
+    "backgrounds": {
+      "CAFE": "han-somin-video-call-cafe-context-r2",
+      "PARK": "han-somin-video-call-park-context-r2",
+      "REHEARSAL_ROOM": "han-somin-video-call-rehearsal-room-context-r2"
+    }
+  },
+  "runtime": {
+    "mode": "FREE_CHAT",
+    "entryStage": "DATING",
+    "targetStage": "DATING",
+    "initialState": null,
+    "dialoguePolicyId": "free-chat-v1",
+    "terminalAction": null,
+    "gate": null,
+    "completionEvents": [],
+    "settlementRuleSetVersion": null,
+    "metricCatalogVersion": null
+  },
+  "splitPromptBundleRevision": "han-somin-video-call-r17"
+}

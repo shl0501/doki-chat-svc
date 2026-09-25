@@ -58,6 +58,7 @@ from relationship_quest_chat.domain.relationship.models import Stage
 from relationship_quest_chat.ports.author import StructuredAuthorRequest, TextAuthorRequest
 from relationship_quest_chat.ports.reply_suggestion_repository import ReplySuggestionSource
 from tests.support.archives import make_pass_archive
+from tests.support.legacy_profiles import last_v2_profile
 from tests.support.paths import REPO_ROOT
 
 ROOT = REPO_ROOT
@@ -90,6 +91,8 @@ def served_chapters() -> tuple[tuple[UUID, UUID], ...]:
             if binding.chapter_revision is not None and binding.chapter_uid is not None:
                 pairs.append((quest.character_uid, binding.chapter_uid))
     return tuple(sorted(pairs, key=lambda pair: (str(pair[0]), str(pair[1]))))
+
+
 
 
 def _build_compiler(content: ResolvedChapterContent) -> SplitPromptCompiler:
@@ -353,7 +356,8 @@ def served_wire_hashes(character_uid: UUID, chapter_uid: UUID) -> dict[str, str 
         assets=content.assets,
         r5_context=R5SplitGenerationContext(
             persona=persona,
-            relationship_profile=profile,
+            # 옛 JSON 수리 경로는 고정 한도를 렌더하는 옛 frame이라 v2 관계 설정과 짝짓는다.
+            relationship_profile=last_v2_profile(profile),
             required_predecessors=required_predecessors,
         ),
         prompt_compiler=legacy_compiler,

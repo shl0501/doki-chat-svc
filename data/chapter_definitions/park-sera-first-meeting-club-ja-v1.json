@@ -1,0 +1,75 @@
+{
+  "schemaVersion": "chapter-definition-v2",
+  "chapterRevision": "park-sera-first-meeting-club-ja-v1",
+  "chapterId": "PARK_SERA_FIRST_MEETING_CLUB",
+  "display": {
+    "title": "知り合う",
+    "goalSummary": "初めて会った場で、ひるまずにまた会う余地を作る",
+    "inputHint": "メッセージを入力",
+    "kernelReady": true
+  },
+  "scene": {
+    "sceneKey": "PARK_SERA_CLUB_FIRST_MEETING",
+    "chapterAssetRevision": "park-sera-first-meeting-club-context-ja-r1",
+    "activityRevision": null,
+    "meetingContexts": {
+      "ARRANGED_INTRODUCTION": "二人は知り合いの紹介で、アメリカのあるパーティーで同じテーブルに座った。セラが相手の格や好みを前もって知っていると仮定しない。",
+      "CHANCE_ENCOUNTER": "二人はアメリカのあるパーティーで偶然同じテーブルの近くにいて、初めて話し始めた。ユーザーがこの場所が初めてかどうか、誰と来たかを作らない。"
+    }
+  },
+  "runtime": {
+    "entryStage": "STRANGER",
+    "targetStage": "ACQUAINTANCE",
+    "initialState": {},
+    "dialoguePolicyId": "first-meeting-v1",
+    "terminalAction": {
+      "type": "USER_PROPOSE_ACTIVITY",
+      "routerStrategy": "ACTIVITY_INVITATION",
+      "routerVersion": "first-meeting-final-proposal-router-v1",
+      "activityRevision": null
+    },
+    "gate": {
+      "terminalBlockers": [
+        "BOUNDARY_VIOLATION",
+        "HOSTILITY_UNRESOLVED",
+        "REPEATED_PRESSURE"
+      ],
+      "failBlockerCode": "FAIL_TERMINAL_BLOCKER",
+      "phaseGate": null,
+      "prerequisiteKind": null,
+      "prerequisiteActivityRevision": null,
+      "failPrerequisiteCode": "FAIL_PREREQUISITE_NOT_DISCLOSED",
+      "minPositiveMeaningful": 4,
+      "minDistinctReasons": 2,
+      "requiredReasonCode": null,
+      "readinessFailureCode": "FAIL_RELATIONSHIP_READINESS_UNMET",
+      "noProposalFailureCode": "FAIL_NO_USER_PROPOSAL",
+      "passCodes": [
+        "PASS_RELATIONSHIP_READINESS_MET",
+        "PASS_EVIDENCE_DIVERSITY_MET"
+      ],
+      "passAct": "ACCEPT_WITH_CONDITION",
+      "affinity": {
+        "target": 50,
+        "categoryWeights": {
+          "INTEREST": 12000,
+          "CARE": 12000,
+          "CHARM": 10000,
+          "SINCERITY": 8000,
+          "CERTAINTY": 6000
+        },
+        "rulesVersion": "affinity-rules-v1"
+      }
+    },
+    "completionEvents": [
+      "CHAPTER_SETTLED:PARK_SERA_FIRST_MEETING_CLUB"
+    ],
+    "settlementRuleSetVersion": "affinity-settlement-rules-v1",
+    "metricCatalogVersion": "affinity-metrics-v6"
+  },
+  "splitPromptBundleRevision": "park-sera-first-meeting-club-ja-r1",
+  "opening": {
+    "text": "何、韓国の人？"
+  },
+  "locale": "ja"
+}

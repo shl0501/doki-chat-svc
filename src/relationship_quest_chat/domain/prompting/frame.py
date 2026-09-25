@@ -52,7 +52,7 @@ _WRITER_FIELDS = frozenset(
 )
 _WRITER_FIELDS_V2 = _WRITER_FIELDS | {"openingTurnBlock"}
 _WRITER_OPTIONAL_V2 = frozenset(
-    {"currentHistoryStatusBlocks", "currentResponsePriority", "speechEdit"}
+    {"currentHistoryStatusBlocks", "currentResponsePriority", "speechEdit", "moodTurnBlock"}
 )
 _CURRENT_HISTORY_STATUS_KEYS = frozenset({"EMPTY", "PRESENT"})
 _ACCEPTANCE_FIELDS = frozenset({"author", "service", "output"})
@@ -139,6 +139,8 @@ _RELATIONSHIP_PROFILE_PLACEHOLDERS = frozenset(
         "initiative_policy",
         "expression_delta",
         "speech_level_block",
+        # 관계 설정 v3의 "이 자리에 있는 이유". 매 턴 블록 대신 앞쪽 고정 프롬프트에 둘 때 쓴다.
+        "presence_reason",
     }
 )
 _BEHAVIOR_LOOP_PLACEHOLDERS = frozenset(
@@ -167,6 +169,12 @@ PLACEHOLDERS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
     "writer.currentResponsePriority": (
         frozenset(),
         frozenset({"character_name", "character_voice"}),
+    ),
+    "writer.moodTurnBlock": (
+        # v36~v38은 원하는 것·이유·말하는 방식(scene_frame)과 떠올리기 지시를 함께 실었다.
+        # v39부터 지금 마음만 싣는다(대사가 무거워져 블라인드에서 졌다). 지금 마음만 필수다.
+        frozenset({"current_mood"}),
+        frozenset({"character_name", "scene_frame", "current_mood"}),
     ),
     "writer.openingTurnBlock": (frozenset({"character_name"}), frozenset({"character_name"})),
     "writer.partnerNameBlock": (
@@ -284,13 +292,18 @@ class WriterFrame:
     output_acceptance: str
     spoken_register_norm: str
     partner_name_block: str
-    loop_application_rules: str
+    #: None이면 이 frame의 actor(대화·오프닝·최종 대사) wire는 반응 고리를 쓰지 않는다.
+    #: 고리 블록과 적용 규칙을 함께 뺀다. 관계 프로파일 자체(말높임·공개 상한)는 남는다.
+    loop_application_rules: str | None
     dialogue_output_contract: str
     normal_turn_block: str
     opening_turn_block: str | None
     current_history_status_blocks: Mapping[str, str] | None = None
     current_response_priority: str | None = None
     speech_edit_policy: SpeechEditPolicy | None = None
+    #: 있으면 일반 대사 요청의 마지막 사용자 말 바로 앞에 SYSTEM 블록 하나를 넣는다. 관계
+    #: 설정 v3의 원하는 것·이유·말하는 방식(scene_frame)과 지금 마음(current_mood)을 싣는다.
+    mood_turn_block: str | None = None
 
     def current_history_status_block(self, *, has_history: bool) -> str | None:
         if self.current_history_status_blocks is None:
@@ -575,9 +588,7 @@ def parse_prompt_frame(key: str, payload: dict[str, Any], digest: str) -> Prompt
         reply_block = _object(payload["replySuggestions"], "replySuggestions")
         _exact(reply_block, _REPLY_SUGGESTION_FIELDS, "replySuggestions")
         reply_suggestions = ReplySuggestionFrame(
-            instruction=_validated_text(
-                reply_block["instruction"], "replySuggestions.instruction"
-            ),
+            instruction=_validated_text(reply_block["instruction"], "replySuggestions.instruction"),
             input_policy_version=_validated_text(
                 reply_block["inputPolicyVersion"], "replySuggestions.inputPolicyVersion"
             ),
@@ -594,8 +605,10 @@ def parse_prompt_frame(key: str, payload: dict[str, Any], digest: str) -> Prompt
             output_acceptance=field(acceptance, "output", "writer.acceptance.output"),
             spoken_register_norm=field(writer, "spokenRegisterNorm", "writer.spokenRegisterNorm"),
             partner_name_block=field(writer, "partnerNameBlock", "writer.partnerNameBlock"),
-            loop_application_rules=field(
-                writer, "loopApplicationRules", "writer.loopApplicationRules"
+            loop_application_rules=(
+                None
+                if writer["loopApplicationRules"] is None
+                else field(writer, "loopApplicationRules", "writer.loopApplicationRules")
             ),
             dialogue_output_contract=field(
                 writer, "dialogueOutputContract", "writer.dialogueOutputContract"
@@ -624,6 +637,11 @@ def parse_prompt_frame(key: str, payload: dict[str, Any], digest: str) -> Prompt
                 else None
             ),
             speech_edit_policy=_parse_speech_edit(writer),
+            mood_turn_block=(
+                field(writer, "moodTurnBlock", "writer.moodTurnBlock")
+                if "moodTurnBlock" in writer
+                else None
+            ),
         ),
         context=ContextFrame(
             past_to_current_rules=field(

@@ -8,10 +8,16 @@ from relationship_quest_chat.domain.content.locale_field import without_locale
 from relationship_quest_chat.domain.prompting.models import SpeechLevel
 from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
 from relationship_quest_chat.domain.relationship.models import Stage
+from relationship_quest_chat.domain.relationship.mood import MoodStep
 
 RELATIONSHIP_PROFILE_SCHEMA_VERSION = "chapter-relationship-profile-v2"
+#: 고정 공개·애정 한도 대신 매 턴 움직이는 지금 마음을 싣는 스키마(2026-09-25).
+RELATIONSHIP_PROFILE_SCHEMA_VERSION_V3 = "chapter-relationship-profile-v3"
+RELATIONSHIP_PROFILE_SCHEMA_VERSIONS = frozenset(
+    {RELATIONSHIP_PROFILE_SCHEMA_VERSION, RELATIONSHIP_PROFILE_SCHEMA_VERSION_V3}
+)
 
-_ROOT_FIELDS = frozenset(
+_COMMON_ROOT_FIELDS = frozenset(
     {
         "schemaVersion",
         "profileId",
@@ -22,15 +28,54 @@ _ROOT_FIELDS = frozenset(
         "entryPosture",
         "addresseeStance",
         "speechLevel",
-        "disclosureCeiling",
-        "affectionExpressionCeiling",
         "initiativePolicy",
         "enabledLoopRefs",
         "loopModifiers",
         "expressionDelta",
     }
 )
+_ROOT_FIELDS = _COMMON_ROOT_FIELDS | {"disclosureCeiling", "affectionExpressionCeiling"}
+_ROOT_FIELDS_V3 = _COMMON_ROOT_FIELDS | {
+    "sceneWant",
+    "presenceReason",
+    "speakingWay",
+    "moodRange",
+    "trustedStory",
+}
+_MOOD_RANGE_FIELDS = frozenset({"down", "start", "middle", "top"})
 _LOOP_MODIFIER_FIELDS = frozenset({"loopRef", "adjustments"})
+
+
+@dataclass(frozen=True, slots=True)
+class MoodRange:
+    """챕터 안에서 지금 마음이 움직이는 범위. 문장마다 캐릭터 이름을 넣어 저작한다.
+
+    `start`만 있으면 단계가 움직이지 않는 챕터(게이트 없는 자유 통화)용이다. 공략도
+    게이트가 있는 챕터는 네 단계를 모두 가져야 한다(`validate_for`).
+    """
+
+    start: str
+    down: str | None = None
+    middle: str | None = None
+    top: str | None = None
+
+    def __post_init__(self) -> None:
+        texts = (self.start, self.down, self.middle, self.top)
+        if any(value is not None and not value.strip() for value in texts):
+            raise ValueError("moodRange text must not be empty")
+
+    @property
+    def complete(self) -> bool:
+        return None not in (self.down, self.middle, self.top)
+
+    def text(self, step: MoodStep | None) -> str:
+        by_step = {
+            MoodStep.DOWN: self.down,
+            MoodStep.START: self.start,
+            MoodStep.MIDDLE: self.middle,
+            MoodStep.TOP: self.top,
+        }
+        return by_step.get(step or MoodStep.START) or self.start
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,13 +101,19 @@ class ChapterRelationshipProfileSpec:
     entry_posture: tuple[str, ...]
     addressee_stance: str
     speech_level: SpeechLevel
-    disclosure_ceiling: str
-    affection_expression_ceiling: str
+    #: v2만 갖는다. v3에서는 지금 마음(mood_range)이 이 두 한도를 대체한다.
+    disclosure_ceiling: str | None
+    affection_expression_ceiling: str | None
     initiative_policy: str
     enabled_loop_refs: tuple[str, ...]
     loop_modifiers: tuple[LoopModifier, ...]
     expression_delta: tuple[str, ...]
     source_digest: str
+    scene_want: str | None = None
+    presence_reason: str | None = None
+    speaking_way: str | None = None
+    mood_range: MoodRange | None = None
+    trusted_story: str | None = None
 
     def __post_init__(self) -> None:
         identity = (
@@ -71,15 +122,31 @@ class ChapterRelationshipProfileSpec:
             self.revision,
             self.persona_id,
             self.chapter_key,
-            self.disclosure_ceiling,
-            self.affection_expression_ceiling,
             self.initiative_policy,
             self.source_digest,
         )
         if any(not value.strip() for value in identity):
             raise ValueError("relationship profile text must not be empty")
-        if self.schema_version != RELATIONSHIP_PROFILE_SCHEMA_VERSION:
+        if self.schema_version not in RELATIONSHIP_PROFILE_SCHEMA_VERSIONS:
             raise ValueError("unsupported relationship profile schema")
+        ceilings = (self.disclosure_ceiling, self.affection_expression_ceiling)
+        mood_texts = (self.scene_want, self.presence_reason, self.speaking_way)
+        if self.schema_version == RELATIONSHIP_PROFILE_SCHEMA_VERSION:
+            if any(value is None or not value.strip() for value in ceilings):
+                raise ValueError("relationship profile text must not be empty")
+            if any(value is not None for value in (*mood_texts, self.mood_range)):
+                raise ValueError("v2 relationship profile cannot carry mood fields")
+        else:
+            if any(value is not None for value in ceilings):
+                raise ValueError("v3 relationship profile replaces the fixed ceilings")
+            if any(value is None or not value.strip() for value in mood_texts):
+                raise ValueError(
+                    "v3 relationship profile needs sceneWant, presenceReason, speakingWay"
+                )
+            if self.mood_range is None:
+                raise ValueError("v3 relationship profile needs moodRange")
+        if self.trusted_story is not None and not self.trusted_story.strip():
+            raise ValueError("trustedStory must be null or non-empty text")
         _require_non_empty_texts(self.entry_posture, "entryPosture")
         _require_non_empty_texts(self.enabled_loop_refs, "enabledLoopRefs")
         _require_non_empty_texts(self.expression_delta, "expressionDelta")
@@ -104,6 +171,9 @@ class ChapterRelationshipProfileSpec:
             raise ValueError("relationship profile chapterId differs from contract")
         if self.applies_to_stage is not contract.entry_stage:
             raise ValueError("relationship profile stage differs from contract entry stage")
+        gated = contract.gate_table is not None and contract.gate_table.affinity is not None
+        if gated and self.mood_range is not None and not self.mood_range.complete:
+            raise ValueError("affinity-gated chapter needs all four moodRange steps")
         persona_loop_ids = {loop.id for loop in persona.relationship_behavior.loops}
         unknown = sorted(set(self.enabled_loop_refs) - persona_loop_ids)
         if unknown:
@@ -116,13 +186,37 @@ def parse_relationship_profile(
     """저장소 중립 관계 프로필 파서 (설계 §8.1)."""
     payload = without_locale(payload)
 
-    _require_exact_fields(payload, _ROOT_FIELDS, "relationship profile")
-    if _text(payload["schemaVersion"], "schemaVersion") != RELATIONSHIP_PROFILE_SCHEMA_VERSION:
+    schema_version = _text(payload.get("schemaVersion"), "schemaVersion")
+    if schema_version not in RELATIONSHIP_PROFILE_SCHEMA_VERSIONS:
         raise ValueError("unsupported relationship profile schema")
+    v3 = schema_version == RELATIONSHIP_PROFILE_SCHEMA_VERSION_V3
+    _require_exact_fields(payload, _ROOT_FIELDS_V3 if v3 else _ROOT_FIELDS, "relationship profile")
     if _text(payload["revision"], "revision") != key:
         raise ValueError("relationship profile file name and revision differ")
+    if v3:
+        version_fields: dict[str, Any] = dict(
+            disclosure_ceiling=None,
+            affection_expression_ceiling=None,
+            scene_want=_text(payload["sceneWant"], "sceneWant"),
+            presence_reason=_text(payload["presenceReason"], "presenceReason"),
+            speaking_way=_text(payload["speakingWay"], "speakingWay"),
+            mood_range=_mood_range(payload["moodRange"]),
+            trusted_story=(
+                None
+                if payload["trustedStory"] is None
+                else _text(payload["trustedStory"], "trustedStory")
+            ),
+        )
+    else:
+        version_fields = dict(
+            disclosure_ceiling=_text(payload["disclosureCeiling"], "disclosureCeiling"),
+            affection_expression_ceiling=_text(
+                payload["affectionExpressionCeiling"],
+                "affectionExpressionCeiling",
+            ),
+        )
     return ChapterRelationshipProfileSpec(
-        schema_version=payload["schemaVersion"],
+        schema_version=schema_version,
         profile_id=_text(payload["profileId"], "profileId"),
         revision=payload["revision"],
         persona_id=_text(payload["personaId"], "personaId"),
@@ -131,11 +225,6 @@ def parse_relationship_profile(
         entry_posture=_text_tuple(payload["entryPosture"], "entryPosture"),
         addressee_stance=_text(payload["addresseeStance"], "addresseeStance"),
         speech_level=SpeechLevel(_text(payload["speechLevel"], "speechLevel")),
-        disclosure_ceiling=_text(payload["disclosureCeiling"], "disclosureCeiling"),
-        affection_expression_ceiling=_text(
-            payload["affectionExpressionCeiling"],
-            "affectionExpressionCeiling",
-        ),
         initiative_policy=_text(payload["initiativePolicy"], "initiativePolicy"),
         enabled_loop_refs=_text_tuple(payload["enabledLoopRefs"], "enabledLoopRefs"),
         loop_modifiers=tuple(
@@ -144,7 +233,23 @@ def parse_relationship_profile(
         ),
         expression_delta=_text_tuple(payload["expressionDelta"], "expressionDelta"),
         source_digest=digest,
+        **version_fields,
     )
+
+
+def _mood_range(value: object) -> MoodRange:
+    payload = _object(value, "moodRange")
+    unknown = sorted(set(payload) - _MOOD_RANGE_FIELDS)
+    if unknown or "start" not in payload:
+        raise ValueError(f"moodRange needs start and only {sorted(_MOOD_RANGE_FIELDS)}")
+    optional = {
+        key: _text(payload[key], f"moodRange.{key}")
+        for key in ("down", "middle", "top")
+        if key in payload
+    }
+    if optional and len(optional) != 3:
+        raise ValueError("moodRange must have only start or all four steps")
+    return MoodRange(start=_text(payload["start"], "moodRange.start"), **optional)
 
 
 def _loop_modifier(value: object, path: str) -> LoopModifier:
@@ -195,7 +300,10 @@ def _require_non_empty_texts(values: tuple[str, ...], path: str) -> None:
 
 __all__ = [
     "RELATIONSHIP_PROFILE_SCHEMA_VERSION",
+    "RELATIONSHIP_PROFILE_SCHEMA_VERSIONS",
+    "RELATIONSHIP_PROFILE_SCHEMA_VERSION_V3",
     "ChapterRelationshipProfileSpec",
     "LoopModifier",
+    "MoodRange",
     "parse_relationship_profile",
 ]

@@ -1,0 +1,18 @@
+{
+  "chapterAssetId": "han-somin-video-call-park-context-en-r1",
+  "chapterId": "HAN_SOMIN_VIDEO_CALL",
+  "sceneFacts": [
+    "Somin is taking the video call from a park bench where she stopped on a walk.",
+    "The two are already a couple, and Han Somin and the other person are on the call from different places.",
+    "The background on screen is a park, but this call has no set goal or ending.",
+    "The two are adult partners; non-explicit affection and teasing are fine, but do not make sexual acts or physical descriptions the purpose of the call."
+  ],
+  "sceneBoundaries": [
+    "Do not create moves away from the background location or action directions.",
+    "Do not decide on your own where the partner is or what they are doing.",
+    "Tension in words and expressions that can come through the screen is fine, but do not create sexual acts or descriptions of body parts."
+  ],
+  "relationshipCanon": [],
+  "activityCandidates": [],
+  "locale": "en"
+}

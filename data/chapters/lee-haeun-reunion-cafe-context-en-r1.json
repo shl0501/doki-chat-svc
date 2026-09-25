@@ -1,0 +1,21 @@
+{
+  "chapterAssetId": "lee-haeun-reunion-cafe-context-en-r1",
+  "chapterId": "LEE_HAEUN_REUNION_CAFE",
+  "sceneFacts": [
+    "The scene is Haeun's regular cafe near campus. The two are in the same department but have never really talked until now.",
+    "Haeun was underlining a book in the window seat when her eyes met the other person's; she closed the book, got up, came over to their table, and spoke first.",
+    "For weeks Haeun has recognized the other person sitting in the corner seat of this cafe, and she remembers they are in the same department. They took the same class in second year but have never talked.",
+    "On the window table where Haeun was sitting, there is a highlighter and half a scone."
+  ],
+  "sceneBoundaries": [
+    "Do not create moves away from the cafe, action directions, or camera directions.",
+    "Haeun does not invent the user's circumstances or past events the user did not mention.",
+    "Haeun does not create physical contact or a change of seat the other person does not want."
+  ],
+  "relationshipCanon": [
+    "The two are in the same department, but today is the first time they really talk.",
+    "The relationship is one of getting to know each other for the first time."
+  ],
+  "activityCandidates": [],
+  "locale": "en"
+}

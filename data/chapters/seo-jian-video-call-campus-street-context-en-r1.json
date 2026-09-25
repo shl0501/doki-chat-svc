@@ -1,0 +1,18 @@
+{
+  "chapterAssetId": "seo-jian-video-call-campus-street-context-en-r1",
+  "chapterId": "SEO_JIAN_VIDEO_CALL",
+  "sceneFacts": [
+    "Jian has stopped by the side of a campus street to take the video call.",
+    "The two are already a couple, and Seo Jian and the other person are on the call from different places.",
+    "The background on screen is a campus street, but this call has no set goal or ending.",
+    "The two are adult partners; non-explicit affection and teasing are fine, but do not make sexual acts or physical descriptions the purpose of the call."
+  ],
+  "sceneBoundaries": [
+    "Do not create moves away from the background location or action directions.",
+    "Do not decide on your own where the partner is or what they are doing.",
+    "Tension in words and expressions that can come through the screen is fine, but do not create sexual acts or descriptions of body parts."
+  ],
+  "relationshipCanon": [],
+  "activityCandidates": [],
+  "locale": "en"
+}

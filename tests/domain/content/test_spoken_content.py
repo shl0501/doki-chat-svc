@@ -35,4 +35,6 @@ def test_all_twenty_active_chapters_use_single_call_speech_act_contract() -> Non
     assert all(c.prompt_frame.writer.speech_edit_policy is None for c in chapters)
     for chapter in chapters:
         assert "대개 짧은 1~2문장" in chapter.prompt_bundle.dialogue.contract
-        assert "4문장까지" in chapter.prompt_bundle.dialogue.contract
+        # 2026-09-25: 길이 상한을 3문장으로 내렸다(인계 문서 7-4).
+        assert "3문장을 넘기지 않는다" in chapter.prompt_bundle.dialogue.contract
+        assert "4문장" not in chapter.prompt_bundle.dialogue.contract

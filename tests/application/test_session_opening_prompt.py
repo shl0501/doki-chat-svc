@@ -199,7 +199,9 @@ def test_compile_opening_omits_inworld_current_user_and_user_trigger_blocks() ->
         required_predecessors=(ACTIVE_CH1_UID,),
     )
     wire = "\n".join(message.content for message in compiled.messages)
-    assert frame.writer.loop_application_rules not in wire
+    assert "[REACTION_LOGIC]" not in wire
+    if frame.writer.loop_application_rules is not None:
+        assert frame.writer.loop_application_rules not in wire
     assert frame.writer.normal_turn_block not in wire
     assert "[BEHAVIOR_LOOP_APPLICATION]" not in wire
     assert "[NORMAL_DIALOGUE_TURN]" not in wire

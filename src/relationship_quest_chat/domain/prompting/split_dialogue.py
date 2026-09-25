@@ -18,7 +18,11 @@ from relationship_quest_chat.domain.prompting.actor_dialogue import (
     actor_system_message,
 )
 from relationship_quest_chat.domain.prompting.bundles import SplitPromptBundle
-from relationship_quest_chat.domain.prompting.frame import PromptFrame, render_field
+from relationship_quest_chat.domain.prompting.frame import (
+    PromptFrame,
+    PromptFrameError,
+    render_field,
+)
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
 from relationship_quest_chat.domain.prompting.relationship_profiles import (
@@ -67,6 +71,12 @@ def compile_dialogue_prompt(
         chapter_uid=chapter_uid,
     )
     writer = frame.writer
+    # 고리를 쓰지 않는 frame이면 장면 계약만 남기고 고리 적용 규칙은 붙이지 않는다.
+    contract_block = (
+        bundle.dialogue.contract
+        if writer.loop_application_rules is None
+        else bundle.dialogue.contract + "\n\n" + writer.loop_application_rules
+    )
     if writer_register == "v3":
         current_turn = dialogue_turn_block(frame=frame, bundle=bundle, persona=persona)
         if writer.current_response_priority is not None:
@@ -85,7 +95,7 @@ def compile_dialogue_prompt(
                 user_display_name=prompt_input.user_display_name,
                 history=prompt_input.history,
                 role_blocks=(
-                    bundle.dialogue.contract + "\n\n" + writer.loop_application_rules,
+                    contract_block,
                     dialogue_output_contract(
                         frame,
                         schema_version=bundle.dialogue.response_schema_version,
@@ -121,7 +131,7 @@ def compile_dialogue_prompt(
             ),
             ChatMessage(
                 ChatRole.USER,
-                bundle.dialogue.contract + "\n\n" + writer.loop_application_rules,
+                contract_block,
             ),
             ChatMessage(ChatRole.ASSISTANT, writer.service_acceptance),
             ChatMessage(
@@ -140,6 +150,16 @@ def compile_dialogue_prompt(
             ),
             ChatMessage(ChatRole.USER, prompt_input.current_user_message.strip()),
         )
+    mood_block = mood_turn_message(
+        frame=frame,
+        persona=persona,
+        relationship_profile=relationship_profile,
+        prompt_input=prompt_input,
+    )
+    if mood_block is not None:
+        # 앞쪽 긴 시스템 프롬프트는 매 턴 같게 두고(캐시), 턴마다 바뀌는 블록은 사용자
+        # 마지막 말 바로 앞에만 둔다.
+        messages = (*messages[:-1], mood_block, messages[-1])
     return compiled_prompt(
         messages=messages,
         prompt_version=bundle.dialogue.prompt_version,
@@ -158,3 +178,46 @@ def compile_dialogue_prompt(
 
 
 __all__ = ["compile_dialogue_prompt"]
+
+
+def mood_turn_message(
+    *,
+    frame: PromptFrame,
+    persona: PersonaSpecV5,
+    relationship_profile: ChapterRelationshipProfileSpec,
+    prompt_input: DialoguePromptInput,
+) -> ChatMessage | None:
+    """관계 설정 v3의 원하는 것·이유·말하는 방식과 지금 마음을 한 SYSTEM 블록으로 만든다.
+
+    frame과 관계 설정은 함께 바뀌어야 한다. 한쪽만 있으면 저작 오류이므로 실패한다.
+    """
+
+    template = frame.writer.mood_turn_block
+    mood_range = relationship_profile.mood_range
+    if template is None and mood_range is None:
+        return None
+    if template is None or mood_range is None:
+        raise PromptFrameError(
+            "writer.moodTurnBlock and a v3 relationship profile moodRange must come together"
+        )
+    scene_frame = " ".join(
+        text
+        for text in (
+            relationship_profile.scene_want,
+            relationship_profile.presence_reason,
+            relationship_profile.speaking_way,
+        )
+        if text
+    )
+    current_mood = mood_range.text(prompt_input.mood)
+    if relationship_profile.trusted_story is not None:
+        current_mood += " " + relationship_profile.trusted_story
+    return ChatMessage(
+        ChatRole.SYSTEM,
+        render_field(
+            template,
+            character_name=persona.display_name,
+            scene_frame=scene_frame,
+            current_mood=current_mood,
+        ),
+    )
