@@ -201,6 +201,23 @@ def test_gate_drops_temporary_database_after_command_failure(fake_gate: _FakeGat
     assert fake_gate.dropped == ["rqc_test_failed"]
 
 
+def test_release_scope_publishes_and_verifies_without_the_pg_tests(fake_gate: _FakeGate) -> None:
+    env = {**fake_gate.env, "RQC_PG_GATE_SCOPE": "release"}
+    run_gate(env, run_command=fake_gate.run, random_token=lambda: "release")
+
+    assert [command for command, _ in fake_gate.commands] == list(GATE_COMMANDS)
+    assert fake_gate.dropped == ["rqc_test_release"]
+
+
+def test_unknown_scope_is_rejected_before_any_database_exists(fake_gate: _FakeGate) -> None:
+    env = {**fake_gate.env, "RQC_PG_GATE_SCOPE": "quick"}
+    with pytest.raises(PostgresGateError, match="RQC_PG_GATE_SCOPE"):
+        run_gate(env, run_command=fake_gate.run, random_token=lambda: "unknown")
+
+    assert fake_gate.created == []
+    assert fake_gate.commands == []
+
+
 def test_cleanup_failure_makes_a_successful_gate_fail(fake_gate: _FakeGate) -> None:
     fake_gate.fail_drop = True
     with pytest.raises(PostgresGateError, match="cleanup"):

@@ -10,6 +10,14 @@ Do not add tests that merely repeat a table/column list, a source-code fragment,
 a workflow layout, or documentation wording. Execute a script when its behavior
 matters. Preserve actual permission-denial and invalid-write tests.
 
+Do not pin which content is active or how much of it there is: no active quest,
+persona, profile, or asset revision names, and no character, locale, chapter, or
+asset counts. Read "what is active now" from the pointer manifest through
+`tests/support/active_content.py` (it takes `locale=`), or iterate `data/` directly.
+Swapping a persona or adding a character or language must not require a test edit.
+A test that checks the body of one specific revision may name that revision,
+because revisions are immutable.
+
 ## Gates
 
 - `scripts/gate_serving.sh` (wrapped by `gate_all.sh`): Ruff, the deterministic canaries
@@ -21,6 +29,13 @@ matters. Preserve actual permission-denial and invalid-write tests.
   them by marker and the zero-skip proof stays about the contract lane.
 - CI runs these two gates as independent jobs. Publishing requires both to pass.
   The PG lane is excluded from the general gate, including when a DB is available.
+- On a pull request the PG job picks its scope with `scripts/pg_gate_scope.sh`.
+  If no DB-touching path changed (migrations, storage/content/draft-stream adapters,
+  `content_cli`, `operations`, the assessment worker, ports, config, `scripts/db_ops`,
+  the gate scripts, `tests/support`, `tests/conftest.py`, the schema fixture, a
+  `pg`-marked test file, dependencies, or workflows), it runs with
+  `RQC_PG_GATE_SCOPE=release`: migrate, publish, and verify content only. A push to
+  `main` always runs the full lane, and publishing waits for it.
 - Both suites print their slowest tests to make future runtime work measurable.
 
 ## Layout

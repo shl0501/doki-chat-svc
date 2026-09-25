@@ -31,6 +31,11 @@ from scripts.db_ops.postgres_database import (
 
 ADMIN_URL_VARIABLE = "RQC_PG_TEST_ADMIN_URL"
 GATE_DATABASE_VARIABLE = "RQC_PG_TEST_DATABASE"
+#: full(기본): 마이그레이션·콘텐츠 발행·검증 뒤 pg 테스트 전부.
+#: release: 마이그레이션·콘텐츠 발행·검증만. CI가 DB 코드를 건드리지 않은 PR에 쓴다
+#: (scripts/pg_gate_scope.sh). main push는 언제나 full이다.
+SCOPE_VARIABLE = "RQC_PG_GATE_SCOPE"
+GATE_SCOPES = ("full", "release")
 DATABASE_PREFIX = "rqc_test_"
 SAFE_TOKEN = re.compile(r"[a-z0-9]+")
 
@@ -157,6 +162,9 @@ def run_gate(
         admin = PostgresEndpoint.parse(raw_admin_url)
     except PostgresAdminError as exc:
         raise PostgresGateError(str(exc)) from exc
+    scope = environ.get(SCOPE_VARIABLE, "full")
+    if scope not in GATE_SCOPES:
+        raise PostgresGateError(f"{SCOPE_VARIABLE} must be one of: {', '.join(GATE_SCOPES)}")
 
     token = random_token()
     if SAFE_TOKEN.fullmatch(token) is None:
@@ -195,13 +203,16 @@ def run_gate(
             for command in GATE_COMMANDS:
                 print(f"postgres gate: {' '.join(command)}")
                 run_command(command, child_env)
-            report = Path(temporary) / "pytest.xml"
-            print("postgres gate: pytest -m pg")
-            run_command(
-                ("pytest", "-q", "-m", "pg", f"--junitxml={report}", "--durations=20"),
-                child_env,
-            )
-            assert_executed_without_skips(report)
+            if scope == "release":
+                print("postgres gate: release scope, pg tests skipped")
+            else:
+                report = Path(temporary) / "pytest.xml"
+                print("postgres gate: pytest -m pg")
+                run_command(
+                    ("pytest", "-q", "-m", "pg", f"--junitxml={report}", "--durations=20"),
+                    child_env,
+                )
+                assert_executed_without_skips(report)
     except BaseException as exc:  # noqa: BLE001 - Ctrl-C must still drop the database
         primary_error = exc
 

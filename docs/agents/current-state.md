@@ -274,8 +274,13 @@ RQC_WORKER_LEASE_SECONDS > RQC_PROVIDER_TIMEOUT_SECONDS
   `scripts/gate_all.sh`가 감싼다.
 - `scripts/gate_postgres.sh` — disposable `rqc_test_*` DB에서 migrate·publish·verify 후 `pg`
   테스트를 zero-skip으로 실행. `RQC_PG_TEST_ADMIN_URL`(CREATEDB 권한) 필요.
+  `RQC_PG_GATE_SCOPE=release`면 migrate·publish·verify만 한다.
 - `.github/workflows/backend.yml` — test / postgres / publish(ARM64) 독립 job. 배포 image 발행은
-  두 게이트 통과가 조건이다.
+  두 게이트 통과가 조건이다. PR의 postgres job은 `scripts/pg_gate_scope.sh`가 DB에 닿는 파일
+  변경이 없다고 보면 release 범위로 돈다(콘텐츠·문서·프롬프트만 바뀐 PR). main push는 언제나
+  전체를 돈다. 저장소 요금제상 PR 검사는 병합을 막지 못하므로, 병합 전에 두 job 결과를 확인한다.
+- 테스트는 활성 콘텐츠의 revision 이름이나 개수를 적지 않는다. 활성 값은
+  `tests/support/active_content.py`로 포인터에서 읽는다.
 - 테스트 배치·작성 규칙은 `tests/README.md`가 정본이다.
 
 ## 6. 함정
