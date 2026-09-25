@@ -357,7 +357,9 @@ def test_in_place_change_exits_one_with_a_message(pg_content_clean, capsys, tmp_
     shutil.copytree(DATA, data_dir, ignore=shutil.ignore_patterns("evaluation", "evaluators"))
     main(["publish", "--database-url", url, "--data-dir", str(data_dir)])
     capsys.readouterr()
-    path = data_dir / "personas" / "lee-seoyeon-r9.json"
+    from tests.support.content import active_persona_revision
+
+    path = data_dir / "personas" / f"{active_persona_revision()}.json"
     payload = json.loads(path.read_text(encoding="utf-8"))
     payload["displayName"] = "changed in place"
     from tests.support.content_tree import write_json

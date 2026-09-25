@@ -214,6 +214,24 @@ def active_chapter_count() -> int:
     return sum(len(active_chapter_revisions(uid)) for uid in ACTIVE_CHARACTER_UIDS)
 
 
+def active_persona_revision(character_uid: UUID = ACTIVE_CHARACTER_UID, locale: str = "ko") -> str:
+    """The persona revision the ACTIVE quest for this character and locale pins right now."""
+
+    import json
+
+    manifest = json.loads((DATA / "pointers" / "content-pointers-v2.json").read_text("utf-8"))
+    quest_revision = next(
+        pointer["revision"]
+        for pointer in manifest["pointers"]
+        if pointer["kind"] == "quest"
+        and pointer["state"] == "ACTIVE"
+        and pointer["key"] == str(character_uid)
+        and pointer.get("locale", "ko") == locale
+    )
+    quest = json.loads((DATA / "quests" / f"{quest_revision}.json").read_text("utf-8"))
+    return quest["personaRevision"]
+
+
 def active_frame_revision(
     character_uid: UUID = ACTIVE_CHARACTER_UID, chapter_uid: UUID = ACTIVE_CH1_UID
 ) -> str:
