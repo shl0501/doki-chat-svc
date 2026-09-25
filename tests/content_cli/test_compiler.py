@@ -14,6 +14,7 @@ from relationship_quest_chat.content_cli.compiler import (
 from relationship_quest_chat.content_cli.loader import load_data_tree
 from relationship_quest_chat.domain.content.aggregates import (
     CompiledReleaseChapter,
+    CompiledReleaseCharacter,
     GenerationModelConfigSelection,
     canonical_hash,
     canonical_json,
@@ -21,13 +22,13 @@ from relationship_quest_chat.domain.content.aggregates import (
 from tests.support.active_content import (
     active_chapter_revisions,
     active_persona_revision,
+    active_quest,
     active_quest_revision,
+    active_quest_revisions,
 )
 from tests.support.content import (
     ACTIVE_CH1_UID,
     ACTIVE_CHARACTER_UID,
-    ACTIVE_CHARACTER_UIDS,
-    active_chapter_count,
 )
 from tests.support.paths import DATA_DIR
 
@@ -75,12 +76,24 @@ def test_compiles_the_active_v4_tree_into_aggregate_candidates() -> None:
     character = compiled.character(ACTIVE_CHARACTER_UID)
     chapter = compiled.chapter(ACTIVE_CH1_UID)
 
-    # 활성 다섯 캐릭터가 ko·en·ja 세 locale로 컴파일된다.
-    assert len(compiled.characters) == len(ACTIVE_CHARACTER_UIDS) * 3
-    # 다섯 캐릭터가 gated 챕터 3개와 FREE_CHAT 통화 1개를 locale마다 각각 가진다.
-    assert len(compiled.chapters) == active_chapter_count() * 3
-    assert len(compiled.generation_profiles) == active_chapter_count() * 3
-    assert len(compiled.memberships) == len(compiled.characters) * 5
+    # 기대 모양은 포인터 매니페스트에서 읽는다. 캐릭터·언어·챕터 수는 콘텐츠가 정한다.
+    active = {
+        (character_uid, locale): active_quest(character_uid, locale=locale)
+        for locale in ("ko", "en", "ja")
+        for character_uid in active_quest_revisions(locale=locale)
+    }
+    character_members = {
+        (str(item.character_uid), item.locale)
+        for item in compiled.memberships
+        if isinstance(item, CompiledReleaseCharacter)
+    }
+    chapter_members = [
+        item for item in compiled.memberships if isinstance(item, CompiledReleaseChapter)
+    ]
+    assert character_members == set(active)
+    assert len(chapter_members) == sum(len(quest["chapters"]) for quest in active.values())
+    assert len(compiled.characters) == len(active)
+    assert len(compiled.chapters) == len(compiled.generation_profiles) == len(chapter_members)
     assert character.character_uid == ACTIVE_CHARACTER_UID
     assert chapter.character_uid == ACTIVE_CHARACTER_UID
     assert chapter.number == 1

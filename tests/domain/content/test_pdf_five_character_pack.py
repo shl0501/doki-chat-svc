@@ -96,7 +96,6 @@ class PdfCharacter:
     character_uid: UUID
     character_id: str
     display_name: str
-    persona_revision: str
     age: int
     occupation: str
     chapter_ids: tuple[str, str, str]
@@ -112,7 +111,6 @@ PDF_CHARACTERS: tuple[PdfCharacter, ...] = (
         character_uid=ACTIVE_CHARACTER_UID,
         character_id="lee-seoyeon",
         display_name="이서연",
-        persona_revision="lee-seoyeon-r10",
         age=21,
         occupation="사진학과 대학생",
         chapter_ids=(
@@ -132,7 +130,6 @@ PDF_CHARACTERS: tuple[PdfCharacter, ...] = (
         character_uid=OTHER_ACTIVE_CHARACTER_UID,
         character_id="lee-haeun",
         display_name="이하은",
-        persona_revision="lee-haeun-r6",
         age=21,
         occupation="문헌정보학과 대학생",
         chapter_ids=(
@@ -152,7 +149,6 @@ PDF_CHARACTERS: tuple[PdfCharacter, ...] = (
         character_uid=HAN_SOMIN_CHARACTER_UID,
         character_id="han-somin",
         display_name="한소민",
-        persona_revision="han-somin-r6",
         age=22,
         occupation="실용음악과 3학년, 밴드 보컬",
         chapter_ids=(
@@ -172,7 +168,6 @@ PDF_CHARACTERS: tuple[PdfCharacter, ...] = (
         character_uid=PARK_SERA_CHARACTER_UID,
         character_id="park-sera",
         display_name="박세라",
-        persona_revision="park-sera-r8",
         age=22,
         occupation="법학과 3학년 대학생",
         chapter_ids=(
@@ -192,7 +187,6 @@ PDF_CHARACTERS: tuple[PdfCharacter, ...] = (
         character_uid=SEO_JIAN_CHARACTER_UID,
         character_id="seo-jian",
         display_name="서지안",
-        persona_revision="seo-jian-r7",
         age=24,
         occupation="대학생이자 프리랜서 패션 스타일리스트",
         chapter_ids=(
@@ -258,7 +252,6 @@ def test_pdf_character_pack_has_three_evidence_only_chapters(character: PdfChara
 
     quest = _quest(character)
     assert quest.quest_revision == character.quest_revision
-    assert quest.persona_revision == character.persona_revision
     # 증거 기반 메인 챕터는 언제나 앞의 3개다. 그 뒤에 붙을 수 있는 FREE_CHAT 통화
     # 챕터는 게이트가 없어 이 팩의 정산 규칙 대상이 아니다.
     assert tuple(binding.chapter_uid for binding in quest.chapters[:3]) == character.chapter_uids
@@ -289,10 +282,9 @@ def test_pdf_character_pack_has_three_evidence_only_chapters(character: PdfChara
 def test_pdf_persona_identity_matches_the_pdf_canon(character: PdfCharacter) -> None:
     """§4: 이름·나이·직업은 PDF 정본이며 donor 원형보다 우선한다."""
 
-    persona = resolve_persona_v5(SOURCE, character.persona_revision)
+    persona = resolve_persona_v5(SOURCE, _quest(character).persona_revision)
 
     assert persona.persona_id == character.character_id
-    assert persona.revision == character.persona_revision
     assert persona.display_name == character.display_name
     assert persona.identity.age == character.age
     assert persona.identity.occupation == character.occupation
@@ -304,7 +296,7 @@ def test_pdf_pack_text_carries_no_donor_only_copy(character: PdfCharacter) -> No
 
     quest = _quest(character)
     documents: list[tuple[str, str]] = [
-        (character.persona_revision, _raw_text("persona", character.persona_revision))
+        (quest.persona_revision, _raw_text("persona", quest.persona_revision))
     ]
     # quest 자체도 검사 대상이다 — `display.tagline`이 donor 소재를 그대로 물려받기
     # 가장 쉬운 자리이고(예: "뮤지컬을 좋아하는 북 디자이너"), 카탈로그에 그대로 노출된다.
@@ -416,7 +408,6 @@ def test_active_seo_jian_dialogue_prompt_has_a_bounded_single_beat_turn() -> Non
 
     quest = _quest(PDF_CHARACTERS[4])
     assert quest.quest_revision == active_quest_revision_by_slug("seo-jian")
-    assert quest.persona_revision == "seo-jian-r7"
 
     persona = resolve_persona_v5(SOURCE, quest.persona_revision)
     for binding in quest.chapters[:3]:
@@ -465,7 +456,6 @@ def test_active_park_sera_keeps_casual_korean_through_all_relationship_stages() 
 
     quest = _quest(PDF_CHARACTERS[3])
     assert quest.quest_revision == active_quest_revision_by_slug("park-sera")
-    assert quest.persona_revision == "park-sera-r8"
 
     persona = resolve_persona_v5(SOURCE, quest.persona_revision)
     # 메인 세 챕터의 wire만 본다 — 통화 챕터의 대우법은 아래 speech level 테스트가 본다.

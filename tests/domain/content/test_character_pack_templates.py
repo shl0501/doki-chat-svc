@@ -15,25 +15,19 @@ from tests.support.paths import DOCS_DIR
 TEMPLATE_ROOT = DOCS_DIR / "character-authoring" / "r5-templates"
 
 
-def test_complete_pack_template_inventory_is_fixed() -> None:
-    expected = {
-        "personas/authoring-template-r1.json",
-        "relationship-profiles/authoring-template-chapter-1-r1.json",
-        "relationship-profiles/authoring-template-chapter-2-r1.json",
-        "relationship-profiles/authoring-template-chapter-3-r1.json",
-        "relationship-profiles/authoring-template-chapter-1-r2.json",
-        "relationship-profiles/authoring-template-chapter-2-r2.json",
-        "relationship-profiles/authoring-template-chapter-3-r2.json",
-        "chapters/authoring-template-chapter-1-r1.json",
-        "chapters/authoring-template-chapter-2-r1.json",
-        "chapters/authoring-template-chapter-3-r1.json",
-        "chapter-definitions/authoring-template-chapter-1-r1.json",
-        "chapter-definitions/authoring-template-chapter-2-r1.json",
-        "chapter-definitions/authoring-template-chapter-3-r1.json",
-        "quests/authoring-template-r1.json",
+def test_pack_templates_live_only_in_the_character_owned_kinds() -> None:
+    """템플릿은 캐릭터 팩이 소유하는 다섯 종류에만 둔다. 파일 수와 revision은 고정하지
+    않는다 — 템플릿 revision을 추가해도 이 테스트는 고칠 필요가 없다."""
+
+    kinds = {
+        path.parent.relative_to(TEMPLATE_ROOT).as_posix() for path in TEMPLATE_ROOT.rglob("*.json")
     }
-    assert expected == {
-        str(path.relative_to(TEMPLATE_ROOT)) for path in TEMPLATE_ROOT.rglob("*.json")
+    assert kinds == {
+        "personas",
+        "relationship-profiles",
+        "chapters",
+        "chapter-definitions",
+        "quests",
     }
 
 

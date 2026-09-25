@@ -11,6 +11,7 @@ import psycopg
 import pytest
 import sqlalchemy as sa
 
+from relationship_quest_chat.adapters.http import generation_sse as generation_sse_module
 from relationship_quest_chat.adapters.http.bounded_calls import BoundedCallRunner
 from relationship_quest_chat.adapters.http.generation_sse import inline_generation_stream
 from relationship_quest_chat.adapters.http.inline_capacity import InlineGenerationCapacity
@@ -234,6 +235,9 @@ def test_pg_attempt_two_commit_fences_stale_attempt_one_cleanup_and_replays_once
         content_repository=repository.content_repository,
         repository=repository,
     )
+    # 평가 칩을 보내는 쪽이 없으니 종단 뒤 칩 유예(기본 20초)를 끈다. 스트림 두 번이면
+    # 라운드마다 40초를 그냥 기다렸다. 유예 자체는 test_assessment_ready_events.py가 본다.
+    monkeypatch.setattr(generation_sse_module, "ASSESSMENT_GRACE_SECONDS", 0.0)
     with install_app(monkeypatch, store=store, env=LOCAL_ENV) as client:
         for _ in range(2):
             with client.stream(

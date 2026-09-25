@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import json
+
 from relationship_quest_chat.adapters.storage.in_memory import (
     InMemoryChapterRunRepository,
 )
+from tests.support.active_content import active_chapter_revisions
 from tests.support.content import (
     ACTIVE_CHARACTER_UID,
     HAN_SOMIN_CHARACTER_UID,
@@ -10,6 +13,7 @@ from tests.support.content import (
     SEO_JIAN_CHARACTER_UID,
 )
 from tests.support.free_chat_ids import PARK_SERA_CHARACTER_UID, PARK_SERA_VIDEO_CALL_UID
+from tests.support.paths import DATA_DIR
 from tests.support.scripted_pipeline import ScriptedPipeline, ScriptedPipelineFactory
 from tests.support.uid_run_store import UidRunStore as RunStore
 
@@ -83,15 +87,22 @@ def test_pinned_content_carries_background_assets() -> None:
     content = store._handle.current_content(
         PARK_SERA_CHARACTER_UID, PARK_SERA_VIDEO_CALL_UID
     )
-    assert set(content.chapter.background_assets) == {
-        "CLUB",
-        "HOTEL_CAFE",
-        "HOTEL_LOUNGE",
-    }
-    assert content.chapter.assets_for("CLUB").scene_facts[0].startswith(
-        "세라는 지금 처음 만났던 클럽"
+    # 기대값은 활성 통화 챕터 정의가 pin한 배경에서 읽는다. 배경 자산을 새 revision으로
+    # 교체해도 이 테스트는 "정의가 고른 자산이 그대로 실린다"만 본다.
+    definition = json.loads(
+        (
+            DATA_DIR
+            / "chapter_definitions"
+            / f"{active_chapter_revisions(PARK_SERA_CHARACTER_UID)[-1]}.json"
+        ).read_text(encoding="utf-8")
     )
+    backgrounds = definition["scene"]["backgrounds"]
+    assert len(backgrounds) > 1
+    assert set(content.chapter.background_assets) == set(backgrounds)
+    for key, revision in backgrounds.items():
+        assert content.chapter.assets_for(key).chapter_asset_id == revision
+        assert content.chapter.assets_for(key).scene_facts
     assert (
         content.chapter.assets_for(None).chapter_asset_id
-        == "park-sera-video-call-hotel-lounge-context-r2"
+        == definition["scene"]["chapterAssetRevision"]
     )

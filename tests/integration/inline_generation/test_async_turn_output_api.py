@@ -55,6 +55,9 @@ def store() -> RunStore:
 
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch, store: RunStore) -> TestClient:
+    # 이 파일에는 평가 칩을 보내는 쪽이 없어, 기본 유예(20초)면 종단 뒤 스트림이 칩을
+    # 기다리다 매번 시간 초과로 닫힌다. 유예 자체는 test_assessment_ready_events.py가 본다.
+    monkeypatch.setattr(generation_sse_module, "ASSESSMENT_GRACE_SECONDS", 0.0)
     return install_app(monkeypatch, store=store, env=LOCAL_ENV)
 
 
