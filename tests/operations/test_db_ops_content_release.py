@@ -13,7 +13,11 @@ from relationship_quest_chat.content_cli.publish import PublishReport
 from relationship_quest_chat.domain.content.aggregates import GenerationModelConfigSelection
 from scripts.db_ops import content_release as content_main
 from scripts.db_ops.content_release import EXIT_MISCONFIGURED, main
-from tests.support.active_content import active_chapter_revisions, active_quest_revision
+from tests.support.active_content import (
+    active_chapter_revisions,
+    active_persona_revision,
+    active_quest_revision,
+)
 from tests.support.content import ACTIVE_CHARACTER_UID, active_frame_revision
 from tests.support.content_tree import (
     write_json,
@@ -357,7 +361,7 @@ def test_in_place_change_exits_one_with_a_message(pg_content_clean, capsys, tmp_
     shutil.copytree(DATA, data_dir, ignore=shutil.ignore_patterns("evaluation", "evaluators"))
     main(["publish", "--database-url", url, "--data-dir", str(data_dir)])
     capsys.readouterr()
-    path = data_dir / "personas" / "lee-seoyeon-r9.json"
+    path = data_dir / "personas" / f"{active_persona_revision(ACTIVE_CHARACTER_UID)}.json"
     payload = json.loads(path.read_text(encoding="utf-8"))
     payload["displayName"] = "changed in place"
     from tests.support.content_tree import write_json

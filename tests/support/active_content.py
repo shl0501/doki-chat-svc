@@ -28,28 +28,36 @@ def _read(path: Path) -> dict[str, Any]:
 
 
 @cache
-def _active_quest_revisions(data_dir: Path) -> dict[str, str]:
-    from tests.support.pointer_manifest import ko_manifest
+def _active_quest_revisions(data_dir: Path, locale: str = "ko") -> dict[str, str]:
+    from relationship_quest_chat.adapters.content.file_source import existing_pointer_manifests
 
-    manifest = ko_manifest(data_dir)
+    (manifest_path,) = existing_pointer_manifests(data_dir)
+    manifest = _read(manifest_path)
     return {
         item["key"]: item["revision"]
         for item in manifest["pointers"]
-        if item["kind"] == "quest" and item["state"] == "ACTIVE"
+        if item["kind"] == "quest"
+        and item["state"] == "ACTIVE"
+        and item.get("locale", "ko") == locale
     }
 
 
-def active_quest_revisions(data_dir: Path = DATA) -> dict[str, str]:
-    """characterUid → ACTIVE quest 리비전."""
-    return dict(_active_quest_revisions(data_dir))
+def active_quest_revisions(data_dir: Path = DATA, *, locale: str = "ko") -> dict[str, str]:
+    """characterUid → ACTIVE quest 리비전(언어별)."""
+    return dict(_active_quest_revisions(data_dir, locale))
 
 
-def active_quest_revision(character_uid: UUID | str, data_dir: Path = DATA) -> str:
-    return _active_quest_revisions(data_dir)[str(character_uid)]
+def active_quest_revision(
+    character_uid: UUID | str, data_dir: Path = DATA, *, locale: str = "ko"
+) -> str:
+    return _active_quest_revisions(data_dir, locale)[str(character_uid)]
 
 
-def active_quest(character_uid: UUID | str, data_dir: Path = DATA) -> dict[str, Any]:
-    return _read(data_dir / "quests" / f"{active_quest_revision(character_uid, data_dir)}.json")
+def active_quest(
+    character_uid: UUID | str, data_dir: Path = DATA, *, locale: str = "ko"
+) -> dict[str, Any]:
+    revision = active_quest_revision(character_uid, data_dir, locale=locale)
+    return _read(data_dir / "quests" / f"{revision}.json")
 
 
 def active_quest_revision_by_slug(character_slug: str, data_dir: Path = DATA) -> str:
@@ -60,8 +68,10 @@ def active_quest_revision_by_slug(character_slug: str, data_dir: Path = DATA) ->
     raise KeyError(f"no ACTIVE quest for characterSlug={character_slug!r}")
 
 
-def active_persona_revision(character_uid: UUID | str, data_dir: Path = DATA) -> str:
-    return str(active_quest(character_uid, data_dir)["personaRevision"])
+def active_persona_revision(
+    character_uid: UUID | str, data_dir: Path = DATA, *, locale: str = "ko"
+) -> str:
+    return str(active_quest(character_uid, data_dir, locale=locale)["personaRevision"])
 
 
 def active_chapter_revisions(character_uid: UUID | str, data_dir: Path = DATA) -> tuple[str, ...]:

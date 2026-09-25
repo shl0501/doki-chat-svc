@@ -35,7 +35,7 @@ jobs:
 
   postgres:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     services:
       postgres:
         image: postgres:16.15-alpine@sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685
@@ -56,6 +56,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
+          # PR 머지 커밋의 첫 부모(base)와 비교해 바뀐 파일을 보려면 한 단계 위가 필요하다.
+          fetch-depth: 2
       - uses: astral-sh/setup-uv@c771a70e6277c0a99b617c7a806ffedaca235ff9 # v9.0.0
         with:
           version: "0.11.28"
@@ -64,12 +66,18 @@ jobs:
       # --frozen: 락파일이 낡았으면 조용히 갱신하지 말고 실패시킨다.
       - run: uv sync --frozen
 
+      # PR이 DB에 닿는 파일을 건드리지 않았으면 마이그레이션·콘텐츠 발행·검증만 돈다.
+      # main push는 언제나 전체를 돌리고, publish는 그 결과를 조건으로 삼는다.
+      - id: scope
+        run: scripts/pg_gate_scope.sh >> "$GITHUB_OUTPUT"
+
       # gate_postgres: 위 PostgreSQL에 일회용 DB를 만들어 migration·publish·pg 계약을 검증한다.
       - run: scripts/gate_postgres.sh
         env:
           # pg_dump를 서버와 같은 버전으로 맞추려면 컨테이너 ID가 필요하다.
           # job 컨텍스트는 잡 env가 아니라 단계 env에서만 쓸 수 있다.
           RQC_PG_TEST_CONTAINER: ${{ job.services.postgres.id }}
+          RQC_PG_GATE_SCOPE: ${{ steps.scope.outputs.scope }}
 
   publish:
     if: github.event_name == 'push' && needs.test.result == 'success' && needs.postgres.result == 'success'
