@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 from relationship_quest_chat.adapters.llm import role_clients as role_clients_mod
+from relationship_quest_chat.adapters.llm.model_routes import MODEL_ROUTE_ENV, ModelRouteError
 from relationship_quest_chat.adapters.llm.role_clients import EnvRoleClientFactory
 from relationship_quest_chat.ports.author import RoleClientFactory, RoleClients
 from tests.support.content import ACTIVE_CH1_UID, ACTIVE_CHARACTER_UID
@@ -11,6 +12,15 @@ from tests.support.paths import REPO_ROOT
 from tests.support.role_clients import free_chat_content, matching_generation, run_content
 
 REPO = REPO_ROOT
+
+
+@pytest.fixture(autouse=True)
+def _single_model_routes(monkeypatch) -> None:
+    """역할마다 프로필이 pin한 설정 하나만 부르게 해, 조립 검사를 route 길이와 분리한다."""
+
+    profile = matching_generation(_typed_content()).model_configs
+    for role, name in MODEL_ROUTE_ENV.items():
+        monkeypatch.setenv(name, profile[role].config_version)
 
 
 class _NeverCalledClient:
@@ -79,13 +89,16 @@ def test_clients_for_rejects_prompt_role_provenance_mismatch_before_provider_cal
         )
 
 
-def test_clients_for_uses_pinned_generation_profile_not_runtime_overrides(monkeypatch) -> None:
+def test_clients_for_follows_environment_model_routes_not_the_profile(monkeypatch) -> None:
     content = _typed_content()
     generation = matching_generation(content)
     monkeypatch.setattr(role_clients_mod, "load_dotenv", lambda *args, **kwargs: None)
-    monkeypatch.setenv("RQC_DIALOGUE_MODEL_CONFIG_VERSION", "runtime-override-must-not-win")
-    for config in generation.model_configs.values():
-        monkeypatch.setenv(config.api_key_env, f"key-for-{config.config_version}")
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.setenv(
+        "RQC_DIALOGUE_MODEL_CONFIGS",
+        "dialogue-gemini-3-8-flash-native-low-v1, dialogue-gemini-3-6-flash-native-minimal-v1",
+    )
+    monkeypatch.setenv("RQC_ASSESSOR_MODEL_CONFIGS", "assessor-gemini-3-8-flash-low-v1")
     seen: list[str] = []
 
     def _fake_build(*, config, **_kwargs):
@@ -94,15 +107,38 @@ def test_clients_for_uses_pinned_generation_profile_not_runtime_overrides(monkey
 
     monkeypatch.setattr(role_clients_mod, "build_author_client", _fake_build)
 
-    EnvRoleClientFactory().clients_for(
+    clients = EnvRoleClientFactory().clients_for(
         prompt_bundle=content.chapter.prompt_bundle,
         generation_profile=generation,
     )
 
     assert seen == [
-        generation.model_configs[role].config_version
-        for role in ("dialogue", "assessor", "final", "user_final")
+        "dialogue-gemini-3-8-flash-native-low-v1",
+        "dialogue-gemini-3-6-flash-native-minimal-v1",
+        "assessor-gemini-3-8-flash-low-v1",
+        generation.model_configs["final"].config_version,
+        generation.model_configs["user_final"].config_version,
     ]
+    assert clients.dialogue.model_config_versions == (
+        "dialogue-gemini-3-8-flash-native-low-v1",
+        "dialogue-gemini-3-6-flash-native-minimal-v1",
+    )
+
+
+def test_clients_for_rejects_an_unknown_model_route_before_provider_assembly(
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr(role_clients_mod, "load_dotenv", lambda *args, **kwargs: None)
+    monkeypatch.setenv("RQC_ASSESSOR_MODEL_CONFIGS", "assessor-does-not-exist-v1")
+    monkeypatch.setattr(
+        role_clients_mod,
+        "build_author_client",
+        lambda **_: (_ for _ in ()).throw(AssertionError("provider assembly must not run")),
+    )
+
+    bundle, generation = _typed_args()
+    with pytest.raises(ModelRouteError, match="RQC_ASSESSOR_MODEL_CONFIGS"):
+        EnvRoleClientFactory().clients_for(prompt_bundle=bundle, generation_profile=generation)
 
 
 def test_env_factory_matches_role_client_factory_protocol() -> None:
@@ -293,7 +329,10 @@ def test_clients_for_keeps_user_final_on_compatibility_model(monkeypatch) -> Non
         # 대필은 DIALOGUE 를 따라가지 않는다 — 그것이 이 테스트의 요점이다.
         generation.model_configs["user_final"].config_version,
     ]
-    assert clients.user_final is built[generation.model_configs["user_final"].config_version]
+    assert clients.user_final.model_config_versions == (
+        generation.model_configs["user_final"].config_version,
+    )
+    assert set(built) == set(seen)
     assert clients.user_final_model_config_version == (
         generation.model_configs["user_final"].config_version
     )
