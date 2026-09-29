@@ -32,7 +32,8 @@ RUN groupadd --gid 10001 rqc \
 
 ENV PATH="/opt/rqc-venv/bin:${PATH}" \
     PYTHONUNBUFFERED=1 \
-    PYTHONDONTWRITEBYTECODE=1
+    PYTHONDONTWRITEBYTECODE=1 \
+    RQC_MODEL_CONFIG_DIR=/app/data/models
 WORKDIR /app
 
 COPY --from=build /opt/rqc-venv /opt/rqc-venv

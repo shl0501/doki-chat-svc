@@ -75,7 +75,10 @@ class EnvRoleClientFactory:
     def _routes(self) -> ModelRoutes:
         if self._model_routes is None:
             self._model_routes = resolve_model_routes(
-                os.environ, _REPO_ROOT / "data" / "models"
+                os.environ,
+                Path(os.environ["RQC_MODEL_CONFIG_DIR"])
+                if os.environ.get("RQC_MODEL_CONFIG_DIR", "").strip()
+                else _REPO_ROOT / "data" / "models",
             )
         return self._model_routes
 

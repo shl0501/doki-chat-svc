@@ -276,6 +276,10 @@ membership과 run snapshot의 FK에 locale을 포함한다. 캐시는 선택된 
   보내느냐만 다르고, 첫 오디오는 어느 모드든 commit 뒤에 나간다. run은 api-svc
   `character.voice_id`(ADR-0018)를 pin한다.
 
+모델 카탈로그 경로는 `RQC_MODEL_CONFIG_DIR`로 지정한다. 컨테이너는 `/app/data/models`를
+사용하고, 미지정한 로컬 개발 환경은 저장소의 `data/models`를 읽는다. 설치된 패키지의
+`site-packages` 경로를 저장소 루트로 해석하면 배포 환경에서 `ModelRouteError`가 발생한다.
+
 ## 5. 운영
 
 프로세스 엔트리포인트(`pyproject.toml`):
