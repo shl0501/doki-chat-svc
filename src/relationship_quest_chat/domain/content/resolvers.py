@@ -33,7 +33,9 @@ from relationship_quest_chat.domain.prompting.bundles import (
 from relationship_quest_chat.domain.prompting.frame import PromptFrame, parse_prompt_frame
 from relationship_quest_chat.domain.prompting.modular_models import (
     PERSONA_SCHEMA_VERSION_V5,
-    PersonaSpecV5,
+    PERSONA_SCHEMA_VERSION_V6,
+    R5_PERSONA_TYPES,
+    R5Persona,
 )
 from relationship_quest_chat.domain.prompting.registry import parse_persona
 from relationship_quest_chat.domain.prompting.relationship_profiles import (
@@ -52,13 +54,16 @@ from relationship_quest_chat.ports.content_registry import (
 )
 
 
-def resolve_persona_v5(source: ContentDefinitionSource, revision: str) -> PersonaSpecV5:
+def resolve_persona_v5(source: ContentDefinitionSource, revision: str) -> R5Persona:
     """quest가 pin할 수 있는 persona는 r5뿐이다(§6.2-3) — legacy flat은 여기서 막는다."""
 
     payload, digest = source.raw("persona", revision)
     persona = parse_persona(revision, payload, digest)
-    if not isinstance(persona, PersonaSpecV5):
-        raise ContentSourceError(f"persona revision is not {PERSONA_SCHEMA_VERSION_V5}: {revision}")
+    if not isinstance(persona, R5_PERSONA_TYPES):
+        raise ContentSourceError(
+            f"persona revision is not {PERSONA_SCHEMA_VERSION_V5} or "
+            f"{PERSONA_SCHEMA_VERSION_V6}: {revision}"
+        )
     return persona
 
 

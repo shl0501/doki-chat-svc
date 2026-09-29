@@ -23,6 +23,7 @@ from tests.support.content import (
     chapter_content,
     quest_spec,
 )
+from tests.support.legacy_personas import last_v5_persona
 from tests.support.legacy_profiles import last_v2_profile
 from tests.support.paths import REPO_ROOT
 
@@ -41,8 +42,8 @@ def _loop_frame():
 
 def _persona() -> PersonaSpecV5:
     persona = LocalPersonaRegistry(REPO_ROOT / "data" / "personas").resolve(_QUEST.persona_revision)
-    assert isinstance(persona, PersonaSpecV5)
-    return persona
+    # 옛 frame 경로를 재현하므로 활성 persona가 v6이면 마지막으로 pin됐던 v5와 짝짓는다.
+    return last_v5_persona(persona)
 
 
 def _active_profile(content):

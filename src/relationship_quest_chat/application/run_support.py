@@ -29,7 +29,7 @@ from relationship_quest_chat.domain.content.aggregates import (
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.prompting.bundles import SplitPromptBundle
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
-from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
+from relationship_quest_chat.domain.prompting.modular_models import R5Persona
 from relationship_quest_chat.domain.prompting.split import r5_prompt_version_for
 from relationship_quest_chat.domain.relationship.affinity import (
     AffinityCategory,
@@ -162,7 +162,7 @@ class RunRecord:
     snapshot: ChapterSnapshot
     # Required so each projection states its pipeline explicitly.
     pipeline: ChapterModelPipeline | None
-    persona: PersonaSpecV5
+    persona: R5Persona
     meeting_context: MeetingContext | None
     character_slug: str | None = None
     chapter_slug: str | None = None

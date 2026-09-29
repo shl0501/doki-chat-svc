@@ -242,7 +242,12 @@ def test_personas_remove_template_tails_bad_particles_and_known_wrong_emotion_la
         assert not any(particle in text for particle in bad_particles)
         assert not any(label in text for label in wrong_label_claims)
         assert not any(formula in text for formula in formula_claims)
-        assert "관계 단계와 무관하게 유지" in persona["expression"]["voice"][0]
+        if persona["schemaVersion"] == "character-persona-v6":
+            # v6은 말높임 소유 문장을 frame의 personaSectionsV6.voice가 싣는다. persona에 두면
+            # 같은 문장이 두 번 실린다.
+            assert not any("관계 단계와" in line for line in persona["voice"])
+        else:
+            assert "관계 단계와 무관하게 유지" in persona["expression"]["voice"][0]
 
 
 def test_relationship_profiles_do_not_force_disclosure_recipes_into_ordinary_replies() -> None:

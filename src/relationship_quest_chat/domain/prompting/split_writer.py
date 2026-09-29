@@ -17,10 +17,10 @@ from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRol
 from relationship_quest_chat.domain.prompting.modular_frames import (
     ResolvedCharacterContext,
     render_current_relationship_context,
-    render_fixed_persona_v5,
+    render_fixed_persona,
     render_prior_chapter_messages,
 )
-from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
+from relationship_quest_chat.domain.prompting.modular_models import R5Persona
 
 # ---------------------------------------------------------------------------
 # writer-spoken-register-username design spec (2026-08-11): the r5 writer (dialogue +
@@ -83,7 +83,7 @@ def dialogue_turn_block(
     *,
     frame: PromptFrame,
     bundle: SplitPromptBundle,
-    persona: PersonaSpecV5,
+    persona: R5Persona,
 ) -> str:
     block = bundle.dialogue.turn_block or frame.writer.normal_turn_block
     return render_field(block, character_name=persona.display_name)
@@ -93,7 +93,7 @@ def opening_turn_block(
     *,
     frame: PromptFrame,
     bundle: SplitPromptBundle,
-    persona: PersonaSpecV5,
+    persona: R5Persona,
 ) -> str:
     block = bundle.dialogue.opening_block or frame.writer.opening_turn_block
     if block is None:
@@ -125,7 +125,7 @@ def writer_visible_context(
 def character_context_messages(
     *,
     frame: PromptFrame,
-    persona: PersonaSpecV5,
+    persona: R5Persona,
     context: ResolvedCharacterContext,
     meeting_context: MeetingContext | None,
     meeting_context_fact: MeetingContextFactResolver,
@@ -139,7 +139,7 @@ def character_context_messages(
     return (
         ChatMessage(
             ChatRole.SYSTEM,
-            render_fixed_persona_v5(persona, templates=frame.context.character_context),
+            render_fixed_persona(persona, templates=frame.context.character_context),
         ),
         *render_prior_chapter_messages(
             context.prior_chapter_transcripts,

@@ -24,7 +24,7 @@ from relationship_quest_chat.domain.prompting.frame import (
     render_field,
 )
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
-from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
+from relationship_quest_chat.domain.prompting.modular_models import R5Persona, persona_voice
 from relationship_quest_chat.domain.prompting.relationship_profiles import (
     ChapterRelationshipProfileSpec,
 )
@@ -49,7 +49,7 @@ def compile_dialogue_prompt(
     frame: PromptFrame,
     bundle: SplitPromptBundle,
     writer_register: str,
-    persona: PersonaSpecV5,
+    persona: R5Persona,
     relationship_profile: ChapterRelationshipProfileSpec,
     prompt_input: DialoguePromptInput,
     contract: ChapterContract,
@@ -83,7 +83,7 @@ def compile_dialogue_prompt(
             current_turn += "\n" + render_field(
                 writer.current_response_priority,
                 character_name=persona.display_name,
-                character_voice="\n".join(f"- {line}" for line in persona.expression.voice),
+                character_voice="\n".join(f"- {line}" for line in persona_voice(persona)),
             )
         messages = (
             actor_system_message(
@@ -183,7 +183,7 @@ __all__ = ["compile_dialogue_prompt"]
 def mood_turn_message(
     *,
     frame: PromptFrame,
-    persona: PersonaSpecV5,
+    persona: R5Persona,
     relationship_profile: ChapterRelationshipProfileSpec,
     prompt_input: DialoguePromptInput,
 ) -> ChatMessage | None:

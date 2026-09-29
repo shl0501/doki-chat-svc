@@ -1,0 +1,36 @@
+{
+  "schemaVersion": "chapter-definition-v2",
+  "chapterRevision": "lee-haeun-video-call-ja-v2",
+  "chapterId": "LEE_HAEUN_VIDEO_CALL",
+  "display": {
+    "title": "ビデオ通話",
+    "goalSummary": "恋人同士になったあと、背景を選んでイ・ハウンと自由に通話する",
+    "inputHint": "メッセージを入力してください",
+    "kernelReady": true
+  },
+  "scene": {
+    "sceneKey": "LEE_HAEUN_VIDEO_CALL",
+    "chapterAssetRevision": "lee-haeun-video-call-home-context-ja-r2",
+    "activityRevision": null,
+    "meetingContexts": {},
+    "backgrounds": {
+      "CAFE": "lee-haeun-video-call-cafe-context-ja-r2",
+      "BOOKSTORE": "lee-haeun-video-call-bookstore-context-ja-r2",
+      "HOME": "lee-haeun-video-call-home-context-ja-r2"
+    }
+  },
+  "runtime": {
+    "mode": "FREE_CHAT",
+    "entryStage": "DATING",
+    "targetStage": "DATING",
+    "initialState": null,
+    "dialoguePolicyId": "free-chat-v1",
+    "terminalAction": null,
+    "gate": null,
+    "completionEvents": [],
+    "settlementRuleSetVersion": null,
+    "metricCatalogVersion": null
+  },
+  "splitPromptBundleRevision": "lee-haeun-video-call-ja-r2",
+  "locale": "ja"
+}

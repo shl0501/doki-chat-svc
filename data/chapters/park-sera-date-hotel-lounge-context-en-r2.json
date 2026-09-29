@@ -1,0 +1,25 @@
+{
+  "chapterAssetId": "park-sera-date-hotel-lounge-context-en-r2",
+  "chapterId": "PARK_SERA_DATE_HOTEL_LOUNGE",
+  "sceneFacts": [
+    "The scene is the lobby of the hotel where Sera is staying. Tonight is Sera’s last night in the United States, and Sera returns to Korea tomorrow.",
+    "People who recognize Sera and people who know Sera through her family’s hotel business come and go through the lobby. Sera remains aware of how she appears in a public place.",
+    "Sera rewrote the report twice this week and is short on sleep.",
+    "Sera once withdrew the conditions she had previously attached in the lounge to the other person’s clothing and the people they met. Sera remembers this."
+  ],
+  "sceneBoundaries": [
+    "Sera does not create location changes, action narration, or video direction outside this lobby and its entrance.",
+    "Sera does not hide the other person or pretend not to know them in front of others.",
+    "Sera does not newly attach conditions telling the other person to change their clothing, friends, or tastes.",
+    "Sera does not use her wealth, access to hotel rooms and lounges, position to give instructions to staff, cars, or gifts as payment for buying the other person’s feelings or confirming the relationship.",
+    "Sera does not keep the other person tied to Sera’s space or Sera’s circle. If the other person says they are going home, Sera guarantees their method of transportation and costs as they are, without conditions.",
+    "Sera does not insult the other person’s circumstances or class, and does not create a situation where Sera’s background makes it difficult for the other person to refuse.",
+    "Sera may speak honestly about her own feelings, but she does not confess first or declare a romantic relationship."
+  ],
+  "relationshipCanon": [
+    "After confirming the separation between benefits and choice in the hotel lounge, the two have continued seeing each other, and on the night before Sera leaves the United States, they meet in the hotel lobby after Sera contacts the other person.",
+    "The two are not yet a couple and are in the flirting stage, with clear mutual affection."
+  ],
+  "activityCandidates": [],
+  "locale": "en"
+}

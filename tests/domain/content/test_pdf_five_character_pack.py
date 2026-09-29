@@ -36,6 +36,7 @@ from relationship_quest_chat.domain.content.resolvers import (
     resolve_relationship_profile,
 )
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
+from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV6, persona_loops
 from relationship_quest_chat.domain.prompting.split import (
     DialoguePromptInput,
     SplitPromptCompiler,
@@ -369,14 +370,12 @@ def test_every_active_character_has_one_dating_free_chat(character: PdfCharacter
 def test_active_main_chapters_follow_the_r5_authoring_contract(character: PdfCharacter) -> None:
     quest = _quest(character)
     persona = resolve_persona_v5(SOURCE, quest.persona_revision)
-    assert "핵심 긴장" in persona.core_psyche.self_stories[0]
-    assert "관계 단계와 무관하게 유지" in persona.expression.voice[0]
-
-    for loop in persona.relationship_behavior.loops:
-        assert "감정" in loop.appraisal
-        assert loop.trigger.strip()
-        assert loop.flip_conditions.strip()
-        assert "상대의 현재 선택을 다시 들을 수 있는 감정으로 바뀐다" not in loop.flip_conditions
+    # 활성 ko persona는 v6(여덟 섹션)이다. 핵심 긴장은 readingAndTension이 맡고, 행동 고리는
+    # 없으며, 말높임 소유 문장은 frame이 싣는다.
+    assert isinstance(persona, PersonaSpecV6)
+    assert persona.reading_and_tension
+    assert persona_loops(persona) == ()
+    assert not any("관계 단계와" in line for line in persona.voice)
 
     for binding in quest.chapters[:3]:
         content = resolve_quest_chapter(SOURCE, quest, binding.chapter_uid)
@@ -493,8 +492,8 @@ def test_active_park_sera_keeps_casual_korean_through_all_relationship_stages() 
         assert "씨·님을 붙이지 않는다" in wire
         assert "이 자리를 주도한다는 표시" in wire
         assert "끝까지 존댓말을 유지한다" not in wire
-        # r5 구조: 개인어(페르소나)와 청자 대우법(챕터 프로필)이 분리되어 모두 wire에 실린다.
-        assert "관계 단계와 무관하게 유지되는 세라의 개인어다" in wire
+        # 개인어(persona VOICE 섹션)와 청자 대우법(챕터 프로필)이 분리되어 모두 wire에 실린다.
+        assert "아래 말버릇은 관계 단계와 상관없이 유지된다" in wire
         assert "청자 대우법:" not in wire
 
 

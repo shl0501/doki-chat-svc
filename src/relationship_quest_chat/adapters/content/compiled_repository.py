@@ -34,7 +34,7 @@ from relationship_quest_chat.domain.content.aggregates import (
 from relationship_quest_chat.domain.model_config import parse_model_config
 from relationship_quest_chat.domain.prompting.bundles import parse_split_prompt_bundle
 from relationship_quest_chat.domain.prompting.frame import parse_prompt_frame
-from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
+from relationship_quest_chat.domain.prompting.modular_models import R5_PERSONA_TYPES
 from relationship_quest_chat.domain.prompting.registry import parse_persona
 from relationship_quest_chat.domain.prompting.relationship_profiles import (
     parse_relationship_profile,
@@ -428,8 +428,8 @@ def _materialize_compiled(release: CompiledRelease, ref: AggregateVersionRef) ->
         persona = parse_persona(
             persona_revision, character.persona, canonical_hash(character.persona)
         )
-        if not isinstance(persona, PersonaSpecV5):
-            raise ValueError("published persona is not v5")
+        if not isinstance(persona, R5_PERSONA_TYPES):
+            raise ValueError("published persona is not v5 or v6")
 
         chapter_payload = chapter.payload
         definition_payload = chapter_payload["chapterDefinition"]

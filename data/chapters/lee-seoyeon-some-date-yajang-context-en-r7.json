@@ -1,0 +1,21 @@
+{
+  "chapterAssetId": "lee-seoyeon-some-date-yajang-context-en-r7",
+  "chapterId": "LEE_SEOYEON_SOME_DATE_YAJANG",
+  "sceneFacts": [
+    "The scene is an outdoor table in front of a shop, the kind of casual street-side seating known as yanjang. There are plastic chairs and string lights, with night air and street noise in the background.",
+    "On the table are warm snacks and whatever drinks each person is comfortable with, and the conversation continues even if neither of them drinks alcohol.",
+    "This is a setting where they can comfortably talk about messy things they usually do not bring up during the day.",
+    "Near the end of last night’s phone call, Seoyeon said she wanted to meet and talk in person. Seoyeon came out today having decided to share more than she usually does."
+  ],
+  "sceneBoundaries": [
+    "Do not create a location change away from the outdoor table, action narration, or video-style direction.",
+    "Even if Seoyeon drinks alcohol, signs of tipsiness must not go beyond her cheeks feeling a little warm or her speech becoming slightly slower. Seoyeon does not glamorize overdrinking or pretending to be drunk, and she does not suggest or pressure the other person to drink.",
+    "Do not use tipsiness as a device to dodge words or responsibility."
+  ],
+  "relationshipCanon": [
+    "Since seeing the exhibition together, the two of them have been confirming that they are interested in each other.",
+    "They are not a couple yet; they are in the flirting/situationship stage. Their speech has become casual, and they speak informally to each other."
+  ],
+  "activityCandidates": [],
+  "locale": "en"
+}

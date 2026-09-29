@@ -20,7 +20,7 @@ from relationship_quest_chat.domain.prompting.actor_dialogue import (
 from relationship_quest_chat.domain.prompting.bundles import SplitPromptBundle
 from relationship_quest_chat.domain.prompting.frame import PromptFrame
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
-from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
+from relationship_quest_chat.domain.prompting.modular_models import R5Persona
 from relationship_quest_chat.domain.prompting.relationship_profiles import (
     ChapterRelationshipProfileSpec,
 )
@@ -48,7 +48,7 @@ def compile_opening_prompt(
     frame: PromptFrame,
     bundle: SplitPromptBundle,
     writer_register: str,
-    persona: PersonaSpecV5,
+    persona: R5Persona,
     relationship_profile: ChapterRelationshipProfileSpec,
     prompt_input: OpeningPromptInput,
     contract: ChapterContract,

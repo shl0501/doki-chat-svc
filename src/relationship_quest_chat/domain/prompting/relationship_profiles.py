@@ -6,7 +6,7 @@ from typing import Any
 from relationship_quest_chat.domain.chapter.contract import ChapterContract
 from relationship_quest_chat.domain.content.locale_field import without_locale
 from relationship_quest_chat.domain.prompting.models import SpeechLevel
-from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
+from relationship_quest_chat.domain.prompting.modular_models import R5Persona, persona_loops
 from relationship_quest_chat.domain.relationship.models import Stage
 from relationship_quest_chat.domain.relationship.mood import MoodStep
 
@@ -148,7 +148,10 @@ class ChapterRelationshipProfileSpec:
         if self.trusted_story is not None and not self.trusted_story.strip():
             raise ValueError("trustedStory must be null or non-empty text")
         _require_non_empty_texts(self.entry_posture, "entryPosture")
-        _require_non_empty_texts(self.enabled_loop_refs, "enabledLoopRefs")
+        # 행동 loop는 v39 이후 대사 wire에 들어가지 않는다(K6·K51). loop가 없는 v6 persona와
+        # 짝지을 관계 설정은 빈 목록을 쓴다. 비어 있지 않다면 각 항목은 텍스트여야 한다.
+        if any(not value.strip() for value in self.enabled_loop_refs):
+            raise ValueError("enabledLoopRefs must contain non-empty text")
         _require_non_empty_texts(self.expression_delta, "expressionDelta")
         if len(self.enabled_loop_refs) != len(set(self.enabled_loop_refs)):
             raise ValueError("enabledLoopRefs must not contain duplicates")
@@ -162,7 +165,7 @@ class ChapterRelationshipProfileSpec:
     def validate_for(
         self,
         *,
-        persona: PersonaSpecV5,
+        persona: R5Persona,
         contract: ChapterContract,
     ) -> None:
         if self.persona_id != persona.persona_id:
@@ -174,7 +177,7 @@ class ChapterRelationshipProfileSpec:
         gated = contract.gate_table is not None and contract.gate_table.affinity is not None
         if gated and self.mood_range is not None and not self.mood_range.complete:
             raise ValueError("affinity-gated chapter needs all four moodRange steps")
-        persona_loop_ids = {loop.id for loop in persona.relationship_behavior.loops}
+        persona_loop_ids = {loop.id for loop in persona_loops(persona)}
         unknown = sorted(set(self.enabled_loop_refs) - persona_loop_ids)
         if unknown:
             raise ValueError(f"relationship profile references unknown persona loops: {unknown}")

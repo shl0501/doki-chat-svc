@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from relationship_quest_chat.domain.content.locale_field import without_locale
+from relationship_quest_chat.domain.prompting.modular_models import PERSONA_V6_SECTIONS
 from relationship_quest_chat.domain.prompting.spoken_dialogue import (
     SpeechEditPolicy,
     parse_speech_edit_policy,
@@ -74,7 +75,7 @@ _CHARACTER_CONTEXT_FIELDS = frozenset(
         "activityCandidate",
     }
 )
-_CHARACTER_CONTEXT_OPTIONAL = frozenset({"speechLevelBlocks"})
+_CHARACTER_CONTEXT_OPTIONAL = frozenset({"speechLevelBlocks", "personaSectionsV6"})
 # 청자 대우법 블록은 profile의 speechLevel 값별로 정확히 하나씩 존재해야 한다.
 SPEECH_LEVEL_BLOCK_KEYS = ("POLITE", "FLEXIBLE", "CASUAL")
 LEGACY_SPEECH_LEVEL_BLOCK_KEYS = ("POLITE_KOREAN", "FLEXIBLE", "CASUAL_KOREAN")
@@ -99,6 +100,9 @@ PERSONA_SECTION_KEYS = (
     "lifeInterests",
     "lifeConversationMaterial",
 )
+# v6 persona(일곱 항목 저작 구조)의 섹션 라벨. 이 키가 없는 frame은 v6 persona를 렌더하지
+# 못하고 컴파일이 실패한다 — v5 섹션 라벨로 조용히 대신 싣지 않는다.
+PERSONA_V6_SECTION_KEYS = tuple(key for key, _ in PERSONA_V6_SECTIONS)
 _ASSESSMENT_FIELDS = frozenset({"archiveBoundary", "reasonAxisMatrixIntro", "currentTurnTail"})
 _ASSESSMENT_OPTIONAL = frozenset(
     {"reasonSemantics", "contextMode", "sceneContextIntro", "reasonCodeListIntro"}
@@ -229,6 +233,13 @@ PLACEHOLDERS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
         for key in PERSONA_SECTION_KEYS
     },
     **{
+        f"context.characterContext.personaSectionsV6.{key}": (
+            frozenset({"items"}),
+            frozenset({"items"}),
+        )
+        for key in PERSONA_V6_SECTION_KEYS
+    },
+    **{
         f"context.characterContext.speechLevelBlocks.{key}": (
             frozenset({"character_name", "addressee_stance"}),
             frozenset({"character_name", "addressee_stance"}),
@@ -333,12 +344,21 @@ class CharacterContextFrame:
     activity_candidates: str
     activity_candidate: str
     speech_level_blocks: Mapping[str, str] | None = None
+    persona_sections_v6: tuple[tuple[str, str], ...] | None = None
 
     def persona_section(self, key: str) -> str:
         try:
             return dict(self.persona_sections)[key]
         except KeyError as exc:
             raise PromptFrameError(f"no persona section template: {key}") from exc
+
+    def persona_section_v6(self, key: str) -> str:
+        if self.persona_sections_v6 is None:
+            raise PromptFrameError("frame has no personaSectionsV6; it cannot render a v6 persona")
+        try:
+            return dict(self.persona_sections_v6)[key]
+        except KeyError as exc:
+            raise PromptFrameError(f"no persona v6 section template: {key}") from exc
 
     def speech_level_block(self, value: str) -> str:
         if self.speech_level_blocks is None:
@@ -744,6 +764,20 @@ def _parse_character_context(value: object) -> CharacterContextFrame:
             key: _validated_text(blocks[key], f"{blocks_path}.{key}") for key in blocks
         }
 
+    persona_sections_v6: tuple[tuple[str, str], ...] | None = None
+    if "personaSectionsV6" in payload:
+        v6_path = f"{path}.personaSectionsV6"
+        v6_sections = _object(payload["personaSectionsV6"], v6_path)
+        if set(v6_sections) != set(PERSONA_V6_SECTION_KEYS):
+            raise PromptFrameError(
+                f"{v6_path} must cover exactly {sorted(PERSONA_V6_SECTION_KEYS)}; "
+                f"got {sorted(v6_sections)}"
+            )
+        persona_sections_v6 = tuple(
+            (key, _validated_text(v6_sections[key], f"{v6_path}.{key}"))
+            for key in PERSONA_V6_SECTION_KEYS
+        )
+
     relationship_profile = field("relationshipProfile")
     profile_names = set(_PLACEHOLDER.findall(relationship_profile))
     if speech_level_blocks is not None:
@@ -774,6 +808,7 @@ def _parse_character_context(value: object) -> CharacterContextFrame:
         activity_candidates=field("activityCandidates"),
         activity_candidate=field("activityCandidate"),
         speech_level_blocks=speech_level_blocks,
+        persona_sections_v6=persona_sections_v6,
     )
 
 
@@ -844,6 +879,7 @@ __all__ = [
     "DEFAULT_CHARACTER_CONTEXT_FRAME",
     "DEFAULT_SCENE_CONTEXT_INTRO",
     "PERSONA_SECTION_KEYS",
+    "PERSONA_V6_SECTION_KEYS",
     "PLACEHOLDERS",
     "PROMPT_FRAME_SCHEMA_VERSION",
     "PROMPT_FRAME_SCHEMA_VERSION_V2",

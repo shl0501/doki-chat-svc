@@ -58,6 +58,7 @@ from relationship_quest_chat.domain.relationship.models import Stage
 from relationship_quest_chat.ports.author import StructuredAuthorRequest, TextAuthorRequest
 from relationship_quest_chat.ports.reply_suggestion_repository import ReplySuggestionSource
 from tests.support.archives import make_pass_archive
+from tests.support.legacy_personas import last_v5_persona
 from tests.support.legacy_profiles import last_v2_profile
 from tests.support.paths import REPO_ROOT
 
@@ -348,6 +349,8 @@ def served_wire_hashes(character_uid: UUID, chapter_uid: UUID) -> dict[str, str 
             {"schemaVersion": "character-dialogue-v1", "dialogue": repair_reply},
         ]
     )
+    # 옛 frame은 v5 persona 섹션만 렌더하므로 v6 persona 챕터는 마지막으로 pin됐던 v5와 짝짓는다.
+    legacy_persona = last_v5_persona(persona)
     legacy_pipeline = ChapterModelPipeline(
         dialogue_client=legacy_client,
         assessor_client=StubStructuredAuthorClient([]),
@@ -355,7 +358,7 @@ def served_wire_hashes(character_uid: UUID, chapter_uid: UUID) -> dict[str, str 
         contract=contract,
         assets=content.assets,
         r5_context=R5SplitGenerationContext(
-            persona=persona,
+            persona=legacy_persona,
             # 옛 JSON 수리 경로는 고정 한도를 렌더하는 옛 frame이라 v2 관계 설정과 짝짓는다.
             relationship_profile=last_v2_profile(profile),
             required_predecessors=required_predecessors,
@@ -363,7 +366,7 @@ def served_wire_hashes(character_uid: UUID, chapter_uid: UUID) -> dict[str, str 
         prompt_compiler=legacy_compiler,
     )
     legacy_generated = legacy_pipeline.generate_dialogue(
-        persona=persona,
+        persona=legacy_persona,
         prompt_input=DialoguePromptInput(
             chapter_key=contract.chapter_key,
             scene_key=contract.scene_key,

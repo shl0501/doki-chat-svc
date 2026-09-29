@@ -21,7 +21,7 @@ from relationship_quest_chat.domain.prompting.models import (
     DEFAULT_FINAL_DIALOGUE_MODEL_CONFIG_VERSION,
     DEFAULT_USER_FINAL_MODEL_CONFIG_VERSION,
 )
-from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
+from relationship_quest_chat.domain.prompting.modular_models import R5Persona
 from relationship_quest_chat.domain.prompting.relationship_profiles import (
     ChapterRelationshipProfileSpec,
 )
@@ -319,7 +319,7 @@ class CharacterContent:
     name: str
     tagline: str
     display_order: int
-    persona: PersonaSpecV5
+    persona: R5Persona
 
 
 @dataclass(frozen=True, slots=True)

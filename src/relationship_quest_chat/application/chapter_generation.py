@@ -35,7 +35,7 @@ from relationship_quest_chat.domain.prompting.models import (
     SpeechLevel,
 )
 from relationship_quest_chat.domain.prompting.modular_frames import resolve_character_context
-from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
+from relationship_quest_chat.domain.prompting.modular_models import R5_PERSONA_TYPES, R5Persona
 from relationship_quest_chat.domain.prompting.relationship_profiles import (
     ChapterRelationshipProfileSpec,
 )
@@ -75,7 +75,7 @@ class R5SplitGenerationContext:
     사용자별로 갈려 히트하지 않는다 — 아카이브는 매 호출 `prompt_input`으로 들어온다.
     """
 
-    persona: PersonaSpecV5
+    persona: R5Persona
     relationship_profile: ChapterRelationshipProfileSpec
     #: None이면 호출의 아카이브에서 파생한다(비었으면 pinned-off, 있으면 carryover).
     #: 평가 하네스만 명시로 고정한다 — 기억을 0으로 붙잡아 두는 것이 그 arm의 목적이다.
@@ -85,8 +85,8 @@ class R5SplitGenerationContext:
     chapter_uid: UUID | None = None
 
     def __post_init__(self) -> None:
-        if not isinstance(self.persona, PersonaSpecV5):
-            raise ValueError("r5 generation context requires a PersonaSpecV5")
+        if not isinstance(self.persona, R5_PERSONA_TYPES):
+            raise ValueError("r5 generation context requires a v5 or v6 persona")
         if not isinstance(self.relationship_profile, ChapterRelationshipProfileSpec):
             raise ValueError("r5 generation context requires a relationship profile")
         if self.carryover_policy is not None and self.carryover_policy not in CARRYOVER_POLICIES:
@@ -336,7 +336,7 @@ class ChapterModelPipeline:
     def generate_dialogue(
         self,
         *,
-        persona: PersonaSpec | PersonaSpecV5,
+        persona: PersonaSpec | R5Persona,
         prompt_input: DialoguePromptInput,
         on_sentence: Callable[[str], None] | None = None,
         on_text_delta: Callable[[str], None] | None = None,
@@ -448,7 +448,7 @@ class ChapterModelPipeline:
     async def stream_dialogue(
         self,
         *,
-        persona: PersonaSpec | PersonaSpecV5,
+        persona: PersonaSpec | R5Persona,
         prompt_input: DialoguePromptInput,
     ) -> AsyncIterator[DialogueDraft | DialogueCompleted]:
         prompt_input, compiled = self._prepare_dialogue(
@@ -497,7 +497,7 @@ class ChapterModelPipeline:
     def _prepare_dialogue(
         self,
         *,
-        persona: PersonaSpec | PersonaSpecV5,
+        persona: PersonaSpec | R5Persona,
         prompt_input: DialoguePromptInput,
     ) -> tuple[DialoguePromptInput, SplitCompiledPrompt]:
         (
@@ -528,7 +528,7 @@ class ChapterModelPipeline:
     def generate_opening(
         self,
         *,
-        persona: PersonaSpec | PersonaSpecV5,
+        persona: PersonaSpec | R5Persona,
         prompt_input: OpeningPromptInput,
         on_sentence: Callable[[str], None] | None = None,
         on_text_delta: Callable[[str], None] | None = None,
@@ -628,7 +628,7 @@ class ChapterModelPipeline:
     async def stream_opening(
         self,
         *,
-        persona: PersonaSpec | PersonaSpecV5,
+        persona: PersonaSpec | R5Persona,
         prompt_input: OpeningPromptInput,
     ) -> AsyncIterator[DialogueDraft | DialogueCompleted]:
         prompt_input, compiled = self._prepare_opening(
@@ -677,7 +677,7 @@ class ChapterModelPipeline:
     def _prepare_opening(
         self,
         *,
-        persona: PersonaSpec | PersonaSpecV5,
+        persona: PersonaSpec | R5Persona,
         prompt_input: OpeningPromptInput,
     ) -> tuple[OpeningPromptInput, SplitCompiledPrompt]:
         (
@@ -779,7 +779,7 @@ class ChapterModelPipeline:
     def assess_turn(
         self,
         *,
-        persona: PersonaSpec | PersonaSpecV5,
+        persona: PersonaSpec | R5Persona,
         prompt_input: AssessmentPromptInput,
     ) -> GeneratedAssessment:
         if self._assessor_client is None:
@@ -831,7 +831,7 @@ class ChapterModelPipeline:
     def generate_final_dialogue(
         self,
         *,
-        persona: PersonaSpec | PersonaSpecV5,
+        persona: PersonaSpec | R5Persona,
         prompt_input: FinalDialoguePromptInput,
     ) -> GeneratedFinalDialogue:
         if self._final_dialogue_client is None:
@@ -882,9 +882,9 @@ class ChapterModelPipeline:
     def _resolve_call_context(
         self,
         *,
-        persona: PersonaSpec | PersonaSpecV5,
+        persona: PersonaSpec | R5Persona,
         prior_chapter_transcripts: tuple[ChapterDialogueArchive, ...],
-    ) -> tuple[PersonaSpec | PersonaSpecV5, ChapterRelationshipProfileSpec | None, str]:
+    ) -> tuple[PersonaSpec | R5Persona, ChapterRelationshipProfileSpec | None, str]:
         """인물이 이 파이프라인의 것인지 보고, 이 호출이 들고 온 기억을 검증한다.
 
         계보 검증이 컴파일러 안(`compiled_prompt`)에도 있지만 여기서도 돈다 — "잘못된
@@ -892,7 +892,7 @@ class ChapterModelPipeline:
         아니라 이 계층의 것이어야 한다. 비용은 아카이브 수만큼의 비교뿐이다.
         """
 
-        if isinstance(persona, PersonaSpecV5):
+        if isinstance(persona, R5_PERSONA_TYPES):
             context = self._r5_context
             if context is None:
                 raise ValueError("r5 persona requires an r5 generation context")
