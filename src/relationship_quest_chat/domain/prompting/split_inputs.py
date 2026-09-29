@@ -31,7 +31,7 @@ from relationship_quest_chat.domain.prompting.modular_frames import (
     ResolvedCharacterContext,
     resolve_character_context,
 )
-from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
+from relationship_quest_chat.domain.prompting.modular_models import R5Persona
 from relationship_quest_chat.domain.prompting.relationship_profiles import (
     ChapterRelationshipProfileSpec,
 )
@@ -224,7 +224,7 @@ def compiled_prompt(
 
 def resolve_modular_context(
     *,
-    persona: PersonaSpecV5,
+    persona: R5Persona,
     relationship_profile: ChapterRelationshipProfileSpec,
     contract: ChapterContract,
     assets: ChapterPromptAssets,

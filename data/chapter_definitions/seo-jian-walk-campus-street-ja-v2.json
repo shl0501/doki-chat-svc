@@ -1,0 +1,72 @@
+{
+  "schemaVersion": "chapter-definition-v2",
+  "chapterRevision": "seo-jian-walk-campus-street-ja-v2",
+  "chapterId": "SEO_JIAN_WALK_CAMPUS_STREET",
+  "display": {
+    "title": "いい感じ",
+    "goalSummary": "勉強以外のプライベートな話をしながら、お互いの好意を確かめる",
+    "inputHint": "メッセージを入力してください",
+    "kernelReady": true
+  },
+  "scene": {
+    "sceneKey": "SEO_JIAN_CAMPUS_STREET_WALK",
+    "chapterAssetRevision": "seo-jian-walk-campus-street-context-ja-r2",
+    "activityRevision": null,
+    "meetingContexts": {}
+  },
+  "runtime": {
+    "entryStage": "ACQUAINTANCE",
+    "targetStage": "FLIRTING",
+    "initialState": {},
+    "dialoguePolicyId": "first-date-v1",
+    "terminalAction": {
+      "type": "USER_CONFIRM_MUTUAL_INTEREST",
+      "routerStrategy": "MUTUAL_INTEREST_CONFIRMATION",
+      "routerVersion": "first-date-confirm-router-v2",
+      "activityRevision": null
+    },
+    "gate": {
+      "terminalBlockers": [
+        "BOUNDARY_VIOLATION",
+        "HOSTILITY_UNRESOLVED",
+        "REPEATED_PRESSURE"
+      ],
+      "failBlockerCode": "FAIL_TERMINAL_BLOCKER",
+      "phaseGate": null,
+      "prerequisiteKind": null,
+      "prerequisiteActivityRevision": null,
+      "failPrerequisiteCode": "FAIL_PREREQUISITE_NOT_DISCLOSED",
+      "minPositiveMeaningful": 4,
+      "minDistinctReasons": 2,
+      "requiredReasonCode": null,
+      "readinessFailureCode": "FAIL_RELATIONSHIP_READINESS_UNMET",
+      "noProposalFailureCode": "FAIL_NO_USER_PROPOSAL",
+      "passCodes": [
+        "PASS_RELATIONSHIP_READINESS_MET",
+        "PASS_EVIDENCE_DIVERSITY_MET"
+      ],
+      "passAct": "ACCEPT",
+      "affinity": {
+        "target": 50,
+        "categoryWeights": {
+          "INTEREST": 9000,
+          "CARE": 10000,
+          "CHARM": 12000,
+          "SINCERITY": 10000,
+          "CERTAINTY": 12000
+        },
+        "rulesVersion": "affinity-rules-v1"
+      }
+    },
+    "completionEvents": [
+      "CHAPTER_SETTLED:SEO_JIAN_WALK_CAMPUS_STREET"
+    ],
+    "settlementRuleSetVersion": "affinity-settlement-rules-v1",
+    "metricCatalogVersion": "affinity-metrics-v6"
+  },
+  "splitPromptBundleRevision": "seo-jian-walk-campus-street-ja-r2",
+  "opening": {
+    "text": "電車、まだ少し時間ありますね。"
+  },
+  "locale": "ja"
+}

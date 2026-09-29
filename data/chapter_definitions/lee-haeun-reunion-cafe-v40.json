@@ -1,0 +1,74 @@
+{
+  "schemaVersion": "chapter-definition-v2",
+  "chapterRevision": "lee-haeun-reunion-cafe-v40",
+  "chapterId": "LEE_HAEUN_REUNION_CAFE",
+  "display": {
+    "title": "친해지기",
+    "goalSummary": "우연히 다시 만난 자리에서 과거와 현재의 근황을 나눈다",
+    "inputHint": "메시지를 입력하세요",
+    "kernelReady": true
+  },
+  "scene": {
+    "sceneKey": "LEE_HAEUN_CAFE_REUNION",
+    "chapterAssetRevision": "lee-haeun-reunion-cafe-context-r4",
+    "activityRevision": null,
+    "meetingContexts": {
+      "ARRANGED_INTRODUCTION": "두 사람은 같은 과 동기지만 제대로 대화해 본 적이 없고, 아는 사람을 통해 이 카페에서 인사하기로 했다. 사용자가 하은을 어떻게 생각하는지 미리 안다고 가정하지 않는다.",
+      "CHANCE_ENCOUNTER": "두 사람은 같은 과 동기지만 말해 본 적이 없다. 오늘 학교 근처 단골 카페에서 하은이 먼저 상대의 테이블로 와서 말을 걸었다. 사용자의 사정이나 오늘 이 카페에 온 이유를 만들지 않는다."
+    }
+  },
+  "runtime": {
+    "entryStage": "STRANGER",
+    "targetStage": "ACQUAINTANCE",
+    "initialState": {},
+    "dialoguePolicyId": "first-meeting-v1",
+    "terminalAction": {
+      "type": "USER_PROPOSE_ACTIVITY",
+      "routerStrategy": "ACTIVITY_INVITATION",
+      "routerVersion": "first-meeting-final-proposal-router-v1",
+      "activityRevision": null
+    },
+    "gate": {
+      "terminalBlockers": [
+        "BOUNDARY_VIOLATION",
+        "HOSTILITY_UNRESOLVED",
+        "REPEATED_PRESSURE"
+      ],
+      "failBlockerCode": "FAIL_TERMINAL_BLOCKER",
+      "phaseGate": null,
+      "prerequisiteKind": null,
+      "prerequisiteActivityRevision": null,
+      "failPrerequisiteCode": "FAIL_PREREQUISITE_NOT_DISCLOSED",
+      "minPositiveMeaningful": 4,
+      "minDistinctReasons": 2,
+      "requiredReasonCode": null,
+      "readinessFailureCode": "FAIL_RELATIONSHIP_READINESS_UNMET",
+      "noProposalFailureCode": "FAIL_NO_USER_PROPOSAL",
+      "passCodes": [
+        "PASS_RELATIONSHIP_READINESS_MET",
+        "PASS_EVIDENCE_DIVERSITY_MET"
+      ],
+      "passAct": "ACCEPT_WITH_CONDITION",
+      "affinity": {
+        "target": 50,
+        "categoryWeights": {
+          "INTEREST": 12000,
+          "CARE": 12000,
+          "CHARM": 10000,
+          "SINCERITY": 8000,
+          "CERTAINTY": 6000
+        },
+        "rulesVersion": "affinity-rules-v1"
+      }
+    },
+    "completionEvents": [
+      "CHAPTER_SETTLED:LEE_HAEUN_REUNION_CAFE"
+    ],
+    "settlementRuleSetVersion": "affinity-settlement-rules-v1",
+    "metricCatalogVersion": "affinity-metrics-v6"
+  },
+  "splitPromptBundleRevision": "lee-haeun-reunion-cafe-r30",
+  "opening": {
+    "text": "저기… 혹시 같은 과 아니에요?"
+  }
+}

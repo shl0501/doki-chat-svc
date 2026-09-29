@@ -10,10 +10,10 @@ from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRol
 from relationship_quest_chat.domain.prompting.modular_frames import (
     ResolvedCharacterContext,
     render_current_relationship_context,
-    render_fixed_persona_v5,
+    render_fixed_persona,
     render_prior_chapter_messages,
 )
-from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
+from relationship_quest_chat.domain.prompting.modular_models import R5Persona
 from relationship_quest_chat.domain.prompting.split_writer import (
     MeetingContextFactResolver,
     writer_visible_context,
@@ -28,7 +28,7 @@ CURRENT_DIALOGUE_HISTORY_END = "[CURRENT_DIALOGUE_HISTORY_END]"
 def actor_system_message(
     *,
     frame: PromptFrame,
-    persona: PersonaSpecV5,
+    persona: R5Persona,
     context: ResolvedCharacterContext,
     meeting_context: MeetingContext | None,
     meeting_context_fact: MeetingContextFactResolver,
@@ -52,7 +52,7 @@ def actor_system_message(
         )
     blocks.extend(
         (
-            render_fixed_persona_v5(
+            render_fixed_persona(
                 persona,
                 templates=frame.context.character_context,
             ),

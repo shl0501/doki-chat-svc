@@ -4,7 +4,7 @@ eval legacy compiler both satisfy it structurally).
 Two typed asymmetries on `SplitPromptCompilerPort`'s `compile_*` methods are
 intentional — both are documented here, in one place, instead of repeated per call site:
 
-1. `persona: PersonaSpecV5` — this port is typed r5-only because the serving-only
+1. `persona: R5Persona` — this port is typed r5-only because the serving-only
    `SplitPromptCompiler` requires a `PersonaSpecV5`. The eval-only
    `LegacySplitPromptCompiler` (`relationship_quest_eval.legacy.split_compiler`) accepts
    a flat r3/r4 `PersonaSpec` too at runtime — Python does not enforce parameter types at
@@ -16,7 +16,7 @@ intentional — both are documented here, in one place, instead of repeated per 
    profiles.
 
 `application/chapter_generation.py`'s `ChapterModelPipeline` — the port's only consumer —
-keeps the wider `PersonaSpec | PersonaSpecV5` union on its own methods (spec §2 결정 4),
+keeps the wider `PersonaSpec | R5Persona` union on its own methods (spec §2 결정 4),
 precisely so it can hold either compiler behind this one port.
 """
 
@@ -32,7 +32,7 @@ from relationship_quest_chat.domain.chapter.transcript import (
 )
 from relationship_quest_chat.domain.prompting.frame import PromptFrame
 from relationship_quest_chat.domain.prompting.models import ChatMessage
-from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
+from relationship_quest_chat.domain.prompting.modular_models import R5Persona
 from relationship_quest_chat.domain.prompting.relationship_profiles import (
     ChapterRelationshipProfileSpec,
 )
@@ -65,7 +65,7 @@ class SplitPromptCompilerPort(Protocol):
         self,
         *,
         # See the module docstring for why this is typed r5-only.
-        persona: PersonaSpecV5,
+        persona: R5Persona,
         prompt_input: DialoguePromptInput,
         relationship_profile: ChapterRelationshipProfileSpec | None = None,
         contract: ChapterContract,
@@ -81,7 +81,7 @@ class SplitPromptCompilerPort(Protocol):
         self,
         *,
         # See the module docstring for why this is typed r5-only.
-        persona: PersonaSpecV5,
+        persona: R5Persona,
         prompt_input: OpeningPromptInput,
         relationship_profile: ChapterRelationshipProfileSpec | None = None,
         contract: ChapterContract,
@@ -96,7 +96,7 @@ class SplitPromptCompilerPort(Protocol):
     def compile_assessment(
         self,
         *,
-        persona: PersonaSpecV5,
+        persona: R5Persona,
         prompt_input: AssessmentPromptInput,
         relationship_profile: ChapterRelationshipProfileSpec | None = None,
         contract: ChapterContract,
@@ -109,7 +109,7 @@ class SplitPromptCompilerPort(Protocol):
     def compile_final_dialogue(
         self,
         *,
-        persona: PersonaSpecV5,
+        persona: R5Persona,
         prompt_input: FinalDialoguePromptInput,
         relationship_profile: ChapterRelationshipProfileSpec | None = None,
         contract: ChapterContract,

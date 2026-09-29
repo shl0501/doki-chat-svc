@@ -30,7 +30,11 @@ from relationship_quest_chat.domain.chapter_output_contracts import (
 )
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole, SpeechLevel
-from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
+from relationship_quest_chat.domain.prompting.modular_models import (
+    R5_PERSONA_TYPES,
+    PersonaSpecV5,
+    R5Persona,
+)
 from relationship_quest_chat.domain.prompting.relationship_profiles import (
     ChapterRelationshipProfileSpec,
 )
@@ -140,11 +144,11 @@ def _relationship_profile(revision: str) -> ChapterRelationshipProfileSpec:
     ).resolve(revision)
 
 
-def _active_persona() -> PersonaSpecV5:
+def _active_persona() -> R5Persona:
     persona = LocalPersonaRegistry(PROJECT_ROOT / "data" / "personas").resolve(
         _ACTIVE_QUEST.persona_revision
     )
-    assert isinstance(persona, PersonaSpecV5)
+    assert isinstance(persona, R5_PERSONA_TYPES)
     return persona
 
 

@@ -13,7 +13,7 @@ from relationship_quest_chat.adapters.content.local_registries import (
     LocalPersonaRegistry,
     LocalRelationshipProfileRegistry,
 )
-from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
+from relationship_quest_chat.domain.prompting.modular_models import R5_PERSONA_TYPES
 from relationship_quest_chat.domain.prompting.split import (
     AssessmentPromptInput,
     SplitCompiledPrompt,
@@ -40,7 +40,7 @@ def compile_active_assessment(prompt_input: AssessmentPromptInput) -> SplitCompi
     quest = quest_spec(ACTIVE_CHARACTER_UID)
     content = chapter_content(ACTIVE_CHARACTER_UID, ACTIVE_CH1_UID)
     persona = LocalPersonaRegistry(DATA_DIR / "personas").resolve(quest.persona_revision)
-    assert isinstance(persona, PersonaSpecV5)
+    assert isinstance(persona, R5_PERSONA_TYPES)
     profile = LocalRelationshipProfileRegistry(DATA_DIR / "relationship_profiles").resolve(
         content.binding.profile_revision
     )

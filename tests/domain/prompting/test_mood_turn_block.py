@@ -12,7 +12,10 @@ from relationship_quest_chat.adapters.content.local_registries import (
 )
 from relationship_quest_chat.domain.prompting.frame import PromptFrameError
 from relationship_quest_chat.domain.prompting.models import ChatRole
-from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
+from relationship_quest_chat.domain.prompting.modular_models import (
+    R5_PERSONA_TYPES,
+    R5Persona,
+)
 from relationship_quest_chat.domain.prompting.relationship_profiles import (
     RELATIONSHIP_PROFILE_SCHEMA_VERSION_V3,
     parse_relationship_profile,
@@ -35,9 +38,9 @@ _CONTENT = chapter_content(ACTIVE_CHARACTER_UID, ACTIVE_CH1_UID)
 _PROFILES = LocalRelationshipProfileRegistry(REPO_ROOT / "data" / "relationship_profiles")
 
 
-def _persona() -> PersonaSpecV5:
+def _persona() -> R5Persona:
     persona = LocalPersonaRegistry(REPO_ROOT / "data" / "personas").resolve(_QUEST.persona_revision)
-    assert isinstance(persona, PersonaSpecV5)
+    assert isinstance(persona, R5_PERSONA_TYPES)
     return persona
 
 

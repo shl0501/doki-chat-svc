@@ -234,9 +234,17 @@ def test_rejects_empty_behavior_loop_text(tmp_path: Path, field: str) -> None:
 
 def test_rejects_mismatched_schema_version(tmp_path: Path) -> None:
     payload = _r5_payload()
-    payload["schemaVersion"] = "character-persona-v6"
+    payload["schemaVersion"] = "character-persona-v99"
 
     with pytest.raises(ValueError, match="unsupported persona schema"):
+        _resolve_payload(tmp_path, payload)
+
+
+def test_rejects_v5_body_labelled_v6(tmp_path: Path) -> None:
+    payload = _r5_payload()
+    payload["schemaVersion"] = "character-persona-v6"
+
+    with pytest.raises(ValueError, match="asset fields differ"):
         _resolve_payload(tmp_path, payload)
 
 

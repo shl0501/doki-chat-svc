@@ -10,6 +10,8 @@ from relationship_quest_chat.domain.prompting.models import (
 )
 from relationship_quest_chat.domain.prompting.modular_models import (
     PERSONA_SCHEMA_VERSION_V5,
+    PERSONA_SCHEMA_VERSION_V6,
+    PERSONA_V6_SECTIONS,
     BehaviorLoop,
     CorePsyche,
     ExpressionPattern,
@@ -18,6 +20,7 @@ from relationship_quest_chat.domain.prompting.modular_models import (
     PersonaExpression,
     PersonaIdentity,
     PersonaSpecV5,
+    PersonaSpecV6,
     ReferencedPersonaText,
     RelationshipBehavior,
 )
@@ -40,7 +43,7 @@ def _require_exact_fields(payload: dict[str, Any], expected: frozenset[str]) -> 
 
 
 class PersonaParser:
-    """Storage-neutral persona parser (v1~v4 flat schema and v5 modular schema).
+    """Storage-neutral persona parser (v1~v4 flat, v5 modular, v6 decision-model schema).
 
     Only `parse` is public. The file-backed loader lives in
     `adapters/content/local_registries.LocalPersonaRegistry`.
@@ -91,6 +94,17 @@ class PersonaParser:
         }
     )
     _IDENTITY_FIELDS_V5 = frozenset({"age", "occupation", "homeBase"})
+    _FIELDS_V6 = frozenset(
+        {
+            "schemaVersion",
+            "personaId",
+            "revision",
+            "displayName",
+            "identity",
+            "qualityScenarioIds",
+            *(key for key, _ in PERSONA_V6_SECTIONS),
+        }
+    )
     _CANON_FIELDS_V5 = frozenset({"facts", "timeline", "competencies", "limitations"})
     _CORE_PSYCHE_FIELDS_V5 = frozenset(
         {"needs", "fears", "selfStories", "values", "blindSpots", "nonNegotiables"}
@@ -135,9 +149,11 @@ class PersonaParser:
     @classmethod
     def parse(
         cls, key: str, payload: dict[str, Any], digest: str
-    ) -> PersonaSpec | PersonaSpecV5:
+    ) -> PersonaSpec | PersonaSpecV5 | PersonaSpecV6:
         payload = without_locale(payload)
         if "schemaVersion" in payload:
+            if payload["schemaVersion"] == PERSONA_SCHEMA_VERSION_V6:
+                return cls._parse_v6(key, payload, digest)
             return cls._parse_v5(key, payload, digest)
         actual_fields = frozenset(payload)
         if actual_fields not in cls._LEGACY_FIELD_SETS and actual_fields != cls._FIELDS_V4:
@@ -181,6 +197,47 @@ class PersonaParser:
             reaction_rules_by_stage=reaction_rules_by_stage,
             forbidden_shortcuts=tuple(payload["forbiddenShortcuts"]),
             quality_scenario_ids=tuple(payload["qualityScenarioIds"]),
+            source_digest=digest,
+        )
+
+    @classmethod
+    def _parse_v6(
+        cls,
+        key: str,
+        payload: dict[str, Any],
+        digest: str,
+    ) -> PersonaSpecV6:
+        _require_exact_fields(payload, cls._FIELDS_V6)
+        if payload["revision"] != key:
+            raise ValueError("persona file name and revision differ")
+        identity_payload = cls._object(payload["identity"], "identity")
+        _require_exact_fields(identity_payload, cls._IDENTITY_FIELDS_V5)
+        age = identity_payload["age"]
+        if type(age) is not int:
+            raise ValueError("identity.age must be an integer")
+        return PersonaSpecV6(
+            schema_version=cls._text(payload["schemaVersion"], "schemaVersion"),
+            persona_id=cls._text(payload["personaId"], "personaId"),
+            revision=cls._text(payload["revision"], "revision"),
+            display_name=cls._text(payload["displayName"], "displayName"),
+            identity=PersonaIdentity(
+                age=age,
+                occupation=cls._text(identity_payload["occupation"], "identity.occupation"),
+                home_base=cls._text(identity_payload["homeBase"], "identity.homeBase"),
+            ),
+            facts=cls._text_tuple(payload["facts"], "facts"),
+            life_and_tastes=cls._text_tuple(payload["lifeAndTastes"], "lifeAndTastes"),
+            disposition=cls._text_tuple(payload["disposition"], "disposition"),
+            wants_and_fears=cls._text_tuple(payload["wantsAndFears"], "wantsAndFears"),
+            reading_and_tension=cls._text_tuple(
+                payload["readingAndTension"], "readingAndTension"
+            ),
+            choices=cls._text_tuple(payload["choices"], "choices"),
+            voice=cls._text_tuple(payload["voice"], "voice"),
+            boundaries=cls._text_tuple(payload["boundaries"], "boundaries"),
+            quality_scenario_ids=cls._text_tuple(
+                payload["qualityScenarioIds"], "qualityScenarioIds"
+            ),
             source_digest=digest,
         )
 

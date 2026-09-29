@@ -32,7 +32,7 @@ from relationship_quest_chat.domain.prompting.bundles import SplitPromptBundle
 from relationship_quest_chat.domain.prompting.frame import PromptFrame, render_field
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.modular_frames import ResolvedCharacterContext
-from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
+from relationship_quest_chat.domain.prompting.modular_models import R5Persona
 from relationship_quest_chat.domain.prompting.policy import (
     meeting_context_fact as legacy_meeting_context_fact,
 )
@@ -81,7 +81,7 @@ def compile_assessment_prompt(
     frame: PromptFrame,
     bundle: SplitPromptBundle,
     assessor_vocabulary: str,
-    persona: PersonaSpecV5,
+    persona: R5Persona,
     relationship_profile: ChapterRelationshipProfileSpec,
     prompt_input: AssessmentPromptInput,
     contract: ChapterContract,

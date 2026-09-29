@@ -302,6 +302,9 @@ def _relationship_rule_set(item: _LocalizedChapter) -> object:
 #: 구조 동일성 게이트가 언어 사이에서 같아야 한다고 요구하는 것들(설계 §4.2-3).
 #: 언어는 문구를 바꾸는 축이지 규칙을 바꾸는 축이 아니다 — 여기가 갈리면 두 언어가
 #: 서로 다른 게임을 돌린다. frame 의 assessment 블록은 canonical JSON 바이트로 본다.
+#: relationshipProfile.enabledLoopRefs 는 비교하지 않는다. 반응 고리는 v39부터 어떤 서빙
+#: wire 에도 실리지 않고, v6 persona(ko)는 고리가 없어 빈 목록을 쓴다 — 규칙이 아니라
+#: 저작 세대 차이다.
 _STRUCTURAL_FIELDS: tuple[tuple[str, Callable[[_LocalizedChapter], object]], ...] = (
     (
         "chapterDefinition.runtime",
@@ -312,10 +315,6 @@ _STRUCTURAL_FIELDS: tuple[tuple[str, Callable[[_LocalizedChapter], object]], ...
         lambda item: _relationship_profile(item, "appliesToStage"),
     ),
     ("relationshipProfile.speechLevel", lambda item: _relationship_profile(item, "speechLevel")),
-    (
-        "relationshipProfile.enabledLoopRefs",
-        lambda item: _relationship_profile(item, "enabledLoopRefs"),
-    ),
     ("generationProfile.modelConfigs", _model_config_revisions),
     ("generationProfile.relationshipRuleSetVersion", _relationship_rule_set),
     (

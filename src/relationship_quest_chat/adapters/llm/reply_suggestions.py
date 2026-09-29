@@ -10,6 +10,7 @@ from dataclasses import dataclass, replace
 from relationship_quest_chat.adapters.llm.factory import build_author_client
 from relationship_quest_chat.domain.chapter.limits import CHAPTER_TURN_LIMIT
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
+from relationship_quest_chat.domain.prompting.modular_models import persona_voice
 from relationship_quest_chat.domain.relationship.affinity import (
     CATEGORY_OF,
     AffinityLedger,
@@ -108,7 +109,7 @@ def render_reply_suggestion_request(source: ReplySuggestionSource, based_on_turn
     )
     body = {
         "characterName": content.character.name,
-        "voice": list(content.character.persona.expression.voice),
+        "voice": list(persona_voice(content.character.persona)),
         "sceneFacts": list(assets.scene_facts),
         "relationshipCanon": list(assets.relationship_canon),
         "sceneBoundaries": list(assets.scene_boundaries),

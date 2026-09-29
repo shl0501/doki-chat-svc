@@ -15,6 +15,7 @@ from relationship_quest_chat.domain.chapter.transcript import (
 )
 from relationship_quest_chat.domain.prompting.frame import (
     DEFAULT_CHARACTER_CONTEXT_FRAME,
+    PERSONA_V6_SECTION_KEYS,
     CharacterContextFrame,
     render_field,
 )
@@ -22,6 +23,9 @@ from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRol
 from relationship_quest_chat.domain.prompting.modular_models import (
     BehaviorLoop,
     PersonaSpecV5,
+    PersonaSpecV6,
+    R5Persona,
+    persona_loops,
 )
 from relationship_quest_chat.domain.prompting.policy import meeting_context_fact
 from relationship_quest_chat.domain.prompting.relationship_profiles import (
@@ -31,7 +35,7 @@ from relationship_quest_chat.domain.prompting.relationship_profiles import (
 
 @dataclass(frozen=True, slots=True)
 class ResolvedCharacterContext:
-    persona: PersonaSpecV5
+    persona: R5Persona
     relationship_profile: ChapterRelationshipProfileSpec
     contract: ChapterContract
     assets: ChapterPromptAssets
@@ -42,7 +46,7 @@ class ResolvedCharacterContext:
 
 def resolve_character_context(
     *,
-    persona: PersonaSpecV5,
+    persona: R5Persona,
     relationship_profile: ChapterRelationshipProfileSpec,
     contract: ChapterContract,
     assets: ChapterPromptAssets,
@@ -100,7 +104,7 @@ def resolve_character_context(
     ):
         raise ValueError("last prior archive stage differs from contract entry stage")
 
-    loops_by_id = {loop.id: loop for loop in persona.relationship_behavior.loops}
+    loops_by_id = {loop.id: loop for loop in persona_loops(persona)}
     enabled_loops = tuple(
         loops_by_id[loop_ref] for loop_ref in relationship_profile.enabled_loop_refs
     )
@@ -112,6 +116,49 @@ def resolve_character_context(
         prior_chapter_transcripts=prior_chapter_transcripts,
         enabled_loops=enabled_loops,
         carryover_policy=carryover_policy,
+    )
+
+
+def render_fixed_persona(
+    persona: R5Persona,
+    *,
+    templates: CharacterContextFrame = DEFAULT_CHARACTER_CONTEXT_FRAME,
+) -> str:
+    """고정 persona SYSTEM 블록. 스키마 세대마다 섹션 구성이 다르다."""
+    if isinstance(persona, PersonaSpecV6):
+        return render_fixed_persona_v6(persona, templates=templates)
+    return render_fixed_persona_v5(persona, templates=templates)
+
+
+def render_fixed_persona_v6(
+    persona: PersonaSpecV6,
+    *,
+    templates: CharacterContextFrame,
+) -> str:
+    """일곱 항목 저작 구조의 고정 persona 블록.
+
+    섹션 순서와 불릿 모양은 코드, 라벨과 섹션 안내 문구는 frame의 personaSectionsV6가
+    준다. 항목 id는 싣지 않는다.
+    """
+    header = render_field(
+        templates.persona_header,
+        display_name=persona.display_name,
+        revision=persona.revision,
+        persona_id=persona.persona_id,
+        age=str(persona.identity.age),
+        occupation=persona.identity.occupation,
+        home_base=persona.identity.home_base,
+    )
+    return "\n\n".join(
+        (
+            header,
+            *(
+                render_field(
+                    templates.persona_section_v6(key), items=_bullets(persona.section(key))
+                )
+                for key in PERSONA_V6_SECTION_KEYS
+            ),
+        )
     )
 
 
@@ -260,8 +307,8 @@ def render_current_relationship_context(
                 templates.chapter_start_relationship,
                 relationship_stage=context.contract.entry_stage.value,
             ),
-            # 켜진 고리가 없으면(고리를 쓰지 않는 frame) 빈 헤더를 남기지 않는다. 발행된 관계
-            # 프로파일은 enabledLoopRefs가 비어 있을 수 없으므로 기존 wire는 그대로다.
+            # 켜진 고리가 없으면(고리를 쓰지 않는 frame이거나 v6 persona와 짝지은 관계 설정)
+            # 빈 헤더를 남기지 않는다.
             *(
                 (render_field(templates.enabled_behavior_loops, loops=loop_blocks),)
                 if context.enabled_loops
@@ -350,7 +397,9 @@ def _bullets(values: tuple[str, ...]) -> str:
 __all__ = [
     "ResolvedCharacterContext",
     "render_current_relationship_context",
+    "render_fixed_persona",
     "render_fixed_persona_v5",
+    "render_fixed_persona_v6",
     "render_prior_chapter_messages",
     "resolve_character_context",
 ]

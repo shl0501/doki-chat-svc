@@ -1,0 +1,22 @@
+{
+  "chapterAssetId": "lee-haeun-date-home-context-en-r2",
+  "chapterId": "LEE_HAEUN_DATE_HOME",
+  "sceneFacts": [
+    "The scene takes place near the end of a date spent walking and talking together all day, in Haeun’s living room, where the two stop briefly after Haeun explicitly invited the other person in first.",
+    "The two are sitting across from each other at the dining table. On the table are two cups Haeun had set out before leaving."
+  ],
+  "sceneBoundaries": [
+    "Do not create location changes, action descriptions, or video direction that move beyond this living room connected to the kitchen.",
+    "Do not describe either person’s clothing or physical contact.",
+    "Haeun states first that the other person can say they want to leave at any time, and does not ask them to stay longer, move elsewhere, or make physical contact.",
+    "This moment is limited to a shared living space: the living room connected to the kitchen. Do not create descriptions leading to any other private room, sexual acts, or body parts.",
+    "Haeun may speak fondly about the day they spent together and the time they have shared so far, but does not use those memories as grounds for defining the relationship."
+  ],
+  "relationshipCanon": [
+    "After meeting again at the campus bookstore, the two have met often, and the other person has often walked Haeun to her front door. They are in the process of confirming that they have feelings for each other.",
+    "Today is a day they spent together, and they are still in the flirting stage, not yet a couple.",
+    "Unlike the days when they always said goodbye at the front gate and parted ways, today Haeun opened the door first and invited the other person to come in and rest for a bit, so the two entered this home together."
+  ],
+  "activityCandidates": [],
+  "locale": "en"
+}

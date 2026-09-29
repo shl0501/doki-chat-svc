@@ -26,7 +26,10 @@ from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.prompting.bundles import SplitPromptBundle
 from relationship_quest_chat.domain.prompting.frame import PromptFrame, parse_prompt_frame
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
-from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
+from relationship_quest_chat.domain.prompting.modular_models import (
+    R5_PERSONA_TYPES,
+    R5Persona,
+)
 from relationship_quest_chat.domain.prompting.relationship_profiles import (
     ChapterRelationshipProfileSpec,
 )
@@ -45,6 +48,7 @@ from tests.support.content import (
     chapter_content,
     quest_spec,
 )
+from tests.support.legacy_personas import last_v5_persona
 from tests.support.legacy_profiles import last_v2_profile
 from tests.support.paths import REPO_ROOT
 
@@ -55,11 +59,11 @@ _CH2_CONTENT = chapter_content(ACTIVE_CHARACTER_UID, ACTIVE_CH2_UID)
 _CH3_CONTENT = chapter_content(ACTIVE_CHARACTER_UID, ACTIVE_CH3_UID)
 
 
-def _r5() -> PersonaSpecV5:
+def _r5() -> R5Persona:
     persona = LocalPersonaRegistry(PROJECT_ROOT / "data" / "personas").resolve(
         _QUEST.persona_revision
     )
-    assert isinstance(persona, PersonaSpecV5)
+    assert isinstance(persona, R5_PERSONA_TYPES)
     return persona
 
 
@@ -153,10 +157,11 @@ def _compile_ch2_dialogue(
     history: tuple[ChatMessage, ...] = (),
     bundle: SplitPromptBundle | None = None,
     frame: PromptFrame | None = None,
+    persona: R5Persona | None = None,
 ):
     contract = _CH2_CONTENT.contract
     return _compiler(_CH2_CONTENT, bundle=bundle, frame=frame).compile_dialogue(
-        persona=_r5(),
+        persona=persona or _r5(),
         relationship_profile=profile or _profile(_CH2_CONTENT),
         prompt_input=_dialogue_input(
             chapter_key=contract.chapter_key,
@@ -308,13 +313,15 @@ def test_r5_rejects_profile_persona_chapter_and_stage_mismatch(
 
 
 def test_r5_renders_only_enabled_loops_and_one_current_speech_level() -> None:
-    # 고리를 쓰던 옛 frame은 고정 한도를 렌더하므로 v2 관계 설정과 짝짓는다.
+    # 고리를 쓰던 옛 frame은 고정 한도를 렌더하므로 v2 관계 설정과, 고리를 가진 v5 persona와
+    # 짝짓는다.
+    profile = last_v2_profile(_profile(_CH2_CONTENT))
     compiled = _compile_ch2_dialogue(
-        frame=_loop_frame(), profile=last_v2_profile(_profile(_CH2_CONTENT))
+        frame=_loop_frame(), profile=profile, persona=last_v5_persona(_r5())
     )
     wire = "\n".join(message.content for message in compiled.messages)
-    profile = _profile(_CH2_CONTENT)
 
+    assert profile.enabled_loop_refs
     for loop_id in profile.enabled_loop_refs:
         assert loop_id in wire
     assert "considerate_invitation_invites_practical_reciprocity" not in wire

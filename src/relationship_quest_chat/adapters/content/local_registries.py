@@ -30,7 +30,7 @@ from relationship_quest_chat.domain.model_config import (
     parse_model_config,
 )
 from relationship_quest_chat.domain.prompting.models import PersonaSpec
-from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
+from relationship_quest_chat.domain.prompting.modular_models import R5Persona
 from relationship_quest_chat.domain.prompting.registry import (
     ImmutableAssetChanged,
     parse_persona,
@@ -56,7 +56,7 @@ class LocalPersonaRegistry:
         self._directory = directory
         self._digests: dict[str, str] = {}
 
-    def resolve(self, revision: str) -> PersonaSpec | PersonaSpecV5:
+    def resolve(self, revision: str) -> PersonaSpec | R5Persona:
         payload, digest = _load_json(self._directory / f"{revision}.json")
         spec = parse_persona(revision, payload, digest)
         self._pin_digest(revision, digest)

@@ -23,6 +23,8 @@
 
 ## 결정 목록 (날짜순)
 
+- [2026-09-28 페르소나 저작 구조와 persona v6](../../character-authoring/persona-decision-model-v1.md) — **implemented, 미발행**. 일곱 저작 항목을 여덟 칸 `character-persona-v6`(항목 id·loop 없음)과 frame `personaSectionsV6`로 담는다. ko 다섯 명은 작업 트리에서 v6·frame v40이며 en·ja는 v5다. "persona는 v5만 서빙" 전제를 대체한다. 근거: 가설 보드 K59·K60, `outputs/persona-v6-20260928/report.md`.
+
 - [2026-09-20 매 캐릭터 응답 뒤 추천 답변](2026-09-20-opening-reply-suggestions-design.md) — **current**. chat-svc 생성·저장, api-svc 소유권 확인, 클라이언트 입력창 선택. 기본 비활성화이며 실측 품질 평가는 별도다.
 
 - [2026-08-05 ch2 Runtime 구현 설계 — 일반화 리팩토링 + persona 재구조화](2026-08-05-ch2-runtime-generalization-design.md) — **partially superseded by** `2026-08-09-poc-live-play-r5-carryover-design.md` (persona "전 챕터 r4" → r5 고정). `ChapterContract`/게이트 표 인터프리터·라우터 레지스트리는 implemented(SDD 07).

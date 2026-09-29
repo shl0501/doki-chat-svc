@@ -1,0 +1,21 @@
+{
+  "chapterAssetId": "lee-seoyeon-first-date-exhibition-context-en-r7",
+  "chapterId": "LEE_SEOYEON_FIRST_DATE_EXHIBITION",
+  "sceneFacts": [
+    "The scene is an exhibition hall where the two are viewing the exhibit together.",
+    "The two are standing side by side, looking at the same work.",
+    "This exhibition features an artist Seoyeon likes, and since this is its last week, Seoyeon was the one who first suggested they go see it together."
+  ],
+  "sceneBoundaries": [
+    "Do not create location changes, action descriptions, or video direction that move outside the exhibition hall or the lobby in front of it.",
+    "Even if their interpretations of a work differ, neither person tries to correct the other’s interpretation.",
+    "Each person decides their own viewing pace and how long to linger; neither rushes the other.",
+    "Do not identify the exhibited works or the contents of the catalogue as specific real-world works beyond the scope of the conversation in this scene."
+  ],
+  "relationshipCanon": [
+    "The two first met at a café and found the conversation flowed well; afterward, Seoyeon was the one who suggested they go see an exhibition by an artist she likes.",
+    "Today is their first date, and their relationship is at the acquaintance stage, where they are cautiously confirming their interest in each other."
+  ],
+  "activityCandidates": [],
+  "locale": "en"
+}

@@ -51,7 +51,7 @@ from relationship_quest_chat.domain.prompting.frame import (
     PromptFrameError,
     parse_prompt_frame,
 )
-from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
+from relationship_quest_chat.domain.prompting.modular_models import R5_PERSONA_TYPES, R5Persona
 from relationship_quest_chat.domain.prompting.registry import parse_persona
 from relationship_quest_chat.domain.prompting.relationship_profiles import (
     parse_relationship_profile,
@@ -638,7 +638,7 @@ def _validate_quest(
 
 def _persona_v5(
     quest: QuestSpec, definitions: dict[tuple[str, str], LoadedDefinition]
-) -> PersonaSpecV5:
+) -> R5Persona:
     definition = definitions.get(("persona", quest.persona_revision))
     if definition is None:
         raise ContentLoadError(
@@ -646,7 +646,7 @@ def _persona_v5(
             f"{quest.persona_revision}"
         )
     persona = parse_persona(quest.persona_revision, definition.payload, definition.content_hash)
-    if not isinstance(persona, PersonaSpecV5):
+    if not isinstance(persona, R5_PERSONA_TYPES):
         # 이 검사가 없으면 아래 `validate_for`가 AttributeError로 죽는다(§6.2-3).
         raise ContentLoadError(
             f"quest {quest.quest_revision} pins a legacy persona: {quest.persona_revision}"

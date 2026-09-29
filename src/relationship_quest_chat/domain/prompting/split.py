@@ -40,7 +40,10 @@ from relationship_quest_chat.domain.prompting.bundles import SplitPromptBundle
 from relationship_quest_chat.domain.prompting.frame import PromptFrame, render_field
 from relationship_quest_chat.domain.prompting.hashing import hash_messages
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
-from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV5
+from relationship_quest_chat.domain.prompting.modular_models import (
+    R5_PERSONA_TYPES,
+    R5Persona,
+)
 from relationship_quest_chat.domain.prompting.relationship_profiles import (
     ChapterRelationshipProfileSpec,
 )
@@ -234,7 +237,7 @@ class SplitPromptCompiler:
     def compile_dialogue(
         self,
         *,
-        persona: PersonaSpecV5,
+        persona: R5Persona,
         prompt_input: DialoguePromptInput,
         relationship_profile: ChapterRelationshipProfileSpec,
         contract: ChapterContract,
@@ -244,7 +247,7 @@ class SplitPromptCompiler:
         required_predecessors: tuple[UUID, ...] | None = None,
         chapter_uid: UUID | None = None,
     ) -> SplitCompiledPrompt:
-        if not isinstance(persona, PersonaSpecV5):
+        if not isinstance(persona, R5_PERSONA_TYPES):
             raise ValueError(
                 "SplitPromptCompiler is r5-only; use "
                 "relationship_quest_eval.legacy.split_compiler.LegacySplitPromptCompiler "
@@ -276,7 +279,7 @@ class SplitPromptCompiler:
     def compile_opening(
         self,
         *,
-        persona: PersonaSpecV5,
+        persona: R5Persona,
         prompt_input: OpeningPromptInput,
         relationship_profile: ChapterRelationshipProfileSpec,
         contract: ChapterContract,
@@ -286,7 +289,7 @@ class SplitPromptCompiler:
         required_predecessors: tuple[UUID, ...] | None = None,
         chapter_uid: UUID | None = None,
     ) -> SplitCompiledPrompt:
-        if not isinstance(persona, PersonaSpecV5):
+        if not isinstance(persona, R5_PERSONA_TYPES):
             raise ValueError(
                 "SplitPromptCompiler is r5-only; use "
                 "relationship_quest_eval.legacy.split_compiler.LegacySplitPromptCompiler "
@@ -323,7 +326,7 @@ class SplitPromptCompiler:
     def compile_assessment(
         self,
         *,
-        persona: PersonaSpecV5,
+        persona: R5Persona,
         prompt_input: AssessmentPromptInput,
         relationship_profile: ChapterRelationshipProfileSpec,
         contract: ChapterContract,
@@ -334,7 +337,7 @@ class SplitPromptCompiler:
     ) -> SplitCompiledPrompt:
         if self._bundle.assessment is None:
             raise ValueError("this chapter has no assessor")
-        if not isinstance(persona, PersonaSpecV5):
+        if not isinstance(persona, R5_PERSONA_TYPES):
             raise ValueError(
                 "SplitPromptCompiler is r5-only; use "
                 "relationship_quest_eval.legacy.split_compiler.LegacySplitPromptCompiler "
@@ -368,7 +371,7 @@ class SplitPromptCompiler:
     def compile_final_dialogue(
         self,
         *,
-        persona: PersonaSpecV5,
+        persona: R5Persona,
         prompt_input: FinalDialoguePromptInput,
         relationship_profile: ChapterRelationshipProfileSpec,
         contract: ChapterContract,
@@ -379,7 +382,7 @@ class SplitPromptCompiler:
     ) -> SplitCompiledPrompt:
         if self._bundle.final_dialogue is None:
             raise ValueError("this chapter has no final writer")
-        if not isinstance(persona, PersonaSpecV5):
+        if not isinstance(persona, R5_PERSONA_TYPES):
             raise ValueError(
                 "SplitPromptCompiler is r5-only; use "
                 "relationship_quest_eval.legacy.split_compiler.LegacySplitPromptCompiler "

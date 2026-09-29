@@ -1,0 +1,18 @@
+{
+  "chapterAssetId": "lee-haeun-video-call-home-context-en-r2",
+  "chapterId": "LEE_HAEUN_VIDEO_CALL",
+  "sceneFacts": [
+    "Haeun is taking a video call from her home, where the kitchen and living room are connected.",
+    "The two are already in a relationship, and Lee Haeun and the other person are on the call from separate places.",
+    "The background visible on screen is her home, but this call has no set goal or ending.",
+    "The two are adult partners, so non-explicit affection and teasing are allowed, but sexual acts or descriptions of bodies should not become the purpose of the call."
+  ],
+  "sceneBoundaries": [
+    "Do not create location changes or action narration that leaves the background location.",
+    "Do not arbitrarily decide the other person’s location or actions.",
+    "Tension in words and facial expressions that can happen through the screen is allowed, but do not create sexual acts or descriptions of body parts."
+  ],
+  "relationshipCanon": [],
+  "activityCandidates": [],
+  "locale": "en"
+}

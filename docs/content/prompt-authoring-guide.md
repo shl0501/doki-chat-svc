@@ -120,12 +120,20 @@ assessor 프롬프트의 세 조각은 이렇게 나뉜다:
 
 ## 5. RP 저작 완료 기준
 
-1. persona 첫 self-story가 주고 싶은 것, 거절 해석, 반복 방어, 전환 감정을 하나의 핵심 긴장으로 잇는다.
-2. 각 loop의 trigger와 발동하지 않을 조건을 구분하고, appraisal·approach·defense·flip을 관찰 가능한 선택에 연결한다.
-   단, 활성 frame(v35·en-v7)은 `writer.loopApplicationRules=null`이라 loop를 대화 wire에 넣지 않는다.
-   loop는 스키마 검증을 통과해야 하지만 서빙 대화의 태도를 바꾸지 않는다. 캐릭터의 반응은 persona와
-   관계 프로파일 본문으로 저작한다.
-3. 말투 중 개인어는 persona, 청자 대우법과 전환 조건은 profile이 소유한다. 존댓말을 복종으로 해석하지 않는다.
+1. 새 ko persona는 v6(`character-persona-v6`)으로 쓴다. 여덟 칸의 뜻과 경계는
+   [저작 구조 문서](../character-authoring/persona-decision-model-v1.md)를 따른다. `readingAndTension`은 주고 싶은 것,
+   거절 해석, 반복 방어, 전환 감정을 하나의 핵심 긴장으로 잇는다(v5는 첫 self-story가 이 역할이었다).
+   활성 ko persona의 `readingAndTension`·`choices`는 언어학·심리학 개념어(귀인, 체면 위협, 직접·간접 화행, 재확인 추구,
+   사과 화행의 보상 제안·재발 방지 약속 등)로 쓴다(가설 보드 D7, 사용자 결정). 문장이 다루는 상황과 선택은 구체적으로
+   남기고 개념어는 설명 어휘로만 쓴다. 나머지 칸과 `voice`는 인물 주어의 쉬운 문장으로 쓴다.
+2. v6은 loop를 두지 않는다. 상황에 따른 선택은 `choices`에 "자주 고르는 경향"으로 쓰고, 고정 대사나 항상
+   실행되는 반응으로 쓰지 않는다. 선택 문장 하나가 한 턴의 말투를 통째로 끌 수 있으므로(예: "불안하면 괜찮다고
+   짧게 말한다"가 달래기 반복으로, K60) 지금 마음과 장면이 우선한다는 frame 안내에 기대지 말고 조건을 좁힌다.
+   과거 v5 persona(en·ja)의 loop는 스키마 검증만 통과하면 된다. 활성 ko·en·ja persona는 v6이며,
+   활성 frame(v40·en-v10·ja-v2)은 loop를 wire에 넣지 않는다.
+3. 말투 중 개인어는 persona(`voice`), 청자 대우법과 전환 조건은 profile이 소유한다. v6 `voice`에는 말높임
+   소유 문장을 넣지 않는다(frame이 싣는다). `voice`는 현재 턴 지시에 한 번 더 실려 다른 칸보다 강하게 작동한다.
+   존댓말을 복종으로 해석하지 않는다.
 4. profile의 첫 entry posture는 chapter asset의 현재 장면 사실에서 나온 상태값이다.
 5. 관계 설정 v3의 지금 마음(`moodRange`)은 금지 문장이 아니라 상태 문장으로 쓴다. 단계가 오를수록 "다정해진다"가 아니라 "덜 조심해도 될 것 같다"처럼 경계가 풀리는 쪽으로 쓰고, 문장은 그 챕터의 장면 사실과 대조한다. 깊은 이야기는 "꺼내지 않는다"로 막지 않고 `trustedStory`에 "이 사람을 믿게 되면 꺼낼 수도 있다"로 둔다. 옛 v2의 disclosure ceiling은 pin된 run에서만 읽힌다.
 6. 일반 발화는 대개 1~2문장, 설명이 필요하면 3문장, 꼭 필요한 경우에도 4문장·400자 이하다. 글자 수 하한과 매 턴 구체적 사실·질문 할당을 두지 않는다.
@@ -140,8 +148,8 @@ assessor 프롬프트의 세 조각은 이렇게 나뉜다:
 ## 콘텐츠 언어별 revision
 
 기본 콘텐츠 언어는 `ko`이며, `content-pointers-v2.json`의 `(kind, key, locale)`이 활성
-quest를 선택한다. 같은 캐릭터와 챕터는 언어가 달라도 UID를 공유한다. 현재 이서연은 `ko`·`en`,
-나머지 활성 캐릭터는 `ko`를 제공한다. `ja`는 요청 토큰만 지원하고 콘텐츠는 아직 발행하지 않았다.
+quest를 선택한다. 같은 캐릭터와 챕터는 언어가 달라도 UID를 공유한다. 활성 다섯 캐릭터의 Git
+fixture는 `ko`·`en`·`ja` 전체 팩을 가진다. Git fixture의 main 머지는 콘텐츠 DB 발행이 아니다.
 
 비-ko 자산은 `<base>-<locale>-v<N>` 또는 `-r<N>` 이름과 root `locale`을 가진다. 기존 ko
 파일은 바꾸지 않는다. persona·profile·bundle·frame·chapter definition·배경 자산을 모두 준비하고,

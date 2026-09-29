@@ -1,0 +1,36 @@
+{
+  "schemaVersion": "chapter-definition-v2",
+  "chapterRevision": "seo-jian-video-call-en-v3",
+  "chapterId": "SEO_JIAN_VIDEO_CALL",
+  "display": {
+    "title": "Video Call",
+    "goalSummary": "After becoming a couple, choose a background and chat freely with Seo Jian",
+    "inputHint": "Enter a message",
+    "kernelReady": true
+  },
+  "scene": {
+    "sceneKey": "SEO_JIAN_VIDEO_CALL",
+    "chapterAssetRevision": "seo-jian-video-call-walk-home-context-en-r2",
+    "activityRevision": null,
+    "meetingContexts": {},
+    "backgrounds": {
+      "LIBRARY": "seo-jian-video-call-library-context-en-r2",
+      "CAMPUS_STREET": "seo-jian-video-call-campus-street-context-en-r2",
+      "WALK_HOME": "seo-jian-video-call-walk-home-context-en-r2"
+    }
+  },
+  "runtime": {
+    "mode": "FREE_CHAT",
+    "entryStage": "DATING",
+    "targetStage": "DATING",
+    "initialState": null,
+    "dialoguePolicyId": "free-chat-v1",
+    "terminalAction": null,
+    "gate": null,
+    "completionEvents": [],
+    "settlementRuleSetVersion": null,
+    "metricCatalogVersion": null
+  },
+  "splitPromptBundleRevision": "seo-jian-video-call-en-r3",
+  "locale": "en"
+}
