@@ -1,0 +1,14 @@
+{
+  "configVersion": "final-dialogue-gemini-3-8-flash-low-v1",
+  "provider": "google-gemini",
+  "endpoint": "openai-chat-completions",
+  "baseUrl": "https://generativelanguage.googleapis.com/v1beta/openai/",
+  "apiKeyEnv": "GEMINI_API_KEY",
+  "model": "gemini-3.8-flash",
+  "reasoningEffort": "low",
+  "temperature": null,
+  "maxOutputTokens": 2400,
+  "timeoutSeconds": 60,
+  "maxRetries": 0,
+  "store": false
+}

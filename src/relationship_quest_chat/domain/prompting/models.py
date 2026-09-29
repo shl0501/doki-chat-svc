@@ -17,9 +17,10 @@ from enum import StrEnum
 # 설정은 그것을 만족하지 못하고 `PROVIDER_UNCONFIGURED` 로 떨어진다. 활성 챕터의 대화
 # bundle과 이 정책은 같은 native 모델 revision을 가리켜 실제 호출과 run pin을 일치시킨다.
 #
-# 이 네 값이 애플리케이션 릴리스의 generation policy다. content publish가 이 정책을
-# generation profile에 기록하고, 각 run은 발행된 profile을 불변으로 pin한다. 자격증명과
-# 인프라 설정만 환경변수로 받고 모델 선택은 프로세스 환경에서 덮어쓰지 않는다.
+# 이 네 값은 content publish가 generation profile에 기록하는 저작 기준값이다. 번들의
+# modelConfigRevision과 profile이 일치하는지 검사하는 데만 쓰인다. 실제로 어떤 모델을
+# 부를지는 배포 설정인 역할별 model route(`adapters/llm/model_routes.py`,
+# `RQC_*_MODEL_CONFIGS`)가 정하며, 이 값을 바꿔도 호출 모델은 바뀌지 않는다.
 DEFAULT_DIALOGUE_MODEL_CONFIG_VERSION = "dialogue-gemini-3-6-flash-native-minimal-v1"
 DEFAULT_ASSESSOR_MODEL_CONFIG_VERSION = "assessor-gemini-3-6-flash-minimal-v1"
 DEFAULT_FINAL_DIALOGUE_MODEL_CONFIG_VERSION = "final-dialogue-gemini-3-6-flash-minimal-v1"

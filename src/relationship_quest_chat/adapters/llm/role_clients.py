@@ -8,6 +8,8 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 from relationship_quest_chat.adapters.llm.factory import build_author_client
+from relationship_quest_chat.adapters.llm.fallback import routed_client
+from relationship_quest_chat.adapters.llm.model_routes import ModelRoutes, resolve_model_routes
 from relationship_quest_chat.domain.chapter_output_contracts import (
     CHARACTER_DIALOGUE_TEXT_SCHEMA_VERSION,
 )
@@ -40,13 +42,19 @@ USER_FINAL_MODEL_CONFIG_VERSION = DEFAULT_USER_FINAL_MODEL_CONFIG_VERSION
 
 
 class EnvRoleClientFactory:
-    """Assemble dialogue / assessor / final clients from content + process env."""
+    """Assemble dialogue / assessor / final clients from content + process env.
+
+    어느 모델을 부를지는 콘텐츠가 아니라 프로세스 환경의 model route가 정한다
+    (`adapters/llm/model_routes.py`). 역할마다 route의 모델을 순서대로 시도하는 client를
+    조립한다. 발행된 generation profile은 번들과의 정합성 검사에만 쓴다.
+    """
 
     def __init__(
         self,
         *,
         langfuse_tracing: bool | None = None,
         require_async_dialogue: bool = False,
+        model_routes: ModelRoutes | None = None,
     ) -> None:
         """`langfuse_tracing=None` resolves from the environment at assembly time.
 
@@ -54,10 +62,22 @@ class EnvRoleClientFactory:
         arguments, so a hardcoded default is the difference between a traced
         deployment and a blind one. Resolution happens inside `clients_for`
         because `.env` is only loaded there.
+
+        `model_routes=None` resolves the routes from the environment on first use
+        (after `.env` is loaded) and keeps them for the life of the factory — a
+        route change takes effect when the process restarts.
         """
 
         self._langfuse_tracing = langfuse_tracing
         self._require_async_dialogue = require_async_dialogue
+        self._model_routes = model_routes
+
+    def _routes(self) -> ModelRoutes:
+        if self._model_routes is None:
+            self._model_routes = resolve_model_routes(
+                os.environ, _REPO_ROOT / "data" / "models"
+            )
+        return self._model_routes
 
     def _tracing_enabled(self) -> bool:
         if self._langfuse_tracing is not None:
@@ -74,7 +94,7 @@ class EnvRoleClientFactory:
         prompt_bundle: SplitPromptBundle,
         generation_profile: GenerationProfile,
     ) -> RoleClients:
-        """Build clients from the pinned profile and read only its named credentials."""
+        """Check bundle ↔ profile provenance, then build each role from its model route."""
 
         expected = {"dialogue": prompt_bundle.dialogue.model_config_revision}
         # 계약이 없는 역할은 프로필 대조도 클라이언트 조립도 하지 않는다(자유 통화).
@@ -86,37 +106,24 @@ class EnvRoleClientFactory:
             config = generation_profile.model_configs.get(role)
             if config is None or config.config_version != revision:
                 raise ValueError(f"{role} prompt provenance differs from model config")
-        try:
-            user_final_config = generation_profile.model_configs["user_final"]
-        except KeyError:
-            raise ValueError("generation profile is missing user_final model config") from None
 
         load_dotenv(_REPO_ROOT / ".env")
+        routes = self._routes()
         langfuse_tracing = self._tracing_enabled()
-        dialogue = _role_client(
-            generation_profile.model_configs["dialogue"],
-            langfuse_tracing=langfuse_tracing,
-        )
-        assessor = (
-            _role_client(
-                generation_profile.model_configs["assessor"],
-                langfuse_tracing=langfuse_tracing,
+
+        def _routed(role: str) -> AuthorClient:
+            return routed_client(
+                role,
+                tuple(
+                    (config, _role_client(config, langfuse_tracing=langfuse_tracing))
+                    for config in routes[role]
+                ),
             )
-            if prompt_bundle.assessment is not None
-            else None
-        )
-        final = (
-            _role_client(
-                generation_profile.model_configs["final"],
-                langfuse_tracing=langfuse_tracing,
-            )
-            if prompt_bundle.final_dialogue is not None
-            else None
-        )
-        user_final = _role_client(
-            user_final_config,
-            langfuse_tracing=langfuse_tracing,
-        )
+
+        dialogue = _routed("dialogue")
+        assessor = _routed("assessor") if prompt_bundle.assessment is not None else None
+        final = _routed("final") if prompt_bundle.final_dialogue is not None else None
+        user_final = _routed("user_final")
         if (
             prompt_bundle.dialogue.response_schema_version
             == CHARACTER_DIALOGUE_TEXT_SCHEMA_VERSION
@@ -143,7 +150,7 @@ class EnvRoleClientFactory:
             assessor=assessor,
             final=final,
             user_final=user_final,
-            user_final_model_config_version=user_final_config.config_version,
+            user_final_model_config_version=routes["user_final"][0].config_version,
         )
 
 

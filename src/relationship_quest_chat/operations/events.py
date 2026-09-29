@@ -38,6 +38,7 @@ _ALLOWED_FIELDS = frozenset(
         "executionMode",
         "failed",
         "failureKind",
+        "fromModelConfig",
         "inFlight",
         "jobId",
         "jobAgeMs",
@@ -69,6 +70,7 @@ _ALLOWED_FIELDS = frozenset(
         "runId",
         "source",
         "statusClass",
+        "toModelConfig",
         "ttftMs",
         "transportLatencyMs",
         "turnCount",
@@ -123,6 +125,7 @@ _ALLOWED_EVENTS = frozenset(
         "db.pool_checkout",
         "provider.completed",
         "provider.failed",
+        "provider.fallback",
         "safety.decision",
         "session_opening.completed",
         "session_opening.failed",
@@ -233,7 +236,16 @@ _INTEGER_LIMITS = {
     "waiters": 10_000,
 }
 _TOKEN_FIELDS = frozenset(
-    {"endpoint", "jobId", "policyRevision", "provider", "requestId", "runId"}
+    {
+        "endpoint",
+        "fromModelConfig",
+        "jobId",
+        "policyRevision",
+        "provider",
+        "requestId",
+        "runId",
+        "toModelConfig",
+    }
 )
 _TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\Z")
 # Shared with the content parser so authored codes and emitted codes cannot diverge.

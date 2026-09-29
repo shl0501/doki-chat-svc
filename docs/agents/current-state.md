@@ -185,12 +185,23 @@ membership과 run snapshot의 FK에 locale을 포함한다. 캐시는 선택된 
 
 ## 4. 모델 계약
 
-| 역할 | schema | model config | 비고 |
-|---|---|---|---|
-| 일반 dialogue | `character-dialogue-text-v1` | `dialogue-gemini-3-6-flash-native-minimal-v1` | 평문 네이티브 스트리밍. inline 경로에 repair 없음 — 1회 시도, 검증 실패면 `generation.failed` |
-| async assessment | `turn-assessment-v3`(어휘 v5) | `assessor-gemini-3-6-flash-minimal-v1` | 2026-09-15 low→minimal. evidence는 현재 발화/대사의 정확한 부분문자열 |
-| final dialogue | `final-chapter-dialogue-v1` | `final-dialogue-gemini-3-6-flash-minimal-v1` | 제품 `/finalize` 경로에서는 호출되지 않는다(레거시 호환) |
-| user_final 대필 | — | `dialogue-gemini-3-6-flash-minimal-v1`(openai 호환) | 레거시 경로 |
+| 역할 | schema | 환경 변수 | 기본 route(기본 → 예비) | 비고 |
+|---|---|---|---|---|
+| 일반 dialogue | `character-dialogue-text-v1` | `RQC_DIALOGUE_MODEL_CONFIGS` | `dialogue-gemini-3-8-flash-native-low-v1` → `dialogue-gemini-3-6-flash-native-minimal-v1` | 평문 네이티브 스트리밍. inline 경로에 repair 없음 — 검증 실패면 `generation.failed` |
+| async assessment | `turn-assessment-v3`(어휘 v5) | `RQC_ASSESSOR_MODEL_CONFIGS`(assessment worker) | `assessor-gemini-3-8-flash-low-v1` → `assessor-gemini-3-6-flash-minimal-v1` | evidence는 현재 발화/대사의 정확한 부분문자열 |
+| final dialogue | `final-chapter-dialogue-v1` | `RQC_FINAL_DIALOGUE_MODEL_CONFIGS` | `final-dialogue-gemini-3-8-flash-low-v1` → `final-dialogue-gemini-3-6-flash-minimal-v1` | 제품 `/finalize` 경로에서는 호출되지 않는다(레거시 호환) |
+| user_final 대필 | — | `RQC_USER_FINAL_MODEL_CONFIGS` | `dialogue-gemini-3-8-flash-low-v1` → `dialogue-gemini-3-6-flash-minimal-v1` | 레거시 경로 |
+| 추천 답변 | — | 없음(번들 pin) | `reply-suggester-gemini-3-5-flash-lite-native-minimal-v1` | 예비 없음 |
+
+- **모델 선택은 배포 설정이다(2026-09-29).** 역할마다 환경 변수에 `data/models`의 revision을 쉼표로
+  나열하면 첫 값이 기본, 나머지가 예비다(최대 3개). 비워 두면 `adapters/llm/model_routes.py`의
+  기본값을 쓰고, 값은 프로세스 재시작 때 반영된다. 목록에 없는 revision·빈 항목·중복은 조립 시점에
+  거절한다. 예비로는 일시적 provider 실패(5xx·429·timeout·연결)일 때만 넘어가고, 스트리밍은 첫
+  delta 전까지만 넘어간다. 4xx·인증·provider 예산 거절·응답 검증 실패는 넘어가지 않는다. 넘어갈 때
+  `provider.fallback` 운영 이벤트(`fromModelConfig`·`toModelConfig`·`failureKind`)가 남는다.
+- 번들의 `modelConfigRevision`과 발행된 generation profile은 저작 기준값으로 남아 둘의 정합성
+  검사에만 쓰인다. 모델을 바꾸려고 번들을 재발급하지 않는다. 계기는 2026-09-29 dev에서
+  `gemini-3.6-flash`가 provider 과부하(503 `UNAVAILABLE`)로 모든 호출을 거절한 사고다.
 
 - 프롬프트 wire의 정체성은 `split_prompt_bundle(v2)`와 `prompt_frame` 두 kind가 합쳐 이룬다. 번들이
   `frameRevision`으로 참조를 고정하고, 활성 한국어 20챕터는 `split-frame-r5-v40`, 영어 20챕터는
