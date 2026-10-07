@@ -26,9 +26,9 @@ from relationship_quest_chat.application.run_support import (
 )
 from relationship_quest_chat.application.safety import (
     POLICY_REVISION,
-    SAFE_BOUNDARY_RESPONSE,
     SafetyAction,
     SafetyPolicy,
+    safe_boundary_response,
 )
 from relationship_quest_chat.application.voice_dispatch import speak_final_dialogue
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, ChapterStatus
@@ -539,7 +539,7 @@ class ChapterClose:
             final_dialogue = self._safe_model_output(
                 rec,
                 generated_final.dialogue,
-                fallback=SAFE_BOUNDARY_RESPONSE,
+                fallback=safe_boundary_response(rec.locale),
             )
             try:
                 snap = self._handle._runtime.complete(snap, final_character_dialogue=final_dialogue)

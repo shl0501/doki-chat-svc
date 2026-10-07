@@ -129,8 +129,8 @@ assessor 프롬프트의 세 조각은 이렇게 나뉜다:
 2. v6은 loop를 두지 않는다. 상황에 따른 선택은 `choices`에 "자주 고르는 경향"으로 쓰고, 고정 대사나 항상
    실행되는 반응으로 쓰지 않는다. 선택 문장 하나가 한 턴의 말투를 통째로 끌 수 있으므로(예: "불안하면 괜찮다고
    짧게 말한다"가 달래기 반복으로, K60) 지금 마음과 장면이 우선한다는 frame 안내에 기대지 말고 조건을 좁힌다.
-   과거 v5 persona(en·ja)의 loop는 스키마 검증만 통과하면 된다. 활성 ko·en·ja persona는 v6이며,
-   활성 frame(v40·en-v10·ja-v2)은 loop를 wire에 넣지 않는다.
+   과거 v5 persona(en·ja)의 loop는 스키마 검증만 통과하면 된다. 활성 ko·en·ja·hi persona는 v6이며,
+   활성 frame(v40·en-v10·ja-v2·hi-v1)은 loop를 wire에 넣지 않는다.
 3. 말투 중 개인어는 persona(`voice`), 청자 대우법과 전환 조건은 profile이 소유한다. v6 `voice`에는 말높임
    소유 문장을 넣지 않는다(frame이 싣는다). `voice`는 현재 턴 지시에 한 번 더 실려 다른 칸보다 강하게 작동한다.
    존댓말을 복종으로 해석하지 않는다.
@@ -149,12 +149,17 @@ assessor 프롬프트의 세 조각은 이렇게 나뉜다:
 
 기본 콘텐츠 언어는 `ko`이며, `content-pointers-v2.json`의 `(kind, key, locale)`이 활성
 quest를 선택한다. 같은 캐릭터와 챕터는 언어가 달라도 UID를 공유한다. 활성 다섯 캐릭터의 Git
-fixture는 `ko`·`en`·`ja` 전체 팩을 가진다. Git fixture의 main 머지는 콘텐츠 DB 발행이 아니다.
+fixture는 `ko`·`en`·`ja`·`hi` 전체 팩을 가진다. Git fixture의 main 머지는 콘텐츠 DB 발행이 아니다.
 
 비-ko 자산은 `<base>-<locale>-v<N>` 또는 `-r<N>` 이름과 root `locale`을 가진다. 기존 ko
 파일은 바꾸지 않는다. persona·profile·bundle·frame·chapter definition·배경 자산을 모두 준비하고,
 FREE_CHAT을 포함한 캐릭터 전체 챕터를 한 팩으로 저작한다. frame의 `assessment`와 번들의 assessor
 계약은 현행 한국어 원문을 유지한다. writer에는 선택된 콘텐츠 언어로 답하도록 명시한다.
+
+힌디어(`hi`)는 데바나가리로 저작하며 `POLITE`는 `आप`, `CASUAL`은 `तुम`을 사용한다.
+`FLEXIBLE`은 관계 profile의 전환 조건을 따르고, 여성 캐릭터의 자기 발화에는 여성형을 쓴다.
+상대 성별은 이름만으로 추정하지 않는다. 인물·장소·문화적 배경과 UID·runtime 계약을 보존한다.
+문장 종결 기호 `।`·`॥`를 쓸 수 있으며 실제 provider의 자연스러움과 발음은 별도로 검수한다.
 
 새 언어 팩의 입력 파일은 다음 모양이다. 각 `payload`는 해당 종류의 완전한 문서이며, `revision`과
 문서 내부 revision 필드가 같아야 한다. 기존 revision은 덮어쓰지 않는다.
@@ -179,6 +184,11 @@ uv run python -m scripts.db_ops.content_release bump --locale en --localized-pac
 완전성·캐릭터/챕터 locale 일치·자산 분리·구조 동일성 게이트를 통과해야 한다. 카탈로그 기본 표시는
 ko를 사용하므로 모든 캐릭터는 ko 팩을 포함해야 한다. 배포 전 두 테스트 게이트를 통과시키고,
 평가 품질 검토는 별도로 Backoffice `eval-svc`에서 진행한다.
+
+`scripts/freeze_served_wire.py`는 manifest의 모든 활성 locale을 검사한다. ko의 기존 key는 유지하고
+다른 언어의 key에는 `/locale`을 붙인다. 새 언어 연결 뒤 스냅샷을 재생성해 기존 ko 해시가 보존되는지
+확인한다. 힌디어 팩도 `bump --locale hi --localized-pack /path/to/pack.json`으로 먼저 검토한 뒤
+`--write`로 연결한다.
 
 
 ### 말투 슬롯의 중립화

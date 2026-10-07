@@ -28,13 +28,13 @@ from relationship_quest_chat.application.generation_failure import (
     GenerationStage,
     classify_generation_failure,
 )
-from relationship_quest_chat.application.run_support import CHAPTER_OPENING_LINE
+from relationship_quest_chat.application.run_support import chapter_opening_line
 from relationship_quest_chat.application.safety import (
     DEFAULT_SAFETY_POLICY,
     POLICY_REVISION,
-    SAFE_BOUNDARY_RESPONSE,
     SafetyAction,
     SafetyPolicy,
+    safe_boundary_response,
 )
 from relationship_quest_chat.application.voice_dispatch import speak_committed_segments
 from relationship_quest_chat.domain.turn_output import (
@@ -47,7 +47,6 @@ from relationship_quest_chat.domain.turn_output import (
     TurnOutputEvent,
     character_text_segments,
     generation_user_text_equal,
-    segment_dialogue,
 )
 from relationship_quest_chat.operations import admission_phases
 from relationship_quest_chat.operations.events import (
@@ -938,10 +937,14 @@ class InlineGenerationSession:
                     except Exception:
                         safe = None
                     if safe is None or safe.action is SafetyAction.BLOCK:
+                        persisted = await self._service._calls.run(
+                            self._service._repository.load_run, self.job.run_id
+                        )
+                        dialogue = safe_boundary_response(persisted.locale)
                         item = replace(
                             item,
-                            dialogue=SAFE_BOUNDARY_RESPONSE,
-                            segments=segment_dialogue(SAFE_BOUNDARY_RESPONSE),
+                            dialogue=dialogue,
+                            segments=character_text_segments(dialogue),
                         )
                     if "".join(draft) != item.dialogue:
                         yield InlineEvent(
@@ -1287,9 +1290,10 @@ class InlineGenerationSession:
         persisted = await self._service._calls.run(
             self._service._repository.load_run, self.job.run_id
         )
+        dialogue = chapter_opening_line(persisted.locale)
         return GeneratedTurnText(
-            segments=character_text_segments(CHAPTER_OPENING_LINE),
-            dialogue=CHAPTER_OPENING_LINE,
+            segments=character_text_segments(dialogue),
+            dialogue=dialogue,
             snapshot=persisted.snapshot,
             persist_before=persisted.snapshot,
             state_version=persisted.state_version,

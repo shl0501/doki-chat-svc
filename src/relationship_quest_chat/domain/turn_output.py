@@ -11,7 +11,7 @@ from enum import StrEnum
 from types import MappingProxyType
 from typing import cast
 
-_SENTENCE_SPLIT = re.compile(r"(?<=[.!?…~\n])\s+")
+_SENTENCE_SPLIT = re.compile(r"(?<=[.!?…~।॥\n])\s+")
 _MIN_TTS_CHARS = 4
 
 

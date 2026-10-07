@@ -985,3 +985,19 @@ def test_r5_final_writer_cannot_invert_pinned_act_for_behavior_loop() -> None:
     )
 
 
+
+
+def test_hindi_danda_streams_complete_sentences_without_repair() -> None:
+    text = "आपसे मिलकर अच्छा लगा। आज का दिन कैसा रहा?"
+    client = StubTextAuthorClient([text])
+    pipeline = _text_bundle_pipeline(dialogue_client=client)
+    sentences: list[str] = []
+    result = pipeline.generate_dialogue(
+        persona=_r5_persona(),
+        prompt_input=_first_meeting_dialogue_input(),
+        on_sentence=sentences.append,
+    )
+    assert result.dialogue == text
+    assert sentences == ["आपसे मिलकर अच्छा लगा। ", "आज का दिन कैसा रहा?"]
+    assert result.repaired is False
+    assert len(client.requests) == 1

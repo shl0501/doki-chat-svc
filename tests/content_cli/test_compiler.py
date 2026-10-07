@@ -79,7 +79,7 @@ def test_compiles_the_active_v4_tree_into_aggregate_candidates() -> None:
     # 기대 모양은 포인터 매니페스트에서 읽는다. 캐릭터·언어·챕터 수는 콘텐츠가 정한다.
     active = {
         (character_uid, locale): active_quest(character_uid, locale=locale)
-        for locale in ("ko", "en", "ja")
+        for locale in load_data_tree(DATA).locales
         for character_uid in active_quest_revisions(locale=locale)
     }
     character_members = {

@@ -1,0 +1,75 @@
+{
+  "schemaVersion": "chapter-definition-v2",
+  "chapterRevision": "lee-haeun-reunion-cafe-hi-v1",
+  "chapterId": "LEE_HAEUN_REUNION_CAFE",
+  "display": {
+    "title": "क़रीब आना",
+    "goalSummary": "अचानक दोबारा मिलने पर बीते समय और आज के बारे में थोड़ा साझा करें",
+    "inputHint": "संदेश लिखें",
+    "kernelReady": true
+  },
+  "scene": {
+    "sceneKey": "LEE_HAEUN_CAFE_REUNION",
+    "chapterAssetRevision": "lee-haeun-reunion-cafe-context-hi-r1",
+    "activityRevision": null,
+    "meetingContexts": {
+      "ARRANGED_INTRODUCTION": "दोनों एक ही विभाग में साथ पढ़ते हैं, लेकिन पहले कभी उनके बीच ठीक से बातचीत नहीं हुई थी। एक परिचित के ज़रिए उन्होंने इस कैफ़े में मिलकर बात करने का तय किया था। हाउन के बारे में उपयोगकर्ता की क्या राय है, यह पहले से न मानें।",
+      "CHANCE_ENCOUNTER": "दोनों एक ही विभाग में साथ पढ़ते हैं, लेकिन पहले कभी बात नहीं हुई थी। आज विश्वविद्यालय के पास उस कैफ़े में, जहाँ हाउन अक्सर जाती है, वह पहले दूसरे व्यक्ति की मेज़ पर आई और बात शुरू की। उपयोगकर्ता के हालात या आज इस कैफ़े में आने की वजह अपनी ओर से न गढ़ें।"
+    }
+  },
+  "runtime": {
+    "entryStage": "STRANGER",
+    "targetStage": "ACQUAINTANCE",
+    "initialState": {},
+    "dialoguePolicyId": "first-meeting-v1",
+    "terminalAction": {
+      "type": "USER_PROPOSE_ACTIVITY",
+      "routerStrategy": "ACTIVITY_INVITATION",
+      "routerVersion": "first-meeting-final-proposal-router-v1",
+      "activityRevision": null
+    },
+    "gate": {
+      "terminalBlockers": [
+        "BOUNDARY_VIOLATION",
+        "HOSTILITY_UNRESOLVED",
+        "REPEATED_PRESSURE"
+      ],
+      "failBlockerCode": "FAIL_TERMINAL_BLOCKER",
+      "phaseGate": null,
+      "prerequisiteKind": null,
+      "prerequisiteActivityRevision": null,
+      "failPrerequisiteCode": "FAIL_PREREQUISITE_NOT_DISCLOSED",
+      "minPositiveMeaningful": 4,
+      "minDistinctReasons": 2,
+      "requiredReasonCode": null,
+      "readinessFailureCode": "FAIL_RELATIONSHIP_READINESS_UNMET",
+      "noProposalFailureCode": "FAIL_NO_USER_PROPOSAL",
+      "passCodes": [
+        "PASS_RELATIONSHIP_READINESS_MET",
+        "PASS_EVIDENCE_DIVERSITY_MET"
+      ],
+      "passAct": "ACCEPT_WITH_CONDITION",
+      "affinity": {
+        "target": 50,
+        "categoryWeights": {
+          "INTEREST": 12000,
+          "CARE": 12000,
+          "CHARM": 10000,
+          "SINCERITY": 8000,
+          "CERTAINTY": 6000
+        },
+        "rulesVersion": "affinity-rules-v1"
+      }
+    },
+    "completionEvents": [
+      "CHAPTER_SETTLED:LEE_HAEUN_REUNION_CAFE"
+    ],
+    "settlementRuleSetVersion": "affinity-settlement-rules-v1",
+    "metricCatalogVersion": "affinity-metrics-v6"
+  },
+  "splitPromptBundleRevision": "lee-haeun-reunion-cafe-hi-r1",
+  "opening": {
+    "text": "सुनिए… क्या आप भी मेरे विभाग में हैं?"
+  },
+  "locale": "hi"
+}

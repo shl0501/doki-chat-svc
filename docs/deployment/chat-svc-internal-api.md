@@ -150,7 +150,7 @@ operation-specific additions. Unknown fields must be ignored by callers.
 ```
 
 `chapter.status` is `ACTIVE | RESOLVING | COMPLETED | ABANDONED`. `locale` is the content
-language the run pinned at creation (`ko | en | ja`; the set is `SUPPORTED_CONTENT_LOCALES` and grows
+language the run pinned at creation (`ko | en | ja | hi`; the set is `SUPPORTED_CONTENT_LOCALES` and grows
 without a migration). Which of those languages a given character actually publishes is the
 catalog's `availableLocales`. `evaluation.outcome` is
 `PASS | HOLD | FAIL | null`. `messages` is always the canonical full transcript, not a delta.
@@ -299,7 +299,7 @@ fixed three-value union. `characterSlug` and `chapterSlug` are nullable display
 metadata; omission, duplication, and change have no behavioral effect.
 
 `availableLocales` is the sorted set of content languages this release publishes for the
-character (`ko | en | ja`; the set is `SUPPORTED_CONTENT_LOCALES`). It always carries at least
+character (`ko | en | ja | hi`; the set is `SUPPORTED_CONTENT_LOCALES`). It always carries at least
 `"ko"` and is the field a client reads before pinning a run locale. There is no fallback: a
 locale absent from this list has no published content for the character, and asking for it on
 run or session create is refused with `409 LOCALE_NOT_AVAILABLE` — never silently served in
@@ -413,6 +413,11 @@ another language does not re-pin an open run. The response is the Run DTO.
 With an authored chapter `opening` it includes the pinned `turnNo: 0` line; without one it has
 `"messages": []` until the opening stream commits the generated line. Resume returns an existing
 pin unchanged.
+
+힌디어 콘텐츠 token은 `hi`이며 앱의 화면 언어 `hi-IN`과 구분한다. 신규 run은 발행된 힌디어
+membership을 pin하며 재진입은 기존 pin을 유지한다. 힌디어 생성 실패의 첫 마디와 차단 대사도
+`hi`로 반환한다. Voice 연결은 Platform API와 Backoffice 원장이 소유하며, 힌디어 Voice가 없으면
+Platform API의 통화 생성은 `409 VOICE_LANGUAGE_UNAVAILABLE`로 거절된다.
 Repeating the same logical request with the same key returns the same session result; callers must reuse the
 key after a timeout.
 When a new key resumes an existing finite run, migration `0013_session_aliases` stores the

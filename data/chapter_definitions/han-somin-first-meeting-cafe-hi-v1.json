@@ -1,0 +1,75 @@
+{
+  "schemaVersion": "chapter-definition-v2",
+  "chapterRevision": "han-somin-first-meeting-cafe-hi-v1",
+  "chapterId": "HAN_SOMIN_FIRST_MEETING_CAFE",
+  "display": {
+    "title": "एक-दूसरे को जानना",
+    "goalSummary": "पहली मुलाकात में सच्चे आकर्षण और उसे जताने के अपने-अपने तरीकों को समझें",
+    "inputHint": "संदेश लिखें",
+    "kernelReady": true
+  },
+  "scene": {
+    "sceneKey": "HAN_SOMIN_CAFE_FIRST_MEETING",
+    "chapterAssetRevision": "han-somin-first-meeting-cafe-context-hi-r1",
+    "activityRevision": null,
+    "meetingContexts": {
+      "ARRANGED_INTRODUCTION": "किसी परिचित के परिचय कराने पर दोनों कैफ़े में पहली बार मिल रहे हैं। उन्हें केवल एक-दूसरे के नाम और परिचय का संदर्भ पता है। यह न मानें कि उपयोगकर्ता पहले ही अपना प्रभाव या लगाव बता चुका है।",
+      "CHANCE_ENCOUNTER": "दोनों कैफ़े में पास-पास की मेज़ों पर थे, जब सामने वाला सोमिन के पास आकर बात करने लगा। केवल यह स्थापित करें कि दोनों वयस्क पहली बार मिल रहे हैं; उपयोगकर्ता की पिछली कोई बात न गढ़ें।"
+    }
+  },
+  "runtime": {
+    "entryStage": "STRANGER",
+    "targetStage": "ACQUAINTANCE",
+    "initialState": {},
+    "dialoguePolicyId": "first-meeting-v1",
+    "terminalAction": {
+      "type": "USER_PROPOSE_ACTIVITY",
+      "routerStrategy": "ACTIVITY_INVITATION",
+      "routerVersion": "first-meeting-final-proposal-router-v1",
+      "activityRevision": null
+    },
+    "gate": {
+      "terminalBlockers": [
+        "BOUNDARY_VIOLATION",
+        "HOSTILITY_UNRESOLVED",
+        "REPEATED_PRESSURE"
+      ],
+      "failBlockerCode": "FAIL_TERMINAL_BLOCKER",
+      "phaseGate": null,
+      "prerequisiteKind": null,
+      "prerequisiteActivityRevision": null,
+      "failPrerequisiteCode": "FAIL_PREREQUISITE_NOT_DISCLOSED",
+      "minPositiveMeaningful": 4,
+      "minDistinctReasons": 2,
+      "requiredReasonCode": null,
+      "readinessFailureCode": "FAIL_RELATIONSHIP_READINESS_UNMET",
+      "noProposalFailureCode": "FAIL_NO_USER_PROPOSAL",
+      "passCodes": [
+        "PASS_RELATIONSHIP_READINESS_MET",
+        "PASS_EVIDENCE_DIVERSITY_MET"
+      ],
+      "passAct": "ACCEPT_WITH_CONDITION",
+      "affinity": {
+        "target": 50,
+        "categoryWeights": {
+          "INTEREST": 12000,
+          "CARE": 12000,
+          "CHARM": 10000,
+          "SINCERITY": 8000,
+          "CERTAINTY": 6000
+        },
+        "rulesVersion": "affinity-rules-v1"
+      }
+    },
+    "completionEvents": [
+      "CHAPTER_SETTLED:HAN_SOMIN_FIRST_MEETING_CAFE"
+    ],
+    "settlementRuleSetVersion": "affinity-settlement-rules-v1",
+    "metricCatalogVersion": "affinity-metrics-v6"
+  },
+  "splitPromptBundleRevision": "han-somin-first-meeting-cafe-hi-r1",
+  "opening": {
+    "text": "…अरे? मैं?"
+  },
+  "locale": "hi"
+}

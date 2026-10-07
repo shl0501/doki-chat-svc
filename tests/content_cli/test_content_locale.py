@@ -101,6 +101,23 @@ def test_two_locales_share_chapter_uids_and_diverge_revisions(tmp_path: Path) ->
         assert ko.character_uid == en.character_uid
 
 
+def test_hindi_compiles_and_resolves_its_pinned_persona(tmp_path: Path) -> None:
+    compiled = _compile(_multi_locale_tree(tmp_path, locale="hi"))
+    repository = CompiledContentRepository(compiled)
+    content = repository.run_content(
+        character_uid=ACTIVE_CHARACTER_UID,
+        chapter_uid=next(
+            item.chapter_uid
+            for item in _chapter_memberships(compiled)
+            if item.character_uid == ACTIVE_CHARACTER_UID and item.locale == "hi"
+        ),
+        locale="hi",
+    )
+    assert content.character.persona.revision == LOCALE_FIXTURE_PERSONA_REVISION
+    assert content.character.persona.display_name.endswith("(hi)")
+    assert compiled.locales_by_character()[ACTIVE_CHARACTER_UID] == ("hi", "ko")
+
+
 def test_two_locales_give_the_character_one_membership_per_locale(
     tmp_path: Path,
 ) -> None:

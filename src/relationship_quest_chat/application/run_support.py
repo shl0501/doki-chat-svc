@@ -97,6 +97,15 @@ MODEL_CONFIGS: dict[str, str] = {
 CHAPTER_OPENING_LINE = "안녕하세요, 반가워요."
 
 
+def chapter_opening_line(locale: str) -> str:
+    """생성 실패 시 run이 pin한 언어로 첫 마디를 보존한다."""
+    return {
+        "en": "Hello, nice to meet you.",
+        "ja": "こんにちは、お会いできてうれしいです。",
+        "hi": "नमस्ते, आपसे मिलकर अच्छा लगा।",
+    }.get(locale, CHAPTER_OPENING_LINE)
+
+
 def history_from_turns(turns: tuple[Any, ...]) -> tuple[ChatMessage, ...]:
     """Committed dialogue turns as an alternating user/character `ChatMessage`
     tuple — the same shape `evaluation/split_chapter_live.py`'s turn loop builds

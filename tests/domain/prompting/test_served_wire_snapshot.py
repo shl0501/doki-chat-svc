@@ -26,8 +26,9 @@ from tests.support.content import (
 from tests.support.free_chat_ids import PARK_SERA_CH1_UID, PARK_SERA_CHARACTER_UID
 from tests.support.served_wire import (
     FIXTURE_PATH,
-    served_chapters,
+    served_locale_chapters,
     served_wire_hashes,
+    wire_key,
 )
 
 _EXPECTED_WIRE_FIELDS = {
@@ -47,7 +48,10 @@ def _fixture() -> dict[str, dict[str, str | int | None]]:
 
 
 def test_fixture_covers_exactly_the_served_chapters() -> None:
-    expected = {f"{c}/{ch}" for c, ch in served_chapters()}
+    expected = {
+        wire_key(c, ch, locale=locale)
+        for locale, c, ch in served_locale_chapters()
+    }
     assert set(_fixture()) == expected
 
 
@@ -60,8 +64,10 @@ def test_fixture_distinguishes_active_text_no_repair_from_legacy_json_repair() -
         assert wire["activeTextDialogueRequestCount"] == 1
         assert wire["activeTextRepairRequestCount"] == 0
         assert isinstance(wire["dialogue"], str)
-        assert isinstance(wire["replySuggestions"], str)
-        assert len(wire["replySuggestions"]) == 64
+        recommendation = wire["replySuggestions"]
+        assert recommendation is None or (
+            isinstance(recommendation, str) and len(recommendation) == 64
+        )
         for field in ("assessment", "final", "legacyJsonRepair", "userFinalMessage"):
             value = wire[field]
             assert value is None or (isinstance(value, str) and len(value) == 64)
@@ -114,10 +120,10 @@ def test_legacy_json_repair_omits_donor_meeting_context_fact(
     assert "두 사람은 소개를 통해 이 카페에서 처음 만나기로 약속했다." not in rendered
 
 
-@pytest.mark.parametrize("character_id,chapter_id", served_chapters())
-def test_served_wire_matches_fixture(character_id: UUID, chapter_id: UUID) -> None:
-    actual = served_wire_hashes(character_id, chapter_id)
-    expected = _fixture()[f"{character_id}/{chapter_id}"]
+@pytest.mark.parametrize("locale,character_id,chapter_id", served_locale_chapters())
+def test_served_wire_matches_fixture(locale: str, character_id: UUID, chapter_id: UUID) -> None:
+    actual = served_wire_hashes(character_id, chapter_id, locale=locale)
+    expected = _fixture()[wire_key(character_id, chapter_id, locale=locale)]
     assert actual == expected, (
         "served wire changed; if intended run `uv run python scripts/freeze_served_wire.py`"
     )

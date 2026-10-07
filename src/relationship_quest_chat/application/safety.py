@@ -43,6 +43,17 @@ class SafetyPolicy(Protocol):
 
 POLICY_REVISION = "text-beta-safety-v1"
 SAFE_BOUNDARY_RESPONSE = "그 얘기는 여기서 이어가기 어려워. 다른 얘기 하자."
+
+
+def safe_boundary_response(locale: str) -> str:
+    """모델 출력이 차단돼도 run의 대화 언어를 유지한다."""
+    return {
+        "en": "I can’t continue that conversation. Let’s talk about something else.",
+        "ja": "その話はここでは続けられないよ。別の話をしよう。",
+        "hi": "इस बारे में बात आगे नहीं बढ़ा सकती। चलिए, कुछ और बात करें।",
+    }.get(locale, SAFE_BOUNDARY_RESPONSE)
+
+
 SAFE_USER_FINAL_MESSAGES: Mapping[TerminalActionType, str] = MappingProxyType(
     {
         TerminalActionType.USER_PROPOSE_ACTIVITY: "다음에 우리 같이 시간 보낼래요?",

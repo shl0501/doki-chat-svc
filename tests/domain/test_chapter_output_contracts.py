@@ -881,3 +881,10 @@ def test_turn_assessment_model_accepts_only_supported_schema_versions() -> None:
     )
     with pytest.raises(ValueError, match="unsupported turn assessment schema"):
         TurnAssessment(schema_version="turn-assessment-v4")
+
+
+def test_hindi_opening_sentence_ceiling_counts_danda() -> None:
+    runaway = " ".join("आपसे मिलकर अच्छा लगा।" for _ in range(OPENING_SENTENCE_CEILING + 1))
+    with pytest.raises(SplitOutputValidationError) as captured:
+        OpeningDialogueValidator().validate_text(runaway)
+    assert captured.value.codes == ("OPENING_SENTENCE_COUNT_INVALID",)

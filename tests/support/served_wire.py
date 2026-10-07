@@ -32,7 +32,6 @@ from relationship_quest_chat.domain.content.aggregates import GenerationModelCon
 from relationship_quest_chat.domain.content.resolvers import (
     ResolvedChapterContent,
     list_quests,
-    quest_for_character_uid,
     resolve_chapter_definition,
     resolve_persona_v5,
     resolve_prompt_frame,
@@ -84,9 +83,9 @@ _LEGACY_JSON_PROBE_BY_ENTRY_STAGE = {
 }
 
 
-def served_chapters() -> tuple[tuple[UUID, UUID], ...]:
+def served_chapters(*, locale: str = "ko") -> tuple[tuple[UUID, UUID], ...]:
     pairs: list[tuple[UUID, UUID]] = []
-    for quest in list_quests(_SOURCE):
+    for quest in list_quests(_SOURCE, locale=locale):
         assert quest.character_uid is not None
         for binding in quest.chapters:
             if binding.chapter_revision is not None and binding.chapter_uid is not None:
@@ -192,7 +191,9 @@ def _recommendation_content() -> CompiledContentRepository:
     )
 
 
-def recommendation_wire(character_uid: UUID, chapter_uid: UUID):
+def recommendation_wire(character_uid: UUID, chapter_uid: UUID, *, locale: str = "ko"):
+    if locale != "ko":
+        return None
     content = _recommendation_content().run_content(
         character_uid=character_uid, chapter_uid=chapter_uid, locale="ko"
     )
@@ -209,12 +210,17 @@ def recommendation_wire(character_uid: UUID, chapter_uid: UUID):
     )
 
 
-def served_wire_hashes(character_uid: UUID, chapter_uid: UUID) -> dict[str, str | int | None]:
-    recommendation = recommendation_wire(character_uid, chapter_uid)
+def served_wire_hashes(
+    character_uid: UUID, chapter_uid: UUID, *, locale: str = "ko"
+) -> dict[str, str | int | None]:
+    recommendation = recommendation_wire(character_uid, chapter_uid, locale=locale)
     recommendation_hash = (
         hash_messages(recommendation.request.messages) if recommendation is not None else None
     )
-    quest = quest_for_character_uid(_SOURCE, character_uid)
+    quest = next(
+        item for item in list_quests(_SOURCE, locale=locale)
+        if item.character_uid == character_uid
+    )
     content = resolve_quest_chapter(_SOURCE, quest, chapter_uid)
     persona = resolve_persona_v5(_SOURCE, quest.persona_revision)
     profile = resolve_relationship_profile(_SOURCE, content.binding.profile_revision)
@@ -332,56 +338,60 @@ def served_wire_hashes(character_uid: UUID, chapter_uid: UUID) -> dict[str, str 
         user_final_client=user_final_client,
     )
 
-    legacy_bundle_revision, legacy_definition_revision = _LEGACY_JSON_PROBE_BY_ENTRY_STAGE[
-        contract.entry_stage
-    ]
-    legacy_bundle = resolve_split_prompt_bundle(_SOURCE, legacy_bundle_revision)
-    legacy_definition = resolve_chapter_definition(_SOURCE, legacy_definition_revision)
-    legacy_frame = resolve_prompt_frame(_SOURCE, legacy_bundle.effective_frame_revision)
-    legacy_compiler = compiler_for_bundle(
-        legacy_bundle,
-        legacy_frame,
-        chapter_definition=legacy_definition,
-    )
-    legacy_client = StubStructuredAuthorClient(
-        [
-            {"schemaVersion": "character-dialogue-v1"},
-            {"schemaVersion": "character-dialogue-v1", "dialogue": repair_reply},
+    legacy_repair_hash = None
+    if locale == "ko":
+        legacy_bundle_revision, legacy_definition_revision = _LEGACY_JSON_PROBE_BY_ENTRY_STAGE[
+            contract.entry_stage
         ]
-    )
-    # 옛 frame은 v5 persona 섹션만 렌더하므로 v6 persona 챕터는 마지막으로 pin됐던 v5와 짝짓는다.
-    legacy_persona = last_v5_persona(persona)
-    legacy_pipeline = ChapterModelPipeline(
-        dialogue_client=legacy_client,
-        assessor_client=StubStructuredAuthorClient([]),
-        final_dialogue_client=StubStructuredAuthorClient([]),
-        contract=contract,
-        assets=content.assets,
-        r5_context=R5SplitGenerationContext(
+        legacy_bundle = resolve_split_prompt_bundle(_SOURCE, legacy_bundle_revision)
+        legacy_definition = resolve_chapter_definition(_SOURCE, legacy_definition_revision)
+        legacy_frame = resolve_prompt_frame(_SOURCE, legacy_bundle.effective_frame_revision)
+        legacy_compiler = compiler_for_bundle(
+            legacy_bundle,
+            legacy_frame,
+            chapter_definition=legacy_definition,
+        )
+        legacy_client = StubStructuredAuthorClient(
+            [
+                {"schemaVersion": "character-dialogue-v1"},
+                {"schemaVersion": "character-dialogue-v1", "dialogue": repair_reply},
+            ]
+        )
+        # 옛 frame은 v5 persona 섹션만 렌더하므로 v6 챕터는 마지막 v5와 짝짓는다.
+        legacy_persona = last_v5_persona(persona)
+        legacy_pipeline = ChapterModelPipeline(
+            dialogue_client=legacy_client,
+            assessor_client=StubStructuredAuthorClient([]),
+            final_dialogue_client=StubStructuredAuthorClient([]),
+            contract=contract,
+            assets=content.assets,
+            r5_context=R5SplitGenerationContext(
+                persona=legacy_persona,
+                # 옛 JSON 수리 경로는 고정 한도를 렌더하는 옛 frame이라 v2 관계 설정과 짝짓는다.
+                relationship_profile=last_v2_profile(profile),
+                required_predecessors=required_predecessors,
+            ),
+            prompt_compiler=legacy_compiler,
+        )
+        legacy_generated = legacy_pipeline.generate_dialogue(
             persona=legacy_persona,
-            # 옛 JSON 수리 경로는 고정 한도를 렌더하는 옛 frame이라 v2 관계 설정과 짝짓는다.
-            relationship_profile=last_v2_profile(profile),
-            required_predecessors=required_predecessors,
-        ),
-        prompt_compiler=legacy_compiler,
-    )
-    legacy_generated = legacy_pipeline.generate_dialogue(
-        persona=legacy_persona,
-        prompt_input=DialoguePromptInput(
-            chapter_key=contract.chapter_key,
-            scene_key=contract.scene_key,
-            meeting_context=None,
-            history=(),
-            current_user_message=_USER_MESSAGE,
-            user_display_name=DEFAULT_USER_PROFILE_DISPLAY_NAME,
-            prior_chapter_transcripts=prior_chapter_transcripts,
-        ),
-    )
-    legacy_requests = tuple(legacy_client.requests)
-    assert legacy_generated.repaired is True
-    assert len(legacy_requests) == 2
-    assert all(isinstance(request, StructuredAuthorRequest) for request in legacy_requests)
-    legacy_repair_messages = legacy_requests[1].messages
+            prompt_input=DialoguePromptInput(
+                chapter_key=contract.chapter_key,
+                scene_key=contract.scene_key,
+                meeting_context=None,
+                history=(),
+                current_user_message=_USER_MESSAGE,
+                user_display_name=DEFAULT_USER_PROFILE_DISPLAY_NAME,
+                prior_chapter_transcripts=prior_chapter_transcripts,
+            ),
+        )
+        legacy_requests = tuple(legacy_client.requests)
+        assert legacy_generated.repaired is True
+        assert len(legacy_requests) == 2
+        assert all(isinstance(request, StructuredAuthorRequest) for request in legacy_requests)
+        legacy_repair_messages = legacy_requests[1].messages
+
+        legacy_repair_hash = hash_messages(tuple(legacy_repair_messages))
 
     pipeline.generate_user_final_message(
         history=(ChatMessage(ChatRole.USER, _USER_MESSAGE),),
@@ -398,15 +408,30 @@ def served_wire_hashes(character_uid: UUID, chapter_uid: UUID) -> dict[str, str 
         "replySuggestions": recommendation_hash,
         "assessment": assessment.prompt_hash,
         "final": final.prompt_hash,
-        "legacyJsonRepair": hash_messages(tuple(legacy_repair_messages)),
+        "legacyJsonRepair": legacy_repair_hash,
         "userFinalMessage": hash_messages(tuple(ghost_messages)),
     }
 
 
+def served_locale_chapters() -> tuple[tuple[str, UUID, UUID], ...]:
+    return tuple(
+        (locale, character_uid, chapter_uid)
+        for locale in load_data_tree(DATA).locales
+        for character_uid, chapter_uid in served_chapters(locale=locale)
+    )
+
+
+def wire_key(character_uid: UUID, chapter_uid: UUID, *, locale: str = "ko") -> str:
+    base = f"{character_uid}/{chapter_uid}"
+    return base if locale == "ko" else f"{base}/{locale}"
+
+
 def snapshot() -> dict[str, dict[str, str | int | None]]:
     return {
-        f"{character_uid}/{chapter_uid}": served_wire_hashes(character_uid, chapter_uid)
-        for character_uid, chapter_uid in served_chapters()
+        wire_key(character_uid, chapter_uid, locale=locale): served_wire_hashes(
+            character_uid, chapter_uid, locale=locale
+        )
+        for locale, character_uid, chapter_uid in served_locale_chapters()
     }
 
 

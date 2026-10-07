@@ -1,6 +1,6 @@
 # chat-svc 현재 상태 — 에이전트 인수인계
 
-- 기준일: 2026-09-22
+- 기준일: 2026-10-07
 - 저장소: chat-svc(`relationship-quest-chat`)
 - 검증: 소스·`data/`·`migrations/` 실측 대조. 수치와 이름은 코드·발행본이 정본이다.
 
@@ -11,25 +11,26 @@
 
 ## 1. 제품 모델
 
-활성 캐릭터 5인 × (게이트 챕터 3 + 영상통화 FREE_CHAT 1) = 언어마다 서빙 번들 20개다. 한국어·영어·일본어
-세 언어를 합쳐 언어별 챕터 버전은 60개다.
+활성 캐릭터 5인 × (게이트 챕터 3 + 영상통화 FREE_CHAT 1) = 언어마다 서빙 번들 20개다. 한국어·영어·일본어·힌디어
+네 언어를 합쳐 언어별 챕터 버전은 80개다.
 `data/pointers/content-pointers-v2.json`의 ACTIVE quest key는 UUID이며, 슬러그 key와 한서윤·왕다경·문해원은
 RETIRED다. 캐릭터·챕터 identity의 정본은 api-svc UID 원장이고 chat-svc는 UID를 발급하지 않는다.
 
-| 캐릭터 | characterUid | quest revision (ko / en / ja) | persona revision (ko) |
+| 캐릭터 | characterUid | quest revision (ko / en / ja / hi) | persona revision (ko) |
 |---|---|---|---|
-| 이서연 | `c6fca6ba-406f-4ec2-a3dd-9677f7215dfe` | `lee-seoyeon-quest-v44` / `-en-v10` / `-ja-v2` | `lee-seoyeon-r13` |
-| 이하은 | `481c1c0e-d1c8-46c1-bd9c-823660c1e39a` | `lee-haeun-quest-v44` / `-en-v3` / `-ja-v2` | `lee-haeun-r9` |
-| 한소민 | `b505a441-2f48-4616-9c87-d6a16589d7b5` | `han-somin-quest-v44` / `-en-v3` / `-ja-v2` | `han-somin-r9` |
-| 박세라 | `79a8a81a-aa02-4a97-b4de-36e37bd923ae` | `park-sera-quest-v49` / `-en-v3` / `-ja-v2` | `park-sera-r12` |
-| 서지안 | `d52fae6c-e439-4b47-beb7-8c00485be58f` | `seo-jian-quest-v45` / `-en-v3` / `-ja-v2` | `seo-jian-r12` |
+| 이서연 | `c6fca6ba-406f-4ec2-a3dd-9677f7215dfe` | `lee-seoyeon-quest-v44` / `-en-v10` / `-ja-v2` / `-hi-v1` | `lee-seoyeon-r13` |
+| 이하은 | `481c1c0e-d1c8-46c1-bd9c-823660c1e39a` | `lee-haeun-quest-v44` / `-en-v3` / `-ja-v2` / `-hi-v1` | `lee-haeun-r9` |
+| 한소민 | `b505a441-2f48-4616-9c87-d6a16589d7b5` | `han-somin-quest-v44` / `-en-v3` / `-ja-v2` / `-hi-v1` | `han-somin-r9` |
+| 박세라 | `79a8a81a-aa02-4a97-b4de-36e37bd923ae` | `park-sera-quest-v49` / `-en-v3` / `-ja-v2` / `-hi-v1` | `park-sera-r12` |
+| 서지안 | `d52fae6c-e439-4b47-beb7-8c00485be58f` | `seo-jian-quest-v45` / `-en-v3` / `-ja-v2` / `-hi-v1` | `seo-jian-r12` |
 
 퀘스트 하나가 chapterUid 4개를 `chapterRevision`·`profileRevision`과 함께 pin한다(예: 이서연
 `lee-seoyeon-first-meeting-cafe-v31`, `…-first-date-exhibition-v31`, `…-some-date-yajang-v31`,
 `…-video-call-v17`). 슬롯은 친해지기 → 썸타기 → 고백하기 + 영상통화이고, 장소·활동·장면은 캐릭터
 콘텐츠가 저작한다. persona는 `character-persona-v5`(`PersonaSpecV5`)와 `character-persona-v6`
-(`PersonaSpecV6`)을 서빙 컴파일한다. 활성 ko·en·ja 다섯 명은 모두 v6이다. 위 표의 ko·en·ja
-퀘스트와 persona v6은 작업 트리에만 있고 아직 DB에 발행하지 않았다.
+(`PersonaSpecV6`)을 서빙 컴파일한다. 활성 ko·en·ja·hi 다섯 명은 모두 v6이다. 위 표는 Git fixture의
+활성 revision이며 운영 DB 발행 여부는 Backoffice release 원장에서 확인한다. 이번 hi 팩은 disposable
+검증 DB에만 발행했다.
 
 - 게이트 챕터의 사용자 턴 예산은 코드 상수 `CHAPTER_TURN_LIMIT = 10`(`domain/chapter/limits.py`)이다.
   콘텐츠의 `runtime.turnLimit`은 호환을 위해 파싱될 뿐 서빙 권위가 아니다.
@@ -137,14 +138,22 @@ HTTP 표면은 `adapters/http/app.py` 하나다. 주요 경로: `/live` `/health
 
 ### 콘텐츠 언어
 
-세션·run 생성의 `locale`은 `ko`(기본)·`en`·`ja`를 받으며 run에 고정된다. 설정의 소유자는
+세션·run 생성의 `locale`은 `ko`(기본)·`en`·`ja`·`hi`를 받으며 run에 고정된다. 설정의 소유자는
 api-svc이고, 이 저장소는 전달된 언어로 release membership을 선택한다. 활성 5명 전원이 20챕터씩
 `en`·`ja` 팩을 가진다. 두 팩은 활성 ko v6 persona와 v3 관계 설정, 현재 장면·번들·배경 자산을
 기준으로 새 revision 101개씩 재저작했다. 영어는 `split-frame-r5-en-v10`, 일본어는
 `split-frame-r5-ja-v2`를 쓴다. 대우법은 영어 courteous/casual, 일본어 敬語/タメ口(「さん」)로
 옮겼다. 저작 작업 폴더는 `outputs/locale-v6-20260929/`(미추적)다. 미제공 언어는
 `409 LOCALE_NOT_AVAILABLE`로 거절하고, 카탈로그 `availableLocales`가 선택 가능한 언어를 알려준다.
-앱의 언어 설정 UI와 api-svc 사용자 설정 저장·전달은 이번 chat-svc 구현 범위 밖이다.
+힌디어는 새 revision 101개로 전체 팩을 연결하고 `split-frame-r5-hi-v1`을 쓴다. `POLITE`는 `आप`,
+`CASUAL`은 `तुम`으로 옮기며 `FLEXIBLE`은 profile의 전환 조건을 따른다. 프롬프트의 assessor와
+runtime 정산 계약, UID는 원문을 보존한다. 앱의 `hi-IN`은 api-svc의 `content_locale=hi`로 연결된다.
+api-svc migration `125_content_locale_hi`와 힌디어 콘텐츠 promotion을 먼저 적용해야 한다.
+힌디어 Voice 발행과 캐릭터별 매핑이 없으면 통화는 `409 VOICE_LANGUAGE_UNAVAILABLE`로 거절된다.
+기존 run의 언어·Voice pin은 설정 변경으로 바뀌지 않는다.
+
+힌디어 문장 종결 기호 `।`·`॥`는 TTS·스트리밍 분할과 오프닝 문장 수 검사에 반영한다. 생성 실패의
+첫 마디와 차단 대사도 run의 언어로 반환한다. 추천 답장은 기존 정책대로 `ko`만 제공한다.
 
 manifest v2는 `(kind, key, locale)`을 식별자로 쓰고 v1은 ko로 읽는 호환 경로를 유지한다.
 두 manifest가 동시에 있으면 실패한다. locale별 persona 선택을 위해 migration 0026이 캐릭터
@@ -152,7 +161,7 @@ membership과 run snapshot의 FK에 locale을 포함한다. 캐시는 선택된 
 판정 frame과 assessor 계약은 한글을 유지한다. 영어 자산 추가 자체는 ko 프롬프트를 바꾸지 않는다.
 별도 speech level 재발급으로 새 자산은 `POLITE`·`CASUAL`을 쓰며 과거 pinned revision은
 `POLITE_KOREAN`·`CASUAL_KOREAN` 표기와 출력 바이트를 보존한다. ko assessor 입력도 그대로다.
-언어별 persona는 `<slug>-en-r<N>`·`<slug>-ja-r2`다(서연 영어는 `lee-seoyeon-en-r7`).
+언어별 persona는 `<slug>-en-r<N>`·`<slug>-ja-r2`·`<slug>-hi-r1`이다(서연 영어는 `lee-seoyeon-en-r7`).
 
 ## 3. 공략도와 정산
 
@@ -205,10 +214,11 @@ membership과 run snapshot의 FK에 locale을 포함한다. 캐시는 선택된 
 
 - 프롬프트 wire의 정체성은 `split_prompt_bundle(v2)`와 `prompt_frame` 두 kind가 합쳐 이룬다. 번들이
   `frameRevision`으로 참조를 고정하고, 활성 한국어 20챕터는 `split-frame-r5-v40`, 영어 20챕터는
-  `split-frame-r5-en-v10`, 일본어 20챕터는 `split-frame-r5-ja-v2`를 쓴다. 번들은 챕터 로컬
+  `split-frame-r5-en-v10`, 일본어 20챕터는 `split-frame-r5-ja-v2`, 힌디어 20챕터는
+  `split-frame-r5-hi-v1`을 쓴다. 번들은 챕터 로컬
   계약만, frame은 공유 산문(작가 프레임·구어체 규범·loop rules·boundary·output contract·repair)을
   갖는다.
-- **대화 쪽은 반응 고리(behavior loop)를 쓰지 않는다(2026-09-24).** 활성 frame(v40·en-v10·ja-v2)은
+- **대화 쪽은 반응 고리(behavior loop)를 쓰지 않는다(2026-09-24).** 활성 frame(v40·en-v10·ja-v2·hi-v1)은
   `writer.loopApplicationRules`가 null이고, 이때 대화·오프닝·최종 대사 wire에서 `[ENABLED_REACTION_LOOPS]`
   블록과 `[REACTION_LOGIC]` 규칙을 함께 뺀다(`split_writer.writer_visible_context`). 챕터 안에서
   캐릭터 태도를 고정하던 장치를 걷어내기 위해서다. 세라 1챕터 경계 고리의 기본 행동이 "대화를 끊는다"였고
@@ -252,11 +262,14 @@ membership과 run snapshot의 FK에 locale을 포함한다. 캐시는 선택된 
   `middle`, 그 이상이면 챕터 상한 `top`, 가장 최근 평가 턴이 벌점으로 순감소면 `down`. 모델은 숫자를 보지
   않는다. 실행 상태 경로는 `relationship_events` TURN envelope의 이유 코드만 읽는다
   (`read_turn_reason_codes`). 영상통화 5개는 공략도가 없어 `start` 한 문장으로 고정한다. 도입 당시
-  활성 quest는 세라 v46, 나머지 v42였고(현재 값은 §1 표), en·ja 팩도 v3 관계 설정을 쓴다. v3와 옛
+  활성 quest는 세라 v46, 나머지 v42였고(현재 값은 §1 표), en·ja·hi 팩도 v3 관계 설정을 쓴다. v3와 옛
   frame, v2와 v36 frame을 섞으면 컴파일이 실패한다. 설계·문안: `docs/superpowers/plans/2026-09-25-mood-ladder-handoff.md`,
   `docs/superpowers/plans/2026-09-25-mood-ladder-copy-draft.md`. Backoffice 작업 트리의
-  `canonical_content.py`는 v3 관계 설정을 검증하지만, 저작 문서 키와 Git import에는 아직 locale 축이 없다.
-  en·ja 운영 promotion은 별도 다국어 저작 경로가 필요하다.
+  `canonical_content.py`는 locale·v6 persona·v3 관계 설정을 검증한다. Backoffice의
+  `prepare_locale_authoring.py`가 실제 플랫폼 원장과 v2 pointer로 한 언어의 전체 bundle을 준비하고,
+  기존 immutable revision·Draft·review·promotion 경로로 발행한다. 발행은 다른 언어 membership을
+  보존한다. 기존 v1 Git bootstrap의 `--apply`에 전체 다국어 tree를 넣지 않는다. 운영 절차는
+  Backoffice의 `docs/runbooks/hindi-content-promotion.md`를 따른다.
 - **캐릭터 설정의 정본은 웹이다(2026-09-24).** 웹이 받는 api-svc 캐릭터 프로필과 스테이지 소개 패널에
   맞춰 다섯 명 persona(세라 r8, 하은 r6, 서연 r10·en-r5, 소민 r6, 지안 r7)와 챕터 장면을 새 revision으로
   발급했다. 활성 quest는 세라 v40, 하은 v37, 서연 v36·en-v8, 소민 v37, 지안 v37이다. 바뀐 첫 대사

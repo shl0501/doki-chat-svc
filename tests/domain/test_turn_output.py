@@ -114,3 +114,9 @@ def test_tts_utterance_build_fills_the_key_from_its_own_fields() -> None:
     assert utterance.idempotency_key == tts_idempotency_key(
         "run_1", "final", 2, "그럼 다음에 봐요."
     )
+
+
+def test_hindi_danda_separates_committed_tts_sentences() -> None:
+    assert segment_dialogue("आपसे मिलकर अच्छा लगा। आज का दिन कैसा रहा?") == (
+        "आपसे मिलकर अच्छा लगा।", "आज का दिन कैसा रहा?"
+    )

@@ -266,7 +266,7 @@ _SENTENCE = re.compile(r"[^.!?…]+[.!?…]?")
 # `~` is deliberately NOT a boundary: the spoken-register norm asks for trailing,
 # non-final utterances, where `~` marks a lengthened word ending rather than a
 # sentence end. Counting it as a boundary punished exactly the style the norm asks for.
-_OPENING_SENTENCE_BOUNDARY = re.compile(r"[.!?…\n]+")
+_OPENING_SENTENCE_BOUNDARY = re.compile(r"[.!?…।॥\n]+")
 # Runaway guard only. The spoken-register norm owns opening length ("turn-constructional
 # unit or two, then yield the floor"); this ceiling exists solely to catch a model that
 # ignores the norm entirely and monologues. Observed healthy openings run 1-3 sentences.

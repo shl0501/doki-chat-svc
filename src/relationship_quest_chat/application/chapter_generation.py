@@ -1013,7 +1013,7 @@ def _validate_user_final_message(payload: object) -> str:
 class _DialogueSentenceStream:
     """Extract and emit complete dialogue sentences from streamed dialogue output."""
 
-    _COMPLETE_SENTENCE = re.compile(r"^.*?[.!?…~]+(?:\s+|$)", re.DOTALL)
+    _COMPLETE_SENTENCE = re.compile(r"^.*?[.!?…~।॥]+(?:\s+|$)", re.DOTALL)
 
     def __init__(
         self,

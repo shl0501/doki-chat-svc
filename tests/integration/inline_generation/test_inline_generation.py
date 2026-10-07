@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 
 import pytest
 
@@ -515,6 +516,58 @@ def test_inline_opening_safety_failure_commits_fixed_fallback(
         assert events[-1].durable.payload["source"] == "fallback"
         assert repository.load_run("run-opening-inline").snapshot.opening_dialogue == (
             CHAPTER_OPENING_LINE
+        )
+        assert any(event.event == "draft_reset" for event in events)
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=5))
+
+
+def test_hindi_opening_failure_preserves_the_pinned_language(monkeypatch) -> None:
+    async def scenario() -> None:
+        repository = opening_repository()
+        load_run = repository.load_run
+        monkeypatch.setattr(
+            repository, "load_run",
+            lambda *args, **kwargs: replace(load_run(*args, **kwargs), locale="hi"),
+        )
+        text = OpeningText(repository, ProviderUnconfigured("unavailable"))
+        service = _opening_service(repository, text)
+        session = await service.open_opening("run-opening-inline", "opening-request")
+        events = [event async for event in session.events()]
+        assert events[-1].durable.payload["source"] == "fallback"
+        dialogue = repository.load_run("run-opening-inline").snapshot.opening_dialogue
+        assert dialogue == "नमस्ते, आपसे मिलकर अच्छा लगा।"
+        replay = await service.open_opening("run-opening-inline", "opening-request")
+        replay_events = [event async for event in replay.events()]
+        assert replay_events[-1].durable.payload["source"] == "fallback"
+        assert text.calls == 1
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=5))
+
+
+def test_blocked_hindi_output_commits_a_hindi_boundary(monkeypatch) -> None:
+    class Safety:
+        def evaluate_output(self, _text: str) -> SafetyDecision:
+            return SafetyDecision(SafetyAction.BLOCK, "TEST_BLOCK", "test-policy")
+
+    class Text(OpeningText):
+        stream = OpeningText.stream_opening
+
+    async def scenario() -> None:
+        repository = opening_repository()
+        load_run = repository.load_run
+        monkeypatch.setattr(
+            repository, "load_run",
+            lambda *args, **kwargs: replace(load_run(*args, **kwargs), locale="hi"),
+        )
+        text = Text(repository, "discarded output", draft="discarded output")
+        service = _opening_service(repository, text, safety_policy=Safety())
+        session = await service.open("run-opening-inline", "hindi-turn", "नमस्ते")
+        events = [event async for event in session.events()]
+        assert events[-1].event == "output_ready"
+        segments = events[-1].durable.payload["segments"]
+        assert " ".join(item["text"] for item in segments) == (
+            "इस बारे में बात आगे नहीं बढ़ा सकती। चलिए, कुछ और बात करें।"
         )
         assert any(event.event == "draft_reset" for event in events)
 

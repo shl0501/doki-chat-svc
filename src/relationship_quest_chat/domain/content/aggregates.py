@@ -29,7 +29,7 @@ from relationship_quest_chat.domain.prompting.relationship_profiles import (
 #: 콘텐츠 변형 축(content locale). 소문자 2~3자 + 선택적 하위 태그(ko·en·pt-BR) —
 #: migration 0025의 문법 check와 같다. 새 언어는 이 튜플 확장 하나로 들어오고
 #: DB migration은 필요 없다. 발행 여부 판정은 플래그가 아니라 콘텐츠 존재로 한다.
-SUPPORTED_CONTENT_LOCALES: tuple[str, ...] = ("ko", "en", "ja")
+SUPPORTED_CONTENT_LOCALES: tuple[str, ...] = ("ko", "en", "ja", "hi")
 DEFAULT_CONTENT_LOCALE = "ko"
 
 #: locale 토큰 문법. 발행 가능 여부(SUPPORTED_CONTENT_LOCALES)와는 별개의 검사로,
