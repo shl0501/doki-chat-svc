@@ -529,6 +529,8 @@ CREATE TABLE admin.authoring_projects (
     updated_by text NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    locale text DEFAULT 'ko'::text NOT NULL,
+    CONSTRAINT ck_admin_authoring_projects_locale CHECK ((locale ~ '^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$'::text)),
     CONSTRAINT ck_admin_authoring_projects_state CHECK ((state = ANY (ARRAY['ACTIVE'::text, 'ARCHIVED'::text]))),
     CONSTRAINT ck_admin_authoring_projects_version CHECK ((workspace_version > 0))
 );
@@ -1495,27 +1497,11 @@ ALTER TABLE ONLY admin.audit_events
 
 
 --
--- Name: authoring_projects authoring_projects_character_uid_key; Type: CONSTRAINT; Schema: admin; Owner: -
---
-
-ALTER TABLE ONLY admin.authoring_projects
-    ADD CONSTRAINT authoring_projects_character_uid_key UNIQUE (character_uid);
-
-
---
 -- Name: authoring_projects authoring_projects_pkey; Type: CONSTRAINT; Schema: admin; Owner: -
 --
 
 ALTER TABLE ONLY admin.authoring_projects
     ADD CONSTRAINT authoring_projects_pkey PRIMARY KEY (id);
-
-
---
--- Name: authoring_projects authoring_projects_platform_character_id_key; Type: CONSTRAINT; Schema: admin; Owner: -
---
-
-ALTER TABLE ONLY admin.authoring_projects
-    ADD CONSTRAINT authoring_projects_platform_character_id_key UNIQUE (platform_character_id);
 
 
 --
@@ -1596,6 +1582,22 @@ ALTER TABLE ONLY admin.principals
 
 ALTER TABLE ONLY admin.role_bindings
     ADD CONSTRAINT role_bindings_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: authoring_projects uq_admin_authoring_projects_character_locale; Type: CONSTRAINT; Schema: admin; Owner: -
+--
+
+ALTER TABLE ONLY admin.authoring_projects
+    ADD CONSTRAINT uq_admin_authoring_projects_character_locale UNIQUE (character_uid, locale);
+
+
+--
+-- Name: authoring_projects uq_admin_authoring_projects_platform_locale; Type: CONSTRAINT; Schema: admin; Owner: -
+--
+
+ALTER TABLE ONLY admin.authoring_projects
+    ADD CONSTRAINT uq_admin_authoring_projects_platform_locale UNIQUE (platform_character_id, locale);
 
 
 --

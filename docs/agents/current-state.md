@@ -159,6 +159,11 @@ manifest v2는 `(kind, key, locale)`을 식별자로 쓰고 v1은 ko로 읽는 �
 두 manifest가 동시에 있으면 실패한다. locale별 persona 선택을 위해 migration 0026이 캐릭터
 membership과 run snapshot의 FK에 locale을 포함한다. 캐시는 선택된 version ID를 사용한다.
 판정 frame과 assessor 계약은 한글을 유지한다. 영어 자산 추가 자체는 ko 프롬프트를 바꾸지 않는다.
+backoffice 저작 프로젝트(`admin.authoring_projects`)는 캐릭터 × 언어마다 하나다(migration
+`0028_authoring_project_locale`). 고유성은 `(platform_character_id, locale)`·`(character_uid, locale)`이고,
+리비전·문서·초안·리뷰·승격은 프로젝트에 매달린다. backoffice 발행기는 퀘스트 문서가 적은 언어의
+발행 목록만 갈아 끼우고, release manifest를 이 저장소 `CompiledRelease.manifest_material`과 같은
+재료로 계산한다(챕터 목록 재료에 언어가 들어간다).
 별도 speech level 재발급으로 새 자산은 `POLITE`·`CASUAL`을 쓰며 과거 pinned revision은
 `POLITE_KOREAN`·`CASUAL_KOREAN` 표기와 출력 바이트를 보존한다. ko assessor 입력도 그대로다.
 언어별 persona는 `<slug>-en-r<N>`·`<slug>-ja-r2`·`<slug>-hi-r1`이다(서연 영어는 `lee-seoyeon-en-r7`).
@@ -300,7 +305,7 @@ membership과 run snapshot의 FK에 locale을 포함한다. 캐시는 선택된 
 - `relationship-quest-chat-api`(별칭 `relationship-quest-poc-api`) — FastAPI 앱
 - `relationship-quest-assessment-worker` — assessment·projection 워커
 
-DB는 baseline `0001_initial_schema` 위에 head `0027_release_character_locale`다. 릴리스 순서는 migrate
+DB는 baseline `0001_initial_schema` 위에 head `0028_authoring_project_locale`다. 릴리스 순서는 migrate
 → serve: `uv run alembic upgrade head`로 스키마를 올리고 Aggregate release를 확인한 뒤 API·worker를
 시작한다. 실제 reset·최초 promotion은 환경 확인과 별도 승인이 필요하다.
 

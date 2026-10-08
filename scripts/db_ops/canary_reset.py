@@ -35,7 +35,7 @@ from scripts.db_ops.postgres_database import (
 )
 
 SYSTEM_DATABASES = frozenset({"postgres", "template0", "template1"})
-EXPECTED_MIGRATION_REVISION = "0027_release_character_locale"
+EXPECTED_MIGRATION_REVISION = "0028_authoring_project_locale"
 
 RUNTIME_SCHEMA = "runtime"
 CONTENT_SCHEMA = "content"
