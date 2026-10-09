@@ -31,6 +31,7 @@ def load_execution(conn: sa.Connection, run_id: str, user_id: str) -> RunExecuti
             runs.c.user_display_name,
             runs.c.opening_dialogue,
             runs.c.carryover_from_run_id,
+            runs.c.locale,
             runs.c.current_turn_no,
             runs.c.assessed_through_turn,
             chapter_versions.c.turn_limit,
@@ -85,6 +86,7 @@ def load_execution(conn: sa.Connection, run_id: str, user_id: str) -> RunExecuti
         user_display_name=row.user_display_name,
         opening_dialogue=row.opening_dialogue,
         carryover_from_run_id=row.carryover_from_run_id,
+        locale=row.locale,
         aggregate=RunAggregateState(
             row.meaningful_count,
             tuple(row.distinct_positive_reasons),

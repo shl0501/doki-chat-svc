@@ -1,0 +1,1365 @@
+{
+  "contract": "ondevice-observation",
+  "v": 1,
+  "contract_date": "2026-10-09",
+  "render_revision": "observation-render-v1",
+  "_comment": "Vendored from ondevice-observation-handoff observation-contract-v1.json. keys/enums/render_templates/limits are copied verbatim (minus engine-internal fields); `guidance` is chat-svc-owned prompt text.",
+  "limits": {
+    "max_items": 12,
+    "ago_s_max": 20.0,
+    "for_s_max": 600.0
+  },
+  "group_priority": [
+    "status",
+    "presence",
+    "screen",
+    "hands",
+    "hand",
+    "head",
+    "eyes",
+    "face",
+    "brows",
+    "body",
+    "scene",
+    "sound",
+    "position",
+    "device"
+  ],
+  "camera": [
+    "on",
+    "off",
+    "denied"
+  ],
+  "side": {
+    "left": {
+      "ko": "왼손",
+      "en": "left hand",
+      "ja": "左手",
+      "hi": "बायाँ हाथ"
+    },
+    "right": {
+      "ko": "오른손",
+      "en": "right hand",
+      "ja": "右手",
+      "hi": "दायाँ हाथ"
+    }
+  },
+  "where": {
+    "on_eyes": {
+      "ko": "눈 앞",
+      "en": "in front of the eyes",
+      "ja": "目の前",
+      "hi": "आँखों के सामने"
+    },
+    "on_mouth": {
+      "ko": "코·입 앞",
+      "en": "in front of the nose/mouth",
+      "ja": "鼻・口の前",
+      "hi": "नाक-मुँह के सामने"
+    },
+    "on_forehead": {
+      "ko": "이마에",
+      "en": "at the forehead",
+      "ja": "額のところ",
+      "hi": "माथे पर"
+    },
+    "on_chin": {
+      "ko": "턱에",
+      "en": "at the chin",
+      "ja": "あごのところ",
+      "hi": "ठुड्डी पर"
+    },
+    "on_cheek": {
+      "ko": "볼에",
+      "en": "at the cheek",
+      "ja": "頬のところ",
+      "hi": "गाल पर"
+    },
+    "above_head": {
+      "ko": "머리 위",
+      "en": "above the head",
+      "ja": "頭の上",
+      "hi": "सिर के ऊपर"
+    },
+    "beside_ear": {
+      "ko": "귀 옆",
+      "en": "beside the ear",
+      "ja": "耳の横",
+      "hi": "कान के पास"
+    },
+    "below_chin": {
+      "ko": "턱 아래",
+      "en": "below the chin",
+      "ja": "あごの下",
+      "hi": "ठुड्डी के नीचे"
+    },
+    "beside_face": {
+      "ko": "얼굴 옆",
+      "en": "beside the face",
+      "ja": "顔の横",
+      "hi": "चेहरे के पास"
+    },
+    "in_front_of_body": {
+      "ko": "몸 앞",
+      "en": "in front of the body",
+      "ja": "体の前",
+      "hi": "शरीर के सामने"
+    },
+    "hand_only": {
+      "ko": "얼굴 없이 손만 보임",
+      "en": "only the hand is in view",
+      "ja": "手だけが映っている",
+      "hi": "केवल हाथ दिख रहा है"
+    }
+  },
+  "render_templates": {
+    "block_header": {
+      "ko": "[카메라 관찰 — 참고용, 틀릴 수 있음. 외모는 언급하지 말 것]",
+      "en": "[Camera observation — for reference, may be wrong. Do not comment on appearance]",
+      "ja": "[カメラ観察 — 参考情報、誤りの可能性あり。外見には触れないこと]",
+      "hi": "[कैमरा अवलोकन — केवल संदर्भ के लिए, गलत हो सकता है। रूप-रंग पर टिप्पणी न करें]"
+    },
+    "hedge": {
+      "ko": "{x}처럼 보임",
+      "en": "looks like: {x}",
+      "ja": "{x}ように見える",
+      "hi": "ऐसा लगता है: {x}"
+    },
+    "side_where": {
+      "ko": "{side}, {where}",
+      "en": "{side}, {where}",
+      "ja": "{side}、{where}",
+      "hi": "{side}, {where}"
+    },
+    "for_s": {
+      "ko": "{n}초째",
+      "en": "for {n}s",
+      "ja": "{n}秒間",
+      "hi": "{n} सेकंड से"
+    },
+    "ago_s": {
+      "ko": "{n}초 전",
+      "en": "{n}s ago",
+      "ja": "{n}秒前",
+      "hi": "{n} सेकंड पहले"
+    },
+    "count_5m": {
+      "ko": "최근 5분에 {n}번째",
+      "en": "{n} times in the last 5 min",
+      "ja": "直近5分で{n}回目",
+      "hi": "पिछले 5 मिनट में {n}वीं बार"
+    },
+    "gap_s": {
+      "ko": "{n}초 동안 안 보였음",
+      "en": "was out of view for {n}s",
+      "ja": "{n}秒間映っていなかった",
+      "hi": "{n} सेकंड तक नहीं दिखे"
+    }
+  },
+  "guidance": {
+    "ko": "카메라가 확률적으로 추정한 모습이며 사용자가 한 말이 아님. 이것으로 감정·외모를 추측하지 말고, 매번 언급하지 말 것. 사용자의 말과 다르면 말을 우선하되, 어긋남을 자연스럽게 물어볼 수 있음.",
+    "en": "These are probabilistic camera estimates, not the user's words. Do not infer emotions or appearance from them, and do not bring them up every turn. If they conflict with what the user says, trust the user's words; you may gently ask about the mismatch.",
+    "ja": "カメラによる確率的な推定であり、ユーザーの発言ではない。ここから感情や外見を推測せず、毎回触れないこと。ユーザーの言葉と食い違う場合は言葉を優先し、ずれを自然に尋ねてもよい。",
+    "hi": "ये कैमरे के संभाव्य अनुमान हैं, उपयोगकर्ता के शब्द नहीं। इनसे भावनाओं या रूप-रंग का अनुमान न लगाएँ, और हर बार इनका ज़िक्र न करें। अगर ये उपयोगकर्ता की बात से मेल न खाएँ तो उनकी बात को प्राथमिकता दें; चाहें तो इस अंतर के बारे में स्वाभाविक रूप से पूछ सकते हैं।"
+  },
+  "keys": {
+    "status.multiple_people": {
+      "kind": "status",
+      "confidence": "normal",
+      "text": {
+        "ko": "화면에 여러 사람이 있어 관찰을 멈춤",
+        "en": "several people in view; observation paused",
+        "ja": "複数人が映っているため観察を停止中",
+        "hi": "कई लोग दिख रहे हैं; अवलोकन रुका हुआ"
+      }
+    },
+    "presence.absent": {
+      "kind": "status",
+      "confidence": "normal",
+      "text": {
+        "ko": "화면에 사람이 안 보임",
+        "en": "no one visible on camera",
+        "ja": "画面に人が映っていない",
+        "hi": "कैमरे में कोई नहीं दिख रहा"
+      }
+    },
+    "presence.returned": {
+      "kind": "event",
+      "confidence": "normal",
+      "countable": true,
+      "fields": [
+        "gap_s"
+      ],
+      "text": {
+        "ko": "화면에 돌아옴",
+        "en": "came back into view",
+        "ja": "画面に戻ってきた",
+        "hi": "फिर से कैमरे में आए"
+      }
+    },
+    "screen.dark": {
+      "kind": "status",
+      "confidence": "normal",
+      "text": {
+        "ko": "화면이 어두움",
+        "en": "camera image is dark",
+        "ja": "画面が暗い",
+        "hi": "कैमरे की तस्वीर अँधेरी है"
+      }
+    },
+    "screen.bright": {
+      "kind": "status",
+      "confidence": "normal",
+      "text": {
+        "ko": "화면이 너무 밝음",
+        "en": "camera image is overexposed",
+        "ja": "画面が明るすぎる",
+        "hi": "कैमरे की तस्वीर बहुत चमकीली है"
+      }
+    },
+    "face.smile": {
+      "kind": "state",
+      "confidence": "normal",
+      "text": {
+        "ko": "웃는 표정",
+        "en": "smiling expression",
+        "ja": "笑顔の表情",
+        "hi": "मुस्कुराता चेहरा"
+      }
+    },
+    "face.frown": {
+      "kind": "state",
+      "confidence": "low",
+      "text": {
+        "ko": "찡그린 표정",
+        "en": "frowning expression",
+        "ja": "しかめた表情",
+        "hi": "त्योरी चढ़ा चेहरा"
+      }
+    },
+    "face.mouth_open": {
+      "kind": "state",
+      "confidence": "normal",
+      "countable": true,
+      "text": {
+        "ko": "입을 크게 벌림",
+        "en": "mouth wide open",
+        "ja": "口を大きく開けている",
+        "hi": "मुँह पूरा खुला"
+      }
+    },
+    "face.mouth_slightly_open": {
+      "kind": "state",
+      "confidence": "low",
+      "text": {
+        "ko": "입을 살짝 벌림",
+        "en": "mouth slightly open",
+        "ja": "口を少し開けている",
+        "hi": "मुँह थोड़ा खुला"
+      }
+    },
+    "face.mouth_corners_up": {
+      "kind": "state",
+      "confidence": "low",
+      "text": {
+        "ko": "입꼬리가 평소보다 올라감",
+        "en": "mouth corners higher than usual",
+        "ja": "口角がいつもより上がっている",
+        "hi": "होंठों के कोने सामान्य से ऊपर"
+      }
+    },
+    "face.mouth_corners_down": {
+      "kind": "state",
+      "confidence": "low",
+      "text": {
+        "ko": "입꼬리가 평소보다 내려감",
+        "en": "mouth corners lower than usual",
+        "ja": "口角がいつもより下がっている",
+        "hi": "होंठों के कोने सामान्य से नीचे"
+      }
+    },
+    "face.mouth_stretched": {
+      "kind": "state",
+      "confidence": "low",
+      "text": {
+        "ko": "입이 옆으로 넓어짐",
+        "en": "mouth stretched sideways",
+        "ja": "口が横に広がっている",
+        "hi": "मुँह बगल में फैला हुआ"
+      }
+    },
+    "face.lips_pursed": {
+      "kind": "state",
+      "confidence": "low",
+      "text": {
+        "ko": "입술을 오므림",
+        "en": "lips pursed",
+        "ja": "唇をすぼめている",
+        "hi": "होंठ सिकोड़े हुए"
+      }
+    },
+    "face.tongue_out": {
+      "kind": "state",
+      "confidence": "normal",
+      "countable": true,
+      "text": {
+        "ko": "혀를 내밂",
+        "en": "tongue sticking out",
+        "ja": "舌を出している",
+        "hi": "जीभ बाहर निकली हुई"
+      }
+    },
+    "face.mouth_covered": {
+      "kind": "state",
+      "confidence": "normal",
+      "text": {
+        "ko": "손이 입을 가림",
+        "en": "hand covering the mouth",
+        "ja": "手で口が隠れている",
+        "hi": "हाथ से मुँह ढका हुआ"
+      }
+    },
+    "face.eyes_covered": {
+      "kind": "state",
+      "confidence": "normal",
+      "text": {
+        "ko": "손이 눈을 가림",
+        "en": "hand covering the eyes",
+        "ja": "手で目が隠れている",
+        "hi": "हाथ से आँखें ढकी हुई"
+      }
+    },
+    "face.eyes_uncovered": {
+      "kind": "event",
+      "confidence": "low",
+      "text": {
+        "ko": "손으로 눈을 가렸다가 뗌",
+        "en": "covered the eyes with a hand, then uncovered",
+        "ja": "手で目を隠してから離した",
+        "hi": "हाथ से आँखें ढकीं, फिर हटाया"
+      }
+    },
+    "eyes.closed": {
+      "kind": "state",
+      "confidence": "normal",
+      "countable": true,
+      "text": {
+        "ko": "두 눈을 감음",
+        "en": "both eyes closed",
+        "ja": "両目を閉じている",
+        "hi": "दोनों आँखें बंद"
+      }
+    },
+    "eyes.one_closed": {
+      "kind": "state",
+      "confidence": "low",
+      "text": {
+        "ko": "한쪽 눈만 감음",
+        "en": "one eye closed",
+        "ja": "片目だけ閉じている",
+        "hi": "एक आँख बंद"
+      }
+    },
+    "eyes.wink": {
+      "kind": "event",
+      "confidence": "low",
+      "countable": true,
+      "text": {
+        "ko": "한쪽 눈을 찡긋함",
+        "en": "winked one eye",
+        "ja": "片目をつぶった（ウインク）",
+        "hi": "एक आँख मारी (विंक)"
+      }
+    },
+    "eyes.narrowed": {
+      "kind": "state",
+      "confidence": "low",
+      "text": {
+        "ko": "평소보다 눈을 가늘게 뜸",
+        "en": "eyes narrower than usual",
+        "ja": "いつもより目を細めている",
+        "hi": "आँखें सामान्य से संकरी"
+      }
+    },
+    "eyes.blinking_often": {
+      "kind": "state",
+      "confidence": "low",
+      "text": {
+        "ko": "눈을 자주 깜빡임",
+        "en": "blinking frequently",
+        "ja": "まばたきが多い",
+        "hi": "बार-बार पलकें झपकाना"
+      }
+    },
+    "eyes.looking_aside": {
+      "kind": "state",
+      "confidence": "low",
+      "text": {
+        "ko": "시선이 옆을 향함",
+        "en": "gaze directed to the side",
+        "ja": "視線が横を向いている",
+        "hi": "नज़र बगल की ओर"
+      }
+    },
+    "brows.lowered": {
+      "kind": "state",
+      "confidence": "low",
+      "text": {
+        "ko": "눈썹이 평소보다 내려감",
+        "en": "eyebrows lower than usual",
+        "ja": "眉がいつもより下がっている",
+        "hi": "भौंहें सामान्य से नीचे"
+      }
+    },
+    "brows.raised": {
+      "kind": "state",
+      "confidence": "low",
+      "text": {
+        "ko": "눈썹이 평소보다 올라감",
+        "en": "eyebrows higher than usual",
+        "ja": "眉がいつもより上がっている",
+        "hi": "भौंहें सामान्य से ऊपर"
+      }
+    },
+    "head.turned_away": {
+      "kind": "state",
+      "confidence": "normal",
+      "text": {
+        "ko": "고개를 옆으로 돌림",
+        "en": "head turned to the side",
+        "ja": "顔を横に向けている",
+        "hi": "सिर बगल की ओर मुड़ा"
+      }
+    },
+    "head.turned_slightly": {
+      "kind": "state",
+      "confidence": "normal",
+      "text": {
+        "ko": "고개를 살짝 돌림",
+        "en": "head turned slightly",
+        "ja": "顔を少し横に向けている",
+        "hi": "सिर थोड़ा मुड़ा"
+      }
+    },
+    "head.down": {
+      "kind": "state",
+      "confidence": "normal",
+      "text": {
+        "ko": "고개를 숙임",
+        "en": "head lowered",
+        "ja": "うつむいている",
+        "hi": "सिर झुका हुआ"
+      }
+    },
+    "head.up": {
+      "kind": "state",
+      "confidence": "normal",
+      "text": {
+        "ko": "고개를 듦",
+        "en": "head raised",
+        "ja": "顔を上げている",
+        "hi": "सिर ऊपर उठा हुआ"
+      }
+    },
+    "head.tilted": {
+      "kind": "state",
+      "confidence": "normal",
+      "text": {
+        "ko": "고개를 옆으로 기울임",
+        "en": "head tilted to one side",
+        "ja": "首をかしげている",
+        "hi": "सिर एक ओर झुका"
+      }
+    },
+    "head.nod": {
+      "kind": "event",
+      "confidence": "low",
+      "text": {
+        "ko": "고개를 위아래로 끄덕임",
+        "en": "nodded (head moved down and back up)",
+        "ja": "うなずいた",
+        "hi": "सिर ऊपर-नीचे हिलाया"
+      }
+    },
+    "head.shake": {
+      "kind": "event",
+      "confidence": "low",
+      "text": {
+        "ko": "고개를 좌우로 저음",
+        "en": "shook head side to side",
+        "ja": "首を横に振った",
+        "hi": "सिर दाएँ-बाएँ हिलाया"
+      }
+    },
+    "position.very_close": {
+      "kind": "state",
+      "confidence": "normal",
+      "text": {
+        "ko": "카메라에 아주 가까이 있음",
+        "en": "very close to the camera",
+        "ja": "カメラにとても近い",
+        "hi": "कैमरे के बहुत पास"
+      }
+    },
+    "position.far": {
+      "kind": "state",
+      "confidence": "normal",
+      "text": {
+        "ko": "카메라에서 멀리 있음",
+        "en": "far from the camera",
+        "ja": "カメラから遠い",
+        "hi": "कैमरे से दूर"
+      }
+    },
+    "position.cut_off": {
+      "kind": "state",
+      "confidence": "normal",
+      "text": {
+        "ko": "얼굴이 화면 밖으로 잘림",
+        "en": "face partly out of frame",
+        "ja": "顔が画面から一部はみ出している",
+        "hi": "चेहरा फ्रेम से आंशिक रूप से बाहर"
+      }
+    },
+    "position.at_edge": {
+      "kind": "state",
+      "confidence": "normal",
+      "text": {
+        "ko": "화면 가장자리에 있음",
+        "en": "at the edge of the frame",
+        "ja": "画面の端にいる",
+        "hi": "फ्रेम के किनारे पर"
+      }
+    },
+    "hand.thumbs_up": {
+      "kind": "state",
+      "confidence": "normal",
+      "fields": [
+        "side",
+        "where"
+      ],
+      "text": {
+        "ko": "엄지를 세움",
+        "en": "thumbs-up hand shape",
+        "ja": "親指を立てている",
+        "hi": "अंगूठा ऊपर"
+      }
+    },
+    "hand.thumbs_down": {
+      "kind": "state",
+      "confidence": "normal",
+      "fields": [
+        "side",
+        "where"
+      ],
+      "text": {
+        "ko": "엄지를 아래로 내림",
+        "en": "thumbs-down hand shape",
+        "ja": "親指を下に向けている",
+        "hi": "अंगूठा नीचे"
+      }
+    },
+    "hand.v_sign": {
+      "kind": "state",
+      "confidence": "normal",
+      "fields": [
+        "side",
+        "where"
+      ],
+      "text": {
+        "ko": "브이 손 모양",
+        "en": "V-sign hand shape",
+        "ja": "ピースサインの形",
+        "hi": "उँगलियों से V का निशान"
+      }
+    },
+    "hand.open_palm": {
+      "kind": "state",
+      "confidence": "normal",
+      "fields": [
+        "side",
+        "where"
+      ],
+      "text": {
+        "ko": "손바닥을 폄",
+        "en": "open palm",
+        "ja": "手のひらを開いている",
+        "hi": "खुली हथेली"
+      }
+    },
+    "hand.fist": {
+      "kind": "state",
+      "confidence": "normal",
+      "fields": [
+        "side",
+        "where"
+      ],
+      "text": {
+        "ko": "주먹을 쥠",
+        "en": "closed fist",
+        "ja": "拳を握っている",
+        "hi": "बंद मुट्ठी"
+      }
+    },
+    "hand.point": {
+      "kind": "state",
+      "confidence": "normal",
+      "fields": [
+        "side",
+        "where"
+      ],
+      "text": {
+        "ko": "검지를 폄",
+        "en": "index finger extended",
+        "ja": "人差し指を立てている",
+        "hi": "तर्जनी उँगली उठी हुई"
+      }
+    },
+    "hand.middle_finger": {
+      "kind": "state",
+      "confidence": "normal",
+      "fields": [
+        "side",
+        "where"
+      ],
+      "text": {
+        "ko": "가운뎃손가락만 세운 손 모양",
+        "en": "only the middle finger raised",
+        "ja": "中指だけを立てている",
+        "hi": "केवल बीच की उँगली उठी हुई"
+      }
+    },
+    "hand.ok": {
+      "kind": "state",
+      "confidence": "normal",
+      "fields": [
+        "side",
+        "where"
+      ],
+      "text": {
+        "ko": "오케이 손 모양",
+        "en": "OK hand shape",
+        "ja": "OKサインの形",
+        "hi": "उँगलियों से OK का निशान"
+      }
+    },
+    "hand.pinky": {
+      "kind": "state",
+      "confidence": "normal",
+      "fields": [
+        "side",
+        "where"
+      ],
+      "text": {
+        "ko": "새끼손가락만 세움",
+        "en": "only the pinky raised",
+        "ja": "小指だけを立てている",
+        "hi": "केवल छोटी उँगली उठी हुई"
+      }
+    },
+    "hand.call": {
+      "kind": "state",
+      "confidence": "normal",
+      "fields": [
+        "side",
+        "where"
+      ],
+      "text": {
+        "ko": "엄지와 새끼손가락만 폄(전화 모양)",
+        "en": "thumb and pinky extended (phone shape)",
+        "ja": "親指と小指だけを伸ばしている（電話の形）",
+        "hi": "अंगूठा और छोटी उँगली फैली (फ़ोन का आकार)"
+      }
+    },
+    "hand.rock": {
+      "kind": "state",
+      "confidence": "normal",
+      "fields": [
+        "side",
+        "where"
+      ],
+      "text": {
+        "ko": "검지와 새끼손가락만 폄",
+        "en": "index and pinky extended",
+        "ja": "人差し指と小指だけを伸ばしている",
+        "hi": "तर्जनी और छोटी उँगली फैली"
+      }
+    },
+    "hand.finger_gun": {
+      "kind": "state",
+      "confidence": "normal",
+      "fields": [
+        "side",
+        "where"
+      ],
+      "text": {
+        "ko": "엄지·검지·중지를 폄(손가락 총 모양)",
+        "en": "thumb, index and middle extended (finger-gun shape)",
+        "ja": "親指・人差し指・中指を伸ばしている（指鉄砲の形）",
+        "hi": "अंगूठा, तर्जनी और बीच की उँगली फैली (बंदूक का आकार)"
+      }
+    },
+    "hand.l_sign": {
+      "kind": "state",
+      "confidence": "normal",
+      "fields": [
+        "side",
+        "where"
+      ],
+      "text": {
+        "ko": "엄지와 검지로 L 모양",
+        "en": "L shape with thumb and index",
+        "ja": "親指と人差し指でLの形",
+        "hi": "अंगूठे और तर्जनी से L आकार"
+      }
+    },
+    "hand.finger_heart": {
+      "kind": "state",
+      "confidence": "low",
+      "fields": [
+        "side",
+        "where"
+      ],
+      "text": {
+        "ko": "손가락 하트 모양",
+        "en": "finger-heart shape",
+        "ja": "指ハートの形",
+        "hi": "उँगलियों से दिल का आकार"
+      }
+    },
+    "hand.visible": {
+      "kind": "state",
+      "confidence": "normal",
+      "fields": [
+        "side",
+        "where"
+      ],
+      "text": {
+        "ko": "손이 보임",
+        "en": "a hand is visible",
+        "ja": "手が見えている",
+        "hi": "हाथ दिख रहा है"
+      }
+    },
+    "hand.wave": {
+      "kind": "event",
+      "confidence": "low",
+      "countable": true,
+      "fields": [
+        "side",
+        "where"
+      ],
+      "text": {
+        "ko": "손을 흔듦",
+        "en": "waved a hand",
+        "ja": "手を振った",
+        "hi": "हाथ हिलाया"
+      }
+    },
+    "hands.heart": {
+      "kind": "state",
+      "confidence": "normal",
+      "text": {
+        "ko": "두 손으로 하트 모양",
+        "en": "heart shape with both hands",
+        "ja": "両手でハートの形",
+        "hi": "दोनों हाथों से दिल का आकार"
+      }
+    },
+    "hands.palms_together": {
+      "kind": "state",
+      "confidence": "normal",
+      "text": {
+        "ko": "두 손을 모음",
+        "en": "palms pressed together",
+        "ja": "両手を合わせている",
+        "hi": "दोनों हथेलियाँ जुड़ी हुई"
+      }
+    },
+    "hands.t_sign": {
+      "kind": "state",
+      "confidence": "normal",
+      "text": {
+        "ko": "두 손으로 T 모양",
+        "en": "T shape with both hands",
+        "ja": "両手でTの形",
+        "hi": "दोनों हाथों से T आकार"
+      }
+    },
+    "hands.x_sign": {
+      "kind": "state",
+      "confidence": "normal",
+      "text": {
+        "ko": "두 손·팔로 X 표시",
+        "en": "X sign with hands or arms",
+        "ja": "両手・両腕でXの形",
+        "hi": "हाथों या बाँहों से X का निशान"
+      }
+    },
+    "hands.frame": {
+      "kind": "state",
+      "confidence": "normal",
+      "text": {
+        "ko": "두 손으로 네모 틀 모양",
+        "en": "rectangular frame made with both hands",
+        "ja": "両手で四角い枠の形",
+        "hi": "दोनों हाथों से चौकोर फ्रेम"
+      }
+    },
+    "hands.touching": {
+      "kind": "state",
+      "confidence": "low",
+      "text": {
+        "ko": "두 손이 맞닿음",
+        "en": "both hands touching",
+        "ja": "両手が触れ合っている",
+        "hi": "दोनों हाथ आपस में छू रहे हैं"
+      }
+    },
+    "body.arms_up": {
+      "kind": "state",
+      "confidence": "low",
+      "countable": true,
+      "text": {
+        "ko": "두 팔을 머리 위로 올림",
+        "en": "both arms raised above the head",
+        "ja": "両腕を頭の上に上げている",
+        "hi": "दोनों बाँहें सिर के ऊपर"
+      }
+    },
+    "body.leaning": {
+      "kind": "state",
+      "confidence": "low",
+      "text": {
+        "ko": "몸을 옆으로 기울임",
+        "en": "body leaning sideways",
+        "ja": "体を横に傾けている",
+        "hi": "शरीर बगल में झुका"
+      }
+    },
+    "body.lying": {
+      "kind": "state",
+      "confidence": "low",
+      "text": {
+        "ko": "누운 자세",
+        "en": "lying down",
+        "ja": "横になっている",
+        "hi": "लेटे हुए"
+      }
+    },
+    "scene.eating": {
+      "kind": "state",
+      "confidence": "normal",
+      "text": {
+        "ko": "뭔가 먹는 중",
+        "en": "eating something",
+        "ja": "何かを食べている",
+        "hi": "कुछ खा रहे हैं"
+      }
+    },
+    "scene.drinking": {
+      "kind": "state",
+      "confidence": "normal",
+      "text": {
+        "ko": "뭔가 마시는 중",
+        "en": "drinking something",
+        "ja": "何かを飲んでいる",
+        "hi": "कुछ पी रहे हैं"
+      }
+    },
+    "scene.food_visible": {
+      "kind": "state",
+      "confidence": "normal",
+      "text": {
+        "ko": "음식이 보임",
+        "en": "food is visible",
+        "ja": "食べ物が見える",
+        "hi": "खाना दिख रहा है"
+      }
+    },
+    "scene.drink_visible": {
+      "kind": "state",
+      "confidence": "normal",
+      "text": {
+        "ko": "마실 것이 보임",
+        "en": "a drink is visible",
+        "ja": "飲み物が見える",
+        "hi": "पेय दिख रहा है"
+      }
+    },
+    "scene.brushing_teeth": {
+      "kind": "state",
+      "confidence": "normal",
+      "text": {
+        "ko": "양치하는 중",
+        "en": "brushing teeth",
+        "ja": "歯を磨いている",
+        "hi": "दाँत ब्रश कर रहे हैं"
+      }
+    },
+    "scene.in_vehicle": {
+      "kind": "state",
+      "confidence": "normal",
+      "text": {
+        "ko": "차 안",
+        "en": "inside a vehicle",
+        "ja": "車の中",
+        "hi": "वाहन के अंदर"
+      }
+    },
+    "scene.headphones": {
+      "kind": "state",
+      "confidence": "normal",
+      "text": {
+        "ko": "헤드폰을 씀",
+        "en": "wearing headphones",
+        "ja": "ヘッドホンをつけている",
+        "hi": "हेडफ़ोन लगाए हुए"
+      }
+    },
+    "scene.holding_instrument": {
+      "kind": "state",
+      "confidence": "normal",
+      "text": {
+        "ko": "악기를 들고 있음",
+        "en": "holding a musical instrument",
+        "ja": "楽器を持っている",
+        "hi": "वाद्य यंत्र पकड़े हुए"
+      }
+    },
+    "scene.instrument_visible": {
+      "kind": "state",
+      "confidence": "normal",
+      "text": {
+        "ko": "악기가 보임",
+        "en": "a musical instrument is visible",
+        "ja": "楽器が見える",
+        "hi": "वाद्य यंत्र दिख रहा है"
+      }
+    },
+    "scene.cooking": {
+      "kind": "state",
+      "confidence": "normal",
+      "text": {
+        "ko": "요리하는 중",
+        "en": "cooking",
+        "ja": "料理をしている",
+        "hi": "खाना बना रहे हैं"
+      }
+    },
+    "scene.smoking": {
+      "kind": "state",
+      "confidence": "normal",
+      "text": {
+        "ko": "담배를 피우는 중",
+        "en": "smoking",
+        "ja": "タバコを吸っている",
+        "hi": "धूम्रपान कर रहे हैं"
+      }
+    },
+    "scene.holding_game_device": {
+      "kind": "state",
+      "confidence": "normal",
+      "text": {
+        "ko": "게임기를 잡고 있음",
+        "en": "holding a game controller",
+        "ja": "ゲーム機を持っている",
+        "hi": "गेम कंट्रोलर पकड़े हुए"
+      }
+    },
+    "scene.game_device_visible": {
+      "kind": "state",
+      "confidence": "normal",
+      "text": {
+        "ko": "게임기가 보임",
+        "en": "a game device is visible",
+        "ja": "ゲーム機が見える",
+        "hi": "गेम डिवाइस दिख रहा है"
+      }
+    },
+    "scene.outdoors": {
+      "kind": "state",
+      "confidence": "low",
+      "text": {
+        "ko": "바깥",
+        "en": "outdoors",
+        "ja": "屋外",
+        "hi": "बाहर खुले में"
+      }
+    },
+    "scene.book": {
+      "kind": "state",
+      "confidence": "low",
+      "text": {
+        "ko": "책이 보임",
+        "en": "a book is visible",
+        "ja": "本が見える",
+        "hi": "किताब दिख रही है"
+      }
+    },
+    "scene.makeup": {
+      "kind": "state",
+      "confidence": "low",
+      "text": {
+        "ko": "화장하는 중",
+        "en": "applying makeup",
+        "ja": "化粧をしている",
+        "hi": "मेकअप कर रहे हैं"
+      }
+    },
+    "scene.phone_at_ear": {
+      "kind": "state",
+      "confidence": "low",
+      "text": {
+        "ko": "다른 전화기를 귀에 댐",
+        "en": "another phone held to the ear",
+        "ja": "別の電話を耳に当てている",
+        "hi": "दूसरा फ़ोन कान पर लगाए हुए"
+      }
+    },
+    "scene.cat": {
+      "kind": "state",
+      "confidence": "normal",
+      "text": {
+        "ko": "고양이가 보임",
+        "en": "a cat is visible",
+        "ja": "猫が見える",
+        "hi": "बिल्ली दिख रही है"
+      }
+    },
+    "scene.dog": {
+      "kind": "state",
+      "confidence": "normal",
+      "text": {
+        "ko": "강아지가 보임",
+        "en": "a dog is visible",
+        "ja": "犬が見える",
+        "hi": "कुत्ता दिख रहा है"
+      }
+    },
+    "scene.pet": {
+      "kind": "state",
+      "confidence": "low",
+      "text": {
+        "ko": "반려동물이 함께 있음",
+        "en": "a pet is present",
+        "ja": "ペットがいる",
+        "hi": "पालतू जानवर साथ में है"
+      }
+    },
+    "sound.laugh": {
+      "kind": "event",
+      "confidence": "low",
+      "countable": true,
+      "text": {
+        "ko": "웃음소리",
+        "en": "laughter",
+        "ja": "笑い声",
+        "hi": "हँसी की आवाज़"
+      }
+    },
+    "sound.cough": {
+      "kind": "event",
+      "confidence": "low",
+      "countable": true,
+      "text": {
+        "ko": "기침 소리",
+        "en": "coughing",
+        "ja": "咳の音",
+        "hi": "खाँसी की आवाज़"
+      }
+    },
+    "sound.sneeze": {
+      "kind": "event",
+      "confidence": "low",
+      "countable": true,
+      "text": {
+        "ko": "재채기 소리",
+        "en": "sneezing",
+        "ja": "くしゃみの音",
+        "hi": "छींक की आवाज़"
+      }
+    },
+    "sound.clap": {
+      "kind": "event",
+      "confidence": "low",
+      "text": {
+        "ko": "박수 소리",
+        "en": "clapping",
+        "ja": "拍手の音",
+        "hi": "ताली की आवाज़"
+      }
+    },
+    "sound.finger_snap": {
+      "kind": "event",
+      "confidence": "low",
+      "text": {
+        "ko": "손가락 튕기는 소리",
+        "en": "finger snapping",
+        "ja": "指を鳴らす音",
+        "hi": "चुटकी बजाने की आवाज़"
+      }
+    },
+    "sound.sigh": {
+      "kind": "event",
+      "confidence": "low",
+      "countable": true,
+      "text": {
+        "ko": "한숨 소리",
+        "en": "a sigh",
+        "ja": "ため息の音",
+        "hi": "आह भरने की आवाज़"
+      }
+    },
+    "sound.hiccup": {
+      "kind": "event",
+      "confidence": "low",
+      "text": {
+        "ko": "딸꾹질 소리",
+        "en": "hiccups",
+        "ja": "しゃっくりの音",
+        "hi": "हिचकी की आवाज़"
+      }
+    },
+    "sound.snore": {
+      "kind": "event",
+      "confidence": "low",
+      "text": {
+        "ko": "코 고는 소리",
+        "en": "snoring",
+        "ja": "いびきの音",
+        "hi": "खर्राटे की आवाज़"
+      }
+    },
+    "sound.nose_blow": {
+      "kind": "event",
+      "confidence": "low",
+      "text": {
+        "ko": "코 푸는 소리",
+        "en": "nose blowing",
+        "ja": "鼻をかむ音",
+        "hi": "नाक साफ़ करने की आवाज़"
+      }
+    },
+    "sound.singing": {
+      "kind": "event",
+      "confidence": "low",
+      "text": {
+        "ko": "노래·흥얼거리는 소리",
+        "en": "singing or humming",
+        "ja": "歌・鼻歌の声",
+        "hi": "गाने या गुनगुनाने की आवाज़"
+      }
+    },
+    "sound.whistle": {
+      "kind": "event",
+      "confidence": "low",
+      "text": {
+        "ko": "휘파람 소리",
+        "en": "whistling",
+        "ja": "口笛の音",
+        "hi": "सीटी की आवाज़"
+      }
+    },
+    "sound.whisper": {
+      "kind": "event",
+      "confidence": "low",
+      "text": {
+        "ko": "속삭이는 소리",
+        "en": "whispering",
+        "ja": "ささやき声",
+        "hi": "फुसफुसाहट"
+      }
+    },
+    "sound.shout": {
+      "kind": "event",
+      "confidence": "low",
+      "text": {
+        "ko": "큰 소리(외침)",
+        "en": "shouting",
+        "ja": "叫び声",
+        "hi": "चिल्लाने की आवाज़"
+      }
+    },
+    "sound.crying": {
+      "kind": "event",
+      "confidence": "low",
+      "text": {
+        "ko": "우는 소리",
+        "en": "crying sound",
+        "ja": "泣き声",
+        "hi": "रोने की आवाज़"
+      }
+    },
+    "sound.music": {
+      "kind": "event",
+      "confidence": "low",
+      "text": {
+        "ko": "음악 소리",
+        "en": "music",
+        "ja": "音楽",
+        "hi": "संगीत की आवाज़"
+      }
+    },
+    "sound.dog_bark": {
+      "kind": "event",
+      "confidence": "low",
+      "text": {
+        "ko": "개 짖는 소리",
+        "en": "a dog barking",
+        "ja": "犬の鳴き声",
+        "hi": "कुत्ते के भौंकने की आवाज़"
+      }
+    },
+    "sound.cat_meow": {
+      "kind": "event",
+      "confidence": "low",
+      "text": {
+        "ko": "고양이 소리",
+        "en": "a cat meowing",
+        "ja": "猫の鳴き声",
+        "hi": "बिल्ली की आवाज़"
+      }
+    },
+    "sound.doorbell": {
+      "kind": "event",
+      "confidence": "low",
+      "text": {
+        "ko": "초인종 소리",
+        "en": "a doorbell",
+        "ja": "インターホンの音",
+        "hi": "दरवाज़े की घंटी"
+      }
+    },
+    "sound.knock": {
+      "kind": "event",
+      "confidence": "low",
+      "text": {
+        "ko": "노크 소리",
+        "en": "knocking",
+        "ja": "ノックの音",
+        "hi": "दरवाज़ा खटखटाने की आवाज़"
+      }
+    },
+    "sound.phone_ring": {
+      "kind": "event",
+      "confidence": "low",
+      "text": {
+        "ko": "전화벨 소리",
+        "en": "a phone ringing",
+        "ja": "電話の着信音",
+        "hi": "फ़ोन की घंटी"
+      }
+    },
+    "sound.alarm": {
+      "kind": "event",
+      "confidence": "low",
+      "text": {
+        "ko": "알람 소리",
+        "en": "an alarm",
+        "ja": "アラーム音",
+        "hi": "अलार्म की आवाज़"
+      }
+    },
+    "sound.typing": {
+      "kind": "event",
+      "confidence": "low",
+      "text": {
+        "ko": "키보드 치는 소리",
+        "en": "keyboard typing",
+        "ja": "キーボードを打つ音",
+        "hi": "कीबोर्ड टाइप करने की आवाज़"
+      }
+    },
+    "sound.eating": {
+      "kind": "event",
+      "confidence": "low",
+      "text": {
+        "ko": "먹는 소리",
+        "en": "chewing or eating sounds",
+        "ja": "食べる音",
+        "hi": "चबाने या खाने की आवाज़"
+      }
+    },
+    "sound.toothbrush": {
+      "kind": "event",
+      "confidence": "low",
+      "text": {
+        "ko": "양치하는 소리",
+        "en": "toothbrushing",
+        "ja": "歯磨きの音",
+        "hi": "ब्रश करने की आवाज़"
+      }
+    },
+    "sound.hair_dryer": {
+      "kind": "event",
+      "confidence": "low",
+      "text": {
+        "ko": "드라이기 소리",
+        "en": "a hair dryer",
+        "ja": "ドライヤーの音",
+        "hi": "हेयर ड्रायर की आवाज़"
+      }
+    },
+    "sound.vacuum": {
+      "kind": "event",
+      "confidence": "low",
+      "text": {
+        "ko": "청소기 소리",
+        "en": "a vacuum cleaner",
+        "ja": "掃除機の音",
+        "hi": "वैक्यूम क्लीनर की आवाज़"
+      }
+    },
+    "sound.thunder": {
+      "kind": "event",
+      "confidence": "low",
+      "text": {
+        "ko": "천둥 소리",
+        "en": "thunder",
+        "ja": "雷の音",
+        "hi": "बादल गरजने की आवाज़"
+      }
+    },
+    "sound.rain": {
+      "kind": "event",
+      "confidence": "low",
+      "text": {
+        "ko": "빗소리",
+        "en": "rain",
+        "ja": "雨の音",
+        "hi": "बारिश की आवाज़"
+      }
+    },
+    "sound.siren": {
+      "kind": "event",
+      "confidence": "low",
+      "text": {
+        "ko": "사이렌 소리",
+        "en": "a siren",
+        "ja": "サイレンの音",
+        "hi": "सायरन की आवाज़"
+      }
+    },
+    "device.phone_flat": {
+      "kind": "state",
+      "confidence": "normal",
+      "text": {
+        "ko": "폰이 바닥에 눕혀져 있음",
+        "en": "phone lying flat",
+        "ja": "スマホが平らに置かれている",
+        "hi": "फ़ोन सपाट रखा है"
+      }
+    },
+    "device.phone_shaking": {
+      "kind": "state",
+      "confidence": "low",
+      "text": {
+        "ko": "폰이 많이 흔들림",
+        "en": "phone shaking a lot",
+        "ja": "スマホが大きく揺れている",
+        "hi": "फ़ोन बहुत हिल रहा है"
+      }
+    }
+  }
+}

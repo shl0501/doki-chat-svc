@@ -29,6 +29,7 @@ from relationship_quest_chat.application.run_support import (
 )
 from relationship_quest_chat.domain.chapter.models import MeetingContext
 from relationship_quest_chat.domain.chapter.transcript import ChapterDialogueArchive
+from relationship_quest_chat.domain.prompting.observation import ObservationItem
 from relationship_quest_chat.domain.prompting.split import DialoguePromptInput, OpeningPromptInput
 from relationship_quest_chat.domain.run_execution import RunExecutionState
 from relationship_quest_chat.domain.turn_output import (
@@ -98,16 +99,23 @@ class PipelineTextGenerator:
         self._call_runner = call_runner
         self._pipelines: LruCache[tuple[object, ...], ChapterModelPipeline] = LruCache()
 
-    async def stream(self, job: GenerationJob) -> AsyncIterator[str | GeneratedTurnText]:
+    async def stream(
+        self,
+        job: GenerationJob,
+        *,
+        observation: tuple[ObservationItem, ...] = (),
+    ) -> AsyncIterator[str | GeneratedTurnText]:
+        """`observation`은 이번 턴 프롬프트에만 들어간다. job·대화 행·평가로 흐르지 않는다."""
+
         execution_state = None
         if getattr(self._repository, "execution_state_enabled", False):
             if self._call_runner is not None:
                 execution_state, pipeline, persona, prompt_input = await self._call_runner.run(
-                    self._prepare_execution, job
+                    self._prepare_execution, job, observation=observation
                 )
             else:
                 execution_state, pipeline, persona, prompt_input = await asyncio.to_thread(
-                    self._prepare_execution, job
+                    self._prepare_execution, job, observation=observation
                 )
             snapshot = None
             state_version = execution_state.state_version
@@ -124,6 +132,8 @@ class PipelineTextGenerator:
                 prior_chapter_transcripts=archives,
                 user_display_name=self._user_display_name(persisted),
                 mood=dialogue_mood(snapshot),
+                observation=observation,
+                observation_locale=persisted.locale,
             )
         completed = None
         async with aclosing(
@@ -177,7 +187,12 @@ class PipelineTextGenerator:
             draft_reconciliation_required=bool(getattr(completed, "repaired", False)),
         )
 
-    def _prepare_execution(self, job: GenerationJob):
+    def _prepare_execution(
+        self,
+        job: GenerationJob,
+        *,
+        observation: tuple[ObservationItem, ...] = (),
+    ):
         from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
         from relationship_quest_chat.ports.chapter_run_repository import StaleGenerationClaim
 
@@ -240,6 +255,8 @@ class PipelineTextGenerator:
             prior_chapter_transcripts=tuple(reversed(archives)),
             user_display_name=state.user_display_name or self._pipeline_factory.user_display_name,
             mood=self._execution_mood(state, content),
+            observation=observation,
+            observation_locale=state.locale,
         )
         return (
             state,

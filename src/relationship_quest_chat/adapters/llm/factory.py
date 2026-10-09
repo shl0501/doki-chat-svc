@@ -7,6 +7,7 @@ from relationship_quest_chat.adapters.llm.gemini_native import GeminiNativeTextA
 from relationship_quest_chat.adapters.llm.gemini_openai_compatible import (
     GeminiOpenAICompatibleAuthorClient,
 )
+from relationship_quest_chat.adapters.llm.langfuse_masking import install_observation_mask
 from relationship_quest_chat.adapters.llm.openai_compatible_chat import (
     OpenAICompatibleChatAuthorClient,
 )
@@ -43,6 +44,7 @@ def _gemini_chat(
 ) -> AuthorClient:
     if not langfuse_tracing:
         return GeminiOpenAICompatibleAuthorClient(config=config, api_key=api_key)
+    install_observation_mask()
     # Imported after dotenv and Langfuse client initialization by the CLI.
     from langfuse.openai import OpenAI as LangfuseOpenAI
 
@@ -70,6 +72,7 @@ def _gemini_native(
         raise ValueError("Gemini native adapter does not support Langfuse prompt linking")
     langfuse_client = None
     if langfuse_tracing:
+        install_observation_mask()
         langfuse_client = _langfuse_client()
     return GeminiNativeTextAuthorClient(
         config=config,
@@ -86,6 +89,7 @@ def _openai_compatible_chat(
 ) -> AuthorClient:
     if not langfuse_tracing:
         return OpenAICompatibleChatAuthorClient(config=config, api_key=api_key)
+    install_observation_mask()
     # Imported after dotenv and Langfuse client initialization by the CLI.
     from langfuse.openai import OpenAI as LangfuseOpenAI
 

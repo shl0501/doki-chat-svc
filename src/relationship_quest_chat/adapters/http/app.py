@@ -96,6 +96,7 @@ from relationship_quest_chat.domain.content.aggregates import (
     DEFAULT_CONTENT_LOCALE,
     SUPPORTED_CONTENT_LOCALES,
 )
+from relationship_quest_chat.domain.prompting.observation import parse_turn_observation
 from relationship_quest_chat.operations import admission_phases, command_stages
 from relationship_quest_chat.operations.events import emit_operational_event, is_operational_token
 from relationship_quest_chat.operations.snapshot import (
@@ -679,6 +680,14 @@ _FINALIZE_TTS_OPENAPI_DESCRIPTION = (
 )
 
 
+_OBSERVATION_OPENAPI_DESCRIPTION = (
+    "Optional on-device observation (observation-contract-v1) forwarded by Platform API: "
+    '{"v":1,"camera":"on","items":[{"key","ago_s",...}]}. Used only for this turn\'s '
+    "dialogue prompt on messages:stream; never stored. Invalid parts are dropped silently "
+    "and never fail the turn."
+)
+
+
 class SendMessageBody(BaseModel):
     userMessage: str = Field(min_length=1, max_length=4000)
     clientMessageId: str = Field(min_length=1, max_length=128)
@@ -689,6 +698,9 @@ class SendMessageBody(BaseModel):
         max_length=128,
         description=_LEGACY_TTS_OPENAPI_DESCRIPTION,
     )
+    #: 온디바이스 카메라 관찰(observation-contract-v1). 모양을 여기서 강제하지 않는다 —
+    #: 무엇이 와도 턴은 진행되고, 다시 검증해 통과한 항목만 이번 턴 프롬프트에 쓴다.
+    observation: Any = Field(default=None, description=_OBSERVATION_OPENAPI_DESCRIPTION)
 
     @field_validator("clientMessageId", "userMessage", "ttsClientId", mode="before")
     @classmethod
@@ -1440,12 +1452,14 @@ async def send_message_stream(
     await _inline_calls.run(_store.require_owned_run, run_id, user_id=user_id)
     _reject_tts_when_text_only(body.ttsClientId)
     _validate_inline_input(body.userMessage)
+    observation = parse_turn_observation(body.observation)
     session = await _inline_generation.open(
         run_id,
         body.clientMessageId,
         body.userMessage,
         tts_client_id=body.ttsClientId,
         **({"target_attempt": body.targetAttempt} if body.targetAttempt is not None else {}),
+        **({"observation": observation} if observation else {}),
     )
     return InlineStreamingResponse(
         session,

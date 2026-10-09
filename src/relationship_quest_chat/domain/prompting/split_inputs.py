@@ -21,6 +21,7 @@ from relationship_quest_chat.domain.chapter.transcript import (
     SUCCESSFUL_CHAPTER_TRANSCRIPT_SCHEMA_VERSION,
     ChapterDialogueArchive,
 )
+from relationship_quest_chat.domain.content.aggregates import DEFAULT_CONTENT_LOCALE
 from relationship_quest_chat.domain.objective.models import ObjectiveAct
 from relationship_quest_chat.domain.prompting.hashing import hash_messages
 from relationship_quest_chat.domain.prompting.models import (
@@ -32,6 +33,7 @@ from relationship_quest_chat.domain.prompting.modular_frames import (
     resolve_character_context,
 )
 from relationship_quest_chat.domain.prompting.modular_models import R5Persona
+from relationship_quest_chat.domain.prompting.observation import ObservationItem
 from relationship_quest_chat.domain.prompting.relationship_profiles import (
     ChapterRelationshipProfileSpec,
 )
@@ -54,6 +56,11 @@ class DialoguePromptInput:
     user_display_name: str | None = None
     #: 지금 마음 단계. None이면 챕터 시작 단계로 렌더한다(평가 전, 게이트 없는 챕터).
     mood: MoodStep | None = None
+    #: 이번 턴에만 붙는 카메라 관찰. 비어 있으면 블록을 만들지 않는다(wire 불변).
+    #: 메모리에서만 산다 — 대화 기록·평가 입력·정산 어디에도 들어가지 않는다.
+    observation: tuple[ObservationItem, ...] = ()
+    #: 관찰 블록을 렌더할 언어(run이 pin한 콘텐츠 언어).
+    observation_locale: str = DEFAULT_CONTENT_LOCALE
 
     def __post_init__(self) -> None:
         _validate_common_input(
@@ -65,6 +72,10 @@ class DialoguePromptInput:
         if not self.current_user_message.strip():
             raise ValueError("current user message must not be empty")
         _validate_user_display_name(self.user_display_name)
+        if not isinstance(self.observation, tuple) or any(
+            not isinstance(item, ObservationItem) for item in self.observation
+        ):
+            raise ValueError("observation must be an ObservationItem tuple")
 
 
 @dataclass(frozen=True, slots=True)

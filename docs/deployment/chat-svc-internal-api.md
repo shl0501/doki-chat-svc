@@ -587,6 +587,36 @@ Content-Type: application/json
 }
 ```
 
+#### Optional `observation` (on-device camera observation, contract v1)
+
+Platform API는 iOS가 발화 확정 순간에 찍은 관찰을 검증한 뒤 같은 body의 `observation`으로 그대로
+넘긴다. 형식은 `ondevice-observation` 계약 v1이다(vendored 사본:
+`src/relationship_quest_chat/domain/prompting/resources/observation_contract_v1.json`).
+
+```json
+"observation": {
+  "v": 1,
+  "camera": "on",
+  "items": [
+    { "key": "face.mouth_open", "for_s": 2.4, "ago_s": 0.0, "count_5m": 2 },
+    { "key": "hand.open_palm", "for_s": 1.1, "ago_s": 0.0, "side": "right", "where": "on_mouth" },
+    { "key": "head.nod", "ago_s": 3.2 },
+    { "key": "presence.returned", "ago_s": 8.5, "gap_s": 12 }
+  ]
+}
+```
+
+- chat-svc는 다시 방어적으로 검증한다. `v`가 정수 1이 아니거나 `camera`가 `on`이 아니거나 구조가 깨졌으면
+  관찰 전체를, 모르는 key나 `ago_s`가 0–20 밖인 항목은 그 항목만, 키에 맞지 않는 필드(`side`·`where`·
+  `count_5m`·`gap_s`·이벤트의 `for_s`)는 그 필드만 버린다. 어떤 값이 와도 422나 턴 실패가 되지 않는다.
+- 통과한 항목은 이번 턴 대화 프롬프트에만 SYSTEM 블록 하나로 들어간다(사용자 마지막 말 바로 앞, 지금 마음
+  블록 다음). 블록 언어는 run이 pin한 locale이다. opening·finalize·평가·추천 답변에는 쓰지 않는다.
+- 관찰은 저장하지 않는다. generation job의 `userMessage`, idempotency 비교, 대화 기록, durable event,
+  평가 입력, 정산·전사, 로그에 들어가지 않고 Langfuse 추적에서는 블록이 `[camera observation redacted]`로
+  가려진다. 같은 `clientMessageId` 재시도가 다른 관찰을 실어 와도 같은 메시지다.
+- 관찰이 없거나 렌더할 항목이 없으면 프롬프트 wire는 관찰 도입 전과 같다.
+- `POST /v1/runs/{runId}/messages`(비스트림 수락)는 필드를 받아들이기만 하고 쓰지 않는다.
+
 The success status is `200`, and the media type is `text/event-stream`. Production inline chat-api directly
 produces the provider draft into the attached POST stream, sends the stored `accepted` event first, then live
 draft events for that `generationJobId`, then durable generation events for that job. The PostgreSQL

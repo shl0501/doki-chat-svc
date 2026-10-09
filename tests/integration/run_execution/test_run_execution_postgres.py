@@ -267,6 +267,62 @@ def test_inline_execution_commits_from_thin_state_without_fabricated_snapshot(pg
     assert saved.snapshot.dialogue_turns[-1].character_dialogue == "plain reply"
 
 
+def test_inline_execution_prompt_gets_observation_but_storage_does_not(pg_clean, free_run):
+    import asyncio
+    from types import SimpleNamespace
+
+    from relationship_quest_chat.application.chapter_generation import DialogueCompleted
+    from relationship_quest_chat.application.dialogue import PipelineTextGenerator
+    from relationship_quest_chat.domain.prompting.observation import ObservationItem
+    from tests.support.inline_fakes import inline_service_for
+
+    repository, _ = free_run
+    repository._execution_state_enabled = True
+    observation = (ObservationItem("face.smile", 0.0, for_s=3.0),)
+    inputs = []
+
+    class Pipeline:
+        async def stream_dialogue(self, *, persona, prompt_input):
+            inputs.append(prompt_input)
+            yield DialogueCompleted(SimpleNamespace(dialogue="observed reply", completion=None))
+
+    class Factory:
+        user_display_name = "display"
+
+        def make(self, **kwargs):
+            return Pipeline()
+
+    async def run():
+        service, calls, _ = inline_service_for(
+            repository, PipelineTextGenerator(repository, Factory()))
+        try:
+            session = await service.open(
+                "execution", "observed-inline", "observed user", observation=observation
+            )
+            events = [event async for event in session.events()]
+            assert events[-1].event == "output_ready"
+        finally:
+            await service.aclose()
+            await calls.close()
+
+    asyncio.run(run())
+    assert repository.load_execution("execution", "execution-owner").locale == "ko"
+    assert inputs[0].observation == observation
+    assert inputs[0].observation_locale == "ko"
+    saved = repository.load_run("execution")
+    assert saved.snapshot.dialogue_turns[-1].user_message == "observed user"
+    with pg_clean.connect() as conn:
+        for table in (
+            schema.dialogue_turns,
+            schema.generation_jobs,
+            schema.generation_events,
+            schema.run_events,
+        ):
+            dumped = repr(conn.execute(sa.select(table)).all())
+            assert "face.smile" not in dumped
+            assert "웃는 표정" not in dumped
+
+
 def test_delta_commit_fences_versions_attempts_and_ready_replays(pg_clean, free_run):
     from relationship_quest_chat.domain.run_execution import append_dialogue_delta
     from relationship_quest_chat.ports.chapter_run_repository import (

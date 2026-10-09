@@ -275,6 +275,15 @@ backoffice 저작 프로젝트(`admin.authoring_projects`)는 캐릭터 × 언�
   기존 immutable revision·Draft·review·promotion 경로로 발행한다. 발행은 다른 언어 membership을
   보존한다. 기존 v1 Git bootstrap의 `--apply`에 전체 다국어 tree를 넣지 않는다. 운영 절차는
   Backoffice의 `docs/runbooks/hindi-content-promotion.md`를 따른다.
+- **턴 카메라 관찰은 이번 턴 프롬프트에만 들어간다(2026-10-09).** `messages:stream` body의 선택 필드
+  `observation`(온디바이스 관찰 계약 v1)을 `domain/prompting/observation.py`가 다시 검증해, 통과한
+  항목만 SYSTEM 블록 하나로 지금 마음 블록 다음·사용자 마지막 말 바로 앞에 넣는다. 어휘·문구는
+  `domain/prompting/resources/observation_contract_v1.json`(계약 사본 + chat-svc 안내 문장)이 정본이고,
+  블록 언어는 run locale이다(실행 상태 경로는 `RunExecutionState.locale`). 관찰은 메모리에서만 산다 —
+  generation job·idempotency·대화 기록·평가·정산·durable event·로그에 넣지 않고, Langfuse에서는
+  `adapters/llm/langfuse_masking.py`의 mask 훅이 블록을 가린다. 관찰이 없으면 wire는 그대로다. 수락
+  영수증 복구(`_recover_admission_receipt`)로 이어진 생성은 관찰 없이 돈다. 계약 원문:
+  `ondevice-observation-handoff/docs/ondevice-observation/observation-contract-v1.{json,md}`.
 - **캐릭터 설정의 정본은 웹이다(2026-09-24).** 웹이 받는 api-svc 캐릭터 프로필과 스테이지 소개 패널에
   맞춰 다섯 명 persona(세라 r8, 하은 r6, 서연 r10·en-r5, 소민 r6, 지안 r7)와 챕터 장면을 새 revision으로
   발급했다. 활성 quest는 세라 v40, 하은 v37, 서연 v36·en-v8, 소민 v37, 지안 v37이다. 바뀐 첫 대사

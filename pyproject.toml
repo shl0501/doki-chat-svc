@@ -38,6 +38,10 @@ package-dir = {"" = "src"}
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+# 턴 카메라 관찰 어휘(observation-contract-v1 사본). --no-editable 설치에도 실려야 한다.
+"relationship_quest_chat.domain.prompting" = ["resources/*.json"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src", "."]

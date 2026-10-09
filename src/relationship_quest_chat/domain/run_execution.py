@@ -5,7 +5,10 @@ from uuid import UUID
 
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
 from relationship_quest_chat.domain.chapter.snapshot import DialogueTurn
-from relationship_quest_chat.domain.content.aggregates import AggregateVersionRef
+from relationship_quest_chat.domain.content.aggregates import (
+    DEFAULT_CONTENT_LOCALE,
+    AggregateVersionRef,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,6 +42,8 @@ class RunExecutionState:
     user_display_name: str | None = None
     opening_dialogue: str | None = None
     carryover_from_run_id: str | None = None
+    #: 이 run이 pin한 콘텐츠 언어(chapter_runs.locale). 턴 관찰 블록의 언어를 고른다.
+    locale: str = DEFAULT_CONTENT_LOCALE
 
 
 @dataclass(frozen=True, slots=True)

@@ -25,6 +25,7 @@ from relationship_quest_chat.domain.prompting.frame import (
 )
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.modular_models import R5Persona, persona_voice
+from relationship_quest_chat.domain.prompting.observation import render_observation_block
 from relationship_quest_chat.domain.prompting.relationship_profiles import (
     ChapterRelationshipProfileSpec,
 )
@@ -156,10 +157,15 @@ def compile_dialogue_prompt(
         relationship_profile=relationship_profile,
         prompt_input=prompt_input,
     )
-    if mood_block is not None:
-        # 앞쪽 긴 시스템 프롬프트는 매 턴 같게 두고(캐시), 턴마다 바뀌는 블록은 사용자
-        # 마지막 말 바로 앞에만 둔다.
-        messages = (*messages[:-1], mood_block, messages[-1])
+    # 앞쪽 긴 시스템 프롬프트는 매 턴 같게 두고(캐시), 턴마다 바뀌는 블록은 사용자
+    # 마지막 말 바로 앞에만 둔다. 순서는 지금 마음 → 카메라 관찰 → 사용자 말이다.
+    turn_blocks = tuple(
+        block
+        for block in (mood_block, observation_turn_message(prompt_input))
+        if block is not None
+    )
+    if turn_blocks:
+        messages = (*messages[:-1], *turn_blocks, messages[-1])
     return compiled_prompt(
         messages=messages,
         prompt_version=bundle.dialogue.prompt_version,
@@ -178,6 +184,13 @@ def compile_dialogue_prompt(
 
 
 __all__ = ["compile_dialogue_prompt"]
+
+
+def observation_turn_message(prompt_input: DialoguePromptInput) -> ChatMessage | None:
+    """이번 턴 카메라 관찰 SYSTEM 블록. 관찰이 없으면 None이라 wire가 지금과 같다."""
+
+    text = render_observation_block(prompt_input.observation, prompt_input.observation_locale)
+    return None if text is None else ChatMessage(ChatRole.SYSTEM, text)
 
 
 def mood_turn_message(

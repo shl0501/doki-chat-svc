@@ -37,6 +37,7 @@ from relationship_quest_chat.application.safety import (
     safe_boundary_response,
 )
 from relationship_quest_chat.application.voice_dispatch import speak_committed_segments
+from relationship_quest_chat.domain.prompting.observation import ObservationItem
 from relationship_quest_chat.domain.turn_output import (
     GenerationAttemptDisposition,
     GenerationExecutionMode,
@@ -194,7 +195,13 @@ class InlineGenerationService:
         *,
         tts_client_id: str | None = None,
         target_attempt: int | None = None,
+        observation: tuple[ObservationItem, ...] = (),
     ) -> InlineGenerationSession:
+        """`observation`은 새로 시작하는 이번 attempt의 프롬프트에만 쓰인다.
+
+        idempotency 비교·generation job·durable event 어디에도 들어가지 않는다. 같은
+        clientMessageId 재시도가 다른 관찰을 실어 와도 같은 메시지다.
+        """
         existing = await self._calls.run(
             self._repository.generation_job_for_message, run_id, client_message_id
         )
@@ -294,10 +301,18 @@ class InlineGenerationService:
             execution_mode=GenerationExecutionMode.INLINE,
             tts_client_id=tts_client_id,
             lease_seconds=self._lease_seconds,
+            observation=observation,
             **({"target_attempt": target_attempt} if target_attempt is not None else {}),
         )
 
-    async def _admit(self, operation, run_id: str, *args, **kwargs):
+    async def _admit(
+        self,
+        operation,
+        run_id: str,
+        *args,
+        observation: tuple[ObservationItem, ...] = (),
+        **kwargs,
+    ):
         if self._shutdown_task is not None:
             raise GenerationCapacityExceeded("generation service is draining")
         if run_id in self._live_runs:
@@ -353,6 +368,7 @@ class InlineGenerationService:
                 started.accepted,
                 started.terminal,
                 disposition=started.disposition,
+                observation=observation,
             )
             if session._lease is not None:
                 self._sessions.add(session)
@@ -611,9 +627,13 @@ class InlineGenerationSession:
         terminal: TurnOutputEvent | None,
         *,
         disposition: GenerationAttemptDisposition = GenerationAttemptDisposition.STARTED,
+        observation: tuple[ObservationItem, ...] = (),
     ) -> None:
         self._service = service
         self.job = job
+        # 이번 턴 프롬프트에만 쓰는 카메라 관찰. 이 객체 밖으로 저장·기록하지 않는다.
+        # 수락 영수증 복구(_recover_admission_receipt)는 관찰 없이 생성한다.
+        self._observation = observation
         self._lease = lease
         self._accepted = accepted
         self._terminal = terminal
@@ -864,7 +884,11 @@ class InlineGenerationSession:
         draft_id = f"draft_{uuid4().hex}"
         seq = 0
         draft: list[str] = []
-        stream = self._service._text.stream(self.job)
+        stream = (
+            self._service._text.stream(self.job, observation=self._observation)
+            if self._observation
+            else self._service._text.stream(self.job)
+        )
         iterator = self._iterator = stream.__aiter__()
         provider_started = time.monotonic()
         provider_span = admission_phases.begin("provider_run")
