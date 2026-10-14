@@ -84,6 +84,7 @@ from relationship_quest_chat.adapters.storage.postgres.run_events import Postgre
 from relationship_quest_chat.application.chapter_generation import ChapterModelPipeline
 from relationship_quest_chat.application.dialogue import PipelineTextGenerator
 from relationship_quest_chat.application.errors import (
+    BadRequest,
     InvalidPagination,
     SafetyEvaluationFailed,
     SafetyPolicyBlocked,
@@ -708,6 +709,14 @@ class SendMessageBody(BaseModel):
         if isinstance(value, str):
             return value.strip()
         return value
+
+
+class AsideBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    #: 먼저 반응할 행동이 담긴 관찰(observation-contract-v1). 통과한 항목이 없으면 400 BAD_REQUEST.
+    observation: Any = Field(description=_OBSERVATION_OPENAPI_DESCRIPTION)
+    ttsClientId: str | None = Field(default=None, min_length=1, max_length=128)
 
 
 class OpenOpeningBody(BaseModel):
@@ -1467,6 +1476,36 @@ async def send_message_stream(
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
     )
+
+
+@app.post(
+    "/v1/runs/{run_id}/aside",
+    tags=["Dialogue"],
+    summary="관찰된 행동에 캐릭터가 먼저 건네는 한마디",
+    description=(
+        "사용자 발화 없이 카메라 관찰에 보인 행동에 캐릭터가 먼저 짧게 반응한다. 턴을 쓰지 않고 "
+        "대화 기록·평가·정산에 남지 않는다. Platform API 는 응답의 dialogue 를 저장해 두었다가 "
+        "다음 턴 observation.asides 로 보낸다. 진행 중인 턴이 있으면 409 GENERATION_IN_PROGRESS, "
+        "run 이 끝났거나 턴이 남지 않았으면 409 CHAPTER_NOT_ACTIVE."
+    ),
+)
+async def character_aside(
+    run_id: str,
+    body: AsideBody,
+    x_user_id: str | None = Header(default=None),
+) -> dict[str, Any]:
+    user_id = _resolve_user(x_user_id)
+    await _inline_calls.run(_store.require_owned_run, run_id, user_id=user_id)
+    _reject_tts_when_text_only(body.ttsClientId)
+    observation = tuple(
+        item for item in parse_turn_observation(body.observation) if not item.reacted
+    )
+    if not observation:
+        raise BadRequest("aside needs at least one usable observation item")
+    dialogue = await _inline_generation.aside(
+        run_id, user_id=user_id, observation=observation, tts_client_id=body.ttsClientId
+    )
+    return {"runId": run_id, "dialogue": dialogue}
 
 
 @app.get(

@@ -85,6 +85,34 @@ class _AsyncCallRunner(Protocol):
     async def run(self, operation: Callable, *args: object, **kwargs: object) -> object: ...
 
 
+#: 사용자 발화 없이 카메라에 보인 행동에 캐릭터가 먼저 건네는 한마디(aside)의 사용자 자리 문구.
+#: 대화 기록에 남지 않는다 — 이번 생성 프롬프트에만 쓴다.
+ASIDE_CUES = {
+    "ko": (
+        "[사용자는 아무 말도 하지 않았다. 카메라 관찰에 보인 행동을 알아채고, "
+        "네가 먼저 아주 짧게 한두 마디로 반응한다. 질문을 길게 이어가지 않는다.]"
+    ),
+    "en": (
+        "[The user said nothing. Notice the action in the camera observation and "
+        "react to it first, very briefly, in a line or two. Do not launch into long questions.]"
+    ),
+    "ja": (
+        "[ユーザーは何も言っていない。カメラ観察に見えた行動に気づき、"
+        "あなたから先にごく短く一言二言で反応する。長い質問は続けない。]"
+    ),
+    "hi": (
+        "[उपयोगकर्ता ने कुछ नहीं कहा। कैमरा अवलोकन में दिखी हरकत को पहचानो और "
+        "पहले खुद बहुत छोटे में एक-दो बात कहकर प्रतिक्रिया दो। लंबे सवाल मत पूछो।]"
+    ),
+}
+
+
+@dataclass(frozen=True, slots=True)
+class GeneratedAside:
+    dialogue: str
+    segments: tuple[TextSegment, ...]
+
+
 class PipelineTextGenerator:
     """Adapter: `generate_dialogue(on_sentence=...)` → generation-worker segments."""
 
@@ -193,12 +221,70 @@ class PipelineTextGenerator:
         *,
         observation: tuple[ObservationItem, ...] = (),
     ):
-        from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
         from relationship_quest_chat.ports.chapter_run_repository import StaleGenerationClaim
 
         state = self._repository.load_execution_for_generation(job)
         if state.used_turns + 1 != job.turn_no:
             raise StaleGenerationClaim("generation prompt boundary changed")
+        return self._execution_prompt(state, job.user_text, observation)
+
+    def generate_aside(
+        self,
+        run_id: str,
+        *,
+        owner_id: str,
+        observation: tuple[ObservationItem, ...],
+    ) -> GeneratedAside:
+        """사용자 발화 없이 관찰된 행동에 먼저 건네는 한마디. 아무것도 저장하지 않는다.
+
+        턴을 쓰지 않고 대화 기록·평가·정산에 남지 않는다. Platform API 가 결과를 저장해 두었다가
+        다음 턴 관찰의 `asides` 로 다시 보내면 그 턴 프롬프트에 '이미 반응했음'으로 들어간다.
+        """
+
+        from relationship_quest_chat.application.errors import ChapterNotActive
+        from relationship_quest_chat.domain.chapter.models import ChapterStatus
+
+        if getattr(self._repository, "execution_state_enabled", False):
+            state = self._repository.load_execution(run_id, owner_id)
+            if (
+                state.status is not ChapterStatus.ACTIVE
+                or state.admission_closed
+                or (state.turn_limit is not None and state.used_turns >= state.turn_limit)
+            ):
+                raise ChapterNotActive("aside needs an active run with turns left")
+            cue = ASIDE_CUES.get(state.locale, ASIDE_CUES["ko"])
+            _state, pipeline, persona, prompt_input = self._execution_prompt(
+                state, cue, observation
+            )
+        else:
+            persisted, archives, pipeline, persona = self._prepare_run(run_id)
+            snapshot = persisted.snapshot
+            if snapshot.status is not ChapterStatus.ACTIVE:
+                raise ChapterNotActive("aside needs an active run")
+            locale = getattr(persisted, "locale", None) or "ko"
+            prompt_input = DialoguePromptInput(
+                chapter_key=snapshot.contract.chapter_key,
+                scene_key=snapshot.contract.scene_key,
+                meeting_context=_meeting_context(persisted.meeting_context),
+                history=history_with_opening(snapshot),
+                current_user_message=ASIDE_CUES.get(locale, ASIDE_CUES["ko"]),
+                prior_chapter_transcripts=archives,
+                user_display_name=self._user_display_name(persisted),
+                mood=dialogue_mood(snapshot),
+                observation=observation,
+                observation_locale=locale,
+            )
+        generated = pipeline.generate_dialogue(persona=persona, prompt_input=prompt_input)
+        dialogue = generated.dialogue.strip()
+        return GeneratedAside(dialogue=dialogue, segments=character_text_segments(dialogue))
+
+    def _execution_prompt(
+        self,
+        state: RunExecutionState,
+        user_text: str,
+        observation: tuple[ObservationItem, ...],
+    ):
+        from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 
         def pinned(selected):
             content = self._repository.content_repository.run_content(
@@ -251,7 +337,7 @@ class PipelineTextGenerator:
             scene_key=content.chapter.contract.scene_key,
             meeting_context=_meeting_context(state.meeting_context),
             history=tuple(history),
-            current_user_message=job.user_text,
+            current_user_message=user_text,
             prior_chapter_transcripts=tuple(reversed(archives)),
             user_display_name=state.user_display_name or self._pipeline_factory.user_display_name,
             mood=self._execution_mood(state, content),
@@ -288,7 +374,10 @@ class PipelineTextGenerator:
         return await asyncio.to_thread(self._prepare, job)
 
     def _prepare(self, job: GenerationJob):
-        persisted = self._repository.load_run(job.run_id)
+        return self._prepare_run(job.run_id)
+
+    def _prepare_run(self, run_id: str):
+        persisted = self._repository.load_run(run_id)
         try:
             validate_run_content_bundle(
                 character_uid=persisted.character_uid,

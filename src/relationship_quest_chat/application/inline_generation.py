@@ -187,6 +187,63 @@ class InlineGenerationService:
             # Optional recommendations must never roll back a committed dialogue.
             emit_operational_event(LOGGER, "reply_suggestions.prefetch_skipped", count=1)
 
+    async def aside(
+        self,
+        run_id: str,
+        *,
+        user_id: str,
+        observation: tuple[ObservationItem, ...],
+        tts_client_id: str | None = None,
+    ) -> str:
+        """관찰된 행동에 캐릭터가 먼저 건네는 한마디. 턴을 쓰지 않고 아무것도 저장하지 않는다.
+
+        이 run 에 진행 중인 턴이 있으면(이 프로세스 기준) 거절한다. 생성 중 턴이 시작돼도
+        거절한다 — 사용자가 말을 시작했으면 먼저 건넬 말은 이미 늦었다.
+        """
+
+        if run_id in self._live_runs:
+            raise GenerationInProgress(f"generation already active for run: {run_id}")
+        generated = await self._calls.run(
+            self._text.generate_aside, run_id, owner_id=user_id, observation=observation
+        )
+        if run_id in self._live_runs:
+            raise GenerationInProgress(f"a turn started while the aside was generated: {run_id}")
+        if (
+            tts_client_id is not None
+            and self._tts is not None
+            and not self._text_only_beta
+            and generated.segments
+        ):
+            task = asyncio.create_task(
+                self._speak_aside(run_id, tts_client_id, generated.segments)
+            )
+            self._speech_tasks.add(task)
+            task.add_done_callback(self._speech_tasks.discard)
+        return generated.dialogue
+
+    async def _speak_aside(
+        self, run_id: str, tts_client_id: str, segments: tuple[TextSegment, ...]
+    ) -> None:
+        try:
+            persisted = await self._calls.run(self._repository.load_run, run_id)
+            channel = VoiceChannel(
+                client_id=tts_client_id,
+                character_uid=persisted.character_uid,
+                user_id=persisted.user_id,
+                voice_id=persisted.voice_id,
+            )
+            await asyncio.to_thread(
+                speak_committed_segments,
+                self._tts,
+                channel=channel,
+                run_id=run_id,
+                turn_ref=f"aside-{uuid4().hex[:12]}",
+                segments=segments,
+                mode=self._tts_dispatch_mode,
+            )
+        except Exception:
+            LOGGER.exception("aside voice dispatch failed for %s", run_id)
+
     async def open(
         self,
         run_id: str,

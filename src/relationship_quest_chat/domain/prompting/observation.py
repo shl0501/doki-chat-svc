@@ -34,6 +34,17 @@ _GAP_S_RANGE = (5, 3600)
 _MULTIPLE_PEOPLE = "status.multiple_people"
 _ABSENT = "presence.absent"
 _ABSENT_EXCLUDES = frozenset({"face", "eyes", "brows", "head", "hand", "hands", "body", "position"})
+#: 캐릭터가 사용자 행동을 보고 먼저 건넨 한마디(aside). Platform API 가 저장해 두었다가 다음 턴
+#: 관찰의 `asides` 로 싣는다. 기기가 보낸 값이 아니라 서버가 만든 값이지만 같은 방어적 검증을 한다.
+_MAX_ASIDES = 3
+_MAX_ASIDE_CHARS = 200
+#: 계약(vendored JSON) 밖의 문구라 코드에 둔다. 이미 반응했으니 같은 반응을 되풀이하지 않게 한다.
+_REACTED_TEMPLATE = {
+    "ko": '이걸 보고 네가 먼저 "{text}"라고 말했음(같은 반응을 되풀이하지 말 것)',
+    "en": 'you already reacted to this first by saying "{text}" (do not repeat that reaction)',
+    "ja": "これを見てあなたが先に「{text}」と言った（同じ反応を繰り返さないこと）",
+    "hi": 'इसे देखकर तुमने पहले ही "{text}" कहा था (वही प्रतिक्रिया न दोहराएँ)',
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,6 +60,8 @@ class ObservationItem:
     count_5m: int | None = None
     gap_s: int | None = None
     repeat: bool = False
+    #: 캐릭터가 이 행동을 보고 먼저 건넨 말. 있으면 프롬프트에 '이미 반응했음'으로 렌더한다.
+    reacted: str | None = None
 
 
 @lru_cache(maxsize=1)
@@ -138,12 +151,11 @@ def _parse_turn_observation(raw: object) -> tuple[ObservationItem, ...]:
     version = raw.get("v")
     if isinstance(version, bool) or version != 1 or not isinstance(version, int):
         return ()
-    if raw.get("camera") != "on":
-        return ()
-    items = raw.get("items")
+    vocabulary = observation_vocabulary()
+    asides = _parse_asides(raw.get("asides"), vocabulary)
+    items = raw.get("items") if raw.get("camera") == "on" else []
     if not isinstance(items, list) or len(items) > _MAX_RAW_ITEMS:
         return ()
-    vocabulary = observation_vocabulary()
     parsed: list[ObservationItem] = []
     seen: set[tuple[str, str | None]] = set()
     for entry in items:
@@ -152,11 +164,57 @@ def _parse_turn_observation(raw: object) -> tuple[ObservationItem, ...]:
             continue
         seen.add((item.key, item.side))
         parsed.append(item)
+    parsed = _attach_asides(parsed, asides)
     if any(item.key == _MULTIPLE_PEOPLE for item in parsed):
         return tuple(item for item in parsed if item.key == _MULTIPLE_PEOPLE)
     if any(item.key == _ABSENT for item in parsed):
         parsed = [item for item in parsed if _group(item.key) not in _ABSENT_EXCLUDES]
-    return tuple(_prioritized(parsed, vocabulary)[: vocabulary["limits"]["max_items"]])
+    ordered = _prioritized(parsed, vocabulary)
+    # 먼저 건넨 말은 상한에 밀려 잘리지 않게 앞에 둔다(최대 _MAX_ASIDES 개).
+    ordered = [item for item in ordered if item.reacted] + [
+        item for item in ordered if not item.reacted
+    ]
+    return tuple(ordered[: vocabulary["limits"]["max_items"]])
+
+
+def _parse_asides(raw: object, vocabulary: dict[str, Any]) -> list[ObservationItem]:
+    if not isinstance(raw, list):
+        return []
+    out: list[ObservationItem] = []
+    for entry in raw[:_MAX_ASIDES]:
+        if not isinstance(entry, dict):
+            continue
+        key = entry.get("key")
+        if not isinstance(key, str) or key not in vocabulary["keys"]:
+            continue
+        ago_s = _number(entry.get("ago_s"))
+        text = entry.get("text")
+        if ago_s is None or ago_s < 0 or not isinstance(text, str):
+            continue
+        text = " ".join(text.split()).replace('"', "'")[:_MAX_ASIDE_CHARS]
+        if not text:
+            continue
+        out.append(ObservationItem(key=key, ago_s=min(ago_s, 3600.0), reacted=text))
+    return out
+
+
+def _attach_asides(
+    items: list[ObservationItem], asides: list[ObservationItem]
+) -> list[ObservationItem]:
+    """같은 행동이 이번 관찰에도 있으면 그 항목에 붙이고, 없으면 따로 싣는다."""
+
+    from dataclasses import replace
+
+    out = list(items)
+    for aside in asides:
+        index = next(
+            (i for i, item in enumerate(out) if item.key == aside.key and not item.reacted), None
+        )
+        if index is None:
+            out.append(aside)
+        else:
+            out[index] = replace(out[index], reacted=aside.reacted)
+    return out
 
 
 def _group(key: str) -> str:
@@ -214,6 +272,9 @@ def render_observation_line(item: ObservationItem, locale: str) -> str:
         details.append(_fill(templates["count_5m"][lang], n=item.count_5m))
     if item.gap_s is not None:
         details.append(_fill(templates["gap_s"][lang], n=item.gap_s))
+    if item.reacted:
+        template = _REACTED_TEMPLATE.get(lang, _REACTED_TEMPLATE["ko"])
+        details.append(template.format(text=item.reacted))
     separator = "、" if lang == "ja" else ", "
     return "- " + separator.join((fact, *details))
 

@@ -369,3 +369,29 @@ def test_without_observation_the_wire_is_unchanged() -> None:
 def test_prompt_input_rejects_a_non_item_observation() -> None:
     with pytest.raises(ValueError):
         _compile(observation=({"key": "face.smile"},))
+
+def test_asides_attach_to_the_same_action_or_stand_alone() -> None:
+    raw = {
+        "v": 1,
+        "camera": "on",
+        "items": [{"key": "hand.finger_heart", "ago_s": 2.0}, {"key": "face.smile", "ago_s": 0.0}],
+        "asides": [
+            {"key": "hand.finger_heart", "ago_s": 2.0, "text": '어? "하트"?\n'},
+            {"key": "hand.wave", "ago_s": 9.0, "text": "안녕~"},
+            {"key": "made.up", "ago_s": 1.0, "text": "x"},
+            {"key": "hand.ok", "ago_s": 1.0, "text": ""},
+        ],
+    }
+    items = parse_turn_observation(raw)
+    reacted = {item.key: item.reacted for item in items if item.reacted}
+    assert reacted == {"hand.finger_heart": "어? '하트'?", "hand.wave": "안녕~"}
+    # 먼저 건넨 말이 있는 항목이 앞에 선다.
+    assert [item.reacted is not None for item in items] == [True, True, False]
+    block = render_observation_block(items, "ko")
+    assert "어? '하트'?" in block and "되풀이하지" in block
+
+
+def test_asides_survive_a_camera_that_is_now_off() -> None:
+    raw = {"v": 1, "camera": "off", "asides": [{"key": "hand.wave", "ago_s": 5.0, "text": "안녕~"}]}
+    parsed = parse_turn_observation(raw)
+    assert [(item.key, item.reacted) for item in parsed] == [("hand.wave", "안녕~")]
