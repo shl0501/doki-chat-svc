@@ -36,7 +36,10 @@ from relationship_quest_chat.application.safety import (
     SafetyPolicy,
     safe_boundary_response,
 )
-from relationship_quest_chat.application.voice_dispatch import speak_committed_segments
+from relationship_quest_chat.application.voice_dispatch import (
+    StreamingVoiceDispatch,
+    speak_committed_segments,
+)
 from relationship_quest_chat.domain.prompting.observation import ObservationItem
 from relationship_quest_chat.domain.turn_output import (
     GenerationAttemptDisposition,
@@ -135,6 +138,7 @@ class InlineGenerationService:
         safety_policy: SafetyPolicy = DEFAULT_SAFETY_POLICY,
         tts: TtsClient | None = None,
         tts_dispatch_mode: TtsDispatchMode = TtsDispatchMode.SENTENCE,
+        stream_voice: bool = False,
         text_only_beta: bool = False,
         voice_live_channel_ttl_seconds: float = 30.0,
         process_owned: bool = False,
@@ -158,6 +162,7 @@ class InlineGenerationService:
         self._safety = safety_policy
         self._tts = tts
         self._tts_dispatch_mode = TtsDispatchMode(tts_dispatch_mode)
+        self._stream_voice = stream_voice
         self._text_only_beta = text_only_beta
         self._voice_live_channel_ttl = voice_live_channel_ttl_seconds
         self._speech_tasks: set[asyncio.Task[None]] = set()
@@ -673,6 +678,45 @@ class InlineGenerationService:
         except Exception:
             LOGGER.exception("inline voice dispatch failed for %s", job.run_id)
 
+    def start_streaming_voice(
+        self, job: GenerationJob, *, opened_at: float
+    ) -> StreamingVoiceDispatch | None:
+        """일반 턴의 문장 단위 음성 스트리밍을 연다. 꺼져 있거나 보낼 회선이 없으면 None.
+
+        None이면 기존처럼 확정 뒤 dispatch_voice가 한 번에 보낸다.
+        """
+
+        if not self._stream_voice or self._tts is None or self._text_only_beta:
+            return None
+        if job.tts_client_id is None:
+            return None
+        if time.monotonic() - opened_at > self._voice_live_channel_ttl:
+            return None
+        client_id = job.tts_client_id
+
+        async def load_channel() -> VoiceChannel:
+            persisted = await self._calls.run(self._repository.load_run, job.run_id)
+            return VoiceChannel(
+                client_id=client_id,
+                character_uid=persisted.character_uid,
+                user_id=persisted.user_id,
+                voice_id=persisted.voice_id,
+            )
+
+        def is_safe(text: str) -> bool:
+            return self._safety.evaluate_output(text).action is not SafetyAction.BLOCK
+
+        voice = StreamingVoiceDispatch(
+            self._tts,
+            load_channel=load_channel,
+            run_id=job.run_id,
+            turn_ref=str(job.turn_no),
+            is_safe=is_safe,
+        )
+        self._speech_tasks.add(voice.task)
+        voice.task.add_done_callback(self._speech_tasks.discard)
+        return voice
+
 
 class InlineGenerationSession:
     def __init__(
@@ -941,6 +985,13 @@ class InlineGenerationSession:
         draft_id = f"draft_{uuid4().hex}"
         seq = 0
         draft: list[str] = []
+        # 문장이 닫히는 대로 음성으로 보낸다(설정이 켜졌을 때).
+        # 텍스트 흐름은 이것을 기다리지 않는다.
+        try:
+            voice = self._service.start_streaming_voice(self.job, opened_at=self._opened_at)
+        except Exception:
+            LOGGER.exception("streamed voice start failed for %s", self.job.run_id)
+            voice = None
         stream = (
             self._service._text.stream(self.job, observation=self._observation)
             if self._observation
@@ -982,6 +1033,15 @@ class InlineGenerationSession:
                     finally:
                         self._pending = None
                     if isinstance(item, str):
+                        if voice is not None:
+                            try:
+                                voice.feed(item)
+                            except Exception:
+                                LOGGER.exception(
+                                    "streamed voice feed failed for %s", self.job.run_id
+                                )
+                                voice.abort()
+                                voice = None
                         for piece in _utf8_pieces(item, 7000):
                             draft.append(piece)
                             yield InlineEvent(
@@ -1083,11 +1143,14 @@ class InlineGenerationSession:
                     )
                     self._committed = True
                     try:
-                        self._service.dispatch_voice(
-                            self.job,
-                            committed.job.committed_segments,
-                            opened_at=self._opened_at,
-                        )
+                        if voice is not None:
+                            voice.finish(committed.job.committed_segments)
+                        else:
+                            self._service.dispatch_voice(
+                                self.job,
+                                committed.job.committed_segments,
+                                opened_at=self._opened_at,
+                            )
                     except Exception:
                         LOGGER.exception(
                             "inline voice dispatch reservation failed for %s", self.job.run_id
@@ -1159,6 +1222,8 @@ class InlineGenerationSession:
                 )
                 yield InlineEvent(event.event_type, durable=event)
         finally:
+            if voice is not None:
+                voice.abort()
             admission_phases.end(provider_span, outcome=provider_outcome)
 
     async def _opening_events(self) -> AsyncIterator[InlineEvent]:

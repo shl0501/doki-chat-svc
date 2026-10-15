@@ -10,8 +10,9 @@ audio is a courtesy.
 
 from __future__ import annotations
 
+import asyncio
 import logging
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 
 from relationship_quest_chat.domain.turn_output import (
     TextSegment,
@@ -93,3 +94,127 @@ def speak_final_dialogue(
         segments=segments,
         mode=mode,
     )
+
+
+class StreamingVoiceDispatch:
+    """LLM이 쓰는 대로, 문장이 닫히는 즉시 음성 채널로 보낸다.
+
+    답장 전체가 확정될 때까지 기다리면 그 시간만큼 소리가 자막보다 늦는다. 이 객체는
+    provider delta를 받아 segment_dialogue로 나누고, 뒤에 문장이 하나 더 생겨 더는 바뀌지
+    않는 문장만 순서대로 보낸다. 확정 뒤 finish가 남은 문장을 마저 보낸다 — 확정본의 앞
+    문장들이 이미 보낸 것과 같을 때만이다. 다르면(안전 문구로 교체 등) 더 보내지 않는다.
+
+    보내기 전에 지금까지 보낸 글 전체에 is_safe를 돌린다. 걸리면 그 문장부터 멈춘다.
+    전송은 작업 하나가 차례로 한다 — 문장 순서가 곧 재생 순서다. 실패는 기록만 하고 다음
+    문장으로 넘어간다. 텍스트 흐름은 이 객체를 기다리지 않는다.
+    """
+
+    def __init__(
+        self,
+        tts: TtsClient,
+        *,
+        load_channel: Callable[[], Awaitable[VoiceChannel]],
+        run_id: str,
+        turn_ref: str,
+        is_safe: Callable[[str], bool],
+    ) -> None:
+        self._tts = tts
+        self._load_channel = load_channel
+        self._run_id = run_id
+        self._turn_ref = turn_ref
+        self._is_safe = is_safe
+        self._buffer = ""
+        self._sent: list[str] = []
+        self._queue: asyncio.Queue[str | None] = asyncio.Queue()
+        self._stopped = False
+        self._closed = False
+        self._aborted = False
+        self.task: asyncio.Task[None] = asyncio.create_task(self._run())
+
+    @property
+    def streamed_count(self) -> int:
+        return len(self._sent)
+
+    def feed(self, delta: str) -> None:
+        if self._stopped or self._closed or not delta:
+            return
+        self._buffer += delta
+        closed = segment_dialogue(self._buffer)[:-1]
+        for text in closed[len(self._sent) :]:
+            if not self._send(text):
+                return
+
+    def finish(self, segments: Sequence[TextSegment]) -> bool:
+        """확정 segments로 마무리한다. 이미 보낸 문장이 확정본 앞부분과 다르면 False."""
+
+        if self._closed:
+            return True
+        final = [segment.text for segment in segments]
+        consistent = final[: len(self._sent)] == self._sent
+        if consistent and not self._stopped:
+            for text in final[len(self._sent) :]:
+                if not self._send(text):
+                    break
+        elif not consistent:
+            LOGGER.warning(
+                "streamed voice diverged from committed dialogue for %s turn %s after %d sentences",
+                self._run_id,
+                self._turn_ref,
+                len(self._sent),
+            )
+        self._close()
+        return consistent
+
+    def abort(self) -> None:
+        """턴이 실패하거나 취소됐다. 아직 보내지 않은 문장은 버린다."""
+
+        if self._closed:
+            return
+        self._aborted = True
+        self._close()
+
+    def _send(self, text: str) -> bool:
+        try:
+            safe = self._is_safe(" ".join([*self._sent, text]))
+        except Exception:
+            safe = False
+        if not safe:
+            self._stopped = True
+            return False
+        self._sent.append(text)
+        self._queue.put_nowait(text)
+        return True
+
+    def _close(self) -> None:
+        self._closed = True
+        self._queue.put_nowait(None)
+
+    async def _run(self) -> None:
+        try:
+            channel = await self._load_channel()
+        except Exception:
+            LOGGER.exception("streamed voice channel lookup failed for %s", self._run_id)
+            return
+        seq = 0
+        while True:
+            text = await self._queue.get()
+            if text is None or self._aborted:
+                return
+            utterance = TtsUtterance.build(
+                channel=channel,
+                run_id=self._run_id,
+                turn_ref=self._turn_ref,
+                seq=seq,
+                segment_id=f"character-{seq}",
+                text=text,
+            )
+            seq += 1
+            try:
+                await asyncio.to_thread(self._tts.speak, utterance)
+            except Exception:
+                LOGGER.exception(
+                    "streamed dialogue TTS dispatch failed for %s turn %s seq %d",
+                    self._run_id,
+                    self._turn_ref,
+                    seq - 1,
+                )

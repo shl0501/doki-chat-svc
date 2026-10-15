@@ -318,6 +318,8 @@ class RuntimeSettings:
     reply_suggestions_enabled: bool = False
     # Raw RQC_AUTH_MODE as written; deployed environments ignore it (see resolve_auth_mode).
     auth_mode_override: str | None = None
+    # 일반 턴의 문장을 LLM이 쓰는 대로(닫히는 즉시) 음성 채널로 보낸다. 끄면 확정 뒤 한 번에 보낸다.
+    tts_stream_sentences: bool = False
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> RuntimeSettings:
@@ -427,6 +429,7 @@ class RuntimeSettings:
             tts_internal_token=_optional(env, "RQC_TTS_INTERNAL_TOKEN"),
             tts_timeout_seconds=_positive_float(env, "RQC_TTS_TIMEOUT_SECONDS", 10.0),
             tts_dispatch_mode=_tts_dispatch_mode(env),
+            tts_stream_sentences=_boolean(env, "RQC_TTS_STREAM_SENTENCES", False),
             cors_origins=_parse_cors_origins(env),
         )
         if settings.inline_db_wait_timeout_seconds is not None and not math.isfinite(
