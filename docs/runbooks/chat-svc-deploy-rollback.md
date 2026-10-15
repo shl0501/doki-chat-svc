@@ -75,9 +75,8 @@ downgrade는 retired opening column을
    증거가 누락됐거나 30일보다 오래됐거나 `FAIL`이면 production beta를 승인하지 않는다.
 5. canary에서 deployed assessment-worker를 먼저 0으로 만든 뒤 명시 승인된
    `scripts/chat_provider_canary.py --confirm-live-provider`의 PASS와 redacted JSON을 링크한다.
-   PASS 실행은 production text-only가 TTS input을 거절하고, configured external
-   `RQC_TTS_BASE_URL`/`RQC_VOD_BASE_URL`이 있으면 canary가 거부하며, 따라서 external TTS/VOD
-   egress가 configured/attempted되지 않은 상태에서 safety block 없이 완료됐음을 뜻한다. JSON은
+   PASS 실행은 one run/turn이 safety block 없이 완료됐음을 뜻한다(canary는 `RQC_TTS_BASE_URL`
+   유무를 더 이상 따지지 않는다 — 배포 환경에는 늘 있다). JSON은
    one run/turn과 provider call 2~4, drain timing을 기록하지만 local media-reference count를
    측정하지 않으므로 `media-reference count zero`의 증거로 쓰지 않는다. live provider 실행 권한이나
    canary credential이 없으면 실행하지 않고 **release blocker**로 남긴다. 이어서 disposable
@@ -88,10 +87,9 @@ downgrade는 retired opening column을
    client가 보낸 `X-User-Id`/`X-RQC-Internal-Token`을 제거한 뒤 trusted 값을 주입한다는
    배포 설정 증거를 링크한다. 이 증거가 없으면 chat-svc unit test가 green이어도 production
    beta를 승인하지 않는다.
-7. production의 API와 assessment-worker 모두 `RQC_TEXT_ONLY_BETA=true`인지 확인한다. 이 beta는
-   `ttsClientId`를 거절해 외부 TTS dispatch를 막는다. `RQC_TTS_BASE_URL`과
-   `RQC_VOD_BASE_URL`을 설정하지 않아 외부 TTS/media provider를 제외하고, TTS/media를
-   검증 범위나 완료 항목으로 기록하지 않는다.
+7. API와 assessment-worker의 env profile 모두에 `RQC_ENV`가 `prod`(dev 배포면 `dev`)로 있는지
+   확인한다 — 기본값이 없어 빠지면 기동을 거부한다. `RQC_TEXT_ONLY_BETA`는 적지 않는다(기본
+   false = 음성 열림). 음성을 막아야 하는 사고 때만 두 역할에 같이 `true`를 준다.
 8. `/internal/operations`는 public Platform route에서 제거하고 private operations network에서만
    `X-RQC-Internal-Token`으로 호출한다. 이 route에는 synthetic `X-User-Id`를 주입하지 않는다.
    아래 non-mutating check를 배포 image와 production 설정으로 실행한다. 이 명령은 job을

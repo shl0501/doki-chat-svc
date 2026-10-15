@@ -18,11 +18,11 @@ from relationship_quest_chat.adapters.http.run_events import create_run_events_r
 from relationship_quest_chat.adapters.storage.postgres import schema
 from relationship_quest_chat.adapters.storage.postgres.run_events import PostgresRunEventStore
 from relationship_quest_chat.assessment_worker.loop import WorkerConfig
-from relationship_quest_chat.config import RuntimeSettings
 from relationship_quest_chat.domain.run_event import RunEventV1
 from relationship_quest_chat.domain.turn_output import GenerationExecutionMode
 from tests.support.generation_jobs import commit_ready_text
 from tests.support.run_scenarios import postgres_contract_repository
+from tests.support.settings import settings_from
 from tests.support.worker_harness import (
     WORKER_TURNS,
     TurnKeyedPipeline,
@@ -130,7 +130,7 @@ def test_projected_chip_is_persisted_and_claimed_through_the_internal_feed(pg_cl
 def test_chip_publish_switch_off_keeps_the_sse_chip(pg_clean, chip_run):
     repository, pipeline, run_id = chip_run
     _commit_turn(repository, run_id)
-    settings = RuntimeSettings.from_env({"RQC_CHIP_RUN_EVENTS_PUBLISH": "false"})
+    settings = settings_from({"RQC_CHIP_RUN_EVENTS_PUBLISH": "false"})
     worker = assessment_worker(repository, pipeline, config=WorkerConfig.from_settings(settings))
 
     assert worker.run_once() == 1

@@ -454,7 +454,7 @@ def test_actual_http_target_replays_retryable_failure_without_starting_next(
         pipeline_factory=ScriptedPipelineFactory(ScriptedPipeline()),
         repository=repository,
     )
-    monkeypatch.setenv("RQC_ENV", "development")
+    monkeypatch.setenv("RQC_ENV", "local")
     monkeypatch.setenv("RQC_AUTH_MODE", "local")
     monkeypatch.setenv("GENERATION_EXECUTION_MODE", mode)
     monkeypatch.setattr(app_module, "_store", store)

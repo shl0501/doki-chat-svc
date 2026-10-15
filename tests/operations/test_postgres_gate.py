@@ -135,6 +135,18 @@ def test_gate_creates_unique_database_and_never_uses_caller_application_url(
         child_env["RQC_ADMIN_DATABASE_URL"] == child_env["RQC_DATABASE_URL"]
         for _, child_env in fake_gate.commands
     )
+    # RQC_ENV has no default; the gate is a local-shaped run unless the caller says otherwise.
+    assert all(child_env["RQC_ENV"] == "local" for _, child_env in fake_gate.commands)
+
+
+def test_gate_keeps_an_explicit_rqc_env(fake_gate: _FakeGate) -> None:
+    env = {
+        "RQC_PG_TEST_ADMIN_URL": "postgresql://admin:secret@db:5432/postgres",
+        "RQC_ENV": "dev",
+    }
+    run_gate(env, run_command=fake_gate.run, random_token=lambda: "abc123")
+
+    assert all(child_env["RQC_ENV"] == "dev" for _, child_env in fake_gate.commands)
 
 
 def test_gate_child_dsns_use_the_psycopg_driver_even_for_a_bare_admin_url(

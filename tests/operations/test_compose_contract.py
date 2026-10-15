@@ -75,12 +75,14 @@ def _scalar_strings(value: object):
         yield value
 
 
-def test_base_compose_compatibility_services_inherit_fail_safe_text_only_default() -> None:
+def test_base_compose_compatibility_services_default_the_text_only_switch_off() -> None:
+    """The switch is a plain setting with the code default (off); compose does not re-decide it."""
+
     compose = _compose("compose.yaml")
 
     for service_name in COMPOSE_COMPATIBILITY_SERVICES:
         environment = compose["services"][service_name]["environment"]
-        assert environment.get("RQC_TEXT_ONLY_BETA") == "${RQC_TEXT_ONLY_BETA:-true}"
+        assert environment.get("RQC_TEXT_ONLY_BETA") == "${RQC_TEXT_ONLY_BETA:-false}"
 
 
 def test_local_compose_compatibility_services_keep_non_beta_text_only_default() -> None:
@@ -178,7 +180,7 @@ def test_local_migration_bootstraps_distinct_roles_before_runtime_starts() -> No
         }
     ]
     assert migration["environment"] == {
-        "RQC_ENV": "development",
+        "RQC_ENV": "local",
         "RQC_DATABASE_URL": (
             "postgresql+psycopg://rqc_runtime:dokilabs-local@postgres:5432/chat_svc"
         ),

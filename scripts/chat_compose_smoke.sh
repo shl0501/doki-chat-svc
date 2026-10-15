@@ -22,7 +22,7 @@ export RQC_DATABASE_URL="${RQC_DATABASE_URL:-postgresql+psycopg://rqc-runtime:rq
 export RQC_MIGRATION_DATABASE_URL="${RQC_MIGRATION_DATABASE_URL:-postgresql+psycopg://rqc-migration:rqc-migration-local-only@postgres:5432/chat_svc}"
 export RQC_CONTENT_DATABASE_URL="${RQC_CONTENT_DATABASE_URL:-postgresql+psycopg://rqc-content:rqc-content-local-only@postgres:5432/chat_svc}"
 export RQC_ADMIN_DATABASE_URL="${RQC_ADMIN_DATABASE_URL:-postgresql+psycopg://rqc-admin:rqc-local-admin-only@postgres:5432/chat_svc}"
-export RQC_ENV=development
+export RQC_ENV=local
 
 RQC_SMOKE_FILES=(-f compose.yaml -f compose.local.yaml)
 RQC_SMOKE_COMPOSE=(

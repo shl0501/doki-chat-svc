@@ -181,6 +181,10 @@ def run_gate(
         for key, value in environ.items()
         if not key.startswith("PG") and key != "RQC_ADMIN_DATABASE_URL"
     }
+    # The gate is a local-shaped run against a disposable database: RQC_ENV has no
+    # default, and alembic/content_release/pytest all parse settings. A caller that
+    # sets it explicitly keeps its value.
+    child_env.setdefault("RQC_ENV", "local")
     child_env.update(
         RQC_PG_TEST_DATABASE=database,
         RQC_DATABASE_URL=target_url,

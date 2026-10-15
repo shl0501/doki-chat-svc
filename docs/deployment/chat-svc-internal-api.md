@@ -841,7 +841,8 @@ buffer belongs in its budget.
 
 `ttsClientId` is deprecated and ignored on this route. It is accepted for wire compatibility only: a
 settlement-only finalize writes no character line, so there is nothing to speak and chat-svc dispatches no
-voice here. Production text-only beta still rejects a supplied value with `TTS_DISABLED`; omit it.
+voice here. While the `RQC_TEXT_ONLY_BETA` switch is on, a supplied value is still rejected with
+`TTS_DISABLED`; omit it.
 
 A run left mid-completion by the retired explicit-proposal path — a committed final proposal whose character
 line was never generated — is refused with `409 CHAPTER_NOT_ACTIVE` (`retryable=false`). Settlement-only

@@ -38,6 +38,7 @@ from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.application.errors import AssessmentBarrierTimeout
 from relationship_quest_chat.assessment_worker import loop as assessment_loop
 from relationship_quest_chat.assessment_worker.loop import AssessmentWorker, WorkerConfig
+from relationship_quest_chat.config import SettingsError
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
 from relationship_quest_chat.domain.relationship.models import RelationshipAxis
 from relationship_quest_chat.ports.author import AuthorClientError
@@ -999,27 +1000,34 @@ def test_worker_rebuilds_carryover_lineage_for_the_assessor() -> None:
 _TTS_UNSET_WARNING = "RQC_TTS_BASE_URL is unset"
 
 
-def _production_env(monkeypatch) -> None:
-    """Minimum environment `validate_api()` accepts with RQC_ENV=production."""
+def _deployed_env(monkeypatch, environment: str = "prod") -> None:
+    """Minimum environment `validate_api()` accepts when deployed (prod or dev)."""
 
-    monkeypatch.setenv("RQC_ENV", "production")
+    monkeypatch.setenv("RQC_ENV", environment)
     monkeypatch.setenv("RQC_DATABASE_URL", "postgresql+psycopg://rqc:secret@db/chat")
-    monkeypatch.setenv("RQC_AUTH_MODE", "trusted-header")
     monkeypatch.setenv("RQC_INTERNAL_AUTH_TOKEN", "internal-token")
-    monkeypatch.setenv("RQC_TEXT_ONLY_BETA", "true")
+    monkeypatch.setenv("RQC_TTS_BASE_URL", "http://voice:8020")
     monkeypatch.setenv("GEMINI_API_KEY", "not-a-real-key")
     monkeypatch.delenv("RQC_CORS_ORIGINS", raising=False)
 
 
-def test_production_without_tts_base_url_warns_that_legacy_terminal_line_sends_nothing(
-    monkeypatch, caplog
-) -> None:
-    """레거시 종단 대사는 worker가 아니라 API 프로세스가 발송한다 — worker에만 TTS
-    환경을 준 배포는 그 대사가 조용히 무음이 된다. 기동 로그에 그 사실이 한 줄 남아야
-    한다. 여기서 말하는 종단 대사는 `POST /messages`의 명시 제안 경로가 쓰는 것이며,
-    정산 전용 `/finalize`는 애초에 발송할 대사를 만들지 않는다."""
+@pytest.mark.parametrize("environment", ["prod", "dev"])
+def test_deployed_api_refuses_to_start_without_tts_base_url(monkeypatch, environment) -> None:
+    """레거시 종단 대사는 worker가 아니라 API 프로세스가 발송한다 — URL 이 비면 스텁이
+    조용히 삼켜 무음 통화가 된다. 배포 환경의 API 는 경고가 아니라 부팅 거부다."""
 
-    _production_env(monkeypatch)
+    _deployed_env(monkeypatch, environment)
+    monkeypatch.delenv("RQC_TTS_BASE_URL", raising=False)
+
+    with pytest.raises(SettingsError, match="RQC_TTS_BASE_URL"):
+        app_module._build_default_store()
+
+
+def test_local_without_tts_base_url_warns_that_voice_sends_nothing(monkeypatch, caplog) -> None:
+    """로컬은 스텁으로 돈다 — 대신 기동 로그에 그 사실이 한 줄 남는다."""
+
+    monkeypatch.setenv("RQC_ENV", "local")
+    monkeypatch.delenv("RQC_DATABASE_URL", raising=False)
     monkeypatch.delenv("RQC_TTS_BASE_URL", raising=False)
 
     with caplog.at_level(logging.WARNING, logger="relationship_quest_chat.adapters.http.app"):
@@ -1034,7 +1042,7 @@ def test_default_store_hands_the_tts_dispatch_mode_to_the_run_store(monkeypatch)
     how the channel is fed. (`/finalize` speaks nothing and is not the reason here.)"""
     from relationship_quest_chat.domain.turn_output import TtsDispatchMode
 
-    monkeypatch.setenv("RQC_ENV", "development")
+    monkeypatch.setenv("RQC_ENV", "local")
     monkeypatch.delenv("RQC_DATABASE_URL", raising=False)
     monkeypatch.setenv("RQC_TTS_DISPATCH_MODE", "utterance")
     captured: dict[str, object] = {}
@@ -1050,12 +1058,10 @@ def test_default_store_hands_the_tts_dispatch_mode_to_the_run_store(monkeypatch)
     assert captured["tts_dispatch_mode"] is TtsDispatchMode.UTTERANCE
 
 
-def test_development_without_tts_base_url_stays_quiet(monkeypatch, caplog) -> None:
-    """로컬 개발은 stub이 기본값이다 — 경고를 매 기동마다 찍어 무뎌지게 하지 않는다."""
-
-    monkeypatch.setenv("RQC_ENV", "development")
+def test_local_with_tts_base_url_does_not_warn(monkeypatch, caplog) -> None:
+    monkeypatch.setenv("RQC_ENV", "local")
     monkeypatch.delenv("RQC_DATABASE_URL", raising=False)
-    monkeypatch.delenv("RQC_TTS_BASE_URL", raising=False)
+    monkeypatch.setenv("RQC_TTS_BASE_URL", "http://voice:8020")
 
     with caplog.at_level(logging.WARNING, logger="relationship_quest_chat.adapters.http.app"):
         app_module._build_default_store()

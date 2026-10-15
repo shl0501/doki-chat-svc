@@ -326,7 +326,8 @@ RQC_INLINE_DB_MAX_CONCURRENCY=8
 RQC_LIFECYCLE_COMMANDS_ENABLED=false        # 켜야 lifecycle 명령 수용
 RQC_RUN_EVENTS_ENABLED=true, RQC_SESSION_HEADS_ENABLED=true, RQC_EXECUTION_STATE_ENABLED=true
 RQC_PROCESS_OWNED_GENERATION_ENABLED=true
-RQC_TEXT_ONLY_BETA=false                    # production 런타임은 true 강제
+RQC_ENV=prod|dev|local                      # 필수, 기본값 없음; prod·dev 는 같은 배포 규칙
+RQC_TEXT_ONLY_BETA=false                    # 독립 스위치, 어느 환경에서도 강제되지 않음
 RQC_TTS_DISPATCH_MODE=sentence              # | utterance
 RQC_WORKER_LEASE_SECONDS > RQC_PROVIDER_TIMEOUT_SECONDS
 ```

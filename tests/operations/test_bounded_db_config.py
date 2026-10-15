@@ -1,10 +1,11 @@
 import pytest
 
-from relationship_quest_chat.config import RuntimeSettings, SettingsError
+from relationship_quest_chat.config import SettingsError
+from tests.support.settings import settings_from
 
 
 def test_worker_can_disable_overflow_while_reserving_control_and_projection():
-    settings = RuntimeSettings.from_env(
+    settings = settings_from(
         {
             "RQC_DATABASE_URL": "postgresql+psycopg://localhost/test",
             "RQC_DB_POOL_SIZE": "6",
@@ -19,11 +20,11 @@ def test_worker_can_disable_overflow_while_reserving_control_and_projection():
 @pytest.mark.parametrize("value", ["-1", "bad"])
 def test_overflow_cannot_be_unbounded_or_invalid(value):
     with pytest.raises(SettingsError):
-        RuntimeSettings.from_env({"RQC_DB_MAX_OVERFLOW": value})
+        settings_from({"RQC_DB_MAX_OVERFLOW": value})
 
 
 def test_lifecycle_runner_is_one_lane_without_partitions():
-    settings = RuntimeSettings.from_env({"RQC_DATABASE_URL": "postgresql+psycopg://localhost/test"})
+    settings = settings_from({"RQC_DATABASE_URL": "postgresql+psycopg://localhost/test"})
     assert settings.lifecycle_max_concurrency == 4
     assert settings.lifecycle_max_waiters is None
     assert settings.lifecycle_wait_timeout_seconds is None
@@ -34,6 +35,6 @@ def test_lifecycle_runner_is_one_lane_without_partitions():
 
 def test_lifecycle_runner_rejects_invalid_limits():
     with pytest.raises(SettingsError):
-        RuntimeSettings.from_env({"RQC_LIFECYCLE_MAX_CONCURRENCY": "0"})
+        settings_from({"RQC_LIFECYCLE_MAX_CONCURRENCY": "0"})
     with pytest.raises(SettingsError):
-        RuntimeSettings.from_env({"RQC_LIFECYCLE_ROLE_PARTITION_ENABLED": "true"})
+        settings_from({"RQC_LIFECYCLE_ROLE_PARTITION_ENABLED": "true"})

@@ -399,7 +399,7 @@ def main(argv: list[str] | None = None) -> int:
         engine = build_postgres_engine(settings, role="content")
     except SettingsError as exc:
         print(
-            f"{exc}; set RQC_CONTENT_DATABASE_URL (or RQC_DATABASE_URL outside production)",
+            f"{exc}; set RQC_CONTENT_DATABASE_URL (or RQC_DATABASE_URL under RQC_ENV=local)",
             file=sys.stderr,
         )
         return EXIT_MISCONFIGURED

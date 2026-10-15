@@ -232,8 +232,9 @@ def test_carryover_options_and_selection_are_owner_scoped() -> None:
         )
 
 
-def test_production_auth_requires_gateway_identity(monkeypatch) -> None:
-    monkeypatch.setenv("RQC_ENV", "production")
+@pytest.mark.parametrize("environment", ["prod", "dev"])
+def test_deployed_auth_requires_gateway_identity(monkeypatch, environment: str) -> None:
+    monkeypatch.setenv("RQC_ENV", environment)
     monkeypatch.delenv("RQC_AUTH_MODE", raising=False)
 
     response = TestClient(app_module.app).get(

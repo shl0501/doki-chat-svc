@@ -92,7 +92,7 @@ from relationship_quest_chat.application.errors import (
 from relationship_quest_chat.application.inline_generation import InlineGenerationService
 from relationship_quest_chat.application.pipeline import PipelineFactory
 from relationship_quest_chat.application.safety import POLICY_REVISION, SafetyAction
-from relationship_quest_chat.config import RuntimeSettings
+from relationship_quest_chat.config import RuntimeSettings, auth_mode_from_env
 from relationship_quest_chat.domain.content.aggregates import (
     DEFAULT_CONTENT_LOCALE,
     SUPPORTED_CONTENT_LOCALES,
@@ -116,19 +116,9 @@ _BOUNDED_HTTP_METHODS = frozenset(
 
 
 def _cors_origins() -> list[str]:
-    raw = os.getenv("RQC_CORS_ORIGINS")
-    if raw is None:
-        if os.getenv("RQC_ENV") == "production":
-            # Browser CORS is owned by Platform API. chat-svc has only internal
-            # endpoints, so production intentionally exposes no browser origins.
-            return []
-        return ["http://127.0.0.1:5173", "http://localhost:5173"]
-    origins = [origin.strip() for origin in raw.split(",") if origin.strip()]
-    if not origins or "*" in origins:
-        raise RuntimeError(
-            "RQC_CORS_ORIGINS must contain explicit origins when credentials are enabled"
-        )
-    return origins
+    """Browser origins this process serves; the environment decides (see RuntimeSettings)."""
+
+    return list(RuntimeSettings.from_env().browser_cors_origins)
 
 
 @asynccontextmanager
@@ -252,6 +242,18 @@ def _build_default_store() -> RunStore:
 
     settings = RuntimeSettings.from_env()
     settings.validate_api()
+    if settings.is_deployed and settings.cors_origins:
+        LOGGER.warning(
+            "RQC_CORS_ORIGINS is ignored in deployed environments; browser CORS is owned "
+            "by Platform API"
+        )
+    if settings.auth_mode_override not in (None, settings.auth_mode):
+        LOGGER.warning(
+            "RQC_AUTH_MODE=%s is ignored; RQC_ENV=%s derives auth mode %s",
+            settings.auth_mode_override,
+            settings.environment,
+            settings.auth_mode,
+        )
     database_url = settings.database_url
     if not database_url:
         # In-memory repository: only for local experiments and tests. The assessment
@@ -262,16 +264,12 @@ def _build_default_store() -> RunStore:
             "RQC_DATABASE_URL is unset: using the in-memory repository. Assessment "
             "jobs are never drained without the assessment-worker and a database."
         )
-    if settings.tts_base_url is None and settings.environment == "production":
-        # A legacy terminal line — one written when an explicit user proposal routes
-        # terminal on `POST /messages` — is spoken from this process, not the worker,
-        # so an unset URL is not only a worker concern: such an ending would silently
-        # ship with no voice. (`/finalize` is settlement only and speaks nothing, so it
-        # is not what this warning is about.) A warning, not a refusal, because audio is
-        # a courtesy — the text still commits.
+    if settings.tts_base_url is None:
+        # Only reachable locally: a deployed API refuses to start without the URL
+        # (`validate_api`). Here voice falls back to the in-process stub and sends
+        # nothing, which is fine for a solo local run but worth one line in the log.
         LOGGER.warning(
-            "RQC_TTS_BASE_URL is unset; in-process voice dispatch for a legacy terminal "
-            "line uses the stub and sends nothing"
+            "RQC_TTS_BASE_URL is unset; voice dispatch uses the stub and sends nothing"
         )
     if database_url:
         # 엔진 생성은 커넥션을 열지 않는다 — import는 여전히 네트워크를 건드리지 않는다.
@@ -290,7 +288,7 @@ def _build_default_store() -> RunStore:
         pipeline_factory=_LazyPipelineFactory(),
         content_repository=content_repository,
         repository=repository,
-        include_debug=settings.environment != "production",
+        include_debug=settings.is_local,
         tts=tts_client_for(
             base_url=settings.tts_base_url,
             api_token=settings.tts_internal_token or settings.internal_auth_token,
@@ -670,14 +668,16 @@ class CreateRunBody(BaseModel):
 
 
 _LEGACY_TTS_OPENAPI_DESCRIPTION = (
-    "Legacy non-beta field. Production text-only beta rejects any supplied "
-    "ttsClientId with TTS_DISABLED; omit it."
+    "Voice channel client id registered with voice-svc. When supplied, committed "
+    "dialogue is dispatched to that channel. While the RQC_TEXT_ONLY_BETA switch is "
+    "on, any supplied ttsClientId is rejected with TTS_DISABLED."
 )
 
 _FINALIZE_TTS_OPENAPI_DESCRIPTION = (
     "Deprecated and ignored. Settlement-only finalize generates no terminal "
-    "dialogue and dispatches no voice, so this field has no effect. Production "
-    "text-only beta still rejects any supplied ttsClientId with TTS_DISABLED; omit it."
+    "dialogue and dispatches no voice, so this field has no effect. While the "
+    "RQC_TEXT_ONLY_BETA switch is on, any supplied ttsClientId is still rejected "
+    "with TTS_DISABLED; omit it."
 )
 
 
@@ -813,23 +813,6 @@ def _accept_message(
             runId=run_id,
         )
         raise
-
-
-def _accept_opening(
-    run_id: str,
-    body: OpenOpeningBody,
-    *,
-    user_id: str,
-) -> dict[str, Any]:
-    if body.targetAttempt is not None:
-        raise GenerationInProgress("targetAttempt requires inline generation")
-    _reject_tts_when_text_only(body.ttsClientId)
-    return _store.accept_opening(
-        run_id,
-        user_id=user_id,
-        client_message_id=body.clientMessageId,
-        tts_client_id=body.ttsClientId,
-    )
 
 
 def _validate_inline_input(message: str) -> None:
@@ -1052,8 +1035,7 @@ async def _platform_identity_and_request_id(request: Request, call_next):
         "/redoc",
         "/openapi.json",
     }:
-        default_mode = "trusted-header" if os.getenv("RQC_ENV") == "production" else "local"
-        mode = os.getenv("RQC_AUTH_MODE", default_mode)
+        mode = auth_mode_from_env()
         if mode == "trusted-header":
             user_id = request.headers.get("X-User-Id", "").strip()
             if not 1 <= len(user_id) <= 128:
@@ -1076,16 +1058,12 @@ async def _platform_identity_and_request_id(request: Request, call_next):
                 )
             if response is None:
                 request.state.user_id = user_id
-        elif mode == "local":
+        else:
             request.state.user_id = (
                 request.headers.get("X-User-Id")
                 or os.getenv("RQC_LOCAL_USER_ID")
                 or DEFAULT_LOCAL_USER_ID
             ).strip()
-        else:
-            response = _error(
-                500, "AUTH_MODE_INVALID", "unsupported RQC_AUTH_MODE", request_id=request_id
-            )
     if response is None:
         try:
             response = await call_next(request)
@@ -1125,12 +1103,11 @@ def _resolve_user(x_user_id: str | None) -> str:
     """Resolve identity at the API boundary without storing auth sessions here.
 
     `trusted-header` is for a gateway that authenticates the browser, strips any
-    client-supplied identity header, and injects `X-User-Id`. Local mode remains
-    explicit and isolated from production deployments.
+    client-supplied identity header, and injects `X-User-Id`. Deployed environments
+    always use it; `local` mode exists only for a process run on its own.
     """
 
-    default_mode = "trusted-header" if os.getenv("RQC_ENV") == "production" else "local"
-    mode = os.getenv("RQC_AUTH_MODE", default_mode)
+    mode = auth_mode_from_env()
     if mode == "trusted-header":
         user_id = (x_user_id or "").strip()
         if not 1 <= len(user_id) <= 128:
@@ -1140,9 +1117,7 @@ def _resolve_user(x_user_id: str | None) -> str:
                 "authenticated user identity is required",
             )
         return user_id
-    if mode == "local":
-        return (x_user_id or os.getenv("RQC_LOCAL_USER_ID") or DEFAULT_LOCAL_USER_ID).strip()
-    raise http_exception(500, "AUTH_MODE_INVALID", f"unsupported RQC_AUTH_MODE: {mode}")
+    return (x_user_id or os.getenv("RQC_LOCAL_USER_ID") or DEFAULT_LOCAL_USER_ID).strip()
 
 
 def _resolve_locale(value: str | None) -> str:

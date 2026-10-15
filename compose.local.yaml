@@ -27,7 +27,7 @@ services:
       - -ec
       - alembic upgrade head && python -m scripts.db_ops.role_grants
     environment:
-      RQC_ENV: development
+      RQC_ENV: local
       RQC_DATABASE_URL: postgresql+psycopg://rqc_runtime:dokilabs-local@postgres:5432/chat_svc
       RQC_MIGRATION_DATABASE_URL: postgresql+psycopg://dokilabs:dokilabs-local@postgres:5432/chat_svc
       RQC_CONTENT_DATABASE_URL: postgresql+psycopg://rqc_content:dokilabs-local@postgres:5432/chat_svc
@@ -43,7 +43,7 @@ services:
 
   chat-api:
     environment:
-      RQC_ENV: development
+      RQC_ENV: local
       RQC_DATABASE_URL: postgresql+psycopg://rqc_runtime:dokilabs-local@postgres:5432/chat_svc
       RQC_AUTH_MODE: trusted-header
       RQC_INTERNAL_AUTH_TOKEN: ${RQC_INTERNAL_AUTH_TOKEN:-local-chat-token}
@@ -54,7 +54,7 @@ services:
 
   chat-worker:
     environment:
-      RQC_ENV: development
+      RQC_ENV: local
       RQC_DATABASE_URL: postgresql+psycopg://rqc_runtime:dokilabs-local@postgres:5432/chat_svc
       RQC_AUTH_MODE: trusted-header
       RQC_INTERNAL_AUTH_TOKEN: ${RQC_INTERNAL_AUTH_TOKEN:-local-chat-token}

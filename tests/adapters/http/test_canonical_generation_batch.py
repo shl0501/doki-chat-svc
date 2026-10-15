@@ -12,7 +12,7 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     CanonicalResultsTooLarge,
     CanonicalResultsUnavailable,
 )
-from tests.support.http_app import install_app, production_env
+from tests.support.http_app import deployed_env, install_app
 
 
 def _request_reference(**changes):
@@ -62,7 +62,7 @@ class _Store:
 @pytest.fixture()
 def batch_client(monkeypatch):
     store = _Store()
-    return install_app(monkeypatch, store=store, env=production_env("internal-secret")), store
+    return install_app(monkeypatch, store=store, env=deployed_env("internal-secret")), store
 
 
 def _headers():

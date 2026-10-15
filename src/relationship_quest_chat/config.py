@@ -17,7 +17,15 @@ from sqlalchemy.engine import URL
 
 from relationship_quest_chat.domain.turn_output import TtsDispatchMode
 
-Environment = Literal["development", "test", "production"]
+Environment = Literal["prod", "dev", "local"]
+AuthMode = Literal["local", "trusted-header"]
+
+# `prod` and `dev` are deployed environments and behave identically; only `local`
+# relaxes anything.  RQC_ENV selects behaviour in code -- it never dictates what
+# another environment variable must be set to.
+_ENVIRONMENTS: frozenset[str] = frozenset({"prod", "dev", "local"})
+_DEPLOYED: frozenset[str] = frozenset({"prod", "dev"})
+_LOCAL_BROWSER_ORIGINS: tuple[str, ...] = ("http://127.0.0.1:5173", "http://localhost:5173")
 DatabaseRole = Literal["runtime", "migration", "content"]
 
 _SHARED_DATABASE_ENV = ("CHAT_DB_HOST", "CHAT_DB_PORT", "CHAT_DB_NAME")
@@ -192,6 +200,54 @@ def _optional_float(env: Mapping[str, str], name: str) -> float | None:
     return value
 
 
+def parse_environment(env: Mapping[str, str]) -> Environment:
+    """Read RQC_ENV.  There is no default: every process says which world it is in."""
+
+    raw = _optional(env, "RQC_ENV")
+    if raw is None:
+        raise SettingsError("RQC_ENV is required: prod, dev, or local")
+    if raw not in _ENVIRONMENTS:
+        raise SettingsError("RQC_ENV must be prod, dev, or local")
+    return raw  # type: ignore[return-value]
+
+
+def resolve_auth_mode(env: Mapping[str, str], environment: Environment) -> AuthMode:
+    """Derive the effective auth mode from the environment.
+
+    Deployed environments always authenticate the caller through the trusted header
+    (``local`` mode believes any ``X-User-Id`` it is handed, so it must never run
+    behind a public edge).  ``RQC_AUTH_MODE`` is therefore only an override for
+    ``local`` -- it picks between running alone (``local``) and rehearsing the
+    api-svc pairing (``trusted-header``).
+    """
+
+    raw = _optional(env, "RQC_AUTH_MODE")
+    if raw not in {None, "local", "trusted-header"}:
+        raise SettingsError("RQC_AUTH_MODE must be local or trusted-header")
+    if environment in _DEPLOYED:
+        return "trusted-header"
+    return raw or "local"  # type: ignore[return-value]
+
+
+def auth_mode_from_env(environ: Mapping[str, str] | None = None) -> AuthMode:
+    """The effective auth mode for this process, read fresh from the environment."""
+
+    env = os.environ if environ is None else environ
+    return resolve_auth_mode(env, parse_environment(env))
+
+
+def _parse_cors_origins(env: Mapping[str, str]) -> tuple[str, ...]:
+    raw = _optional(env, "RQC_CORS_ORIGINS")
+    if raw is None:
+        return ()
+    origins = tuple(part.strip() for part in raw.split(",") if part.strip())
+    if not origins or "*" in origins:
+        raise SettingsError(
+            "RQC_CORS_ORIGINS must contain explicit origins when credentials are enabled"
+        )
+    return origins
+
+
 def _reject_retired(env: Mapping[str, str]) -> None:
     """Fail loudly on capacity switches that only pretend to configure a lane."""
 
@@ -206,7 +262,7 @@ class RuntimeSettings:
     database_url: str | None
     migration_database_url: str | None
     content_database_url: str | None
-    auth_mode: str | None
+    auth_mode: AuthMode
     internal_auth_token: str | None
     provider_api_key: str | None
     api_host: str
@@ -260,6 +316,8 @@ class RuntimeSettings:
     process_owned_generation_enabled: bool = True
     generation_observer_write_timeout_seconds: float = 5.0
     reply_suggestions_enabled: bool = False
+    # Raw RQC_AUTH_MODE as written; deployed environments ignore it (see resolve_auth_mode).
+    auth_mode_override: str | None = None
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> RuntimeSettings:
@@ -271,21 +329,19 @@ class RuntimeSettings:
             provider_budget = ProviderBudgetSettings.from_env(env)
         except (ValueError, TypeError, OverflowError) as error:
             raise SettingsError(f"invalid RQC_PROVIDER budget: {error}") from error
-        raw_environment = _string(env, "RQC_ENV", "development")
-        if raw_environment not in {"development", "test", "production"}:
-            raise SettingsError("RQC_ENV must be development, test, or production")
-        raw_cors = _optional(env, "RQC_CORS_ORIGINS")
+        environment = parse_environment(env)
         # Whole RQC_*_DATABASE_URL wins; otherwise CHAT_DB_HOST/PORT/NAME +
         # CHAT_DB_<ROLE>_USER/PASSWORD are assembled; incomplete pieces mean "unset".
         database_url = _resolve_database_url(env, "runtime")
         migration_database_url = _resolve_database_url(env, "migration")
         content_database_url = _resolve_database_url(env, "content")
         settings = cls(
-            environment=raw_environment,
+            environment=environment,
             database_url=database_url,
             migration_database_url=migration_database_url,
             content_database_url=content_database_url,
-            auth_mode=_optional(env, "RQC_AUTH_MODE"),
+            auth_mode=resolve_auth_mode(env, environment),
+            auth_mode_override=_optional(env, "RQC_AUTH_MODE"),
             internal_auth_token=_optional(env, "RQC_INTERNAL_AUTH_TOKEN"),
             # Content currently selects Gemini by default but OpenAI remains a supported
             # explicit model config.  Either credential proves a live provider is wired.
@@ -371,9 +427,7 @@ class RuntimeSettings:
             tts_internal_token=_optional(env, "RQC_TTS_INTERNAL_TOKEN"),
             tts_timeout_seconds=_positive_float(env, "RQC_TTS_TIMEOUT_SECONDS", 10.0),
             tts_dispatch_mode=_tts_dispatch_mode(env),
-            cors_origins=tuple(part.strip() for part in raw_cors.split(",") if part.strip())
-            if raw_cors
-            else (),
+            cors_origins=_parse_cors_origins(env),
         )
         if settings.inline_db_wait_timeout_seconds is not None and not math.isfinite(
             settings.inline_db_wait_timeout_seconds
@@ -389,35 +443,56 @@ class RuntimeSettings:
             raise SettingsError("RQC_LIFECYCLE_WAIT_TIMEOUT_SECONDS must be finite")
         return settings
 
-    def _require(self, name: str, value: str | None, expected: str | None = None) -> None:
-        if value is None:
-            raise SettingsError(f"{name} is required when RQC_ENV=production")
-        if expected is not None and value != expected:
-            raise SettingsError(f"{name} must be {expected!r} when RQC_ENV=production")
+    @property
+    def is_deployed(self) -> bool:
+        """``prod`` or ``dev``: a real deployment with the same rules in both."""
 
-    def _validate_production_runtime(self) -> None:
-        if self.environment != "production":
+        return self.environment in _DEPLOYED
+
+    @property
+    def is_local(self) -> bool:
+        return self.environment == "local"
+
+    @property
+    def browser_cors_origins(self) -> tuple[str, ...]:
+        """Origins the HTTP app serves CORS for.
+
+        Browser CORS is owned by Platform API; chat-svc only has internal endpoints, so
+        a deployed process exposes no browser origins regardless of what is configured.
+        Locally the configured list applies, defaulting to the Vite dev server.
+        """
+
+        if self.is_deployed:
+            return ()
+        return self.cors_origins or _LOCAL_BROWSER_ORIGINS
+
+    def _require(self, name: str, value: str | None) -> None:
+        """A deployed process needs this input; the rule never says what its value must be."""
+
+        if value is None:
+            raise SettingsError(f"{name} is required when RQC_ENV={self.environment}")
+
+    def _validate_deployed_runtime(self) -> None:
+        if not self.is_deployed:
             return
         self._require(env_var_hint("runtime"), self.database_url)
-        self._require("RQC_AUTH_MODE", self.auth_mode, "trusted-header")
-        self._require("RQC_INTERNAL_AUTH_TOKEN", self.internal_auth_token)
         self._require("GEMINI_API_KEY or OPENAI_API_KEY", self.provider_api_key)
-        if not self.text_only_beta:
-            raise SettingsError("RQC_TEXT_ONLY_BETA must be true when RQC_ENV=production")
 
     def validate_api(self) -> None:
-        self._validate_production_runtime()
-        if self.auth_mode not in {None, "local", "trusted-header"}:
-            raise SettingsError("RQC_AUTH_MODE must be local or trusted-header")
-        if self.environment == "production" and self.cors_origins:
-            raise SettingsError("RQC_CORS_ORIGINS must be unset in production")
+        self._validate_deployed_runtime()
+        if self.is_deployed:
+            # Only the API authenticates callers and dispatches voice; the workers'
+            # env profiles carry neither input by design (their SSM namespace is the
+            # IAM boundary), so these are API requirements, not runtime ones.
+            self._require("RQC_INTERNAL_AUTH_TOKEN", self.internal_auth_token)
+            self._require("RQC_TTS_BASE_URL", self.tts_base_url)
         if self.worker_lease_seconds <= self.provider_timeout_seconds:
             raise SettingsError(
                 "RQC_WORKER_LEASE_SECONDS must be greater than RQC_PROVIDER_TIMEOUT_SECONDS"
             )
 
     def _validate_worker_base(self, role: str) -> None:
-        self._validate_production_runtime()
+        self._validate_deployed_runtime()
         if self.database_url is None:
             raise SettingsError(f"{env_var_hint('runtime')} is required for {role}")
         if self.worker_lease_seconds <= self.provider_timeout_seconds:
@@ -449,5 +524,5 @@ class RuntimeSettings:
         )
         if dedicated is not None:
             return dedicated
-        # Privileged credentials may only reuse the runtime DSN outside production.
-        return None if self.environment == "production" else self.database_url
+        # Privileged credentials may only reuse the runtime DSN locally.
+        return None if self.is_deployed else self.database_url

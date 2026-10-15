@@ -61,11 +61,13 @@ DB·롤·비밀번호를 만들면서 `.env` 키와 같은 SSM 경로(`env/chat-
 - `RQC_INTERNAL_AUTH_TOKEN`: Platform API와 공유하는 service credential
 - Generation Profile Aggregate가 참조하고 worker dependency check가 검증하는 provider credential
   (`GEMINI_API_KEY` 등)
-- `RQC_ENV=production`, `RQC_AUTH_MODE=trusted-header`
+- `RQC_ENV=prod` 또는 `dev`(둘 다 같은 배포 규칙; 기본값 없음). 인증 모드는 `RQC_ENV`에서 유도된다
+  (배포 환경은 항상 trusted-header, `RQC_AUTH_MODE`는 local 전용 override)
 - `GENERATION_EXECUTION_MODE=worker|inline`과 inline admission 제한값. 미지정 시 worker가 기본이다
-- `RQC_TEXT_ONLY_BETA=true`: production limited beta 필수. base Compose는 fail-safe로 `true`를
-  기본 전달하고 local override는 non-beta 동작을 유지하도록 `false`를 기본 전달한다. API가 `ttsClientId`를 거절하고
-  generation-worker의 외부 TTS dispatch를 막는다. 외부 media는 아래처럼 별도로 제외한다
+- `RQC_TTS_BASE_URL`: 배포 환경의 API는 이 값이 없으면 기동을 거부한다(없으면 음성이 스텁으로 조용히
+  사라지기 때문). AWS에서는 `deploy/roles.yaml`이 api 역할에 넣는다
+- `RQC_TEXT_ONLY_BETA`(기본 `false`): 음성 채널을 끄는 독립 스위치. 켜면 API가 `ttsClientId`를
+  `422 TTS_DISABLED`로 거절하고 발화 발행을 건너뛴다. 어느 환경에서도 강제되지 않는다
 - rollback compatibility generation-worker: `RQC_GENERATION_MAX_IN_FLIGHT`(K, 기본 8).
   프로세스당 동시 generation job
 - rollback compatibility generation-worker DB 풀:
@@ -89,14 +91,14 @@ host artifact mount나 public proxy route에 그 credential/surface를 다시 �
 credential 분리, bootstrap, headers/routes, promotion/rollback 절차는
 [backoffice Admin content API guide](chat-svc-admin-content-api.md)를 따른다.
 
-### limited beta의 TTS/media 제외
+### 음성 채널 끄기(`RQC_TEXT_ONLY_BETA`)
 
-이 beta는 text/API만 배포한다. TTS와 media가 일반적으로 완성됐다는 뜻이 아니며, beta release
-evidence에도 포함하지 않는다. production beta에는 `RQC_TTS_BASE_URL`, `RQC_VOD_BASE_URL`을
-설정하지 않고 `RQC_TEXT_ONLY_BETA=true`를 API와 assessment-worker에 동일하게 준다. `ttsClientId`를
-보내서 fence를 우회하지 않는다. 음성/media 채널을 여는 것은 별도 설계·검증·승인 대상이다.
-Compose에는 기존 non-beta 통합을 위한 `RQC_TTS_DISPATCH_MODE`(`sentence` 또는 `utterance`)가
-남아 있지만, 이 값은 text-only beta에서 TTS를 허용하거나 readiness evidence가 되지 않는다.
+외부 TTS(voice-svc → Fish) 과금을 한 스위치로 막아야 할 때 `RQC_TEXT_ONLY_BETA=true`를 API와
+assessment-worker에 같이 준다. 켜진 동안 API는 `ttsClientId`를 `422 TTS_DISABLED`로 거절하고
+발화 발행을 건너뛴다 — 클라이언트는 통화 회선이 붙으면 매 턴 이 값을 실으므로, 켜면 자막만 남는 게
+아니라 통화 턴 자체가 거절된다는 점을 알고 쓴다. 기본값은 모든 환경에서 `false`이고 `RQC_ENV`가
+이 값을 정하지 않는다(2026-10-15 이전에는 production이 true를 강제해 prod 첫 배포의 통화가 전부
+422로 끊겼다). `RQC_TTS_DISPATCH_MODE`(`sentence`|`utterance`)는 발화를 보내는 단위다.
 
 ### Draft streaming의 PostgreSQL NOTIFY 계약
 

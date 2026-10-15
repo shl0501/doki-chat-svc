@@ -356,12 +356,12 @@ def test_waiting_admission_survives_owner_slot_turnover(repository):
 
 
 def test_owned_generation_configuration_defaults_to_enabled():
-    from relationship_quest_chat.config import RuntimeSettings
+    from tests.support.settings import settings_from
 
-    default = RuntimeSettings.from_env({})
+    default = settings_from({})
     assert default.process_owned_generation_enabled is True
     assert default.generation_observer_write_timeout_seconds == 5
-    overridden = RuntimeSettings.from_env(
+    overridden = settings_from(
         {
             "RQC_PROCESS_OWNED_GENERATION_ENABLED": "false",
             "RQC_GENERATION_OBSERVER_WRITE_TIMEOUT_SECONDS": ".25",

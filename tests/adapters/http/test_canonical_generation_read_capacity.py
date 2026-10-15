@@ -14,7 +14,7 @@ from relationship_quest_chat.adapters.http.bounded_calls import (
 from relationship_quest_chat.adapters.http.canonical_generation_read import (
     canonical_generation_batch_response,
 )
-from relationship_quest_chat.config import RuntimeSettings
+from tests.support.settings import settings_from
 
 
 def test_cancelled_observers_keep_database_slots_until_futures_finish() -> None:
@@ -81,8 +81,8 @@ def test_runner_rejects_waiters_after_finite_queue_and_timeout() -> None:
 
 
 def test_canonical_read_capacity_has_bounded_defaults_and_env_overrides() -> None:
-    defaults = RuntimeSettings.from_env({})
-    configured = RuntimeSettings.from_env(
+    defaults = settings_from({})
+    configured = settings_from(
         {
             "RQC_CANONICAL_READ_MAX_CONCURRENCY": "3",
             "RQC_CANONICAL_READ_MAX_WAITERS": "5",

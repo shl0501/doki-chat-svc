@@ -118,7 +118,10 @@ RQC_PG_TEST_ADMIN_URL=<disposable admin DSN> scripts/gate_postgres.sh
   고치지 않고 새 revision을 만든다. 체인 재발급은 `uv run python -m scripts.db_ops.content_release bump`.
 - 서빙 프롬프트 wire를 바꾸는 변경은 `uv run python scripts/freeze_served_wire.py` 재생성 diff를 함께 낸다.
 - 릴리스 순서는 migrate → serve다. API는 기동 시 migrate나 promotion을 하지 않는다.
-- production은 `RQC_TEXT_ONLY_BETA=true`를 강제하고 `RQC_CORS_ORIGINS`가 설정돼 있으면 기동을 거부한다.
+- `RQC_ENV`는 `prod`·`dev`·`local` 셋만 받고 기본값이 없다. prod와 dev는 같은 배포 환경 규칙(필수 입력
+  검사, trusted-header 인증, 브라우저 CORS 없음, job DSN 폴백 없음)을 따르고 local만 느슨하다.
+  `RQC_ENV`는 코드의 동작을 고를 뿐 다른 환경변수의 값을 강제하지 않는다 — `RQC_TEXT_ONLY_BETA`는
+  기본 false인 독립 스위치이고, `RQC_AUTH_MODE`는 local에서만 읽는 override다.
 - 평가·judge·Golden 데이터셋은 Backoffice `eval-svc` 소유이며 이 저장소에 없다.
 
 ## 관련 문서

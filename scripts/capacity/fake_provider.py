@@ -142,7 +142,7 @@ def configure_runtime(path):
     os.environ.update(preserved)
     os.environ.update(
         {
-            "RQC_ENV": "production",
+            "RQC_ENV": "prod",
             "RQC_DATABASE_URL": data["RQC_DATABASE_URL"],
             "RQC_AUTH_MODE": "trusted-header",
             "RQC_INTERNAL_AUTH_TOKEN": data["INTERNAL_TOKEN"],

@@ -41,7 +41,7 @@ export RQC_DATABASE_URL="postgresql+psycopg://rqc_runtime:dokilabs-local@postgre
 export RQC_MIGRATION_DATABASE_URL="postgresql+psycopg://dokilabs:dokilabs-local@postgres:5432/chat_svc"
 export RQC_CONTENT_DATABASE_URL="postgresql+psycopg://rqc_content:dokilabs-local@postgres:5432/chat_svc"
 export RQC_ADMIN_DATABASE_URL="postgresql+psycopg://rqc_admin:dokilabs-local@postgres:5432/chat_svc"
-export RQC_ENV=development
+export RQC_ENV=local
 export GEMINI_API_KEY=local-not-used-by-restore-smoke
 
 RQC_RESTORE_COMPOSE=(

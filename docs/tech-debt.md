@@ -48,12 +48,12 @@ turn 0 오프닝 이관) 뒤의 잔재다. 항목마다 근거 경로를 적었�
 
 파일은 "production-shaped" 라 주장하지만 `compose.yaml` 이 배선하고 `config.py:186-256` 이 읽는 admin·content publish·turn-result-delivery 변수 13개가 빠져 있다. 이 파일을 읽거나 compose 와 대조하는 테스트는 없다.
 
-근거: `config.py:275-283` production 런타임 검증(`RQC_TEXT_ONLY_BETA` 강제 true), `:326-348` terminal-delivery(`RQC_API_SVC_BASE_URL` 필수), `:350-399` admin(admin+content DSN, `RQC_ADMIN_AUTH_TOKEN`≠internal, `RQC_CONTENT_ARTIFACT_ROOT`, `RQC_DEPLOY_ENV`), `:258-262`(`RQC_CONTENT_CONTROL_TOKEN`≠internal).
+근거: `config.py` `_validate_deployed_runtime`/`validate_api`(prod·dev 공통 필수 입력 검사), `:326-348` terminal-delivery(`RQC_API_SVC_BASE_URL` 필수), `:350-399` admin(admin+content DSN, `RQC_ADMIN_AUTH_TOKEN`≠internal, `RQC_CONTENT_ARTIFACT_ROOT`, `RQC_DEPLOY_ENV`), `:258-262`(`RQC_CONTENT_CONTROL_TOKEN`≠internal).
 
 | 위치 | 추가/수정 | 상태 |
 |---|---|---|
 | 1행 헤더 | "production-shaped configuration **for compose.yaml**. AWS deploys use per-role SSM env profiles (`deploy/roles.yaml`)" | 미착수 |
-| 31행 뒤 | `RQC_TEXT_ONLY_BETA=true` + production 에서 강제되는 이유 주석 | 미착수 |
+| 31행 뒤 | ~~`RQC_TEXT_ONLY_BETA=true` + production 에서 강제되는 이유 주석~~ — 2026-10-15 강제 폐지, 기본 false 인 독립 스위치라 적을 것 없음 | 해당 없음 |
 | 44행 뒤 | `# RQC_CONTENT_CONTROL_TOKEN=`(선택, internal 과 달라야 함) · `RQC_CONTENT_ARTIFACT_ROOT` 는 compose 가 컨테이너 경로로 고정하므로 주석만 · `RQC_CONTENT_SOURCE_COMMIT`/`RQC_CONTENT_PUBLISHED_BY`(publish job) · admin 블록 `RQC_ADMIN_AUTH_TOKEN`, `RQC_DEPLOY_ENV=production`, `RQC_ADMIN_BOOTSTRAP_OWNER_ID`(첫 부팅만), host/port 는 compose 고정이라 주석 | 미착수 |
 | 파일 끝 | turn-result-delivery 블록: `RQC_API_SVC_BASE_URL=http://api:8000`, `# RQC_API_SVC_INTERNAL_TOKEN=`, `RQC_API_SVC_TIMEOUT_SECONDS=10`, `RQC_TERMINAL_DELIVERY_MAX_IN_FLIGHT=4`, `RQC_TERMINAL_DELIVERY_MAX_BACKOFF_SECONDS=60` | 미착수 |
 | 73행 | "Optional outbound TTS" 주석에 "chat-api 와 retained generation-worker 가 읽는다" 한 줄 | 미착수 |
@@ -100,7 +100,7 @@ turn 0 오프닝 이관) 뒤의 잔재다. 항목마다 근거 경로를 적었�
 | D6 | `scripts/gate_evaluation.sh` | CI 미호출 → eval 패키지 테스트 70개(약 20,000줄)가 rot 에 무방비. 수동 레인으로 둘 거면 `backend.yml` 에 주석으로 명시 | 소멸(`4b3a84ed` 평가 소유권 Backoffice 이전으로 스크립트·패키지 삭제) |
 | D7 | `scripts/scaffold_character.py` | 파일명 참조 0. README `### 캐릭터 만들기` 는 절차를 손으로 서술 → 배선 or 삭제 | 미결 |
 | D8 | `domain/chapter/snapshot.py:65` `template: CoreChapterTemplate` | `adapters/storage/chapter_serde.py:161` 이 항상 `bootstrap()` 만 허용 → 필드 제거는 `chapter_runtime.py:55`, `judge.py`, `settlement.py:291` 을 건드리는 별도 작업 | 미결 |
-| D9 | `RQC_TEXT_ONLY_BETA` | `config.py:282` 가 production 에서 true 강제 → `adapters/outbound/tts.py`(180줄), `application/voice_dispatch.py`, `RQC_TTS_*` 가 production 에서 실행 불가. 동시에 `deploy/roles.yaml:44` 는 api 역할에 `RQC_TTS_BASE_URL` 을 주입하고 `operations/canary.py:927` 은 그게 있으면 거부한다 — 베타 종료 설계 때 함께 푼다 | 미결 |
+| D9 | `RQC_TEXT_ONLY_BETA` | ~~`config.py` 가 production 에서 true 강제 → TTS 경로가 production 에서 실행 불가, canary 는 `RQC_TTS_BASE_URL` 이 있으면 거부~~ — **2026-10-15 해결**: `RQC_ENV` 가 다른 설정을 강제하는 규칙을 전부 뗐다(text-only·auth mode·CORS). 스위치는 기본 false 인 독립 설정, 배포 환경 API 는 `RQC_TTS_BASE_URL` 을 필수 입력으로 요구, canary 의 두 거부 삭제. 계기: prod 첫 배포에서 통화 턴 전부 `422 TTS_DISABLED` | 해결 |
 
 ## E. 테스트 검증력 — 스키마 형태 조회를 동작 검증으로
 

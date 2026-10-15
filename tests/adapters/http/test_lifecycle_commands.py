@@ -143,7 +143,7 @@ class _LifecycleStore:
 
 @pytest.fixture()
 def lifecycle_client(monkeypatch):
-    monkeypatch.setenv("RQC_ENV", "development")
+    monkeypatch.setenv("RQC_ENV", "local")
     monkeypatch.setenv("RQC_AUTH_MODE", "local")
     monkeypatch.setenv("RQC_INTERNAL_AUTH_TOKEN", "secret")
     monkeypatch.setattr(app_module, "_lifecycle_calls", _Runner())

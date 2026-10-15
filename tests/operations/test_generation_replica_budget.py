@@ -77,7 +77,8 @@ def test_invalid_counts_are_rejected(value):
 def test_runtime_validation_rejects_manifest_that_understates_actual_pool():
     from relationship_quest_chat.config import RuntimeSettings
     from relationship_quest_chat.operations.generation_replica_budget import validate_runtime_budget
-    settings = RuntimeSettings.from_env({'RQC_PROCESS_OWNED_GENERATION_ENABLED': 'true'})
+    settings = RuntimeSettings.from_env({'RQC_ENV': 'local',
+                                         'RQC_PROCESS_OWNED_GENERATION_ENABLED': 'true'})
     data = dict(plan=asdict(plan()),
                 limits=asdict(ResourceLimits(80, 64, 128 * 1024 * 1024)))
     with pytest.raises(ValueError, match='runtime'):
@@ -87,7 +88,8 @@ def test_runtime_validation_rejects_manifest_that_understates_actual_pool():
 def test_runtime_validation_accepts_exact_actual_allocation_without_capacity_claim():
     from relationship_quest_chat.config import RuntimeSettings
     from relationship_quest_chat.operations.generation_replica_budget import validate_runtime_budget
-    settings = RuntimeSettings.from_env({'RQC_PROCESS_OWNED_GENERATION_ENABLED': 'true',
+    settings = RuntimeSettings.from_env({'RQC_ENV': 'local',
+                                         'RQC_PROCESS_OWNED_GENERATION_ENABLED': 'true',
                                          'RQC_DB_POOL_SIZE': '5', 'RQC_DB_MAX_OVERFLOW': '1',
                                          'RQC_INLINE_DB_MAX_CONCURRENCY': '6',
                                          'RQC_PROVIDER_MAX_CONCURRENCY': '4'})
@@ -108,7 +110,8 @@ def test_http_startup_rejects_underdeclared_manifest_before_starting_workers(mon
     profile = tmp_path / 'fleet.json'
     limits = asdict(ResourceLimits(80, 64, 128 * 1024 * 1024))
     profile.write_text(json.dumps(dict(plan=asdict(plan()), limits=limits)))
-    settings = RuntimeSettings.from_env({'RQC_PROCESS_OWNED_GENERATION_ENABLED': 'true',
+    settings = RuntimeSettings.from_env({'RQC_ENV': 'local',
+                                         'RQC_PROCESS_OWNED_GENERATION_ENABLED': 'true',
                                         'RQC_GENERATION_FLEET_BUDGET_PATH': str(profile)})
     monkeypatch.setattr(app_module.RuntimeSettings, 'from_env', lambda: settings)
     monkeypatch.setattr(app_module._inline_generation, '_execution_owner',

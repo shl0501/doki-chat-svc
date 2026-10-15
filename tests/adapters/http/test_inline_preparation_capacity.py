@@ -12,14 +12,15 @@ from relationship_quest_chat.adapters.http.bounded_calls import (
     BoundedCallRunner,
 )
 from relationship_quest_chat.adapters.http.http_errors import register_exception_handlers
-from relationship_quest_chat.config import RuntimeSettings, SettingsError
+from relationship_quest_chat.config import SettingsError
+from tests.support.settings import settings_from
 
 
 def test_inline_preparation_wait_settings_default_to_unbounded_and_accept_overrides():
-    defaults = RuntimeSettings.from_env({})
+    defaults = settings_from({})
     assert defaults.inline_db_max_waiters is None
     assert defaults.inline_db_wait_timeout_seconds is None
-    configured = RuntimeSettings.from_env({
+    configured = settings_from({
         "RQC_INLINE_DB_MAX_WAITERS": "0",
         "RQC_INLINE_DB_WAIT_TIMEOUT_SECONDS": "0.05",
     })
@@ -35,7 +36,7 @@ def test_inline_preparation_wait_settings_default_to_unbounded_and_accept_overri
 ])
 def test_inline_preparation_rejects_invalid_limits(setting, value):
     with pytest.raises(SettingsError):
-        RuntimeSettings.from_env({setting: value})
+        settings_from({setting: value})
 
 
 def test_inline_preparation_capacity_uses_existing_retryable_envelope():

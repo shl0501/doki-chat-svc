@@ -9,6 +9,16 @@ from __future__ import annotations
 import os
 import uuid
 
+# RQC_ENV has no default, and `adapters/http/app.py` parses settings at import time, so
+# the test process must say which world it is in before any test module imports the app.
+# Tests that exercise prod/dev set RQC_ENV themselves via monkeypatch.
+os.environ.setdefault("RQC_ENV", "local")
+
+# RQC_ENV has no default, and `adapters/http/app.py` parses settings at import time, so
+# the test process must say which world it is in before any test module imports the app.
+# Tests that exercise prod/dev set RQC_ENV themselves via monkeypatch.
+os.environ.setdefault("RQC_ENV", "local")
+
 import pytest
 import sqlalchemy as sa
 

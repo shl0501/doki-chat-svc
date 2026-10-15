@@ -56,7 +56,8 @@ marker.
 ## Helpers
 
 Shared code lives only in `tests/support/`; tests never import another test module or
-`tests.conftest`. Fixtures live in `tests/conftest.py`. Repository paths come from
+`tests.conftest`. Fixtures live in `tests/conftest.py`, which also seeds `RQC_ENV=local`
+at import time (the setting has no default and the HTTP app parses it on import). Repository paths come from
 `tests.support.paths` (`REPO_ROOT`, `DATA_DIR`, `FIXTURES_DIR`, …) — never from
 `Path(__file__).parents[N]`, which breaks when a test moves. Catalogue identities come
 from `tests.support.content` and `tests.support.free_chat_ids`; counts and the current

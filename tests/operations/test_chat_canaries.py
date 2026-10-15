@@ -288,7 +288,7 @@ def _provider_env(base_url: str) -> dict[str, str]:
         "RQC_CANARY_BASE_URL": base_url,
         "RQC_INTERNAL_AUTH_TOKEN": INTERNAL_TOKEN,
         "RQC_DATABASE_URL": "postgresql+psycopg://not-opened-by-test/private",
-        "RQC_TEXT_ONLY_BETA": "true",
+        "RQC_ENV": "local",
     }
 
 
@@ -570,9 +570,10 @@ def test_provider_canary_offline_path_constructs_the_assessment_worker(monkeypat
 
     result = canary_module._drain_provider_workers(
         {
-            "RQC_ENV": "development",
+            "RQC_ENV": "local",
             "RQC_DATABASE_URL": "postgresql+psycopg://offline/not-opened",
-            "RQC_TEXT_ONLY_BETA": "true",
+            # A configured voice endpoint is the deployed shape; the canary must not refuse it.
+            "RQC_TTS_BASE_URL": "http://voice:8020",
             "GEMINI_API_KEY": "offline-test-key",
         },
         4,

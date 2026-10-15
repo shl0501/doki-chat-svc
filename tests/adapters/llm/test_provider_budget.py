@@ -17,7 +17,7 @@ from relationship_quest_chat.adapters.llm import provider_budget as budgets
 from relationship_quest_chat.adapters.llm.gemini_native import GeminiNativeTextAuthorClient
 from relationship_quest_chat.adapters.llm.openai_responses import OpenAIResponsesAuthorClient
 from relationship_quest_chat.adapters.llm.provider_errors import error_metadata
-from relationship_quest_chat.config import RuntimeSettings, SettingsError
+from relationship_quest_chat.config import SettingsError
 from relationship_quest_chat.ports.author import AuthorClientError
 from tests.support.llm_fakes import (
     GeminiFakeAsyncClient,
@@ -27,6 +27,7 @@ from tests.support.llm_fakes import (
 )
 from tests.support.llm_fakes import gemini_native_config as _native_config
 from tests.support.llm_fakes import gemini_text_request as openai_text_request
+from tests.support.settings import settings_from
 
 
 def test_error_metadata_preserves_legacy_errors_and_retry_after() -> None:
@@ -244,7 +245,7 @@ def test_public_async_stream_close_releases_only_after_provider_close(monkeypatc
 )
 def test_runtime_rejects_invalid_provider_budget_before_first_call(name, value):
     with pytest.raises(SettingsError):
-        RuntimeSettings.from_env({name: value})
+        settings_from({name: value})
 
 
 def test_native_sdk_request_override_disables_injected_retry_policy():

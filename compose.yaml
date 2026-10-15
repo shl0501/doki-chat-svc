@@ -5,11 +5,10 @@ x-chat-image: &chat-image
 
 x-runtime-environment: &runtime-environment
   RQC_REPLY_SUGGESTIONS_ENABLED: ${RQC_REPLY_SUGGESTIONS_ENABLED:-false}
-  RQC_ENV: ${RQC_ENV:-production}
+  RQC_ENV: ${RQC_ENV:-prod}
   RQC_DATABASE_URL: ${RQC_DATABASE_URL:-}
-  RQC_AUTH_MODE: ${RQC_AUTH_MODE:-trusted-header}
   RQC_INTERNAL_AUTH_TOKEN: ${RQC_INTERNAL_AUTH_TOKEN:-}
-  RQC_TEXT_ONLY_BETA: ${RQC_TEXT_ONLY_BETA:-true}
+  RQC_TEXT_ONLY_BETA: ${RQC_TEXT_ONLY_BETA:-false}
   RQC_INLINE_GENERATION_MAX_IN_FLIGHT: ${RQC_INLINE_GENERATION_MAX_IN_FLIGHT:-8}
   RQC_INLINE_GENERATION_MAX_WAITERS: ${RQC_INLINE_GENERATION_MAX_WAITERS:-16}
   RQC_INLINE_GENERATION_WAIT_TIMEOUT_SECONDS: ${RQC_INLINE_GENERATION_WAIT_TIMEOUT_SECONDS:-0.25}
@@ -94,7 +93,7 @@ services:
     <<: [*chat-image, *chat-hardening, *job-box]
     command: ["alembic", "upgrade", "head"]
     environment:
-      RQC_ENV: ${RQC_ENV:-production}
+      RQC_ENV: ${RQC_ENV:-prod}
       RQC_DATABASE_URL: ${RQC_MIGRATION_DATABASE_URL:-}
       RQC_MIGRATION_DATABASE_URL: ${RQC_MIGRATION_DATABASE_URL:-}
     restart: "no"

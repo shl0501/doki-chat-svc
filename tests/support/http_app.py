@@ -17,13 +17,14 @@ from fastapi.testclient import TestClient
 from relationship_quest_chat.adapters.http import app as app_module
 
 KEEP = object()
-LOCAL_ENV: Mapping[str, str] = {"RQC_ENV": "development", "RQC_AUTH_MODE": "local"}
+LOCAL_ENV: Mapping[str, str] = {"RQC_ENV": "local", "RQC_AUTH_MODE": "local"}
 
 
-def production_env(internal_token: str) -> dict[str, str]:
+def deployed_env(internal_token: str, environment: str = "prod") -> dict[str, str]:
+    """A deployed environment: auth mode is derived from RQC_ENV, not configured."""
+
     return {
-        "RQC_ENV": "production",
-        "RQC_AUTH_MODE": "trusted-header",
+        "RQC_ENV": environment,
         "RQC_INTERNAL_AUTH_TOKEN": internal_token,
     }
 

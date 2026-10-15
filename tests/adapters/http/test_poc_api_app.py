@@ -28,13 +28,14 @@ from relationship_quest_chat.application.errors import (
     SafetyEvaluationFailed,
     SafetyPolicyBlocked,
 )
+from relationship_quest_chat.config import SettingsError
 from relationship_quest_chat.domain.content.aggregates import DEFAULT_CONTENT_LOCALE
 from relationship_quest_chat.operations.snapshot import (
     OperationalSnapshot,
     OperationsSnapshotUnavailable,
     QueueSnapshot,
 )
-from tests.support.http_app import install_app, production_env
+from tests.support.http_app import deployed_env, install_app
 
 CHARACTER_UID = UUID("11111111-1111-4111-8111-111111111111")
 CHAPTER_UID = UUID("21111111-1111-4111-8111-111111111111")
@@ -209,9 +210,9 @@ class _StubStore:
         return {"runId": "run_journey"}
 
 
-def _client_with_stub_store(monkeypatch) -> tuple[TestClient, _StubStore]:
+def _client_with_stub_store(monkeypatch, env=None) -> tuple[TestClient, _StubStore]:
     store = _StubStore()
-    return install_app(monkeypatch, store=store), store
+    return install_app(monkeypatch, store=store, env=env), store
 
 
 def _operational_payloads(caplog: pytest.LogCaptureFixture) -> list[dict[str, object]]:
@@ -243,7 +244,7 @@ def _internal_operations_client(monkeypatch) -> TestClient:
     return install_app(
         monkeypatch,
         database_engine=lambda: object(),
-        env=production_env("operations-secret"),
+        env=deployed_env("operations-secret"),
     )
 
 
@@ -352,8 +353,8 @@ def test_internal_operations_failure_is_bounded_and_non_secret(
     assert private_detail not in caplog.text
 
 
-def test_cors_origins_are_explicit_for_credentialed_requests(monkeypatch) -> None:
-    monkeypatch.delenv("RQC_ENV", raising=False)
+def test_local_cors_origins_are_explicit_for_credentialed_requests(monkeypatch) -> None:
+    monkeypatch.setenv("RQC_ENV", "local")
     monkeypatch.delenv("RQC_CORS_ORIGINS", raising=False)
     assert app_module._cors_origins() == [
         "http://127.0.0.1:5173",
@@ -367,13 +368,22 @@ def test_cors_origins_are_explicit_for_credentialed_requests(monkeypatch) -> Non
     ]
 
 
-def test_production_disables_browser_cors_and_refuses_wildcard_origins(monkeypatch) -> None:
-    monkeypatch.setenv("RQC_ENV", "production")
+@pytest.mark.parametrize("environment", ["prod", "dev"])
+def test_deployed_disables_browser_cors_even_when_configured(monkeypatch, environment) -> None:
+    """Browser CORS is owned by Platform API; a deployed chat-svc serves none, by behaviour."""
+
+    monkeypatch.setenv("RQC_ENV", environment)
     monkeypatch.delenv("RQC_CORS_ORIGINS", raising=False)
     assert app_module._cors_origins() == []
 
+    monkeypatch.setenv("RQC_CORS_ORIGINS", "https://app.example.com")
+    assert app_module._cors_origins() == []
+
+
+def test_cors_refuses_wildcard_origins(monkeypatch) -> None:
+    monkeypatch.setenv("RQC_ENV", "local")
     monkeypatch.setenv("RQC_CORS_ORIGINS", "*")
-    with pytest.raises(RuntimeError, match="explicit origins"):
+    with pytest.raises(SettingsError, match="explicit origins"):
         app_module._cors_origins()
 
 
@@ -843,6 +853,31 @@ def test_text_only_beta_passes_missing_message_tts_client_to_store(monkeypatch) 
     assert store.message_tts_client_ids == [None]
 
 
+@pytest.mark.parametrize("environment", ["prod", "dev"])
+def test_deployed_accepts_message_tts_client_when_the_switch_is_off(
+    monkeypatch, environment
+) -> None:
+    """2026-10-15 prod outage: the environment must not turn the switch on by itself."""
+
+    client, store = _client_with_stub_store(
+        monkeypatch, env=deployed_env("internal-secret", environment)
+    )
+    monkeypatch.delenv("RQC_TEXT_ONLY_BETA", raising=False)
+
+    response = client.post(
+        "/v1/runs/run-1/messages",
+        json={
+            "userMessage": "안녕",
+            "clientMessageId": "message-1",
+            "ttsClientId": "voice-1",
+        },
+        headers={"X-User-Id": "user-1", "X-RQC-Internal-Token": "internal-secret"},
+    )
+
+    assert response.status_code == 202
+    assert store.message_tts_client_ids == ["voice-1"]
+
+
 def test_message_route_no_longer_uses_post_bound_sse(monkeypatch) -> None:
     client, store = _client_with_stub_store(monkeypatch)
 
@@ -954,7 +989,7 @@ def test_text_only_beta_rejects_finalize_tts_client(monkeypatch) -> None:
     assert store.finalize_calls == []
 
 
-def test_message_and_finalize_openapi_mark_tts_as_legacy_non_beta() -> None:
+def test_message_and_finalize_openapi_describe_tts_by_the_switch_not_the_environment() -> None:
     schema = app_module.app.openapi()
     components = schema["components"]["schemas"]
     paths = schema["paths"]
@@ -965,10 +1000,9 @@ def test_message_and_finalize_openapi_mark_tts_as_legacy_non_beta() -> None:
     ]
     for description in message_descriptions:
         normalized = description.lower()
-        assert "legacy" in normalized
-        assert "non-beta" in normalized
-        assert "production text-only" in normalized
+        assert "rqc_text_only_beta" in normalized
         assert "reject" in normalized
+        assert "production" not in normalized
 
     # Finalize settles only: it generates no terminal dialogue and speaks nothing, so
     # its `ttsClientId` is documented as accepted-but-ignored rather than merely legacy.
@@ -980,8 +1014,9 @@ def test_message_and_finalize_openapi_mark_tts_as_legacy_non_beta() -> None:
         normalized = description.lower()
         assert "deprecated" in normalized
         assert "ignored" in normalized
-        assert "production text-only" in normalized
+        assert "rqc_text_only_beta" in normalized
         assert "reject" in normalized
+        assert "production" not in normalized
 
 
 def test_text_only_beta_passes_missing_finalize_tts_client_to_store(monkeypatch) -> None:

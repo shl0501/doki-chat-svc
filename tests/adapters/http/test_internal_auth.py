@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 from relationship_quest_chat.adapters.http.service import RunStore
 from relationship_quest_chat.ports.chapter_run_repository import ConcurrentRunUpdate
 from tests.support.content import ACTIVE_CH1_UID, ACTIVE_CHARACTER_UID
-from tests.support.http_app import LOCAL_ENV, install_app, production_env
+from tests.support.http_app import LOCAL_ENV, deployed_env, install_app
 from tests.support.scripted_pipeline import ScriptedPipeline, ScriptedPipelineFactory
 
 
@@ -18,7 +18,7 @@ class _Store:
 
 
 def _production_client(monkeypatch) -> TestClient:
-    return install_app(monkeypatch, store=_Store(), env=production_env("platform-secret"))
+    return install_app(monkeypatch, store=_Store(), env=deployed_env("platform-secret"))
 
 
 def test_production_requires_user_and_internal_token_and_propagates_request_id(monkeypatch) -> None:

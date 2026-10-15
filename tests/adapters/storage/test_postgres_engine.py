@@ -17,7 +17,7 @@ from relationship_quest_chat.config import RuntimeSettings, SettingsError
 
 
 def _settings(monkeypatch: pytest.MonkeyPatch) -> RuntimeSettings:
-    monkeypatch.setenv("RQC_ENV", "development")
+    monkeypatch.setenv("RQC_ENV", "local")
     monkeypatch.setenv("RQC_DATABASE_URL", "postgresql+psycopg://rqc:rqc@localhost/rqc")
     monkeypatch.setenv("RQC_DB_POOL_SIZE", "7")
     monkeypatch.setenv("RQC_DB_MAX_OVERFLOW", "3")
@@ -56,10 +56,11 @@ def test_build_runtime_engine_uses_bounded_pool_and_postgres_timeouts(
     }
 
 
-def test_migration_role_does_not_use_runtime_url_in_production(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("environment", ["prod", "dev"])
+def test_migration_role_does_not_use_runtime_url_when_deployed(
+    monkeypatch: pytest.MonkeyPatch, environment: str
 ) -> None:
-    monkeypatch.setenv("RQC_ENV", "production")
+    monkeypatch.setenv("RQC_ENV", environment)
     monkeypatch.setenv("RQC_DATABASE_URL", "postgresql+psycopg://runtime:secret@db/chat")
 
     with pytest.raises(SettingsError, match="RQC_MIGRATION_DATABASE_URL"):

@@ -12,7 +12,7 @@ from relationship_quest_chat.config import RuntimeSettings
 
 def _settings(**overrides: str) -> RuntimeSettings:
     env = {
-        "RQC_ENV": "development",
+        "RQC_ENV": "local",
         "RQC_DATABASE_URL": "postgresql+psycopg://rqc:rqc@localhost/rqc",
         "GEMINI_API_KEY": "test-key",
         **overrides,

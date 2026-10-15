@@ -792,6 +792,47 @@ def test_opening_stream_rejects_tts_in_text_only_beta(
     assert store._repository.opening_generation_job("run_1") is None
 
 
+def test_opening_stream_accepts_tts_when_the_switch_is_off(
+    client: TestClient,
+    headers: dict[str, str],
+    store: RunStore,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The switch, not the environment, decides; off means the channel id is accepted."""
+
+    monkeypatch.setattr(
+        app_module.RuntimeSettings,
+        "from_env",
+        classmethod(
+            lambda cls: SimpleNamespace(
+                generation_execution_mode=GenerationExecutionMode.INLINE,
+                text_only_beta=False,
+            )
+        ),
+    )
+    monkeypatch.setattr(
+        app_module,
+        "_inline_generation",
+        InlineGenerationService(
+            store._repository,
+            text=_InlineOpeningText(store),
+            capacity=_InlineCapacity(),
+            calls=_InlineCalls(),
+            lease_seconds=30,
+            provider_timeout_seconds=5,
+        ),
+    )
+
+    response = client.post(
+        "/v1/runs/run_1/opening:stream",
+        json={"clientMessageId": "opening", "ttsClientId": "voice-channel"},
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+    assert [frame["event"] for frame in _parse_sse_frames(response.text)] == ["output_ready"]
+
+
 def test_opening_stream_same_and_different_keys_replay_one_pinned_singleton(
     client: TestClient,
     headers: dict[str, str],
