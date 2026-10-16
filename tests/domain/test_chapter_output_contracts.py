@@ -888,3 +888,32 @@ def test_hindi_opening_sentence_ceiling_counts_danda() -> None:
     with pytest.raises(SplitOutputValidationError) as captured:
         OpeningDialogueValidator().validate_text(runaway)
     assert captured.value.codes == ("OPENING_SENTENCE_COUNT_INVALID",)
+
+
+def test_multilingual_plain_text_speaker_label_rejected() -> None:
+    validator = CharacterDialogueValidator()
+    with pytest.raises(SplitOutputValidationError) as captured_ja:
+        validator.validate_text("ソヨン: こんにちは。")
+    assert captured_ja.value.codes == ("DIALOGUE_FORMAT_INVALID",)
+
+    with pytest.raises(SplitOutputValidationError) as captured_hi:
+        validator.validate_text("सॉयॉन: नमस्ते।")
+    assert captured_hi.value.codes == ("DIALOGUE_FORMAT_INVALID",)
+
+
+def test_multilingual_stage_direction_rejected() -> None:
+    validator = CharacterDialogueValidator()
+    with pytest.raises(SplitOutputValidationError) as captured:
+        validator.validate_text("（笑顔で）こんにちは。")
+    assert captured.value.codes == ("DIALOGUE_FORMAT_INVALID",)
+
+
+def test_multilingual_internal_rule_leakage_rejected() -> None:
+    validator = CharacterDialogueValidator()
+    with pytest.raises(SplitOutputValidationError) as captured_en:
+        validator.validate_text("My affection score is high.")
+    assert captured_en.value.codes == ("INTERNAL_RULE_LEAKAGE",)
+
+    with pytest.raises(SplitOutputValidationError) as captured_ja:
+        validator.validate_text("好感度スコアが上がりました。")
+    assert captured_ja.value.codes == ("INTERNAL_RULE_LEAKAGE",)

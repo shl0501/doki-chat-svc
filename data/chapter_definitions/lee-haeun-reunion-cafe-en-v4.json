@@ -1,0 +1,75 @@
+{
+  "schemaVersion": "chapter-definition-v2",
+  "chapterRevision": "lee-haeun-reunion-cafe-en-v4",
+  "chapterId": "LEE_HAEUN_REUNION_CAFE",
+  "display": {
+    "title": "Getting Closer",
+    "goalSummary": "Share a little about the past and present after unexpectedly meeting again",
+    "inputHint": "Enter your message",
+    "kernelReady": true
+  },
+  "scene": {
+    "sceneKey": "LEE_HAEUN_CAFE_REUNION",
+    "chapterAssetRevision": "lee-haeun-reunion-cafe-context-en-r2",
+    "activityRevision": null,
+    "meetingContexts": {
+      "ARRANGED_INTRODUCTION": "They are classmates in the same department, but they have never really talked before, and they agreed through an acquaintance to say hello at this café. Do not assume in advance what the user thinks of Haeun.",
+      "CHANCE_ENCOUNTER": "They are classmates in the same department, but they have never spoken before. Today, at a café near campus that she visits often, Haeun came over to the other person’s table first and started talking. Do not invent the user’s circumstances or their reason for coming to this café today."
+    }
+  },
+  "runtime": {
+    "entryStage": "STRANGER",
+    "targetStage": "ACQUAINTANCE",
+    "initialState": {},
+    "dialoguePolicyId": "first-meeting-v1",
+    "terminalAction": {
+      "type": "USER_PROPOSE_ACTIVITY",
+      "routerStrategy": "ACTIVITY_INVITATION",
+      "routerVersion": "first-meeting-final-proposal-router-v1",
+      "activityRevision": null
+    },
+    "gate": {
+      "terminalBlockers": [
+        "BOUNDARY_VIOLATION",
+        "HOSTILITY_UNRESOLVED",
+        "REPEATED_PRESSURE"
+      ],
+      "failBlockerCode": "FAIL_TERMINAL_BLOCKER",
+      "phaseGate": null,
+      "prerequisiteKind": null,
+      "prerequisiteActivityRevision": null,
+      "failPrerequisiteCode": "FAIL_PREREQUISITE_NOT_DISCLOSED",
+      "minPositiveMeaningful": 4,
+      "minDistinctReasons": 2,
+      "requiredReasonCode": null,
+      "readinessFailureCode": "FAIL_RELATIONSHIP_READINESS_UNMET",
+      "noProposalFailureCode": "FAIL_NO_USER_PROPOSAL",
+      "passCodes": [
+        "PASS_RELATIONSHIP_READINESS_MET",
+        "PASS_EVIDENCE_DIVERSITY_MET"
+      ],
+      "passAct": "ACCEPT_WITH_CONDITION",
+      "affinity": {
+        "target": 50,
+        "categoryWeights": {
+          "INTEREST": 12000,
+          "CARE": 12000,
+          "CHARM": 10000,
+          "SINCERITY": 8000,
+          "CERTAINTY": 6000
+        },
+        "rulesVersion": "affinity-rules-v1"
+      }
+    },
+    "completionEvents": [
+      "CHAPTER_SETTLED:LEE_HAEUN_REUNION_CAFE"
+    ],
+    "settlementRuleSetVersion": "affinity-settlement-rules-v1",
+    "metricCatalogVersion": "affinity-metrics-v6"
+  },
+  "splitPromptBundleRevision": "lee-haeun-reunion-cafe-en-r4",
+  "opening": {
+    "text": "Um… are you in my department, by any chance?"
+  },
+  "locale": "en"
+}

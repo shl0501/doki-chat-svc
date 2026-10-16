@@ -23,6 +23,7 @@ from relationship_quest_chat.adapters.llm.provider_budget import (
 from relationship_quest_chat.adapters.llm.provider_errors import error_metadata
 from relationship_quest_chat.domain.model_config import WriterModelConfig
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
+from relationship_quest_chat.domain.prompting.observation import is_observation_block
 from relationship_quest_chat.ports.author import (
     AuthorClientError,
     StructuredAuthorCompletion,
@@ -712,18 +713,44 @@ def _completion_metadata(
     }
 
 
+_MOOD_TURN_BLOCK_HEADERS = (
+    "[지금 마음]\n",
+    "[HOW YOU FEEL RIGHT NOW]\n",
+    "[今の気持ち]\n",
+    "[अभी मन की स्थिति]\n",
+)
+
+
+def _is_turn_local_system_block(text: str) -> bool:
+    return text.startswith(_MOOD_TURN_BLOCK_HEADERS) or is_observation_block(text)
+
+
 def _native_messages(messages: tuple[ChatMessage, ...]) -> tuple[str | None, list[types.Content]]:
-    system_instruction = "\n\n".join(
-        message.content for message in messages if message.role == ChatRole.SYSTEM
-    )
-    contents = [
-        types.Content(
-            role="model" if message.role == ChatRole.ASSISTANT else "user",
-            parts=[types.Part(text=message.content)],
+    system_parts: list[str] = []
+    pending_turn_blocks: list[str] = []
+    contents: list[types.Content] = []
+    for message in messages:
+        if message.role == ChatRole.SYSTEM:
+            if _is_turn_local_system_block(message.content):
+                pending_turn_blocks.append(message.content)
+            else:
+                system_parts.append(message.content)
+            continue
+        if message.role == ChatRole.USER and pending_turn_blocks:
+            parts = [types.Part(text=block) for block in pending_turn_blocks]
+            parts.append(types.Part(text=message.content))
+            pending_turn_blocks.clear()
+        else:
+            parts = [types.Part(text=message.content)]
+        contents.append(
+            types.Content(
+                role="model" if message.role == ChatRole.ASSISTANT else "user",
+                parts=parts,
+            )
         )
-        for message in messages
-        if message.role != ChatRole.SYSTEM
-    ]
+    if pending_turn_blocks:
+        system_parts.extend(pending_turn_blocks)
+    system_instruction = "\n\n".join(system_parts)
     return system_instruction or None, contents
 
 

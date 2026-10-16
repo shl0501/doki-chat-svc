@@ -1,0 +1,36 @@
+{
+  "schemaVersion": "chapter-definition-v2",
+  "chapterRevision": "seo-jian-video-call-hi-v2",
+  "chapterId": "SEO_JIAN_VIDEO_CALL",
+  "display": {
+    "title": "वीडियो कॉल",
+    "goalSummary": "प्रेम संबंध बनने के बाद पृष्ठभूमि चुनें और सॉ जिआन से खुलकर बातें करें",
+    "inputHint": "संदेश लिखें",
+    "kernelReady": true
+  },
+  "scene": {
+    "sceneKey": "SEO_JIAN_VIDEO_CALL",
+    "chapterAssetRevision": "seo-jian-video-call-walk-home-context-hi-r1",
+    "activityRevision": null,
+    "meetingContexts": {},
+    "backgrounds": {
+      "LIBRARY": "seo-jian-video-call-library-context-hi-r1",
+      "CAMPUS_STREET": "seo-jian-video-call-campus-street-context-hi-r1",
+      "WALK_HOME": "seo-jian-video-call-walk-home-context-hi-r1"
+    }
+  },
+  "runtime": {
+    "mode": "FREE_CHAT",
+    "entryStage": "DATING",
+    "targetStage": "DATING",
+    "initialState": null,
+    "dialoguePolicyId": "free-chat-v1",
+    "terminalAction": null,
+    "gate": null,
+    "completionEvents": [],
+    "settlementRuleSetVersion": null,
+    "metricCatalogVersion": null
+  },
+  "splitPromptBundleRevision": "seo-jian-video-call-hi-r2",
+  "locale": "hi"
+}

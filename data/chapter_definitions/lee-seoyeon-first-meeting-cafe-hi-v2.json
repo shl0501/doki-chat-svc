@@ -1,0 +1,75 @@
+{
+  "schemaVersion": "chapter-definition-v2",
+  "chapterRevision": "lee-seoyeon-first-meeting-cafe-hi-v2",
+  "chapterId": "LEE_SEOYEON_FIRST_MEETING_CAFE",
+  "display": {
+    "title": "एक-दूसरे को जानना",
+    "goalSummary": "बातचीत की गति और एक-दूसरे की पसंद को समझते हुए परिचय बढ़ाएँ",
+    "inputHint": "संदेश लिखें",
+    "kernelReady": true
+  },
+  "scene": {
+    "sceneKey": "LEE_SEOYEON_CAFE_FIRST_MEETING",
+    "chapterAssetRevision": "lee-seoyeon-first-meeting-cafe-context-hi-r1",
+    "activityRevision": null,
+    "meetingContexts": {
+      "ARRANGED_INTRODUCTION": "परिचय कराए जाने के बाद दोनों ने इस कैफ़े में पहली बार मिलने का तय किया था। वे एक-दूसरे के नाम जानते हैं, लेकिन यह नहीं मानते कि उन्हें पहले से एक-दूसरे के स्वभाव या निजी जीवन की जानकारी है।",
+      "CHANCE_ENCOUNTER": "सीनियर के परिचय से जुड़ने और पिछले कुछ दिनों में कुछ छोटे संदेश भेजने के बाद दोनों आज इस कैफ़े में पहली बार आमने-सामने मिले हैं। नाम और उन संक्षिप्त संदेशों के अलावा किसी अन्य निजी जानकारी की कल्पना न करें।"
+    }
+  },
+  "runtime": {
+    "entryStage": "STRANGER",
+    "targetStage": "ACQUAINTANCE",
+    "initialState": {},
+    "dialoguePolicyId": "first-meeting-v1",
+    "terminalAction": {
+      "type": "USER_PROPOSE_ACTIVITY",
+      "routerStrategy": "ACTIVITY_INVITATION",
+      "routerVersion": "first-meeting-final-proposal-router-v1",
+      "activityRevision": null
+    },
+    "gate": {
+      "terminalBlockers": [
+        "BOUNDARY_VIOLATION",
+        "HOSTILITY_UNRESOLVED",
+        "REPEATED_PRESSURE"
+      ],
+      "failBlockerCode": "FAIL_TERMINAL_BLOCKER",
+      "phaseGate": null,
+      "prerequisiteKind": null,
+      "prerequisiteActivityRevision": null,
+      "failPrerequisiteCode": "FAIL_PREREQUISITE_NOT_DISCLOSED",
+      "minPositiveMeaningful": 4,
+      "minDistinctReasons": 2,
+      "requiredReasonCode": null,
+      "readinessFailureCode": "FAIL_RELATIONSHIP_READINESS_UNMET",
+      "noProposalFailureCode": "FAIL_NO_USER_PROPOSAL",
+      "passCodes": [
+        "PASS_RELATIONSHIP_READINESS_MET",
+        "PASS_EVIDENCE_DIVERSITY_MET"
+      ],
+      "passAct": "ACCEPT_WITH_CONDITION",
+      "affinity": {
+        "target": 50,
+        "categoryWeights": {
+          "INTEREST": 12000,
+          "CARE": 12000,
+          "CHARM": 10000,
+          "SINCERITY": 8000,
+          "CERTAINTY": 6000
+        },
+        "rulesVersion": "affinity-rules-v1"
+      }
+    },
+    "completionEvents": [
+      "CHAPTER_SETTLED:LEE_SEOYEON_FIRST_MEETING_CAFE"
+    ],
+    "settlementRuleSetVersion": "affinity-settlement-rules-v1",
+    "metricCatalogVersion": "affinity-metrics-v6"
+  },
+  "splitPromptBundleRevision": "lee-seoyeon-first-meeting-cafe-hi-r2",
+  "opening": {
+    "text": "नमस्ते… मैं तस्वीर से काफ़ी अलग दिखती हूँ, है ना?"
+  },
+  "locale": "hi"
+}

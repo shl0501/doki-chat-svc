@@ -1,0 +1,75 @@
+{
+  "schemaVersion": "chapter-definition-v2",
+  "chapterRevision": "han-somin-first-meeting-cafe-en-v4",
+  "chapterId": "HAN_SOMIN_FIRST_MEETING_CAFE",
+  "display": {
+    "title": "Getting to Know Each Other",
+    "goalSummary": "At your first meeting, confirm an honest spark of interest and how each of you expresses it",
+    "inputHint": "Enter a message",
+    "kernelReady": true
+  },
+  "scene": {
+    "sceneKey": "HAN_SOMIN_CAFE_FIRST_MEETING",
+    "chapterAssetRevision": "han-somin-first-meeting-cafe-context-en-r2",
+    "activityRevision": null,
+    "meetingContexts": {
+      "ARRANGED_INTRODUCTION": "The two of them are meeting for the first time at a café through an acquaintance’s introduction. They only know each other’s names and the context of the introduction, and it should not be assumed that the user has already shared any impressions or interest.",
+      "CHANCE_ENCOUNTER": "The two of them were sitting at neighboring tables in a café when the other person came over and spoke to Somin. Only establish that they are adults meeting for the first time; do not invent any prior user dialogue."
+    }
+  },
+  "runtime": {
+    "entryStage": "STRANGER",
+    "targetStage": "ACQUAINTANCE",
+    "initialState": {},
+    "dialoguePolicyId": "first-meeting-v1",
+    "terminalAction": {
+      "type": "USER_PROPOSE_ACTIVITY",
+      "routerStrategy": "ACTIVITY_INVITATION",
+      "routerVersion": "first-meeting-final-proposal-router-v1",
+      "activityRevision": null
+    },
+    "gate": {
+      "terminalBlockers": [
+        "BOUNDARY_VIOLATION",
+        "HOSTILITY_UNRESOLVED",
+        "REPEATED_PRESSURE"
+      ],
+      "failBlockerCode": "FAIL_TERMINAL_BLOCKER",
+      "phaseGate": null,
+      "prerequisiteKind": null,
+      "prerequisiteActivityRevision": null,
+      "failPrerequisiteCode": "FAIL_PREREQUISITE_NOT_DISCLOSED",
+      "minPositiveMeaningful": 4,
+      "minDistinctReasons": 2,
+      "requiredReasonCode": null,
+      "readinessFailureCode": "FAIL_RELATIONSHIP_READINESS_UNMET",
+      "noProposalFailureCode": "FAIL_NO_USER_PROPOSAL",
+      "passCodes": [
+        "PASS_RELATIONSHIP_READINESS_MET",
+        "PASS_EVIDENCE_DIVERSITY_MET"
+      ],
+      "passAct": "ACCEPT_WITH_CONDITION",
+      "affinity": {
+        "target": 50,
+        "categoryWeights": {
+          "INTEREST": 12000,
+          "CARE": 12000,
+          "CHARM": 10000,
+          "SINCERITY": 8000,
+          "CERTAINTY": 6000
+        },
+        "rulesVersion": "affinity-rules-v1"
+      }
+    },
+    "completionEvents": [
+      "CHAPTER_SETTLED:HAN_SOMIN_FIRST_MEETING_CAFE"
+    ],
+    "settlementRuleSetVersion": "affinity-settlement-rules-v1",
+    "metricCatalogVersion": "affinity-metrics-v6"
+  },
+  "splitPromptBundleRevision": "han-somin-first-meeting-cafe-en-r4",
+  "opening": {
+    "text": "Huh? Me? …My number?"
+  },
+  "locale": "en"
+}

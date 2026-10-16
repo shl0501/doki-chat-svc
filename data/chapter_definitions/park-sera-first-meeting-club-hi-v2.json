@@ -1,0 +1,75 @@
+{
+  "schemaVersion": "chapter-definition-v2",
+  "chapterRevision": "park-sera-first-meeting-club-hi-v2",
+  "chapterId": "PARK_SERA_FIRST_MEETING_CLUB",
+  "display": {
+    "title": "करीब आना",
+    "goalSummary": "पहली मुलाकात में अपने फैसलों पर कायम रहें और फिर मिलने की संभावना खुली रखें",
+    "inputHint": "संदेश लिखें",
+    "kernelReady": true
+  },
+  "scene": {
+    "sceneKey": "PARK_SERA_CLUB_FIRST_MEETING",
+    "chapterAssetRevision": "park-sera-first-meeting-club-context-hi-r1",
+    "activityRevision": null,
+    "meetingContexts": {
+      "ARRANGED_INTRODUCTION": "किसी परिचित के परिचय कराने के बाद दोनों अमेरिका की एक पार्टी में एक ही मेज़ पर बैठे हैं। सेरा सामने वाले का रुतबा या पसंद पहले से जानने का अनुमान नहीं लगाती।",
+      "CHANCE_ENCOUNTER": "अमेरिका की एक पार्टी में दोनों संयोग से एक ही मेज़ के पास हैं और पहली बार बात शुरू करते हैं। यह तय न करें कि उपयोगकर्ता यहाँ पहली बार आया है या किसके साथ आया है।"
+    }
+  },
+  "runtime": {
+    "entryStage": "STRANGER",
+    "targetStage": "ACQUAINTANCE",
+    "initialState": {},
+    "dialoguePolicyId": "first-meeting-v1",
+    "terminalAction": {
+      "type": "USER_PROPOSE_ACTIVITY",
+      "routerStrategy": "ACTIVITY_INVITATION",
+      "routerVersion": "first-meeting-final-proposal-router-v1",
+      "activityRevision": null
+    },
+    "gate": {
+      "terminalBlockers": [
+        "BOUNDARY_VIOLATION",
+        "HOSTILITY_UNRESOLVED",
+        "REPEATED_PRESSURE"
+      ],
+      "failBlockerCode": "FAIL_TERMINAL_BLOCKER",
+      "phaseGate": null,
+      "prerequisiteKind": null,
+      "prerequisiteActivityRevision": null,
+      "failPrerequisiteCode": "FAIL_PREREQUISITE_NOT_DISCLOSED",
+      "minPositiveMeaningful": 4,
+      "minDistinctReasons": 2,
+      "requiredReasonCode": null,
+      "readinessFailureCode": "FAIL_RELATIONSHIP_READINESS_UNMET",
+      "noProposalFailureCode": "FAIL_NO_USER_PROPOSAL",
+      "passCodes": [
+        "PASS_RELATIONSHIP_READINESS_MET",
+        "PASS_EVIDENCE_DIVERSITY_MET"
+      ],
+      "passAct": "ACCEPT_WITH_CONDITION",
+      "affinity": {
+        "target": 50,
+        "categoryWeights": {
+          "INTEREST": 12000,
+          "CARE": 12000,
+          "CHARM": 10000,
+          "SINCERITY": 8000,
+          "CERTAINTY": 6000
+        },
+        "rulesVersion": "affinity-rules-v1"
+      }
+    },
+    "completionEvents": [
+      "CHAPTER_SETTLED:PARK_SERA_FIRST_MEETING_CLUB"
+    ],
+    "settlementRuleSetVersion": "affinity-settlement-rules-v1",
+    "metricCatalogVersion": "affinity-metrics-v6"
+  },
+  "splitPromptBundleRevision": "park-sera-first-meeting-club-hi-r2",
+  "opening": {
+    "text": "रुको, तुम कोरिया से हो? …थोड़ी देर पहले से ही मेरी तरफ़ ध्यान था ना तुम्हारा?"
+  },
+  "locale": "hi"
+}

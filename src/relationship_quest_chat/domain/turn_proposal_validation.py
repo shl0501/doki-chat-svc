@@ -234,6 +234,9 @@ _MAGNITUDE_RANK = {
 }
 _INTERNAL_LEAKAGE = re.compile(
     r"(?:호감도|관계\s*점수|시스템\s*프롬프트|내부\s*규칙|reason\s*code|"
+    r"relationship\s*score|affection\s*score|system\s*prompt|internal\s*rule|"
+    r"好感度スコア|関係スコア|システムプロンプト|内部ルール|"
+    r"सिस्टम\s*प्रॉम्प्ट|आंतरिक\s*नियम|"
     r"FAMILIARITY|ATTRACTION|SHARED_INTEREST|THOUGHTFUL_PROPOSAL)",
     re.IGNORECASE,
 )

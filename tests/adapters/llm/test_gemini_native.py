@@ -259,6 +259,34 @@ def test_native_adapter_maps_system_history_and_minimal_thinking() -> None:
     ]
 
 
+def test_native_adapter_places_turn_local_system_blocks_before_user_turn() -> None:
+    fake = GeminiFakeClient([gemini_answer_chunk("반가워요.", finish_reason="STOP")])
+    client = GeminiNativeTextAuthorClient(config=gemini_native_config(), client=fake)
+    request = TextAuthorRequest(
+        messages=(
+            ChatMessage(ChatRole.SYSTEM, "고정 시스템 지침"),
+            ChatMessage(ChatRole.USER, "이전 질문"),
+            ChatMessage(ChatRole.ASSISTANT, "이전 답변"),
+            ChatMessage(ChatRole.SYSTEM, "[지금 마음]\n편안함\n\n[길이]\n1~2문장"),
+            ChatMessage(ChatRole.USER, "오늘 어때요?"),
+        ),
+        model_config_version=gemini_native_config().config_version,
+    )
+
+    client.complete_text_stream(request)
+
+    call = fake.models.calls[0]
+    assert call["config"].system_instruction == "고정 시스템 지침"
+    contents = call["contents"]
+    assert len(contents) == 3
+    assert contents[0].role == "user"
+    assert contents[1].role == "model"
+    assert contents[2].role == "user"
+    assert len(contents[2].parts) == 2
+    assert contents[2].parts[0].text == "[지금 마음]\n편안함\n\n[길이]\n1~2문장"
+    assert contents[2].parts[1].text == "오늘 어때요?"
+
+
 def test_native_adapter_forwards_only_answer_parts_in_provider_order() -> None:
     fake = GeminiFakeClient(
         [

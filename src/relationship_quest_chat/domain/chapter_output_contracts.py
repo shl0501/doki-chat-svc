@@ -297,12 +297,16 @@ _PLAIN_TEXT_JSON_ENVELOPE = re.compile(
     r'^\s*[\[{]|"(?:schemaVersion|dialogue|requiredCharacterAct)"\s*:'
 )
 _PLAIN_TEXT_ASIDE_LABEL = re.compile(
-    r"^(?:설명|여담|나레이션|참고|출력|JSON|대사|Aside|Note)\s*[:：]",
+    r"^(?:설명|여담|나레이션|참고|출력|JSON|대사|Aside|Note|"
+    r"説明|注|ナレーション|台詞|セリフ|टिप्पणी|नोट|संवाद)\s*[:：]",
     re.IGNORECASE,
 )
-_PLAIN_TEXT_SPEAKER_LABEL = re.compile(r"^(?:[가-힣A-Za-z][가-힣A-Za-z0-9 _-]{0,20})\s*[:：]\s*\S")
+_PLAIN_TEXT_SPEAKER_LABEL = re.compile(
+    r"^(?:[가-힣A-Za-z\u3040-\u30ff\u4e00-\u9fff\u0900-\u097f]"
+    r"[가-힣A-Za-z0-9\u3040-\u30ff\u4e00-\u9fff\u0900-\u097f _・-]{0,20})\s*[:：]\s*\S"
+)
 _PLAIN_TEXT_WRAPPED_QUOTES = re.compile(r'^["\'“‘].+["\'”’]$', re.DOTALL)
-_PLAIN_TEXT_STAGE_DIRECTION = re.compile(r"\*|^\s*[\[(]|[\])]+\s*$")
+_PLAIN_TEXT_STAGE_DIRECTION = re.compile(r"\*|^\s*[\[(（【]|[\])）】]+\s*$")
 
 
 @dataclass(frozen=True, slots=True)

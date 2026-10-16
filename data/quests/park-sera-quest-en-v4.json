@@ -1,0 +1,39 @@
+{
+  "schemaVersion": "character-quest-v4",
+  "questRevision": "park-sera-quest-en-v4",
+  "characterUid": "79a8a81a-aa02-4a97-b4de-36e37bd923ae",
+  "display": {
+    "name": "Park Sera",
+    "tagline": "A law student who takes charge on her own terms",
+    "order": 4
+  },
+  "personaRevision": "park-sera-en-r3",
+  "chapters": [
+    {
+      "chapterUid": "8912e677-4f33-47b5-9cc3-a4a5c4c2a9e9",
+      "chapterRevision": "park-sera-first-meeting-club-en-v4",
+      "profileRevision": "park-sera-first-meeting-club-en-r2",
+      "chapterSlug": "park-sera-first-meeting-club"
+    },
+    {
+      "chapterUid": "e91b589c-5f3a-47eb-a5f7-1cb27fc5ffe1",
+      "chapterRevision": "park-sera-date-hotel-cafe-en-v4",
+      "profileRevision": "park-sera-date-hotel-cafe-en-r2",
+      "chapterSlug": "park-sera-date-hotel-cafe"
+    },
+    {
+      "chapterUid": "63d777c8-a83c-430f-b58b-8dd2911e3c4a",
+      "chapterRevision": "park-sera-date-hotel-lounge-en-v4",
+      "profileRevision": "park-sera-date-hotel-lounge-en-r2",
+      "chapterSlug": "park-sera-date-hotel-lounge"
+    },
+    {
+      "chapterUid": "a7c0f1e2-5d3b-4c9e-9f21-7b6e2d4c8a10",
+      "chapterRevision": "park-sera-video-call-en-v4",
+      "profileRevision": "park-sera-video-call-en-r2",
+      "chapterSlug": "park-sera-video-call"
+    }
+  ],
+  "characterSlug": "park-sera",
+  "locale": "en"
+}

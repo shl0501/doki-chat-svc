@@ -1,0 +1,75 @@
+{
+  "schemaVersion": "chapter-definition-v2",
+  "chapterRevision": "seo-jian-study-library-hi-v2",
+  "chapterId": "SEO_JIAN_STUDY_LIBRARY",
+  "display": {
+    "title": "करीब आना",
+    "goalSummary": "साथ पढ़ते हुए एक-दूसरे को निजी तौर पर जानने की जगह बनाएँ",
+    "inputHint": "संदेश लिखें",
+    "kernelReady": true
+  },
+  "scene": {
+    "sceneKey": "SEO_JIAN_LIBRARY_STUDY",
+    "chapterAssetRevision": "seo-jian-study-library-context-hi-r1",
+    "activityRevision": null,
+    "meetingContexts": {
+      "ARRANGED_INTRODUCTION": "दोनों एक ही विभाग के सहपाठी हैं और लाइब्रेरी में साथ पढ़ने का समय तय किया था। अध्ययन कक्ष और गलियारे से थोड़ी देर बाहर निकलकर अब लाइब्रेरी के सामने खड़े हैं। मौजूदा रिश्ता STRANGER अवस्था से शुरू होता है।",
+      "CHANCE_ENCOUNTER": "दोनों एक ही विभाग के सहपाठी हैं। आज लाइब्रेरी के किताबों वाले हिस्से के प्रवेश पर जिआन ने सामने वाले को पहले पहचाना और अपने पास बैठने की जगह दी, इसलिए दोनों साथ पढ़े। अब अध्ययन कक्ष और गलियारे से थोड़ी देर निकलकर लाइब्रेरी के सामने खड़े हैं। पहले से पढ़ने का समय तय होना या रोमांटिक लगाव होना स्थापित नहीं है।"
+    }
+  },
+  "runtime": {
+    "entryStage": "STRANGER",
+    "targetStage": "ACQUAINTANCE",
+    "initialState": {},
+    "dialoguePolicyId": "first-meeting-v1",
+    "terminalAction": {
+      "type": "USER_PROPOSE_ACTIVITY",
+      "routerStrategy": "ACTIVITY_INVITATION",
+      "routerVersion": "first-meeting-final-proposal-router-v1",
+      "activityRevision": null
+    },
+    "gate": {
+      "terminalBlockers": [
+        "BOUNDARY_VIOLATION",
+        "HOSTILITY_UNRESOLVED",
+        "REPEATED_PRESSURE"
+      ],
+      "failBlockerCode": "FAIL_TERMINAL_BLOCKER",
+      "phaseGate": null,
+      "prerequisiteKind": null,
+      "prerequisiteActivityRevision": null,
+      "failPrerequisiteCode": "FAIL_PREREQUISITE_NOT_DISCLOSED",
+      "minPositiveMeaningful": 4,
+      "minDistinctReasons": 2,
+      "requiredReasonCode": null,
+      "readinessFailureCode": "FAIL_RELATIONSHIP_READINESS_UNMET",
+      "noProposalFailureCode": "FAIL_NO_USER_PROPOSAL",
+      "passCodes": [
+        "PASS_RELATIONSHIP_READINESS_MET",
+        "PASS_EVIDENCE_DIVERSITY_MET"
+      ],
+      "passAct": "ACCEPT_WITH_CONDITION",
+      "affinity": {
+        "target": 50,
+        "categoryWeights": {
+          "INTEREST": 12000,
+          "CARE": 12000,
+          "CHARM": 10000,
+          "SINCERITY": 8000,
+          "CERTAINTY": 6000
+        },
+        "rulesVersion": "affinity-rules-v1"
+      }
+    },
+    "completionEvents": [
+      "CHAPTER_SETTLED:SEO_JIAN_STUDY_LIBRARY"
+    ],
+    "settlementRuleSetVersion": "affinity-settlement-rules-v1",
+    "metricCatalogVersion": "affinity-metrics-v6"
+  },
+  "splitPromptBundleRevision": "seo-jian-study-library-hi-r2",
+  "opening": {
+    "text": "अरे, हाँ। …क्या कल भी लाइब्रेरी आने का इरादा है आपका?"
+  },
+  "locale": "hi"
+}
