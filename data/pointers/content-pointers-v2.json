@@ -54,21 +54,21 @@
       "kind": "quest",
       "key": "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
       "state": "ACTIVE",
-      "revision": "lee-seoyeon-quest-v46",
+      "revision": "lee-seoyeon-quest-v47",
       "locale": "ko"
     },
     {
       "kind": "quest",
       "key": "481c1c0e-d1c8-46c1-bd9c-823660c1e39a",
       "state": "ACTIVE",
-      "revision": "lee-haeun-quest-v46",
+      "revision": "lee-haeun-quest-v47",
       "locale": "ko"
     },
     {
       "kind": "quest",
       "key": "b505a441-2f48-4616-9c87-d6a16589d7b5",
       "state": "ACTIVE",
-      "revision": "han-somin-quest-v46",
+      "revision": "han-somin-quest-v47",
       "locale": "ko"
     },
     {
@@ -82,7 +82,7 @@
       "kind": "quest",
       "key": "d52fae6c-e439-4b47-beb7-8c00485be58f",
       "state": "ACTIVE",
-      "revision": "seo-jian-quest-v47",
+      "revision": "seo-jian-quest-v48",
       "locale": "ko"
     },
     {
