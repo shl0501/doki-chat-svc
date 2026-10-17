@@ -131,7 +131,7 @@
       "kind": "quest",
       "key": "b505a441-2f48-4616-9c87-d6a16589d7b5",
       "state": "ACTIVE",
-      "revision": "han-somin-quest-en-v4",
+      "revision": "han-somin-quest-en-v5",
       "locale": "en"
     },
     {
@@ -166,7 +166,7 @@
       "kind": "quest",
       "key": "b505a441-2f48-4616-9c87-d6a16589d7b5",
       "state": "ACTIVE",
-      "revision": "han-somin-quest-ja-v3",
+      "revision": "han-somin-quest-ja-v4",
       "locale": "ja"
     },
     {
@@ -201,7 +201,7 @@
       "kind": "quest",
       "key": "b505a441-2f48-4616-9c87-d6a16589d7b5",
       "state": "ACTIVE",
-      "revision": "han-somin-quest-hi-v2",
+      "revision": "han-somin-quest-hi-v3",
       "locale": "hi"
     },
     {
