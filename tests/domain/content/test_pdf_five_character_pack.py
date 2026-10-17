@@ -189,7 +189,7 @@ PDF_CHARACTERS: tuple[PdfCharacter, ...] = (
         character_id="seo-jian",
         display_name="서지안",
         age=24,
-        occupation="대학생이자 프리랜서 패션 스타일리스트",
+        occupation="배우 지망생",
         chapter_ids=(
             "SEO_JIAN_STUDY_LIBRARY",
             "SEO_JIAN_WALK_CAMPUS_STREET",
@@ -501,6 +501,7 @@ def test_active_speech_levels_follow_chapter_defaults() -> None:
     expected = ("POLITE", "FLEXIBLE", "CASUAL")
     # 네 번째는 연인 단계 통화 프로파일이다 — 반말은 여기서도 유지된다.
     sera = ("CASUAL", "CASUAL", "CASUAL", "CASUAL")
+    somin = ("CASUAL", "CASUAL", "CASUAL", "CASUAL")
     for character in PDF_CHARACTERS:
         quest = _quest(character)
         levels = tuple(
@@ -511,6 +512,8 @@ def test_active_speech_levels_follow_chapter_defaults() -> None:
         )
         if character.character_id == "park-sera":
             assert levels == sera
+        elif character.character_id == "han-somin":
+            assert levels == somin
         else:
             assert levels == (*expected, "CASUAL")
 
