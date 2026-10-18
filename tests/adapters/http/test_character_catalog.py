@@ -70,7 +70,7 @@ def test_catalog_service_converts_the_typed_page_to_camel_case() -> None:
         "characterUid": str(CHARACTER_UID),
         "characterSlug": "lee-seoyeon",
         "name": "이서연",
-        "tagline": "차분하게 속도를 맞추는 편집 디자이너",
+        "tagline": "필름카메라를 좋아하는 사진학과 대학생",
         "displayOrder": 1,
         "availableLocales": ["ko"],
     }

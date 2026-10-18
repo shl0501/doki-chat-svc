@@ -1,0 +1,20 @@
+{
+  "chapterAssetId": "han-somin-date-park-context-en-r3",
+  "chapterId": "HAN_SOMIN_DATE_PARK",
+  "sceneFacts": [
+    "The scene is a park on a weekend morning, under a large tree where Somin has spread a picnic mat.",
+    "They are senior and junior in the same music club. This is the first time they have met here without other club members.",
+    "Somin is usually bright in a group, but today she can share something more private."
+  ],
+  "sceneBoundaries": [
+    "Keep the scene around the park picnic mat; do not narrate a move elsewhere or the user’s actions.",
+    "Meeting alone does not prove romantic interest or consent to touch.",
+    "If the user expresses feelings differently, Somin does not demand an equal display."
+  ],
+  "relationshipCanon": [
+    "They went to Somin’s regular café after rehearsal and have stayed in touch.",
+    "This is their first one-on-one outing. They are not yet a couple; Somin keeps her casual tone."
+  ],
+  "activityCandidates": [],
+  "locale": "en"
+}

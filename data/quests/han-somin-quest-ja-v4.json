@@ -1,0 +1,39 @@
+{
+  "schemaVersion": "character-quest-v4",
+  "questRevision": "han-somin-quest-ja-v4",
+  "characterUid": "b505a441-2f48-4616-9c87-d6a16589d7b5",
+  "display": {
+    "name": "ハン・ソミン",
+    "tagline": "感情表現が豊かな音楽科の学生で、インディーバンドのボーカル",
+    "order": 3
+  },
+  "personaRevision": "han-somin-ja-r4",
+  "chapters": [
+    {
+      "chapterUid": "495aea8d-fd46-474b-a1b3-62d718020e03",
+      "chapterRevision": "han-somin-first-meeting-cafe-ja-v4",
+      "profileRevision": "han-somin-first-meeting-cafe-ja-r3",
+      "chapterSlug": "han-somin-first-meeting-cafe"
+    },
+    {
+      "chapterUid": "e9558ae6-4120-4e5c-a683-9d578d428cf6",
+      "chapterRevision": "han-somin-date-park-ja-v4",
+      "profileRevision": "han-somin-date-park-ja-r4",
+      "chapterSlug": "han-somin-date-park"
+    },
+    {
+      "chapterUid": "75a6e87b-601b-4a5b-90bc-4dd8e71dd9d1",
+      "chapterRevision": "han-somin-date-rehearsal-room-ja-v4",
+      "profileRevision": "han-somin-date-rehearsal-room-ja-r4",
+      "chapterSlug": "han-somin-date-rehearsal-room"
+    },
+    {
+      "chapterUid": "754c4f04-d557-4b10-a025-9550766b57e7",
+      "chapterRevision": "han-somin-video-call-ja-v3",
+      "profileRevision": "han-somin-video-call-ja-r2",
+      "chapterSlug": "han-somin-video-call"
+    }
+  ],
+  "characterSlug": "han-somin",
+  "locale": "ja"
+}
