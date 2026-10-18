@@ -17,6 +17,7 @@ from relationship_quest_chat.domain.prompting.frame import (
     DEFAULT_CHARACTER_CONTEXT_FRAME,
     PERSONA_V6_SECTION_KEYS,
     CharacterContextFrame,
+    prompt_scene_label,
     render_field,
 )
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
@@ -248,7 +249,11 @@ def render_current_relationship_context(
     scene_lines = (
         render_field(
             templates.current_scene,
-            chapter_id=context.contract.chapter_key,
+            chapter_id=prompt_scene_label(
+                context.contract.chapter_key,
+                context.contract.scene_key,
+                context.contract.chapter_key,
+            ),
             scene_key=context.contract.scene_key,
         ),
     )
@@ -272,8 +277,12 @@ def render_current_relationship_context(
         scene_parts.append(render_field(templates.activity_candidates, candidates=candidates))
 
     profile_values: dict[str, str] = dict(
-        revision=profile.revision,
-        profile_id=profile.profile_id,
+        revision=prompt_scene_label(
+            context.contract.chapter_key, context.contract.scene_key, profile.revision
+        ),
+        profile_id=prompt_scene_label(
+            context.contract.chapter_key, context.contract.scene_key, profile.profile_id
+        ),
         applies_to_stage=profile.applies_to_stage.value,
         entry_posture=_bullets(profile.entry_posture),
         initiative_policy=profile.initiative_policy,

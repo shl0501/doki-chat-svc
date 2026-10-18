@@ -29,7 +29,11 @@ from relationship_quest_chat.domain.chapter_output_contracts import (
     TURN_ASSESSMENT_JSON_SCHEMA_VOCAB_V4,
 )
 from relationship_quest_chat.domain.prompting.bundles import SplitPromptBundle
-from relationship_quest_chat.domain.prompting.frame import PromptFrame, render_field
+from relationship_quest_chat.domain.prompting.frame import (
+    PromptFrame,
+    prompt_scene_label,
+    render_field,
+)
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.modular_frames import ResolvedCharacterContext
 from relationship_quest_chat.domain.prompting.modular_models import R5Persona
@@ -139,7 +143,11 @@ def compile_assessment_prompt(
         *context_messages,
         ChatMessage(
             ChatRole.SYSTEM,
-            assessment_system_contract(frame, bundle.assessment.contract),
+            prompt_scene_label(
+                context.contract.chapter_key,
+                context.contract.scene_key,
+                assessment_system_contract(frame, bundle.assessment.contract),
+            ),
         ),
         *prompt_input.history,
         ChatMessage(
@@ -184,7 +192,11 @@ def assessment_scene_context(
         f"actor={context.persona.display_name}",
         render_field(
             templates.current_scene,
-            chapter_id=context.contract.chapter_key,
+            chapter_id=prompt_scene_label(
+                context.contract.chapter_key,
+                context.contract.scene_key,
+                context.contract.chapter_key,
+            ),
             scene_key=context.contract.scene_key,
         ),
         f"stage={context.contract.entry_stage.value}",

@@ -824,6 +824,16 @@ def render_field(template: str, **values: str) -> str:
     return _PLACEHOLDER.sub(replace, template)
 
 
+def prompt_scene_label(chapter_id: str, scene_key: str, value: str) -> str:
+    """Hide a stale storage label only when this chapter uses the new door scene."""
+
+    if (chapter_id, scene_key) != ("SEO_JIAN_STUDY_LIBRARY", "SEO_JIAN_NEIGHBOR_DOOR"):
+        return value
+    return value.replace("SEO_JIAN_STUDY_LIBRARY", scene_key).replace(
+        "seo-jian-study-library", "seo-jian-neighbor-door"
+    )
+
+
 def _validated_text(value: object, path: str) -> str:
     text = _text(value, path)
     required, allowed = PLACEHOLDERS.get(path, (frozenset(), frozenset()))
@@ -898,5 +908,6 @@ __all__ = [
     "UserFinalMessageFrame",
     "WriterFrame",
     "parse_prompt_frame",
+    "prompt_scene_label",
     "render_field",
 ]
