@@ -19,7 +19,7 @@ from relationship_quest_chat.adapters.outbound.tts import (
     tts_client_for,
 )
 from relationship_quest_chat.config import RuntimeSettings
-from relationship_quest_chat.ports.turn_output import TtsUtterance, VoiceChannel
+from relationship_quest_chat.ports.turn_output import EmotionContext, TtsUtterance, VoiceChannel
 
 
 class _Response:
@@ -412,3 +412,25 @@ def test_settings_reject_an_unknown_tts_dispatch_mode(monkeypatch: pytest.Monkey
         RuntimeSettings.from_env()
 
 
+def test_http_tts_carries_the_emotion_context_for_voice_classification() -> None:
+    """voice-svc 감정 분류(jev)가 문장의 속뜻을 읽도록 캐릭터 설정·유저 말·앞 문장을 싣는다."""
+    seen: dict[str, object] = {}
+
+    def opener(request, timeout):
+        seen["body"] = json.loads(request.data)
+        return _Response(None)
+
+    HttpTtsClient(base_url="http://tts-svc:8787", opener=opener).speak(
+        _utterance(
+            seq=1,
+            emotion_context=EmotionContext(
+                character="# 박세라\n- 직설적이다", user="선배 오빠라고 불러도 돼요?"
+            ),
+            previous=["오빠는 무슨 오빠야."],
+        )
+    )
+    assert seen["body"]["emotion_context"] == {
+        "character": "# 박세라\n- 직설적이다",
+        "user": "선배 오빠라고 불러도 돼요?",
+        "previous": ["오빠는 무슨 오빠야."],
+    }

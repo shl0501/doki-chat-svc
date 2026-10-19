@@ -110,3 +110,62 @@ def test_abort_drops_sentences_not_yet_sent():
         return tts.spoken
 
     assert asyncio.run(scenario()) == []
+
+
+def test_streamed_sentences_carry_the_emotion_context_and_earlier_sentences():
+    from relationship_quest_chat.ports.turn_output import EmotionContext
+
+    context = EmotionContext(character="# 캐릭터", user="뭐 해?")
+
+    class ContextTts:
+        def __init__(self):
+            self.seen = []
+
+        def speak(self, utterance):
+            self.seen.append((utterance.text, utterance.emotion_context, utterance.previous))
+            return AudioResult(f"tts:{utterance.idempotency_key}")
+
+    async def load_context():
+        return context
+
+    async def scenario():
+        tts = ContextTts()
+        voice = StreamingVoiceDispatch(
+            tts,
+            load_channel=_channel,
+            run_id="run_1",
+            turn_ref="3",
+            is_safe=lambda text: True,
+            load_emotion_context=load_context,
+        )
+        final = "저는 오전에 잠깐 걸었어요. 날이 흐려서 하늘이 괜찮더라고요."
+        voice.finish(character_text_segments(final))
+        await voice.task
+        return tts.seen
+
+    seen = asyncio.run(scenario())
+    assert seen == [
+        ("저는 오전에 잠깐 걸었어요.", context, ()),
+        ("날이 흐려서 하늘이 괜찮더라고요.", context, ("저는 오전에 잠깐 걸었어요.",)),
+    ]
+
+
+def test_a_failing_emotion_context_still_sends_the_sentences():
+    async def broken():
+        raise RuntimeError("no persona")
+
+    async def scenario():
+        tts = RecordingTts()
+        voice = StreamingVoiceDispatch(
+            tts,
+            load_channel=_channel,
+            run_id="run_1",
+            turn_ref="3",
+            is_safe=lambda text: True,
+            load_emotion_context=broken,
+        )
+        voice.finish(character_text_segments("저는 오전에 잠깐 걸었어요."))
+        await voice.task
+        return tts.spoken
+
+    assert asyncio.run(scenario()) == [(0, "저는 오전에 잠깐 걸었어요.", "3")]

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 from uuid import UUID
@@ -40,6 +40,19 @@ class VoiceChannel:
 
 
 @dataclass(frozen=True, slots=True)
+class EmotionContext:
+    """음성 감정 분류(voice-svc jev)가 문장의 속뜻을 읽도록 함께 보내는 맥락.
+
+    `character` 는 대답 생성 프롬프트에 들어가는 캐릭터 설정 글 그대로, `user` 는 이번 턴에
+    유저가 한 말이다. 같은 턴의 앞 문장은 `TtsUtterance.previous` 가 따로 든다.
+    2026-10-20 60문장 시험: 문장만 72% → 설정 전체 + 직전 대화 90%, 응답 시간은 같음(0.19s).
+    """
+
+    character: str
+    user: str
+
+
+@dataclass(frozen=True, slots=True)
 class TtsUtterance:
     """One request's worth of text for the app's voice channel — a sentence in
     `TtsDispatchMode.SENTENCE`, the whole committed line (seq 0) in `UTTERANCE`.
@@ -56,6 +69,9 @@ class TtsUtterance:
     segment_id: str
     text: str
     idempotency_key: str
+    emotion_context: EmotionContext | None = None
+    # 같은 턴에서 이 문장보다 먼저 보낸 문장들(재생 순서). 감정 분류의 맥락일 뿐 발화하지 않는다.
+    previous: tuple[str, ...] = ()
 
     @classmethod
     def build(
@@ -67,6 +83,8 @@ class TtsUtterance:
         seq: int,
         segment_id: str,
         text: str,
+        emotion_context: EmotionContext | None = None,
+        previous: Sequence[str] = (),
     ) -> TtsUtterance:
         return cls(
             channel=channel,
@@ -76,6 +94,8 @@ class TtsUtterance:
             segment_id=segment_id,
             text=text,
             idempotency_key=tts_idempotency_key(run_id, turn_ref, seq, text),
+            emotion_context=emotion_context,
+            previous=tuple(previous),
         )
 
 

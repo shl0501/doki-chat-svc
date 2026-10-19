@@ -40,6 +40,7 @@ from relationship_quest_chat.application.voice_dispatch import (
     StreamingVoiceDispatch,
     speak_committed_segments,
 )
+from relationship_quest_chat.domain.prompting.modular_frames import render_fixed_persona
 from relationship_quest_chat.domain.prompting.observation import ObservationItem
 from relationship_quest_chat.domain.turn_output import (
     GenerationAttemptDisposition,
@@ -71,7 +72,7 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     StaleGenerationClaim,
     validate_generation_target,
 )
-from relationship_quest_chat.ports.turn_output import TtsClient, VoiceChannel
+from relationship_quest_chat.ports.turn_output import EmotionContext, TtsClient, VoiceChannel
 
 T = TypeVar("T")
 LOGGER = logging.getLogger(__name__)
@@ -660,6 +661,7 @@ class InlineGenerationService:
     async def _speak_committed(self, job: GenerationJob, segments: tuple[TextSegment, ...]) -> None:
         try:
             persisted = await self._calls.run(self._repository.load_run, job.run_id)
+            emotion_context = _emotion_context(persisted, job)
             channel = VoiceChannel(
                 client_id=job.tts_client_id,
                 character_uid=persisted.character_uid,
@@ -674,6 +676,7 @@ class InlineGenerationService:
                 turn_ref=str(job.turn_no),
                 segments=segments,
                 mode=self._tts_dispatch_mode,
+                emotion_context=emotion_context,
             )
         except Exception:
             LOGGER.exception("inline voice dispatch failed for %s", job.run_id)
@@ -693,9 +696,11 @@ class InlineGenerationService:
         if time.monotonic() - opened_at > self._voice_live_channel_ttl:
             return None
         client_id = job.tts_client_id
+        loaded: dict[str, object] = {}
 
         async def load_channel() -> VoiceChannel:
             persisted = await self._calls.run(self._repository.load_run, job.run_id)
+            loaded["run"] = persisted
             return VoiceChannel(
                 client_id=client_id,
                 character_uid=persisted.character_uid,
@@ -712,6 +717,8 @@ class InlineGenerationService:
             run_id=job.run_id,
             turn_ref=str(job.turn_no),
             is_safe=is_safe,
+            # 채널을 찾으며 읽은 run 을 그대로 쓴다 — DB 를 한 번 더 읽지 않는다.
+            load_emotion_context=lambda: _resolved(_emotion_context(loaded.get("run"), job)),
         )
         self._speech_tasks.add(voice.task)
         voice.task.add_done_callback(self._speech_tasks.discard)
@@ -1570,3 +1577,24 @@ def _utf8_pieces(text: str, maximum: int) -> tuple[str, ...]:
 def _provider_failure(error: BaseException) -> tuple[str, bool]:
     failure = classify_generation_failure(error)
     return failure.code, failure.retryable
+
+
+async def _resolved(value):
+    return value
+
+
+def _emotion_context(persisted, job: GenerationJob) -> EmotionContext | None:
+    """음성 감정 분류(voice-svc jev)에 보낼 맥락 — 대답 생성과 같은 캐릭터 설정 글 + 유저가 한 말.
+
+    설정을 못 구하면 None 이다. voice-svc 는 그때 문장만 보고 감정을 고른다.
+    """
+    content = getattr(persisted, "content", None)
+    persona = getattr(getattr(content, "character", None), "persona", None)
+    if persona is None:
+        return None
+    try:
+        character = render_fixed_persona(persona)
+    except Exception:  # noqa: BLE001 — 맥락은 덤이다. 실패가 발화를 막지 않는다
+        LOGGER.exception("emotion context persona render failed for %s", job.run_id)
+        return None
+    return EmotionContext(character=character, user=job.user_text or "")

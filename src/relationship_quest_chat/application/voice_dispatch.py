@@ -19,7 +19,12 @@ from relationship_quest_chat.domain.turn_output import (
     TtsDispatchMode,
     segment_dialogue,
 )
-from relationship_quest_chat.ports.turn_output import TtsClient, TtsUtterance, VoiceChannel
+from relationship_quest_chat.ports.turn_output import (
+    EmotionContext,
+    TtsClient,
+    TtsUtterance,
+    VoiceChannel,
+)
 
 LOGGER = logging.getLogger("relationship_quest_chat.application.voice_dispatch")
 
@@ -35,6 +40,7 @@ def speak_committed_segments(
     turn_ref: str,
     segments: Sequence[TextSegment],
     mode: TtsDispatchMode = TtsDispatchMode.SENTENCE,
+    emotion_context: EmotionContext | None = None,
 ) -> int:
     """커밋된 segments를 채널에 보낸다. 수락된 요청 수를 돌려주고 절대 raise하지 않는다.
 
@@ -59,6 +65,8 @@ def speak_committed_segments(
             seq=seq,
             segment_id=segment_id,
             text=text,
+            emotion_context=emotion_context,
+            previous=[piece for _, piece in pieces[:seq]],
         )
         try:
             tts.speak(utterance)
@@ -83,8 +91,7 @@ def speak_final_dialogue(
     mode: TtsDispatchMode = TtsDispatchMode.SENTENCE,
 ) -> int:
     segments = tuple(
-        TextSegment(f"final-{seq}", text)
-        for seq, text in enumerate(segment_dialogue(dialogue))
+        TextSegment(f"final-{seq}", text) for seq, text in enumerate(segment_dialogue(dialogue))
     )
     return speak_committed_segments(
         tts,
@@ -117,9 +124,11 @@ class StreamingVoiceDispatch:
         run_id: str,
         turn_ref: str,
         is_safe: Callable[[str], bool],
+        load_emotion_context: Callable[[], Awaitable[EmotionContext | None]] | None = None,
     ) -> None:
         self._tts = tts
         self._load_channel = load_channel
+        self._load_emotion_context = load_emotion_context
         self._run_id = run_id
         self._turn_ref = turn_ref
         self._is_safe = is_safe
@@ -195,6 +204,14 @@ class StreamingVoiceDispatch:
         except Exception:
             LOGGER.exception("streamed voice channel lookup failed for %s", self._run_id)
             return
+        # 감정 분류 맥락은 덤이다 — 못 구해도 문장은 그대로 보낸다(voice-svc 는 문장만 보고 고른다).
+        context: EmotionContext | None = None
+        if self._load_emotion_context is not None:
+            try:
+                context = await self._load_emotion_context()
+            except Exception:
+                LOGGER.exception("streamed voice emotion context failed for %s", self._run_id)
+        spoken: list[str] = []
         seq = 0
         while True:
             text = await self._queue.get()
@@ -207,7 +224,10 @@ class StreamingVoiceDispatch:
                 seq=seq,
                 segment_id=f"character-{seq}",
                 text=text,
+                emotion_context=context,
+                previous=spoken,
             )
+            spoken.append(text)
             seq += 1
             try:
                 await asyncio.to_thread(self._tts.speak, utterance)

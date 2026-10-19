@@ -9,7 +9,7 @@ from relationship_quest_chat.application.voice_dispatch import (
     speak_final_dialogue,
 )
 from relationship_quest_chat.domain.turn_output import TextSegment, TtsDispatchMode
-from relationship_quest_chat.ports.turn_output import VoiceChannel
+from relationship_quest_chat.ports.turn_output import EmotionContext, VoiceChannel
 from tests.support.tts_fakes import FailingTts, RecordingTts
 
 _CHANNEL = VoiceChannel(
@@ -75,3 +75,20 @@ def test_speak_final_dialogue_still_uses_final_turn_ref() -> None:
     )
     assert accepted == 1
     assert tts.utterances[0].turn_ref == "final"
+
+
+def test_each_sentence_carries_the_emotion_context_and_the_sentences_before_it() -> None:
+    tts = RecordingTts()
+    context = EmotionContext(character="# 캐릭터", user="안녕?")
+    speak_committed_segments(
+        tts,
+        channel=_CHANNEL,
+        run_id="run-1",
+        turn_ref="3",
+        segments=_SEGMENTS,
+        emotion_context=context,
+    )
+    assert [(u.emotion_context, u.previous) for u in tts.utterances] == [
+        (context, ()),
+        (context, ("첫 문장.",)),
+    ]

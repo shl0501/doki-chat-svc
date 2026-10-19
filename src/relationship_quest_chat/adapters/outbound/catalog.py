@@ -47,7 +47,8 @@ TTS_DELIVER_UTTERANCE = OutboundInternalApi(
     # run 에 pin 된 Voice UUID 를 같은 이름 `voice_id` 로 보낸다.
     # trace는 라우팅이 아닌 관측 전용이다.
     request_fields=("text", "voice_id", "trace", "idempotency_key"),
-    optional_request_fields=(),
+    # emotion_context = {character, user, previous}: voice-svc 감정 분류(jev)의 맥락.
+    optional_request_fields=("emotion_context",),
     # Read when the 2xx body is JSON and carries it; an absent or unparseable body is
     # still acceptance and the marker falls back to `tts:<idempotency_key>`.
     response_fields=("utterance_id",),

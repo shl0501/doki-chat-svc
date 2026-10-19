@@ -117,22 +117,28 @@ class HttpTtsClient:
             # run에 pin된 Voice가 없으면 400이 확정이므로 요청을 보내지 않고 같은
             # 실패 계약(자막 폴백)으로 떨어뜨린다 — 원인은 캐릭터→Voice 매핑 미지정.
             raise TtsHttpError("voice channel has no voice_id pinned", status_code=None)
-        payload = json.dumps(
-            {
-                "text": spoken,
-                "voice_id": channel.voice_id,
-                "trace": {
-                    "client_id": channel.client_id,
-                    "character_uid": str(channel.character_uid),
-                    "user_id": channel.user_id,
-                    "run_id": utterance.run_id,
-                    "turn_ref": utterance.turn_ref,
-                    "seq": utterance.seq,
-                },
-                "idempotency_key": utterance.idempotency_key,
+        body = {
+            "text": spoken,
+            "voice_id": channel.voice_id,
+            "trace": {
+                "client_id": channel.client_id,
+                "character_uid": str(channel.character_uid),
+                "user_id": channel.user_id,
+                "run_id": utterance.run_id,
+                "turn_ref": utterance.turn_ref,
+                "seq": utterance.seq,
             },
-            ensure_ascii=False,
-        ).encode()
+            "idempotency_key": utterance.idempotency_key,
+        }
+        context = utterance.emotion_context
+        if context is not None:
+            # voice-svc 감정 분류(jev)의 맥락. 모르는 판의 voice-svc 는 이 칸을 그대로 버린다.
+            body["emotion_context"] = {
+                "character": context.character,
+                "user": context.user,
+                "previous": list(utterance.previous),
+            }
+        payload = json.dumps(body, ensure_ascii=False).encode()
         request = Request(
             f"{self._base_url}{TTS_DELIVER_UTTERANCE.route(client_id=channel.client_id)}",
             data=payload,
