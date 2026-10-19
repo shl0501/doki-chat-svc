@@ -89,8 +89,10 @@ def test_projected_chip_is_persisted_and_claimed_through_the_internal_feed(pg_cl
     assert set(row["payload"]["affinity"]) == {
         "score", "target", "rulesVersion", "categoryTotals", "lastTurn",
     }
-    assert row["payload"]["affinity"]["score"] == 12
+    assert row["payload"]["affinity"]["score"] == 10
     assert row["payload"]["affinity"]["target"] == 50
+    assert row["payload"]["affinity"]["rulesVersion"] == "affinity-rules-v2"
+    assert row["payload"]["affinity"]["lastTurn"]["topCategory"] is None
     assert row["payload"]["affinity"]["lastTurn"]["turnNo"] == 1
     assert row["payload"]["ownerId"] == persisted.user_id
     assert row["payload"]["characterUid"] == str(persisted.character_uid)
@@ -136,7 +138,7 @@ def test_chip_publish_switch_off_keeps_the_sse_chip(pg_clean, chip_run):
     assert worker.run_once() == 1
 
     chip, = _chips(repository, run_id)
-    assert chip.payload["affinity"]["score"] == 12
+    assert chip.payload["affinity"]["score"] == 10
     assert _outbox(pg_clean) == []
 
 
@@ -214,8 +216,8 @@ def test_chips_are_fifo_and_do_not_wait_for_a_run_state_predecessor(pg_clean, ch
         "ASSESSMENT_READY", "ASSESSMENT_READY",
     ]
     assert [item.event.to_wire()["turnNo"] for item in chips] == [1, 2]
-    assert chips[1].event.to_wire()["affinity"]["score"] == 24
-    assert chips[1].event.to_wire()["affinity"]["lastTurn"]["turnTotal"] == 12
+    assert chips[1].event.to_wire()["affinity"]["score"] == 20
+    assert chips[1].event.to_wire()["affinity"]["lastTurn"]["turnTotal"] == 10
     assert store.claim() == ()
     assert store.ack(predecessor.reference())
     successor, = store.claim()

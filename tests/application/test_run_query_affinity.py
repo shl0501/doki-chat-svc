@@ -80,7 +80,7 @@ def test_run_dto_carries_the_affinity_ledger_recomputed_from_evidence() -> None:
 
     gate = record.snapshot.contract.gate_table.affinity
     expected = AffinityLedger.from_evidence(
-        evidence_ledger([[code] for code, _ in _THREE_TURNS], run_id=record.run_id),
+        record.snapshot.evidence_ledger,
         gate=gate,
         rules=AffinityRules.for_version(gate.rules_version),
     )
@@ -93,7 +93,7 @@ def test_run_dto_carries_the_affinity_ledger_recomputed_from_evidence() -> None:
         category.value: expected.category_totals[category] for category in AffinityCategory
     }
     assert affinity["lastTurn"]["turnNo"] == 3
-    assert affinity["lastTurn"]["topCategory"] == AffinityCategory.CHARM.value
+    assert affinity["lastTurn"]["topCategory"] is None
     assert affinity["lastTurn"]["gains"] == [
         [code, points] for code, points in expected.turns[-1].gains
     ]
@@ -142,8 +142,17 @@ def test_unknown_reason_code_degrades_the_affinity_block_to_null(caplog) -> None
     _, record = _three_turn_run()
     codes: list[list[str]] = [[code] for code, _ in _THREE_TURNS]
     codes[-1] = [_FUTURE_CODE]
+    old_gate = replace(
+        record.snapshot.contract.gate_table.affinity,
+        rules_version="affinity-rules-v1",
+    )
     snapshot = replace(
-        record.snapshot, evidence_ledger=evidence_ledger(codes, run_id=record.run_id)
+        record.snapshot,
+        contract=replace(
+            record.snapshot.contract,
+            gate_table=replace(record.snapshot.contract.gate_table, affinity=old_gate),
+        ),
+        evidence_ledger=evidence_ledger(codes, run_id=record.run_id),
     )
 
     with caplog.at_level(logging.WARNING):
@@ -186,7 +195,7 @@ def test_settlement_carries_the_affinity_score_target_and_category_totals() -> N
     assert set(settlement["affinityCategoryTotals"]) == {
         category.value for category in AffinityCategory
     }
-    assert sum(settlement["affinityCategoryTotals"].values()) == settlement["affinityScore"]
+    assert sum(settlement["affinityCategoryTotals"].values()) == 0
 
 
 def _turn(

@@ -54,35 +54,35 @@
       "kind": "quest",
       "key": "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
       "state": "ACTIVE",
-      "revision": "lee-seoyeon-quest-v47",
+      "revision": "lee-seoyeon-quest-v48",
       "locale": "ko"
     },
     {
       "kind": "quest",
       "key": "481c1c0e-d1c8-46c1-bd9c-823660c1e39a",
       "state": "ACTIVE",
-      "revision": "lee-haeun-quest-v47",
+      "revision": "lee-haeun-quest-v48",
       "locale": "ko"
     },
     {
       "kind": "quest",
       "key": "b505a441-2f48-4616-9c87-d6a16589d7b5",
       "state": "ACTIVE",
-      "revision": "han-somin-quest-v47",
+      "revision": "han-somin-quest-v48",
       "locale": "ko"
     },
     {
       "kind": "quest",
       "key": "79a8a81a-aa02-4a97-b4de-36e37bd923ae",
       "state": "ACTIVE",
-      "revision": "park-sera-quest-v51",
+      "revision": "park-sera-quest-v52",
       "locale": "ko"
     },
     {
       "kind": "quest",
       "key": "d52fae6c-e439-4b47-beb7-8c00485be58f",
       "state": "ACTIVE",
-      "revision": "seo-jian-quest-v48",
+      "revision": "seo-jian-quest-v49",
       "locale": "ko"
     },
     {
@@ -117,105 +117,105 @@
       "kind": "quest",
       "key": "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
       "state": "ACTIVE",
-      "revision": "lee-seoyeon-quest-en-v11",
+      "revision": "lee-seoyeon-quest-en-v12",
       "locale": "en"
     },
     {
       "kind": "quest",
       "key": "481c1c0e-d1c8-46c1-bd9c-823660c1e39a",
       "state": "ACTIVE",
-      "revision": "lee-haeun-quest-en-v4",
+      "revision": "lee-haeun-quest-en-v5",
       "locale": "en"
     },
     {
       "kind": "quest",
       "key": "b505a441-2f48-4616-9c87-d6a16589d7b5",
       "state": "ACTIVE",
-      "revision": "han-somin-quest-en-v5",
+      "revision": "han-somin-quest-en-v6",
       "locale": "en"
     },
     {
       "kind": "quest",
       "key": "79a8a81a-aa02-4a97-b4de-36e37bd923ae",
       "state": "ACTIVE",
-      "revision": "park-sera-quest-en-v4",
+      "revision": "park-sera-quest-en-v5",
       "locale": "en"
     },
     {
       "kind": "quest",
       "key": "d52fae6c-e439-4b47-beb7-8c00485be58f",
       "state": "ACTIVE",
-      "revision": "seo-jian-quest-en-v4",
+      "revision": "seo-jian-quest-en-v5",
       "locale": "en"
     },
     {
       "kind": "quest",
       "key": "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
       "state": "ACTIVE",
-      "revision": "lee-seoyeon-quest-ja-v3",
+      "revision": "lee-seoyeon-quest-ja-v4",
       "locale": "ja"
     },
     {
       "kind": "quest",
       "key": "481c1c0e-d1c8-46c1-bd9c-823660c1e39a",
       "state": "ACTIVE",
-      "revision": "lee-haeun-quest-ja-v3",
+      "revision": "lee-haeun-quest-ja-v4",
       "locale": "ja"
     },
     {
       "kind": "quest",
       "key": "b505a441-2f48-4616-9c87-d6a16589d7b5",
       "state": "ACTIVE",
-      "revision": "han-somin-quest-ja-v4",
+      "revision": "han-somin-quest-ja-v5",
       "locale": "ja"
     },
     {
       "kind": "quest",
       "key": "79a8a81a-aa02-4a97-b4de-36e37bd923ae",
       "state": "ACTIVE",
-      "revision": "park-sera-quest-ja-v3",
+      "revision": "park-sera-quest-ja-v4",
       "locale": "ja"
     },
     {
       "kind": "quest",
       "key": "d52fae6c-e439-4b47-beb7-8c00485be58f",
       "state": "ACTIVE",
-      "revision": "seo-jian-quest-ja-v3",
+      "revision": "seo-jian-quest-ja-v4",
       "locale": "ja"
     },
     {
       "kind": "quest",
       "key": "c6fca6ba-406f-4ec2-a3dd-9677f7215dfe",
       "state": "ACTIVE",
-      "revision": "lee-seoyeon-quest-hi-v2",
+      "revision": "lee-seoyeon-quest-hi-v3",
       "locale": "hi"
     },
     {
       "kind": "quest",
       "key": "481c1c0e-d1c8-46c1-bd9c-823660c1e39a",
       "state": "ACTIVE",
-      "revision": "lee-haeun-quest-hi-v2",
+      "revision": "lee-haeun-quest-hi-v3",
       "locale": "hi"
     },
     {
       "kind": "quest",
       "key": "b505a441-2f48-4616-9c87-d6a16589d7b5",
       "state": "ACTIVE",
-      "revision": "han-somin-quest-hi-v3",
+      "revision": "han-somin-quest-hi-v4",
       "locale": "hi"
     },
     {
       "kind": "quest",
       "key": "79a8a81a-aa02-4a97-b4de-36e37bd923ae",
       "state": "ACTIVE",
-      "revision": "park-sera-quest-hi-v2",
+      "revision": "park-sera-quest-hi-v3",
       "locale": "hi"
     },
     {
       "kind": "quest",
       "key": "d52fae6c-e439-4b47-beb7-8c00485be58f",
       "state": "ACTIVE",
-      "revision": "seo-jian-quest-hi-v2",
+      "revision": "seo-jian-quest-hi-v3",
       "locale": "hi"
     }
   ]

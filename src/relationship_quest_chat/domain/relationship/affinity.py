@@ -21,6 +21,7 @@ from relationship_quest_chat.domain.relationship.evidence import EvidenceLedger
 from relationship_quest_chat.domain.relationship.rules import ReasonPolarity, RelationshipRuleSet
 
 AFFINITY_RULES_V1 = "affinity-rules-v1"
+AFFINITY_RULES_V2 = "affinity-rules-v2"
 
 _BASIS_POINTS = 10_000
 _MIN_CATEGORY_WEIGHT = 5_000
@@ -125,6 +126,15 @@ class AffinityRules:
     def for_version(cls, version: str) -> AffinityRules:
         if version == AFFINITY_RULES_V1:
             return cls.v1()
+        if version == AFFINITY_RULES_V2:
+            return cls(
+                version=AFFINITY_RULES_V2,
+                base_by_code=MappingProxyType({}),
+                penalty_by_code=MappingProxyType({}),
+                novelty_basis_points=(10_000,),
+                category_cap=100,
+                turn_cap=20,
+            )
         raise RelationshipRuleViolation(f"unknown affinity rules version: {version!r}")
 
 
@@ -197,7 +207,10 @@ class AffinityLedger:
     ) -> AffinityLedger:
         return cls.from_turn_reasons(
             ledger.run_id,
-            tuple((record.turn_no, record.reason_codes) for record in ledger.records),
+            tuple(
+                    (record.turn_no, record.reason_codes, getattr(record, "affinity_points", None))
+                for record in ledger.records
+            ),
             gate=gate,
             rules=rules,
         )
@@ -206,7 +219,7 @@ class AffinityLedger:
     def from_turn_reasons(
         cls,
         run_id: str,
-        turns: tuple[tuple[int, frozenset[str]], ...],
+        turns: tuple[tuple[int, frozenset[str]] | tuple[int, frozenset[str], int | None], ...],
         *,
         gate: AffinityGate,
         rules: AffinityRules,
@@ -224,7 +237,28 @@ class AffinityLedger:
         prior_counts: dict[str, int] = {}
         scored: list[TurnAffinity] = []
         score = 0
-        for turn_no, reason_codes in sorted(turns, key=lambda item: item[0]):
+        for item in sorted(turns, key=lambda item: item[0]):
+            turn_no, reason_codes = item[:2]
+            if rules.version == AFFINITY_RULES_V2:
+                points = item[2] if len(item) == 3 else None
+                if points is None:
+                    points = _fallback_turn_points(frozenset(reason_codes), gate)
+                if isinstance(points, bool) or not -10 <= points <= 20:
+                    raise RelationshipRuleViolation("JEV affinity turn has invalid points")
+                before = score
+                score = max(_MIN_SCORE, min(_MAX_SCORE, score + points))
+                applied = score - before
+                scored.append(
+                    TurnAffinity(
+                        turn_no=turn_no,
+                        gains=(),
+                        penalty=max(0, -applied),
+                        turn_total=applied,
+                        top_category=None,
+                        score_after=score,
+                    )
+                )
+                continue
             gains, penalty = _score_turn(
                 frozenset(reason_codes),
                 gate=gate,
@@ -251,6 +285,20 @@ class AffinityLedger:
             category_totals=MappingProxyType(dict(category_totals)),
             score=score,
         )
+
+
+def _fallback_turn_points(reason_codes: frozenset[str], gate: AffinityGate) -> int:
+    """Deterministic fallback for legacy submissions without a JEV score."""
+    old_gate = AffinityGate(
+        target=gate.target,
+        category_weights=gate.category_weights,
+        rules_version=AFFINITY_RULES_V1,
+    )
+    old = AffinityLedger.from_turn_reasons(
+        "affinity-fallback", ((1, reason_codes),),
+        gate=old_gate, rules=AffinityRules.v1(),
+    )
+    return max(-10, min(20, old.turns[0].turn_total))
 
 
 def _score_turn(

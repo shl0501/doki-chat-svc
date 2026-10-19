@@ -1,0 +1,71 @@
+{
+  "schemaVersion": "chapter-definition-v2",
+  "chapterRevision": "han-somin-date-park-v43",
+  "chapterId": "HAN_SOMIN_DATE_PARK",
+  "display": {
+    "title": "썸타기",
+    "goalSummary": "동아리 밖에서 처음 단둘이 만나 서로의 이야기를 듣는다",
+    "inputHint": "메시지를 입력하세요",
+    "kernelReady": true
+  },
+  "scene": {
+    "sceneKey": "HAN_SOMIN_PARK_DATE",
+    "chapterAssetRevision": "han-somin-date-park-context-r5",
+    "activityRevision": null,
+    "meetingContexts": {}
+  },
+  "runtime": {
+    "entryStage": "ACQUAINTANCE",
+    "targetStage": "FLIRTING",
+    "initialState": {},
+    "dialoguePolicyId": "first-date-v1",
+    "terminalAction": {
+      "type": "USER_CONFIRM_MUTUAL_INTEREST",
+      "routerStrategy": "MUTUAL_INTEREST_CONFIRMATION",
+      "routerVersion": "first-date-confirm-router-v2",
+      "activityRevision": null
+    },
+    "gate": {
+      "terminalBlockers": [
+        "BOUNDARY_VIOLATION",
+        "HOSTILITY_UNRESOLVED",
+        "REPEATED_PRESSURE"
+      ],
+      "failBlockerCode": "FAIL_TERMINAL_BLOCKER",
+      "phaseGate": null,
+      "prerequisiteKind": null,
+      "prerequisiteActivityRevision": null,
+      "failPrerequisiteCode": "FAIL_PREREQUISITE_NOT_DISCLOSED",
+      "minPositiveMeaningful": 4,
+      "minDistinctReasons": 2,
+      "requiredReasonCode": null,
+      "readinessFailureCode": "FAIL_RELATIONSHIP_READINESS_UNMET",
+      "noProposalFailureCode": "FAIL_NO_USER_PROPOSAL",
+      "passCodes": [
+        "PASS_RELATIONSHIP_READINESS_MET",
+        "PASS_EVIDENCE_DIVERSITY_MET"
+      ],
+      "passAct": "ACCEPT",
+      "affinity": {
+        "target": 50,
+        "categoryWeights": {
+          "INTEREST": 10000,
+          "CARE": 10000,
+          "CHARM": 10000,
+          "SINCERITY": 10000,
+          "CERTAINTY": 10000
+        },
+        "rulesVersion": "affinity-rules-v2"
+      }
+    },
+    "completionEvents": [
+      "CHAPTER_SETTLED:HAN_SOMIN_DATE_PARK"
+    ],
+    "settlementRuleSetVersion": "affinity-settlement-rules-v1",
+    "metricCatalogVersion": "affinity-metrics-v6"
+  },
+  "splitPromptBundleRevision": "han-somin-date-park-r31",
+  "opening": {
+    "text": "왔네! 다른 애들은 안 불렀어. 오늘은 둘이 얘기하고 싶어서."
+  }
+}

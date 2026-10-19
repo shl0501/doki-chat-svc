@@ -37,6 +37,7 @@ class TurnAssessment:
     topic_event_candidates: tuple[TopicEventCandidate, ...] = ()
     meaningful: bool = False
     schema_version: str = TURN_ASSESSMENT_SCHEMA_VERSION
+    affinity_points: int | None = None
 
     def __post_init__(self) -> None:
         if self.schema_version not in SUPPORTED_TURN_ASSESSMENT_SCHEMA_VERSIONS:
@@ -47,6 +48,12 @@ class TurnAssessment:
             raise ValueError("turn assessment allows at most three reasons")
         if self.impacts and self.reasons:
             raise ValueError("a turn assessment carries either axis impacts or axis-free reasons")
+        if self.affinity_points is not None and (
+            isinstance(self.affinity_points, bool)
+            or not isinstance(self.affinity_points, int)
+            or not -10 <= self.affinity_points <= 20
+        ):
+            raise ValueError("affinity_points must be an integer between -10 and 20")
 
     def relationship_proposal(self, *, dialogue: str) -> CoreTurnProposal:
         """Adapt assessment evidence to the existing deterministic relationship engine."""

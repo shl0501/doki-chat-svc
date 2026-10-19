@@ -98,7 +98,30 @@ def test_rules_v1_matches_sdd_table() -> None:
     }
     assert AffinityRules.for_version("affinity-rules-v1") == rules
     with pytest.raises(RelationshipRuleViolation):
-        AffinityRules.for_version("affinity-rules-v2")
+        AffinityRules.for_version("affinity-rules-v3")
+
+
+def test_jev_points_accumulate_with_ceiling_floor_and_no_category_bias() -> None:
+    gate = AffinityGate(
+        target=50,
+        category_weights=dict(FLAT_WEIGHTS),
+        rules_version="affinity-rules-v2",
+    )
+    ledger = AffinityLedger.from_turn_reasons(
+        "run", ((1, frozenset(), -5), (2, frozenset(), 6),
+                (3, frozenset(), 5), (4, frozenset(), -10)),
+        gate=gate,
+        rules=AffinityRules.for_version("affinity-rules-v2"),
+    )
+    assert [turn.score_after for turn in ledger.turns] == [0, 6, 11, 1]
+    assert [turn.turn_total for turn in ledger.turns] == [0, 6, 5, -10]
+    assert ledger.score == 1
+    assert all(turn.top_category is None for turn in ledger.turns)
+    fallback = AffinityLedger.from_turn_reasons(
+        "run", ((1, frozenset({"RESPECTFUL_CURIOSITY"})),),
+        gate=gate, rules=AffinityRules.for_version("affinity-rules-v2"),
+    )
+    assert fallback.score == 10
 
 
 def test_category_and_base_tables_cover_the_v3_vocabulary() -> None:

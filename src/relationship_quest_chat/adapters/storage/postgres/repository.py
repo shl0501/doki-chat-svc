@@ -533,10 +533,14 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
                     publish_state,
                     register_producer,
                 )
+
                 producer_key = f"session-close:{version}"
                 register_producer(
-                    conn, previous_id, producer_key,
-                    kind="direct", enable=self._run_events_enabled,
+                    conn,
+                    previous_id,
+                    producer_key,
+                    kind="direct",
+                    enable=self._run_events_enabled,
                 )
                 self._cas(
                     conn,
@@ -753,6 +757,31 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
             ).all()
         return tuple((int(turn_no), frozenset(codes or ())) for turn_no, codes in rows)
 
+    def read_turn_affinity_inputs(
+        self, run_id: str, *, through_turn: int
+    ) -> tuple[tuple[int, frozenset[str], int | None], ...]:
+        """Read the pinned JEV points from canonical turn envelopes for mood."""
+        events = schema.relationship_events
+        with self._engine.connect() as conn:
+            rows = conn.execute(
+                sa.select(events.c.turn_no, events.c.payload)
+                .where(
+                    events.c.run_id == run_id,
+                    events.c.kind == "TURN",
+                    events.c.seq == 0,
+                    events.c.turn_no <= through_turn,
+                )
+                .order_by(events.c.turn_no)
+            ).all()
+        return tuple(
+            (
+                int(turn_no),
+                frozenset(payload.get("reasonCodes") or ()),
+                payload.get("affinityPoints"),
+            )
+            for turn_no, payload in rows
+        )
+
     def load_run(self, run_id: str, *, user_id: str | None = None) -> PersistedRun:
         with self._engine.begin() as conn:
             # Assessment projection updates the aggregate and public cursor in one
@@ -831,17 +860,14 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
             # aggregate는 쓰지 않는다 — 이 스냅샷이 최신 projection을 못 봤을 수 있고
             # state_version CAS는 그것을 막아주지 않는다(포트 docstring의 쓰기 분할).
             self._insert_singletons(conn, run_id, before=before_rows, after=after_rows)
-            if (
-                enqueue_assessment
-                and turn_no is not None
-                and header.assessor_version is not None
-            ):
+            if enqueue_assessment and turn_no is not None and header.assessor_version is not None:
                 self._enqueue(conn, run_id, turn_no)
             from relationship_quest_chat.adapters.storage.postgres.run_state_delivery import (
                 finish_producer,
                 publish_state,
                 register_producer,
             )
+
             key = f"direct-turn:{version}"
             register_producer(conn, run_id, key, kind="direct", enable=self._run_events_enabled)
             publish_state(conn, run_id)
@@ -951,6 +977,7 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
         from relationship_quest_chat.adapters.storage.postgres.run_state_delivery import (
             finish_assessments,
         )
+
         finish_assessments(conn, run_id, after.assessed_through_turn)
 
     def begin_final(
@@ -964,7 +991,10 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
         """proposal 행 기록 + `ACTIVE → RESOLVING`."""
 
         return self._transition(
-            run_id, expected_state_version, before, after,
+            run_id,
+            expected_state_version,
+            before,
+            after,
             require_no_active_generation=(
                 before.status is ChapterStatus.ACTIVE and after.status is ChapterStatus.RESOLVING
             ),
@@ -1104,11 +1134,7 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
             if user_id is not None:
                 job_query = job_query.where(runs.c.user_id == user_id)
             row = (
-                conn.execute(
-                    job_query.with_for_update(read=True, of=jobs)
-                )
-                .mappings()
-                .one_or_none()
+                conn.execute(job_query.with_for_update(read=True, of=jobs)).mappings().one_or_none()
             )
             if row is None:
                 return None
@@ -1461,9 +1487,7 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
         with self._engine.begin() as conn:
             # Targeted replay may overlap an inline commit in another process.
             # Follow that commit's job -> run order when the opening exists.
-            opening = (
-                self._opening_job_row(conn, run_id) if target_attempt is not None else None
-            )
+            opening = self._opening_job_row(conn, run_id) if target_attempt is not None else None
             run_row = (
                 conn.execute(
                     sa.select(schema.chapter_runs)
@@ -1490,9 +1514,7 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
             if opening is None:
                 # A first opening can have appeared while we waited for the run.
                 # Do not wait on its job while retaining the inverse run lock.
-                opening = self._opening_job_row(
-                    conn, run_id, nowait=target_attempt is not None
-                )
+                opening = self._opening_job_row(conn, run_id, nowait=target_attempt is not None)
             validate_generation_target(
                 target_attempt,
                 self._generation_job_from_row(opening) if opening is not None else None,
@@ -2336,10 +2358,8 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
             self._engine, policy, actor=actor, reason=reason, expected_version=expected_version
         )
 
-
     def assessment_admission_snapshot(self):
         return admission.snapshot(self._engine)
-
 
     def assessment_admission_replaces_legacy(self, run_id):
         with (
@@ -2350,9 +2370,14 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
 
     def pending_assessment_count(self, run_id: str) -> int:
         with admission_phases.db_call("pending_assessment_count"), self._engine.connect() as conn:
-            return int(conn.scalar(sa.select(schema.capacity_counters.c.used).where(
-                schema.capacity_counters.c.scope == "assessment_run:" + run_id
-            )) or 0)
+            return int(
+                conn.scalar(
+                    sa.select(schema.capacity_counters.c.used).where(
+                        schema.capacity_counters.c.scope == "assessment_run:" + run_id
+                    )
+                )
+                or 0
+            )
 
     @staticmethod
     def _require_no_lifecycle_command(conn: sa.Connection, run_id: str) -> None:
@@ -2688,6 +2713,7 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
             persist_generation_receipt,
             reserve_generation_receipt,
         )
+
         admission = event_type == "accepted" or (
             event_type == "output_ready" and payload.get("source") == "pinned"
         )
@@ -2695,9 +2721,14 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
             from relationship_quest_chat.adapters.storage.postgres.run_state_delivery import (
                 register_producer,
             )
+
             register_producer(
-                conn, row["run_id"], f"generation:{row['job_id']}:{payload['attempt']}",
-                kind="generation", turn_no=int(row["turn_no"]), enable=self._run_events_enabled,
+                conn,
+                row["run_id"],
+                f"generation:{row['job_id']}:{payload['attempt']}",
+                kind="generation",
+                turn_no=int(row["turn_no"]),
+                enable=self._run_events_enabled,
             )
             if self._run_events_enabled:
                 reserve_generation_receipt(conn, row["job_id"], int(payload["attempt"]))
@@ -2730,9 +2761,12 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
                 finish_producer,
                 publish_state,
             )
+
             publish_state(conn, row["run_id"])
             finish_producer(
-                conn, row["run_id"], f"generation:{row['job_id']}:{payload['attempt']}",
+                conn,
+                row["run_id"],
+                f"generation:{row['job_id']}:{payload['attempt']}",
             )
         return TurnOutputEvent(
             event_id=int(event["event_id"]),
@@ -2776,9 +2810,7 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
             )
             if job is None:
                 return None
-            return self._insert_generation_event(
-                conn, job, "assessment_ready", dict(payload)
-            )
+            return self._insert_generation_event(conn, job, "assessment_ready", dict(payload))
 
     def publish_assessment_run_event(self, run_id: str, *, turn_no: int) -> None:
         from .run_events import persist_assessment_ready
@@ -2811,7 +2843,8 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
                     jobs.c.attempts,
                     jobs.c.claim_version,
                     sa.extract("epoch", sa.func.clock_timestamp() - jobs.c.retry_started_at).label(
-                        "retry_elapsed_seconds"),
+                        "retry_elapsed_seconds"
+                    ),
                     sa.extract("epoch", sa.func.now() - jobs.c.created_at).label(
                         "queue_age_seconds"
                     ),
@@ -2976,9 +3009,7 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
                         f"stale assessment claim: {run_id} turn {result.turn_no}"
                     )
                 equivalent = all(
-                    existing[name] == value
-                    for name, value in values.items()
-                    if name != "run_id"
+                    existing[name] == value for name, value in values.items() if name != "run_id"
                 )
                 if equivalent:
                     return False
@@ -3022,14 +3053,11 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
                     f"turn {result.turn_no} conflicts with the canonical assessment"
                 )
 
-            projection = (
-                conn.execute(
-                    sa.select(projection_jobs.c.run_id)
-                    .where(projection_jobs.c.run_id == run_id)
-                    .with_for_update()
-                )
-                .scalar_one_or_none()
-            )
+            projection = conn.execute(
+                sa.select(projection_jobs.c.run_id)
+                .where(projection_jobs.c.run_id == run_id)
+                .with_for_update()
+            ).scalar_one_or_none()
             if projection is None:
                 raise ChapterRepositoryError(f"run has no assessment projection job: {run_id}")
 
@@ -3064,25 +3092,27 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
                 sa.select(jobs.c.run_id).where(jobs.c.run_id == run_id)
             ).scalar_one_or_none()
             if exists is None:
-                conn.execute(
-                    pg_insert(jobs).values(run_id=run_id).on_conflict_do_nothing()
-                )
+                conn.execute(pg_insert(jobs).values(run_id=run_id).on_conflict_do_nothing())
 
     def pending_assessment_projection_runs(self, *, batch: int) -> tuple[str, ...]:
         if batch <= 0:
             return ()
         jobs = schema.assessment_projection_jobs
         with self._engine.begin() as conn:
-            rows = conn.execute(
-                sa.select(jobs.c.run_id)
-                .where(
-                    jobs.c.requested_version > jobs.c.processed_version,
-                    jobs.c.next_retry_at <= sa.func.clock_timestamp(),
+            rows = (
+                conn.execute(
+                    sa.select(jobs.c.run_id)
+                    .where(
+                        jobs.c.requested_version > jobs.c.processed_version,
+                        jobs.c.next_retry_at <= sa.func.clock_timestamp(),
+                    )
+                    .order_by(jobs.c.next_retry_at, jobs.c.updated_at, jobs.c.run_id)
+                    .limit(batch)
+                    .with_for_update(skip_locked=True)
                 )
-                .order_by(jobs.c.next_retry_at, jobs.c.updated_at, jobs.c.run_id)
-                .limit(batch)
-                .with_for_update(skip_locked=True)
-            ).scalars().all()
+                .scalars()
+                .all()
+            )
         return tuple(rows)
 
     def project_assessment_results(
@@ -3132,6 +3162,7 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
                 from relationship_quest_chat.assessment_worker.projector import (
                     project_assessment_results as canonical_projector,
                 )
+
                 if (
                     self._execution_state_enabled
                     and projector is canonical_projector
@@ -3140,6 +3171,7 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
                     from relationship_quest_chat.adapters.storage.postgres import (
                         assessment_projection,
                     )
+
                     before_cursor, after_cursor, results = assessment_projection.project_locked(
                         self, conn, header
                     )
@@ -3179,9 +3211,7 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
                 )
                 failure = error
             else:
-                pending_gap = any(
-                    result.turn_no > after_cursor for result in results
-                )
+                pending_gap = any(result.turn_no > after_cursor for result in results)
                 values: dict[str, object] = {
                     "updated_at": sa.func.now(),
                 }
@@ -3192,9 +3222,7 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
                         processed_version=int(projection["requested_version"]),
                         next_retry_at=sa.func.clock_timestamp(),
                     )
-                conn.execute(
-                    sa.update(jobs).where(jobs.c.run_id == run_id).values(**values)
-                )
+                conn.execute(sa.update(jobs).where(jobs.c.run_id == run_id).values(**values))
                 outcome = AssessmentProjectionOutcome(
                     run_id=run_id,
                     assessed_through_turn=after_cursor,
@@ -3244,9 +3272,7 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
         ):
             raise ChapterRepositoryError("projector changed state outside assessment projection")
         if not (
-            before.assessed_through_turn
-            <= after.assessed_through_turn
-            <= len(after.dialogue_turns)
+            before.assessed_through_turn <= after.assessed_through_turn <= len(after.dialogue_turns)
         ):
             raise ChapterRepositoryError("projector returned an invalid assessed cursor")
 
@@ -3255,8 +3281,7 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
             for submission in before.assessment_submissions
         }
         after_by_turn = {
-            submission.turn_no: submission.assessment
-            for submission in after.assessment_submissions
+            submission.turn_no: submission.assessment for submission in after.assessment_submissions
         }
         if any(
             after_by_turn.get(turn_no) != assessment
@@ -3308,6 +3333,7 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
         from relationship_quest_chat.adapters.storage.postgres.run_state_delivery import (
             finish_assessments,
         )
+
         finish_assessments(conn, persisted.run_id, after.assessed_through_turn)
 
     @staticmethod
@@ -3420,9 +3446,11 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
                         sa.func.now()
                         - sa.func.min(sa.case((jobs.c.status == JOB_PENDING, jobs.c.created_at))),
                     ),
-                ).select_from(jobs.join(schema.chapter_runs,
-                    schema.chapter_runs.c.id == jobs.c.run_id)
-                ).where(
+                )
+                .select_from(
+                    jobs.join(schema.chapter_runs, schema.chapter_runs.c.id == jobs.c.run_id)
+                )
+                .where(
                     schema.chapter_runs.c.status != ChapterStatus.ABANDONED.value,
                     jobs.c.status.in_((JOB_PENDING, JOB_FAILED)),
                 )
@@ -3487,12 +3515,13 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
         # the content cache after the first load: one finalize used to read and
         # parse it four times, on every one of its transactions.
         return self._content_repository.load_pinned_ref(
-            conn, AggregateVersionRef(
+            conn,
+            AggregateVersionRef(
                 release_id=header.release_id,
                 character_version_id=header.character_version_id,
                 chapter_version_id=header.chapter_version_id,
                 generation_profile_version_id=header.generation_profile_version_id,
-            )
+            ),
         )
 
     def _persisted(self, conn: sa.Connection, header) -> PersistedRun:
@@ -3681,12 +3710,14 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
             # generation writers already lock job -> run, so run -> job would deadlock.
             if require_no_active_generation:
                 active = conn.execute(
-                    sa.select(schema.generation_jobs.c.job_id).where(
+                    sa.select(schema.generation_jobs.c.job_id)
+                    .where(
                         schema.generation_jobs.c.run_id == run_id,
                         schema.generation_jobs.c.status.in_(
                             [status.value for status in _ACTIVE_GENERATION_STATUSES]
                         ),
-                    ).limit(1)
+                    )
+                    .limit(1)
                 ).first()
                 if active is not None:
                     raise GenerationInProgress(f"generation already active for run: {run_id}")
@@ -3707,6 +3738,7 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
                 publish_state,
                 register_producer,
             )
+
             key = f"direct-transition:{version}"
             register_producer(conn, run_id, key, kind="direct", enable=self._run_events_enabled)
             if after.status is ChapterStatus.ABANDONED:
@@ -3767,8 +3799,13 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
             from relationship_quest_chat.adapters.storage.postgres.run_state_delivery import (
                 register_producer,
             )
+
             register_producer(
-                conn, run_id, f"assessment:{turn_no}", kind="assessment", turn_no=turn_no,
+                conn,
+                run_id,
+                f"assessment:{turn_no}",
+                kind="assessment",
+                turn_no=turn_no,
             )
         except IntegrityError as error:
             raise ChapterRepositoryError(

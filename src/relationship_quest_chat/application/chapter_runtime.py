@@ -31,9 +31,8 @@ from relationship_quest_chat.domain.relationship.models import RelationshipState
 from relationship_quest_chat.domain.relationship.rules import RelationshipRuleSet
 from relationship_quest_chat.domain.topic.engine import TopicEventEngine
 
-SPLIT_RUNTIME_CONTRACT_VERSION = (
-    "split-dialogue-async-assessment-final-settlement-v1"
-)
+SPLIT_RUNTIME_CONTRACT_VERSION = "split-dialogue-async-assessment-final-settlement-v1"
+
 
 class ChapterRuntimeViolation(ValueError):
     """Raised when a split-runtime state transition violates the chapter contract."""
@@ -118,15 +117,11 @@ class ChapterRuntime:
         그대로 유지한다. COMPLETED에서는 멱등이다.
         """
         if snapshot.contract.gate_table is not None:
-            raise ChapterRuntimeViolation(
-                "this chapter requires a settlement to complete"
-            )
+            raise ChapterRuntimeViolation("this chapter requires a settlement to complete")
         if snapshot.status is ChapterStatus.COMPLETED:
             return snapshot
         if snapshot.status is not ChapterStatus.ACTIVE:
-            raise ChapterRuntimeViolation(
-                f"cannot end a chapter that is {snapshot.status.value}"
-            )
+            raise ChapterRuntimeViolation(f"cannot end a chapter that is {snapshot.status.value}")
         return replace(snapshot, status=ChapterStatus.COMPLETED)
 
     def abandon_without_settlement(self, snapshot: ChapterSnapshot) -> ChapterSnapshot:
@@ -228,18 +223,12 @@ class ChapterRuntime:
         """
         if snapshot.status is ChapterStatus.RESOLVING:
             if snapshot.settlement_cutoff_turn is None:
-                raise ChapterRuntimeViolation(
-                    "resolving finalization requires a cutoff turn"
-                )
+                raise ChapterRuntimeViolation("resolving finalization requires a cutoff turn")
             if snapshot.final_proposal is not None:
-                raise ChapterRuntimeViolation(
-                    "dialogue proposal uses the proposal completion path"
-                )
+                raise ChapterRuntimeViolation("dialogue proposal uses the proposal completion path")
             return snapshot
         if snapshot.status is not ChapterStatus.ACTIVE:
-            raise ChapterRuntimeViolation(
-                "finalization requires an ACTIVE or RESOLVING chapter"
-            )
+            raise ChapterRuntimeViolation("finalization requires an ACTIVE or RESOLVING chapter")
         return replace(
             snapshot,
             status=ChapterStatus.RESOLVING,
@@ -260,10 +249,7 @@ class ChapterRuntime:
         so every legacy and evaluation caller keeps its behavior. A finalize command
         carries no `FinalProposal`, so it passes `True` explicitly.
         """
-        if (
-            snapshot.status is ChapterStatus.COMPLETED
-            and snapshot.settlement is not None
-        ):
+        if snapshot.status is ChapterStatus.COMPLETED and snapshot.settlement is not None:
             return snapshot
         if snapshot.status is not ChapterStatus.RESOLVING:
             raise ChapterRuntimeViolation("settlement requires a RESOLVING chapter")
@@ -293,9 +279,7 @@ class ChapterRuntime:
         return replace(
             snapshot,
             status=(
-                ChapterStatus.RESOLVING
-                if terminal_action_present
-                else ChapterStatus.COMPLETED
+                ChapterStatus.RESOLVING if terminal_action_present else ChapterStatus.COMPLETED
             ),
             settlement=decision,
         )
@@ -380,13 +364,8 @@ class ChapterRuntime:
             raise ChapterRuntimeViolation("completion requires a RESOLVING chapter")
         if snapshot.settlement is None:
             raise ChapterRuntimeViolation("completion requires a settlement")
-        if (
-            snapshot.final_proposal is not None
-            or snapshot.final_character_dialogue is not None
-        ):
-            raise ChapterRuntimeViolation(
-                "dialogue completion uses the proposal completion path"
-            )
+        if snapshot.final_proposal is not None or snapshot.final_character_dialogue is not None:
+            raise ChapterRuntimeViolation("dialogue completion uses the proposal completion path")
         return replace(snapshot, status=ChapterStatus.COMPLETED)
 
     def _project_contiguous(
@@ -414,11 +393,11 @@ class ChapterRuntime:
                 run_id=snapshot.run_id,
                 turn_no=turn_no,
                 state=state,
-                proposal=assessment.relationship_proposal(
-                    dialogue=turn.character_dialogue
-                ),
+                proposal=assessment.relationship_proposal(dialogue=turn.character_dialogue),
             )
-            evidence_ledger = evidence_ledger.append(transition.evidence)
+            evidence_ledger = evidence_ledger.append(
+                replace(transition.evidence, affinity_points=assessment.affinity_points)
+            )
             topic_ledger = self._topic_engine.apply(
                 run_id=snapshot.run_id,
                 turn_no=turn_no,
@@ -427,8 +406,7 @@ class ChapterRuntime:
                 character_dialogue=turn.character_dialogue,
                 user_message=turn.user_message,
                 allowed_candidate_ids=frozenset(
-                    candidate.candidate_id
-                    for candidate in snapshot.assets.activity_candidates
+                    candidate.candidate_id for candidate in snapshot.assets.activity_candidates
                 ),
             )
             objective_ledger = self._objective_engine.apply(

@@ -1,0 +1,39 @@
+{
+  "schemaVersion": "character-quest-v4",
+  "questRevision": "seo-jian-quest-en-v5",
+  "characterUid": "d52fae6c-e439-4b47-beb7-8c00485be58f",
+  "display": {
+    "name": "Seo Jian",
+    "tagline": "A student and freelance stylist who plans every detail",
+    "order": 5
+  },
+  "personaRevision": "seo-jian-en-r3",
+  "chapters": [
+    {
+      "chapterUid": "d999f04d-58ec-47d5-863f-551d92f977b2",
+      "chapterRevision": "seo-jian-study-library-en-v5",
+      "profileRevision": "seo-jian-study-library-en-r2",
+      "chapterSlug": "seo-jian-study-library"
+    },
+    {
+      "chapterUid": "a680cd90-ccf9-4e4e-9001-be0b2a9c95b3",
+      "chapterRevision": "seo-jian-walk-campus-street-en-v5",
+      "profileRevision": "seo-jian-walk-campus-street-en-r3",
+      "chapterSlug": "seo-jian-walk-campus-street"
+    },
+    {
+      "chapterUid": "290a798c-aa11-4d8b-815f-a69594e25f01",
+      "chapterRevision": "seo-jian-date-walk-home-en-v5",
+      "profileRevision": "seo-jian-date-walk-home-en-r2",
+      "chapterSlug": "seo-jian-date-walk-home"
+    },
+    {
+      "chapterUid": "9780c8c6-9beb-4ed8-af13-1bc067105012",
+      "chapterRevision": "seo-jian-video-call-en-v4",
+      "profileRevision": "seo-jian-video-call-en-r2",
+      "chapterSlug": "seo-jian-video-call"
+    }
+  ],
+  "characterSlug": "seo-jian",
+  "locale": "en"
+}

@@ -336,6 +336,11 @@ def relationship_records_to_rows(records: tuple[TurnEvidenceRecord, ...]) -> tup
                     "positive": record.positive,
                     "stateVersionBefore": record.state_version_before,
                     "stateVersionAfter": record.state_version_after,
+                    **(
+                        {"affinityPoints": record.affinity_points}
+                        if record.affinity_points is not None
+                        else {}
+                    ),
                 },
             }
         )
@@ -569,6 +574,8 @@ def turn_assessment_to_payload(assessment: TurnAssessment) -> dict:
             {"reasonCode": proposal.reason_code, "evidence": proposal.evidence}
             for proposal in assessment.reasons
         ]
+    if assessment.affinity_points is not None:
+        payload["affinityPoints"] = assessment.affinity_points
     return payload
 
 
@@ -738,6 +745,9 @@ def _evidence_ledger_from_rows(run_id: str, rows: tuple[dict, ...]) -> EvidenceL
                 positive=bool(payload["positive"]),
                 state_version_before=int(payload["stateVersionBefore"]),
                 state_version_after=int(payload["stateVersionAfter"]),
+                affinity_points=(
+                    int(payload["affinityPoints"]) if "affinityPoints" in payload else None
+                ),
             )
         )
     return ledger
@@ -902,6 +912,7 @@ def turn_assessment_from_payload(payload: dict) -> TurnAssessment:
         ),
         meaningful=bool(payload["meaningful"]),
         schema_version=payload["schemaVersion"],
+        affinity_points=payload.get("affinityPoints"),
     )
 
 

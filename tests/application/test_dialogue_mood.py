@@ -30,6 +30,10 @@ class _Repository:
         self.calls.append((run_id, through_turn))
         return self.turns
 
+    def read_turn_affinity_inputs(self, run_id: str, *, through_turn: int):
+        self.calls.append((run_id, through_turn))
+        return tuple((turn_no, codes, None) for turn_no, codes in self.turns)
+
 
 def _mood(repository, contract, assessed: int):
     generator = PipelineTextGenerator(repository, pipeline_factory=SimpleNamespace())

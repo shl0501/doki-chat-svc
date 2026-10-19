@@ -363,9 +363,14 @@ class PipelineTextGenerator:
         contract = content.chapter.contract
         if contract.gate_table is None or contract.gate_table.affinity is None:
             return None
-        turns = self._repository.read_turn_reason_codes(
-            state.run_id, through_turn=state.assessed_through_turn
-        )
+        if contract.gate_table.affinity.rules_version == "affinity-rules-v2":
+            turns = self._repository.read_turn_affinity_inputs(
+                state.run_id, through_turn=state.assessed_through_turn
+            )
+        else:
+            turns = self._repository.read_turn_reason_codes(
+                state.run_id, through_turn=state.assessed_through_turn
+            )
         return mood_from_turn_reasons(contract, state.run_id, turns)
 
     async def _prepare_async(self, job: GenerationJob):

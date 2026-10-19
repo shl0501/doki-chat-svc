@@ -202,7 +202,8 @@ def test_session_command_requires_nonempty_idempotency_key() -> None:
         )
 
 
-def test_fail_retries_in_same_playthrough_with_a_new_run() -> None:
+def test_fail_retries_in_same_playthrough_with_a_new_run(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("relationship_quest_chat.assessment_worker.loop.score_turn", lambda **_: 0)
     turn_limit = chapter_content(ACTIVE_CHARACTER_UID, ACTIVE_CH1_UID).contract.turn_limit
     store = RunStore(
         pipeline_factory=ScriptedPipelineFactory(

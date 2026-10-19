@@ -668,7 +668,7 @@ def test_every_chapter_passes_on_evidence_alone(
     assert decision.outcome is ChapterOutcome.PASS
     assert decision.metrics.prerequisite_disclosed is True
     assert decision.metrics.positive_meaningful_turns == 7
-    assert decision.metrics.affinity_rules_version == "affinity-rules-v1"
+    assert decision.metrics.affinity_rules_version == "affinity-rules-v2"
     assert decision.metrics.affinity_score >= decision.metrics.affinity_target
     assert decision.reason_codes == (
         "PASS_RELATIONSHIP_READINESS_MET",

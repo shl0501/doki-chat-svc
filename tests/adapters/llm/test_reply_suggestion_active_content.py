@@ -20,4 +20,7 @@ def test_active_ko_recommendation_wire_fits_budget(character_uid, chapter_uid):
     assert sum(len(message.content) for message in prepared.request.messages) <= 12000
     body = json.loads(prepared.request.messages[1].content)
     assert body["current"]["character"] == "저도 반가워요."
-    assert bool(prepared.forbidden_codes) == ("scoring" in body)
+    if body.get("scoring", {}).get("rulesVersion") == "affinity-rules-v2":
+        assert not prepared.forbidden_codes
+    else:
+        assert bool(prepared.forbidden_codes) == ("scoring" in body)

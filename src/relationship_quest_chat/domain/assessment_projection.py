@@ -63,7 +63,8 @@ def project_assessed_turn(
         state=state.relationship,
         proposal=assessment.relationship_proposal(dialogue=turn.character_dialogue),
     )
-    boundary = state.evidence_boundary.append(transition.evidence)
+    evidence = replace(transition.evidence, affinity_points=assessment.affinity_points)
+    boundary = state.evidence_boundary.append(evidence)
     topic_records = TopicEventEngine().project_records(
         run_id=state.run_id,
         turn_no=turn.turn_no,
@@ -85,7 +86,6 @@ def project_assessed_turn(
         user_message=turn.user_message,
         character_dialogue=turn.character_dialogue,
     )
-    evidence = transition.evidence
     return AssessmentTurnDelta(
         state=replace(
             state,

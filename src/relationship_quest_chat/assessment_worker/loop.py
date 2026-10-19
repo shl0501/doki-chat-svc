@@ -17,7 +17,7 @@ import math
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from relationship_quest_chat.application.assessment_fingerprint import assessment_input_fingerprint
@@ -40,6 +40,7 @@ from relationship_quest_chat.assessment_worker.failure_policy import (
     AssessmentRetryBudgetExpired,
     AssessmentRetryPolicy,
 )
+from relationship_quest_chat.assessment_worker.jev_affinity import fallback_points, score_turn
 from relationship_quest_chat.assessment_worker.projector import project_assessment_results
 from relationship_quest_chat.assessment_worker.scheduler import AssessmentScheduler
 from relationship_quest_chat.domain.chapter.models import ChapterStatus, MeetingContext
@@ -99,7 +100,10 @@ class WorkerConfig:
             if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
                 raise ValueError(f"{name} must be a positive integer")
         for name in (
-            "poll_interval_seconds", "lease_seconds", "backoff_max_seconds", "retry_budget_seconds",
+            "poll_interval_seconds",
+            "lease_seconds",
+            "backoff_max_seconds",
+            "retry_budget_seconds",
         ):
             value = getattr(self, name)
             if isinstance(value, bool) or not math.isfinite(value) or value <= 0:
@@ -274,7 +278,9 @@ class AssessmentWorker:
             return
         try:
             result = self._assess(
-                persisted, job.turn_no, job=job,
+                persisted,
+                job.turn_no,
+                job=job,
                 deadline=started + self._config.retry_budget_seconds - job.retry_elapsed_seconds,
             )
         except ContentReleaseInvalid:
@@ -371,15 +377,21 @@ class AssessmentWorker:
                     job.run_id, result=result, claim_version=job.claim_version
                 )
                 return
-            except (StaleAssessmentClaim, ConflictingAssessment, UnknownRun,
-                    ChapterRuntimeViolation, ContentReleaseInvalid):
+            except (
+                StaleAssessmentClaim,
+                ConflictingAssessment,
+                UnknownRun,
+                ChapterRuntimeViolation,
+                ContentReleaseInvalid,
+            ):
                 raise
             except Exception:
                 if attempt + 1 == MAX_RESULT_STORE_ATTEMPTS:
                     raise
                 LOGGER.warning(
                     "retrying result storage for %s turn %d with the same validated result",
-                    job.run_id, job.turn_no,
+                    job.run_id,
+                    job.turn_no,
                 )
 
     def _reconcile_inline_attempts(self) -> int:
@@ -422,22 +434,24 @@ class AssessmentWorker:
                 projection_lag = len(after.dialogue_turns) - after.assessed_through_turn
                 newest = after.assessed_through_turn
                 if newest > persisted.snapshot.assessed_through_turn:
-                    scored = next(
-                        (item for item in results if item.turn_no == newest), None
-                    )
+                    scored = next((item for item in results if item.turn_no == newest), None)
                     if scored is not None:
                         published = (after, newest, scored.assessment)
                 return after
 
             try:
                 outcome = self._repository.project_assessment_results(
-                    run_id, projector=apply,
+                    run_id,
+                    projector=apply,
                     retry_delay_seconds=max(1.0, self._config.poll_interval_seconds),
                 )
             except Exception:
                 LOGGER.exception("assessment projection failed for %s; retained for retry", run_id)
                 emit_operational_event(
-                    LOGGER, "assessment.projection_retry", role="assessment", runId=run_id,
+                    LOGGER,
+                    "assessment.projection_retry",
+                    role="assessment",
+                    runId=run_id,
                     failureKind="projection",
                 )
                 continue
@@ -455,12 +469,14 @@ class AssessmentWorker:
                         if self._config.chip_run_events_publish:
                             # Read the durable SSE chip so both feeds carry the same fact,
                             # including when SSE publication was already done for this turn.
-                            self._repository.publish_assessment_run_event(
-                                run_id, turn_no=turn_no
-                            )
+                            self._repository.publish_assessment_run_event(run_id, turn_no=turn_no)
                 emit_operational_event(
-                    LOGGER, "assessment.projected", role="assessment", runId=run_id,
-                    turnNo=outcome.assessed_through_turn, count=outcome.projected_turns,
+                    LOGGER,
+                    "assessment.projected",
+                    role="assessment",
+                    runId=run_id,
+                    turnNo=outcome.assessed_through_turn,
+                    count=outcome.projected_turns,
                     retryable=outcome.pending_gap,
                     projectionLagTurns=min(1_000_000, max(0, projection_lag)),
                     latencyMs=min(86_400_000, max(0, round((time.monotonic() - started) * 1000))),
@@ -470,7 +486,11 @@ class AssessmentWorker:
         return processed
 
     def _assess(
-        self, persisted: PersistedRun, turn_no: int, *, job: AssessmentJob | None = None,
+        self,
+        persisted: PersistedRun,
+        turn_no: int,
+        *,
+        job: AssessmentJob | None = None,
         deadline: float | None = None,
     ) -> StoredAssessmentResult:
         try:
@@ -505,7 +525,9 @@ class AssessmentWorker:
         if job is not None:
             try:
                 self._repository.pin_claimed_assessment_input(
-                    job.run_id, turn_no, claim_version=job.claim_version,
+                    job.run_id,
+                    turn_no,
+                    claim_version=job.claim_version,
                     input_fingerprint=fingerprint,
                 )
             except ConflictingAssessment as exc:
@@ -538,9 +560,53 @@ class AssessmentWorker:
             latencyMs=min(86_400_000, max(0, round((time.monotonic() - provider_started) * 1000))),
             turnNo=turn_no,
         )
+        assessment = generated.assessment
+        gate_table = persisted.snapshot.contract.gate_table
+        affinity_gate = gate_table.affinity if gate_table is not None else None
+        already_submitted = any(
+            submission.turn_no == turn_no and submission.assessment == assessment
+            for submission in persisted.snapshot.assessment_submissions
+        )
+        if (
+            affinity_gate is not None
+            and affinity_gate.rules_version == "affinity-rules-v2"
+            and not already_submitted
+        ):
+            turns = persisted.snapshot.dialogue_turns
+            previous = (
+                turns[turn_no - 2].character_dialogue
+                if turn_no > 1
+                else persisted.snapshot.opening_dialogue or ""
+            )
+            try:
+                points = score_turn(
+                    character_line=previous,
+                    user_line=turns[turn_no - 1].user_message,
+                    prior=tuple(
+                        (
+                            turns[index].character_dialogue,
+                            turns[index].user_message,
+                        )
+                        for index in range(max(0, turn_no - 3), turn_no - 1)
+                    ),
+                )
+            except Exception as exc:
+                LOGGER.warning(
+                    "JEV affinity fallback for run %s turn %d: %s",
+                    persisted.run_id,
+                    turn_no,
+                    type(exc).__name__,
+                )
+                points = fallback_points(
+                    reason_codes=frozenset(
+                        item.reason_code for item in (*assessment.reasons, *assessment.impacts)
+                    ),
+                    gate=affinity_gate,
+                )
+            assessment = replace(assessment, affinity_points=points)
         return StoredAssessmentResult(
             turn_no=turn_no,
-            assessment=generated.assessment,
+            assessment=assessment,
             assessor_version=persisted.assessor_version,
             relationship_rule_set_version=contract.relationship_rule_set_version,
             input_fingerprint=fingerprint,
@@ -550,7 +616,11 @@ class AssessmentWorker:
     # -- 실패 처리 ---------------------------------------------------------
 
     def _backoff_or_fail(
-        self, job: AssessmentJob, exc: BaseException, *, processing_seconds: float = 0,
+        self,
+        job: AssessmentJob,
+        exc: BaseException,
+        *,
+        processing_seconds: float = 0,
     ) -> None:
         decision = AssessmentRetryPolicy(
             max_attempts=self._config.max_attempts,
@@ -558,12 +628,15 @@ class AssessmentWorker:
             max_delay_seconds=self._config.backoff_max_seconds,
             budget_seconds=self._config.retry_budget_seconds,
         ).decide(
-            exc, attempts=job.attempts + 1,
+            exc,
+            attempts=job.attempts + 1,
             elapsed_seconds=job.retry_elapsed_seconds + processing_seconds,
         )
         self._fail(
-            job, retry_delay_seconds=decision.retry_delay_seconds,
-            failure_kind=decision.failure_kind, failure_retryable=decision.retryable,
+            job,
+            retry_delay_seconds=decision.retry_delay_seconds,
+            failure_kind=decision.failure_kind,
+            failure_retryable=decision.retryable,
         )
 
     def _fail(

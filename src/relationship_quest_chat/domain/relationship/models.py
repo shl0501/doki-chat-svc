@@ -137,6 +137,7 @@ class TurnEvidenceRecord:
     positive: bool
     state_version_before: int
     state_version_after: int
+    affinity_points: int | None = None
 
 
 @dataclass(frozen=True, slots=True)

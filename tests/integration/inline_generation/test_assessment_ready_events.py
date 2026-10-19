@@ -149,7 +149,7 @@ def test_projection_publishes_one_chip_for_the_assessed_turn(store, worker, gate
     chips = _chips(store, gated_run)
     assert len(chips) == 1
     assert chips[0].turn_no == 1
-    assert chips[0].payload["reaction"]["category"] == "INTEREST"
+    assert chips[0].payload["reaction"]["category"] is None
     assert chips[0].payload["affinity"]["target"] == 50
     assert chips[0].payload["affinity"]["score"] == chips[0].payload["reaction"]["turnTotal"]
 

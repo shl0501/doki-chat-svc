@@ -105,6 +105,7 @@ _ALLOWED_EVENTS = frozenset(
         "generation.commit_race",
         "generation.completed",
         "generation.disconnect_cancelled",
+        "generation.execution_cancelled",
         "generation.failed",
         "generation.lease_recovered",
         "generation.lease_renewal_failed",
@@ -162,7 +163,7 @@ _ENUM_FIELDS = {
                                   "backlog_limit", "queue_full", "wait_timeout"}),
     "action": frozenset({"ALLOW", "BLOCK", "OBSERVE"}),
     "direction": frozenset({"input", "output"}),
-    "executionMode": frozenset({"inline", "worker"}),
+    "executionMode": frozenset({"inline", "worker", "process_owned"}),
     "failureKind": frozenset(
         {"client_4xx", "permanent", "provider_5xx", "rate_limited", "timeout", "unknown",
          "authentication", "invalid_request", "content_pin", "response_validation",

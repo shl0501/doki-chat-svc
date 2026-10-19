@@ -790,6 +790,19 @@ class InlineGenerationSession:
                 capacity_wait_seconds=min(1.0, self._service._lease_seconds / 3),
                 role="renewal",
             )
+        except StaleGenerationClaim:
+            # A commit may finish after the initial _committed check but before
+            # the renewal reaches storage. That terminal is a successful lease
+            # handoff, not a failed generation.
+            terminal = await self._service._calls.run(
+                self._service._repository.generation_terminal_event,
+                self.job.job_id,
+                claim_attempt=self.job.attempts,
+            )
+            if terminal is not None and terminal.event_type == "output_ready":
+                self._committed = True
+                return
+            raise
         except Exception:
             if self.process_owned:
                 self._cleanup_failure_code = "GENERATION_LEASE_RENEWAL_FAILED"

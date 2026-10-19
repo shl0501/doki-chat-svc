@@ -490,11 +490,13 @@ def _affinity_label(
     total = turn_affinity.turn_total
     if total > 0:
         category = turn_affinity.top_category
-        return category.display_name if category is not None else NO_CHANGE_LABEL
+        if category is not None:
+            return category.display_name
+        return "호감 상승" if rules.version == "affinity-rules-v2" else NO_CHANGE_LABEL
     if total < 0:
         code = _largest_penalty_code(reason_codes, rules)
         if code is None:
-            return NO_CHANGE_LABEL
+            return "호감 하락" if rules.version == "affinity-rules-v2" else NO_CHANGE_LABEL
         return PENALTY_DISPLAY_NAMES.get(code, code)
     return NO_CHANGE_LABEL
 
@@ -557,7 +559,7 @@ def dialogue_mood(snapshot: ChapterSnapshot) -> MoodStep | None:
 def mood_from_turn_reasons(
     contract: ChapterContract,
     run_id: str,
-    turns: tuple[tuple[int, frozenset[str]], ...],
+    turns: tuple[tuple[int, frozenset[str]] | tuple[int, frozenset[str], int | None], ...],
 ) -> MoodStep | None:
     """실행 상태 경로용. evidence 원장 대신 턴별 이유 코드로 같은 단계를 낸다."""
 

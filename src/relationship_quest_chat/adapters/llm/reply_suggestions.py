@@ -49,6 +49,15 @@ class _EvidenceView:
 
 def _scoring(source, gate):
     rules = AffinityRules.for_version(gate.rules_version)
+    if rules.version == "affinity-rules-v2":
+        return {
+            "rulesVersion": rules.version,
+            "assessedThroughTurn": source.assessed_through_turn,
+            "assessmentNotice": (
+                "자연스럽게 상대의 말을 듣고 대화를 이어 간다. "
+                "추천 답변에 점수나 평가 기준을 드러내지 않는다."
+            ),
+        }, frozenset()
     evidence = _EvidenceView(
         tuple(
             _EvidenceTurn(i + 1, codes)

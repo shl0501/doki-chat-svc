@@ -69,6 +69,11 @@ class EvidenceLedger:
                     "state_version_after": record.state_version_after,
                     "state_version_before": record.state_version_before,
                     "turn_no": record.turn_no,
+                    **(
+                        {"affinity_points": record.affinity_points}
+                        if record.affinity_points is not None
+                        else {}
+                    ),
                 }
                 for record in self.records
             ],
