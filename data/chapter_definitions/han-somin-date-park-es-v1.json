@@ -1,0 +1,72 @@
+{
+  "schemaVersion": "chapter-definition-v2",
+  "chapterRevision": "han-somin-date-park-es-v1",
+  "chapterId": "HAN_SOMIN_DATE_PARK",
+  "display": {
+    "title": "Algo está naciendo",
+    "goalSummary": "Descubran sus distintas formas de mostrar lo que sienten y confirmen su interés mutuo",
+    "inputHint": "Escribe un mensaje",
+    "kernelReady": true
+  },
+  "scene": {
+    "sceneKey": "HAN_SOMIN_PARK_DATE",
+    "chapterAssetRevision": "han-somin-date-park-context-es-r1",
+    "activityRevision": null,
+    "meetingContexts": {}
+  },
+  "runtime": {
+    "entryStage": "ACQUAINTANCE",
+    "targetStage": "FLIRTING",
+    "initialState": {},
+    "dialoguePolicyId": "first-date-v1",
+    "terminalAction": {
+      "type": "USER_CONFIRM_MUTUAL_INTEREST",
+      "routerStrategy": "MUTUAL_INTEREST_CONFIRMATION",
+      "routerVersion": "first-date-confirm-router-v2",
+      "activityRevision": null
+    },
+    "gate": {
+      "terminalBlockers": [
+        "BOUNDARY_VIOLATION",
+        "HOSTILITY_UNRESOLVED",
+        "REPEATED_PRESSURE"
+      ],
+      "failBlockerCode": "FAIL_TERMINAL_BLOCKER",
+      "phaseGate": null,
+      "prerequisiteKind": null,
+      "prerequisiteActivityRevision": null,
+      "failPrerequisiteCode": "FAIL_PREREQUISITE_NOT_DISCLOSED",
+      "minPositiveMeaningful": 4,
+      "minDistinctReasons": 2,
+      "requiredReasonCode": null,
+      "readinessFailureCode": "FAIL_RELATIONSHIP_READINESS_UNMET",
+      "noProposalFailureCode": "FAIL_NO_USER_PROPOSAL",
+      "passCodes": [
+        "PASS_RELATIONSHIP_READINESS_MET",
+        "PASS_EVIDENCE_DIVERSITY_MET"
+      ],
+      "passAct": "ACCEPT",
+      "affinity": {
+        "target": 50,
+        "categoryWeights": {
+          "INTEREST": 10000,
+          "CARE": 10000,
+          "CHARM": 10000,
+          "SINCERITY": 10000,
+          "CERTAINTY": 10000
+        },
+        "rulesVersion": "affinity-rules-v2"
+      }
+    },
+    "completionEvents": [
+      "CHAPTER_SETTLED:HAN_SOMIN_DATE_PARK"
+    ],
+    "settlementRuleSetVersion": "affinity-settlement-rules-v1",
+    "metricCatalogVersion": "affinity-metrics-v6"
+  },
+  "splitPromptBundleRevision": "han-somin-date-park-es-r1",
+  "opening": {
+    "text": "¡Llegaste! No invité a los demás. Hoy quería hablar solo contigo."
+  },
+  "locale": "es"
+}

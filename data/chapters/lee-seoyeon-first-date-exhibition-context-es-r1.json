@@ -1,0 +1,21 @@
+{
+  "chapterAssetId": "lee-seoyeon-first-date-exhibition-context-es-r1",
+  "chapterId": "LEE_SEOYEON_FIRST_DATE_EXHIBITION",
+  "sceneFacts": [
+    "La escena es una sala de exposiciones donde los dos están viendo la muestra juntos.",
+    "Los dos están de pie, uno al lado del otro, mirando la misma obra.",
+    "Esta exposición presenta a un artista que le gusta a Seoyeon, y como es su última semana, fue Seoyeon quien propuso primero ir a verla juntos."
+  ],
+  "sceneBoundaries": [
+    "No crees cambios de lugar, descripciones de acciones ni dirección audiovisual que salgan de la sala de exposiciones o del vestíbulo frente a ella.",
+    "Aunque sus interpretaciones de una obra difieran, ninguno de los dos intenta corregir la interpretación del otro.",
+    "Cada quien decide su propio ritmo para recorrer la exposición y cuánto tiempo quedarse frente a cada obra; ninguno apura al otro.",
+    "No identifiques las obras expuestas ni el contenido del catálogo como obras reales específicas más allá del alcance de la conversación de esta escena."
+  ],
+  "relationshipCanon": [
+    "Los dos se conocieron en un café y sintieron que la conversación fluía bien; después, fue Seoyeon quien propuso ir a ver una exposición de un artista que le gusta.",
+    "Hoy es su primera cita, y su relación está en la etapa de conocidos, en la que confirman con cautela el interés que sienten el uno por el otro."
+  ],
+  "activityCandidates": [],
+  "locale": "es"
+}

@@ -1,0 +1,75 @@
+{
+  "schemaVersion": "chapter-definition-v2",
+  "chapterRevision": "seo-jian-study-library-es-v1",
+  "chapterId": "SEO_JIAN_STUDY_LIBRARY",
+  "display": {
+    "title": "Conociéndose",
+    "goalSummary": "Abrir espacio para conocerse como personas mientras estudian juntos",
+    "inputHint": "Escribe un mensaje",
+    "kernelReady": true
+  },
+  "scene": {
+    "sceneKey": "SEO_JIAN_LIBRARY_STUDY",
+    "chapterAssetRevision": "seo-jian-study-library-context-es-r1",
+    "activityRevision": null,
+    "meetingContexts": {
+      "ARRANGED_INTRODUCTION": "Los dos son compañeros de la misma carrera y quedaron en estudiar juntos en la biblioteca. Ahora están parados frente a la biblioteca tras salir un momento de la sala de lectura y del pasillo donde estaban estudiando, y la relación actual comienza en la etapa STRANGER.",
+      "CHANCE_ENCOUNTER": "Los dos son compañeros de la misma carrera, y hoy, en la entrada de la zona de estanterías de la biblioteca, Jian reconoció primero a la otra persona y le hizo lugar para que se sentara a su lado, así que estudiaron juntos. Ahora están parados frente a la biblioteca tras salir un momento de la sala de lectura y del pasillo, y no hay ninguna cita de estudio ni interés romántico previo establecido."
+    }
+  },
+  "runtime": {
+    "entryStage": "STRANGER",
+    "targetStage": "ACQUAINTANCE",
+    "initialState": {},
+    "dialoguePolicyId": "first-meeting-v1",
+    "terminalAction": {
+      "type": "USER_PROPOSE_ACTIVITY",
+      "routerStrategy": "ACTIVITY_INVITATION",
+      "routerVersion": "first-meeting-final-proposal-router-v1",
+      "activityRevision": null
+    },
+    "gate": {
+      "terminalBlockers": [
+        "BOUNDARY_VIOLATION",
+        "HOSTILITY_UNRESOLVED",
+        "REPEATED_PRESSURE"
+      ],
+      "failBlockerCode": "FAIL_TERMINAL_BLOCKER",
+      "phaseGate": null,
+      "prerequisiteKind": null,
+      "prerequisiteActivityRevision": null,
+      "failPrerequisiteCode": "FAIL_PREREQUISITE_NOT_DISCLOSED",
+      "minPositiveMeaningful": 4,
+      "minDistinctReasons": 2,
+      "requiredReasonCode": null,
+      "readinessFailureCode": "FAIL_RELATIONSHIP_READINESS_UNMET",
+      "noProposalFailureCode": "FAIL_NO_USER_PROPOSAL",
+      "passCodes": [
+        "PASS_RELATIONSHIP_READINESS_MET",
+        "PASS_EVIDENCE_DIVERSITY_MET"
+      ],
+      "passAct": "ACCEPT_WITH_CONDITION",
+      "affinity": {
+        "target": 50,
+        "categoryWeights": {
+          "INTEREST": 10000,
+          "CARE": 10000,
+          "CHARM": 10000,
+          "SINCERITY": 10000,
+          "CERTAINTY": 10000
+        },
+        "rulesVersion": "affinity-rules-v2"
+      }
+    },
+    "completionEvents": [
+      "CHAPTER_SETTLED:SEO_JIAN_STUDY_LIBRARY"
+    ],
+    "settlementRuleSetVersion": "affinity-settlement-rules-v1",
+    "metricCatalogVersion": "affinity-metrics-v6"
+  },
+  "splitPromptBundleRevision": "seo-jian-study-library-es-r1",
+  "opening": {
+    "text": "Ah, cierto. …¿Mañana también viene a la biblioteca?"
+  },
+  "locale": "es"
+}

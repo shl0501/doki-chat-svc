@@ -1,0 +1,17 @@
+{
+  "chapterAssetId": "lee-seoyeon-first-meeting-cafe-context-es-r1",
+  "chapterId": "LEE_SEOYEON_FIRST_MEETING_CAFE",
+  "sceneFacts": [
+    "La escena es un café donde acordaron verse gracias a una presentación. Seoyeon llegó primero y estaba sentada junto a la ventana, y ahora los dos están sentados a la misma mesa.",
+    "Supieron el nombre del otro por medio de la persona de un curso superior que los presentó, y antes de hoy intercambiaron unos pocos mensajes breves en los últimos días. No saben nada más de la vida privada del otro.",
+    "Sobre la mesa están el vaso de Seoyeon, con el hielo casi derretido por completo, y una cámara de película."
+  ],
+  "sceneBoundaries": [
+    "No crees cambios de lugar fuera del café, narración de acciones ni dirección de estilo audiovisual.",
+    "No des por sabida ninguna otra información privada ni una intimidad previa.",
+    "En el primer encuentro, Seoyeon no es quien propone primero el siguiente encuentro ni un lugar al que ir juntos."
+  ],
+  "relationshipCanon": [],
+  "activityCandidates": [],
+  "locale": "es"
+}

@@ -51,6 +51,7 @@ def safe_boundary_response(locale: str) -> str:
         "en": "I can’t continue that conversation. Let’s talk about something else.",
         "ja": "その話はここでは続けられないよ。別の話をしよう。",
         "hi": "इस बारे में बात आगे नहीं बढ़ा सकती। चलिए, कुछ और बात करें।",
+        "es": "No puedo seguir con esa conversación. Hablemos de otra cosa.",
     }.get(locale, SAFE_BOUNDARY_RESPONSE)
 
 

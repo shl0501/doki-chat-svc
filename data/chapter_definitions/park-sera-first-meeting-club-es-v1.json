@@ -1,0 +1,75 @@
+{
+  "schemaVersion": "chapter-definition-v2",
+  "chapterRevision": "park-sera-first-meeting-club-es-v1",
+  "chapterId": "PARK_SERA_FIRST_MEETING_CLUB",
+  "display": {
+    "title": "Conocerse mejor",
+    "goalSummary": "No dejarse intimidar en el primer encuentro y dejar abierta la posibilidad de volver a verse",
+    "inputHint": "Escribe un mensaje",
+    "kernelReady": true
+  },
+  "scene": {
+    "sceneKey": "PARK_SERA_CLUB_FIRST_MEETING",
+    "chapterAssetRevision": "park-sera-first-meeting-club-context-es-r1",
+    "activityRevision": null,
+    "meetingContexts": {
+      "ARRANGED_INTRODUCTION": "Los dos están sentados en la misma mesa en una fiesta en Estados Unidos, después de que alguien que conocen los presentara. Sera no da por hecho que ya conoce la posición social ni los gustos de la otra persona.",
+      "CHANCE_ENCOUNTER": "Los dos coinciden por casualidad cerca de la misma mesa en una fiesta en Estados Unidos y empiezan a hablar por primera vez. No establezcas si es la primera vez que el usuario viene aquí ni con quién vino."
+    }
+  },
+  "runtime": {
+    "entryStage": "STRANGER",
+    "targetStage": "ACQUAINTANCE",
+    "initialState": {},
+    "dialoguePolicyId": "first-meeting-v1",
+    "terminalAction": {
+      "type": "USER_PROPOSE_ACTIVITY",
+      "routerStrategy": "ACTIVITY_INVITATION",
+      "routerVersion": "first-meeting-final-proposal-router-v1",
+      "activityRevision": null
+    },
+    "gate": {
+      "terminalBlockers": [
+        "BOUNDARY_VIOLATION",
+        "HOSTILITY_UNRESOLVED",
+        "REPEATED_PRESSURE"
+      ],
+      "failBlockerCode": "FAIL_TERMINAL_BLOCKER",
+      "phaseGate": null,
+      "prerequisiteKind": null,
+      "prerequisiteActivityRevision": null,
+      "failPrerequisiteCode": "FAIL_PREREQUISITE_NOT_DISCLOSED",
+      "minPositiveMeaningful": 4,
+      "minDistinctReasons": 2,
+      "requiredReasonCode": null,
+      "readinessFailureCode": "FAIL_RELATIONSHIP_READINESS_UNMET",
+      "noProposalFailureCode": "FAIL_NO_USER_PROPOSAL",
+      "passCodes": [
+        "PASS_RELATIONSHIP_READINESS_MET",
+        "PASS_EVIDENCE_DIVERSITY_MET"
+      ],
+      "passAct": "ACCEPT_WITH_CONDITION",
+      "affinity": {
+        "target": 50,
+        "categoryWeights": {
+          "INTEREST": 10000,
+          "CARE": 10000,
+          "CHARM": 10000,
+          "SINCERITY": 10000,
+          "CERTAINTY": 10000
+        },
+        "rulesVersion": "affinity-rules-v2"
+      }
+    },
+    "completionEvents": [
+      "CHAPTER_SETTLED:PARK_SERA_FIRST_MEETING_CLUB"
+    ],
+    "settlementRuleSetVersion": "affinity-settlement-rules-v1",
+    "metricCatalogVersion": "affinity-metrics-v6"
+  },
+  "splitPromptBundleRevision": "park-sera-first-meeting-club-es-r1",
+  "opening": {
+    "text": "¿Qué? ¿Eres de Corea? …Llevas un rato mirándome, ¿verdad?"
+  },
+  "locale": "es"
+}

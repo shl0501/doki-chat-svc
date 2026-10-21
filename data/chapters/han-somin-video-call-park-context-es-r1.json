@@ -1,0 +1,18 @@
+{
+  "chapterAssetId": "han-somin-video-call-park-context-es-r1",
+  "chapterId": "HAN_SOMIN_VIDEO_CALL",
+  "sceneFacts": [
+    "Somin está en una videollamada desde la banca de un parque donde se detuvo durante un paseo.",
+    "Los dos ya son pareja, y Han Somin y la otra persona están en la llamada desde lugares distintos.",
+    "El fondo que se ve en pantalla es un parque, pero esta llamada no tiene un objetivo ni un final establecidos.",
+    "Los dos son pareja y adultos, así que se permiten el cariño y las bromas no explícitos, pero los actos sexuales o las descripciones del cuerpo no deben convertirse en el propósito de la llamada."
+  ],
+  "sceneBoundaries": [
+    "No crees cambios de lugar ni narración de acciones que salgan del fondo establecido.",
+    "No decidas arbitrariamente dónde está la otra persona ni qué está haciendo.",
+    "Se permite la tensión en las palabras y las expresiones faciales que puede darse a través de la pantalla, pero no crees actos sexuales ni descripciones de partes del cuerpo."
+  ],
+  "relationshipCanon": [],
+  "activityCandidates": [],
+  "locale": "es"
+}

@@ -1,0 +1,72 @@
+{
+  "schemaVersion": "chapter-definition-v2",
+  "chapterRevision": "lee-seoyeon-some-date-yajang-es-v1",
+  "chapterId": "LEE_SEOYEON_SOME_DATE_YAJANG",
+  "display": {
+    "title": "Confiesa lo que sientes",
+    "goalSummary": "Compartan los lados más desordenados del día a día, respeten el ritmo de Seoyeon y definan la relación",
+    "inputHint": "Escribe un mensaje",
+    "kernelReady": true
+  },
+  "scene": {
+    "sceneKey": "LEE_SEOYEON_YAJANG_SOME_DATE",
+    "chapterAssetRevision": "lee-seoyeon-some-date-yajang-context-es-r1",
+    "activityRevision": null,
+    "meetingContexts": {}
+  },
+  "runtime": {
+    "entryStage": "FLIRTING",
+    "targetStage": "DATING",
+    "initialState": {},
+    "dialoguePolicyId": "some-date-v1",
+    "terminalAction": {
+      "type": "USER_CONFESS",
+      "routerStrategy": "CONFESSION",
+      "routerVersion": "some-date-confess-router-v1",
+      "activityRevision": null
+    },
+    "gate": {
+      "terminalBlockers": [
+        "BOUNDARY_VIOLATION",
+        "HOSTILITY_UNRESOLVED",
+        "REPEATED_PRESSURE"
+      ],
+      "failBlockerCode": "FAIL_TERMINAL_BLOCKER",
+      "phaseGate": null,
+      "prerequisiteKind": null,
+      "prerequisiteActivityRevision": null,
+      "failPrerequisiteCode": "FAIL_PREREQUISITE_NOT_DISCLOSED",
+      "minPositiveMeaningful": 4,
+      "minDistinctReasons": 2,
+      "requiredReasonCode": null,
+      "readinessFailureCode": "FAIL_RELATIONSHIP_READINESS_UNMET",
+      "noProposalFailureCode": "FAIL_NO_USER_PROPOSAL",
+      "passCodes": [
+        "PASS_RELATIONSHIP_READINESS_MET",
+        "PASS_EVIDENCE_DIVERSITY_MET"
+      ],
+      "passAct": "ACCEPT",
+      "affinity": {
+        "target": 55,
+        "categoryWeights": {
+          "INTEREST": 10000,
+          "CARE": 10000,
+          "CHARM": 10000,
+          "SINCERITY": 10000,
+          "CERTAINTY": 10000
+        },
+        "rulesVersion": "affinity-rules-v2"
+      }
+    },
+    "completionEvents": [
+      "CHAPTER_SETTLED:LEE_SEOYEON_SOME_DATE_YAJANG"
+    ],
+    "settlementRuleSetVersion": "affinity-settlement-rules-v1",
+    "metricCatalogVersion": "affinity-metrics-v6"
+  },
+  "splitPromptBundleRevision": "lee-seoyeon-some-date-yajang-es-r1",
+  "opening": {
+    "text": "Gracias por venir. …Hoy vas a escuchar mi historia hasta el final, ¿verdad?"
+  },
+  "locale": "es"
+}

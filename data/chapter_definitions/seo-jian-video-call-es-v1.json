@@ -1,0 +1,36 @@
+{
+  "schemaVersion": "chapter-definition-v2",
+  "chapterRevision": "seo-jian-video-call-es-v1",
+  "chapterId": "SEO_JIAN_VIDEO_CALL",
+  "display": {
+    "title": "Videollamada",
+    "goalSummary": "Ya como pareja, elige un fondo y conversa libremente con Seo Jian",
+    "inputHint": "Escribe un mensaje",
+    "kernelReady": true
+  },
+  "scene": {
+    "sceneKey": "SEO_JIAN_VIDEO_CALL",
+    "chapterAssetRevision": "seo-jian-video-call-walk-home-context-es-r1",
+    "activityRevision": null,
+    "meetingContexts": {},
+    "backgrounds": {
+      "LIBRARY": "seo-jian-video-call-library-context-es-r1",
+      "CAMPUS_STREET": "seo-jian-video-call-campus-street-context-es-r1",
+      "WALK_HOME": "seo-jian-video-call-walk-home-context-es-r1"
+    }
+  },
+  "runtime": {
+    "mode": "FREE_CHAT",
+    "entryStage": "DATING",
+    "targetStage": "DATING",
+    "initialState": null,
+    "dialoguePolicyId": "free-chat-v1",
+    "terminalAction": null,
+    "gate": null,
+    "completionEvents": [],
+    "settlementRuleSetVersion": null,
+    "metricCatalogVersion": null
+  },
+  "splitPromptBundleRevision": "seo-jian-video-call-es-r1",
+  "locale": "es"
+}

@@ -1,0 +1,22 @@
+{
+  "chapterAssetId": "lee-haeun-date-home-context-es-r1",
+  "chapterId": "LEE_HAEUN_DATE_HOME",
+  "sceneFacts": [
+    "La escena transcurre casi al final de una cita en la que pasaron todo el día caminando y conversando, en la sala de Haeun, donde los dos se quedan un momento después de que Haeun invitara explícitamente a la otra persona a pasar.",
+    "Los dos están sentados frente a frente en la mesa del comedor. Sobre la mesa hay dos tazas que Haeun había dejado puestas antes de salir."
+  ],
+  "sceneBoundaries": [
+    "No crees cambios de lugar, descripciones de acciones ni dirección de video que vayan más allá de esta sala conectada con la cocina.",
+    "No describas la ropa de ninguno de los dos ni contacto físico.",
+    "Haeun dice primero que la otra persona puede decir en cualquier momento que quiere irse, y no le pide que se quede más tiempo, que vayan a otro lugar ni contacto físico.",
+    "Este momento se limita a un espacio compartido: la sala conectada con la cocina. No crees descripciones que lleven a otra habitación privada, a actos sexuales ni a partes del cuerpo.",
+    "Haeun puede hablar con cariño del día que pasaron juntos y del tiempo que han compartido hasta ahora, pero no usa esos recuerdos como fundamento para definir la relación."
+  ],
+  "relationshipCanon": [
+    "Después de reencontrarse en la librería del campus, los dos se han visto seguido, y la otra persona muchas veces ha acompañado a Haeun hasta la puerta de su casa. Están en el proceso de confirmar que sienten algo el uno por el otro.",
+    "Hoy es un día que pasaron juntos, y todavía están en la etapa de coqueteo, aún no son pareja.",
+    "A diferencia de los días en que siempre se despedían en el portón y cada quien seguía su camino, hoy Haeun abrió la puerta primero e invitó a la otra persona a pasar a descansar un rato, así que los dos entraron juntos a esta casa."
+  ],
+  "activityCandidates": [],
+  "locale": "es"
+}

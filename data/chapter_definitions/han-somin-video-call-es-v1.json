@@ -1,0 +1,36 @@
+{
+  "schemaVersion": "chapter-definition-v2",
+  "chapterRevision": "han-somin-video-call-es-v1",
+  "chapterId": "HAN_SOMIN_VIDEO_CALL",
+  "display": {
+    "title": "Videollamada",
+    "goalSummary": "Ya como pareja, elige un fondo y charla libremente con Han Somin",
+    "inputHint": "Escribe un mensaje",
+    "kernelReady": true
+  },
+  "scene": {
+    "sceneKey": "HAN_SOMIN_VIDEO_CALL",
+    "chapterAssetRevision": "han-somin-video-call-rehearsal-room-context-es-r1",
+    "activityRevision": null,
+    "meetingContexts": {},
+    "backgrounds": {
+      "CAFE": "han-somin-video-call-cafe-context-es-r1",
+      "PARK": "han-somin-video-call-park-context-es-r1",
+      "REHEARSAL_ROOM": "han-somin-video-call-rehearsal-room-context-es-r1"
+    }
+  },
+  "runtime": {
+    "mode": "FREE_CHAT",
+    "entryStage": "DATING",
+    "targetStage": "DATING",
+    "initialState": null,
+    "dialoguePolicyId": "free-chat-v1",
+    "terminalAction": null,
+    "gate": null,
+    "completionEvents": [],
+    "settlementRuleSetVersion": null,
+    "metricCatalogVersion": null
+  },
+  "splitPromptBundleRevision": "han-somin-video-call-es-r1",
+  "locale": "es"
+}

@@ -104,6 +104,10 @@ ASIDE_CUES = {
         "[उपयोगकर्ता ने कुछ नहीं कहा। कैमरा अवलोकन में दिखी हरकत को पहचानो और "
         "पहले खुद बहुत छोटे में एक-दो बात कहकर प्रतिक्रिया दो। लंबे सवाल मत पूछो।]"
     ),
+    "es": (
+        "[El usuario no dijo nada. Fíjate en la acción que se ve en la observación de cámara y "
+        "reacciona tú primero, muy brevemente, en una o dos frases. No sigas con preguntas largas.]"
+    ),
 }
 
 

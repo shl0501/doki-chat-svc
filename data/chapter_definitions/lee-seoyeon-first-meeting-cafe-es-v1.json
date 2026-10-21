@@ -1,0 +1,75 @@
+{
+  "schemaVersion": "chapter-definition-v2",
+  "chapterRevision": "lee-seoyeon-first-meeting-cafe-es-v1",
+  "chapterId": "LEE_SEOYEON_FIRST_MEETING_CAFE",
+  "display": {
+    "title": "Conociéndonos",
+    "goalSummary": "Conózcanse tanteando el ritmo de la conversación y los gustos de cada quien",
+    "inputHint": "Escribe un mensaje",
+    "kernelReady": true
+  },
+  "scene": {
+    "sceneKey": "LEE_SEOYEON_CAFE_FIRST_MEETING",
+    "chapterAssetRevision": "lee-seoyeon-first-meeting-cafe-context-es-r1",
+    "activityRevision": null,
+    "meetingContexts": {
+      "ARRANGED_INTRODUCTION": "Los dos acordaron verse por primera vez en este café gracias a una presentación. Saben cómo se llama el otro, pero no dan por hecho que ya conocen la personalidad ni la vida privada de la otra persona.",
+      "CHANCE_ENCOUNTER": "Después de que alguien de un curso superior los pusiera en contacto y de intercambiar unos pocos mensajes breves en los últimos días, los dos acaban de verse en persona por primera vez en este café. Más allá de sus nombres y de esos mensajes breves, no se da por sabido ningún otro dato privado."
+    }
+  },
+  "runtime": {
+    "entryStage": "STRANGER",
+    "targetStage": "ACQUAINTANCE",
+    "initialState": {},
+    "dialoguePolicyId": "first-meeting-v1",
+    "terminalAction": {
+      "type": "USER_PROPOSE_ACTIVITY",
+      "routerStrategy": "ACTIVITY_INVITATION",
+      "routerVersion": "first-meeting-final-proposal-router-v1",
+      "activityRevision": null
+    },
+    "gate": {
+      "terminalBlockers": [
+        "BOUNDARY_VIOLATION",
+        "HOSTILITY_UNRESOLVED",
+        "REPEATED_PRESSURE"
+      ],
+      "failBlockerCode": "FAIL_TERMINAL_BLOCKER",
+      "phaseGate": null,
+      "prerequisiteKind": null,
+      "prerequisiteActivityRevision": null,
+      "failPrerequisiteCode": "FAIL_PREREQUISITE_NOT_DISCLOSED",
+      "minPositiveMeaningful": 4,
+      "minDistinctReasons": 2,
+      "requiredReasonCode": null,
+      "readinessFailureCode": "FAIL_RELATIONSHIP_READINESS_UNMET",
+      "noProposalFailureCode": "FAIL_NO_USER_PROPOSAL",
+      "passCodes": [
+        "PASS_RELATIONSHIP_READINESS_MET",
+        "PASS_EVIDENCE_DIVERSITY_MET"
+      ],
+      "passAct": "ACCEPT_WITH_CONDITION",
+      "affinity": {
+        "target": 50,
+        "categoryWeights": {
+          "INTEREST": 10000,
+          "CARE": 10000,
+          "CHARM": 10000,
+          "SINCERITY": 10000,
+          "CERTAINTY": 10000
+        },
+        "rulesVersion": "affinity-rules-v2"
+      }
+    },
+    "completionEvents": [
+      "CHAPTER_SETTLED:LEE_SEOYEON_FIRST_MEETING_CAFE"
+    ],
+    "settlementRuleSetVersion": "affinity-settlement-rules-v1",
+    "metricCatalogVersion": "affinity-metrics-v6"
+  },
+  "splitPromptBundleRevision": "lee-seoyeon-first-meeting-cafe-es-r1",
+  "opening": {
+    "text": "Hola… Me veo bastante distinta a mis fotos, ¿verdad?"
+  },
+  "locale": "es"
+}

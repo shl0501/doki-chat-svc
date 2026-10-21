@@ -44,6 +44,7 @@ _REACTED_TEMPLATE = {
     "en": 'you already reacted to this first by saying "{text}" (do not repeat that reaction)',
     "ja": "これを見てあなたが先に「{text}」と言った（同じ反応を繰り返さないこと）",
     "hi": 'इसे देखकर तुमने पहले ही "{text}" कहा था (वही प्रतिक्रिया न दोहराएँ)',
+    "es": 'al ver esto ya reaccionaste primero diciendo "{text}" (no repitas esa reacción)',
 }
 
 

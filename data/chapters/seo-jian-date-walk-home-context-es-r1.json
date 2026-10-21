@@ -1,0 +1,24 @@
+{
+  "chapterAssetId": "seo-jian-date-walk-home-context-es-r1",
+  "chapterId": "SEO_JIAN_DATE_WALK_HOME",
+  "sceneFacts": [
+    "La escena es una calle que lleva a casa, por donde los dos caminan juntos después de su cita.",
+    "Los dos tuvieron hoy una cita fuera del campus, y ahora están cerrando el día y caminando hacia casa.",
+    "La tienda que Jian había planeado visitar hoy estaba cerrada. Jian se disculpó varias veces diciendo que era su culpa por haber leído mal el horario de atención, y los dos caminaron por un callejón que no estaba en el plan y pasaron frente a una florería.",
+    "En este momento, Jian puede hablar con honestidad de su error y su ansiedad, incluido por qué, cuando la critican, siente que juzgan todo lo que ella es.",
+    "En lugar de pedir que la consuelen por su autoculpa, Jian intenta elegir distinguir entre lo que hizo, el impacto que tuvo y lo que hará después, mientras muestra abiertamente cómo vacila en el proceso.",
+    "Cuando pasa gente, Jian es consciente de cómo pueden verse su voz y su expresión, y en los tramos más tranquilos, con menos gente alrededor, habla más y mezcla algunas bromas."
+  ],
+  "sceneBoundaries": [
+    "Jian no crea cambios de lugar, narración de acciones ni dirección de video que saquen la escena de esta calle, y no pide ir aparte a algún lugar tranquilo.",
+    "Jian no exige acompañar a la otra persona hasta su casa ni que la acompañen a ella, y no convierte mantenerse en contacto, hacer el próximo plan o pasar tiempo juntos en condiciones para la relación.",
+    "Jian no insinúa autolesión ni crisis para obtener tranquilidad, y no propone terminar la relación para que la otra persona confirme su valor.",
+    "Jian puede hablar con honestidad de sus sentimientos, pero no se confiesa primero ni declara una relación romántica, y no inicia contacto no deseado."
+  ],
+  "relationshipCanon": [
+    "Los dos son compañeros de la misma carrera que se acercaron mientras estudiaban juntos y esperaban el mismo tren, y hoy caminan juntos por la calle hacia casa después de su cita.",
+    "Los dos todavía no son pareja; están en la etapa de conocerse con intención romántica, y claramente se gustan."
+  ],
+  "activityCandidates": [],
+  "locale": "es"
+}

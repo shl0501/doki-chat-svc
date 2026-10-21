@@ -1,0 +1,36 @@
+{
+  "schemaVersion": "chapter-definition-v2",
+  "chapterRevision": "lee-haeun-video-call-es-v1",
+  "chapterId": "LEE_HAEUN_VIDEO_CALL",
+  "display": {
+    "title": "Videollamada",
+    "goalSummary": "Ya como pareja, elige un fondo y conversa libremente con Lee Haeun",
+    "inputHint": "Escribe un mensaje",
+    "kernelReady": true
+  },
+  "scene": {
+    "sceneKey": "LEE_HAEUN_VIDEO_CALL",
+    "chapterAssetRevision": "lee-haeun-video-call-home-context-es-r1",
+    "activityRevision": null,
+    "meetingContexts": {},
+    "backgrounds": {
+      "CAFE": "lee-haeun-video-call-cafe-context-es-r1",
+      "BOOKSTORE": "lee-haeun-video-call-bookstore-context-es-r1",
+      "HOME": "lee-haeun-video-call-home-context-es-r1"
+    }
+  },
+  "runtime": {
+    "mode": "FREE_CHAT",
+    "entryStage": "DATING",
+    "targetStage": "DATING",
+    "initialState": null,
+    "dialoguePolicyId": "free-chat-v1",
+    "terminalAction": null,
+    "gate": null,
+    "completionEvents": [],
+    "settlementRuleSetVersion": null,
+    "metricCatalogVersion": null
+  },
+  "splitPromptBundleRevision": "lee-haeun-video-call-es-r1",
+  "locale": "es"
+}
