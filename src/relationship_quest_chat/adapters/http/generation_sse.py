@@ -79,6 +79,14 @@ async def inline_generation_stream(
         try:
             async for item in events:
                 if await request.is_disconnected():
+                    # 호출자(Platform API)가 먼저 끊었다. 생성 쪽 로그에는 provider_closed 만
+                    # 남으므로 여기서 "누가 닫았는지"를 적는다.
+                    LOGGER.info(
+                        "inline stream closed by client disconnect for %s (job=%s attempt=%s)",
+                        session.job.run_id,
+                        session.job.job_id,
+                        session.job.attempts,
+                    )
                     return
                 if item.comment is not None:
                     yield f": {item.comment}\n\n"

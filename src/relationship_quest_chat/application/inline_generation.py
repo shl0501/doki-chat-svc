@@ -1044,6 +1044,14 @@ class InlineGenerationSession:
                     try:
                         item = self._pending.result()
                     except StopAsyncIteration:
+                        # 텍스트 파이프라인이 결과 없이 끝났다 — terminal 없이 스트림이 닫히므로
+                        # 여기서 남기지 않으면 "접수 뒤 조용히 끝남"으로만 보인다.
+                        LOGGER.warning(
+                            "inline text stream ended without a result for %s (job=%s attempt=%s)",
+                            self.job.run_id,
+                            self.job.job_id,
+                            self.job.attempts,
+                        )
                         break
                     except BaseException as exc:
                         self._provider_uncertain |= getattr(
@@ -1226,7 +1234,7 @@ class InlineGenerationSession:
                 failureKind=provider_failure_kind(exc),
             )
             yield InlineEvent("failed", durable=event)
-        except StaleGenerationClaim:
+        except StaleGenerationClaim as exc:
             provider_outcome = "rejected"
             event = await self._service._calls.run(
                 self._service._repository.generation_terminal_event,
@@ -1241,6 +1249,27 @@ class InlineGenerationSession:
                     resolution=("output_ready" if self._committed else "failed"),
                 )
                 yield InlineEvent(event.event_type, durable=event)
+            else:
+                # terminal 이 없으면 스트림은 접수만 남기고 닫힌다. 사유를 남겨야 재현 로그로
+                # "어느 claim 검사에서 밀렸는지"를 가를 수 있다.
+                LOGGER.warning(
+                    "inline generation claim went stale before a terminal for %s "
+                    "(job=%s attempt=%s): %s",
+                    self.job.run_id,
+                    self.job.job_id,
+                    self.job.attempts,
+                    exc,
+                )
+        except Exception:
+            # 위 핸들러가 받지 않는 예외(콘텐츠 핀·저장소 오류 등)는 그대로 올라가며 스트림을
+            # 끊는다. 서버 프레임워크의 기록에만 맡기지 않고 run·job 과 함께 남긴다.
+            LOGGER.exception(
+                "inline generation aborted before a terminal for %s (job=%s attempt=%s)",
+                self.job.run_id,
+                self.job.job_id,
+                self.job.attempts,
+            )
+            raise
         finally:
             if voice is not None:
                 voice.abort()
