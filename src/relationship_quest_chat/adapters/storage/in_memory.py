@@ -40,7 +40,10 @@ from relationship_quest_chat.adapters.storage.chapter_serde import (
 )
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
 from relationship_quest_chat.domain.chapter.snapshot import ChapterSnapshot
-from relationship_quest_chat.domain.content.aggregates import RunContentBundle
+from relationship_quest_chat.domain.content.aggregates import (
+    AggregateVersionRef,
+    RunContentBundle,
+)
 from relationship_quest_chat.domain.generation_result_read import (
     MAX_CANONICAL_RESULT_BYTES,
     generation_result_body,
@@ -87,6 +90,8 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     OpeningWindowClosed,
     OpenRunExists,
     PersistedRun,
+    RunLocaleSwitchBusy,
+    RunLocaleSwitchRejected,
     SessionPlanner,
     StaleAssessmentClaim,
     StaleGenerationClaim,
@@ -489,6 +494,48 @@ class InMemoryChapterRunRepository:
             # 소유자 불일치는 존재 은닉이다 — 403이 아니라 404.
             if run is None or (user_id is not None and run.user_id != user_id):
                 raise UnknownRun(f"unknown run: {run_id}")
+            return self._persisted(run_id, run)
+
+    def switch_run_locale(
+        self,
+        run_id: str,
+        *,
+        user_id: str,
+        expected_ref: AggregateVersionRef,
+        content: RunContentBundle,
+        locale: str,
+        voice_id: str | None,
+    ) -> PersistedRun:
+        with self._lock:
+            run = self._runs.get(run_id)
+            if run is None or run.user_id != user_id:
+                raise UnknownRun(f"unknown run: {run_id}")
+            if run.status != "ACTIVE":
+                raise RunLocaleSwitchRejected(f"run is not ACTIVE: {run_id}")
+            if run.content.ref != expected_ref:
+                raise RunLocaleSwitchRejected(f"run content changed: {run_id}")
+            if content.ref.release_id != run.content.ref.release_id:
+                raise RunLocaleSwitchRejected("locale switch must stay in the pinned release")
+            validate_run_content_bundle(
+                character_uid=run.character_uid, chapter_uid=run.chapter_uid, content=content
+            )
+            if any(
+                job.run_id == run_id and job.status in _ACTIVE_GENERATION_STATUSES
+                for job in self._generation_jobs.values()
+            ):
+                raise RunLocaleSwitchBusy(f"generation in progress: {run_id}")
+            if any(
+                key[0] == run_id and job.status != JOB_DONE for key, job in self._jobs.items()
+            ):
+                raise RunLocaleSwitchBusy(f"assessment in progress: {run_id}")
+            if (
+                run.assessor_version is not None
+                and run.run_fields[_CURSOR_RUN_FIELD] != run.run_fields["current_turn_no"]
+            ):
+                raise RunLocaleSwitchBusy(f"assessment projection behind: {run_id}")
+            run.content = content
+            run.locale = locale
+            run.voice_id = voice_id
             return self._persisted(run_id, run)
 
     def list_runs(self, *, user_id: str, character_uid: UUID) -> tuple[PersistedRun, ...]:

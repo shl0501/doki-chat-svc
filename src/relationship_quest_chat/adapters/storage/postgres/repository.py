@@ -54,7 +54,10 @@ from relationship_quest_chat.adapters.storage.postgres.canonical_generation_read
 )
 from relationship_quest_chat.domain.chapter.models import ChapterStatus
 from relationship_quest_chat.domain.chapter.snapshot import ChapterSnapshot
-from relationship_quest_chat.domain.content.aggregates import AggregateVersionRef
+from relationship_quest_chat.domain.content.aggregates import (
+    AggregateVersionRef,
+    RunContentBundle,
+)
 from relationship_quest_chat.domain.turn_output import (
     GenerationAttemptDisposition,
     GenerationAttemptStart,
@@ -87,6 +90,8 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     OpeningWindowClosed,
     OpenRunExists,
     PersistedRun,
+    RunLocaleSwitchBusy,
+    RunLocaleSwitchRejected,
     SessionPlanner,
     StaleAssessmentClaim,
     StaleGenerationClaim,
@@ -793,6 +798,107 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
                 .where(schema.chapter_run_aggregate.c.run_id == run_id)
                 .with_for_update(read=True)
             ).one_or_none()
+            header = self._header(conn, run_id, user_id=user_id)
+            return self._persisted(conn, header)
+
+    def switch_run_locale(
+        self,
+        run_id: str,
+        *,
+        user_id: str,
+        expected_ref: AggregateVersionRef,
+        content: RunContentBundle,
+        locale: str,
+        voice_id: str | None,
+    ) -> PersistedRun:
+        runs, pins = schema.chapter_runs, schema.run_content_snapshots
+        with self._engine.begin() as conn:
+            conn.execute(sa.text("SET LOCAL lock_timeout = '2000ms'"))
+            run = (
+                conn.execute(
+                    sa.select(
+                        runs.c.status,
+                        runs.c.character_uid,
+                        runs.c.chapter_uid,
+                        runs.c.content_release_id,
+                        runs.c.current_turn_no,
+                        runs.c.assessed_through_turn,
+                    )
+                    .where(runs.c.id == run_id, runs.c.user_id == user_id)
+                    .with_for_update()
+                )
+                .mappings()
+                .one_or_none()
+            )
+            if run is None:
+                raise UnknownRun(f"unknown run: {run_id}")
+            if run["status"] != ChapterStatus.ACTIVE.value:
+                raise RunLocaleSwitchRejected(f"run is not ACTIVE: {run_id}")
+            validate_run_content_bundle(
+                character_uid=run["character_uid"],
+                chapter_uid=run["chapter_uid"],
+                content=content,
+            )
+            pinned = (
+                conn.execute(
+                    sa.select(
+                        pins.c.release_id,
+                        pins.c.character_version_id,
+                        pins.c.chapter_version_id,
+                        pins.c.generation_profile_version_id,
+                    )
+                    .where(pins.c.run_id == run_id)
+                    .with_for_update()
+                )
+                .one()
+            )
+            if AggregateVersionRef(*pinned) != expected_ref:
+                raise RunLocaleSwitchRejected(f"run content changed: {run_id}")
+            if content.ref.release_id != run["content_release_id"]:
+                raise RunLocaleSwitchRejected("locale switch must stay in the pinned release")
+            generating = conn.execute(
+                sa.select(schema.generation_jobs.c.job_id)
+                .where(
+                    schema.generation_jobs.c.run_id == run_id,
+                    schema.generation_jobs.c.status.in_(
+                        ("PENDING", "GENERATING_TEXT", "TEXT_COMMITTED", "PREPARING_TURN_OUTPUT")
+                    ),
+                )
+                .limit(1)
+            ).first()
+            if generating is not None:
+                raise RunLocaleSwitchBusy(f"generation in progress: {run_id}")
+            assessing = conn.execute(
+                sa.select(schema.assessment_jobs.c.turn_no)
+                .where(
+                    schema.assessment_jobs.c.run_id == run_id,
+                    schema.assessment_jobs.c.status != "DONE",
+                )
+                .limit(1)
+            ).first()
+            if assessing is not None:
+                raise RunLocaleSwitchBusy(f"assessment in progress: {run_id}")
+            if (
+                content.chapter.prompt_bundle.assessment is not None
+                and run["assessed_through_turn"] != run["current_turn_no"]
+            ):
+                raise RunLocaleSwitchBusy(f"assessment projection behind: {run_id}")
+            ref = content.ref
+            # 스냅샷 6컬럼 FK가 (release, character_uid, locale, version) membership을
+            # 강제한다. 같은 릴리스에 그 언어 사본이 없으면 여기서 FK가 거절한다.
+            conn.execute(
+                sa.update(pins)
+                .where(pins.c.run_id == run_id)
+                .values(
+                    character_version_id=ref.character_version_id,
+                    chapter_version_id=ref.chapter_version_id,
+                    generation_profile_version_id=ref.generation_profile_version_id,
+                    locale=locale,
+                )
+            )
+            conn.execute(
+                sa.update(runs).where(runs.c.id == run_id).values(locale=locale, voice_id=voice_id)
+            )
             header = self._header(conn, run_id, user_id=user_id)
             return self._persisted(conn, header)
 

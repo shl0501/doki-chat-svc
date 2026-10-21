@@ -133,6 +133,7 @@ class RunStore:
         self._turns = self._app.turns
         self._catalog = self._app.catalog
         self._journey = self._app.journey
+        self._locale = self._app.locale
 
     @property
     def _repository(self) -> ChapterRunRepository:
@@ -238,6 +239,16 @@ class RunStore:
 
     def get(self, run_id: str, *, user_id: str = DEFAULT_LOCAL_USER_ID) -> dict[str, Any]:
         return self._query.get(run_id, user_id=user_id)
+
+    def switch_locale(
+        self,
+        run_id: str,
+        *,
+        user_id: str = DEFAULT_LOCAL_USER_ID,
+        locale: str,
+        voice_id: str | None,
+    ) -> dict[str, Any]:
+        return self._locale.switch(run_id, user_id=user_id, locale=locale, voice_id=voice_id)
 
     def accept_message(
         self,

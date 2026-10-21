@@ -92,7 +92,9 @@ api-svc ledger UID
 ```
 
 snapshot이 권위이므로 새 release를 publish해도 이미 ACTIVE/RESOLVING인 run은 다른 persona·프로필·자산으로
-바뀌지 않는다. 반영 범위는 카탈로그 응답과 이후 새 run이다. 콘텐츠 저장 정본은
+바뀌지 않는다. 반영 범위는 카탈로그 응답과 이후 새 run이다. 예외는 언어 전환 하나다(2026-10-21):
+`POST /v1/runs/{id}/locale`이 ACTIVE run의 snapshot을 **같은 release** 안 같은 UID의 다른 언어 사본으로
+다시 pin한다(아래 콘텐츠 언어). 콘텐츠 저장 정본은
 `docs/superpowers/specs/2026-09-01-aggregate-content-storage-cutover-design.md`, 구 경로 퇴역은
 `docs/superpowers/specs/2026-08-15-legacy-content-path-retirement-design.md`다.
 
@@ -150,7 +152,15 @@ api-svc이고, 이 저장소는 전달된 언어로 release membership을 선택
 runtime 정산 계약, UID는 원문을 보존한다. 앱의 `hi-IN`은 api-svc의 `content_locale=hi`로 연결된다.
 api-svc migration `125_content_locale_hi`와 힌디어 콘텐츠 promotion을 먼저 적용해야 한다.
 힌디어 Voice 발행과 캐릭터별 매핑이 없으면 통화는 `409 VOICE_LANGUAGE_UNAVAILABLE`로 거절된다.
-기존 run의 언어·Voice pin은 설정 변경으로 바뀌지 않는다.
+설정 변경은 기존 run을 닫거나 교체하지 않는다. 대신 사용자가 그 run으로 돌아오면 api-svc가
+`POST /v1/runs/{id}/locale`로 같은 run의 언어·Voice를 바꾼다(2026-10-21, api-svc ADR-0023 개정). 같은 release의
+그 언어 사본으로 snapshot 세 version ID와 `chapter_runs.locale`·`voice_id`만 갈아 끼우고 턴·평가·공략도·
+지난 대화·오프닝은 그대로 둔다. 다음 턴의 dialogue·assessment·TTS가 새 사본과 Voice로 돈다(파이프라인 캐시
+키가 version ID이고 TTS는 발화 때 run의 `voice_id`를 읽는다). 판정 계약(서사 문자열 `starting_relationship_canon`과
+`scene_key` 밖의 필드)이나 평가기 pin이 다른 사본은 `409 LOCALE_SWITCH_INCOMPATIBLE`로 거절한다. 생성 중이거나
+평가가 끝나지 않은 run은 `409 RUN_LOCALE_SWITCH_BUSY`다 — 평가 입력 fingerprint가 content version ID를 해시하므로
+평가가 남은 턴이 있을 때 pin을 바꾸면 그 턴의 fingerprint가 달라진다. 판정 frame과 assessor 계약은 한글이라
+한 run 안에 두 언어가 섞인 기록도 같은 기준으로 평가·정산한다.
 
 힌디어 문장 종결 기호 `।`·`॥`는 TTS·스트리밍 분할과 오프닝 문장 수 검사에 반영한다. 생성 실패의
 첫 마디와 차단 대사도 run의 언어로 반환한다. 추천 답장은 기존 정책대로 `ko`만 제공한다.

@@ -206,6 +206,20 @@ class ConflictingAssessment(ChapterRepositoryError):
     """Same (run_id, turn_no, assessor_version) with a different payload."""
 
 
+class RunLocaleSwitchBusy(ChapterRepositoryError):
+    """The run still has generation or assessment work pinned to its current content.
+
+    The assessment input fingerprint hashes the content version IDs, so a pin swap
+    while a turn is unassessed would change that turn's immutable fingerprint.
+    """
+
+    retry_after_seconds = 1
+
+
+class RunLocaleSwitchRejected(ChapterRepositoryError):
+    """The run cannot change locale: not ACTIVE, or its pins moved since it was read."""
+
+
 class OpenRunExists(ChapterRepositoryError):
     """This owner already has an ACTIVE/RESOLVING run for the character (partial unique)."""
 
@@ -596,6 +610,26 @@ class ChapterRunRepository(Protocol):
         """Hide unknown and foreign-owned runs without hydrating run content or history."""
         ...
 
+    def switch_run_locale(
+        self,
+        run_id: str,
+        *,
+        user_id: str,
+        expected_ref: AggregateVersionRef,
+        content: RunContentBundle,
+        locale: str,
+        voice_id: str | None,
+    ) -> PersistedRun:
+        """Re-pin an ACTIVE run to another locale copy of the same release chapter.
+
+        One transaction swaps `chapter_runs.locale`/`voice_id` and the run content
+        snapshot's version IDs. History, turns, aggregate and opening stay as they
+        are. Raises `RunLocaleSwitchBusy` while generation or assessment work is
+        unfinished and `RunLocaleSwitchRejected` when the run is not ACTIVE or its
+        pins are no longer `expected_ref`.
+        """
+        ...
+
     def list_runs(self, *, user_id: str, character_uid: UUID) -> tuple[PersistedRun, ...]:
         """이 소유자가 이 캐릭터로 연 run 전부를 `(started_at, run_id)` 오름차순으로.
 
@@ -952,6 +986,8 @@ __all__ = [
     "OpenRunExists",
     "OpeningWindowClosed",
     "PersistedRun",
+    "RunLocaleSwitchBusy",
+    "RunLocaleSwitchRejected",
     "SessionCreationPlan",
     "SessionPlanner",
     "StaleAssessmentClaim",

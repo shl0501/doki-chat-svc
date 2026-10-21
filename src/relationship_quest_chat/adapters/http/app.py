@@ -844,6 +844,15 @@ class OpenChapterSessionBody(BaseModel):
     locale: str | None = Field(default=None, max_length=16)
 
 
+class SwitchRunLocaleBody(BaseModel):
+    #: 열린 run 이 다음 턴부터 쓸 콘텐츠 언어. 지원 토큰이 아니면 400 LOCALE_UNSUPPORTED.
+    locale: str = Field(min_length=1, max_length=16)
+    #: 그 언어로 고른 voice-svc Voice UUID. null 이면 음성 없는 run(자막 폴백).
+    voiceId: str | None = Field(default=None, max_length=128)
+
+    model_config = ConfigDict(extra="forbid")
+
+
 class StrictLifecycleBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -1364,6 +1373,32 @@ def get_run(run_id: str, x_user_id: str | None = Header(default=None)) -> dict[s
     # A run owned by someone else raises the same `RunNotFound` a missing run does —
     # 404, not 403 (existence hiding).
     return _store.get(run_id, user_id=_resolve_user(x_user_id))
+
+
+@app.post(
+    "/v1/runs/{run_id}/locale",
+    tags=["Session"],
+    summary="열린 실행의 콘텐츠 언어 전환",
+    description=(
+        "ACTIVE 실행을 같은 릴리스의 다른 언어 사본으로 다시 pin한다. 턴·평가·공략도와 "
+        "지난 대화·오프닝은 그대로 두고 다음 턴부터 새 언어·Voice로 생성한다. 같은 값이면 "
+        "아무것도 바꾸지 않는다(멱등). 그 언어 사본이 없으면 409 LOCALE_NOT_AVAILABLE, "
+        "판정 계약이나 평가기 pin이 다르면 409 LOCALE_SWITCH_INCOMPATIBLE, 생성·평가가 "
+        "끝나지 않았으면 409 RUN_LOCALE_SWITCH_BUSY(retryable), ACTIVE가 아니면 409 "
+        "RUN_LOCALE_SWITCH_REJECTED다."
+    ),
+)
+def switch_run_locale(
+    run_id: str,
+    body: SwitchRunLocaleBody,
+    x_user_id: str | None = Header(default=None),
+) -> dict[str, Any]:
+    return _store.switch_locale(
+        run_id,
+        user_id=_resolve_user(x_user_id),
+        locale=_resolve_locale(body.locale),
+        voice_id=body.voiceId,
+    )
 
 
 @app.post(

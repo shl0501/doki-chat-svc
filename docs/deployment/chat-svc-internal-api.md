@@ -459,6 +459,32 @@ is the list that answers in advance. Returns the Run DTO. Failures: `400 CHAPTER
 Returns the canonical Run DTO for its owner. Missing and non-owned runs both return `404 RUN_NOT_FOUND`; callers
 must not infer whether another user's run exists.
 
+### `POST /v1/runs/{runId}/locale`
+
+열린 run의 콘텐츠 언어를 다음 턴부터 바꾼다. 계정 언어를 바꾼 사용자가 하던 판(대화방·이어하기 통화)으로
+돌아왔을 때 Platform API가 부른다. run을 닫지 않으므로 턴·평가 커서·공략도·관계 진행은 그대로이고,
+지난 대화와 오프닝(turn 0)도 그대로 남는다.
+
+```json
+{"locale": "ko", "voiceId": "<voice-svc Voice UUID | null>"}
+```
+
+같은 릴리스·같은 chapter/character UID의 그 언어 사본으로 snapshot pin(character/chapter/generation-profile
+version)과 run의 `locale`·`voiceId`를 한 트랜잭션에서 바꾼다. 이미 같은 값이면 아무것도 바꾸지 않는다(멱등,
+`switched: false`). 응답은 `{"runId", "locale", "voiceId", "switched"}`이다.
+
+| Status / code | 의미 |
+|---|---|
+| `400 LOCALE_UNSUPPORTED` | 지원 토큰이 아니다 |
+| `404 RUN_NOT_FOUND` | 없거나 남의 run |
+| `409 LOCALE_NOT_AVAILABLE` | 그 run의 릴리스에 그 언어 사본이 없다 |
+| `409 LOCALE_SWITCH_INCOMPATIBLE` | 두 사본의 판정 계약(`starting_relationship_canon`·`scene_key` 밖의 계약 필드) 또는 평가기 pin(prompt/schema/model/rule set)이 다르다 |
+| `409 RUN_LOCALE_SWITCH_BUSY` (retryable) | 생성 작업이 진행 중이거나 평가가 끝나지 않았다. 평가 입력 fingerprint가 content version을 해시하므로 그동안 pin을 바꾸지 않는다 |
+| `409 RUN_LOCALE_SWITCH_REJECTED` | ACTIVE가 아니거나 읽은 뒤 pin이 바뀌었다 |
+
+거절되면 run은 기존 언어로 그대로 이어진다. Platform API는 BUSY면 잠깐 다시 묻고, 그 밖의 거절은 기존 언어로
+잇는다.
+
 ## 6. Dialogue and settlement
 
 ### `POST /v1/runs/{runId}/opening:stream`

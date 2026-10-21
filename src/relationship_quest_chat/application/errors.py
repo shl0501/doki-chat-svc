@@ -28,6 +28,7 @@ __all__ = [
     "GenerationCapacityExceeded",
     "IdempotencyKeyReused",
     "LocaleNotAvailable",
+    "LocaleSwitchIncompatible",
     "OpeningWindowClosed",
     "InvalidPagination",
     "ProviderUnconfigured",
@@ -62,6 +63,14 @@ class LocaleNotAvailable(ApplicationError, KeyError):
     Locale availability is judged by content existence only — the release either
     carries that chapter's language variant or it does not. There is no flag that
     turns a locale on.
+    """
+
+
+class LocaleSwitchIncompatible(ApplicationError):
+    """The other locale copy differs in judgment contract or assessor pin.
+
+    An open run may continue in another language only when both copies judge the
+    same way; otherwise the run keeps its pinned language.
     """
 
 

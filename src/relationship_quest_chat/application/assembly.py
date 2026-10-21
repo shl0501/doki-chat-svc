@@ -10,6 +10,7 @@ from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.application.journey import JourneyService
 from relationship_quest_chat.application.pipeline import PipelineFactory
 from relationship_quest_chat.application.run_handle import AppContext, RunHandle
+from relationship_quest_chat.application.run_locale import RunLocaleSwitch
 from relationship_quest_chat.application.run_query import RunQuery
 from relationship_quest_chat.application.run_support import (
     DEFAULT_FINAL_BARRIER_TIMEOUT_SECONDS,
@@ -36,6 +37,7 @@ class ApplicationServices:
     abandon: ChapterAbandon
     close: ChapterClose
     end: ChapterEnd
+    locale: RunLocaleSwitch
 
 
 def assemble_application(
@@ -79,4 +81,5 @@ def assemble_application(
         abandon=abandon,
         close=close,
         end=end,
+        locale=RunLocaleSwitch(handle),
     )

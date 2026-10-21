@@ -42,6 +42,7 @@ from relationship_quest_chat.application.errors import (
     IdempotencyKeyReused,
     InvalidPagination,
     LocaleNotAvailable,
+    LocaleSwitchIncompatible,
     OpeningWindowClosed,
     ProviderUnconfigured,
     RunNotFound,
@@ -60,6 +61,8 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     CanonicalResultsUnavailable,
     ConcurrentRunUpdate,
     GenerationInProgress,
+    RunLocaleSwitchBusy,
+    RunLocaleSwitchRejected,
     UnknownRun,
 )
 from relationship_quest_chat.ports.content_registry import ContentSourceError
@@ -314,6 +317,18 @@ HTTP_EXCEPTION_TABLE: tuple[tuple[type[BaseException], HttpMapping], ...] = (
             409,
             _static("LOCALE_NOT_AVAILABLE", retryable=False, message=_key_error_message),
         ),
+    ),
+    (
+        LocaleSwitchIncompatible,
+        HttpMapping(409, _static("LOCALE_SWITCH_INCOMPATIBLE", retryable=False)),
+    ),
+    (
+        RunLocaleSwitchBusy,
+        HttpMapping(409, _static("RUN_LOCALE_SWITCH_BUSY", retryable=True)),
+    ),
+    (
+        RunLocaleSwitchRejected,
+        HttpMapping(409, _static("RUN_LOCALE_SWITCH_REJECTED", retryable=False)),
     ),
     (
         RunNotFound,
