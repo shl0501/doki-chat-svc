@@ -312,6 +312,13 @@ backoffice 저작 프로젝트(`admin.authoring_projects`)는 캐릭터 × 언�
   `RQC_TTS_DISPATCH_MODE`의 `sentence`(기본)/`utterance`는 문장별 N개로 쪼개느냐 1개로
   보내느냐만 다르고, 첫 오디오는 어느 모드든 commit 뒤에 나간다. run은 api-svc
   `character.voice_id`(ADR-0018)를 pin한다.
+- 채널 TTS 요청의 `emotion_context`(voice-svc 감정 분류 맥락, 2026-10-20 #27)는
+  `voice_dispatch.emotion_context_for_content` 한 곳에서만 만든다 — `character`는 run이 pin한
+  generation profile의 frame으로 그린 persona 블록(writer가 보는 글과 같다), `user`는 그 턴의 사용자
+  말이다. 일반 턴(스트리밍·확정 뒤 일괄)·오프닝·aside·final 대사 네 경로가 전부 이 함수를 거친다.
+  `render_fixed_persona` 류는 `templates`에 기본값이 없다 — 기본 frame(v5 섹션만)으로 v6 persona를
+  그리면 실패하므로 frame은 호출자가 고른다. 저작 도구·테스트만 `DEFAULT_CHARACTER_CONTEXT_FRAME`을
+  명시한다.
 
 모델 카탈로그 경로는 `RQC_MODEL_CONFIG_DIR`로 지정한다. 컨테이너는 `/app/data/models`를
 사용하고, 미지정한 로컬 개발 환경은 저장소의 `data/models`를 읽는다. 설치된 패키지의

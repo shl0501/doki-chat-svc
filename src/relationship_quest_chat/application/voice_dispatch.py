@@ -14,6 +14,8 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Sequence
 
+from relationship_quest_chat.domain.content.aggregates import RunContentBundle
+from relationship_quest_chat.domain.prompting.modular_frames import render_fixed_persona
 from relationship_quest_chat.domain.turn_output import (
     TextSegment,
     TtsDispatchMode,
@@ -30,6 +32,34 @@ LOGGER = logging.getLogger("relationship_quest_chat.application.voice_dispatch")
 
 FINAL_TURN_REF = "final"
 UTTERANCE_SEGMENT_ID = "utterance"
+
+
+def emotion_context_for_content(
+    content: RunContentBundle | None, *, user_text: str, run_id: str
+) -> EmotionContext | None:
+    """음성 감정 분류(voice-svc jev)에 보낼 맥락 — 대답 생성이 보는 캐릭터 설정 글 + 유저가 한 말.
+
+    persona 는 run 이 pin 한 generation profile 의 frame 으로 렌더한다. 대사 프롬프트
+    (`split_writer.character_context_messages`)가 같은 persona 를 같은 frame 으로 그리므로
+    두 글은 같다. 기본 frame 으로 그리면 persona 스키마(v5·v6)와 frame 이 어긋나 렌더가
+    실패하거나 writer 와 다른 글이 나간다 — 그래서 여기 말고는 persona 를 렌더하지 않는다.
+
+    발화 경로(일반 턴 스트리밍·확정 뒤 일괄·오프닝·aside·final 대사)는 전부 이 함수를 쓴다.
+    설정을 못 구하면 None 이다. voice-svc 는 그때 문장만 보고 감정을 고른다.
+    """
+    if content is None:
+        return None
+    persona = getattr(getattr(content, "character", None), "persona", None)
+    generation = getattr(content, "generation", None)
+    frame = getattr(generation, "prompt_frame", None)
+    if persona is None or frame is None:
+        return None
+    try:
+        character = render_fixed_persona(persona, templates=frame.context.character_context)
+    except Exception:  # noqa: BLE001 — 맥락은 덤이다. 실패가 발화를 막지 않는다
+        LOGGER.exception("emotion context persona render failed for %s", run_id)
+        return None
+    return EmotionContext(character=character, user=user_text or "")
 
 
 def speak_committed_segments(
@@ -89,6 +119,7 @@ def speak_final_dialogue(
     run_id: str,
     dialogue: str,
     mode: TtsDispatchMode = TtsDispatchMode.SENTENCE,
+    emotion_context: EmotionContext | None = None,
 ) -> int:
     segments = tuple(
         TextSegment(f"final-{seq}", text) for seq, text in enumerate(segment_dialogue(dialogue))
@@ -100,6 +131,7 @@ def speak_final_dialogue(
         turn_ref=FINAL_TURN_REF,
         segments=segments,
         mode=mode,
+        emotion_context=emotion_context,
     )
 
 

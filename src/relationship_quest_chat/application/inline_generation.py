@@ -38,9 +38,9 @@ from relationship_quest_chat.application.safety import (
 )
 from relationship_quest_chat.application.voice_dispatch import (
     StreamingVoiceDispatch,
+    emotion_context_for_content,
     speak_committed_segments,
 )
-from relationship_quest_chat.domain.prompting.modular_frames import render_fixed_persona
 from relationship_quest_chat.domain.prompting.observation import ObservationItem
 from relationship_quest_chat.domain.turn_output import (
     GenerationAttemptDisposition,
@@ -246,6 +246,10 @@ class InlineGenerationService:
                 turn_ref=f"aside-{uuid4().hex[:12]}",
                 segments=segments,
                 mode=self._tts_dispatch_mode,
+                # 사용자 발화 없이 건네는 한마디다 — user 는 비운다(cue 는 프롬프트용 지시문).
+                emotion_context=emotion_context_for_content(
+                    persisted.content, user_text="", run_id=run_id
+                ),
             )
         except Exception:
             LOGGER.exception("aside voice dispatch failed for %s", run_id)
@@ -1626,17 +1630,7 @@ async def _resolved(value):
 
 
 def _emotion_context(persisted, job: GenerationJob) -> EmotionContext | None:
-    """음성 감정 분류(voice-svc jev)에 보낼 맥락 — 대답 생성과 같은 캐릭터 설정 글 + 유저가 한 말.
-
-    설정을 못 구하면 None 이다. voice-svc 는 그때 문장만 보고 감정을 고른다.
-    """
-    content = getattr(persisted, "content", None)
-    persona = getattr(getattr(content, "character", None), "persona", None)
-    if persona is None:
-        return None
-    try:
-        character = render_fixed_persona(persona)
-    except Exception:  # noqa: BLE001 — 맥락은 덤이다. 실패가 발화를 막지 않는다
-        LOGGER.exception("emotion context persona render failed for %s", job.run_id)
-        return None
-    return EmotionContext(character=character, user=job.user_text or "")
+    """run 이 pin 한 콘텐츠로 이번 턴의 감정 맥락을 만든다. 렌더 규칙은 voice_dispatch 가 정한다."""
+    return emotion_context_for_content(
+        getattr(persisted, "content", None), user_text=job.user_text or "", run_id=job.run_id
+    )

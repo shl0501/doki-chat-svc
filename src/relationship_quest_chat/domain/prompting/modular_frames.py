@@ -14,7 +14,6 @@ from relationship_quest_chat.domain.chapter.transcript import (
     ChapterDialogueArchive,
 )
 from relationship_quest_chat.domain.prompting.frame import (
-    DEFAULT_CHARACTER_CONTEXT_FRAME,
     PERSONA_V6_SECTION_KEYS,
     CharacterContextFrame,
     prompt_scene_label,
@@ -123,9 +122,14 @@ def resolve_character_context(
 def render_fixed_persona(
     persona: R5Persona,
     *,
-    templates: CharacterContextFrame = DEFAULT_CHARACTER_CONTEXT_FRAME,
+    templates: CharacterContextFrame,
 ) -> str:
-    """고정 persona SYSTEM 블록. 스키마 세대마다 섹션 구성이 다르다."""
+    """고정 persona SYSTEM 블록. 스키마 세대마다 섹션 구성이 다르다.
+
+    frame 은 호출자가 반드시 고른다 — 기본 frame 은 v5 섹션만 알아서 v6 persona 를 못 그리고,
+    writer 가 쓰는 frame 과 다른 글을 낸다. 서빙 경로는 run 이 pin 한 generation profile 의
+    frame 을, 저작 도구·테스트는 `DEFAULT_CHARACTER_CONTEXT_FRAME` 을 명시해 넘긴다.
+    """
     if isinstance(persona, PersonaSpecV6):
         return render_fixed_persona_v6(persona, templates=templates)
     return render_fixed_persona_v5(persona, templates=templates)
@@ -166,14 +170,15 @@ def render_fixed_persona_v6(
 def render_fixed_persona_v5(
     persona: PersonaSpecV5,
     *,
-    templates: CharacterContextFrame = DEFAULT_CHARACTER_CONTEXT_FRAME,
+    templates: CharacterContextFrame,
 ) -> str:
     """The fixed persona SYSTEM message.
 
     Section order and bullet shape are code; every label/prose comes from
-    `templates` (`frame.context.character_context`). Callers that do not have a frame
-    at hand (eval blueprint tooling) get the built-in default, which is the pre-frame
-    wording byte-for-byte.
+    `templates` (`frame.context.character_context`). There is no default: callers that
+    do not have a frame at hand (eval blueprint tooling) pass
+    `DEFAULT_CHARACTER_CONTEXT_FRAME` explicitly, which is the pre-frame wording
+    byte-for-byte.
     """
     canon = persona.canon
     psyche = persona.core_psyche
@@ -225,7 +230,7 @@ def render_current_relationship_context(
     past_to_current_rules: str,
     meeting_context: MeetingContext | None,
     meeting_context_fact_override: str | None = None,
-    templates: CharacterContextFrame = DEFAULT_CHARACTER_CONTEXT_FRAME,
+    templates: CharacterContextFrame,
 ) -> str:
     profile = context.relationship_profile
     meeting_line: str | None = None

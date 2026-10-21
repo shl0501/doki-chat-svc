@@ -53,8 +53,7 @@ def _first_served_chapter():
 
 def test_persona_renders_from_frame_templates() -> None:
     _resolved, persona, _context = _first_served_chapter()
-    default = render_fixed_persona_v5(persona)
-    assert default == render_fixed_persona_v5(persona, templates=DEFAULT_CHARACTER_CONTEXT_FRAME)
+    default = render_fixed_persona_v5(persona, templates=DEFAULT_CHARACTER_CONTEXT_FRAME)
     assert default.startswith(f"[FIXED_PERSONA_R5: {persona.display_name} / {persona.revision}]")
     assert "[CANON_FACTS]\n- " in default
 
@@ -78,7 +77,10 @@ def test_relationship_context_renders_from_frame_templates() -> None:
     resolved, _persona, context = _first_served_chapter()
     rules = resolved.prompt_frame.context.past_to_current_rules
     default = render_current_relationship_context(
-        context, past_to_current_rules=rules, meeting_context=None
+        context,
+        past_to_current_rules=rules,
+        meeting_context=None,
+        templates=DEFAULT_CHARACTER_CONTEXT_FRAME,
     )
     assert default.startswith("[CURRENT_CHAPTER_RELATIONSHIP_PROFILE: ")
     assert "\n\n[ENABLED_BEHAVIOR_LOOPS]\n[BEHAVIOR_LOOP: " in default

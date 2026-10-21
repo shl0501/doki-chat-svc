@@ -30,7 +30,10 @@ from relationship_quest_chat.application.safety import (
     SafetyPolicy,
     safe_boundary_response,
 )
-from relationship_quest_chat.application.voice_dispatch import speak_final_dialogue
+from relationship_quest_chat.application.voice_dispatch import (
+    emotion_context_for_content,
+    speak_final_dialogue,
+)
 from relationship_quest_chat.domain.chapter.models import ChapterOutcome, ChapterStatus
 from relationship_quest_chat.domain.prompting.split import FinalDialoguePromptInput
 from relationship_quest_chat.domain.turn_output import GenerationStatus, TtsDispatchMode
@@ -585,6 +588,11 @@ class ChapterClose:
                 run_id=rec.run_id,
                 dialogue=snap.final_character_dialogue,
                 mode=self._tts_dispatch_mode,
+                emotion_context=emotion_context_for_content(
+                    rec.content,
+                    user_text=snap.final_proposal.user_message,
+                    run_id=rec.run_id,
+                ),
             )
         rec.pass_archive = pass_archive_of(snap, chapter_uid=rec.chapter_uid)
         rec.snapshot = snap

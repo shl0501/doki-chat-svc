@@ -10,6 +10,7 @@ from uuid import UUID
 from relationship_quest_chat.domain.chapter.definitions import parse_chapter_definition
 from relationship_quest_chat.domain.chapter.template_assets import parse_chapter_assets
 from relationship_quest_chat.domain.chapter.transcript import NO_CARRYOVER_EVALUATION_POLICY
+from relationship_quest_chat.domain.prompting.frame import DEFAULT_CHARACTER_CONTEXT_FRAME
 from relationship_quest_chat.domain.prompting.modular_frames import (
     render_current_relationship_context,
     render_fixed_persona_v5,
@@ -80,7 +81,7 @@ def main():
         quest = load(OUT / "quests" / (item["questRevision"] + ".json"))
         parse_quest(quest["questRevision"], quest, digest(quest))
         assert quest["personaRevision"] == persona["revision"]
-        fixed = render_fixed_persona_v5(parsed)
+        fixed = render_fixed_persona_v5(parsed, templates=DEFAULT_CHARACTER_CONTEXT_FRAME)
         for text in persona["expression"]["voice"][-2:]:
             assert text in fixed
         for text in persona["lifeMaterial"]["conversationMaterial"]:
@@ -135,7 +136,10 @@ def main():
                 fixed
                 + "\n\n"
                 + render_current_relationship_context(
-                    context, past_to_current_rules="", meeting_context=None
+                    context,
+                    past_to_current_rules="",
+                    meeting_context=None,
+                    templates=DEFAULT_CHARACTER_CONTEXT_FRAME,
                 )
             )
             assert profile["expressionDelta"][-1] in rendered

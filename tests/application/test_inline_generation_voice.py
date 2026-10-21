@@ -3,15 +3,27 @@
 from __future__ import annotations
 
 import asyncio
+import logging
+from dataclasses import replace
 
 from relationship_quest_chat.adapters.content.file_source import FileContentSource
 from relationship_quest_chat.adapters.storage.in_memory import InMemoryChapterRunRepository
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.application.inline_generation import InlineGenerationService
 from relationship_quest_chat.application.safety import DEFAULT_SAFETY_POLICY
-from tests.support.content import start_kwargs
+from relationship_quest_chat.domain.prompting.modular_frames import render_fixed_persona
+from relationship_quest_chat.domain.prompting.modular_models import PersonaSpecV6
+from relationship_quest_chat.domain.relationship.models import RelationshipState
+from relationship_quest_chat.ports.turn_output import EmotionContext
+from tests.support.content import (
+    ACTIVE_CH1_UID,
+    ACTIVE_CHARACTER_UID,
+    chapter_content,
+    start_kwargs,
+)
 from tests.support.inline_fakes import Calls, Capacity, OpeningText
 from tests.support.paths import DATA_DIR
+from tests.support.role_clients import run_content as active_run_content
 from tests.support.run_scenarios import created_run, new_contract_run
 from tests.support.tts_fakes import FailingTts, RecordingTts
 
@@ -145,6 +157,59 @@ def test_expired_live_channel_ttl_skips_dispatch() -> None:
     asyncio.run(scenario())
 
 
+
+
+def _active_pinned_repository(run_id: str = "run-voice-active") -> InMemoryChapterRunRepository:
+    """활성 캐릭터(persona v6·frame v40) 위에 저작 첫 마디를 pin 한 run."""
+    repository = InMemoryChapterRunRepository(content_source=FileContentSource(_DATA))
+    content = chapter_content(ACTIVE_CHARACTER_UID, ACTIVE_CH1_UID)
+    snapshot = ChapterRuntime().start(
+        run_id,
+        opening_dialogue=_PINNED_OPENING,
+        contract=content.contract,
+        assets=content.assets,
+        initial_state=RelationshipState(stage=content.contract.entry_stage),
+    )
+    # 계약 fixture 릴리스에는 활성 캐릭터가 없다 — 저장소 data/ 를 컴파일한 번들을 pin 한다.
+    new_run = replace(
+        new_contract_run(run_id),
+        character_uid=ACTIVE_CHARACTER_UID,
+        chapter_uid=ACTIVE_CH1_UID,
+        content=active_run_content(character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID),
+    )
+    repository.create_run(new_run, initial_snapshot=snapshot)
+    return repository
+
+
+def test_utterance_carries_the_persona_rendered_with_the_pinned_frame(caplog) -> None:
+    """감정 맥락의 캐릭터 글은 run 이 pin 한 frame 으로 그린 persona 다 — writer 가 보는 글과 같다.
+
+    활성 persona 는 v6 라 기본 frame(v5 섹션만)으로는 못 그린다. 서빙 경로가 기본 frame 으로
+    되돌아가면 이 테스트가 None 과 ERROR 로그로 잡는다.
+    """
+
+    async def scenario():
+        tts = RecordingTts()
+        repository = _active_pinned_repository()
+        service = _service(repository, tts, tts_dispatch_mode="utterance")
+        session = await service.open_opening(
+            "run-voice-active", "open-1", tts_client_id="client-1"
+        )
+        assert await _drain(session) == ["output_ready"]
+        await _settle(service)
+        persisted = repository.load_run("run-voice-active")
+        assert isinstance(persisted.content.character.persona, PersonaSpecV6)
+        expected = render_fixed_persona(
+            persisted.content.character.persona,
+            templates=persisted.content.generation.prompt_frame.context.character_context,
+        )
+        assert [u.emotion_context for u in tts.utterances] == [
+            EmotionContext(character=expected, user="")
+        ]
+        assert "persona render failed" not in caplog.text
+
+    with caplog.at_level(logging.ERROR):
+        asyncio.run(scenario())
 
 
 def test_pinned_opening_commit_dispatches_the_authored_text_once() -> None:

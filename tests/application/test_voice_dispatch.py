@@ -77,6 +77,16 @@ def test_speak_final_dialogue_still_uses_final_turn_ref() -> None:
     assert tts.utterances[0].turn_ref == "final"
 
 
+def test_speak_final_dialogue_carries_the_emotion_context() -> None:
+    """마지막 대사도 다른 턴처럼 감정 맥락을 싣는다 — 이 경로만 빠지면 voice-svc 가 문장만 본다."""
+    tts = RecordingTts()
+    context = EmotionContext(character="# 캐릭터", user="우리 사귀자.")
+    speak_final_dialogue(
+        tts, channel=_CHANNEL, run_id="run-1", dialogue="마지막 문장.", emotion_context=context
+    )
+    assert tts.utterances[0].emotion_context == context
+
+
 def test_each_sentence_carries_the_emotion_context_and_the_sentences_before_it() -> None:
     tts = RecordingTts()
     context = EmotionContext(character="# 캐릭터", user="안녕?")
