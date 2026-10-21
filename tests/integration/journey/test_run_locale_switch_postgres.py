@@ -57,6 +57,77 @@ def _contents(repository):
     return korean, english
 
 
+def _open_run(repository, content, run_id: str, *, locale: str, owner: str = OWNER) -> None:
+    snapshot = ChapterRuntime().start(
+        run_id,
+        contract=content.chapter.contract,
+        assets=content.chapter.assets,
+        initial_state=content.chapter.definition.initial_state,
+    )
+    repository.create_run(
+        NewRun(
+            run_id=run_id,
+            user_id=owner,
+            character_uid=ACTIVE_CHARACTER_UID,
+            chapter_uid=ACTIVE_CH1_UID,
+            meeting_context=None,
+            carryover_from_run_id=None,
+            content=content,
+            voice_id=f"voice-{locale}",
+            locale=locale,
+        ),
+        initial_snapshot=snapshot,
+    )
+
+
+def test_turn_preparation_reads_the_pinned_locale_content(
+    pg_clean, pg_content_clean, tmp_path
+) -> None:
+    """en run 의 일반 턴 프롬프트는 run 이 pin 한 en 사본으로 조립된다.
+
+    캐릭터·챕터 UID 로 콘텐츠를 다시 고르면 언어 기본값(ko)이 끼어들어 pin 과 어긋나고,
+    en·ja·hi·es run 은 접수 뒤 모델 호출 전에 ContentReleaseInvalid 로 끝났다(dev 2026-10-22).
+    """
+    from relationship_quest_chat.application.dialogue import PipelineTextGenerator
+    from relationship_quest_chat.domain.turn_output import GenerationExecutionMode
+
+    publish(
+        data_dir=build_multi_locale_tree(tmp_path, localized_prompt_chain=True),
+        engine=pg_clean,
+    )
+    repository = PostgresChapterRunRepository(pg_clean)
+    korean, english = _contents(repository)
+    assert korean.ref != english.ref
+    # 한 사용자는 캐릭터당 열린 run 하나다 — 두 언어는 다른 주인으로 연다.
+    _open_run(repository, english, "run-en", locale="en", owner=f"{OWNER}-en")
+    _open_run(repository, korean, "run-ko", locale="ko", owner=f"{OWNER}-ko")
+
+    made: list[object] = []
+
+    class Factory:
+        user_display_name = "display"
+
+        def make(self, *, content, background):
+            made.append(content.ref)
+            return object()
+
+    generator = PipelineTextGenerator(repository, Factory())
+    for run_id, expected in (("run-en", english), ("run-ko", korean)):
+        started = repository.start_generation_attempt(
+            run_id,
+            f"{run_id}-line",
+            "hello there",
+            execution_mode=GenerationExecutionMode.INLINE,
+            tts_client_id=None,
+            lease_seconds=30,
+        )
+        state, _pipeline, persona, prompt = generator._prepare_execution(started.job)
+        assert state.content_ref == expected.ref
+        assert made[-1] == expected.ref
+        assert persona == expected.character.persona
+        assert prompt.observation_locale == ("en" if run_id == "run-en" else "ko")
+
+
 def test_switch_repins_snapshot_and_run_in_place(pg_clean, pg_content_clean, tmp_path) -> None:
     publish(
         data_dir=build_multi_locale_tree(tmp_path, localized_prompt_chain=True),

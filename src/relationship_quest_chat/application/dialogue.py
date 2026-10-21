@@ -291,10 +291,11 @@ class PipelineTextGenerator:
         from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 
         def pinned(selected):
-            content = self._repository.content_repository.run_content(
-                character_uid=selected.character_uid,
-                chapter_uid=selected.chapter_uid,
-                release_id=selected.content_ref.release_id,
+            # run 이 pin 한 ref 그대로 읽는다. 캐릭터·챕터 UID 로 다시 고르면(run_content)
+            # 언어를 다시 정해야 하고, 그 기본값(ko)이 en·ja·hi·es run 의 pin 과 어긋나
+            # "stored reference 와 다르다"로 매 턴 실패했다. ref 는 언어까지 품은 정본이다.
+            content = self._repository.content_repository.pinned_run_content(
+                selected.content_ref
             )
             validate_run_content_bundle(
                 character_uid=selected.character_uid,
