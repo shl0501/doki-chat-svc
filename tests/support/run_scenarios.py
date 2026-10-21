@@ -530,11 +530,43 @@ class ReleaseBoundRepository:
         )
 
 
-def postgres_contract_repository(engine, *, run_events_enabled: bool | None = None):
-    from relationship_quest_chat.adapters.storage.postgres.repository import (
-        PostgresChapterRunRepository,
+#: DB URL → (fixture release, active release). 콘텐츠 저장소는 불변이고 바뀌는 것은 head
+#: 하나뿐이라, 두 릴리스가 남아 있고 head가 active를 가리키면 다시 발행한 결과와 같다.
+#: 발행(트리 복사 + 컴파일 두 번)이 테스트 하나에 2초 넘게 들어 PG 게이트 시간을 지배했다.
+_CONTRACT_RELEASES: dict[str, tuple[str, str]] = {}
+
+
+def _contract_releases_intact(engine, fixture_release_id: str, active_release_id: str) -> bool:
+    import sqlalchemy as sa
+
+    from relationship_quest_chat.adapters.storage.postgres.content_schema import (
+        content_release_head,
+        content_releases,
     )
+
+    with engine.connect() as conn:
+        head = conn.execute(
+            sa.select(content_release_head.c.release_id).where(
+                content_release_head.c.singleton == 1
+            )
+        ).scalar_one_or_none()
+        if head != active_release_id:
+            return False
+        return (
+            conn.execute(
+                sa.select(content_releases.c.id).where(content_releases.c.id == fixture_release_id)
+            ).scalar_one_or_none()
+            is not None
+        )
+
+
+def _publish_contract_releases(engine) -> tuple[str, str]:
     from relationship_quest_chat.content_cli.publish import publish
+
+    key = engine.url.render_as_string(hide_password=True)
+    cached = _CONTRACT_RELEASES.get(key)
+    if cached is not None and _contract_releases_intact(engine, *cached):
+        return cached
 
     with TemporaryDirectory(prefix="rqc-repository-contract-content-") as temporary:
         fixture_data = materialize_repository_contract_content(Path(temporary))
@@ -548,11 +580,22 @@ def postgres_contract_repository(engine, *, run_events_enabled: bool | None = No
             json.dumps(ko_manifest(DATA), ensure_ascii=False), encoding="utf-8"
         )
         active_report = publish(data_dir=fixture_data, engine=engine)
+    releases = (fixture_report.release_id, active_report.release_id)
+    _CONTRACT_RELEASES[key] = releases
+    return releases
+
+
+def postgres_contract_repository(engine, *, run_events_enabled: bool | None = None):
+    from relationship_quest_chat.adapters.storage.postgres.repository import (
+        PostgresChapterRunRepository,
+    )
+
+    fixture_release_id, active_release_id = _publish_contract_releases(engine)
     kwargs = {} if run_events_enabled is None else {"run_events_enabled": run_events_enabled}
     return ReleaseBoundRepository(
         PostgresChapterRunRepository(engine, **kwargs),
-        fixture_report.release_id,
-        active_report.release_id,
+        fixture_release_id,
+        active_release_id,
     )
 
 
