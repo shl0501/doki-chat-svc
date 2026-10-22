@@ -36,7 +36,7 @@ def seed_chapter_unlock(
     같아서, 뒤이은 `create` 가 그 전사를 그대로 다시 모은다.
     """
 
-    target = store._handle.current_content(character_uid, chapter_uid)
+    target = store._handle.current_content(character_uid, chapter_uid, locale="ko")
     required = target.chapter.required_predecessors
     if not required:
         return
@@ -48,6 +48,7 @@ def seed_chapter_unlock(
             character_uid,
             predecessor_uid,
             release_id=target.ref.release_id,
+            locale="ko",
         )
         run_id = f"run_unlock_{uuid.uuid4().hex[:12]}"
         snapshot = completed_pass_snapshot(

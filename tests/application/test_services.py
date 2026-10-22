@@ -411,6 +411,7 @@ def test_carryover_inherits_the_predecessors_release() -> None:
         character_uid=ACTIVE_CHARACTER_UID,
         chapter_uid=ACTIVE_CH1_UID,
         release_id="release-b",
+        locale="ko",
     )
 
     second = services.journey.create(

@@ -1184,6 +1184,7 @@ def _persisted_run(
     content = default_content_repository().run_content(
         character_uid=character_uid,
         chapter_uid=chapter_uid,
+        locale="ko",
     )
     chapter = content.chapter
     runtime = ChapterRuntime()

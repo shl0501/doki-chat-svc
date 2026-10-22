@@ -411,7 +411,7 @@ class PostgresContentRepository:
         character_uid: UUID,
         chapter_uid: UUID,
         release_id: str | None = None,
-        locale: str = DEFAULT_CONTENT_LOCALE,
+        locale: str,
     ) -> RunContentBundle:
         with self._engine.connect() as connection:
             connection.exec_driver_sql("SET TRANSACTION READ ONLY")

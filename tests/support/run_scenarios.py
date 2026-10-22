@@ -524,6 +524,7 @@ class ReleaseBoundRepository:
                     character_uid=new_run.character_uid,
                     chapter_uid=new_run.chapter_uid,
                     release_id=release_id,
+                    locale="ko",
                 ),
             ),
             initial_snapshot=initial_snapshot,
@@ -613,6 +614,7 @@ def new_contract_run(
     content = (content_repository or contract_content_repository()).run_content(
         character_uid=character_uid,
         chapter_uid=chapter_uid,
+        locale="ko",
     )
     return NewRun(
         run_id=run_id,

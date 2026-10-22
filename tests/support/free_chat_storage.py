@@ -132,6 +132,7 @@ def chapter_content(
         character_uid=PARK_SERA_CHARACTER_UID,
         chapter_uid=chapter_uid,
         release_id=release_id,
+        locale="ko",
     )
 
 

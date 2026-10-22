@@ -19,6 +19,7 @@ from relationship_quest_chat.application.dialogue import (
     PipelineTextGenerator,
 )
 from relationship_quest_chat.application.errors import (
+    ApplicationError,
     BoundedCallCapacityExceeded,
     GenerationCapacityExceeded,
 )
@@ -26,6 +27,7 @@ from relationship_quest_chat.application.generation_execution_owner import Gener
 from relationship_quest_chat.application.generation_failure import (
     GenerationFailureAction,
     GenerationStage,
+    classify_application_failure,
     classify_generation_failure,
 )
 from relationship_quest_chat.application.run_support import chapter_opening_line
@@ -64,6 +66,7 @@ from relationship_quest_chat.ports.author import AuthorClientError
 from relationship_quest_chat.ports.chapter_run_repository import (
     MAX_PENDING_ASSESSMENTS,
     AssessmentBacklog,
+    ChapterRepositoryError,
     ChapterRunRepository,
     GenerationAdmissionReceipt,
     GenerationInProgress,
@@ -1264,9 +1267,33 @@ class InlineGenerationSession:
                     self.job.attempts,
                     exc,
                 )
+        except (ApplicationError, ChapterRepositoryError) as exc:
+            # 서비스 자체 전제가 깨졌다(콘텐츠 pin·run 상태·저장소 불변식). 다시 보내도 같으므로
+            # retryable=false terminal 로 닫는다 — 그래야 호출자가 재시도·폴백 없이 바로 실패를
+            # 받는다. 사유는 로그에만 남기고 프레임에는 코드만 싣는다.
+            provider_outcome = "error"
+            failure = classify_application_failure(exc)
+            LOGGER.error(
+                "inline generation rejected by a service precondition for %s "
+                "(job=%s attempt=%s code=%s): %s",
+                self.job.run_id,
+                self.job.job_id,
+                self.job.attempts,
+                failure.code,
+                exc,
+            )
+            event = await self._fail(failure.code, retryable=False)
+            self._emit(
+                "generation.failed",
+                role="generation",
+                executionMode="inline",
+                attempt=self.job.attempts,
+                failureKind=failure.failure_kind,
+            )
+            yield InlineEvent(event.event_type, durable=event)
         except Exception:
-            # 위 핸들러가 받지 않는 예외(콘텐츠 핀·저장소 오류 등)는 그대로 올라가며 스트림을
-            # 끊는다. 서버 프레임워크의 기록에만 맡기지 않고 run·job 과 함께 남긴다.
+            # 그 밖의 예외는 그대로 올라가며 스트림을 끊는다. 서버 프레임워크의 기록에만 맡기지
+            # 않고 run·job 과 함께 남긴다.
             LOGGER.exception(
                 "inline generation aborted before a terminal for %s (job=%s attempt=%s)",
                 self.job.run_id,

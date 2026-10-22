@@ -19,7 +19,6 @@ from relationship_quest_chat.application.run_support import (
 )
 from relationship_quest_chat.domain.chapter.models import MeetingContext
 from relationship_quest_chat.domain.content.aggregates import (
-    DEFAULT_CONTENT_LOCALE,
     RunContentBundle,
 )
 from relationship_quest_chat.ports.chapter_run_repository import (
@@ -81,8 +80,10 @@ class RunHandle:
         chapter_uid: UUID,
         *,
         release_id: str | None = None,
-        locale: str = DEFAULT_CONTENT_LOCALE,
+        locale: str,
     ) -> RunContentBundle:
+        """캐릭터·챕터의 현재 사본. 언어는 호출자가 고른다 — 기본값이 있으면 언어 축을 넣을 때
+        빠뜨린 호출처가 조용히 ko 를 받는다(2026-10-22 일반 턴 pin 불일치가 그 예)."""
         return self._content_repository.run_content(
             character_uid=character_uid,
             chapter_uid=chapter_uid,

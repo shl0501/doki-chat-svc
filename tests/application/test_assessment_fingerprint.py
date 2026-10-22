@@ -59,6 +59,7 @@ def _persisted() -> PersistedRun:
     content = default_content_repository().run_content(
         character_uid=ACTIVE_CHARACTER_UID,
         chapter_uid=ACTIVE_CH1_UID,
+        locale="ko",
     )
     runtime = ChapterRuntime()
     snapshot = runtime.start(

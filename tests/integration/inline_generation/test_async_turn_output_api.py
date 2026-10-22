@@ -876,7 +876,8 @@ def test_opening_stream_same_and_different_keys_replay_one_pinned_singleton(
     # 저작 첫 마디는 준비된 턴이다 — 매 요청이 `accepted` 없이 `output_ready` 하나로 끝난다.
     assert all([frame["event"] for frame in items] == ["output_ready"] for items in frames)
     authored = store._ctx.content_repository.run_content(
-        character_uid=OTHER_ACTIVE_CHARACTER_UID, chapter_uid=OTHER_ACTIVE_CH1_UID
+        character_uid=OTHER_ACTIVE_CHARACTER_UID, chapter_uid=OTHER_ACTIVE_CH1_UID,
+        locale="ko"
     ).chapter.definition.opening
     for items in frames:
         data = items[-1]["data"]

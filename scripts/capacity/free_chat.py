@@ -255,7 +255,9 @@ def seed_chat(runtime, member_id, resume_ids=(), diagnostics=None):
         diagnostic(diagnostics, "chat.read_existing")
         existing = repo.list_runs(user_id=str(member_id), character_uid=CHARACTER)
         contents = {
-            uid: repo.content_repository.run_content(character_uid=CHARACTER, chapter_uid=uid)
+            uid: repo.content_repository.run_content(
+                character_uid=CHARACTER, chapter_uid=uid, locale="ko"
+            )
             for uid in STAGES
         }
         resumed = validate_resume_prefix(existing, contents, member_id, resume_ids)

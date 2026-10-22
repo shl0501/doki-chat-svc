@@ -465,6 +465,7 @@ def _active_pinned_content(published):
         character_uid=ACTIVE_CHARACTER_UID,
         chapter_uid=ACTIVE_CH1_UID,
         release_id=release_id,
+        locale="ko",
     )
     return release_id, content
 

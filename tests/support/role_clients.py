@@ -25,6 +25,7 @@ def run_content(*, character_uid, chapter_uid):
     return CompiledContentRepository(compiled).run_content(
         character_uid=character_uid,
         chapter_uid=chapter_uid,
+        locale="ko",
     )
 
 

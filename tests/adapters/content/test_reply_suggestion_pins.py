@@ -22,7 +22,8 @@ def compiled():
 @pytest.mark.parametrize('mismatch', ['role', 'model', 'frame'])
 def test_decoder_rejects_inconsistent_recommendation_pins(compiled, mismatch):
     content = CompiledContentRepository(compiled).run_content(
-        character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID
+        character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID,
+        locale="ko"
     )
     generation = next(p for p in compiled.generation_profiles
                       if p.revision == content.generation.revision)
@@ -39,5 +40,6 @@ def test_decoder_rejects_inconsistent_recommendation_pins(compiled, mismatch):
     ))
     with pytest.raises(ContentReleaseInvalid, match='recommendation'):
         CompiledContentRepository(broken).run_content(
-            character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID
+            character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID,
+            locale="ko"
         )

@@ -463,7 +463,8 @@ def test_inline_authored_opening_is_a_ready_turn_without_provider_or_accepted() 
             user_id="user_1",
         )
         authored = store._ctx.content_repository.run_content(
-            character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID
+            character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID,
+            locale="ko"
         ).chapter.definition.opening
         assert authored is not None
         service = _opening_service(repository, ForbiddenText())

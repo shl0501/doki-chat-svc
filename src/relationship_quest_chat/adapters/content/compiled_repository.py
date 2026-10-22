@@ -287,7 +287,7 @@ class CompiledContentRepository:
         character_uid: UUID,
         chapter_uid: UUID,
         release_id: str | None = None,
-        locale: str = DEFAULT_CONTENT_LOCALE,
+        locale: str,
     ) -> RunContentBundle:
         selected_id, release = self._release(
             release_id,

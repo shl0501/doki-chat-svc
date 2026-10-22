@@ -140,7 +140,7 @@ def test_carryover_options_lists_eligible_and_reasons() -> None:
     # A persisted legacy/corrupt PASS with no predecessor memory must be listed
     # as ineligible. Seed storage, never a process-only projection.
     fabricated_run_id = "run_fabricated_ch2_no_memory"
-    content = store._handle.current_content(ACTIVE_CHARACTER_UID, ACTIVE_CH2_UID)
+    content = store._handle.current_content(ACTIVE_CHARACTER_UID, ACTIVE_CH2_UID, locale="ko")
     store._repository.create_run(
         NewRun(
             run_id=fabricated_run_id,

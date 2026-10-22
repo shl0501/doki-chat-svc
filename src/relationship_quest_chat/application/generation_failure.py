@@ -146,5 +146,33 @@ __all__ = [
     "GenerationFailure",
     "GenerationFailureAction",
     "GenerationStage",
+    "classify_application_failure",
     "classify_generation_failure",
 ]
+
+
+def classify_application_failure(error: BaseException) -> GenerationFailure:
+    """서비스 자체 전제가 깨진 실패 — 콘텐츠 pin·run 상태·저장소 불변식.
+
+    공급사 실패와 달리 다시 보내도 같은 결과라 재시도하지 않는다(FATAL). 코드는 HTTP 오류와
+    같은 이름을 써서 어느 창구로 보든 같은 원인이 같은 이름으로 보이게 한다. 예외 메시지는
+    싣지 않는다.
+    """
+
+    from relationship_quest_chat.application.errors import (
+        ChapterNotActive,
+        ContentReleaseInvalid,
+        RunNotFound,
+    )
+    from relationship_quest_chat.ports.chapter_run_repository import ChapterRepositoryError
+
+    fatal = GenerationFailureAction.FATAL
+    if isinstance(error, ContentReleaseInvalid):
+        return GenerationFailure(fatal, "CONTENT_RELEASE_INVALID", "content_pin")
+    if isinstance(error, ChapterRepositoryError):
+        return GenerationFailure(fatal, "GENERATION_STATE_INVALID", "persistence")
+    if isinstance(error, ChapterNotActive):
+        return GenerationFailure(fatal, "CHAPTER_NOT_ACTIVE", "permanent")
+    if isinstance(error, RunNotFound):
+        return GenerationFailure(fatal, "RUN_NOT_FOUND", "permanent")
+    return GenerationFailure(fatal, "GENERATION_PRECONDITION_FAILED", "permanent")

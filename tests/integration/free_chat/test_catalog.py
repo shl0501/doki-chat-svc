@@ -85,7 +85,8 @@ def test_catalog_exposes_free_chat_mode_and_backgrounds() -> None:
 def test_pinned_content_carries_background_assets() -> None:
     store = _store()
     content = store._handle.current_content(
-        PARK_SERA_CHARACTER_UID, PARK_SERA_VIDEO_CALL_UID
+        PARK_SERA_CHARACTER_UID, PARK_SERA_VIDEO_CALL_UID,
+        locale="ko"
     )
     # 기대값은 활성 통화 챕터 정의가 pin한 배경에서 읽는다. 배경 자산을 새 revision으로
     # 교체해도 이 테스트는 "정의가 고른 자산이 그대로 실린다"만 본다.

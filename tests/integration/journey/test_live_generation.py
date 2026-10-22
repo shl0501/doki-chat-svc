@@ -60,7 +60,8 @@ from tests.support.uid_run_store import UidRunStore as RunStore
 def _authored_opening_text() -> str:
     """활성 ch1 의 저작 첫 마디 — 새 run 의 `messages[0]` 는 챕터 콘텐츠가 정한다."""
     content = default_content_repository().run_content(
-        character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID
+        character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID,
+        locale="ko"
     )
     opening = content.chapter.definition.opening
     assert opening is not None

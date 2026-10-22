@@ -554,11 +554,17 @@ class JourneyService:
             character_uid,
             release_id=release_id,
         )
+        # 여기서 읽는 것은 계약(선행 챕터·게이트)뿐이라 언어 사본끼리 같다(발행 게이트가
+        # 구조 불일치를 막는다). 마지막 run 이 pin 한 언어를 따르고, run 이 없으면 기본 언어다.
+        locale = DEFAULT_CONTENT_LOCALE
+        if runs:
+            locale = runs[-1].locale
         bundles = tuple(
             self._handle.current_content(
                 character_uid,
                 item.chapter_uid,
                 release_id=release_id,
+                locale=locale,
             )
             for item in detail.chapters
         )
@@ -692,7 +698,10 @@ class JourneyService:
         # §9.4: 선행 목록의 출처는 이 캐릭터의 quest 배열이다. 글로벌
         # `_REQUIRED_PREDECESSOR_CHAPTER_IDS`는 평가·레거시 호출자 전용으로 남기고
         # 서빙에서는 읽지 않는다 — 캐릭터마다 시퀀스가 달라질 수 있기 때문이다.
-        selected = content or self._handle.current_content(character_uid, chapter_uid)
+        # 선행 챕터 목록은 언어 사본끼리 같다(발행 게이트) — 기본 언어 사본으로 읽는다.
+        selected = content or self._handle.current_content(
+            character_uid, chapter_uid, locale=DEFAULT_CONTENT_LOCALE
+        )
         required = selected.chapter.required_predecessors
         if not required:
             raise BadRequest("this chapter does not accept carryover")
@@ -745,7 +754,10 @@ class JourneyService:
         this user's runs) rather than by filtering afterwards: another user's run must
         not surface in `ineligible` either, since that leaks its existence and runId.
         """
-        content = self._handle.current_content(character_uid, chapter_uid)
+        # 자격 판정에 쓰는 선행 목록은 언어 사본끼리 같다(발행 게이트) — 기본 언어 사본으로 읽는다.
+        content = self._handle.current_content(
+            character_uid, chapter_uid, locale=DEFAULT_CONTENT_LOCALE
+        )
         options: list[dict[str, Any]] = []
         ineligible: list[dict[str, Any]] = []
         for run_id, rec in self._handle.records_for(character_uid, user_id=user_id).items():

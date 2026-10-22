@@ -51,6 +51,7 @@ def _make_pipeline(*, rule_set_version: str, vocabulary: str):
     content = default_content_repository().run_content(
         character_uid=ACTIVE_CHARACTER_UID,
         chapter_uid=ACTIVE_CH1_UID,
+        locale="ko",
     )
     bundle = replace(
         content.chapter.prompt_bundle,

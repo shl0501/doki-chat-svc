@@ -19,7 +19,8 @@ from tests.support.uid_run_store import UidRunStore as RunStore
 
 def _authored_opening():
     content = default_content_repository().run_content(
-        character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID
+        character_uid=ACTIVE_CHARACTER_UID, chapter_uid=ACTIVE_CH1_UID,
+        locale="ko"
     )
     opening = content.chapter.definition.opening
     assert opening is not None, "active ch1 must carry an authored opening"

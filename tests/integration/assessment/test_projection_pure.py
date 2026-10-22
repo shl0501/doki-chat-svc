@@ -50,6 +50,7 @@ def _persisted(*, turns: int = 3) -> PersistedRun:
     content = default_content_repository().run_content(
         character_uid=ACTIVE_CHARACTER_UID,
         chapter_uid=ACTIVE_CH1_UID,
+        locale="ko",
     )
     snapshot = ChapterRuntime().start(
         "projection-pure-run",

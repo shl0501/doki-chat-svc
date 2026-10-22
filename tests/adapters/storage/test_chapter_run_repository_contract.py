@@ -98,6 +98,7 @@ def test_postgres_contract_repository_publishes_its_canonical_uid_bindings(pg_cl
         character_uid=CHARACTER_UID,
         chapter_uid=CHAPTER_UID,
         release_id=repository._release_id,
+        locale="ko",
     )
 
     assert content.character.character_uid == CHARACTER_UID
@@ -144,6 +145,7 @@ def test_create_then_load_round_trips_the_snapshot(repository, name: str) -> Non
             character_uid=new_run.character_uid,
             chapter_uid=new_run.chapter_uid,
             release_id=repository._release_id,
+            locale="ko",
         )
     assert persisted.content == expected_content
     assert isinstance(persisted.character_uid, UUID)
@@ -179,6 +181,7 @@ def test_create_rejects_bundle_component_version_drift(repository, component: st
             character_uid=new_run.character_uid,
             chapter_uid=new_run.chapter_uid,
             release_id=repository._release_id,
+            locale="ko",
         )
     corrupted_component = replace(
         getattr(content, component),

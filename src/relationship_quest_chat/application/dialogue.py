@@ -302,10 +302,6 @@ class PipelineTextGenerator:
                 chapter_uid=selected.chapter_uid,
                 content=content,
             )
-            if content.ref != selected.content_ref:
-                raise ContentReleaseInvalid(
-                    "pinned execution content differs from stored reference"
-                )
             return content
 
         content = pinned(state)

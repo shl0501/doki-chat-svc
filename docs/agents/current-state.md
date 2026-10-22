@@ -312,6 +312,12 @@ backoffice 저작 프로젝트(`admin.authoring_projects`)는 캐릭터 × 언�
   `RQC_TTS_DISPATCH_MODE`의 `sentence`(기본)/`utterance`는 문장별 N개로 쪼개느냐 1개로
   보내느냐만 다르고, 첫 오디오는 어느 모드든 commit 뒤에 나간다. run은 api-svc
   `character.voice_id`(ADR-0018)를 pin한다.
+- 일반 턴 프롬프트는 run이 pin한 ref로만 콘텐츠를 읽는다(`dialogue._execution_prompt.pinned` →
+  `pinned_run_content`). 캐릭터·챕터 UID로 다시 고르는 `run_content`/`current_content`는 `locale`
+  기본값이 없다 — 언어 축을 넣을 때 빠뜨린 호출처가 조용히 ko를 받아 en run이 매 턴
+  `ContentReleaseInvalid`로 끝났던 일(2026-10-22)의 재발 방지다. 서비스 전제 실패(콘텐츠 pin·run
+  상태·저장소 불변식, `classify_application_failure`)는 inline 스트림에서 `failed(retryable=false)`
+  terminal로 닫힌다 — 접수만 남기고 끊으면 Platform API가 재시도·폴백을 반복한 뒤에야 502를 낸다.
 - 채널 TTS 요청의 `emotion_context`(voice-svc 감정 분류 맥락, 2026-10-20 #27)는
   `voice_dispatch.emotion_context_for_content` 한 곳에서만 만든다 — `character`는 run이 pin한
   generation profile의 frame으로 그린 persona 블록(writer가 보는 글과 같다), `user`는 그 턴의 사용자

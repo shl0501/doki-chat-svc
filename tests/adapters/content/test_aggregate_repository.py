@@ -127,6 +127,7 @@ def test_repository_contract_honors_explicit_release_for_detail_and_run(
         character_uid=adapter_contract.character_uid,
         chapter_uid=adapter_contract.chapter_uid,
         release_id=adapter_contract.release_id,
+        locale="ko",
     )
 
     assert detail.character_uid == adapter_contract.character_uid
@@ -150,6 +151,7 @@ def test_repository_contract_run_content_survives_a_pickle_round_trip(
         character_uid=adapter_contract.character_uid,
         chapter_uid=adapter_contract.chapter_uid,
         release_id=adapter_contract.release_id,
+        locale="ko",
     )
 
     # 왕복이 공략도 게이트를 실제로 지나간다는 것까지 확인한다 — 활성 이야기 챕터는
@@ -178,11 +180,13 @@ def test_repository_contract_maps_missing_release_by_operation(
             character_uid=adapter_contract.character_uid,
             chapter_uid=adapter_contract.chapter_uid,
             release_id=missing_release,
+            locale="ko",
         )
     valid = repository.run_content(
         character_uid=adapter_contract.character_uid,
         chapter_uid=adapter_contract.chapter_uid,
         release_id=adapter_contract.release_id,
+        locale="ko",
     )
     with pytest.raises(ContentReleaseInvalid):
         repository.pinned_run_content(replace(valid.ref, release_id=missing_release))
@@ -197,12 +201,14 @@ def test_repository_contract_distinguishes_character_and_chapter_membership(
             character_uid=UUID("eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"),
             chapter_uid=adapter_contract.chapter_uid,
             release_id=adapter_contract.release_id,
+            locale="ko",
         )
     with pytest.raises(ChapterNotFound):
         repository.run_content(
             character_uid=adapter_contract.character_uid,
             chapter_uid=adapter_contract.other_chapter_uid,
             release_id=adapter_contract.release_id,
+            locale="ko",
         )
 
 
@@ -214,11 +220,13 @@ def test_repository_contract_rejects_mixed_pinned_membership(
         character_uid=adapter_contract.character_uid,
         chapter_uid=adapter_contract.chapter_uid,
         release_id=adapter_contract.release_id,
+        locale="ko",
     )
     second = repository.run_content(
         character_uid=adapter_contract.other_character_uid,
         chapter_uid=adapter_contract.other_chapter_uid,
         release_id=adapter_contract.release_id,
+        locale="ko",
     )
     mixed = AggregateVersionRef(
         release_id=adapter_contract.release_id,
@@ -348,7 +356,8 @@ def test_run_content_materializes_typed_aggregates_and_can_rehydrate_its_pin(
     repository = CompiledContentRepository(compiled)
 
     content = repository.run_content(
-        character_uid=FIRST_CHARACTER_UID, chapter_uid=FIRST_CHAPTER_UID
+        character_uid=FIRST_CHARACTER_UID, chapter_uid=FIRST_CHAPTER_UID,
+        locale="ko"
     )
     pinned = repository.pinned_run_content(content.ref)
 
@@ -378,6 +387,7 @@ def test_run_content_distinguishes_missing_chapter_membership(
         repository.run_content(
             character_uid=FIRST_CHARACTER_UID,
             chapter_uid=UUID("ffffffff-ffff-4fff-8fff-ffffffffffff"),
+            locale="ko",
         )
 
 
@@ -391,6 +401,7 @@ def test_repository_distinguishes_unpublished_and_missing_character(
         CompiledContentRepository(compiled).run_content(
             character_uid=UUID("eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"),
             chapter_uid=FIRST_CHAPTER_UID,
+            locale="ko",
         )
 
 
@@ -420,6 +431,7 @@ def test_fk_guaranteed_payload_parse_failure_is_content_release_invalid(
         CompiledContentRepository(corrupt).run_content(
             character_uid=FIRST_CHARACTER_UID,
             chapter_uid=FIRST_CHAPTER_UID,
+            locale="ko",
         )
 
 
@@ -434,6 +446,7 @@ def test_compiled_pinned_content_rejects_mixed_membership_ref(
             for chapter in compiled.chapters
             if chapter.character_uid == compiled.characters[0].character_uid
         ),
+        locale="ko",
     )
     second = repository.run_content(
         character_uid=compiled.characters[1].character_uid,
@@ -442,6 +455,7 @@ def test_compiled_pinned_content_rejects_mixed_membership_ref(
             for chapter in compiled.chapters
             if chapter.character_uid == compiled.characters[1].character_uid
         ),
+        locale="ko",
     )
     mixed = replace(
         first.ref,
@@ -464,6 +478,7 @@ def test_compiled_pinned_content_rejects_chapter_row_owner_drift(
             for chapter in compiled.chapters
             if chapter.character_uid == compiled.characters[0].character_uid
         ),
+        locale="ko",
     )
     target_index = valid.ref.chapter_version_id - 1
     corrupted_chapter = replace(
@@ -495,11 +510,13 @@ def test_compiled_missing_explicit_release_uses_operation_specific_errors(
             character_uid=FIRST_CHARACTER_UID,
             chapter_uid=FIRST_CHAPTER_UID,
             release_id="release-missing",
+            locale="ko",
         )
     valid = repository.run_content(
         character_uid=FIRST_CHARACTER_UID,
         chapter_uid=FIRST_CHAPTER_UID,
         release_id="release-present",
+        locale="ko",
     )
     with pytest.raises(ContentReleaseInvalid):
         repository.pinned_run_content(replace(valid.ref, release_id="release-missing"))
@@ -639,7 +656,8 @@ def test_postgres_repository_reads_published_catalog_and_runtime_content(
     page = repository.list_characters(limit=2, cursor=None)
     detail = repository.character_detail(FIRST_CHARACTER_UID)
     runtime = repository.run_content(
-        character_uid=FIRST_CHARACTER_UID, chapter_uid=FIRST_CHAPTER_UID
+        character_uid=FIRST_CHARACTER_UID, chapter_uid=FIRST_CHAPTER_UID,
+        locale="ko"
     )
 
     assert len(page.items) == 2
@@ -741,7 +759,8 @@ def test_pinned_content_cache_is_bounded_and_keeps_membership_validation(
     publish(data_dir=DATA, engine=pg_content_clean)
     repository = PostgresContentRepository(pg_content_clean)
     content = repository.run_content(
-        character_uid=FIRST_CHARACTER_UID, chapter_uid=FIRST_CHAPTER_UID
+        character_uid=FIRST_CHARACTER_UID, chapter_uid=FIRST_CHAPTER_UID,
+        locale="ko"
     )
     loads = []
     original = repository._load_ref
@@ -770,7 +789,9 @@ def test_pinned_content_cache_is_bounded_and_keeps_membership_validation(
 def test_content_cache_separates_valid_release_pins_and_evicts(pg_content_clean, monkeypatch):
     publish(data_dir=DATA, engine=pg_content_clean)
     repository = PostgresContentRepository(pg_content_clean)
-    first = repository.run_content(character_uid=FIRST_CHARACTER_UID, chapter_uid=FIRST_CHAPTER_UID)
+    first = repository.run_content(
+        character_uid=FIRST_CHARACTER_UID, chapter_uid=FIRST_CHAPTER_UID, locale="ko"
+    )
     from relationship_quest_chat.adapters.storage.postgres.content_schema import (
         content_releases,
         release_chapters,
@@ -800,6 +821,7 @@ def test_content_cache_separates_valid_release_pins_and_evicts(pg_content_clean,
         character_uid=FIRST_CHARACTER_UID,
         chapter_uid=FIRST_CHAPTER_UID,
         release_id="cache-next-release",
+        locale="ko",
     )
     assert first.ref.release_id != second.ref.release_id
     repository._cache_max_entries = 1

@@ -51,6 +51,7 @@ def _run_with_content(content_repository, release_id: str, *, run_id: str = "run
         character_uid=CHARACTER_UID,
         chapter_uid=CHAPTER_UID,
         release_id=release_id,
+        locale="ko",
     )
     return replace(new_contract_run(run_id), content=content)
 
@@ -103,6 +104,7 @@ def test_create_run_revalidates_exact_release_membership_and_rolls_back(
         character_uid=OTHER_CHARACTER_UID,
         chapter_uid=OTHER_CHAPTER_UID,
         release_id=release_id,
+        locale="ko",
     )
     if mismatch == "release":
         other_release = publish(
@@ -116,6 +118,7 @@ def test_create_run_revalidates_exact_release_membership_and_rolls_back(
                 release_id=other_release,
             ).chapters[0].chapter_uid,
             release_id=other_release,
+            locale="ko",
         )
         bad_ref = replace(original.ref, chapter_version_id=foreign.ref.chapter_version_id)
         mixed = replace(
