@@ -21,6 +21,48 @@ def generation_user_text_equal(left: str, right: str) -> bool:
     return " ".join(left.split()) == " ".join(right.split())
 
 
+GENERATION_USER_TEXT_FINGERPRINT_PATTERN = r"^[0-9a-f]{64}$"
+
+
+def generation_user_text_fingerprint(text: str) -> str:
+    """The message identity Platform API keeps instead of the raw text.
+
+    Same whitespace canonicalization as `generation_user_text_equal`, then SHA-256.
+    Platform API computes the identical value, so a caller holding only this digest
+    can still name the message.
+    """
+
+    return hashlib.sha256(" ".join(text.split()).encode()).hexdigest()
+
+
+def generation_same_message(
+    stored_text: str,
+    stored_fingerprint: str | None,
+    *,
+    text: str | None = None,
+    fingerprint: str | None = None,
+) -> bool:
+    """Whether an incoming message (raw text or fingerprint) is the stored job's message.
+
+    A stored fingerprint is authoritative because a fingerprint-only job keeps an
+    empty `user_text`. Older rows have no fingerprint and compare by text as before.
+    """
+
+    if (text is None) == (fingerprint is None):
+        raise ValueError("exactly one of text or fingerprint is required")
+    if fingerprint is None and stored_fingerprint is None:
+        return generation_user_text_equal(stored_text, text or "")
+    incoming = (
+        fingerprint if fingerprint is not None else generation_user_text_fingerprint(text or "")
+    )
+    stored = (
+        stored_fingerprint
+        if stored_fingerprint is not None
+        else generation_user_text_fingerprint(stored_text)
+    )
+    return incoming == stored
+
+
 def segment_dialogue(text: str) -> tuple[str, ...]:
     """Split committed dialogue into TTS-sized sentences, keeping punctuation.
 
@@ -186,6 +228,25 @@ class GenerationJob:
     last_error_code: str | None = None
     last_error_retryable: bool | None = None
     lease_expires_at: datetime | float | None = None
+    #: `generation_user_text_fingerprint` of the message. None on rows created before
+    #: the column existed; a fingerprint-only fenced job has this and `user_text == ""`.
+    user_text_fingerprint: str | None = None
+
+    def same_message(self, *, text: str | None = None, fingerprint: str | None = None) -> bool:
+        return generation_same_message(
+            self.user_text, self.user_text_fingerprint, text=text, fingerprint=fingerprint
+        )
+
+    def message_fingerprint(self) -> str | None:
+        """The fingerprint a reader compares against; None for the turn-0 opening."""
+        if self.turn_no == 0:
+            return None
+        return self.user_text_fingerprint or generation_user_text_fingerprint(self.user_text)
+
+
+#: A fenced attempt: closed as failed without ever being admitted. Retryable, so the
+#: same clientMessageId can still be admitted as the next attempt.
+GENERATION_NOT_ADMITTED = "GENERATION_NOT_ADMITTED"
 
 
 @dataclass(frozen=True, slots=True)

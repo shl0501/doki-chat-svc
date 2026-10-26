@@ -753,6 +753,69 @@ run 소유자가 다르거나 요청을 찾을 수 없으면 `404`를 반환한�
 terminal의 `data`는 저장된 이벤트 payload이며 `occurredAt`은 조회 시각이 아닌 원본 생성 시각이다.
 동시 재시도 중에도 서로 다른 시도의 상태와 terminal을 섞지 않는다.
 
+이 단건 조회(와 아래 fence 응답)는 `userMessageFingerprint`를 하나 더 싣는다. 값은
+`sha256(" ".join(userMessage.split()).encode()).hexdigest()`(Platform API의 지문과 같은 정규화)이며
+저장된 지문이 있으면 그것을, 없으면(0029 이전 행) 저장 원문으로 계산한 값을 준다. opening은 null이다.
+지문만으로 fence한 job은 원문을 모르므로 `userMessage`가 `""`이다 — 호출자는 메시지 대조를
+`userMessage`가 아니라 이 필드로 한다. 나머지 필드 모양은 그대로다.
+`POST /v1/generation-results:batchGet`의 결과 본문에는 이 필드를 넣지 않는다(그 소비자는 키 집합을
+정확히 검사한다).
+
+### `POST /internal/generations:fence`
+
+Platform API가 "그 메시지의 시도 N은 접수되지 않은 채 끝났다"를 확정하는 내부 경로다. 사용자 턴을 먼저
+기록한 뒤 `messages:stream`/`opening:stream` 응답을 못 받으면 위 조회의 `404`는 "아직 job 없음"일 뿐
+"앞으로도 없음"이 아니다(응답 못 받은 POST의 접수 transaction이 늦게 커밋될 수 있고, 같은
+`clientMessageId` 재POST는 새로 접수한다). fence는 그 시도를 실패로 못박아 늦은 접수가 새 생성을
+시작하지 못하게 한다. 메시지 단위가 아니라 **시도 단위**라서 같은 `clientMessageId`의 다음 시도는
+정상 접수된다.
+
+인증은 `/internal/generations:recover`와 같다 — `X-RQC-Internal-Token`만 요구하고 `X-User-Id`는 받지
+않는다. 소유자는 본문의 `ownerId`로 대조한다. 본문(모르는 필드 거부, `targetAttempt`는 strict
+정수):
+
+```json
+{"ownerId":"member-1","runId":"run_01","clientMessageId":"message-retry-key-01","targetAttempt":1,"userMessageFingerprint":"<64 lowercase hex>"}
+```
+
+- `operationKind`: `message`(생략 시 기본) 또는 `opening`. `message`는 `userMessageFingerprint`(소문자
+  hex 64자)가 **필수**다 — Platform API는 원문을 저장하지 않으므로 메시지를 지문으로만 가리킨다.
+  `opening`은 지문을 주지 않는다. `ownerId`·`clientMessageId`는 접수와 같이 앞뒤 공백을 걷어 낸다.
+- 응답 `200`은 위 `GET /v1/runs/{runId}/generation`과 **같은 본문**이다(같은 파서로 읽는다).
+
+의미(한 transaction, 접수와 같은 잠금 순서: 그 메시지의 job 행 `FOR UPDATE` → `chapter_runs` 행
+`FOR UPDATE`):
+
+| 상태 | 결과 |
+|---|---|
+| run 없음·다른 회원의 run | `404`(조회와 같다) |
+| job 있음, `attempts ≥ targetAttempt` | 아무것도 바꾸지 않고 현재 결과(그 시도는 이미 접수됐다 — 진행 중·완료·실패 무엇이든) |
+| run이 ACTIVE가 아님 | 아무것도 바꾸지 않는다. job이 있으면 현재 결과, 없으면 `404` — 닫힌 run의 미접수 턴 은퇴는 Platform 쪽 경로가 맡는다 |
+| job이 retryable `FAILED`, `targetAttempt == attempts + 1` | attempts를 올리고 그 시도를 `FAILED`·retryable·`last_error_code=GENERATION_NOT_ADMITTED`로 기록 |
+| job 없음, `targetAttempt == 1` | 새 job(턴 번호는 접수와 같은 `current_turn_no + 1`, opening은 0, `user_text=""`)을 같은 실패 시도 1로 만든다 |
+| 그 밖의 target | `409 GENERATION_IN_PROGRESS`(접수의 target 검사와 같다) |
+| 같은 id에 다른 메시지, message↔opening 불일치 | `409 IDEMPOTENCY_KEY_REUSED` |
+
+- 실패로 닫는 시도는 durable event `accepted`(`status=GENERATING`, `executionMode=inline`) 다음
+  `failed`(`errorCode=GENERATION_NOT_ADMITTED`, `retryable=true`)를 남긴다. 그래서 재생,
+  `/internal/generations:recover`, run-event 영수증이 다른 실패 시도와 똑같이 다룬다. `executionMode`가
+  `inline`인 이유는 두 stream 경로가 모두 inline이기 때문이다(worker 경로는 없다).
+- 늦게 도착한 같은 시도의 접수(`targetAttempt`가 그 시도)는 저장된 실패를 재생할 뿐 새 `accepted`나
+  생성을 만들지 않는다. 그 시도의 접수 transaction이 run 잠금을 쥔 채 진행 중이면 fence는 그 커밋을
+  기다렸다가 그 job을 바꾸지 않고 돌려준다.
+- fence는 접수가 아니므로 lifecycle 명령 검사를 하지 않는다. 만드는 행은 `FAILED`라 run당 활성 job
+  하나 제약과 부딪히지 않는다.
+- fence가 만든 job은 `user_text`를 `""`로 둔다(실제 메시지는 비어 있을 수 없다). 다음 시도가 원문과
+  함께 접수되면 지문이 맞을 때 그 원문을 채운다. 다른 원문이면 `IDEMPOTENCY_KEY_REUSED`다.
+- opening: 저작(pin)된 첫 마디가 있는 run도 retryable 실패는 다음 요청에서 재시도된다 — 다시 생성하지
+  않고 저작 문구를 다음 시도로 커밋한다(`accepted` 없이 `output_ready` 하나, `source=pinned`).
+- 잠금 대기는 5초로 묶는다. 넘기거나 교착이면 `409 GENERATION_IN_PROGRESS`(retryable)다.
+
+**배포 순서.** 이 경로와 migration `0029_generation_text_fingerprint`를 담은 chat-svc를 **모든 레플리카에**
+배포한 뒤에야 Platform API가 fence를 부른다. 옛 이미지는 지문 컬럼을 모르고 빈 `user_text`를 다른
+메시지로 보므로, fence가 만든 job에 같은 `clientMessageId`의 다음 시도가 옛 레플리카로 가면
+`IDEMPOTENCY_KEY_REUSED`로 거절된다.
+
 ### Durable lifecycle command and completion transport
 
 이 경로는 Platform API가 이미 영속화한 call 종료 의도를 Chat의 유한 run에 적용하는 내부

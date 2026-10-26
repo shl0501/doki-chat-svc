@@ -491,6 +491,8 @@ generation_jobs = sa.Table(
     sa.Column(
         "updated_at", sa.TIMESTAMP(timezone=True), nullable=False, server_default=sa.text("now()")
     ),
+    # 0029: the message identity Platform API holds. NULL on rows from before 0029.
+    sa.Column("user_text_fingerprint", sa.String(64)),
     sa.CheckConstraint(
         "status IN ('PENDING','GENERATING_TEXT','TEXT_COMMITTED',"
         "'PREPARING_TURN_OUTPUT','READY','FAILED')",

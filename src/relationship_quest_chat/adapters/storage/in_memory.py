@@ -49,6 +49,7 @@ from relationship_quest_chat.domain.generation_result_read import (
     generation_result_body,
 )
 from relationship_quest_chat.domain.turn_output import (
+    GENERATION_NOT_ADMITTED,
     GenerationAttemptDisposition,
     GenerationAttemptStart,
     GenerationEventType,
@@ -61,7 +62,7 @@ from relationship_quest_chat.domain.turn_output import (
     TextSegment,
     TurnOutputEvent,
     character_text_segments,
-    generation_user_text_equal,
+    generation_user_text_fingerprint,
 )
 from relationship_quest_chat.ports.chapter_run_repository import (
     MAX_PENDING_ASSESSMENTS,
@@ -100,6 +101,7 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     UnknownRun,
     require_recoverable_run,
     validate_canonical_generation_request,
+    validate_generation_fence,
     validate_generation_target,
     validate_lease_seconds,
     validate_run_content_bundle,
@@ -266,6 +268,7 @@ class _GenerationJob:
     execution_mode: GenerationExecutionMode = GenerationExecutionMode.WORKER
     last_error_code: str | None = None
     last_error_retryable: bool | None = None
+    user_text_fingerprint: str | None = None
 
 
 def _plan_appends(stored: _StoredRun, before: RunRows, after: RunRows) -> dict[str, list[dict]]:
@@ -906,7 +909,7 @@ class InMemoryChapterRunRepository:
             existing_id = self._generation_by_client_message.get(key)
             if existing_id is not None:
                 job = self._generation_jobs[existing_id]
-                if not generation_user_text_equal(job.user_text, user_text):
+                if not self._generation_job(job).same_message(text=user_text):
                     raise IdempotencyKeyReused("client message id was reused")
                 validate_generation_target(target_attempt, self._generation_job(job))
                 if target_attempt == job.attempts:
@@ -949,6 +952,10 @@ class InMemoryChapterRunRepository:
                 )
                 job.last_error_code = None
                 job.last_error_retryable = None
+                if job.user_text == "":
+                    # A fingerprint-only fence created this job; the fingerprint
+                    # matched above, so the text it never had is this one.
+                    job.user_text = user_text
                 accepted = self._append_generation_event(
                     job,
                     "accepted",
@@ -981,6 +988,7 @@ class InMemoryChapterRunRepository:
                 turn_no=int(run.run_fields["current_turn_no"]) + 1,
                 client_message_id=client_message_id,
                 user_text=user_text,
+                user_text_fingerprint=generation_user_text_fingerprint(user_text),
                 created_seq=self._generation_seq,
                 tts_client_id=tts_client_id,
                 attempts=1,
@@ -1086,8 +1094,12 @@ class InMemoryChapterRunRepository:
             if pinned:
                 if opening is not None:
                     return receipt.capture(
-                        self._replay_opening_job(
-                            opening, execution_mode, tts_client_id, lease_seconds, retry=False
+                        self._existing_pinned_opening(
+                            opening,
+                            run_active=str(run.run_fields["status"]) == ChapterStatus.ACTIVE.value,
+                            execution_mode=execution_mode,
+                            tts_client_id=tts_client_id,
+                            opening_text=str(pinned),
                         )
                     )
                 if str(run.run_fields["status"]) != ChapterStatus.ACTIVE.value:
@@ -1410,6 +1422,145 @@ class InMemoryChapterRunRepository:
             accepted=accepted,
         )
 
+    def _existing_pinned_opening(
+        self,
+        job: _GenerationJob,
+        *,
+        run_active: bool,
+        execution_mode: GenerationExecutionMode,
+        tts_client_id: str | None,
+        opening_text: str,
+    ) -> GenerationAttemptStart:
+        """Postgres `_existing_pinned_opening`: a retryable failure commits the text again."""
+        if not (job.status is GenerationStatus.FAILED and job.last_error_retryable is True):
+            return self._replay_opening_job(job, execution_mode, tts_client_id, 0, retry=False)
+        if not run_active:
+            raise OpeningWindowClosed(f"opening window closed for run: {job.run_id}")
+        segments = character_text_segments(opening_text)
+        job.attempts += 1
+        job.execution_mode = execution_mode
+        job.tts_client_id = tts_client_id
+        job.status = GenerationStatus.READY
+        job.committed_turn_no = 0
+        job.committed_segments = segments
+        job.lease_expires_at = None
+        job.last_error_code = None
+        job.last_error_retryable = None
+        terminal = self._append_generation_event(
+            job,
+            GenerationEventType.OUTPUT_READY.value,
+            {
+                "attempt": job.attempts,
+                "turnNo": 0,
+                "executionMode": execution_mode.value,
+                "segments": [
+                    {"segmentId": item.segment_id, "text": item.text} for item in segments
+                ],
+                "source": OpeningSource.PINNED.value,
+            },
+        )
+        self._generation_terminal_events[job.job_id] = terminal
+        return GenerationAttemptStart(
+            self._generation_job(job),
+            GenerationAttemptDisposition.READY_SPEAK,
+            terminal=terminal,
+        )
+
+    def fence_generation_attempt(
+        self,
+        run_id: str,
+        client_message_id: str,
+        *,
+        user_id: str,
+        target_attempt: int,
+        opening: bool,
+        user_text_fingerprint: str | None,
+    ) -> GenerationResultSnapshot | None:
+        validate_generation_fence(
+            target_attempt,
+            opening=opening,
+            user_text_fingerprint=user_text_fingerprint,
+        )
+        with self._lock:
+            run = self._runs.get(run_id)
+            if run is None or run.user_id != user_id:
+                return None
+            existing_id = self._generation_by_client_message.get((run_id, client_message_id))
+            if existing_id is not None:
+                job = self._generation_jobs[existing_id]
+                public = self._generation_job(job)
+                if opening != (job.turn_no == 0) or (
+                    not opening
+                    and not public.same_message(fingerprint=user_text_fingerprint)
+                ):
+                    raise IdempotencyKeyReused("client message id was reused")
+                if job.attempts >= target_attempt:
+                    return self._generation_result_snapshot_locked(job)
+                if not (
+                    job.status is GenerationStatus.FAILED
+                    and job.last_error_retryable is True
+                    and target_attempt == job.attempts + 1
+                ):
+                    raise GenerationInProgress(
+                        "generation target attempt does not match current state"
+                    )
+                if run.status != ChapterStatus.ACTIVE.value:
+                    return self._generation_result_snapshot_locked(job)
+                job.attempts = target_attempt
+                job.status = GenerationStatus.FAILED
+                job.execution_mode = GenerationExecutionMode.INLINE
+                job.lease_expires_at = None
+                job.last_error_code = GENERATION_NOT_ADMITTED
+                job.last_error_retryable = True
+                self._record_unadmitted_attempt_locked(job)
+                return self._generation_result_snapshot_locked(job)
+            validate_generation_target(target_attempt, None)
+            if run.status != ChapterStatus.ACTIVE.value:
+                return None
+            if opening and self._opening_job_locked(run_id) is not None:
+                raise GenerationInProgress(f"generation already active for run: {run_id}")
+            self._generation_seq += 1
+            job = _GenerationJob(
+                job_id=f"gen_{uuid4().hex}",
+                run_id=run_id,
+                turn_no=0 if opening else int(run.run_fields["current_turn_no"]) + 1,
+                client_message_id=client_message_id,
+                user_text="",
+                user_text_fingerprint=None if opening else user_text_fingerprint,
+                created_seq=self._generation_seq,
+                attempts=1,
+                execution_mode=GenerationExecutionMode.INLINE,
+                status=GenerationStatus.FAILED,
+                last_error_code=GENERATION_NOT_ADMITTED,
+                last_error_retryable=True,
+            )
+            self._generation_jobs[job.job_id] = job
+            self._generation_by_client_message[(run_id, client_message_id)] = job.job_id
+            self._record_unadmitted_attempt_locked(job)
+            return self._generation_result_snapshot_locked(job)
+
+    def _record_unadmitted_attempt_locked(self, job: _GenerationJob) -> None:
+        self._append_generation_event(
+            job,
+            "accepted",
+            {
+                "status": "GENERATING",
+                "attempt": job.attempts,
+                "executionMode": GenerationExecutionMode.INLINE.value,
+            },
+        )
+        self._generation_terminal_events[job.job_id] = self._append_generation_event(
+            job,
+            "failed",
+            {"errorCode": GENERATION_NOT_ADMITTED, "retryable": True, "attempt": job.attempts},
+        )
+
+    def _generation_result_snapshot_locked(self, job: _GenerationJob) -> GenerationResultSnapshot:
+        terminal = self._generation_terminal_events.get(job.job_id)
+        if terminal is not None and terminal.payload.get("attempt") != job.attempts:
+            terminal = None
+        return GenerationResultSnapshot(self._generation_job(job), terminal)
+
     def _synthesize_pinned_opening(
         self,
         run_id: str,
@@ -1421,7 +1572,13 @@ class InMemoryChapterRunRepository:
     ) -> GenerationAttemptStart:
         existing = self._opening_job_locked(run_id)
         if existing is not None:
-            return self._replay_opening_job(existing, execution_mode, tts_client_id, 0, retry=False)
+            return self._existing_pinned_opening(
+                existing,
+                run_active=True,
+                execution_mode=execution_mode,
+                tts_client_id=tts_client_id,
+                opening_text=opening_text,
+            )
         segments = character_text_segments(opening_text)
         self._generation_seq += 1
         job = _GenerationJob(
@@ -1914,6 +2071,7 @@ class InMemoryChapterRunRepository:
             last_error_code=job.last_error_code,
             last_error_retryable=job.last_error_retryable,
             lease_expires_at=job.lease_expires_at,
+            user_text_fingerprint=job.user_text_fingerprint,
         )
 
     def _append_generation_event(

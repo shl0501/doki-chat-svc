@@ -7,7 +7,11 @@ from alembic.config import Config
 
 from relationship_quest_chat.adapters.storage.postgres import schema
 from tests.support.paths import REPO_ROOT
-from tests.support.postgres import bridge_locale_axis, seed_retired_axis_defaults
+from tests.support.postgres import (
+    bridge_generation_text_fingerprint,
+    bridge_locale_axis,
+    seed_retired_axis_defaults,
+)
 from tests.support.run_scenarios import created_run, postgres_contract_repository
 
 pytestmark = pytest.mark.pg
@@ -20,6 +24,8 @@ def test_terminal_index_upgrade_preserves_results_pending_jobs_and_replay(fresh_
     seed_retired_axis_defaults(fresh_database)
     # 현행 writer는 항상 locale을 쓰므로 pre-0025 윈도우에도 0025 DDL을 임시로 올린다.
     undo_locale_bridge = bridge_locale_axis(fresh_database)
+    # 현행 repository가 읽는 0029 컬럼도 같은 윈도우에 임시로 올린다.
+    undo_fingerprint_bridge = bridge_generation_text_fingerprint(fresh_database)
     repository = postgres_contract_repository(fresh_database)
     created_run(repository, "indexed-ready", user_id="ready-owner")
     created_run(repository, "indexed-pending", user_id="pending-owner")
@@ -122,5 +128,6 @@ def test_terminal_index_upgrade_preserves_results_pending_jobs_and_replay(fresh_
     assert read() == before
     # 브리지를 치워야 뒤따르는 upgrade(head)가 0025를 다시 적용할 수 있다.
     undo_locale_bridge()
+    undo_fingerprint_bridge()
     command.upgrade(config, "head")
     assert read() == before

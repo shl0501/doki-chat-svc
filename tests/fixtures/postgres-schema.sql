@@ -1232,6 +1232,7 @@ CREATE TABLE runtime.generation_jobs (
     lease_expires_at timestamp with time zone,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    user_text_fingerprint character varying(64),
     CONSTRAINT ck_generation_jobs_execution_mode CHECK ((execution_mode = ANY (ARRAY['worker'::text, 'inline'::text]))),
     CONSTRAINT ck_generation_jobs_status CHECK ((status = ANY (ARRAY['PENDING'::text, 'GENERATING_TEXT'::text, 'TEXT_COMMITTED'::text, 'PREPARING_TURN_OUTPUT'::text, 'READY'::text, 'FAILED'::text])))
 );

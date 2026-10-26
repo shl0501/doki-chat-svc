@@ -30,6 +30,7 @@ from relationship_quest_chat.domain.turn_output import (
     TextSegment,
     TurnOutputEvent,
     character_text_segments,
+    generation_user_text_fingerprint,
 )
 from tests.support.content import (
     ACTIVE_CH1_UID,
@@ -1006,6 +1007,7 @@ def test_generation_result_returns_pending_message_snapshot(
         "status": "generating",
         "userMessage": "오래 기억할 말",
         "terminal": None,
+        "userMessageFingerprint": generation_user_text_fingerprint("오래 기억할 말"),
     }
 
 

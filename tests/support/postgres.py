@@ -504,6 +504,54 @@ def content_clean_scope(engine):
     truncate_content_tables(engine)
 
 
+def bridge_generation_text_fingerprint(engine) -> Callable[[], None]:
+    """Make current generation-job reads work against a pre-0029 window.
+
+    현행 repository는 `generation_jobs`를 읽을 때 0029의 `user_text_fingerprint`까지 고른다.
+    마이그레이션 윈도우 시험은 옛 리비전에서 현행 repository로 결과를 읽으므로 그 컬럼만 임시로
+    올린다(DDL은 migration 0029와 한 쌍). 반환 함수는 컬럼을 지워 뒤따르는 upgrade(head)가 0029를
+    다시 적용하게 한다. 이미 적용된 스키마에서는 아무 것도 하지 않는다.
+    """
+
+    import sqlalchemy as sa
+
+    with engine.begin() as connection:
+        already_applied = (
+            connection.execute(
+                sa.text(
+                    "SELECT 1 FROM information_schema.columns "
+                    "WHERE table_schema='runtime' AND table_name='generation_jobs' "
+                    "AND column_name='user_text_fingerprint'"
+                )
+            ).first()
+            is not None
+        )
+    if already_applied:
+
+        def noop() -> None:
+            return None
+
+        return noop
+    with engine.begin() as connection:
+        connection.execute(
+            sa.text(
+                "ALTER TABLE runtime.generation_jobs "
+                "ADD COLUMN user_text_fingerprint varchar(64)"
+            )
+        )
+
+    def undo() -> None:
+        with engine.begin() as connection:
+            connection.execute(
+                sa.text(
+                    "ALTER TABLE runtime.generation_jobs "
+                    "DROP COLUMN user_text_fingerprint"
+                )
+            )
+
+    return undo
+
+
 __all__ = [
     "CHILD_DATABASE_URL_VARIABLES",
     "DISPOSABLE_DATABASE",
@@ -511,6 +559,7 @@ __all__ = [
     "PostgresTestConfigurationError",
     "RETIRED_AXIS_DEFAULTS",
     "content_clean_scope",
+    "bridge_generation_text_fingerprint",
     "bridge_locale_axis",
     "open_disposable_engine",
     "read_current_database_read_only",

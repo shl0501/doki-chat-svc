@@ -28,6 +28,7 @@ from relationship_quest_chat.domain.content.aggregates import (
 )
 from relationship_quest_chat.domain.generation_result_read import MAX_CANONICAL_RESULTS
 from relationship_quest_chat.domain.turn_output import (
+    GENERATION_USER_TEXT_FINGERPRINT_PATTERN,
     GenerationAttemptDisposition,
     GenerationAttemptStart,
     GenerationExecutionMode,
@@ -250,6 +251,30 @@ def validate_generation_target(target_attempt: int | None, existing: GenerationJ
         )
     if not allowed:
         raise GenerationInProgress("generation target attempt does not match current state")
+
+
+
+def validate_generation_fence(
+    target_attempt: int,
+    *,
+    opening: bool,
+    user_text_fingerprint: str | None,
+) -> None:
+    """Fence input shape; adapters call this before taking any lock.
+
+    Platform API keeps only the message fingerprint, so a message fence names its
+    message by fingerprint alone and an opening names none.
+    """
+    if type(target_attempt) is not int or target_attempt <= 0:
+        raise ValueError("target_attempt must be a positive integer")
+    if opening:
+        if user_text_fingerprint is not None:
+            raise ValueError("an opening fence names no user message")
+        return
+    if user_text_fingerprint is None or not re.fullmatch(
+        GENERATION_USER_TEXT_FINGERPRINT_PATTERN, user_text_fingerprint
+    ):
+        raise ValueError("user_text_fingerprint must be 64 lowercase hex characters")
 
 
 class AssessmentCapacityExceeded(ChapterRepositoryError):
@@ -699,6 +724,37 @@ class ChapterRunRepository(Protocol):
         receipt: GenerationAdmissionReceipt | None = None,
         target_attempt: int | None = None,
     ) -> GenerationAttemptStart: ...
+    def fence_generation_attempt(
+        self,
+        run_id: str,
+        client_message_id: str,
+        *,
+        user_id: str,
+        target_attempt: int,
+        opening: bool,
+        user_text_fingerprint: str | None,
+    ) -> GenerationResultSnapshot | None:
+        """Settle that `target_attempt` of this message ends without being admitted.
+
+        One transaction, admission's lock order (job, then run). A message turn names
+        its text by `user_text_fingerprint`; an `opening` names none. Returns None for
+        an unknown or foreign run, and for a closed run that has no job. Otherwise:
+
+        - job attempts >= target: nothing changes (that attempt was admitted).
+        - run not ACTIVE: nothing changes (closed-run retirement owns it).
+        - FAILED, retryable, target == attempts + 1: that attempt is recorded as
+          `accepted` then `failed` with retryable `GENERATION_NOT_ADMITTED`.
+        - no job and target == 1: a new job holding only that failed attempt
+          (turn number as admission would give it, `user_text == ""`; the next
+          admitted attempt fills the text).
+        - anything else: `GenerationInProgress`. A different message under the same
+          id, or a message/opening mismatch, is `IdempotencyKeyReused`.
+
+        A later admission of the fenced attempt only replays it; the next attempt
+        is admitted normally.
+        """
+        ...
+
     def commit_generation_text(
         self,
         job_id: str,

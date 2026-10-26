@@ -134,9 +134,18 @@ HTTP 표면은 `adapters/http/app.py` 하나다. 주요 경로: `/live` `/health
 `/v1/runs/{id}/messages`(+ `:stream`), `/v1/runs/{id}/events`, `/v1/runs/{id}/opening:stream`,
 `/v1/runs/{id}/generation`, `/v1/generation-results:batchGet`, `/v1/runs/{id}/lifecycle`(+ `-status`),
 `/internal/operations`, `/internal/v2/runs/{run_id}/control`, `/internal/lifecycle-completions:{claim,release,ack}`,
-`/internal/run-events:{claim,release,ack,ackBatch,resolve}`, `/v1/runs/{id}/abandon`, `…/finalize`,
+`/internal/run-events:{claim,release,ack,ackBatch,resolve}`, `/internal/generations:{recover,fence}`,
+`/v1/runs/{id}/abandon`, `…/finalize`,
 `…/end`. 계약 정본은 `docs/deployment/chat-svc-internal-api.md`이고, 서버는 브라우저 OAuth를 받지
 않는다(Platform API가 신원을 마감한 뒤 부른다).
+
+생성 시도 fence: `POST /internal/generations:fence`는 메시지의 시도 N이 접수되지 않은 채 끝났음을
+`accepted`→`failed`(retryable `GENERATION_NOT_ADMITTED`)로 확정한다. 이미 접수된 시도와 닫힌 run은 바꾸지
+않고, 늦게 온 같은 시도의 접수는 재생만 하며 다음 시도는 정상 접수된다. 같은 메시지 판정은
+`GenerationJob.same_message` 하나로, `generation_jobs.user_text_fingerprint`가 있으면 지문으로 없으면
+원문으로 비교한다. fence가 만든 job은 `user_text=""`이고 다음 접수가 원문을 채운다. 단건 조회·fence
+응답은 `userMessageFingerprint`를 싣고 batchGet 본문은 싣지 않는다. 저작(pin)된 오프닝의 retryable
+실패는 다음 요청이 저작 문구를 다음 시도로 다시 커밋한다.
 
 ### 콘텐츠 언어
 
@@ -337,7 +346,7 @@ backoffice 저작 프로젝트(`admin.authoring_projects`)는 캐릭터 × 언�
 - `relationship-quest-chat-api`(별칭 `relationship-quest-poc-api`) — FastAPI 앱
 - `relationship-quest-assessment-worker` — assessment·projection 워커
 
-DB는 baseline `0001_initial_schema` 위에 head `0028_authoring_project_locale`다. 릴리스 순서는 migrate
+DB는 baseline `0001_initial_schema` 위에 head `0029_generation_text_fingerprint`다. 릴리스 순서는 migrate
 → serve: `uv run alembic upgrade head`로 스키마를 올리고 Aggregate release를 확인한 뒤 API·worker를
 시작한다. 실제 reset·최초 promotion은 환경 확인과 별도 승인이 필요하다.
 

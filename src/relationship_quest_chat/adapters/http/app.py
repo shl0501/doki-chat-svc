@@ -25,14 +25,21 @@ import os
 import time
 import uuid
 from contextlib import aclosing, asynccontextmanager
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 import sqlalchemy as sa
 from fastapi import FastAPI, Header, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response, StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 from relationship_quest_chat.adapters.content.aggregate_repository import (
     PostgresContentRepository,
@@ -712,6 +719,35 @@ class SendMessageBody(BaseModel):
         return value
 
 
+class GenerationFenceBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ownerId: str = Field(min_length=1, max_length=128)
+    runId: str = Field(min_length=1, max_length=128)
+    clientMessageId: str = Field(min_length=1, max_length=128)
+    targetAttempt: int = Field(strict=True, ge=1, le=2**31 - 1)
+    #: Platform API의 턴 종류. 오프닝(turn 0)은 사용자 메시지가 없으므로 지문을 비운다.
+    operationKind: Literal["message", "opening"] = "message"
+    #: Platform API는 원문을 저장하지 않으므로 메시지는 지문으로만 가리킨다.
+    userMessageFingerprint: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+
+    @field_validator("ownerId", "clientMessageId", mode="before")
+    @classmethod
+    def strip_text(cls, value: object) -> object:
+        # Admission strips the same fields, so the fence names the stored values.
+        if isinstance(value, str):
+            return value.strip()
+        return value
+
+    @model_validator(mode="after")
+    def message_identity(self) -> GenerationFenceBody:
+        if self.operationKind == "opening" and self.userMessageFingerprint is not None:
+            raise ValueError("an opening fence names no user message")
+        if self.operationKind == "message" and self.userMessageFingerprint is None:
+            raise ValueError("a message fence requires userMessageFingerprint")
+        return self
+
+
 class AsideBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -976,6 +1012,7 @@ def _is_lifecycle_user_path(path: str) -> bool:
 def _requires_lifecycle_internal_auth(path: str) -> bool:
     return path in {
         "/internal/generations:recover",
+        "/internal/generations:fence",
         "/internal/run-events:resolve",
         "/internal/run-events:claim",
         "/internal/run-events:ack",
@@ -1569,6 +1606,27 @@ def generation_result_query(
         client_message_id,
         user_id=_resolve_user(x_user_id),
     )
+
+@app.post(
+    "/internal/generations:fence",
+    tags=["Dialogue"],
+    summary="미접수 생성 시도 확정",
+    description=(
+        "그 메시지의 targetAttempt 번째 시도가 접수되지 않은 채 끝났음을 확정한다. 이미 "
+        "접수됐으면 아무것도 바꾸지 않는다. 응답은 GET /v1/runs/{runId}/generation 과 같은 "
+        "본문이다."
+    ),
+)
+def generation_fence(body: GenerationFenceBody) -> dict[str, Any]:
+    return _store.fence_generation(
+        body.runId,
+        body.clientMessageId,
+        user_id=body.ownerId,
+        target_attempt=body.targetAttempt,
+        opening=body.operationKind == "opening",
+        user_text_fingerprint=body.userMessageFingerprint,
+    )
+
 
 
 @app.get(

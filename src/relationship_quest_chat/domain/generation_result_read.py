@@ -50,6 +50,19 @@ def generation_result_body(snapshot: GenerationResultSnapshot) -> dict[str, obje
     }
 
 
+def generation_point_result_body(snapshot: GenerationResultSnapshot) -> dict[str, object]:
+    """The single-message read (`GET …/generation` and the fence response).
+
+    Adds `userMessageFingerprint` to the shared body. A fingerprint-only fenced job
+    stores `userMessage == ""`, so the caller matches the message by this digest.
+    The batch contract keeps the shared body unchanged; its reader checks exact keys.
+    """
+
+    return generation_result_body(snapshot) | {
+        "userMessageFingerprint": snapshot.job.message_fingerprint()
+    }
+
+
 def _occurred_at(value: datetime | float | None) -> str:
     if isinstance(value, datetime):
         resolved = value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)

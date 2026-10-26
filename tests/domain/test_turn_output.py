@@ -1,10 +1,14 @@
+import hashlib
 from uuid import UUID
 
 import pytest
 
 from relationship_quest_chat.domain.turn_output import (
+    GenerationJob,
     GenerationStatus,
     TurnOutputEvent,
+    generation_same_message,
+    generation_user_text_fingerprint,
     public_generation_status,
     segment_dialogue,
 )
@@ -120,3 +124,32 @@ def test_hindi_danda_separates_committed_tts_sentences() -> None:
     assert segment_dialogue("आपसे मिलकर अच्छा लगा। आज का दिन कैसा रहा?") == (
         "आपसे मिलकर अच्छा लगा।", "आज का दिन कैसा रहा?"
     )
+
+
+def test_user_text_fingerprint_matches_platform_canonicalization() -> None:
+    # Platform API: sha256(" ".join(text.split()).encode()).hexdigest()
+    expected = hashlib.sha256("안녕 하세요".encode()).hexdigest()
+    assert generation_user_text_fingerprint("  안녕\n\t하세요 ") == expected
+
+
+def test_same_message_prefers_stored_fingerprint_and_falls_back_to_text() -> None:
+    fingerprint = generation_user_text_fingerprint("안녕 하세요")
+    # A fingerprint-only job keeps an empty text; the fingerprint decides.
+    assert generation_same_message("", fingerprint, text="안녕   하세요")
+    assert generation_same_message("", fingerprint, fingerprint=fingerprint)
+    assert not generation_same_message("", fingerprint, text="다른 말")
+    # Rows from before the fingerprint column compare by text, or by its digest.
+    assert generation_same_message("안녕 하세요", None, text=" 안녕 하세요")
+    assert generation_same_message("안녕 하세요", None, fingerprint=fingerprint)
+    assert not generation_same_message("안녕 하세요", None, text="안녕하세요")
+    with pytest.raises(ValueError):
+        generation_same_message("x", None)
+    with pytest.raises(ValueError):
+        generation_same_message("x", None, text="x", fingerprint=fingerprint)
+
+
+def test_job_message_fingerprint_is_absent_for_the_opening() -> None:
+    message = GenerationJob("gen", "run", 1, "m", "안녕")
+    opening = GenerationJob("gen0", "run", 0, "o", "")
+    assert message.message_fingerprint() == generation_user_text_fingerprint("안녕")
+    assert opening.message_fingerprint() is None

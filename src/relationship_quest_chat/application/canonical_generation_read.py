@@ -11,6 +11,9 @@ from relationship_quest_chat.domain.generation_result_read import (
     MAX_CANONICAL_RESULTS,
 )
 from relationship_quest_chat.domain.generation_result_read import (
+    generation_point_result_body as _generation_point_result_body,
+)
+from relationship_quest_chat.domain.generation_result_read import (
     generation_result_body as _generation_result_body,
 )
 from relationship_quest_chat.domain.turn_output import (
@@ -28,6 +31,13 @@ from relationship_quest_chat.ports.chapter_run_repository import (
 def generation_result_body(snapshot: GenerationResultSnapshot) -> dict[str, object]:
     try:
         return _generation_result_body(snapshot)
+    except ValueError as exc:
+        raise RuntimeUseCaseError(str(exc)) from exc
+
+
+def generation_point_result_body(snapshot: GenerationResultSnapshot) -> dict[str, object]:
+    try:
+        return _generation_point_result_body(snapshot)
     except ValueError as exc:
         raise RuntimeUseCaseError(str(exc)) from exc
 
@@ -99,6 +109,7 @@ __all__ = [
     "MAX_CANONICAL_RESULTS",
     "MAX_CANONICAL_RESULT_BYTES",
     "CANONICAL_RESULT_ENVELOPE_RESERVE_BYTES",
+    "generation_point_result_body",
     "generation_result_body",
     "validate_canonical_generation_request",
 ]

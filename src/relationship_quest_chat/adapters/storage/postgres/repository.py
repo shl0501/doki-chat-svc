@@ -59,6 +59,7 @@ from relationship_quest_chat.domain.content.aggregates import (
     RunContentBundle,
 )
 from relationship_quest_chat.domain.turn_output import (
+    GENERATION_NOT_ADMITTED,
     GenerationAttemptDisposition,
     GenerationAttemptStart,
     GenerationEventType,
@@ -71,7 +72,7 @@ from relationship_quest_chat.domain.turn_output import (
     TextSegment,
     TurnOutputEvent,
     character_text_segments,
-    generation_user_text_equal,
+    generation_user_text_fingerprint,
 )
 from relationship_quest_chat.operations import admission_phases
 from relationship_quest_chat.ports.chapter_run_repository import (
@@ -98,6 +99,7 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     StoredAssessmentResult,
     TurnSuperseded,
     UnknownRun,
+    validate_generation_fence,
     validate_generation_target,
     validate_lease_seconds,
     validate_run_content_bundle,
@@ -141,11 +143,23 @@ _CLAIM_GENERATION_SQL = sa.text(
         LIMIT :batch
           FOR UPDATE SKIP LOCKED
      )
-    RETURNING job_id, run_id, turn_no, client_message_id, user_text, status, attempts,
+    RETURNING job_id, run_id, turn_no, client_message_id, user_text, user_text_fingerprint,
+              status, attempts,
               context_ref, preset_id, tts_client_id, committed_turn_no, committed_segments,
               execution_mode, last_error_code, last_error_retryable, lease_expires_at
     """
 )
+
+
+class _FenceInsertRaced(Exception):
+    """An admission committed this message's job while the fence waited on the run."""
+
+
+def _require_fence_identity(job: GenerationJob, opening: bool, fingerprint: str | None) -> None:
+    if opening != (job.turn_no == 0):
+        raise IdempotencyKeyReused("client message id was reused")
+    if not opening and not job.same_message(fingerprint=fingerprint):
+        raise IdempotencyKeyReused("client message id was reused")
 
 
 def _dialogue_key(row: Mapping) -> tuple:
@@ -1226,7 +1240,6 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
         """Read a message job and its current-attempt terminal under one job-row lock."""
 
         jobs = schema.generation_jobs
-        events = schema.generation_events
         runs = schema.chapter_runs
         with self._engine.begin() as conn:
             job_query = (
@@ -1244,24 +1257,31 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
             )
             if row is None:
                 return None
-            event = (
-                conn.execute(
-                    sa.select(events)
-                    .where(
-                        events.c.job_id == row["job_id"],
-                        events.c.event_type.in_(["output_ready", "failed"]),
-                        events.c.payload["attempt"].as_integer() == int(row["attempts"]),
-                    )
-                    .order_by(events.c.event_id.desc())
-                    .limit(1)
+            return self._generation_result_snapshot(conn, row)
+
+    def _generation_result_snapshot(
+        self, conn: sa.Connection, row: Mapping
+    ) -> GenerationResultSnapshot:
+        """The job and its current-attempt terminal; the caller holds the job row."""
+        events = schema.generation_events
+        event = (
+            conn.execute(
+                sa.select(events)
+                .where(
+                    events.c.job_id == row["job_id"],
+                    events.c.event_type.in_(["output_ready", "failed"]),
+                    events.c.payload["attempt"].as_integer() == int(row["attempts"]),
                 )
-                .mappings()
-                .one_or_none()
+                .order_by(events.c.event_id.desc())
+                .limit(1)
             )
-            return GenerationResultSnapshot(
-                self._generation_job_from_row(row),
-                None if event is None else self._turn_output_event(event),
-            )
+            .mappings()
+            .one_or_none()
+        )
+        return GenerationResultSnapshot(
+            self._generation_job_from_row(row),
+            None if event is None else self._turn_output_event(event),
+        )
 
     def canonical_generation_results(
         self,
@@ -1305,6 +1325,190 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
                 is not None
             )
 
+    def fence_generation_attempt(
+        self,
+        run_id: str,
+        client_message_id: str,
+        *,
+        user_id: str,
+        target_attempt: int,
+        opening: bool,
+        user_text_fingerprint: str | None,
+    ) -> GenerationResultSnapshot | None:
+        validate_generation_fence(
+            target_attempt,
+            opening=opening,
+            user_text_fingerprint=user_text_fingerprint,
+        )
+        # A lost insert race means admission committed this job first. The second
+        # pass starts a new transaction, takes the job lock before the run lock again
+        # and sees that committed job, so one retry is enough.
+        for _ in range(2):
+            try:
+                return self._fence_generation_once(
+                    run_id,
+                    client_message_id,
+                    user_id=user_id,
+                    target_attempt=target_attempt,
+                    opening=opening,
+                    user_text_fingerprint=user_text_fingerprint,
+                )
+            except _FenceInsertRaced:
+                continue
+            except DBAPIError as error:
+                if getattr(error.orig, "sqlstate", None) in {"55P03", "40P01"}:
+                    raise GenerationInProgress(
+                        f"generation fence is contended for run: {run_id}"
+                    ) from error
+                raise
+        raise GenerationInProgress(f"generation fence is contended for run: {run_id}")
+
+    def _fence_generation_once(
+        self,
+        run_id: str,
+        client_message_id: str,
+        *,
+        user_id: str,
+        target_attempt: int,
+        opening: bool,
+        user_text_fingerprint: str | None,
+    ) -> GenerationResultSnapshot | None:
+        jobs = schema.generation_jobs
+        runs = schema.chapter_runs
+        with self._engine.begin() as conn:
+            conn.execute(sa.text("SET LOCAL lock_timeout = '5000ms'"))
+            owner = conn.execute(
+                sa.select(runs.c.user_id).where(runs.c.id == run_id)
+            ).scalar_one_or_none()
+            if owner is None or owner != user_id:
+                return None
+            # Admission's order: the message's job row, then the run row. The fence
+            # takes no lifecycle-command check: it admits nothing.
+            existing = (
+                conn.execute(
+                    sa.select(jobs)
+                    .where(jobs.c.run_id == run_id, jobs.c.client_message_id == client_message_id)
+                    .with_for_update()
+                )
+                .mappings()
+                .one_or_none()
+            )
+            if existing is not None:
+                job = self._generation_job_from_row(existing)
+                _require_fence_identity(job, opening, user_text_fingerprint)
+                if job.attempts >= target_attempt:
+                    return self._generation_result_snapshot(conn, existing)
+                if not (
+                    job.status is GenerationStatus.FAILED
+                    and job.last_error_retryable is True
+                    and target_attempt == job.attempts + 1
+                ):
+                    raise GenerationInProgress(
+                        "generation target attempt does not match current state"
+                    )
+                status = conn.execute(
+                    sa.select(runs.c.status).where(runs.c.id == run_id).with_for_update()
+                ).scalar_one()
+                if status != ChapterStatus.ACTIVE.value:
+                    return self._generation_result_snapshot(conn, existing)
+                values: dict[str, object] = {
+                    "attempts": target_attempt,
+                    "status": GenerationStatus.FAILED.value,
+                    "execution_mode": GenerationExecutionMode.INLINE.value,
+                    "lease_expires_at": None,
+                    "last_error_code": GENERATION_NOT_ADMITTED,
+                    "last_error_retryable": True,
+                    "updated_at": sa.func.now(),
+                }
+                row = (
+                    conn.execute(
+                        sa.update(jobs)
+                        .where(jobs.c.job_id == existing["job_id"])
+                        .values(**values)
+                        .returning(jobs)
+                    )
+                    .mappings()
+                    .one()
+                )
+                self._record_unadmitted_attempt(conn, row)
+                return self._generation_result_snapshot(conn, row)
+            validate_generation_target(target_attempt, None)
+            run = (
+                conn.execute(
+                    sa.select(runs.c.current_turn_no, runs.c.status)
+                    .where(runs.c.id == run_id)
+                    .with_for_update()
+                )
+                .mappings()
+                .one()
+            )
+            if run["status"] != ChapterStatus.ACTIVE.value:
+                # Same as the read: a closed run without this job is 404, and the
+                # caller's closed-run retirement takes it from there.
+                return None
+            row = (
+                conn.execute(
+                    pg_insert(jobs)
+                    .values(
+                        job_id=f"gen_{uuid4().hex}",
+                        run_id=run_id,
+                        turn_no=0 if opening else int(run["current_turn_no"]) + 1,
+                        client_message_id=client_message_id,
+                        # Real messages are never empty (min_length=1), so "" marks a
+                        # job whose text arrives with its next admitted attempt.
+                        user_text="",
+                        user_text_fingerprint=None if opening else user_text_fingerprint,
+                        attempts=1,
+                        execution_mode=GenerationExecutionMode.INLINE.value,
+                        status=GenerationStatus.FAILED.value,
+                        last_error_code=GENERATION_NOT_ADMITTED,
+                        last_error_retryable=True,
+                    )
+                    .on_conflict_do_nothing()
+                    .returning(jobs)
+                )
+                .mappings()
+                .one_or_none()
+            )
+            if row is None:
+                raced = conn.execute(
+                    sa.select(jobs.c.job_id).where(
+                        jobs.c.run_id == run_id, jobs.c.client_message_id == client_message_id
+                    )
+                ).scalar_one_or_none()
+                if raced is None:
+                    # Another client message already holds this run's opening.
+                    raise GenerationInProgress(f"generation already active for run: {run_id}")
+                raise _FenceInsertRaced()
+            self._record_unadmitted_attempt(conn, row)
+            return self._generation_result_snapshot(conn, row)
+
+    def _record_unadmitted_attempt(self, conn: sa.Connection, row: Mapping) -> None:
+        """Write the fenced attempt as an ordinary accepted-then-failed attempt.
+
+        Replay, `/internal/generations:recover` and run-event receipts all key a
+        terminal on its attempt's `accepted`, so the fence writes both instead of a
+        bare `failed`. Both stream routes run inline (the worker is gone), so the
+        attempt that never arrived was an inline one.
+        """
+        attempt = int(row["attempts"])
+        self._insert_generation_event(
+            conn,
+            row,
+            "accepted",
+            {
+                "status": "GENERATING",
+                "attempt": attempt,
+                "executionMode": GenerationExecutionMode.INLINE.value,
+            },
+        )
+        self._insert_generation_event(
+            conn,
+            row,
+            "failed",
+            {"errorCode": GENERATION_NOT_ADMITTED, "retryable": True, "attempt": attempt},
+        )
+
     @admission.map_admission_error
     def start_generation_attempt(
         self,
@@ -1331,7 +1535,7 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
                 .one_or_none()
             )
             if existing is not None:
-                if not generation_user_text_equal(existing["user_text"], user_text):
+                if not self._generation_job_from_row(existing).same_message(text=user_text):
                     raise IdempotencyKeyReused("client message id was reused")
                 validate_generation_target(target_attempt, self._generation_job_from_row(existing))
                 if target_attempt == int(existing["attempts"]):
@@ -1441,6 +1645,10 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
                     "last_error_retryable": None,
                     "updated_at": sa.func.now(),
                 }
+                if existing["user_text"] == "":
+                    # A fingerprint-only fence created this job; the fingerprint
+                    # matched above, so the text it never had is this one.
+                    values["user_text"] = user_text
                 row = (
                     conn.execute(
                         sa.update(jobs)
@@ -1505,6 +1713,7 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
                         turn_no=int(run["current_turn_no"]) + 1,
                         client_message_id=client_message_id,
                         user_text=user_text,
+                        user_text_fingerprint=generation_user_text_fingerprint(user_text),
                         tts_client_id=tts_client_id,
                         attempts=1,
                         execution_mode=execution_mode.value,
@@ -1635,13 +1844,13 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
             if pinned:
                 if opening is not None:
                     return receipt.capture(
-                        self._replay_opening_row(
+                        self._existing_pinned_opening(
                             conn,
                             opening,
-                            execution_mode,
-                            tts_client_id,
-                            lease_seconds,
-                            retry=False,
+                            run_active=str(run_row["status"]) == ChapterStatus.ACTIVE.value,
+                            execution_mode=execution_mode,
+                            tts_client_id=tts_client_id,
+                            opening_text=str(pinned),
                         )
                     )
                 if str(run_row["status"]) != ChapterStatus.ACTIVE.value:
@@ -2068,6 +2277,76 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
             accepted=accepted,
         )
 
+    def _existing_pinned_opening(
+        self,
+        conn: sa.Connection,
+        row: Mapping,
+        *,
+        run_active: bool,
+        execution_mode: GenerationExecutionMode,
+        tts_client_id: str | None,
+        opening_text: str,
+    ) -> GenerationAttemptStart:
+        """An authored opening never regenerates, but a retryable failure still retries.
+
+        `retry=False` keeps a run with a stored opening from ever reaching the writer.
+        A retryable FAILED row (only a fenced, never-admitted attempt produces one
+        here) follows the same retry rule as every other turn: the next attempt is
+        admitted — and for an authored opening that means committing the text again.
+        The caller holds the opening row and the run row.
+        """
+        if not (
+            row["status"] == GenerationStatus.FAILED.value and row["last_error_retryable"] is True
+        ):
+            return self._replay_opening_row(
+                conn, row, execution_mode, tts_client_id, 0, retry=False
+            )
+        if not run_active:
+            raise OpeningWindowClosed(f"opening window closed for run: {row['run_id']}")
+        self._require_no_lifecycle_command(conn, row["run_id"])
+        attempt = int(row["attempts"]) + 1
+        segments = character_text_segments(opening_text)
+        committed = [{"segmentId": item.segment_id, "text": item.text} for item in segments]
+        updated = (
+            conn.execute(
+                sa.update(schema.generation_jobs)
+                .where(schema.generation_jobs.c.job_id == row["job_id"])
+                .values(
+                    attempts=attempt,
+                    execution_mode=execution_mode.value,
+                    tts_client_id=tts_client_id,
+                    status=GenerationStatus.READY.value,
+                    committed_turn_no=0,
+                    committed_segments=committed,
+                    lease_expires_at=None,
+                    last_error_code=None,
+                    last_error_retryable=None,
+                    updated_at=sa.func.now(),
+                )
+                .returning(schema.generation_jobs)
+            )
+            .mappings()
+            .one()
+        )
+        # Same frame as the first authored commit: no `accepted`, one `output_ready`.
+        terminal = self._insert_generation_event(
+            conn,
+            updated,
+            GenerationEventType.OUTPUT_READY.value,
+            {
+                "attempt": attempt,
+                "turnNo": 0,
+                "executionMode": execution_mode.value,
+                "segments": committed,
+                "source": OpeningSource.PINNED.value,
+            },
+        )
+        return GenerationAttemptStart(
+            self._generation_job_from_row(updated),
+            GenerationAttemptDisposition.READY_SPEAK,
+            terminal=terminal,
+        )
+
     def _synthesize_pinned_opening(
         self,
         conn: sa.Connection,
@@ -2080,8 +2359,13 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
     ) -> GenerationAttemptStart:
         existing = self._opening_job_row(conn, run_id)
         if existing is not None:
-            return self._replay_opening_row(
-                conn, existing, execution_mode, tts_client_id, 0, retry=False
+            return self._existing_pinned_opening(
+                conn,
+                existing,
+                run_active=True,
+                execution_mode=execution_mode,
+                tts_client_id=tts_client_id,
+                opening_text=opening_text,
             )
         segments = character_text_segments(opening_text)
         committed = [{"segmentId": item.segment_id, "text": item.text} for item in segments]
@@ -2113,8 +2397,13 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
             existing = self._opening_job_row(conn, run_id)
             if existing is None:
                 raise GenerationInProgress(f"generation already active for run: {run_id}")
-            return self._replay_opening_row(
-                conn, existing, execution_mode, tts_client_id, 0, retry=False
+            return self._existing_pinned_opening(
+                conn,
+                existing,
+                run_active=True,
+                execution_mode=execution_mode,
+                tts_client_id=tts_client_id,
+                opening_text=opening_text,
             )
         # 저작된 첫 마디는 생성 시도가 없다 — GENERATING 을 거친 적 없는 턴에 `accepted`
         # 를 지어내지 않는다. 준비된 턴은 `output_ready` 한 프레임이고, 그 프레임이
@@ -2747,6 +3036,7 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
             last_error_code=row["last_error_code"],
             last_error_retryable=row["last_error_retryable"],
             lease_expires_at=row["lease_expires_at"],
+            user_text_fingerprint=row["user_text_fingerprint"],
         )
 
     @staticmethod

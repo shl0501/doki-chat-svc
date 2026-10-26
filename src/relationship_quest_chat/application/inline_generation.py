@@ -53,7 +53,6 @@ from relationship_quest_chat.domain.turn_output import (
     TtsDispatchMode,
     TurnOutputEvent,
     character_text_segments,
-    generation_user_text_equal,
 )
 from relationship_quest_chat.operations import admission_phases
 from relationship_quest_chat.operations.events import (
@@ -276,7 +275,7 @@ class InlineGenerationService:
             self._repository.generation_job_for_message, run_id, client_message_id
         )
         if existing is not None:
-            if not generation_user_text_equal(existing.user_text, user_text):
+            if not existing.same_message(text=user_text):
                 raise IdempotencyKeyReused("client message id was reused")
         validate_generation_target(target_attempt, existing)
         if existing is not None and target_attempt == existing.attempts:

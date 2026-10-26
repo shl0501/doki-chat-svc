@@ -318,6 +318,25 @@ class RunStore:
             run_id, client_message_id, user_id=user_id
         )
 
+    def fence_generation(
+        self,
+        run_id: str,
+        client_message_id: str,
+        *,
+        user_id: str,
+        target_attempt: int,
+        opening: bool,
+        user_text_fingerprint: str | None,
+    ) -> dict[str, Any]:
+        return self._query.fence_generation(
+            run_id,
+            client_message_id,
+            user_id=user_id,
+            target_attempt=target_attempt,
+            opening=opening,
+            user_text_fingerprint=user_text_fingerprint,
+        )
+
     def canonical_generation_results(
         self,
         references: tuple[GenerationReference, ...],

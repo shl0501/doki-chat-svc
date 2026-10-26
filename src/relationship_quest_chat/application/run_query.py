@@ -5,7 +5,7 @@ from typing import Any
 
 from relationship_quest_chat.application.canonical_generation_read import (
     CanonicalGenerationRead,
-    generation_result_body,
+    generation_point_result_body,
 )
 from relationship_quest_chat.application.errors import RunNotFound, RuntimeUseCaseError
 from relationship_quest_chat.application.run_handle import RunHandle
@@ -90,7 +90,36 @@ class RunQuery:
         )
         if result is None:
             raise RunNotFound(f"{run_id}/{client_message_id}")
-        return generation_result_body(result)
+        return generation_point_result_body(result)
+
+    def fence_generation(
+        self,
+        run_id: str,
+        client_message_id: str,
+        *,
+        user_id: str,
+        target_attempt: int,
+        opening: bool,
+        user_text_fingerprint: str | None,
+    ) -> dict[str, Any]:
+        """Settle that `target_attempt` of this message ends unadmitted, then read it back.
+
+        The body is the `generation_result` body, so the caller reads both with one
+        parser. A missing or foreign run, or a closed run without a job, is 404 like
+        that read.
+        """
+
+        result = self._handle._repository.fence_generation_attempt(
+            run_id,
+            client_message_id,
+            user_id=user_id,
+            target_attempt=target_attempt,
+            opening=opening,
+            user_text_fingerprint=user_text_fingerprint,
+        )
+        if result is None:
+            raise RunNotFound(f"{run_id}/{client_message_id}")
+        return generation_point_result_body(result)
 
     def canonical_generation_results(
         self,
