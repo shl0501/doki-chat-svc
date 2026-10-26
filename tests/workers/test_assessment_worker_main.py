@@ -100,3 +100,26 @@ def test_check_mode_normalizes_alembic_command_error_and_disposes(monkeypatch, c
     assert worker_main.main(["--check"]) == worker_main.EXIT_MISCONFIGURED
     assert "alembic invalid" in capsys.readouterr().err
     assert disposed == [True]
+
+
+def test_worker_repository_takes_storage_flags_from_settings(monkeypatch) -> None:
+    settings = _settings(RQC_RUN_EVENTS_ENABLED="true", RQC_SESSION_HEADS_ENABLED="false")
+    engine = SimpleNamespace(dispose=lambda: None)
+    received: list[dict[str, object]] = []
+
+    def capture(_engine, **kwargs):
+        received.append(kwargs)
+        raise RuntimeError("stop after construction")
+
+    monkeypatch.setattr(worker_main.RuntimeSettings, "from_env", lambda: settings)
+    monkeypatch.setattr(worker_main, "build_postgres_engine", lambda *_args, **_kwargs: engine)
+    monkeypatch.setattr(worker_main, "PostgresChapterRunRepository", capture)
+
+    assert worker_main.main(["--once"]) == worker_main.EXIT_MISCONFIGURED
+    assert received == [
+        {
+            "run_events_enabled": True,
+            "session_heads_enabled": False,
+            "execution_state_enabled": settings.execution_state_enabled,
+        }
+    ]

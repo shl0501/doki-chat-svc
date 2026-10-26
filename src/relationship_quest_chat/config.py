@@ -309,8 +309,11 @@ class RuntimeSettings:
     provider_rpm: int = 0
     provider_tpm: int = 0
     generation_fleet_budget_path: str | None = None
-    run_events_enabled: bool = True
-    chip_run_events_publish: bool = True
+    # run-events outbox 생산자. 소비자 api-svc `CHAT_RUN_EVENTS_ENABLED`(기본 false)와
+    # 같은 값이어야 한다 — 생산만 켜면 ACK 가 없어 `generation_delivery` 예약(한도
+    # 10,000)이 쌓이고 다 차면 새 생성을 전부 거절한다(2026-10-25 dev).
+    run_events_enabled: bool = False
+    chip_run_events_publish: bool = False
     session_heads_enabled: bool = True
     execution_state_enabled: bool = True
     process_owned_generation_enabled: bool = True
@@ -356,8 +359,8 @@ class RuntimeSettings:
             provider_rpm=provider_budget.requests_per_minute,
             provider_tpm=provider_budget.tokens_per_minute,
             generation_fleet_budget_path=_optional(env, "RQC_GENERATION_FLEET_BUDGET_PATH"),
-            run_events_enabled=_boolean(env, "RQC_RUN_EVENTS_ENABLED", True),
-            chip_run_events_publish=_boolean(env, "RQC_CHIP_RUN_EVENTS_PUBLISH", True),
+            run_events_enabled=_boolean(env, "RQC_RUN_EVENTS_ENABLED", False),
+            chip_run_events_publish=_boolean(env, "RQC_CHIP_RUN_EVENTS_PUBLISH", False),
             session_heads_enabled=_boolean(env, "RQC_SESSION_HEADS_ENABLED", True),
             execution_state_enabled=_boolean(env, "RQC_EXECUTION_STATE_ENABLED", True),
             process_owned_generation_enabled=_boolean(

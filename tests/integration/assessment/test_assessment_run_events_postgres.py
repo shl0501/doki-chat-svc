@@ -33,6 +33,9 @@ from tests.support.worker_harness import (
 
 pytestmark = pytest.mark.pg
 
+# 칩 outbox 발행은 기본 꺼짐(api-svc 소비자와 짝). 발행 경로를 보는 테스트는 켜서 넘긴다.
+_PUBLISHING = WorkerConfig(batch_size=len(WORKER_TURNS), chip_run_events_publish=True)
+
 
 @pytest.fixture
 def chip_run(pg_clean):
@@ -74,7 +77,7 @@ def _outbox(engine):
 def test_projected_chip_is_persisted_and_claimed_through_the_internal_feed(pg_clean, chip_run):
     repository, pipeline, run_id = chip_run
     job = _commit_turn(repository, run_id)
-    assert assessment_worker(repository, pipeline).run_once() == 1
+    assert assessment_worker(repository, pipeline, config=_PUBLISHING).run_once() == 1
 
     chip, = _chips(repository, run_id)
     sse_payload = json.loads(next(
@@ -206,7 +209,7 @@ def test_chips_are_fifo_and_do_not_wait_for_a_run_state_predecessor(pg_clean, ch
     with pg_clean.begin() as conn:
         store.persist_state(conn, state(1))
 
-    worker = assessment_worker(repository, pipeline)
+    worker = assessment_worker(repository, pipeline, config=_PUBLISHING)
     for index in range(2):
         _commit_turn(repository, run_id, index)
         assert worker.run_once() == 1

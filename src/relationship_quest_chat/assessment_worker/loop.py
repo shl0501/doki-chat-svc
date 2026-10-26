@@ -92,7 +92,7 @@ class WorkerConfig:
     backoff_base_seconds: float = 2.0  # retry n → base * 2**(n-1)
     backoff_max_seconds: float = 60.0
     retry_budget_seconds: float = 300.0
-    chip_run_events_publish: bool = True
+    chip_run_events_publish: bool = False
 
     def __post_init__(self) -> None:
         for name in ("batch_size", "max_in_flight", "max_attempts"):

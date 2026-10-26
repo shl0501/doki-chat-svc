@@ -9,7 +9,7 @@ DEPLOYED = ["prod", "dev"]
 ENVIRONMENTS = ["prod", "dev", "local"]
 
 
-@pytest.mark.parametrize("value, expected", [(None, True), ("true", True), ("false", False)])
+@pytest.mark.parametrize("value, expected", [(None, False), ("true", True), ("false", False)])
 def test_chip_run_events_publish_setting(value, expected) -> None:
     env = {} if value is None else {"RQC_CHIP_RUN_EVENTS_PUBLISH": value}
     assert settings_from(env).chip_run_events_publish is expected
@@ -367,23 +367,25 @@ def test_job_error_names_both_env_var_forms(deployed_env: str, role: str) -> Non
     assert "CHAT_DB_HOST" in message
 
 
-def test_concurrency_storage_flags_default_on_and_reach_http_repository(monkeypatch):
+def test_concurrency_storage_flags_defaults_and_reach_http_repository(monkeypatch):
     from relationship_quest_chat.adapters.http import app as app_module
 
     defaults = RuntimeSettings.from_env()
-    assert defaults.run_events_enabled is True
+    # run-events 는 api-svc 소비자(CHAT_RUN_EVENTS_ENABLED, 기본 false)와 짝이라 꺼진 채로 시작한다.
+    assert defaults.run_events_enabled is False
+    assert defaults.chip_run_events_publish is False
     assert defaults.session_heads_enabled is True
     assert defaults.execution_state_enabled is True
     monkeypatch.setenv("RQC_ENV", "local")
     monkeypatch.setenv("RQC_AUTH_MODE", "local")
     monkeypatch.setenv("RQC_DATABASE_URL", "postgresql+psycopg://unused:unused@localhost/unused")
-    monkeypatch.setenv("RQC_RUN_EVENTS_ENABLED", "false")
+    monkeypatch.setenv("RQC_RUN_EVENTS_ENABLED", "true")
     monkeypatch.setenv("RQC_SESSION_HEADS_ENABLED", "false")
     monkeypatch.setenv("RQC_EXECUTION_STATE_ENABLED", "false")
     store = app_module._build_default_store()
     repository = store._repository
     try:
-        assert repository._run_events_enabled is False
+        assert repository._run_events_enabled is True
         assert repository.session_heads_enabled is False
         assert repository.execution_state_enabled is False
     finally:

@@ -323,7 +323,7 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
         self,
         engine: sa.Engine,
         *,
-        run_events_enabled: bool = True,
+        run_events_enabled: bool = False,
         session_heads_enabled: bool = True,
         execution_state_enabled: bool = True,
     ) -> None:
@@ -354,7 +354,7 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
             )
         return cls(
             sa.create_engine(url, future=True),
-            run_events_enabled=os.getenv("RQC_RUN_EVENTS_ENABLED", "true").lower() == "true",
+            run_events_enabled=os.getenv("RQC_RUN_EVENTS_ENABLED", "false").lower() == "true",
             session_heads_enabled=os.getenv("RQC_SESSION_HEADS_ENABLED", "true").lower() == "true",
             execution_state_enabled=(
                 os.getenv("RQC_EXECUTION_STATE_ENABLED", "true").lower() == "true"

@@ -79,7 +79,13 @@ def main(argv: list[str] | None = None) -> int:
             finally:
                 engine.dispose()
                 engine = None
-        repository = PostgresChapterRunRepository(engine)
+        # API 와 같은 설정에서 플래그를 받는다 — 생성자 기본값에 기대면 env 로 끌 수 없다.
+        repository = PostgresChapterRunRepository(
+            engine,
+            run_events_enabled=settings.run_events_enabled,
+            session_heads_enabled=settings.session_heads_enabled,
+            execution_state_enabled=settings.execution_state_enabled,
+        )
         # `EnvRoleClientFactory`가 `.env`/모델 설정의 apiKeyEnv를 읽는다 — 키가 없으면
         # 여기서 안내 메시지와 함께 죽는다(API의 503 PROVIDER_UNCONFIGURED와 같은 원인).
         pipeline_factory = PipelineFactory(EnvRoleClientFactory())

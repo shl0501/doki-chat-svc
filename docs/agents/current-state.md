@@ -347,7 +347,8 @@ DB는 baseline `0001_initial_schema` 위에 head `0028_authoring_project_locale`
 RQC_INLINE_GENERATION_MAX_IN_FLIGHT=8 / _MAX_WAITERS=16 / _WAIT_TIMEOUT_SECONDS=0.25
 RQC_INLINE_DB_MAX_CONCURRENCY=8
 RQC_LIFECYCLE_COMMANDS_ENABLED=false        # 켜야 lifecycle 명령 수용
-RQC_RUN_EVENTS_ENABLED=true, RQC_SESSION_HEADS_ENABLED=true, RQC_EXECUTION_STATE_ENABLED=true
+RQC_RUN_EVENTS_ENABLED=false, RQC_CHIP_RUN_EVENTS_PUBLISH=false   # api-svc CHAT_RUN_EVENTS_ENABLED 와 같은 값
+RQC_SESSION_HEADS_ENABLED=true, RQC_EXECUTION_STATE_ENABLED=true
 RQC_PROCESS_OWNED_GENERATION_ENABLED=true
 RQC_ENV=prod|dev|local                      # 필수, 기본값 없음; prod·dev 는 같은 배포 규칙
 RQC_TEXT_ONLY_BETA=false                    # 독립 스위치, 어느 환경에서도 강제되지 않음
