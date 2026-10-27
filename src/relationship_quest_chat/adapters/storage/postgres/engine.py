@@ -13,6 +13,19 @@ from relationship_quest_chat.operations.events import emit_operational_event
 
 _LOGGER = logging.getLogger(__name__)
 
+# TCP keepalive (libpq). When the database host restarts without closing our sockets
+# (RDS instance recovery), a connection waiting for a reply never hears back:
+# statement_timeout is enforced by the server that is gone and pool_pre_ping only runs
+# at checkout.  The stuck call then pins a bounded-runner slot forever — on 2026-10-26
+# dev every /internal/run-events:claim returned 503 until the task was replaced.
+# Probing the idle socket makes the kernel fail it in ~60s (30 + 3 x 10).
+_TCP_KEEPALIVE = {
+    "keepalives": 1,
+    "keepalives_idle": 30,
+    "keepalives_interval": 10,
+    "keepalives_count": 3,
+}
+
 
 class ObservedQueuePool(QueuePool):
     """Time acquiring a checkout, including connect/pre-ping, excluding query execution."""
@@ -58,6 +71,7 @@ def build_postgres_engine(settings: RuntimeSettings, *, role: DatabaseRole) -> s
             "connect_timeout": settings.db_connect_timeout_seconds,
             "application_name": f"relationship-quest-chat-{role}",
             "options": f"-c statement_timeout={settings.db_statement_timeout_ms}",
+            **_TCP_KEEPALIVE,
         },
     )
 

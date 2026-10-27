@@ -52,6 +52,10 @@ def test_build_runtime_engine_uses_bounded_pool_and_postgres_timeouts(
             "connect_timeout": 9,
             "application_name": "relationship-quest-chat-runtime",
             "options": "-c statement_timeout=4567",
+            "keepalives": 1,
+            "keepalives_idle": 30,
+            "keepalives_interval": 10,
+            "keepalives_count": 3,
         },
     }
 
