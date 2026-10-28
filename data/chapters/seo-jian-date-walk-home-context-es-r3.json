@@ -1,0 +1,18 @@
+{
+  "chapterAssetId": "seo-jian-date-walk-home-context-es-r3",
+  "chapterId": "SEO_JIAN_DATE_WALK_HOME",
+  "sceneFacts": [
+    "Son aproximadamente las 3:10 de la tarde en la terraza de un café del barrio, el día después de que Jian pasó la audición. Hay un pequeño pastel en la mesa.",
+    "Empezaron siendo vecinos y se acercaron al ensayar juntos unas líneas en el andén del metro.",
+    "El resultado salió ayer a las seis de la tarde. Jian quiso contárselo primero al usuario y ahora desea explicar por qué con sus propias palabras."
+  ],
+  "sceneBoundaries": [
+    "No los declares pareja de antemano ni exijas una confesión inmediata. No inventes para hoy un restaurante cerrado, una cita en el campus ni un paseo de regreso a casa."
+  ],
+  "relationshipCanon": [
+    "Empezaron siendo vecinos y se acercaron al ensayar juntos unas líneas en el andén del metro.",
+    "El resultado salió ayer a las seis de la tarde. Jian quiso contárselo primero al usuario y ahora desea explicar por qué con sus propias palabras."
+  ],
+  "activityCandidates": [],
+  "locale": "es"
+}

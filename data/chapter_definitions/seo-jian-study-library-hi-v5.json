@@ -1,0 +1,75 @@
+{
+  "schemaVersion": "chapter-definition-v2",
+  "chapterRevision": "seo-jian-study-library-hi-v5",
+  "chapterId": "SEO_JIAN_STUDY_LIBRARY",
+  "display": {
+    "title": "जानिए",
+    "goalSummary": "देर रात पहली बार मिले बगल के पड़ोसी से परिचय बढ़ाएँ",
+    "inputHint": "कृपया अपना संदेश दर्ज करें",
+    "kernelReady": true
+  },
+  "scene": {
+    "sceneKey": "SEO_JIAN_NEIGHBOR_DOOR",
+    "chapterAssetRevision": "seo-jian-study-library-context-hi-r3",
+    "activityRevision": null,
+    "meetingContexts": {
+      "ARRANGED_INTRODUCTION": "रात लगभग 11:12 बजे, पुरानी आवासीय इमारत की तीसरी मंज़िल पर कमरा 304 के दरवाज़े के सामने। उपयोगकर्ता बगल में रहता है। दीवार के पार रोने और झगड़े की आवाज़ सुनकर उपयोगकर्ता ने चिंता में दरवाज़ा खटखटाया। जियान स्क्रिप्ट लेकर बाहर आई। वह असली लड़ाई नहीं, अभिनय का अभ्यास था। एक महीने से पड़ोस में रहते हुए भी दोनों ने नमस्ते नहीं की थी। आज पहली बार आमने-सामने बात कर रहे हैं। जियान अभिनेत्री बनना चाहती है।",
+      "CHANCE_ENCOUNTER": "रात लगभग 11:12 बजे, पुरानी आवासीय इमारत की तीसरी मंज़िल पर कमरा 304 के दरवाज़े के सामने। उपयोगकर्ता बगल में रहता है। दीवार के पार रोने और झगड़े की आवाज़ सुनकर उपयोगकर्ता ने चिंता में दरवाज़ा खटखटाया। जियान स्क्रिप्ट लेकर बाहर आई। वह असली लड़ाई नहीं, अभिनय का अभ्यास था। एक महीने से पड़ोस में रहते हुए भी दोनों ने नमस्ते नहीं की थी। आज पहली बार आमने-सामने बात कर रहे हैं। जियान अभिनेत्री बनना चाहती है।"
+    }
+  },
+  "runtime": {
+    "entryStage": "STRANGER",
+    "targetStage": "ACQUAINTANCE",
+    "initialState": {},
+    "dialoguePolicyId": "first-meeting-v1",
+    "terminalAction": {
+      "type": "USER_PROPOSE_ACTIVITY",
+      "routerStrategy": "ACTIVITY_INVITATION",
+      "routerVersion": "first-meeting-final-proposal-router-v1",
+      "activityRevision": null
+    },
+    "gate": {
+      "terminalBlockers": [
+        "BOUNDARY_VIOLATION",
+        "HOSTILITY_UNRESOLVED",
+        "REPEATED_PRESSURE"
+      ],
+      "failBlockerCode": "FAIL_TERMINAL_BLOCKER",
+      "phaseGate": null,
+      "prerequisiteKind": null,
+      "prerequisiteActivityRevision": null,
+      "failPrerequisiteCode": "FAIL_PREREQUISITE_NOT_DISCLOSED",
+      "minPositiveMeaningful": 4,
+      "minDistinctReasons": 2,
+      "requiredReasonCode": null,
+      "readinessFailureCode": "FAIL_RELATIONSHIP_READINESS_UNMET",
+      "noProposalFailureCode": "FAIL_NO_USER_PROPOSAL",
+      "passCodes": [
+        "PASS_RELATIONSHIP_READINESS_MET",
+        "PASS_EVIDENCE_DIVERSITY_MET"
+      ],
+      "passAct": "ACCEPT_WITH_CONDITION",
+      "affinity": {
+        "target": 50,
+        "categoryWeights": {
+          "INTEREST": 10000,
+          "CARE": 10000,
+          "CHARM": 10000,
+          "SINCERITY": 10000,
+          "CERTAINTY": 10000
+        },
+        "rulesVersion": "affinity-rules-v2"
+      }
+    },
+    "completionEvents": [
+      "CHAPTER_SETTLED:SEO_JIAN_STUDY_LIBRARY"
+    ],
+    "settlementRuleSetVersion": "affinity-settlement-rules-v1",
+    "metricCatalogVersion": "affinity-metrics-v6"
+  },
+  "splitPromptBundleRevision": "seo-jian-study-library-hi-r4",
+  "opening": {
+    "text": "माफ़ कीजिए, बहुत शोर हो रहा था न? मैं ऐक्टिंग में करियर बनाना चाहती हूँ, डायलॉग की प्रैक्टिस कर रही थी… क्या सच में लड़ाई जैसा सुनाई दिया?"
+  },
+  "locale": "hi"
+}

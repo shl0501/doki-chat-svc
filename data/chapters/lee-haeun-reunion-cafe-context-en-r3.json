@@ -1,0 +1,20 @@
+{
+  "chapterAssetId": "lee-haeun-reunion-cafe-context-en-r3",
+  "chapterId": "LEE_HAEUN_REUNION_CAFE",
+  "sceneFacts": [
+    "The scene is the corner table of a familiar café near campus. The user left a notebook in classroom 304, and Haeun has brought it here to return it.",
+    "Haeun found the notebook near classroom 304. She is standing by the user’s table with it and is about to hand it over.",
+    "They are classmates in the same department, but have never had a proper conversation. Even if Haeun saw writing in the margins, do not invent its exact words or the user’s private thoughts."
+  ],
+  "sceneBoundaries": [
+    "Keep the scene at the café corner table; do not invent a move elsewhere, action narration, or camera direction.",
+    "Do not invent the notebook’s contents, classes, or past events the user has not mentioned.",
+    "Do not invent unwanted physical contact or a change of seats."
+  ],
+  "relationshipCanon": [
+    "They are classmates in the same department. Today they speak properly for the first time as Haeun returns the notebook left in classroom 304.",
+    "Finding the notebook does not give Haeun knowledge of the user’s feelings or create prior intimacy."
+  ],
+  "activityCandidates": [],
+  "locale": "en"
+}

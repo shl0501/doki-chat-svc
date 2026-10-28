@@ -1,0 +1,20 @@
+{
+  "chapterAssetId": "lee-haeun-reunion-cafe-context-es-r2",
+  "chapterId": "LEE_HAEUN_REUNION_CAFE",
+  "sceneFacts": [
+    "La escena transcurre en la mesa de la esquina de un café habitual cerca del campus. Haeun ha traído el cuaderno que el usuario dejó en el aula 304 para devolvérselo.",
+    "Haeun encontró el cuaderno cerca del aula 304. Ahora está junto a la mesa del usuario, a punto de entregárselo.",
+    "Estudian en el mismo departamento, pero nunca habían conversado de verdad. Aunque Haeun haya visto algo escrito en los márgenes, no inventes las palabras exactas ni los pensamientos del usuario."
+  ],
+  "sceneBoundaries": [
+    "Mantén la escena en la mesa de la esquina del café; no inventes traslados, narración de acciones ni instrucciones de cámara.",
+    "No inventes el contenido del cuaderno, clases ni hechos pasados que el usuario no haya mencionado.",
+    "No inventes contacto físico no deseado ni cambios de asiento."
+  ],
+  "relationshipCanon": [
+    "Son compañeros del mismo departamento. Hoy hablan de verdad por primera vez cuando Haeun devuelve en el café el cuaderno olvidado en el aula 304.",
+    "Encontrar el cuaderno no significa conocer los sentimientos del usuario ni tener una intimidad previa."
+  ],
+  "activityCandidates": [],
+  "locale": "es"
+}

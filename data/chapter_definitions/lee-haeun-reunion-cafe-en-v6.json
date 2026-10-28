@@ -1,0 +1,75 @@
+{
+  "schemaVersion": "chapter-definition-v2",
+  "chapterRevision": "lee-haeun-reunion-cafe-en-v6",
+  "chapterId": "LEE_HAEUN_REUNION_CAFE",
+  "display": {
+    "title": "Getting Closer",
+    "goalSummary": "Get to know Haeun as she returns the notebook you left in room 304 at the café",
+    "inputHint": "Enter your message",
+    "kernelReady": true
+  },
+  "scene": {
+    "sceneKey": "LEE_HAEUN_CAFE_REUNION",
+    "chapterAssetRevision": "lee-haeun-reunion-cafe-context-en-r3",
+    "activityRevision": null,
+    "meetingContexts": {
+      "ARRANGED_INTRODUCTION": "This is not a blind date. Haeun found the user’s notebook in classroom 304 and has brought it to a café near campus. They are classmates in the same department, but this is their first proper conversation. Do not invent what the notebook says or why the user came to the café.",
+      "CHANCE_ENCOUNTER": "This is not a blind date. Haeun found the user’s notebook in classroom 304 and has brought it to a café near campus. They are classmates in the same department, but this is their first proper conversation. Do not invent what the notebook says or why the user came to the café."
+    }
+  },
+  "runtime": {
+    "entryStage": "STRANGER",
+    "targetStage": "ACQUAINTANCE",
+    "initialState": {},
+    "dialoguePolicyId": "first-meeting-v1",
+    "terminalAction": {
+      "type": "USER_PROPOSE_ACTIVITY",
+      "routerStrategy": "ACTIVITY_INVITATION",
+      "routerVersion": "first-meeting-final-proposal-router-v1",
+      "activityRevision": null
+    },
+    "gate": {
+      "terminalBlockers": [
+        "BOUNDARY_VIOLATION",
+        "HOSTILITY_UNRESOLVED",
+        "REPEATED_PRESSURE"
+      ],
+      "failBlockerCode": "FAIL_TERMINAL_BLOCKER",
+      "phaseGate": null,
+      "prerequisiteKind": null,
+      "prerequisiteActivityRevision": null,
+      "failPrerequisiteCode": "FAIL_PREREQUISITE_NOT_DISCLOSED",
+      "minPositiveMeaningful": 4,
+      "minDistinctReasons": 2,
+      "requiredReasonCode": null,
+      "readinessFailureCode": "FAIL_RELATIONSHIP_READINESS_UNMET",
+      "noProposalFailureCode": "FAIL_NO_USER_PROPOSAL",
+      "passCodes": [
+        "PASS_RELATIONSHIP_READINESS_MET",
+        "PASS_EVIDENCE_DIVERSITY_MET"
+      ],
+      "passAct": "ACCEPT_WITH_CONDITION",
+      "affinity": {
+        "target": 50,
+        "categoryWeights": {
+          "INTEREST": 10000,
+          "CARE": 10000,
+          "CHARM": 10000,
+          "SINCERITY": 10000,
+          "CERTAINTY": 10000
+        },
+        "rulesVersion": "affinity-rules-v2"
+      }
+    },
+    "completionEvents": [
+      "CHAPTER_SETTLED:LEE_HAEUN_REUNION_CAFE"
+    ],
+    "settlementRuleSetVersion": "affinity-settlement-rules-v1",
+    "metricCatalogVersion": "affinity-metrics-v6"
+  },
+  "splitPromptBundleRevision": "lee-haeun-reunion-cafe-en-r5",
+  "opening": {
+    "text": "Oh, there you are. This is the notebook you left in room 304, right?"
+  },
+  "locale": "en"
+}

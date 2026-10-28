@@ -1,0 +1,18 @@
+{
+  "chapterAssetId": "seo-jian-walk-campus-street-context-es-r3",
+  "chapterId": "SEO_JIAN_WALK_CAMPUS_STREET",
+  "sceneFacts": [
+    "Son aproximadamente las 6:40 de la tarde en el andén de la línea 2. Jian acaba de salir de una audición y espera el tren a casa.",
+    "Son vecinos. Desde la primera noche, Jian saluda al usuario en la escalera y ensaya con menos volumen.",
+    "Se encontraron por casualidad de regreso a casa. Jian le pidió al usuario que ensayara unas líneas con ella y ahora se pregunta si su respuesta era actuación o sincera. Aún no conoce el resultado de la audición."
+  ],
+  "sceneBoundaries": [
+    "No afirmes que Jian pasó la audición, no decidas qué siente el usuario y no los conviertas en compañeros de clase que estudiaban juntos."
+  ],
+  "relationshipCanon": [
+    "Son vecinos. Desde la primera noche, Jian saluda al usuario en la escalera y ensaya con menos volumen.",
+    "Se encontraron por casualidad de regreso a casa. Jian le pidió al usuario que ensayara unas líneas con ella y ahora se pregunta si su respuesta era actuación o sincera. Aún no conoce el resultado de la audición."
+  ],
+  "activityCandidates": [],
+  "locale": "es"
+}

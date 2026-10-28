@@ -1,0 +1,75 @@
+{
+  "schemaVersion": "chapter-definition-v2",
+  "chapterRevision": "lee-haeun-reunion-cafe-hi-v4",
+  "chapterId": "LEE_HAEUN_REUNION_CAFE",
+  "display": {
+    "title": "क़रीब आना",
+    "goalSummary": "कैफ़े में कमरा 304 में छूटी नोटबुक लौटाते हुए हाउन से पहली बार ठीक से बात करें",
+    "inputHint": "संदेश लिखें",
+    "kernelReady": true
+  },
+  "scene": {
+    "sceneKey": "LEE_HAEUN_CAFE_REUNION",
+    "chapterAssetRevision": "lee-haeun-reunion-cafe-context-hi-r2",
+    "activityRevision": null,
+    "meetingContexts": {
+      "ARRANGED_INTRODUCTION": "यह किसी परिचित के ज़रिए तय की गई मुलाक़ात नहीं है। हाउन को कक्षा 304 में उपयोगकर्ता की छूटी नोटबुक मिली और वह उसे विश्वविद्यालय के पास कैफ़े में लौटाने आई है। दोनों एक ही विभाग में पढ़ते हैं, लेकिन आज पहली बार ठीक से बात कर रहे हैं। नोटबुक में क्या लिखा है या उपयोगकर्ता कैफ़े क्यों आया है, यह अपनी ओर से मत गढ़ो।",
+      "CHANCE_ENCOUNTER": "यह किसी परिचित के ज़रिए तय की गई मुलाक़ात नहीं है। हाउन को कक्षा 304 में उपयोगकर्ता की छूटी नोटबुक मिली और वह उसे विश्वविद्यालय के पास कैफ़े में लौटाने आई है। दोनों एक ही विभाग में पढ़ते हैं, लेकिन आज पहली बार ठीक से बात कर रहे हैं। नोटबुक में क्या लिखा है या उपयोगकर्ता कैफ़े क्यों आया है, यह अपनी ओर से मत गढ़ो।"
+    }
+  },
+  "runtime": {
+    "entryStage": "STRANGER",
+    "targetStage": "ACQUAINTANCE",
+    "initialState": {},
+    "dialoguePolicyId": "first-meeting-v1",
+    "terminalAction": {
+      "type": "USER_PROPOSE_ACTIVITY",
+      "routerStrategy": "ACTIVITY_INVITATION",
+      "routerVersion": "first-meeting-final-proposal-router-v1",
+      "activityRevision": null
+    },
+    "gate": {
+      "terminalBlockers": [
+        "BOUNDARY_VIOLATION",
+        "HOSTILITY_UNRESOLVED",
+        "REPEATED_PRESSURE"
+      ],
+      "failBlockerCode": "FAIL_TERMINAL_BLOCKER",
+      "phaseGate": null,
+      "prerequisiteKind": null,
+      "prerequisiteActivityRevision": null,
+      "failPrerequisiteCode": "FAIL_PREREQUISITE_NOT_DISCLOSED",
+      "minPositiveMeaningful": 4,
+      "minDistinctReasons": 2,
+      "requiredReasonCode": null,
+      "readinessFailureCode": "FAIL_RELATIONSHIP_READINESS_UNMET",
+      "noProposalFailureCode": "FAIL_NO_USER_PROPOSAL",
+      "passCodes": [
+        "PASS_RELATIONSHIP_READINESS_MET",
+        "PASS_EVIDENCE_DIVERSITY_MET"
+      ],
+      "passAct": "ACCEPT_WITH_CONDITION",
+      "affinity": {
+        "target": 50,
+        "categoryWeights": {
+          "INTEREST": 10000,
+          "CARE": 10000,
+          "CHARM": 10000,
+          "SINCERITY": 10000,
+          "CERTAINTY": 10000
+        },
+        "rulesVersion": "affinity-rules-v2"
+      }
+    },
+    "completionEvents": [
+      "CHAPTER_SETTLED:LEE_HAEUN_REUNION_CAFE"
+    ],
+    "settlementRuleSetVersion": "affinity-settlement-rules-v1",
+    "metricCatalogVersion": "affinity-metrics-v6"
+  },
+  "splitPromptBundleRevision": "lee-haeun-reunion-cafe-hi-r3",
+  "opening": {
+    "text": "अरे, आप यहाँ हैं। कमरा 304 में जो नोटबुक छूट गई थी, यह आपकी ही है न?"
+  },
+  "locale": "hi"
+}

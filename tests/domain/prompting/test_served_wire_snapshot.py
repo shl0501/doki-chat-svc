@@ -121,7 +121,7 @@ def test_legacy_json_repair_omits_donor_meeting_context_fact(
     assert "두 사람은 소개를 통해 이 카페에서 처음 만나기로 약속했다." not in rendered
 
 
-@pytest.mark.parametrize("locale", ("ko", "en", "ja", "hi"))
+@pytest.mark.parametrize("locale", ("ko", "en", "ja", "hi", "es"))
 def test_seo_jian_scene_identifier_sent_to_model_matches_authored_setting(
     monkeypatch: pytest.MonkeyPatch, locale: str
 ) -> None:
@@ -138,13 +138,8 @@ def test_seo_jian_scene_identifier_sent_to_model_matches_authored_setting(
     served_wire_hashes(SEO_JIAN_CHARACTER_UID, SEO_JIAN_CH1_UID, locale=locale)
 
     assert rendered_prompts
-    if locale == "ko":
-        assert all("SEO_JIAN_NEIGHBOR_DOOR" in prompt for prompt in rendered_prompts)
-        assert all("study_library" not in prompt.lower() for prompt in rendered_prompts)
-        assert all("study-library" not in prompt.lower() for prompt in rendered_prompts)
-    else:
-        assert all("SEO_JIAN_LIBRARY_STUDY" in prompt for prompt in rendered_prompts)
-        assert all("SEO_JIAN_NEIGHBOR_DOOR" not in prompt for prompt in rendered_prompts)
+    assert all("SEO_JIAN_NEIGHBOR_DOOR" in prompt for prompt in rendered_prompts)
+    assert all("SEO_JIAN_LIBRARY_STUDY" not in prompt for prompt in rendered_prompts)
 
 
 @pytest.mark.parametrize("locale,character_id,chapter_id", served_locale_chapters())

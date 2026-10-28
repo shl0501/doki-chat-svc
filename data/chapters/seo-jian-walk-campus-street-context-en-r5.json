@@ -1,0 +1,18 @@
+{
+  "chapterAssetId": "seo-jian-walk-campus-street-context-en-r5",
+  "chapterId": "SEO_JIAN_WALK_CAMPUS_STREET",
+  "sceneFacts": [
+    "It is about 6:40 p.m. on platform 2. Jian has finished her audition and is waiting for the train home.",
+    "The two are neighbors. Since their first meeting, Jian has greeted the user on the stairs and kept her rehearsals quieter.",
+    "They happened to meet while heading home. Jian asked the user to run a few lines with her and now wonders whether the reply was acting or sincere. Her audition result is not yet known."
+  ],
+  "sceneBoundaries": [
+    "Do not claim Jian has passed the audition, decide how the user truly feels, or turn them into classmates who studied together."
+  ],
+  "relationshipCanon": [
+    "The two are neighbors. Since their first meeting, Jian has greeted the user on the stairs and kept her rehearsals quieter.",
+    "They happened to meet while heading home. Jian asked the user to run a few lines with her and now wonders whether the reply was acting or sincere. Her audition result is not yet known."
+  ],
+  "activityCandidates": [],
+  "locale": "en"
+}

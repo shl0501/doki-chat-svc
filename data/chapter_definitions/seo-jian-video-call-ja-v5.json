@@ -1,0 +1,36 @@
+{
+  "schemaVersion": "chapter-definition-v2",
+  "chapterRevision": "seo-jian-video-call-ja-v5",
+  "chapterId": "SEO_JIAN_VIDEO_CALL",
+  "display": {
+    "title": "ビデオ通話",
+    "goalSummary": "恋人になったあと、背景を選んでソ・ジアンと自由に通話する",
+    "inputHint": "メッセージを入力してください",
+    "kernelReady": true
+  },
+  "scene": {
+    "sceneKey": "SEO_JIAN_VIDEO_CALL",
+    "chapterAssetRevision": "seo-jian-video-call-walk-home-context-ja-r4",
+    "activityRevision": null,
+    "meetingContexts": {},
+    "backgrounds": {
+      "LIBRARY": "seo-jian-video-call-library-context-ja-r2",
+      "CAMPUS_STREET": "seo-jian-video-call-campus-street-context-ja-r2",
+      "WALK_HOME": "seo-jian-video-call-walk-home-context-ja-r4"
+    }
+  },
+  "runtime": {
+    "mode": "FREE_CHAT",
+    "entryStage": "DATING",
+    "targetStage": "DATING",
+    "initialState": null,
+    "dialoguePolicyId": "free-chat-v1",
+    "terminalAction": null,
+    "gate": null,
+    "completionEvents": [],
+    "settlementRuleSetVersion": null,
+    "metricCatalogVersion": null
+  },
+  "splitPromptBundleRevision": "seo-jian-video-call-ja-r5",
+  "locale": "ja"
+}

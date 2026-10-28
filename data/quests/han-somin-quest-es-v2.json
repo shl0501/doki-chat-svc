@@ -1,0 +1,39 @@
+{
+  "schemaVersion": "character-quest-v4",
+  "questRevision": "han-somin-quest-es-v2",
+  "characterUid": "b505a441-2f48-4616-9c87-d6a16589d7b5",
+  "display": {
+    "name": "Han Somin",
+    "tagline": "Estudiante de música expresiva y vocalista de una banda indie",
+    "order": 3
+  },
+  "personaRevision": "han-somin-es-r1",
+  "chapters": [
+    {
+      "chapterUid": "495aea8d-fd46-474b-a1b3-62d718020e03",
+      "chapterRevision": "han-somin-first-meeting-cafe-es-v2",
+      "profileRevision": "han-somin-first-meeting-cafe-es-r1",
+      "chapterSlug": "han-somin-first-meeting-cafe"
+    },
+    {
+      "chapterUid": "e9558ae6-4120-4e5c-a683-9d578d428cf6",
+      "chapterRevision": "han-somin-date-park-es-v1",
+      "profileRevision": "han-somin-date-park-es-r1",
+      "chapterSlug": "han-somin-date-park"
+    },
+    {
+      "chapterUid": "75a6e87b-601b-4a5b-90bc-4dd8e71dd9d1",
+      "chapterRevision": "han-somin-date-rehearsal-room-es-v1",
+      "profileRevision": "han-somin-date-rehearsal-room-es-r1",
+      "chapterSlug": "han-somin-date-rehearsal-room"
+    },
+    {
+      "chapterUid": "754c4f04-d557-4b10-a025-9550766b57e7",
+      "chapterRevision": "han-somin-video-call-es-v1",
+      "profileRevision": "han-somin-video-call-es-r1",
+      "chapterSlug": "han-somin-video-call"
+    }
+  ],
+  "characterSlug": "han-somin",
+  "locale": "es"
+}

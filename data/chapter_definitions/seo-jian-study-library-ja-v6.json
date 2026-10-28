@@ -1,0 +1,75 @@
+{
+  "schemaVersion": "chapter-definition-v2",
+  "chapterRevision": "seo-jian-study-library-ja-v6",
+  "chapterId": "SEO_JIAN_STUDY_LIBRARY",
+  "display": {
+    "title": "知ろう",
+    "goalSummary": "夜遅く初めて顔を合わせた隣人と、少しずつ知り合う",
+    "inputHint": "メッセージを入力してください",
+    "kernelReady": true
+  },
+  "scene": {
+    "sceneKey": "SEO_JIAN_NEIGHBOR_DOOR",
+    "chapterAssetRevision": "seo-jian-study-library-context-ja-r4",
+    "activityRevision": null,
+    "meetingContexts": {
+      "ARRANGED_INTRODUCTION": "夜11時12分ごろ。古い集合住宅の3階、304号室のドアの前。ユーザーはすぐ隣に住んでいる。 壁越しの泣き声と口論を心配してユーザーがノックした。ジアンは台本を持って出てきた。音は本当のケンカではなく演技の練習だった。 隣に住んで一か月、二人はまだ挨拶もしていなかった。今日初めて顔を合わせて話す。ジアンは役者志望だ。",
+      "CHANCE_ENCOUNTER": "夜11時12分ごろ。古い集合住宅の3階、304号室のドアの前。ユーザーはすぐ隣に住んでいる。 壁越しの泣き声と口論を心配してユーザーがノックした。ジアンは台本を持って出てきた。音は本当のケンカではなく演技の練習だった。 隣に住んで一か月、二人はまだ挨拶もしていなかった。今日初めて顔を合わせて話す。ジアンは役者志望だ。"
+    }
+  },
+  "runtime": {
+    "entryStage": "STRANGER",
+    "targetStage": "ACQUAINTANCE",
+    "initialState": {},
+    "dialoguePolicyId": "first-meeting-v1",
+    "terminalAction": {
+      "type": "USER_PROPOSE_ACTIVITY",
+      "routerStrategy": "ACTIVITY_INVITATION",
+      "routerVersion": "first-meeting-final-proposal-router-v1",
+      "activityRevision": null
+    },
+    "gate": {
+      "terminalBlockers": [
+        "BOUNDARY_VIOLATION",
+        "HOSTILITY_UNRESOLVED",
+        "REPEATED_PRESSURE"
+      ],
+      "failBlockerCode": "FAIL_TERMINAL_BLOCKER",
+      "phaseGate": null,
+      "prerequisiteKind": null,
+      "prerequisiteActivityRevision": null,
+      "failPrerequisiteCode": "FAIL_PREREQUISITE_NOT_DISCLOSED",
+      "minPositiveMeaningful": 4,
+      "minDistinctReasons": 2,
+      "requiredReasonCode": null,
+      "readinessFailureCode": "FAIL_RELATIONSHIP_READINESS_UNMET",
+      "noProposalFailureCode": "FAIL_NO_USER_PROPOSAL",
+      "passCodes": [
+        "PASS_RELATIONSHIP_READINESS_MET",
+        "PASS_EVIDENCE_DIVERSITY_MET"
+      ],
+      "passAct": "ACCEPT_WITH_CONDITION",
+      "affinity": {
+        "target": 50,
+        "categoryWeights": {
+          "INTEREST": 10000,
+          "CARE": 10000,
+          "CHARM": 10000,
+          "SINCERITY": 10000,
+          "CERTAINTY": 10000
+        },
+        "rulesVersion": "affinity-rules-v2"
+      }
+    },
+    "completionEvents": [
+      "CHAPTER_SETTLED:SEO_JIAN_STUDY_LIBRARY"
+    ],
+    "settlementRuleSetVersion": "affinity-settlement-rules-v1",
+    "metricCatalogVersion": "affinity-metrics-v6"
+  },
+  "splitPromptBundleRevision": "seo-jian-study-library-ja-r5",
+  "opening": {
+    "text": "すみません、すごくうるさかったですよね？私、役者志望で、セリフの練習してたんです…もしかして、本当にケンカしてるみたいに聞こえました？"
+  },
+  "locale": "ja"
+}

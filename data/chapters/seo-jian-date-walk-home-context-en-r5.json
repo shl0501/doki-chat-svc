@@ -1,0 +1,18 @@
+{
+  "chapterAssetId": "seo-jian-date-walk-home-context-en-r5",
+  "chapterId": "SEO_JIAN_DATE_WALK_HOME",
+  "sceneFacts": [
+    "It is about 3:10 p.m. on the terrace of a neighborhood café, the day after Jian passed her audition. A small cake is on the table.",
+    "They started as neighbors, then grew closer through the rehearsed lines they shared on the subway platform.",
+    "The result was announced at 6 p.m. yesterday. Jian wanted to tell the user first, and now wants to explain why in her own words."
+  ],
+  "sceneBoundaries": [
+    "Do not declare them a couple already, demand an immediate confession, or invent a closed restaurant, campus date, or walk home today."
+  ],
+  "relationshipCanon": [
+    "They started as neighbors, then grew closer through the rehearsed lines they shared on the subway platform.",
+    "The result was announced at 6 p.m. yesterday. Jian wanted to tell the user first, and now wants to explain why in her own words."
+  ],
+  "activityCandidates": [],
+  "locale": "en"
+}

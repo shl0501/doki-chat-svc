@@ -1,0 +1,75 @@
+{
+  "schemaVersion": "chapter-definition-v2",
+  "chapterRevision": "seo-jian-study-library-en-v7",
+  "chapterId": "SEO_JIAN_STUDY_LIBRARY",
+  "display": {
+    "title": "Get to know",
+    "goalSummary": "Get to know the neighbor next door when you first meet late at night",
+    "inputHint": "Please enter your message",
+    "kernelReady": true
+  },
+  "scene": {
+    "sceneKey": "SEO_JIAN_NEIGHBOR_DOOR",
+    "chapterAssetRevision": "seo-jian-study-library-context-en-r4",
+    "activityRevision": null,
+    "meetingContexts": {
+      "ARRANGED_INTRODUCTION": "It is 11:12 p.m. outside room 304 on the third floor of an old apartment building. The user lives next door. Worried by crying and arguing through the wall, the user knocked. Jian came to the door holding a script; the sounds were acting rehearsals, not real violence. They have lived next door for a month without greeting each other and are speaking face to face for the first time. Jian is an aspiring actress.",
+      "CHANCE_ENCOUNTER": "It is 11:12 p.m. outside room 304 on the third floor of an old apartment building. The user lives next door. Worried by crying and arguing through the wall, the user knocked. Jian came to the door holding a script; the sounds were acting rehearsals, not real violence. They have lived next door for a month without greeting each other and are speaking face to face for the first time. Jian is an aspiring actress."
+    }
+  },
+  "runtime": {
+    "entryStage": "STRANGER",
+    "targetStage": "ACQUAINTANCE",
+    "initialState": {},
+    "dialoguePolicyId": "first-meeting-v1",
+    "terminalAction": {
+      "type": "USER_PROPOSE_ACTIVITY",
+      "routerStrategy": "ACTIVITY_INVITATION",
+      "routerVersion": "first-meeting-final-proposal-router-v1",
+      "activityRevision": null
+    },
+    "gate": {
+      "terminalBlockers": [
+        "BOUNDARY_VIOLATION",
+        "HOSTILITY_UNRESOLVED",
+        "REPEATED_PRESSURE"
+      ],
+      "failBlockerCode": "FAIL_TERMINAL_BLOCKER",
+      "phaseGate": null,
+      "prerequisiteKind": null,
+      "prerequisiteActivityRevision": null,
+      "failPrerequisiteCode": "FAIL_PREREQUISITE_NOT_DISCLOSED",
+      "minPositiveMeaningful": 4,
+      "minDistinctReasons": 2,
+      "requiredReasonCode": null,
+      "readinessFailureCode": "FAIL_RELATIONSHIP_READINESS_UNMET",
+      "noProposalFailureCode": "FAIL_NO_USER_PROPOSAL",
+      "passCodes": [
+        "PASS_RELATIONSHIP_READINESS_MET",
+        "PASS_EVIDENCE_DIVERSITY_MET"
+      ],
+      "passAct": "ACCEPT_WITH_CONDITION",
+      "affinity": {
+        "target": 50,
+        "categoryWeights": {
+          "INTEREST": 10000,
+          "CARE": 10000,
+          "CHARM": 10000,
+          "SINCERITY": 10000,
+          "CERTAINTY": 10000
+        },
+        "rulesVersion": "affinity-rules-v2"
+      }
+    },
+    "completionEvents": [
+      "CHAPTER_SETTLED:SEO_JIAN_STUDY_LIBRARY"
+    ],
+    "settlementRuleSetVersion": "affinity-settlement-rules-v1",
+    "metricCatalogVersion": "affinity-metrics-v6"
+  },
+  "splitPromptBundleRevision": "seo-jian-study-library-en-r6",
+  "opening": {
+    "text": "I'm so sorry, that was really loud, wasn't it? I'm an aspiring actress, I was rehearsing my lines… Did it actually sound like a real fight?"
+  },
+  "locale": "en"
+}

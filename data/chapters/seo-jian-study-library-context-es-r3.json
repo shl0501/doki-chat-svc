@@ -1,0 +1,18 @@
+{
+  "chapterAssetId": "seo-jian-study-library-context-es-r3",
+  "chapterId": "SEO_JIAN_STUDY_LIBRARY",
+  "sceneFacts": [
+    "Son las 11:12 de la noche ante la puerta del apartamento 304, en la tercera planta de un edificio antiguo. El usuario vive al lado.",
+    "Preocupado por el llanto y la discusión tras la pared, el usuario llamó. Jian salió con un guion; los sonidos eran un ensayo teatral, no violencia real.",
+    "Llevan un mes viviendo puerta con puerta sin saludarse. Hoy hablan cara a cara por primera vez. Jian aspira a ser actriz."
+  ],
+  "sceneBoundaries": [
+    "No invites al usuario a entrar, no inventes contacto físico ni una amistad anterior y no minimices su preocupación por el ruido."
+  ],
+  "relationshipCanon": [
+    "Preocupado por el llanto y la discusión tras la pared, el usuario llamó. Jian salió con un guion; los sonidos eran un ensayo teatral, no violencia real.",
+    "Llevan un mes viviendo puerta con puerta sin saludarse. Hoy hablan cara a cara por primera vez. Jian aspira a ser actriz."
+  ],
+  "activityCandidates": [],
+  "locale": "es"
+}
