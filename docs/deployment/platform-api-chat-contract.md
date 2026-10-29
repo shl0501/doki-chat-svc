@@ -152,6 +152,8 @@ Platform completion consumer는 member identity 없이 internal token으로
 결과를 받는다. 각 결과의 `operationId`, UUID `claimToken`, `resultVersion: 1`, SHA-256
 `resultDigest`, owner/run/character/chapter identity와 typed result를 자기 intent와 대조한다.
 result는 `SETTLED | CLOSED`와 `COMPLETED | ABANDONED` 조합이며 dialogue/history를 담지 않는다.
+SETTLED의 `settlement`는 `outcome`·`reasonCodes`·`affinityScore`·`affinityTarget` 넷이다. 점수·목표는
+`/finalize` 응답의 같은 칸과 같은 저장값이고, 공략도로 판정하지 않은 계약이면 `null`이다.
 business effect와 dedupe/후속 ACK identity를 한 transaction에 commit한 뒤에만
 `POST /internal/lifecycle-completions:ack`으로 최대 20개 exact token/version/digest를 ACK한다.
 응답 유실 뒤 claim/ACK가 반복되어도 effect는 한 번뿐이어야 한다.

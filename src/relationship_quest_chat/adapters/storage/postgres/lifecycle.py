@@ -1077,9 +1077,15 @@ class PostgresLifecycleCommandStore:
             "turnLimit": snapshot.contract.turn_limit,
             "cutoffTurn": settlement.metrics.settlement_cutoff_turn,
             "assessedThroughTurn": settlement.metrics.assessed_through_turn,
+            # 공략도 점수·목표는 `/finalize` 응답(`run_query`)과 같은 저장된 결정의 사본이다.
+            # api-svc 는 PASS 면 점수를 원장에 덮어쓰고 목표를 offset 에 더한다 — 두 경로가
+            # 같은 값을 실어야 어느 경로로 정산해도 게이지가 같다. 공략도로 판정하지 않은
+            # 계약이면 둘 다 None 이다.
             "settlement": {
                 "outcome": settlement.outcome.value,
                 "reasonCodes": list(settlement.reason_codes),
+                "affinityScore": settlement.metrics.affinity_score,
+                "affinityTarget": settlement.metrics.affinity_target,
             },
             # 축은 은퇴했지만 wire에서 키를 빼지는 않는다. api-svc의 `LifecycleResult`가
             # 이 키를 필수로 요구하고(extra="forbid"), 계약 문서도 "nullable axes"로

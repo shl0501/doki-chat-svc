@@ -108,6 +108,14 @@ def test_finalize_command_waits_for_contiguous_assessment_then_claims_and_acks(p
     assert completion.result["cutoffTurn"] == 1
     assert completion.result["assessedThroughTurn"] == 1
     assert completion.result["settlement"]["outcome"] in {"PASS", "FAIL"}
+    # 정산 결과는 `/finalize` 응답과 같은 칸을 싣는다. api-svc 의 strict 모델이 이 넷을 요구한다.
+    settled = repository.load_run("life-run", user_id="user_alice").snapshot.settlement
+    assert completion.result["settlement"] == {
+        "outcome": settled.outcome.value,
+        "reasonCodes": list(settled.reason_codes),
+        "affinityScore": settled.metrics.affinity_score,
+        "affinityTarget": settled.metrics.affinity_target,
+    }
     # 축 값은 은퇴했지만 키는 wire에 남는다. api-svc가 이 키를 필수로 읽는다.
     assert completion.result["axes"] is None
 

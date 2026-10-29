@@ -855,7 +855,8 @@ body는 `{"limit":1}`이며 strict integer 범위는 1–20이다. 120초 lease�
 `resultDigest`, `userId`, `runId`, 두 UID, `commandKind`, `result`만 가지며 dialogue/history를
 포함하지 않는다. result는 16 KiB 이하, 전체 claim response는 384 KiB 이하다.
 result의 `kind`는 `SETTLED | CLOSED`, run `status`는 `COMPLETED | ABANDONED`이며 SETTLED만
-정산 결과와 축을 갖는다. Chat의 background drain은 한 iteration에 command 하나만 claim하고
+정산 결과(`outcome`·`reasonCodes`·`affinityScore`·`affinityTarget`, 점수·목표는 `/finalize`
+응답과 같은 저장값이며 없으면 `null`)와 축을 갖는다. Chat의 background drain은 한 iteration에 command 하나만 claim하고
 waiting 상태는 DB에 돌려준 뒤 executor를 점유하지 않는다.
 
 `POST /internal/lifecycle-completions:ack`도 internal token만 요구한다. 최대 20개의
