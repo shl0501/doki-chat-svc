@@ -196,6 +196,36 @@ def closes_generation_stream(
     )
 
 
+def settled_turn_behind_cursor(
+    store: RunStore,
+    run_id: str,
+    *,
+    user_id: str,
+    cursor: int,
+) -> tuple[int | None, tuple[TurnOutputEvent, ...]]:
+    """커서가 이미 마지막 생성의 종단 뒤에 있으면 그 턴 번호를 돌려준다.
+
+    종단을 받은 앱은 칩만 더 기다리며 Last-Event-ID 로 다시 붙는다. 그 재생에는 종단이 다시
+    오지 않으므로, 종단을 만날 때만 닫는 루프는 칩이 없는 run 에서 끝나지 않는다. 이 경우를
+    "이미 종단을 지났다"로 보고 같은 유예 규칙을 태운다.
+
+    잡 상태를 먼저 읽고 이벤트를 나중에 읽는다. 끝난 잡의 종단은 상태와 함께 남으므로, 상태가
+    끝났는데 커서 뒤에 그 종단이 없으면 종단은 커서 앞에 있다. 함께 읽은 이벤트를 돌려줘
+    부르는 쪽이 그 묶음부터 흘리게 한다 — 그 사이에 붙은 칩을 놓치지 않는다.
+    """
+
+    latest = store.latest_generation_job(run_id, user_id=user_id)
+    if latest is None or latest.status not in {GenerationStatus.READY, GenerationStatus.FAILED}:
+        return None, store.generation_events(run_id, user_id=user_id, after_event_id=cursor)
+    events = store.generation_events(run_id, user_id=user_id, after_event_id=cursor)
+    terminal_types = {item.value for item in TERMINAL_GENERATION_EVENTS}
+    if any(
+        event.job_id == latest.job_id and event.event_type in terminal_types for event in events
+    ):
+        return None, events
+    return latest.turn_no, events
+
+
 async def durable_generation_stream(
     *,
     request: Request,
@@ -217,6 +247,15 @@ async def durable_generation_stream(
     """
 
     pending = initial_events
+    # 커서 앞에 이미 종단이 있는 재조회는 종단을 다시 만나지 못한다. 처음 묶음에서 종단을
+    # 만난 것으로 친다(settled_turn_behind_cursor).
+    behind_turn: int | None = None
+    if cursor > 0 and not any(
+        closes_generation_stream(store, run_id, event, user_id=user_id) for event in pending
+    ):
+        behind_turn, pending = await asyncio.to_thread(
+            settled_turn_behind_cursor, store, run_id, user_id=user_id, cursor=cursor
+        )
     loop = asyncio.get_running_loop()
     last_keepalive = loop.time()
     grace_deadline: float | None = None
@@ -225,7 +264,8 @@ async def durable_generation_stream(
         ASSESSMENT_GRACE_SECONDS if assessment_grace_seconds is None else assessment_grace_seconds
     )
     while True:
-        terminal: TurnOutputEvent | None = None
+        terminal_turn: int | None = behind_turn
+        behind_turn = None
         for event in pending:
             cursor = event.event_id
             yield generation_event_frame(event)
@@ -237,9 +277,9 @@ async def durable_generation_stream(
                     return
                 continue
             if closes_generation_stream(store, run_id, event, user_id=user_id):
-                terminal = event
-        if terminal is not None and grace_deadline is None:
-            if terminal.turn_no in delivered_chip_turns:
+                terminal_turn = event.turn_no
+        if terminal_turn is not None and grace_deadline is None:
+            if terminal_turn in delivered_chip_turns:
                 return
             if grace <= 0:
                 return

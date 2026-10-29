@@ -307,3 +307,63 @@ def test_event_stream_closes_at_output_ready_when_no_assessment_is_pending(
     assert "event: assessment_ready" not in body
     # 유예에 들어갔다면 이 응답은 유예 초 단위로 늦는다.
     assert elapsed < 5
+
+
+# --- 종단을 받은 뒤의 재조회 --------------------------------------------------
+# 앱은 종단을 받은 뒤 칩만 더 기다리며 Last-Event-ID 로 다시 붙는다. 그 재생에는 종단이 다시
+# 오지 않는다 — 종단을 만날 때만 닫던 루프는 칩이 없는 run 에서 끝나지 않았다(2026-10-29,
+# 안드로이드 통화가 이 연결에 붙은 채 2턴째를 못 보냄).
+
+
+def test_replay_after_the_terminal_closes_when_no_chip_is_coming(
+    monkeypatch, ungated_store, ungated_run
+) -> None:
+    """Catch a reconnect past the terminal hanging forever on a run that never sends a chip."""
+    ungated_client = install_app(monkeypatch, store=ungated_store, env=LOCAL_ENV)
+    _commit_turn(ungated_store, ungated_run, user_text="요즘 어떻게 지내요")
+    terminal = _terminal(ungated_store, ungated_run)
+
+    started = time.monotonic()
+    body = ungated_client.get(
+        f"/v1/runs/{ungated_run}/events",
+        headers={"X-User-Id": OWNER, "Last-Event-ID": str(terminal.event_id)},
+    ).text
+
+    assert "event: " not in body
+    assert time.monotonic() - started < 5
+
+
+def test_replay_after_the_terminal_waits_for_the_pending_chip_then_closes(
+    client, headers, store, gated_run
+) -> None:
+    """Catch a reconnect past the terminal that never delivers the chip it reconnected for."""
+    _commit_turn(store, gated_run)
+    terminal = _terminal(store, gated_run)
+    assert store._repository.pending_assessment_count(gated_run) == 1
+    _publish_chip_after(0.2, store, gated_run)
+
+    body = client.get(
+        f"/v1/runs/{gated_run}/events",
+        headers={**headers, "Last-Event-ID": str(terminal.event_id)},
+    ).text
+
+    assert "event: assessment_ready" in body
+    assert "event: output_ready" not in body
+
+
+def test_replay_after_the_delivered_chip_closes_at_once(
+    client, headers, store, worker, gated_run
+) -> None:
+    """Catch a reconnect after the chip holding the connection for a chip that already came."""
+    _commit_turn(store, gated_run)
+    worker.run_once()
+    chip = _chips(store, gated_run)[0]
+
+    started = time.monotonic()
+    body = client.get(
+        f"/v1/runs/{gated_run}/events",
+        headers={**headers, "Last-Event-ID": str(chip.event_id)},
+    ).text
+
+    assert "event: " not in body
+    assert time.monotonic() - started < 5
