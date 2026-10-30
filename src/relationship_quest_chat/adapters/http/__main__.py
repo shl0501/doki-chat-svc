@@ -26,6 +26,8 @@ def main() -> None:
         port=settings.api_port,
         reload=False,
         log_config=uvicorn_log_config(),
+        # 없으면 열린 SSE 연결을 무한정 기다려 ECS stop_timeout 의 SIGKILL 로만 끝난다.
+        timeout_graceful_shutdown=settings.api_graceful_shutdown_seconds,
     )
 
 

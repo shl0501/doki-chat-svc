@@ -25,7 +25,10 @@ roles:
   - name: api
     command: ["relationship-quest-chat-api"]
     port: 8010
-    stop_timeout: 45
+    # 종료 사다리(스키마 상한 120): uvicorn 이 열린 SSE 관찰자를 30초(RQC_API_GRACEFUL_SHUTDOWN_SECONDS)
+    # 안에 닫고, 진행 중 생성은 프로세스 소유라 lifespan 이 끝까지 기다린다 — 생성 한 번이 45초를 넘기면
+    # 옛 값(45)에서는 SIGKILL 로 run 이 INLINE_LEASE_EXPIRED 로 실패했다. 120 안에 못 끝난 생성만 그렇게 된다.
+    stop_timeout: 120
     # 준비 게이트(컨테이너 healthCheck). 이 역할은 ALB 가 없어(Cloud Map 전용) 이것이 유일한 게이트다 —
     # 없으면 ECS 가 RUNNING 을 건강으로 보고 새 태스크가 듣기도 전에 구태스크를 멈춘다.
     # /live 여야 한다. /ready 는 alembic head 를 고정 검사하므로 migrate 잡 뒤 구태스크가 UNHEALTHY 로

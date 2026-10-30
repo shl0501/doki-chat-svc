@@ -267,6 +267,10 @@ class RuntimeSettings:
     provider_api_key: str | None
     api_host: str
     api_port: int
+    # 종료 신호 뒤 열린 연결(SSE 관찰자)을 기다리는 상한. 넘기면 uvicorn 이 연결을 닫고 lifespan
+    # 종료로 넘어가며, 진행 중 생성은 프로세스 소유라 lifespan 이 끝까지 기다린다(관찰자는 커서로
+    # 재개). 사다리: 이 값 + 생성 잔여 < 배포 계약 stop_timeout(120).
+    api_graceful_shutdown_seconds: int
     provider_max_concurrency: int
     provider_timeout_seconds: float
     db_pool_size: int
@@ -353,6 +357,9 @@ class RuntimeSettings:
             provider_api_key=_optional(env, "GEMINI_API_KEY") or _optional(env, "OPENAI_API_KEY"),
             api_host=_string(env, "RQC_API_HOST", "0.0.0.0") or "0.0.0.0",
             api_port=_positive_int(env, "RQC_API_PORT", 8010),
+            api_graceful_shutdown_seconds=_positive_int(
+                env, "RQC_API_GRACEFUL_SHUTDOWN_SECONDS", 30
+            ),
             provider_max_concurrency=provider_budget.max_concurrency,
             provider_max_waiters=provider_budget.max_waiters,
             provider_wait_timeout_seconds=provider_budget.wait_timeout_seconds,
