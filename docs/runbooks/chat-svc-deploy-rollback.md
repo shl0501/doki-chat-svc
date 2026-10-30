@@ -521,7 +521,9 @@ traffic이 멈춘 상태에서 다음 순서를 지킨다.
 
 migration downgrade는 기본 rollback 수단이 아니다. expand/backfill/switch 단계의 schema는 구
 image와 호환돼야 한다. destructive contract migration은 구 image가 완전히 제거되고 rollback
-window가 끝난 별도 release에서만 한다.
+window가 끝난 별도 release에서만 한다. 이 규칙은 `tests/architecture/test_migration_expand_contract.py`가
+기계적으로 세운다 — drop·rename·기본값 없는 NOT NULL 을 담은 새 리비전은 파일 안에 `contract-step:` 한 줄
+(구 image가 더는 읽지 않는다는 근거)이 없으면 CI 에서 떨어진다.
 
 ### Content rollback은 forward promotion
 
