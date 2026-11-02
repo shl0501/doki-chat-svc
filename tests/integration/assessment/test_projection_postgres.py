@@ -1,14 +1,20 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import timedelta
 
 import pytest
 import sqlalchemy as sa
 
 from relationship_quest_chat.adapters.storage.chapter_serde import turn_assessment_to_payload
 from relationship_quest_chat.adapters.storage.postgres import schema
+from relationship_quest_chat.application.assessment_block import (
+    AssessmentBlock,
+    read_assessment_block,
+)
 from relationship_quest_chat.application.chapter_runtime import ChapterRuntime
 from relationship_quest_chat.assessment_worker.projector import project_assessment_results
+from relationship_quest_chat.domain.chapter.models import ChapterStatus
 from relationship_quest_chat.ports.chapter_run_repository import (
     ConflictingAssessment,
     StaleAssessmentClaim,
@@ -17,6 +23,7 @@ from tests.support.assessment_results import stored_result_for_turn
 from tests.support.run_scenarios import (
     enqueue_turns,
     postgres_contract_repository,
+    resolving_run_with_failed_first_turn,
 )
 
 pytestmark = pytest.mark.pg
@@ -427,3 +434,109 @@ def test_projection_does_not_reserialize_historical_snapshot(pg_clean, monkeypat
     actual = repository.load_run(run_id).snapshot
     assert actual == expected
     assert actual.evidence_ledger.digest == expected.evidence_ledger.digest
+
+
+def _gap_row(engine, run_id):
+    jobs = schema.assessment_projection_jobs
+    with engine.connect() as connection:
+        return connection.execute(
+            sa.select(
+                jobs.c.gap_streak,
+                jobs.c.gap_since,
+                jobs.c.gap_alerted_at,
+                sa.extract("epoch", jobs.c.next_retry_at - sa.func.clock_timestamp()).label(
+                    "delay"
+                ),
+            ).where(jobs.c.run_id == run_id)
+        ).one()
+
+
+def _make_due(engine, run_id, **values) -> None:
+    jobs = schema.assessment_projection_jobs
+    with engine.begin() as connection:
+        connection.execute(
+            sa.update(jobs)
+            .where(jobs.c.run_id == run_id)
+            .values(next_retry_at=sa.func.clock_timestamp() - timedelta(seconds=1), **values)
+        )
+
+
+def _ago(**delta):
+    return sa.func.clock_timestamp() - timedelta(**delta)
+
+
+@pytest.mark.parametrize("gap_backoff", [False, True])
+def test_gap_backoff_grows_to_sixty_seconds_alerts_hourly_and_resets(
+    pg_clean, gap_backoff
+) -> None:
+    repository = postgres_contract_repository(pg_clean)
+    run_id = f"run_gap_backoff_{int(gap_backoff)}"
+    enqueue_turns(repository, run_id, 2)
+    claims = {
+        claim.turn_no: claim
+        for claim in repository.claim_assessment_jobs(batch=2, lease_seconds=300)
+    }
+    repository.store_claimed_assessment_result(
+        run_id,
+        result=stored_result_for_turn(repository, run_id, 2),
+        claim_version=claims[2].claim_version,
+    )
+
+    def project():
+        outcome = repository.project_assessment_results(
+            run_id, projector=project_assessment_results, gap_backoff=gap_backoff
+        )
+        assert outcome is not None
+        return outcome
+
+    expected = [1, 2, 4, 8, 16, 32, 60, 60] if gap_backoff else [1] * 8
+    for streak, delay in enumerate(expected, start=1):
+        outcome = project()
+        assert (outcome.pending_gap, outcome.gap_streak, outcome.gap_alert) == (True, streak, False)
+        row = _gap_row(pg_clean, run_id)
+        assert row.gap_streak == streak and row.gap_since is not None
+        assert delay - 2 < float(row.delay) <= delay
+        _make_due(pg_clean, run_id)
+
+    _make_due(pg_clean, run_id, gap_since=_ago(minutes=31))
+    alerted = project()
+    assert alerted.gap_alert is gap_backoff
+    assert alerted.gap_seconds is not None and alerted.gap_seconds >= 1860
+    _make_due(pg_clean, run_id)
+    assert project().gap_alert is False
+    _make_due(pg_clean, run_id, gap_alerted_at=_ago(minutes=61))
+    assert project().gap_alert is gap_backoff
+
+    repository.store_claimed_assessment_result(
+        run_id,
+        result=stored_result_for_turn(repository, run_id, 1),
+        claim_version=claims[1].claim_version,
+    )
+    completed = project()
+    assert (completed.assessed_through_turn, completed.pending_gap) == (2, False)
+    assert (completed.gap_streak, completed.gap_seconds, completed.gap_alert) == (0, None, False)
+    row = _gap_row(pg_clean, run_id)
+    assert (row.gap_streak, row.gap_since, row.gap_alerted_at) == (0, None, None)
+
+
+def test_blocked_reads_the_failed_missing_turn_after_thirty_minutes(pg_clean) -> None:
+    repository = postgres_contract_repository(pg_clean)
+    run_id = "run_assessment_blocked"
+    resolving_run_with_failed_first_turn(repository, run_id)
+    outcome = repository.project_assessment_results(run_id, projector=project_assessment_results)
+    assert outcome is not None and outcome.pending_gap
+
+    def block():
+        snapshot = repository.load_run(run_id).snapshot
+        assert snapshot.status is ChapterStatus.RESOLVING
+        return read_assessment_block(repository, run_id, snapshot, retry_budget_seconds=300)
+
+    observation = repository.read_assessment_gap(run_id, missing_turn=1)
+    assert observation.missing_job_status == "FAILED"
+    assert observation.gap_since is not None
+    assert block().blocked is False
+
+    _make_due(pg_clean, run_id, gap_since=_ago(minutes=31))
+    gap_since = repository.read_assessment_gap(run_id, missing_turn=1).gap_since
+    assert block() == AssessmentBlock(blocked=True, since=gap_since)
+

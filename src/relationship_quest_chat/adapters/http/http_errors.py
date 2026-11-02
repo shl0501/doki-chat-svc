@@ -9,6 +9,7 @@ Java analogue: `@ControllerAdvice` + an error-code enum.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -52,6 +53,8 @@ from relationship_quest_chat.application.errors import (
     SessionCreateFailed,
     TurnSuperseded,
 )
+from relationship_quest_chat.config import error_observability_enabled
+from relationship_quest_chat.operations.events import emit_operational_event, is_error_code
 from relationship_quest_chat.ports.chapter_run_repository import (
     AssessmentCapacityExceeded,
     CanonicalReadCapacityExceeded,
@@ -66,6 +69,9 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     UnknownRun,
 )
 from relationship_quest_chat.ports.content_registry import ContentSourceError
+
+LOGGER = logging.getLogger(__name__)
+_MAX_LOGGED_MESSAGE = 300
 
 
 class LastEventIdInvalid(ValueError):
@@ -527,9 +533,12 @@ HTTP_EXCEPTION_TABLE: tuple[tuple[type[BaseException], HttpMapping], ...] = (
 
 def _handler_for(mapping: HttpMapping):
     async def handle(request: Request, exc: BaseException) -> JSONResponse:
+        envelope = mapping.envelope(request, exc)
+        if error_observability_enabled():
+            _record_error_mapping(request, exc, mapping.status_code, envelope)
         response = JSONResponse(
             status_code=mapping.status_code,
-            content={"detail": mapping.envelope(request, exc)},
+            content={"detail": envelope},
         )
         retry_after = getattr(exc, "retry_after_seconds", None)
         if isinstance(retry_after, (int, float)) and retry_after > 0:
@@ -537,6 +546,72 @@ def _handler_for(mapping: HttpMapping):
         return response
 
     return handle
+
+
+def _envelope_code(envelope: Mapping[str, Any]) -> str | None:
+    error = envelope.get("error")
+    code = error.get("code") if isinstance(error, Mapping) else None
+    if code is None:
+        code = envelope.get("code")
+    return code if isinstance(code, str) else None
+
+
+def _route_template(request: Request) -> str:
+    route = request.scope.get("route")
+    template = getattr(route, "path", None)
+    return template if isinstance(template, str) else "<unmatched>"
+
+
+def _safe_message(exc: BaseException, limit: int = _MAX_LOGGED_MESSAGE) -> str:
+    """예외 메시지를 한 줄로 접고 길이를 자른다. 사용자 발화가 섞여도 300자를 넘지 않는다."""
+
+    text = " ".join(str(exc).split())
+    return text[:limit]
+
+
+def _record_error_mapping(
+    request: Request,
+    exc: BaseException,
+    status_code: int,
+    envelope: Mapping[str, Any],
+) -> None:
+    """매핑된 오류 하나를 이벤트 한 줄로 남긴다. 5xx면 예외 메시지 줄을 하나 더 남긴다.
+
+    기록 실패가 응답을 바꾸면 안 되므로, 검증을 통과하지 못한 맥락 필드는 빼고 다시
+    시도하고 그래도 안 되면 포기한다.
+    """
+
+    code = _envelope_code(envelope)
+    if is_error_code(code):
+        # `http.request.completed`가 이 값을 그대로 싣는다. 검증을 통과한 값만 넘긴다.
+        request.state.error_code = code
+    fields: dict[str, object] = {
+        "httpStatus": status_code,
+        "exceptionType": type(exc).__name__,
+        "route": _route_template(request),
+    }
+    if is_error_code(code):
+        fields["errorCode"] = code
+    request_id = getattr(request.state, "request_id", None)
+    if request_id is not None:
+        fields["requestId"] = request_id
+    context = getattr(exc, "content_context", None)
+    context_fields = dict(context) if isinstance(context, Mapping) else {}
+    minimal = {"httpStatus": status_code, "route": fields["route"]}
+    for attempt in ({**fields, **context_fields}, fields, minimal):
+        try:
+            emit_operational_event(LOGGER, "http.error_mapped", **attempt)
+            break
+        except ValueError:
+            continue
+    if status_code >= 500:
+        LOGGER.warning(
+            "http.error_mapped %s %s: %s",
+            code,
+            type(exc).__name__,
+            _safe_message(exc),
+            exc_info=exc,
+        )
 
 
 def register_exception_handlers(app: FastAPI) -> None:

@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from relationship_quest_chat.application.assessment_block import read_assessment_block
 from relationship_quest_chat.application.canonical_generation_read import (
     CanonicalGenerationRead,
     generation_point_result_body,
@@ -42,6 +43,17 @@ class RunQuery:
         job = self._handle._repository.generation_job_for_run(run_id)
         if job is not None:
             body["generation"] = _generation_payload(job)
+        if self._handle._assessment_blocked_enabled:
+            block = read_assessment_block(
+                self._handle._repository,
+                run_id,
+                rec.snapshot,
+                retry_budget_seconds=self._handle._assessment_retry_budget_seconds,
+            )
+            body["assessment"] = {
+                "blocked": block.blocked,
+                "blockedSince": None if block.since is None else block.since.isoformat(),
+            }
         return body
     def generation_events(
         self,

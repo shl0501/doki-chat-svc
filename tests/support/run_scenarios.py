@@ -787,3 +787,42 @@ def play_barrier_run(repository, run_id: str, **kwargs):
     )
     assert repository.load_run(run_id).snapshot.status is ChapterStatus.RESOLVING
     return runtime, snapshot, version
+
+
+def resolving_run_with_failed_first_turn(repository, run_id: str, **kwargs) -> None:
+    """RESOLVING with cutoff 3: turn 1 FAILED, turns 2 and 3 stored and not yet projected.
+
+    The production stuck shape (run_b237): a later result exists, so projection is a
+    permanent gap and the final barrier can never pass.
+    """
+
+    from tests.support.assessment_results import stored_result_for_turn
+
+    runtime, snapshot, version = created_run(repository, run_id, **kwargs)
+    for turn_no in range(1, 4):
+        snapshot, version = commit_turn(
+            repository,
+            runtime,
+            run_id,
+            snapshot,
+            version,
+            user_message=f"사용자 발화 {turn_no}",
+            character_dialogue=f"캐릭터 대사 {turn_no}",
+            client_message_id=f"{run_id}-cm-{turn_no}",
+        )
+    before = snapshot
+    snapshot = runtime.begin_final_proposal(
+        before, user_message="다음에 같이 보러 가실래요?", evidence="같이 보러 가실래요"
+    )
+    repository.begin_final(run_id, expected_state_version=version, before=before, after=snapshot)
+    claims = {c.turn_no: c for c in repository.claim_assessment_jobs(batch=3, lease_seconds=300)}
+    repository.fail_assessment_job(
+        run_id, 1, retry_delay_seconds=None, claim_version=claims[1].claim_version
+    )
+    for turn_no in (2, 3):
+        repository.store_claimed_assessment_result(
+            run_id,
+            result=stored_result_for_turn(repository, run_id, turn_no),
+            claim_version=claims[turn_no].claim_version,
+        )
+

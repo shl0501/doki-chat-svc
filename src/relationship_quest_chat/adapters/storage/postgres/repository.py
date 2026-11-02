@@ -76,6 +76,9 @@ from relationship_quest_chat.domain.turn_output import (
 )
 from relationship_quest_chat.operations import admission_phases
 from relationship_quest_chat.ports.chapter_run_repository import (
+    PROJECTION_GAP_ALERT_AFTER_SECONDS,
+    PROJECTION_GAP_ALERT_INTERVAL_SECONDS,
+    AssessmentGapObservation,
     AssessmentJob,
     AssessmentProjectionOutcome,
     AssessmentProjector,
@@ -99,6 +102,7 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     StoredAssessmentResult,
     TurnSuperseded,
     UnknownRun,
+    projection_gap_delay_seconds,
     validate_generation_fence,
     validate_generation_target,
     validate_lease_seconds,
@@ -3238,6 +3242,7 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
                     jobs.c.turn_no,
                     jobs.c.attempts,
                     jobs.c.claim_version,
+                    jobs.c.last_failure_kind,
                     sa.extract("epoch", sa.func.clock_timestamp() - jobs.c.retry_started_at).label(
                         "retry_elapsed_seconds"
                     ),
@@ -3266,6 +3271,7 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
                 claim_version=row.claim_version,
                 queue_age_seconds=float(row.queue_age_seconds),
                 retry_elapsed_seconds=float(row.retry_elapsed_seconds),
+                last_failure_kind=row.last_failure_kind,
             )
             for row in ordered
         )
@@ -3517,6 +3523,7 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
         *,
         projector: AssessmentProjector,
         retry_delay_seconds: float = 1.0,
+        gap_backoff: bool = False,
     ) -> AssessmentProjectionOutcome | None:
         retry_delay = float(retry_delay_seconds)
         if retry_delay <= 0 or not math.isfinite(retry_delay):
@@ -3612,23 +3619,102 @@ class PostgresChapterRunRepository(AssessmentRecoveryMixin):
                     "updated_at": sa.func.now(),
                 }
                 if pending_gap:
-                    values["next_retry_at"] = _projection_retry_at(retry_delay)
+                    delay = retry_delay
+                    if gap_backoff:
+                        delay = max(
+                            retry_delay, projection_gap_delay_seconds(int(projection["gap_streak"]))
+                        )
+                    values.update(
+                        next_retry_at=_projection_retry_at(delay),
+                        gap_streak=jobs.c.gap_streak + 1,
+                        gap_since=sa.func.coalesce(jobs.c.gap_since, sa.func.clock_timestamp()),
+                    )
+                    if gap_backoff:
+                        # 행 잠금 아래에서 정한다 — 워커가 여럿이어도 경고는 한 번이다.
+                        values["gap_alerted_at"] = sa.case(
+                            (
+                                sa.and_(
+                                    jobs.c.gap_since.is_not(None),
+                                    jobs.c.gap_since
+                                    <= sa.func.clock_timestamp()
+                                    - timedelta(seconds=PROJECTION_GAP_ALERT_AFTER_SECONDS),
+                                    sa.or_(
+                                        jobs.c.gap_alerted_at.is_(None),
+                                        jobs.c.gap_alerted_at
+                                        <= sa.func.clock_timestamp()
+                                        - timedelta(seconds=PROJECTION_GAP_ALERT_INTERVAL_SECONDS),
+                                    ),
+                                ),
+                                sa.func.clock_timestamp(),
+                            ),
+                            else_=jobs.c.gap_alerted_at,
+                        )
                 else:
                     values.update(
                         processed_version=int(projection["requested_version"]),
                         next_retry_at=sa.func.clock_timestamp(),
+                        gap_streak=0,
+                        gap_since=None,
+                        gap_alerted_at=None,
                     )
-                conn.execute(sa.update(jobs).where(jobs.c.run_id == run_id).values(**values))
+                gap = conn.execute(
+                    sa.update(jobs)
+                    .where(jobs.c.run_id == run_id)
+                    .values(**values)
+                    .returning(
+                        jobs.c.gap_streak,
+                        sa.extract("epoch", sa.func.clock_timestamp() - jobs.c.gap_since).label(
+                            "gap_seconds"
+                        ),
+                        jobs.c.gap_alerted_at,
+                    )
+                ).one()
                 outcome = AssessmentProjectionOutcome(
                     run_id=run_id,
                     assessed_through_turn=after_cursor,
                     projected_turns=after_cursor - before_cursor,
                     pending_gap=pending_gap,
+                    gap_streak=int(gap.gap_streak),
+                    gap_seconds=(
+                        None if gap.gap_seconds is None else max(0.0, float(gap.gap_seconds))
+                    ),
+                    gap_alert=(
+                        gap_backoff
+                        and pending_gap
+                        and gap.gap_alerted_at is not None
+                        and gap.gap_alerted_at != projection["gap_alerted_at"]
+                    ),
                 )
 
         if failure is not None:
             raise failure
         return outcome
+
+    def read_assessment_gap(self, run_id: str, *, missing_turn: int) -> AssessmentGapObservation:
+        projection = schema.assessment_projection_jobs
+        jobs = schema.assessment_jobs
+        missing = sa.and_(jobs.c.run_id == run_id, jobs.c.turn_no == int(missing_turn))
+        with self._engine.connect() as conn:
+            row = conn.execute(
+                sa.select(
+                    sa.select(projection.c.gap_since)
+                    .where(projection.c.run_id == run_id)
+                    .scalar_subquery()
+                    .label("gap_since"),
+                    sa.select(jobs.c.status).where(missing).scalar_subquery().label("status"),
+                    sa.select(jobs.c.retry_started_at)
+                    .where(missing)
+                    .scalar_subquery()
+                    .label("retry_started_at"),
+                    sa.func.clock_timestamp().label("observed_at"),
+                )
+            ).one()
+        return AssessmentGapObservation(
+            gap_since=row.gap_since,
+            missing_job_status=row.status,
+            missing_job_retry_started_at=row.retry_started_at,
+            observed_at=row.observed_at,
+        )
 
     @staticmethod
     def _stored_assessment_result(row: Mapping) -> StoredAssessmentResult:

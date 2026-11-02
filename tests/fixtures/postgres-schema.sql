@@ -1023,6 +1023,9 @@ CREATE TABLE runtime.assessment_projection_jobs (
     next_retry_at timestamp with time zone DEFAULT now() NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    gap_streak integer DEFAULT 0 NOT NULL,
+    gap_since timestamp with time zone,
+    gap_alerted_at timestamp with time zone,
     CONSTRAINT ck_assessment_projection_versions CHECK (((processed_version >= 0) AND (requested_version >= processed_version)))
 );
 

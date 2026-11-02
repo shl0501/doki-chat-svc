@@ -66,8 +66,11 @@ from relationship_quest_chat.domain.turn_output import (
 )
 from relationship_quest_chat.ports.chapter_run_repository import (
     MAX_PENDING_ASSESSMENTS,
+    PROJECTION_GAP_ALERT_AFTER_SECONDS,
+    PROJECTION_GAP_ALERT_INTERVAL_SECONDS,
     AssessmentBacklog,
     AssessmentCapacityExceeded,
+    AssessmentGapObservation,
     AssessmentJob,
     AssessmentProjectionOutcome,
     AssessmentProjector,
@@ -99,6 +102,7 @@ from relationship_quest_chat.ports.chapter_run_repository import (
     StoredAssessmentResult,
     TurnSuperseded,
     UnknownRun,
+    projection_gap_delay_seconds,
     require_recoverable_run,
     validate_canonical_generation_request,
     validate_generation_fence,
@@ -247,6 +251,9 @@ class _AssessmentProjectionJob:
     requested_version: int = 0
     processed_version: int = 0
     next_retry_at: float | None = None
+    gap_streak: int = 0
+    gap_since: float | None = None
+    gap_alerted_at: float | None = None
 
 
 @dataclass(slots=True)
@@ -330,6 +337,16 @@ def _write_cursor_fields(stored: _StoredRun, after: RunRows) -> None:
     stored.run_fields = dict(
         stored.run_fields, **{_CURSOR_RUN_FIELD: after.run_fields[_CURSOR_RUN_FIELD]}
     )
+
+
+def _clear_projection_gap(projection: _AssessmentProjectionJob) -> None:
+    projection.gap_streak = 0
+    projection.gap_since = None
+    projection.gap_alerted_at = None
+
+
+def _clock_datetime(value: float | None) -> datetime | None:
+    return None if value is None else datetime.fromtimestamp(value, UTC)
 
 
 class InMemoryChapterRunRepository:
@@ -2147,6 +2164,7 @@ class InMemoryChapterRunRepository:
                     claim_version=job.claim_version,
                     queue_age_seconds=now - job.created_at,
                     retry_elapsed_seconds=now - job.retry_started_at,
+                    last_failure_kind=job.last_failure_kind,
                 )
                 for job in claimed
             )
@@ -2293,6 +2311,7 @@ class InMemoryChapterRunRepository:
         *,
         projector: AssessmentProjector,
         retry_delay_seconds: float = 1.0,
+        gap_backoff: bool = False,
     ) -> AssessmentProjectionOutcome | None:
         delay = float(retry_delay_seconds)
         if delay <= 0.0 or not math.isfinite(delay):
@@ -2319,6 +2338,7 @@ class InMemoryChapterRunRepository:
                     # the immutable result for audit and retire only its dirty work.
                     projection.processed_version = requested_version
                     projection.next_retry_at = None
+                    _clear_projection_gap(projection)
                     return AssessmentProjectionOutcome(
                         run_id=run_id,
                         assessed_through_turn=before.assessed_through_turn,
@@ -2353,16 +2373,57 @@ class InMemoryChapterRunRepository:
 
             _apply(run, plan, after_rows)
             _write_cursor_fields(run, after_rows)
+            gap_alert = False
             if remaining:
-                projection.next_retry_at = self._clock() + delay
+                now = self._clock()
+                if gap_backoff:
+                    delay = max(delay, projection_gap_delay_seconds(projection.gap_streak))
+                    gap_alert = (
+                        projection.gap_since is not None
+                        and projection.gap_since <= now - PROJECTION_GAP_ALERT_AFTER_SECONDS
+                        and (
+                            projection.gap_alerted_at is None
+                            or projection.gap_alerted_at
+                            <= now - PROJECTION_GAP_ALERT_INTERVAL_SECONDS
+                        )
+                    )
+                    if gap_alert:
+                        projection.gap_alerted_at = now
+                projection.gap_streak += 1
+                if projection.gap_since is None:
+                    projection.gap_since = now
+                projection.next_retry_at = now + delay
             else:
                 projection.processed_version = requested_version
                 projection.next_retry_at = None
+                _clear_projection_gap(projection)
             return AssessmentProjectionOutcome(
                 run_id=run_id,
                 assessed_through_turn=after.assessed_through_turn,
                 projected_turns=projected_turns,
                 pending_gap=remaining,
+                gap_streak=projection.gap_streak,
+                gap_seconds=(
+                    None
+                    if projection.gap_since is None
+                    else max(0.0, self._clock() - projection.gap_since)
+                ),
+                gap_alert=gap_alert,
+            )
+
+    def read_assessment_gap(self, run_id: str, *, missing_turn: int) -> AssessmentGapObservation:
+        with self._lock:
+            projection = self._assessment_projection_jobs.get(run_id)
+            job = self._jobs.get((run_id, int(missing_turn)))
+            return AssessmentGapObservation(
+                gap_since=_clock_datetime(
+                    None if projection is None else projection.gap_since
+                ),
+                missing_job_status=None if job is None else job.status,
+                missing_job_retry_started_at=_clock_datetime(
+                    None if job is None else job.retry_started_at
+                ),
+                observed_at=datetime.fromtimestamp(self._clock(), UTC),
             )
 
     @staticmethod

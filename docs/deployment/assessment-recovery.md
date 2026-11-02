@@ -17,7 +17,7 @@ renewal behavior; the epoch does not forcibly cancel a blocking SDK call.
 | Failure | Action |
 | --- | --- |
 | Timeout, HTTP 429, HTTP 5xx, transport | Retry with typed provider metadata |
-| Authentication or invalid-request HTTP 4xx | Terminal `FAILED`; repair the cause before explicit recovery |
+| Authentication or invalid-request HTTP 4xx | Terminal `FAILED`; repair the cause before explicit recovery. With `RQC_ASSESSMENT_INVALID_REQUEST_RETRY_ENABLED=true`, an `invalid_request` is retried once after 60 s and becomes `FAILED` only when the next attempt fails with `invalid_request` again |
 | Pinned content/input mismatch | Terminal `FAILED`; never silently change the pins |
 | Response validation after existing repair | Bounded retry, recorded as `response_validation` |
 | Storage failure | Retry the same validated object up to three times; then `FAILED` with `persistence`, requiring explicit recovery |
@@ -38,6 +38,13 @@ A provider `Retry-After` is a minimum delay. It can exceed the exponential cap,
 but must fit strictly inside the remaining epoch. Otherwise the job becomes
 `FAILED`; it never sends a request earlier than the provider requested. All waits
 are durable retry timestamps, so a sleeping retry holds no inference slot.
+
+Projection of a later saved result waits while an earlier turn is missing. Each such gap
+increments `assessment_projection_jobs.gap_streak` and keeps the first `gap_since`. With
+`RQC_ASSESSMENT_PROJECTION_GAP_BACKOFF_ENABLED=true` the next projection attempt waits 1, 2, 4 … 60 s
+instead of the poll interval, `assessment.projected` is logged only on progress, on the first gap and
+every 60th gap, and `assessment.projection_gap_stuck` (`gapStreak`, `gapSeconds`) is logged once per
+hour per run after 30 minutes of gap.
 
 The first provider input fingerprint is saved under the live claim before sending
 the request. Every later attempt must match it. Migration

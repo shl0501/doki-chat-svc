@@ -67,6 +67,11 @@ class AssessmentRetryPolicy:
     base_seconds: float = 2
     max_delay_seconds: float = 60
     budget_seconds: float = 300
+    # 공급자 400(`invalid_request`) 한 번은 일시 오류일 수 있다. 값이 있으면 그만큼 뒤에
+    # 한 번 더 시도하고, 직전 실패도 `invalid_request`였을 때만 확정한다. None이면 첫
+    # 400에서 확정한다(기존 동작). 운영 사례: 6턴 평가의 Gemini 400 한 번이 run 정산을
+    # 영구히 막았다(LLD-B 1.1).
+    invalid_request_retry_seconds: float | None = None
 
     def decide(
         self,
@@ -75,8 +80,19 @@ class AssessmentRetryPolicy:
         attempts: int,
         elapsed_seconds: float,
         jitter: float | None = None,
+        previous_failure_kind: str | None = None,
     ) -> AssessmentFailureDecision:
         kind, retryable = classify_assessment_failure(exc)
+        if (
+            kind == "invalid_request"
+            and self.invalid_request_retry_seconds is not None
+            and previous_failure_kind != "invalid_request"
+            and attempts < self.max_attempts
+        ):
+            delay = float(self.invalid_request_retry_seconds)
+            if max(0.0, elapsed_seconds) + delay >= self.budget_seconds:
+                return AssessmentFailureDecision(kind, False, None)
+            return AssessmentFailureDecision(kind, True, delay)
         if not retryable or attempts >= self.max_attempts:
             return AssessmentFailureDecision(kind, retryable, None)
         # Equal-ish jitter retains a bounded floor, avoiding tight loops at zero jitter.

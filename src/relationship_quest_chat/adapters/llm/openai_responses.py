@@ -12,6 +12,7 @@ from relationship_quest_chat.adapters.llm.provider_budget import budgeted_call
 from relationship_quest_chat.adapters.llm.provider_errors import (
     disable_openai_retries,
     error_metadata,
+    log_provider_rejection,
 )
 from relationship_quest_chat.domain.model_config import WriterModelConfig
 from relationship_quest_chat.ports.author import (
@@ -84,6 +85,12 @@ class OpenAIResponsesAuthorClient:
             response = self._client.responses.create(**kwargs)
         except openai.OpenAIError as error:
             error_type = type(error).__name__
+            log_provider_rejection(
+                error,
+                provider=self._config.provider,
+                endpoint=self._config.endpoint,
+                model=self._config.model,
+            )
             if error_metadata(error)["retryable"] is False:
                 raise OpenAIResponsesPermanentAuthorError(
                     f"OpenAI Responses request was rejected: {error_type}", **error_metadata(error)

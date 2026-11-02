@@ -26,6 +26,7 @@ from relationship_quest_chat.adapters.storage.postgres.content_schema import (
     release_characters,
 )
 from relationship_quest_chat.application.errors import (
+    CatalogUnresolvable,
     ChapterNotFound,
     CharacterNotFound,
     ContentNotPublished,
@@ -45,11 +46,41 @@ from relationship_quest_chat.domain.content.aggregates import (
     CompiledReleaseCharacter,
     RunContentBundle,
 )
+from relationship_quest_chat.ports.content_registry import ContentSourceError
 from relationship_quest_chat.ports.content_repository import (
     CatalogPage,
     CharacterDetail,
     CharacterSummary,
 )
+
+#: 발행 콘텐츠 자체가 깨졌다는 뜻의 예외들. HTTP 오류 기록이 어느 캐릭터·챕터·언어·릴리스에서
+#: 났는지 남길 수 있게 `content_context` 속성을 붙여 그대로 다시 던진다.
+_CONTENT_CONTEXT_ERRORS = (ContentReleaseInvalid, CatalogUnresolvable, ContentSourceError)
+
+
+def _attach_content_context(
+    exc: BaseException,
+    *,
+    character_uid: UUID | None = None,
+    chapter_uid: UUID | None = None,
+    locale: str | None = None,
+    release_id: str | None = None,
+) -> None:
+    """가장 안쪽에서 붙인 맥락을 지킨다. 값은 운영 이벤트 필드 이름 그대로다."""
+
+    if getattr(exc, "content_context", None) is not None:
+        return
+    context: dict[str, str] = {}
+    if character_uid is not None:
+        context["characterUid"] = str(character_uid)
+    if chapter_uid is not None:
+        context["chapterUid"] = str(chapter_uid)
+    if locale is not None:
+        context["locale"] = locale
+    if release_id is not None:
+        context["releaseId"] = release_id
+    exc.content_context = context  # type: ignore[attr-defined]
+
 
 _release_id = sa.bindparam("release_id", value="release-plan")
 _after_order = sa.bindparam("after_order", value=None, type_=sa.Integer)
@@ -413,9 +444,38 @@ class PostgresContentRepository:
         release_id: str | None = None,
         locale: str,
     ) -> RunContentBundle:
+        resolved_release: list[str] = []
+        try:
+            return self._run_content(
+                character_uid=character_uid,
+                chapter_uid=chapter_uid,
+                release_id=release_id,
+                locale=locale,
+                resolved_release=resolved_release,
+            )
+        except _CONTENT_CONTEXT_ERRORS as exc:
+            _attach_content_context(
+                exc,
+                character_uid=character_uid,
+                chapter_uid=chapter_uid,
+                locale=locale,
+                release_id=resolved_release[0] if resolved_release else release_id,
+            )
+            raise
+
+    def _run_content(
+        self,
+        *,
+        character_uid: UUID,
+        chapter_uid: UUID,
+        release_id: str | None,
+        locale: str,
+        resolved_release: list[str],
+    ) -> RunContentBundle:
         with self._engine.connect() as connection:
             connection.exec_driver_sql("SET TRANSACTION READ ONLY")
             selected_release = self._release_id(connection, release_id)
+            resolved_release.append(selected_release)
             membership = connection.execute(
                 RUN_MEMBERSHIP_QUERY,
                 {
@@ -463,6 +523,14 @@ class PostgresContentRepository:
             return self._load_ref(connection, ref)
 
     def pinned_run_content(self, ref: AggregateVersionRef) -> RunContentBundle:
+        try:
+            return self._pinned_run_content(ref)
+        except _CONTENT_CONTEXT_ERRORS as exc:
+            # pin은 version ID만 들고 있다. UID와 언어는 적재가 끝나야 알 수 있다.
+            _attach_content_context(exc, release_id=ref.release_id)
+            raise
+
+    def _pinned_run_content(self, ref: AggregateVersionRef) -> RunContentBundle:
         with self._engine.connect() as connection:
             connection.exec_driver_sql("SET TRANSACTION READ ONLY")
             valid = connection.execute(

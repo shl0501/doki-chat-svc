@@ -72,3 +72,36 @@ FREE_CHAT은 선행 PASS 세 단계를 repository/settlement 서비스로 준비
 `reconciliation-backlog`는 실제 생성 하나를 12초간 유지한 채 63개의 서로 다른 요청을 보내 `GENERATION_IN_PROGRESS`로 거절되게 한다. API의 미완료 참조가 64개에 도달하면 다음 새 요청이 Chat까지 전달되지 않고 용량 오류로 끝나야 한다. 뒤에 있는 요청을 재시도해 접수한 다음 실제 소켓을 끊고, 앞에 32개가 넘는 미접수 참조가 남아 있어도 유한 결과가 복구되는지 확인한다. 동일 키 재시도의 작업·attempt, 기존 이력 조회, 정산·종료 후 미접수 참조 정리와 자원 회수를 검사한다. DB 행이나 만료 시각을 조작하지 않으며, 실패한 모든 요청을 결과에 보존한다. 이 시나리오는 처리량이나 지속적인 TCP backpressure를 측정하지 않는다.
 
 최신 strict-evidence harness `282e6e1`의 FREE 12·fault·overload·reconciliation·FREE 100 단기 시험 5개는 모두 통과했다. 최종 `normal1000-v2-03`은 예정 4,500/시작 4,446/missed 54, 실제 14.28996TPS였고 message·opening·history·end 실패 21·58·198·43건과 서버 추가 p95 1,424.414ms로 **FAIL**했다. 실패 320건은 모두 `retryable=true`와 `Retry-After: 1`을 보존했다. strict canonical accepted 5,566건, exact final history 1,000페이지와 inflight 940페이지·총 34,269항목, provider·assessment·telemetry·resource·cleanup은 통과했지만 처리량·availability·지연 실패를 상쇄하지 않는다.
+
+## CPU 제한 실행(`--cpu-profile`) — 설계만, 미구현
+
+2026-11-02 기준 구현하지 않았다. LLD-E 4.1의 "운영 Fargate CPU 조건 재현" 옵션을 쓰려면 아래 변경이 모두 필요하고, 그 절반이 실행기를 Linux 컨테이너 안으로 옮기는 일이라 작은 변경이 아니다. 그때까지 이 실행기의 CPU 범위는 위 설명과 `FLEET_LOAD.md`대로 "호스트 CPU 무제한"이며, 결과로 고정 CPU 한계나 선형 확장을 주장하지 않는다.
+
+**실행기 안의 변경만으로 안 되는 이유.** `runtime.execute`는 PostgreSQL만 Docker로 띄우고 fake·chat·api·worker는 각 저장소의 `.venv/bin/python`으로 macOS 호스트에서 직접 실행한다. macOS에는 cgroup이 없어 프로세스별 CPU 상한을 걸 수 없다. Docker Desktop의 Linux VM은 cgroup v2이므로 실행기 전체를 그 VM 안 컨테이너에서 돌려야 한다.
+
+**확인한 사실.** Docker Desktop server 29.6.1(linux/arm64, cgroup v2)에서 `docker run --privileged --cgroupns=private` 컨테이너 안의 기존 프로세스를 하위 그룹으로 옮기고 루트 `cgroup.subtree_control`에 `+cpu`를 쓴 뒤, 다른 하위 그룹에 `cpu.max = "25000 100000"`을 걸었다. 그 그룹에서 3초 동안 바쁜 루프를 돌리자 CPU 사용은 0.76초였고 31주기 중 30주기가 throttle됐다. 프로세스별 cgroup으로 0.25 vCPU를 거는 방식 자체는 이 Mac에서 동작한다. 부하 실행은 하지 않았다.
+
+| 실행기 label | `fargate-dev`(현재 dev) | `fargate-dev-lld-e`(LLD-E 2장 적용 뒤) | 근거(infra) |
+|---|---:|---:|---|
+| `api`, `api-http-N`, `api-control` | 0.25 | 0.5 | dev `20-platform/tier.tf` 공통 256 → api override 512 |
+| `chat`, `chat-N` | 1.0 | 1.0 | `service_overrides.chat.cpu = 1024` |
+| `workerN` | 0.5 | 0.5 | `modules/chat-service-assessment` `cpu` 기본 512 |
+| `fake`, driver, PG | 제한 없음 | 제한 없음 | 외부 공급자·부하 발생기·RDS 대역이다. 제한하면 시험 대상이 아닌 쪽이 먼저 찬다 |
+
+replica 하나를 Fargate 태스크 하나로 보고 replica마다 같은 상한을 건다. 메모리 상한(`memory.max`)은 이 옵션에 넣지 않는다. RSS는 기존 resource 검사가 본다.
+
+필요한 변경은 다음과 같다.
+
+1. **옵션과 프로필.** `run.py`와 `fleet_load.py`에 `--cpu-profile`을 더하고 기본값은 없음(현행 동작)으로 둔다. 위 표와 label→역할 매핑은 `profiles.py` 옆 새 모듈에 두고, 매핑에 없는 label이 있으면 기동 전에 실패한다.
+2. **cgroup 배치.** `execute`는 PG를 띄우기 전에 `/sys/fs/cgroup`이 cgroup2이고 `cpu` 컨트롤러를 위임할 수 있는지 검사한다. 아니면(macOS 포함) 이유를 남기고 실패한다. 조용히 무제한으로 돌지 않는다. 컨테이너 루트의 기존 프로세스를 `capacity-runner`로 옮기고 `+cpu`를 켠 뒤 역할마다 `capacity-<label>` 그룹에 `cpu.max`를 쓴다. `launch()`의 `Popen` 명령은 `sh -c 'echo $$ > "$0/cgroup.procs" && exec "$@"' <그룹> <명령…>`으로 감싸 exec 전에 그룹에 들어가게 한다. `Popen` 뒤에 PID를 옮기면 그 사이에 생긴 자식이 그룹 밖에 남는다. `--check` preflight와 driver는 감싸지 않는다. `cleanup_owned` 뒤 빈 그룹은 `rmdir`한다.
+3. **기록.** manifest의 `cpu_scope`를 프로필 이름, 역할별 상한, 그룹 경로로 바꾸고, 종료 시 그룹별 `cpu.stat`(`usage_usec`, `nr_throttled`, `throttled_usec`)을 남긴다.
+4. **표본.** `measure.sample_resources`는 `ps -o %cpu`를 읽는다. Linux procps의 `%cpu`는 프로세스 수명 전체의 평균이라 macOS의 최근 사용률과 뜻이 다르다. CPU 제한 실행에서는 그룹별 `cpu.stat`의 `usage_usec` 차분(구간 사용률)과 `throttled_usec`를 5초 표본에 함께 기록해야 "CPU가 병목이었는가"를 판정할 수 있다.
+5. **Linux 컨테이너 실행 경로(가장 큰 부분).**
+   - 이미지에는 저장소 `.python-version`의 Python, uv, git, procps, docker CLI가 필요하다.
+   - 호스트 `.venv`는 macOS 바이너리라 컨테이너에서 쓸 수 없다. 실행기는 `<source>/.venv/bin/...`를 `runtime.py`, `free_chat.py`, `completion_measurement_run.py` 여러 곳에서 가정하므로, 컨테이너 안에서 chat·api frozen source를 커밋 고정으로 `git clone`하고 `uv sync --frozen`으로 Linux 가상환경을 만든다. clone은 dirty 상태를 버리므로 호스트 source가 clean인지 먼저 확인하고 manifest에 clone 커밋을 기록한다.
+   - 실행기는 `docker run`으로 PG를 만들고 `127.0.0.1:<port>`로 붙는다(`runtime.py` 네 곳). 컨테이너 안에서는 `docker.sock`을 마운트해 같은 daemon에 PG를 만든다. 이때 비밀번호 파일의 bind source는 daemon 쪽 경로로 해석되므로 출력 디렉터리를 호스트와 같은 절대 경로로 마운트해야 한다. 또 `127.0.0.1`에 게시한 포트는 실행기 컨테이너에서 보이지 않으므로, 실행기 컨테이너와 PG를 같은 사용자 정의 네트워크에 두고 PG 주소를 설정값으로 바꾸거나 PG를 실행기 컨테이너 안에서 직접 띄운다. `host.docker.internal` 경유는 DB 경로에 macOS 포트 포워딩이 끼어 지연이 바뀌므로 쓰지 않는다.
+   - 실행기 컨테이너는 `--privileged --cgroupns=private`로 띄우고 컨테이너 전체에는 `--cpus`를 걸지 않는다. 상한은 그 안의 역할 그룹이 갖는다. 결과 디렉터리의 0700/0600 권한과 소유자가 호스트에서 읽히도록 `--user`를 맞추거나 종료 때 소유자를 되돌린다.
+   - 역할마다 컨테이너를 따로 띄우고 `--cpus`를 주는 방식도 있지만, 실행기가 PID로 프로세스를 소유·표본·정리하는 구조(`processes.json`, `sample_resources`, `cleanup_owned`)와 loopback 주소 전제를 모두 바꿔야 해서 더 크다.
+6. **테스트.** 단위 테스트는 프로필 해석과 모르는 label 거부, 가짜 cgroup 루트(`tmp_path`)에 쓴 `cpu.max` 값, 감싼 명령의 모양, 비Linux 거부, manifest 기록, cleanup의 `rmdir`을 본다. 통합 확인은 컨테이너 안에서 `normal-10 --cpu-profile fargate-dev`를 한 번 돌려 api 그룹의 `throttled_usec > 0`과 사용률이 상한 이하인지 본 뒤 LLD-E 4.1 순서로 넘어간다.
+
+cgroup 상한은 Apple Silicon 코어 시간의 비율이다. dev Fargate는 ARM64(Graviton)이고 코어 하나의 성능이 달라, 같은 0.25라도 처리량이 같지 않다. 그래서 이 옵션의 결과는 "어느 역할의 CPU가 먼저 차고 어디서 차는가"를 찾는 데 쓰고, 절대 한계값은 LLD-E 4.2의 prod 시험으로 정한다.

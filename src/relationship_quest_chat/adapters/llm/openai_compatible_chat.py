@@ -13,6 +13,7 @@ from relationship_quest_chat.adapters.llm.provider_budget import budgeted_call
 from relationship_quest_chat.adapters.llm.provider_errors import (
     disable_openai_retries,
     error_metadata,
+    log_provider_rejection,
 )
 from relationship_quest_chat.domain.chapter_output_contracts import (
     CHARACTER_DIALOGUE_TEXT_SCHEMA_VERSION,
@@ -214,6 +215,12 @@ class OpenAICompatibleChatAuthorClient:
                     closer()
         except openai.OpenAIError as error:
             error_type = type(error).__name__
+            log_provider_rejection(
+                error,
+                provider=self._config.provider,
+                endpoint=self._config.endpoint,
+                model=self._config.model,
+            )
             if error_metadata(error)["retryable"] is False:
                 raise OpenAICompatibleChatPermanentAuthorError(
                     f"{self._config.provider} request was rejected: {error_type}",

@@ -20,7 +20,10 @@ from relationship_quest_chat.adapters.llm.provider_budget import (
     budgeted_stream,
     close_async_stream,
 )
-from relationship_quest_chat.adapters.llm.provider_errors import error_metadata
+from relationship_quest_chat.adapters.llm.provider_errors import (
+    error_metadata,
+    log_provider_rejection,
+)
 from relationship_quest_chat.domain.model_config import WriterModelConfig
 from relationship_quest_chat.domain.prompting.models import ChatMessage, ChatRole
 from relationship_quest_chat.domain.prompting.observation import is_observation_block
@@ -375,7 +378,7 @@ class GeminiNativeTextAuthorClient:
                     config=native_config,
                 )
             except _NATIVE_STREAM_ERRORS as error:
-                raise _mapped_native_error(error) from error
+                raise _mapped_native_error(error, model=self._config.model) from error
             try:
                 async for chunk in stream:  # type: ignore[union-attr]
                     last_response = chunk
@@ -405,7 +408,7 @@ class GeminiNativeTextAuthorClient:
             except asyncio.CancelledError:
                 raise
             except _NATIVE_STREAM_ERRORS as error:
-                raise _mapped_native_error(error) from error
+                raise _mapped_native_error(error, model=self._config.model) from error
             latency_ms = _elapsed_ms(started_ns, self._monotonic_ns())
             text = "".join(parts)
             _require_normal_finish(finish_reason, text)
@@ -647,13 +650,13 @@ class GeminiNativeTextAuthorClient:
                 config=config,
             )
         except _NATIVE_STREAM_ERRORS as error:
-            raise _mapped_native_error(error) from error
+            raise _mapped_native_error(error, model=self._config.model) from error
 
         try:
             try:
                 iterator = iter(stream)
             except _NATIVE_STREAM_ERRORS as error:
-                raise _mapped_native_error(error) from error
+                raise _mapped_native_error(error, model=self._config.model) from error
 
             while True:
                 try:
@@ -661,7 +664,7 @@ class GeminiNativeTextAuthorClient:
                 except StopIteration:
                     return
                 except _NATIVE_STREAM_ERRORS as error:
-                    raise _mapped_native_error(error) from error
+                    raise _mapped_native_error(error, model=self._config.model) from error
         finally:
             closer = getattr(stream, "close", None)
             if callable(closer):
@@ -769,10 +772,13 @@ def _require_normal_finish(finish_reason: object, text: str) -> None:
         )
 
 
-def _mapped_native_error(error: BaseException) -> GeminiNativeAuthorError:
+def _mapped_native_error(
+    error: BaseException, *, model: str | None = None
+) -> GeminiNativeAuthorError:
     status = _native_status_code(error)
     provider = _PROVIDER
     endpoint = _ENDPOINT
+    log_provider_rejection(error, provider=provider, endpoint=endpoint, model=model)
     metadata = error_metadata(error)
     error_type = (
         GeminiNativePermanentAuthorError

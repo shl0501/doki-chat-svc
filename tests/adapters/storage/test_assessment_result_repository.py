@@ -523,3 +523,73 @@ def test_done_raw_results_still_consume_the_existing_backlog_capacity() -> None:
             tts_client_id=None,
             lease_seconds=0.0,
         )
+
+
+def _gap_run(repository):
+    """Turn 1 FAILED, turn 2 stored: the projector can never advance on its own."""
+
+    _, run_id, jobs = _queued_run(repository, turns=2)
+    repository.fail_assessment_job(
+        run_id, 1, retry_delay_seconds=None, claim_version=jobs[1].claim_version
+    )
+    _store_result(repository, jobs[2])
+    return run_id, jobs
+
+
+@pytest.mark.parametrize("gap_backoff", [False, True])
+def test_gap_streak_backs_off_to_sixty_seconds_and_alerts_once_per_hour(gap_backoff) -> None:
+    clock = FakeClock()
+    repository = InMemoryChapterRunRepository(clock=clock)
+    run_id, _ = _gap_run(repository)
+    started = clock()
+
+    delays = []
+    for expected_streak in range(1, 9):
+        outcome = repository.project_assessment_results(
+            run_id, projector=_project, gap_backoff=gap_backoff
+        )
+        assert outcome is not None and outcome.pending_gap
+        assert outcome.gap_streak == expected_streak
+        assert outcome.gap_seconds == clock() - started
+        assert outcome.gap_alert is False
+        delay = repository._assessment_projection_jobs[run_id].next_retry_at - clock()
+        delays.append(delay)
+        clock.advance(delay)
+    assert delays == ([1, 2, 4, 8, 16, 32, 60, 60] if gap_backoff else [1.0] * 8)
+
+    clock.now = started + 1801
+    alerted = repository.project_assessment_results(
+        run_id, projector=_project, gap_backoff=gap_backoff
+    )
+    assert alerted is not None and alerted.gap_alert is gap_backoff
+    clock.advance(60)
+    again = repository.project_assessment_results(
+        run_id, projector=_project, gap_backoff=gap_backoff
+    )
+    assert again is not None and again.gap_alert is False
+    clock.advance(3600)
+    hourly = repository.project_assessment_results(
+        run_id, projector=_project, gap_backoff=gap_backoff
+    )
+    assert hourly is not None and hourly.gap_alert is gap_backoff
+
+
+def test_filling_the_gap_resets_the_streak_and_projects_through() -> None:
+    clock = FakeClock()
+    repository = InMemoryChapterRunRepository(clock=clock)
+    _, run_id, jobs = _queued_run(repository, turns=2)
+    _store_result(repository, jobs[2])
+    for _ in range(3):
+        repository.project_assessment_results(run_id, projector=_project, gap_backoff=True)
+        clock.advance(4)  # past the 1, 2, 4 s backoff, inside the 30 s claim lease
+    assert repository.read_assessment_gap(run_id, missing_turn=1).gap_since is not None
+
+    _store_result(repository, jobs[1])
+    outcome = repository.project_assessment_results(run_id, projector=_project, gap_backoff=True)
+
+    assert outcome is not None
+    assert (outcome.assessed_through_turn, outcome.pending_gap) == (2, False)
+    assert (outcome.gap_streak, outcome.gap_seconds, outcome.gap_alert) == (0, None, False)
+    observation = repository.read_assessment_gap(run_id, missing_turn=3)
+    assert observation.gap_since is None
+

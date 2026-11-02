@@ -236,6 +236,23 @@ def auth_mode_from_env(environ: Mapping[str, str] | None = None) -> AuthMode:
     return resolve_auth_mode(env, parse_environment(env))
 
 
+ERROR_OBSERVABILITY_FLAG = "RQC_ERROR_OBSERVABILITY_ENABLED"
+
+
+def error_observability_enabled(environ: Mapping[str, str] | None = None) -> bool:
+    """오류 원인 기록(`http.error_mapped`, 5xx 경고 줄, `provider.rejected`)을 켤지.
+
+    오류 경로에서 매번 읽으므로 기록하다가 실패하지 않는다. 잘못된 값은 시작 시
+    `RuntimeSettings.from_env`가 거절하고, 여기서는 꺼진 것으로 본다.
+    """
+
+    env = os.environ if environ is None else environ
+    try:
+        return _boolean(env, ERROR_OBSERVABILITY_FLAG, False)
+    except SettingsError:
+        return False
+
+
 def _parse_cors_origins(env: Mapping[str, str]) -> tuple[str, ...]:
     raw = _optional(env, "RQC_CORS_ORIGINS")
     if raw is None:
@@ -323,10 +340,22 @@ class RuntimeSettings:
     process_owned_generation_enabled: bool = True
     generation_observer_write_timeout_seconds: float = 5.0
     reply_suggestions_enabled: bool = False
+    # 평가 공급자 400(invalid_request)을 60초 뒤 한 번 더 시도한다. 같은 오류가 이어질 때만
+    # FAILED로 확정한다(LLD-B 1.2). 끄면 지금처럼 첫 400에서 확정한다.
+    assessment_invalid_request_retry_enabled: bool = False
+    # 반영 순서가 빈 run의 재시도 간격을 1·2·4…60초로 늘리고, `assessment.projected`를
+    # 진척·첫 gap·60회마다만 남기며, 30분 넘은 gap에 정체 경고를 낸다(LLD-B 3장).
+    # 끄면 gap 재시도는 poll 간격 그대로이고 이벤트도 매번 남는다. gap 기록 컬럼은 늘 갱신된다.
+    assessment_projection_gap_backoff_enabled: bool = False
+    # GET /v1/runs/{id} 응답에 `assessment.blocked`·`blockedSince`를 싣는다(LLD-B 4장).
+    run_assessment_blocked_enabled: bool = False
     # Raw RQC_AUTH_MODE as written; deployed environments ignore it (see resolve_auth_mode).
     auth_mode_override: str | None = None
     # 일반 턴의 문장을 LLM이 쓰는 대로(닫히는 즉시) 음성 채널로 보낸다. 끄면 확정 뒤 한 번에 보낸다.
     tts_stream_sentences: bool = False
+    # 오류 원인 기록. 오류 응답 하나마다 이벤트 한 줄(5xx는 예외 메시지 줄 하나 더)과 공급자 4xx
+    # 응답 본문 요약 줄을 남긴다. 기본은 꺼짐이고 배포 뒤 켠다(LLD-D 1장).
+    error_observability_enabled: bool = False
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> RuntimeSettings:
@@ -434,12 +463,22 @@ class RuntimeSettings:
                 env, "RQC_VOICE_LIVE_CHANNEL_TTL_SECONDS", 30.0
             ),
             reply_suggestions_enabled=_boolean(env, "RQC_REPLY_SUGGESTIONS_ENABLED", False),
+            assessment_invalid_request_retry_enabled=_boolean(
+                env, "RQC_ASSESSMENT_INVALID_REQUEST_RETRY_ENABLED", False
+            ),
+            assessment_projection_gap_backoff_enabled=_boolean(
+                env, "RQC_ASSESSMENT_PROJECTION_GAP_BACKOFF_ENABLED", False
+            ),
+            run_assessment_blocked_enabled=_boolean(
+                env, "RQC_RUN_ASSESSMENT_BLOCKED_ENABLED", False
+            ),
             text_only_beta=_boolean(env, "RQC_TEXT_ONLY_BETA", False),
             tts_base_url=_optional(env, "RQC_TTS_BASE_URL"),
             tts_internal_token=_optional(env, "RQC_TTS_INTERNAL_TOKEN"),
             tts_timeout_seconds=_positive_float(env, "RQC_TTS_TIMEOUT_SECONDS", 10.0),
             tts_dispatch_mode=_tts_dispatch_mode(env),
             tts_stream_sentences=_boolean(env, "RQC_TTS_STREAM_SENTENCES", False),
+            error_observability_enabled=_boolean(env, ERROR_OBSERVABILITY_FLAG, False),
             cors_origins=_parse_cors_origins(env),
         )
         if settings.inline_db_wait_timeout_seconds is not None and not math.isfinite(

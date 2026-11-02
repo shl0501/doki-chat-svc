@@ -453,6 +453,11 @@ assessment_projection_jobs = sa.Table(
         nullable=False,
         server_default=sa.text("now()"),
     ),
+    # 연속 gap 횟수·시작·마지막 정체 경고(migration 0030).
+    # 반영 백오프와 `assessment.blocked`가 읽는다.
+    sa.Column("gap_streak", sa.Integer, nullable=False, server_default=sa.text("0")),
+    sa.Column("gap_since", sa.TIMESTAMP(timezone=True)),
+    sa.Column("gap_alerted_at", sa.TIMESTAMP(timezone=True)),
     sa.CheckConstraint(
         "processed_version >= 0 AND requested_version >= processed_version",
         name="ck_assessment_projection_versions",

@@ -37,6 +37,9 @@ class AppContext:
     runtime: ChapterRuntime
     final_barrier_timeout_seconds: float
     include_debug: bool
+    # GET /v1/runs/{id}에 `assessment.blocked`를 싣는다(RQC_RUN_ASSESSMENT_BLOCKED_ENABLED).
+    assessment_blocked_enabled: bool = False
+    assessment_retry_budget_seconds: float = 300.0
     pipelines: LruCache[tuple[Any, ...], ChapterModelPipeline] = field(default_factory=LruCache)
 
 
@@ -69,6 +72,14 @@ class RunHandle:
     @property
     def _include_debug(self) -> bool:
         return self._ctx.include_debug
+
+    @property
+    def _assessment_blocked_enabled(self) -> bool:
+        return self._ctx.assessment_blocked_enabled
+
+    @property
+    def _assessment_retry_budget_seconds(self) -> float:
+        return self._ctx.assessment_retry_budget_seconds
 
     @property
     def _pipelines(self) -> LruCache[tuple[Any, ...], ChapterModelPipeline]:

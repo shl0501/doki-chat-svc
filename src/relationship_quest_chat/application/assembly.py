@@ -47,6 +47,8 @@ def assemble_application(
     repository: ChapterRunRepository,
     final_barrier_timeout_seconds: float = DEFAULT_FINAL_BARRIER_TIMEOUT_SECONDS,
     include_debug: bool = True,
+    assessment_blocked_enabled: bool = False,
+    assessment_retry_budget_seconds: float = 300.0,
     tts: TtsClient | None = None,
     tts_dispatch_mode: TtsDispatchMode = TtsDispatchMode.SENTENCE,
     safety_policy: SafetyPolicy = DEFAULT_SAFETY_POLICY,
@@ -58,6 +60,8 @@ def assemble_application(
         runtime=ChapterRuntime(),
         final_barrier_timeout_seconds=final_barrier_timeout_seconds,
         include_debug=include_debug,
+        assessment_blocked_enabled=assessment_blocked_enabled,
+        assessment_retry_budget_seconds=assessment_retry_budget_seconds,
     )
     handle = RunHandle(ctx)
     query = RunQuery(handle)

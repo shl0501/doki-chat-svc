@@ -459,6 +459,21 @@ is the list that answers in advance. Returns the Run DTO. Failures: `400 CHAPTER
 Returns the canonical Run DTO for its owner. Missing and non-owned runs both return `404 RUN_NOT_FOUND`; callers
 must not infer whether another user's run exists.
 
+With `RQC_RUN_ASSESSMENT_BLOCKED_ENABLED=true` (default `false`) this response, and only this one, adds:
+
+```json
+"assessment": { "blocked": true, "blockedSince": "2026-10-29T06:58:10.123456+00:00" }
+```
+
+`blocked` is `true` when the final barrier can never pass: the run is `RESOLVING`, projection has been
+stuck on a turn gap for at least 30 minutes, and the first unassessed turn's assessment job is `FAILED`
+or still `PENDING` after its retry budget (`RQC_ASSESSMENT_RETRY_BUDGET_SECONDS`, 300 s) ran out. A
+`RUNNING` job is not blocked because it can still store a result. `blockedSince` is when the gap was first
+observed (`assessment_projection_jobs.gap_since`), or `null` when not blocked. A blocked run keeps
+answering `/finalize` with `503 FINAL_BARRIER_TIMEOUT`; the Platform API is expected to stop retrying and
+close it without settlement. Only a gap with a later stored result is tracked, so a run whose last
+unassessed turn is the cutoff turn itself never reports `blocked`.
+
 ### `POST /v1/runs/{runId}/locale`
 
 열린 run의 콘텐츠 언어를 다음 턴부터 바꾼다. 계정 언어를 바꾼 사용자가 하던 판(대화방·이어하기 통화)으로

@@ -296,6 +296,8 @@ def _build_default_store() -> RunStore:
         content_repository=content_repository,
         repository=repository,
         include_debug=settings.is_local,
+        assessment_blocked_enabled=settings.run_assessment_blocked_enabled,
+        assessment_retry_budget_seconds=settings.assessment_retry_budget_seconds,
         tts=tts_client_for(
             base_url=settings.tts_base_url,
             api_token=settings.tts_internal_token or settings.internal_auth_token,
@@ -1139,6 +1141,10 @@ def _emit_http_completion(
     }
     if request_id is not None:
         fields["requestId"] = request_id
+    # 오류 처리기가 남긴 코드다(RQC_ERROR_OBSERVABILITY_ENABLED일 때만 채워진다).
+    error_code = getattr(request.state, "error_code", None)
+    if isinstance(error_code, str):
+        fields["errorCode"] = error_code
     emit_operational_event(
         LOGGER,
         "http.request.completed",

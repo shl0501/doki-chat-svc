@@ -52,6 +52,7 @@ from relationship_quest_chat.operations.events import (
 from relationship_quest_chat.ports.author import AuthorClientError
 from relationship_quest_chat.ports.chapter_run_repository import (
     AssessmentJob,
+    AssessmentProjectionOutcome,
     ChapterRepositoryError,
     ChapterRunRepository,
     ConflictingAssessment,
@@ -75,6 +76,12 @@ MAX_RESULT_STORE_ATTEMPTS = 3
 # `run_forever`가 유휴일 때 대기 적체를 남기는 주기(§6.1의 "PENDING 잡 최고 대기 시간").
 STATS_LOG_INTERVAL_SECONDS = 60.0
 
+# 공급자 400(invalid_request) 한 번 뒤 다시 시도하기까지의 초(LLD-B 1.2).
+INVALID_REQUEST_RETRY_SECONDS = 60.0
+
+# gap 백오프가 켜졌을 때 진척 없는 반영의 `assessment.projected`는 첫 gap과 이 횟수마다만 남긴다.
+PROJECTION_GAP_EVENT_EVERY = 60
+
 
 @dataclass(frozen=True, slots=True)
 class WorkerConfig:
@@ -93,6 +100,9 @@ class WorkerConfig:
     backoff_max_seconds: float = 60.0
     retry_budget_seconds: float = 300.0
     chip_run_events_publish: bool = False
+    # None이면 공급자 400을 첫 실패에서 확정한다(기존 동작).
+    invalid_request_retry_seconds: float | None = None
+    projection_gap_backoff: bool = False
 
     def __post_init__(self) -> None:
         for name in ("batch_size", "max_in_flight", "max_attempts"):
@@ -110,6 +120,11 @@ class WorkerConfig:
                 raise ValueError(f"{name} must be positive and finite")
         if not math.isfinite(self.backoff_base_seconds) or self.backoff_base_seconds < 0:
             raise ValueError("backoff_base_seconds must be non-negative and finite")
+        retry = self.invalid_request_retry_seconds
+        if retry is not None and (
+            isinstance(retry, bool) or not math.isfinite(retry) or retry <= 0
+        ):
+            raise ValueError("invalid_request_retry_seconds must be positive and finite")
 
     @classmethod
     def from_settings(cls, settings: RuntimeSettings) -> WorkerConfig:
@@ -125,6 +140,12 @@ class WorkerConfig:
             backoff_max_seconds=settings.assessment_backoff_max_seconds,
             retry_budget_seconds=settings.assessment_retry_budget_seconds,
             chip_run_events_publish=settings.chip_run_events_publish,
+            invalid_request_retry_seconds=(
+                INVALID_REQUEST_RETRY_SECONDS
+                if settings.assessment_invalid_request_retry_enabled
+                else None
+            ),
+            projection_gap_backoff=settings.assessment_projection_gap_backoff_enabled,
         )
 
 
@@ -444,6 +465,7 @@ class AssessmentWorker:
                     run_id,
                     projector=apply,
                     retry_delay_seconds=max(1.0, self._config.poll_interval_seconds),
+                    gap_backoff=self._config.projection_gap_backoff,
                 )
             except Exception:
                 LOGGER.exception("assessment projection failed for %s; retained for retry", run_id)
@@ -470,20 +492,58 @@ class AssessmentWorker:
                             # Read the durable SSE chip so both feeds carry the same fact,
                             # including when SSE publication was already done for this turn.
                             self._repository.publish_assessment_run_event(run_id, turn_no=turn_no)
-                emit_operational_event(
-                    LOGGER,
-                    "assessment.projected",
-                    role="assessment",
-                    runId=run_id,
-                    turnNo=outcome.assessed_through_turn,
-                    count=outcome.projected_turns,
-                    retryable=outcome.pending_gap,
-                    projectionLagTurns=min(1_000_000, max(0, projection_lag)),
-                    latencyMs=min(86_400_000, max(0, round((time.monotonic() - started) * 1000))),
-                )
+                self._emit_projected(outcome, projection_lag=projection_lag, started=started)
         # If another process took every listed row, or retry scheduling itself
         # failed, wait for the idle poll instead of spinning on the same candidates.
         return processed
+
+    def _emit_projected(
+        self,
+        outcome: AssessmentProjectionOutcome,
+        *,
+        projection_lag: int,
+        started: float,
+    ) -> None:
+        fields: dict[str, object] = {}
+        if self._config.projection_gap_backoff:
+            # gap이 풀리지 않는 run은 재시도마다 같은 줄을 남겼다(운영: 1초마다). 진척이 있거나
+            # gap이 처음 생겼거나 60회째일 때만 남긴다.
+            streak = outcome.gap_streak
+            if not (
+                outcome.projected_turns > 0
+                or streak == 1
+                or (streak > 0 and streak % PROJECTION_GAP_EVENT_EVERY == 0)
+            ):
+                self._emit_gap_stuck(outcome)
+                return
+            if streak > 0:
+                fields["gapStreak"] = min(1_000_000, streak)
+        emit_operational_event(
+            LOGGER,
+            "assessment.projected",
+            role="assessment",
+            runId=outcome.run_id,
+            turnNo=outcome.assessed_through_turn,
+            count=outcome.projected_turns,
+            retryable=outcome.pending_gap,
+            projectionLagTurns=min(1_000_000, max(0, projection_lag)),
+            latencyMs=min(86_400_000, max(0, round((time.monotonic() - started) * 1000))),
+            **fields,
+        )
+        self._emit_gap_stuck(outcome)
+
+    def _emit_gap_stuck(self, outcome: AssessmentProjectionOutcome) -> None:
+        if not outcome.gap_alert:
+            return
+        emit_operational_event(
+            LOGGER,
+            "assessment.projection_gap_stuck",
+            role="assessment",
+            runId=outcome.run_id,
+            turnNo=outcome.assessed_through_turn,
+            gapStreak=min(1_000_000, max(0, outcome.gap_streak)),
+            gapSeconds=min(31_536_000.0, max(0.0, float(outcome.gap_seconds or 0.0))),
+        )
 
     def _assess(
         self,
@@ -627,10 +687,14 @@ class AssessmentWorker:
             base_seconds=self._config.backoff_base_seconds,
             max_delay_seconds=self._config.backoff_max_seconds,
             budget_seconds=self._config.retry_budget_seconds,
+            invalid_request_retry_seconds=self._config.invalid_request_retry_seconds,
         ).decide(
             exc,
             attempts=job.attempts + 1,
             elapsed_seconds=job.retry_elapsed_seconds + processing_seconds,
+            # Explicit recovery resets `attempts` but keeps the audited failure kind; a new
+            # retry epoch must not count the old 400 as a repeat.
+            previous_failure_kind=job.last_failure_kind if job.attempts > 0 else None,
         )
         self._fail(
             job,

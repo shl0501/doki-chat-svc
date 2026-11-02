@@ -416,6 +416,8 @@ class AssessmentJob:
     claim_version: int
     queue_age_seconds: float | None = None
     retry_elapsed_seconds: float = 0.0
+    # 직전 시도의 실패 종류. 같은 공급자 400이 반복됐는지 가르는 데 쓴다(LLD-B 1.2).
+    last_failure_kind: str | None = None
 
 
 class AssessmentRecoveryRejected(ChapterRepositoryError):
@@ -505,6 +507,34 @@ class AssessmentProjectionOutcome:
     assessed_through_turn: int
     projected_turns: int
     pending_gap: bool
+    # 연속으로 순서가 비어 반영하지 못한 횟수와 그 gap이 이어진 초. gap이 없으면 0과 None.
+    gap_streak: int = 0
+    gap_seconds: float | None = None
+    # 이번 반영이 정체 경고 시각(`gap_alerted_at`)을 새로 찍었다. 같은 run에서 경고를
+    # 1시간에 한 번만 내도록 저장소가 같은 transaction에서 정한다.
+    gap_alert: bool = False
+
+
+# 반영 gap 백오프와 정체 경고(LLD-B 3장). 저장소 두 구현이 같은 값을 쓴다.
+PROJECTION_GAP_MAX_DELAY_SECONDS = 60.0
+PROJECTION_GAP_ALERT_AFTER_SECONDS = 1800.0
+PROJECTION_GAP_ALERT_INTERVAL_SECONDS = 3600.0
+
+
+def projection_gap_delay_seconds(previous_streak: int) -> float:
+    """gap이 이어진 횟수(이번 gap 직전 값)로 다음 반영 시도까지의 초를 정한다: 1, 2, 4 … 60."""
+
+    return min(PROJECTION_GAP_MAX_DELAY_SECONDS, float(2 ** min(max(0, previous_streak), 6)))
+
+
+@dataclass(frozen=True, slots=True)
+class AssessmentGapObservation:
+    """한 run의 반영 gap과 빠진 턴의 평가 작업 상태를 DB 시계 기준으로 읽은 값."""
+
+    gap_since: datetime | None
+    missing_job_status: str | None
+    missing_job_retry_started_at: datetime | None
+    observed_at: datetime
 
 
 class AssessmentProjector(Protocol):
@@ -981,12 +1011,20 @@ class ChapterRunRepository(Protocol):
         *,
         projector: AssessmentProjector,
         retry_delay_seconds: float = 1.0,
+        gap_backoff: bool = False,
     ) -> AssessmentProjectionOutcome | None:
         """Project under durable serialization; atomically advance state and cursors.
 
         Skip locked/clean/not-due work. Gaps and callback failures retain dirty work
         with a retry timestamp. The callback must be pure and perform no external I/O.
+        Gap bookkeeping (`gap_streak`, `gap_since`) is always kept. With
+        `gap_backoff`, a gap waits `projection_gap_delay_seconds` instead of the plain
+        retry delay and the stuck alert is decided under the same row lock.
         """
+        ...
+
+    def read_assessment_gap(self, run_id: str, *, missing_turn: int) -> AssessmentGapObservation:
+        """Read projection gap bookkeeping and the missing turn's inference job, no locks."""
         ...
 
     def recover_assessment(
@@ -1027,8 +1065,13 @@ __all__ = [
     "AssessmentRecoveryRejected",
     "AssessmentRecoveryRequest",
     "require_recoverable_run",
+    "AssessmentGapObservation",
     "AssessmentProjectionOutcome",
     "AssessmentProjector",
+    "PROJECTION_GAP_ALERT_AFTER_SECONDS",
+    "PROJECTION_GAP_ALERT_INTERVAL_SECONDS",
+    "PROJECTION_GAP_MAX_DELAY_SECONDS",
+    "projection_gap_delay_seconds",
     "StoredAssessmentResult",
     "validate_stored_assessment_result",
     "AssessmentJob",

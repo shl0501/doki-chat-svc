@@ -117,6 +117,10 @@ assessment는 도착 순서로 aggregate를 갱신하지 않는다. 6턴이 5턴
 `assessment_results`에 저장하고 `assessment_projection_jobs.requested_version`만 전진시킨다. 별도
 projector가 `assessedThroughTurn + 1`부터 연속된 결과만 한 번씩 반영한다. gap·callback 실패는
 durable retry 시각을 남기므로 raw result 커밋 뒤 워커가 재시작돼도 assessor를 다시 호출하지 않는다.
+gap은 `assessment_projection_jobs.gap_streak`·`gap_since`로 늘 기록된다(migration 0030). 앞 턴이 FAILED면
+gap은 스스로 풀리지 않고 `/finalize`는 매번 `503 FINAL_BARRIER_TIMEOUT`이다 — 운영 run_b237(10-29)이 6턴
+Gemini 400 한 번으로 이렇게 멈췄다. 세 플래그(기본 꺼짐)가 대응한다: 공급자 400 1회 재시도, gap 재시도
+1→60초 백오프와 30분 정체 경고, `GET /v1/runs/{id}`의 `assessment.blocked`(api-svc가 보고 정산 없이 닫는다).
 
 종결:
 
@@ -346,7 +350,7 @@ backoffice 저작 프로젝트(`admin.authoring_projects`)는 캐릭터 × 언�
 - `relationship-quest-chat-api`(별칭 `relationship-quest-poc-api`) — FastAPI 앱
 - `relationship-quest-assessment-worker` — assessment·projection 워커
 
-DB는 baseline `0001_initial_schema` 위에 head `0029_generation_text_fingerprint`다. 릴리스 순서는 migrate
+DB는 baseline `0001_initial_schema` 위에 head `0030_projection_gap_backoff`다. 릴리스 순서는 migrate
 → serve: `uv run alembic upgrade head`로 스키마를 올리고 Aggregate release를 확인한 뒤 API·worker를
 시작한다. 실제 reset·최초 promotion은 환경 확인과 별도 승인이 필요하다.
 
@@ -359,6 +363,9 @@ RQC_LIFECYCLE_COMMANDS_ENABLED=false        # 켜야 lifecycle 명령 수용
 RQC_RUN_EVENTS_ENABLED=false, RQC_CHIP_RUN_EVENTS_PUBLISH=false   # api-svc CHAT_RUN_EVENTS_ENABLED 와 같은 값
 RQC_SESSION_HEADS_ENABLED=true, RQC_EXECUTION_STATE_ENABLED=true
 RQC_PROCESS_OWNED_GENERATION_ENABLED=true
+RQC_ASSESSMENT_INVALID_REQUEST_RETRY_ENABLED=false   # 평가 공급자 400을 60초 뒤 1회 재시도
+RQC_ASSESSMENT_PROJECTION_GAP_BACKOFF_ENABLED=false  # gap 재시도 백오프·projected 로그 축소·정체 경고
+RQC_RUN_ASSESSMENT_BLOCKED_ENABLED=false             # GET /v1/runs/{id}의 assessment.blocked
 RQC_ENV=prod|dev|local                      # 필수, 기본값 없음; prod·dev 는 같은 배포 규칙
 RQC_TEXT_ONLY_BETA=false                    # 독립 스위치, 어느 환경에서도 강제되지 않음
 RQC_TTS_DISPATCH_MODE=sentence              # | utterance

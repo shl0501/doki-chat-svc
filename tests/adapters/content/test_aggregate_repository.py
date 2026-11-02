@@ -975,3 +975,48 @@ def test_postgres_catalog_fails_closed_when_seeded_locales_disagree(
         repository.character_detail(FIRST_CHARACTER_UID)
     # 단일 팩 조회는 요청한 캐릭터만 본다 — 남의 깨진 팩이 이 요청을 죽이지 않는다.
     assert repository.character_detail(other_uid).available_locales == ("ko",)
+
+
+@pytest.mark.pg
+def test_postgres_content_failures_carry_the_content_they_came_from(
+    pg_content_clean, monkeypatch
+) -> None:
+    """깨진 발행본이 HTTP 500으로 바뀌어도 어느 캐릭터·챕터·언어·릴리스였는지 남는다."""
+
+    release_id = publish(data_dir=DATA, engine=pg_content_clean).release_id
+    repository = PostgresContentRepository(pg_content_clean)
+    valid = repository.run_content(
+        character_uid=FIRST_CHARACTER_UID, chapter_uid=FIRST_CHAPTER_UID, locale="ko"
+    )
+    repository._content_cache.clear()
+
+    def broken(connection, ref):
+        raise ContentReleaseInvalid("recommendation role differs from chapter pin")
+
+    monkeypatch.setattr(repository, "_load_ref", broken)
+
+    with pytest.raises(ContentReleaseInvalid) as created:
+        repository.run_content(
+            character_uid=FIRST_CHARACTER_UID, chapter_uid=FIRST_CHAPTER_UID, locale="ko"
+        )
+    assert created.value.content_context == {
+        "characterUid": str(FIRST_CHARACTER_UID),
+        "chapterUid": str(FIRST_CHAPTER_UID),
+        "locale": "ko",
+        # 호출자가 릴리스를 고르지 않았어도 실제로 읽은 head 릴리스를 남긴다.
+        "releaseId": release_id,
+    }
+
+    with pytest.raises(ContentReleaseInvalid) as pinned:
+        repository.pinned_run_content(valid.ref)
+    assert pinned.value.content_context == {"releaseId": release_id}
+
+    # 콘텐츠 결함이 아닌 예외에는 맥락을 붙이지 않는다.
+    with pytest.raises(ChapterNotFound) as missing:
+        repository.run_content(
+            character_uid=FIRST_CHARACTER_UID,
+            chapter_uid=UUID("00000000-0000-0000-0000-000000000001"),
+            locale="ko",
+        )
+    assert getattr(missing.value, "content_context", None) is None
+
