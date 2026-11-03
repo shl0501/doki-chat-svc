@@ -890,6 +890,28 @@ def test_hindi_opening_sentence_ceiling_counts_danda() -> None:
     assert captured.value.codes == ("OPENING_SENTENCE_COUNT_INVALID",)
 
 
+def test_full_width_opening_sentences_are_counted() -> None:
+    """Catch a CJK opening monologue slipping past the ceiling as one 'sentence'."""
+    assert count_opening_sentences("你好呀。我係瑞妍。今日好熱呀！") == 3
+    assert count_opening_sentences("真係？！") == 1
+    assert count_opening_sentences("你好。」") == 1
+    runaway = "".join("今日好開心。" for _ in range(OPENING_SENTENCE_CEILING + 1))
+    with pytest.raises(SplitOutputValidationError) as captured:
+        OpeningDialogueValidator().validate_text(runaway)
+    assert captured.value.codes == ("OPENING_SENTENCE_COUNT_INVALID",)
+
+
+def test_corner_bracket_wrapped_dialogue_is_rejected() -> None:
+    """Catch a whole reply wrapped in 「」 slipping past the quote-wrapper check."""
+    with pytest.raises(SplitOutputValidationError) as captured:
+        CharacterDialogueValidator().validate_text("「你好呀，好開心識到你。」")
+    assert captured.value.codes == ("DIALOGUE_FORMAT_INVALID",)
+    assert (
+        CharacterDialogueValidator().validate_text("「下次」係幾時先係「下次」？")
+        == "「下次」係幾時先係「下次」？"
+    )
+
+
 def test_multilingual_plain_text_speaker_label_rejected() -> None:
     validator = CharacterDialogueValidator()
     with pytest.raises(SplitOutputValidationError) as captured_ja:

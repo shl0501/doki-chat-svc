@@ -108,6 +108,10 @@ ASIDE_CUES = {
         "[El usuario no dijo nada. Fíjate en la acción que se ve en la observación de cámara y "
         "reacciona tú primero, muy brevemente, en una o dos frases. No sigas con preguntas largas.]"
     ),
+    "yue": (
+        "[用戶冇講嘢。留意鏡頭觀察入面見到嘅動作，"
+        "由你先好短咁用一兩句反應，唔好接住問長問題。]"
+    ),
 }
 
 

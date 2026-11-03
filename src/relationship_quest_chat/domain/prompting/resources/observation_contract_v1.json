@@ -36,14 +36,16 @@
       "en": "left hand",
       "ja": "左手",
       "hi": "बायाँ हाथ",
-      "es": "mano izquierda"
+      "es": "mano izquierda",
+      "yue": "左手"
     },
     "right": {
       "ko": "오른손",
       "en": "right hand",
       "ja": "右手",
       "hi": "दायाँ हाथ",
-      "es": "mano derecha"
+      "es": "mano derecha",
+      "yue": "右手"
     }
   },
   "where": {
@@ -52,77 +54,88 @@
       "en": "in front of the eyes",
       "ja": "目の前",
       "hi": "आँखों के सामने",
-      "es": "frente a los ojos"
+      "es": "frente a los ojos",
+      "yue": "眼前"
     },
     "on_mouth": {
       "ko": "코·입 앞",
       "en": "in front of the nose/mouth",
       "ja": "鼻・口の前",
       "hi": "नाक-मुँह के सामने",
-      "es": "frente a la nariz/boca"
+      "es": "frente a la nariz/boca",
+      "yue": "鼻、嘴前方"
     },
     "on_forehead": {
       "ko": "이마에",
       "en": "at the forehead",
       "ja": "額のところ",
       "hi": "माथे पर",
-      "es": "en la frente"
+      "es": "en la frente",
+      "yue": "額頭位置"
     },
     "on_chin": {
       "ko": "턱에",
       "en": "at the chin",
       "ja": "あごのところ",
       "hi": "ठुड्डी पर",
-      "es": "en la barbilla"
+      "es": "en la barbilla",
+      "yue": "下巴位置"
     },
     "on_cheek": {
       "ko": "볼에",
       "en": "at the cheek",
       "ja": "頬のところ",
       "hi": "गाल पर",
-      "es": "en la mejilla"
+      "es": "en la mejilla",
+      "yue": "面頰位置"
     },
     "above_head": {
       "ko": "머리 위",
       "en": "above the head",
       "ja": "頭の上",
       "hi": "सिर के ऊपर",
-      "es": "sobre la cabeza"
+      "es": "sobre la cabeza",
+      "yue": "頭頂上方"
     },
     "beside_ear": {
       "ko": "귀 옆",
       "en": "beside the ear",
       "ja": "耳の横",
       "hi": "कान के पास",
-      "es": "junto a la oreja"
+      "es": "junto a la oreja",
+      "yue": "耳旁"
     },
     "below_chin": {
       "ko": "턱 아래",
       "en": "below the chin",
       "ja": "あごの下",
       "hi": "ठुड्डी के नीचे",
-      "es": "debajo de la barbilla"
+      "es": "debajo de la barbilla",
+      "yue": "下巴下方"
     },
     "beside_face": {
       "ko": "얼굴 옆",
       "en": "beside the face",
       "ja": "顔の横",
       "hi": "चेहरे के पास",
-      "es": "junto a la cara"
+      "es": "junto a la cara",
+      "yue": "臉旁"
     },
     "in_front_of_body": {
       "ko": "몸 앞",
       "en": "in front of the body",
       "ja": "体の前",
       "hi": "शरीर के सामने",
-      "es": "frente al cuerpo"
+      "es": "frente al cuerpo",
+      "yue": "身體前方"
     },
     "hand_only": {
       "ko": "얼굴 없이 손만 보임",
       "en": "only the hand is in view",
       "ja": "手だけが映っている",
       "hi": "केवल हाथ दिख रहा है",
-      "es": "solo se ve la mano"
+      "es": "solo se ve la mano",
+      "yue": "只見手部，未見臉部"
     }
   },
   "render_templates": {
@@ -131,49 +144,56 @@
       "en": "[Camera observation — for reference, may be wrong. Do not comment on appearance]",
       "ja": "[カメラ観察 — 参考情報、誤りの可能性あり。外見には触れないこと]",
       "hi": "[कैमरा अवलोकन — केवल संदर्भ के लिए, गलत हो सकता है। रूप-रंग पर टिप्पणी न करें]",
-      "es": "[Observación de cámara — solo como referencia, puede estar equivocada. No comentes la apariencia]"
+      "es": "[Observación de cámara — solo como referencia, puede estar equivocada. No comentes la apariencia]",
+      "yue": "［鏡頭觀察——僅供參考，可能有誤。請勿評論外貌］"
     },
     "hedge": {
       "ko": "{x}처럼 보임",
       "en": "looks like: {x}",
       "ja": "{x}ように見える",
       "hi": "ऐसा लगता है: {x}",
-      "es": "parece: {x}"
+      "es": "parece: {x}",
+      "yue": "看似{x}"
     },
     "side_where": {
       "ko": "{side}, {where}",
       "en": "{side}, {where}",
       "ja": "{side}、{where}",
       "hi": "{side}, {where}",
-      "es": "{side}, {where}"
+      "es": "{side}, {where}",
+      "yue": "{side}，{where}"
     },
     "for_s": {
       "ko": "{n}초째",
       "en": "for {n}s",
       "ja": "{n}秒間",
       "hi": "{n} सेकंड से",
-      "es": "durante {n} s"
+      "es": "durante {n} s",
+      "yue": "持續{n}秒"
     },
     "ago_s": {
       "ko": "{n}초 전",
       "en": "{n}s ago",
       "ja": "{n}秒前",
       "hi": "{n} सेकंड पहले",
-      "es": "hace {n} s"
+      "es": "hace {n} s",
+      "yue": "{n}秒前"
     },
     "count_5m": {
       "ko": "최근 5분에 {n}번째",
       "en": "{n} times in the last 5 min",
       "ja": "直近5分で{n}回目",
       "hi": "पिछले 5 मिनट में {n}वीं बार",
-      "es": "{n} veces en los últimos 5 min"
+      "es": "{n} veces en los últimos 5 min",
+      "yue": "最近5分鐘內第{n}次"
     },
     "gap_s": {
       "ko": "{n}초 동안 안 보였음",
       "en": "was out of view for {n}s",
       "ja": "{n}秒間映っていなかった",
       "hi": "{n} सेकंड तक नहीं दिखे",
-      "es": "estuvo fuera de cámara {n} s"
+      "es": "estuvo fuera de cámara {n} s",
+      "yue": "離開畫面{n}秒"
     }
   },
   "guidance": {
@@ -181,7 +201,8 @@
     "en": "These are probabilistic camera estimates, not the user's words. Do not infer emotions or appearance from them, and do not bring them up every turn. If they conflict with what the user says, trust the user's words; you may gently ask about the mismatch.",
     "ja": "カメラによる確率的な推定であり、ユーザーの発言ではない。ここから感情や外見を推測せず、毎回触れないこと。ユーザーの言葉と食い違う場合は言葉を優先し、ずれを自然に尋ねてもよい。",
     "hi": "ये कैमरे के संभाव्य अनुमान हैं, उपयोगकर्ता के शब्द नहीं। इनसे भावनाओं या रूप-रंग का अनुमान न लगाएँ, और हर बार इनका ज़िक्र न करें। अगर ये उपयोगकर्ता की बात से मेल न खाएँ तो उनकी बात को प्राथमिकता दें; चाहें तो इस अंतर के बारे में स्वाभाविक रूप से पूछ सकते हैं।",
-    "es": "Son estimaciones probabilísticas de la cámara, no palabras del usuario. No deduzcas emociones ni apariencia a partir de ellas y no las menciones en cada turno. Si no coinciden con lo que dice el usuario, confía en sus palabras; puedes preguntar con naturalidad por la diferencia."
+    "es": "Son estimaciones probabilísticas de la cámara, no palabras del usuario. No deduzcas emociones ni apariencia a partir de ellas y no las menciones en cada turno. Si no coinciden con lo que dice el usuario, confía en sus palabras; puedes preguntar con naturalidad por la diferencia.",
+    "yue": "此為鏡頭的概率推測，並非用戶陳述。不得據此推測情緒或外貌，亦不得每次提及。如與用戶陳述不符，以用戶陳述為準；可自然地詢問兩者差異。"
   },
   "keys": {
     "status.multiple_people": {
@@ -192,7 +213,8 @@
         "en": "several people in view; observation paused",
         "ja": "複数人が映っているため観察を停止中",
         "hi": "कई लोग दिख रहे हैं; अवलोकन रुका हुआ",
-        "es": "se ven varias personas; observación en pausa"
+        "es": "se ven varias personas; observación en pausa",
+        "yue": "畫面出現多人，暫停觀察"
       }
     },
     "presence.absent": {
@@ -203,7 +225,8 @@
         "en": "no one visible on camera",
         "ja": "画面に人が映っていない",
         "hi": "कैमरे में कोई नहीं दिख रहा",
-        "es": "no se ve a nadie en la cámara"
+        "es": "no se ve a nadie en la cámara",
+        "yue": "鏡頭畫面未見任何人"
       }
     },
     "presence.returned": {
@@ -218,7 +241,8 @@
         "en": "came back into view",
         "ja": "画面に戻ってきた",
         "hi": "फिर से कैमरे में आए",
-        "es": "volvió a aparecer en cámara"
+        "es": "volvió a aparecer en cámara",
+        "yue": "返回畫面"
       }
     },
     "screen.dark": {
@@ -229,7 +253,8 @@
         "en": "camera image is dark",
         "ja": "画面が暗い",
         "hi": "कैमरे की तस्वीर अँधेरी है",
-        "es": "la imagen de la cámara está oscura"
+        "es": "la imagen de la cámara está oscura",
+        "yue": "鏡頭畫面昏暗"
       }
     },
     "screen.bright": {
@@ -240,7 +265,8 @@
         "en": "camera image is overexposed",
         "ja": "画面が明るすぎる",
         "hi": "कैमरे की तस्वीर बहुत चमकीली है",
-        "es": "la imagen de la cámara está sobreexpuesta"
+        "es": "la imagen de la cámara está sobreexpuesta",
+        "yue": "鏡頭畫面曝光過度"
       }
     },
     "face.smile": {
@@ -251,7 +277,8 @@
         "en": "smiling expression",
         "ja": "笑顔の表情",
         "hi": "मुस्कुराता चेहरा",
-        "es": "expresión sonriente"
+        "es": "expresión sonriente",
+        "yue": "微笑表情"
       }
     },
     "face.frown": {
@@ -262,7 +289,8 @@
         "en": "frowning expression",
         "ja": "しかめた表情",
         "hi": "त्योरी चढ़ा चेहरा",
-        "es": "ceño fruncido"
+        "es": "ceño fruncido",
+        "yue": "皺眉表情"
       }
     },
     "face.mouth_open": {
@@ -274,7 +302,8 @@
         "en": "mouth wide open",
         "ja": "口を大きく開けている",
         "hi": "मुँह पूरा खुला",
-        "es": "boca muy abierta"
+        "es": "boca muy abierta",
+        "yue": "嘴巴大張"
       }
     },
     "face.mouth_slightly_open": {
@@ -285,7 +314,8 @@
         "en": "mouth slightly open",
         "ja": "口を少し開けている",
         "hi": "मुँह थोड़ा खुला",
-        "es": "boca entreabierta"
+        "es": "boca entreabierta",
+        "yue": "嘴巴微張"
       }
     },
     "face.mouth_corners_up": {
@@ -296,7 +326,8 @@
         "en": "mouth corners higher than usual",
         "ja": "口角がいつもより上がっている",
         "hi": "होंठों के कोने सामान्य से ऊपर",
-        "es": "comisuras de la boca más altas de lo habitual"
+        "es": "comisuras de la boca más altas de lo habitual",
+        "yue": "嘴角較平常上揚"
       }
     },
     "face.mouth_corners_down": {
@@ -307,7 +338,8 @@
         "en": "mouth corners lower than usual",
         "ja": "口角がいつもより下がっている",
         "hi": "होंठों के कोने सामान्य से नीचे",
-        "es": "comisuras de la boca más bajas de lo habitual"
+        "es": "comisuras de la boca más bajas de lo habitual",
+        "yue": "嘴角較平常下垂"
       }
     },
     "face.mouth_stretched": {
@@ -318,7 +350,8 @@
         "en": "mouth stretched sideways",
         "ja": "口が横に広がっている",
         "hi": "मुँह बगल में फैला हुआ",
-        "es": "boca estirada hacia los lados"
+        "es": "boca estirada hacia los lados",
+        "yue": "嘴巴向兩側拉開"
       }
     },
     "face.lips_pursed": {
@@ -329,7 +362,8 @@
         "en": "lips pursed",
         "ja": "唇をすぼめている",
         "hi": "होंठ सिकोड़े हुए",
-        "es": "labios fruncidos"
+        "es": "labios fruncidos",
+        "yue": "噘嘴"
       }
     },
     "face.tongue_out": {
@@ -341,7 +375,8 @@
         "en": "tongue sticking out",
         "ja": "舌を出している",
         "hi": "जीभ बाहर निकली हुई",
-        "es": "lengua afuera"
+        "es": "lengua afuera",
+        "yue": "伸舌頭"
       }
     },
     "face.mouth_covered": {
@@ -352,7 +387,8 @@
         "en": "hand covering the mouth",
         "ja": "手で口が隠れている",
         "hi": "हाथ से मुँह ढका हुआ",
-        "es": "mano tapando la boca"
+        "es": "mano tapando la boca",
+        "yue": "手掩嘴巴"
       }
     },
     "face.eyes_covered": {
@@ -363,7 +399,8 @@
         "en": "hand covering the eyes",
         "ja": "手で目が隠れている",
         "hi": "हाथ से आँखें ढकी हुई",
-        "es": "mano tapando los ojos"
+        "es": "mano tapando los ojos",
+        "yue": "手遮眼睛"
       }
     },
     "face.eyes_uncovered": {
@@ -374,7 +411,8 @@
         "en": "covered the eyes with a hand, then uncovered",
         "ja": "手で目を隠してから離した",
         "hi": "हाथ से आँखें ढकीं, फिर हटाया",
-        "es": "se tapó los ojos con la mano y luego los destapó"
+        "es": "se tapó los ojos con la mano y luego los destapó",
+        "yue": "用手遮眼後移開"
       }
     },
     "eyes.closed": {
@@ -386,7 +424,8 @@
         "en": "both eyes closed",
         "ja": "両目を閉じている",
         "hi": "दोनों आँखें बंद",
-        "es": "ambos ojos cerrados"
+        "es": "ambos ojos cerrados",
+        "yue": "雙眼閉合"
       }
     },
     "eyes.one_closed": {
@@ -397,7 +436,8 @@
         "en": "one eye closed",
         "ja": "片目だけ閉じている",
         "hi": "एक आँख बंद",
-        "es": "un ojo cerrado"
+        "es": "un ojo cerrado",
+        "yue": "單眼閉合"
       }
     },
     "eyes.wink": {
@@ -409,7 +449,8 @@
         "en": "winked one eye",
         "ja": "片目をつぶった（ウインク）",
         "hi": "एक आँख मारी (विंक)",
-        "es": "guiñó un ojo"
+        "es": "guiñó un ojo",
+        "yue": "單眼眨眼"
       }
     },
     "eyes.narrowed": {
@@ -420,7 +461,8 @@
         "en": "eyes narrower than usual",
         "ja": "いつもより目を細めている",
         "hi": "आँखें सामान्य से संकरी",
-        "es": "ojos más entrecerrados de lo habitual"
+        "es": "ojos más entrecerrados de lo habitual",
+        "yue": "雙眼較平常瞇細"
       }
     },
     "eyes.blinking_often": {
@@ -431,7 +473,8 @@
         "en": "blinking frequently",
         "ja": "まばたきが多い",
         "hi": "बार-बार पलकें झपकाना",
-        "es": "parpadea con frecuencia"
+        "es": "parpadea con frecuencia",
+        "yue": "頻繁眨眼"
       }
     },
     "eyes.looking_aside": {
@@ -442,7 +485,8 @@
         "en": "gaze directed to the side",
         "ja": "視線が横を向いている",
         "hi": "नज़र बगल की ओर",
-        "es": "mirada hacia un lado"
+        "es": "mirada hacia un lado",
+        "yue": "視線望向側面"
       }
     },
     "brows.lowered": {
@@ -453,7 +497,8 @@
         "en": "eyebrows lower than usual",
         "ja": "眉がいつもより下がっている",
         "hi": "भौंहें सामान्य से नीचे",
-        "es": "cejas más bajas de lo habitual"
+        "es": "cejas más bajas de lo habitual",
+        "yue": "眉毛較平常下垂"
       }
     },
     "brows.raised": {
@@ -464,7 +509,8 @@
         "en": "eyebrows higher than usual",
         "ja": "眉がいつもより上がっている",
         "hi": "भौंहें सामान्य से ऊपर",
-        "es": "cejas más altas de lo habitual"
+        "es": "cejas más altas de lo habitual",
+        "yue": "眉毛較平常揚起"
       }
     },
     "head.turned_away": {
@@ -475,7 +521,8 @@
         "en": "head turned to the side",
         "ja": "顔を横に向けている",
         "hi": "सिर बगल की ओर मुड़ा",
-        "es": "cabeza girada hacia un lado"
+        "es": "cabeza girada hacia un lado",
+        "yue": "頭部轉向側面"
       }
     },
     "head.turned_slightly": {
@@ -486,7 +533,8 @@
         "en": "head turned slightly",
         "ja": "顔を少し横に向けている",
         "hi": "सिर थोड़ा मुड़ा",
-        "es": "cabeza ligeramente girada"
+        "es": "cabeza ligeramente girada",
+        "yue": "頭部稍微轉動"
       }
     },
     "head.down": {
@@ -497,7 +545,8 @@
         "en": "head lowered",
         "ja": "うつむいている",
         "hi": "सिर झुका हुआ",
-        "es": "cabeza agachada"
+        "es": "cabeza agachada",
+        "yue": "低頭"
       }
     },
     "head.up": {
@@ -508,7 +557,8 @@
         "en": "head raised",
         "ja": "顔を上げている",
         "hi": "सिर ऊपर उठा हुआ",
-        "es": "cabeza levantada"
+        "es": "cabeza levantada",
+        "yue": "抬頭"
       }
     },
     "head.tilted": {
@@ -519,7 +569,8 @@
         "en": "head tilted to one side",
         "ja": "首をかしげている",
         "hi": "सिर एक ओर झुका",
-        "es": "cabeza ladeada"
+        "es": "cabeza ladeada",
+        "yue": "頭部側傾"
       }
     },
     "head.nod": {
@@ -530,7 +581,8 @@
         "en": "nodded (head moved down and back up)",
         "ja": "うなずいた",
         "hi": "सिर ऊपर-नीचे हिलाया",
-        "es": "asintió con la cabeza (la bajó y la volvió a subir)"
+        "es": "asintió con la cabeza (la bajó y la volvió a subir)",
+        "yue": "上下點頭"
       }
     },
     "head.shake": {
@@ -541,7 +593,8 @@
         "en": "shook head side to side",
         "ja": "首を横に振った",
         "hi": "सिर दाएँ-बाएँ हिलाया",
-        "es": "negó con la cabeza de lado a lado"
+        "es": "negó con la cabeza de lado a lado",
+        "yue": "左右搖頭"
       }
     },
     "position.very_close": {
@@ -552,7 +605,8 @@
         "en": "very close to the camera",
         "ja": "カメラにとても近い",
         "hi": "कैमरे के बहुत पास",
-        "es": "muy cerca de la cámara"
+        "es": "muy cerca de la cámara",
+        "yue": "非常靠近鏡頭"
       }
     },
     "position.far": {
@@ -563,7 +617,8 @@
         "en": "far from the camera",
         "ja": "カメラから遠い",
         "hi": "कैमरे से दूर",
-        "es": "lejos de la cámara"
+        "es": "lejos de la cámara",
+        "yue": "遠離鏡頭"
       }
     },
     "position.cut_off": {
@@ -574,7 +629,8 @@
         "en": "face partly out of frame",
         "ja": "顔が画面から一部はみ出している",
         "hi": "चेहरा फ्रेम से आंशिक रूप से बाहर",
-        "es": "cara parcialmente fuera del cuadro"
+        "es": "cara parcialmente fuera del cuadro",
+        "yue": "部分臉部超出畫面"
       }
     },
     "position.at_edge": {
@@ -585,7 +641,8 @@
         "en": "at the edge of the frame",
         "ja": "画面の端にいる",
         "hi": "फ्रेम के किनारे पर",
-        "es": "en el borde del cuadro"
+        "es": "en el borde del cuadro",
+        "yue": "位於畫面邊緣"
       }
     },
     "hand.thumbs_up": {
@@ -600,7 +657,8 @@
         "en": "thumbs-up hand shape",
         "ja": "親指を立てている",
         "hi": "अंगूठा ऊपर",
-        "es": "pulgar arriba"
+        "es": "pulgar arriba",
+        "yue": "豎起拇指"
       }
     },
     "hand.thumbs_down": {
@@ -615,7 +673,8 @@
         "en": "thumbs-down hand shape",
         "ja": "親指を下に向けている",
         "hi": "अंगूठा नीचे",
-        "es": "pulgar abajo"
+        "es": "pulgar abajo",
+        "yue": "拇指朝下"
       }
     },
     "hand.v_sign": {
@@ -630,7 +689,8 @@
         "en": "V-sign hand shape",
         "ja": "ピースサインの形",
         "hi": "उँगलियों से V का निशान",
-        "es": "señal de V con la mano"
+        "es": "señal de V con la mano",
+        "yue": "V字手勢"
       }
     },
     "hand.open_palm": {
@@ -645,7 +705,8 @@
         "en": "open palm",
         "ja": "手のひらを開いている",
         "hi": "खुली हथेली",
-        "es": "palma abierta"
+        "es": "palma abierta",
+        "yue": "張開手掌"
       }
     },
     "hand.fist": {
@@ -660,7 +721,8 @@
         "en": "closed fist",
         "ja": "拳を握っている",
         "hi": "बंद मुट्ठी",
-        "es": "puño cerrado"
+        "es": "puño cerrado",
+        "yue": "握拳"
       }
     },
     "hand.point": {
@@ -675,7 +737,8 @@
         "en": "index finger extended",
         "ja": "人差し指を立てている",
         "hi": "तर्जनी उँगली उठी हुई",
-        "es": "dedo índice extendido"
+        "es": "dedo índice extendido",
+        "yue": "伸出食指"
       }
     },
     "hand.middle_finger": {
@@ -690,7 +753,8 @@
         "en": "only the middle finger raised",
         "ja": "中指だけを立てている",
         "hi": "केवल बीच की उँगली उठी हुई",
-        "es": "solo el dedo medio levantado"
+        "es": "solo el dedo medio levantado",
+        "yue": "只豎起中指"
       }
     },
     "hand.ok": {
@@ -705,7 +769,8 @@
         "en": "OK hand shape",
         "ja": "OKサインの形",
         "hi": "उँगलियों से OK का निशान",
-        "es": "señal de OK con la mano"
+        "es": "señal de OK con la mano",
+        "yue": "OK手勢"
       }
     },
     "hand.pinky": {
@@ -720,7 +785,8 @@
         "en": "only the pinky raised",
         "ja": "小指だけを立てている",
         "hi": "केवल छोटी उँगली उठी हुई",
-        "es": "solo el meñique levantado"
+        "es": "solo el meñique levantado",
+        "yue": "只豎起尾指"
       }
     },
     "hand.call": {
@@ -735,7 +801,8 @@
         "en": "thumb and pinky extended (phone shape)",
         "ja": "親指と小指だけを伸ばしている（電話の形）",
         "hi": "अंगूठा और छोटी उँगली फैली (फ़ोन का आकार)",
-        "es": "pulgar y meñique extendidos (forma de teléfono)"
+        "es": "pulgar y meñique extendidos (forma de teléfono)",
+        "yue": "只伸出拇指及尾指（電話手勢）"
       }
     },
     "hand.rock": {
@@ -750,7 +817,8 @@
         "en": "index and pinky extended",
         "ja": "人差し指と小指だけを伸ばしている",
         "hi": "तर्जनी और छोटी उँगली फैली",
-        "es": "índice y meñique extendidos"
+        "es": "índice y meñique extendidos",
+        "yue": "只伸出食指及尾指"
       }
     },
     "hand.finger_gun": {
@@ -765,7 +833,8 @@
         "en": "thumb, index and middle extended (finger-gun shape)",
         "ja": "親指・人差し指・中指を伸ばしている（指鉄砲の形）",
         "hi": "अंगूठा, तर्जनी और बीच की उँगली फैली (बंदूक का आकार)",
-        "es": "pulgar, índice y medio extendidos (forma de pistola con los dedos)"
+        "es": "pulgar, índice y medio extendidos (forma de pistola con los dedos)",
+        "yue": "伸出拇指、食指及中指（手指槍手勢）"
       }
     },
     "hand.l_sign": {
@@ -780,7 +849,8 @@
         "en": "L shape with thumb and index",
         "ja": "親指と人差し指でLの形",
         "hi": "अंगूठे और तर्जनी से L आकार",
-        "es": "forma de L con el pulgar y el índice"
+        "es": "forma de L con el pulgar y el índice",
+        "yue": "拇指及食指組成L形"
       }
     },
     "hand.finger_heart": {
@@ -795,7 +865,8 @@
         "en": "finger-heart shape",
         "ja": "指ハートの形",
         "hi": "उँगलियों से दिल का आकार",
-        "es": "corazón con los dedos"
+        "es": "corazón con los dedos",
+        "yue": "手指心形"
       }
     },
     "hand.visible": {
@@ -810,7 +881,8 @@
         "en": "a hand is visible",
         "ja": "手が見えている",
         "hi": "हाथ दिख रहा है",
-        "es": "se ve una mano"
+        "es": "se ve una mano",
+        "yue": "手部可見"
       }
     },
     "hand.wave": {
@@ -826,7 +898,8 @@
         "en": "waved a hand",
         "ja": "手を振った",
         "hi": "हाथ हिलाया",
-        "es": "saludó con la mano"
+        "es": "saludó con la mano",
+        "yue": "揮手"
       }
     },
     "hands.heart": {
@@ -837,7 +910,8 @@
         "en": "heart shape with both hands",
         "ja": "両手でハートの形",
         "hi": "दोनों हाथों से दिल का आकार",
-        "es": "corazón con ambas manos"
+        "es": "corazón con ambas manos",
+        "yue": "雙手組成心形"
       }
     },
     "hands.palms_together": {
@@ -848,7 +922,8 @@
         "en": "palms pressed together",
         "ja": "両手を合わせている",
         "hi": "दोनों हथेलियाँ जुड़ी हुई",
-        "es": "palmas juntas"
+        "es": "palmas juntas",
+        "yue": "雙掌合十"
       }
     },
     "hands.t_sign": {
@@ -859,7 +934,8 @@
         "en": "T shape with both hands",
         "ja": "両手でTの形",
         "hi": "दोनों हाथों से T आकार",
-        "es": "forma de T con ambas manos"
+        "es": "forma de T con ambas manos",
+        "yue": "雙手組成T形"
       }
     },
     "hands.x_sign": {
@@ -870,7 +946,8 @@
         "en": "X sign with hands or arms",
         "ja": "両手・両腕でXの形",
         "hi": "हाथों या बाँहों से X का निशान",
-        "es": "señal de X con las manos o los brazos"
+        "es": "señal de X con las manos o los brazos",
+        "yue": "雙手或雙臂組成X形"
       }
     },
     "hands.frame": {
@@ -881,7 +958,8 @@
         "en": "rectangular frame made with both hands",
         "ja": "両手で四角い枠の形",
         "hi": "दोनों हाथों से चौकोर फ्रेम",
-        "es": "marco rectangular hecho con ambas manos"
+        "es": "marco rectangular hecho con ambas manos",
+        "yue": "雙手組成方框"
       }
     },
     "hands.touching": {
@@ -892,7 +970,8 @@
         "en": "both hands touching",
         "ja": "両手が触れ合っている",
         "hi": "दोनों हाथ आपस में छू रहे हैं",
-        "es": "ambas manos se tocan"
+        "es": "ambas manos se tocan",
+        "yue": "雙手接觸"
       }
     },
     "body.arms_up": {
@@ -904,7 +983,8 @@
         "en": "both arms raised above the head",
         "ja": "両腕を頭の上に上げている",
         "hi": "दोनों बाँहें सिर के ऊपर",
-        "es": "ambos brazos levantados sobre la cabeza"
+        "es": "ambos brazos levantados sobre la cabeza",
+        "yue": "雙臂舉過頭頂"
       }
     },
     "body.leaning": {
@@ -915,7 +995,8 @@
         "en": "body leaning sideways",
         "ja": "体を横に傾けている",
         "hi": "शरीर बगल में झुका",
-        "es": "cuerpo inclinado hacia un lado"
+        "es": "cuerpo inclinado hacia un lado",
+        "yue": "身體側傾"
       }
     },
     "body.lying": {
@@ -926,7 +1007,8 @@
         "en": "lying down",
         "ja": "横になっている",
         "hi": "लेटे हुए",
-        "es": "acostado"
+        "es": "acostado",
+        "yue": "躺臥姿勢"
       }
     },
     "scene.eating": {
@@ -937,7 +1019,8 @@
         "en": "eating something",
         "ja": "何かを食べている",
         "hi": "कुछ खा रहे हैं",
-        "es": "comiendo algo"
+        "es": "comiendo algo",
+        "yue": "正在進食"
       }
     },
     "scene.drinking": {
@@ -948,7 +1031,8 @@
         "en": "drinking something",
         "ja": "何かを飲んでいる",
         "hi": "कुछ पी रहे हैं",
-        "es": "bebiendo algo"
+        "es": "bebiendo algo",
+        "yue": "正在飲用飲品"
       }
     },
     "scene.food_visible": {
@@ -959,7 +1043,8 @@
         "en": "food is visible",
         "ja": "食べ物が見える",
         "hi": "खाना दिख रहा है",
-        "es": "se ve comida"
+        "es": "se ve comida",
+        "yue": "可見食物"
       }
     },
     "scene.drink_visible": {
@@ -970,7 +1055,8 @@
         "en": "a drink is visible",
         "ja": "飲み物が見える",
         "hi": "पेय दिख रहा है",
-        "es": "se ve una bebida"
+        "es": "se ve una bebida",
+        "yue": "可見飲品"
       }
     },
     "scene.brushing_teeth": {
@@ -981,7 +1067,8 @@
         "en": "brushing teeth",
         "ja": "歯を磨いている",
         "hi": "दाँत ब्रश कर रहे हैं",
-        "es": "cepillándose los dientes"
+        "es": "cepillándose los dientes",
+        "yue": "正在刷牙"
       }
     },
     "scene.in_vehicle": {
@@ -992,7 +1079,8 @@
         "en": "inside a vehicle",
         "ja": "車の中",
         "hi": "वाहन के अंदर",
-        "es": "dentro de un vehículo"
+        "es": "dentro de un vehículo",
+        "yue": "車廂內"
       }
     },
     "scene.headphones": {
@@ -1003,7 +1091,8 @@
         "en": "wearing headphones",
         "ja": "ヘッドホンをつけている",
         "hi": "हेडफ़ोन लगाए हुए",
-        "es": "con audífonos puestos"
+        "es": "con audífonos puestos",
+        "yue": "戴着耳機"
       }
     },
     "scene.holding_instrument": {
@@ -1014,7 +1103,8 @@
         "en": "holding a musical instrument",
         "ja": "楽器を持っている",
         "hi": "वाद्य यंत्र पकड़े हुए",
-        "es": "sosteniendo un instrumento musical"
+        "es": "sosteniendo un instrumento musical",
+        "yue": "手持樂器"
       }
     },
     "scene.instrument_visible": {
@@ -1025,7 +1115,8 @@
         "en": "a musical instrument is visible",
         "ja": "楽器が見える",
         "hi": "वाद्य यंत्र दिख रहा है",
-        "es": "se ve un instrumento musical"
+        "es": "se ve un instrumento musical",
+        "yue": "可見樂器"
       }
     },
     "scene.cooking": {
@@ -1036,7 +1127,8 @@
         "en": "cooking",
         "ja": "料理をしている",
         "hi": "खाना बना रहे हैं",
-        "es": "cocinando"
+        "es": "cocinando",
+        "yue": "正在烹飪"
       }
     },
     "scene.smoking": {
@@ -1047,7 +1139,8 @@
         "en": "smoking",
         "ja": "タバコを吸っている",
         "hi": "धूम्रपान कर रहे हैं",
-        "es": "fumando"
+        "es": "fumando",
+        "yue": "正在吸煙"
       }
     },
     "scene.holding_game_device": {
@@ -1058,7 +1151,8 @@
         "en": "holding a game controller",
         "ja": "ゲーム機を持っている",
         "hi": "गेम कंट्रोलर पकड़े हुए",
-        "es": "sosteniendo un control de videojuegos"
+        "es": "sosteniendo un control de videojuegos",
+        "yue": "手持遊戲控制器"
       }
     },
     "scene.game_device_visible": {
@@ -1069,7 +1163,8 @@
         "en": "a game device is visible",
         "ja": "ゲーム機が見える",
         "hi": "गेम डिवाइस दिख रहा है",
-        "es": "se ve una consola de videojuegos"
+        "es": "se ve una consola de videojuegos",
+        "yue": "可見遊戲裝置"
       }
     },
     "scene.outdoors": {
@@ -1080,7 +1175,8 @@
         "en": "outdoors",
         "ja": "屋外",
         "hi": "बाहर खुले में",
-        "es": "al aire libre"
+        "es": "al aire libre",
+        "yue": "戶外"
       }
     },
     "scene.book": {
@@ -1091,7 +1187,8 @@
         "en": "a book is visible",
         "ja": "本が見える",
         "hi": "किताब दिख रही है",
-        "es": "se ve un libro"
+        "es": "se ve un libro",
+        "yue": "可見書本"
       }
     },
     "scene.makeup": {
@@ -1102,7 +1199,8 @@
         "en": "applying makeup",
         "ja": "化粧をしている",
         "hi": "मेकअप कर रहे हैं",
-        "es": "maquillándose"
+        "es": "maquillándose",
+        "yue": "正在化妝"
       }
     },
     "scene.phone_at_ear": {
@@ -1113,7 +1211,8 @@
         "en": "another phone held to the ear",
         "ja": "別の電話を耳に当てている",
         "hi": "दूसरा फ़ोन कान पर लगाए हुए",
-        "es": "otro teléfono pegado a la oreja"
+        "es": "otro teléfono pegado a la oreja",
+        "yue": "將另一部電話貼近耳邊"
       }
     },
     "scene.cat": {
@@ -1124,7 +1223,8 @@
         "en": "a cat is visible",
         "ja": "猫が見える",
         "hi": "बिल्ली दिख रही है",
-        "es": "se ve un gato"
+        "es": "se ve un gato",
+        "yue": "可見貓隻"
       }
     },
     "scene.dog": {
@@ -1135,7 +1235,8 @@
         "en": "a dog is visible",
         "ja": "犬が見える",
         "hi": "कुत्ता दिख रहा है",
-        "es": "se ve un perro"
+        "es": "se ve un perro",
+        "yue": "可見狗隻"
       }
     },
     "scene.pet": {
@@ -1146,7 +1247,8 @@
         "en": "a pet is present",
         "ja": "ペットがいる",
         "hi": "पालतू जानवर साथ में है",
-        "es": "hay una mascota"
+        "es": "hay una mascota",
+        "yue": "有寵物在場"
       }
     },
     "sound.laugh": {
@@ -1158,7 +1260,8 @@
         "en": "laughter",
         "ja": "笑い声",
         "hi": "हँसी की आवाज़",
-        "es": "risa"
+        "es": "risa",
+        "yue": "笑聲"
       }
     },
     "sound.cough": {
@@ -1170,7 +1273,8 @@
         "en": "coughing",
         "ja": "咳の音",
         "hi": "खाँसी की आवाज़",
-        "es": "tos"
+        "es": "tos",
+        "yue": "咳嗽聲"
       }
     },
     "sound.sneeze": {
@@ -1182,7 +1286,8 @@
         "en": "sneezing",
         "ja": "くしゃみの音",
         "hi": "छींक की आवाज़",
-        "es": "estornudo"
+        "es": "estornudo",
+        "yue": "打噴嚏聲"
       }
     },
     "sound.clap": {
@@ -1193,7 +1298,8 @@
         "en": "clapping",
         "ja": "拍手の音",
         "hi": "ताली की आवाज़",
-        "es": "aplausos"
+        "es": "aplausos",
+        "yue": "拍掌聲"
       }
     },
     "sound.finger_snap": {
@@ -1204,7 +1310,8 @@
         "en": "finger snapping",
         "ja": "指を鳴らす音",
         "hi": "चुटकी बजाने की आवाज़",
-        "es": "chasquido de dedos"
+        "es": "chasquido de dedos",
+        "yue": "彈指聲"
       }
     },
     "sound.sigh": {
@@ -1216,7 +1323,8 @@
         "en": "a sigh",
         "ja": "ため息の音",
         "hi": "आह भरने की आवाज़",
-        "es": "un suspiro"
+        "es": "un suspiro",
+        "yue": "歎氣聲"
       }
     },
     "sound.hiccup": {
@@ -1227,7 +1335,8 @@
         "en": "hiccups",
         "ja": "しゃっくりの音",
         "hi": "हिचकी की आवाज़",
-        "es": "hipo"
+        "es": "hipo",
+        "yue": "打嗝聲"
       }
     },
     "sound.snore": {
@@ -1238,7 +1347,8 @@
         "en": "snoring",
         "ja": "いびきの音",
         "hi": "खर्राटे की आवाज़",
-        "es": "ronquidos"
+        "es": "ronquidos",
+        "yue": "鼻鼾聲"
       }
     },
     "sound.nose_blow": {
@@ -1249,7 +1359,8 @@
         "en": "nose blowing",
         "ja": "鼻をかむ音",
         "hi": "नाक साफ़ करने की आवाज़",
-        "es": "sonarse la nariz"
+        "es": "sonarse la nariz",
+        "yue": "擤鼻涕聲"
       }
     },
     "sound.singing": {
@@ -1260,7 +1371,8 @@
         "en": "singing or humming",
         "ja": "歌・鼻歌の声",
         "hi": "गाने या गुनगुनाने की आवाज़",
-        "es": "cantando o tarareando"
+        "es": "cantando o tarareando",
+        "yue": "唱歌或哼歌聲"
       }
     },
     "sound.whistle": {
@@ -1271,7 +1383,8 @@
         "en": "whistling",
         "ja": "口笛の音",
         "hi": "सीटी की आवाज़",
-        "es": "silbido"
+        "es": "silbido",
+        "yue": "吹口哨聲"
       }
     },
     "sound.whisper": {
@@ -1282,7 +1395,8 @@
         "en": "whispering",
         "ja": "ささやき声",
         "hi": "फुसफुसाहट",
-        "es": "susurros"
+        "es": "susurros",
+        "yue": "耳語聲"
       }
     },
     "sound.shout": {
@@ -1293,7 +1407,8 @@
         "en": "shouting",
         "ja": "叫び声",
         "hi": "चिल्लाने की आवाज़",
-        "es": "gritos"
+        "es": "gritos",
+        "yue": "叫喊聲"
       }
     },
     "sound.crying": {
@@ -1304,7 +1419,8 @@
         "en": "crying sound",
         "ja": "泣き声",
         "hi": "रोने की आवाज़",
-        "es": "sonido de llanto"
+        "es": "sonido de llanto",
+        "yue": "哭聲"
       }
     },
     "sound.music": {
@@ -1315,7 +1431,8 @@
         "en": "music",
         "ja": "音楽",
         "hi": "संगीत की आवाज़",
-        "es": "música"
+        "es": "música",
+        "yue": "音樂聲"
       }
     },
     "sound.dog_bark": {
@@ -1326,7 +1443,8 @@
         "en": "a dog barking",
         "ja": "犬の鳴き声",
         "hi": "कुत्ते के भौंकने की आवाज़",
-        "es": "un perro ladrando"
+        "es": "un perro ladrando",
+        "yue": "狗吠聲"
       }
     },
     "sound.cat_meow": {
@@ -1337,7 +1455,8 @@
         "en": "a cat meowing",
         "ja": "猫の鳴き声",
         "hi": "बिल्ली की आवाज़",
-        "es": "un gato maullando"
+        "es": "un gato maullando",
+        "yue": "貓叫聲"
       }
     },
     "sound.doorbell": {
@@ -1348,7 +1467,8 @@
         "en": "a doorbell",
         "ja": "インターホンの音",
         "hi": "दरवाज़े की घंटी",
-        "es": "un timbre"
+        "es": "un timbre",
+        "yue": "門鈴聲"
       }
     },
     "sound.knock": {
@@ -1359,7 +1479,8 @@
         "en": "knocking",
         "ja": "ノックの音",
         "hi": "दरवाज़ा खटखटाने की आवाज़",
-        "es": "golpes en la puerta"
+        "es": "golpes en la puerta",
+        "yue": "敲門聲"
       }
     },
     "sound.phone_ring": {
@@ -1370,7 +1491,8 @@
         "en": "a phone ringing",
         "ja": "電話の着信音",
         "hi": "फ़ोन की घंटी",
-        "es": "un teléfono sonando"
+        "es": "un teléfono sonando",
+        "yue": "電話鈴聲"
       }
     },
     "sound.alarm": {
@@ -1381,7 +1503,8 @@
         "en": "an alarm",
         "ja": "アラーム音",
         "hi": "अलार्म की आवाज़",
-        "es": "una alarma"
+        "es": "una alarma",
+        "yue": "鬧鐘聲"
       }
     },
     "sound.typing": {
@@ -1392,7 +1515,8 @@
         "en": "keyboard typing",
         "ja": "キーボードを打つ音",
         "hi": "कीबोर्ड टाइप करने की आवाज़",
-        "es": "tecleo"
+        "es": "tecleo",
+        "yue": "鍵盤輸入聲"
       }
     },
     "sound.eating": {
@@ -1403,7 +1527,8 @@
         "en": "chewing or eating sounds",
         "ja": "食べる音",
         "hi": "चबाने या खाने की आवाज़",
-        "es": "sonidos de masticar o comer"
+        "es": "sonidos de masticar o comer",
+        "yue": "咀嚼或進食聲"
       }
     },
     "sound.toothbrush": {
@@ -1414,7 +1539,8 @@
         "en": "toothbrushing",
         "ja": "歯磨きの音",
         "hi": "ब्रश करने की आवाज़",
-        "es": "cepillado de dientes"
+        "es": "cepillado de dientes",
+        "yue": "刷牙聲"
       }
     },
     "sound.hair_dryer": {
@@ -1425,7 +1551,8 @@
         "en": "a hair dryer",
         "ja": "ドライヤーの音",
         "hi": "हेयर ड्रायर की आवाज़",
-        "es": "una secadora de pelo"
+        "es": "una secadora de pelo",
+        "yue": "風筒聲"
       }
     },
     "sound.vacuum": {
@@ -1436,7 +1563,8 @@
         "en": "a vacuum cleaner",
         "ja": "掃除機の音",
         "hi": "वैक्यूम क्लीनर की आवाज़",
-        "es": "una aspiradora"
+        "es": "una aspiradora",
+        "yue": "吸塵機聲"
       }
     },
     "sound.thunder": {
@@ -1447,7 +1575,8 @@
         "en": "thunder",
         "ja": "雷の音",
         "hi": "बादल गरजने की आवाज़",
-        "es": "truenos"
+        "es": "truenos",
+        "yue": "雷聲"
       }
     },
     "sound.rain": {
@@ -1458,7 +1587,8 @@
         "en": "rain",
         "ja": "雨の音",
         "hi": "बारिश की आवाज़",
-        "es": "lluvia"
+        "es": "lluvia",
+        "yue": "雨聲"
       }
     },
     "sound.siren": {
@@ -1469,7 +1599,8 @@
         "en": "a siren",
         "ja": "サイレンの音",
         "hi": "सायरन की आवाज़",
-        "es": "una sirena"
+        "es": "una sirena",
+        "yue": "警報聲"
       }
     },
     "device.phone_flat": {
@@ -1480,7 +1611,8 @@
         "en": "phone lying flat",
         "ja": "スマホが平らに置かれている",
         "hi": "फ़ोन सपाट रखा है",
-        "es": "teléfono acostado sobre una superficie"
+        "es": "teléfono acostado sobre una superficie",
+        "yue": "手機平放"
       }
     },
     "device.phone_shaking": {
@@ -1491,7 +1623,8 @@
         "en": "phone shaking a lot",
         "ja": "スマホが大きく揺れている",
         "hi": "फ़ोन बहुत हिल रहा है",
-        "es": "el teléfono se mueve mucho"
+        "es": "el teléfono se mueve mucho",
+        "yue": "手機大幅晃動"
       }
     }
   }

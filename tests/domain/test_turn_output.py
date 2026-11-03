@@ -40,6 +40,39 @@ def test_segment_dialogue_keeps_punctuation_and_merges_tiny_fragments() -> None:
     )
 
 
+def test_segment_dialogue_splits_full_width_terminals_without_spaces() -> None:
+    """Catch Cantonese/Japanese replies reaching TTS as one unsplit block."""
+    assert segment_dialogue("係咩？我都唔知。你食咗飯未呀？") == (
+        "係咩？我都唔知。",
+        "你食咗飯未呀？",
+    )
+    assert segment_dialogue("そうなんだ。じゃあ、また明日ね！") == (
+        "そうなんだ。",
+        "じゃあ、また明日ね！",
+    )
+
+
+def test_segment_dialogue_keeps_full_width_terminal_runs_together() -> None:
+    """Catch a "？！" run being cut in half or re-joined with an inserted space."""
+    assert segment_dialogue("你真係咁講？！我唔信呀。") == ("你真係咁講？！", "我唔信呀。")
+    assert segment_dialogue("你真係咁講？!我唔信呀。") == ("你真係咁講？!", "我唔信呀。")
+
+
+def test_segment_dialogue_keeps_closing_bracket_with_its_sentence() -> None:
+    """Catch 」 being voiced at the start of the next sentence."""
+    assert segment_dialogue("佢話：「你好。」我就走咗。") == ("佢話：「你好。」", "我就走咗。")
+
+
+def test_segment_dialogue_splits_half_width_terminal_before_han() -> None:
+    """Catch half-width !/? typed between Cantonese sentences leaving one TTS block."""
+    assert segment_dialogue("你好呀!我嚟緊呀。") == ("你好呀!", "我嚟緊呀。")
+
+
+def test_segment_dialogue_keeps_ellipsis_and_wave_dash_inside_cantonese() -> None:
+    assert segment_dialogue("好啦……我諗下先。") == ("好啦……我諗下先。",)
+    assert segment_dialogue("你好呀～我係瑞妍。") == ("你好呀～我係瑞妍。",)
+
+
 def test_event_payload_is_copied_and_immutable() -> None:
     """Catch events whose persisted payload changes after construction."""
     source_payload = {"turnOutputId": "output_1"}

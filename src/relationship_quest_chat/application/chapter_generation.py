@@ -1013,7 +1013,14 @@ def _validate_user_final_message(payload: object) -> str:
 class _DialogueSentenceStream:
     """Extract and emit complete dialogue sentences from streamed dialogue output."""
 
-    _COMPLETE_SENTENCE = re.compile(r"^.*?[.!?…~।॥]+(?:\s+|$)", re.DOTALL)
+    # Full-width CJK terminals close a sentence without a following space; wait for
+    # the next non-terminal character so a "？！" run is not cut in half mid-stream.
+    _COMPLETE_SENTENCE = re.compile(
+        r"^.*?(?:[.!?…~।॥]+(?:\s+|$)"
+        r"|[!?]+(?=[\u3400-\u4dbf\u4e00-\u9fff\u3040-\u30ff])"
+        r"|[。！？][。！？!?]*[」』）】”’]*\s*(?=[^。！？!?」』）】”’\s]))",
+        re.DOTALL,
+    )
 
     def __init__(
         self,

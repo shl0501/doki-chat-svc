@@ -55,6 +55,26 @@ def test_closed_sentences_are_sent_while_streaming_and_the_rest_on_finish():
     assert spoken == streamed + [(2, "사진도 찍었어요.", "3")]
 
 
+def test_cantonese_sentences_without_spaces_are_sent_while_streaming():
+    """Catch CJK replies reaching TTS only after the whole reply is committed."""
+
+    async def scenario():
+        tts = RecordingTts()
+        voice = _voice(tts)
+        for delta in ["你到咗未呀？", "我喺門口等緊你。", "快啲落嚟"]:
+            voice.feed(delta)
+        await asyncio.sleep(0.05)
+        streamed = list(tts.spoken)
+        final = "你到咗未呀？我喺門口等緊你。快啲落嚟啦！"
+        assert voice.finish(character_text_segments(final)) is True
+        await voice.task
+        return streamed, tts.spoken
+
+    streamed, spoken = asyncio.run(scenario())
+    assert streamed == [(0, "你到咗未呀？", "3"), (1, "我喺門口等緊你。", "3")]
+    assert spoken == streamed + [(2, "快啲落嚟啦！", "3")]
+
+
 def test_nothing_streamed_sends_every_committed_sentence_in_order():
     async def scenario():
         tts = RecordingTts()

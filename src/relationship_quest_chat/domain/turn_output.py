@@ -11,7 +11,19 @@ from enum import StrEnum
 from types import MappingProxyType
 from typing import cast
 
-_SENTENCE_SPLIT = re.compile(r"(?<=[.!?…~।॥\n])\s+")
+#: CJK full-width terminals (Chinese/Cantonese/Japanese) end a sentence without a
+#: following space, so they split on their own. A run such as "？！" stays together.
+_FULLWIDTH_TERMINALS = "。！？"
+#: Closing brackets/quotes that belong to the sentence they close (「你好。」).
+_CJK_CLOSERS = "」』）】”’"
+_CJK_CHAR = r"\u3400-\u4dbf\u4e00-\u9fff\u3040-\u30ff"
+_SENTENCE_SPLIT = re.compile(
+    rf"(?<=[.!?…~।॥\n])\s+"
+    rf"|(?<=[{_FULLWIDTH_TERMINALS}])(?![{_FULLWIDTH_TERMINALS}!?{_CJK_CLOSERS}])\s*"
+    rf"|(?<=[{_FULLWIDTH_TERMINALS}][{_CJK_CLOSERS}])(?![{_CJK_CLOSERS}])\s*"
+    # A half-width terminal typed straight before a Han/kana character (你好呀!我嚟緊).
+    rf"|(?<=[!?])(?=[{_CJK_CHAR}])"
+)
 _MIN_TTS_CHARS = 4
 
 
@@ -79,7 +91,7 @@ def segment_dialogue(text: str) -> tuple[str, ...]:
     merged: list[str] = []
     pending = ""
     for part in parts:
-        candidate = f"{pending} {part}".strip() if pending else part
+        candidate = _join_fragments(pending, part) if pending else part
         if len(candidate) < _MIN_TTS_CHARS:
             pending = candidate
             continue
@@ -87,10 +99,20 @@ def segment_dialogue(text: str) -> tuple[str, ...]:
         pending = ""
     if pending:
         if merged:
-            merged[-1] = f"{merged[-1]} {pending}".strip()
+            merged[-1] = _join_fragments(merged[-1], pending)
         else:
             merged.append(pending)
     return tuple(merged)
+
+
+def _join_fragments(left: str, right: str) -> str:
+    """Re-join split fragments; CJK sentences carry no space after a full-width terminal."""
+
+    no_space = left.endswith(tuple(_FULLWIDTH_TERMINALS + _CJK_CLOSERS)) or (
+        left.endswith(("!", "?")) and re.match(rf"[{_CJK_CHAR}]", right) is not None
+    )
+    separator = "" if no_space else " "
+    return f"{left}{separator}{right}".strip()
 
 
 def character_text_segments(text: str) -> tuple[TextSegment, ...]:

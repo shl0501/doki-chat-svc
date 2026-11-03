@@ -646,7 +646,7 @@ def test_unsupported_locale_is_rejected_before_the_store(monkeypatch, endpoint) 
     assert response.status_code == 400
     error = response.json()["detail"]["error"]
     assert error["code"] == "LOCALE_UNSUPPORTED"
-    assert error["message"] == "locale must be one of: ko, en, ja, hi, es"
+    assert error["message"] == "locale must be one of: ko, en, ja, hi, es, yue"
     assert store.create_calls == [] and store.session_calls == []
 
 

@@ -104,6 +104,7 @@ def chapter_opening_line(locale: str) -> str:
         "ja": "こんにちは、お会いできてうれしいです。",
         "hi": "नमस्ते, आपसे मिलकर अच्छा लगा।",
         "es": "Hola, mucho gusto.",
+        "yue": "你好，好開心識到你。",
     }.get(locale, CHAPTER_OPENING_LINE)
 
 

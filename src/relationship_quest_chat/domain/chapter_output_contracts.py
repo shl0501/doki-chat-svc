@@ -266,7 +266,7 @@ _SENTENCE = re.compile(r"[^.!?…]+[.!?…]?")
 # `~` is deliberately NOT a boundary: the spoken-register norm asks for trailing,
 # non-final utterances, where `~` marks a lengthened word ending rather than a
 # sentence end. Counting it as a boundary punished exactly the style the norm asks for.
-_OPENING_SENTENCE_BOUNDARY = re.compile(r"[.!?…।॥\n]+")
+_OPENING_SENTENCE_BOUNDARY = re.compile(r"[.!?…।॥。！？\n]+[」』）】”’]*")
 # Runaway guard only. The spoken-register norm owns opening length ("turn-constructional
 # unit or two, then yield the floor"); this ceiling exists solely to catch a model that
 # ignores the norm entirely and monologues. Observed healthy openings run 1-3 sentences.
@@ -305,7 +305,9 @@ _PLAIN_TEXT_SPEAKER_LABEL = re.compile(
     r"^(?:[가-힣A-Za-z\u3040-\u30ff\u4e00-\u9fff\u0900-\u097f]"
     r"[가-힣A-Za-z0-9\u3040-\u30ff\u4e00-\u9fff\u0900-\u097f _・-]{0,20})\s*[:：]\s*\S"
 )
-_PLAIN_TEXT_WRAPPED_QUOTES = re.compile(r'^["\'“‘].+["\'”’]$', re.DOTALL)
+# CJK corner brackets count as a wrapper only when nothing inside closes them early,
+# so 「下次」係幾時先係「下次」 stays valid dialogue.
+_PLAIN_TEXT_WRAPPED_QUOTES = re.compile(r'^(?:["\'“‘].+["\'”’]|「[^」]+」|『[^』]+』)$', re.DOTALL)
 _PLAIN_TEXT_STAGE_DIRECTION = re.compile(r"\*|^\s*[\[(（【]|[\])）】]+\s*$")
 
 

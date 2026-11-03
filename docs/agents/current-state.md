@@ -153,7 +153,7 @@ HTTP 표면은 `adapters/http/app.py` 하나다. 주요 경로: `/live` `/health
 
 ### 콘텐츠 언어
 
-세션·run 생성의 `locale`은 `ko`(기본)·`en`·`ja`·`hi`를 받으며 run에 고정된다. 설정의 소유자는
+세션·run 생성의 `locale`은 `ko`(기본)·`en`·`ja`·`hi`·`es`·`yue`(홍콩 광둥어)를 받으며 run에 고정된다. 설정의 소유자는
 api-svc이고, 이 저장소는 전달된 언어로 release membership을 선택한다. 활성 5명 전원이 20챕터씩
 `en`·`ja` 팩을 가진다. 두 팩은 활성 ko v6 persona와 v3 관계 설정, 현재 장면·번들·배경 자산을
 기준으로 새 revision 101개씩 재저작했다. 영어는 `split-frame-r5-en-v10`, 일본어는
