@@ -92,7 +92,7 @@ jobs:
       SERVICE: chat-svc
       ECR_PATH: influencer/chat-svc
       AWS_REGION: ap-northeast-2
-      AWS_ACCOUNT_ID: "000000000001"
+      AWS_ACCOUNT_ID: "000000000002"
       DEPLOYMENT_REPO: deployments
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -102,7 +102,7 @@ jobs:
       - name: AWS 자격증명 (OIDC)
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: arn:aws:iam::000000000001:role/gha-publish-chat-svc
+          role-to-assume: arn:aws:iam::000000000002:role/gha-publish-chat-svc
           aws-region: ap-northeast-2
 
       - name: 이미지 주소 조립
