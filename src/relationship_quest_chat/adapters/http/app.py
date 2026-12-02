@@ -426,11 +426,27 @@ class _LifecycleWake:
     only for the revision to move past what it read. A signal published during a
     scan is therefore already visible when that consumer starts waiting, and no
     consumer can clear another's signal.
+
+    The fallback poll belongs to one waiter at a time, not to every consumer.
+    Execution slots are how many commands may run at once; they are not a reason
+    to scan more often. With N idle consumers each holding its own timeout, an
+    empty queue was scanned N times per poll interval (dev 2026-12-02: four
+    consumers at 0.5 s, eight empty claim transactions per second per replica).
+    The first consumer to wait without a poller present takes the timeout; the
+    rest wait for a signal only. When the poller leaves (its poll fired, a signal
+    arrived, or it was cancelled) it hands the poll to one remaining waiter in
+    place, without moving the revision, so while any consumer is idle exactly one
+    of them polls and a busy poller never leaves the others asleep.
     """
 
     def __init__(self) -> None:
         self._revision = 0
         self._waiters: set[asyncio.Event] = set()
+        self._poller_present = False
+
+    @property
+    def poller_present(self) -> bool:
+        return self._poller_present
 
     @property
     def revision(self) -> int:
@@ -452,16 +468,34 @@ class _LifecycleWake:
         waiter = asyncio.Event()
         self._waiters.add(waiter)
         try:
-            async with asyncio.timeout(timeout):
-                await waiter.wait()
-        except TimeoutError:
-            # Assessment workers and detached generation can commit in another
-            # process or without a live stream. The durable due scan is
-            # authoritative, so the poll is a fallback and not the main path.
-            pass
+            while self._revision == seen:
+                poller = timeout is not None and not self._poller_present
+                if poller:
+                    self._poller_present = True
+                try:
+                    async with asyncio.timeout(timeout if poller else None):
+                        await waiter.wait()
+                except TimeoutError:
+                    # Assessment workers and detached generation can commit in
+                    # another process or without a live stream. The durable due
+                    # scan is authoritative, so the poll is a fallback and not the
+                    # main path.
+                    break
+                finally:
+                    if poller:
+                        self._poller_present = False
+                        self._hand_off_poll(waiter)
+                # Woken without a new revision: the poll was handed to this waiter.
+                waiter.clear()
         finally:
             self._waiters.discard(waiter)
         return self._revision
+
+    def _hand_off_poll(self, leaving: asyncio.Event) -> None:
+        for waiter in self._waiters:
+            if waiter is not leaving:
+                waiter.set()
+                return
 
 
 class _LifecycleSweepSchedule:

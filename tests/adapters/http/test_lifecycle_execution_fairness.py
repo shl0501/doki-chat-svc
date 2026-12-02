@@ -465,3 +465,105 @@ def test_cancelling_the_drain_while_control_and_execution_run_drains_both(monkey
         assert runner.running == 0
 
     asyncio.run(asyncio.wait_for(scenario(), timeout=90))
+
+
+def test_only_one_idle_waiter_holds_the_fallback_poll():
+    """Execution slots are not scan frequency (dev 2026-12-02: 4 consumers x 0.5 s).
+
+    Three consumers wait with the same poll interval. Only one holds the timeout
+    at a time: when its poll fires it hands the poll to one remaining waiter, so
+    the polls come one interval apart instead of all at once. A signal still wakes
+    everyone.
+    """
+
+    async def scenario() -> None:
+        loop = asyncio.get_running_loop()
+        wake = app_module._LifecycleWake()
+        seen = wake.revision
+        waits = [asyncio.create_task(wake.wait(seen, timeout=0.5)) for _ in range(3)]
+        await _until(lambda: wake.waiting == 3)
+        assert wake.poller_present
+
+        done, pending = await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
+        first_at = loop.time()
+        assert len(done) == 1 and done.pop().result() == seen
+        assert len(pending) == 2, "more than one waiter held the poll"
+        assert wake.poller_present, "the poll was not handed to a remaining waiter"
+
+        done, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
+        assert loop.time() - first_at >= 0.4, "the handed-off poll fired early"
+        assert len(done) == 1 and len(pending) == 1
+
+        wake.signal()
+        assert await asyncio.wait_for(pending.pop(), 5) == seen + 1
+        assert not wake.poller_present
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=60))
+
+
+class _LateCommandsStore(_FakeStore):
+    """Commands that appear without a local wake, as another process commits them."""
+
+    def __init__(self, commands, *, hold=()) -> None:
+        super().__init__(commands, hold=hold)
+        self._late = deque(self._pending)
+        self._pending.clear()
+        self.idle_scans = threading.Event()
+
+    def publish_without_wake(self) -> None:
+        with self._lock:
+            self._pending.extend(self._late)
+            self._late.clear()
+
+    def _take(self):
+        name = super()._take()
+        if name is None:
+            self.idle_scans.set()
+        return name
+
+
+def test_a_command_found_by_the_poll_wakes_idle_peers_for_the_next_one(monkeypatch):
+    """Peers without the poll must not sleep while the poller executes.
+
+    Two commands appear with no local wake. The poller claims the first and holds
+    it. The second can start only if that claim woke the idle peer, because the
+    peer has no timeout of its own and the poller is busy.
+    """
+
+    async def scenario() -> None:
+        store = _LateCommandsStore(["command-a", "command-b"], hold=["command-a"])
+        runner = _runner()
+        try:
+            async with _drain(monkeypatch, store, runner, poll=0.05):
+                assert await asyncio.to_thread(store.idle_scans.wait, 20)
+                await _until(lambda: app_module._lifecycle_wake.waiting == 2)
+                store.publish_without_wake()
+                assert await asyncio.to_thread(store.started["command-a"].wait, 20)
+                assert await asyncio.to_thread(store.started["command-b"].wait, 20), (
+                    "the idle peer was not woken while the poller executed"
+                )
+                store.holds["command-a"].set()
+        finally:
+            await runner.close()
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=90))
+
+
+def test_idle_consumers_scan_once_per_poll_not_once_each(monkeypatch):
+    """Four idle consumers make about as many empty scans as one."""
+
+    async def scenario() -> None:
+        store = _FakeStore([])
+        runner = _runner(limit=4)
+        try:
+            async with _drain(monkeypatch, store, runner, poll=0.05, limit=4):
+                await _until(lambda: app_module._lifecycle_wake.waiting == 4)
+                start = store.claims
+                await asyncio.sleep(1.0)
+                scans = store.claims - start
+        finally:
+            await runner.close()
+        # One poller at 0.05 s makes about 20 scans a second; four would make 80.
+        assert scans <= 40, scans
+
+    asyncio.run(asyncio.wait_for(scenario(), timeout=90))
